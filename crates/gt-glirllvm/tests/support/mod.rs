@@ -1,6 +1,7 @@
 //! Dùng chung cho test của gt-glirllvm: dựng exe theo HAI đường (MIR→LLVM của gt-codegen-llvm, và MIR→GLIR→LLVM) từ CÙNG sản phẩm qua cổng,
 //! chạy, và đo trùng IR sau chuẩn hoá. Chỉ có trong test (ADR-P2-02: đường thứ hai không có trong gritc).
 #![allow(dead_code)]
+pub mod irnorm;
 use gt_driver::native::{link_object, run_exe_timeout};
 use gt_driver::pipeline::{attestation, mir_dump};
 use gt_driver::runner::RunReport;

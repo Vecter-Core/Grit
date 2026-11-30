@@ -1,0 +1,340 @@
+//! Kiểm bộ chuẩn hoá bậc 1 (`support/irnorm.rs`) — công cụ ĐO của ADR-P2-02 điều kiện (i). Hai chiều: (a) mỗi luật đồng nhất đúng cặp hình
+//! dạng mà nó có lập luận; (b) chuẩn hoá KHÔNG được đồng nhất hai hàm khác ngữ nghĩa (ca âm — chuẩn hoá lỏng làm số đo "IR trùng" vô nghĩa).
+//! Cộng thêm: đẳng thức của luật `ovf` kiểm VÉT CẠN trên i8.
+mod support;
+use support::irnorm::{RULES, normalize};
+
+fn full(s: &str) -> String {
+    normalize(s.trim(), RULES.len())
+}
+
+fn same(a: &str, b: &str) -> bool {
+    full(a) == full(b)
+}
+
+#[test]
+fn overflow_formulas_match_intrinsics_exhaustively_i8() {
+    // công thức GLIR (gt-glirgen `checked`) mà luật `ovf` thay cho intrinsic, viết lại bằng số học i8/u8 bao quanh
+    for a in 0..=255u8 {
+        for b in 0..=255u8 {
+            let r = a.wrapping_add(b);
+            assert_eq!((r, r < a), a.overflowing_add(b), "uadd");
+            assert_eq!((a.wrapping_sub(b), a < b), a.overflowing_sub(b), "usub");
+            let (sa, sb) = (a as i8, b as i8);
+            let r = sa.wrapping_add(sb);
+            assert_eq!(
+                (r, ((sa ^ r) & (sb ^ r)) < 0),
+                sa.overflowing_add(sb),
+                "sadd"
+            );
+            let r = sa.wrapping_sub(sb);
+            assert_eq!(
+                (r, ((sa ^ sb) & (sa ^ r)) < 0),
+                sa.overflowing_sub(sb),
+                "ssub"
+            );
+            let wm = u16::from(a) * u16::from(b);
+            let r = wm as u8;
+            assert_eq!((r, u16::from(r) != wm), a.overflowing_mul(b), "umul");
+            let wm = i16::from(sa) * i16::from(sb);
+            let r = wm as i8;
+            assert_eq!((r, i16::from(r) != wm), sa.overflowing_mul(sb), "smul");
+        }
+    }
+}
+
+const PAIR_DIRECT: &str = "
+define i32
+%v0:
+%v1 = alloca { i32, i1 }, align 4
+%v2 = call { i32, i1 } @llvm.uadd.with.overflow.i32(i32 %v3, i32 1)
+store { i32, i1 } %v2, ptr %v1, align 4
+%v4 = getelementptr inbounds nuw { i32, i1 }, ptr %v1, i32 0, i32 1
+%v5 = load i1, ptr %v4, align 1
+br i1 %v5, label %v6, label %v7
+%v7:
+%v8 = getelementptr inbounds nuw { i32, i1 }, ptr %v1, i32 0, i32 0
+%v9 = load i32, ptr %v8, align 4
+ret i32 %v9
+%v6:
+call void @gritrt_abort(i32 1)
+unreachable";
+
+const PAIR_GLIR: &str = "
+define i32
+%v0:
+%v1 = alloca { i32, i1 }, align 4
+%v2 = add i32 %v3, 1
+%v4 = icmp ult i32 %v2, %v3
+%v5 = getelementptr inbounds nuw { i32, i1 }, ptr %v1, i32 0, i32 0
+store i32 %v2, ptr %v5, align 4
+%v6 = getelementptr inbounds nuw { i32, i1 }, ptr %v1, i32 0, i32 1
+store i1 %v4, ptr %v6, align 1
+%v7 = getelementptr inbounds nuw { i32, i1 }, ptr %v1, i32 0, i32 1
+%v8 = load i1, ptr %v7, align 1
+br i1 %v8, label %v9, label %v10
+%v10:
+%v11 = getelementptr inbounds nuw { i32, i1 }, ptr %v1, i32 0, i32 0
+%v12 = load i32, ptr %v11, align 4
+ret i32 %v12
+%v9:
+call void @gritrt_abort(i32 1)
+unreachable";
+
+#[test]
+fn checked_add_intrinsic_and_glir_formula_normalize_equal() {
+    assert!(
+        same(PAIR_DIRECT, PAIR_GLIR),
+        "{}\n----\n{}",
+        full(PAIR_DIRECT),
+        full(PAIR_GLIR)
+    );
+}
+
+#[test]
+fn checked_add_with_wrong_flag_or_escaping_pair_stays_different() {
+    // cờ tràn sai chiều so sánh (ugt thay ult)
+    assert!(!same(
+        PAIR_DIRECT,
+        &PAIR_GLIR.replace("icmp ult", "icmp ugt")
+    ));
+    // so sánh đảo toán hạng (a <u r) KHÔNG phải cờ tràn của uadd ⇒ phải khác
+    assert!(!same(
+        PAIR_DIRECT,
+        &PAIR_GLIR.replace("icmp ult i32 %v2, %v3", "icmp ult i32 %v3, %v2")
+    ));
+    // trường 0 nhận giá trị khác
+    assert!(!same(
+        PAIR_DIRECT,
+        &PAIR_GLIR.replace("store i32 %v2,", "store i32 %v3,")
+    ));
+    // ô cặp bị truyền ra ngoài ⇒ đệm có thể bị quan sát ⇒ KHÔNG tách lệnh ghi cả cặp
+    let esc = PAIR_DIRECT.replace("ret i32 %v9", "call void @f(ptr %v1)\nret i32 %v9");
+    let esc_g = PAIR_GLIR.replace("ret i32 %v12", "call void @f(ptr %v1)\nret i32 %v12");
+    assert!(!same(&esc, &esc_g));
+    // usub có công thức khác uadd
+    assert!(!same(&PAIR_DIRECT.replace("uadd", "usub"), PAIR_GLIR));
+}
+
+#[test]
+fn unit_switch_and_block_shape_rules_equate_and_keep_targets() {
+    let d = "
+define i32
+%v0:
+%v1 = alloca {}, align 8
+%v2 = alloca i32, align 4
+%v3 = load i64, ptr %v4, align 8
+switch i64 %v3, label %v5 [
+i64 0, label %v6
+]
+%v6:
+br label %v7
+%v7:
+store i32 1, ptr %v2, align 4
+br label %v8
+%v5:
+br label %v9
+%v9:
+store i32 2, ptr %v2, align 4
+br label %v8
+%v8:
+store {} zeroinitializer, ptr %v1, align 1
+%v10 = load i32, ptr %v2, align 4
+ret i32 %v10";
+    let g = "
+define i32
+%v0:
+%v1 = alloca i32, align 4
+%v2 = load i64, ptr %v3, align 8
+%v4 = icmp eq i64 %v2, 0
+br i1 %v4, label %v5, label %v6
+%v6:
+br label %v7
+%v7:
+store i32 2, ptr %v1, align 4
+br label %v8
+%v5:
+store i32 1, ptr %v1, align 4
+br label %v8
+%v8:
+%v9 = load i32, ptr %v1, align 4
+ret i32 %v9";
+    assert!(same(d, g), "{}\n----\n{}", full(d), full(g));
+    // hoán đổi giá trị ghi ở hai nhánh ⇒ khác
+    let g2 = g
+        .replace("store i32 2,", "store i32 X,")
+        .replace("store i32 1,", "store i32 2,")
+        .replace("store i32 X,", "store i32 1,");
+    assert!(!same(d, &g2));
+    // giá trị ca khác ⇒ khác
+    assert!(!same(
+        d,
+        &g.replace("icmp eq i64 %v2, 0", "icmp eq i64 %v2, 1")
+    ));
+}
+
+#[test]
+fn unit_type_erasure_and_write_only_slots() {
+    let d = "
+define {}
+%v0:
+%v1 = alloca {}, align 8
+%v2 = alloca i64, align 8
+store i64 %v3, ptr %v2, align 8
+store {} zeroinitializer, ptr %v1, align 1
+%v4 = load {}, ptr %v1, align 1
+ret {} %v4";
+    let g = "
+define void
+%v0:
+ret void";
+    // `{}` cỡ 0 + ô chỉ bị ghi ⇒ cùng là hàm rỗng
+    assert!(same(d, g), "{}\n----\n{}", full(d), full(g));
+    // kiểu khác `{}` ⇒ không đồng nhất với void
+    assert!(!same(
+        &d.replace("{}", "i8").replace("zeroinitializer", "0"),
+        g
+    ));
+    // ô bị đọc lại (hoặc truyền đi) ⇒ lệnh ghi KHÔNG chết
+    assert!(!same(
+        &d.replace("ret {} %v4", "call void @f(ptr %v2)\nret {} %v4"),
+        g
+    ));
+}
+
+#[test]
+fn aggregate_store_split_only_without_observable_padding() {
+    let d = "
+define void
+%v0:
+%v1 = alloca { ptr, i64 }, align 8
+%v2 = insertvalue { ptr, i64 } undef, ptr %v3, 0
+%v4 = insertvalue { ptr, i64 } %v2, i64 %v5, 1
+store { ptr, i64 } %v4, ptr %v1, align 8
+call void @f(ptr %v1)
+ret void";
+    let g = "
+define void
+%v0:
+%v1 = alloca { ptr, i64 }, align 8
+%v2 = getelementptr inbounds nuw { ptr, i64 }, ptr %v1, i32 0, i32 0
+store ptr %v3, ptr %v2, align 8
+%v4 = getelementptr inbounds nuw { ptr, i64 }, ptr %v1, i32 0, i32 1
+store i64 %v5, ptr %v4, align 8
+call void @f(ptr %v1)
+ret void";
+    // không đệm ⇒ ghi nguyên khối ≡ ghi từng trường, dù ô bị truyền đi
+    assert!(same(d, g), "{}\n----\n{}", full(d), full(g));
+    // có đệm ({ i32, i1 }) và ô bị truyền đi ⇒ KHÔNG đồng nhất
+    let dp = d
+        .replace("{ ptr, i64 }", "{ i32, i1 }")
+        .replace("ptr %v3, 0", "i32 %v3, 0")
+        .replace("i64 %v5, 1", "i1 %v5, 1");
+    let gp = g
+        .replace("{ ptr, i64 }", "{ i32, i1 }")
+        .replace(
+            "store ptr %v3, ptr %v2, align 8",
+            "store i32 %v3, ptr %v2, align 4",
+        )
+        .replace(
+            "store i64 %v5, ptr %v4, align 8",
+            "store i1 %v5, ptr %v4, align 1",
+        );
+    assert!(!same(&dp, &gp));
+    // thiếu một lệnh ghi trường ⇒ khác
+    assert!(!same(
+        d,
+        &g.replace("store i64 %v5, ptr %v4, align 8\n", "")
+    ));
+}
+
+#[test]
+fn defensive_division_check_is_not_normalized_away() {
+    // chốt chia 0 của codegen (nhánh tới abort khi số chia = 0) là KHÁC BIỆT THẬT — chuẩn hoá không được bỏ
+    let d = "
+define i32
+%v0:
+%v1 = icmp ne i32 %v2, 0
+br i1 %v1, label %v3, label %v4
+%v3:
+%v5 = urem i32 %v6, %v2
+ret i32 %v5
+%v4:
+call void @gritrt_abort(i32 12)
+unreachable";
+    let g = "
+define i32
+%v0:
+%v1 = urem i32 %v2, %v3
+ret i32 %v1";
+    assert!(!same(d, g));
+    // nhưng nhánh HẰNG (`br i1 true`) tới abort thì không bao giờ chạy ⇒ bỏ được
+    let d2 = "
+define i32
+%v0:
+br i1 true, label %v3, label %v4
+%v3:
+%v5 = udiv i32 %v6, 10
+ret i32 %v5
+%v4:
+call void @gritrt_abort(i32 3)
+unreachable";
+    let g2 = "
+define i32
+%v0:
+%v1 = udiv i32 %v2, 10
+ret i32 %v1";
+    assert!(same(d2, g2), "{}\n----\n{}", full(d2), full(g2));
+    // chia cho số khác ⇒ khác
+    assert!(!same(d2, &g2.replace(", 10", ", 9")));
+}
+
+#[test]
+fn dead_division_is_not_removed() {
+    // bỏ `udiv` chết có thể bỏ UB (chia 0) ⇒ không phải phép tương đương ⇒ luật `dead` không bỏ
+    let a = "
+define void
+%v0:
+%v1 = udiv i32 %v2, %v3
+ret void";
+    let b = "
+define void
+%v0:
+ret void";
+    assert!(!same(a, b));
+    // còn `add` chết thì bỏ được
+    assert!(same(&a.replace("udiv", "add"), b));
+}
+
+#[test]
+fn spilled_projection_equals_extractvalue_only_without_intervening_writes() {
+    let d = "
+define i64
+%v0:
+%v1 = load { ptr, i64 }, ptr %v2, align 8
+%v3 = extractvalue { ptr, i64 } %v1, 1
+ret i64 %v3";
+    let g = "
+define i64
+%v0:
+%v1 = alloca { ptr, i64 }, align 8
+%v2 = load { ptr, i64 }, ptr %v3, align 8
+store { ptr, i64 } %v2, ptr %v1, align 8
+%v4 = getelementptr inbounds nuw { ptr, i64 }, ptr %v1, i32 0, i32 1
+%v5 = load i64, ptr %v4, align 8
+ret i64 %v5";
+    assert!(same(d, g), "{}\n----\n{}", full(d), full(g));
+    // đọc trường khác ⇒ khác
+    assert!(!same(
+        d,
+        &g.replace("i32 0, i32 1", "i32 0, i32 0")
+            .replace("load i64, ptr %v4", "load ptr, ptr %v4")
+            .replace("ret i64 %v5", "ret ptr %v5")
+    ));
+    // có lệnh ghi vào ô tạm xen giữa ⇒ không phải vòng ghi–đọc thuần ⇒ khác
+    let g2 = g.replace(
+        "%v5 = load i64, ptr %v4, align 8",
+        "store i64 7, ptr %v4, align 8\n%v5 = load i64, ptr %v4, align 8",
+    );
+    assert!(!same(d, &g2));
+}

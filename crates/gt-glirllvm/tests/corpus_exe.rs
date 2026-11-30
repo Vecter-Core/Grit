@@ -1,12 +1,35 @@
 //! ADR-P2-02 điều kiện (i), mức chứng minh đo được (quyết định Opus B 2026-11-30): với MỌI mẫu `tests/pass` mà `main` hạ được sang GLIR,
 //! dựng HAI exe từ CÙNG sản phẩm qua cổng — MIR→LLVM (gt-codegen-llvm, hồ sơ dev) và MIR→GLIR→LLVM (gt-glirllvm) — chạy và đòi CÙNG kết thúc
 //! (bình thường + giá trị `main` / abort cùng loại); đối chiếu thêm thông dịch GLIR (ba đường). Module GLIR→LLVM phải qua IR Guard đầy đủ
-//! (`gt_guard::check_module`) và chốt (d)-tương đương (`check_abort_cover`). Đo (in bằng `--nocapture`, KHÔNG khẳng định): số hàm có IR TRÙNG
-//! sau chuẩn hoá giữa hai đường.
+//! (`gt_guard::check_module`) và chốt (d)-tương đương (`check_abort_cover`). Đo (in bằng `--nocapture`): số hàm có IR TRÙNG sau chuẩn hoá
+//! bậc 0 (chỉ đổi tên) và bậc 1 (`support/irnorm.rs`: luật giữ ngữ nghĩa, mỗi luật có lập luận + ca âm ở `tests/irnorm.rs`); bậc 1 có NGƯỠNG
+//! chỉ-được-tăng. `GT_GLIRLLVM_SHOW=*|<symbol>` in cặp hàm còn khác sau bậc 1.
 mod support;
 use gt_driver::{Options, check};
 use gt_resolve::SourceInput;
-use support::{Built, build_both, glir_interp, normalized_functions, run, same};
+use support::{Built, build_both, glir_interp, irnorm, normalized_functions, run, same};
+
+/// ngưỡng IR trùng bậc 1 (số đo 2026-11-30 trên a1d10a1: 18195/18213 hàm; không tính 2 chương trình > 1000 hàm: 161/179)
+const T1_MIN: usize = 18195;
+const T1_SMALL_MIN: usize = 161;
+
+/// phân loại thô phần còn khác sau bậc 1 (chỉ để báo cáo)
+fn diff_kind(d: &str, g: &str) -> &'static str {
+    let aborts = |s: &str, k: &str| s.matches(&format!("@gritrt_abort(i32 {k})")).count();
+    if d.contains("@llvm.memcpy") {
+        "Vec tăng: memcpy (trực tiếp) ≠ vòng chép (GLIR)"
+    } else if d.contains(".with.overflow.i64") && d.contains("mul") {
+        "nhân có kiểm 64 bit: intrinsic ≠ nhân 128 bit"
+    } else if aborts(d, "3") > aborts(g, "3") || aborts(d, "12") > aborts(g, "12") {
+        "chốt chia 0 phòng thủ chỉ có ở codegen"
+    } else if d.lines().filter(|l| l.contains(" = alloca ")).count()
+        != g.lines().filter(|l| l.contains(" = alloca ")).count()
+    {
+        "số ô alloca khác (ô tạm)"
+    } else {
+        "khác"
+    }
+}
 
 #[test]
 fn corpus_programs_behave_the_same_through_glir_and_directly() {
@@ -26,6 +49,9 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
     std::fs::create_dir_all(&dir).expect("thư mục tạm");
     let (mut compared, mut aborts, mut interp_eq) = (0usize, 0usize, 0usize);
     let (mut fns_both, mut fns_equal) = (0usize, 0usize);
+    let mut tier1 = vec![0usize; irnorm::RULES.len() + 1];
+    let mut rest_kinds: std::collections::BTreeMap<&'static str, usize> = Default::default();
+    let (mut progs_ir, mut progs_ir_equal, mut small) = (0usize, 0usize, (0usize, 0usize));
     let mut skipped: std::collections::BTreeMap<String, usize> = Default::default();
     let mut bad: Vec<String> = Vec::new();
     for (k, p) in files.iter().enumerate() {
@@ -95,14 +121,45 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
         }
         let a = normalized_functions(&both.direct_ir);
         let b = normalized_functions(&both.glir_ir);
+        let (mut here, mut here_eq) = (0usize, 0usize);
         for s in both.syms.values() {
             if let (Some(x), Some(y)) = (a.get(s), b.get(s)) {
                 fns_both += 1;
+                here += 1;
                 if x == y {
                     fns_equal += 1;
-                } else if std::env::var("GT_GLIRLLVM_SHOW").is_ok_and(|v| v == *s || v == "*") {
-                    eprintln!("== trực tiếp {s}\n{x}\n== qua GLIR {s}\n{y}");
                 }
+                // bậc 1 (support/irnorm.rs): đếm cộng dồn theo từng luật
+                let (nx, ny) = (irnorm::normalize_all(x), irnorm::normalize_all(y));
+                for (j, (p, q)) in nx.iter().zip(ny.iter()).enumerate() {
+                    if p == q {
+                        tier1[j] += 1;
+                    }
+                }
+                let last = irnorm::RULES.len();
+                if nx[last] == ny[last] {
+                    here_eq += 1;
+                } else {
+                    *rest_kinds
+                        .entry(diff_kind(&nx[last], &ny[last]))
+                        .or_default() += 1;
+                    if std::env::var("GT_GLIRLLVM_SHOW").is_ok_and(|v| v == *s || v == "*") {
+                        eprintln!(
+                            "== trực tiếp {s} ({name:?})\n{}\n== qua GLIR {s}\n{}",
+                            nx[last], ny[last]
+                        );
+                    }
+                }
+            }
+        }
+        if here > 0 {
+            progs_ir += 1;
+            if here == here_eq {
+                progs_ir_equal += 1;
+            }
+            if here <= 1000 {
+                small.0 += here;
+                small.1 += here_eq;
             }
         }
     }
@@ -111,7 +168,24 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
         "GLIR→LLVM corpus: {} tệp; so được {compared} (abort {aborts}); thông dịch GLIR ≡ exe {interp_eq}; bỏ qua {skipped:?}",
         files.len()
     );
-    println!("IR trùng sau chuẩn hoá: {fns_equal}/{fns_both} hàm có ở cả hai đường");
+    println!(
+        "IR trùng sau chuẩn hoá bậc 0 (đổi tên, bỏ metadata/thuộc tính/alloca chết): {fns_equal}/{fns_both} hàm có ở cả hai đường"
+    );
+    let steps: Vec<String> = irnorm::RULES
+        .iter()
+        .enumerate()
+        .map(|(j, (n, _))| format!("+{n} {}", tier1[j + 1]))
+        .collect();
+    println!(
+        "IR trùng bậc 1 (cộng dồn theo luật, support/irnorm.rs): {} → {}",
+        tier1[0],
+        steps.join(", ")
+    );
+    let t1 = tier1[irnorm::RULES.len()];
+    println!(
+        "IR trùng bậc 1: {t1}/{fns_both} hàm; không tính chương trình > 1000 hàm (e0317_*_just_under_cap): {}/{}; chương trình trùng MỌI hàm: {progs_ir_equal}/{progs_ir}; còn khác theo loại: {rest_kinds:?}",
+        small.1, small.0
+    );
     assert!(
         bad.is_empty(),
         "{} lệch/lỗi:\n{}",
@@ -121,5 +195,12 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
     // độ phủ chỉ được tăng (ngưỡng = số đo 2026-11-30: 67 chương trình, nâng dần)
     if std::env::var_os("GT_GLIRLLVM_ONLY").is_none() {
         assert!(compared >= 67, "độ phủ giảm: {compared} chương trình");
+        // IR trùng bậc 1 chỉ được tăng (ngưỡng = số đo khi thêm luật; luật mới phải có lập luận ở irnorm.rs)
+        assert!(t1 >= T1_MIN, "IR trùng bậc 1 giảm: {t1} < {T1_MIN}");
+        assert!(
+            small.1 >= T1_SMALL_MIN,
+            "IR trùng bậc 1 (không tính chương trình > 1000 hàm) giảm: {} < {T1_SMALL_MIN}",
+            small.1
+        );
     }
 }
