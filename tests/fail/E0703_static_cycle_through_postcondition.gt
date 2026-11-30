@@ -1,0 +1,6 @@
+// expect: fail E0703
+// note: FB-P2-07 — ■ S ≔ f(1) với `⊲ g(result)` của f đọc S: vòng khởi tạo qua THÂN HẬU ĐIỀU KIỆN (trước sửa: check XANH; llvm từ chối muộn ở backend)
+■ S: u64 ≔ f(1);
+ƒ g(x: u64) → bool ! ∅ { S > x }
+ƒ f(x: u64) → u64 ! ∅ ⊲ g(result) { x }
+ƒ main() → u64 ! ∅ { S }
