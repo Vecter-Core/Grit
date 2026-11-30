@@ -350,6 +350,7 @@
 "crates/gt-types/src/check/mod.rs|_ =>|_ => true,",
 "crates/gt-types/src/check/mod.rs|is_none_or|Some(Res::Local(l)) => self.locals.get(l).is_none_or(|i| i.mutable),",
 "crates/gt-types/src/check/mod.rs|is_none_or|let open_end = body.tail.as_ref().is_none_or(|t| {",
+"crates/gt-types/src/check/mod.rs|is_some_and|.is_some_and(|t| c.try_unsize(&bt, &rt, t.id));",
 "crates/gt-types/src/check/mod.rs|unwrap_or|let st = self.cx.self_ty.clone().unwrap_or(Ty::Err);",
 "crates/gt-types/src/check/mod.rs|unwrap_or|let ty = f.sig.params.get(i).cloned().unwrap_or(Ty::Err);",
 "crates/gt-types/src/check/pat.rs|_ =>|_ => None,",

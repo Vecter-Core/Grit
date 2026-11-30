@@ -1,0 +1,3 @@
+// expect: fail E0301
+// note: ép unsize ở đuôi thân hàm KHÔNG thêm quyền ghi: `&[T; N]` → `&![T]` bị từ chối
+ƒ rw<'a>(a: &'a [u8; 2]) → &!'a [u8] ! ∅ { a }

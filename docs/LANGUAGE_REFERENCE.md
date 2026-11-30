@@ -205,7 +205,7 @@ Quy tắc nền:
 ƒ main() → i32 ! ∅ { x ≔ 1.5f64; ⎇ x { 1 } ⇝ { 0 } }
 ```
 
-Mảng và lát: ở điểm ép kiểu (đối số, `≔` có kiểu, `⏎`, trường struct, phần tử) `&a` (kiểu `&[T; N]`) tự ép thành `&[T]`, và `&!a` thành `&![T]` hoặc `&[T]` (ADR-C15, GÓI 12; như Rust). Ép KHÔNG thêm quyền ghi: `&a` không thành `&![T]`. Cắt `&a[1..]` vẫn dùng như cũ. Mảng không có phương thức `len`; lát có.
+Mảng và lát: ở điểm ép kiểu (đối số, `≔` có kiểu, `⏎`, đuôi thân hàm (2026-11-30), trường struct, phần tử; CHƯA ở đuôi từng nhánh `⎇`/`⌥` — viết `⏎` hoặc `≔` có kiểu) `&a` (kiểu `&[T; N]`) tự ép thành `&[T]`, và `&!a` thành `&![T]` hoặc `&[T]` (ADR-C15, GÓI 12; như Rust). Ép KHÔNG thêm quyền ghi: `&a` không thành `&![T]`. Cắt `&a[1..]` vẫn dùng như cũ. Mảng không có phương thức `len`; lát có.
 
 ```grit value=3
 ƒ len_of(xs: &[i32]) → usize ! ∅ { xs.len() }
