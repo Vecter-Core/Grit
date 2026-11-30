@@ -334,21 +334,23 @@ crates/gt-oblig/src/driver.rs	748	is_some_and	SỬA	FB-C25	trait_member đúng �
 crates/gt-oblig/src/driver.rs	774	unwrap_or_default	AN TOÀN		sig_by_node None ⇒ generics rỗng cho lời gọi kiểm ⊲ tự chèn ⇒ lỗi kiểu/ICE ở hạ tầng sau, không bỏ qua kiểm; hàm luôn có sig.	.unwrap_or_default()
 crates/gt-oblig/src/driver.rs	809	unwrap_or	GHI NHẬN		tails.get(..).unwrap_or(block) là mặc định đúng (chưa chèn lần nào). Giới hạn ngay sau đó: `let Some(orig)=terminator.take() else { return }` im lặng BỎ chèn kiểm khi khối không có terminator (không xảy ra với MIR đã validate; nên ICE).	let cur = *tails.get(&block).unwrap_or(&(block as usize));
 crates/gt-oblig/src/driver.rs	897	_ =>	AN TOÀN		has_cycle: `_` = đã thăm xong (state 2) ⇒ bỏ qua, đúng DFS.	_ => {}
-crates/gt-oblig/src/env.rs	270	_ =>	AN TOÀN		thiếu cận cho một cặp ⇒ không có cận (None) ⇒ không kết luận	_ => None,
-crates/gt-oblig/src/env.rs	274	_ =>	AN TOÀN		như trên cho cận dưới	_ => None,
-crates/gt-oblig/src/env.rs	278	is_none_or	AN TOÀN		best_up None ⇒ nhận ứng viên đầu; sau đó giữ cận chặt nhất, mỗi ứng viên đều là cận đúng	&& best_up.is_none_or(|b| u < b)
-crates/gt-oblig/src/env.rs	283	is_none_or	AN TOÀN		như trên cho cận dưới	&& best_lo.is_none_or(|b| l > b)
-crates/gt-oblig/src/env.rs	318	is_some_and	AN TOÀN		tràn I256 (None) ⇒ không trả Yes, rơi xuống Maybe	if lhs.is_some_and(|v| v <= lb) {
-crates/gt-oblig/src/env.rs	329	is_some_and	AN TOÀN		tràn I256 (None) ⇒ không trả No, rơi xuống Maybe	if need.is_some_and(|n| la >= n) {
-crates/gt-oblig/src/env.rs	373	_ =>	AN TOÀN		Uf/nút Phase 2 ⇒ Tri::Maybe, không bao giờ Yes	_ => Tri::Maybe,
-crates/gt-oblig/src/env.rs	575	_ =>	AN TOÀN		dạng giả thiết không hiểu ⇒ không học gì thêm (ít giả thiết hơn = sound)	_ => {}
-crates/gt-oblig/src/env.rs	640	is_some_and	AN TOÀN		nguyên tử đã có giá trị trái ngược ⇒ trạng thái chết (mâu thuẫn thật); nguyên tử bị quên khi local gán lại	if self.atoms.get(a).is_some_and(|old| *old != pos) {
-crates/gt-oblig/src/env.rs	683	is_some_and	AN TOÀN		hiệu hằng 0 ⇒ `a≠a` mâu thuẫn đúng; None ⇒ không kết luận	if lin_diff(&la, &lb).is_some_and(|d| d.vars.is_empty() && d.c == I256::from_i128(0)) {
-crates/gt-oblig/src/env.rs	691	_ =>	AN TOÀN		không phải dạng một biến + hằng ⇒ return, không cắt gì (sound)	_ => return,
-crates/gt-oblig/src/env.rs	722	_ =>	AN TOÀN		không phải tuyến tính đơn vị một biến ⇒ không quan hệ zone	_ => None,
-crates/gt-oblig/src/env.rs	733	_ =>	AN TOÀN		biến không ở zone ⇒ chỉ ghi khoảng; zone quên	_ => {}
-crates/gt-oblig/src/env.rs	826	unwrap_or	AN TOÀN		meet rỗng không thể xảy ra (widen ⊇ cũ, cũ ⊆ range); nếu xảy ra, check_post_fixpoint độc lập bắt lại ⇒ ICE/bỏ narrowing	*iv = iv.widen(*ni, thresholds).meet(ty.range()).unwrap_or(*iv);
-crates/gt-oblig/src/env.rs	852	is_none_or	AN TOÀN		biến không khai báo ở `o` coi là top ⇒ self ⊑ o đúng ngữ nghĩa; tập khai báo đồng nhất từ init	.all(|(v, (_, iv))| o.iv.get(v).is_none_or(|(_, oi)| iv.subset_of(*oi)))
+crates/gt-oblig/src/env.rs	120	_ =>	AN TOÀN		thiếu cận cho một cặp ⇒ không có cận (None) ⇒ không kết luận	_ => None,
+crates/gt-oblig/src/env.rs	303	_ =>	AN TOÀN		như trên cho cận dưới	_ => None,
+crates/gt-oblig/src/env.rs	307	_ =>	AN TOÀN		không phải tuyến tính đơn vị một biến ⇒ không quan hệ zone	_ => None,
+crates/gt-oblig/src/env.rs	311	is_none_or	AN TOÀN		best_up None ⇒ nhận ứng viên đầu; sau đó giữ cận chặt nhất, mỗi ứng viên đều là cận đúng	&& best_up.is_none_or(|b| u < b)
+crates/gt-oblig/src/env.rs	316	is_none_or	AN TOÀN		như trên cho cận dưới	&& best_lo.is_none_or(|b| l > b)
+crates/gt-oblig/src/env.rs	351	is_some_and	AN TOÀN		tràn I256 (None) ⇒ không trả Yes, rơi xuống Maybe	if lhs.is_some_and(|v| v <= lb) {
+crates/gt-oblig/src/env.rs	362	is_some_and	AN TOÀN		tràn I256 (None) ⇒ không trả No, rơi xuống Maybe	if need.is_some_and(|n| la >= n) {
+crates/gt-oblig/src/env.rs	406	_ =>	AN TOÀN		Uf/nút Phase 2 ⇒ Tri::Maybe, không bao giờ Yes	_ => Tri::Maybe,
+crates/gt-oblig/src/env.rs	608	_ =>	AN TOÀN		dạng giả thiết không hiểu ⇒ không học gì thêm (ít giả thiết hơn = sound)	_ => {}
+crates/gt-oblig/src/env.rs	673	is_some_and	AN TOÀN		nguyên tử đã có giá trị trái ngược ⇒ trạng thái chết (mâu thuẫn thật); nguyên tử bị quên khi local gán lại	if self.atoms.get(a).is_some_and(|old| *old != pos) {
+crates/gt-oblig/src/env.rs	716	is_some_and	AN TOÀN		hiệu hằng 0 ⇒ `a≠a` mâu thuẫn đúng; None ⇒ không kết luận	if lin_diff(&la, &lb).is_some_and(|d| d.vars.is_empty() && d.c == I256::from_i128(0)) {
+crates/gt-oblig/src/env.rs	724	_ =>	AN TOÀN		không phải dạng một biến + hằng ⇒ return, không cắt gì (sound)	_ => return,
+crates/gt-oblig/src/env.rs	755	_ =>	AN TOÀN		Kiểm kê GĐ1 (vòng nhân đôi): biểu thức không dạng k·x+c / cận vô hạn ⇒ None = KHÔNG thêm quan hệ (zone quên x hoặc không chặn phía đó) — chỉ làm yếu	_ => None,
+crates/gt-oblig/src/env.rs	772	_ =>	AN TOÀN		Kiểm kê GĐ1 (vòng nhân đôi): biểu thức không dạng k·x+c / cận vô hạn ⇒ None = KHÔNG thêm quan hệ (zone quên x hoặc không chặn phía đó) — chỉ làm yếu	_ => None,
+crates/gt-oblig/src/env.rs	785	_ =>	AN TOÀN		biến không ở zone ⇒ chỉ ghi khoảng; zone quên	_ => {}
+crates/gt-oblig/src/env.rs	878	unwrap_or	AN TOÀN		meet rỗng không thể xảy ra (widen ⊇ cũ, cũ ⊆ range); nếu xảy ra, check_post_fixpoint độc lập bắt lại ⇒ ICE/bỏ narrowing	*iv = iv.widen(*ni, thresholds).meet(ty.range()).unwrap_or(*iv);
+crates/gt-oblig/src/env.rs	904	is_none_or	AN TOÀN		biến không khai báo ở `o` coi là top ⇒ self ⊑ o đúng ngữ nghĩa; tập khai báo đồng nhất từ init	.all(|(v, (_, iv))| o.iv.get(v).is_none_or(|(_, oi)| iv.subset_of(*oi)))
 crates/gt-oblig/src/int.rs	165	_ =>	AN TOÀN		I256::checked_mul trả None khi tràn I256; nơi dùng duy nhất (B::mul_exact trong Interval::mul) xử None ⇒ cận ±∞ (sound); không có người gọi production nào coi None là "chứng minh được".	_ => return None,
 crates/gt-oblig/src/interval.rs	40	unwrap_or	GHI NHẬN		Ty::min: pow2(bits-1) None ⇒ ZERO sẽ THU HẸP khoảng (không sound) nhưng không tới được: bits ∈ {8,16,32,64,128} (IntTy::bits) hoặc ≤64 trong analysis; pow2 chỉ None khi n≥256. Nên đổi sang expect/ICE.	.unwrap_or(I256::ZERO)
 crates/gt-oblig/src/interval.rs	46	unwrap_or	GHI NHẬN		Ty::period: pow2(bits) None ⇒ ZERO (chia cho 0 ⇒ div_trunc None ⇒ wrap trả toàn kiểu, an toàn); chỉ tới được khi bits≥256, không có.	I256::pow2(self.bits).unwrap_or(I256::ZERO)
@@ -378,7 +380,7 @@ crates/gt-oblig/src/unsafe_check.rs	119	unwrap_or	AN TOÀN		chỉ là vị trí 
 crates/gt-oblig/src/zone.rs	20	_ =>	AN TOÀN		max của hai cận zone: thiếu cận (∞) ⇒ None = nới lỏng, sound.	_ => None,
 crates/gt-oblig/src/zone.rs	77	is_none_or	AN TOÀN		Không có/tràn đường qua cạnh mới ⇒ giữ cận cũ (bỏ ràng buộc = yếu hơn, sound).	if cur.is_none_or(|x| v < x) {
 crates/gt-oblig/src/zone.rs	84	is_some_and	AN TOÀN		Chỉ đánh rỗng khi đường chéo âm THẬT (checked i128); thiếu ⇒ không rỗng (không suy unreachable bừa).	if self.m[k * n + k].is_some_and(|v| v < 0) {
-crates/gt-oblig/src/zone.rs	176	_ =>	AN TOÀN		widen chuẩn: cận không chứng minh ổn định ⇒ None (bỏ ràng buộc), sound.	_ => None,
+crates/gt-oblig/src/zone.rs	199	_ =>	AN TOÀN		widen chuẩn: cận không chứng minh ổn định ⇒ None (bỏ ràng buộc), sound.	_ => None,
 crates/gt-secrets/src/lib.rs	165	unwrap_or	AN TOÀN		không bóc được nháy thì quét nguyên token (chỉ quét S101/S102 vàng)	.unwrap_or(tok)
 crates/gt-secrets/src/lib.rs	266	is_some_and	GHI NHẬN		ADT không có trong db ⇒ coi là không chứa Secret ⇒ bỏ cảnh báo S201/S202; db luôn đủ sau M4 và bộ quét chỉ là cảnh báo vàng (nên là ICE nếu thành kiểm tra an toàn)	|| t.db.adts.get(d).is_some_and(|adt| match &adt.kind {
 crates/gt-secrets/src/lib.rs	279	_ =>	GHI NHẬN		kiểu khác (Param/Fn/Str...) coi là không chứa Secret; taint không xuyên hàm/generic là giới hạn đã tuyên bố, bộ quét chỉ vàng	_ => false,

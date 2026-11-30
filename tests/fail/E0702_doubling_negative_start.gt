@@ -1,0 +1,7 @@
+// expect: fail E0702
+// note: x âm thì `x ← x * 2` GIẢM (−1 → −2): biến thể `n − x` tăng ⇒ ĐỎ
+ƒ f(n: i64) → i64 ! ∅ ⊳ n < 1000000 {
+  μx ≔ -1i64;
+  ⟳ x < n ↓ n - x { x ← x * 2; }
+  x
+}
