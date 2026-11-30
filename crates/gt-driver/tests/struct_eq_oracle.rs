@@ -224,3 +224,98 @@ fn structural_equality_matches_an_independent_model_on_both_backends() {
         "phân bố bằng/khác lệch: {eqs}/{total}"
     );
 }
+
+/// FB-P2-05 (2026-11-30): `==`/`≠` gặp khi kiểu toán hạng còn biến suy diễn LỒNG (`Option<_>`, `(Option<_>, u8)`, `Result<_, u8>`…) phải
+/// được kiểm lại SAU khi giải. Lưới VÉT CẠN vỏ × kiểu lõi (so được / không) × thứ tự (so TRƯỚC hay SAU khi lõi được biết) × `==`/`≠`:
+/// mô hình — lõi so được ⇒ xanh; lõi không so được ⇒ ĐỎ, chỉ E0301/E0303, KHÔNG BAO GIỜ xanh hay ICE (trước sửa: `Secret` xanh, `f64`/`&T` ICE).
+#[test]
+fn equality_on_late_resolved_types_is_rechecked_after_inference() {
+    // (vỏ ban đầu chưa biết lõi, vỏ chứa lõi `{}`)
+    let shells = [
+        ("None", "Some({})"),
+        ("(None, 1u8)", "(Some({}), 1u8)"),
+        ("Err(0u8)", "Ok({})"),
+        ("Some(None)", "Some(Some({}))"),
+        ("(2u8, (None, 'q'))", "(2u8, (Some({}), 'q'))"),
+    ];
+    // (lõi, so được?)
+    let cores = [
+        ("5u32", true),
+        ("'c'", true),
+        ("true", true),
+        ("\"s\"", true),
+        ("YesEq { x: 1 }", true),
+        ("Ordering::Less", true),
+        ("(1u8, -2i64)", true),
+        ("1.5", false),
+        ("&v", false),
+        ("Secret::new(1u8)", false),
+        ("NoEq { x: 1 }", false),
+        ("(1.5, 2u8)", false),
+        ("Some(&v)", false),
+    ];
+    let mut n = 0usize;
+    for (i, (init, wrap)) in shells.iter().enumerate() {
+        for (j, (core, ok)) in cores.iter().enumerate() {
+            for before in [true, false] {
+                for op in ["==", "≠"] {
+                    let full = wrap.replace("{}", core);
+                    let assign = format!("  a ← {full};\n");
+                    let cmp = format!("  r ≔ a {op} {init};\n");
+                    let (s1, s2) = if before {
+                        (&cmp, &assign)
+                    } else {
+                        (&assign, &cmp)
+                    };
+                    let src = format!(
+                        "▢ NoEq {{ x: u8 }}\n▢ YesEq {{ x: u8 }}\n⊐ Eq for YesEq {{ }}\n\
+                         ƒ f() → bool ! ∅ {{\n  v ≔ 3i32;\n  μa ≔ {init};\n{s1}{s2}  r\n}}\n"
+                    );
+                    let d = std::env::temp_dir().join(format!(
+                        "gt-seq-late-{}-{i}-{j}-{before}-{}",
+                        std::process::id(),
+                        op.len()
+                    ));
+                    let _ = std::fs::remove_dir_all(&d);
+                    std::fs::create_dir_all(&d).expect("tạo thư mục tạm");
+                    let f = d.join("prog.gt");
+                    std::fs::write(&f, &src).expect("ghi");
+                    let o = Command::new(env!("CARGO_BIN_EXE_gritc"))
+                        .args(["check", "--json"])
+                        .arg(&f)
+                        .output()
+                        .expect("chạy gritc");
+                    let _ = std::fs::remove_dir_all(&d);
+                    let text = String::from_utf8_lossy(&o.stdout).into_owned();
+                    let line = text
+                        .lines()
+                        .rev()
+                        .find(|l| l.starts_with('{'))
+                        .unwrap_or("");
+                    let v: serde_json::Value = serde_json::from_str(line).expect("JSON");
+                    let verdict = v["verdict"].as_str().unwrap_or("").to_string();
+                    let codes: Vec<String> = v["diagnostics"]
+                        .as_array()
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|d| d["code"].as_str().map(str::to_string))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if *ok {
+                        assert_eq!(verdict, "green", "{codes:?}\n{src}");
+                    } else {
+                        assert_eq!(verdict, "red", "{codes:?}\n{src}");
+                        assert!(
+                            !codes.is_empty()
+                                && codes.iter().all(|c| c == "E0301" || c == "E0303"),
+                            "{codes:?}\n{src}"
+                        );
+                    }
+                    n += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(n, 5 * 13 * 2 * 2);
+}

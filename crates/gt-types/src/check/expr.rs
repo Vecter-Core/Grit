@@ -300,8 +300,10 @@ impl<'e, 'a> Checker<'e, 'a> {
                 let r = self.infer.shallow(&lt);
                 let float = self.is_float(&lt);
                 if matches!(op, Eq | Ne) {
-                    if matches!(r, Ty::Infer(_)) && !float {
-                        // kiểu chưa biết (vd. `Some(v)` của `None` ban đầu): kiểm lại SAU khi giải (FB-C19)
+                    if (matches!(r, Ty::Infer(_)) || self.infer.resolve(&lt).has_infer()) && !float
+                    {
+                        // kiểu chưa biết (vd. `Some(v)` của `None` ban đầu): kiểm lại SAU khi giải (FB-C19). Kể cả biến suy diễn LỒNG
+                        // (`Option<_>`, `(_, u8)`): `eq_able(Infer) = true` nên kiểm ngay sẽ lọt khi `_` sau đó thành `Secret`/`f64`/`&T` (FB-P2-05)
                         self.eq_deferred.push((e.id, e.span, lt.clone()));
                     } else {
                         self.check_eq_operand(e.id, e.span, &lt);

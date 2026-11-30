@@ -1297,6 +1297,12 @@ impl Builder<'_> {
     /// backend không đổi, không thêm TCB. Enum: so thẻ trước, CHỈ đọc payload khi hai thẻ bằng nhau (không bao giờ đọc payload sai biến thể).
     fn struct_eq(&mut self, negate: bool, lhs: &Expr, rhs: &Expr) -> R<Rvalue> {
         let ty = self.ty_of(lhs)?;
+        // phòng thủ (FB-P2-05): M4 phải đã chặn; khai triển bên dưới KHÔNG tự kiểm `Eq`/kiểu lang (sẽ so nội dung `Secret`) ⇒ ICE, không đoán
+        if !self.db.eq_usable(&ty) {
+            return ice(format!(
+                "so cấu trúc trên kiểu không so được (M4 lẽ ra đã chặn): {ty:?}"
+            ));
+        }
         let mut refs = Vec::with_capacity(2);
         for side in [lhs, rhs] {
             let p = if self.is_place_expr(side) {
