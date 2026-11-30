@@ -128,13 +128,13 @@
 ⊐ Cap<Fs> {
   ƒ read(&self, p: &str) → File ! {io} { }
   ƒ open(&self, p: &str) → Result<File, IoError> ! {io} { }
-  ƒ sub(&self, p: &str) → Cap<Fs> ! {io} { }
   // ghi NGUYÊN tệp (tạo/cắt cụt); lỗi ⇒ `Err` (Seed 1.0 G6)
   ƒ write(&self, p: &str, b: &[u8]) → Result<(), IoError> ! {io} { }
 }
-⊐ Cap<Net> { ƒ connect(&self, h: &str) → File ! {io} { } }
+// `Cap<Net>` chưa có thao tác nào (Giai đoạn 2; quyết định Opus A 2026-11-30, ROADMAP "Kiểm kê GĐ1"): khai mà không hạ được là trái 1.1
 ⊐ Cap<Env> {
-  ƒ var(&self, n: &str) → usize ! {io} { }
+  // biến môi trường: `None` khi không có (hoặc tên rỗng/chứa `=`/NUL); giá trị không UTF-8 được chuyển lossy như `arg`; bộ nhớ rò rỉ có chủ đích nên `'static` (TCB A, 2026-11-30)
+  ƒ var(&self, n: &str) → Option<&'static str> ! {io} { }
   ƒ arg(&self, i: usize) → &str ! {io} { }
   ƒ arg_count(&self) → usize ! {io} { }
 }
@@ -150,6 +150,7 @@
   ƒ write_u64(&self, n: u64) ! {io} { }
   ƒ write_str(&self, s: &str) ! {io} { }
 }
+// `now`: nano giây đồng hồ TƯỜNG (không đơn điệu) từ mốc Unix; trước mốc ⇒ 0, quá `u64` ⇒ bão hoà (TCB A, 2026-11-30)
 ⊐ Cap<Clock> { ƒ now(&self) → u64 ! {io} { } }
 ⊐ Cap<Alloc> { ƒ arena(&self) → Arena ! {mem} { } }
 ⊐ Host { ƒ fs() → Cap<Fs> ! {io} { } }

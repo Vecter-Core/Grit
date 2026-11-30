@@ -181,9 +181,9 @@
 ### `⊐ <T> Option<T>`
 
 - `ƒ is_some(&self) → bool ! ∅`
-  - hiệu ứng: `∅`; abort: không chạy được (chỉ là khai báo): dùng `⌥` hoặc `is_none` của std
+  - hiệu ứng: `∅`; abort: không
 - `ƒ unwrap(self) → T ! ∅ ⊳ self.is_some()`
-  - hiệu ứng: `∅`; abort: không chạy được trong exe/thông dịch (chỉ là khai báo hợp đồng `⊳ self.is_some()`): dùng `⌥` hoặc `unwrap_or`
+  - hiệu ứng: `∅`; abort: không (hợp đồng `⊳ self.is_some()` phải CHỨNG MINH tại chỗ gọi vì `Option` không Copy — thiếu ⇒ E0902; backend kiểm lại thẻ, `None` ⇒ abort `precondition`)
 
 ### `⊐ Cap<Fs>`
 
@@ -191,20 +191,13 @@
   - hiệu ứng: `{io}`; abort: `io_error` nếu không đọc được (dùng `open` để nhận `Result`)
 - `ƒ open(&self, p: &str) → Result<File, IoError> ! {io}`
   - hiệu ứng: `{io}`; abort: không (lỗi I/O trả `Err(IoError)`)
-- `ƒ sub(&self, p: &str) → Cap<Fs> ! {io}`
-  - hiệu ứng: `{io}`; abort: không
 - `ƒ write(&self, p: &str, b: &[u8]) → Result<(), IoError> ! {io}` — ghi NGUYÊN tệp (tạo/cắt cụt); lỗi ⇒ `Err` (Seed 1.0 G6)
   - hiệu ứng: `{io}`; abort: không (lỗi I/O trả `Err(IoError)`)
 
-### `⊐ Cap<Net>`
-
-- `ƒ connect(&self, h: &str) → File ! {io}`
-  - hiệu ứng: `{io}`; abort: `io_error` nếu kết nối thất bại
-
 ### `⊐ Cap<Env>`
 
-- `ƒ var(&self, n: &str) → usize ! {io}`
-  - hiệu ứng: `{io}`; abort: xem docs/TCB_INTRINSICS.md (giá trị trả về là chỉ số, chưa dùng trong Seed 1.0)
+- `ƒ var(&self, n: &str) → Option<&'static str> ! {io}` — biến môi trường: `None` khi không có (hoặc tên rỗng/chứa `=`/NUL); giá trị không UTF-8 được chuyển lossy như `arg`; bộ nhớ rò rỉ có chủ đích nên `'static` (TCB A, 2026-11-30)
+  - hiệu ứng: `{io}`; abort: không (vắng, tên rỗng/chứa `=`/NUL ⇒ `None`; giá trị không UTF-8 chuyển lossy)
 - `ƒ arg(&self, i: usize) → &str ! {io}`
   - hiệu ứng: `{io}`; abort: `arg_out_of_range` nếu `i ≥ arg_count()`
 - `ƒ arg_count(&self) → usize ! {io}`
@@ -234,7 +227,7 @@
 ### `⊐ Cap<Clock>`
 
 - `ƒ now(&self) → u64 ! {io}`
-  - hiệu ứng: `{io}`; abort: không
+  - hiệu ứng: `{io}`; abort: không (nano giây đồng hồ TƯỜNG từ mốc Unix; trước mốc ⇒ 0; KHÔNG đơn điệu)
 
 ### `⊐ Cap<Alloc>`
 

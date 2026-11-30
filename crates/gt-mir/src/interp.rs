@@ -1084,6 +1084,23 @@ impl<'a> Interp<'a> {
         if key.starts_with("$prelude::Owned<") {
             return self.owned_op(m, vals).map(Some);
         }
+        if key == "$prelude::Option<T0>::is_some" || key == "$prelude::Option<T0>::unwrap" {
+            // TCB A (2026-11-30), như codegen `option_op`: `Some` = biến thể 1. `unwrap(None)` không tới được (M7 chứng minh `⊳ self.is_some()`
+            // hoặc đã chèn `Assert`) ⇒ `Bug`, như `shl` với n ≥ 32
+            let v = match vals {
+                [V::Ref(fr, l, p)] if m == "is_some" => self.get(*fr, *l, p)?,
+                [v] if m == "unwrap" => v.clone(),
+                _ => return Err(Flow::Bug(format!("{key}: đối số không đúng dạng"))),
+            };
+            return match (m, v) {
+                ("is_some", V::Adt(tag, _)) => Ok(Some(V::Bool(tag == 1))),
+                ("unwrap", V::Adt(1, mut f)) if f.len() == 1 => Ok(f.pop()),
+                ("unwrap", V::Adt(0, _)) => Err(Flow::Bug(
+                    "Option::unwrap trên None không có Assert".to_string(),
+                )),
+                _ => Err(Flow::Bug(format!("{key}: giá trị không phải Option"))),
+            };
+        }
         if key.ends_with("core::f64_from_bits")
             && let [V::Int(b, _)] = vals
         {

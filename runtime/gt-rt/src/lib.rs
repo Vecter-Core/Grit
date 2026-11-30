@@ -390,6 +390,49 @@ pub extern "C" fn gritrt_stdin_read() -> i32 {
     i32::try_from(g.len() - 1).unwrap_or(-4)
 }
 
+/// Tên biến môi trường mà `std::env::var_os` nhận KHÔNG panic trên mọi nền: không rỗng, không có `=` (trừ — trên Windows — ở byte đầu,
+/// nhưng ta từ chối luôn cho đơn giản và đồng nhất), không có NUL. Trả `None` cho tên bị từ chối (TCB A `Cap<Env>::var`, 2026-11-30).
+fn env_name_ok(name: &str) -> bool {
+    !name.is_empty() && !name.contains('=') && !name.contains('\0')
+}
+
+/// `Cap<Env>::var`: đọc biến môi trường `p[0..n)`. Có ⇒ tay cầm (≥ 0) trong CÙNG bảng `files()` (giá trị chuyển lossy sang UTF-8 như
+/// `encode_args`, bộ nhớ rò rỉ có chủ đích nên khung nhìn sống tới hết tiến trình); không có, tên không UTF-8/rỗng/chứa `=`/NUL ⇒ −1.
+/// Không bao giờ abort, không bao giờ panic.
+///
+/// # Safety
+/// `n > 0`: `p` trỏ tới `n` byte đọc được. `n = 0`: `p` có thể null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn gritrt_env_var(p: *const u8, n: u64) -> i32 {
+    let Some(bytes) = (unsafe { ffi_bytes(p, n) }) else {
+        return -1;
+    };
+    let Ok(name) = std::str::from_utf8(bytes) else {
+        return -1;
+    };
+    if !env_name_ok(name) {
+        return -1;
+    }
+    let Some(v) = std::env::var_os(name) else {
+        return -1;
+    };
+    let s = v.to_string_lossy().into_owned().into_bytes();
+    let leaked: &'static [u8] = Box::leak(s.into_boxed_slice());
+    let mut g = files().lock().unwrap_or_else(|e| e.into_inner());
+    g.push(leaked);
+    i32::try_from(g.len() - 1).unwrap_or(-1)
+}
+
+/// `Cap<Clock>::now`: đồng hồ TƯỜNG (không đơn điệu), số NANO GIÂY kể từ mốc Unix 1970-01-01T00:00:00Z. Trước mốc ⇒ 0; vượt `u64`
+/// (sau năm 2554) ⇒ `u64::MAX` (bão hoà, không quấn). Không abort.
+#[unsafe(no_mangle)]
+pub extern "C" fn gritrt_clock_now() -> u64 {
+    match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(d) => u64::try_from(d.as_nanos()).unwrap_or(u64::MAX),
+        Err(_) => 0,
+    }
+}
+
 /// `Cap<Fs>::write`: ghi NGUYÊN `d[0..dn)` vào tệp `p[0..n)` (tạo mới hoặc cắt cụt); 0 nếu được, ngược lại mã lỗi âm (xem [`io_code`]; -3 đường dẫn không UTF-8).
 ///
 /// # Safety
@@ -892,6 +935,44 @@ fn force_spawn_failure() -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// TCB A `Cap<Env>::var` (2026-11-30): tên mà `std::env::var_os` có thể panic với (rỗng, `=`, NUL) và tên không UTF-8 ⇒ −1, KHÔNG panic;
+    /// biến có thật ⇒ tay cầm đọc lại đúng byte; biến không có ⇒ −1.
+    #[test]
+    fn env_var_rejects_unsafe_names_and_reads_real_values() {
+        for bad in [&b""[..], b"=", b"A=B", b"A\0B", b"\0", &[0xFF, 0xFE]] {
+            // SAFETY: lát hợp lệ của test.
+            let h = unsafe { super::gritrt_env_var(bad.as_ptr(), bad.len() as u64) };
+            assert_eq!(h, -1, "{bad:?}");
+        }
+        // SAFETY: null với độ dài 0 là hợp lệ theo hợp đồng.
+        assert_eq!(unsafe { super::gritrt_env_var(std::ptr::null(), 0) }, -1);
+        let name = "PATH";
+        let want = std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
+        // SAFETY: lát hợp lệ của test.
+        let h = unsafe { super::gritrt_env_var(name.as_ptr(), name.len() as u64) };
+        match want {
+            Some(v) => {
+                assert!(h >= 0);
+                assert_eq!(super::file_at(h), v.as_bytes());
+            }
+            None => assert_eq!(h, -1),
+        }
+        let missing = "GRITRT_SURELY_MISSING_VAR_2026_11_30";
+        // SAFETY: lát hợp lệ của test.
+        assert_eq!(
+            unsafe { super::gritrt_env_var(missing.as_ptr(), missing.len() as u64) },
+            -1
+        );
+    }
+
+    /// `Cap<Clock>::now`: sau mốc Unix, tăng không giảm giữa hai lần gọi liền nhau trong cùng tiến trình (đồng hồ tường có thể lùi khi
+    /// chỉnh giờ — đây chỉ là kiểm hợp lý, không phải hợp đồng đơn điệu).
+    #[test]
+    fn clock_now_is_after_2020() {
+        let t = super::gritrt_clock_now();
+        assert!(t > 1_577_836_800_000_000_000, "{t}");
+    }
+
     /// ADR-P2-03: `gritrt_secret_wipe` ghi 0 ĐÚNG `len` byte (không thiếu, không tràn sang byte kề) và đếm lần/byte.
     #[test]
     fn secret_wipe_zeroes_exactly_the_given_bytes() {

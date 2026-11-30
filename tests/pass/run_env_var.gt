@@ -1,0 +1,11 @@
+// expect: pass
+// note: Cap<Env>::var → Option<&'static str> (Kiểm kê GĐ1 2026-11-30, TCB A); chạy thật bởi crates/gt-driver/tests/prelude_lowered.rs
+// tên rỗng / chứa `=` / không có ⇒ None; có ⇒ Some(giá trị), main trả 100 + số byte; vắng ⇒ 1
+ƒ main() → usize ! {io} {
+  e ≔ root_env();
+  ⎇ e.var("").is_some() ∨ e.var("A=B").is_some() ∨ e.var("GRIT_SURELY_MISSING_2026_11_30").is_some() {
+    50
+  } ⇝ {
+    ⌥ e.var("GRIT_PRELUDE_T") { Some(v) ↦ 100 + v.len(), None ↦ 1 }
+  }
+}

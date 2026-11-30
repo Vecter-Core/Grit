@@ -1,0 +1,8 @@
+// expect: pass
+// note: Cap<Clock>::now = nano giây đồng hồ tường từ mốc Unix (Kiểm kê GĐ1 2026-11-30, TCB A); chạy thật bởi prelude_lowered.rs
+// sau 2020-01-01 ⇒ 0; ngược lại 1
+ƒ main() → u32 ! {io} {
+  c ≔ root_clock();
+  t ≔ c.now();
+  ⎇ t > 1577836800000000000 { 0 } ⇝ { 1 }
+}

@@ -30,7 +30,7 @@ Muốn thử đường dùng với chương trình MỚI: bảo Claude viết b�
 Gặp lỗi: đọc `docs/AI_GUIDE.md` §10 và bảng lỗi (E0702: hàm quá lớn → tách hàm; E0902: hợp đồng trên lát không kiểm được lúc chạy).
 
 ## 4. Grit CHƯA làm được (trích `docs/SEED_LIMITATIONS.md`, đọc đủ ở tệp đó)
-* Không mạng (kể cả `Cap<Net>::connect` chưa có lowering), không đọc stdin theo dòng (đọc toàn bộ rồi tách), không chuỗi định dạng, không in/phân tích số thực.
+* Không mạng (`Cap<Net>` chưa có thao tác nào: Giai đoạn 2), không đọc stdin theo dòng (đọc toàn bộ rồi tách), không chuỗi định dạng, không in/phân tích số thực.
 * Không closure, macro, `dyn`, `async`, `?`, phân rã tuple, `f32`; đa luồng chỉ mức `spawn` + `Mutex`/`Atomic` tĩnh.
 * `Vec`/`HashMap` chỉ phần tử `Copy`/không cần drop; `sort` không ổn định; thứ tự duyệt `HashMap` không xác định.
 * stdout không đệm; ca lớn chậm hơn Rust ~×5 ở `dev`; `spawn`/`main` dùng ngăn xếp 256 MiB.

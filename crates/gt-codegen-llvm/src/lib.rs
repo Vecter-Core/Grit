@@ -7,7 +7,9 @@
 //! * Thông dịch MIR KHÔNG phải bằng chứng cho codegen; codegen có test riêng chạy nhị phân thật.
 mod lower;
 
-pub use lower::{Compiled, Inject, Opt, Options, RELEASE_PASSES, compile, expected_instances};
+pub use lower::{
+    Compiled, Inject, Opt, Options, RELEASE_PASSES, compile, expected_instances, lowers_prelude_fn,
+};
 
 use std::fmt;
 

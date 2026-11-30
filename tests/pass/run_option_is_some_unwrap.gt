@@ -1,0 +1,21 @@
+// expect: pass
+// note: Option::is_some / unwrap hạ ở cả hai backend (Kiểm kê GĐ1 2026-11-30, TCB A); chạy thật bởi prelude_lowered.rs
+// `unwrap` cần chứng minh `is_some` tại chỗ gọi (Option không Copy ⇒ không kiểm lúc chạy được, E0902 nếu thiếu)
+▢ P { a: u64, b: u8 }
+ƒ pick(o: Option<P>) → u64 ! ∅ { ⎇ o.is_some() { o.unwrap().a } ⇝ { 77 } }
+ƒ none32() → Option<u32> ! ∅ { None }
+ƒ main() → u64 ! ∅ {
+  x ≔ Some(3u32);
+  n ≔ none32();
+  y ≔ Some(P { a: 9, b: 2 });
+  z ≔ Some((1u8, -5i64, true));
+  μbad ≔ 0u64;
+  ⎇ ¬x.is_some() { bad ← bad + 1; }
+  ⎇ n.is_some() { bad ← bad + 10; }
+  ⎇ x.is_some() { ⎇ x.unwrap() ≠ 3 { bad ← bad + 100; } }
+  ⎇ pick(y) ≠ 9 { bad ← bad + 1000; }
+  ⎇ pick(None) ≠ 77 { bad ← bad + 10000; }
+  ⎇ z.is_some() { t ≔ z.unwrap(); ⎇ t.1 ≠ -5 ∨ ¬t.2 ∨ t.0 ≠ 1 { bad ← bad + 100000; } }
+  ⎇ n.is_some() { bad ← bad + 1000000; } ⇝ { ⎇ ¬(Some(n).is_some()) { bad ← bad + 2000000; } }
+  bad
+}

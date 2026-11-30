@@ -1,3 +1,3 @@
 // expect: fail E0310
-// note: chia nhỏ hợp lệ nhưng gốc sai chỗ
-ƒ f() → usize ! {io} { root_fs().sub("d").read("x").len() }
+// note: dùng capability hợp lệ nhưng gốc sai chỗ (trước 2026-11-30 qua `Cap<Fs>::sub`, nay đã gỡ khỏi prelude)
+ƒ f() → bool ! {io} { root_fs().read("x").len() > 0 }

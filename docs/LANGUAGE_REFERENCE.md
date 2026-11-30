@@ -899,7 +899,7 @@ Quyền nhạy cảm (tệp, mạng, môi trường, đồng hồ, stdout/stdin/
 - `K` trong prelude: `Fs`, `Net`, `Env`, `Clock`, `Alloc`, `Out`, `In`, `ErrOut`. Ví dụ `Cap<Out>::write_str/write_u64/write_bytes`, `Cap<Fs>::open/read/write/sub`, `Cap<Env>::arg/arg_count/var`, `Cap<Alloc>::arena`. Thao tác có hiệu ứng `io` (trừ `Alloc`: `mem`).
 - `Cap<K>` là kiểu **affine**: không `Copy`, không `Default`, không literal (`E0313` nếu tạo bằng `Cap { … }` hay khai `⊐ Copy for Cap<…>`). Truyền hai lần theo giá trị là `E0401`; truyền `&Cap<K>` để chia sẻ.
 - **Nguồn gốc** (D29): hàm trả `Cap<…>` mà không nhận `Cap<…>` nào (`root_fs() root_net() root_env() root_clock() root_alloc() root_out() root_in() root_err()`, `Host::fs()`). **Chỉ `main` cấp cao của một tệp** được gọi hoặc nhắc tới chúng; mọi nơi khác (hàm thường, phương thức, generic, nhánh/vòng lặp, khởi tạo `□`/`■`, `main` lồng trong `▦`) là `E0310`.
-- Chia nhỏ qua hàm nhận `&Cap<…>` (ví dụ `fs.sub("data")`, intrinsic trusted trong `lib/core`).
+- Truyền `&Cap<…>`/`Cap<…>` qua tham số để thu hẹp chỗ dùng. **Chia nhỏ quyền** (`fs.sub("data")` cũ) đã GỠ khỏi prelude (Kiểm kê GĐ1 2026-11-30): chia nhỏ thật cần `Cap<Fs>` mang trạng thái (thư mục gốc) và chính sách đường dẫn — Giai đoạn 2.
 - Mô hình "thiếu capability" thể hiện qua kiểu: không có `Cap<Out>` trong tay thì không có cách nào gọi `write_str`.
 
 ```grit
