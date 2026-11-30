@@ -19,6 +19,7 @@
 - `▢ Range<T> { start: T, end: T }`
 - `▢ RangeInclusive<T> { start: T, end: T }`
 - `⊏ Copy { }`
+- `⊏ Eq { }`
 - `⊏ Send { }`
 - `⊏ Sync { }`
 - `⊔ AtomicOrdering { Relaxed, Acquire, Release, AcqRel, SeqCst }`

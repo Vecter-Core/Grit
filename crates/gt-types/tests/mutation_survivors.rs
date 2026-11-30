@@ -80,12 +80,8 @@ fn equality_on_aggregates_containing_floats_is_rejected_d4() {
         "E0301",
         1,
     );
-    // tuple không float: cũng E0301 từ FB-C13 (tuple chưa hỗ trợ `==` ở mọi backend); số nguyên thì được
-    err(
-        "ƒ f(a: (i32, bool), b: (i32, bool)) → bool ! ∅ { a == b }",
-        "E0301",
-        1,
-    );
+    // tuple không float: so THEO CẤU TRÚC từ Kiểm kê GĐ1 (2026-11-30, M5 khai triển); số nguyên thì được
+    ok("ƒ f(a: (i32, bool), b: (i32, bool)) → bool ! ∅ { a == b }");
     ok("ƒ f(a: i32, b: i32) → bool ! ∅ { a == b }");
 }
 

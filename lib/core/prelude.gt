@@ -11,6 +11,12 @@
 ▢ RangeInclusive<T> { start: T, end: T }
 #lang(copy)
 ⊏ Copy { }
+// So bằng THEO CẤU TRÚC (`==`/`≠`) cho struct/enum: `⊐ Eq for X { }` khi mọi trường so được (số nguyên, `bool`, `char`, `&str`, tuple, ADT có `Eq`).
+// Tuple tự so được. Quyết định Opus A 2026-11-30 (ROADMAP "Kiểm kê GĐ1"); M5 khai triển, backend không đổi.
+#lang(eq)
+⊏ Eq { }
+⊐ <T: Eq> Eq for Option<T> { }
+⊐ <T: Eq, E: Eq> Eq for Result<T, E> { }
 #lang(send)
 ⊏ Send { }
 ƒ spawn<A: Send>(f: ƒ(A) ! {detach}, a: A) ! {detach} { }
@@ -20,6 +26,7 @@
 ⊔ AtomicOrdering { Relaxed, Acquire, Release, AcqRel, SeqCst }
 // Kết quả so sánh ba chiều (ADR-032, Q71): enum thay cho số để không có giá trị không hợp lệ. Enum nguyên tử là `AtomicOrdering`.
 ⊔ Ordering { Less, Equal, Greater }
+⊐ Eq for Ordering { }
 // Thứ tự toàn phần do NGƯỜI DÙNG cài (`⊐ Ord for X`); lib/core không cài sẵn cho kiểu nào (thân prelude không có MIR).
 ⊏ Ord { ƒ cmp(&self, o: &Self) → Ordering ! ∅; }
 #lang(atomic_int)
@@ -106,6 +113,7 @@
 ▢ Vec<'a, T> { arena: &'a Arena, ptr: *μ T, len: usize, cap: usize }
 ▢ File { x: i32 }
 ⊔ IoError { NotFound, Denied, Invalid, Other }
+⊐ Eq for IoError { }
 ⊐ <T> [T] { ƒ len(&self) → usize ! ∅ { } }
 ⊐ File {
   ƒ len(&self) → usize ! ∅ { }

@@ -1,0 +1,4 @@
+// expect: fail E0311
+// note: tham số kiểu cần ràng buộc `T: Eq` trên impl
+▢ W<T> { v: T }
+⊐ <T> Eq for W<T> { }

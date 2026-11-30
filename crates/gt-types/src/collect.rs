@@ -47,6 +47,10 @@ pub enum Lang {
     /// `Owned<T>` (ADR-C18 bước 2, TCB B5): sở hữu MỘT khối heap; literal/`⊐ Copy` ngoài lib/core bị cấm (E0313); coi là chứa `T` THEO GIÁ TRỊ
     /// khi kiểm kích thước vô hạn (đệ quy qua Owned ⇒ E0301) để drop glue luôn hữu hạn.
     Owned,
+    /// `Eq` (Kiểm kê GĐ1 2026-11-30, quyết định Opus A — ROADMAP mục "Quyết định"): trait ĐÁNH DẤU so bằng THEO CẤU TRÚC cho `==`/`≠`
+    /// trên struct/enum. Tuple tự có (thành phần so được); ADT cần `⊐ Eq for X { }` hợp lệ (mọi trường so được, như `Copy`). M5 khai triển
+    /// `==` thành so từng trường/thẻ biến thể — backend không đổi, không thêm TCB.
+    Eq,
 }
 
 impl Lang {
@@ -77,6 +81,7 @@ impl Lang {
             "atomic_ordering" => Lang::AtomicOrdering,
             "sync" => Lang::Sync,
             "owned" => Lang::Owned,
+            "eq" => Lang::Eq,
             _ => return None,
         })
     }

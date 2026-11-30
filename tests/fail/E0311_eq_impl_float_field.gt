@@ -1,0 +1,4 @@
+// expect: fail E0311
+// note: `⊐ Eq` cần mọi trường so được theo cấu trúc; số thực bị cấm so bằng (D4)
+▢ F { v: f64 }
+⊐ Eq for F { }

@@ -63,6 +63,9 @@ impl Env<'_> {
         if td.lang == Some(Lang::Copy) {
             self.validate_copy_impl(&imp, node);
         }
+        if td.lang == Some(Lang::Eq) {
+            self.validate_eq_impl(&imp, node);
+        }
         for m in &imp.members {
             if !td.members.iter().any(|t| t.name == m.name) {
                 self.err(
@@ -301,6 +304,75 @@ impl Env<'_> {
                     node,
                     imp.span,
                     format!("`⊐ Copy` không hợp lệ: trường kiểu `{s}` không phải Copy (tham số kiểu cần ràng buộc `T: Copy` trên impl)"),
+                );
+                return;
+            }
+        }
+    }
+
+    /// `⊐ Eq for X` (Kiểm kê GĐ1 2026-11-30): X là struct/enum không phải kiểu lang capability/secret/bộ nhớ (E0313); MỌI trường của mọi
+    /// biến thể so được theo cấu trúc dưới ràng buộc của impl (E0311). Chính X ở trường bị coi là so được (kiểu đệ quy đã bị E0301 chặn).
+    fn validate_eq_impl(&mut self, imp: &ImplDef, node: gt_ast::NodeId) {
+        let Ty::Adt(d, self_args) = &imp.self_ty else {
+            if !matches!(imp.self_ty, Ty::Err) {
+                self.err(
+                    "E0311",
+                    node,
+                    imp.span,
+                    "`⊐ Eq for` chỉ áp dụng cho struct/enum (tuple, số nguyên, `bool`, `char`, `&str` tự so được)".to_string(),
+                );
+            }
+            return;
+        };
+        let Some(adt) = self.db.adts.get(d).cloned() else {
+            self.err(
+                "E9901",
+                node,
+                imp.span,
+                "lỗi nội bộ: ADT của `⊐ Eq for` không có trong cơ sở kiểu".to_string(),
+            );
+            return;
+        };
+        if matches!(
+            adt.lang,
+            Some(
+                Lang::Secret
+                    | Lang::Cap
+                    | Lang::Vec
+                    | Lang::Owned
+                    | Lang::Text
+                    | Lang::Arena
+                    | Lang::Mutex
+                    | Lang::Atomic
+                    | Lang::Cell
+            )
+        ) {
+            let name = self.defs()[d.index()].path.clone();
+            self.err(
+                "E0313",
+                node,
+                imp.span,
+                format!("không thể `⊐ Eq for {name}`: kiểu secret/capability/bộ nhớ không so bằng theo cấu trúc (D13, D28)"),
+            );
+            return;
+        }
+        let tys: Vec<Ty> = match &adt.kind {
+            AdtKind::Struct(fs) => fs.iter().map(|f| f.ty.clone()).collect(),
+            AdtKind::Enum(vs) => vs.iter().flat_map(|v| v.fields.clone()).collect(),
+        };
+        let scope = crate::traits::scope_bounds(&imp.generics.iter().collect::<Vec<_>>());
+        let mut infer = InferCtx::new();
+        for t in tys {
+            let ft = subst_with(&t, &adt.generics, self_args);
+            let ok = matches!(&ft, Ty::Adt(x, _) if x == d)
+                || self.db.eq_able(&mut infer, &ft, &scope, 0);
+            if !ok {
+                let s = ft.render(self.defs());
+                self.err(
+                    "E0311",
+                    node,
+                    imp.span,
+                    format!("`⊐ Eq` không hợp lệ: trường kiểu `{s}` không so bằng được theo cấu trúc (số thực, tham chiếu khác `&str`, lát/mảng, kiểu lang; tham số kiểu cần `T: Eq` trên impl)"),
                 );
                 return;
             }

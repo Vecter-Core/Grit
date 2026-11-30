@@ -13,8 +13,8 @@ Tài liệu cho NGƯỜI DÙNG (và AI viết Grit). Chi tiết kỹ thuật, b�
 | closure, macro, `dyn`, `async`, `unsafe` cho người dùng, `f32`, tham số lifetime lồng | hàm có tên + con trỏ hàm (không bắt biến); tách hàm; `f64`; vùng đời tường minh một cấp |
 | toán tử `?`, phân rã tuple `(a, b) ≔ f()` | `⌥ r { Ok(v) ↦ …, Err(e) ↦ … }`; `t ≔ f(); a ≔ t.0;` (cả bốn capstone viết được không cần chúng) |
 | `Cap<Fs>::sub` (chia nhỏ quyền), `Cap<Net>::connect` | đã GỠ khỏi prelude (Kiểm kê GĐ1 2026-11-30) ⇒ `check` ĐỎ E0309. `Option::unwrap/is_some`, `Cap<Env>::var`, `Cap<Clock>::now`, `Host::fs` nay CHẠY ở exe LLVM (và thông dịch với hàm thuần) |
-| `==` trên tuple/`&T`/Option/struct/lát | so từng trường; `*a == *b`; `cmp(..).is_eq()`; `[u8]::equals` |
-| bộ giải không chứng minh được bước PHI TUYẾN (`x ← x * 2` tiến tới cận); `x / k`, `a % b` thì ĐƯỢC từ GÓI 12 (ADR-C16) | nhiên liệu (`core::fuel_left`) hoặc ngân sách độ sâu |
+| `==` trên `&T`/lát/mảng/struct-enum chưa khai `⊐ Eq` (tuple, `Option`, `Result`, ADT có `⊐ Eq` thì ĐƯỢC từ 2026-11-30) | `*a == *b`; thêm `⊐ Eq for X { }`; `[u8]::equals` |
+| bộ giải không chứng minh được bước PHI TUYẾN thật (`x ← x * x`, `i ← i + f(..)`); `x / k`, `a % b` ĐƯỢC từ GÓI 12 (ADR-C16), `x ← k·x + c` (k ≥ 2, như `x ← x * 2`, `w ← w + w`) ĐƯỢC từ 2026-11-30 | nhiên liệu (`core::fuel_left`) hoặc ngân sách độ sâu |
 | mảng `.len()` | `&a[0usize..N]` hoặc truyền `&a` vào hàm nhận `&[T]` (ép unsize có từ GÓI 12) |
 | `u128` trong `⌥` thiếu nhánh `_` | luôn thêm `_` |
 

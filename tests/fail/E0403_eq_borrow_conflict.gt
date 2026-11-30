@@ -1,0 +1,4 @@
+// expect: fail E0403
+// note: `a == g(&!a)`: hai vế được mượn theo thứ tự như Rust (`&a` rồi `&!a`) ⇒ xung đột mượn
+ƒ g(x: &!(u32, u32)) → (u32, u32) ! ∅ { x.0 ← 5; *x }
+ƒ f() → bool ! ∅ { μa ≔ (1u32, 2u32); a == g(&!a) }

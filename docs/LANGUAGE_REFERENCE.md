@@ -305,7 +305,7 @@ Số thực không có Obligation tràn; NaN/inf theo IEEE-754. Kết quả củ
 
 ### 3.4 So sánh, logic, số thực
 
-- `==`/`≠` chỉ cho số nguyên, `bool`, `char`, `&str`. Tuple, `&T`, `Option`, struct/enum: `E0301` (so từng trường, `*a == *b`, hoặc `cmp(..)` cho kiểu `Ord`).
+- `==`/`≠` cho số nguyên, `bool`, `char`, `&str` (so byte) và — THEO CẤU TRÚC (2026-11-30, Kiểm kê GĐ1) — tuple, `Option`, `Result`, `Ordering`, `IoError`, struct/enum có `⊐ Eq for X { }` (mọi trường so được; tham số kiểu cần `T: Eq` trên impl; kiểu secret/capability/bộ nhớ: `E0313`; trường không so được: `E0311`). Hai vế được MƯỢN CHUNG (không move), so thẻ biến thể trước rồi mới so payload. Vẫn `E0301`: `&T` (T ≠ `str`; dùng `*a == *b`), lát/mảng, số thực bên trong, kiểu chứa tham số kiểu ở chỗ so, struct/enum không có `Eq`.
 - **`==`/`≠` trên số thực là ĐỎ** (`E0303`, D4); `< > ≤ ≥` vẫn dùng được.
 - `∧ ∨` ngắn mạch, toán hạng `bool`. Điều kiện `⎇`/`⟳` phải là `bool`, không có truthiness ngầm.
 - `f64`: IEEE-754, `+ - * /`, so sánh thứ tự, `-x`; phương thức `sqrt to_i64 to_bits is_nan`, hàm `core::f64_from_bits`. Bộ giải M7 coi giá trị `f64` là bí ẩn (không chứng minh được gì về chúng).
@@ -315,7 +315,7 @@ Số thực không có Obligation tràn; NaN/inf theo IEEE-754. Kết quả củ
 ```
 
 ```grit fail=E0301
-ƒ main() → bool ! ∅ { (1, 2) == (1, 2) }
+ƒ main() → bool ! ∅ { (1.5, 2) == (1.5, 2) }
 ```
 
 ### 3.5 Thứ tự đánh giá và biến tạm
@@ -434,7 +434,7 @@ Phần tử for-in: range cho giá trị (`i: u32`); `&[T]` cho `&T`; `&![T]` ch
 <a id="s4-3"></a>
 ### 4.3 Nhiên liệu (`fuel`)
 
-Khi biến thể không chứng minh được bằng quan hệ chỉ số (bước tiến nhân đôi `w ← w + w`, `i ← i + f(..)`, đệ quy tương hỗ), dùng một bộ đếm `fuel` giảm 1 mỗi vòng cùng điều kiện `fuel > 0` và `↓ fuel`, rồi gọi `core::fuel_left(fuel)` **ngay sau vòng**: vòng thoát vì cạn nhiên liệu (`fuel == 0`) ⇒ abort `fuel_exhausted`. Đó là check lúc chạy (GHI CHÚ `N0905`); nếu bộ giải biết nhiên liệu **luôn** cạn khi thoát thì là `E0901`. Chương trình tự lo nhiên liệu đủ lớn.
+Khi biến thể không chứng minh được bằng quan hệ chỉ số (bước tiến `x ← x * x`, `i ← i + f(..)`, đệ quy tương hỗ; nhân đôi `w ← w + w`/`x ← 3 * x + 1` thì ĐƯỢC từ 2026-11-30), dùng một bộ đếm `fuel` giảm 1 mỗi vòng cùng điều kiện `fuel > 0` và `↓ fuel`, rồi gọi `core::fuel_left(fuel)` **ngay sau vòng**: vòng thoát vì cạn nhiên liệu (`fuel == 0`) ⇒ abort `fuel_exhausted`. Đó là check lúc chạy (GHI CHÚ `N0905`); nếu bộ giải biết nhiên liệu **luôn** cạn khi thoát thì là `E0901`. Chương trình tự lo nhiên liệu đủ lớn.
 
 ```grit value=1024
 ƒ main() → u64 ! ∅ {
@@ -1320,7 +1320,7 @@ Tóm tắt `docs/KNOWN_LIMITATIONS.md` (đọc bản gốc để có số liệu
 
 - **Chỉ là bằng chứng thực nghiệm.** Borrowck: NLL sound nhưng không complete (dương tính giả đo được 0,92% trên chương trình oracle-sạch); bằng chứng gồm corpus, đột biến toàn crate, oracle động trên 20 000 chương trình ngẫu nhiên; hai lỗ hổng soundness thật đã tìm thấy và vá; còn 4 đột biến chưa giải quyết (3 theo hướng chặt hơn, 1 phụ thuộc việc chưa có mutability bên trong ngoài `Cell`).
 - **Bộ giải M7** (khoảng + zone) sound, không complete; **69 đột biến "xoá thêm check" còn mở** ⇒ mặc định giữ mọi check (`--checks=all`); "chắc chắn sai" dựa trên khả năng tới của phân tích nên có thể từ chối chương trình hợp lệ (hướng chặt hơn). Hàm > 24 biến nguyên: `N0605`; vòng thứ 13 trở đi có biến thể 2 biến có thể `E0702` oan: tách hàm.
-- **Dừng (M8):** biến thể chỉ tuyến tính (±1 hệ số); bước tiến nhân đôi (`w ← w + w`) hay `lo ← lo + w` chưa chứng minh được (dùng mẫu [nhiên liệu](#s4-3) ở 4.3); đệ quy qua giá trị hàm/phương thức trait luôn cần `div`; kiểm dừng phụ thuộc `select_impl` (chọn sai impl có thể bỏ sót chu trình).
+- **Dừng (M8):** biến thể chỉ tuyến tính (±1 hệ số); bước `x ← k·x + c` (k ≥ 2, chỉ nhắc chính `x`) được từ 2026-11-30; `x ← x * x` hay `lo ← lo + w` chưa chứng minh được (dùng mẫu [nhiên liệu](#s4-3) ở 4.3); đệ quy qua giá trị hàm/phương thức trait luôn cần `div`; kiểm dừng phụ thuộc `select_impl` (chọn sai impl có thể bỏ sót chu trình).
 - **Đa luồng:** không TSan, không loom, không oracle động cho đua dữ liệu; thông dịch tuần tự không phải bằng chứng cho codegen; chỉ `Atomic` cho `bool i32 u32 i64 u64 usize`; khoá chỉ qua `Mutex::with`.
 - **IR Guard:** nghĩa vụ nhạy cảm kiểm theo **lớp**, không theo từng điểm; Guard-post đếm abort theo (hàm, loại), không theo vị trí; `release`/`release-o2` đặt bộ tối ưu LLVM vào TCB.
 - **Quét bí mật** (`S101 S102 S201 S202`) là kinh nghiệm, không đầy đủ; taint theo thân hàm, không xuyên hàm.
@@ -1354,7 +1354,7 @@ Tại thời điểm viết, tài liệu này ghi hành vi thật của `gritc`.
 ### 18.4 Seed 1.0 — giới hạn bề mặt ngôn ngữ/thư viện (nói thẳng; cách né)
 
 - `Option::is_some` và `Option::unwrap` chỉ là **khai báo hợp đồng** của prelude, không có thân MIR: gọi chúng trong chương trình chạy thật thì backend llvm từ chối (mã 3, "hàm không có thân MIR"); và vì `unwrap` đòi `⊳ self.is_some()` với đối số không `Copy`, gritc thường báo `E0902` ngay ở `check`. **Né:** `⌥ x { Some(v) ↦ …, None ↦ … }`, `unwrap_or`, `is_none` (gói `std`).
-- `==`/`≠` chỉ cho số nguyên, `bool`, `char`, `&str` (tuple, `&T`, `Option`, ADT: `E0301`). **Né:** so từng trường, `*a == *b`, `cmp(..).is_eq()` cho kiểu `Ord`.
+- `==`/`≠` cho số nguyên, `bool`, `char`, `&str`, tuple, `Option`/`Result`, struct/enum có `⊐ Eq` (so cấu trúc, 2026-11-30); `&T`, lát/mảng, tham số kiểu: `E0301`. **Né:** `*a == *b`, `[u8]::equals`, `cmp(..).is_eq()` cho kiểu `Ord`.
 - Hàm của prelude không có thân (bodiless) nên không bổ sung được bằng Grit trong `lib/core`; hàm mới đặt trong `lib/std` (gói Rig `std`).
 - Mỗi lần sửa mã của gói Rig phải `rig lock` rồi mới `rig build/run`; rig từ chối khi lệch.
 - **D7 cấm biến/tham số cục bộ trùng TÊN MODULE (tên tệp `.gt`) ở bất kỳ gói nào** trong đồ thị (không gian tên phẳng): nếu tệp của bạn là `base.gt` mà thư viện `std` có biến cục bộ `base` thì `E0205` trỏ vào `std.gt`. `lib/std` giảm nhẹ bằng hậu tố `_`; nếu vẫn gặp, **đổi tên tệp của bạn** (`base.gt` → `base_util.gt`).

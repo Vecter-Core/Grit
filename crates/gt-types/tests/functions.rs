@@ -203,9 +203,10 @@ fn checked_arithmetic_returns_the_lang_option() {
 #[test]
 fn equality_is_limited_to_comparable_types() {
     ok("ƒ f(a: &str, b: &str) → bool ! ∅ { a == b }");
-    // tuple: CHƯA (FB-C13: backend LLVM không cài, thông dịch từng khác ngữ nghĩa) ⇒ E0301 ngay ở cổng
+    // tuple: so THEO CẤU TRÚC từ Kiểm kê GĐ1 (2026-11-30; M5 khai triển, không dựa backend — FB-C13 không còn áp dụng); tuple chứa `&T` (T ≠ str): vẫn E0301
+    ok("ƒ f(a: (i32, bool), b: (i32, bool)) → bool ! ∅ { a == b }");
     err(
-        "ƒ f(a: (i32, bool), b: (i32, bool)) → bool ! ∅ { a == b }",
+        "ƒ f(a: (&i32, bool), b: (&i32, bool)) → bool ! ∅ { a == b }",
         "E0301",
         1,
     );

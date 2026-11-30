@@ -1,0 +1,5 @@
+// expect: pass
+// note: `⊐ <T: Eq> Eq for W<T>` hợp lệ; dùng ở kiểu cụ thể W<u8>
+▢ W<T> { v: T }
+⊐ <T: Eq> Eq for W<T> { }
+ƒ f(a: W<u8>, b: W<u8>) → bool ! ∅ { a == b ∧ Ordering::Less ≠ Ordering::Equal }

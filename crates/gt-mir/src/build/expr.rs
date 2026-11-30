@@ -1173,6 +1173,9 @@ impl Builder<'_> {
             B::Ge => Some(BinOp::Ge),
             _ => None,
         };
+        if matches!(op, B::Eq | B::Ne) && matches!(self.ty_of(lhs)?, Ty::Tuple(_) | Ty::Adt(..)) {
+            return self.struct_eq(op == B::Ne, lhs, rhs);
+        }
         if let Some(c) = cmp(op) {
             let mut ab = self.seq_operands(&[lhs, rhs], false)?;
             let b2 = ab.remove(1);
@@ -1286,6 +1289,205 @@ impl Builder<'_> {
             }
             _ => ice("toán tử nhị phân lạ"),
         }
+    }
+
+    /// `a == b` / `a ≠ b` trên tuple / ADT có `Eq` (Kiểm kê GĐ1 2026-11-30, quyết định Opus A): MƯỢN CHUNG hai vế theo thứ tự (như Rust
+    /// tự lấy `&a`, `&b` — M6 thấy và chặn xung đột như với `PartialEq::eq(&a, &b)`), rồi so THEO CẤU TRÚC qua `*ra`, `*rb` bằng CHÍNH các
+    /// nguyên thủy MIR sẵn có (`BinaryOp` trên lá, `BitAnd`, `Discriminant` + `SwitchInt`, `Downcast`/`Field`): KHÔNG thêm câu lệnh/terminator,
+    /// backend không đổi, không thêm TCB. Enum: so thẻ trước, CHỈ đọc payload khi hai thẻ bằng nhau (không bao giờ đọc payload sai biến thể).
+    fn struct_eq(&mut self, negate: bool, lhs: &Expr, rhs: &Expr) -> R<Rvalue> {
+        let ty = self.ty_of(lhs)?;
+        let mut refs = Vec::with_capacity(2);
+        for side in [lhs, rhs] {
+            let p = if self.is_place_expr(side) {
+                self.as_place(side)?
+            } else {
+                self.temp_place(side)?
+            };
+            let r = self.temp(Ty::Ref(false, Box::new(ty.clone())));
+            let rv = self.new_borrow(BorrowKind::Shared, p);
+            self.assign(Place::local(r), rv);
+            refs.push(Place::local(r).project(PlaceElem::Deref));
+        }
+        let res = self.temp(Ty::Bool);
+        let (pb, pa) = (refs.remove(1), refs.remove(0));
+        // biến tạm của phép so: KHÔNG đăng ký vào frame mà sống/chết TƯỜNG MINH, để tạm tạo trong một nhánh biến thể chết trước điểm hợp
+        // (storage nhất quán trên mọi đường vào — validate MIR)
+        let mut live = Vec::new();
+        self.eq_into(res, pa, pb, &ty, 0, &mut live)?;
+        for l in live {
+            self.push(StatementKind::StorageDead(l));
+        }
+        let o = Operand::Copy(Place::local(res));
+        Ok(if negate {
+            Rvalue::UnaryOp(UnOp::Not, o)
+        } else {
+            Rvalue::Use(o)
+        })
+    }
+
+    /// Ghi `a == b` (so cấu trúc, kiểu `ty`) vào bool `res`; khối hiện tại sau lời gọi là điểm hợp. Lá không so được ⇒ ICE (M4 đã kiểm
+    /// `eq_usable`; tới đây là lỗi nội bộ — fail-closed, không đoán).
+    fn eq_scratch(&mut self, ty: Ty, live: &mut Vec<Local>) -> Local {
+        let t = self.decl_temp_unregistered(ty);
+        self.push(StatementKind::StorageLive(t));
+        live.push(t);
+        t
+    }
+
+    fn eq_into(
+        &mut self,
+        res: Local,
+        a: Place,
+        b: Place,
+        ty: &Ty,
+        depth: u32,
+        live: &mut Vec<Local>,
+    ) -> R<()> {
+        if depth > 64 {
+            return ice("so cấu trúc lồng quá sâu sau M4");
+        }
+        match ty {
+            Ty::Int(_) | Ty::Bool | Ty::Char => {
+                self.assign(
+                    Place::local(res),
+                    Rvalue::BinaryOp(BinOp::Eq, Operand::Copy(a), Operand::Copy(b)),
+                );
+                Ok(())
+            }
+            Ty::Ref(false, inner) if matches!(**inner, Ty::Str) => {
+                self.assign(
+                    Place::local(res),
+                    Rvalue::BinaryOp(BinOp::Eq, Operand::Copy(a), Operand::Copy(b)),
+                );
+                Ok(())
+            }
+            Ty::Tuple(ts) => {
+                let fields: Vec<(u32, Ty)> = ts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, t)| (u32::try_from(i).unwrap_or(u32::MAX), t.clone()))
+                    .collect();
+                self.fields_eq(res, (&a, &b), &fields, None, depth, live)
+            }
+            Ty::Adt(d, targs) => {
+                let Some(adt) = self.db.adts.get(d).cloned() else {
+                    return ice("so cấu trúc: ADT không có trong cơ sở kiểu");
+                };
+                match &adt.kind {
+                    AdtKind::Struct(_) => {
+                        let fields: Vec<(u32, Ty)> = variant_fields(self.db, *d, 0, targs)
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, t)| (u32::try_from(i).unwrap_or(u32::MAX), t))
+                            .collect();
+                        self.fields_eq(res, (&a, &b), &fields, None, depth, live)
+                    }
+                    AdtKind::Enum(vs) => {
+                        let (da, db) = (
+                            self.eq_scratch(Ty::Int(IntTy::Usize), live),
+                            self.eq_scratch(Ty::Int(IntTy::Usize), live),
+                        );
+                        self.assign(Place::local(da), Rvalue::Discriminant(a.clone()));
+                        self.assign(Place::local(db), Rvalue::Discriminant(b.clone()));
+                        self.assign(
+                            Place::local(res),
+                            Rvalue::BinaryOp(
+                                BinOp::Eq,
+                                Operand::Copy(Place::local(da)),
+                                Operand::Copy(Place::local(db)),
+                            ),
+                        );
+                        let with_payload: Vec<u32> = (0..vs.len())
+                            .filter(|i| !vs[*i].fields.is_empty())
+                            .map(|i| u32::try_from(i).unwrap_or(u32::MAX))
+                            .collect();
+                        if with_payload.is_empty() {
+                            return Ok(());
+                        }
+                        let join = self.new_block();
+                        let same = self.new_block();
+                        // thẻ khác ⇒ `res` = false, xong; thẻ bằng ⇒ so payload của ĐÚNG biến thể đó
+                        self.terminate(TerminatorKind::SwitchInt {
+                            discr: Operand::Copy(Place::local(res)),
+                            targets: vec![(1, same)],
+                            otherwise: join,
+                        })?;
+                        self.cur = same;
+                        let mut targets = Vec::new();
+                        let arms: Vec<(u32, BasicBlock)> = with_payload
+                            .iter()
+                            .map(|v| (*v, self.new_block()))
+                            .collect();
+                        for (v, bb) in &arms {
+                            targets.push((u128::from(*v), *bb));
+                        }
+                        // biến thể không payload: thẻ bằng ⇒ bằng (`res` đã là true)
+                        self.terminate(TerminatorKind::SwitchInt {
+                            discr: Operand::Copy(Place::local(da)),
+                            targets,
+                            otherwise: join,
+                        })?;
+                        for (v, bb) in arms {
+                            self.cur = bb;
+                            let fields: Vec<(u32, Ty)> = variant_fields(self.db, *d, v, targs)
+                                .into_iter()
+                                .enumerate()
+                                .map(|(i, t)| (u32::try_from(i).unwrap_or(u32::MAX), t))
+                                .collect();
+                            let mut inner = Vec::new();
+                            self.fields_eq(res, (&a, &b), &fields, Some(v), depth, &mut inner)?;
+                            for l in inner {
+                                self.push(StatementKind::StorageDead(l));
+                            }
+                            self.goto(join)?;
+                        }
+                        self.cur = join;
+                        Ok(())
+                    }
+                }
+            }
+            other => ice(format!(
+                "so cấu trúc trên kiểu không so được sau M4: {other:?}"
+            )),
+        }
+    }
+
+    /// `res` = ∧ các trường (`Downcast(v)` trước nếu là biến thể enum); không trường ⇒ true. Mỗi trường so vào bool riêng rồi `BitAnd`
+    /// (mọi trường đều đã khởi tạo nên đọc hết là an toàn; enum lồng tự chặn việc đọc payload sai biến thể trong `eq_into`).
+    fn fields_eq(
+        &mut self,
+        res: Local,
+        (a, b): (&Place, &Place),
+        fields: &[(u32, Ty)],
+        variant: Option<u32>,
+        depth: u32,
+        live: &mut Vec<Local>,
+    ) -> R<()> {
+        let proj = |p: &Place, i: u32, t: &Ty| {
+            let base = match variant {
+                Some(v) => p.clone().project(PlaceElem::Downcast(v)),
+                None => p.clone(),
+            };
+            base.project(PlaceElem::Field(i, t.clone()))
+        };
+        self.assign(
+            Place::local(res),
+            Rvalue::Use(Operand::Const(Const::Bool(true))),
+        );
+        for (i, t) in fields {
+            let f = self.eq_scratch(Ty::Bool, live);
+            self.eq_into(f, proj(a, *i, t), proj(b, *i, t), t, depth + 1, live)?;
+            self.assign(
+                Place::local(res),
+                Rvalue::BinaryOp(
+                    BinOp::BitAnd,
+                    Operand::Copy(Place::local(res)),
+                    Operand::Copy(Place::local(f)),
+                ),
+            );
+        }
+        Ok(())
     }
 
     /// `x ∈ r`: `r.start ≤ x` và `x < r.end` (hoặc `≤` với `a..=b`).

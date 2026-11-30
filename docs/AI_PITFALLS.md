@@ -128,18 +128,24 @@ SAU:
 ƒ main() → i32 ! ∅ { 0 }
 ```
 
-## 4. E0301 — so sánh `Option` bằng `==`/`!=`
-Vì sao: `==` chưa hỗ trợ cho `Option<T>`.
-Viết đúng: dùng `⌥` (match).
+## 4. E0301 — so sánh struct/enum bằng `==`/`!=` mà kiểu chưa khai `⊐ Eq`
+Vì sao: từ 2026-11-30 (Kiểm kê GĐ1) `==`/`≠` so THEO CẤU TRÚC tuple, `Option`, `Result`, `Ordering` và struct/enum CÓ `⊐ Eq for X { }`
+(mọi trường so được: số nguyên, `bool`, `char`, `&str`, tuple, kiểu có `Eq`). Struct/enum KHÔNG khai `Eq` (chọn tường minh như `Copy`),
+`&T` (T ≠ `str`), lát/mảng, số thực, tham số kiểu: vẫn `E0301`.
+Viết đúng: thêm `⊐ Eq for P { }` (hoặc so từng trường; `*a == *b` cho tham chiếu).
 TRƯỚC:
 ```grit fail=E0301
-ƒ has(o: Option<usize>) → bool ! ∅ { o != None }
-ƒ main() → i32 ! ∅ { has(Some(1usize)); 0 }
+▢ P { x: u32 }
+ƒ same(a: P, b: P) → bool ! ∅ { a == b }
+ƒ main() → i32 ! ∅ { same(P { x: 1 }, P { x: 1 }); 0 }
 ```
 SAU:
 ```grit
-ƒ has(o: Option<usize>) → bool ! ∅ { ⌥ o { Some(_) ↦ true, None ↦ false } }
-ƒ main() → i32 ! ∅ { has(Some(1usize)); 0 }
+▢ P { x: u32 }
+⊐ Eq for P { }
+ƒ same(a: P, b: P) → bool ! ∅ { a == b }
+ƒ has(o: Option<usize>) → bool ! ∅ { o != None }
+ƒ main() → i32 ! ∅ { same(P { x: 1 }, P { x: 1 }); has(Some(1usize)); 0 }
 ```
 
 ## 5. (ĐÃ HẾT, GÓI 12) E0403 — truyền `st` và đọc `st.field` trong cùng lời gọi

@@ -1,0 +1,3 @@
+// expect: fail E0301
+// note: tuple chứa số thực không so bằng được (D4)
+ƒ f() → bool ! ∅ { (1.5, 2) == (1.5, 2) }

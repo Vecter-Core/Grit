@@ -1,0 +1,5 @@
+// expect: fail E0311
+// note: trường kiểu struct KHÔNG có `⊐ Eq` ⇒ `⊐ Eq` của kiểu bao không hợp lệ
+▢ Q { x: u32 }
+▢ P { q: Q }
+⊐ Eq for P { }
