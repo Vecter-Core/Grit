@@ -1,0 +1,8 @@
+// expect: fail E0301
+// note: FB-P2-05 — `Option<_>` so bằng trước khi `_` thành `f64` (D4): trước sửa ICE ở M5 ("so cấu trúc trên kiểu không so được sau M4")
+ƒ main() → i32 ! ∅ {
+  μa ≔ None;
+  x ≔ a == None;
+  a ← Some(1.5);
+  ⌥ x { true ↦ 1, false ↦ 0 }
+}
