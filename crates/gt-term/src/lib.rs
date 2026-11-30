@@ -197,89 +197,104 @@ fn const_cycles(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
         .enumerate()
         .map(|(i, b)| (b.node, i))
         .collect();
+    // FB-P2-07: kiểm `⊳`/`⊲` lúc chạy (chèn sau M8) chạy thân hợp đồng mỗi lần gọi hàm ⇒ cạnh của thân hợp đồng gộp vào nút hàm sở hữu (như FB-C35)
+    let mut contracts: BTreeMap<NodeId, Vec<&Body>> = BTreeMap::new();
+    for b in &m.bodies {
+        if matches!(b.kind, BodyKind::Pre | BodyKind::Post) {
+            contracts.entry(b.sig_node).or_default().push(b);
+        }
+    }
     let mut adj: Vec<Vec<usize>> = vec![Vec::new(); bodies.len()];
     let mut self_loop = vec![false; bodies.len()];
-    for (i, b) in bodies.iter().enumerate() {
+    for (i, owner) in bodies.iter().enumerate() {
         let mut targets: BTreeSet<NodeId> = BTreeSet::new();
-        let mut visit = |o: &gt_mir::Operand| match o {
-            gt_mir::Operand::Const(gt_mir::Const::Item { node, .. })
-            | gt_mir::Operand::Const(gt_mir::Const::FnItem { node, .. }) => {
-                targets.insert(*node);
-            }
-            _ => {}
-        };
-        let mut calls: Vec<&Callee> = Vec::new();
-        for bb in &b.blocks {
-            for st in &bb.statements {
-                if let gt_mir::StatementKind::Assign(_, rv) = &st.kind {
-                    use gt_mir::Rvalue as R;
-                    match rv {
-                        R::Use(o)
-                        | R::Repeat(o, _)
-                        | R::Cast(o, _)
-                        | R::CastFits(o, _)
-                        | R::UnaryOp(_, o) => visit(o),
-                        R::BinaryOp(_, a, c) | R::CheckedBinaryOp(_, a, c) => {
-                            visit(a);
-                            visit(c);
-                        }
-                        R::Aggregate(_, v) => v.iter().for_each(&mut visit),
-                        R::Ref(..) | R::Len(_) | R::Discriminant(_) => {}
-                    }
-                }
-            }
-            if let Some(tm) = &bb.terminator {
-                match &tm.kind {
-                    TerminatorKind::Call { callee, args, .. } => {
-                        args.iter().for_each(&mut visit);
-                        calls.push(callee);
-                    }
-                    TerminatorKind::SwitchInt { discr, .. } => visit(discr),
-                    TerminatorKind::Assert { cond, .. } => visit(cond),
-                    _ => {}
-                }
-            }
+        let mut srcs: Vec<&Body> = vec![*owner];
+        if matches!(owner.kind, BodyKind::Fn)
+            && let Some(cs) = contracts.get(&owner.node)
+        {
+            srcs.extend(cs.iter().copied());
         }
-        for c in calls {
-            match c {
-                Callee::Fn { node, .. } => {
+        for b in srcs {
+            let mut visit = |o: &gt_mir::Operand| match o {
+                gt_mir::Operand::Const(gt_mir::Const::Item { node, .. })
+                | gt_mir::Operand::Const(gt_mir::Const::FnItem { node, .. }) => {
                     targets.insert(*node);
                 }
-                Callee::TraitMethod {
-                    trait_def,
-                    member,
-                    self_ty,
-                    generics,
-                } => {
-                    let resolved = (!self_ty.has_param() && !self_ty.has_infer())
-                        .then(|| {
-                            t.db.resolve_trait_method(*trait_def, *member, self_ty, generics)
-                        })
-                        .flatten();
-                    if let Some((n2, _)) = resolved {
-                        targets.insert(n2);
-                    } else {
-                        let name =
-                            t.db.traits
-                                .get(trait_def)
-                                .and_then(|td| td.members.get(*member))
-                                .map(|mm| mm.name.clone());
-                        for imp in &t.db.impls {
-                            if imp
-                                .trait_ref
-                                .as_ref()
-                                .is_some_and(|r| r.trait_def == *trait_def)
-                            {
-                                for mm in &imp.members {
-                                    if Some(&mm.name) == name.as_ref() {
-                                        targets.insert(mm.node);
+                _ => {}
+            };
+            let mut calls: Vec<&Callee> = Vec::new();
+            for bb in &b.blocks {
+                for st in &bb.statements {
+                    if let gt_mir::StatementKind::Assign(_, rv) = &st.kind {
+                        use gt_mir::Rvalue as R;
+                        match rv {
+                            R::Use(o)
+                            | R::Repeat(o, _)
+                            | R::Cast(o, _)
+                            | R::CastFits(o, _)
+                            | R::UnaryOp(_, o) => visit(o),
+                            R::BinaryOp(_, a, c) | R::CheckedBinaryOp(_, a, c) => {
+                                visit(a);
+                                visit(c);
+                            }
+                            R::Aggregate(_, v) => v.iter().for_each(&mut visit),
+                            R::Ref(..) | R::Len(_) | R::Discriminant(_) => {}
+                        }
+                    }
+                }
+                if let Some(tm) = &bb.terminator {
+                    match &tm.kind {
+                        TerminatorKind::Call { callee, args, .. } => {
+                            args.iter().for_each(&mut visit);
+                            calls.push(callee);
+                        }
+                        TerminatorKind::SwitchInt { discr, .. } => visit(discr),
+                        TerminatorKind::Assert { cond, .. } => visit(cond),
+                        _ => {}
+                    }
+                }
+            }
+            for c in calls {
+                match c {
+                    Callee::Fn { node, .. } => {
+                        targets.insert(*node);
+                    }
+                    Callee::TraitMethod {
+                        trait_def,
+                        member,
+                        self_ty,
+                        generics,
+                    } => {
+                        let resolved = (!self_ty.has_param() && !self_ty.has_infer())
+                            .then(|| {
+                                t.db.resolve_trait_method(*trait_def, *member, self_ty, generics)
+                            })
+                            .flatten();
+                        if let Some((n2, _)) = resolved {
+                            targets.insert(n2);
+                        } else {
+                            let name =
+                                t.db.traits
+                                    .get(trait_def)
+                                    .and_then(|td| td.members.get(*member))
+                                    .map(|mm| mm.name.clone());
+                            for imp in &t.db.impls {
+                                if imp
+                                    .trait_ref
+                                    .as_ref()
+                                    .is_some_and(|r| r.trait_def == *trait_def)
+                                {
+                                    for mm in &imp.members {
+                                        if Some(&mm.name) == name.as_ref() {
+                                            targets.insert(mm.node);
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                    Callee::Value(_) => {}
                 }
-                Callee::Value(_) => {}
             }
         }
         for n in targets {
