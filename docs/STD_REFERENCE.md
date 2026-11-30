@@ -346,6 +346,8 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: không
 - `ƒ fmt_hex(buf_: &![u8; 24], n: u64) → usize ! ∅` — 16 chữ số hex (chữ thường) của `n` căn phải trong `buf_`; trả chỉ số bắt đầu (n = 0 ⇒ một chữ số `0`)
   - hiệu ứng: `∅`; abort: không
+- `ƒ split_once<'a>(s: &'a str, sep: &str) → Option<(&'a str, &'a str)> ! ∅` — tách tại lần xuất hiện ĐẦU TIÊN của `sep` (không rỗng hay rỗng): `Some((trước, sau))`, không có ⇒ `None`. `sep` rỗng ⇒ `Some(("", s))`.
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ abs_i64(x: i64) → Option<i64> ! ∅` — số học kiểm tràn không abort
   - hiệu ứng: `∅`; abort: không (trả `None` cho `i64::MIN`)
 - `ƒ pow_u64(base_: u64, exp_: u32) → Option<u64> ! ∅`
@@ -459,6 +461,14 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: không (trả `Err(ParseError)`)
 - `ƒ parse_i64(&self) → Result<i64, ParseError> ! ∅`
   - hiệu ứng: `∅`; abort: không (trả `Err(ParseError)`)
+- `ƒ trim(&self) → &str ! ∅` — Kiểm kê GĐ1 (2026-11-30): bỏ khoảng trắng ASCII (space, tab, `\n`, `\r`) ở hai đầu / đầu / cuối. Cắt ở byte ASCII nên luôn ở biên ký tự.
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ trim_start(&self) → &str ! ∅`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ trim_end(&self) → &str ! ∅`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ field_end(&self, from_: usize, sep: u8) → usize ! ∅ ⊲ result >= from_` — cuối trường bắt đầu tại `from_`: vị trí byte `sep` đầu tiên tại/sau `from_`, hoặc `max(len, from_)`. Hậu điều kiện cho phép vòng tách trường `⟳ pos < n ↓ n - pos { e ≔ s.field_end(pos, 44u8); f ≔ s.slice(pos, e); …; pos ← e + 1usize; }` được M8 chứng minh dừng. `sep` nên là ASCII (byte < 128): cắt ở byte nối của ký tự nhiều byte ⇒ `slice` abort `slice_range` (fail-closed, không bao giờ ra `&str` hỏng)
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 
 ### `⊐ Cap<Out>`
 
@@ -477,6 +487,8 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `{mem}`; abort: như `Vec::push`
 - `ƒ push_i64(&!self, n: i64) ! {mem}`
   - hiệu ứng: `{mem}`; abort: như `Vec::push`
+- `ƒ flush_to(&!self, o: &Cap<Out>) ! {io}` — BỘ GHI ĐỆM opt-in (Kiểm kê GĐ1 2026-11-30, ROADMAP 1.2; stdout của gt-rt VẪN không đệm theo Q75): gom byte bằng `push_*` rồi ghi MỘT lần. Ghi ra stdout rồi làm rỗng bộ đệm (giữ dung lượng). Lỗi ghi ⇒ abort `io_error` như `write_bytes`; byte chưa `flush_to` KHÔNG tự ghi khi kết thúc.
+  - hiệu ứng: `{io}`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 
 ### `⊐ <T: Ord + Copy> [T]`
 

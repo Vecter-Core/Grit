@@ -552,6 +552,79 @@ fn pure_cases(rng: &mut Rng, edge: bool) -> Vec<Pure> {
             fold_bytes(m_trim(s.as_bytes())),
         );
     });
+    // ---- Kiểm kê GĐ1 (2026-11-30): str::trim/trim_start/trim_end/field_end, std::split_once — chuỗi có ký tự nhiều byte `é` và dấu `,`/`=`
+    const ALPHA2: [char; 8] = ['a', 'é', ',', '=', ' ', '\t', '\n', 'b'];
+    let wstr2 = |r: &mut Rng, maxlen: u64| -> String {
+        (0..r.below(maxlen + 1))
+            .map(|_| ALPHA2[r.below(ALPHA2.len() as u64) as usize])
+            .collect()
+    };
+    let mut r5b = Rng(rng.next());
+    t(&mut out, reps, "str::trim", &mut |_, p| {
+        let s = wstr2(&mut r5b, 9);
+        p.push(
+            &format!("fold_bytes({}.trim().as_bytes())", glit(&s)),
+            fold_bytes(m_trim(s.as_bytes())),
+        );
+    });
+    let mut r5c = Rng(rng.next());
+    t(&mut out, reps, "str::trim_start", &mut |_, p| {
+        let s = wstr2(&mut r5c, 9);
+        let a = s.bytes().position(|c| !is_ws(c)).unwrap_or(s.len());
+        p.push(
+            &format!("fold_bytes({}.trim_start().as_bytes())", glit(&s)),
+            fold_bytes(&s.as_bytes()[a..]),
+        );
+    });
+    let mut r5d = Rng(rng.next());
+    t(&mut out, reps, "str::trim_end", &mut |_, p| {
+        let s = wstr2(&mut r5d, 9);
+        let e = s.bytes().rposition(|c| !is_ws(c)).map_or(0, |i| i + 1);
+        p.push(
+            &format!("fold_bytes({}.trim_end().as_bytes())", glit(&s)),
+            fold_bytes(&s.as_bytes()[..e]),
+        );
+    });
+    let mut r5e = Rng(rng.next());
+    t(&mut out, reps, "str::field_end", &mut |_, p| {
+        let s = wstr2(&mut r5e, 9);
+        let from = r5e.below(s.len() as u64 + 3) as usize;
+        let n = s.len();
+        let m = if from >= n {
+            from.max(n)
+        } else {
+            s.as_bytes()[from..]
+                .iter()
+                .position(|&c| c == b',')
+                .map_or(n, |i| i + from)
+        };
+        p.push(
+            &format!("(({}.field_end({from}usize, 44u8)) as u64)", glit(&s)),
+            m as u64,
+        );
+    });
+    let mut r5f = Rng(rng.next());
+    t(&mut out, reps, "std::split_once", &mut |_, p| {
+        let s = wstr2(&mut r5f, 9);
+        let sep = ["=", ",", "a=", ""][r5f.below(4) as usize];
+        let want = match s.split_once(sep) {
+            Some((x, y)) => {
+                fold_bytes(x.as_bytes())
+                    .wrapping_mul(1_000_003)
+                    .wrapping_add(fold_bytes(y.as_bytes()))
+                    + 1
+            }
+            None => 0,
+        };
+        p.push(
+            &format!(
+                "⌥ std::split_once({}, {}) {{ Some(q) ↦ (fold_bytes(q.0.as_bytes()) *% 1000003u64 +% fold_bytes(q.1.as_bytes())) +% 1u64, None ↦ 0u64 }}",
+                glit(&s),
+                glit(sep)
+            ),
+            want,
+        );
+    });
     // ---- phân tích số
     let mut r6 = Rng(rng.next());
     t(&mut out, reps, "[u8]::parse_u64", &mut |k, p| {
