@@ -310,7 +310,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                     }
                 } else {
                     let ok = self.is_numeric(&lt) || matches!(r, Ty::Char | Ty::Err);
-                    if !ok {
+                    if !ok && !self.ord_compare(e, &lt) {
                         let s = self.show(&lt);
                         self.err(
                             "E0301",

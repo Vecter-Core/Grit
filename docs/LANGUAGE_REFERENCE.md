@@ -307,6 +307,7 @@ Số thực không có Obligation tràn; NaN/inf theo IEEE-754. Kết quả củ
 
 - `==`/`≠` cho số nguyên, `bool`, `char`, `&str` (so byte) và — THEO CẤU TRÚC (2026-11-30, Kiểm kê GĐ1) — tuple, `Option`, `Result`, `Ordering`, `IoError`, struct/enum có `⊐ Eq for X { }` (mọi trường so được; tham số kiểu cần `T: Eq` trên impl; kiểu secret/capability/bộ nhớ: `E0313`; trường không so được: `E0311`). Hai vế được MƯỢN CHUNG (không move), so thẻ biến thể trước rồi mới so payload. Vẫn `E0301`: `&T` (T ≠ `str`; dùng `*a == *b`), lát/mảng, số thực bên trong, kiểu chứa tham số kiểu ở chỗ so, struct/enum không có `Eq`.
 - **`==`/`≠` trên số thực là ĐỎ** (`E0303`, D4); `< > ≤ ≥` vẫn dùng được.
+- `< > ≤ ≥` trên kiểu KHÔNG phải số/`char` (2026-11-30, Kiểm kê GĐ1): hợp lệ khi kiểu (bỏ mọi lớp `&`) có `Ord` — `T: Ord` trong phạm vi hoặc `⊐ Ord for X` (kể cả impl của `lib/std` cho số nguyên/tuple/`Text`…). Nghĩa: `Ord::cmp(&a, &b)` so với `Less` (`<`), `Greater` (`>`), không-`Greater` (`≤`), không-`Less` (`≥`); hai vế MƯỢN CHUNG (không move). Phương thức riêng tên `cmp` không phải `Ord::cmp` không được dùng (`E0301`). `cmp` tự dùng `<` trên chính kiểu của nó là đệ quy (`E0703`).
 - `∧ ∨` ngắn mạch, toán hạng `bool`. Điều kiện `⎇`/`⟳` phải là `bool`, không có truthiness ngầm.
 - `f64`: IEEE-754, `+ - * /`, so sánh thứ tự, `-x`; phương thức `sqrt to_i64 to_bits is_nan`, hàm `core::f64_from_bits`. Bộ giải M7 coi giá trị `f64` là bí ẩn (không chứng minh được gì về chúng).
 

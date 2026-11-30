@@ -27,7 +27,8 @@
 // Kết quả so sánh ba chiều (ADR-032, Q71): enum thay cho số để không có giá trị không hợp lệ. Enum nguyên tử là `AtomicOrdering`.
 ⊔ Ordering { Less, Equal, Greater }
 ⊐ Eq for Ordering { }
-// Thứ tự toàn phần do NGƯỜI DÙNG cài (`⊐ Ord for X`); lib/core không cài sẵn cho kiểu nào (thân prelude không có MIR).
+#lang(ord)
+// Thứ tự toàn phần do NGƯỜI DÙNG cài (`⊐ Ord for X`); lib/core không cài sẵn cho kiểu nào (thân prelude không có MIR). `a < b` (`>`, `≤`, `≥`) trên kiểu có `Ord` = `Ord::cmp(&a, &b)` so với `Less`/`Greater` (M5 khai triển; Kiểm kê GĐ1).
 ⊏ Ord { ƒ cmp(&self, o: &Self) → Ordering ! ∅; }
 #lang(atomic_int)
 ⊏ AtomicInt { }

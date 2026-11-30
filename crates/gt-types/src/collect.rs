@@ -51,6 +51,9 @@ pub enum Lang {
     /// trên struct/enum. Tuple tự có (thành phần so được); ADT cần `⊐ Eq for X { }` hợp lệ (mọi trường so được, như `Copy`). M5 khai triển
     /// `==` thành so từng trường/thẻ biến thể — backend không đổi, không thêm TCB.
     Eq,
+    /// `Ord` (Kiểm kê GĐ1 2026-11-30, mục M4 `<` trên `T: Ord`): `a < b`/`>`/`≤`/`≥` trên kiểu không phải số/`char` có `Ord::cmp`
+    /// ⇒ M5 khai triển thành `Ord::cmp(&a, &b)` + so thẻ `Ordering`. Không thêm intrinsic, không đổi backend.
+    Ord,
 }
 
 impl Lang {
@@ -82,6 +85,7 @@ impl Lang {
             "sync" => Lang::Sync,
             "owned" => Lang::Owned,
             "eq" => Lang::Eq,
+            "ord" => Lang::Ord,
             _ => return None,
         })
     }

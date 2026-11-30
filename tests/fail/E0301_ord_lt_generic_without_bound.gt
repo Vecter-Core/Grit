@@ -1,0 +1,3 @@
+// expect: fail E0301
+// note: tham số kiểu không có ràng buộc `Ord` ⇒ `<` không hợp lệ
+ƒ less<T: Copy>(a: T, b: T) → bool ! ∅ { a < b }

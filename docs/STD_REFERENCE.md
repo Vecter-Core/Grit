@@ -24,7 +24,7 @@
 - `⊏ Sync { }`
 - `⊔ AtomicOrdering { Relaxed, Acquire, Release, AcqRel, SeqCst }`
 - `⊔ Ordering { Less, Equal, Greater }` — Kết quả so sánh ba chiều (ADR-032, Q71): enum thay cho số để không có giá trị không hợp lệ. Enum nguyên tử là `AtomicOrdering`.
-- `⊏ Ord { ƒ cmp(&self, o: &Self) → Ordering ! ∅; }` — Thứ tự toàn phần do NGƯỜI DÙNG cài (`⊐ Ord for X`); lib/core không cài sẵn cho kiểu nào (thân prelude không có MIR).
+- `⊏ Ord { ƒ cmp(&self, o: &Self) → Ordering ! ∅; }` — Thứ tự toàn phần do NGƯỜI DÙNG cài (`⊐ Ord for X`); lib/core không cài sẵn cho kiểu nào (thân prelude không có MIR). `a < b` (`>`, `≤`, `≥`) trên kiểu có `Ord` = `Ord::cmp(&a, &b)` so với `Less`/`Greater` (M5 khai triển; Kiểm kê GĐ1).
 - `⊏ AtomicInt { }`
 - `▢ Atomic<T: AtomicInt> { v: T }`
 - `▢ Mutex<T, L> { v: T }`

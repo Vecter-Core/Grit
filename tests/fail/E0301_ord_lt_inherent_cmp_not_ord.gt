@@ -1,0 +1,5 @@
+// expect: fail E0301
+// note: phương thức RIÊNG tên `cmp` không phải `Ord::cmp` ⇒ `<` không được khai triển (không đoán theo tên)
+▢ P { v: i32 }
+⊐ P { ƒ cmp(&self, o: &P) → Ordering ! ∅ { Ordering::Less } }
+ƒ main() → i32 ! ∅ { a ≔ P { v: 1i32 }; b ≔ P { v: 2i32 }; ⎇ a < b { 1i32 } ⇝ { 0i32 } }

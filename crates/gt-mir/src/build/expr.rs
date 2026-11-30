@@ -1176,6 +1176,11 @@ impl Builder<'_> {
         if matches!(op, B::Eq | B::Ne) && matches!(self.ty_of(lhs)?, Ty::Tuple(_) | Ty::Adt(..)) {
             return self.struct_eq(op == B::Ne, lhs, rhs);
         }
+        if matches!(op, B::Lt | B::Le | B::Gt | B::Ge)
+            && let Some(site) = self.t.sites.get(&e.id).cloned()
+        {
+            return self.ord_cmp(op, &site, lhs, rhs);
+        }
         if let Some(c) = cmp(op) {
             let mut ab = self.seq_operands(&[lhs, rhs], false)?;
             let b2 = ab.remove(1);
@@ -1330,6 +1335,100 @@ impl Builder<'_> {
         } else {
             Rvalue::Use(o)
         })
+    }
+
+    /// `a < b` / `>` / `≤` / `≥` trên kiểu có `Ord` (Kiểm kê GĐ1; M4 `ord_compare` đã ghi điểm gọi `Ord::cmp` tại nút so sánh): MƯỢN CHUNG hai
+    /// vế theo thứ tự (bỏ mọi lớp `&` của kiểu vế bằng `Deref`), gọi `Ord::cmp(&a, &b)` qua CHÍNH điểm gọi của M4, rồi so thẻ `Ordering`:
+    /// `<` ⇔ `Less`, `>` ⇔ `Greater`, `≤` ⇔ không `Greater`, `≥` ⇔ không `Less`. Chỉ dùng nguyên thủy MIR sẵn có (lời gọi trait,
+    /// `Discriminant`, `BinaryOp`) ⇒ backend không đổi, không thêm TCB.
+    fn ord_cmp(
+        &mut self,
+        op: BinaryOp,
+        site: &gt_types::CallSite,
+        lhs: &Expr,
+        rhs: &Expr,
+    ) -> R<Rvalue> {
+        use BinaryOp as B;
+        let mut ty = self.ty_of(lhs)?;
+        let mut derefs = 0usize;
+        while let Ty::Ref(_, inner) = ty {
+            ty = *inner;
+            derefs += 1;
+        }
+        let ord_ret = match &site.target {
+            CallTarget::TraitMethod {
+                trait_def, member, ..
+            } => self
+                .db
+                .traits
+                .get(trait_def)
+                .and_then(|td| td.members.get(*member))
+                .map(|m| m.ret.clone()),
+            CallTarget::Fn(_) => None,
+        };
+        let ord_ret = match ord_ret {
+            Some(t) => t,
+            None => match &site.target {
+                CallTarget::Fn(n) => match self
+                    .db
+                    .impls
+                    .iter()
+                    .flat_map(|i| i.members.iter())
+                    .find(|m| m.node == *n)
+                {
+                    Some(m) => m.ret.clone(),
+                    None => return ice("so thứ tự: không tìm được kiểu trả của `Ord::cmp`"),
+                },
+                CallTarget::TraitMethod { .. } => {
+                    return ice("so thứ tự: thành viên trait `cmp` không có trong cơ sở kiểu");
+                }
+            },
+        };
+        let Ty::Adt(od, _) = &ord_ret else {
+            return ice("so thứ tự: `Ord::cmp` không trả enum `Ordering`");
+        };
+        let Some(AdtKind::Enum(vs)) = self.db.adts.get(od).map(|a| a.kind.clone()) else {
+            return ice("so thứ tự: `Ordering` không phải enum");
+        };
+        let want = if matches!(op, B::Lt | B::Ge) { "Less" } else { "Greater" };
+        let Some(vi) = vs.iter().position(|v| v.name == want) else {
+            return ice("so thứ tự: `Ordering` thiếu biến thể `Less`/`Greater`");
+        };
+        let mut refs = Vec::with_capacity(2);
+        for side in [lhs, rhs] {
+            let mut p = if self.is_place_expr(side) {
+                self.as_place(side)?
+            } else {
+                self.temp_place(side)?
+            };
+            for _ in 0..derefs {
+                p = p.project(PlaceElem::Deref);
+            }
+            let rt = Ty::Ref(false, Box::new(ty.clone()));
+            let r = self.temp(rt.clone());
+            let rv = self.new_borrow(BorrowKind::Shared, p);
+            self.assign(Place::local(r), rv);
+            refs.push(self.operand_of(Place::local(r), &rt));
+        }
+        let o = self.temp(ord_ret.clone());
+        let c = Self::callee_of(site);
+        let spans = vec![lhs.span, rhs.span];
+        self.emit_call(&Place::local(o), c, refs, spans, &ord_ret)?;
+        let d = self.temp(Ty::Int(IntTy::Usize));
+        self.assign(Place::local(d), Rvalue::Discriminant(Place::local(o)));
+        let bo = if matches!(op, B::Lt | B::Gt) {
+            BinOp::Eq
+        } else {
+            BinOp::Ne
+        };
+        Ok(Rvalue::BinaryOp(
+            bo,
+            Operand::Copy(Place::local(d)),
+            Operand::Const(Const::Int {
+                bits: u128::try_from(vi).unwrap_or(u128::MAX),
+                ty: IntTy::Usize,
+            }),
+        ))
     }
 
     /// Ghi `a == b` (so cấu trúc, kiểu `ty`) vào bool `res`; khối hiện tại sau lời gọi là điểm hợp. Lá không so được ⇒ ICE (M4 đã kiểm
