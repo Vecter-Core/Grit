@@ -1,0 +1,27 @@
+[package]
+name = "gt-glirllvm"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Grit B1 (ADR-P2-02, điều kiện (i)): hạ GLIR → LLVM IR 1:1 (đường hạ THỨ HAI, song song MIR→LLVM của gt-codegen-llvm). CHỈ dùng trong test (gritc không gọi); chưa quyết định đầu ra sản phẩm."
+
+[dependencies]
+gt-glir = { path = "../gt-glir" }
+gt-llvm = { path = "../gt-llvm" }
+
+[dev-dependencies]
+gt-driver = { path = "../gt-driver" }
+gt-glirgen = { path = "../gt-glirgen" }
+gt-guard = { path = "../gt-guard" }
+gt-codegen-llvm = { path = "../gt-codegen-llvm" }
+gt-mir = { path = "../gt-mir" }
+gt-types = { path = "../gt-types" }
+gt-resolve = { path = "../gt-resolve" }
+
+# `deny` + `#[allow]` có chú thích SAFETY duy nhất ở `gep` (lib.rs), như gt-codegen-llvm.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }

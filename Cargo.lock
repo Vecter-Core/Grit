@@ -170,6 +170,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "gt-glirllvm"
+version = "0.1.0"
+dependencies = [
+ "gt-codegen-llvm",
+ "gt-driver",
+ "gt-glir",
+ "gt-glirgen",
+ "gt-guard",
+ "gt-llvm",
+ "gt-mir",
+ "gt-resolve",
+ "gt-types",
+]
+
+[[package]]
 name = "gt-guard"
 version = "0.1.0"
 dependencies = [

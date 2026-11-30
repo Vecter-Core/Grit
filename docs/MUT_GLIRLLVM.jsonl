@@ -1,0 +1,7 @@
+{"id": "m1", "file": "crates/gt-glirllvm/src/lib.rs", "old": "BinOp::SDiv => build_int_signed_div", "new": "→ build_int_unsigned_div", "status": "killed", "note": "sống với backend+gen_exe(100 seed); GIẾT sau khi thêm ops_exe", "source": "tay", "commit": "987058f"}
+{"id": "m2", "file": "crates/gt-glirllvm/src/lib.rs", "old": "abort: const_int(code)", "new": "→ code ^ 1", "status": "killed", "note": "backend (f64/abort cover)", "source": "tay", "commit": "987058f"}
+{"id": "m3", "file": "crates/gt-glirllvm/src/lib.rs", "old": "CmpPred::Slt → SLT", "new": "→ ULT", "status": "killed", "note": "gen_exe", "source": "tay", "commit": "987058f"}
+{"id": "m4", "file": "crates/gt-glirllvm/src/lib.rs", "old": "FPToSI: x", "new": "→ fneg x trước fptosi", "status": "killed", "note": "sống với backend+gen_exe; GIẾT sau khi thêm ops_exe", "source": "tay", "commit": "987058f"}
+{"id": "m5", "file": "crates/gt-glirllvm/src/lib.rs", "old": "BinOp::AShr: build_right_shift(.., true)", "new": "→ false", "status": "killed", "note": "ops_exe", "source": "tay", "commit": "987058f"}
+{"id": "m6", "file": "crates/gt-glirllvm/src/lib.rs", "old": "FCmpPred::Une → UNE", "new": "→ ONE", "status": "killed", "note": "ops_exe", "source": "tay", "commit": "987058f"}
+{"id": "m7", "file": "crates/gt-glirllvm/src/lib.rs", "old": "i128 const [lo, hi]", "new": "→ [lo, 0]", "status": "killed", "note": "ops_exe", "source": "tay", "commit": "987058f"}
