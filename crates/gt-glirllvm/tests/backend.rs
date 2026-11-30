@@ -162,3 +162,31 @@ fn the_abort_cover_rejects_llvm_that_lost_an_abort_or_a_function() {
     .expect("đọc");
     assert!(gt_glirllvm::check_abort_cover(&c, &lm, &|g| g.to_string()).is_empty());
 }
+
+/// FB-P2-06: bộ hạ lỗi biến điều kiện chốt thành HẰNG (`br i1 false` vào khối abort — khối còn nhưng chết) phải bị chốt (d)-tương đương bắt;
+/// chốt chết HỢP LỆ (điều kiện GLIR là `icmp` hai hằng, IRBuilder tự gấp) thì không bị đòi.
+#[test]
+fn the_abort_cover_rejects_an_abort_made_dead_by_a_constant_branch() {
+    let want = gt_glir::parse(
+        "glir 1\nfn @f(%x: i8) -> i8 {\nentry:\n  %c = icmp eq i8 %x, i8 0\n  condbr %c, bad, ok\nbad:\n  abort overflow\nok:\n  ret i8 %x\n}\n",
+    )
+    .expect("đọc");
+    // "bộ hạ lỗi": cùng hình dạng nhưng điều kiện thành hằng false ⇒ khối `bad` còn trong LLVM nhưng không tới được
+    let lost = gt_glir::parse(
+        "glir 1\nfn @f(%x: i8) -> i8 {\nentry:\n  %c = icmp eq i8 %x, i8 0\n  condbr i1 0, bad, ok\nbad:\n  abort overflow\nok:\n  ret i8 %x\n}\n",
+    )
+    .expect("đọc");
+    let tm = gt_glirllvm::target_machine().expect("tm");
+    let ctx = Context::create();
+    let lm = gt_glirllvm::lower(&ctx, &tm, &lost, &gt_glirllvm::Opts::default()).expect("hạ");
+    let v = gt_glirllvm::check_abort_cover(&want, &lm, &|g| g.to_string());
+    assert!(v.iter().any(|x| x.contains("gritrt_abort(1)")), "{v:?}");
+    // chốt chết hợp lệ: `icmp ule i64 0, 1` gấp thành true ở CẢ HAI phía ⇒ không đòi
+    let folded = gt_glir::parse(
+        "glir 1\nfn @f() -> i64 {\nentry:\n  %c = icmp ule i64 i64 0, i64 1\n  condbr %c, ok, bad\nbad:\n  abort slice_range\nok:\n  ret i64 i64 0\n}\n",
+    )
+    .expect("đọc");
+    let lf = gt_glirllvm::lower(&ctx, &tm, &folded, &gt_glirllvm::Opts::default()).expect("hạ");
+    let v = gt_glirllvm::check_abort_cover(&folded, &lf, &|g| g.to_string());
+    assert!(v.is_empty(), "{v:?}");
+}
