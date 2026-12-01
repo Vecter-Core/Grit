@@ -38,3 +38,16 @@ fn formatted_output_still_parses_for_block_as_range_end_and_edition2_wildcard_le
     let out2 = format_with_edition("t.gt", src2, 2).expect("fmt ed2");
     assert!(parses(&out2, 2), "sau fmt ed2 không còn parse được:\n{out2}");
 }
+
+/// Q-V3-27 (Opus 2026-12-01): `Foo<>` và `t.00` không có dạng chuẩn giữ nguyên token ⇒ gt-fmt báo E1301 (KHÔNG ICE E9901).
+#[test]
+fn empty_generic_args_and_leading_zero_tuple_index_are_e1301_not_ice_v3_27() {
+    for src in [
+        "≡ S ≔ Foo<>;\n",
+        "ƒ f(t: (u32, u32)) → u32 ! ∅ { t.00 }\n",
+    ] {
+        let e = format_with_edition("t.gt", src, 1).expect_err("phải bị từ chối");
+        let codes: Vec<String> = e.codes();
+        assert_eq!(codes, vec!["E1301".to_string()], "{src}: {codes:?}");
+    }
+}
