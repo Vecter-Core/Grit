@@ -1,0 +1,9 @@
+// expect: fail E0309
+// note: V3-21d/FB-V3-21: `▢ W<T: Copy>` — literal `W { v: owned }` phải thoả ràng buộc `T: Copy` của struct
+▢ W<T: Copy> { ◈ v: T }
+ƒ main() → u32 ! {mem} {
+  a ≔ root_alloc();
+  o ≔ Owned::new(&a, 1u32);
+  w ≔ W { v: o };
+  0u32
+}

@@ -560,6 +560,18 @@ impl Tables {
         }
     }
 
+    /// Module-tệp (tổ tiên là con trực tiếp của gốc) chứa `d`; chính `d` nếu không có.
+    fn file_module(&self, d: DefId) -> DefId {
+        let mut cur = d;
+        while let Some(p) = self.defs[cur.index()].parent {
+            if p == self.root {
+                return cur;
+            }
+            cur = p;
+        }
+        d
+    }
+
     /// Ghi cạnh phụ thuộc `from` → module nhà của `target` (ADR-017 mục 6).
     pub fn note_edge(&mut self, from: DefId, target: DefId, file: FileId, span: Span) {
         let t = self.home_module(target);
@@ -571,6 +583,12 @@ impl Tables {
             return;
         }
         self.edges.entry((from, t)).or_default().push((file, span));
+        // V3-19b: thêm cạnh ở mức MODULE-TỆP (con trực tiếp của gốc) để vòng liên tệp đi qua module con
+        // (a::sub → b → a::other) vẫn thành thành phần liên thông mạnh.
+        let (ff, ft) = (self.file_module(from), self.file_module(t));
+        if ff != ft && (ff, ft) != (from, t) {
+            self.edges.entry((ff, ft)).or_default().push((file, span));
+        }
     }
 
     /// Tra `name` trong bảng của `container`. `from = Some(m)` kiểm khả kiến từ module `m`.
@@ -612,11 +630,40 @@ impl Tables {
                     };
                 }
                 match target {
-                    Some(t) => Found::Def(t),
+                    Some(t) => {
+                        // V3-19a: `◈ ⇲ a::secret;` ở module con công khai tên, KHÔNG được nới khả kiến của mục đích:
+                        // người ngoài chỉ thấy mục qua tên nhập khi chính mục đó thấy được từ chỗ họ.
+                        if let Some(f) = from
+                            && !self.target_visible(t, f)
+                        {
+                            return Found::Hidden {
+                                site: (self.defs[t.index()].file, self.defs[t.index()].name_span),
+                                owner: self.target_owner(t),
+                            };
+                        }
+                        Found::Def(t)
+                    }
                     None => Found::Silent,
                 }
             }
         }
+    }
+
+    /// Module (hoặc module chứa enum) sở hữu khả kiến của định nghĩa `t`.
+    fn target_owner(&self, t: DefId) -> DefId {
+        let Some(c) = self.defs[t.index()].parent else {
+            return t;
+        };
+        if self.defs[c.index()].kind == DefKind::Enum {
+            self.defs[c.index()].parent.unwrap_or(c)
+        } else {
+            c
+        }
+    }
+
+    fn target_visible(&self, t: DefId, from: DefId) -> bool {
+        self.defs[t.index()].parent.is_none()
+            || self.visible(from, self.target_owner(t), self.defs[t.index()].public)
     }
 
     /// Đi dọc `rest` bắt đầu từ định nghĩa `cur`; kiểm khả kiến từ module `from`.

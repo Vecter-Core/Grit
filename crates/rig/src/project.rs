@@ -215,6 +215,8 @@ struct Loader {
     seen: BTreeMap<PathBuf, usize>,
     pkgs: Vec<Package>,
     stack: Vec<PathBuf>,
+    /// tên gói song song với `stack` (V3-41)
+    stack_names: Vec<String>,
 }
 
 impl Loader {
@@ -254,6 +256,14 @@ impl Loader {
                 canon.display()
             ));
         }
+        // V3-41: tên trùng với gói TỔ TIÊN đang được nạp (chưa vào `pkgs`) cũng là hai gói khác nhau cùng tên
+        if let Some(anc) = self.stack_names.iter().position(|n| *n == name) {
+            return Err(format!(
+                "hai gói khác nhau cùng tên `{name}`: {} (tổ tiên) và {}",
+                self.stack[anc].display(),
+                canon.display()
+            ));
+        }
         if let Some(other) = self.pkgs.iter().find(|p| p.name == name) {
             return Err(format!(
                 "hai gói khác nhau cùng tên `{name}`: {} và {}",
@@ -262,9 +272,11 @@ impl Loader {
             ));
         }
         self.stack.push(canon.clone());
+        self.stack_names.push(name.clone());
         for (dn, dp) in &deps {
             self.load(&canon.join(dp), Some(dn), false)?;
         }
+        self.stack_names.pop();
         self.stack.pop();
         let files = read_sources(&canon)?;
         let idx = self.pkgs.len();
@@ -289,6 +301,7 @@ pub fn load(root_dir: &Path) -> Result<Project, String> {
         seen: BTreeMap::new(),
         pkgs: Vec::new(),
         stack: Vec::new(),
+        stack_names: Vec::new(),
     };
     l.load(root_dir, None, true)?;
     let p = Project { pkgs: l.pkgs };

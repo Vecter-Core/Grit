@@ -305,7 +305,8 @@
             ⎇ m == 9223372036854775808u64 { Ok(0i64 - 9223372036854775807i64 - 1i64) } ⇝ { Ok(0i64 - (m as i64)) }
           }
         },
-        Err(e) ↦ Err(e),
+        // V3-40: "-" có ký tự nhưng không có chữ số ⇒ Invalid (Empty chỉ khi KHÔNG có ký tự nào)
+        Err(e) ↦ { ⎇ self.len() == 1usize { Err(ParseError::Invalid) } ⇝ { Err(e) } },
       }
     } ⇝ {
       ⌥ parse_digits(self) {
@@ -389,10 +390,24 @@
 // số học kiểm tràn không abort
 ◈ ƒ abs_i64(x: i64) → Option<i64> ! ∅ { ⎇ x >= 0i64 { Some(x) } ⇝ { 0i64 -? x } }
 ◈ ƒ pow_u64(base_: u64, exp_: u32) → Option<u64> ! ∅ {
+  // V3-40: bình phương liên tiếp (≤ 32 vòng) thay vì O(exp_); kết quả y hệt (None khi tràn u64). Bình phương chỉ khi còn bit sau ⇒ bit đó sẽ dùng nó.
   μr ≔ Some(1u64);
+  μb ≔ Some(base_);
+  μe ≔ exp_;
   μi ≔ 0u32;
-  ⟳ i < exp_ ↓ exp_ - i {
-    ⌥ r { Some(v) ↦ { r ← v *? base_; }, None ↦ { } }
+  ⟳ i < 32u32 ↓ 32u32 - i {
+    ⎇ e % 2u32 == 1u32 {
+      ⌥ r {
+        Some(v) ↦ {
+          ⌥ b { Some(x) ↦ { r ← v *? x; }, None ↦ { r ← None; } }
+        },
+        None ↦ { },
+      }
+    } ⇝ { }
+    e ← e / 2u32;
+    ⎇ e > 0u32 {
+      ⌥ b { Some(x) ↦ { b ← x *? x; }, None ↦ { } }
+    } ⇝ { }
     i ← i + 1u32;
   }
   r
@@ -474,7 +489,8 @@
   μc ≔ 8usize;
   μi ≔ 0u32;
   ⟳ i < 62u32 ↓ 62u32 - i {
-    ⎇ c < n { c ← c * 2usize; } ⇝ { }
+    // V3-40: dừng ở 2^63 (c * 2 từ 2^63 sẽ tràn usize và abort `overflow` với n > 2^63)
+    ⎇ c < n ∧ c <= 4611686018427387904usize { c ← c * 2usize; } ⇝ { }
     i ← i + 1u32;
   }
   c
@@ -542,9 +558,14 @@
       i ← i + 1usize;
     }
     self.ents.truncate(w);
+    // V3-40: `rebuild` là công khai: tự bảo đảm bất biến (live = số entry sống; số ô luỹ thừa 2 ≥ 4·(live+1)) cho mọi `newcap_`
+    self.live ← w;
+    μnc ≔ next_cap(newcap_);
+    need_ ≔ next_cap((w + 1usize) * 4usize);
+    ⎇ nc < need_ { nc ← need_; } ⇝ { }
     self.slots.truncate(0usize);
     μz ≔ 0usize;
-    ⟳ z < newcap_ ↓ newcap_ - z {
+    ⟳ z < nc ↓ nc - z {
       self.slots.push(0usize);
       z ← z + 1usize;
     }
