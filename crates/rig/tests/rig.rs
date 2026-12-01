@@ -659,3 +659,46 @@ fn new_adds_the_std_dependency_g14() {
     let toml = std::fs::read_to_string(d.join("nostd/rig.toml")).expect("toml");
     assert!(!toml.contains("std ="), "{toml}");
 }
+
+/// V3-41: `rig.lock` có băm chứa ký tự nhiều byte cắt giữa ký tự ở byte 23 KHÔNG được làm rig panic (exit 101): phải báo lệch (mã 10).
+#[test]
+fn lock_with_multibyte_hash_is_a_mismatch_not_a_panic() {
+    let d = tmp("lock_utf8");
+    write(&d.join("app"), "rig.toml", &manifest("app", &[]));
+    write(&d.join("app"), "src/main.gt", "ƒ main() → i32 ! ∅ { 0 }\n");
+    let app = d.join("app");
+    assert_eq!(code(&rig(&app, &["lock"])), 0);
+    let lock = std::fs::read_to_string(app.join("rig.lock")).expect("lock");
+    let bad: String = lock
+        .lines()
+        .map(|l| {
+            if l.starts_with("hash = ") {
+                format!("hash = \"sha256:a{}\"", "á".repeat(40))
+            } else {
+                l.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(app.join("rig.lock"), bad + "\n").expect("ghi");
+    let o = rig(&app, &["check", "--locked"]);
+    assert_eq!(code(&o), 10, "{}", err(&o));
+    assert!(!err(&o).contains("panicked"), "{}", err(&o));
+}
+
+/// V3-41: gói gốc và một gói phụ thuộc CÙNG TÊN (tổ tiên–hậu duệ) phải bị từ chối (mã 11), không ghi hai mục `name = "foo"` vào rig.lock.
+#[test]
+fn ancestor_and_descendant_with_same_package_name_are_rejected() {
+    let d = tmp("dupname");
+    write(&d.join("root"), "rig.toml", &manifest("foo", &[("dep", "../dep_foo")]));
+    write(&d.join("root"), "src/main.gt", "ƒ main() → i32 ! ∅ { 0 }\n");
+    write(&d.join("dep_foo"), "rig.toml", &manifest("dep", &[]));
+    write(&d.join("dep_foo"), "src/dep.gt", "◈ ƒ f() → i32 ! ∅ { 1 }\n");
+    // gói phụ thuộc có tên thật `foo` (trùng gói gốc)
+    write(&d.join("dep_foo"), "rig.toml", &manifest("foo", &[]));
+    write(&d.join("root"), "rig.toml", &manifest("foo", &[("foo", "../dep_foo")]));
+    let o = rig(&d.join("root"), &["check"]);
+    assert_eq!(code(&o), 11, "{}{}", out(&o), err(&o));
+    assert!(err(&o).contains("cùng tên `foo`"), "{}", err(&o));
+    assert!(!d.join("root").join("rig.lock").exists());
+}
