@@ -772,6 +772,12 @@ impl<'e, 'a> Checker<'e, 'a> {
             );
             return Ty::Err;
         };
+        // V3-21d: ràng buộc của tham số kiểu struct (`▢ W<T: Copy>`) phải được thoả ở chỗ dựng literal
+        for (g, a) in adt.generics.iter().zip(&args) {
+            for b in &g.bounds {
+                self.push_oblig(a.clone(), b.trait_def, e.id, e.span);
+            }
+        }
         let forged = matches!(
             adt.lang,
             Some(Lang::Secret | Lang::Cap | Lang::Vec | Lang::Text | Lang::Owned)
