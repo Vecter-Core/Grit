@@ -101,7 +101,11 @@ fn runtime_sig(name: &str) -> Option<(Vec<gt_glir::Ty>, gt_glir::Ty)> {
         ("gritrt_mutex_lock", vec![G::Ptr], G::Void),
         ("gritrt_mutex_unlock", vec![G::Ptr], G::Void),
     ];
-    let bytes_eq = ("gritrt_bytes_eq", vec![G::Ptr, G::I64, G::Ptr, G::I64], G::I32);
+    let bytes_eq = (
+        "gritrt_bytes_eq",
+        vec![G::Ptr, G::I64, G::Ptr, G::I64],
+        G::I32,
+    );
     table
         .into_iter()
         .chain(std::iter::once(bytes_eq))

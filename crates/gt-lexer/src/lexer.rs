@@ -130,12 +130,18 @@ fn is_reserved_letter(c: char) -> bool {
 }
 
 fn is_ident_start(c: char) -> bool {
-    (unicode_ident::is_xid_start(c) || c == '_') && c != '\u{00B5}' && !is_reserved_letter(c) && !is_forbidden(c)
+    (unicode_ident::is_xid_start(c) || c == '_')
+        && c != '\u{00B5}'
+        && !is_reserved_letter(c)
+        && !is_forbidden(c)
 }
 
 fn is_ident_continue(c: char) -> bool {
     // V3-20: MICRO SIGN U+00B5 là XID_Continue nhưng là homoglyph của `μ` (KW_MUT): không bao giờ thuộc định danh.
-    unicode_ident::is_xid_continue(c) && c != '\u{00B5}' && !is_reserved_letter(c) && !is_forbidden(c)
+    unicode_ident::is_xid_continue(c)
+        && c != '\u{00B5}'
+        && !is_reserved_letter(c)
+        && !is_forbidden(c)
 }
 
 /// Hai script khác nhau (không kể Common/Inherited/Unknown) trong cùng một định danh (E1203).

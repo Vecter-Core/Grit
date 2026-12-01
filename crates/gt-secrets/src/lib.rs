@@ -368,7 +368,10 @@ fn scan_body(t: &TypesOutput, b: &Body, out: &mut Vec<Finding>) {
                     match rv {
                         Rvalue::Ref(_, _, q) => {
                             add.push(q.local.index());
-                            if q.projection.iter().any(|e| matches!(e, gt_mir::PlaceElem::Deref)) {
+                            if q.projection
+                                .iter()
+                                .any(|e| matches!(e, gt_mir::PlaceElem::Deref))
+                            {
                                 add.extend(pts[q.local.index()].iter().copied());
                             }
                         }

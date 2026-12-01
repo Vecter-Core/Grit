@@ -80,7 +80,9 @@ fn term_nodes(t: &Term) -> usize {
             1 + term_nodes(a).saturating_add(term_nodes(b))
         }
         Term::Neg(a) => 1 + term_nodes(a),
-        Term::Uf(_, args) => args.iter().fold(1usize, |n, a| n.saturating_add(term_nodes(a))),
+        Term::Uf(_, args) => args
+            .iter()
+            .fold(1usize, |n, a| n.saturating_add(term_nodes(a))),
     }
 }
 
@@ -1405,8 +1407,9 @@ impl<'a> Ctx<'a> {
                     // V3-12d: ghi qua phép chiếu đổi giá trị của `l` ⇒ nguyên tử vị từ thuần trên `l` (và nguyên tử bool của `l`) cũ phải bị xoá
                     // (trước đây chỉ `purge` defs/facts; `st.env` vẫn giữ `is_off(f)` cũ ⇒ nhánh đạt được bị coi là chết)
                     st.env.forget_atom(self.bool_atom(l));
-                    st.env
-                        .retain_atoms(|a| !(a >= PRED_BASE && ((a - PRED_BASE) % 1024) as usize == l));
+                    st.env.retain_atoms(|a| {
+                        !(a >= PRED_BASE && ((a - PRED_BASE) % 1024) as usize == l)
+                    });
                     self.purge(st, l);
                 }
             }

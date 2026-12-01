@@ -241,7 +241,8 @@ fn the_abort_cover_constant_branches_missing_functions_and_entry() {
     let v = gt_glirllvm::check_abort_cover(&two, &lh, &|g| g.to_string(), false);
     for n in ["a", "b"] {
         assert!(
-            v.iter().any(|x| x.starts_with(n) && x.contains("không có trong module LLVM")),
+            v.iter()
+                .any(|x| x.starts_with(n) && x.contains("không có trong module LLVM")),
             "{n}: {v:?}"
         );
     }

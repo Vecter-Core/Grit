@@ -421,5 +421,9 @@ fn lsp_rejects_absurd_content_length_without_crashing() {
         w.flush().expect("flush");
     }
     let st = s.child.wait().expect("chờ");
-    assert_eq!(st.code(), Some(1), "phải thoát có mã 1, không phải tín hiệu: {st:?}");
+    assert_eq!(
+        st.code(),
+        Some(1),
+        "phải thoát có mã 1, không phải tín hiệu: {st:?}"
+    );
 }

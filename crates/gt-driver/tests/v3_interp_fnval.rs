@@ -12,7 +12,11 @@ fn run_interp(src: &str) -> (RunEnd, Option<String>, u64) {
         &Options::default(),
     )
     .expect("check");
-    assert!(res.verdict.allows_output(), "cổng không xanh: {:?}", res.report.diagnostics);
+    assert!(
+        res.verdict.allows_output(),
+        "cổng không xanh: {:?}",
+        res.report.diagnostics
+    );
     let art = res.take_gated().expect("cổng mở");
     let (r, stats) = gt_driver::runner::run_main_stats(art, 10_000_000);
     (r.end, r.value, stats.secret_wipes)
@@ -31,5 +35,8 @@ fn generic_function_called_through_a_function_value_keeps_its_type_environment()
     );
     assert_eq!(end2, RunEnd::Normal);
     assert!(wipes2 >= 1);
-    assert_eq!(wipes, wipes2, "Secret qua tham số kiểu T phải bị xoá như hàm không generic");
+    assert_eq!(
+        wipes, wipes2,
+        "Secret qua tham số kiểu T phải bị xoá như hàm không generic"
+    );
 }

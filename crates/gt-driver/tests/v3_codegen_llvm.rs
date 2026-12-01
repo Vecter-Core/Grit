@@ -14,7 +14,11 @@ fn run(name: &str, src: &str, profile: &str, backend: &str) -> (Option<i32>, Str
     std::fs::write(&f, src).expect("ghi");
     let o = Command::new(env!("CARGO_BIN_EXE_gritc"))
         .env("GRITRT_SECRET_REPORT", "1")
-        .args(["run", &format!("--backend={backend}"), &format!("--profile={profile}")])
+        .args([
+            "run",
+            &format!("--backend={backend}"),
+            &format!("--profile={profile}"),
+        ])
         .arg(&f)
         .output()
         .expect("chạy gritc");
@@ -38,7 +42,10 @@ fn expect_value(name: &str, src: &str, want: &str) {
 fn expect_value_in(name: &str, src: &str, want: &str, interp: bool) {
     for p in PROFILES {
         let (code, out) = run(name, src, p, "llvm");
-        assert!(out.contains(&format!("main trả về {want}")), "[llvm/{p}] {code:?}\n{out}");
+        assert!(
+            out.contains(&format!("main trả về {want}")),
+            "[llvm/{p}] {code:?}\n{out}"
+        );
     }
     if interp {
         let (code, out) = run(name, src, "dev", "interpreter");
@@ -105,6 +112,9 @@ fn option_unwrap_of_secret_wipes_its_stack_temp_v3_14a() {
             .find_map(|l| l.strip_prefix("gritrt_secret_wipes="))
             .and_then(|n| n.split_whitespace().next()?.parse().ok())
             .unwrap_or(0);
-        assert!(w >= 4, "[{p}] số lần xoá {w} < 4 (ô opt.tmp không bị xoá)\n{out}");
+        assert!(
+            w >= 4,
+            "[{p}] số lần xoá {w} < 4 (ô opt.tmp không bị xoá)\n{out}"
+        );
     }
 }

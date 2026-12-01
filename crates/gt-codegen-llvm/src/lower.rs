@@ -1313,8 +1313,8 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 }
                 PlaceElem::Index(l) => {
                     let lp = self.local_ptr(fx, l.index())?;
-                    let idx = llvm(self.builder.build_load(self.i64t(), lp, "idx"))?
-                    .into_int_value();
+                    let idx =
+                        llvm(self.builder.build_load(self.i64t(), lp, "idx"))?.into_int_value();
                     match pv.ty.clone() {
                         Ty::Array(elem, _) => {
                             let at = self.lower_ty(&pv.ty)?;
@@ -1341,7 +1341,8 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                         other => return unsupported(format!("Subslice trên {other:?}")),
                     };
                     let fp = self.local_ptr(fx, from.index())?;
-                    let f = llvm(self.builder.build_load(self.i64t(), fp, "from"))?.into_int_value();
+                    let f =
+                        llvm(self.builder.build_load(self.i64t(), fp, "from"))?.into_int_value();
                     let t = match to {
                         Some(l) => {
                             let tp = self.local_ptr(fx, l.index())?;
@@ -2093,7 +2094,9 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                         .build_unconditional_branch(fx.blocks[b.index()]),
                 )?;
             }
-            TerminatorKind::Drop { place, target } if fx.static_alias.contains_key(&place.local.index()) => {
+            TerminatorKind::Drop { place, target }
+                if fx.static_alias.contains_key(&place.local.index()) =>
+            {
                 // V3-10a: bí danh của static bất biến — không chạy Drop lên global
                 llvm(
                     self.builder

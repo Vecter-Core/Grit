@@ -249,5 +249,9 @@ fn report_limit_keeps_errors_over_notes_regardless_of_position() {
     assert_eq!(r.truncated, 9);
     let mut outer = Diagnostics::new(100);
     outer.add_truncated(r.truncated);
-    assert_eq!(outer.finish().truncated, 9, "cờ truncated không được mất khi gộp");
+    assert_eq!(
+        outer.finish().truncated,
+        9,
+        "cờ truncated không được mất khi gộp"
+    );
 }

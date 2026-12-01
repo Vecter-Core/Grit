@@ -690,13 +690,25 @@ fn lock_with_multibyte_hash_is_a_mismatch_not_a_panic() {
 #[test]
 fn ancestor_and_descendant_with_same_package_name_are_rejected() {
     let d = tmp("dupname");
-    write(&d.join("root"), "rig.toml", &manifest("foo", &[("dep", "../dep_foo")]));
+    write(
+        &d.join("root"),
+        "rig.toml",
+        &manifest("foo", &[("dep", "../dep_foo")]),
+    );
     write(&d.join("root"), "src/main.gt", "ƒ main() → i32 ! ∅ { 0 }\n");
     write(&d.join("dep_foo"), "rig.toml", &manifest("dep", &[]));
-    write(&d.join("dep_foo"), "src/dep.gt", "◈ ƒ f() → i32 ! ∅ { 1 }\n");
+    write(
+        &d.join("dep_foo"),
+        "src/dep.gt",
+        "◈ ƒ f() → i32 ! ∅ { 1 }\n",
+    );
     // gói phụ thuộc có tên thật `foo` (trùng gói gốc)
     write(&d.join("dep_foo"), "rig.toml", &manifest("foo", &[]));
-    write(&d.join("root"), "rig.toml", &manifest("foo", &[("foo", "../dep_foo")]));
+    write(
+        &d.join("root"),
+        "rig.toml",
+        &manifest("foo", &[("foo", "../dep_foo")]),
+    );
     let o = rig(&d.join("root"), &["check"]);
     assert_eq!(code(&o), 11, "{}{}", out(&o), err(&o));
     assert!(err(&o).contains("cùng tên `foo`"), "{}", err(&o));

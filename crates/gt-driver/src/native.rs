@@ -426,8 +426,13 @@ mod transient_tests {
             crate::verdict::run_end_from_exit(Some(0xC000_0005u32 as i32), ""),
             RunEnd::Internal(_)
         ));
-        assert!(matches!(crate::verdict::run_end_from_exit(Some(3), ""), RunEnd::ProgramExit(3)));
-        assert!(matches!(crate::verdict::run_end_from_exit(Some(70), "abort: x\n"), RunEnd::Aborted(a) if a == "x"));
+        assert!(matches!(
+            crate::verdict::run_end_from_exit(Some(3), ""),
+            RunEnd::ProgramExit(3)
+        ));
+        assert!(
+            matches!(crate::verdict::run_end_from_exit(Some(70), "abort: x\n"), RunEnd::Aborted(a) if a == "x")
+        );
         let (a, b) = (
             secure_temp_dir("gritc-test").expect("a"),
             secure_temp_dir("gritc-test").expect("b"),

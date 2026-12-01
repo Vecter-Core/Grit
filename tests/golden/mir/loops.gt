@@ -1,6 +1,6 @@
 ƒ sum_range(n: u32) → u32 ! ∅ {
   μs ≔ 0;
-  ⟳ i in 0..n ↓ n - i { s ← s +% i; }
+  ⟳ i in 0..n { s ← s +% i; }
   s
 }
 ƒ sum_incl(n: u8) → u32 ! ∅ {

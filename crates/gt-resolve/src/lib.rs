@@ -44,7 +44,8 @@ fn module_name(file: &str) -> Result<String, InputError> {
     let stem = file.strip_suffix(".gt").ok_or_else(bad)?;
     let lexed = gt_lexer::lex(stem);
     // V3-19d: định danh homoglyph (E1203)/không NFC (E1204) vẫn ra token `Ident` nên PHẢI kiểm `lexed.errors`
-    let ok = lexed.errors.is_empty() && matches!(lexed.tokens.as_slice(), [a, b] if matches!(&a.kind, TokenKind::Ident(s) if s == stem) && b.kind == TokenKind::Eof);
+    let ok = lexed.errors.is_empty()
+        && matches!(lexed.tokens.as_slice(), [a, b] if matches!(&a.kind, TokenKind::Ident(s) if s == stem) && b.kind == TokenKind::Eof);
     if ok { Ok(stem.to_string()) } else { Err(bad()) }
 }
 

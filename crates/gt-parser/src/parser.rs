@@ -312,7 +312,9 @@ impl Parser {
     /// vì nút thứ k của chuỗi cách gốc `chain - k` mức). Vượt `MAX_DEPTH` (cùng `depth` bên trên) ⇒ E0102.
     pub fn chain_height(&mut self, lhs_h: u32, argv: i64, chain: u32) -> PResult<u32> {
         let inner = i64::from(lhs_h).max(argv).max(0);
-        let h = u32::try_from(inner).unwrap_or(u32::MAX).saturating_add(chain);
+        let h = u32::try_from(inner)
+            .unwrap_or(u32::MAX)
+            .saturating_add(chain);
         if chain > 0 {
             self.chain_check(h)?;
         }

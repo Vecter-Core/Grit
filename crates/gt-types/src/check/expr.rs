@@ -92,7 +92,8 @@ impl<'e, 'a> Checker<'e, 'a> {
                 match self.env.eval_usize(len) {
                     Some(n) => {
                         if n != 1 {
-                            self.repeat_deferred.push((value.id, value.span, vt.clone()));
+                            self.repeat_deferred
+                                .push((value.id, value.span, vt.clone()));
                         }
                         Ty::Array(Box::new(vt), n)
                     }
