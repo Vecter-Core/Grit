@@ -1,0 +1,16 @@
+// expect: fail E0702
+// note: V3-12d — ghi trường bool qua phép chiếu phải xoá nguyên tử vị từ is_off(f) (trước sửa: nhánh vòng vô hạn bị coi là không tới được ⇒ green)
+▢ Flag { b: bool }
+⊐ Copy for Flag { }
+ƒ is_off(f: Flag) → bool ! ∅ { ¬f.b }
+ƒ main() → u32 ! ∅ {
+  μ f: Flag ≔ Flag { b: false };
+  ⎇ is_off(f) {
+    f.b ← true;
+    ⎇ ¬is_off(f) {
+      μ x: u32 ≔ 1u32;
+      ⟳ true ↓ x { }
+    }
+  }
+  0u32
+}
