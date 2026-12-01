@@ -175,7 +175,11 @@ impl Parser {
 
     fn parse_bin(&mut self, min_bp: u8) -> PResult<Expr> {
         let start = self.start();
+        let base = self.hw_begin();
         let mut lhs = self.parse_cast()?;
+        let lhs_h = self.hw;
+        // V3-16: chiều cao CÂY = chuỗi lệch trái (`chain` nút) + max(nhánh trái ngoài cùng, nhánh phải thứ k nằm cách gốc `chain - k + 1` mức)
+        let mut argv: i64 = 0;
         let mut chain = 0u32;
         loop {
             self.work += 1;
@@ -186,8 +190,9 @@ impl Parser {
                 break;
             }
             chain += 1;
-            self.chain_check(chain)?;
+            self.chain_check_h(lhs_h, chain)?;
             self.bump();
+            self.hw = 0;
             let rhs = if assoc == Assoc::Right {
                 self.enter()?;
                 let r = self.parse_bin(bp);
@@ -196,6 +201,7 @@ impl Parser {
             } else {
                 self.parse_bin(bp + 1)?
             };
+            argv = argv.max(i64::from(self.hw) + 1 - i64::from(chain));
             lhs = self.mk_expr(
                 start,
                 ExprKind::Binary {
@@ -215,18 +221,24 @@ impl Parser {
                 ));
             }
         }
+        let h = self.chain_height(lhs_h, argv, chain)?;
+        self.hw = base.max(h);
         Ok(lhs)
     }
 
     fn parse_cast(&mut self) -> PResult<Expr> {
         let start = self.start();
+        let base = self.hw_begin();
         let mut e = self.parse_unary()?;
+        let lhs_h = self.hw;
+        let mut argv: i64 = 0;
         let mut chain = 0u32;
         while self.at(&TokenKind::KwAs) {
             chain += 1;
-            self.chain_check(chain)?;
+            self.chain_check_h(lhs_h, chain)?;
             self.bump();
             let snap = self.snapshot();
+            self.hw = 0;
             let ty = match self.parse_type() {
                 Ok(ty) => ty,
                 Err(abort) => {
@@ -235,6 +247,7 @@ impl Parser {
                     return Err(abort);
                 }
             };
+            argv = argv.max(i64::from(self.hw) + 1 - i64::from(chain));
             e = self.mk_expr(
                 start,
                 ExprKind::Cast {
@@ -243,6 +256,8 @@ impl Parser {
                 },
             );
         }
+        let h = self.chain_height(lhs_h, argv, chain)?;
+        self.hw = base.max(h);
         Ok(e)
     }
 
@@ -303,21 +318,26 @@ impl Parser {
 
     fn parse_postfix(&mut self) -> PResult<Expr> {
         let start = self.start();
+        let base = self.hw_begin();
         let mut e = self.parse_primary()?;
+        let lhs_h = self.hw;
+        let mut argv: i64 = 0;
         let mut chain = 0u32;
         loop {
             self.work += 1;
             match self.tok() {
                 TokenKind::LParen => {
                     chain += 1;
-                    self.chain_check(chain)?;
+                    self.chain_check_h(lhs_h, chain)?;
                     self.bump();
                     let mut args = Vec::new();
                     loop {
                         if self.at(&TokenKind::RParen) {
                             break;
                         }
+                        self.hw = 0;
                         args.push(self.parse_expr_nested()?);
+                        argv = argv.max(i64::from(self.hw) + 1 - i64::from(chain));
                         if !self.eat(&TokenKind::Comma) {
                             break;
                         }
@@ -334,13 +354,13 @@ impl Parser {
                 TokenKind::Question => {
                     // chỉ có token này ở edition ≥ 2 (lexer); ngang hàng `.`/`()`/`[]`
                     chain += 1;
-                    self.chain_check(chain)?;
+                    self.chain_check_h(lhs_h, chain)?;
                     self.bump();
                     e = self.mk_expr(start, ExprKind::Try(Box::new(e)));
                 }
                 TokenKind::Dot => {
                     chain += 1;
-                    self.chain_check(chain)?;
+                    self.chain_check_h(lhs_h, chain)?;
                     self.bump();
                     let name = match self.tok() {
                         TokenKind::Ident(_) => FieldName::Named(self.parse_ident("tên trường")?),
@@ -370,9 +390,11 @@ impl Parser {
                 }
                 TokenKind::LBracket => {
                     chain += 1;
-                    self.chain_check(chain)?;
+                    self.chain_check_h(lhs_h, chain)?;
                     self.bump();
+                    self.hw = 0;
                     let index = self.parse_expr_nested()?;
+                    argv = argv.max(i64::from(self.hw) + 1 - i64::from(chain));
                     self.expect(&TokenKind::RBracket, "`]`")?;
                     e = self.mk_expr(
                         start,
@@ -385,6 +407,8 @@ impl Parser {
                 _ => break,
             }
         }
+        let h = self.chain_height(lhs_h, argv, chain)?;
+        self.hw = base.max(h);
         Ok(e)
     }
 
