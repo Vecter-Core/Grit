@@ -1,0 +1,2 @@
+expect: fail E0204
+note: V3-19b — vòng a::sub → b → a::other giữa HAI TỆP đi qua module con; trước sửa cạnh nằm giữa module con nên không thành vòng

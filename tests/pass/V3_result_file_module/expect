@@ -1,0 +1,2 @@
+expect: pass
+note: V3-19c — tệp result.gt không được làm hỏng mọi hậu điều kiện ⊲ (biến ngầm `result`)

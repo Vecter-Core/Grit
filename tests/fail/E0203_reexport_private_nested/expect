@@ -1,0 +1,2 @@
+expect: fail E0203
+note: V3-19a — `◈ ⇲` trong module con công khai hàm private của cha ra ngoài; tệp khác gọi được a::sub::secret
