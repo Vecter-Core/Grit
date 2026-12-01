@@ -190,3 +190,72 @@ fn the_abort_cover_rejects_an_abort_made_dead_by_a_constant_branch() {
     let v = gt_glirllvm::check_abort_cover(&folded, &lf, &|g| g.to_string());
     assert!(v.is_empty(), "{v:?}");
 }
+
+/// Giết đột biến tự động còn sống ở `check_abort_cover` (docs/MUT_GLIRLLVM_AUTO.jsonl, 2026-12-01): hằng `i1` đi đúng phía (L1073), `icmp` hằng 128 bit
+/// không tràn dịch bit (L1082), mọi hàm GLIR thiếu trong LLVM đều được báo (L1034/L1035: không `break` sau hàm đầu), và hàm vào `gt_entry`/`main`
+/// không bị coi là hàm LẠ (L1005).
+#[test]
+fn the_abort_cover_constant_branches_missing_functions_and_entry() {
+    let tm = gt_glirllvm::target_machine().expect("tm");
+    let ctx = Context::create();
+    let opts = gt_glirllvm::Opts::default();
+    // hằng `i1 1`: nhánh `bad` chết ở CẢ HAI phía ⇒ không đòi chốt (đột biến `v & 1 == 1 → != 1` làm GLIR coi `bad` tới được)
+    let c1 = gt_glir::parse(
+        "glir 1\nfn @f() -> i64 {\nentry:\n  condbr i1 1, ok, bad\nbad:\n  abort slice_range\nok:\n  ret i64 i64 0\n}\n",
+    )
+    .expect("đọc");
+    let l1 = gt_glirllvm::lower(&ctx, &tm, &c1, &opts).expect("hạ");
+    let v = gt_glirllvm::check_abort_cover(&c1, &l1, &|g| g.to_string());
+    assert!(v.is_empty(), "{v:?}");
+    // `icmp` hai hằng i128 (độ rộng 128: `1u128 << 128` sẽ tràn nếu ranh giới `w >= 128` bị đổi)
+    let c2 = gt_glir::parse(
+        "glir 1\nfn @f() -> i64 {\nentry:\n  %c = icmp ule i128 i128 0, i128 1\n  condbr %c, ok, bad\nbad:\n  abort slice_range\nok:\n  ret i64 i64 0\n}\n",
+    )
+    .expect("đọc");
+    let l2 = gt_glirllvm::lower(&ctx, &tm, &c2, &opts).expect("hạ");
+    let v = gt_glirllvm::check_abort_cover(&c2, &l2, &|g| g.to_string());
+    assert!(v.is_empty(), "{v:?}");
+    // `icmp slt` hai hằng ÂM/DƯƠNG: mở rộng dấu của hằng hẹp (L1089) — `-1 < 0` đúng ⇒ `bad` chết ở cả hai phía
+    let c3 = gt_glir::parse(
+        "glir 1\nfn @f() -> i64 {\nentry:\n  %c = icmp slt i8 i8 -1, i8 0\n  condbr %c, ok, bad\nbad:\n  abort slice_range\nok:\n  ret i64 i64 0\n}\n",
+    )
+    .expect("đọc");
+    let l3 = gt_glirllvm::lower(&ctx, &tm, &c3, &opts).expect("hạ");
+    let v = gt_glirllvm::check_abort_cover(&c3, &l3, &|g| g.to_string());
+    assert!(v.is_empty(), "{v:?}");
+    // cùng với i128 âm (ranh giới `w < 128` của mở rộng dấu)
+    let c4 = gt_glir::parse(
+        "glir 1\nfn @f() -> i64 {\nentry:\n  %c = icmp slt i128 i128 -1, i128 0\n  condbr %c, ok, bad\nbad:\n  abort slice_range\nok:\n  ret i64 i64 0\n}\n",
+    )
+    .expect("đọc");
+    let l4 = gt_glirllvm::lower(&ctx, &tm, &c4, &opts).expect("hạ");
+    let v = gt_glirllvm::check_abort_cover(&c4, &l4, &|g| g.to_string());
+    assert!(v.is_empty(), "{v:?}");
+    // hai hàm GLIR đều thiếu trong LLVM ⇒ cả hai đều được báo "không có trong module LLVM"
+    let two = gt_glir::parse(
+        "glir 1\nfn @a() -> void {\nentry:\n  ret void\n}\nfn @b() -> void {\nentry:\n  ret void\n}\n",
+    )
+    .expect("đọc");
+    let other = gt_glir::parse("glir 1\nfn @h() -> void {\nentry:\n  ret void\n}\n").expect("đọc");
+    let lh = gt_glirllvm::lower(&ctx, &tm, &other, &opts).expect("hạ");
+    let v = gt_glirllvm::check_abort_cover(&two, &lh, &|g| g.to_string());
+    for n in ["a", "b"] {
+        assert!(
+            v.iter().any(|x| x.starts_with(n) && x.contains("không có trong module LLVM")),
+            "{n}: {v:?}"
+        );
+    }
+    // có hàm vào: `gt_entry`/`main` của C KHÔNG phải hàm lạ
+    let mn = gt_glir::parse("glir 1\nfn @m() -> i64 {\nentry:\n  ret i64 i64 0\n}\n").expect("đọc");
+    let with_entry = gt_glirllvm::Opts {
+        entry: Some(gt_glirllvm::Entry {
+            main: "m".into(),
+            report: Some(true),
+            dev_checks: false,
+        }),
+        ..gt_glirllvm::Opts::default()
+    };
+    let le = gt_glirllvm::lower(&ctx, &tm, &mn, &with_entry).expect("hạ");
+    let v = gt_glirllvm::check_abort_cover(&mn, &le, &|g| g.to_string());
+    assert!(v.is_empty(), "{v:?}");
+}

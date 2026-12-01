@@ -687,7 +687,8 @@ impl<'a> Ctx<'a> {
                                         gt_mir::types::place_ty(body, p)
                                     }
                                 };
-                                if let (Some(t), Ok(f)) = (ty.as_ref().and_then(ity), u32::try_from(i))
+                                if let (Some(t), Ok(f)) =
+                                    (ty.as_ref().and_then(ity), u32::try_from(i))
                                     && let Some(v) = field_var(l, false, f)
                                 {
                                     out.insert(v, t);
@@ -940,7 +941,9 @@ impl<'a> Ctx<'a> {
                         }
                         Some(Term::Var(l as VarId))
                     }
-                    [PlaceElem::Field(0, _)] if matches!(st.defs.get(&l), Some(Def::Chk { .. })) => {
+                    [PlaceElem::Field(0, _)]
+                        if matches!(st.defs.get(&l), Some(Def::Chk { .. })) =>
+                    {
                         match st.defs.get(&l) {
                             Some(Def::Chk { res, .. }) => Some(res.clone()),
                             _ => None,
@@ -1634,7 +1637,8 @@ impl<'a> Ctx<'a> {
             let Some((i, d, f)) = field_of(v) else {
                 continue;
             };
-            let Some(Operand::Copy(p) | Operand::Move(p)) = i.checked_sub(1).and_then(|k| args.get(k))
+            let Some(Operand::Copy(p) | Operand::Move(p)) =
+                i.checked_sub(1).and_then(|k| args.get(k))
             else {
                 continue;
             };
@@ -1671,7 +1675,12 @@ impl<'a> Ctx<'a> {
             return;
         };
         let (mut ints, props, keys) = self.arg_maps(st, args);
-        self.field_maps(st, args, cps.iter().filter_map(|c| c.prop.as_ref()), &mut ints);
+        self.field_maps(
+            st,
+            args,
+            cps.iter().filter_map(|c| c.prop.as_ref()),
+            &mut ints,
+        );
         for (idx, cp) in cps.iter().enumerate() {
             let goal = cp
                 .prop

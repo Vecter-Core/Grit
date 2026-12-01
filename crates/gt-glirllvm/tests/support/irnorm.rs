@@ -512,7 +512,7 @@ fn drop_unreachable(f: &mut Fun) {
     });
 }
 
-/// Mở intrinsic tràn ra CÔNG THỨC của GLIR (`gt-glirgen` `checked`): `{u,s}{add,sub}` mọi độ rộng, `{u,s}mul` 8/16/32 bit (nhân mở rộng gấp
+/// Mở intrinsic tràn ra CÔNG THỨC của GLIR (`gt-glirgen` `checked`): `{u,s}{add,sub}` mọi độ rộng, `{u,s}mul` 8/16/32/64 bit (nhân mở rộng gấp
 /// đôi). Đẳng thức đại số (kết quả bao quanh + cờ tràn đúng định nghĩa LangRef) kiểm VÉT CẠN trên i8 ở test `irnorm`
 /// (`overflow_formulas_match_intrinsics_exhaustively_i8`); công thức không phụ thuộc độ rộng. Giá trị cặp được dựng lại bằng `insertvalue`
 /// (luật `evfold`/`aggstore` xử lý tiếp). Hằng được gập như IRBuilder (ép kiểu hằng).
@@ -570,7 +570,7 @@ fn expand_ovf(f: &mut Fun, i: &str) -> Option<Vec<String>> {
             v.push(format!("{z} = and {ty} {x}, {y}"));
             v.push(format!("{o} = icmp slt {ty} {z}, 0"));
         }
-        "umul" | "smul" if matches!(bits, 8 | 16 | 32) => {
+        "umul" | "smul" if matches!(bits, 8 | 16 | 32 | 64) => {
             let w = format!("i{}", bits * 2);
             let ext = if op == "smul" { "sext" } else { "zext" };
             let cast = |f: &mut Fun, v: &mut Vec<String>, x: &str| -> String {

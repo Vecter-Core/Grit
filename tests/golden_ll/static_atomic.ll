@@ -4,7 +4,7 @@ target datalayout = "e-m:w-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 target triple = "x86_64-pc-windows-msvc"
 
 @"static.prog::COUNT" = global { i32 } zeroinitializer
-@gt.attestation = constant [65 x i8] c"3eaf7cac8f17b90a7e8230aa2c6bdfd0c9cd5e4ddaa005e7f516b8dffd60a7bb\00"
+@gt.attestation = constant [65 x i8] c"d302dee2130d0a3b6a7f628fc5e67c7502bbddcf514517defc5d354c70f421bc\00"
 
 ; Function Attrs: noreturn
 declare void @gritrt_abort(i32) #0
@@ -104,6 +104,6 @@ attributes #0 = { noreturn }
 !gt.attest = !{!0}
 !gt.instances = !{!1}
 
-!0 = !{!"3eaf7cac8f17b90a7e8230aa2c6bdfd0c9cd5e4ddaa005e7f516b8dffd60a7bb"}
+!0 = !{!"d302dee2130d0a3b6a7f628fc5e67c7502bbddcf514517defc5d354c70f421bc"}
 !1 = !{!"prog__COUNT.64a39aefa184457a=prog::COUNT", !"prog__main.06e433423c68530e=prog::main", !"prog__worker.c0e26e01e9729395=prog::worker"}
 !2 = !{!"E0503"}
