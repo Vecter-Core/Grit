@@ -794,6 +794,16 @@ impl Builder<'_> {
             let ty = self.ty_of(e)?;
             out.push(Some(self.stabilize(o, &ty, later)));
         }
+        // V3-34c: khoản tái mượn `&!*r` hoãn sống tới hết lời gọi; mọi toán hạng CHỖ khác (`r.x`) bị đọc lúc gọi sẽ xung đột với nó
+        // (E0403 oan) ⇒ chụp chúng vào tạm TRƯỚC khi tạo khoản tái mượn (giá trị y hệt: các biểu thức sau chỉ đọc).
+        if !deferred.is_empty() {
+            for (j, slot) in out.iter_mut().enumerate() {
+                if let Some(o) = slot.take() {
+                    let ty = self.ty_of(es[j])?;
+                    *slot = Some(self.snapshot(o, &ty));
+                }
+            }
+        }
         for i in deferred {
             out[i] = Some(self.as_coerced_operand(es[i])?);
         }
@@ -841,7 +851,8 @@ impl Builder<'_> {
     /// `Subslice`), nên M6/M7 và mọi backend xử lý như lát con người dùng viết (GÓI 12).
     fn unsize_of(&mut self, e: &Expr, unique: bool) -> R<Operand> {
         self.unsize_busy.insert(e.id);
-        let inner = if unique && self.is_unique_ref_place(e)? {
+        // V3-34a: nguồn `&!` (cả khi đích là `&[T]` dùng chung) phải được TÁI MƯỢN, không move (`r` còn dùng được sau lời gọi)
+        let inner = if self.is_unique_ref_place(e)? {
             self.as_coerced_operand(e)
         } else {
             self.as_operand(e)
@@ -1046,7 +1057,32 @@ impl Builder<'_> {
                     };
                     // đánh giá theo thứ tự VIẾT, rồi xếp theo thứ tự khai báo
                     let es: Vec<&Expr> = fields.iter().map(|f| &f.value).collect();
-                    let os = b.seq_operands(&es, false)?;
+                    let mut os = b.seq_operands(&es, false)?;
+                    // V3-15: nếu thứ tự VIẾT khác thứ tự KHAI BÁO thì `Aggregate` đọc/move toán hạng theo thứ tự khai báo ⇒
+                    // đảo thứ tự dùng (`Pair { b: s, a: s.x }` che E0401; `Pair { a: s.x, b: s }` bị E0401 oan). Chụp từng toán hạng
+                    // vào tạm THEO THỨ TỰ VIẾT trước khi xếp lại.
+                    let reordered = {
+                        let mut last = 0usize;
+                        let mut r = false;
+                        for f in fields {
+                            let Some(k) = defs.iter().position(|d| d.name == f.name.name) else {
+                                continue;
+                            };
+                            if k < last {
+                                r = true;
+                            }
+                            last = k;
+                        }
+                        r
+                    };
+                    if reordered {
+                        let mut snap = Vec::with_capacity(os.len());
+                        for (o, e) in os.into_iter().zip(&es) {
+                            let fty = b.ty_of(e)?;
+                            snap.push(b.snapshot(o, &fty));
+                        }
+                        os = snap;
+                    }
                     let got: Vec<(String, Operand)> =
                         fields.iter().map(|f| f.name.name.clone()).zip(os).collect();
                     let mut got = got;
@@ -2161,6 +2197,8 @@ impl Builder<'_> {
             return ice("biến lặp không có định danh");
         };
         let ity = self.ty_of(iter)?;
+        // V3-34b: `iter` có thể chứa vòng lặp lồng nhau (ghi đè `pending_loop`) ⇒ cất thông tin vòng NGOÀI, trả lại ngay trước `register_head`
+        let saved_loop = self.pending_loop.take();
         match &ity {
             Ty::Ref(m, inner) if matches!(**inner, Ty::Slice(_) | Ty::Array(..)) => {
                 let m = *m;
@@ -2168,11 +2206,23 @@ impl Builder<'_> {
                     Ty::Slice(t) | Ty::Array(t, _) => (**t).clone(),
                     _ => Ty::Err,
                 };
+                // V3-02: chụp tham chiếu lát vào biến tạm bất biến suốt vòng lặp; nếu lặp
+                // trực tiếp trên chỗ `s` thì `s ← &khác` trong thân đổi `*s` dưới chân
+                // `len` đã chụp ⇒ OOB. Chung: `&T` Copy; `&!T` tái mượn `&!*s`.
                 let s = if self.is_place_expr(iter) {
-                    self.as_place(iter)?
+                    let src = self.as_place(iter)?;
+                    let t = self.temp(ity.clone());
+                    if m {
+                        let rv = self.new_borrow(BorrowKind::Unique, src.project(PlaceElem::Deref));
+                        self.assign(Place::local(t), rv);
+                    } else {
+                        self.assign(Place::local(t), Rvalue::Use(Operand::Copy(src)));
+                    }
+                    Place::local(t)
                 } else {
                     self.temp_place(iter)?
                 };
+                self.pending_loop = saved_loop;
                 let base = s.project(PlaceElem::Deref);
                 let usz = Ty::Int(IntTy::Usize);
                 let len = self.temp(usz.clone());
@@ -2238,7 +2288,12 @@ impl Builder<'_> {
                         start: Some(s),
                         end: Some(e),
                         ..
-                    } => (self.as_operand(s)?, self.as_operand(e)?),
+                    } => {
+                        // V3-31: thứ tự §3a — cận đầu phải được chụp nếu cận cuối có thể ghi/move nó
+                        let mut ac = self.seq_operands(&[&**s, &**e], false)?;
+                        let h = ac.remove(1);
+                        (ac.remove(0), h)
+                    }
                     _ => {
                         let order = self.range_field_order(*d)?;
                         let (si, ei) = if order { (0, 1) } else { (1, 0) };
@@ -2253,6 +2308,7 @@ impl Builder<'_> {
                         )
                     }
                 };
+                self.pending_loop = saved_loop;
                 let hi_t = self.temp(el.clone());
                 self.assign(Place::local(hi_t), Rvalue::Use(hi));
                 let i = self.temp(el.clone());
@@ -2264,6 +2320,8 @@ impl Builder<'_> {
                 if incl {
                     // rỗng nếu lo > hi; i == hi ở cuối vòng thì thoát (không tăng quá MAX)
                     let pre = self.new_block();
+                    // V3-33: vòng rỗng (lo > hi) cũng phải kiểm bất biến `⋈` lúc vào (như `a..b` rỗng đi qua đầu vòng)
+                    let empty = self.new_block();
                     self.branch_bool(
                         Rvalue::BinaryOp(
                             BinOp::Le,
@@ -2271,8 +2329,11 @@ impl Builder<'_> {
                             Operand::Copy(Place::local(hi_t)),
                         ),
                         pre,
-                        exit,
+                        empty,
                     )?;
+                    self.cur = empty;
+                    self.invariants_at_head(invs)?;
+                    self.terminate(TerminatorKind::Goto(exit))?;
                     self.cur = pre;
                     self.goto(head)?;
                     self.register_head(head, LoopShape::ForRange);
@@ -2377,8 +2438,9 @@ impl Builder<'_> {
             }
         };
         let el = Ty::Int(eit);
-        let lo = self.as_operand(lo_e)?;
-        let hi = self.as_operand(hi_e)?;
+        let mut ac = self.seq_operands(&[&**lo_e, &**hi_e], false)?;
+        let hi = ac.remove(1);
+        let lo = ac.remove(0);
         self.assign(
             dest.clone(),
             Rvalue::Use(Operand::Const(Const::Bool(forall))),

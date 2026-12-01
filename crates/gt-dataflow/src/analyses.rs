@@ -203,7 +203,13 @@ fn init_term(s: &mut BitSet, mp: &MovePaths, t: &Terminator, init_bit: bool) {
                 set_tree(s, mp, mp.find(p), !init_bit);
             }
         }
-        TerminatorKind::Drop { place, .. } if !place.has_deref() => {
+        // V3-25: chỉ chỗ đi qua Field/Downcast mới là move path; `Drop(arr[i])` (ghi đè phần tử) KHÔNG làm cả `arr` mất khởi tạo
+        TerminatorKind::Drop { place, .. }
+            if place
+                .projection
+                .iter()
+                .all(|e| matches!(e, PlaceElem::Field(..) | PlaceElem::Downcast(_))) =>
+        {
             set_tree(s, mp, mp.find(place), !init_bit);
         }
         _ => {}
