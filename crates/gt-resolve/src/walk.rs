@@ -708,16 +708,17 @@ impl<'t> Walker<'t> {
         match &l.kind {
             LoopKind::Infinite => {}
             LoopKind::While(c) => self.expr(c),
-            LoopKind::ForIn { var, iter } => {
-                self.expr(iter);
-                self.introduce(var, "biến vòng lặp");
-            }
+            LoopKind::ForIn { iter, .. } => self.expr(iter),
         }
+        // Q-V3-33-exit (Opus 2026-12-01): biến lặp của for-in KHÔNG nằm trong phạm vi `↓`/`⋈` của chính vòng đó (⇒ E0201)
         if let Some(v) = &l.variant {
             self.expr(v);
         }
         for i in &l.invariants {
             self.expr(i);
+        }
+        if let LoopKind::ForIn { var, .. } = &l.kind {
+            self.introduce(var, "biến vòng lặp");
         }
         self.block(&l.body);
         self.pop_scope();
