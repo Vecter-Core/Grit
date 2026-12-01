@@ -237,6 +237,12 @@ enum Intr {
     OwnedNew,
     OwnedGet,
     OwnedIntoInner,
+    /// Kiểm kê GĐ1 (2026-11-30, TCB A): `Option::is_some(&self)` (đọc thẻ), `Option::unwrap(self)` (thẻ phải là `Some`, kiểm lại ⇒ abort
+    /// `precondition`), `Cap<Env>::var` (`gritrt_env_var` + bảng tệp), `Cap<Clock>::now` (`gritrt_clock_now`)
+    OptIsSome,
+    OptUnwrap,
+    EnvVar,
+    ClockNow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1772,12 +1778,9 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         let v: IntValue<'ctx> = match op {
             BinOp::Add | BinOp::AddWrap => llvm(self.builder.build_int_add(a, b, "add"))?,
             BinOp::Sub | BinOp::SubWrap => llvm(self.builder.build_int_sub(a, b, "sub"))?,
-            BinOp::Mul | BinOp::MulWrap => {
-                if a.get_type().get_bit_width() > 64 {
-                    return unsupported("nhân 128 bit (cần __multi3)");
-                }
-                llvm(self.builder.build_int_mul(a, b, "mul"))?
-            }
+            // 128 bit (Kiểm kê GĐ1, Q-A7): x86-64 hạ `mul i128` TẠI CHỖ (không gọi `__multi3`; đo LLVM 18/20, triple Linux và
+            // windows-msvc). Bộ liên kết từ chối ký hiệu thiếu ⇒ nếu một đích khác cần thư viện thì `build` ĐỎ, không chạy sai.
+            BinOp::Mul | BinOp::MulWrap => llvm(self.builder.build_int_mul(a, b, "mul"))?,
             BinOp::Div | BinOp::Rem => {
                 let bits = a.get_type().get_bit_width();
                 if bits > 64 {
@@ -1830,7 +1833,33 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 );
                 self.call_intrinsic(&name, a, b)?.into_int_value()
             }
-            BinOp::MulSat => return unsupported("nhân bão hoà"),
+            // `*|` (Kiểm kê GĐ1, Q-A7): `{s,u}mul.with.overflow` (đã dùng cho phép nhân có kiểm) rồi chọn: tràn ⇒ cận cùng dấu với kết quả
+            // TOÁN HỌC (không dấu: MAX; có dấu: dấu(a) ≠ dấu(b) ⇒ MIN, ngược lại MAX); không tràn ⇒ tích. Không thêm lời gọi runtime.
+            BinOp::MulSat => {
+                let pair = self
+                    .call_intrinsic(
+                        &format!("llvm.{}mul.with.overflow", if signed { 's' } else { 'u' }),
+                        a,
+                        b,
+                    )?
+                    .into_struct_value();
+                let prod = llvm(self.builder.build_extract_value(pair, 0, "mp"))?.into_int_value();
+                let ovf = llvm(self.builder.build_extract_value(pair, 1, "mo"))?.into_int_value();
+                let t = a.get_type();
+                let ones = t.const_all_ones();
+                let sat = if signed {
+                    let max = llvm(self.builder.build_right_shift(ones, t.const_int(1, false), false, "smax"))?;
+                    let min = llvm(self.builder.build_not(max, "smin"))?;
+                    let zero = t.const_zero();
+                    let an = llvm(self.builder.build_int_compare(IntPredicate::SLT, a, zero, "an"))?;
+                    let bn = llvm(self.builder.build_int_compare(IntPredicate::SLT, b, zero, "bn"))?;
+                    let neg = llvm(self.builder.build_xor(an, bn, "neg"))?;
+                    llvm(self.builder.build_select(neg, min, max, "sat"))?.into_int_value()
+                } else {
+                    ones
+                };
+                llvm(self.builder.build_select(ovf, sat, prod, "msat"))?.into_int_value()
+            }
             BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
                 let pred = match (op, signed) {
                     (BinOp::Eq, _) => IntPredicate::EQ,
@@ -1884,12 +1913,8 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         let which = match op {
             BinOp::Add => "add",
             BinOp::Sub => "sub",
-            BinOp::Mul => {
-                if a.get_type().get_bit_width() > 64 {
-                    return unsupported("nhân có kiểm tràn 128 bit (cần __muloti4)");
-                }
-                "mul"
-            }
+            // 128 bit: `{s,u}mul.with.overflow.i128` hạ TẠI CHỖ trên x86-64 (không `__muloti4`; đo LLVM 18/20) — Kiểm kê GĐ1, Q-A7
+            BinOp::Mul => "mul",
             other => return unsupported(format!("phép kiểm tràn {other:?}")),
         };
         let name = format!(
@@ -2142,7 +2167,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         }
     }
 
-    fn intr_of(&self, key: &str) -> Option<Intr> {
+    fn intr_of(key: &str) -> Option<Intr> {
         let m = key.rsplit("::").next().unwrap_or("");
         if key.ends_with("core::abort") {
             return Some(Intr::Abort);
@@ -2153,7 +2178,8 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         if key == "$prelude::spawn" {
             return Some(Intr::Spawn);
         }
-        if key.starts_with("$prelude::root_") {
+        // `Host::fs()` là nguồn gốc như `root_fs()` (D29; LANGUAGE_REFERENCE): cùng giá trị zero (Kiểm kê GĐ1 2026-11-30)
+        if key.starts_with("$prelude::root_") || key == "$prelude::Host::fs" {
             return Some(Intr::RootCap);
         }
         if let Some(m) = key.strip_prefix("$prelude::Text::") {
@@ -2231,6 +2257,18 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             _ => None,
         }) {
             return Some(Intr::Bit(op));
+        }
+        if key == "$prelude::Option<T0>::is_some" {
+            return Some(Intr::OptIsSome);
+        }
+        if key == "$prelude::Option<T0>::unwrap" {
+            return Some(Intr::OptUnwrap);
+        }
+        if key == "$prelude::Cap<Env>::var" {
+            return Some(Intr::EnvVar);
+        }
+        if key == "$prelude::Cap<Clock>::now" {
+            return Some(Intr::ClockNow);
         }
         if key.contains("Cap<Env>") && m == "arg_count" {
             return Some(Intr::ArgCount);
@@ -2327,7 +2365,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                     c.try_as_basic_value().basic()
                 } else {
                     let key = self.keys.get(node).cloned().unwrap_or_default();
-                    let Some(intr) = self.intr_of(&key) else {
+                    let Some(intr) = Self::intr_of(&key) else {
                         return unsupported(format!("hàm không có thân MIR: {key}"));
                     };
                     let dest_ty = self.place(fx, dest)?.ty;
@@ -2991,6 +3029,20 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 let fp = self.rt_fn("gritrt_file_ptr", ptr_ty);
                 let p = self.call_basic(fp, &[h.into()])?;
                 self.fat_value(p.into_pointer_value(), l.into_int_value())
+            }
+            Intr::OptIsSome | Intr::OptUnwrap => self.option_op(fx, intr, tys, vals).map(Some),
+            Intr::EnvVar => {
+                let (p, n) = self.split_fat(vals[1])?;
+                let i32t = self.ctx.i32_type();
+                let ft = i32t.fn_type(&[self.ptr_type().into(), self.i64t().into()], false);
+                let f = self.rt_fn("gritrt_env_var", ft);
+                let h = self.call_basic(f, &[p.into(), n.into()])?.into_int_value();
+                self.env_var_option(fx, dest_ty, h).map(Some)
+            }
+            Intr::ClockNow => {
+                let ft = self.i64t().fn_type(&[], false);
+                let f = self.rt_fn("gritrt_clock_now", ft);
+                Ok(Some(self.call_basic(f, &[])?))
             }
             Intr::ArgCount => {
                 let ft = self.i64t().fn_type(&[], false);
@@ -3833,6 +3885,105 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
 
     /// Dựng `Result<X, IoError>` từ mã trả về `h` của hàm runtime I/O: `h ≥ 0` ⇒ `Ok` (`X` = `File { x: h }` nếu `file_payload`, ngược lại `()`),
     /// `h < 0` ⇒ `Err(IoError)` với biến thể thứ `-(h+1)` (NotFound, Denied, Invalid, Other).
+    /// `Option::is_some(&self)` / `Option::unwrap(self)` (TCB A, 2026-11-30). Bố cục enum `{ i64 thẻ, payload }`, `Some` = biến thể 1
+    /// (thứ tự khai báo `⊔ Option<T> { None, Some(T) }` của prelude là hợp đồng). `unwrap` KIỂM LẠI thẻ (phòng thủ như `shl`): M7 đã chứng
+    /// minh `⊳ self.is_some()` hoặc chèn `Assert` lúc chạy, nên `None` không tới được đây trừ khi lỗi TCB ⇒ abort `precondition`.
+    fn option_op(
+        &mut self,
+        fx: &mut Fx<'ctx, '_>,
+        intr: Intr,
+        tys: &[Ty],
+        vals: &[BasicValueEnum<'ctx>],
+    ) -> R<BasicValueEnum<'ctx>> {
+        let (opt_ty, ptr) = match (intr, tys.first(), vals.first()) {
+            (Intr::OptIsSome, Some(Ty::Ref(_, inner)), Some(v)) => {
+                ((**inner).clone(), v.into_pointer_value())
+            }
+            (Intr::OptUnwrap, Some(t), Some(v)) => {
+                let et = self.lower_ty(t)?;
+                let tmp = self.entry_alloca(fx, et, "opt.tmp")?;
+                llvm(self.builder.build_store(tmp, *v))?;
+                (t.clone(), tmp)
+            }
+            _ => return internal("Option::is_some/unwrap: đối số không đúng dạng"),
+        };
+        let Ty::Adt(def, targs) = &opt_ty else {
+            return internal("Option::is_some/unwrap trên kiểu không phải Option");
+        };
+        let et = self.lower_ty(&opt_ty)?.into_struct_type();
+        let tag_p = llvm(self.builder.build_struct_gep(et, ptr, 0, "opt.tag"))?;
+        let tag = llvm(self.builder.build_load(self.i64t(), tag_p, "opt.disc"))?.into_int_value();
+        let is_some = llvm(self.builder.build_int_compare(
+            IntPredicate::EQ,
+            tag,
+            self.i64t().const_int(1, false),
+            "opt.some",
+        ))?;
+        if intr == Intr::OptIsSome {
+            return Ok(is_some.into());
+        }
+        self.guard(fx, is_some, abort_kind::PRECONDITION)?;
+        let pay = llvm(self.builder.build_struct_gep(et, ptr, 1, "opt.pay"))?;
+        let vs = self.variant_struct(*def, targs, 1)?;
+        let f0 = llvm(self.builder.build_struct_gep(vs, pay, 0, "opt.v"))?;
+        let Some(t) = targs.first() else {
+            return internal("Option thiếu đối số kiểu");
+        };
+        let lt = self.lower_ty(t)?;
+        llvm(self.builder.build_load(lt, f0, "opt.val"))
+    }
+
+    /// `Cap<Env>::var` → `Option<&str>`: tay cầm `h ≥ 0` ⇒ `Some(khung nhìn bảng tệp h)`, ngược lại `None` (TCB A, 2026-11-30).
+    fn env_var_option(
+        &mut self,
+        fx: &mut Fx<'ctx, '_>,
+        dest_ty: &Ty,
+        h: IntValue<'ctx>,
+    ) -> R<BasicValueEnum<'ctx>> {
+        let i32t = self.ctx.i32_type();
+        let Ty::Adt(od, targs) = dest_ty else {
+            return internal("Cap<Env>::var không trả Option");
+        };
+        let et = self.lower_ty(dest_ty)?.into_struct_type();
+        let tmp = self.entry_alloca(fx, et.into(), "env.res")?;
+        let ok = llvm(self.builder.build_int_compare(
+            IntPredicate::SGE,
+            h,
+            i32t.const_zero(),
+            "env.has",
+        ))?;
+        let someb = self.ctx.append_basic_block(fx.f, "env.some");
+        let noneb = self.ctx.append_basic_block(fx.f, "env.none");
+        let end = self.ctx.append_basic_block(fx.f, "env.end");
+        llvm(self.builder.build_conditional_branch(ok, someb, noneb))?;
+        self.builder.position_at_end(someb);
+        let len_ty = self.i64t().fn_type(&[i32t.into()], false);
+        let fl = self.rt_fn("gritrt_file_len", len_ty);
+        let l = self.call_basic(fl, &[h.into()])?;
+        let ptr_ty = self.ptr_type().fn_type(&[i32t.into()], false);
+        let fp = self.rt_fn("gritrt_file_ptr", ptr_ty);
+        let p = self.call_basic(fp, &[h.into()])?;
+        let Some(view) = self.fat_value(p.into_pointer_value(), l.into_int_value())? else {
+            return internal("Cap<Env>::var: không dựng được &str");
+        };
+        let tag = llvm(self.builder.build_struct_gep(et, tmp, 0, "tag"))?;
+        llvm(
+            self.builder
+                .build_store(tag, self.i64t().const_int(1, false)),
+        )?;
+        let pay = llvm(self.builder.build_struct_gep(et, tmp, 1, "pay"))?;
+        let v1 = self.variant_struct(*od, targs, 1)?;
+        let f0 = llvm(self.builder.build_struct_gep(v1, pay, 0, "somef"))?;
+        llvm(self.builder.build_store(f0, view))?;
+        llvm(self.builder.build_unconditional_branch(end))?;
+        self.builder.position_at_end(noneb);
+        let tag = llvm(self.builder.build_struct_gep(et, tmp, 0, "tag"))?;
+        llvm(self.builder.build_store(tag, self.i64t().const_zero()))?;
+        llvm(self.builder.build_unconditional_branch(end))?;
+        self.builder.position_at_end(end);
+        llvm(self.builder.build_load(et, tmp, "env.opt"))
+    }
+
     fn io_result(
         &mut self,
         fx: &mut Fx<'ctx, '_>,
@@ -3962,6 +4113,13 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
 
 #[allow(dead_code)]
 fn _assert_traits(_: &dyn BasicValue<'_>, _: Local) {}
+
+/// Kiểm kê GĐ1 (ROADMAP 1.1, 2026-11-30): backend có đường hạ cho hàm prelude KHÔNG thân MIR mang khoá `key` (`$prelude::…`) không.
+/// Chỉ để test quét prelude (`crates/gt-driver/tests/prelude_lowered.rs`): khai báo mới mà không hạ ⇒ test đỏ, không chờ `build` mã 3.
+#[must_use]
+pub fn lowers_prelude_fn(key: &str) -> bool {
+    Cg::intr_of(key).is_some()
+}
 
 /// Tập symbol mà IR ĐƯỢC PHÉP định nghĩa (IR Guard đối chiếu, ADR-032 phụ lục A): tính ĐỘC LẬP với việc hạ, từ bảng instance của M4
 /// (`TypesOutput.instances`) và các thân MIR (thân hợp đồng ánh về hàm của nó qua `sig_node`). Đã sắp, không trùng.

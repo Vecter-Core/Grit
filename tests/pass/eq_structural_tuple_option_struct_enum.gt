@@ -1,0 +1,29 @@
+// expect: pass
+// note: `==`/`≠` theo cấu trúc (Kiểm kê GĐ1 2026-11-30): tuple, Option, struct/enum có `⊐ Eq`; main trả 0 ⇔ mọi phép so đúng (oracle: struct_eq_oracle.rs)
+▢ P { x: u32, y: i8, s: &'static str }
+⊐ Eq for P { }
+⊔ Sh { Dot, Pt(P), Pair(u8, Option<u32>) }
+⊐ Eq for Sh { }
+ƒ none() → Option<u32> ! ∅ { None }
+ƒ main() → u32 ! ∅ {
+  μbad ≔ 0u32;
+  a ≔ (1u32, 2u32);
+  b ≔ (1u32, 3u32);
+  ⎇ a == b { bad ← bad + 1; }
+  ⎇ ¬(a == a) { bad ← bad + 2; }
+  ⎇ a ≠ (1u32, 2u32) { bad ← bad + 4; }
+  p ≔ P { x: 1, y: -2, s: "hé" };
+  q ≔ P { x: 1, y: -2, s: "hé" };
+  r ≔ P { x: 1, y: -2, s: "he" };
+  ⎇ p ≠ q { bad ← bad + 8; }
+  ⎇ p == r { bad ← bad + 16; }
+  ⎇ Some(3u32) == none() { bad ← bad + 32; }
+  ⎇ none() ≠ none() { bad ← bad + 64; }
+  ⎇ Sh::Pt(p) ≠ Sh::Pt(q) { bad ← bad + 128; }
+  ⎇ Sh::Dot == Sh::Pair(1, None) { bad ← bad + 256; }
+  ⎇ Sh::Pair(1, Some(2)) == Sh::Pair(1, Some(3)) { bad ← bad + 512; }
+  ⎇ Sh::Pair(1, Some(2)) ≠ Sh::Pair(1, Some(2)) { bad ← bad + 1024; }
+  ⎇ Sh::Dot ≠ Sh::Dot { bad ← bad + 2048; }
+  ⎇ ((), (1u8, true)) ≠ ((), (1u8, true)) { bad ← bad + 4096; }
+  bad
+}

@@ -1,0 +1,22 @@
+// expect: pass
+// note: `<`/`>`/`≤`/`≥` trên `T: Ord` (qua `&T`) và trên struct có `⊐ Ord` = `Ord::cmp(&a, &b)` so với `Less`/`Greater` (Kiểm kê GĐ1);
+// chạy thật (thông dịch + exe dev/release-o2) bởi crates/gt-driver/tests/ord_cmp_oracle.rs
+▢ P { v: i32, w: u8 }
+⊐ Ord for P {
+  ƒ cmp(&self, o: &P) → Ordering ! ∅ {
+    ⎇ self.v < o.v { Ordering::Less } ⇝ { ⎇ self.v > o.v { Ordering::Greater } ⇝ { ⎇ self.w < o.w { Ordering::Less } ⇝ { ⎇ self.w > o.w { Ordering::Greater } ⇝ { Ordering::Equal } } } }
+  }
+}
+ƒ bits<T: Ord>(a: &T, b: &T) → u32 ! ∅ {
+  μr ≔ 0u32;
+  ⎇ a < b { r ← r + 1u32; }
+  ⎇ a > b { r ← r + 2u32; }
+  ⎇ a <= b { r ← r + 4u32; }
+  ⎇ a >= b { r ← r + 8u32; }
+  r
+}
+ƒ main() → u32 ! ∅ {
+  a ≔ P { v: 1i32, w: 3u8 };
+  b ≔ P { v: 1i32, w: 4u8 };
+  ⎇ a < b { bits(&a, &b) } ⇝ { 0u32 }
+}

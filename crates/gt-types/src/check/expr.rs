@@ -300,15 +300,17 @@ impl<'e, 'a> Checker<'e, 'a> {
                 let r = self.infer.shallow(&lt);
                 let float = self.is_float(&lt);
                 if matches!(op, Eq | Ne) {
-                    if matches!(r, Ty::Infer(_)) && !float {
-                        // kiểu chưa biết (vd. `Some(v)` của `None` ban đầu): kiểm lại SAU khi giải (FB-C19)
+                    if (matches!(r, Ty::Infer(_)) || self.infer.resolve(&lt).has_infer()) && !float
+                    {
+                        // kiểu chưa biết (vd. `Some(v)` của `None` ban đầu): kiểm lại SAU khi giải (FB-C19). Kể cả biến suy diễn LỒNG
+                        // (`Option<_>`, `(_, u8)`): `eq_able(Infer) = true` nên kiểm ngay sẽ lọt khi `_` sau đó thành `Secret`/`f64`/`&T` (FB-P2-05)
                         self.eq_deferred.push((e.id, e.span, lt.clone()));
                     } else {
                         self.check_eq_operand(e.id, e.span, &lt);
                     }
                 } else {
                     let ok = self.is_numeric(&lt) || matches!(r, Ty::Char | Ty::Err);
-                    if !ok {
+                    if !ok && !self.ord_compare(e, &lt) {
                         let s = self.show(&lt);
                         self.err(
                             "E0301",
@@ -405,9 +407,22 @@ impl<'e, 'a> Checker<'e, 'a> {
     fn eq_ok(&self, t: &Ty) -> bool {
         match self.infer.resolve(t) {
             Ty::Int(_) | Ty::Bool | Ty::Char | Ty::Err | Ty::Infer(_) => true,
-            // `&str` so theo BYTE (`gritrt_bytes_eq`). Tuple và `&T` (T ≠ str) CHƯA có: thông dịch từng so địa chỉ còn LLVM từ chối (FB-C13); dùng `*a == *b`
+            // `&str` so theo BYTE (`gritrt_bytes_eq`). `&T` (T ≠ str) KHÔNG (FB-C13: so địa chỉ hay nội dung là mơ hồ); dùng `*a == *b`
             Ty::Ref(false, inner) => matches!(*inner, Ty::Str),
+            // Kiểm kê GĐ1 (2026-11-30): tuple / ADT có `⊐ Eq` — so theo cấu trúc, M5 khai triển (không chứa tham số kiểu)
+            r @ (Ty::Tuple(_) | Ty::Adt(..)) => {
+                !self.has_float_leaf(&r) && self.env.db.eq_usable(&r)
+            }
             _ => false,
+        }
+    }
+
+    /// có thành phần số thực (kể cả biến suy diễn số thực chưa mặc định hoá, như literal `1.5`) ở đâu đó trong kiểu (D4 cho so cấu trúc)
+    fn has_float_leaf(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Tuple(v) | Ty::Adt(_, v) => v.iter().any(|x| self.has_float_leaf(x)),
+            Ty::Ref(_, i) | Ty::Array(i, _) | Ty::Slice(i) => self.has_float_leaf(i),
+            other => self.is_float(other),
         }
     }
 

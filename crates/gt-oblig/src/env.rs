@@ -90,6 +90,39 @@ pub fn lin_diff(a: &Lin, b: &Lin) -> Option<Lin> {
     })
 }
 
+/// `t = k·v + c` với `t` chỉ nhắc biến `v` (hằng, `+`, `−`, đổi dấu, nhân với HẰNG); `None` nếu nhắc biến khác, nhân hai biểu thức chứa biến,
+/// hàm không diễn giải hoặc tràn `i128` (Kiểm kê GĐ1 2026-11-30: `x ← x * 2`).
+fn self_affine(t: &Term, v: VarId) -> Option<(i128, i128)> {
+    match t {
+        Term::Int(c) => Some((0, c.to_i128()?)),
+        Term::Var(w) if *w == v => Some((1, 0)),
+        Term::Var(_) | Term::Uf(..) => None,
+        Term::Add(a, b) => {
+            let (ka, ca) = self_affine(a, v)?;
+            let (kb, cb) = self_affine(b, v)?;
+            Some((ka.checked_add(kb)?, ca.checked_add(cb)?))
+        }
+        Term::Sub(a, b) => {
+            let (ka, ca) = self_affine(a, v)?;
+            let (kb, cb) = self_affine(b, v)?;
+            Some((ka.checked_sub(kb)?, ca.checked_sub(cb)?))
+        }
+        Term::Neg(a) => {
+            let (k, c) = self_affine(a, v)?;
+            Some((k.checked_neg()?, c.checked_neg()?))
+        }
+        Term::Mul(a, b) => {
+            let (ka, ca) = self_affine(a, v)?;
+            let (kb, cb) = self_affine(b, v)?;
+            match (ka, kb) {
+                (0, _) => Some((kb.checked_mul(ca)?, cb.checked_mul(ca)?)),
+                (_, 0) => Some((ka.checked_mul(cb)?, ca.checked_mul(cb)?)),
+                _ => None,
+            }
+        }
+    }
+}
+
 fn i128_of(v: I256) -> Option<i128> {
     v.to_i128()
 }
@@ -721,14 +754,33 @@ impl Env {
             Some([(1, y)]) => l.as_ref().and_then(|l| i128_of(l.c)).map(|c| (*y, c)),
             _ => None,
         };
+        // Kiểm kê GĐ1 (2026-11-30): `v := k·v + c`, k ≥ 2 (vòng nhân đôi `x ← x * 2`): KHÔNG tuyến tính đơn vị nhưng với khoảng CŨ
+        // `v ∈ [L, H]` thì `v_mới − v_cũ = (k−1)·v_cũ + c ∈ [(k−1)L + c, (k−1)H + c]` (k − 1 > 0) ⇒ dịch quan hệ zone của `v` trong khoảng đó.
+        // Giá trị là số học TOÁN HỌC (đường tràn đã abort) nên đẳng thức đúng chính xác.
+        let scaled = if relation.is_none() {
+            self_affine(t, v).filter(|(k, _)| *k >= 2)
+        } else {
+            None
+        };
         // tính zone TRƯỚC khi ghi khoảng mới (cần khoảng cũ của y khi y == v)
         let zi = self.zv.get(&v).copied();
+        if let (Some(i), Some((k, c))) = (zi, scaled) {
+            let old = self.interval(v);
+            let edge = |b: B| -> Option<i128> {
+                match b {
+                    B::Fin(x) => i128_of(x)?.checked_mul(k - 1)?.checked_add(c),
+                    _ => None,
+                }
+            };
+            self.zone.shift_range(i, edge(old.lo), edge(old.hi));
+        }
         match (zi, relation) {
             (Some(i), Some((y, c))) if y == v => self.zone.shift(i, c),
             (Some(i), Some((y, c))) => match self.zv.get(&y).copied() {
                 Some(j) => self.zone.assign_copy(i, j, c),
                 None => self.zone.forget(i),
             },
+            (Some(_), None) if scaled.is_some() => {}
             (Some(i), None) => self.zone.forget(i),
             _ => {}
         }
@@ -861,6 +913,120 @@ mod tests {
 
     fn u(bits: u32) -> Ty {
         Ty::new(bits, false)
+    }
+
+    /// Kiểm kê GĐ1 (2026-11-30): `x := k·x + c` (k ≥ 2) dịch quan hệ zone của `x` so với bản chụp `g = x_cũ` ĐÚNG bằng
+    /// `[(k−1)·L + c, (k−1)·H + c]` (khoảng cũ `[L, H]`) — so với vét cạn mọi `x_cũ` trong khoảng; cận vô hạn ⇒ không ràng buộc phía đó; k ≤ 1
+    /// không tuyến tính đơn vị (k = 0, k < 0) ⇒ quên quan hệ; nhân hai biến ⇒ quên.
+    #[test]
+    fn scaled_self_assignment_shifts_the_zone_by_the_exact_range() {
+        let s64 = Ty::new(64, true);
+        for (lo, hi) in [(1i128, 1i128), (1, 9), (3, 40), (-5, 7), (-9, -2), (0, 0)] {
+            for k in [2i128, 3, 7] {
+                for c in [-3i128, 0, 1, 5] {
+                    let mut e = Env::new(&[1, 2]);
+                    e.declare(1, s64);
+                    e.declare(2, s64);
+                    e.assume(&Prop::Le(Term::int(lo), Term::var(1)), true);
+                    e.assume(&Prop::Le(Term::var(1), Term::int(hi)), true);
+                    e.assign(2, &Term::var(1)); // g := x
+                    let t = Term::add(
+                        Term::Mul(Box::new(Term::int(k)), Box::new(Term::var(1))),
+                        Term::int(c),
+                    );
+                    e.assign(1, &t);
+                    // vét cạn: δ = x_mới − x_cũ trên mọi x_cũ ∈ [lo, hi]
+                    let ds: Vec<i128> = (lo..=hi).map(|x| (k - 1) * x + c).collect();
+                    let (dmin, dmax) = (*ds.iter().min().unwrap(), *ds.iter().max().unwrap());
+                    assert_eq!(
+                        e.zone_bound(1, 2),
+                        Some(dmax),
+                        "x−g ≤ ? lo={lo} hi={hi} k={k} c={c}"
+                    );
+                    assert_eq!(
+                        e.zone_bound(2, 1),
+                        Some(-dmin),
+                        "g−x ≤ ? lo={lo} hi={hi} k={k} c={c}"
+                    );
+                }
+            }
+        }
+        // các DẠNG cây khác nhau của cùng `k·x + c` (hằng bên trái/phải, trừ, `x` lặp lại) phải cho cùng một dịch — đột biến tự động
+        // (`tools/mut.py` 2026-11-30) cho thấy thiếu ca này: hằng ở vế phải của `+`/`−` và `−` giữa hai biểu thức chứa `x`
+        let mul = |k: i128| Term::Mul(Box::new(Term::int(k)), Box::new(Term::var(1)));
+        let forms: Vec<(Term, i128, i128)> = vec![
+            (Term::Add(Box::new(mul(2)), Box::new(Term::int(3))), 2, 3),
+            (Term::Add(Box::new(Term::int(3)), Box::new(mul(2))), 2, 3),
+            (Term::Sub(Box::new(mul(3)), Box::new(Term::int(4))), 3, -4),
+            (
+                Term::Sub(
+                    Box::new(Term::int(4)),
+                    Box::new(Term::Neg(Box::new(mul(3)))),
+                ),
+                3,
+                4,
+            ),
+            (Term::Sub(Box::new(mul(3)), Box::new(Term::var(1))), 2, 0),
+            (
+                Term::Sub(
+                    Box::new(Term::Sub(Box::new(mul(4)), Box::new(Term::var(1)))),
+                    Box::new(Term::int(2)),
+                ),
+                3,
+                -2,
+            ),
+            (
+                Term::Add(Box::new(Term::var(1)), Box::new(Term::var(1))),
+                2,
+                0,
+            ),
+        ];
+        for (t, k, c) in forms {
+            let mut e = Env::new(&[1, 2]);
+            e.declare(1, s64);
+            e.declare(2, s64);
+            e.assume(&Prop::Le(Term::int(2), Term::var(1)), true);
+            e.assume(&Prop::Le(Term::var(1), Term::int(6)), true);
+            e.assign(2, &Term::var(1));
+            e.assign(1, &t);
+            assert_eq!(
+                (e.zone_bound(1, 2), e.zone_bound(2, 1)),
+                (Some((k - 1) * 6 + c), Some(-((k - 1) * 2 + c))),
+                "{t:?}"
+            );
+        }
+        // không giả thiết cận trên ⇒ cận trên của δ lấy từ MIỀN KIỂU (x ≤ i64::MAX ⇒ δ = x ≤ i64::MAX)
+        let mut e = Env::new(&[1, 2]);
+        e.declare(1, s64);
+        e.declare(2, s64);
+        e.assume(&Prop::Le(Term::int(1), Term::var(1)), true);
+        e.assign(2, &Term::var(1));
+        e.assign(
+            1,
+            &Term::Mul(Box::new(Term::var(1)), Box::new(Term::int(2))),
+        );
+        assert_eq!(e.zone_bound(1, 2), Some(i128::from(i64::MAX)));
+        assert_eq!(e.zone_bound(2, 1), Some(-1));
+        // k = 0, k = −1, x·x: quên mọi quan hệ của x
+        for t in [
+            Term::Mul(Box::new(Term::int(0)), Box::new(Term::var(1))),
+            Term::Neg(Box::new(Term::var(1))),
+            Term::Mul(Box::new(Term::var(1)), Box::new(Term::var(1))),
+            Term::add(Term::var(1), Term::var(2)),
+        ] {
+            let mut e = Env::new(&[1, 2]);
+            e.declare(1, s64);
+            e.declare(2, s64);
+            e.assume(&Prop::Le(Term::int(1), Term::var(1)), true);
+            e.assume(&Prop::Le(Term::var(1), Term::int(5)), true);
+            e.assign(2, &Term::var(1));
+            e.assign(1, &t);
+            assert_eq!(
+                (e.zone_bound(1, 2), e.zone_bound(2, 1)),
+                (None, None),
+                "{t:?}"
+            );
+        }
     }
 
     #[test]

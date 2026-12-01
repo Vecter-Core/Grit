@@ -1,4 +1,4 @@
-//! Hạ MỘT thân MIR (`BodyKind::Fn`, tập con vô hướng) sang hàm GLIR (ADR-P2-02 C3; thiết kế theo cố vấn Opus 2026-11-25).
+//! Hạ MỘT thân MIR (`BodyKind::Fn`, hoặc thân hợp đồng `Pre`/`Post` được gọi tới; tập con vô hướng) sang hàm GLIR (ADR-P2-02 C3; thiết kế theo cố vấn Opus 2026-11-25).
 //! Mỗi local MIR là một slot `$lN` có kiểu; mọi lần dùng là `load`, mọi lần ghi là `store` (khớp `alloca` của codegen LLVM; mem2reg để sau).
 //! `Assert` ⇒ `condbr` tới khối đích hoặc một khối riêng chỉ chứa `abort <loại>` (một khối cho MỖI Assert). Mọi thứ ngoài tập con ⇒ `Unsupported(lý do)`.
 //! Tập con: kiểu `Int`(≤ 64 bit)/`Bool`/`()`/tuple `(Int, Bool)`; `Use`, `BinaryOp`(số học bao quanh, so sánh, `BitAnd`, `Div/Rem`), `CheckedBinaryOp`(Add/Sub/Mul),
@@ -6,12 +6,15 @@
 //! Thân generic hạ theo INSTANCE (một hàm GLIR cho mỗi `Instance{node,args}`; thân không generic = instance `args=[]`): `Lw::sub` thế tham số ở mọi
 //! chỗ đọc `Ty` của MIR (KHÔNG sao chép thân); chỗ sót vẫn fail-closed vì `lower_ty` từ chối `Ty::Param`.
 use crate::lower_ty;
-use gt_glir::{BinOp as GB, Block, CastOp, CmpPred, Func, Inst, Opd, Term, Ty as G};
+use gt_glir::{
+    AtomicOrd, BinOp as GB, Block, CastOp, CmpPred, FBinOp, FCmpPred, FUnOp, Func, Inst, Opd,
+    RmwOp, Term, Ty as G,
+};
 use gt_mir::{
     AssertKind, BinOp, Body, BodyKind, Const, Operand, Place, PlaceElem, Rvalue, StatementKind,
     TerminatorKind, UnOp,
 };
-use gt_types::{Instance, IntTy, Ty, TypeDb};
+use gt_types::{FloatTy, Instance, IntTy, Ty, TypeDb};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -101,7 +104,8 @@ struct Lw<'a> {
 
 fn is_int_or_bool(t: &Ty) -> bool {
     match t {
-        Ty::Int(it) => it.bits() <= 64,
+        // 128 bit (2026-12-01): kiểu GLIR `i128`; nhân có kiểm 128 bit và Atomic 128 bit vẫn KHÔNG hạ (từ chối tại chỗ)
+        Ty::Int(_) => true,
         Ty::Bool | Ty::Char | Ty::Never => true,
         _ => false,
     }
@@ -113,37 +117,227 @@ fn plain_struct(db: &TypeDb, def: &gt_resolve::DefId) -> bool {
         .is_some_and(|a| matches!(a.kind, gt_types::AdtKind::Struct(_)) && a.lang.is_none())
 }
 
-fn in_subset(db: &TypeDb, t: &Ty) -> bool {
-    in_sub(db, t, 0)
+/// `Arena` (lang, `{x: i32}` = tay cầm runtime): chỉ được tạo/dùng qua lời gọi runtime (`Arena::new/alloc/reset`)
+fn is_arena(db: &TypeDb, t: &Ty) -> bool {
+    matches!(t, Ty::Adt(def, args) if args.is_empty()
+        && db.adts.get(def).is_some_and(|a| a.lang == Some(gt_types::Lang::Arena)))
 }
 
-fn in_sub(db: &TypeDb, t: &Ty, depth: u32) -> bool {
-    if depth > 8 {
+/// `Cap<T>` (lang): giá trị chỉ là bằng chứng quyền (D29); `root_*` tạo giá trị ZERO (như `Intr::RootCap` của codegen)
+fn is_cap(db: &TypeDb, t: &Ty) -> bool {
+    matches!(t, Ty::Adt(def, _) if db.adts.get(def).is_some_and(|a| a.lang == Some(gt_types::Lang::Cap)))
+}
+
+/// `Secret<T>` (lang, `{v: T}`): chỉ tạo/mở qua `Secret::new/declassify`; xoá (D13) qua `Wipe`, `Return` và drop glue `Wipe`
+fn is_secret(db: &TypeDb, t: &Ty) -> bool {
+    matches!(t, Ty::Adt(def, _) if db.adts.get(def).is_some_and(|a| a.lang == Some(gt_types::Lang::Secret)))
+}
+
+fn is_lang(db: &TypeDb, t: &Ty, l: gt_types::Lang) -> bool {
+    matches!(t, Ty::Adt(def, _) if db.adts.get(def).is_some_and(|a| a.lang == Some(l)))
+}
+
+/// Chỉ số biến thể HẰNG của toán hạng `AtomicOrdering` (như `prescan`/`ordering_arg` của codegen): local không phép chiếu, gán ĐÚNG một lần trong thân
+/// bằng aggregate không trường của enum `AtomicOrdering`, không bị mượn `&!`, không là đích của lời gọi. Ngoài ra ⇒ `None` (không hạ: E0503 đòi tường minh).
+fn ord_const(db: &TypeDb, body: &Body, o: &Operand) -> Option<AtomicOrd> {
+    let (Operand::Copy(p) | Operand::Move(p)) = o else {
+        return None;
+    };
+    if !p.projection.is_empty() {
+        return None;
+    }
+    let ord_def = db.lang.get(&gt_types::Lang::AtomicOrdering).copied()?;
+    let (mut n, mut v) = (0usize, None);
+    for bd in &body.blocks {
+        for st in &bd.statements {
+            let StatementKind::Assign(q, rv) = &st.kind else {
+                continue;
+            };
+            if let Rvalue::Ref(_, gt_mir::BorrowKind::Unique, bp) = rv
+                && bp.local == p.local
+            {
+                n += 2;
+            }
+            if q.local == p.local {
+                n += if q.projection.is_empty() { 1 } else { 2 };
+                if let Rvalue::Aggregate(gt_mir::AggregateKind::Adt(d, k, _), ops) = rv
+                    && ops.is_empty()
+                    && *d == ord_def
+                    && q.projection.is_empty()
+                {
+                    v = Some(*k);
+                }
+            }
+        }
+        if let Some(t) = &bd.terminator
+            && let TerminatorKind::Call { dest, .. } = &t.kind
+            && dest.local == p.local
+        {
+            n += 2;
+        }
+    }
+    if n != 1 {
+        return None;
+    }
+    Some(match v? {
+        0 => AtomicOrd::Monotonic,
+        1 => AtomicOrd::Acquire,
+        2 => AtomicOrd::Release,
+        3 => AtomicOrd::AcqRel,
+        4 => AtomicOrd::SeqCst,
+        _ => return None,
+    })
+}
+
+/// `Cell<T>` (lang, `{v: T}`): chỉ đọc/ghi qua `Cell::new/get/set` (như `Intr::Cell*` của codegen: chèn/đọc/ghi trường 0)
+fn is_cell(db: &TypeDb, t: &Ty) -> bool {
+    matches!(t, Ty::Adt(def, _) if db.adts.get(def).is_some_and(|a| a.lang == Some(gt_types::Lang::Cell)))
+}
+
+/// `Vec<'a, T>` (lang, `{arena: &Arena, ptr: *μ T, len: usize, cap: usize}`): kiểu phần tử `T` (đọc từ trường `ptr` — không phụ thuộc cách
+/// đối số lifetime nằm trong `args`); chỉ được tạo/dùng qua intrinsic `Vec::*` (như `Intr::Vec*` của codegen).
+fn vec_elem(db: &TypeDb, t: &Ty) -> Option<Ty> {
+    let Ty::Adt(def, args) = t else { return None };
+    if db
+        .adts
+        .get(def)
+        .is_none_or(|a| a.lang != Some(gt_types::Lang::Vec))
+    {
+        return None;
+    }
+    match crate::variant_fields(db, *def, args, 0).ok()?.as_slice() {
+        [_, Ty::RawPtr(_, e), _, _] => Some((**e).clone()),
+        _ => None,
+    }
+}
+
+/// `Text<'a>` (lang, `{bytes: Vec<'a, u8>}`): kiểu trường `bytes` (chỉ tạo/dùng qua intrinsic `Text::*`, như `Intr::Text*` của codegen)
+fn text_vec(db: &TypeDb, t: &Ty) -> Option<Ty> {
+    let Ty::Adt(def, args) = t else { return None };
+    if db
+        .adts
+        .get(def)
+        .is_none_or(|a| a.lang != Some(gt_types::Lang::Text))
+    {
+        return None;
+    }
+    match crate::variant_fields(db, *def, args, 0).ok()?.as_slice() {
+        [v] if vec_elem(db, v) == Some(Ty::Int(IntTy::U8)) => Some(v.clone()),
+        _ => None,
+    }
+}
+
+/// `Owned<T>` (lang, `{ptr: *μ T}`): kiểu `T` (chỉ tạo/dùng qua intrinsic `Owned::*` và drop glue `Free`, như codegen)
+fn owned_elem(db: &TypeDb, t: &Ty) -> Option<Ty> {
+    let Ty::Adt(def, args) = t else { return None };
+    if db
+        .adts
+        .get(def)
+        .is_none_or(|a| a.lang != Some(gt_types::Lang::Owned))
+    {
+        return None;
+    }
+    match crate::variant_fields(db, *def, args, 0).ok()?.as_slice() {
+        [Ty::RawPtr(_, e)] => Some((**e).clone()),
+        _ => None,
+    }
+}
+
+/// Khai báo của hàm runtime mà GLIR được phép gọi: tên và chữ ký ĐÚNG như codegen LLVM phát (`gt-codegen-llvm` `Intr::Arena*`; bảng `RUNTIME`
+/// của gt-guard). Tên ngoài bảng ⇒ `None` (không hạ).
+#[must_use]
+pub fn runtime_decl(name: &str) -> Option<gt_glir::Decl> {
+    let (params, ret) = match name {
+        "gritrt_arena_new" => (Vec::new(), G::I32),
+        "gritrt_arena_alloc" => (vec![G::I32, G::I64, G::I64], G::Ptr),
+        "gritrt_arena_reset" => (vec![G::I32], G::Void),
+        "gritrt_utf8_valid" => (vec![G::Ptr, G::I64], G::I32),
+        "gritrt_heap_alloc" => (vec![G::I64, G::I64], G::Ptr),
+        "gritrt_heap_free" => (vec![G::Ptr, G::I64, G::I64], G::Void),
+        "gritrt_secret_wipe" => (vec![G::Ptr, G::I64], G::Void),
+        "gritrt_mutex_lock" | "gritrt_mutex_unlock" => (vec![G::Ptr], G::Void),
+        _ => return None,
+    };
+    Some(gt_glir::Decl {
+        name: name.to_string(),
+        params,
+        ret,
+    })
+}
+
+/// Trần độ sâu đệ quy của `in_sub` (bảo vệ ngăn xếp): ≥ `MAX_INSTANCE_DEPTH` của đơn hình hoá cộng phần lồng của trường ADT — instance hợp lệ
+/// sâu tới 64 mức (mẫu `e0317_*`: tuple lồng 12 mức) không bị từ chối chỉ vì độ sâu.
+const SUBSET_MAX_DEPTH: u32 = 2 * gt_types::MAX_INSTANCE_DEPTH;
+/// Ngân sách số nút kiểu mà MỘT lần kiểm `in_subset` được duyệt: chặn bùng nổ hàm mũ (ADT rộng lồng nhau `S{a: S', b: S'}`…) và chu trình qua
+/// tham chiếu (`▢ N { next: &N }` — duyệt vô hạn ⇒ hết ngân sách ⇒ ngoài tập con, fail-closed như trần độ sâu 8 cũ).
+const SUBSET_MAX_NODES: u32 = 4096;
+
+fn in_subset(db: &TypeDb, t: &Ty) -> bool {
+    let mut budget = SUBSET_MAX_NODES;
+    in_sub(db, t, 0, &mut budget)
+}
+
+fn in_sub(db: &TypeDb, t: &Ty, depth: u32, budget: &mut u32) -> bool {
+    if depth > SUBSET_MAX_DEPTH || *budget == 0 {
         return false;
     }
+    *budget -= 1;
+    let mut rec = |x: &Ty| in_sub(db, x, depth + 1, budget);
     match t {
-        Ty::Tuple(v) => v.iter().all(|x| in_sub(db, x, depth + 1)),
+        Ty::Tuple(v) => v.iter().all(rec),
         Ty::Ref(_, inner) => match &**inner {
             Ty::Str => true,
-            Ty::Slice(e) => in_sub(db, e, depth + 1),
-            i => in_sub(db, i, depth + 1),
+            Ty::Slice(e) => rec(e),
+            i => rec(i),
         },
-        Ty::Array(e, n) => *n <= 4096 && in_sub(db, e, depth + 1),
+        Ty::Array(e, n) => *n <= 4096 && rec(e),
         Ty::Adt(def, args) => {
-            if plain_struct(db, def) {
+            if is_arena(db, t) {
+                return true;
+            }
+            if let Some(e) = vec_elem(db, t) {
+                return rec(&e);
+            }
+            if let Some(v) = text_vec(db, t) {
+                return rec(&v);
+            }
+            if let Some(e) = owned_elem(db, t) {
+                return rec(&e);
+            }
+            // `Atomic<T>` = `{T}` với T số nguyên (như `atomic_slot` của codegen); `Mutex<T, L>` = `{T, i64 khoá}` (`lower_ty`)
+            if is_lang(db, t, gt_types::Lang::Atomic) {
                 return crate::variant_fields(db, *def, args, 0)
-                    .is_ok_and(|fs| fs.iter().all(|x| in_sub(db, x, depth + 1)));
+                    .is_ok_and(|fs| matches!(fs.as_slice(), [Ty::Int(it)] if it.bits() <= 64));
+            }
+            if is_cap(db, t)
+                || is_cell(db, t)
+                || is_secret(db, t)
+                || is_lang(db, t, gt_types::Lang::Mutex)
+                || plain_struct(db, def)
+            {
+                return crate::variant_fields(db, *def, args, 0).is_ok_and(|fs| fs.iter().all(rec));
             }
             match db.adts.get(def).map(|a| &a.kind) {
                 Some(gt_types::AdtKind::Enum(vs)) => (0..vs.len()).all(|v| {
-                    crate::variant_fields(db, *def, args, v)
-                        .is_ok_and(|fs| fs.iter().all(|x| in_sub(db, x, depth + 1)))
+                    crate::variant_fields(db, *def, args, v).is_ok_and(|fs| fs.iter().all(&mut rec))
                 }),
                 _ => false,
             }
         }
+        // `f64` (ADR-P2-02 quyết định 2026-11-26: opcode `fbin`/`funop`/`fcmp`, cast `sitofp`/`uitofp`/`fptosi`/`bitcast`)
+        Ty::Float(FloatTy::F64) => true,
         t => is_int_or_bool(t),
     }
+}
+
+/// Literal `f64` ⇒ mẫu bit: CÙNG quy tắc với codegen LLVM (`Const::Float`) và thông dịch MIR — bỏ `_`, bỏ hậu tố `f64`, `str::parse::<f64>` của Rust
+/// (làm tròn ĐÚNG về gần nhất). Đọc lỗi ⇒ không hạ (fail-closed).
+fn f64_literal(text: &str) -> Option<u64> {
+    let t = text.replace('_', "");
+    t.trim_end_matches("f64")
+        .parse::<f64>()
+        .ok()
+        .map(f64::to_bits)
 }
 
 fn gint(it: IntTy) -> G {
@@ -151,7 +345,8 @@ fn gint(it: IntTy) -> G {
         8 => G::I8,
         16 => G::I16,
         32 => G::I32,
-        _ => G::I64,
+        64 => G::I64,
+        _ => G::I128,
     }
 }
 
@@ -386,11 +581,11 @@ impl Lw<'_> {
         match o {
             Operand::Copy(p) | Operand::Move(p) => self.load(p),
             Operand::Const(Const::Int { bits, ty }) => {
-                if ty.bits() > 64 {
-                    return un("hằng 128 bit");
-                }
                 let w = ty.bits();
-                let v = if ty.signed() && (bits >> (w - 1)) & 1 == 1 {
+                // 128 bit: `Opd::Int` mang i128 = mẫu bit bù hai (thông dịch/bộ hạ đều che theo độ rộng) — u128 > i128::MAX thành số âm
+                let v = if w >= 128 {
+                    *bits as i128
+                } else if ty.signed() && (bits >> (w - 1)) & 1 == 1 {
                     (*bits as i128) - (1i128 << w)
                 } else {
                     *bits as i128
@@ -398,6 +593,13 @@ impl Lw<'_> {
                 Ok((Opd::Int(gint(*ty), v), Ty::Int(*ty)))
             }
             Operand::Const(Const::Bool(b)) => Ok((Opd::Int(G::I1, i128::from(*b)), Ty::Bool)),
+            Operand::Const(Const::Float {
+                text,
+                ty: FloatTy::F64,
+            }) => match f64_literal(text) {
+                Some(b) => Ok((Opd::F64(b), Ty::Float(FloatTy::F64))),
+                None => un("literal f64 không đọc được"),
+            },
             Operand::Const(Const::Char(c)) => Ok((Opd::Int(G::I32, i128::from(*c)), Ty::Char)),
             Operand::Const(Const::Str(text)) => {
                 // chuỗi hằng ⇒ global bất biến + con trỏ béo `{@global, len}` dựng trong slot phụ
@@ -483,6 +685,38 @@ impl Lw<'_> {
         });
         Opd::Val(d)
     }
+    fn fbin(&mut self, op: FBinOp, a: Opd, b: Opd) -> Opd {
+        let d = self.t();
+        self.push(Inst::FBin {
+            d: d.clone(),
+            op,
+            ty: G::F64,
+            a,
+            b,
+        });
+        Opd::Val(d)
+    }
+    fn fcmp(&mut self, pred: FCmpPred, a: Opd, b: Opd) -> Opd {
+        let d = self.t();
+        self.push(Inst::FCmp {
+            d: d.clone(),
+            pred,
+            ty: G::F64,
+            a,
+            b,
+        });
+        Opd::Val(d)
+    }
+    fn fun(&mut self, op: FUnOp, v: Opd) -> Opd {
+        let d = self.t();
+        self.push(Inst::FUn {
+            d: d.clone(),
+            op,
+            ty: G::F64,
+            v,
+        });
+        Opd::Val(d)
+    }
     fn cast(&mut self, op: CastOp, from: &G, v: Opd, to: &G) -> Opd {
         let d = self.t();
         self.push(Inst::Cast {
@@ -494,6 +728,1667 @@ impl Lw<'_> {
         });
         Opd::Val(d)
     }
+    /// tay cầm `i32` của Arena mà `p` (kiểu `&Arena`/`&!Arena`) trỏ tới
+    fn arena_handle(&mut self, p: Opd) -> Opd {
+        let f = self.t();
+        self.push(Inst::FieldPtr {
+            d: f.clone(),
+            ty: G::Struct(vec![G::I32]),
+            ptr: p,
+            idx: 0,
+        });
+        let h = self.t();
+        self.push(Inst::Load {
+            d: h.clone(),
+            ty: G::I32,
+            ptr: Opd::Val(f),
+        });
+        Opd::Val(h)
+    }
+
+    /// Lời gọi intrinsic runtime (callee KHÔNG có thân MIR) ⇒ `call @gritrt_*` tới một `declare` (đúng như codegen LLVM). `Ok(false)`: không phải intrinsic
+    /// được hỗ trợ. Đối số được tính THEO THỨ TỰ trước khi gọi (như `vals` của codegen).
+    fn runtime_call(
+        &mut self,
+        key: &str,
+        generics: &[Ty],
+        args: &[Operand],
+        dest: &Place,
+    ) -> R<bool> {
+        match key {
+            "$prelude::Arena::new" | "$prelude::Cap<Alloc>::arena" => {
+                // `Cap<Alloc>::arena(&self)` = `Arena::new()` (codegen `Intr::ArenaNew`): người nhận chỉ được tính (bằng chứng quyền), không dùng
+                let want = usize::from(key != "$prelude::Arena::new");
+                if args.len() != want || !generics.is_empty() {
+                    return un("Arena::new: sai số đối số");
+                }
+                if let Some(c) = args.first() {
+                    let (_, tc) = self.operand(c)?;
+                    if !matches!(&tc, Ty::Ref(_, i) if is_cap(self.db, i)) {
+                        return un("Cap<Alloc>::arena: người nhận không phải &Cap");
+                    }
+                }
+                let h = self.t();
+                self.push(Inst::Call {
+                    d: Some(h.clone()),
+                    ret: G::I32,
+                    callee: "gritrt_arena_new".into(),
+                    args: Vec::new(),
+                });
+                let (ptr, dty) = self.place(dest)?;
+                if !is_arena(self.db, &dty) {
+                    return un("Arena::new: đích không phải Arena");
+                }
+                let f = self.t();
+                self.push(Inst::FieldPtr {
+                    d: f.clone(),
+                    ty: G::Struct(vec![G::I32]),
+                    ptr,
+                    idx: 0,
+                });
+                self.push(Inst::Store {
+                    ty: G::I32,
+                    val: Opd::Val(h),
+                    ptr: Opd::Val(f),
+                });
+            }
+            "$prelude::Arena::alloc" => {
+                let ([a, v], [t]) = (args, generics) else {
+                    return un("Arena::alloc: sai số đối số");
+                };
+                let (pa, ta) = self.operand(a)?;
+                if !matches!(&ta, Ty::Ref(_, i) if is_arena(self.db, i)) {
+                    return un("Arena::alloc: người nhận không phải &Arena");
+                }
+                let (pv, _) = self.operand(v)?;
+                let g = gty(self.db, t)?;
+                let l = gt_glir::layout::layout(&g);
+                let h = self.arena_handle(pa);
+                let p = self.t();
+                self.push(Inst::Call {
+                    d: Some(p.clone()),
+                    ret: G::Ptr,
+                    callee: "gritrt_arena_alloc".into(),
+                    args: vec![
+                        h,
+                        Opd::Int(G::I64, i128::from(l.size)),
+                        Opd::Int(G::I64, i128::from(l.align.max(1))),
+                    ],
+                });
+                if !is_unit(t) {
+                    self.push(Inst::Store {
+                        ty: g,
+                        val: pv,
+                        ptr: Opd::Val(p.clone()),
+                    });
+                }
+                self.store(dest, Opd::Val(p), &Ty::Ref(false, Box::new(t.clone())))?;
+            }
+            "$prelude::Arena::reset" => {
+                let [a] = args else {
+                    return un("Arena::reset: sai số đối số");
+                };
+                let (pa, ta) = self.operand(a)?;
+                if !matches!(&ta, Ty::Ref(true, i) if is_arena(self.db, i)) {
+                    return un("Arena::reset: người nhận không phải &!Arena");
+                }
+                let h = self.arena_handle(pa);
+                self.push(Inst::Call {
+                    d: None,
+                    ret: G::Void,
+                    callee: "gritrt_arena_reset".into(),
+                    args: vec![h],
+                });
+            }
+            k if k.starts_with("$prelude::root_") => {
+                if !args.is_empty() || !generics.is_empty() {
+                    return un("root_*: sai số đối số");
+                }
+                let (ptr, dty) = self.place(dest)?;
+                if !is_cap(self.db, &dty) {
+                    return un("root_*: đích không phải Cap");
+                }
+                let g = gty(self.db, &dty)?;
+                self.store_zero(ptr, &g)?;
+            }
+            k if matches!(
+                k.strip_prefix("$prelude::"),
+                Some("band" | "bor" | "bxor" | "bnot" | "shl" | "shr" | "rotl" | "rotr")
+            ) =>
+            {
+                let name = &k["$prelude::".len()..];
+                let mut vs = Vec::new();
+                for a in args {
+                    let (v, t) = self.operand(a)?;
+                    if t != Ty::Int(IntTy::U32) {
+                        return un("phép bit prelude trên kiểu không phải u32");
+                    }
+                    vs.push(v);
+                }
+                if !generics.is_empty() || vs.len() != if name == "bnot" { 1 } else { 2 } {
+                    return un("phép bit prelude: sai số đối số");
+                }
+                let a = vs[0].clone();
+                let g = G::I32;
+                let r = match name {
+                    "bnot" => self.bin(GB::Xor, &g, a, Opd::Int(G::I32, -1)),
+                    "band" => self.bin(GB::And, &g, a, vs[1].clone()),
+                    "bor" => self.bin(GB::Or, &g, a, vs[1].clone()),
+                    "bxor" => self.bin(GB::Xor, &g, a, vs[1].clone()),
+                    _ => {
+                        // chốt riêng của codegen (`bit_op`: `n < 32` ⇒ abort `precondition`), ngoài Assert ⊳ ở chỗ gọi
+                        let n = vs[1].clone();
+                        let ok = self.cmp(CmpPred::Ult, &g, n.clone(), Opd::Int(G::I32, 32));
+                        self.extra += 1;
+                        let (good, bad) = (
+                            format!("rt{}.ok", self.extra),
+                            format!("rt{}.abort", self.extra),
+                        );
+                        self.finish(Term::CondBr(ok, good.clone(), bad.clone()), Some(bad));
+                        self.finish(Term::Abort("precondition".into()), Some(good));
+                        match name {
+                            "shl" => self.bin(GB::Shl, &g, a, n),
+                            "shr" => self.bin(GB::LShr, &g, a, n),
+                            _ => {
+                                // xoay = (a ≪ n) | (a ≫ ((32 − n) & 31)) (rotl), đối xứng cho rotr; n = 0 ⇒ a | a = a (không dịch ≥ 32)
+                                let m = self.bin(GB::Sub, &g, Opd::Int(G::I32, 32), n.clone());
+                                let m = self.bin(GB::And, &g, m, Opd::Int(G::I32, 31));
+                                let (x, y) = if name == "rotl" {
+                                    (
+                                        self.bin(GB::Shl, &g, a.clone(), n),
+                                        self.bin(GB::LShr, &g, a, m),
+                                    )
+                                } else {
+                                    (
+                                        self.bin(GB::LShr, &g, a.clone(), n),
+                                        self.bin(GB::Shl, &g, a, m),
+                                    )
+                                };
+                                self.bin(GB::Or, &g, x, y)
+                            }
+                        }
+                    }
+                };
+                self.store(dest, r, &Ty::Int(IntTy::U32))?;
+            }
+            k if k.starts_with("$prelude::Cell<") => {
+                let m = k.rsplit("::").next().unwrap_or_default();
+                let mut vs = Vec::new();
+                for a in args {
+                    vs.push(self.operand(a)?);
+                }
+                match (m, vs.as_slice()) {
+                    ("new", [(v, tv)]) => {
+                        let (ptr, dty) = self.place(dest)?;
+                        if !is_cell(self.db, &dty) {
+                            return un("Cell::new: đích không phải Cell");
+                        }
+                        let gc = gty(self.db, &dty)?;
+                        if gc != G::Struct(vec![gty(self.db, tv)?]) {
+                            return un("Cell::new: kiểu giá trị khác trường của Cell");
+                        }
+                        if !is_unit(tv) {
+                            let f = self.t();
+                            self.push(Inst::FieldPtr {
+                                d: f.clone(),
+                                ty: gc,
+                                ptr,
+                                idx: 0,
+                            });
+                            let gv = gty(self.db, tv)?;
+                            self.push(Inst::Store {
+                                ty: gv,
+                                val: v.clone(),
+                                ptr: Opd::Val(f),
+                            });
+                        }
+                    }
+                    ("get" | "set", [(p, Ty::Ref(_, inner)), rest @ ..])
+                        if is_cell(self.db, inner) =>
+                    {
+                        let Ty::Adt(def, cargs) = &**inner else {
+                            return un("Cell: người nhận lạ");
+                        };
+                        let [tv] = crate::variant_fields(self.db, *def, cargs, 0)
+                            .map_err(Unsupported)?
+                            .try_into()
+                            .map_err(|_| Unsupported("Cell phải có đúng một trường".into()))?;
+                        let gc = gty(self.db, inner)?;
+                        let gv = gty(self.db, &tv)?;
+                        let f = self.t();
+                        self.push(Inst::FieldPtr {
+                            d: f.clone(),
+                            ty: gc,
+                            ptr: p.clone(),
+                            idx: 0,
+                        });
+                        match (m, rest) {
+                            ("get", []) => {
+                                if is_unit(&tv) {
+                                    return Ok(true);
+                                }
+                                let d = self.t();
+                                self.push(Inst::Load {
+                                    d: d.clone(),
+                                    ty: gv,
+                                    ptr: Opd::Val(f),
+                                });
+                                self.store(dest, Opd::Val(d), &tv)?;
+                            }
+                            ("set", [(v, t2)]) if gty(self.db, t2)? == gv => {
+                                if !is_unit(&tv) {
+                                    self.push(Inst::Store {
+                                        ty: gv,
+                                        val: v.clone(),
+                                        ptr: Opd::Val(f),
+                                    });
+                                }
+                            }
+                            _ => return un("Cell::get/set: sai đối số"),
+                        }
+                    }
+                    _ => return un("Cell: thao tác/đối số lạ"),
+                }
+            }
+            k if k.starts_with("$prelude::Atomic<") => {
+                let m = k.rsplit("::").next().unwrap_or_default();
+                self.atomic_op(m, generics, args, dest)?;
+            }
+            k if k.starts_with("$prelude::Mutex<") => {
+                let m = k.rsplit("::").next().unwrap_or_default();
+                self.mutex_op(m, args, dest)?;
+            }
+            k if k.starts_with("$prelude::f64::") || k.ends_with("core::f64_from_bits") => {
+                let m = k.rsplit("::").next().unwrap_or_default();
+                let mut vs = Vec::new();
+                for a in args {
+                    vs.push(self.operand(a)?);
+                }
+                if !generics.is_empty() {
+                    return un("f64: đối số kiểu lạ");
+                }
+                self.f64_op(m, &vs, dest)?;
+            }
+            k if k.starts_with("$prelude::Text::")
+                || matches!(k, "$prelude::str::slice" | "$prelude::str::as_bytes") =>
+            {
+                let m = k.rsplit("::").next().unwrap_or_default();
+                let mut vs = Vec::new();
+                for a in args {
+                    vs.push(self.operand(a)?);
+                }
+                if !generics.is_empty() {
+                    return un("Text/str: đối số kiểu lạ");
+                }
+                if k.starts_with("$prelude::str::") {
+                    self.str_op(m, &vs, dest)?;
+                } else {
+                    self.text_op(m, &vs, dest)?;
+                }
+            }
+            k if k.starts_with("$prelude::Secret<") => {
+                let m = k.rsplit("::").next().unwrap_or_default();
+                let mut vs = Vec::new();
+                for a in args {
+                    vs.push(self.operand(a)?);
+                }
+                let [t] = generics else {
+                    return un("Secret: sai số đối số kiểu");
+                };
+                self.secret_op(m, t, &vs, dest)?;
+            }
+            k if k.starts_with("$prelude::Owned<") => {
+                let m = k.rsplit("::").next().unwrap_or_default();
+                let mut vs = Vec::new();
+                for a in args {
+                    vs.push(self.operand(a)?);
+                }
+                let [t] = generics else {
+                    return un("Owned: sai số đối số kiểu");
+                };
+                self.owned_op(m, t, &vs, dest)?;
+            }
+            k if k.starts_with("$prelude::Vec<") => {
+                let m = k.rsplit("::").next().unwrap_or_default();
+                let mut vs = Vec::new();
+                for a in args {
+                    vs.push(self.operand(a)?);
+                }
+                if generics.len() != 1 {
+                    return un("Vec: sai số đối số kiểu");
+                }
+                self.vec_op(m, &vs, dest)?;
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// `Atomic<T>::*` như `Intr::Atomic*` của codegen (T số nguyên ≤ 64 bit; thứ tự bộ nhớ phải là HẰNG — `ord_const`): `new` ghi trường 0;
+    /// `load/store` ⇒ `atomicload/atomicstore`; `swap/fetch_add/fetch_sub` ⇒ `atomicrmw xchg/add/sub` (trả cũ); `compare_exchange(cur, new, s, f)` ⇒
+    /// `cmpxchg` (trả cũ) + `Result<T,T>`: thẻ = cũ ≠ cur (Ok = 0, Err = 1), payload = cũ. Thứ tự không hợp lệ cho lệnh (load Release…) ⇒ không hạ.
+    fn atomic_op(&mut self, m: &str, generics: &[Ty], args: &[Operand], dest: &Place) -> R<()> {
+        let [t] = generics else {
+            return un("Atomic: sai số đối số kiểu");
+        };
+        let Ty::Int(it) = t else {
+            return un("Atomic<T>: T không phải số nguyên");
+        };
+        if it.bits() > 64 {
+            return un("Atomic 128 bit");
+        }
+        let g = gint(*it);
+        if m == "new" {
+            let [v] = args else {
+                return un("Atomic::new: sai số đối số");
+            };
+            let (v, _) = self.operand(v)?;
+            let (ptr, dty) = self.place(dest)?;
+            if !is_lang(self.db, &dty, gt_types::Lang::Atomic) {
+                return un("Atomic::new: đích không phải Atomic");
+            }
+            let f = self.vec_field(&G::Struct(vec![g.clone()]), &ptr, 0);
+            self.push(Inst::Store {
+                ty: g,
+                val: v,
+                ptr: f,
+            });
+            return Ok(());
+        }
+        let Some(recv) = args.first() else {
+            return un("Atomic: thiếu người nhận");
+        };
+        let (pa, ta) = self.operand(recv)?;
+        if !matches!(&ta, Ty::Ref(_, i) if is_lang(self.db, i, gt_types::Lang::Atomic)) {
+            return un("Atomic: người nhận không phải &Atomic");
+        }
+        let slot = self.vec_field(&G::Struct(vec![g.clone()]), &pa, 0);
+        let ord = |i: usize| ord_const(self.db, self.body, args.get(i)?);
+        let d = self.t();
+        match (m, args.len()) {
+            ("load", 2) => {
+                let o = ord(1).ok_or_else(|| Unsupported("Atomic: thứ tự không hằng".into()))?;
+                if matches!(o, AtomicOrd::Release | AtomicOrd::AcqRel) {
+                    return un("atomicload Release/AcqRel");
+                }
+                self.push(Inst::AtomicLoad {
+                    d: d.clone(),
+                    ord: o,
+                    ty: g,
+                    ptr: slot,
+                });
+                self.store(dest, Opd::Val(d), t)
+            }
+            ("store", 3) => {
+                let o = ord(2).ok_or_else(|| Unsupported("Atomic: thứ tự không hằng".into()))?;
+                if matches!(o, AtomicOrd::Acquire | AtomicOrd::AcqRel) {
+                    return un("atomicstore Acquire/AcqRel");
+                }
+                let (v, _) = self.operand(&args[1])?;
+                self.push(Inst::AtomicStore {
+                    ord: o,
+                    ty: g,
+                    val: v,
+                    ptr: slot,
+                });
+                Ok(())
+            }
+            ("swap" | "fetch_add" | "fetch_sub", 3) => {
+                let o = ord(2).ok_or_else(|| Unsupported("Atomic: thứ tự không hằng".into()))?;
+                let (v, _) = self.operand(&args[1])?;
+                let op = if m == "swap" {
+                    RmwOp::Xchg
+                } else if m == "fetch_add" {
+                    RmwOp::Add
+                } else {
+                    RmwOp::Sub
+                };
+                self.push(Inst::AtomicRmw {
+                    d: d.clone(),
+                    op,
+                    ord: o,
+                    ty: g,
+                    ptr: slot,
+                    val: v,
+                });
+                self.store(dest, Opd::Val(d), t)
+            }
+            ("compare_exchange", 5) => {
+                let (Some(s), Some(f)) = (ord(3), ord(4)) else {
+                    return un("Atomic: thứ tự không hằng");
+                };
+                if matches!(f, AtomicOrd::Release | AtomicOrd::AcqRel) {
+                    return un("cmpxchg: thứ tự thất bại Release/AcqRel");
+                }
+                let (cur, _) = self.operand(&args[1])?;
+                let (new, _) = self.operand(&args[2])?;
+                self.push(Inst::CmpXchg {
+                    d: d.clone(),
+                    succ: s,
+                    fail: f,
+                    ty: g.clone(),
+                    ptr: slot,
+                    cmp: cur.clone(),
+                    new,
+                });
+                let (ptr, dty) = self.place(dest)?;
+                // đích `Result<T, T>`: Ok(cũ) = biến thể 0 khi thành công, Err(cũ) = 1
+                let Ty::Adt(rd, rargs) = &dty else {
+                    return un("compare_exchange: đích không phải Result");
+                };
+                for v in 0..2 {
+                    let fs = crate::variant_fields(self.db, *rd, rargs, v).map_err(Unsupported)?;
+                    if fs.as_slice() != [t.clone()] {
+                        return un("compare_exchange: Result<T, T> lạ");
+                    }
+                }
+                let ge = gty(self.db, &dty)?;
+                let ne = self.cmp(CmpPred::Ne, &g, Opd::Val(d.clone()), cur);
+                let tag = self.cast(CastOp::ZExt, &G::I1, ne, &G::I64);
+                let tp = self.vec_field(&ge, &ptr, 0);
+                self.push(Inst::Store {
+                    ty: G::I64,
+                    val: tag,
+                    ptr: tp,
+                });
+                let pay = self.vec_field(&ge, &ptr, 1);
+                let vp = self.vec_field(&G::Struct(vec![g.clone()]), &pay, 0);
+                self.push(Inst::Store {
+                    ty: g,
+                    val: Opd::Val(d),
+                    ptr: vp,
+                });
+                Ok(())
+            }
+            _ => un(format!("Atomic::{m}: thao tác/đối số lạ")),
+        }
+    }
+
+    /// `Mutex<T, L>::*` như `Intr::Mutex*` của codegen: `new(v)` ⇒ `{v, khoá = 0}`; `with(&m, f, a)` ⇒ `gritrt_mutex_lock(&khoá)`, gọi `f(&!m.v, a)`,
+    /// `gritrt_mutex_unlock(&khoá)`. GLIR KHÔNG có gọi gián tiếp: `f` phải là HẰNG hàm (`Const::FnItem`) ⇒ gọi TRỰC TIẾP instance của nó (codegen gọi
+    /// gián tiếp qua con trỏ hàm cùng đích); `f` là giá trị hàm động ⇒ không hạ (fail-closed).
+    fn mutex_op(&mut self, m: &str, args: &[Operand], dest: &Place) -> R<()> {
+        match (m, args) {
+            ("new", [v]) => {
+                let (v, tv) = self.operand(v)?;
+                let (ptr, dty) = self.place(dest)?;
+                if !is_lang(self.db, &dty, gt_types::Lang::Mutex) {
+                    return un("Mutex::new: đích không phải Mutex");
+                }
+                let gm = gty(self.db, &dty)?;
+                if !is_unit(&tv) {
+                    let gv = gty(self.db, &tv)?;
+                    let f0 = self.vec_field(&gm, &ptr, 0);
+                    self.push(Inst::Store {
+                        ty: gv,
+                        val: v,
+                        ptr: f0,
+                    });
+                }
+                let f1 = self.vec_field(&gm, &ptr, 1);
+                self.push(Inst::Store {
+                    ty: G::I64,
+                    val: Opd::Int(G::I64, 0),
+                    ptr: f1,
+                });
+                Ok(())
+            }
+            (
+                "with",
+                [
+                    recv,
+                    Operand::Const(Const::FnItem { node, generics, .. }),
+                    a,
+                ],
+            ) => {
+                let (pm, tm) = self.operand(recv)?;
+                let Ty::Ref(_, mty) = &tm else {
+                    return un("Mutex::with: người nhận không phải &Mutex");
+                };
+                if !is_lang(self.db, mty, gt_types::Lang::Mutex) {
+                    return un("Mutex::with: người nhận không phải &Mutex");
+                }
+                let gm = gty(self.db, mty)?;
+                let inst = Instance {
+                    node: *node,
+                    args: generics.iter().map(|g| self.sub(g)).collect(),
+                };
+                let Some((name, rty)) = self.cx.sig(&inst) else {
+                    return un("Mutex::with: hàm ngoài tập con");
+                };
+                self.calls.push(inst);
+                let (av, ta) = self.operand(a)?;
+                let lock = self.vec_field(&gm, &pm, 1);
+                let val = self.vec_field(&gm, &pm, 0);
+                self.push(Inst::Call {
+                    d: None,
+                    ret: G::Void,
+                    callee: "gritrt_mutex_lock".into(),
+                    args: vec![lock.clone()],
+                });
+                let mut cargs = vec![val];
+                if !is_unit(&ta) {
+                    cargs.push(av);
+                }
+                let r = if is_unit(&rty) {
+                    self.push(Inst::Call {
+                        d: None,
+                        ret: G::Void,
+                        callee: name,
+                        args: cargs,
+                    });
+                    None
+                } else {
+                    let d = self.t();
+                    self.push(Inst::Call {
+                        d: Some(d.clone()),
+                        ret: gty(self.db, &rty)?,
+                        callee: name,
+                        args: cargs,
+                    });
+                    Some(Opd::Val(d))
+                };
+                self.push(Inst::Call {
+                    d: None,
+                    ret: G::Void,
+                    callee: "gritrt_mutex_unlock".into(),
+                    args: vec![lock],
+                });
+                if let Some(r) = r {
+                    self.store(dest, r, &rty)?;
+                }
+                Ok(())
+            }
+            _ => un(format!(
+                "Mutex::{m}: thao tác/đối số lạ (f phải là hằng hàm)"
+            )),
+        }
+    }
+
+    /// `f64::{sqrt, is_nan, to_bits, to_i64}` và `core::f64_from_bits` như `Intr::F64*` của codegen: `sqrt` ⇒ `funop fsqrt`; `is_nan` ⇒ `fcmp uno x, x`;
+    /// `to_bits`/`from_bits` ⇒ `bitcast`; `to_i64` ⇒ `Some(fptosi x)` CHỈ khi `−2^63 ≤ x < 2^63` (so sánh CÓ THỨ TỰ ⇒ NaN/±∞ ra `None`), không thì `None`.
+    fn f64_op(&mut self, m: &str, vs: &[(Opd, Ty)], dest: &Place) -> R<()> {
+        let f = Ty::Float(FloatTy::F64);
+        match (m, vs) {
+            ("sqrt", [(x, t)]) if *t == f => {
+                let r = self.fun(FUnOp::Sqrt, x.clone());
+                self.store(dest, r, &f)
+            }
+            ("is_nan", [(x, t)]) if *t == f => {
+                let r = self.fcmp(FCmpPred::Uno, x.clone(), x.clone());
+                self.store(dest, r, &Ty::Bool)
+            }
+            ("to_bits", [(x, t)]) if *t == f => {
+                let r = self.cast(CastOp::BitCast, &G::F64, x.clone(), &G::I64);
+                self.store(dest, r, &Ty::Int(IntTy::U64))
+            }
+            ("f64_from_bits", [(x, Ty::Int(IntTy::U64))]) => {
+                let r = self.cast(CastOp::BitCast, &G::I64, x.clone(), &G::F64);
+                self.store(dest, r, &f)
+            }
+            ("to_i64", [(x, t)]) if *t == f => {
+                let (ptr, dty) = self.place(dest)?;
+                // đích `Option<i64>`: biến thể 1 = `Some(i64)`
+                let Ty::Adt(od, oargs) = &dty else {
+                    return un("f64::to_i64: đích không phải Option");
+                };
+                let some = crate::variant_fields(self.db, *od, oargs, 1).map_err(Unsupported)?;
+                if some.as_slice() != [Ty::Int(IntTy::I64)] {
+                    return un("f64::to_i64: Some phải chứa đúng một i64");
+                }
+                let ge = gty(self.db, &dty)?;
+                let ge_ = self.fcmp(
+                    FCmpPred::Oge,
+                    x.clone(),
+                    Opd::F64((-9_223_372_036_854_775_808.0f64).to_bits()),
+                );
+                let lt = self.fcmp(
+                    FCmpPred::Olt,
+                    x.clone(),
+                    Opd::F64(9_223_372_036_854_775_808.0f64.to_bits()),
+                );
+                let inr = self.bin(GB::And, &G::I1, ge_, lt);
+                self.extra += 1;
+                let k = self.extra;
+                let (yes, no, end) = (
+                    format!("rt{k}.some"),
+                    format!("rt{k}.none"),
+                    format!("rt{k}.end"),
+                );
+                self.finish(Term::CondBr(inr, yes.clone(), no.clone()), Some(yes));
+                let tag = self.vec_field(&ge, &ptr, 0);
+                self.push(Inst::Store {
+                    ty: G::I64,
+                    val: Opd::Int(G::I64, 1),
+                    ptr: tag,
+                });
+                let pay = self.vec_field(&ge, &ptr, 1);
+                let vp = self.vec_field(&G::Struct(vec![G::I64]), &pay, 0);
+                let iv = self.cast(CastOp::FPToSI, &G::F64, x.clone(), &G::I64);
+                self.push(Inst::Store {
+                    ty: G::I64,
+                    val: iv,
+                    ptr: vp,
+                });
+                self.finish(Term::Br(end.clone()), Some(no));
+                let tag = self.vec_field(&ge, &ptr, 0);
+                self.push(Inst::Store {
+                    ty: G::I64,
+                    val: Opd::Int(G::I64, 0),
+                    ptr: tag,
+                });
+                self.finish(Term::Br(end.clone()), Some(end));
+                Ok(())
+            }
+            _ => un(format!("f64::{m}: thao tác/đối số lạ")),
+        }
+    }
+
+    /// trường `idx` của `Vec` mà `p` trỏ tới (kiểu GLIR `gv` của Vec)
+    fn vec_field(&mut self, gv: &G, p: &Opd, idx: u32) -> Opd {
+        let d = self.t();
+        self.push(Inst::FieldPtr {
+            d: d.clone(),
+            ty: gv.clone(),
+            ptr: p.clone(),
+            idx,
+        });
+        Opd::Val(d)
+    }
+
+    fn load_val(&mut self, ty: G, ptr: Opd) -> Opd {
+        let d = self.t();
+        self.push(Inst::Load {
+            d: d.clone(),
+            ty,
+            ptr,
+        });
+        Opd::Val(d)
+    }
+
+    /// `ok` sai ⇒ khối riêng `abort <kind>` (chốt của codegen ngoài `Assert` của MIR, vd `guard(…, OVERFLOW)` của `Vec::push`)
+    fn guard(&mut self, ok: Opd, kind: &str) {
+        self.extra += 1;
+        let (good, bad) = (
+            format!("rt{}.ok", self.extra),
+            format!("rt{}.abort", self.extra),
+        );
+        self.finish(Term::CondBr(ok, good.clone(), bad.clone()), Some(bad));
+        self.finish(Term::Abort(kind.into()), Some(good));
+    }
+
+    /// `(a·b mod 2^64, tràn u64)` bằng nhân 128 bit (thay cho `llvm.umul.with.overflow.i64` của codegen)
+    fn umul_ovf(&mut self, a: Opd, b: Opd) -> (Opd, Opd) {
+        let wa = self.cast(CastOp::ZExt, &G::I64, a, &G::I128);
+        let wb = self.cast(CastOp::ZExt, &G::I64, b, &G::I128);
+        let wm = self.bin(GB::Mul, &G::I128, wa, wb);
+        let r = self.cast(CastOp::Trunc, &G::I128, wm.clone(), &G::I64);
+        let back = self.cast(CastOp::ZExt, &G::I64, r.clone(), &G::I128);
+        let o = self.cmp(CmpPred::Ne, &G::I128, back, wm);
+        (r, o)
+    }
+
+    /// `vec_grow_to` của codegen: cấp khối MỚI `ncap·size` byte trong Arena của Vec (tràn ⇒ abort `overflow`), sao chép `len` phần tử cũ
+    /// (VÒNG LẶP từng phần tử thay cho `memcpy`), rồi `ptr ← mới`, `cap ← ncap`.
+    fn vec_grow_to(&mut self, gv: &G, base: &Opd, ncap: Opd, ge: &G, unit: bool) {
+        let l = gt_glir::layout::layout(ge);
+        let lp = self.vec_field(gv, base, 2);
+        let len = self.load_val(G::I64, lp);
+        let (bytes, o) = self.umul_ovf(ncap.clone(), Opd::Int(G::I64, i128::from(l.size)));
+        let ok = self.bin(GB::Xor, &G::I1, o, Opd::Int(G::I1, 1));
+        self.guard(ok, "overflow");
+        let ap = self.vec_field(gv, base, 0);
+        let ar = self.load_val(G::Ptr, ap);
+        let h = self.arena_handle(ar);
+        let np = self.t();
+        self.push(Inst::Call {
+            d: Some(np.clone()),
+            ret: G::Ptr,
+            callee: "gritrt_arena_alloc".into(),
+            args: vec![h, bytes, Opd::Int(G::I64, i128::from(l.align.max(1)))],
+        });
+        let np = Opd::Val(np);
+        let pp = self.vec_field(gv, base, 1);
+        let old = self.load_val(G::Ptr, pp.clone());
+        if !unit {
+            // for i in 0..len { np[i] ← old[i] }
+            self.extra += 1;
+            let n = self.extra;
+            let ctr = format!("vi{n}");
+            self.aux_slots.push((ctr.clone(), G::I64));
+            self.push(Inst::Store {
+                ty: G::I64,
+                val: Opd::Int(G::I64, 0),
+                ptr: Opd::Slot(ctr.clone()),
+            });
+            let (head, body, exit) = (
+                format!("rt{n}.cp"),
+                format!("rt{n}.cpb"),
+                format!("rt{n}.cpx"),
+            );
+            self.finish(Term::Br(head.clone()), Some(head.clone()));
+            let i = self.load_val(G::I64, Opd::Slot(ctr.clone()));
+            let c = self.cmp(CmpPred::Ult, &G::I64, i.clone(), len);
+            self.finish(
+                Term::CondBr(c, body, exit.clone()),
+                Some(format!("rt{n}.cpb")),
+            );
+            let src = self.t();
+            self.push(Inst::IndexPtr {
+                d: src.clone(),
+                elem: ge.clone(),
+                ptr: old,
+                idx: i.clone(),
+            });
+            let v = self.load_val(ge.clone(), Opd::Val(src));
+            let dst = self.t();
+            self.push(Inst::IndexPtr {
+                d: dst.clone(),
+                elem: ge.clone(),
+                ptr: np.clone(),
+                idx: i.clone(),
+            });
+            self.push(Inst::Store {
+                ty: ge.clone(),
+                val: v,
+                ptr: Opd::Val(dst),
+            });
+            let i1 = self.bin(GB::Add, &G::I64, i, Opd::Int(G::I64, 1));
+            self.push(Inst::Store {
+                ty: G::I64,
+                val: i1,
+                ptr: Opd::Slot(ctr),
+            });
+            self.finish(Term::Br(head), Some(exit));
+        }
+        self.push(Inst::Store {
+            ty: G::Ptr,
+            val: np,
+            ptr: pp,
+        });
+        let cp = self.vec_field(gv, base, 3);
+        self.push(Inst::Store {
+            ty: G::I64,
+            val: ncap,
+            ptr: cp,
+        });
+    }
+
+    /// ghi `{arena, null, 0, 0}` vào Vec tại `ptr` (`Intr::VecNew`/`TextNew` của codegen: không cấp phát tới lần thêm đầu)
+    fn vec_init(&mut self, gv: &G, ptr: &Opd, arena: Opd) {
+        for (i, v) in [
+            (0, arena),
+            (1, Opd::Null),
+            (2, Opd::Int(G::I64, 0)),
+            (3, Opd::Int(G::I64, 0)),
+        ] {
+            let f = self.vec_field(gv, ptr, i);
+            self.push(Inst::Store {
+                ty: if i < 2 { G::Ptr } else { G::I64 },
+                val: v,
+                ptr: f,
+            });
+        }
+    }
+
+    /// `vec_extend` của codegen: thêm `n` byte từ `src` vào cuối `Vec<u8>` tại `base`: `len + n` tràn ⇒ abort `overflow`; `len + n > cap` ⇒ cấp khối
+    /// mới `max(16, max(cap·2 (tràn ⇒ overflow), len + n))`; sao chép `n` byte (VÒNG LẶP thay cho `memcpy`); `len ← len + n`.
+    fn vec_extend(&mut self, gv: &G, base: &Opd, src: Opd, n: Opd) {
+        let lp = self.vec_field(gv, base, 2);
+        let len = self.load_val(G::I64, lp.clone());
+        let cp = self.vec_field(gv, base, 3);
+        let cap = self.load_val(G::I64, cp);
+        let sum = self.bin(GB::Add, &G::I64, len.clone(), n.clone());
+        let ok = self.cmp(CmpPred::Uge, &G::I64, sum.clone(), len.clone());
+        self.guard(ok, "overflow");
+        let need = self.cmp(CmpPred::Ugt, &G::I64, sum.clone(), cap.clone());
+        self.extra += 1;
+        let k = self.extra;
+        let (grow, copy) = (format!("rt{k}.ext"), format!("rt{k}.extc"));
+        self.finish(Term::CondBr(need, grow.clone(), copy.clone()), Some(grow));
+        let (dbl, o) = self.umul_ovf(cap, Opd::Int(G::I64, 2));
+        let ok = self.bin(GB::Xor, &G::I1, o, Opd::Int(G::I1, 1));
+        self.guard(ok, "overflow");
+        let lt = self.cmp(CmpPred::Ult, &G::I64, dbl.clone(), sum.clone());
+        let m1 = self.t();
+        self.push(Inst::Select {
+            d: m1.clone(),
+            ty: G::I64,
+            c: lt,
+            a: sum.clone(),
+            b: dbl,
+        });
+        let lt16 = self.cmp(
+            CmpPred::Ult,
+            &G::I64,
+            Opd::Val(m1.clone()),
+            Opd::Int(G::I64, 16),
+        );
+        let nc = self.t();
+        self.push(Inst::Select {
+            d: nc.clone(),
+            ty: G::I64,
+            c: lt16,
+            a: Opd::Int(G::I64, 16),
+            b: Opd::Val(m1),
+        });
+        self.vec_grow_to(gv, base, Opd::Val(nc), &G::I8, false);
+        self.finish(Term::Br(copy.clone()), Some(copy));
+        let pp = self.vec_field(gv, base, 1);
+        let cur = self.load_val(G::Ptr, pp);
+        // for i in 0..n { cur[len + i] ← src[i] }
+        let ctr = format!("vx{k}");
+        self.aux_slots.push((ctr.clone(), G::I64));
+        self.push(Inst::Store {
+            ty: G::I64,
+            val: Opd::Int(G::I64, 0),
+            ptr: Opd::Slot(ctr.clone()),
+        });
+        let (head, body, exit) = (
+            format!("rt{k}.xh"),
+            format!("rt{k}.xb"),
+            format!("rt{k}.xx"),
+        );
+        self.finish(Term::Br(head.clone()), Some(head.clone()));
+        let i = self.load_val(G::I64, Opd::Slot(ctr.clone()));
+        let c = self.cmp(CmpPred::Ult, &G::I64, i.clone(), n);
+        self.finish(Term::CondBr(c, body.clone(), exit.clone()), Some(body));
+        let s = self.t();
+        self.push(Inst::IndexPtr {
+            d: s.clone(),
+            elem: G::I8,
+            ptr: src,
+            idx: i.clone(),
+        });
+        let v = self.load_val(G::I8, Opd::Val(s));
+        let at = self.bin(GB::Add, &G::I64, len, i.clone());
+        let d = self.t();
+        self.push(Inst::IndexPtr {
+            d: d.clone(),
+            elem: G::I8,
+            ptr: cur,
+            idx: at,
+        });
+        self.push(Inst::Store {
+            ty: G::I8,
+            val: v,
+            ptr: Opd::Val(d),
+        });
+        let i1 = self.bin(GB::Add, &G::I64, i, Opd::Int(G::I64, 1));
+        self.push(Inst::Store {
+            ty: G::I64,
+            val: i1,
+            ptr: Opd::Slot(ctr),
+        });
+        self.finish(Term::Br(head), Some(exit));
+        self.push(Inst::Store {
+            ty: G::I64,
+            val: sum,
+            ptr: lp,
+        });
+    }
+
+    /// `(ptr, len)` của con trỏ béo `v` (giá trị `{ptr, i64}`), qua một slot phụ
+    fn split_fat(&mut self, v: Opd) -> (Opd, Opd) {
+        let fat = G::Struct(vec![G::Ptr, G::I64]);
+        self.extra += 1;
+        let sname = format!("fat{}", self.extra);
+        self.aux_slots.push((sname.clone(), fat.clone()));
+        self.push(Inst::Store {
+            ty: fat.clone(),
+            val: v,
+            ptr: Opd::Slot(sname.clone()),
+        });
+        let f0 = self.vec_field(&fat, &Opd::Slot(sname.clone()), 0);
+        let p = self.load_val(G::Ptr, f0);
+        let f1 = self.vec_field(&fat, &Opd::Slot(sname), 1);
+        let n = self.load_val(G::I64, f1);
+        (p, n)
+    }
+
+    /// ghi con trỏ béo `{p, n}` vào chỗ `dest` (kiểu `&str`/`&[u8]`)
+    fn store_fat(&mut self, dest: &Place, p: Opd, n: Opd) -> R<()> {
+        let (dptr, dty) = self.place(dest)?;
+        if !matches!(&dty, Ty::Ref(_, s) if matches!(**s, Ty::Str | Ty::Slice(_))) {
+            return un("đích không phải con trỏ béo");
+        }
+        let fat = gty(self.db, &dty)?;
+        let f0 = self.vec_field(&fat, &dptr, 0);
+        self.push(Inst::Store {
+            ty: G::Ptr,
+            val: p,
+            ptr: f0,
+        });
+        let f1 = self.vec_field(&fat, &dptr, 1);
+        self.push(Inst::Store {
+            ty: G::I64,
+            val: n,
+            ptr: f1,
+        });
+        Ok(())
+    }
+
+    /// `utf8_valid` của codegen: `gritrt_utf8_valid(p, n) ≠ 0` (i1)
+    fn utf8_valid(&mut self, p: Opd, n: Opd) -> Opd {
+        let r = self.t();
+        self.push(Inst::Call {
+            d: Some(r.clone()),
+            ret: G::I32,
+            callee: "gritrt_utf8_valid".into(),
+            args: vec![p, n],
+        });
+        self.cmp(CmpPred::Ne, &G::I32, Opd::Val(r), Opd::Int(G::I32, 0))
+    }
+
+    /// `Text::*` như `Intr::Text*` của codegen: Text = `{Vec<u8>}`; `new` ⇒ Vec rỗng; `push_str`/`push_utf8` (hợp lệ) ⇒ `vec_extend`;
+    /// `push_char` ⇒ mã hoá UTF-8 1–4 byte vào bộ đệm `[4 × i8]` rồi `vec_extend`; `from_utf8` ⇒ `Some(Text{…})`/`None` theo `gritrt_utf8_valid`;
+    /// `len`/`as_str`/`as_bytes` đọc trường của Vec.
+    fn text_op(&mut self, m: &str, vs: &[(Opd, Ty)], dest: &Place) -> R<()> {
+        match (m, vs) {
+            ("new", [(a, ta)]) => {
+                if !matches!(ta, Ty::Ref(_, i) if is_arena(self.db, i)) {
+                    return un("Text::new: đối số không phải &Arena");
+                }
+                let (ptr, dty) = self.place(dest)?;
+                let Some(vt) = text_vec(self.db, &dty) else {
+                    return un("Text::new: đích không phải Text");
+                };
+                let (gt, gv) = (gty(self.db, &dty)?, gty(self.db, &vt)?);
+                let vp = self.vec_field(&gt, &ptr, 0);
+                self.vec_init(&gv, &vp, a.clone());
+            }
+            ("from_utf8", [(a, ta), (b, Ty::Ref(_, bs))])
+                if **bs == Ty::Slice(Box::new(Ty::Int(IntTy::U8))) =>
+            {
+                if !matches!(ta, Ty::Ref(_, i) if is_arena(self.db, i)) {
+                    return un("Text::from_utf8: đối số không phải &Arena");
+                }
+                let (ptr, dty) = self.place(dest)?;
+                // đích `Option<Text>`: biến thể 1 = `Some(Text)`
+                let Ty::Adt(od, oargs) = &dty else {
+                    return un("Text::from_utf8: đích không phải Option");
+                };
+                let some = crate::variant_fields(self.db, *od, oargs, 1).map_err(Unsupported)?;
+                let [tt] = some.as_slice() else {
+                    return un("Text::from_utf8: Some phải có đúng một trường");
+                };
+                let Some(vt) = text_vec(self.db, tt) else {
+                    return un("Text::from_utf8: Some không chứa Text");
+                };
+                let (ge, gt, gv) = (gty(self.db, &dty)?, gty(self.db, tt)?, gty(self.db, &vt)?);
+                let (p, n) = self.split_fat(b.clone());
+                let valid = self.utf8_valid(p.clone(), n.clone());
+                self.extra += 1;
+                let k = self.extra;
+                let (yes, no, end) = (
+                    format!("rt{k}.some"),
+                    format!("rt{k}.none"),
+                    format!("rt{k}.end"),
+                );
+                self.finish(Term::CondBr(valid, yes.clone(), no.clone()), Some(yes));
+                let tag = self.vec_field(&ge, &ptr, 0);
+                self.push(Inst::Store {
+                    ty: G::I64,
+                    val: Opd::Int(G::I64, 1),
+                    ptr: tag,
+                });
+                let pay = self.vec_field(&ge, &ptr, 1);
+                let tp = self.vec_field(&G::Struct(vec![gt.clone()]), &pay, 0);
+                let vp = self.vec_field(&gt, &tp, 0);
+                self.vec_init(&gv, &vp, a.clone());
+                self.vec_extend(&gv, &vp, p, n);
+                self.finish(Term::Br(end.clone()), Some(no));
+                let tag = self.vec_field(&ge, &ptr, 0);
+                self.push(Inst::Store {
+                    ty: G::I64,
+                    val: Opd::Int(G::I64, 0),
+                    ptr: tag,
+                });
+                self.finish(Term::Br(end.clone()), Some(end));
+            }
+            (_, [(base, Ty::Ref(_, inner)), rest @ ..]) => {
+                let Some(vt) = text_vec(self.db, inner) else {
+                    return un("Text: người nhận không phải Text");
+                };
+                let (gt, gv) = (gty(self.db, inner)?, gty(self.db, &vt)?);
+                let vp = self.vec_field(&gt, base, 0);
+                match (m, rest) {
+                    ("len", []) => {
+                        let lp = self.vec_field(&gv, &vp, 2);
+                        let len = self.load_val(G::I64, lp);
+                        self.store(dest, len, &Ty::Int(IntTy::Usize))?;
+                    }
+                    ("as_str" | "as_bytes", []) => {
+                        let pp = self.vec_field(&gv, &vp, 1);
+                        let p = self.load_val(G::Ptr, pp);
+                        let lp = self.vec_field(&gv, &vp, 2);
+                        let len = self.load_val(G::I64, lp);
+                        self.store_fat(dest, p, len)?;
+                    }
+                    ("push_str", [(s, Ty::Ref(_, st))]) if **st == Ty::Str => {
+                        let (p, n) = self.split_fat(s.clone());
+                        self.vec_extend(&gv, &vp, p, n);
+                    }
+                    ("push_utf8", [(s, Ty::Ref(_, st))])
+                        if **st == Ty::Slice(Box::new(Ty::Int(IntTy::U8))) =>
+                    {
+                        let (p, n) = self.split_fat(s.clone());
+                        let valid = self.utf8_valid(p.clone(), n.clone());
+                        self.extra += 1;
+                        let k = self.extra;
+                        let (yes, done) = (format!("rt{k}.u8y"), format!("rt{k}.u8d"));
+                        self.finish(
+                            Term::CondBr(valid.clone(), yes.clone(), done.clone()),
+                            Some(yes),
+                        );
+                        self.vec_extend(&gv, &vp, p, n);
+                        self.finish(Term::Br(done.clone()), Some(done));
+                        self.store(dest, valid, &Ty::Bool)?;
+                    }
+                    ("push_char", [(c, Ty::Char)]) => {
+                        let (buf, n) = self.utf8_encode(c.clone());
+                        self.vec_extend(&gv, &vp, buf, n);
+                    }
+                    _ => return un(format!("Text::{m}: thao tác/đối số lạ")),
+                }
+            }
+            _ => return un(format!("Text::{m}: thao tác/đối số lạ")),
+        }
+        Ok(())
+    }
+
+    /// `text_push_char` của codegen: mã hoá `c` (i32, giá trị vô hướng hợp lệ) thành 1–4 byte UTF-8 trong slot phụ `[4 × i8]` bằng `select`
+    /// (không nhánh); trả `(con trỏ bộ đệm, số byte: i64)`.
+    fn utf8_encode(&mut self, c: Opd) -> (Opd, Opd) {
+        let g = G::I32;
+        let k = |v: i128| Opd::Int(G::I32, v);
+        let l1 = self.cmp(CmpPred::Ult, &g, c.clone(), k(0x80));
+        let l2 = self.cmp(CmpPred::Ult, &g, c.clone(), k(0x800));
+        let l3 = self.cmp(CmpPred::Ult, &g, c.clone(), k(0x1_0000));
+        let sel = |lw: &mut Self, cnd: Opd, a: Opd, b: Opd| -> Opd {
+            let d = lw.t();
+            lw.push(Inst::Select {
+                d: d.clone(),
+                ty: G::I32,
+                c: cnd,
+                a,
+                b,
+            });
+            Opd::Val(d)
+        };
+        let n4 = sel(self, l3.clone(), k(3), k(4));
+        let n3 = sel(self, l2.clone(), k(2), n4);
+        let nn = sel(self, l1.clone(), k(1), n3);
+        let hdr = |lw: &mut Self, s: i128, m: i128| -> Opd {
+            let x = lw.bin(GB::LShr, &G::I32, c.clone(), k(s));
+            lw.bin(GB::Or, &G::I32, x, k(m))
+        };
+        let h2 = hdr(self, 6, 0xC0);
+        let h3 = hdr(self, 12, 0xE0);
+        let h4 = hdr(self, 18, 0xF0);
+        let t34 = sel(self, l3, h3, h4);
+        let t = sel(self, l2, h2, t34);
+        let b0 = sel(self, l1, c.clone(), t);
+        let cont = |lw: &mut Self, s: i128| -> Opd {
+            let x = if s == 0 {
+                c.clone()
+            } else {
+                lw.bin(GB::LShr, &G::I32, c.clone(), k(s))
+            };
+            let x = lw.bin(GB::And, &G::I32, x, k(0x3F));
+            lw.bin(GB::Or, &G::I32, x, k(0x80))
+        };
+        let (c0, c6, c12) = (cont(self, 0), cont(self, 6), cont(self, 12));
+        let e2 = self.cmp(CmpPred::Eq, &g, nn.clone(), k(2));
+        let e3 = self.cmp(CmpPred::Eq, &g, nn.clone(), k(3));
+        let b1b = sel(self, e3.clone(), c6.clone(), c12);
+        let b1 = sel(self, e2, c0.clone(), b1b);
+        let b2 = sel(self, e3, c0.clone(), c6);
+        let buf_ty = G::Array(Box::new(G::I8), 4);
+        self.extra += 1;
+        let buf = format!("u8buf{}", self.extra);
+        self.aux_slots.push((buf.clone(), buf_ty));
+        for (i, v) in [b0, b1, b2, c0].into_iter().enumerate() {
+            let p = self.t();
+            self.push(Inst::IndexPtr {
+                d: p.clone(),
+                elem: G::I8,
+                ptr: Opd::Slot(buf.clone()),
+                idx: Opd::Int(G::I64, i as i128),
+            });
+            let tb = self.cast(CastOp::Trunc, &G::I32, v, &G::I8);
+            self.push(Inst::Store {
+                ty: G::I8,
+                val: tb,
+                ptr: Opd::Val(p),
+            });
+        }
+        let n64 = self.cast(CastOp::ZExt, &G::I32, nn, &G::I64);
+        (Opd::Slot(buf), n64)
+    }
+
+    /// `str::slice` (`str_slice` của codegen): `from ≤ to ≤ len` và hai đầu ở BIÊN KÝ TỰ (`idx = len` hoặc byte tại `idx` không phải byte nối
+    /// `10xxxxxx`); sai ⇒ abort `slice_range` (4 chốt như codegen). `str::as_bytes` ⇒ cùng con trỏ béo.
+    fn str_op(&mut self, m: &str, vs: &[(Opd, Ty)], dest: &Place) -> R<()> {
+        match (m, vs) {
+            ("as_bytes", [(s, Ty::Ref(_, st))]) if **st == Ty::Str => {
+                let (p, n) = self.split_fat(s.clone());
+                self.store_fat(dest, p, n)
+            }
+            (
+                "slice",
+                [
+                    (s, Ty::Ref(_, st)),
+                    (from, Ty::Int(IntTy::Usize)),
+                    (to, Ty::Int(IntTy::Usize)),
+                ],
+            ) if **st == Ty::Str => {
+                let (p, n) = self.split_fat(s.clone());
+                let c1 = self.cmp(CmpPred::Ule, &G::I64, from.clone(), to.clone());
+                self.guard(c1, "slice_range");
+                let c2 = self.cmp(CmpPred::Ule, &G::I64, to.clone(), n.clone());
+                self.guard(c2, "slice_range");
+                for idx in [from, to] {
+                    let at_end = self.cmp(CmpPred::Eq, &G::I64, idx.clone(), n.clone());
+                    self.extra += 1;
+                    let k = self.extra;
+                    let (chk, join, bad) = (
+                        format!("rt{k}.bchk"),
+                        format!("rt{k}.bok"),
+                        format!("rt{k}.abort"),
+                    );
+                    self.finish(Term::CondBr(at_end, join.clone(), chk.clone()), Some(chk));
+                    let bp = self.t();
+                    self.push(Inst::IndexPtr {
+                        d: bp.clone(),
+                        elem: G::I8,
+                        ptr: p.clone(),
+                        idx: idx.clone(),
+                    });
+                    let byte = self.load_val(G::I8, Opd::Val(bp));
+                    let masked = self.bin(GB::And, &G::I8, byte, Opd::Int(G::I8, 0xC0));
+                    let ok = self.cmp(CmpPred::Ne, &G::I8, masked, Opd::Int(G::I8, 0x80));
+                    self.finish(Term::CondBr(ok, join.clone(), bad.clone()), Some(bad));
+                    self.finish(Term::Abort("slice_range".into()), Some(join));
+                }
+                let np = self.t();
+                self.push(Inst::IndexPtr {
+                    d: np.clone(),
+                    elem: G::I8,
+                    ptr: p,
+                    idx: from.clone(),
+                });
+                let nl = self.bin(GB::Sub, &G::I64, to.clone(), from.clone());
+                self.store_fat(dest, Opd::Val(np), nl)
+            }
+            _ => un(format!("str::{m}: thao tác/đối số lạ")),
+        }
+    }
+
+    /// `gritrt_heap_alloc/free(…, size_of T, align_of T)` (bố cục GLIR của `T`, như `heap_alloc`/`heap_free` của codegen)
+    fn heap_call(&mut self, name: &str, p: Option<Opd>, t: &Ty) -> R<Option<Opd>> {
+        let l = gt_glir::layout::layout(&gty(self.db, t)?);
+        let mut args: Vec<Opd> = p.into_iter().collect();
+        args.extend([
+            Opd::Int(G::I64, i128::from(l.size)),
+            Opd::Int(G::I64, i128::from(l.align.max(1))),
+        ]);
+        if name == "gritrt_heap_alloc" {
+            let d = self.t();
+            self.push(Inst::Call {
+                d: Some(d.clone()),
+                ret: G::Ptr,
+                callee: name.into(),
+                args,
+            });
+            return Ok(Some(Opd::Val(d)));
+        }
+        self.push(Inst::Call {
+            d: None,
+            ret: G::Void,
+            callee: name.into(),
+            args,
+        });
+        Ok(None)
+    }
+
+    /// `gritrt_secret_wipe(p, size_of ty)` (như `secret_wipe` của codegen; ADR-P2-03)
+    fn secret_wipe(&mut self, p: Opd, ty: &Ty) -> R<()> {
+        let l = gt_glir::layout::layout(&gty(self.db, ty)?);
+        self.push(Inst::Call {
+            d: None,
+            ret: G::Void,
+            callee: "gritrt_secret_wipe".into(),
+            args: vec![p, Opd::Int(G::I64, i128::from(l.size))],
+        });
+        Ok(())
+    }
+
+    /// `Owned<T>::*` như `Intr::Owned*` của codegen: `new(cap, v)` ⇒ `p = gritrt_heap_alloc(size, align)`, `*p ← v`, `Owned{p}`; `get`/`get_mut` ⇒
+    /// trường `ptr`; `into_inner(self)` ⇒ nạp `*p`, (T chứa Secret ⇒ `gritrt_secret_wipe(p, size)`), `gritrt_heap_free(p, size, align)`.
+    fn owned_op(&mut self, m: &str, t: &Ty, vs: &[(Opd, Ty)], dest: &Place) -> R<()> {
+        let gt = gty(self.db, t)?;
+        match (m, vs) {
+            ("new", [(_, tc), (v, tv)]) => {
+                if !matches!(tc, Ty::Ref(_, i) if is_cap(self.db, i)) || tv != t {
+                    return un("Owned::new: đối số lạ");
+                }
+                let Some(p) = self.heap_call("gritrt_heap_alloc", None, t)? else {
+                    return un("Owned::new: heap_alloc");
+                };
+                if !is_unit(t) {
+                    self.push(Inst::Store {
+                        ty: gt,
+                        val: v.clone(),
+                        ptr: p.clone(),
+                    });
+                }
+                let (ptr, dty) = self.place(dest)?;
+                if owned_elem(self.db, &dty).as_ref() != Some(t) {
+                    return un("Owned::new: đích không phải Owned<T>");
+                }
+                let go = gty(self.db, &dty)?;
+                let f = self.vec_field(&go, &ptr, 0);
+                self.push(Inst::Store {
+                    ty: G::Ptr,
+                    val: p,
+                    ptr: f,
+                });
+            }
+            ("get" | "get_mut", [(p, Ty::Ref(_, inner))])
+                if owned_elem(self.db, inner).as_ref() == Some(t) =>
+            {
+                let go = gty(self.db, inner)?;
+                let f = self.vec_field(&go, p, 0);
+                let hp = self.load_val(G::Ptr, f);
+                self.store(dest, hp, &Ty::Ref(m == "get_mut", Box::new(t.clone())))?;
+            }
+            ("into_inner", [(o, to)]) if owned_elem(self.db, to).as_ref() == Some(t) => {
+                let go = gty(self.db, to)?;
+                self.extra += 1;
+                let sname = format!("own{}", self.extra);
+                self.aux_slots.push((sname.clone(), go.clone()));
+                self.push(Inst::Store {
+                    ty: go.clone(),
+                    val: o.clone(),
+                    ptr: Opd::Slot(sname.clone()),
+                });
+                let f = self.vec_field(&go, &Opd::Slot(sname), 0);
+                let hp = self.load_val(G::Ptr, f);
+                let v = if is_unit(t) {
+                    None
+                } else {
+                    Some(self.load_val(gt, hp.clone()))
+                };
+                if self.db.secret_used && self.db.contains_secret(t) {
+                    self.secret_wipe(hp.clone(), t)?;
+                }
+                self.heap_call("gritrt_heap_free", Some(hp), t)?;
+                if let Some(v) = v {
+                    self.store(dest, v, t)?;
+                }
+            }
+            _ => return un(format!("Owned::{m}: thao tác/đối số lạ")),
+        }
+        Ok(())
+    }
+
+    /// `StatementKind::Wipe` (ADR-P2-03, như codegen): xoá chỗ nguồn sau move — CHỈ khi kiểu SAU KHI THẾ chứa Secret (`gritrt_secret_wipe`)
+    fn wipe_place(&mut self, p: &Place) -> R<()> {
+        let Some(pty) = gt_mir::types::place_ty(self.body, p) else {
+            return un("Wipe: không biết kiểu chỗ");
+        };
+        let ty = self.sub(&pty);
+        if !self.db.contains_secret(&ty) {
+            return Ok(());
+        }
+        let (ptr, _) = self.place(p)?;
+        self.secret_wipe(ptr, &ty)
+    }
+
+    /// `Secret<T>::new/declassify` như `Intr::Secret*` của codegen: `new(v)` ⇒ `Secret{v}`; `declassify(self)` ⇒ trường 0 (người nhận theo giá trị;
+    /// chỗ nguồn bị xoá bởi `Wipe` mà MIR đã chèn sau move, không phải ở đây)
+    fn secret_op(&mut self, m: &str, t: &Ty, vs: &[(Opd, Ty)], dest: &Place) -> R<()> {
+        match (m, vs) {
+            ("new", [(v, tv)]) if tv == t => {
+                let (ptr, dty) = self.place(dest)?;
+                if !is_secret(self.db, &dty) {
+                    return un("Secret::new: đích không phải Secret");
+                }
+                if !is_unit(t) {
+                    let gs = gty(self.db, &dty)?;
+                    let f = self.vec_field(&gs, &ptr, 0);
+                    let gt = gty(self.db, t)?;
+                    self.push(Inst::Store {
+                        ty: gt,
+                        val: v.clone(),
+                        ptr: f,
+                    });
+                }
+            }
+            ("declassify", [(s, ts)]) if is_secret(self.db, ts) => {
+                if is_unit(t) {
+                    return Ok(());
+                }
+                let gs = gty(self.db, ts)?;
+                self.extra += 1;
+                let sname = format!("sec{}", self.extra);
+                self.aux_slots.push((sname.clone(), gs.clone()));
+                self.push(Inst::Store {
+                    ty: gs.clone(),
+                    val: s.clone(),
+                    ptr: Opd::Slot(sname.clone()),
+                });
+                let f = self.vec_field(&gs, &Opd::Slot(sname), 0);
+                let v = self.load_val(gty(self.db, t)?, f);
+                self.store(dest, v, t)?;
+            }
+            _ => return un(format!("Secret::{m}: thao tác/đối số lạ")),
+        }
+        Ok(())
+    }
+
+    /// Drop glue tại `ptr` (kiểu `ty`) — đúng `drop_glue_at` của codegen: `Call` ⇒ gọi `drop` người dùng (instance không đối số) rồi glue bên trong;
+    /// `Free` ⇒ glue của `T` tại khối heap rồi `gritrt_heap_free`; `Wipe` ⇒ glue của trường `v` rồi `gritrt_secret_wipe` cả Secret; `Fields`/`Variants`
+    /// (theo tag)/`Array` (vòng lặp) ⇒ đệ quy.
+    fn drop_glue_at(&mut self, ptr: Opd, ty: &Ty, g: &gt_types::Glue) -> R<()> {
+        use gt_types::Glue;
+        match g {
+            Glue::Nothing => Ok(()),
+            Glue::Call(node, inner) => {
+                let inst = Instance {
+                    node: *node,
+                    args: Vec::new(),
+                };
+                let Some((name, rty)) = self.cx.sig(&inst) else {
+                    return un("drop: `drop` người dùng ngoài tập con");
+                };
+                if !is_unit(&rty) {
+                    return un("drop: `drop` trả giá trị");
+                }
+                self.calls.push(inst);
+                self.push(Inst::Call {
+                    d: None,
+                    ret: G::Void,
+                    callee: name,
+                    args: vec![ptr.clone()],
+                });
+                self.drop_glue_at(ptr, ty, inner)
+            }
+            Glue::Free(t, inner) => {
+                if owned_elem(self.db, ty).as_ref() != Some(t) {
+                    return un("drop glue: Free trên kiểu không phải Owned<T>");
+                }
+                let go = gty(self.db, ty)?;
+                let f = self.vec_field(&go, &ptr, 0);
+                let hp = self.load_val(G::Ptr, f);
+                self.drop_glue_at(hp.clone(), t, inner)?;
+                self.heap_call("gritrt_heap_free", Some(hp), t)?;
+                Ok(())
+            }
+            Glue::Wipe(inner) => {
+                // `Secret<T> { v }`: glue của `v` (trường 0) rồi xoá cả Secret
+                let Ty::Adt(_, args) = ty else {
+                    return un("drop glue: Wipe trên kiểu không phải Secret");
+                };
+                if !inner.is_nothing() {
+                    let Some(t) = args.first() else {
+                        return un("drop glue: Secret thiếu đối số kiểu");
+                    };
+                    let gs = gty(self.db, ty)?;
+                    let vp = self.vec_field(&gs, &ptr, 0);
+                    self.drop_glue_at(vp, t, inner)?;
+                }
+                self.secret_wipe(ptr, ty)
+            }
+            Glue::Fields(fs) => {
+                let gs = gty(self.db, ty)?;
+                for (i, fty, fg) in fs {
+                    let fp = self.vec_field(&gs, &ptr, *i);
+                    self.drop_glue_at(fp, fty, fg)?;
+                }
+                Ok(())
+            }
+            Glue::Variants(vs) => {
+                let Ty::Adt(def, args) = ty else {
+                    return un("drop glue: biến thể trên kiểu không phải enum");
+                };
+                let ge = gty(self.db, ty)?;
+                let tp = self.vec_field(&ge, &ptr, 0);
+                let tag = self.load_val(G::I64, tp);
+                self.extra += 1;
+                let k = self.extra;
+                let cont = format!("rt{k}.dcont");
+                for (n, (vi, fs)) in vs.iter().enumerate() {
+                    let (arm, next) = (format!("rt{k}.dv{n}"), format!("rt{k}.dn{n}"));
+                    let c = self.cmp(
+                        CmpPred::Eq,
+                        &G::I64,
+                        tag.clone(),
+                        Opd::Int(G::I64, i128::from(*vi)),
+                    );
+                    self.finish(Term::CondBr(c, arm.clone(), next.clone()), Some(arm));
+                    let pay = self.vec_field(&ge, &ptr, 1);
+                    let vfs = crate::variant_fields(self.db, *def, args, *vi as usize)
+                        .map_err(Unsupported)?;
+                    let vst =
+                        G::Struct(vfs.iter().map(|t| gty(self.db, t)).collect::<R<Vec<_>>>()?);
+                    for (i, fty, fg) in fs {
+                        let fp = self.vec_field(&vst, &pay, *i);
+                        self.drop_glue_at(fp, fty, fg)?;
+                    }
+                    self.finish(Term::Br(cont.clone()), Some(next));
+                }
+                self.finish(Term::Br(cont.clone()), Some(cont));
+                Ok(())
+            }
+            Glue::Array(n, ety, eg) => {
+                let ge = gty(self.db, ety)?;
+                self.extra += 1;
+                let k = self.extra;
+                let ctr = format!("di{k}");
+                self.aux_slots.push((ctr.clone(), G::I64));
+                self.push(Inst::Store {
+                    ty: G::I64,
+                    val: Opd::Int(G::I64, 0),
+                    ptr: Opd::Slot(ctr.clone()),
+                });
+                let (head, body, exit) = (
+                    format!("rt{k}.dah"),
+                    format!("rt{k}.dab"),
+                    format!("rt{k}.dax"),
+                );
+                self.finish(Term::Br(head.clone()), Some(head.clone()));
+                let i = self.load_val(G::I64, Opd::Slot(ctr.clone()));
+                let c = self.cmp(
+                    CmpPred::Ult,
+                    &G::I64,
+                    i.clone(),
+                    Opd::Int(G::I64, i128::from(*n)),
+                );
+                self.finish(Term::CondBr(c, body.clone(), exit.clone()), Some(body));
+                let ep = self.t();
+                self.push(Inst::IndexPtr {
+                    d: ep.clone(),
+                    elem: ge,
+                    ptr,
+                    idx: i.clone(),
+                });
+                self.drop_glue_at(Opd::Val(ep), ety, eg)?;
+                let i1 = self.bin(GB::Add, &G::I64, i, Opd::Int(G::I64, 1));
+                self.push(Inst::Store {
+                    ty: G::I64,
+                    val: i1,
+                    ptr: Opd::Slot(ctr),
+                });
+                self.finish(Term::Br(head), Some(exit));
+                Ok(())
+            }
+        }
+    }
+
+    /// `Vec<T>::*` như `Intr::Vec*` của codegen: `new` ⇒ `{arena, null, 0, 0}`; `len`/`as_slice`/`as_mut_slice` đọc trường; `truncate` ⇒
+    /// `len ← min(n, len)`; `reserve(n)` ⇒ `n > cap` thì cấp đúng `n`; `push` ⇒ `len = cap` thì `cap·2` (tràn ⇒ abort `overflow`, tối thiểu 4) rồi ghi.
+    fn vec_op(&mut self, m: &str, vs: &[(Opd, Ty)], dest: &Place) -> R<()> {
+        if let ("new", [(a, ta)]) = (m, vs) {
+            if !matches!(ta, Ty::Ref(_, i) if is_arena(self.db, i)) {
+                return un("Vec::new: đối số không phải &Arena");
+            }
+            let (ptr, dty) = self.place(dest)?;
+            if vec_elem(self.db, &dty).is_none() {
+                return un("Vec::new: đích không phải Vec");
+            }
+            let gv = gty(self.db, &dty)?;
+            self.vec_init(&gv, &ptr, a.clone());
+            return Ok(());
+        }
+        let [(base, Ty::Ref(_, inner)), rest @ ..] = vs else {
+            return un("Vec: người nhận không phải tham chiếu");
+        };
+        let Some(elem) = vec_elem(self.db, inner) else {
+            return un("Vec: người nhận không phải Vec");
+        };
+        let gv = gty(self.db, inner)?;
+        let ge = gty(self.db, &elem)?;
+        let unit = is_unit(&elem);
+        match (m, rest) {
+            ("len", []) => {
+                let lp = self.vec_field(&gv, base, 2);
+                let len = self.load_val(G::I64, lp);
+                self.store(dest, len, &Ty::Int(IntTy::Usize))?;
+            }
+            ("as_slice" | "as_mut_slice", []) => {
+                let pp = self.vec_field(&gv, base, 1);
+                let p = self.load_val(G::Ptr, pp);
+                let lp = self.vec_field(&gv, base, 2);
+                let len = self.load_val(G::I64, lp);
+                let (dptr, dty) = self.place(dest)?;
+                if !matches!(&dty, Ty::Ref(_, s) if **s == Ty::Slice(Box::new(elem.clone()))) {
+                    return un("Vec::as_slice: đích không phải &[T]");
+                }
+                let fat = gty(self.db, &dty)?;
+                for (i, (t, v)) in [(G::Ptr, p), (G::I64, len)].into_iter().enumerate() {
+                    let f = self.vec_field(&fat, &dptr, i as u32);
+                    self.push(Inst::Store {
+                        ty: t,
+                        val: v,
+                        ptr: f,
+                    });
+                }
+            }
+            ("truncate", [(n, Ty::Int(IntTy::Usize))]) => {
+                let lp = self.vec_field(&gv, base, 2);
+                let len = self.load_val(G::I64, lp.clone());
+                let c = self.cmp(CmpPred::Ult, &G::I64, n.clone(), len.clone());
+                let d = self.t();
+                self.push(Inst::Select {
+                    d: d.clone(),
+                    ty: G::I64,
+                    c,
+                    a: n.clone(),
+                    b: len,
+                });
+                self.push(Inst::Store {
+                    ty: G::I64,
+                    val: Opd::Val(d),
+                    ptr: lp,
+                });
+            }
+            ("reserve", [(n, Ty::Int(IntTy::Usize))]) => {
+                let cp = self.vec_field(&gv, base, 3);
+                let cap = self.load_val(G::I64, cp);
+                let need = self.cmp(CmpPred::Ugt, &G::I64, n.clone(), cap);
+                self.extra += 1;
+                let (grow, done) = (
+                    format!("rt{}.rsv", self.extra),
+                    format!("rt{}.rsvd", self.extra),
+                );
+                self.finish(Term::CondBr(need, grow.clone(), done.clone()), Some(grow));
+                self.vec_grow_to(&gv, base, n.clone(), &ge, unit);
+                self.finish(Term::Br(done.clone()), Some(done));
+            }
+            ("push", [(x, tx)]) if gty(self.db, tx)? == ge => {
+                let lp = self.vec_field(&gv, base, 2);
+                let len = self.load_val(G::I64, lp.clone());
+                let cp = self.vec_field(&gv, base, 3);
+                let cap = self.load_val(G::I64, cp);
+                let full = self.cmp(CmpPred::Eq, &G::I64, len.clone(), cap.clone());
+                self.extra += 1;
+                let (grow, store) = (
+                    format!("rt{}.grow", self.extra),
+                    format!("rt{}.store", self.extra),
+                );
+                self.finish(Term::CondBr(full, grow.clone(), store.clone()), Some(grow));
+                let (dbl, o) = self.umul_ovf(cap, Opd::Int(G::I64, 2));
+                let ok = self.bin(GB::Xor, &G::I1, o, Opd::Int(G::I1, 1));
+                self.guard(ok, "overflow");
+                let small = self.cmp(CmpPred::Ult, &G::I64, dbl.clone(), Opd::Int(G::I64, 4));
+                let nc = self.t();
+                self.push(Inst::Select {
+                    d: nc.clone(),
+                    ty: G::I64,
+                    c: small,
+                    a: Opd::Int(G::I64, 4),
+                    b: dbl,
+                });
+                self.vec_grow_to(&gv, base, Opd::Val(nc), &ge, unit);
+                self.finish(Term::Br(store.clone()), Some(store));
+                if !unit {
+                    let pp = self.vec_field(&gv, base, 1);
+                    let cur = self.load_val(G::Ptr, pp);
+                    let slot = self.t();
+                    self.push(Inst::IndexPtr {
+                        d: slot.clone(),
+                        elem: ge.clone(),
+                        ptr: cur,
+                        idx: len.clone(),
+                    });
+                    self.push(Inst::Store {
+                        ty: ge,
+                        val: x.clone(),
+                        ptr: Opd::Val(slot),
+                    });
+                }
+                let nl = self.bin(GB::Add, &G::I64, len, Opd::Int(G::I64, 1));
+                self.push(Inst::Store {
+                    ty: G::I64,
+                    val: nl,
+                    ptr: lp,
+                });
+            }
+            _ => return un(format!("Vec::{m}: thao tác/đối số lạ")),
+        }
+        Ok(())
+    }
+
+    /// ghi 0 vào mọi lá số nguyên của `g` tại `ptr` (giá trị `Cap` zero); kiểu khác ⇒ không hạ
+    fn store_zero(&mut self, ptr: Opd, g: &G) -> R<()> {
+        match g {
+            G::Struct(fs) => {
+                for (i, f) in fs.iter().enumerate() {
+                    let d = self.t();
+                    self.push(Inst::FieldPtr {
+                        d: d.clone(),
+                        ty: g.clone(),
+                        ptr: ptr.clone(),
+                        idx: i as u32,
+                    });
+                    self.store_zero(Opd::Val(d), f)?;
+                }
+                Ok(())
+            }
+            t if t.is_int() => {
+                self.push(Inst::Store {
+                    ty: t.clone(),
+                    val: Opd::Int(t.clone(), 0),
+                    ptr,
+                });
+                Ok(())
+            }
+            _ => un("giá trị zero của kiểu không phải struct số nguyên"),
+        }
+    }
+
     fn block_name(b: usize) -> String {
         format!("bb{b}")
     }
@@ -552,6 +2447,7 @@ impl Lw<'_> {
                     (UnOp::Not, Ty::Bool) => self.bin(GB::Xor, &G::I1, v, Opd::Int(G::I1, 1)),
                     (UnOp::Not, Ty::Int(_)) => self.bin(GB::Xor, &g, v, Opd::Int(g.clone(), -1)),
                     (UnOp::Neg, Ty::Int(_)) => self.bin(GB::Sub, &g, Opd::Int(g.clone(), 0), v),
+                    (UnOp::Neg, Ty::Float(FloatTy::F64)) => self.fun(FUnOp::Neg, v),
                     _ => return un("UnaryOp trên kiểu lạ"),
                 };
                 self.store(dest, r, &ty)
@@ -559,9 +2455,29 @@ impl Lw<'_> {
             Rvalue::Cast(o, to) => {
                 let to = &self.sub(to);
                 let (v, from) = self.operand(o)?;
-                let (Ty::Int(_) | Ty::Bool | Ty::Char, Ty::Int(_)) = (&from, to) else {
-                    return un("Cast ngoài int/bool→int");
-                };
+                // số nguyên → f64: `sitofp`/`uitofp` như codegen (mất chính xác ngoài |x| ≤ 2^53 đã chặn bởi `Assert CastLossy` của MIR); f64 → f64: giữ
+                match (&from, to) {
+                    (Ty::Int(fi), Ty::Float(FloatTy::F64)) if fi.bits() <= 64 => {
+                        let op = if fi.signed() {
+                            CastOp::SIToFP
+                        } else {
+                            CastOp::UIToFP
+                        };
+                        let r = self.cast(op, &gint(*fi), v, &G::F64);
+                        return self.store(dest, r, to);
+                    }
+                    (Ty::Float(FloatTy::F64), Ty::Float(FloatTy::F64)) => {
+                        return self.store(dest, v, to);
+                    }
+                    _ => {}
+                }
+                // `u8 as char` (như `cast` của codegen): mọi u8 là giá trị vô hướng hợp lệ ⇒ nới không dấu lên i32
+                if !matches!(
+                    (&from, to),
+                    (Ty::Int(_) | Ty::Bool | Ty::Char, Ty::Int(_)) | (Ty::Int(IntTy::U8), Ty::Char)
+                ) {
+                    return un("Cast ngoài int/bool→int, u8→char");
+                }
                 if let Ty::Int(it) = to
                     && it.bits() > 64
                 {
@@ -597,12 +2513,27 @@ impl Lw<'_> {
                 {
                     return self.store(dest, one, &Ty::Bool);
                 }
+                // số nguyên → f64 CHÍNH XÁC ⇔ |x| ≤ 2^53 (như `cast_fits` của codegen): ≤ 32 bit luôn đúng; có dấu: (x + 2^53) ≤ 2^54 KHÔNG dấu
+                // (bao quanh 64 bit); không dấu: x ≤ 2^53
+                if let (Ty::Int(fi), Ty::Float(FloatTy::F64)) = (&from, to) {
+                    if fi.bits() > 64 {
+                        return un("CastFits 128 bit");
+                    }
+                    if fi.bits() <= 32 {
+                        return self.store(dest, one, &Ty::Bool);
+                    }
+                    let lim = 1i128 << 53;
+                    let ok = if fi.signed() {
+                        let sh = self.bin(GB::Add, &G::I64, v, Opd::Int(G::I64, lim));
+                        self.cmp(CmpPred::Ule, &G::I64, sh, Opd::Int(G::I64, lim * 2))
+                    } else {
+                        self.cmp(CmpPred::Ule, &G::I64, v, Opd::Int(G::I64, lim))
+                    };
+                    return self.store(dest, ok, &Ty::Bool);
+                }
                 let (Ty::Int(fi), Ty::Int(ti)) = (&from, to) else {
                     return un("CastFits ngoài int→int");
                 };
-                if fi.bits() > 64 || ti.bits() > 64 {
-                    return un("CastFits 128 bit");
-                }
                 let (gf, gt) = (gint(*fi), gint(*ti));
                 let ext = |s: bool| if s { CastOp::SExt } else { CastOp::ZExt };
                 let conv = |lw: &mut Self, v: Opd, a: &G, sa: bool, b: &G| -> Opd {
@@ -853,6 +2784,29 @@ impl Lw<'_> {
     }
 
     fn binop(&mut self, op: BinOp, ta: &Ty, a: Opd, b: Opd) -> R<(Opd, Ty)> {
+        if *ta == Ty::Float(FloatTy::F64) {
+            // như codegen: `fadd/fsub/fmul/fdiv` (không cờ), so sánh có thứ tự `o*`, `!=` = `une`
+            let arith = |o| (Some(o), None);
+            let rel = |p| (None, Some(p));
+            let (ar, cp) = match op {
+                BinOp::Add => arith(FBinOp::Add),
+                BinOp::Sub => arith(FBinOp::Sub),
+                BinOp::Mul => arith(FBinOp::Mul),
+                BinOp::Div => arith(FBinOp::Div),
+                BinOp::Lt => rel(FCmpPred::Olt),
+                BinOp::Le => rel(FCmpPred::Ole),
+                BinOp::Gt => rel(FCmpPred::Ogt),
+                BinOp::Ge => rel(FCmpPred::Oge),
+                BinOp::Eq => rel(FCmpPred::Oeq),
+                BinOp::Ne => rel(FCmpPred::Une),
+                _ => return un("BinaryOp f64 lạ"),
+            };
+            return Ok(match (ar, cp) {
+                (Some(o), _) => (self.fbin(o, a, b), ta.clone()),
+                (None, Some(p)) => (self.fcmp(p, a, b), Ty::Bool),
+                (None, None) => return un("BinaryOp f64 lạ"),
+            });
+        }
         let (g, signed) = match ta {
             Ty::Int(it) => (gint(*it), it.signed()),
             Ty::Bool => (G::I1, false),
@@ -931,7 +2885,9 @@ impl Lw<'_> {
                     8 => G::I16,
                     16 => G::I32,
                     32 => G::I64,
-                    _ => return un("nhân có kiểm 64 bit"),
+                    // nhân i128 trên x86_64 LLVM hạ tại chỗ (không gọi `__multi3`/`__muloti4`); công thức như các độ rộng nhỏ
+                    64 => G::I128,
+                    _ => return un("nhân có kiểm 128 bit"),
                 };
                 let ext = if signed { CastOp::SExt } else { CastOp::ZExt };
                 let wa = self.cast(ext, &g, a.clone(), &wide);
@@ -956,6 +2912,11 @@ impl Lw<'_> {
                 } else {
                     let (v, ty) = self.load(&Place::local(gt_mir::Local(0)))?;
                     let g = gty(self.db, &ty)?;
+                    // ADR-P2-03 (như codegen): `_0` chứa Secret — giá trị đã nạp; xoá bản trong ô nhớ trước khi trả về
+                    if self.db.secret_used && self.db.contains_secret(&ty) {
+                        let s = self.slot(0)?;
+                        self.secret_wipe(Opd::Slot(s), &ty)?;
+                    }
                     self.finish(Term::Ret(Some((g, v))), None);
                 }
             }
@@ -967,6 +2928,9 @@ impl Lw<'_> {
             } => {
                 let (d, ty) = self.operand(discr)?;
                 let g = gty(self.db, &ty)?;
+                if !g.is_int() {
+                    return un("SwitchInt trên kiểu không nguyên");
+                }
                 for (k, (val, tgt)) in targets.iter().enumerate() {
                     let c = self.cmp(
                         CmpPred::Eq,
@@ -1046,6 +3010,19 @@ impl Lw<'_> {
                     self.finish(Term::Br(Self::block_name(tg.index())), None);
                     return Ok(());
                 }
+                if let gt_mir::Callee::Fn { node, generics } = callee
+                    && !self.cx.bodies.contains_key(node)
+                    && let Some(key) = self.cx.keys.get(node)
+                {
+                    let Some(tg) = target else {
+                        return un("Call không trở về");
+                    };
+                    let gs: Vec<Ty> = generics.iter().map(|g| self.sub(g)).collect();
+                    if self.runtime_call(key, &gs, args, dest)? {
+                        self.finish(Term::Br(Self::block_name(tg.index())), None);
+                        return Ok(());
+                    }
+                }
                 let inst = match callee {
                     gt_mir::Callee::Fn { node, generics } => Instance {
                         node: *node,
@@ -1118,12 +3095,22 @@ impl Lw<'_> {
                 if ty.has_param() || ty.has_infer() {
                     return un("Drop trên kiểu chưa thế");
                 }
-                match self.db.drop_glue(&ty) {
-                    Ok(g) if g.is_nothing() => {
-                        self.finish(Term::Br(Self::block_name(target.index())), None)
+                let g = self
+                    .db
+                    .drop_glue(&ty)
+                    .map_err(|e| Unsupported(format!("drop glue: {e}")))?;
+                if !g.is_nothing() {
+                    // như codegen: glue có việc chỉ trên thân ĐÃ elaboration (cờ drop nằm trong MIR)
+                    if !self.body.drops_elaborated {
+                        return un("Drop có glue trên thân chưa elaboration");
                     }
-                    _ => return un("Drop có glue"),
+                    let (ptr, pty2) = self.place(place)?;
+                    if pty2 != ty {
+                        return un("Drop: kiểu chỗ lệch");
+                    }
+                    self.drop_glue_at(ptr, &ty, &g)?;
                 }
+                self.finish(Term::Br(Self::block_name(target.index())), None)
             }
         }
         Ok(())
@@ -1210,12 +3197,21 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
         db,
         keys: &mir.keys,
         defs: &t.resolve.defs,
-        bodies: fns.iter().map(|b| (b.node, *b)).collect(),
+        // thân hợp đồng `⊳`/`⊲` (M7 chèn lời gọi tới chúng tại điểm gọi — FB-P2-03): hạ theo nhu cầu như hàm thường (codegen LLVM cũng vậy)
+        bodies: mir
+            .bodies
+            .iter()
+            .filter(|b| matches!(b.kind, BodyKind::Fn | BodyKind::Pre | BodyKind::Post))
+            .map(|b| (b.node, b))
+            .collect(),
         sigs: RefCell::new(Sigs::new()),
     };
     let mut ok: BTreeMap<String, (Instance, Func)> = BTreeMap::new();
     let mut bad: Vec<(String, Instance, Unsupported)> = Vec::new();
     let mut globals: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    // FB-G2-04: tên GLIR trùng giữa hai instance khác nhau (va chạm băm 24 bit của `glir_name`) ⇒ loại CẢ HAI (fail-closed; lời gọi theo tên
+    // sẽ trỏ nhầm thân), không ghi đè im lặng
+    let mut clash: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     // gốc: thân không generic (instance args=[]) và mọi instance của bảng M4; thêm theo nhu cầu các instance được gọi (vd hàm generic của
     // prelude — không có trong bảng M4), như hàng đợi `pending` của codegen LLVM
     let mut seen: std::collections::BTreeSet<Instance> = std::collections::BTreeSet::new();
@@ -1275,6 +3271,18 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                     ));
                     continue;
                 }
+                if clash.contains(&f.name) || ok.contains_key(&f.name) {
+                    if let Some((pi, _)) = ok.remove(&f.name) {
+                        let key = cx
+                            .bodies
+                            .get(&pi.node)
+                            .map_or(f.name.clone(), |b| b.key.clone());
+                        bad.push((key, pi, Unsupported("tên GLIR trùng".into())));
+                    }
+                    clash.insert(f.name.clone());
+                    bad.push((b.key.clone(), inst, Unsupported("tên GLIR trùng".into())));
+                    continue;
+                }
                 for g in gs {
                     globals.insert(g.name, g.bytes);
                 }
@@ -1288,10 +3296,10 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
         let drop: Vec<String> = ok
             .values()
             .filter(|(_, f)| {
-                f.blocks
-                    .iter()
-                    .flat_map(|b| &b.insts)
-                    .any(|i| matches!(i, Inst::Call { callee, .. } if !names.contains(callee)))
+                f.blocks.iter().flat_map(|b| &b.insts).any(|i| {
+                    matches!(i, Inst::Call { callee, .. }
+                            if !names.contains(callee) && runtime_decl(callee).is_none())
+                })
             })
             .map(|(_, f)| f.name.clone())
             .collect();
@@ -1305,6 +3313,18 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
             }
         }
     }
+    // `declare` cho MỌI hàm runtime mà các hàm còn lại gọi (theo tên, tất định)
+    let decls: Vec<gt_glir::Decl> = ok
+        .values()
+        .flat_map(|(_, f)| f.blocks.iter().flat_map(|b| &b.insts))
+        .filter_map(|i| match i {
+            Inst::Call { callee, .. } if !ok.contains_key(callee) => Some(callee.clone()),
+            _ => None,
+        })
+        .collect::<std::collections::BTreeSet<_>>()
+        .iter()
+        .filter_map(|n| runtime_decl(n))
+        .collect();
     let seen_nodes: std::collections::BTreeSet<gt_ast::NodeId> =
         seen.iter().map(|i| i.node).collect();
     let funcs = ok
@@ -1317,7 +3337,7 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                 .into_iter()
                 .map(|(name, bytes)| gt_glir::Global { name, bytes })
                 .collect(),
-            decls: Vec::new(),
+            decls,
             funcs: ok.into_values().map(|(_, f)| f).collect(),
         },
         funcs,
@@ -1337,8 +3357,8 @@ fn lower_inst(
     inst: &Instance,
 ) -> R<(Func, Vec<gt_glir::Global>, Vec<Instance>)> {
     let db = cx.db;
-    if body.kind != BodyKind::Fn {
-        return un("không phải thân Fn");
+    if !matches!(body.kind, BodyKind::Fn | BodyKind::Pre | BodyKind::Post) {
+        return un("không phải thân Fn/hợp đồng");
     }
     let params = db.fn_params(body.sig_node);
     if params.len() != inst.args.len() {
@@ -1399,7 +3419,7 @@ fn lower_inst(
                 | StatementKind::StorageDead(_)
                 | StatementKind::FakeRead(..)
                 | StatementKind::Nop => {}
-                StatementKind::Wipe(_) => return un("Wipe"),
+                StatementKind::Wipe(p) => lw.wipe_place(p)?,
             }
         }
         let Some(t) = &bd.terminator else {
@@ -1468,6 +3488,10 @@ pub fn check_abort_cover(body: &Body, f: &Func) -> Vec<String> {
         match &f.blocks[i].term {
             Term::Abort(k) => *glir.entry(k.clone()).or_default() += 1,
             Term::Br(t) => stack.extend(idx.get(t.as_str()).copied()),
+            // FB-G2-04: điều kiện HẰNG chỉ đi một nhánh (một `Assert` hạ thành `condbr i1 1, ok, abort` không được tính là còn chốt)
+            Term::CondBr(Opd::Int(_, v), a, b) => {
+                stack.extend(idx.get(if v & 1 == 1 { a } else { b }.as_str()).copied())
+            }
             Term::CondBr(_, a, b) => {
                 stack.extend([a, b].iter().filter_map(|t| idx.get(t.as_str()).copied()))
             }

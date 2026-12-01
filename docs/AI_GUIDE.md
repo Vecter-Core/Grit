@@ -78,7 +78,7 @@ cannot open
 ## 4. Kiểu, số, chuỗi
 - Số nguyên: `u8 u16 u32 u64 usize i8 i16 i32 i64 isize` (+`u128/i128`). Literal nên có hậu tố (`1u64`); KHÔNG có ép kiểu ngầm: trộn kiểu = E0302 (`u32 + u64`). Ép tường minh `x as u64`: **abort `cast_lossy` nếu giá trị không vừa** (ví dụ `i64` âm `as u64`) — widening an toàn luôn đúng.
 - `+ - *` abort `overflow` khi tràn; `/ %` abort khi chia 0 — gritc chứng minh được thì bỏ kiểm, không thì giữ (ghi chú N0601): đó là BÌNH THƯỜNG. Muốn không abort: `a +% b` (quấn vòng), `a +^ b` (bão hoà), `a +? b` → `Option` (None khi tràn); tương tự `-% *% -^ *^ -? *?`.
-- Bool `∧ ∨ ¬` ngắn mạch. `==` CHỈ cho số nguyên, bool, char, **`&str`**; tuple/`&T`/Option/struct/lát: E0301 — dùng `*a == *b`, so từng trường, `cmp(..).is_eq()` (kiểu `Ord`) hoặc `a.equals(b)` cho `&[u8]`. Số thực `f64`: `==` bị cấm (E0303).
+- Bool `∧ ∨ ¬` ngắn mạch. `==` cho số nguyên, bool, char, **`&str`**, tuple, `Option`/`Result` và struct/enum có `⊐ Eq for X { }` (so cấu trúc, 2026-11-30); `&T`/lát/mảng/struct không `Eq`: E0301 — dùng `*a == *b`, thêm `⊐ Eq`, hoặc `a.equals(b)` cho `&[u8]`. Số thực `f64`: `==` bị cấm (E0303).
 - `&str`: literal `"..."` (escape `\n \t \\ \"`), `s.len()`, `s.as_bytes()`, `s.slice(i, j)` (abort nếu cắt giữa ký tự UTF-8); std thêm `starts_with ends_with find parse_u64 parse_i64`. Xử lý văn bản = xử lý **BYTE** (`&[u8]`): `b[i]` là `u8`, `b'a'` KHÔNG có (dùng `97u8`).
 - Mảng `[0u8; 24]`, `[1u32, 2u32]`; lát `&a[i..j]` / `&!a[i..j]` (độ dài kiểm lúc chạy). `&a` (mảng) tự ép thành `&[T]` ở đối số/`≔` có kiểu/`⏎`/trường (GÓI 12); không thêm quyền ghi (`&a` ↛ `&![T]`, dùng `&!a`). `⟳ x in &a` cũng được. Tuple `(1u32, true)`, truy cập `.0 .1`; KHÔNG có phân rã `(a, b) ≔ f();` — viết `t ≔ f(); a ≔ t.0;`.
 - struct / enum / impl / const:
@@ -250,8 +250,8 @@ cannot open
 4. `as` abort khi mất thông tin; `+ - *` abort khi tràn (nếu không chứng minh được). Dữ liệu từ ngoài (số đọc từ stdin) nên dùng `+?`/so sánh trước.
 5. Hàm tự do của module khác: `◈ ƒ f` và gọi `ten_module::f(…)`; hàm tự do của std: `std::tên`. Phương thức của kiểu (`v.push`, `s.parse_u64()`) không cần tiền tố.
 6. `⌥` trên `u128` luôn cần nhánh `_`. Literal ≥ 2⁶⁴ cần hậu tố `u128`.
-7. `check` XANH nhưng `rig run`/`gritc build` báo `backend llvm chưa hỗ trợ …` (mã 3): bạn dùng thứ chỉ-khai-báo (`Option::unwrap/is_some`, `Cap<Fs>::sub`, `==` trên kiểu ghép đã bị E0301): viết lại bằng cách khác. Bộ giải M8 không chứng minh được `a % b < b` hay `x ← x / 10` giảm: dùng nhiên liệu.
-8. Không có: closure, `?`, phân rã tuple, `unwrap()`/`is_some()`, `==` trên kiểu ghép, `f32`, macro, `dyn`, async, `unsafe` cho người dùng, tham số lifetime lồng. Cách né ở các mục trên.
+7. `check` XANH nhưng `rig run`/`gritc build` báo `backend llvm chưa hỗ trợ …` (mã 3): bạn dùng thứ chỉ-khai-báo (từ 2026-11-30 chỉ còn hàm fixture của test như `mk_buf`/`raw_read`; `Option::unwrap/is_some` đã chạy được, `Cap<Fs>::sub`/`Cap<Net>::connect` đã gỡ ⇒ E0309): viết lại bằng cách khác. Bộ giải M8 không chứng minh được `a % b < b` hay `x ← x / 10` giảm: dùng nhiên liệu.
+8. Không có: closure, `f32`, `==` trên `&T`/lát/struct chưa khai `⊐ Eq`, macro, `dyn`, async, `unsafe` cho người dùng, tham số lifetime lồng. Cách né ở các mục trên.
 9. Văn bản là BYTE: tách dòng theo `\n` (10), cắt khoảng trắng 32/9/13. Đầu ra: `write_str` (literal), `write_bytes` (lát), `write_u64`/`write_i64` (số).
 10. `main` không trả mã thoát: dùng `core::exit(2u32)` (hiệu ứng `{div}`) cho lỗi dùng sai; kết thúc bình thường ⇒ mã 0.
 11. `spawn(f, a)` có hiệu ứng của worker `f`; `! ∅` KHÔNG nghĩa là "không có luồng".

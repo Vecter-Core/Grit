@@ -1,0 +1,6 @@
+// expect: fail E0403
+// note: `a < b` MƯỢN CHUNG `a` (như `Ord::cmp(&a, &b)`) ⇒ xung đột với khoản mượn `&!a` còn dùng về sau
+▢ P { v: i32 }
+⊐ Ord for P { ƒ cmp(&self, o: &P) → Ordering ! ∅ { ⎇ self.v < o.v { Ordering::Less } ⇝ { Ordering::Equal } } }
+ƒ bump(p: &!P) ! ∅ { p.v ← 3i32; }
+ƒ main() → i32 ! ∅ { μa ≔ P { v: 1i32 }; b ≔ P { v: 2i32 }; r ≔ &!a; ⎇ a < b { bump(r); 1i32 } ⇝ { 0i32 } }

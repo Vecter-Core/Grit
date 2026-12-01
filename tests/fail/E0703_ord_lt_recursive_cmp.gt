@@ -1,0 +1,5 @@
+// expect: fail E0703
+// note: `cmp` dùng `<` trên chính kiểu của nó = gọi lại `Ord::cmp` (cạnh gián tiếp qua trait) không có biến thể ⇒ đệ quy không dừng bị ĐỎ
+▢ P { v: i32 }
+⊐ Ord for P { ƒ cmp(&self, o: &P) → Ordering ! ∅ { ⎇ self < o { Ordering::Less } ⇝ { Ordering::Equal } } }
+ƒ main() → i32 ! ∅ { a ≔ P { v: 1i32 }; b ≔ P { v: 2i32 }; ⎇ a < b { 1i32 } ⇝ { 0i32 } }

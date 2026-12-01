@@ -1,0 +1,6 @@
+// expect: pass
+// note: `⊳ a < b` trên kiểu có `Ord`: hợp đồng gọi `Ord::cmp` (thuần, `! ∅`), kiểm lúc chạy ở điểm gọi (đối số `&P` sao chép được)
+▢ P { v: i32 }
+⊐ Ord for P { ƒ cmp(&self, o: &P) → Ordering ! ∅ { ⎇ self.v < o.v { Ordering::Less } ⇝ { ⎇ self.v > o.v { Ordering::Greater } ⇝ { Ordering::Equal } } } }
+ƒ need(a: &P, b: &P) → i32 ! ∅ ⊳ a < b { 1i32 }
+ƒ main() → i32 ! ∅ { a ≔ P { v: 1i32 }; b ≔ P { v: 2i32 }; need(&a, &b) }

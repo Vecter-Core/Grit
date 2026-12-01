@@ -268,8 +268,10 @@ fn equality_is_limited_to_scalars_and_str_fb_c13() {
     ok("ƒ f(a: &str, b: &str) → bool ! ∅ { a != b }");
     ok("ƒ f(a: u8, b: u8) → bool ! ∅ { a == b }");
     ok("ƒ f(a: char, b: char) → bool ! ∅ { a == b }");
+    // tuple: so theo cấu trúc từ Kiểm kê GĐ1 (2026-11-30); tuple chứa `&T` (T ≠ str) vẫn E0301
+    ok("ƒ f(a: (u32, bool), b: (u32, bool)) → bool ! ∅ { a == b }");
     err(
-        "ƒ f(a: (u32, bool), b: (u32, bool)) → bool ! ∅ { a == b }",
+        "ƒ f(a: (&u32, bool), b: (&u32, bool)) → bool ! ∅ { a == b }",
         "E0301",
         1,
     );
@@ -334,7 +336,7 @@ fn equality_on_a_later_resolved_inference_variable_is_rechecked_fb_c19() {
         1,
     );
     err(
-        "ƒ f() → bool ! ∅ { μx ≔ None; μr ≔ ⌥ x { Some(v) ↦ v == v, None ↦ false }; x ← Some((1, 2)); r }",
+        "ƒ f() → bool ! ∅ { μx ≔ None; μr ≔ ⌥ x { Some(v) ↦ v == v, None ↦ false }; x ← Some((1, 2.5)); r }",
         "E0301",
         1,
     );

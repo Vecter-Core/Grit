@@ -1,0 +1,7 @@
+// expect: fail E0703
+// note: FB-P2-07 — □ C ≔ f(1) với `⊳ g(x)` của f đọc C (M7 không chứng minh được ⇒ kiểm `⊳` lúc chạy, chạy lại g ⇒ đọc C ⇒ chạy lại f…): đệ quy vô hạn
+// qua THÂN HỢP ĐỒNG (trước sửa: check XANH, exe segfault 139 — như FB-G2-01 nhưng const_cycles bỏ qua thân `⊳`/`⊲`, FB-C35 chỉ xét hàm)
+□ C: u64 ≔ f(1);
+ƒ g(x: u64) → bool ! ∅ { C > x }
+ƒ f(x: u64) → u64 ! ∅ ⊳ g(x) { x }
+ƒ main() → u64 ! ∅ { C }

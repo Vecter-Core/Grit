@@ -541,6 +541,49 @@ impl<'e, 'a> Checker<'e, 'a> {
         }
     }
 
+    /// `a < b` (và `>`, `≤`, `≥`) trên kiểu KHÔNG phải số/`char` (Kiểm kê GĐ1, ROADMAP 0c): hợp lệ khi kiểu (bỏ mọi lớp `&`) có
+    /// `Ord::cmp` — ràng buộc `T: Ord` trong phạm vi hoặc `⊐ Ord for X`. Ghi điểm gọi `Ord::cmp` tại CHÍNH nút so sánh; M5 khai triển
+    /// thành `Ord::cmp(&a, &b)` rồi so thẻ `Ordering` (backend không đổi). Phương thức `cmp` chọn được mà KHÔNG phải của `#lang(ord)`
+    /// (vd phương thức riêng trùng tên) ⇒ `false` (người gọi báo E0301; không đoán).
+    pub(crate) fn ord_compare(&mut self, e: &Expr, lt: &Ty) -> bool {
+        let Some(ord) = self.lang(Lang::Ord) else {
+            return false;
+        };
+        let mut base = self.infer.resolve(lt);
+        while let Ty::Ref(_, inner) = base {
+            base = *inner;
+        }
+        if base.has_infer() || matches!(base, Ty::Err) {
+            return false;
+        }
+        let scope = self.scope.clone();
+        let Ok(pick) = self
+            .env
+            .lookup_method(&mut self.infer, &base, "cmp", &scope)
+        else {
+            return false;
+        };
+        let is_ord = match &pick.res {
+            MethodRes::TraitMethod { trait_def, .. } => *trait_def == ord,
+            MethodRes::Impl { impl_node, .. } => self
+                .env
+                .db
+                .impls
+                .iter()
+                .find(|i| i.node == *impl_node)
+                .and_then(|i| i.trait_ref.as_ref())
+                .is_some_and(|tr| tr.trait_def == ord),
+        };
+        if !is_ord || pick.derefs != 0 || pick.self_kind != Some(SelfKind::Ref) {
+            return false;
+        }
+        for (t, tr) in &pick.bounds {
+            self.push_oblig(t.clone(), *tr, e.id, e.span);
+        }
+        self.record_pick(e.id, e.span, &pick);
+        true
+    }
+
     fn method_call(&mut self, e: &Expr, base: &Expr, name: &Ident, args: &[Expr]) -> Ty {
         let bt = self.expr(base, None);
         let scope = self.scope.clone();

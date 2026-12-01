@@ -1,0 +1,9 @@
+// expect: fail E0301
+// note: FB-P2-05 — `Option<_>` so bằng trước khi `_` thành `&i32` (FB-C13: `&T` không so được): trước sửa ICE ở M5
+ƒ main() → i32 ! ∅ {
+  v ≔ 5i32;
+  μa ≔ None;
+  x ≔ a == None;
+  a ← Some(&v);
+  ⌥ x { true ↦ 1, false ↦ 0 }
+}

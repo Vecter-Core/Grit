@@ -85,6 +85,7 @@ E0403_branch_shared_unique | E0403 | `&!x` | [khoản mượn bắt đầu ở �
 E0403_compare_while_unique | E0403 | `x == 1` | [khoản mượn bắt đầu ở đây @ `&!x`] | dùng/mượn chung `x` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
 E0403_copy_arg_while_unique | E0403 | `use_i(x)` | [khoản mượn bắt đầu ở đây @ `&!x`] | dùng/mượn chung `x` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
 E0403_drop_uses_its_borrow_at_scope_end | E0403 | `n` | [khoản mượn bắt đầu ở đây @ `&!n`] | dùng/mượn chung `n` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
+E0403_eq_borrow_conflict | E0403 | `&!a` | [khoản mượn bắt đầu ở đây @ `a == g(&!a)`] | mượn duy nhất `&!` `a` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_field_shared_whole_unique | E0403 | `&!w` | [khoản mượn bắt đầu ở đây @ `&w.n`] | mượn duy nhất `&!` `w` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_loop_shared_vs_unique | E0403 | `&!x` | [khoản mượn bắt đầu ở đây @ `&x`] | mượn duy nhất `&!` `x` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_loop_unique_carried_shared_inside | E0403 | `&x` | [khoản mượn bắt đầu ở đây @ `&!x`] | dùng/mượn chung `x` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau

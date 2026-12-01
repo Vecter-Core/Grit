@@ -12,8 +12,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Điều kiện abort của hàm prelude (thân do compiler/runtime hạ; nguồn sự thật: docs/TCB_INTRINSICS.md). Khoá: `Kiểu::hàm` hoặc `hàm` / `core::hàm`.
 ABORTS = {
-    "Option::unwrap": "không chạy được trong exe/thông dịch (chỉ là khai báo hợp đồng `⊳ self.is_some()`): dùng `⌥` hoặc `unwrap_or`",
-    "Option::is_some": "không chạy được (chỉ là khai báo): dùng `⌥` hoặc `is_none` của std",
+    "Option::unwrap": "không (hợp đồng `⊳ self.is_some()` phải CHỨNG MINH tại chỗ gọi vì `Option` không Copy — thiếu ⇒ E0902; backend kiểm lại thẻ, `None` ⇒ abort `precondition`)",
+    "Option::is_some": "không",
     "[T]::len": "không",
     "str::len": "không",
     "str::as_bytes": "không",
@@ -22,10 +22,8 @@ ABORTS = {
     "File::bytes": "không",
     "Cap<Fs>::read": "abort `io_error` nếu không đọc được (dùng `open` để nhận `Result`)",
     "Cap<Fs>::open": "không (lỗi I/O trả `Err(IoError)`)",
-    "Cap<Fs>::sub": "không",
     "Cap<Fs>::write": "không (lỗi I/O trả `Err(IoError)`)",
-    "Cap<Net>::connect": "abort `io_error` nếu kết nối thất bại",
-    "Cap<Env>::var": "xem docs/TCB_INTRINSICS.md (giá trị trả về là chỉ số, chưa dùng trong Seed 1.0)",
+    "Cap<Env>::var": "không (vắng, tên rỗng/chứa `=`/NUL ⇒ `None`; giá trị không UTF-8 chuyển lossy)",
     "Cap<Env>::arg": "abort `arg_out_of_range` nếu `i ≥ arg_count()`",
     "Cap<Env>::arg_count": "không",
     "Cap<Out>::write_u64": "abort `io_error` nếu ghi stdout thất bại",
@@ -34,7 +32,7 @@ ABORTS = {
     "Cap<In>::read_all": "không (lỗi I/O trả `Err(IoError)`)",
     "Cap<ErrOut>::write_u64": "không (lỗi ghi stderr bị bỏ qua)",
     "Cap<ErrOut>::write_str": "không (lỗi ghi stderr bị bỏ qua)",
-    "Cap<Clock>::now": "không",
+    "Cap<Clock>::now": "không (nano giây đồng hồ TƯỜNG từ mốc Unix; trước mốc ⇒ 0; KHÔNG đơn điệu)",
     "Cap<Alloc>::arena": "không",
     "Host::fs": "không",
     "Arena::new": "không",

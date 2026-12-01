@@ -19,11 +19,12 @@
 - `▢ Range<T> { start: T, end: T }`
 - `▢ RangeInclusive<T> { start: T, end: T }`
 - `⊏ Copy { }`
+- `⊏ Eq { }`
 - `⊏ Send { }`
 - `⊏ Sync { }`
 - `⊔ AtomicOrdering { Relaxed, Acquire, Release, AcqRel, SeqCst }`
 - `⊔ Ordering { Less, Equal, Greater }` — Kết quả so sánh ba chiều (ADR-032, Q71): enum thay cho số để không có giá trị không hợp lệ. Enum nguyên tử là `AtomicOrdering`.
-- `⊏ Ord { ƒ cmp(&self, o: &Self) → Ordering ! ∅; }` — Thứ tự toàn phần do NGƯỜI DÙNG cài (`⊐ Ord for X`); lib/core không cài sẵn cho kiểu nào (thân prelude không có MIR).
+- `⊏ Ord { ƒ cmp(&self, o: &Self) → Ordering ! ∅; }` — Thứ tự toàn phần do NGƯỜI DÙNG cài (`⊐ Ord for X`); lib/core không cài sẵn cho kiểu nào (thân prelude không có MIR). `a < b` (`>`, `≤`, `≥`) trên kiểu có `Ord` = `Ord::cmp(&a, &b)` so với `Less`/`Greater` (M5 khai triển; Kiểm kê GĐ1).
 - `⊏ AtomicInt { }`
 - `▢ Atomic<T: AtomicInt> { v: T }`
 - `▢ Mutex<T, L> { v: T }`
@@ -181,9 +182,9 @@
 ### `⊐ <T> Option<T>`
 
 - `ƒ is_some(&self) → bool ! ∅`
-  - hiệu ứng: `∅`; abort: không chạy được (chỉ là khai báo): dùng `⌥` hoặc `is_none` của std
+  - hiệu ứng: `∅`; abort: không
 - `ƒ unwrap(self) → T ! ∅ ⊳ self.is_some()`
-  - hiệu ứng: `∅`; abort: không chạy được trong exe/thông dịch (chỉ là khai báo hợp đồng `⊳ self.is_some()`): dùng `⌥` hoặc `unwrap_or`
+  - hiệu ứng: `∅`; abort: không (hợp đồng `⊳ self.is_some()` phải CHỨNG MINH tại chỗ gọi vì `Option` không Copy — thiếu ⇒ E0902; backend kiểm lại thẻ, `None` ⇒ abort `precondition`)
 
 ### `⊐ Cap<Fs>`
 
@@ -191,20 +192,13 @@
   - hiệu ứng: `{io}`; abort: `io_error` nếu không đọc được (dùng `open` để nhận `Result`)
 - `ƒ open(&self, p: &str) → Result<File, IoError> ! {io}`
   - hiệu ứng: `{io}`; abort: không (lỗi I/O trả `Err(IoError)`)
-- `ƒ sub(&self, p: &str) → Cap<Fs> ! {io}`
-  - hiệu ứng: `{io}`; abort: không
 - `ƒ write(&self, p: &str, b: &[u8]) → Result<(), IoError> ! {io}` — ghi NGUYÊN tệp (tạo/cắt cụt); lỗi ⇒ `Err` (Seed 1.0 G6)
   - hiệu ứng: `{io}`; abort: không (lỗi I/O trả `Err(IoError)`)
 
-### `⊐ Cap<Net>`
-
-- `ƒ connect(&self, h: &str) → File ! {io}`
-  - hiệu ứng: `{io}`; abort: `io_error` nếu kết nối thất bại
-
 ### `⊐ Cap<Env>`
 
-- `ƒ var(&self, n: &str) → usize ! {io}`
-  - hiệu ứng: `{io}`; abort: xem docs/TCB_INTRINSICS.md (giá trị trả về là chỉ số, chưa dùng trong Seed 1.0)
+- `ƒ var(&self, n: &str) → Option<&'static str> ! {io}` — biến môi trường: `None` khi không có (hoặc tên rỗng/chứa `=`/NUL); giá trị không UTF-8 được chuyển lossy như `arg`; bộ nhớ rò rỉ có chủ đích nên `'static` (TCB A, 2026-11-30)
+  - hiệu ứng: `{io}`; abort: không (vắng, tên rỗng/chứa `=`/NUL ⇒ `None`; giá trị không UTF-8 chuyển lossy)
 - `ƒ arg(&self, i: usize) → &str ! {io}`
   - hiệu ứng: `{io}`; abort: `arg_out_of_range` nếu `i ≥ arg_count()`
 - `ƒ arg_count(&self) → usize ! {io}`
@@ -234,7 +228,7 @@
 ### `⊐ Cap<Clock>`
 
 - `ƒ now(&self) → u64 ! {io}`
-  - hiệu ứng: `{io}`; abort: không
+  - hiệu ứng: `{io}`; abort: không (nano giây đồng hồ TƯỜNG từ mốc Unix; trước mốc ⇒ 0; KHÔNG đơn điệu)
 
 ### `⊐ Cap<Alloc>`
 
@@ -352,6 +346,8 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: không
 - `ƒ fmt_hex(buf_: &![u8; 24], n: u64) → usize ! ∅` — 16 chữ số hex (chữ thường) của `n` căn phải trong `buf_`; trả chỉ số bắt đầu (n = 0 ⇒ một chữ số `0`)
   - hiệu ứng: `∅`; abort: không
+- `ƒ split_once<'a>(s: &'a str, sep: &str) → Option<(&'a str, &'a str)> ! ∅` — tách tại lần xuất hiện ĐẦU TIÊN của `sep` (không rỗng hay rỗng): `Some((trước, sau))`, không có ⇒ `None`. `sep` rỗng ⇒ `Some(("", s))`.
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ abs_i64(x: i64) → Option<i64> ! ∅` — số học kiểm tràn không abort
   - hiệu ứng: `∅`; abort: không (trả `None` cho `i64::MIN`)
 - `ƒ pow_u64(base_: u64, exp_: u32) → Option<u64> ! ∅`
@@ -465,6 +461,14 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: không (trả `Err(ParseError)`)
 - `ƒ parse_i64(&self) → Result<i64, ParseError> ! ∅`
   - hiệu ứng: `∅`; abort: không (trả `Err(ParseError)`)
+- `ƒ trim(&self) → &str ! ∅` — Kiểm kê GĐ1 (2026-11-30): bỏ khoảng trắng ASCII (space, tab, `\n`, `\r`) ở hai đầu / đầu / cuối. Cắt ở byte ASCII nên luôn ở biên ký tự.
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ trim_start(&self) → &str ! ∅`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ trim_end(&self) → &str ! ∅`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ field_end(&self, from_: usize, sep: u8) → usize ! ∅ ⊲ result >= from_` — cuối trường bắt đầu tại `from_`: vị trí byte `sep` đầu tiên tại/sau `from_`, hoặc `max(len, from_)`. Hậu điều kiện cho phép vòng tách trường `⟳ pos < n ↓ n - pos { e ≔ s.field_end(pos, 44u8); f ≔ s.slice(pos, e); …; pos ← e + 1usize; }` được M8 chứng minh dừng. `sep` nên là ASCII (byte < 128): cắt ở byte nối của ký tự nhiều byte ⇒ `slice` abort `slice_range` (fail-closed, không bao giờ ra `&str` hỏng)
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 
 ### `⊐ Cap<Out>`
 
@@ -483,6 +487,8 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `{mem}`; abort: như `Vec::push`
 - `ƒ push_i64(&!self, n: i64) ! {mem}`
   - hiệu ứng: `{mem}`; abort: như `Vec::push`
+- `ƒ flush_to(&!self, o: &Cap<Out>) ! {io}` — BỘ GHI ĐỆM opt-in (Kiểm kê GĐ1 2026-11-30, ROADMAP 1.2; stdout của gt-rt VẪN không đệm theo Q75): gom byte bằng `push_*` rồi ghi MỘT lần. Ghi ra stdout rồi làm rỗng bộ đệm (giữ dung lượng). Lỗi ghi ⇒ abort `io_error` như `write_bytes`; byte chưa `flush_to` KHÔNG tự ghi khi kết thúc.
+  - hiệu ứng: `{io}`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 
 ### `⊐ <T: Ord + Copy> [T]`
 

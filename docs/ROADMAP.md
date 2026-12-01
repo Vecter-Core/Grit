@@ -45,6 +45,40 @@ mã nguồn KHÔNG thừa nhiều; phần thừa thật nằm ở test/tài li�
 
 Những gì KHÔNG làm trong Giai đoạn 1 (đúng lệnh "Giai đoạn 2 cứ từ từ"): FFI, closure bắt biến, `async`/`dyn`, kho gói, SMT/kernel, backend x64, tối ưu ±5%.
 
+## 0c. Kiểm kê GĐ1 2026-11-30 (Opus A; đối chiếu 0b + Đợt 1 + NEXT_PRODUCT_BATCH + STATUS với MÃ hiện tại bằng `target/release/gritc` dựng lại từ `9a38715`)
+Giai đoạn 2 (GLIR→LLVM) do agent B làm song song; mục này CHỈ là GĐ1. "Đo" = lệnh đã chạy trong phiên này (mẫu ở thư mục tạm, kết quả ghi nguyên văn).
+
+| Mục | Trước (đo 2026-11-30) | Sau phiên này | Bằng chứng |
+|---|---|---|---|
+| 1.1 khai mà không hạ: `Cap<Env>::var`, `Cap<Clock>::now`, `Option::is_some/unwrap`, `Host::fs` | `check` xanh, `build` mã 3 ("hàm không có thân MIR") | **LÀM** — hạ (TCB A2); `var` đổi chữ ký → `Option<&'static str>` | `9d901b6`; `prelude_lowered.rs` (quét MỌI hàm prelude không thân + mẫu `tests/pass/run_*.gt` chạy thật thông dịch + exe dev/release-o2) |
+| 1.1 `Cap<Net>::connect`, `Cap<Fs>::sub` | `check` xanh, `build` mã 3 / ICE mã 2 | **GỠ** khỏi prelude ⇒ E0309 | `9d901b6`; `tests/fail/E0309_removed_*` |
+| 1.1 fixture test trong prelude (`mk_buf`, `mk_guard`, `raw_read`, drop rỗng `Buf/Guard`) | `check` xanh, `build` mã 3 | **GIỮ** (danh sách khoá trong `prelude_lowered.rs`) | Quyết định Q-A3 dưới |
+| 1.1b vòng khởi tạo `■` (NBP #8) | — | ĐÃ LÀM trước (FB-G2-01, E0703) | HISTORY, cổng `ab8e6fc` |
+| NBP #1–#3 (`{detach}`, siết spawn, `declassify` cần `Cap`) | — | KHÔNG làm: quyết định cũ (ADR-C12 (b), ADR-C13 hoãn sang edition 2) | STATUS §8 |
+| NBP #4 xoá `Secret` | — | ĐÃ LÀM (ADR-P2-03, TCB B6) | TCB_INTRINSICS B6 |
+| NBP #6/#9 test giết đột biến gt-term | — | CHƯA (chỉ test; ngoài thời lượng phiên) | — |
+| 1.2 đọc stdin theo dòng, `flush`, bộ ghi đệm | chỉ `read_all`; không có bộ ghi đệm | **LÀM một phần** (`67a0b9b`): `Vec<u8>::flush_to` (bộ ghi đệm opt-in, std); tách dòng/trường bằng `str::field_end` + `slice` trên `read_all` (không intrinsic). `read_line` tương tác (dòng-một từ tiến trình đang chạy) **DỪNG**: cần intrinsic runtime mới (Q-A6) | `std_bufout.rs`; đo in 1 triệu số release-o2: 0,749 s → 0,057 s ra tệp (×13), 0,334 → 0,069 s ra `/dev/null` (×4,8), stdout trùng md5 — ĐO MỘT LẦN, một máy |
+| 1.3 nhân/chia 128 bit, `MulSat` | `u128 * u128` check xanh, build mã 3 | **CHƯA** (Q-A7) | `mul128.gt`: build mã 3 |
+| 1.4 / M4 `==`/`≠` tuple/Option/struct | E0301 "`==`/`≠` chưa hỗ trợ" | **LÀM** — `Eq` theo cấu trúc (Q-A1), `79a8794` | `struct_eq_oracle.rs` (40 ct × 16 cặp, thông dịch + exe dev/release-o2 ≡ mô hình Rust); 10 mẫu fail + 3 mẫu pass |
+| M4 `Ord` dùng `<` trên `T: Ord` | E0301 | **CHƯA** (cần desugar gọi phương thức trait ở M5 + lang item `Ord`) | `ordlt.gt` |
+| M4 ép `&[T; N]` → `&[T]` ở đuôi thân hàm | E0301 | **CHƯA** | `tailco.gt` |
+| M7 E0902 (hợp đồng trên đối số không-Copy) | đã cho phép khi chứng minh được tại chỗ gọi (`need(B{..}, 5)` với `⊳ k > 3` xanh) | không đổi; còn thiếu: sự kiện về TRƯỜNG của đối số (`⊳ b.n > 3`, `⎇ b.n > 5 { need(b) }` ⇒ E0902) — **CHƯA** | `e0902a..d.gt` |
+| M7 nhân hằng | ĐÃ CÓ cho hậu điều kiện (`x * 2` với `⊲ result < 2000` xanh) | — | `mulc.gt` |
+| M8 vòng nhân đôi `x ← x * 2` | E0701/E0702 | **LÀM** (Q-A4), `6314175`; đột biến TỰ ĐỘNG 21: 18 giết, 2 sống tương đương có lập luận, 1 không biên dịch (`docs/MUT_M8_DOUBLING.jsonl`) | `tests/pass/term_doubling_loop.gt`, `E0701_doubling_from_zero`, `E0702_doubling_negative_start`; unit `scaled_self_assignment_shifts_the_zone_by_the_exact_range` |
+| M8 ngân sách zone theo vòng (24 biến/hàm) | 20 vòng `i < n ↓ n − i` trong một hàm ⇒ E0702 + `limit_hint` | **DỪNG** (Q-A5) | `many_loops2.gt` |
+| M12 `split/trim/find/parse` | `find`, `parse_*`, `[u8]::trim_ascii` có; `str::trim`, tách không có | **LÀM**: `str::trim/trim_start/trim_end/field_end`, `std::split_once` (`67a0b9b`) | `std2_lib.rs` (mô hình Rust ≡ thông dịch ≡ exe, ký tự nhiều byte) |
+| M12 in/đọc `f64` | không có | **CHƯA** (in ngắn nhất đúng cần thuật toán lớn hoặc intrinsic) | — |
+| M13 LSP hover kiểu / đi tới biến cục bộ | không có (`lsp.rs` đầu tệp) | **CHƯA** (ngoài thời lượng phiên) | — |
+
+### Quyết định (Opus A, 2026-11-30) — theo ủy quyền Giang cho Opus duyệt chính sách không vi phạm fail-closed/TCB nhỏ
+- **Q-A1 `Eq` theo cấu trúc.** Chọn: trait đánh dấu `#lang(eq) ⊏ Eq { }`; tuple tự so được; `Option`/`Result`/`Ordering`/`IoError` có impl trong prelude; struct/enum người dùng CHỌN TƯỜNG MINH `⊐ Eq for X { }` (như `Copy`), M4 kiểm mọi trường so được (E0311), cấm kiểu secret/capability/bộ nhớ (E0313); M5 khai triển thành mượn chung hai vế + so lá/`BitAnd`/`Discriminant`+`SwitchInt` (đọc payload CHỈ khi thẻ bằng) ⇒ backend không đổi, KHÔNG thêm TCB. Chỗ so không được chứa tham số kiểu (MIR không đơn hình hoá). **Bỏ:** (a) suy `Eq` tự động cho MỌI struct (đổi nghĩa ngầm của kiểu có bất biến; lộ trường riêng); (b) so bằng ở backend (thêm TCB, hai backend phải khớp); (c) `T: Eq` generic (cần đơn hình hoá ở M5).
+- **Q-A2 `Cap<Env>::var` đổi chữ ký** `→ usize` (vô nghĩa, không hạ được) thành `→ Option<&'static str>`; giá trị nằm trong bảng tay cầm `File` (rò rỉ có chủ đích ⇒ `'static` đúng). **Bỏ:** giữ `usize` (không có ngữ nghĩa); trả `Text` (cần Arena, nặng cho trường hợp thường).
+- **Q-A3 Fixture test trong prelude** giữ, khoá bằng danh sách tên trong `prelude_lowered.rs` (build từ chối có kiểm soát, fail-closed). **Bỏ:** dời sang prelude riêng cho test (đúng hơn nhưng đụng golden MIR, E0407, E1001 — để đợt dọn).
+- **Q-A4 Vòng nhân đôi:** M7 `Env::assign` nhận `x := k·x + c` (k ≥ 2, chỉ nhắc `x`) và dịch quan hệ zone của `x` trong khoảng `[(k−1)L + c, (k−1)H + c]` từ khoảng CŨ `[L, H]` (đúng toán học vì đường tràn đã abort). **Bỏ:** quan hệ đa diện/hệ số tổng quát (SMT — Giai đoạn 2).
+- **Q-A5 DỪNG ngân sách zone theo vòng:** cấp chỗ zone khác nhau ở từng điểm chương trình là thiết kế lại miền trừu tượng của M7 (TCB lớn nhất); làm trong phiên ngắn có rủi ro soundness cao hơn lợi ích. Giữ giới hạn 24 + `limit_hint` (1.5).
+- **Q-A6 DỪNG `read_line` tương tác:** cần intrinsic runtime mới (đọc tới `\n` không chặn toàn bộ stdin) = hợp đồng TCB riêng; dữ liệu đường ống dùng `read_all` + `field_end(…, 10u8)`. `Cap<Out>::flush` KHÔNG thêm: stdout không đệm (Q75) nên `flush` là no-op; bộ ghi đệm có `flush_to`.
+- **Q-A7 CHƯA 128 bit:** hạ `mul/div i128` phụ thuộc `__multi3/__divti3/__muloti4` của compiler-rt/libgcc khi liên kết (thêm thành phần TCB, Windows chưa kiểm) — cần quyết định riêng về bộ liên kết; không làm trong phiên này.
+
 ## 1. Nguyên tắc xếp thứ tự
 1. **Đóng khoảng "khai báo ≠ hạ được" trước khi thêm khai báo mới.** Một hàm trong prelude hoặc chạy được ở `build`, hoặc `check` phải ĐỎ.
 2. **An toàn/bằng chứng trước tính năng**; cú pháp mới chỉ vào MỘT đợt "edition" (ADR-P2-01, đã ủy quyền 2026-11-20) sau khi lexer/parser mở băng và fuzz 24 giờ.

@@ -257,6 +257,9 @@ impl TypeDb {
                 if self.lang.get(&Lang::Copy) == Some(&trait_def) {
                     return self.is_copy(infer, &ty, scope, depth);
                 }
+                if self.lang.get(&Lang::Eq) == Some(&trait_def) {
+                    return self.eq_able(infer, &ty, scope, depth);
+                }
                 self.find_impl(infer, trait_def, &ty, scope, depth)
                     .is_some()
             }
@@ -308,6 +311,76 @@ impl TypeDb {
                 self.find_impl(infer, copy, &ty, scope, depth + 1).is_some()
             }
         }
+    }
+
+    /// So bằng THEO CẤU TRÚC được không (`Eq`, Kiểm kê GĐ1 2026-11-30): số nguyên, `bool`, `char`, `&str` (so byte); tuple toàn thành phần
+    /// so được; ADT có `⊐ Eq for` hợp lệ (thoả ràng buộc của impl); tham số kiểu chỉ khi có ràng buộc `T: Eq` trong `scope`. KHÔNG BAO GIỜ:
+    /// số thực (D4), `&T` (T ≠ str), `&!T`, con trỏ thô, hàm, lát/mảng (chưa khai triển được không vòng lặp), kiểu lang (Secret/Cap/…).
+    pub(crate) fn eq_able(
+        &self,
+        infer: &mut InferCtx,
+        ty: &Ty,
+        scope: &[Bound],
+        depth: u32,
+    ) -> bool {
+        if depth > 64 {
+            return false;
+        }
+        let ty = infer.resolve(ty);
+        match &ty {
+            Ty::Int(_) | Ty::Bool | Ty::Char | Ty::Err | Ty::Infer(_) => true,
+            Ty::Ref(false, inner) => matches!(**inner, Ty::Str),
+            Ty::Tuple(v) => v.iter().all(|t| self.eq_able(infer, t, scope, depth + 1)),
+            Ty::Param(_) => {
+                let Some(&eq) = self.lang.get(&Lang::Eq) else {
+                    return false;
+                };
+                scope
+                    .iter()
+                    .any(|b| b.trait_def == eq && infer.resolve(&b.ty) == ty)
+            }
+            Ty::Adt(d, _) => {
+                if self.adts.get(d).is_some_and(|a| {
+                    matches!(
+                        a.lang,
+                        Some(
+                            Lang::Secret
+                                | Lang::Cap
+                                | Lang::Vec
+                                | Lang::Owned
+                                | Lang::Text
+                                | Lang::Arena
+                                | Lang::Mutex
+                                | Lang::Atomic
+                                | Lang::Cell
+                        )
+                    )
+                }) {
+                    return false;
+                }
+                let Some(&eq) = self.lang.get(&Lang::Eq) else {
+                    return false;
+                };
+                self.find_impl(infer, eq, &ty, scope, depth + 1).is_some()
+            }
+            _ => false,
+        }
+    }
+
+    /// `==`/`≠` dùng được tại chỗ này: [`Self::eq_able`] VÀ kiểu không chứa tham số kiểu (M5 khai triển theo kiểu CỤ THỂ, MIR không đơn hình hoá).
+    #[must_use]
+    pub fn eq_usable(&self, ty: &Ty) -> bool {
+        fn has_param(t: &Ty) -> bool {
+            match t {
+                Ty::Param(_) => true,
+                Ty::Tuple(v) | Ty::Adt(_, v) => v.iter().any(has_param),
+                Ty::Ref(_, i) | Ty::RawPtr(_, i) | Ty::Array(i, _) | Ty::Slice(i) => has_param(i),
+                Ty::Fn(ps, r, _) => ps.iter().any(has_param) || has_param(r),
+                _ => false,
+            }
+        }
+        let mut inf = InferCtx::new();
+        !has_param(ty) && self.eq_able(&mut inf, ty, &[], 0)
     }
 
     /// Giá trị kiểu này có cần `Drop` tường minh không (ADR-020 §9, Q26): ADT có `⊐ Drop for` (chỉ lib/core), `Arena` (luôn),

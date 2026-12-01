@@ -1,0 +1,4 @@
+// expect: fail E0301
+// note: struct chỉ so được khi có `⊐ Eq for P { }` (chọn tường minh, như Copy)
+▢ P { x: u32 }
+ƒ f(a: P, b: P) → bool ! ∅ { a == b }

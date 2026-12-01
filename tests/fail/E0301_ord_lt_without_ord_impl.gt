@@ -1,0 +1,4 @@
+// expect: fail E0301
+// note: `<` trên struct KHÔNG có `⊐ Ord` (Kiểm kê GĐ1: `<` chỉ khai triển thành `Ord::cmp` khi kiểu có Ord)
+▢ P { v: i32 }
+ƒ main() → i32 ! ∅ { a ≔ P { v: 1i32 }; b ≔ P { v: 2i32 }; ⎇ a < b { 1i32 } ⇝ { 0i32 } }

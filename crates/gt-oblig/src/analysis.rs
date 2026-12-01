@@ -41,6 +41,33 @@ pub const GHOST_BASE: u32 = 1 << 28;
 pub const GHOST_MAX_VARS: usize = 24;
 /// vị từ thuần một đối số trên một local (vd `is_some(&x)`): `PRED_BASE + chỉ_số_vị_từ·1024 + local`
 pub const PRED_BASE: u32 = 7 << 20;
+/// Kiểm kê GĐ1 (2026-11-30): giá trị NGUYÊN của một TRƯỜNG của local `l`: `FIELD_BASE + l·128 + deref·64 + f` — `deref = 0`: `l.f` (local
+/// theo giá trị), `deref = 1`: `(*l).f` (`l` là tham chiếu `&`/`&!`, KHÔNG con trỏ thô). Chỉ một tầng trường, `f < 64`. Chỉ cho local KHÔNG bị
+/// mượn `&!` (`aliased`): khi đó trường chỉ đổi qua câu lệnh ghi vào CHÍNH local đó (gán cả local, gán qua phép chiếu, đích lời gọi,
+/// StorageLive/Dead, Wipe) — mọi chỗ đó QUÊN mọi biến trường của local (`forget_fields`). Trường kiểu nguyên không có mutability bên trong.
+/// Dải nằm trên dải biến bóng (`GHOST_BASE + id < FIELD_BASE`) và xa mọi dải nguyên tử.
+pub const FIELD_BASE: u32 = 1 << 29;
+/// số local tối đa có biến trường (giữ `FIELD_BASE + l·128 + 127 < 2^30`)
+const FIELD_MAX_LOCAL: usize = 1 << 22;
+
+/// Biến trường của (local, qua deref?, chỉ số trường); `None` ngoài miền (không theo dõi — fail-closed: thiếu thông tin, không sai).
+#[must_use]
+pub fn field_var(l: usize, deref: bool, f: u32) -> Option<VarId> {
+    if l >= FIELD_MAX_LOCAL || f >= 64 {
+        return None;
+    }
+    Some(FIELD_BASE + ((l as u32) << 7) + (u32::from(deref) << 6) + f)
+}
+
+/// Giải mã biến trường: `(local, deref, trường)`.
+#[must_use]
+pub fn field_of(v: VarId) -> Option<(usize, bool, u32)> {
+    if !(FIELD_BASE..FIELD_BASE + ((FIELD_MAX_LOCAL as u32) << 7)).contains(&v) {
+        return None;
+    }
+    let o = v - FIELD_BASE;
+    Some(((o >> 7) as usize, (o >> 6) & 1 == 1, o & 63))
+}
 /// A2 bước 2: số sự kiện tuyến tính tối đa giữ ở một điểm chương trình (vượt ⇒ bỏ sự kiện MỚI; chỉ mất độ chính xác)
 pub const MAX_FACTS: usize = 16;
 
@@ -128,6 +155,8 @@ pub struct ContractProp {
     pub unchecked: Option<String>,
     /// thân hợp đồng có vòng lặp (lượng từ có biên): ghi chú N0903 thay cho N0901/N0902
     pub has_loop: bool,
+    /// biến TRƯỜNG của tham số mà mệnh đề nhắc tới, kèm kiểu nguyên (để hàm sở hữu khai báo khi giả thiết `⊳` lúc vào)
+    pub field_tys: Vec<(VarId, Ty)>,
 }
 
 /// Một ứng viên biến thể cho một vòng lặp (M8): `term` giảm nghiêm ngặt qua mỗi cạnh lùi và `0 ≤ term` ở đầu vòng đang tiếp tục.
@@ -336,6 +365,9 @@ struct Ctx<'a> {
     specs: BTreeMap<usize, Vec<LoopSpec>>,
     /// số lần gán tĩnh của mỗi local (không tính ràng buộc tham số)
     assigns: Vec<u32>,
+    /// biến trường được theo dõi (khai báo ở `init`) và kiểu nguyên của chúng; theo local sở hữu
+    fvars: BTreeMap<VarId, Ty>,
+    fvars_of: BTreeMap<usize, Vec<VarId>>,
 }
 
 fn loc_id(block: usize, stmt: usize) -> u32 {
@@ -539,6 +571,11 @@ impl<'a> Ctx<'a> {
                 }
             }
         }
+        let (fvars, fvars_of) = Self::collect_fields(body, info, &aliased);
+        for t in fvars.values().copied() {
+            th.insert(Ty::min(t));
+            th.insert(Ty::max(t));
+        }
         let rpo = gt_dataflow_rpo(body);
         let mut rpo_pos = vec![usize::MAX; body.blocks.len()];
         for (i, b) in rpo.iter().enumerate() {
@@ -567,6 +604,147 @@ impl<'a> Ctx<'a> {
             assigns,
             ghosts,
             specs,
+            fvars,
+            fvars_of,
+        }
+    }
+
+    /// Biến trường của một chỗ: `l.f` / `(*l).f` (`l` là tham chiếu, không con trỏ thô) có kiểu nguyên, `l` không bị mượn `&!`.
+    fn place_field(body: &Body, aliased: &[bool], p: &gt_mir::Place) -> Option<(VarId, Ty)> {
+        let l = p.local.index();
+        if aliased.get(l).copied().unwrap_or(true) {
+            return None;
+        }
+        match p.projection.as_slice() {
+            [PlaceElem::Field(f, t)] => Some((field_var(l, false, *f)?, ity(t)?)),
+            [PlaceElem::Deref, PlaceElem::Field(f, t)]
+                if matches!(body.locals[l].ty, GTy::Ref(..)) =>
+            {
+                Some((field_var(l, true, *f)?, ity(t)?))
+            }
+            _ => None,
+        }
+    }
+
+    /// Kiểm kê GĐ1: biến trường cần khai báo — mọi chỗ trường nguyên ĐƯỢC ĐỌC trong thân, trường của đích một `Aggregate` (struct/tuple dựng
+    /// tại chỗ), và trường tham số mà `⊳`/`⊲` của CHÍNH hàm này nhắc tới (giả thiết lúc vào).
+    fn collect_fields(
+        body: &Body,
+        info: &ProgInfo,
+        aliased: &[bool],
+    ) -> (BTreeMap<VarId, Ty>, BTreeMap<usize, Vec<VarId>>) {
+        let mut out: BTreeMap<VarId, Ty> = BTreeMap::new();
+        // biến tạm nhận `CheckedBinaryOp` (`(kết quả, tràn)`): trường đã có định nghĩa `Chk` riêng; KHÔNG cấp biến trường (đo 2026-12-01:
+        // cấp thêm làm `std::end_after_last_non_ws` mất chứng minh biến thể — E0702 — vì định nghĩa `Chk` bị bỏ ở điểm hợp còn biến trường thì không)
+        let mut checked: BTreeSet<usize> = BTreeSet::new();
+        for bb in &body.blocks {
+            for st in &bb.statements {
+                if let StatementKind::Assign(dst, Rvalue::CheckedBinaryOp(..)) = &st.kind {
+                    checked.insert(dst.local.index());
+                }
+            }
+        }
+        let visit = |o: &Operand, out: &mut BTreeMap<VarId, Ty>| {
+            if let Operand::Copy(p) | Operand::Move(p) = o
+                && !checked.contains(&p.local.index())
+                && let Some((v, t)) = Self::place_field(body, aliased, p)
+            {
+                out.insert(v, t);
+            }
+        };
+        for bb in &body.blocks {
+            for st in &bb.statements {
+                let StatementKind::Assign(dst, rv) = &st.kind else {
+                    continue;
+                };
+                match rv {
+                    Rvalue::Use(o)
+                    | Rvalue::Repeat(o, _)
+                    | Rvalue::Cast(o, _)
+                    | Rvalue::CastFits(o, _)
+                    | Rvalue::UnaryOp(_, o) => visit(o, &mut out),
+                    Rvalue::BinaryOp(_, a, b) | Rvalue::CheckedBinaryOp(_, a, b) => {
+                        visit(a, &mut out);
+                        visit(b, &mut out);
+                    }
+                    Rvalue::Aggregate(kind, ops) => {
+                        for o in ops {
+                            visit(o, &mut out);
+                        }
+                        let l = dst.local.index();
+                        let whole = dst.projection.is_empty()
+                            && !aliased.get(l).copied().unwrap_or(true)
+                            && matches!(
+                                kind,
+                                gt_mir::AggregateKind::Tuple | gt_mir::AggregateKind::Adt(_, 0, _)
+                            );
+                        if whole {
+                            for (i, o) in ops.iter().enumerate() {
+                                let ty = match o {
+                                    Operand::Const(Const::Int { ty, .. }) => Some(GTy::Int(*ty)),
+                                    Operand::Const(_) => None,
+                                    Operand::Copy(p) | Operand::Move(p) => {
+                                        gt_mir::types::place_ty(body, p)
+                                    }
+                                };
+                                if let (Some(t), Ok(f)) = (ty.as_ref().and_then(ity), u32::try_from(i))
+                                    && let Some(v) = field_var(l, false, f)
+                                {
+                                    out.insert(v, t);
+                                }
+                            }
+                        }
+                    }
+                    Rvalue::Ref(..) | Rvalue::Len(_) | Rvalue::Discriminant(_) => {}
+                }
+            }
+            if let Some(t) = &bb.terminator {
+                match &t.kind {
+                    TerminatorKind::Call { args, .. } => {
+                        for o in args {
+                            visit(o, &mut out);
+                        }
+                    }
+                    TerminatorKind::SwitchInt { discr, .. } => visit(discr, &mut out),
+                    TerminatorKind::Assert { cond, .. } => visit(cond, &mut out),
+                    _ => {}
+                }
+            }
+        }
+        if body.kind == gt_mir::BodyKind::Fn {
+            let own = info
+                .pre
+                .get(&body.node)
+                .into_iter()
+                .chain(info.post.get(&body.node))
+                .flatten();
+            for cp in own {
+                for (v, t) in &cp.field_tys {
+                    if let Some((l, _, _)) = field_of(*v)
+                        && (1..=body.arg_count).contains(&l)
+                        && !aliased.get(l).copied().unwrap_or(true)
+                    {
+                        out.insert(*v, *t);
+                    }
+                }
+            }
+        }
+        let mut by: BTreeMap<usize, Vec<VarId>> = BTreeMap::new();
+        for v in out.keys() {
+            if let Some((l, _, _)) = field_of(*v) {
+                by.entry(l).or_default().push(*v);
+            }
+        }
+        (out, by)
+    }
+
+    /// QUÊN mọi biến trường của `l` (local vừa bị ghi, toàn bộ hoặc qua phép chiếu) và mọi định nghĩa/sự kiện nhắc tới chúng.
+    fn forget_fields(&self, st: &mut AState, l: usize) {
+        if let Some(vs) = self.fvars_of.get(&l) {
+            for v in vs {
+                st.env.forget(*v);
+            }
+            self.purge(st, l);
         }
     }
 
@@ -581,6 +759,14 @@ impl<'a> Ctx<'a> {
     }
 
     fn var_name(&self, v: VarId) -> String {
+        if let Some((l, d, f)) = field_of(v) {
+            let base = Self::lname(self.body, l.min(self.nl.saturating_sub(1)));
+            return if d {
+                format!("(*{base}).{f}")
+            } else {
+                format!("{base}.{f}")
+            };
+        }
         if v < LEN_BASE {
             Self::lname(self.body, v as usize)
         } else if v < BOOL_BASE {
@@ -600,6 +786,9 @@ impl<'a> Ctx<'a> {
 
     /// local mà một biến (hoặc nguyên tử độ dài) phụ thuộc, để đóng dấu phiên bản.
     fn stamp_local(&self, v: VarId) -> Option<usize> {
+        if let Some((l, _, _)) = field_of(v) {
+            return Some(l);
+        }
         if v < LEN_BASE {
             Some(v as usize)
         } else if v < BOOL_BASE {
@@ -685,6 +874,9 @@ impl<'a> Ctx<'a> {
         for a in self.slice_atom.values() {
             env.declare(*a, Ty::new(64, false));
         }
+        for (v, t) in &self.fvars {
+            env.declare(*v, *t);
+        }
         for (v, g) in self.ghosts.values().flatten() {
             let ty = if *v >= LEN_BASE {
                 Some(Ty::new(64, false))
@@ -748,11 +940,17 @@ impl<'a> Ctx<'a> {
                         }
                         Some(Term::Var(l as VarId))
                     }
-                    [PlaceElem::Field(0, _)] => match st.defs.get(&l) {
-                        Some(Def::Chk { res, .. }) => Some(res.clone()),
-                        _ => None,
-                    },
-                    _ => None,
+                    [PlaceElem::Field(0, _)] if matches!(st.defs.get(&l), Some(Def::Chk { .. })) => {
+                        match st.defs.get(&l) {
+                            Some(Def::Chk { res, .. }) => Some(res.clone()),
+                            _ => None,
+                        }
+                    }
+                    // Kiểm kê GĐ1: trường nguyên của local không bị mượn `&!` (biến trường; bị quên ở mọi lần ghi vào local)
+                    _ => {
+                        let (v, _) = Self::place_field(self.body, &self.aliased, p)?;
+                        self.fvars.contains_key(&v).then_some(Term::Var(v))
+                    }
                 }
             }
         }
@@ -874,6 +1072,7 @@ impl<'a> Ctx<'a> {
     // ------------------------------------------------------------------ gán
 
     fn forget_local(&self, st: &mut AState, l: usize, _loc: u32) {
+        self.forget_fields(st, l);
         self.purge(st, l);
         st.defs.remove(&l);
         if self.itys[l].is_some() {
@@ -903,6 +1102,29 @@ impl<'a> Ctx<'a> {
         }
         let dty = self.itys[dst];
         let is_bool = matches!(self.body.locals[dst].ty, GTy::Bool);
+        // Kiểm kê GĐ1: dựng struct/tuple tại chỗ ⇒ biến trường của `dst` = toán hạng tương ứng (tính TRƯỚC khi quên trường cũ của `dst`)
+        let agg: Vec<(VarId, Term)> = match rv {
+            Rvalue::Aggregate(
+                gt_mir::AggregateKind::Tuple | gt_mir::AggregateKind::Adt(_, 0, _),
+                ops,
+            ) => ops
+                .iter()
+                .enumerate()
+                .filter_map(|(i, o)| {
+                    let v = field_var(dst, false, u32::try_from(i).ok()?)?;
+                    if !self.fvars.contains_key(&v) {
+                        return None;
+                    }
+                    let t = self.term_of(st, o)?;
+                    let mut vs = Vec::new();
+                    t.vars(&mut vs);
+                    vs.iter()
+                        .all(|x| self.stamp_local(*x) != Some(dst))
+                        .then_some((v, t))
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
         let tuple_int = match &self.body.locals[dst].ty {
             GTy::Tuple(ts) if ts.len() == 2 => ity(&ts[0]).filter(|_| matches!(ts[1], GTy::Bool)),
             _ => None,
@@ -1088,6 +1310,10 @@ impl<'a> Ctx<'a> {
                 }
             }
         }
+        self.forget_fields(st, dst);
+        for (v, t) in &agg {
+            st.env.assign(*v, t);
+        }
         self.purge(st, dst);
         st.defs.remove(&dst);
         st.env.forget_atom(self.bool_atom(dst));
@@ -1118,14 +1344,35 @@ impl<'a> Ctx<'a> {
             StatementKind::Assign(p, rv) => {
                 if p.projection.is_empty() {
                     self.assign_local(st, p.local.index(), rv, loc);
+                } else {
+                    // ghi qua trường/deref: các local nguyên được theo dõi KHÔNG bị mượn `&!` nên không bị ảnh hưởng; biến TRƯỜNG của chính
+                    // local này thì đổi (Kiểm kê GĐ1). Ghi ĐÚNG MỘT trường `l.f ← e` / `(*l).f ← e`: chỉ ô đó đổi (các trường khác là ô nhớ
+                    // rời) ⇒ gán chính xác `e` (tính theo giá trị CŨ, như `x ← x - 1`) hoặc quên riêng biến đó; mọi phép chiếu khác ⇒ quên
+                    // MỌI biến trường của `l`. Định nghĩa/sự kiện nhắc tới trường của `l` luôn bị xoá (`purge`).
+                    let l = p.local.index();
+                    match Self::place_field(self.body, &self.aliased, p) {
+                        Some((v, _)) => {
+                            if self.fvars.contains_key(&v) {
+                                match rv {
+                                    Rvalue::Use(o) => match self.term_of(st, o) {
+                                        Some(t) => st.env.assign(v, &t),
+                                        None => st.env.forget(v),
+                                    },
+                                    _ => st.env.forget(v),
+                                }
+                            }
+                            self.purge(st, l);
+                        }
+                        _ => self.forget_fields(st, l),
+                    }
                 }
-                // ghi qua trường/deref: các local được theo dõi KHÔNG bị mượn `&!` nên không bị ảnh hưởng
             }
             StatementKind::StorageLive(l) | StatementKind::StorageDead(l) => {
                 self.forget_local(st, l.index(), loc)
             }
-            // Wipe: ghi 0 vào chỗ đã chết (ADR-P2-03) — không mang sự kiện nào M7 dùng
-            StatementKind::FakeRead(..) | StatementKind::Wipe(_) | StatementKind::Nop => {}
+            // Wipe: ghi 0 vào chỗ đã chết (ADR-P2-03) — không mang sự kiện nào M7 dùng; biến trường của chỗ đó bị quên (phòng thủ)
+            StatementKind::Wipe(p) => self.forget_fields(st, p.local.index()),
+            StatementKind::FakeRead(..) | StatementKind::Nop => {}
         }
     }
 
@@ -1368,6 +1615,45 @@ impl<'a> Ctx<'a> {
         (ints, props, keys)
     }
 
+    /// Kiểm kê GĐ1: ánh xạ biến TRƯỜNG tham số của hợp đồng `⊳` ← biến trường của đối số tại điểm gọi (giá trị lúc gọi = giá trị lúc vào của
+    /// hàm được gọi). Chỉ khi đối số là local trần: `l` (tham số theo giá trị ⇒ `l.f`; tham số tham chiếu ⇒ `(*l).f`) hoặc biến tạm `&x`
+    /// (`RefOf`, tham số tham chiếu ⇒ `x.f`), và biến trường phía gọi ĐANG được theo dõi. KHÔNG dùng cho `⊲`: thân hàm được gọi có thể đã ghi
+    /// vào trường của tham số theo giá trị (bản sao của nó) trước khi `⊲` được kiểm. Thiếu ánh xạ ⇒ thế thất bại ⇒ không biểu diễn được.
+    fn field_maps<'p>(
+        &self,
+        st: &AState,
+        args: &[Operand],
+        props: impl Iterator<Item = &'p Prop>,
+        ints: &mut BTreeMap<VarId, Term>,
+    ) {
+        let mut vs = Vec::new();
+        for p in props {
+            p.vars(&mut vs, &mut Vec::new());
+        }
+        for v in vs {
+            let Some((i, d, f)) = field_of(v) else {
+                continue;
+            };
+            let Some(Operand::Copy(p) | Operand::Move(p)) = i.checked_sub(1).and_then(|k| args.get(k))
+            else {
+                continue;
+            };
+            if !p.projection.is_empty() {
+                continue;
+            }
+            let l = p.local.index();
+            let mine = match (d, st.defs.get(&l)) {
+                (true, Some(Def::RefOf(x))) => field_var(*x, false, f),
+                _ => field_var(l, d, f),
+            };
+            if let Some(m) = mine
+                && self.fvars.contains_key(&m)
+            {
+                ints.insert(v, Term::Var(m));
+            }
+        }
+    }
+
     /// `⊳` tại một lời gọi trực tiếp: nghĩa vụ `Pre` cho từng hợp đồng; sau điểm gọi `⊳` đúng (sai thì đã abort).
     #[allow(clippy::too_many_arguments)]
     fn pres_common(
@@ -1384,7 +1670,8 @@ impl<'a> Ctx<'a> {
         let Some(cps) = self.info.pre.get(&node) else {
             return;
         };
-        let (ints, props, keys) = self.arg_maps(st, args);
+        let (mut ints, props, keys) = self.arg_maps(st, args);
+        self.field_maps(st, args, cps.iter().filter_map(|c| c.prop.as_ref()), &mut ints);
         for (idx, cp) in cps.iter().enumerate() {
             let goal = cp
                 .prop
@@ -1878,6 +2165,10 @@ impl<'a> Ctx<'a> {
                     }
                 }
                 if let Some(t) = target {
+                    if !dest.projection.is_empty() {
+                        // đích là một phần của local (`l.f = g()`): biến trường của `l` đổi (Kiểm kê GĐ1)
+                        self.forget_fields(&mut s, dest.local.index());
+                    }
                     if dest.projection.is_empty() {
                         let d = dest.local.index();
                         self.forget_local(&mut s, d, loc);
@@ -2182,17 +2473,15 @@ pub fn analyze_body(body: &Body, info: &ProgInfo, prover: &mut dyn Prover) -> Bo
             }
         }
     };
-    let pre = states.clone();
-    narrow(&cx, &mut states);
-    if check_post_fixpoint(&cx, &states, false).is_err() {
-        // narrowing không đơn điệu trên siêu dữ liệu: bỏ nó, dùng điểm cố định thuần widening (vẫn phải qua kiểm)
-        states = pre;
-        rep.narrowing_rejected = true;
-    }
-    // FB-C40 (Gemini G-06): điểm cố định thuần widening phải thoả CẢ `facts`/`defs`
-    if let Err(e) = check_post_fixpoint(&cx, &states, rep.narrowing_rejected) {
-        rep.ice = Some(e);
-        return rep;
+    match settle(&cx, states) {
+        Ok((s, rejected)) => {
+            states = s;
+            rep.narrowing_rejected = rejected;
+        }
+        Err(e) => {
+            rep.ice = Some(e);
+            return rep;
+        }
     }
     // đầu vòng nào có cạnh lùi KHẢ THI (cùng tiêu chí với việc sinh nghĩa vụ biến thể ở `edges`)?
     let mut live_back: BTreeSet<u32> = BTreeSet::new();
@@ -2305,10 +2594,80 @@ fn fixpoint(cx: &Ctx<'_>, steps: &mut u64) -> Option<Vec<Option<AState>>> {
     }
 }
 
-/// Hai lượt narrowing: thay trạng thái bằng giá trị tính lại từ các cạnh vào nếu mạnh hơn (⊑).
-fn narrow(cx: &Ctx<'_>, states: &mut [Option<AState>]) {
+/// Chốt trạng thái cuối từ điểm cố định widening `pre` (FB-G2-03, Gemini G2-03 — hàng rào độc lập cho MỌI đường, không chỉ khi narrowing bị bác):
+/// 1. `pre` phải là hậu-điểm-cố-định CHẶT (`env`, `facts`, `defs`) — nếu không: ICE (không bao giờ nạp kernel giả thiết không được mọi cạnh vào bảo đảm);
+/// 2. mỗi lượt narrowing `S(k-1) → S(k)` phải là bước GIẢM hợp lệ (`check_descending`): `S(k)[b]` hoặc giữ nguyên `S(k-1)[b]`, hoặc được mọi cạnh vào
+///    tính từ `S(k-1)` bảo đảm (`env ⊑`, `facts ⊆`, `defs ⊆`). Đúng đắn theo quy nạp: `S(k-1)` đúng ⇒ ảnh của nó qua hàm chuyển (đúng) cũng đúng;
+/// 3. như trước, trạng thái narrowing còn phải là hậu-điểm-cố-định trên `env`. Hỏng 2 hoặc 3 ⇒ dùng `pre` (đã qua 1).
+fn settle(cx: &Ctx<'_>, pre: Vec<Option<AState>>) -> Result<(Vec<Option<AState>>, bool), String> {
+    check_post_fixpoint(cx, &pre, true)?;
+    let mut states = pre.clone();
+    let mut ok = true;
+    for _ in 0..NARROW_PASSES {
+        let prev = states.clone();
+        narrow_pass(cx, &mut states);
+        if check_descending(cx, &prev, &states).is_err() {
+            ok = false;
+            break;
+        }
+    }
+    if ok && check_post_fixpoint(cx, &states, false).is_ok() {
+        Ok((states, false))
+    } else {
+        Ok((pre, true))
+    }
+}
+
+const NARROW_PASSES: usize = 2;
+
+/// Kiểm một lượt narrowing độc lập với `narrow_pass`: khối vào giữ nguyên; khối không tới được giữ không tới được; khối đổi trạng thái phải được
+/// MỌI cạnh vào sống (tính từ `prev`) bảo đảm cả `env` lẫn `facts`/`defs`.
+fn check_descending(
+    cx: &Ctx<'_>,
+    prev: &[Option<AState>],
+    next: &[Option<AState>],
+) -> Result<(), String> {
     let n = cx.body.blocks.len();
-    for _ in 0..2 {
+    let mut incoming: Vec<Vec<AState>> = vec![Vec::new(); n];
+    for b in &cx.rpo {
+        let bb = b.index();
+        let Some(s) = &prev[bb] else { continue };
+        for (tgt, out) in cx.block_out(s, bb, None) {
+            if !out.env.is_dead() {
+                incoming[tgt.index()].push(out);
+            }
+        }
+    }
+    for bb in 0..n {
+        match (&prev[bb], &next[bb]) {
+            (_, None) | (None, Some(_)) if prev[bb] != next[bb] => {
+                return Err(format!("narrowing đổi khả năng tới được của bb{bb}"));
+            }
+            (Some(p), Some(t)) if p != t => {
+                if bb == 0 {
+                    return Err("narrowing đổi trạng thái khối vào".into());
+                }
+                for out in &incoming[bb] {
+                    if !(out.env.leq(&t.env)
+                        && t.facts.iter().all(|f| out.facts.contains(f))
+                        && t.defs.iter().all(|(k, d)| out.defs.get(k) == Some(d)))
+                    {
+                        return Err(format!(
+                            "narrowing tại bb{bb} không được một cạnh vào bảo đảm"
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Một lượt narrowing: thay trạng thái bằng giá trị tính lại từ các cạnh vào nếu mạnh hơn (⊑).
+fn narrow_pass(cx: &Ctx<'_>, states: &mut [Option<AState>]) {
+    let n = cx.body.blocks.len();
+    {
         let mut incoming: Vec<Option<AState>> = vec![None; n];
         incoming[0] = Some(cx.init());
         for b in &cx.rpo {
@@ -2351,8 +2710,8 @@ fn check_post_fixpoint(
             match &states[tgt.index()] {
                 // FB-C40 (Gemini G-06): `facts`/`defs` của đích phải được MỌI đường tới bảo đảm (hợp = giao) — nếu không, kernel nhận một giả thiết
                 // mà một cạnh vào không chứng minh. Kiểm độc lập với `join`/`widen`/`narrow`.
-                // `strict_meta` chỉ đặt cho điểm cố định của WIDENING (đúng ý nghĩa hậu-điểm-cố-định); trạng thái đã narrowing có `facts` là GIAO các `out` của
-                // trạng thái cũ (đúng, nhưng không cần là điểm cố định của `facts`) ⇒ chỉ kiểm `env` như trước (siết cả hai làm mất độ chính xác ở std).
+                // `strict_meta` chỉ đặt cho điểm cố định của WIDENING (`settle` kiểm nó LUÔN LUÔN); trạng thái đã narrowing có `facts` là GIAO các `out` của
+                // trạng thái cũ (đúng, nhưng không cần là điểm cố định của `facts`) ⇒ ở đây chỉ kiểm `env`; `facts`/`defs` của nó do `check_descending` kiểm.
                 Some(t)
                     if out.env.leq(&t.env)
                         && (!strict_meta
@@ -2446,7 +2805,9 @@ fn canon_term(t: &Term, argc: u32) -> Option<Term> {
     Some(match t {
         Term::Int(_) => t.clone(),
         Term::Var(v) => {
-            let ok = (1..=argc).contains(v) || (v > &LEN_BASE && *v <= LEN_BASE + argc);
+            let ok = (1..=argc).contains(v)
+                || (v > &LEN_BASE && *v <= LEN_BASE + argc)
+                || field_of(*v).is_some_and(|(l, _, _)| (1..=argc as usize).contains(&l));
             if !ok {
                 return None;
             }
@@ -2498,6 +2859,15 @@ fn canon_prop(
 /// Trích mệnh đề "hợp đồng đánh giá xong (không abort) và trả `true`" từ thân hợp đồng (không vòng lặp, ≤ 512 đường).
 /// `None` nếu không biểu diễn được. Mệnh đề chỉ nhắc `Var(1..=n)`, `Var(LEN_BASE+1..)` và nguyên tử riêng.
 pub fn extract_contract(body: &Body, info: &ProgInfo, counter: &mut u32) -> Option<Prop> {
+    extract_contract_fields(body, info, counter).map(|(p, _)| p)
+}
+
+/// Như `extract_contract`, kèm kiểu nguyên của các biến TRƯỜNG tham số mà mệnh đề nhắc tới (Kiểm kê GĐ1).
+pub fn extract_contract_fields(
+    body: &Body,
+    info: &ProgInfo,
+    counter: &mut u32,
+) -> Option<(Prop, Vec<(VarId, Ty)>)> {
     let mut cx = Ctx::new(body, info, false);
     cx.record_pc = true;
     let init = cx.init();
@@ -2514,7 +2884,19 @@ pub fn extract_contract(body: &Body, info: &ProgInfo, counter: &mut u32) -> Opti
         _ => Prop::Or(paths),
     };
     let mut map = BTreeMap::new();
-    canon_prop(&p, body.arg_count as u32, &mut map, counter)
+    let p = canon_prop(&p, body.arg_count as u32, &mut map, counter)?;
+    let mut vs = Vec::new();
+    p.vars(&mut vs, &mut Vec::new());
+    vs.sort_unstable();
+    vs.dedup();
+    let mut ftys = Vec::new();
+    for v in vs {
+        if field_of(v).is_some() {
+            // biến trường trong mệnh đề luôn đến từ `term_of` của thân này ⇒ đã khai báo; thiếu ⇒ không biểu diễn được (fail-closed)
+            ftys.push((v, *cx.fvars.get(&v)?));
+        }
+    }
+    Some((p, ftys))
 }
 
 /// Truy vấn miền (M8, ADR-025 §7): khoảng của một biểu thức tại một điểm MIR, dùng cùng điểm cố định (khoảng + zone) mà M7 dùng để xoá
@@ -2531,15 +2913,8 @@ impl<'a> DomainQuery<'a> {
     pub fn new(body: &'a Body, info: &'a ProgInfo) -> Option<DomainQuery<'a>> {
         let cx = Ctx::new(body, info, true);
         let mut steps = 0u64;
-        let mut states = fixpoint(&cx, &mut steps)?;
-        let pre = states.clone();
-        narrow(&cx, &mut states);
-        let mut rejected = false;
-        if check_post_fixpoint(&cx, &states, false).is_err() {
-            states = pre;
-            rejected = true;
-        }
-        check_post_fixpoint(&cx, &states, rejected).ok()?;
+        let states = fixpoint(&cx, &mut steps)?;
+        let (states, _) = settle(&cx, states).ok()?;
         Some(DomainQuery { cx, states })
     }
 

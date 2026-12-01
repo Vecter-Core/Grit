@@ -431,7 +431,13 @@ impl<'e, 'a> Checker<'e, 'a> {
                 )
             });
             let silent = open_end && bt.is_unit() && !rt.is_unit();
-            if !silent {
+            // đuôi thân hàm là một ĐIỂM ÉP KIỂU như `⏎ e` (Kiểm kê GĐ1): `&[T; N]` → `&[T]` ghi trên nút đuôi; M5 `expr_into` hạ phép ép
+            let unsized_tail = !silent
+                && body
+                    .tail
+                    .as_ref()
+                    .is_some_and(|t| c.try_unsize(&bt, &rt, t.id));
+            if !silent && !unsized_tail {
                 let end = body.tail.as_ref().map_or(body.span.end, |t| t.span.end);
                 let sp = body.tail.as_ref().map_or(body.span, |t| t.span);
                 c.coerce(&bt, &rt, body.id, sp, end);

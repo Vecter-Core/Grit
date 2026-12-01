@@ -1,0 +1,3 @@
+// expect: fail E0404
+// note: ép unsize ở đuôi giữ nguyên region: lát trả về không được sống lâu hơn tham số mảng mà nó mượn
+ƒ bad<'a, 'b>(a: &'a [u8; 3]) → &'b [u8] ! ∅ { a }

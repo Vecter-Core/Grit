@@ -47,9 +47,14 @@ fn a_capability_may_be_threaded_through_signatures_only() {
     ok("ƒ f(p: (Cap<Fs>, u8)) → u8 ! ∅ { p.1 }");
     ok("ƒ f(o: Option<Cap<Fs>>) → u8 ! ∅ { 1 }");
     ok("ƒ f(a: [Cap<Fs>; 1]) → u8 ! ∅ { 1 }");
-    // chia nhỏ từ capability đang giữ: hợp lệ, kể cả khi trả về Cap
-    ok("ƒ f(fs: &Cap<Fs>) → Cap<Fs> ! {io} { fs.sub(\"d\") }");
-    ok("ƒ f(fs: &Cap<Fs>) → Cap<Fs> ! {io} { fs.sub(\"d\").sub(\"e\") }");
+    // trả lại capability đang giữ (chuyển sở hữu) là hợp lệ, không phải nguồn gốc. `Cap<Fs>::sub` đã GỠ khỏi prelude (Kiểm kê GĐ1
+    // 2026-11-30: khai mà không hạ được; chia nhỏ thật cần Cap<Fs> có trạng thái — Giai đoạn 2) ⇒ E0309
+    ok("ƒ f(fs: Cap<Fs>) → Cap<Fs> ! {io} { fs }");
+    err(
+        "ƒ f(fs: &Cap<Fs>) → Cap<Fs> ! {io} { fs.sub(\"d\") }",
+        "E0309",
+        1,
+    );
     // hàm generic chuyển tiếp: tham số T = Cap<Fs> nên không phải nguồn gốc
     ok("ƒ pass<T>(x: T) → T ! ∅ { x } ƒ f(fs: Cap<Fs>) → Cap<Fs> ! ∅ { pass(fs) }");
 }
@@ -130,8 +135,13 @@ fn every_diagnostic_site_is_reported_not_just_the_first() {
 
 #[test]
 fn other_capability_kinds_have_their_own_operations() {
-    ok("ƒ f(c: &Cap<Net>) → usize ! {io} { c.connect(\"h\").len() }");
-    ok("ƒ f(c: &Cap<Env>) → usize ! {io} { c.var(\"HOME\") }");
+    // `Cap<Net>::connect` đã GỠ (Kiểm kê GĐ1 2026-11-30: Giai đoạn 2) ⇒ E0309; `Cap<Env>::var` trả `Option<&'static str>`
+    err(
+        "ƒ f(c: &Cap<Net>) → bool ! {io} { c.connect(\"h\") }",
+        "E0309",
+        1,
+    );
+    ok("ƒ f(c: &Cap<Env>) → Option<&'static str> ! {io} { c.var(\"HOME\") }");
     ok("ƒ f(c: &Cap<Clock>) → u64 ! {io} { c.now() }");
     ok("ƒ f(c: &Cap<Alloc>) → Arena ! {mem} { c.arena() }");
     // một capability không dùng được thao tác của loại khác (kiểu, không phải E0310)

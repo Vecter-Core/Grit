@@ -390,16 +390,16 @@ Bộ giải biết các bất đẳng thức của phép chia và phép dư (GÓ
 ƒ main() → u64 ! ∅ { gcd(48, 18) }
 ```
 
-Nhưng compiler vẫn **sound nhưng không complete**: nó có thể từ chối chương trình đúng. Vòng nhân đôi dừng (`x` tăng gấp đôi nên `n - x` giảm), nhưng quan hệ `x * 2 > x` là phi tuyến, bộ giải khoảng + zone không thấy, nên `↓ n - x` bị từ chối:
+Từ 2026-11-30 (Kiểm kê GĐ1) bộ giải cũng biết `x ← k·x + c` với `k ≥ 2` (vòng nhân đôi `x ← x * 2` từ `x ≥ 1` được chấp nhận). Nhưng compiler vẫn **sound nhưng không complete**: nó có thể từ chối chương trình đúng. Vòng bình phương dừng (`x ≥ 2` nên `x * x > x`), nhưng `x * x` là tích HAI biến — phi tuyến, bộ giải khoảng + zone không thấy, nên `↓ n - x` bị từ chối:
 
 ```grit fail=E0702
-ƒ pow2_at_least(n: u64) → u64 ! ∅ {
-  μx ≔ 1u64;
-  ⟳ x < n ↓ n - x { x ← x * 2; }
+ƒ square_up(n: u64) → u64 ! ∅ {
+  μx ≔ 2u64;
+  ⟳ x < n ↓ n - x { x ← x * x; }
   x
 }
 
-ƒ main() → u64 ! ∅ { pow2_at_least(100) }
+ƒ main() → u64 ! ∅ { square_up(100) }
 ```
 
 ```text
@@ -1372,19 +1372,26 @@ iv|9
 
 Tiến trình dựng từ khối trên thoát với mã `3`. Dưới `gritc run`, mã đó hiện thành `103` (`100 + 3`) để không lẫn với mã ĐỎ của `gritc`.
 
-**5. `==` chỉ cho số, `bool`, `char` và `&str`.** Không có `==` cho `Option`, tuple, struct (E0301); số thực cấm hẳn (E0303, vì NaN). So sánh kiểu ghép bằng `⌥`, số thực bằng ngưỡng sai số.
+**5. `==` so số, `bool`, `char`, `&str` và — theo cấu trúc (2026-11-30) — tuple, `Option`, `Result`, struct/enum có `⊐ Eq for X { }`.** Struct/enum không khai `Eq`, `&T`, lát: E0301; số thực cấm hẳn (E0303, vì NaN), kể cả bên trong tuple.
 
 ```grit fail=E0301
+▢ P { x: i32 }
 ƒ main() → bool ! ∅ {
-  a ≔ Some(1);
-  b ≔ Some(1);
+  a ≔ P { x: 1 };
+  b ≔ P { x: 1 };
   a == b
 }
 ```
 
-**6. `Option::unwrap` và `is_some` không chạy được.** Chúng là khai báo trong prelude (kèm `⊳ self.is_some()`) chưa có thân để sinh mã. Khối sau qua `check` nhưng `gritc run` báo "backend llvm chưa hỗ trợ: hàm không có thân MIR" (thoát 3). Dùng `⌥`, hoặc `unwrap_or`/`is_none` của `std`.
-
 ```grit
+▢ P { x: i32 }
+⊐ Eq for P { }
+ƒ main() → bool ! ∅ { P { x: 1 } == P { x: 1 } ∧ Some(1) ≠ None ∧ (1, true) == (1, true) }
+```
+
+**6. `Option::unwrap` cần chứng minh `is_some` tại chỗ gọi.** Hợp đồng `⊳ self.is_some()` không kiểm lúc chạy được (`Option` không Copy) nên phải chứng minh tĩnh (E0902 nếu thiếu); từ 2026-11-30 hai hàm này CHẠY được ở `gritc run`.
+
+```grit value=5
 ƒ main() → i32 ! ∅ {
   o ≔ Some(5);
   ⎇ o.is_some() { o.unwrap() } ⇝ { 0 }

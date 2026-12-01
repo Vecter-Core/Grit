@@ -81,7 +81,7 @@ fn is_atomic(inst: &InstructionValue<'_>) -> bool {
 
 /// Bảng lời gọi runtime hợp lệ: (tên, lớp nghĩa vụ phải mang; `None` = không nhạy cảm). Hợp đồng với `gt-codegen-llvm` và `runtime/gt-rt`
 /// (docs/TCB_INTRINSICS.md). Thêm hàm runtime MỚI = thêm dòng ở đây (nếu quên, Guard từ chối ⇒ fail-closed).
-pub const RUNTIME: [(&str, Option<&str>); 30] = [
+pub const RUNTIME: [(&str, Option<&str>); 32] = [
     ("gritrt_abort", None),
     ("gritrt_exit", None),
     ("gritrt_start", None),
@@ -100,6 +100,9 @@ pub const RUNTIME: [(&str, Option<&str>); 30] = [
     ("gritrt_fs_open", Some("E0310")),
     ("gritrt_stdin_read", Some("E0310")),
     ("gritrt_fs_write", Some("E0310")),
+    // Kiểm kê GĐ1 (2026-11-30, TCB A): `Cap<Env>::var`, `Cap<Clock>::now`
+    ("gritrt_env_var", Some("E0310")),
+    ("gritrt_clock_now", Some("E0310")),
     ("gritrt_utf8_valid", None),
     ("gritrt_bytes_eq", None),
     ("gritrt_arena_new", Some("E0405")),

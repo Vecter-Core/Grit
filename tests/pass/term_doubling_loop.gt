@@ -1,0 +1,13 @@
+// expect: pass
+// note: vòng nhân đôi `x ← x * 2` tới cận (Kiểm kê GĐ1 2026-11-30, M7: `x_mới − x_cũ = x_cũ ≥ 1` dịch quan hệ zone); biến thể tự suy và `↓` tường minh
+ƒ pow2_at_least(n: u64) → u64 ! ∅ ⊳ n < 1000000 {
+  μx ≔ 1u64;
+  ⟳ x < n { x ← x * 2; }
+  x
+}
+ƒ triple(n: u64) → u64 ! ∅ ⊳ n < 1000000 {
+  μx ≔ 2u64;
+  ⟳ x < n ↓ n - x { x ← 3 * x + 1; }
+  x
+}
+ƒ main() → u64 ! ∅ { pow2_at_least(100) + triple(50) }

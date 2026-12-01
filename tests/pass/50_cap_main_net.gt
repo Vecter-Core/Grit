@@ -1,6 +1,7 @@
 // expect: pass
-// note: main nhận Net từ nguồn gốc
-ƒ main() → usize ! {io} {
+// note: main nhận Net từ nguồn gốc (Cap<Net> chưa có thao tác: Giai đoạn 2; chỉ truyền đi được)
+ƒ keep(n: Cap<Net>) → u8 ! ∅ { 0 }
+ƒ main() → u8 ! {io} {
   net ≔ root_net();
-  net.connect("host").len()
+  keep(net)
 }

@@ -136,6 +136,29 @@ impl Zone {
         }
     }
 
+    /// `x_mới = x_cũ + δ` với `δ ∈ [lo, hi]` (`None` = không chặn phía đó; cần `lo ≤ hi`) — Kiểm kê GĐ1 2026-11-30, `x ← k·x + c` (k ≥ 2):
+    /// `x_mới − x_k ≤ m[x][k] + hi`, `x_k − x_mới ≤ m[k][x] − lo`. Giữ bao đóng như `shift_upper` (đường qua `x` cộng `hi − lo ≥ 0`).
+    /// Tràn khi cộng ⇒ bỏ ràng buộc (yếu hơn, vẫn sound).
+    pub fn shift_range(&mut self, x: usize, lo: Option<i128>, hi: Option<i128>) {
+        if self.empty {
+            return;
+        }
+        if let (Some(l), Some(h)) = (lo, hi)
+            && l > h
+        {
+            self.forget(x);
+            return;
+        }
+        let n = self.n;
+        for k in 0..n {
+            if k == x {
+                continue;
+            }
+            self.m[x * n + k] = add(self.m[x * n + k], hi);
+            self.m[k * n + x] = add(self.m[k * n + x], lo.and_then(i128::checked_neg));
+        }
+    }
+
     /// `x := y + c` (x ≠ y): quên `x` rồi thêm hai ràng buộc, đóng bao.
     pub fn assign_copy(&mut self, x: usize, y: usize, c: i128) {
         self.forget(x);

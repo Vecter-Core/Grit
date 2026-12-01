@@ -12,9 +12,9 @@ Tài liệu cho NGƯỜI DÙNG (và AI viết Grit). Chi tiết kỹ thuật, b�
 |---|---|
 | closure, macro, `dyn`, `async`, `unsafe` cho người dùng, `f32`, tham số lifetime lồng | hàm có tên + con trỏ hàm (không bắt biến); tách hàm; `f64`; vùng đời tường minh một cấp |
 | toán tử `?`, phân rã tuple `(a, b) ≔ f()` | `⌥ r { Ok(v) ↦ …, Err(e) ↦ … }`; `t ≔ f(); a ≔ t.0;` (cả bốn capstone viết được không cần chúng) |
-| `Option::unwrap`, `is_some`, `Cap<Fs>::sub` chạy được | `⌥`, `unwrap_or`, `is_none` (std). `check` XANH nhưng backend từ chối (mã 3) |
-| `==` trên tuple/`&T`/Option/struct/lát | so từng trường; `*a == *b`; `cmp(..).is_eq()`; `[u8]::equals` |
-| bộ giải không chứng minh được bước PHI TUYẾN (`x ← x * 2` tiến tới cận); `x / k`, `a % b` thì ĐƯỢC từ GÓI 12 (ADR-C16) | nhiên liệu (`core::fuel_left`) hoặc ngân sách độ sâu |
+| `Cap<Fs>::sub` (chia nhỏ quyền), `Cap<Net>::connect` | đã GỠ khỏi prelude (Kiểm kê GĐ1 2026-11-30) ⇒ `check` ĐỎ E0309. `Option::unwrap/is_some`, `Cap<Env>::var`, `Cap<Clock>::now`, `Host::fs` nay CHẠY ở exe LLVM (và thông dịch với hàm thuần) |
+| `==` trên `&T`/lát/mảng/struct-enum chưa khai `⊐ Eq` (tuple, `Option`, `Result`, ADT có `⊐ Eq` thì ĐƯỢC từ 2026-11-30) | `*a == *b`; thêm `⊐ Eq for X { }`; `[u8]::equals` |
+| bộ giải không chứng minh được bước PHI TUYẾN thật (`x ← x * x`, `i ← i + f(..)`); `x / k`, `a % b` ĐƯỢC từ GÓI 12 (ADR-C16), `x ← k·x + c` (k ≥ 2, như `x ← x * 2`, `w ← w + w`) ĐƯỢC từ 2026-11-30 | nhiên liệu (`core::fuel_left`) hoặc ngân sách độ sâu |
 | mảng `.len()` | `&a[0usize..N]` hoặc truyền `&a` vào hàm nhận `&[T]` (ép unsize có từ GÓI 12) |
 | `u128` trong `⌥` thiếu nhánh `_` | luôn thêm `_` |
 
@@ -29,7 +29,7 @@ Tài liệu cho NGƯỜI DÙNG (và AI viết Grit). Chi tiết kỹ thuật, b�
 - Data race: không có oracle động đầy đủ; chỉ corpus + lặp.
 - `spawn` và `main` đều dùng ngăn xếp 256 MiB (G1.5, FB-C29). Mảng cục bộ/đệ quy vượt cỡ này vẫn có thể bị HĐH giết; 256 MiB được reserve cho mỗi worker nên tạo nhiều luồng có thể cạn tài nguyên. Dùng `Arena`/`Vec` cho vùng lớn.
 - Ghi vào stdout đã đóng (`>&-`) thành công im lặng; tên tệp nguồn `gritrt_*.gt` bị IR Guard từ chối (E1101): đổi tên tệp.
-- `check` xanh nhưng `build/run` đỏ (mã 3) cho vài hàm prelude chưa có lowering (`Host::fs`, `Cap<Fs>::sub`, `Cap<Net>::connect`, `Cap<Env>::var`, `Cap<Clock>::now`) và cho chương trình có hai `main`.
+- `check` xanh nhưng `build/run` đỏ (mã 3) chỉ còn cho hàm FIXTURE của test trong prelude (`mk_buf`, `mk_guard`, `raw_read`; danh sách khoá ở `crates/gt-driver/tests/prelude_lowered.rs`) và cho chương trình có hai `main` (Kiểm kê GĐ1 2026-11-30).
 - Hợp đồng `⊳`/`⊲` ở thành viên trait/impl được gọi qua tham số kiểu (`t.f(x)` với `T: Tr`) bị E0901 (không có điểm gọi cụ thể để kiểm): gọi trên kiểu cụ thể hoặc để thân tự kiểm. Vòng phụ thuộc khởi tạo giữa các `■` (kể cả qua hàm) bị từ chối (mã 3).
 
 ## Công cụ

@@ -1,0 +1,6 @@
+// expect: fail E0902
+// note: local bị mượn `&!` ở đâu đó (hàm được gọi có thể ghi trường) ⇒ M7 KHÔNG theo dõi trường của nó
+▢ Bx { n: i32, m: u8 }
+ƒ need(v: Bx) → i32 ! ∅ ⊳ v.n > 3 { v.n }
+ƒ set(v: &!Bx) ! ∅ { v.n ← 0i32; }
+ƒ f(μw: Bx) → i32 ! ∅ { ⎇ w.n > 5 { set(&!w); need(w) } ⇝ { 0i32 } }

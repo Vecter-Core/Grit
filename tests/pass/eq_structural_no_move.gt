@@ -1,0 +1,3 @@
+// expect: pass
+// note: `==` mượn hai vế, KHÔNG move: Option (không Copy) vẫn dùng được sau phép so
+ƒ f(o: Option<u32>) → u32 ! ∅ { ⎇ o == Some(1u32) { 0 } ⇝ { ⎇ o.is_some() { o.unwrap() } ⇝ { 9 } } }

@@ -1,0 +1,6 @@
+// expect: pass
+// note: đuôi thân hàm là điểm ép kiểu như `⏎ e` (Kiểm kê GĐ1): `&[T; N]` → `&[T]` và `&![T; N]` → `&[T]` (không bao giờ thêm quyền ghi)
+ƒ all<'a>(a: &'a [u8; 3]) → &'a [u8] ! ∅ { a }
+ƒ ro<'a>(a: &!'a [u8; 2]) → &'a [u8] ! ∅ { a }
+ƒ rw<'a>(a: &!'a [u8; 2]) → &!'a [u8] ! ∅ { a }
+ƒ main() → usize ! ∅ { x ≔ [1u8, 2u8, 3u8]; μy ≔ [4u8, 5u8]; n ≔ all(&x).len(); w ≔ rw(&!y); w[0] ← 9u8; n + ro(&!y).len() + (y[0] as usize) }

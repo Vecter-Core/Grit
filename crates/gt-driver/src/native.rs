@@ -212,7 +212,8 @@ pub fn build_exe_profile(
     opt: Opt,
 ) -> Result<BuildInfo, NativeError> {
     check_llvm_dll()?;
-    let rt = rt_lib()?;
+    // thiếu runtime ⇒ báo TRƯỚC khi biên dịch (như trước khi tách `link_object`)
+    rt_lib()?;
     crate::runner::apply_types_fault_from_env();
     let allowed = gt_codegen_llvm::expected_instances(&art.types, &art.obl.bodies);
     // sự kiện của IR TRƯỚC tối ưu (do Guard-pre chụp) cho Guard-post, và băm hai IR
@@ -255,10 +256,22 @@ pub fn build_exe_profile(
     if let Some(p) = std::env::var_os("GRITC_DUMP_IR") {
         let _ = std::fs::write(p, &compiled.ir);
     }
+    link_object(&compiled.object, out)?;
+    let (pre, post) = hashes.into_inner();
+    Ok(BuildInfo {
+        ir_pre_sha256: pre,
+        ir_post_sha256: post,
+    })
+}
+
+/// Liên kết một object x86_64 với runtime `gt-rt` thành exe `out` (bước liên kết của [`build_exe_profile`], tách ra để đường hạ thứ hai
+/// GLIR→LLVM — chỉ có trong test, ADR-P2-02 điều kiện (i) — liên kết ĐÚNG như đường hiện có). Lỗi ⇒ không có `out`.
+pub fn link_object(object: &[u8], out: &Path) -> Result<(), NativeError> {
+    let rt = rt_lib()?;
     let mut obj = out.as_os_str().to_owned();
     obj.push(".obj");
     let obj = PathBuf::from(obj);
-    std::fs::write(&obj, &compiled.object)
+    std::fs::write(&obj, object)
         .map_err(|e| NativeError::Link(format!("không ghi được {}: {e}", obj.display())))?;
     let mut cmd = linker()?;
     // /Brepro: bỏ dấu thời gian khỏi PE ⇒ cùng nguồn cho cùng nhị phân (tái lập, M11); không sinh PDB nên không rò đường dẫn
@@ -297,13 +310,7 @@ pub fn build_exe_profile(
     }
     let _ = std::fs::remove_file(&obj);
     match r {
-        Ok(o) if o.status.success() && out.is_file() => {
-            let (pre, post) = hashes.into_inner();
-            Ok(BuildInfo {
-                ir_pre_sha256: pre,
-                ir_post_sha256: post,
-            })
-        }
+        Ok(o) if o.status.success() && out.is_file() => Ok(()),
         Ok(o) => {
             let _ = std::fs::remove_file(out);
             Err(NativeError::Link(format!(

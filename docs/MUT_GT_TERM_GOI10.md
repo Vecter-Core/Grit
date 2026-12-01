@@ -42,3 +42,7 @@ Bộ test dùng: `cargo test -p gt-term --test spawn_recursion --test instance_g
 | `crates/gt-term/src/lib.rs:686` | false → true | chặt thêm |  |
 
 **Tóm tắt:** chặt-thêm (fail-closed, không âm tính giả): 451, 554, 615 ×2, 675, 686. Tương đương/dư thừa có đo: 318, 323 ×3, 361, 385, 507, 433 (chỉ khi chốt kiểm thử bật). Nhánh chết/phòng thủ 0 lần: 340, 372, 426 ×2, 431, 443, 445, 495, 559, 576, 671, 683. **Chưa có con nào theo hướng chấp-nhận-thêm mà có chương trình thật làm gt-term chấp nhận chương trình không dừng**, nhưng 559, 576, 671, 683 (và các nhánh chết) KHÔNG có test, chỉ có đo 0 lần: ghi `docs/KNOWN_LIMITATIONS.md` ("false negative tiềm ẩn").
+
+## Kiểm kê GĐ1 (2026-12-01): `has_back_edge` khối thiếu terminator
+- Test `crates/gt-term/tests/mutants_gd1.rs` nhắm giết (CHƯA kiểm bằng mut.py) đột biến chấp-nhận-thêm ở `dyn_fn_arg`/`takes_fn_param` (đối số trỏ local ngoài bảng, callee không chữ ký ⇒ đồ thị bảo thủ).
+- Đột biến `None => return true → false` trong `has_back_edge`: CHÈN LỖI (bỏ terminator đầu vòng hoặc khối kế) cho thấy lớp M7 sau đó (`no_back_edge_heads`) vẫn chấp nhận MIR cụt, nên đột biến TƯƠNG ĐƯƠNG quan sát được; MIR thiếu terminator không sinh ra từ trình dựng M5. Nguồn: `tay`. CHƯA chạy lượt `tools/mut.py` trên gt-term sau thay đổi này.
