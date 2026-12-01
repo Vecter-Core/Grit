@@ -1604,3 +1604,71 @@ fn glir_interpreter_agrees_with_the_mir_interpreter_on_generated_atomics() {
         "oracle Atomic/Mutex quá nhỏ: bodies={bodies} runs={runs} aborts={aborts}"
     );
 }
+
+/// FB-V3-14b (quyết định Opus 2026-12-01): `Secret::declassify` trong GLIR không được để lại bản sao NGUYÊN KHỐI của Secret trên ngăn xếp mà không
+/// xoá. Oracle: trong thân dùng `declassify`, mọi ô (`Slot`) nhận một `Store` kiểu tổng hợp `{…}` đều phải được đưa (trực tiếp hoặc qua `FieldPtr`)
+/// cho `gritrt_secret_wipe`. Trước sửa: ô phụ `sec{k}` nhận cả Secret và không bao giờ bị xoá (D13).
+#[test]
+fn glir_declassify_leaves_no_unwiped_whole_secret_copy_on_the_stack_v3_14b() {
+    let src = "ƒ dc(x: u64, y: u64) → u64 ! ∅ { s ≔ Secret::new(x); v ≔ s.declassify(); v +% y }\nƒ main() → i32 ! ∅ { 0 }\n";
+    let res = check(
+        &[SourceInput {
+            name: "main.gt".to_string(),
+            text: src.to_string(),
+        }],
+        &Options::default(),
+    )
+    .expect("check");
+    let art = res.open_gate().expect("cổng");
+    let mir = glir_input_mir(art);
+    let lo = gt_glirgen::lower_module(&art.types, &mir);
+    let node = art
+        .obl
+        .bodies
+        .iter()
+        .find(|b| b.key == "main::dc")
+        .expect("thân dc")
+        .node;
+    let f = lo
+        .module
+        .funcs
+        .iter()
+        .find(|g| lo.funcs[&g.name].node == node)
+        .expect("dc hạ được");
+    use gt_glir::{Inst, Opd, Ty};
+    // gốc ô của mỗi giá trị con trỏ dẫn xuất qua `FieldPtr`
+    let mut root: BTreeMap<String, String> = BTreeMap::new();
+    let slot_of = |o: &Opd, root: &BTreeMap<String, String>| match o {
+        Opd::Slot(n) => Some(n.clone()),
+        Opd::Val(d) => root.get(d).cloned(),
+        _ => None,
+    };
+    let mut whole = Vec::new();
+    let mut wiped = Vec::new();
+    for b in &f.blocks {
+        for i in &b.insts {
+            match i {
+                Inst::FieldPtr { d, ptr, .. } => {
+                    if let Some(s) = slot_of(ptr, &root) {
+                        root.insert(d.clone(), s);
+                    }
+                }
+                Inst::Store {
+                    ty: Ty::Struct(_) | Ty::Array(..),
+                    ptr,
+                    ..
+                } => whole.extend(slot_of(ptr, &root)),
+                Inst::Call { callee, args, .. } if callee == "gritrt_secret_wipe" => {
+                    wiped.extend(args.first().and_then(|a| slot_of(a, &root)));
+                }
+                _ => {}
+            }
+        }
+    }
+    let leaked: Vec<&String> = whole.iter().filter(|s| !wiped.contains(s)).collect();
+    assert!(
+        leaked.is_empty(),
+        "ô giữ bản Secret nguyên khối không bị xoá: {leaked:?}\n{}",
+        gt_glir::print(&lo.module)
+    );
+}

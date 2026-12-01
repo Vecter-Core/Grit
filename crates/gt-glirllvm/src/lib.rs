@@ -1031,7 +1031,9 @@ pub fn check_abort_cover(
     g: &gt_glir::Module,
     m: &Module<'_>,
     sym: &dyn Fn(&str) -> String,
+    has_entry: bool,
 ) -> Vec<String> {
+    let _ = has_entry;
     let mut v = Vec::new();
     let mut want_defined: BTreeSet<String> = g.funcs.iter().map(|f| sym(&f.name)).collect();
     if m.get_function("gt_entry").is_some() {
