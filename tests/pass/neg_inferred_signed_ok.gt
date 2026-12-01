@@ -1,0 +1,7 @@
+// expect: pass
+// note: V3-21b: `-x` với x suy ra i32 (mặc định) / số có dấu vẫn hợp lệ
+ƒ main() → i32 ! ∅ {
+  x ≔ 3;
+  y ≔ -x;
+  y + 3
+}
