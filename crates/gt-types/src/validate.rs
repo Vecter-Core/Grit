@@ -186,6 +186,30 @@ impl Env<'_> {
         if ti.len() != ii.len() || to.len() != io.len() {
             return false;
         }
+        // V3-05 (a): lifetime của `Self` (khai ở impl) không được xuất hiện ở tham số đầu vào KHÁC `Self` — trait hứa các đầu vào độc lập với `Self`.
+        let self_regions: Vec<&RegionRef> = is
+            .inputs
+            .iter()
+            .zip(&is.input_self)
+            .flat_map(|(rs, fs)| rs.iter().zip(fs).filter(|(_, f)| **f).map(|(r, _)| r))
+            .collect();
+        if ii
+            .iter()
+            .any(|r| *r != RegionRef::Static && self_regions.contains(&r))
+        {
+            return false;
+        }
+        // V3-05 (b): impl không được đồng nhất hai vị trí đầu vào mà trait để độc lập, cũng không đòi `'static` ở nơi trait không đòi.
+        for i in 0..ii.len() {
+            if ii[i] == RegionRef::Static && ti[i] != RegionRef::Static {
+                return false;
+            }
+            for j in (i + 1)..ii.len() {
+                if ii[i] == ii[j] && ii[i] != RegionRef::Static && ti[i] != ti[j] {
+                    return false;
+                }
+            }
+        }
         let rel = |ins: &[RegionRef], o: &RegionRef| -> Option<Vec<usize>> {
             if *o == RegionRef::Static {
                 return None;
