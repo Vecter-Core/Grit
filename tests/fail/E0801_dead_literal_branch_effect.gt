@@ -1,0 +1,4 @@
+// expect: fail E0801
+// note: FB-V3-32 — nhánh chết theo literal `⎇ false` vẫn phải qua kiểm hiệu ứng
+ƒ talk() ! {io} { }
+ƒ main() → u32 ! ∅ { ⎇ false { talk(); } 0u32 }
