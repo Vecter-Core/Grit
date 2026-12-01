@@ -1,0 +1,10 @@
+// expect: fail E0702
+// note: V3-12a — hai vòng lồng dùng chung biến gốc x không được dùng chung biến bóng (vòng ngoài thật sự không giảm: x=9 → 10 → 9 …)
+ƒ main() → u32 ! ∅ {
+  μ x: u64 ≔ 5u64;
+  ⟳ true ↓ x {
+    ⟳ x < 10u64 ↓ 10u64 - x { x ← x + 1u64; }
+    x ← x - 1u64;
+  }
+  0u32
+}
