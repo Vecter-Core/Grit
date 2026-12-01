@@ -378,3 +378,9 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 
 ## Nghi vấn 2026-11-30 (agent rà soát `9d901b6`, CHƯA KIỂM, không sửa): `Option::unwrap` ở codegen chép `Option<T>` vào ô `opt.tmp` và KHÔNG xoá
 `option_op` (`gt-codegen-llvm/src/lower.rs`) `store` đối số vào alloca rồi nạp payload; với `T` chứa `Secret` bản sao bit ở lại trên ngăn xếp (khác FB-C41: `Owned::into_inner` xoá khối heap). HIỆN KHÔNG TỚI ĐƯỢC: `Option<T>` không `Copy` nên `unwrap` chỉ qua khi M7 chứng minh `⊳ self.is_some()`; mọi thử với `Option<Secret<u64>>` (`s3.gt`: tham số `⊳ o.is_some()`) đều E0902. Nếu sau này `unwrap` được dùng với Secret, cần `secret_wipe` ô tạm (như `OwnedIntoInner`) và test đếm xoá trong `secret_wipe.rs`.
+
+## FB-V3-01 — ĐÃ SỬA (2026-12-01): `Diagnostics::finish` cắt 200 mục theo vị trí, không theo mức độ ⇒ ghi chú N0601/N1401 xoá sạch lỗi đỏ/vàng đứng sau (Gemini V3-01, đã TỰ TÁI HIỆN)
+- **Hiện tượng:** 210 hàm sinh `N0601` đứng trước một `255u8 + 1u8` ⇒ `check` → `green`, `notes: 200`, `E0601` biến mất (cũng với `E1401` sau 205 `N1401`). Cổng fail-closed bị vượt.
+- **Nguyên nhân:** `finish()` sắp theo (tệp, vị trí, mã, msg) rồi giữ 200 mục ĐẦU không phân biệt mức độ; `pipeline::merge` bỏ trường `truncated`.
+- **Sửa:** cắt theo ưu tiên ICE > Error > Warn > Note (chỉ cắt lỗi đỏ khi đã đầy bởi ICE+đỏ; vẫn đỏ), kết quả giữ thứ tự vị trí; `Diagnostics::add_truncated` + `merge` cộng dồn `truncated`.
+- **Test:** `tests/fail/E0601_after_many_notes_not_truncated.gt` (ĐỎ trước sửa: green), `tests/fail/E1401_after_many_unused_allow_notes.gt`, `gt-diag/tests/code_and_report.rs::report_limit_keeps_errors_over_notes_regardless_of_position`.

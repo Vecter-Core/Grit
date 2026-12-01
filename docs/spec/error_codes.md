@@ -63,7 +63,7 @@ Cột "Test mẫu" là file trong `tests/fail|warn` đã có từ M0.
 | E1203 | Định danh trộn bảng chữ/homoglyph | M1 | E1203_homoglyph |
 | E1204 | Nguồn không phải NFC | M1 | E1204_not_nfc |
 | E1301 | gt-fmt: không đặt được comment (bước xác minh sau khi chèn comment theo token thất bại: token hoặc dãy comment đổi). PHƯƠNG ÁN CUỐI — theo Q16b mọi vị trí comment thông thường đều được đặt; gặp mã này là lỗi của gt-fmt cần báo cáo. ĐỎ — duyệt Giang 2026-10-06 (nhóm E13xx: định dạng) Không có mẫu `.gt` (không đầu vào hợp lệ nào kích hoạt); kiểm bằng unit test `verify_rejects_changed_tokens_or_changed_comment_sequence` trong gt-fmt. | M2 (gt-fmt) | — |
-| E1401 | `#allow` không hợp lệ: thiếu lý do / lý do rỗng / mã ĐỎ / mã không tồn tại / thừa tham số (ADR-028 §4) | M9 | E1401_allow_no_reason, E1401_allow_empty_reason, E1401_allow_red_code |
+| E1401 | `#allow` không hợp lệ: thiếu lý do / lý do rỗng / mã ĐỎ / mã không tồn tại / thừa tham số (ADR-028 §4) | M9 | E1401_allow_no_reason, E1401_allow_empty_reason, E1401_allow_red_code, E1401_after_many_unused_allow_notes |
 | E9901 | ICE (lỗi nội bộ compiler; gồm panic trong parser bị bắt, hết bộ nhớ khi tạo luồng parser) — exit 2, không bao giờ chạy | M2 (parser) / M9 (cổng phán quyết) | — |
 | S101 | Secret nằm trong nguồn (mẫu nhận dạng: khoá cloud, token VCS, PEM, JWT…) | M9 | S101_key_in_source, S101_github_token, S101_private_key_block, S101_jwt_in_comment |
 | S102 | Literal chuỗi entropy cao gán cho tên gợi ý secret | M9 | S102_api_key_entropy, S102_password_with_digit, S102_const_token |

@@ -7,6 +7,8 @@ use crate::diag::Diagnostic;
 pub struct Diagnostics {
     items: Vec<Diagnostic>,
     limit: usize,
+    /// Số chẩn đoán đã bị cắt ở bộ gom con (giữ nguyên khi gộp, V3-01).
+    carried_truncated: usize,
 }
 
 /// Kết quả cuối: đã sắp xếp, đã bỏ trùng, đã cắt theo giới hạn.
@@ -23,14 +25,21 @@ impl Diagnostics {
         Diagnostics {
             items: Vec::new(),
             limit,
+            carried_truncated: 0,
         }
+    }
+
+    /// Cộng số chẩn đoán đã bị cắt ở bộ gom con (không được mất khi gộp báo cáo).
+    pub fn add_truncated(&mut self, n: usize) {
+        self.carried_truncated += n;
     }
 
     pub fn push(&mut self, d: Diagnostic) {
         self.items.push(d);
     }
 
-    /// Sắp theo (tệp, vị trí, mã, thông điệp), bỏ bản trùng hệt, cắt theo giới hạn (không bao giờ cắt ICE).
+    /// Sắp theo (tệp, vị trí, mã, thông điệp), bỏ bản trùng hệt, cắt theo giới hạn theo mức ưu tiên
+    /// ICE > Error > Warn > Note (không bao giờ cắt ICE; Error chỉ bị cắt sau khi hết chỗ cho ICE+Error).
     #[must_use]
     pub fn finish(self) -> Report {
         let mut v = self.items;
@@ -52,17 +61,40 @@ impl Diagnostics {
         });
         v.dedup();
         let total = v.len();
-        let mut kept = Vec::new();
-        let mut normal = 0usize;
-        for d in v {
+        // V3-01: cắt theo MỨC ƯU TIÊN (ICE > Error > Warn > Note), không theo vị trí; nhờ đó
+        // chẩn đoán nặng hơn không bao giờ bị chẩn đoán nhẹ hơn đẩy ra ngoài giới hạn.
+        let rank = |d: &Diagnostic| -> u8 {
             if d.code.is_ice() {
-                kept.push(d);
-            } else if normal < self.limit {
-                normal += 1;
-                kept.push(d);
+                0
+            } else {
+                match d.level {
+                    Level::Error => 1,
+                    Level::Warn => 2,
+                    Level::Note => 3,
+                }
+            }
+        };
+        let mut keep = vec![false; total];
+        let mut normal = 0usize;
+        for r in 0..=3u8 {
+            for (i, d) in v.iter().enumerate() {
+                if rank(d) != r {
+                    continue;
+                }
+                if r == 0 || normal < self.limit {
+                    if r != 0 {
+                        normal += 1;
+                    }
+                    keep[i] = true;
+                }
             }
         }
-        let truncated = total - kept.len();
+        let kept: Vec<Diagnostic> = v
+            .into_iter()
+            .zip(keep)
+            .filter_map(|(d, k)| k.then_some(d))
+            .collect();
+        let truncated = total - kept.len() + self.carried_truncated;
         Report {
             diagnostics: kept,
             truncated,
