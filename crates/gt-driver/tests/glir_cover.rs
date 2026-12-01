@@ -135,9 +135,11 @@ fn every_lowered_body_passes_the_glir_verifier_and_coverage_is_measured() {
     // trần độ sâu `in_subset` 8 → 128 + ngân sách nút (tuple lồng sâu của `e0317_*`) — 2026-11-26: 3548/21610; `Vec::*` — 2026-11-26: 3563/21625;
     // `Text::*`, `str::slice/as_bytes`, `u8 as char` — 2026-11-26: 3568/21630; `Owned::*` + drop glue (trừ xoá Secret) — 2026-11-26: 3575/21638;
     // `Secret::*` + `Wipe`/xoá `_0`/glue `Wipe` (ADR-P2-03) — 2026-11-26: 3581/21644; `f64` (fbin/funop/fcmp/sitofp/uitofp/fptosi/bitcast) —
-    // 2026-11-26: 3586/21649; `Atomic::*` (atomicload/store/rmw/cmpxchg) + `Mutex::new/with` (f hằng, gọi trực tiếp) — 2026-11-26: 3592/21656
+    // 2026-11-26: 3586/21649; `Atomic::*` (atomicload/store/rmw/cmpxchg) + `Mutex::new/with` (f hằng, gọi trực tiếp) — 2026-11-26: 3592/21656;
+    // 128 bit (hằng, kiểu i128/u128, CastFits) + nhân có kiểm 64 bit qua i128 — 2026-12-01: đo trên `ffaba4e` sạch 3609/21676 → 3613/21680
+    // (chỉ nhân 64 bit; cây làm việc có cả i128: 3621/21688)
     assert!(
-        lowered >= 3592 && inst_ok >= 21656,
+        lowered >= 3613 && inst_ok >= 21680,
         "độ phủ GLIR giảm: thân {lowered}/{total}, instance {inst_ok}/{inst_total}"
     );
 }
@@ -199,7 +201,7 @@ fn plain(db: &gt_types::TypeDb, t: &gt_types::Ty, d: u32) -> bool {
     use gt_types::Ty;
     d <= PLAIN_MAX_DEPTH
         && match t {
-            Ty::Int(it) => it.bits() <= 64,
+            Ty::Int(_) => true,
             Ty::Bool | Ty::Float(gt_types::FloatTy::F64) => true,
             Ty::Tuple(v) => v.iter().all(|x| plain(db, x, d + 1)),
             Ty::Array(e, n) => *n <= 8 && plain(db, e, d + 1),
@@ -324,7 +326,9 @@ fn gen_val(
                 u128::from(rnd()) & m,
             ];
             let bits = pool[(rnd() % pool.len() as u64) as usize] & m;
-            let v = if it.signed() && (bits >> (w - 1)) & 1 == 1 {
+            let v = if w >= 128 {
+                bits as i128
+            } else if it.signed() && (bits >> (w - 1)) & 1 == 1 {
                 (bits as i128) - (1i128 << w)
             } else {
                 bits as i128
@@ -781,7 +785,9 @@ fn glir_interpreter_agrees_with_the_mir_interpreter_on_boundary_inputs() {
 /// không phụ thuộc vào việc corpus có hàm số học đủ đa dạng (đột biến công thức tràn có dấu từng SỐNG khi chỉ dùng corpus).
 #[test]
 fn glir_interpreter_agrees_with_the_mir_interpreter_on_generated_arithmetic() {
-    let tys = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64"];
+    let tys = [
+        "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128",
+    ];
     let mut src = String::new();
     for t in tys {
         for (n, op) in [

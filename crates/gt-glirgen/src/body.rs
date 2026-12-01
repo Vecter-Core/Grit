@@ -104,7 +104,8 @@ struct Lw<'a> {
 
 fn is_int_or_bool(t: &Ty) -> bool {
     match t {
-        Ty::Int(it) => it.bits() <= 64,
+        // 128 bit (2026-12-01): kiểu GLIR `i128`; nhân có kiểm 128 bit và Atomic 128 bit vẫn KHÔNG hạ (từ chối tại chỗ)
+        Ty::Int(_) => true,
         Ty::Bool | Ty::Char | Ty::Never => true,
         _ => false,
     }
@@ -344,7 +345,8 @@ fn gint(it: IntTy) -> G {
         8 => G::I8,
         16 => G::I16,
         32 => G::I32,
-        _ => G::I64,
+        64 => G::I64,
+        _ => G::I128,
     }
 }
 
@@ -579,11 +581,11 @@ impl Lw<'_> {
         match o {
             Operand::Copy(p) | Operand::Move(p) => self.load(p),
             Operand::Const(Const::Int { bits, ty }) => {
-                if ty.bits() > 64 {
-                    return un("hằng 128 bit");
-                }
                 let w = ty.bits();
-                let v = if ty.signed() && (bits >> (w - 1)) & 1 == 1 {
+                // 128 bit: `Opd::Int` mang i128 = mẫu bit bù hai (thông dịch/bộ hạ đều che theo độ rộng) — u128 > i128::MAX thành số âm
+                let v = if w >= 128 {
+                    *bits as i128
+                } else if ty.signed() && (bits >> (w - 1)) & 1 == 1 {
                     (*bits as i128) - (1i128 << w)
                 } else {
                     *bits as i128
@@ -2532,9 +2534,6 @@ impl Lw<'_> {
                 let (Ty::Int(fi), Ty::Int(ti)) = (&from, to) else {
                     return un("CastFits ngoài int→int");
                 };
-                if fi.bits() > 64 || ti.bits() > 64 {
-                    return un("CastFits 128 bit");
-                }
                 let (gf, gt) = (gint(*fi), gint(*ti));
                 let ext = |s: bool| if s { CastOp::SExt } else { CastOp::ZExt };
                 let conv = |lw: &mut Self, v: Opd, a: &G, sa: bool, b: &G| -> Opd {
@@ -2886,7 +2885,9 @@ impl Lw<'_> {
                     8 => G::I16,
                     16 => G::I32,
                     32 => G::I64,
-                    _ => return un("nhân có kiểm 64 bit"),
+                    // nhân i128 trên x86_64 LLVM hạ tại chỗ (không gọi `__multi3`/`__muloti4`); công thức như các độ rộng nhỏ
+                    64 => G::I128,
+                    _ => return un("nhân có kiểm 128 bit"),
                 };
                 let ext = if signed { CastOp::SExt } else { CastOp::ZExt };
                 let wa = self.cast(ext, &g, a.clone(), &wide);
