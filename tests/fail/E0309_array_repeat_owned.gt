@@ -1,0 +1,8 @@
+// expect: fail E0309
+// note: V3-03/FB-V3-03: `[v; N]` đòi `T: Copy` — `[Owned; 2]` nhân bản bit ⇒ double-free
+ƒ main() → u32 ! {mem} {
+  a ≔ root_alloc();
+  o ≔ Owned::new(&a, 42u32);
+  arr ≔ [o; 2];
+  0u32
+}

@@ -1,0 +1,12 @@
+// expect: pass
+// note: V3-03: `[v; N]` hợp lệ khi T: Copy (số, &T, tham số có ràng buộc Copy) và `[x; 1]` với x không Copy (chỉ di chuyển)
+ƒ dup2<T: Copy>(t: T) → [T; 2] ! ∅ { [t; 2] }
+ƒ main() → u32 ! {mem} {
+  a ≔ root_alloc();
+  o ≔ Owned::new(&a, 1u32);
+  _one ≔ [o; 1];
+  r: &u32 ≔ &5u32;
+  _rr ≔ [r; 3];
+  z ≔ dup2(7u32);
+  z[1usize]
+}
