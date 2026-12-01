@@ -13,4 +13,4 @@ name = "std"
 version = "0.1.0"
 source = "path"
 deps = []
-hash = "sha256:cb0293c1fbf2e0f9c0910c606c4f61cae462ef0e310f685815760cf36f25a6e9"
+hash = "sha256:b40b78ff189b2a599da40dc8d5f678adb8c96ee8c76d5684ccf9f3eee73ccee2"
