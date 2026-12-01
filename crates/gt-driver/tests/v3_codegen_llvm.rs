@@ -1,0 +1,99 @@
+//! Đợt V3 (Gemini, 2026-12-01): lỗi biên dịch SAI IM LẶNG của `gt-codegen-llvm`/`gt-glirgen` — chạy exe thật ở cả 3 hồ sơ.
+//! V3-09 `■` làm chỉ số/subslice (trước sửa: SIGSEGV `load ptr null`); V3-10 bí danh `■` bị Drop/Wipe làm hỏng global;
+//! V3-11 gán aggregate tự tham chiếu (`p ← (p.1, p.0)`); V3-14a `Option<Secret>::unwrap` để bản sao trên ngăn xếp (D13).
+#![cfg(feature = "llvm")]
+use std::process::Command;
+
+fn run(name: &str, src: &str, profile: &str, backend: &str) -> (Option<i32>, String) {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let d = std::env::temp_dir().join(format!("gt-v3cg-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).expect("tạo thư mục tạm");
+    let f = d.join(format!("{name}.gt"));
+    std::fs::write(&f, src).expect("ghi");
+    let o = Command::new(env!("CARGO_BIN_EXE_gritc"))
+        .env("GRITRT_SECRET_REPORT", "1")
+        .args(["run", &format!("--backend={backend}"), &format!("--profile={profile}")])
+        .arg(&f)
+        .output()
+        .expect("chạy gritc");
+    let out = format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&d);
+    (o.status.code(), out)
+}
+
+const PROFILES: [&str; 3] = ["dev", "release", "release-o2"];
+
+/// LLVM trực tiếp (3 hồ sơ) VÀ thông dịch MIR đều phải trả `want`
+fn expect_value(name: &str, src: &str, want: &str) {
+    for p in PROFILES {
+        let (code, out) = run(name, src, p, "llvm");
+        assert!(out.contains(&format!("main trả về {want}")), "[llvm/{p}] {code:?}\n{out}");
+    }
+    let (code, out) = run(name, src, "dev", "interp");
+    assert!(out.contains(&format!("{want}")), "[interp] {code:?}\n{out}");
+}
+
+#[test]
+fn static_as_index_and_subslice_bound_v3_09() {
+    expect_value(
+        "idx",
+        "■ IDX: usize ≔ 1usize;\nƒ main() → i64 ! ∅ {\n  a: [i64; 3] ≔ [10i64, 20i64, 30i64];\n  a[IDX]\n}\n",
+        "20",
+    );
+    expect_value(
+        "sub",
+        "■ IDX: usize ≔ 2usize;\nƒ main() → i64 ! ∅ {\n  a: [i64; 3] ≔ [10i64, 20i64, 30i64];\n  s ≔ &a[0usize..IDX];\n  s[0usize] + s[1usize]\n}\n",
+        "30",
+    );
+}
+
+#[test]
+fn immutable_static_alias_is_not_dropped_or_wiped_v3_10() {
+    expect_value(
+        "drop",
+        "▢ Counter { n: i64 }\n⊐ Drop for Counter {\n  ƒ drop(&!self) ! ∅ { self.n ← self.n + 1i64; }\n}\n■ GLOBAL: Counter ≔ Counter { n: 10i64 };\nƒ peek(c: &Counter) → i64 ! ∅ { c.n }\nƒ main() → i64 ! ∅ {\n  a ≔ peek(&GLOBAL);\n  b ≔ peek(&GLOBAL);\n  a * 100i64 + b\n}\n",
+        "1010",
+    );
+    expect_value(
+        "wipe",
+        "■ KEY: Secret<u64> ≔ Secret::new(42u64);\nƒ main() → u64 ! ∅ {\n  a ≔ KEY.declassify();\n  b ≔ KEY.declassify();\n  a * 100u64 + b\n}\n",
+        "4242",
+    );
+}
+
+#[test]
+fn self_referential_aggregate_assignment_reads_before_writing_v3_11() {
+    expect_value(
+        "tuple",
+        "ƒ main() → i64 ! ∅ {\n  μ p: (i64, i64) ≔ (10i64, 20i64);\n  p ← (p.1, p.0);\n  p.0 * 100i64 + p.1\n}\n",
+        "2010",
+    );
+    expect_value(
+        "array",
+        "ƒ main() → u32 ! ∅ {\n  μ a: [u32; 2] ≔ [10u32, 20u32];\n  a ← [a[1usize], a[0usize]];\n  a[0usize] * 100u32 + a[1usize]\n}\n",
+        "2010",
+    );
+}
+
+/// V3-14a: `Option<Secret<u64>>::unwrap` chép Option vào ô tạm `opt.tmp` ⇒ phải xoá ô đó. Số lần xoá (số thật đo `GRITRT_SECRET_REPORT`)
+/// của LLVM phải ≥ 4 (3 trước sửa: `l2`, `l5`/`l1`... không có ô tạm).
+#[test]
+fn option_unwrap_of_secret_wipes_its_stack_temp_v3_14a() {
+    let src = "ƒ main() → u32 ! ∅ {\n  o: Option<Secret<u64>> ≔ Some(Secret::new(987654321u64));\n  ⎇ o.is_some() {\n    _s ≔ o.unwrap();\n    1u32\n  } ⇝ { 0u32 }\n}\n";
+    for p in PROFILES {
+        let (code, out) = run("unwrap", src, p, "llvm");
+        assert!(out.contains("main trả về 1"), "[{p}] {code:?}\n{out}");
+        let w: u64 = out
+            .lines()
+            .find_map(|l| l.strip_prefix("gritrt_secret_wipes="))
+            .and_then(|n| n.split_whitespace().next()?.parse().ok())
+            .unwrap_or(0);
+        assert!(w >= 4, "[{p}] số lần xoá {w} < 4 (ô opt.tmp không bị xoá)\n{out}");
+    }
+}

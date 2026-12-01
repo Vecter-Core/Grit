@@ -44,7 +44,7 @@ Cột "Test mẫu" là file trong `tests/fail|warn` đã có từ M0.
 | E0501 | Chia sẻ không `Send`/`Sync` qua luồng (gồm `■` static không Sync) | M8 | E0501_spawn_shared_ref, E0501_spawn_unique_ref, E0501_static_cell |
 | E0502 | Vi phạm thứ tự khoá (khoá không lấy theo cấp tăng nghiêm ngặt, cấp thiếu `#level`) | M8 | E0502_inverted_order, E0502_same_level_twice, E0502_inverted_through_calls |
 | E0503 | Memory ordering của atomic không hợp lệ hoặc không viết thẳng | M8 | E0503_load_release, E0503_store_acquire, E0503_cas_failure_release, E0503_static_atomic_ordering |
-| E0601 | Obligation biên chắc chắn sai (tràn hằng) | M7 | E0601_const_overflow, E0601_literal_out_of_range, E0601_literal_negative_out_of_range_cov |
+| E0601 | Obligation biên chắc chắn sai (tràn hằng) | M7 | E0601_const_overflow, E0601_literal_out_of_range, E0601_literal_negative_out_of_range_cov, E0601_after_many_notes_not_truncated |
 | E0602 | Chia 0 chắc chắn | M7 | E0602_const_div_zero |
 | E0603 | Chỉ số ngoài biên chắc chắn | M7 | E0603_const_oob |
 | E0604 | Ép kiểu mất thông tin chắc chắn | M7 | — |
