@@ -388,3 +388,65 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 ## FB-V3-20 — ĐÃ SỬA (âm tính giả, M1): MICRO SIGN U+00B5 trong định danh/đời sống lọt `E1203` (2026-12-01, báo cáo Gemini V3)
 - **Triệu chứng (số thật):** `aµ ≔ 1;` và `'µ` (đời sống) ⇒ `gritc check` XANH. U+00B5 là `XID_Start`/`XID_Continue` nhưng trông giống `μ` (KW_MUT, ký hiệu dành riêng); lexer chỉ chặn nó khi nó mở đầu một token ngoài định danh.
 - **Sửa:** `is_ident_start`/`is_ident_continue` loại U+00B5; `quote()` báo `E1203` cho `'µ`. **Test:** `tests/fail/E1203_micro_in_ident.gt`, `E1203_micro_in_lifetime.gt` (ĐỎ trước sửa — commit riêng).
+
+## FB-V3-09/10/11/14a/23/36 — ĐÃ SỬA (2026-12-01, Sonnet 5.5, từ báo cáo Gemini V3 `docs/TCB_CODE_AUDIT_GEMINI_V3.md`; cùng gốc: bí danh `■` + hạ aggregate của `gt-codegen-llvm`/`gt-glirgen`)
+- **Tái hiện (số thật, `gritc run --backend=llvm`, bản `670fe31`):** V3-09 `■ IDX: usize ≔ 1usize; a[IDX]` ⇒ `check` xanh, exe SIGSEGV (`load i64, ptr null`: `fx.static_alias` để `ptr null` ở `fx.locals`, `Index`/`Subslice` nạp thẳng); V3-10a `peek(&GLOBAL)` ×2 với `Drop` ⇒ `main` trả 1011 (đúng 1010: `Drop` chạy lên `@static.GLOBAL`); V3-10b `KEY.declassify()` ×2 ⇒ 4200 (đúng 4242: `Wipe` xoá global); V3-11 `p ← (p.1, p.0)` / `a ← [a[1], a[0]]` ⇒ LLVM 2020 (thông dịch MIR 2010 — đúng); V3-14a `Option<Secret<u64>>::unwrap` ⇒ không `gritrt_secret_wipe` ô `opt.tmp` (bác "HIỆN KHÔNG TỚI ĐƯỢC" của nghi vấn `b9cff02`: `⎇ o.is_some() { o.unwrap() }` xanh).
+- **Sửa:** `lower.rs` — hàm `local_ptr` (tra bí danh) cho `Index`/`Subslice`; `Drop`/`Wipe` lên local bí danh static bị bỏ qua (static không bị chạy `Drop`/xoá); `operand` trên bí danh có `has_interior_mut` ⇒ `Unsupported` (chặn sao chép bitwise `Mutex`/`Atomic`, V3-10c); `aggregate` đọc HẾT toán hạng rồi mới ghi (V3-11); `option_op` `unwrap` xoá `opt.tmp` khi kiểu chứa Secret (V3-14a); `memcpy_nonempty` bọc `llvm.memcpy` (V3-23: không gọi khi `len == 0`, tránh `null` UB). `gt-glirgen/body.rs` — đọc hết toán hạng trước khi ghi (V3-11, cả tuple/struct/enum lẫn mảng), tên global chuỗi chống va chạm băm (`s.<hash>.<k>` khi cùng băm khác nội dung; V3-36a). `gt-glirllvm` — `declare` phải ĐÚNG chữ ký bảng runtime (V3-36b).
+- **Test hồi quy:** `crates/gt-driver/tests/v3_codegen_llvm.rs` (4 test, 3 hồ sơ LLVM + thông dịch ở ca không `■`; ĐỎ cả 4 trước sửa, xanh sau) + mẫu `tests/pass/v3_11_self_ref_aggregate.gt` (vào oracle GLIR≡MIR của `glir_cover`), `tests/pass/v3_09_static_index.gt`.
+- **Chưa làm / ngoài phạm vi:** V3-14b (GLIR `declassify` để lại ô phụ `$sec{k}`) CHƯA LÀM có chủ ý: GLIR→LLVM chỉ trong test, và xoá thêm làm lệch số lần xoá so với thông dịch MIR (oracle `generated_secrets` ĐỎ khi thử) — cần chỉnh oracle đếm trước; V3-14c (`insert_secret_wipes` bỏ qua lời gọi phân kỳ) thuộc `gt-dataflow`; V3-36c (`check_abort_cover` tự bật `want_defined` theo `gt_entry`) CHƯA LÀM (đổi chữ ký công khai, nhiều test gọi); V3-22 (Guard) CẦN OPUS.
+- **Chạm điều kiện cứng?** Có — D13 (V3-14a: bản Secret còn trên ngăn xếp), D5/D12 (V3-09 SIGSEGV từ chương trình xanh, V3-11 biên dịch sai im lặng); báo Giang.
+
+## FB-V3-03 — NGHIÊM TRỌNG (âm tính giả, D13/ĐKC #12): `[v; N]` không đòi `T: Copy` ⇒ double-free / `&!` chồng lấn / nhân bản `Cap` / rò rỉ N=0 (2026-12-01, kiểm toán Gemini V3 mục 4.3, đã TỰ TÁI HIỆN)
+- **Triệu chứng (số thật):** `o ≔ Owned::new(&a, 42u32); arr ≔ [o; 2];` ⇒ `gritc check` XANH `[]` (trước sửa); LLVM dev `abort: heap_invalid_free` (báo cáo V3). `[r; 2]` với `r: &!u32` XANH (hai `&!` sống song song); `[cap; 2]` XANH (nhân bản `Cap<Out>`); `[o; 0]` XANH (vứt `Owned` không drop).
+- **Phân loại:** (a) M4 gt-types, âm tính giả. **Nguyên nhân gốc:** `ExprKind::ArrayRepeat` trong `check/expr.rs` chỉ suy kiểu phần tử, không có ràng buộc `Copy`.
+- **Sửa (commit riêng sau commit test đỏ):** `[v; N]` với `N ≠ 1` đòi phần tử `Copy` (E0309, tái dùng mã "ràng buộc trait không thoả" — KHÔNG thêm mã mới); kiểm hoãn ở `finish` (kiểu có thể còn biến suy diễn; tham số kiểu cần `T: Copy` trong phạm vi). `N = 1` chỉ di chuyển nên giữ hợp lệ. Quyết định/phương án bỏ: bắt `Copy` cho MỌI `N` (đơn giản hơn nhưng cấm `[o; 1]` vô hại).
+- **Test hồi quy:** `tests/fail/E0309_array_repeat_{owned,mutref,cap,zero_leak,unbounded_param}.gt` (trước sửa XANH), `tests/pass/array_repeat_copy_ok.gt`.
+- **Chạm điều kiện cứng?** D13 (Secret/Owned không nhân bản), ĐKC #12 (Cap không nhân bản) — báo Giang.
+
+## FB-V3-04 — NGHIÊM TRỌNG (âm tính giả): `sig_matches` bỏ qua ràng buộc generic của phương thức trait ⇒ impl thêm `U: Copy` ⇒ double-free qua gọi đa hình (2026-12-01, V3 mục 4.4, đã TỰ TÁI HIỆN)
+- **Triệu chứng:** `⊏ Dup { ƒ dup<U>(&self, x: U) → (U, U) ! ∅; } ⊐ Dup for S { ƒ dup<U: Copy>(…) { (x, x) } }` + `call_dup<T: Dup, U>` với `Owned` ⇒ check XANH (trước sửa).
+- **Nguyên nhân gốc:** `validate.rs::sig_matches` chỉ so số lượng generics, không so `GParam::bounds`.
+- **Sửa:** ràng buộc của impl trên mỗi tham số kiểu phương thức phải là TẬP CON của trait (so theo `trait_def`, không xét siêu trait — fail-closed); vi phạm ⇒ E0311 sẵn có.
+- **Test hồi quy:** `tests/fail/E0311_impl_method_extra_generic_bound.gt` (trước sửa XANH), `tests/pass/impl_method_same_generic_bound.gt`.
+
+## FB-V3-05 — NGHIÊM TRỌNG (âm tính giả): `regions_compatible` thiếu ràng buộc lifetime `Self` và đồng nhất đầu vào–đầu vào ⇒ stack UAF (2026-12-01, V3 mục 4.5, đã TỰ TÁI HIỆN)
+- **Triệu chứng:** (a) `⊐<'a> Make for Holder<'a> { ƒ make(&self, x: &'a u32) → Self }` (trait: `x: &u32`) ⇒ XANH, trả `Holder` trỏ biến cục bộ; (b) `put<'a>(slot: &!&'a u32, val: &'a u32)` đồng nhất hai đầu vào độc lập của trait ⇒ XANH, ghi `&local` vào khe sống dài.
+- **Nguyên nhân gốc:** `regions_compatible` chỉ so quan hệ kết quả→đầu vào (không-Self); bỏ qua đầu vào↔`Self` và đầu vào↔đầu vào.
+- **Sửa:** thêm (1) lifetime của `Self` (impl) không được xuất hiện ở vị trí đầu vào không-Self; (2) hai vị trí đầu vào mà impl đồng nhất thì trait cũng phải đồng nhất; (3) impl đòi `'static` ở đầu vào mà trait không đòi ⇒ từ chối. Tất cả ⇒ E0311 sẵn có.
+- **Test hồi quy:** `tests/fail/E0311_impl_leaks_self_lifetime.gt`, `E0311_impl_unifies_input_lifetimes.gt` (trước sửa XANH).
+
+## FB-V3-07 — NGHIÊM TRỌNG (âm tính giả, D5): `&!&T` vượt D5 (2026-12-01, V3 mục 4.7, đã TỰ TÁI HIỆN)
+- **Triệu chứng:** `rr: &!&Box ≔ &!r; rr.x ← 2u32; rr.set(3u32); &!(rr.x)` ⇒ XANH; ghi đè `■ G` bất biến.
+- **Nguyên nhân gốc:** `place_mutable` (Field/Index) và kiểm người nhận `&!self` ở `method_call` chỉ xét lớp `Ref` ngoài cùng trong khi autoderef bóc mọi lớp.
+- **Sửa:** `Checker::ref_chain_mut` — mọi lớp `Ref` của chuỗi phải là `&!` mới ghi/gọi `&!self`/mượn `&!` trường (E0308 sẵn có). `Deref` thẳng (`*rr ← …`) vẫn chỉ xét lớp ngoài (gán lại chính tham chiếu bên trong là hợp lệ).
+- **Test hồi quy:** `tests/fail/E0308_double_ref_{assign_field,method_mut_self,unique_borrow_field}.gt`, `tests/pass/double_ref_mut_chain_ok.gt`.
+
+## FB-V3-08 — NGHIÊM TRỌNG (âm tính giả, M8): `AtomicInt` không đóng dấu ⇒ `Atomic<Cell<_>>: Sync`, `Atomic<&T>: Send` (2026-12-01, V3 mục 4.8, đã TỰ TÁI HIỆN)
+- **Nguyên nhân gốc:** `send.rs` coi `Atomic<T>` luôn `Send+Sync` (tin `T` chỉ bool/số nguyên) nhưng `validate.rs` cho người dùng `⊐ AtomicInt for X`.
+- **Sửa:** `⊐ AtomicInt for …` ngoài prelude ⇒ E0313 ("kiểu lang dùng sai").
+- **Test hồi quy:** `tests/fail/E0313_user_atomicint_{cell,ref_spawn}.gt` (trước sửa XANH).
+
+## FB-V3-13 — NGHIÊM TRỌNG (âm tính giả): gọi tường minh `Drop::drop`; `⊐ Copy for Buf`; `⊐ Eq for Buf/File` (2026-12-01, V3 mục 4.13, đã TỰ TÁI HIỆN)
+- **Sửa:** (1) `check_explicit_drop` (gt-types): mọi lời gọi (`x.drop()`, `Drop::drop(&!x)`, qua ràng buộc `T: Drop`) tới thành viên của trait lang `Drop` ⇒ E0313 (drop chỉ chạy ngầm; prelude không dùng gọi tường minh — kiểm bằng grep); (2) `⊐ Copy/Eq for X` do người dùng viết cho ADT khai trong prelude (`Buf`, `File`, …) ⇒ E0313 (luật mồ côi); (3) `⊐ Copy for X` khi X đã có `⊐ Drop` ⇒ E0313.
+- **Test hồi quy:** `tests/fail/E0313_explicit_drop_{method_call,path_call}.gt`, `E0313_copy_for_prelude_buf.gt`, `E0313_eq_for_prelude_file.gt`.
+
+## FB-V3-21 — (a) `⌥` với pattern literal f64 vượt D4; (b) `-x` u32 suy diễn muộn quấn im lặng; (d) ràng buộc generic của struct bị bỏ qua ở literal (2026-12-01, V3 mục 4.16, đã TỰ TÁI HIỆN; (b) mẫu gốc `-3u32` đã đỏ E0601 sẵn — tái hiện bằng biến thể `x ≔ 3; y ≔ -x; y → u32`)
+- **Sửa:** (a) `lit_pat` báo E0303 cho `LitKind::Float`; (b) `neg_deferred` kiểm ở `finish` biến suy diễn thành số nguyên không dấu ⇒ E0301; (d) `struct_lit` đẩy nghĩa vụ `T: Bound` cho từng tham số kiểu của struct. (c) `Arena::alloc` generic nhận `Secret` = giới hạn ĐÃ BIẾT (ADR-C18/KNOWN_LIMITATIONS: chỉ rò rỉ) — không sửa; (e) `Cell<Owned>` + `core::exit` do `prune_unreachable` trong gt-dataflow — NGOÀI phạm vi gt-types, CHƯA LÀM.
+- **Test hồi quy:** `tests/fail/E0303_float_literal_match_pattern.gt`, `E0301_neg_unsigned_inferred.gt`, `E0309_struct_literal_bound_unsatisfied.gt`; pass: `neg_inferred_signed_ok.gt`, `struct_literal_bound_satisfied.gt`.
+
+## FB-V3-12 — NGHIÊM TRỌNG (âm tính giả, D12/D13): 5 lỗ hổng M7/M8 (`gt-oblig`/`gt-term`) làm vòng/đệ quy vô hạn lọt `green` (Gemini V3-12, TỰ TÁI HIỆN a, b, c, d(f06b/f06c), e(f07b/f08/f09); ĐÃ SỬA 2026-12-01)
+- **(a) biến bóng dùng chung:** `GHOST_BASE + v` chung cho mọi vòng ⇒ vòng trong ghi đè bản chụp của vòng ngoài. Sửa: biến bóng RIÊNG theo (đầu vòng, biến gốc) — `Ctx::ghosts` cấp `GHOST_BASE + số_thứ_tự`, `judge_variant_edge` tra đúng bóng của vòng. Mẫu: `E0702_nested_loops_shared_ghost` (vòng ngoài `x=9→10→9…` trước sửa green).
+- **(b) đệ quy qua thân `⊳`/`⊲`:** cạnh hợp đồng gộp vào nút hàm nhưng không có nghĩa vụ giảm biến thể. Sửa (`gt-term::const_cycles`): hàm đệ quy qua thân hợp đồng của chính nó/cùng chu trình ⇒ E0703. Mẫu: `E0703_fn_recursion_through_precondition`.
+- **(c) `conservative_graph` thiếu cạnh `spawn(f, ..)`:** thêm cạnh gián tiếp tới đối số `Const::FnItem` của callee không thân. Mẫu: `E0703_spawn_recursion_under_conservative_graph`.
+- **(d) ghi qua phép chiếu không xoá nguyên tử vị từ trong `st.env`:** sau mọi ghi có phép chiếu: xoá nguyên tử bool + vị từ `PRED_BASE` của local và `purge`. Mẫu: `E0702_stale_pred_after_nonint_field_write`, `E0702_stale_pred_after_nested_field_write`.
+- **(e) `slice_atom`/`prop_of` bỏ qua `aliased`; hệ số `i8` quấn vòng:** local/gốc bị mượn `&!` không còn nguyên tử độ dài/bool; `merge_coeffs` tích luỹ `i64` (trước: debug ICE tràn, release `256·x ≡ 0`). Mẫu: `E0702_stale_len_fact_after_aliased_slice_write`, `E0702_stale_bool_fact_after_aliased_write`, `E0702_i8_coeff_wrap_hides_loop`. `f07c` (OOB dưới `--checks=proven`): cùng nguyên nhân với f07b (sự kiện độ dài cũ) — CHƯA KIỂM riêng dưới `--checks=proven`.
+- **Chạm điều kiện cứng?** Có — D12 (chương trình được chấp nhận phải dừng); báo Giang.
+
+## FB-V3-28 — ĐÃ SỬA (2026-12-01): `exhaust.rs` ngân sách chỉ tính khai triển or-pattern; tuple nhiều cột + nhánh bắt-mọi-thứ nổ 2^k nút (Gemini V3-28, TỰ TÁI HIỆN: 20 cột bool ≈ 6 s debug)
+- **Sửa:** mỗi nút `missing` trừ 1 ngân sách (50 000); hết ⇒ coi chưa chứng minh vét cạn (E0305, fail-closed). Mẫu: `tests/fail/E0305_exhaust_wide_tuple_budget.gt` (22 cột; trước sửa: xanh sau ~25 s).
+
+## FB-V3-30 — ĐÃ SỬA (2026-12-01): taint `Secret` không lan qua `*p ← raw` và đối số tham chiếu của lời gọi (`Cell::set(&c, raw)`) (Gemini V3-30, TỰ TÁI HIỆN)
+- **Sửa (`gt-secrets::scan_body`):** điểm-trỏ-tới phi luồng (`pts`); ghi nhiễm qua deref hoặc lời gọi có đối số nhiễm ⇒ nhiễm mọi local được các đối số tham chiếu trỏ tới. Quá-xấp-xỉ có chủ ý (chỉ thêm cảnh báo vàng). Mẫu: `tests/warn/S202_secret_via_deref_write.gt`, `S202_secret_via_cell_set.gt`. `spawn`/`Mutex::with`/`Atomic`: đi qua cùng cơ chế đối số — CHƯA kiểm riêng từng kênh.
+
+## FB-V3-35 — ĐÃ SỬA (2026-12-01): hàm generic đệ quy vô hạn CHƯA được gọi không vào đồ thị instance ⇒ không E0703 (Gemini V3-35, TỰ TÁI HIỆN)
+- **Sửa (`gt-term::instance_graph`):** hàm generic không có instance nào được thêm làm instance "mẫu" (đối số = chính tham số kiểu); với mẫu, `TraitMethod`/`Drop` phụ thuộc tham số bị bỏ (hàm chưa gọi không chạy được) thay vì rơi về đồ thị bảo thủ. Mẫu: `E0703_uncalled_generic_infinite_recursion`.

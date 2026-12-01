@@ -165,7 +165,10 @@ fn m_pu64(s: &[u8]) -> u64 {
 }
 
 fn m_pi64(s: &[u8]) -> u64 {
-    let r: Result<i64, u64> = if s.first() == Some(&b'-') {
+    let r: Result<i64, u64> = if s == b"-" {
+        // V3-40: "-" có ký tự nhưng không có chữ số ⇒ Invalid (không phải Empty), như Rust
+        Err(2)
+    } else if s.first() == Some(&b'-') {
         m_pdig(&s[1..]).and_then(|m| {
             if m > 1 << 63 {
                 Err(3)
@@ -734,7 +737,12 @@ fn pure_cases(rng: &mut Rng, edge: bool) -> Vec<Pure> {
     let mut r17 = Rng(rng.next());
     t(&mut out, reps, "pow_u64", &mut |_, p| {
         let b = [0u64, 1, 2, 3, 10, 255, u64::MAX, r17.below(20)][r17.below(8) as usize];
-        let e = r17.below(70) as u32;
+        // V3-40: pow_u64 phải O(log exp): thỉnh thoảng thử số mũ khổng lồ (trước sửa: ~4·10^9 vòng lặp)
+        let e = if r17.chance(25) {
+            [u32::MAX, 4_000_000_000, 1 << 31, 65][r17.below(4) as usize]
+        } else {
+            r17.below(70) as u32
+        };
         p.push(
             &format!("ou(std::pow_u64({b}u64, {e}u32))"),
             b.checked_pow(e).map_or(0, |v| v.wrapping_add(1)),
@@ -1358,4 +1366,16 @@ fn new_std_functions_match_the_independent_rust_model_in_three_sources() {
     for (n, pr) in &table {
         assert!(*pr >= 30, "{n}: chỉ {pr} chương trình (< 30)");
     }
+}
+
+/// V3-40: `next_cap` bão hoà ở 2^63 (trước sửa: abort `overflow` với n > 2^63); `HashMap::rebuild` công khai tự giữ bất biến (`live`, số ô) với mọi `newcap_`.
+#[test]
+fn next_cap_saturates_and_public_rebuild_keeps_the_map_consistent() {
+    let src = "ƒ main() → u64 ! ∅ {\n  (std::next_cap(9223372036854775809usize) as u64) +% (std::next_cap(0usize) as u64) +% (std::next_cap(100usize) as u64)\n}\n";
+    let want = (1u64 << 63).wrapping_add(8).wrapping_add(128);
+    let (i, l) = run3(src, "nextcap", true).expect("chạy next_cap");
+    assert_eq!((i, l), (Some(want.to_string()), Some(want.to_string())));
+    let src = "ƒ main() → u64 ! {mem} {\n  μar ≔ Arena::new();\n  μm ≔ std::HashMap::new(&ar);\n  m.insert(1u64, 10u64);\n  m.insert(2u64, 20u64);\n  m.insert(3u64, 30u64);\n  m.remove(&2u64);\n  m.rebuild(1usize);\n  m.insert(4u64, 40u64);\n  (m.len() as u64) *% 10000u64 +% (m.contains_key(&1u64) as u64) *% 1000u64 +% (m.contains_key(&2u64) as u64) *% 100u64 +% (m.contains_key(&3u64) as u64) *% 10u64 +% (m.contains_key(&4u64) as u64)\n}\n";
+    let (_, l) = run3(src, "rebuild1", false).expect("chạy rebuild(1)");
+    assert_eq!(l, Some("31011".to_string()));
 }
