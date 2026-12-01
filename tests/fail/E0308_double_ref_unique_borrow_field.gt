@@ -1,0 +1,11 @@
+// expect: fail E0308
+// note: V3-07/FB-V3-07: `&!(rr.x)` qua `&!&Box` đúc `&!u32` chồng lấn `&G` (D5)
+▢ Box { ◈ x: u32 }
+■ G: Box ≔ Box { x: 1u32 };
+ƒ main() → u32 ! ∅ {
+  μ r: &Box ≔ &G;
+  rr: &!&Box ≔ &!r;
+  m ≔ &!(rr.x);
+  *m ← 4u32;
+  G.x
+}
