@@ -1,0 +1,5 @@
+// expect: fail E0901
+// note: ghi `w.n ← 1` ngay trước lời gọi ⇒ `⊳ v.n > 3` chắc chắn sai tại điểm gọi
+▢ Bx { n: i32, m: u8 }
+ƒ need(v: Bx) → i32 ! ∅ ⊳ v.n > 3 { v.n }
+ƒ f(μw: Bx) → i32 ! ∅ { ⎇ w.n > 5 { w.n ← 1i32; need(w) } ⇝ { 0i32 } }

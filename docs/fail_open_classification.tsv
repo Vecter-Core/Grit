@@ -548,3 +548,14 @@ crates/gt-types/src/validate.rs	402	_ =>	SỬA	FB-C16/C17	Pattern trường `Ty:
 crates/gt-types/src/check/call.rs	575	is_some_and	AN TOÀN		impl không có trait_ref (impl riêng) ⇒ false ⇒ không phải Ord ⇒ người gọi báo E0301 (fail-closed: không khai triển `<` theo tên `cmp`).	.is_some_and(|tr| tr.trait_def == ord),
 crates/gt-mir/src/build/expr.rs	1428	unwrap_or	AN TOÀN		vi là chỉ số biến thể (usize) ⇒ luôn vừa u128; u128::MAX không bao giờ xảy ra (và nếu xảy ra thì không khớp thẻ nào ⇒ phép so cho kết quả cố định, không đọc bộ nhớ).	bits: u128::try_from(vi).unwrap_or(u128::MAX),
 crates/gt-types/src/check/mod.rs	439	is_some_and	AN TOÀN		không có đuôi ⇒ false ⇒ đi tiếp đường coerce cũ (kiểm kiểu đầy đủ, báo E0301 nếu lệch); không bao giờ bỏ kiểm.	.is_some_and(|t| c.try_unsize(&bt, &rt, t.id));
+crates/gt-oblig/src/analysis.rs	615	unwrap_or	AN TOÀN		local ngoài bảng ⇒ coi như bị mượn `&!` ⇒ KHÔNG cấp biến trường (không theo dõi = không chứng minh; fail-closed).	if aliased.get(l).copied().unwrap_or(true) {
+crates/gt-oblig/src/analysis.rs	676	unwrap_or	AN TOÀN		local ngoài bảng ⇒ coi như bị mượn ⇒ không khai báo biến trường (fail-closed).	&& !aliased.get(l).copied().unwrap_or(true)
+crates/gt-oblig/src/analysis.rs	725	unwrap_or	AN TOÀN		local ngoài bảng ⇒ coi như bị mượn ⇒ không khai báo biến trường (fail-closed).	&& !aliased.get(l).copied().unwrap_or(true)
+crates/gt-oblig/src/analysis.rs	1114	ok()?	AN TOÀN		chỉ số trường quá u32 ⇒ không gán biến trường (đã bị quên) ⇒ thiếu thông tin, không chứng minh.	let v = field_var(dst, false, u32::try_from(i).ok()?)?;
+crates/gt-oblig/src/analysis.rs	1126	_ =>	AN TOÀN		rvalue không phải struct/tuple dựng tại chỗ ⇒ không gán trường; trường cũ của dst bị quên (forget_fields) ⇒ bảo thủ.	_ => Vec::new(),
+crates/gt-oblig/src/analysis.rs	1361	_ =>	AN TOÀN		ghi trường bằng rvalue không phải Use ⇒ QUÊN biến trường đó (bảo thủ).	_ => st.env.forget(v),
+crates/gt-oblig/src/analysis.rs	1366	_ =>	AN TOÀN		phép chiếu ghi khác một tầng trường ⇒ QUÊN MỌI biến trường của local (bảo thủ).	_ => self.forget_fields(st, l),
+crates/gt-oblig/src/analysis.rs	1647	_ =>	AN TOÀN		đối số không phải tạm RefOf ⇒ dùng trường của chính local đối số; chỉ ánh xạ khi biến trường đó được theo dõi (fvars), thiếu ⇒ thế thất bại ⇒ không biểu diễn được.	_ => field_var(l, d, f),
+crates/gt-oblig/src/analysis.rs	2810	is_some_and	AN TOÀN		biến không phải trường của tham số 1..=argc ⇒ false ⇒ mệnh đề hợp đồng không biểu diễn được (fail-closed).	|| field_of(*v).is_some_and(|(l, _, _)| (1..=argc as usize).contains(&l));
+crates/gt-oblig/src/analysis.rs	950	_ =>	AN TOÀN		term_of: phép chiếu không phải Chk ⇒ biến trường CHỈ khi được theo dõi (fvars, local không bị mượn &!), ngược lại None ⇒ Unknown (như cũ)	_ => {
+crates/gt-oblig/src/analysis.rs	710	_ =>	AN TOÀN		collect_fields: terminator khác không đọc toán hạng nào cần biến trường ⇒ không khai báo (thiếu biến = không chứng minh)	_ => {}

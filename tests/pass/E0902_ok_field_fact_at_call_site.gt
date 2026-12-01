@@ -1,0 +1,10 @@
+// expect: pass
+// note: Kiểm kê GĐ1 — M7 theo dõi trường nguyên của local (không bị mượn `&!`): `⊳ v.n > 3` với đối số KHÔNG Copy chứng minh được từ
+// nhánh `⎇ w.n > 5`, từ `⊳` của hàm gọi, từ struct dựng tại chỗ, sau khi ghi trường khác hoặc ghi chính trường đó một giá trị đủ lớn
+▢ Bx { n: i32, m: u8 }
+ƒ need(v: Bx) → i32 ! ∅ ⊳ v.n > 3 { v.n }
+ƒ guarded(w: Bx) → i32 ! ∅ { ⎇ w.n > 5 { need(w) } ⇝ { 0i32 } }
+ƒ passed_on(w: Bx) → i32 ! ∅ ⊳ w.n > 3 { need(w) }
+ƒ literal() → i32 ! ∅ { need(Bx { n: 5i32, m: 0u8 }) }
+ƒ other_field(μw: Bx) → i32 ! ∅ { ⎇ w.n > 5 { w.m ← 1u8; need(w) } ⇝ { 0i32 } }
+ƒ rewritten(μw: Bx) → i32 ! ∅ { ⎇ w.n > 6 { w.n ← w.n - 3i32; need(w) } ⇝ { 0i32 } }

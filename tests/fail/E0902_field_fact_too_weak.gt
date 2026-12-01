@@ -1,0 +1,5 @@
+// expect: fail E0902
+// note: `w.n > 2` không đủ cho `⊳ v.n > 3`; đối số không Copy ⇒ không kiểm lúc chạy được
+▢ Bx { n: i32, m: u8 }
+ƒ need(v: Bx) → i32 ! ∅ ⊳ v.n > 3 { v.n }
+ƒ f(w: Bx) → i32 ! ∅ { ⎇ w.n > 2 { need(w) } ⇝ { 0i32 } }

@@ -4,7 +4,7 @@
 //! Chính sách (D24/D25): `Discharged` → xoá `Assert`; `DefinitelyFalse` → ĐỎ E060x; `Lowered` → giữ `Assert` + GHI CHÚ N06xx;
 //! `Rejected` (không kiểm được lúc chạy mà chưa giải) → ĐỎ E0902.
 use crate::analysis::{
-    BodyReport, ContractProp, Insert, ProgInfo, Status, analyze_body, extract_contract,
+    BodyReport, ContractProp, Insert, ProgInfo, Status, analyze_body, extract_contract_fields,
 };
 use crate::ir::{ObKind, Prover, esc};
 use gt_diag::{Code, Diagnostic, Diagnostics, Report};
@@ -716,10 +716,13 @@ pub fn build_prog_info(t: &TypesOutput, m: &MirOutput) -> ProgInfo {
             continue;
         };
         let unchecked = b.uncheckable.first().map(|u| u.why.clone());
-        let prop = if unchecked.is_some() {
-            None
+        let (prop, field_tys) = if unchecked.is_some() {
+            (None, Vec::new())
         } else {
-            extract_contract(b, &base, &mut counter)
+            match extract_contract_fields(b, &base, &mut counter) {
+                Some((p, f)) => (Some(p), f),
+                None => (None, Vec::new()),
+            }
         };
         let cp = ContractProp {
             node: b.node,
@@ -731,6 +734,7 @@ pub fn build_prog_info(t: &TypesOutput, m: &MirOutput) -> ProgInfo {
                 .collect(),
             unchecked,
             has_loop: has_cycle(b),
+            field_tys,
         };
         if b.kind == BodyKind::Pre {
             info.pre.entry(fnode).or_default().push(cp);
