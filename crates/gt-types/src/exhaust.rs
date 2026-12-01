@@ -198,6 +198,14 @@ impl Env<'_> {
         let Some((t0, rest_tys)) = tys.split_first() else {
             return rows.is_empty().then(Vec::new);
         };
+        // V3-28: ngân sách tính cả SỐ NÚT khám phá (không chỉ khai triển or-pattern): tuple nhiều cột với nhánh bắt-mọi-thứ cũng nổ 2^k nút.
+        // Hết ngân sách ⇒ coi là CHƯA chứng minh vét cạn (fail-closed E0305), không treo trình biên dịch.
+        if *budget == 0 {
+            let mut w = vec!["_".to_string(); tys.len()];
+            w[0] = "(mẫu quá lớn: vượt giới hạn khai triển)".to_string();
+            return Some(w);
+        }
+        *budget -= 1;
         // or-pattern ở đầu cột ⇒ mỗi alternative một hàng (Maranget); alternative lồng sâu được khai triển khi lên đầu cột ở lượt đệ quy sau
         if rows.iter().any(|r| matches!(r[0], Pat::Or(_))) {
             let expanded: Vec<Vec<Pat>> = rows
@@ -260,7 +268,7 @@ impl Env<'_> {
     /// `None` nếu vét cạn; `Some(mô tả)` của một giá trị chưa được phủ.
     pub(crate) fn match_missing(&self, scrut: &Ty, arms: &[Pat]) -> Option<String> {
         let rows: Vec<Vec<Pat>> = arms.iter().map(|p| vec![p.clone()]).collect();
-        let mut budget = 20_000usize;
+        let mut budget = 50_000usize;
         self.missing(&rows, std::slice::from_ref(scrut), &mut budget)
             .map(|w| w.join(", "))
     }
