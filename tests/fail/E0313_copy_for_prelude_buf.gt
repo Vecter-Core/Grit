@@ -1,0 +1,4 @@
+// expect: fail E0313
+// note: V3-13/FB-V3-13: `⊐ Copy for Buf` (kiểu prelude có Drop) — chép bit rồi drop hai lần
+⊐ Copy for Buf {}
+ƒ main() → u32 ! ∅ { 0u32 }
