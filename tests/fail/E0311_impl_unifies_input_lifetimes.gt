@@ -1,0 +1,17 @@
+// expect: fail E0311
+// note: V3-05(b)/FB-V3-05: impl đồng nhất hai lifetime đầu vào độc lập của trait thành cùng `'a` ⇒ ghi tham chiếu ngắn hạn vào khe sống dài
+▢ S {}
+⊏ Store { ƒ put(&self, slot: &!&u32, val: &u32) ! ∅; }
+⊐ Store for S {
+  ƒ put<'a>(&self, slot: &!&'a u32, val: &'a u32) ! ∅ { *slot ← val; }
+}
+ƒ stash<T: Store>(t: &T, slot: &!&u32) ! ∅ {
+  local: u32 ≔ 777u32;
+  t.put(slot, &local);
+}
+ƒ main() → u32 ! ∅ {
+  x: u32 ≔ 1u32;
+  μ slot: &u32 ≔ &x;
+  stash(&S {}, &!slot);
+  *slot
+}
