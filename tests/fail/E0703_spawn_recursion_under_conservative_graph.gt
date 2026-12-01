@@ -1,0 +1,5 @@
+// expect: fail E0703
+// note: V3-12c — đồ thị bảo thủ (do `spawn(f, ..)` với f là giá trị hàm) từng bỏ sót cạnh `spawn(inf, x)` ⇒ đệ quy vô hạn qua spawn lọt
+ƒ viaval(f: ƒ(u64) ! ∅, n: u64) ! ∅ { spawn(f, n); }
+ƒ inf(n: u64) ! ∅ { spawn(inf, n); }
+ƒ main() ! ∅ { inf(1u64); }
