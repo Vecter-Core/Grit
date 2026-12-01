@@ -474,3 +474,55 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 - **V3-34b:** vòng lồng trong `iter` của `for` ghi đè `pending_loop` ⇒ vòng ngoài mất khỏi `Body.loops`; sửa: cất/trả `pending_loop`. Test `loop_inside_for_iter_keeps_the_outer_loop_recorded_v3_34b` (đỏ trước sửa).
 - **V3-34c:** `use_both(r, r.x)` (mượn hai pha hoãn tái mượn `&!*r`) bị E0403 oan vì `r.x` đọc lúc gọi; sửa: chụp toán hạng chỗ khác khi có toán hạng hoãn. Mẫu `tests/pass/V3_unique_ref_arg_with_field_read_arg.gt`.
 - **V3-43 (tiềm ẩn, CHƯA khai thác được):** `adt_invariant` đóng băng `false` cho nút trong chu trình ADT; sửa: không ghi nhớ `false` phụ thuộc nút ngoài đang tính (`gt-borrowck/regions.rs`). Không có mẫu tái hiện.
+
+## FB-V3-16 — ĐÃ SỬA (D12/stack, M2): chuỗi toán tử/postfix lồng trong ngoặc cộng dồn vượt `MAX_DEPTH` ⇒ tràn stack `gt-big-stack` SIGABRT (Gemini V3-16, TỰ TÁI HIỆN)
+- **Triệu chứng (số thật):** `ƒ main(b: bool) → bool ! ∅ { ((…(b) ∧ b ∧ … ∧ b) ∧ b …) }` — 120 mức ngoặc × 120 toán tử `∧` (~87 KB) ⇒ `gritc check` thoát 134 `thread 'gt-big-stack' has overflowed its stack`; cỡ 3×200 (độ sâu cây 600 > 256) ⇒ XANH (không E0102).
+- **Nguyên nhân gốc:** `chain_check` chỉ cộng `depth + chain` CỦA MỘT chuỗi; mỗi mức ngoặc đặt lại bộ đếm chuỗi ⇒ độ sâu CÂY = tổng các chuỗi ≈ 256·256/2 ≈ 33 000, các pass đệ quy sau (types/resolve/…) cạn stack 64 MiB. (Một chuỗi `+1u32` dài 250 còn gây OOM ở pass sau — vấn đề riêng, CHƯA ĐIỀU TRA.)
+- **Sửa:** parser đo chiều cao có trọng số của cây con (`hw`, mỗi `enter`/`leave` và mỗi mắt xích chuỗi); `parse_bin`/`parse_cast`/`parse_postfix` tính chiều cao cả chuỗi `chain + max(nhánh trái, nhánh k + 1 - k)` và đòi `depth + chiều cao ≤ MAX_DEPTH` (E0102). Hệ quả: chương trình lồng cả ngoặc lẫn chuỗi nay bị từ chối sớm hơn trước (đếm bảo thủ; chỉ SIẾT).
+- **Test:** `tests/fail/E0102_chain_nest_tree_depth.gt`, `E0102_chain_nest_stack_overflow.gt` (ĐỎ trước sửa: XANH).
+
+## FB-V3-17 — ĐÃ SỬA (âm tính giả, M8): tham số `AtomicOrdering` bị gán lại SAU lời gọi lọt `E0503` (Gemini V3-17, TỰ TÁI HIỆN)
+- **Triệu chứng:** `ƒ f(μo: AtomicOrdering) → u32 ! ∅ { v ≔ A.load(o); o ← AtomicOrdering::Acquire; v }` + `f(AtomicOrdering::Release)` ⇒ `check` XANH; `load(Release)` bất hợp lệ chạy được.
+- **Nguyên nhân gốc:** `gt_conc::variant_of` coi phép gán duy nhất trong thân là định nghĩa của local, nhưng THAM SỐ mang giá trị do người gọi truyền (không có phép gán nào trong thân).
+- **Sửa:** `variant_of` trả `None` cho local 1..=`arg_count` (fail-closed ⇒ E0503). **Test:** `tests/fail/E0503_ordering_param_reassigned_after_use.gt` (ĐỎ trước sửa).
+
+## FB-V3-18 — CẦN OPUS (không sửa): deadlock qua `spawn` trong `Mutex::with` + chờ `! {div}` vượt `E0502` (Gemini V3-18, TỰ TÁI HIỆN)
+- **Số thật:** `HI.with(wait_worker)` với `wait_worker ! {div}` = `spawn(lock_lo)` rồi vòng `⟳ { ⎇ FLAG.load(Acquire) != 0 { ⊠; } }`; `lock_lo` = `LO.with(inner)` trong đó `HI.with(set_flag)` ⇒ `check` XANH. Luồng chính giữ HI chờ cờ do worker đặt, worker giữ LO chờ HI ⇒ treo (đọc mã; CHƯA chạy exe đến cùng).
+- **Gốc:** `detach` (spawn) cố ý BỎ `lock(*)` khỏi hiệu ứng worker (ADR-C12, mẫu `tests/pass/E0502_ok_spawn_worker.gt`): E0502 chỉ bảo đảm thứ tự khoá TRONG MỘT luồng, không bảo đảm gì khi luồng giữ khoá chờ luồng khác.
+- **Phương án (quyết định kiến trúc, KHÔNG tự quyết):** (a) coi là giới hạn đã biết, ghi `KNOWN_LIMITATIONS`; (b) E0502 khi hàm truyền cho `Mutex::with` có hiệu ứng `div` (chờ vô hạn khi giữ khoá; hiệu ứng `div` còn dùng cho hàm chỉ `abort` ⇒ quá chặt?); (c) E0502 khi `spawn` xuất hiện bên trong hàm truyền cho `with` (loại luôn `E0502_ok_spawn_worker`).
+
+## FB-V3-19 — ĐÃ SỬA (M3): bốn lỗi phân giải tên (Gemini V3-19, a/b/c TỰ TÁI HIỆN, d đọc mã)
+- (a) `◈ ⇲ a::secret;` trong `◈ ▦ sub` công khai hàm private của `a` ⇒ tệp khác gọi `a::sub::secret()` XANH (chạy trả 42). **Sửa:** `lookup_in` (nhánh `Entry::Use`) đòi chính mục đích thấy được từ chỗ tra (`target_visible`), nếu không ⇒ `Hidden` ⇒ E0203. Mẫu `tests/fail/E0203_reexport_private_nested/`.
+- (b) vòng `a::sub → b → a::other` giữa hai tệp qua module con XANH (cạnh nằm giữa module con nên không thành vòng). **Sửa:** `note_edge` thêm cạnh mức module-tệp (con trực tiếp của gốc). Mẫu `tests/fail/E0204_cycle_via_nested_module/`. Hệ quả: tệp `a` có module con dùng `b` mà `b` dùng `a` nay là E0204 (đúng: vòng a↔b).
+- (c) tệp `result.gt` làm `E0205` mọi hậu điều kiện `⊲` (biến ngầm `result` va tên module-tệp). **Sửa (quyết định nhỏ, nêu để duyệt):** biến NGẦM `result` không va chạm tên module-tệp ở gốc (người dùng không đổi tên được biến này; các va chạm khác vẫn E0205). Mẫu `tests/pass/V3_result_file_module/`.
+- (d) `module_name()` bỏ qua `lexed.errors` ⇒ tên module homoglyph/không NFC được nhận. **Sửa:** đòi `lexed.errors.is_empty()`. CHƯA có test riêng (đầu vào là tên TỆP; `module_file_name_for` đã ép về ASCII nên đường người dùng khó chạm).
+
+## FB-V3-26 — ĐÃ SỬA (M5 thông dịch, ngoài TCB): `V::Fn(NodeId)` vứt `generics` ⇒ ICE "drop glue của kiểu chưa cụ thể" / mất `Wipe` Secret (Gemini V3-26, TỰ TÁI HIỆN)
+- **Sửa:** `V::Fn(NodeId, Vec<Ty>)`: `Const::FnItem` cụ thể hoá generics theo khung tạo giá trị; gọi qua giá trị/`spawn`/`Mutex::with` chạy bằng `run_env` với môi trường kiểu đó. **Test:** `crates/gt-driver/tests/v3_interp_fnval.rs` (ĐỎ trước sửa: ICE).
+
+## FB-V3-27 — ĐÃ SỬA MỘT PHẦN (gt-fmt, Gemini V3-27, TỰ TÁI HIỆN từng ca bằng đọc mã)
+- ĐÃ SỬA: `& !` (ICE E9901 vì `&!` bị lex thành một token) ⇒ in `& !`; `( 1 // c1 ) // c2` (E1301 oan: hai comment cuối dòng cùng một token bị nối vào nhau) ⇒ xuống dòng; `⟳ i in 0..({ 1 } + 2) { }` (fmt bỏ ngoặc ⇒ E0101) ⇒ bọc khi toán hạng trái ngoài cùng là khối; Ed2 `(_) ≔ …` ⇒ bọc `(_)` khi mẫu không mở bằng `(`/định danh. **Test:** `crates/gt-fmt/tests/v3_27_regressions.rs`.
+- **CẦN OPUS (2 ca còn lại, ICE):** `Foo<>` (AST không phân biệt `Foo` và `Foo<>`) và `t.00` (AST giữ giá trị số 0, mất văn bản `00`) ⇒ token in ra ≠ token nguồn ⇒ ICE. Phương án: (1) parser từ chối `Foo<>` và chỉ số tuple có số 0 đứng đầu (E0101; SIẾT ngôn ngữ), (2) gt-fmt chuẩn hoá hai dạng này trong `align`/`verify` (nới bộ xác minh token), (3) giữ ICE (fail-closed, không ghi đè tệp).
+
+## FB-V3-29 — ĐÃ SỬA (công cụ xác minh fail-open, Gemini V3-29, đọc mã + thử từng ca)
+- `tools/tsan_check.sh`: luôn `exit 0` ⇒ nay `exit 1` khi có báo cáo TSan (mọi loại trừ "thread leak": gồm lock-order-inversion/heap-use-after-free) hoặc mã thoát lạ ở bất kỳ lần chạy nào; `.github/workflows/ci.yml` thêm `set -o pipefail` (nếu không `| tee` che mã thoát). CHƯA CHẠY lại TSan (cần clang-20 + gt-rt dựng với TSan).
+- `tools/unsafe_inventory.py`: bộ bỏ chú thích/chuỗi viết lại thành một lượt từ vựng (chú thích lồng, chuỗi thường/raw/byte, literal ký tự `'"'`, lifetime); `forbid(unsafe_code)` chỉ tính ngoài chú thích; mẫu `#[unsafe (…)]` có khoảng trắng; quét `build.rs` ở gốc crate. Thử 6 ca (`"/*"…"*/"`, `'"'`, thuộc tính cách, chú thích, lồng, raw): đúng cả 6; số `unsafe` của HEAD không đổi (89).
+- **Việc cho agent chính:** thêm 1 khối `unsafe` trong test của `runtime/gt-rt/src/lib.rs` (FB-V3-39) ⇒ `docs/unsafe_baseline.json` cần `runtime/gt-rt/src/lib.rs`: 89 → 90 (`python3 tools/unsafe_inventory.py --write` sau khi đọc).
+
+## FB-V3-37 — ĐÃ SỬA (DoS, gt-driver LSP, Gemini V3-37, đọc mã)
+- `read_msg` cấp `vec![0u8; Content-Length]` không trần ⇒ abort/OOM. **Sửa:** trần 64 MiB, dòng tiêu đề ≤ 8 KiB, đọc qua `take` (bộ nhớ theo dữ liệu thực nhận); vượt ⇒ thoát mã 1. **Test:** `crates/gt-driver/tests/lsp.rs::lsp_rejects_absurd_content_length_without_crashing`. `AstSpans` đệ quy chạy trong `run_with_big_stack` và độ sâu nay bị FB-V3-16 chặn; việc bỏ qua `ParamKind::Self_` chỉ ảnh hưởng hiển thị (hover/định nghĩa), CHƯA sửa.
+
+## FB-V3-38 — ĐÃ SỬA (che dấu sập, Gemini V3-38, đọc mã; CHƯA KIỂM trên Windows)
+- Mã thoát ÂM (NTSTATUS như `0xC0000005` = số âm) bị `clamp(1,255)` thành `ProgramExit(1)`. **Sửa:** `gt_driver::verdict::run_end_from_exit` ⇒ `Internal` (ICE, exit 2) cho mã âm; dùng ở `native::run_exe_timeout` và `rig run`. Thư mục tạm của `gritc run`: `native::secure_temp_dir` (tên pid+thời gian+bộ đếm, `create_dir` nguyên tử, 0700) thay cho `/tmp/gritc-<pid>` đoán được. **Test:** `native.rs::transient_tests::negative_status_is_internal_and_temp_dirs_are_unique`.
+
+## FB-V3-39 — ĐÃ SỬA (gt-rt, Gemini V3-39, đọc mã)
+- `ffi_bytes(p, n>0)` không kiểm `p.is_null()` ⇒ UB `from_raw_parts` (nay trả `None` ⇒ `gritrt_env_var` trả −1); `gritrt_env_var` rò rỉ + phình `files()` mỗi lần gọi ⇒ nay dùng lại tay cầm khi giá trị không đổi. **Test:** `runtime/gt-rt/src/lib.rs::env_var_null_nonzero_len_is_rejected_and_repeat_calls_do_not_grow_table`.
+
+## FB-V3-40 — ĐÃ SỬA (lib/std, Gemini V3-40)
+- `next_cap(2^63+1)` abort `overflow` ⇒ bão hoà 2^63; `parse_i64("-")` ⇒ `Invalid` (quyết định nhỏ, như Rust; trước là `Empty`); `pow_u64` O(exp_) ⇒ bình phương liên tiếp ≤ 32 vòng (cùng kết quả); `HashMap::rebuild(n)` công khai tự giữ bất biến (`live`, số ô ≥ 4·(live+1) luỹ thừa 2). **Test:** `std2_lib.rs` (mô hình `m_pi64` cho `"-"`, số mũ khổng lồ ở `pow_u64`, `next_cap_saturates_and_public_rebuild_keeps_the_map_consistent`).
+
+## FB-V3-41 — ĐÃ SỬA (rig, Gemini V3-41, TỰ TÁI HIỆN)
+- `rig.lock` có băm đa byte cắt giữa ký tự ở byte 23 ⇒ panic exit 101 ⇒ cắt theo KÝ TỰ. Gói gốc và gói phụ thuộc cùng tên (tổ tiên–hậu duệ) ⇒ hai mục `name = "foo"` trong `rig.lock` ⇒ nay lỗi mã 11. **Test:** `crates/rig/tests/rig.rs::lock_with_multibyte_hash_is_a_mismatch_not_a_panic`, `ancestor_and_descendant_with_same_package_name_are_rejected`.
+
+## FB-V3-44 — ĐÃ SỬA MỘT PHẦN (công cụ, Gemini V3-44, đọc mã)
+- `tools/main_check.sh`: `*.md` chỉ tính ở GỐC kho (một `crates/x/src/y.md` có thể được `include_str!`); `git diff --no-renames` (đổi tên mã sản phẩm sang `docs/` không còn bị che). `doc_test.py` bỏ qua hàng rào không nhãn `grit` là THIẾT KẾ đã ghi ở đầu tệp; `check_expectations.py`/`fuzz_session.sh`/`mut.py`: báo cáo không nêu lỗi cụ thể ⇒ CHƯA RÀ.
