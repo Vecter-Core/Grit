@@ -1,0 +1,5 @@
+// expect: fail E0313
+// note: V3-08/FB-V3-08: `AtomicInt` là trait lang đóng dấu (sealed): `⊐ AtomicInt for Cell<u32>` làm `Atomic<Cell<u32>>: Sync`
+⊐ AtomicInt for Cell<u32> {}
+■ G: Atomic<Cell<u32>> ≔ Atomic::new(Cell::new(0u32));
+ƒ main() → u32 ! ∅ { 0u32 }
