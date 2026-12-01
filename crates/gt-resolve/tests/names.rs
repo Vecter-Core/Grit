@@ -495,10 +495,18 @@ fn binding_scopes_follow_evaluation_order() {
     assert_err(&[("main.gt", "ƒ f() ! ∅ { ⟳ x in x { } }")], "E0201", 1);
     // lượng từ: miền được giải trước biến
     assert_err(&[("main.gt", "ƒ f() ! ∅ { ∀ x ∈ x : x ≥ 0; }")], "E0201", 1);
-    // biến vòng lặp thấy được trong ↓, ⋈ và thân
+    // Q-V3-33-exit (Opus 2026-12-01): biến vòng lặp KHÔNG thấy được trong ↓/⋈ của chính vòng (E0201 ×2), chỉ thấy trong thân
+    assert_err(
+        &[(
+            "main.gt",
+            "ƒ f(n: i32) ! ∅ { ⟳ i in 0..n ↓ n - i ⋈ i ≥ 0 { j ≔ i; } }",
+        )],
+        "E0201",
+        2,
+    );
     assert_ok(&[(
         "main.gt",
-        "ƒ f(n: i32) ! ∅ { ⟳ i in 0..n ↓ n - i ⋈ i ≥ 0 { j ≔ i; } }",
+        "ƒ f(n: i32) ! ∅ { ⟳ i in 0..n ↓ n ⋈ n ≥ 0 { j ≔ i; } }",
     )]);
     // binding của một nhánh match KHÔNG rò sang nhánh sau
     assert_ok(&[("main.gt", "ƒ f(o: i32) → i32 ! ∅ { ⌥ o { a ↦ a, b ↦ b } }")]);

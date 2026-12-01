@@ -1,0 +1,10 @@
+# E0201_loop_var_in_own_invariant: 1 chẩn đoán
+
+## [1] human
+error[E0201]: tên `i` chưa được định nghĩa
+ --> main.gt:5:23
+  |
+5 |   ⟳ i in 0u32..3u32 ⋈ i < 5u32 {
+  |                       ^ không tìm thấy trong phạm vi này
+## [1] json
+{"code":"E0201","level":"error","message":"tên `i` chưa được định nghĩa","file":"main.gt","span":{"start":{"offset":232,"line":5,"col":23},"end":{"offset":233,"line":5,"col":24}},"span_label":"không tìm thấy trong phạm vi này","labels":[],"notes":[],"suggestions":[]}
