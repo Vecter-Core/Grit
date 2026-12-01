@@ -1,0 +1,7 @@
+// expect: fail E0401
+// note: V3-15: P { b: r, a: *r } — move r (&!) trước rồi đọc *r
+▢ P<'a> { a: u32, b: &!'a u32 }
+ƒ bypass<'a>(r: &!'a u32) → P<'a> ! ∅ {
+  P { b: r, a: *r }
+}
+ƒ main() → u32 ! ∅ { 0u32 }

@@ -1,0 +1,8 @@
+// expect: pass
+// note: V3-25: arr[i] ← v trên [T; N] với T có Drop không làm cả arr mất khởi tạo
+ƒ main() → u32 ! {mem} {
+  a ≔ root_alloc();
+  μarr ≔ [Owned::new(&a, 1u32), Owned::new(&a, 2u32)];
+  arr[0usize] ← Owned::new(&a, 3u32);
+  0u32
+}

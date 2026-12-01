@@ -1,0 +1,8 @@
+// expect: pass
+// note: V3-34a: r: &![T; N] ép sang &[T] khi truyền vào hàm là TÁI MƯỢN, r còn dùng được sau
+ƒ f(s: &[u32]) → u32 ! ∅ { s.len() as u32 }
+ƒ g(r: &![u32; 2]) → u32 ! ∅ {
+  x ≔ f(r);
+  x + (*r)[0usize]
+}
+ƒ main() → u32 ! ∅ { μa ≔ [1u32, 2u32]; g(&!a) }

@@ -1,0 +1,11 @@
+// expect: fail E0404
+// note: V3-06: Drop tuỳ biến ghi đè *m.r trong khi &u64 trỏ vào còn sống
+▢ M<'a> { r: &!'a u64 }
+⊐ <'a> Drop for M<'a> {
+  ƒ drop(&!self) ! ∅ { *self.r ← 999u64; }
+}
+ƒ main() → u64 ! ∅ {
+  μn ≔ 1u64;
+  p: &u64 ≔ { m ≔ M { r: &!n }; &(*m.r) };
+  *p
+}

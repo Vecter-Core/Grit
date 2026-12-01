@@ -450,3 +450,27 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 
 ## FB-V3-35 — ĐÃ SỬA (2026-12-01): hàm generic đệ quy vô hạn CHƯA được gọi không vào đồ thị instance ⇒ không E0703 (Gemini V3-35, TỰ TÁI HIỆN)
 - **Sửa (`gt-term::instance_graph`):** hàm generic không có instance nào được thêm làm instance "mẫu" (đối số = chính tham số kiểu); với mẫu, `TraitMethod`/`Drop` phụ thuộc tham số bị bỏ (hàm chưa gọi không chạy được) thay vì rơi về đồ thị bảo thủ. Mẫu: `E0703_uncalled_generic_infinite_recursion`.
+
+## FB-V3-02 — NGHIÊM TRỌNG (OOB trong Grit thuần `! ∅`): `⟳ x in s` không chụp tham chiếu lát; `s ← &khác` trong thân đổi `*s` dưới chân `len` đã chụp (Gemini V3-02, TỰ TÁI HIỆN; ĐÃ SỬA 2026-12-01)
+- **Triệu chứng (số thật, trước sửa):** `bonus01_forslice_oob` (`μs: &[u64] ≔ &big; ⟳ x in s { acc ← acc +% *x; s ← &empty; }`) ⇒ check XANH; thông dịch ICE "chỉ số ngoài biên"; LLVM chạy đọc ngoài biên.
+- **Nguyên nhân gốc:** `for_in` (nhánh lát) dùng thẳng CHỖ `s` làm gốc: `len` chụp một lần nhưng mỗi vòng `(*s)[i]` đọc lại `s` (không assert biên vì `i < len` được coi là hiển nhiên).
+- **Sửa (`gt-mir/build/expr.rs::for_in`):** khi `iter` là chỗ, chụp vào biến tạm bất biến (`&T`: Copy; `&!T`: tái mượn `&!*s` sống suốt vòng ⇒ M6 chặn ghi `*s` trong thân). Giá trị đúng: duyệt đúng lát ban đầu (10).
+- **Test:** `crates/gt-mir/tests/v3_gemini_batch.rs::for_slice_iterates_a_snapshot_of_the_slice_ref_v3_02` (đỏ trước sửa; **tắt bản sửa** ⇒ đỏ). Chưa mở rộng bộ sinh/oracle (CHƯA LÀM).
+
+## FB-V3-06 — NGHIÊM TRỌNG (UAF/ghi đè sau `&T`): `TerminatorKind::Drop` kiểm xung đột `Depth::Shallow` ⇒ bỏ qua mượn sau `*` của trường khi chạy `⊐ Drop` tuỳ biến (Gemini V3-06, TỰ TÁI HIỆN; ĐÃ SỬA 2026-12-01)
+- **Triệu chứng:** `FreeOnDrop { o: &!Option<Owned<u64>> }` có `drop` ghi `*self.o ← None` trong khi `&u64` trỏ vào `Owned` sống tiếp ⇒ check XANH, heap UAF; `M { r: &!u64 }` ghi `999` qua `&u64` sống.
+- **Sửa (`gt-borrowck/check.rs`):** `Drop` của kiểu có nguồn glue (`holds_glue_source`: `Drop` người dùng/`Owned`) hoặc còn tham số kiểu ⇒ truy cập SÂU (`Depth::Deep`) ⇒ E0404. Kiểu không có glue giữ drop nông (không báo oan khi trả `&*g.r` từ struct chứa tham chiếu thường).
+- **Test:** `tests/fail/E0404_drop_impl_frees_owned_behind_live_ref.gt`, `E0404_drop_impl_overwrites_behind_live_ref.gt` (trước sửa: XANH).
+
+## FB-V3-15 — NGHIÊM TRỌNG (âm tính giả E0401 + dương tính giả): `StructLit` xếp lại toán hạng theo thứ tự KHAI BÁO trước khi dataflow thấy (Gemini V3-15, TỰ TÁI HIỆN; ĐÃ SỬA 2026-12-01)
+- **Triệu chứng:** `Pair { b: s, a: s.x }` / `P { b: r, a: *r }` XANH (move rồi đọc); `Pair { a: s.x, b: s }` (hợp lệ) bị E0401 oan.
+- **Sửa (`gt-mir/build/expr.rs`):** khi thứ tự viết ≠ khai báo, chụp từng toán hạng vào tạm THEO THỨ TỰ VIẾT rồi mới xếp lại. Test: `tests/fail/E0401_structlit_move_then_read_field_reordered.gt`, `E0401_structlit_move_then_deref_reordered.gt`, `tests/pass/V3_structlit_read_then_move_reordered.gt`.
+
+## Đợt V3 (gt-mir/gt-dataflow/gt-borrowck, 2026-12-01) — các sửa nhỏ kèm
+- **V3-25 (dương tính giả E0401 `arr[i] ← v`, `T` có Drop):** `init_term` coi `Drop(arr[i])` là move path cả `arr`; sửa: chỉ chỗ qua `Field/Downcast` (`gt-dataflow/analyses.rs`). Mẫu: `tests/pass/V3_array_elem_assign_drop_type.gt`.
+- **V3-31 (§3a):** `for i in x..({x ← 10; 5})` / lượng từ dùng `as_operand` hai cận không chụp ⇒ 0 vòng thay vì 5; sửa: `seq_operands`. Test `v3_gemini_batch::for_range_start_is_evaluated_before_the_end_expression_v3_31` (đỏ trước sửa).
+- **V3-33:** `a..=b` rỗng bỏ qua `⋈`; sửa: nhánh rỗng chạy `invariants_at_head` rồi thoát. Mẫu `tests/fail/E0901_inclusive_empty_range_invariant_false.gt`; test chạy `empty_inclusive_range_still_checks_the_invariant_v3_33`. CHƯA XỬ LÝ: kiểm `⋈` ở lúc THOÁT `i == hi` (ngữ nghĩa bất biến tại điểm thoát của `..=` chưa quy định — xem báo cáo CẦN OPUS).
+- **V3-34a:** nguồn `&!` ép sang `&[T]` dùng chung bị MOVE thay vì tái mượn ⇒ E0401 oan; sửa `unsize_of`. Mẫu `tests/pass/V3_unique_array_ref_unsize_to_shared_reborrows.gt`.
+- **V3-34b:** vòng lồng trong `iter` của `for` ghi đè `pending_loop` ⇒ vòng ngoài mất khỏi `Body.loops`; sửa: cất/trả `pending_loop`. Test `loop_inside_for_iter_keeps_the_outer_loop_recorded_v3_34b` (đỏ trước sửa).
+- **V3-34c:** `use_both(r, r.x)` (mượn hai pha hoãn tái mượn `&!*r`) bị E0403 oan vì `r.x` đọc lúc gọi; sửa: chụp toán hạng chỗ khác khi có toán hạng hoãn. Mẫu `tests/pass/V3_unique_ref_arg_with_field_read_arg.gt`.
+- **V3-43 (tiềm ẩn, CHƯA khai thác được):** `adt_invariant` đóng băng `false` cho nút trong chu trình ADT; sửa: không ghi nhớ `false` phụ thuộc nút ngoài đang tính (`gt-borrowck/regions.rs`). Không có mẫu tái hiện.

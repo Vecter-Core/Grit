@@ -1,0 +1,6 @@
+// expect: fail E0901
+// note: V3-33: a..=b rỗng cũng kiểm bất biến lúc vào; ⋈ false bị M7 chứng minh sai (trước sửa: xanh, chạy exit 0)
+ƒ main() → u32 ! ∅ {
+  ⟳ i in 1u32..=0u32 ⋈ false { }
+  0u32
+}

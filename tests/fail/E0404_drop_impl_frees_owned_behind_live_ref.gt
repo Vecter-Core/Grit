@@ -1,0 +1,19 @@
+// expect: fail E0404
+// note: V3-06: Drop tuỳ biến chạy thân drop (&!self) giải phóng Owned qua *g.o trong khi &u64 trỏ vào nó còn sống (UAF)
+▢ FreeOnDrop<'a> { o: &!'a Option<Owned<u64>> }
+⊐ <'a> Drop for FreeOnDrop<'a> {
+  ƒ drop(&!self) ! ∅ { *self.o ← Option::None; }
+}
+ƒ get_or<'a>(o: &'a Option<Owned<u64>>, fb: &'a u64) → &'a u64 ! ∅ {
+  ⌥ o { Option::Some(ow) ↦ ow.get(), Option::None ↦ fb }
+}
+ƒ main() → u64 ! {mem} {
+  al ≔ root_alloc();
+  zero ≔ 0u64;
+  μopt: Option<Owned<u64>> ≔ Option::Some(Owned::new(&al, 42u64));
+  p: &u64 ≔ {
+    g ≔ FreeOnDrop { o: &!opt };
+    get_or(&(*g.o), &zero)
+  };
+  *p
+}

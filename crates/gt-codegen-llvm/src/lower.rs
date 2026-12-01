@@ -1095,6 +1095,10 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 match &s.kind {
                     StatementKind::Assign(p, rv) => self.assign(&mut fx, p, rv)?,
                     StatementKind::Wipe(p) => {
+                        if fx.static_alias.contains_key(&p.local.index()) {
+                            // V3-10b: bí danh của static bất biến — không xoá global
+                            continue;
+                        }
                         // ADR-P2-03: xoá chỗ nguồn sau move — chỉ khi kiểu SAU KHI THẾ chứa Secret
                         if let Some(pty) = gt_mir::types::place_ty(fx.body, p) {
                             let ty = Self::sub(&fx, &pty);
@@ -1243,6 +1247,14 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         subst_inst(ty, &fx.params, &fx.args)
     }
 
+    /// Địa chỉ ô nhớ của một local (bí danh static ⇒ global của static; V3-09).
+    fn local_ptr(&mut self, fx: &Fx<'ctx, '_>, l: usize) -> R<PointerValue<'ctx>> {
+        if let Some(node) = fx.static_alias.get(&l) {
+            return Ok(self.static_global(*node)?.as_pointer_value());
+        }
+        Ok(fx.locals[l])
+    }
+
     fn place(&mut self, fx: &Fx<'ctx, '_>, p: &Place) -> R<PlaceVal<'ctx>> {
         let mut pv = PlaceVal {
             ptr: fx.locals[p.local.index()],
@@ -1300,11 +1312,8 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                     pv.meta = None;
                 }
                 PlaceElem::Index(l) => {
-                    let idx = llvm(self.builder.build_load(
-                        self.i64t(),
-                        fx.locals[l.index()],
-                        "idx",
-                    ))?
+                    let lp = self.local_ptr(fx, l.index())?;
+                    let idx = llvm(self.builder.build_load(self.i64t(), lp, "idx"))?
                     .into_int_value();
                     match pv.ty.clone() {
                         Ty::Array(elem, _) => {
@@ -1331,19 +1340,13 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                         },
                         other => return unsupported(format!("Subslice trên {other:?}")),
                     };
-                    let f = llvm(self.builder.build_load(
-                        self.i64t(),
-                        fx.locals[from.index()],
-                        "from",
-                    ))?
-                    .into_int_value();
+                    let fp = self.local_ptr(fx, from.index())?;
+                    let f = llvm(self.builder.build_load(self.i64t(), fp, "from"))?.into_int_value();
                     let t = match to {
-                        Some(l) => llvm(self.builder.build_load(
-                            self.i64t(),
-                            fx.locals[l.index()],
-                            "to",
-                        ))?
-                        .into_int_value(),
+                        Some(l) => {
+                            let tp = self.local_ptr(fx, l.index())?;
+                            llvm(self.builder.build_load(self.i64t(), tp, "to"))?.into_int_value()
+                        }
                         None => len,
                     };
                     let et = self.lower_ty(&elem)?;
@@ -1368,6 +1371,12 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         match o {
             Operand::Copy(p) | Operand::Move(p) => {
                 let pv = self.place(fx, p)?;
+                if fx.static_alias.contains_key(&p.local.index()) && self.has_interior_mut(&pv.ty) {
+                    // V3-10c: sao chép bitwise một static có mutability bên trong (Mutex/Atomic/Cell) không nguyên tử
+                    return unsupported(
+                        "sao chép giá trị của static có mutability bên trong (Atomic/Mutex/Cell)",
+                    );
+                }
                 let v = self.load_place(&pv)?;
                 Ok((v, pv.ty))
             }
@@ -1544,6 +1553,11 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         ops: &[Operand],
     ) -> R<()> {
         let ct = self.lower_ty(dty)?;
+        // V3-11: đọc HẾT toán hạng trước khi ghi bất kỳ trường nào của đích (đích có thể là nguồn: `p ← (p.1, p.0)`)
+        let mut vals = Vec::with_capacity(ops.len());
+        for op in ops {
+            vals.push(self.operand(fx, op)?.0);
+        }
         // (con trỏ gốc của các trường, kiểu struct chứa chúng)
         let (base, st): (PointerValue<'ctx>, Option<StructType<'ctx>>) = match kind {
             AggregateKind::Tuple => (dp, Some(ct.into_struct_type())),
@@ -1568,8 +1582,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 }
             }
         };
-        for (i, op) in ops.iter().enumerate() {
-            let (v, _) = self.operand(fx, op)?;
+        for (i, v) in vals.into_iter().enumerate() {
             let slot = match (kind, st) {
                 (AggregateKind::Array(_), _) => {
                     let ix = self.i64t().const_int(i as u64, false);
@@ -2077,6 +2090,13 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 llvm(
                     self.builder
                         .build_unconditional_branch(fx.blocks[b.index()]),
+                )?;
+            }
+            TerminatorKind::Drop { place, target } if fx.static_alias.contains_key(&place.local.index()) => {
+                // V3-10a: bí danh của static bất biến — không chạy Drop lên global
+                llvm(
+                    self.builder
+                        .build_unconditional_branch(fx.blocks[target.index()]),
                 )?;
             }
             TerminatorKind::Drop { place, target } => {
@@ -3561,9 +3581,35 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             llvm(self.builder.build_load(self.ptr_type(), ptr_p, "old"))?.into_pointer_value();
         // len ≤ cap và cap*size không tràn (đã kiểm ở lần cấp trước) ⇒ len*size không tràn
         let used = llvm(self.builder.build_int_mul(len, sz, "used"))?;
-        llvm(self.builder.build_memcpy(np, align, old, align, used))?;
+        self.memcpy_nonempty(fx, np, align, old, align, used)?;
         llvm(self.builder.build_store(ptr_p, np))?;
         llvm(self.builder.build_store(cap_p, ncap))?;
+        Ok(())
+    }
+
+    /// V3-23: `llvm.memcpy` với con trỏ `null` là UB ngay cả khi độ dài 0 ⇒ chỉ chép khi `len != 0`
+    fn memcpy_nonempty(
+        &mut self,
+        fx: &Fx<'ctx, '_>,
+        dst: PointerValue<'ctx>,
+        da: u32,
+        src: PointerValue<'ctx>,
+        sa: u32,
+        len: IntValue<'ctx>,
+    ) -> R<()> {
+        let nz = llvm(self.builder.build_int_compare(
+            IntPredicate::NE,
+            len,
+            len.get_type().const_zero(),
+            "cpy.nz",
+        ))?;
+        let doit = self.ctx.append_basic_block(fx.f, "cpy.do");
+        let done = self.ctx.append_basic_block(fx.f, "cpy.done");
+        llvm(self.builder.build_conditional_branch(nz, doit, done))?;
+        self.builder.position_at_end(doit);
+        llvm(self.builder.build_memcpy(dst, da, src, sa, len))?;
+        llvm(self.builder.build_unconditional_branch(done))?;
+        self.builder.position_at_end(done);
         Ok(())
     }
 
@@ -3661,7 +3707,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             llvm(self.builder.build_load(self.ptr_type(), ptr_p, "cur"))?.into_pointer_value();
         let i8t: BasicTypeEnum<'ctx> = self.ctx.i8_type().into();
         let dst = self.gep(i8t, cur, &[len])?;
-        llvm(self.builder.build_memcpy(dst, 1, src, 1, n))?;
+        self.memcpy_nonempty(fx, dst, 1, src, 1, n)?;
         llvm(self.builder.build_store(len_p, sum_v))?;
         Ok(())
     }
@@ -3943,7 +3989,12 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             return internal("Option thiếu đối số kiểu");
         };
         let lt = self.lower_ty(t)?;
-        llvm(self.builder.build_load(lt, f0, "opt.val"))
+        let val = llvm(self.builder.build_load(lt, f0, "opt.val"))?;
+        // V3-14a (D13): `unwrap` chép `Option<T>` vào ô tạm `opt.tmp`; giá trị đã nạp vào thanh ghi ⇒ xoá bản Secret còn trên ngăn xếp
+        if intr == Intr::OptUnwrap && self.t.db.secret_used && self.t.db.contains_secret(&opt_ty) {
+            self.secret_wipe(ptr, &opt_ty)?;
+        }
+        Ok(val)
     }
 
     /// `Cap<Env>::var` → `Option<&str>`: tay cầm `h ≥ 0` ⇒ `Some(khung nhìn bảng tệp h)`, ngược lại `None` (TCB A, 2026-11-30).

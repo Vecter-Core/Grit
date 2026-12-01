@@ -87,6 +87,28 @@ const RUNTIME_DECLS: [(&str, Option<&str>); 10] = [
     ("gritrt_bytes_eq", None),
 ];
 
+/// Chữ ký ĐÚNG (tham số, kết quả) của từng hàm runtime trong `RUNTIME_DECLS` — như codegen LLVM phát (V3-36b: `declare` đúng tên nhưng sai chữ ký ⇒ từ chối).
+fn runtime_sig(name: &str) -> Option<(Vec<gt_glir::Ty>, gt_glir::Ty)> {
+    use gt_glir::Ty as G;
+    let table: [(&str, Vec<G>, G); 9] = [
+        ("gritrt_arena_new", Vec::new(), G::I32),
+        ("gritrt_arena_alloc", vec![G::I32, G::I64, G::I64], G::Ptr),
+        ("gritrt_arena_reset", vec![G::I32], G::Void),
+        ("gritrt_utf8_valid", vec![G::Ptr, G::I64], G::I32),
+        ("gritrt_heap_alloc", vec![G::I64, G::I64], G::Ptr),
+        ("gritrt_heap_free", vec![G::Ptr, G::I64, G::I64], G::Void),
+        ("gritrt_secret_wipe", vec![G::Ptr, G::I64], G::Void),
+        ("gritrt_mutex_lock", vec![G::Ptr], G::Void),
+        ("gritrt_mutex_unlock", vec![G::Ptr], G::Void),
+    ];
+    let bytes_eq = ("gritrt_bytes_eq", vec![G::Ptr, G::I64, G::Ptr, G::I64], G::I32);
+    table
+        .into_iter()
+        .chain(std::iter::once(bytes_eq))
+        .find(|(n, _, _)| *n == name)
+        .map(|(_, p, r)| (p, r))
+}
+
 /// Hàm vào của chương trình (như `emit_entry` của codegen): `gt_entry` gọi `main` của Grit (+ báo kết quả), `main` của C gọi `gritrt_start`.
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -199,6 +221,16 @@ pub fn lower<'c>(
         if !RUNTIME_DECLS.iter().any(|(n, _)| *n == d.name) {
             return Err(format!(
                 "`declare @{}` ngoài bảng runtime của bộ hạ",
+                d.name
+            ));
+        }
+        let sig_ok = match runtime_sig(&d.name) {
+            Some((p, r)) => p == d.params && r == d.ret,
+            None => false,
+        };
+        if !sig_ok {
+            return Err(format!(
+                "`declare @{}` sai chữ ký so với bảng runtime của bộ hạ",
                 d.name
             ));
         }

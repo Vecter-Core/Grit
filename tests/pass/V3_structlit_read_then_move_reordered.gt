@@ -1,0 +1,8 @@
+// expect: pass
+// note: V3-15: Pair { a: s.x, b: s } hợp lệ (đọc s.x TRƯỚC khi move s) dù thứ tự khai báo là b, a — trước sửa bị E0401 oan
+▢ S { x: u32, o: Owned<u32> }
+▢ Pair { b: S, a: u32 }
+ƒ ok(s: S) → Pair ! ∅ {
+  Pair { a: s.x, b: s }
+}
+ƒ main() → u32 ! ∅ { 0u32 }

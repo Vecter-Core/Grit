@@ -604,7 +604,18 @@ impl Lw<'_> {
             Operand::Const(Const::Str(text)) => {
                 // chuỗi hằng ⇒ global bất biến + con trỏ béo `{@global, len}` dựng trong slot phụ
                 let bytes = text.as_bytes().to_vec();
-                let name = format!("s.{:016x}", gt_types::fnv1a64(&bytes));
+                // V3-36a: chống va chạm băm — cùng tên nhưng khác nội dung ⇒ thêm hậu tố đếm cho tới khi trùng khớp nội dung hoặc chưa có
+                let h = gt_types::fnv1a64(&bytes);
+                let mut name = format!("s.{h:016x}");
+                let mut k = 0u32;
+                while self
+                    .globals
+                    .iter()
+                    .any(|g| g.name == name && g.bytes != bytes)
+                {
+                    k += 1;
+                    name = format!("s.{h:016x}.{k}");
+                }
                 if !self.globals.iter().any(|g| g.name == name) {
                     self.globals.push(gt_glir::Global {
                         name: name.clone(),
@@ -2572,8 +2583,12 @@ impl Lw<'_> {
                 };
                 let elem = (**elem).clone();
                 let ge = gty(self.db, &elem)?;
-                for (i, o) in ops.iter().enumerate() {
-                    let (v, _) = self.operand(o)?;
+                // V3-11: đọc HẾT toán hạng trước khi ghi phần tử nào của đích (`a ← [a[1], a[0]]`)
+                let mut vals = Vec::with_capacity(ops.len());
+                for o in ops {
+                    vals.push(self.operand(o)?.0);
+                }
+                for (i, v) in vals.into_iter().enumerate() {
                     if is_unit(&elem) {
                         continue;
                     }
@@ -2601,6 +2616,11 @@ impl Lw<'_> {
                     ),
                     k => k.clone(),
                 };
+                // V3-11: đọc HẾT toán hạng trước khi ghi tag/trường nào của đích (`p ← (p.1, p.0)`)
+                let mut vals: Vec<Option<Opd>> = Vec::with_capacity(ops.len());
+                for o in ops {
+                    vals.push(Some(self.operand(o)?.0));
+                }
                 let (ptr, dty) = self.place(dest)?;
                 let (field_tys, tag): (Vec<Ty>, Option<u32>) = match (kind, &dty) {
                     (gt_mir::AggregateKind::Tuple, Ty::Tuple(v)) => (v.clone(), None),
@@ -2656,11 +2676,13 @@ impl Lw<'_> {
                 } else {
                     (ptr, gty(self.db, &dty)?)
                 };
-                for (i, (o, ft)) in ops.iter().zip(&field_tys).enumerate() {
+                for (i, ft) in field_tys.iter().enumerate() {
                     if is_unit(ft) {
                         continue;
                     }
-                    let (v, _) = self.operand(o)?;
+                    let Some(v) = vals[i].take() else {
+                        return un("Aggregate: toán hạng đã dùng");
+                    };
                     let fp = self.t();
                     self.push(Inst::FieldPtr {
                         d: fp.clone(),
