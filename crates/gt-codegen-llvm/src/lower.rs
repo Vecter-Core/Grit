@@ -2032,7 +2032,8 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             if fi.bits() <= 32 {
                 return Ok(self.ctx.bool_type().const_int(1, false).into());
             }
-            let i64t = self.i64t();
+            // FB-V3-22b: hằng cùng kiểu với `x` (i64 HOẶC i128) — trước đây luôn `i64` ⇒ verifier từ chối `add i128 %x, i64 …`
+            let i64t = iv.get_type();
             let lim = 1u64 << 53;
             let ok = if fi.signed() {
                 // (x + 2^53) <= 2^54 theo so sánh KHÔNG dấu
