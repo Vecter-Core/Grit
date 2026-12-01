@@ -1073,6 +1073,18 @@ impl<'e, 'a> Checker<'e, 'a> {
         }
     }
 
+    /// Chuỗi `Ref` lồng nhau chỉ cho ghi khi MỌI lớp là `&!` (V3-07: `&!&T` không ghi được qua lớp `&`).
+    pub(crate) fn ref_chain_mut(t: &Ty) -> bool {
+        let mut cur = t;
+        while let Ty::Ref(m, inner) = cur {
+            if !*m {
+                return false;
+            }
+            cur = inner;
+        }
+        true
+    }
+
     /// Chỗ (place) này có thể thay đổi không? (D5)
     pub(crate) fn place_mutable(&self, e: &Expr) -> bool {
         match &e.kind {
@@ -1083,7 +1095,8 @@ impl<'e, 'a> Checker<'e, 'a> {
             },
             ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => {
                 match self.types.get(&base.id).map(|t| self.infer.resolve(t)) {
-                    Some(Ty::Ref(m, _)) => m,
+                    // V3-07: autoderef bóc MỌI lớp `Ref` ⇒ mọi lớp phải là `&!`
+                    Some(t @ Ty::Ref(..)) => Self::ref_chain_mut(&t),
                     Some(Ty::Err) => true,
                     _ => self.place_mutable(base),
                 }
