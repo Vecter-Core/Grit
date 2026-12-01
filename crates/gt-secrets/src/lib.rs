@@ -356,6 +356,37 @@ fn scan_body(t: &TypesOutput, b: &Body, out: &mut Vec<Finding>) {
                 && matches!(&i.self_ty, Ty::Adt(d, _) if Some(d) == t.db.lang.get(&Lang::Secret))
         })
     };
+    // V3-30: tập local mà một tham chiếu local có THỂ trỏ tới (không theo luồng điều khiển: bảo thủ). Ghi giá trị nhiễm qua `*p ← v` hoặc
+    // đưa nó vào lời gọi cùng đối số tham chiếu (`Cell::set(&c, v)`, `Mutex::with`, …) làm NHIỄM các local được trỏ tới.
+    let mut pts: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); n];
+    loop {
+        let mut grew = false;
+        for bb in &b.blocks {
+            for s in &bb.statements {
+                if let StatementKind::Assign(dst, rv) = &s.kind {
+                    let mut add: Vec<usize> = Vec::new();
+                    match rv {
+                        Rvalue::Ref(_, _, q) => {
+                            add.push(q.local.index());
+                            if q.projection.iter().any(|e| matches!(e, gt_mir::PlaceElem::Deref)) {
+                                add.extend(pts[q.local.index()].iter().copied());
+                            }
+                        }
+                        Rvalue::Use(Operand::Copy(q) | Operand::Move(q)) => {
+                            add.extend(pts[q.local.index()].iter().copied());
+                        }
+                        _ => {}
+                    }
+                    for a in add {
+                        grew |= pts[dst.local.index()].insert(a);
+                    }
+                }
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
     // lan truyền taint tới điểm cố định (không theo luồng điều khiển: bảo thủ)
     loop {
         let mut changed = false;
@@ -371,6 +402,19 @@ fn scan_body(t: &TypesOutput, b: &Body, out: &mut Vec<Finding>) {
                         tainted[dst.local.index()] = true;
                         changed = true;
                     }
+                    if src
+                        && dst
+                            .projection
+                            .iter()
+                            .any(|e| matches!(e, gt_mir::PlaceElem::Deref))
+                    {
+                        for &q in &pts[dst.local.index()] {
+                            if !tainted[q] {
+                                tainted[q] = true;
+                                changed = true;
+                            }
+                        }
+                    }
                 }
             }
             if let Some(TerminatorKind::Call {
@@ -382,6 +426,16 @@ fn scan_body(t: &TypesOutput, b: &Body, out: &mut Vec<Finding>) {
                 if any && !tainted[dest.local.index()] {
                     tainted[dest.local.index()] = true;
                     changed = true;
+                }
+                if args.iter().filter_map(operand_locals).any(|l| tainted[l]) {
+                    for l in args.iter().filter_map(operand_locals) {
+                        for &q in &pts[l] {
+                            if !tainted[q] {
+                                tainted[q] = true;
+                                changed = true;
+                            }
+                        }
+                    }
                 }
             }
         }
