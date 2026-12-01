@@ -185,8 +185,16 @@ pub(crate) fn place(src: &str, base: &str, edition: u32) -> Result<String, Place
             out.push_str(gap);
         }
         out.push_str(&base[start..end]);
-        for c in &a.after[j] {
-            out.push_str("  ");
+        for (k, c) in a.after[j].iter().enumerate() {
+            if k == 0 {
+                out.push_str("  ");
+            } else {
+                // V3-27: comment cuối dòng thứ hai trở đi cùng gắn vào MỘT token (ngoặc nguồn bị bỏ: `( 1 // c1 ) // c2`)
+                // không được nối vào comment trước (sẽ thành một comment duy nhất ⇒ E1301): xuống dòng cùng thụt lề
+                let ind = line_indent(&out);
+                out.push('\n');
+                out.push_str(&ind);
+            }
             out.push_str(c);
         }
         trail_pending = !a.after[j].is_empty();

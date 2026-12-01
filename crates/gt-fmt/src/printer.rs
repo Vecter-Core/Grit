@@ -417,7 +417,14 @@ impl Fmt {
                 let lt = lifetime
                     .as_ref()
                     .map_or(String::new(), |l| format!("'{} ", l.name));
-                format!("&{}{lt}{}", if *mutable { "!" } else { "" }, self.ty(inner))
+                let it = self.ty(inner);
+                // V3-27: `&` + `!` (kiểu never) sẽ được lexer đọc thành MỘT token `&!` (borrow mut) ⇒ phải tách bằng dấu cách
+                let sep = if !*mutable && lt.is_empty() && it.starts_with('!') {
+                    " "
+                } else {
+                    ""
+                };
+                format!("&{}{lt}{sep}{it}", if *mutable { "!" } else { "" })
             }
             TypeKind::Array { elem, len } => {
                 let l = self.expr(len, 0, false, 0);
@@ -569,7 +576,18 @@ impl Fmt {
                     .as_ref()
                     .map_or(String::new(), |t| format!(": {}", self.ty(t)));
                 let v = self.expr(init, 0, false, indent);
-                format!("{}{t} ≔ {v};", self.pat(pat))
+                let ps = self.pat(pat);
+                // V3-27 (Ed2): câu lệnh chỉ được nhận là `let` phân rã khi mở đầu bằng `(` hoặc định danh; mẫu khác (`_`, literal, `..`) phải bọc ngoặc
+                let mut cs = ps.chars();
+                let (c0, c1) = (cs.next(), cs.next());
+                let ident_start = c0.is_some_and(|c| c.is_alphabetic())
+                    || (c0 == Some('_') && c1.is_some_and(|c| c.is_alphanumeric() || c == '_'));
+                let ps = if ps.starts_with('(') || ident_start {
+                    ps
+                } else {
+                    format!("({ps})")
+                };
+                format!("{ps}{t} ≔ {v};")
             }
             StmtKind::Assign { target, value } => {
                 let t = self.expr(target, 9, false, indent);
@@ -672,6 +690,22 @@ impl Fmt {
         if paren { format!("({s})") } else { s }
     }
 
+    /// Token đầu tiên của biểu thức (khi in) là `{` của một khối? (đi theo toán hạng trái của toán tử hai ngôi/ép kiểu/gọi/trường/chỉ số/`?`/range có cận đầu)
+    fn leftmost_is_block(e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Block(_) => true,
+            ExprKind::Binary { lhs, .. } => Self::leftmost_is_block(lhs),
+            ExprKind::Cast { expr, .. } => Self::leftmost_is_block(expr),
+            ExprKind::Call { callee, .. } => Self::leftmost_is_block(callee),
+            ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => {
+                Self::leftmost_is_block(base)
+            }
+            ExprKind::Try(inner) => Self::leftmost_is_block(inner),
+            ExprKind::Range { start: Some(s), .. } => Self::leftmost_is_block(s),
+            _ => false,
+        }
+    }
+
     fn comma_list(&mut self, xs: &[Expr], indent: usize) -> String {
         xs.iter()
             .map(|x| self.expr(x, 0, false, indent))
@@ -756,7 +790,8 @@ impl Fmt {
                 let en = match end {
                     None => String::new(),
                     // trong ngữ cảnh cấm struct, `{` sau `..` bắt đầu khối chứ không phải cận cuối
-                    Some(x) if ns && matches!(x.kind, ExprKind::Block(_)) => {
+                    // V3-27: gồm cả khi khối là toán hạng TRÁI ngoài cùng (`{ 1 } + 2`): bọc cả `x`
+                    Some(x) if ns && Self::leftmost_is_block(x) => {
                         format!("({})", self.expr_inner(x, false, indent))
                     }
                     Some(x) => self.expr(x, 2, ns, indent),
