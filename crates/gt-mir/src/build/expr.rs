@@ -1750,21 +1750,8 @@ impl Builder<'_> {
     }
 
     fn if_into(&mut self, dest: &Place, cond: &Expr, then_b: &Block, els: Option<&Expr>) -> R<()> {
-        // gấp hằng nghĩa đen (ADR-020 §4b): KHÔNG const-prop
-        if let ExprKind::Lit(Lit {
-            kind: LitKind::Bool(v),
-            ..
-        }) = &cond.kind
-        {
-            return if *v {
-                self.lower_block(dest, then_b)
-            } else {
-                match els {
-                    Some(x) => self.in_stmt(|b| b.expr_into(dest, x)),
-                    None => self.assign_unit_if_unit(dest),
-                }
-            };
-        }
+        // FB-V3-32: literal `true/false` KHÔNG còn bỏ nhánh chết khi hạ; CFG giữ cả hai nhánh (`switchInt` trên hằng) để M6/M7/M8 thấy chúng.
+        // Chỉ `completeness` (E0307, `→ !`) gấp `switchInt` hằng (ADR-020 §4b: không const-prop).
         if Self::is_compound_cond(cond) {
             let then_bb = self.new_block();
             let else_bb = self.new_block();

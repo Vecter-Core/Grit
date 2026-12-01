@@ -153,6 +153,47 @@ pub fn reachable(body: &Body) -> Vec<bool> {
     seen
 }
 
+/// Như [`reachable`] nhưng gấp `switchInt` trên hằng bool/số (literal `⎇ true/false`): chỉ cạnh được chọn là tới được.
+/// Chỉ dùng cho phán đoán đường trả về (E0307, `→ !`; ADR-020 §4b), KHÔNG cho `prune_unreachable`.
+#[must_use]
+pub fn reachable_folded(body: &Body) -> Vec<bool> {
+    let mut seen = vec![false; body.blocks.len()];
+    let mut stack = vec![ENTRY];
+    while let Some(b) = stack.pop() {
+        if b.index() >= seen.len() || seen[b.index()] {
+            continue;
+        }
+        seen[b.index()] = true;
+        if let Some(t) = &body.blocks[b.index()].terminator {
+            if let TerminatorKind::SwitchInt {
+                discr: Operand::Const(c),
+                targets,
+                otherwise,
+            } = &t.kind
+                && let Some(v) = const_switch_value(c)
+            {
+                let next = targets
+                    .iter()
+                    .find(|(k, _)| *k == v)
+                    .map_or(*otherwise, |(_, bb)| *bb);
+                stack.push(next);
+                continue;
+            }
+            for s in t.kind.successors().into_iter().rev() {
+                stack.push(s);
+            }
+        }
+    }
+    seen
+}
+
+fn const_switch_value(c: &Const) -> Option<u128> {
+    match c {
+        Const::Bool(v) => Some(u128::from(*v)),
+        _ => None,
+    }
+}
+
 /// `Ty::Err`/`Ty::Infer` ở BẤT KỲ độ sâu nào (M5 chỉ chạy khi M4 sạch ⇒ không bao giờ được xuất hiện trong MIR; FAIL_OPEN_AUDIT S-D).
 fn unresolved(t: &Ty) -> bool {
     match t {

@@ -258,7 +258,7 @@ fn lower_contracts(
 /// Kiểm đầy đủ (ADR-020 §4): E0307 khi lối rơi cuối hàm tới được; hàm `→ !` có `Return` tới được.
 #[must_use]
 pub fn completeness(t: &TypesOutput, b: &Body) -> Vec<Diagnostic> {
-    let reach = validate::reachable(b);
+    let reach = validate::reachable_folded(b);
     let mut out = Vec::new();
     if let Some((bb, span)) = b.fall_off
         && reach[bb.index()]
