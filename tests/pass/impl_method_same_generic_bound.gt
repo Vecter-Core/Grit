@@ -1,0 +1,9 @@
+// expect: pass
+// note: V3-04: impl khai cùng ràng buộc (hoặc ít hơn) trên tham số kiểu của phương thức như trait ⇒ hợp lệ
+▢ S {}
+⊏ Dup { ƒ dup<U: Copy>(&self, x: U) → (U, U) ! ∅; ƒ pick<U: Copy>(&self, x: U) → U ! ∅; }
+⊐ Dup for S {
+  ƒ dup<U: Copy>(&self, x: U) → (U, U) ! ∅ { (x, x) }
+  ƒ pick<U>(&self, x: U) → U ! ∅ { x }
+}
+ƒ main() → u32 ! ∅ { 0u32 }
