@@ -15,6 +15,24 @@ pub struct Lin {
     pub c: I256,
 }
 
+/// Gộp hệ số cùng biến; tích luỹ bằng `i64` (V3-12e: `i8` quấn vòng khi ≥ 128/256 lần cùng một biến ⇒ hệ số `256·x ≡ 0` làm biến biến mất);
+/// hệ số `|k| > 1` hoặc quá 4 biến ⇒ `None` (không biểu diễn).
+fn merge_coeffs(it: impl Iterator<Item = (i8, VarId)>) -> Option<Vec<(i8, VarId)>> {
+    let mut acc: Vec<(i64, VarId)> = Vec::new();
+    for (s, v) in it {
+        if let Some(e) = acc.iter_mut().find(|(_, w)| *w == v) {
+            e.0 += i64::from(s);
+        } else {
+            acc.push((i64::from(s), v));
+        }
+    }
+    acc.retain(|(s, _)| *s != 0);
+    if acc.iter().any(|(s, _)| s.abs() > 1) || acc.len() > 4 {
+        return None;
+    }
+    Some(acc.into_iter().map(|(s, v)| (s as i8, v)).collect())
+}
+
 #[must_use]
 pub fn lin(t: &Term) -> Option<Lin> {
     fn go(t: &Term, sign: i8, out: &mut Lin) -> Option<()> {
@@ -48,20 +66,7 @@ pub fn lin(t: &Term) -> Option<Lin> {
         c: I256::ZERO,
     };
     go(t, 1, &mut l)?;
-    // gộp cùng biến
-    let mut merged: Vec<(i8, VarId)> = Vec::new();
-    for (s, v) in l.vars {
-        if let Some(e) = merged.iter_mut().find(|(_, w)| *w == v) {
-            e.0 += s;
-        } else {
-            merged.push((s, v));
-        }
-    }
-    merged.retain(|(s, _)| *s != 0);
-    if merged.iter().any(|(s, _)| s.abs() > 1) || merged.len() > 4 {
-        return None;
-    }
-    l.vars = merged;
+    l.vars = merge_coeffs(l.vars.iter().copied())?;
     Some(l)
 }
 
@@ -72,18 +77,7 @@ pub fn lin_diff(a: &Lin, b: &Lin) -> Option<Lin> {
     for (s, v) in &b.vars {
         vars.push((-s, *v));
     }
-    let mut merged: Vec<(i8, VarId)> = Vec::new();
-    for (s, v) in vars {
-        if let Some(e) = merged.iter_mut().find(|(_, w)| *w == v) {
-            e.0 += s;
-        } else {
-            merged.push((s, v));
-        }
-    }
-    merged.retain(|(s, _)| *s != 0);
-    if merged.iter().any(|(s, _)| s.abs() > 1) || merged.len() > 4 {
-        return None;
-    }
+    let merged = merge_coeffs(vars.into_iter())?;
     Some(Lin {
         vars: merged,
         c: a.c.checked_sub(b.c)?,

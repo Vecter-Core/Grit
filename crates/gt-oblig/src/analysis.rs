@@ -444,7 +444,11 @@ impl<'a> Ctx<'a> {
         for (i, d) in body.locals.iter().enumerate() {
             match &d.ty {
                 GTy::Ref(_, inner) if matches!(**inner, GTy::Slice(_)) => {
-                    slice_atom.insert(i, LEN_BASE + root_of(i) as VarId);
+                    // V3-12e: local (hoặc gốc) bị mượn `&!` có thể bị ghi qua con trỏ ⇒ độ dài không được theo dõi (fail-closed)
+                    let root = root_of(i);
+                    if !aliased[i] && !aliased[root] {
+                        slice_atom.insert(i, LEN_BASE + root as VarId);
+                    }
                 }
                 GTy::Ref(_, inner) => {
                     if let GTy::Array(_, n) = &**inner {
@@ -525,8 +529,9 @@ impl<'a> Ctx<'a> {
             let g = ghosts.entry(sp.head as usize).or_default();
             for v in &sp.vars {
                 if !g.iter().any(|(o, _)| o == v) && ghost_count < GHOST_MAX_VARS {
+                    // V3-12a: biến bóng RIÊNG cho từng (đầu vòng, biến gốc): hai vòng lồng dùng chung biến gốc không được ghi đè bản chụp của nhau
+                    let gv = GHOST_BASE + ghost_count as VarId;
                     ghost_count += 1;
-                    let gv = GHOST_BASE + *v;
                     g.push((*v, gv));
                     // mỗi biến bóng chỉ MỘT lần trong zone (hai vòng có thể dùng chung biến gốc)
                     if use_zone && !zvars.contains(&gv) {
@@ -967,7 +972,8 @@ impl<'a> Ctx<'a> {
                 let l = p.local.index();
                 match p.projection.as_slice() {
                     [] => {
-                        if !matches!(self.body.locals[l].ty, GTy::Bool) {
+                        // V3-12e: bool bị mượn `&!` có thể bị ghi qua con trỏ ⇒ không theo dõi
+                        if !matches!(self.body.locals[l].ty, GTy::Bool) || self.aliased[l] {
                             return None;
                         }
                         if let Some(Def::Bool { p: pr }) = st.defs.get(&l) {
@@ -1368,6 +1374,12 @@ impl<'a> Ctx<'a> {
                         }
                         _ => self.forget_fields(st, l),
                     }
+                    // V3-12d: ghi qua phép chiếu đổi giá trị của `l` ⇒ nguyên tử vị từ thuần trên `l` (và nguyên tử bool của `l`) cũ phải bị xoá
+                    // (trước đây chỉ `purge` defs/facts; `st.env` vẫn giữ `is_off(f)` cũ ⇒ nhánh đạt được bị coi là chết)
+                    st.env.forget_atom(self.bool_atom(l));
+                    st.env
+                        .retain_atoms(|a| !(a >= PRED_BASE && ((a - PRED_BASE) % 1024) as usize == l));
+                    self.purge(st, l);
                 }
             }
             StatementKind::StorageLive(l) | StatementKind::StorageDead(l) => {
@@ -1947,10 +1959,13 @@ impl<'a> Ctx<'a> {
         if DROP_VARIANT_FOR_TEST.load(std::sync::atomic::Ordering::SeqCst) {
             return;
         }
-        let map: BTreeMap<VarId, Term> = sp
-            .vars
-            .iter()
-            .map(|v| (*v, Term::Var(GHOST_BASE + *v)))
+        // V3-12a: ánh xạ biến gốc → biến bóng RIÊNG của vòng này (không dùng chung giữa các vòng)
+        let map: BTreeMap<VarId, Term> = self
+            .ghosts
+            .get(&(sp.head as usize))
+            .into_iter()
+            .flatten()
+            .map(|(v, g)| (*v, Term::Var(*g)))
             .collect();
         // GÓI 7 S2.a (FB-C nghiêm trọng): biến bóng chỉ được cấp tới `GHOST_MAX_VARS`. Vòng bị thiếu bóng cho một biến của biến thể sẽ so với biến bóng
         // CŨ (chụp ở vòng trước, còn nằm trong trạng thái) ⇒ có thể "chứng minh" một vòng không dừng. Thiếu bóng riêng ⇒ KHÔNG ĐƯỢC chứng minh (Unknown ⇒ E0702).
