@@ -326,3 +326,87 @@ fn lsp_file_names_and_edition_do_not_hide_diagnostics() {
     );
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// Kiểm kê GĐ1 (M13, 2026-12-01): hover trên biến/chỗ khai báo biến cục bộ = KIỂU do M4 suy; định nghĩa của biến CỤC BỘ = ident khai
+/// báo (tham số, `≔`), không phải item trùng tên; vị trí không phải định danh vẫn `null`. LSP chỉ hiển thị (không thêm lỗi E).
+#[test]
+fn lsp_hover_shows_local_types_and_definition_finds_local_declarations() {
+    let dir = std::env::temp_dir().join(format!("gt-lsp3-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tạo thư mục");
+    let l0 = "ƒ add(a: u32, b: u32) → u32 ! ∅ { s ≔ a + b; t ≔ s; t }";
+    let l1 = "▢ P { v: i64 }";
+    let l2 = "ƒ main() → u32 ! ∅ { p ≔ P { v: 1i64 }; q ≔ p; add(1u32, 2u32) }";
+    let src = format!("{l0}\n{l1}\n{l2}\n");
+    let path = dir.join("main.gt");
+    std::fs::write(&path, &src).expect("ghi");
+    let uri = format!("file://{}/main.gt", dir.display());
+    let col = |line: &str, pat: &str, k: usize| -> usize {
+        let b = line.match_indices(pat).nth(k).expect("mẫu").0;
+        line[..b].encode_utf16().count()
+    };
+    let mut s = Server::start();
+    s.send(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}));
+    let _ = s.recv();
+    let p = s.open(&uri, &src);
+    // chỉ cấm LỖI (E…); ghi chú N… (vd N0601 cho `a + b`) vẫn được phép
+    assert!(
+        !p["params"]["diagnostics"]
+            .as_array()
+            .expect("mảng")
+            .iter()
+            .any(|d| d["code"].as_str().is_some_and(|c| c.starts_with('E'))),
+        "{p}"
+    );
+    let mut id = 10;
+    let mut ask = |s: &mut Server, method: &str, line: usize, ch: usize| -> Value {
+        id += 1;
+        s.send(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":{"textDocument":{"uri":uri},"position":{"line":line,"character":ch}}}));
+        s.recv()["result"].clone()
+    };
+    // hover: `s` dùng ở `t ≔ s` (biểu thức), `b` tham số (khai báo), `q` (khai báo, kiểu struct người dùng)
+    let h = ask(&mut s, "textDocument/hover", 0, col(l0, "s;", 0));
+    let md = h["contents"]["value"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{h}"));
+    assert!(md.contains("`s`") && md.contains("u32"), "{md}");
+    let h = ask(&mut s, "textDocument/hover", 0, col(l0, "b:", 0));
+    let md = h["contents"]["value"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{h}"));
+    assert!(md.contains("`b`") && md.contains("u32"), "{md}");
+    let h = ask(&mut s, "textDocument/hover", 2, col(l2, "q ≔", 0));
+    let md = h["contents"]["value"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{h}"));
+    assert!(md.contains("`q`") && md.contains('P'), "{md}");
+    // không phải định danh ⇒ null
+    assert!(ask(&mut s, "textDocument/hover", 0, 0).is_null());
+    // định nghĩa: `s` ở `t ≔ s` ⇒ ident `s` của `s ≔`; `t` ở đuôi ⇒ `t ≔`; `p` ở `q ≔ p` ⇒ `p ≔`; tham số `a` ở `a + b` ⇒ tham số
+    for (line, text, use_pat, k, decl_pat) in [
+        (0usize, l0, "s;", 0usize, "s ≔"),
+        (0, l0, "t }", 0, "t ≔"),
+        (2, l2, "p;", 0, "p ≔"),
+        (0, l0, "a + b", 0, "a:"),
+    ] {
+        let d = ask(
+            &mut s,
+            "textDocument/definition",
+            line,
+            col(text, use_pat, k),
+        );
+        let locs = d.as_array().unwrap_or_else(|| panic!("{use_pat}: {d}"));
+        assert_eq!(locs.len(), 1, "{use_pat}: {d}");
+        assert_eq!(locs[0]["uri"], uri.as_str());
+        assert_eq!(locs[0]["range"]["start"]["line"], line, "{use_pat}: {d}");
+        assert_eq!(
+            locs[0]["range"]["start"]["character"],
+            col(text, decl_pat, 0),
+            "{use_pat}: {d}"
+        );
+    }
+    s.send(&json!({"jsonrpc":"2.0","id":99,"method":"shutdown"}));
+    let _ = s.recv();
+    s.send(&json!({"jsonrpc":"2.0","method":"exit"}));
+    let _ = s.child.wait();
+    let _ = std::fs::remove_dir_all(&dir);
+}
