@@ -74,6 +74,25 @@ fn format_inner(file: &str, source: &str, edition: u32) -> Result<String, FmtErr
         Err(attach::PlaceError::Align(m)) => {
             Err(ice(file, &format!("gt-fmt: căn token thất bại ({m})")))
         }
+        Err(attach::PlaceError::NonCanonical(span, hint)) => {
+            // Q-V3-27 (Opus 2026-12-01): fail-closed nhưng không ICE; không ghi tệp
+            let mut bag = Diagnostics::new(LIMIT);
+            if let Ok(code) = Code::parse("E1301") {
+                bag.push(
+                    Diagnostic::new(
+                        code,
+                        file,
+                        span,
+                        "gt-fmt: dạng nguồn này không có văn bản chuẩn giữ nguyên token, nên không định dạng".to_string(),
+                    )
+                    .with_span_label("dạng không chuẩn")
+                    .with_note(hint),
+                );
+            }
+            Err(FmtError {
+                report: bag.finish(),
+            })
+        }
         Err(attach::PlaceError::Verify) => {
             let span = parsed.trivia.first().map_or(Span::new(0, 0), |t| t.span);
             let mut bag = Diagnostics::new(LIMIT);

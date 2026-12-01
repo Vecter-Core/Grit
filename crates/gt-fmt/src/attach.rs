@@ -16,6 +16,32 @@ pub(crate) enum PlaceError {
     Align(String),
     /// Đầu ra sau khi chèn không còn là cùng chương trình/cùng dãy comment.
     Verify,
+    /// Nguồn có dạng không có văn bản chuẩn giữ nguyên token (`Foo<>`, `t.00`): từ chối, không ghi (Q-V3-27).
+    NonCanonical(gt_span::Span, &'static str),
+}
+
+/// `Foo<>` (AST không phân biệt với `Foo`) và `t.00` (AST giữ giá trị 0, mất văn bản `00`) ⇒ token in ra ≠ token nguồn.
+fn non_canonical(src: &[Token]) -> Option<(gt_span::Span, &'static str)> {
+    for w in src.windows(2) {
+        match (&w[0].kind, &w[1].kind) {
+            (TokenKind::Lt, TokenKind::Gt) => {
+                return Some((
+                    w[0].span,
+                    "danh sách đối số kiểu rỗng `<>`: hãy viết không có `<>` (ví dụ `Foo`)",
+                ));
+            }
+            (TokenKind::Dot, TokenKind::IntLit(v))
+                if v.len() > 1 && v.starts_with('0') && v.bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                return Some((
+                    w[1].span,
+                    "chỉ số tuple có số 0 đứng đầu: hãy viết không có số 0 thừa (ví dụ `t.0`)",
+                ));
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn is_closer(k: &TokenKind) -> bool {
@@ -139,7 +165,15 @@ pub(crate) fn place(src: &str, base: &str, edition: u32) -> Result<String, Place
     let src_tokens = without_eof(lexed.tokens);
     let trivia = lexed.trivia;
     let base_tokens = without_eof(gt_lexer::lex_with_edition(base, edition).tokens);
-    let map = align(&src_tokens, &base_tokens)?;
+    let map = match align(&src_tokens, &base_tokens) {
+        Ok(m) => m,
+        Err(e) => {
+            return Err(match non_canonical(&src_tokens) {
+                Some((span, hint)) => PlaceError::NonCanonical(span, hint),
+                None => e,
+            });
+        }
+    };
     let a = anchor(&src_tokens, &base_tokens, &map, &trivia);
 
     let mut out = String::new();
