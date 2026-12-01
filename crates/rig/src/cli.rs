@@ -217,14 +217,8 @@ fn cmd_run(a: &Args) -> i32 {
         Err(c) => return c,
     };
     match std::process::Command::new(&out).status() {
-        Ok(st) => match st.code() {
-            Some(0) => 0,
-            Some(70) => run_exit_code(&RunEnd::Aborted(String::new())),
-            Some(c) => run_exit_code(&RunEnd::ProgramExit(
-                u8::try_from(c.clamp(1, 255)).unwrap_or(255),
-            )),
-            None => 2,
-        },
+        // V3-38: mã âm (NTSTATUS Windows) là sập ⇒ ICE (2), không phải ProgramExit(1)
+        Ok(st) => run_exit_code(&gt_driver::verdict::run_end_from_exit(st.code(), "")),
         Err(e) => fail(&format!("không chạy được {}: {e}", out.display())),
     }
 }

@@ -7,6 +7,30 @@ use gt_codegen_llvm::{CodegenError, Inject, Opt, Options};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// V3-38: thư mục tạm MỚI, tên khó đoán (pid + thời gian + bộ đếm), tạo bằng `create_dir` (KHÔNG `create_all`: thư mục/symlink đặt sẵn ⇒ `AlreadyExists` ⇒ thử tên khác)
+/// và quyền 0700 trên Unix — `/tmp/gritc-<pid>` đoán được cho phép đặt trước symlink/thư mục để đọc hoặc thay exe sắp chạy.
+pub fn secure_temp_dir(prefix: &str) -> std::io::Result<PathBuf> {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let base = std::env::temp_dir();
+    let mut last = None;
+    for _ in 0..64 {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let p = base.join(format!("{prefix}-{}-{nanos:x}-{n}", std::process::id()));
+        let mut b = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+        match b.create(&p) {
+            Ok(()) => return Ok(p),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = Some(e),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| std::io::Error::other("không tạo được thư mục tạm")))
+}
+
 /// Lỗi MÔI TRƯỜNG thoáng qua khi mở/chạy tệp vừa được ghi (quét virus/chỉ mục của Windows giữ tệp: "Access is denied" os error 5, sharing violation 32). Thử lại
 /// có kiểm soát CHỈ cho loại lỗi này ở bước KHỞI CHẠY tiến trình; KHÔNG BAO GIỜ thử lại một kết quả (mã thoát/đầu ra) — kết quả sai vẫn là sai (FB flake llvm_sort).
 fn transient_io(e: &std::io::Error) -> bool {
@@ -377,18 +401,7 @@ pub fn run_exe_timeout(exe: &Path, limit: Option<std::time::Duration>) -> RunRep
         Ok(st) => {
             eprint!("{err}");
             print!("{out}");
-            let end = match st.code() {
-                Some(0) => RunEnd::Normal,
-                Some(70) => RunEnd::Aborted(
-                    err.lines()
-                        .rev()
-                        .find_map(|l| l.strip_prefix("abort: "))
-                        .unwrap_or("unknown")
-                        .to_string(),
-                ),
-                Some(c) => RunEnd::ProgramExit(u8::try_from(c.clamp(1, 255)).unwrap_or(255)),
-                None => RunEnd::Internal("chương trình bị hệ điều hành dừng".to_string()),
-            };
+            let end = crate::verdict::run_end_from_exit(st.code(), &err);
             RunReport { end, value }
         }
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => RunReport {
@@ -405,6 +418,25 @@ pub fn run_exe_timeout(exe: &Path, limit: Option<std::time::Duration>) -> RunRep
 #[cfg(test)]
 mod transient_tests {
     use super::*;
+
+    /// V3-38: `NTSTATUS` âm (0xC0000005) là SẬP (Internal), không phải `ProgramExit(1)`; thư mục tạm không đoán được và không trùng.
+    #[test]
+    fn negative_status_is_internal_and_temp_dirs_are_unique() {
+        assert!(matches!(
+            crate::verdict::run_end_from_exit(Some(0xC000_0005u32 as i32), ""),
+            RunEnd::Internal(_)
+        ));
+        assert!(matches!(crate::verdict::run_end_from_exit(Some(3), ""), RunEnd::ProgramExit(3)));
+        assert!(matches!(crate::verdict::run_end_from_exit(Some(70), "abort: x\n"), RunEnd::Aborted(a) if a == "x"));
+        let (a, b) = (
+            secure_temp_dir("gritc-test").expect("a"),
+            secure_temp_dir("gritc-test").expect("b"),
+        );
+        assert_ne!(a, b);
+        let _ = std::fs::remove_dir(&a);
+        let _ = std::fs::remove_dir(&b);
+    }
+
     use std::io::{Error, ErrorKind};
 
     #[test]

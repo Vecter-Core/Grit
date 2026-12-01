@@ -11,15 +11,26 @@ use gt_diag::Level;
 use gt_resolve::SourceInput;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 
+/// Trần một thông điệp LSP (V3-37): tệp nguồn Grit tối đa vài MiB; 64 MiB là dư.
+const MAX_MSG_BYTES: usize = 64 * 1024 * 1024;
+/// Trần một dòng tiêu đề (`Content-Length: …`).
+const MAX_HEADER_LINE: u64 = 8 * 1024;
+
 fn read_msg(r: &mut impl BufRead) -> std::io::Result<Option<Value>> {
+    let bad = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, m.to_string());
     let mut len: Option<usize> = None;
     loop {
         let mut line = String::new();
-        if r.read_line(&mut line)? == 0 {
+        // V3-37: dòng tiêu đề không trần ⇒ một máy khách độc hại làm hết bộ nhớ; chặn ở MAX_HEADER_LINE
+        let n = std::io::Read::take(&mut *r, MAX_HEADER_LINE).read_line(&mut line)?;
+        if n == 0 {
             return Ok(None);
+        }
+        if n as u64 >= MAX_HEADER_LINE && !line.ends_with('\n') {
+            return Err(bad("dòng tiêu đề quá dài"));
         }
         let l = line.trim_end();
         if l.is_empty() {
@@ -30,16 +41,23 @@ fn read_msg(r: &mut impl BufRead) -> std::io::Result<Option<Value>> {
         }
     }
     let Some(n) = len else {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "thiếu Content-Length",
-        ));
+        return Err(bad("thiếu Content-Length"));
     };
-    let mut buf = vec![0u8; n];
-    std::io::Read::read_exact(r, &mut buf)?;
+    // V3-37: `vec![0u8; n]` với n tuỳ ý ⇒ OOM/abort; từ chối vượt trần, và đọc qua `take` để bộ nhớ chỉ lớn theo dữ liệu THỰC nhận
+    if n > MAX_MSG_BYTES {
+        return Err(bad("Content-Length vượt trần"));
+    }
+    let mut buf = Vec::new();
+    std::io::Read::take(&mut *r, n as u64).read_to_end(&mut buf)?;
+    if buf.len() != n {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::UnexpectedEof,
+            "thân thông điệp bị cắt",
+        ));
+    }
     serde_json::from_slice(&buf)
         .map(Some)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))
+        .map_err(|e| bad(&e.to_string()))
 }
 
 fn send(w: &mut impl Write, v: &Value) -> std::io::Result<()> {
