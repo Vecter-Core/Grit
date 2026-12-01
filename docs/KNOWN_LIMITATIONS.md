@@ -405,3 +405,8 @@ Khi một phiên công cụ bị ngắt đột ngột, `.git/index`, ref `master
 
 ## Tên tệp module và biến cục bộ của `std` (FB-G2-05, 2026-11-26)
 - Tên module-tệp của người dùng (`a.gt`, `ok.gt`, `res.gt`, `s.gt`, `v.gt`, `n.gt`, `i.gt`…) bị D7 so với tham số/biến cục bộ cùng tên trong `lib/std` khi `std` cùng đồ thị biên dịch (dự án `rig` có dependency `std`, hoặc LSP nạp `lib/std`) ⇒ E0205 ở `std.gt`. `rig check` báo ĐỎ to tiếng; LSP nay báo E9901 "CÓ THỂ THIẾU" thay vì `[]`. Gốc là ngữ nghĩa D7 (tên module-tệp thấy được ở cấp gốc cho cả mã thư viện); đổi cần quyết định kiến trúc. Cách né: đặt tên tệp dài/không trùng biến phổ biến.
+
+## gt-guard — V3-22 (2026-12-01, Opus): luật G1–G9, đột biến, giới hạn còn lại
+- Luật mới và lý do: `docs/TCB_INTRINSICS.md` mục G. Đột biến: `docs/MUTATION_GT_GUARD_V3_22.jsonl` (107 tự động: 96 giết/7 sống tương đương/4 không biên dịch; 12 tay: 11 giết/1 sống tương đương).
+- Con sống tương đương: (337) nhánh "bit fast-math lạ" — FMF_NAMES phủ đủ 7 bit của LLVM 20; (353, 365 `<=`) chỉ số vượt cuối chỉ xảy ra với chuỗi/sigil cụt mà LLVM không in; (362, 374) khoảng trắng thay tên/chuỗi — cú pháp LLVM luôn có dấu tách hai bên; (365 `false`) tên ngoặc kép sau sigil vẫn bị nhánh `"` bỏ ở lượt kế; (408) `call` luôn có toán hạng đích; (tay) dòng `@…` mức đỉnh luôn có global/constant/alias/ifunc.
+- `inttoptr` chỉ bị cấm TRƯỚC tối ưu; sau tối ưu là sản phẩm của SROA (bộ tối ưu trong TCB, ADR-036). Thuộc tính tham số/trả về/điểm gọi (`nonnull`, `noundef`, `range`, `dereferenceable`, `align`) và `inrange` CHƯA được Guard xét. alias/ifunc và `module asm` đọc từ DẠNG IN của module (không có API an toàn trong inkwell 0.10; mở ranh giới FFI `gt-llvm/shim.rs` cần quyết định kiến trúc).
