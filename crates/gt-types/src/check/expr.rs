@@ -224,6 +224,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                         let s = self.show(&t);
                         self.err("E0301", e.id, e.span, format!("`-` cần kiểu số, gặp `{s}`"));
                     }
+                    Ty::Infer(_) => self.neg_deferred.push((e.id, e.span, t.clone())),
                     _ => {}
                 }
                 t

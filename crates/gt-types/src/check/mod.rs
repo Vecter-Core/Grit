@@ -109,6 +109,8 @@ pub(crate) struct Checker<'e, 'a> {
     pub eq_deferred: Vec<(NodeId, Span, Ty)>,
     /// `[v; N]` với `N ≠ 1`: kiểu phần tử phải `Copy` (V3-03), kiểm ở `finish` khi kiểu đã giải
     pub repeat_deferred: Vec<(NodeId, Span, Ty)>,
+    /// `-e` mà kiểu của `e` còn là biến suy diễn lúc gặp: kiểm lại ở `finish` xem có thành số nguyên KHÔNG DẤU không (V3-21b)
+    pub neg_deferred: Vec<(NodeId, Span, Ty)>,
     pub oblig: Vec<Oblig>,
     pub types: BTreeMap<NodeId, Ty>,
     pub methods: Vec<(NodeId, MethodRes)>,
@@ -157,6 +159,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             callee_pos: None,
             eq_deferred: Vec::new(),
             repeat_deferred: Vec::new(),
+            neg_deferred: Vec::new(),
             oblig: Vec::new(),
             types: BTreeMap::new(),
             methods: Vec::new(),
@@ -627,6 +630,18 @@ impl<'e, 'a> Checker<'e, 'a> {
         self.infer.default_literals();
         for (node, span, t) in std::mem::take(&mut self.eq_deferred) {
             self.check_eq_operand(node, span, &t);
+        }
+        for (node, span, t) in std::mem::take(&mut self.neg_deferred) {
+            if let Ty::Int(it) = self.infer.resolve(&t)
+                && !it.signed()
+            {
+                self.err(
+                    "E0301",
+                    node,
+                    span,
+                    format!("không thể lấy số âm của kiểu không dấu `{}`", it.name()),
+                );
+            }
         }
         for (node, span, t) in std::mem::take(&mut self.repeat_deferred) {
             let r = self.infer.resolve(&t);
