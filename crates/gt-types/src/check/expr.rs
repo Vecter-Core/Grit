@@ -951,6 +951,8 @@ impl<'e, 'a> Checker<'e, 'a> {
                 self.declare_local(var, elem, false);
             }
         }
+        // V3-24: `⊠`/`⊡` trong `↓`/`⋈` không được nhắm vào vòng ngoài (thoát khỏi hợp đồng)
+        let outer = std::mem::take(&mut self.loops);
         self.in_contract += 1;
         if let Some(v) = &l.variant {
             let t = self.expr(v, None);
@@ -969,6 +971,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             self.expr_expect(i, &Ty::Bool);
         }
         self.in_contract -= 1;
+        self.loops = outer;
         self.loops.push(false);
         let bt = self.block(&l.body, None);
         let broke = self.loops.pop().unwrap_or(false);

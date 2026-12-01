@@ -489,9 +489,12 @@ impl<'e, 'a> Checker<'e, 'a> {
     }
 
     fn contract(&mut self, c: &Contract) {
+        // V3-24: `⊠`/`⊡` trong hợp đồng chỉ được nhắm vào vòng lặp NẰM TRONG chính hợp đồng (vòng ngoài không thấy được)
+        let outer = std::mem::take(&mut self.loops);
         self.in_contract += 1;
         self.contract_inner(c);
         self.in_contract -= 1;
+        self.loops = outer;
     }
 
     fn contract_inner(&mut self, c: &Contract) {
@@ -1042,6 +1045,20 @@ impl<'e, 'a> Checker<'e, 'a> {
                 false
             }
             StmtKind::Return(e) => {
+                // V3-24 (quyết định Opus 2026-12-01): `⏎` trong hợp đồng (`⊳ ⊲ ⋈ ↓`) thoát khỏi biểu thức hợp đồng — không có ngữ nghĩa ⇒ E0301
+                // (như `⊠`/`⊡` ngoài vòng lặp); trước đây lọt tới M5 thành ICE E9901
+                if self.in_contract > 0 {
+                    self.err(
+                        "E0301",
+                        s.id,
+                        s.span,
+                        "`⏎` không dùng được trong hợp đồng (`⊳ ⊲ ⋈ ↓`): hợp đồng là một biểu thức bool, không có chỗ để thoát khỏi hàm".to_string(),
+                    );
+                    if let Some(e) = e {
+                        let _ = self.expr(e, None);
+                    }
+                    return true;
+                }
                 match e {
                     Some(e) => {
                         let rt = self.ret.clone();
