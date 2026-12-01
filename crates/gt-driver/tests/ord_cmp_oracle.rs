@@ -134,11 +134,19 @@ fn ordering_operators_match_an_independent_model_on_both_backends() {
             // nửa số phép so trên struct, nửa trên enum lồng struct; một phần ba qua hàm generic `T: Ord`
             let (la, lb, ord) = if r.below(2) == 0 {
                 let a = gen_p(&mut r);
-                let b = if r.below(3) == 0 { a.clone() } else { gen_p(&mut r) };
+                let b = if r.below(3) == 0 {
+                    a.clone()
+                } else {
+                    gen_p(&mut r)
+                };
                 (lit_p(&a), lit_p(&b), a.cmp(&b))
             } else {
                 let a = gen_e(&mut r);
-                let b = if r.below(3) == 0 { a.clone() } else { gen_e(&mut r) };
+                let b = if r.below(3) == 0 {
+                    a.clone()
+                } else {
+                    gen_e(&mut r)
+                };
                 (lit_e(&a), lit_e(&b), a.cmp(&b))
             };
             let cond = if r.below(3) == 0 {

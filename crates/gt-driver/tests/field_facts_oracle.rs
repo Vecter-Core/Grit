@@ -71,7 +71,10 @@ fn program(r: &mut Rng, copy: bool, a: i64, b: i64) -> (String, String) {
     stmts(r, 0, &mut 0, &mut body);
     // nửa số chương trình chặn lời gọi bằng một điều kiện trên `w.n` (gần K) để có ca CHỨNG MINH được
     let tail = if r.below(2) == 0 {
-        format!("⎇ w.n > {}i32 {{ need(w) }} ⇝ {{ 0i32 }}", k + r.below(3) as i64 - 1)
+        format!(
+            "⎇ w.n > {}i32 {{ need(w) }} ⇝ {{ 0i32 }}",
+            k + r.below(3) as i64 - 1
+        )
     } else {
         "need(w)".to_string()
     };
@@ -185,7 +188,10 @@ fn proved_field_preconditions_never_fail_at_run_time() {
         "field_facts_oracle: {n} chương trình — xanh {green} (chạy xong {ran}, abort precondition {aborted}), đỏ {red}, xanh-không-kiểm {proved_programs}"
     );
     // bộ sinh phải phủ cả hai phía: có chương trình được CHỨNG MINH (không còn kiểm) và có chương trình bị từ chối / abort
-    assert!(proved_programs * 10 >= n, "quá ít chương trình được chứng minh: {proved_programs}/{n}");
+    assert!(
+        proved_programs * 10 >= n,
+        "quá ít chương trình được chứng minh: {proved_programs}/{n}"
+    );
     assert!(red * 10 >= n, "quá ít chương trình bị từ chối: {red}/{n}");
     assert!(aborted >= 1, "không có ca abort precondition nào");
 }

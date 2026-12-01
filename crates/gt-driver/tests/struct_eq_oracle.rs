@@ -307,8 +307,7 @@ fn equality_on_late_resolved_types_is_rechecked_after_inference() {
                     } else {
                         assert_eq!(verdict, "red", "{codes:?}\n{src}");
                         assert!(
-                            !codes.is_empty()
-                                && codes.iter().all(|c| c == "E0301" || c == "E0303"),
+                            !codes.is_empty() && codes.iter().all(|c| c == "E0301" || c == "E0303"),
                             "{codes:?}\n{src}"
                         );
                     }
