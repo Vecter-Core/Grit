@@ -1217,3 +1217,219 @@ fn every_unlisted_llvm_intrinsic_family_is_rejected() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// V3-22 (kiểm toán Gemini V3, 2026-12-01): Guard vừa THIẾU chặn (`call asm`, `module asm`, biến toàn cục `llvm.*`, alias/ifunc,
+// `inttoptr` trước tối ưu, thuộc tính `denormal-fp-math`/`fp-contract`, thuộc tính chuỗi trước tối ưu) vừa BÁO GIẢ (khớp từ khoá cờ
+// trong TÊN symbol: `■ fast`), và `.into_metadata_value()` panic trên metadata không phải chuỗi. FB-V3-22.
+
+const HDR: &str = "declare void @gritrt_abort(i32) noreturn\n";
+
+fn text_check(ir: &str) -> Vec<String> {
+    let ctx = Context::create();
+    let w = world_from_text(&ctx, &format!("{HDR}{ir}"));
+    w.check()
+}
+
+fn text_post(ir: &str) -> Vec<String> {
+    let ctx = Context::create();
+    let w = world_from_text(&ctx, &format!("{HDR}{ir}"));
+    add_instances(&w);
+    let pre = pre_facts(&w.m);
+    post(&w, &pre)
+}
+
+/// `call asm` không có hàm đích (`callee_name` = None) nên lọt luật "đích mọi lời gọi": phải bị cấm ở cả Guard trước và sau tối ưu.
+#[test]
+fn inline_asm_call_is_rejected_v3_22() {
+    let ir =
+        "define void @f() {\nbb0:\n  call void asm sideeffect \"nop\", \"\"()\n  ret void\n}\n";
+    for v in [text_check(ir), text_post(ir)] {
+        assert!(has(&v, "inline asm"), "{v:?}");
+    }
+}
+
+/// Đối chứng: gọi GIÁN TIẾP qua con trỏ hàm (tham số hoặc giá trị nạp) — dạng codegen phát cho giá trị hàm của Grit — vẫn được chấp nhận.
+#[test]
+fn indirect_calls_through_values_are_still_accepted_v3_22() {
+    let ir = "define void @f(ptr %p) {\nbb0:\n  call void %p()\n  %s = alloca ptr\n  store ptr %p, ptr %s\n  %q = load ptr, ptr %s\n  call void %q()\n  ret void\n}\n";
+    assert_eq!(text_check(ir), Vec::<String>::new());
+    assert_eq!(text_post(ir), Vec::<String>::new());
+}
+
+#[test]
+fn module_level_inline_asm_is_rejected_v3_22() {
+    let ir = "module asm \".globl gt_x\"\ndefine void @f() {\nbb0:\n  ret void\n}\n";
+    for v in [text_check(ir), text_post(ir)] {
+        assert!(has(&v, "module asm"), "{v:?}");
+    }
+}
+
+/// `@llvm.global_ctors`/`dtors` chạy mã TRƯỚC/SAU `main` (ngoài `gt_entry`); `llvm.used`/`llvm.compiler.used` giữ symbol sống: mọi biến toàn cục `llvm.*` bị cấm.
+#[test]
+fn llvm_special_globals_are_rejected_v3_22() {
+    let ctor = "[1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @f, ptr null }]";
+    for (name, def) in [
+        ("llvm.global_ctors", format!("appending global {ctor}")),
+        ("llvm.global_dtors", format!("appending global {ctor}")),
+        (
+            "llvm.used",
+            "appending global [1 x ptr] [ptr @f], section \"llvm.metadata\"".to_string(),
+        ),
+        (
+            "llvm.compiler.used",
+            "appending global [1 x ptr] [ptr @f], section \"llvm.metadata\"".to_string(),
+        ),
+    ] {
+        let ir = format!("@{name} = {def}\ndefine void @f() {{\nbb0:\n  ret void\n}}\n");
+        for v in [text_check(&ir), text_post(&ir)] {
+            assert!(has(&v, &format!("`{name}`")), "{name}: {v:?}");
+        }
+    }
+}
+
+/// alias/ifunc: codegen không phát; ifunc chạy hàm phân giải lúc NẠP chương trình (trước `main`).
+#[test]
+fn aliases_and_ifuncs_are_rejected_v3_22() {
+    let alias = "@a = alias void (), ptr @f\ndefine void @f() {\nbb0:\n  ret void\n}\n";
+    let ifunc = "@i = ifunc void (), ptr @f\ndefine ptr @f() {\nbb0:\n  ret ptr null\n}\n";
+    for ir in [alias, ifunc] {
+        for v in [text_check(ir), text_post(ir)] {
+            assert!(has(&v, "alias/ifunc"), "{ir}: {v:?}");
+        }
+    }
+    // đối chứng: biến toàn cục thường (kể cả tên chứa `alias`/`ifunc`) được chấp nhận
+    let ok = "@g = internal global i64 1\n@\"static.m::alias\" = global i64 0\n@ifunc = constant i64 2\ndefine void @f() {\nbb0:\n  ret void\n}\n";
+    assert_eq!(text_check(ok), Vec::<String>::new());
+    assert_eq!(text_post(ok), Vec::<String>::new());
+}
+
+/// `inttoptr` (tạo con trỏ không nguồn gốc): codegen KHÔNG BAO GIỜ phát ⇒ cấm ở Guard TRƯỚC tối ưu (lệnh, biểu thức hằng trong toán hạng,
+/// bộ khởi tạo biến toàn cục). SAU tối ưu được phép: SROA của LLVM 20 tự sinh `inttoptr` khi tách payload enum (đo: 4/115 chương trình
+/// `tests/pass` có `main` ở `release-o2`); bộ tối ưu đã nằm trong TCB (ADR-036).
+#[test]
+fn inttoptr_is_rejected_before_optimisation_only_v3_22() {
+    let inst = "define void @f() {\nbb0:\n  %p = inttoptr i64 8 to ptr\n  store i8 0, ptr %p\n  ret void\n}\n";
+    let cexpr =
+        "define void @f() {\nbb0:\n  store i8 0, ptr inttoptr (i64 8 to ptr)\n  ret void\n}\n";
+    let glob = "@g = global ptr inttoptr (i64 8 to ptr)\ndefine void @f() {\nbb0:\n  ret void\n}\n";
+    for ir in [inst, cexpr, glob] {
+        let v = text_check(ir);
+        assert!(has(&v, "`inttoptr`"), "{ir}: {v:?}");
+        assert_eq!(text_post(ir), Vec::<String>::new(), "{ir}");
+    }
+}
+
+/// Thuộc tính hàm số thực không an toàn: thêm `denormal-fp-math`, `denormal-fp-math-f32`, `fp-contract`; áp ở CẢ Guard trước tối ưu.
+#[test]
+fn unsafe_fp_function_attributes_are_rejected_before_and_after_optimisation_v3_22() {
+    for key in [
+        "unsafe-fp-math",
+        "no-nans-fp-math",
+        "no-infs-fp-math",
+        "no-signed-zeros-fp-math",
+        "approx-func-fp-math",
+        "less-precise-fpmad",
+        "denormal-fp-math",
+        "denormal-fp-math-f32",
+        "fp-contract",
+    ] {
+        let val = if key.starts_with("denormal") {
+            "preserve-sign,preserve-sign"
+        } else if key == "fp-contract" {
+            "fast"
+        } else {
+            "true"
+        };
+        let ir = format!(
+            "define void @f() #0 {{\nbb0:\n  ret void\n}}\nattributes #0 = {{ \"{key}\"=\"{val}\" }}\n"
+        );
+        for v in [text_check(&ir), text_post(&ir)] {
+            assert!(
+                has(&v, &format!("thuộc tính hàm số thực không an toàn `{key}`")),
+                "{key}: {v:?}"
+            );
+        }
+    }
+}
+
+/// Trước tối ưu: codegen không phát thuộc tính hàm dạng chuỗi nào ⇒ danh sách cho phép RỖNG (thuộc tính lạ = từ chối). Sau tối ưu vẫn
+/// chấp nhận thuộc tính chuỗi vô hại (xem `post_rejects_fma_fp_attributes_and_contract_flags`).
+#[test]
+fn string_function_attributes_are_rejected_before_optimisation_v3_22() {
+    let ir = "define void @f() #0 {\nbb0:\n  ret void\n}\nattributes #0 = { \"target-cpu\"=\"generic\" }\n";
+    let v = text_check(ir);
+    assert!(has(&v, "thuộc tính hàm dạng chuỗi `target-cpu`"), "{v:?}");
+    assert_eq!(text_post(ir), Vec::<String>::new());
+}
+
+/// `.into_metadata_value()` panic khi toán hạng metadata không phải chuỗi (`!{i32 1}`): Guard phải TỪ CHỐI (E1101), không sập.
+#[test]
+fn non_string_metadata_operands_are_rejected_without_panicking_v3_22() {
+    let obl = "define void @f() {\nbb0:\n  %a = alloca i32\n  %x = load atomic i32, ptr %a seq_cst, align 4, !gt.obl !0\n  ret void\n}\n!0 = !{i32 1}\n";
+    let v = text_check(obl);
+    assert!(has(&v, "thiếu metadata !gt.obl"), "{v:?}");
+    let attest = "!gt.attest = !{!0}\n!0 = !{i32 7}\ndefine void @f() {\nbb0:\n  ret void\n}\n";
+    let v = text_check(attest);
+    assert!(has(&v, "attestation lệch"), "{v:?}");
+    let inst = "!gt.instances = !{!0}\n!0 = !{i32 3}\ndefine void @f() {\nbb0:\n  ret void\n}\n";
+    let v = text_check(inst);
+    assert!(has(&v, "!gt.instances lệch"), "{v:?}");
+}
+
+/// Báo giả cg06: tên symbol/biến/khối/kiểu trùng từ khoá cờ (`fast`, `nsw`, `exact`, `contract`, `samesign`, `nuw`, `disjoint`, `nneg`)
+/// KHÔNG phải cờ. Trước sửa: "cờ sinh poison/UB `fast`" trên `store ... ptr @"static.m::fast"`.
+#[test]
+fn flag_keywords_inside_names_are_not_flags_v3_22() {
+    let ir = "%\"contract\" = type { i64 }\n@\"static.m::fast\" = global i64 1\n@nsw = global i64 2\n\
+              define void @f() {\nexact:\n  %fast = load i64, ptr @\"static.m::fast\"\n  %samesign = load i64, ptr @nsw\n  \
+              %nuw = add i64 %fast, %samesign\n  store i64 %nuw, ptr @\"static.m::fast\"\n  %disjoint = alloca %\"contract\"\n  \
+              br label %nneg\nnneg:\n  ret void\n}\n";
+    assert_eq!(text_check(ir), Vec::<String>::new());
+    assert_eq!(text_post(ir), Vec::<String>::new());
+}
+
+/// Cờ đọc QUA API LLVM (không qua chữ) — thông điệp "cờ sinh poison/UB `X` trong"; cờ LLVM-C 20 chưa có API (`samesign`, `uitofp nneg`)
+/// do lưới quét chữ đã bỏ tên bắt, thông điệp "(quét chữ)".
+#[test]
+fn poison_flags_are_read_through_the_api_v3_22() {
+    let head = "define void @f(i32 %x, double %d, i8 %b) {\nbb0:\n";
+    for (inst, tok) in [
+        ("%r = add nsw i32 %x, %x", "nsw"),
+        ("%r = sub nuw i32 %x, %x", "nuw"),
+        ("%r = shl nsw i32 %x, 1", "nsw"),
+        ("%r = trunc nuw i32 %x to i8", "nuw"),
+        ("%r = sdiv exact i32 %x, 2", "exact"),
+        ("%r = lshr exact i32 %x, 1", "exact"),
+        ("%r = zext nneg i8 %b to i32", "nneg"),
+        ("%r = or disjoint i32 %x, 1", "disjoint"),
+        ("%r = fadd nnan double %d, %d", "nnan"),
+        ("%r = fmul ninf double %d, %d", "ninf"),
+        ("%r = fsub nsz double %d, %d", "nsz"),
+        ("%r = fdiv arcp double %d, %d", "arcp"),
+        ("%r = fadd contract double %d, %d", "contract"),
+        ("%r = fadd reassoc double %d, %d", "reassoc"),
+        ("%r = fadd afn double %d, %d", "afn"),
+        ("%r = fcmp nnan olt double %d, %d", "nnan"),
+    ] {
+        let ir = format!("{head}  {inst}\n  ret void\n}}\n");
+        for v in [text_check(&ir), text_post(&ir)] {
+            assert!(
+                has(&v, &format!("cờ sinh poison/UB `{tok}` trong")),
+                "{inst}: {v:?}"
+            );
+        }
+    }
+    for (inst, tok) in [
+        ("%r = icmp samesign ult i32 %x, 7", "samesign"),
+        ("%r = uitofp nneg i32 %x to double", "nneg"),
+    ] {
+        let ir = format!("{head}  {inst}\n  ret void\n}}\n");
+        for v in [text_check(&ir), text_post(&ir)] {
+            assert!(
+                has(&v, &format!("cờ sinh poison/UB `{tok}` (quét chữ)")),
+                "{inst}: {v:?}"
+            );
+        }
+    }
+}
