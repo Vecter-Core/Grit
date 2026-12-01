@@ -1,0 +1,15 @@
+// expect: pass
+// V3-11: gán aggregate tự tham chiếu phải đọc HẾT toán hạng trước khi ghi đích (LLVM trực tiếp, GLIR và thông dịch MIR phải khớp)
+ƒ swap_tuple(a: i64, b: i64) → i64 ! ∅ {
+  μ p: (i64, i64) ≔ (a, b);
+  p ← (p.1, p.0);
+  p.0 * 100i64 + p.1
+}
+ƒ swap_array(a: u32, b: u32) → u32 ! ∅ {
+  μ x: [u32; 2] ≔ [a, b];
+  x ← [x[1usize], x[0usize]];
+  x[0usize] * 100u32 + x[1usize]
+}
+ƒ main() → i64 ! ∅ {
+  swap_tuple(10i64, 20i64)
+}

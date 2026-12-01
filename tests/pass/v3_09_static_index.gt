@@ -1,0 +1,8 @@
+// expect: pass
+// V3-09: `■` làm chỉ số/cận subslice (trước sửa LLVM: load ptr null ⇒ SIGSEGV)
+■ IDX: usize ≔ 1usize;
+ƒ main() → i64 ! ∅ {
+  a: [i64; 3] ≔ [10i64, 20i64, 30i64];
+  s ≔ &a[0usize..IDX];
+  a[IDX] + s[0usize]
+}
