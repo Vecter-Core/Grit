@@ -1318,6 +1318,9 @@ fn inttoptr_is_rejected_before_optimisation_only_v3_22() {
         assert!(has(&v, "`inttoptr`"), "{ir}: {v:?}");
         assert_eq!(text_post(ir), Vec::<String>::new(), "{ir}");
     }
+    // đối chứng (giết đột biến "không bỏ chuỗi" của `strip_names`): từ khoá chỉ nằm trong CHUỖI (`section "…"`) hay TÊN không phải lệnh
+    let quoted = "@g = global i64 0, section \"inttoptr fast\"\n@\"inttoptr\" = global i64 1\ndefine void @f() {\nbb0:\n  ret void\n}\n";
+    assert_eq!(text_check(quoted), Vec::<String>::new());
 }
 
 /// Thuộc tính hàm số thực không an toàn: thêm `denormal-fp-math`, `denormal-fp-math-f32`, `fp-contract`; áp ở CẢ Guard trước tối ưu.
