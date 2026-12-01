@@ -1778,12 +1778,9 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         let v: IntValue<'ctx> = match op {
             BinOp::Add | BinOp::AddWrap => llvm(self.builder.build_int_add(a, b, "add"))?,
             BinOp::Sub | BinOp::SubWrap => llvm(self.builder.build_int_sub(a, b, "sub"))?,
-            BinOp::Mul | BinOp::MulWrap => {
-                if a.get_type().get_bit_width() > 64 {
-                    return unsupported("nhân 128 bit (cần __multi3)");
-                }
-                llvm(self.builder.build_int_mul(a, b, "mul"))?
-            }
+            // 128 bit (Kiểm kê GĐ1, Q-A7): x86-64 hạ `mul i128` TẠI CHỖ (không gọi `__multi3`; đo LLVM 18/20, triple Linux và
+            // windows-msvc). Bộ liên kết từ chối ký hiệu thiếu ⇒ nếu một đích khác cần thư viện thì `build` ĐỎ, không chạy sai.
+            BinOp::Mul | BinOp::MulWrap => llvm(self.builder.build_int_mul(a, b, "mul"))?,
             BinOp::Div | BinOp::Rem => {
                 let bits = a.get_type().get_bit_width();
                 if bits > 64 {
@@ -1836,7 +1833,33 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 );
                 self.call_intrinsic(&name, a, b)?.into_int_value()
             }
-            BinOp::MulSat => return unsupported("nhân bão hoà"),
+            // `*|` (Kiểm kê GĐ1, Q-A7): `{s,u}mul.with.overflow` (đã dùng cho phép nhân có kiểm) rồi chọn: tràn ⇒ cận cùng dấu với kết quả
+            // TOÁN HỌC (không dấu: MAX; có dấu: dấu(a) ≠ dấu(b) ⇒ MIN, ngược lại MAX); không tràn ⇒ tích. Không thêm lời gọi runtime.
+            BinOp::MulSat => {
+                let pair = self
+                    .call_intrinsic(
+                        &format!("llvm.{}mul.with.overflow", if signed { 's' } else { 'u' }),
+                        a,
+                        b,
+                    )?
+                    .into_struct_value();
+                let prod = llvm(self.builder.build_extract_value(pair, 0, "mp"))?.into_int_value();
+                let ovf = llvm(self.builder.build_extract_value(pair, 1, "mo"))?.into_int_value();
+                let t = a.get_type();
+                let ones = t.const_all_ones();
+                let sat = if signed {
+                    let max = llvm(self.builder.build_right_shift(ones, t.const_int(1, false), false, "smax"))?;
+                    let min = llvm(self.builder.build_not(max, "smin"))?;
+                    let zero = t.const_zero();
+                    let an = llvm(self.builder.build_int_compare(IntPredicate::SLT, a, zero, "an"))?;
+                    let bn = llvm(self.builder.build_int_compare(IntPredicate::SLT, b, zero, "bn"))?;
+                    let neg = llvm(self.builder.build_xor(an, bn, "neg"))?;
+                    llvm(self.builder.build_select(neg, min, max, "sat"))?.into_int_value()
+                } else {
+                    ones
+                };
+                llvm(self.builder.build_select(ovf, sat, prod, "msat"))?.into_int_value()
+            }
             BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
                 let pred = match (op, signed) {
                     (BinOp::Eq, _) => IntPredicate::EQ,
@@ -1890,12 +1913,8 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         let which = match op {
             BinOp::Add => "add",
             BinOp::Sub => "sub",
-            BinOp::Mul => {
-                if a.get_type().get_bit_width() > 64 {
-                    return unsupported("nhân có kiểm tràn 128 bit (cần __muloti4)");
-                }
-                "mul"
-            }
+            // 128 bit: `{s,u}mul.with.overflow.i128` hạ TẠI CHỖ trên x86-64 (không `__muloti4`; đo LLVM 18/20) — Kiểm kê GĐ1, Q-A7
+            BinOp::Mul => "mul",
             other => return unsupported(format!("phép kiểm tràn {other:?}")),
         };
         let name = format!(
