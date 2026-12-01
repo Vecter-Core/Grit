@@ -59,6 +59,17 @@ impl Env<'_> {
             );
             return;
         }
+        // V3-08: `AtomicInt` đóng dấu — `send.rs` coi `Atomic<T>: Send + Sync` vì `T` chỉ có thể là bool/số nguyên của prelude
+        if td.lang == Some(Lang::AtomicInt) && !self.is_prelude(node.file()) {
+            self.err(
+                "E0313",
+                node,
+                imp.span,
+                "`AtomicInt` là trait lang đóng dấu: chỉ prelude được viết `⊐ AtomicInt for …` (bool/số nguyên); người dùng không được thêm kiểu"
+                    .to_string(),
+            );
+            return;
+        }
         // Copy: không cho kiểu lang; mọi trường phải Copy
         if td.lang == Some(Lang::Copy) {
             self.validate_copy_impl(&imp, node);
