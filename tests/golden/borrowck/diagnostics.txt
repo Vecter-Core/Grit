@@ -96,6 +96,7 @@ E0403_method_arg_keeps_shared_ref | E0403 | `s.adv2(keep(&s))` | [khoản mượ
 E0403_method_shared_then_unique_self | E0403 | `b.inc()` | [khoản mượn bắt đầu ở đây @ `b.refv()`] | mượn duy nhất `&!` `b` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_mix_call | E0403 | `&!x` | [khoản mượn bắt đầu ở đây @ `&x`] | mượn duy nhất `&!` `x` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_nested_block | E0403 | `&x` | [khoản mượn bắt đầu ở đây @ `&!x`] | dùng/mượn chung `x` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
+E0403_ord_lt_while_uniquely_borrowed | E0403 | `a < b` | [khoản mượn bắt đầu ở đây @ `&!a`] | dùng/mượn chung `a` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
 E0403_owned_get_mut_while_shared_ref_alive | E0403 | `o.get_mut()` | [khoản mượn bắt đầu ở đây @ `o.get()`] | mượn duy nhất `&!` `o` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_peek_while_bump_live | E0403 | `&b` | [khoản mượn bắt đầu ở đây @ `&!b`] | dùng/mượn chung `b` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
 E0403_q87_bind_shared_then_unique_root | E0403 | `&!v` | [khoản mượn bắt đầu ở đây @ `&v`] | mượn duy nhất `&!` `v` trong khi còn khoản mượn chung `&` đang được dùng về sau
@@ -159,6 +160,7 @@ E0404_returns_wrong_param_region | E0404 | `y` | [] | tham chiếu có region 'b
 E0404_sa_vec_holds_ref_to_dead_local | E0404 | `{⏎    x ≔ 5u64;⏎    v.push(&x);⏎  }` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_static_return_of_local | E0404 | `x ≔ 1;` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_store_param_ref_into_wrong_holder | E0404 | `h.r ← x;` | [] | tham chiếu có region 'b bị dùng ở nơi cần 'a: chữ ký không hứa 'b sống lâu hơn 'a (thêm `'r` tường minh hoặc đổi dữ liệu trả về)
+E0404_unsize_tail_outlives_param | E0404 | `{ a }` | [] | tham chiếu có region 'a bị dùng ở nơi cần 'b: chữ ký không hứa 'a sống lâu hơn 'b (thêm `'r` tường minh hoặc đổi dữ liệu trả về)
 E0405_alloc_in_loop_outer_ref | E0405 | `{ a ≔ Arena::new(); p ← a.alloc(i); }` | [khoản mượn bắt đầu ở đây @ `a.alloc(i)`] | tham chiếu thoát khỏi Arena `a`: Arena bị drop/hết phạm vi trong khi tham chiếu cấp từ nó còn được dùng
 E0405_alloc_ref_stored_in_outer_option | E0405 | `{ a ≔ Arena::new(); o ← Some(a.alloc(1)); }` | [khoản mượn bắt đầu ở đây @ `a.alloc(1)`] | tham chiếu thoát khỏi Arena `a`: Arena bị drop/hết phạm vi trong khi tham chiếu cấp từ nó còn được dùng
 E0405_alloc_then_arena_dropped_in_branch | E0405 | `{ a ≔ Arena::new(); p ← a.alloc(1); }` | [khoản mượn bắt đầu ở đây @ `a.alloc(1)`] | tham chiếu thoát khỏi Arena `a`: Arena bị drop/hết phạm vi trong khi tham chiếu cấp từ nó còn được dùng

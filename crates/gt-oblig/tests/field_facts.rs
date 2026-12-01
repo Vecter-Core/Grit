@@ -75,7 +75,10 @@ fn program(r: &mut Rng, copy: bool) -> String {
         _ => "need(w)".to_string(),
     };
     let tail = if r.below(2) == 0 {
-        format!("⎇ w.n > {}i32 {{ {call} }} ⇝ {{ 0i32 }}", k + r.below(3) as i64 - 1)
+        format!(
+            "⎇ w.n > {}i32 {{ {call} }} ⇝ {{ 0i32 }}",
+            k + r.below(3) as i64 - 1
+        )
     } else {
         call
     };
@@ -145,7 +148,15 @@ fn proved_field_preconditions_never_fail_in_the_interpreter() {
             bodies: o.bodies.clone(),
             keys: m.keys.clone(),
         };
-        for (a, b) in [(-2i128, 0i128), (0, 5), (3, 3), (4, -1), (5, 9), (8, 2), (12, 12)] {
+        for (a, b) in [
+            (-2i128, 0i128),
+            (0, 5),
+            (3, 3),
+            (4, -1),
+            (5, 9),
+            (8, 2),
+            (12, 12),
+        ] {
             let out = Interp::new(&after, 1_000_000).call_key(
                 "main::run",
                 vec![
@@ -163,7 +174,9 @@ fn proved_field_preconditions_never_fail_in_the_interpreter() {
             }
         }
     }
-    eprintln!("field_facts: {n} ct — đỏ {red}, chứng minh (không N0901) {proved}, abort precondition {aborts}");
+    eprintln!(
+        "field_facts: {n} ct — đỏ {red}, chứng minh (không N0901) {proved}, abort precondition {aborts}"
+    );
     assert!(proved * 10 >= n, "quá ít ca chứng minh: {proved}/{n}");
     assert!(red * 10 >= n, "quá ít ca đỏ: {red}/{n}");
     assert!(aborts > 0, "không có ca abort");
@@ -195,9 +208,18 @@ const BX: &str = "▢ Bx { n: i32, m: i32 }\nƒ need(v: Bx) → i32 ! ∅ ⊳ v.
 #[test]
 fn every_field_source_proves_its_precondition() {
     for (what, body) in [
-        ("struct dựng tại chỗ", "ƒ f() → i32 ! ∅ { need(Bx { n: 5i32, m: 0i32 }) }"),
-        ("⊳ của hàm gọi", "ƒ f(w: Bx) → i32 ! ∅ ⊳ w.n > 3 { need(w) }"),
-        ("nhánh", "ƒ f(w: Bx) → i32 ! ∅ { ⎇ w.n > 5 { need(w) } ⇝ { 0i32 } }"),
+        (
+            "struct dựng tại chỗ",
+            "ƒ f() → i32 ! ∅ { need(Bx { n: 5i32, m: 0i32 }) }",
+        ),
+        (
+            "⊳ của hàm gọi",
+            "ƒ f(w: Bx) → i32 ! ∅ ⊳ w.n > 3 { need(w) }",
+        ),
+        (
+            "nhánh",
+            "ƒ f(w: Bx) → i32 ! ∅ { ⎇ w.n > 5 { need(w) } ⇝ { 0i32 } }",
+        ),
         (
             "tham số &Bx qua &w",
             "ƒ needr(v: &Bx) → i32 ! ∅ ⊳ v.n > 3 { v.n }\nƒ f(w: Bx) → i32 ! ∅ { ⎇ w.n > 5 { needr(&w) } ⇝ { 0i32 } }",
@@ -220,8 +242,9 @@ fn every_field_source_proves_its_precondition() {
 /// struct > 64 trường (chỉ số trường ngoài miền biến trường — không được đè lên biến trường của local kế tiếp).
 #[test]
 fn field_facts_never_leak_to_the_wrong_value() {
-    let call_write =
-        format!("{BX}ƒ zero() → i32 ! ∅ {{ 0i32 }}\nƒ f(μw: Bx) → i32 ! ∅ {{ ⎇ w.n > 5 {{ w.n ← zero(); need(w) }} ⇝ {{ 0i32 }} }}\n");
+    let call_write = format!(
+        "{BX}ƒ zero() → i32 ! ∅ {{ 0i32 }}\nƒ f(μw: Bx) → i32 ! ∅ {{ ⎇ w.n > 5 {{ w.n ← zero(); need(w) }} ⇝ {{ 0i32 }} }}\n"
+    );
     assert_eq!(verdict(&call_write), vec!["E0902"], "{call_write}");
     let nested = format!(
         "{BX}▢ Out {{ a: i32, inn: Bx }}\nƒ f(o: Out) → i32 ! ∅ {{ ⎇ o.a > 5 {{ need(o.inn) }} ⇝ {{ 0i32 }} }}\n"

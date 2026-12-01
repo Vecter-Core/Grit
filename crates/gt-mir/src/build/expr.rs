@@ -1390,7 +1390,11 @@ impl Builder<'_> {
         let Some(AdtKind::Enum(vs)) = self.db.adts.get(od).map(|a| a.kind.clone()) else {
             return ice("so thứ tự: `Ordering` không phải enum");
         };
-        let want = if matches!(op, B::Lt | B::Ge) { "Less" } else { "Greater" };
+        let want = if matches!(op, B::Lt | B::Ge) {
+            "Less"
+        } else {
+            "Greater"
+        };
         let Some(vi) = vs.iter().position(|v| v.name == want) else {
             return ice("so thứ tự: `Ordering` thiếu biến thể `Less`/`Greater`");
         };

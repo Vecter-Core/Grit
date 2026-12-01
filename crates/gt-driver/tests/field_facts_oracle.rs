@@ -4,6 +4,7 @@
 //!  - `check` ĐỎ chỉ được là E0901 (chắc chắn sai) hoặc E0902 (không chứng minh được, đối số không Copy);
 //!  - `check` XANH ⇒ chạy thông dịch: hoặc abort `precondition` (kiểm lúc chạy còn giữ), hoặc thoát bình thường mà KHÔNG có dấu 1000.
 //!    Dấu 1000 xuất hiện = M7 đã "chứng minh" (và xoá kiểm) một tiền điều kiện sai ⇒ âm tính giả.
+//!
 //! Một nửa chương trình có `⊐ Copy for Bx` (không chứng minh được ⇒ kiểm lúc chạy), nửa kia không Copy (không chứng minh được ⇒ E0902).
 use std::fmt::Write as _;
 use std::path::PathBuf;

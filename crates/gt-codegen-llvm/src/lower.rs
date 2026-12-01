@@ -1848,11 +1848,24 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 let t = a.get_type();
                 let ones = t.const_all_ones();
                 let sat = if signed {
-                    let max = llvm(self.builder.build_right_shift(ones, t.const_int(1, false), false, "smax"))?;
+                    let max = llvm(self.builder.build_right_shift(
+                        ones,
+                        t.const_int(1, false),
+                        false,
+                        "smax",
+                    ))?;
                     let min = llvm(self.builder.build_not(max, "smin"))?;
                     let zero = t.const_zero();
-                    let an = llvm(self.builder.build_int_compare(IntPredicate::SLT, a, zero, "an"))?;
-                    let bn = llvm(self.builder.build_int_compare(IntPredicate::SLT, b, zero, "bn"))?;
+                    let an =
+                        llvm(
+                            self.builder
+                                .build_int_compare(IntPredicate::SLT, a, zero, "an"),
+                        )?;
+                    let bn =
+                        llvm(
+                            self.builder
+                                .build_int_compare(IntPredicate::SLT, b, zero, "bn"),
+                        )?;
                     let neg = llvm(self.builder.build_xor(an, bn, "neg"))?;
                     llvm(self.builder.build_select(neg, min, max, "sat"))?.into_int_value()
                 } else {
