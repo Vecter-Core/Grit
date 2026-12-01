@@ -119,8 +119,9 @@ fn str_and_floats_need_a_catch_all() {
     ok(&m("&str", "\"a\" ↦ 1, s ↦ 2"));
     err(&m("&str", "\"a\" ↦ 1"), "E0305", 1);
     err(&m("&str", "\"a\" ↦ 1, \"b\" ↦ 2"), "E0305", 1);
-    ok(&m("f64", "1.5 ↦ 1, _ ↦ 2"));
-    err(&m("f64", "1.5 ↦ 1"), "E0305", 1);
+    // V3-21a: pattern literal f64 là so bằng ngầm — D4 cấm (E0303); chỉ còn `_`/biến mới phủ được f64
+    err(&m("f64", "1.5 ↦ 1, _ ↦ 2"), "E0303", 1);
+    ok(&m("f64", "_ ↦ 1"));
 }
 
 #[test]
