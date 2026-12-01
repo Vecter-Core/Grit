@@ -231,6 +231,16 @@ impl Env<'_> {
         {
             return false;
         }
+        // V3-04: người gọi qua trait chỉ thoả ràng buộc của TRAIT ⇒ impl không được đòi thêm ràng buộc nào trên tham số kiểu của phương thức
+        // (bao gồm `Copy`/`Send`/`Sync`); tập ràng buộc của impl phải là tập con của trait (fail-closed: không xét siêu trait).
+        let bounds_ok = t.generics.iter().zip(&m.generics).all(|(tg, mg)| {
+            mg.bounds
+                .iter()
+                .all(|mb| tg.bounds.iter().any(|tb| tb.trait_def == mb.trait_def))
+        });
+        if !bounds_ok {
+            return false;
+        }
         let map = |ty: &Ty| -> Ty {
             let s = Self::subst_self(ty, trait_node, self_ty);
             s.subst(&|p| {
