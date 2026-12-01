@@ -1,0 +1,4 @@
+// expect: fail E0703
+// note: V3-12b — hàm có `↓` nhưng đệ quy QUA thân `⊳` (không có nghĩa vụ giảm biến thể trên cạnh hợp đồng) phải bị từ chối
+ƒ boom(n: u64) → bool ! ∅ ⊳ boom(n) ↓ n { true }
+ƒ main() → u32 ! ∅ { ⎇ boom(1u64) { 1u32 } ⇝ { 0u32 } }
