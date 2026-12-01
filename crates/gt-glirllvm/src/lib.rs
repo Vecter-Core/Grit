@@ -1035,7 +1035,8 @@ pub fn check_abort_cover(
             continue;
         };
         let mut got: BTreeMap<u64, usize> = BTreeMap::new();
-        for bb in lf.get_basic_blocks() {
+        // FB-P2-06: chỉ khối LLVM TỚI ĐƯỢC (nhánh trên hằng đi một phía) — khối abort còn nhưng chết (bộ hạ làm hằng điều kiện chốt) không tính
+        for bb in llvm_reachable(lf) {
             let mut cur = bb.get_first_instruction();
             while let Some(i) = cur {
                 if callee(&i).as_deref() == Some("gritrt_abort") {
@@ -1065,7 +1066,97 @@ pub fn check_abort_cover(
     v
 }
 
-/// khối tới được từ khối 0
+/// giá trị hằng của điều kiện `condbr` nếu IRBuilder sẽ gấp nó: hằng `i1`, hoặc `%c` định nghĩa bởi `icmp` hai toán hạng hằng (nguyên, hoặc
+/// `null` với `eq`/`ne`). Mọi thứ khác ⇒ `None` (không gấp).
+fn const_cond(f: &Func, c: &Opd) -> Option<bool> {
+    match c {
+        Opd::Int(Ty::I1, v) => Some(v & 1 == 1),
+        Opd::Val(name) => f
+            .blocks
+            .iter()
+            .flat_map(|b| b.insts.iter())
+            .find_map(|i| match i {
+                Inst::ICmp { d, pred, ty, a, b } if d == name => match (a, b) {
+                    (Opd::Int(_, x), Opd::Int(_, y)) => {
+                        let w = ty.bits()?;
+                        let m = if w >= 128 {
+                            u128::MAX
+                        } else {
+                            (1u128 << w) - 1
+                        };
+                        let (ux, uy) = ((*x as u128) & m, (*y as u128) & m);
+                        let sx = |u: u128| -> i128 {
+                            if w < 128 && (u >> (w - 1)) & 1 == 1 {
+                                (u as i128) - (1i128 << w)
+                            } else {
+                                u as i128
+                            }
+                        };
+                        let (ix, iy) = (sx(ux), sx(uy));
+                        Some(match pred {
+                            CmpPred::Eq => ux == uy,
+                            CmpPred::Ne => ux != uy,
+                            CmpPred::Ult => ux < uy,
+                            CmpPred::Ule => ux <= uy,
+                            CmpPred::Ugt => ux > uy,
+                            CmpPred::Uge => ux >= uy,
+                            CmpPred::Slt => ix < iy,
+                            CmpPred::Sle => ix <= iy,
+                            CmpPred::Sgt => ix > iy,
+                            CmpPred::Sge => ix >= iy,
+                        })
+                    }
+                    (Opd::Null, Opd::Null) => match pred {
+                        CmpPred::Eq => Some(true),
+                        CmpPred::Ne => Some(false),
+                        _ => None,
+                    },
+                    _ => None,
+                },
+                _ => None,
+            }),
+        _ => None,
+    }
+}
+
+/// khối LLVM tới được từ khối vào; `br i1 <hằng>` chỉ đi nhánh được chọn (toán hạng của `br` có điều kiện: [điều kiện, đích SAI, đích ĐÚNG]).
+fn llvm_reachable<'c>(lf: FunctionValue<'c>) -> Vec<BasicBlock<'c>> {
+    use inkwell::values::Operand;
+    let Some(entry) = lf.get_first_basic_block() else {
+        return Vec::new();
+    };
+    let mut seen: Vec<BasicBlock<'c>> = Vec::new();
+    let mut st = vec![entry];
+    while let Some(b) = st.pop() {
+        if seen.contains(&b) {
+            continue;
+        }
+        seen.push(b);
+        let Some(t) = b.get_terminator() else {
+            continue;
+        };
+        let n = t.get_num_operands();
+        let blocks: Vec<BasicBlock<'c>> = (0..n)
+            .filter_map(|k| match t.get_operand(k) {
+                Some(Operand::Block(bb)) => Some(bb),
+                _ => None,
+            })
+            .collect();
+        if t.get_opcode() == InstructionOpcode::Br
+            && n == 3
+            && blocks.len() == 2
+            && let Some(Operand::Value(BasicValueEnum::IntValue(c))) = t.get_operand(0)
+            && let Some(v) = c.get_zero_extended_constant()
+        {
+            st.push(if v & 1 == 1 { blocks[1] } else { blocks[0] });
+            continue;
+        }
+        st.extend(blocks);
+    }
+    seen
+}
+
+/// khối tới được từ khối 0 (gấp hằng tối thiểu ở `condbr`, xem [`const_cond`])
 fn reachable(f: &Func) -> Vec<bool> {
     let idx: BTreeMap<&str, usize> = f
         .blocks
@@ -1081,7 +1172,13 @@ fn reachable(f: &Func) -> Vec<bool> {
         }
         let ts: Vec<&String> = match &f.blocks[i].term {
             Term::Br(t) => vec![t],
-            Term::CondBr(_, a, b) => vec![a, b],
+            // FB-P2-06: gấp hằng TỐI THIỂU, đúng thứ IRBuilder của LLVM gấp khi hạ 1:1 (hằng `i1`, `icmp` hai toán hạng hằng) — để chốt chết HỢP
+            // LỆ không bị đòi; gấp yếu hơn LLVM ⇒ báo giả (an toàn), mạnh hơn ⇒ chỉ bỏ chốt chết theo ngữ nghĩa GLIR
+            Term::CondBr(c, a, b) => match const_cond(f, c) {
+                Some(true) => vec![a],
+                Some(false) => vec![b],
+                None => vec![a, b],
+            },
             Term::Ret(_) | Term::Abort(_) => vec![],
         };
         for t in ts {
