@@ -33,6 +33,22 @@ fn empty_inclusive_range_still_checks_the_invariant_v3_33() {
     assert!(matches!(run(src), Outcome::Abort(_)));
 }
 
+/// V3-33 (lúc THOÁT, quyết định Opus 2026-12-01): `⋈` được kiểm mỗi khi điều khiển tới đầu vòng, KỂ CẢ lần thoát — `a..=b` thoát từ bước
+/// tăng khi `i == hi` nên phải kiểm `⋈` thêm một lần ở đó (như `a..b` kiểm ở đầu vòng khi `i < hi` sai). Số lần kiểm = số vòng + 1 ở cả hai dạng.
+#[test]
+fn inclusive_range_checks_the_invariant_on_exit_like_exclusive_range_v3_33() {
+    // sau vòng cuối s == 3 ⇒ `s < 3` sai đúng tại điểm thoát
+    let src = "ƒ f() → u32 ! ∅ { μs ≔ 0u32; ⟳ i in 0u32..=2u32 ⋈ s < 3u32 { s ← s + 1u32; } s }";
+    assert!(matches!(run(src), Outcome::Abort(_)), "{:?}", run(src));
+    let src = "ƒ f() → u32 ! ∅ { μs ≔ 0u32; ⟳ i in 0u32..3u32 ⋈ s < 3u32 { s ← s + 1u32; } s }";
+    assert!(matches!(run(src), Outcome::Abort(_)), "{:?}", run(src));
+    // bất biến đúng cả lúc thoát: không abort; cận trên là MAX vẫn không tràn
+    let src = "ƒ f() → u32 ! ∅ { μs ≔ 0u32; ⟳ i in 0u32..=2u32 ⋈ s ≤ 3u32 { s ← s + 1u32; } s }";
+    assert!(!matches!(run(src), Outcome::Abort(_)), "{:?}", run(src));
+    let src = "ƒ f() → u32 ! ∅ { μs ≔ 0u32; ⟳ i in 254u8..=255u8 ⋈ s ≤ 2u32 { s ← s + 1u32; } s }";
+    assert!(!matches!(run(src), Outcome::Abort(_)), "{:?}", run(src));
+}
+
 /// V3-34b: vòng lặp lồng trong `iter` của `for` không làm vòng NGOÀI biến mất khỏi `Body.loops`.
 #[test]
 fn loop_inside_for_iter_keeps_the_outer_loop_recorded_v3_34b() {
