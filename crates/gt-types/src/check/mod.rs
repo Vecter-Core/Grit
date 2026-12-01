@@ -107,6 +107,8 @@ pub(crate) struct Checker<'e, 'a> {
     pub callee_pos: Option<NodeId>,
     /// `==`/`≠` có toán hạng là biến suy diễn CHƯA giải lúc gặp toán tử: kiểm lại ở `finish` (FB-C19)
     pub eq_deferred: Vec<(NodeId, Span, Ty)>,
+    /// `[v; N]` với `N ≠ 1`: kiểu phần tử phải `Copy` (V3-03), kiểm ở `finish` khi kiểu đã giải
+    pub repeat_deferred: Vec<(NodeId, Span, Ty)>,
     pub oblig: Vec<Oblig>,
     pub types: BTreeMap<NodeId, Ty>,
     pub methods: Vec<(NodeId, MethodRes)>,
@@ -154,6 +156,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             cell_drop_reported: false,
             callee_pos: None,
             eq_deferred: Vec::new(),
+            repeat_deferred: Vec::new(),
             oblig: Vec::new(),
             types: BTreeMap::new(),
             methods: Vec::new(),
@@ -624,6 +627,19 @@ impl<'e, 'a> Checker<'e, 'a> {
         self.infer.default_literals();
         for (node, span, t) in std::mem::take(&mut self.eq_deferred) {
             self.check_eq_operand(node, span, &t);
+        }
+        for (node, span, t) in std::mem::take(&mut self.repeat_deferred) {
+            let r = self.infer.resolve(&t);
+            let scope = self.scope.clone();
+            if !self.env.db.is_copy_resolved(&r, &scope) {
+                let shown = self.show(&r);
+                self.err(
+                    "E0309",
+                    node,
+                    span,
+                    format!("`[v; N]` với `N ≠ 1` đòi phần tử `Copy`: `{shown}` không `Copy` (nhân bản bit ⇒ double-free/`&!` chồng lấn/nhân bản `Cap`; `N = 0` vứt giá trị không drop)"),
+                );
+            }
         }
         let obligs = std::mem::take(&mut self.oblig);
         for o in obligs {

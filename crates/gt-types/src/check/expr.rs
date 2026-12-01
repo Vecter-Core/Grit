@@ -90,7 +90,12 @@ impl<'e, 'a> Checker<'e, 'a> {
                 };
                 let vt = self.expr(value, hint.as_ref());
                 match self.env.eval_usize(len) {
-                    Some(n) => Ty::Array(Box::new(vt), n),
+                    Some(n) => {
+                        if n != 1 {
+                            self.repeat_deferred.push((value.id, value.span, vt.clone()));
+                        }
+                        Ty::Array(Box::new(vt), n)
+                    }
                     None => {
                         self.err(
                             "E0301",
