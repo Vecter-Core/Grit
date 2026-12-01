@@ -156,7 +156,9 @@ jobs:
           RUSTFLAGS="-Zsanitizer=thread" cargo +nightly build -Zbuild-std=std,panic_abort --target x86_64-unknown-linux-gnu --release
           ls -la target/x86_64-unknown-linux-gnu/release/libgt_rt.a
       - name: tsan_check
-        run: bash tools/tsan_check.sh 50 2>&1 | tee tsan_out.txt
+        run: |
+          set -o pipefail
+          bash tools/tsan_check.sh 50 2>&1 | tee tsan_out.txt
 
   coverage:
     # GÓI 5 S3: độ phủ NHÁNH (cargo-llvm-cov, rustc nightly; KHÔNG phải LLVM 20.1.8 của gritc) cho các crate quyết định. Chỉ workflow_dispatch only=coverage (tốn phút). Xem docs/DECISION_COVERAGE.md.
