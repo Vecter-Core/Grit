@@ -1,0 +1,3 @@
+// expect: fail E1203
+// note: V3-20 — `'µ` (tên đời sống) chứa U+00B5
+ƒ idr<'µ>(x: &'µ i32) → &'µ i32 ! ∅ { x }

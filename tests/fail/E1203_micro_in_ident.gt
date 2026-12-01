@@ -1,0 +1,3 @@
+// expect: fail E1203
+// note: V3-20 — MICRO SIGN U+00B5 là XID_Continue nên `aµ` lọt qua; phải bị chặn như homoglyph của `μ` (KW_MUT)
+ƒ f() → i32 ! ∅ { aµ ≔ 1; 1 }
