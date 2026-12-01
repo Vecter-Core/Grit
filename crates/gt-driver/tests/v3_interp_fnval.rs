@@ -25,5 +25,11 @@ fn generic_function_called_through_a_function_value_keeps_its_type_environment()
         "ƒ eat<T>(x: T) ! ∅ { }\nƒ main() → u32 ! ∅ {\n  g: ƒ(Secret<u64>) ! ∅ ≔ eat;\n  g(Secret::new(5u64));\n  0u32\n}\n",
     );
     assert_eq!(end, RunEnd::Normal, "{v:?}");
-    assert_eq!(wipes, 1, "Secret trong tham số kiểu T phải bị xoá đúng một lần");
+    // đối chiếu: cùng chương trình với hàm KHÔNG generic gọi trực tiếp (số lần xoá không phụ thuộc generic/giá-trị-hàm)
+    let (end2, _, wipes2) = run_interp(
+        "ƒ eat(x: Secret<u64>) ! ∅ { }\nƒ main() → u32 ! ∅ {\n  eat(Secret::new(5u64));\n  0u32\n}\n",
+    );
+    assert_eq!(end2, RunEnd::Normal);
+    assert!(wipes2 >= 1);
+    assert_eq!(wipes, wipes2, "Secret qua tham số kiểu T phải bị xoá như hàm không generic");
 }

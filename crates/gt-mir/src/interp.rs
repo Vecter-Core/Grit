@@ -19,7 +19,8 @@ pub enum V {
     Adt(u32, Vec<V>),
     /// Tham chiếu: (khung, local, đường đi trong giá trị).
     Ref(usize, usize, Vec<Step>),
-    Fn(NodeId),
+    /// hàm làm giá trị: nút + đối số generics ĐÃ CỤ THỂ HOÁ theo khung tạo ra giá trị (V3-26: trước đây vứt generics ⇒ mất môi trường kiểu)
+    Fn(NodeId, Vec<Ty>),
     Uninit,
 }
 
@@ -186,6 +187,14 @@ impl<'a> Interp<'a> {
         })
     }
 
+    /// môi trường kiểu của hàm làm giá trị: đối số đã cụ thể hoá lúc tạo giá trị (không thế lại theo khung hiện tại)
+    fn fn_env(&self, node: NodeId, generics: Vec<Ty>) -> (Vec<ParamId>, Vec<Ty>) {
+        match self.types {
+            Some(t) => (t.db.fn_params(node), generics),
+            None => (Vec::new(), Vec::new()),
+        }
+    }
+
     /// môi trường kiểu của callee: tham số của `node` ↦ đối số đã thế theo khung hiện tại
     fn callee_env(&self, node: NodeId, generics: &[Ty]) -> (Vec<ParamId>, Vec<Ty>) {
         match self.types {
@@ -321,7 +330,10 @@ impl<'a> Interp<'a> {
                             (*node, env)
                         }
                         Callee::Value(o) => match self.operand(o) {
-                            Ok(V::Fn(n)) => (n, (Vec::new(), Vec::new())),
+                            Ok(V::Fn(n, g)) => {
+                                let env = self.fn_env(n, g);
+                                (n, env)
+                            }
                             Ok(other) => return Flow::Bug(format!("gọi giá trị {other:?}")),
                             Err(e) => return e,
                         },
@@ -391,7 +403,7 @@ impl<'a> Interp<'a> {
                             Err(e) => return e,
                         }
                         if k == "$prelude::spawn"
-                            && let [V::Fn(fnode), arg] = vals.as_slice()
+                            && let [V::Fn(fnode, fgen), arg] = vals.as_slice()
                         {
                             // `spawn(f, a)` (công cụ test, NGOÀI TCB; M10 phải cài bằng luồng thật): chạy `f(a)` ngay, tuần tự và tất định
                             let Some(wb) = self.mir.bodies.iter().find(|x| x.node == *fnode) else {
@@ -401,7 +413,8 @@ impl<'a> Interp<'a> {
                             if self.secret_arg() {
                                 self.secret_wipes += 1;
                             }
-                            match self.run(wb, vec![arg.clone()]) {
+                            let env = self.fn_env(*fnode, fgen.clone());
+                            match self.run_env(wb, vec![arg.clone()], env) {
                                 Outcome::Value(_) => {}
                                 Outcome::Abort(k) => return Flow::Abort(k),
                                 Outcome::Bug(m) => return Flow::Bug(m),
@@ -1217,14 +1230,15 @@ impl<'a> Interp<'a> {
             }
             "with" => {
                 // `Mutex::with(&self, f, a)`: chạy `f(&!inner, a)` tại chỗ (khoá giữ trong lời gọi)
-                let (Some(V::Fn(fnode)), Some(arg)) = (vals.get(1), vals.get(2)) else {
+                let (Some(V::Fn(fnode, fgen)), Some(arg)) = (vals.get(1), vals.get(2)) else {
                     return Err(Flow::Bug("with: thiếu hàm hoặc đối số".to_string()));
                 };
                 let Some(wb) = self.mir.bodies.iter().find(|x| x.node == *fnode) else {
                     return Err(Flow::Bug("with: không có thân MIR của hàm".to_string()));
                 };
                 let inner = V::Ref(*fr, *l, field);
-                match self.run(wb, vec![inner, arg.clone()]) {
+                let env = self.fn_env(*fnode, fgen.clone());
+                match self.run_env(wb, vec![inner, arg.clone()], env) {
                     Outcome::Value(v) => Ok(Some(v)),
                     Outcome::Abort(k) => Err(Flow::Abort(k)),
                     Outcome::Bug(b) => Err(Flow::Bug(b)),
@@ -1247,7 +1261,9 @@ impl<'a> Interp<'a> {
                 Const::Char(c) => V::Char(*c),
                 Const::Str(s) => V::Str(s.clone()),
                 Const::Unit => V::Unit,
-                Const::FnItem { node, .. } => V::Fn(*node),
+                Const::FnItem { node, generics, .. } => {
+                    V::Fn(*node, generics.iter().map(|g| self.sub_env(g)).collect())
+                }
                 Const::Float { text, .. } => {
                     let t = text.replace('_', "");
                     let t = t.trim_end_matches("f64");
