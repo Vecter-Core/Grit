@@ -1,0 +1,7 @@
+// expect: fail E0301
+// note: V3-24/FB-V3-24: `⏎` trong bất biến `⋈` thoát khỏi hợp đồng — trước sửa ICE E9901 ở M5
+ƒ main() → u32 ! ∅ {
+  μs ≔ 0u32;
+  ⟳ i in 0u32..3u32 ⋈ { ⏎ 7u32; true } { s ← s + 1u32; }
+  s
+}

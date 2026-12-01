@@ -1,0 +1,8 @@
+// expect: pass
+// note: V3-24/FB-V3-24: `⊠` nhắm vào vòng lặp NẰM TRONG hợp đồng không thoát khỏi hợp đồng — hợp lệ
+ƒ f(x: u32) → u32 ! ∅
+  ⊳ { μk ≔ 0u32; ⟳ i in 0u32..5u32 { ⎇ i == 2u32 { ⊠; } k ← k + 1u32; } x > k }
+{
+  x
+}
+ƒ main() → u32 ! ∅ { f(9u32) }
