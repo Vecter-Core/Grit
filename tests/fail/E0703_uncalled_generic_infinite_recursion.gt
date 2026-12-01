@@ -1,0 +1,4 @@
+// expect: fail E0703
+// note: V3-35 — hàm generic đệ quy vô hạn KHÔNG được gọi vẫn phải bị E0703 (đồ thị instance trước đây chỉ có instance được gọi)
+◈ ƒ inf<T>(x: T) → T ! ∅ { inf(x) }
+ƒ main() → u32 ! ∅ { 0u32 }
