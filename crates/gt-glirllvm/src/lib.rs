@@ -1025,7 +1025,7 @@ fn callee(i: &InstructionValue<'_>) -> Option<String> {
 
 /// GUARD-POST RIÊNG BACKEND GLIR→LLVM, chốt (d)-tương đương (ADR-P2-02 điều kiện (ii)): với MỖI hàm GLIR `f` (symbol `sym(f)`) và MỖI loại abort `k`,
 /// số lời gọi `gritrt_abort(k)` trong hàm LLVM ≥ số khối `Abort(k)` TỚI ĐƯỢC trong `f` (lỗi hạ làm mất một chốt ⇒ vi phạm); mọi `gritrt_abort` có đối số
-/// HẰNG; tập hàm LLVM có thân = tập hàm GLIR (+ `gt_entry`/`main` nếu có hàm vào). Độc lập với bộ hạ: chỉ đọc hai module. Rỗng = chấp nhận.
+/// HẰNG; tập hàm LLVM có thân = tập hàm GLIR (+ `gt_entry`/`main` khi người gọi khai `has_entry`). Độc lập với bộ hạ: chỉ đọc hai module. Rỗng = chấp nhận.
 #[must_use]
 pub fn check_abort_cover(
     g: &gt_glir::Module,
@@ -1033,10 +1033,10 @@ pub fn check_abort_cover(
     sym: &dyn Fn(&str) -> String,
     has_entry: bool,
 ) -> Vec<String> {
-    let _ = has_entry;
     let mut v = Vec::new();
     let mut want_defined: BTreeSet<String> = g.funcs.iter().map(|f| sym(&f.name)).collect();
-    if m.get_function("gt_entry").is_some() {
+    // V3-36c: kỳ vọng "có hàm vào" do NGƯỜI GỌI khai (từ `Opts.entry`), không suy từ chính module đang kiểm
+    if has_entry {
         want_defined.insert("gt_entry".into());
         want_defined.insert("main".into());
     }

@@ -1039,14 +1039,20 @@ impl Lw<'_> {
             }
             k if k.starts_with("$prelude::Secret<") => {
                 let m = k.rsplit("::").next().unwrap_or_default();
-                let mut vs = Vec::new();
-                for a in args {
-                    vs.push(self.operand(a)?);
-                }
                 let [t] = generics else {
                     return un("Secret: sai số đối số kiểu");
                 };
-                self.secret_op(m, t, &vs, dest)?;
+                // V3-14b (quyết định Opus 2026-12-01): `declassify` đọc trường 0 THẲNG từ chỗ nguồn (chỗ đó bị MIR `Wipe` sau move) — không chép
+                // cả Secret vào ô phụ không bao giờ được xoá
+                if m == "declassify" {
+                    self.declassify_in_place(t, args, dest)?;
+                } else {
+                    let mut vs = Vec::new();
+                    for a in args {
+                        vs.push(self.operand(a)?);
+                    }
+                    self.secret_op(m, t, &vs, dest)?;
+                }
             }
             k if k.starts_with("$prelude::Owned<") => {
                 let m = k.rsplit("::").next().unwrap_or_default();
@@ -2057,8 +2063,7 @@ impl Lw<'_> {
         self.secret_wipe(ptr, &ty)
     }
 
-    /// `Secret<T>::new/declassify` như `Intr::Secret*` của codegen: `new(v)` ⇒ `Secret{v}`; `declassify(self)` ⇒ trường 0 (người nhận theo giá trị;
-    /// chỗ nguồn bị xoá bởi `Wipe` mà MIR đã chèn sau move, không phải ở đây)
+    /// `Secret<T>::new` như `Intr::SecretNew` của codegen: `new(v)` ⇒ `Secret{v}`. `declassify` ở `declassify_in_place` (V3-14b)
     fn secret_op(&mut self, m: &str, t: &Ty, vs: &[(Opd, Ty)], dest: &Place) -> R<()> {
         match (m, vs) {
             ("new", [(v, tv)]) if tv == t => {
@@ -2077,26 +2082,28 @@ impl Lw<'_> {
                     });
                 }
             }
-            ("declassify", [(s, ts)]) if is_secret(self.db, ts) => {
-                if is_unit(t) {
-                    return Ok(());
-                }
-                let gs = gty(self.db, ts)?;
-                self.extra += 1;
-                let sname = format!("sec{}", self.extra);
-                self.aux_slots.push((sname.clone(), gs.clone()));
-                self.push(Inst::Store {
-                    ty: gs.clone(),
-                    val: s.clone(),
-                    ptr: Opd::Slot(sname.clone()),
-                });
-                let f = self.vec_field(&gs, &Opd::Slot(sname), 0);
-                let v = self.load_val(gty(self.db, t)?, f);
-                self.store(dest, v, t)?;
-            }
             _ => return un(format!("Secret::{m}: thao tác/đối số lạ")),
         }
         Ok(())
+    }
+
+    /// `Secret<T>::declassify(self)` (V3-14b): đối số phải là CHỖ; nạp trường 0 từ địa chỉ của chỗ đó vào `dest`. Đối số không phải chỗ ⇒
+    /// `Unsupported` (fail-closed; `Secret` không có hằng).
+    fn declassify_in_place(&mut self, t: &Ty, args: &[Operand], dest: &Place) -> R<()> {
+        let [Operand::Copy(p) | Operand::Move(p)] = args else {
+            return un("Secret::declassify: đối số không phải chỗ");
+        };
+        let (ptr, ts) = self.place(p)?;
+        if !is_secret(self.db, &ts) {
+            return un("Secret::declassify: đối số không phải Secret");
+        }
+        if is_unit(t) {
+            return Ok(());
+        }
+        let gs = gty(self.db, &ts)?;
+        let f = self.vec_field(&gs, &ptr, 0);
+        let v = self.load_val(gty(self.db, t)?, f);
+        self.store(dest, v, t)
     }
 
     /// Drop glue tại `ptr` (kiểu `ty`) — đúng `drop_glue_at` của codegen: `Call` ⇒ gọi `drop` người dùng (instance không đối số) rồi glue bên trong;
