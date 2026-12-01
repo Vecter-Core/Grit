@@ -49,7 +49,7 @@ const CASES: [(&str, &str); 5] = [
     // người nhận phương thức dựng trước, đối số đổi `s`, khoản mượn người nhận tạo SAU
     (
         "method_receiver",
-        "▢ P { v: u64 }\n⊐ P {\n  ƒ get(&self, k: u64) → u64 ! ∅ { self.v + k }\n}\nƒ main() → u64 ! ∅ {\n  big ≔ [P { v: 7u64 }; 64];\n  small ≔ [P { v: 1u64 }, P { v: 2u64 }];\n  μs ≔ &big[0usize..64usize];\n  s[50usize].get({ s ← &small[0usize..2usize]; 1u64 })\n}\n",
+        "▢ P { v: u64 }\n⊐ Copy for P { }\n⊐ P {\n  ƒ get(&self, k: u64) → u64 ! ∅ { self.v + k }\n}\nƒ main() → u64 ! ∅ {\n  big ≔ [P { v: 7u64 }; 64];\n  small ≔ [P { v: 1u64 }, P { v: 2u64 }];\n  μs ≔ &big[0usize..64usize];\n  s[50usize].get({ s ← &small[0usize..2usize]; 1u64 })\n}\n",
     ),
     // chỉ số được tính SAU khi `s` đổi (đã đúng từ trước; giữ làm đối chứng không hồi quy)
     (
