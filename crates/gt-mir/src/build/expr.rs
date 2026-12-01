@@ -2365,15 +2365,20 @@ impl Builder<'_> {
                 self.cur = step;
                 if incl {
                     let inc = self.new_block();
+                    // V3-33 (quyết định Opus 2026-12-01): `⋈` kiểm cả lần THOÁT — `a..=b` thoát ở đây (i == hi) mà không qua đầu vòng
+                    let last = self.new_block();
                     self.branch_bool(
                         Rvalue::BinaryOp(
                             BinOp::Eq,
                             Operand::Copy(Place::local(i)),
                             Operand::Copy(Place::local(hi_t)),
                         ),
-                        exit,
+                        last,
                         inc,
                     )?;
+                    self.cur = last;
+                    self.invariants_at_head(invs)?;
+                    self.terminate(TerminatorKind::Goto(exit))?;
                     self.cur = inc;
                 }
                 self.assign(

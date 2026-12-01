@@ -101,7 +101,7 @@ fn main::sum_incl(_1: u8) -> u32 {
     bb3: {
         StorageLive(_10);
         _10 = Eq(copy _6, copy _5);
-        switchInt(copy _10) -> [0: bb10, otherwise: bb11];
+        switchInt(copy _10) -> [0: bb11, otherwise: bb12];
     }
     bb4: {
         _3 = const ();
@@ -132,12 +132,15 @@ fn main::sum_incl(_1: u8) -> u32 {
         goto -> bb1;
     }
     bb10: {
-        StorageDead(_10);
-        goto -> bb9;
+        goto -> bb4;
     }
     bb11: {
         StorageDead(_10);
-        goto -> bb4;
+        goto -> bb9;
+    }
+    bb12: {
+        StorageDead(_10);
+        goto -> bb10;
     }
 }
 
