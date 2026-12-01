@@ -384,3 +384,7 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 - **Nguyên nhân:** `finish()` sắp theo (tệp, vị trí, mã, msg) rồi giữ 200 mục ĐẦU không phân biệt mức độ; `pipeline::merge` bỏ trường `truncated`.
 - **Sửa:** cắt theo ưu tiên ICE > Error > Warn > Note (chỉ cắt lỗi đỏ khi đã đầy bởi ICE+đỏ; vẫn đỏ), kết quả giữ thứ tự vị trí; `Diagnostics::add_truncated` + `merge` cộng dồn `truncated`.
 - **Test:** `tests/fail/E0601_after_many_notes_not_truncated.gt` (ĐỎ trước sửa: green), `tests/fail/E1401_after_many_unused_allow_notes.gt`, `gt-diag/tests/code_and_report.rs::report_limit_keeps_errors_over_notes_regardless_of_position`.
+
+## FB-V3-20 — ĐÃ SỬA (âm tính giả, M1): MICRO SIGN U+00B5 trong định danh/đời sống lọt `E1203` (2026-12-01, báo cáo Gemini V3)
+- **Triệu chứng (số thật):** `aµ ≔ 1;` và `'µ` (đời sống) ⇒ `gritc check` XANH. U+00B5 là `XID_Start`/`XID_Continue` nhưng trông giống `μ` (KW_MUT, ký hiệu dành riêng); lexer chỉ chặn nó khi nó mở đầu một token ngoài định danh.
+- **Sửa:** `is_ident_start`/`is_ident_continue` loại U+00B5; `quote()` báo `E1203` cho `'µ`. **Test:** `tests/fail/E1203_micro_in_ident.gt`, `E1203_micro_in_lifetime.gt` (ĐỎ trước sửa — commit riêng).

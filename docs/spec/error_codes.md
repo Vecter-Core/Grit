@@ -60,7 +60,7 @@ Cột "Test mẫu" là file trong `tests/fail|warn` đã có từ M0.
 | E1101 | IR Guard từ chối IR của backend llvm: verifier, attestation lệch, thao tác nhạy cảm thiếu `!gt.obl`, `unreachable` sai mẫu, cờ UB (ADR-029 §6). Không có mẫu `.gt` (không đầu vào hợp lệ nào kích hoạt); kiểm bằng gt-guard/tests/guard.rs và gt-driver/tests/llvm.rs | M10 | — |
 | E1201 | Ký tự bidi (D15) | M1 | E1201_bidi |
 | E1202 | Ký tự zero-width/vô hình | M1 | E1202_zero_width |
-| E1203 | Định danh trộn bảng chữ/homoglyph | M1 | E1203_homoglyph |
+| E1203 | Định danh trộn bảng chữ/homoglyph | M1 | E1203_homoglyph, E1203_micro_in_ident, E1203_micro_in_lifetime |
 | E1204 | Nguồn không phải NFC | M1 | E1204_not_nfc |
 | E1301 | gt-fmt: không đặt được comment (bước xác minh sau khi chèn comment theo token thất bại: token hoặc dãy comment đổi). PHƯƠNG ÁN CUỐI — theo Q16b mọi vị trí comment thông thường đều được đặt; gặp mã này là lỗi của gt-fmt cần báo cáo. ĐỎ — duyệt Giang 2026-10-06 (nhóm E13xx: định dạng) Không có mẫu `.gt` (không đầu vào hợp lệ nào kích hoạt); kiểm bằng unit test `verify_rejects_changed_tokens_or_changed_comment_sequence` trong gt-fmt. | M2 (gt-fmt) | — |
 | E1401 | `#allow` không hợp lệ: thiếu lý do / lý do rỗng / mã ĐỎ / mã không tồn tại / thừa tham số (ADR-028 §4) | M9 | E1401_allow_no_reason, E1401_allow_empty_reason, E1401_allow_red_code, E1401_after_many_unused_allow_notes |
