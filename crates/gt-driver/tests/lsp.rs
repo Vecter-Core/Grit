@@ -410,3 +410,16 @@ fn lsp_hover_shows_local_types_and_definition_finds_local_declarations() {
     let _ = s.child.wait();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// V3-37: `Content-Length` khổng lồ KHÔNG được làm máy chủ cấp phát/abort (SIGABRT): phải đóng với mã 1 (lỗi khung), tiến trình thoát có mã.
+#[test]
+fn lsp_rejects_absurd_content_length_without_crashing() {
+    let mut s = Server::start();
+    {
+        let w = s.child.stdin.as_mut().expect("stdin");
+        write!(w, "Content-Length: 99999999999999\r\n\r\n").expect("ghi");
+        w.flush().expect("flush");
+    }
+    let st = s.child.wait().expect("chờ");
+    assert_eq!(st.code(), Some(1), "phải thoát có mã 1, không phải tín hiệu: {st:?}");
+}
