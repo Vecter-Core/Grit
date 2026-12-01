@@ -323,7 +323,9 @@ impl Env<'_> {
                     | Lang::Atomic
                     | Lang::Cell
             )
-        ) {
+        ) || self.prelude_adt_foreign_impl(*d, node)
+            || self.db.has_drop_impl(&imp.self_ty)
+        {
             let name = self.defs()[d.index()].path.clone();
             self.err(
                 "E0313",
@@ -353,6 +355,12 @@ impl Env<'_> {
                 return;
             }
         }
+    }
+
+    /// V3-13: `⊐ Copy/Eq for X` do NGƯỜI DÙNG viết cho kiểu khai trong prelude (`Buf`, `File`, …): kiểu tài nguyên/đục của thư viện không
+    /// được gán Copy/Eq từ ngoài (luật mồ côi, như `Drop`).
+    fn prelude_adt_foreign_impl(&self, d: gt_resolve::DefId, node: gt_ast::NodeId) -> bool {
+        !self.is_prelude(node.file()) && self.is_prelude(self.defs()[d.index()].file)
     }
 
     /// `⊐ Eq for X` (Kiểm kê GĐ1 2026-11-30): X là struct/enum không phải kiểu lang capability/secret/bộ nhớ (E0313); MỌI trường của mọi
@@ -391,7 +399,8 @@ impl Env<'_> {
                     | Lang::Atomic
                     | Lang::Cell
             )
-        ) {
+        ) || self.prelude_adt_foreign_impl(*d, node)
+        {
             let name = self.defs()[d.index()].path.clone();
             self.err(
                 "E0313",

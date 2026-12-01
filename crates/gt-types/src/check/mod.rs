@@ -765,11 +765,34 @@ impl<'e, 'a> Checker<'e, 'a> {
         let scope = self.scope.clone();
         for mut c in calls {
             c.args = c.args.iter().map(|t| self.infer.resolve(t)).collect();
+            self.check_explicit_drop(&c);
             self.check_vec_element(&c, &scope);
             if let Some((_, _, t)) = &mut c.trait_method {
                 *t = self.infer.resolve(t);
             }
             self.env.out_calls.push(c);
+        }
+    }
+
+    /// V3-13: `Drop::drop` chỉ chạy ngầm (elaborate); gọi tường minh (`r.drop()`, `Drop::drop(&!r)`) sẽ chạy destructor thêm lần nữa khi thoát phạm vi.
+    fn check_explicit_drop(&mut self, c: &CallRec) {
+        let Some(&drop) = self.env.db.lang.get(&Lang::Drop) else {
+            return;
+        };
+        let via_trait = c.trait_method.as_ref().is_some_and(|(d, _, _)| *d == drop);
+        let via_impl = c.callee.is_some_and(|callee| {
+            self.env.db.impls.iter().any(|i| {
+                i.trait_ref.as_ref().is_some_and(|tr| tr.trait_def == drop)
+                    && i.members.iter().any(|m| m.node == callee)
+            })
+        });
+        if via_trait || via_impl {
+            self.err(
+                "E0313",
+                c.caller,
+                c.span,
+                "gọi tường minh `Drop::drop`: drop chỉ chạy ngầm khi giá trị ra khỏi phạm vi (gọi tay sẽ chạy destructor nhiều lần)".to_string(),
+            );
         }
     }
 
