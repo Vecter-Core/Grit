@@ -13,6 +13,8 @@ pub use framework::{
     Analysis, BitSet, Direction, Dual, JoinSemiLattice, Results, predecessors, reverse_postorder,
     solve, state_at,
 };
+/// Luật xoá Secret cho lời gọi phân kỳ (QĐ-1): cài ở `gt-mir::secret` (thông dịch MIR cũng tiêu thụ), tái xuất ở đây.
+pub use gt_mir::secret::{divergent_call_wipes, moved_secret_args};
 
 use gt_diag::{Code, Diagnostic, Diagnostics, Report};
 use gt_mir::MirOutput;

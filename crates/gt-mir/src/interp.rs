@@ -324,6 +324,29 @@ impl<'a> Interp<'a> {
                             Err(e) => return e,
                         }
                     }
+                    // V3-14c (QĐ-1): lời gọi PHÂN KỲ không có cạnh trở về ⇒ xoá chỗ nguồn Secret sau khi đọc đối số, trước khi chuyển điều khiển
+                    // (cùng luật `gt_mir::secret` với codegen LLVM ⇒ số lần xoá hai đường bằng nhau)
+                    if let Some(t) = self.types {
+                        match crate::secret::divergent_call_wipes(b, &t.db, cur) {
+                            Ok(ps) => {
+                                for p in &ps {
+                                    if self.is_secret_place(b, p) {
+                                        self.secret_wipes += 1;
+                                        match self.resolve(p) {
+                                            Ok((fr, l, path)) => {
+                                                if let Err(e) = self.set_at(fr, l, &path, V::Uninit)
+                                                {
+                                                    return e;
+                                                }
+                                            }
+                                            Err(e) => return e,
+                                        }
+                                    }
+                                }
+                            }
+                            Err(m) => return Flow::Bug(m),
+                        }
+                    }
                     let (node, env) = match callee {
                         Callee::Fn { node, generics } => {
                             let env = self.callee_env(*node, generics);

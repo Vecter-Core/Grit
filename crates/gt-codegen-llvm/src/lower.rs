@@ -1094,22 +1094,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             for s in &bd.statements {
                 match &s.kind {
                     StatementKind::Assign(p, rv) => self.assign(&mut fx, p, rv)?,
-                    StatementKind::Wipe(p) => {
-                        if fx.static_alias.contains_key(&p.local.index()) {
-                            // V3-10b: bí danh của static bất biến — không xoá global
-                            continue;
-                        }
-                        // ADR-P2-03: xoá chỗ nguồn sau move — chỉ khi kiểu SAU KHI THẾ chứa Secret
-                        if let Some(pty) = gt_mir::types::place_ty(fx.body, p) {
-                            let ty = Self::sub(&fx, &pty);
-                            if self.t.db.contains_secret(&ty) {
-                                let pv = self.place(&fx, p)?;
-                                self.secret_wipe(pv.ptr, &ty)?;
-                            }
-                        } else {
-                            return internal(format!("Wipe: kiểu của {p:?}"));
-                        }
-                    }
+                    StatementKind::Wipe(p) => self.wipe_place(&fx, p)?,
                     StatementKind::StorageLive(_)
                     | StatementKind::StorageDead(_)
                     | StatementKind::FakeRead(..)
@@ -1119,9 +1104,38 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             let Some(term) = &bd.terminator else {
                 return internal("khối MIR thiếu terminator");
             };
-            self.terminator(&mut fx, &term.kind)?;
+            // V3-14c (QĐ-1): chỗ bị move vào lời gọi PHÂN KỲ — luật một chỗ ở `gt_mir::secret` (cùng thông dịch MIR)
+            let Ok(bb) = u32::try_from(i) else {
+                return internal("quá nhiều khối");
+            };
+            let dw = match gt_mir::secret::divergent_call_wipes(
+                fx.body,
+                &self.t.db,
+                gt_mir::BasicBlock(bb),
+            ) {
+                Ok(v) => v,
+                Err(e) => return internal(e),
+            };
+            self.terminator(&mut fx, &term.kind, &dw)?;
         }
         Ok(())
+    }
+
+    /// ADR-P2-03: xoá chỗ nguồn sau move — chỉ khi kiểu SAU KHI THẾ chứa Secret; bí danh của static bất biến thì không xoá global (V3-10b).
+    fn wipe_place(&mut self, fx: &Fx<'ctx, '_>, p: &Place) -> R<()> {
+        if fx.static_alias.contains_key(&p.local.index()) {
+            return Ok(());
+        }
+        if let Some(pty) = gt_mir::types::place_ty(fx.body, p) {
+            let ty = Self::sub(fx, &pty);
+            if self.t.db.contains_secret(&ty) {
+                let pv = self.place(fx, p)?;
+                self.secret_wipe(pv.ptr, &ty)?;
+            }
+            Ok(())
+        } else {
+            internal(format!("Wipe: kiểu của {p:?}"))
+        }
     }
 
     /// Quét thân: (a) local gán một lần bằng `AtomicOrdering::X` ⇒ hằng; (b) local TẠM gán một lần từ `Const::Item(static)` ⇒ bí danh.
@@ -2216,7 +2230,12 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
 
     // ---------------------------------------------------------------- terminator
 
-    fn terminator(&mut self, fx: &mut Fx<'ctx, '_>, k: &TerminatorKind) -> R<()> {
+    fn terminator(
+        &mut self,
+        fx: &mut Fx<'ctx, '_>,
+        k: &TerminatorKind,
+        divergent_wipes: &[Place],
+    ) -> R<()> {
         match k {
             TerminatorKind::Goto(b) => {
                 llvm(
@@ -2313,7 +2332,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 dest,
                 target,
                 ..
-            } => self.call(fx, callee, args, dest, *target)?,
+            } => self.call(fx, callee, args, dest, *target, divergent_wipes)?,
         }
         Ok(())
     }
@@ -2510,6 +2529,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         args: &[Operand],
         dest: &Place,
         target: Option<gt_mir::BasicBlock>,
+        divergent_wipes: &[Place],
     ) -> R<()> {
         let mut vals: Vec<BasicValueEnum<'ctx>> = Vec::new();
         let mut tys: Vec<Ty> = Vec::new();
@@ -2517,6 +2537,10 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             let (v, t) = self.operand(fx, a)?;
             vals.push(v);
             tys.push(t);
+        }
+        // V3-14c: lời gọi phân kỳ không có cạnh trở về ⇒ xoá chỗ nguồn SAU khi đã đọc đối số vào giá trị SSA, TRƯỚC `call`
+        for p in divergent_wipes {
+            self.wipe_place(fx, p)?;
         }
         let result: Option<BasicValueEnum<'ctx>> = match callee {
             Callee::Fn { node, generics } => {

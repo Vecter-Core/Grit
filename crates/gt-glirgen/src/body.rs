@@ -3180,6 +3180,8 @@ impl Lw<'_> {
                     && !self.cx.bodies.contains_key(node)
                     && let Some(key) = self.cx.keys.get(node)
                 {
+                    // V3-14c: lời gọi phân kỳ CHƯA hạ được (`Unsupported`, có đếm ở `glir_cover`). Khi hạ, PHẢI xoá chỗ do `gt_mir::secret::divergent_call_wipes`
+                    // trả (sau khi đọc đối số, trước `call`) — cùng luật với codegen và thông dịch MIR.
                     let Some(tg) = target else {
                         return un("Call không trở về");
                     };

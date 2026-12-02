@@ -9,6 +9,7 @@ pub use build::{
 };
 pub mod mir;
 pub mod print;
+pub mod secret;
 pub mod types;
 pub mod validate;
 

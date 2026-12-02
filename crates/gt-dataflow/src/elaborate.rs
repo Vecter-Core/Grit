@@ -641,15 +641,7 @@ pub fn insert_secret_wipes(body: &mut Body, db: &TypeDb) -> Result<(), String> {
         else {
             continue;
         };
-        let mut ps = Vec::new();
-        for a in args {
-            if let Operand::Move(p) = a
-                && !p.has_deref()
-                && wipe_ty(body, p)?
-            {
-                ps.push(p.clone());
-            }
-        }
+        let ps = gt_mir::secret::moved_secret_args(body, db, args)?;
         if ps.is_empty() {
             continue;
         }
