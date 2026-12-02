@@ -1249,7 +1249,7 @@ impl<'a> Interp<'a> {
         }
     }
 
-    fn operand(&self, o: &Operand) -> Result<V, Flow> {
+    fn operand(&mut self, o: &Operand) -> Result<V, Flow> {
         match o {
             Operand::Copy(p) | Operand::Move(p) => {
                 let (fr, l, path) = self.resolve(p)?;
@@ -1272,8 +1272,22 @@ impl<'a> Interp<'a> {
                         Err(_) => return Err(Flow::Bug(format!("literal số thực lạ `{text}`"))),
                     }
                 }
-                Const::Item { .. } => {
-                    return Err(Flow::Bug("hằng ngoài phạm vi thông dịch".to_string()));
+                // `□`: chạy thân hằng (thuần, không generic) mỗi lần dùng; `■` (trạng thái chung) ngoài phạm vi thông dịch
+                Const::Item { node, .. } => {
+                    let mir = self.mir;
+                    let Some(cb) = mir
+                        .bodies
+                        .iter()
+                        .find(|x| x.node == *node && x.kind == BodyKind::Const)
+                    else {
+                        return Err(Flow::Bug("hằng ngoài phạm vi thông dịch".to_string()));
+                    };
+                    match self.run_env(cb, Vec::new(), (Vec::new(), Vec::new())) {
+                        Outcome::Value(v) => v,
+                        Outcome::Abort(k) => return Err(Flow::Abort(k)),
+                        Outcome::Bug(b) => return Err(Flow::Bug(b)),
+                        Outcome::OutOfFuel => return Err(Flow::Fuel),
+                    }
                 }
             }),
         }
