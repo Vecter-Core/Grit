@@ -192,9 +192,10 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
         bad.len(),
         bad.join("\n")
     );
-    // độ phủ chỉ được tăng (ngưỡng = số đo 2026-11-30: 67 chương trình, nâng dần)
+    // độ phủ chỉ được tăng (ngưỡng = số đo: 67 chương trình 2026-11-30; 2026-12-02 sau ADR-P2-02 Q8 S2 (□/■ hạ được): 94 đo được, gồm 4 mẫu
+    // `glir_*` mới + mẫu `□`/`■` sẵn có, 0 lệch ba đường; đặt 93 vì một mẫu (`div128_glir_exe`) của lô khác có thể chưa vào cây sạch)
     if std::env::var_os("GT_GLIRLLVM_ONLY").is_none() {
-        assert!(compared >= 67, "độ phủ giảm: {compared} chương trình");
+        assert!(compared >= 93, "độ phủ giảm: {compared} chương trình");
         // IR trùng bậc 1 chỉ được tăng (ngưỡng = số đo khi thêm luật; luật mới phải có lập luận ở irnorm.rs)
         assert!(t1 >= T1_MIN, "IR trùng bậc 1 giảm: {t1} < {T1_MIN}");
         assert!(
