@@ -853,9 +853,13 @@ impl<'e, 'a> Checker<'e, 'a> {
             // FB-C42 (Gemini G-05): glue không đi vào được Cell/Mutex chứa giá trị có Drop/`Owned` — elaborate chỉ bắt kiểu CỤ THỂ, nên trong hàm
             // generic phải chặn ở đây: `T` còn là tham số không ràng buộc `Copy` (có thể là `Owned`/`Secret` khi instance hoá). Kiểu cụ thể do elaborate bắt
             // (và `■ Mutex<Secret>` hợp lệ: static không có drop ⇒ chỉ S203).
+            // FB-V3-21e: kiểu CỤ THỂ giữ nguồn glue cũng chặn ở đây (trong thân hàm, không trong `□`/`■`): elaborate chỉ thấy `Drop` còn tới
+            // được, nên `Cell<Owned>` + `core::exit` (drop bị cắt) lọt. Luật là về KIỂU, không phụ thuộc đường tới được.
+            let concrete_glue = |t: &Ty| {
+                !self.in_const && !t.has_param() && !t.has_infer() && self.env.db.holds_glue_source(t)
+            };
             if let Some(t) = c.args.first()
-                && t.has_param()
-                && !self.env.db.is_copy_resolved(t, scope)
+                && ((t.has_param() && !self.env.db.is_copy_resolved(t, scope)) || concrete_glue(t))
                 && !self.cell_drop_reported
             {
                 self.cell_drop_reported = true;

@@ -574,3 +574,16 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 
 ## FB-V3-42 (phần interp.rs) — KHÔNG TÁI HIỆN, không sửa (thông dịch ngoài TCB)
 - `Int→Char`: bộ kiểm kiểu chỉ cho `u8 as char` (`gt-types/check/expr.rs:463`) ⇒ mọi giá trị là scalar hợp lệ, `strict` vô nghĩa; không tới được từ chương trình hợp lệ. `i128`: 8 chương trình (neg MIN, MIN/-1, MIN%-1, `+%`/`*%`/`-%`/`+^`, `+`/`*`/`-` tràn) thông dịch ≡ LLVM (abort `overflow` mã 70; chia 128 bit LLVM báo "chưa hỗ trợ", fail-closed). `Move` không đánh dấu Uninit: bộ kiểm mượn từ chối dùng sau move; ca move có điều kiện + Secret thông dịch ≡ LLVM. Không sửa.
+
+## FB-V3-22 (t16) — ĐÃ SỬA: lời gọi generic trong thân `□`/`■` không vào bảng instance của M4 (2026-12-02)
+- **Số thật trước sửa:** `ƒ id<T>(x: T) → T ! ∅ { x } □ K: u32 ≔ id(3u32);` ⇒ `check` xanh; LLVM `E1101` "hàm `…id_u32_…` không thuộc bảng instance của M4"; thông dịch ICE "hằng ngoài phạm vi thông dịch".
+- **Gốc (gt-types::mono::collect_instances):** gốc hàng đợi chỉ là hàm có thân KHÔNG generic; `□`/`■` (cũng có `CallRec.caller`) không bao giờ là gốc ⇒ lời gọi của chúng không sinh instance. **Sửa:** `□`/`■` không thuộc prelude là gốc (không vào bảng instance — không phải hàm). Thông dịch (gt-mir::interp): `Const::Item` của `□` nay chạy thân hằng (trước: MỌI `□` ⇒ ICE trên thông dịch); `■` giữ ngoài phạm vi (trạng thái chung) — fail-closed.
+- **Test:** `llvm_generics::generic_calls_inside_const_and_static_bodies_are_instantiated_v3_22` (ĐỎ trước sửa; `□` ≡ trên hai backend, `■` LLVM), mẫu `tests/pass/V3_generic_call_in_const.gt`.
+
+## FB-V3-21e — ĐÃ SỬA (lọt E0318): `Cell<Owned>`/`Cell<Secret>` + `core::exit` (Gemini V3-21e, TỰ TÁI HIỆN 2026-12-02)
+- **Số thật trước sửa:** `c ≔ Cell::new(Owned::new(&al, 3u64)); core::exit(0);` (`! {mem, div}`) ⇒ `check` XANH, LLVM chạy exit 0; bỏ `core::exit` ⇒ E0318. Tương tự `Cell::new(Secret::new(7u64))`.
+- **Gốc:** E0318 cho kiểu CỤ THỂ do elaborate (gt-dataflow) báo khi gặp terminator `Drop`; `prune_unreachable` (gt-mir::build) bỏ khối sau `core::exit` ⇒ không còn `Drop` ⇒ không chẩn đoán. Luật là về KIỂU, không nên phụ thuộc đường tới được.
+- **Sửa (gt-types::check, `check_vec_element`):** lời gọi thành viên `Cell`/`Mutex` với `T` cụ thể giữ nguồn glue (`holds_glue_source`: Owned/Secret/Drop người dùng) ⇒ E0318 ở M4, trừ trong thân `□`/`■` (`■ Mutex<Secret>` vẫn hợp lệ). Siết nhẹ: nay cũng từ chối `Cell<Owned>` chỉ được di chuyển đi không drop (trước lọt) — đúng tinh thần ADR-C18. Mẫu (ĐỎ 61ef5a4): `tests/fail/E0318_cell_of_owned_before_exit.gt`, `E0318_cell_of_secret_before_exit.gt`. Đã chạy: gt-types, gt-mir, corpus_e2e, llvm_generics xanh. CHƯA KIỂM: toàn bộ test gt-driver/gt-dataflow sau sửa (agent chính chạy cổng).
+
+## FB-V3-45 (cập nhật 2026-12-02) — đo lại thời gian
+- Bản dev HEAD (gritc debug dựng 02:29): chuỗi `1u32 + …` n=25 → 0,08 s; 50 → 0,22 s; 100 → 0,8–0,9 s; 200 → 3,5 s; 250 → 5,9 s (≈ n^2,1, tải máy 3/4 lõi); n ≥ 257 bị parser chặn (E0102 "> 256 mức") nên chi phí có cận trên ~6 s dev. Con số "n=100: 7 s" của mục trên đo bằng `target/release/gritc` CŨ (30-11, trước bản sửa; đo lại: 6,3 s n=100, 44 s n=200). Không đổi chính sách giới hạn; chưa tối ưu thêm (CHƯA định vị điểm nóng bằng profiler; độ siêu tuyến tính còn ~bậc 2 và bị chặn bởi E0102).
