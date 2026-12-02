@@ -9,9 +9,9 @@ use gt_driver::{Options, check};
 use gt_resolve::SourceInput;
 use support::{Built, build_both, glir_interp, irnorm, normalized_functions, run, same};
 
-/// ngưỡng IR trùng bậc 1 (số đo 2026-11-30 trên a1d10a1: 18195/18213 hàm; không tính 2 chương trình > 1000 hàm: 161/179)
-const T1_MIN: usize = 18195;
-const T1_SMALL_MIN: usize = 161;
+/// ngưỡng IR trùng bậc 1 (số đo 2026-12-02: 18219/18302 hàm; không tính 2 chương trình > 1000 hàm: 185/268; trước đó 18195 và 161)
+const T1_MIN: usize = 18219;
+const T1_SMALL_MIN: usize = 185;
 
 /// phân loại thô phần còn khác sau bậc 1 (chỉ để báo cáo)
 fn diff_kind(d: &str, g: &str) -> &'static str {
