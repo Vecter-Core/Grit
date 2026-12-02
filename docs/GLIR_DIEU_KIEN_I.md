@@ -1,5 +1,7 @@
 # Bằng chứng điều kiện (i) của ADR-P2-02 (GLIR) — tổng hợp cho Giang (2026-12-02, Opus)
 
+> **CẬP NHẬT 2026-12-02 (Opus, theo ủy quyền Giang):** đề xuất mục 4 đã được QUYẾT ĐỊNH — chấp nhận đọc lại CÓ SỬA thành (i′) năm vế (thêm mẫu số công khai theo lớp và đọc chéo luật `irnorm`); (i′) CHƯA ĐẠT TRỌN; không đổi TCB/READINESS. Xem `docs/PHASE2_ADR_DRAFTS.md` "Quyết định ủy quyền 2026-12-02" QĐ-5.
+>
 > **ĐỀ XUẤT, KHÔNG phải quyết định.** Tệp này KHÔNG đổi trạng thái TCB/READINESS/nhãn và KHÔNG thêm dòng vào `docs/TCB_INTRINSICS.md`.
 > Mọi số dưới đây là số THẬT đã được ghi kèm lệnh/commit ở nguồn nêu cạnh; cột "Nguồn" phân biệt số **đo lại trong phiên này** với số **chép** từ tài liệu.
 
