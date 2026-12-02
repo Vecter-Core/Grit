@@ -66,10 +66,8 @@ fn contract_trait_call_other_impl_is_not_a_cycle() {
 /// vòng qua phương thức trait NGOÀI hợp đồng không bị gán nhầm là "thân hợp đồng" (cạnh thân hàm: `si == 0`)
 #[test]
 fn trait_cycle_outside_contract_is_not_labelled_contract() {
-    let src = format!(
-        "⊏ A {{ ƒ a(&self, n: u64) → u64 ! ∅; }}\n▢ X {{ }}\n⊐ A for X {{ ƒ a(&self, n: u64) → u64 ! ∅ {{ boom(&X {{ }}, n) }} }}\nƒ boom(x: &X, n: u64) → u64 ! ∅ ↓ n {{ x.a(n) }}\nƒ main() → u32 ! ∅ {{ x ≔ X {{ }}; r ≔ boom(&x, 1u64); 0u32 }}\n"
-    );
-    let v = via_contract(&src);
+    let src = "⊏ A { ƒ a(&self, n: u64) → u64 ! ∅; }\n▢ X { }\n⊐ A for X { ƒ a(&self, n: u64) → u64 ! ∅ { boom(&X { }, n) } }\nƒ boom(x: &X, n: u64) → u64 ! ∅ ↓ n { x.a(n) }\nƒ main() → u32 ! ∅ { x ≔ X { }; r ≔ boom(&x, 1u64); 0u32 }\n";
+    let v = via_contract(src);
     assert!(v.is_empty(), "{v:?}");
 }
 

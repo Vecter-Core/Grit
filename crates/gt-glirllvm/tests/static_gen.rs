@@ -144,8 +144,8 @@ fn make(seed: u64) -> Prog {
         src.push_str(&format!("  a{} ≔ a{k} +% ({e});\n", k + 1));
         k += 1;
     };
-    for i in 0..n {
-        match kinds[i] {
+    for (i, kind) in kinds.iter().enumerate().take(n) {
+        match kind {
             Kind::Int => step(&mut src, format!("S{i} as u64")),
             Kind::Arr => {
                 let idx = r.below(3);

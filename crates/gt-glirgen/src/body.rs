@@ -3632,17 +3632,16 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
     }
 }
 
-/// Hạ thân `body` theo instance `inst`: (hàm, global dùng tới, instance được gọi trực tiếp).
-fn lower_inst(
-    cx: &Ctx<'_>,
-    body: &Body,
-    inst: &Instance,
-) -> R<(
+/// Kết quả hạ một instance: (hàm, global dùng tới, instance được gọi, node static dùng tới).
+type LoweredInst = (
     Func,
     Vec<gt_glir::Global>,
     Vec<Instance>,
     Vec<gt_ast::NodeId>,
-)> {
+);
+
+/// Hạ thân `body` theo instance `inst`: (hàm, global dùng tới, instance được gọi trực tiếp).
+fn lower_inst(cx: &Ctx<'_>, body: &Body, inst: &Instance) -> R<LoweredInst> {
     let db = cx.db;
     if !matches!(
         body.kind,

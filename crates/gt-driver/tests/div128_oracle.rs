@@ -177,11 +177,11 @@ fn wide_division_and_remainder_match_an_independent_model() {
             let op = ["/", "%"][r.below(2) as usize];
             let (mut a, mut b) = (gen_v(&mut r, bits, signed), gen_v(&mut r, bits, signed));
             // một nửa số ca: số bị chia lớn, số chia nhỏ hơn nhiều (thương nhiều bit)
-            if r.below(2) == 0 {
-                if let (V::U(x), V::U(y)) = (a, b) {
-                    b = V::U(y >> r.below(u64::from(bits)).min(127));
-                    a = V::U(x);
-                }
+            if r.below(2) == 0
+                && let (V::U(x), V::U(y)) = (a, b)
+            {
+                b = V::U(y >> r.below(u64::from(bits)).min(127));
+                a = V::U(x);
             }
             for _ in 0..50 {
                 if model(op, a, b, bits).is_some() {

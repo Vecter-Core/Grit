@@ -49,11 +49,9 @@ fn tmp_dir() -> std::path::PathBuf {
 }
 
 /// (giá trị thông dịch, giá trị llvm, stdout của exe). `interp_too = false` ⇒ bỏ thông dịch (ca lớn vượt nhiên liệu).
-fn run3(
-    main: &str,
-    tag: &str,
-    interp_too: bool,
-) -> Result<(Option<String>, Option<String>, Vec<u8>), String> {
+type RunOut = (Option<String>, Option<String>, Vec<u8>);
+
+fn run3(main: &str, tag: &str, interp_too: bool) -> Result<RunOut, String> {
     let mut res = check(&inputs(main), &Options::default()).map_err(|e| e.to_string())?;
     if !res.verdict.allows_output() {
         let d: Vec<String> = res
@@ -240,7 +238,7 @@ fn random_values(rng: &mut Rng, n: usize) -> Vec<u64> {
                 (k / 10f64.powi(j)).to_bits()
             }
             // số nguyên lớn
-            2 => (rng.next() >> rng.below(64)) as f64 as u64 | 0,
+            2 => (rng.next() >> rng.below(64)) as f64 as u64,
             // mũ ngẫu nhiên trong miền bố cục (1e-6..1e18)
             3 => {
                 let m = 1.0 + (rng.below(1 << 52) as f64) / (1u64 << 52) as f64;
@@ -457,44 +455,44 @@ fn bn_model(script: &[(u32, u64)]) -> u64 {
             1 => b = b_from(p),
             2 => {
                 a = b_mul_small(&a, p as u32);
-                if let (Some(x), _) = before {
-                    if let Some(w) = x.checked_mul(p as u32 as u128) {
-                        assert_eq!(b_u128(&a), Some(w), "mul_small ≠ u128");
-                    }
+                if let (Some(x), _) = before
+                    && let Some(w) = x.checked_mul(p as u32 as u128)
+                {
+                    assert_eq!(b_u128(&a), Some(w), "mul_small ≠ u128");
                 }
             }
             3 => {
                 a = b_add(&a, &b);
-                if let (Some(x), Some(y)) = before {
-                    if let Some(w) = x.checked_add(y) {
-                        assert_eq!(b_u128(&a), Some(w), "add ≠ u128");
-                    }
+                if let (Some(x), Some(y)) = before
+                    && let Some(w) = x.checked_add(y)
+                {
+                    assert_eq!(b_u128(&a), Some(w), "add ≠ u128");
                 }
             }
             4 => {
                 a = b_sub(&a, &b);
-                if let (Some(x), Some(y)) = before {
-                    if x >= y {
-                        assert_eq!(b_u128(&a), Some(x - y), "sub ≠ u128");
-                    }
+                if let (Some(x), Some(y)) = before
+                    && x >= y
+                {
+                    assert_eq!(b_u128(&a), Some(x - y), "sub ≠ u128");
                 }
             }
             5 => {
                 a = b_shl(&a, p as usize);
-                if let (Some(x), _) = before {
-                    if p < 128 && x.leading_zeros() as u64 >= p {
-                        assert_eq!(b_u128(&a), Some(x << p), "mul_pow2 ≠ u128");
-                    }
+                if let (Some(x), _) = before
+                    && p < 128
+                    && x.leading_zeros() as u64 >= p
+                {
+                    assert_eq!(b_u128(&a), Some(x << p), "mul_pow2 ≠ u128");
                 }
             }
             6 => {
                 a = b_pow10(&a, p as usize);
-                if let (Some(x), _) = before {
-                    if p < 39 {
-                        if let Some(w) = x.checked_mul(10u128.pow(p as u32)) {
-                            assert_eq!(b_u128(&a), Some(w), "mul_pow10 ≠ u128");
-                        }
-                    }
+                if let (Some(x), _) = before
+                    && p < 39
+                    && let Some(w) = x.checked_mul(10u128.pow(p as u32))
+                {
+                    assert_eq!(b_u128(&a), Some(w), "mul_pow10 ≠ u128");
                 }
             }
             7 => h = fold_big(h, &b_add(&a, &b)),
