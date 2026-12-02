@@ -3366,6 +3366,8 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                 .into_iter()
                 .map(|(name, bytes)| gt_glir::Global { name, bytes })
                 .collect(),
+            // static ghi được (ADR-P2-02 Q8): CHƯA hạ — thân dùng `Const::Item` vẫn `Unsupported` (kế hoạch bước S2)
+            statics: Vec::new(),
             decls,
             funcs: ok.into_values().map(|(_, f)| f).collect(),
         },

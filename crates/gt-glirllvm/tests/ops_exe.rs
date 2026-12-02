@@ -214,6 +214,7 @@ fn module(op: &Op) -> Option<(Module, usize)> {
     };
     let single = Module {
         globals: vec![],
+        statics: vec![],
         decls: vec![],
         funcs: vec![f.clone()],
     };
@@ -359,6 +360,7 @@ fn module(op: &Op) -> Option<(Module, usize)> {
     Some((
         Module {
             globals: vec![],
+            statics: vec![],
             decls: vec![],
             funcs: vec![f, main],
         },

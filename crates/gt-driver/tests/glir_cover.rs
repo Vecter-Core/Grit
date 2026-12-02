@@ -667,6 +667,7 @@ fn diff_src(
                     inst.args,
                     gt_glir::print(&gt_glir::Module {
                         globals: vec![],
+                        statics: vec![],
                         decls: vec![],
                         funcs: module
                             .funcs

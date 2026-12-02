@@ -296,6 +296,9 @@ pub fn print(m: &Module) -> String {
             if hex.is_empty() { "-" } else { &hex }
         );
     }
+    for st in &m.statics {
+        let _ = writeln!(out, "static @{} = {} init @{}", st.name, ty(&st.ty), st.init);
+    }
     for d in &m.decls {
         let _ = writeln!(out, "{}", decl(d));
     }
