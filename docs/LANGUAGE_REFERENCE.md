@@ -1330,7 +1330,7 @@ Tóm tắt `docs/KNOWN_LIMITATIONS.md` (đọc bản gốc để có số liệu
 - **Dòng trống/comment:** `gritc fmt` chuẩn hoá bố cục, không bảo toàn dòng trống; `E1301` là phương án cuối.
 - **Nền tảng:** đã kiểm **Linux x86_64**; **Windows: chưa kiểm**. `main` chạy trên luồng 256 MiB; M8 chứng minh *dừng*, không chứng minh *cận ngăn xếp* (đệ quy quá sâu bị HĐH giết, `gritc run` báo mã 2). CI mới viết, chưa chạy trên GitHub.
 - **I/O:** `Cap<Fs>::read/open` đọc nguyên tệp vào bộ nhớ (không giải phóng); không đệm stdout (flush sau mỗi lời gọi, gom đầu ra rồi ghi một lần nếu cần tốc độ). `Cap<Env>::arg` đổi đối số không-UTF-8 thành lossy.
-- **Backend llvm chưa hạ được:** phép nhân/chia 128 bit, `f64 as` (đã bị `E0319`), `Cap<Fs>::sub`… ⇒ `gritc run`/`build` thoát `3`, không sinh exe.
+- **Backend llvm chưa hạ được:** `f64 as` (đã bị `E0319`), `Cap<Fs>::sub`… ⇒ `gritc run`/`build` thoát `3`, không sinh exe.
 - Các tệp trong `lib/std` đổi băm khiến `rig.lock` của gói phụ thuộc lệch (phải `rig lock` lại).
 
 ### 18.3 Khác biệt spec ↔ gritc đã quan sát
