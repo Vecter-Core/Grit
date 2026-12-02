@@ -1,0 +1,13 @@
+// expect: pass
+// note: ADR-P2-12: vòng quay `div` NGOÀI `with`; thân giữ khoá dừng (không `div`) — hợp lệ
+#level("10")
+▢ Lo { }
+■ LO: Mutex<u32, Lo> ≔ Mutex::new(0u32);
+■ FLAG: Atomic<bool> ≔ Atomic::new(false);
+ƒ bump(v: &!u32, n: u32) → u32 ! ∅ { *v }
+ƒ go() → u32 ! {div, lock(Lo)} {
+  ⟳ {
+    ⎇ FLAG.load(AtomicOrdering::Acquire) { ⊠; }
+  }
+  LO.with(bump, 0u32)
+}
