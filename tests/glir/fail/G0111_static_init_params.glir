@@ -1,0 +1,8 @@
+// expect: fail G0111
+// note: hàm khởi tạo có tham số (khởi tạo không nhận đối số)
+glir 1
+static @A = i32 init @a.init
+fn @a.init(%x: i32) -> i32 {
+entry:
+  ret i32 %x
+}

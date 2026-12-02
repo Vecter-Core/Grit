@@ -1,0 +1,42 @@
+// expect: pass
+// note: biến toàn cục GHI ĐƯỢC (`■`, ADR-P2-02 Q8): khởi tạo MỘT lần, theo thứ tự khai báo, trước hàm được gọi; @B đọc @A (khai trước)
+// khi khởi tạo; lệnh nguyên tử và mô hình khoá trên static. @bump(1) = 82; @twice() = 123 (khởi tạo không chạy lại giữa hai lời gọi).
+glir 1
+declare @gritrt_mutex_lock(ptr) -> void
+declare @gritrt_mutex_unlock(ptr) -> void
+static @A = i32 init @a.init
+static @B = {i32, i64} init @b.init
+fn @a.init() -> i32 {
+entry:
+  ret i32 i32 40
+}
+fn @b.init() -> {i32, i64} {
+slot $t: {i32, i64}
+entry:
+  %v = load i32 @A
+  %w = bin add i32 %v, i32 2
+  %p0 = fieldptr {i32, i64} $t, 0
+  store i32 %w, %p0
+  %p1 = fieldptr {i32, i64} $t, 1
+  store i64 i64 0, %p1
+  %r = load {i32, i64} $t
+  ret {i32, i64} %r
+}
+fn @bump(%n: i32) -> i32 {
+entry:
+  %o = atomicrmw add seq_cst i32 @A, %n
+  %l = fieldptr {i32, i64} @B, 1
+  call void @gritrt_mutex_lock(%l)
+  %d = fieldptr {i32, i64} @B, 0
+  %x = load i32 %d
+  %y = bin add i32 %x, %o
+  store i32 %y, %d
+  call void @gritrt_mutex_unlock(%l)
+  ret i32 %y
+}
+fn @twice() -> i32 {
+entry:
+  %a = call i32 @bump(i32 1)
+  %b = call i32 @bump(i32 1)
+  ret i32 %b
+}

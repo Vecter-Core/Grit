@@ -1,0 +1,9 @@
+// expect: fail G0111
+// note: cùng một hàm khởi tạo cho hai static (mỗi static một hàm khởi tạo riêng, như một thân MIR `static` mỗi `■`)
+glir 1
+static @A = i32 init @a.init
+static @B = i32 init @a.init
+fn @a.init() -> i32 {
+entry:
+  ret i32 i32 1
+}

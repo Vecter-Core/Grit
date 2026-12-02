@@ -1,0 +1,8 @@
+// expect: fail G0308
+// note: static kiểu `void`
+glir 1
+static @A = void init @a.init
+fn @a.init() -> void {
+entry:
+  ret void
+}

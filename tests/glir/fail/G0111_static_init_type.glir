@@ -1,0 +1,8 @@
+// expect: fail G0111
+// note: kiểu trả của hàm khởi tạo khác kiểu static
+glir 1
+static @A = i32 init @a.init
+fn @a.init() -> i64 {
+entry:
+  ret i64 i64 1
+}
