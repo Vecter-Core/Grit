@@ -64,7 +64,7 @@ fn statics_are_initialised_in_dependency_order() {
     let names: Vec<&str> = b.glir.statics.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names.len(), 2, "{names:?}");
     assert!(
-        names[0].ends_with("A") && names[1].ends_with("B"),
+        names[0].starts_with("st.main__A") && names[1].starts_with("st.main__B"),
         "{names:?}"
     );
 }
@@ -103,7 +103,7 @@ fn copying_a_static_with_interior_mutability_is_never_lowered() {
         .expect("cp phải bị loại");
     assert!(bad.2.0.contains("mutability"), "{:?}", bad.2);
     assert!(
-        lo.funcs.values().any(|_| true) && lo.funcs.keys().any(|n| n.ends_with("main")),
+        lo.funcs.values().any(|_| true) && lo.funcs.keys().any(|n| n.starts_with("main__main")),
         "main phải hạ được: {:?}",
         lo.funcs.keys()
     );
