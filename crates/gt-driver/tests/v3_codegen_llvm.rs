@@ -118,3 +118,72 @@ fn option_unwrap_of_secret_wipes_its_stack_temp_v3_14a() {
         );
     }
 }
+
+/// IR LLVM (`GRITC_DUMP_IR`) của chương trình `src` ở hồ sơ `profile`.
+fn dump_ir(name: &str, src: &str, profile: &str) -> String {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let d = std::env::temp_dir().join(format!("gt-v3ir-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).expect("tạo thư mục tạm");
+    let f = d.join(format!("{name}.gt"));
+    let ir = d.join(format!("{name}.ll"));
+    std::fs::write(&f, src).expect("ghi");
+    let o = Command::new(env!("CARGO_BIN_EXE_gritc"))
+        .env("GRITC_DUMP_IR", &ir)
+        .args(["build", "--backend=llvm", &format!("--profile={profile}")])
+        .arg(&f)
+        .arg("-o")
+        .arg(d.join(format!("{name}.exe")))
+        .output()
+        .expect("chạy gritc");
+    assert!(
+        o.status.success(),
+        "build lỗi: {}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    );
+    let text = std::fs::read_to_string(&ir).expect("đọc IR");
+    let _ = std::fs::remove_dir_all(&d);
+    text
+}
+
+/// Thân (văn bản) của hàm IR có tên chứa `needle` trong định nghĩa `define`.
+fn ir_fn<'a>(ir: &'a str, needle: &str) -> &'a str {
+    let start = ir
+        .lines()
+        .scan(0usize, |off, l| {
+            let s = *off;
+            *off += l.len() + 1;
+            Some((s, l))
+        })
+        .find(|(_, l)| l.starts_with("define ") && l.contains(needle))
+        .map(|(s, _)| s)
+        .unwrap_or_else(|| panic!("không có hàm `{needle}` trong IR:\n{ir}"));
+    let rest = &ir[start..];
+    &rest[..rest.find("\n}\n").map_or(rest.len(), |e| e + 3)]
+}
+
+/// V3-14c: Secret MOVE vào lời gọi PHÂN KỲ (`target: None`) — bản sao trên khung của người gọi phải bị xoá TRƯỚC `call`
+/// (hàm đó không bao giờ trả về nên cạnh trở về không tồn tại). Hợp đồng B6: xoá tại mọi điểm giá trị Secret hết sống.
+#[test]
+fn secret_moved_into_a_divergent_call_is_wiped_before_the_call_v3_14c() {
+    let spin = "ƒ sink(k: Secret<u32>) → ! ! {div} {\n  { _used ≔ k; };\n  ⟳ { }\n}\nƒ main() → u32 ! {div} {\n  key ≔ Secret::new(12345u32);\n  sink(key)\n}\n";
+    let exit = "ƒ sink(k: Secret<u32>) → ! ! {div} {\n  { _used ≔ k; };\n  core::exit(0u32)\n}\nƒ main() → u32 ! {div} {\n  key ≔ Secret::new(12345u32);\n  sink(key)\n}\n";
+    for (tag, src) in [("spin", spin), ("exit", exit)] {
+        for p in PROFILES {
+            let ir = dump_ir(tag, src, p);
+            let main = ir_fn(&ir, "__main.");
+            let call = main
+                .find("__sink.")
+                .and_then(|i| main[..i].rfind("call "))
+                .unwrap_or_else(|| {
+                    panic!("[{tag}/{p}] không thấy lời gọi sink trong main:\n{main}")
+                });
+            assert!(
+                main[..call].contains("@gritrt_secret_wipe("),
+                "[{tag}/{p}] main không xoá `key` trước lời gọi phân kỳ:\n{main}"
+            );
+        }
+    }
+}

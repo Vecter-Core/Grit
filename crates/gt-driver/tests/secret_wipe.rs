@@ -319,3 +319,19 @@ fn owned_into_inner_and_spawn_wipe_their_heap_copies() {
         }
     }
 }
+
+/// V3-14c (QĐ-1 2026-12-02): Secret MOVE vào lời gọi PHÂN KỲ (`target: None`) — thông dịch MIR phải xoá chỗ nguồn sau khi đọc đối số, trước khi chuyển
+/// điều khiển (như LLVM; số lần xoá hai đường bằng nhau). Tính tay: `sink`: `_used ≔ k` move (1) + `_used` hết phạm vi (1); `main`: `key` move vào lời gọi (1) = 3.
+#[test]
+fn secret_moved_into_a_divergent_call_is_wiped_in_the_interpreter_v3_14c() {
+    let src = "ƒ sink(k: Secret<u32>) → ! ! {div} {\n  { _used ≔ k; };\n  core::abort(\"stop\")\n}\nƒ main() → u32 ! {div} {\n  key ≔ Secret::new(12345u32);\n  sink(key)\n}\n";
+    let mut res = check(&inputs(src), &Options::default()).expect("đầu vào hợp lệ");
+    assert!(res.verdict.allows_output(), "{:?}", res.report.diagnostics);
+    let art = res.take_gated().expect("cổng mở");
+    let (r, stats) = gt_driver::runner::run_main_stats(art, 10_000_000);
+    assert!(matches!(r.end, RunEnd::Aborted(_)), "{:?}", r.end);
+    assert_eq!(
+        stats.secret_wipes, 3,
+        "số lần xoá (key phải bị xoá khi move vào lời gọi phân kỳ)"
+    );
+}
