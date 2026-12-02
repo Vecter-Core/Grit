@@ -1,0 +1,5 @@
+// expect: pass
+// note: ADR-P2-02 Q8 bước S2b: tràn số trong khởi tạo `■` ⇒ exe abort TRƯỚC `main` (háo hức), cả hai đường cùng loại abort
+ƒ big(x: u8) → u8 ! ∅ { x + x }
+■ BAD: u8 ≔ big(200u8);
+ƒ main() → u8 ! ∅ { BAD }

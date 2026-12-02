@@ -1,0 +1,11 @@
+// expect: pass
+// note: ADR-P2-02 Q8 bước S2c: `■` mảng/struct dùng qua bí danh (chỉ số, trường); sao chép giá trị static không có mutability bên trong
+▢ P { x: u32, y: u64 }
+■ ARR: [u32; 3] ≔ [7u32, 8u32, 9u32];
+■ PT: P ≔ P { x: 3u32, y: 40u64 };
+ƒ main() → u64 ! ∅ {
+  i ≔ 2usize;
+  v ≔ ARR[i];
+  q ≔ PT;
+  (q.y +% (v as u64)) +% (PT.x as u64)
+}
