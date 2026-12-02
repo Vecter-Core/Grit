@@ -856,7 +856,10 @@ impl<'e, 'a> Checker<'e, 'a> {
             // FB-V3-21e: kiểu CỤ THỂ giữ nguồn glue cũng chặn ở đây (trong thân hàm, không trong `□`/`■`): elaborate chỉ thấy `Drop` còn tới
             // được, nên `Cell<Owned>` + `core::exit` (drop bị cắt) lọt. Luật là về KIỂU, không phụ thuộc đường tới được.
             let concrete_glue = |t: &Ty| {
-                !self.in_const && !t.has_param() && !t.has_infer() && self.env.db.holds_glue_source(t)
+                !self.in_const
+                    && !t.has_param()
+                    && !t.has_infer()
+                    && self.env.db.holds_glue_source(t)
             };
             if let Some(t) = c.args.first()
                 && ((t.has_param() && !self.env.db.is_copy_resolved(t, scope)) || concrete_glue(t))

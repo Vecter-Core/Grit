@@ -124,9 +124,21 @@ fn fmt_program(vals: &[u64], with_out: bool) -> String {
         "ƒ main() → u64 ! {eff} {{\n  {root}vals ≔ [{}];\n  μh ≔ 0u64;\n  μi ≔ 0usize;\n  ⟳ i < {n}usize ↓ {n}usize - i {{\n    μb ≔ [0u8; 32];\n    len_ ≔ std::fmt_f64(&!b, core::f64_from_bits(vals[i]));\n    {w1}{w2}μj ≔ 0usize;\n    ⟳ j < len_ ↓ len_ - j {{\n      h ← h *% 31u64 +% ((b[j] as u64) +% 1u64);\n      j ← j + 1usize;\n    }}\n    i ← i + 1usize;\n  }}\n  h\n}}\n",
         lits.join(", "),
         eff = if with_out { "{io}" } else { "∅" },
-        root = if with_out { "o ≔ root_out();\n  " } else { "" },
-        w1 = if with_out { "o.write_bytes(&b[0usize..len_]);\n    " } else { "" },
-        w2 = if with_out { "o.write_byte(10u8);\n    " } else { "" },
+        root = if with_out {
+            "o ≔ root_out();\n  "
+        } else {
+            ""
+        },
+        w1 = if with_out {
+            "o.write_bytes(&b[0usize..len_]);\n    "
+        } else {
+            ""
+        },
+        w2 = if with_out {
+            "o.write_byte(10u8);\n    "
+        } else {
+            ""
+        },
     )
 }
 
@@ -255,7 +267,10 @@ fn fmt_f64_matches_rust_debug_bytewise() {
         let src = fmt_program(chunk, true);
         let (_, llvm, stdout) = run3(&src, &format!("big{ci}"), false)
             .unwrap_or_else(|e| panic!("chương trình thử {ci}: {e}"));
-        let want: String = chunk.iter().map(|&b| format!("{}\n", rust_fmt(b))).collect();
+        let want: String = chunk
+            .iter()
+            .map(|&b| format!("{}\n", rust_fmt(b)))
+            .collect();
         let got = String::from_utf8_lossy(&stdout).into_owned();
         if got != want {
             for (k, (g, w)) in got.lines().zip(want.lines()).enumerate() {
@@ -270,9 +285,18 @@ fn fmt_f64_matches_rust_debug_bytewise() {
                 bad.push(format!("số dòng lệch ở khối {ci}"));
             }
         }
-        assert_eq!(llvm.as_deref(), Some(model_hash(chunk).to_string().as_str()), "băm khối {ci}");
+        assert_eq!(
+            llvm.as_deref(),
+            Some(model_hash(chunk).to_string().as_str()),
+            "băm khối {ci}"
+        );
     }
-    assert!(bad.is_empty(), "lệch {} giá trị:\n{}", bad.len(), bad.join("\n"));
+    assert!(
+        bad.is_empty(),
+        "lệch {} giá trị:\n{}",
+        bad.len(),
+        bad.join("\n")
+    );
 }
 
 #[test]
@@ -297,7 +321,11 @@ fn fmt_f64_interpreter_equals_llvm_equals_model() {
             .unwrap_or_else(|e| panic!("chương trình thử {ci}: {e}"));
         let want = model_hash(chunk).to_string();
         assert_eq!(llvm.as_deref(), Some(want.as_str()), "llvm khối {ci}");
-        assert_eq!(interp.as_deref(), Some(want.as_str()), "thông dịch khối {ci}");
+        assert_eq!(
+            interp.as_deref(),
+            Some(want.as_str()),
+            "thông dịch khối {ci}"
+        );
     }
 }
 

@@ -43,7 +43,10 @@ impl Env<'_> {
             .iter()
             .filter(|(n, info)| {
                 !self.is_prelude(n.file())
-                    && matches!(info.item.kind, gt_ast::ItemKind::Const(_) | gt_ast::ItemKind::Static(_))
+                    && matches!(
+                        info.item.kind,
+                        gt_ast::ItemKind::Const(_) | gt_ast::ItemKind::Static(_)
+                    )
             })
             .map(|(n, _)| *n)
             .collect();
