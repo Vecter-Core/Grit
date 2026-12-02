@@ -156,3 +156,24 @@ Danh sách ĐẦY ĐỦ (32, khớp từng tên với `gt_guard::RUNTIME`; lớp
 
 ## Cập nhật kiểm động đua dữ liệu (GÓI 4 S3, 2026-11-19) — H7 `Atomic`, H8 `Mutex`/`spawn`
 ThreadSanitizer (Linux, build phân tích, KHÔNG phải binary đã qua Guard cuối): đối chứng dương BẮT (IR có đua đã biết, cả qua `gritrt_spawn`), đối chứng âm không báo; 8 mẫu đa luồng × 50 lần: **không phát hiện đua dữ liệu** (`docs/TSAN_RESULTS.md`). Điều này CHỈ là bằng chứng thực nghiệm bổ sung; rủi ro H7/H8 vẫn do kiến trúc sư chấp nhận có ý thức (không nâng trạng thái dòng nào): bộ nhớ yếu và Windows (SRWLOCK) chưa kiểm.
+
+## G. IR Guard (`gt-guard`) — luật bổ sung V3-22 (2026-12-01, Opus; hợp đồng VIẾT TRƯỚC mã; KHÔNG đổi trạng thái duyệt/READINESS)
+**Bối cảnh:** kiểm toán Gemini V3 (`docs/TCB_CODE_AUDIT_GEMINI_V3.md`, V3-22) — tái hiện bằng IR dựng tay (`crates/gt-guard/tests/guard.rs`, các test `*_v3_22`) và chương trình thật (`crates/gt-driver/tests/v3_guard_llvm.rs`). FB-V3-22.
+
+**Nguyên tắc quyết định:** Guard là danh sách CHO PHÉP ở những chỗ đã có (đích lời gọi, intrinsic LLVM — FB-C30, bảng `RUNTIME`, symbol hàm = bảng instance). Những cấu trúc IR mà codegen KHÔNG BAO GIỜ phát và có thể chạy mã/đổi ngữ nghĩa ngoài tầm Guard thì bị CẤM (fail-closed); cấu trúc mà bộ tối ưu (đã trong TCB, ADR-036) tự sinh hợp lệ thì chỉ cấm ở Guard TRƯỚC tối ưu. Đo trên 115 mẫu `tests/pass` có `main` × {`dev`, `release-o2`} (IR `GRITC_DUMP_IR`, 2026-12-01): không có `asm`, `module asm`, biến toàn cục `llvm.*`, alias/ifunc, thuộc tính hàm dạng chuỗi; `inttoptr` chỉ xuất hiện SAU tối ưu (4/115, SROA tách payload enum), không bao giờ ở `dev`.
+
+| Luật | Trước tối ưu (`check_module`) | Sau tối ưu (`check_post`) | Lý do |
+|---|---|---|---|
+| G1 `call asm …` (lệnh gọi có đích là inline asm) | cấm | cấm | đích không phải hàm ⇒ lọt luật "đích mọi lời gọi"; asm làm được mọi thứ. Đích hợp lệ của lời gọi KHÔNG trực tiếp: kết quả lệnh, tham số hàm, hằng (danh sách cho phép loại giá trị). |
+| G2 `module asm` | cấm | cấm | định nghĩa symbol/mã ngoài IR đã kiểm. |
+| G3 biến toàn cục tên `llvm.*` (`global_ctors/dtors`, `used`, `compiler.used`…) | cấm | cấm | ctor/dtor chạy mã trước/sau `main` (ngoài `gt_entry`); mọi biến đặc biệt của LLVM có tiền tố `llvm.`. |
+| G4 alias / ifunc | cấm | cấm | ifunc chạy hàm phân giải lúc NẠP; alias đổi đích symbol. Đọc từ dạng in của module (dòng mức đỉnh bắt đầu `@`: từ khoá đầu tiên trong {`global`,`constant`,`alias`,`ifunc`}; không nhận dạng được ⇒ từ chối). |
+| G5 `inttoptr` (lệnh, biểu thức hằng trong toán hạng, bộ khởi tạo biến toàn cục) | cấm | **cho phép** | codegen không phát; bộ tối ưu LLVM 20 tự sinh (SROA). |
+| G6 thuộc tính hàm số thực không an toàn: `unsafe-fp-math`, `no-nans-fp-math`, `no-infs-fp-math`, `no-signed-zeros-fp-math`, `approx-func-fp-math`, `less-precise-fpmad`, **`denormal-fp-math`, `denormal-fp-math-f32`, `fp-contract`** | cấm (mới: trước đây chỉ sau tối ưu) | cấm | đổi kết quả IEEE (FTZ/DAZ, hợp nhất) — ADR-036 §6b. |
+| G7 MỌI thuộc tính hàm dạng chuỗi | cấm (danh sách cho phép RỖNG) | cho phép (trừ G6) | codegen không phát thuộc tính chuỗi nào. |
+| G8 cờ poison/UB (`nsw nuw exact nneg disjoint` + 7 cờ fast-math) | đọc QUA API LLVM (không khớp chữ); lưới quét chữ dự phòng CHỈ trên văn bản lệnh đã BỎ mọi tên (`@…`, `%…`, `!…`, `#…`, `$…`, chuỗi `"…"`) cho cờ LLVM-C 20 chưa có API (`samesign`, `uitofp nneg`) và cờ trong biểu thức hằng | như trước | trước đây khớp chữ trên cả tên symbol ⇒ báo giả `E1101` cho `■ fast` (cg06). |
+| G9 metadata `!gt.obl`/`!gt.attest`/`!gt.instances` có toán hạng không phải chuỗi | từ chối (thiếu/lệch) | như trước | trước đây `.into_metadata_value()` PANIC. |
+
+**Phương án đã cân nhắc và BỎ:** (a) cấm `inttoptr` cả sau tối ưu — làm hồng hồ sơ `release`/`release-o2` cho chương trình hợp lệ có `Option<&T>`/`Cap<Env>::var` (đo 4/115); (b) danh sách cho phép thuộc tính chuỗi cả sau tối ưu — pass tối ưu được phép thêm thuộc tính vô hại; giữ danh sách cấm G6; (c) mở rộng ranh giới FFI `gt-llvm/src/shim.rs` (ADR-029 liệt kê đúng 10 hàm `LLVM_Initialize*`) để gọi `LLVMIsAInlineAsm`/`LLVMGetModuleInlineAsm`/`LLVMGetFirstGlobalAlias` — cần quyết định kiến trúc mới; thay bằng API an toàn của inkwell (G1, G3) và dạng in của module (G2, G4: LLVM in mọi chuỗi/tên đã thoát, không có xuống dòng trần, nên một dòng mức đỉnh không thể bị tên giả mạo); (d) giữ khớp chữ trên toàn văn bản lệnh — chính là nguồn báo giả.
+
+**Còn hở (CHƯA chặn, ghi nhận):** thuộc tính tham số/trả về/điểm gọi tạo UB (`nonnull`, `noundef`, `range(...)`, `dereferenceable`, `align`) chưa được Guard xét; `inrange` trên GEP hằng; mức hạt nghĩa vụ vẫn theo LỚP (KNOWN_LIMITATIONS).

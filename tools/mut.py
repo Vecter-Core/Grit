@@ -193,12 +193,17 @@ class Worker:
                 if fn.endswith(".rs"):
                     os.utime(os.path.join(root, fn), None)
 
+    def tmp_dir(self):
+        """TEMP/TMP của bản sao: kiểu Windows (dấu \\) trên nt, đường dẫn POSIX nguyên trên Linux."""
+        p = f"{self.dir}/tmp"
+        return p.replace("/", "\\") if os.name == "nt" else p
+
     def env(self):
         e = dict(os.environ)
         e.update(
             CARGO_TARGET_DIR=f"{self.dir}/target",
-            TEMP=f"{self.dir}/tmp".replace("/", "\\"),
-            TMP=f"{self.dir}/tmp".replace("/", "\\"),
+            TEMP=self.tmp_dir(),
+            TMP=self.tmp_dir(),
             CARGO_INCREMENTAL="1",
             CARGO_PROFILE_DEV_DEBUG="0",
             CARGO_BUILD_JOBS="2",

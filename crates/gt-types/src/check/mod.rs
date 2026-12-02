@@ -107,6 +107,10 @@ pub(crate) struct Checker<'e, 'a> {
     pub callee_pos: Option<NodeId>,
     /// `==`/`≠` có toán hạng là biến suy diễn CHƯA giải lúc gặp toán tử: kiểm lại ở `finish` (FB-C19)
     pub eq_deferred: Vec<(NodeId, Span, Ty)>,
+    /// `[v; N]` với `N ≠ 1`: kiểu phần tử phải `Copy` (V3-03), kiểm ở `finish` khi kiểu đã giải
+    pub repeat_deferred: Vec<(NodeId, Span, Ty)>,
+    /// `-e` mà kiểu của `e` còn là biến suy diễn lúc gặp: kiểm lại ở `finish` xem có thành số nguyên KHÔNG DẤU không (V3-21b)
+    pub neg_deferred: Vec<(NodeId, Span, Ty)>,
     pub oblig: Vec<Oblig>,
     pub types: BTreeMap<NodeId, Ty>,
     pub methods: Vec<(NodeId, MethodRes)>,
@@ -154,6 +158,8 @@ impl<'e, 'a> Checker<'e, 'a> {
             cell_drop_reported: false,
             callee_pos: None,
             eq_deferred: Vec::new(),
+            repeat_deferred: Vec::new(),
+            neg_deferred: Vec::new(),
             oblig: Vec::new(),
             types: BTreeMap::new(),
             methods: Vec::new(),
@@ -483,9 +489,12 @@ impl<'e, 'a> Checker<'e, 'a> {
     }
 
     fn contract(&mut self, c: &Contract) {
+        // V3-24: `⊠`/`⊡` trong hợp đồng chỉ được nhắm vào vòng lặp NẰM TRONG chính hợp đồng (vòng ngoài không thấy được)
+        let outer = std::mem::take(&mut self.loops);
         self.in_contract += 1;
         self.contract_inner(c);
         self.in_contract -= 1;
+        self.loops = outer;
     }
 
     fn contract_inner(&mut self, c: &Contract) {
@@ -625,6 +634,31 @@ impl<'e, 'a> Checker<'e, 'a> {
         for (node, span, t) in std::mem::take(&mut self.eq_deferred) {
             self.check_eq_operand(node, span, &t);
         }
+        for (node, span, t) in std::mem::take(&mut self.neg_deferred) {
+            if let Ty::Int(it) = self.infer.resolve(&t)
+                && !it.signed()
+            {
+                self.err(
+                    "E0301",
+                    node,
+                    span,
+                    format!("không thể lấy số âm của kiểu không dấu `{}`", it.name()),
+                );
+            }
+        }
+        for (node, span, t) in std::mem::take(&mut self.repeat_deferred) {
+            let r = self.infer.resolve(&t);
+            let scope = self.scope.clone();
+            if !self.env.db.is_copy_resolved(&r, &scope) {
+                let shown = self.show(&r);
+                self.err(
+                    "E0309",
+                    node,
+                    span,
+                    format!("`[v; N]` với `N ≠ 1` đòi phần tử `Copy`: `{shown}` không `Copy` (nhân bản bit ⇒ double-free/`&!` chồng lấn/nhân bản `Cap`; `N = 0` vứt giá trị không drop)"),
+                );
+            }
+        }
         let obligs = std::mem::take(&mut self.oblig);
         for o in obligs {
             let ty = self.infer.resolve(&o.ty);
@@ -749,11 +783,34 @@ impl<'e, 'a> Checker<'e, 'a> {
         let scope = self.scope.clone();
         for mut c in calls {
             c.args = c.args.iter().map(|t| self.infer.resolve(t)).collect();
+            self.check_explicit_drop(&c);
             self.check_vec_element(&c, &scope);
             if let Some((_, _, t)) = &mut c.trait_method {
                 *t = self.infer.resolve(t);
             }
             self.env.out_calls.push(c);
+        }
+    }
+
+    /// V3-13: `Drop::drop` chỉ chạy ngầm (elaborate); gọi tường minh (`r.drop()`, `Drop::drop(&!r)`) sẽ chạy destructor thêm lần nữa khi thoát phạm vi.
+    fn check_explicit_drop(&mut self, c: &CallRec) {
+        let Some(&drop) = self.env.db.lang.get(&Lang::Drop) else {
+            return;
+        };
+        let via_trait = c.trait_method.as_ref().is_some_and(|(d, _, _)| *d == drop);
+        let via_impl = c.callee.is_some_and(|callee| {
+            self.env.db.impls.iter().any(|i| {
+                i.trait_ref.as_ref().is_some_and(|tr| tr.trait_def == drop)
+                    && i.members.iter().any(|m| m.node == callee)
+            })
+        });
+        if via_trait || via_impl {
+            self.err(
+                "E0313",
+                c.caller,
+                c.span,
+                "gọi tường minh `Drop::drop`: drop chỉ chạy ngầm khi giá trị ra khỏi phạm vi (gọi tay sẽ chạy destructor nhiều lần)".to_string(),
+            );
         }
     }
 
@@ -796,9 +853,16 @@ impl<'e, 'a> Checker<'e, 'a> {
             // FB-C42 (Gemini G-05): glue không đi vào được Cell/Mutex chứa giá trị có Drop/`Owned` — elaborate chỉ bắt kiểu CỤ THỂ, nên trong hàm
             // generic phải chặn ở đây: `T` còn là tham số không ràng buộc `Copy` (có thể là `Owned`/`Secret` khi instance hoá). Kiểu cụ thể do elaborate bắt
             // (và `■ Mutex<Secret>` hợp lệ: static không có drop ⇒ chỉ S203).
+            // FB-V3-21e: kiểu CỤ THỂ giữ nguồn glue cũng chặn ở đây (trong thân hàm, không trong `□`/`■`): elaborate chỉ thấy `Drop` còn tới
+            // được, nên `Cell<Owned>` + `core::exit` (drop bị cắt) lọt. Luật là về KIỂU, không phụ thuộc đường tới được.
+            let concrete_glue = |t: &Ty| {
+                !self.in_const
+                    && !t.has_param()
+                    && !t.has_infer()
+                    && self.env.db.holds_glue_source(t)
+            };
             if let Some(t) = c.args.first()
-                && t.has_param()
-                && !self.env.db.is_copy_resolved(t, scope)
+                && ((t.has_param() && !self.env.db.is_copy_resolved(t, scope)) || concrete_glue(t))
                 && !self.cell_drop_reported
             {
                 self.cell_drop_reported = true;
@@ -988,6 +1052,20 @@ impl<'e, 'a> Checker<'e, 'a> {
                 false
             }
             StmtKind::Return(e) => {
+                // V3-24 (quyết định Opus 2026-12-01): `⏎` trong hợp đồng (`⊳ ⊲ ⋈ ↓`) thoát khỏi biểu thức hợp đồng — không có ngữ nghĩa ⇒ E0301
+                // (như `⊠`/`⊡` ngoài vòng lặp); trước đây lọt tới M5 thành ICE E9901
+                if self.in_contract > 0 {
+                    self.err(
+                        "E0301",
+                        s.id,
+                        s.span,
+                        "`⏎` không dùng được trong hợp đồng (`⊳ ⊲ ⋈ ↓`): hợp đồng là một biểu thức bool, không có chỗ để thoát khỏi hàm".to_string(),
+                    );
+                    if let Some(e) = e {
+                        let _ = self.expr(e, None);
+                    }
+                    return true;
+                }
                 match e {
                     Some(e) => {
                         let rt = self.ret.clone();
@@ -1057,6 +1135,18 @@ impl<'e, 'a> Checker<'e, 'a> {
         }
     }
 
+    /// Chuỗi `Ref` lồng nhau chỉ cho ghi khi MỌI lớp là `&!` (V3-07: `&!&T` không ghi được qua lớp `&`).
+    pub(crate) fn ref_chain_mut(t: &Ty) -> bool {
+        let mut cur = t;
+        while let Ty::Ref(m, inner) = cur {
+            if !*m {
+                return false;
+            }
+            cur = inner;
+        }
+        true
+    }
+
     /// Chỗ (place) này có thể thay đổi không? (D5)
     pub(crate) fn place_mutable(&self, e: &Expr) -> bool {
         match &e.kind {
@@ -1067,7 +1157,8 @@ impl<'e, 'a> Checker<'e, 'a> {
             },
             ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => {
                 match self.types.get(&base.id).map(|t| self.infer.resolve(t)) {
-                    Some(Ty::Ref(m, _)) => m,
+                    // V3-07: autoderef bóc MỌI lớp `Ref` ⇒ mọi lớp phải là `&!`
+                    Some(t @ Ty::Ref(..)) => Self::ref_chain_mut(&t),
                     Some(Ty::Err) => true,
                     _ => self.place_mutable(base),
                 }

@@ -1,0 +1,16 @@
+// expect: fail E0502
+// note: ADR-P2-12: `div` đến từ hàm trung gian (hiệu ứng bắc cầu) bên trong vùng giữ khoá
+#level("10")
+▢ Lo { }
+■ LO: Mutex<u32, Lo> ≔ Mutex::new(0u32);
+■ FLAG: Atomic<bool> ≔ Atomic::new(false);
+ƒ spin() ! {div} {
+  ⟳ {
+    ⎇ FLAG.load(AtomicOrdering::Acquire) { ⊠; }
+  }
+}
+ƒ body(v: &!u32, n: u32) → u32 ! {div} {
+  spin();
+  *v
+}
+ƒ go() → u32 ! {div, lock(Lo)} { LO.with(body, 0u32) }

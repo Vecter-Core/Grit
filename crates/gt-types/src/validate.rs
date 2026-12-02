@@ -59,6 +59,17 @@ impl Env<'_> {
             );
             return;
         }
+        // V3-08: `AtomicInt` đóng dấu — `send.rs` coi `Atomic<T>: Send + Sync` vì `T` chỉ có thể là bool/số nguyên của prelude
+        if td.lang == Some(Lang::AtomicInt) && !self.is_prelude(node.file()) {
+            self.err(
+                "E0313",
+                node,
+                imp.span,
+                "`AtomicInt` là trait lang đóng dấu: chỉ prelude được viết `⊐ AtomicInt for …` (bool/số nguyên); người dùng không được thêm kiểu"
+                    .to_string(),
+            );
+            return;
+        }
         // Copy: không cho kiểu lang; mọi trường phải Copy
         if td.lang == Some(Lang::Copy) {
             self.validate_copy_impl(&imp, node);
@@ -186,6 +197,30 @@ impl Env<'_> {
         if ti.len() != ii.len() || to.len() != io.len() {
             return false;
         }
+        // V3-05 (a): lifetime của `Self` (khai ở impl) không được xuất hiện ở tham số đầu vào KHÁC `Self` — trait hứa các đầu vào độc lập với `Self`.
+        let self_regions: Vec<&RegionRef> = is
+            .inputs
+            .iter()
+            .zip(&is.input_self)
+            .flat_map(|(rs, fs)| rs.iter().zip(fs).filter(|(_, f)| **f).map(|(r, _)| r))
+            .collect();
+        if ii
+            .iter()
+            .any(|r| *r != RegionRef::Static && self_regions.contains(&r))
+        {
+            return false;
+        }
+        // V3-05 (b): impl không được đồng nhất hai vị trí đầu vào mà trait để độc lập, cũng không đòi `'static` ở nơi trait không đòi.
+        for i in 0..ii.len() {
+            if ii[i] == RegionRef::Static && ti[i] != RegionRef::Static {
+                return false;
+            }
+            for j in (i + 1)..ii.len() {
+                if ii[i] == ii[j] && ii[i] != RegionRef::Static && ti[i] != ti[j] {
+                    return false;
+                }
+            }
+        }
         let rel = |ins: &[RegionRef], o: &RegionRef| -> Option<Vec<usize>> {
             if *o == RegionRef::Static {
                 return None;
@@ -229,6 +264,16 @@ impl Env<'_> {
             || t.params.len() != m.params.len()
             || t.generics.len() != m.generics.len()
         {
+            return false;
+        }
+        // V3-04: người gọi qua trait chỉ thoả ràng buộc của TRAIT ⇒ impl không được đòi thêm ràng buộc nào trên tham số kiểu của phương thức
+        // (bao gồm `Copy`/`Send`/`Sync`); tập ràng buộc của impl phải là tập con của trait (fail-closed: không xét siêu trait).
+        let bounds_ok = t.generics.iter().zip(&m.generics).all(|(tg, mg)| {
+            mg.bounds
+                .iter()
+                .all(|mb| tg.bounds.iter().any(|tb| tb.trait_def == mb.trait_def))
+        });
+        if !bounds_ok {
             return false;
         }
         let map = |ty: &Ty| -> Ty {
@@ -278,7 +323,9 @@ impl Env<'_> {
                     | Lang::Atomic
                     | Lang::Cell
             )
-        ) {
+        ) || self.prelude_adt_foreign_impl(*d, node)
+            || self.db.has_drop_impl(&imp.self_ty)
+        {
             let name = self.defs()[d.index()].path.clone();
             self.err(
                 "E0313",
@@ -308,6 +355,12 @@ impl Env<'_> {
                 return;
             }
         }
+    }
+
+    /// V3-13: `⊐ Copy/Eq for X` do NGƯỜI DÙNG viết cho kiểu khai trong prelude (`Buf`, `File`, …): kiểu tài nguyên/đục của thư viện không
+    /// được gán Copy/Eq từ ngoài (luật mồ côi, như `Drop`).
+    fn prelude_adt_foreign_impl(&self, d: gt_resolve::DefId, node: gt_ast::NodeId) -> bool {
+        !self.is_prelude(node.file()) && self.is_prelude(self.defs()[d.index()].file)
     }
 
     /// `⊐ Eq for X` (Kiểm kê GĐ1 2026-11-30): X là struct/enum không phải kiểu lang capability/secret/bộ nhớ (E0313); MỌI trường của mọi
@@ -346,7 +399,8 @@ impl Env<'_> {
                     | Lang::Atomic
                     | Lang::Cell
             )
-        ) {
+        ) || self.prelude_adt_foreign_impl(*d, node)
+        {
             let name = self.defs()[d.index()].path.clone();
             self.err(
                 "E0313",

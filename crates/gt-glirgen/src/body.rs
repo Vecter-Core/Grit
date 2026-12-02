@@ -11,8 +11,8 @@ use gt_glir::{
     RmwOp, Term, Ty as G,
 };
 use gt_mir::{
-    AssertKind, BinOp, Body, BodyKind, Const, Operand, Place, PlaceElem, Rvalue, StatementKind,
-    TerminatorKind, UnOp,
+    AssertKind, BinOp, Body, BodyKind, BorrowKind, Const, Operand, Place, PlaceElem, Rvalue,
+    StatementKind, TerminatorKind, UnOp,
 };
 use gt_types::{FloatTy, Instance, IntTy, Ty, TypeDb};
 use std::cell::RefCell;
@@ -100,6 +100,10 @@ struct Lw<'a> {
     globals: Vec<gt_glir::Global>,
     /// instance mà thân này gọi trực tiếp
     calls: Vec<Instance>,
+    /// local TẠM gán đúng một lần từ `Const::Item(static)` ⇒ BÍ DANH của static (ADR-P2-02 Q8; luật `prescan` của codegen LLVM)
+    alias: BTreeMap<usize, gt_ast::NodeId>,
+    /// static (nút) mà thân này nhắc tới (mọi chỗ: đọc, ghi, lấy địa chỉ)
+    static_uses: Vec<gt_ast::NodeId>,
 }
 
 fn is_int_or_bool(t: &Ty) -> bool {
@@ -416,7 +420,15 @@ impl Lw<'_> {
         let mut meta: Option<Opd> = None;
         let l = p.local.index();
         let mut cur_ty = self.local_tys[l].clone();
-        let mut ptr = Opd::Slot(self.slot(l)?);
+        let mut ptr;
+        if let Some(sn) = self.alias.get(&l).copied() {
+            // bí danh: chỗ thật là global của static
+            let (g, sty) = self.static_ref(sn)?;
+            ptr = g;
+            cur_ty = sty;
+        } else {
+            ptr = Opd::Slot(self.slot(l)?);
+        }
         let mut downcast: Option<u32> = None;
         for e in &p.projection {
             match e {
@@ -577,9 +589,130 @@ impl Lw<'_> {
         });
         Ok((Opd::Val(d), ty))
     }
+    /// Có mutability bên trong (Atomic/Mutex/Cell…) — ĐÚNG luật `has_interior_mut` của codegen LLVM.
+    fn has_interior_mut(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Adt(d, args) => {
+                let Some(adt) = self.db.adts.get(d) else {
+                    return true;
+                };
+                if adt.lang.is_some_and(gt_types::Lang::interior_mutable) {
+                    return true;
+                }
+                let nvars = match &adt.kind {
+                    gt_types::AdtKind::Struct(_) => 1,
+                    gt_types::AdtKind::Enum(vs) => vs.len(),
+                };
+                (0..nvars).any(|v| {
+                    crate::variant_fields(self.db, *d, args, v)
+                        .is_ok_and(|fs| fs.iter().any(|t| self.has_interior_mut(t)))
+                })
+            }
+            Ty::Tuple(v) => v.iter().any(|t| self.has_interior_mut(t)),
+            Ty::Array(t, _) | Ty::Slice(t) => self.has_interior_mut(t),
+            Ty::Param(_) | Ty::Infer(_) | Ty::Err => true,
+            _ => false,
+        }
+    }
+    /// Địa chỉ của static `node` (`Opd::Global`) + kiểu của nó; ghi nhận việc nhắc tới và xếp hàng hàm khởi tạo.
+    fn static_ref(&mut self, node: gt_ast::NodeId) -> R<(Opd, Ty)> {
+        let Some(b) = self
+            .cx
+            .bodies
+            .get(&node)
+            .copied()
+            .filter(|b| b.kind == BodyKind::Static)
+        else {
+            return un("Const::Item: không có thân static (cần lower_module)");
+        };
+        let ty = b.return_ty().clone();
+        if is_unit(&ty) {
+            return un("static kiểu ()");
+        }
+        gty(self.db, &ty)?;
+        let inst = Instance {
+            node,
+            args: Vec::new(),
+        };
+        if self.cx.sig(&inst).is_none() {
+            return un("static có kiểu ngoài tập con");
+        }
+        if !self.static_uses.contains(&node) {
+            self.static_uses.push(node);
+        }
+        self.calls.push(inst);
+        Ok((Opd::Global(static_name(b)), ty))
+    }
+    /// `Const::Item` dùng như giá trị: `□` ⇒ GỌI hàm của thân const mỗi lần dùng; `■` không qua bí danh ⇒ `load` từ global (chỉ khi không có
+    /// mutability bên trong).
+    fn item_const(&mut self, node: gt_ast::NodeId, ty: &Ty) -> R<(Opd, Ty)> {
+        let Some(b) = self.cx.bodies.get(&node).copied() else {
+            return un("Const::Item: không có thân MIR (cần lower_module)");
+        };
+        let ty = self.sub(ty);
+        match b.kind {
+            BodyKind::Const => {
+                let inst = Instance {
+                    node,
+                    args: Vec::new(),
+                };
+                let Some((name, rty)) = self.cx.sig(&inst) else {
+                    return un("const có kiểu ngoài tập con");
+                };
+                self.calls.push(inst);
+                if is_unit(&rty) {
+                    self.push(Inst::Call {
+                        d: None,
+                        ret: G::Void,
+                        callee: name,
+                        args: Vec::new(),
+                    });
+                    return Ok((Opd::Int(G::I1, 0), ty));
+                }
+                let d = self.t();
+                let g = gty(self.db, &rty)?;
+                self.push(Inst::Call {
+                    d: Some(d.clone()),
+                    ret: g,
+                    callee: name,
+                    args: Vec::new(),
+                });
+                Ok((Opd::Val(d), ty))
+            }
+            BodyKind::Static => {
+                if self.has_interior_mut(&ty) {
+                    return un(
+                        "sao chép giá trị của static có mutability bên trong (Atomic/Mutex/Cell)",
+                    );
+                }
+                let (ptr, sty) = self.static_ref(node)?;
+                let g = gty(self.db, &sty)?;
+                let d = self.t();
+                self.push(Inst::Load {
+                    d: d.clone(),
+                    ty: g,
+                    ptr,
+                });
+                Ok((Opd::Val(d), ty))
+            }
+            _ => un("Const::Item không phải const/static"),
+        }
+    }
     fn operand(&mut self, o: &Operand) -> R<(Opd, Ty)> {
         match o {
-            Operand::Copy(p) | Operand::Move(p) => self.load(p),
+            Operand::Copy(p) | Operand::Move(p) => {
+                if self.alias.contains_key(&p.local.index()) {
+                    let (_, ty) = self.place(p)?;
+                    if self.has_interior_mut(&ty) {
+                        // V3-10c (như codegen): sao chép bitwise Mutex/Atomic/Cell không nguyên tử
+                        return un(
+                            "sao chép giá trị của static có mutability bên trong (Atomic/Mutex/Cell)",
+                        );
+                    }
+                }
+                self.load(p)
+            }
+            Operand::Const(Const::Item { node, ty }) => self.item_const(*node, ty),
             Operand::Const(Const::Int { bits, ty }) => {
                 let w = ty.bits();
                 // 128 bit: `Opd::Int` mang i128 = mẫu bit bù hai (thông dịch/bộ hạ đều che theo độ rộng) — u128 > i128::MAX thành số âm
@@ -604,7 +737,18 @@ impl Lw<'_> {
             Operand::Const(Const::Str(text)) => {
                 // chuỗi hằng ⇒ global bất biến + con trỏ béo `{@global, len}` dựng trong slot phụ
                 let bytes = text.as_bytes().to_vec();
-                let name = format!("s.{:016x}", gt_types::fnv1a64(&bytes));
+                // V3-36a: chống va chạm băm — cùng tên nhưng khác nội dung ⇒ thêm hậu tố đếm cho tới khi trùng khớp nội dung hoặc chưa có
+                let h = gt_types::fnv1a64(&bytes);
+                let mut name = format!("s.{h:016x}");
+                let mut k = 0u32;
+                while self
+                    .globals
+                    .iter()
+                    .any(|g| g.name == name && g.bytes != bytes)
+                {
+                    k += 1;
+                    name = format!("s.{h:016x}.{k}");
+                }
                 if !self.globals.iter().any(|g| g.name == name) {
                     self.globals.push(gt_glir::Global {
                         name: name.clone(),
@@ -1028,14 +1172,20 @@ impl Lw<'_> {
             }
             k if k.starts_with("$prelude::Secret<") => {
                 let m = k.rsplit("::").next().unwrap_or_default();
-                let mut vs = Vec::new();
-                for a in args {
-                    vs.push(self.operand(a)?);
-                }
                 let [t] = generics else {
                     return un("Secret: sai số đối số kiểu");
                 };
-                self.secret_op(m, t, &vs, dest)?;
+                // V3-14b (quyết định Opus 2026-12-01): `declassify` đọc trường 0 THẲNG từ chỗ nguồn (chỗ đó bị MIR `Wipe` sau move) — không chép
+                // cả Secret vào ô phụ không bao giờ được xoá
+                if m == "declassify" {
+                    self.declassify_in_place(t, args, dest)?;
+                } else {
+                    let mut vs = Vec::new();
+                    for a in args {
+                        vs.push(self.operand(a)?);
+                    }
+                    self.secret_op(m, t, &vs, dest)?;
+                }
             }
             k if k.starts_with("$prelude::Owned<") => {
                 let m = k.rsplit("::").next().unwrap_or_default();
@@ -2046,8 +2196,7 @@ impl Lw<'_> {
         self.secret_wipe(ptr, &ty)
     }
 
-    /// `Secret<T>::new/declassify` như `Intr::Secret*` của codegen: `new(v)` ⇒ `Secret{v}`; `declassify(self)` ⇒ trường 0 (người nhận theo giá trị;
-    /// chỗ nguồn bị xoá bởi `Wipe` mà MIR đã chèn sau move, không phải ở đây)
+    /// `Secret<T>::new` như `Intr::SecretNew` của codegen: `new(v)` ⇒ `Secret{v}`. `declassify` ở `declassify_in_place` (V3-14b)
     fn secret_op(&mut self, m: &str, t: &Ty, vs: &[(Opd, Ty)], dest: &Place) -> R<()> {
         match (m, vs) {
             ("new", [(v, tv)]) if tv == t => {
@@ -2066,26 +2215,28 @@ impl Lw<'_> {
                     });
                 }
             }
-            ("declassify", [(s, ts)]) if is_secret(self.db, ts) => {
-                if is_unit(t) {
-                    return Ok(());
-                }
-                let gs = gty(self.db, ts)?;
-                self.extra += 1;
-                let sname = format!("sec{}", self.extra);
-                self.aux_slots.push((sname.clone(), gs.clone()));
-                self.push(Inst::Store {
-                    ty: gs.clone(),
-                    val: s.clone(),
-                    ptr: Opd::Slot(sname.clone()),
-                });
-                let f = self.vec_field(&gs, &Opd::Slot(sname), 0);
-                let v = self.load_val(gty(self.db, t)?, f);
-                self.store(dest, v, t)?;
-            }
             _ => return un(format!("Secret::{m}: thao tác/đối số lạ")),
         }
         Ok(())
+    }
+
+    /// `Secret<T>::declassify(self)` (V3-14b): đối số phải là CHỖ; nạp trường 0 từ địa chỉ của chỗ đó vào `dest`. Đối số không phải chỗ ⇒
+    /// `Unsupported` (fail-closed; `Secret` không có hằng).
+    fn declassify_in_place(&mut self, t: &Ty, args: &[Operand], dest: &Place) -> R<()> {
+        let [Operand::Copy(p) | Operand::Move(p)] = args else {
+            return un("Secret::declassify: đối số không phải chỗ");
+        };
+        let (ptr, ts) = self.place(p)?;
+        if !is_secret(self.db, &ts) {
+            return un("Secret::declassify: đối số không phải Secret");
+        }
+        if is_unit(t) {
+            return Ok(());
+        }
+        let gs = gty(self.db, &ts)?;
+        let f = self.vec_field(&gs, &ptr, 0);
+        let v = self.load_val(gty(self.db, t)?, f);
+        self.store(dest, v, t)
     }
 
     /// Drop glue tại `ptr` (kiểu `ty`) — đúng `drop_glue_at` của codegen: `Call` ⇒ gọi `drop` người dùng (instance không đối số) rồi glue bên trong;
@@ -2394,6 +2545,10 @@ impl Lw<'_> {
     }
 
     fn rvalue(&mut self, dest: &Place, rv: &Rvalue) -> R<()> {
+        if dest.projection.is_empty() && self.alias.contains_key(&dest.local.index()) {
+            // bí danh: KHÔNG sao chép static
+            return Ok(());
+        }
         match rv {
             Rvalue::Use(o) => {
                 let (v, ty) = self.operand(o)?;
@@ -2572,8 +2727,12 @@ impl Lw<'_> {
                 };
                 let elem = (**elem).clone();
                 let ge = gty(self.db, &elem)?;
-                for (i, o) in ops.iter().enumerate() {
-                    let (v, _) = self.operand(o)?;
+                // V3-11: đọc HẾT toán hạng trước khi ghi phần tử nào của đích (`a ← [a[1], a[0]]`)
+                let mut vals = Vec::with_capacity(ops.len());
+                for o in ops {
+                    vals.push(self.operand(o)?.0);
+                }
+                for (i, v) in vals.into_iter().enumerate() {
                     if is_unit(&elem) {
                         continue;
                     }
@@ -2601,6 +2760,11 @@ impl Lw<'_> {
                     ),
                     k => k.clone(),
                 };
+                // V3-11: đọc HẾT toán hạng trước khi ghi tag/trường nào của đích (`p ← (p.1, p.0)`)
+                let mut vals: Vec<Option<Opd>> = Vec::with_capacity(ops.len());
+                for o in ops {
+                    vals.push(Some(self.operand(o)?.0));
+                }
                 let (ptr, dty) = self.place(dest)?;
                 let (field_tys, tag): (Vec<Ty>, Option<u32>) = match (kind, &dty) {
                     (gt_mir::AggregateKind::Tuple, Ty::Tuple(v)) => (v.clone(), None),
@@ -2656,11 +2820,13 @@ impl Lw<'_> {
                 } else {
                     (ptr, gty(self.db, &dty)?)
                 };
-                for (i, (o, ft)) in ops.iter().zip(&field_tys).enumerate() {
+                for (i, ft) in field_tys.iter().enumerate() {
                     if is_unit(ft) {
                         continue;
                     }
-                    let (v, _) = self.operand(o)?;
+                    let Some(v) = vals[i].take() else {
+                        return un("Aggregate: toán hạng đã dùng");
+                    };
                     let fp = self.t();
                     self.push(Inst::FieldPtr {
                         d: fp.clone(),
@@ -3014,6 +3180,8 @@ impl Lw<'_> {
                     && !self.cx.bodies.contains_key(node)
                     && let Some(key) = self.cx.keys.get(node)
                 {
+                    // V3-14c: lời gọi phân kỳ CHƯA hạ được (`Unsupported`, có đếm ở `glir_cover`). Khi hạ, PHẢI xoá chỗ do `gt_mir::secret::divergent_call_wipes`
+                    // trả (sau khi đọc đối số, trước `call`) — cùng luật với codegen và thông dịch MIR.
                     let Some(tg) = target else {
                         return un("Call không trở về");
                     };
@@ -3086,6 +3254,12 @@ impl Lw<'_> {
                 }
                 self.finish(Term::Br(Self::block_name(tg.index())), None);
             }
+            TerminatorKind::Drop { place, target }
+                if self.alias.contains_key(&place.local.index()) =>
+            {
+                // V3-10a: bí danh của static — không chạy Drop lên global
+                self.finish(Term::Br(Self::block_name(target.index())), None)
+            }
             TerminatorKind::Drop { place, target } => {
                 // drop glue: MỘT nguồn sự thật `TypeDb::drop_glue` (như codegen LLVM và thông dịch MIR); glue rỗng (vd `T` thế bằng kiểu số) ⇒ chỉ nhảy
                 let Some(pty) = gt_mir::types::place_ty(self.body, place) else {
@@ -3131,7 +3305,7 @@ pub fn lower_body(db: &TypeDb, body: &Body) -> R<Func> {
         node: body.node,
         args: Vec::new(),
     };
-    let (f, globals, _) = lower_inst(&cx, body, &inst)?;
+    let (f, globals, _, _) = lower_inst(&cx, body, &inst)?;
     if !globals.is_empty() {
         return un("thân dùng chuỗi hằng: cần lower_module");
     }
@@ -3201,7 +3375,16 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
         bodies: mir
             .bodies
             .iter()
-            .filter(|b| matches!(b.kind, BodyKind::Fn | BodyKind::Pre | BodyKind::Post))
+            .filter(|b| {
+                matches!(
+                    b.kind,
+                    BodyKind::Fn
+                        | BodyKind::Pre
+                        | BodyKind::Post
+                        | BodyKind::Const
+                        | BodyKind::Static
+                )
+            })
             .map(|b| (b.node, b))
             .collect(),
         sigs: RefCell::new(Sigs::new()),
@@ -3209,6 +3392,8 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
     let mut ok: BTreeMap<String, (Instance, Func)> = BTreeMap::new();
     let mut bad: Vec<(String, Instance, Unsupported)> = Vec::new();
     let mut globals: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    // static mà từng hàm (theo tên GLIR) nhắc tới
+    let mut fn_uses: BTreeMap<String, Vec<gt_ast::NodeId>> = BTreeMap::new();
     // FB-G2-04: tên GLIR trùng giữa hai instance khác nhau (va chạm băm 24 bit của `glir_name`) ⇒ loại CẢ HAI (fail-closed; lời gọi theo tên
     // sẽ trỏ nhầm thân), không ghi đè im lặng
     let mut clash: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
@@ -3258,7 +3443,7 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
             continue;
         }
         match lower_inst(&cx, b, &inst) {
-            Ok((f, gs, calls)) => {
+            Ok((f, gs, calls, uses)) => {
                 queue.extend(calls.into_iter().filter(|c| !seen.contains(c)));
                 let conflict = gs
                     .iter()
@@ -3286,33 +3471,120 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                 for g in gs {
                     globals.insert(g.name, g.bytes);
                 }
+                fn_uses.insert(f.name.clone(), uses);
                 ok.insert(f.name.clone(), (inst, f));
             }
             Err(u) => bad.push((b.key.clone(), inst, u)),
         }
     }
-    loop {
+    // Điểm cố định: hàm bị loại nếu gọi hàm không hạ được HOẶC nhắc static không dùng được (hàm khởi tạo không hạ được, hoặc nằm trong vòng
+    // khởi tạo). Thứ tự khởi tạo (ADR-P2-02 Q8): phụ thuộc BẮC CẦU trước — tính độc lập với codegen, trên GLIR đã hạ (mọi chỗ nhắc ⇒ phụ
+    // thuộc, đúng hợp đồng G0112); duyệt theo tên static ⇒ tất định. Vòng ⇒ mọi static trên vòng bị loại (fail-closed).
+    let init_of = |n: &gt_ast::NodeId| {
+        cx.bodies
+            .get(n)
+            .map(|b| inst_name(&b.key, &[], &t.resolve.defs))
+    };
+    let mut unavail: std::collections::BTreeSet<gt_ast::NodeId> = std::collections::BTreeSet::new();
+    let order: Vec<gt_ast::NodeId> = loop {
         let names: std::collections::BTreeSet<String> = ok.keys().cloned().collect();
-        let drop: Vec<String> = ok
+        let avail = |n: &gt_ast::NodeId| {
+            !unavail.contains(n) && init_of(n).is_some_and(|i| names.contains(&i))
+        };
+        let drop: Vec<(String, &str)> = ok
             .values()
-            .filter(|(_, f)| {
-                f.blocks.iter().flat_map(|b| &b.insts).any(|i| {
+            .filter_map(|(_, f)| {
+                let missing = f.blocks.iter().flat_map(|b| &b.insts).any(|i| {
                     matches!(i, Inst::Call { callee, .. }
                             if !names.contains(callee) && runtime_decl(callee).is_none())
-                })
+                });
+                if missing {
+                    return Some((f.name.clone(), "callee không hạ được"));
+                }
+                fn_uses
+                    .get(&f.name)
+                    .is_some_and(|u| u.iter().any(|n| !avail(n)))
+                    .then(|| (f.name.clone(), "nhắc static không dùng được"))
             })
-            .map(|(_, f)| f.name.clone())
             .collect();
-        if drop.is_empty() {
-            break;
+        if !drop.is_empty() {
+            for (n, why) in drop {
+                if let Some((inst, _)) = ok.remove(&n) {
+                    let key = cx.bodies.get(&inst.node).map_or(n, |b| b.key.clone());
+                    bad.push((key, inst, Unsupported(why.into())));
+                }
+            }
+            continue;
         }
-        for n in drop {
-            if let Some((inst, _)) = ok.remove(&n) {
-                let key = cx.bodies.get(&inst.node).map_or(n, |b| b.key.clone());
-                bad.push((key, inst, Unsupported("callee không hạ được".into())));
+        // static được dùng bởi ít nhất một hàm còn lại
+        let key_of =
+            |n: &gt_ast::NodeId| cx.bodies.get(n).map(|b| static_name(b)).unwrap_or_default();
+        let used: std::collections::BTreeSet<(String, gt_ast::NodeId)> = ok
+            .keys()
+            .filter_map(|f| fn_uses.get(f))
+            .flatten()
+            .map(|n| (key_of(n), *n))
+            .collect();
+        // phụ thuộc của từng static: static nhắc bởi mọi hàm tới được từ hàm khởi tạo của nó
+        let deps = |s: &gt_ast::NodeId| -> std::collections::BTreeSet<(String, gt_ast::NodeId)> {
+            let mut out = std::collections::BTreeSet::new();
+            let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+            let mut stack: Vec<String> = init_of(s).into_iter().collect();
+            while let Some(n) = stack.pop() {
+                if !seen.insert(n.clone()) {
+                    continue;
+                }
+                let Some((_, f)) = ok.get(&n) else { continue };
+                for d in fn_uses.get(&n).into_iter().flatten() {
+                    out.insert((key_of(d), *d));
+                }
+                for i in f.blocks.iter().flat_map(|b| &b.insts) {
+                    if let Inst::Call { callee, .. } = i {
+                        stack.push(callee.clone());
+                    }
+                }
+            }
+            out
+        };
+        fn visit(
+            n: &(String, gt_ast::NodeId),
+            deps: &dyn Fn(&gt_ast::NodeId) -> std::collections::BTreeSet<(String, gt_ast::NodeId)>,
+            state: &mut BTreeMap<gt_ast::NodeId, bool>,
+            path: &mut Vec<gt_ast::NodeId>,
+            out: &mut Vec<gt_ast::NodeId>,
+        ) -> Result<(), Vec<gt_ast::NodeId>> {
+            match state.get(&n.1) {
+                Some(true) => return Ok(()),
+                Some(false) => {
+                    let at = path.iter().position(|x| *x == n.1).unwrap_or(0);
+                    return Err(path[at..].to_vec());
+                }
+                None => {}
+            }
+            state.insert(n.1, false);
+            path.push(n.1);
+            for d in deps(&n.1) {
+                visit(&d, deps, state, path, out)?;
+            }
+            path.pop();
+            state.insert(n.1, true);
+            out.push(n.1);
+            Ok(())
+        }
+        let mut state = BTreeMap::new();
+        let mut out = Vec::new();
+        let mut cyc = Vec::new();
+        for n in &used {
+            if let Err(c) = visit(n, &deps, &mut state, &mut Vec::new(), &mut out) {
+                cyc = c;
+                break;
             }
         }
-    }
+        if cyc.is_empty() {
+            break out;
+        }
+        unavail.extend(cyc);
+    };
     // `declare` cho MỌI hàm runtime mà các hàm còn lại gọi (theo tên, tất định)
     let decls: Vec<gt_glir::Decl> = ok
         .values()
@@ -3337,6 +3609,18 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                 .into_iter()
                 .map(|(name, bytes)| gt_glir::Global { name, bytes })
                 .collect(),
+            // static ghi được (ADR-P2-02 Q8): theo thứ tự khởi tạo (phụ thuộc bắc cầu trước)
+            statics: order
+                .iter()
+                .filter_map(|n| {
+                    let b = cx.bodies.get(n)?;
+                    Some(gt_glir::Static {
+                        name: static_name(b),
+                        ty: gty(db, b.return_ty()).ok()?,
+                        init: inst_name(&b.key, &[], &t.resolve.defs),
+                    })
+                })
+                .collect(),
             decls,
             funcs: ok.into_values().map(|(_, f)| f).collect(),
         },
@@ -3350,15 +3634,22 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
     }
 }
 
+/// Kết quả hạ một instance: (hàm, global dùng tới, instance được gọi, node static dùng tới).
+type LoweredInst = (
+    Func,
+    Vec<gt_glir::Global>,
+    Vec<Instance>,
+    Vec<gt_ast::NodeId>,
+);
+
 /// Hạ thân `body` theo instance `inst`: (hàm, global dùng tới, instance được gọi trực tiếp).
-fn lower_inst(
-    cx: &Ctx<'_>,
-    body: &Body,
-    inst: &Instance,
-) -> R<(Func, Vec<gt_glir::Global>, Vec<Instance>)> {
+fn lower_inst(cx: &Ctx<'_>, body: &Body, inst: &Instance) -> R<LoweredInst> {
     let db = cx.db;
-    if !matches!(body.kind, BodyKind::Fn | BodyKind::Pre | BodyKind::Post) {
-        return un("không phải thân Fn/hợp đồng");
+    if !matches!(
+        body.kind,
+        BodyKind::Fn | BodyKind::Pre | BodyKind::Post | BodyKind::Const | BodyKind::Static
+    ) {
+        return un("không phải thân Fn/hợp đồng/const/static");
     }
     let params = db.fn_params(body.sig_node);
     if params.len() != inst.args.len() {
@@ -3385,6 +3676,8 @@ fn lower_inst(
         aux_slots: Vec::new(),
         globals: Vec::new(),
         calls: Vec::new(),
+        alias: scan_alias(cx, body),
+        static_uses: Vec::new(),
     };
     // tham số: store vào slot ở khối vào
     let mut params = Vec::new();
@@ -3419,6 +3712,8 @@ fn lower_inst(
                 | StatementKind::StorageDead(_)
                 | StatementKind::FakeRead(..)
                 | StatementKind::Nop => {}
+                // V3-10b: bí danh của static — không xoá global
+                StatementKind::Wipe(p) if lw.alias.contains_key(&p.local.index()) => {}
                 StatementKind::Wipe(p) => lw.wipe_place(p)?,
             }
         }
@@ -3445,7 +3740,53 @@ fn lower_inst(
         },
         lw.globals,
         lw.calls,
+        lw.static_uses,
     ))
+}
+
+/// Tên GLIR của static: `st.` + tên hàm của thân (không bao giờ trùng tên hàm — khoá hàm bắt đầu bằng `main::`/`$prelude::`) .
+fn static_name(b: &Body) -> String {
+    format!("st.{}", glir_name(&b.key))
+}
+
+/// BÍ DANH static: CHÉP NGUYÊN luật `prescan` của codegen LLVM (`lower.rs`, FB-C22/V3-09): local TẠM gán ĐÚNG MỘT LẦN (không `&!` lên nó/thành phần
+/// của nó, không ghi vào thành phần, không là đích `Call`) từ `Use(Const::Item(static))`.
+fn scan_alias(cx: &Ctx<'_>, body: &Body) -> BTreeMap<usize, gt_ast::NodeId> {
+    let mut assigns: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut stat: BTreeMap<usize, gt_ast::NodeId> = BTreeMap::new();
+    for bd in &body.blocks {
+        for s in &bd.statements {
+            let StatementKind::Assign(p, rv) = &s.kind else {
+                continue;
+            };
+            if let Rvalue::Ref(_, BorrowKind::Unique, bp) = rv {
+                *assigns.entry(bp.local.index()).or_insert(0) += 2;
+            }
+            if p.projection.is_empty() {
+                *assigns.entry(p.local.index()).or_insert(0) += 1;
+                if let Rvalue::Use(Operand::Const(Const::Item { node, .. })) = rv
+                    && cx
+                        .bodies
+                        .get(node)
+                        .is_some_and(|b| b.kind == BodyKind::Static)
+                {
+                    stat.insert(p.local.index(), *node);
+                }
+            } else {
+                *assigns.entry(p.local.index()).or_insert(0) += 2;
+            }
+        }
+        if let Some(t) = &bd.terminator
+            && let TerminatorKind::Call { dest, .. } = &t.kind
+        {
+            *assigns.entry(dest.local.index()).or_insert(0) += 2;
+        }
+    }
+    stat.into_iter()
+        .filter(|(l, _)| {
+            assigns.get(l) == Some(&1) && matches!(body.locals[*l].kind, gt_mir::LocalKind::Temp)
+        })
+        .collect()
 }
 
 /// Kiểm (d) của ADR-P2-02 (cố vấn Opus): với mỗi loại abort `k`, số khối `Abort(k)` TỚI ĐƯỢC trong GLIR ≥ số `Assert` loại `k` (cộng `Unreachable`

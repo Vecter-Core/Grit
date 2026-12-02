@@ -1,0 +1,9 @@
+// expect: fail E0313
+// note: V3-13/FB-V3-13: gọi tường minh `r.drop()` / `Drop::drop(&!r)` chạy destructor thêm lần nữa khi thoát khối (drop 3 lần)
+▢ Res { n: u32 }
+⊐ Drop for Res { ƒ drop(&!self) ! ∅ { } }
+ƒ main() → u32 ! ∅ {
+  μ r: Res ≔ Res { n: 1u32 };
+  r.drop();
+  0u32
+}

@@ -181,6 +181,7 @@ fn merge(bag: &mut Diagnostics, r: &Report) {
     for d in &r.diagnostics {
         bag.push(d.clone());
     }
+    bag.add_truncated(r.truncated);
 }
 
 struct Run<'a> {

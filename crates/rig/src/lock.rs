@@ -73,6 +73,11 @@ fn hashes(text: &str) -> BTreeMap<String, String> {
     m
 }
 
+/// 23 KÝ TỰ đầu (V3-41: cắt theo byte gây panic UTF-8 khi `rig.lock` bị sửa tay chứa ký tự đa byte).
+fn short(h: &str) -> String {
+    h.chars().take(23).collect()
+}
+
 /// So `rig.lock` đang có với bản đúng; lỗi nêu GÓI nào lệch.
 pub fn verify(project: &Project, existing: &str) -> Result<(), String> {
     let want = render(project);
@@ -87,8 +92,8 @@ pub fn verify(project: &Project, existing: &str) -> Result<(), String> {
             None => why.push(format!("gói `{n}` chưa có trong rig.lock")),
             Some(hh) if hh != hw => why.push(format!(
                 "gói `{n}` đã đổi nội dung (lock {} ≠ hiện tại {})",
-                &hh[..hh.len().min(23)],
-                &hw[..hw.len().min(23)]
+                short(hh),
+                short(hw)
             )),
             _ => {}
         }

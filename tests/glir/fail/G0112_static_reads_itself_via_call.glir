@@ -1,0 +1,14 @@
+// expect: fail G0112
+// note: khởi tạo @A gọi @h, @h đọc @A (vòng qua lời gọi, bắc cầu)
+glir 1
+static @A = i32 init @a.init
+fn @a.init() -> i32 {
+entry:
+  %v = call i32 @h()
+  ret i32 %v
+}
+fn @h() -> i32 {
+entry:
+  %v = atomicload seq_cst i32 @A
+  ret i32 %v
+}

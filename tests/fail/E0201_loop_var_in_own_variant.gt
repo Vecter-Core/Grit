@@ -1,0 +1,9 @@
+// expect: fail E0201
+// note: biến lặp của for-in không nằm trong phạm vi `↓` của chính vòng đó (Q-V3-33-exit)
+ƒ main() → i32 ! ∅ {
+  μs ≔ 0u32;
+  ⟳ i in 0u32..3u32 ↓ i {
+    s ← s + 1u32;
+  }
+  0
+}

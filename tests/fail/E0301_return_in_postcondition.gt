@@ -1,0 +1,8 @@
+// expect: fail E0301
+// note: V3-24/FB-V3-24: `⏎` trong `⊲` thoát khỏi hợp đồng
+ƒ f(x: u32) → u32 ! ∅
+  ⊲ { ⏎ 1u32; result == x }
+{
+  x
+}
+ƒ main() → u32 ! ∅ { f(1u32) }

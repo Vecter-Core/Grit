@@ -303,7 +303,8 @@ unsafe fn ffi_bytes<'a>(p: *const u8, n: u64) -> Option<&'a [u8]> {
     if n == 0 {
         return Some(&[]);
     }
-    if n > isize::MAX as usize {
+    // V3-39: con trỏ null với `n > 0` là hợp đồng bị vi phạm — từ chối thay vì UB trong `from_raw_parts`.
+    if p.is_null() || n > isize::MAX as usize {
         return None;
     }
     // SAFETY: required by this function's caller contract; length is now in
@@ -417,10 +418,25 @@ pub unsafe extern "C" fn gritrt_env_var(p: *const u8, n: u64) -> i32 {
         return -1;
     };
     let s = v.to_string_lossy().into_owned().into_bytes();
-    let leaked: &'static [u8] = Box::leak(s.into_boxed_slice());
+    // V3-39: gọi lặp cùng một biến KHÔNG được rò rỉ thêm/phình bảng `files()`: dùng lại tay cầm khi giá trị không đổi.
+    static ENV_HANDLES: std::sync::Mutex<Option<std::collections::HashMap<String, i32>>> =
+        std::sync::Mutex::new(None);
+    let mut eh = ENV_HANDLES.lock().unwrap_or_else(|e| e.into_inner());
+    let cache = eh.get_or_insert_with(std::collections::HashMap::new);
     let mut g = files().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(&h) = cache.get(name)
+        && let Some(old) = usize::try_from(h).ok().and_then(|k| g.get(k))
+        && *old == s.as_slice()
+    {
+        return h;
+    }
+    let leaked: &'static [u8] = Box::leak(s.into_boxed_slice());
     g.push(leaked);
-    i32::try_from(g.len() - 1).unwrap_or(-1)
+    let h = i32::try_from(g.len() - 1).unwrap_or(-1);
+    if h >= 0 {
+        cache.insert(name.to_string(), h);
+    }
+    h
 }
 
 /// `Cap<Clock>::now`: đồng hồ TƯỜNG (không đơn điệu), số NANO GIÂY kể từ mốc Unix 1970-01-01T00:00:00Z. Trước mốc ⇒ 0; vượt `u64`
@@ -935,6 +951,24 @@ fn force_spawn_failure() -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// V3-39: null với `n > 0` ⇒ từ chối (−1), không UB; gọi lặp cùng biến môi trường ⇒ cùng tay cầm, bảng `files()` không phình.
+    #[test]
+    fn env_var_null_nonzero_len_is_rejected_and_repeat_calls_do_not_grow_table() {
+        // SAFETY: cố ý vi phạm hợp đồng (null, n>0) để kiểm chứng từ chối an toàn; các lát còn lại hợp lệ.
+        unsafe {
+            assert_eq!(super::gritrt_env_var(std::ptr::null(), 4), -1);
+            assert!(super::ffi_bytes(std::ptr::null(), 1).is_none());
+            let name = "PATH";
+            if std::env::var_os(name).is_none() {
+                return;
+            }
+            let h0 = super::gritrt_env_var(name.as_ptr(), name.len() as u64);
+            for _ in 0..100 {
+                assert_eq!(super::gritrt_env_var(name.as_ptr(), name.len() as u64), h0);
+            }
+        }
+    }
+
     /// TCB A `Cap<Env>::var` (2026-11-30): tên mà `std::env::var_os` có thể panic với (rỗng, `=`, NUL) và tên không UTF-8 ⇒ −1, KHÔNG panic;
     /// biến có thật ⇒ tay cầm đọc lại đúng byte; biến không có ⇒ −1.
     #[test]

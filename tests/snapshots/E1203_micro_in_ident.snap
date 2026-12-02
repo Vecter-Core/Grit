@@ -1,0 +1,10 @@
+# tests/fail/E1203_micro_in_ident.gt: 1 chẩn đoán
+
+## [1] human
+error[E1203]: 'µ' (U+00B5) trông giống 'μ' (ký hiệu dành riêng KW_MUT)
+ --> tests/fail/E1203_micro_in_ident.gt:3:20
+  |
+3 | ƒ f() → i32 ! ∅ { aµ ≔ 1; 1 }
+  |                    ^
+## [1] json
+{"code":"E1203","level":"error","message":"'µ' (U+00B5) trông giống 'μ' (ký hiệu dành riêng KW_MUT)","file":"tests/fail/E1203_micro_in_ident.gt","span":{"start":{"offset":176,"line":3,"col":20},"end":{"offset":178,"line":3,"col":21}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}

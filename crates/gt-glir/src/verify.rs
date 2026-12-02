@@ -1,7 +1,7 @@
 //! Verifier GLIR (Rust thuần, không phụ thuộc LLVM). Trả danh sách lỗi `Gxxxx: …` (rỗng ⇒ hợp lệ). Mã:
 //! G01xx cấu trúc khối · G02xx định nghĩa/dùng SSA, slot · G03xx kiểu · G04xx phi. G0310: thứ tự bộ nhớ không hợp lệ cho lệnh nguyên tử.
 //! FB-G2-04 (Gemini G2-04): G0106 cạnh vào khối vào; G0107 trùng tên `declare`/`fn`; G0302 `%x = call void`; G0308 `void` ở chỗ giá trị,
-//! hằng không nguyên; G0309 kiểu có cỡ tràn `u64` hoặc > `isize::MAX`.
+//! hằng không nguyên; G0309 kiểu có cỡ tràn `u64` hoặc > `isize::MAX`. ADR-P2-02 Q8 (static ghi được): G0111 hàm khởi tạo, G0112 thứ tự khởi tạo.
 use crate::{AtomicOrd, Func, Inst, Module, Opd, Term, Ty};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -167,6 +167,15 @@ pub fn verify(m: &Module) -> Vec<String> {
             out.push(format!("G0105: global `@{}` định nghĩa hai lần", g.name));
         }
     }
+    for s in &m.statics {
+        if !gseen.insert(&s.name) {
+            out.push(format!(
+                "G0105: static `@{}` định nghĩa hai lần (hoặc trùng tên global)",
+                s.name
+            ));
+        }
+    }
+    verify_statics(m, &mut out);
     let mut seen = BTreeSet::new();
     for f in &m.funcs {
         if !seen.insert(&f.name) {
@@ -175,6 +184,95 @@ pub fn verify(m: &Module) -> Vec<String> {
         out.extend(verify_fn(m, f));
     }
     out
+}
+
+/// Static ghi được (ADR-P2-02 Q8). G0308/G0309: kiểu là kiểu giá trị có cỡ hợp lệ. G0111: `init` là `fn` CÓ THÂN của module (không phải
+/// `declare`), không tham số, trả đúng kiểu static, và không dùng chung cho hai static. G0112: mọi hàm TỚI ĐƯỢC từ `init` của static thứ k
+/// (bắc cầu qua `call` tới `fn` của module) chỉ nhắc (`@tên`, bất kỳ chỗ nào: đọc, ghi, lấy địa chỉ) static có chỉ số < k ⇒ thứ tự trong
+/// `Module::statics` là một thứ tự khởi tạo hợp lệ và không có vòng; không đọc được static chưa khởi tạo (DO CẤU TẠO, không nhờ giá trị 0).
+fn verify_statics(m: &Module, out: &mut Vec<String>) {
+    let funcs: BTreeMap<&str, &Func> = m.funcs.iter().map(|f| (f.name.as_str(), f)).collect();
+    let pos: BTreeMap<&str, usize> = m
+        .statics
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.name.as_str(), i))
+        .collect();
+    let mut inits = BTreeSet::new();
+    for (k, s) in m.statics.iter().enumerate() {
+        if has_void(&s.ty) {
+            out.push(format!(
+                "G0308: static `@{}`: kiểu {:?} chứa `void`",
+                s.name, s.ty
+            ));
+        } else if !size_ok(&s.ty) {
+            out.push(format!(
+                "G0309: static `@{}`: kiểu {:?} quá lớn",
+                s.name, s.ty
+            ));
+        }
+        if !inits.insert(s.init.as_str()) {
+            out.push(format!(
+                "G0111: static `@{}`: hàm khởi tạo `@{}` đã là hàm khởi tạo của static khác",
+                s.name, s.init
+            ));
+        }
+        let Some(f) = funcs.get(s.init.as_str()) else {
+            out.push(format!(
+                "G0111: static `@{}`: hàm khởi tạo `@{}` không phải `fn` có thân trong module",
+                s.name, s.init
+            ));
+            continue;
+        };
+        if !f.params.is_empty() || f.ret != s.ty {
+            out.push(format!(
+                "G0111: static `@{}`: hàm khởi tạo `@{}` phải không tham số và trả {:?} (có {} tham số, trả {:?})",
+                s.name,
+                s.init,
+                s.ty,
+                f.params.len(),
+                f.ret
+            ));
+        }
+        // các hàm tới được từ init (bắc cầu); nhắc static có chỉ số ≥ k ⇒ G0112
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        let mut stack = vec![s.init.as_str()];
+        let mut bad: BTreeSet<&str> = BTreeSet::new();
+        while let Some(n) = stack.pop() {
+            if !seen.insert(n) {
+                continue;
+            }
+            let Some(g) = funcs.get(n) else {
+                continue;
+            };
+            for b in &g.blocks {
+                let mut opds: Vec<&Opd> = b.insts.iter().flat_map(inst_opds).collect();
+                match &b.term {
+                    Term::CondBr(c, _, _) => opds.push(c),
+                    Term::Ret(Some((_, v))) => opds.push(v),
+                    Term::Br(_) | Term::Ret(None) | Term::Abort(_) => {}
+                }
+                for o in opds {
+                    if let Opd::Global(gname) = o
+                        && pos.get(gname.as_str()).is_some_and(|j| *j >= k)
+                    {
+                        bad.insert(gname.as_str());
+                    }
+                }
+                for i in &b.insts {
+                    if let Inst::Call { callee, .. } = i {
+                        stack.push(callee.as_str());
+                    }
+                }
+            }
+        }
+        for g in bad {
+            out.push(format!(
+                "G0112: static `@{}`: khởi tạo (bắc cầu qua lời gọi) nhắc static `@{g}` chưa được khởi tạo trước nó",
+                s.name
+            ));
+        }
+    }
 }
 
 fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
@@ -297,7 +395,9 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
                 Opd::F64(_) => Some(Ty::F64),
                 Opd::Null => Some(Ty::Ptr),
                 Opd::Global(g) => {
-                    if cx.m.globals.iter().any(|x| x.name == *g) {
+                    if cx.m.globals.iter().any(|x| x.name == *g)
+                        || cx.m.statics.iter().any(|x| x.name == *g)
+                    {
                         Some(Ty::Ptr)
                     } else {
                         cx.err("G0206", format!("global `@{g}` chưa khai báo"));

@@ -607,9 +607,9 @@ impl<'e, 'a> Checker<'e, 'a> {
         };
         // phương thức `&!self` cần người nhận có thể thay đổi (D5)
         if pick.self_kind == Some(SelfKind::RefMut) {
-            let recv = self.infer.shallow(&bt);
+            let recv = self.infer.resolve(&bt);
             let ok = match recv {
-                Ty::Ref(m, _) => m,
+                Ty::Ref(..) => Self::ref_chain_mut(&recv),
                 _ => !Self::is_place(base) || self.place_mutable(base),
             };
             if !ok {

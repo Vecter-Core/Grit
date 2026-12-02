@@ -232,3 +232,26 @@ fn every_input_permutation_gives_identical_report_and_json() {
         ]
     );
 }
+
+#[test]
+fn report_limit_keeps_errors_over_notes_regardless_of_position() {
+    // FB-V3-01: ghi chú đứng trước không được đẩy lỗi đỏ/vàng ra ngoài giới hạn.
+    let mut bag = Diagnostics::new(3);
+    for i in 0..10u32 {
+        bag.push(d("N0601", i, i + 1, "n"));
+    }
+    bag.push(d("S101", 50, 51, "s"));
+    bag.push(d("E0601", 60, 61, "e"));
+    let r = bag.finish();
+    assert_eq!(r.errors(), 1);
+    assert_eq!(r.warnings(), 1);
+    assert_eq!(r.diagnostics.len(), 3);
+    assert_eq!(r.truncated, 9);
+    let mut outer = Diagnostics::new(100);
+    outer.add_truncated(r.truncated);
+    assert_eq!(
+        outer.finish().truncated,
+        9,
+        "cờ truncated không được mất khi gộp"
+    );
+}

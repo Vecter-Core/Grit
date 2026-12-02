@@ -1,0 +1,21 @@
+// expect: fail E0702
+// note: V3-12e — 256·x (8 lần nhân đôi): hệ số i8 quấn về 0 làm biến biến mất khỏi dạng tuyến tính ⇒ nhánh `a8 > 0` bị coi là chết
+ƒ f(x: u64) → u32 ! ∅ {
+  ⎇ x > 0u64 {
+  a0 ≔ x;
+  a1 ≔ a0 + a0;
+  a2 ≔ a1 + a1;
+  a3 ≔ a2 + a2;
+  a4 ≔ a3 + a3;
+  a5 ≔ a4 + a4;
+  a6 ≔ a5 + a5;
+  a7 ≔ a6 + a6;
+  a8 ≔ a7 + a7;
+    ⎇ a8 > 0u64 {
+      μ y: u32 ≔ 1u32;
+      ⟳ true ↓ y { }
+    }
+  }
+  0u32
+}
+ƒ main() → u32 ! ∅ { 0u32 }

@@ -48,6 +48,9 @@ pub(crate) struct Gen<'a> {
     univ_map: BTreeMap<RegionRef, usize>,
     pub cons: Vec<Cons>,
     adt_inv: BTreeMap<gt_resolve::DefId, bool>,
+    /// ADT đang tính `adt_invariant` (chặn vòng) và chỉ số thấp nhất của nút ngăn xếp bị cạnh lùi chạm tới (V3-43)
+    adt_stack: Vec<gt_resolve::DefId>,
+    adt_low: usize,
     /// Lần đầu một chốt chặn phòng thủ bị chạm tới ⇒ ICE (fail-closed, nguyên tắc P3): `check_body` báo E9901 thay vì kết luận.
     pub ice: Option<String>,
     cur: (Option<Location>, Span),
@@ -108,6 +111,8 @@ impl<'a> Gen<'a> {
             univ_map: BTreeMap::new(),
             cons: Vec::new(),
             adt_inv: BTreeMap::new(),
+            adt_stack: Vec::new(),
+            adt_low: usize::MAX,
             ice: None,
             cur: (None, body.span),
             #[cfg(feature = "mutant-probe")]
@@ -281,6 +286,12 @@ impl<'a> Gen<'a> {
     }
 
     fn adt_invariant(&mut self, d: gt_resolve::DefId) -> bool {
+        // V3-43: cạnh lùi của chu trình ADT coi là `false` (điểm bất động nhỏ nhất) nhưng kết quả của nút nằm TRONG chu trình
+        // (phụ thuộc nút ngoài đang tính) KHÔNG được ghi nhớ — nếu không, `B` trong `A → B → A` bị đóng băng `false` dù `A` bất biến.
+        if let Some(k) = self.adt_stack.iter().position(|x| *x == d) {
+            self.adt_low = self.adt_low.min(k);
+            return false;
+        }
         if let Some(v) = self.adt_inv.get(&d) {
             return *v;
         }
@@ -295,18 +306,26 @@ impl<'a> Gen<'a> {
             self.adt_inv.insert(d, true);
             return true;
         }
-        self.adt_inv.insert(d, false); // chặn vòng
+        let depth = self.adt_stack.len();
+        self.adt_stack.push(d);
         let tys: Vec<Ty> = match self.db.adts.get(&d).map(|a| &a.kind) {
             Some(AdtKind::Struct(fs)) => fs.iter().map(|f| f.ty.clone()).collect(),
             Some(AdtKind::Enum(vs)) => vs.iter().flat_map(|v| v.fields.clone()).collect(),
             None => {
                 // ADT không có định nghĩa ⇒ KHÔNG được coi là "không bất biến" (nới) — FAIL_OPEN_AUDIT B3
                 self.defend("adt_invariant: ADT không có trong cơ sở kiểu");
+                self.adt_stack.pop();
                 return true;
             }
         };
         let inv = tys.iter().any(|t| self.ty_invariant(t));
-        self.adt_inv.insert(d, inv);
+        self.adt_stack.pop();
+        if inv {
+            self.adt_inv.insert(d, true); // `true` là kết quả cuối (đơn điệu) dù có chu trình
+        } else if self.adt_low >= depth {
+            self.adt_low = usize::MAX;
+            self.adt_inv.insert(d, false);
+        } // else: `false` tạm dựa vào nút ngoài đang tính — không ghi nhớ
         inv
     }
 

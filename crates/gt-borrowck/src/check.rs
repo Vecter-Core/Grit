@@ -344,6 +344,21 @@ impl<'a> Checker<'a> {
         matches!(place_ty(self.body, p), Some(Ty::Adt(d, _)) if d == ad)
     }
 
+    /// Drop của kiểu này có thể chạy mã người dùng/giải phóng bộ nhớ chạm dữ liệu sau `*` của trường không?
+    /// Tham số kiểu (chưa biết) ⇒ bảo thủ `true`.
+    fn drop_reaches_code(&self, ty: &Ty) -> bool {
+        fn has_param(ty: &Ty) -> bool {
+            match ty {
+                Ty::Param(_) => true,
+                Ty::Tuple(v) => v.iter().any(has_param),
+                Ty::Array(t, _) | Ty::Slice(t) | Ty::Ref(_, t) => has_param(t),
+                Ty::Adt(_, a) => a.iter().any(has_param),
+                _ => false,
+            }
+        }
+        self.db.holds_glue_source(ty) || has_param(ty)
+    }
+
     fn has_own_drop(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Adt(d, _) => {
@@ -715,7 +730,20 @@ impl<'a> Checker<'a> {
             for x in dead {
                 ls.remove(x);
             }
-            let accs = term_accesses(t);
+            let mut accs = term_accesses(t);
+            // V3-06: `Drop` có thể chạy thân `⊐ Drop` tuỳ biến / giải phóng `Owned` ⇒ chạm cả dữ liệu SAU `*` của các trường
+            // (`*g.o`, `*m.r`): truy cập SÂU. Kiểu không có nguồn glue (không `Drop` người dùng/`Owned`) thì drop nông là đủ.
+            for a in &mut accs {
+                if a.kind == Kind::Drop {
+                    let deep = match place_ty(body, &a.place) {
+                        Some(ty) => self.drop_reaches_code(&ty),
+                        None => true,
+                    };
+                    if deep {
+                        a.depth = Depth::Deep;
+                    }
+                }
+            }
             self.check_uses(&mp, &us, &accs, t.source);
             self.check_moves_out(&accs, t.source);
             self.check_conflicts(&ls, &accs, t.source);

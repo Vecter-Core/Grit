@@ -983,7 +983,7 @@ Quyền nhạy cảm (tệp, mạng, môi trường, đồng hồ, stdout/stdin/
 - `spawn(f, arg)` là **hàm** trong prelude (không phải từ khoá); không closure: `f` là tên hàm kiểu `ƒ(A) ! …` (không bắt biến), `arg: A` chuyển sang luồng mới và phải `Send`. Không có `join`: chương trình kết thúc khi `main` trả về.
 - `Send`/`Sync` tự suy theo cấu trúc. Phase 1 bảo thủ: mọi tham chiếu, con trỏ thô, `Arena` không `Send` ⇒ `E0501`. Chia sẻ giữa luồng chỉ qua `■` static kiểu `Sync` (`Atomic<…>`, `Mutex<…>`) **bằng tên**.
 - `Atomic<T>` (`T` ∈ `bool i32 u32 i64 u64 usize`): `new load store swap fetch_add fetch_sub compare_exchange`. **Ordering** (`AtomicOrdering::{Relaxed, Acquire, Release, AcqRel, SeqCst}`) bắt buộc tường minh, viết thẳng (hoặc biến gán đúng một lần): `load` không nhận `Release`/`AcqRel`, `store` không nhận `Acquire`/`AcqRel`, `compare_exchange` thất bại không `Release`/`AcqRel`; sai là `E0503`.
-- `Mutex<T, L>`: khoá chỉ qua `M.with(f, arg)` (có phạm vi, không guard), `f: ƒ(&!T, Arg) → R`. `L` là kiểu đánh dấu có `#level("n")`. Hiệu ứng `lock(L)` truyền xuyên hàm (kiểm bằng `E0801`). Tại mỗi `with`, mọi `lock(L')` bên trong `f` phải có cấp **lớn hơn nghiêm ngặt** cấp của `L`; đảo/cùng cấp/thiếu `#level` là `E0502` (thứ tự toàn cục tăng ⇒ không chu trình chờ).
+- `Mutex<T, L>`: khoá chỉ qua `M.with(f, arg)` (có phạm vi, không guard), `f: ƒ(&!T, Arg) → R`. `L` là kiểu đánh dấu có `#level("n")`. Hiệu ứng `lock(L)` truyền xuyên hàm (kiểm bằng `E0801`). Tại mỗi `with`, mọi `lock(L')` bên trong `f` phải có cấp **lớn hơn nghiêm ngặt** cấp của `L`; đảo/cùng cấp/thiếu `#level` là `E0502` (thứ tự toàn cục tăng ⇒ không chu trình chờ). Hàm `f` có hiệu ứng `div` (kể cả qua hàm trung gian, giá trị hàm, hoặc `spawn` worker `div` bên trong) cũng là `E0502` (ADR-P2-12: vùng giữ khoá phải dừng; chờ ngoài `with`, `spawn` ngoài `with`, `core::exit` sau khi ra khỏi `with`).
 - `Cell<T>`: ô khả biến đơn luồng (`new set get`), `&self`.
 
 ```grit
@@ -1330,7 +1330,7 @@ Tóm tắt `docs/KNOWN_LIMITATIONS.md` (đọc bản gốc để có số liệu
 - **Dòng trống/comment:** `gritc fmt` chuẩn hoá bố cục, không bảo toàn dòng trống; `E1301` là phương án cuối.
 - **Nền tảng:** đã kiểm **Linux x86_64**; **Windows: chưa kiểm**. `main` chạy trên luồng 256 MiB; M8 chứng minh *dừng*, không chứng minh *cận ngăn xếp* (đệ quy quá sâu bị HĐH giết, `gritc run` báo mã 2). CI mới viết, chưa chạy trên GitHub.
 - **I/O:** `Cap<Fs>::read/open` đọc nguyên tệp vào bộ nhớ (không giải phóng); không đệm stdout (flush sau mỗi lời gọi, gom đầu ra rồi ghi một lần nếu cần tốc độ). `Cap<Env>::arg` đổi đối số không-UTF-8 thành lossy.
-- **Backend llvm chưa hạ được:** phép nhân/chia 128 bit, `f64 as` (đã bị `E0319`), `Cap<Fs>::sub`… ⇒ `gritc run`/`build` thoát `3`, không sinh exe.
+- **Backend llvm chưa hạ được:** `f64 as` (đã bị `E0319`), `Cap<Fs>::sub`… ⇒ `gritc run`/`build` thoát `3`, không sinh exe.
 - Các tệp trong `lib/std` đổi băm khiến `rig.lock` của gói phụ thuộc lệch (phải `rig lock` lại).
 
 ### 18.3 Khác biệt spec ↔ gritc đã quan sát

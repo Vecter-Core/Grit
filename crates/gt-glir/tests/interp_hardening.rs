@@ -65,6 +65,7 @@ fn verifier_rejects_non_integer_constants_built_in_code() {
     use gt_glir::{Block, Func, Module, Opd, Term, Ty};
     let m = Module {
         globals: vec![],
+        statics: vec![],
         decls: vec![],
         funcs: vec![Func {
             name: "f".into(),

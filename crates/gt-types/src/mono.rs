@@ -37,6 +37,22 @@ impl Env<'_> {
             }
             params.insert(f.node, ps);
         }
+        // `□`/`■`: thân không generic cũng chứa lời gọi (generic) cần instance (FB-V3-22 t16); không vào bảng instance.
+        let const_roots: Vec<NodeId> = self
+            .items
+            .iter()
+            .filter(|(n, info)| {
+                !self.is_prelude(n.file())
+                    && matches!(
+                        info.item.kind,
+                        gt_ast::ItemKind::Const(_) | gt_ast::ItemKind::Static(_)
+                    )
+            })
+            .map(|(n, _)| *n)
+            .collect();
+        for n in &const_roots {
+            params.insert(*n, Vec::new());
+        }
         let calls = std::mem::take(&mut self.out_calls);
         let mut by_caller: BTreeMap<NodeId, Vec<&CallRec>> = BTreeMap::new();
         for c in &calls {
@@ -52,6 +68,12 @@ impl Env<'_> {
             if seen.insert(i.clone()) {
                 queue.push(i);
             }
+        }
+        for n in const_roots {
+            queue.push(Instance {
+                node: n,
+                args: Vec::new(),
+            });
         }
         let mut reported: BTreeSet<NodeId> = BTreeSet::new();
         let mut capped = false;

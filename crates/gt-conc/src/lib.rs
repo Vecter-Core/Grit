@@ -34,6 +34,11 @@ fn variant_of(b: &Body, op: &Operand, ord_def: gt_resolve::DefId, depth: u32) ->
         return None;
     }
     let l: Local = p.local;
+    // V3-17: tham số (local 1..=arg_count) mang giá trị do NGƯỜI GỌI truyền; một phép gán sau đó (`o ← Acquire`) không phải định nghĩa duy nhất
+    // của nó ⇒ không truy ngược được về biến thể viết thẳng.
+    if (1..=b.arg_count).contains(&l.index()) {
+        return None;
+    }
     let mut found: Option<&Rvalue> = None;
     for bb in &b.blocks {
         for s in &bb.statements {

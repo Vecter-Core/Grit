@@ -23,7 +23,7 @@ fn lower_ir(m: &gt_glir::Module) -> Result<String, String> {
     let tm = gt_glirllvm::target_machine()?;
     let ctx = Context::create();
     let lm = gt_glirllvm::lower(&ctx, &tm, m, &gt_glirllvm::Opts::default())?;
-    let cover = gt_glirllvm::check_abort_cover(m, &lm, &|g| g.to_string());
+    let cover = gt_glirllvm::check_abort_cover(m, &lm, &|g| g.to_string(), false);
     if !cover.is_empty() {
         return Err(format!("chốt (d): {cover:?}"));
     }
@@ -151,8 +151,8 @@ fn the_abort_cover_rejects_llvm_that_lost_an_abort_or_a_function() {
     let tm = gt_glirllvm::target_machine().expect("tm");
     let ctx = Context::create();
     let lm = gt_glirllvm::lower(&ctx, &tm, &a, &gt_glirllvm::Opts::default()).expect("hạ");
-    assert!(gt_glirllvm::check_abort_cover(&a, &lm, &|g| g.to_string()).is_empty());
-    let v = gt_glirllvm::check_abort_cover(&b, &lm, &|g| g.to_string());
+    assert!(gt_glirllvm::check_abort_cover(&a, &lm, &|g| g.to_string(), false).is_empty());
+    let v = gt_glirllvm::check_abort_cover(&b, &lm, &|g| g.to_string(), false);
     assert!(v.iter().any(|x| x.contains("gritrt_abort(2)")), "{v:?}");
     assert!(v.iter().any(|x| x.contains("tập hàm")), "{v:?}");
     // khối Abort KHÔNG tới được không bị đòi
@@ -160,7 +160,7 @@ fn the_abort_cover_rejects_llvm_that_lost_an_abort_or_a_function() {
         "glir 1\nfn @f(%x: i8) -> i8 {\nentry:\n  %c = icmp eq i8 %x, i8 0\n  condbr %c, bad, ok\nbad:\n  abort overflow\nok:\n  ret i8 %x\ndead:\n  abort index_out_of_bounds\n}\n",
     )
     .expect("đọc");
-    assert!(gt_glirllvm::check_abort_cover(&c, &lm, &|g| g.to_string()).is_empty());
+    assert!(gt_glirllvm::check_abort_cover(&c, &lm, &|g| g.to_string(), false).is_empty());
 }
 
 /// FB-P2-06: bộ hạ lỗi biến điều kiện chốt thành HẰNG (`br i1 false` vào khối abort — khối còn nhưng chết) phải bị chốt (d)-tương đương bắt;
@@ -179,7 +179,7 @@ fn the_abort_cover_rejects_an_abort_made_dead_by_a_constant_branch() {
     let tm = gt_glirllvm::target_machine().expect("tm");
     let ctx = Context::create();
     let lm = gt_glirllvm::lower(&ctx, &tm, &lost, &gt_glirllvm::Opts::default()).expect("hạ");
-    let v = gt_glirllvm::check_abort_cover(&want, &lm, &|g| g.to_string());
+    let v = gt_glirllvm::check_abort_cover(&want, &lm, &|g| g.to_string(), false);
     assert!(v.iter().any(|x| x.contains("gritrt_abort(1)")), "{v:?}");
     // chốt chết hợp lệ: `icmp ule i64 0, 1` gấp thành true ở CẢ HAI phía ⇒ không đòi
     let folded = gt_glir::parse(
@@ -187,7 +187,7 @@ fn the_abort_cover_rejects_an_abort_made_dead_by_a_constant_branch() {
     )
     .expect("đọc");
     let lf = gt_glirllvm::lower(&ctx, &tm, &folded, &gt_glirllvm::Opts::default()).expect("hạ");
-    let v = gt_glirllvm::check_abort_cover(&folded, &lf, &|g| g.to_string());
+    let v = gt_glirllvm::check_abort_cover(&folded, &lf, &|g| g.to_string(), false);
     assert!(v.is_empty(), "{v:?}");
 }
 
@@ -205,7 +205,7 @@ fn the_abort_cover_constant_branches_missing_functions_and_entry() {
     )
     .expect("đọc");
     let l1 = gt_glirllvm::lower(&ctx, &tm, &c1, &opts).expect("hạ");
-    let v = gt_glirllvm::check_abort_cover(&c1, &l1, &|g| g.to_string());
+    let v = gt_glirllvm::check_abort_cover(&c1, &l1, &|g| g.to_string(), false);
     assert!(v.is_empty(), "{v:?}");
     // `icmp` hai hằng i128 (độ rộng 128: `1u128 << 128` sẽ tràn nếu ranh giới `w >= 128` bị đổi)
     let c2 = gt_glir::parse(
@@ -213,7 +213,7 @@ fn the_abort_cover_constant_branches_missing_functions_and_entry() {
     )
     .expect("đọc");
     let l2 = gt_glirllvm::lower(&ctx, &tm, &c2, &opts).expect("hạ");
-    let v = gt_glirllvm::check_abort_cover(&c2, &l2, &|g| g.to_string());
+    let v = gt_glirllvm::check_abort_cover(&c2, &l2, &|g| g.to_string(), false);
     assert!(v.is_empty(), "{v:?}");
     // `icmp slt` hai hằng ÂM/DƯƠNG: mở rộng dấu của hằng hẹp (L1089) — `-1 < 0` đúng ⇒ `bad` chết ở cả hai phía
     let c3 = gt_glir::parse(
@@ -221,7 +221,7 @@ fn the_abort_cover_constant_branches_missing_functions_and_entry() {
     )
     .expect("đọc");
     let l3 = gt_glirllvm::lower(&ctx, &tm, &c3, &opts).expect("hạ");
-    let v = gt_glirllvm::check_abort_cover(&c3, &l3, &|g| g.to_string());
+    let v = gt_glirllvm::check_abort_cover(&c3, &l3, &|g| g.to_string(), false);
     assert!(v.is_empty(), "{v:?}");
     // cùng với i128 âm (ranh giới `w < 128` của mở rộng dấu)
     let c4 = gt_glir::parse(
@@ -229,7 +229,7 @@ fn the_abort_cover_constant_branches_missing_functions_and_entry() {
     )
     .expect("đọc");
     let l4 = gt_glirllvm::lower(&ctx, &tm, &c4, &opts).expect("hạ");
-    let v = gt_glirllvm::check_abort_cover(&c4, &l4, &|g| g.to_string());
+    let v = gt_glirllvm::check_abort_cover(&c4, &l4, &|g| g.to_string(), false);
     assert!(v.is_empty(), "{v:?}");
     // hai hàm GLIR đều thiếu trong LLVM ⇒ cả hai đều được báo "không có trong module LLVM"
     let two = gt_glir::parse(
@@ -238,10 +238,11 @@ fn the_abort_cover_constant_branches_missing_functions_and_entry() {
     .expect("đọc");
     let other = gt_glir::parse("glir 1\nfn @h() -> void {\nentry:\n  ret void\n}\n").expect("đọc");
     let lh = gt_glirllvm::lower(&ctx, &tm, &other, &opts).expect("hạ");
-    let v = gt_glirllvm::check_abort_cover(&two, &lh, &|g| g.to_string());
+    let v = gt_glirllvm::check_abort_cover(&two, &lh, &|g| g.to_string(), false);
     for n in ["a", "b"] {
         assert!(
-            v.iter().any(|x| x.starts_with(n) && x.contains("không có trong module LLVM")),
+            v.iter()
+                .any(|x| x.starts_with(n) && x.contains("không có trong module LLVM")),
             "{n}: {v:?}"
         );
     }
@@ -256,6 +257,34 @@ fn the_abort_cover_constant_branches_missing_functions_and_entry() {
         ..gt_glirllvm::Opts::default()
     };
     let le = gt_glirllvm::lower(&ctx, &tm, &mn, &with_entry).expect("hạ");
-    let v = gt_glirllvm::check_abort_cover(&mn, &le, &|g| g.to_string());
+    let v = gt_glirllvm::check_abort_cover(&mn, &le, &|g| g.to_string(), true);
     assert!(v.is_empty(), "{v:?}");
+}
+
+/// FB-V3-36c (quyết định Opus 2026-12-01): chốt (d)-tương đương không được suy "có hàm vào" từ chính module LLVM nó kiểm — người gọi khai
+/// `has_entry`. Bộ hạ quên `gt_entry`/`main` khi được yêu cầu, hoặc tự phát chúng khi không được yêu cầu, đều phải bị bắt.
+#[test]
+fn the_abort_cover_takes_the_entry_expectation_from_the_caller_v3_36c() {
+    let mn = gt_glir::parse("glir 1\nfn @m() -> i64 {\nentry:\n  ret i64 i64 0\n}\n").expect("đọc");
+    let tm = gt_glirllvm::target_machine().expect("tm");
+    let ctx = Context::create();
+    let with_entry = gt_glirllvm::Opts {
+        entry: Some(gt_glirllvm::Entry {
+            main: "m".into(),
+            report: Some(true),
+            dev_checks: false,
+        }),
+        ..gt_glirllvm::Opts::default()
+    };
+    let no_entry = gt_glirllvm::lower(&ctx, &tm, &mn, &gt_glirllvm::Opts::default()).expect("hạ");
+    let entry = gt_glirllvm::lower(&ctx, &tm, &mn, &with_entry).expect("hạ");
+    // được yêu cầu hàm vào nhưng module thiếu ⇒ vi phạm
+    let v = gt_glirllvm::check_abort_cover(&mn, &no_entry, &|g| g.to_string(), true);
+    assert!(v.iter().any(|x| x.contains("tập hàm")), "{v:?}");
+    // không được yêu cầu mà module có `gt_entry`/`main` ⇒ vi phạm
+    let v = gt_glirllvm::check_abort_cover(&mn, &entry, &|g| g.to_string(), false);
+    assert!(v.iter().any(|x| x.contains("tập hàm")), "{v:?}");
+    // khớp ⇒ chấp nhận
+    assert!(gt_glirllvm::check_abort_cover(&mn, &entry, &|g| g.to_string(), true).is_empty());
+    assert!(gt_glirllvm::check_abort_cover(&mn, &no_entry, &|g| g.to_string(), false).is_empty());
 }

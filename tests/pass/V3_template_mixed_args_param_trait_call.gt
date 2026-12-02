@@ -1,0 +1,10 @@
+// expect: pass
+// note: V3-35 — hàm generic chưa gọi `g<T>` gọi `h(x, 1u32)` (đối số hỗn hợp T, u32); phương thức trait trên T ở trong h không được lùi về đồ thị bảo thủ (by-name: Y::a → h tạo vòng giả)
+⊏ A { ƒ a(&self) → u32 ! ∅; }
+▢ X { }
+▢ Y { }
+⊐ A for X { ƒ a(&self) → u32 ! ∅ { 1u32 } }
+⊐ A for Y { ƒ a(&self) → u32 ! ∅ { h(&X { }, 1u32) } }
+ƒ h<T: A, U>(x: &T, u: U) → u32 ! ∅ { x.a() }
+ƒ g<T: A>(x: &T) → u32 ! ∅ { h(x, 1u32) }
+ƒ main() → u32 ! ∅ { x ≔ X { }; h(&x, 2u32) }

@@ -1,0 +1,8 @@
+// expect: fail G0111
+// note: hàm khởi tạo của static không phải `fn` trong module
+glir 1
+static @A = i32 init @nope
+fn @f() -> void {
+entry:
+  ret void
+}

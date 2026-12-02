@@ -1,0 +1,10 @@
+// expect: fail E0309
+// note: V3-03/FB-V3-03: `[&!T; 2]` tạo hai tham chiếu độc quyền chồng lấn
+ƒ main() → u32 ! ∅ {
+  μ x: u32 ≔ 1u32;
+  r: &!u32 ≔ &!x;
+  arr ≔ [r; 2];
+  *arr[0usize] ← 2u32;
+  *arr[1usize] ← 3u32;
+  *arr[0usize]
+}

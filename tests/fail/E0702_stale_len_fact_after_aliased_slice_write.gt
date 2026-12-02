@@ -1,0 +1,14 @@
+// expect: fail E0702
+// note: V3-12e — ghi *p ← empty qua &! (p alias s) phải xoá sự kiện len của s
+ƒ boom<'a>(μs: &'a [u64], empty: &'a [u64]) → u32 ! ∅ {
+  ⎇ s.len() > 0usize {
+    p ≔ &!s;
+    *p ← empty;
+    ⎇ s.len() == 0usize {
+      μ y: u32 ≔ 1u32;
+      ⟳ true ↓ y { }
+    }
+  }
+  0u32
+}
+ƒ main() → u32 ! ∅ { 0u32 }

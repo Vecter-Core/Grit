@@ -1,0 +1,8 @@
+// expect: fail E0301
+// note: V3-24/FB-V3-24: `⏎ 0u32` trong `⊳` (kiểu trả của hàm bao gán vào ô bool của hợp đồng) — trước sửa ICE E9901 ở M5
+ƒ f(x: u32) → u32 ! ∅
+  ⊳ { ⏎ 0u32; x > 0u32 }
+{
+  x
+}
+ƒ main() → u32 ! ∅ { f(1u32) }

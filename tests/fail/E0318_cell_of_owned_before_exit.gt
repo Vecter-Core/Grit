@@ -1,0 +1,7 @@
+// expect: fail E0318
+// note: FB-V3-21e — `Cell<Owned>` + `core::exit`: drop sau exit bị cắt (unreachable) nên E0318 của elaborate không chạy; luật là về KIỂU, không phụ thuộc đường tới được
+ƒ main() ! {mem, div} {
+  al ≔ root_alloc();
+  c ≔ Cell::new(Owned::new(&al, 3u64));
+  core::exit(0);
+}

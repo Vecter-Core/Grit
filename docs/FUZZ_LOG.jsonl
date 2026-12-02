@@ -6,3 +6,6 @@
 {"ts":"2026-11-17T10:44:56Z","target":"lex","status":"ok","seconds":60,"runs":77065,"exit":0,"src":"be37297c8d7b"}
 {"ts":"2026-11-17T10:47:53Z","target":"parse","status":"ok","seconds":60,"runs":10174,"exit":0,"src":"68ba24a71fef"}
 {"ts":"2026-11-17T10:49:09Z","target":"lex","status":"ok","seconds":60,"runs":64835,"exit":0,"src":"be37297c8d7b"}
+{"ts":"2026-12-02T03:57:23Z","target":"lex","status":"ok","seconds":300,"runs":2423640,"exit":0,"src":"69883f4b8853"}
+{"ts":"2026-12-02T07:29:00Z","target":"parse","status":"ok","seconds":240,"runs":152724,"exit":0,"src":"4e3add5928d9"}
+{"ts":"2026-12-02T07:57:38Z","target":"check","status":"fail","seconds":300,"runs":1168,"exit":1,"src":"950799d54575"}

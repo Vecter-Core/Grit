@@ -1,0 +1,2 @@
+ƒ secret() → u32 ! ∅ { 42u32 }
+◈ ▦ sub { ◈ ⇲ a::secret; }

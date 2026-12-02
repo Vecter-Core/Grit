@@ -37,6 +37,9 @@ pub(crate) struct Parser {
     pub work: usize,
     /// Độ sâu lớn nhất đã chạm (kiểm chứng luật độ sâu: semantics §26).
     pub max_depth: u32,
+    /// V3-16: chiều cao (có trọng số: mỗi `enter` + mỗi mắt xích chuỗi) của cây con vừa phân tích, trong phạm vi hiện tại.
+    pub hw: u32,
+    hw_stack: Vec<u32>,
     last_error_pos: Option<usize>,
     prev_end: u32,
     /// edition của ngôn ngữ (ADR-P2-01): quyết định các cú pháp chỉ có từ edition ≥ 2 (đặt sau `new`)
@@ -58,6 +61,8 @@ impl Parser {
             fatal: false,
             work: 0,
             max_depth: 0,
+            hw: 0,
+            hw_stack: Vec::new(),
             last_error_pos: None,
             prev_end: 0,
             edition: 1,
@@ -284,11 +289,40 @@ impl Parser {
             self.depth_error(&format!("lồng nhau quá sâu (> {MAX_DEPTH} mức)"));
             return Err(Abort);
         }
+        self.hw_stack.push(self.hw);
+        self.hw = 0;
         Ok(())
     }
 
     pub fn leave(&mut self) {
         self.depth = self.depth.saturating_sub(1);
+        let saved = self.hw_stack.pop().unwrap_or(0);
+        self.hw = saved.max(self.hw.saturating_add(1));
+    }
+
+    /// V3-16: bắt đầu đo chiều cao một cây con (trả giá trị cũ để khôi phục bằng `max` ở cuối).
+    pub fn hw_begin(&mut self) -> u32 {
+        std::mem::replace(&mut self.hw, 0)
+    }
+
+    /// V3-16: mắt xích thứ `chain` của một chuỗi (lệch trái) có nhánh trái cao `lhs_h`: độ sâu CÂY tại đó là
+    /// `depth + lhs_h + chain`. Trước đây chỉ tính `depth + chain` nên chuỗi nằm trong ngoặc lồng nhau cộng dồn
+    /// vượt `MAX_DEPTH` (tràn stack ở pass sau).
+    /// V3-16: chiều cao cây của một chuỗi lệch trái đã phân tích xong: `chain + max(nhánh trái, argv)` (`argv` = max theo k của `cao(nhánh k) + 1 - k`,
+    /// vì nút thứ k của chuỗi cách gốc `chain - k` mức). Vượt `MAX_DEPTH` (cùng `depth` bên trên) ⇒ E0102.
+    pub fn chain_height(&mut self, lhs_h: u32, argv: i64, chain: u32) -> PResult<u32> {
+        let inner = i64::from(lhs_h).max(argv).max(0);
+        let h = u32::try_from(inner)
+            .unwrap_or(u32::MAX)
+            .saturating_add(chain);
+        if chain > 0 {
+            self.chain_check(h)?;
+        }
+        Ok(h)
+    }
+
+    pub fn chain_check_h(&mut self, lhs_h: u32, chain: u32) -> PResult<()> {
+        self.chain_check(lhs_h.saturating_add(chain))
     }
 
     /// Chuỗi toán tử/postfix tạo cây lệch trái: độ sâu cây = độ lồng + độ dài chuỗi.

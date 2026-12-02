@@ -90,7 +90,13 @@ impl<'e, 'a> Checker<'e, 'a> {
                 };
                 let vt = self.expr(value, hint.as_ref());
                 match self.env.eval_usize(len) {
-                    Some(n) => Ty::Array(Box::new(vt), n),
+                    Some(n) => {
+                        if n != 1 {
+                            self.repeat_deferred
+                                .push((value.id, value.span, vt.clone()));
+                        }
+                        Ty::Array(Box::new(vt), n)
+                    }
                     None => {
                         self.err(
                             "E0301",
@@ -219,6 +225,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                         let s = self.show(&t);
                         self.err("E0301", e.id, e.span, format!("`-` cần kiểu số, gặp `{s}`"));
                     }
+                    Ty::Infer(_) => self.neg_deferred.push((e.id, e.span, t.clone())),
                     _ => {}
                 }
                 t
@@ -766,6 +773,12 @@ impl<'e, 'a> Checker<'e, 'a> {
             );
             return Ty::Err;
         };
+        // V3-21d: ràng buộc của tham số kiểu struct (`▢ W<T: Copy>`) phải được thoả ở chỗ dựng literal
+        for (g, a) in adt.generics.iter().zip(&args) {
+            for b in &g.bounds {
+                self.push_oblig(a.clone(), b.trait_def, e.id, e.span);
+            }
+        }
         let forged = matches!(
             adt.lang,
             Some(Lang::Secret | Lang::Cap | Lang::Vec | Lang::Text | Lang::Owned)
@@ -939,6 +952,8 @@ impl<'e, 'a> Checker<'e, 'a> {
                 self.declare_local(var, elem, false);
             }
         }
+        // V3-24: `⊠`/`⊡` trong `↓`/`⋈` không được nhắm vào vòng ngoài (thoát khỏi hợp đồng)
+        let outer = std::mem::take(&mut self.loops);
         self.in_contract += 1;
         if let Some(v) = &l.variant {
             let t = self.expr(v, None);
@@ -957,6 +972,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             self.expr_expect(i, &Ty::Bool);
         }
         self.in_contract -= 1;
+        self.loops = outer;
         self.loops.push(false);
         let bt = self.block(&l.body, None);
         let broke = self.loops.pop().unwrap_or(false);

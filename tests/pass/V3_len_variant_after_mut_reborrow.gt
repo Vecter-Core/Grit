@@ -1,0 +1,14 @@
+// expect: pass
+// note: FB-V3-12e quá chặt: `&!*a` (tái mượn phần ĐƯỢC TRỎ) không đổi độ dài của chính `a`; chỉ `&!a` (mượn chính biến `a`) mới làm mất sự kiện độ dài. Trước sửa: E0702 oan ở `↓ a.len() - i` sau `touch(a)` (gặp ở bộ sinh std2_lib: `a.sort(); ⟳ i < a.len() ↓ a.len() - i`)
+ƒ touch(x: &![u32]) ! ∅ { }
+ƒ sum(a: &![u32]) → u64 ! ∅ {
+  touch(a);
+  μacc ≔ 0u64;
+  μi ≔ 0usize;
+  ⟳ i < a.len() ↓ a.len() - i { acc ← acc +% (a[i] as u64); i ← i + 1usize; }
+  acc
+}
+ƒ main() → i32 ! ∅ {
+  μbuf ≔ [1u32, 2u32, 3u32];
+  ⎇ sum(&!buf) == 6u64 { 0 } ⇝ { 1 }
+}

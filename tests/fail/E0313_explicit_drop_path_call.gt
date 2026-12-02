@@ -1,0 +1,9 @@
+// expect: fail E0313
+// note: V3-13/FB-V3-13: gọi tường minh `Drop::drop(&!r)` bị cấm — drop chỉ chạy ngầm
+▢ Res { n: u32 }
+⊐ Drop for Res { ƒ drop(&!self) ! ∅ { } }
+ƒ main() → u32 ! ∅ {
+  μ r: Res ≔ Res { n: 1u32 };
+  Drop::drop(&!r);
+  0u32
+}

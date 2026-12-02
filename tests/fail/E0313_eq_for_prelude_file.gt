@@ -1,0 +1,5 @@
+// expect: fail E0313
+// note: V3-13/FB-V3-13: `⊐ Eq for File`/`Buf` — kiểu tài nguyên của prelude không được so bằng cấu trúc do người dùng gán
+⊐ Eq for File {}
+⊐ Eq for Buf {}
+ƒ main() → u32 ! ∅ { 0u32 }

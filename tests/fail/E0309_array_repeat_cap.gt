@@ -1,0 +1,9 @@
+// expect: fail E0309
+// note: V3-03/FB-V3-03: `[Cap; 2]` nhân bản capability (ĐKC #12)
+ƒ main() → u32 ! {io} {
+  o ≔ root_out();
+  arr ≔ [o; 2];
+  arr[0usize].write_u64(1u64);
+  arr[1usize].write_u64(2u64);
+  0u32
+}

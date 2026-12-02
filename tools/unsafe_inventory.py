@@ -17,18 +17,58 @@ import re
 import sys
 
 BASELINE = os.path.join("docs", "unsafe_baseline.json")
-PATTERN = re.compile(r"\bunsafe\b\s*(?:\{|fn\b|impl\b|trait\b|extern\b)|#\[unsafe\(")
-STRING = re.compile(r'"(?:\\.|[^"\\])*"')
+PATTERN = re.compile(r"\bunsafe\b\s*(?:\{|fn\b|impl\b|trait\b|extern\b)|#\s*\[\s*unsafe\s*\(")
+FORBID = re.compile(r"#\s*!\s*\[\s*forbid\s*\([^\]]*\bunsafe_code\b")
 
 
 def strip(text: str) -> str:
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    out = []
-    for line in text.splitlines():
-        line = STRING.sub('""', line)
-        i = line.find("//")
-        out.append(line if i < 0 else line[:i])
-    return "\n".join(out)
+    """Bỏ chú thích (kể cả khối lồng nhau), chuỗi (thường, raw `r#"…"#`, byte), literal ký tự; GIỮ lifetime.
+
+    V3-29: bản cũ bỏ `/*…*/` TRƯỚC khi xử lý chuỗi nên `"/*"` … `"*/"` nuốt cả đoạn mã ở giữa, và literal `'"'` làm lệch trạng thái chuỗi.
+    Quét tuần tự một lượt theo đúng thứ tự từ vựng của Rust.
+    """
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        two = text[i : i + 2]
+        if two == "//":
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif two == "/*":
+            depth, i = 1, i + 2
+            while i < n and depth:
+                if text.startswith("/*", i):
+                    depth, i = depth + 1, i + 2
+                elif text.startswith("*/", i):
+                    depth, i = depth - 1, i + 2
+                else:
+                    i += 1
+            out.append(" ")
+        elif c in "rb" and re.match(r"b?r#*\"", text[i : i + 40]) and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+            m = re.match(r"b?r(#*)\"", text[i:])
+            end = '"' + m.group(1)
+            j = text.find(end, i + m.end())
+            i = n if j < 0 else j + len(end)
+            out.append('""')
+        elif c == '"' or (c == "b" and text[i + 1 : i + 2] == '"' and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_"))):
+            i += 2 if c == "b" else 1
+            while i < n and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+            i += 1
+            out.append('""')
+        elif c == "'":
+            m = re.match(r"'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^\\'])'", text[i:])
+            if m:  # literal ký tự: '"', '\'', 'a', '\n' …
+                i += m.end()
+                out.append("''")
+            else:  # lifetime / nhãn
+                out.append(c)
+                i += 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
 
 
 def count_file(path: str) -> int:
@@ -64,11 +104,17 @@ def scan(root: str) -> tuple[dict[str, int], list[str]]:
             n = count_file(p)
             if n:
                 counts[os.path.relpath(p, root).replace("\\", "/")] = n
+        # V3-29: `build.rs` (và `src/bin`, `examples`, `benches` không nằm trong src quét) cũng chạy mã: quét build.rs ở gốc crate
+        brs = os.path.join(c, "build.rs")
+        if os.path.isfile(brs):
+            nb = count_file(brs)
+            if nb:
+                counts[os.path.relpath(brs, root).replace("\\", "/")] = nb
         cargo = os.path.join(c, "Cargo.toml")
         ctext = open(cargo, encoding="utf-8").read() if os.path.isfile(cargo) else ""
         ws_lints = re.search(r"^\[lints\]\s*\n(?:[^\[]*\n)*?\s*workspace\s*=\s*true", ctext, flags=re.M) is not None
         attr = any(
-            os.path.isfile(os.path.join(src, f)) and "forbid(unsafe_code)" in open(os.path.join(src, f), encoding="utf-8", errors="replace").read()
+            os.path.isfile(os.path.join(src, f)) and FORBID.search(strip(open(os.path.join(src, f), encoding="utf-8", errors="replace").read())) is not None
             for f in ("lib.rs", "main.rs")
         )
         if not (ws_lints or attr):

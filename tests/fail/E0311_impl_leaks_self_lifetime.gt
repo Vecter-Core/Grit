@@ -1,0 +1,16 @@
+// expect: fail E0311
+// note: V3-05(a)/FB-V3-05: impl gắn lifetime đầu vào vào `'a` của Self ⇒ trait hứa kết quả không phụ thuộc đầu vào (stack UAF)
+▢ Holder<'a> { ◈ p: &'a u32 }
+⊏ Make { ƒ make(&self, x: &u32) → Self ! ∅; }
+⊐<'a> Make for Holder<'a> {
+  ƒ make(&self, x: &'a u32) → Self ! ∅ { Holder { p: x } }
+}
+ƒ dangling<T: Make>(seed: &T) → T ! ∅ {
+  local: u32 ≔ 999u32;
+  seed.make(&local)
+}
+ƒ main() → u32 ! ∅ {
+  x: u32 ≔ 1u32;
+  h ≔ dangling(&Holder { p: &x });
+  *h.p
+}

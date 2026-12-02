@@ -87,6 +87,32 @@ const RUNTIME_DECLS: [(&str, Option<&str>); 10] = [
     ("gritrt_bytes_eq", None),
 ];
 
+/// Chữ ký ĐÚNG (tham số, kết quả) của từng hàm runtime trong `RUNTIME_DECLS` — như codegen LLVM phát (V3-36b: `declare` đúng tên nhưng sai chữ ký ⇒ từ chối).
+fn runtime_sig(name: &str) -> Option<(Vec<gt_glir::Ty>, gt_glir::Ty)> {
+    use gt_glir::Ty as G;
+    let table: [(&str, Vec<G>, G); 9] = [
+        ("gritrt_arena_new", Vec::new(), G::I32),
+        ("gritrt_arena_alloc", vec![G::I32, G::I64, G::I64], G::Ptr),
+        ("gritrt_arena_reset", vec![G::I32], G::Void),
+        ("gritrt_utf8_valid", vec![G::Ptr, G::I64], G::I32),
+        ("gritrt_heap_alloc", vec![G::I64, G::I64], G::Ptr),
+        ("gritrt_heap_free", vec![G::Ptr, G::I64, G::I64], G::Void),
+        ("gritrt_secret_wipe", vec![G::Ptr, G::I64], G::Void),
+        ("gritrt_mutex_lock", vec![G::Ptr], G::Void),
+        ("gritrt_mutex_unlock", vec![G::Ptr], G::Void),
+    ];
+    let bytes_eq = (
+        "gritrt_bytes_eq",
+        vec![G::Ptr, G::I64, G::Ptr, G::I64],
+        G::I32,
+    );
+    table
+        .into_iter()
+        .chain(std::iter::once(bytes_eq))
+        .find(|(n, _, _)| *n == name)
+        .map(|(_, p, r)| (p, r))
+}
+
 /// Hàm vào của chương trình (như `emit_entry` của codegen): `gt_entry` gọi `main` của Grit (+ báo kết quả), `main` của C gọi `gritrt_start`.
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -195,10 +221,37 @@ pub fn lower<'c>(
         v.set_alignment(1);
         cx.globals.insert(gl.name.clone(), v);
     }
+    // static ghi được (ADR-P2-02 Q8): `global` riêng tư, ghi được, `zeroinitializer`, căn lề theo bố cục GLIR (`cx.ty` đối chiếu `DataLayout`);
+    // khởi tạo do `gt_entry` (theo thứ tự `g.statics`), không phải giá trị đầu của global
+    for st in &g.statics {
+        let lt = cx.ty(&st.ty)?;
+        let al = u32::try_from(gt_glir::layout::layout(&st.ty).align.max(1))
+            .map_err(|_| format!("static `@{}`: căn lề quá lớn", st.name))?;
+        let v = cx
+            .module
+            .add_global(lt, None, &format!("glir.s.{}", st.name));
+        v.set_initializer(&lt.const_zero());
+        v.set_constant(false);
+        v.set_linkage(Linkage::Private);
+        v.set_alignment(al);
+        if cx.globals.insert(st.name.clone(), v).is_some() {
+            return Err(format!("static `@{}` trùng tên global", st.name));
+        }
+    }
     for d in &g.decls {
         if !RUNTIME_DECLS.iter().any(|(n, _)| *n == d.name) {
             return Err(format!(
                 "`declare @{}` ngoài bảng runtime của bộ hạ",
+                d.name
+            ));
+        }
+        let sig_ok = match runtime_sig(&d.name) {
+            Some((p, r)) => p == d.params && r == d.ret,
+            None => false,
+        };
+        if !sig_ok {
+            return Err(format!(
+                "`declare @{}` sai chữ ký so với bảng runtime của bộ hạ",
                 d.name
             ));
         }
@@ -421,6 +474,8 @@ impl<'c> Cx<'c, '_> {
             slots.insert(s.clone(), p);
         }
         let mut phis: Vec<(PhiValue<'c>, &[(Opd, String)])> = Vec::new();
+        // khối LLVM CUỐI của mỗi khối GLIR (chia 128 bit tách khối giữa chừng): cạnh phi đến từ khối cuối
+        let mut ends: Vec<Option<BasicBlock<'c>>> = bbs.clone();
         for &i in &post {
             let b = &f.blocks[i];
             let bb = bbs[i].ok_or_else(|| "khối".to_string())?;
@@ -435,6 +490,7 @@ impl<'c> Cx<'c, '_> {
                     self.inst(inst, &mut vals, &slots)?;
                 }
             }
+            ends[i] = self.b.get_insert_block();
             match &b.term {
                 Term::Br(t) => {
                     llvm(
@@ -474,12 +530,110 @@ impl<'c> Cx<'c, '_> {
                 let Some(&pi) = idx.get(from.as_str()) else {
                     return Err(format!("phi: khối `{from}` không tồn tại"));
                 };
-                let Some(pb) = bbs[pi] else { continue };
+                let Some(pb) = ends[pi] else { continue };
                 let v = self.opd(o, &vals, &slots)?;
                 phi.add_incoming(&[(&v as &dyn BasicValue<'c>, pb)]);
             }
         }
         Ok(())
+    }
+
+    /// Chia/lấy dư 128 bit bằng dịch-trừ 128 vòng (cùng thuật toán `divrem128` của `gt-codegen-llvm`): `b ≠ 0`, không `MIN / -1` (GLIR đã chặn).
+    /// Có dấu: chia trên trị tuyệt đối, thương âm nếu hai dấu khác nhau, dư cùng dấu số bị chia.
+    fn divrem128(
+        &mut self,
+        want_rem: bool,
+        signed: bool,
+        a: IntValue<'c>,
+        b: IntValue<'c>,
+    ) -> R<IntValue<'c>> {
+        let t = a.get_type();
+        let i32t = self.ctx.i32_type();
+        let zero = t.const_zero();
+        let bd = &self.b;
+        let (ua, ub, a_neg, b_neg) = if signed {
+            let an = llvm(bd.build_int_compare(IntPredicate::SLT, a, zero, "d128.an"))?;
+            let bn = llvm(bd.build_int_compare(IntPredicate::SLT, b, zero, "d128.bn"))?;
+            let na = llvm(bd.build_int_neg(a, "d128.na"))?;
+            let nb = llvm(bd.build_int_neg(b, "d128.nb"))?;
+            let ua = llvm(bd.build_select(an, na, a, "d128.ua"))?.into_int_value();
+            let ub = llvm(bd.build_select(bn, nb, b, "d128.ub"))?.into_int_value();
+            (ua, ub, Some(an), Some(bn))
+        } else {
+            (a, b, None, None)
+        };
+        let pre = bd
+            .get_insert_block()
+            .ok_or_else(|| "divrem128: không có khối".to_string())?;
+        let f = pre
+            .get_parent()
+            .ok_or_else(|| "divrem128: khối không thuộc hàm".to_string())?;
+        let head = self.ctx.append_basic_block(f, "d128.head");
+        let body = self.ctx.append_basic_block(f, "d128.body");
+        let done = self.ctx.append_basic_block(f, "d128.done");
+        llvm(bd.build_unconditional_branch(head))?;
+        bd.position_at_end(head);
+        let n = llvm(bd.build_phi(i32t, "d128.n"))?;
+        let q = llvm(bd.build_phi(t, "d128.q"))?;
+        let r = llvm(bd.build_phi(t, "d128.r"))?;
+        let (nv, qv, rv) = (
+            n.as_basic_value().into_int_value(),
+            q.as_basic_value().into_int_value(),
+            r.as_basic_value().into_int_value(),
+        );
+        let more = llvm(bd.build_int_compare(
+            IntPredicate::ULT,
+            nv,
+            i32t.const_int(128, false),
+            "d128.more",
+        ))?;
+        llvm(bd.build_conditional_branch(more, body, done))?;
+        bd.position_at_end(body);
+        let sh32 = llvm(bd.build_int_sub(i32t.const_int(127, false), nv, "d128.sh32"))?;
+        let sh = llvm(bd.build_int_z_extend(sh32, t, "d128.sh"))?;
+        let one = t.const_int(1, false);
+        let bit = llvm(bd.build_and(
+            llvm(bd.build_right_shift(ua, sh, false, "d128.sr"))?,
+            one,
+            "d128.bit",
+        ))?;
+        let carry = llvm(bd.build_right_shift(rv, t.const_int(127, false), false, "d128.carry"))?;
+        let r1 = llvm(bd.build_or(
+            llvm(bd.build_left_shift(rv, one, "d128.rs"))?,
+            bit,
+            "d128.r1",
+        ))?;
+        let c_set = llvm(bd.build_int_compare(IntPredicate::NE, carry, zero, "d128.cs"))?;
+        let r_ge = llvm(bd.build_int_compare(IntPredicate::UGE, r1, ub, "d128.ge"))?;
+        let ge = llvm(bd.build_or(c_set, r_ge, "d128.sub"))?;
+        let r_sub = llvm(bd.build_int_sub(r1, ub, "d128.rsub"))?;
+        let r2 = llvm(bd.build_select(ge, r_sub, r1, "d128.r2"))?.into_int_value();
+        let ge_i = llvm(bd.build_int_z_extend(ge, t, "d128.gei"))?;
+        let q2 = llvm(bd.build_or(
+            llvm(bd.build_left_shift(qv, one, "d128.qs"))?,
+            ge_i,
+            "d128.q2",
+        ))?;
+        let n2 = llvm(bd.build_int_add(nv, i32t.const_int(1, false), "d128.n2"))?;
+        let body_end = bd
+            .get_insert_block()
+            .ok_or_else(|| "divrem128: mất khối".to_string())?;
+        llvm(bd.build_unconditional_branch(head))?;
+        n.add_incoming(&[(&i32t.const_zero(), pre), (&n2, body_end)]);
+        q.add_incoming(&[(&zero, pre), (&q2, body_end)]);
+        r.add_incoming(&[(&zero, pre), (&r2, body_end)]);
+        bd.position_at_end(done);
+        let mag = if want_rem { rv } else { qv };
+        if let (Some(an), Some(bn)) = (a_neg, b_neg) {
+            let neg_res = if want_rem {
+                an
+            } else {
+                llvm(bd.build_xor(an, bn, "d128.sx"))?
+            };
+            let nm = llvm(bd.build_int_neg(mag, "d128.nm"))?;
+            return Ok(llvm(bd.build_select(neg_res, nm, mag, "d128.res"))?.into_int_value());
+        }
+        Ok(mag)
     }
 
     fn target(
@@ -608,6 +762,17 @@ impl<'c> Cx<'c, '_> {
             Inst::Bin { d, op, ty, a, b: y } => {
                 self.ty(ty)?;
                 let (x, y) = (self.int(a, vals, slots)?, self.int(y, vals, slots)?);
+                if x.get_type().get_bit_width() == 128
+                    && matches!(op, BinOp::UDiv | BinOp::SDiv | BinOp::URem | BinOp::SRem)
+                {
+                    // 128 bit: chia dài inline như `gt-codegen-llvm` (không `__udivti3`/`__divti3` của compiler-rt ⇒ không thêm thành phần liên kết).
+                    // Tiền điều kiện của GLIR (chia 0, MIN/-1 là `Ub`) do GLIR chặn trước lệnh.
+                    let want_rem = matches!(op, BinOp::URem | BinOp::SRem);
+                    let signed = matches!(op, BinOp::SDiv | BinOp::SRem);
+                    let r = self.divrem128(want_rem, signed, x, y)?;
+                    vals.insert(d.to_string(), r.into());
+                    return Ok(());
+                }
                 let b = &self.b;
                 let r = match op {
                     BinOp::Add => b.build_int_add(x, y, d),
@@ -883,6 +1048,19 @@ impl<'c> Cx<'c, '_> {
             );
             llvm(self.b.build_call(f, &[], ""))?;
         }
+        // khởi tạo static MỘT lần, theo thứ tự của module, TRƯỚC main (như `emit_entry` của codegen)
+        for st in &self.g.statics {
+            let f = *self
+                .funcs
+                .get(&st.init)
+                .ok_or_else(|| format!("static `@{}`: thiếu hàm khởi tạo", st.name))?;
+            let gv = *self
+                .globals
+                .get(&st.name)
+                .ok_or_else(|| format!("static `@{}` chưa khai báo", st.name))?;
+            let v = basic(llvm(self.b.build_call(f, &[], "sinit"))?)?;
+            llvm(self.b.build_store(gv.as_pointer_value(), v))?;
+        }
         let r = llvm(self.b.build_call(main_fn, &[], "main"))?;
         if let Some(signed) = e.report {
             let i64t = ctx.i64_type();
@@ -993,16 +1171,18 @@ fn callee(i: &InstructionValue<'_>) -> Option<String> {
 
 /// GUARD-POST RIÊNG BACKEND GLIR→LLVM, chốt (d)-tương đương (ADR-P2-02 điều kiện (ii)): với MỖI hàm GLIR `f` (symbol `sym(f)`) và MỖI loại abort `k`,
 /// số lời gọi `gritrt_abort(k)` trong hàm LLVM ≥ số khối `Abort(k)` TỚI ĐƯỢC trong `f` (lỗi hạ làm mất một chốt ⇒ vi phạm); mọi `gritrt_abort` có đối số
-/// HẰNG; tập hàm LLVM có thân = tập hàm GLIR (+ `gt_entry`/`main` nếu có hàm vào). Độc lập với bộ hạ: chỉ đọc hai module. Rỗng = chấp nhận.
+/// HẰNG; tập hàm LLVM có thân = tập hàm GLIR (+ `gt_entry`/`main` khi người gọi khai `has_entry`). Độc lập với bộ hạ: chỉ đọc hai module. Rỗng = chấp nhận.
 #[must_use]
 pub fn check_abort_cover(
     g: &gt_glir::Module,
     m: &Module<'_>,
     sym: &dyn Fn(&str) -> String,
+    has_entry: bool,
 ) -> Vec<String> {
     let mut v = Vec::new();
     let mut want_defined: BTreeSet<String> = g.funcs.iter().map(|f| sym(&f.name)).collect();
-    if m.get_function("gt_entry").is_some() {
+    // V3-36c: kỳ vọng "có hàm vào" do NGƯỜI GỌI khai (từ `Opts.entry`), không suy từ chính module đang kiểm
+    if has_entry {
         want_defined.insert("gt_entry".into());
         want_defined.insert("main".into());
     }

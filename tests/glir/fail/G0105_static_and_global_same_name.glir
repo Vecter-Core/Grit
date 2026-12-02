@@ -1,0 +1,9 @@
+// expect: fail G0105
+// note: static và global chuỗi dùng chung không gian tên `@`
+glir 1
+global @A = 00
+static @A = i32 init @a.init
+fn @a.init() -> i32 {
+entry:
+  ret i32 i32 1
+}

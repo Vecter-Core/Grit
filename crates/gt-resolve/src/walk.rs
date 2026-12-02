@@ -28,6 +28,7 @@ pub(crate) struct Walker<'t> {
     owner: NodeId,
     locals: Vec<Vec<Local>>,
     next_local: u32,
+    implicit_result: bool,
     generics: Vec<Gen>,
     in_impl: bool,
     has_self: bool,
@@ -83,6 +84,7 @@ impl<'t> Walker<'t> {
             owner: item.id,
             locals: vec![Vec::new()],
             next_local: 0,
+            implicit_result: false,
             generics: Vec::new(),
             in_impl: false,
             has_self: false,
@@ -156,6 +158,14 @@ impl<'t> Walker<'t> {
         let site_of = |t: &Tables, d: DefId| (t.defs[d.index()].file, t.defs[d.index()].name_span);
         for container in self.scope_containers() {
             if let Some(entries) = self.t.tables[container.index()].get(n) {
+                // V3-19c: biến NGẦM `result` (người dùng không đổi tên được) không va chạm tên module-tệp ở gốc (`result.gt`)
+                if self.implicit_result
+                    && container == self.t.root
+                    && matches!(entries.first(), Some(crate::tables::Entry::Def(d))
+                        if self.t.defs[d.index()].kind == DefKind::Module)
+                {
+                    continue;
+                }
                 return match entries.first()? {
                     crate::tables::Entry::Def(d) => Some(site_of(self.t, *d)),
                     crate::tables::Entry::Use(i) => {
@@ -496,7 +506,9 @@ impl<'t> Walker<'t> {
             if c.kind == ContractKind::Post {
                 // `result` ngầm CHỈ trong ⊲ (OPEN_QUESTIONS Q18)
                 self.push_scope();
+                self.implicit_result = true;
                 self.introduce_named("result", c.span, c.id, "biến `result` của hậu điều kiện");
+                self.implicit_result = false;
                 self.expr(&c.expr);
                 self.pop_scope();
             } else {
@@ -696,16 +708,17 @@ impl<'t> Walker<'t> {
         match &l.kind {
             LoopKind::Infinite => {}
             LoopKind::While(c) => self.expr(c),
-            LoopKind::ForIn { var, iter } => {
-                self.expr(iter);
-                self.introduce(var, "biến vòng lặp");
-            }
+            LoopKind::ForIn { iter, .. } => self.expr(iter),
         }
+        // Q-V3-33-exit (Opus 2026-12-01): biến lặp của for-in KHÔNG nằm trong phạm vi `↓`/`⋈` của chính vòng đó (⇒ E0201)
         if let Some(v) = &l.variant {
             self.expr(v);
         }
         for i in &l.invariants {
             self.expr(i);
+        }
+        if let LoopKind::ForIn { var, .. } = &l.kind {
+            self.introduce(var, "biến vòng lặp");
         }
         self.block(&l.body);
         self.pop_scope();

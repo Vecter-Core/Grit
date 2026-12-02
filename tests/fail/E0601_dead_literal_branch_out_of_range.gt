@@ -1,0 +1,3 @@
+// expect: fail E0601
+// note: FB-V3-32 — nhánh chết theo literal `⎇ false` vẫn phải qua M7 (literal ngoài miền)
+ƒ main() → u8 ! ∅ { ⎇ false { 300u8 } ⇝ { 1u8 } }

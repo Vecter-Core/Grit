@@ -1,0 +1,18 @@
+// expect: fail E0702
+// note: V3-12d — ghi o.inn.x phải xoá nguyên tử vị từ is_zero(o)
+▢ Inn { x: u32 }
+⊐ Copy for Inn { }
+▢ Out { inn: Inn }
+⊐ Copy for Out { }
+ƒ is_zero(o: Out) → bool ! ∅ { o.inn.x == 0u32 }
+ƒ main() → u32 ! ∅ {
+  μ o: Out ≔ Out { inn: Inn { x: 0u32 } };
+  ⎇ is_zero(o) {
+    o.inn.x ← 1u32;
+    ⎇ ¬is_zero(o) {
+      μ y: u32 ≔ 1u32;
+      ⟳ true ↓ y { }
+    }
+  }
+  0u32
+}

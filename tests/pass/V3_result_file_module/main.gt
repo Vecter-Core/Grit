@@ -1,0 +1,1 @@
+ƒ id(x: u32) → u32 ! ∅ ⊲ result == x { x }

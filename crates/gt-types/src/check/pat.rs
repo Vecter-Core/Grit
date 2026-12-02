@@ -219,7 +219,17 @@ impl<'e, 'a> Checker<'e, 'a> {
                 Some(cp) => XPat::Range(i128::from(cp), i128::from(cp)),
                 None => XPat::Opaque,
             },
-            LitKind::Str(_) | LitKind::Float(_) => XPat::Opaque,
+            LitKind::Float(_) => {
+                // V3-21a: pattern literal số thực = so bằng `f64` ngầm ⇒ D4 cấm
+                self.err(
+                    "E0303",
+                    p.id,
+                    p.span,
+                    "pattern literal số thực là so bằng `f64` ngầm, bị cấm (D4): so sánh theo ngưỡng (`|a - b| < eps`) bằng `⎇`".to_string(),
+                );
+                XPat::Opaque
+            }
+            LitKind::Str(_) => XPat::Opaque,
         }
     }
 

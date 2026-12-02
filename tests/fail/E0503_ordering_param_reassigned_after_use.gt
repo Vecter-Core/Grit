@@ -1,0 +1,9 @@
+// expect: fail E0503
+// note: V3-17 — `o` là THAM SỐ (giá trị do người gọi truyền: Release) rồi bị gán lại `o ← Acquire` SAU `A.load(o)`: phép gán đó không phải định nghĩa duy nhất của `o`
+■ A: Atomic<u32> ≔ Atomic::new(0u32);
+ƒ f(μo: AtomicOrdering) → u32 ! ∅ {
+  v ≔ A.load(o);
+  o ← AtomicOrdering::Acquire;
+  v
+}
+ƒ main() → u32 ! ∅ { f(AtomicOrdering::Release) }

@@ -352,6 +352,50 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: không (trả `None` cho `i64::MIN`)
 - `ƒ pow_u64(base_: u64, exp_: u32) → Option<u64> ! ∅`
   - hiệu ứng: `∅`; abort: không (trả `None` khi tràn)
+- `ƒ bn_zero(a: &![u32; 40]) ! ∅` — Số lớn không dấu cố định 40 limb u32 (little-endian) = 1280 bit, trên mảng `[u32; 40]`. Đủ cho thuật toán Dragon4 của f64: mô phỏng số nguyên Python trên MỌI số mũ (mantissa 0, 1, 2^52−1, ngẫu nhiên) cho tối đa 1082 bit kể cả nhân 10 mỗi vòng. Mọi phép TOÀN PHẦN: bit tràn quá 1280 bị bỏ (không xảy ra với đầu vào của `fmt_f64`; không là abort). Vòng lặp luôn có `↓` và hàm nhỏ (zone ≤ 24 biến).
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ bn_from_u64(a: &![u32; 40], v: u64) ! ∅`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ bn_mul_small(a: &![u32; 40], m: u32) ! ∅` — a ← a · m
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ bn_add(a: &![u32; 40], b: &[u32; 40]) ! ∅` — a ← a + b
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ bn_sub(a: &![u32; 40], b: &[u32; 40]) ! ∅` — a ← a − b (đòi a ≥ b; nếu không, kết quả là a − b mod 2^1280)
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ bn_add_into(t: &![u32; 40], a: &[u32; 40], b: &[u32; 40]) ! ∅` — t ← a + b
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ bn_cmp(a: &[u32; 40], b: &[u32; 40]) → Ordering ! ∅` — so sánh a với b
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ bn_mul_pow2(a: &![u32; 40], n: usize) ! ∅` — a ← a · 2^n
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ bn_mul_pow10(a: &![u32; 40], n: usize) ! ∅` — a ← a · 10^n
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ dr_lt(c: Ordering, incl: bool) → bool ! ∅` — 1 nếu `c < rounding` (rounding = Greater khi khoảng đóng `incl`, Equal khi mở)
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ dr_est(x: u64, e: i64) → i64 ! ∅` — ước lượng (thiếu hoặc đúng, không quá 1) k = ⌈log10(x · 2^e)⌉ bằng `(bitlen(x − 1) + e) · log10(2)` làm tròn xuống
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ dr_digit(mant: &![u32; 40], scale: &[u32; 40]) → u8 ! ∅` — chữ số kế tiếp: d = ⌊mant / scale⌋ (0..9), mant ← mant mod scale. Đòi mant < 10·scale.
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ dr_round_up(ds: &![u8; 24], cnt: usize) → bool ! ∅` — làm tròn lên số thập phân `ds[0..cnt]`; true nếu thêm một chữ số (toàn 9 ⇒ "100…0" dài cnt + 1)
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ dr_times10(a: &![u32; 40], b: &![u32; 40], c: &![u32; 40]) ! ∅` — nhân cả ba số lớn với 10
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ dr_setup(mant: &![u32; 40], minus: &![u32; 40], plus: &![u32; 40], scale: &![u32; 40], tmp: &![u32; 40], m0: u64, mi: u64, pl: u64, e: i64, incl: bool) → i64 ! ∅` — khởi tạo mant/minus/plus/scale theo Rust: mant·2^e, rồi chia cho 10^k; trả k (sau khi sửa ước lượng) — `v = 0.d1d2… · 10^k`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ dr_loop(ds: &![u8; 24], mant: &![u32; 40], minus: &![u32; 40], plus: &![u32; 40], scale: &![u32; 40], tmp: &![u32; 40], incl: bool) → (usize, bool) ! ∅` — vòng sinh chữ số của Dragon4 trên trạng thái đã `dr_setup`; chữ số ASCII vào `ds`; trả (số chữ số, true nếu làm tròn lên thêm một chữ số ⇒ k + 1)
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ dr_shortest(ds: &![u8; 24], m0: u64, mi: u64, pl: u64, e: i64, incl: bool) → (usize, i64) ! ∅` — chữ số ngắn nhất của m0·2^e với khoảng [v − mi·2^e, v + pl·2^e] (đóng nếu `incl`): chữ số ASCII vào `ds`; trả (số chữ số, k) với v ≈ 0.d1d2… · 10^k. Đòi m0 > 0.
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ f64_put(buf_: &![u8; 32], p: usize, ds: &[u8; 24], a: usize, b: usize) → usize ! ∅` — chép `ds[a..b]` vào `buf_` từ vị trí `p`; trả vị trí mới
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ f64_fill(buf_: &![u8; 32], p: usize, c: u8, cnt: usize) → usize ! ∅` — `c` lặp `cnt` lần
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ f64_put_exp(buf_: &![u8; 32], p: usize, ex: i64) → usize ! ∅` — số mũ thập phân của dạng khoa học: dấu `-` nếu âm, rồi các chữ số
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ f64_layout(buf_: &![u8; 32], p0: usize, ds: &[u8; 24], n: usize, k: i64) → usize ! ∅` — bố cục của `{:?}`: k > 16 hoặc k < −3 (|x| ≥ 1e16 hoặc < 1e-4) ⇒ dạng khoa học `d.ddde±x`, ngược lại thập phân với ít nhất một chữ số sau dấu chấm
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ fmt_f64(buf_: &![u8; 32], x: f64) → usize ! ∅` — `x` dạng chữ như `format!("{:?}", x)` của Rust (`NaN`, `inf`, `-inf`, `0.0`, `-0.0`, `1e16`, `0.1`, `1.5e-7`, …) trong `buf_[0..len]`; trả `len` (≤ 24)
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ hash_bytes(b: &[u8]) → u64 ! ∅` — băm đa thức cuộn trên byte (không có xor u64 ở Phase 1) + trộn cuối
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 
@@ -478,6 +522,8 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `{io}`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ write_byte(&self, b: u8) ! {io}`
   - hiệu ứng: `{io}`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ write_f64(&self, x: f64) ! {io}` — `f64` dạng ngắn nhất đúng như `format!("{:?}")` của Rust (xem `fmt_f64`)
+  - hiệu ứng: `{io}`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 
 ### `⊐ <'a> Vec<'a, u8>`
 
@@ -487,6 +533,8 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `{mem}`; abort: như `Vec::push`
 - `ƒ push_i64(&!self, n: i64) ! {mem}`
   - hiệu ứng: `{mem}`; abort: như `Vec::push`
+- `ƒ push_f64(&!self, x: f64) ! {mem}`
+  - hiệu ứng: `{mem}`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ flush_to(&!self, o: &Cap<Out>) ! {io}` — BỘ GHI ĐỆM opt-in (Kiểm kê GĐ1 2026-11-30, ROADMAP 1.2; stdout của gt-rt VẪN không đệm theo Q75): gom byte bằng `push_*` rồi ghi MỘT lần. Ghi ra stdout rồi làm rỗng bộ đệm (giữ dung lượng). Lỗi ghi ⇒ abort `io_error` như `write_bytes`; byte chưa `flush_to` KHÔNG tự ghi khi kết thúc.
   - hiệu ứng: `{io}`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 

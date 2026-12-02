@@ -1,0 +1,9 @@
+// expect: fail G0111
+// note: hàm khởi tạo là `declare` (runtime), không phải `fn` có thân
+glir 1
+declare @gritrt_arena_new() -> i32
+static @A = i32 init @gritrt_arena_new
+fn @f() -> void {
+entry:
+  ret void
+}

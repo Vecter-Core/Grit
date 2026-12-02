@@ -54,6 +54,18 @@ fn int_edges(t: &Ty) -> Vec<i128> {
         100,
         -100,
     ];
+    if w == 128 {
+        // vượt 64 bit: biên chia dài 128 bit (số chia/bị chia nằm ở nửa cao, bit 63/64, âm lớn)
+        v.extend([
+            1i128 << 64,
+            (1i128 << 64) - 1,
+            -(1i128 << 64),
+            (1i128 << 64) + 1,
+            1i128 << 100,
+            0x1234_5678_9abc_def0_1357_9bdf_0246_8aceu128 as i128,
+            -0x0fed_cba9_8765_4321_0123_4567_89ab_cdefi128,
+        ]);
+    }
     if w >= 32 {
         v.extend([65_537, -1_000_003, 0x7fff_0000]);
     }
@@ -214,6 +226,7 @@ fn module(op: &Op) -> Option<(Module, usize)> {
     };
     let single = Module {
         globals: vec![],
+        statics: vec![],
         decls: vec![],
         funcs: vec![f.clone()],
     };
@@ -359,6 +372,7 @@ fn module(op: &Op) -> Option<(Module, usize)> {
     Some((
         Module {
             globals: vec![],
+            statics: vec![],
             decls: vec![],
             funcs: vec![f, main],
         },
@@ -408,6 +422,11 @@ fn ops() -> Vec<Op> {
     for o in [
         B::Add,
         B::Sub,
+        B::Mul,
+        B::UDiv,
+        B::SDiv,
+        B::URem,
+        B::SRem,
         B::And,
         B::Or,
         B::Xor,

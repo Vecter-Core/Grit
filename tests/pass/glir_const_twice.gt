@@ -1,0 +1,5 @@
+// expect: pass
+// note: ADR-P2-02 Q8 bước S2a: `□` dùng hai lần ⇒ GLIR `call` tới hàm của thân const mỗi lần dùng (như codegen); exe trực tiếp ≡ exe qua GLIR ≡ thông dịch GLIR
+□ N: u32 ≔ 10u32;
+□ M: u32 ≔ N + 5u32;
+ƒ main() → u32 ! ∅ { N + M + N }

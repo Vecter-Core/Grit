@@ -1,0 +1,11 @@
+// expect: fail E0308
+// note: V3-07/FB-V3-07: `&!&Box` — gọi phương thức `&!self` qua lớp `&` bất biến (D5)
+▢ Box { ◈ x: u32 }
+⊐ Box { ƒ set(&!self, v: u32) ! ∅ { self.x ← v; } }
+■ G: Box ≔ Box { x: 1u32 };
+ƒ main() → u32 ! ∅ {
+  μ r: &Box ≔ &G;
+  rr: &!&Box ≔ &!r;
+  rr.set(3u32);
+  G.x
+}

@@ -1,0 +1,11 @@
+// expect: fail E0313
+// note: V3-08/FB-V3-08: `⊐ AtomicInt for &u32` làm `Atomic<&u32>: Send` ⇒ tham chiếu cục bộ vào `spawn`
+⊐<'a> AtomicInt for &'a u32 {}
+ƒ worker(a: Atomic<&u32>) ! ∅ { }
+ƒ main() → u32 ! ∅ {
+  {
+    local: u32 ≔ 999u32;
+    spawn(worker, Atomic::new(&local));
+  };
+  0u32
+}

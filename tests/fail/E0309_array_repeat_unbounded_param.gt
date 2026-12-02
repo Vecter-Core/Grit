@@ -1,0 +1,4 @@
+// expect: fail E0309
+// note: V3-03/FB-V3-03: `[t; 2]` với T không ràng buộc Copy
+ƒ dup2<T>(t: T) → [T; 2] ! ∅ { [t; 2] }
+ƒ main() → u32 ! ∅ { 0u32 }

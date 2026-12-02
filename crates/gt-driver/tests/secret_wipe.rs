@@ -319,3 +319,484 @@ fn owned_into_inner_and_spawn_wipe_their_heap_copies() {
         }
     }
 }
+
+/// V3-14c (QĐ-1 2026-12-02): Secret MOVE vào lời gọi PHÂN KỲ (`target: None`) — thông dịch MIR phải xoá chỗ nguồn sau khi đọc đối số, trước khi chuyển
+/// điều khiển (như LLVM; số lần xoá hai đường bằng nhau). Tính tay: `sink`: `_used ≔ k` move (1) + `_used` hết phạm vi (1); `main`: `key` move vào lời gọi (1) = 3.
+#[test]
+fn secret_moved_into_a_divergent_call_is_wiped_in_the_interpreter_v3_14c() {
+    let src = "ƒ sink(k: Secret<u32>) → ! ! {div} {\n  { _used ≔ k; };\n  core::abort(\"stop\")\n}\nƒ main() → u32 ! {div} {\n  key ≔ Secret::new(12345u32);\n  sink(key)\n}\n";
+    let mut res = check(&inputs(src), &Options::default()).expect("đầu vào hợp lệ");
+    assert!(res.verdict.allows_output(), "{:?}", res.report.diagnostics);
+    let art = res.take_gated().expect("cổng mở");
+    let (r, stats) = gt_driver::runner::run_main_stats(art, 10_000_000);
+    assert!(matches!(r.end, RunEnd::Aborted(_)), "{:?}", r.end);
+    assert_eq!(
+        stats.secret_wipes, 3,
+        "số lần xoá (key phải bị xoá khi move vào lời gọi phân kỳ)"
+    );
+}
+
+/// V3-14a/c tổng quát hoá (QĐ-1 2026-12-02, việc 2): ORACLE CẤU TRÚC trên IR LLVM của MIR→LLVM. Mọi `alloca` kiểu có thể chứa `Secret` mà nhận `store`
+/// (trực tiếp hoặc qua `getelementptr`) phải được đưa cho `gritrt_secret_wipe` trên MỌI đường tới `ret`; và chỗ đã nạp làm đối số của lời gọi
+/// PHÂN KỲ (khối kế là bẫy `unreachable` loại 5) phải sạch TRƯỚC lời gọi. Là TEST (không phải luật Guard).
+/// Nhận diện kiểu từ văn bản IR: chương trình thử chỉ dùng `Secret<u64>` (`{ i64 }`) và `Option<Secret<u64>>` (`{ i64, [1 x i64] }`); KHÔNG dùng `Option<u64>`,
+/// struct một trường `u64` hay kiểu khác trùng dạng IR (bảo vệ khỏi dương tính giả).
+#[cfg(feature = "llvm")]
+mod ir_oracle {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    fn is_secret_ty(t: &str) -> bool {
+        t.contains("{ i64 }") || t == "{ i64, [1 x i64] }"
+    }
+
+    type Cond = (String, Vec<(String, String)>, String);
+
+    #[derive(Default)]
+    struct Block {
+        insts: Vec<String>,
+        /// tất cả nhãn đích (theo thứ tự xuất hiện)
+        succ: Vec<String>,
+        /// rẽ nhánh theo cờ: (tên giá trị điều kiện, [(giá trị i1 "true"/"false", nhãn)], nhãn mặc định/else)
+        cond: Option<Cond>,
+        is_ret: bool,
+    }
+
+    fn ptr_operand(line: &str) -> Option<String> {
+        let i = line.rfind(", ptr %")? + ", ptr %".len();
+        let rest = &line[i..];
+        let end = rest.find([',', ' ', ')']).unwrap_or(rest.len());
+        Some(rest[..end].to_string())
+    }
+
+    fn first_ptr(line: &str, key: &str) -> Option<String> {
+        let i = line.find(key)? + key.len();
+        let rest = &line[i..];
+        let end = rest.find([',', ' ', ')', ']']).unwrap_or(rest.len());
+        Some(rest[..end].to_string())
+    }
+
+    /// Trạng thái ở đầu khối: tập alloca Secret "bẩn" (đã `store`, chưa xoá) + giá trị ĐÃ BIẾT của cờ drop (alloca `i1` gán hằng) — cờ giúp loại
+    /// đường KHÔNG KHẢ THI (xoá có điều kiện theo cờ drop là mẫu hợp lệ của elaborate: move ⇒ cờ = false ⇒ chỗ đã được `Wipe` sau move).
+    #[derive(Clone, Default, PartialEq)]
+    struct St {
+        dirty: BTreeSet<String>,
+        flags: BTreeMap<String, String>,
+    }
+
+    /// Vi phạm của MỘT hàm IR (văn bản từ `define` tới `}`), dạng "mô tả".
+    fn check_fn(text: &str) -> (usize, Vec<String>) {
+        let name = text.lines().next().unwrap_or("").to_string();
+        let mut allocas: BTreeMap<String, String> = BTreeMap::new();
+        let mut root: BTreeMap<String, String> = BTreeMap::new();
+        let mut loaded_from: BTreeMap<String, String> = BTreeMap::new();
+        // ptr -> ô theo dõi giá trị hằng: alloca `x` hoặc trường `x#K` (getelementptr i32 0, i32 K) — cờ drop `i1` và thẻ enum
+        let mut slot: BTreeMap<String, String> = BTreeMap::new();
+        let mut loaded_slot: BTreeMap<String, String> = BTreeMap::new();
+        let mut blocks: BTreeMap<String, Block> = BTreeMap::new();
+        let mut order: Vec<String> = Vec::new();
+        let mut cur = String::new();
+        let mut switch_cond: Option<(String, String)> = None;
+        let mut cases: Vec<(String, String)> = Vec::new();
+        for l in text.lines().skip(1) {
+            if l == "}" {
+                break;
+            }
+            if !l.starts_with(' ') && l.contains(':') && !l.starts_with(';') {
+                cur = l.split(':').next().unwrap_or("").to_string();
+                order.push(cur.clone());
+                blocks.entry(cur.clone()).or_default();
+                continue;
+            }
+            let t = l.trim();
+            if t.is_empty() || t.starts_with(';') {
+                continue;
+            }
+            let b = blocks.entry(cur.clone()).or_default();
+            if let Some((c, d)) = switch_cond.clone() {
+                // thân `switch` nhiều dòng: `i1 false, label %x` … `]`
+                if t.starts_with(']') {
+                    b.cond = Some((c, std::mem::take(&mut cases), d));
+                    switch_cond = None;
+                } else if let (Some(lab), Some(val)) =
+                    (first_ptr(t, "label %"), t.split(',').next())
+                {
+                    b.succ.push(lab.clone());
+                    cases.push((val.rsplit(' ').next().unwrap_or("").to_string(), lab));
+                }
+                continue;
+            }
+            if let Some((d, rhs)) = t.split_once(" = ") {
+                let d = d.trim_start_matches('%').to_string();
+                if let Some(a) = rhs.strip_prefix("alloca ") {
+                    let ty = a.split(", align").next().unwrap_or(a).to_string();
+                    allocas.insert(d.clone(), ty);
+                    slot.insert(d.clone(), d.clone());
+                    root.insert(d.clone(), d);
+                } else if rhs.starts_with("getelementptr") {
+                    if let Some(base) = first_ptr(rhs, ", ptr %") {
+                        let r = root.get(&base).cloned().unwrap_or(base.clone());
+                        // trường cấp 1 của alloca: `, i32 0, i32 K`
+                        if base == r
+                            && let Some(k) = rhs.rsplit_once(", i32 0, i32 ").map(|x| x.1)
+                            && k.chars().all(|c| c.is_ascii_digit())
+                        {
+                            slot.insert(d.clone(), format!("{r}#{k}"));
+                        }
+                        root.insert(d, r);
+                    }
+                } else if rhs.starts_with("load ")
+                    && let Some(p) = ptr_operand(rhs)
+                {
+                    if let Some(sl) = slot.get(&p) {
+                        loaded_slot.insert(d.clone(), sl.clone());
+                    }
+                    loaded_from.insert(d, root.get(&p).cloned().unwrap_or(p));
+                }
+            }
+            if t.starts_with("switch ") {
+                // `switch i1 %ld, label %default [`
+                let cond = first_ptr(t, "switch i1 %")
+                    .or_else(|| first_ptr(t, "switch i64 %"))
+                    .unwrap_or_default();
+                let def = first_ptr(t, "label %").unwrap_or_default();
+                b.succ.push(def.clone());
+                if t.ends_with('[') {
+                    switch_cond = Some((cond, def));
+                }
+            } else if t.starts_with("br i1 ") {
+                // `br i1 %c, label %a, label %b`
+                let cond = first_ptr(t, "br i1 %").unwrap_or_default();
+                let mut labs = t
+                    .split("label %")
+                    .skip(1)
+                    .map(|x| x.split([',', ' ']).next().unwrap_or("").to_string());
+                let (ta, fb) = (
+                    labs.next().unwrap_or_default(),
+                    labs.next().unwrap_or_default(),
+                );
+                b.succ.push(ta.clone());
+                b.succ.push(fb.clone());
+                b.cond = Some((cond, vec![("true".to_string(), ta)], fb));
+            } else if t.starts_with("br ")
+                && let Some(x) = first_ptr(t, "label %")
+            {
+                b.succ.push(x);
+            }
+            if t.starts_with("ret ") || t == "ret void" {
+                b.is_ret = true;
+            }
+            b.insts.push(t.to_string());
+        }
+        let secret: BTreeSet<&String> = allocas
+            .iter()
+            .filter(|(_, t)| is_secret_ty(t))
+            .map(|(k, _)| k)
+            .collect();
+        let trap5 = |n: &str| {
+            blocks.get(n).is_some_and(|b| {
+                b.insts
+                    .first()
+                    .is_some_and(|i| i.contains("@gritrt_abort(i32 5)"))
+            })
+        };
+        // nhạy đường theo cờ: mỗi (khối, giá trị cờ đã biết) có tập bẩn riêng (hội trên các đường cùng cờ) — không trộn cờ khác nhau
+        type Key = (String, Vec<(String, String)>);
+        let key = |n: &str, st: &St| -> Key {
+            (
+                n.to_string(),
+                st.flags
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
+            )
+        };
+        let mut input: BTreeMap<Key, BTreeSet<String>> = BTreeMap::new();
+        let first = order.first().cloned().unwrap_or_default();
+        input.insert(key(&first, &St::default()), BTreeSet::new());
+        let mut work: Vec<Key> = vec![key(&first, &St::default())];
+        let mut viol: Vec<String> = Vec::new();
+        let mut stores_seen: BTreeSet<String> = BTreeSet::new();
+        let mut guard = 0;
+        while let Some(k) = work.pop() {
+            guard += 1;
+            assert!(guard < 200_000, "dataflow không hội tụ: {name}");
+            let n = k.0.clone();
+            let mut st = St {
+                dirty: input.get(&k).cloned().unwrap_or_default(),
+                flags: k.1.iter().cloned().collect(),
+            };
+            let b = &blocks[&n];
+            let divergent = b.succ.len() == 1 && trap5(&b.succ[0]);
+            // giá trị hằng ĐÃ BIẾT của các SSA trong khối (nạp từ ô theo dõi có giá trị biết trước) — để theo dõi sao chép thẻ/cờ qua ô trung gian
+            let mut ssa_val: BTreeMap<String, String> = BTreeMap::new();
+            for i in &b.insts {
+                if let Some((d, rhs)) = i.split_once(" = ")
+                    && rhs.starts_with("load ")
+                    && let Some(sl) = loaded_slot.get(d.trim_start_matches('%'))
+                    && let Some(v) = st.flags.get(sl)
+                {
+                    ssa_val.insert(d.trim_start_matches('%').to_string(), v.clone());
+                }
+                if i.starts_with("store ") {
+                    if let Some(p) = ptr_operand(i) {
+                        let r = root.get(&p).cloned().unwrap_or(p.clone());
+                        let sl = slot.get(&p).cloned();
+                        // giá trị hằng nguyên/i1 ghi vào ô theo dõi (cờ drop, thẻ enum)
+                        if let Some(sl) = &sl {
+                            let v = i
+                                .split_once(' ')
+                                .and_then(|(_, rest)| rest.split_once(' '))
+                                .and_then(|(_, rest)| rest.split(',').next())
+                                .map(str::trim)
+                                .unwrap_or("");
+                            let known = v
+                                .strip_prefix('%')
+                                .and_then(|x| ssa_val.get(x))
+                                .map(String::as_str)
+                                .or(Some(v).filter(|v| {
+                                    *v == "true" || *v == "false" || v.parse::<i64>().is_ok()
+                                }));
+                            if let Some(kv) = known {
+                                st.flags.insert(sl.clone(), kv.to_string());
+                            } else {
+                                st.flags.remove(sl);
+                            }
+                        }
+                        // ghi THẺ của `Option<Secret>` (trường 0) không đặt dữ liệu Secret
+                        let is_tag = sl.as_ref().is_some_and(|x| x.ends_with("#0"))
+                            && allocas.get(&r).is_some_and(|t| t == "{ i64, [1 x i64] }");
+                        if secret.contains(&r) && !is_tag {
+                            st.dirty.insert(r.clone());
+                            stores_seen.insert(r);
+                        }
+                    }
+                } else if i.contains("@gritrt_secret_wipe(") {
+                    if let Some(p) = first_ptr(i, "@gritrt_secret_wipe(ptr %") {
+                        let r = root.get(&p).cloned().unwrap_or(p);
+                        st.dirty.remove(&r);
+                    }
+                } else if divergent && (i.contains("= call ") || i.starts_with("call ")) {
+                    // đối số nạp từ chỗ Secret còn bẩn ⇒ bản sao trên khung người gọi tồn tại vĩnh viễn (V3-14c)
+                    for (v, from) in &loaded_from {
+                        if i.contains(&format!("%{v}")) && st.dirty.contains(from) {
+                            viol.push(format!(
+                                "{name}: lời gọi PHÂN KỲ nhận bản nạp của `%{from}` chưa được xoá ({i})"
+                            ));
+                        }
+                    }
+                }
+            }
+            if b.is_ret {
+                for d in &st.dirty {
+                    viol.push(format!(
+                        "{name}: `%{d}` có `store` nhưng chưa xoá trên đường tới `ret` (khối `{n}`)"
+                    ));
+                }
+            }
+            // đích khả thi: rẽ nhánh theo cờ đã biết chỉ đi một đường
+            let known = b.cond.as_ref().and_then(|(c, cs, d)| {
+                let sl = loaded_slot.get(c)?;
+                let v = st.flags.get(sl)?;
+                Some(
+                    cs.iter()
+                        .find(|(val, _)| val == v)
+                        .map_or_else(|| d.clone(), |(_, l)| l.clone()),
+                )
+            });
+            let targets: Vec<String> = match known {
+                Some(ref t) => vec![t.clone()],
+                None => b.succ.clone(),
+            };
+            // rẽ nhánh theo THẺ của `Option<Secret>` chưa biết: đường MẶC ĐỊNH (thẻ ≠ biến thể có dữ liệu) không còn dữ liệu Secret ở chỗ đó
+            let none_of: Option<(String, String)> = b.cond.as_ref().and_then(|(c, cs, d)| {
+                let sl = loaded_slot.get(c)?;
+                let x = sl.strip_suffix("#0")?;
+                allocas
+                    .get(x)
+                    .filter(|t| *t == "{ i64, [1 x i64] }")
+                    .map(|_| (x.to_string(), d.clone()))
+                    .filter(|_| cs.iter().all(|(_, l)| l != d))
+            });
+            for s in &targets {
+                let nk = key(s, &st);
+                let fresh = !input.contains_key(&nk);
+                let e = input.entry(nk.clone()).or_default();
+                let before = e.len();
+                let mut edge_dirty = st.dirty.clone();
+                if known.is_none()
+                    && let Some((x, d)) = &none_of
+                    && s == d
+                {
+                    edge_dirty.remove(x);
+                }
+                e.extend(edge_dirty);
+                if fresh || e.len() != before {
+                    work.push(nk);
+                }
+            }
+        }
+        viol.sort();
+        viol.dedup();
+        (stores_seen.len(), viol)
+    }
+
+    /// (số alloca Secret có `store` đã xét, vi phạm) cho toàn IR
+    pub fn check_ir(ir: &str) -> (usize, Vec<String>) {
+        let mut n = 0;
+        let mut v = Vec::new();
+        let mut rest = ir;
+        while let Some(i) = rest.find("\ndefine ") {
+            rest = &rest[i + 1..];
+            let end = rest.find("\n}\n").map_or(rest.len(), |e| e + 3);
+            let (k, vi) = check_fn(&rest[..end]);
+            n += k;
+            v.extend(vi);
+            rest = &rest[end..];
+        }
+        (n, v)
+    }
+}
+
+/// Tự kiểm oracle trên IR tổng hợp: thiếu xoá ở MỘT đường, ô tạm `opt.tmp` không xoá (V3-14a), lời gọi phân kỳ (V3-14c) ⇒ phải bị bắt; bản đúng ⇒ sạch.
+#[cfg(feature = "llvm")]
+#[test]
+fn ir_oracle_catches_unwiped_secret_slots_on_synthetic_ir() {
+    let good = "\ndefine i32 @f() {\nalloca:\n  %l1 = alloca { i64 }, align 8\n  br label %bb0\n\nbb0:\n  store { i64 } { i64 1 }, ptr %l1, align 4\n  call void @gritrt_secret_wipe(ptr %l1, i64 8), !gt.obl !2\n  ret i32 0\n}\n";
+    assert_eq!(ir_oracle::check_ir(good), (1, vec![]));
+    // V3-14a: ô tạm Option<Secret> có store, không xoá
+    let tmp = "\ndefine i32 @f() {\nalloca:\n  %opt.tmp = alloca { i64, [1 x i64] }, align 8\n  br label %bb0\n\nbb0:\n  store { i64, [1 x i64] } zeroinitializer, ptr %opt.tmp, align 8\n  ret i32 0\n}\n";
+    assert_eq!(
+        ir_oracle::check_ir(tmp).1.len(),
+        1,
+        "{:?}",
+        ir_oracle::check_ir(tmp)
+    );
+    // chỉ xoá trên MỘT nhánh
+    let one = "\ndefine i32 @f(i1 %c) {\nalloca:\n  %l1 = alloca { i64 }, align 8\n  br label %bb0\n\nbb0:\n  store { i64 } { i64 1 }, ptr %l1, align 4\n  br i1 %c, label %bb1, label %bb2\n\nbb1:\n  call void @gritrt_secret_wipe(ptr %l1, i64 8)\n  br label %bb3\n\nbb2:\n  br label %bb3\n\nbb3:\n  ret i32 0\n}\n";
+    assert_eq!(
+        ir_oracle::check_ir(one).1.len(),
+        1,
+        "{:?}",
+        ir_oracle::check_ir(one)
+    );
+    // V3-14c: bản nạp của %l1 làm đối số lời gọi phân kỳ, chưa xoá
+    let div = "\ndefine i32 @main() {\nalloca:\n  %l1 = alloca { i64 }, align 8\n  br label %bb0\n\nbb0:\n  store { i64 } { i64 1 }, ptr %l1, align 4\n  %ld = load { i64 }, ptr %l1, align 4\n  %call = call {} @sink({ i64 } %ld)\n  br label %trap.0\n\ntrap.0:\n  call void @gritrt_abort(i32 5) #0\n  unreachable\n}\n";
+    let (_, v) = ir_oracle::check_ir(div);
+    assert_eq!(v.len(), 1, "{v:?}");
+    let div_ok = div.replace(
+        "  %call = call {} @sink",
+        "  call void @gritrt_secret_wipe(ptr %l1, i64 8)\n  %call = call {} @sink",
+    );
+    assert_eq!(ir_oracle::check_ir(&div_ok).1, Vec::<String>::new());
+}
+
+/// Chạy oracle IR trên MỌI chương trình sinh (`program(seed)`) và một bộ viết tay phủ: move vào hàm, trả về, `Option::unwrap`, `declassify` có điều kiện,
+/// drop khi gán đè, move vào lời gọi phân kỳ. Đòi: 0 vi phạm VÀ số alloca Secret có `store` đã xét ≥ ngưỡng (không rỗng-vô-nghĩa).
+#[cfg(feature = "llvm")]
+#[test]
+fn every_secret_alloca_with_a_store_is_wiped_on_every_path_in_mir_to_llvm_ir() {
+    use std::process::Command;
+    let dir = std::env::temp_dir().join(format!("gt-secret-ir-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tạo thư mục");
+    let ir_of = |tag: &str, src: &str| -> String {
+        let f = dir.join(format!("{tag}.gt"));
+        let ir = dir.join(format!("{tag}.ll"));
+        std::fs::write(&f, src).expect("ghi");
+        let o = Command::new(env!("CARGO_BIN_EXE_gritc"))
+            .env("GRITC_DUMP_IR", &ir)
+            .args(["build", "--backend=llvm", "--profile=dev"])
+            .arg(&f)
+            .arg("-o")
+            .arg(dir.join(format!("{tag}.exe")))
+            .output()
+            .expect("chạy gritc");
+        assert!(
+            o.status.success(),
+            "{tag}: build lỗi\n{}{}\n{src}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        );
+        let t = std::fs::read_to_string(&ir).expect("đọc IR");
+        let _ = std::fs::remove_file(dir.join(format!("{tag}.exe")));
+        t
+    };
+    let hand: [(&str, &str); 13] = [
+        (
+            "keep",
+            "ƒ keep(k: Secret<u64>) → Secret<u64> ! ∅ { k }\nƒ main() → u64 ! ∅ {\n  s ≔ keep(Secret::new(1u64));\n  s.declassify()\n}\n",
+        ),
+        (
+            "eat",
+            "ƒ eat(x: Secret<u64>) ! ∅ { }\nƒ main() → u64 ! ∅ {\n  eat(Secret::new(5u64));\n  0u64\n}\n",
+        ),
+        (
+            "unwrap",
+            "ƒ main() → u32 ! ∅ {\n  o: Option<Secret<u64>> ≔ Some(Secret::new(987654321u64));\n  ⎇ o.is_some() {\n    _s ≔ o.unwrap();\n    1u32\n  } ⇝ { 0u32 }\n}\n",
+        ),
+        (
+            "overwrite",
+            "ƒ main() → u64 ! ∅ {\n  μs ≔ Secret::new(5u64);\n  s ← Secret::new(7u64);\n  s.declassify()\n}\n",
+        ),
+        (
+            "cond",
+            "ƒ opq(x: bool) → bool ! ∅ { x }\nƒ main() → u64 ! ∅ {\n  s ≔ Secret::new(5u64);\n  μacc ≔ 0u64;\n  ⎇ opq(true) { acc ← acc +% s.declassify(); } ⇝ { }\n  acc\n}\n",
+        ),
+        (
+            "tuple",
+            "ƒ main() → u64 ! ∅ {\n  t ≔ (Secret::new(3u64), 4u64);\n  t.0.declassify() +% t.1\n}\n",
+        ),
+        (
+            "opt_none",
+            "ƒ main() → u32 ! ∅ {\n  o: Option<Secret<u64>> ≔ None;\n  ⎇ o.is_some() { 1u32 } ⇝ { 0u32 }\n}\n",
+        ),
+        (
+            "strukt",
+            "▢ Box2 { s: Secret<u64>, n: u64 }\nƒ take(b: Box2) → u64 ! ∅ { b.s.declassify() +% b.n }\nƒ main() → u64 ! ∅ {\n  take(Box2 { s: Secret::new(9u64), n: 1u64 })\n}\n",
+        ),
+        (
+            "generic",
+            "ƒ eat<T>(x: T) ! ∅ { }\nƒ main() → u32 ! ∅ {\n  eat(Secret::new(5u64));\n  eat(Some(Secret::new(6u64)));\n  0u32\n}\n",
+        ),
+        (
+            "match_opt",
+            "ƒ main() → u64 ! ∅ {\n  o: Option<Secret<u64>> ≔ Some(Secret::new(4u64));\n  ⌥ o { Some(s) ↦ s.declassify(), None ↦ 0u64 }\n}\n",
+        ),
+        (
+            "loop",
+            "ƒ main() → u64 ! ∅ {\n  μacc ≔ 0u64;\n  ⟳ i in 0u32..3u32 {\n    s ≔ Secret::new(2u64);\n    acc ← acc +% s.declassify();\n  }\n  acc\n}\n",
+        ),
+        (
+            "div_spin",
+            "ƒ sink(k: Secret<u64>) → ! ! {div} {\n  { _used ≔ k; };\n  ⟳ { }\n}\nƒ main() → u32 ! {div} {\n  key ≔ Secret::new(12345u64);\n  sink(key)\n}\n",
+        ),
+        (
+            "div_exit",
+            "ƒ sink(k: Secret<u64>) → ! ! {div} {\n  { _used ≔ k; };\n  core::exit(0u32)\n}\nƒ main() → u32 ! {div} {\n  key ≔ Secret::new(12345u64);\n  sink(key)\n}\n",
+        ),
+    ];
+    let mut progs: Vec<(String, String)> = hand
+        .iter()
+        .map(|(t, s)| ((*t).to_string(), (*s).to_string()))
+        .collect();
+    for seed in 0..40u64 {
+        progs.push((format!("gen{seed}"), program(seed).0));
+    }
+    let (mut stores, mut viol) = (0usize, Vec::new());
+    for (tag, src) in &progs {
+        let ir = ir_of(tag, src);
+        let (n, v) = ir_oracle::check_ir(&ir);
+        stores += n;
+        viol.extend(v.into_iter().map(|x| format!("[{tag}] {x}")));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        stores >= 100,
+        "oracle gần như rỗng: chỉ xét {stores} alloca Secret có store"
+    );
+    assert!(
+        viol.is_empty(),
+        "{} vi phạm (đã xét {stores} alloca):\n{}",
+        viol.len(),
+        viol.join("\n")
+    );
+}

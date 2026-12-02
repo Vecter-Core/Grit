@@ -1,0 +1,7 @@
+// expect: fail E0301
+// note: V3-21b/FB-V3-21: `-x` với x có kiểu số còn là biến suy diễn lúc gặp toán tử, sau đó thành `u32` ⇒ quấn im lặng thành 4294967293
+ƒ main() → u32 ! ∅ {
+  x ≔ 3;
+  y ≔ -x;
+  y
+}

@@ -1,0 +1,28 @@
+# tests/fail/E1203_micro_in_lifetime.gt: 3 chẩn đoán
+
+## [1] human
+error[E1203]: 'µ (U+00B5) trông giống 'μ' (ký hiệu dành riêng KW_MUT)
+ --> tests/fail/E1203_micro_in_lifetime.gt:3:7
+  |
+3 | ƒ idr<'µ>(x: &'µ i32) → &'µ i32 ! ∅ { x }
+  |       ^^
+## [1] json
+{"code":"E1203","level":"error","message":"'µ (U+00B5) trông giống 'μ' (ký hiệu dành riêng KW_MUT)","file":"tests/fail/E1203_micro_in_lifetime.gt","span":{"start":{"offset":89,"line":3,"col":7},"end":{"offset":92,"line":3,"col":9}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
+
+## [2] human
+error[E1203]: 'µ (U+00B5) trông giống 'μ' (ký hiệu dành riêng KW_MUT)
+ --> tests/fail/E1203_micro_in_lifetime.gt:3:15
+  |
+3 | ƒ idr<'µ>(x: &'µ i32) → &'µ i32 ! ∅ { x }
+  |               ^^
+## [2] json
+{"code":"E1203","level":"error","message":"'µ (U+00B5) trông giống 'μ' (ký hiệu dành riêng KW_MUT)","file":"tests/fail/E1203_micro_in_lifetime.gt","span":{"start":{"offset":98,"line":3,"col":15},"end":{"offset":101,"line":3,"col":17}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
+
+## [3] human
+error[E1203]: 'µ (U+00B5) trông giống 'μ' (ký hiệu dành riêng KW_MUT)
+ --> tests/fail/E1203_micro_in_lifetime.gt:3:26
+  |
+3 | ƒ idr<'µ>(x: &'µ i32) → &'µ i32 ! ∅ { x }
+  |                          ^^
+## [3] json
+{"code":"E1203","level":"error","message":"'µ (U+00B5) trông giống 'μ' (ký hiệu dành riêng KW_MUT)","file":"tests/fail/E1203_micro_in_lifetime.gt","span":{"start":{"offset":112,"line":3,"col":26},"end":{"offset":115,"line":3,"col":28}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}

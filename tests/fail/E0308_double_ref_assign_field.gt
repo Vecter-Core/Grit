@@ -1,0 +1,10 @@
+// expect: fail E0308
+// note: V3-07/FB-V3-07: `&!&Box` — lớp `&` bên trong bất biến ⇒ không được gán trường qua nó (D5)
+▢ Box { ◈ x: u32 }
+■ G: Box ≔ Box { x: 1u32 };
+ƒ main() → u32 ! ∅ {
+  μ r: &Box ≔ &G;
+  rr: &!&Box ≔ &!r;
+  rr.x ← 2u32;
+  G.x
+}

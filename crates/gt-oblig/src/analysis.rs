@@ -70,6 +70,21 @@ pub fn field_of(v: VarId) -> Option<(usize, bool, u32)> {
 }
 /// A2 bước 2: số sự kiện tuyến tính tối đa giữ ở một điểm chương trình (vượt ⇒ bỏ sự kiện MỚI; chỉ mất độ chính xác)
 pub const MAX_FACTS: usize = 16;
+/// Số nút tối đa của biểu thức trong một định nghĩa `defs` (xem chú thích ở nơi tạo `new_def`).
+const MAX_DEF_NODES: usize = 32;
+
+fn term_nodes(t: &Term) -> usize {
+    match t {
+        Term::Int(_) | Term::Var(_) => 1,
+        Term::Add(a, b) | Term::Sub(a, b) | Term::Mul(a, b) => {
+            1 + term_nodes(a).saturating_add(term_nodes(b))
+        }
+        Term::Neg(a) => 1 + term_nodes(a),
+        Term::Uf(_, args) => args
+            .iter()
+            .fold(1usize, |n, a| n.saturating_add(term_nodes(a))),
+    }
+}
 
 pub const MAX_BLOCK_STEPS: u64 = 400_000;
 
@@ -383,9 +398,15 @@ impl<'a> Ctx<'a> {
         let nl = body.locals.len();
         let itys: Vec<Option<Ty>> = body.locals.iter().map(|d| ity(&d.ty)).collect();
         let mut aliased = vec![false; nl];
+        // chính BIẾN `l` bị mượn `&!l` (place trần, không qua `*`): con trỏ có thể ghi đè cả tham chiếu lát `l` (đổi độ dài). Tái mượn `&!*l`/`&!(*l)[i]`
+        // chỉ mượn phần ĐƯỢC TRỎ nên không đổi độ dài của chính `l` (độ dài nằm trong con trỏ béo, không nằm trong vùng được trỏ).
+        let mut self_borrowed = vec![false; nl];
         for b in &body.borrows {
             if b.kind == BorrowKind::Unique {
                 aliased[b.place.local.index()] = true;
+                if b.place.projection.is_empty() {
+                    self_borrowed[b.place.local.index()] = true;
+                }
             }
         }
         // địa chỉ của local có thể lộ ra qua con trỏ thô/hàm; MIR M5 chỉ lộ qua `Ref`: mọi `Ref` Unique đã ở trên
@@ -444,7 +465,11 @@ impl<'a> Ctx<'a> {
         for (i, d) in body.locals.iter().enumerate() {
             match &d.ty {
                 GTy::Ref(_, inner) if matches!(**inner, GTy::Slice(_)) => {
-                    slice_atom.insert(i, LEN_BASE + root_of(i) as VarId);
+                    // V3-12e: local (hoặc gốc) bị mượn `&!` có thể bị ghi qua con trỏ ⇒ độ dài không được theo dõi (fail-closed)
+                    let root = root_of(i);
+                    if !self_borrowed[i] && !self_borrowed[root] {
+                        slice_atom.insert(i, LEN_BASE + root as VarId);
+                    }
                 }
                 GTy::Ref(_, inner) => {
                     if let GTy::Array(_, n) = &**inner {
@@ -525,8 +550,9 @@ impl<'a> Ctx<'a> {
             let g = ghosts.entry(sp.head as usize).or_default();
             for v in &sp.vars {
                 if !g.iter().any(|(o, _)| o == v) && ghost_count < GHOST_MAX_VARS {
+                    // V3-12a: biến bóng RIÊNG cho từng (đầu vòng, biến gốc): hai vòng lồng dùng chung biến gốc không được ghi đè bản chụp của nhau
+                    let gv = GHOST_BASE + ghost_count as VarId;
                     ghost_count += 1;
-                    let gv = GHOST_BASE + *v;
                     g.push((*v, gv));
                     // mỗi biến bóng chỉ MỘT lần trong zone (hai vòng có thể dùng chung biến gốc)
                     if use_zone && !zvars.contains(&gv) {
@@ -967,7 +993,8 @@ impl<'a> Ctx<'a> {
                 let l = p.local.index();
                 match p.projection.as_slice() {
                     [] => {
-                        if !matches!(self.body.locals[l].ty, GTy::Bool) {
+                        // V3-12e: bool bị mượn `&!` có thể bị ghi qua con trỏ ⇒ không theo dõi
+                        if !matches!(self.body.locals[l].ty, GTy::Bool) || self.aliased[l] {
                             return None;
                         }
                         if let Some(Def::Bool { p: pr }) = st.defs.get(&l) {
@@ -1274,7 +1301,16 @@ impl<'a> Ctx<'a> {
             }
             _ => Val::Unknown,
         };
+        // V3 (chuỗi `1u32+1u32+…`): `defs` giữ BIỂU THỨC ĐÃ THẾ nên một chuỗi n phép cộng sinh n định nghĩa cỡ O(n) (flag của `Chk` lại chứa `res` hai lần),
+        // mỗi trạng thái khối nhân bản chúng ⇒ bộ nhớ O(n³) (n = 250 ⇒ hết bộ nhớ). Định nghĩa quá cỡ bị BỎ: `term_of` rơi về `Var(dst)` (môi trường vẫn giữ
+        // khoảng/quan hệ của `dst` đã gán ở trên) ⇒ chỉ mất độ chính xác quan hệ, không mất tính đúng đắn.
+        let val_oversized = match &val {
+            Val::Int(t) => term_nodes(t) > MAX_DEF_NODES,
+            Val::Chk(res, _) => term_nodes(res) > MAX_DEF_NODES / 2,
+            _ => false,
+        };
         let new_def: Option<Def> = match val {
+            _ if val_oversized => None,
             Val::Int(ref t) => Some(Def::Int { t: t.clone() }),
             Val::Bool(ref p) => Some(Def::Bool { p: p.clone() }),
             Val::Chk(ref res, ref flag) => Some(Def::Chk {
@@ -1368,6 +1404,13 @@ impl<'a> Ctx<'a> {
                         }
                         _ => self.forget_fields(st, l),
                     }
+                    // V3-12d: ghi qua phép chiếu đổi giá trị của `l` ⇒ nguyên tử vị từ thuần trên `l` (và nguyên tử bool của `l`) cũ phải bị xoá
+                    // (trước đây chỉ `purge` defs/facts; `st.env` vẫn giữ `is_off(f)` cũ ⇒ nhánh đạt được bị coi là chết)
+                    st.env.forget_atom(self.bool_atom(l));
+                    st.env.retain_atoms(|a| {
+                        !(a >= PRED_BASE && ((a - PRED_BASE) % 1024) as usize == l)
+                    });
+                    self.purge(st, l);
                 }
             }
             StatementKind::StorageLive(l) | StatementKind::StorageDead(l) => {
@@ -1947,10 +1990,13 @@ impl<'a> Ctx<'a> {
         if DROP_VARIANT_FOR_TEST.load(std::sync::atomic::Ordering::SeqCst) {
             return;
         }
-        let map: BTreeMap<VarId, Term> = sp
-            .vars
-            .iter()
-            .map(|v| (*v, Term::Var(GHOST_BASE + *v)))
+        // V3-12a: ánh xạ biến gốc → biến bóng RIÊNG của vòng này (không dùng chung giữa các vòng)
+        let map: BTreeMap<VarId, Term> = self
+            .ghosts
+            .get(&(sp.head as usize))
+            .into_iter()
+            .flatten()
+            .map(|(v, g)| (*v, Term::Var(*g)))
             .collect();
         // GÓI 7 S2.a (FB-C nghiêm trọng): biến bóng chỉ được cấp tới `GHOST_MAX_VARS`. Vòng bị thiếu bóng cho một biến của biến thể sẽ so với biến bóng
         // CŨ (chụp ở vòng trước, còn nằm trong trạng thái) ⇒ có thể "chứng minh" một vòng không dừng. Thiếu bóng riêng ⇒ KHÔNG ĐƯỢC chứng minh (Unknown ⇒ E0702).

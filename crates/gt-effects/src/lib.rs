@@ -381,6 +381,17 @@ fn check_lock_order(cx: &CallCx<'_>, held: &str, bag: &mut Diagnostics) {
         ));
         return;
     };
+    // ADR-P2-12 (QĐ-2 2026-12-02): không `div` trong vùng giữ khoá — vùng giữ khoá phải có thân DỪNG thì mỗi khoá được nhả sau hữu hạn bước
+    // (cùng thứ tự cấp tăng nghiêm ngặt ⇒ không chu trình chờ). `effs` đã bắc cầu (hàm trung gian, giá trị hàm, `spawn` worker `div` — `detach` giữ `div`).
+    if effs.iter().any(|e| e == "div") {
+        bag.push(mk(
+            t,
+            "E0502",
+            cx.b.node,
+            cx.span,
+            format!("giữ khoá `{held}` trong khi hàm bên trong có thể không dừng (`div`): vùng giữ khoá phải dừng (ADR-P2-12); chờ ngoài `with` rồi mới lấy khoá, hoặc `spawn` worker ngoài `with`"),
+        ));
+    }
     for e in &effs {
         let Some(inner) = lock_name(e) else { continue };
         match cx.levels.by_name.get(inner) {

@@ -1,0 +1,14 @@
+// expect: fail E0311
+// note: V3-04/FB-V3-04: impl thêm ràng buộc `U: Copy` trên tham số kiểu của phương thức mà trait không đòi ⇒ double-free qua gọi đa hình
+▢ S {}
+⊏ Dup { ƒ dup<U>(&self, x: U) → (U, U) ! ∅; }
+⊐ Dup for S {
+  ƒ dup<U: Copy>(&self, x: U) → (U, U) ! ∅ { (x, x) }
+}
+ƒ call_dup<T: Dup, U>(t: &T, x: U) → (U, U) ! ∅ { t.dup(x) }
+ƒ main() → u32 ! {mem} {
+  a ≔ root_alloc();
+  o ≔ Owned::new(&a, 42u32);
+  p ≔ call_dup(&S {}, o);
+  0u32
+}

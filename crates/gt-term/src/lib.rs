@@ -206,6 +206,8 @@ fn const_cycles(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
     }
     let mut adj: Vec<Vec<usize>> = vec![Vec::new(); bodies.len()];
     let mut self_loop = vec![false; bodies.len()];
+    // V3-12b: đích gọi nằm TRONG thân hợp đồng của hàm i (không có nghĩa vụ biến thể trên các cạnh này)
+    let mut contract_targets: Vec<BTreeSet<NodeId>> = vec![BTreeSet::new(); bodies.len()];
     for (i, owner) in bodies.iter().enumerate() {
         let mut targets: BTreeSet<NodeId> = BTreeSet::new();
         let mut srcs: Vec<&Body> = vec![*owner];
@@ -214,11 +216,14 @@ fn const_cycles(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
         {
             srcs.extend(cs.iter().copied());
         }
-        for b in srcs {
+        for (si, b) in srcs.into_iter().enumerate() {
             let mut visit = |o: &gt_mir::Operand| match o {
                 gt_mir::Operand::Const(gt_mir::Const::Item { node, .. })
                 | gt_mir::Operand::Const(gt_mir::Const::FnItem { node, .. }) => {
                     targets.insert(*node);
+                    if si > 0 {
+                        contract_targets[i].insert(*node);
+                    }
                 }
                 _ => {}
             };
@@ -258,6 +263,9 @@ fn const_cycles(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
                 match c {
                     Callee::Fn { node, .. } => {
                         targets.insert(*node);
+                        if si > 0 {
+                            contract_targets[i].insert(*node);
+                        }
                     }
                     Callee::TraitMethod {
                         trait_def,
@@ -272,6 +280,9 @@ fn const_cycles(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
                             .flatten();
                         if let Some((n2, _)) = resolved {
                             targets.insert(n2);
+                            if si > 0 {
+                                contract_targets[i].insert(n2);
+                            }
                         } else {
                             let name =
                                 t.db.traits
@@ -287,6 +298,9 @@ fn const_cycles(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
                                     for mm in &imp.members {
                                         if Some(&mm.name) == name.as_ref() {
                                             targets.insert(mm.node);
+                                            if si > 0 {
+                                                contract_targets[i].insert(mm.node);
+                                            }
                                         }
                                     }
                                 }
@@ -313,6 +327,23 @@ fn const_cycles(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
     }
     for (i, b) in bodies.iter().enumerate() {
         if matches!(b.kind, BodyKind::Fn) {
+            // V3-12b: hàm đệ quy QUA thân `⊳`/`⊲` của chính nó: cạnh hợp đồng không có nghĩa vụ giảm biến thể ⇒ từ chối (fail-closed)
+            let via_contract = contract_targets[i]
+                .iter()
+                .filter_map(|n| by_node.get(n))
+                .any(|&j| comp[j] == comp[i] && (j == i || size[&comp[i]] > 1));
+            if via_contract {
+                bag.push(mk(
+                    t,
+                    "E0703",
+                    b.node,
+                    b.span,
+                    format!(
+                        "`{}` đệ quy qua thân hợp đồng `⊳`/`⊲` của chính nó (hoặc của một hàm cùng chu trình): cạnh hợp đồng không có nghĩa vụ giảm biến thể `↓`",
+                        b.key
+                    ),
+                ));
+            }
             continue;
         }
         if size[&comp[i]] > 1 || self_loop[i] {
@@ -472,6 +503,19 @@ fn instance_graph(
             add((i.node, i.args.clone()), &mut idx, &mut list)?;
         }
     }
+    // V3-35: hàm generic KHÔNG có instance nào (chưa được gọi) vẫn phải vào đồ thị, với đối số = chính các tham số kiểu ("mẫu"):
+    // đệ quy vô hạn trong hàm generic chưa gọi không được lọt E0703/E0702.
+    let with_inst: BTreeSet<NodeId> = t.instances.iter().map(|i| i.node).collect();
+    for b in bodies {
+        let ps = t.db.fn_params(b.node);
+        if !ps.is_empty() && !with_inst.contains(&b.node) {
+            add(
+                (b.node, ps.into_iter().map(Ty::Param).collect()),
+                &mut idx,
+                &mut list,
+            )?;
+        }
+    }
     // cạnh: (đích, gián tiếp?); `value_call[k]`: instance k có lời gọi giá trị hàm
     let mut edges: Vec<Vec<(usize, bool)>> = Vec::new();
     let mut value_call: Vec<bool> = Vec::new();
@@ -480,6 +524,8 @@ fn instance_graph(
         let k = done;
         done += 1;
         let (node, args) = list[k].clone();
+        // instance "mẫu" (V3-35): đối số còn tham số kiểu; chỉ tìm được cạnh trực tiếp, phần phụ thuộc kiểu chưa biết bị bỏ (hàm chưa được gọi không chạy được)
+        let template = args.iter().any(|a| a.has_param());
         while edges.len() <= k {
             edges.push(Vec::new());
             value_call.push(false);
@@ -531,6 +577,12 @@ fn instance_graph(
                     && !t.db.user_drops.is_empty()
                 {
                     let ty = sub(&gt_mir::types::place_ty(body, place)?);
+                    if (ty.has_param() || ty.has_infer()) && template {
+                        for o in ops {
+                            discover(o, &sub, by_node, &mut |i| add(i, &mut idx, &mut list))?;
+                        }
+                        continue;
+                    }
                     if ty.has_param() || ty.has_infer() {
                         return None;
                     }
@@ -597,6 +649,9 @@ fn instance_graph(
                         generics,
                     } => {
                         let st = sub(self_ty);
+                        if (st.has_param() || st.has_infer()) && template {
+                            continue;
+                        }
                         if st.has_param() || st.has_infer() {
                             return None;
                         }
@@ -804,6 +859,18 @@ fn conservative_graph(
                         if let Some(&j) = by_node.get(node) {
                             adj[i].push(j);
                         } else {
+                            // V3-12c: đối số là hằng hàm (`spawn(f, ..)`) ⇒ cạnh GIÁN TIẾP tới đúng hàm đó (như `instance_graph`)
+                            for o in args {
+                                if let gt_mir::Operand::Const(gt_mir::Const::FnItem {
+                                    node: fnode,
+                                    ..
+                                }) = o
+                                    && let Some(&j) = by_node.get(fnode)
+                                {
+                                    adj[i].push(j);
+                                    indirect[i].push(j);
+                                }
+                            }
                             // GÓI 7 FB-C33 + GÓI 8 S1b (FB-C34): callee không có thân nhận đối số không phải hằng hàm ⇒ gọi được mọi hàm bị thoát
                             let dyn_arg = dyn_fn_arg(&b.locals, args);
                             if dyn_arg && takes_fn_param(t, *node) {

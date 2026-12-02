@@ -1,0 +1,9 @@
+// expect: pass
+// note: V3-21d: literal struct generic thoả ràng buộc (kiểu cụ thể Copy, hoặc tham số có cùng ràng buộc)
+▢ W<T: Copy> { ◈ v: T }
+ƒ wrap<T: Copy>(x: T) → W<T> ! ∅ { W { v: x } }
+ƒ main() → u32 ! ∅ {
+  w ≔ W { v: 5u32 };
+  z ≔ wrap(7u32);
+  w.v + z.v
+}

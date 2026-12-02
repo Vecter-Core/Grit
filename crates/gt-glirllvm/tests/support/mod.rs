@@ -119,9 +119,12 @@ pub fn build_both(res: &CheckResult, art: &Artifacts, dir: &Path, stem: &str) ->
         Err(e) => return Built::Bad(format!("GLIR→LLVM: {e}")),
     };
     let mut guard = gt_guard::check_module(&m, &input);
-    guard.extend(gt_glirllvm::check_abort_cover(&lo.module, &m, &|g| {
-        syms.get(g).cloned().unwrap_or_else(|| format!("?{g}"))
-    }));
+    guard.extend(gt_glirllvm::check_abort_cover(
+        &lo.module,
+        &m,
+        &|g| syms.get(g).cloned().unwrap_or_else(|| format!("?{g}")),
+        opts.entry.is_some(),
+    ));
     let obj = match gt_glirllvm::emit_object(&tm, &m) {
         Ok(o) => o,
         Err(e) => return Built::Bad(e),

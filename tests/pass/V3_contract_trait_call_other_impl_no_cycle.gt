@@ -1,0 +1,9 @@
+// expect: pass
+// note: V3-12b — `⊳ x.a(n)` với x: &X (impl CỤ THỂ) chỉ có cạnh tới X::a; Y::a (impl khác cùng tên) gọi boom KHÔNG tạo chu trình hợp đồng (đột biến bỏ phân giải chính xác)
+⊏ A { ƒ a(&self, n: u64) → bool ! ∅; }
+▢ X { }
+▢ Y { }
+⊐ A for X { ƒ a(&self, n: u64) → bool ! ∅ { true } }
+⊐ A for Y { ƒ a(&self, n: u64) → bool ! ∅ { boom(&X { }, n) } }
+ƒ boom(x: &X, n: u64) → bool ! ∅ ⊳ x.a(n) ↓ n { true }
+ƒ main() → u32 ! ∅ { x ≔ X { }; ⎇ boom(&x, 1u64) { 1u32 } ⇝ { 0u32 } }

@@ -1,0 +1,47 @@
+# Bằng chứng điều kiện (i) của ADR-P2-02 (GLIR) — tổng hợp cho Giang (2026-12-02, Opus)
+
+> **CẬP NHẬT 2026-12-02 (Opus, theo ủy quyền Giang):** đề xuất mục 4 đã được QUYẾT ĐỊNH — chấp nhận đọc lại CÓ SỬA thành (i′) năm vế (thêm mẫu số công khai theo lớp và đọc chéo luật `irnorm`); (i′) CHƯA ĐẠT TRỌN; không đổi TCB/READINESS. Xem `docs/PHASE2_ADR_DRAFTS.md` "Quyết định ủy quyền 2026-12-02" QĐ-5.
+>
+> **ĐỀ XUẤT, KHÔNG phải quyết định.** Tệp này KHÔNG đổi trạng thái TCB/READINESS/nhãn và KHÔNG thêm dòng vào `docs/TCB_INTRINSICS.md`.
+> Mọi số dưới đây là số THẬT đã được ghi kèm lệnh/commit ở nguồn nêu cạnh; cột "Nguồn" phân biệt số **đo lại trong phiên này** với số **chép** từ tài liệu.
+
+## 1. Điều kiện nguyên văn
+ADR-P2-02 (DUYỆT hướng đi có điều kiện, `docs/DUYET_2026-11-23.md`): **(i)** hai đường hạ `MIR→LLVM` và `GLIR→LLVM` cho IR TRÙNG (sai khác chỉ ở tên giá trị) trên TOÀN corpus và cổng liền mạch xanh trước khi bỏ đường cũ; **(ii)** mỗi backend giữ Guard-post riêng; **(iii)** COFF/Windows qua TRƯỚC khi xét đổi mặc định dev; **(iv)** lý do backend x64 là ĐA DẠNG.
+Bằng chứng yêu cầu trước khi đổi trạng thái TCB (hợp đồng đề xuất): golden GLIR toàn corpus; oracle vi sai interp ≡ LLVM-qua-GLIR ≡ LLVM-trực-tiếp (ngẫu nhiên); đột biến Guard + `gt-layout` + verifier GLIR ≥ 1/2 TỰ ĐỘNG; đọc chéo KHÁC HỌ model cho `gt-layout`.
+
+## 2. Số liệu hiện có
+| Hạng mục | Số | Nguồn |
+|---|---|---|
+| IR trùng **bậc 0** (đổi tên + bỏ metadata/thuộc tính/`alloca` chết) | 46/18213 hàm | chép: ADR-P2-02 Q6b, đo trên clone `a1d10a1` |
+| IR trùng **bậc 1** (16 luật giữ ngữ nghĩa, có lập luận, `crates/gt-glirllvm/tests/support/irnorm.rs`) | **18195/18213** hàm; không tính 2 chương trình > 1000 hàm: **161/179**; chương trình trùng MỌI hàm **52/70** | chép: Q6b; ngưỡng chỉ-được-tăng `T1_MIN = 18195`, `T1_SMALL_MIN = 161` khoá trong `crates/gt-glirllvm/tests/corpus_exe.rs` (đọc mã phiên này) |
+| 18 hàm còn khác | 15 Vec tăng dung lượng (`llvm.memcpy`+`umul.with.overflow` vs vòng chép); 1 chốt chia 0 phòng thủ chỉ ở codegen; 1 so sánh hỗn độ rộng; 1 công thức `cast_lossy` — đều khác biệt THƯỢNG NGUỒN có thật | chép: Q6b |
+| Hành vi 3 đường (exe trực tiếp ≡ exe qua GLIR ≡ thông dịch GLIR), corpus | **70/70** chương trình so được, 0 lệch, 0 vi phạm Guard/chốt (d) | chép: Q6b + FB-P2-06 (460 tệp) |
+| Hành vi, bộ sinh `obgen` | 150 seed × 3 = 450 lượt, 99 so được, 30 abort, 0 lệch | chép: ADR-P2-02 "Đã làm (2026-11-30)" |
+| Từng lệnh GLIR (`ops_exe`) | 178 exe / 32769 lời gọi ≡ thông dịch GLIR | chép: như trên |
+| Guard-post riêng đường GLIR→LLVM | `gt_guard::check_module` ĐẦY ĐỦ + chốt (d)-tương đương `check_abort_cover` | chép: Q7 |
+| FB-P2-06 (chốt (d) đếm `gritrt_abort` trong khối chết) | ĐÃ SỬA: test đỏ `6bfde13`, tắt bản sửa ⇒ đỏ; `corpus_exe` 70/70 sau sửa | chép: `docs/FIELD_BUGS.md` FB-P2-06 |
+| Đột biến `gt-glirllvm` | tay 7/7 giết; tự động vòng 1: 20 giết / 6 sống / 1 không biên dịch; vòng 2: 18 / 10 / 1; vòng 3 (L1089): 7/7 | **đếm lại phiên này** từ `docs/MUT_GLIRLLVM{,_AUTO,_AUTO_R2,_AUTO_R3_L1089}.jsonl` |
+| Đột biến verifier GLIR | tự động 114: 104 giết / 2 sống / 8 không biên dịch | **đếm lại** `docs/MUT_GLIR_C1.jsonl` |
+| Đột biến hạ MIR→GLIR + thông dịch | tự động: TOS 167 (123/44), TOS_R2 68 (43/25), VEC 31 (23/8), VEC_R2 14 (8/6); tay F64/Atomic 11/11 | **đếm lại** các `docs/MUT_GLIR_*.jsonl` |
+| Cổng liền mạch | XANH trên `cfb0337` (1115/0, 250 bộ, 2026-12-02); mã `irnorm` (`a8a98e9`) và `gt-glirllvm/src` (`9408ed4`) là tổ tiên của `cfb0337` | chép: HISTORY; tổ tiên **kiểm phiên này** (`git merge-base --is-ancestor`). `corpus_exe` thuộc đơn vị `gt-glirllvm` của `gate.sh` (đọc mã, không đo riêng) |
+
+## 3. Đánh giá
+- Điều kiện (i) **NGUYÊN VĂN ("chỉ khác tên") KHÔNG ĐẠT**: bậc 0 = 46/18213. Lý do không phải lỗi mà là hai đường hạ khác nhau ở thượng nguồn (Q6).
+- Điều kiện (i) **ĐỌC LẠI** thành "hành vi trùng 3 đường + Guard đầy đủ trên đường mới + IR trùng sau chuẩn hoá bậc 1 có lập luận, phần còn khác được phân loại" — **có bằng chứng** (bảng trên) trên mã đã qua cổng xanh.
+- Điều kiện (ii) **đạt cho LLVM dev** (Guard-post riêng có, chốt (d) đã sửa FB-P2-06); CHƯA cho release/release-o2 trên đường GLIR.
+- (iii) COFF/Windows: **CHƯA** (không có lượt nào trên Windows cho `gt-glirllvm`). (iv): không áp (chưa có backend x64).
+
+## 4. ĐỀ XUẤT cho Giang (không tự đổi)
+1. **Đọc lại điều kiện (i)** như mục 3 và ghi vào `docs/DUYET_*.md` mới; nếu đồng ý: trạng thái ADR-P2-02 đổi "DUYỆT hướng có điều kiện" ⇒ "điều kiện (i) ĐẠT theo cách đọc lại (đo, không chứng minh)". Không bỏ đường `MIR→LLVM`.
+2. **TCB:** GLIR + `gt-layout` VẪN là ỨNG VIÊN — KHÔNG đề xuất vào `TCB_INTRINSICS.md` lúc này (thiếu mục 5). **READINESS/nhãn:** không đổi.
+3. Nếu KHÔNG đồng ý đọc lại: lối duy nhất tới "chỉ khác tên" là thêm `memcpy`/`extractvalue`/`switch`/intrinsic tràn vào GLIR hoặc sửa codegen sản phẩm cho giống GLIR — cả hai bị bác ở Q6/Q6b (mở rộng tập lệnh ứng viên TCB vì hình dạng / đổi đường sản phẩm chỉ để đo). Opus khuyên KHÔNG.
+
+## 5. Điều kiện CÒN THIẾU trước khi xét đổi trạng thái TCB của GLIR
+1. Golden GLIR của TOÀN corpus (hiện chỉ có `tests/glir` viết tay) — Sonnet.
+2. Đường GLIR ở hồ sơ release/release-o2 (Guard-post sau tối ưu) — Sonnet làm, Opus duyệt.
+3. COFF/Windows cho `gt-glirllvm` (`corpus_exe`, `ops_exe`) — cần máy Windows (Giang/agent Windows).
+4. Đột biến tự động ≥ 1/2 cho phần CHƯA có: mã f64/Atomic/Mutex của glirgen (chỉ tay 11/11), vùng `lower` của gt-glirllvm (8 sống CHƯA phân tích: L278/286/297/304/831/869/878/899; 113 đột biến ngoài vùng Guard-post chưa chạy), `gt-layout`; `mut.py` không chạy được `ops_exe` trên Linux (đặt `TEMP` kiểu Windows) — Sonnet.
+5. Đọc chéo KHÁC HỌ model cho `gt-layout` và verifier GLIR — cần Giang (chọn model/người).
+6. Độ phủ: thân/instance chưa hạ (spawn, I/O, static — static đang làm theo Q8; i128 chia; f32) ⇒ "toàn corpus" hiện là 70 chương trình so được, không phải mọi tệp có `main`.
+7. Obligation-ID trong GLIR (luật 3 Guard trên đường GLIR hiện chỉ kiểm "đúng bảng") — cần Opus (thiết kế).
+8. Cổng liền mạch xanh trên đúng mã SAU các bước trên.

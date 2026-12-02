@@ -11,11 +11,15 @@
 //!    chỉ khai báo (không có thân) phải là intrinsic LLVM trong allowlist đóng hoặc nằm trong bảng; hàm ngoài khác ⇒ từ chối (không có FFI ngoài runtime).
 //! 4. `unreachable` chỉ đúng mẫu abort: khối tên `trap.*`, lệnh ngay trước là `call @gritrt_abort` có `noreturn`.
 //! 5. Không có cờ sinh poison/UB trên số học (`nsw`/`nuw`/`exact`/fast-math/`disjoint`/`nneg`/`samesign`) và không `llvm.assume`.
+//!    Cờ đọc QUA API LLVM; lưới quét chữ dự phòng chỉ trên văn bản lệnh đã bỏ mọi TÊN (V3-22: `■ fast` từng bị báo giả).
+//! 6. (V3-22, docs/TCB_INTRINSICS.md mục G) không `call asm`, `module asm`, biến toàn cục `llvm.*`, alias/ifunc; không thuộc tính hàm số thực
+//!    không an toàn (`UNSAFE_FP_ATTRS`). Chỉ TRƯỚC tối ưu ([`check_module`]): không `inttoptr`, không thuộc tính hàm dạng chuỗi nào.
 use gt_llvm::inkwell::AtomicOrdering;
 use gt_llvm::inkwell::attributes::{Attribute, AttributeLoc};
 use gt_llvm::inkwell::module::Module;
 use gt_llvm::inkwell::values::{
-    AnyValue, AnyValueEnum, BasicValue, CallSiteValue, InstructionOpcode, InstructionValue,
+    AnyValue, AnyValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum, CallSiteValue,
+    FastMathFlags, FunctionValue, InstructionOpcode, InstructionValue, Operand,
 };
 
 /// Đầu vào độc lập với codegen.
@@ -59,14 +63,24 @@ fn callee_name(inst: &InstructionValue<'_>) -> Option<String> {
     Some(f.get_name().to_string_lossy().into_owned())
 }
 
+/// Chuỗi của một toán hạng metadata; không phải chuỗi ⇒ `None` (V3-22: `into_metadata_value()` PANIC trên `!{i32 1}`).
+fn md_str(x: BasicMetadataValueEnum<'_>) -> Option<String> {
+    match x {
+        BasicMetadataValueEnum::MetadataValue(mv) => mv
+            .get_string_value()
+            .map(|s| String::from_utf8_lossy(s).into_owned()),
+        _ => None,
+    }
+}
+
+/// Giá trị thay cho toán hạng metadata không phải chuỗi: không trùng attestation/symbol nào ⇒ luật liên quan từ chối (fail-closed).
+const NOT_A_STRING: &str = "<toán hạng metadata không phải chuỗi>";
+
 fn obl_class(m: &Module<'_>, inst: &InstructionValue<'_>) -> Option<String> {
     let kind = m.get_context().get_kind_id(OBL_KIND);
     let md = inst.get_metadata(kind)?;
     let vals = md.get_node_values()?;
-    let first = vals.first()?;
-    let mv = first.into_metadata_value();
-    let s = mv.get_string_value()?;
-    Some(String::from_utf8_lossy(s).into_owned())
+    md_str(*vals.first()?)
 }
 
 fn is_atomic(inst: &InstructionValue<'_>) -> bool {
@@ -245,12 +259,9 @@ fn instance_violations(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
         .get_global_metadata(INSTANCES_KEY)
         .iter()
         .flat_map(|md| md.get_node_values().unwrap_or_default())
-        .filter_map(|x| {
-            let mv = x.into_metadata_value();
-            mv.get_string_value().map(|s| {
-                let t = String::from_utf8_lossy(s).into_owned();
-                t.split('=').next().unwrap_or("").to_string()
-            })
+        .map(|x| {
+            let t = md_str(x).unwrap_or_else(|| NOT_A_STRING.to_string());
+            t.split('=').next().unwrap_or("").to_string()
         })
         .collect();
     if listed != defined {
@@ -278,15 +289,208 @@ const UB_FLAGS: [&str; 14] = [
     "arcp", "contract", "reassoc",
 ];
 
-/// Thuộc tính HÀM dạng chuỗi bật số học thực không an toàn (ADR-036 §6b): cấm ở mọi hồ sơ.
-const UNSAFE_FP_ATTRS: [&str; 6] = [
+/// Thuộc tính HÀM dạng chuỗi bật số học thực không an toàn (ADR-036 §6b; V3-22 thêm denormal/fp-contract): cấm ở mọi hồ sơ, trước VÀ sau tối ưu.
+const UNSAFE_FP_ATTRS: [&str; 9] = [
     "unsafe-fp-math",
     "no-nans-fp-math",
     "no-infs-fp-math",
     "no-signed-zeros-fp-math",
     "approx-func-fp-math",
     "less-precise-fpmad",
+    "denormal-fp-math",
+    "denormal-fp-math-f32",
+    "fp-contract",
 ];
+
+/// Tên in của từng cờ fast-math (LLVM-C `LLVMFastMathFlags`).
+const FMF_NAMES: [(FastMathFlags, &str); 7] = [
+    (FastMathFlags::AllowReassoc, "reassoc"),
+    (FastMathFlags::NoNaNs, "nnan"),
+    (FastMathFlags::NoInfs, "ninf"),
+    (FastMathFlags::NoSignedZeros, "nsz"),
+    (FastMathFlags::AllowReciprocal, "arcp"),
+    (FastMathFlags::AllowContract, "contract"),
+    (FastMathFlags::ApproxFunc, "afn"),
+];
+
+/// V3-22: cờ poison/UB đọc QUA API LLVM (không qua chữ: tên symbol như `@"static.m::fast"` không phải cờ).
+fn api_poison_flag(inst: &InstructionValue<'_>) -> Option<&'static str> {
+    if matches!(inst.get_no_signed_wrap_flag(), Ok(true)) {
+        return Some("nsw");
+    }
+    if matches!(inst.get_no_unsigned_wrap_flag(), Ok(true)) {
+        return Some("nuw");
+    }
+    if matches!(inst.get_exact_flag(), Ok(true)) {
+        return Some("exact");
+    }
+    if matches!(inst.get_non_negative_flag(), Ok(true)) {
+        return Some("nneg");
+    }
+    if matches!(inst.get_disjoint_flag(), Ok(true)) {
+        return Some("disjoint");
+    }
+    if let Ok(f) = inst.get_fast_math_flags() {
+        if let Some((_, name)) = FMF_NAMES.iter().find(|(b, _)| f.contains(*b)) {
+            return Some(name);
+        }
+        if f.bits() != 0 {
+            return Some("fast-math");
+        }
+    }
+    None
+}
+
+/// V3-22: văn bản IR đã BỎ mọi tên và chuỗi (`@…`, `%…`, `!…`, `#…`, `$…`, dạng thường hoặc trong ngoặc kép; chuỗi `"…"`), thay bằng khoảng
+/// trắng. Phần còn lại chỉ là từ khoá/kiểu/hằng số của cú pháp lệnh, nên quét từ khoá trên nó không bị tên của chương trình đánh lừa.
+/// (LLVM in mọi chuỗi/tên với `"` và ký tự điều khiển đã thoát dạng `\XX` ⇒ không có `"` trần bên trong.)
+fn strip_names(s: &str) -> String {
+    let b: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    let skip_quoted = |i: &mut usize| {
+        *i += 1;
+        while *i < b.len() && b[*i] != '"' {
+            *i += 1;
+        }
+        *i += 1;
+    };
+    while i < b.len() {
+        let c = b[i];
+        if c == '"' {
+            skip_quoted(&mut i);
+            out.push(' ');
+        } else if matches!(c, '@' | '%' | '!' | '#' | '$') {
+            i += 1;
+            if i < b.len() && b[i] == '"' {
+                skip_quoted(&mut i);
+            } else {
+                while i < b.len()
+                    && (b[i].is_ascii_alphanumeric() || matches!(b[i], '_' | '.' | '-' | '$'))
+                {
+                    i += 1;
+                }
+            }
+            out.push(' ');
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Từ khoá (theo cú pháp) của văn bản IR đã bỏ tên.
+fn keywords(text: &str) -> Vec<String> {
+    strip_names(text)
+        .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '.')
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// Lưới dự phòng: cờ poison/UB trong văn bản lệnh ĐÃ BỎ TÊN — cho cờ LLVM-C 20 chưa có API (`icmp samesign`, `uitofp nneg`) và cờ của
+/// biểu thức hằng trong toán hạng. Bỏ cụm cờ GEP của biểu thức hằng (FB-9).
+fn text_poison_flag(text: &str) -> Option<String> {
+    let body = strip_names(text)
+        .replace("getelementptr inbounds nuw", "getelementptr")
+        .replace("getelementptr nuw", "getelementptr");
+    body.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '.')
+        .find(|t| UB_FLAGS.contains(t))
+        .map(str::to_string)
+}
+
+/// V3-22 G1: lời gọi KHÔNG trực tiếp chỉ được có đích là kết quả lệnh, tham số của hàm chứa, hoặc hằng (danh sách cho phép loại giá trị);
+/// mọi loại khác (inline asm) ⇒ từ chối.
+fn indirect_callee_ok(f: FunctionValue<'_>, inst: &InstructionValue<'_>) -> bool {
+    let n = inst.get_num_operands();
+    let Some(Operand::Value(cv)) = n.checked_sub(1).and_then(|k| inst.get_operand(k)) else {
+        return false;
+    };
+    cv.as_instruction_value().is_some()
+        || cv.is_const()
+        || f.get_param_iter().any(|p: BasicValueEnum<'_>| p == cv)
+}
+
+/// V3-22 G2/G4: dạng in của module — `module asm`, alias, ifunc (inkwell không có API an toàn; LLVM in mọi tên/chuỗi đã thoát, không có
+/// xuống dòng trần, nên dòng mức đỉnh không thể do tên giả mạo). Dòng `@…` mức đỉnh: từ khoá đầu tiên trong {global, constant, alias,
+/// ifunc}; không nhận dạng được ⇒ từ chối (fail-closed).
+fn module_text_violations(m: &Module<'_>) -> Vec<String> {
+    let mut v = Vec::new();
+    let text = m.print_to_string().to_string();
+    for line in text.lines() {
+        if line.starts_with("module asm") {
+            v.push(format!("`module asm` bị cấm: {}", line.trim()));
+        } else if line.starts_with('@') {
+            let kind = keywords(line)
+                .into_iter()
+                .find(|w| matches!(w.as_str(), "global" | "constant" | "alias" | "ifunc"));
+            match kind.as_deref() {
+                Some("global" | "constant") => {}
+                Some(_) => v.push(format!("alias/ifunc bị cấm: {}", line.trim())),
+                None => v.push(format!(
+                    "dòng toàn cục không nhận dạng được (alias/ifunc?): {}",
+                    line.trim()
+                )),
+            }
+        }
+    }
+    v
+}
+
+/// Thuộc tính hàm số thực không an toàn (G6), và — chỉ trước tối ưu — mọi thuộc tính hàm dạng chuỗi (G7).
+fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
+    let mut v = Vec::new();
+    for f in m.get_functions() {
+        let fname = f.get_name().to_string_lossy().into_owned();
+        for a in f.attributes(AttributeLoc::Function) {
+            if a.is_string() {
+                let key = a.get_string_kind_id().to_string_lossy().into_owned();
+                if UNSAFE_FP_ATTRS.contains(&key.as_str()) {
+                    v.push(format!(
+                        "{fname}: thuộc tính hàm số thực không an toàn `{key}`"
+                    ));
+                }
+                if pre {
+                    v.push(format!(
+                        "{fname}: thuộc tính hàm dạng chuỗi `{key}` (codegen không phát thuộc tính chuỗi nào)"
+                    ));
+                }
+            }
+        }
+    }
+    v
+}
+
+/// V3-22 G5 (chỉ trước tối ưu): `inttoptr` — lệnh, biểu thức hằng trong toán hạng, bộ khởi tạo biến toàn cục.
+fn inttoptr_violations(m: &Module<'_>) -> Vec<String> {
+    let mut v = Vec::new();
+    for g in m.get_globals() {
+        let text = g.as_pointer_value().print_to_string().to_string();
+        if keywords(&text).iter().any(|w| w == "inttoptr") {
+            v.push(format!("`inttoptr` bị cấm trước tối ưu: {}", text.trim()));
+        }
+    }
+    for f in m.get_functions() {
+        let fname = f.get_name().to_string_lossy().into_owned();
+        for bb in f.get_basic_blocks() {
+            let mut cur = bb.get_first_instruction();
+            while let Some(inst) = cur {
+                let text = inst.print_to_string().to_string();
+                if inst.get_opcode() == InstructionOpcode::IntToPtr
+                    || keywords(&text).iter().any(|w| w == "inttoptr")
+                {
+                    v.push(format!(
+                        "{fname}: `inttoptr` bị cấm trước tối ưu: {}",
+                        text.trim()
+                    ));
+                }
+                cur = inst.get_next_instruction();
+            }
+        }
+    }
+    v
+}
 
 /// Hàm intrinsic hợp nhất nhân-cộng (FMA đổi kết quả bit so với IEEE từng phép): cấm.
 fn fused_intrinsic(name: &str) -> bool {
@@ -342,13 +546,15 @@ pub fn pre_facts(m: &Module<'_>) -> PreFacts {
     }
 }
 
-/// GUARD-POST (ADR-036 §6a): kiểm IR SAU tối ưu. Gồm TOÀN BỘ luật của [`check_module`] (verifier, attestation, instance, nghĩa vụ,
+/// GUARD-POST (ADR-036 §6a): kiểm IR SAU tối ưu. Gồm các luật chung của [`check_module`] (TRỪ luật chỉ-trước-tối-ưu V3-22 G5/G7:
+/// `inttoptr` và thuộc tính chuỗi vô hại do bộ tối ưu sinh) (verifier, attestation, instance, nghĩa vụ,
 /// bảng runtime, `unreachable` chỉ đúng mẫu abort ⇒ không có `unreachable` MỚI, không cờ UB/fast-math/contract/reassoc, không assume) CỘNG:
 /// (R1) với mỗi (hàm, loại abort) số lời gọi `gritrt_abort` KHÔNG giảm so với IR trước tối ưu — giảm = dấu hiệu bộ tối ưu đã xoá một kiểm tra;
 /// (R2) không `llvm.fma`/`llvm.fmuladd`; (R3) không thuộc tính hàm `unsafe-fp-math`… (xem `UNSAFE_FP_ATTRS`).
 #[must_use]
 pub fn check_post(m: &Module<'_>, input: &GuardInput<'_>, pre: &PreFacts) -> Vec<String> {
-    let mut v = check_module(m, input);
+    let mut v = check_common(m, input);
+    v.extend(fn_attr_violations(m, false));
     let post = abort_profile(m);
     for ((f, k), n) in &pre.aborts {
         let now = post.get(&(f.clone(), k.clone())).copied().unwrap_or(0);
@@ -360,16 +566,6 @@ pub fn check_post(m: &Module<'_>, input: &GuardInput<'_>, pre: &PreFacts) -> Vec
     }
     for f in m.get_functions() {
         let fname = f.get_name().to_string_lossy().into_owned();
-        for a in f.attributes(AttributeLoc::Function) {
-            if a.is_string() {
-                let key = a.get_string_kind_id().to_string_lossy().into_owned();
-                if UNSAFE_FP_ATTRS.contains(&key.as_str()) {
-                    v.push(format!(
-                        "{fname}: thuộc tính hàm số thực không an toàn `{key}`"
-                    ));
-                }
-            }
-        }
         for bb in f.get_basic_blocks() {
             let mut cur = bb.get_first_instruction();
             while let Some(inst) = cur {
@@ -386,9 +582,18 @@ pub fn check_post(m: &Module<'_>, input: &GuardInput<'_>, pre: &PreFacts) -> Vec
     v
 }
 
-/// Kiểm một module. Trả danh sách vi phạm (rỗng = chấp nhận).
+/// Kiểm một module (IR TRƯỚC tối ưu, ngay sau codegen). Trả danh sách vi phạm (rỗng = chấp nhận). Gồm luật chung ([`check_common`]) CỘNG
+/// luật chỉ-trước-tối-ưu (V3-22 G5/G7): không `inttoptr`, không thuộc tính hàm dạng chuỗi nào (codegen không phát; bộ tối ưu được phép).
 #[must_use]
 pub fn check_module(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
+    let mut v = check_common(m, input);
+    v.extend(fn_attr_violations(m, true));
+    v.extend(inttoptr_violations(m));
+    v
+}
+
+/// Luật chung của Guard trước và sau tối ưu.
+fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
 
     // 1. verifier
@@ -401,11 +606,7 @@ pub fn check_module(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
         .get_global_metadata(ATTEST_KEY)
         .iter()
         .flat_map(|md| md.get_node_values().unwrap_or_default())
-        .filter_map(|x| {
-            let mv = x.into_metadata_value();
-            mv.get_string_value()
-                .map(|s| String::from_utf8_lossy(s).into_owned())
-        })
+        .map(|x| md_str(x).unwrap_or_else(|| NOT_A_STRING.to_string()))
         .collect();
     match got.as_slice() {
         [a] if a == input.attestation => {}
@@ -420,6 +621,16 @@ pub fn check_module(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
 
     v.extend(instance_violations(m, input));
     v.extend(runtime_address_violations(m));
+    v.extend(module_text_violations(m));
+    // G3: biến toàn cục đặc biệt của LLVM (`llvm.global_ctors/dtors`, `llvm.used`…)
+    for g in m.get_globals() {
+        let name = g.get_name().to_string_lossy().into_owned();
+        if name.starts_with("llvm.") {
+            v.push(format!(
+                "biến toàn cục đặc biệt của LLVM `{name}` bị cấm (ctor/dtor chạy mã ngoài `gt_entry`)"
+            ));
+        }
+    }
 
     let noreturn_kind = Attribute::get_named_enum_kind_id("noreturn");
     for f in m.get_functions() {
@@ -463,6 +674,16 @@ pub fn check_module(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
                         ));
                     }
                 }
+                // 3b'. (V3-22 G1) lời gọi không trực tiếp: đích phải là kết quả lệnh / tham số / hằng — không inline asm
+                if inst.get_opcode() == InstructionOpcode::Call
+                    && callee_name(&inst).is_none()
+                    && !indirect_callee_ok(f, &inst)
+                {
+                    v.push(format!(
+                        "{fname}/{bname}: lời gọi inline asm (hoặc đích không phải giá trị) bị cấm: {}",
+                        inst.print_to_string().to_string().trim()
+                    ));
+                }
                 // 3c. không `invoke`/`callbr` (không qua được `callee_name`)
                 if matches!(
                     inst.get_opcode(),
@@ -488,27 +709,21 @@ pub fn check_module(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
                         ));
                     }
                 }
-                // 5. cờ UB / assume
+                // 5. cờ UB / assume. Cờ của LỆNH đọc qua API (V3-22). Lưới dự phòng: văn bản lệnh ĐÃ BỎ TÊN (cờ chưa có API trong LLVM-C 20:
+                // `samesign`, `uitofp nneg`; cờ trong biểu thức hằng). BIỂU THỨC HẰNG `getelementptr inbounds nuw (...)` mang cờ GEP hợp lệ
+                // như LỆNH GEP (miễn): FB-9. CHỈ bỏ cụm từ GEP; `add nuw`/`mul nsw`... vẫn bị từ chối.
                 let text = inst.print_to_string().to_string();
                 let is_gep = inst.get_opcode() == InstructionOpcode::GetElementPtr;
-                if !is_gep {
-                    // bỏ phần sau `, !` (metadata) và chuỗi trong ngoặc kép
-                    let body = text.split(", !").next().unwrap_or(&text);
-                    // BIỂU THỨC HẰNG `getelementptr inbounds nuw (i8, ptr @g, i64 K)` (LLVM 20 chuẩn hoá GEP struct thành offset byte sau mem2reg/sroa/early-cse) mang
-                    // cờ GEP hợp lệ y như LỆNH GEP (đã được miễn ở trên): không phải số học của chương trình. FB-9: thiếu miễn này làm hồ sơ release từ chối mọi
-                    // chương trình có `static Mutex`. CHỈ bỏ cụm từ GEP; `add nuw`/`mul nsw`... vẫn bị từ chối.
-                    let body = body
-                        .replace("getelementptr inbounds nuw", "getelementptr")
-                        .replace("getelementptr nuw", "getelementptr");
-                    for tok in body.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '.') {
-                        if UB_FLAGS.contains(&tok) {
-                            v.push(format!(
-                                "{fname}/{bname}: cờ sinh poison/UB `{tok}` trong `{}`",
-                                text.trim()
-                            ));
-                            break;
-                        }
-                    }
+                if let Some(tok) = api_poison_flag(&inst) {
+                    v.push(format!(
+                        "{fname}/{bname}: cờ sinh poison/UB `{tok}` trong `{}`",
+                        text.trim()
+                    ));
+                } else if !is_gep && let Some(tok) = text_poison_flag(&text) {
+                    v.push(format!(
+                        "{fname}/{bname}: cờ sinh poison/UB `{tok}` (quét chữ) trong `{}`",
+                        text.trim()
+                    ));
                 }
                 if text.contains("llvm.assume") {
                     v.push(format!(

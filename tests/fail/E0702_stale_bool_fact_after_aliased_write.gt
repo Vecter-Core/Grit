@@ -1,0 +1,11 @@
+// expect: fail E0702
+// note: V3-12e — ghi *p ← false qua &!b phải xoá sự kiện/vị từ của b (prop_of bỏ qua aliased)
+ƒ main() → u32 ! ∅ {
+  μ b: bool ≔ true;
+  ⎇ b {
+    p ≔ &!b;
+    *p ← false;
+    ⎇ ¬b { μ x: u32 ≔ 1u32; ⟳ true ↓ x { } }
+  }
+  0u32
+}

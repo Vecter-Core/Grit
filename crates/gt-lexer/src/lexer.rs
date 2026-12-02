@@ -130,11 +130,18 @@ fn is_reserved_letter(c: char) -> bool {
 }
 
 fn is_ident_start(c: char) -> bool {
-    (unicode_ident::is_xid_start(c) || c == '_') && !is_reserved_letter(c) && !is_forbidden(c)
+    (unicode_ident::is_xid_start(c) || c == '_')
+        && c != '\u{00B5}'
+        && !is_reserved_letter(c)
+        && !is_forbidden(c)
 }
 
 fn is_ident_continue(c: char) -> bool {
-    unicode_ident::is_xid_continue(c) && !is_reserved_letter(c) && !is_forbidden(c)
+    // V3-20: MICRO SIGN U+00B5 là XID_Continue nhưng là homoglyph của `μ` (KW_MUT): không bao giờ thuộc định danh.
+    unicode_ident::is_xid_continue(c)
+        && c != '\u{00B5}'
+        && !is_reserved_letter(c)
+        && !is_forbidden(c)
 }
 
 /// Hai script khác nhau (không kể Common/Inherited/Unknown) trong cùng một định danh (E1203).
@@ -832,6 +839,13 @@ impl Lexer<'_> {
                     self.bump();
                     self.bump();
                     self.push(TokenKind::CharLit(c.to_string()), start);
+                } else if c == '\u{00B5}' {
+                    self.bump();
+                    self.bad(
+                        ErrorCode::E1203,
+                        "'µ (U+00B5) trông giống 'μ' (ký hiệu dành riêng KW_MUT)",
+                        start,
+                    );
                 } else if is_ident_start(c) {
                     self.bump();
                     while let Some(n) = self.peek() {

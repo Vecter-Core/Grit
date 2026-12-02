@@ -1,0 +1,6 @@
+// expect: pass
+// note: ADR-P2-02 Q8 bước S2b: `■ B` khởi tạo bằng hàm đọc `■ A` khai SAU ⇒ thứ tự khởi tạo là A rồi B (phụ thuộc bắc cầu qua lời gọi hàm)
+■ B: u32 ≔ f();
+■ A: u32 ≔ 5u32;
+ƒ f() → u32 ! ∅ { A + 1u32 }
+ƒ main() → u32 ! ∅ { B + A }

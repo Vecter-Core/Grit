@@ -1094,18 +1094,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             for s in &bd.statements {
                 match &s.kind {
                     StatementKind::Assign(p, rv) => self.assign(&mut fx, p, rv)?,
-                    StatementKind::Wipe(p) => {
-                        // ADR-P2-03: xoá chỗ nguồn sau move — chỉ khi kiểu SAU KHI THẾ chứa Secret
-                        if let Some(pty) = gt_mir::types::place_ty(fx.body, p) {
-                            let ty = Self::sub(&fx, &pty);
-                            if self.t.db.contains_secret(&ty) {
-                                let pv = self.place(&fx, p)?;
-                                self.secret_wipe(pv.ptr, &ty)?;
-                            }
-                        } else {
-                            return internal(format!("Wipe: kiểu của {p:?}"));
-                        }
-                    }
+                    StatementKind::Wipe(p) => self.wipe_place(&fx, p)?,
                     StatementKind::StorageLive(_)
                     | StatementKind::StorageDead(_)
                     | StatementKind::FakeRead(..)
@@ -1115,9 +1104,38 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             let Some(term) = &bd.terminator else {
                 return internal("khối MIR thiếu terminator");
             };
-            self.terminator(&mut fx, &term.kind)?;
+            // V3-14c (QĐ-1): chỗ bị move vào lời gọi PHÂN KỲ — luật một chỗ ở `gt_mir::secret` (cùng thông dịch MIR)
+            let Ok(bb) = u32::try_from(i) else {
+                return internal("quá nhiều khối");
+            };
+            let dw = match gt_mir::secret::divergent_call_wipes(
+                fx.body,
+                &self.t.db,
+                gt_mir::BasicBlock(bb),
+            ) {
+                Ok(v) => v,
+                Err(e) => return internal(e),
+            };
+            self.terminator(&mut fx, &term.kind, &dw)?;
         }
         Ok(())
+    }
+
+    /// ADR-P2-03: xoá chỗ nguồn sau move — chỉ khi kiểu SAU KHI THẾ chứa Secret; bí danh của static bất biến thì không xoá global (V3-10b).
+    fn wipe_place(&mut self, fx: &Fx<'ctx, '_>, p: &Place) -> R<()> {
+        if fx.static_alias.contains_key(&p.local.index()) {
+            return Ok(());
+        }
+        if let Some(pty) = gt_mir::types::place_ty(fx.body, p) {
+            let ty = Self::sub(fx, &pty);
+            if self.t.db.contains_secret(&ty) {
+                let pv = self.place(fx, p)?;
+                self.secret_wipe(pv.ptr, &ty)?;
+            }
+            Ok(())
+        } else {
+            internal(format!("Wipe: kiểu của {p:?}"))
+        }
     }
 
     /// Quét thân: (a) local gán một lần bằng `AtomicOrdering::X` ⇒ hằng; (b) local TẠM gán một lần từ `Const::Item(static)` ⇒ bí danh.
@@ -1243,6 +1261,14 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         subst_inst(ty, &fx.params, &fx.args)
     }
 
+    /// Địa chỉ ô nhớ của một local (bí danh static ⇒ global của static; V3-09).
+    fn local_ptr(&mut self, fx: &Fx<'ctx, '_>, l: usize) -> R<PointerValue<'ctx>> {
+        if let Some(node) = fx.static_alias.get(&l) {
+            return Ok(self.static_global(*node)?.as_pointer_value());
+        }
+        Ok(fx.locals[l])
+    }
+
     fn place(&mut self, fx: &Fx<'ctx, '_>, p: &Place) -> R<PlaceVal<'ctx>> {
         let mut pv = PlaceVal {
             ptr: fx.locals[p.local.index()],
@@ -1300,12 +1326,9 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                     pv.meta = None;
                 }
                 PlaceElem::Index(l) => {
-                    let idx = llvm(self.builder.build_load(
-                        self.i64t(),
-                        fx.locals[l.index()],
-                        "idx",
-                    ))?
-                    .into_int_value();
+                    let lp = self.local_ptr(fx, l.index())?;
+                    let idx =
+                        llvm(self.builder.build_load(self.i64t(), lp, "idx"))?.into_int_value();
                     match pv.ty.clone() {
                         Ty::Array(elem, _) => {
                             let at = self.lower_ty(&pv.ty)?;
@@ -1331,19 +1354,14 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                         },
                         other => return unsupported(format!("Subslice trên {other:?}")),
                     };
-                    let f = llvm(self.builder.build_load(
-                        self.i64t(),
-                        fx.locals[from.index()],
-                        "from",
-                    ))?
-                    .into_int_value();
+                    let fp = self.local_ptr(fx, from.index())?;
+                    let f =
+                        llvm(self.builder.build_load(self.i64t(), fp, "from"))?.into_int_value();
                     let t = match to {
-                        Some(l) => llvm(self.builder.build_load(
-                            self.i64t(),
-                            fx.locals[l.index()],
-                            "to",
-                        ))?
-                        .into_int_value(),
+                        Some(l) => {
+                            let tp = self.local_ptr(fx, l.index())?;
+                            llvm(self.builder.build_load(self.i64t(), tp, "to"))?.into_int_value()
+                        }
                         None => len,
                     };
                     let et = self.lower_ty(&elem)?;
@@ -1368,6 +1386,12 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         match o {
             Operand::Copy(p) | Operand::Move(p) => {
                 let pv = self.place(fx, p)?;
+                if fx.static_alias.contains_key(&p.local.index()) && self.has_interior_mut(&pv.ty) {
+                    // V3-10c: sao chép bitwise một static có mutability bên trong (Mutex/Atomic/Cell) không nguyên tử
+                    return unsupported(
+                        "sao chép giá trị của static có mutability bên trong (Atomic/Mutex/Cell)",
+                    );
+                }
                 let v = self.load_place(&pv)?;
                 Ok((v, pv.ty))
             }
@@ -1544,6 +1568,11 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         ops: &[Operand],
     ) -> R<()> {
         let ct = self.lower_ty(dty)?;
+        // V3-11: đọc HẾT toán hạng trước khi ghi bất kỳ trường nào của đích (đích có thể là nguồn: `p ← (p.1, p.0)`)
+        let mut vals = Vec::with_capacity(ops.len());
+        for op in ops {
+            vals.push(self.operand(fx, op)?.0);
+        }
         // (con trỏ gốc của các trường, kiểu struct chứa chúng)
         let (base, st): (PointerValue<'ctx>, Option<StructType<'ctx>>) = match kind {
             AggregateKind::Tuple => (dp, Some(ct.into_struct_type())),
@@ -1568,8 +1597,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 }
             }
         };
-        for (i, op) in ops.iter().enumerate() {
-            let (v, _) = self.operand(fx, op)?;
+        for (i, v) in vals.into_iter().enumerate() {
             let slot = match (kind, st) {
                 (AggregateKind::Array(_), _) => {
                     let ix = self.i64t().const_int(i as u64, false);
@@ -1783,9 +1811,6 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             BinOp::Mul | BinOp::MulWrap => llvm(self.builder.build_int_mul(a, b, "mul"))?,
             BinOp::Div | BinOp::Rem => {
                 let bits = a.get_type().get_bit_width();
-                if bits > 64 {
-                    return unsupported("chia 128 bit (cần __divti3)");
-                }
                 // LLVM: chia 0 và MIN / -1 là UB ⇒ chặn tại chỗ như MỘT LỚP PHÒNG THỦ, dù MIR đã có Assert (D3).
                 let zero = a.get_type().const_zero();
                 let nz = llvm(
@@ -1802,7 +1827,13 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                     },
                 )?;
                 if signed {
-                    let min = a.get_type().const_int(1u64 << (bits - 1), false);
+                    let min = if bits > 64 {
+                        // 128 bit: 2^127 = {thấp: 0, cao: 1 << 63}
+                        a.get_type()
+                            .const_int_arbitrary_precision(&[0, 1u64 << (bits - 65)])
+                    } else {
+                        a.get_type().const_int(1u64 << (bits - 1), false)
+                    };
                     let minus1 = a.get_type().const_all_ones();
                     let is_min =
                         llvm(
@@ -1817,6 +1848,11 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                     let bad = llvm(self.builder.build_and(is_min, is_m1, "bad"))?;
                     let ok = llvm(self.builder.build_not(bad, "okd"))?;
                     self.guard(fx, ok, abort_kind::OVERFLOW)?;
+                }
+                if bits > 64 {
+                    // 128 bit: chia dài INLINE (không `__udivti3`/`__divti3` của compiler-rt: không thêm thành phần liên kết, không thêm hàm định nghĩa
+                    // ngoài `!gt.instances` cho Guard).
+                    return Ok(self.divrem128(fx, op == BinOp::Rem, signed, a, b)?.into());
                 }
                 match (op, signed) {
                     (BinOp::Div, true) => llvm(self.builder.build_int_signed_div(a, b, "sdiv"))?,
@@ -1891,6 +1927,128 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             BinOp::BitAnd => llvm(self.builder.build_and(a, b, "and"))?,
         };
         Ok(v.into())
+    }
+
+    /// Chia/lấy dư 128 bit bằng thuật toán dịch-trừ (restoring) 128 vòng, viết thẳng vào hàm hiện tại. Tiền điều kiện (đã chặn ở `binop`):
+    /// `b ≠ 0` và không phải `MIN / -1`. Có dấu: chia trên trị tuyệt đối (`MIN` ⇒ 2^127 đúng ở miền không dấu), thương âm nếu hai dấu khác nhau,
+    /// dư cùng dấu số bị chia (khớp `i128::wrapping_div/rem` của Rust).
+    fn divrem128(
+        &mut self,
+        fx: &mut Fx<'ctx, '_>,
+        want_rem: bool,
+        signed: bool,
+        a: IntValue<'ctx>,
+        b: IntValue<'ctx>,
+    ) -> R<IntValue<'ctx>> {
+        let t = a.get_type();
+        let i32t = self.ctx.i32_type();
+        let zero = t.const_zero();
+        let (ua, ub, a_neg, b_neg) = if signed {
+            let an = llvm(
+                self.builder
+                    .build_int_compare(IntPredicate::SLT, a, zero, "d128.an"),
+            )?;
+            let bn = llvm(
+                self.builder
+                    .build_int_compare(IntPredicate::SLT, b, zero, "d128.bn"),
+            )?;
+            let na = llvm(self.builder.build_int_neg(a, "d128.na"))?;
+            let nb = llvm(self.builder.build_int_neg(b, "d128.nb"))?;
+            let ua = llvm(self.builder.build_select(an, na, a, "d128.ua"))?.into_int_value();
+            let ub = llvm(self.builder.build_select(bn, nb, b, "d128.ub"))?.into_int_value();
+            (ua, ub, Some(an), Some(bn))
+        } else {
+            (a, b, None, None)
+        };
+        let pre = self
+            .builder
+            .get_insert_block()
+            .ok_or_else(|| CodegenError::Internal("divrem128 không có khối".into()))?;
+        let head = self.ctx.append_basic_block(fx.f, "d128.head");
+        let body = self.ctx.append_basic_block(fx.f, "d128.body");
+        let done = self.ctx.append_basic_block(fx.f, "d128.done");
+        llvm(self.builder.build_unconditional_branch(head))?;
+        self.builder.position_at_end(head);
+        let n = llvm(self.builder.build_phi(i32t, "d128.n"))?;
+        let q = llvm(self.builder.build_phi(t, "d128.q"))?;
+        let r = llvm(self.builder.build_phi(t, "d128.r"))?;
+        let (nv, qv, rv) = (
+            n.as_basic_value().into_int_value(),
+            q.as_basic_value().into_int_value(),
+            r.as_basic_value().into_int_value(),
+        );
+        let more = llvm(self.builder.build_int_compare(
+            IntPredicate::ULT,
+            nv,
+            i32t.const_int(128, false),
+            "d128.more",
+        ))?;
+        llvm(self.builder.build_conditional_branch(more, body, done))?;
+        self.builder.position_at_end(body);
+        let sh32 = llvm(
+            self.builder
+                .build_int_sub(i32t.const_int(127, false), nv, "d128.sh32"),
+        )?;
+        let sh = llvm(self.builder.build_int_z_extend(sh32, t, "d128.sh"))?;
+        let one = t.const_int(1, false);
+        let bit = llvm(self.builder.build_and(
+            llvm(self.builder.build_right_shift(ua, sh, false, "d128.sr"))?,
+            one,
+            "d128.bit",
+        ))?;
+        let carry =
+            llvm(
+                self.builder
+                    .build_right_shift(rv, t.const_int(127, false), false, "d128.carry"),
+            )?;
+        let r1 = llvm(self.builder.build_or(
+            llvm(self.builder.build_left_shift(rv, one, "d128.rs"))?,
+            bit,
+            "d128.r1",
+        ))?;
+        let c_set = llvm(
+            self.builder
+                .build_int_compare(IntPredicate::NE, carry, zero, "d128.cs"),
+        )?;
+        let r_ge = llvm(
+            self.builder
+                .build_int_compare(IntPredicate::UGE, r1, ub, "d128.ge"),
+        )?;
+        let ge = llvm(self.builder.build_or(c_set, r_ge, "d128.sub"))?;
+        let r_sub = llvm(self.builder.build_int_sub(r1, ub, "d128.rsub"))?;
+        let r2 = llvm(self.builder.build_select(ge, r_sub, r1, "d128.r2"))?.into_int_value();
+        let ge_i = llvm(self.builder.build_int_z_extend(ge, t, "d128.gei"))?;
+        let q2 = llvm(self.builder.build_or(
+            llvm(self.builder.build_left_shift(qv, one, "d128.qs"))?,
+            ge_i,
+            "d128.q2",
+        ))?;
+        let n2 = llvm(
+            self.builder
+                .build_int_add(nv, i32t.const_int(1, false), "d128.n2"),
+        )?;
+        let body_end = self
+            .builder
+            .get_insert_block()
+            .ok_or_else(|| CodegenError::Internal("divrem128 mất khối".into()))?;
+        llvm(self.builder.build_unconditional_branch(head))?;
+        n.add_incoming(&[(&i32t.const_zero(), pre), (&n2, body_end)]);
+        q.add_incoming(&[(&zero, pre), (&q2, body_end)]);
+        r.add_incoming(&[(&zero, pre), (&r2, body_end)]);
+        self.builder.position_at_end(done);
+        let mag = if want_rem { rv } else { qv };
+        if let (Some(an), Some(bn)) = (a_neg, b_neg) {
+            let neg_res = if want_rem {
+                an
+            } else {
+                llvm(self.builder.build_xor(an, bn, "d128.sx"))?
+            };
+            let nm = llvm(self.builder.build_int_neg(mag, "d128.nm"))?;
+            return Ok(
+                llvm(self.builder.build_select(neg_res, nm, mag, "d128.res"))?.into_int_value(),
+            );
+        }
+        Ok(mag)
     }
 
     fn call_intrinsic(
@@ -2019,7 +2177,8 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             if fi.bits() <= 32 {
                 return Ok(self.ctx.bool_type().const_int(1, false).into());
             }
-            let i64t = self.i64t();
+            // FB-V3-22b: hằng cùng kiểu với `x` (i64 HOẶC i128) — trước đây luôn `i64` ⇒ verifier từ chối `add i128 %x, i64 …`
+            let i64t = iv.get_type();
             let lim = 1u64 << 53;
             let ok = if fi.signed() {
                 // (x + 2^53) <= 2^54 theo so sánh KHÔNG dấu
@@ -2071,12 +2230,26 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
 
     // ---------------------------------------------------------------- terminator
 
-    fn terminator(&mut self, fx: &mut Fx<'ctx, '_>, k: &TerminatorKind) -> R<()> {
+    fn terminator(
+        &mut self,
+        fx: &mut Fx<'ctx, '_>,
+        k: &TerminatorKind,
+        divergent_wipes: &[Place],
+    ) -> R<()> {
         match k {
             TerminatorKind::Goto(b) => {
                 llvm(
                     self.builder
                         .build_unconditional_branch(fx.blocks[b.index()]),
+                )?;
+            }
+            TerminatorKind::Drop { place, target }
+                if fx.static_alias.contains_key(&place.local.index()) =>
+            {
+                // V3-10a: bí danh của static bất biến — không chạy Drop lên global
+                llvm(
+                    self.builder
+                        .build_unconditional_branch(fx.blocks[target.index()]),
                 )?;
             }
             TerminatorKind::Drop { place, target } => {
@@ -2159,7 +2332,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 dest,
                 target,
                 ..
-            } => self.call(fx, callee, args, dest, *target)?,
+            } => self.call(fx, callee, args, dest, *target, divergent_wipes)?,
         }
         Ok(())
     }
@@ -2356,6 +2529,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         args: &[Operand],
         dest: &Place,
         target: Option<gt_mir::BasicBlock>,
+        divergent_wipes: &[Place],
     ) -> R<()> {
         let mut vals: Vec<BasicValueEnum<'ctx>> = Vec::new();
         let mut tys: Vec<Ty> = Vec::new();
@@ -2363,6 +2537,10 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             let (v, t) = self.operand(fx, a)?;
             vals.push(v);
             tys.push(t);
+        }
+        // V3-14c: lời gọi phân kỳ không có cạnh trở về ⇒ xoá chỗ nguồn SAU khi đã đọc đối số vào giá trị SSA, TRƯỚC `call`
+        for p in divergent_wipes {
+            self.wipe_place(fx, p)?;
         }
         let result: Option<BasicValueEnum<'ctx>> = match callee {
             Callee::Fn { node, generics } => {
@@ -3561,9 +3739,35 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             llvm(self.builder.build_load(self.ptr_type(), ptr_p, "old"))?.into_pointer_value();
         // len ≤ cap và cap*size không tràn (đã kiểm ở lần cấp trước) ⇒ len*size không tràn
         let used = llvm(self.builder.build_int_mul(len, sz, "used"))?;
-        llvm(self.builder.build_memcpy(np, align, old, align, used))?;
+        self.memcpy_nonempty(fx, np, align, old, align, used)?;
         llvm(self.builder.build_store(ptr_p, np))?;
         llvm(self.builder.build_store(cap_p, ncap))?;
+        Ok(())
+    }
+
+    /// V3-23: `llvm.memcpy` với con trỏ `null` là UB ngay cả khi độ dài 0 ⇒ chỉ chép khi `len != 0`
+    fn memcpy_nonempty(
+        &mut self,
+        fx: &Fx<'ctx, '_>,
+        dst: PointerValue<'ctx>,
+        da: u32,
+        src: PointerValue<'ctx>,
+        sa: u32,
+        len: IntValue<'ctx>,
+    ) -> R<()> {
+        let nz = llvm(self.builder.build_int_compare(
+            IntPredicate::NE,
+            len,
+            len.get_type().const_zero(),
+            "cpy.nz",
+        ))?;
+        let doit = self.ctx.append_basic_block(fx.f, "cpy.do");
+        let done = self.ctx.append_basic_block(fx.f, "cpy.done");
+        llvm(self.builder.build_conditional_branch(nz, doit, done))?;
+        self.builder.position_at_end(doit);
+        llvm(self.builder.build_memcpy(dst, da, src, sa, len))?;
+        llvm(self.builder.build_unconditional_branch(done))?;
+        self.builder.position_at_end(done);
         Ok(())
     }
 
@@ -3661,7 +3865,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             llvm(self.builder.build_load(self.ptr_type(), ptr_p, "cur"))?.into_pointer_value();
         let i8t: BasicTypeEnum<'ctx> = self.ctx.i8_type().into();
         let dst = self.gep(i8t, cur, &[len])?;
-        llvm(self.builder.build_memcpy(dst, 1, src, 1, n))?;
+        self.memcpy_nonempty(fx, dst, 1, src, 1, n)?;
         llvm(self.builder.build_store(len_p, sum_v))?;
         Ok(())
     }
@@ -3943,7 +4147,12 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             return internal("Option thiếu đối số kiểu");
         };
         let lt = self.lower_ty(t)?;
-        llvm(self.builder.build_load(lt, f0, "opt.val"))
+        let val = llvm(self.builder.build_load(lt, f0, "opt.val"))?;
+        // V3-14a (D13): `unwrap` chép `Option<T>` vào ô tạm `opt.tmp`; giá trị đã nạp vào thanh ghi ⇒ xoá bản Secret còn trên ngăn xếp
+        if intr == Intr::OptUnwrap && self.t.db.secret_used && self.t.db.contains_secret(&opt_ty) {
+            self.secret_wipe(ptr, &opt_ty)?;
+        }
+        Ok(val)
     }
 
     /// `Cap<Env>::var` → `Option<&str>`: tay cầm `h ≥ 0` ⇒ `Some(khung nhìn bảng tệp h)`, ngược lại `None` (TCB A, 2026-11-30).

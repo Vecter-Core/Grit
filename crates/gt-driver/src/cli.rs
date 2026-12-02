@@ -291,10 +291,11 @@ fn run_llvm(
     res: &mut CheckResult,
     cli: &Cli,
 ) -> Result<RunReport, i32> {
-    let dir = std::env::temp_dir().join(format!("gritc-{}", std::process::id()));
-    if let Err(e) = std::fs::create_dir_all(&dir) {
-        return Err(usage_err(&format!("không tạo được {}: {e}", dir.display())));
-    }
+    // V3-38: thư mục tạm khó đoán + 0700 (không dùng `/tmp/gritc-<pid>` đoán được)
+    let dir = match crate::native::secure_temp_dir("gritc") {
+        Ok(d) => d,
+        Err(e) => return Err(usage_err(&format!("không tạo được thư mục tạm: {e}"))),
+    };
     let exe = dir.join("prog.exe");
     let att = crate::pipeline::attestation(res, &crate::pipeline::mir_dump(art));
     let r = match crate::native::build_exe_profile(art, &exe, true, &att, cli.profile) {

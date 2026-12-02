@@ -448,6 +448,21 @@ pub fn parse(src: &str) -> R<Module> {
                 name: ident(name).map_err(|e| wrap(n, e))?,
                 bytes,
             });
+        } else if let Some(rest) = l.strip_prefix("static @") {
+            // `static @tên = <kiểu> init @hàm` (ADR-P2-02 Q8)
+            let (name, r) = rest
+                .split_once(" = ")
+                .ok_or_else(|| wrap(n, "static cần `@tên = kiểu init @hàm`".into()))?;
+            let (ty, r) = ty_then(r).map_err(|e| wrap(n, e))?;
+            let init = r
+                .trim()
+                .strip_prefix("init @")
+                .ok_or_else(|| wrap(n, "static thiếu `init @hàm`".into()))?;
+            m.statics.push(crate::Static {
+                name: ident(name).map_err(|e| wrap(n, e))?,
+                ty,
+                init: ident(init).map_err(|e| wrap(n, e))?,
+            });
         } else if let Some(rest) = l.strip_prefix("declare @") {
             let (name, r) = rest
                 .split_once('(')

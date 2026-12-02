@@ -309,6 +309,17 @@ pub struct Global {
     pub bytes: Vec<u8>,
 }
 
+/// Biến toàn cục GHI ĐƯỢC (`■` static, ADR-P2-02 Q8): vùng `ty` căn lề theo bố cục, được khởi tạo MỘT lần bằng giá trị trả của `init` (hàm
+/// không tham số trong module, trả đúng `ty`) TRƯỚC hàm vào, theo THỨ TỰ trong `Module::statics`. Cùng không gian tên `@` với [`Global`];
+/// địa chỉ là `Opd::Global(name)` (kiểu `ptr`). Verifier: G0111 (hàm khởi tạo), G0112 (khởi tạo chỉ chạm static khai TRƯỚC nó, bắc cầu qua lời
+/// gọi). GLIR KHÔNG kiểm tính bất biến ngôn ngữ của `■` (chỉ ghi qua Atomic/Mutex/Cell): việc đó của M4/M6 — vùng ghi được như `global` LLVM.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Static {
+    pub name: String,
+    pub ty: Ty,
+    pub init: String,
+}
+
 /// Khai báo hàm ngoài (runtime) mà GLIR được phép gọi.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Decl {
@@ -320,6 +331,8 @@ pub struct Decl {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Module {
     pub globals: Vec<Global>,
+    /// static ghi được, THEO THỨ TỰ khởi tạo
+    pub statics: Vec<Static>,
     pub decls: Vec<Decl>,
     pub funcs: Vec<Func>,
 }

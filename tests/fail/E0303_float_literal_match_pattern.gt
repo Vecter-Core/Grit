@@ -1,0 +1,6 @@
+// expect: fail E0303
+// note: V3-21a/FB-V3-21: literal số thực làm pattern của `⌥` là so bằng f64 ngầm — D4 cấm
+ƒ main() → u32 ! ∅ {
+  x ≔ 1.5f64;
+  ⌥ x { 1.5 ↦ 1u32, _ ↦ 0u32 }
+}

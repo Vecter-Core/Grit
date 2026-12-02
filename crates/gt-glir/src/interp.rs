@@ -337,6 +337,7 @@ fn cmp(p: CmpPred, w: u32, a: u128, b: u128) -> bool {
 pub fn run(f: &Func, args: &[u128], fuel: u64) -> Outcome {
     let m = Module {
         globals: Vec::new(),
+        statics: Vec::new(),
         decls: Vec::new(),
         funcs: vec![f.clone()],
     };
@@ -403,6 +404,16 @@ pub fn run_module_stats(
         mem.push(g.bytes.iter().map(|b| Byte::B(*b)).collect());
     }
     let nro = mem.len();
+    // static ghi được (ADR-P2-02 Q8): vùng CHƯA GHI (đọc trước khởi tạo ⇒ `Ub`, không phải 0), căn lề theo kiểu, sau các vùng chỉ-đọc
+    for st in &m.statics {
+        let l = layout(&st.ty);
+        if l.size > MAX_SLOT_BYTES {
+            return (Outcome::OutOfFuel, Vec::new(), Stats::default());
+        }
+        gl.insert(st.name.clone(), mem.len());
+        aligns.insert(mem.len(), l.align.max(1));
+        mem.push(vec![Byte::Uninit; l.size as usize]);
+    }
     let mut refs: Vec<usize> = Vec::new();
     let vals: Vec<Val> = args
         .iter()
@@ -445,7 +456,11 @@ pub fn run_module_stats(
         wipes: RefCell::new(0),
         aligns: RefCell::new(aligns),
     };
-    let mut out = exec(f, &vals, &mut fuel, 0, &mut mem, &glob);
+    // khởi tạo static MỘT lần, theo thứ tự, TRƯỚC hàm được gọi (như `gt_entry` gọi hàm khởi tạo trước `main`); thất bại ⇒ kết quả của lần chạy
+    let mut out = match init_statics(m, &mut fuel, &mut mem, &glob) {
+        Ok(()) => exec(f, &vals, &mut fuel, 0, &mut mem, &glob),
+        Err(o) => o,
+    };
     if let Outcome::Ptr(a, _) = out
         && glob.freed.borrow().contains(&a)
     {
@@ -479,6 +494,48 @@ pub fn run_module_stats(
         heap_live: glob.heap.borrow().len(),
     };
     (out, fin, stats)
+}
+
+/// Chạy hàm khởi tạo của từng static theo thứ tự `m.statics` và ghi giá trị trả vào vùng của static.
+fn init_statics(
+    m: &Module,
+    fuel: &mut u64,
+    mem: &mut Vec<Vec<Byte>>,
+    glob: &Glob<'_>,
+) -> Result<(), Outcome> {
+    for st in &m.statics {
+        let Some(f) = glob.funcs.get(st.init.as_str()).copied() else {
+            return Err(Outcome::Ub(format!(
+                "static @{}: không có hàm khởi tạo",
+                st.name
+            )));
+        };
+        if !f.params.is_empty() || f.ret != st.ty {
+            return Err(Outcome::Ub(format!(
+                "static @{}: hàm khởi tạo sai chữ ký",
+                st.name
+            )));
+        }
+        let size = layout(&st.ty).size;
+        let bytes: Vec<Byte> = match exec(f, &[], fuel, 0, mem, glob) {
+            Outcome::Value(Some(v)) if st.ty.is_int() || st.ty == Ty::F64 => int_bytes(v, size),
+            Outcome::Ptr(a, o) if st.ty == Ty::Ptr => (0..8u8).map(|k| Byte::P(a, o, k)).collect(),
+            Outcome::Bytes(bs) if bs.len() as u64 == size => bs,
+            Outcome::Agg(bs) if bs.len() as u64 == size => {
+                bs.iter().map(|b| b.map_or(Byte::Uninit, Byte::B)).collect()
+            }
+            o @ (Outcome::Abort(_) | Outcome::Ub(_) | Outcome::OutOfFuel) => return Err(o),
+            other => {
+                return Err(Outcome::Ub(format!(
+                    "static @{}: giá trị khởi tạo không khớp kiểu ({other:?})",
+                    st.name
+                )));
+            }
+        };
+        let a = glob.gl[&st.name];
+        mem[a] = bytes;
+    }
+    Ok(())
 }
 
 /// Môi trường chung của một lần chạy: tên global → vùng và số vùng chỉ-đọc đứng đầu.

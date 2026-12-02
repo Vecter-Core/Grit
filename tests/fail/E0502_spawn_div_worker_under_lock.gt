@@ -1,0 +1,16 @@
+// expect: fail E0502
+// note: ADR-P2-12 hệ quả (1): `spawn` worker `div` từ BÊN TRONG `with` bị từ chối (`detach` giữ `div` của worker) — viết lại: spawn ngoài `with`
+#level("10")
+▢ Lo { }
+■ LO: Mutex<u32, Lo> ≔ Mutex::new(0u32);
+■ FLAG: Atomic<bool> ≔ Atomic::new(false);
+ƒ worker(n: u32) ! {div} {
+  ⟳ {
+    ⎇ FLAG.load(AtomicOrdering::Acquire) { ⊠; }
+  }
+}
+ƒ body(v: &!u32, n: u32) → u32 ! {div} {
+  spawn(worker, 1u32);
+  *v
+}
+ƒ go() → u32 ! {div, lock(Lo)} { LO.with(body, 0u32) }

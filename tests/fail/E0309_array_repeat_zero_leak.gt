@@ -1,0 +1,8 @@
+// expect: fail E0309
+// note: V3-03/FB-V3-03: `[v; 0]` với v không Copy vứt giá trị không drop (rò rỉ)
+ƒ main() → u32 ! {mem} {
+  a ≔ root_alloc();
+  o ≔ Owned::new(&a, 1u32);
+  _arr ≔ [o; 0];
+  0u32
+}

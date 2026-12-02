@@ -1,0 +1,6 @@
+// expect: pass
+// note: V3-34c: use_both(r, r.x) — mượn hai pha: r.x đọc trước khi tái mượn &!*r có hiệu lực
+▢ R { x: u32 }
+ƒ use_both(a: &!R, b: u32) → u32 ! ∅ { b }
+ƒ g(r: &!R) → u32 ! ∅ { use_both(r, r.x) }
+ƒ main() → u32 ! ∅ { 0u32 }
