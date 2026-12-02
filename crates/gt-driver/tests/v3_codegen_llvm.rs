@@ -100,6 +100,7 @@ fn self_referential_aggregate_assignment_reads_before_writing_v3_11() {
 }
 
 /// V3-14a: `Option<Secret<u64>>::unwrap` chép Option vào ô tạm `opt.tmp` ⇒ phải xoá ô đó. Số lần xoá (số thật đo `GRITRT_SECRET_REPORT`)
+/// (Chỉ ĐẾM; chỉ ra ô cụ thể là việc của oracle cấu trúc `secret_wipe::every_secret_alloca_with_a_store_is_wiped_on_every_path_in_mir_to_llvm_ir`.)
 /// của LLVM phải ≥ 4 (3 trước sửa: `l2`, `l5`/`l1`... không có ô tạm).
 #[test]
 fn option_unwrap_of_secret_wipes_its_stack_temp_v3_14a() {

@@ -90,6 +90,8 @@
 - **Instance:** bảng instance lazy chỉ từ các gốc không generic; hàm generic không được gọi từ gốc nào không có instance (vẫn được kiểm một lần, ở dạng đa hình). Ngưỡng 64 → E0312.
 - **Đột biến:** KHÔNG đột biến toàn bộ gt-types (chính sách 2026-10-06); chỉ ~48 đột biến có mục tiêu cho D1/D4/D5/`!` (kết quả ở HISTORY.md).
 
+- **`< ≤ > ≥` trên kiểu `Ord` còn biến suy diễn LỒNG lúc gặp phép so bị TỪ CHỐI bảo thủ (E0301, 2026-12-02; đo bằng lưới `struct_eq_oracle::ordering_on_late_resolved_types_is_never_accepted_for_a_core_without_ord`):** vd `μa ≔ H { v: None }; r ≔ a < H { v: None }; a ← H { v: Some(YesOrd{..}) }` (H có `⊐ <T: Ord> Ord`) ⇒ E0301 nếu phép so ĐẾN TRƯỚC lúc `T` được giải, nhưng xanh nếu gán trước — M4 không hoãn kiểm `Ord` tới `finish` như `==` (FB-P2-05). Hướng AN TOÀN (từ chối chương trình hợp lệ, không bao giờ chấp nhận lõi không `Ord`: 0 ca xanh sai trong 80 ca lõi không `Ord`). Né: gán/chú thích kiểu trước phép so. Cùng lưới khoá `[v; N]` (E0309, 126 ca) và E0318 `Cell`/`Vec`/`Arena` (12 ca): 0 lỗ.
+
 ## ĐIỀU KIỆN CỨNG: lỗ hổng tạm thời của M4/M5 (Giang, 2026-10-06; cũng ở GRIT_PLAN.md mục 7, điểm 9)
 - Trước M7, literal ngoài phạm vi (`x: u8 ≔ 300`) lọt qua M4; E0307 (thiếu đường trả về) phụ thuộc M5.
 - **M9 không được coi là xong, và `gritc` KHÔNG ĐƯỢC sinh binary, nếu E0601 (M7) chưa được triển khai và có test; tương tự E0307 (M5).** Cổng này phải được kiểm tường minh khi làm gt-driver (M9): driver từ chối sinh đầu ra nếu các kiểm tra này chưa có.
