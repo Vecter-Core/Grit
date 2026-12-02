@@ -1,0 +1,12 @@
+// expect: fail E0801
+// note: ADR-P2-12 dựa vào việc `spawn` (detach) GIỮ `div` của worker (nếu mất, E0502 dưới khoá không thấy `div`): hàm gọi `spawn(worker_div, …)` phải khai `div`
+■ FLAG: Atomic<bool> ≔ Atomic::new(false);
+ƒ worker(n: u32) ! {div} {
+  ⟳ {
+    ⎇ FLAG.load(AtomicOrdering::Acquire) { ⊠; }
+  }
+}
+ƒ go() → u32 ! ∅ {
+  spawn(worker, 1u32);
+  0u32
+}
