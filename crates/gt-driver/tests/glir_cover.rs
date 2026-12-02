@@ -138,8 +138,10 @@ fn every_lowered_body_passes_the_glir_verifier_and_coverage_is_measured() {
     // 2026-11-26: 3586/21649; `Atomic::*` (atomicload/store/rmw/cmpxchg) + `Mutex::new/with` (f hằng, gọi trực tiếp) — 2026-11-26: 3592/21656;
     // 128 bit (hằng, kiểu i128/u128, CastFits) + nhân có kiểm 64 bit qua i128 — 2026-12-01: đo trên `ffaba4e` sạch 3609/21676 → 3613/21680
     // (chỉ nhân 64 bit; cây làm việc có cả i128: 3621/21688)
+    // `□` (call thân const) + `■` (Module::statics, bí danh) — 2026-12-02 (ADR-P2-02 Q8 S2): đo 3736/4001 thân, 21828/21900 instance (cây có thêm mẫu
+    // `glir_*`, `div128_glir_exe`); ngưỡng đặt 3725/21810 (chừa các mẫu của lô khác chưa vào cây sạch)
     assert!(
-        lowered >= 3613 && inst_ok >= 21680,
+        lowered >= 3725 && inst_ok >= 21810,
         "độ phủ GLIR giảm: thân {lowered}/{total}, instance {inst_ok}/{inst_total}"
     );
 }
@@ -501,6 +503,25 @@ fn decode_eq(
     }
 }
 
+/// ADR-P2-02 Q8 (S2d): thông dịch MIR KHÔNG có `■` (`Const::Item` của static ⇒ `Flow::Bug`), nên oracle GLIR≡MIR không có tham chiếu cho thân dùng
+/// static. Các thân đó bị LOẠI TƯỜNG MINH và ĐẾM (không im lặng coi là khớp; tham chiếu của chúng là exe MIR→LLVM, `corpus_exe`/`static_gen`).
+/// `STATIC_EXCLUDED`: instance có `Const::Item` của static NGAY TRONG thân; `STATIC_TRANSITIVE`: chạy thông dịch MIR trả đúng `Bug` "ngoài phạm vi"
+/// vì GỌI (bắc cầu) tới thân dùng static; mọi `Bug` khác vẫn bị bỏ qua như trước (không đếm vào khớp).
+static STATIC_EXCLUDED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static STATIC_TRANSITIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// module có `■` mà khởi tạo ABORT: thông dịch GLIR chạy MỌI khởi tạo trước hàm được gọi (như exe abort trước `main`), nên mọi hàm của module đó
+/// abort; thông dịch MIR không có `■` ⇒ không so được — module bị loại tường minh và đếm.
+static STATIC_INIT_ABORT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Thân `b` có `Const::Item` trỏ tới một thân `■` (đếm trên MIR, độc lập với bước hạ).
+fn touches_static(mir: &gt_mir::MirOutput, b: &gt_mir::Body) -> bool {
+    let text = format!("{:?}", b.blocks);
+    mir.bodies
+        .iter()
+        .filter(|x| x.kind == gt_mir::BodyKind::Static)
+        .any(|x| text.contains(&format!("Item {{ node: {:?}", x.node)))
+}
+
 /// Số liệu của một lượt oracle: (instance chạy, lượt so, lượt abort khớp, instance GENERIC (args ≠ []) chạy)
 type DiffStats = (usize, usize, usize, usize);
 
@@ -535,6 +556,13 @@ fn diff_src(
     // module hạ được phải qua VERIFIER (như `every_lowered` làm với corpus): lệnh sai kiểu mà thông dịch tình cờ chạy được vẫn là lỗi hạ
     let verr = gt_glir::verify(module);
     assert!(verr.is_empty(), "verifier GLIR: {verr:?}");
+    if let Some(first) = module.statics.first() {
+        let probe = gt_glir::interp::run_module_stats(module, &first.init, &[], 200_000).0;
+        if matches!(probe, GO::Abort(_)) {
+            STATIC_INIT_ABORT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return (0, 0, 0, 0);
+        }
+    }
     // tối đa 4 instance generic cho MỖI thân (mẫu bùng nổ instance gần trần E0317 sinh hàng nghìn instance cùng thân)
     let mut per_body: BTreeMap<gt_ast::NodeId, usize> = BTreeMap::new();
     for (gname, inst) in &lo.funcs {
@@ -563,6 +591,10 @@ fn diff_src(
         let ptys: Vec<Ty> = (1..=b.arg_count).map(|i| sub(&b.locals[i].ty)).collect();
         let rty = &sub(&b.locals[0].ty);
         if !ptys.iter().all(|t| plain(db, t, 0) || cap_ref(db, t) || matches!(t, Ty::Ref(_, i) if (plain(db, i, 0) && !matches!(**i, Ty::Tuple(ref v) if v.is_empty())) || matches!(&**i, Ty::Str) || matches!(&**i, Ty::Slice(e) if plain(db, e, 0)))) || !plain(db, rty, 0) {
+            continue;
+        }
+        if touches_static(&mir, b) {
+            STATIC_EXCLUDED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             continue;
         }
         if !inst.args.is_empty() {
@@ -657,6 +689,10 @@ fn diff_src(
             let m = match m {
                 MO::Value(v) => Ok(v),
                 MO::Abort(k) => Err(k),
+                MO::Bug(msg) if msg.contains("hằng ngoài phạm vi thông dịch") => {
+                    STATIC_TRANSITIVE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    continue;
+                }
                 _ => continue,
             };
             runs += 1;
@@ -776,6 +812,17 @@ fn glir_interpreter_agrees_with_the_mir_interpreter_on_boundary_inputs() {
         generic += g;
     }
     eprintln!("GLIR_DIFF instances={bodies} generic={generic} runs={runs} aborts={aborts}");
+    eprintln!(
+        "GLIR_DIFF static: thân loại tường minh (có `Const::Item` static trong thân)={} ; lượt MIR Bug do gọi bắc cầu tới thân dùng static={} ; module có khởi tạo static abort (loại)={}",
+        STATIC_EXCLUDED.load(std::sync::atomic::Ordering::Relaxed),
+        STATIC_TRANSITIVE.load(std::sync::atomic::Ordering::Relaxed),
+        STATIC_INIT_ABORT.load(std::sync::atomic::Ordering::Relaxed)
+    );
+    assert!(
+        STATIC_EXCLUDED.load(std::sync::atomic::Ordering::Relaxed) >= 4
+            && STATIC_INIT_ABORT.load(std::sync::atomic::Ordering::Relaxed) >= 1,
+        "oracle không thấy thân dùng static / module khởi tạo abort: các mẫu glir_static_* bị bỏ?"
+    );
     assert!(
         bodies >= 5 && runs >= 300 && aborts >= 5 && generic >= 20,
         "oracle quá nhỏ: instances={bodies} generic={generic} runs={runs} aborts={aborts}"
