@@ -1,0 +1,6 @@
+// expect: pass
+// note: V3-32 / reachable_folded — `⎇ true { ⏎ 1; }` không có ⇝: nhánh sai là chết (switchInt trên hằng gấp) nên KHÔNG rơi khỏi cuối hàm (đột biến: gấp sai nhánh/khởi tạo seen=true)
+ƒ f() → i32 ! ∅ {
+  ⎇ true { ⏎ 1; }
+}
+ƒ main() → i32 ! ∅ { f() }

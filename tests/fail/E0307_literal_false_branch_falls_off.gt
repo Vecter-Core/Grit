@@ -1,0 +1,6 @@
+// expect: fail E0307
+// note: V3-32 / reachable_folded — `⎇ false { ⏎ 1; }`: nhánh đúng là chết, đường thật duy nhất rơi khỏi cuối hàm (đột biến: bỏ đẩy nhánh được chọn / chọn nhầm nhánh làm mất E0307)
+ƒ f() → i32 ! ∅ {
+  ⎇ false { ⏎ 1; }
+}
+ƒ main() → i32 ! ∅ { f() }
