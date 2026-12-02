@@ -219,6 +219,7 @@
 "crates/gt-mir/src/print.rs|let _ =|let _ = writeln!(s, \" {}\", statement(cx, b, st));",
 "crates/gt-mir/src/print.rs|let _ =|let _ = writeln!(s, \" {}\", terminator(cx, b, &t.kind));",
 "crates/gt-mir/src/print.rs|let _ =|let _ = writeln!(s, \" }}\");",
+"crates/gt-mir/src/secret.rs|_ =>|_ => Ok(Vec::new()),",
 "crates/gt-mir/src/types.rs|_ =>|_ => 0,",
 "crates/gt-mir/src/types.rs|_ =>|_ => return None,",
 "crates/gt-mir/src/types.rs|let _ =|let _ = db;",
