@@ -1,0 +1,5 @@
+// expect: pass
+ƒ id<T>(x: T) → T ! ∅ { x }
+□ K: u32 ≔ id(3u32);
+■ S: u32 ≔ id(4u32);
+ƒ main() → u32 ! ∅ { K + S }

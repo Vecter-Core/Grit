@@ -300,3 +300,20 @@ fn select_impl_failure_is_an_ice_not_a_guess() {
     assert_ne!(code, Some(0), "{err}");
     assert!(err.contains("E9901"), "{err}");
 }
+
+/// FB-V3-22 t16: lời gọi generic trong thân `□`/`■` — bảng instance của M4 phải thu (trước: LLVM `E1101` "không thuộc bảng instance",
+/// thông dịch ICE). 3 + 4 + 5 (qua trait) = 12 trên cả hai backend.
+#[test]
+fn generic_calls_inside_const_and_static_bodies_are_instantiated_v3_22() {
+    let src = "ƒ id<T>(x: T) → T ! ∅ { x }
+⊏ Tr { ƒ v(&self) → u32 ! ∅; }
+▢ A { }
+⊐ Tr for A { ƒ v(&self) → u32 ! ∅ { 5u32 } }
+ƒ get<T: Tr>(x: &T) → u32 ! ∅ { x.v() }
+□ K: u32 ≔ id(3u32);
+■ S: u32 ≔ id(4u32);
+□ Q: u32 ≔ get(&A { });
+ƒ main() → u32 ! ∅ { K + S + Q }
+";
+    both(src, "12");
+}
