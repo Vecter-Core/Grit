@@ -1797,9 +1797,6 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             BinOp::Mul | BinOp::MulWrap => llvm(self.builder.build_int_mul(a, b, "mul"))?,
             BinOp::Div | BinOp::Rem => {
                 let bits = a.get_type().get_bit_width();
-                if bits > 64 {
-                    return unsupported("chia 128 bit (cần __divti3)");
-                }
                 // LLVM: chia 0 và MIN / -1 là UB ⇒ chặn tại chỗ như MỘT LỚP PHÒNG THỦ, dù MIR đã có Assert (D3).
                 let zero = a.get_type().const_zero();
                 let nz = llvm(
@@ -1816,7 +1813,13 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                     },
                 )?;
                 if signed {
-                    let min = a.get_type().const_int(1u64 << (bits - 1), false);
+                    let min = if bits > 64 {
+                        // 128 bit: 2^127 = {thấp: 0, cao: 1 << 63}
+                        a.get_type()
+                            .const_int_arbitrary_precision(&[0, 1u64 << (bits - 65)])
+                    } else {
+                        a.get_type().const_int(1u64 << (bits - 1), false)
+                    };
                     let minus1 = a.get_type().const_all_ones();
                     let is_min =
                         llvm(
@@ -1831,6 +1834,11 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                     let bad = llvm(self.builder.build_and(is_min, is_m1, "bad"))?;
                     let ok = llvm(self.builder.build_not(bad, "okd"))?;
                     self.guard(fx, ok, abort_kind::OVERFLOW)?;
+                }
+                if bits > 64 {
+                    // 128 bit: chia dài INLINE (không `__udivti3`/`__divti3` của compiler-rt: không thêm thành phần liên kết, không thêm hàm định nghĩa
+                    // ngoài `!gt.instances` cho Guard).
+                    return Ok(self.divrem128(fx, op == BinOp::Rem, signed, a, b)?.into());
                 }
                 match (op, signed) {
                     (BinOp::Div, true) => llvm(self.builder.build_int_signed_div(a, b, "sdiv"))?,
@@ -1905,6 +1913,128 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             BinOp::BitAnd => llvm(self.builder.build_and(a, b, "and"))?,
         };
         Ok(v.into())
+    }
+
+    /// Chia/lấy dư 128 bit bằng thuật toán dịch-trừ (restoring) 128 vòng, viết thẳng vào hàm hiện tại. Tiền điều kiện (đã chặn ở `binop`):
+    /// `b ≠ 0` và không phải `MIN / -1`. Có dấu: chia trên trị tuyệt đối (`MIN` ⇒ 2^127 đúng ở miền không dấu), thương âm nếu hai dấu khác nhau,
+    /// dư cùng dấu số bị chia (khớp `i128::wrapping_div/rem` của Rust).
+    fn divrem128(
+        &mut self,
+        fx: &mut Fx<'ctx, '_>,
+        want_rem: bool,
+        signed: bool,
+        a: IntValue<'ctx>,
+        b: IntValue<'ctx>,
+    ) -> R<IntValue<'ctx>> {
+        let t = a.get_type();
+        let i32t = self.ctx.i32_type();
+        let zero = t.const_zero();
+        let (ua, ub, a_neg, b_neg) = if signed {
+            let an = llvm(
+                self.builder
+                    .build_int_compare(IntPredicate::SLT, a, zero, "d128.an"),
+            )?;
+            let bn = llvm(
+                self.builder
+                    .build_int_compare(IntPredicate::SLT, b, zero, "d128.bn"),
+            )?;
+            let na = llvm(self.builder.build_int_neg(a, "d128.na"))?;
+            let nb = llvm(self.builder.build_int_neg(b, "d128.nb"))?;
+            let ua = llvm(self.builder.build_select(an, na, a, "d128.ua"))?.into_int_value();
+            let ub = llvm(self.builder.build_select(bn, nb, b, "d128.ub"))?.into_int_value();
+            (ua, ub, Some(an), Some(bn))
+        } else {
+            (a, b, None, None)
+        };
+        let pre = self
+            .builder
+            .get_insert_block()
+            .ok_or_else(|| CodegenError::Internal("divrem128 không có khối".into()))?;
+        let head = self.ctx.append_basic_block(fx.f, "d128.head");
+        let body = self.ctx.append_basic_block(fx.f, "d128.body");
+        let done = self.ctx.append_basic_block(fx.f, "d128.done");
+        llvm(self.builder.build_unconditional_branch(head))?;
+        self.builder.position_at_end(head);
+        let n = llvm(self.builder.build_phi(i32t, "d128.n"))?;
+        let q = llvm(self.builder.build_phi(t, "d128.q"))?;
+        let r = llvm(self.builder.build_phi(t, "d128.r"))?;
+        let (nv, qv, rv) = (
+            n.as_basic_value().into_int_value(),
+            q.as_basic_value().into_int_value(),
+            r.as_basic_value().into_int_value(),
+        );
+        let more = llvm(self.builder.build_int_compare(
+            IntPredicate::ULT,
+            nv,
+            i32t.const_int(128, false),
+            "d128.more",
+        ))?;
+        llvm(self.builder.build_conditional_branch(more, body, done))?;
+        self.builder.position_at_end(body);
+        let sh32 = llvm(
+            self.builder
+                .build_int_sub(i32t.const_int(127, false), nv, "d128.sh32"),
+        )?;
+        let sh = llvm(self.builder.build_int_z_extend(sh32, t, "d128.sh"))?;
+        let one = t.const_int(1, false);
+        let bit = llvm(self.builder.build_and(
+            llvm(self.builder.build_right_shift(ua, sh, false, "d128.sr"))?,
+            one,
+            "d128.bit",
+        ))?;
+        let carry =
+            llvm(
+                self.builder
+                    .build_right_shift(rv, t.const_int(127, false), false, "d128.carry"),
+            )?;
+        let r1 = llvm(self.builder.build_or(
+            llvm(self.builder.build_left_shift(rv, one, "d128.rs"))?,
+            bit,
+            "d128.r1",
+        ))?;
+        let c_set = llvm(
+            self.builder
+                .build_int_compare(IntPredicate::NE, carry, zero, "d128.cs"),
+        )?;
+        let r_ge = llvm(
+            self.builder
+                .build_int_compare(IntPredicate::UGE, r1, ub, "d128.ge"),
+        )?;
+        let ge = llvm(self.builder.build_or(c_set, r_ge, "d128.sub"))?;
+        let r_sub = llvm(self.builder.build_int_sub(r1, ub, "d128.rsub"))?;
+        let r2 = llvm(self.builder.build_select(ge, r_sub, r1, "d128.r2"))?.into_int_value();
+        let ge_i = llvm(self.builder.build_int_z_extend(ge, t, "d128.gei"))?;
+        let q2 = llvm(self.builder.build_or(
+            llvm(self.builder.build_left_shift(qv, one, "d128.qs"))?,
+            ge_i,
+            "d128.q2",
+        ))?;
+        let n2 = llvm(
+            self.builder
+                .build_int_add(nv, i32t.const_int(1, false), "d128.n2"),
+        )?;
+        let body_end = self
+            .builder
+            .get_insert_block()
+            .ok_or_else(|| CodegenError::Internal("divrem128 mất khối".into()))?;
+        llvm(self.builder.build_unconditional_branch(head))?;
+        n.add_incoming(&[(&i32t.const_zero(), pre), (&n2, body_end)]);
+        q.add_incoming(&[(&zero, pre), (&q2, body_end)]);
+        r.add_incoming(&[(&zero, pre), (&r2, body_end)]);
+        self.builder.position_at_end(done);
+        let mag = if want_rem { rv } else { qv };
+        if let (Some(an), Some(bn)) = (a_neg, b_neg) {
+            let neg_res = if want_rem {
+                an
+            } else {
+                llvm(self.builder.build_xor(an, bn, "d128.sx"))?
+            };
+            let nm = llvm(self.builder.build_int_neg(mag, "d128.nm"))?;
+            return Ok(
+                llvm(self.builder.build_select(neg_res, nm, mag, "d128.res"))?.into_int_value(),
+            );
+        }
+        Ok(mag)
     }
 
     fn call_intrinsic(
