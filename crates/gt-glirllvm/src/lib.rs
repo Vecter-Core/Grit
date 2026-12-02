@@ -221,6 +221,23 @@ pub fn lower<'c>(
         v.set_alignment(1);
         cx.globals.insert(gl.name.clone(), v);
     }
+    // static ghi được (ADR-P2-02 Q8): `global` riêng tư, ghi được, `zeroinitializer`, căn lề theo bố cục GLIR (`cx.ty` đối chiếu `DataLayout`);
+    // khởi tạo do `gt_entry` (theo thứ tự `g.statics`), không phải giá trị đầu của global
+    for st in &g.statics {
+        let lt = cx.ty(&st.ty)?;
+        let al = u32::try_from(gt_glir::layout::layout(&st.ty).align.max(1))
+            .map_err(|_| format!("static `@{}`: căn lề quá lớn", st.name))?;
+        let v = cx
+            .module
+            .add_global(lt, None, &format!("glir.s.{}", st.name));
+        v.set_initializer(&lt.const_zero());
+        v.set_constant(false);
+        v.set_linkage(Linkage::Private);
+        v.set_alignment(al);
+        if cx.globals.insert(st.name.clone(), v).is_some() {
+            return Err(format!("static `@{}` trùng tên global", st.name));
+        }
+    }
     for d in &g.decls {
         if !RUNTIME_DECLS.iter().any(|(n, _)| *n == d.name) {
             return Err(format!(
@@ -918,6 +935,19 @@ impl<'c> Cx<'c, '_> {
                 None,
             );
             llvm(self.b.build_call(f, &[], ""))?;
+        }
+        // khởi tạo static MỘT lần, theo thứ tự của module, TRƯỚC main (như `emit_entry` của codegen)
+        for st in &self.g.statics {
+            let f = *self
+                .funcs
+                .get(&st.init)
+                .ok_or_else(|| format!("static `@{}`: thiếu hàm khởi tạo", st.name))?;
+            let gv = *self
+                .globals
+                .get(&st.name)
+                .ok_or_else(|| format!("static `@{}` chưa khai báo", st.name))?;
+            let v = basic(llvm(self.b.build_call(f, &[], "sinit"))?)?;
+            llvm(self.b.build_store(gv.as_pointer_value(), v))?;
         }
         let r = llvm(self.b.build_call(main_fn, &[], "main"))?;
         if let Some(signed) = e.report {

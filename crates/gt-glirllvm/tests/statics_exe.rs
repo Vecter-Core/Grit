@@ -26,7 +26,11 @@ fn opts(main: &str) -> gt_glirllvm::Opts {
 }
 
 /// Hạ + liên kết + chạy `main`; trả (IR chữ, kết quả chạy).
-fn build_run(m: &gt_glir::Module, main: &str, stem: &str) -> (String, gt_driver::runner::RunReport) {
+fn build_run(
+    m: &gt_glir::Module,
+    main: &str,
+    stem: &str,
+) -> (String, gt_driver::runner::RunReport) {
     let dir = std::env::temp_dir().join(format!("gt-glirllvm-statics-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("thư mục tạm");
     let tm = gt_glirllvm::target_machine().expect("tm");
@@ -42,16 +46,32 @@ fn build_run(m: &gt_glir::Module, main: &str, stem: &str) -> (String, gt_driver:
 #[test]
 fn statics_lower_to_writable_globals_initialised_in_order_before_main() {
     let m = sample("static_init.glir");
-    assert_eq!(run_module(&m, "twice", &[], 10_000), Outcome::Value(Some(123)));
+    assert_eq!(
+        run_module(&m, "twice", &[], 10_000),
+        Outcome::Value(Some(123))
+    );
     let (ir, r) = build_run(&m, "twice", "st1");
     assert_eq!(r.end, gt_driver::RunEnd::Normal, "{r:?}");
     assert_eq!(r.value.as_deref(), Some("123"), "{r:?}");
     // global ghi được (không `constant`), riêng tư, khởi tạo 0, căn lề theo bố cục GLIR ({i32, i64} ⇒ 8)
-    let ga = ir.lines().find(|l| l.starts_with("@glir.s.A ")).expect("global @A");
-    let gb = ir.lines().find(|l| l.starts_with("@glir.s.B ")).expect("global @B");
+    let ga = ir
+        .lines()
+        .find(|l| l.starts_with("@glir.s.A "))
+        .expect("global @A");
+    let gb = ir
+        .lines()
+        .find(|l| l.starts_with("@glir.s.B "))
+        .expect("global @B");
     for (g, al) in [(ga, "align 4"), (gb, "align 8")] {
-        assert!(g.contains("private global") && !g.contains("constant"), "{g}");
-        assert!(g.contains("zeroinitializer") && g.contains(al), "{g}");
+        assert!(
+            g.contains("private global") && !g.contains("constant"),
+            "{g}"
+        );
+        // giá trị đầu 0: LLVM in `0` cho số nguyên vô hướng, `zeroinitializer` cho tổng hợp
+        assert!(
+            (g.contains("zeroinitializer") || g.contains(" global i32 0,")) && g.contains(al),
+            "{g}"
+        );
     }
     // trong gt_entry: khởi tạo @A, rồi @B, rồi main
     let entry: String = ir
@@ -66,7 +86,10 @@ fn statics_lower_to_writable_globals_initialised_in_order_before_main() {
     let pb = entry.find("@b.init()").expect("gọi b.init");
     let pm = entry.find("@twice()").expect("gọi main");
     assert!(pa < pb && pb < pm, "{entry}");
-    assert!(entry.contains("@glir.s.A") && entry.contains("@glir.s.B"), "{entry}");
+    assert!(
+        entry.contains("@glir.s.A") && entry.contains("@glir.s.B"),
+        "{entry}"
+    );
 }
 
 /// Abort trong khởi tạo ⇒ exe abort đúng loại TRƯỚC main (như thông dịch GLIR).
@@ -91,5 +114,9 @@ entry:
         Outcome::Abort("overflow".into())
     );
     let (_, r) = build_run(&m, "gmain", "st2");
-    assert_eq!(r.end, gt_driver::RunEnd::Aborted("overflow".into()), "{r:?}");
+    assert_eq!(
+        r.end,
+        gt_driver::RunEnd::Aborted("overflow".into()),
+        "{r:?}"
+    );
 }

@@ -21,10 +21,19 @@ fn verified(src: &str) -> gt_glir::Module {
 #[test]
 fn statics_are_initialised_once_in_order_before_the_called_function() {
     let m = verified(&sample("static_init.glir"));
-    assert_eq!(run_module(&m, "bump", &[1], 10_000), Outcome::Value(Some(82)));
-    assert_eq!(run_module(&m, "twice", &[], 10_000), Outcome::Value(Some(123)));
+    assert_eq!(
+        run_module(&m, "bump", &[1], 10_000),
+        Outcome::Value(Some(82))
+    );
+    assert_eq!(
+        run_module(&m, "twice", &[], 10_000),
+        Outcome::Value(Some(123))
+    );
     // mỗi lần chạy là một tiến trình mới: khởi tạo lại từ đầu
-    assert_eq!(run_module(&m, "bump", &[2], 10_000), Outcome::Value(Some(82)));
+    assert_eq!(
+        run_module(&m, "bump", &[2], 10_000),
+        Outcome::Value(Some(82))
+    );
 }
 
 /// Khởi tạo chạy TRƯỚC hàm được gọi kể cả khi hàm không chạm static (như exe: hàm khởi tạo chạy trong `gt_entry` trước `main`):

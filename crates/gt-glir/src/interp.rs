@@ -505,10 +505,16 @@ fn init_statics(
 ) -> Result<(), Outcome> {
     for st in &m.statics {
         let Some(f) = glob.funcs.get(st.init.as_str()).copied() else {
-            return Err(Outcome::Ub(format!("static @{}: không có hàm khởi tạo", st.name)));
+            return Err(Outcome::Ub(format!(
+                "static @{}: không có hàm khởi tạo",
+                st.name
+            )));
         };
         if !f.params.is_empty() || f.ret != st.ty {
-            return Err(Outcome::Ub(format!("static @{}: hàm khởi tạo sai chữ ký", st.name)));
+            return Err(Outcome::Ub(format!(
+                "static @{}: hàm khởi tạo sai chữ ký",
+                st.name
+            )));
         }
         let size = layout(&st.ty).size;
         let bytes: Vec<Byte> = match exec(f, &[], fuel, 0, mem, glob) {

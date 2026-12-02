@@ -169,7 +169,10 @@ pub fn verify(m: &Module) -> Vec<String> {
     }
     for s in &m.statics {
         if !gseen.insert(&s.name) {
-            out.push(format!("G0105: static `@{}` định nghĩa hai lần (hoặc trùng tên global)", s.name));
+            out.push(format!(
+                "G0105: static `@{}` định nghĩa hai lần (hoặc trùng tên global)",
+                s.name
+            ));
         }
     }
     verify_statics(m, &mut out);
@@ -198,9 +201,15 @@ fn verify_statics(m: &Module, out: &mut Vec<String>) {
     let mut inits = BTreeSet::new();
     for (k, s) in m.statics.iter().enumerate() {
         if has_void(&s.ty) {
-            out.push(format!("G0308: static `@{}`: kiểu {:?} chứa `void`", s.name, s.ty));
+            out.push(format!(
+                "G0308: static `@{}`: kiểu {:?} chứa `void`",
+                s.name, s.ty
+            ));
         } else if !size_ok(&s.ty) {
-            out.push(format!("G0309: static `@{}`: kiểu {:?} quá lớn", s.name, s.ty));
+            out.push(format!(
+                "G0309: static `@{}`: kiểu {:?} quá lớn",
+                s.name, s.ty
+            ));
         }
         if !inits.insert(s.init.as_str()) {
             out.push(format!(
