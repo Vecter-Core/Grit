@@ -364,6 +364,12 @@
     μbuf_ ≔ [b; 1];
     self.write_bytes(&buf_[0usize..1usize]);
   }
+  // `f64` dạng ngắn nhất đúng như `format!("{:?}")` của Rust (xem `fmt_f64`)
+  ƒ write_f64(&self, x: f64) ! {io} {
+    μbuf_ ≔ [0u8; 32];
+    n ≔ fmt_f64(&!buf_, x);
+    self.write_bytes(&buf_[0usize..n]);
+  }
 }
 
 // thêm văn bản/số vào một `Vec<u8>` (dựng bộ đệm đầu ra)
@@ -378,6 +384,11 @@
     μbuf_ ≔ [0u8; 24];
     s ≔ fmt_i64(&!buf_, n);
     self.extend_from_slice(&buf_[s..24usize]);
+  }
+  ƒ push_f64(&!self, x: f64) ! {mem} {
+    μbuf_ ≔ [0u8; 32];
+    n ≔ fmt_f64(&!buf_, x);
+    self.extend_from_slice(&buf_[0usize..n]);
   }
   // BỘ GHI ĐỆM opt-in (Kiểm kê GĐ1 2026-11-30, ROADMAP 1.2; stdout của gt-rt VẪN không đệm theo Q75): gom byte bằng `push_*` rồi ghi MỘT lần.
   // Ghi ra stdout rồi làm rỗng bộ đệm (giữ dung lượng). Lỗi ghi ⇒ abort `io_error` như `write_bytes`; byte chưa `flush_to` KHÔNG tự ghi khi kết thúc.
@@ -411,6 +422,327 @@
     i ← i + 1u32;
   }
   r
+}
+
+// ================================================================ M12: số lớn nhỏ + in f64 (Grit THUẦN, không intrinsic mới)
+// Số lớn không dấu cố định 40 limb u32 (little-endian) = 1280 bit, trên mảng `[u32; 40]`. Đủ cho thuật toán Dragon4 của f64: mô phỏng số nguyên Python trên MỌI số mũ (mantissa 0, 1, 2^52−1, ngẫu nhiên) cho tối đa 1082 bit kể cả nhân 10 mỗi vòng.
+// Mọi phép TOÀN PHẦN: bit tràn quá 1280 bị bỏ (không xảy ra với đầu vào của `fmt_f64`; không là abort). Vòng lặp luôn có `↓` và hàm nhỏ (zone ≤ 24 biến).
+◈ ƒ bn_zero(a: &![u32; 40]) ! ∅ {
+  μi ≔ 0usize;
+  ⟳ i < 40usize ↓ 40usize - i { a[i] ← 0u32; i ← i + 1usize; }
+}
+
+◈ ƒ bn_from_u64(a: &![u32; 40], v: u64) ! ∅ {
+  bn_zero(&!*a);
+  a[0usize] ← (v % 4294967296u64) as u32;
+  a[1usize] ← (v / 4294967296u64) as u32;
+}
+
+// a ← a · m
+◈ ƒ bn_mul_small(a: &![u32; 40], m: u32) ! ∅ {
+  μc ≔ 0u64;
+  μi ≔ 0usize;
+  ⟳ i < 40usize ↓ 40usize - i {
+    t ≔ (a[i] as u64) *% (m as u64) +% c;
+    a[i] ← (t % 4294967296u64) as u32;
+    c ← t / 4294967296u64;
+    i ← i + 1usize;
+  }
+}
+
+// a ← a + b
+◈ ƒ bn_add(a: &![u32; 40], b: &[u32; 40]) ! ∅ {
+  μc ≔ 0u64;
+  μi ≔ 0usize;
+  ⟳ i < 40usize ↓ 40usize - i {
+    t ≔ (a[i] as u64) +% (b[i] as u64) +% c;
+    a[i] ← (t % 4294967296u64) as u32;
+    c ← t / 4294967296u64;
+    i ← i + 1usize;
+  }
+}
+
+// a ← a − b (đòi a ≥ b; nếu không, kết quả là a − b mod 2^1280)
+◈ ƒ bn_sub(a: &![u32; 40], b: &[u32; 40]) ! ∅ {
+  μbr ≔ 0u64;
+  μi ≔ 0usize;
+  ⟳ i < 40usize ↓ 40usize - i {
+    t ≔ (a[i] as u64) +% 4294967296u64 -% (b[i] as u64) -% br;
+    a[i] ← (t % 4294967296u64) as u32;
+    ⎇ t >= 4294967296u64 { br ← 0u64; } ⇝ { br ← 1u64; }
+    i ← i + 1usize;
+  }
+}
+
+// t ← a + b
+◈ ƒ bn_add_into(t: &![u32; 40], a: &[u32; 40], b: &[u32; 40]) ! ∅ {
+  μc ≔ 0u64;
+  μi ≔ 0usize;
+  ⟳ i < 40usize ↓ 40usize - i {
+    s ≔ (a[i] as u64) +% (b[i] as u64) +% c;
+    t[i] ← (s % 4294967296u64) as u32;
+    c ← s / 4294967296u64;
+    i ← i + 1usize;
+  }
+}
+
+// so sánh a với b
+◈ ƒ bn_cmp(a: &[u32; 40], b: &[u32; 40]) → Ordering ! ∅ {
+  μi ≔ 40usize;
+  μr ≔ Ordering::Equal;
+  ⟳ i > 0usize ↓ i {
+    i ← i - 1usize;
+    ⌥ r {
+      Ordering::Equal ↦ {
+        ⎇ a[i] < b[i] { r ← Ordering::Less; } ⇝ { ⎇ a[i] > b[i] { r ← Ordering::Greater; } ⇝ { } }
+      },
+      _ ↦ { },
+    }
+  }
+  r
+}
+
+// a ← a · 2^n
+◈ ƒ bn_mul_pow2(a: &![u32; 40], n: usize) ! ∅ {
+  μr ≔ n;
+  ⟳ r >= 31usize ↓ r {
+    bn_mul_small(&!*a, 2147483648u32);
+    r ← r - 31usize;
+  }
+  μp ≔ 1u32;
+  μj ≔ 0usize;
+  ⟳ j < r ↓ r - j { p ← p *% 2u32; j ← j + 1usize; }
+  bn_mul_small(&!*a, p);
+}
+
+// a ← a · 10^n
+◈ ƒ bn_mul_pow10(a: &![u32; 40], n: usize) ! ∅ {
+  μr ≔ n;
+  ⟳ r >= 9usize ↓ r {
+    bn_mul_small(&!*a, 1000000000u32);
+    r ← r - 9usize;
+  }
+  μp ≔ 1u32;
+  μj ≔ 0usize;
+  ⟳ j < r ↓ r - j { p ← p *% 10u32; j ← j + 1usize; }
+  bn_mul_small(&!*a, p);
+}
+
+// ---------------------------------------------------------------- in f64 (Dragon4 dạng ngắn nhất đúng, như `format!("{:?}")` của Rust)
+// Thuật toán Steele–White/Dragon4 như `core::num::flt2dec::strategy::dragon::format_shortest` của Rust: sinh CHỮ SỐ NGẮN NHẤT mà khi đọc lại (làm tròn về chẵn)
+// cho đúng `x`, trong các chuỗi ngắn nhất lấy chuỗi gần `x` nhất (hoà ⇒ làm tròn lên). Chỉ dùng số học nguyên và `[u32; 40]`.
+
+// 1 nếu `c < rounding` (rounding = Greater khi khoảng đóng `incl`, Equal khi mở)
+◈ ƒ dr_lt(c: Ordering, incl: bool) → bool ! ∅ {
+  ⌥ c { Ordering::Less ↦ true, Ordering::Equal ↦ incl, Ordering::Greater ↦ false }
+}
+
+// ước lượng (thiếu hoặc đúng, không quá 1) k = ⌈log10(x · 2^e)⌉ bằng `(bitlen(x − 1) + e) · log10(2)` làm tròn xuống
+◈ ƒ dr_est(x: u64, e: i64) → i64 ! ∅ {
+  μt ≔ ⎇ x > 0u64 { x - 1u64 } ⇝ { 0u64 };
+  μb ≔ 0i64;
+  μi ≔ 0u32;
+  ⟳ i < 64u32 ↓ 64u32 - i {
+    ⎇ t > 0u64 { b ← b + 1i64; t ← t / 2u64; } ⇝ { }
+    i ← i + 1u32;
+  }
+  n ≔ b + e;
+  ⎇ n >= 0i64 { (n * 1292913986i64) / 4294967296i64 } ⇝ { 0i64 - (((0i64 - n) * 1292913986i64 + 4294967295i64) / 4294967296i64) }
+}
+
+// chữ số kế tiếp: d = ⌊mant / scale⌋ (0..9), mant ← mant mod scale. Đòi mant < 10·scale.
+◈ ƒ dr_digit(mant: &![u32; 40], scale: &[u32; 40]) → u8 ! ∅ {
+  μd ≔ 0u8;
+  μi ≔ 0u32;
+  ⟳ i < 9u32 ↓ 9u32 - i {
+    ⎇ bn_cmp(&*mant, scale).is_lt() { } ⇝ { bn_sub(&!*mant, scale); d ← d + 1u8; }
+    i ← i + 1u32;
+  }
+  d
+}
+
+// làm tròn lên số thập phân `ds[0..cnt]`; true nếu thêm một chữ số (toàn 9 ⇒ "100…0" dài cnt + 1)
+◈ ƒ dr_round_up(ds: &![u8; 24], cnt: usize) → bool ! ∅ {
+  μi ≔ cnt;
+  μfound ≔ false;
+  ⟳ i > 0usize ↓ i {
+    i ← i - 1usize;
+    ⎇ ¬found {
+      ⎇ ds[i] == 57u8 { ds[i] ← 48u8; } ⇝ { ds[i] ← ds[i] + 1u8; found ← true; }
+    } ⇝ { }
+  }
+  ⎇ found { false } ⇝ {
+    ds[0usize] ← 49u8;
+    ds[cnt] ← 48u8;
+    true
+  }
+}
+
+// nhân cả ba số lớn với 10
+◈ ƒ dr_times10(a: &![u32; 40], b: &![u32; 40], c: &![u32; 40]) ! ∅ {
+  bn_mul_small(&!*a, 10u32);
+  bn_mul_small(&!*b, 10u32);
+  bn_mul_small(&!*c, 10u32);
+}
+
+// khởi tạo mant/minus/plus/scale theo Rust: mant·2^e, rồi chia cho 10^k; trả k (sau khi sửa ước lượng) — `v = 0.d1d2… · 10^k`
+◈ ƒ dr_setup(mant: &![u32; 40], minus: &![u32; 40], plus: &![u32; 40], scale: &![u32; 40], tmp: &![u32; 40], m0: u64, mi: u64, pl: u64, e: i64, incl: bool) → i64 ! ∅ {
+  bn_from_u64(&!*mant, m0);
+  bn_from_u64(&!*minus, mi);
+  bn_from_u64(&!*plus, pl);
+  bn_from_u64(&!*scale, 1u64);
+  ⎇ e < 0i64 { bn_mul_pow2(&!*scale, (0i64 - e) as usize); } ⇝ {
+    bn_mul_pow2(&!*mant, e as usize);
+    bn_mul_pow2(&!*minus, e as usize);
+    bn_mul_pow2(&!*plus, e as usize);
+  }
+  k0 ≔ dr_est(m0 + pl, e);
+  ⎇ k0 >= 0i64 { bn_mul_pow10(&!*scale, k0 as usize); } ⇝ {
+    bn_mul_pow10(&!*mant, (0i64 - k0) as usize);
+    bn_mul_pow10(&!*minus, (0i64 - k0) as usize);
+    bn_mul_pow10(&!*plus, (0i64 - k0) as usize);
+  }
+  bn_add_into(&!*tmp, &*mant, &*plus);
+  ⎇ dr_lt(bn_cmp(&*scale, &*tmp), incl) { k0 + 1i64 } ⇝ {
+    dr_times10(&!*mant, &!*minus, &!*plus);
+    k0
+  }
+}
+
+// vòng sinh chữ số của Dragon4 trên trạng thái đã `dr_setup`; chữ số ASCII vào `ds`; trả (số chữ số, true nếu làm tròn lên thêm một chữ số ⇒ k + 1)
+◈ ƒ dr_loop(ds: &![u8; 24], mant: &![u32; 40], minus: &![u32; 40], plus: &![u32; 40], scale: &![u32; 40], tmp: &![u32; 40], incl: bool) → (usize, bool) ! ∅ {
+  μcnt ≔ 0usize;
+  μn ≔ 0u32;
+  μup ≔ false;
+  μdown ≔ false;
+  μdone ≔ false;
+  // luôn tăng `n` (M8 không chứng minh được gán hằng làm biến thể); `done` chặn phần thân sau khi dừng. Dragon4 dừng sau ≤ 17 chữ số.
+  ⟳ n < 20u32 ↓ 20u32 - n {
+    ⎇ ¬done {
+      d ≔ dr_digit(&!*mant, &*scale);
+      ds[cnt] ← 48u8 + d;
+      cnt ← cnt + 1usize;
+      down ← dr_lt(bn_cmp(&*mant, &*minus), incl);
+      bn_add_into(&!*tmp, &*mant, &*plus);
+      up ← dr_lt(bn_cmp(&*scale, &*tmp), incl);
+      ⎇ down ∨ up { done ← true; } ⇝ { dr_times10(&!*mant, &!*minus, &!*plus); }
+    } ⇝ { }
+    n ← n + 1u32;
+  }
+  bn_mul_small(&!*mant, 2u32);
+  ⎇ up ∧ (¬down ∨ ¬bn_cmp(&*mant, &*scale).is_lt()) {
+    carry ≔ dr_round_up(&!*ds, cnt);
+    ⎇ carry { (cnt + 1usize, true) } ⇝ { (cnt, false) }
+  } ⇝ { (cnt, false) }
+}
+
+// chữ số ngắn nhất của m0·2^e với khoảng [v − mi·2^e, v + pl·2^e] (đóng nếu `incl`): chữ số ASCII vào `ds`; trả (số chữ số, k) với v ≈ 0.d1d2… · 10^k. Đòi m0 > 0.
+◈ ƒ dr_shortest(ds: &![u8; 24], m0: u64, mi: u64, pl: u64, e: i64, incl: bool) → (usize, i64) ! ∅ {
+  μmant ≔ [0u32; 40];
+  μminus ≔ [0u32; 40];
+  μplus ≔ [0u32; 40];
+  μscale ≔ [0u32; 40];
+  μtmp ≔ [0u32; 40];
+  k ≔ dr_setup(&!mant, &!minus, &!plus, &!scale, &!tmp, m0, mi, pl, e, incl);
+  r ≔ dr_loop(&!*ds, &!mant, &!minus, &!plus, &!scale, &!tmp, incl);
+  (r.0, ⎇ r.1 { k + 1i64 } ⇝ { k })
+}
+
+// chép `ds[a..b]` vào `buf_` từ vị trí `p`; trả vị trí mới
+◈ ƒ f64_put(buf_: &![u8; 32], p: usize, ds: &[u8; 24], a: usize, b: usize) → usize ! ∅ {
+  μq ≔ p;
+  μi ≔ a;
+  ⟳ i < b ↓ b - i {
+    buf_[q] ← ds[i];
+    q ← q + 1usize;
+    i ← i + 1usize;
+  }
+  q
+}
+
+// `c` lặp `cnt` lần
+◈ ƒ f64_fill(buf_: &![u8; 32], p: usize, c: u8, cnt: usize) → usize ! ∅ {
+  μq ≔ p;
+  μi ≔ 0usize;
+  ⟳ i < cnt ↓ cnt - i {
+    buf_[q] ← c;
+    q ← q + 1usize;
+    i ← i + 1usize;
+  }
+  q
+}
+
+// số mũ thập phân của dạng khoa học: dấu `-` nếu âm, rồi các chữ số
+◈ ƒ f64_put_exp(buf_: &![u8; 32], p: usize, ex: i64) → usize ! ∅ {
+  μq ≔ p;
+  mag ≔ ⎇ ex < 0i64 { buf_[q] ← 45u8; q ← q + 1usize; (0i64 - ex) as u64 } ⇝ { ex as u64 };
+  μtmp ≔ [0u8; 24];
+  s ≔ fmt_u64(&!tmp, mag);
+  μi ≔ s;
+  ⟳ i < 24usize ↓ 24usize - i {
+    buf_[q] ← tmp[i];
+    q ← q + 1usize;
+    i ← i + 1usize;
+  }
+  q
+}
+
+// bố cục của `{:?}`: k > 16 hoặc k < −3 (|x| ≥ 1e16 hoặc < 1e-4) ⇒ dạng khoa học `d.ddde±x`, ngược lại thập phân với ít nhất một chữ số sau dấu chấm
+◈ ƒ f64_layout(buf_: &![u8; 32], p0: usize, ds: &[u8; 24], n: usize, k: i64) → usize ! ∅ {
+  ⎇ k > 16i64 ∨ k < 0i64 - 3i64 {
+    μp ≔ f64_put(&!*buf_, p0, ds, 0usize, 1usize);
+    ⎇ n > 1usize {
+      buf_[p] ← 46u8;
+      p ← f64_put(&!*buf_, p + 1usize, ds, 1usize, n);
+    } ⇝ { }
+    buf_[p] ← 101u8;
+    f64_put_exp(&!*buf_, p + 1usize, k - 1i64)
+  } ⇝ {
+    ⎇ k <= 0i64 {
+      buf_[p0] ← 48u8;
+      buf_[p0 + 1usize] ← 46u8;
+      p1 ≔ f64_fill(&!*buf_, p0 + 2usize, 48u8, (0i64 - k) as usize);
+      f64_put(&!*buf_, p1, ds, 0usize, n)
+    } ⇝ {
+      kk ≔ k as usize;
+      ⎇ kk < n {
+        p1 ≔ f64_put(&!*buf_, p0, ds, 0usize, kk);
+        buf_[p1] ← 46u8;
+        f64_put(&!*buf_, p1 + 1usize, ds, kk, n)
+      } ⇝ {
+        p1 ≔ f64_put(&!*buf_, p0, ds, 0usize, n);
+        p2 ≔ f64_fill(&!*buf_, p1, 48u8, kk - n);
+        buf_[p2] ← 46u8;
+        buf_[p2 + 1usize] ← 48u8;
+        p2 + 2usize
+      }
+    }
+  }
+}
+
+// `x` dạng chữ như `format!("{:?}", x)` của Rust (`NaN`, `inf`, `-inf`, `0.0`, `-0.0`, `1e16`, `0.1`, `1.5e-7`, …) trong `buf_[0..len]`; trả `len` (≤ 24)
+◈ ƒ fmt_f64(buf_: &![u8; 32], x: f64) → usize ! ∅ {
+  bits ≔ x.to_bits();
+  ef ≔ (bits / 4503599627370496u64) % 2048u64;
+  fr ≔ bits % 4503599627370496u64;
+  μp ≔ 0usize;
+  ⎇ bits >= 9223372036854775808u64 ∧ ¬(ef == 2047u64 ∧ fr != 0u64) { buf_[0usize] ← 45u8; p ← 1usize; } ⇝ { }
+  ⎇ ef == 2047u64 {
+    ⎇ fr != 0u64 { buf_[0usize] ← 78u8; buf_[1usize] ← 97u8; buf_[2usize] ← 78u8; 3usize } ⇝ {
+      buf_[p] ← 105u8; buf_[p + 1usize] ← 110u8; buf_[p + 2usize] ← 102u8; p + 3usize
+    }
+  } ⇝ {
+    ⎇ ef == 0u64 ∧ fr == 0u64 {
+      buf_[p] ← 48u8; buf_[p + 1usize] ← 46u8; buf_[p + 2usize] ← 48u8; p + 3usize
+    } ⇝ {
+      f ≔ ⎇ ef == 0u64 { fr } ⇝ { fr + 4503599627370496u64 };
+      e ≔ ⎇ ef == 0u64 { 0i64 - 1074i64 } ⇝ { (ef as i64) - 1075i64 };
+      incl ≔ f % 2u64 == 0u64;
+      μds ≔ [0u8; 24];
+      r ≔ ⎇ f == 4503599627370496u64 { dr_shortest(&!ds, f * 4u64, 1u64, 2u64, e - 2i64, incl) } ⇝ { dr_shortest(&!ds, f * 2u64, 1u64, 1u64, e - 1i64, incl) };
+      f64_layout(&!*buf_, p, &ds, r.0, r.1)
+    }
+  }
 }
 
 // ================================================================ Seed 1.0 S2: sắp xếp, băm, HashMap (G10, G13)
