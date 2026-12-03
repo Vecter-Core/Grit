@@ -1,0 +1,12 @@
+// expect: pass
+// note: ADR-P2-13 S4: stderr tách khỏi stdout (thứ tự trong MỖI luồng giữ nguyên), số không dấu ở stderr
+ƒ main() ! {io} {
+  out ≔ root_out();
+  err ≔ root_err();
+  out.write_str("out1 ");
+  err.write_str("err1 ");
+  err.write_u64(18446744073709551615u64);
+  out.write_u64(42u64);
+  err.write_str("\n");
+  out.write_str("\n");
+}

@@ -142,8 +142,9 @@ fn every_lowered_body_passes_the_glir_verifier_and_coverage_is_measured() {
     // `glir_*`, `div128_glir_exe`); ngưỡng đặt 3725/21810 (chừa các mẫu của lô khác chưa vào cây sạch)
     // `core::exit` (ADR-P2-13 D1 / S2) — 2026-12-03: 3762/21856 (5 mẫu `exit_*` + `sink` làm tăng cả tử và mẫu số); ngưỡng nâng 3750/21840
     // lời gọi PHÂN KỲ (`Call { target: None }`: hàm có thân và `core::abort`; V3-14c / 10a) — 2026-12-03: 3742/21834 → 3747/21839 (dòng "Call không trở về" 5 → 0); ngưỡng nâng 3730/21815
+    // I/O đợt W1 (ADR-P2-13 S4: `Cap<Out>`/`Cap<ErrOut>` ra, `Cap<Env>::arg/arg_count`; 4 mẫu `glir_io_*`) — 2026-12-03: 3770/4028 thân, 21864/21929 instance; ngưỡng nâng 3760/21850
     assert!(
-        lowered >= 3750 && inst_ok >= 21840,
+        lowered >= 3760 && inst_ok >= 21850,
         "độ phủ GLIR giảm: thân {lowered}/{total}, instance {inst_ok}/{inst_total}"
     );
 }
@@ -1501,10 +1502,17 @@ fn runtime_calls_without_a_model_are_never_silently_dropped() {
         .map(|b| b.key.clone())
         .collect();
     assert!(keys.iter().any(|k| k == "main::ok"), "{keys:?}");
-    // (`Atomic` có mô hình tuần tự từ 2026-11-26 — thay bằng `spawn`, vẫn DỪNG)
-    for k in ["main::clock", "main::sp", "main::out"] {
+    // (`Atomic` có mô hình tuần tự từ 2026-11-26 — thay bằng `spawn`, vẫn DỪNG; `Cap<Out>` có mô hình I/O từ ADR-P2-13 S4: `out` PHẢI hạ và
+    // lời gọi PHẢI còn trong GLIR, không bị bỏ im lặng — đồng hồ không tất định (D3) và `spawn` (S12) vẫn không hạ)
+    for k in ["main::clock", "main::sp"] {
         assert!(!keys.iter().any(|x| x == k), "{k} không được hạ: {keys:?}");
     }
+    assert!(keys.iter().any(|k| k == "main::out"), "{keys:?}");
+    let text = gt_glir::print(&lo.module);
+    assert!(
+        text.contains("call void @gritrt_write_u64("),
+        "lời gọi ghi số bị bỏ khỏi GLIR:\n{text}"
+    );
 }
 
 /// Chương trình SINH dùng `Secret<T>` (ADR-P2-03; hạ như codegen: `Secret::new/declassify` tại chỗ, `Wipe` sau move ⇒ `gritrt_secret_wipe` khi kiểu sau

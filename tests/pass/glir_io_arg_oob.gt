@@ -1,0 +1,10 @@
+// expect: pass
+// note: ADR-P2-13 S4: `arg(1)` với argv = ["prog"] ⇒ abort `arg_out_of_range` SAU khi stdout/stderr đã ghi (giữ thứ tự ghi nhận)
+ƒ main() ! {io} {
+  env ≔ root_env();
+  out ≔ root_out();
+  err ≔ root_err();
+  out.write_str("before\n");
+  err.write_str("warn\n");
+  out.write_str(env.arg(1usize));
+}

@@ -1,0 +1,12 @@
+// expect: pass
+// note: ADR-P2-13 S4: stdout qua GLIR — chuỗi, chuỗi rỗng, byte (UTF-8 nhiều byte), số thập phân gồm 0 và u64::MAX
+ƒ main() ! {io} {
+  out ≔ root_out();
+  out.write_str("hello\n");
+  out.write_str("");
+  out.write_bytes("héllo ⌥\n".as_bytes());
+  out.write_u64(0u64);
+  out.write_str(" ");
+  out.write_u64(18446744073709551615u64);
+  out.write_str("\n");
+}

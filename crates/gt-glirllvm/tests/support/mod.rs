@@ -6,6 +6,7 @@ use gt_driver::native::{link_object, run_exe_timeout};
 use gt_driver::pipeline::{attestation, mir_dump};
 use gt_driver::runner::RunReport;
 use gt_driver::{Artifacts, CheckResult, RunEnd};
+use gt_glir::interp::IoFixture;
 use gt_llvm::inkwell::context::Context;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -246,18 +247,139 @@ impl Obs {
     }
 }
 
-/// Chạy exe và đo `Obs` THÔ theo byte (KHÔNG `read_to_string` như `run_exe_timeout`: lỗi UTF-8 không được nuốt thành rỗng).
-pub fn run_obs(dir: &Path, stem: &str, which: &str) -> Obs {
+/// Hộp cát + bộ cố định của MỘT chương trình (ADR-P2-13 §3.2): `base/root` là thư mục làm việc của exe (và `IoFixture::root` của mô hình), `base/result`
+/// là tệp kết quả (NGOÀI `root`). Exe trực tiếp và exe qua GLIR chạy TUẦN TỰ trên CÙNG đường dẫn (dựng lại sạch trước mỗi lần).
+pub struct Sandbox {
+    pub base: std::path::PathBuf,
+    pub fix: IoFixture,
+}
+
+impl Sandbox {
+    pub fn root(&self) -> std::path::PathBuf {
+        self.base.join("root")
+    }
+    pub fn result(&self) -> std::path::PathBuf {
+        self.base.join("result")
+    }
+}
+
+/// Dựng hộp cát `dir/<stem>.sbx` với `argv`, stdin, tệp có sẵn (đường dẫn TƯƠNG ĐỐI `root` → nội dung) và biến môi trường bổ sung. `GRITRT_RESULT_FILE`
+/// luôn có (CÙNG chuỗi ở exe và ở mô hình: chương trình đọc được biến này).
+pub fn sandbox_with(
+    dir: &Path,
+    stem: &str,
+    argv: &[&str],
+    stdin: &[u8],
+    files: &[(&str, &[u8])],
+    env: &[(&str, &str)],
+) -> Sandbox {
+    let base = dir.join(format!("{stem}.sbx"));
+    let _ = std::fs::create_dir_all(&base);
+    // đường dẫn chính tắc: `getcwd` của exe phải trùng `root` của mô hình
+    let base = base.canonicalize().unwrap_or(base);
+    let root = base.join("root");
+    let result = base.join("result");
+    let bytes = |p: &Path| p.to_string_lossy().into_owned().into_bytes();
+    let mut envs: Vec<(Vec<u8>, Vec<u8>)> = vec![(b"GRITRT_RESULT_FILE".to_vec(), bytes(&result))];
+    envs.extend(
+        env.iter()
+            .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec())),
+    );
+    Sandbox {
+        base,
+        fix: IoFixture {
+            argv: argv.iter().map(|a| a.as_bytes().to_vec()).collect(),
+            env: envs,
+            stdin: stdin.to_vec(),
+            root: bytes(&root),
+            files: files
+                .iter()
+                .map(|(rel, c)| (bytes(&root.join(rel)), c.to_vec()))
+                .collect(),
+        },
+    }
+}
+
+/// Bộ cố định MẶC ĐỊNH cho `tests/pass` (ADR-P2-13 §3.2): `argv = ["prog"]`, env = {`GRITRT_RESULT_FILE`}, stdin = `grit\n`, một tệp `co.txt` = `abc\n`.
+pub fn default_sandbox(dir: &Path, stem: &str) -> Sandbox {
+    sandbox_with(
+        dir,
+        stem,
+        &["prog"],
+        b"grit\n",
+        &[("co.txt", b"abc\n")],
+        &[],
+    )
+}
+
+fn walk_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut ents: Vec<_> = rd.filter_map(Result::ok).map(|e| e.path()).collect();
+    ents.sort();
+    for p in ents {
+        if p.is_dir() {
+            walk_files(&p, out);
+        } else if p.is_file() {
+            out.push(p);
+        }
+    }
+}
+
+/// Chạy exe trong hộp cát và đo `Obs` THÔ theo byte (KHÔNG `read_to_string` như `run_exe_timeout`: lỗi UTF-8 không được nuốt thành rỗng): `env_clear()`,
+/// env của bộ cố định, `current_dir(root)`, `argv[0]` qua `arg0` (Unix; Windows CHƯA KIỂM), stdin ghi từ LUỒNG riêng (tránh kẹt ống). `files` = tệp
+/// thường dưới `root` có nội dung khác bộ cố định (hoặc mới).
+pub fn run_obs(dir: &Path, stem: &str, which: &str, sbx: &Sandbox) -> Obs {
     let exe = dir.join(format!("{stem}.{which}.exe"));
     let side = |ext: &str| dir.join(format!("{stem}.{which}.{ext}"));
-    let (result_file, out_file, err_file) = (side("result"), side("stdout"), side("stderr"));
-    let _ = std::fs::remove_file(&result_file);
+    let (out_file, err_file) = (side("stdout"), side("stderr"));
+    let (root, result_file) = (sbx.root(), sbx.result());
+    // dựng lại hộp cát sạch
+    let _ = std::fs::remove_dir_all(&sbx.base);
+    let _ = std::fs::create_dir_all(&root);
+    for (path, content) in &sbx.fix.files {
+        let p = std::path::PathBuf::from(String::from_utf8_lossy(path).into_owned());
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&p, content);
+    }
     let status = (|| -> Result<u8, String> {
         let mut cmd = std::process::Command::new(&exe);
-        cmd.env("GRITRT_RESULT_FILE", &result_file)
+        cmd.env_clear()
+            .current_dir(&root)
+            .stdin(std::process::Stdio::piped())
             .stdout(std::fs::File::create(&out_file).map_err(|e| e.to_string())?)
             .stderr(std::fs::File::create(&err_file).map_err(|e| e.to_string())?);
+        for (k, v) in &sbx.fix.env {
+            cmd.env(
+                String::from_utf8_lossy(k).into_owned(),
+                String::from_utf8_lossy(v).into_owned(),
+            );
+        }
+        if let Some((a0, rest)) = sbx.fix.argv.split_first() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::CommandExt;
+                cmd.arg0(String::from_utf8_lossy(a0).into_owned());
+            }
+            #[cfg(not(unix))]
+            let _ = a0;
+            for a in rest {
+                cmd.arg(String::from_utf8_lossy(a).into_owned());
+            }
+        }
         let mut child = cmd.spawn().map_err(|e| format!("không chạy được: {e}"))?;
+        let stdin = child.stdin.take();
+        let data = sbx.fix.stdin.clone();
+        let feeder = std::thread::spawn(move || {
+            use std::io::Write;
+            if let Some(mut w) = stdin {
+                // chương trình có thể thoát trước khi đọc hết: lỗi ống vỡ không phải lỗi của bộ đo
+                let _ = w.write_all(&data);
+            }
+        });
         let start = std::time::Instant::now();
         let st = loop {
             if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
@@ -266,37 +388,60 @@ pub fn run_obs(dir: &Path, stem: &str, which: &str) -> Obs {
             if start.elapsed() > Duration::from_secs(20) {
                 let _ = child.kill();
                 let _ = child.wait();
+                let _ = feeder.join();
                 return Err("quá hạn".into());
             }
             std::thread::sleep(Duration::from_millis(5));
         };
+        let _ = feeder.join();
         match st.code() {
             Some(c) if (0..=255).contains(&c) => Ok(c as u8),
             Some(c) => Err(format!("mã trạng thái ngoài 0..=255: {c}")),
             None => Err("bị tín hiệu giết".into()),
         }
     })();
+    let mut written: Vec<std::path::PathBuf> = Vec::new();
+    walk_files(&root, &mut written);
+    let files: BTreeMap<String, Vec<u8>> = written
+        .into_iter()
+        .filter_map(|p| {
+            let content = std::fs::read(&p).ok()?;
+            let key = p.to_string_lossy().into_owned();
+            (sbx.fix.files.get(key.as_bytes()) != Some(&content)).then_some((key, content))
+        })
+        .collect();
     let obs = Obs {
         status,
         stdout: std::fs::read(&out_file).unwrap_or_default(),
         stderr: std::fs::read(&err_file).unwrap_or_default(),
         value: std::fs::read_to_string(&result_file).ok(),
-        files: BTreeMap::new(),
+        files,
         abort: None,
     };
-    for f in [&result_file, &out_file, &err_file, &exe] {
+    for f in [&out_file, &err_file, &exe] {
         let _ = std::fs::remove_file(f);
     }
+    let _ = std::fs::remove_dir_all(&sbx.base);
     obs
 }
 
-/// `Obs` của thông dịch GLIR (ADR-P2-13 §1.1): `Value` ⇒ (0, giá trị), `Abort(k)` ⇒ 70 + `abort = Some(k)`, `Exit(c)` ⇒ `min(c, 255)`,
-/// biến thể khác (`Ub`, …) ⇒ `status = Err`. `None` = hết nhiên liệu (không so, nhưng ĐẾM ở nơi gọi). Chưa có I/O ⇒ stdout/stderr rỗng (S4).
-pub fn glir_obs(b: &Both, signed: Option<bool>) -> Option<Obs> {
+/// `Obs` của thông dịch GLIR (ADR-P2-13 §1.1) với mô hình I/O theo bộ cố định `fix`: `Value` ⇒ (0, giá trị), `Abort(k)` ⇒ 70 + `abort = Some(k)`
+/// (stderr = phần `S` của mô hình), `Exit(c)` ⇒ `min(c, 255)`, `Unmodeled`/`Ub`/… ⇒ `status = Err` (không bao giờ khớp; nơi gọi ĐẾM `Unmodeled`).
+/// `None` = hết nhiên liệu (không so, nhưng ĐẾM ở nơi gọi).
+pub fn glir_obs(b: &Both, signed: Option<bool>, fix: &IoFixture) -> Option<Obs> {
     use gt_glir::interp::Outcome;
-    let o = gt_glir::interp::run_module(&b.glir, &b.main, &[], 2_000_000);
+    let (o, _stats, log) = gt_glir::interp::run_module_io(&b.glir, &b.main, &[], 2_000_000, fix);
     let width = glir_main_width(b);
-    let base = Obs::ok();
+    let base = Obs {
+        stdout: log.stdout,
+        stderr: log.stderr,
+        files: log
+            .written
+            .into_iter()
+            .map(|(k, v)| (String::from_utf8_lossy(&k).into_owned(), v))
+            .collect(),
+        ..Obs::ok()
+    };
     Some(match o {
         Outcome::Value(v) => Obs {
             value: glir_value(v, signed, width),
@@ -312,12 +457,19 @@ pub fn glir_obs(b: &Both, signed: Option<bool>) -> Option<Obs> {
             ..base
         },
         Outcome::OutOfFuel => return None,
+        Outcome::Unmodeled(m) => Obs {
+            status: Err(format!("{UNMODELED}{m}")),
+            ..base
+        },
         other => Obs {
             status: Err(format!("thông dịch GLIR: {other:?}")),
             ..base
         },
     })
 }
+
+/// tiền tố của `Obs::status = Err` khi thông dịch GLIR trả `Outcome::Unmodeled` (ADR-P2-13 §1.4: ĐẾM, không bao giờ khớp)
+pub const UNMODELED: &str = "Unmodeled: ";
 
 /// So hai `Obs`; `a` là THAM CHIẾU (ADR-P2-13 §1.2). `Ok(())` = khớp; `Err` = mô tả chỗ lệch.
 /// Trạng thái, giá trị báo, stdout, tệp: BẰNG ĐÚNG. stderr: bằng đúng, TRỪ khi `a.abort = Some(k)` (mô hình báo abort `k`): `b.stderr`
@@ -389,6 +541,23 @@ pub fn obs_eq(a: &Obs, b: &Obs) -> Result<(), String> {
     Ok(())
 }
 
+/// lý do `MirRef::Skip` khi chương trình gọi hàm I/O (thông dịch MIR không có I/O, QĐ-6/ADR-P2-13 §3.3)
+pub const MIR_IO_SKIP: &str = "I/O: thông dịch MIR không có tham chiếu";
+
+/// `Bug` của thông dịch MIR do hàm I/O không có thân MIR (`Cap<…>::*`, `File::*`, `Host::fs`, `root_{fs,env,clock,out,in,err}`; `root_net` KHÔNG: `Cap<Net>` không có thao tác)
+fn is_io_bug(m: &str) -> bool {
+    m.strip_prefix("không có thân MIR cho $prelude::")
+        .is_some_and(|k| {
+            k.starts_with("Cap<")
+                || k.starts_with("File::")
+                || k == "Host::fs"
+                || matches!(
+                    k,
+                    "root_fs" | "root_env" | "root_clock" | "root_out" | "root_in" | "root_err"
+                )
+        })
+}
+
 /// Kết quả thông dịch MIR (đường thứ TƯ của ADR-P2-13 §1.3) của `main`, ở dạng `Obs`.
 pub enum MirRef {
     Run(Obs),
@@ -421,6 +590,8 @@ pub fn mir_obs(art: &Artifacts, fuel: u64) -> MirRef {
             ..Obs::ok()
         }),
         Outcome::OutOfFuel => MirRef::Skip("hết nhiên liệu".into()),
+        // ADR-P2-13 §1.3: thông dịch MIR KHÔNG có I/O ⇒ được ĐẾM riêng ("không có tham chiếu MIR"), không bao giờ coi là khớp
+        Outcome::Bug(m) if is_io_bug(&m) => MirRef::Skip(MIR_IO_SKIP.into()),
         Outcome::Bug(m) => MirRef::Skip(format!("Bug: {}", m.chars().take(60).collect::<String>())),
     }
 }

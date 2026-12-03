@@ -8,8 +8,8 @@ mod support;
 use gt_driver::{Options, check};
 use gt_resolve::SourceInput;
 use support::{
-    Built, MAIN_UNLOWERED, MirRef, build_both, glir_obs, irnorm, mir_obs, normalized_functions,
-    obs_eq, run_obs,
+    Built, MAIN_UNLOWERED, MIR_IO_SKIP, MirRef, UNMODELED, build_both, default_sandbox, glir_obs,
+    irnorm, mir_obs, normalized_functions, obs_eq, run_obs,
 };
 
 /// ngưỡng IR trùng bậc 1 (số đo 2026-12-02: 18219/18302 hàm; không tính 2 chương trình > 1000 hàm: 185/268; trước đó 18195 và 161)
@@ -22,14 +22,11 @@ fn unlowered_class(root: &str) -> &'static str {
     if let Some(callee) = root.strip_prefix("Call tới hàm ngoài tập con: ") {
         if callee.ends_with("::spawn") {
             "spawn"
+        } else if callee.contains("Cap<Clock>") {
+            // ADR-P2-13 D3: nguồn KHÔNG TẤT ĐỊNH (exe đọc đồng hồ thật) ⇒ không mô hình hoá, lớp riêng
+            "đồng hồ (không tất định)"
         } else if [
-            "Cap<Fs>",
-            "Cap<Clock>",
-            "Cap<Env>",
-            "Cap<Out>",
-            "Cap<Net>",
-            "Host::",
-            "File::",
+            "Cap<Fs>", "Cap<Env>", "Cap<Out>", "Cap<Net>", "Host::", "File::",
         ]
         .iter()
         .any(|k| callee.contains(k))
@@ -52,7 +49,8 @@ fn unlowered_class(root: &str) -> &'static str {
 /// ngưỡng CHỈ-ĐƯỢC-GIẢM cho từng lớp (số đo; lớp mới ⇒ thêm dòng, không nới)
 const UNLOWERED_CLASSES: &[(&str, usize)] = &[
     ("spawn", 7),
-    ("I/O capability", 11),
+    ("I/O capability", 8),
+    ("đồng hồ (không tất định)", 2),
     ("core::exit", 0),
     ("hàm người dùng không có chữ ký GLIR", 7),
     ("hàm prelude chưa mô hình (khác)", 1),
@@ -63,6 +61,9 @@ const UNLOWERED_CLASSES: &[(&str, usize)] = &[
 const HARNESS_SKIP_MAX: usize = 1;
 /// số chương trình mà thông dịch MIR (đường thứ tư) KHÔNG so được với exe (7 `■`/hằng ngoài phạm vi thông dịch MIR + 1 `root_net`): đo 2026-12-03 — chỉ được giảm
 const MIR_SKIP_MAX: usize = 8;
+
+/// số chương trình CÓ I/O mà thông dịch MIR không so được (QĐ-6: thông dịch MIR không có I/O; ADR-P2-13 §1.3) — ngưỡng = số đo, chỉ được giảm
+const MIR_IO_SKIP_MAX: usize = 5;
 
 /// chương trình có `main` mà bộ đo bỏ qua vì lý do KHÔNG phải hạ GLIR (không tính tệp không có `main`)
 fn harness_skip_of(skipped: &std::collections::BTreeMap<String, usize>) -> usize {
@@ -121,6 +122,7 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
     let mut mir_eq = 0usize;
     let mut glir_fuel: std::collections::BTreeMap<&'static str, usize> = Default::default();
     let mut mir_skip: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut unmodeled: std::collections::BTreeMap<String, usize> = Default::default();
     for (k, p) in files.iter().enumerate() {
         if std::env::var_os("GT_GLIRLLVM_TRACE").is_some() {
             eprintln!("[{k}] {}", p.display());
@@ -166,8 +168,10 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
             ));
         }
         // ADR-P2-13 S3: so `Obs` (trạng thái, byte stdout/stderr, giá trị báo, tệp) — exe trực tiếp là THAM CHIẾU của hai đường còn lại
-        let d = run_obs(&dir, &stem, "d");
-        let g = run_obs(&dir, &stem, "g");
+        // bộ cố định MẶC ĐỊNH (ADR-P2-13 §3.2): cùng hộp cát/đường dẫn cho exe trực tiếp, exe qua GLIR và mô hình thông dịch GLIR
+        let sbx = default_sandbox(&dir, &stem);
+        let d = run_obs(&dir, &stem, "d", &sbx);
+        let g = run_obs(&dir, &stem, "g", &sbx);
         if let Err(e) = obs_eq(&d, &g) {
             bad.push(format!("{name:?}: trực tiếp {d:?} ≠ qua GLIR {g:?}: {e}"));
             continue;
@@ -183,7 +187,13 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
                 gt_types::Ty::Bool => Some(false),
                 _ => None,
             });
-        match glir_obs(&both, signed) {
+        match glir_obs(&both, signed, &sbx.fix) {
+            // ADR-P2-13 §1.4: `Unmodeled` ĐƯỢC ĐẾM (ngưỡng 0 trên corpus), không bao giờ là khớp
+            Some(i) if i.status.as_ref().is_err_and(|e| e.starts_with(UNMODELED)) => {
+                *unmodeled
+                    .entry(format!("{name:?}: {:?}", i.status))
+                    .or_default() += 1;
+            }
             Some(i) => match obs_eq(&i, &g) {
                 Ok(()) => interp_eq += 1,
                 Err(e) => bad.push(format!(
@@ -271,6 +281,7 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
         "thông dịch MIR (đường thứ tư) ≡ exe trực tiếp: {mir_eq}; không so được {}: {mir_skip:?}",
         mir_skip.values().sum::<usize>()
     );
+    println!("thông dịch GLIR `Unmodeled` (không phải khớp; ngưỡng 0): {unmodeled:?}");
     println!(
         "IR trùng sau chuẩn hoá bậc 0 (đổi tên, bỏ metadata/thuộc tính/alloca chết): {fns_equal}/{fns_both} hàm có ở cả hai đường"
     );
@@ -309,9 +320,19 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
                 "lớp không-hạ-được `{class}` tăng: {n} > {max} (chỉ được giảm)"
             );
         }
+        // thông dịch MIR không có I/O (QĐ-6): chương trình có I/O được ĐẾM riêng ("không có tham chiếu MIR"), phần còn lại giữ ngưỡng cũ
+        let mir_io = mir_skip.get(MIR_IO_SKIP).copied().unwrap_or(0);
         assert!(
-            mir_skip.values().sum::<usize>() <= MIR_SKIP_MAX,
-            "số chương trình thông dịch MIR không so được tăng: {mir_skip:?} > {MIR_SKIP_MAX}"
+            mir_skip.values().sum::<usize>() - mir_io <= MIR_SKIP_MAX,
+            "số chương trình thông dịch MIR không so được (không phải I/O) tăng: {mir_skip:?} > {MIR_SKIP_MAX}"
+        );
+        assert!(
+            mir_io <= MIR_IO_SKIP_MAX,
+            "số chương trình có I/O mà thông dịch MIR không so được tăng: {mir_io} > {MIR_IO_SKIP_MAX}"
+        );
+        assert!(
+            unmodeled.is_empty(),
+            "thông dịch GLIR `Unmodeled` (ra ngoài mô hình I/O) trên corpus: {unmodeled:?}"
         );
         // ADR-P2-13 §1.4: hết nhiên liệu KHÔNG phải khớp; đo 2026-12-03: 0 ⇒ chỉ được giữ 0
         assert!(
@@ -323,7 +344,8 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
             "số chương trình có main bộ đo bỏ qua tăng: {harness_skip} > {HARNESS_SKIP_MAX}"
         );
         // 2026-12-03 (ADR-P2-13 S2, 5 mẫu `exit_*`): 104 đo được (3 đường ≡), 96 thông dịch MIR ≡ exe; đặt 103 và 95
-        assert!(compared >= 103, "độ phủ giảm: {compared} chương trình");
+        // S4 (W1, 4 mẫu `glir_io_*` + 1 mẫu cũ dùng `write_u64`): 110 đo được, thông dịch MIR ≡ exe 97, 5 chương trình I/O không có tham chiếu MIR; đặt 109
+        assert!(compared >= 109, "độ phủ giảm: {compared} chương trình");
         assert!(
             mir_eq >= 95,
             "thông dịch MIR ≡ exe giảm: {mir_eq} chương trình"
