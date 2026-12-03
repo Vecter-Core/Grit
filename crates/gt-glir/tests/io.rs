@@ -117,3 +117,146 @@ entry:
     let (o, _, _) = run_module_io(&m, "main", &[], 1000, &fixture(&["p", "q", "r"]));
     assert_eq!(o, Outcome::Value(Some(3)));
 }
+
+// ---- đợt W2 (vào): stdin, tệp chỉ-đọc, biến môi trường; bảng tay cầm chung; vùng chỉ-đọc `file_ptr` ----
+
+const R: &str = include_str!("../../../tests/glir/pass/io_read.glir");
+
+fn fixture2(stdin: &[u8]) -> IoFixture {
+    IoFixture {
+        argv: vec![b"prog".to_vec()],
+        env: vec![(b"GRIT_V".to_vec(), "héllo".as_bytes().to_vec())],
+        stdin: stdin.to_vec(),
+        root: b"/sbx/root".to_vec(),
+        files: [(b"/sbx/root/co.txt".to_vec(), b"abc\n".to_vec())]
+            .into_iter()
+            .collect(),
+    }
+}
+
+fn run_r(f: &str, io: &IoFixture) -> (Outcome, Vec<u8>) {
+    let (o, _, log) = run_module_io(&module(R), f, &[], 10_000, io);
+    (o, log.stdout)
+}
+
+/// `h` âm ở dạng `i64` mở rộng dấu từ `i32` (mẫu bit 64)
+fn neg(h: i64) -> Outcome {
+    Outcome::Value(Some(u128::from(h as u64)))
+}
+
+#[test]
+fn stdin_first_read_is_the_fixture_and_the_second_is_eof_with_the_next_handle() {
+    let io = fixture2(b"grit\n");
+    // lần 1: nội dung stdin, độ dài 5; lần 2: tay cầm 1 (bảng chung đẩy theo thứ tự gọi) tới tệp rỗng ⇒ 1 + 0
+    assert_eq!(
+        run_r("stdin1", &io),
+        (Outcome::Value(Some(5)), b"grit\n".to_vec())
+    );
+    assert_eq!(run_r("stdin2", &io).0, Outcome::Value(Some(1)));
+    // stdin rỗng: vùng 0 byte nhưng con trỏ KHÔNG null; ghi 0 byte
+    assert_eq!(
+        run_r("empty_stdin", &fixture2(b"")),
+        (Outcome::Value(Some(0)), Vec::new())
+    );
+}
+
+#[test]
+fn open_returns_handles_or_the_negative_codes_of_the_runtime() {
+    let io = fixture2(b"");
+    assert_eq!(run_r("open_co", &io).0, Outcome::Value(Some(0)));
+    assert_eq!(run_r("open_missing", &io).0, neg(-1)); // không có tệp
+    assert_eq!(run_r("open_dot", &io).0, neg(-4)); // thư mục: không phải tệp thường ⇒ Other
+    assert_eq!(run_r("open_badutf8", &io).0, neg(-3)); // đường dẫn không UTF-8
+    assert_eq!(run_r("env_missing", &io).0, neg(-1));
+}
+
+#[test]
+fn read_gives_the_contents_and_aborts_with_io_error_when_missing_or_the_handle_is_unknown() {
+    let io = fixture2(b"");
+    assert_eq!(
+        run_r("read_ok", &io),
+        (Outcome::Value(Some(4)), b"abc\n".to_vec())
+    );
+    assert_eq!(
+        run_r("read_missing", &io).0,
+        Outcome::Abort("io_error".into())
+    );
+    assert_eq!(
+        run_r("bad_handle", &io).0,
+        Outcome::Abort("io_error".into())
+    );
+}
+
+#[test]
+fn file_regions_are_read_only() {
+    let (o, _) = run_r("into_file", &fixture2(b"grit\n"));
+    assert!(
+        matches!(o, Outcome::Ub(ref m) if m.contains("chỉ-đọc")),
+        "{o:?}"
+    );
+}
+
+#[test]
+fn env_var_reuses_the_handle_for_the_same_name_and_shares_one_handle_table() {
+    let io = fixture2(b"x");
+    // gọi lặp cùng tên cùng giá trị ⇒ cùng tay cầm 0 (không thì `env_twice` ra 99)
+    assert_eq!(run_r("env_twice", &io).0, Outcome::Value(Some(0)));
+    // bảng chung: env_var → 0, fs_open → 1, stdin_read → 2 ⇒ 0·100 + 1·10 + 2
+    assert_eq!(run_r("mix", &io).0, Outcome::Value(Some(12)));
+}
+
+#[test]
+fn paths_outside_the_model_are_unmodeled_never_guessed() {
+    let io = fixture2(b"");
+    for f in ["outside", "dotdot", "nul"] {
+        let (o, _) = run_r(f, &io);
+        assert!(matches!(o, Outcome::Unmodeled(_)), "{f}: {o:?}");
+    }
+    // không có bộ cố định ⇒ cũng Unmodeled
+    let o = run_module(&module(R), "open_co", &[], 10_000);
+    assert!(matches!(o, Outcome::Unmodeled(_)), "{o:?}");
+}
+
+#[test]
+fn absolute_paths_under_the_root_resolve_like_relative_ones() {
+    let hex: String = b"/sbx/root/co.txt"
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let src = format!(
+        "glir 1
+declare @gritrt_fs_open(ptr, i64) -> i32
+global @p = {hex}
+fn @main() -> i64 {{
+entry:
+  %h = call i32 @gritrt_fs_open(@p, i64 16)
+  %r = cast sext i32 %h to i64
+  ret i64 %r
+}}
+"
+    );
+    let (o, _, _) = run_module_io(&module(&src), "main", &[], 1000, &fixture2(b""));
+    assert_eq!(o, Outcome::Value(Some(0)));
+}
+
+#[test]
+fn env_values_that_are_not_utf8_are_converted_lossy_like_the_runtime() {
+    // runtime: `to_string_lossy()` ⇒ byte 0xff thành U+FFFD (3 byte EF BF BD) ⇒ "f" + 3 byte = 4
+    let src = "glir 1
+declare @gritrt_env_var(ptr, i64) -> i32
+declare @gritrt_file_len(i32) -> i64
+global @n = 475249545f56
+fn @main() -> i64 {
+entry:
+  %h = call i32 @gritrt_env_var(@n, i64 6)
+  %l = call i64 @gritrt_file_len(%h)
+  ret i64 %l
+}
+";
+    let io = IoFixture {
+        env: vec![(b"GRIT_V".to_vec(), vec![b'f', 0xff])],
+        ..fixture2(b"")
+    };
+    let (o, _, _) = run_module_io(&module(src), "main", &[], 1000, &io);
+    assert_eq!(o, Outcome::Value(Some(4)));
+}

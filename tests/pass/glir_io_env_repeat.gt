@@ -1,0 +1,14 @@
+// expect: pass
+// note: ADR-P2-13 S5: `Cap<Env>::var` lặp lại cùng tên cho cùng nội dung (V3-39: dùng lại tay cầm); `GRITRT_RESULT_FILE` có trong bộ cố định = đường dẫn tệp kết quả
+ƒ show(out: &Cap<Out>, env: &Cap<Env>) ! {io} {
+  ⌥ env.var("GRITRT_RESULT_FILE") {
+    Some(v) ↦ { out.write_u64(v.len() as u64); out.write_str(" "); out.write_str(v); out.write_str("\n"); },
+    None ↦ out.write_str("none\n"),
+  }
+}
+ƒ main() ! {io} {
+  env ≔ root_env();
+  out ≔ root_out();
+  show(&out, &env);
+  show(&out, &env);
+}

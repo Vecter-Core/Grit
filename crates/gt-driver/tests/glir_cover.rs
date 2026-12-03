@@ -1515,6 +1515,59 @@ fn runtime_calls_without_a_model_are_never_silently_dropped() {
     );
 }
 
+/// ADR-P2-13 S5 (đợt W2, vào): `Cap<In>::read_all`, `Cap<Fs>::{read, open}`, `File::{len, bytes}`, `Cap<Env>::var`, `Host::fs` PHẢI hạ được (có mô hình
+/// I/O ở thông dịch GLIR) và lời gọi `gritrt_*` tương ứng PHẢI còn trong GLIR (không bị bỏ im lặng); `Cap<Clock>::now` (D3) và `spawn` vẫn không hạ.
+#[test]
+fn w2_input_functions_lower_through_glir_s5() {
+    let src = "\
+ƒ rd(fs: &Cap<Fs>, p: &str) → usize ! {io} { f ≔ fs.read(p); f.len() }
+ƒ op(fs: &Cap<Fs>, p: &str) → usize ! {io} {
+  ⌥ fs.open(p) { Ok(f) ↦ f.len(), Err(IoError::NotFound) ↦ 0usize, Err(IoError::Denied) ↦ 1usize, Err(IoError::Invalid) ↦ 2usize, Err(IoError::Other) ↦ 3usize }
+}
+ƒ si(i: &Cap<In>) → usize ! {io} {
+  ⌥ i.read_all() { Ok(f) ↦ f.bytes().len(), Err(IoError::NotFound) ↦ 0usize, Err(IoError::Denied) ↦ 1usize, Err(IoError::Invalid) ↦ 2usize, Err(IoError::Other) ↦ 3usize }
+}
+ƒ ev(e: &Cap<Env>, n: &str) → usize ! {io} { ⌥ e.var(n) { Some(v) ↦ v.len(), None ↦ 0usize } }
+ƒ clock(c: &Cap<Clock>) → u64 ! {io} { c.now() }
+ƒ main() → usize ! {io} { fs ≔ Host::fs(); f ≔ fs.read(\"x\"); f.len() }
+";
+    let res = check(
+        &[SourceInput {
+            name: "main.gt".to_string(),
+            text: src.to_string(),
+        }],
+        &Options::default(),
+    )
+    .expect("check");
+    let art = res.open_gate().expect("cổng");
+    let mir = glir_input_mir(art);
+    let lo = gt_glirgen::lower_module(&art.types, &mir);
+    let keys: Vec<String> = lo
+        .funcs
+        .values()
+        .filter_map(|i| mir.bodies.iter().find(|b| b.node == i.node))
+        .map(|b| b.key.clone())
+        .collect();
+    for k in ["main::rd", "main::op", "main::si", "main::ev", "main::main"] {
+        assert!(keys.iter().any(|x| x == k), "{k} phải hạ được: {keys:?}");
+    }
+    assert!(!keys.iter().any(|k| k == "main::clock"), "{keys:?}");
+    let text = gt_glir::print(&lo.module);
+    for call in [
+        "@gritrt_fs_read(",
+        "@gritrt_fs_open(",
+        "@gritrt_stdin_read(",
+        "@gritrt_env_var(",
+        "@gritrt_file_len(",
+        "@gritrt_file_ptr(",
+    ] {
+        assert!(
+            text.contains(call),
+            "lời gọi {call} bị bỏ khỏi GLIR:\n{text}"
+        );
+    }
+}
+
 /// Chương trình SINH dùng `Secret<T>` (ADR-P2-03; hạ như codegen: `Secret::new/declassify` tại chỗ, `Wipe` sau move ⇒ `gritrt_secret_wipe` khi kiểu sau
 /// khi thế chứa Secret, `_0` chứa Secret bị xoá sau khi nạp ở `Return`, drop glue `Wipe` (glue của `v` rồi xoá cả Secret), `Owned::into_inner` của
 /// `Owned<Secret<T>>` xoá khối heap trước khi trả): Secret qua hàm, trong enum/tuple/mảng/`Option`/`Owned`, trên một nhánh (cờ drop), trong vòng lặp.

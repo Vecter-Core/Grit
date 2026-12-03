@@ -1,0 +1,16 @@
+// expect: pass
+// note: ADR-P2-13 S5: `Cap<Env>::var` ⇒ `None` khi biến không có, tên rỗng, tên chứa `=` (exe chạy với env_clear: HOME cũng không có)
+ƒ show(out: &Cap<Out>, env: &Cap<Env>, n: &str) ! {io} {
+  ⌥ env.var(n) {
+    Some(v) ↦ { out.write_str("some "); out.write_u64(v.len() as u64); out.write_str("\n"); },
+    None ↦ out.write_str("none\n"),
+  }
+}
+ƒ main() ! {io} {
+  env ≔ root_env();
+  out ≔ root_out();
+  show(&out, &env, "GRIT_SURELY_MISSING_2026_12_03");
+  show(&out, &env, "");
+  show(&out, &env, "A=B");
+  show(&out, &env, "HOME");
+}

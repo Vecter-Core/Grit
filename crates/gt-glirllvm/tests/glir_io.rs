@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use support::{Built, Obs, Sandbox, build_both, default_sandbox, glir_obs, obs_eq, run_obs};
 
 /// quan sát kỳ vọng của một mẫu trong hộp cát mặc định
+#[derive(Clone)]
 struct Want {
     status: u8,
     stdout: &'static [u8],
@@ -43,6 +44,16 @@ fn model_obs(w: &Want) -> Obs {
 
 /// dựng mẫu `name` (tên tệp trong `tests/pass`), chạy ba đường trong hộp cát do `mk` dựng, so với `w`
 fn pin(name: &str, w: &Want, extra: &[u8], mk: impl Fn(&std::path::Path, &str) -> Sandbox) {
+    pin_with(name, |_| w.clone(), extra, mk);
+}
+
+/// như `pin` nhưng quan sát kỳ vọng phụ thuộc hộp cát (vd đường dẫn tệp kết quả có trong stdout)
+fn pin_with(
+    name: &str,
+    want: impl Fn(&Sandbox) -> Want,
+    extra: &[u8],
+    mk: impl Fn(&std::path::Path, &str) -> Sandbox,
+) {
     let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/pass")
         .join(name);
@@ -66,6 +77,7 @@ fn pin(name: &str, w: &Want, extra: &[u8], mk: impl Fn(&std::path::Path, &str) -
     };
     assert!(both.guard.is_empty(), "{name}: Guard {:?}", both.guard);
     let sbx = mk(&dir, stem);
+    let w = &want(&sbx);
     let signed = gt_driver::runner::find_main(&art.obl.bodies)
         .ok()
         .and_then(|b| match b.return_ty() {
@@ -147,4 +159,100 @@ fn arg_out_of_range_aborts_after_the_earlier_output_in_order() {
         "arg_out_of_range: đối số #1 không tồn tại\n".as_bytes(),
         default_sandbox,
     );
+}
+
+#[test]
+fn stdin_is_read_once_then_eof() {
+    // stdin của bộ cố định mặc định = "grit\n": lần 1 in nội dung (5 byte), lần 2 độ dài 0
+    let w = Want {
+        status: 0,
+        stdout: b"grit\n5\n0 second\n",
+        stderr: b"",
+        value: None,
+        abort: None,
+    };
+    pin("glir_io_stdin_echo.gt", &w, b"", default_sandbox);
+    // stdin rỗng: lần 1 độ dài 0 (không ghi byte nào) rồi "\n"
+    let w = Want {
+        stdout: b"0\n0 second\n",
+        ..w
+    };
+    pin("glir_io_stdin_echo.gt", &w, b"", |d, s| {
+        support::sandbox_with(d, s, &["prog"], b"", &[], &[])
+    });
+}
+
+#[test]
+fn open_reports_not_found_and_other_for_a_directory_with_the_runtime_tags() {
+    let w = |out: &'static [u8]| Want {
+        status: 0,
+        stdout: out,
+        stderr: b"",
+        value: None,
+        abort: None,
+    };
+    pin(
+        "glir_io_open_missing.gt",
+        &w(b"NotFound\n"),
+        b"",
+        default_sandbox,
+    );
+    // `open(".")` trên thư mục làm việc: không phải tệp thường ⇒ `Other`
+    pin("glir_io_open_dir.gt", &w(b"Other\n"), b"", default_sandbox);
+}
+
+#[test]
+fn read_and_open_see_the_fixture_file_and_read_of_a_missing_file_aborts_with_a_diagnostic() {
+    let w = Want {
+        status: 0,
+        stdout: b"abc\n4\nabc\n4\n",
+        stderr: b"",
+        value: Some("4"),
+        abort: None,
+    };
+    pin("glir_io_read_ok.gt", &w, b"", default_sandbox);
+    let w = Want {
+        status: 70,
+        stdout: b"start\n",
+        stderr: b"",
+        value: None,
+        abort: Some("io_error"),
+    };
+    pin(
+        "glir_io_read_missing.gt",
+        &w,
+        // chuỗi lỗi HĐH của Linux cho ENOENT (CHƯA KIỂM trên nền khác): `X` chỉ được có với io_error/arg_out_of_range
+        "io_error: nope.txt: No such file or directory (os error 2)\n".as_bytes(),
+        default_sandbox,
+    );
+}
+
+#[test]
+fn env_var_is_none_for_absent_empty_and_equals_names_and_repeats_give_the_same_value() {
+    let w = Want {
+        status: 0,
+        stdout: b"none\nnone\nnone\nnone\n",
+        stderr: b"",
+        value: None,
+        abort: None,
+    };
+    pin("glir_io_env_absent.gt", &w, b"", default_sandbox);
+}
+
+#[test]
+fn env_var_returns_the_fixture_value_twice() {
+    // `GRITRT_RESULT_FILE` = đường dẫn tệp kết quả của hộp cát (có trong env của bộ cố định mặc định): in độ dài rồi giá trị, hai lần
+    let want = |sbx: &Sandbox| {
+        let path = String::from_utf8(sbx.fix.env[0].1.clone()).expect("UTF-8");
+        let line = format!("{} {path}\n", path.len());
+        let out: &'static [u8] = Box::leak(format!("{line}{line}").into_bytes().into_boxed_slice());
+        Want {
+            status: 0,
+            stdout: out,
+            stderr: b"",
+            value: None,
+            abort: None,
+        }
+    };
+    pin_with("glir_io_env_repeat.gt", want, b"", default_sandbox);
 }
