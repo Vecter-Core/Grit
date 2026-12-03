@@ -1,0 +1,10 @@
+// expect: pass
+// note: QĐ-3: đường thoát của E0303 — so mẫu bit chính xác qua to_bits (tường minh), hoặc so khoảng bằng < ≤
+ƒ classify(x: f64) → u32 ! ∅ {
+  ⌥ x.to_bits() {
+    0x3FF8000000000000u64 ↦ 1u32,
+    0x0000000000000000u64 ↦ 2u32,
+    _ ↦ ⎇ x < 0.0f64 { 3u32 } ⇝ { 0u32 }
+  }
+}
+ƒ main() → u32 ! ∅ { classify(1.5f64) + classify(0.0f64) + classify(-2.0f64) }

@@ -1,0 +1,4 @@
+// expect: fail E0309
+// note: QĐ-6: Atomic<u128> CẤM (xem E0309_atomic_i128)
+■ C: Atomic<u128> ≔ Atomic::new(0u128);
+ƒ main() → u32 ! ∅ { 0u32 }

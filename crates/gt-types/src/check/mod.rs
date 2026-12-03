@@ -655,7 +655,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                     "E0309",
                     node,
                     span,
-                    format!("`[v; N]` với `N ≠ 1` đòi phần tử `Copy`: `{shown}` không `Copy` (nhân bản bit ⇒ double-free/`&!` chồng lấn/nhân bản `Cap`; `N = 0` vứt giá trị không drop)"),
+                    format!("`[v; N]` với `N ≠ 1` đòi phần tử `Copy`: `{shown}` không `Copy` (nhân bản bit ⇒ double-free/`&!` chồng lấn/nhân bản `Cap`; `N = 0` vứt giá trị không drop); đường thoát: liệt kê phần tử `[a, b, c]` (mỗi phần tử một giá trị riêng) hoặc dùng `Vec` + vòng `push`"),
                 );
             }
         }
