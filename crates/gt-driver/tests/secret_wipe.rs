@@ -336,6 +336,23 @@ fn secret_moved_into_a_divergent_call_is_wiped_in_the_interpreter_v3_14c() {
     );
 }
 
+/// V3-14c, đột biến `if self.is_secret_place(..)` → `true` (sổ `docs/MUT_V3_14C.jsonl`): chỗ bị move vào lời gọi phân kỳ có kiểu `T` CÓ THỂ chứa Secret
+/// (`moved_secret_args` lọc theo kiểu chưa thế) nhưng ở lần chạy này `T = u32` ⇒ KHÔNG được đếm/xoá. Tính tay: `{ _s ≔ Secret::new(5u32); }` hết phạm vi = 1 xoá;
+/// `fwd(7u32)` không thêm xoá nào ⇒ 1.
+#[test]
+fn generic_non_secret_moved_into_a_divergent_call_is_not_counted_v3_14c() {
+    let src = "ƒ sink<T>(x: T) → ! ! {div} {\n  core::abort(\"stop\")\n}\nƒ fwd<T>(x: T) → ! ! {div} {\n  sink(x)\n}\nƒ main() → u32 ! {div} {\n  { _s ≔ Secret::new(5u32); };\n  fwd(7u32)\n}\n";
+    let mut res = check(&inputs(src), &Options::default()).expect("đầu vào hợp lệ");
+    assert!(res.verdict.allows_output(), "{:?}", res.report.diagnostics);
+    let art = res.take_gated().expect("cổng mở");
+    let (r, stats) = gt_driver::runner::run_main_stats(art, 10_000_000);
+    assert!(matches!(r.end, RunEnd::Aborted(_)), "{:?}", r.end);
+    assert_eq!(
+        stats.secret_wipes, 1,
+        "T = u32 không phải Secret: move vào lời gọi phân kỳ không được đếm xoá"
+    );
+}
+
 /// V3-14a/c tổng quát hoá (QĐ-1 2026-12-02, việc 2): ORACLE CẤU TRÚC trên IR LLVM của MIR→LLVM. Mọi `alloca` kiểu có thể chứa `Secret` mà nhận `store`
 /// (trực tiếp hoặc qua `getelementptr`) phải được đưa cho `gritrt_secret_wipe` trên MỌI đường tới `ret`; và chỗ đã nạp làm đối số của lời gọi
 /// PHÂN KỲ (khối kế là bẫy `unreachable` loại 5) phải sạch TRƯỚC lời gọi. Là TEST (không phải luật Guard).
