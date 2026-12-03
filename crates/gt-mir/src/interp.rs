@@ -35,6 +35,8 @@ pub enum Step {
 pub enum Outcome {
     Value(V),
     Abort(String),
+    /// `core::exit(c)` (ADR-P2-13 D1): thoát có kiểm soát với mã `c` (CHƯA kẹp 255 — runner/oracle kẹp)
+    Exit(u32),
     Bug(String),
     OutOfFuel,
 }
@@ -94,6 +96,7 @@ pub struct Interp<'a> {
 enum Flow {
     Ret,
     Abort(String),
+    Exit(u32),
     Bug(String),
     Fuel,
 }
@@ -169,6 +172,7 @@ impl<'a> Interp<'a> {
                 Some(v) => Outcome::Value(v),
             },
             Flow::Abort(k) => Outcome::Abort(k),
+            Flow::Exit(c) => Outcome::Exit(c),
             Flow::Bug(m) => Outcome::Bug(m),
             Flow::Fuel => Outcome::OutOfFuel,
         }
@@ -388,6 +392,16 @@ impl<'a> Interp<'a> {
                         if k.ends_with("core::abort") {
                             return Flow::Abort("abort".to_string());
                         }
+                        if k.ends_with("core::exit") {
+                            // ADR-P2-13 D1: đối số duy nhất là `u32`; dạng khác ⇒ MIR không hợp lệ (fail-closed), không đoán mã thoát
+                            return match vals.as_slice() {
+                                [V::Int(c, IntTy::U32)] => match u32::try_from(*c) {
+                                    Ok(c) => Flow::Exit(c),
+                                    Err(_) => Flow::Bug(format!("core::exit: mã ngoài u32: {c}")),
+                                },
+                                other => Flow::Bug(format!("core::exit: đối số {other:?}")),
+                            };
+                        }
                         if k == "$prelude::[T0]::len"
                             && let [V::Ref(fr, l, path)] = vals.as_slice()
                         {
@@ -440,6 +454,7 @@ impl<'a> Interp<'a> {
                             match self.run_env(wb, vec![arg.clone()], env) {
                                 Outcome::Value(_) => {}
                                 Outcome::Abort(k) => return Flow::Abort(k),
+                                Outcome::Exit(c) => return Flow::Exit(c),
                                 Outcome::Bug(m) => return Flow::Bug(m),
                                 Outcome::OutOfFuel => return Flow::Fuel,
                             }
@@ -463,6 +478,7 @@ impl<'a> Interp<'a> {
                             }
                         }
                         Outcome::Abort(k) => return Flow::Abort(k),
+                        Outcome::Exit(c) => return Flow::Exit(c),
                         Outcome::Bug(m) => return Flow::Bug(m),
                         Outcome::OutOfFuel => return Flow::Fuel,
                     }
@@ -525,6 +541,7 @@ impl<'a> Interp<'a> {
                 ) {
                     Outcome::Value(_) => {}
                     Outcome::Abort(k) => return Err(Flow::Abort(k)),
+                    Outcome::Exit(c) => return Err(Flow::Exit(c)),
                     Outcome::Bug(m) => return Err(Flow::Bug(m)),
                     Outcome::OutOfFuel => return Err(Flow::Fuel),
                 }
@@ -1264,6 +1281,7 @@ impl<'a> Interp<'a> {
                 match self.run_env(wb, vec![inner, arg.clone()], env) {
                     Outcome::Value(v) => Ok(Some(v)),
                     Outcome::Abort(k) => Err(Flow::Abort(k)),
+                    Outcome::Exit(c) => Err(Flow::Exit(c)),
                     Outcome::Bug(b) => Err(Flow::Bug(b)),
                     Outcome::OutOfFuel => Err(Flow::Fuel),
                 }
@@ -1308,6 +1326,7 @@ impl<'a> Interp<'a> {
                     match self.run_env(cb, Vec::new(), (Vec::new(), Vec::new())) {
                         Outcome::Value(v) => v,
                         Outcome::Abort(k) => return Err(Flow::Abort(k)),
+                        Outcome::Exit(c) => return Err(Flow::Exit(c)),
                         Outcome::Bug(b) => return Err(Flow::Bug(b)),
                         Outcome::OutOfFuel => return Err(Flow::Fuel),
                     }

@@ -74,7 +74,7 @@ fn run_main(src: &str, fuel: u64) -> (Outcome, u64) {
 fn exit_propagates_through_spawn() {
     let spawn = "ƒ w(c: u32) ! {div} {\n  core::exit(c + 1u32)\n}\nƒ main() ! {div} {\n  spawn(w, 5u32);\n}\n";
     let (r, _) = run_main(spawn, 100_000);
-    assert_eq!(format!("{r:?}"), "Exit(6)", "spawn");
+    assert_eq!(r, Outcome::Exit(6), "spawn");
 }
 
 /// V3-14c: Secret MOVE vào lời gọi phân kỳ tới `core::exit` bị xoá TRƯỚC khi thoát (xoá chạy trước phân giải callee). Số lần xoá 3 tính tay như
@@ -83,6 +83,6 @@ fn exit_propagates_through_spawn() {
 fn secret_moved_into_exit_is_wiped_before_exiting_in_the_mir_interpreter_v3_14c() {
     let src = "ƒ sink(k: Secret<u32>) → ! ! {div} {\n  { _used ≔ k; };\n  core::exit(7u32)\n}\nƒ main() → u32 ! {div} {\n  key ≔ Secret::new(12345u32);\n  sink(key)\n}\n";
     let (r, wipes) = run_main(src, 100_000);
-    assert_eq!(format!("{r:?}"), "Exit(7)");
+    assert_eq!(r, Outcome::Exit(7));
     assert_eq!(wipes, 3);
 }
