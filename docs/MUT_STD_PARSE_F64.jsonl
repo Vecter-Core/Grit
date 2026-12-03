@@ -1,0 +1,14 @@
+{"id": 0, "file": "lib/std/src/std.gt", "desc": "hoà-về-chẵn: luôn lên", "old": "i > 0usize ∧ a.d[i - 1usize] % 2u8 == 1u8", "new": "true", "status": "killed", "source": "tay"}
+{"id": 1, "file": "lib/std/src/std.gt", "desc": "cờ cắt bị bỏ ở điểm hoà", "old": "⎇ a.trunc { true } ⇝ { i > 0usize", "new": "⎇ a.trunc { false } ⇝ { i > 0usize", "status": "killed", "source": "tay"}
+{"id": 2, "file": "lib/std/src/std.gt", "desc": "rshift: dp lệch 1", "old": "a.dp ← a.dp - ((r as i64) - 1i64);", "new": "a.dp ← a.dp - (r as i64);", "status": "killed", "source": "tay"}
+{"id": 3, "file": "lib/std/src/std.gt", "desc": "lshift: bỏ cờ cắt chữ số thấp rơi", "old": "⎇ t[q] != 0u8 { a.trunc ← true; } ⇝ { }", "new": "⎇ t[q] != 0u8 { } ⇝ { }", "status": "killed", "source": "tay"}
+{"id": 4, "file": "lib/std/src/std.gt", "desc": "ngưỡng tràn 310→309", "old": "⎇ a.dp > 310i64 { 9218868437227405312u64 }", "new": "⎇ a.dp > 309i64 { 9218868437227405312u64 }", "status": "survived", "source": "tay", "note": "SỐNG, tương đương: dp = 310 (≥ 1e309 > MAX) vẫn tràn thành inf sau chuẩn hoá"}
+{"id": 5, "file": "lib/std/src/std.gt", "desc": "ngưỡng dưới chuẩn", "old": "⎇ exp < 0i64 - 1022i64 {", "new": "⎇ exp < 0i64 - 1021i64 {", "status": "survived", "source": "tay", "note": "SỐNG, tương đương: exp = −1022 ⇒ nn = 0 ⇒ dec_shift(0) không làm gì"}
+{"id": 6, "file": "lib/std/src/std.gt", "desc": "làm tròn tràn mantissa 2^53", "old": "⎇ mant == 9007199254740992u64 {", "new": "⎇ mant == 9007199254740993u64 {", "status": "killed", "source": "tay"}
+{"id": 7, "file": "lib/std/src/std.gt", "desc": "bão hoà số mũ quá sớm", "old": "⎇ e < 65536i64 { e ← e * 10i64", "new": "⎇ e < 6i64 { e ← e * 10i64", "status": "killed", "source": "tay"}
+{"id": 8, "file": "lib/std/src/std.gt", "desc": "đọc: bỏ cờ cắt sau 768 chữ số", "old": "⎇ c != 48u8 { a.trunc ← true; } ⇝ { }", "new": "⎇ c != 48u8 { } ⇝ { }", "status": "killed", "source": "tay"}
+{"id": 9, "file": "lib/std/src/std.gt", "desc": "chữ thường inf/nan", "old": "{ c + 32u8 }", "new": "{ c + 31u8 }", "status": "killed", "source": "tay"}
+{"id": 10, "file": "lib/std/src/std.gt", "desc": "bỏ bit dấu", "old": "⎇ neg { 9223372036854775808u64 } ⇝ { 0u64 }", "new": "⎇ neg { 0u64 } ⇝ { 0u64 }", "status": "killed", "source": "tay"}
+{"id": 11, "file": "lib/std/src/std.gt", "desc": "đệm 767 thay vì 768", "old": "⎇ a.nd < 768usize { a.d[a.nd] ← c - 48u8;", "new": "⎇ a.nd < 767usize { a.d[a.nd] ← c - 48u8;", "status": "killed", "source": "tay"}
+{"id": 12, "file": "lib/std/src/std.gt", "desc": "phát hiện hoà sai", "old": "⎇ a.d[i] == 5u8 ∧ i + 1usize == a.nd {", "new": "⎇ a.d[i] == 5u8 ∧ i + 2usize == a.nd {", "status": "killed", "source": "tay"}
+{"id": 13, "desc": "đoạn dịch trái 27≠28", "status": "không áp được", "old": "      dec_lshift(&!*a, 28u32); m ← m - 28i64; }\n    dec_lshift(&!*a, m as u32);"}

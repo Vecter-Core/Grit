@@ -296,6 +296,10 @@
   }
   // u64 thập phân không dấu
   ƒ parse_u64(&self) → Result<u64, ParseError> ! ∅ { parse_digits(self) }
+  // f64 theo văn phạm và làm tròn của `str::parse::<f64>` của Rust (xem `parse_f64_bits`)
+  ƒ parse_f64(&self) → Result<f64, ParseError> ! ∅ {
+    ⌥ parse_f64_bits(self) { Ok(v) ↦ Ok(core::f64_from_bits(v)), Err(e) ↦ Err(e) }
+  }
   // i64 thập phân với `-` tuỳ chọn (không có `+`)
   ƒ parse_i64(&self) → Result<i64, ParseError> ! ∅ {
     ⎇ self.len() > 0usize ∧ self[0usize] == 45u8 {
@@ -324,6 +328,7 @@
   ƒ ends_with(&self, p: &str) → bool ! ∅ { self.as_bytes().ends_with(p.as_bytes()) }
   ƒ find(&self, p: &str) → Option<usize> ! ∅ { self.as_bytes().find(p.as_bytes()) }
   ƒ parse_u64(&self) → Result<u64, ParseError> ! ∅ { self.as_bytes().parse_u64() }
+  ƒ parse_f64(&self) → Result<f64, ParseError> ! ∅ { self.as_bytes().parse_f64() }
   ƒ parse_i64(&self) → Result<i64, ParseError> ! ∅ { self.as_bytes().parse_i64() }
   // Kiểm kê GĐ1 (2026-11-30): bỏ khoảng trắng ASCII (space, tab, `\n`, `\r`) ở hai đầu / đầu / cuối. Cắt ở byte ASCII nên luôn ở biên ký tự.
   ƒ trim(&self) → &str ! ∅ {
@@ -741,6 +746,271 @@
       μds ≔ [0u8; 24];
       r ≔ ⎇ f == 4503599627370496u64 { dr_shortest(&!ds, f * 4u64, 1u64, 2u64, e - 2i64, incl) } ⇝ { dr_shortest(&!ds, f * 2u64, 1u64, 1u64, e - 1i64, incl) };
       f64_layout(&!*buf_, p, &ds, r.0, r.1)
+    }
+  }
+}
+
+// ================================================================ M12 bước 3: `parse_f64` (Grit THUẦN, không intrinsic)
+// Đọc `f64` bằng đường chậm-mà-đúng "simple decimal conversion" (như `decimal.go` của Go / đường chậm `dec2flt` của Rust): số thập phân tối đa 768 chữ số
+// + cờ cắt, dịch nhị phân từng đoạn ≤ 28 bit tới khi thành mantissa 53 bit rồi làm tròn hoà-về-chẵn. Văn phạm và kết quả BẰNG đúng `str::parse::<f64>()` của Rust:
+// dấu `+`/`-` tuỳ chọn; `inf`/`infinity`/`nan` không phân biệt hoa thường; `d`, `d.`, `.d`, `d.d` rồi `e`/`E` + dấu tuỳ chọn + ≥ 1 chữ số; tràn ⇒ `±inf`, quá nhỏ ⇒ `±0`
+// (không phải lỗi). Rỗng ⇒ `Empty`; sai ⇒ `Invalid`; không bao giờ `Overflow`. Chữ số lưu dạng giá trị 0..9, chữ số có nghĩa nhất ở `d[0]`; giá trị = 0.d₀d₁… × 10^dp.
+// Mọi hàm TOÀN PHẦN; vòng lặp có `↓` (đếm vòng có chặn cứng cho các vòng mà số bước phụ thuộc giá trị, chặn thật chỉ cần ≤ 30–45).
+◈ ▢ F64Dec { d: [u8; 768], nd: usize, dp: i64, trunc: bool }
+
+// bỏ chữ số 0 ở cuối; không còn chữ số ⇒ dp = 0
+◈ ƒ dec_trim(a: &!F64Dec) ! ∅ {
+  μn ≔ a.nd;
+  ⟳ n > 0usize ∧ a.d[n - 1usize] == 0u8 ↓ n { n ← n - 1usize; }
+  a.nd ← n;
+  ⎇ n == 0usize { a.dp ← 0i64; } ⇝ { }
+}
+
+// a ← a / 2^k (1 ≤ k ≤ 28)
+◈ ƒ dec_rshift(a: &!F64Dec, k: u32) ! ∅ {
+  p ≔ shl(1u32, k) as u64;
+  nd0 ≔ a.nd;
+  μr ≔ 0usize;
+  μn ≔ 0u64;
+  ⟳ n / p == 0u64 ∧ r < nd0 ↓ nd0 - r {
+    n ← n * 10u64 + (a.d[r] as u64);
+    r ← r + 1usize;
+  }
+  ⎇ n == 0u64 { a.nd ← 0usize; a.dp ← 0i64; } ⇝ {
+    μg ≔ 0u32;
+    ⟳ n / p == 0u64 ∧ g < 40u32 ↓ 40u32 - g { n ← n * 10u64; r ← r + 1usize; g ← g + 1u32; }
+    a.dp ← a.dp - ((r as i64) - 1i64);
+    μw ≔ 0usize;
+    ⟳ r < nd0 ↓ nd0 - r {
+      a.d[w] ← (n / p) as u8;
+      n ← n % p;
+      w ← w + 1usize;
+      n ← n * 10u64 + (a.d[r] as u64);
+      r ← r + 1usize;
+    }
+    μc ≔ 0u32;
+    ⟳ n > 0u64 ∧ c < 40u32 ↓ 40u32 - c {
+      dig ≔ (n / p) as u8;
+      n ← (n % p) * 10u64;
+      ⎇ w < 768usize { a.d[w] ← dig; w ← w + 1usize; } ⇝ { ⎇ dig > 0u8 { a.trunc ← true; } ⇝ { } }
+      c ← c + 1u32;
+    }
+    a.nd ← w;
+    dec_trim(&!*a);
+  }
+}
+
+// a ← a · 2^k (1 ≤ k ≤ 28): từ chữ số thấp nhất lên, ghi ngược vào `t`, rồi chép lại (chữ số thấp rơi khỏi 768 ⇒ cờ cắt nếu khác 0)
+◈ ƒ dec_lshift(a: &!F64Dec, k: u32) ! ∅ {
+  p ≔ shl(1u32, k) as u64;
+  nd0 ≔ a.nd;
+  μt ≔ [0u8; 800];
+  μj ≔ 0usize;
+  μn ≔ 0u64;
+  μi ≔ 0usize;
+  ⟳ i < nd0 ↓ nd0 - i {
+    n ← n + (a.d[nd0 - 1usize - i] as u64) * p;
+    t[j] ← (n % 10u64) as u8;
+    n ← n / 10u64;
+    j ← j + 1usize;
+    i ← i + 1usize;
+  }
+  μc ≔ 0u32;
+  ⟳ n > 0u64 ∧ c < 20u32 ↓ 20u32 - c {
+    t[j] ← (n % 10u64) as u8;
+    n ← n / 10u64;
+    j ← j + 1usize;
+    c ← c + 1u32;
+  }
+  keep ≔ ⎇ j > 768usize { 768usize } ⇝ { j };
+  μw ≔ 0usize;
+  ⟳ w < keep ↓ keep - w { a.d[w] ← t[j - 1usize - w]; w ← w + 1usize; }
+  dropped ≔ j - keep;
+  μq ≔ 0usize;
+  ⟳ q < dropped ↓ dropped - q {
+    ⎇ t[q] != 0u8 { a.trunc ← true; } ⇝ { }
+    q ← q + 1usize;
+  }
+  a.dp ← a.dp + ((j as i64) - (nd0 as i64));
+  a.nd ← keep;
+  dec_trim(&!*a);
+}
+
+// k > 0: nhân 2^k; k < 0: chia 2^(−k); từng đoạn ≤ 28 bit
+◈ ƒ dec_shift(a: &!F64Dec, k: i64) ! ∅ {
+  ⎇ k > 0i64 {
+    μm ≔ k;
+    ⟳ m > 28i64 ↓ m { dec_lshift(&!*a, 28u32); m ← m - 28i64; }
+    dec_lshift(&!*a, m as u32);
+  } ⇝ {
+    μm ≔ 0i64 - k;
+    ⟳ m > 28i64 ↓ m { dec_rshift(&!*a, 28u32); m ← m - 28i64; }
+    ⎇ m > 0i64 { dec_rshift(&!*a, m as u32); } ⇝ { }
+  }
+}
+
+// có làm tròn LÊN tại chữ số thứ `nd` (đếm từ 0)? hoà đúng nửa ⇒ về chẵn (cờ cắt ⇒ lên)
+◈ ƒ dec_round_up(a: &F64Dec, nd: i64) → bool ! ∅ {
+  ⎇ nd < 0i64 ∨ nd >= (a.nd as i64) { false } ⇝ {
+    i ≔ nd as usize;
+    ⎇ a.d[i] == 5u8 ∧ i + 1usize == a.nd {
+      ⎇ a.trunc { true } ⇝ { i > 0usize ∧ a.d[i - 1usize] % 2u8 == 1u8 }
+    } ⇝ { a.d[i] >= 5u8 }
+  }
+}
+
+// phần nguyên đã làm tròn (dp ≤ 20, tránh tràn); dp < 0 ⇒ 0 (giá trị < 0,1 không làm tròn lên)
+◈ ƒ dec_rounded_int(a: &F64Dec, dp: i64, ndg: usize) → u64 ! ∅ {
+  ⎇ dp > 20i64 { 18446744073709551615u64 } ⇝ {
+    ⎇ dp < 0i64 { 0u64 } ⇝ {
+      nd ≔ ndg as i64;
+      μn ≔ 0u64;
+      μi ≔ 0i64;
+      ⟳ i < dp ↓ dp - i {
+        ⎇ i < nd { n ← n * 10u64 + (a.d[i as usize] as u64); } ⇝ { n ← n * 10u64; }
+        i ← i + 1i64;
+      }
+      ⎇ dec_round_up(&*a, dp) { n + 1u64 } ⇝ { n }
+    }
+  }
+}
+
+// dịch tới khi 0,5 ≤ giá trị < 1 (dp = 0, d[0] ≥ 5); trả số mũ nhị phân đã cộng
+◈ ƒ dec_normalize(a: &!F64Dec) → i64 ! ∅ {
+  pw ≔ [1i64, 3i64, 6i64, 9i64, 13i64, 16i64, 19i64, 23i64, 26i64];
+  μexp ≔ 0i64;
+  μg ≔ 0u32;
+  ⟳ a.dp > 0i64 ∧ g < 200u32 ↓ 200u32 - g {
+    n ≔ ⎇ a.dp >= 9i64 { 27i64 } ⇝ { pw[a.dp as usize] };
+    dec_shift(&!*a, 0i64 - n);
+    exp ← exp + n;
+    g ← g + 1u32;
+  }
+  μh ≔ 0u32;
+  ⟳ (a.dp < 0i64 ∨ (a.dp == 0i64 ∧ a.d[0usize] < 5u8)) ∧ h < 200u32 ↓ 200u32 - h {
+    n ≔ ⎇ 0i64 - a.dp >= 9i64 { 27i64 } ⇝ { pw[(0i64 - a.dp) as usize] };
+    dec_shift(&!*a, n);
+    exp ← exp - n;
+    h ← h + 1u32;
+  }
+  exp
+}
+
+// bit IEEE (không dấu) của số thập phân đã đọc; `a` bị dịch (huỷ)
+◈ ƒ dec_to_bits(a: &!F64Dec) → u64 ! ∅ {
+  ⎇ a.nd == 0usize { 0u64 } ⇝ {
+    ⎇ a.dp > 310i64 { 9218868437227405312u64 } ⇝ {
+      ⎇ a.dp < 0i64 - 330i64 { 0u64 } ⇝ {
+        e0 ≔ dec_normalize(&!*a);
+        μexp ≔ e0 - 1i64;
+        ⎇ exp < 0i64 - 1022i64 {
+          nn ≔ 0i64 - 1022i64 - exp;
+          dec_shift(&!*a, 0i64 - nn);
+          exp ← exp + nn;
+        } ⇝ { }
+        ⎇ exp >= 1024i64 { 9218868437227405312u64 } ⇝ {
+          dec_shift(&!*a, 53i64);
+          μmant ≔ dec_rounded_int(&*a, a.dp, a.nd);
+          μover ≔ false;
+          ⎇ mant == 9007199254740992u64 {
+            mant ← mant / 2u64;
+            exp ← exp + 1i64;
+            ⎇ exp >= 1024i64 { over ← true; } ⇝ { }
+          } ⇝ { }
+          ⎇ over { 9218868437227405312u64 } ⇝ {
+            ⎇ mant < 4503599627370496u64 { mant } ⇝ {
+              (mant % 4503599627370496u64) + ((exp + 1023i64) as u64) * 4503599627370496u64
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// so khớp không phân biệt hoa thường `s[p..]` với `lit` (chữ thường ASCII), toàn bộ phần còn lại
+◈ ƒ ci_rest_eq(s: &[u8], p: usize, lit: &[u8]) → bool ! ∅ {
+  n ≔ s.len();
+  ⎇ n - p != lit.len() { false } ⇝ {
+    μok ≔ true;
+    μi ≔ 0usize;
+    ⟳ i < lit.len() ↓ lit.len() - i {
+      c ≔ s[p + i];
+      lc ≔ ⎇ c >= 65u8 ∧ c <= 90u8 { c + 32u8 } ⇝ { c };
+      ⎇ lc != lit[i] { ok ← false; } ⇝ { }
+      i ← i + 1usize;
+    }
+    ok
+  }
+}
+
+// đọc phần mantissa (+ mũ) của `s[p0..]` vào `a`; `false` nếu sai văn phạm
+◈ ƒ dec_read(s: &[u8], p0: usize, a: &!F64Dec) → bool ! ∅ {
+  n ≔ s.len();
+  a.nd ← 0usize;
+  a.dp ← 0i64;
+  a.trunc ← false;
+  μi ≔ p0;
+  μtot ≔ 0usize;
+  μdp ≔ 0i64;
+  μdot ≔ false;
+  μdig ≔ false;
+  μie ≔ n;
+  ⟳ i < n ↓ n - i {
+    c ≔ s[i];
+    ⎇ c == 46u8 {
+      ⎇ dot { ie ← i; i ← n; } ⇝ { dot ← true; dp ← tot as i64; i ← i + 1usize; }
+    } ⇝ {
+      ⎇ c >= 48u8 ∧ c <= 57u8 {
+        dig ← true;
+        ⎇ c == 48u8 ∧ tot == 0usize { dp ← dp - 1i64; } ⇝ {
+          tot ← tot + 1usize;
+          ⎇ a.nd < 768usize { a.d[a.nd] ← c - 48u8; a.nd ← a.nd + 1usize; } ⇝ { ⎇ c != 48u8 { a.trunc ← true; } ⇝ { } }
+        }
+        i ← i + 1usize;
+      } ⇝ { ie ← i; i ← n; }
+    }
+  }
+  ⎇ ¬dot { dp ← tot as i64; } ⇝ { }
+  ⎇ ¬dig { false } ⇝ {
+    ⎇ ie == n { a.dp ← dp; dec_trim(&!*a); true } ⇝ {
+      ⎇ s[ie] != 101u8 ∧ s[ie] != 69u8 { false } ⇝ {
+        μj ≔ ie + 1usize;
+        μneg ≔ false;
+        ⎇ j < n ∧ (s[j] == 45u8 ∨ s[j] == 43u8) { neg ← s[j] == 45u8; j ← j + 1usize; } ⇝ { }
+        ⎇ j >= n { false } ⇝ {
+          μe ≔ 0i64;
+          μbad ≔ false;
+          ⟳ j < n ↓ n - j {
+            c ≔ s[j];
+            ⎇ c >= 48u8 ∧ c <= 57u8 {
+              ⎇ e < 65536i64 { e ← e * 10i64 + ((c - 48u8) as i64); } ⇝ { }
+            } ⇝ { bad ← true; }
+            j ← j + 1usize;
+          }
+          ⎇ bad { false } ⇝ {
+            a.dp ← ⎇ neg { dp - e } ⇝ { dp + e };
+            dec_trim(&!*a);
+            true
+          }
+        }
+      }
+    }
+  }
+}
+
+// bit IEEE của chuỗi `b` theo văn phạm của Rust; `Err(Empty)` rỗng, `Err(Invalid)` sai
+◈ ƒ parse_f64_bits(b: &[u8]) → Result<u64, ParseError> ! ∅ {
+  n ≔ b.len();
+  ⎇ n == 0usize { Err(ParseError::Empty) } ⇝ {
+    neg ≔ b[0usize] == 45u8;
+    p ≔ ⎇ b[0usize] == 45u8 ∨ b[0usize] == 43u8 { 1usize } ⇝ { 0usize };
+    sign ≔ ⎇ neg { 9223372036854775808u64 } ⇝ { 0u64 };
+    ⎇ ci_rest_eq(b, p, "inf".as_bytes()) ∨ ci_rest_eq(b, p, "infinity".as_bytes()) { Ok(9218868437227405312u64 + sign) } ⇝ {
+      ⎇ ci_rest_eq(b, p, "nan".as_bytes()) { Ok(9221120237041090560u64 + sign) } ⇝ {
+        μa ≔ F64Dec { d: [0u8; 768], nd: 0usize, dp: 0i64, trunc: false };
+        ⎇ dec_read(b, p, &!a) { Ok(dec_to_bits(&!a) + sign) } ⇝ { Err(ParseError::Invalid) }
+      }
     }
   }
 }
