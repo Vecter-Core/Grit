@@ -140,8 +140,9 @@ fn every_lowered_body_passes_the_glir_verifier_and_coverage_is_measured() {
     // (chỉ nhân 64 bit; cây làm việc có cả i128: 3621/21688)
     // `□` (call thân const) + `■` (Module::statics, bí danh) — 2026-12-02 (ADR-P2-02 Q8 S2): đo 3736/4001 thân, 21828/21900 instance (cây có thêm mẫu
     // `glir_*`, `div128_glir_exe`); ngưỡng đặt 3725/21810 (chừa các mẫu của lô khác chưa vào cây sạch)
+    // lời gọi PHÂN KỲ (`Call { target: None }`: hàm có thân và `core::abort`; V3-14c / 10a) — 2026-12-03: 3742/21834 → 3747/21839 (dòng "Call không trở về" 5 → 0); ngưỡng nâng 3730/21815
     assert!(
-        lowered >= 3725 && inst_ok >= 21810,
+        lowered >= 3730 && inst_ok >= 21815,
         "độ phủ GLIR giảm: thân {lowered}/{total}, instance {inst_ok}/{inst_total}"
     );
 }

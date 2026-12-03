@@ -2,8 +2,7 @@
 //! Nằm ở `gt-mir` (không phải `gt-dataflow`) vì thông dịch MIR cũng là nơi tiêu thụ và `gt-dataflow` phụ thuộc `gt-mir`; `gt-dataflow` tái xuất.
 //! - lời gọi CÓ đích (`target: Some`): `insert_secret_wipes` (gt-dataflow) chèn `Wipe` trên cạnh TRỞ VỀ — dùng [`moved_secret_args`];
 //! - lời gọi PHÂN KỲ (`target: None`): không có cạnh trở về ⇒ chỗ nguồn phải bị xoá NGAY SAU KHI đọc đối số, TRƯỚC khi chuyển điều khiển —
-//!   [`divergent_call_wipes`] trả danh sách; codegen LLVM và thông dịch MIR cùng tiêu thụ ⇒ số lần xoá hai đường bằng nhau
-//!   (`gt-glirgen` chưa hạ lời gọi phân kỳ: `Unsupported`, có đếm; khi hạ phải dùng đúng hàm này).
+//!   [`divergent_call_wipes`] trả danh sách; codegen LLVM, thông dịch MIR và `gt-glirgen` (ROADMAP 10a) cùng tiêu thụ ⇒ số lần xoá các đường bằng nhau.
 use crate::types::place_ty;
 use crate::{BasicBlock, Body, Operand, Place, TerminatorKind};
 use gt_types::TypeDb;

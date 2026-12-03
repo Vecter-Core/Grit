@@ -2183,6 +2183,29 @@ impl Lw<'_> {
         Ok(())
     }
 
+    /// Lời gọi PHÂN KỲ (V3-14c / ROADMAP 10a): tính đối số THEO THỨ TỰ vào giá trị (bỏ `()`), RỒI xoá các chỗ do `gt_mir::secret::divergent_call_wipes` trả
+    /// (cùng thứ tự; bí danh static không xoá, như `Wipe`). Đọc trước xoá: giá trị đã nạp vào SSA nên bản truyền đi không bị xoá theo.
+    fn read_args_then_wipe(&mut self, bi: usize, args: &[Operand]) -> R<Vec<Opd>> {
+        let mut vals = Vec::new();
+        for a in args {
+            let (v, t) = self.operand(a)?;
+            if !is_unit(&t) {
+                vals.push(v);
+            }
+        }
+        let bb = u32::try_from(bi).map_err(|_| Unsupported("quá nhiều khối".into()))?;
+        let wipes =
+            gt_mir::secret::divergent_call_wipes(self.body, self.db, gt_mir::BasicBlock(bb))
+                .map_err(Unsupported)?;
+        for p in &wipes {
+            if self.alias.contains_key(&p.local.index()) {
+                continue;
+            }
+            self.wipe_place(p)?;
+        }
+        Ok(vals)
+    }
+
     /// `StatementKind::Wipe` (ADR-P2-03, như codegen): xoá chỗ nguồn sau move — CHỈ khi kiểu SAU KHI THẾ chứa Secret (`gritrt_secret_wipe`)
     fn wipe_place(&mut self, p: &Place) -> R<()> {
         let Some(pty) = gt_mir::types::place_ty(self.body, p) else {
@@ -3180,10 +3203,15 @@ impl Lw<'_> {
                     && !self.cx.bodies.contains_key(node)
                     && let Some(key) = self.cx.keys.get(node)
                 {
-                    // V3-14c: lời gọi phân kỳ CHƯA hạ được (`Unsupported`, có đếm ở `glir_cover`). Khi hạ, PHẢI xoá chỗ do `gt_mir::secret::divergent_call_wipes`
-                    // trả (sau khi đọc đối số, trước `call`) — cùng luật với codegen và thông dịch MIR.
+                    // V3-14c / ROADMAP 10a: lời gọi phân kỳ (`target: None`) tới hàm không thân MIR: chỉ `core::abort` có mô hình (loại abort `abort`, như
+                    // `Intr::Abort` của codegen và thông dịch MIR); `core::exit` ... ⇒ `Unsupported` có đếm (chờ mô hình I/O của GLIR).
                     let Some(tg) = target else {
-                        return un("Call không trở về");
+                        if !key.ends_with("core::abort") {
+                            return un("Call không trở về");
+                        }
+                        self.read_args_then_wipe(bi, args)?;
+                        self.finish(Term::Abort("abort".into()), None);
+                        return Ok(());
                     };
                     let gs: Vec<Ty> = generics.iter().map(|g| self.sub(g)).collect();
                     if self.runtime_call(key, &gs, args, dest)? {
@@ -3217,9 +3245,6 @@ impl Lw<'_> {
                     }
                     gt_mir::Callee::Value(_) => return un("Call không phải hàm trực tiếp"),
                 };
-                let Some(tg) = target else {
-                    return un("Call không trở về");
-                };
                 let Some((name, rty)) = self.cx.sig(&inst) else {
                     return un(format!(
                         "Call tới hàm ngoài tập con: {}",
@@ -3227,6 +3252,19 @@ impl Lw<'_> {
                     ));
                 };
                 self.calls.push(inst);
+                let Some(tg) = target else {
+                    // lời gọi PHÂN KỲ (V3-14c / 10a): đọc đối số, xoá chỗ nguồn Secret (ĐÚNG `gt_mir::secret::divergent_call_wipes`, như codegen và
+                    // thông dịch MIR), gọi, rồi bẫy `unreachable` nếu callee vẫn trả về (như `trap_block(UNREACHABLE)` của codegen)
+                    let vals = self.read_args_then_wipe(bi, args)?;
+                    self.push(Inst::Call {
+                        d: None,
+                        ret: G::Void,
+                        callee: name,
+                        args: vals,
+                    });
+                    self.finish(Term::Abort("unreachable".into()), None);
+                    return Ok(());
+                };
                 let mut vals = Vec::new();
                 for a in args {
                     let (v, t) = self.operand(a)?;
