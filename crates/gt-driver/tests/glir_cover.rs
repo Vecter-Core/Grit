@@ -1819,6 +1819,7 @@ fn core_exit_lowers_through_glir_and_agrees_with_the_mir_interpreter_s2() {
         ("exit_zero.gt", 0u32),
         ("exit_three.gt", 3),
         ("exit_clamp_300.gt", 300),
+        ("exit_max_u32.gt", 4_294_967_295),
         ("exit_nested_call.gt", 7),
         ("exit_code_70.gt", 70),
     ]

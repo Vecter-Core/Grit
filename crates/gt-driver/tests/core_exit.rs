@@ -21,10 +21,11 @@ fn status(backend: &str, name: &str) -> Option<i32> {
         .code()
 }
 
-const WANT: [(&str, i32); 5] = [
+const WANT: [(&str, i32); 6] = [
     ("exit_zero.gt", 0),
     ("exit_three.gt", 103),
     ("exit_clamp_300.gt", 200),
+    ("exit_max_u32.gt", 200),
     ("exit_nested_call.gt", 107),
     ("exit_code_70.gt", 70),
 ];
