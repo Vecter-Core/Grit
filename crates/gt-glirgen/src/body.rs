@@ -262,6 +262,12 @@ pub fn runtime_decl(name: &str) -> Option<gt_glir::Decl> {
         "gritrt_mutex_lock" | "gritrt_mutex_unlock" => (vec![G::Ptr], G::Void),
         // ADR-P2-13 D1: `core::exit(code: u32)` — `fn_type(i32) void` như `Intr::Exit` của codegen
         "gritrt_exit" => (vec![G::I32], G::Void),
+        // ADR-P2-13 §3.1 đợt W1 (ra + đối số): chữ ký ĐÚNG như `Intr::Out*`/`Err*`/`EnvArg`/`ArgCount` của codegen
+        "gritrt_write_str" | "gritrt_ewrite_str" => (vec![G::Ptr, G::I64], G::Void),
+        "gritrt_write_u64" | "gritrt_ewrite_u64" => (vec![G::I64], G::Void),
+        "gritrt_arg_count" => (Vec::new(), G::I64),
+        "gritrt_arg_ptr" => (vec![G::I64], G::Ptr),
+        "gritrt_arg_len" => (vec![G::I64], G::I64),
         _ => return None,
     };
     Some(gt_glir::Decl {
@@ -1057,6 +1063,13 @@ impl Lw<'_> {
                 };
                 self.store(dest, r, &Ty::Int(IntTy::U32))?;
             }
+            "$prelude::Cap<Out>::write_str"
+            | "$prelude::Cap<Out>::write_bytes"
+            | "$prelude::Cap<Out>::write_u64"
+            | "$prelude::Cap<ErrOut>::write_str"
+            | "$prelude::Cap<ErrOut>::write_u64"
+            | "$prelude::Cap<Env>::arg"
+            | "$prelude::Cap<Env>::arg_count" => self.io_op(key, generics, args, dest)?,
             k if k.starts_with("$prelude::Cell<") => {
                 let m = k.rsplit("::").next().unwrap_or_default();
                 let mut vs = Vec::new();
@@ -1214,6 +1227,75 @@ impl Lw<'_> {
             _ => return Ok(false),
         }
         Ok(true)
+    }
+
+    /// I/O qua capability, đợt W1 (ADR-P2-13 §3.1): `Cap<Out>::{write_str, write_bytes, write_u64}` ⇒ `gritrt_write_{str,u64}`, `Cap<ErrOut>::{write_str,
+    /// write_u64}` ⇒ `gritrt_ewrite_*`, `Cap<Env>::arg_count` ⇒ `gritrt_arg_count`, `Cap<Env>::arg(i)` ⇒ `gritrt_arg_ptr(i)` rồi `gritrt_arg_len(i)` (đúng thứ tự
+    /// của `Intr::EnvArg`; `i` ngoài khoảng ⇒ runtime abort ở lời gọi đầu). Mọi đối số (kể cả `&Cap`, bằng chứng quyền) được tính THEO THỨ TỰ trước lời gọi như `vals`
+    /// của codegen; kiểu đối số được kiểm (sai ⇒ không hạ, fail-closed).
+    fn io_op(&mut self, key: &str, generics: &[Ty], args: &[Operand], dest: &Place) -> R<()> {
+        if !generics.is_empty() {
+            return un("Cap I/O: đối số kiểu lạ");
+        }
+        let mut vs = Vec::new();
+        for a in args {
+            vs.push(self.operand(a)?);
+        }
+        let Some((rcv, rest)) = vs.split_first() else {
+            return un("Cap I/O: thiếu người nhận");
+        };
+        if !matches!(&rcv.1, Ty::Ref(_, i) if is_cap(self.db, i)) {
+            return un("Cap I/O: người nhận không phải &Cap");
+        }
+        let u8s = Ty::Ref(false, Box::new(Ty::Slice(Box::new(Ty::Int(IntTy::U8)))));
+        let strr = Ty::Ref(false, Box::new(Ty::Str));
+        let call = |me: &mut Self, callee: &str, ret: G, a: Vec<Opd>| -> Option<Opd> {
+            let d = (ret != G::Void).then(|| me.t());
+            me.push(Inst::Call {
+                d: d.clone(),
+                ret,
+                callee: callee.to_string(),
+                args: a,
+            });
+            d.map(Opd::Val)
+        };
+        match (key, rest) {
+            ("$prelude::Cap<Out>::write_str", [(s, t)]) if *t == strr => {
+                let (p, n) = self.split_fat(s.clone());
+                call(self, "gritrt_write_str", G::Void, vec![p, n]);
+            }
+            ("$prelude::Cap<Out>::write_bytes", [(s, t)]) if *t == u8s => {
+                let (p, n) = self.split_fat(s.clone());
+                call(self, "gritrt_write_str", G::Void, vec![p, n]);
+            }
+            ("$prelude::Cap<ErrOut>::write_str", [(s, t)]) if *t == strr => {
+                let (p, n) = self.split_fat(s.clone());
+                call(self, "gritrt_ewrite_str", G::Void, vec![p, n]);
+            }
+            ("$prelude::Cap<Out>::write_u64", [(n, Ty::Int(IntTy::U64))]) => {
+                call(self, "gritrt_write_u64", G::Void, vec![n.clone()]);
+            }
+            ("$prelude::Cap<ErrOut>::write_u64", [(n, Ty::Int(IntTy::U64))]) => {
+                call(self, "gritrt_ewrite_u64", G::Void, vec![n.clone()]);
+            }
+            ("$prelude::Cap<Env>::arg_count", []) => {
+                let Some(c) = call(self, "gritrt_arg_count", G::I64, Vec::new()) else {
+                    return un("arg_count: không có kết quả");
+                };
+                self.store(dest, c, &Ty::Int(IntTy::Usize))?;
+            }
+            ("$prelude::Cap<Env>::arg", [(i, Ty::Int(IntTy::Usize))]) => {
+                let (Some(p), Some(n)) = (
+                    call(self, "gritrt_arg_ptr", G::Ptr, vec![i.clone()]),
+                    call(self, "gritrt_arg_len", G::I64, vec![i.clone()]),
+                ) else {
+                    return un("arg: không có kết quả");
+                };
+                self.store_fat(dest, p, n)?;
+            }
+            _ => return un(format!("{key}: đối số lạ")),
+        }
+        Ok(())
     }
 
     /// `Atomic<T>::*` như `Intr::Atomic*` của codegen (T số nguyên ≤ 64 bit; thứ tự bộ nhớ phải là HẰNG — `ord_const`): `new` ghi trường 0;

@@ -31,6 +31,9 @@ pub enum Outcome {
     Exit(u32),
     Ub(String),
     OutOfFuel,
+    /// chương trình HỢP LỆ nhưng ra ngoài mô hình I/O (ADR-P2-13 §1.4): gọi I/O khi không có bộ cố định, đường dẫn ngoài hộp cát, khoá do luồng tạo giữ…
+    /// KHÔNG phải `Ub` (không phải lỗi của bước hạ) và KHÔNG BAO GIỜ là khớp: mọi bộ so phải đếm và in nó.
+    Unmodeled(String),
 }
 
 /// Đối số của hàm GLIR: số nguyên (mẫu bit) hoặc giá trị tổng hợp dạng byte.
@@ -93,6 +96,8 @@ struct St<'a> {
     /// tên global → vùng (các vùng `< nro` là CHỈ ĐỌC)
     gl: &'a BTreeMap<String, usize>,
     nro: usize,
+    /// vùng CHỈ-ĐỌC tạo động (ADR-P2-13 §3.1: đối số dòng lệnh, nội dung tệp/stdin/biến môi trường): ghi vào ⇒ `Ub`
+    ro: &'a RefCell<BTreeSet<usize>>,
     /// vùng slot của các khung đã trả về (FB-G2-04): mọi truy cập/tính địa chỉ qua chúng là `Ub` (con trỏ treo vào ngăn xếp)
     freed: &'a RefCell<BTreeSet<usize>>,
     /// căn lề (byte) BẢO ĐẢM của đầu mỗi vùng (xem `Glob::aligns`)
@@ -183,8 +188,8 @@ impl St<'_> {
         self.write(a, off, &int_bytes(v, layout(t).size))
     }
     fn write(&mut self, a: usize, off: u64, bytes: &[Byte]) -> Result<(), String> {
-        if a < self.nro {
-            return Err("ghi vào vùng chỉ-đọc (global)".into());
+        if a < self.nro || self.ro.borrow().contains(&a) {
+            return Err("ghi vào vùng chỉ-đọc (global/vùng cố định của runtime)".into());
         }
         let r = self.range(a, off, bytes.len() as u64)?;
         self.mem[a][r].copy_from_slice(bytes);
@@ -380,19 +385,77 @@ pub struct Stats {
     pub heap_live: usize,
 }
 
+/// BỘ CỐ ĐỊNH I/O của một lần chạy (ADR-P2-13 §3.2; CHỈ trong test): đầu vào tất định của mô hình I/O. Thông dịch KHÔNG đọc HĐH thật.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IoFixture {
+    /// `argv` (KỂ CẢ `argv[0]`)
+    pub argv: Vec<Vec<u8>>,
+    /// biến môi trường (tên, giá trị) — mô hình `Cap<Env>::var`
+    pub env: Vec<(Vec<u8>, Vec<u8>)>,
+    /// nội dung stdin (lần `stdin_read` đầu)
+    pub stdin: Vec<u8>,
+    /// đường dẫn TUYỆT ĐỐI của hộp cát (= thư mục làm việc của exe)
+    pub root: Vec<u8>,
+    /// tệp có sẵn trong hộp cát: đường dẫn TUYỆT ĐỐI → nội dung
+    pub files: BTreeMap<Vec<u8>, Vec<u8>>,
+}
+
+/// Quan sát I/O của mô hình sau một lần chạy: byte stdout/stderr (theo thứ tự ghi) và tệp đã ghi (đường dẫn tuyệt đối → nội dung).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IoLog {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub written: BTreeMap<Vec<u8>, Vec<u8>>,
+}
+
+/// Trạng thái động của mô hình I/O trong một lần chạy.
+#[derive(Default)]
+struct IoState {
+    log: IoLog,
+    /// chỉ số đối số → vùng chỉ-đọc chứa nó (tạo MỘT lần mỗi chỉ số, như `cmdline()` tĩnh của runtime)
+    arg_regions: BTreeMap<u64, usize>,
+}
+
 /// Như `run_module_refs`, thêm [`Stats`].
 #[must_use]
 pub fn run_module_stats(
     m: &Module,
     name: &str,
     args: &[Arg],
-    mut fuel: u64,
+    fuel: u64,
 ) -> (Outcome, Vec<Vec<Option<u8>>>, Stats) {
+    let (o, fin, st, _) = run_module_full(m, name, args, fuel, None);
+    (o, fin, st)
+}
+
+/// Chạy `name` (không đối số) với MÔ HÌNH I/O theo bộ cố định `io` (ADR-P2-13 D2). Gọi hàm I/O khi KHÔNG có bộ cố định (các hàm `run_module*` khác) ⇒
+/// `Outcome::Unmodeled`.
+#[must_use]
+pub fn run_module_io(
+    m: &Module,
+    name: &str,
+    args: &[u128],
+    fuel: u64,
+    io: &IoFixture,
+) -> (Outcome, Stats, IoLog) {
+    let a: Vec<Arg> = args.iter().map(|x| Arg::Int(*x)).collect();
+    let (o, _, st, log) = run_module_full(m, name, &a, fuel, Some(io));
+    (o, st, log)
+}
+
+fn run_module_full(
+    m: &Module,
+    name: &str,
+    args: &[Arg],
+    mut fuel: u64,
+    io: Option<&IoFixture>,
+) -> (Outcome, Vec<Vec<Option<u8>>>, Stats, IoLog) {
     let Some(f) = m.funcs.iter().find(|f| f.name == name) else {
         return (
             Outcome::Ub(format!("không có hàm @{name}")),
             Vec::new(),
             Stats::default(),
+            IoLog::default(),
         );
     };
     let mut mem: Vec<Vec<Byte>> = Vec::new();
@@ -410,7 +473,12 @@ pub fn run_module_stats(
     for st in &m.statics {
         let l = layout(&st.ty);
         if l.size > MAX_SLOT_BYTES {
-            return (Outcome::OutOfFuel, Vec::new(), Stats::default());
+            return (
+                Outcome::OutOfFuel,
+                Vec::new(),
+                Stats::default(),
+                IoLog::default(),
+            );
         }
         gl.insert(st.name.clone(), mem.len());
         aligns.insert(mem.len(), l.align.max(1));
@@ -457,6 +525,9 @@ pub fn run_module_stats(
         heap: RefCell::new(BTreeMap::new()),
         wipes: RefCell::new(0),
         aligns: RefCell::new(aligns),
+        ro: RefCell::new(BTreeSet::new()),
+        io,
+        iost: RefCell::new(IoState::default()),
     };
     // khởi tạo static MỘT lần, theo thứ tự, TRƯỚC hàm được gọi (như `gt_entry` gọi hàm khởi tạo trước `main`); thất bại ⇒ kết quả của lần chạy
     let mut out = match init_statics(m, &mut fuel, &mut mem, &glob) {
@@ -495,7 +566,8 @@ pub fn run_module_stats(
         secret_wipes: *glob.wipes.borrow(),
         heap_live: glob.heap.borrow().len(),
     };
-    (out, fin, stats)
+    let log = std::mem::take(&mut glob.iost.borrow_mut().log);
+    (out, fin, stats, log)
 }
 
 /// Chạy hàm khởi tạo của từng static theo thứ tự `m.statics` và ghi giá trị trả vào vùng của static.
@@ -526,7 +598,11 @@ fn init_statics(
             Outcome::Agg(bs) if bs.len() as u64 == size => {
                 bs.iter().map(|b| b.map_or(Byte::Uninit, Byte::B)).collect()
             }
-            o @ (Outcome::Abort(_) | Outcome::Exit(_) | Outcome::Ub(_) | Outcome::OutOfFuel) => {
+            o @ (Outcome::Abort(_)
+            | Outcome::Exit(_)
+            | Outcome::Ub(_)
+            | Outcome::OutOfFuel
+            | Outcome::Unmodeled(_)) => {
                 return Err(o);
             }
             other => {
@@ -559,6 +635,18 @@ struct Glob<'m> {
     wipes: RefCell<u64>,
     /// vùng → căn lề BẢO ĐẢM của đầu vùng (slot: căn lề kiểu; global: 1; `gritrt_arena_alloc`/`gritrt_heap_alloc`: căn lề yêu cầu; vùng đối số: 16)
     aligns: RefCell<BTreeMap<usize, u64>>,
+    /// vùng CHỈ-ĐỌC tạo động (xem `St::ro`)
+    ro: RefCell<BTreeSet<usize>>,
+    /// bộ cố định I/O của lần chạy (`None` ⇒ mọi lời gọi I/O là `Unmodeled`)
+    io: Option<&'m IoFixture>,
+    iost: RefCell<IoState>,
+}
+
+impl Glob<'_> {
+    /// vùng `a` chỉ-đọc? (global hoặc vùng cố định tạo động)
+    fn is_ro(&self, a: usize) -> bool {
+        a < self.nro || self.ro.borrow().contains(&a)
+    }
 }
 
 /// Chữ ký (tham số, trả về) của các hàm runtime CÓ mô hình tham chiếu trong thông dịch — đúng chữ ký codegen LLVM phát cho `gritrt_*` cùng tên
@@ -575,8 +663,129 @@ pub fn runtime_model_sig(name: &str) -> Option<(Vec<Ty>, Ty)> {
         "gritrt_secret_wipe" => (vec![Ty::Ptr, Ty::I64], Ty::Void),
         "gritrt_mutex_lock" | "gritrt_mutex_unlock" => (vec![Ty::Ptr], Ty::Void),
         "gritrt_exit" => (vec![Ty::I32], Ty::Void),
+        // ADR-P2-13 §3.1 đợt W1 (ra + đối số dòng lệnh)
+        "gritrt_write_str" | "gritrt_ewrite_str" => (vec![Ty::Ptr, Ty::I64], Ty::Void),
+        "gritrt_write_u64" | "gritrt_ewrite_u64" => (vec![Ty::I64], Ty::Void),
+        "gritrt_arg_count" => (Vec::new(), Ty::I64),
+        "gritrt_arg_ptr" => (vec![Ty::I64], Ty::Ptr),
+        "gritrt_arg_len" => (vec![Ty::I64], Ty::I64),
         _ => return None,
     })
+}
+
+/// `n` byte tại `(a, off)` như runtime đọc `ffi_bytes`: `n = 0` ⇒ rỗng, KHÔNG đọc con trỏ (kể cả null); ngược lại vùng phải sống, trong biên và mọi
+/// byte đã ghi (`Byte::B`) — byte chưa ghi/mảnh con trỏ/ngoài vùng/null/vùng đã giải phóng ⇒ `Err` (thành `Ub` ở nơi gọi).
+fn region_bytes(
+    mem: &[Vec<Byte>],
+    glob: &Glob<'_>,
+    a: usize,
+    off: u64,
+    n: u128,
+) -> Result<Vec<u8>, String> {
+    if n == 0 {
+        return Ok(Vec::new());
+    }
+    if a >= mem.len() || glob.freed.borrow().contains(&a) {
+        return Err("đọc qua con trỏ null/treo".into());
+    }
+    let end = u64::try_from(n).ok().and_then(|n| off.checked_add(n));
+    let Some(bs) = end.and_then(|e| mem[a].get(off as usize..e as usize)) else {
+        return Err("đọc ngoài vùng".into());
+    };
+    bs.iter()
+        .map(|b| match b {
+            Byte::B(x) => Ok(*x),
+            _ => Err("đọc byte chưa ghi/mảnh con trỏ".to_string()),
+        })
+        .collect()
+}
+
+/// Tạo một vùng CHỈ-ĐỌC (căn lề 1) chứa `bytes` và trả chỉ số của nó (ghi vào đó ⇒ `Ub`).
+fn new_ro_region(mem: &mut Vec<Vec<Byte>>, glob: &Glob<'_>, bytes: &[u8]) -> usize {
+    mem.push(bytes.iter().map(|b| Byte::B(*b)).collect());
+    let a = mem.len() - 1;
+    glob.ro.borrow_mut().insert(a);
+    glob.aligns.borrow_mut().insert(a, 1);
+    a
+}
+
+/// MÔ HÌNH I/O tất định (ADR-P2-13 D2, §3.1), viết ĐỘC LẬP với `runtime/gt-rt` theo cột "ngữ nghĩa" của `docs/TCB_INTRINSICS.md`. `None` = không phải
+/// hàm I/O. Không có bộ cố định ⇒ `Unmodeled`. Chữ ký đã được `runtime_call` kiểm trước khi tới đây.
+fn io_call(
+    name: &str,
+    vals: &[Val],
+    mem: &mut Vec<Vec<Byte>>,
+    glob: &Glob<'_>,
+) -> Option<Result<Option<Val>, Outcome>> {
+    let ub = |m: &str| Outcome::Ub(format!("@{name}: {m}"));
+    if !matches!(
+        name,
+        "gritrt_write_str"
+            | "gritrt_ewrite_str"
+            | "gritrt_write_u64"
+            | "gritrt_ewrite_u64"
+            | "gritrt_arg_count"
+            | "gritrt_arg_ptr"
+            | "gritrt_arg_len"
+    ) {
+        return None;
+    }
+    let Some(io) = glob.io else {
+        return Some(Err(Outcome::Unmodeled(format!(
+            "@{name}: I/O không có bộ cố định"
+        ))));
+    };
+    Some((|| match (name, vals) {
+        // `gritrt_write_str(p, n)`/`gritrt_ewrite_str`: nối `n` byte vào stdout/stderr (runtime ghi rồi xả mỗi lần)
+        ("gritrt_write_str" | "gritrt_ewrite_str", [Val::Ptr(a, off), Val::Int(n)]) => {
+            let bytes = region_bytes(mem, glob, *a, *off, *n).map_err(|e| ub(&e))?;
+            let mut st = glob.iost.borrow_mut();
+            if name == "gritrt_write_str" {
+                st.log.stdout.extend_from_slice(&bytes);
+            } else {
+                st.log.stderr.extend_from_slice(&bytes);
+            }
+            Ok(None)
+        }
+        // `gritrt_write_u64(n)`/`gritrt_ewrite_u64`: thập phân ASCII của số KHÔNG DẤU
+        ("gritrt_write_u64" | "gritrt_ewrite_u64", [Val::Int(n)]) => {
+            let text = (*n & u128::from(u64::MAX)).to_string();
+            let mut st = glob.iost.borrow_mut();
+            if name == "gritrt_write_u64" {
+                st.log.stdout.extend_from_slice(text.as_bytes());
+            } else {
+                st.log.stderr.extend_from_slice(text.as_bytes());
+            }
+            Ok(None)
+        }
+        // `gritrt_arg_count()` = `argv.len()` (KỂ CẢ `argv[0]`)
+        ("gritrt_arg_count", []) => Ok(Some(Val::Int(io.argv.len() as u128))),
+        // `gritrt_arg_ptr(i)`/`gritrt_arg_len(i)`: `i < len` ⇒ vùng CHỈ-ĐỌC chứa `argv[i]` (tạo MỘT lần mỗi `i`) / độ dài; `i ≥ len` ⇒ abort `arg_out_of_range`
+        ("gritrt_arg_ptr" | "gritrt_arg_len", [Val::Int(i)]) => {
+            let Some(arg) = u64::try_from(*i)
+                .ok()
+                .and_then(|i| usize::try_from(i).ok())
+                .and_then(|k| io.argv.get(k))
+            else {
+                return Err(Outcome::Abort("arg_out_of_range".into()));
+            };
+            if name == "gritrt_arg_len" {
+                return Ok(Some(Val::Int(arg.len() as u128)));
+            }
+            let i = *i as u64;
+            let known = glob.iost.borrow().arg_regions.get(&i).copied();
+            let region = match known {
+                Some(r) => r,
+                None => {
+                    let r = new_ro_region(mem, glob, arg);
+                    glob.iost.borrow_mut().arg_regions.insert(i, r);
+                    r
+                }
+            };
+            Ok(Some(Val::Ptr(region, 0)))
+        }
+        _ => Err(ub("đối số sai dạng")),
+    })())
 }
 
 /// Mô hình tham chiếu của một hàm runtime (bộ nhớ Arena KHÔNG giới hạn, như thông dịch MIR; hết bộ nhớ thật ⇒ abort chỉ kiểm trên exe):
@@ -601,26 +810,13 @@ fn runtime_call(
         let [Val::Ptr(a, off), Val::Int(n)] = vals else {
             return Err(ub("đối số phải là (ptr, i64)"));
         };
-        if *n == 0 {
-            return Ok(Some(Val::Int(1)));
-        }
-        if *a >= mem.len() || glob.freed.borrow().contains(a) {
-            return Err(ub("đọc qua con trỏ null/treo"));
-        }
-        let end = u64::try_from(*n).ok().and_then(|n| off.checked_add(n));
-        let Some(bs) = end.and_then(|e| mem[*a].get(*off as usize..e as usize)) else {
-            return Err(ub("đọc ngoài vùng"));
-        };
-        let bytes: Vec<u8> = bs
-            .iter()
-            .map(|b| match b {
-                Byte::B(x) => Ok(*x),
-                _ => Err(ub("đọc byte chưa ghi/mảnh con trỏ")),
-            })
-            .collect::<Result<_, _>>()?;
+        let bytes = region_bytes(mem, glob, *a, *off, *n).map_err(|e| ub(&e))?;
         return Ok(Some(Val::Int(u128::from(
             std::str::from_utf8(&bytes).is_ok(),
         ))));
+    }
+    if let Some(r) = io_call(name, vals, mem, glob) {
+        return r;
     }
     match (name, vals) {
         // `gritrt_exit(c)` (ADR-P2-13 D1): kết thúc cả lần chạy với mã `c` (32 bit); chạm tới là kết quả, không phải lỗi
@@ -640,7 +836,7 @@ fn runtime_call(
         }
         // `gritrt_secret_wipe(p, n)`: ghi 0 lên n byte tại p (vùng còn sống, ghi được, trong biên) và ĐẾM (như `secret_wipes` của thông dịch MIR)
         ("gritrt_secret_wipe", [Val::Ptr(a, off), Val::Int(n)]) => {
-            if *a >= mem.len() || *a < glob.nro || glob.freed.borrow().contains(a) {
+            if *a >= mem.len() || glob.is_ro(*a) || glob.freed.borrow().contains(a) {
                 return Err(ub("xoá qua con trỏ null/treo/chỉ-đọc"));
             }
             let end = u64::try_from(*n).ok().and_then(|n| off.checked_add(n));
@@ -659,7 +855,7 @@ fn runtime_call(
             } else {
                 (1, 0)
             };
-            if *a >= mem.len() || *a < glob.nro || glob.freed.borrow().contains(a) {
+            if *a >= mem.len() || glob.is_ro(*a) || glob.freed.borrow().contains(a) {
                 return Err(ub("ô khoá null/treo/chỉ-đọc"));
             }
             let al = glob.aligns.borrow().get(a).copied();
@@ -783,6 +979,7 @@ fn exec_frame(
         mem,
         gl: &glob.gl,
         nro: glob.nro,
+        ro: &glob.ro,
         freed: &glob.freed,
         aligns: &glob.aligns,
     };
