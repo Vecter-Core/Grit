@@ -1,5 +1,9 @@
-# Fuzz lexer/parser trên Linux (GÓI 7 S4). CHỈ chạy thủ công (workflow_dispatch): KHÔNG cron, KHÔNG tự gọi lại; quyền chỉ đọc; không secret; action ghim SHA.
-# Mỗi lần bấm chạy `minutes` phút (mặc định 330) cho CẢ HAI mục tiêu song song. Cần ≈ 5 lần để đủ 24 giờ mỗi mục tiêu trên băm nguồn hiện tại.
+# Fuzz lexer/parser/check trên Linux (GÓI 7 S4). CHỈ chạy thủ công (workflow_dispatch): KHÔNG cron, KHÔNG tự gọi lại; quyền chỉ đọc; không secret; action ghim SHA.
+# Mỗi lần bấm chạy `minutes` phút (mặc định 330) cho CẢ BA mục tiêu (lex, parse, check) song song. Cần ≈ 5 lần để đủ 24 giờ mỗi mục tiêu trên băm nguồn hiện tại.
+# `check` = chuỗi kiểm đầy đủ (crates/gt-driver/fuzz: không panic, không E9901, kết thúc, tất định — gọi `check` HAI lần mỗi đơn vị).
+# Tham số khác tools/fuzz_check.sh có chủ ý (đo 2026-12-03, docs/HISTORY.md): bản fuzz (ASan + SanCov + debug-assertions) chậm ≈ 25 lần bản release, mà mẫu
+# `tests/pass/V3_long_add_chain_250.gt` (chuỗi 250 phép cộng; thời gian BẬC HAI theo độ dài, trần 256 mức ở E0102) mất 5,8 s ở release ⇒ ≈ 294 s cho hai lần
+# chạy trong bản fuzz ⇒ vượt `-timeout=30` ngay từ hạt giống. Nên: bỏ riêng hạt giống đó, `max_len=1024` (chuỗi ≤ ~120 phép: ≈ 70 s hai lần), `-timeout=120`.
 # Kết quả: artifact `fuzz-<mục tiêu>` chứa fuzz-log.jsonl (đồng hồ treo tường, số lượt, băm nguồn, runner, ngày, mã thoát) và mọi crash.
 # Nạp vào docs/FUZZ_LOG.jsonl: `gh run download <run-id> -D /tmp/fz && python tools/fuzz_ingest.py /tmp/fz` (xem docs/STATUS.md).
 name: fuzz
@@ -26,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [lex, parse]
+        target: [lex, parse, check]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Kiểm đầu vào
@@ -40,6 +44,7 @@ jobs:
           path: |
             crates/gt-lexer/fuzz/corpus
             crates/gt-parser/fuzz/corpus
+            crates/gt-driver/fuzz/corpus
           key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
           restore-keys: |
             fuzz-corpus-${{ matrix.target }}-
@@ -54,10 +59,17 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: |
           set -u
-          if [ "$TARGET" = "lex" ]; then DIR=crates/gt-lexer; MAXLEN=512; EXTRA="-rss_limit_mb=2048"; else DIR=crates/gt-parser; MAXLEN=1024; EXTRA="-timeout=10 -rss_limit_mb=3072"; fi
+          case "$TARGET" in
+            lex) DIR=crates/gt-lexer; MAXLEN=512; EXTRA="-rss_limit_mb=2048";;
+            parse) DIR=crates/gt-parser; MAXLEN=1024; EXTRA="-timeout=10 -rss_limit_mb=3072";;
+            check) DIR=crates/gt-driver; MAXLEN=1024; EXTRA="-timeout=120 -rss_limit_mb=4096";;
+            *) echo "mục tiêu lạ: $TARGET"; exit 2;;
+          esac
           SRC=$(python3 tools/fuzz_total.py --hash "$TARGET")
           mkdir -p "$DIR/fuzz/corpus/$TARGET" out
           for d in pass fail warn lexer; do cp tests/$d/*.gt "$DIR/fuzz/corpus/$TARGET/" 2>/dev/null || true; done
+          # hạt giống chậm đã biết (thời gian bậc hai, xem chú thích đầu tệp): chỉ cho `check`
+          if [ "$TARGET" = "check" ]; then rm -f "$DIR/fuzz/corpus/check/V3_long_add_chain_250.gt"; fi
           T0=$(date +%s)
           set +e
           (cd "$DIR" && cargo +nightly-2026-10-04 fuzz run "$TARGET" -- -max_total_time=$((MINUTES * 60)) -max_len=$MAXLEN $EXTRA -print_final_stats=1) > out/fuzz.log 2>&1
@@ -86,6 +98,7 @@ jobs:
           mkdir -p out/crashes
           cp -r crates/gt-lexer/fuzz/artifacts out/crashes/lexer 2>/dev/null || true
           cp -r crates/gt-parser/fuzz/artifacts out/crashes/parser 2>/dev/null || true
+          cp -r crates/gt-driver/fuzz/artifacts out/crashes/check 2>/dev/null || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
