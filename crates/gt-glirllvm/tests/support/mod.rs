@@ -167,34 +167,39 @@ pub fn same(a: &RunReport, b: &RunReport) -> bool {
     a.end == b.end && a.value == b.value
 }
 
+/// Giá trị `main` của thông dịch GLIR ở dạng thập phân của exe (có dấu nếu `signed` và kiểu rộng `width`).
+fn glir_value(v: Option<u128>, signed: Option<bool>, width: Option<u32>) -> Option<String> {
+    match (v, signed, width) {
+        (Some(x), Some(s), Some(w)) => {
+            let x = if s && w > 1 && w < 128 && (x >> (w - 1)) & 1 == 1 {
+                (x as i128) - (1i128 << w)
+            } else {
+                x as i128
+            };
+            Some(x.to_string())
+        }
+        _ => None,
+    }
+}
+
+fn glir_main_width(b: &Both) -> Option<u32> {
+    b.glir
+        .funcs
+        .iter()
+        .find(|f| f.name == b.main)
+        .and_then(|f| f.ret.bits())
+}
+
 /// Kết quả thông dịch GLIR của `main` ở dạng của exe (giá trị thập phân theo dấu / loại abort). `None` = hết nhiên liệu (không so).
 pub fn glir_interp(b: &Both, signed: Option<bool>) -> Option<RunReport> {
     use gt_glir::interp::Outcome;
     let o = gt_glir::interp::run_module(&b.glir, &b.main, &[], 2_000_000);
-    let width = b
-        .glir
-        .funcs
-        .iter()
-        .find(|f| f.name == b.main)
-        .and_then(|f| f.ret.bits());
+    let width = glir_main_width(b);
     Some(match o {
-        Outcome::Value(v) => {
-            let value = match (v, signed, width) {
-                (Some(x), Some(s), Some(w)) => {
-                    let x = if s && w > 1 && w < 128 && (x >> (w - 1)) & 1 == 1 {
-                        (x as i128) - (1i128 << w)
-                    } else {
-                        x as i128
-                    };
-                    Some(x.to_string())
-                }
-                _ => None,
-            };
-            RunReport {
-                end: RunEnd::Normal,
-                value,
-            }
-        }
+        Outcome::Value(v) => RunReport {
+            end: RunEnd::Normal,
+            value: glir_value(v, signed, width),
+        },
         Outcome::Abort(k) => RunReport {
             end: RunEnd::Aborted(k),
             value: None,
@@ -212,43 +217,208 @@ pub fn glir_interp(b: &Both, signed: Option<bool>) -> Option<RunReport> {
     })
 }
 
-/// Kết quả thông dịch MIR (đường thứ TƯ của ADR-P2-13 §1.3) của `main`, ở dạng của exe.
+/// ADR-P2-13 §1.1: QUAN SÁT ĐƯỢC của một lần chạy `main` — trạng thái thoát, byte stdout/stderr, giá trị báo, tệp đã ghi.
+/// `status = Err(lý do)` (quá hạn, bị tín hiệu giết, mã âm, thông dịch trả `Ub`/`Unmodeled`/`Bug`…) KHÔNG BAO GIỜ bằng gì cả (fail-closed).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Obs {
+    pub status: Result<u8, String>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub value: Option<String>,
+    /// tệp đã ghi (đường dẫn trong hộp cát → byte); S4 (W1) chưa ghi tệp ⇒ luôn rỗng, W3 điền
+    pub files: BTreeMap<String, Vec<u8>>,
+    /// CHỈ phía mô hình (thông dịch): `Some(k)` khi kết quả là abort `k` (trạng thái 70; stderr của mô hình = `S`, chưa gồm dòng `abort: k`).
+    /// Phía exe LUÔN `None` (exe mang dòng chẩn đoán trong chính stderr) ⇒ so exe↔exe là so BẰNG ĐÚNG.
+    pub abort: Option<String>,
+}
+
+impl Obs {
+    /// trạng thái 0, mọi trường khác rỗng
+    pub fn ok() -> Obs {
+        Obs {
+            status: Ok(0),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+            value: None,
+            files: BTreeMap::new(),
+            abort: None,
+        }
+    }
+}
+
+/// Chạy exe và đo `Obs` THÔ theo byte (KHÔNG `read_to_string` như `run_exe_timeout`: lỗi UTF-8 không được nuốt thành rỗng).
+pub fn run_obs(dir: &Path, stem: &str, which: &str) -> Obs {
+    let exe = dir.join(format!("{stem}.{which}.exe"));
+    let side = |ext: &str| dir.join(format!("{stem}.{which}.{ext}"));
+    let (result_file, out_file, err_file) = (side("result"), side("stdout"), side("stderr"));
+    let _ = std::fs::remove_file(&result_file);
+    let status = (|| -> Result<u8, String> {
+        let mut cmd = std::process::Command::new(&exe);
+        cmd.env("GRITRT_RESULT_FILE", &result_file)
+            .stdout(std::fs::File::create(&out_file).map_err(|e| e.to_string())?)
+            .stderr(std::fs::File::create(&err_file).map_err(|e| e.to_string())?);
+        let mut child = cmd.spawn().map_err(|e| format!("không chạy được: {e}"))?;
+        let start = std::time::Instant::now();
+        let st = loop {
+            if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
+                break st;
+            }
+            if start.elapsed() > Duration::from_secs(20) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("quá hạn".into());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        match st.code() {
+            Some(c) if (0..=255).contains(&c) => Ok(c as u8),
+            Some(c) => Err(format!("mã trạng thái ngoài 0..=255: {c}")),
+            None => Err("bị tín hiệu giết".into()),
+        }
+    })();
+    let obs = Obs {
+        status,
+        stdout: std::fs::read(&out_file).unwrap_or_default(),
+        stderr: std::fs::read(&err_file).unwrap_or_default(),
+        value: std::fs::read_to_string(&result_file).ok(),
+        files: BTreeMap::new(),
+        abort: None,
+    };
+    for f in [&result_file, &out_file, &err_file, &exe] {
+        let _ = std::fs::remove_file(f);
+    }
+    obs
+}
+
+/// `Obs` của thông dịch GLIR (ADR-P2-13 §1.1): `Value` ⇒ (0, giá trị), `Abort(k)` ⇒ 70 + `abort = Some(k)`, `Exit(c)` ⇒ `min(c, 255)`,
+/// biến thể khác (`Ub`, …) ⇒ `status = Err`. `None` = hết nhiên liệu (không so, nhưng ĐẾM ở nơi gọi). Chưa có I/O ⇒ stdout/stderr rỗng (S4).
+pub fn glir_obs(b: &Both, signed: Option<bool>) -> Option<Obs> {
+    use gt_glir::interp::Outcome;
+    let o = gt_glir::interp::run_module(&b.glir, &b.main, &[], 2_000_000);
+    let width = glir_main_width(b);
+    let base = Obs::ok();
+    Some(match o {
+        Outcome::Value(v) => Obs {
+            value: glir_value(v, signed, width),
+            ..base
+        },
+        Outcome::Abort(k) => Obs {
+            status: Ok(70),
+            abort: Some(k),
+            ..base
+        },
+        Outcome::Exit(c) => Obs {
+            status: Ok(c.min(255) as u8),
+            ..base
+        },
+        Outcome::OutOfFuel => return None,
+        other => Obs {
+            status: Err(format!("thông dịch GLIR: {other:?}")),
+            ..base
+        },
+    })
+}
+
+/// So hai `Obs`; `a` là THAM CHIẾU (ADR-P2-13 §1.2). `Ok(())` = khớp; `Err` = mô tả chỗ lệch.
+/// Trạng thái, giá trị báo, stdout, tệp: BẰNG ĐÚNG. stderr: bằng đúng, TRỪ khi `a.abort = Some(k)` (mô hình báo abort `k`): `b.stderr`
+/// phải có dạng `S ++ X ++ "abort: k\n"` với `S = a.stderr`; `X` rỗng trừ khi `k ∈ {io_error, arg_out_of_range}` và KHÔNG chứa `"abort: "`.
+/// `status = Err` ở bên nào cũng ⇒ không khớp.
+pub fn obs_eq(a: &Obs, b: &Obs) -> Result<(), String> {
+    let (sa, sb) = match (&a.status, &b.status) {
+        (Ok(x), Ok(y)) => (*x, *y),
+        (x, y) => return Err(format!("trạng thái không so được: {x:?} / {y:?}")),
+    };
+    if sa != sb {
+        return Err(format!("trạng thái {sa} ≠ {sb}"));
+    }
+    if a.value != b.value {
+        return Err(format!("giá trị báo {:?} ≠ {:?}", a.value, b.value));
+    }
+    if a.stdout != b.stdout {
+        return Err(format!(
+            "stdout {:?} ≠ {:?}",
+            String::from_utf8_lossy(&a.stdout),
+            String::from_utf8_lossy(&b.stdout)
+        ));
+    }
+    if a.files != b.files {
+        return Err(format!("tệp đã ghi {:?} ≠ {:?}", a.files, b.files));
+    }
+    match &a.abort {
+        None => {
+            if a.stderr != b.stderr {
+                return Err(format!(
+                    "stderr {:?} ≠ {:?}",
+                    String::from_utf8_lossy(&a.stderr),
+                    String::from_utf8_lossy(&b.stderr)
+                ));
+            }
+        }
+        Some(k) => {
+            if sa != 70 {
+                return Err(format!(
+                    "mô hình báo abort `{k}` nhưng trạng thái {sa} ≠ 70"
+                ));
+            }
+            let tail = format!("abort: {k}\n");
+            let Some(mid) = b
+                .stderr
+                .strip_prefix(a.stderr.as_slice())
+                .and_then(|r| r.strip_suffix(tail.as_bytes()))
+            else {
+                return Err(format!(
+                    "stderr {:?} không có dạng S ++ X ++ {tail:?} với S = {:?}",
+                    String::from_utf8_lossy(&b.stderr),
+                    String::from_utf8_lossy(&a.stderr)
+                ));
+            };
+            if !mid.is_empty() && !matches!(k.as_str(), "io_error" | "arg_out_of_range") {
+                return Err(format!(
+                    "dòng chẩn đoán thừa {:?} với abort `{k}` (chỉ io_error/arg_out_of_range được có)",
+                    String::from_utf8_lossy(mid)
+                ));
+            }
+            if mid.windows(7).any(|w| w == b"abort: ") {
+                return Err(format!(
+                    "dòng chẩn đoán chứa `abort: `: {:?}",
+                    String::from_utf8_lossy(mid)
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Kết quả thông dịch MIR (đường thứ TƯ của ADR-P2-13 §1.3) của `main`, ở dạng `Obs`.
 pub enum MirRef {
-    Run(RunReport),
+    Run(Obs),
     /// không so được, kèm lý do (hết nhiên liệu; `Bug` — vd chương trình gọi hàm I/O mà thông dịch MIR không có; giá trị `main` không phải số/bool/`()`)
     Skip(String),
 }
 
-/// Chạy `main` bằng thông dịch MIR trên đúng MIR mà codegen nhận (`art.obl.bodies`), đổi kết quả sang dạng báo của exe: số nguyên ⇒ thập phân,
-/// `bool` ⇒ `1`/`0` (exe báo `i1` mở rộng không dấu), `()` ⇒ không giá trị, `Abort(k)` ⇒ abort `k`, `Exit(c)` ⇒ `run_end_from_exit(min(c, 255))`.
-pub fn mir_interp(art: &Artifacts, fuel: u64) -> MirRef {
+/// Chạy `main` bằng thông dịch MIR trên đúng MIR mà codegen nhận (`art.obl.bodies`), đổi sang `Obs`: số nguyên ⇒ thập phân,
+/// `bool` ⇒ `1`/`0` (exe báo `i1` mở rộng không dấu), `()` ⇒ không giá trị, `Abort(k)` ⇒ 70 + `abort = Some(k)`, `Exit(c)` ⇒ `min(c, 255)`.
+pub fn mir_obs(art: &Artifacts, fuel: u64) -> MirRef {
     use gt_mir::interp::{Interp, Outcome, V};
     let mir = glir_input_mir(art);
     let Ok(main) = gt_driver::runner::find_main(&art.obl.bodies) else {
         return MirRef::Skip("không có main".into());
     };
     let mut it = Interp::new(&mir, fuel).with_types(&art.types);
+    let val = |value: Option<String>| MirRef::Run(Obs { value, ..Obs::ok() });
     match it.call_key(&main.key, Vec::new()) {
-        Outcome::Value(V::Int(x, _)) => MirRef::Run(RunReport {
-            end: RunEnd::Normal,
-            value: Some(x.to_string()),
-        }),
-        Outcome::Value(V::Bool(b)) => MirRef::Run(RunReport {
-            end: RunEnd::Normal,
-            value: Some(u8::from(b).to_string()),
-        }),
-        Outcome::Value(V::Unit) => MirRef::Run(RunReport {
-            end: RunEnd::Normal,
-            value: None,
-        }),
+        Outcome::Value(V::Int(x, _)) => val(Some(x.to_string())),
+        Outcome::Value(V::Bool(b)) => val(Some(u8::from(b).to_string())),
+        Outcome::Value(V::Unit) => val(None),
         Outcome::Value(_) => MirRef::Skip("giá trị main không phải số/bool/()".into()),
-        Outcome::Abort(k) => MirRef::Run(RunReport {
-            end: RunEnd::Aborted(k),
-            value: None,
+        Outcome::Abort(k) => MirRef::Run(Obs {
+            status: Ok(70),
+            abort: Some(k),
+            ..Obs::ok()
         }),
-        Outcome::Exit(c) => MirRef::Run(RunReport {
-            end: gt_driver::verdict::run_end_from_exit(Some(c.min(255) as i32), ""),
-            value: None,
+        Outcome::Exit(c) => MirRef::Run(Obs {
+            status: Ok(c.min(255) as u8),
+            ..Obs::ok()
         }),
         Outcome::OutOfFuel => MirRef::Skip("hết nhiên liệu".into()),
         Outcome::Bug(m) => MirRef::Skip(format!("Bug: {}", m.chars().take(60).collect::<String>())),

@@ -8,8 +8,8 @@ mod support;
 use gt_driver::{Options, check};
 use gt_resolve::SourceInput;
 use support::{
-    Built, MAIN_UNLOWERED, MirRef, build_both, glir_interp, irnorm, mir_interp,
-    normalized_functions, run, same,
+    Built, MAIN_UNLOWERED, MirRef, build_both, glir_obs, irnorm, mir_obs, normalized_functions,
+    obs_eq, run_obs,
 };
 
 /// ngưỡng IR trùng bậc 1 (số đo 2026-12-02: 18219/18302 hàm; không tính 2 chương trình > 1000 hàm: 185/268; trước đó 18195 và 161)
@@ -119,6 +119,7 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
     let mut bad: Vec<String> = Vec::new();
     // đường thứ TƯ (ADR-P2-13 §1.3): thông dịch MIR; không so được ⇒ ĐẾM theo lý do (không bao giờ coi là khớp)
     let mut mir_eq = 0usize;
+    let mut glir_fuel: std::collections::BTreeMap<&'static str, usize> = Default::default();
     let mut mir_skip: std::collections::BTreeMap<String, usize> = Default::default();
     for (k, p) in files.iter().enumerate() {
         if std::env::var_os("GT_GLIRLLVM_TRACE").is_some() {
@@ -164,14 +165,15 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
                 both.guard
             ));
         }
-        let d = run(&dir, &stem, "d");
-        let g = run(&dir, &stem, "g");
-        if !same(&d, &g) {
-            bad.push(format!("{name:?}: trực tiếp {d:?} ≠ qua GLIR {g:?}"));
+        // ADR-P2-13 S3: so `Obs` (trạng thái, byte stdout/stderr, giá trị báo, tệp) — exe trực tiếp là THAM CHIẾU của hai đường còn lại
+        let d = run_obs(&dir, &stem, "d");
+        let g = run_obs(&dir, &stem, "g");
+        if let Err(e) = obs_eq(&d, &g) {
+            bad.push(format!("{name:?}: trực tiếp {d:?} ≠ qua GLIR {g:?}: {e}"));
             continue;
         }
         compared += 1;
-        if matches!(d.end, gt_driver::RunEnd::Aborted(_)) {
+        if d.status == Ok(70) {
             aborts += 1;
         }
         let signed = gt_driver::runner::find_main(&art.obl.bodies)
@@ -181,25 +183,22 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
                 gt_types::Ty::Bool => Some(false),
                 _ => None,
             });
-        if let Some(i) = glir_interp(&both, signed) {
-            if same(&i, &g) {
-                interp_eq += 1;
-            } else {
-                bad.push(format!(
-                    "{name:?}: thông dịch GLIR {i:?} ≠ exe qua GLIR {g:?}"
-                ));
-            }
+        match glir_obs(&both, signed) {
+            Some(i) => match obs_eq(&i, &g) {
+                Ok(()) => interp_eq += 1,
+                Err(e) => bad.push(format!(
+                    "{name:?}: thông dịch GLIR {i:?} ≠ exe qua GLIR {g:?}: {e}"
+                )),
+            },
+            None => *glir_fuel.entry("hết nhiên liệu").or_default() += 1,
         }
-        match mir_interp(art, 5_000_000) {
-            MirRef::Run(m) => {
-                if same(&m, &d) {
-                    mir_eq += 1;
-                } else {
-                    bad.push(format!(
-                        "{name:?}: thông dịch MIR {m:?} ≠ exe trực tiếp {d:?}"
-                    ));
-                }
-            }
+        match mir_obs(art, 5_000_000) {
+            MirRef::Run(m) => match obs_eq(&m, &d) {
+                Ok(()) => mir_eq += 1,
+                Err(e) => bad.push(format!(
+                    "{name:?}: thông dịch MIR {m:?} ≠ exe trực tiếp {d:?}: {e}"
+                )),
+            },
             MirRef::Skip(why) => *mir_skip.entry(why).or_default() += 1,
         }
         let a = normalized_functions(&both.direct_ir);
@@ -267,6 +266,7 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
         "GLIR→LLVM corpus: {} tệp; so được {compared} (abort {aborts}); thông dịch GLIR ≡ exe {interp_eq}; bỏ qua {skipped:?}",
         files.len()
     );
+    println!("thông dịch GLIR hết nhiên liệu (không so, không phải khớp): {glir_fuel:?}");
     println!(
         "thông dịch MIR (đường thứ tư) ≡ exe trực tiếp: {mir_eq}; không so được {}: {mir_skip:?}",
         mir_skip.values().sum::<usize>()
@@ -312,6 +312,11 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
         assert!(
             mir_skip.values().sum::<usize>() <= MIR_SKIP_MAX,
             "số chương trình thông dịch MIR không so được tăng: {mir_skip:?} > {MIR_SKIP_MAX}"
+        );
+        // ADR-P2-13 §1.4: hết nhiên liệu KHÔNG phải khớp; đo 2026-12-03: 0 ⇒ chỉ được giữ 0
+        assert!(
+            glir_fuel.is_empty(),
+            "thông dịch GLIR hết nhiên liệu (không so được): {glir_fuel:?}"
         );
         assert!(
             harness_skip <= HARNESS_SKIP_MAX,
