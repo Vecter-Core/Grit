@@ -1803,3 +1803,90 @@ fn divergent_calls_lower_through_glir_and_wipe_before_the_call_10a() {
         }
     }
 }
+
+/// ADR-P2-13 D1 / S2: `core::exit` hạ được qua GLIR (`call @gritrt_exit(i32)` rồi bẫy `unreachable`) và ORACLE GLIR≡MIR: thông dịch GLIR và thông dịch MIR
+/// cùng kết thúc bằng `Exit(c)` với ĐÚNG mã (chưa kẹp). Mã tính tay: 0, 3, 300 (chưa kẹp 255 ở thông dịch), 7 (nested: `middle(1)` = 1, `middle(3)` thoát 3 + 4), 70.
+/// Biến thể `sink` (Secret MOVE vào lời gọi phân kỳ tới `exit`): xoá TRƯỚC `call`, số lần xoá GLIR = MIR = 3 (như biến thể `abort` ở 10a).
+#[test]
+fn core_exit_lowers_through_glir_and_agrees_with_the_mir_interpreter_s2() {
+    use gt_glir::Inst;
+    use gt_mir::interp::Interp;
+    let pass = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/pass");
+    let sink = "ƒ sink(k: Secret<u32>) → ! ! {div} {\n  { _used ≔ k; };\n  core::exit(7u32)\n}\nƒ main() → u32 ! {div} {\n  key ≔ Secret::new(12345u32);\n  sink(key)\n}\n"
+        .to_string();
+    let mut cases: Vec<(String, String, u32, u64)> = [
+        ("exit_zero.gt", 0u32),
+        ("exit_three.gt", 3),
+        ("exit_clamp_300.gt", 300),
+        ("exit_nested_call.gt", 7),
+        ("exit_code_70.gt", 70),
+    ]
+    .iter()
+    .map(|(f, c)| {
+        (
+            (*f).to_string(),
+            std::fs::read_to_string(pass.join(f)).expect("đọc"),
+            *c,
+            0,
+        )
+    })
+    .collect();
+    cases.push(("sink_exit".to_string(), sink, 7, 3));
+    for (tag, src, want, wipes) in cases {
+        let res = check(
+            &[SourceInput {
+                name: "main.gt".to_string(),
+                text: src,
+            }],
+            &Options::default(),
+        )
+        .expect("check");
+        let art = res.open_gate().expect("cổng");
+        let mir = glir_input_mir(art);
+        let lo = gt_glirgen::lower_module(&art.types, &mir);
+        let verr = gt_glir::verify(&lo.module);
+        assert!(verr.is_empty(), "[{tag}] verifier GLIR: {verr:?}");
+        let main_node = art
+            .obl
+            .bodies
+            .iter()
+            .find(|b| b.key == "main::main")
+            .expect("main")
+            .node;
+        let Some(gmain) = lo
+            .module
+            .funcs
+            .iter()
+            .find(|g| lo.funcs[&g.name].node == main_node)
+            .map(|g| g.name.clone())
+        else {
+            panic!(
+                "[{tag}] `main` phải hạ được qua GLIR (core::exit): {:?}",
+                lo.bad
+            );
+        };
+        // cấu trúc: có `call @gritrt_exit` và khai báo `declare @gritrt_exit(i32) -> void`
+        let calls_exit = lo.module.funcs.iter().any(|f| {
+            f.blocks
+                .iter()
+                .flat_map(|b| &b.insts)
+                .any(|i| matches!(i, Inst::Call { callee, .. } if callee == "gritrt_exit"))
+        });
+        assert!(calls_exit, "[{tag}] không có `call @gritrt_exit`");
+        assert!(
+            lo.module.decls.iter().any(|d| d.name == "gritrt_exit"
+                && d.params == vec![gt_glir::Ty::I32]
+                && d.ret == gt_glir::Ty::Void),
+            "[{tag}] thiếu `declare @gritrt_exit(i32) -> void`"
+        );
+        let (g, _, gstats) = gt_glir::interp::run_module_stats(&lo.module, &gmain, &[], 200_000);
+        let mut mi = Interp::new(&mir, 200_000).with_types(&art.types);
+        let m = mi.call_instance("main::main", Vec::new(), Vec::new());
+        assert_eq!(format!("{g:?}"), format!("Exit({want})"), "[{tag}] GLIR");
+        assert_eq!(format!("{m:?}"), format!("Exit({want})"), "[{tag}] MIR");
+        if wipes > 0 {
+            assert_eq!(mi.secret_wipes(), wipes, "[{tag}] MIR: số lần xoá");
+            assert_eq!(gstats.secret_wipes, wipes, "[{tag}] GLIR: số lần xoá");
+        }
+    }
+}

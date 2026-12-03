@@ -207,6 +207,49 @@ pub fn glir_interp(b: &Both, signed: Option<bool>) -> Option<RunReport> {
     })
 }
 
+/// Kết quả thông dịch MIR (đường thứ TƯ của ADR-P2-13 §1.3) của `main`, ở dạng của exe.
+pub enum MirRef {
+    Run(RunReport),
+    /// không so được, kèm lý do (hết nhiên liệu; `Bug` — vd chương trình gọi hàm I/O mà thông dịch MIR không có; giá trị `main` không phải số/bool/`()`)
+    Skip(String),
+}
+
+/// Chạy `main` bằng thông dịch MIR trên đúng MIR mà codegen nhận (`art.obl.bodies`), đổi kết quả sang dạng báo của exe: số nguyên ⇒ thập phân,
+/// `bool` ⇒ `1`/`0` (exe báo `i1` mở rộng không dấu), `()` ⇒ không giá trị, `Abort(k)` ⇒ abort `k`, `Exit(c)` ⇒ `run_end_from_exit(min(c, 255))`.
+pub fn mir_interp(art: &Artifacts, fuel: u64) -> MirRef {
+    use gt_mir::interp::{Interp, Outcome, V};
+    let mir = glir_input_mir(art);
+    let Ok(main) = gt_driver::runner::find_main(&art.obl.bodies) else {
+        return MirRef::Skip("không có main".into());
+    };
+    let mut it = Interp::new(&mir, fuel).with_types(&art.types);
+    match it.call_key(&main.key, Vec::new()) {
+        Outcome::Value(V::Int(x, _)) => MirRef::Run(RunReport {
+            end: RunEnd::Normal,
+            value: Some(x.to_string()),
+        }),
+        Outcome::Value(V::Bool(b)) => MirRef::Run(RunReport {
+            end: RunEnd::Normal,
+            value: Some(u8::from(b).to_string()),
+        }),
+        Outcome::Value(V::Unit) => MirRef::Run(RunReport {
+            end: RunEnd::Normal,
+            value: None,
+        }),
+        Outcome::Value(_) => MirRef::Skip("giá trị main không phải số/bool/()".into()),
+        Outcome::Abort(k) => MirRef::Run(RunReport {
+            end: RunEnd::Aborted(k),
+            value: None,
+        }),
+        Outcome::Exit(c) => MirRef::Run(RunReport {
+            end: gt_driver::verdict::run_end_from_exit(Some(c.min(255) as i32), ""),
+            value: None,
+        }),
+        Outcome::OutOfFuel => MirRef::Skip("hết nhiên liệu".into()),
+        Outcome::Bug(m) => MirRef::Skip(format!("Bug: {}", m.chars().take(60).collect::<String>())),
+    }
+}
+
 /// Thân từng hàm (`define … { … }`) theo symbol, đã CHUẨN HOÁ: tên giá trị/khối đổi thành số thứ tự xuất hiện, bỏ metadata đính kèm (`!…`)
 /// và nhóm thuộc tính (`#N`). Hai hàm "trùng IR sau chuẩn hoá" ⇔ chuỗi bằng nhau.
 pub fn normalized_functions(ir: &str) -> BTreeMap<String, String> {

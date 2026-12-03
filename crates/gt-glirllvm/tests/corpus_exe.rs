@@ -8,7 +8,8 @@ mod support;
 use gt_driver::{Options, check};
 use gt_resolve::SourceInput;
 use support::{
-    Built, MAIN_UNLOWERED, build_both, glir_interp, irnorm, normalized_functions, run, same,
+    Built, MAIN_UNLOWERED, MirRef, build_both, glir_interp, irnorm, mir_interp,
+    normalized_functions, run, same,
 };
 
 /// ngưỡng IR trùng bậc 1 (số đo 2026-12-02: 18219/18302 hàm; không tính 2 chương trình > 1000 hàm: 185/268; trước đó 18195 và 161)
@@ -60,6 +61,8 @@ const UNLOWERED_CLASSES: &[(&str, usize)] = &[
 ];
 /// số chương trình có `main` mà bộ đo không so được dù không phải lỗi hạ (kiểu kết quả `main`, codegen trực tiếp từ chối) — chỉ được giảm
 const HARNESS_SKIP_MAX: usize = 1;
+/// số chương trình mà thông dịch MIR (đường thứ tư) KHÔNG so được với exe (7 `■`/hằng ngoài phạm vi thông dịch MIR + 1 `root_net`): đo 2026-12-03 — chỉ được giảm
+const MIR_SKIP_MAX: usize = 8;
 
 /// chương trình có `main` mà bộ đo bỏ qua vì lý do KHÔNG phải hạ GLIR (không tính tệp không có `main`)
 fn harness_skip_of(skipped: &std::collections::BTreeMap<String, usize>) -> usize {
@@ -114,6 +117,9 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
     let mut unlowered: std::collections::BTreeMap<&'static str, usize> = Default::default();
     let mut unlowered_raw: std::collections::BTreeMap<String, usize> = Default::default();
     let mut bad: Vec<String> = Vec::new();
+    // đường thứ TƯ (ADR-P2-13 §1.3): thông dịch MIR; không so được ⇒ ĐẾM theo lý do (không bao giờ coi là khớp)
+    let mut mir_eq = 0usize;
+    let mut mir_skip: std::collections::BTreeMap<String, usize> = Default::default();
     for (k, p) in files.iter().enumerate() {
         if std::env::var_os("GT_GLIRLLVM_TRACE").is_some() {
             eprintln!("[{k}] {}", p.display());
@@ -184,6 +190,18 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
                 ));
             }
         }
+        match mir_interp(art, 5_000_000) {
+            MirRef::Run(m) => {
+                if same(&m, &d) {
+                    mir_eq += 1;
+                } else {
+                    bad.push(format!(
+                        "{name:?}: thông dịch MIR {m:?} ≠ exe trực tiếp {d:?}"
+                    ));
+                }
+            }
+            MirRef::Skip(why) => *mir_skip.entry(why).or_default() += 1,
+        }
         let a = normalized_functions(&both.direct_ir);
         let b = normalized_functions(&both.glir_ir);
         let (mut here, mut here_eq) = (0usize, 0usize);
@@ -250,6 +268,10 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
         files.len()
     );
     println!(
+        "thông dịch MIR (đường thứ tư) ≡ exe trực tiếp: {mir_eq}; không so được {}: {mir_skip:?}",
+        mir_skip.values().sum::<usize>()
+    );
+    println!(
         "IR trùng sau chuẩn hoá bậc 0 (đổi tên, bỏ metadata/thuộc tính/alloca chết): {fns_equal}/{fns_both} hàm có ở cả hai đường"
     );
     let steps: Vec<String> = irnorm::RULES
@@ -287,6 +309,10 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
                 "lớp không-hạ-được `{class}` tăng: {n} > {max} (chỉ được giảm)"
             );
         }
+        assert!(
+            mir_skip.values().sum::<usize>() <= MIR_SKIP_MAX,
+            "số chương trình thông dịch MIR không so được tăng: {mir_skip:?} > {MIR_SKIP_MAX}"
+        );
         assert!(
             harness_skip <= HARNESS_SKIP_MAX,
             "số chương trình có main bộ đo bỏ qua tăng: {harness_skip} > {HARNESS_SKIP_MAX}"

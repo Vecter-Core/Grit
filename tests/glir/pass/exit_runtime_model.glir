@@ -1,0 +1,20 @@
+// expect: pass
+// note: `core::exit` (ADR-P2-13 D1): `call @gritrt_exit(i32)` rồi `abort unreachable` (khuôn của glirgen; runtime không bao giờ trở về). @leave(7) kết thúc
+// bằng Exit(7); @pick(0) = 11 (đường không thoát đến `ret`); @pick(c ≠ 0) = Exit(c).
+glir 1
+declare @gritrt_exit(i32) -> void
+fn @leave(%c: i32) -> i32 {
+entry:
+  call void @gritrt_exit(%c)
+  abort unreachable
+}
+fn @pick(%c: i32) -> i32 {
+entry:
+  %z = icmp eq i32 %c, i32 0
+  condbr %z, quiet, stop
+quiet:
+  ret i32 i32 11
+stop:
+  %r = call i32 @leave(%c)
+  ret i32 %r
+}
