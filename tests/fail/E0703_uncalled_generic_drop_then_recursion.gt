@@ -1,0 +1,7 @@
+// expect: fail E0703
+// note: V3-35/V3-12: hàm generic CHƯA được gọi, giá trị kiểu tham số bị Drop (chương trình có Drop người dùng) rồi tự đệ quy — cạnh sau Drop không được mất
+▢ D { v: u32 }
+⊐ Drop for D { ƒ drop(&!self) ! ∅ { } }
+ƒ f<T>(x: T, n: u32) ! ∅ { f2(n); f(x, n) }
+ƒ f2(n: u32) ! ∅ { }
+ƒ main() → u32 ! ∅ { d ≔ D { v: 1u32 }; 0u32 }
