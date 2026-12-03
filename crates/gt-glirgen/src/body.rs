@@ -3569,6 +3569,15 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                 {
                     blocked_by.insert(n.clone(), c);
                 }
+                // static không dùng được: cạnh tới hàm khởi tạo của nó (để `root_cause` đi tiếp tới lý do khởi tạo không hạ được)
+                if why == "nhắc static không dùng được"
+                    && let Some(i) = fn_uses
+                        .get(&n)
+                        .and_then(|u| u.iter().find(|x| !avail(x)))
+                        .and_then(init_of)
+                {
+                    blocked_by.insert(n.clone(), i);
+                }
                 if let Some((inst, _)) = ok.remove(&n) {
                     let key = cx.bodies.get(&inst.node).map_or(n, |b| b.key.clone());
                     bad.push((key, inst, Unsupported(why.into())));

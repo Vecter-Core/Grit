@@ -109,3 +109,117 @@ fn copying_a_static_with_interior_mutability_is_never_lowered() {
     );
     assert!(gt_glir::verify(&lo.module).is_empty());
 }
+
+/// Thứ tự khởi tạo theo phụ thuộc BẮC CẦU (không phải thứ tự tên/khai báo): A phụ thuộc B qua `p`, `r → q`, `cnt` đệ quy.
+#[test]
+fn statics_follow_transitive_dependencies_not_name_order() {
+    let (b, g) = three_ways("glir_static_deps.gt");
+    assert_eq!(g.value.as_deref(), Some("12"), "{g:?}");
+    let names: Vec<&str> = b.glir.statics.iter().map(|s| s.name.as_str()).collect();
+    assert!(
+        names.len() == 2
+            && names[0].starts_with("st.main__B")
+            && names[1].starts_with("st.main__A"),
+        "{names:?}"
+    );
+}
+
+fn lower(src: &str) -> gt_glirgen::Lowered {
+    let res = check(
+        &[SourceInput {
+            name: "main.gt".into(),
+            text: src.into(),
+        }],
+        &Options::default(),
+    )
+    .expect("check");
+    let art = res.open_gate().expect("cổng");
+    let lo = gt_glirgen::lower_module(&art.types, &support::glir_input_mir(art));
+    assert!(
+        gt_glir::verify(&lo.module).is_empty(),
+        "{:?}",
+        gt_glir::verify(&lo.module)
+    );
+    lo
+}
+
+fn lowered(lo: &gt_glirgen::Lowered, name: &str) -> bool {
+    lo.funcs
+        .keys()
+        .any(|n| n.starts_with(&format!("main__{name}.")))
+}
+
+fn why<'a>(lo: &'a gt_glirgen::Lowered, name: &str) -> &'a str {
+    lo.bad
+        .iter()
+        .find(|(k, _, _)| k.ends_with(&format!("::{name}")))
+        .map(|(_, _, u)| u.0.as_str())
+        .unwrap_or_else(|| panic!("{name} phải bị loại: {:?}", lo.bad))
+}
+
+/// Mutability bên trong KHÔNG sao chép được: qua bí danh (truyền `A` theo giá trị), trong tuple; còn chuyển giá trị cục bộ (không phải static) thì vẫn hạ được.
+#[test]
+fn interior_mutability_copies_are_refused_only_for_statics() {
+    let lo = lower(
+        "■ A: Atomic<u32> ≔ Atomic::new(1u32);\nƒ take(a: Atomic<u32>) → u32 ! ∅ { a.load(AtomicOrdering::SeqCst) }\nƒ main() → u32 ! ∅ { take(A) }\n",
+    );
+    assert!(why(&lo, "main").contains("mutability"));
+    assert!(lowered(&lo, "take"));
+    let lo = lower(
+        "■ T: (Atomic<u32>, u32) ≔ (Atomic::new(1u32), 2u32);\nƒ cp() → u32 ! ∅ { b ≔ T; b.1 }\nƒ main() → u32 ! ∅ { T.1 }\n",
+    );
+    assert!(why(&lo, "cp").contains("mutability"));
+    assert!(lowered(&lo, "main"));
+    // struct / enum (một biến thể không có, một biến thể có trường mutability lẫn trường thường) — sao chép `■` ⇒ không hạ được
+    let lo = lower(
+        "▢ S { a: Atomic<u32>, b: u32 }\n■ T: S ≔ S { a: Atomic::new(1u32), b: 2u32 };\nƒ cp() → u32 ! ∅ { c ≔ T; c.b }\nƒ main() → u32 ! ∅ { T.b }\n",
+    );
+    assert!(why(&lo, "cp").contains("mutability"));
+    assert!(lowered(&lo, "main"));
+    let lo = lower(
+        "⊔ E { A(u32), B(Atomic<u32>, u32), C }\n■ T: E ≔ E::B(Atomic::new(1u32), 2u32);\nƒ cp() → u32 ! ∅ { _c ≔ T; 1u32 }\nƒ main() → u32 ! ∅ { 5u32 }\n",
+    );
+    assert!(why(&lo, "cp").contains("mutability"));
+    assert!(lowered(&lo, "main"));
+    let lo = lower(
+        "ƒ take(a: Atomic<u32>) → u32 ! ∅ { a.load(AtomicOrdering::SeqCst) }\nƒ main() → u32 ! ∅ { x ≔ Atomic::new(1u32); take(x) }\n",
+    );
+    assert!(lowered(&lo, "main") && lowered(&lo, "take"));
+}
+
+/// `■` kiểu `()` không hạ được (có lý do); `□` kiểu `()` hạ được (gọi hàm thân const trả `()`).
+#[test]
+fn unit_typed_static_is_refused_but_unit_const_lowers() {
+    let lo = lower("■ U: () ≔ ();\nƒ main() → u32 ! ∅ { _x ≔ U; 1u32 }\n");
+    assert_eq!(why(&lo, "main"), "static kiểu ()");
+    let lo = lower("□ U: () ≔ ();\nƒ main() → u32 ! ∅ { _x ≔ U; 1u32 }\n");
+    assert!(lowered(&lo, "main") && lowered(&lo, "U"));
+}
+
+/// Hạ theo điểm cố định: hàm gọi hàm KHÔNG hạ được bị loại (kể cả khi còn lệnh khác), `■` có khởi tạo không hạ được ⇒ hàm nhắc nó bị loại;
+/// nguyên nhân gốc (`root_cause`) đi theo cạnh "callee không hạ được" tới lý do riêng.
+#[test]
+fn functions_depending_on_unlowerable_code_are_dropped_with_their_root_cause() {
+    let lo = lower(
+        "ƒ inc(x: u32) → u32 ! ∅ { x + 1u32 }\nƒ ap(f: ƒ(u32) → u32 ! ∅, x: u32) → u32 ! ∅ { f(x) }\nƒ bad() → u32 ! ∅ { ap(inc, 1u32) }\nƒ g() → u32 ! ∅ { inc(1u32) + bad() }\n■ S: u32 ≔ bad();\nƒ h() → u32 ! ∅ { S }\nƒ main() → u32 ! ∅ { 5u32 }\n",
+    );
+    assert!(lowered(&lo, "main") && lowered(&lo, "inc"));
+    assert!(!lowered(&lo, "g") && !lowered(&lo, "h") && !lowered(&lo, "bad"));
+    assert_eq!(why(&lo, "g"), "callee không hạ được");
+    assert_eq!(why(&lo, "S"), "callee không hạ được");
+    assert_eq!(why(&lo, "h"), "nhắc static không dùng được");
+    assert!(lo.module.statics.is_empty());
+    let root = |name: &str| {
+        lo.bad
+            .iter()
+            .find(|(k, _, _)| k.ends_with(&format!("::{name}")))
+            .and_then(|(_, i, _)| lo.root_cause.get(i))
+            .map(String::as_str)
+    };
+    let own = Some("Call tới hàm ngoài tập con: main::ap");
+    assert_eq!(root("bad"), own);
+    assert_eq!(root("g"), own);
+    assert_eq!(root("S"), own);
+    assert_eq!(root("h"), own);
+    assert_eq!(root("ap"), Some("kiểu hàm"));
+}

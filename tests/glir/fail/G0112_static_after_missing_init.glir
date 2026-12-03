@@ -1,0 +1,15 @@
+// expect: fail G0112
+// note: static có hàm khởi tạo thiếu (G0111) KHÔNG làm verifier bỏ qua các static khai sau nó: @B đọc @C khai SAU ⇒ vẫn phải báo G0112
+glir 1
+static @A = i32 init @a.missing
+static @B = i32 init @b.init
+static @C = i32 init @c.init
+fn @b.init() -> i32 {
+entry:
+  %v = load i32 @C
+  ret i32 %v
+}
+fn @c.init() -> i32 {
+entry:
+  ret i32 i32 1
+}

@@ -1,0 +1,20 @@
+// expect: pass
+// note: hàm khởi tạo gọi hàm ĐỆ QUY (@h(n) gọi @h(n-1)): duyệt bắc cầu của G0112 phải kết thúc (mỗi hàm duyệt MỘT lần); module hợp lệ
+glir 1
+static @A = i32 init @a.init
+fn @a.init() -> i32 {
+entry:
+  %v = call i32 @h(i32 3)
+  ret i32 %v
+}
+fn @h(%n: i32) -> i32 {
+entry:
+  %c = icmp eq i32 %n, i32 0
+  condbr %c, done, rec
+rec:
+  %m = bin sub i32 %n, i32 1
+  %r = call i32 @h(%m)
+  ret i32 %r
+done:
+  ret i32 i32 7
+}

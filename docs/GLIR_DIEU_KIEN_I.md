@@ -41,7 +41,7 @@ Bằng chứng yêu cầu trước khi đổi trạng thái TCB (hợp đồng �
 1. Golden GLIR của TOÀN corpus (hiện chỉ có `tests/glir` viết tay) — Sonnet.
 2. Đường GLIR ở hồ sơ release/release-o2 (Guard-post sau tối ưu) — Sonnet làm, Opus duyệt.
 3. COFF/Windows cho `gt-glirllvm` (`corpus_exe`, `ops_exe`) — cần máy Windows (Giang/agent Windows).
-4. Đột biến tự động ≥ 1/2 cho phần CHƯA có: mã f64/Atomic/Mutex của glirgen (chỉ tay 11/11), vùng `lower` của gt-glirllvm (8 sống CHƯA phân tích: L278/286/297/304/831/869/878/899; 113 đột biến ngoài vùng Guard-post chưa chạy), `gt-layout`; `mut.py` không chạy được `ops_exe` trên Linux (đặt `TEMP` kiểu Windows) — Sonnet.
+4. (2026-12-03: vùng `static` ĐÃ có — `docs/MUT_GLIR_STATIC.jsonl` 150 đột biến, 150 tự động, 124 giết, 11 sống phân loại, 15 không biên dịch.) Đột biến tự động ≥ 1/2 cho phần CHƯA có: mã f64/Atomic/Mutex của glirgen (chỉ tay 11/11), vùng `lower` của gt-glirllvm (8 sống CHƯA phân tích: L278/286/297/304/831/869/878/899; 113 đột biến ngoài vùng Guard-post chưa chạy), `gt-layout`; `mut.py` không chạy được `ops_exe` trên Linux (đặt `TEMP` kiểu Windows) — Sonnet.
 5. Đọc chéo KHÁC HỌ model cho `gt-layout` và verifier GLIR — cần Giang (chọn model/người).
 6. Độ phủ (mẫu số ĐÃ công bố ở §2, vế 4; "toàn corpus" chỉ được nói khi 32 = 0): thân/instance chưa hạ (spawn, I/O, static — static đang làm theo Q8; i128 chia; f32) ⇒ "toàn corpus" hiện là 70 chương trình so được, không phải mọi tệp có `main`.
 7. Obligation-ID trong GLIR (luật 3 Guard trên đường GLIR hiện chỉ kiểm "đúng bảng") — cần Opus (thiết kế).
