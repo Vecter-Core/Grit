@@ -1,0 +1,359 @@
+//! ADR-P2-13 S6 (bước 6 của §5): bộ khung `apps/` + `examples/` — mỗi dự án (10: 3 ứng dụng + 7 ví dụ) được nạp bằng `rig::project::load(..).sources(..)`
+//! (CÙNG nguồn mà `rig build` đưa cho trình biên dịch), qua cổng, rồi hạ hai đường (MIR→LLVM trực tiếp, MIR→GLIR→LLVM) và chạy ≥ 3 ca VIẾT TAY trong hộp cát
+//! (argv, stdin, tệp có sẵn). Mỗi ca đòi BA đường `Obs` ≡ (exe trực tiếp là tham chiếu; exe qua GLIR; thông dịch GLIR với bộ cố định cùng ca). Thông dịch MIR
+//! không có I/O (§1.3) nên không phải đường thứ tư ở đây. Bảng in (`--nocapture`): dự án × {hạ được? lý do gốc đầu tiên; số ca ≡}. Ngưỡng số dự án hạ được và
+//! số dự án mà MỌI ca ≡ CHỈ-ĐƯỢC-TĂNG; MỌI lệch là lỗi (⇒ FB), không bao giờ được nới. Nhiên liệu thông dịch GLIR do `support::glir_obs` đặt (hết ⇒ Unmodeled, ĐẾM và
+//! không phải khớp — ngưỡng 0).
+mod support;
+use gt_driver::{Options, check};
+use gt_resolve::SourceInput;
+use support::{
+    Built, MAIN_UNLOWERED, UNMODELED, build_both, glir_obs, obs_eq, run_obs, sandbox_with,
+};
+
+/// Một ca viết tay: đối số (không kể `argv[0]` = "prog"), stdin, tệp có sẵn trong `root`.
+struct Case {
+    name: &'static str,
+    args: &'static [&'static str],
+    stdin: &'static [u8],
+    files: &'static [(&'static str, &'static [u8])],
+}
+
+const fn case(
+    name: &'static str,
+    args: &'static [&'static str],
+    files: &'static [(&'static str, &'static [u8])],
+) -> Case {
+    Case {
+        name,
+        args,
+        stdin: b"",
+        files,
+    }
+}
+
+/// (đường dẫn dự án tính từ gốc kho, các ca)
+const PROJECTS: &[(&str, &[Case])] = &[
+    (
+        "apps/todo",
+        &[
+            case("list_khong_co_tep", &["t.txt", "list"], &[]),
+            case(
+                "list_co_tep",
+                &["t.txt", "list"],
+                &[("t.txt", b"[ ] mua sua\n[x] hoc grit\n")],
+            ),
+            case("add_vao_tep_moi", &["t.txt", "add", "viec moi"], &[]),
+            case("thieu_doi_so", &["t.txt"], &[]),
+        ],
+    ),
+    (
+        "apps/csv2json",
+        &[
+            case("hai_dong", &["d.csv"], &[("d.csv", b"a,b\n1,2\n3,4\n")]),
+            case("tep_rong", &["d.csv"], &[("d.csv", b"")]),
+            case(
+                "co_ngoac_kep",
+                &["d.csv"],
+                &[("d.csv", b"ten,ghi chu\n\"A, B\",\"x\"\"y\"\n")],
+            ),
+            case("khong_co_tep", &["khong_co.csv"], &[]),
+        ],
+    ),
+    (
+        "apps/difflite",
+        &[
+            case(
+                "giong_nhau",
+                &["a.txt", "b.txt"],
+                &[("a.txt", b"x\ny\n"), ("b.txt", b"x\ny\n")],
+            ),
+            case(
+                "khac_mot_dong",
+                &["a.txt", "b.txt"],
+                &[("a.txt", b"x\ny\nz\n"), ("b.txt", b"x\nq\nz\n")],
+            ),
+            case(
+                "them_dong",
+                &["a.txt", "b.txt"],
+                &[("a.txt", b""), ("b.txt", b"moi\n")],
+            ),
+            case(
+                "thieu_tep",
+                &["a.txt", "khong_co.txt"],
+                &[("a.txt", b"x\n")],
+            ),
+        ],
+    ),
+    (
+        "examples/json",
+        &[
+            case(
+                "hop_le",
+                &["d.json"],
+                &[("d.json", b"{\"a\":[1,2,true,null],\"b\":\"x\"}")],
+            ),
+            case("hong", &["d.json"], &[("d.json", b"{\"a\":")]),
+            case("rong", &["d.json"], &[("d.json", b"")]),
+            case("khong_co_tep", &["khong_co.json"], &[]),
+        ],
+    ),
+    (
+        "examples/rpn",
+        &[
+            case("cong", &["3 4 +"], &[]),
+            case("chia_khong", &["1 0 /"], &[]),
+            case("rong", &[""], &[]),
+            case("thieu_doi_so", &[], &[]),
+        ],
+    ),
+    (
+        "examples/sha256",
+        &[
+            case("abc", &["d.bin"], &[("d.bin", b"abc")]),
+            case("rong", &["d.bin"], &[("d.bin", b"")]),
+            case(
+                "dai_hon_mot_khoi",
+                &["d.bin"],
+                &[(
+                    "d.bin",
+                    b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+                )],
+            ),
+            case("khong_co_tep", &["khong_co.bin"], &[]),
+        ],
+    ),
+    (
+        "examples/sortlines",
+        &[
+            case("ba_dong", &["d.txt"], &[("d.txt", b"b\na\nc\n")]),
+            case("khong_xuong_dong_cuoi", &["d.txt"], &[("d.txt", b"z\ny")]),
+            case("rong", &["d.txt"], &[("d.txt", b"")]),
+            case("khong_co_tep", &["khong_co.txt"], &[]),
+        ],
+    ),
+    (
+        "examples/stats",
+        &[
+            case("ba_so", &["d.txt"], &[("d.txt", b"1\n2\n3\n")]),
+            case("khong_phai_so", &["d.txt"], &[("d.txt", b"x\n")]),
+            case("rong", &["d.txt"], &[("d.txt", b"")]),
+            case("khong_co_tep", &["khong_co.txt"], &[]),
+        ],
+    ),
+    (
+        "examples/wc",
+        &[
+            case(
+                "hai_dong",
+                &["d.txt"],
+                &[("d.txt", b"hello world\nxin chao\n")],
+            ),
+            case("rong", &["d.txt"], &[("d.txt", b"")]),
+            case(
+                "utf8",
+                &["d.txt"],
+                &[("d.txt", "Nguyễn 日本語\n".as_bytes())],
+            ),
+            case("khong_co_tep", &["khong_co.txt"], &[]),
+        ],
+    ),
+    (
+        "examples/wordfreq",
+        &[
+            case("lap_tu", &["d.txt"], &[("d.txt", b"a b a\nc a b\n")]),
+            case("hoa_thuong", &["d.txt"], &[("d.txt", b"A a\n")]),
+            case("rong", &["d.txt"], &[("d.txt", b"")]),
+            case("khong_co_tep", &["khong_co.txt"], &[]),
+        ],
+    ),
+];
+
+/// Nạp dự án bằng `rig::project::load`. Ba ứng dụng trong `apps/` khai `std = { path = "D:/Grit/lib/std" }` (đường dẫn Windows tuyệt đối của người dùng — KHÔNG sửa
+/// `apps/`): khi đường dẫn đó không tồn tại, nạp từ BẢN SAO tạm của dự án với đường dẫn `std` đổi thành `lib/std` của kho này (mọi thứ khác — nguồn, `rig.lock` — giữ nguyên).
+fn load_project(
+    repo: &std::path::Path,
+    proj: &str,
+    tmp: &std::path::Path,
+) -> rig::project::Project {
+    let src = repo.join(proj);
+    let manifest = std::fs::read_to_string(src.join("rig.toml")).expect("rig.toml");
+    let std_dir = repo.join("lib/std");
+    let root = if manifest.contains("D:/Grit/lib/std")
+        && !std::path::Path::new("D:/Grit/lib/std").exists()
+    {
+        let dst = tmp.join(proj.replace('/', "_"));
+        copy_dir(&src, &dst);
+        let fixed = manifest.replace("D:/Grit/lib/std", &std_dir.to_string_lossy());
+        std::fs::write(dst.join("rig.toml"), fixed).expect("ghi rig.toml tạm");
+        dst
+    } else {
+        src
+    };
+    rig::project::load(&root).unwrap_or_else(|e| panic!("{proj}: {e}"))
+}
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).expect("tạo thư mục");
+    for e in std::fs::read_dir(from).expect("đọc thư mục").flatten() {
+        let (p, q) = (e.path(), to.join(e.file_name()));
+        if p.is_dir() {
+            if e.file_name() != "target" {
+                copy_dir(&p, &q);
+            }
+        } else {
+            std::fs::copy(&p, &q).expect("chép tệp");
+        }
+    }
+}
+
+/// số dự án hạ được qua GLIR — CHỈ-ĐƯỢC-TĂNG (ngưỡng = mục tiêu của S6 cho tới khi đo)
+const LOWERABLE_MIN: usize = 10;
+/// số dự án mà MỌI ca ba đường ≡ — CHỈ-ĐƯỢC-TĂNG
+const ALL_EQUAL_MIN: usize = 10;
+
+#[test]
+fn apps_and_examples_behave_the_same_through_glir_and_directly() {
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let dir = std::env::temp_dir().join(format!("gt-glirllvm-apps-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("thư mục tạm");
+    let mut rows: Vec<String> = Vec::new();
+    let (mut lowerable, mut all_equal, mut cases_equal, mut cases_total) =
+        (0usize, 0usize, 0usize, 0usize);
+    let mut bad: Vec<String> = Vec::new();
+    let mut unmodeled: Vec<String> = Vec::new();
+    for (k, (proj, cases)) in PROJECTS.iter().enumerate() {
+        assert!(cases.len() >= 3, "{proj}: cần ≥ 3 ca");
+        let project = load_project(&repo, proj, &dir);
+        let inputs: Vec<SourceInput> = project
+            .sources(false)
+            .into_iter()
+            .map(|(name, text)| SourceInput { name, text })
+            .collect();
+        let Ok(res) = check(
+            &inputs,
+            &Options {
+                edition: project.root().edition,
+                ..Options::default()
+            },
+        ) else {
+            rows.push(format!("{proj:22} check lỗi"));
+            continue;
+        };
+        let Some(art) = res.open_gate() else {
+            rows.push(format!("{proj:22} cổng đóng"));
+            continue;
+        };
+        let stem = format!("a{k}");
+        let both = match build_both(&res, art, &dir, &stem) {
+            Built::Ok(b) => b,
+            Built::Skip(why) => {
+                let root = why.strip_prefix(MAIN_UNLOWERED).unwrap_or(&why);
+                rows.push(format!("{proj:22} KHÔNG hạ được: {root}"));
+                continue;
+            }
+            Built::Bad(e) => {
+                bad.push(format!("{proj}: lỗi đường GLIR→LLVM: {e}"));
+                continue;
+            }
+        };
+        lowerable += 1;
+        for w in ["d", "g"] {
+            std::fs::copy(
+                dir.join(format!("{stem}.{w}.exe")),
+                dir.join(format!("{stem}.{w}.keep")),
+            )
+            .expect("giữ bản exe");
+        }
+        if !both.guard.is_empty() {
+            bad.push(format!(
+                "{proj}: Guard/chốt (d) từ chối IR GLIR→LLVM: {:?}",
+                both.guard
+            ));
+        }
+        let signed = gt_driver::runner::find_main(&art.obl.bodies)
+            .ok()
+            .and_then(|b| match b.return_ty() {
+                gt_types::Ty::Int(it) => Some(it.signed()),
+                gt_types::Ty::Bool => Some(false),
+                _ => None,
+            });
+        let mut equal = 0usize;
+        for c in *cases {
+            cases_total += 1;
+            let mut argv = vec!["prog"];
+            argv.extend_from_slice(c.args);
+            // `run_obs` xoá exe sau khi chạy (một lần mỗi exe): khôi phục từ bản giữ lại trước MỖI lượt
+            for w in ["d", "g"] {
+                std::fs::copy(
+                    dir.join(format!("{stem}.{w}.keep")),
+                    dir.join(format!("{stem}.{w}.exe")),
+                )
+                .expect("khôi phục exe");
+            }
+            let sbx = sandbox_with(&dir, &stem, &argv, c.stdin, c.files, &[]);
+            let d = run_obs(&dir, &stem, "d", &sbx);
+            let g = run_obs(&dir, &stem, "g", &sbx);
+            if let Err(e) = obs_eq(&d, &g) {
+                bad.push(format!(
+                    "{proj}/{}: trực tiếp {d:?} ≠ qua GLIR {g:?}: {e}",
+                    c.name
+                ));
+                continue;
+            }
+            match glir_obs(&both, signed, &sbx.fix) {
+                Some(i) if i.status.as_ref().is_err_and(|e| e.starts_with(UNMODELED)) => {
+                    unmodeled.push(format!("{proj}/{}: {:?}", c.name, i.status));
+                    continue;
+                }
+                Some(i) => {
+                    if let Err(e) = obs_eq(&i, &g) {
+                        bad.push(format!(
+                            "{proj}/{}: thông dịch GLIR {i:?} ≠ exe qua GLIR {g:?}: {e}",
+                            c.name
+                        ));
+                        continue;
+                    }
+                }
+                None => {
+                    bad.push(format!(
+                        "{proj}/{}: không chạy được thông dịch GLIR",
+                        c.name
+                    ));
+                    continue;
+                }
+            }
+            equal += 1;
+            cases_equal += 1;
+        }
+        if equal == cases.len() {
+            all_equal += 1;
+        }
+        rows.push(format!("{proj:22} hạ được; ca ≡ {equal}/{}", cases.len()));
+    }
+    println!("GLIR_APPS bảng dự án (10) × {{hạ được? lý do gốc đầu tiên; ca ≡}}:");
+    for r in &rows {
+        println!("  {r}");
+    }
+    println!(
+        "GLIR_APPS hạ được {lowerable}/{}; mọi ca ≡ {all_equal}/{}; ca ≡ {cases_equal}/{cases_total}; Unmodeled {}",
+        PROJECTS.len(),
+        PROJECTS.len(),
+        unmodeled.len()
+    );
+    assert!(
+        bad.is_empty(),
+        "{} lệch/lỗi (⇒ FB, không nới):\n{}",
+        bad.len(),
+        bad.join("\n")
+    );
+    assert!(unmodeled.is_empty(), "Unmodeled (ngưỡng 0): {unmodeled:?}");
+    assert!(
+        lowerable >= LOWERABLE_MIN,
+        "số dự án hạ được giảm/chưa đạt: {lowerable} < {LOWERABLE_MIN}"
+    );
+    assert!(
+        all_equal >= ALL_EQUAL_MIN,
+        "số dự án mọi ca ≡ giảm/chưa đạt: {all_equal} < {ALL_EQUAL_MIN}"
+    );
+}
