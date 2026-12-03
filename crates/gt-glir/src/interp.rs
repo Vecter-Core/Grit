@@ -414,6 +414,83 @@ struct IoState {
     log: IoLog,
     /// chỉ số đối số → vùng chỉ-đọc chứa nó (tạo MỘT lần mỗi chỉ số, như `cmdline()` tĩnh của runtime)
     arg_regions: BTreeMap<u64, usize>,
+    /// BẢNG tay cầm chung của `stdin_read`/`fs_read`/`fs_open`/`env_var` (đẩy theo thứ tự gọi): tay cầm → vùng chỉ-đọc chứa nội dung (tạo lúc đẩy)
+    files: Vec<usize>,
+    /// tên biến môi trường → tay cầm đã trao (`env_var` lặp cùng tên cùng giá trị ⇒ cùng tay cầm, V3-39)
+    env_handles: BTreeMap<Vec<u8>, usize>,
+    /// `stdin_read` đã đẩy stdin của bộ cố định (các lần sau đẩy tệp rỗng)
+    stdin_taken: bool,
+}
+
+/// Kết quả phân giải một đường dẫn trong hộp cát của mô hình (ADR-P2-13 §3.2).
+enum Resolved {
+    File(Vec<u8>),
+    NotFound,
+    Dir,
+    /// ngoài mô hình (không đoán hành vi HĐH)
+    Unmodeled(&'static str),
+}
+
+/// Phân giải `path` trong hộp cát `io.root` (+ tệp đã ghi `written`): tương đối ⇒ `root/path` (riêng "." = `root`); thành phần rỗng/`.`/`..` ⇒ `Unmodeled`;
+/// `root` hoặc tiền tố thư mục của một tệp ⇒ thư mục; khớp tệp ⇒ tệp; dưới `root` mà không khớp ⇒ không có; thành phần là TỆP (ENOTDIR) hoặc ngoài `root` ⇒ `Unmodeled`.
+fn resolve_path(io: &IoFixture, written: &BTreeMap<Vec<u8>, Vec<u8>>, path: &[u8]) -> Resolved {
+    if path.is_empty() {
+        return Resolved::Unmodeled("đường dẫn rỗng");
+    }
+    if path.contains(&0) {
+        return Resolved::Unmodeled("đường dẫn có NUL");
+    }
+    let abs: Vec<u8> = if path == b"." {
+        io.root.clone()
+    } else if path[0] == b'/' {
+        path.to_vec()
+    } else {
+        let mut v = io.root.clone();
+        v.push(b'/');
+        v.extend_from_slice(path);
+        v
+    };
+    let comps: Vec<&[u8]> = abs[1..].split(|c| *c == b'/').collect();
+    if comps
+        .iter()
+        .any(|c| c.is_empty() || *c == b"." || *c == b"..")
+    {
+        return Resolved::Unmodeled("thành phần đường dẫn rỗng/`.`/`..`");
+    }
+    let mut full = Vec::new();
+    for c in &comps {
+        full.push(b'/');
+        full.extend_from_slice(c);
+    }
+    let file_of = |p: &[u8]| written.get(p).or_else(|| io.files.get(p));
+    if full == io.root {
+        return Resolved::Dir;
+    }
+    if let Some(c) = file_of(&full) {
+        return Resolved::File(c.clone());
+    }
+    let mut dir_prefix = full.clone();
+    dir_prefix.push(b'/');
+    let is_dir = io
+        .files
+        .keys()
+        .chain(written.keys())
+        .any(|k| k.starts_with(&dir_prefix));
+    if is_dir {
+        return Resolved::Dir;
+    }
+    let mut under = io.root.clone();
+    under.push(b'/');
+    if !full.starts_with(&under) {
+        return Resolved::Unmodeled("đường dẫn ngoài hộp cát");
+    }
+    // một tiền tố thực sự là TỆP ⇒ ENOTDIR của HĐH (mã lỗi riêng) — không đoán
+    for (i, _) in full.iter().enumerate().skip(under.len()) {
+        if full[i] == b'/' && file_of(&full[..i]).is_some() {
+            return Resolved::Unmodeled("thành phần của đường dẫn là tệp");
+        }
+    }
+    Resolved::NotFound
 }
 
 /// Như `run_module_refs`, thêm [`Stats`].
@@ -669,6 +746,11 @@ pub fn runtime_model_sig(name: &str) -> Option<(Vec<Ty>, Ty)> {
         "gritrt_arg_count" => (Vec::new(), Ty::I64),
         "gritrt_arg_ptr" => (vec![Ty::I64], Ty::Ptr),
         "gritrt_arg_len" => (vec![Ty::I64], Ty::I64),
+        // đợt W2 (vào): stdin, tệp chỉ-đọc, biến môi trường; một BẢNG tay cầm chung (như `files()` của runtime)
+        "gritrt_stdin_read" => (Vec::new(), Ty::I32),
+        "gritrt_fs_read" | "gritrt_fs_open" | "gritrt_env_var" => (vec![Ty::Ptr, Ty::I64], Ty::I32),
+        "gritrt_file_len" => (vec![Ty::I32], Ty::I64),
+        "gritrt_file_ptr" => (vec![Ty::I32], Ty::Ptr),
         _ => return None,
     })
 }
@@ -727,6 +809,12 @@ fn io_call(
             | "gritrt_arg_count"
             | "gritrt_arg_ptr"
             | "gritrt_arg_len"
+            | "gritrt_stdin_read"
+            | "gritrt_fs_read"
+            | "gritrt_fs_open"
+            | "gritrt_file_len"
+            | "gritrt_file_ptr"
+            | "gritrt_env_var"
     ) {
         return None;
     }
@@ -784,8 +872,96 @@ fn io_call(
             };
             Ok(Some(Val::Ptr(region, 0)))
         }
+        // `gritrt_stdin_read()`: lần 1 đẩy stdin của bộ cố định vào BẢNG tệp, các lần sau đẩy tệp rỗng (EOF); trả tay cầm
+        ("gritrt_stdin_read", []) => {
+            let first = !std::mem::replace(&mut glob.iost.borrow_mut().stdin_taken, true);
+            let content: &[u8] = if first { &io.stdin } else { &[] };
+            Ok(Some(Val::Int(push_file(mem, glob, content) as u128)))
+        }
+        // `gritrt_fs_read(p, n)`/`gritrt_fs_open(p, n)`: đẩy nội dung tệp vào bảng, trả tay cầm. `fs_read` abort `io_error` khi đường dẫn không UTF-8/không có/thư mục;
+        // `fs_open` trả −3 (không UTF-8), −1 (không có), −4 (thư mục — `read_file_checked` từ chối không-phải-tệp-thường ⇒ `Other`). Ngoài mô hình ⇒ `Unmodeled`.
+        ("gritrt_fs_read" | "gritrt_fs_open", [Val::Ptr(a, off), Val::Int(n)]) => {
+            let bytes = region_bytes(mem, glob, *a, *off, *n).map_err(|e| ub(&e))?;
+            let reading = name == "gritrt_fs_read";
+            let fail = |code: i32| {
+                if reading {
+                    Err(Outcome::Abort("io_error".into()))
+                } else {
+                    Ok(Some(Val::Int(u128::from(code as u32))))
+                }
+            };
+            if std::str::from_utf8(&bytes).is_err() {
+                return fail(-3);
+            }
+            let found = {
+                let st = glob.iost.borrow();
+                resolve_path(io, &st.log.written, &bytes)
+            };
+            match found {
+                Resolved::File(c) => Ok(Some(Val::Int(push_file(mem, glob, &c) as u128))),
+                Resolved::NotFound => fail(-1),
+                Resolved::Dir => fail(-4),
+                Resolved::Unmodeled(why) => Err(Outcome::Unmodeled(format!("@{name}: {why}"))),
+            }
+        }
+        // `gritrt_file_len(h)`/`gritrt_file_ptr(h)`: tay cầm hợp lệ ⇒ độ dài / vùng chỉ-đọc của nội dung (MỘT vùng mỗi tay cầm); tay cầm lạ ⇒ abort `io_error`
+        ("gritrt_file_len" | "gritrt_file_ptr", [Val::Int(h)]) => {
+            let region = usize::try_from(*h)
+                .ok()
+                .and_then(|k| glob.iost.borrow().files.get(k).copied());
+            let Some(region) = region else {
+                return Err(Outcome::Abort("io_error".into()));
+            };
+            if name == "gritrt_file_len" {
+                Ok(Some(Val::Int(mem[region].len() as u128)))
+            } else {
+                Ok(Some(Val::Ptr(region, 0)))
+            }
+        }
+        // `gritrt_env_var(p, n)`: tên không UTF-8/rỗng/có `=`/NUL hoặc không có trong bộ cố định ⇒ −1; có ⇒ tay cầm trong CÙNG bảng (giá trị chuyển lossy như
+        // `to_string_lossy`), nhớ theo tên: gọi lặp cùng tên cùng giá trị ⇒ cùng tay cầm
+        ("gritrt_env_var", [Val::Ptr(a, off), Val::Int(n)]) => {
+            let absent = Ok(Some(Val::Int(u128::from(-1i32 as u32))));
+            let bytes = region_bytes(mem, glob, *a, *off, *n).map_err(|e| ub(&e))?;
+            if std::str::from_utf8(&bytes).is_err()
+                || bytes.is_empty()
+                || bytes.contains(&b'=')
+                || bytes.contains(&0)
+            {
+                return absent;
+            }
+            let Some((_, value)) = io.env.iter().rev().find(|(k, _)| *k == bytes) else {
+                return absent;
+            };
+            let s = String::from_utf8_lossy(value).into_owned().into_bytes();
+            let cached = glob.iost.borrow().env_handles.get(&bytes).copied();
+            if let Some(h) = cached {
+                let region = glob.iost.borrow().files[h];
+                if mem[region]
+                    .iter()
+                    .map(|b| match b {
+                        Byte::B(x) => Some(*x),
+                        _ => None,
+                    })
+                    .eq(s.iter().map(|x| Some(*x)))
+                {
+                    return Ok(Some(Val::Int(h as u128)));
+                }
+            }
+            let h = push_file(mem, glob, &s);
+            glob.iost.borrow_mut().env_handles.insert(bytes, h);
+            Ok(Some(Val::Int(h as u128)))
+        }
         _ => Err(ub("đối số sai dạng")),
     })())
+}
+
+/// Đẩy `content` vào BẢNG tay cầm (một vùng chỉ-đọc, tạo lúc đẩy; tệp rỗng ⇒ vùng 0 byte, con trỏ vẫn hợp lệ) và trả tay cầm mới.
+fn push_file(mem: &mut Vec<Vec<Byte>>, glob: &Glob<'_>, content: &[u8]) -> usize {
+    let region = new_ro_region(mem, glob, content);
+    let mut st = glob.iost.borrow_mut();
+    st.files.push(region);
+    st.files.len() - 1
 }
 
 /// Mô hình tham chiếu của một hàm runtime (bộ nhớ Arena KHÔNG giới hạn, như thông dịch MIR; hết bộ nhớ thật ⇒ abort chỉ kiểm trên exe):

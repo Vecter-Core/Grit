@@ -144,7 +144,7 @@ fn every_lowered_body_passes_the_glir_verifier_and_coverage_is_measured() {
     // lời gọi PHÂN KỲ (`Call { target: None }`: hàm có thân và `core::abort`; V3-14c / 10a) — 2026-12-03: 3742/21834 → 3747/21839 (dòng "Call không trở về" 5 → 0); ngưỡng nâng 3730/21815
     // I/O đợt W1 (ADR-P2-13 S4: `Cap<Out>`/`Cap<ErrOut>` ra, `Cap<Env>::arg/arg_count`; 4 mẫu `glir_io_*`) — 2026-12-03: 3770/4028 thân, 21864/21929 instance; ngưỡng nâng 3760/21850
     assert!(
-        lowered >= 3760 && inst_ok >= 21850,
+        lowered >= 3790 && inst_ok >= 21880,
         "độ phủ GLIR giảm: thân {lowered}/{total}, instance {inst_ok}/{inst_total}"
     );
 }
@@ -516,6 +516,65 @@ static STATIC_TRANSITIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::At
 /// abort; thông dịch MIR không có `■` ⇒ không so được — module bị loại tường minh và đếm.
 static STATIC_INIT_ABORT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+/// ADR-P2-13 §3.4: thông dịch MIR KHÔNG có I/O (`Bug` "không có thân MIR cho $prelude::Cap<…>/File::…/Host::fs/root_*"), nên oracle không có tham chiếu cho thân
+/// GỌI (kể cả bắc cầu) hàm I/O. Các thân đó bị LOẠI TƯỜNG MINH và ĐẾM theo từng instance; khẳng định (độc lập với thông điệp `Bug`, qua đồ thị gọi GLIR):
+/// instance GLIR chạm một hàm runtime I/O ⇔ instance bị loại. Mọi `Bug` khác vẫn bỏ qua như trước (không đếm vào khớp).
+static IO_INSTANCES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static IO_EXCLUDED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn is_io_bug(m: &str) -> bool {
+    m.strip_prefix("không có thân MIR cho $prelude::")
+        .is_some_and(|k| {
+            k.starts_with("Cap<")
+                || k.starts_with("File::")
+                || k == "Host::fs"
+                || matches!(
+                    k,
+                    "root_fs" | "root_env" | "root_clock" | "root_out" | "root_in" | "root_err"
+                )
+        })
+}
+
+/// hàm GLIR `name` (bắc cầu qua lời gọi trực tiếp) chạm hàm runtime I/O của `RUNTIME_DECLS`?
+fn glir_reaches_io(m: &gt_glir::Module, name: &str) -> bool {
+    const IO: [&str; 13] = [
+        "gritrt_write_str",
+        "gritrt_ewrite_str",
+        "gritrt_write_u64",
+        "gritrt_ewrite_u64",
+        "gritrt_arg_count",
+        "gritrt_arg_ptr",
+        "gritrt_arg_len",
+        "gritrt_stdin_read",
+        "gritrt_fs_read",
+        "gritrt_fs_open",
+        "gritrt_file_len",
+        "gritrt_file_ptr",
+        "gritrt_env_var",
+    ];
+    let mut seen = std::collections::BTreeSet::new();
+    let mut todo = vec![name.to_string()];
+    while let Some(n) = todo.pop() {
+        if !seen.insert(n.clone()) {
+            continue;
+        }
+        let Some(f) = m.funcs.iter().find(|f| f.name == n) else {
+            continue;
+        };
+        for b in &f.blocks {
+            for i in &b.insts {
+                if let gt_glir::Inst::Call { callee, .. } = i {
+                    if IO.contains(&callee.as_str()) {
+                        return true;
+                    }
+                    todo.push(callee.clone());
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Thân `b` có `Const::Item` trỏ tới một thân `■` (đếm trên MIR, độc lập với bước hạ).
 fn touches_static(mir: &gt_mir::MirOutput, b: &gt_mir::Body) -> bool {
     let text = format!("{:?}", b.blocks);
@@ -611,6 +670,7 @@ fn diff_src(
         bodies += 1;
         // không tham số ⇒ tất định: một lượt là đủ
         let iters = if ptys.is_empty() { 1 } else { iters };
+        let mut io_bug = false;
         for _ in 0..iters {
             let mut mi = Interp::new(&mir, 200_000).with_types(&art.types);
             let mut margs: Vec<V> = Vec::new();
@@ -694,6 +754,10 @@ fn diff_src(
                 MO::Abort(k) => Err(k),
                 MO::Bug(msg) if msg.contains("hằng ngoài phạm vi thông dịch") => {
                     STATIC_TRANSITIVE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    continue;
+                }
+                MO::Bug(msg) if is_io_bug(&msg) => {
+                    io_bug = true;
                     continue;
                 }
                 _ => continue,
@@ -784,6 +848,19 @@ fn diff_src(
                 }
             }
         }
+        let reaches = glir_reaches_io(module, gname);
+        assert!(
+            !io_bug || reaches,
+            "{} {:?}: MIR báo thiếu thân I/O nhưng GLIR không chạm hàm runtime I/O nào",
+            b.key,
+            inst.args
+        );
+        if reaches {
+            IO_INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if io_bug {
+                IO_EXCLUDED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
     }
     (bodies, runs, aborts, generic)
 }
@@ -825,6 +902,17 @@ fn glir_interpreter_agrees_with_the_mir_interpreter_on_boundary_inputs() {
         STATIC_EXCLUDED.load(std::sync::atomic::Ordering::Relaxed) >= 4
             && STATIC_INIT_ABORT.load(std::sync::atomic::Ordering::Relaxed) >= 1,
         "oracle không thấy thân dùng static / module khởi tạo abort: các mẫu glir_static_* bị bỏ?"
+    );
+    let (io_inst, io_excl) = (
+        IO_INSTANCES.load(std::sync::atomic::Ordering::Relaxed),
+        IO_EXCLUDED.load(std::sync::atomic::Ordering::Relaxed),
+    );
+    eprintln!(
+        "GLIR_DIFF I/O: instance GLIR chạm hàm runtime I/O={io_inst} ; bị loại vì không có tham chiếu MIR={io_excl}"
+    );
+    assert!(
+        io_inst >= 1 && io_excl == io_inst,
+        "§3.4: số instance có lời gọi I/O ({io_inst}) ≠ số bị loại vì MIR không có I/O ({io_excl}): một thân I/O đã được so (hoặc loại) sai lớp"
     );
     assert!(
         bodies >= 5 && runs >= 300 && aborts >= 5 && generic >= 20,

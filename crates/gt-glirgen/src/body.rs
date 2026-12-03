@@ -268,6 +268,11 @@ pub fn runtime_decl(name: &str) -> Option<gt_glir::Decl> {
         "gritrt_arg_count" => (Vec::new(), G::I64),
         "gritrt_arg_ptr" => (vec![G::I64], G::Ptr),
         "gritrt_arg_len" => (vec![G::I64], G::I64),
+        // §3.1 đợt W2 (vào): stdin, tệp chỉ-đọc, biến môi trường — chữ ký ĐÚNG như `Intr::StdinReadAll/FsRead/FsOpen/FileLen/FileBytes/EnvVar` của codegen
+        "gritrt_stdin_read" => (Vec::new(), G::I32),
+        "gritrt_fs_read" | "gritrt_fs_open" | "gritrt_env_var" => (vec![G::Ptr, G::I64], G::I32),
+        "gritrt_file_len" => (vec![G::I32], G::I64),
+        "gritrt_file_ptr" => (vec![G::I32], G::Ptr),
         _ => return None,
     };
     Some(gt_glir::Decl {
@@ -1069,7 +1074,14 @@ impl Lw<'_> {
             | "$prelude::Cap<ErrOut>::write_str"
             | "$prelude::Cap<ErrOut>::write_u64"
             | "$prelude::Cap<Env>::arg"
-            | "$prelude::Cap<Env>::arg_count" => self.io_op(key, generics, args, dest)?,
+            | "$prelude::Cap<Env>::arg_count"
+            | "$prelude::Cap<Env>::var"
+            | "$prelude::Cap<Fs>::read"
+            | "$prelude::Cap<Fs>::open"
+            | "$prelude::Cap<In>::read_all"
+            | "$prelude::File::len"
+            | "$prelude::File::bytes"
+            | "$prelude::Host::fs" => self.io_op(key, generics, args, dest)?,
             k if k.starts_with("$prelude::Cell<") => {
                 let m = k.rsplit("::").next().unwrap_or_default();
                 let mut vs = Vec::new();
@@ -1241,9 +1253,40 @@ impl Lw<'_> {
         for a in args {
             vs.push(self.operand(a)?);
         }
+        // `Host::fs()` không có người nhận: tạo `Cap<Fs>` ZERO như `root_*`
+        if key == "$prelude::Host::fs" {
+            if !vs.is_empty() {
+                return un("Host::fs: sai số đối số");
+            }
+            let (ptr, dty) = self.place(dest)?;
+            if !is_cap(self.db, &dty) {
+                return un("Host::fs: đích không phải Cap");
+            }
+            let g = gty(self.db, &dty)?;
+            return self.store_zero(ptr, &g);
+        }
         let Some((rcv, rest)) = vs.split_first() else {
             return un("Cap I/O: thiếu người nhận");
         };
+        // `File::len/bytes(&File)`: tay cầm `i32` nằm ở con trỏ người nhận (như `Intr::FileLen/FileBytes`: nạp i32 rồi `file_len`, thêm `file_ptr`)
+        if matches!(key, "$prelude::File::len" | "$prelude::File::bytes") {
+            if !rest.is_empty()
+                || !matches!(&rcv.1, Ty::Ref(_, i) if matches!(&**i, Ty::Adt(d, a) if a.is_empty() && plain_struct(self.db, d)))
+            {
+                return un("File: người nhận không phải &File");
+            }
+            let h = self.load_val(G::I32, rcv.0.clone());
+            let Some(l) = self.io_call("gritrt_file_len", G::I64, vec![h.clone()]) else {
+                return un("File::len: không có kết quả");
+            };
+            if key.ends_with("::len") {
+                return self.store(dest, l, &Ty::Int(IntTy::Usize));
+            }
+            let Some(p) = self.io_call("gritrt_file_ptr", G::Ptr, vec![h]) else {
+                return un("File::bytes: không có kết quả");
+            };
+            return self.store_fat(dest, p, l);
+        }
         if !matches!(&rcv.1, Ty::Ref(_, i) if is_cap(self.db, i)) {
             return un("Cap I/O: người nhận không phải &Cap");
         }
@@ -1293,8 +1336,182 @@ impl Lw<'_> {
                 };
                 self.store_fat(dest, p, n)?;
             }
+            ("$prelude::Cap<Fs>::read", [(s, t)]) if *t == strr => {
+                let (p, n) = self.split_fat(s.clone());
+                let Some(h) = self.io_call("gritrt_fs_read", G::I32, vec![p, n]) else {
+                    return un("Fs::read: không có kết quả");
+                };
+                let (ptr, dty) = self.place(dest)?;
+                if !matches!(&dty, Ty::Adt(d, a) if a.is_empty() && plain_struct(self.db, d)) {
+                    return un("Fs::read: đích không phải File");
+                }
+                let g = gty(self.db, &dty)?;
+                let f0 = self.vec_field(&g, &ptr, 0);
+                self.push(Inst::Store {
+                    ty: G::I32,
+                    val: h,
+                    ptr: f0,
+                });
+            }
+            ("$prelude::Cap<Fs>::open", [(s, t)]) if *t == strr => {
+                let (p, n) = self.split_fat(s.clone());
+                let Some(h) = self.io_call("gritrt_fs_open", G::I32, vec![p, n]) else {
+                    return un("Fs::open: không có kết quả");
+                };
+                self.io_result(dest, h)?;
+            }
+            ("$prelude::Cap<In>::read_all", []) => {
+                let Some(h) = self.io_call("gritrt_stdin_read", G::I32, Vec::new()) else {
+                    return un("In::read_all: không có kết quả");
+                };
+                self.io_result(dest, h)?;
+            }
+            ("$prelude::Cap<Env>::var", [(s, t)]) if *t == strr => {
+                let (p, n) = self.split_fat(s.clone());
+                let Some(h) = self.io_call("gritrt_env_var", G::I32, vec![p, n]) else {
+                    return un("Env::var: không có kết quả");
+                };
+                self.env_var_option(dest, h)?;
+            }
             _ => return un(format!("{key}: đối số lạ")),
         }
+        Ok(())
+    }
+
+    /// lời gọi hàm runtime; trả `Some(giá trị)` nếu `ret` không phải `void`
+    fn io_call(&mut self, callee: &str, ret: G, a: Vec<Opd>) -> Option<Opd> {
+        let d = (ret != G::Void).then(|| self.t());
+        self.push(Inst::Call {
+            d: d.clone(),
+            ret,
+            callee: callee.to_string(),
+            args: a,
+        });
+        d.map(Opd::Val)
+    }
+
+    /// `Result<File, IoError>` từ mã trả về `h` (như `io_result` của codegen, `file_payload = true`): `h ≥ 0` ⇒ `Ok(File{h})`; `h < 0` ⇒ `Err(IoError)` với
+    /// biến thể thứ `−(h+1)` (NotFound, Denied, Invalid, Other). Thẻ ở trường 0 (i64), tải trọng ở trường 1 — như `f64::to_i64`.
+    fn io_result(&mut self, dest: &Place, h: Opd) -> R<()> {
+        let (ptr, dty) = self.place(dest)?;
+        let Ty::Adt(def, targs) = &dty else {
+            return un("hàm I/O không trả Result");
+        };
+        let ge = gty(self.db, &dty)?;
+        let variant = |me: &Self, v: usize| -> R<(G, Vec<Ty>)> {
+            let fs = crate::variant_fields(me.db, *def, targs, v).map_err(Unsupported)?;
+            let g = G::Struct(fs.iter().map(|t| gty(me.db, t)).collect::<R<Vec<_>>>()?);
+            Ok((g, fs))
+        };
+        let ((okg, okf), (errg, errf)) = (variant(self, 0)?, variant(self, 1)?);
+        let (Some(file_ty), Some(ioe_ty)) = (okf.first(), errf.first()) else {
+            return un("Result<File, IoError>: biến thể thiếu trường");
+        };
+        let (fileg, ioeg) = (gty(self.db, file_ty)?, gty(self.db, ioe_ty)?);
+        let ok = self.cmp(CmpPred::Sge, &G::I32, h.clone(), Opd::Int(G::I32, 0));
+        self.extra += 1;
+        let k = self.extra;
+        let (yes, no, end) = (
+            format!("rt{k}.iok"),
+            format!("rt{k}.ierr"),
+            format!("rt{k}.iend"),
+        );
+        self.finish(Term::CondBr(ok, yes.clone(), no.clone()), Some(yes));
+        let tag = self.vec_field(&ge, &ptr, 0);
+        self.push(Inst::Store {
+            ty: G::I64,
+            val: Opd::Int(G::I64, 0),
+            ptr: tag,
+        });
+        let pay = self.vec_field(&ge, &ptr, 1);
+        let vp = self.vec_field(&okg, &pay, 0);
+        let fp = self.vec_field(&fileg, &vp, 0);
+        self.push(Inst::Store {
+            ty: G::I32,
+            val: h.clone(),
+            ptr: fp,
+        });
+        self.finish(Term::Br(end.clone()), Some(no));
+        let tag = self.vec_field(&ge, &ptr, 0);
+        self.push(Inst::Store {
+            ty: G::I64,
+            val: Opd::Int(G::I64, 1),
+            ptr: tag,
+        });
+        let pay = self.vec_field(&ge, &ptr, 1);
+        let ep = self.vec_field(&errg, &pay, 0);
+        let etag = self.vec_field(&ioeg, &ep, 0);
+        let neg = self.bin(GB::Sub, &G::I32, Opd::Int(G::I32, 0), h);
+        let kk = self.bin(GB::Sub, &G::I32, neg, Opd::Int(G::I32, 1));
+        let k64 = self.cast(CastOp::ZExt, &G::I32, kk, &G::I64);
+        self.push(Inst::Store {
+            ty: G::I64,
+            val: k64,
+            ptr: etag,
+        });
+        self.finish(Term::Br(end.clone()), Some(end));
+        Ok(())
+    }
+
+    /// `Option<&str>` từ tay cầm `h` của `gritrt_env_var` (như `env_var_option` của codegen): `h ≥ 0` ⇒ `Some(file_ptr(h), file_len(h))` (độ dài gọi TRƯỚC con trỏ), ngược lại `None`.
+    fn env_var_option(&mut self, dest: &Place, h: Opd) -> R<()> {
+        let (ptr, dty) = self.place(dest)?;
+        let Ty::Adt(def, targs) = &dty else {
+            return un("Env::var không trả Option");
+        };
+        let ge = gty(self.db, &dty)?;
+        let somef = crate::variant_fields(self.db, *def, targs, 1).map_err(Unsupported)?;
+        let [view_ty] = somef.as_slice() else {
+            return un("Option::Some phải chứa đúng một trường");
+        };
+        if !matches!(view_ty, Ty::Ref(_, i) if matches!(**i, Ty::Str)) {
+            return un("Env::var: Some không chứa &str");
+        }
+        let somg = G::Struct(vec![gty(self.db, view_ty)?]);
+        let fat = G::Struct(vec![G::Ptr, G::I64]);
+        let ok = self.cmp(CmpPred::Sge, &G::I32, h.clone(), Opd::Int(G::I32, 0));
+        self.extra += 1;
+        let k = self.extra;
+        let (yes, no, end) = (
+            format!("rt{k}.esome"),
+            format!("rt{k}.enone"),
+            format!("rt{k}.eend"),
+        );
+        self.finish(Term::CondBr(ok, yes.clone(), no.clone()), Some(yes));
+        let (Some(l), Some(p)) = (
+            self.io_call("gritrt_file_len", G::I64, vec![h.clone()]),
+            self.io_call("gritrt_file_ptr", G::Ptr, vec![h]),
+        ) else {
+            return un("Env::var: không có kết quả");
+        };
+        let tag = self.vec_field(&ge, &ptr, 0);
+        self.push(Inst::Store {
+            ty: G::I64,
+            val: Opd::Int(G::I64, 1),
+            ptr: tag,
+        });
+        let pay = self.vec_field(&ge, &ptr, 1);
+        let vp = self.vec_field(&somg, &pay, 0);
+        let f0 = self.vec_field(&fat, &vp, 0);
+        self.push(Inst::Store {
+            ty: G::Ptr,
+            val: p,
+            ptr: f0,
+        });
+        let f1 = self.vec_field(&fat, &vp, 1);
+        self.push(Inst::Store {
+            ty: G::I64,
+            val: l,
+            ptr: f1,
+        });
+        self.finish(Term::Br(end.clone()), Some(no));
+        let tag = self.vec_field(&ge, &ptr, 0);
+        self.push(Inst::Store {
+            ty: G::I64,
+            val: Opd::Int(G::I64, 0),
+            ptr: tag,
+        });
+        self.finish(Term::Br(end.clone()), Some(end));
         Ok(())
     }
 
