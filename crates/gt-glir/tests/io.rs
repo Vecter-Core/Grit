@@ -260,3 +260,92 @@ entry:
     let (o, _, _) = run_module_io(&module(src), "main", &[], 1000, &io);
     assert_eq!(o, Outcome::Value(Some(4)));
 }
+
+// ---- đợt W3 (ghi tệp trong hộp cát; ADR-P2-13 S7) ----
+
+const WF: &str = include_str!("../../../tests/glir/pass/io_write_file.glir");
+
+fn fixture3() -> IoFixture {
+    IoFixture {
+        files: [
+            (b"/sbx/root/co.txt".to_vec(), b"abc\n".to_vec()),
+            (b"/sbx/root/d/in.txt".to_vec(), b"z".to_vec()),
+        ]
+        .into_iter()
+        .collect(),
+        ..fixture2(b"")
+    }
+}
+
+fn run_w(f: &str) -> (Outcome, gt_glir::interp::IoLog) {
+    let (o, _, log) = run_module_io(&module(WF), f, &[], 10_000, &fixture3());
+    (o, log)
+}
+
+fn written(log: &gt_glir::interp::IoLog, p: &str) -> Option<Vec<u8>> {
+    log.written.get(p.as_bytes()).cloned()
+}
+
+#[test]
+fn fs_write_replaces_the_file_and_a_later_read_sees_the_new_content() {
+    // mã trả 0 + độ dài đọc lại 2
+    let (o, log) = run_w("write_read");
+    assert_eq!(o, Outcome::Value(Some(2)));
+    assert_eq!(written(&log, "/sbx/root/out.txt"), Some(b"hi".to_vec()));
+    // ghi hai lần: lần sau thay thế (không nối) ⇒ độ dài 1
+    let (o, log) = run_w("overwrite");
+    assert_eq!(o, Outcome::Value(Some(1)));
+    assert_eq!(written(&log, "/sbx/root/out.txt"), Some(b"x".to_vec()));
+    // ghi đè tệp của bộ cố định
+    let (o, log) = run_w("over_existing");
+    assert_eq!(o, Outcome::Value(Some(1)));
+    assert_eq!(written(&log, "/sbx/root/co.txt"), Some(b"x".to_vec()));
+}
+
+#[test]
+fn fs_write_of_zero_bytes_creates_an_empty_file_and_never_reads_the_null_pointer() {
+    let (o, log) = run_w("empty");
+    assert_eq!(o, Outcome::Value(Some(0)));
+    assert_eq!(written(&log, "/sbx/root/out.txt"), Some(Vec::new()));
+}
+
+#[test]
+fn fs_write_error_codes_follow_the_runtime() {
+    // thư mục ngầm định của bộ cố định có sẵn ⇒ ghi được
+    let (o, log) = run_w("in_dir");
+    assert_eq!(o, Outcome::Value(Some(0)));
+    assert_eq!(written(&log, "/sbx/root/d/new.txt"), Some(b"hi".to_vec()));
+    // thư mục cha không có ⇒ −1 (NotFound), không ghi gì
+    let (o, log) = run_w("no_parent");
+    assert_eq!(o, neg(-1));
+    assert!(log.written.is_empty(), "{:?}", log.written);
+    // đích là thư mục (`root` hoặc thư mục ngầm định) ⇒ −4 (Other)
+    for f in ["to_dir", "to_implicit_dir"] {
+        let (o, log) = run_w(f);
+        assert_eq!(o, neg(-4), "{f}");
+        assert!(log.written.is_empty(), "{f}: {:?}", log.written);
+    }
+    // đường dẫn không UTF-8 ⇒ −3
+    let (o, log) = run_w("bad_utf8");
+    assert_eq!(o, neg(-3));
+    assert!(log.written.is_empty());
+}
+
+#[test]
+fn fs_write_outside_the_sandbox_is_unmodeled_and_writes_nothing() {
+    for f in ["outside", "dotdot", "under_file"] {
+        let (o, log) = run_w(f);
+        assert!(matches!(o, Outcome::Unmodeled(_)), "{f}: {o:?}");
+        assert!(log.written.is_empty(), "{f}: {:?}", log.written);
+    }
+    // không có bộ cố định ⇒ cũng Unmodeled
+    let o = run_module(&module(WF), "write_read", &[], 10_000);
+    assert!(matches!(o, Outcome::Unmodeled(_)), "{o:?}");
+}
+
+#[test]
+fn fs_write_of_bytes_never_written_is_ub() {
+    let (o, log) = run_w("uninit_data");
+    assert!(matches!(o, Outcome::Ub(_)), "{o:?}");
+    assert!(log.written.is_empty());
+}

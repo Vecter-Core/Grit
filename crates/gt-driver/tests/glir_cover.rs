@@ -1656,6 +1656,42 @@ fn w2_input_functions_lower_through_glir_s5() {
     }
 }
 
+/// ADR-P2-13 S7 (đợt W3, ghi tệp): `Cap<Fs>::write` PHẢI hạ được và lời gọi `@gritrt_fs_write(` PHẢI còn trong GLIR (không bị bỏ im lặng).
+#[test]
+fn w3_fs_write_lowers_through_glir_s7() {
+    let src = "\
+ƒ wr(fs: &Cap<Fs>, p: &str, d: &[u8]) → u32 ! {io} {
+  ⌥ fs.write(p, d) { Ok(_) ↦ 0u32, Err(IoError::NotFound) ↦ 1u32, Err(IoError::Denied) ↦ 2u32, Err(IoError::Invalid) ↦ 3u32, Err(IoError::Other) ↦ 4u32 }
+}
+ƒ main() → u32 ! {io} { fs ≔ root_fs(); wr(&fs, \"x\", \"y\".as_bytes()) }
+";
+    let res = check(
+        &[SourceInput {
+            name: "main.gt".to_string(),
+            text: src.to_string(),
+        }],
+        &Options::default(),
+    )
+    .expect("check");
+    let art = res.open_gate().expect("cổng");
+    let mir = glir_input_mir(art);
+    let lo = gt_glirgen::lower_module(&art.types, &mir);
+    let keys: Vec<String> = lo
+        .funcs
+        .values()
+        .filter_map(|i| mir.bodies.iter().find(|b| b.node == i.node))
+        .map(|b| b.key.clone())
+        .collect();
+    for k in ["main::wr", "main::main"] {
+        assert!(keys.iter().any(|x| x == k), "{k} phải hạ được: {keys:?}");
+    }
+    let text = gt_glir::print(&lo.module);
+    assert!(
+        text.contains("@gritrt_fs_write("),
+        "lời gọi @gritrt_fs_write bị bỏ khỏi GLIR:\n{text}"
+    );
+}
+
 /// Chương trình SINH dùng `Secret<T>` (ADR-P2-03; hạ như codegen: `Secret::new/declassify` tại chỗ, `Wipe` sau move ⇒ `gritrt_secret_wipe` khi kiểu sau
 /// khi thế chứa Secret, `_0` chứa Secret bị xoá sau khi nạp ở `Return`, drop glue `Wipe` (glue của `v` rồi xoá cả Secret), `Owned::into_inner` của
 /// `Owned<Secret<T>>` xoá khối heap trước khi trả): Secret qua hàm, trong enum/tuple/mảng/`Option`/`Owned`, trên một nhánh (cờ drop), trong vòng lặp.

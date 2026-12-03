@@ -5,7 +5,9 @@ mod support;
 use gt_driver::{Options, check};
 use gt_resolve::SourceInput;
 use std::collections::BTreeMap;
-use support::{Built, Obs, Sandbox, build_both, default_sandbox, glir_obs, obs_eq, run_obs};
+use support::{
+    Built, Obs, Sandbox, UNMODELED, build_both, default_sandbox, glir_obs, obs_eq, run_obs,
+};
 
 /// quan sát kỳ vọng của một mẫu trong hộp cát mặc định
 #[derive(Clone)]
@@ -19,6 +21,10 @@ struct Want {
 }
 
 fn exe_obs(w: &Want, exe_stderr_extra: &[u8]) -> Obs {
+    exe_obs_files(w, exe_stderr_extra, BTreeMap::new())
+}
+
+fn exe_obs_files(w: &Want, exe_stderr_extra: &[u8], files: BTreeMap<String, Vec<u8>>) -> Obs {
     let mut stderr = w.stderr.to_vec();
     if let Some(k) = w.abort {
         stderr.extend_from_slice(exe_stderr_extra);
@@ -29,16 +35,16 @@ fn exe_obs(w: &Want, exe_stderr_extra: &[u8]) -> Obs {
         stdout: w.stdout.to_vec(),
         stderr,
         value: w.value.map(str::to_string),
-        files: BTreeMap::new(),
+        files,
         abort: None,
     }
 }
 
-fn model_obs(w: &Want) -> Obs {
+fn model_obs(w: &Want, files: BTreeMap<String, Vec<u8>>) -> Obs {
     Obs {
         abort: w.abort.map(str::to_string),
         stderr: w.stderr.to_vec(),
-        ..exe_obs(w, b"")
+        ..exe_obs_files(w, b"", files)
     }
 }
 
@@ -51,6 +57,17 @@ fn pin(name: &str, w: &Want, extra: &[u8], mk: impl Fn(&std::path::Path, &str) -
 fn pin_with(
     name: &str,
     want: impl Fn(&Sandbox) -> Want,
+    extra: &[u8],
+    mk: impl Fn(&std::path::Path, &str) -> Sandbox,
+) {
+    pin_full(name, want, |_| BTreeMap::new(), extra, mk);
+}
+
+/// như `pin_with` thêm tệp KỲ VỌNG đã ghi (đường dẫn tuyệt đối → nội dung; chỉ tệp khác bộ cố định)
+fn pin_full(
+    name: &str,
+    want: impl Fn(&Sandbox) -> Want,
+    want_files: impl Fn(&Sandbox) -> BTreeMap<String, Vec<u8>>,
     extra: &[u8],
     mk: impl Fn(&std::path::Path, &str) -> Sandbox,
 ) {
@@ -84,14 +101,15 @@ fn pin_with(
             gt_types::Ty::Int(it) => Some(it.signed()),
             _ => None,
         });
-    let want_exe = exe_obs(w, extra);
+    let files = want_files(&sbx);
+    let want_exe = exe_obs_files(w, extra, files.clone());
     let d = run_obs(&dir, stem, "d", &sbx);
     let g = run_obs(&dir, stem, "g", &sbx);
     let i = glir_obs(&both, signed, &sbx.fix).expect("không hết nhiên liệu");
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(d, want_exe, "{name}: exe trực tiếp");
     assert_eq!(g, want_exe, "{name}: exe qua GLIR");
-    assert_eq!(i, model_obs(w), "{name}: thông dịch GLIR");
+    assert_eq!(i, model_obs(w, files), "{name}: thông dịch GLIR");
     // và bộ so chấp nhận cặp (mô hình, exe) — chốt dạng `S ++ X ++ abort`
     assert_eq!(obs_eq(&i, &g), Ok(()), "{name}");
 }
@@ -255,4 +273,62 @@ fn env_var_returns_the_fixture_value_twice() {
         }
     };
     pin_with("glir_io_env_repeat.gt", want, b"", default_sandbox);
+}
+
+#[test]
+fn fs_write_replaces_files_reads_back_and_reports_the_runtime_error_tags() {
+    // ghi w.txt mới, đọc lại "hello\n"; ghi lại "bye" (thay thế), đọc lại; ghi đè co.txt rỗng (đọc lại độ dài 0); thư mục cha không có ⇒ NotFound; đích là thư mục ⇒ Other
+    let w = Want {
+        status: 0,
+        stdout: b"ok\nhello\nok\nbye\nok\nNotFound\nOther\n",
+        stderr: b"",
+        value: Some("0"),
+        abort: None,
+    };
+    let files = |sbx: &Sandbox| {
+        let root = sbx.root().to_string_lossy().into_owned();
+        BTreeMap::from([
+            (format!("{root}/w.txt"), b"bye".to_vec()),
+            (format!("{root}/co.txt"), Vec::new()),
+        ])
+    };
+    pin_full(
+        "glir_io_write_then_read.gt",
+        |_| w.clone(),
+        files,
+        b"",
+        default_sandbox,
+    );
+}
+
+#[test]
+fn fs_write_outside_the_sandbox_is_unmodeled_in_the_model_and_leaves_no_trace() {
+    // CHỈ thông dịch GLIR (KHÔNG chạy exe: nó sẽ ghi thật ra ngoài hộp cát). Phải là `Unmodeled` có tiền tố đếm được, không phải giá trị/Ub/abort.
+    for target in ["/etc/gt-never-written", "../up.txt", "a/./b.txt"] {
+        let src = format!(
+            "ƒ main() → u32 ! {{io}} {{ fs ≔ root_fs(); ⌥ fs.write(\"{target}\", \"x\".as_bytes()) {{ Ok(_) ↦ 0u32, Err(_) ↦ 1u32 }} }}\n"
+        );
+        let res = check(
+            &[SourceInput {
+                name: "main.gt".to_string(),
+                text: src,
+            }],
+            &Options::default(),
+        )
+        .expect("check");
+        let art = res.open_gate().expect("cổng mở");
+        let dir = std::env::temp_dir().join(format!("gt-glir-io-w3-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("thư mục tạm");
+        let Built::Ok(both) = build_both(&res, art, &dir, "w3out") else {
+            panic!("{target}: không hạ được");
+        };
+        let sbx = default_sandbox(&dir, "w3out");
+        let i = glir_obs(&both, Some(false), &sbx.fix).expect("không hết nhiên liệu");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            i.status.as_ref().is_err_and(|e| e.starts_with(UNMODELED)),
+            "{target}: {i:?}"
+        );
+        assert!(i.files.is_empty(), "{target}: {:?}", i.files);
+    }
 }
