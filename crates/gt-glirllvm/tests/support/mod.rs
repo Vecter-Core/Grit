@@ -34,6 +34,9 @@ pub struct Both {
     pub syms: BTreeMap<String, String>,
 }
 
+/// tiền tố của lý do `Built::Skip` khi `main` không hạ được sang GLIR (theo sau là nguyên nhân gốc)
+pub const MAIN_UNLOWERED: &str = "main chưa hạ được sang GLIR: ";
+
 pub enum Built {
     Ok(Both),
     /// không so được (lý do): main không hạ được sang GLIR, kiểu kết quả không báo được, codegen trực tiếp chưa hỗ trợ…
@@ -61,7 +64,14 @@ pub fn build_both(res: &CheckResult, art: &Artifacts, dir: &Path, stem: &str) ->
         .find(|(_, i)| i.node == main_body.node && i.args.is_empty())
         .map(|(n, _)| n.clone())
     else {
-        return Built::Skip("main chưa hạ được sang GLIR".into());
+        // nguyên nhân GỐC (gt-glirgen `root_cause`): cho bảng "không hạ được theo lớp" của `corpus_exe` ((i′) vế 4)
+        let why = lo
+            .bad
+            .iter()
+            .find(|(_, i, _)| i.node == main_body.node && i.args.is_empty())
+            .and_then(|(_, i, _)| lo.root_cause.get(i))
+            .map_or("không rõ", String::as_str);
+        return Built::Skip(format!("{MAIN_UNLOWERED}{why}"));
     };
     let att = attestation(res, &mir_dump(art));
     let allowed = gt_codegen_llvm::expected_instances(&art.types, &art.obl.bodies);

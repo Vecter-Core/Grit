@@ -7,11 +7,68 @@
 mod support;
 use gt_driver::{Options, check};
 use gt_resolve::SourceInput;
-use support::{Built, build_both, glir_interp, irnorm, normalized_functions, run, same};
+use support::{
+    Built, MAIN_UNLOWERED, build_both, glir_interp, irnorm, normalized_functions, run, same,
+};
 
 /// ngưỡng IR trùng bậc 1 (số đo 2026-12-02: 18219/18302 hàm; không tính 2 chương trình > 1000 hàm: 185/268; trước đó 18195 và 161)
 const T1_MIN: usize = 18219;
 const T1_SMALL_MIN: usize = 185;
+
+/// Các LỚP "không hạ được qua GLIR" của (i′) vế 4 (ADR-P2-02, QĐ-5; ROADMAP 0d #8). Mỗi `main` không hạ được rơi vào ĐÚNG MỘT lớp theo nguyên
+/// nhân gốc (`Lowered::root_cause`); lý do chưa biết ⇒ lớp "khác" (có ngưỡng riêng — không bao giờ bị bỏ im lặng).
+fn unlowered_class(root: &str) -> &'static str {
+    if let Some(callee) = root.strip_prefix("Call tới hàm ngoài tập con: ") {
+        if callee.ends_with("::spawn") {
+            "spawn"
+        } else if [
+            "Cap<Fs>",
+            "Cap<Clock>",
+            "Cap<Env>",
+            "Cap<Out>",
+            "Cap<Net>",
+            "Host::",
+            "File::",
+        ]
+        .iter()
+        .any(|k| callee.contains(k))
+        {
+            "I/O capability"
+        } else if callee.starts_with("$prelude::") {
+            "hàm prelude chưa mô hình (khác)"
+        } else {
+            "hàm người dùng không có chữ ký GLIR"
+        }
+    } else if root == "Call không trở về" {
+        "core::exit"
+    } else if root.starts_with("hằng ") {
+        "hằng ngoài tập con"
+    } else {
+        "khác"
+    }
+}
+
+/// ngưỡng CHỈ-ĐƯỢC-GIẢM cho từng lớp (số đo; lớp mới ⇒ thêm dòng, không nới)
+const UNLOWERED_CLASSES: &[(&str, usize)] = &[
+    ("spawn", 7),
+    ("I/O capability", 11),
+    ("core::exit", 0),
+    ("hàm người dùng không có chữ ký GLIR", 7),
+    ("hàm prelude chưa mô hình (khác)", 1),
+    ("hằng ngoài tập con", 5),
+    ("khác", 1),
+];
+/// số chương trình có `main` mà bộ đo không so được dù không phải lỗi hạ (kiểu kết quả `main`, codegen trực tiếp từ chối) — chỉ được giảm
+const HARNESS_SKIP_MAX: usize = 1;
+
+/// chương trình có `main` mà bộ đo bỏ qua vì lý do KHÔNG phải hạ GLIR (không tính tệp không có `main`)
+fn harness_skip_of(skipped: &std::collections::BTreeMap<String, usize>) -> usize {
+    skipped
+        .iter()
+        .filter(|(k, _)| k.as_str() != "không có main")
+        .map(|(_, n)| n)
+        .sum()
+}
 
 /// phân loại thô phần còn khác sau bậc 1 (chỉ để báo cáo)
 fn diff_kind(d: &str, g: &str) -> &'static str {
@@ -53,6 +110,9 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
     let mut rest_kinds: std::collections::BTreeMap<&'static str, usize> = Default::default();
     let (mut progs_ir, mut progs_ir_equal, mut small) = (0usize, 0usize, (0usize, 0usize));
     let mut skipped: std::collections::BTreeMap<String, usize> = Default::default();
+    // (i′) vế 4: chương trình có `main` KHÔNG hạ được qua GLIR, theo lớp nguyên nhân gốc (và lý do thô để soi)
+    let mut unlowered: std::collections::BTreeMap<&'static str, usize> = Default::default();
+    let mut unlowered_raw: std::collections::BTreeMap<String, usize> = Default::default();
     let mut bad: Vec<String> = Vec::new();
     for (k, p) in files.iter().enumerate() {
         if std::env::var_os("GT_GLIRLLVM_TRACE").is_some() {
@@ -77,8 +137,13 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
         let both = match build_both(&res, art, &dir, &stem) {
             Built::Ok(b) => b,
             Built::Skip(why) => {
-                let key: String = why.chars().take(60).collect();
-                *skipped.entry(key).or_default() += 1;
+                if let Some(root) = why.strip_prefix(MAIN_UNLOWERED) {
+                    *unlowered.entry(unlowered_class(root)).or_default() += 1;
+                    *unlowered_raw.entry(root.to_string()).or_default() += 1;
+                } else {
+                    let key: String = why.chars().take(60).collect();
+                    *skipped.entry(key).or_default() += 1;
+                }
                 continue;
             }
             Built::Bad(e) => {
@@ -164,6 +229,22 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
+    let unlowered_total: usize = unlowered.values().sum();
+    println!(
+        "GLIR_KHONG_HA_DUOC mẫu số (chương trình có main): {} = so được {compared} + main không hạ được {unlowered_total} + ngoài khả năng so của bộ đo {}",
+        compared + unlowered_total + harness_skip_of(&skipped),
+        harness_skip_of(&skipped),
+    );
+    for c in UNLOWERED_CLASSES {
+        println!(
+            "  lớp {:<40} {:3} (ngưỡng tối đa {})",
+            c.0,
+            unlowered.get(c.0).copied().unwrap_or(0),
+            c.1
+        );
+    }
+    println!("  lý do gốc thô: {unlowered_raw:?}");
+    let harness_skip = harness_skip_of(&skipped);
     println!(
         "GLIR→LLVM corpus: {} tệp; so được {compared} (abort {aborts}); thông dịch GLIR ≡ exe {interp_eq}; bỏ qua {skipped:?}",
         files.len()
@@ -195,6 +276,21 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
     // độ phủ chỉ được tăng (ngưỡng = số đo: 67 chương trình 2026-11-30; 2026-12-02 sau ADR-P2-02 Q8 S2 (□/■ hạ được): 94 đo được, gồm 4 mẫu
     // `glir_*` mới + mẫu `□`/`■` sẵn có, 0 lệch ba đường; đặt 93 vì một mẫu (`div128_glir_exe`) của lô khác có thể chưa vào cây sạch)
     if std::env::var_os("GT_GLIRLLVM_ONLY").is_none() {
+        // (i′) vế 4: mẫu số công khai theo lớp, ngưỡng CHỈ-ĐƯỢC-GIẢM; mọi lớp phải nằm trong bảng (lý do mới ⇒ lớp "khác", không im lặng)
+        for (class, n) in &unlowered {
+            let max = UNLOWERED_CLASSES
+                .iter()
+                .find(|c| c.0 == *class)
+                .map_or(0, |c| c.1);
+            assert!(
+                *n <= max,
+                "lớp không-hạ-được `{class}` tăng: {n} > {max} (chỉ được giảm)"
+            );
+        }
+        assert!(
+            harness_skip <= HARNESS_SKIP_MAX,
+            "số chương trình có main bộ đo bỏ qua tăng: {harness_skip} > {HARNESS_SKIP_MAX}"
+        );
         assert!(compared >= 93, "độ phủ giảm: {compared} chương trình");
         // IR trùng bậc 1 chỉ được tăng (ngưỡng = số đo khi thêm luật; luật mới phải có lập luận ở irnorm.rs)
         assert!(t1 >= T1_MIN, "IR trùng bậc 1 giảm: {t1} < {T1_MIN}");

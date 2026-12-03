@@ -3394,6 +3394,9 @@ pub struct Lowered {
     pub bad: Vec<(String, Instance, Unsupported)>,
     /// khoá các thân `Fn` generic không có instance nào (không hạ)
     pub no_instance: Vec<String>,
+    /// NGUYÊN NHÂN GỐC của từng instance trong `bad` (ADR-P2-02 (i′) vế 4, ROADMAP 0d #8): đi theo cạnh "callee không hạ được" tới
+    /// instance bị loại TRỰC TIẾP (lý do riêng) rồi lấy lý do đó; chỉ để báo cáo/đo, không ảnh hưởng đầu ra hạ.
+    pub root_cause: BTreeMap<Instance, String>,
 }
 
 /// Hạ cả tập thân: hàm nào gọi (trực tiếp) hàm cùng tập con thì được hạ kèm lời gọi; hàm gọi tới hàm không hạ được bị loại (lặp tới điểm cố định).
@@ -3524,6 +3527,8 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
             .map(|b| inst_name(&b.key, &[], &t.resolve.defs))
     };
     let mut unavail: std::collections::BTreeSet<gt_ast::NodeId> = std::collections::BTreeSet::new();
+    // cạnh bị loại vì callee (tên hàm bị loại → tên callee thiếu đầu tiên), chỉ để tính `root_cause`
+    let mut blocked_by: BTreeMap<String, String> = BTreeMap::new();
     let order: Vec<gt_ast::NodeId> = loop {
         let names: std::collections::BTreeSet<String> = ok.keys().cloned().collect();
         let avail = |n: &gt_ast::NodeId| {
@@ -3547,6 +3552,23 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
             .collect();
         if !drop.is_empty() {
             for (n, why) in drop {
+                if why == "callee không hạ được"
+                    && let Some((_, f)) = ok.get(&n)
+                    && let Some(c) = f
+                        .blocks
+                        .iter()
+                        .flat_map(|b| &b.insts)
+                        .find_map(|i| match i {
+                            Inst::Call { callee, .. }
+                                if !names.contains(callee) && runtime_decl(callee).is_none() =>
+                            {
+                                Some(callee.clone())
+                            }
+                            _ => None,
+                        })
+                {
+                    blocked_by.insert(n.clone(), c);
+                }
                 if let Some((inst, _)) = ok.remove(&n) {
                     let key = cx.bodies.get(&inst.node).map_or(n, |b| b.key.clone());
                     bad.push((key, inst, Unsupported(why.into())));
@@ -3641,6 +3663,31 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
         .iter()
         .map(|(n, (i, _))| (n.clone(), i.clone()))
         .collect();
+    let root_cause = {
+        let name_of = |key: &str, inst: &Instance| inst_name(key, &inst.args, &t.resolve.defs);
+        // lý do của instance bị loại, theo tên hàm GLIR (lần ghi đầu: lý do riêng có trước các lý do lan truyền, vì `bad` đẩy theo thứ tự)
+        let mut own: BTreeMap<String, String> = BTreeMap::new();
+        for (k, i, u) in &bad {
+            if u.0 != "callee không hạ được" {
+                own.entry(name_of(k, i)).or_insert_with(|| u.0.clone());
+            }
+        }
+        bad.iter()
+            .map(|(k, i, u)| {
+                let mut cur = name_of(k, i);
+                let mut hops = 0usize;
+                while let Some(n) = blocked_by.get(&cur) {
+                    cur.clone_from(n);
+                    hops += 1;
+                    if hops > bad.len() {
+                        break;
+                    }
+                }
+                let root = own.get(&cur).cloned().unwrap_or_else(|| u.0.clone());
+                (i.clone(), root)
+            })
+            .collect()
+    };
     Lowered {
         module: gt_glir::Module {
             globals: globals
@@ -3669,6 +3716,7 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
             .filter(|b| !seen_nodes.contains(&b.node))
             .map(|b| b.key.clone())
             .collect(),
+        root_cause,
     }
 }
 

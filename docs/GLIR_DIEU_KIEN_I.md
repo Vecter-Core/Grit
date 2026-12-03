@@ -23,6 +23,7 @@ Bằng chứng yêu cầu trước khi đổi trạng thái TCB (hợp đồng �
 | Đột biến `gt-glirllvm` | tay 7/7 giết; tự động vòng 1: 20 giết / 6 sống / 1 không biên dịch; vòng 2: 18 / 10 / 1; vòng 3 (L1089): 7/7 | **đếm lại phiên này** từ `docs/MUT_GLIRLLVM{,_AUTO,_AUTO_R2,_AUTO_R3_L1089}.jsonl` |
 | Đột biến verifier GLIR | tự động 114: 104 giết / 2 sống / 8 không biên dịch | **đếm lại** `docs/MUT_GLIR_C1.jsonl` |
 | Đột biến hạ MIR→GLIR + thông dịch | tự động: TOS 167 (123/44), TOS_R2 68 (43/25), VEC 31 (23/8), VEC_R2 14 (8/6); tay F64/Atomic 11/11 | **đếm lại** các `docs/MUT_GLIR_*.jsonl` |
+| **(i′) vế 4 — mẫu số công khai (ROADMAP 0d #8, 2026-12-03)**: `tests/pass` 487 tệp `.gt` (356 không có `main`); **131 chương trình có `main`** = **98 so được** (ba đường) + **32 `main` không hạ được qua GLIR** + 1 bộ đo không so được (kiểu kết quả `main`). 32 theo lớp nguyên nhân GỐC: `spawn` **7**, I/O capability (`Cap<Fs/Clock/Env/Out>`, `Host::fs`) **11**, `core::exit` **0** (`tests/pass` không có mẫu dùng `core::exit`; `apps/`, `examples/` NẰM NGOÀI mẫu số này), hàm người dùng không có chữ ký GLIR (`main::ap`/`main::apply`; nghi tham số kiểu hàm — CHƯA KIỂM) **7**, hàm prelude chưa mô hình (`Option::is_some`) **1**, hằng ngoài tập con **5**, khác (`BinaryOp` trên kiểu không nguyên) **1** | **đo phiên này** (`cargo test -p gt-glirllvm --test corpus_exe -- --nocapture`, 432 s); ngưỡng CHỈ-ĐƯỢC-GIẢM từng lớp (`UNLOWERED_CLASSES`) + `HARNESS_SKIP_MAX = 1` khoá trong `corpus_exe`; thử tăng một lớp (spawn 7 → ngưỡng 6) ⇒ ĐỎ "lớp không-hạ-được `spawn` tăng: 7 > 6" |
 | Cổng liền mạch | XANH trên `cfb0337` (1115/0, 250 bộ, 2026-12-02); mã `irnorm` (`a8a98e9`) và `gt-glirllvm/src` (`9408ed4`) là tổ tiên của `cfb0337` | chép: HISTORY; tổ tiên **kiểm phiên này** (`git merge-base --is-ancestor`). `corpus_exe` thuộc đơn vị `gt-glirllvm` của `gate.sh` (đọc mã, không đo riêng) |
 
 ## 3. Đánh giá
@@ -42,6 +43,6 @@ Bằng chứng yêu cầu trước khi đổi trạng thái TCB (hợp đồng �
 3. COFF/Windows cho `gt-glirllvm` (`corpus_exe`, `ops_exe`) — cần máy Windows (Giang/agent Windows).
 4. Đột biến tự động ≥ 1/2 cho phần CHƯA có: mã f64/Atomic/Mutex của glirgen (chỉ tay 11/11), vùng `lower` của gt-glirllvm (8 sống CHƯA phân tích: L278/286/297/304/831/869/878/899; 113 đột biến ngoài vùng Guard-post chưa chạy), `gt-layout`; `mut.py` không chạy được `ops_exe` trên Linux (đặt `TEMP` kiểu Windows) — Sonnet.
 5. Đọc chéo KHÁC HỌ model cho `gt-layout` và verifier GLIR — cần Giang (chọn model/người).
-6. Độ phủ: thân/instance chưa hạ (spawn, I/O, static — static đang làm theo Q8; i128 chia; f32) ⇒ "toàn corpus" hiện là 70 chương trình so được, không phải mọi tệp có `main`.
+6. Độ phủ (mẫu số ĐÃ công bố ở §2, vế 4; "toàn corpus" chỉ được nói khi 32 = 0): thân/instance chưa hạ (spawn, I/O, static — static đang làm theo Q8; i128 chia; f32) ⇒ "toàn corpus" hiện là 70 chương trình so được, không phải mọi tệp có `main`.
 7. Obligation-ID trong GLIR (luật 3 Guard trên đường GLIR hiện chỉ kiểm "đúng bảng") — cần Opus (thiết kế).
 8. Cổng liền mạch xanh trên đúng mã SAU các bước trên.
