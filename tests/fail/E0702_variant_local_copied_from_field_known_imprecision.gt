@@ -1,0 +1,9 @@
+// expect: fail E0702
+// note: CHẶN OAN (fail-closed, KHÔNG phải lỗ; docs/KNOWN_LIMITATIONS.md 2026-12-03): biến thể `↓` dùng local `dp ≔ p.0` (sao chép từ TRƯỜNG) bị E0702 dù vòng dừng; cùng chương trình với `dp` là tham số hoặc `s[0]` thì qua (xem pass/variant_field_passed_as_parameter.gt). Không phụ thuộc `&`/`&!`. Nếu bộ chứng minh cải thiện, mẫu này đổi sang pass.
+ƒ f(p: (usize, usize)) → usize ! ∅ {
+  dp ≔ p.0;
+  μk ≔ 0usize;
+  ⟳ k < dp ↓ dp - k { k ← k + 1usize; }
+  k
+}
+ƒ main() → i32 ! ∅ { 0 }
