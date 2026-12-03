@@ -74,7 +74,7 @@ pub fn abort_code(kind: &str) -> Option<u64> {
 /// Hàm runtime mà GLIR được `declare`, kèm lớp nghĩa vụ (`!gt.obl`) mà IR Guard đòi trên lời gọi (`None` = không nhạy cảm). Bảng ĐÓNG:
 /// `declare` ngoài bảng ⇒ bộ hạ từ chối. Lớp ở đây do BẢNG quyết (GLIR chưa mang Obligation-ID — ADR-P2-02 CHƯA KIỂM), nên luật 3 của Guard
 /// trên đường này chỉ kiểm "đúng bảng", không kiểm nguồn gốc nghĩa vụ.
-const RUNTIME_DECLS: [(&str, Option<&str>); 24] = [
+const RUNTIME_DECLS: [(&str, Option<&str>); 25] = [
     ("gritrt_arena_new", Some("E0405")),
     ("gritrt_arena_alloc", Some("E0405")),
     ("gritrt_arena_reset", Some("E0405")),
@@ -102,12 +102,14 @@ const RUNTIME_DECLS: [(&str, Option<&str>); 24] = [
     ("gritrt_file_len", Some("E0310")),
     ("gritrt_file_ptr", Some("E0310")),
     ("gritrt_env_var", Some("E0310")),
+    // đợt W3 (ghi tệp trong hộp cát): cùng lớp `E0310` như `gt_guard::RUNTIME`
+    ("gritrt_fs_write", Some("E0310")),
 ];
 
 /// Chữ ký ĐÚNG (tham số, kết quả) của từng hàm runtime trong `RUNTIME_DECLS` — như codegen LLVM phát (V3-36b: `declare` đúng tên nhưng sai chữ ký ⇒ từ chối).
 fn runtime_sig(name: &str) -> Option<(Vec<gt_glir::Ty>, gt_glir::Ty)> {
     use gt_glir::Ty as G;
-    let table: [(&str, Vec<G>, G); 23] = [
+    let table: [(&str, Vec<G>, G); 24] = [
         ("gritrt_arena_new", Vec::new(), G::I32),
         ("gritrt_arena_alloc", vec![G::I32, G::I64, G::I64], G::Ptr),
         ("gritrt_arena_reset", vec![G::I32], G::Void),
@@ -131,6 +133,11 @@ fn runtime_sig(name: &str) -> Option<(Vec<gt_glir::Ty>, gt_glir::Ty)> {
         ("gritrt_file_len", vec![G::I32], G::I64),
         ("gritrt_file_ptr", vec![G::I32], G::Ptr),
         ("gritrt_env_var", vec![G::Ptr, G::I64], G::I32),
+        (
+            "gritrt_fs_write",
+            vec![G::Ptr, G::I64, G::Ptr, G::I64],
+            G::I32,
+        ),
     ];
     let bytes_eq = (
         "gritrt_bytes_eq",

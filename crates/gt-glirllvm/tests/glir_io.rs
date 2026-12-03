@@ -20,10 +20,6 @@ struct Want {
     abort: Option<&'static str>,
 }
 
-fn exe_obs(w: &Want, exe_stderr_extra: &[u8]) -> Obs {
-    exe_obs_files(w, exe_stderr_extra, BTreeMap::new())
-}
-
 fn exe_obs_files(w: &Want, exe_stderr_extra: &[u8], files: BTreeMap<String, Vec<u8>>) -> Obs {
     let mut stderr = w.stderr.to_vec();
     if let Some(k) = w.abort {

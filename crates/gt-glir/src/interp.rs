@@ -434,11 +434,19 @@ enum Resolved {
 /// Phân giải `path` trong hộp cát `io.root` (+ tệp đã ghi `written`): tương đối ⇒ `root/path` (riêng "." = `root`); thành phần rỗng/`.`/`..` ⇒ `Unmodeled`;
 /// `root` hoặc tiền tố thư mục của một tệp ⇒ thư mục; khớp tệp ⇒ tệp; dưới `root` mà không khớp ⇒ không có; thành phần là TỆP (ENOTDIR) hoặc ngoài `root` ⇒ `Unmodeled`.
 fn resolve_path(io: &IoFixture, written: &BTreeMap<Vec<u8>, Vec<u8>>, path: &[u8]) -> Resolved {
+    match abs_path(io, path) {
+        Ok(full) => resolve_full(io, written, &full),
+        Err(why) => Resolved::Unmodeled(why),
+    }
+}
+
+/// Đường dẫn TUYỆT ĐỐI chuẩn hoá của `path` trong hộp cát (tương đối ⇒ `root/path`; riêng "." = `root`); rỗng/NUL/thành phần rỗng/`.`/`..` ⇒ ngoài mô hình.
+fn abs_path(io: &IoFixture, path: &[u8]) -> Result<Vec<u8>, &'static str> {
     if path.is_empty() {
-        return Resolved::Unmodeled("đường dẫn rỗng");
+        return Err("đường dẫn rỗng");
     }
     if path.contains(&0) {
-        return Resolved::Unmodeled("đường dẫn có NUL");
+        return Err("đường dẫn có NUL");
     }
     let abs: Vec<u8> = if path == b"." {
         io.root.clone()
@@ -455,28 +463,25 @@ fn resolve_path(io: &IoFixture, written: &BTreeMap<Vec<u8>, Vec<u8>>, path: &[u8
         .iter()
         .any(|c| c.is_empty() || *c == b"." || *c == b"..")
     {
-        return Resolved::Unmodeled("thành phần đường dẫn rỗng/`.`/`..`");
+        return Err("thành phần đường dẫn rỗng/`.`/`..`");
     }
     let mut full = Vec::new();
     for c in &comps {
         full.push(b'/');
         full.extend_from_slice(c);
     }
+    Ok(full)
+}
+
+fn resolve_full(io: &IoFixture, written: &BTreeMap<Vec<u8>, Vec<u8>>, full: &[u8]) -> Resolved {
     let file_of = |p: &[u8]| written.get(p).or_else(|| io.files.get(p));
     if full == io.root {
         return Resolved::Dir;
     }
-    if let Some(c) = file_of(&full) {
+    if let Some(c) = file_of(full) {
         return Resolved::File(c.clone());
     }
-    let mut dir_prefix = full.clone();
-    dir_prefix.push(b'/');
-    let is_dir = io
-        .files
-        .keys()
-        .chain(written.keys())
-        .any(|k| k.starts_with(&dir_prefix));
-    if is_dir {
+    if is_dir_prefix(io, written, full) {
         return Resolved::Dir;
     }
     let mut under = io.root.clone();
@@ -491,6 +496,16 @@ fn resolve_path(io: &IoFixture, written: &BTreeMap<Vec<u8>, Vec<u8>>, path: &[u8
         }
     }
     Resolved::NotFound
+}
+
+/// `full` là tiền tố thư mục (ngầm định) của một tệp của bộ cố định / đã ghi?
+fn is_dir_prefix(io: &IoFixture, written: &BTreeMap<Vec<u8>, Vec<u8>>, full: &[u8]) -> bool {
+    let mut dir_prefix = full.to_vec();
+    dir_prefix.push(b'/');
+    io.files
+        .keys()
+        .chain(written.keys())
+        .any(|k| k.starts_with(&dir_prefix))
 }
 
 /// Như `run_module_refs`, thêm [`Stats`].
@@ -751,6 +766,8 @@ pub fn runtime_model_sig(name: &str) -> Option<(Vec<Ty>, Ty)> {
         "gritrt_fs_read" | "gritrt_fs_open" | "gritrt_env_var" => (vec![Ty::Ptr, Ty::I64], Ty::I32),
         "gritrt_file_len" => (vec![Ty::I32], Ty::I64),
         "gritrt_file_ptr" => (vec![Ty::I32], Ty::Ptr),
+        // đợt W3 (ghi tệp trong hộp cát)
+        "gritrt_fs_write" => (vec![Ty::Ptr, Ty::I64, Ty::Ptr, Ty::I64], Ty::I32),
         _ => return None,
     })
 }
@@ -815,6 +832,7 @@ fn io_call(
             | "gritrt_file_len"
             | "gritrt_file_ptr"
             | "gritrt_env_var"
+            | "gritrt_fs_write"
     ) {
         return None;
     }
@@ -903,6 +921,46 @@ fn io_call(
                 Resolved::Dir => fail(-4),
                 Resolved::Unmodeled(why) => Err(Outcome::Unmodeled(format!("@{name}: {why}"))),
             }
+        }
+        // `gritrt_fs_write(p, n, d, dn)` (đợt W3): đường dẫn không UTF-8 ⇒ −3 (KHÔNG đọc `d`, như runtime); trong hộp cát: tệp có ⇒ thay thế, không có mà thư mục cha có
+        // (`root` hoặc thư mục ngầm định) ⇒ tạo, thư mục cha không có ⇒ −1, đích là thư mục ⇒ −4 (`EISDIR` ⇒ `Other`); thành công ⇒ 0 và `written[path] = data`.
+        // Ngoài hộp cát / `..` / thành phần là tệp ⇒ `Unmodeled` (không ghi gì). Mã −2 (quyền) không mô hình hoá.
+        (
+            "gritrt_fs_write",
+            [
+                Val::Ptr(a, off),
+                Val::Int(n),
+                Val::Ptr(d, doff),
+                Val::Int(dn),
+            ],
+        ) => {
+            let pbytes = region_bytes(mem, glob, *a, *off, *n).map_err(|e| ub(&e))?;
+            if std::str::from_utf8(&pbytes).is_err() {
+                return Ok(Some(Val::Int(u128::from(-3i32 as u32))));
+            }
+            let data = region_bytes(mem, glob, *d, *doff, *dn).map_err(|e| ub(&e))?;
+            let full = abs_path(io, &pbytes)
+                .map_err(|why| Outcome::Unmodeled(format!("@{name}: {why}")))?;
+            let mut st = glob.iost.borrow_mut();
+            let status = match resolve_full(io, &st.log.written, &full) {
+                Resolved::File(_) => 0i32,
+                Resolved::Dir => -4,
+                Resolved::Unmodeled(why) => {
+                    return Err(Outcome::Unmodeled(format!("@{name}: {why}")));
+                }
+                Resolved::NotFound => {
+                    let parent = &full[..full.iter().rposition(|c| *c == b'/').unwrap_or(0)];
+                    if parent == io.root.as_slice() || is_dir_prefix(io, &st.log.written, parent) {
+                        0
+                    } else {
+                        -1
+                    }
+                }
+            };
+            if status == 0 {
+                st.log.written.insert(full, data);
+            }
+            Ok(Some(Val::Int(u128::from(status as u32))))
         }
         // `gritrt_file_len(h)`/`gritrt_file_ptr(h)`: tay cầm hợp lệ ⇒ độ dài / vùng chỉ-đọc của nội dung (MỘT vùng mỗi tay cầm); tay cầm lạ ⇒ abort `io_error`
         ("gritrt_file_len" | "gritrt_file_ptr", [Val::Int(h)]) => {

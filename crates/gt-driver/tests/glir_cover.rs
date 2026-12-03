@@ -143,8 +143,9 @@ fn every_lowered_body_passes_the_glir_verifier_and_coverage_is_measured() {
     // `core::exit` (ADR-P2-13 D1 / S2) — 2026-12-03: 3762/21856 (5 mẫu `exit_*` + `sink` làm tăng cả tử và mẫu số); ngưỡng nâng 3750/21840
     // lời gọi PHÂN KỲ (`Call { target: None }`: hàm có thân và `core::abort`; V3-14c / 10a) — 2026-12-03: 3742/21834 → 3747/21839 (dòng "Call không trở về" 5 → 0); ngưỡng nâng 3730/21815
     // I/O đợt W1 (ADR-P2-13 S4: `Cap<Out>`/`Cap<ErrOut>` ra, `Cap<Env>::arg/arg_count`; 4 mẫu `glir_io_*`) — 2026-12-03: 3770/4028 thân, 21864/21929 instance; ngưỡng nâng 3760/21850
+    // I/O đợt W3 (ADR-P2-13 S7: `Cap<Fs>::write`; mẫu `glir_io_write_then_read`) — 2026-12-03: 3798/4039 thân, 21892/21940 instance; ngưỡng nâng 3795/21890
     assert!(
-        lowered >= 3790 && inst_ok >= 21880,
+        lowered >= 3795 && inst_ok >= 21890,
         "độ phủ GLIR giảm: thân {lowered}/{total}, instance {inst_ok}/{inst_total}"
     );
 }
@@ -537,7 +538,7 @@ fn is_io_bug(m: &str) -> bool {
 
 /// hàm GLIR `name` (bắc cầu qua lời gọi trực tiếp) chạm hàm runtime I/O của `RUNTIME_DECLS`?
 fn glir_reaches_io(m: &gt_glir::Module, name: &str) -> bool {
-    const IO: [&str; 13] = [
+    const IO: [&str; 14] = [
         "gritrt_write_str",
         "gritrt_ewrite_str",
         "gritrt_write_u64",
@@ -551,6 +552,7 @@ fn glir_reaches_io(m: &gt_glir::Module, name: &str) -> bool {
         "gritrt_file_len",
         "gritrt_file_ptr",
         "gritrt_env_var",
+        "gritrt_fs_write",
     ];
     let mut seen = std::collections::BTreeSet::new();
     let mut todo = vec![name.to_string()];

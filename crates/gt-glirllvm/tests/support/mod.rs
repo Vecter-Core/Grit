@@ -435,9 +435,11 @@ pub fn glir_obs(b: &Both, signed: Option<bool>, fix: &IoFixture) -> Option<Obs> 
     let base = Obs {
         stdout: log.stdout,
         stderr: log.stderr,
+        // như exe: chỉ tệp có nội dung KHÁC bộ cố định (ghi lại đúng nội dung cũ không quan sát được)
         files: log
             .written
             .into_iter()
+            .filter(|(k, v)| fix.files.get(k) != Some(v))
             .map(|(k, v)| (String::from_utf8_lossy(&k).into_owned(), v))
             .collect(),
         ..Obs::ok()
