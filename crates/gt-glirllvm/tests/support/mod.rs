@@ -199,6 +199,11 @@ pub fn glir_interp(b: &Both, signed: Option<bool>) -> Option<RunReport> {
             end: RunEnd::Aborted(k),
             value: None,
         },
+        // ADR-P2-13 D1: `Exit(c)` ⇒ trạng thái `min(c, 255)` phân loại bằng CHÍNH hàm của exe (`exit(70)` ⇒ abort `unknown`, như `gritc run`)
+        Outcome::Exit(c) => RunReport {
+            end: gt_driver::verdict::run_end_from_exit(Some(c.min(255) as i32), ""),
+            value: None,
+        },
         Outcome::OutOfFuel => return None,
         other => RunReport {
             end: RunEnd::Internal(format!("thông dịch GLIR: {other:?}")),

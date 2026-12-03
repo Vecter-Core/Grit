@@ -140,9 +140,10 @@ fn every_lowered_body_passes_the_glir_verifier_and_coverage_is_measured() {
     // (chỉ nhân 64 bit; cây làm việc có cả i128: 3621/21688)
     // `□` (call thân const) + `■` (Module::statics, bí danh) — 2026-12-02 (ADR-P2-02 Q8 S2): đo 3736/4001 thân, 21828/21900 instance (cây có thêm mẫu
     // `glir_*`, `div128_glir_exe`); ngưỡng đặt 3725/21810 (chừa các mẫu của lô khác chưa vào cây sạch)
+    // `core::exit` (ADR-P2-13 D1 / S2) — 2026-12-03: 3762/21856 (5 mẫu `exit_*` + `sink` làm tăng cả tử và mẫu số); ngưỡng nâng 3750/21840
     // lời gọi PHÂN KỲ (`Call { target: None }`: hàm có thân và `core::abort`; V3-14c / 10a) — 2026-12-03: 3742/21834 → 3747/21839 (dòng "Call không trở về" 5 → 0); ngưỡng nâng 3730/21815
     assert!(
-        lowered >= 3730 && inst_ok >= 21815,
+        lowered >= 3750 && inst_ok >= 21840,
         "độ phủ GLIR giảm: thân {lowered}/{total}, instance {inst_ok}/{inst_total}"
     );
 }
@@ -1873,6 +1874,21 @@ fn core_exit_lowers_through_glir_and_agrees_with_the_mir_interpreter_s2() {
                 .any(|i| matches!(i, Inst::Call { callee, .. } if callee == "gritrt_exit"))
         });
         assert!(calls_exit, "[{tag}] không có `call @gritrt_exit`");
+        // khối chứa `call @gritrt_exit` kết thúc bằng `abort unreachable` (nếu runtime trở về thì bẫy chứ không chạy tiếp; như `trap.*` của codegen)
+        for f in &lo.module.funcs {
+            for b in &f.blocks {
+                if b.insts
+                    .iter()
+                    .any(|i| matches!(i, Inst::Call { callee, .. } if callee == "gritrt_exit"))
+                {
+                    assert!(
+                        matches!(&b.term, gt_glir::Term::Abort(k) if k == "unreachable"),
+                        "[{tag}] khối sau gritrt_exit phải là `abort unreachable`: {:?}",
+                        b.term
+                    );
+                }
+            }
+        }
         assert!(
             lo.module.decls.iter().any(|d| d.name == "gritrt_exit"
                 && d.params == vec![gt_glir::Ty::I32]

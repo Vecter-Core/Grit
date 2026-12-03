@@ -74,7 +74,7 @@ pub fn abort_code(kind: &str) -> Option<u64> {
 /// Hàm runtime mà GLIR được `declare`, kèm lớp nghĩa vụ (`!gt.obl`) mà IR Guard đòi trên lời gọi (`None` = không nhạy cảm). Bảng ĐÓNG:
 /// `declare` ngoài bảng ⇒ bộ hạ từ chối. Lớp ở đây do BẢNG quyết (GLIR chưa mang Obligation-ID — ADR-P2-02 CHƯA KIỂM), nên luật 3 của Guard
 /// trên đường này chỉ kiểm "đúng bảng", không kiểm nguồn gốc nghĩa vụ.
-const RUNTIME_DECLS: [(&str, Option<&str>); 10] = [
+const RUNTIME_DECLS: [(&str, Option<&str>); 11] = [
     ("gritrt_arena_new", Some("E0405")),
     ("gritrt_arena_alloc", Some("E0405")),
     ("gritrt_arena_reset", Some("E0405")),
@@ -85,12 +85,14 @@ const RUNTIME_DECLS: [(&str, Option<&str>); 10] = [
     ("gritrt_mutex_lock", Some("E0502")),
     ("gritrt_mutex_unlock", Some("E0502")),
     ("gritrt_bytes_eq", None),
+    // ADR-P2-13 D1: `core::exit`; lớp `—` như `gt_guard::RUNTIME`
+    ("gritrt_exit", None),
 ];
 
 /// Chữ ký ĐÚNG (tham số, kết quả) của từng hàm runtime trong `RUNTIME_DECLS` — như codegen LLVM phát (V3-36b: `declare` đúng tên nhưng sai chữ ký ⇒ từ chối).
 fn runtime_sig(name: &str) -> Option<(Vec<gt_glir::Ty>, gt_glir::Ty)> {
     use gt_glir::Ty as G;
-    let table: [(&str, Vec<G>, G); 9] = [
+    let table: [(&str, Vec<G>, G); 10] = [
         ("gritrt_arena_new", Vec::new(), G::I32),
         ("gritrt_arena_alloc", vec![G::I32, G::I64, G::I64], G::Ptr),
         ("gritrt_arena_reset", vec![G::I32], G::Void),
@@ -100,6 +102,7 @@ fn runtime_sig(name: &str) -> Option<(Vec<gt_glir::Ty>, gt_glir::Ty)> {
         ("gritrt_secret_wipe", vec![G::Ptr, G::I64], G::Void),
         ("gritrt_mutex_lock", vec![G::Ptr], G::Void),
         ("gritrt_mutex_unlock", vec![G::Ptr], G::Void),
+        ("gritrt_exit", vec![G::I32], G::Void),
     ];
     let bytes_eq = (
         "gritrt_bytes_eq",
@@ -1368,4 +1371,17 @@ fn reachable(f: &Func) -> Vec<bool> {
         }
     }
     r
+}
+
+#[cfg(test)]
+mod tests {
+    /// ADR-P2-13 D1: mọi hàm trong bảng `declare` của bộ hạ nằm trong bảng runtime của Guard VÀ cùng lớp nghĩa vụ; mỗi hàm có chữ ký.
+    #[test]
+    fn runtime_decls_are_a_subset_of_the_guard_table_with_the_same_class() {
+        for (name, class) in super::RUNTIME_DECLS {
+            let guard = gt_guard::RUNTIME.iter().find(|(n, _)| *n == name);
+            assert_eq!(guard.map(|(_, c)| *c), Some(class), "{name}");
+            assert!(super::runtime_sig(name).is_some(), "{name}: thiếu chữ ký");
+        }
+    }
 }

@@ -317,7 +317,12 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
             harness_skip <= HARNESS_SKIP_MAX,
             "số chương trình có main bộ đo bỏ qua tăng: {harness_skip} > {HARNESS_SKIP_MAX}"
         );
-        assert!(compared >= 93, "độ phủ giảm: {compared} chương trình");
+        // 2026-12-03 (ADR-P2-13 S2, 5 mẫu `exit_*`): 104 đo được (3 đường ≡), 96 thông dịch MIR ≡ exe; đặt 103 và 95
+        assert!(compared >= 103, "độ phủ giảm: {compared} chương trình");
+        assert!(
+            mir_eq >= 95,
+            "thông dịch MIR ≡ exe giảm: {mir_eq} chương trình"
+        );
         // IR trùng bậc 1 chỉ được tăng (ngưỡng = số đo khi thêm luật; luật mới phải có lập luận ở irnorm.rs)
         assert!(t1 >= T1_MIN, "IR trùng bậc 1 giảm: {t1} < {T1_MIN}");
         assert!(

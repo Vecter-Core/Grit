@@ -27,6 +27,8 @@ pub enum Outcome {
     /// giá trị tổng hợp trả về GIỮ NGUỒN GỐC con trỏ (chỉ dùng giữa các hàm trong một lần chạy; ở mức cao nhất đổi thành `Agg` hoặc `Ub`)
     Bytes(Vec<Byte>),
     Abort(String),
+    /// `call @gritrt_exit(c)` (ADR-P2-13 D1): thoát có kiểm soát với mã `c` (CHƯA kẹp 255 — bộ so `Obs` kẹp)
+    Exit(u32),
     Ub(String),
     OutOfFuel,
 }
@@ -524,7 +526,9 @@ fn init_statics(
             Outcome::Agg(bs) if bs.len() as u64 == size => {
                 bs.iter().map(|b| b.map_or(Byte::Uninit, Byte::B)).collect()
             }
-            o @ (Outcome::Abort(_) | Outcome::Ub(_) | Outcome::OutOfFuel) => return Err(o),
+            o @ (Outcome::Abort(_) | Outcome::Exit(_) | Outcome::Ub(_) | Outcome::OutOfFuel) => {
+                return Err(o);
+            }
             other => {
                 return Err(Outcome::Ub(format!(
                     "static @{}: giá trị khởi tạo không khớp kiểu ({other:?})",
@@ -570,6 +574,7 @@ pub fn runtime_model_sig(name: &str) -> Option<(Vec<Ty>, Ty)> {
         "gritrt_heap_free" => (vec![Ty::Ptr, Ty::I64, Ty::I64], Ty::Void),
         "gritrt_secret_wipe" => (vec![Ty::Ptr, Ty::I64], Ty::Void),
         "gritrt_mutex_lock" | "gritrt_mutex_unlock" => (vec![Ty::Ptr], Ty::Void),
+        "gritrt_exit" => (vec![Ty::I32], Ty::Void),
         _ => return None,
     })
 }
@@ -618,6 +623,8 @@ fn runtime_call(
         ))));
     }
     match (name, vals) {
+        // `gritrt_exit(c)` (ADR-P2-13 D1): kết thúc cả lần chạy với mã `c` (32 bit); chạm tới là kết quả, không phải lỗi
+        ("gritrt_exit", [Val::Int(c)]) => return Err(Outcome::Exit((*c & 0xFFFF_FFFF) as u32)),
         // `gritrt_heap_free(p, size, align)`: `p` phải là ĐẦU một khối heap còn sống cấp với ĐÚNG (size, align) (runtime trả cho allocator với
         // `Layout` đó — sai là UB của Rust); khối thành đã giải phóng (truy cập/trả lần hai sau ⇒ `Ub`)
         ("gritrt_heap_free", [Val::Ptr(a, off), Val::Int(size), Val::Int(align)]) => {
@@ -675,7 +682,11 @@ fn runtime_call(
             }
         }
         (
-            "gritrt_heap_free" | "gritrt_secret_wipe" | "gritrt_mutex_lock" | "gritrt_mutex_unlock",
+            "gritrt_heap_free"
+            | "gritrt_secret_wipe"
+            | "gritrt_mutex_lock"
+            | "gritrt_mutex_unlock"
+            | "gritrt_exit",
             _,
         ) => {
             return Err(ub("đối số sai dạng"));

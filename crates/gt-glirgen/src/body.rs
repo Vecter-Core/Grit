@@ -260,6 +260,8 @@ pub fn runtime_decl(name: &str) -> Option<gt_glir::Decl> {
         "gritrt_heap_free" => (vec![G::Ptr, G::I64, G::I64], G::Void),
         "gritrt_secret_wipe" => (vec![G::Ptr, G::I64], G::Void),
         "gritrt_mutex_lock" | "gritrt_mutex_unlock" => (vec![G::Ptr], G::Void),
+        // ADR-P2-13 D1: `core::exit(code: u32)` — `fn_type(i32) void` như `Intr::Exit` của codegen
+        "gritrt_exit" => (vec![G::I32], G::Void),
         _ => return None,
     };
     Some(gt_glir::Decl {
@@ -3203,9 +3205,24 @@ impl Lw<'_> {
                     && !self.cx.bodies.contains_key(node)
                     && let Some(key) = self.cx.keys.get(node)
                 {
-                    // V3-14c / ROADMAP 10a: lời gọi phân kỳ (`target: None`) tới hàm không thân MIR: chỉ `core::abort` có mô hình (loại abort `abort`, như
-                    // `Intr::Abort` của codegen và thông dịch MIR); `core::exit` ... ⇒ `Unsupported` có đếm (chờ mô hình I/O của GLIR).
+                    // V3-14c / ROADMAP 10a: lời gọi phân kỳ (`target: None`) tới hàm không thân MIR: `core::abort` (loại abort `abort`, như `Intr::Abort`
+                    // của codegen và thông dịch MIR) và `core::exit` (ADR-P2-13 D1: `call @gritrt_exit(i32)` rồi bẫy `unreachable` như `trap.*` sau
+                    // `gritrt_exit` của codegen); hàm không thân khác ⇒ `Unsupported` có đếm.
                     let Some(tg) = target else {
+                        if key.ends_with("core::exit") {
+                            let vals = self.read_args_then_wipe(bi, args)?;
+                            let [code] = vals.as_slice() else {
+                                return un("core::exit: cần đúng một đối số");
+                            };
+                            self.push(Inst::Call {
+                                d: None,
+                                ret: G::Void,
+                                callee: "gritrt_exit".to_string(),
+                                args: vec![code.clone()],
+                            });
+                            self.finish(Term::Abort("unreachable".into()), None);
+                            return Ok(());
+                        }
                         if !key.ends_with("core::abort") {
                             return un("Call không trở về");
                         }
