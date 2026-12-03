@@ -1720,3 +1720,85 @@ fn glir_declassify_leaves_no_unwiped_whole_secret_copy_on_the_stack_v3_14b() {
         gt_glir::print(&lo.module)
     );
 }
+
+/// ROADMAP §0d 10a (QĐ-7 việc 3): `Call { target: None }` hạ được qua GLIR, xoá Secret bằng ĐÚNG `gt_mir::secret::divergent_call_wipes` (sau khi đọc đối số,
+/// TRƯỚC `call`). Mẫu V3-14c (`sink` kết thúc bằng `core::abort`) và `div_spin` (`sink` quay vô hạn; có nhiên liệu): `main` phải được hạ, và
+/// số lần xoá của thông dịch GLIR = của thông dịch MIR = 3 (tính tay: `_used ≔ k` move 1 + `_used` hết phạm vi 1 + `key` move vào lời gọi 1).
+/// Cấu trúc: trong `main` của GLIR, `gritrt_secret_wipe` đứng TRƯỚC lời gọi `sink` (không còn đường trở về để xoá sau).
+#[test]
+fn divergent_calls_lower_through_glir_and_wipe_before_the_call_10a() {
+    use gt_glir::Inst;
+    use gt_glir::interp::Outcome as GO;
+    use gt_mir::interp::{Interp, Outcome as MO};
+    let abort = "ƒ sink(k: Secret<u32>) → ! ! {div} {\n  { _used ≔ k; };\n  core::abort(\"stop\")\n}\nƒ main() → u32 ! {div} {\n  key ≔ Secret::new(12345u32);\n  sink(key)\n}\n";
+    let spin = "ƒ sink(k: Secret<u32>) → ! ! {div} {\n  { _used ≔ k; };\n  ⟳ { }\n}\nƒ main() → u32 ! {div} {\n  key ≔ Secret::new(12345u32);\n  sink(key)\n}\n";
+    for (tag, src, want_abort) in [("abort", abort, true), ("spin", spin, false)] {
+        let res = check(
+            &[SourceInput {
+                name: "main.gt".to_string(),
+                text: src.to_string(),
+            }],
+            &Options::default(),
+        )
+        .expect("check");
+        let art = res.open_gate().expect("cổng");
+        let mir = glir_input_mir(art);
+        let lo = gt_glirgen::lower_module(&art.types, &mir);
+        let verr = gt_glir::verify(&lo.module);
+        assert!(verr.is_empty(), "[{tag}] verifier GLIR: {verr:?}");
+        let node = |key: &str| {
+            art.obl
+                .bodies
+                .iter()
+                .find(|b| b.key == key)
+                .unwrap_or_else(|| panic!("[{tag}] thân {key}"))
+                .node
+        };
+        let (main_node, sink_node) = (node("main::main"), node("main::sink"));
+        let fname = |n| {
+            lo.module
+                .funcs
+                .iter()
+                .find(|g| lo.funcs[&g.name].node == n)
+                .map(|g| g.name.clone())
+        };
+        let (Some(gmain), Some(gsink)) = (fname(main_node), fname(sink_node)) else {
+            panic!(
+                "[{tag}] `main`/`sink` phải hạ được qua GLIR (lời gọi phân kỳ): {:?}",
+                lo.module.funcs.iter().map(|f| &f.name).collect::<Vec<_>>()
+            );
+        };
+        // thứ tự trong `main`: xoá TRƯỚC lời gọi `sink`
+        let f = lo.module.funcs.iter().find(|g| g.name == gmain).unwrap();
+        let flat: Vec<&Inst> = f.blocks.iter().flat_map(|b| b.insts.iter()).collect();
+        let call_at = flat
+            .iter()
+            .position(|i| matches!(i, Inst::Call { callee, .. } if *callee == gsink))
+            .unwrap_or_else(|| panic!("[{tag}] main không gọi sink"));
+        let wipe_at = flat
+            .iter()
+            .position(|i| matches!(i, Inst::Call { callee, .. } if callee == "gritrt_secret_wipe"))
+            .unwrap_or_else(|| panic!("[{tag}] main không xoá key"));
+        assert!(
+            wipe_at < call_at,
+            "[{tag}] xoá ({wipe_at}) phải đứng TRƯỚC lời gọi phân kỳ ({call_at})"
+        );
+        let (g, _, gstats) = gt_glir::interp::run_module_stats(&lo.module, &gmain, &[], 200_000);
+        let mut mi = Interp::new(&mir, 200_000).with_types(&art.types);
+        let m = mi.call_instance("main::main", Vec::new(), Vec::new());
+        assert_eq!(mi.secret_wipes(), 3, "[{tag}] MIR: số lần xoá");
+        assert_eq!(gstats.secret_wipes, 3, "[{tag}] GLIR: số lần xoá");
+        if want_abort {
+            assert!(
+                matches!(&g, GO::Abort(k) if k == "abort"),
+                "[{tag}] GLIR {g:?}"
+            );
+            assert!(
+                matches!(&m, MO::Abort(k) if k == "abort"),
+                "[{tag}] MIR {m:?}"
+            );
+        } else {
+            assert!(matches!(g, GO::OutOfFuel), "[{tag}] GLIR {g:?}");
+        }
+    }
+}
