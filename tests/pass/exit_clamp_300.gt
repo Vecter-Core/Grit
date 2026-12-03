@@ -1,0 +1,5 @@
+// expect: pass
+// note: core::exit(300): runtime kẹp về 255 (ADR-P2-13 D1)
+ƒ main() → u32 ! {div} {
+  core::exit(300u32)
+}

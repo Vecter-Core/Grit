@@ -1,0 +1,5 @@
+// expect: pass
+// note: core::exit(0): thoát bình thường (thông dịch MIR + GLIR + exe, ADR-P2-13 D1)
+ƒ main() → u32 ! {div} {
+  core::exit(0u32)
+}

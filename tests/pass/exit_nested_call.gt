@@ -1,0 +1,12 @@
+// expect: pass
+// note: core::exit qua hai tầng gọi hàm có thân; lệnh sau lời gọi phân kỳ không chạy (ADR-P2-13 D1)
+ƒ leave(code: u32) → ! ! {div} {
+  core::exit(code)
+}
+ƒ middle(x: u32) → u32 ! {div} {
+  ⎇ x > 2u32 { leave(x + 4u32) } ⇝ { x }
+}
+ƒ main() → u32 ! {div} {
+  a ≔ middle(1u32);
+  middle(a + 2u32)
+}

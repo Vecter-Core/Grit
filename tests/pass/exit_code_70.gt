@@ -1,0 +1,5 @@
+// expect: pass
+// note: core::exit(70): trùng mã abort; run_end_from_exit phân loại abort unknown (giới hạn công khai ADR-P2-13 §2)
+ƒ main() → u32 ! {div} {
+  core::exit(70u32)
+}
