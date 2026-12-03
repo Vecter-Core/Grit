@@ -349,3 +349,84 @@ fn fs_write_of_bytes_never_written_is_ub() {
     assert!(matches!(o, Outcome::Ub(_)), "{o:?}");
     assert!(log.written.is_empty());
 }
+
+// ---- S8: ca giết đột biến sống (mô hình đường dẫn rỗng, thư mục gốc không có tệp, đọc qua con trỏ null/đã giải phóng) ----
+
+fn run_src(src: &str, io: &IoFixture) -> Outcome {
+    run_module_io(&module(src), "main", &[], 1000, io).0
+}
+
+#[test]
+fn an_empty_path_is_outside_the_model_not_a_panic_and_the_empty_root_is_still_a_directory() {
+    // đường dẫn rỗng (n = 0) ⇒ `Unmodeled` cho cả `fs_open` và `fs_write`
+    let src = "glir 1
+declare @gritrt_fs_open(ptr, i64) -> i32
+declare @gritrt_fs_write(ptr, i64, ptr, i64) -> i32
+fn @main() -> i64 {
+entry:
+  %h = call i32 @gritrt_fs_open(null, i64 0)
+  %r = cast sext i32 %h to i64
+  ret i64 %r
+}
+fn @w() -> i64 {
+entry:
+  %h = call i32 @gritrt_fs_write(null, i64 0, null, i64 0)
+  %r = cast sext i32 %h to i64
+  ret i64 %r
+}
+";
+    let io = fixture2(b"");
+    assert!(matches!(run_src(src, &io), Outcome::Unmodeled(_)));
+    let (o, ..) = run_module_io(&module(src), "w", &[], 1000, &io);
+    assert!(matches!(o, Outcome::Unmodeled(_)), "{o:?}");
+    // `root` không có tệp nào vẫn là thư mục: mở "." ⇒ −4 (không phải Unmodeled), ghi vào "." ⇒ −4
+    let src = "glir 1
+declare @gritrt_fs_open(ptr, i64) -> i32
+declare @gritrt_fs_write(ptr, i64, ptr, i64) -> i32
+global @dot = 2e
+fn @main() -> i64 {
+entry:
+  %h = call i32 @gritrt_fs_open(@dot, i64 1)
+  %w = call i32 @gritrt_fs_write(@dot, i64 1, @dot, i64 1)
+  %a = cast sext i32 %h to i64
+  %b = cast sext i32 %w to i64
+  %r = bin add i64 %a, %b
+  ret i64 %r
+}
+";
+    let io = IoFixture {
+        files: Default::default(),
+        ..fixture2(b"")
+    };
+    assert_eq!(run_src(src, &io), neg(-8));
+}
+
+#[test]
+fn reading_bytes_through_a_null_or_freed_pointer_is_ub_for_every_io_reader() {
+    let null = "glir 1
+declare @gritrt_write_str(ptr, i64) -> void
+fn @main() -> i64 {
+entry:
+  call void @gritrt_write_str(null, i64 1)
+  ret i64 i64 0
+}
+";
+    let o = run_src(null, &fixture2(b""));
+    assert!(matches!(o, Outcome::Ub(_)), "{o:?}");
+    let freed = "glir 1
+declare @gritrt_write_str(ptr, i64) -> void
+declare @gritrt_heap_alloc(i64, i64) -> ptr
+declare @gritrt_heap_free(ptr, i64, i64) -> void
+fn @main() -> i64 {
+entry:
+  %p = call ptr @gritrt_heap_alloc(i64 1, i64 1)
+  store i8 i8 65, %p
+  call void @gritrt_heap_free(%p, i64 1, i64 1)
+  call void @gritrt_write_str(%p, i64 1)
+  ret i64 i64 0
+}
+";
+    let (o, _, log) = run_module_io(&module(freed), "main", &[], 1000, &fixture2(b""));
+    assert!(matches!(o, Outcome::Ub(_)), "{o:?}");
+    assert!(log.stdout.is_empty(), "không được ghi gì khi Ub");
+}
