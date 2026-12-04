@@ -1,0 +1,19 @@
+// expect: fail G0113
+// note: S14: `@gritrt_spawn` vừa `declare` đúng bảng vừa `fn` CÓ THÂN — vẫn không phải runtime (G0107 kèm theo); đột biến bỏ kiểm "không có thân" phải bị giết
+glir 1
+declare @gritrt_alloc(i64) -> ptr
+declare @gritrt_spawn(ptr, ptr) -> void
+fn @gritrt_spawn(%f: ptr, %p: ptr) -> void {
+entry:
+  ret void
+}
+fn @gt.tramp.0(%blk: ptr) -> void {
+entry:
+  ret void
+}
+fn @main() -> void {
+entry:
+  %box = call ptr @gritrt_alloc(i64 4)
+  call void @gritrt_spawn(fn @gt.tramp.0, %box)
+  ret void
+}

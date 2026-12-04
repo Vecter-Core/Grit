@@ -1,0 +1,15 @@
+// expect: fail G0114
+// note: S14: đích tên đúng nhưng KHÔNG tham số — kiểm chữ ký phải từ chối mà không chỉ mục `params[0]` ngoài biên
+glir 1
+declare @gritrt_alloc(i64) -> ptr
+declare @gritrt_spawn(ptr, ptr) -> void
+fn @gt.tramp.0() -> void {
+entry:
+  ret void
+}
+fn @main() -> void {
+entry:
+  %box = call ptr @gritrt_alloc(i64 4)
+  call void @gritrt_spawn(fn @gt.tramp.0, %box)
+  ret void
+}

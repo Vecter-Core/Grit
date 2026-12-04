@@ -440,3 +440,107 @@ fn count_corpus_samples_that_spawn_from_a_static_initializer() {
         "spawn trong khởi tạo static: {in_static:?}"
     );
 }
+
+// ---------------------------------------------------------------- S14 (đột biến spawn, 2026-12-04): ca giết mutant sống của glirgen
+
+/// worker KHÔNG hạ được (gọi qua giá trị hàm: `main::apply` không có chữ ký GLIR) ⇒ hàm `spawn` nó cũng KHÔNG hạ được và không để lại bước đệm
+/// mồ côi: cạnh "spawn gọi worker" PHẢI được ghi vào đồ thị gọi (đột biến bỏ cạnh ⇒ `main` được giữ mà bước đệm thiếu).
+#[test]
+fn a_spawner_of_an_unlowerable_worker_is_excluded_with_no_orphan_trampoline() {
+    let src = "ƒ inc(x: u64) → u64 ! ∅ { x +% 1u64 }
+ƒ apply(f: ƒ(u64) → u64 ! ∅, x: u64) → u64 ! {div} { f(x) }
+ƒ w(n: u64) ! {div} { y ≔ apply(inc, n); }
+ƒ main() → u64 ! {div} {
+  spawn(w, 1u64);
+  0u64
+}
+";
+    lower_src(src, |_art, _mir, lo| {
+        assert!(
+            !lo.funcs.contains_key(&gt_glirgen::glir_name("main::main")),
+            "spawner của worker không hạ được phải bị loại: {:?}",
+            lo.funcs.keys().collect::<Vec<_>>()
+        );
+        assert!(
+            lo.tramps.is_empty()
+                && !lo
+                    .module
+                    .funcs
+                    .iter()
+                    .any(|f| gt_glir::is_tramp_name(&f.name)),
+            "không được còn bước đệm mồ côi: {:?}",
+            lo.tramps
+        );
+        assert!(
+            lo.bad.iter().any(|(k, _, _)| k == "main::main"),
+            "main phải nằm trong `bad`: {:?}",
+            lo.bad.iter().map(|b| &b.0).collect::<Vec<_>>()
+        );
+    });
+}
+
+/// hạ MỘT thân lẻ (`lower_body`) không có chỗ đặt bước đệm ⇒ thân dùng `spawn` bị từ chối (fail-closed), không trả hàm có `fn @gt.tramp.of.…` tạm.
+#[test]
+fn lowering_a_single_body_that_spawns_is_refused() {
+    let src = read("glir_spawn_counter.gt");
+    let res = check(
+        &[SourceInput {
+            name: "main.gt".to_string(),
+            text: src,
+        }],
+        &Options::default(),
+    )
+    .expect("check");
+    let art = res.open_gate().expect("cổng");
+    let mir = glir_input_mir(art);
+    let b = mir
+        .bodies
+        .iter()
+        .find(|b| b.key == "main::main")
+        .expect("thân main");
+    let r = gt_glirgen::lower_body(&art.types.db, b);
+    assert!(
+        r.is_err(),
+        "thân có spawn phải bị từ chối khi hạ lẻ, được: {r:?}"
+    );
+}
+
+/// `spawn` trong hàm khởi tạo của `■ A` chạy worker dùng `■ B` khai báo SAU `A`: cạnh ẩn "khởi tạo gọi worker" PHẢI vào đồ thị phụ thuộc static ⇒ `B`
+/// được khởi tạo TRƯỚC `A` (đột biến bỏ cạnh ⇒ thứ tự khai báo ⇒ verifier từ chối G0112 hoặc mô hình báo `Ub`).
+#[test]
+fn a_static_whose_initializer_spawns_a_worker_is_initialized_after_the_statics_the_worker_uses() {
+    let src = "■ A: Atomic<u64> ≔ Atomic::new(mk());
+■ B: Atomic<u64> ≔ Atomic::new(0u64);
+ƒ w(n: u64) ! ∅ { B.fetch_add(n, AtomicOrdering::SeqCst); }
+ƒ mk() → u64 ! ∅ { spawn(w, 1u64); 5u64 }
+ƒ main() → u64 ! ∅ { A.load(AtomicOrdering::SeqCst) }
+";
+    lower_src(src, |_art, _mir, lo| {
+        let m = &lo.module;
+        assert!(
+            gt_glir::verify(m).is_empty(),
+            "verifier: {:?}",
+            gt_glir::verify(m)
+        );
+        let at = |t: &str| {
+            m.statics
+                .iter()
+                .position(|s| s.name.contains(t))
+                .unwrap_or_else(|| panic!("không có static {t}"))
+        };
+        assert!(
+            at("B") < at("A"),
+            "B phải được khởi tạo trước A: {:?}",
+            m.statics.iter().map(|s| &s.name).collect::<Vec<_>>()
+        );
+        let main = lo
+            .funcs
+            .keys()
+            .find(|n| **n == gt_glirgen::glir_name("main::main"))
+            .expect("main");
+        assert_eq!(
+            gt_glir::interp::run_module(m, main, &[], 1_000_000),
+            gt_glir::interp::Outcome::Value(Some(5))
+        );
+    });
+}
