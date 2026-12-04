@@ -394,9 +394,8 @@ fn in_sub(db: &TypeDb, t: &Ty, depth: u32, budget: &mut u32, w: &mut Walk) -> bo
             } else {
                 match db.adts.get(def).map(|a| &a.kind) {
                     Some(gt_types::AdtKind::Enum(vs)) => (0..vs.len()).all(|v| {
-                        crate::variant_fields(db, *def, args, v).is_ok_and(|fs| {
-                            fs.iter().all(|x| in_sub(db, x, depth + 1, budget, w))
-                        })
+                        crate::variant_fields(db, *def, args, v)
+                            .is_ok_and(|fs| fs.iter().all(|x| in_sub(db, x, depth + 1, budget, w)))
                     }),
                     _ => false,
                 }
