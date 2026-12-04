@@ -102,6 +102,10 @@ struct St<'a> {
     freed: &'a RefCell<BTreeSet<usize>>,
     /// tập con của `freed` chỉ để chọn THÔNG BÁO: slot của khung luồng tạo đang bị cấm trong lúc worker `gritrt_spawn` chạy (ADR-P2-13 D5)
     suspended: &'a RefCell<BTreeSet<usize>>,
+    /// tập con của `freed` chỉ để chọn THÔNG BÁO: vùng khác của luồng tạo (không đi qua hộp) bị cấm trong lúc worker chạy (FB-S10b)
+    foreign: &'a RefCell<BTreeSet<usize>>,
+    /// tập con của `freed` chỉ để chọn THÔNG BÁO: vùng đã đi qua hộp sang worker (FB-S10b) — luồng tạo chạm lại ⇒ `Ub`
+    moved: &'a RefCell<BTreeSet<usize>>,
     /// căn lề (byte) BẢO ĐẢM của đầu mỗi vùng (xem `Glob::aligns`)
     aligns: &'a RefCell<BTreeMap<usize, u64>>,
 }
@@ -152,6 +156,17 @@ impl St<'_> {
         if self.suspended.borrow().contains(&a) {
             return Err(
                 "worker chạm ngăn xếp luồng tạo (slot của khung đang sống tại điểm spawn)".into(),
+            );
+        }
+        if self.foreign.borrow().contains(&a) {
+            return Err(
+                "worker chạm vùng của luồng tạo không chuyển qua hộp (Arena/heap/hộp khác của luồng tạo)".into(),
+            );
+        }
+        if self.moved.borrow().contains(&a) {
+            return Err(
+                "dùng vùng đã chuyển cho worker qua hộp (với luồng tạo coi như đã giải phóng)"
+                    .into(),
             );
         }
         if self.freed.borrow().contains(&a) {
@@ -587,6 +602,7 @@ fn run_module_full(
         aligns.insert(mem.len(), l.align.max(1));
         mem.push(vec![Byte::Uninit; l.size as usize]);
     }
+    let shared_end = mem.len();
     let mut refs: Vec<usize> = Vec::new();
     let vals: Vec<Val> = args
         .iter()
@@ -621,6 +637,7 @@ fn run_module_full(
     let glob = Glob {
         gl,
         nro,
+        shared_end,
         funcs,
         decls,
         freed: RefCell::new(BTreeSet::new()),
@@ -632,8 +649,11 @@ fn run_module_full(
         io,
         iost: RefCell::new(IoState::default()),
         boxes: RefCell::new(BTreeMap::new()),
-        frames: RefCell::new(Vec::new()),
+        // vùng `Arg::Ref`/`Arg::Fat` là ngăn xếp của NGƯỜI GỌI hàm vào (FB-S10a): một "khung" đáy luôn sống, bị cấm như slot khi worker chạy
+        frames: RefCell::new(refs.iter().map(|r| (*r, r + 1)).collect()),
         suspended: RefCell::new(BTreeSet::new()),
+        foreign: RefCell::new(BTreeSet::new()),
+        moved: RefCell::new(BTreeSet::new()),
         level: std::cell::Cell::new(0),
         holders: RefCell::new(BTreeMap::new()),
     };
@@ -730,6 +750,8 @@ fn init_statics(
 struct Glob<'m> {
     gl: BTreeMap<String, usize>,
     nro: usize,
+    /// các vùng `< shared_end` là global + static: CHIA SẺ giữa các luồng (không bao giờ bị cấm/chuyển bởi `gritrt_spawn`)
+    shared_end: usize,
     /// chỉ mục tên hàm → hàm (tra callee không tuyến tính theo số hàm của module)
     funcs: BTreeMap<&'m str, &'m Func>,
     /// `declare` của module: tên → (kiểu tham số, kiểu trả)
@@ -754,6 +776,10 @@ struct Glob<'m> {
     frames: RefCell<Vec<(usize, usize)>>,
     /// vùng slot của luồng tạo đang bị cấm (tập con của `freed`, xem `St::suspended`)
     suspended: RefCell<BTreeSet<usize>>,
+    /// vùng khác của luồng tạo đang bị cấm (tập con của `freed`, xem `St::foreign`)
+    foreign: RefCell<BTreeSet<usize>>,
+    /// vùng đã chuyển cho worker qua hộp (tập con của `freed`, xem `St::moved`)
+    moved: RefCell<BTreeSet<usize>>,
     /// mức spawn hiện tại (0 = `main`, +1 mỗi `gritrt_spawn` đang chạy háo hức)
     level: std::cell::Cell<u32>,
     /// ô khoá `(vùng, offset)` đang giữ → mức spawn của người giữ
@@ -1088,7 +1114,12 @@ fn runtime_call(
         // `Layout` đó — sai là UB của Rust); khối thành đã giải phóng (truy cập/trả lần hai sau ⇒ `Ub`)
         ("gritrt_heap_free", [Val::Ptr(a, off), Val::Int(size), Val::Int(align)]) => {
             let mut heap = glob.heap.borrow_mut();
-            if *off != 0 || heap.get(a) != Some(&(*size, *align)) {
+            // khối đã chuyển cho worker / của luồng tạo đang bị cấm: không còn thuộc người gọi (FB-S10b)
+            if glob.moved.borrow().contains(a) {
+                return Err(ub("trả khối đã chuyển cho worker qua hộp"));
+            }
+            if *off != 0 || heap.get(a) != Some(&(*size, *align)) || glob.freed.borrow().contains(a)
+            {
                 return Err(ub(
                     "trả khối không phải đầu khối heap còn sống cùng (cỡ, căn lề)",
                 ));
@@ -1133,6 +1164,11 @@ fn runtime_call(
             };
             let level = glob.level.get();
             match decode_int(cell, 64) {
+                // mở khoá ô do luồng KHÁC giữ (mức khác; mọi ô đang giữ thuộc luồng còn sống nhờ luật "worker kết thúc khi còn giữ khoá"
+                // ⇒ `Ub`) phá loại trừ tương hỗ ở exe — runtime không kiểm chủ (FB-S10c)
+                Ok(1) if set == 0 && glob.holders.borrow().get(&(*a, *off)) != Some(&level) => {
+                    return Err(ub("mở khoá ô không do luồng này giữ"));
+                }
                 Ok(v) if v == want => {
                     cell.copy_from_slice(&int_bytes(set, 8));
                     if set == 1 {
@@ -1233,6 +1269,11 @@ fn runtime_call(
         }
         "gritrt_arena_reset" => {
             let k = handle(ints[0])?;
+            // giải phóng THẬT: bỏ khỏi tập "đang cấm" để `spawn_call` không hồi sinh vùng khi worker xong (FB-S10b)
+            for r in &arenas[k] {
+                glob.suspended.borrow_mut().remove(r);
+                glob.foreign.borrow_mut().remove(r);
+            }
             glob.freed.borrow_mut().extend(arenas[k].drain(..));
             Ok(None)
         }
@@ -1240,9 +1281,40 @@ fn runtime_call(
     }
 }
 
+/// Các vùng tới được từ `roots` qua mảnh con trỏ (`Byte::P`), không đi vào vùng `stop` (vùng gốc bị `stop` cũng bị bỏ).
+fn closure(
+    mem: &[Vec<Byte>],
+    roots: impl IntoIterator<Item = usize>,
+    stop: impl Fn(usize) -> bool,
+) -> BTreeSet<usize> {
+    let mut seen = BTreeSet::new();
+    let mut work: Vec<usize> = roots.into_iter().collect();
+    while let Some(r) = work.pop() {
+        if r >= mem.len() || seen.contains(&r) || stop(r) {
+            continue;
+        }
+        seen.insert(r);
+        for b in &mem[r] {
+            if let Byte::P(q, _, _) = b {
+                work.push(*q);
+            }
+        }
+    }
+    seen
+}
+
+/// Vùng CHIA SẺ giữa các luồng: global/static (`< shared_end`) và mọi vùng còn sống tới được từ chúng qua con trỏ (vd khối heap do `■ Mutex` giữ).
+fn shared_closure(mem: &[Vec<Byte>], glob: &Glob<'_>) -> BTreeSet<usize> {
+    closure(mem, 0..glob.shared_end, |r| {
+        r >= glob.shared_end && glob.freed.borrow().contains(&r)
+    })
+}
+
 /// `call void @gritrt_spawn(fn @t, p)` (ADR-P2-13 §4.1 "Ngữ nghĩa tham chiếu" + D5): chạy `@t(p)` NGAY tới hết ở mức spawn +1 (MỘT thứ tự xen kẽ hợp lệ; không chứng minh gì
-/// về đa luồng). `p` phải là `(hộp, 0)` của một hộp `gritrt_alloc` CHƯA trao; trong lúc worker chạy, slot của MỌI khung đang sống (luồng tạo và tổ tiên) bị cấm;
-/// worker xong ⇒ hộp thành đã giải phóng. Kết quả không phải `Value(None)` của worker là kết quả của cả lần chạy.
+/// về đa luồng). `p` phải là `(hộp, 0)` của một hộp `gritrt_alloc` CHƯA trao và còn sống; trong lúc worker chạy, slot của MỌI khung đang sống (luồng tạo,
+/// tổ tiên, người gọi hàm vào), vùng Arena và mọi vùng khác của luồng tạo KHÔNG đi qua hộp bị cấm; worker xong ⇒ hộp và mọi vùng đi qua hộp thành không
+/// dùng được với luồng tạo (duyệt diff S10/S11: FB-S10a/b); worker kết thúc khi còn giữ khoá ⇒ `Ub` (FB-S10c). Kết quả không phải `Value(None)` của
+/// worker là kết quả của cả lần chạy.
 fn spawn_call(
     st: &mut St<'_>,
     cargs: &[Opd],
@@ -1279,18 +1351,41 @@ fn spawn_call(
             ));
         }
     }
-    // cấm slot của mọi khung đang sống: đánh dấu như vùng đã giải phóng (mọi đường truy cập đã kiểm `freed`) + `suspended` để thông báo đúng
+    // hộp chưa trao nhưng đã đi qua hộp khác sang worker (hoặc đang bị cấm) không trao lại được (FB-S10b)
+    st.live(a).map_err(|e| ub(&e))?;
+    // Phân vùng tại điểm spawn (ADR-P2-13 D5 + duyệt S10/S11): CHIA SẺ = global/static + mọi vùng tới được từ chúng qua con trỏ + vùng chỉ-đọc;
+    // NGĂN XẾP = slot của mọi khung đang sống + vùng của người gọi hàm vào + vùng Arena (tham chiếu `&'a` không `Send`); CHUYỂN = hộp + vùng tới
+    // được từ hộp qua con trỏ, không đi qua CHIA SẺ/NGĂN XẾP. Mọi vùng sống khác của luồng tạo bị cấm trong lúc worker chạy; xong ⇒ CHUYỂN thành
+    // không dùng được với luồng tạo (trừ phần worker đã gửi vào CHIA SẺ).
+    let shared = shared_closure(st.mem, glob);
+    let stack: BTreeSet<usize> = glob
+        .frames
+        .borrow()
+        .iter()
+        .flat_map(|&(s, e)| s..e)
+        .chain(glob.arenas.borrow().iter().flatten().copied())
+        .collect();
+    let given = closure(st.mem, [a], |r| {
+        glob.freed.borrow().contains(&r)
+            || glob.is_ro(r)
+            || shared.contains(&r)
+            || stack.contains(&r)
+    });
     let mut taken = Vec::new();
     {
         let mut freed = glob.freed.borrow_mut();
         let mut sus = glob.suspended.borrow_mut();
-        for &(s, e) in glob.frames.borrow().iter() {
-            for r in s..e.min(st.mem.len()) {
-                if freed.insert(r) {
-                    sus.insert(r);
-                    taken.push(r);
-                }
+        let mut foreign = glob.foreign.borrow_mut();
+        for r in glob.shared_end..st.mem.len() {
+            if glob.is_ro(r) || shared.contains(&r) || given.contains(&r) || !freed.insert(r) {
+                continue;
             }
+            if stack.contains(&r) {
+                sus.insert(r);
+            } else {
+                foreign.insert(r);
+            }
+            taken.push(r);
         }
     }
     let level = glob.level.get();
@@ -1300,11 +1395,26 @@ fn spawn_call(
     {
         let mut freed = glob.freed.borrow_mut();
         let mut sus = glob.suspended.borrow_mut();
+        let mut foreign = glob.foreign.borrow_mut();
+        // chỉ mở lại vùng VẪN đang bị cấm (vùng worker đã giải phóng thật — Arena reset — giữ nguyên đã giải phóng)
         for r in taken {
-            freed.remove(&r);
-            sus.remove(&r);
+            if sus.remove(&r) || foreign.remove(&r) {
+                freed.remove(&r);
+            }
         }
-        freed.insert(a);
+    }
+    let shared_after = shared_closure(st.mem, glob);
+    {
+        let mut freed = glob.freed.borrow_mut();
+        let mut moved = glob.moved.borrow_mut();
+        for r in given {
+            if !shared_after.contains(&r) && freed.insert(r) {
+                moved.insert(r);
+            }
+        }
+    }
+    if matches!(out, Outcome::Value(None)) && glob.holders.borrow().values().any(|h| *h > level) {
+        return Err(ub("worker kết thúc khi còn giữ khoá"));
     }
     match out {
         Outcome::Value(None) => Ok(()),
@@ -1356,6 +1466,8 @@ fn exec_frame(
         ro: &glob.ro,
         freed: &glob.freed,
         suspended: &glob.suspended,
+        foreign: &glob.foreign,
+        moved: &glob.moved,
         aligns: &glob.aligns,
     };
     if args.len() != f.params.len() {
