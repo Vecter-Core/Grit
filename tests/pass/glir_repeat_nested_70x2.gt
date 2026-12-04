@@ -1,0 +1,15 @@
+// expect: pass
+// note: ADR-P2-13 §13.2 S16: `[[1u8; 2]; 70]` (mảng lồng; ngoài n = 70 > 64 ⇒ vòng, trong n = 2 ⇒ phần tử là mảng) — đầu/giữa/cuối
+ƒ main() → u64 ! ∅ {
+  μa ≔ [[1u8; 2]; 70];
+  a[0][0] ← 9u8;
+  a[69][1] ← 8u8;
+  a[35][0] ← 4u8;
+  μi ≔ 0usize;
+  μt ≔ 0u64;
+  ⟳ i < 70usize ↓ 70usize - i {
+    t ← t + (a[i][0] as u64) + (a[i][1] as u64);
+    i ← i + 1;
+  }
+  t * 1000000u64 + (a[0][0] as u64) * 10000u64 + (a[69][1] as u64) * 100u64 + (a[35][0] as u64)
+}

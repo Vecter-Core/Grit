@@ -1,0 +1,17 @@
+// expect: pass
+// note: ADR-P2-13 §13.2 S16: `[v; n]` với n = 65 (> 64) hạ thành VÒNG GLIR như codegen (`rep.cond/body/end`); đọc phần tử ĐẦU, giữa, CUỐI (biên n-1) và tổng
+ƒ main() → u64 ! ∅ {
+  μa ≔ [7u8; 65];
+  a[0] ← 1u8;
+  a[64] ← 2u8;
+  (a[0] as u64) * 1000000u64 + (a[32] as u64) * 1000u64 + (a[64] as u64) + sum(&a[0usize..65usize])
+}
+ƒ sum(s: &[u8]) → u64 ! ∅ {
+  μi ≔ 0usize;
+  μt ≔ 0u64;
+  ⟳ i < s.len() ↓ s.len() - i {
+    t ← t + (s[i] as u64);
+    i ← i + 1;
+  }
+  t
+}

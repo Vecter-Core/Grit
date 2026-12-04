@@ -79,3 +79,18 @@ fn option_unwrap_of_secret_wipes_the_temporary_like_codegen() {
     }
     assert!(total >= 1, "mẫu phải có xoá Secret: {total}");
 }
+
+/// ADR-P2-13 §13.2 S16: `[v; n]` với n > 64 hạ thành VÒNG GLIR (không trải phẳng, không `Unsupported("Repeat lớn")`); mỗi mẫu đọc phần tử đầu, giữa, cuối
+#[test]
+fn repeat_over_64_lowers_to_a_loop_and_agrees_on_the_boundaries() {
+    for (name, want) in [
+        ("glir_repeat_65_u8.gt", "1007446"),
+        ("glir_repeat_128_u8.gt", "1703005009"),
+        ("glir_repeat_4096_u64.gt", "12979400200100"),
+        ("glir_repeat_struct_200.gt", "3762187"),
+        ("glir_repeat_nested_70x2.gt", "158090804"),
+    ] {
+        let (_, g) = three_ways(name);
+        assert_eq!(g.value.as_deref(), Some(want), "{name}: {g:?}");
+    }
+}

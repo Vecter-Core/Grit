@@ -1,0 +1,18 @@
+// expect: pass
+// note: ADR-P2-13 §13.2 S16: `[v; 4096]` (trần mảng của `in_sub`) phần tử u64 — vòng GLIR; đầu/giữa/cuối, tổng
+ƒ sum(s: &[u64]) → u64 ! ∅ {
+  μi ≔ 0usize;
+  μt ≔ 0u64;
+  ⟳ i < s.len() ↓ s.len() - i {
+    t ← t + s[i];
+    i ← i + 1;
+  }
+  t
+}
+ƒ main() → u64 ! ∅ {
+  μa ≔ [3u64; 4096];
+  a[0] ← 100u64;
+  a[2048] ← 200u64;
+  a[4095] ← 400u64;
+  a[0] + a[2048] * 1000u64 + a[4095] * 1000000u64 + sum(&a[0usize..4096usize]) * 1000000000u64
+}

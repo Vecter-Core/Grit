@@ -1,0 +1,17 @@
+// expect: pass
+// note: ADR-P2-13 §13.2 S16: `[S; 200]` với S là struct (phần tử nhiều trường, kích thước ≠ 1) — vòng GLIR chép ĐÚNG khoảng cách phần tử; đầu/giữa/cuối
+▢ S { a: u32, b: u8, c: u64 }
+⊐ Copy for S { }
+ƒ main() → u64 ! ∅ {
+  μa ≔ [S { a: 5, b: 6, c: 7 }; 200];
+  a[0].c ← 70u64;
+  a[199].a ← 50u32;
+  a[100].b ← 60u8;
+  μi ≔ 0usize;
+  μt ≔ 0u64;
+  ⟳ i < 200usize ↓ 200usize - i {
+    t ← t + (a[i].a as u64) + (a[i].b as u64) + a[i].c;
+    i ← i + 1;
+  }
+  t * 1000u64 + a[0].c + (a[199].a as u64) + (a[100].b as u64) + (a[199].c)
+}
