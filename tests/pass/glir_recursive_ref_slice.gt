@@ -1,0 +1,35 @@
+// expect: pass
+// note: ADR-P2-13 §14.7 C1: kiểu đệ quy qua lát `&[N]` (cạnh `Ref` fat pointer trên chu trình) có `Cell<u64>` trong nút; gốc có 2 con (giá trị 5, 7) lấy từ một Vec trong Arena; `set` qua `&N` rồi cộng; kỳ vọng tính tay: tổng trước 1+5+7 = 13, sau 26 ⇒ main trả 0
+▢ N<'a> { v: Cell<u64>, kids: &'a [N<'a>] }
+ƒ sum<'a>(n: &'a N<'a>) → u64 ! ∅ {
+  μt ≔ n.v.get();
+  ks ≔ n.kids;
+  μi ≔ 0usize;
+  ⟳ i < ks.len() ↓ ks.len() - i {
+    t ← t + ks[i].v.get();
+    i ← i + 1usize;
+  }
+  t
+}
+ƒ bump<'a>(n: &'a N<'a>) ! ∅ {
+  n.v.set(n.v.get() * 2u64);
+  ks ≔ n.kids;
+  μi ≔ 0usize;
+  ⟳ i < ks.len() ↓ ks.len() - i {
+    ks[i].v.set(ks[i].v.get() * 2u64);
+    i ← i + 1usize;
+  }
+}
+ƒ main() → u64 ! {mem} {
+  μar ≔ Arena::new();
+  μe ≔ Vec::new(&ar);
+  μk ≔ Vec::new(&ar);
+  k.push(N { v: Cell::new(5u64), kids: e.as_slice() });
+  k.push(N { v: Cell::new(7u64), kids: e.as_slice() });
+  root ≔ N { v: Cell::new(1u64), kids: k.as_slice() };
+  μbad ≔ 0u64;
+  ⎇ sum(&root) != 13u64 { bad ← bad + 1u64; }
+  bump(&root);
+  ⎇ sum(&root) != 26u64 { bad ← bad + 2u64; }
+  bad
+}

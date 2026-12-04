@@ -21,8 +21,9 @@ use support::{
 // S17 (2026-12-04, `&str ==` hạ được; +3 chương trình so được: `glir_str_eq`, `glir_str_eq_io` và 1 chương trình cũ rời lớp "khác"; golden: `45_match_exhaustive_forms`, `eq_structural_tuple_option_struct_enum` 1 → 0 instance không hạ được): 18300/18440; không tính 2 chương trình > 1000 hàm: 266/406 — ngưỡng nâng 18300 / 266
 // S18 (2026-12-04, kiểu đệ quy qua `Ref` hạ được; +3 chương trình so được, 3 mẫu `glir_recursive_ref_*`): 18311/18451; không tính 2 chương trình > 1000 hàm: 277/417 — ngưỡng nâng 18311 / 277
 // S19 (2026-12-04, +2 mẫu khoá độ nhạy `in_sub`: `main` của chúng so được): 18313/18453; không tính 2 chương trình > 1000 hàm: 279/419 — ngưỡng nâng 18313 / 279
-const T1_MIN: usize = 18313;
-const T1_SMALL_MIN: usize = 279;
+// C1 (ADR-P2-13 §14.7, 2026-12-04, +5 mẫu `glir_recursive_ref_{secret,cell,secret_cell,vec_of_refs,slice}` so được): 18329/18471; không tính 2 chương trình > 1000 hàm: 295/437 — ngưỡng nâng 18329 / 295
+const T1_MIN: usize = 18329;
+const T1_SMALL_MIN: usize = 295;
 
 /// Các LỚP "không hạ được qua GLIR" của (i′) vế 4 (ADR-P2-02, QĐ-5; ROADMAP 0d #8). Mỗi `main` không hạ được rơi vào ĐÚNG MỘT lớp theo nguyên
 /// nhân gốc (`Lowered::root_cause`); lý do chưa biết ⇒ lớp "khác" (có ngưỡng riêng — không bao giờ bị bỏ im lặng).

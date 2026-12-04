@@ -1,0 +1,40 @@
+// expect: pass
+// note: ADR-P2-13 §14.7 C1: kiểu đệ quy qua `Vec<&N>` (cạnh `Ref` nằm trên chu trình) có `Cell<u64>` trong nút; gốc có 3 con (giá trị 1,2,3) trong Arena; `set` qua `&N` rồi cộng; kỳ vọng tính tay: tổng trước 7 (gốc 1 + 1+2+3), sau 14 ⇒ main trả 0
+▢ N<'a> { v: Cell<u64>, kids: Vec<'a, &'a N<'a>> }
+ƒ sum<'a>(n: &'a N<'a>) → u64 ! ∅ {
+  μt ≔ n.v.get();
+  ks ≔ n.kids.as_slice();
+  μi ≔ 0usize;
+  ⟳ i < ks.len() ↓ ks.len() - i {
+    e ≔ ks[i];
+    t ← t + e.v.get();
+    i ← i + 1usize;
+  }
+  t
+}
+ƒ bump<'a>(n: &'a N<'a>) ! ∅ {
+  n.v.set(n.v.get() * 2u64);
+  ks ≔ n.kids.as_slice();
+  μi ≔ 0usize;
+  ⟳ i < ks.len() ↓ ks.len() - i {
+    e ≔ ks[i];
+    e.v.set(e.v.get() * 2u64);
+    i ← i + 1usize;
+  }
+}
+ƒ main() → u64 ! {mem} {
+  μar ≔ Arena::new();
+  a ≔ ar.alloc(N { v: Cell::new(1u64), kids: Vec::new(&ar) });
+  b ≔ ar.alloc(N { v: Cell::new(2u64), kids: Vec::new(&ar) });
+  c ≔ ar.alloc(N { v: Cell::new(3u64), kids: Vec::new(&ar) });
+  μk ≔ Vec::new(&ar);
+  k.push(a);
+  k.push(b);
+  k.push(c);
+  root ≔ ar.alloc(N { v: Cell::new(1u64), kids: k });
+  μbad ≔ 0u64;
+  ⎇ sum(root) != 7u64 { bad ← bad + 1u64; }
+  bump(root);
+  ⎇ sum(root) != 14u64 { bad ← bad + 2u64; }
+  bad
+}

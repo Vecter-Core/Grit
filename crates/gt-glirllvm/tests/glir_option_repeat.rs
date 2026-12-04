@@ -127,3 +127,45 @@ fn recursive_types_through_references_lower_and_agree() {
         assert_eq!(g.value.as_deref(), Some("0"), "{name}: {g:?}");
     }
 }
+
+/// ADR-P2-13 §14.7 C1: kiểu đệ quy qua `Ref` có `Secret`/`Cell` (nút ở ngăn xếp cho Secret vì Arena cấm; Arena cho Cell), đệ quy qua `&N` / `Vec<&N>` / `&[N]`:
+/// hạ được và so được ba đường; `main` trả 0 khi mọi tổng/đếm tính tay khớp (xem `note` từng mẫu)
+#[test]
+fn recursive_types_through_references_with_secret_and_cell_lower_and_agree() {
+    for name in [
+        "glir_recursive_ref_secret.gt",
+        "glir_recursive_ref_cell.gt",
+        "glir_recursive_ref_secret_cell.gt",
+        "glir_recursive_ref_vec_of_refs.gt",
+        "glir_recursive_ref_slice.gt",
+    ] {
+        let (_, g) = three_ways(name);
+        assert_eq!(g.value.as_deref(), Some("0"), "{name}: {g:?}");
+    }
+}
+
+/// C1: số `gritrt_secret_wipe` TĨNH của từng hàm trong exe trực tiếp = qua GLIR cho các mẫu đệ quy có Secret (số xoá GLIR == MIR theo hành vi do `glir_cover` khoá)
+#[test]
+fn recursive_types_with_secret_wipe_like_codegen() {
+    for name in [
+        "glir_recursive_ref_secret.gt",
+        "glir_recursive_ref_secret_cell.gt",
+    ] {
+        let (b, _) = three_ways(name);
+        let (d, g) = (wipes(&b.direct_ir), wipes(&b.glir_ir));
+        let mut total = 0;
+        for sym in b.syms.values() {
+            let (nd, ng) = (
+                d.get(sym).copied().unwrap_or(0),
+                g.get(sym).copied().unwrap_or(0),
+            );
+            assert_eq!(nd, ng, "{name} {sym}: số xoá trực tiếp {nd} ≠ GLIR {ng}");
+            total += nd;
+        }
+        eprintln!("WIPES {name} total={total}");
+        assert!(
+            total > 0,
+            "{name}: không có lệnh xoá nào — mẫu không thử Secret"
+        );
+    }
+}

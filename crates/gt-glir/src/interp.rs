@@ -1109,7 +1109,7 @@ fn runtime_call(
     if name == "gritrt_bytes_eq" {
         // `gritrt_bytes_eq(ap, an, bp, bn)` (FB-C13; ADR-P2-13 §13.2 S17), viết lại theo cột ngữ nghĩa của `docs/TCB_INTRINSICS.md`, KHÔNG liên kết `gt-rt`:
         // `an ≠ bn` ⇒ 0 và KHÔNG đọc con trỏ; `an = 0` ⇒ 1 và KHÔNG đọc (null hợp lệ); ngược lại đọc `an` byte mỗi bên (byte chưa ghi/mảnh con trỏ/
-        // ngoài vùng/null/vùng đã giải phóng ⇒ `Ub`) và trả 1 ⇔ bằng nhau. (Độ dài > `isize::MAX`: runtime trả 0 — mô hình báo `Ub`; Grit không tạo được, CHƯA KIỂM.)
+        // ngoài vùng/null/vùng đã giải phóng ⇒ `Ub`) và trả 1 ⇔ bằng nhau. Mô hình CHẶT hơn runtime ở hai chỗ (ADR-P2-13 §14.4; chỉ có thể làm ĐỎ, không làm xanh giả, vì `Ub` là thất bại ở mọi bộ so): (i) null với `n > 0`: runtime `ffi_bytes` ⇒ `None` ⇒ 0 (V3-39), mô hình `Ub`; (ii) `n > isize::MAX`: runtime trả 0, mô hình `Ub` (Grit không tạo được, CHƯA KIỂM.)
         let [Val::Ptr(a, ao), Val::Int(an), Val::Ptr(b, bo), Val::Int(bn)] = vals else {
             return Err(ub("đối số phải là (ptr, i64, ptr, i64)"));
         };
