@@ -771,6 +771,17 @@ impl<'a> Interp<'a> {
         set(&mut self.frames[fr].locals[local], path, val).map_err(Flow::Bug)
     }
 
+    /// `V::Ref` trỏ tới `V::Str` ⇒ chính `V::Str` đó (FB-S17a); giá trị khác giữ nguyên
+    fn through_str_ref(&self, v: V) -> Result<V, Flow> {
+        match &v {
+            V::Ref(fr, l, p) => match self.get(*fr, *l, p)? {
+                s @ V::Str(_) => Ok(s),
+                _ => Ok(v),
+            },
+            _ => Ok(v),
+        }
+    }
+
     /// Lang item đồng thời/mutability bên trong (`Cell`, `Mutex`, `Atomic`): CÔNG CỤ TEST, NGOÀI TCB, thực thi TUẦN TỰ. Ngữ nghĩa này KHÔNG
     /// phải bằng chứng cho ngữ nghĩa codegen (M10 phải dùng atomics/khoá LLVM thật; ADR-027 §1). `Ok(None)`: không phải intrinsic loại này.
     /// `&str` của thông dịch là `V::Str`: `len`, `slice` (kiểm `from ≤ to ≤ len` và BIÊN KÝ TỰ; sai ⇒ abort `slice_range`)
@@ -1392,7 +1403,16 @@ impl<'a> Interp<'a> {
                 (UnOp::Neg, V::Float(x)) => V::Float(-x),
                 (_, o) => return Err(Flow::Bug(format!("unop trên {o:?}"))),
             },
-            Rvalue::BinaryOp(op, a, b) => binop(*op, self.operand(a)?, self.operand(b)?)?,
+            Rvalue::BinaryOp(op, a, b) => {
+                let (x, y) = (self.operand(a)?, self.operand(b)?);
+                // FB-S17a: `&str` là `V::Str`; một `V::Ref` trỏ tới `V::Str` (đầu vào biên của test) so BẰNG NỘI DUNG như `str_op`, không theo cấu trúc `V`
+                let (x, y) = if matches!(op, BinOp::Eq | BinOp::Ne) {
+                    (self.through_str_ref(x)?, self.through_str_ref(y)?)
+                } else {
+                    (x, y)
+                };
+                binop(*op, x, y)?
+            }
             Rvalue::CheckedBinaryOp(op, a, b) => match (self.operand(a)?, self.operand(b)?) {
                 (V::Int(x, IntTy::U128), V::Int(y, _)) => {
                     // u128 lưu bằng bit trong i128: kiểm tràn phải theo số KHÔNG DẤU (FB-18)
