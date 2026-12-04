@@ -234,6 +234,18 @@ pub fn lower<'c>(
     if !errs.is_empty() {
         return Err(format!("GLIR không qua verifier: {}", errs.join("; ")));
     }
+    // ADR-P2-13 §11 điểm 1(b): Guard miễn hàm hỗ trợ (`gt.tramp.<số>`, `gt_entry`, `main`) khỏi bảng instance THEO TÊN ⇒ một INSTANCE mang tên đó sẽ
+    // lọt khỏi `!gt.instances`. Fail-closed: symbol instance không được mang tên hàm hỗ trợ (chỉ glirgen sinh `gt.tramp.<k>`, và không phải instance)
+    if let Some(gm) = &opts.guard
+        && let Some((_, (sym, _))) = gm
+            .names
+            .iter()
+            .find(|(_, (s, _))| gt_glir::is_tramp_name(s) || s == "gt_entry" || s == "main")
+    {
+        return Err(format!(
+            "symbol instance `{sym}` mang tên hàm hỗ trợ (`gt.tramp.<số>`/`gt_entry`/`main`)"
+        ));
+    }
     let module = ctx.create_module("grit");
     module.set_triple(&tm.get_triple());
     let td = tm.get_target_data();
