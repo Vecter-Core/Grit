@@ -25,6 +25,16 @@ impl Cx<'_> {
 /// hàm runtime duy nhất nhận `Opd::Func` (ADR-P2-13 §4.1(g))
 const SPAWN: &str = "gritrt_spawn";
 
+/// `@gritrt_spawn` của module là `declare` runtime ĐÚNG chữ ký bảng đóng `(ptr, ptr) -> void` (ADR-P2-13 §4.1(g); duyệt diff S9, FB-S9a):
+/// chỉ khi đó `fn @t` ở đối số 0 mới tới runtime. `fn @gritrt_spawn` có thân hoặc `declare` sai chữ ký ⇒ `fn @t` thành `ptr` thường trong
+/// thân người dùng (lưu/so/đọc qua được) ⇒ G0113.
+fn spawn_is_runtime_decl(m: &Module) -> bool {
+    !m.funcs.iter().any(|g| g.name == SPAWN)
+        && m.decls
+            .iter()
+            .any(|d| d.name == SPAWN && d.params == [Ty::Ptr, Ty::Ptr] && d.ret == Ty::Void)
+}
+
 /// `gt.tramp.<chữ số>` (khớp `gt_guard::TRAMP_PREFIX`; ít nhất một chữ số)
 fn is_tramp_name(n: &str) -> bool {
     n.strip_prefix("gt.tramp.")
@@ -512,8 +522,17 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
                     cx.err("G0308", format!("hằng kiểu không nguyên {t:?}"));
                 }
                 if let Opd::Func(t) = o {
-                    if matches!(i, Inst::Call { callee, .. } if callee == SPAWN) && k == 0 {
+                    let at_spawn_arg0 =
+                        matches!(i, Inst::Call { callee, .. } if callee == SPAWN) && k == 0;
+                    if at_spawn_arg0 && spawn_is_runtime_decl(m) {
                         check_spawn_target(&mut cx, t);
+                    } else if at_spawn_arg0 {
+                        cx.err(
+                            "G0113",
+                            format!(
+                                "`fn @{t}`: `@{SPAWN}` phải là `declare @{SPAWN}(ptr, ptr) -> void` (không thân, đúng bảng)"
+                            ),
+                        );
                     } else {
                         cx.err(
                             "G0113",
