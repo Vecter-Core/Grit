@@ -1,0 +1,12 @@
+// expect: fail E0404
+// note: chốt tấn công thật (docs/PHASE2_ADR_DRAFTS.md §15, ca h): W<T> { c: Cell<T> } với T = &'a u64, cùng tấn công treo; PHẢI giữ E0404 trước và sau mọi nới phương sai
+▢ W<T> { c: Cell<T> }
+ƒ main() → u64 ! ∅ {
+  x ≔ 1u64;
+  w ≔ W { c: Cell::new(&x) };
+  {
+    y ≔ 2u64;
+    w.c.set(&y);
+  };
+  *w.c.get()
+}

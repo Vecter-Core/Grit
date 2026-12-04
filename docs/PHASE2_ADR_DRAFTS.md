@@ -521,5 +521,5 @@ Chỉ nới (A), KHÔNG nới (B) (dropck kiểu `may_dangle` là nguồn lỗ s
 4. Đột biến trên mã phương sai mới ≥ 1/2 `tự động` (`tools/mut.py`); đột biến "đối số kiểu của Cell hiệp biến" và "bỏ lan truyền qua ADT lồng" PHẢI chết.
 5. Cổng sạch liền mạch XANH (`tools/gate_clean.sh`) trên đúng commit sửa.
 
-#### 15.5 Bước nhỏ kế tiếp (không đổi hành vi, không cần ADR)
+#### 15.5 Bước nhỏ kế tiếp (không đổi hành vi, không cần ADR) — ĐÃ LÀM 2026-12-04 (3 mẫu `tests/fail/E0404_cell_*`; xem HISTORY; cổng sạch trên commit này CHƯA KIỂM)
 Sonnet thêm `tests/fail/E0404_cell_adt_invariant_known_imprecision.gt` (ca e, `// expect: E0404`, chú thích trỏ §15) để khoá hành vi hiện tại, và chốt g/h vào `tests/fail` nếu `E0404_*`/`E0405_*` hiện có chưa phủ `Cell<&'a>` trong struct/generic theo giá trị. Xong khi: `corpus_e2e` xanh với đúng mã kỳ vọng, cổng sạch xanh. Không làm §15.4 cho tới khi có duyệt. **CHƯA KIỂM:** cơ chế (B) chỉ suy từ đọc `check.rs` + ca b/d/e, chưa lần theo `solve.rs` từng bước.

@@ -1,0 +1,8 @@
+// expect: fail E0404
+// note: GIỚI HẠN ĐÃ BIẾT fail-closed, khoá hành vi hiện tại (docs/PHASE2_ADR_DRAFTS.md §15, ca e): nút tự tham chiếu L<'a> có Secret<u64> VÀ Cell<u64>; Cell<u64> không nhắc vùng nào nhưng bất biến cấp ADT làm 'a bất biến, drop glue của Secret giữ 'a sống ⇒ E0404 oan (Rust nhận). KHÔNG phải FB. Nếu nới (§15.4, cần ADR) thì chuyển mẫu này sang tests/pass; cách né: tách Secret và Cell vào hai kiểu
+⊔ L<'a> { Nil, Cons(Secret<u64>, Cell<u64>, &'a L<'a>) }
+ƒ main() → u64 ! ∅ {
+  n0 ≔ L::Nil;
+  n1 ≔ L::Cons(Secret::new(10u64), Cell::new(1u64), &n0);
+  0u64
+}
