@@ -1210,3 +1210,32 @@ entry:
         "chuyển cho worker",
     );
 }
+
+#[test]
+fn main_using_a_heap_block_it_moved_when_a_stack_slot_in_a_static_also_points_to_it_is_ub_fb_s14a()
+{
+    // `@P → $s → h` và hộp → `h`: `h` đi qua hộp sang worker; con trỏ từ slot ngăn xếp (không phải CHIA SẺ) không giữ `h` lại cho luồng tạo ⇒ sau spawn dùng `h` là `Ub`
+    // (giết đột biến tay: `shared_after` tính không có vùng ngăn xếp)
+    ub_with(
+        "fn @gt.tramp.0(%blk: ptr) -> void {
+entry:
+  ret void
+}
+fn @main() -> i64 {
+slot $s: ptr
+entry:
+  %h = call ptr @gritrt_heap_alloc(i64 8, i64 8)
+  store i64 i64 4, %h
+  store ptr %h, $s
+  store ptr $s, @P
+  %box = call ptr @gritrt_alloc(i64 8)
+  store ptr %h, %box
+  call void @gritrt_spawn(fn @gt.tramp.0, %box)
+  %q = load ptr $s
+  %v = load i64 %q
+  ret i64 %v
+}
+",
+        "chuyển cho worker",
+    );
+}
