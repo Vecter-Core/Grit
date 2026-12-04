@@ -773,13 +773,12 @@ impl<'a> Interp<'a> {
 
     /// `V::Ref` trỏ tới `V::Str` ⇒ chính `V::Str` đó (FB-S17a); giá trị khác giữ nguyên
     fn through_str_ref(&self, v: V) -> Result<V, Flow> {
-        match &v {
-            V::Ref(fr, l, p) => match self.get(*fr, *l, p)? {
-                s @ V::Str(_) => Ok(s),
-                _ => Ok(v),
-            },
-            _ => Ok(v),
+        if let V::Ref(fr, l, p) = &v
+            && let s @ V::Str(_) = self.get(*fr, *l, p)?
+        {
+            return Ok(s);
         }
+        Ok(v)
     }
 
     /// Lang item đồng thời/mutability bên trong (`Cell`, `Mutex`, `Atomic`): CÔNG CỤ TEST, NGOÀI TCB, thực thi TUẦN TỰ. Ngữ nghĩa này KHÔNG
