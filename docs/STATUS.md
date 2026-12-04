@@ -35,6 +35,8 @@ Nhãn hiện hành: **`1.0.0-rc7`** (ứng viên, **CHƯA** phải `1.0.0-seed`)
 
 **GIAI ĐOẠN 2 ĐÃ MỞ (2026-11-23, lệnh Giang; ADR-P2-00).** Xong: **A1 xoá Secret** (ADR-P2-03, TCB B6 CHỜ DUYỆT); **A2/A3 bước 1** kernel chứng chỉ Farkas `gt-kernel` (ADR-P2-04; M7/M8 chỉ tin kernel; đột biến 72/76, 4 sống có lập luận). **A2 bước 2** M7 giữ sự kiện tuyến tính (ADR-P2-05; oracle 82/82, cổng sạch Linux XANH 970/0 trên 52cf4f5). Tiếp: B0 (khoanh phụ thuộc LLVM + đo) và ADR thiết kế SMT (A2). Hiệu năng (dòng D) để CUỐI theo lệnh.
 
+**GLIR (ADR-P2-02/13; cập nhật 2026-12-04, GLIR + `gt-layout` VẪN là ỨNG VIÊN, không đổi TCB/READINESS/nhãn):** cổng liền mạch sạch XANH trên `312eaf6` (1298/0/275) — gồm S17 (`&str ==`), S18 (đệ quy qua `Ref`) ⇒ điều kiện C3 của duyệt §14 ĐÃ ĐÁP ỨNG. Số đo hiện tại (lệnh chạy trên cây làm việc sau §14.7 C1, cổng trên mã này CHƯA KIỂM): `glir_cover` 3875/4104 thân, 21972/22021 instance; `corpus_exe` so được 160/175 (ba đường ≡, 0 lệch), IR trùng bậc 1 18329/18471; `glir_apps` 10/10 hạ được, ca ≡ 40/40; golden 531 tệp. Giới hạn mở: chu trình qua `Vec`/`Owned` ngoài tập con (KNOWN_LIMITATIONS); hàm kiểu-hàm (`main::ap`/`apply`) cần ADR riêng; Windows/COFF CHƯA KIỂM. Chi tiết: `docs/GLIR_DIEU_KIEN_I.md`, `docs/HISTORY.md` #13d.
+
 ## 3. Luật làm việc (bản đầy đủ: `AGENTS.md`, `.claude/skills/grit-contract.md`)
 - Chỉ báo số liệu THẬT từ lệnh đã chạy; ghi `CHƯA KIỂM` cho phần chưa kiểm. Không báo xong khi chưa có cổng liền mạch xanh trên đúng mã đó.
 - Lỗi soundness/false negative = lỗi nghiêm trọng nhất: test ĐỎ trước, sửa sau trong commit riêng, ghi `docs/FIELD_BUGS.md`, mở rộng bộ sinh/oracle, kiểm bằng cách tắt bản sửa.
