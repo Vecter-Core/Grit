@@ -1303,10 +1303,25 @@ fn closure(
     seen
 }
 
+/// Vùng NGĂN XẾP của luồng đang chạy: slot của mọi khung đang sống + vùng Arena (tham chiếu `&'a` không `Send`).
+fn stack_regions(glob: &Glob<'_>) -> BTreeSet<usize> {
+    glob.frames
+        .borrow()
+        .iter()
+        .flat_map(|&(s, e)| s..e)
+        .chain(glob.arenas.borrow().iter().flatten().copied())
+        .collect()
+}
+
 /// Vùng CHIA SẺ giữa các luồng: global/static (`< shared_end`) và mọi vùng còn sống tới được từ chúng qua con trỏ (vd khối heap do `■ Mutex` giữ).
-fn shared_closure(mem: &[Vec<Byte>], glob: &Glob<'_>) -> BTreeSet<usize> {
+/// KHÔNG đi vào và không đi qua vùng NGĂN XẾP (`stack`) hay HỘP (`boxes`): con trỏ từ static tới chúng không biến chúng thành chia sẻ — worker chạm ⇒ `Ub`
+/// (FB-S14a, duyệt ADR-P2-13 §12 (4)).
+fn shared_closure(mem: &[Vec<Byte>], glob: &Glob<'_>, stack: &BTreeSet<usize>) -> BTreeSet<usize> {
     closure(mem, 0..glob.shared_end, |r| {
-        r >= glob.shared_end && glob.freed.borrow().contains(&r)
+        r >= glob.shared_end
+            && (glob.freed.borrow().contains(&r)
+                || stack.contains(&r)
+                || glob.boxes.borrow().contains_key(&r))
     })
 }
 
@@ -1357,14 +1372,8 @@ fn spawn_call(
     // NGĂN XẾP = slot của mọi khung đang sống + vùng của người gọi hàm vào + vùng Arena (tham chiếu `&'a` không `Send`); CHUYỂN = hộp + vùng tới
     // được từ hộp qua con trỏ, không đi qua CHIA SẺ/NGĂN XẾP. Mọi vùng sống khác của luồng tạo bị cấm trong lúc worker chạy; xong ⇒ CHUYỂN thành
     // không dùng được với luồng tạo (trừ phần worker đã gửi vào CHIA SẺ).
-    let shared = shared_closure(st.mem, glob);
-    let stack: BTreeSet<usize> = glob
-        .frames
-        .borrow()
-        .iter()
-        .flat_map(|&(s, e)| s..e)
-        .chain(glob.arenas.borrow().iter().flatten().copied())
-        .collect();
+    let stack = stack_regions(glob);
+    let shared = shared_closure(st.mem, glob, &stack);
     let given = closure(st.mem, [a], |r| {
         glob.freed.borrow().contains(&r)
             || glob.is_ro(r)
@@ -1403,7 +1412,7 @@ fn spawn_call(
             }
         }
     }
-    let shared_after = shared_closure(st.mem, glob);
+    let shared_after = shared_closure(st.mem, glob, &stack_regions(glob));
     {
         let mut freed = glob.freed.borrow_mut();
         let mut moved = glob.moved.borrow_mut();
