@@ -173,7 +173,7 @@ Quy tắc phân biệt: `'x'` (có dấu đóng) là ký tự, `'a` (không có 
 | thực | `f64` | `f32` **dành riêng** (Phase 2): mọi dùng là `E0319`; `%` trên số thực cũng `E0319` |
 | khác | `bool`, `char` (một Unicode scalar), `str` | `str` không biết kích thước, chỉ dùng sau `&`/`&!` |
 | unit, tuple | `()`, `(A, B)`, `(A,)` | truy cập `t.0` |
-| mảng | `[T; N]` | `N` là hằng lúc biên dịch |
+| mảng | `[T; N]` | `N` là hằng lúc biên dịch. `[v; N]` với `N ≠ 1` (kể cả `N` là hằng `□`) đòi `v: Copy` (`E0309`); đường thoát: liệt kê `[a, b, c]` hoặc `Vec` + vòng `push`; `N = 1` chỉ di chuyển nên hợp lệ |
 | lát | `[T]` | chỉ hợp lệ sau `&`/`&!`: `&[T]`, `&![T]` |
 | tham chiếu | `&T`, `&!T`, `&'a T`, `&!'a T` | chung / duy nhất, xem [mục 8](#s8) |
 | hàm tĩnh | `ƒ(A, B) → R ! E` | không bắt biến, không có closure |
@@ -306,7 +306,7 @@ Số thực không có Obligation tràn; NaN/inf theo IEEE-754. Kết quả củ
 ### 3.4 So sánh, logic, số thực
 
 - `==`/`≠` cho số nguyên, `bool`, `char`, `&str` (so byte) và — THEO CẤU TRÚC (2026-11-30, Kiểm kê GĐ1) — tuple, `Option`, `Result`, `Ordering`, `IoError`, struct/enum có `⊐ Eq for X { }` (mọi trường so được; tham số kiểu cần `T: Eq` trên impl; kiểu secret/capability/bộ nhớ: `E0313`; trường không so được: `E0311`). Hai vế được MƯỢN CHUNG (không move), so thẻ biến thể trước rồi mới so payload. Vẫn `E0301`: `&T` (T ≠ `str`; dùng `*a == *b`), lát/mảng, số thực bên trong, kiểu chứa tham số kiểu ở chỗ so, struct/enum không có `Eq`.
-- **`==`/`≠` trên số thực là ĐỎ** (`E0303`, D4); `< > ≤ ≥` vẫn dùng được.
+- **`==`/`≠` trên số thực là ĐỎ** (`E0303`, D4); `< > ≤ ≥` vẫn dùng được. Literal số thực làm pattern của `⌥` cũng là `E0303` (so bằng ngầm). Đường thoát: so bit chính xác `⌥ x.to_bits() { 0x3FF8000000000000u64 ↦ …, _ ↦ … }` (`0.0` và `-0.0` khác bit, NaN theo bit; mẫu `tests/pass/float_match_via_to_bits.gt`), hoặc so khoảng bằng `<`/`≤`.
 - `< > ≤ ≥` trên kiểu KHÔNG phải số/`char` (2026-11-30, Kiểm kê GĐ1): hợp lệ khi kiểu (bỏ mọi lớp `&`) có `Ord` — `T: Ord` trong phạm vi hoặc `⊐ Ord for X` (kể cả impl của `lib/std` cho số nguyên/tuple/`Text`…). Nghĩa: `Ord::cmp(&a, &b)` so với `Less` (`<`), `Greater` (`>`), không-`Greater` (`≤`), không-`Less` (`≥`); hai vế MƯỢN CHUNG (không move). Phương thức riêng tên `cmp` không phải `Ord::cmp` không được dùng (`E0301`). `cmp` tự dùng `<` trên chính kiểu của nó là đệ quy (`E0703`).
 - `∧ ∨` ngắn mạch, toán hạng `bool`. Điều kiện `⎇`/`⟳` phải là `bool`, không có truthiness ngầm.
 - `f64`: IEEE-754, `+ - * /`, so sánh thứ tự, `-x`; phương thức `sqrt to_i64 to_bits is_nan`, hàm `core::f64_from_bits`. Bộ giải M7 coi giá trị `f64` là bí ẩn (không chứng minh được gì về chúng).
@@ -1323,7 +1323,7 @@ Tóm tắt `docs/KNOWN_LIMITATIONS.md` (đọc bản gốc để có số liệu
 - **Chỉ là bằng chứng thực nghiệm.** Borrowck: NLL sound nhưng không complete (dương tính giả đo được 0,92% trên chương trình oracle-sạch); bằng chứng gồm corpus, đột biến toàn crate, oracle động trên 20 000 chương trình ngẫu nhiên; hai lỗ hổng soundness thật đã tìm thấy và vá; còn 4 đột biến chưa giải quyết (3 theo hướng chặt hơn, 1 phụ thuộc việc chưa có mutability bên trong ngoài `Cell`).
 - **Bộ giải M7** (khoảng + zone) sound, không complete; **69 đột biến "xoá thêm check" còn mở** ⇒ mặc định giữ mọi check (`--checks=all`); "chắc chắn sai" dựa trên khả năng tới của phân tích nên có thể từ chối chương trình hợp lệ (hướng chặt hơn). Hàm > 24 biến nguyên: `N0605`; vòng thứ 13 trở đi có biến thể 2 biến có thể `E0702` oan: tách hàm.
 - **Dừng (M8):** biến thể chỉ tuyến tính (±1 hệ số); bước `x ← k·x + c` (k ≥ 2, chỉ nhắc chính `x`) được từ 2026-11-30; `x ← x * x` hay `lo ← lo + w` chưa chứng minh được (dùng mẫu [nhiên liệu](#s4-3) ở 4.3); đệ quy qua giá trị hàm/phương thức trait luôn cần `div`; kiểm dừng phụ thuộc `select_impl` (chọn sai impl có thể bỏ sót chu trình).
-- **Đa luồng:** không TSan, không loom, không oracle động cho đua dữ liệu; thông dịch tuần tự không phải bằng chứng cho codegen; chỉ `Atomic` cho `bool i32 u32 i64 u64 usize`; khoá chỉ qua `Mutex::with`.
+- **Đa luồng:** không TSan, không loom, không oracle động cho đua dữ liệu; thông dịch tuần tự không phải bằng chứng cho codegen; chỉ `Atomic` cho `bool i32 u32 i64 u64 usize` (`Atomic<i128>`/`Atomic<u128>` bị cấm: `E0309`); khoá chỉ qua `Mutex::with`.
 - **IR Guard:** nghĩa vụ nhạy cảm kiểm theo **lớp**, không theo từng điểm; Guard-post đếm abort theo (hàm, loại), không theo vị trí; `release`/`release-o2` đặt bộ tối ưu LLVM vào TCB.
 - **Quét bí mật** (`S101 S102 S201 S202`) là kinh nghiệm, không đầy đủ; taint theo thân hàm, không xuyên hàm.
 - **Unicode:** chỉ phát hiện trộn bảng chữ trong một định danh và `µ`; **không** phát hiện định danh thuần một bảng chữ lạ trông như Latin (cần bảng confusables UTS #39). Danh sách ký tự vô hình là hữu hạn.

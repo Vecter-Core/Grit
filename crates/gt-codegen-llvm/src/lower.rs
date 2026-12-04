@@ -2555,6 +2555,13 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                     let c = llvm(self.builder.build_call(f, &mv, "call"))?;
                     c.try_as_basic_value().basic()
                 } else {
+                    // QĐ-7 (1): intrinsic nhận cả CHỖ MIR (`args`), mà chỗ đã bị xoá ở trên ⇒ intrinsic phân kỳ nhận đối số có thể chứa
+                    // Secret sẽ đọc số 0. Hôm nay không tới được (`core::abort(&str)`, `core::exit(u32)`) ⇒ fail-closed, không đoán
+                    if !divergent_wipes.is_empty() {
+                        return internal(
+                            "intrinsic phân kỳ nhận đối số có thể chứa Secret — chưa có hợp đồng",
+                        );
+                    }
                     let key = self.keys.get(node).cloned().unwrap_or_default();
                     let Some(intr) = Self::intr_of(&key) else {
                         return unsupported(format!("hàm không có thân MIR: {key}"));

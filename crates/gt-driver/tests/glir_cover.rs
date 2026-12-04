@@ -96,6 +96,11 @@ fn every_lowered_body_passes_the_glir_verifier_and_coverage_is_measured() {
             gt_glir::print(m)
         );
         for f in &m.funcs {
+            // bước đệm `gt.tramp.<k>` (S12): hàm hỗ trợ, không phải instance — hình của chúng do `glir_spawn.rs` kiểm
+            if gt_glir::is_tramp_name(&f.name) {
+                assert!(lo.tramps.contains_key(&f.name), "{}: bước đệm lạ", f.name);
+                continue;
+            }
             inst_ok += 1;
             let inst = &lo.funcs[&f.name];
             // thân gốc: hàm hoặc thân hợp đồng `⊳`/`⊲` (FB-P2-03)
@@ -140,8 +145,13 @@ fn every_lowered_body_passes_the_glir_verifier_and_coverage_is_measured() {
     // (chỉ nhân 64 bit; cây làm việc có cả i128: 3621/21688)
     // `□` (call thân const) + `■` (Module::statics, bí danh) — 2026-12-02 (ADR-P2-02 Q8 S2): đo 3736/4001 thân, 21828/21900 instance (cây có thêm mẫu
     // `glir_*`, `div128_glir_exe`); ngưỡng đặt 3725/21810 (chừa các mẫu của lô khác chưa vào cây sạch)
+    // `core::exit` (ADR-P2-13 D1 / S2) — 2026-12-03: 3762/21856 (5 mẫu `exit_*` + `sink` làm tăng cả tử và mẫu số); ngưỡng nâng 3750/21840
+    // lời gọi PHÂN KỲ (`Call { target: None }`: hàm có thân và `core::abort`; V3-14c / 10a) — 2026-12-03: 3742/21834 → 3747/21839 (dòng "Call không trở về" 5 → 0); ngưỡng nâng 3730/21815
+    // I/O đợt W1 (ADR-P2-13 S4: `Cap<Out>`/`Cap<ErrOut>` ra, `Cap<Env>::arg/arg_count`; 4 mẫu `glir_io_*`) — 2026-12-03: 3770/4028 thân, 21864/21929 instance; ngưỡng nâng 3760/21850
+    // I/O đợt W3 (ADR-P2-13 S7: `Cap<Fs>::write`; mẫu `glir_io_write_then_read`) — 2026-12-03: 3798/4039 thân, 21892/21940 instance; ngưỡng nâng 3795/21890
+    // `spawn` (ADR-P2-13 S12: hộp + bước đệm `gt.tramp.k`; 3 mẫu `glir_spawn_*`) — 2026-12-04: 3816/4047 thân, 21913/21964 instance (không tính bước đệm); ngưỡng nâng 3810/21905
     assert!(
-        lowered >= 3725 && inst_ok >= 21810,
+        lowered >= 3810 && inst_ok >= 21905,
         "độ phủ GLIR giảm: thân {lowered}/{total}, instance {inst_ok}/{inst_total}"
     );
 }
@@ -513,6 +523,66 @@ static STATIC_TRANSITIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::At
 /// abort; thông dịch MIR không có `■` ⇒ không so được — module bị loại tường minh và đếm.
 static STATIC_INIT_ABORT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+/// ADR-P2-13 §3.4: thông dịch MIR KHÔNG có I/O (`Bug` "không có thân MIR cho $prelude::Cap<…>/File::…/Host::fs/root_*"), nên oracle không có tham chiếu cho thân
+/// GỌI (kể cả bắc cầu) hàm I/O. Các thân đó bị LOẠI TƯỜNG MINH và ĐẾM theo từng instance; khẳng định (độc lập với thông điệp `Bug`, qua đồ thị gọi GLIR):
+/// instance GLIR chạm một hàm runtime I/O ⇔ instance bị loại. Mọi `Bug` khác vẫn bỏ qua như trước (không đếm vào khớp).
+static IO_INSTANCES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static IO_EXCLUDED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn is_io_bug(m: &str) -> bool {
+    m.strip_prefix("không có thân MIR cho $prelude::")
+        .is_some_and(|k| {
+            k.starts_with("Cap<")
+                || k.starts_with("File::")
+                || k == "Host::fs"
+                || matches!(
+                    k,
+                    "root_fs" | "root_env" | "root_clock" | "root_out" | "root_in" | "root_err"
+                )
+        })
+}
+
+/// hàm GLIR `name` (bắc cầu qua lời gọi trực tiếp) chạm hàm runtime I/O của `RUNTIME_DECLS`?
+fn glir_reaches_io(m: &gt_glir::Module, name: &str) -> bool {
+    const IO: [&str; 14] = [
+        "gritrt_write_str",
+        "gritrt_ewrite_str",
+        "gritrt_write_u64",
+        "gritrt_ewrite_u64",
+        "gritrt_arg_count",
+        "gritrt_arg_ptr",
+        "gritrt_arg_len",
+        "gritrt_stdin_read",
+        "gritrt_fs_read",
+        "gritrt_fs_open",
+        "gritrt_file_len",
+        "gritrt_file_ptr",
+        "gritrt_env_var",
+        "gritrt_fs_write",
+    ];
+    let mut seen = std::collections::BTreeSet::new();
+    let mut todo = vec![name.to_string()];
+    while let Some(n) = todo.pop() {
+        if !seen.insert(n.clone()) {
+            continue;
+        }
+        let Some(f) = m.funcs.iter().find(|f| f.name == n) else {
+            continue;
+        };
+        for b in &f.blocks {
+            for i in &b.insts {
+                if let gt_glir::Inst::Call { callee, .. } = i {
+                    if IO.contains(&callee.as_str()) {
+                        return true;
+                    }
+                    todo.push(callee.clone());
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Thân `b` có `Const::Item` trỏ tới một thân `■` (đếm trên MIR, độc lập với bước hạ).
 fn touches_static(mir: &gt_mir::MirOutput, b: &gt_mir::Body) -> bool {
     let text = format!("{:?}", b.blocks);
@@ -608,6 +678,7 @@ fn diff_src(
         bodies += 1;
         // không tham số ⇒ tất định: một lượt là đủ
         let iters = if ptys.is_empty() { 1 } else { iters };
+        let mut io_bug = false;
         for _ in 0..iters {
             let mut mi = Interp::new(&mir, 200_000).with_types(&art.types);
             let mut margs: Vec<V> = Vec::new();
@@ -691,6 +762,10 @@ fn diff_src(
                 MO::Abort(k) => Err(k),
                 MO::Bug(msg) if msg.contains("hằng ngoài phạm vi thông dịch") => {
                     STATIC_TRANSITIVE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    continue;
+                }
+                MO::Bug(msg) if is_io_bug(&msg) => {
+                    io_bug = true;
                     continue;
                 }
                 _ => continue,
@@ -781,6 +856,19 @@ fn diff_src(
                 }
             }
         }
+        let reaches = glir_reaches_io(module, gname);
+        assert!(
+            !io_bug || reaches,
+            "{} {:?}: MIR báo thiếu thân I/O nhưng GLIR không chạm hàm runtime I/O nào",
+            b.key,
+            inst.args
+        );
+        if reaches {
+            IO_INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if io_bug {
+                IO_EXCLUDED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
     }
     (bodies, runs, aborts, generic)
 }
@@ -822,6 +910,17 @@ fn glir_interpreter_agrees_with_the_mir_interpreter_on_boundary_inputs() {
         STATIC_EXCLUDED.load(std::sync::atomic::Ordering::Relaxed) >= 4
             && STATIC_INIT_ABORT.load(std::sync::atomic::Ordering::Relaxed) >= 1,
         "oracle không thấy thân dùng static / module khởi tạo abort: các mẫu glir_static_* bị bỏ?"
+    );
+    let (io_inst, io_excl) = (
+        IO_INSTANCES.load(std::sync::atomic::Ordering::Relaxed),
+        IO_EXCLUDED.load(std::sync::atomic::Ordering::Relaxed),
+    );
+    eprintln!(
+        "GLIR_DIFF I/O: instance GLIR chạm hàm runtime I/O={io_inst} ; bị loại vì không có tham chiếu MIR={io_excl}"
+    );
+    assert!(
+        io_inst >= 1 && io_excl == io_inst,
+        "§3.4: số instance có lời gọi I/O ({io_inst}) ≠ số bị loại vì MIR không có I/O ({io_excl}): một thân I/O đã được so (hoặc loại) sai lớp"
     );
     assert!(
         bodies >= 5 && runs >= 300 && aborts >= 5 && generic >= 20,
@@ -1470,11 +1569,13 @@ fn glir_interpreter_agrees_with_the_mir_interpreter_on_generated_owned() {
 }
 
 /// Đột biến tự động (`tools/mut.py`, Vec 2026-11-26) sống: `runtime_call` trả "đã hạ" cho MỌI callee không thân MIR (kể cả nhóm DỪNG chờ kiến trúc:
-/// I/O, `Atomic`, `spawn`) ⇒ lời gọi bị BỎ IM LẶNG. Ngưỡng phủ chỉ là cận dưới nên không bắt được; test này đòi các hàm đó KHÔNG hạ (fail-closed).
+/// I/O, `Atomic`, `spawn` — hai nhóm sau đã có mô hình, khoá nay là hàm runtime chưa mô hình) ⇒ lời gọi bị BỎ IM LẶNG. Ngưỡng phủ chỉ là cận dưới nên không bắt được; test này đòi các hàm đó KHÔNG hạ (fail-closed).
 #[test]
 fn runtime_calls_without_a_model_are_never_silently_dropped() {
     let src = "\
 ƒ clock(c: &Cap<Clock>) → u64 ! {io} { c.now() }
+ƒ clock2(c: &Cap<Clock>) → u64 ! {io} { x ≔ c.now(); x +% 1u64 }
+ƒ rr(p: usize) → i32 ! ∅ { raw_read(p) }
 ƒ wk(x: u32) ! ∅ { }
 ƒ sp(x: u32) ! ∅ { spawn(wk, x); }
 ƒ out(o: &Cap<Out>, x: u64) ! {io} { o.write_u64(x); }
@@ -1499,10 +1600,115 @@ fn runtime_calls_without_a_model_are_never_silently_dropped() {
         .map(|b| b.key.clone())
         .collect();
     assert!(keys.iter().any(|k| k == "main::ok"), "{keys:?}");
-    // (`Atomic` có mô hình tuần tự từ 2026-11-26 — thay bằng `spawn`, vẫn DỪNG)
-    for k in ["main::clock", "main::sp", "main::out"] {
+    // (`Atomic` có mô hình tuần tự từ 2026-11-26; `Cap<Out>` có mô hình I/O từ ADR-P2-13 S4: `out` PHẢI hạ và lời gọi PHẢI còn trong GLIR, không
+    // bị bỏ im lặng; `spawn` có mô hình từ S12: `sp` PHẢI hạ và `call @gritrt_spawn` PHẢI còn. Khoá fail-closed nay dùng các hàm runtime THẬT SỰ chưa
+    // mô hình: đồng hồ không tất định (D3, hai thân khác nhau) và `raw_read` — KHÔNG có đường hạ nào ⇒ phải bị loại, không bị bỏ im lặng)
+    for k in ["main::clock", "main::clock2", "main::rr"] {
         assert!(!keys.iter().any(|x| x == k), "{k} không được hạ: {keys:?}");
     }
+    assert!(keys.iter().any(|k| k == "main::out"), "{keys:?}");
+    assert!(
+        keys.iter().any(|k| k == "main::sp"),
+        "spawn phải hạ (S12): {keys:?}"
+    );
+    let text = gt_glir::print(&lo.module);
+    assert!(
+        text.contains("call void @gritrt_write_u64("),
+        "lời gọi ghi số bị bỏ khỏi GLIR:\n{text}"
+    );
+    assert!(
+        text.contains("call void @gritrt_spawn(fn @gt.tramp.0,"),
+        "lời gọi spawn bị bỏ khỏi GLIR:\n{text}"
+    );
+}
+
+/// ADR-P2-13 S5 (đợt W2, vào): `Cap<In>::read_all`, `Cap<Fs>::{read, open}`, `File::{len, bytes}`, `Cap<Env>::var`, `Host::fs` PHẢI hạ được (có mô hình
+/// I/O ở thông dịch GLIR) và lời gọi `gritrt_*` tương ứng PHẢI còn trong GLIR (không bị bỏ im lặng); `Cap<Clock>::now` (D3) vẫn không hạ.
+#[test]
+fn w2_input_functions_lower_through_glir_s5() {
+    let src = "\
+ƒ rd(fs: &Cap<Fs>, p: &str) → usize ! {io} { f ≔ fs.read(p); f.len() }
+ƒ op(fs: &Cap<Fs>, p: &str) → usize ! {io} {
+  ⌥ fs.open(p) { Ok(f) ↦ f.len(), Err(IoError::NotFound) ↦ 0usize, Err(IoError::Denied) ↦ 1usize, Err(IoError::Invalid) ↦ 2usize, Err(IoError::Other) ↦ 3usize }
+}
+ƒ si(i: &Cap<In>) → usize ! {io} {
+  ⌥ i.read_all() { Ok(f) ↦ f.bytes().len(), Err(IoError::NotFound) ↦ 0usize, Err(IoError::Denied) ↦ 1usize, Err(IoError::Invalid) ↦ 2usize, Err(IoError::Other) ↦ 3usize }
+}
+ƒ ev(e: &Cap<Env>, n: &str) → usize ! {io} { ⌥ e.var(n) { Some(v) ↦ v.len(), None ↦ 0usize } }
+ƒ clock(c: &Cap<Clock>) → u64 ! {io} { c.now() }
+ƒ main() → usize ! {io} { fs ≔ Host::fs(); f ≔ fs.read(\"x\"); f.len() }
+";
+    let res = check(
+        &[SourceInput {
+            name: "main.gt".to_string(),
+            text: src.to_string(),
+        }],
+        &Options::default(),
+    )
+    .expect("check");
+    let art = res.open_gate().expect("cổng");
+    let mir = glir_input_mir(art);
+    let lo = gt_glirgen::lower_module(&art.types, &mir);
+    let keys: Vec<String> = lo
+        .funcs
+        .values()
+        .filter_map(|i| mir.bodies.iter().find(|b| b.node == i.node))
+        .map(|b| b.key.clone())
+        .collect();
+    for k in ["main::rd", "main::op", "main::si", "main::ev", "main::main"] {
+        assert!(keys.iter().any(|x| x == k), "{k} phải hạ được: {keys:?}");
+    }
+    assert!(!keys.iter().any(|k| k == "main::clock"), "{keys:?}");
+    let text = gt_glir::print(&lo.module);
+    for call in [
+        "@gritrt_fs_read(",
+        "@gritrt_fs_open(",
+        "@gritrt_stdin_read(",
+        "@gritrt_env_var(",
+        "@gritrt_file_len(",
+        "@gritrt_file_ptr(",
+    ] {
+        assert!(
+            text.contains(call),
+            "lời gọi {call} bị bỏ khỏi GLIR:\n{text}"
+        );
+    }
+}
+
+/// ADR-P2-13 S7 (đợt W3, ghi tệp): `Cap<Fs>::write` PHẢI hạ được và lời gọi `@gritrt_fs_write(` PHẢI còn trong GLIR (không bị bỏ im lặng).
+#[test]
+fn w3_fs_write_lowers_through_glir_s7() {
+    let src = "\
+ƒ wr(fs: &Cap<Fs>, p: &str, d: &[u8]) → u32 ! {io} {
+  ⌥ fs.write(p, d) { Ok(_) ↦ 0u32, Err(IoError::NotFound) ↦ 1u32, Err(IoError::Denied) ↦ 2u32, Err(IoError::Invalid) ↦ 3u32, Err(IoError::Other) ↦ 4u32 }
+}
+ƒ main() → u32 ! {io} { fs ≔ root_fs(); wr(&fs, \"x\", \"y\".as_bytes()) }
+";
+    let res = check(
+        &[SourceInput {
+            name: "main.gt".to_string(),
+            text: src.to_string(),
+        }],
+        &Options::default(),
+    )
+    .expect("check");
+    let art = res.open_gate().expect("cổng");
+    let mir = glir_input_mir(art);
+    let lo = gt_glirgen::lower_module(&art.types, &mir);
+    let keys: Vec<String> = lo
+        .funcs
+        .values()
+        .filter_map(|i| mir.bodies.iter().find(|b| b.node == i.node))
+        .map(|b| b.key.clone())
+        .collect();
+    for k in ["main::wr", "main::main"] {
+        assert!(keys.iter().any(|x| x == k), "{k} phải hạ được: {keys:?}");
+    }
+    let text = gt_glir::print(&lo.module);
+    assert!(
+        text.contains("@gritrt_fs_write("),
+        "lời gọi @gritrt_fs_write bị bỏ khỏi GLIR:\n{text}"
+    );
 }
 
 /// Chương trình SINH dùng `Secret<T>` (ADR-P2-03; hạ như codegen: `Secret::new/declassify` tại chỗ, `Wipe` sau move ⇒ `gritrt_secret_wipe` khi kiểu sau
@@ -1719,4 +1925,189 @@ fn glir_declassify_leaves_no_unwiped_whole_secret_copy_on_the_stack_v3_14b() {
         "ô giữ bản Secret nguyên khối không bị xoá: {leaked:?}\n{}",
         gt_glir::print(&lo.module)
     );
+}
+
+/// ROADMAP §0d 10a (QĐ-7 việc 3): `Call { target: None }` hạ được qua GLIR, xoá Secret bằng ĐÚNG `gt_mir::secret::divergent_call_wipes` (sau khi đọc đối số,
+/// TRƯỚC `call`). Mẫu V3-14c (`sink` kết thúc bằng `core::abort`) và `div_spin` (`sink` quay vô hạn; có nhiên liệu): `main` phải được hạ, và
+/// số lần xoá của thông dịch GLIR = của thông dịch MIR = 3 (tính tay: `_used ≔ k` move 1 + `_used` hết phạm vi 1 + `key` move vào lời gọi 1).
+/// Cấu trúc: trong `main` của GLIR, `gritrt_secret_wipe` đứng TRƯỚC lời gọi `sink` (không còn đường trở về để xoá sau).
+#[test]
+fn divergent_calls_lower_through_glir_and_wipe_before_the_call_10a() {
+    use gt_glir::Inst;
+    use gt_glir::interp::Outcome as GO;
+    use gt_mir::interp::{Interp, Outcome as MO};
+    let abort = "ƒ sink(k: Secret<u32>) → ! ! {div} {\n  { _used ≔ k; };\n  core::abort(\"stop\")\n}\nƒ main() → u32 ! {div} {\n  key ≔ Secret::new(12345u32);\n  sink(key)\n}\n";
+    let spin = "ƒ sink(k: Secret<u32>) → ! ! {div} {\n  { _used ≔ k; };\n  ⟳ { }\n}\nƒ main() → u32 ! {div} {\n  key ≔ Secret::new(12345u32);\n  sink(key)\n}\n";
+    for (tag, src, want_abort) in [("abort", abort, true), ("spin", spin, false)] {
+        let res = check(
+            &[SourceInput {
+                name: "main.gt".to_string(),
+                text: src.to_string(),
+            }],
+            &Options::default(),
+        )
+        .expect("check");
+        let art = res.open_gate().expect("cổng");
+        let mir = glir_input_mir(art);
+        let lo = gt_glirgen::lower_module(&art.types, &mir);
+        let verr = gt_glir::verify(&lo.module);
+        assert!(verr.is_empty(), "[{tag}] verifier GLIR: {verr:?}");
+        let node = |key: &str| {
+            art.obl
+                .bodies
+                .iter()
+                .find(|b| b.key == key)
+                .unwrap_or_else(|| panic!("[{tag}] thân {key}"))
+                .node
+        };
+        let (main_node, sink_node) = (node("main::main"), node("main::sink"));
+        let fname = |n| {
+            lo.module
+                .funcs
+                .iter()
+                .find(|g| lo.funcs[&g.name].node == n)
+                .map(|g| g.name.clone())
+        };
+        let (Some(gmain), Some(gsink)) = (fname(main_node), fname(sink_node)) else {
+            panic!(
+                "[{tag}] `main`/`sink` phải hạ được qua GLIR (lời gọi phân kỳ): {:?}",
+                lo.module.funcs.iter().map(|f| &f.name).collect::<Vec<_>>()
+            );
+        };
+        // thứ tự trong `main`: xoá TRƯỚC lời gọi `sink`
+        let f = lo.module.funcs.iter().find(|g| g.name == gmain).unwrap();
+        let flat: Vec<&Inst> = f.blocks.iter().flat_map(|b| b.insts.iter()).collect();
+        let call_at = flat
+            .iter()
+            .position(|i| matches!(i, Inst::Call { callee, .. } if *callee == gsink))
+            .unwrap_or_else(|| panic!("[{tag}] main không gọi sink"));
+        let wipe_at = flat
+            .iter()
+            .position(|i| matches!(i, Inst::Call { callee, .. } if callee == "gritrt_secret_wipe"))
+            .unwrap_or_else(|| panic!("[{tag}] main không xoá key"));
+        assert!(
+            wipe_at < call_at,
+            "[{tag}] xoá ({wipe_at}) phải đứng TRƯỚC lời gọi phân kỳ ({call_at})"
+        );
+        let (g, _, gstats) = gt_glir::interp::run_module_stats(&lo.module, &gmain, &[], 200_000);
+        let mut mi = Interp::new(&mir, 200_000).with_types(&art.types);
+        let m = mi.call_instance("main::main", Vec::new(), Vec::new());
+        assert_eq!(mi.secret_wipes(), 3, "[{tag}] MIR: số lần xoá");
+        assert_eq!(gstats.secret_wipes, 3, "[{tag}] GLIR: số lần xoá");
+        if want_abort {
+            assert!(
+                matches!(&g, GO::Abort(k) if k == "abort"),
+                "[{tag}] GLIR {g:?}"
+            );
+            assert!(
+                matches!(&m, MO::Abort(k) if k == "abort"),
+                "[{tag}] MIR {m:?}"
+            );
+        } else {
+            assert!(matches!(g, GO::OutOfFuel), "[{tag}] GLIR {g:?}");
+        }
+    }
+}
+
+/// ADR-P2-13 D1 / S2: `core::exit` hạ được qua GLIR (`call @gritrt_exit(i32)` rồi bẫy `unreachable`) và ORACLE GLIR≡MIR: thông dịch GLIR và thông dịch MIR
+/// cùng kết thúc bằng `Exit(c)` với ĐÚNG mã (chưa kẹp). Mã tính tay: 0, 3, 300 (chưa kẹp 255 ở thông dịch), 7 (nested: `middle(1)` = 1, `middle(3)` thoát 3 + 4), 70.
+/// Biến thể `sink` (Secret MOVE vào lời gọi phân kỳ tới `exit`): xoá TRƯỚC `call`, số lần xoá GLIR = MIR = 3 (như biến thể `abort` ở 10a).
+#[test]
+fn core_exit_lowers_through_glir_and_agrees_with_the_mir_interpreter_s2() {
+    use gt_glir::Inst;
+    use gt_mir::interp::Interp;
+    let pass = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/pass");
+    let sink = "ƒ sink(k: Secret<u32>) → ! ! {div} {\n  { _used ≔ k; };\n  core::exit(7u32)\n}\nƒ main() → u32 ! {div} {\n  key ≔ Secret::new(12345u32);\n  sink(key)\n}\n"
+        .to_string();
+    let mut cases: Vec<(String, String, u32, u64)> = [
+        ("exit_zero.gt", 0u32),
+        ("exit_three.gt", 3),
+        ("exit_clamp_300.gt", 300),
+        ("exit_max_u32.gt", 4_294_967_295),
+        ("exit_nested_call.gt", 7),
+        ("exit_code_70.gt", 70),
+    ]
+    .iter()
+    .map(|(f, c)| {
+        (
+            (*f).to_string(),
+            std::fs::read_to_string(pass.join(f)).expect("đọc"),
+            *c,
+            0,
+        )
+    })
+    .collect();
+    cases.push(("sink_exit".to_string(), sink, 7, 3));
+    for (tag, src, want, wipes) in cases {
+        let res = check(
+            &[SourceInput {
+                name: "main.gt".to_string(),
+                text: src,
+            }],
+            &Options::default(),
+        )
+        .expect("check");
+        let art = res.open_gate().expect("cổng");
+        let mir = glir_input_mir(art);
+        let lo = gt_glirgen::lower_module(&art.types, &mir);
+        let verr = gt_glir::verify(&lo.module);
+        assert!(verr.is_empty(), "[{tag}] verifier GLIR: {verr:?}");
+        let main_node = art
+            .obl
+            .bodies
+            .iter()
+            .find(|b| b.key == "main::main")
+            .expect("main")
+            .node;
+        let Some(gmain) = lo
+            .module
+            .funcs
+            .iter()
+            .find(|g| lo.funcs[&g.name].node == main_node)
+            .map(|g| g.name.clone())
+        else {
+            panic!(
+                "[{tag}] `main` phải hạ được qua GLIR (core::exit): {:?}",
+                lo.bad
+            );
+        };
+        // cấu trúc: có `call @gritrt_exit` và khai báo `declare @gritrt_exit(i32) -> void`
+        let calls_exit = lo.module.funcs.iter().any(|f| {
+            f.blocks
+                .iter()
+                .flat_map(|b| &b.insts)
+                .any(|i| matches!(i, Inst::Call { callee, .. } if callee == "gritrt_exit"))
+        });
+        assert!(calls_exit, "[{tag}] không có `call @gritrt_exit`");
+        // khối chứa `call @gritrt_exit` kết thúc bằng `abort unreachable` (nếu runtime trở về thì bẫy chứ không chạy tiếp; như `trap.*` của codegen)
+        for f in &lo.module.funcs {
+            for b in &f.blocks {
+                if b.insts
+                    .iter()
+                    .any(|i| matches!(i, Inst::Call { callee, .. } if callee == "gritrt_exit"))
+                {
+                    assert!(
+                        matches!(&b.term, gt_glir::Term::Abort(k) if k == "unreachable"),
+                        "[{tag}] khối sau gritrt_exit phải là `abort unreachable`: {:?}",
+                        b.term
+                    );
+                }
+            }
+        }
+        assert!(
+            lo.module.decls.iter().any(|d| d.name == "gritrt_exit"
+                && d.params == vec![gt_glir::Ty::I32]
+                && d.ret == gt_glir::Ty::Void),
+            "[{tag}] thiếu `declare @gritrt_exit(i32) -> void`"
+        );
+        let (g, _, gstats) = gt_glir::interp::run_module_stats(&lo.module, &gmain, &[], 200_000);
+        let mut mi = Interp::new(&mir, 200_000).with_types(&art.types);
+        let m = mi.call_instance("main::main", Vec::new(), Vec::new());
+        assert_eq!(format!("{g:?}"), format!("Exit({want})"), "[{tag}] GLIR");
+        assert_eq!(format!("{m:?}"), format!("Exit({want})"), "[{tag}] MIR");
+        if wipes > 0 {
+            assert_eq!(mi.secret_wipes(), wipes, "[{tag}] MIR: số lần xoá");
+            assert_eq!(gstats.secret_wipes, wipes, "[{tag}] GLIR: số lần xoá");
+        }
+    }
 }

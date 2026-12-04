@@ -1,0 +1,22 @@
+// expect: pass
+// note: ADR-P2-13 S5: `Cap<Fs>::read` và `open` đọc cùng tệp `co.txt` (bộ cố định mặc định: "abc\n"); nội dung/độ dài qua `File::bytes`/`len`; hai lần mở cho hai tay cầm
+ƒ main() → u64 ! {io} {
+  fs ≔ root_fs();
+  out ≔ root_out();
+  f ≔ fs.read("co.txt");
+  out.write_bytes(f.bytes());
+  out.write_u64(f.len() as u64);
+  out.write_str("\n");
+  ⌥ fs.open("co.txt") {
+    Ok(g) ↦ {
+      out.write_bytes(g.bytes());
+      out.write_u64(g.len() as u64);
+      out.write_str("\n");
+      g.len() as u64
+    },
+    Err(IoError::NotFound) ↦ 100u64,
+    Err(IoError::Denied) ↦ 101u64,
+    Err(IoError::Invalid) ↦ 102u64,
+    Err(IoError::Other) ↦ 103u64,
+  }
+}

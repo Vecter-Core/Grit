@@ -1,0 +1,15 @@
+// expect: fail G0113
+// note: S14: `declare @gritrt_spawn(ptr, i64) -> void` đúng kết quả nhưng sai tham số (không đúng bảng đóng)
+glir 1
+declare @gritrt_alloc(i64) -> ptr
+declare @gritrt_spawn(ptr, i64) -> void
+fn @gt.tramp.0(%blk: ptr) -> void {
+entry:
+  ret void
+}
+fn @main() -> void {
+entry:
+  %box = call ptr @gritrt_alloc(i64 4)
+  call void @gritrt_spawn(fn @gt.tramp.0, %box)
+  ret void
+}

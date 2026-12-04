@@ -225,7 +225,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                     "E0303",
                     p.id,
                     p.span,
-                    "pattern literal số thực là so bằng `f64` ngầm, bị cấm (D4): so sánh theo ngưỡng (`|a - b| < eps`) bằng `⎇`".to_string(),
+                    "pattern literal số thực là so bằng `f64` ngầm, bị cấm (D4): đường thoát: so bit chính xác bằng `⌥ x.to_bits() { 0x3FF8000000000000u64 ↦ …, _ ↦ … }` (tường minh: `0.0` và `-0.0` khác bit, NaN theo bit), hoặc so theo khoảng bằng `<`/`≤` trong `⎇`".to_string(),
                 );
                 XPat::Opaque
             }

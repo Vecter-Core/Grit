@@ -1,0 +1,5 @@
+// expect: fail E0703
+// note: V3-35/V3-12: hàm generic CHƯA được gọi, lời gọi phương thức trait trên tham số kiểu rồi tự đệ quy — cạnh sau lời gọi trait không được mất (đột biến continue→break)
+⊏ Tr { ƒ m(&self) ! ∅; }
+ƒ f<T: Tr>(x: &T, n: u32) ! ∅ { x.m(); f(x, n) }
+ƒ main() → u32 ! ∅ { 0u32 }

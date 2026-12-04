@@ -1,0 +1,9 @@
+// expect: pass
+// note: ADR-P2-13 S5: `Cap<Fs>::read` tệp không có ⇒ abort `io_error` SAU khi stdout đã ghi (runtime in thêm dòng chẩn đoán `io_error: …` trước `abort: io_error`)
+ƒ main() ! {io} {
+  fs ≔ root_fs();
+  out ≔ root_out();
+  out.write_str("start\n");
+  f ≔ fs.read("nope.txt");
+  out.write_u64(f.len() as u64);
+}

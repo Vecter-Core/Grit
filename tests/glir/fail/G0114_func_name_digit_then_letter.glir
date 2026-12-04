@@ -1,0 +1,15 @@
+// expect: fail G0114
+// note: S14: tên `gt.tramp.0a` có chữ số rồi chữ cái — không phải `gt.tramp.<chữ số>` (đột biến `all`→`any` của `is_tramp_name` phải bị giết); chữ ký đúng
+glir 1
+declare @gritrt_alloc(i64) -> ptr
+declare @gritrt_spawn(ptr, ptr) -> void
+fn @gt.tramp.0a(%blk: ptr) -> void {
+entry:
+  ret void
+}
+fn @main() -> void {
+entry:
+  %box = call ptr @gritrt_alloc(i64 4)
+  call void @gritrt_spawn(fn @gt.tramp.0a, %box)
+  ret void
+}

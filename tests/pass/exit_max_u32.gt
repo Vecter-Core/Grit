@@ -1,0 +1,5 @@
+// expect: pass
+// note: core::exit(u32::MAX): runtime kẹp 255; thông dịch MIR phải kẹp TRƯỚC khi đổi sang i32 (c as i32 = -1 sẽ bị coi là sập, không phải thoát 255) — ADR-P2-13 D1
+ƒ main() → u32 ! {div} {
+  core::exit(4294967295u32)
+}

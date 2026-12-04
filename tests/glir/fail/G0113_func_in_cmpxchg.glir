@@ -1,0 +1,15 @@
+// expect: fail G0113
+// note: ADR-P2-13 §4.1(g) / S14: `fn @f` làm toán hạng của `Inst::CmpXchg` (mẫu ĐỦ KIỂU sai về kiểu cố ý — chỉ cần G0113): đột biến tắt G0113 cho vị trí này phải bị giết
+glir 1
+declare @gritrt_alloc(i64) -> ptr
+declare @gritrt_spawn(ptr, ptr) -> void
+fn @gt.tramp.0(%blk: ptr) -> void {
+entry:
+  ret void
+}
+fn @main() -> void {
+slot $s: i64
+entry:
+  %r = cmpxchg seq_cst seq_cst i64 fn @gt.tramp.0, i64 0, i64 1
+  ret void
+}

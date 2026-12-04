@@ -1,0 +1,13 @@
+// expect: pass
+// note: ADR-P2-13 S4: `arg_count` KỂ CẢ argv[0]; `arg(0)` = tên chương trình do bộ cố định đặt; `arg` lặp cùng chỉ số cho cùng nội dung
+ƒ main() → u64 ! {io} {
+  env ≔ root_env();
+  out ≔ root_out();
+  out.write_u64(env.arg_count() as u64);
+  out.write_str(" ");
+  out.write_str(env.arg(0usize));
+  out.write_str(" ");
+  out.write_u64(env.arg(0usize).len() as u64);
+  out.write_str("\n");
+  env.arg_count() as u64
+}

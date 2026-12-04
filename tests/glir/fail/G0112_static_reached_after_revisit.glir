@@ -1,0 +1,30 @@
+// expect: fail G0112
+// note: duyệt bắc cầu từ hàm khởi tạo: gặp lại một hàm đã duyệt (@q, từ @r) KHÔNG được dừng cả cuộc duyệt — @p (chưa duyệt) đọc @B khai SAU @A ⇒ G0112
+glir 1
+static @A = i32 init @a.init
+static @B = i32 init @b.init
+fn @a.init() -> i32 {
+entry:
+  %x = call i32 @p()
+  %y = call i32 @q()
+  %z = call i32 @r()
+  ret i32 %z
+}
+fn @p() -> i32 {
+entry:
+  %v = load i32 @B
+  ret i32 %v
+}
+fn @q() -> i32 {
+entry:
+  ret i32 i32 1
+}
+fn @r() -> i32 {
+entry:
+  %v = call i32 @q()
+  ret i32 %v
+}
+fn @b.init() -> i32 {
+entry:
+  ret i32 i32 2
+}

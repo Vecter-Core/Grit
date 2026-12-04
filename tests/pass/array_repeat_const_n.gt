@@ -1,0 +1,11 @@
+// expect: pass
+// note: QĐ-4: `[v; N]` với N hằng `□`: Copy với N = 4; không-Copy chỉ khi N = 1 (di chuyển, không nhân bản)
+□ N: usize ≔ 4;
+□ ONE: usize ≔ 1;
+ƒ main() → u32 ! {mem} {
+  arr ≔ [7u32; N];
+  a ≔ root_alloc();
+  o ≔ Owned::new(&a, 42u32);
+  one ≔ [o; ONE];
+  arr[3]
+}

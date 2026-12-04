@@ -18,6 +18,7 @@ gt-codegen-llvm = { path = "../gt-codegen-llvm" }
 gt-mir = { path = "../gt-mir" }
 gt-types = { path = "../gt-types" }
 gt-resolve = { path = "../gt-resolve" }
+rig = { path = "../rig" }
 
 # `deny` + `#[allow]` có chú thích SAFETY duy nhất ở `gep` (lib.rs), như gt-codegen-llvm.
 [lints.rust]

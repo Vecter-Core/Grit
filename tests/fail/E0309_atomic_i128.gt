@@ -1,0 +1,4 @@
+// expect: fail E0309
+// note: QĐ-6: Atomic<i128> CẤM (AtomicInt chỉ có bool/i32/u32/i64/u64/usize; hỗ trợ cần cmpxchg16b/libatomic)
+■ C: Atomic<i128> ≔ Atomic::new(0i128);
+ƒ main() → u32 ! ∅ { 0u32 }

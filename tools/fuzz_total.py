@@ -11,6 +11,8 @@ TARGET_HOURS = 24.0  # GRIT_PLAN §7 #2 (sửa bởi ADR-037): mỗi loại (lex
 
 SRC_DIRS = {
     "lex": ["crates/gt-lexer/src", "crates/gt-lexer/fuzz/fuzz_targets"],
+    # `check`: cùng danh sách với `tools/fuzz_session.sh` (băm khớp các dòng đã ghi); KHÔNG nằm trong điều kiện 24 giờ lex/parse của `--done-on-current-hash`
+    "check": ["crates/gt-driver/src"],
     "parse": ["crates/gt-parser/src", "crates/gt-parser/fuzz/fuzz_targets", "crates/gt-lexer/src", "crates/gt-ast/src", "crates/gt-span/src", "crates/gt-diag/src"],
 }
 

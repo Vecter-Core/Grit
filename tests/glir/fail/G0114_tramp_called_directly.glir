@@ -1,0 +1,12 @@
+// expect: fail G0114
+// note: duyệt diff S10/S11 (FB-S11a): hàm tên bước đệm `gt.tramp.<k>` gọi TRỰC TIẾP thành hàm thường mang tên hàm hỗ trợ — Guard bỏ nó khỏi bảng instance
+glir 1
+fn @gt.tramp.0(%b: ptr) -> void {
+entry:
+  ret void
+}
+fn @main() -> void {
+entry:
+  call void @gt.tramp.0(null)
+  ret void
+}

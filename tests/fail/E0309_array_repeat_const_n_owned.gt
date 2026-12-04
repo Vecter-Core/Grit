@@ -1,0 +1,9 @@
+// expect: fail E0309
+// note: QĐ-4: `[v; N]` với N là hằng `□` ≠ 1 vẫn đòi Copy (N được tính lúc biên dịch)
+□ N: usize ≔ 3;
+ƒ main() → u32 ! {mem} {
+  a ≔ root_alloc();
+  o ≔ Owned::new(&a, 42u32);
+  arr ≔ [o; N];
+  0u32
+}

@@ -138,3 +138,159 @@ entry:
     );
     assert_eq!(run_module(&m, "f", &[], 500), Outcome::OutOfFuel);
 }
+
+/// G0309 riêng cho TYPE của static (không lẫn với G0309 của kiểu trả về/slot): static có kiểu cỡ tràn `u64` bị báo ĐÍCH DANH.
+#[test]
+fn a_static_whose_type_overflows_is_reported_against_the_static_g0309() {
+    let m = gt_glir::parse(
+        "glir 1
+static @A = [18446744073709551615 x i64] init @a.init
+fn @a.init() -> [18446744073709551615 x i64] {
+entry:
+  abort overflow
+}
+",
+    )
+    .expect("parse");
+    assert!(
+        gt_glir::verify(&m)
+            .iter()
+            .any(|e| e.starts_with("G0309: static `@A`")),
+        "{:?}",
+        gt_glir::verify(&m)
+    );
+}
+
+/// Trần vùng static của thông dịch (`MAX_SLOT_BYTES` = 4 MiB): vừa đúng trần thì CHẠY khởi tạo (ở đây abort), quá trần ⇒ `OutOfFuel`
+/// TRƯỚC khi chạy khởi tạo (khởi tạo là `abort` ⇒ nếu trần không áp, kết quả sẽ là `Abort`).
+#[test]
+fn the_static_region_is_capped_like_a_slot() {
+    let at_cap = format!(
+        "glir 1
+static @A = [{} x i8] init @a.init
+fn @a.init() -> [{} x i8] {{
+entry:
+  abort overflow
+}}
+fn @f() -> i32 {{
+entry:
+  ret i32 i32 0
+}}
+",
+        gt_glir::interp::MAX_SLOT_BYTES,
+        gt_glir::interp::MAX_SLOT_BYTES
+    );
+    let over = at_cap.replace(
+        &gt_glir::interp::MAX_SLOT_BYTES.to_string(),
+        &(gt_glir::interp::MAX_SLOT_BYTES + 1).to_string(),
+    );
+    assert_eq!(
+        run_module(&verified(&at_cap), "f", &[], 1000),
+        Outcome::Abort("overflow".into())
+    );
+    assert_eq!(
+        run_module(&verified(&over), "f", &[], 1000),
+        Outcome::OutOfFuel
+    );
+}
+
+/// Phòng thủ chiều sâu: module BỎ QUA verifier (G0111) có hàm khởi tạo sai chữ ký (có tham số, hoặc trả sai kiểu) ⇒ `Ub`, không chạy.
+#[test]
+fn an_initialiser_with_the_wrong_signature_is_ub_when_the_verifier_is_bypassed() {
+    for src in [
+        "glir 1
+static @A = i32 init @a.init
+fn @a.init(%x: i32) -> i32 {
+entry:
+  ret i32 %x
+}
+fn @f() -> i32 {
+entry:
+  ret i32 i32 0
+}
+",
+        "glir 1
+static @A = i32 init @a.init
+fn @a.init() -> i64 {
+entry:
+  ret i64 i64 1
+}
+fn @f() -> i32 {
+entry:
+  ret i32 i32 0
+}
+",
+    ] {
+        let m = gt_glir::parse(src).expect("parse");
+        assert!(
+            gt_glir::verify(&m).iter().any(|e| e.starts_with("G0111")),
+            "{:?}",
+            gt_glir::verify(&m)
+        );
+        match run_module(&m, "f", &[], 1000) {
+            Outcome::Ub(w) => assert!(w.contains("sai chữ ký"), "{w}"),
+            o => panic!("kỳ vọng Ub sai chữ ký, có {o:?}"),
+        }
+    }
+}
+
+/// Static kiểu `f64` và kiểu con trỏ: giá trị khởi tạo được ghi đúng vùng (f64 theo mẫu bit; con trỏ giữ nguồn gốc nên đọc qua nó được).
+#[test]
+fn f64_and_pointer_statics_keep_their_initial_values() {
+    let m = verified(
+        "glir 1
+global @g = 41
+static @F = f64 init @f.init
+static @P = ptr init @p.init
+fn @f.init() -> f64 {
+entry:
+  ret f64 f64 0x4000000000000000
+}
+fn @p.init() -> ptr {
+entry:
+  ret ptr @g
+}
+fn @bits() -> i64 {
+entry:
+  %v = load f64 @F
+  %b = cast bitcast f64 %v to i64
+  ret i64 %b
+}
+fn @viaptr() -> i8 {
+entry:
+  %p = load ptr @P
+  %v = load i8 %p
+  ret i8 %v
+}
+",
+    );
+    assert_eq!(
+        run_module(&m, "bits", &[], 1000),
+        Outcome::Value(Some(0x4000_0000_0000_0000))
+    );
+    assert_eq!(
+        run_module(&m, "viaptr", &[], 1000),
+        Outcome::Value(Some(0x41))
+    );
+}
+
+/// Kết quả cấp cao nhất là giá trị tổng hợp có MỘT phần là con trỏ (không phải mọi byte): vẫn là `Ub` (con trỏ không thoát ra ngoài lần chạy).
+#[test]
+fn a_top_level_aggregate_result_holding_a_pointer_is_ub() {
+    let m = verified(
+        "glir 1
+global @g = 41
+fn @f() -> {ptr, i32} {
+slot $t: {ptr, i32}
+entry:
+  %p0 = fieldptr {ptr, i32} $t, 0
+  store ptr @g, %p0
+  %p1 = fieldptr {ptr, i32} $t, 1
+  store i32 i32 5, %p1
+  %r = load {ptr, i32} $t
+  ret {ptr, i32} %r
+}
+",
+    );
+    assert!(matches!(run_module(&m, "f", &[], 1000), Outcome::Ub(_)));
+}

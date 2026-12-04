@@ -1,0 +1,13 @@
+// expect: pass
+// note: ADR-P2-13 S5: `Cap<Fs>::open` tệp không có ⇒ `Err(IoError::NotFound)` (biến thể 0 = `−h − 1` với h = −1); in biến thể bằng chữ
+ƒ main() ! {io} {
+  fs ≔ root_fs();
+  out ≔ root_out();
+  ⌥ fs.open("nope.txt") {
+    Ok(f) ↦ { out.write_u64(f.len() as u64); out.write_str(" opened\n"); },
+    Err(IoError::NotFound) ↦ out.write_str("NotFound\n"),
+    Err(IoError::Denied) ↦ out.write_str("Denied\n"),
+    Err(IoError::Invalid) ↦ out.write_str("Invalid\n"),
+    Err(IoError::Other) ↦ out.write_str("Other\n"),
+  }
+}

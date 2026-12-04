@@ -79,6 +79,20 @@ fn subst_inst(ty: &Ty, params: &[gt_types::ParamId], args: &[Ty]) -> Ty {
     })
 }
 
+/// Bước đệm (ADR-P2-13 §4.2) mà một thân cần cho MỘT instance worker `callee` (tên GLIR): chỗ `spawn` dùng toán hạng `fn @gt.tramp.of.<callee>` tạm,
+/// đổi thành `gt.tramp.<k>` (k dày từ 0 theo thứ tự gặp đầu tiên) SAU điểm cố định của `lower_module` — khi đã biết thân nào còn sống.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Tramp {
+    callee: String,
+    /// kiểu GLIR của A (`None` = đơn vị: hộp cỡ 0, không nạp)
+    a: Option<G>,
+    /// `secret_used ∧ A chứa Secret` (vị từ FB-C41 của `trampoline` codegen)
+    wipe: bool,
+}
+
+/// tên tạm của bước đệm trước khi đánh số (KHÔNG khớp `gt_glir::is_tramp_name`)
+const TRAMP_PENDING: &str = "gt.tramp.of.";
+
 struct Lw<'a> {
     cx: &'a Ctx<'a>,
     db: &'a TypeDb,
@@ -104,6 +118,8 @@ struct Lw<'a> {
     alias: BTreeMap<usize, gt_ast::NodeId>,
     /// static (nút) mà thân này nhắc tới (mọi chỗ: đọc, ghi, lấy địa chỉ)
     static_uses: Vec<gt_ast::NodeId>,
+    /// bước đệm `spawn` mà thân này cần (mỗi instance worker một lần)
+    tramps: Vec<Tramp>,
 }
 
 fn is_int_or_bool(t: &Ty) -> bool {
@@ -260,6 +276,24 @@ pub fn runtime_decl(name: &str) -> Option<gt_glir::Decl> {
         "gritrt_heap_free" => (vec![G::Ptr, G::I64, G::I64], G::Void),
         "gritrt_secret_wipe" => (vec![G::Ptr, G::I64], G::Void),
         "gritrt_mutex_lock" | "gritrt_mutex_unlock" => (vec![G::Ptr], G::Void),
+        // ADR-P2-13 D1: `core::exit(code: u32)` — `fn_type(i32) void` như `Intr::Exit` của codegen
+        "gritrt_exit" => (vec![G::I32], G::Void),
+        // ADR-P2-13 §3.1 đợt W1 (ra + đối số): chữ ký ĐÚNG như `Intr::Out*`/`Err*`/`EnvArg`/`ArgCount` của codegen
+        "gritrt_write_str" | "gritrt_ewrite_str" => (vec![G::Ptr, G::I64], G::Void),
+        "gritrt_write_u64" | "gritrt_ewrite_u64" => (vec![G::I64], G::Void),
+        "gritrt_arg_count" => (Vec::new(), G::I64),
+        "gritrt_arg_ptr" => (vec![G::I64], G::Ptr),
+        "gritrt_arg_len" => (vec![G::I64], G::I64),
+        // §3.1 đợt W2 (vào): stdin, tệp chỉ-đọc, biến môi trường — chữ ký ĐÚNG như `Intr::StdinReadAll/FsRead/FsOpen/FileLen/FileBytes/EnvVar` của codegen
+        "gritrt_stdin_read" => (Vec::new(), G::I32),
+        "gritrt_fs_read" | "gritrt_fs_open" | "gritrt_env_var" => (vec![G::Ptr, G::I64], G::I32),
+        "gritrt_file_len" => (vec![G::I32], G::I64),
+        "gritrt_file_ptr" => (vec![G::I32], G::Ptr),
+        // §3.1 đợt W3 (ghi tệp): chữ ký ĐÚNG như `Intr::FsWrite` của codegen
+        "gritrt_fs_write" => (vec![G::Ptr, G::I64, G::Ptr, G::I64], G::I32),
+        // §4.2 `spawn`: hộp cấp bằng `gritrt_alloc(cỡ A)`, trao bằng `gritrt_spawn(fn @bước-đệm, hộp)` — chữ ký ĐÚNG như `Intr::Spawn` của codegen
+        "gritrt_alloc" => (vec![G::I64], G::Ptr),
+        "gritrt_spawn" => (vec![G::Ptr, G::Ptr], G::Void),
         _ => return None,
     };
     Some(gt_glir::Decl {
@@ -900,6 +934,7 @@ impl Lw<'_> {
         dest: &Place,
     ) -> R<bool> {
         match key {
+            "$prelude::spawn" => self.spawn_op(generics, args)?,
             "$prelude::Arena::new" | "$prelude::Cap<Alloc>::arena" => {
                 // `Cap<Alloc>::arena(&self)` = `Arena::new()` (codegen `Intr::ArenaNew`): người nhận chỉ được tính (bằng chứng quyền), không dùng
                 let want = usize::from(key != "$prelude::Arena::new");
@@ -1055,6 +1090,21 @@ impl Lw<'_> {
                 };
                 self.store(dest, r, &Ty::Int(IntTy::U32))?;
             }
+            "$prelude::Cap<Out>::write_str"
+            | "$prelude::Cap<Out>::write_bytes"
+            | "$prelude::Cap<Out>::write_u64"
+            | "$prelude::Cap<ErrOut>::write_str"
+            | "$prelude::Cap<ErrOut>::write_u64"
+            | "$prelude::Cap<Env>::arg"
+            | "$prelude::Cap<Env>::arg_count"
+            | "$prelude::Cap<Env>::var"
+            | "$prelude::Cap<Fs>::read"
+            | "$prelude::Cap<Fs>::open"
+            | "$prelude::Cap<Fs>::write"
+            | "$prelude::Cap<In>::read_all"
+            | "$prelude::File::len"
+            | "$prelude::File::bytes"
+            | "$prelude::Host::fs" => self.io_op(key, generics, args, dest)?,
             k if k.starts_with("$prelude::Cell<") => {
                 let m = k.rsplit("::").next().unwrap_or_default();
                 let mut vs = Vec::new();
@@ -1214,6 +1264,296 @@ impl Lw<'_> {
         Ok(true)
     }
 
+    /// I/O qua capability, đợt W1 (ADR-P2-13 §3.1): `Cap<Out>::{write_str, write_bytes, write_u64}` ⇒ `gritrt_write_{str,u64}`, `Cap<ErrOut>::{write_str,
+    /// write_u64}` ⇒ `gritrt_ewrite_*`, `Cap<Env>::arg_count` ⇒ `gritrt_arg_count`, `Cap<Env>::arg(i)` ⇒ `gritrt_arg_ptr(i)` rồi `gritrt_arg_len(i)` (đúng thứ tự
+    /// của `Intr::EnvArg`; `i` ngoài khoảng ⇒ runtime abort ở lời gọi đầu). Mọi đối số (kể cả `&Cap`, bằng chứng quyền) được tính THEO THỨ TỰ trước lời gọi như `vals`
+    /// của codegen; kiểu đối số được kiểm (sai ⇒ không hạ, fail-closed).
+    fn io_op(&mut self, key: &str, generics: &[Ty], args: &[Operand], dest: &Place) -> R<()> {
+        if !generics.is_empty() {
+            return un("Cap I/O: đối số kiểu lạ");
+        }
+        let mut vs = Vec::new();
+        for a in args {
+            vs.push(self.operand(a)?);
+        }
+        // `Host::fs()` không có người nhận: tạo `Cap<Fs>` ZERO như `root_*`
+        if key == "$prelude::Host::fs" {
+            if !vs.is_empty() {
+                return un("Host::fs: sai số đối số");
+            }
+            let (ptr, dty) = self.place(dest)?;
+            if !is_cap(self.db, &dty) {
+                return un("Host::fs: đích không phải Cap");
+            }
+            let g = gty(self.db, &dty)?;
+            return self.store_zero(ptr, &g);
+        }
+        let Some((rcv, rest)) = vs.split_first() else {
+            return un("Cap I/O: thiếu người nhận");
+        };
+        // `File::len/bytes(&File)`: tay cầm `i32` nằm ở con trỏ người nhận (như `Intr::FileLen/FileBytes`: nạp i32 rồi `file_len`, thêm `file_ptr`)
+        if matches!(key, "$prelude::File::len" | "$prelude::File::bytes") {
+            if !rest.is_empty()
+                || !matches!(&rcv.1, Ty::Ref(_, i) if matches!(&**i, Ty::Adt(d, a) if a.is_empty() && plain_struct(self.db, d)))
+            {
+                return un("File: người nhận không phải &File");
+            }
+            let h = self.load_val(G::I32, rcv.0.clone());
+            let Some(l) = self.io_call("gritrt_file_len", G::I64, vec![h.clone()]) else {
+                return un("File::len: không có kết quả");
+            };
+            if key.ends_with("::len") {
+                return self.store(dest, l, &Ty::Int(IntTy::Usize));
+            }
+            let Some(p) = self.io_call("gritrt_file_ptr", G::Ptr, vec![h]) else {
+                return un("File::bytes: không có kết quả");
+            };
+            return self.store_fat(dest, p, l);
+        }
+        if !matches!(&rcv.1, Ty::Ref(_, i) if is_cap(self.db, i)) {
+            return un("Cap I/O: người nhận không phải &Cap");
+        }
+        let u8s = Ty::Ref(false, Box::new(Ty::Slice(Box::new(Ty::Int(IntTy::U8)))));
+        let strr = Ty::Ref(false, Box::new(Ty::Str));
+        let call = |me: &mut Self, callee: &str, ret: G, a: Vec<Opd>| -> Option<Opd> {
+            let d = (ret != G::Void).then(|| me.t());
+            me.push(Inst::Call {
+                d: d.clone(),
+                ret,
+                callee: callee.to_string(),
+                args: a,
+            });
+            d.map(Opd::Val)
+        };
+        match (key, rest) {
+            ("$prelude::Cap<Out>::write_str", [(s, t)]) if *t == strr => {
+                let (p, n) = self.split_fat(s.clone());
+                call(self, "gritrt_write_str", G::Void, vec![p, n]);
+            }
+            ("$prelude::Cap<Out>::write_bytes", [(s, t)]) if *t == u8s => {
+                let (p, n) = self.split_fat(s.clone());
+                call(self, "gritrt_write_str", G::Void, vec![p, n]);
+            }
+            ("$prelude::Cap<ErrOut>::write_str", [(s, t)]) if *t == strr => {
+                let (p, n) = self.split_fat(s.clone());
+                call(self, "gritrt_ewrite_str", G::Void, vec![p, n]);
+            }
+            ("$prelude::Cap<Out>::write_u64", [(n, Ty::Int(IntTy::U64))]) => {
+                call(self, "gritrt_write_u64", G::Void, vec![n.clone()]);
+            }
+            ("$prelude::Cap<ErrOut>::write_u64", [(n, Ty::Int(IntTy::U64))]) => {
+                call(self, "gritrt_ewrite_u64", G::Void, vec![n.clone()]);
+            }
+            ("$prelude::Cap<Env>::arg_count", []) => {
+                let Some(c) = call(self, "gritrt_arg_count", G::I64, Vec::new()) else {
+                    return un("arg_count: không có kết quả");
+                };
+                self.store(dest, c, &Ty::Int(IntTy::Usize))?;
+            }
+            ("$prelude::Cap<Env>::arg", [(i, Ty::Int(IntTy::Usize))]) => {
+                let (Some(p), Some(n)) = (
+                    call(self, "gritrt_arg_ptr", G::Ptr, vec![i.clone()]),
+                    call(self, "gritrt_arg_len", G::I64, vec![i.clone()]),
+                ) else {
+                    return un("arg: không có kết quả");
+                };
+                self.store_fat(dest, p, n)?;
+            }
+            ("$prelude::Cap<Fs>::read", [(s, t)]) if *t == strr => {
+                let (p, n) = self.split_fat(s.clone());
+                let Some(h) = self.io_call("gritrt_fs_read", G::I32, vec![p, n]) else {
+                    return un("Fs::read: không có kết quả");
+                };
+                let (ptr, dty) = self.place(dest)?;
+                if !matches!(&dty, Ty::Adt(d, a) if a.is_empty() && plain_struct(self.db, d)) {
+                    return un("Fs::read: đích không phải File");
+                }
+                let g = gty(self.db, &dty)?;
+                let f0 = self.vec_field(&g, &ptr, 0);
+                self.push(Inst::Store {
+                    ty: G::I32,
+                    val: h,
+                    ptr: f0,
+                });
+            }
+            ("$prelude::Cap<Fs>::open", [(s, t)]) if *t == strr => {
+                let (p, n) = self.split_fat(s.clone());
+                let Some(h) = self.io_call("gritrt_fs_open", G::I32, vec![p, n]) else {
+                    return un("Fs::open: không có kết quả");
+                };
+                self.io_result(dest, h, true)?;
+            }
+            ("$prelude::Cap<Fs>::write", [(p, tp), (d, td)]) if *tp == strr && *td == u8s => {
+                let (pp, pn) = self.split_fat(p.clone());
+                let (dp, dn) = self.split_fat(d.clone());
+                let Some(h) = self.io_call("gritrt_fs_write", G::I32, vec![pp, pn, dp, dn]) else {
+                    return un("Fs::write: không có kết quả");
+                };
+                self.io_result(dest, h, false)?;
+            }
+            ("$prelude::Cap<In>::read_all", []) => {
+                let Some(h) = self.io_call("gritrt_stdin_read", G::I32, Vec::new()) else {
+                    return un("In::read_all: không có kết quả");
+                };
+                self.io_result(dest, h, true)?;
+            }
+            ("$prelude::Cap<Env>::var", [(s, t)]) if *t == strr => {
+                let (p, n) = self.split_fat(s.clone());
+                let Some(h) = self.io_call("gritrt_env_var", G::I32, vec![p, n]) else {
+                    return un("Env::var: không có kết quả");
+                };
+                self.env_var_option(dest, h)?;
+            }
+            _ => return un(format!("{key}: đối số lạ")),
+        }
+        Ok(())
+    }
+
+    /// lời gọi hàm runtime; trả `Some(giá trị)` nếu `ret` không phải `void`
+    fn io_call(&mut self, callee: &str, ret: G, a: Vec<Opd>) -> Option<Opd> {
+        let d = (ret != G::Void).then(|| self.t());
+        self.push(Inst::Call {
+            d: d.clone(),
+            ret,
+            callee: callee.to_string(),
+            args: a,
+        });
+        d.map(Opd::Val)
+    }
+
+    /// `Result<File, IoError>` (hoặc `Result<(), IoError>` khi `file_payload = false`) từ mã trả về `h` (như `io_result` của codegen): `h ≥ 0` ⇒ `Ok(File{h})`; `h < 0` ⇒ `Err(IoError)` với
+    /// biến thể thứ `−(h+1)` (NotFound, Denied, Invalid, Other). Thẻ ở trường 0 (i64), tải trọng ở trường 1 — như `f64::to_i64`.
+    fn io_result(&mut self, dest: &Place, h: Opd, file_payload: bool) -> R<()> {
+        let (ptr, dty) = self.place(dest)?;
+        let Ty::Adt(def, targs) = &dty else {
+            return un("hàm I/O không trả Result");
+        };
+        let ge = gty(self.db, &dty)?;
+        let variant = |me: &Self, v: usize| -> R<(G, Vec<Ty>)> {
+            let fs = crate::variant_fields(me.db, *def, targs, v).map_err(Unsupported)?;
+            let g = G::Struct(fs.iter().map(|t| gty(me.db, t)).collect::<R<Vec<_>>>()?);
+            Ok((g, fs))
+        };
+        let ((okg, okf), (errg, errf)) = (variant(self, 0)?, variant(self, 1)?);
+        let (Some(file_ty), Some(ioe_ty)) = (okf.first(), errf.first()) else {
+            return un("Result<File, IoError>: biến thể thiếu trường");
+        };
+        let ioeg = gty(self.db, ioe_ty)?;
+        // `file_payload = false` (`Cap<Fs>::write` ⇒ `Result<(), IoError>`): `Ok` chỉ có thẻ, không tải trọng (như `io_result` của codegen)
+        let fileg = if file_payload {
+            gty(self.db, file_ty)?
+        } else {
+            G::Struct(Vec::new())
+        };
+        let ok = self.cmp(CmpPred::Sge, &G::I32, h.clone(), Opd::Int(G::I32, 0));
+        self.extra += 1;
+        let k = self.extra;
+        let (yes, no, end) = (
+            format!("rt{k}.iok"),
+            format!("rt{k}.ierr"),
+            format!("rt{k}.iend"),
+        );
+        self.finish(Term::CondBr(ok, yes.clone(), no.clone()), Some(yes));
+        let tag = self.vec_field(&ge, &ptr, 0);
+        self.push(Inst::Store {
+            ty: G::I64,
+            val: Opd::Int(G::I64, 0),
+            ptr: tag,
+        });
+        if file_payload {
+            let pay = self.vec_field(&ge, &ptr, 1);
+            let vp = self.vec_field(&okg, &pay, 0);
+            let fp = self.vec_field(&fileg, &vp, 0);
+            self.push(Inst::Store {
+                ty: G::I32,
+                val: h.clone(),
+                ptr: fp,
+            });
+        }
+        self.finish(Term::Br(end.clone()), Some(no));
+        let tag = self.vec_field(&ge, &ptr, 0);
+        self.push(Inst::Store {
+            ty: G::I64,
+            val: Opd::Int(G::I64, 1),
+            ptr: tag,
+        });
+        let pay = self.vec_field(&ge, &ptr, 1);
+        let ep = self.vec_field(&errg, &pay, 0);
+        let etag = self.vec_field(&ioeg, &ep, 0);
+        let neg = self.bin(GB::Sub, &G::I32, Opd::Int(G::I32, 0), h);
+        let kk = self.bin(GB::Sub, &G::I32, neg, Opd::Int(G::I32, 1));
+        let k64 = self.cast(CastOp::ZExt, &G::I32, kk, &G::I64);
+        self.push(Inst::Store {
+            ty: G::I64,
+            val: k64,
+            ptr: etag,
+        });
+        self.finish(Term::Br(end.clone()), Some(end));
+        Ok(())
+    }
+
+    /// `Option<&str>` từ tay cầm `h` của `gritrt_env_var` (như `env_var_option` của codegen): `h ≥ 0` ⇒ `Some(file_ptr(h), file_len(h))` (độ dài gọi TRƯỚC con trỏ), ngược lại `None`.
+    fn env_var_option(&mut self, dest: &Place, h: Opd) -> R<()> {
+        let (ptr, dty) = self.place(dest)?;
+        let Ty::Adt(def, targs) = &dty else {
+            return un("Env::var không trả Option");
+        };
+        let ge = gty(self.db, &dty)?;
+        let somef = crate::variant_fields(self.db, *def, targs, 1).map_err(Unsupported)?;
+        let [view_ty] = somef.as_slice() else {
+            return un("Option::Some phải chứa đúng một trường");
+        };
+        if !matches!(view_ty, Ty::Ref(_, i) if matches!(**i, Ty::Str)) {
+            return un("Env::var: Some không chứa &str");
+        }
+        let somg = G::Struct(vec![gty(self.db, view_ty)?]);
+        let fat = G::Struct(vec![G::Ptr, G::I64]);
+        let ok = self.cmp(CmpPred::Sge, &G::I32, h.clone(), Opd::Int(G::I32, 0));
+        self.extra += 1;
+        let k = self.extra;
+        let (yes, no, end) = (
+            format!("rt{k}.esome"),
+            format!("rt{k}.enone"),
+            format!("rt{k}.eend"),
+        );
+        self.finish(Term::CondBr(ok, yes.clone(), no.clone()), Some(yes));
+        let (Some(l), Some(p)) = (
+            self.io_call("gritrt_file_len", G::I64, vec![h.clone()]),
+            self.io_call("gritrt_file_ptr", G::Ptr, vec![h]),
+        ) else {
+            return un("Env::var: không có kết quả");
+        };
+        let tag = self.vec_field(&ge, &ptr, 0);
+        self.push(Inst::Store {
+            ty: G::I64,
+            val: Opd::Int(G::I64, 1),
+            ptr: tag,
+        });
+        let pay = self.vec_field(&ge, &ptr, 1);
+        let vp = self.vec_field(&somg, &pay, 0);
+        let f0 = self.vec_field(&fat, &vp, 0);
+        self.push(Inst::Store {
+            ty: G::Ptr,
+            val: p,
+            ptr: f0,
+        });
+        let f1 = self.vec_field(&fat, &vp, 1);
+        self.push(Inst::Store {
+            ty: G::I64,
+            val: l,
+            ptr: f1,
+        });
+        self.finish(Term::Br(end.clone()), Some(no));
+        let tag = self.vec_field(&ge, &ptr, 0);
+        self.push(Inst::Store {
+            ty: G::I64,
+            val: Opd::Int(G::I64, 0),
+            ptr: tag,
+        });
+        self.finish(Term::Br(end.clone()), Some(end));
+        Ok(())
+    }
+
     /// `Atomic<T>::*` như `Intr::Atomic*` của codegen (T số nguyên ≤ 64 bit; thứ tự bộ nhớ phải là HẰNG — `ord_const`): `new` ghi trường 0;
     /// `load/store` ⇒ `atomicload/atomicstore`; `swap/fetch_add/fetch_sub` ⇒ `atomicrmw xchg/add/sub` (trả cũ); `compare_exchange(cur, new, s, f)` ⇒
     /// `cmpxchg` (trả cũ) + `Result<T,T>`: thẻ = cũ ≠ cur (Ok = 0, Err = 1), payload = cũ. Thứ tự không hợp lệ cho lệnh (load Release…) ⇒ không hạ.
@@ -1352,6 +1692,77 @@ impl Lw<'_> {
             }
             _ => un(format!("Atomic::{m}: thao tác/đối số lạ")),
         }
+    }
+
+    /// `$prelude::spawn(f, a)` (ADR-P2-13 §4.2): `f` PHẢI là hằng hàm (`Const::FnItem`; `f` động ⇒ không hạ) với instance `I` có chữ ký `(A) → ()` trong tập con.
+    /// Hạ: `%box = gritrt_alloc(cỡ A)` (A đơn vị ⇒ cỡ 0); `store A a, %box` (bỏ nếu đơn vị); `gritrt_spawn(fn @bước-đệm(I), %box)`; đích `()` không ghi.
+    /// Bước đệm do `lower_module` phát (một mỗi instance); GLIR không có gọi gián tiếp nên địa chỉ hàm chỉ là đối số 0 của `gritrt_spawn` (G0113/G0114).
+    fn spawn_op(&mut self, generics: &[Ty], args: &[Operand]) -> R<()> {
+        let [
+            Operand::Const(Const::FnItem {
+                node, generics: fg, ..
+            }),
+            a,
+        ] = args
+        else {
+            return un("spawn: f không phải hằng hàm");
+        };
+        let [ta] = generics else {
+            return un("spawn: sai số đối số kiểu");
+        };
+        let inst = Instance {
+            node: *node,
+            args: fg.iter().map(|g| self.sub(g)).collect(),
+        };
+        let Some((name, rty)) = self.cx.sig(&inst) else {
+            return un("spawn: hàm ngoài tập con");
+        };
+        // chữ ký của worker phải đúng `(A) → ()`: một tham số kiểu A (sau khi thế), không trả giá trị
+        let Some(wb) = self.cx.bodies.get(node) else {
+            return un("spawn: không có thân của worker");
+        };
+        let ps = self.db.fn_params(wb.sig_node);
+        let wsub = |t: &Ty| subst_inst(t, &ps, &inst.args);
+        if wb.arg_count != 1 || wsub(&wb.locals[1].ty) != *ta || !is_unit(&rty) {
+            return un("spawn: worker không có chữ ký (A) → ()");
+        }
+        let (v, tv) = self.operand(a)?;
+        if tv != *ta {
+            return un("spawn: kiểu đối số khác A");
+        }
+        let unit = is_unit(ta);
+        let ga = if unit { None } else { Some(gty(self.db, ta)?) };
+        let size = ga.as_ref().map_or(0, |g| gt_glir::layout::layout(g).size);
+        let bx = self.t();
+        self.push(Inst::Call {
+            d: Some(bx.clone()),
+            ret: G::Ptr,
+            callee: "gritrt_alloc".into(),
+            args: vec![Opd::Int(G::I64, i128::from(size))],
+        });
+        if let Some(g) = &ga {
+            self.push(Inst::Store {
+                ty: g.clone(),
+                val: v,
+                ptr: Opd::Val(bx.clone()),
+            });
+        }
+        self.push(Inst::Call {
+            d: None,
+            ret: G::Void,
+            callee: "gritrt_spawn".into(),
+            args: vec![Opd::Func(format!("{TRAMP_PENDING}{name}")), Opd::Val(bx)],
+        });
+        self.calls.push(inst);
+        let t = Tramp {
+            callee: name,
+            a: ga,
+            wipe: self.db.secret_used && self.db.contains_secret(ta),
+        };
+        if !self.tramps.contains(&t) {
+            self.tramps.push(t);
+        }
+        Ok(())
     }
 
     /// `Mutex<T, L>::*` như `Intr::Mutex*` của codegen: `new(v)` ⇒ `{v, khoá = 0}`; `with(&m, f, a)` ⇒ `gritrt_mutex_lock(&khoá)`, gọi `f(&!m.v, a)`,
@@ -2181,6 +2592,29 @@ impl Lw<'_> {
             _ => return un(format!("Owned::{m}: thao tác/đối số lạ")),
         }
         Ok(())
+    }
+
+    /// Lời gọi PHÂN KỲ (V3-14c / ROADMAP 10a): tính đối số THEO THỨ TỰ vào giá trị (bỏ `()`), RỒI xoá các chỗ do `gt_mir::secret::divergent_call_wipes` trả
+    /// (cùng thứ tự; bí danh static không xoá, như `Wipe`). Đọc trước xoá: giá trị đã nạp vào SSA nên bản truyền đi không bị xoá theo.
+    fn read_args_then_wipe(&mut self, bi: usize, args: &[Operand]) -> R<Vec<Opd>> {
+        let mut vals = Vec::new();
+        for a in args {
+            let (v, t) = self.operand(a)?;
+            if !is_unit(&t) {
+                vals.push(v);
+            }
+        }
+        let bb = u32::try_from(bi).map_err(|_| Unsupported("quá nhiều khối".into()))?;
+        let wipes =
+            gt_mir::secret::divergent_call_wipes(self.body, self.db, gt_mir::BasicBlock(bb))
+                .map_err(Unsupported)?;
+        for p in &wipes {
+            if self.alias.contains_key(&p.local.index()) {
+                continue;
+            }
+            self.wipe_place(p)?;
+        }
+        Ok(vals)
     }
 
     /// `StatementKind::Wipe` (ADR-P2-03, như codegen): xoá chỗ nguồn sau move — CHỈ khi kiểu SAU KHI THẾ chứa Secret (`gritrt_secret_wipe`)
@@ -3180,10 +3614,30 @@ impl Lw<'_> {
                     && !self.cx.bodies.contains_key(node)
                     && let Some(key) = self.cx.keys.get(node)
                 {
-                    // V3-14c: lời gọi phân kỳ CHƯA hạ được (`Unsupported`, có đếm ở `glir_cover`). Khi hạ, PHẢI xoá chỗ do `gt_mir::secret::divergent_call_wipes`
-                    // trả (sau khi đọc đối số, trước `call`) — cùng luật với codegen và thông dịch MIR.
+                    // V3-14c / ROADMAP 10a: lời gọi phân kỳ (`target: None`) tới hàm không thân MIR: `core::abort` (loại abort `abort`, như `Intr::Abort`
+                    // của codegen và thông dịch MIR) và `core::exit` (ADR-P2-13 D1: `call @gritrt_exit(i32)` rồi bẫy `unreachable` như `trap.*` sau
+                    // `gritrt_exit` của codegen); hàm không thân khác ⇒ `Unsupported` có đếm.
                     let Some(tg) = target else {
-                        return un("Call không trở về");
+                        if key.ends_with("core::exit") {
+                            let vals = self.read_args_then_wipe(bi, args)?;
+                            let [code] = vals.as_slice() else {
+                                return un("core::exit: cần đúng một đối số");
+                            };
+                            self.push(Inst::Call {
+                                d: None,
+                                ret: G::Void,
+                                callee: "gritrt_exit".to_string(),
+                                args: vec![code.clone()],
+                            });
+                            self.finish(Term::Abort("unreachable".into()), None);
+                            return Ok(());
+                        }
+                        if !key.ends_with("core::abort") {
+                            return un("Call không trở về");
+                        }
+                        self.read_args_then_wipe(bi, args)?;
+                        self.finish(Term::Abort("abort".into()), None);
+                        return Ok(());
                     };
                     let gs: Vec<Ty> = generics.iter().map(|g| self.sub(g)).collect();
                     if self.runtime_call(key, &gs, args, dest)? {
@@ -3217,9 +3671,6 @@ impl Lw<'_> {
                     }
                     gt_mir::Callee::Value(_) => return un("Call không phải hàm trực tiếp"),
                 };
-                let Some(tg) = target else {
-                    return un("Call không trở về");
-                };
                 let Some((name, rty)) = self.cx.sig(&inst) else {
                     return un(format!(
                         "Call tới hàm ngoài tập con: {}",
@@ -3227,6 +3678,19 @@ impl Lw<'_> {
                     ));
                 };
                 self.calls.push(inst);
+                let Some(tg) = target else {
+                    // lời gọi PHÂN KỲ (V3-14c / 10a): đọc đối số, xoá chỗ nguồn Secret (ĐÚNG `gt_mir::secret::divergent_call_wipes`, như codegen và
+                    // thông dịch MIR), gọi, rồi bẫy `unreachable` nếu callee vẫn trả về (như `trap_block(UNREACHABLE)` của codegen)
+                    let vals = self.read_args_then_wipe(bi, args)?;
+                    self.push(Inst::Call {
+                        d: None,
+                        ret: G::Void,
+                        callee: name,
+                        args: vals,
+                    });
+                    self.finish(Term::Abort("unreachable".into()), None);
+                    return Ok(());
+                };
                 let mut vals = Vec::new();
                 for a in args {
                     let (v, t) = self.operand(a)?;
@@ -3305,7 +3769,10 @@ pub fn lower_body(db: &TypeDb, body: &Body) -> R<Func> {
         node: body.node,
         args: Vec::new(),
     };
-    let (f, globals, _, _) = lower_inst(&cx, body, &inst)?;
+    let (f, globals, _, _, tramps) = lower_inst(&cx, body, &inst)?;
+    if !tramps.is_empty() {
+        return un("thân dùng spawn: cần lower_module (bước đệm)");
+    }
     if !globals.is_empty() {
         return un("thân dùng chuỗi hằng: cần lower_module");
     }
@@ -3350,12 +3817,28 @@ pub fn inst_name(key: &str, args: &[Ty], defs: &[gt_resolve::Def]) -> String {
 /// Kết quả hạ cả tập thân.
 pub struct Lowered {
     pub module: gt_glir::Module,
-    /// tên hàm GLIR → instance, cho MỌI hàm trong `module`
+    /// tên hàm GLIR → instance, cho MỌI hàm INSTANCE trong `module` (KHÔNG gồm bước đệm `gt.tramp.<k>` — hàm hỗ trợ, không phải instance; xem `tramps`)
     pub funcs: BTreeMap<String, Instance>,
+    /// bước đệm `spawn` (ADR-P2-13 §4.2): tên `gt.tramp.<k>` → instance worker mà nó gọi
+    pub tramps: BTreeMap<String, Instance>,
     /// instance không hạ được: (khoá thân, instance, lý do)
     pub bad: Vec<(String, Instance, Unsupported)>,
     /// khoá các thân `Fn` generic không có instance nào (không hạ)
     pub no_instance: Vec<String>,
+    /// NGUYÊN NHÂN GỐC của từng instance trong `bad` (ADR-P2-02 (i′) vế 4, ROADMAP 0d #8): đi theo cạnh "callee không hạ được" tới
+    /// instance bị loại TRỰC TIẾP (lý do riêng) rồi lấy lý do đó; chỉ để báo cáo/đo, không ảnh hưởng đầu ra hạ.
+    pub root_cause: BTreeMap<Instance, String>,
+}
+
+/// worker mà một `call @gritrt_spawn(fn @gt.tramp.of.<worker>, …)` (tên tạm, trước khi đánh số) sẽ chạy
+fn pending_target(i: &Inst) -> Option<&str> {
+    match i {
+        Inst::Call { callee, args, .. } if callee == "gritrt_spawn" => match args.first() {
+            Some(Opd::Func(n)) => n.strip_prefix(TRAMP_PENDING),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// Hạ cả tập thân: hàm nào gọi (trực tiếp) hàm cùng tập con thì được hạ kèm lời gọi; hàm gọi tới hàm không hạ được bị loại (lặp tới điểm cố định).
@@ -3394,6 +3877,8 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
     let mut globals: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     // static mà từng hàm (theo tên GLIR) nhắc tới
     let mut fn_uses: BTreeMap<String, Vec<gt_ast::NodeId>> = BTreeMap::new();
+    // bước đệm `spawn` theo tên GLIR của worker (một instance worker ⇒ một bước đệm; đổi tên tạm → `gt.tramp.<k>` sau điểm cố định)
+    let mut tramp_specs: BTreeMap<String, Tramp> = BTreeMap::new();
     // FB-G2-04: tên GLIR trùng giữa hai instance khác nhau (va chạm băm 24 bit của `glir_name`) ⇒ loại CẢ HAI (fail-closed; lời gọi theo tên
     // sẽ trỏ nhầm thân), không ghi đè im lặng
     let mut clash: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
@@ -3443,7 +3928,7 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
             continue;
         }
         match lower_inst(&cx, b, &inst) {
-            Ok((f, gs, calls, uses)) => {
+            Ok((f, gs, calls, uses, tramps)) => {
                 queue.extend(calls.into_iter().filter(|c| !seen.contains(c)));
                 let conflict = gs
                     .iter()
@@ -3472,6 +3957,9 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                     globals.insert(g.name, g.bytes);
                 }
                 fn_uses.insert(f.name.clone(), uses);
+                for t in tramps {
+                    tramp_specs.entry(t.callee.clone()).or_insert(t);
+                }
                 ok.insert(f.name.clone(), (inst, f));
             }
             Err(u) => bad.push((b.key.clone(), inst, u)),
@@ -3486,6 +3974,8 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
             .map(|b| inst_name(&b.key, &[], &t.resolve.defs))
     };
     let mut unavail: std::collections::BTreeSet<gt_ast::NodeId> = std::collections::BTreeSet::new();
+    // cạnh bị loại vì callee (tên hàm bị loại → tên callee thiếu đầu tiên), chỉ để tính `root_cause`
+    let mut blocked_by: BTreeMap<String, String> = BTreeMap::new();
     let order: Vec<gt_ast::NodeId> = loop {
         let names: std::collections::BTreeSet<String> = ok.keys().cloned().collect();
         let avail = |n: &gt_ast::NodeId| {
@@ -3497,6 +3987,7 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                 let missing = f.blocks.iter().flat_map(|b| &b.insts).any(|i| {
                     matches!(i, Inst::Call { callee, .. }
                             if !names.contains(callee) && runtime_decl(callee).is_none())
+                        || pending_target(i).is_some_and(|c| !names.contains(c))
                 });
                 if missing {
                     return Some((f.name.clone(), "callee không hạ được"));
@@ -3509,6 +4000,34 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
             .collect();
         if !drop.is_empty() {
             for (n, why) in drop {
+                if why == "callee không hạ được"
+                    && let Some((_, f)) = ok.get(&n)
+                    && let Some(c) = f
+                        .blocks
+                        .iter()
+                        .flat_map(|b| &b.insts)
+                        .find_map(|i| match i {
+                            Inst::Call { callee, .. }
+                                if !names.contains(callee) && runtime_decl(callee).is_none() =>
+                            {
+                                Some(callee.clone())
+                            }
+                            i => pending_target(i)
+                                .filter(|c| !names.contains(*c))
+                                .map(str::to_string),
+                        })
+                {
+                    blocked_by.insert(n.clone(), c);
+                }
+                // static không dùng được: cạnh tới hàm khởi tạo của nó (để `root_cause` đi tiếp tới lý do khởi tạo không hạ được)
+                if why == "nhắc static không dùng được"
+                    && let Some(i) = fn_uses
+                        .get(&n)
+                        .and_then(|u| u.iter().find(|x| !avail(x)))
+                        .and_then(init_of)
+                {
+                    blocked_by.insert(n.clone(), i);
+                }
                 if let Some((inst, _)) = ok.remove(&n) {
                     let key = cx.bodies.get(&inst.node).map_or(n, |b| b.key.clone());
                     bad.push((key, inst, Unsupported(why.into())));
@@ -3541,6 +4060,10 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                 for i in f.blocks.iter().flat_map(|b| &b.insts) {
                     if let Inst::Call { callee, .. } = i {
                         stack.push(callee.clone());
+                    }
+                    // cạnh gọi ẩn của `gritrt_spawn(fn @bước-đệm, …)` ⇒ worker (như G0112 của verifier)
+                    if let Some(c) = pending_target(i) {
+                        stack.push(c.to_string());
                     }
                 }
             }
@@ -3585,10 +4108,92 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
         }
         unavail.extend(cyc);
     };
-    // `declare` cho MỌI hàm runtime mà các hàm còn lại gọi (theo tên, tất định)
+    // Bước đệm `spawn` (ADR-P2-13 §4.2): đánh số `gt.tramp.<k>` (k dày từ 0) theo thứ tự gặp đầu tiên — hàm theo tên GLIR, lệnh theo thứ tự — chỉ trong các
+    // hàm CÒN SỐNG sau điểm cố định (hàm bị loại không để lại bước đệm mồ côi). Một bước đệm mỗi instance worker.
+    let mut tramp_of: BTreeMap<String, String> = BTreeMap::new();
+    let mut tramp_order: Vec<String> = Vec::new();
+    for (_, f) in ok.values() {
+        for i in f.blocks.iter().flat_map(|b| &b.insts) {
+            if let Some(w) = pending_target(i)
+                && !tramp_of.contains_key(w)
+            {
+                tramp_of.insert(w.to_string(), format!("gt.tramp.{}", tramp_order.len()));
+                tramp_order.push(w.to_string());
+            }
+        }
+    }
+    for (_, f) in ok.values_mut() {
+        for i in f.blocks.iter_mut().flat_map(|b| &mut b.insts) {
+            let Inst::Call { callee, args, .. } = i else {
+                continue;
+            };
+            if callee != "gritrt_spawn" {
+                continue;
+            }
+            if let Some(Opd::Func(n)) = args.first_mut()
+                && let Some(k) = n.strip_prefix(TRAMP_PENDING).and_then(|w| tramp_of.get(w))
+            {
+                *n = k.clone();
+            }
+        }
+    }
+    // Thân bước đệm ĐÚNG hình §4.2 (test `glir_spawn.rs` kiểm từng lệnh): `load A` từ hộp (bỏ nếu A đơn vị) → [`gritrt_secret_wipe(hộp, cỡ A)` iff `Tramp::wipe`,
+    // vị từ FB-C41] → `call @worker(a)` → `ret void`. Thiếu spec (không xảy ra) ⇒ tên tạm còn lại ⇒ verifier từ chối (G0113/G0114), không phát bước đệm giả.
+    let tramp_funcs: Vec<Func> = tramp_order
+        .iter()
+        .filter_map(|w| {
+            let t = tramp_specs.get(w)?;
+            let blk = Opd::Val("blk".to_string());
+            let mut insts = Vec::new();
+            let mut args = Vec::new();
+            if let Some(g) = &t.a {
+                insts.push(Inst::Load {
+                    d: "a".into(),
+                    ty: g.clone(),
+                    ptr: blk.clone(),
+                });
+                if t.wipe {
+                    insts.push(Inst::Call {
+                        d: None,
+                        ret: G::Void,
+                        callee: "gritrt_secret_wipe".into(),
+                        args: vec![
+                            blk,
+                            Opd::Int(G::I64, i128::from(gt_glir::layout::layout(g).size)),
+                        ],
+                    });
+                }
+                args.push(Opd::Val("a".into()));
+            }
+            insts.push(Inst::Call {
+                d: None,
+                ret: G::Void,
+                callee: t.callee.clone(),
+                args,
+            });
+            Some(Func {
+                name: tramp_of.get(w)?.clone(),
+                params: vec![("blk".into(), G::Ptr)],
+                ret: G::Void,
+                slots: Vec::new(),
+                blocks: vec![Block {
+                    name: "entry".into(),
+                    insts,
+                    term: Term::Ret(None),
+                }],
+            })
+        })
+        .collect();
+    let tramps: BTreeMap<String, Instance> = tramp_order
+        .iter()
+        .filter_map(|w| Some((tramp_of.get(w)?.clone(), ok.get(w)?.0.clone())))
+        .collect();
+    // `declare` cho MỌI hàm runtime mà các hàm còn lại (và bước đệm) gọi (theo tên, tất định)
     let decls: Vec<gt_glir::Decl> = ok
         .values()
-        .flat_map(|(_, f)| f.blocks.iter().flat_map(|b| &b.insts))
+        .map(|(_, f)| f)
+        .chain(tramp_funcs.iter())
+        .flat_map(|f| f.blocks.iter().flat_map(|b| &b.insts))
         .filter_map(|i| match i {
             Inst::Call { callee, .. } if !ok.contains_key(callee) => Some(callee.clone()),
             _ => None,
@@ -3603,6 +4208,31 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
         .iter()
         .map(|(n, (i, _))| (n.clone(), i.clone()))
         .collect();
+    let root_cause = {
+        let name_of = |key: &str, inst: &Instance| inst_name(key, &inst.args, &t.resolve.defs);
+        // lý do của instance bị loại, theo tên hàm GLIR (lần ghi đầu: lý do riêng có trước các lý do lan truyền, vì `bad` đẩy theo thứ tự)
+        let mut own: BTreeMap<String, String> = BTreeMap::new();
+        for (k, i, u) in &bad {
+            if u.0 != "callee không hạ được" {
+                own.entry(name_of(k, i)).or_insert_with(|| u.0.clone());
+            }
+        }
+        bad.iter()
+            .map(|(k, i, u)| {
+                let mut cur = name_of(k, i);
+                let mut hops = 0usize;
+                while let Some(n) = blocked_by.get(&cur) {
+                    cur.clone_from(n);
+                    hops += 1;
+                    if hops > bad.len() {
+                        break;
+                    }
+                }
+                let root = own.get(&cur).cloned().unwrap_or_else(|| u.0.clone());
+                (i.clone(), root)
+            })
+            .collect()
+    };
     Lowered {
         module: gt_glir::Module {
             globals: globals
@@ -3622,24 +4252,31 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                 })
                 .collect(),
             decls,
-            funcs: ok.into_values().map(|(_, f)| f).collect(),
+            funcs: ok
+                .into_values()
+                .map(|(_, f)| f)
+                .chain(tramp_funcs)
+                .collect(),
         },
         funcs,
+        tramps,
         bad,
         no_instance: fns
             .iter()
             .filter(|b| !seen_nodes.contains(&b.node))
             .map(|b| b.key.clone())
             .collect(),
+        root_cause,
     }
 }
 
-/// Kết quả hạ một instance: (hàm, global dùng tới, instance được gọi, node static dùng tới).
+/// Kết quả hạ một instance: (hàm, global dùng tới, instance được gọi, node static dùng tới, bước đệm `spawn` cần).
 type LoweredInst = (
     Func,
     Vec<gt_glir::Global>,
     Vec<Instance>,
     Vec<gt_ast::NodeId>,
+    Vec<Tramp>,
 );
 
 /// Hạ thân `body` theo instance `inst`: (hàm, global dùng tới, instance được gọi trực tiếp).
@@ -3678,6 +4315,7 @@ fn lower_inst(cx: &Ctx<'_>, body: &Body, inst: &Instance) -> R<LoweredInst> {
         calls: Vec::new(),
         alias: scan_alias(cx, body),
         static_uses: Vec::new(),
+        tramps: Vec::new(),
     };
     // tham số: store vào slot ở khối vào
     let mut params = Vec::new();
@@ -3741,6 +4379,7 @@ fn lower_inst(cx: &Ctx<'_>, body: &Body, inst: &Instance) -> R<LoweredInst> {
         lw.globals,
         lw.calls,
         lw.static_uses,
+        lw.tramps,
     ))
 }
 

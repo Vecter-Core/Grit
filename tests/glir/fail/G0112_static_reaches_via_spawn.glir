@@ -1,0 +1,22 @@
+// expect: fail G0112
+// note: khởi tạo của @A chạy `gritrt_spawn(fn @gt.tramp.0, …)`, bước đệm đọc @B (khai SAU @A): cạnh gọi ẩn của spawn phải được theo (ngoài ADR §4.1, bảo thủ)
+glir 1
+declare @gritrt_alloc(i64) -> ptr
+declare @gritrt_spawn(ptr, ptr) -> void
+static @A = i32 init @a.init
+static @B = i32 init @b.init
+fn @gt.tramp.0(%blk: ptr) -> void {
+entry:
+  %x = load i32 @B
+  ret void
+}
+fn @a.init() -> i32 {
+entry:
+  %box = call ptr @gritrt_alloc(i64 4)
+  call void @gritrt_spawn(fn @gt.tramp.0, %box)
+  ret i32 i32 1
+}
+fn @b.init() -> i32 {
+entry:
+  ret i32 i32 2
+}

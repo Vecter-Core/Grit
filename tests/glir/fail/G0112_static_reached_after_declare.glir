@@ -1,0 +1,23 @@
+// expect: fail G0112
+// note: duyệt bắc cầu: callee là `declare` (không có thân) KHÔNG được dừng cả cuộc duyệt — @p (gọi trước lời gọi declare) đọc @B khai SAU @A ⇒ G0112
+glir 1
+declare @gritrt_mutex_lock(ptr) -> void
+static @A = i32 init @a.init
+static @B = i32 init @b.init
+fn @a.init() -> i32 {
+slot $t: {i32, i64}
+entry:
+  %x = call i32 @p()
+  %l = fieldptr {i32, i64} $t, 1
+  call void @gritrt_mutex_lock(%l)
+  ret i32 %x
+}
+fn @p() -> i32 {
+entry:
+  %v = load i32 @B
+  ret i32 %v
+}
+fn @b.init() -> i32 {
+entry:
+  ret i32 i32 2
+}

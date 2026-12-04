@@ -106,6 +106,11 @@ pub fn run_main_stats(art: Artifacts, fuel: u64) -> (RunReport, RunStats) {
             end: RunEnd::Aborted(k),
             value: None,
         },
+        // ADR-P2-13 D1: DÙNG CHUNG `run_end_from_exit` với exe để hai backend `gritc run` không lệch (kẹp 255 như `gritrt_exit`)
+        Outcome::Exit(c) => RunReport {
+            end: crate::verdict::run_end_from_exit(Some(c.min(255) as i32), ""),
+            value: None,
+        },
         Outcome::OutOfFuel => RunReport {
             end: RunEnd::Limit,
             value: None,

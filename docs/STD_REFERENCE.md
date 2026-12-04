@@ -325,6 +325,7 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
 ### Kiểu
 
 - `◈ ⊔ ParseError { Empty, Invalid, Overflow }` — lỗi phân tích số nguyên: Empty (không có ký tự), Invalid (có ký tự không phải chữ số), Overflow (ngoài miền kiểu). Ưu tiên: Empty > Invalid > Overflow.
+- `◈ ▢ F64Dec { d: [u8; 768], nd: usize, dp: i64, trunc: bool }` — Đọc `f64` bằng đường chậm-mà-đúng "simple decimal conversion" (như `decimal.go` của Go / đường chậm `dec2flt` của Rust): số thập phân tối đa 768 chữ số + cờ cắt, dịch nhị phân từng đoạn ≤ 28 bit tới khi thành mantissa 53 bit rồi làm tròn hoà-về-chẵn. Văn phạm và kết quả BẰNG đúng `str::parse::<f64>()` của Rust: dấu `+`/`-` tuỳ chọn; `inf`/`infinity`/`nan` không phân biệt hoa thường; `d`, `d.`, `.d`, `d.d` rồi `e`/`E` + dấu tuỳ chọn + ≥ 1 chữ số; tràn ⇒ `±inf`, quá nhỏ ⇒ `±0` (không phải lỗi). Rỗng ⇒ `Empty`; sai ⇒ `Invalid`; không bao giờ `Overflow`. Chữ số lưu dạng giá trị 0..9, chữ số có nghĩa nhất ở `d[0]`; giá trị = 0.d₀d₁… × 10^dp. Mọi hàm TOÀN PHẦN; vòng lặp có `↓` (đếm vòng có chặn cứng cho các vòng mà số bước phụ thuộc giá trị, chặn thật chỉ cần ≤ 30–45).
 - `◈ ⊏ Hash { ƒ hash(&self) → u64 ! ∅; }`
 - `◈ ▢ Bytes<'a> { ◈ b: &'a [u8] }` — khoá/giá trị là lát byte (vd. nội dung `File::bytes()` hoặc một `&[u8]` nào đó): dùng được làm khoá của HashMap, so theo thứ tự từ điển byte
 - `◈ ▢ HashMap<'a, K, V> { slots: Vec<'a, usize>, ents: Vec<'a, Ent<K, V>>, live: usize }`
@@ -395,6 +396,28 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
 - `ƒ f64_layout(buf_: &![u8; 32], p0: usize, ds: &[u8; 24], n: usize, k: i64) → usize ! ∅` — bố cục của `{:?}`: k > 16 hoặc k < −3 (|x| ≥ 1e16 hoặc < 1e-4) ⇒ dạng khoa học `d.ddde±x`, ngược lại thập phân với ít nhất một chữ số sau dấu chấm
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ fmt_f64(buf_: &![u8; 32], x: f64) → usize ! ∅` — `x` dạng chữ như `format!("{:?}", x)` của Rust (`NaN`, `inf`, `-inf`, `0.0`, `-0.0`, `1e16`, `0.1`, `1.5e-7`, …) trong `buf_[0..len]`; trả `len` (≤ 24)
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ dec_trim(a: &!F64Dec) ! ∅` — bỏ chữ số 0 ở cuối; không còn chữ số ⇒ dp = 0
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ dec_rshift(a: &!F64Dec, k: u32) ! ∅` — a ← a / 2^k (1 ≤ k ≤ 28)
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ dec_lshift(a: &!F64Dec, k: u32) ! ∅` — a ← a · 2^k (1 ≤ k ≤ 28): từ chữ số thấp nhất lên, ghi ngược vào `t`, rồi chép lại (chữ số thấp rơi khỏi 768 ⇒ cờ cắt nếu khác 0)
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ dec_shift(a: &!F64Dec, k: i64) ! ∅` — k > 0: nhân 2^k; k < 0: chia 2^(−k); từng đoạn ≤ 28 bit
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ dec_round_up(a: &F64Dec, nd: i64) → bool ! ∅` — có làm tròn LÊN tại chữ số thứ `nd` (đếm từ 0)? hoà đúng nửa ⇒ về chẵn (cờ cắt ⇒ lên)
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ dec_rounded_int(a: &F64Dec, dp: i64, ndg: usize) → u64 ! ∅` — phần nguyên đã làm tròn (dp ≤ 20, tránh tràn); dp < 0 ⇒ 0 (giá trị < 0,1 không làm tròn lên)
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ dec_normalize(a: &!F64Dec) → i64 ! ∅` — dịch tới khi 0,5 ≤ giá trị < 1 (dp = 0, d[0] ≥ 5); trả số mũ nhị phân đã cộng
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ dec_to_bits(a: &!F64Dec) → u64 ! ∅` — bit IEEE (không dấu) của số thập phân đã đọc; `a` bị dịch (huỷ)
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ ci_rest_eq(s: &[u8], p: usize, lit: &[u8]) → bool ! ∅` — so khớp không phân biệt hoa thường `s[p..]` với `lit` (chữ thường ASCII), toàn bộ phần còn lại
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ dec_read(s: &[u8], p0: usize, a: &!F64Dec) → bool ! ∅` — đọc phần mantissa (+ mũ) của `s[p0..]` vào `a`; `false` nếu sai văn phạm
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ parse_f64_bits(b: &[u8]) → Result<u64, ParseError> ! ∅` — bit IEEE của chuỗi `b` theo văn phạm của Rust; `Err(Empty)` rỗng, `Err(Invalid)` sai
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ hash_bytes(b: &[u8]) → u64 ! ∅` — băm đa thức cuộn trên byte (không có xor u64 ở Phase 1) + trộn cuối
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
@@ -490,6 +513,8 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: không
 - `ƒ parse_u64(&self) → Result<u64, ParseError> ! ∅` — u64 thập phân không dấu
   - hiệu ứng: `∅`; abort: không (trả `Err(ParseError)`: Empty > Invalid > Overflow)
+- `ƒ parse_f64(&self) → Result<f64, ParseError> ! ∅` — f64 theo văn phạm và làm tròn của `str::parse::<f64>` của Rust (xem `parse_f64_bits`)
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ parse_i64(&self) → Result<i64, ParseError> ! ∅` — i64 thập phân với `-` tuỳ chọn (không có `+`)
   - hiệu ứng: `∅`; abort: không (trả `Err(ParseError)`)
 
@@ -503,6 +528,8 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ parse_u64(&self) → Result<u64, ParseError> ! ∅`
   - hiệu ứng: `∅`; abort: không (trả `Err(ParseError)`)
+- `ƒ parse_f64(&self) → Result<f64, ParseError> ! ∅`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ parse_i64(&self) → Result<i64, ParseError> ! ∅`
   - hiệu ứng: `∅`; abort: không (trả `Err(ParseError)`)
 - `ƒ trim(&self) → &str ! ∅` — Kiểm kê GĐ1 (2026-11-30): bỏ khoảng trắng ASCII (space, tab, `\n`, `\r`) ở hai đầu / đầu / cuối. Cắt ở byte ASCII nên luôn ở biên ký tự.

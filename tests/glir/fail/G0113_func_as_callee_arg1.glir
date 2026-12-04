@@ -1,0 +1,16 @@
+// expect: fail G0113
+// note: ADR-P2-13 §4.1(g): `fn @f` làm đối số 1 (không phải đối số 0) của `gritrt_spawn`
+glir 1
+declare @gritrt_alloc(i64) -> ptr
+declare @gritrt_spawn(ptr, ptr) -> void
+fn @gt.tramp.0(%blk: ptr) -> void {
+entry:
+  %a = load i32 %blk
+  ret void
+}
+fn @main() -> void {
+entry:
+  %box = call ptr @gritrt_alloc(i64 4)
+  call void @gritrt_spawn(%box, fn @gt.tramp.0)
+  ret void
+}

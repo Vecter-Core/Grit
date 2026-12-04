@@ -1,0 +1,51 @@
+// expect: pass
+// note: I/O đợt W1 (ADR-P2-13 S4): `gritrt_write_*`/`gritrt_ewrite_*`/`gritrt_arg_*` qua `declare` (lớp E0310). @say ghi "hé", số u64::MAX (i64 -1) ra stdout và stderr, @args ghi
+// argv[0] bằng con trỏ do `arg_ptr` trả, @oob = abort `arg_out_of_range`, @empty = ghi 0 byte qua con trỏ null (hợp lệ), @argro ghi vào vùng argv (Ub), @uninit ghi byte chưa ghi (Ub).
+glir 1
+declare @gritrt_write_str(ptr, i64) -> void
+declare @gritrt_ewrite_str(ptr, i64) -> void
+declare @gritrt_write_u64(i64) -> void
+declare @gritrt_ewrite_u64(i64) -> void
+declare @gritrt_arg_count() -> i64
+declare @gritrt_arg_ptr(i64) -> ptr
+declare @gritrt_arg_len(i64) -> i64
+global @s0 = 68c3a9
+fn @say() -> i64 {
+entry:
+  call void @gritrt_write_str(@s0, i64 3)
+  call void @gritrt_write_u64(i64 -1)
+  call void @gritrt_ewrite_str(@s0, i64 2)
+  call void @gritrt_ewrite_u64(i64 7)
+  %n = call i64 @gritrt_arg_count()
+  ret i64 %n
+}
+fn @args() -> i64 {
+entry:
+  %n = call i64 @gritrt_arg_count()
+  %l = call i64 @gritrt_arg_len(i64 0)
+  %p = call ptr @gritrt_arg_ptr(i64 0)
+  call void @gritrt_write_str(%p, %l)
+  ret i64 %l
+}
+fn @oob() -> i64 {
+entry:
+  %p = call ptr @gritrt_arg_ptr(i64 1)
+  ret i64 i64 0
+}
+fn @empty() -> i64 {
+entry:
+  call void @gritrt_write_str(null, i64 0)
+  ret i64 i64 1
+}
+fn @argro() -> i64 {
+entry:
+  %p = call ptr @gritrt_arg_ptr(i64 0)
+  store i8 i8 65, %p
+  ret i64 i64 0
+}
+fn @uninit() -> i64 {
+slot $b: i8
+entry:
+  call void @gritrt_write_str($b, i64 1)
+  ret i64 i64 0
+}

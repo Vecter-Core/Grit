@@ -188,3 +188,17 @@ fn secret_moved_into_a_divergent_call_is_wiped_before_the_call_v3_14c() {
         }
     }
 }
+
+/// V3-14c, đột biến tay "xoá TRƯỚC khi đọc đối số" (sổ `docs/MUT_V3_14C.jsonl`): `Cg::call` phải đọc đối số vào giá trị SSA RỒI mới xoá chỗ nguồn.
+/// Nếu đảo thứ tự, `sink` nhận 0 ⇒ thoát với trạng thái 0. Tính tay: `Secret::new(57)` → `sink` → `core::exit(k.declassify())` ⇒ trạng thái 57.
+#[test]
+fn divergent_call_reads_secret_argument_before_wiping_its_source_v3_14c() {
+    let src = "ƒ sink(k: Secret<u32>) → ! ! {div} {\n  core::exit(k.declassify())\n}\nƒ main() → u32 ! {div} {\n  key ≔ Secret::new(57u32);\n  sink(key)\n}\n";
+    for p in PROFILES {
+        let (_, out) = run("read_then_wipe", src, p, "llvm");
+        assert!(
+            out.contains("thoát với trạng thái 57"),
+            "[llvm/{p}] giá trị truyền vào lời gọi phân kỳ sai (đọc sau khi xoá?)\n{out}"
+        );
+    }
+}

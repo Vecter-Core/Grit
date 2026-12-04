@@ -1,0 +1,27 @@
+// expect: pass
+// note: ADR-P2-13 S5: `Cap<In>::read_all` lần 1 trả nội dung stdin của bộ cố định, lần 2 thấy EOF (tệp rỗng); `File::bytes`/`len`
+ƒ main() ! {io} {
+  inp ≔ root_in();
+  out ≔ root_out();
+  ⌥ inp.read_all() {
+    Ok(f) ↦ {
+      out.write_bytes(f.bytes());
+      out.write_u64(f.len() as u64);
+      out.write_str("\n");
+    },
+    Err(IoError::NotFound) ↦ out.write_str("NotFound\n"),
+    Err(IoError::Denied) ↦ out.write_str("Denied\n"),
+    Err(IoError::Invalid) ↦ out.write_str("Invalid\n"),
+    Err(IoError::Other) ↦ out.write_str("Other\n"),
+  }
+  ⌥ inp.read_all() {
+    Ok(f) ↦ {
+      out.write_u64(f.len() as u64);
+      out.write_str(" second\n");
+    },
+    Err(IoError::NotFound) ↦ out.write_str("NotFound\n"),
+    Err(IoError::Denied) ↦ out.write_str("Denied\n"),
+    Err(IoError::Invalid) ↦ out.write_str("Invalid\n"),
+    Err(IoError::Other) ↦ out.write_str("Other\n"),
+  }
+}

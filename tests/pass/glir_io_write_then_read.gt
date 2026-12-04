@@ -1,0 +1,27 @@
+// expect: pass
+// note: ADR-P2-13 S7: `Cap<Fs>::write` ghi tệp mới và ghi THAY THẾ tệp có sẵn (`co.txt` của bộ cố định); đọc lại thấy nội dung mới; kết quả `Result<(), IoError>` in bằng chữ
+ƒ show(out: &Cap<Out>, r: Result<(), IoError>) ! {io} {
+  ⌥ r {
+    Ok(_) ↦ out.write_str("ok\n"),
+    Err(IoError::NotFound) ↦ out.write_str("NotFound\n"),
+    Err(IoError::Denied) ↦ out.write_str("Denied\n"),
+    Err(IoError::Invalid) ↦ out.write_str("Invalid\n"),
+    Err(IoError::Other) ↦ out.write_str("Other\n"),
+  }
+}
+ƒ main() → u64 ! {io} {
+  fs ≔ root_fs();
+  out ≔ root_out();
+  show(&out, fs.write("w.txt", "hello\n".as_bytes()));
+  g ≔ fs.read("w.txt");
+  out.write_bytes(g.bytes());
+  show(&out, fs.write("w.txt", "bye".as_bytes()));
+  h ≔ fs.read("w.txt");
+  out.write_bytes(h.bytes());
+  out.write_str("\n");
+  show(&out, fs.write("co.txt", "".as_bytes()));
+  show(&out, fs.write("no/such/dir.txt", "x".as_bytes()));
+  show(&out, fs.write(".", "x".as_bytes()));
+  k ≔ fs.read("co.txt");
+  k.len() as u64
+}

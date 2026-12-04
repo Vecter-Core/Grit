@@ -1,0 +1,108 @@
+// expect: pass
+// note: I/O đợt W3 (ADR-P2-13 S7): `gritrt_fs_write(p, n, d, dn) -> i32` qua `declare` (lớp E0310). Ghi THAY THẾ tệp trong hộp cát, 0 nếu được; không UTF-8 ⇒ −3; thư mục cha không có ⇒ −1;
+// đích là thư mục ⇒ −4; ngoài hộp cát / `..` / thành phần là tệp ⇒ Unmodeled. @write_read ghi "hi" vào out.txt rồi mở lại (độ dài 2); @overwrite ghi hai lần (độ dài 1);
+// @over_existing ghi đè co.txt của bộ cố định; @in_dir ghi vào thư mục ngầm định d/ của bộ cố định; @empty ghi 0 byte qua con trỏ null; @uninit_data ghi byte chưa ghi (Ub).
+glir 1
+declare @gritrt_fs_open(ptr, i64) -> i32
+declare @gritrt_fs_write(ptr, i64, ptr, i64) -> i32
+declare @gritrt_file_len(i32) -> i64
+global @out = 6f75742e747874
+global @co = 636f2e747874
+global @hi = 6869
+global @x = 78
+global @nodir = 6e6f2f6469722e747874
+global @dot = 2e
+global @bad = ff
+global @outside = 2f6574632f78
+global @dotdot = 612f2e2e2f636f2e747874
+global @under_file = 636f2e7478742f78
+global @dnew = 642f6e65772e747874
+global @d = 64
+fn @write_read() -> i64 {
+entry:
+  %w = call i32 @gritrt_fs_write(@out, i64 7, @hi, i64 2)
+  %h = call i32 @gritrt_fs_open(@out, i64 7)
+  %l = call i64 @gritrt_file_len(%h)
+  %w64 = cast sext i32 %w to i64
+  %r = bin add i64 %l, %w64
+  ret i64 %r
+}
+fn @overwrite() -> i64 {
+entry:
+  %a = call i32 @gritrt_fs_write(@out, i64 7, @hi, i64 2)
+  %b = call i32 @gritrt_fs_write(@out, i64 7, @x, i64 1)
+  %h = call i32 @gritrt_fs_open(@out, i64 7)
+  %l = call i64 @gritrt_file_len(%h)
+  ret i64 %l
+}
+fn @over_existing() -> i64 {
+entry:
+  %w = call i32 @gritrt_fs_write(@co, i64 6, @x, i64 1)
+  %h = call i32 @gritrt_fs_open(@co, i64 6)
+  %l = call i64 @gritrt_file_len(%h)
+  ret i64 %l
+}
+fn @empty() -> i64 {
+entry:
+  %w = call i32 @gritrt_fs_write(@out, i64 7, null, i64 0)
+  %h = call i32 @gritrt_fs_open(@out, i64 7)
+  %l = call i64 @gritrt_file_len(%h)
+  %w64 = cast sext i32 %w to i64
+  %r = bin add i64 %l, %w64
+  ret i64 %r
+}
+fn @in_dir() -> i64 {
+entry:
+  %w = call i32 @gritrt_fs_write(@dnew, i64 9, @hi, i64 2)
+  %w64 = cast sext i32 %w to i64
+  ret i64 %w64
+}
+fn @no_parent() -> i64 {
+entry:
+  %w = call i32 @gritrt_fs_write(@nodir, i64 10, @hi, i64 2)
+  %w64 = cast sext i32 %w to i64
+  ret i64 %w64
+}
+fn @to_dir() -> i64 {
+entry:
+  %w = call i32 @gritrt_fs_write(@dot, i64 1, @hi, i64 2)
+  %w64 = cast sext i32 %w to i64
+  ret i64 %w64
+}
+fn @to_implicit_dir() -> i64 {
+entry:
+  %w = call i32 @gritrt_fs_write(@d, i64 1, @hi, i64 2)
+  %w64 = cast sext i32 %w to i64
+  ret i64 %w64
+}
+fn @bad_utf8() -> i64 {
+entry:
+  %w = call i32 @gritrt_fs_write(@bad, i64 1, @hi, i64 2)
+  %w64 = cast sext i32 %w to i64
+  ret i64 %w64
+}
+fn @outside() -> i64 {
+entry:
+  %w = call i32 @gritrt_fs_write(@outside, i64 6, @hi, i64 2)
+  %w64 = cast sext i32 %w to i64
+  ret i64 %w64
+}
+fn @dotdot() -> i64 {
+entry:
+  %w = call i32 @gritrt_fs_write(@dotdot, i64 11, @hi, i64 2)
+  %w64 = cast sext i32 %w to i64
+  ret i64 %w64
+}
+fn @under_file() -> i64 {
+entry:
+  %w = call i32 @gritrt_fs_write(@under_file, i64 8, @hi, i64 2)
+  %w64 = cast sext i32 %w to i64
+  ret i64 %w64
+}
+fn @uninit_data() -> i64 {
+slot $b: i8
+entry:
+  %w = call i32 @gritrt_fs_write(@out, i64 7, $b, i64 1)
+  %w64 = cast sext i32 %w to i64
+  ret i64 %w64
+}

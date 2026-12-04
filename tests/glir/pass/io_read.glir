@@ -1,0 +1,145 @@
+// expect: pass
+// note: I/O đợt W2 (ADR-P2-13 S5): `gritrt_stdin_read`/`fs_read`/`fs_open`/`file_len`/`file_ptr`/`env_var` qua `declare` (lớp E0310). Một BẢNG tay cầm chung đánh số theo thứ tự gọi.
+// @stdin1 ghi stdin ra stdout; @stdin2 = tay cầm của lần đọc thứ hai (EOF); @open_co = tay cầm tệp có; @open_missing = −1; @open_dot = −4 (thư mục); @open_badutf8 = −3;
+// @read_missing = abort io_error; @bad_handle = abort io_error; @into_file ghi vào vùng file_ptr (Ub); @env_twice dùng lại tay cầm; @env_missing = −1; @mix đánh số chung; @outside/@dotdot/@nul = đường dẫn ngoài mô hình (Unmodeled).
+glir 1
+declare @gritrt_write_str(ptr, i64) -> void
+declare @gritrt_stdin_read() -> i32
+declare @gritrt_fs_read(ptr, i64) -> i32
+declare @gritrt_fs_open(ptr, i64) -> i32
+declare @gritrt_file_len(i32) -> i64
+declare @gritrt_file_ptr(i32) -> ptr
+declare @gritrt_env_var(ptr, i64) -> i32
+global @co = 636f2e747874
+global @nope = 6e6f70652e747874
+global @dot = 2e
+global @bad = ff
+global @var = 475249545f56
+global @none = 4e4f5045
+global @outside = 2f6574632f78
+global @dotdot = 612f2e2e2f636f2e747874
+global @nul = 610062
+fn @stdin1() -> i64 {
+entry:
+  %h = call i32 @gritrt_stdin_read()
+  %l = call i64 @gritrt_file_len(%h)
+  %p = call ptr @gritrt_file_ptr(%h)
+  call void @gritrt_write_str(%p, %l)
+  ret i64 %l
+}
+fn @stdin2() -> i64 {
+entry:
+  %a = call i32 @gritrt_stdin_read()
+  %b = call i32 @gritrt_stdin_read()
+  %l = call i64 @gritrt_file_len(%b)
+  %hb = cast zext i32 %b to i64
+  %r = bin add i64 %hb, %l
+  ret i64 %r
+}
+fn @open_co() -> i64 {
+entry:
+  %h = call i32 @gritrt_fs_open(@co, i64 6)
+  %r = cast sext i32 %h to i64
+  ret i64 %r
+}
+fn @open_missing() -> i64 {
+entry:
+  %h = call i32 @gritrt_fs_open(@nope, i64 8)
+  %r = cast sext i32 %h to i64
+  ret i64 %r
+}
+fn @open_dot() -> i64 {
+entry:
+  %h = call i32 @gritrt_fs_open(@dot, i64 1)
+  %r = cast sext i32 %h to i64
+  ret i64 %r
+}
+fn @open_badutf8() -> i64 {
+entry:
+  %h = call i32 @gritrt_fs_open(@bad, i64 1)
+  %r = cast sext i32 %h to i64
+  ret i64 %r
+}
+fn @read_ok() -> i64 {
+entry:
+  %h = call i32 @gritrt_fs_read(@co, i64 6)
+  %l = call i64 @gritrt_file_len(%h)
+  %p = call ptr @gritrt_file_ptr(%h)
+  call void @gritrt_write_str(%p, %l)
+  ret i64 %l
+}
+fn @read_missing() -> i64 {
+entry:
+  %h = call i32 @gritrt_fs_read(@nope, i64 8)
+  %r = cast sext i32 %h to i64
+  ret i64 %r
+}
+fn @bad_handle() -> i64 {
+entry:
+  %l = call i64 @gritrt_file_len(i32 99)
+  ret i64 %l
+}
+fn @into_file() -> i64 {
+entry:
+  %h = call i32 @gritrt_stdin_read()
+  %p = call ptr @gritrt_file_ptr(%h)
+  store i8 i8 65, %p
+  ret i64 i64 0
+}
+fn @env_twice() -> i64 {
+entry:
+  %a = call i32 @gritrt_env_var(@var, i64 6)
+  %b = call i32 @gritrt_env_var(@var, i64 6)
+  %same = icmp eq i32 %a, %b
+  %ha = cast zext i32 %a to i64
+  %r = select i64 %same, %ha, i64 99
+  ret i64 %r
+}
+fn @env_missing() -> i64 {
+entry:
+  %h = call i32 @gritrt_env_var(@none, i64 4)
+  %r = cast sext i32 %h to i64
+  ret i64 %r
+}
+fn @mix() -> i64 {
+entry:
+  %a = call i32 @gritrt_env_var(@var, i64 6)
+  %b = call i32 @gritrt_fs_open(@co, i64 6)
+  %c = call i32 @gritrt_stdin_read()
+  %xa = cast zext i32 %a to i64
+  %xb = cast zext i32 %b to i64
+  %xc = cast zext i32 %c to i64
+  %t1 = bin mul i64 %xa, i64 100
+  %t2 = bin mul i64 %xb, i64 10
+  %s1 = bin add i64 %t1, %t2
+  %s2 = bin add i64 %s1, %xc
+  ret i64 %s2
+}
+fn @empty_stdin() -> i64 {
+entry:
+  %h = call i32 @gritrt_stdin_read()
+  %l = call i64 @gritrt_file_len(%h)
+  %p = call ptr @gritrt_file_ptr(%h)
+  call void @gritrt_write_str(%p, %l)
+  %e = icmp eq ptr %p, null
+  %r = cast zext i1 %e to i64
+  ret i64 %r
+}
+fn @outside() -> i64 {
+entry:
+  %h = call i32 @gritrt_fs_open(@outside, i64 6)
+  %r = cast sext i32 %h to i64
+  ret i64 %r
+}
+fn @dotdot() -> i64 {
+entry:
+  %h = call i32 @gritrt_fs_open(@dotdot, i64 11)
+  %r = cast sext i32 %h to i64
+  ret i64 %r
+}
+fn @nul() -> i64 {
+entry:
+  %h = call i32 @gritrt_fs_open(@nul, i64 3)
+  %r = cast sext i32 %h to i64
+  ret i64 %r
+}

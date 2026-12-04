@@ -1,0 +1,13 @@
+// expect: pass
+// note: ADR-P2-02 Q8 (S2b, đột biến S6): `■ A` khai TRƯỚC `■ B` nhưng khởi tạo của A phụ thuộc B qua hàm (bắc cầu: p → B; r → q, cnt đệ quy) ⇒ thứ tự khởi tạo B rồi A (khác thứ tự tên/khai báo); gồm gặp lại hàm đã duyệt (r gọi q) trước khi duyệt hết, và đệ quy trong chuỗi gọi
+■ A: u32 ≔ p() + q() + r();
+■ B: u32 ≔ 7u32;
+ƒ p() → u32 ! ∅ { B }
+ƒ q() → u32 ! ∅ { 1u32 }
+ƒ r() → u32 ! ∅ { q() + cnt(3u32) }
+ƒ cnt(n: u32) → u32 ! ∅
+  ↓ n
+{
+  ⎇ n == 0 { 0 } ⇝ { 1 + cnt(n - 1) }
+}
+ƒ main() → u32 ! ∅ { A }
