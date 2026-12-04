@@ -1,0 +1,8 @@
+// expect: pass
+// note: ADR-P2-13 §13.2 S16: `[v; 64]` là n BIÊN: giữ TRẢI PHẲNG (không vòng; n > 64 mới vòng) — golden GLIR khoá hình; đọc đầu/cuối/tổng
+ƒ main() → u64 ! ∅ {
+  μa ≔ [2u8; 64];
+  a[0] ← 5u8;
+  a[63] ← 9u8;
+  (a[0] as u64) * 1000u64 + (a[31] as u64) * 100u64 + (a[63] as u64)
+}

@@ -66,29 +66,37 @@ fn wipes(ir: &str) -> std::collections::BTreeMap<String, usize> {
 
 #[test]
 fn option_unwrap_of_secret_wipes_the_temporary_like_codegen() {
-    let (b, _) = three_ways("glir_option_unwrap_secret.gt");
-    let (d, g) = (wipes(&b.direct_ir), wipes(&b.glir_ir));
-    let mut total = 0;
-    for sym in b.syms.values() {
-        let (nd, ng) = (
-            d.get(sym).copied().unwrap_or(0),
-            g.get(sym).copied().unwrap_or(0),
-        );
-        assert_eq!(nd, ng, "{sym}: số xoá trực tiếp {nd} ≠ GLIR {ng}");
-        total += nd;
+    // (mẫu, tổng số `gritrt_secret_wipe` tĩnh trong exe): mẫu thứ hai là `Option<u64>::unwrap` trong module CÓ Secret — vị từ `contains_secret(Option<T>)` không được xoá thêm
+    for (name, must_wipe) in [
+        ("glir_option_unwrap_secret.gt", 10),
+        ("glir_option_unwrap_plain_in_secret_module.gt", 1),
+    ] {
+        let (b, _) = three_ways(name);
+        let (d, g) = (wipes(&b.direct_ir), wipes(&b.glir_ir));
+        let mut total = 0;
+        for sym in b.syms.values() {
+            let (nd, ng) = (
+                d.get(sym).copied().unwrap_or(0),
+                g.get(sym).copied().unwrap_or(0),
+            );
+            assert_eq!(nd, ng, "{name} {sym}: số xoá trực tiếp {nd} ≠ GLIR {ng}");
+            total += nd;
+        }
+        assert_eq!(total, must_wipe, "{name}: tổng số xoá tĩnh");
     }
-    assert!(total >= 1, "mẫu phải có xoá Secret: {total}");
 }
 
 /// ADR-P2-13 §13.2 S16: `[v; n]` với n > 64 hạ thành VÒNG GLIR (không trải phẳng, không `Unsupported("Repeat lớn")`); mỗi mẫu đọc phần tử đầu, giữa, cuối
 #[test]
 fn repeat_over_64_lowers_to_a_loop_and_agrees_on_the_boundaries() {
     for (name, want) in [
+        ("glir_repeat_64_u8.gt", "5209"),
         ("glir_repeat_65_u8.gt", "1007446"),
         ("glir_repeat_128_u8.gt", "1703005009"),
         ("glir_repeat_4096_u64.gt", "12979400200100"),
         ("glir_repeat_struct_200.gt", "3762187"),
         ("glir_repeat_nested_70x2.gt", "158090804"),
+        ("glir_repeat_unit_100.gt", "100"),
     ] {
         let (_, g) = three_ways(name);
         assert_eq!(g.value.as_deref(), Some(want), "{name}: {g:?}");
