@@ -45,21 +45,13 @@ fn every_glir_sample_lowers_to_llvm_ir_that_passes_the_verifier_and_the_abort_co
             );
             continue;
         }
-        // `fn @f` (ADR-P2-13 S9): IR đọc/kiểm được nhưng GLIR→LLVM CHƯA hạ `Opd::Func` (S11) ⇒ phải bị từ chối rõ ràng, không phát mã.
-        // (hiện từ chối ở `declare` ngoài bảng; S11 thêm bảng + hạ `Opd::Func`.) S11 đổi nhánh này thành "hạ được".
-        if m.decls.iter().any(|d| d.name == "gritrt_spawn") {
-            assert!(
-                lower_ir(m).is_err_and(|e| e.contains("ngoài bảng") || e.contains("S11")),
-                "{p}: phải bị từ chối (bảng runtime / S11)"
-            );
-            continue;
-        }
         if let Err(e) = lower_ir(m) {
             panic!("{p}: {e}");
         }
         lowered += 1;
     }
-    assert!(lowered >= 11, "chỉ hạ được {lowered} mẫu");
+    // S11: mẫu `spawn_box`/`spawn_counter` (có `fn @…`/`gritrt_spawn`) nay CŨNG hạ được (trước S11 bị từ chối rõ ràng)
+    assert!(lowered >= 13, "chỉ hạ được {lowered} mẫu");
 }
 
 #[test]
@@ -296,4 +288,85 @@ fn the_abort_cover_takes_the_entry_expectation_from_the_caller_v3_36c() {
     // khớp ⇒ chấp nhận
     assert!(gt_glirllvm::check_abort_cover(&mn, &entry, &|g| g.to_string(), true).is_empty());
     assert!(gt_glirllvm::check_abort_cover(&mn, &no_entry, &|g| g.to_string(), false).is_empty());
+}
+
+/// ADR-P2-13 §4.3 (S11): `spawn_box.glir` hạ được qua verifier LLVM + `gt_guard::check_module` + chốt (d); `Opd::Func(@t)` thành địa chỉ hàm `@gt.tramp.k`
+/// CHỈ làm đối số 0 của `call @gritrt_spawn`, lời gọi mang `!gt.obl E0501`; bước đệm giữ NGUYÊN tên GLIR (Guard coi là hàm hỗ trợ, không phải instance).
+#[test]
+fn spawn_box_lowers_clean_through_the_verifier_the_guard_and_the_abort_cover() {
+    let (p, m) = samples()
+        .into_iter()
+        .find(|(p, _)| p.ends_with("spawn_box.glir"))
+        .expect("mẫu spawn_box.glir");
+    let tm = gt_glirllvm::target_machine().expect("tm");
+    let ctx = Context::create();
+    let names: std::collections::BTreeMap<String, (String, String)> =
+        [("work", ("w.work", "work")), ("main", ("w.main", "main"))]
+            .into_iter()
+            .map(|(g, (s, r))| (g.to_string(), (s.to_string(), r.to_string())))
+            .collect();
+    let opts = gt_glirllvm::Opts {
+        entry: None,
+        guard: Some(gt_glirllvm::GuardMeta {
+            attestation: "att-spawn-box".into(),
+            names,
+        }),
+    };
+    let lm = gt_glirllvm::lower(&ctx, &tm, &m, &opts).unwrap_or_else(|e| panic!("{p}: {e}"));
+    let instances = vec!["w.work".to_string(), "w.main".to_string()];
+    let input = gt_guard::GuardInput {
+        attestation: "att-spawn-box",
+        instances: &instances,
+    };
+    let mut v = gt_guard::check_module(&lm, &input);
+    v.extend(gt_glirllvm::check_abort_cover(
+        &m,
+        &lm,
+        &|g| match g {
+            "work" => "w.work".to_string(),
+            "main" => "w.main".to_string(),
+            other => other.to_string(),
+        },
+        false,
+    ));
+    assert!(v.is_empty(), "{v:?}");
+    let ir = lm.print_to_string().to_string();
+    let spawn_calls: Vec<&str> = ir
+        .lines()
+        .filter(|l| l.contains("call void @gritrt_spawn("))
+        .collect();
+    assert_eq!(spawn_calls.len(), 1, "{ir}");
+    assert!(
+        spawn_calls[0].contains("(ptr @gt.tramp.0, ptr %") && spawn_calls[0].contains("!gt.obl"),
+        "{}",
+        spawn_calls[0]
+    );
+    assert!(ir.contains("define void @gt.tramp.0(ptr"), "{ir}");
+    // địa chỉ hàm CHỈ xuất hiện làm đối số 0 của lời gọi spawn (không lưu/so/đọc qua)
+    assert_eq!(ir.matches("@gt.tramp.0").count(), 2, "{ir}");
+}
+
+/// §4.3: bảng ĐÓNG — `gritrt_spawn`/`gritrt_alloc` khai sai chữ ký vẫn bị từ chối (không nới thành "lỗi gì cũng được": đòi ĐÚNG lý do).
+#[test]
+fn spawn_and_alloc_declared_with_the_wrong_signature_are_refused_by_the_table() {
+    let m = gt_glir::parse(
+        "glir 1\ndeclare @gritrt_alloc(i32) -> ptr\nfn @f() -> void {\nentry:\n  ret void\n}\n",
+    )
+    .expect("đọc");
+    assert!(lower_ir(&m).is_err_and(|e| e.contains("sai chữ ký")));
+    let m = gt_glir::parse(
+        "glir 1\ndeclare @gritrt_spawn(ptr, i64) -> void\nfn @f() -> void {\nentry:\n  ret void\n}\n",
+    )
+    .expect("đọc");
+    assert!(lower_ir(&m).is_err_and(|e| e.contains("sai chữ ký")));
+}
+
+/// Vị trí sai của `fn @…` KHÔNG tới được bộ hạ: verifier GLIR (G0113) chặn trước, bộ hạ báo lỗi verifier (không phát mã).
+#[test]
+fn a_function_constant_outside_the_spawn_argument_never_reaches_the_lowering() {
+    let m = gt_glir::parse(
+        "glir 1\ndeclare @gritrt_alloc(i64) -> ptr\ndeclare @gritrt_spawn(ptr, ptr) -> void\nfn @gt.tramp.0(%b: ptr) -> void {\nentry:\n  ret void\n}\nfn @main() -> void {\nslot $s: {ptr}\nentry:\n  store ptr fn @gt.tramp.0, $s\n  ret void\n}\n",
+    )
+    .expect("đọc");
+    assert!(lower_ir(&m).is_err_and(|e| e.contains("verifier") && e.contains("G0113")));
 }
