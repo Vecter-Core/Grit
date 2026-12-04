@@ -16,8 +16,9 @@ use support::{
 /// ngưỡng IR trùng bậc 1 (số đo 2026-12-02: 18219/18302 hàm; không tính 2 chương trình > 1000 hàm: 185/268; trước đó 18195 và 161)
 // S12 (2026-12-04, thêm 10 chương trình spawn so được): 18280/18412; không tính 2 chương trình > 1000 hàm: 246/378 — ngưỡng nâng 18270 / 240
 // S15 (2026-12-04, `Option::is_some/unwrap` hạ được; +3 chương trình so được, 2 mẫu `glir_option_*`): 18289/18423; không tính 2 chương trình > 1000 hàm: 255/389 — ngưỡng nâng 18289 / 255
-const T1_MIN: usize = 18289;
-const T1_SMALL_MIN: usize = 255;
+// S16 (2026-12-04, vòng `Repeat` n > 64; +5 mẫu `glir_repeat_*` so được): 18296/18431; không tính 2 chương trình > 1000 hàm: 262/397 — ngưỡng nâng 18296 / 262
+const T1_MIN: usize = 18296;
+const T1_SMALL_MIN: usize = 262;
 
 /// Các LỚP "không hạ được qua GLIR" của (i′) vế 4 (ADR-P2-02, QĐ-5; ROADMAP 0d #8). Mỗi `main` không hạ được rơi vào ĐÚNG MỘT lớp theo nguyên
 /// nhân gốc (`Lowered::root_cause`); lý do chưa biết ⇒ lớp "khác" (có ngưỡng riêng — không bao giờ bị bỏ im lặng).

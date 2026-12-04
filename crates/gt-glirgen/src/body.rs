@@ -3422,15 +3422,59 @@ impl Lw<'_> {
                 let Ty::Array(elem, _) = &dty else {
                     return un("Repeat vào kiểu không phải mảng");
                 };
-                if *n > 64 {
-                    return un("Repeat lớn");
-                }
                 let elem = (**elem).clone();
                 let (v, _) = self.operand(o)?;
                 if is_unit(&elem) {
                     return Ok(());
                 }
                 let ge = gty(self.db, &elem)?;
+                if *n > 64 {
+                    // ADR-P2-13 §13.2 S16: n > 64 ⇒ VÒNG đúng hình `repeat` của codegen (ô đếm `i64` ← 0; `rep.cond`: `icmp ult i, n`;
+                    // `rep.body`: `indexptr` + `store v` + `i ← i + 1`; `rep.end`); n ≤ 64 giữ trải phẳng bên dưới
+                    self.extra += 1;
+                    let k = self.extra;
+                    let ctr = format!("rp{k}");
+                    self.aux_slots.push((ctr.clone(), G::I64));
+                    self.push(Inst::Store {
+                        ty: G::I64,
+                        val: Opd::Int(G::I64, 0),
+                        ptr: Opd::Slot(ctr.clone()),
+                    });
+                    let (cond, body, end) = (
+                        format!("rt{k}.rcond"),
+                        format!("rt{k}.rbody"),
+                        format!("rt{k}.rend"),
+                    );
+                    self.finish(Term::Br(cond.clone()), Some(cond.clone()));
+                    let i = self.load_val(G::I64, Opd::Slot(ctr.clone()));
+                    let lt = self.cmp(
+                        CmpPred::Ult,
+                        &G::I64,
+                        i.clone(),
+                        Opd::Int(G::I64, i128::from(*n)),
+                    );
+                    self.finish(Term::CondBr(lt, body.clone(), end.clone()), Some(body));
+                    let p = self.t();
+                    self.push(Inst::IndexPtr {
+                        d: p.clone(),
+                        elem: ge.clone(),
+                        ptr: ptr.clone(),
+                        idx: i.clone(),
+                    });
+                    self.push(Inst::Store {
+                        ty: ge,
+                        val: v,
+                        ptr: Opd::Val(p),
+                    });
+                    let next = self.bin(GB::Add, &G::I64, i, Opd::Int(G::I64, 1));
+                    self.push(Inst::Store {
+                        ty: G::I64,
+                        val: next,
+                        ptr: Opd::Slot(ctr),
+                    });
+                    self.finish(Term::Br(cond), Some(end));
+                    return Ok(());
+                }
                 for i in 0..*n {
                     let p = self.t();
                     self.push(Inst::IndexPtr {
