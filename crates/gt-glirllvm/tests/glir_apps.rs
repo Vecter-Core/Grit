@@ -210,9 +210,10 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
 /// số dự án hạ được qua GLIR — CHỈ-ĐƯỢC-TĂNG (đo 2026-12-03: 7/10; 3 dự án còn lại: `todo` "BinaryOp trên kiểu không nguyên", `json` "Call tới hàm ngoài tập con: main::value", `sha256` "Repeat lớn")
 // S16 (ADR-P2-13 §13.2, 2026-12-04): `examples/sha256` hạ được (vòng `Repeat` n = 128) ⇒ 8/10, ca ≡ 32/32; còn `todo` và `json`
 // S17 (ADR-P2-13 §13.2, 2026-12-04): `apps/todo` hạ được (`&str ==` qua `gritrt_bytes_eq`) ⇒ 9/10, ca ≡ 36/36; còn `json`
-const LOWERABLE_MIN: usize = 9;
+// S18 (ADR-P2-13 §13.2, 2026-12-04): `examples/json` hạ được (kiểu đệ quy qua `Ref`: `in_sub` điểm bất động lớn nhất) ⇒ 10/10, ca ≡ 40/40
+const LOWERABLE_MIN: usize = 10;
 /// số dự án mà MỌI ca ba đường ≡ — CHỈ-ĐƯỢC-TĂNG (đo 2026-12-03: 7/10, 28/28 ca)
-const ALL_EQUAL_MIN: usize = 9;
+const ALL_EQUAL_MIN: usize = 10;
 
 #[test]
 fn apps_and_examples_behave_the_same_through_glir_and_directly() {
