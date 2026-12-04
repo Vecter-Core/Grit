@@ -1105,6 +1105,9 @@ impl Lw<'_> {
             | "$prelude::File::len"
             | "$prelude::File::bytes"
             | "$prelude::Host::fs" => self.io_op(key, generics, args, dest)?,
+            "$prelude::Option<T0>::is_some" | "$prelude::Option<T0>::unwrap" => {
+                self.option_op(key.ends_with("::unwrap"), args, dest)?;
+            }
             k if k.starts_with("$prelude::Cell<") => {
                 let m = k.rsplit("::").next().unwrap_or_default();
                 let mut vs = Vec::new();
@@ -2522,6 +2525,70 @@ impl Lw<'_> {
             callee: "gritrt_secret_wipe".into(),
             args: vec![p, Opd::Int(G::I64, i128::from(l.size))],
         });
+        Ok(())
+    }
+
+    /// `Option::is_some(&self)` / `Option::unwrap(self)` như `option_op` của codegen (TCB A, 2026-11-30; ADR-P2-13 §13.1): bố cục `{ i64 thẻ, payload }`,
+    /// `Some` = biến thể 1. `is_some` ⇒ `load i64` thẻ qua con trỏ đối số, `icmp eq 1`. `unwrap` ⇒ chép giá trị vào ô tạm, đọc thẻ, KIỂM LẠI thẻ
+    /// (`≠ 1` ⇒ `abort precondition`, phòng thủ như codegen dù M7 đã chứng minh), nạp trường 0 của biến thể `Some`, và (V3-14a, D13) khi
+    /// `secret_used ∧ Option<T> chứa Secret` ⇒ `gritrt_secret_wipe(ô tạm, cỡ Option<T>)` SAU khi nạp. `T` đơn vị ⇒ không nạp/không ghi.
+    fn option_op(&mut self, unwrap: bool, args: &[Operand], dest: &Place) -> R<()> {
+        let [a] = args else {
+            return un("Option::is_some/unwrap: sai số đối số");
+        };
+        let (v, ta) = self.operand(a)?;
+        let (opt_ty, ptr) = if unwrap {
+            let go = gty(self.db, &ta)?;
+            self.extra += 1;
+            let sname = format!("opt{}", self.extra);
+            self.aux_slots.push((sname.clone(), go.clone()));
+            self.push(Inst::Store {
+                ty: go,
+                val: v,
+                ptr: Opd::Slot(sname.clone()),
+            });
+            (ta, Opd::Slot(sname))
+        } else {
+            let Ty::Ref(_, inner) = &ta else {
+                return un("Option::is_some: người nhận không phải tham chiếu");
+            };
+            ((**inner).clone(), v)
+        };
+        let Ty::Adt(def, targs) = &opt_ty else {
+            return un("Option::is_some/unwrap trên kiểu không phải Option");
+        };
+        let (none, some) = (
+            crate::variant_fields(self.db, *def, targs, 0).map_err(Unsupported)?,
+            crate::variant_fields(self.db, *def, targs, 1).map_err(Unsupported)?,
+        );
+        let [t] = some.as_slice() else {
+            return un("Option::Some phải chứa đúng một trường");
+        };
+        if !none.is_empty() || targs.first() != Some(t) {
+            return un("Option: bố cục lạ");
+        }
+        let ge = gty(self.db, &opt_ty)?;
+        let tp = self.vec_field(&ge, &ptr, 0);
+        let tag = self.load_val(G::I64, tp);
+        let is_some = self.cmp(CmpPred::Eq, &G::I64, tag, Opd::Int(G::I64, 1));
+        if !unwrap {
+            return self.store(dest, is_some, &Ty::Bool);
+        }
+        self.guard(is_some, "precondition");
+        let val = if is_unit(t) {
+            None
+        } else {
+            let gt = gty(self.db, t)?;
+            let pay = self.vec_field(&ge, &ptr, 1);
+            let f0 = self.vec_field(&G::Struct(vec![gt.clone()]), &pay, 0);
+            Some(self.load_val(gt, f0))
+        };
+        if self.db.secret_used && self.db.contains_secret(&opt_ty) {
+            self.secret_wipe(ptr, &opt_ty)?;
+        }
+        if let Some(v) = val {
+            self.store(dest, v, t)?;
+        }
         Ok(())
     }
 

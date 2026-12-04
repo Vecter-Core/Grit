@@ -15,8 +15,9 @@ use support::{
 
 /// ngưỡng IR trùng bậc 1 (số đo 2026-12-02: 18219/18302 hàm; không tính 2 chương trình > 1000 hàm: 185/268; trước đó 18195 và 161)
 // S12 (2026-12-04, thêm 10 chương trình spawn so được): 18280/18412; không tính 2 chương trình > 1000 hàm: 246/378 — ngưỡng nâng 18270 / 240
-const T1_MIN: usize = 18270;
-const T1_SMALL_MIN: usize = 240;
+// S15 (2026-12-04, `Option::is_some/unwrap` hạ được; +3 chương trình so được, 2 mẫu `glir_option_*`): 18289/18423; không tính 2 chương trình > 1000 hàm: 255/389 — ngưỡng nâng 18289 / 255
+const T1_MIN: usize = 18289;
+const T1_SMALL_MIN: usize = 255;
 
 /// Các LỚP "không hạ được qua GLIR" của (i′) vế 4 (ADR-P2-02, QĐ-5; ROADMAP 0d #8). Mỗi `main` không hạ được rơi vào ĐÚNG MỘT lớp theo nguyên
 /// nhân gốc (`Lowered::root_cause`); lý do chưa biết ⇒ lớp "khác" (có ngưỡng riêng — không bao giờ bị bỏ im lặng).
@@ -56,7 +57,8 @@ const UNLOWERED_CLASSES: &[(&str, usize)] = &[
     ("đồng hồ (không tất định)", 2),
     ("core::exit", 0),
     ("hàm người dùng không có chữ ký GLIR", 7),
-    ("hàm prelude chưa mô hình (khác)", 2),
+    // ADR-P2-13 §13.1 S15 (2026-12-04): `Option::is_some/unwrap` hạ trực tiếp; 2 (`run_option_is_some_unwrap`, `run_env_var`) → 0
+    ("hàm prelude chưa mô hình (khác)", 0),
     ("hằng ngoài tập con", 5),
     ("khác", 1),
 ];
@@ -74,7 +76,9 @@ const SCHED_DEPENDENT_MAX: usize = 0;
 const SPAWN_PROGRAMS_MIN: usize = 10;
 
 /// số chương trình CÓ I/O mà thông dịch MIR không so được (QĐ-6: thông dịch MIR không có I/O; ADR-P2-13 §1.3) — ngưỡng = số đo, chỉ được giảm
-const MIR_IO_SKIP_MAX: usize = 20;
+// 20 → 21 (ADR-P2-13 §13.3 dòng S15, đo 2026-12-04, danh sách tên in bởi `MIR_SKIP`): chương trình MỚI duy nhất là `run_env_var.gt` (`Cap<Env>::var` ⇒ I/O); nó HẠ ĐƯỢC sau S15
+// nên vào bộ so, mà thông dịch MIR không có I/O ⇒ vào lớp này. 20 tên còn lại không đổi (42/51/57/58/59/64/67, E0310_ok_out_passed_down, 12 mẫu `glir_io_*`), không nằm trong 3 tệp golden đổi của S15.
+const MIR_IO_SKIP_MAX: usize = 21;
 
 /// chương trình có `main` mà bộ đo bỏ qua vì lý do KHÔNG phải hạ GLIR (không tính tệp không có `main`)
 fn harness_skip_of(skipped: &std::collections::BTreeMap<String, usize>) -> usize {
@@ -260,7 +264,11 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
                         "{name:?}: thông dịch MIR {m:?} ≠ exe trực tiếp {d:?}: {e}"
                     )),
                 },
-                MirRef::Skip(why) => *mir_skip.entry(why).or_default() += 1,
+                MirRef::Skip(why) => {
+                    // tên chương trình theo lý do (S15: chứng minh chương trình nào vào lớp "I/O: không có tham chiếu MIR")
+                    println!("MIR_SKIP {why}: {name:?}");
+                    *mir_skip.entry(why).or_default() += 1
+                }
             }
         }
         let a = normalized_functions(&both.direct_ir);
