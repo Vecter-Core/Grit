@@ -153,8 +153,9 @@ fn every_lowered_body_passes_the_glir_verifier_and_coverage_is_measured() {
     // `Option::is_some/unwrap` (ADR-P2-13 §13.1 S15: kiểm lại thẻ + xoá Secret V3-14a; 2 mẫu `glir_option_*`) — 2026-12-04: 3827/4054 thân, 21924/21971 instance; ngưỡng nâng 3827/21924
     // vòng `Repeat` n > 64 (ADR-P2-13 §13.2 S16; 5 mẫu `glir_repeat_*`) — 2026-12-04: 3835/4062 thân, 21932/21979 instance; ngưỡng nâng 3835/21932
     // + 3 mẫu sau đột biến S15/S16 (`glir_repeat_64_u8`, `glir_repeat_unit_100`, `glir_option_unwrap_plain_in_secret_module`) — 2026-12-04: 3838/4065 thân, 21935/21982 instance; ngưỡng nâng 3838/21935
+    // `&str ==`/`!=` (ADR-P2-13 §13.2 S17: `gritrt_bytes_eq`; 2 mẫu `glir_str_eq*`, `45_match_exhaustive_forms`, `eq_structural_tuple_option_struct_enum`) — 2026-12-04: 3844/4069 thân, 21941/21986 instance; ngưỡng nâng 3844/21941
     assert!(
-        lowered >= 3838 && inst_ok >= 21935,
+        lowered >= 3844 && inst_ok >= 21941,
         "độ phủ GLIR giảm: thân {lowered}/{total}, instance {inst_ok}/{inst_total}"
     );
 }

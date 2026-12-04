@@ -18,8 +18,9 @@ use support::{
 // S15 (2026-12-04, `Option::is_some/unwrap` hạ được; +3 chương trình so được, 2 mẫu `glir_option_*`): 18289/18423; không tính 2 chương trình > 1000 hàm: 255/389 — ngưỡng nâng 18289 / 255
 // S16 (2026-12-04, vòng `Repeat` n > 64; +5 mẫu `glir_repeat_*` so được): 18296/18431; không tính 2 chương trình > 1000 hàm: 262/397 — ngưỡng nâng 18296 / 262
 // S15/S16 sau đột biến (2026-12-04, +3 mẫu `glir_repeat_64_u8`, `glir_repeat_unit_100`, `glir_option_unwrap_plain_in_secret_module`): 18297/18434; không tính 2 chương trình > 1000 hàm: 263/400 — ngưỡng nâng 18297 / 263
-const T1_MIN: usize = 18297;
-const T1_SMALL_MIN: usize = 263;
+// S17 (2026-12-04, `&str ==` hạ được; +3 chương trình so được: `glir_str_eq`, `glir_str_eq_io` và 1 chương trình cũ rời lớp "khác"; golden: `45_match_exhaustive_forms`, `eq_structural_tuple_option_struct_enum` 1 → 0 instance không hạ được): 18300/18440; không tính 2 chương trình > 1000 hàm: 266/406 — ngưỡng nâng 18300 / 266
+const T1_MIN: usize = 18300;
+const T1_SMALL_MIN: usize = 266;
 
 /// Các LỚP "không hạ được qua GLIR" của (i′) vế 4 (ADR-P2-02, QĐ-5; ROADMAP 0d #8). Mỗi `main` không hạ được rơi vào ĐÚNG MỘT lớp theo nguyên
 /// nhân gốc (`Lowered::root_cause`); lý do chưa biết ⇒ lớp "khác" (có ngưỡng riêng — không bao giờ bị bỏ im lặng).
@@ -62,7 +63,8 @@ const UNLOWERED_CLASSES: &[(&str, usize)] = &[
     // ADR-P2-13 §13.1 S15 (2026-12-04): `Option::is_some/unwrap` hạ trực tiếp; 2 (`run_option_is_some_unwrap`, `run_env_var`) → 0
     ("hàm prelude chưa mô hình (khác)", 0),
     ("hằng ngoài tập con", 5),
-    ("khác", 1),
+    // ADR-P2-13 §13.2 S17 (2026-12-04): `&str ==` hạ được; 1 → 0 (đo: lớp khác 0)
+    ("khác", 0),
 ];
 /// số chương trình có `main` mà bộ đo không so được dù không phải lỗi hạ (kiểu kết quả `main`, codegen trực tiếp từ chối) — chỉ được giảm
 const HARNESS_SKIP_MAX: usize = 1;
@@ -80,7 +82,9 @@ const SPAWN_PROGRAMS_MIN: usize = 10;
 /// số chương trình CÓ I/O mà thông dịch MIR không so được (QĐ-6: thông dịch MIR không có I/O; ADR-P2-13 §1.3) — ngưỡng = số đo, chỉ được giảm
 // 20 → 21 (ADR-P2-13 §13.3 dòng S15, đo 2026-12-04, danh sách tên in bởi `MIR_SKIP`): chương trình MỚI duy nhất là `run_env_var.gt` (`Cap<Env>::var` ⇒ I/O); nó HẠ ĐƯỢC sau S15
 // nên vào bộ so, mà thông dịch MIR không có I/O ⇒ vào lớp này. 20 tên còn lại không đổi (42/51/57/58/59/64/67, E0310_ok_out_passed_down, 12 mẫu `glir_io_*`), không nằm trong 3 tệp golden đổi của S15.
-const MIR_IO_SKIP_MAX: usize = 21;
+// 21 → 22 (ADR-P2-13 §13.3 dòng S17, đo 2026-12-04, danh sách tên in bởi `MIR_SKIP`): chương trình MỚI duy nhất là `glir_str_eq_io.gt` (`Cap<Env>::arg/var` ⇒ I/O; hạ được sau S17 nên vào bộ so,
+// mà thông dịch MIR không có I/O). 21 tên còn lại không đổi (42/51/57/58/59/64/67, E0310_ok_out_passed_down, 12 mẫu `glir_io_*`, `run_env_var`). `MIR_SKIP_MAX` (không I/O) giữ 12 (đo 12).
+const MIR_IO_SKIP_MAX: usize = 22;
 
 /// chương trình có `main` mà bộ đo bỏ qua vì lý do KHÔNG phải hạ GLIR (không tính tệp không có `main`)
 fn harness_skip_of(skipped: &std::collections::BTreeMap<String, usize>) -> usize {

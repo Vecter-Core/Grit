@@ -272,6 +272,8 @@ pub fn runtime_decl(name: &str) -> Option<gt_glir::Decl> {
         "gritrt_arena_alloc" => (vec![G::I32, G::I64, G::I64], G::Ptr),
         "gritrt_arena_reset" => (vec![G::I32], G::Void),
         "gritrt_utf8_valid" => (vec![G::Ptr, G::I64], G::I32),
+        // ADR-P2-13 §13.2 S17: `&str ==` — hàm THUẦN (không I/O), chữ ký ĐÚNG như codegen (`BinOp::Eq/Ne` trên `&str`)
+        "gritrt_bytes_eq" => (vec![G::Ptr, G::I64, G::Ptr, G::I64], G::I32),
         "gritrt_heap_alloc" => (vec![G::I64, G::I64], G::Ptr),
         "gritrt_heap_free" => (vec![G::Ptr, G::I64, G::I64], G::Void),
         "gritrt_secret_wipe" => (vec![G::Ptr, G::I64], G::Void),
@@ -3517,6 +3519,22 @@ impl Lw<'_> {
                 (None, Some(p)) => (self.fcmp(p, a, b), Ty::Bool),
                 (None, None) => return un("BinaryOp f64 lạ"),
             });
+        }
+        // `&str == &str` / `!=` (FB-C13; ADR-P2-13 §13.2 S17): như codegen — `gritrt_bytes_eq(ap, an, bp, bn) → i32` rồi `icmp ne 0` (`Eq`) / `icmp eq 0` (`Ne`)
+        if matches!(op, BinOp::Eq | BinOp::Ne)
+            && matches!(ta, Ty::Ref(false, inner) if matches!(**inner, Ty::Str))
+        {
+            let (ap, an) = self.split_fat(a);
+            let (bp, bn) = self.split_fat(b);
+            let Some(r) = self.io_call("gritrt_bytes_eq", G::I32, vec![ap, an, bp, bn]) else {
+                return un("&str ==: không có kết quả");
+            };
+            let pred = if op == BinOp::Eq {
+                CmpPred::Ne
+            } else {
+                CmpPred::Eq
+            };
+            return Ok((self.cmp(pred, &G::I32, r, Opd::Int(G::I32, 0)), Ty::Bool));
         }
         let (g, signed) = match ta {
             Ty::Int(it) => (gint(*it), it.signed()),
