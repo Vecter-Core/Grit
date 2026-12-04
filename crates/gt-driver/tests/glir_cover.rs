@@ -1563,11 +1563,13 @@ fn glir_interpreter_agrees_with_the_mir_interpreter_on_generated_owned() {
 }
 
 /// Đột biến tự động (`tools/mut.py`, Vec 2026-11-26) sống: `runtime_call` trả "đã hạ" cho MỌI callee không thân MIR (kể cả nhóm DỪNG chờ kiến trúc:
-/// I/O, `Atomic`, `spawn`) ⇒ lời gọi bị BỎ IM LẶNG. Ngưỡng phủ chỉ là cận dưới nên không bắt được; test này đòi các hàm đó KHÔNG hạ (fail-closed).
+/// I/O, `Atomic`, `spawn` — hai nhóm sau đã có mô hình, khoá nay là hàm runtime chưa mô hình) ⇒ lời gọi bị BỎ IM LẶNG. Ngưỡng phủ chỉ là cận dưới nên không bắt được; test này đòi các hàm đó KHÔNG hạ (fail-closed).
 #[test]
 fn runtime_calls_without_a_model_are_never_silently_dropped() {
     let src = "\
 ƒ clock(c: &Cap<Clock>) → u64 ! {io} { c.now() }
+ƒ clock2(c: &Cap<Clock>) → u64 ! {io} { x ≔ c.now(); x +% 1u64 }
+ƒ rr(p: usize) → i32 ! ∅ { raw_read(p) }
 ƒ wk(x: u32) ! ∅ { }
 ƒ sp(x: u32) ! ∅ { spawn(wk, x); }
 ƒ out(o: &Cap<Out>, x: u64) ! {io} { o.write_u64(x); }
@@ -1592,21 +1594,30 @@ fn runtime_calls_without_a_model_are_never_silently_dropped() {
         .map(|b| b.key.clone())
         .collect();
     assert!(keys.iter().any(|k| k == "main::ok"), "{keys:?}");
-    // (`Atomic` có mô hình tuần tự từ 2026-11-26 — thay bằng `spawn`, vẫn DỪNG; `Cap<Out>` có mô hình I/O từ ADR-P2-13 S4: `out` PHẢI hạ và
-    // lời gọi PHẢI còn trong GLIR, không bị bỏ im lặng — đồng hồ không tất định (D3) và `spawn` (S12) vẫn không hạ)
-    for k in ["main::clock", "main::sp"] {
+    // (`Atomic` có mô hình tuần tự từ 2026-11-26; `Cap<Out>` có mô hình I/O từ ADR-P2-13 S4: `out` PHẢI hạ và lời gọi PHẢI còn trong GLIR, không
+    // bị bỏ im lặng; `spawn` có mô hình từ S12: `sp` PHẢI hạ và `call @gritrt_spawn` PHẢI còn. Khoá fail-closed nay dùng các hàm runtime THẬT SỰ chưa
+    // mô hình: đồng hồ không tất định (D3, hai thân khác nhau) và `raw_read` — KHÔNG có đường hạ nào ⇒ phải bị loại, không bị bỏ im lặng)
+    for k in ["main::clock", "main::clock2", "main::rr"] {
         assert!(!keys.iter().any(|x| x == k), "{k} không được hạ: {keys:?}");
     }
     assert!(keys.iter().any(|k| k == "main::out"), "{keys:?}");
+    assert!(
+        keys.iter().any(|k| k == "main::sp"),
+        "spawn phải hạ (S12): {keys:?}"
+    );
     let text = gt_glir::print(&lo.module);
     assert!(
         text.contains("call void @gritrt_write_u64("),
         "lời gọi ghi số bị bỏ khỏi GLIR:\n{text}"
     );
+    assert!(
+        text.contains("call void @gritrt_spawn(fn @gt.tramp.0,"),
+        "lời gọi spawn bị bỏ khỏi GLIR:\n{text}"
+    );
 }
 
 /// ADR-P2-13 S5 (đợt W2, vào): `Cap<In>::read_all`, `Cap<Fs>::{read, open}`, `File::{len, bytes}`, `Cap<Env>::var`, `Host::fs` PHẢI hạ được (có mô hình
-/// I/O ở thông dịch GLIR) và lời gọi `gritrt_*` tương ứng PHẢI còn trong GLIR (không bị bỏ im lặng); `Cap<Clock>::now` (D3) và `spawn` vẫn không hạ.
+/// I/O ở thông dịch GLIR) và lời gọi `gritrt_*` tương ứng PHẢI còn trong GLIR (không bị bỏ im lặng); `Cap<Clock>::now` (D3) vẫn không hạ.
 #[test]
 fn w2_input_functions_lower_through_glir_s5() {
     let src = "\

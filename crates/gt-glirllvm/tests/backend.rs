@@ -138,6 +138,49 @@ fn lowering_refuses_what_it_cannot_copy_one_to_one() {
     }
 }
 
+/// ADR-P2-13 §11 điểm 1(b): bước đệm được miễn khỏi bảng instance THEO TÊN (`gt.tramp.<số>`) nên một INSTANCE mang tên hàm hỗ trợ (`gt.tramp.<số>`,
+/// `gt_entry`, `main`) sẽ lọt khỏi `!gt.instances` — bộ hạ PHẢI từ chối symbol như vậy trong `GuardMeta.names` (fail-closed), kể cả khi không có hàm vào.
+#[test]
+fn an_instance_symbol_named_like_a_support_function_is_refused_in_guard_mode() {
+    let tm = gt_glirllvm::target_machine().expect("tm");
+    let m = gt_glir::parse("glir 1\nfn @f() -> void {\nentry:\n  ret void\n}\n").expect("đọc");
+    for sym in ["gt.tramp.0", "gt.tramp.17", "gt_entry", "main"] {
+        let ctx = Context::create();
+        let mut names = std::collections::BTreeMap::new();
+        names.insert("f".to_string(), (sym.to_string(), "f".to_string()));
+        let opts = gt_glirllvm::Opts {
+            entry: None,
+            guard: Some(gt_glirllvm::GuardMeta {
+                attestation: "a".into(),
+                names,
+            }),
+        };
+        let r = gt_glirllvm::lower(&ctx, &tm, &m, &opts);
+        assert!(
+            r.as_ref().is_err_and(|e| e.contains("hàm hỗ trợ")),
+            "symbol instance `{sym}` phải bị từ chối với lý do hàm hỗ trợ: {:?}",
+            r.map(|_| ())
+        );
+    }
+    // đối chứng dương: tên bình thường vẫn qua; `gt.tramp.x` (không phải chữ số) không phải tên bước đệm
+    for sym in ["f", "gt.tramp.x", "gt.tramp.", "gt.trampoline"] {
+        let ctx = Context::create();
+        let mut names = std::collections::BTreeMap::new();
+        names.insert("f".to_string(), (sym.to_string(), "f".to_string()));
+        let opts = gt_glirllvm::Opts {
+            entry: None,
+            guard: Some(gt_glirllvm::GuardMeta {
+                attestation: "a".into(),
+                names,
+            }),
+        };
+        assert!(
+            gt_glirllvm::lower(&ctx, &tm, &m, &opts).is_ok(),
+            "symbol `{sym}` không được bị từ chối"
+        );
+    }
+}
+
 #[test]
 fn the_abort_cover_rejects_llvm_that_lost_an_abort_or_a_function() {
     let a = gt_glir::parse(
