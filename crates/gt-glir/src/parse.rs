@@ -81,6 +81,9 @@ fn parse_opd(s: &str) -> R<Opd> {
     if s == "null" {
         return Ok(Opd::Null);
     }
+    if let Some(v) = s.strip_prefix("fn @") {
+        return Ok(Opd::Func(ident(v)?));
+    }
     let (t, r) = parse_ty(s, 0)?;
     if t == Ty::F64 {
         // `f64 0x` + ĐÚNG 16 chữ số hex thường (dạng duy nhất mà `print` sinh ⇒ in(đọc(x)) = x)

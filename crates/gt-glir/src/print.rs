@@ -30,6 +30,7 @@ fn opd(o: &Opd) -> String {
         Opd::Null => "null".into(),
         Opd::Int(t, n) => format!("{} {n}", ty(t)),
         Opd::F64(b) => format!("f64 0x{b:016x}"),
+        Opd::Func(f) => format!("fn @{f}"),
     }
 }
 

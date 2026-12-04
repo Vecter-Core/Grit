@@ -45,6 +45,15 @@ fn every_glir_sample_lowers_to_llvm_ir_that_passes_the_verifier_and_the_abort_co
             );
             continue;
         }
+        // `fn @f` (ADR-P2-13 S9): IR đọc/kiểm được nhưng GLIR→LLVM CHƯA hạ `Opd::Func` (S11) ⇒ phải bị từ chối rõ ràng, không phát mã.
+        // (hiện từ chối ở `declare` ngoài bảng; S11 thêm bảng + hạ `Opd::Func`.) S11 đổi nhánh này thành "hạ được".
+        if m.decls.iter().any(|d| d.name == "gritrt_spawn") {
+            assert!(
+                lower_ir(m).is_err_and(|e| e.contains("ngoài bảng") || e.contains("S11")),
+                "{p}: phải bị từ chối (bảng runtime / S11)"
+            );
+            continue;
+        }
         if let Err(e) = lower_ir(m) {
             panic!("{p}: {e}");
         }

@@ -711,6 +711,8 @@ impl<'c> Cx<'c, '_> {
                 .ptr_type(AddressSpace::default())
                 .const_null()
                 .into(),
+            // CHƯA hạ (ADR-P2-13 S11): từ chối rõ ràng, không phát mã
+            Opd::Func(f) => return Err(format!("`fn @{f}`: chưa hạ `Opd::Func` (S11)")),
             // `APFloat(double)` giữ đúng mẫu bit (cả NaN): test `f64_constants_keep_their_bits`
             Opd::F64(bits) => self
                 .ctx

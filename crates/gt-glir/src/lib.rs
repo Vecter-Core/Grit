@@ -57,6 +57,10 @@ pub enum Opd {
     Null,
     /// hằng `f64` theo MẪU BIT IEEE-754 binary64 (in `f64 0x…` 16 chữ số hex: chính xác, không phụ thuộc bộ đọc số thập phân)
     F64(u64),
+    /// địa chỉ của một hàm CÓ THÂN của module (in `fn @f`, kiểu `ptr`) — ADR-P2-13 §4.1(g): CHỈ hợp lệ làm đối số 0 của `call @gritrt_spawn`
+    /// (vị trí khác ⇒ G0113) và `@f` phải là bước đệm `gt.tramp.<chữ số>` có chữ ký `(ptr) -> void` (sai ⇒ G0114). Không có gọi gián tiếp,
+    /// không lưu được con trỏ hàm: mọi chỗ dùng đều thấy được tĩnh.
+    Func(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

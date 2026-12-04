@@ -116,6 +116,10 @@ impl St<'_> {
             Opd::Global(g) => Ok(Val::Ptr(*self.gl.get(g).ok_or("global lạ")?, 0)),
             Opd::Null => Ok(Val::Ptr(NULL_REGION, 0)),
             Opd::F64(b) => Ok(Val::F(*b)),
+            // CHƯA có mô hình (ADR-P2-13 S10): khi chưa có, đánh giá `fn @…` là lỗi (⇒ `Ub` ở chỗ gọi) — không bao giờ chạy im lặng
+            Opd::Func(f) => Err(format!(
+                "`fn @{f}`: thông dịch chưa mô hình hoá `gritrt_spawn` (S10)"
+            )),
             Opd::Int(t, n) => Ok(Val::Int(
                 (*n as u128) & mask(t.bits().ok_or("hằng không nguyên")?),
             )),

@@ -2,6 +2,8 @@
 //! G01xx cấu trúc khối · G02xx định nghĩa/dùng SSA, slot · G03xx kiểu · G04xx phi. G0310: thứ tự bộ nhớ không hợp lệ cho lệnh nguyên tử.
 //! FB-G2-04 (Gemini G2-04): G0106 cạnh vào khối vào; G0107 trùng tên `declare`/`fn`; G0302 `%x = call void`; G0308 `void` ở chỗ giá trị,
 //! hằng không nguyên; G0309 kiểu có cỡ tràn `u64` hoặc > `isize::MAX`. ADR-P2-02 Q8 (static ghi được): G0111 hàm khởi tạo, G0112 thứ tự khởi tạo.
+//! ADR-P2-13 §4.1(g) (`spawn`): G0113 `fn @f` sai vị trí (chỉ đối số 0 của `call @gritrt_spawn`), G0114 đích `@f` sai (không phải `fn` có thân
+//! tên `gt.tramp.<chữ số>` chữ ký `(ptr) -> void`).
 use crate::{AtomicOrd, Func, Inst, Module, Opd, Term, Ty};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,6 +19,44 @@ struct Cx<'a> {
 impl Cx<'_> {
     fn err(&mut self, code: &str, msg: String) {
         self.errs.push(format!("{code}: @{}: {msg}", self.f.name));
+    }
+}
+
+/// hàm runtime duy nhất nhận `Opd::Func` (ADR-P2-13 §4.1(g))
+const SPAWN: &str = "gritrt_spawn";
+
+/// `gt.tramp.<chữ số>` (khớp `gt_guard::TRAMP_PREFIX`; ít nhất một chữ số)
+fn is_tramp_name(n: &str) -> bool {
+    n.strip_prefix("gt.tramp.")
+        .is_some_and(|d| !d.is_empty() && d.bytes().all(|c| c.is_ascii_digit()))
+}
+
+/// G0114: đích của `fn @t` làm đối số 0 của `gritrt_spawn` là `fn` CÓ THÂN của module, tên bước đệm, chữ ký `(ptr) -> void`.
+fn check_spawn_target(cx: &mut Cx, t: &str) {
+    let Some(g) = cx.m.funcs.iter().find(|g| g.name == t) else {
+        let why = if cx.m.decls.iter().any(|d| d.name == t) {
+            "chỉ được `declare`, không có thân"
+        } else {
+            "không có trong module"
+        };
+        cx.err("G0114", format!("đích `fn @{t}` {why}"));
+        return;
+    };
+    if !is_tramp_name(t) {
+        cx.err(
+            "G0114",
+            format!("đích `fn @{t}` không có tên `gt.tramp.<chữ số>`"),
+        );
+    }
+    if g.params.len() != 1 || g.params[0].1 != Ty::Ptr || g.ret != Ty::Void {
+        cx.err(
+            "G0114",
+            format!(
+                "đích `fn @{t}` phải có chữ ký `(ptr) -> void` (có {:?} -> {:?})",
+                g.params.iter().map(|p| &p.1).collect::<Vec<_>>(),
+                g.ret
+            ),
+        );
     }
 }
 
@@ -260,8 +300,14 @@ fn verify_statics(m: &Module, out: &mut Vec<String>) {
                     }
                 }
                 for i in &b.insts {
-                    if let Inst::Call { callee, .. } = i {
+                    if let Inst::Call { callee, args, .. } = i {
                         stack.push(callee.as_str());
+                        // `gritrt_spawn(fn @t, …)` chạy `@t`: cạnh gọi ẩn (ngoài ADR §4.1 — bảo thủ, xem báo cáo S9)
+                        if callee == SPAWN
+                            && let Some(Opd::Func(t)) = args.first()
+                        {
+                            stack.push(t.as_str());
+                        }
                     }
                 }
             }
@@ -393,7 +439,7 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
             match o {
                 Opd::Int(t, _) => Some(t.clone()),
                 Opd::F64(_) => Some(Ty::F64),
-                Opd::Null => Some(Ty::Ptr),
+                Opd::Null | Opd::Func(_) => Some(Ty::Ptr),
                 Opd::Global(g) => {
                     if cx.m.globals.iter().any(|x| x.name == *g)
                         || cx.m.statics.iter().any(|x| x.name == *g)
@@ -459,11 +505,21 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
             {
                 cx.err("G0302", format!("`%{d}` gán kết quả của lời gọi `void`"));
             }
-            for o in inst_opds(i) {
+            for (k, o) in inst_opds(i).into_iter().enumerate() {
                 if let Opd::Int(t, _) = o
                     && !t.is_int()
                 {
                     cx.err("G0308", format!("hằng kiểu không nguyên {t:?}"));
+                }
+                if let Opd::Func(t) = o {
+                    if matches!(i, Inst::Call { callee, .. } if callee == SPAWN) && k == 0 {
+                        check_spawn_target(&mut cx, t);
+                    } else {
+                        cx.err(
+                            "G0113",
+                            format!("`fn @{t}` chỉ được làm đối số 0 của `call @{SPAWN}`"),
+                        );
+                    }
                 }
             }
             check_inst(&mut cx, i, bi, ii, &opd_ty, f, &pred);
@@ -476,6 +532,18 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
             }
             Term::Ret(Some((Ty::Void, _))) => cx.err("G0308", "`ret void <giá trị>`".into()),
             _ => {}
+        }
+        // `fn @f` ở terminator (condbr/ret) luôn sai vị trí
+        let term_opd = match &b.term {
+            Term::CondBr(c, ..) => Some(c),
+            Term::Ret(Some((_, v))) => Some(v),
+            _ => None,
+        };
+        if let Some(Opd::Func(t)) = term_opd {
+            cx.err(
+                "G0113",
+                format!("`fn @{t}` chỉ được làm đối số 0 của `call @{SPAWN}`"),
+            );
         }
         match &b.term {
             Term::CondBr(c, ..) => {
