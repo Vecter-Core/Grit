@@ -36,7 +36,8 @@ fn spawn_is_runtime_decl(m: &Module) -> bool {
 }
 
 /// `gt.tramp.<chữ số>` (khớp `gt_guard::TRAMP_PREFIX`; ít nhất một chữ số)
-fn is_tramp_name(n: &str) -> bool {
+#[must_use]
+pub fn is_tramp_name(n: &str) -> bool {
     n.strip_prefix("gt.tramp.")
         .is_some_and(|d| !d.is_empty() && d.bytes().all(|c| c.is_ascii_digit()))
 }

@@ -343,4 +343,4 @@ pub struct Module {
 
 pub use parse::parse;
 pub use print::print;
-pub use verify::verify;
+pub use verify::{is_tramp_name, verify};

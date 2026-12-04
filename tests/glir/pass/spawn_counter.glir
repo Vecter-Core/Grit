@@ -1,5 +1,5 @@
 // expect: pass
-// note: ADR-P2-13 S11: ba worker (đối số 1, 2, 4) cộng vào bộ đếm nguyên tử `@C` qua `gritrt_spawn(fn @gt.tramp.0, hộp)`; `main` quay `atomicload` tới khi `@C = 7` rồi trả `@C`.
+// note: ADR-P2-13 S11: ba worker (đối số 1, 2, 4) cộng vào bộ đếm nguyên tử `@C` qua `gritrt_spawn(fn @gt.tramp.0, hộp)`; `go` quay `atomicload` tới khi `@C = 7` rồi trả `@C`.
 // Thông dịch (háo hức): worker chạy ngay ⇒ vòng quay thoát ở lần kiểm đầu, trả 7. Exe: worker là luồng thật (không `join`) ⇒ cùng kết quả 7 sau khi vòng quay thấy 7.
 glir 1
 declare @gritrt_alloc(i64) -> ptr
@@ -15,7 +15,7 @@ entry:
   %o = atomicrmw add seq_cst i64 @C, %a
   ret void
 }
-fn @main() -> i64 {
+fn @go() -> i64 {
 entry:
   %b1 = call ptr @gritrt_alloc(i64 8)
   store i64 i64 1, %b1

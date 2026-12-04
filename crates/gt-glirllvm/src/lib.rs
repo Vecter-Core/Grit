@@ -74,7 +74,7 @@ pub fn abort_code(kind: &str) -> Option<u64> {
 /// Hàm runtime mà GLIR được `declare`, kèm lớp nghĩa vụ (`!gt.obl`) mà IR Guard đòi trên lời gọi (`None` = không nhạy cảm). Bảng ĐÓNG:
 /// `declare` ngoài bảng ⇒ bộ hạ từ chối. Lớp ở đây do BẢNG quyết (GLIR chưa mang Obligation-ID — ADR-P2-02 CHƯA KIỂM), nên luật 3 của Guard
 /// trên đường này chỉ kiểm "đúng bảng", không kiểm nguồn gốc nghĩa vụ.
-const RUNTIME_DECLS: [(&str, Option<&str>); 25] = [
+const RUNTIME_DECLS: [(&str, Option<&str>); 27] = [
     ("gritrt_arena_new", Some("E0405")),
     ("gritrt_arena_alloc", Some("E0405")),
     ("gritrt_arena_reset", Some("E0405")),
@@ -104,12 +104,15 @@ const RUNTIME_DECLS: [(&str, Option<&str>); 25] = [
     ("gritrt_env_var", Some("E0310")),
     // đợt W3 (ghi tệp trong hộp cát): cùng lớp `E0310` như `gt_guard::RUNTIME`
     ("gritrt_fs_write", Some("E0310")),
+    // ADR-P2-13 §4.3 (spawn): lớp như `gt_guard::RUNTIME` (`gritrt_spawn` ⇒ E0501; `gritrt_alloc` không nhạy cảm)
+    ("gritrt_alloc", None),
+    ("gritrt_spawn", Some("E0501")),
 ];
 
 /// Chữ ký ĐÚNG (tham số, kết quả) của từng hàm runtime trong `RUNTIME_DECLS` — như codegen LLVM phát (V3-36b: `declare` đúng tên nhưng sai chữ ký ⇒ từ chối).
 fn runtime_sig(name: &str) -> Option<(Vec<gt_glir::Ty>, gt_glir::Ty)> {
     use gt_glir::Ty as G;
-    let table: [(&str, Vec<G>, G); 24] = [
+    let table: [(&str, Vec<G>, G); 26] = [
         ("gritrt_arena_new", Vec::new(), G::I32),
         ("gritrt_arena_alloc", vec![G::I32, G::I64, G::I64], G::Ptr),
         ("gritrt_arena_reset", vec![G::I32], G::Void),
@@ -138,6 +141,8 @@ fn runtime_sig(name: &str) -> Option<(Vec<gt_glir::Ty>, gt_glir::Ty)> {
             vec![G::Ptr, G::I64, G::Ptr, G::I64],
             G::I32,
         ),
+        ("gritrt_alloc", vec![G::I64], G::Ptr),
+        ("gritrt_spawn", vec![G::Ptr, G::Ptr], G::Void),
     ];
     let bytes_eq = (
         "gritrt_bytes_eq",
@@ -299,6 +304,8 @@ pub fn lower<'c>(
     }
     for f in &g.funcs {
         let sym = match &opts.guard {
+            // bước đệm `gt.tramp.<k>` (ADR-P2-13 §4.3): tên LLVM = tên GLIR; Guard coi là hàm hỗ trợ (`support_fn`), không phải instance
+            Some(_) if gt_glir::is_tramp_name(&f.name) => f.name.clone(),
             Some(gm) => match gm.names.get(&f.name) {
                 Some((s, _)) => s.clone(),
                 None => return Err(format!("hàm GLIR `@{}` không có symbol", f.name)),
@@ -711,8 +718,14 @@ impl<'c> Cx<'c, '_> {
                 .ptr_type(AddressSpace::default())
                 .const_null()
                 .into(),
-            // CHƯA hạ (ADR-P2-13 S11): từ chối rõ ràng, không phát mã
-            Opd::Func(f) => return Err(format!("`fn @{f}`: chưa hạ `Opd::Func` (S11)")),
+            // `fn @t` (ADR-P2-13 §4.1(g)/§4.3): địa chỉ của hàm GLIR `@t` (bước đệm); verifier GLIR đã bảo đảm CHỈ làm đối số 0 của `gritrt_spawn`
+            Opd::Func(f) => self
+                .funcs
+                .get(f)
+                .ok_or_else(|| format!("`fn @{f}`: hàm chưa khai báo khi hạ"))?
+                .as_global_value()
+                .as_pointer_value()
+                .into(),
             // `APFloat(double)` giữ đúng mẫu bit (cả NaN): test `f64_constants_keep_their_bits`
             Opd::F64(bits) => self
                 .ctx
@@ -1155,7 +1168,13 @@ impl<'c> Cx<'c, '_> {
         let node = ctx.metadata_node(&[ctx.metadata_string(&gm.attestation).into()]);
         llvm(self.module.add_global_metadata("gt.attest", &node))?;
         let mut entries = Vec::new();
-        for f in &self.g.funcs {
+        // bước đệm không vào bảng instance (Guard: `!gt.instances` phải = tập instance đã định nghĩa, không kể hàm hỗ trợ)
+        for f in self
+            .g
+            .funcs
+            .iter()
+            .filter(|f| !gt_glir::is_tramp_name(&f.name))
+        {
             let (sym, readable) = &gm.names[&f.name];
             entries.push(ctx.metadata_string(&format!("{sym}={readable}")).into());
         }
