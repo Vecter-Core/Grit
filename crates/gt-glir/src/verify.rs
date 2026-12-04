@@ -3,7 +3,7 @@
 //! FB-G2-04 (Gemini G2-04): G0106 cạnh vào khối vào; G0107 trùng tên `declare`/`fn`; G0302 `%x = call void`; G0308 `void` ở chỗ giá trị,
 //! hằng không nguyên; G0309 kiểu có cỡ tràn `u64` hoặc > `isize::MAX`. ADR-P2-02 Q8 (static ghi được): G0111 hàm khởi tạo, G0112 thứ tự khởi tạo.
 //! ADR-P2-13 §4.1(g) (`spawn`): G0113 `fn @f` sai vị trí (chỉ đối số 0 của `call @gritrt_spawn`), G0114 đích `@f` sai (không phải `fn` có thân
-//! tên `gt.tramp.<chữ số>` chữ ký `(ptr) -> void`).
+//! tên `gt.tramp.<chữ số>` chữ ký `(ptr) -> void`; duyệt diff S10/S11 (FB-S11a): MỌI hàm tên bước đệm phải `(ptr) -> void` và không bị gọi trực tiếp).
 use crate::{AtomicOrd, Func, Inst, Module, Opd, Term, Ty};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -231,6 +231,16 @@ pub fn verify(m: &Module) -> Vec<String> {
     for f in &m.funcs {
         if !seen.insert(&f.name) {
             out.push(format!("G0104: hàm `@{}` định nghĩa hai lần", f.name));
+        }
+        // FB-S11a (duyệt diff S10/S11): MỌI hàm mang tên bước đệm là `(ptr) -> void` — tên này được Guard coi là hàm HỖ TRỢ (bỏ khỏi bảng
+        // instance), nên không được dùng cho hàm thường (khởi tạo static, hàm gọi trực tiếp — xem `verify_fn`)
+        if is_tramp_name(&f.name)
+            && (f.params.len() != 1 || f.params[0].1 != Ty::Ptr || f.ret != Ty::Void)
+        {
+            out.push(format!(
+                "G0114: @{}: hàm tên bước đệm phải có chữ ký `(ptr) -> void`",
+                f.name
+            ));
         }
         out.extend(verify_fn(m, f));
     }
@@ -515,6 +525,17 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
             } = i
             {
                 cx.err("G0302", format!("`%{d}` gán kết quả của lời gọi `void`"));
+            }
+            // FB-S11a: bước đệm chỉ chạy làm worker qua `gritrt_spawn` (đối số `fn @…`), không bao giờ gọi trực tiếp
+            if let Inst::Call { callee, .. } = i
+                && is_tramp_name(callee)
+            {
+                cx.err(
+                    "G0114",
+                    format!(
+                        "bước đệm `@{callee}` bị gọi trực tiếp (chỉ được làm đích `gritrt_spawn`)"
+                    ),
+                );
             }
             for (k, o) in inst_opds(i).into_iter().enumerate() {
                 if let Opd::Int(t, _) = o
