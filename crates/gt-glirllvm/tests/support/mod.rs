@@ -48,6 +48,18 @@ pub enum Built {
 
 /// Hạ `art` theo hai đường và liên kết hai exe `dir/<stem>.{d,g}.exe`.
 pub fn build_both(res: &CheckResult, art: &Artifacts, dir: &Path, stem: &str) -> Built {
+    build_both_opt(res, art, dir, stem, gt_codegen_llvm::Opt::Dev)
+}
+
+/// Như [`build_both`] nhưng chọn hồ sơ cho CẢ HAI đường: `Dev` (-O0), `Release` (danh sách trắng pass + Guard-post), `ReleaseO2` (thêm `TargetMachine` -O2).
+/// Đường GLIR→LLVM ở release làm ĐÚNG như `gt_codegen_llvm::compile`: Guard-pre, chụp `pre_facts`, `RELEASE_PASSES`, `verify`, Guard-post (`check_post`) + chốt (d).
+pub fn build_both_opt(
+    res: &CheckResult,
+    art: &Artifacts,
+    dir: &Path,
+    stem: &str,
+    opt: gt_codegen_llvm::Opt,
+) -> Built {
     let Ok(main_body) = gt_driver::runner::find_main(&art.obl.bodies) else {
         return Built::Skip("không có main".into());
     };
@@ -80,7 +92,8 @@ pub fn build_both(res: &CheckResult, art: &Artifacts, dir: &Path, stem: &str) ->
         attestation: &att,
         instances: &allowed,
     };
-    // đường 1: codegen hiện có (như native::build_exe_profile hồ sơ dev, Guard-pre đầy đủ)
+    // đường 1: codegen hiện có (như native::build_exe_profile, Guard-pre đầy đủ; release: Guard-post)
+    let direct_facts = std::cell::RefCell::new(gt_guard::PreFacts::default());
     let direct = gt_codegen_llvm::compile(
         &art.types,
         &art.obl.bodies,
@@ -89,10 +102,13 @@ pub fn build_both(res: &CheckResult, art: &Artifacts, dir: &Path, stem: &str) ->
             report_result: true,
             attestation: att.clone(),
             inject: None,
-            opt: gt_codegen_llvm::Opt::Dev,
+            opt,
         },
-        &|m| gt_guard::check_module(m, &input),
-        &|_| Vec::new(),
+        &|m| {
+            *direct_facts.borrow_mut() = gt_guard::pre_facts(m);
+            gt_guard::check_module(m, &input)
+        },
+        &|m| gt_guard::check_post(m, &input, &direct_facts.borrow()),
     );
     let direct = match direct {
         Ok(c) => c,
@@ -113,12 +129,24 @@ pub fn build_both(res: &CheckResult, art: &Artifacts, dir: &Path, stem: &str) ->
         Ok(t) => t,
         Err(e) => return Built::Bad(e),
     };
+    // TargetMachine của đường GLIR cho giai đoạn phát object: -O2 chỉ ở `ReleaseO2` (như `gt_codegen_llvm::compile`)
+    let tm_emit = if opt == gt_codegen_llvm::Opt::ReleaseO2 {
+        match target_machine_o2() {
+            Ok(t) => t,
+            Err(e) => return Built::Bad(e),
+        }
+    } else {
+        match gt_glirllvm::target_machine() {
+            Ok(t) => t,
+            Err(e) => return Built::Bad(e),
+        }
+    };
     let ctx = Context::create();
     let opts = gt_glirllvm::Opts {
         entry: Some(gt_glirllvm::Entry {
             main: main.clone(),
             report,
-            dev_checks: true,
+            dev_checks: opt == gt_codegen_llvm::Opt::Dev,
         }),
         guard: Some(gt_glirllvm::GuardMeta {
             attestation: att.clone(),
@@ -130,6 +158,7 @@ pub fn build_both(res: &CheckResult, art: &Artifacts, dir: &Path, stem: &str) ->
         Err(e) => return Built::Bad(format!("GLIR→LLVM: {e}")),
     };
     let mut guard = gt_guard::check_module(&m, &input);
+    let glir_facts = gt_guard::pre_facts(&m);
     guard.extend(gt_glirllvm::check_abort_cover(
         &lo.module,
         &m,
@@ -142,7 +171,25 @@ pub fn build_both(res: &CheckResult, art: &Artifacts, dir: &Path, stem: &str) ->
         },
         opts.entry.is_some(),
     ));
-    let obj = match gt_glirllvm::emit_object(&tm, &m) {
+    if opt.is_release() {
+        if let Err(e) = m.run_passes(
+            gt_codegen_llvm::RELEASE_PASSES,
+            &tm_emit,
+            gt_llvm::inkwell::passes::PassBuilderOptions::create(),
+        ) {
+            return Built::Bad(format!("GLIR→LLVM: bộ tối ưu: {e}"));
+        }
+        if let Err(e) = m.verify() {
+            return Built::Bad(format!("GLIR→LLVM: IR sau tối ưu không hợp lệ: {e}"));
+        }
+        // Guard-post riêng đường GLIR→LLVM (điều kiện (ii) cho release): luật chung + R1 (số abort không giảm) + R2/R3
+        guard.extend(
+            gt_guard::check_post(&m, &input, &glir_facts)
+                .into_iter()
+                .map(|v| format!("post: {v}")),
+        );
+    }
+    let obj = match gt_glirllvm::emit_object(&tm_emit, &m) {
         Ok(o) => o,
         Err(e) => return Built::Bad(e),
     };
@@ -779,4 +826,25 @@ fn rename(lines: &[String]) -> String {
         res.push(o.trim().to_string());
     }
     res.join("\n")
+}
+
+/// `TargetMachine` x86_64 -O2 (như `OptimizationLevel::Default` của `gt_codegen_llvm::compile` ở `ReleaseO2`).
+fn target_machine_o2() -> Result<gt_llvm::inkwell::targets::TargetMachine, String> {
+    use gt_llvm::inkwell::OptimizationLevel;
+    use gt_llvm::inkwell::targets::{
+        CodeModel, InitializationConfig, RelocMode, Target, TargetMachine,
+    };
+    Target::initialize_x86(&InitializationConfig::default());
+    let triple = TargetMachine::get_default_triple();
+    let target = Target::from_triple(&triple).map_err(|e| format!("LLVM: {e}"))?;
+    target
+        .create_target_machine(
+            &triple,
+            "generic",
+            "",
+            OptimizationLevel::Default,
+            RelocMode::Default,
+            CodeModel::Default,
+        )
+        .ok_or_else(|| "không tạo được TargetMachine -O2".to_string())
 }
