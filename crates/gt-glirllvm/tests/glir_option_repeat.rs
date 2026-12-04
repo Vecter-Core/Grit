@@ -102,3 +102,14 @@ fn repeat_over_64_lowers_to_a_loop_and_agrees_on_the_boundaries() {
         assert_eq!(g.value.as_deref(), Some(want), "{name}: {g:?}");
     }
 }
+
+/// ADR-P2-13 §13.2 S17: `&str ==`/`!=` hạ thành `gritrt_bytes_eq` (như codegen); `main` trả 0 khi mọi so sánh đúng (kỳ vọng tính tay trong mẫu)
+#[test]
+fn str_eq_lowers_to_bytes_eq_and_agrees_on_every_boundary() {
+    let (b, g) = three_ways("glir_str_eq.gt");
+    assert_eq!(g.value.as_deref(), Some("0"), "{g:?}");
+    assert!(
+        b.glir_ir.contains("@gritrt_bytes_eq("),
+        "IR GLIR phải gọi gritrt_bytes_eq"
+    );
+}

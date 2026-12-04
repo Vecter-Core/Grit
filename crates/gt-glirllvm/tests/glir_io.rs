@@ -157,6 +157,19 @@ fn arg_count_counts_argv0_and_arg0_is_the_program_name() {
     });
 }
 
+/// ADR-P2-13 §13.2 S17: `&str ==`/`!=` trên chuỗi từ `Cap<Env>::arg/var`: argv = ["prog"] ⇒ `arg(0) == "prog"`; biến lạ ⇒ None
+#[test]
+fn str_eq_compares_strings_from_env_arg_and_var() {
+    let w = Want {
+        status: 0,
+        stdout: b"ok\nnone\n",
+        stderr: b"",
+        value: None,
+        abort: None,
+    };
+    pin("glir_str_eq_io.gt", &w, b"", default_sandbox);
+}
+
 #[test]
 fn arg_out_of_range_aborts_after_the_earlier_output_in_order() {
     // stdout "before\n" và stderr "warn\n" đã ghi trước abort; runtime in một dòng chẩn đoán `arg_out_of_range: …` trước `abort: arg_out_of_range`
