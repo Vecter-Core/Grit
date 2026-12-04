@@ -1,0 +1,34 @@
+// expect: pass
+// note: ADR-P2-13 §13.2 S18: cây nhị phân đệ quy qua hai tham chiếu (Arena), tạo bằng đệ quy `↓ depth`, duyệt tính số nút và độ sâu; kỳ vọng tính tay: cây đầy đủ độ sâu 4 có 15 nút ⇒ main trả 0
+⊔ T<'a> { Leaf, Node(&'a T<'a>, u64, &'a T<'a>) }
+ƒ make<'a>(ar: &'a Arena, d: u32, v: u64) → &'a T<'a> ! {mem} ↓ d {
+  ⎇ d == 0u32 { ar.alloc(T::Leaf) } ⇝ {
+    l ≔ make(ar, d - 1u32, v * 2u64);
+    r ≔ make(ar, d - 1u32, v * 2u64 + 1u64);
+    ar.alloc(T::Node(l, v, r))
+  }
+}
+ƒ count<'a>(t: &'a T<'a>, fuel: u32) → u64 ! ∅ ↓ fuel {
+  ⎇ fuel == 0u32 { 0u64 } ⇝ {
+    ⌥ t {
+      T::Leaf ↦ 0u64,
+      T::Node(l, _, r) ↦ 1u64 + count(*l, fuel - 1u32) + count(*r, fuel - 1u32),
+    }
+  }
+}
+ƒ total<'a>(t: &'a T<'a>, fuel: u32) → u64 ! ∅ ↓ fuel {
+  ⎇ fuel == 0u32 { 0u64 } ⇝ {
+    ⌥ t {
+      T::Leaf ↦ 0u64,
+      T::Node(l, v, r) ↦ *v + total(*l, fuel - 1u32) + total(*r, fuel - 1u32),
+    }
+  }
+}
+ƒ main() → u64 ! {mem} {
+  ar ≔ Arena::new();
+  t ≔ make(&ar, 4u32, 1u64);
+  μbad ≔ 0u64;
+  ⎇ count(t, 100u32) != 15u64 { bad ← bad + 1u64; }
+  ⎇ total(t, 100u32) != 120u64 { bad ← bad + 2u64; }
+  bad
+}

@@ -113,3 +113,17 @@ fn str_eq_lowers_to_bytes_eq_and_agrees_on_every_boundary() {
         "IR GLIR phải gọi gritrt_bytes_eq"
     );
 }
+
+/// ADR-P2-13 §13.2 S18: kiểu đệ quy QUA THAM CHIẾU (danh sách, cặp tương hỗ `Value`/`Node`, cây nhị phân; đều trong Arena) hạ được và so được ba đường;
+/// `main` trả 0 khi mọi tổng/đếm tính tay khớp (danh sách 1..10: 55 và 10; cặp: 1 + 20 + 300 = 321; cây đầy đủ độ sâu 4: 15 nút, tổng nhãn 1..15 = 120)
+#[test]
+fn recursive_types_through_references_lower_and_agree() {
+    for name in [
+        "glir_recursive_ref_list.gt",
+        "glir_recursive_ref_mutual.gt",
+        "glir_recursive_ref_tree.gt",
+    ] {
+        let (_, g) = three_ways(name);
+        assert_eq!(g.value.as_deref(), Some("0"), "{name}: {g:?}");
+    }
+}

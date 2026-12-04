@@ -1,0 +1,30 @@
+// expect: pass
+// note: ADR-P2-13 §13.2 S18: cặp kiểu đệ quy TƯƠNG HỖ qua tham chiếu (như `Value`/`Node` của examples/json) trong Arena; tổng các số nằm trong cây, kỳ vọng tính tay: main trả 0
+⊔ Value<'a> { Num(u64), Arr(&'a Node<'a>) }
+⊔ Node<'a> { Nil, Cons(&'a Value<'a>, &'a Node<'a>) }
+ƒ vsum<'a>(v: &'a Value<'a>, fuel: u32) → u64 ! ∅ ↓ fuel {
+  ⎇ fuel == 0u32 { 0u64 } ⇝ {
+    ⌥ v {
+      Value::Num(n) ↦ *n,
+      Value::Arr(l) ↦ nsum(*l, fuel - 1u32),
+    }
+  }
+}
+ƒ nsum<'a>(l: &'a Node<'a>, fuel: u32) → u64 ! ∅ ↓ fuel {
+  ⎇ fuel == 0u32 { 0u64 } ⇝ {
+    ⌥ l {
+      Node::Nil ↦ 0u64,
+      Node::Cons(h, t) ↦ vsum(*h, fuel - 1u32) + nsum(*t, fuel - 1u32),
+    }
+  }
+}
+ƒ main() → u64 ! {mem} {
+  ar ≔ Arena::new();
+  one ≔ ar.alloc(Value::Num(1u64));
+  two ≔ ar.alloc(Value::Num(20u64));
+  inner ≔ ar.alloc(Node::Cons(two, ar.alloc(Node::Nil)));
+  arr ≔ ar.alloc(Value::Arr(inner));
+  all ≔ ar.alloc(Node::Cons(one, ar.alloc(Node::Cons(arr, ar.alloc(Node::Cons(ar.alloc(Value::Num(300u64)), ar.alloc(Node::Nil)))))));
+  top ≔ ar.alloc(Value::Arr(all));
+  ⎇ vsum(top, 100u32) == 321u64 { 0u64 } ⇝ { 1u64 }
+}
