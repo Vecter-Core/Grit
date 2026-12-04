@@ -8,8 +8,9 @@ mod support;
 use gt_driver::{Options, check};
 use gt_resolve::SourceInput;
 use support::{
-    Built, MAIN_UNLOWERED, MIR_IO_SKIP, MirRef, UNMODELED, build_both, default_sandbox, glir_obs,
-    irnorm, mir_obs, normalized_functions, obs_eq, run_obs,
+    Built, MAIN_UNLOWERED, MIR_IO_SKIP, MirRef, Repeat, SPAWN_RUNS, UNMODELED, build_both,
+    default_sandbox, glir_obs, irnorm, mir_obs, normalized_functions, obs_eq, run_obs,
+    run_obs_repeated, stable_obs,
 };
 
 /// ngưỡng IR trùng bậc 1 (số đo 2026-12-02: 18219/18302 hàm; không tính 2 chương trình > 1000 hàm: 185/268; trước đó 18195 và 161)
@@ -64,6 +65,13 @@ const HARNESS_SKIP_MAX: usize = 1;
 /// số chương trình mà thông dịch MIR (đường thứ tư) KHÔNG so được với exe (7 `■`/hằng ngoài phạm vi thông dịch MIR + 1 `root_net`): đo 2026-12-03 — chỉ được giảm
 const MIR_SKIP_MAX: usize = 12;
 // 8 → 12 (ADR-P2-13 S12, đo 2026-12-04): 4 chương trình có `■` nay HẠ ĐƯỢC nên mới vào bộ so (`E0501_ok_static_atomic`, `E0501_ok_static_mutex`, 2 mẫu `glir_spawn_*`); thông dịch MIR không có `■` — không phải lỗi mới, chỉ là mẫu số tăng
+
+/// ADR-P2-13 §5 S13: số chương trình `tests/pass` CÓ `spawn` (so được qua GLIR) mà kết quả exe KHÁC giữa `SPAWN_RUNS` lần chạy (lớp "phụ thuộc lịch": ĐẾM, không bao giờ
+/// khớp, không vào phép so ba đường) — ngưỡng = số đo, chỉ được giảm
+// đo 2026-12-04 (toàn corpus, 486 s): 10 chương trình có spawn, 0 phụ thuộc lịch
+const SCHED_DEPENDENT_MAX: usize = 0;
+/// số chương trình có `spawn` (exe chạy `SPAWN_RUNS` lần) — chỉ được TĂNG (không để bộ nhận diện `spawn` tắt âm thầm)
+const SPAWN_PROGRAMS_MIN: usize = 10;
 
 /// số chương trình CÓ I/O mà thông dịch MIR không so được (QĐ-6: thông dịch MIR không có I/O; ADR-P2-13 §1.3) — ngưỡng = số đo, chỉ được giảm
 const MIR_IO_SKIP_MAX: usize = 20;
@@ -129,6 +137,9 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
     let mut glir_fuel: std::collections::BTreeMap<&'static str, usize> = Default::default();
     let mut mir_skip: std::collections::BTreeMap<String, usize> = Default::default();
     let mut unmodeled: std::collections::BTreeMap<String, usize> = Default::default();
+    // S13: chương trình có `spawn` (chạy R lần) và lớp "phụ thuộc lịch" (kết quả khác giữa các lần chạy; KHÔNG khớp, KHÔNG so ba đường)
+    let mut spawn_programs = 0usize;
+    let mut sched_dependent: std::collections::BTreeMap<String, String> = Default::default();
     for (k, p) in files.iter().enumerate() {
         if std::env::var_os("GT_GLIRLLVM_TRACE").is_some() {
             eprintln!("[{k}] {}", p.display());
@@ -176,46 +187,81 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
         // ADR-P2-13 S3: so `Obs` (trạng thái, byte stdout/stderr, giá trị báo, tệp) — exe trực tiếp là THAM CHIẾU của hai đường còn lại
         // bộ cố định MẶC ĐỊNH (ADR-P2-13 §3.2): cùng hộp cát/đường dẫn cho exe trực tiếp, exe qua GLIR và mô hình thông dịch GLIR
         let sbx = default_sandbox(&dir, &stem);
-        let d = run_obs(&dir, &stem, "d", &sbx);
-        let g = run_obs(&dir, &stem, "g", &sbx);
-        if let Err(e) = obs_eq(&d, &g) {
-            bad.push(format!("{name:?}: trực tiếp {d:?} ≠ qua GLIR {g:?}: {e}"));
-            continue;
-        }
-        compared += 1;
-        if d.status == Ok(70) {
-            aborts += 1;
-        }
-        let signed = gt_driver::runner::find_main(&art.obl.bodies)
-            .ok()
-            .and_then(|b| match b.return_ty() {
-                gt_types::Ty::Int(it) => Some(it.signed()),
-                gt_types::Ty::Bool => Some(false),
-                _ => None,
-            });
-        match glir_obs(&both, signed, &sbx.fix) {
-            // ADR-P2-13 §1.4: `Unmodeled` ĐƯỢC ĐẾM (ngưỡng 0 trên corpus), không bao giờ là khớp
-            Some(i) if i.status.as_ref().is_err_and(|e| e.starts_with(UNMODELED)) => {
-                *unmodeled
-                    .entry(format!("{name:?}: {:?}", i.status))
-                    .or_default() += 1;
+        // ADR-P2-13 §5 S13: chương trình có `spawn` (bước đệm `gt.tramp.k` trong GLIR) chạy luồng HĐH thật ⇒ MỖI exe chạy R = SPAWN_RUNS lần;
+        // kết quả khác giữa các lần chạy ⇒ lớp "phụ thuộc lịch" (ĐẾM, ngưỡng chỉ-được-giảm, không bao giờ khớp), lần chạy hỏng ⇒ LỖI,
+        // ổn định mà lệch ⇒ LỖI như mọi chương trình khác. Chương trình không có `spawn` chạy MỘT lần như trước.
+        let has_spawn = both
+            .glir
+            .funcs
+            .iter()
+            .any(|f| gt_glir::is_tramp_name(&f.name));
+        let pair = if has_spawn {
+            spawn_programs += 1;
+            let dr = run_obs_repeated(&dir, &stem, "d", &sbx, SPAWN_RUNS);
+            let gr = run_obs_repeated(&dir, &stem, "g", &sbx, SPAWN_RUNS);
+            match (stable_obs(&dr), stable_obs(&gr)) {
+                (Repeat::Stable(d), Repeat::Stable(g)) => Some((d, g)),
+                (Repeat::Failed(e), _) => {
+                    bad.push(format!("{name:?}: exe trực tiếp (R = {SPAWN_RUNS}): {e}"));
+                    None
+                }
+                (_, Repeat::Failed(e)) => {
+                    bad.push(format!("{name:?}: exe qua GLIR (R = {SPAWN_RUNS}): {e}"));
+                    None
+                }
+                (d, g) => {
+                    sched_dependent.insert(
+                        format!("{name:?}"),
+                        format!("trực tiếp {d:?}; qua GLIR {g:?}"),
+                    );
+                    None
+                }
             }
-            Some(i) => match obs_eq(&i, &g) {
-                Ok(()) => interp_eq += 1,
-                Err(e) => bad.push(format!(
-                    "{name:?}: thông dịch GLIR {i:?} ≠ exe qua GLIR {g:?}: {e}"
-                )),
-            },
-            None => *glir_fuel.entry("hết nhiên liệu").or_default() += 1,
-        }
-        match mir_obs(art, 5_000_000) {
-            MirRef::Run(m) => match obs_eq(&m, &d) {
-                Ok(()) => mir_eq += 1,
-                Err(e) => bad.push(format!(
-                    "{name:?}: thông dịch MIR {m:?} ≠ exe trực tiếp {d:?}: {e}"
-                )),
-            },
-            MirRef::Skip(why) => *mir_skip.entry(why).or_default() += 1,
+        } else {
+            let d = run_obs(&dir, &stem, "d", &sbx);
+            let g = run_obs(&dir, &stem, "g", &sbx);
+            Some((d, g))
+        };
+        if let Some((d, g)) = pair {
+            if let Err(e) = obs_eq(&d, &g) {
+                bad.push(format!("{name:?}: trực tiếp {d:?} ≠ qua GLIR {g:?}: {e}"));
+                continue;
+            }
+            compared += 1;
+            if d.status == Ok(70) {
+                aborts += 1;
+            }
+            let signed = gt_driver::runner::find_main(&art.obl.bodies)
+                .ok()
+                .and_then(|b| match b.return_ty() {
+                    gt_types::Ty::Int(it) => Some(it.signed()),
+                    gt_types::Ty::Bool => Some(false),
+                    _ => None,
+                });
+            match glir_obs(&both, signed, &sbx.fix) {
+                // ADR-P2-13 §1.4: `Unmodeled` ĐƯỢC ĐẾM (ngưỡng 0 trên corpus), không bao giờ là khớp
+                Some(i) if i.status.as_ref().is_err_and(|e| e.starts_with(UNMODELED)) => {
+                    *unmodeled
+                        .entry(format!("{name:?}: {:?}", i.status))
+                        .or_default() += 1;
+                }
+                Some(i) => match obs_eq(&i, &g) {
+                    Ok(()) => interp_eq += 1,
+                    Err(e) => bad.push(format!(
+                        "{name:?}: thông dịch GLIR {i:?} ≠ exe qua GLIR {g:?}: {e}"
+                    )),
+                },
+                None => *glir_fuel.entry("hết nhiên liệu").or_default() += 1,
+            }
+            match mir_obs(art, 5_000_000) {
+                MirRef::Run(m) => match obs_eq(&m, &d) {
+                    Ok(()) => mir_eq += 1,
+                    Err(e) => bad.push(format!(
+                        "{name:?}: thông dịch MIR {m:?} ≠ exe trực tiếp {d:?}: {e}"
+                    )),
+                },
+                MirRef::Skip(why) => *mir_skip.entry(why).or_default() += 1,
+            }
         }
         let a = normalized_functions(&both.direct_ir);
         let b = normalized_functions(&both.glir_ir);
@@ -289,6 +335,10 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
     );
     println!("thông dịch GLIR `Unmodeled` (không phải khớp; ngưỡng 0): {unmodeled:?}");
     println!(
+        "S13 chương trình có `spawn` (mỗi exe chạy R = {SPAWN_RUNS} lần): {spawn_programs}; lớp \"phụ thuộc lịch\" (kết quả khác giữa các lần chạy; không khớp, không so ba đường): {} (ngưỡng tối đa {SCHED_DEPENDENT_MAX}): {sched_dependent:?}",
+        sched_dependent.len()
+    );
+    println!(
         "IR trùng sau chuẩn hoá bậc 0 (đổi tên, bỏ metadata/thuộc tính/alloca chết): {fns_equal}/{fns_both} hàm có ở cả hai đường"
     );
     let steps: Vec<String> = irnorm::RULES
@@ -335,6 +385,15 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
         assert!(
             mir_io <= MIR_IO_SKIP_MAX,
             "số chương trình có I/O mà thông dịch MIR không so được tăng: {mir_io} > {MIR_IO_SKIP_MAX}"
+        );
+        assert!(
+            sched_dependent.len().saturating_sub(SCHED_DEPENDENT_MAX) == 0,
+            "lớp `phụ thuộc lịch` (chương trình có spawn, exe khác giữa {SPAWN_RUNS} lần chạy) tăng: {} > {SCHED_DEPENDENT_MAX}: {sched_dependent:?}",
+            sched_dependent.len()
+        );
+        assert!(
+            spawn_programs >= SPAWN_PROGRAMS_MIN,
+            "số chương trình có spawn giảm: {spawn_programs} < {SPAWN_PROGRAMS_MIN}"
         );
         assert!(
             unmodeled.is_empty(),

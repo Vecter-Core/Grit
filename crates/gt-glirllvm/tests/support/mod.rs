@@ -431,6 +431,66 @@ pub fn run_obs(dir: &Path, stem: &str, which: &str, sbx: &Sandbox) -> Obs {
     obs
 }
 
+/// Số lần chạy MỖI exe của chương trình CÓ `spawn` trong `corpus_exe` (ADR-P2-13 §5 S13): luồng HĐH thật ⇒ kết quả có thể phụ thuộc lịch.
+pub const SPAWN_RUNS: usize = 5;
+
+/// Phân loại `R` lần chạy của MỘT exe (ADR-P2-13 §5 S13). Kết quả KHÁC giữa các lần chạy KHÔNG BAO GIỜ là khớp: `ScheduleDependent` được ĐẾM (ngưỡng
+/// chỉ-được-giảm ở nơi gọi) và chương trình không đi vào phép so ba đường; ổn định mà ≠ thông dịch GLIR/exe kia là LỖI (nơi gọi `obs_eq`); lần chạy hỏng
+/// (`status = Err`: quá hạn, tín hiệu, mã lạ) là `Failed`, không bao giờ được "giải thích" bằng lịch luồng.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Repeat {
+    Stable(Obs),
+    /// `distinct` ≥ 2 kết quả khác nhau (bằng đúng mọi trường `Obs`) giữa các lần chạy
+    ScheduleDependent {
+        distinct: usize,
+    },
+    Failed(String),
+}
+
+/// Chạy `r` lần theo thứ tự `0..r`; mỗi lần do `run(i)` thực hiện.
+pub fn repeat_obs(r: usize, mut run: impl FnMut(usize) -> Obs) -> Vec<Obs> {
+    (0..r).map(&mut run).collect()
+}
+
+/// Phân loại các lần chạy (xem `Repeat`). Không có lần chạy nào ⇒ `Failed` (không có bằng chứng ≠ ổn định).
+pub fn stable_obs(runs: &[Obs]) -> Repeat {
+    let Some(first) = runs.first() else {
+        return Repeat::Failed("không có lần chạy nào".into());
+    };
+    if let Some((i, e)) = runs
+        .iter()
+        .enumerate()
+        .find_map(|(i, o)| o.status.as_ref().err().map(|e| (i, e)))
+    {
+        return Repeat::Failed(format!("lần chạy {i} hỏng: {e}"));
+    }
+    let mut distinct: Vec<&Obs> = vec![first];
+    for o in &runs[1..] {
+        if !distinct.contains(&o) {
+            distinct.push(o);
+        }
+    }
+    if distinct.len() == 1 {
+        Repeat::Stable(first.clone())
+    } else {
+        Repeat::ScheduleDependent {
+            distinct: distinct.len(),
+        }
+    }
+}
+
+/// Chạy exe `{stem}.{which}.exe` `r` lần trong hộp cát (sao chép exe cho mỗi lần vì `run_obs` xoá exe sau khi chạy; bản gốc cũng bị xoá).
+pub fn run_obs_repeated(dir: &Path, stem: &str, which: &str, sbx: &Sandbox, r: usize) -> Vec<Obs> {
+    let src = dir.join(format!("{stem}.{which}.exe"));
+    let runs = repeat_obs(r, |i| {
+        let st = format!("{stem}r{i}");
+        std::fs::copy(&src, dir.join(format!("{st}.{which}.exe"))).expect("sao chép exe");
+        run_obs(dir, &st, which, sbx)
+    });
+    let _ = std::fs::remove_file(&src);
+    runs
+}
+
 /// `Obs` của thông dịch GLIR (ADR-P2-13 §1.1) với mô hình I/O theo bộ cố định `fix`: `Value` ⇒ (0, giá trị), `Abort(k)` ⇒ 70 + `abort = Some(k)`
 /// (stderr = phần `S` của mô hình), `Exit(c)` ⇒ `min(c, 255)`, `Unmodeled`/`Ub`/… ⇒ `status = Err` (không bao giờ khớp; nơi gọi ĐẾM `Unmodeled`).
 /// `None` = hết nhiên liệu (không so, nhưng ĐẾM ở nơi gọi).
