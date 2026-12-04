@@ -266,6 +266,58 @@ fn hand_written_secret_lifetimes_wipe_exactly_as_specified() {
     }
 }
 
+/// FB-S15a (ADR-P2-13 §13.5): `Option::unwrap(Some)` trên `Option<T>` chứa Secret chép giá trị vào ô tạm rồi XOÁ ô đó (V3-14a, `option_op` của codegen); thông dịch MIR
+/// (mô hình tham chiếu của số xoá) từng bỏ lần xoá này ⇒ oracle exe ≡ thông dịch không bắt được codegen bỏ xoá `unwrap`. Mỗi ca: (tên, `main`, số lần xoá kỳ vọng) —
+/// số đếm TÍNH TAY, mỗi lần xoá một dòng:
+///  - `Some(Secret::new(7))`: tạm `Secret::new` move vào `Some` (R1) ; `o` move vào `unwrap` (R2, Wipe(o) trên cạnh trở về) ; ô tạm `opt.tmp` của `unwrap` (R5, V3-14a) ;
+///    `v` hết phạm vi (R4) = 4 (drop `o` ở cuối bị cờ chặn vì `o` đã move)
+///  - `None` (`o ≔ none()`): `unwrap` không chạy; lần xoá DUY NHẤT là `Return` của `none()` (R3: `_0 = None` kiểu `Option<Secret<u64>>` bị xoá khi trả về, ADR-P2-03);
+///    drop `o` ở biến thể `None` KHÔNG xoá (Glue::Variants) = 1
+///  - vòng 3 lần: 3 × 4 = 12 (mỗi lần lặp `unwrap` chạy một lần)
+///  - `Option<(u8, Secret<u64>)>`: Wipe(_3) tạm `Secret::new` vào tuple (R1) ; Wipe(_2) tuple tạm vào `Some` (R1) ; Wipe(_1) `o` trên cạnh trở về của `unwrap` (R2) ;
+///    `opt.tmp` (R5) ; drop `t` qua Glue::Fields → Glue::Wipe (R4) = 5
+///  - `Option<u64>::unwrap` trong module CÓ Secret: `s` hết phạm vi (1); `Option<u64>` KHÔNG chứa Secret ⇒ KHÔNG xoá thêm = 1
+#[test]
+fn option_unwrap_of_a_secret_payload_wipes_its_temporary_on_every_backend_fb_s15a() {
+    let cases: [(&str, &str, u64); 5] = [
+        (
+            "some_unwrap",
+            "ƒ main() → u64 ! ∅ {\n  o ≔ Some(Secret::new(7u64));\n  ⎇ o.is_some() { v ≔ o.unwrap(); }\n  0u64\n}\n",
+            4,
+        ),
+        (
+            "none",
+            "ƒ none() → Option<Secret<u64>> ! ∅ { None }\nƒ main() → u64 ! ∅ {\n  o ≔ none();\n  ⎇ o.is_some() { v ≔ o.unwrap(); }\n  0u64\n}\n",
+            1,
+        ),
+        (
+            "loop3",
+            "ƒ main() → u64 ! ∅ {\n  μi ≔ 0u64;\n  ⟳ i < 3u64 ↓ 3u64 - i {\n    o ≔ Some(Secret::new(7u64));\n    ⎇ o.is_some() { v ≔ o.unwrap(); }\n    i ← i + 1u64;\n  }\n  0u64\n}\n",
+            12,
+        ),
+        (
+            "tuple_payload",
+            "ƒ main() → u64 ! ∅ {\n  o ≔ Some((1u8, Secret::new(9u64)));\n  ⎇ o.is_some() { t ≔ o.unwrap(); }\n  0u64\n}\n",
+            5,
+        ),
+        (
+            "plain_option_in_secret_module",
+            "ƒ main() → u64 ! ∅ {\n  s ≔ Secret::new(5u64);\n  x ≔ Some(3u64);\n  ⎇ x.is_some() { y ≔ x.unwrap(); }\n  0u64\n}\n",
+            1,
+        ),
+    ];
+    let mut bad = Vec::new();
+    for (name, src, wipes) in cases {
+        for (backend, got, w) in run(src, &format!("optunwrap-{name}")) {
+            assert_eq!(got, Some(0), "{name} ({backend})\n{src}");
+            if w != wipes {
+                bad.push(format!("{name} ({backend}): xoá {w}, kỳ vọng {wipes}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "số lần xoá lệch kỳ vọng tính tay: {bad:#?}");
+}
+
 /// FB-C41 (Gemini G-04, kiểm chéo khác họ): bản sao `Secret` nằm trong khối heap của `Owned::into_inner` và trong hộp heap của `spawn` cũng phải bị xoá.
 /// Trước sửa: `into_inner` trả khối cho allocator KHÔNG xoá; bước đệm của `spawn` không xoá hộp (rò tới cuối tiến trình). Mọi backend phải khớp nhau
 /// VÀ khớp số lần xoá tính tay (ghi ở từng ca).

@@ -1,0 +1,7 @@
+// expect: pass
+// note: ADR-P2-13 §13.2 S16: `[(); 100]` (phần tử đơn vị, n > 64) không phát gì (không vòng, không store) — như hiện tại; chốt nhánh `is_unit` của Repeat
+ƒ main() → u64 ! ∅ {
+  a ≔ [(); 100];
+  s ≔ &a[0usize..100usize];
+  s.len() as u64
+}

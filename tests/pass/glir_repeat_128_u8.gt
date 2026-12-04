@@ -1,0 +1,18 @@
+// expect: pass
+// note: ADR-P2-13 §13.2 S16: `[0u8; 128]` (như examples/sha256 `tail`) — vòng GLIR; đầu/giữa/cuối và tổng (zero rồi ghi biên để sai biên lộ ra)
+ƒ sum(s: &[u8]) → u64 ! ∅ {
+  μi ≔ 0usize;
+  μt ≔ 0u64;
+  ⟳ i < s.len() ↓ s.len() - i {
+    t ← t + (s[i] as u64);
+    i ← i + 1;
+  }
+  t
+}
+ƒ main() → u64 ! ∅ {
+  μa ≔ [0u8; 128];
+  a[0] ← 3u8;
+  a[64] ← 5u8;
+  a[127] ← 9u8;
+  (a[0] as u64) * 1000000u64 + (a[64] as u64) * 1000u64 + (a[127] as u64) + sum(&a[0usize..128usize]) * 100000000u64
+}
