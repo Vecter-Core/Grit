@@ -127,7 +127,7 @@ fn run_profile(opt: Opt, tag: &str) {
     );
     if std::env::var_os("GT_GLIRLLVM_ONLY").is_none() {
         assert!(
-            sched.len() <= SCHED_DEPENDENT_MAX,
+            sched.len().saturating_sub(SCHED_DEPENDENT_MAX) == 0,
             "phụ thuộc lịch ({tag}): {sched:?}"
         );
         assert!(
@@ -139,6 +139,12 @@ fn run_profile(opt: Opt, tag: &str) {
 
 #[test]
 fn corpus_release_glir_and_direct_exes_behave_the_same() {
+    // ~14 phút mỗi hồ sơ: `release-o2` (test dưới) chạy cùng `RELEASE_PASSES` + Guard-post + thêm backend -O2 nên là mặc định của cổng;
+    // `release` (backend -O0) CHỈ chạy khi đặt GT_GLIR_OPT_ALL=1 (đo 2026-12-04: 135/0 lệch). In rõ khi bỏ qua, không im lặng.
+    if std::env::var_os("GT_GLIR_OPT_ALL").is_none() {
+        eprintln!("corpus_release: BỎ QUA (đặt GT_GLIR_OPT_ALL=1 để chạy; release-o2 vẫn chạy)");
+        return;
+    }
     run_profile(Opt::Release, "release");
 }
 
