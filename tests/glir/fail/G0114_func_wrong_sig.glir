@@ -1,0 +1,15 @@
+// expect: fail G0114
+// note: ADR-P2-13 §4.1(g): đích có thân nhưng tham số `[i32]` và trả `i32` thay vì `[ptr] -> void`
+glir 1
+declare @gritrt_alloc(i64) -> ptr
+declare @gritrt_spawn(ptr, ptr) -> void
+fn @gt.tramp.0(%x: i32) -> i32 {
+entry:
+  ret i32 %x
+}
+fn @main() -> void {
+entry:
+  %box = call ptr @gritrt_alloc(i64 4)
+  call void @gritrt_spawn(fn @gt.tramp.0, %box)
+  ret void
+}

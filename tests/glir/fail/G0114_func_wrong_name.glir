@@ -1,0 +1,15 @@
+// expect: fail G0114
+// note: ADR-P2-13 §4.1(g): đích có chữ ký đúng nhưng tên `@worker` không phải `gt.tramp.<chữ số>`
+glir 1
+declare @gritrt_alloc(i64) -> ptr
+declare @gritrt_spawn(ptr, ptr) -> void
+fn @worker(%blk: ptr) -> void {
+entry:
+  ret void
+}
+fn @main() -> void {
+entry:
+  %box = call ptr @gritrt_alloc(i64 4)
+  call void @gritrt_spawn(fn @worker, %box)
+  ret void
+}

@@ -1,0 +1,12 @@
+// expect: fail G0114
+// note: ADR-P2-13 §4.1(g): đích `gt.tramp.0` không có trong module
+glir 1
+declare @gritrt_alloc(i64) -> ptr
+declare @gritrt_spawn(ptr, ptr) -> void
+
+fn @main() -> void {
+entry:
+  %box = call ptr @gritrt_alloc(i64 4)
+  call void @gritrt_spawn(fn @gt.tramp.0, %box)
+  ret void
+}

@@ -1,0 +1,23 @@
+// expect: pass
+// note: ADR-P2-13 §4.1(g): bước đệm `gt.tramp.0` (ptr) -> void gọi TRỰC TIẾP hàm đích; hộp cấp bằng `gritrt_alloc`, ghi `a`, trao qua `gritrt_spawn(fn @gt.tramp.0, %box)`;
+// `fn @…` chỉ làm đối số 0 của `gritrt_spawn`
+glir 1
+declare @gritrt_alloc(i64) -> ptr
+declare @gritrt_spawn(ptr, ptr) -> void
+fn @work(%a: i32) -> void {
+entry:
+  ret void
+}
+fn @gt.tramp.0(%blk: ptr) -> void {
+entry:
+  %a = load i32 %blk
+  call void @work(%a)
+  ret void
+}
+fn @main() -> i32 {
+entry:
+  %box = call ptr @gritrt_alloc(i64 4)
+  store i32 i32 7, %box
+  call void @gritrt_spawn(fn @gt.tramp.0, %box)
+  ret i32 i32 0
+}
