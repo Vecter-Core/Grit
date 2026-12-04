@@ -475,3 +475,51 @@ Khớp: `an ≠ bn ⇒ 0` không đọc; `an = 0 ⇒ 1` không đọc (null hợ
 - **(C2) ĐÃ LÀM 2026-12-04 (`docs/KNOWN_LIMITATIONS.md`).** Ghi vào `docs/KNOWN_LIMITATIONS.md`: chu trình qua `Vec`/`Owned` (không có `Ref`) vẫn NGOÀI tập con GLIR dù về bố cục là con trỏ — giới hạn bảo thủ có chủ ý; nới cần quyết định riêng.
 - **(C3) ĐÃ ĐÁP ỨNG: cổng liền mạch sạch XANH trên `312eaf6` (1298/0/275, HISTORY).** Số đo trong thông điệp commit S17/S18 (glir_cover 3855/21952, corpus_exe T1 18311/277, glir_apps 10/10 – 40/40, golden 3 dòng mới) chỉ được coi là xanh khi cổng sạch liền mạch trên `312eaf6` (hoặc con của nó chỉ-tài-liệu) báo xanh; đến lúc đó ghi `CHƯA KIỂM` ở STATUS cho các số này.
 - Không đổi TCB/READINESS/nhãn; GLIR + `gt-layout` VẪN là ỨNG VIÊN.
+
+## §15 E0404 Cell+Secret — bất biến theo vùng cấp ADT (2026-12-04, Opus 5.5, kiến trúc sư; theo ủy quyền 2026-12-02 — Giang đảo được bằng một tin nhắn)
+
+**Quyết định: GIỮ NGUYÊN mã (không nới), phân loại GIỚI HẠN ĐÃ BIẾT fail-closed (chặn oan), KHÔNG phải FB, KHÔNG phải USER_BUG.** Nới chỉ qua ADR riêng (§15.4, dự thảo, CHƯA DUYỆT). Không đổi TCB/READINESS/nhãn.
+
+#### 15.1 Bằng chứng (lệnh đã chạy; KHÔNG chạy Cargo)
+`target/debug/gritc check --json <tệp>` (nhị phân dựng 2026-12-04 21:26, SAU commit cuối của `crates/gt-borrowck` là `29cd501` 2026-12-01; HEAD `7fcff94` chỉ-tài-liệu). Tệp nháp ngoài kho (không commit):
+
+| Ca | Kiểu | Kết quả |
+|---|---|---|
+| a | `⊔ L<'a> { Nil, Cons(Secret<u64>, Cell<u64>, &'a L<'a>) }`, 3 nút ngăn xếp | E0404 ×2, exit 1 |
+| e | như a, CHỈ `n0` + `n1 ≔ Cons(…, &n0)` | E0404 ×1, exit 1 |
+| c | `Cons(Secret<u64>, &'a Cell<u64>, &'a L<'a>)` | E0404 ×2, exit 1 |
+| b | `Cons(Cell<u64>, &'a L<'a>)` (KHÔNG Secret) | xanh, exit 0 |
+| d | `Cons(Secret<u64>, &'a L<'a>)` (KHÔNG Cell) | xanh, exit 0 |
+| f | `▢ P<'a> { s: Secret<u64>, c: Cell<u64>, r: &'a u64 }` không tự tham chiếu | xanh, exit 0 |
+| g (chốt an toàn) | `▢ H<'a> { n: Cell<u64>, c: Cell<&'a u64> }`, `set(&y)` với `y` phạm vi trong rồi đọc | E0404, exit 1 (ĐÚNG) |
+| h (chốt an toàn) | `▢ W<T> { c: Cell<T> }`, `T = &'a u64`, cùng tấn công | E0404, exit 1 (ĐÚNG) |
+
+#### 15.2 Chẩn đoán (đọc mã)
+Cần ĐỒNG THỜI hai xấp xỉ bảo thủ:
+- **(A) Bất biến cấp ADT, không theo từng tham số.** `gt-borrowck/src/regions.rs` `adt_invariant`: kiểu lang `interior_mutable` (Cell/Mutex/Atomic) ⇒ `true`; ADT chứa trường có `ty_invariant` ⇒ MỌI tham số region của ADT bất biến (`relate`, nhánh `Ty::Adt`: `invariant = inv || adt_invariant(d)` áp cho mọi `lt`). `Cell<u64>` không nhắc vùng nào nhưng vẫn làm `'a` của `L` bất biến. `&'a Cell<u64>` cũng thế (`Ref(false, i) ⇒ ty_invariant(i)`). Lý thuyết phương sai chuẩn (Rust, RustBelt: `Cell<T>` bất biến theo `T`) cho `'a` của `L` là HIỆP BIẾN ⇒ (A) là chặn oan.
+- **(B) Drop của giá trị có glue (Secret) là điểm dùng mọi vùng trong kiểu.** Bất biến buộc `n0: L<'a>` và khoản `&n0` cùng `'a`; drop `n0` (glue Secret) giữ `'a` sống ⇒ khoản vay `n0` còn sống khi `n0` bị drop ⇒ E0404 (`check.rs`, `Kind::Drop`). Rust nhận ca này nhờ dropck (glue chỉ chạm `Secret<u64>`, không chạm `'a`). Ca b/d xác nhận: bỏ một trong hai thì xanh.
+
+Spec (`docs/spec/regions.md` §ràng buộc; `error_codes.md` E0404) KHÔNG định nghĩa phương sai của ADT ⇒ hành vi hiện tại không trái spec; nó là quy tắc thực thi bảo thủ có chủ ý (ĐIỀU KIỆN CỨNG mutability bên trong, Giang 2026-10-07, `KNOWN_LIMITATIONS.md`; FB-C36). Về soundness: KHÔNG cần (A) ở các mẫu này — oan; nhưng "oan" là theo lý thuyết, CHƯA có chứng minh cho bộ mượn Grit (chưa chứng minh ⇒ không nới).
+
+`Vec<'a, &'a N>` + Secret: `lib/core/prelude.gt:114` `▢ Vec<'a, T> { arena: &'a Arena, ptr: *μ T, … }` — `RawPtr` ⇒ `Vec` bất biến (giống `*mut T` của Rust; Rust chỉ hiệp biến nhờ `NonNull` + lập luận API). Nới `Vec` là khẳng định về hợp đồng `Vec` của lib/core ⇒ thuộc TCB/hợp đồng prelude, rủi ro cao hơn — KHÔNG nằm trong §15.4.
+
+#### 15.3 Phân loại
+- Không FB soundness: chỉ từ chối; chốt g/h (tấn công `Cell<&'a>` thật) bị E0404 đúng.
+- Không USER_BUG: phát hiện khi viết mẫu C1 (không phải phiên `docs/START_CODING.md`).
+- **Giới hạn đã biết (fail-closed)**; cách né: tách Secret và Cell vào hai kiểu (như `glir_recursive_ref_secret_cell.gt`), hoặc nút có Cell đặt trong Arena (không có glue). Ghi ở `KNOWN_LIMITATIONS.md` (mục GLIR §14.7 C2) — nay trỏ về mục này.
+
+#### 15.4 Hướng nới (DỰ THẢO ADR, CHƯA DUYỆT — không ai được cài trước khi duyệt)
+Chỉ nới (A), KHÔNG nới (B) (dropck kiểu `may_dangle` là nguồn lỗ soundness kinh điển; Grit có `⊐ Drop` người dùng, ADR-C18) và KHÔNG nới `Vec`/`RawPtr`.
+- Phương sai THEO TỪNG tham số (region và kiểu), điểm bất động: mặc định hiệp biến; bất biến khi tham số xuất hiện dưới `&!`, `*`, `Ty::Fn`, trong đối số kiểu của lang `interior_mutable`, hoặc ở vị trí bất biến của ADT khác (đệ quy, chu trình kiểu V3-43 lặp tới điểm bất động, không ghi nhớ kết quả tạm). Tham số không xuất hiện ở đâu ⇒ BẤT BIẾN (khác Rust bivariant; fail-closed). ADT không có trong db ⇒ bất biến (B3 giữ).
+- Không đổi `gt-types/src/db.rs` `imut` (dùng cho Send/Sync/E0501) và nhánh FB-C36 (callee không rõ ⇒ đẳng thức).
+- Phải mở lại ĐIỀU KIỆN CỨNG 2026-10-07 (đột biến 238/361/591/554) trên mã mới.
+
+**Điều kiện chấp nhận (E2E trước):**
+1. Commit ĐỎ riêng: `tests/pass/borrow_cell_no_region_covariant_{stack_secret,ref_cell_secret,single}.gt` (ca a/c/e, có giá trị trả tính tay) — hiện E0404.
+2. Chốt phải GIỮ E0404 trước và sau sửa (thêm vào `tests/fail` nếu chưa có tương đương): ca g, ca h, `Mutex<&'a u64>` trong struct, `Outer<'a> { i: Inner<'a> }` với `Inner` có `Cell<&'a u64>`, chu trình `A<'a> → B<'a> → A<'a>` có `Cell<&'a u64>` chỉ ở `B`, tham số region không dùng; `E0404_fnptr_invariant_cell_*` giữ nguyên.
+3. Bộ sinh borrowck có kịch bản `interior_mut` (vùng trong và ngoài Cell trộn); tắt bản sửa từng phần (coi `Cell<T>` hiệp biến) ⇒ chốt ĐỎ.
+4. Đột biến trên mã phương sai mới ≥ 1/2 `tự động` (`tools/mut.py`); đột biến "đối số kiểu của Cell hiệp biến" và "bỏ lan truyền qua ADT lồng" PHẢI chết.
+5. Cổng sạch liền mạch XANH (`tools/gate_clean.sh`) trên đúng commit sửa.
+
+#### 15.5 Bước nhỏ kế tiếp (không đổi hành vi, không cần ADR)
+Sonnet thêm `tests/fail/E0404_cell_adt_invariant_known_imprecision.gt` (ca e, `// expect: E0404`, chú thích trỏ §15) để khoá hành vi hiện tại, và chốt g/h vào `tests/fail` nếu `E0404_*`/`E0405_*` hiện có chưa phủ `Cell<&'a>` trong struct/generic theo giá trị. Xong khi: `corpus_e2e` xanh với đúng mã kỳ vọng, cổng sạch xanh. Không làm §15.4 cho tới khi có duyệt. **CHƯA KIỂM:** cơ chế (B) chỉ suy từ đọc `check.rs` + ca b/d/e, chưa lần theo `solve.rs` từng bước.
