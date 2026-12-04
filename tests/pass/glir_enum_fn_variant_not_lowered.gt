@@ -1,0 +1,5 @@
+// expect: pass
+// note: ADR-P2-13 §13.2 S18 (khoá độ nhạy sau đột biến `all → any` ở `in_sub`, docs/MUT_GLIR_S17_S19.jsonl): enum có MỘT biến thể ngoài tập con GLIR (kiểu hàm) thì hàm nhận nó KHÔNG hạ được (fail-closed), dù biến thể kia hạ được; `main` không gọi `f` nên vẫn hạ được; main trả 0
+⊔ E { A(u8), B(ƒ(u8) → u8 ! ∅) }
+ƒ f(e: E) → u8 ! ∅ { ⌥ e { E::A(x) ↦ x, E::B(_) ↦ 0u8 } }
+ƒ main() → u8 ! ∅ { 0u8 }
