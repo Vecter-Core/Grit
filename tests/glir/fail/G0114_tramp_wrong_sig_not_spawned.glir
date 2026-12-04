@@ -1,0 +1,13 @@
+// expect: fail G0114
+// note: duyệt diff S10/S11 (FB-S11a): MỌI hàm tên `gt.tramp.<k>` (kể cả không làm đích spawn) phải `(ptr) -> void` — ở đây là hàm khởi tạo static mang tên bước đệm
+glir 1
+static @S = i64 init @gt.tramp.7
+fn @gt.tramp.7() -> i64 {
+entry:
+  ret i64 i64 1
+}
+fn @main() -> i64 {
+entry:
+  %v = load i64 @S
+  ret i64 %v
+}

@@ -2,7 +2,7 @@
 //! `gritrt_alloc(n)` ⇒ hộp riêng chưa ghi; `gritrt_spawn(fn @t, p)` chạy `@t(p)` NGAY tới hết; `p` phải là đầu một hộp CHƯA trao (khác ⇒ `Ub`); worker chạm
 //! slot của khung đang sống của luồng tạo ⇒ `Ub`; luồng tạo chạm hộp sau khi trao ⇒ `Ub`; worker khoá ô do luồng tạo giữ ⇒ `Unmodeled` (không phải `Ub`).
 //! Chương trình HỢP LỆ (nhóm `ok_*`) không bao giờ được báo `Ub`. Ca âm khẳng định cả LÝ DO (đoạn thông báo), để không "đỏ vì lý do khác".
-use gt_glir::interp::{Outcome, run_module};
+use gt_glir::interp::{Arg, Outcome, run_module, run_module_refs};
 
 /// Phần đầu chung: bảng `declare` đúng chữ ký runtime; `@C` (bộ đếm) và `@M` (ô khoá 8 byte) là static i64 khởi tạo 0.
 const HDR: &str = "glir 1
@@ -11,6 +11,10 @@ declare @gritrt_spawn(ptr, ptr) -> void
 declare @gritrt_mutex_lock(ptr) -> void
 declare @gritrt_mutex_unlock(ptr) -> void
 declare @gritrt_exit(i32) -> void
+declare @gritrt_heap_alloc(i64, i64) -> ptr
+declare @gritrt_heap_free(ptr, i64, i64) -> void
+declare @gritrt_arena_new() -> i32
+declare @gritrt_arena_alloc(i32, i64, i64) -> ptr
 static @C = i64 init @c.init
 static @M = i64 init @m.init
 fn @c.init() -> i64 {
@@ -589,4 +593,194 @@ entry:
 }
 ");
     assert_eq!(o, Outcome::OutOfFuel);
+}
+
+// ---------------------------------------------------------------- duyệt diff S10/S11 (Opus 2026-12-04): FB-S10a/b/c
+
+/// bước đệm 2: đọc con trỏ trong hộp, cộng `*p` vào `C`
+const DEREF2: &str = "fn @gt.tramp.2(%blk: ptr) -> void {
+entry:
+  %p = load ptr %blk
+  %v = load i64 %p
+  %o = atomicrmw add seq_cst i64 @C, %v
+  ret void
+}
+";
+
+#[test]
+fn worker_writing_the_entry_callers_reference_is_ub_fb_s10a() {
+    // FB-S10a: vùng `Arg::Ref` là NGĂN XẾP của người gọi hàm vào (luồng tạo) — worker ghi vào đó qua con trỏ trong hộp ⇒ đua ở exe ⇒ `Ub` như slot
+    let src = format!(
+        "{HDR}fn @gt.tramp.2(%blk: ptr) -> void {{
+entry:
+  %p = load ptr %blk
+  store i64 i64 9, %p
+  ret void
+}}
+fn @f(%p: ptr) -> i64 {{
+entry:
+  %box = call ptr @gritrt_alloc(i64 8)
+  store ptr %p, %box
+  call void @gritrt_spawn(fn @gt.tramp.2, %box)
+  ret i64 i64 0
+}}
+"
+    );
+    let m = gt_glir::parse(&src).expect("parse");
+    assert!(gt_glir::verify(&m).is_empty(), "{:?}", gt_glir::verify(&m));
+    let (o, _) = run_module_refs(&m, "f", &[Arg::Ref(vec![Some(0); 8])], 100_000);
+    match o {
+        Outcome::Ub(m) => assert!(m.contains("luồng tạo"), "{m}"),
+        other => panic!("cần Ub (worker chạm vùng người gọi), được {other:?}"),
+    }
+}
+
+#[test]
+fn ok_a_heap_block_moved_through_the_box_is_used_and_freed_by_the_worker() {
+    // chuyển quyền sở hữu hợp lệ (như `Owned<T>` trong A): worker đọc rồi trả khối; luồng tạo không chạm lại ⇒ C = 4
+    let o = run("fn @gt.tramp.3(%blk: ptr) -> void {
+entry:
+  %p = load ptr %blk
+  %v = load i64 %p
+  %o = atomicrmw add seq_cst i64 @C, %v
+  call void @gritrt_heap_free(%p, i64 8, i64 8)
+  ret void
+}
+fn @main() -> i64 {
+entry:
+  %h = call ptr @gritrt_heap_alloc(i64 8, i64 8)
+  store i64 i64 4, %h
+  %box = call ptr @gritrt_alloc(i64 8)
+  store ptr %h, %box
+  call void @gritrt_spawn(fn @gt.tramp.3, %box)
+  %v = atomicload seq_cst i64 @C
+  ret i64 %v
+}
+");
+    assert_eq!(o, Outcome::Value(Some(4)));
+}
+
+#[test]
+fn main_reading_a_heap_block_it_moved_into_the_box_is_ub_fb_s10b() {
+    // FB-S10b: khối heap đi qua hộp thuộc về worker; luồng tạo đọc lại ⇒ đua ở exe (không `join`) ⇒ `Ub`
+    ub_with(
+        &format!(
+            "{DEREF2}fn @main() -> i64 {{
+entry:
+  %h = call ptr @gritrt_heap_alloc(i64 8, i64 8)
+  store i64 i64 4, %h
+  %box = call ptr @gritrt_alloc(i64 8)
+  store ptr %h, %box
+  call void @gritrt_spawn(fn @gt.tramp.2, %box)
+  %v = load i64 %h
+  ret i64 %v
+}}
+"
+        ),
+        "chuyển cho worker",
+    );
+}
+
+#[test]
+fn main_freeing_a_heap_block_it_moved_into_the_box_is_ub_fb_s10b() {
+    ub_with(
+        &format!(
+            "{DEREF2}fn @main() -> i64 {{
+entry:
+  %h = call ptr @gritrt_heap_alloc(i64 8, i64 8)
+  store i64 i64 4, %h
+  %box = call ptr @gritrt_alloc(i64 8)
+  store ptr %h, %box
+  call void @gritrt_spawn(fn @gt.tramp.2, %box)
+  call void @gritrt_heap_free(%h, i64 8, i64 8)
+  ret i64 i64 0
+}}
+"
+        ),
+        "chuyển cho worker",
+    );
+}
+
+#[test]
+fn main_spawning_a_box_it_moved_into_another_box_is_ub_fb_s10b() {
+    // hộp b2 (chưa trao) đi qua hộp b1 ⇒ thuộc worker 1; luồng tạo trao b2 cho worker 2 ⇒ hai luồng cùng sở hữu ⇒ `Ub`
+    ub_with(
+        "fn @gt.tramp.4(%blk: ptr) -> void {
+entry:
+  ret void
+}
+fn @main() -> i64 {
+entry:
+  %b1 = call ptr @gritrt_alloc(i64 8)
+  %b2 = call ptr @gritrt_alloc(i64 8)
+  store ptr %b2, %b1
+  call void @gritrt_spawn(fn @gt.tramp.4, %b1)
+  call void @gritrt_spawn(fn @gt.tramp.4, %b2)
+  ret i64 i64 0
+}
+",
+        "chuyển cho worker",
+    );
+}
+
+#[test]
+fn worker_reading_an_arena_region_of_main_through_the_box_is_ub_fb_s10b() {
+    // vùng Arena của luồng tạo (tham chiếu `&'a T` không `Send`) không chuyển được qua hộp ⇒ worker chạm ⇒ `Ub`
+    ub_with(
+        &format!(
+            "{DEREF2}fn @main() -> i64 {{
+entry:
+  %a = call i32 @gritrt_arena_new()
+  %r = call ptr @gritrt_arena_alloc(%a, i64 8, i64 8)
+  store i64 i64 3, %r
+  %box = call ptr @gritrt_alloc(i64 8)
+  store ptr %r, %box
+  call void @gritrt_spawn(fn @gt.tramp.2, %box)
+  ret i64 i64 0
+}}
+"
+        ),
+        "luồng tạo",
+    );
+}
+
+#[test]
+fn worker_unlocking_a_cell_main_holds_is_ub_fb_s10c() {
+    // FB-S10c: mở khoá ô do luồng KHÁC giữ phá loại trừ tương hỗ ở exe (runtime không kiểm chủ) ⇒ `Ub`, không được chạy tiếp
+    ub_with(
+        "fn @gt.tramp.0(%blk: ptr) -> void {
+entry:
+  call void @gritrt_mutex_unlock(@M)
+  ret void
+}
+fn @main() -> i64 {
+entry:
+  call void @gritrt_mutex_lock(@M)
+  %box = call ptr @gritrt_alloc(i64 0)
+  call void @gritrt_spawn(fn @gt.tramp.0, %box)
+  call void @gritrt_mutex_unlock(@M)
+  ret i64 i64 0
+}
+",
+        "không do luồng này giữ",
+    );
+}
+
+#[test]
+fn worker_ending_while_holding_a_lock_is_ub_fb_s10c() {
+    ub_with(
+        "fn @gt.tramp.0(%blk: ptr) -> void {
+entry:
+  call void @gritrt_mutex_lock(@M)
+  ret void
+}
+fn @main() -> i64 {
+entry:
+  %box = call ptr @gritrt_alloc(i64 0)
+  call void @gritrt_spawn(fn @gt.tramp.0, %box)
+  ret i64 i64 0
+}
+",
+        "còn giữ khoá",
+    );
 }
