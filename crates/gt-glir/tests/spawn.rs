@@ -1109,3 +1109,25 @@ entry:
     // 'p' = 112: worker cộng 112 vào C, luồng tạo đọc lại 112 ⇒ 224
     assert_eq!(o, Outcome::Value(Some(224)));
 }
+
+// ---------------------------------------------------------------- duyệt S13/S14 (ADR-P2-13 §12): giết mutant `interp.rs` `exec` `min → max`
+
+#[test]
+fn a_callee_returning_a_heap_block_it_allocated_keeps_the_block_alive() {
+    // khung con cấp khối heap rồi trả con trỏ: khi khung kết thúc chỉ SLOT của nó bị giải phóng, khối heap phải sống (đột biến `.min(mem.len())` → `.max`
+    // đánh dấu đã giải phóng mọi vùng do hàm con cấp ⇒ `Ub` giả). Không cần `spawn`: lỗ của bộ test lô `3fb4ef8dcd70`.
+    let o = run("fn @mk() -> ptr {
+entry:
+  %h = call ptr @gritrt_heap_alloc(i64 8, i64 8)
+  store i64 i64 7, %h
+  ret ptr %h
+}
+fn @main() -> i64 {
+entry:
+  %p = call ptr @mk()
+  %v = load i64 %p
+  ret i64 %v
+}
+");
+    assert_eq!(o, Outcome::Value(Some(7)));
+}
