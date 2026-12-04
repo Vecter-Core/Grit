@@ -574,7 +574,10 @@ entry:
         run(&body("  %v = load i64 null\n  ret void")),
         Outcome::Ub(_)
     ));
-    assert_eq!(run(&body("  br entry")), Outcome::OutOfFuel);
+    assert_eq!(
+        run(&body("  br spin\nspin:\n  br spin")),
+        Outcome::OutOfFuel
+    );
 }
 
 #[test]

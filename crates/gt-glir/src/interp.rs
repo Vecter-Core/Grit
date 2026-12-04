@@ -100,6 +100,8 @@ struct St<'a> {
     ro: &'a RefCell<BTreeSet<usize>>,
     /// vùng slot của các khung đã trả về (FB-G2-04): mọi truy cập/tính địa chỉ qua chúng là `Ub` (con trỏ treo vào ngăn xếp)
     freed: &'a RefCell<BTreeSet<usize>>,
+    /// tập con của `freed` chỉ để chọn THÔNG BÁO: slot của khung luồng tạo đang bị cấm trong lúc worker `gritrt_spawn` chạy (ADR-P2-13 D5)
+    suspended: &'a RefCell<BTreeSet<usize>>,
     /// căn lề (byte) BẢO ĐẢM của đầu mỗi vùng (xem `Glob::aligns`)
     aligns: &'a RefCell<BTreeMap<usize, u64>>,
 }
@@ -116,9 +118,9 @@ impl St<'_> {
             Opd::Global(g) => Ok(Val::Ptr(*self.gl.get(g).ok_or("global lạ")?, 0)),
             Opd::Null => Ok(Val::Ptr(NULL_REGION, 0)),
             Opd::F64(b) => Ok(Val::F(*b)),
-            // CHƯA có mô hình (ADR-P2-13 S10): khi chưa có, đánh giá `fn @…` là lỗi (⇒ `Ub` ở chỗ gọi) — không bao giờ chạy im lặng
+            // `fn @…` CHỈ đánh giá được làm đối số 0 của `gritrt_spawn`, và chỗ đó do `spawn_call` xử lý TRƯỚC khi tới đây (ADR-P2-13 §4.1(g)); mọi chỗ khác ⇒ `Ub`
             Opd::Func(f) => Err(format!(
-                "`fn @{f}`: thông dịch chưa mô hình hoá `gritrt_spawn` (S10)"
+                "`fn @{f}` chỉ hợp lệ làm đối số 0 của `gritrt_spawn`"
             )),
             Opd::Int(t, n) => Ok(Val::Int(
                 (*n as u128) & mask(t.bits().ok_or("hằng không nguyên")?),
@@ -146,6 +148,11 @@ impl St<'_> {
     fn live(&self, a: usize) -> Result<(), String> {
         if a >= self.mem.len() {
             return Err("truy cập qua con trỏ null".into());
+        }
+        if self.suspended.borrow().contains(&a) {
+            return Err(
+                "worker chạm ngăn xếp luồng tạo (slot của khung đang sống tại điểm spawn)".into(),
+            );
         }
         if self.freed.borrow().contains(&a) {
             return Err("dùng vùng đã giải phóng (slot của khung đã trả về hoặc Arena đã reset: con trỏ treo)".into());
@@ -624,6 +631,11 @@ fn run_module_full(
         ro: RefCell::new(BTreeSet::new()),
         io,
         iost: RefCell::new(IoState::default()),
+        boxes: RefCell::new(BTreeMap::new()),
+        frames: RefCell::new(Vec::new()),
+        suspended: RefCell::new(BTreeSet::new()),
+        level: std::cell::Cell::new(0),
+        holders: RefCell::new(BTreeMap::new()),
     };
     // khởi tạo static MỘT lần, theo thứ tự, TRƯỚC hàm được gọi (như `gt_entry` gọi hàm khởi tạo trước `main`); thất bại ⇒ kết quả của lần chạy
     let mut out = match init_statics(m, &mut fuel, &mut mem, &glob) {
@@ -736,6 +748,16 @@ struct Glob<'m> {
     /// bộ cố định I/O của lần chạy (`None` ⇒ mọi lời gọi I/O là `Unmodeled`)
     io: Option<&'m IoFixture>,
     iost: RefCell<IoState>,
+    /// mô hình `gritrt_alloc` (ADR-P2-13 §4.1): vùng của hộp → ĐÃ TRAO cho `gritrt_spawn` chưa
+    boxes: RefCell<BTreeMap<usize, bool>>,
+    /// vùng slot `[đầu, cuối)` của các khung đang sống (ngăn xếp lời gọi), dùng để cấm worker chạm ngăn xếp của luồng tạo
+    frames: RefCell<Vec<(usize, usize)>>,
+    /// vùng slot của luồng tạo đang bị cấm (tập con của `freed`, xem `St::suspended`)
+    suspended: RefCell<BTreeSet<usize>>,
+    /// mức spawn hiện tại (0 = `main`, +1 mỗi `gritrt_spawn` đang chạy háo hức)
+    level: std::cell::Cell<u32>,
+    /// ô khoá `(vùng, offset)` đang giữ → mức spawn của người giữ
+    holders: RefCell<BTreeMap<(usize, u64), u32>>,
 }
 
 impl Glob<'_> {
@@ -759,6 +781,9 @@ pub fn runtime_model_sig(name: &str) -> Option<(Vec<Ty>, Ty)> {
         "gritrt_secret_wipe" => (vec![Ty::Ptr, Ty::I64], Ty::Void),
         "gritrt_mutex_lock" | "gritrt_mutex_unlock" => (vec![Ty::Ptr], Ty::Void),
         "gritrt_exit" => (vec![Ty::I32], Ty::Void),
+        // ADR-P2-13 §4.1 (D4/D5): hộp riêng + spawn háo hức (`gritrt_spawn` được `spawn_call` xử lý vì cần nhiên liệu/độ sâu)
+        "gritrt_alloc" => (vec![Ty::I64], Ty::Ptr),
+        "gritrt_spawn" => (vec![Ty::Ptr, Ty::Ptr], Ty::Void),
         // ADR-P2-13 §3.1 đợt W1 (ra + đối số dòng lệnh)
         "gritrt_write_str" | "gritrt_ewrite_str" => (vec![Ty::Ptr, Ty::I64], Ty::Void),
         "gritrt_write_u64" | "gritrt_ewrite_u64" => (vec![Ty::I64], Ty::Void),
@@ -1106,10 +1131,29 @@ fn runtime_call(
             else {
                 return Err(ub("ô khoá ngoài vùng"));
             };
+            let level = glob.level.get();
             match decode_int(cell, 64) {
                 Ok(v) if v == want => {
                     cell.copy_from_slice(&int_bytes(set, 8));
+                    if set == 1 {
+                        glob.holders.borrow_mut().insert((*a, *off), level);
+                    } else {
+                        glob.holders.borrow_mut().remove(&(*a, *off));
+                    }
                     return Ok(None);
+                }
+                // ô do luồng tạo (mức thấp hơn) giữ: ở exe worker CHỜ luồng tạo; lịch háo hức không mô hình được — hợp lệ nhưng ngoài mô hình (ADR-P2-13 D5)
+                Ok(_)
+                    if name == "gritrt_mutex_lock"
+                        && glob
+                            .holders
+                            .borrow()
+                            .get(&(*a, *off))
+                            .is_some_and(|h| *h < level) =>
+                {
+                    return Err(Outcome::Unmodeled(format!(
+                        "@{name}: khoá do luồng tạo giữ — lịch háo hức không mô hình được"
+                    )));
                 }
                 Ok(_) => return Err(ub("khoá đang giữ (khoá chết) hoặc mở khoá chưa giữ")),
                 Err(e) => return Err(ub(&e)),
@@ -1176,12 +1220,102 @@ fn runtime_call(
             glob.aligns.borrow_mut().insert(mem.len() - 1, align as u64);
             Ok(Some(Val::Ptr(mem.len() - 1, 0)))
         }
+        // `gritrt_alloc(n)` (ADR-P2-13 §4.1): vùng MỚI `n` byte CHƯA GHI, căn lề 16 (như runtime), ghi vào `boxes` (chưa trao)
+        "gritrt_alloc" => {
+            if ints[0] > u128::from(MAX_SLOT_BYTES) {
+                return Err(Outcome::OutOfFuel);
+            }
+            mem.push(vec![Byte::Uninit; ints[0] as usize]);
+            let r = mem.len() - 1;
+            glob.aligns.borrow_mut().insert(r, 16);
+            glob.boxes.borrow_mut().insert(r, false);
+            Ok(Some(Val::Ptr(r, 0)))
+        }
         "gritrt_arena_reset" => {
             let k = handle(ints[0])?;
             glob.freed.borrow_mut().extend(arenas[k].drain(..));
             Ok(None)
         }
         _ => Err(ub("không có mô hình runtime")),
+    }
+}
+
+/// `call void @gritrt_spawn(fn @t, p)` (ADR-P2-13 §4.1 "Ngữ nghĩa tham chiếu" + D5): chạy `@t(p)` NGAY tới hết ở mức spawn +1 (MỘT thứ tự xen kẽ hợp lệ; không chứng minh gì
+/// về đa luồng). `p` phải là `(hộp, 0)` của một hộp `gritrt_alloc` CHƯA trao; trong lúc worker chạy, slot của MỌI khung đang sống (luồng tạo và tổ tiên) bị cấm;
+/// worker xong ⇒ hộp thành đã giải phóng. Kết quả không phải `Value(None)` của worker là kết quả của cả lần chạy.
+fn spawn_call(
+    st: &mut St<'_>,
+    cargs: &[Opd],
+    fuel: &mut u64,
+    depth: u32,
+    glob: &Glob<'_>,
+) -> Result<(), Outcome> {
+    let ub = |m: &str| Outcome::Ub(format!("@gritrt_spawn: {m}"));
+    let (Some(want), Some(have)) = (
+        runtime_model_sig("gritrt_spawn"),
+        glob.decls.get("gritrt_spawn"),
+    ) else {
+        return Err(ub("gọi hàm ngoài module không có mô hình runtime"));
+    };
+    if want != *have {
+        return Err(ub("`declare` sai chữ ký so với runtime"));
+    }
+    let [Opd::Func(target), arg] = cargs else {
+        return Err(ub(
+            "đối số 0 phải là hằng `fn @bước_đệm` (và có đúng 2 đối số)",
+        ));
+    };
+    let Some(g) = glob.funcs.get(target.as_str()).copied() else {
+        return Err(ub("bước đệm không có trong module"));
+    };
+    let Val::Ptr(a, off) = st.opd(arg).map_err(|e| ub(&e))? else {
+        return Err(ub("đối số 1 phải là con trỏ"));
+    };
+    match glob.boxes.borrow_mut().get_mut(&a) {
+        Some(handed) if off == 0 && !*handed => *handed = true,
+        _ => {
+            return Err(ub(
+                "đối số spawn không phải hộp riêng (đầu một hộp `gritrt_alloc` chưa trao)",
+            ));
+        }
+    }
+    // cấm slot của mọi khung đang sống: đánh dấu như vùng đã giải phóng (mọi đường truy cập đã kiểm `freed`) + `suspended` để thông báo đúng
+    let mut taken = Vec::new();
+    {
+        let mut freed = glob.freed.borrow_mut();
+        let mut sus = glob.suspended.borrow_mut();
+        for &(s, e) in glob.frames.borrow().iter() {
+            for r in s..e.min(st.mem.len()) {
+                if freed.insert(r) {
+                    sus.insert(r);
+                    taken.push(r);
+                }
+            }
+        }
+    }
+    let level = glob.level.get();
+    glob.level.set(level + 1);
+    let out = exec(g, &[Val::Ptr(a, 0)], fuel, depth + 1, st.mem, glob);
+    glob.level.set(level);
+    {
+        let mut freed = glob.freed.borrow_mut();
+        let mut sus = glob.suspended.borrow_mut();
+        for r in taken {
+            freed.remove(&r);
+            sus.remove(&r);
+        }
+        freed.insert(a);
+    }
+    match out {
+        Outcome::Value(None) => Ok(()),
+        o @ (Outcome::Abort(_)
+        | Outcome::Exit(_)
+        | Outcome::Ub(_)
+        | Outcome::OutOfFuel
+        | Outcome::Unmodeled(_)) => Err(o),
+        other => Err(ub(&format!(
+            "bước đệm trả giá trị ({other:?}) thay vì void"
+        ))),
     }
 }
 
@@ -1195,7 +1329,9 @@ fn exec(
     glob: &Glob<'_>,
 ) -> Outcome {
     let base = mem.len();
+    glob.frames.borrow_mut().push((base, base + f.slots.len()));
     let out = exec_frame(f, args, fuel, depth, mem, glob);
+    glob.frames.borrow_mut().pop();
     // `exec_frame` cấp slot của khung NGAY SAU `base` (trước mọi lời gọi con)
     let end = (base + f.slots.len()).min(mem.len());
     glob.freed.borrow_mut().extend(base..end);
@@ -1219,6 +1355,7 @@ fn exec_frame(
         nro: glob.nro,
         ro: &glob.ro,
         freed: &glob.freed,
+        suspended: &glob.suspended,
         aligns: &glob.aligns,
     };
     if args.len() != f.params.len() {
@@ -1287,6 +1424,12 @@ fn exec_frame(
             {
                 if depth >= 128 {
                     return Outcome::OutOfFuel;
+                }
+                if callee == "gritrt_spawn" && !glob.funcs.contains_key("gritrt_spawn") {
+                    if let Err(o) = spawn_call(&mut st, cargs, fuel, depth, glob) {
+                        return o;
+                    }
+                    continue;
                 }
                 let mut vals = Vec::new();
                 for a in cargs {
