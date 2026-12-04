@@ -1,0 +1,21 @@
+// expect: fail G0113
+// note: duyệt diff S9 (Opus 2026-12-04, FB-S9a): `@gritrt_spawn` là `fn` CÓ THÂN của module (không phải `declare` runtime theo bảng đóng)
+// ⇒ `fn @gt.tramp.0` chảy vào thân người dùng thành giá trị `ptr` thường (lưu được, so được, đọc qua được) — đúng điều §4.1(g) cấm
+glir 1
+declare @gritrt_alloc(i64) -> ptr
+fn @gritrt_spawn(%f: ptr, %p: ptr) -> void {
+slot $leak: ptr
+entry:
+  store ptr %f, $leak
+  ret void
+}
+fn @gt.tramp.0(%blk: ptr) -> void {
+entry:
+  ret void
+}
+fn @main() -> void {
+entry:
+  %box = call ptr @gritrt_alloc(i64 4)
+  call void @gritrt_spawn(fn @gt.tramp.0, %box)
+  ret void
+}
