@@ -1,0 +1,20 @@
+// expect: fail G0113
+// note: duyệt diff S9 (Opus 2026-12-04): `fn @f` làm toán hạng `phi` (§4.1(g) cấm)
+glir 1
+declare @gritrt_alloc(i64) -> ptr
+declare @gritrt_spawn(ptr, ptr) -> void
+fn @gt.tramp.0(%blk: ptr) -> void {
+entry:
+  ret void
+}
+fn @main(%c: i1) -> void {
+entry:
+  condbr %c, a, b
+a:
+  br join
+b:
+  br join
+join:
+  %p = phi ptr [fn @gt.tramp.0, a], [null, b]
+  ret void
+}

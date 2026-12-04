@@ -1,0 +1,15 @@
+// expect: fail G0113
+// note: duyệt diff S9 (Opus 2026-12-04): `fn @f` làm điều kiện `condbr` (nhánh kiểm terminator riêng; kiểu sai còn G0306)
+glir 1
+declare @gritrt_alloc(i64) -> ptr
+declare @gritrt_spawn(ptr, ptr) -> void
+fn @gt.tramp.0(%blk: ptr) -> void {
+entry:
+  ret void
+}
+fn @main() -> void {
+entry:
+  condbr fn @gt.tramp.0, a, a
+a:
+  ret void
+}
