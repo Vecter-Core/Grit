@@ -1,0 +1,33 @@
+// expect: pass
+// note: ADR-P2-13 §13.1 S15: `Option::is_some/unwrap` hạ TRỰC TIẾP qua GLIR (kiểm lại thẻ như codegen); payload u64, tuple, &str, `()`, struct, Option lồng; mọi ca so được 4 đường
+▢ P { a: u64, b: u8 }
+ƒ pick(o: Option<P>) → u64 ! ∅ { ⎇ o.is_some() { o.unwrap().a } ⇝ { 77 } }
+ƒ len_or(o: Option<&str>) → usize ! ∅ { ⎇ o.is_some() { o.unwrap().len() } ⇝ { 9999 } }
+ƒ inner(o: Option<Option<u32>>) → u32 ! ∅ {
+  ⎇ o.is_some() {
+    i ≔ o.unwrap();
+    ⎇ i.is_some() { i.unwrap() } ⇝ { 500 }
+  } ⇝ { 600 }
+}
+ƒ main() → u64 ! ∅ {
+  μbad ≔ 0u64;
+  a ≔ Some(3u64);
+  b ≔ Some((7u8, 1099511627776u64));
+  c ≔ Some("héllo");
+  d ≔ Some(());
+  n64 ≔ none64();
+  ⎇ ¬a.is_some() { bad ← bad + 1; }
+  ⎇ n64.is_some() { bad ← bad + 2; }
+  ⎇ a.is_some() { ⎇ a.unwrap() ≠ 3 { bad ← bad + 4; } }
+  ⎇ b.is_some() { t ≔ b.unwrap(); ⎇ t.0 ≠ 7 ∨ t.1 ≠ 1099511627776u64 { bad ← bad + 8; } }
+  ⎇ len_or(c) ≠ 6 { bad ← bad + 16; }
+  ⎇ len_or(None) ≠ 9999 { bad ← bad + 32; }
+  ⎇ ¬d.is_some() { bad ← bad + 64; } ⇝ { d.unwrap(); }
+  ⎇ pick(Some(P { a: 41, b: 2 })) ≠ 41 { bad ← bad + 128; }
+  ⎇ pick(None) ≠ 77 { bad ← bad + 256; }
+  ⎇ inner(Some(Some(5))) ≠ 5 { bad ← bad + 512; }
+  ⎇ inner(Some(None)) ≠ 500 { bad ← bad + 1024; }
+  ⎇ inner(None) ≠ 600 { bad ← bad + 2048; }
+  bad
+}
+ƒ none64() → Option<u64> ! ∅ { None }
