@@ -1,7 +1,8 @@
 // expect: fail G0113
-// note: S14: không có `declare @gritrt_spawn` nào — `fn @t` ở đối số 0 không tới được runtime
+// note: S14: không có `declare @gritrt_spawn` nào (chỉ một `declare` khác CÙNG chữ ký `(ptr, ptr) -> void` — đột biến bỏ kiểm tên phải bị giết) — `fn @t` ở đối số 0 không tới được runtime
 glir 1
 declare @gritrt_alloc(i64) -> ptr
+declare @other(ptr, ptr) -> void
 fn @gt.tramp.0(%blk: ptr) -> void {
 entry:
   ret void

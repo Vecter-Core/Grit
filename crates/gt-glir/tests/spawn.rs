@@ -1109,3 +1109,133 @@ entry:
     // 'p' = 112: worker cộng 112 vào C, luồng tạo đọc lại 112 ⇒ 224
     assert_eq!(o, Outcome::Value(Some(224)));
 }
+
+// ---------------------------------------------------------------- duyệt S13/S14 (ADR-P2-13 §12): giết mutant `interp.rs` `exec` `min → max`
+
+#[test]
+fn a_callee_returning_a_heap_block_it_allocated_keeps_the_block_alive() {
+    // khung con cấp khối heap rồi trả con trỏ: khi khung kết thúc chỉ SLOT của nó bị giải phóng, khối heap phải sống (đột biến `.min(mem.len())` → `.max`
+    // đánh dấu đã giải phóng mọi vùng do hàm con cấp ⇒ `Ub` giả). Không cần `spawn`: lỗ của bộ test lô `3fb4ef8dcd70`.
+    let o = run("fn @mk() -> ptr {
+entry:
+  %h = call ptr @gritrt_heap_alloc(i64 8, i64 8)
+  store i64 i64 7, %h
+  ret ptr %h
+}
+fn @main() -> i64 {
+entry:
+  %p = call ptr @mk()
+  %v = load i64 %p
+  ret i64 %v
+}
+");
+    assert_eq!(o, Outcome::Value(Some(7)));
+}
+
+// ---------------------------------------------------------------- FB-S14a (duyệt ADR-P2-13 §12 mục (4)): vùng NGĂN XẾP/hộp lưu vào static không thành CHIA SẺ
+
+#[test]
+fn worker_writing_a_stack_slot_of_main_published_in_a_static_is_ub_fb_s14a() {
+    // (a) slot `$s` của `main` (khung đang sống) lưu vào `@P`; worker ghi qua `@P`. Slot thuộc NGĂN XẾP (D5′ §11 điểm 2) ⇒ cấm khi worker chạy dù có con trỏ
+    // từ static: exe — worker ghi ngăn xếp `main` song song ⇒ đua.
+    ub_with(
+        "fn @gt.tramp.0(%blk: ptr) -> void {
+entry:
+  %p = load ptr @P
+  store i64 i64 9, %p
+  ret void
+}
+fn @main() -> i64 {
+slot $s: {i64}
+entry:
+  store i64 i64 5, $s
+  store ptr $s, @P
+  %box = call ptr @gritrt_alloc(i64 8)
+  store i64 i64 1, %box
+  call void @gritrt_spawn(fn @gt.tramp.0, %box)
+  %v = load i64 $s
+  ret i64 %v
+}
+",
+        "ngăn xếp luồng tạo",
+    );
+}
+
+#[test]
+fn worker_reading_an_arena_region_of_main_published_in_a_static_is_ub_fb_s14a() {
+    // (c) vùng Arena của `main` lưu vào `@P` (tham chiếu `&'a T` không `Send`): worker đọc qua `@P` ⇒ cấm
+    ub_with(
+        "fn @gt.tramp.0(%blk: ptr) -> void {
+entry:
+  %p = load ptr @P
+  %v = load i64 %p
+  ret void
+}
+fn @main() -> i64 {
+entry:
+  %a = call i32 @gritrt_arena_new()
+  %r = call ptr @gritrt_arena_alloc(%a, i64 8, i64 8)
+  store i64 i64 3, %r
+  store ptr %r, @P
+  %box = call ptr @gritrt_alloc(i64 8)
+  store i64 i64 1, %box
+  call void @gritrt_spawn(fn @gt.tramp.0, %box)
+  ret i64 i64 0
+}
+",
+        "ngăn xếp luồng tạo",
+    );
+}
+
+#[test]
+fn main_writing_the_box_after_spawn_when_the_box_is_also_published_in_a_static_is_ub_fb_s14a() {
+    // (b) hộp cũng nằm trong `@P`: vẫn là hộp ĐÃ CHUYỂN cho worker ⇒ luồng tạo ghi lại sau spawn ⇒ `Ub` (exe: đua với worker đọc hộp)
+    ub_with(
+        "fn @gt.tramp.0(%blk: ptr) -> void {
+entry:
+  %v = load i64 %blk
+  ret void
+}
+fn @main() -> i64 {
+entry:
+  %box = call ptr @gritrt_alloc(i64 8)
+  store ptr %box, @P
+  store i64 i64 1, %box
+  call void @gritrt_spawn(fn @gt.tramp.0, %box)
+  store i64 i64 2, %box
+  %v = load i64 %box
+  ret i64 %v
+}
+",
+        "chuyển cho worker",
+    );
+}
+
+#[test]
+fn main_using_a_heap_block_it_moved_when_a_stack_slot_in_a_static_also_points_to_it_is_ub_fb_s14a()
+{
+    // `@P → $s → h` và hộp → `h`: `h` đi qua hộp sang worker; con trỏ từ slot ngăn xếp (không phải CHIA SẺ) không giữ `h` lại cho luồng tạo ⇒ sau spawn dùng `h` là `Ub`
+    // (giết đột biến tay: `shared_after` tính không có vùng ngăn xếp)
+    ub_with(
+        "fn @gt.tramp.0(%blk: ptr) -> void {
+entry:
+  ret void
+}
+fn @main() -> i64 {
+slot $s: ptr
+entry:
+  %h = call ptr @gritrt_heap_alloc(i64 8, i64 8)
+  store i64 i64 4, %h
+  store ptr %h, $s
+  store ptr $s, @P
+  %box = call ptr @gritrt_alloc(i64 8)
+  store ptr %h, %box
+  call void @gritrt_spawn(fn @gt.tramp.0, %box)
+  %q = load ptr $s
+  %v = load i64 %q
+  ret i64 %v
+}
+",
+        "chuyển cho worker",
+    );
+}
