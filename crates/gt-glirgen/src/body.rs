@@ -79,6 +79,20 @@ fn subst_inst(ty: &Ty, params: &[gt_types::ParamId], args: &[Ty]) -> Ty {
     })
 }
 
+/// Bước đệm (ADR-P2-13 §4.2) mà một thân cần cho MỘT instance worker `callee` (tên GLIR): chỗ `spawn` dùng toán hạng `fn @gt.tramp.of.<callee>` tạm,
+/// đổi thành `gt.tramp.<k>` (k dày từ 0 theo thứ tự gặp đầu tiên) SAU điểm cố định của `lower_module` — khi đã biết thân nào còn sống.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Tramp {
+    callee: String,
+    /// kiểu GLIR của A (`None` = đơn vị: hộp cỡ 0, không nạp)
+    a: Option<G>,
+    /// `secret_used ∧ A chứa Secret` (vị từ FB-C41 của `trampoline` codegen)
+    wipe: bool,
+}
+
+/// tên tạm của bước đệm trước khi đánh số (KHÔNG khớp `gt_glir::is_tramp_name`)
+const TRAMP_PENDING: &str = "gt.tramp.of.";
+
 struct Lw<'a> {
     cx: &'a Ctx<'a>,
     db: &'a TypeDb,
@@ -104,6 +118,8 @@ struct Lw<'a> {
     alias: BTreeMap<usize, gt_ast::NodeId>,
     /// static (nút) mà thân này nhắc tới (mọi chỗ: đọc, ghi, lấy địa chỉ)
     static_uses: Vec<gt_ast::NodeId>,
+    /// bước đệm `spawn` mà thân này cần (mỗi instance worker một lần)
+    tramps: Vec<Tramp>,
 }
 
 fn is_int_or_bool(t: &Ty) -> bool {
@@ -275,6 +291,9 @@ pub fn runtime_decl(name: &str) -> Option<gt_glir::Decl> {
         "gritrt_file_ptr" => (vec![G::I32], G::Ptr),
         // §3.1 đợt W3 (ghi tệp): chữ ký ĐÚNG như `Intr::FsWrite` của codegen
         "gritrt_fs_write" => (vec![G::Ptr, G::I64, G::Ptr, G::I64], G::I32),
+        // §4.2 `spawn`: hộp cấp bằng `gritrt_alloc(cỡ A)`, trao bằng `gritrt_spawn(fn @bước-đệm, hộp)` — chữ ký ĐÚNG như `Intr::Spawn` của codegen
+        "gritrt_alloc" => (vec![G::I64], G::Ptr),
+        "gritrt_spawn" => (vec![G::Ptr, G::Ptr], G::Void),
         _ => return None,
     };
     Some(gt_glir::Decl {
@@ -915,6 +934,7 @@ impl Lw<'_> {
         dest: &Place,
     ) -> R<bool> {
         match key {
+            "$prelude::spawn" => self.spawn_op(generics, args)?,
             "$prelude::Arena::new" | "$prelude::Cap<Alloc>::arena" => {
                 // `Cap<Alloc>::arena(&self)` = `Arena::new()` (codegen `Intr::ArenaNew`): người nhận chỉ được tính (bằng chứng quyền), không dùng
                 let want = usize::from(key != "$prelude::Arena::new");
@@ -1672,6 +1692,77 @@ impl Lw<'_> {
             }
             _ => un(format!("Atomic::{m}: thao tác/đối số lạ")),
         }
+    }
+
+    /// `$prelude::spawn(f, a)` (ADR-P2-13 §4.2): `f` PHẢI là hằng hàm (`Const::FnItem`; `f` động ⇒ không hạ) với instance `I` có chữ ký `(A) → ()` trong tập con.
+    /// Hạ: `%box = gritrt_alloc(cỡ A)` (A đơn vị ⇒ cỡ 0); `store A a, %box` (bỏ nếu đơn vị); `gritrt_spawn(fn @bước-đệm(I), %box)`; đích `()` không ghi.
+    /// Bước đệm do `lower_module` phát (một mỗi instance); GLIR không có gọi gián tiếp nên địa chỉ hàm chỉ là đối số 0 của `gritrt_spawn` (G0113/G0114).
+    fn spawn_op(&mut self, generics: &[Ty], args: &[Operand]) -> R<()> {
+        let [
+            Operand::Const(Const::FnItem {
+                node, generics: fg, ..
+            }),
+            a,
+        ] = args
+        else {
+            return un("spawn: f không phải hằng hàm");
+        };
+        let [ta] = generics else {
+            return un("spawn: sai số đối số kiểu");
+        };
+        let inst = Instance {
+            node: *node,
+            args: fg.iter().map(|g| self.sub(g)).collect(),
+        };
+        let Some((name, rty)) = self.cx.sig(&inst) else {
+            return un("spawn: hàm ngoài tập con");
+        };
+        // chữ ký của worker phải đúng `(A) → ()`: một tham số kiểu A (sau khi thế), không trả giá trị
+        let Some(wb) = self.cx.bodies.get(node) else {
+            return un("spawn: không có thân của worker");
+        };
+        let ps = self.db.fn_params(wb.sig_node);
+        let wsub = |t: &Ty| subst_inst(t, &ps, &inst.args);
+        if wb.arg_count != 1 || wsub(&wb.locals[1].ty) != *ta || !is_unit(&rty) {
+            return un("spawn: worker không có chữ ký (A) → ()");
+        }
+        let (v, tv) = self.operand(a)?;
+        if tv != *ta {
+            return un("spawn: kiểu đối số khác A");
+        }
+        let unit = is_unit(ta);
+        let ga = if unit { None } else { Some(gty(self.db, ta)?) };
+        let size = ga.as_ref().map_or(0, |g| gt_glir::layout::layout(g).size);
+        let bx = self.t();
+        self.push(Inst::Call {
+            d: Some(bx.clone()),
+            ret: G::Ptr,
+            callee: "gritrt_alloc".into(),
+            args: vec![Opd::Int(G::I64, i128::from(size))],
+        });
+        if let Some(g) = &ga {
+            self.push(Inst::Store {
+                ty: g.clone(),
+                val: v,
+                ptr: Opd::Val(bx.clone()),
+            });
+        }
+        self.push(Inst::Call {
+            d: None,
+            ret: G::Void,
+            callee: "gritrt_spawn".into(),
+            args: vec![Opd::Func(format!("{TRAMP_PENDING}{name}")), Opd::Val(bx)],
+        });
+        self.calls.push(inst);
+        let t = Tramp {
+            callee: name,
+            a: ga,
+            wipe: self.db.secret_used && self.db.contains_secret(ta),
+        };
+        if !self.tramps.contains(&t) {
+            self.tramps.push(t);
+        }
+        Ok(())
     }
 
     /// `Mutex<T, L>::*` như `Intr::Mutex*` của codegen: `new(v)` ⇒ `{v, khoá = 0}`; `with(&m, f, a)` ⇒ `gritrt_mutex_lock(&khoá)`, gọi `f(&!m.v, a)`,
@@ -3678,7 +3769,10 @@ pub fn lower_body(db: &TypeDb, body: &Body) -> R<Func> {
         node: body.node,
         args: Vec::new(),
     };
-    let (f, globals, _, _) = lower_inst(&cx, body, &inst)?;
+    let (f, globals, _, _, tramps) = lower_inst(&cx, body, &inst)?;
+    if !tramps.is_empty() {
+        return un("thân dùng spawn: cần lower_module (bước đệm)");
+    }
     if !globals.is_empty() {
         return un("thân dùng chuỗi hằng: cần lower_module");
     }
@@ -3723,8 +3817,10 @@ pub fn inst_name(key: &str, args: &[Ty], defs: &[gt_resolve::Def]) -> String {
 /// Kết quả hạ cả tập thân.
 pub struct Lowered {
     pub module: gt_glir::Module,
-    /// tên hàm GLIR → instance, cho MỌI hàm trong `module`
+    /// tên hàm GLIR → instance, cho MỌI hàm INSTANCE trong `module` (KHÔNG gồm bước đệm `gt.tramp.<k>` — hàm hỗ trợ, không phải instance; xem `tramps`)
     pub funcs: BTreeMap<String, Instance>,
+    /// bước đệm `spawn` (ADR-P2-13 §4.2): tên `gt.tramp.<k>` → instance worker mà nó gọi
+    pub tramps: BTreeMap<String, Instance>,
     /// instance không hạ được: (khoá thân, instance, lý do)
     pub bad: Vec<(String, Instance, Unsupported)>,
     /// khoá các thân `Fn` generic không có instance nào (không hạ)
@@ -3732,6 +3828,17 @@ pub struct Lowered {
     /// NGUYÊN NHÂN GỐC của từng instance trong `bad` (ADR-P2-02 (i′) vế 4, ROADMAP 0d #8): đi theo cạnh "callee không hạ được" tới
     /// instance bị loại TRỰC TIẾP (lý do riêng) rồi lấy lý do đó; chỉ để báo cáo/đo, không ảnh hưởng đầu ra hạ.
     pub root_cause: BTreeMap<Instance, String>,
+}
+
+/// worker mà một `call @gritrt_spawn(fn @gt.tramp.of.<worker>, …)` (tên tạm, trước khi đánh số) sẽ chạy
+fn pending_target(i: &Inst) -> Option<&str> {
+    match i {
+        Inst::Call { callee, args, .. } if callee == "gritrt_spawn" => match args.first() {
+            Some(Opd::Func(n)) => n.strip_prefix(TRAMP_PENDING),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// Hạ cả tập thân: hàm nào gọi (trực tiếp) hàm cùng tập con thì được hạ kèm lời gọi; hàm gọi tới hàm không hạ được bị loại (lặp tới điểm cố định).
@@ -3770,6 +3877,8 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
     let mut globals: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     // static mà từng hàm (theo tên GLIR) nhắc tới
     let mut fn_uses: BTreeMap<String, Vec<gt_ast::NodeId>> = BTreeMap::new();
+    // bước đệm `spawn` theo tên GLIR của worker (một instance worker ⇒ một bước đệm; đổi tên tạm → `gt.tramp.<k>` sau điểm cố định)
+    let mut tramp_specs: BTreeMap<String, Tramp> = BTreeMap::new();
     // FB-G2-04: tên GLIR trùng giữa hai instance khác nhau (va chạm băm 24 bit của `glir_name`) ⇒ loại CẢ HAI (fail-closed; lời gọi theo tên
     // sẽ trỏ nhầm thân), không ghi đè im lặng
     let mut clash: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
@@ -3819,7 +3928,7 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
             continue;
         }
         match lower_inst(&cx, b, &inst) {
-            Ok((f, gs, calls, uses)) => {
+            Ok((f, gs, calls, uses, tramps)) => {
                 queue.extend(calls.into_iter().filter(|c| !seen.contains(c)));
                 let conflict = gs
                     .iter()
@@ -3848,6 +3957,9 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                     globals.insert(g.name, g.bytes);
                 }
                 fn_uses.insert(f.name.clone(), uses);
+                for t in tramps {
+                    tramp_specs.entry(t.callee.clone()).or_insert(t);
+                }
                 ok.insert(f.name.clone(), (inst, f));
             }
             Err(u) => bad.push((b.key.clone(), inst, u)),
@@ -3875,6 +3987,7 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                 let missing = f.blocks.iter().flat_map(|b| &b.insts).any(|i| {
                     matches!(i, Inst::Call { callee, .. }
                             if !names.contains(callee) && runtime_decl(callee).is_none())
+                        || pending_target(i).is_some_and(|c| !names.contains(c))
                 });
                 if missing {
                     return Some((f.name.clone(), "callee không hạ được"));
@@ -3899,7 +4012,9 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                             {
                                 Some(callee.clone())
                             }
-                            _ => None,
+                            i => pending_target(i)
+                                .filter(|c| !names.contains(*c))
+                                .map(str::to_string),
                         })
                 {
                     blocked_by.insert(n.clone(), c);
@@ -3946,6 +4061,10 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                     if let Inst::Call { callee, .. } = i {
                         stack.push(callee.clone());
                     }
+                    // cạnh gọi ẩn của `gritrt_spawn(fn @bước-đệm, …)` ⇒ worker (như G0112 của verifier)
+                    if let Some(c) = pending_target(i) {
+                        stack.push(c.to_string());
+                    }
                 }
             }
             out
@@ -3989,10 +4108,92 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
         }
         unavail.extend(cyc);
     };
-    // `declare` cho MỌI hàm runtime mà các hàm còn lại gọi (theo tên, tất định)
+    // Bước đệm `spawn` (ADR-P2-13 §4.2): đánh số `gt.tramp.<k>` (k dày từ 0) theo thứ tự gặp đầu tiên — hàm theo tên GLIR, lệnh theo thứ tự — chỉ trong các
+    // hàm CÒN SỐNG sau điểm cố định (hàm bị loại không để lại bước đệm mồ côi). Một bước đệm mỗi instance worker.
+    let mut tramp_of: BTreeMap<String, String> = BTreeMap::new();
+    let mut tramp_order: Vec<String> = Vec::new();
+    for (_, f) in ok.values() {
+        for i in f.blocks.iter().flat_map(|b| &b.insts) {
+            if let Some(w) = pending_target(i)
+                && !tramp_of.contains_key(w)
+            {
+                tramp_of.insert(w.to_string(), format!("gt.tramp.{}", tramp_order.len()));
+                tramp_order.push(w.to_string());
+            }
+        }
+    }
+    for (_, f) in ok.values_mut() {
+        for i in f.blocks.iter_mut().flat_map(|b| &mut b.insts) {
+            let Inst::Call { callee, args, .. } = i else {
+                continue;
+            };
+            if callee != "gritrt_spawn" {
+                continue;
+            }
+            if let Some(Opd::Func(n)) = args.first_mut()
+                && let Some(k) = n.strip_prefix(TRAMP_PENDING).and_then(|w| tramp_of.get(w))
+            {
+                *n = k.clone();
+            }
+        }
+    }
+    // Thân bước đệm ĐÚNG hình §4.2 (test `glir_spawn.rs` kiểm từng lệnh): `load A` từ hộp (bỏ nếu A đơn vị) → [`gritrt_secret_wipe(hộp, cỡ A)` iff `Tramp::wipe`,
+    // vị từ FB-C41] → `call @worker(a)` → `ret void`. Thiếu spec (không xảy ra) ⇒ tên tạm còn lại ⇒ verifier từ chối (G0113/G0114), không phát bước đệm giả.
+    let tramp_funcs: Vec<Func> = tramp_order
+        .iter()
+        .filter_map(|w| {
+            let t = tramp_specs.get(w)?;
+            let blk = Opd::Val("blk".to_string());
+            let mut insts = Vec::new();
+            let mut args = Vec::new();
+            if let Some(g) = &t.a {
+                insts.push(Inst::Load {
+                    d: "a".into(),
+                    ty: g.clone(),
+                    ptr: blk.clone(),
+                });
+                if t.wipe {
+                    insts.push(Inst::Call {
+                        d: None,
+                        ret: G::Void,
+                        callee: "gritrt_secret_wipe".into(),
+                        args: vec![
+                            blk,
+                            Opd::Int(G::I64, i128::from(gt_glir::layout::layout(g).size)),
+                        ],
+                    });
+                }
+                args.push(Opd::Val("a".into()));
+            }
+            insts.push(Inst::Call {
+                d: None,
+                ret: G::Void,
+                callee: t.callee.clone(),
+                args,
+            });
+            Some(Func {
+                name: tramp_of.get(w)?.clone(),
+                params: vec![("blk".into(), G::Ptr)],
+                ret: G::Void,
+                slots: Vec::new(),
+                blocks: vec![Block {
+                    name: "entry".into(),
+                    insts,
+                    term: Term::Ret(None),
+                }],
+            })
+        })
+        .collect();
+    let tramps: BTreeMap<String, Instance> = tramp_order
+        .iter()
+        .filter_map(|w| Some((tramp_of.get(w)?.clone(), ok.get(w)?.0.clone())))
+        .collect();
+    // `declare` cho MỌI hàm runtime mà các hàm còn lại (và bước đệm) gọi (theo tên, tất định)
     let decls: Vec<gt_glir::Decl> = ok
         .values()
-        .flat_map(|(_, f)| f.blocks.iter().flat_map(|b| &b.insts))
+        .map(|(_, f)| f)
+        .chain(tramp_funcs.iter())
+        .flat_map(|f| f.blocks.iter().flat_map(|b| &b.insts))
         .filter_map(|i| match i {
             Inst::Call { callee, .. } if !ok.contains_key(callee) => Some(callee.clone()),
             _ => None,
@@ -4051,9 +4252,14 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                 })
                 .collect(),
             decls,
-            funcs: ok.into_values().map(|(_, f)| f).collect(),
+            funcs: ok
+                .into_values()
+                .map(|(_, f)| f)
+                .chain(tramp_funcs)
+                .collect(),
         },
         funcs,
+        tramps,
         bad,
         no_instance: fns
             .iter()
@@ -4064,12 +4270,13 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
     }
 }
 
-/// Kết quả hạ một instance: (hàm, global dùng tới, instance được gọi, node static dùng tới).
+/// Kết quả hạ một instance: (hàm, global dùng tới, instance được gọi, node static dùng tới, bước đệm `spawn` cần).
 type LoweredInst = (
     Func,
     Vec<gt_glir::Global>,
     Vec<Instance>,
     Vec<gt_ast::NodeId>,
+    Vec<Tramp>,
 );
 
 /// Hạ thân `body` theo instance `inst`: (hàm, global dùng tới, instance được gọi trực tiếp).
@@ -4108,6 +4315,7 @@ fn lower_inst(cx: &Ctx<'_>, body: &Body, inst: &Instance) -> R<LoweredInst> {
         calls: Vec::new(),
         alias: scan_alias(cx, body),
         static_uses: Vec::new(),
+        tramps: Vec::new(),
     };
     // tham số: store vào slot ở khối vào
     let mut params = Vec::new();
@@ -4171,6 +4379,7 @@ fn lower_inst(cx: &Ctx<'_>, body: &Body, inst: &Instance) -> R<LoweredInst> {
         lw.globals,
         lw.calls,
         lw.static_uses,
+        lw.tramps,
     ))
 }
 

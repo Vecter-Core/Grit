@@ -13,8 +13,9 @@ use support::{
 };
 
 /// ngưỡng IR trùng bậc 1 (số đo 2026-12-02: 18219/18302 hàm; không tính 2 chương trình > 1000 hàm: 185/268; trước đó 18195 và 161)
-const T1_MIN: usize = 18219;
-const T1_SMALL_MIN: usize = 185;
+// S12 (2026-12-04, thêm 10 chương trình spawn so được): 18280/18412; không tính 2 chương trình > 1000 hàm: 246/378 — ngưỡng nâng 18270 / 240
+const T1_MIN: usize = 18270;
+const T1_SMALL_MIN: usize = 240;
 
 /// Các LỚP "không hạ được qua GLIR" của (i′) vế 4 (ADR-P2-02, QĐ-5; ROADMAP 0d #8). Mỗi `main` không hạ được rơi vào ĐÚNG MỘT lớp theo nguyên
 /// nhân gốc (`Lowered::root_cause`); lý do chưa biết ⇒ lớp "khác" (có ngưỡng riêng — không bao giờ bị bỏ im lặng).
@@ -48,7 +49,8 @@ fn unlowered_class(root: &str) -> &'static str {
 
 /// ngưỡng CHỈ-ĐƯỢC-GIẢM cho từng lớp (số đo; lớp mới ⇒ thêm dòng, không nới)
 const UNLOWERED_CLASSES: &[(&str, usize)] = &[
-    ("spawn", 7),
+    // ADR-P2-13 S12: đo 2026-12-04 trên cây sạch trước sửa 7 (cell_by_value, enum_array, int, struct, static_atomic, static_mutex, E0801) → sau sửa 0
+    ("spawn", 0),
     ("I/O capability", 0),
     ("đồng hồ (không tất định)", 2),
     ("core::exit", 0),
@@ -60,7 +62,8 @@ const UNLOWERED_CLASSES: &[(&str, usize)] = &[
 /// số chương trình có `main` mà bộ đo không so được dù không phải lỗi hạ (kiểu kết quả `main`, codegen trực tiếp từ chối) — chỉ được giảm
 const HARNESS_SKIP_MAX: usize = 1;
 /// số chương trình mà thông dịch MIR (đường thứ tư) KHÔNG so được với exe (7 `■`/hằng ngoài phạm vi thông dịch MIR + 1 `root_net`): đo 2026-12-03 — chỉ được giảm
-const MIR_SKIP_MAX: usize = 8;
+const MIR_SKIP_MAX: usize = 12;
+// 8 → 12 (ADR-P2-13 S12, đo 2026-12-04): 4 chương trình có `■` nay HẠ ĐƯỢC nên mới vào bộ so (`E0501_ok_static_atomic`, `E0501_ok_static_mutex`, 2 mẫu `glir_spawn_*`); thông dịch MIR không có `■` — không phải lỗi mới, chỉ là mẫu số tăng
 
 /// số chương trình CÓ I/O mà thông dịch MIR không so được (QĐ-6: thông dịch MIR không có I/O; ADR-P2-13 §1.3) — ngưỡng = số đo, chỉ được giảm
 const MIR_IO_SKIP_MAX: usize = 20;
@@ -83,6 +86,9 @@ fn diff_kind(d: &str, g: &str) -> &'static str {
         "nhân có kiểm 64 bit: intrinsic ≠ nhân 128 bit"
     } else if aborts(d, "3") > aborts(g, "3") || aborts(d, "12") > aborts(g, "12") {
         "chốt chia 0 phòng thủ chỉ có ở codegen"
+    } else if d.contains("@gritrt_spawn") || d.contains("define void @gt.tramp.") {
+        // ADR-P2-13 §4.3: codegen: hộp `{f, a}` + bước đệm THEO KIỂU A + gọi gián tiếp; GLIR: hộp `{a}` + bước đệm THEO INSTANCE + gọi trực tiếp
+        "spawn: hộp {f,a} + gọi gián tiếp (trực tiếp) ≠ hộp {a} + gọi trực tiếp (GLIR)"
     } else if d.lines().filter(|l| l.contains(" = alloca ")).count()
         != g.lines().filter(|l| l.contains(" = alloca ")).count()
     {

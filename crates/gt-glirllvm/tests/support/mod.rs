@@ -133,7 +133,13 @@ pub fn build_both(res: &CheckResult, art: &Artifacts, dir: &Path, stem: &str) ->
     guard.extend(gt_glirllvm::check_abort_cover(
         &lo.module,
         &m,
-        &|g| syms.get(g).cloned().unwrap_or_else(|| format!("?{g}")),
+        &|g| {
+            // bước đệm `gt.tramp.<k>` (S12): tên LLVM = tên GLIR, không phải instance nên không có trong `syms`
+            if gt_glir::is_tramp_name(g) {
+                return g.to_string();
+            }
+            syms.get(g).cloned().unwrap_or_else(|| format!("?{g}"))
+        },
         opts.entry.is_some(),
     ));
     let obj = match gt_glirllvm::emit_object(&tm, &m) {

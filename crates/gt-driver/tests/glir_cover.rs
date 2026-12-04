@@ -96,6 +96,11 @@ fn every_lowered_body_passes_the_glir_verifier_and_coverage_is_measured() {
             gt_glir::print(m)
         );
         for f in &m.funcs {
+            // bước đệm `gt.tramp.<k>` (S12): hàm hỗ trợ, không phải instance — hình của chúng do `glir_spawn.rs` kiểm
+            if gt_glir::is_tramp_name(&f.name) {
+                assert!(lo.tramps.contains_key(&f.name), "{}: bước đệm lạ", f.name);
+                continue;
+            }
             inst_ok += 1;
             let inst = &lo.funcs[&f.name];
             // thân gốc: hàm hoặc thân hợp đồng `⊳`/`⊲` (FB-P2-03)
@@ -144,8 +149,9 @@ fn every_lowered_body_passes_the_glir_verifier_and_coverage_is_measured() {
     // lời gọi PHÂN KỲ (`Call { target: None }`: hàm có thân và `core::abort`; V3-14c / 10a) — 2026-12-03: 3742/21834 → 3747/21839 (dòng "Call không trở về" 5 → 0); ngưỡng nâng 3730/21815
     // I/O đợt W1 (ADR-P2-13 S4: `Cap<Out>`/`Cap<ErrOut>` ra, `Cap<Env>::arg/arg_count`; 4 mẫu `glir_io_*`) — 2026-12-03: 3770/4028 thân, 21864/21929 instance; ngưỡng nâng 3760/21850
     // I/O đợt W3 (ADR-P2-13 S7: `Cap<Fs>::write`; mẫu `glir_io_write_then_read`) — 2026-12-03: 3798/4039 thân, 21892/21940 instance; ngưỡng nâng 3795/21890
+    // `spawn` (ADR-P2-13 S12: hộp + bước đệm `gt.tramp.k`; 3 mẫu `glir_spawn_*`) — 2026-12-04: 3816/4047 thân, 21913/21964 instance (không tính bước đệm); ngưỡng nâng 3810/21905
     assert!(
-        lowered >= 3795 && inst_ok >= 21890,
+        lowered >= 3810 && inst_ok >= 21905,
         "độ phủ GLIR giảm: thân {lowered}/{total}, instance {inst_ok}/{inst_total}"
     );
 }

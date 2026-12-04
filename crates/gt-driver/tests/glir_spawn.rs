@@ -267,12 +267,12 @@ fn spawn_samples_lower_with_trampolines_of_the_s12_shape_and_run_without_ub() {
                 wiped,
                 "[{file}] xoá Secret"
             );
-            for f in lo
-                .module
-                .funcs
-                .iter()
-                .filter(|f| f.params.is_empty() && !gt_glir::is_tramp_name(&f.name))
-            {
+            for f in lo.module.funcs.iter().filter(|f| {
+                f.params.is_empty()
+                        && !gt_glir::is_tramp_name(&f.name)
+                        // hàm khởi tạo `■` chạy trong `run_module`, không phải điểm vào
+                        && !lo.module.statics.iter().any(|st| st.init == f.name)
+            }) {
                 let r = gt_glir::interp::run_module(&lo.module, &f.name, &[], 2_000_000);
                 let want = match (file, f.name.as_str()) {
                     (&"glir_spawn_counter.gt", "main::main") => Some(7),
