@@ -1147,7 +1147,31 @@ impl<'a> Interp<'a> {
             };
             return match (m, v) {
                 ("is_some", V::Adt(tag, _)) => Ok(Some(V::Bool(tag == 1))),
-                ("unwrap", V::Adt(1, mut f)) if f.len() == 1 => Ok(f.pop()),
+                ("unwrap", V::Adt(1, mut f)) if f.len() == 1 => {
+                    // V3-14a (D13; ADR-P2-13 §13.5, FB-S15a): codegen/GLIR chép `Option<T>` vào ô tạm rồi XOÁ nó iff `secret_used ∧ contains_secret(Option<T>)`
+                    // (sau `guard` thẻ và `load`) — đường `None` (`Bug`) không tới điểm xoá; `is_some` đi qua tham chiếu nên không xoá. Kiểu `Option<T>` dựng từ
+                    // CHÍNH `TypeDb` (không vị từ tay); không dựng được ⇒ `Bug` (fail-closed, không đếm im lặng).
+                    if let Some(t) = self.types
+                        && t.db.secret_used
+                    {
+                        let Some(od) =
+                            t.db.adts
+                                .iter()
+                                .find(|(_, a)| a.lang == Some(gt_types::Lang::Option))
+                                .map(|(d, _)| *d)
+                        else {
+                            return Err(Flow::Bug(
+                                "Option::unwrap: không tìm thấy kiểu Option".into(),
+                            ));
+                        };
+                        if t.db
+                            .contains_secret(&Ty::Adt(od, self.call_generics.clone()))
+                        {
+                            self.secret_wipes += 1;
+                        }
+                    }
+                    Ok(f.pop())
+                }
                 ("unwrap", V::Adt(0, _)) => Err(Flow::Bug(
                     "Option::unwrap trên None không có Assert".to_string(),
                 )),
