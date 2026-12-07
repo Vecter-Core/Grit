@@ -1,0 +1,6 @@
+// expect: fail E0311
+// note: V4-01b/FB-V4-01 (fail-closed): vị trí kết quả trong tham số ADT chưa chứng minh hiệp biến (`Cell<&'b str>`) cũng không được nới thành `'static`
+⊏ Slot { ƒ cell<'a, 'b>(s: &'a Self, tag: &'b str) → &'a Cell<&'b str> ! ∅; }
+▢ Global { r: Cell<&'static str> }
+⊐ Slot for Global { ƒ cell<'a, 'b>(s: &'a Self, tag: &'b str) → &'a Cell<&'static str> ! ∅ { &s.r } }
+ƒ main() → i32 ! ∅ { 0i32 }

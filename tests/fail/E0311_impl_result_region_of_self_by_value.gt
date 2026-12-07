@@ -1,0 +1,11 @@
+// expect: fail E0311
+// note: V4-01a/FB-V4-01: kết quả impl mang lifetime `'s` của `Self` trong khi trait hứa kết quả gắn với đầu vào `x` (self theo giá trị, không có khoản mượn Self) — check xanh, exe in 42 từ ô stack đã chết
+⊏ Leak { ƒ get<'a>(self, x: &'a i32) → &'a i32 ! ∅; }
+▢ Hold<'s> { p: &'s i32 }
+⊐ <'s> Leak for Hold<'s> { ƒ get<'a>(self, x: &'a i32) → &'s i32 ! ∅ { self.p } }
+ƒ exploit<'a, T: Leak>(h: T, long: &'a i32) → &'a i32 ! ∅ { h.get(long) }
+ƒ main() → i32 ! ∅ {
+  x: i32 ≔ 1i32;
+  r: &i32 ≔ { local: i32 ≔ 42i32; h ≔ Hold { p: &local }; exploit(h, &x) };
+  *r
+}
