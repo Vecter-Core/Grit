@@ -523,3 +523,66 @@ Chỉ nới (A), KHÔNG nới (B) (dropck kiểu `may_dangle` là nguồn lỗ s
 
 #### 15.5 Bước nhỏ kế tiếp (không đổi hành vi, không cần ADR) — ĐÃ LÀM 2026-12-04 (3 mẫu `tests/fail/E0404_cell_*`; xem HISTORY; cổng sạch trên commit này CHƯA KIỂM)
 Sonnet thêm `tests/fail/E0404_cell_adt_invariant_known_imprecision.gt` (ca e, `// expect: E0404`, chú thích trỏ §15) để khoá hành vi hiện tại, và chốt g/h vào `tests/fail` nếu `E0404_*`/`E0405_*` hiện có chưa phủ `Cell<&'a>` trong struct/generic theo giá trị. Xong khi: `corpus_e2e` xanh với đúng mã kỳ vọng, cổng sạch xanh. Không làm §15.4 cho tới khi có duyệt. **CHƯA KIỂM:** cơ chế (B) chỉ suy từ đọc `check.rs` + ca b/d/e, chưa lần theo `solve.rs` từng bước.
+
+## §16 Kế hoạch lô tiếp theo (L16) và các quyết định kiến trúc kèm theo (2026-12-07, Opus 5.5, kiến trúc sư; theo ủy quyền 2026-12-02, Giang đảo được bằng một tin nhắn; CHỈ ĐỌC + ghi tài liệu, không chạy Cargo)
+> **Đã ĐỌC (HEAD `3026468`):** `AGENTS.md`, `docs/STATUS.md`, `docs/ROADMAP.md` (§0d), `docs/PHASE2_PLAN.md` §2 (A–D), `docs/KNOWN_LIMITATIONS.md` (cuối), `docs/HISTORY.md` (cuối, gồm cổng ĐỎ `02d03e8` → sửa `3026468`), tệp này §13–§15, `docs/GLIR_DIEU_KIEN_I.md`. Không chạy lệnh đo nào; mọi số dưới đây CHÉP từ các tài liệu đó (nguồn nêu kèm). Không đổi TCB/READINESS/nhãn/phiên bản: theo triết lý dự án, nhãn/phiên bản chỉ bàn khi Grit hoàn chỉnh; tệp này không đề xuất đổi.
+
+### 16.1 Việc còn lại của Giai đoạn 2, theo dòng A/B/C
+Ký hiệu: **S-ngay** = Sonnet làm được ngay, không cần Giang/máy ngoài; **S-sau** = Sonnet làm được nhưng cần duyệt O/kết quả bước trước; **CHẶN-G** = cần Giang (máy, người, duyệt); **CHẶN-ADR** = cần ADR/quyết định trước.
+| Dòng | Việc | Trạng thái hiện tại (nguồn) | Ai/chặn |
+|---|---|---|---|
+| A | A1 xoá Secret (TCB B6) | đã cài; dòng TCB B6 CHỜ DUYỆT (STATUS §2) | duyệt TCB: CHẶN-G |
+| A | A2/A3 Farkas + kernel, sự kiện tuyến tính M7 | bước 1–2 xong (STATUS) | bước tiếp (SMT thật): CHẶN-ADR, không gấp |
+| A | Đột biến còn thiếu trên mã GLIR ĐÃ vào: 8 sống chưa phân tích ở vùng `lower` của `gt-glirllvm` (L278/286/297/304/831/869/878/899), `gt-layout` CHƯA có lượt tự động nào, glirgen f64/Atomic/Mutex chỉ có tay 11/11, `tools/mut.py` không chạy `ops_exe` trên Linux (`TEMP`) | ROADMAP §0d #12; `GLIR_DIEU_KIEN_I.md` §5 mục 4 | **S-ngay** (L16-1) |
+| A | Chốt còn thiếu của §15.4 mục 2 (`Mutex<&'a>` trong struct, `Outer{Inner}`, chu trình A/B, tham số vùng không dùng) | HISTORY §15.5: "CHƯA thêm" | **S-ngay** (L16-2) |
+| A | Nới phương sai theo tham số (E0404, §15.4) | DỰ THẢO, CHƯA DUYỆT | CHẶN-ADR — quyết định 16.3(c): HOÃN |
+| A | E0702 local sao chép từ trường (nguyên nhân gốc) | "CHƯA điều tra" (KNOWN_LIMITATIONS, M8) | chẩn đoán: **S-ngay** (L16-3); sửa: S-sau hoặc CHẶN-ADR nếu chạm hợp đồng M8 |
+| A | (i′) vế 5: đọc chéo KHÁC HỌ `irnorm`, `gt-layout`, verifier GLIR | chưa có (ROADMAP #15) | CHẶN-G (chọn model/người). Sonnet chỉ chuẩn bị bộ đọc (danh sách tệp + câu hỏi), không thay được |
+| A | Obligation-ID trong GLIR (luật 3 Guard) | thiết kế chưa có (§5 mục 7) | CHẶN-ADR (O) — sau L16 |
+| A | A4 (N2–N5), A5 (N6) | cú pháp mới ⇒ đợt edition | CHẶN-G (edition) |
+| B | (i′) vế 4: lớp "hàm không chữ ký GLIR" (`main::ap`/`apply`) 7, "hằng ngoài tập con" 5, "đồng hồ" 2 | số đo 2026-12-04 (`GLIR_DIEU_KIEN_I.md` §2) | chẩn đoán: **S-ngay** (L16-3); hạ lớp kiểu-hàm: CHẶN-ADR (16.3(a)); hằng: S-sau khi có chẩn đoán |
+| B | Golden GLIR văn bản đầy đủ (hiện là băm) | §5 mục 1 | S-sau (thấp) |
+| B | (iii) COFF/Windows cho `gt-glirllvm` | CHƯA (không có máy) | CHẶN-G (máy) |
+| B | GLIR thành đường sản phẩm | `gritc` chưa gọi GLIR | CHẶN-ADR + CHẶN-G — quyết định 16.3(b): CHƯA |
+| B | B3/B4 x64, B5 đổi mặc định, B6 Wasm | chưa bắt đầu | sau B1 sản phẩm; CHẶN-G |
+| C | C1 N1 sinh test từ hợp đồng | bước 1 xong | bước 2: S-sau (ADR ngắn), ưu tiên thấp hơn A |
+| C | C2 `?`, C3 edition + `gritc fix`, C4 nhãn đối số | hoãn (Q85, N9) / cú pháp | CHẶN-G (edition) |
+| C | C5 newtype, C6 chứng nhận theo băm | phụ thuộc B1 / rủi ro cache = false negative | sau; CHẶN-ADR |
+| D | `parse_f64` đường nhanh, tối ưu khác | đường chậm đúng đã có (HISTORY 2026-12-03) | CUỐI (lệnh Giang: hiệu năng để cuối) |
+
+### 16.2 Lô L16 (thứ tự: bằng chứng cho mã đã vào → khoá chốt an toàn → chẩn đoán → cổng)
+Nguyên tắc chọn: (1) không thêm bề mặt (không opcode, không cú pháp, không nới checker) trong lô này; (2) bằng chứng cho mã đã vào trước tính năng (ROADMAP §0d nguyên tắc 2); (3) mọi bước sửa sản phẩm phải đi qua ĐỎ-trước; lô này dự kiến KHÔNG sửa sản phẩm trừ khi một bước làm lộ lỗi thật.
+**Bài học cổng ĐỎ `02d03e8` (áp cho MỌI bước thêm mẫu):** bộ đọc `tests/fail` không chỉ có `corpus_e2e`. Trước khi commit một mẫu `tests/{pass,fail,warn}` mới, chạy mọi bộ đọc thư mục đó — hiện (grep 2026-12-07, có thể thiếu: Sonnet grep lại) `gt-driver corpus_e2e`, `gt-borrowck` `corpus`/`diag_snapshot`, `gt-parser snapshots`, `gt-term termination`, `gt-oblig keep_all`, `gt-types struct_pat_privacy`; với `tests/pass` thêm `gt-glirllvm` `golden_glir`/`glir_cover`/`corpus_exe`. Snapshot chỉ được tái sinh khi diff CHỈ THÊM đúng các dòng của mẫu mới.
+
+| Bước | Việc | ĐỎ trước / E2E | Ngưỡng | Đột biến | Xong khi (đo được) |
+|---|---|---|---|---|---|
+| L16-0 | Ghi kết quả cổng sạch trên `3026468` (đang chạy) vào HISTORY/STATUS | — | — | — | dòng `GATE_RESULT`, `TEST_PASSED/FAILED/SUITES` chép nguyên văn. ĐỎ ⇒ sửa test-trước, chạy lại TOÀN BỘ cổng, KHÔNG sang L16-1 |
+| L16-1 | Đột biến còn thiếu (ROADMAP #12): (a) sửa `tools/mut.py` để `ops_exe` chạy trên Linux (chỉ công cụ); kiểm bằng cách chạy lại MỘT đột biến đã biết bị giết bởi `ops_exe` ⇒ phải ra `killed`; (b) chạy lại 8 sống `gt-glirllvm` vùng `lower`; (c) `gt-layout` lượt tự động đầu tiên; (d) glirgen f64/Atomic/Mutex tự động | đột biến sống mà có chương trình Grit hợp lệ làm lộ ⇒ mẫu `tests/pass/glir_*.gt` mới (kỳ vọng tính tay) giết nó; nếu mẫu cho LỆCH trên mã KHÔNG đột biến ⇒ FB, dừng lô (quy trình AGENTS) | `glir_cover` thân/instance, `T1_*`, `LOWERABLE_MIN` chỉ TĂNG; golden chỉ THÊM dòng; `UNLOWERED_CLASSES` không đổi | sổ `docs/MUT_GLIRLLVM_LOWER_R4.jsonl`, `docs/MUT_GT_LAYOUT.jsonl`, `docs/MUT_GLIR_F64_ATOMIC_AUTO.jsonl`; mỗi sổ ≥ 1/2 `tự động`; `GRIT_MUT_TEST` NGUYÊN VĂN từng lô; quy ước "bản ghi CUỐI mỗi id" ghi ở đầu HISTORY mục | mọi sống có MỘT trong ba nhãn: giết bằng mẫu E2E; "tương đương: lý do + dòng mã"; "sống, phòng thủ, CHƯA KIỂM". KHÔNG nhãn "tương đương" chung chung. `GLIR_DIEU_KIEN_I.md` §5 mục 4 cập nhật số đếm bằng lệnh |
+| L16-2 | Chốt E0404 còn thiếu (§15.4 mục 2): `tests/fail/E0404_mutex_ref_in_struct_dangling.gt`, `E0404_cell_nested_outer_inner_dangling.gt`, `E0404_cell_cycle_ab_dangling.gt`; tham số vùng không dùng: chỉ thêm nếu dựng được tấn công cụ thể, nếu không ghi lý do | mỗi mẫu là tấn công THẬT (tham chiếu treo đọc sau khi chủ chết), `// expect: E0404`. Nếu `gritc check` CHẤP NHẬN bất kỳ mẫu nào ⇒ DỪNG: FB soundness, test ĐỎ trước, sửa commit riêng, tắt sửa ⇒ ĐỎ | snapshot `diag_snapshot` chỉ thêm đúng số dòng mới | không đổi mã ⇒ không đột biến mới; ghi rõ "chốt cho §15.4 mục 2/3" | mọi bộ đọc `tests/fail` (danh sách trên) xanh; `docs/errors/E0404.md` liệt kê mẫu |
+| L16-3 | Chẩn đoán (CHỈ ĐO, không sửa sản phẩm): (a) 7 chương trình lớp "hàm không chữ ký GLIR": với từng chương trình ghi HÌNH DẠNG giá trị hàm (hằng tên hàm truyền làm đối số / lưu vào struct hay `Vec` / chọn theo nhánh / trả về / truyền cho `Mutex::with`) và lý do gốc thứ hai nếu lớp đầu được gỡ (đọc mã, ghi CHƯA ĐO nếu không đo); (b) 5 chương trình "hằng ngoài tập con": loại hằng; (c) E0702 local-từ-trường: lần theo `gt-oblig`/`gt-term` tới chỗ quan hệ zone bị mất, ghi vào `KNOWN_LIMITATIONS.md` (mục M8) | không có mã mới ⇒ không ĐỎ; nếu cần in thêm chi tiết trong `corpus_exe`, chỉ thêm DÒNG IN, tổng mỗi lớp giữ nguyên và ngưỡng không đổi | không nới; nếu tách lớp con thì tổng = số cũ, mỗi lớp con có ngưỡng chỉ-giảm bằng số đo | — | bảng 7 + 5 chương trình ở `GLIR_DIEU_KIEN_I.md` §2 (tên tệp, hình dạng, lý do thứ hai); đoạn E0702 có tên hàm/dòng cụ thể; báo O để quyết ADR-P2-14 (16.3(a)) |
+| L16-4 | Cổng liền mạch trong clone sạch trên đầu lô (`tools/gate_clean.sh`) + HISTORY/STATUS | — | — | — | `GATE_RESULT=GREEN` trên ĐÚNG commit đầu lô; mọi số của L16-1..3 hết `CHƯA KIỂM` ở mức cổng |
+
+**Điều kiện DỪNG lô (bất kỳ):** (1) lỗi soundness/false negative (mẫu chốt được chấp nhận; lệch ba đường trên mã không đột biến; số xoá Secret lệch) ⇒ dừng mọi bước khác, quy trình FB của AGENTS, chạy lại TOÀN BỘ cổng; (2) bước nào cần NỚI một ngưỡng (giảm chỉ-tăng / tăng chỉ-giảm / sửa kỳ vọng cho xanh) ⇒ dừng, ghi lý do vào đây, chờ O; (3) cổng ĐỎ ⇒ sửa test-trước, chạy lại toàn bộ; (4) lượt đột biến > 15 phút ⇒ chia lô (`tools/mut.py` resume), không tăng worker quá giới hạn; (5) L16-3 cho thấy cần sửa hợp đồng M8 ⇒ chỉ ghi, không sửa.
+**Không thuộc L16:** hạ lớp kiểu-hàm, nới E0404, Obligation-ID, golden văn bản đầy đủ, mọi việc dòng C/D.
+
+### 16.3 Quyết định kiến trúc
+**(a) Gọi gián tiếp / kiểu hàm trong GLIR — CHƯA MỞ trong L16; hướng ĐÃ CHỌN cho ADR-P2-14 (viết sau L16-3, có số đo):**
+- *Căn cứ đọc:* hợp đồng ĐỀ XUẤT ADR-P2-02 chỉ cấm "gọi gián tiếp tới `gritrt_*`", không cấm gọi gián tiếp tới hàm người dùng; Q2/§4 từ chối gọi gián tiếp vì "chưa có mô hình", không vì hợp đồng. Lớp này hiện 7 chương trình corpus, 0 ở `apps/`/`examples/` (10/10 hạ được) ⇒ lợi ích đo được NHỎ, chỉ trở nên bắt buộc khi xét GLIR làm đường sản phẩm (16.3(b): đường sản phẩm không được có lớp "check xanh, build đỏ").
+- *Hướng chọn:* gọi gián tiếp HẠN CHẾ, phản chiếu codegen: kiểu GLIR `ptr` cho giá trị hàm; `Opd::Func(@f)` cho `@f` là hàm CÓ THÂN của module, KHÔNG phải `gt.tramp.*`/`declare`/`gritrt_*`; một lệnh gọi gián tiếp mang CHỮ KÝ TĨNH; verifier kiểm chữ ký lệnh gọi khớp kiểu hàm của toán hạng ở mọi chỗ biết tĩnh; thông dịch GLIR kiểm ĐỘNG đích ∈ hàm có thân của module VÀ chữ ký đúng từng kiểu, khác ⇒ `Ub` (thất bại ở mọi bộ so). G0113/G0114 cho `gritrt_spawn` GIỮ NGUYÊN (không nới chỗ đó). Phải đọc và ghi trong ADR: Guard-post LLVM hiện kiểm lời gọi gián tiếp của codegen thế nào (CHƯA KIỂM) — nếu cần luật Guard mới ⇒ hợp đồng TCB trước mã.
+- *Bỏ:* (1) chuyên biệt hoá theo hằng hàm (defunctionalization trong glirgen) — tạo hàm không có trong bảng instance (đụng luật Guard "tập hàm = tập instance"), chỉ phủ hằng, lệch hình codegen ⇒ T1 giảm; (2) để vĩnh viễn ngoài tập con — chặn đường sản phẩm; (3) gọi gián tiếp không hạn chế (cả `declare`/runtime) — trái hợp đồng ADR-P2-02.
+- *Điều kiện bắt đầu:* L16 xong + cổng xanh; bảng hình dạng L16-3; bước đầu chỉ IR + verifier + thông dịch (như S9) và O duyệt diff trước khi sang glirgen/LLVM. Nếu L16-3 cho thấy cả 7 thuộc MỘT hình dạng hẹp hơn (vd chỉ truyền hằng cho tham số), ADR có thể thu nhỏ tương ứng — không mở rộng hơn mức đo cần.
+
+**(b) GLIR thành đường sản phẩm — KHÔNG trong lô gần.** Điều kiện CẦN (tất cả, mỗi cái có bằng chứng, không cái nào "theo lập luận"): (i′) đủ năm vế, trong đó mọi lớp "không hạ được" = 0 (lớp "không so được vì không tất định" như đồng hồ được phép nếu HẠ được); (ii) Guard-post riêng ở mọi hồ sơ (đã đo dev/release/release-o2); (iii) COFF/Windows xanh; đọc chéo khác họ `gt-layout`/verifier/`irnorm`; Obligation-ID trong GLIR; đột biến ≥ 1/2 tự động cho mọi vùng GLIR; hợp đồng GLIR + `gt-layout` vào `TCB_INTRINSICS.md` và dòng B `spawn` sửa TRƯỚC; cổng liền mạch xanh; Giang duyệt riêng (như B5). Hình thức khi tới: cờ thử nghiệm của `gritc`, KHÔNG mặc định; chương trình mà GLIR không hạ được ⇒ lỗi ĐỎ có mã (fail-closed), KHÔNG lặng lẽ rơi về MIR→LLVM theo từng hàm (trộn hai đường hạ trong một exe là bề mặt chưa kiểm). Đường MIR→LLVM giữ tới khi B5.
+
+**(c) E0404 phương sai theo tham số (§15.4) — HOÃN, giữ DỰ THẢO.** Nới một checker trong TCB (M6) chỉ để bớt chặn oan hiếm; chưa có chương trình người dùng thật nào bị chặn (chỉ mẫu C1). Mở lại khi có ≥ 1 ca từ `docs/USER_BUGS.md`/`apps/` (như khuôn N9). L16-2 khoá chốt TRƯỚC, có ích cho cả hai hướng.
+
+**(d) E0702 local-từ-trường:** chẩn đoán ở L16-3; sửa chỉ khi bản sửa không đổi hợp đồng M8 (thêm sự kiện đã chứng minh được, như E0902/Q-A4), qua ĐỎ-trước + đột biến ≥ 1/2 + bộ sinh M8; ngược lại cần ADR.
+
+**(e) Hiệu năng (`parse_f64` đường nhanh, …) và dòng C:** không vào lô này (hiệu năng để cuối theo lệnh Giang; C bị chặn bởi edition).
+
+### 16.4 Cần Giang
+1. Máy Windows (hoặc agent Windows) cho (iii) COFF `gt-glirllvm` (`corpus_exe`, `ops_exe`, `statics_exe`).
+2. Chọn người/model KHÁC HỌ đọc chéo `gt-layout`, verifier GLIR, luật `irnorm` ((i′) vế 5).
+3. Duyệt TCB B5/B6 (chờ từ trước); quyết định đợt edition (mở khoá A4, C2, C3).
+4. Fuzz qua đêm 24 giờ; sao lưu ngoài máy (STATUS §7).
+5. Đảo được bất kỳ quyết định 16.3 nào bằng một tin nhắn.
