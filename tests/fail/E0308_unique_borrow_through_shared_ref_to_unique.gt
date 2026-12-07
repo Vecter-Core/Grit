@@ -1,0 +1,15 @@
+// expect: fail E0308
+// note: V4-02/FB-V4-02: `&!(**s1)` qua `&&!T` đúc hai `&!T` chồng lấn (UAF heap, exe SIGSEGV) — D5: đường tới chỗ phải duy nhất
+ƒ main() → i32 ! {mem} {
+  alloc ≔ root_alloc();
+  μ opt: Option<Owned<i32>> ≔ Option::Some(Owned::new(&alloc, 42i32));
+  r: &!Option<Owned<i32>> ≔ &!opt;
+  s1: &&!Option<Owned<i32>> ≔ &r;
+  s2: &&!Option<Owned<i32>> ≔ s1;
+  p1: &!Option<Owned<i32>> ≔ &!(**s1);
+  p2: &!Option<Owned<i32>> ≔ &!(**s2);
+  ⌥ p1 {
+    Option::Some(inner) ↦ { *p2 ← Option::None; *inner.get() },
+    Option::None ↦ 0i32,
+  }
+}

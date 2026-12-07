@@ -1,0 +1,5 @@
+// expect: fail E0308
+// note: V4-02/FB-V4-02: `*w.p ← …` với `w: &Wrap { p: &!u64 }` ghi qua `&` chia sẻ (D5)
+▢ Wrap<'a> { p: &!'a u64 }
+ƒ bump(w: &Wrap) ! ∅ { *w.p ← 88u64; }
+ƒ main() → u64 ! ∅ { μ v ≔ 1u64; w ≔ Wrap { p: &!v }; bump(&w); *w.p }

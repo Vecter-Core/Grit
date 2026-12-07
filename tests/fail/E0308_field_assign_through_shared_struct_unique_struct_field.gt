@@ -1,0 +1,6 @@
+// expect: fail E0308
+// note: V4-02/FB-V4-02: `s.q.n ← …` với `s: &Outer { q: &!Cnt }` — trường qua tham chiếu `&!` nằm sau `&` chia sẻ (nhánh Field/autoderef)
+▢ Cnt { n: u64 }
+▢ Outer<'a> { q: &!'a Cnt }
+ƒ bump(s: &Outer) ! ∅ { s.q.n ← 88u64; }
+ƒ main() → u64 ! ∅ { μ c ≔ Cnt { n: 1u64 }; o ≔ Outer { q: &!c }; bump(&o); c.n }
