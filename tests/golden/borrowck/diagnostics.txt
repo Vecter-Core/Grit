@@ -118,6 +118,9 @@ E0403_tuple_read_while_unique | E0403 | `t.0` | [khoản mượn bắt đầu �
 E0403_unique_live_then_shared | E0403 | `&x` | [khoản mượn bắt đầu ở đây @ `&!x`] | dùng/mượn chung `x` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
 E0403_unique_vs_shared | E0403 | `&!x` | [khoản mượn bắt đầu ở đây @ `&x`] | mượn duy nhất `&!` `x` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_vec_slice_alive_across_push | E0403 | `v.push(2u64)` | [khoản mượn bắt đầu ở đây @ `v.as_slice()`] | mượn duy nhất `&!` `v` trong khi còn khoản mượn chung `&` đang được dùng về sau
+E0404_cell_adt_invariant_known_imprecision | E0404 | `n1 ≔ L::Cons(Secret::new(10u64), Cell::new(1u64), &n0);` | [khoản mượn bắt đầu ở đây @ `&n0`] | `n0` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
+E0404_cell_generic_param_ref_dangling | E0404 | `{⏎    y ≔ 2u64;⏎    w.c.set(&y);⏎  }` | [khoản mượn bắt đầu ở đây @ `&y`] | `y` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
+E0404_cell_ref_in_struct_dangling | E0404 | `{⏎    y ≔ 2u64;⏎    h.c.set(&y);⏎  }` | [khoản mượn bắt đầu ở đây @ `&y`] | `y` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_drop_impl_frees_owned_behind_live_ref | E0404 | `g ≔ FreeOnDrop { o: &!opt };` | [khoản mượn bắt đầu ở đây @ `&(*g.o)`] | `g` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_drop_impl_overwrites_behind_live_ref | E0404 | `m ≔ M { r: &!n };` | [khoản mượn bắt đầu ở đây @ `&(*m.r)`] | `m` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_fn_value_as_parameter | E0404 | `{ x ≔ 1; r ← ap(id, &x); }` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
