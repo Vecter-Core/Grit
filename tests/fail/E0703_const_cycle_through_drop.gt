@@ -1,0 +1,6 @@
+// expect: fail E0703
+// note: V4-03 (Gemini V4): `Drop` trong thân `□` gọi `drop` người dùng mà `drop` đọc lại `C` ⇒ đệ quy vô hạn trong `! ∅` (trước sửa: `const_cycles` bỏ `TerminatorKind::Drop`, check xanh, exe SIGSEGV)
+▢ Bomb { x: u32 }
+⊐ Drop for Bomb { ƒ drop(&!self) ! ∅ { _u ≔ C; } }
+□ C: u32 ≔ { b ≔ Bomb { x: 0u32 }; 0u32 };
+ƒ main() → u32 ! ∅ { C }
