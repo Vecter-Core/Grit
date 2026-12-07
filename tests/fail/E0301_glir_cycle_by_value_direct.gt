@@ -1,0 +1,4 @@
+// expect: fail E0301
+// note: ADR-P2-13 §13.2 S18: chu trình THEO GIÁ TRỊ phải bị cổng chặn (E0301) — GLIR `in_sub` chỉ coi chu trình QUA THAM CHIẾU là hợp lệ; chu trình theo giá trị ⇒ ngoài tập con (fail-closed)
+⊔ T { A(T), B }
+ƒ main() ! ∅ { }

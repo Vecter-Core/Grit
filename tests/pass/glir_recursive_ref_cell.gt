@@ -1,0 +1,39 @@
+// expect: pass
+// note: ADR-P2-13 §14.7 C1: kiểu đệ quy qua `Ref` có `Cell<u64>` TRONG nút (Arena); cây đầy đủ độ sâu 3 (7 nút, giá trị 1..7), `set` qua `&T` ở mọi nút (nhân đôi), rồi đọc lại bằng `get`; kỳ vọng tính tay: tổng trước 28, sau 56 ⇒ main trả 0
+⊔ T<'a> { Leaf, Node(&'a T<'a>, Cell<u64>, &'a T<'a>) }
+ƒ make<'a>(ar: &'a Arena, d: u32, v: u64) → &'a T<'a> ! {mem} ↓ d {
+  ⎇ d == 0u32 { ar.alloc(T::Leaf) } ⇝ {
+    l ≔ make(ar, d - 1u32, v * 2u64);
+    r ≔ make(ar, d - 1u32, v * 2u64 + 1u64);
+    ar.alloc(T::Node(l, Cell::new(v), r))
+  }
+}
+ƒ total<'a>(t: &'a T<'a>, fuel: u32) → u64 ! ∅ ↓ fuel {
+  ⎇ fuel == 0u32 { 0u64 } ⇝ {
+    ⌥ t {
+      T::Leaf ↦ 0u64,
+      T::Node(l, c, r) ↦ c.get() + total(*l, fuel - 1u32) + total(*r, fuel - 1u32),
+    }
+  }
+}
+ƒ double<'a>(t: &'a T<'a>, fuel: u32) ! ∅ ↓ fuel {
+  ⎇ fuel == 0u32 { } ⇝ {
+    ⌥ t {
+      T::Leaf ↦ { },
+      T::Node(l, c, r) ↦ {
+        c.set(c.get() * 2u64);
+        double(*l, fuel - 1u32);
+        double(*r, fuel - 1u32);
+      },
+    }
+  }
+}
+ƒ main() → u64 ! {mem} {
+  ar ≔ Arena::new();
+  t ≔ make(&ar, 3u32, 1u64);
+  μbad ≔ 0u64;
+  ⎇ total(t, 100u32) != 28u64 { bad ← bad + 1u64; }
+  double(t, 100u32);
+  ⎇ total(t, 100u32) != 56u64 { bad ← bad + 2u64; }
+  bad
+}

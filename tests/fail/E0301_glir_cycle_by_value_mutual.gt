@@ -1,0 +1,5 @@
+// expect: fail E0301
+// note: ADR-P2-13 §13.2 S18: chu trình tương hỗ có MỘT cạnh qua tham chiếu nhưng cạnh kia theo giá trị (`P` chứa `Q` chứa `P`) vẫn là chu trình theo giá trị ⇒ E0301
+⊔ P<'a> { A(Q<'a>), B(&'a P<'a>) }
+⊔ Q<'a> { C(P<'a>), D }
+ƒ main() ! ∅ { }

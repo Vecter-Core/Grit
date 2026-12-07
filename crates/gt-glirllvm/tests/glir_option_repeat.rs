@@ -20,7 +20,14 @@ fn three_ways(name: &str) -> (support::Both, gt_driver::runner::RunReport) {
     )
     .expect("check");
     let art = res.open_gate().expect("cổng mở");
-    let dir = std::env::temp_dir().join(format!("gt-glir-optrep-{}-{name}", std::process::id()));
+    // Mỗi lần gọi một thư mục RIÊNG: hai test cùng tiến trình có thể dựng cùng một mẫu song song, và `remove_dir_all` cuối hàm của
+    // bên này xoá thư mục của bên kia (cổng sạch trên 3026468: «không ghi được …/x.d.exe.obj»).
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "gt-glir-optrep-{}-{seq}-{name}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).expect("thư mục");
     let b = match build_both(&res, art, &dir, "x") {
         Built::Ok(b) => b,
@@ -100,5 +107,72 @@ fn repeat_over_64_lowers_to_a_loop_and_agrees_on_the_boundaries() {
     ] {
         let (_, g) = three_ways(name);
         assert_eq!(g.value.as_deref(), Some(want), "{name}: {g:?}");
+    }
+}
+
+/// ADR-P2-13 §13.2 S17: `&str ==`/`!=` hạ thành `gritrt_bytes_eq` (như codegen); `main` trả 0 khi mọi so sánh đúng (kỳ vọng tính tay trong mẫu)
+#[test]
+fn str_eq_lowers_to_bytes_eq_and_agrees_on_every_boundary() {
+    let (b, g) = three_ways("glir_str_eq.gt");
+    assert_eq!(g.value.as_deref(), Some("0"), "{g:?}");
+    assert!(
+        b.glir_ir.contains("@gritrt_bytes_eq("),
+        "IR GLIR phải gọi gritrt_bytes_eq"
+    );
+}
+
+/// ADR-P2-13 §13.2 S18: kiểu đệ quy QUA THAM CHIẾU (danh sách, cặp tương hỗ `Value`/`Node`, cây nhị phân; đều trong Arena) hạ được và so được ba đường;
+/// `main` trả 0 khi mọi tổng/đếm tính tay khớp (danh sách 1..10: 55 và 10; cặp: 1 + 20 + 300 = 321; cây đầy đủ độ sâu 4: 15 nút, tổng nhãn 1..15 = 120)
+#[test]
+fn recursive_types_through_references_lower_and_agree() {
+    for name in [
+        "glir_recursive_ref_list.gt",
+        "glir_recursive_ref_mutual.gt",
+        "glir_recursive_ref_tree.gt",
+    ] {
+        let (_, g) = three_ways(name);
+        assert_eq!(g.value.as_deref(), Some("0"), "{name}: {g:?}");
+    }
+}
+
+/// ADR-P2-13 §14.7 C1: kiểu đệ quy qua `Ref` có `Secret`/`Cell` (nút ở ngăn xếp cho Secret vì Arena cấm; Arena cho Cell), đệ quy qua `&N` / `Vec<&N>` / `&[N]`:
+/// hạ được và so được ba đường; `main` trả 0 khi mọi tổng/đếm tính tay khớp (xem `note` từng mẫu)
+#[test]
+fn recursive_types_through_references_with_secret_and_cell_lower_and_agree() {
+    for name in [
+        "glir_recursive_ref_secret.gt",
+        "glir_recursive_ref_cell.gt",
+        "glir_recursive_ref_secret_cell.gt",
+        "glir_recursive_ref_vec_of_refs.gt",
+        "glir_recursive_ref_slice.gt",
+    ] {
+        let (_, g) = three_ways(name);
+        assert_eq!(g.value.as_deref(), Some("0"), "{name}: {g:?}");
+    }
+}
+
+/// C1: số `gritrt_secret_wipe` TĨNH của từng hàm trong exe trực tiếp = qua GLIR cho các mẫu đệ quy có Secret (số xoá GLIR == MIR theo hành vi do `glir_cover` khoá)
+#[test]
+fn recursive_types_with_secret_wipe_like_codegen() {
+    for name in [
+        "glir_recursive_ref_secret.gt",
+        "glir_recursive_ref_secret_cell.gt",
+    ] {
+        let (b, _) = three_ways(name);
+        let (d, g) = (wipes(&b.direct_ir), wipes(&b.glir_ir));
+        let mut total = 0;
+        for sym in b.syms.values() {
+            let (nd, ng) = (
+                d.get(sym).copied().unwrap_or(0),
+                g.get(sym).copied().unwrap_or(0),
+            );
+            assert_eq!(nd, ng, "{name} {sym}: số xoá trực tiếp {nd} ≠ GLIR {ng}");
+            total += nd;
+        }
+        eprintln!("WIPES {name} total={total}");
+        assert!(
+            total > 0,
+            "{name}: không có lệnh xoá nào — mẫu không thử Secret"
+        );
     }
 }

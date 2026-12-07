@@ -1,0 +1,8 @@
+// expect: pass
+// note: ADR-P2-13 §13.2 S18 (khoá độ nhạy sau đột biến tay `in_sub`, docs/MUT_GLIR_S17_S19.jsonl): chu trình KHÔNG qua `Ref` (qua `Vec<N>`, con trỏ thô trong prelude) vẫn ngoài tập con (fail-closed); `f` (dùng N), `h` (chỉ nhận `&N`, không đụng N: chữ ký một mình đã ngoài tập con vì chu trình N→Vec<N>→N không có Ref NẰM TRONG chu trình) và `g` (M có cạnh Ref hợp lệ rồi tới cạnh Vec) KHÔNG hạ được, `main` không gọi chúng nên vẫn hạ được; main trả 0
+▢ N<'a> { v: u8, kids: Vec<'a, N<'a>> }
+▢ M<'a> { a: &'a M<'a>, b: Vec<'a, M<'a>> }
+ƒ f(n: &N) → u8 ! ∅ { n.v }
+ƒ h(n: &N) → u8 ! ∅ { 0u8 }
+ƒ g(m: M) → u8 ! ∅ { m.b.len() as u8 }
+ƒ main() → u8 ! ∅ { 0u8 }

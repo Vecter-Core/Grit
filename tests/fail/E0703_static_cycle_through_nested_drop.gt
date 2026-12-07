@@ -1,0 +1,7 @@
+// expect: fail E0703
+// note: V4-03: như `E0703_const_cycle_through_drop` nhưng `Bomb` nằm TRONG trường của kiểu khác (drop glue lồng) và chu trình đi qua `■`
+▢ Bomb { x: u32 }
+▢ Wrap { b: Bomb }
+⊐ Drop for Bomb { ƒ drop(&!self) ! ∅ { _u ≔ S; } }
+■ S: u32 ≔ { w ≔ Wrap { b: Bomb { x: 0u32 } }; 0u32 };
+ƒ main() → u32 ! ∅ { S }

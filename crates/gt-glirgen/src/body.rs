@@ -272,6 +272,8 @@ pub fn runtime_decl(name: &str) -> Option<gt_glir::Decl> {
         "gritrt_arena_alloc" => (vec![G::I32, G::I64, G::I64], G::Ptr),
         "gritrt_arena_reset" => (vec![G::I32], G::Void),
         "gritrt_utf8_valid" => (vec![G::Ptr, G::I64], G::I32),
+        // ADR-P2-13 §13.2 S17: `&str ==` — hàm THUẦN (không I/O), chữ ký ĐÚNG như codegen (`BinOp::Eq/Ne` trên `&str`)
+        "gritrt_bytes_eq" => (vec![G::Ptr, G::I64, G::Ptr, G::I64], G::I32),
         "gritrt_heap_alloc" => (vec![G::I64, G::I64], G::Ptr),
         "gritrt_heap_free" => (vec![G::Ptr, G::I64, G::I64], G::Void),
         "gritrt_secret_wipe" => (vec![G::Ptr, G::I64], G::Void),
@@ -306,61 +308,100 @@ pub fn runtime_decl(name: &str) -> Option<gt_glir::Decl> {
 /// Trần độ sâu đệ quy của `in_sub` (bảo vệ ngăn xếp): ≥ `MAX_INSTANCE_DEPTH` của đơn hình hoá cộng phần lồng của trường ADT — instance hợp lệ
 /// sâu tới 64 mức (mẫu `e0317_*`: tuple lồng 12 mức) không bị từ chối chỉ vì độ sâu.
 const SUBSET_MAX_DEPTH: u32 = 2 * gt_types::MAX_INSTANCE_DEPTH;
-/// Ngân sách số nút kiểu mà MỘT lần kiểm `in_subset` được duyệt: chặn bùng nổ hàm mũ (ADT rộng lồng nhau `S{a: S', b: S'}`…) và chu trình qua
-/// tham chiếu (`▢ N { next: &N }` — duyệt vô hạn ⇒ hết ngân sách ⇒ ngoài tập con, fail-closed như trần độ sâu 8 cũ).
+/// Ngân sách số nút kiểu mà MỘT lần kiểm `in_subset` được duyệt: chặn bùng nổ hàm mũ (ADT rộng lồng nhau `S{a: S', b: S'}`…) và mọi duyệt
+/// vượt ngân sách (chu trình qua tham chiếu nay được `in_sub` đóng lại theo điểm bất động lớn nhất — ADR-P2-13 §13.2 S18; hết ngân sách ⇒ ngoài tập con, fail-closed).
 const SUBSET_MAX_NODES: u32 = 4096;
 
 fn in_subset(db: &TypeDb, t: &Ty) -> bool {
     let mut budget = SUBSET_MAX_NODES;
-    in_sub(db, t, 0, &mut budget)
+    in_sub(db, t, 0, &mut budget, &mut Walk::default())
 }
 
-fn in_sub(db: &TypeDb, t: &Ty, depth: u32, budget: &mut u32) -> bool {
+/// Trạng thái duyệt của `in_sub` (ADR-P2-13 §13.2 S18): ngăn xếp các instance ADT đang được mở trường, cùng số cạnh `Ty::Ref` trên đường từ gốc tới
+/// vị trí hiện tại. Mỗi phần tử ngăn xếp nhớ số cạnh `Ref` lúc mở nó.
+#[derive(Default)]
+struct Walk {
+    stack: Vec<(Ty, u32)>,
+    refs: u32,
+}
+
+/// `t` có nằm trong tập con GLIR không. Kiểu đệ quy qua tham chiếu (`⊔ L<'a> { Nil, Cons(u64, &'a L<'a>) }`) được xét theo ĐIỂM BẤT ĐỘNG LỚN NHẤT: gặp
+/// lại một instance ADT đang mở trên ngăn xếp mà đoạn chu trình có ít nhất một cạnh `Ref` ⇒ `true` (giả thiết quy nạp ngược; mọi điều kiện khác của
+/// các thành phần vẫn được kiểm vì phép kiểm là hội trên mọi kiểu tới được); gặp lại KHÔNG qua `Ref` (chu trình theo giá trị; cổng E0301 đã chặn) ⇒ `false`.
+/// Chính đáng vì kiểu GLIR của `&T` là `ptr` bất kể `T` (`lower_ty` và `gt_layout::layout_of` KHÔNG đi vào pointee của `Ref`): bố cục của `T` chỉ cần
+/// khi nạp/ghi qua con trỏ, lúc đó trường đệ quy lại là `Ref`. Trần độ sâu và ngân sách nút GIỮ (chống bùng nổ, fail-closed).
+fn in_sub(db: &TypeDb, t: &Ty, depth: u32, budget: &mut u32, w: &mut Walk) -> bool {
     if depth > SUBSET_MAX_DEPTH || *budget == 0 {
         return false;
     }
     *budget -= 1;
-    let mut rec = |x: &Ty| in_sub(db, x, depth + 1, budget);
     match t {
-        Ty::Tuple(v) => v.iter().all(rec),
-        Ty::Ref(_, inner) => match &**inner {
-            Ty::Str => true,
-            Ty::Slice(e) => rec(e),
-            i => rec(i),
-        },
-        Ty::Array(e, n) => *n <= 4096 && rec(e),
+        Ty::Tuple(v) => v.iter().all(|x| in_sub(db, x, depth + 1, budget, w)),
+        Ty::Ref(_, inner) => {
+            w.refs += 1;
+            let ok = match &**inner {
+                Ty::Str => true,
+                Ty::Slice(e) => in_sub(db, e, depth + 1, budget, w),
+                i => in_sub(db, i, depth + 1, budget, w),
+            };
+            w.refs -= 1;
+            ok
+        }
+        Ty::Array(e, n) => *n <= 4096 && in_sub(db, e, depth + 1, budget, w),
         Ty::Adt(def, args) => {
             if is_arena(db, t) {
                 return true;
             }
             if let Some(e) = vec_elem(db, t) {
-                return rec(&e);
+                return in_sub(db, &e, depth + 1, budget, w);
             }
             if let Some(v) = text_vec(db, t) {
-                return rec(&v);
+                return in_sub(db, &v, depth + 1, budget, w);
             }
             if let Some(e) = owned_elem(db, t) {
-                return rec(&e);
+                return in_sub(db, &e, depth + 1, budget, w);
             }
             // `Atomic<T>` = `{T}` với T số nguyên (như `atomic_slot` của codegen); `Mutex<T, L>` = `{T, i64 khoá}` (`lower_ty`)
             if is_lang(db, t, gt_types::Lang::Atomic) {
                 return crate::variant_fields(db, *def, args, 0)
                     .is_ok_and(|fs| matches!(fs.as_slice(), [Ty::Int(it)] if it.bits() <= 64));
             }
-            if is_cap(db, t)
+            let expands = is_cap(db, t)
+                || is_cell(db, t)
+                || is_secret(db, t)
+                || is_lang(db, t, gt_types::Lang::Mutex)
+                || plain_struct(db, def)
+                || matches!(
+                    db.adts.get(def).map(|a| &a.kind),
+                    Some(gt_types::AdtKind::Enum(_))
+                );
+            if !expands {
+                return false;
+            }
+            // instance đang mở trên ngăn xếp: chu trình. Có `Ref` trên đoạn chu trình ⇒ hợp lệ (điểm bất động lớn nhất); theo giá trị ⇒ ngoài tập con
+            if let Some((_, r0)) = w.stack.iter().find(|(x, _)| x == t) {
+                return w.refs > *r0;
+            }
+            w.stack.push((t.clone(), w.refs));
+            let ok = if is_cap(db, t)
                 || is_cell(db, t)
                 || is_secret(db, t)
                 || is_lang(db, t, gt_types::Lang::Mutex)
                 || plain_struct(db, def)
             {
-                return crate::variant_fields(db, *def, args, 0).is_ok_and(|fs| fs.iter().all(rec));
-            }
-            match db.adts.get(def).map(|a| &a.kind) {
-                Some(gt_types::AdtKind::Enum(vs)) => (0..vs.len()).all(|v| {
-                    crate::variant_fields(db, *def, args, v).is_ok_and(|fs| fs.iter().all(&mut rec))
-                }),
-                _ => false,
-            }
+                crate::variant_fields(db, *def, args, 0)
+                    .is_ok_and(|fs| fs.iter().all(|x| in_sub(db, x, depth + 1, budget, w)))
+            } else {
+                match db.adts.get(def).map(|a| &a.kind) {
+                    Some(gt_types::AdtKind::Enum(vs)) => (0..vs.len()).all(|v| {
+                        crate::variant_fields(db, *def, args, v)
+                            .is_ok_and(|fs| fs.iter().all(|x| in_sub(db, x, depth + 1, budget, w)))
+                    }),
+                    _ => false,
+                }
+            };
+            w.stack.pop();
+            ok
         }
         // `f64` (ADR-P2-02 quyết định 2026-11-26: opcode `fbin`/`funop`/`fcmp`, cast `sitofp`/`uitofp`/`fptosi`/`bitcast`)
         Ty::Float(FloatTy::F64) => true,
@@ -3517,6 +3558,22 @@ impl Lw<'_> {
                 (None, Some(p)) => (self.fcmp(p, a, b), Ty::Bool),
                 (None, None) => return un("BinaryOp f64 lạ"),
             });
+        }
+        // `&str == &str` / `!=` (FB-C13; ADR-P2-13 §13.2 S17): như codegen — `gritrt_bytes_eq(ap, an, bp, bn) → i32` rồi `icmp ne 0` (`Eq`) / `icmp eq 0` (`Ne`)
+        if matches!(op, BinOp::Eq | BinOp::Ne)
+            && matches!(ta, Ty::Ref(false, inner) if matches!(**inner, Ty::Str))
+        {
+            let (ap, an) = self.split_fat(a);
+            let (bp, bn) = self.split_fat(b);
+            let Some(r) = self.io_call("gritrt_bytes_eq", G::I32, vec![ap, an, bp, bn]) else {
+                return un("&str ==: không có kết quả");
+            };
+            let pred = if op == BinOp::Eq {
+                CmpPred::Ne
+            } else {
+                CmpPred::Eq
+            };
+            return Ok((self.cmp(pred, &G::I32, r, Opd::Int(G::I32, 0)), Ty::Bool));
         }
         let (g, signed) = match ta {
             Ty::Int(it) => (gint(*it), it.signed()),

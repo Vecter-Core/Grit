@@ -1,0 +1,16 @@
+// expect: pass
+// note: ADR-P2-13 §13.2 S17: `&str ==` trên chuỗi từ `Cap<Env>::arg/var` (I/O) — argv = ["prog"] nên arg(0) == "prog", var tên lạ = None; in "ok\n" khi mọi so sánh đúng
+ƒ main() ! {io} {
+  env ≔ root_env();
+  out ≔ root_out();
+  a ≔ env.arg(0usize);
+  ⎇ a == "prog" ∧ a != "pro" ∧ a != "prog2" ∧ a != "" {
+    out.write_str("ok\n");
+  } ⇝ {
+    out.write_str("bad\n");
+  }
+  ⌥ env.var("GRIT_NO_SUCH_VAR") {
+    Some(v) ↦ { ⎇ v == "" { out.write_str("empty\n"); } ⇝ { out.write_str("set\n"); } },
+    None ↦ out.write_str("none\n"),
+  }
+}

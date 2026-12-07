@@ -1,0 +1,39 @@
+// expect: pass
+// note: ADR-P2-13 §13.2 S18: kiểu đệ quy QUA THAM CHIẾU (danh sách trong Arena) nằm trong tập con GLIR (điểm bất động lớn nhất qua `Ref`); duyệt bằng đệ quy có `↓`; kỳ vọng tính tay: 0
+⊔ L<'a> { Nil, Cons(u64, &'a L<'a>) }
+ƒ sum<'a>(l: &'a L<'a>, fuel: u32) → u64 ! ∅ ↓ fuel {
+  ⎇ fuel == 0u32 { 0u64 } ⇝ {
+    ⌥ l {
+      L::Nil ↦ 0u64,
+      L::Cons(h, t) ↦ *h + sum(*t, fuel - 1u32),
+    }
+  }
+}
+ƒ len<'a>(l: &'a L<'a>, fuel: u32) → u64 ! ∅ ↓ fuel {
+  ⎇ fuel == 0u32 { 0u64 } ⇝ {
+    ⌥ l {
+      L::Nil ↦ 0u64,
+      L::Cons(_, t) ↦ 1u64 + len(*t, fuel - 1u32),
+    }
+  }
+}
+ƒ build<'a>(ar: &'a Arena, n: u64) → &'a L<'a> ! {mem} {
+  μl ≔ ar.alloc(L::Nil);
+  μi ≔ 1u64;
+  ⟳ i <= n ↓ n + 1u64 - i {
+    l ← ar.alloc(L::Cons(i, l));
+    i ← i + 1u64;
+  }
+  l
+}
+ƒ main() → u64 ! {mem} {
+  ar ≔ Arena::new();
+  l ≔ build(&ar, 10u64);
+  μbad ≔ 0u64;
+  ⎇ sum(l, 100u32) != 55u64 { bad ← bad + 1u64; }
+  ⎇ len(l, 100u32) != 10u64 { bad ← bad + 2u64; }
+  e ≔ build(&ar, 0u64);
+  ⎇ sum(e, 100u32) != 0u64 { bad ← bad + 4u64; }
+  ⎇ len(e, 100u32) != 0u64 { bad ← bad + 8u64; }
+  bad
+}

@@ -1,0 +1,31 @@
+// expect: pass
+// note: ADR-P2-13 §13.2 S17: `&str ==`/`!=` hạ qua GLIR thành `gritrt_bytes_eq` (như codegen, FB-C13); rỗng–rỗng, rỗng–khác rỗng, cùng độ dài khác byte cuối, tiền tố, đa byte UTF-8, lát cắt, kết quả lưu vào bool; kỳ vọng tính tay: main trả 0
+ƒ same(a: &str, b: &str) → bool ! ∅ { a == b }
+ƒ diff(a: &str, b: &str) → bool ! ∅ { a != b }
+ƒ main() → u64 ! ∅ {
+  μbad ≔ 0u64;
+  ⎇ ¬same("", "") { bad ← bad + 1; }
+  ⎇ same("", "a") { bad ← bad + 2; }
+  ⎇ same("a", "") { bad ← bad + 4; }
+  ⎇ same("abc", "abd") { bad ← bad + 8; }
+  ⎇ same("abc", "ab") { bad ← bad + 16; }
+  ⎇ same("ab", "abc") { bad ← bad + 32; }
+  ⎇ ¬same("abc", "abc") { bad ← bad + 64; }
+  ⎇ ¬same("héllo", "héllo") { bad ← bad + 128; }
+  ⎇ same("héllo", "hello") { bad ← bad + 256; }
+  ⎇ same("héllo", "hëllo") { bad ← bad + 512; }
+  ⎇ ¬diff("abc", "abd") { bad ← bad + 1024; }
+  ⎇ diff("abc", "abc") { bad ← bad + 2048; }
+  ⎇ diff("", "") { bad ← bad + 4096; }
+  ⎇ ¬diff("", "x") { bad ← bad + 8192; }
+  s ≔ "abcdef";
+  ⎇ ¬same(s.slice(1usize, 3usize), "bc") { bad ← bad + 16384; }
+  ⎇ ¬same(s.slice(2usize, 2usize), "") { bad ← bad + 32768; }
+  ⎇ same(s.slice(0usize, 3usize), s.slice(3usize, 6usize)) { bad ← bad + 65536; }
+  ⎇ ¬same(s.slice(0usize, 2usize), s.slice(0usize, 2usize)) { bad ← bad + 131072; }
+  r ≔ s.slice(4usize, 6usize) == "ef";
+  ⎇ ¬r { bad ← bad + 262144; }
+  q ≔ s.slice(4usize, 6usize) != "ef";
+  ⎇ q { bad ← bad + 524288; }
+  bad
+}

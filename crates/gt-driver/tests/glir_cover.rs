@@ -153,8 +153,12 @@ fn every_lowered_body_passes_the_glir_verifier_and_coverage_is_measured() {
     // `Option::is_some/unwrap` (ADR-P2-13 §13.1 S15: kiểm lại thẻ + xoá Secret V3-14a; 2 mẫu `glir_option_*`) — 2026-12-04: 3827/4054 thân, 21924/21971 instance; ngưỡng nâng 3827/21924
     // vòng `Repeat` n > 64 (ADR-P2-13 §13.2 S16; 5 mẫu `glir_repeat_*`) — 2026-12-04: 3835/4062 thân, 21932/21979 instance; ngưỡng nâng 3835/21932
     // + 3 mẫu sau đột biến S15/S16 (`glir_repeat_64_u8`, `glir_repeat_unit_100`, `glir_option_unwrap_plain_in_secret_module`) — 2026-12-04: 3838/4065 thân, 21935/21982 instance; ngưỡng nâng 3838/21935
+    // `&str ==`/`!=` (ADR-P2-13 §13.2 S17: `gritrt_bytes_eq`; 2 mẫu `glir_str_eq*`, `45_match_exhaustive_forms`, `eq_structural_tuple_option_struct_enum`) — 2026-12-04: 3844/4069 thân, 21941/21986 instance; ngưỡng nâng 3844/21941
+    // kiểu đệ quy qua tham chiếu (ADR-P2-13 §13.2 S18: `in_sub` điểm bất động lớn nhất; 3 mẫu `glir_recursive_ref_*`) — 2026-12-04: 3855/4080 thân, 21952/21997 instance; ngưỡng nâng 3855/21952
+    // 2 mẫu khoá độ nhạy `in_sub` sau đột biến (`glir_enum_fn_variant_not_lowered`, `glir_recursive_vec_not_lowered`; chỉ `main` của chúng hạ được) — 2026-12-04: 3857/4086 thân, 21954/22003 instance; ngưỡng nâng 3857/21954
+    // đệ quy qua `Ref` có `Secret`/`Cell` (ADR-P2-13 §14.7 C1; 5 mẫu `glir_recursive_ref_{secret,cell,secret_cell,vec_of_refs,slice}`) — 2026-12-04: 3875/4104 thân, 21972/22021 instance; ngưỡng nâng 3875/21972
     assert!(
-        lowered >= 3838 && inst_ok >= 21935,
+        lowered >= 3875 && inst_ok >= 21972,
         "độ phủ GLIR giảm: thân {lowered}/{total}, instance {inst_ok}/{inst_total}"
     );
 }
@@ -1394,8 +1398,8 @@ fn glir_interpreter_agrees_with_the_mir_interpreter_on_generated_deep_tuples() {
 }
 
 /// Kiểm tập con của bước hạ phải DỪNG trên kiểu lớn theo hàm mũ và kiểu có chu trình qua tham chiếu (ngân sách nút `SUBSET_MAX_NODES`; trần độ sâu đã
-/// nới 8 → 128 nên KHÔNG có ngân sách thì `▢ S30 { a: S29, b: S29 }` duyệt 2^31 nút ⇒ treo) và fail-closed (hàm nhận `&S30` không hạ), hàm khác vẫn
-/// hạ. Treo quá 60 giây ⇒ đỏ.
+/// nới 8 → 128 nên KHÔNG có ngân sách thì `▢ S30 { a: S29, b: S29 }` duyệt 2^31 nút ⇒ treo) và fail-closed (hàm nhận `&S30` không hạ); chu trình qua
+/// tham chiếu hạ được từ S18 (xem dưới). Treo quá 60 giây ⇒ đỏ.
 #[test]
 fn lowering_terminates_on_exponential_and_cyclic_types() {
     let mut src = String::from(
@@ -1438,10 +1442,13 @@ fn lowering_terminates_on_exponential_and_cyclic_types() {
         .recv_timeout(std::time::Duration::from_secs(60))
         .expect("hạ GLIR không dừng trên kiểu lớn theo hàm mũ / có chu trình qua tham chiếu");
     assert!(keys.iter().any(|k| k == "main::h"), "{keys:?}");
+    // ADR-P2-13 §13.2 S18 (2026-12-04): chu trình QUA THAM CHIẾU (`N { l: &N, r: &N }`) nay nằm trong tập con (điểm bất động lớn nhất của `in_sub`) ⇒ `f`, `g` hạ được;
+    // kiểu lớn theo hàm mũ KHÔNG qua tham chiếu (`S30`) vẫn hết ngân sách ⇒ `w` không hạ (fail-closed)
     assert!(
-        !keys.iter().any(|k| k == "main::f" || k == "main::w"),
+        keys.iter().any(|k| k == "main::f") && keys.iter().any(|k| k == "main::g"),
         "{keys:?}"
     );
+    assert!(!keys.iter().any(|k| k == "main::w"), "{keys:?}");
 }
 
 /// Chương trình SINH dùng `Vec<T>` (intrinsic không thân MIR; hạ như `Intr::Vec*` của codegen: `{arena, null, 0, 0}`, tăng trưởng gấp đôi tối thiểu 4 qua

@@ -1,0 +1,7 @@
+// expect: fail E0703
+// note: V4-03: Drop của giá trị có kiểu THAM SỐ trong hàm đa hình (`id_drop<T>`) nằm trên đường từ `□` ⇒ coi mọi `drop` người dùng là đích có thể (fail-closed)
+▢ Bomb { x: u32 }
+⊐ Drop for Bomb { ƒ drop(&!self) ! ∅ { _u ≔ C; } }
+ƒ id_drop<T>(x: T) → u32 ! ∅ { 0u32 }
+□ C: u32 ≔ id_drop(Bomb { x: 0u32 });
+ƒ main() → u32 ! ∅ { C }

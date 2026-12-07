@@ -802,6 +802,8 @@ pub fn runtime_model_sig(name: &str) -> Option<(Vec<Ty>, Ty)> {
         "gritrt_arena_alloc" => (vec![Ty::I32, Ty::I64, Ty::I64], Ty::Ptr),
         "gritrt_arena_reset" => (vec![Ty::I32], Ty::Void),
         "gritrt_utf8_valid" => (vec![Ty::Ptr, Ty::I64], Ty::I32),
+        // ADR-P2-13 §13.2 S17: `&str ==` (FB-C13) — mô hình thuần, không I/O
+        "gritrt_bytes_eq" => (vec![Ty::Ptr, Ty::I64, Ty::Ptr, Ty::I64], Ty::I32),
         "gritrt_heap_alloc" => (vec![Ty::I64, Ty::I64], Ty::Ptr),
         "gritrt_heap_free" => (vec![Ty::Ptr, Ty::I64, Ty::I64], Ty::Void),
         "gritrt_secret_wipe" => (vec![Ty::Ptr, Ty::I64], Ty::Void),
@@ -1103,6 +1105,23 @@ fn runtime_call(
         return Ok(Some(Val::Int(u128::from(
             std::str::from_utf8(&bytes).is_ok(),
         ))));
+    }
+    if name == "gritrt_bytes_eq" {
+        // `gritrt_bytes_eq(ap, an, bp, bn)` (FB-C13; ADR-P2-13 §13.2 S17), viết lại theo cột ngữ nghĩa của `docs/TCB_INTRINSICS.md`, KHÔNG liên kết `gt-rt`:
+        // `an ≠ bn` ⇒ 0 và KHÔNG đọc con trỏ; `an = 0` ⇒ 1 và KHÔNG đọc (null hợp lệ); ngược lại đọc `an` byte mỗi bên (byte chưa ghi/mảnh con trỏ/
+        // ngoài vùng/null/vùng đã giải phóng ⇒ `Ub`) và trả 1 ⇔ bằng nhau. Mô hình CHẶT hơn runtime ở hai chỗ (ADR-P2-13 §14.4; chỉ có thể làm ĐỎ, không làm xanh giả, vì `Ub` là thất bại ở mọi bộ so): (i) null với `n > 0`: runtime `ffi_bytes` ⇒ `None` ⇒ 0 (V3-39), mô hình `Ub`; (ii) `n > isize::MAX`: runtime trả 0, mô hình `Ub` (Grit không tạo được, CHƯA KIỂM.)
+        let [Val::Ptr(a, ao), Val::Int(an), Val::Ptr(b, bo), Val::Int(bn)] = vals else {
+            return Err(ub("đối số phải là (ptr, i64, ptr, i64)"));
+        };
+        if an != bn {
+            return Ok(Some(Val::Int(0)));
+        }
+        if *an == 0 {
+            return Ok(Some(Val::Int(1)));
+        }
+        let x = region_bytes(mem, glob, *a, *ao, *an).map_err(|e| ub(&e))?;
+        let y = region_bytes(mem, glob, *b, *bo, *bn).map_err(|e| ub(&e))?;
+        return Ok(Some(Val::Int(u128::from(x == y))));
     }
     if let Some(r) = io_call(name, vals, mem, glob) {
         return r;
