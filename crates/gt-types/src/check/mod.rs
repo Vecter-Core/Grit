@@ -1157,8 +1157,8 @@ impl<'e, 'a> Checker<'e, 'a> {
             },
             ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => {
                 match self.types.get(&base.id).map(|t| self.infer.resolve(t)) {
-                    // V3-07: autoderef bóc MỌI lớp `Ref` ⇒ mọi lớp phải là `&!`
-                    Some(t @ Ty::Ref(..)) => Self::ref_chain_mut(&t),
+                    // V3-07: autoderef bóc MỌI lớp `Ref` ⇒ mọi lớp phải là `&!`; V4-02: và `base` không nằm sau `&` chia sẻ
+                    Some(t @ Ty::Ref(..)) => Self::ref_chain_mut(&t) && self.unique_path(base),
                     Some(Ty::Err) => true,
                     _ => self.place_mutable(base),
                 }
@@ -1167,11 +1167,36 @@ impl<'e, 'a> Checker<'e, 'a> {
                 op: UnaryOp::Deref,
                 operand,
             } => match self.types.get(&operand.id).map(|t| self.infer.resolve(t)) {
-                Some(Ty::Ref(m, _) | Ty::RawPtr(m, _)) => m,
+                // V4-02: `&!` chỉ ghi được khi chính con trỏ đó nằm trên đường duy nhất (không sau `&` chia sẻ)
+                Some(Ty::Ref(m, _)) => m && self.unique_path(operand),
+                Some(Ty::RawPtr(m, _)) => m,
                 // deref của kiểu không phải con trỏ đã là lỗi kiểu riêng (E0301): không kéo thêm lỗi bất biến
                 _ => true,
             },
             _ => false,
+        }
+    }
+
+    /// V4-02 (D5): đường từ gốc tới chỗ `e` là DUY NHẤT — không có lớp deref nào đi qua tham chiếu `&` chia sẻ (kể cả `&` bọc ngoài một
+    /// `&!`: `&&!T`, hay trường `&!T` của struct đứng sau `&`). Chỉ xét lớp con trỏ; độ bất biến của gốc `μ` do `place_mutable` xét. Con trỏ thô
+    /// là điểm cắt (chỗ trỏ tới không thuộc đường). Biểu thức không phải chỗ (kết quả lời gọi…) sở hữu giá trị của nó ⇒ duy nhất.
+    pub(crate) fn unique_path(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => {
+                match self.types.get(&base.id).map(|t| self.infer.resolve(t)) {
+                    Some(t @ Ty::Ref(..)) => Self::ref_chain_mut(&t) && self.unique_path(base),
+                    Some(Ty::Err) => true,
+                    _ => self.unique_path(base),
+                }
+            }
+            ExprKind::Unary {
+                op: UnaryOp::Deref,
+                operand,
+            } => match self.types.get(&operand.id).map(|t| self.infer.resolve(t)) {
+                Some(Ty::Ref(m, _)) => m && self.unique_path(operand),
+                _ => true,
+            },
+            _ => true,
         }
     }
 

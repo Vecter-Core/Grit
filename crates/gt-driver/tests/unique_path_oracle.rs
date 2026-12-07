@@ -72,25 +72,22 @@ fn place_mutability_through_ref_layers_matches_an_independent_model() {
         let pty = ty.replace("'a ", "").replace("<'a>", "");
         // biểu thức chỗ: `*` tường minh cho lớp ref; `.f` cho Wrap (auto-deref khi đang đứng trên ref)
         let mut e = String::from("x");
-        let mut cur_is_ref = false;
+        // `inner` = biểu thức bên trong khi `e` vừa là `(*inner)`: lớp `Wrap` kế tiếp có thể dùng auto-deref `inner.f`
+        let mut inner: Option<String> = None;
         for l in &layers {
             match l {
                 Layer::Shared | Layer::Unique => {
+                    inner = Some(e.clone());
                     e = format!("(*{e})");
-                    cur_is_ref = false;
                 }
                 Layer::Wrap => {
-                    // thỉnh thoảng bỏ `*` trước `.f` để dùng auto-deref
-                    if e.starts_with("(*") && r.below(2) == 0 {
-                        e = format!("{}.f", &e[2..e.len() - 1]);
-                    } else {
-                        e = format!("{e}.f");
-                    }
-                    cur_is_ref = false;
+                    e = match inner.take() {
+                        Some(i) if r.below(2) == 0 => format!("{i}.f"),
+                        _ => format!("{e}.f"),
+                    };
                 }
             }
         }
-        let _ = cur_is_ref;
         // lá cuối cùng sau lớp Wrap cuối là lớp ref (đã ép ở trên) nên `e` kết thúc bằng deref của lá
         let body = match op {
             0 => format!("{e} ← 7u64;"),

@@ -1,0 +1,20 @@
+// expect: pass
+// note: V4-02/FB-V4-02 đối chứng: đường duy nhất (`&!` suốt dọc) vẫn ghi/mượn được — sửa D5 không được làm đỏ OAN
+▢ Cnt { n: u64 }
+⊐ Cnt { ƒ set(&!self, v: u64) ! ∅ { self.n ← v; } }
+▢ Wrap<'a> { p: &!'a u64, c: &!'a Cnt }
+ƒ bump(w: &!Wrap) ! ∅ { *w.p ← 88u64; q ≔ &!(*w.p); *q ← 89u64; w.c.set(5u64); w.c.n ← 6u64; }
+ƒ pick(r: &!u64) → &!u64 ! ∅ { r }
+ƒ twice(r: &!&!u64) ! ∅ { **r ← 7u64; p ≔ &!(**r); *p ← 8u64; }
+ƒ main() → u64 ! ∅ {
+  μ v ≔ 1u64;
+  μ c ≔ Cnt { n: 0u64 };
+  μ w ≔ Wrap { p: &!v, c: &!c };
+  bump(&!w);
+  μ x ≔ 0u64;
+  μ rx: &!u64 ≔ &!x;
+  twice(&!rx);
+  y ≔ &!(*pick(&!x));
+  *y ← 10u64;
+  x
+}
