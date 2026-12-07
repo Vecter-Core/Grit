@@ -228,6 +228,7 @@ fn const_cycles(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
                 _ => {}
             };
             let mut calls: Vec<&Callee> = Vec::new();
+            let mut drop_targets: Vec<NodeId> = Vec::new();
             for bb in &b.blocks {
                 for st in &bb.statements {
                     if let gt_mir::StatementKind::Assign(_, rv) = &st.kind {
@@ -255,8 +256,25 @@ fn const_cycles(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
                         }
                         TerminatorKind::SwitchInt { discr, .. } => visit(discr),
                         TerminatorKind::Assert { cond, .. } => visit(cond),
+                        // V4-03: `Drop` gọi NGẦM `drop` người dùng của mọi phần của giá trị ⇒ cạnh tới các `drop` đó (cùng luật với đồ thị gọi của M8:
+                        // kiểu cụ thể ⇒ đúng các `drop` của glue; kiểu còn tham số/glue lỗi/không biết kiểu ⇒ MỌI `drop` người dùng, fail-closed)
+                        TerminatorKind::Drop { place, .. } if !t.db.user_drops.is_empty() => {
+                            let glue = gt_mir::types::place_ty(b, place)
+                                .filter(|ty| !ty.has_param() && !ty.has_infer())
+                                .and_then(|ty| t.db.drop_glue(&ty).ok());
+                            match glue {
+                                Some(g) => g.calls(&mut drop_targets),
+                                None => drop_targets.extend(t.db.user_drops.values().copied()),
+                            }
+                        }
                         _ => {}
                     }
+                }
+            }
+            for n in drop_targets {
+                targets.insert(n);
+                if si > 0 {
+                    contract_targets[i].insert(n);
                 }
             }
             for c in calls {
