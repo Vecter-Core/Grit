@@ -20,7 +20,14 @@ fn three_ways(name: &str) -> (support::Both, gt_driver::runner::RunReport) {
     )
     .expect("check");
     let art = res.open_gate().expect("cổng mở");
-    let dir = std::env::temp_dir().join(format!("gt-glir-optrep-{}-{name}", std::process::id()));
+    // Mỗi lần gọi một thư mục RIÊNG: hai test cùng tiến trình có thể dựng cùng một mẫu song song, và `remove_dir_all` cuối hàm của
+    // bên này xoá thư mục của bên kia (cổng sạch trên 3026468: «không ghi được …/x.d.exe.obj»).
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "gt-glir-optrep-{}-{seq}-{name}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).expect("thư mục");
     let b = match build_both(&res, art, &dir, "x") {
         Built::Ok(b) => b,
