@@ -388,6 +388,20 @@ fn secret_moved_into_a_divergent_call_is_wiped_in_the_interpreter_v3_14c() {
     );
 }
 
+/// V4-04 (Gemini V4): `h.t.0(h)` — callee là con trỏ hàm nằm TRONG `h` (chứa `Secret`), `h` MOVE vào lời gọi phân kỳ. Thông dịch MIR phải đọc callee TRƯỚC khi xoá `h`
+/// (trước sửa: ICE "đọc _1 chưa gán / đã chết"). Tính tay (khớp IR LLVM: 3 `gritrt_secret_wipe` trong `main`): `Secret::new` move vào tuple (1), tuple move vào `Holder` (1), `h` move vào lời gọi phân kỳ (1); `sink` thoát qua `core::exit`
+/// khi `h` còn sống (không drop: giới hạn đã ghi ở FB-V3-14c "Secret CÒN SỐNG tại lời gọi phân kỳ") ⇒ tổng 3; kết thúc `ProgramExit(7)`.
+#[test]
+fn divergent_call_through_fn_pointer_inside_moved_secret_aggregate_v4_04() {
+    let src = "▢ Holder { t: (ƒ(Holder) → ! ! {div}, Secret<u64>) }\nƒ sink(h: Holder) → ! ! {div} { core::exit(7u32) }\nƒ main() → u32 ! {div} {\n  h ≔ Holder { t: (sink, Secret::new(42u64)) };\n  h.t.0(h)\n}\n";
+    let mut res = check(&inputs(src), &Options::default()).expect("đầu vào hợp lệ");
+    assert!(res.verdict.allows_output(), "{:?}", res.report.diagnostics);
+    let art = res.take_gated().expect("cổng mở");
+    let (r, stats) = gt_driver::runner::run_main_stats(art, 10_000_000);
+    assert!(matches!(r.end, RunEnd::ProgramExit(7)), "{:?}", r.end);
+    assert_eq!(stats.secret_wipes, 3, "số lần xoá");
+}
+
 /// V3-14c, đột biến `if self.is_secret_place(..)` → `true` (sổ `docs/MUT_V3_14C.jsonl`): chỗ bị move vào lời gọi phân kỳ có kiểu `T` CÓ THỂ chứa Secret
 /// (`moved_secret_args` lọc theo kiểu chưa thế) nhưng ở lần chạy này `T = u32` ⇒ KHÔNG được đếm/xoá. Tính tay: `{ _s ≔ Secret::new(5u32); }` hết phạm vi = 1 xoá;
 /// `fwd(7u32)` không thêm xoá nào ⇒ 1.

@@ -2531,6 +2531,11 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         target: Option<gt_mir::BasicBlock>,
         divergent_wipes: &[Place],
     ) -> R<()> {
+        // V4-04: callee là giá trị (`h.t.0(h)`) có thể nằm TRONG chỗ sắp bị xoá (V3-14c) ⇒ nạp vào giá trị SSA TRƯỚC khi xoá (callee rồi đối số, §3a, như thông dịch MIR)
+        let callee_value = match callee {
+            Callee::Value(o) => Some(self.operand(fx, o)?),
+            _ => None,
+        };
         let mut vals: Vec<BasicValueEnum<'ctx>> = Vec::new();
         let mut tys: Vec<Ty> = Vec::new();
         for a in args {
@@ -2570,8 +2575,10 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                     self.intrinsic(fx, intr, &key, &gargs, args, &vals, &tys, &dest_ty)?
                 }
             }
-            Callee::Value(o) => {
-                let (fv, fty) = self.operand(fx, o)?;
+            Callee::Value(_) => {
+                let Some((fv, fty)) = callee_value else {
+                    return internal("gọi giá trị: callee chưa nạp");
+                };
                 let Ty::Fn(ps, r, _) = &fty else {
                     return internal("gọi giá trị không phải hàm");
                 };

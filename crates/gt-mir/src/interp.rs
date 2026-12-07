@@ -321,6 +321,14 @@ impl<'a> Interp<'a> {
                     target,
                     ..
                 } => {
+                    // V4-04: callee là giá trị (`h.t.0(h)`) có thể nằm TRONG chỗ bị MOVE làm đối số hoặc bị xoá (V3-14c) ⇒ đọc TRƯỚC cả hai (callee rồi đối số, §3a)
+                    let callee_val = match callee {
+                        Callee::Value(o) => match self.operand(o) {
+                            Ok(v) => Some(v),
+                            Err(e) => return e,
+                        },
+                        _ => None,
+                    };
                     let mut vals = Vec::new();
                     for a in args {
                         match self.operand(a) {
@@ -356,13 +364,13 @@ impl<'a> Interp<'a> {
                             let env = self.callee_env(*node, generics);
                             (*node, env)
                         }
-                        Callee::Value(o) => match self.operand(o) {
-                            Ok(V::Fn(n, g)) => {
+                        Callee::Value(_) => match callee_val {
+                            Some(V::Fn(n, g)) => {
                                 let env = self.fn_env(n, g);
                                 (n, env)
                             }
-                            Ok(other) => return Flow::Bug(format!("gọi giá trị {other:?}")),
-                            Err(e) => return e,
+                            Some(other) => return Flow::Bug(format!("gọi giá trị {other:?}")),
+                            None => return Flow::Bug("gọi giá trị: callee chưa đọc".to_string()),
                         },
                         Callee::TraitMethod {
                             trait_def,

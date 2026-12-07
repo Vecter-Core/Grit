@@ -191,10 +191,11 @@ fn secret_moved_into_a_divergent_call_is_wiped_before_the_call_v3_14c() {
 
 /// V4-04 (Gemini V4; hồi quy FB-V3-14c): lời gọi phân kỳ `h.t.0(h)` — callee (con trỏ hàm) nằm TRONG `h`, và `h` chứa `Secret` bị MOVE vào lời gọi ⇒ bị xoá TRƯỚC `call`.
 /// Phải nạp callee vào giá trị SSA TRƯỚC khi xoá chỗ nguồn (trước sửa: `call null` ⇒ SIGSEGV ở cả 3 hồ sơ; thông dịch MIR: ICE "đọc _1 chưa gán / đã chết").
-/// Mẫu `tests/pass/secret_divergent_call_through_fn_field.gt` (check xanh); `sink` thoát với trạng thái 7.
+/// Mẫu (check xanh) viết tại chỗ, KHÔNG để ở `tests/pass`: `main` của nó không hạ được qua GLIR (hằng hàm trong `Holder`) nên làm tăng lớp "không hạ được" của `corpus_exe` (ngưỡng chỉ-giảm).
+/// `sink` thoát với trạng thái 7.
 #[test]
 fn divergent_call_loads_callee_before_wiping_secret_aggregate_v4_04() {
-    let src = include_str!("../../../tests/pass/secret_divergent_call_through_fn_field.gt");
+    let src = "▢ Holder { t: (ƒ(Holder) → ! ! {div}, Secret<u64>) }\nƒ sink(h: Holder) → ! ! {div} { core::exit(7u32) }\nƒ main() → u32 ! {div} {\n  h ≔ Holder { t: (sink, Secret::new(42u64)) };\n  h.t.0(h)\n}\n";
     for p in PROFILES {
         let (code, out) = run("v4_04", src, p, "llvm");
         assert!(
@@ -207,6 +208,42 @@ fn divergent_call_loads_callee_before_wiping_secret_aggregate_v4_04() {
         out.contains("thoát với trạng thái 7"),
         "[interp] {code:?}\n{out}"
     );
+    // ORACLE CẤU TRÚC (mở rộng cho V4-04): ở mọi lời gọi GIÁN TIẾP trong `main`, giá trị callee phải được ĐỊNH NGHĨA (nạp) TRƯỚC lệnh `gritrt_secret_wipe`
+    // gần nhất đứng trước lời gọi — nếu không, callee đọc từ chỗ đã xoá (`call null`)
+    for p in PROFILES {
+        let ir = dump_ir("v4_04_ir", src, p);
+        let main = ir_fn(&ir, "__main.");
+        let lines: Vec<&str> = main.lines().collect();
+        let mut seen = 0;
+        for (i, l) in lines.iter().enumerate() {
+            let Some(rest) = l.trim().split_once("= call ").map(|(_, r)| r) else {
+                continue;
+            };
+            // `call {} %ld5(...)`: đích là giá trị cục bộ (không phải `@hàm`)
+            let Some(tgt) = rest
+                .split_whitespace()
+                .nth(1)
+                .filter(|t| t.starts_with('%'))
+            else {
+                continue;
+            };
+            let tgt = tgt.split('(').next().unwrap_or("");
+            seen += 1;
+            let def = lines[..i]
+                .iter()
+                .position(|d| d.trim().starts_with(&format!("{tgt} = ")))
+                .unwrap_or_else(|| panic!("[{p}] không thấy định nghĩa {tgt}:\n{main}"));
+            let wipe = lines[..i]
+                .iter()
+                .rposition(|d| d.contains("@gritrt_secret_wipe("))
+                .unwrap_or_else(|| panic!("[{p}] không có xoá trước lời gọi:\n{main}"));
+            assert!(
+                def < wipe,
+                "[{p}] callee {tgt} nạp SAU khi xoá (dòng {def} ≥ {wipe}):\n{main}"
+            );
+        }
+        assert_eq!(seen, 1, "[{p}] số lời gọi gián tiếp trong main:\n{main}");
+    }
 }
 
 /// V3-14c, đột biến tay "xoá TRƯỚC khi đọc đối số" (sổ `docs/MUT_V3_14C.jsonl`): `Cg::call` phải đọc đối số vào giá trị SSA RỒI mới xoá chỗ nguồn.
