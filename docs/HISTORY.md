@@ -380,3 +380,7 @@ Thứ tự: A (bảo đảm) → B (độc lập backend) → C (dùng cho AI) �
 - `TEST_UNIT gt-driver passed=312 failed=0 suites=86`; `fail_open` 587/0 MỚI. `GATE_RED`: (1) `test:rig` — `dogfood_sortlines` 7 test đỏ: `examples/sortlines/rig.lock` còn băm `std` cũ sau các đổi std của V4-11/V4-24/V4-30 (V4-37 chỉ khoá 4 capstone); (2) `unittest test_platform_tests` + `expect` — 4 test `cfg(unix)` mới của `dos_limits.rs` chưa có dòng trong `docs/PLATFORM_TESTS.md`.
 - Sửa: `rig lock` trong `examples/sortlines` (std sha256:a50161fd…); thêm 4 dòng PLATFORM_TESTS. Đã chạy: `platform_tests.py` OK (17), `test_platform_tests` OK, `dogfood_sortlines` 7 đạt/1 ignored. Các ví dụ khác (`json rpn sha256 stats wc wordfreq`) `rig check` rc=0. `apps/*` rc=11 vì đường dẫn `D:/Grit/lib/std` tuyệt đối trong rig.toml (có từ trước, không liên quan; CHƯA KIỂM đây có phải ý định).
 - CHƯA KIỂM: chưa chạy lại toàn bộ cổng sau sửa; chạy lại sau lô V4-38/V4-39c.
+
+### Cổng sạch 745230a (2026-12-08): GREEN
+- `TEST_PASSED=1328 FAILED=0 SUITES=283`; `fail_open` 587/0 MỚI; `GATE_RESULT=GREEN` (clone sạch, một lần chạy liền mạch, Linux). Phủ V4-04, 03, 02, 01, 35, 06, 05, 10, 19(a,b), 11, 24, 30, 25, 32, 08, 09, 39, 39c, 44, 21, 37 (V4-38 dừng/chờ §21).
+- CHƯA KIỂM: Windows/COFF; V4-38 chưa sửa (§21: trần SSA 4096 ô); V4-19(c,d), V4-39c oracle `⌥` chưa mở rộng; nhãn/TCB/READINESS KHÔNG đổi.
