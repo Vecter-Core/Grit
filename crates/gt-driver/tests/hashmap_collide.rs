@@ -43,6 +43,11 @@ struct Prog {
 }
 
 fn prog(seed: u64, spread: bool) -> Prog {
+    prog_x(seed, spread, false)
+}
+
+/// `extra`: chèn thêm `m.place(0usize)` (chỉ khi mô hình có ≥ 1 khoá ⇒ `ents` không rỗng) và `m.rebuild(k)` (V4-24: hai hàm công khai phải TOÀN PHẦN và giữ bất biến)
+fn prog_x(seed: u64, spread: bool, extra: bool) -> Prog {
     let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let pool = if spread {
         [50u64, 300, 700][r.below(3) as usize]
@@ -60,6 +65,18 @@ fn prog(seed: u64, spread: bool) -> Prog {
     let mut body = String::new();
     let bump = |u: &mut BTreeMap<&'static str, u64>, n: &'static str| *u.entry(n).or_default() += 1;
     for _ in 0..nops {
+        if extra && !model.is_empty() && r.chance(12) {
+            // một chùm `place(0)` đủ dài để lấp đầy bảng nếu `place` không idempotent
+            body += &"  m.place(0usize);\n".repeat(1 + r.below(90) as usize);
+            bump(&mut used, "place");
+            continue;
+        }
+        if extra && r.chance(4) {
+            let cap = [0u64, 1, 5, 64][r.below(4) as usize];
+            body += &format!("  m.rebuild({cap}usize);\n");
+            bump(&mut used, "rebuild");
+            continue;
+        }
         let k = if r.chance(8) {
             [0u64, u64::MAX][r.below(2) as usize]
         } else {
@@ -257,4 +274,72 @@ fn hashmap_random_operation_chains_with_growth_match_the_rust_model() {
         bad.len(),
         bad.join("\n")
     );
+}
+
+/// V4-24 (Gemini V4-24, Opus §19.2): `place` và `rebuild` là hàm CÔNG KHAI nên phải toàn phần và giữ bất biến "mỗi chỉ số `ents` có ≤ 1 ô, bảng còn ô trống".
+/// ≥ 40 chương trình ngẫu nhiên × ≥ 100 thao tác xen `place(0)`/`rebuild(k)`; mô hình `BTreeMap` độc lập. Trước sửa: `place` lặp lấp đầy bảng ⇒ `get` mất khoá.
+#[test]
+fn hashmap_public_place_and_rebuild_are_total_fb_v4_24() {
+    let profile = std::env::var("GT_PROFILE").unwrap_or_else(|_| "dev".to_string());
+    let mut bad = Vec::new();
+    let (mut places, mut rebuilds) = (0u64, 0u64);
+    for seed in 1..=40u64 {
+        let p = prog_x(5000 + seed, seed % 2 == 0, true);
+        places += p.used.get("place").copied().unwrap_or(0);
+        rebuilds += p.used.get("rebuild").copied().unwrap_or(0);
+        match run(&p.src, &profile, 5000 + seed) {
+            Ok(got) if got == p.want.to_string() => {}
+            Ok(got) => bad.push(format!("#{seed}: exe {got} ≠ mô hình {}", p.want)),
+            Err(e) => bad.push(format!("#{seed}: {e}")),
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{} bất đồng:\n{}",
+        bad.len(),
+        bad.join("\n")
+    );
+    assert!(
+        places >= 200 && rebuilds >= 60,
+        "phủ yếu: place {places}, rebuild {rebuilds}"
+    );
+}
+
+/// Mẫu Gemini V4-24: bảy lần `place(0)` rồi `insert(2, 20)`; `get(&2)` phải `Some(20)` (nay `None`).
+#[test]
+fn seven_place_calls_then_insert_keeps_the_key_fb_v4_24() {
+    let profile = std::env::var("GT_PROFILE").unwrap_or_else(|_| "dev".to_string());
+    let src = format!(
+        "{DEFS}ƒ main() → u64 ! {{mem}} {{\n  μar ≔ Arena::new();\n  μm ≔ std::HashMap::new(&ar);\n  m.insert(Cl {{ v: 1u64 }}, 10u64);\n{}  m.insert(Cl {{ v: 2u64 }}, 20u64);\n  ou(m.get(&Cl {{ v: 2u64 }})) *% 100u64 +% (m.len() as u64)\n}}\n",
+        "  m.place(0usize);\n".repeat(7)
+    );
+    assert_eq!(run(&src, &profile, 9001), Ok("2102".to_string()));
+}
+
+/// V4-30: `f64_put_exp` với `i64::MIN` không được tràn (độ lớn của số âm); `ci_rest_eq` với `p > len` ⇒ `false`. Cả hai nay abort `overflow` (mã 70).
+#[test]
+fn public_f64_helpers_are_total_on_extreme_inputs_v4_30() {
+    let profile = std::env::var("GT_PROFILE").unwrap_or_else(|_| "dev".to_string());
+    // "-9223372036854775808" = 20 byte; tổng byte (có trọng số vị trí) tính ở phía Rust
+    let digits = b"-9223372036854775808";
+    let mut want = 20u64;
+    for (i, c) in digits.iter().enumerate() {
+        want = want.wrapping_mul(31).wrapping_add(u64::from(*c) + i as u64);
+    }
+    let src = "ƒ main() → u64 ! ∅ {
+  μb ≔ [0u8; 32];
+  n ≔ std::f64_put_exp(&!b, 0usize, -9223372036854775807i64 - 1i64);
+  μacc ≔ n as u64;
+  μi ≔ 0usize;
+  ⟳ i < 20usize ↓ 20usize - i { acc ← acc *% 31u64 +% ((b[i] as u64) +% (i as u64)); i ← i + 1usize; }
+  acc
+}
+";
+    assert_eq!(run(src, &profile, 9002), Ok(want.to_string()));
+    let src2 = "ƒ main() → u64 ! ∅ {
+  s ≔ \"a\".as_bytes();
+  ⎇ std::ci_rest_eq(s, 5usize, s) { 1u64 } ⇝ { 0u64 }
+}
+";
+    assert_eq!(run(src2, &profile, 9003), Ok("0".to_string()));
 }
