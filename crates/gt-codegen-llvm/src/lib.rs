@@ -6,6 +6,7 @@
 //! * Thứ gì chưa hạ được ⇒ `CodegenError::Unsupported` (fail-closed: KHÔNG sinh nhị phân sai, KHÔNG đoán).
 //! * Thông dịch MIR KHÔNG phải bằng chứng cho codegen; codegen có test riêng chạy nhị phân thật.
 mod lower;
+mod ssa_agg;
 
 pub use lower::{
     Compiled, Inject, Opt, Options, RELEASE_PASSES, compile, expected_instances, lowers_prelude_fn,

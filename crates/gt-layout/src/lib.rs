@@ -14,23 +14,46 @@ pub struct Layout {
     pub align: u64,
 }
 
-fn round_up(n: u64, a: u64) -> u64 {
-    n.div_ceil(a) * a
+/// Trần cỡ MỘT đối tượng kiểu cố định (V4-38, ADR §21–§22): cỡ byte VÀ số ô (`object_weight`) đều ≤ `2^31 − 1` (mô hình mã nhỏ ±2 GiB của x86-64).
+/// Vượt ⇒ `unsupported` ("kiểu quá lớn", exit 3) ở MỌI hồ sơ; số học tràn cũng là vượt.
+pub const MAX_OBJECT: u64 = (1 << 31) - 1;
+
+/// Trần chuyển aggregate THEO GIÁ TRỊ (giá trị SSA của LLVM: load/store/ret/tham số/`phi`/…) tính bằng ô lá (V4-38, ADR §22): một số cho MỌI hồ sơ.
+/// LLVM tách giá trị SSA aggregate thành từng ô ⇒ chi phí siêu tuyến tính (đo: 1 024 ô ≈ 1 s/hàm ở release, 2 048 ô ≈ 6 s/hàm, 4 096 ô ≈ 48 s).
+/// `w > MAX_SSA_AGGREGATE_WEIGHT` ⇒ `unsupported` ("theo giá trị"); đối tượng TẠI CHỖ (`alloca`/global) không bị trần này.
+pub const MAX_SSA_AGGREGATE_WEIGHT: u64 = 1024;
+
+/// Tiền tố thông điệp của mọi lỗi vượt trần/tràn (người gọi dùng `is_too_large` để phân biệt với lỗi "chưa hỗ trợ").
+pub const TOO_LARGE: &str = "kiểu quá lớn";
+
+/// `true` nếu `err` (của `layout_of*`/`object_weight`/`check_object`) là lỗi vượt trần hoặc tràn số học hoặc lồng quá sâu.
+#[must_use]
+pub fn is_too_large(err: &str) -> bool {
+    err.starts_with(TOO_LARGE) || err.starts_with("kiểu lồng quá sâu")
 }
 
-/// Bố cục struct không đóng gói của các trường (thứ tự khai báo).
-#[must_use]
-pub fn struct_layout(fields: &[Layout]) -> Layout {
+fn too_large() -> String {
+    format!("{TOO_LARGE} (tràn số học khi tính bố cục)")
+}
+
+fn round_up(n: u64, a: u64) -> Result<u64, String> {
+    n.div_ceil(a).checked_mul(a).ok_or_else(too_large)
+}
+
+/// Bố cục struct không đóng gói của các trường (thứ tự khai báo); số học `checked_*`, tràn ⇒ `Err("kiểu quá lớn …")`.
+pub fn struct_layout(fields: &[Layout]) -> Result<Layout, String> {
     let mut off = 0u64;
     let mut align = 1u64;
     for f in fields {
-        off = round_up(off, f.align) + f.size;
+        off = round_up(off, f.align)?
+            .checked_add(f.size)
+            .ok_or_else(too_large)?;
         align = align.max(f.align);
     }
-    Layout {
-        size: round_up(off, align),
+    Ok(Layout {
+        size: round_up(off, align)?,
         align,
-    }
+    })
 }
 
 pub(crate) fn int_layout(bits: u32) -> Layout {
@@ -127,11 +150,11 @@ fn layout_compute(
         Ty::Never => Layout { size: 0, align: 1 },
         Ty::Float(FloatTy::F64) => Layout { size: 8, align: 8 },
         Ty::Float(_) => return Err("f32".to_string()),
-        Ty::Tuple(v) => struct_layout(&v.iter().map(&mut rec).collect::<Result<Vec<_>, _>>()?),
+        Ty::Tuple(v) => struct_layout(&v.iter().map(&mut rec).collect::<Result<Vec<_>, _>>()?)?,
         Ty::Array(e, n) => {
             let el = rec(e)?;
             Layout {
-                size: el.size.checked_mul(*n).ok_or("mảng quá lớn")?,
+                size: el.size.checked_mul(*n).ok_or_else(too_large)?,
                 align: el.align,
             }
         }
@@ -151,18 +174,19 @@ fn layout_compute(
                     let [t0] = fs.as_slice() else {
                         return Err("Mutex phải có đúng một trường".to_string());
                     };
-                    struct_layout(&[rec(t0)?, Layout { size: 8, align: 8 }])
+                    struct_layout(&[rec(t0)?, Layout { size: 8, align: 8 }])?
                 }
                 (AdtKind::Struct(_), _) => {
                     let fs = fields_of(db, *def, args, 0)?;
-                    struct_layout(&fs.iter().map(&mut rec).collect::<Result<Vec<_>, _>>()?)
+                    struct_layout(&fs.iter().map(&mut rec).collect::<Result<Vec<_>, _>>()?)?
                 }
                 (AdtKind::Enum(vs), _) => {
                     let mut max = 0u64;
                     for v in 0..vs.len() {
                         let fs = fields_of(db, *def, args, v)?;
-                        let l =
-                            struct_layout(&fs.iter().map(&mut rec).collect::<Result<Vec<_>, _>>()?);
+                        let l = struct_layout(
+                            &fs.iter().map(&mut rec).collect::<Result<Vec<_>, _>>()?,
+                        )?;
                         if l.align > 8 {
                             return Err("biến thể enum cần căn lề > 8".to_string());
                         }
@@ -172,10 +196,10 @@ fn layout_compute(
                     struct_layout(&[
                         Layout { size: 8, align: 8 },
                         Layout {
-                            size: 8 * k,
+                            size: k.checked_mul(8).ok_or_else(too_large)?,
                             align: 8,
                         },
-                    ])
+                    ])?
                 }
             }
         }
@@ -183,6 +207,100 @@ fn layout_compute(
         Ty::Param(_) | Ty::Infer(_) => return Err("tham số kiểu chưa được thế".to_string()),
         Ty::Err => return Err("Ty::Err sau cổng".to_string()),
     })
+}
+
+/// Bộ nhớ đệm trọng số ô theo kiểu (V4-38; như `LayoutMemo`: kiểu "cây" 2^n lá chỉ có n kiểu phân biệt).
+pub type WeightMemo = HashMap<Ty, u64>;
+
+/// Trọng số ô `weight(T)` của kiểu đã cụ thể (V4-38, ADR §20.1 bước 1): vô hướng/con trỏ/`Fn`/`!` = 1; tuple/struct = `max(1, Σ trường)`; `Mutex<T>` = `max(1, w(T) + 1)`;
+/// mảng `[E; n]` = `n · max(1, w(E))` (`n = 0` ⇒ 1); enum = `1 + max_biến_thể`. Số học `checked_*`; tràn ⇒ `Err("kiểu quá lớn …")`. Là cận trên số ô lá mà LLVM thấy.
+pub fn object_weight(db: &TypeDb, ty: &Ty, memo: &mut WeightMemo) -> Result<u64, String> {
+    weight_inner(db, ty, 0, memo)
+}
+
+fn weight_inner(db: &TypeDb, ty: &Ty, depth: u32, memo: &mut WeightMemo) -> Result<u64, String> {
+    if depth > 256 {
+        return Err("kiểu lồng quá sâu".to_string());
+    }
+    if let Some(w) = memo.get(ty) {
+        return Ok(*w);
+    }
+    let w = weight_compute(db, ty, depth, memo)?;
+    memo.insert(ty.clone(), w);
+    Ok(w)
+}
+
+fn weight_compute(db: &TypeDb, ty: &Ty, depth: u32, memo: &mut WeightMemo) -> Result<u64, String> {
+    let mut rec = |t: &Ty| weight_inner(db, t, depth + 1, memo);
+    let mut sum = |ts: &[Ty]| -> Result<u64, String> {
+        let mut s = 0u64;
+        for t in ts {
+            s = s.checked_add(rec(t)?).ok_or_else(too_large)?;
+        }
+        Ok(s.max(1))
+    };
+    Ok(match ty {
+        Ty::Int(_) | Ty::Bool | Ty::Char | Ty::Never | Ty::Float(FloatTy::F64) | Ty::Fn(..) => 1,
+        Ty::Ref(..) | Ty::RawPtr(..) => 1,
+        Ty::Float(_) => return Err("f32".to_string()),
+        Ty::Tuple(v) => sum(v)?,
+        Ty::Array(e, n) => {
+            let w = weight_inner(db, e, depth + 1, memo)?;
+            n.checked_mul(w.max(1)).ok_or_else(too_large)?.max(1)
+        }
+        Ty::Adt(def, args) => {
+            let adt = db.adts.get(def).ok_or("ADT không có trong db")?;
+            match (&adt.kind, adt.lang) {
+                (AdtKind::Struct(_), Some(Lang::Mutex)) => {
+                    let fs = fields_of(db, *def, args, 0)?;
+                    let [t0] = fs.as_slice() else {
+                        return Err("Mutex phải có đúng một trường".to_string());
+                    };
+                    weight_inner(db, t0, depth + 1, memo)?
+                        .checked_add(1)
+                        .ok_or_else(too_large)?
+                }
+                (AdtKind::Struct(_), _) => sum(&fields_of(db, *def, args, 0)?)?,
+                (AdtKind::Enum(vs), _) => {
+                    let mut max = 0u64;
+                    for v in 0..vs.len() {
+                        max = max.max(sum(&fields_of(db, *def, args, v)?)?);
+                    }
+                    max.checked_add(1).ok_or_else(too_large)?
+                }
+            }
+        }
+        Ty::Str | Ty::Slice(_) => return Err("kiểu không kích thước đứng riêng".to_string()),
+        Ty::Param(_) | Ty::Infer(_) => return Err("tham số kiểu chưa được thế".to_string()),
+        Ty::Err => return Err("Ty::Err sau cổng".to_string()),
+    })
+}
+
+/// Kiểm trần đối tượng (V4-38, ADR §21.1(2)): cỡ byte VÀ `object_weight` của `ty` phải ≤ `MAX_OBJECT`; tràn số học/lồng quá sâu cũng là vượt.
+/// `Err` CHỈ cho vi phạm trần (thông điệp bắt đầu bằng `TOO_LARGE`) — lỗi "chưa hỗ trợ" (f32, kiểu không kích thước, …) là việc của người hạ kiểu, ở đây trả `Ok`.
+pub fn check_object(
+    db: &TypeDb,
+    ty: &Ty,
+    layouts: &mut LayoutMemo,
+    weights: &mut WeightMemo,
+) -> Result<(), String> {
+    match layout_of_memo(db, ty, layouts) {
+        Ok(l) if l.size > MAX_OBJECT => {
+            return Err(format!(
+                "{TOO_LARGE}: {} byte > {MAX_OBJECT} (giới hạn backend, V4-38)",
+                l.size
+            ));
+        }
+        Err(e) if is_too_large(&e) => return Err(e),
+        _ => {}
+    }
+    match object_weight(db, ty, weights) {
+        Ok(w) if w > MAX_OBJECT => Err(format!(
+            "{TOO_LARGE}: {w} ô > {MAX_OBJECT} (giới hạn backend, V4-38)"
+        )),
+        Err(e) if is_too_large(&e) => Err(e),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -193,7 +311,7 @@ mod tests {
     fn struct_padding_follows_declaration_order() {
         let l = |s, a| Layout { size: s, align: a };
         // {u8, u32, u8}: 1 + 3 đệm + 4 + 1 + 3 đệm = 12
-        assert_eq!(struct_layout(&[l(1, 1), l(4, 4), l(1, 1)]), l(12, 4));
-        assert_eq!(struct_layout(&[]), l(0, 1));
+        assert_eq!(struct_layout(&[l(1, 1), l(4, 4), l(1, 1)]), Ok(l(12, 4)));
+        assert_eq!(struct_layout(&[]), Ok(l(0, 1)));
     }
 }

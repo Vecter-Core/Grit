@@ -138,6 +138,10 @@ impl Inject {
 pub struct Compiled {
     pub ir: String,
     pub object: Vec<u8>,
+    /// V4-38: trọng số ô lớn nhất của một giá trị SSA aggregate TRƯỚC tối ưu (bộ quét `ssa_aggregate_check`; ≤ `MAX_SSA_AGGREGATE_WEIGHT`)
+    pub ssa_weight_pre: u64,
+    /// như trên SAU `run_passes` (chỉ release*; `None` ở dev)
+    pub ssa_weight_post: Option<u64>,
 }
 
 /// Tìm `main` (cùng quy tắc với `gritc run`): thân hạng nhất `<tệp>::main`, không tham số.
@@ -286,6 +290,8 @@ struct Cg<'ctx, 'a> {
     /// V4-39: kiểu Grit → kiểu LLVM đã hạ, và bố cục `gt-layout` đã tính (kiểu "cây" 2^n lá chỉ có n kiểu phân biệt)
     ty_memo: std::cell::RefCell<BTreeMap<Ty, BasicTypeEnum<'ctx>>>,
     layout_memo: std::cell::RefCell<gt_layout::LayoutMemo>,
+    /// V4-38: trọng số ô theo kiểu (trần đối tượng `gt_layout::MAX_OBJECT`)
+    weight_memo: std::cell::RefCell<gt_layout::WeightMemo>,
 }
 
 /// Biên dịch cả chương trình. Gọi SAU khi cổng phán quyết cho phép (xanh/vàng) — chính hàm này không kiểm lại M4–M9.
@@ -349,6 +355,7 @@ pub fn compile(
         inst_names: BTreeMap::new(),
         ty_memo: std::cell::RefCell::new(BTreeMap::new()),
         layout_memo: std::cell::RefCell::new(gt_layout::LayoutMemo::new()),
+        weight_memo: std::cell::RefCell::new(gt_layout::WeightMemo::new()),
     };
 
     let main = find_main(bodies)?;
@@ -418,6 +425,9 @@ pub fn compile(
     if !violations.is_empty() {
         return Err(CodegenError::Guard(violations));
     }
+    // V4-38: trần chuyển aggregate theo giá trị, TRƯỚC mọi bước đắt (tối ưu, chọn lệnh); mọi hồ sơ như nhau
+    let ssa_weight_pre = crate::ssa_agg::ssa_aggregate_check(&cg.module)?;
+    let mut ssa_weight_post = None;
     if opts.opt.is_release() {
         cg.module
             .run_passes(RELEASE_PASSES, &tm, PassBuilderOptions::create())
@@ -425,6 +435,8 @@ pub fn compile(
         if let Err(e) = cg.module.verify() {
             return internal(format!("IR sau tối ưu không hợp lệ: {e}"));
         }
+        // V4-38: quét LẠI sau tối ưu (một pass có thể tạo giá trị aggregate mới trước khi chọn lệnh)
+        ssa_weight_post = Some(crate::ssa_agg::ssa_aggregate_check(&cg.module)?);
         if let Some(k) = opts.inject.filter(|k| k.is_post()) {
             inject_post(&cg, k)?;
         }
@@ -439,6 +451,8 @@ pub fn compile(
     Ok(Compiled {
         ir,
         object: buf.as_slice().to_vec(),
+        ssa_weight_pre,
+        ssa_weight_post,
     })
 }
 
@@ -679,11 +693,27 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         if let Some(t) = self.ty_memo.borrow().get(ty) {
             return Ok(*t);
         }
+        // V4-38 (ADR §21.1(2)): trần đối tượng — cỡ byte VÀ số ô ≤ `MAX_OBJECT`, MỌI hồ sơ, TRƯỚC khi hạ (kiểu quá lớn không bao giờ tới LLVM)
+        gt_layout::check_object(
+            &self.t.db,
+            ty,
+            &mut self.layout_memo.borrow_mut(),
+            &mut self.weight_memo.borrow_mut(),
+        )
+        .or_else(unsupported)?;
         let lt = self.lower_ty_raw(ty)?;
-        if cfg!(debug_assertions)
-            && let Ok(want) =
-                gt_layout::layout_of_memo(&self.t.db, ty, &mut self.layout_memo.borrow_mut())
-        {
+        if cfg!(debug_assertions) {
+            // `layout_of` lỗi ở đây (sau `check_object`) nghĩa là hai bên bất đồng về tính hạ được ⇒ ICE như lệch cỡ (fail-closed)
+            let want =
+                match gt_layout::layout_of_memo(&self.t.db, ty, &mut self.layout_memo.borrow_mut())
+                {
+                    Ok(w) => w,
+                    Err(e) => {
+                        return internal(format!(
+                            "gt-layout từ chối kiểu `{ty:?}` mà codegen hạ được: {e}"
+                        ));
+                    }
+                };
             let got = (
                 self.td.get_abi_size(&lt),
                 u64::from(self.td.get_abi_alignment(&lt)),

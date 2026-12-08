@@ -187,6 +187,21 @@ fn ssa_aggregate_exactly_at_cap_builds_and_runs_v4_38() {
     }
 }
 
+/// Kiểu cỡ 0 vẫn tính 1 ô mỗi phần tử (`max(1, …)`): `[(); 1025]` chuyển theo giá trị ⇒ exit 3; `[(); 1024]` chạy được; mảng lồng cỡ 0 `[[(); 40]; 40]` = 1 600 ô ⇒ exit 3.
+#[cfg(unix)]
+#[test]
+fn zero_sized_aggregate_counts_one_cell_per_element_v4_38() {
+    let moved = |ty: &str| format!("ƒ main() → u64 ! ∅ {{\n  x ≔ {ty};\n  y ≔ x;\n  7u64\n}}\n");
+    let ok = gritc("zst_1024", &moved("[(); 1024]"), "run", "dev", &[], 60);
+    assert_eq!(ok.code, Some(0), "[(); 1024] phải chạy: {}", head(&ok));
+    assert!(ok.out.contains("main trả về 7"), "{}", head(&ok));
+    for (tag, ty) in [("zst_1025", "[(); 1025]"), ("zst_nested", "[[(); 40]; 40]")] {
+        let r = gritc(tag, &moved(ty), "build", "dev", &[], 60);
+        assert_eq!(r.code, Some(3), "{ty}: phải exit 3: {}", head(&r));
+        assert!(r.out.contains("theo giá trị"), "{ty}: {}", head(&r));
+    }
+}
+
 /// Đối tượng TẠI CHỖ (không chuyển theo giá trị) lớn tới 2^31−1 byte vẫn DỰNG được ở cả 3 hồ sơ (KHÔNG chạy: khung stack 2 GiB là V4-38b).
 #[cfg(unix)]
 #[test]
@@ -229,7 +244,7 @@ fn in_place_one_mib_object_builds_and_runs_v4_38() {
 #[cfg(unix)]
 #[test]
 fn oversize_object_is_exit_3_v4_38() {
-    let cases: [(&str, &str); 4] = [
+    let cases: [(&str, &str); 7] = [
         (
             "bytes_2p31",
             "ƒ main() → u64 ! ∅ {\n  μb ≔ [0u8; 2147483648];\n  b[0] ← 1u8;\n  b[0] as u64\n}\n",
@@ -247,6 +262,21 @@ fn oversize_object_is_exit_3_v4_38() {
             // cỡ 0 lồng: 2^40 ô
             "unit_nested_2p40",
             "ƒ main() → u64 ! ∅ {\n  x ≔ [[(); 1048576]; 1048576];\n  y ≔ x;\n  7u64\n}\n",
+        ),
+        (
+            // trọng số tràn u64 (2^96 ô, cỡ 0): `checked_mul` của `object_weight`, không phải so sánh trần
+            "unit_weight_overflow",
+            "ƒ main() → u64 ! ∅ {\n  x ≔ [[[(); 4294967295]; 4294967295]; 4294967295];\n  y ≔ x;\n  7u64\n}\n",
+        ),
+        (
+            // cỡ byte tràn u64 khi nhân độ dài mảng lồng: `checked_mul` của `layout_of`
+            "bytes_mul_overflow",
+            "ƒ main() → u64 ! ∅ {\n  x ≔ [[[0u8; 4294967295]; 4294967295]; 4294967295];\n  x[0][0][0] as u64\n}\n",
+        ),
+        (
+            // cỡ byte tràn u64 khi CỘNG hai trường: `checked_add` của `struct_layout`
+            "bytes_add_overflow",
+            "ƒ main() → u64 ! ∅ {\n  t ≔ ([[0u8; 4294967295]; 4294967295], [[0u8; 4294967295]; 4294967295]);\n  7u64\n}\n",
         ),
     ];
     for (name, src) in cases {
@@ -289,8 +319,10 @@ fn interpreter_repeat_is_bounded_v4_38() {
         ("local_2p31m1", local("2147483647")),
         ("local_2p31", local("2147483648")),
         (
-            "static_3e9",
-            "■ T: [u8; 3000000000] ≔ [0u8; 3000000000];\nƒ main() → u64 ! ∅ { T[0] as u64 }\n"
+            // `□` (hằng) được thông dịch bằng cách chạy thân hằng qua cùng `Repeat`; `■` (static) thì thông dịch KHÔNG chạy được bất kể cỡ
+            // (ICE "hằng ngoài phạm vi thông dịch", KNOWN_LIMITATIONS) nên không dùng được làm mẫu ở đây
+            "const_3e9",
+            "□ T: [u8; 3000000000] ≔ [0u8; 3000000000];\nƒ main() → u64 ! ∅ { T[0] as u64 }\n"
                 .to_string(),
         ),
     ];
@@ -325,7 +357,11 @@ fn interpreter_repeat_is_bounded_v4_38() {
         "biên 2^21 nút phải chạy được: {}",
         head(&ok)
     );
-    assert!(ok.out.contains("main trả về 7"), "biên 2^21: {}", head(&ok));
+    assert!(
+        ok.out.contains("main trả về Int(7, U64)"),
+        "biên 2^21: {}",
+        head(&ok)
+    );
     let over = gritc(
         "interp_2p21p1",
         &local("2097153"),

@@ -24,6 +24,19 @@ pub enum V {
     Uninit,
 }
 
+/// Trần số nút `V` do MỘT `[v; n]` tạo ra trong thông dịch (V4-38): `n · nodes(v) ≤ 2^21`.
+const MAX_REPEAT_NODES: u64 = 1 << 21;
+
+/// Số nút của giá trị (mỗi `V` kể cả bản thân aggregate là một nút; tham chiếu/hàm/chuỗi tính 1).
+fn nodes(v: &V) -> u64 {
+    match v {
+        V::Tuple(xs) | V::Array(xs) | V::Adt(_, xs) => {
+            xs.iter().fold(1u64, |a, x| a.saturating_add(nodes(x)))
+        }
+        _ => 1,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
     Field(usize),
@@ -1380,7 +1393,17 @@ impl<'a> Interp<'a> {
     fn rvalue(&mut self, rv: &Rvalue) -> Result<V, Flow> {
         Ok(match rv {
             Rvalue::Use(o) => self.operand(o)?,
-            Rvalue::Repeat(o, n) => V::Array(vec![self.operand(o)?; *n as usize]),
+            Rvalue::Repeat(o, n) => {
+                let v = self.operand(o)?;
+                // V4-38 (ADR §20.1 bước 5): `[v; n]` là nguồn khuếch đại duy nhất của thông dịch (30 byte nguồn ⇒ 2^31 nút ≈ 100 GB) ⇒ trần `n · nút(v)` ≤ 2^21
+                // (~100 MB); vượt ⇒ hết giới hạn bộ chạy (`RunEnd::Limit`, exit 71 — như hết nhiên liệu), KHÔNG mã lỗi mới
+                if n.checked_mul(nodes(&v))
+                    .is_none_or(|total| total > MAX_REPEAT_NODES)
+                {
+                    return Err(Flow::Fuel);
+                }
+                V::Array(vec![v; *n as usize])
+            }
             Rvalue::Ref(_, _, p) => {
                 let (fr, l, path) = self.resolve(p)?;
                 V::Ref(fr, l, path)

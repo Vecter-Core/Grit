@@ -26,6 +26,7 @@
 | `crates/gt-driver/tests/v4_38_ssa_cap.rs::oversize_object_is_exit_3_v4_38` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ `ulimit -v 4194304` (V4-38) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
 | `crates/gt-driver/tests/v4_38_ssa_cap.rs::ssa_aggregate_exactly_at_cap_builds_and_runs_v4_38` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ `ulimit -v 4194304` (V4-38) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
 | `crates/gt-driver/tests/v4_38_ssa_cap.rs::ssa_aggregate_just_over_cap_is_exit_3_in_every_profile_v4_38` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ `ulimit -v 4194304` (V4-38) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
+| `crates/gt-driver/tests/v4_38_ssa_cap.rs::zero_sized_aggregate_counts_one_cell_per_element_v4_38` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ `ulimit -v 4194304` (V4-38) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
 
 (Các `cfg` TRONG thân một test — `argv_e2e.rs`, `leak_check.rs`, `gt-rt` kiểm `NUL` — không tạo test riêng nền nào; cùng một tên test chạy ở cả hai nền với nhánh mã khác nhau.)
 

@@ -49,7 +49,16 @@ pub(crate) fn variant_fields(
 }
 
 /// Kiểu GLIR của một kiểu Grit ĐÃ CỤ THỂ.
+///
+/// V4-38 (ADR §21.1(2)): dùng CHUNG trần đối tượng `gt_layout::MAX_OBJECT` với backend LLVM (cỡ byte VÀ số ô ≤ 2^31−1) ⇒ `Err("kiểu quá lớn …")` → `Unsupported`.
+/// Trần chuyển-theo-giá-trị `MAX_SSA_AGGREGATE_WEIGHT` KHÔNG áp ở đây: GLIR không phát giá trị SSA aggregate (xem `gt-glirllvm`).
 pub fn lower_ty(db: &TypeDb, ty: &Ty) -> Result<G, String> {
+    gt_layout::check_object(
+        db,
+        ty,
+        &mut gt_layout::LayoutMemo::new(),
+        &mut gt_layout::WeightMemo::new(),
+    )?;
     lower_inner(db, ty, 0)
 }
 
