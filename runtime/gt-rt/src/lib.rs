@@ -810,6 +810,8 @@ static SECRET_WIPED_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::Ato
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn gritrt_secret_wipe(p: *mut u8, len: u64) {
     if len == 0 {
+        // V4-35: kiểu cỡ 0 (`Secret<()>`) không có byte để ghi nhưng vẫn là MỘT điểm xoá đã thực thi (đơn vị đếm của kênh bằng chứng, như thông dịch MIR/GLIR); `bytes` cộng 0
+        SECRET_WIPES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         return;
     }
     // fail-closed: không bao giờ "xoá 0 byte" một cách im lặng — con trỏ null hay độ dài không biểu diễn được là lỗi của codegen/TCB
