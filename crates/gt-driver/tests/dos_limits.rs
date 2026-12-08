@@ -91,6 +91,19 @@ fn polymorphic_recursion_in_uncalled_generic_does_not_blow_up_fb_v4_08() {
     assert_red_with(&r2, "E0703", "V4-08 (hai tham số)");
 }
 
+/// V4-09: `missing()` gom MỌI hàng khai triển or-pattern (`R·A` hàng, mỗi hàng nhân bản các alternative cột sau) TRƯỚC khi so ngân sách ⇒ 3 cột × 300 alternative
+/// (~2,7 KB mã) hết bộ nhớ dưới 1,5 GiB (abort, mã 134). Sau sửa: đếm trước khi cấp phát ⇒ E0305 (vượt giới hạn khai triển).
+#[cfg(unix)]
+#[test]
+fn or_pattern_expansion_is_counted_before_it_is_allocated_fb_v4_09() {
+    let alt = vec!["()"; 300].join("|");
+    let src = format!(
+        "ƒ main() → u32 ! ∅ {{\n  x ≔ ((), (), ());\n  ⌥ x {{ ({alt}, {alt}, {alt}) ↦ 0u32 }}\n}}\n"
+    );
+    let r = gritc_check("v409", &src, 2, 1_572_864, 60);
+    assert_red_with(&r, "E0305", "V4-09");
+}
+
 const STD: &str = include_str!("../../../lib/std/src/std.gt");
 const STD_ORD: &str = include_str!("../../../lib/std/src/std_ord.gt");
 const STD_ORD_INT: &str = include_str!("../../../lib/std/src/std_ord_int.gt");
