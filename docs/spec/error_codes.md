@@ -68,7 +68,7 @@ Cột "Test mẫu" là file trong `tests/fail|warn` đã có từ M0.
 | S101 | Secret nằm trong nguồn (mẫu nhận dạng: khoá cloud, token VCS, PEM, JWT…) | M9 | S101_key_in_source, S101_github_token, S101_private_key_block, S101_jwt_in_comment |
 | S102 | Literal chuỗi entropy cao gán cho tên gợi ý secret | M9 | S102_api_key_entropy, S102_password_with_digit, S102_const_token |
 | S201 | `declassify` trên `Secret<T>` | M9 | S201_declassify, S201_declassify_branch, S201_declassify_in_method, S201_static_declassify |
-| S202 | Giá trị nhạy cảm chảy tới sink `io` | M9 | S202_secret_to_io, S202_declassified_to_log, S202_derived_value, S202_secret_via_deref_write, S202_secret_via_cell_set |
+| S202 | Giá trị nhạy cảm chảy tới sink `io` | M9 | S202_secret_to_io, S202_declassified_to_log, S202_derived_value, S202_secret_via_deref_write, S202_secret_via_cell_set, S202_secret_via_tuple_ref, S202_secret_via_struct_ref, S202_secret_via_option_ref, S202_secret_via_fn_returned_ref |
 | S203 | `■` chứa `Secret`: sống bằng tiến trình, không bao giờ bị xoá | M9 | S203_static_holds_secret, pass/S203_ok_static_plain |
 | N0601 | Check tràn hạ thành runtime | M7 | pass/02_sum_loop |
 | N0602 | Check biên mảng hạ thành runtime | M7 | — |
