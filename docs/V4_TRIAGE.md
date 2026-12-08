@@ -125,3 +125,8 @@ Môi trường: `target/debug/gritc` và `target/release/gritc` dựng lại b�
 | Mã | Trạng thái | Ghi chú |
 |---|---|---|
 | V4-35 | **ĐÓNG 2026-12-08** (`333cf22` ĐỎ → `950b04b` sửa → `8601b19` test gt-rt) | Quyết định Opus §18.1: đếm cả ô cỡ 0. Sửa một dòng ở `gritrt_secret_wipe`; `secret_wipe::zero_sized_secret_wipes_count_like_the_interpreter_v4_35` + bộ sinh có `Secret::new(())`; tắt sửa ⇒ ĐỎ; `docs/MUT_V4_35.jsonl` (7: 4 tự động + 3 tay, 7 giết). Không FB (không soundness/FN). Mã B6 đổi ⇒ dòng "Đổi mã" ở `TCB_INTRINSICS.md` B6; trạng thái TCB/READINESS KHÔNG đổi. |
+| V4-06 | **ĐÓNG 2026-12-08** (`de8e446` ĐỎ → `bed9f3f` sửa) | Lỗi thật (FN). `switchInt` trên hằng cho `cond_branch` lá literal và `⟳ <literal>`. FB-V4-06; `MUT_V4_06.jsonl` 10/10 giết. |
+| V4-05 | **ĐÓNG 2026-12-08** (`43debb8` ĐỎ → `39dfd14` sửa) | Lỗi thật (FN + báo oan). `is_read_only` có kiểu + chụp Move tại điểm đánh giá. FB-V4-05; `MUT_V4_05.jsonl`: 24, 9 SỐNG (nợ: oracle so giá trị chạy). |
+| V4-22 | **KHOÁ 2026-12-08** (mẫu trong `43debb8`) | KHÔNG phải lỗi: `s.consume(s.f)` với self theo giá trị ⇒ E0401 đúng §3a. Không sửa; mẫu khoá hành vi. |
+| V4-10 | **ĐÓNG 2026-12-08** (`f44d7d6` ĐỎ → `7ac2e67` sửa) | Lỗi thật (FN). Biến thể enum đẩy nghĩa vụ ràng buộc. FB-V4-10; `MUT_V4_10.jsonl` 6/6 giết. |
+| V4-19 (a,b) | **ĐÓNG 2026-12-08** (`8b2f296` ĐỎ → `4d8bb0e` sửa) | Lỗi thật (cảnh báo vàng thiếu S202; không đổi cổng). points-to qua Aggregate/Call. FB-V4-19; `MUT_V4_19.jsonl`: 6, 1 SỐNG. (c,d) chưa làm. `examples/json` 14 → 22 cảnh báo. |
