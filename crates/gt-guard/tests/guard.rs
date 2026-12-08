@@ -1436,3 +1436,91 @@ fn poison_flags_are_read_through_the_api_v3_22() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// V4-38b (stack clash, ADR §23.2): luật G10 — mọi hàm CÓ THÂN phải mang `"probe-stack"="inline-asm"` (trước VÀ sau tối ưu); cấm tắt/nới probe
+// (`no-stack-arg-probe`, `stack-probe-size`); G7 chỉ cho phép ĐÚNG cặp `probe-stack=inline-asm`. Hàm chỉ khai báo không bị đòi.
+// Thông điệp vi phạm mang tiền tố `G10` để test bám đúng luật (không bám G7).
+
+/// IR một hàm `@f` có thân với đúng chuỗi thuộc tính `attrs` (rỗng = không nhóm thuộc tính).
+fn probe_fn(attrs: &str) -> String {
+    if attrs.is_empty() {
+        "define void @f() {\nbb0:\n  ret void\n}\n".to_string()
+    } else {
+        format!("define void @f() #0 {{\nbb0:\n  ret void\n}}\nattributes #0 = {{ {attrs} }}\n")
+    }
+}
+
+/// Đúng: `probe-stack=inline-asm` ⇒ chấp nhận ở CẢ HAI giai đoạn (trước sửa: G7 từ chối ⇒ ĐỎ).
+#[test]
+fn function_with_inline_probe_is_accepted_v4_38b() {
+    let ir = probe_fn("\"probe-stack\"=\"inline-asm\"");
+    assert_eq!(text_check(&ir), Vec::<String>::new());
+    assert_eq!(text_post(&ir), Vec::<String>::new());
+}
+
+/// Thiếu `probe-stack` trên hàm có thân ⇒ từ chối trước VÀ sau tối ưu (trước sửa: chấp nhận ⇒ ĐỎ).
+#[test]
+fn function_without_probe_stack_is_rejected_before_and_after_optimisation_v4_38b() {
+    let ir = probe_fn("");
+    for (when, v) in [("trước", text_check(&ir)), ("sau", text_post(&ir))] {
+        assert!(has(&v, "G10"), "{when} tối ưu: {v:?}");
+    }
+    // hàm có thuộc tính khác nhưng không có probe-stack: vẫn thiếu
+    let ir = probe_fn("nounwind");
+    for (when, v) in [("trước", text_check(&ir)), ("sau", text_post(&ir))] {
+        assert!(has(&v, "G10"), "{when} tối ưu (nounwind): {v:?}");
+    }
+}
+
+/// Giá trị khác `inline-asm` (tên hàm probe = lời gọi ở mức máy mà Guard không thấy) ⇒ từ chối trước VÀ sau tối ưu.
+#[test]
+fn probe_stack_with_any_other_value_is_rejected_v4_38b() {
+    for val in ["__probestack", "inline-asm ", "", "Inline-Asm"] {
+        let ir = probe_fn(&format!("\"probe-stack\"=\"{val}\""));
+        for (when, v) in [("trước", text_check(&ir)), ("sau", text_post(&ir))] {
+            assert!(has(&v, "G10"), "{when} tối ưu, giá trị `{val}`: {v:?}");
+        }
+    }
+}
+
+/// Tắt/nới probe ngay cả khi `probe-stack=inline-asm` còn đó ⇒ từ chối trước VÀ sau tối ưu.
+#[test]
+fn disabling_or_loosening_the_probe_is_rejected_v4_38b() {
+    for extra in [
+        "\"no-stack-arg-probe\"",
+        "\"no-stack-arg-probe\"=\"true\"",
+        "\"stack-probe-size\"=\"1048576\"",
+        "\"stack-probe-size\"=\"4096\"",
+    ] {
+        let ir = probe_fn(&format!("\"probe-stack\"=\"inline-asm\" {extra}"));
+        for (when, v) in [("trước", text_check(&ir)), ("sau", text_post(&ir))] {
+            assert!(has(&v, "G10"), "{when} tối ưu, {extra}: {v:?}");
+        }
+    }
+}
+
+/// G7 vẫn cấm MỌI khoá chuỗi khác trước tối ưu (danh sách cho phép chỉ gồm đúng cặp probe-stack); sau tối ưu thuộc tính vô hại vẫn được.
+#[test]
+fn other_string_attributes_are_still_rejected_before_optimisation_v4_38b() {
+    let ir = probe_fn("\"probe-stack\"=\"inline-asm\" \"foo\"=\"bar\"");
+    let v = text_check(&ir);
+    assert!(has(&v, "thuộc tính hàm dạng chuỗi `foo`"), "{v:?}");
+    assert!(
+        !has(&v, "`probe-stack`"),
+        "cặp probe-stack bị G7 báo: {v:?}"
+    );
+    assert_eq!(text_post(&ir), Vec::<String>::new());
+}
+
+/// Hàm CHỈ KHAI BÁO (runtime/intrinsic; thân do rustc dựng) không bị đòi probe-stack.
+#[test]
+fn declarations_are_not_required_to_carry_probe_stack_v4_38b() {
+    let ir = format!(
+        "declare void @ngoai()\n{}",
+        probe_fn("\"probe-stack\"=\"inline-asm\"")
+    );
+    for v in [text_check(&ir), text_post(&ir)] {
+        assert!(!has(&v, "G10"), "{v:?}");
+    }
+}

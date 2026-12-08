@@ -28,6 +28,9 @@
 | `crates/gt-driver/tests/v4_38_ssa_cap.rs::ssa_aggregate_exactly_at_cap_builds_and_runs_v4_38` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ `ulimit -v 4194304` (V4-38) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
 | `crates/gt-driver/tests/v4_38_ssa_cap.rs::ssa_aggregate_just_over_cap_is_exit_3_in_every_profile_v4_38` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ `ulimit -v 4194304` (V4-38) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
 | `crates/gt-driver/tests/v4_38_ssa_cap.rs::zero_sized_aggregate_counts_one_cell_per_element_v4_38` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ `ulimit -v 4194304` (V4-38) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
+| `crates/gt-driver/tests/v4_38b_stack_probe.rs::machine_code_has_a_probe_loop_in_the_one_mib_frame_v4_38b` | chỉ unix | đọc mã máy bằng `llvm-objdump -d` của exe ELF x86-64 (V4-38b); Windows dùng `__chkstk` (đo riêng ở máy Giang, §23.3(a)4); thiếu `llvm-objdump` ⇒ CHƯA KIỂM |
+| `crates/gt-driver/tests/v4_38b_stack_probe.rs::one_mib_frame_runs_and_three_hundred_mib_frame_is_stopped_v4_38b` | chỉ unix | chạy `gritc run` ở tiến trình con `sh` có `ulimit -s`/`ulimit -v 4194304` (V4-38b) (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
+| `crates/gt-driver/tests/v4_38b_stack_probe.rs::stack_clash_poc_never_corrupts_silently_v4_38b` | chỉ unix | PoC stack clash chạy exe ở tiến trình con `sh` có `ulimit -s`/`ulimit -v 4194304` (V4-38b); bố cục mmap/trang canh là của glibc/Linux; CHƯA KIỂM ở Windows (nơi `__chkstk` che) |
 
 (Các `cfg` TRONG thân một test — `argv_e2e.rs`, `leak_check.rs`, `gt-rt` kiểm `NUL` — không tạo test riêng nền nào; cùng một tên test chạy ở cả hai nền với nhánh mã khác nhau.)
 
