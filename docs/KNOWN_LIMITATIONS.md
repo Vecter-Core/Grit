@@ -436,5 +436,5 @@ Khi một phiên công cụ bị ngắt đột ngột, `.git/index`, ref `master
 
 ## L17 (2026-12-08, Sonnet): giới hạn DoS đã biết còn lại
 - Đối tượng kiểu-cố-định rất lớn (V4-38, CHỜ O): `[u8; N]` làm static hoặc trường struct khởi tạo bằng literal đã OOM LLVM (abort rc 134) từ N ≈ 5·10^8 dưới `ulimit -v 4194304`; thông dịch `--backend=interpreter` OOM ở local `[u8; 2147483647]`. `check` xanh. Chưa có trần cỡ đối tượng (xem HISTORY "V4-38 — DỪNG").
-- Kiểm vét cạn `⌥` (V4-39c): struct có ≥ 2^16 trường lá lồng nhau làm `check` abort stack overflow (CHƯA SỬA).
+- Kiểm vét cạn `⌥` (V4-39c, ĐÃ SỬA 2026-12-08): ma trận mẫu có > 1000 mức đệ quy nối tiếp (mỗi cột đặc hoá/mặc định/khai triển or là một mức; vd `Option<S>` với `S` có ≥ 1000 trường lá + nhánh `Some(_)`) ⇒ E0305 "vượt giới hạn khai triển" (trước đây `check` abort stack overflow, rc 134). Corpus/apps/examples/capstone/lib/std sâu nhất 14.
 - `gt-glirgen::lower_ty` biểu diễn kiểu GLIR như cây giá trị nên kích thước mũ với kiểu "cây" (không nằm trên đường `gritc build`).

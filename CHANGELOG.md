@@ -4,6 +4,7 @@
 
 ## Chưa phát hành — L17 (Gemini V4, nhánh `claude/cool-cray-hqha6n`)
 - **Sửa (công cụ, FB-V4-21):** `gritc fmt` giữ ngoặc quanh mẫu hoặc ở vế trái `≔` (edition 2) và TỪ CHỐI ghi (thoát 1) nếu `check(fmt(x))` có tập mã chẩn đoán khác `check(x)`. Hành vi mới người dùng thấy: một tệp mà định dạng làm đổi nghĩa không còn bị ghi đè.
+- **Sửa (DoS compiler, V4-39c):** vét cạn `⌥` có trần độ sâu đệ quy 1000 ⇒ E0305 "vượt giới hạn khai triển" thay vì `check` abort stack overflow (kiểu cây lồng sâu + `Some(_)`). Chỉ đổi xanh → E0305; không chương trình nào trong kho đổi.
 - **Sửa (DoS compiler):** đồ thị instance gt-term cắt ở độ sâu 64 (V4-08, E0703 thay vì hết bộ nhớ); `⌥` or-pattern đếm hàng khai triển trước khi cấp phát (V4-09, E0305); kiểu "cây" 2^n lá không còn mũ ở `needs_drop`/`layout_of`/`lower_ty` (V4-39).
 - **Sửa (std, FB-V4-24 + V4-30):** `HashMap::place` (công khai) idempotent và an toàn khi `cap == 0`; `f64_put_exp` đúng với `i64::MIN`; `ci_rest_eq` với `p > len` trả `false`. Chữ ký std không đổi.
 - **Sửa (DoS):** `bn_mul_pow2/pow10` với n ≥ 1280 trả 0 (V4-25); LSP giới hạn 64 dòng tiêu đề (V4-32).
