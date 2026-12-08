@@ -1,0 +1,8 @@
+// expect: fail E0401
+// note: V4-22 (Opus §17.2: SAI, giữ E0401) — khoá §3a: người nhận theo GIÁ TRỊ bị move trước khi đối số `s.f` được đọc (khác `&self`, đọc đối số trước)
+▢ S { f: u32 }
+⊐ S { ƒ consume(self, n: u32) → u32 ! ∅ { self.f + n } }
+ƒ main() → u32 ! ∅ {
+  s ≔ S { f: 3u32 };
+  s.consume(s.f)
+}
