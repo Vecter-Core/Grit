@@ -205,11 +205,18 @@ impl Builder<'_> {
         scoped: bool,
     ) -> R<()> {
         match &e.kind {
+            // FB-V4-06 (mở rộng FB-V3-32): lá literal KHÔNG gấp thành `Goto` (nhánh chết biến mất khỏi M6/M7/M8): `switchInt` trên hằng như `if_into`.
+            // Chỉ `completeness` (E0307, `→ !`) gấp `switchInt` hằng; `prune_unreachable` vẫn dùng tới-được cấu trúc.
             ExprKind::Lit(Lit {
-                kind: LitKind::Bool(v),
+                kind: LitKind::Bool(_),
                 ..
             }) => self.with_at(e, |b| {
-                b.terminate(TerminatorKind::Goto(if *v { t } else { f }))
+                let c = b.as_operand(e)?;
+                b.terminate(TerminatorKind::SwitchInt {
+                    discr: c,
+                    targets: vec![(0, f)],
+                    otherwise: t,
+                })
             }),
             ExprKind::Unary {
                 op: UnaryOp::Not,
@@ -2108,15 +2115,16 @@ impl Builder<'_> {
                 let head = self.new_block();
                 let body_bb = self.new_block();
                 let exit = self.new_block();
-                let lit = match &c.kind {
+                // FB-V4-06: điều kiện literal KHÔNG gấp thành `Goto` (thân/đường thoát chết biến mất khỏi M6/M7/M8): `switchInt` trên hằng
+                let lit = matches!(
+                    &c.kind,
                     ExprKind::Lit(Lit {
-                        kind: LitKind::Bool(v),
+                        kind: LitKind::Bool(_),
                         ..
-                    }) => Some(*v),
-                    _ => None,
-                };
+                    })
+                );
                 let compound = Self::is_compound_cond(c);
-                let cv = if compound {
+                let cv = if compound || lit {
                     None
                 } else {
                     Some(self.temp(Ty::Bool))
@@ -2124,23 +2132,27 @@ impl Builder<'_> {
                 self.goto(head)?;
                 self.register_head(head, LoopShape::While);
                 self.invariants_at_head(&l.invariants)?;
-                match lit {
-                    Some(true) => self.terminate(TerminatorKind::Goto(body_bb))?,
-                    Some(false) => self.terminate(TerminatorKind::Goto(exit))?,
-                    None if compound => self.cond_branch(c, body_bb, exit, true)?,
-                    None => {
-                        let cv = cv.expect("điều kiện đơn có biến tạm");
-                        self.in_stmt(|b| {
-                            let o = b.as_operand(c)?;
-                            b.assign(Place::local(cv), Rvalue::Use(o));
-                            Ok(())
-                        })?;
-                        self.terminate(TerminatorKind::SwitchInt {
-                            discr: Operand::Copy(Place::local(cv)),
-                            targets: vec![(0, exit)],
-                            otherwise: body_bb,
-                        })?;
-                    }
+                if lit {
+                    let o = self.as_operand(c)?;
+                    self.terminate(TerminatorKind::SwitchInt {
+                        discr: o,
+                        targets: vec![(0, exit)],
+                        otherwise: body_bb,
+                    })?;
+                } else if compound {
+                    self.cond_branch(c, body_bb, exit, true)?;
+                } else {
+                    let cv = cv.expect("điều kiện đơn có biến tạm");
+                    self.in_stmt(|b| {
+                        let o = b.as_operand(c)?;
+                        b.assign(Place::local(cv), Rvalue::Use(o));
+                        Ok(())
+                    })?;
+                    self.terminate(TerminatorKind::SwitchInt {
+                        discr: Operand::Copy(Place::local(cv)),
+                        targets: vec![(0, exit)],
+                        otherwise: body_bb,
+                    })?;
                 }
                 self.cur = body_bb;
                 self.enter_loop(exit, head);

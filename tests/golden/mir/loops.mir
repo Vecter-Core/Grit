@@ -272,30 +272,27 @@ fn main::while_true() -> u32 {
     let mut _1: u32; // user `i`
     let mut _2: (); // temp
     let mut _3: (); // temp
-    let mut _4: bool; // temp
-    let mut _5: (); // temp
-    let mut _6: bool; // temp
+    let mut _4: (); // temp
+    let mut _5: bool; // temp
     bb0: {
         StorageLive(_1);
         _1 = const 0_u32;
         FakeRead(LetInit, _1);
         StorageLive(_2);
         StorageLive(_3);
-        StorageLive(_4);
         goto -> bb1;
     }
     bb1: {
-        goto -> bb2;
+        switchInt(const true) -> [0: bb3, otherwise: bb2];
     }
     bb2: {
+        StorageLive(_4);
         StorageLive(_5);
-        StorageLive(_6);
-        _6 = Eq(copy _1, const 10_u32);
-        switchInt(copy _6) -> [0: bb5, otherwise: bb4];
+        _5 = Eq(copy _1, const 10_u32);
+        switchInt(copy _5) -> [0: bb5, otherwise: bb4];
     }
     bb3: {
         _2 = const ();
-        StorageDead(_4);
         StorageDead(_3);
         StorageDead(_2);
         _0 = copy _1;
@@ -303,17 +300,17 @@ fn main::while_true() -> u32 {
         return;
     }
     bb4: {
-        StorageDead(_6);
         StorageDead(_5);
+        StorageDead(_4);
         goto -> bb3;
     }
     bb5: {
-        _5 = const ();
+        _4 = const ();
         goto -> bb6;
     }
     bb6: {
-        StorageDead(_6);
         StorageDead(_5);
+        StorageDead(_4);
         _1 = AddWrap(copy _1, const 1_u32);
         _3 = const ();
         goto -> bb1;

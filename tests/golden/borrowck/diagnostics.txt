@@ -231,7 +231,10 @@ E0406_assign_while_method_ref_kept | E0406 | `b.v ← 2;` | [khoản mượn b�
 E0406_assign_while_shared | E0406 | `x ← 2;` | [khoản mượn bắt đầu ở đây @ `&x`] | gán vào `x` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_assign_while_struct_holds_ref | E0406 | `x ← 2;` | [khoản mượn bắt đầu ở đây @ `&x`] | gán vào `x` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_assign_while_unique | E0406 | `x ← 2;` | [khoản mượn bắt đầu ở đây @ `&!x`] | gán vào `x` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
+E0406_dead_false_and_branch_borrow | E0406 | `x ← 2u32;` | [khoản mượn bắt đầu ở đây @ `&!x`] | gán vào `x` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
 E0406_dead_literal_branch_borrow | E0406 | `x ← 2u32;` | [khoản mượn bắt đầu ở đây @ `&!x`] | gán vào `x` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
+E0406_dead_not_true_branch_borrow | E0406 | `x ← 2u32;` | [khoản mượn bắt đầu ở đây @ `&!x`] | gán vào `x` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
+E0406_dead_true_or_else_borrow | E0406 | `x ← 2u32;` | [khoản mượn bắt đầu ở đây @ `&!x`] | gán vào `x` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
 E0406_increment_while_borrowed | E0406 | `x ← x +% 1;` | [khoản mượn bắt đầu ở đây @ `&x`] | gán vào `x` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_move_arg_while_unique_live | E0406 | `eat(b)` | [khoản mượn bắt đầu ở đây @ `&!b`] | move `b` ra trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
 E0406_move_field_while_borrowed | E0406 | `w.b` | [khoản mượn bắt đầu ở đây @ `&w.b`] | move `w` ra trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
