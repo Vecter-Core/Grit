@@ -1,0 +1,3 @@
+// expect: fail E0406
+// note: FB-V4-06 (Gemini V4-06) — `⎇ ¬true { … }`: nhánh chết theo `¬literal` vẫn phải qua mượn (gán khi đang bị mượn &!)
+ƒ main() → u32 ! ∅ { μx ≔ 1u32; ⎇ ¬true { μr ≔ &!x; x ← 2u32; *r ← 3u32; } 0u32 }
