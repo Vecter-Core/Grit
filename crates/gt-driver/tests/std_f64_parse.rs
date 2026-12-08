@@ -2,6 +2,8 @@
 //! Oracle độc lập = chính `str::parse::<f64>` của Rust: (1) ≥ 100 000 chuỗi (bộ sinh trong test: số ngẫu nhiên in nhiều cách, chuỗi chữ số ngẫu nhiên có
 //! số mũ, chuỗi dài quanh 768 chữ số, ĐIỂM GIỮA đúng giữa hai số kề nhau và lân cận ±, số nguyên quanh 2^53, số mũ cực, đột biến văn phạm, inf/nan đủ kiểu hoa/thường)
 //! chạy qua exe LLVM một lần (stdin), so từng dòng (mã trạng thái + bit); (2) vòng `fmt_f64 → parse_f64` đồng nhất trên đúng bộ giá trị của `std_f64_fmt.rs`;
+//! LƯU Ý (V4-11): oracle `str::parse` của Rust CHỈ hợp lệ ngoài vùng Rust sai toán (dec2flt cắt số mũ ở 0x10000: mantissa ≥ 65 536 chữ số ∧ số mũ ≥ 65 536); vùng đó có test riêng
+//! `parse_f64_long_mantissa_with_large_exponent_is_exact_fb_v4_11` (mô hình đúng toán độc lập), và bộ sinh 100k bị khẳng định KHÔNG sinh chuỗi trong vùng đó.
 //! (3) ca nhỏ so BA NGUỒN: mô hình Rust ≡ thông dịch MIR ≡ exe LLVM.
 #![cfg(feature = "llvm")]
 #[path = "../../gt-mir/tests/support/progen.rs"]
@@ -458,6 +460,19 @@ fn parse_f64_matches_rust_bitwise_on_100k_strings() {
         "bộ sinh chỉ có {} chuỗi (< 100 000)",
         strs.len()
     );
+    // Oracle `str::parse` của Rust CHỈ hợp lệ ngoài vùng Rust sai toán (dec2flt cắt số mũ ở 0x10000, V4-11): bộ sinh không được sinh chuỗi mantissa ≥ 65 536 chữ số ∧ số mũ ≥ 65 536
+    for s in &strs {
+        if let Some(ep) = s.find(['e', 'E']) {
+            let digits = s[..ep].bytes().filter(u8::is_ascii_digit).count();
+            let exp: String = s[ep + 1..].chars().filter(char::is_ascii_digit).collect();
+            let big_exp = exp.len() > 5 || exp.parse::<u64>().is_ok_and(|v| v >= 65_536);
+            assert!(
+                !(digits >= 65_536 && big_exp),
+                "bộ sinh sinh chuỗi trong vùng Rust sai toán: dài {}",
+                s.len()
+            );
+        }
+    }
     let (exe, _art) = build(STDIN_PROG, "stdin").unwrap_or_else(|e| panic!("dựng exe: {e}"));
     let mut input = Vec::new();
     for s in &strs {
@@ -691,4 +706,123 @@ fn parse_f64_interpreter_equals_llvm_equals_model() {
             "thông dịch khối {ci}"
         );
     }
+}
+
+// ------------------------------------------------------------------ V4-11: mantissa dài + số mũ ≥ 6 chữ số
+/// Mô hình ĐỘC LẬP theo đúng toán (không phải `str::parse`: dec2flt của Rust cắt số mũ ở 0x10000 nên SAI với mantissa ≥ 65 536 chữ số): chữ số đầu `d` (1..9)
+/// theo sau là `z` số 0, hoặc `0.` + `z` số 0 + `d`; số mũ `±e`. Giá trị = d × 10^k với k tính bằng i128 (không tràn); bit = `str::parse` của `"{d}e{k}"` với k kẹp ±400.
+fn exact_long(shape_frac: bool, d: u8, z: usize, neg: bool, e: u64) -> (String, u64) {
+    let mant = if shape_frac {
+        format!("0.{}{d}", "0".repeat(z))
+    } else {
+        format!("{d}{}", "0".repeat(z))
+    };
+    let e = e as i128;
+    let base: i128 = if shape_frac {
+        -(z as i128) - 1
+    } else {
+        z as i128
+    };
+    let k = base + if neg { -e } else { e };
+    let k = k.clamp(-400, 400);
+    let bits = format!("{d}e{k}")
+        .parse::<f64>()
+        .expect("mô hình")
+        .to_bits();
+    (format!("{mant}e{}{e}", if neg { "-" } else { "+" }), bits)
+}
+
+#[test]
+fn parse_f64_long_mantissa_with_large_exponent_is_exact_fb_v4_11() {
+    let mut rng = Rng(0x00f6_4f64_0b04_0011);
+    let mut cases: Vec<(String, u64)> = Vec::new();
+    for z in [0usize, 7, 65_535, 65_536, 66_000, 140_000] {
+        for e in [
+            65_536u64,
+            99_999,
+            100_000,
+            655_360,
+            1_234_567,
+            99_999_999_999_999,
+            10_000_000_000_000_000_000,
+        ] {
+            for neg in [true, false] {
+                for frac in [false, true] {
+                    cases.push(exact_long(frac, 1 + rng.below(9) as u8, z, neg, e));
+                }
+            }
+        }
+        // số mũ lệch nhẹ quanh độ dài mantissa ⇒ giá trị gần 10^t (chuẩn / phi chuẩn / 0 / inf)
+        for t in [-330i64, -325, -324, -323, -1, 0, 1, 307, 308, 309, 320] {
+            let e = z as i64 + t;
+            if e >= 0 {
+                cases.push(exact_long(false, 1 + rng.below(9) as u8, z, true, e as u64));
+            }
+        }
+    }
+    // sát ngưỡng bão hoà `e > n + 1000` (n = độ dài chuỗi): số mũ = n+999, n+1000, n+1001, cả hai dấu; và mantissa toàn số 0 với số mũ 20 chữ số (⇒ 0)
+    for z in [0usize, 1_500, 70_000] {
+        for off in [999i64, 1000, 1001] {
+            for neg in [true, false] {
+                for d in 1..=8usize {
+                    let n = (1 + z) + 2 + d; // "1" + z số 0 + "e" + dấu + d chữ số
+                    let e = n as i64 + off;
+                    if e.to_string().len() == d {
+                        cases.push(exact_long(false, 1 + rng.below(9) as u8, z, neg, e as u64));
+                    }
+                }
+            }
+        }
+        cases.push((format!("{}e+12345678901234567890", "0".repeat(z.max(1))), 0));
+        cases.push((
+            format!("-{}e-12345678901234567890", "0".repeat(z.max(1))),
+            1u64 << 63,
+        ));
+    }
+    let (exe, _art) = build(STDIN_PROG, "long").unwrap_or_else(|e| panic!("dựng exe: {e}"));
+    let mut input = Vec::new();
+    for (s, _) in &cases {
+        input.extend_from_slice(s.as_bytes());
+        input.push(b'\n');
+    }
+    let mut child = Command::new(&exe)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("chạy exe");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(&input);
+    });
+    let out = child.wait_with_output().expect("chờ exe");
+    writer.join().expect("ghi stdin");
+    let _ = std::fs::remove_file(&exe);
+    assert!(out.status.success(), "exe lỗi: {:?}", out.status);
+    let got = String::from_utf8_lossy(&out.stdout).into_owned();
+    let lines: Vec<&str> = got.lines().collect();
+    assert_eq!(lines.len(), cases.len(), "số dòng ra ≠ số chuỗi vào");
+    let bad: Vec<String> = cases
+        .iter()
+        .zip(&lines)
+        .filter(|((_, b), l)| **l != format!("0 {b}"))
+        .take(12)
+        .map(|((s, b), l)| {
+            let shown: String = s.chars().take(20).collect();
+            let tail: String = s
+                .chars()
+                .rev()
+                .take(20)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            format!(
+                "{shown}…{tail} (dài {}): Grit {l} ≠ đúng toán 0 {b}",
+                s.len()
+            )
+        })
+        .collect();
+    assert!(bad.is_empty(), "lệch:\n{}", bad.join("\n"));
+    assert!(cases.len() >= 100, "bộ sinh quá ít ca: {}", cases.len());
 }
