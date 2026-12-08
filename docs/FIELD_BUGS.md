@@ -727,3 +727,11 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 - **Tắt sửa ⇒ ĐỎ:** trạng thái `f0d38e3` (trước sửa) chạy ĐỎ khi ghi test (xem commit ĐỎ).
 - **Đột biến (`docs/MUT_V4_24.jsonl`):** 10 = 8 `tự động` (`tools/mut.py`, dòng `place` + `ci_rest_eq`) + 2 `tay` (`f64_put_exp`); 10/10 GIẾT (3 đột biến `ci_rest_eq` ban đầu SỐNG ⇒ bổ sung ca hợp lệ vào test rồi giết). Lệnh test (nguyên văn trong sổ): `bash /tmp/mut_test_v424.sh` (`seven_place` + `public_f64`; oracle chậm loại khỏi vòng đột biến).
 - **Gộp V4-30 (không FB riêng):** `f64_put_exp` với `i64::MIN` (độ lớn `(−(ex+1))+1`, như `fmt_i64`) và `ci_rest_eq` với `p > len` ⇒ `false`.
+
+## FB-V4-44 — ĐÃ SỬA (oracle mù; Gemini V4-44, Opus §17.3): chuẩn hoá bậc 0 đồng nhất hai hàm đổi chỗ tham số
+- **Lỗi (đo 2026-12-08, `normalized_functions` ở `crates/gt-glirllvm/tests/support/mod.rs`):** `define i64 @f(i64 %a, i64 %b) { %r = sub %a, %b }` và `… { %r = sub %b, %a }` cho CÙNG văn bản `%v1 = sub i64 %v2, %v3`. Gốc: `rename` bỏ cả danh sách tham số khỏi dòng `define` rồi đánh số theo thứ tự XUẤT HIỆN trong thân ⇒ thứ tự tham số mất; bất kỳ lỗi hạ nào đổi chỗ hai tham số (cùng kiểu) bị oracle "IR trùng" che.
+- **Sửa:** `rename` đăng ký tham số theo VỊ TRÍ (`%v0`, `%v1`, …; tham số không dùng vẫn chiếm vị trí; tên trích dẫn `%"x y"` được tách đúng) và giữ danh sách `(%v0, %v1)` trong dòng `define` để lượt `rename` thứ hai (sau khi bỏ `alloca` chết) không mất.
+- **ĐỎ trước:** `test(V4-44)` `level0_normalization_distinguishes_swapped_parameters_fb_v4_44` (ca âm đổi chỗ phải KHÁC; đổi tên cùng vị trí phải TRÙNG; tham số không dùng). Mở rộng ở commit sau: tên trích dẫn.
+- **Tắt sửa ⇒ ĐỎ:** commit `test(V4-44)` chạy trên mã cũ ⇒ FAILED (`left == right`, `%v1 = sub i64 %v2, %v3` hai phía).
+- **Không còn trượt:** toàn bộ `gt-glirllvm` xanh sau sửa (corpus_exe 371 s, corpus_exe_opt 569 s, golden_glir, irnorm 11 …): số đo "IR trùng" không đổi hướng xấu.
+- **Đột biến (`docs/MUT_V4_44.jsonl`):** 27 tự động trên các dòng mới của `support/mod.rs`: 22 giết, 5 TƯƠNG ĐƯƠNG quan sát (tách tên trích dẫn/biên chuỗi). Chỉ `tự động` (0 tay). `GRIT_MUT_TEST`: `bash /tmp/mut_test_v444.sh` (nguyên văn trong sổ).

@@ -362,3 +362,6 @@ Thứ tự: A (bảo đảm) → B (độc lập backend) → C (dùng cho AI) �
 - Đo thêm (build, dev, `ulimit -v 4194304`): `([[u8;4294967295];4294967295], u16)` ⇒ ICE rc 2 (`gt-layout lệch DataLayout`, 0,05 s — cross-check chỉ có ở debug); `([u8; 4294967295], u16)`, struct hai trường `[u8; 1500000000]`, static `[u8; 3000000000]` ⇒ rc 134 `LLVM ERROR: out of memory` (1,6–2,9 s); enum có biến thể `[u8; 2147483647]` (không dựng giá trị lớn) ⇒ rc 0.
 - Đo `gritc run --backend=interpreter` (release, cùng ulimit): các mẫu trên và cả local `[u8; 2147483647]` ⇒ `memory allocation of N bytes failed` rc 134 (0,08–0,10 s; thông dịch cấp 48 byte/phần tử: 103 GB cho 2^31−1); `■` static 3e9 ⇒ rc 2. Tức thông dịch cũng cần trần RIÊNG (độ lớn khác LLVM) nếu O muốn lỗi sạch.
 - V4-38b (đo riêng, CHƯA ĐO stack probe): không chạy vì dừng; khung stack lớn (`[u8; 100000000]` local) vẫn là mục O cần quyết.
+
+### L17-E / V4-44 (2026-12-08, Claude Sonnet 5.5)
+- ĐỎ `test(V4-44)` → sửa `fix(V4-44)` (`support/mod.rs::rename`) + ca tên trích dẫn; FB-V4-44; `MUT_V4_44.jsonl` 27 tự động (22 giết, 5 tương đương quan sát). Chạy toàn bộ `-p gt-glirllvm` sau sửa: xanh (lô ~21 phút, VƯỢT trần 15 phút của lô nặng: corpus_exe + corpus_exe_opt chạy nối tiếp — ghi nhận vi phạm quy tắc thời gian, không chia nhỏ được vì mỗi test đơn lẻ đã 6–10 phút).
