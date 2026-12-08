@@ -123,6 +123,10 @@ impl<'e, 'a> Checker<'e, 'a> {
                     return Ty::Err;
                 };
                 let args = fresh_args(&mut self.infer, &adt.generics);
+                // FB-V4-10 (mở rộng V3-21d): ràng buộc của tham số kiểu enum (`⊔ E<T: Copy>`) phải được thoả ở chỗ dựng biến thể — có trường (`E::A(x)`) hoặc không (`E::B`)
+                for (t, tr) in bounds_of(&adt.generics, &args) {
+                    self.push_oblig(t, tr, e.id, e.span);
+                }
                 let aty = Ty::Adt(adt.def, args.clone());
                 if v.fields.is_empty() {
                     aty
