@@ -373,3 +373,17 @@ fn level0_normalization_distinguishes_swapped_parameters_fb_v4_44() {
         "tham số cuối/giữa dùng khác nhau phải khác"
     );
 }
+
+/// V4-44 (tên trích dẫn): tham số `%"x y"` (LLVM trích dẫn tên có khoảng trắng/ký tự lạ) cũng được đăng ký theo vị trí.
+#[test]
+fn level0_normalization_handles_quoted_parameter_names_fb_v4_44() {
+    use support::normalized_functions;
+    let f = |a: &str, b: &str| {
+        format!(
+            "define i64 @f(i64 %\"x y\", i64 %\"z\") {{\nentry:\n  %r = sub i64 {a}, {b}\n  ret i64 %r\n}}\n"
+        )
+    };
+    let xz = normalized_functions(&f("%\"x y\"", "%\"z\""));
+    let zx = normalized_functions(&f("%\"z\"", "%\"x y\""));
+    assert_ne!(xz["f"], zx["f"], "tham số tên trích dẫn đổi chỗ phải khác");
+}
