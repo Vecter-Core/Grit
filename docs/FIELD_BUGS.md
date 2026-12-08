@@ -735,3 +735,11 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 - **Tắt sửa ⇒ ĐỎ:** commit `test(V4-44)` chạy trên mã cũ ⇒ FAILED (`left == right`, `%v1 = sub i64 %v2, %v3` hai phía).
 - **Không còn trượt:** toàn bộ `gt-glirllvm` xanh sau sửa (corpus_exe 371 s, corpus_exe_opt 569 s, golden_glir, irnorm 11 …): số đo "IR trùng" không đổi hướng xấu.
 - **Đột biến (`docs/MUT_V4_44.jsonl`):** 27 tự động trên các dòng mới của `support/mod.rs`: 22 giết, 5 TƯƠNG ĐƯƠNG quan sát (tách tên trích dẫn/biên chuỗi). Chỉ `tự động` (0 tay). `GRIT_MUT_TEST`: `bash /tmp/mut_test_v444.sh` (nguyên văn trong sổ).
+
+## FB-V4-21 — ĐÃ SỬA (công cụ làm hỏng mã người dùng; Gemini V4-21, Opus §17.3): `gritc fmt` bỏ ngoặc quanh mẫu hoặc ở vế trái `≔`
+- **Lỗi (đo 2026-12-08, edition 2):** `(true | false) ≔ true;` — `check` xanh; `gritc fmt --edition=2` thoát 0 và ghi `true | false ≔ true;`, bản này đỏ E0101 ("mong đợi `;` hoặc `}`, gặp token PIPE"). Gốc: `gt-fmt::printer` (nhánh `LetPat`) chỉ bọc ngoặc mẫu khi nó không mở đầu bằng `(` hoặc chữ cái — `true`/`false` mở đầu như định danh, và AST không có nút ngoặc.
+- **Sửa (§17.3):** (1) mẫu `Or` ở vế trái `≔` luôn in trong ngoặc; (2) BẤT BIẾN vòng khứ-hồi ngay trong `gritc fmt`: `check(fmt(x))` phải có cùng tập mã chẩn đoán với `check(x)`; vi phạm ⇒ KHÔNG ghi tệp, thoát 1, in lý do (kể cả `--check`).
+- **Phần `-(1?)` (PHÂN VÂN ở triage):** KHÔNG đổi. Đo: `Option::Some(-(a?))` (edition 2, hợp lệ) ⇒ `fmt` in `-a?`, `check` giữ nguyên tập mã (`N0601`) ⇒ bất biến giữ; bản `-(1?)` gốc đỏ E0321 (không phải mẫu hợp lệ).
+- **ĐỎ trước:** `test(V4-21)` `fmt_roundtrip`: `or_pattern_on_the_left_of_let_keeps_its_parentheses_fb_v4_21` (E0101 ≠ []) + `fmt_preserves_check_on_every_pass_sample_fb_v4_21` (bất biến trên 539 mẫu `tests/pass` + 15 `tests/ed2/pass`; XANH trước sửa — không còn lỗi fmt nào khác trong kho mẫu).
+- **Tắt sửa ⇒ ĐỎ:** commit `test(V4-21)` trên mã cũ ⇒ FAILED (`left: Some(["E0101"]) right: Some([])`).
+- **Đột biến (`docs/MUT_V4_21.jsonl`):** xem sổ: tự động trên `printer.rs`/`cli.rs`; 2 SỐNG ở `printer.rs:589` là mã CŨ (ngoặc dư `((a, b))` không đổi AST/check); mutant tay "bỏ ghi chặn trong `cmd_fmt`" xem kết quả trong sổ.
