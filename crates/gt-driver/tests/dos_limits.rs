@@ -121,6 +121,56 @@ fn moderate_or_pattern_expansion_still_passes_fb_v4_09() {
     );
 }
 
+/// V4-39: `layout_of` và `lower_ty` không nhớ kết quả ⇒ kiểu "cây" (`L(n) = {a: L(n-1), b: L(n-1)}`, n = 24 ⇒ 2^24 lá) mất O(2^n): `gritc build` bản debug
+/// 37,7 s (đo 2026-12-08). Sau sửa (nhớ theo kiểu) ⇒ tuyến tính theo số kiểu phân biệt; đòi xong < 10 s, thoát 0.
+#[cfg(unix)]
+#[test]
+fn deep_type_tree_layout_is_linear_not_exponential_fb_v4_39() {
+    let n = 24;
+    let mut src = String::from("▢ L1 { a: u8, b: u8 }\n");
+    for i in 2..=n {
+        src.push_str(&format!("▢ L{i} {{ a: L{}, b: L{} }}\n", i - 1, i - 1));
+    }
+    src.push_str(&format!(
+        "ƒ g(x: L{n}) → u32 ! ∅ {{ 1u32 }}\nƒ main() → u32 ! ∅ {{ 0u32 }}\n"
+    ));
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("dos_limits")
+        .join("v439");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("tạo thư mục");
+    let p = dir.join("main.gt");
+    std::fs::write(&p, &src).expect("ghi");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_gritc"))
+        .arg("build")
+        .arg("--json")
+        .arg(&p)
+        .arg("-o")
+        .arg(dir.join("out"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("chạy gritc");
+    let t0 = Instant::now();
+    let code = loop {
+        if let Some(st) = child.try_wait().expect("chờ") {
+            break Some(st.code());
+        }
+        if t0.elapsed() > Duration::from_secs(10) {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(
+        code,
+        Some(Some(0)),
+        "V4-39: `build` kiểu cây {n} bậc phải xong < 10 s (None = quá đồng hồ, bản debug đo 37,7 s trước sửa)"
+    );
+}
+
 const STD: &str = include_str!("../../../lib/std/src/std.gt");
 const STD_ORD: &str = include_str!("../../../lib/std/src/std_ord.gt");
 const STD_ORD_INT: &str = include_str!("../../../lib/std/src/std_ord_int.gt");
