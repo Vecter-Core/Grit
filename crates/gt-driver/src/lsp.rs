@@ -18,11 +18,18 @@ use std::path::{Path, PathBuf};
 const MAX_MSG_BYTES: usize = 64 * 1024 * 1024;
 /// Trần một dòng tiêu đề (`Content-Length: …`).
 const MAX_HEADER_LINE: u64 = 8 * 1024;
+/// Trần SỐ dòng tiêu đề của một thông điệp (V4-32): LSP chỉ có `Content-Length` và `Content-Type`; vượt ⇒ lỗi khung (máy chủ thoát mã 1), không đọc vô hạn.
+const MAX_HEADER_LINES: usize = 64;
 
 fn read_msg(r: &mut impl BufRead) -> std::io::Result<Option<Value>> {
     let bad = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, m.to_string());
     let mut len: Option<usize> = None;
+    let mut lines = 0usize;
     loop {
+        lines += 1;
+        if lines > MAX_HEADER_LINES {
+            return Err(bad("quá nhiều dòng tiêu đề"));
+        }
         let mut line = String::new();
         // V3-37: dòng tiêu đề không trần ⇒ một máy khách độc hại làm hết bộ nhớ; chặn ở MAX_HEADER_LINE
         let n = std::io::Read::take(&mut *r, MAX_HEADER_LINE).read_line(&mut line)?;
