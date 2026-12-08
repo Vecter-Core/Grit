@@ -307,7 +307,7 @@ fn in_place_one_mib_object_builds_and_runs_v4_38() {
 #[cfg(unix)]
 #[test]
 fn oversize_object_is_exit_3_v4_38() {
-    let cases: [(&str, &str); 7] = [
+    let cases: [(&str, &str); 8] = [
         (
             "bytes_2p31",
             "ƒ main() → u64 ! ∅ {\n  μb ≔ [0u8; 2147483648];\n  b[0] ← 1u8;\n  b[0] as u64\n}\n",
@@ -325,6 +325,11 @@ fn oversize_object_is_exit_3_v4_38() {
             // cỡ 0 lồng: 2^40 ô
             "unit_nested_2p40",
             "ƒ main() → u64 ! ∅ {\n  x ≔ [[(); 1048576]; 1048576];\n  y ≔ x;\n  7u64\n}\n",
+        ),
+        (
+            // cỡ byte 2^31 nhưng chỉ 2^28 ô: chỉ trần BYTE chặn được (trần ô không)
+            "bytes_2p31_u64",
+            "ƒ main() → u64 ! ∅ {\n  μc ≔ [0u64; 268435456];\n  c[0] ← 1u64;\n  c[0]\n}\n",
         ),
         (
             // trọng số tràn u64 (2^96 ô, cỡ 0): `checked_mul` của `object_weight`, không phải so sánh trần
