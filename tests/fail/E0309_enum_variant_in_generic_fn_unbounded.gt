@@ -1,0 +1,5 @@
+// expect: fail E0309
+// note: FB-V4-10 (Gemini V4-10) — trong hàm generic `U` KHÔNG có ràng buộc `Copy` nên `E::B : E<U>` phải bị từ chối (ràng buộc của enum không được đoán bù)
+⊔ E<T: Copy> { A(T), B }
+ƒ mk<U>() → E<U> ! ∅ { E::B }
+ƒ main() → u32 ! ∅ { v: E<u32> ≔ mk(); 0u32 }

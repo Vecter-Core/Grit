@@ -1,0 +1,9 @@
+// expect: fail E0309
+// note: FB-V4-10 (Gemini V4-10) — `⊔ E<T: Copy>`: dựng biến thể `E::A(owned)` phải thoả ràng buộc `T: Copy` của enum (như struct literal V3-21d); trước sửa XANH
+⊔ E<T: Copy> { A(T), B }
+ƒ main() → u32 ! {mem} {
+  ar ≔ root_alloc();
+  o ≔ Owned::new(&ar, 1u32);
+  v ≔ E::A(o);
+  0u32
+}
