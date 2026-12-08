@@ -85,6 +85,10 @@ fn polymorphic_recursion_in_uncalled_generic_does_not_blow_up_fb_v4_08() {
     let src = "ƒ f<T>(x: T) ! ∅ { f(Option::Some(x)) }\nƒ main() → u32 ! ∅ { 0u32 }\n";
     let r = gritc_check("v408", src, 1, 1_572_864, 60);
     assert_red_with(&r, "E0703", "V4-08");
+    // hai tham số kiểu, chỉ một nở: cắt theo BẤT KỲ đối số nào quá sâu (không phải tất cả)
+    let src2 = "ƒ g<T, U>(x: T, y: U) ! ∅ { g(Option::Some(x), y) }\nƒ main() → u32 ! ∅ { 0u32 }\n";
+    let r2 = gritc_check("v408b", src2, 1, 1_572_864, 60);
+    assert_red_with(&r2, "E0703", "V4-08 (hai tham số)");
 }
 
 const STD: &str = include_str!("../../../lib/std/src/std.gt");
