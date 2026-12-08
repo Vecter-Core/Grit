@@ -367,9 +367,9 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ bn_cmp(a: &[u32; 40], b: &[u32; 40]) → Ordering ! ∅` — so sánh a với b
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ bn_mul_pow2(a: &![u32; 40], n: usize) ! ∅` — a ← a · 2^n
+- `ƒ bn_mul_pow2(a: &![u32; 40], n: usize) ! ∅` — a ← a · 2^n V4-25: a · 2^n mod 2^1280 = 0 khi n ≥ 1280 (a là [u32; 40] = 1280 bit, phép nhân cuộn): trả 0 NGAY, không lặp O(n/31) (n = 10^10 từng treo)
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ bn_mul_pow10(a: &![u32; 40], n: usize) ! ∅` — a ← a · 10^n
+- `ƒ bn_mul_pow10(a: &![u32; 40], n: usize) ! ∅` — a ← a · 10^n V4-25: 10^n chia hết cho 2^n nên a · 10^n mod 2^1280 = 0 khi n ≥ 1280: trả 0 ngay
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ dr_lt(c: Ordering, incl: bool) → bool ! ∅` — 1 nếu `c < rounding` (rounding = Greater khi khoảng đóng `incl`, Equal khi mở)
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
