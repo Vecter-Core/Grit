@@ -1024,6 +1024,29 @@ mod tests {
         assert!(buf[24..].iter().all(|b| *b == 0xAA), "tràn về sau");
         assert!(super::SECRET_WIPES.load(std::sync::atomic::Ordering::Relaxed) > w0);
         assert!(super::SECRET_WIPED_BYTES.load(std::sync::atomic::Ordering::Relaxed) >= b0 + 16);
+        // V4-35: ô 1 byte được ghi 0 (không dừng ở `len == 1`), ô cỡ 0 (`Secret<()>`) vẫn MỘT lần đếm, cộng 0 byte. Đây là test DUY NHẤT gọi `gritrt_secret_wipe`
+        // trong gt-rt nên hiệu số đếm là CHÍNH XÁC (không chạy đua với test khác).
+        let (w1, b1) = (
+            super::SECRET_WIPES.load(std::sync::atomic::Ordering::Relaxed),
+            super::SECRET_WIPED_BYTES.load(std::sync::atomic::Ordering::Relaxed),
+        );
+        // SAFETY: buf[0] ghi được; độ dài 0 không đọc/ghi con trỏ.
+        unsafe {
+            super::gritrt_secret_wipe(buf.as_mut_ptr(), 1);
+            super::gritrt_secret_wipe(buf.as_mut_ptr().add(1), 0);
+            // con trỏ null với độ dài 0 KHÔNG abort (khác `len > 0`): ô cỡ 0 có thể nằm ở địa chỉ tuỳ ý
+            super::gritrt_secret_wipe(std::ptr::null_mut(), 0);
+        }
+        assert_eq!(buf[0], 0, "ô 1 byte chưa được xoá");
+        assert_eq!(buf[1], 0xAA, "xoá độ dài 0 không được ghi");
+        assert_eq!(
+            super::SECRET_WIPES.load(std::sync::atomic::Ordering::Relaxed),
+            w1 + 3
+        );
+        assert_eq!(
+            super::SECRET_WIPED_BYTES.load(std::sync::atomic::Ordering::Relaxed),
+            b1 + 1
+        );
     }
 
     use super::*;
