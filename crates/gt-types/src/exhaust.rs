@@ -208,6 +208,20 @@ impl Env<'_> {
         *budget -= 1;
         // or-pattern ở đầu cột ⇒ mỗi alternative một hàng (Maranget); alternative lồng sâu được khai triển khi lên đầu cột ở lượt đệ quy sau
         if rows.iter().any(|r| matches!(r[0], Pat::Or(_))) {
+            // V4-09: ĐẾM trước khi cấp phát — mỗi hàng khai triển nhân bản cả phần còn lại của hàng (kể cả or-pattern cột sau), nên gom rồi mới so ngân sách
+            // làm hết bộ nhớ (3 cột × 300 alt ⇒ hàng chục GiB) trước khi tới kiểm tra.
+            let count: usize = rows
+                .iter()
+                .map(|r| match &r[0] {
+                    Pat::Or(alts) => alts.len(),
+                    _ => 1,
+                })
+                .fold(0usize, |a, n| a.saturating_add(n));
+            if count > *budget {
+                let mut w = vec!["_".to_string(); tys.len()];
+                w[0] = "(or-pattern quá lớn: vượt giới hạn khai triển)".to_string();
+                return Some(w);
+            }
             let expanded: Vec<Vec<Pat>> = rows
                 .iter()
                 .flat_map(|r| match &r[0] {
