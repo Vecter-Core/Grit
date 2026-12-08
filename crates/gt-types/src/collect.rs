@@ -591,6 +591,17 @@ impl<'a> Env<'a> {
         })
     }
 
+    /// V4-01 R2: kiểu đường dẫn này được CHỨNG MINH hiệp biến theo mọi tham số (chỉ lang `Option`/`Result`); còn lại coi là bất biến.
+    pub(crate) fn adt_covariant(&self, path: &Path) -> bool {
+        let Some(Res::Def(d)) = self.res.uses.get(&path.id) else {
+            return false;
+        };
+        matches!(
+            self.db.adts.get(d).and_then(|a| a.lang),
+            Some(Lang::Option | Lang::Result)
+        )
+    }
+
     /// Đối số lifetime của một kiểu đường dẫn (ADR-021): đã khai báo, đúng số lượng; bỏ trống chỉ được ở nơi cho phép elision.
     fn check_lt_args(&mut self, t: &Type, path: &Path, lifetimes: &[Lifetime], cx: &LowerCx) {
         for l in lifetimes {
@@ -1128,19 +1139,35 @@ impl<'a> Env<'a> {
         let all_in = elide_in;
         let mut output = Vec::new();
         let mut output_self: Vec<bool> = Vec::new();
+        let mut output_inv: Vec<bool> = Vec::new();
         if let Some(rt) = &sig.ret {
             let mut sl = Vec::new();
             region::slots(rt, &mut sl, &|p| self.lt_count_of(p), &cx.self_slots);
+            // V4-01 R2: phương sai từng vị trí (song song `sl`); lệch độ dài (không xảy ra) ⇒ coi MỌI vị trí là bất biến (fail-closed)
+            let mut inv_sl = Vec::new();
+            region::slot_invariance(
+                rt,
+                false,
+                &mut inv_sl,
+                &|p| self.lt_count_of(p),
+                &|p| self.adt_covariant(p),
+                cx.self_slots.len(),
+            );
+            if inv_sl.len() != sl.len() {
+                inv_sl = vec![true; sl.len()];
+            }
             let mut reported = false;
             let mut out_self_i = 0usize;
-            for (x, from_self) in &sl {
+            for ((x, from_self), inv_here) in sl.iter().zip(&inv_sl) {
                 if *from_self && !self_refs.is_empty() {
                     output.push(self_refs[out_self_i % self_refs.len()].clone());
                     output_self.push(true);
+                    output_inv.push(*inv_here);
                     out_self_i += 1;
                     continue;
                 }
                 output_self.push(false);
+                output_inv.push(*inv_here);
                 match x {
                     Some(_) => output.push(region::region_of(x, &mut 0)),
                     None if all_in.len() == 1 => output.push(all_in[0].clone()),
@@ -1171,6 +1198,7 @@ impl<'a> Env<'a> {
                 output,
                 input_self,
                 output_self,
+                output_inv,
             },
         );
         FnSigInfo {

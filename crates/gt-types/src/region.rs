@@ -27,6 +27,9 @@ pub struct RegionSig {
     pub input_self: Vec<Vec<bool>>,
     /// Song song với `output`: vị trí đến từ `Self`.
     pub output_self: Vec<bool>,
+    /// Song song với `output` (V4-01 R2): vị trí đó BẤT BIẾN (dưới `&!`, trong `*μ`, hoặc trong tham số/vùng của ADT chưa chứng minh hiệp biến).
+    /// Ở vị trí bất biến impl không được đổi quan hệ của region so với trait (không nới thành `'static`, không thu hẹp theo tập đầu vào).
+    pub output_inv: Vec<bool>,
 }
 
 /// Một vị trí region: tên (nếu ghi) và có đến từ `Self` không.
@@ -73,6 +76,71 @@ pub(crate) fn slots(
         TypeKind::Tuple(v) => {
             for a in v {
                 slots(a, out, lt_count, self_slots);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// V4-01 (R2): song song với `slots` (CÙNG thứ tự duyệt), cho biết mỗi vị trí region có BẤT BIẾN không. `inv` là ngữ cảnh bao quanh.
+/// Bất biến: bên trong `&!`/`*μ`, và mọi tham số kiểu/vùng của ADT trừ lang `Option`/`Result` (`adt_covariant`) — fail-closed: chưa chứng minh
+/// hiệp biến thì coi là bất biến (vd `Cell<&'b T>`, `Mutex<…>`). Mảng/slice/tuple/`*□`/`&` giữ ngữ cảnh.
+pub(crate) fn slot_invariance(
+    t: &Type,
+    inv: bool,
+    out: &mut Vec<bool>,
+    lt_count: &dyn Fn(&Path) -> usize,
+    adt_covariant: &dyn Fn(&Path) -> bool,
+    self_slot_count: usize,
+) {
+    match &t.kind {
+        TypeKind::SelfType => out.extend(std::iter::repeat_n(inv, self_slot_count)),
+        TypeKind::Ref { inner, mutable, .. } => {
+            out.push(inv);
+            slot_invariance(
+                inner,
+                inv || *mutable,
+                out,
+                lt_count,
+                adt_covariant,
+                self_slot_count,
+            );
+        }
+        TypeKind::Path {
+            path,
+            lifetimes,
+            args,
+        } => {
+            let inner = inv || !adt_covariant(path);
+            let n = if lifetimes.is_empty() {
+                lt_count(path)
+            } else {
+                lifetimes.len()
+            };
+            out.extend(std::iter::repeat_n(inner, n));
+            for a in args {
+                slot_invariance(a, inner, out, lt_count, adt_covariant, self_slot_count);
+            }
+        }
+        TypeKind::Array { elem, .. } => {
+            slot_invariance(elem, inv, out, lt_count, adt_covariant, self_slot_count);
+        }
+        TypeKind::Slice(inner) => {
+            slot_invariance(inner, inv, out, lt_count, adt_covariant, self_slot_count);
+        }
+        TypeKind::RawPtr { inner, mutable } => {
+            slot_invariance(
+                inner,
+                inv || *mutable,
+                out,
+                lt_count,
+                adt_covariant,
+                self_slot_count,
+            );
+        }
+        TypeKind::Tuple(v) => {
+            for a in v {
+                slot_invariance(a, inv, out, lt_count, adt_covariant, self_slot_count);
             }
         }
         _ => {}

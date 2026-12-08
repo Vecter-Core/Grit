@@ -28,7 +28,7 @@ enum Layer {
 
 #[test]
 fn place_mutability_through_ref_layers_matches_an_independent_model() {
-    let mut r = Rng(0xD5_0A11_CE5);
+    let mut r = Rng(0xD_50A1_1CE5);
     let (mut red, mut green, mut by_op) = (0usize, 0usize, [0usize; 3]);
     let dir = std::env::temp_dir().join(format!("gt-unique-path-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("thư mục tạm");
@@ -99,7 +99,9 @@ fn place_mutability_through_ref_layers_matches_an_independent_model() {
         } else {
             ""
         };
-        let src = format!("{cnt}{structs}ƒ f(x: {pty}) ! ∅ {{ {body} }}\nƒ main() → u64 ! ∅ {{ 0u64 }}\n");
+        let src = format!(
+            "{cnt}{structs}ƒ f(x: {pty}) ! ∅ {{ {body} }}\nƒ main() → u64 ! ∅ {{ 0u64 }}\n"
+        );
         let want_green = layers.iter().all(|l| *l != Layer::Shared);
         let f = dir.join(format!("c{case}.gt"));
         std::fs::write(&f, &src).expect("ghi");

@@ -233,13 +233,57 @@ impl Env<'_> {
                     .collect(),
             )
         };
-        to.iter()
-            .zip(&io)
-            .all(|(a, b)| match (rel(&ti, a), rel(&ii, b)) {
-                (_, None) => true,
+        // V4-01 R2: vị trí kết quả BẤT BIẾN (của trait hoặc impl; thiếu cờ ⇒ coi là bất biến, fail-closed), cùng bộ lọc `Self` như `outs`
+        let outs_inv = |s: &crate::region::RegionSig| -> Vec<bool> {
+            let all = s.output_inv.len() == s.output.len();
+            s.output
+                .iter()
+                .zip(&s.output_self)
+                .enumerate()
+                .filter(|(_, (_, f))| !**f)
+                .map(|(k, _)| !all || s.output_inv[k])
+                .collect()
+        };
+        let (inv_t, inv_i) = (outs_inv(ts), outs_inv(is));
+        // V4-01 R1: các vị trí đầu vào (chỉ số trong `ti`/`ii`) là khoản mượn BAO NGOÀI một chỗ kiểu `Self` (`&self`, `&!self`, `x: &Self`)
+        let mut self_borrow: Vec<usize> = Vec::new();
+        let mut flat_i = 0usize;
+        for (rs, fs) in is.inputs.iter().zip(&is.input_self) {
+            let first_self = fs.iter().position(|f| *f);
+            for (k, _) in rs.iter().enumerate().filter(|(k, _)| !fs[*k]) {
+                if first_self.is_some_and(|f0| k < f0) {
+                    self_borrow.push(flat_i);
+                }
+                flat_i += 1;
+            }
+        }
+        (0..to.len()).all(|j| {
+            let (a, b) = (&to[j], &io[j]);
+            let inv =
+                inv_t.get(j).copied().unwrap_or(true) || inv_i.get(j).copied().unwrap_or(true);
+            let ra = rel(&ti, a);
+            // V4-01a: region kết quả của impl là region CỦA `Self` (`'s`): chỉ hợp lệ khi trait gắn kết quả với khoản mượn của `Self`
+            // (`'s: 'mượn`) và vị trí hiệp biến; `self` theo giá trị / đầu vào độc lập ⇒ `'s` không bảo đảm sống đủ lâu.
+            if *b != RegionRef::Static && self_regions.contains(&b) {
+                return !inv
+                    && ra
+                        .as_ref()
+                        .is_some_and(|rt| rt.iter().any(|x| self_borrow.contains(x)));
+            }
+            match (ra, rel(&ii, b)) {
+                (None, None) => true,
+                // V4-01b: impl nới `'static` ở nơi trait ràng buộc — chỉ an toàn ở vị trí hiệp biến
+                (Some(_), None) => !inv,
                 (None, Some(_)) => false,
-                (Some(rt), Some(ri)) => ri.iter().all(|x| rt.contains(x)),
-            })
+                (Some(rt), Some(ri)) => {
+                    if inv {
+                        ri == rt
+                    } else {
+                        ri.iter().all(|x| rt.contains(x))
+                    }
+                }
+            }
+        })
     }
 
     fn render_sig(&self, m: &FnSigInfo) -> String {

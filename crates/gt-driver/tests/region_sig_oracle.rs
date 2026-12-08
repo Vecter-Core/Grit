@@ -1,8 +1,9 @@
 //! V4-01 (FB-V4-01, 2026-12-07): chữ ký REGION của impl không được hứa ít hơn trait (ADR-023 §4, tinh chỉnh ADR §17.3: R1 + R2).
-//! Bộ sinh cặp trait/impl: trait `⊏ T { ƒ m… → R(r) }` và impl cho `Hold<'s> { p: &'s i32, n: i32 }` với `R(r')`, `R` ∈ {`&'r i32` (hiệp biến),
-//! `Option<&'r i32>` (hiệp biến), `Cell<&'r i32>` (BẤT BIẾN)}. Hai họ:
-//!  F1 `self` theo giá trị + hai đầu vào `x: &'a i32, y: &'b i32`; r, r' ∈ {a, b, 'static, 's}.
+//! Bộ sinh cặp trait/impl: trait `⊏ T { ƒ m… → R(r) }` và impl cho `Hold<'s> { p: &'s str }` với `R(r')`, `R` ∈ {`&'r str` (hiệp biến),
+//! `Option<&'r str>` (hiệp biến), `Cell<&'r str>` (BẤT BIẾN)}. Hai họ:
+//!  F1 `self` theo giá trị + hai đầu vào `x: &'a str, y: &'b str`; r, r' ∈ {a, b, 'static, 's}.
 //!  F2 `&self` (không đầu vào tham chiếu khác ⇒ elision gắn với khoản mượn `&self`); r ∈ {mượn-self, 'static}, r' ∈ {mượn-self, 'static, 's}.
+//! Thân hàm luôn `core::exit(0u32)` (hiệu ứng `div` ở cả trait lẫn impl) để chỉ kiểm chữ ký region, không phụ thuộc M6 thân.
 //! Mô hình ĐỘC LẬP (ngữ nghĩa, không phải mã): một region impl r' thay cho trait r an toàn ⇔ r' = r, hoặc (r' = 'static ∧ r ≠ 'static ∧ vị trí hiệp biến),
 //! hoặc (r' = 's ∧ họ F2 ∧ r = mượn-self ∧ hiệp biến) — vì `'s: 'mượn` nhưng `'s` KHÔNG sống lâu hơn một đầu vào độc lập hay `Self` theo giá trị.
 //! Không an toàn ⇔ `gritc check` ĐỎ chỉ E0311; an toàn ⇔ xanh. Trước sửa: `'s` rò (F1, `rel` rỗng đúng tầm thường) và vị trí bất biến bị nới `'static`.
@@ -35,26 +36,11 @@ fn region_txt(r: R) -> &'static str {
 }
 
 fn shape_txt(s: Shape, r: R) -> String {
-    let inner = format!("&{}i32", region_txt(r));
+    let inner = format!("&{}str", region_txt(r));
     match s {
         Shape::Ref => inner,
         Shape::Opt => format!("Option<{inner}>"),
         Shape::Cell => format!("Cell<{inner}>"),
-    }
-}
-
-fn expr_for(s: Shape, r: R) -> String {
-    let e = match r {
-        R::A => "x",
-        R::B => "y",
-        R::Static => "&G",
-        R::SelfRegion => "self.p",
-        R::Elided => "&self.n",
-    };
-    match s {
-        Shape::Ref => e.to_string(),
-        Shape::Opt => format!("Option::Some({e})"),
-        Shape::Cell => format!("Cell::new({e})"),
     }
 }
 
@@ -73,7 +59,7 @@ impl Rng {
 
 #[test]
 fn trait_impl_region_signatures_match_an_independent_soundness_model() {
-    let mut r = Rng(0x01_AB5E_77);
+    let mut r = Rng(0x01AB_5E77);
     let dir = std::env::temp_dir().join(format!("gt-region-sig-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("thư mục tạm");
     let (mut red, mut green, mut leak_self, mut widen_inv) = (0usize, 0usize, 0usize, 0usize);
@@ -96,19 +82,20 @@ fn trait_impl_region_signatures_match_an_independent_soundness_model() {
         let (head, ps) = if by_ref {
             ("ƒ m(&self)", "")
         } else {
-            ("ƒ m<'a, 'b>(self", ", x: &'a i32, y: &'b i32")
+            ("ƒ m<'a, 'b>(self", ", x: &'a str, y: &'b str")
         };
         let sig = |s: Shape, rg: R| {
             if by_ref {
-                format!("{head} → {} ! ∅", shape_txt(s, rg))
+                format!("{head} → {} ! {{div}}", shape_txt(s, rg))
             } else {
-                format!("{head}{ps}) → {} ! ∅", shape_txt(s, rg))
+                format!("{head}{ps}) → {} ! {{div}}", shape_txt(s, rg))
             }
         };
         let impl_head = "⊐ <'s> T for Hold<'s>";
-        let body = expr_for(shape, ir);
+        // thân phân kỳ: không có luồng dữ liệu để M6 phàn nàn — chỉ kiểm CHỮ KÝ (validate), đúng đối tượng của V4-01
+        let body = "core::exit(0u32)";
         let src = format!(
-            "■ G: i32 ≔ 5i32;\n▢ Hold<'s> {{ p: &'s i32, n: i32 }}\n⊏ T {{ {}; }}\n{impl_head} {{ {} {{ {body} }} }}\nƒ main() → i32 ! ∅ {{ 0i32 }}\n",
+            "▢ Hold<'s> {{ p: &'s str }}\n⊏ T {{ {}; }}\n{impl_head} {{ {} {{ {body} }} }}\nƒ main() → i32 ! ∅ {{ 0i32 }}\n",
             sig(shape, tr),
             sig(shape, ir)
         );

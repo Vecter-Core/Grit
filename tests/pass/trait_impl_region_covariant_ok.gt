@@ -1,0 +1,11 @@
+// expect: pass
+// note: V4-01/FB-V4-01 đối chứng: vị trí HIỆP BIẾN — impl thu hẹp tập đầu vào (`refof`), nới `'static` trong tuple có ADT mang vùng (`pair`), trả `'s` khi trait gắn kết quả với khoản mượn `x: &'a Self` dùng chung `'a` với đầu vào khác (`shared`)
+⊏ T { ƒ refof<'a>(x: &'a str, y: &'a str) → &'a str ! {div}; ƒ pair<'a, 'b>(x: &'a str, y: &'b str) → (Holder<'a>, &'b str) ! {div}; ƒ shared<'a>(x: &'a Self, y: &'a str) → &'a str ! {div}; }
+▢ Holder<'q> { p: &'q str }
+▢ U<'s> { p: &'s str }
+⊐ <'s> T for U<'s> {
+  ƒ refof<'a, 'b>(x: &'a str, y: &'b str) → &'a str ! {div} { core::exit(0u32) }
+  ƒ pair<'a, 'b>(x: &'a str, y: &'b str) → (Holder<'a>, &'static str) ! {div} { core::exit(0u32) }
+  ƒ shared<'a>(x: &'a Self, y: &'a str) → &'s str ! {div} { core::exit(0u32) }
+}
+ƒ main() → i32 ! ∅ { 0i32 }
