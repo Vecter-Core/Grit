@@ -451,6 +451,42 @@ fn cmd_explain(cli: &Cli) -> i32 {
     }
 }
 
+/// Tập mã chẩn đoán (đã sắp) của `check` trên MỘT tệp; `None` nếu đầu vào không hợp lệ cho `check`.
+fn check_codes(name: &str, text: &str, edition: u32) -> Option<Vec<String>> {
+    let inputs = [SourceInput {
+        name: name.to_string(),
+        text: text.to_string(),
+    }];
+    let opts = Options {
+        edition,
+        ..Options::default()
+    };
+    let res = check(&inputs, &opts).ok()?;
+    let mut v: Vec<String> = res
+        .report
+        .diagnostics
+        .iter()
+        .map(|d| d.code.as_str().to_string())
+        .collect();
+    v.sort();
+    Some(v)
+}
+
+/// V4-21: `check(fmt(x))` phải cho CÙNG tập mã chẩn đoán với `check(x)`; khác ⇒ `Err` (fmt từ chối ghi, không bao giờ ghi mã đã bị đổi nghĩa).
+fn fmt_preserves_check(name: &str, text: &str, out: &str, edition: u32) -> Result<(), String> {
+    let (a, b) = (
+        check_codes(name, text, edition),
+        check_codes(name, out, edition),
+    );
+    if a == b {
+        Ok(())
+    } else {
+        Err(format!(
+            "định dạng làm đổi kết quả check (gốc {a:?}, sau fmt {b:?}); đây là lỗi của gritc fmt, tệp KHÔNG bị sửa"
+        ))
+    }
+}
+
 fn cmd_fmt(cli: &Cli) -> i32 {
     let Some(path) = &cli.path else {
         return usage_err("thiếu đường dẫn");
@@ -464,6 +500,11 @@ fn cmd_fmt(cli: &Cli) -> i32 {
         .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
     match gt_fmt::format_with_edition(&name, &text, cli.edition) {
         Ok(out) => {
+            // V4-21: bất biến vòng khứ-hồi — định dạng không được đổi kết quả `check` (cùng tập mã chẩn đoán); vi phạm ⇒ KHÔNG ghi, thoát 1
+            if let Err(why) = fmt_preserves_check(&name, &text, &out, cli.edition) {
+                eprintln!("gritc fmt: từ chối {path}: {why}");
+                return 1;
+            }
             if cli.fmt_check {
                 if out == text {
                     0
@@ -637,5 +678,20 @@ pub fn main(args: Vec<String>) -> i32 {
         "doctor" => cmd_doctor(),
         "lsp" => crate::lsp::run(),
         other => usage_err(&format!("lệnh lạ `{other}`")),
+    }
+}
+
+#[cfg(test)]
+mod fmt_invariant_tests {
+    use super::fmt_preserves_check;
+
+    /// V4-21: bất biến từ chối đầu ra làm đổi `check` (ở đây: đầu ra cố tình hỏng cú pháp) và chấp nhận đầu ra tương đương.
+    #[test]
+    fn fmt_refuses_an_output_that_changes_check_results() {
+        let ok = "ƒ main() → u32 ! ∅ { 0u32 }\n";
+        let bad = "ƒ main() → u32 ! ∅ { 0u32 \n";
+        assert!(fmt_preserves_check("main.gt", ok, ok, 1).is_ok());
+        assert!(fmt_preserves_check("main.gt", ok, bad, 1).is_err());
+        assert!(fmt_preserves_check("main.gt", bad, ok, 1).is_err());
     }
 }

@@ -582,7 +582,11 @@ impl Fmt {
                 let (c0, c1) = (cs.next(), cs.next());
                 let ident_start = c0.is_some_and(|c| c.is_alphabetic())
                     || (c0 == Some('_') && c1.is_some_and(|c| c.is_alphanumeric() || c == '_'));
-                let ps = if ps.starts_with('(') || ident_start {
+                // V4-21: mẫu HOẶC ở vế trái luôn bọc ngoặc (AST không có nút ngoặc; `true | false ≔ b` — `true`/`false` mở đầu như định danh — không phải `let`)
+                let is_or = matches!(pat.kind, PatternKind::Or(_));
+                let ps = if is_or {
+                    format!("({ps})")
+                } else if ps.starts_with('(') || ident_start {
                     ps
                 } else {
                     format!("({ps})")

@@ -39,6 +39,7 @@
 "crates/gt-driver/src/cli.rs|let _ =|let _ = std::fs::remove_dir_all(&dir);",
 "crates/gt-driver/src/cli.rs|let _ =|let _ = std::fs::remove_dir_all(&probe);",
 "crates/gt-driver/src/cli.rs|let _ =|let _ = std::fs::remove_file(&tmp);",
+"crates/gt-driver/src/cli.rs|ok()?|let res = check(&inputs, &opts).ok()?;",
 "crates/gt-driver/src/cli.rs|unwrap_or|rr.value.as_deref().unwrap_or(\"()\")",
 "crates/gt-driver/src/lsp.rs|_ =>|_ => match id {",
 "crates/gt-driver/src/lsp.rs|is_some_and|.filter(|p| p.extension().is_some_and(|x| x == \"gt\"))",
