@@ -342,4 +342,17 @@ fn public_f64_helpers_are_total_on_extreme_inputs_v4_30() {
 }
 ";
     assert_eq!(run(src2, &profile, 9003), Ok("0".to_string()));
+    // vị trí hợp lệ: khớp (hoa/thường), lệch độ dài, `p == len` với `lit` rỗng ⇒ khớp (khoá các nhánh còn lại của `ci_rest_eq`)
+    let src3 = "ƒ main() → u64 ! ∅ {
+  s ≔ \"aBc\".as_bytes();
+  e ≔ \"\".as_bytes();
+  μr ≔ 0u64;
+  ⎇ std::ci_rest_eq(s, 1usize, \"bc\".as_bytes()) { r ← r + 1u64; } ⇝ { }
+  ⎇ std::ci_rest_eq(s, 1usize, \"b\".as_bytes()) { r ← r + 10u64; } ⇝ { }
+  ⎇ std::ci_rest_eq(s, 3usize, e) { r ← r + 100u64; } ⇝ { }
+  ⎇ std::ci_rest_eq(s, 1usize, \"bd\".as_bytes()) { r ← r + 1000u64; } ⇝ { }
+  r
+}
+";
+    assert_eq!(run(src3, &profile, 9004), Ok("101".to_string()));
 }
