@@ -14,6 +14,10 @@
 | `crates/gt-driver/tests/llvm.rs::check_runs_without_llvm_on_path` | chỉ Windows | khái niệm `LLVM-C.dll` trên PATH chỉ có ở Windows (Linux liên kết `libLLVM-20.so` lúc dựng) |
 | `runtime/gt-rt/src/lib.rs::lone_surrogate_argument_is_lossily_replaced_with_valid_utf8` | chỉ Windows | đối số UTF-16 có surrogate lẻ (`OsStringExt` của Windows); gt-rt là workspace riêng, KHÔNG nằm trong 1027/1024 |
 | `runtime/gt-rt/src/lib.rs::invalid_unix_argument_bytes_are_lossily_replaced_with_valid_utf8` | chỉ unix | đối số byte không hợp lệ UTF-8 (`OsStringExt` của unix); gt-rt là workspace riêng |
+| `crates/gt-driver/tests/dos_limits.rs::deep_type_tree_layout_is_linear_not_exponential_fb_v4_39` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ/đồng hồ bằng đồng hồ tiến trình con (V4-39) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
+| `crates/gt-driver/tests/dos_limits.rs::moderate_or_pattern_expansion_still_passes_fb_v4_09` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ/đồng hồ bằng `ulimit -v` (V4-09) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
+| `crates/gt-driver/tests/dos_limits.rs::or_pattern_expansion_is_counted_before_it_is_allocated_fb_v4_09` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ/đồng hồ bằng `ulimit -v` (V4-09) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
+| `crates/gt-driver/tests/dos_limits.rs::polymorphic_recursion_in_uncalled_generic_does_not_blow_up_fb_v4_08` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ/đồng hồ bằng `ulimit -v` (V4-08) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
 
 (Các `cfg` TRONG thân một test — `argv_e2e.rs`, `leak_check.rs`, `gt-rt` kiểm `NUL` — không tạo test riêng nền nào; cùng một tên test chạy ở cả hai nền với nhánh mã khác nhau.)
 
