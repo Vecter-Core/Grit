@@ -2,6 +2,8 @@
 //! Oracle độc lập = chính `str::parse::<f64>` của Rust: (1) ≥ 100 000 chuỗi (bộ sinh trong test: số ngẫu nhiên in nhiều cách, chuỗi chữ số ngẫu nhiên có
 //! số mũ, chuỗi dài quanh 768 chữ số, ĐIỂM GIỮA đúng giữa hai số kề nhau và lân cận ±, số nguyên quanh 2^53, số mũ cực, đột biến văn phạm, inf/nan đủ kiểu hoa/thường)
 //! chạy qua exe LLVM một lần (stdin), so từng dòng (mã trạng thái + bit); (2) vòng `fmt_f64 → parse_f64` đồng nhất trên đúng bộ giá trị của `std_f64_fmt.rs`;
+//! LƯU Ý (V4-11): oracle `str::parse` của Rust CHỈ hợp lệ ngoài vùng Rust sai toán (dec2flt cắt số mũ ở 0x10000: mantissa ≥ 65 536 chữ số ∧ số mũ ≥ 65 536); vùng đó có test riêng
+//! `parse_f64_long_mantissa_with_large_exponent_is_exact_fb_v4_11` (mô hình đúng toán độc lập), và bộ sinh 100k bị khẳng định KHÔNG sinh chuỗi trong vùng đó.
 //! (3) ca nhỏ so BA NGUỒN: mô hình Rust ≡ thông dịch MIR ≡ exe LLVM.
 #![cfg(feature = "llvm")]
 #[path = "../../gt-mir/tests/support/progen.rs"]
@@ -458,6 +460,19 @@ fn parse_f64_matches_rust_bitwise_on_100k_strings() {
         "bộ sinh chỉ có {} chuỗi (< 100 000)",
         strs.len()
     );
+    // Oracle `str::parse` của Rust CHỈ hợp lệ ngoài vùng Rust sai toán (dec2flt cắt số mũ ở 0x10000, V4-11): bộ sinh không được sinh chuỗi mantissa ≥ 65 536 chữ số ∧ số mũ ≥ 65 536
+    for s in &strs {
+        if let Some(ep) = s.find(['e', 'E']) {
+            let digits = s[..ep].bytes().filter(u8::is_ascii_digit).count();
+            let exp: String = s[ep + 1..].chars().filter(char::is_ascii_digit).collect();
+            let big_exp = exp.len() > 5 || exp.parse::<u64>().is_ok_and(|v| v >= 65_536);
+            assert!(
+                !(digits >= 65_536 && big_exp),
+                "bộ sinh sinh chuỗi trong vùng Rust sai toán: dài {}",
+                s.len()
+            );
+        }
+    }
     let (exe, _art) = build(STDIN_PROG, "stdin").unwrap_or_else(|e| panic!("dựng exe: {e}"));
     let mut input = Vec::new();
     for s in &strs {
@@ -729,6 +744,7 @@ fn parse_f64_long_mantissa_with_large_exponent_is_exact_fb_v4_11() {
             655_360,
             1_234_567,
             99_999_999_999_999,
+            10_000_000_000_000_000_000,
         ] {
             for neg in [true, false] {
                 for frac in [false, true] {
@@ -743,6 +759,25 @@ fn parse_f64_long_mantissa_with_large_exponent_is_exact_fb_v4_11() {
                 cases.push(exact_long(false, 1 + rng.below(9) as u8, z, true, e as u64));
             }
         }
+    }
+    // sát ngưỡng bão hoà `e > n + 1000` (n = độ dài chuỗi): số mũ = n+999, n+1000, n+1001, cả hai dấu; và mantissa toàn số 0 với số mũ 20 chữ số (⇒ 0)
+    for z in [0usize, 1_500, 70_000] {
+        for off in [999i64, 1000, 1001] {
+            for neg in [true, false] {
+                for d in 1..=8usize {
+                    let n = (1 + z) + 2 + d; // "1" + z số 0 + "e" + dấu + d chữ số
+                    let e = n as i64 + off;
+                    if e.to_string().len() == d {
+                        cases.push(exact_long(false, 1 + rng.below(9) as u8, z, neg, e as u64));
+                    }
+                }
+            }
+        }
+        cases.push((format!("{}e+12345678901234567890", "0".repeat(z.max(1))), 0));
+        cases.push((
+            format!("-{}e-12345678901234567890", "0".repeat(z.max(1))),
+            1u64 << 63,
+        ));
     }
     let (exe, _art) = build(STDIN_PROG, "long").unwrap_or_else(|e| panic!("dựng exe: {e}"));
     let mut input = Vec::new();

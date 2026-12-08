@@ -296,7 +296,7 @@
   }
   // u64 thập phân không dấu
   ƒ parse_u64(&self) → Result<u64, ParseError> ! ∅ { parse_digits(self) }
-  // f64 theo văn phạm và làm tròn của `str::parse::<f64>` của Rust (xem `parse_f64_bits`)
+  // f64 theo văn phạm và làm tròn của `str::parse::<f64>` của Rust, đúng toán cả khi Rust cắt số mũ ở 65 536 (xem `parse_f64_bits`)
   ƒ parse_f64(&self) → Result<f64, ParseError> ! ∅ {
     ⌥ parse_f64_bits(self) { Ok(v) ↦ Ok(core::f64_from_bits(v)), Err(e) ↦ Err(e) }
   }
@@ -752,7 +752,7 @@
 
 // ================================================================ M12 bước 3: `parse_f64` (Grit THUẦN, không intrinsic)
 // Đọc `f64` bằng đường chậm-mà-đúng "simple decimal conversion" (như `decimal.go` của Go / đường chậm `dec2flt` của Rust): số thập phân tối đa 768 chữ số
-// + cờ cắt, dịch nhị phân từng đoạn ≤ 28 bit tới khi thành mantissa 53 bit rồi làm tròn hoà-về-chẵn. Văn phạm và kết quả BẰNG đúng `str::parse::<f64>()` của Rust:
+// + cờ cắt, dịch nhị phân từng đoạn ≤ 28 bit tới khi thành mantissa 53 bit rồi làm tròn hoà-về-chẵn. Văn phạm và kết quả TRÙNG BIT với `str::parse::<f64>()` của Rust trên mọi chuỗi mà Rust đúng toán (khác duy nhất: Rust cắt số mũ ở 65 536 nên sai với mantissa ≥ ~65 536 chữ số cùng số mũ ≥ 65 536; Grit đúng toán — V4-11):
 // dấu `+`/`-` tuỳ chọn; `inf`/`infinity`/`nan` không phân biệt hoa thường; `d`, `d.`, `.d`, `d.d` rồi `e`/`E` + dấu tuỳ chọn + ≥ 1 chữ số; tràn ⇒ `±inf`, quá nhỏ ⇒ `±0`
 // (không phải lỗi). Rỗng ⇒ `Empty`; sai ⇒ `Invalid`; không bao giờ `Overflow`. Chữ số lưu dạng giá trị 0..9, chữ số có nghĩa nhất ở `d[0]`; giá trị = 0.d₀d₁… × 10^dp.
 // Mọi hàm TOÀN PHẦN; vòng lặp có `↓` (đếm vòng có chặn cứng cho các vòng mà số bước phụ thuộc giá trị, chặn thật chỉ cần ≤ 30–45).
@@ -984,7 +984,9 @@
           ⟳ j < n ↓ n - j {
             c ≔ s[j];
             ⎇ c >= 48u8 ∧ c <= 57u8 {
-              ⎇ e < 65536i64 { e ← e * 10i64 + ((c - 48u8) as i64); } ⇝ { }
+              // FB-V4-11: bão hoà ĐÚNG TOÁN, không cắt ở 65536. Ngưỡng `n + 1000` (n = s.len()) chứng minh được: |dp| ≤ n (dp là `tot` hoặc giảm 1 mỗi số 0 đầu), nên với mọi
+              // số mũ thật E > n + 1000: dp ± E và dp ± e_bão_hoà cùng > 310 (⇒ inf, dec_to_bits) hoặc cùng < −330 (⇒ 0); nd = 0 ⇒ 0 bất kể mũ. e ≤ 10(n+1000)+9.
+              ⎇ e <= (n as i64) + 1000i64 { e ← e * 10i64 + ((c - 48u8) as i64); } ⇝ { }
             } ⇝ { bad ← true; }
             j ← j + 1usize;
           }
@@ -999,7 +1001,7 @@
   }
 }
 
-// bit IEEE của chuỗi `b` theo văn phạm của Rust; `Err(Empty)` rỗng, `Err(Invalid)` sai
+// bit IEEE của chuỗi `b` theo văn phạm của Rust, giá trị ĐÚNG TOÁN (trùng bit `str::parse` trừ vùng Rust cắt số mũ ở 65 536); `Err(Empty)` rỗng, `Err(Invalid)` sai
 ◈ ƒ parse_f64_bits(b: &[u8]) → Result<u64, ParseError> ! ∅ {
   n ≔ b.len();
   ⎇ n == 0usize { Err(ParseError::Empty) } ⇝ {

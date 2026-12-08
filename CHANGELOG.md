@@ -2,6 +2,9 @@
 
 Định dạng: mới nhất ở trên. Số phiên bản ở `gritc --version` / `Cargo.toml` (gt-driver, rig). Nền đã kiểm: Linux x86_64 (dòng Seed) và Windows x86_64 (cổng 2026-11-18, xem `docs/HISTORY.md`).
 
+## Chưa phát hành — L17 (Gemini V4, nhánh `claude/cool-cray-hqha6n`)
+- **Sửa (kết quả sai im lặng trong `std`, FB-V4-11):** `parse_f64`/`str::parse_f64` đúng toán với mantissa dài + số mũ ≥ 6 chữ số (bão hoà `e > n + 1000`); lệch có chủ ý so với `str::parse` của Rust chỉ ở vùng Rust cắt số mũ ở 65 536. Chữ ký std không đổi (FREEZE); `rig.lock` của gói dùng std đổi băm (chốt một lần ở V4-37).
+
 ## 1.0.0-rc7 — GÓI 11: FB-C35 (đệ quy qua thân hợp đồng ⊳/⊲ được chấp nhận; gt-term gộp cạnh hợp đồng), ghim rustc 1.98.1, công cụ (2026-11-20)
 
 ## 1.0.0-rc6 — GÓI 8: FB-C34, ICE 33 hợp đồng, E1001 oan, công cụ audit/kit (2026-11-19)
