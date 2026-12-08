@@ -338,3 +338,38 @@ ret i64 %v5";
     );
     assert!(!same(d, &g2));
 }
+
+/// V4-44: chuẩn hoá bậc 0 (`normalized_functions`, `rename`) bỏ cả danh sách tham số khỏi dòng `define` rồi đánh số theo THỨ TỰ XUẤT HIỆN trong thân ⇒ `sub %a, %b` và
+/// `sub %b, %a` (hai hàm khác ngữ nghĩa: tham số bị đổi chỗ) cho cùng văn bản. Ca âm: hai hàm đổi thứ tự tham số PHẢI khác sau chuẩn hoá; còn đổi TÊN tham số
+/// (cùng vị trí) thì PHẢI vẫn trùng.
+#[test]
+fn level0_normalization_distinguishes_swapped_parameters_fb_v4_44() {
+    use support::normalized_functions;
+    let f = |ps: &str, a: &str, b: &str| {
+        format!("define i64 @f({ps}) {{\nentry:\n  %r = sub i64 {a}, {b}\n  ret i64 %r\n}}\n")
+    };
+    let ab = normalized_functions(&f("i64 %a, i64 %b", "%a", "%b"));
+    let ba = normalized_functions(&f("i64 %a, i64 %b", "%b", "%a"));
+    assert_ne!(
+        ab["f"], ba["f"],
+        "đổi thứ tự toán hạng theo tham số phải khác"
+    );
+    let pq = normalized_functions(&f("i64 %p, i64 %q", "%p", "%q"));
+    assert_eq!(ab["f"], pq["f"], "đổi tên tham số (cùng vị trí) phải trùng");
+    let qp = normalized_functions(&f("i64 %p, i64 %q", "%q", "%p"));
+    assert_eq!(
+        ba["f"], qp["f"],
+        "đổi tên tham số (cùng vị trí) phải trùng (b, a)"
+    );
+    // tham số không dùng vẫn chiếm vị trí: `sub %b, %c` với (a, b, c) khác `sub %a, %b` với (a, b, c)
+    let g = |a: &str, b: &str| {
+        format!(
+            "define i64 @f(i64 %a, i64 %b, i64 %c) {{\nentry:\n  %r = sub i64 {a}, {b}\n  ret i64 %r\n}}\n"
+        )
+    };
+    assert_ne!(
+        normalized_functions(&g("%a", "%b"))["f"],
+        normalized_functions(&g("%b", "%c"))["f"],
+        "tham số cuối/giữa dùng khác nhau phải khác"
+    );
+}
