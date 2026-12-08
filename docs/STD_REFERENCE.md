@@ -391,7 +391,7 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ f64_fill(buf_: &![u8; 32], p: usize, c: u8, cnt: usize) → usize ! ∅` — `c` lặp `cnt` lần
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ f64_put_exp(buf_: &![u8; 32], p: usize, ex: i64) → usize ! ∅` — số mũ thập phân của dạng khoa học: dấu `-` nếu âm, rồi các chữ số
+- `ƒ f64_put_exp(buf_: &![u8; 32], p: usize, ex: i64) → usize ! ∅` — số mũ thập phân của dạng khoa học: dấu `-` nếu âm, rồi các chữ số (V4-30: độ lớn `(−(ex+1)) + 1` như `fmt_i64` ⇒ đúng cả với `i64::MIN`)
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ f64_layout(buf_: &![u8; 32], p0: usize, ds: &[u8; 24], n: usize, k: i64) → usize ! ∅` — bố cục của `{:?}`: k > 16 hoặc k < −3 (|x| ≥ 1e16 hoặc < 1e-4) ⇒ dạng khoa học `d.ddde±x`, ngược lại thập phân với ít nhất một chữ số sau dấu chấm
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
@@ -413,7 +413,7 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ dec_to_bits(a: &!F64Dec) → u64 ! ∅` — bit IEEE (không dấu) của số thập phân đã đọc; `a` bị dịch (huỷ)
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ ci_rest_eq(s: &[u8], p: usize, lit: &[u8]) → bool ! ∅` — so khớp không phân biệt hoa thường `s[p..]` với `lit` (chữ thường ASCII), toàn bộ phần còn lại
+- `ƒ ci_rest_eq(s: &[u8], p: usize, lit: &[u8]) → bool ! ∅` — so khớp không phân biệt hoa thường `s[p..]` với `lit` (chữ thường ASCII), toàn bộ phần còn lại; `p > s.len()` ⇒ `false` (V4-30: không underflow)
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ dec_read(s: &[u8], p0: usize, a: &!F64Dec) → bool ! ∅` — đọc phần mantissa (+ mũ) của `s[p0..]` vào `a`; `false` nếu sai văn phạm
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)

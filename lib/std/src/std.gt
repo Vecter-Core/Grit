@@ -683,10 +683,10 @@
   q
 }
 
-// số mũ thập phân của dạng khoa học: dấu `-` nếu âm, rồi các chữ số
+// số mũ thập phân của dạng khoa học: dấu `-` nếu âm, rồi các chữ số (V4-30: độ lớn `(−(ex+1)) + 1` như `fmt_i64` ⇒ đúng cả với `i64::MIN`)
 ◈ ƒ f64_put_exp(buf_: &![u8; 32], p: usize, ex: i64) → usize ! ∅ {
   μq ≔ p;
-  mag ≔ ⎇ ex < 0i64 { buf_[q] ← 45u8; q ← q + 1usize; (0i64 - ex) as u64 } ⇝ { ex as u64 };
+  mag ≔ ⎇ ex < 0i64 { buf_[q] ← 45u8; q ← q + 1usize; ((0i64 - (ex + 1i64)) as u64) + 1u64 } ⇝ { ex as u64 };
   μtmp ≔ [0u8; 24];
   s ≔ fmt_u64(&!tmp, mag);
   μi ≔ s;
@@ -934,10 +934,10 @@
   }
 }
 
-// so khớp không phân biệt hoa thường `s[p..]` với `lit` (chữ thường ASCII), toàn bộ phần còn lại
+// so khớp không phân biệt hoa thường `s[p..]` với `lit` (chữ thường ASCII), toàn bộ phần còn lại; `p > s.len()` ⇒ `false` (V4-30: không underflow)
 ◈ ƒ ci_rest_eq(s: &[u8], p: usize, lit: &[u8]) → bool ! ∅ {
   n ≔ s.len();
-  ⎇ n - p != lit.len() { false } ⇝ {
+  ⎇ p > n { false } ⇝ { ⎇ n - p != lit.len() { false } ⇝ {
     μok ≔ true;
     μi ≔ 0usize;
     ⟳ i < lit.len() ↓ lit.len() - i {
@@ -947,7 +947,7 @@
       i ← i + 1usize;
     }
     ok
-  }
+  } }
 }
 
 // đọc phần mantissa (+ mũ) của `s[p0..]` vào `a`; `false` nếu sai văn phạm
