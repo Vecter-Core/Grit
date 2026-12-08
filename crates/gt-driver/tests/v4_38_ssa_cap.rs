@@ -202,6 +202,69 @@ fn zero_sized_aggregate_counts_one_cell_per_element_v4_38() {
     }
 }
 
+/// Trọng số của kiểu HỢP THÀNH: tuple = TỔNG các trường (512 + 512 = 1 024 ô chạy được, 513 + 513 = 1 026 ⇒ exit 3 dù mỗi trường ≤ 1 024); enum = 1 + biến thể lớn nhất
+/// (trần ô của đối tượng 2^31−1: biến thể `[(); 2147483646]` vừa đủ, `[(); 2147483647]` + thẻ ⇒ 2^31 ⇒ "kiểu quá lớn"); struct tại chỗ gồm hai mảng cỡ 0 cực lớn
+/// (mỗi mảng ≤ 2^31−1 ô nhưng tổng vượt) ⇒ "kiểu quá lớn".
+#[cfg(unix)]
+#[test]
+fn compound_type_weights_are_summed_not_maxed_v4_38() {
+    let pair = |n: u32| {
+        format!(
+            "ƒ main() → u64 ! ∅ {{\n  μx ≔ [1u8; {n}];\n  x[0] ← 2u8;\n  μy ≔ [3u8; {n}];\n  y[{l}] ← 4u8;\n  p ≔ (x, y);\n  q ≔ p;\n  r ≔ q.0;\n  s ≔ q.1;\n  (r[0] as u64) + (s[{l}] as u64) * 10u64\n}}\n",
+            l = n - 1
+        )
+    };
+    let ok = gritc("pair_512", &pair(512), "run", "dev", &[], 60);
+    assert_eq!(ok.code, Some(0), "tuple 2 × 512 ô phải chạy: {}", head(&ok));
+    assert!(ok.out.contains("main trả về 42"), "{}", head(&ok));
+    let over = gritc("pair_513", &pair(513), "build", "dev", &[], 60);
+    assert_eq!(
+        over.code,
+        Some(3),
+        "tuple 2 × 513 ô phải exit 3: {}",
+        head(&over)
+    );
+    assert!(over.out.contains("theo giá trị"), "{}", head(&over));
+
+    let enum_src = |n: &str| {
+        format!(
+            "⊔ E {{ A(u8), B([(); {n}]) }}\nƒ main() → u64 ! ∅ {{\n  e ≔ E::A(1u8);\n  7u64\n}}\n"
+        )
+    };
+    let at = gritc("enum_at", &enum_src("2147483646"), "build", "dev", &[], 60);
+    assert_eq!(
+        at.code,
+        Some(0),
+        "enum đúng trần ô phải dựng: {}",
+        head(&at)
+    );
+    let over = gritc(
+        "enum_over",
+        &enum_src("2147483647"),
+        "build",
+        "dev",
+        &[],
+        60,
+    );
+    assert_eq!(
+        over.code,
+        Some(3),
+        "enum vượt trần ô phải exit 3: {}",
+        head(&over)
+    );
+    assert!(over.out.contains("kiểu quá lớn"), "{}", head(&over));
+
+    let two = "ƒ main() → u64 ! ∅ {\n  t ≔ ([(); 2147483647], [(); 2147483647]);\n  7u64\n}\n";
+    let r = gritc("two_zst_arrays", two, "build", "dev", &[], 60);
+    assert_eq!(
+        r.code,
+        Some(3),
+        "hai mảng cỡ 0 cực lớn phải exit 3: {}",
+        head(&r)
+    );
+    assert!(r.out.contains("kiểu quá lớn"), "{}", head(&r));
+}
+
 /// Đối tượng TẠI CHỖ (không chuyển theo giá trị) lớn tới 2^31−1 byte vẫn DỰNG được ở cả 3 hồ sơ (KHÔNG chạy: khung stack 2 GiB là V4-38b).
 #[cfg(unix)]
 #[test]
