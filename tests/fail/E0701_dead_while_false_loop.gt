@@ -1,0 +1,3 @@
+// expect: fail E0701
+// note: FB-V4-06 (Gemini V4-06) — `⟳ false { … }`: vòng/thân chết theo điều kiện literal vẫn phải qua M8 (không gấp `LoopKind::While(false)` thành Goto thoát); `⟳ false` thiếu ↓ cũng là E0701 như `⟳ opq(false)`
+ƒ main() → u32 ! ∅ { ⟳ false { } 0u32 }

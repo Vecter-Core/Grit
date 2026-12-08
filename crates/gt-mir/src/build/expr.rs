@@ -205,11 +205,18 @@ impl Builder<'_> {
         scoped: bool,
     ) -> R<()> {
         match &e.kind {
+            // FB-V4-06 (mở rộng FB-V3-32): lá literal KHÔNG gấp thành `Goto` (nhánh chết biến mất khỏi M6/M7/M8): `switchInt` trên hằng như `if_into`.
+            // Chỉ `completeness` (E0307, `→ !`) gấp `switchInt` hằng; `prune_unreachable` vẫn dùng tới-được cấu trúc.
             ExprKind::Lit(Lit {
-                kind: LitKind::Bool(v),
+                kind: LitKind::Bool(_),
                 ..
             }) => self.with_at(e, |b| {
-                b.terminate(TerminatorKind::Goto(if *v { t } else { f }))
+                let c = b.as_operand(e)?;
+                b.terminate(TerminatorKind::SwitchInt {
+                    discr: c,
+                    targets: vec![(0, f)],
+                    otherwise: t,
+                })
             }),
             ExprKind::Unary {
                 op: UnaryOp::Not,
@@ -352,7 +359,7 @@ impl Builder<'_> {
                 // chỗ trước (kể cả kiểm chỉ số), rồi giá trị, rồi drop giá trị cũ, rồi ghi (semantics §3a)
                 let p = b.as_place(target)?;
                 let rv = b.as_rvalue(value)?;
-                if !Self::is_read_only(value) {
+                if !b.is_read_only(value) {
                     // giá trị có thể làm đổi gốc của chỗ đích (`s[i] ← { s ← …; x }`): kiểm biên lại theo trạng thái lúc GHI (FB-C20)
                     b.recheck_place(&p)?;
                 }
@@ -588,8 +595,8 @@ impl Builder<'_> {
                 }
                 None => None,
             };
-            let may_mutate = start.as_ref().is_some_and(|s| !Self::is_read_only(s))
-                || end.as_ref().is_some_and(|e| !Self::is_read_only(e));
+            let may_mutate = start.as_ref().is_some_and(|s| !self.is_read_only(s))
+                || end.as_ref().is_some_and(|e| !self.is_read_only(e));
             if may_mutate {
                 // các chỉ số có thể đã làm đổi gốc của `p` (kiểm biên của phần tiền tố được dựng trước đó thành cũ)
                 self.recheck_place(&p)?;
@@ -632,7 +639,7 @@ impl Builder<'_> {
         }
         let o = self.as_operand(index)?;
         let i = self.usize_temp(o);
-        if !Self::is_read_only(index) {
+        if !self.is_read_only(index) {
             self.recheck_place(&p)?;
         }
         self.assign(Place::local(len), Rvalue::Len(p.clone()));
@@ -718,31 +725,63 @@ impl Builder<'_> {
     }
 
     /// Biểu thức không thể ghi/move/mượn gì (chỉ đọc, tối đa abort): đứng sau một toán hạng chỗ thì không cần chụp lại.
-    fn is_read_only(e: &Expr) -> bool {
+    /// FB-V4-05: có KIỂU — một CHỖ (`k`, `k.f`, `v[i]`, `*r`) có kiểu không `Copy` khi dùng làm giá trị là MOVE, nên KHÔNG chỉ-đọc (semantics §3a: move tại điểm đánh giá);
+    /// chỗ làm GỐC của phép chiếu (`k` trong `k.v`) chỉ bị đọc nên vẫn chỉ-đọc nếu kiểu của cả phép chiếu là `Copy`.
+    fn is_read_only(&self, e: &Expr) -> bool {
         match &e.kind {
-            ExprKind::Lit(_) | ExprKind::Path(_) => true,
+            ExprKind::Lit(_) => true,
+            ExprKind::Path(_)
+            | ExprKind::Field { .. }
+            | ExprKind::Index { .. }
+            | ExprKind::Unary {
+                op: UnaryOp::Deref, ..
+            } => {
+                self.place_read_only(e)
+                    && (!self.is_place_expr(e) || self.ty_of(e).is_ok_and(|t| self.is_copy(&t)))
+            }
             ExprKind::Unary { op, operand } => {
-                !matches!(op, UnaryOp::Borrow | UnaryOp::BorrowMut) && Self::is_read_only(operand)
+                !matches!(op, UnaryOp::Borrow | UnaryOp::BorrowMut) && self.is_read_only(operand)
             }
-            ExprKind::Binary { lhs, rhs, .. } => Self::is_read_only(lhs) && Self::is_read_only(rhs),
-            ExprKind::Cast { expr, .. } => Self::is_read_only(expr),
-            ExprKind::Field { base, .. } => Self::is_read_only(base),
-            ExprKind::Index { base, index } => {
-                Self::is_read_only(base) && Self::is_read_only(index)
-            }
-            ExprKind::Tuple(v) | ExprKind::Array(v) => v.iter().all(Self::is_read_only),
-            ExprKind::ArrayRepeat { value, .. } => Self::is_read_only(value),
+            ExprKind::Binary { lhs, rhs, .. } => self.is_read_only(lhs) && self.is_read_only(rhs),
+            ExprKind::Cast { expr, .. } => self.is_read_only(expr),
+            ExprKind::Tuple(v) | ExprKind::Array(v) => v.iter().all(|x| self.is_read_only(x)),
+            ExprKind::ArrayRepeat { value, .. } => self.is_read_only(value),
             ExprKind::StructLit { fields, .. } => {
-                fields.iter().all(|f| Self::is_read_only(&f.value))
+                fields.iter().all(|f| self.is_read_only(&f.value))
             }
             _ => false,
+        }
+    }
+
+    /// Phép chiếu/giải tham chiếu của một CHỖ chỉ ĐỌC (không move gốc): gốc là chỗ ⇒ đệ quy theo chỗ; gốc là giá trị ⇒ phải chỉ-đọc; chỉ số phải chỉ-đọc.
+    fn place_read_only(&self, e: &Expr) -> bool {
+        let base_ok = |b: &Expr| {
+            if self.is_place_expr(b) {
+                self.place_read_only(b)
+            } else {
+                self.is_read_only(b)
+            }
+        };
+        match &e.kind {
+            ExprKind::Path(_) => true,
+            ExprKind::Field { base, .. } => base_ok(base),
+            ExprKind::Index { base, index } => base_ok(base) && self.is_read_only(index),
+            ExprKind::Unary {
+                op: UnaryOp::Deref,
+                operand,
+            } => base_ok(operand),
+            _ => self.is_read_only(e),
         }
     }
 
     /// Thứ tự đánh giá trái sang phải (semantics §3a): toán hạng là CHỖ (biến/trường/`*r`) bị đọc/move ở lúc dùng,
     /// nên nếu một biểu thức đứng sau có thể ghi/move/mượn thì phải chụp giá trị vào biến tạm NGAY bây giờ.
     fn stabilize(&mut self, op: Operand, ty: &Ty, later: &[&Expr]) -> Operand {
-        if later.iter().all(|l| Self::is_read_only(l)) {
+        // FB-V4-05 (semantics §3a, "move tại điểm đánh giá"): toán hạng MOVE một chỗ phải xảy ra TẠI ĐÂY, trước mọi biểu thức đứng sau (trừ literal): chụp vào tạm
+        // bằng `move`, để đọc/mượn/move lại chỗ đó ở biểu thức sau là dùng-sau-move (E0401) thay vì bị dời tới lúc gọi.
+        let moves_before_later = matches!(op, Operand::Move(_))
+            && later.iter().any(|l| !matches!(l.kind, ExprKind::Lit(_)));
+        if !moves_before_later && later.iter().all(|l| self.is_read_only(l)) {
             return op;
         }
         self.snapshot(op, ty)
@@ -779,7 +818,7 @@ impl Builder<'_> {
             let later = &es[i + 1..];
             if coerced
                 && !later.is_empty()
-                && later.iter().all(|l| Self::is_read_only(l))
+                && later.iter().all(|l| self.is_read_only(l))
                 && self.is_bare_local_unique_ref(e)?
             {
                 deferred.push(i);
@@ -792,7 +831,13 @@ impl Builder<'_> {
                 self.as_operand(e)?
             };
             let ty = self.ty_of(e)?;
-            out.push(Some(self.stabilize(o, &ty, later)));
+            // lời gọi (`coerced`): vị trí của tạm chụp là CHÍNH đối số (nhãn "giá trị bị move ở đây" vẫn trỏ vào `b` như trước khi có tạm); biểu thức dựng giá trị (tuple/mảng/struct):
+            // giữ vị trí của cả biểu thức như trước (snapshot chẩn đoán không đổi)
+            out.push(Some(if coerced {
+                self.with_at(e, |b| Ok(b.stabilize(o, &ty, later)))?
+            } else {
+                self.stabilize(o, &ty, later)
+            }));
         }
         // V3-34c: khoản tái mượn `&!*r` hoãn sống tới hết lời gọi; mọi toán hạng CHỖ khác (`r.x`) bị đọc lúc gọi sẽ xung đột với nó
         // (E0403 oan) ⇒ chụp chúng vào tạm TRƯỚC khi tạo khoản tái mượn (giá trị y hệt: các biểu thức sau chỉ đọc).
@@ -1928,7 +1973,7 @@ impl Builder<'_> {
                     }
                 }
             }
-            if !es.iter().all(|a| Self::is_read_only(a)) {
+            if !es.iter().all(|a| self.is_read_only(a)) {
                 // đối số có thể đã đổi gốc của người nhận (FB-C20): kiểm biên lại ngay trước khi mượn/dùng người nhận
                 self.recheck_place(&recv)?;
             }
@@ -2108,15 +2153,16 @@ impl Builder<'_> {
                 let head = self.new_block();
                 let body_bb = self.new_block();
                 let exit = self.new_block();
-                let lit = match &c.kind {
+                // FB-V4-06: điều kiện literal KHÔNG gấp thành `Goto` (thân/đường thoát chết biến mất khỏi M6/M7/M8): `switchInt` trên hằng
+                let lit = matches!(
+                    &c.kind,
                     ExprKind::Lit(Lit {
-                        kind: LitKind::Bool(v),
+                        kind: LitKind::Bool(_),
                         ..
-                    }) => Some(*v),
-                    _ => None,
-                };
+                    })
+                );
                 let compound = Self::is_compound_cond(c);
-                let cv = if compound {
+                let cv = if compound || lit {
                     None
                 } else {
                     Some(self.temp(Ty::Bool))
@@ -2124,23 +2170,27 @@ impl Builder<'_> {
                 self.goto(head)?;
                 self.register_head(head, LoopShape::While);
                 self.invariants_at_head(&l.invariants)?;
-                match lit {
-                    Some(true) => self.terminate(TerminatorKind::Goto(body_bb))?,
-                    Some(false) => self.terminate(TerminatorKind::Goto(exit))?,
-                    None if compound => self.cond_branch(c, body_bb, exit, true)?,
-                    None => {
-                        let cv = cv.expect("điều kiện đơn có biến tạm");
-                        self.in_stmt(|b| {
-                            let o = b.as_operand(c)?;
-                            b.assign(Place::local(cv), Rvalue::Use(o));
-                            Ok(())
-                        })?;
-                        self.terminate(TerminatorKind::SwitchInt {
-                            discr: Operand::Copy(Place::local(cv)),
-                            targets: vec![(0, exit)],
-                            otherwise: body_bb,
-                        })?;
-                    }
+                if lit {
+                    let o = self.as_operand(c)?;
+                    self.terminate(TerminatorKind::SwitchInt {
+                        discr: o,
+                        targets: vec![(0, exit)],
+                        otherwise: body_bb,
+                    })?;
+                } else if compound {
+                    self.cond_branch(c, body_bb, exit, true)?;
+                } else {
+                    let cv = cv.expect("điều kiện đơn có biến tạm");
+                    self.in_stmt(|b| {
+                        let o = b.as_operand(c)?;
+                        b.assign(Place::local(cv), Rvalue::Use(o));
+                        Ok(())
+                    })?;
+                    self.terminate(TerminatorKind::SwitchInt {
+                        discr: Operand::Copy(Place::local(cv)),
+                        targets: vec![(0, exit)],
+                        otherwise: body_bb,
+                    })?;
                 }
                 self.cur = body_bb;
                 self.enter_loop(exit, head);

@@ -1,0 +1,3 @@
+// expect: fail E0701
+// note: FB-V4-06 (Gemini V4-06) — `⎇ ¬true { … }`: nhánh chết theo `¬literal` vẫn phải qua M8 (cond_branch không được gấp `¬literal` thành Goto)
+ƒ main() → u32 ! ∅ { ⎇ ¬true { ⟳ { } } 0u32 }

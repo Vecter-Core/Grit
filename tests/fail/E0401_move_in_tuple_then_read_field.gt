@@ -1,0 +1,9 @@
+// expect: fail E0401
+// note: FB-V4-05 (Gemini V4-05) — cùng luật cho phần tử tuple: `(k, k.v + 1)` đọc `k.v` sau khi `k` đã bị move (trước sửa: XANH)
+▢ K { v: u64 }
+ƒ sink<T>(t: T) ! ∅ { }
+ƒ main() → u64 ! ∅ {
+  k ≔ K { v: 84u64 };
+  sink((k, k.v + 1u64));
+  0u64
+}

@@ -1,0 +1,8 @@
+// expect: fail E0401
+// note: FB-V4-05 (Gemini V4-05) — §3a "move tại điểm đánh giá": `k` bị move khi đối số 0 được đánh giá; `k.v` ở đối số 1 là đọc SAU move (trước sửa: XANH, in 169)
+▢ K { v: u64 }
+ƒ take(k: K, n: u64) → u64 ! ∅ { k.v + n }
+ƒ main() → u64 ! ∅ {
+  k ≔ K { v: 84u64 };
+  take(k, k.v + 1u64)
+}

@@ -1,0 +1,19 @@
+// expect: pass
+// note: V4-01/FB-V4-01 đối chứng: chữ ký region của impl CHẶT hơn/bằng trait ở vị trí hiệp biến (`'static` thay `'a`, region của Self khi trait gắn với khoản mượn `&self`) và BẰNG ở vị trí bất biến — không được đỏ OAN
+⊏ Leak { ƒ get(&self) → &i32 ! ∅; }
+▢ Hold<'s> { p: &'s i32 }
+⊐ <'s> Leak for Hold<'s> { ƒ get(&self) → &'s i32 ! ∅ { self.p } }
+⊏ Namer { ƒ name(&self) → Option<&str> ! ∅; ƒ fixed(&self) → &str ! ∅; }
+▢ Unit { n: u8 }
+⊐ Namer for Unit { ƒ name(&self) → Option<&'static str> ! ∅ { Option::Some("unit") } ƒ fixed(&self) → &'static str ! ∅ { "u" } }
+⊏ Wrapper { ƒ wrap<'b>(x: &'b str) → Cell<&'b str> ! ∅; }
+▢ W0 { n: u8 }
+⊐ Wrapper for W0 { ƒ wrap<'b>(x: &'b str) → Cell<&'b str> ! ∅ { Cell::new(x) } }
+ƒ use_leak<T: Leak>(t: &T) → i32 ! ∅ { *t.get() }
+ƒ main() → i32 ! ∅ {
+  a: i32 ≔ 7i32;
+  h ≔ Hold { p: &a };
+  u ≔ Unit { n: 1u8 };
+  k ≔ u.fixed();
+  use_leak(&h)
+}

@@ -1,0 +1,8 @@
+// expect: fail E0309
+// note: FB-V4-10 (Gemini V4-10) — biến thể KHÔNG có trường (`E::B`) cũng dựng một `E<T>`: tham số kiểu suy ra `Owned<…>` không thoả `T: Copy` (trước sửa XANH)
+⊔ E<T: Copy> { A(T), B }
+ƒ main() → u32 ! {mem} {
+  ar ≔ root_alloc();
+  v: E<Owned<u32>> ≔ E::B;
+  0u32
+}

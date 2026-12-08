@@ -1,0 +1,16 @@
+// expect: fail E0311
+// note: V4-01b/FB-V4-01: vị trí kết quả BẤT BIẾN (`&!'a &'b str`) bị impl nới thành `'static` ⇒ `put` ghi `&str` của Text trên Arena cục bộ vào `Global.r: &'static str` (thoát Arena)
+⊏ Store { ƒ slot<'a, 'b>(s: &!'a Self, tag: &'b str) → &!'a &'b str ! ∅; }
+▢ Global { r: &'static str }
+⊐ Store for Global { ƒ slot<'a, 'b>(s: &!'a Self, tag: &'b str) → &!'a &'static str ! ∅ { &!s.r } }
+ƒ put<'a, 'b, T: Store>(t: &!'a T, s: &'b str) ! ∅ { p ≔ T::slot(t, s); *p ← s; }
+ƒ main() → u64 ! {mem} {
+  μ g ≔ Global { r: "static" };
+  {
+    μ ar ≔ Arena::new();
+    μ tx ≔ Text::new(&ar);
+    tx.push_str("dangling-dangling-dangling");
+    put(&!g, tx.as_str());
+  };
+  g.r.len() as u64
+}

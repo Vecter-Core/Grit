@@ -1,0 +1,6 @@
+// expect: fail E0311
+// note: V4-01/FB-V4-01 R2: ở vị trí BẤT BIẾN (`Cell<&'a str>`) impl không được thu hẹp tập đầu vào của region (trait gắn `'a` với cả `x` lẫn `y`; impl chỉ `x`) — ở vị trí hiệp biến thì được (xem tests/pass/trait_impl_region_covariant_ok.gt)
+⊏ T { ƒ cellof<'a>(x: &'a str, y: &'a str) → Cell<&'a str> ! {div}; }
+▢ U { n: u8 }
+⊐ T for U { ƒ cellof<'a, 'b>(x: &'a str, y: &'b str) → Cell<&'a str> ! {div} { core::exit(0u32) } }
+ƒ main() → i32 ! ∅ { 0i32 }

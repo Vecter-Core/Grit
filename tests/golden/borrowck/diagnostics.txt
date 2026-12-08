@@ -8,9 +8,11 @@ E0401_dup_unique_ref_alias_write | E0401 | `(x, x)` | [giá trị bị move ở 
 E0401_eat_then_peek | E0401 | `&b` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_enum_payload_moved_then_whole | E0401 | `g(e)` | [giá trị bị move ở đây @ `e`] | dùng `e` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_let_move_then_read | E0401 | `a.v` | [giá trị bị move ở đây @ `a`] | dùng `a` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
+E0401_method_by_value_self_then_field | E0401 | `s.consume(s.f)` | [giá trị bị move ở đây @ `s`] | dùng `s` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_method_self_then_borrow | E0401 | `&b` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_method_self_twice | E0401 | `b.take()` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_arg_then_borrow_in_same_call | E0401 | `&b` | [giá trị bị move ở đây @ `both(b, &b)`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
+E0401_move_arg_then_borrow_in_same_call | E0401 | `&b` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
+E0401_move_arg_then_read_field_in_later_arg | E0401 | `k.v + 1u64` | [giá trị bị move ở đây @ `k`] | dùng `k` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_move_both_branches | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_move_in_branch | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_move_in_condition | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
@@ -20,6 +22,7 @@ E0401_move_in_loop_with_use_before | E0401 | `use_i(b.v)` | [giá trị bị mov
 E0401_move_in_loop_with_use_before | E0401 | `eat(b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_move_in_match_arm | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_move_in_nested_block | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
+E0401_move_in_tuple_then_read_field | E0401 | `k.v + 1u64` | [giá trị bị move ở đây @ `(k, k.v + 1u64)`] | dùng `k` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_move_in_while | E0401 | `eat(b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_move_into_array | E0401 | `b.v` | [giá trị bị move ở đây @ `[b]`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_move_into_some | E0401 | `b.v` | [giá trị bị move ở đây @ `Some(b)`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
@@ -231,7 +234,10 @@ E0406_assign_while_method_ref_kept | E0406 | `b.v ← 2;` | [khoản mượn b�
 E0406_assign_while_shared | E0406 | `x ← 2;` | [khoản mượn bắt đầu ở đây @ `&x`] | gán vào `x` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_assign_while_struct_holds_ref | E0406 | `x ← 2;` | [khoản mượn bắt đầu ở đây @ `&x`] | gán vào `x` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_assign_while_unique | E0406 | `x ← 2;` | [khoản mượn bắt đầu ở đây @ `&!x`] | gán vào `x` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
+E0406_dead_false_and_branch_borrow | E0406 | `x ← 2u32;` | [khoản mượn bắt đầu ở đây @ `&!x`] | gán vào `x` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
 E0406_dead_literal_branch_borrow | E0406 | `x ← 2u32;` | [khoản mượn bắt đầu ở đây @ `&!x`] | gán vào `x` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
+E0406_dead_not_true_branch_borrow | E0406 | `x ← 2u32;` | [khoản mượn bắt đầu ở đây @ `&!x`] | gán vào `x` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
+E0406_dead_true_or_else_borrow | E0406 | `x ← 2u32;` | [khoản mượn bắt đầu ở đây @ `&!x`] | gán vào `x` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
 E0406_increment_while_borrowed | E0406 | `x ← x +% 1;` | [khoản mượn bắt đầu ở đây @ `&x`] | gán vào `x` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_move_arg_while_unique_live | E0406 | `eat(b)` | [khoản mượn bắt đầu ở đây @ `&!b`] | move `b` ra trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
 E0406_move_field_while_borrowed | E0406 | `w.b` | [khoản mượn bắt đầu ở đây @ `&w.b`] | move `w` ra trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
