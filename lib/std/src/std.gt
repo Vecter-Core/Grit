@@ -1142,17 +1142,24 @@
     ⌥ self.find(k) { Some(i) ↦ Some(self.ents.as_slice()[i].v), None ↦ None }
   }
   ƒ contains_key(&self, k: &K) → bool ! ∅ { ¬self.find(k).is_none() }
-  // đặt `ents[idx0]` vào ô trống đầu tiên của chuỗi dò (bảng luôn còn ô trống: tải < 1/2)
+  // đặt `ents[idx0]` vào ô trống đầu tiên của chuỗi dò (bảng luôn còn ô trống: tải < 1/2); không làm gì nếu `ents[idx0]` đã có ô (xem V4-24 dưới)
+  // V4-24: nội bộ của `insert`/`rebuild` (công khai do FREEZE) và TOÀN PHẦN + IDEMPOTENT: `cap == 0` ⇒ không làm gì; gặp ô `== idx0 + 1` (đã đặt) ⇒ dừng không ghi.
+  // Bất biến: ô chỉ bị xoá khi `rebuild` (đặt lại toàn bộ) ⇒ entry đã đặt luôn nằm trên chuỗi dò của nó TRƯỚC ô trống đầu tiên ⇒ kiểm trùng đúng; mỗi chỉ số `ents`
+  // xuất hiện ≤ 1 lần trong `slots` ⇒ số ô dùng ≤ `ents.len()` ≤ cap/2 (`insert` kiểm `(ents.len()+1)·2 > cap` trước `push`) ⇒ luôn còn ô trống. `idx0` ngoài biên ⇒ abort `index` (lớn tiếng).
   ƒ place(&!self, idx0: usize) ! ∅ {
     cap_ ≔ self.slots.len();
-    h ≔ self.ents.as_slice()[idx0].h;
-    μp ≔ (h % (cap_ as u64)) as usize;
-    μstep ≔ 0usize;
-    ⟳ step < cap_ ↓ cap_ - step {
-      μs ≔ self.slots.as_mut_slice();
-      ⎇ s[p] == 0usize { s[p] ← idx0 + 1usize; step ← cap_; } ⇝ {
-        p ← (p + 1usize) % cap_;
-        step ← step + 1usize;
+    ⎇ cap_ == 0usize { } ⇝ {
+      h ≔ self.ents.as_slice()[idx0].h;
+      μp ≔ (h % (cap_ as u64)) as usize;
+      μstep ≔ 0usize;
+      ⟳ step < cap_ ↓ cap_ - step {
+        μs ≔ self.slots.as_mut_slice();
+        ⎇ s[p] == 0usize { s[p] ← idx0 + 1usize; step ← cap_; } ⇝ {
+          ⎇ s[p] == idx0 + 1usize { step ← cap_; } ⇝ {
+            p ← (p + 1usize) % cap_;
+            step ← step + 1usize;
+          }
+        }
       }
     }
   }

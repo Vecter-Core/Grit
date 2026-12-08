@@ -602,7 +602,7 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: không
 - `ƒ contains_key(&self, k: &K) → bool ! ∅`
   - hiệu ứng: `∅`; abort: không
-- `ƒ place(&!self, idx0: usize) ! ∅` — đặt `ents[idx0]` vào ô trống đầu tiên của chuỗi dò (bảng luôn còn ô trống: tải < 1/2)
+- `ƒ place(&!self, idx0: usize) ! ∅` — đặt `ents[idx0]` vào ô trống đầu tiên của chuỗi dò (bảng luôn còn ô trống: tải < 1/2); không làm gì nếu `ents[idx0]` đã có ô (xem V4-24 dưới) V4-24: nội bộ của `insert`/`rebuild` (công khai do FREEZE) và TOÀN PHẦN + IDEMPOTENT: `cap == 0` ⇒ không làm gì; gặp ô `== idx0 + 1` (đã đặt) ⇒ dừng không ghi. Bất biến: ô chỉ bị xoá khi `rebuild` (đặt lại toàn bộ) ⇒ entry đã đặt luôn nằm trên chuỗi dò của nó TRƯỚC ô trống đầu tiên ⇒ kiểm trùng đúng; mỗi chỉ số `ents` xuất hiện ≤ 1 lần trong `slots` ⇒ số ô dùng ≤ `ents.len()` ≤ cap/2 (`insert` kiểm `(ents.len()+1)·2 > cap` trước `push`) ⇒ luôn còn ô trống. `idx0` ngoài biên ⇒ abort `index` (lớn tiếng).
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ rebuild(&!self, newcap_: usize) ! {mem}` — dựng lại với `newcap_` ô: bỏ entry đã xoá, rồi đặt lại mọi entry sống
   - hiệu ứng: `{mem}`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
