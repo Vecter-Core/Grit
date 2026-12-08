@@ -84,13 +84,7 @@ fn assert_red_with(r: &Run, want_code: &str, what: &str) {
 fn polymorphic_recursion_in_uncalled_generic_does_not_blow_up_fb_v4_08() {
     let src = "ƒ f<T>(x: T) ! ∅ { f(Option::Some(x)) }\nƒ main() → u32 ! ∅ { 0u32 }\n";
     let r = gritc_check("v408", src, 1, 1_572_864, 60);
-    assert!(!r.timed_out, "V4-08: quá đồng hồ");
-    assert_eq!(
-        r.code,
-        Some(1),
-        "V4-08: gritc không thoát ĐỎ (134 = abort/OOM): {:?}",
-        r.code
-    );
+    assert_red_with(&r, "E0703", "V4-08");
 }
 
 const STD: &str = include_str!("../../../lib/std/src/std.gt");

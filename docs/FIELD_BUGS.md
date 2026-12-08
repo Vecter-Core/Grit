@@ -718,3 +718,12 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 - **Tắt sửa ⇒ ĐỎ (đo 2026-12-08):** hoàn nguyên `lib/std/src/std.gt` về HEAD ⇒ `cargo test -p gt-driver --test std_f64_parse` ĐỎ (3 pass, 1 FAILED `…fb_v4_11`).
 - **Đột biến (`docs/MUT_V4_11.jsonl`):** 8 = 4 `tự động` (`tools/mut.py` trên các dòng 982–988 0-based của `dec_read`: luật chỉ sinh được 4 đột biến vì dòng ngưỡng không có toán tử khớp luật) + 4 `tay` (ngưỡng → n, n−1000, `<=`→`<`, hằng cũ 65536). 7 giết, 1 TƯƠNG ĐƯƠNG có lập luận (lệch ngưỡng 1 đơn vị). Chủ yếu auto/tay = 4/4 (đúng một nửa). GRIT_MUT_TEST: `bash /tmp/mut_test_v411.sh` (nguyên văn trong sổ).
 
+
+## FB-V4-24 — ĐÃ SỬA (kết quả sai im lặng trong `std`; Gemini V4-24, Opus §19.2): `HashMap::place` công khai không idempotent, chỉ đặt lại gây mất khoá
+- **Lỗi (đo 2026-12-08):** `place(idx0)` luôn ghi `idx0+1` vào ô trống đầu tiên của chuỗi dò, kể cả khi `ents[idx0]` đã có ô. Gọi lại từ mã người dùng (`◈`, FREEZE) làm một chỉ số xuất hiện nhiều lần trong `slots`, bảng đầy tới mức `insert` không còn ô trống ⇒ khoá chèn sau không tìm lại được (`get` trả `None` dù đã `insert`; chương trình mẫu: 7 lần `place(0)` rồi `insert(2,20)` ⇒ `get(&2)` = `None`). `cap == 0` ⇒ chia cho 0 (abort).
+- **Sửa (§19.2, GIỮ bề mặt std):** `place` toàn phần và IDEMPOTENT: `cap == 0` ⇒ không làm gì; dừng ngay khi gặp ô `== idx0 + 1`. Bất biến ghi ở chú thích `place` (mỗi chỉ số `ents` ≤ 1 lần trong `slots` ⇒ số ô dùng ≤ `ents.len()` ≤ cap/2 ⇒ luôn còn ô trống). Không đổi chữ ký.
+- **ĐỎ trước:** `f0d38e3` (`hashmap_collide`: `hashmap_public_place_and_rebuild_are_total_fb_v4_24` — bộ sinh ngẫu nhiên có chuỗi tới 90 lần `place`; `seven_place_calls_then_insert_keeps_the_key_fb_v4_24` kỳ vọng `2102`).
+- **Sửa xanh (đo 2026-12-08):** cả hai test `fb_v4_24` xanh (`2 passed`, 922 s do oracle ngẫu nhiên chậm), `public_f64…` xanh.
+- **Tắt sửa ⇒ ĐỎ:** trạng thái `f0d38e3` (trước sửa) chạy ĐỎ khi ghi test (xem commit ĐỎ).
+- **Đột biến (`docs/MUT_V4_24.jsonl`):** 10 = 8 `tự động` (`tools/mut.py`, dòng `place` + `ci_rest_eq`) + 2 `tay` (`f64_put_exp`); 10/10 GIẾT (3 đột biến `ci_rest_eq` ban đầu SỐNG ⇒ bổ sung ca hợp lệ vào test rồi giết). Lệnh test (nguyên văn trong sổ): `bash /tmp/mut_test_v424.sh` (`seven_place` + `public_f64`; oracle chậm loại khỏi vòng đột biến).
+- **Gộp V4-30 (không FB riêng):** `f64_put_exp` với `i64::MIN` (độ lớn `(−(ex+1))+1`, như `fmt_i64`) và `ci_rest_eq` với `p > len` ⇒ `false`.

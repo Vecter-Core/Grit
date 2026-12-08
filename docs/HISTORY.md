@@ -337,3 +337,9 @@ Thứ tự: A (bảo đảm) → B (độc lập backend) → C (dùng cho AI) �
 
 ### L17-C / V4-11 (2026-12-08, Claude Sonnet 5.5) — theo `PHASE2_ADR_DRAFTS` §19.1
 - ĐỎ `ae8e162` (mô hình đúng toán độc lập). Sửa: `dec_read` bão hoà `e > n + 1000` (n = `s.len()`, chứng minh trong chú thích), thay bản dở hằng 10^11; tài liệu std + `STD_REFERENCE.md` sinh lại (`python3 tools/gen_docs.py`). Mở rộng bộ sinh: sát ngưỡng, `"0"*z` + mũ 20 chữ số, e = 10^19; khẳng định oracle 100k KHÔNG sinh chuỗi trong vùng Rust sai. `cargo test -p gt-driver --test std_f64_parse` 4/4 xanh; tắt sửa ⇒ 1 ĐỎ. Đột biến `docs/MUT_V4_11.jsonl` 8 (4 tự động + 4 tay): 7 giết, 1 tương đương. FB-V4-11, CHANGELOG, V4_TRIAGE. `rig.lock` chưa đổi (V4-37). Ghi chú: một lượt `cargo test -p gt-driver` toàn bộ chạy quá lâu ở `glir_cover` (tắt tay, không có kết quả toàn phần); các bộ liên quan chạy riêng bên dưới.
+
+### L17-C / V4-08, V4-25, V4-32, V4-24, V4-30 (2026-12-08, Claude Sonnet 5.5)
+- V4-32 (ĐỎ `dd5a745` → sửa `e992459`): `read_msg` LSP giới hạn 64 dòng tiêu đề. V4-25 (ĐỎ `dd5a745` → sửa `b824fa9`): `bn_mul_pow2/pow10` với `n >= 1280` trả 0 (đúng mod 2^1280), `STD_REFERENCE` sinh lại. V4-08: ĐỎ `dd5a745`, CHƯA SỬA (xem mục sau).
+- V4-24 (ĐỎ `f0d38e3` → sửa `place` idempotent) và V4-30 (`f64_put_exp` `i64::MIN`, `ci_rest_eq` `p>len`; test mở rộng giết 3 sống). `docs/MUT_V4_24.jsonl`: 10/10 giết (8 tự động + 2 tay). FB-V4-24.
+- `dec_rounded_int` KHÔNG sửa (§19.2): đọc mã — đường nội bộ `dec_to_bits` gọi sau `dec_shift(53)` nên `dp` nhỏ (≤ ~16) ⇒ không tràn; gọi trực tiếp từ mã người dùng với `dp = 20` và chữ số lớn ⇒ `abort overflow` (lớn tiếng, không sai im lặng). CHƯA KIỂM bằng chạy.
+- CHƯA KIỂM: sổ đột biến V4-32 / V4-25 chưa chạy; CHƯA chạy suite `corpus_e2e`/`std2_lib` sau V4-24/V4-30 (std.gt đổi).

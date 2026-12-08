@@ -503,7 +503,11 @@ fn instance_graph(
         if let Some(&k) = idx.get(&i) {
             return Some(k);
         }
-        if list.len() >= graph_limit() {
+        // V4-08: đệ quy đa hình (`f<T>` gọi `f<Option<T>>`) nở kiểu lồng vô hạn; `mono` cắt ở `MAX_INSTANCE_DEPTH`, đồ thị này cũng phải cắt
+        // (lùi về đồ thị bảo thủ, KHÔNG bỏ cạnh) trước khi tới `graph_limit()` nút với kiểu cỡ O(độ sâu).
+        if list.len() >= graph_limit()
+            || i.1.iter().any(|a| a.depth() > gt_types::MAX_INSTANCE_DEPTH)
+        {
             return None;
         }
         let k = list.len();
