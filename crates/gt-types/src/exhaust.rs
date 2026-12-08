@@ -40,6 +40,9 @@ fn clamp_u128(v: u128) -> i128 {
     i128::try_from(v).unwrap_or(i128::MAX)
 }
 
+/// V4-39c: trần độ sâu đệ quy của `Env::missing` (đo 2026-12-08: corpus/apps/examples/capstone/lib/std sâu nhất 14; E0305 mẫu rộng 30).
+const MAX_MATRIX_DEPTH: u32 = 1_000;
+
 impl Env<'_> {
     /// Danh sách ctor đầy đủ của miền hữu hạn; `None` nếu miền vô hạn (chỉ nhánh bắt-mọi-thứ mới phủ).
     fn all_ctors(&self, ty: &Ty, col: &[&Pat]) -> Option<Vec<Ctor>> {
@@ -194,10 +197,23 @@ impl Env<'_> {
     }
 
     /// Có giá trị nào KHÔNG được ma trận phủ? Trả phản ví dụ (mỗi cột một mô tả).
-    fn missing(&self, rows: &[Vec<Pat>], tys: &[Ty], budget: &mut usize) -> Option<Vec<String>> {
+    fn missing(
+        &self,
+        rows: &[Vec<Pat>],
+        tys: &[Ty],
+        budget: &mut usize,
+        depth: u32,
+    ) -> Option<Vec<String>> {
         let Some((t0, rest_tys)) = tys.split_first() else {
             return rows.is_empty().then(Vec::new);
         };
+        // V4-39c: ngân sách (50 000 nút) KHÔNG đủ chặn tràn ngăn xếp (mỗi khung debug > 1 KB, luồng `gt-big-stack` 64 MiB): vượt trần độ sâu đệ quy ⇒ CÙNG phản ví dụ
+        // của nhánh hết ngân sách ⇒ E0305 sẵn có (fail-closed; chỉ có thể đổi xanh → E0305, không bao giờ ngược lại).
+        if depth > MAX_MATRIX_DEPTH {
+            let mut w = vec!["_".to_string(); tys.len()];
+            w[0] = "(mẫu quá lớn: vượt giới hạn khai triển)".to_string();
+            return Some(w);
+        }
         // V3-28: ngân sách tính cả SỐ NÚT khám phá (không chỉ khai triển or-pattern): tuple nhiều cột với nhánh bắt-mọi-thứ cũng nổ 2^k nút.
         // Hết ngân sách ⇒ coi là CHƯA chứng minh vét cạn (fail-closed E0305), không treo trình biên dịch.
         if *budget == 0 {
@@ -244,7 +260,7 @@ impl Env<'_> {
                 return Some(w);
             }
             *budget -= expanded.len();
-            return self.missing(&expanded, tys, budget);
+            return self.missing(&expanded, tys, budget, depth + 1);
         }
         let col: Vec<&Pat> = rows.iter().map(|r| &r[0]).collect();
         match self.all_ctors(t0, &col) {
@@ -254,7 +270,7 @@ impl Env<'_> {
                     let spec = Self::specialize(rows, &c, sub.len());
                     let mut next_tys = sub.clone();
                     next_tys.extend(rest_tys.iter().cloned());
-                    if let Some(mut w) = self.missing(&spec, &next_tys, budget) {
+                    if let Some(mut w) = self.missing(&spec, &next_tys, budget, depth + 1) {
                         let rest_w = w.split_off(sub.len());
                         let head = self.describe(t0, &c);
                         let mut out = vec![head];
@@ -271,10 +287,11 @@ impl Env<'_> {
                     .filter(|r| matches!(r[0], Pat::Wild))
                     .map(|r| r[1..].to_vec())
                     .collect();
-                self.missing(&default, rest_tys, budget).map(|mut w| {
-                    w.insert(0, "_".to_string());
-                    w
-                })
+                self.missing(&default, rest_tys, budget, depth + 1)
+                    .map(|mut w| {
+                        w.insert(0, "_".to_string());
+                        w
+                    })
             }
         }
     }
@@ -283,7 +300,7 @@ impl Env<'_> {
     pub(crate) fn match_missing(&self, scrut: &Ty, arms: &[Pat]) -> Option<String> {
         let rows: Vec<Vec<Pat>> = arms.iter().map(|p| vec![p.clone()]).collect();
         let mut budget = 50_000usize;
-        self.missing(&rows, std::slice::from_ref(scrut), &mut budget)
+        self.missing(&rows, std::slice::from_ref(scrut), &mut budget, 0)
             .map(|w| w.join(", "))
     }
 }

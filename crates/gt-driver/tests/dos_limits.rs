@@ -194,30 +194,74 @@ fn deep_ctor_expansion_is_bounded_v4_39c() {
     assert_red_with(&r, "E0305", "V4-39c");
 }
 
-/// `Option<S>` với `S` phẳng có `m` trường `u8` và nhánh `Some(_)`: độ sâu `missing` sâu nhất = `m + 2` (đo 2026-12-08).
+/// `Option<S>` với `S` phẳng có `m` trường kiểu `ty` và nhánh `Some(_)`: độ sâu (tham số `depth`) của lời gọi `missing` KHÔNG rỗng sâu nhất = `m + 1`; trần `depth > 1000`
+/// (đo 2026-12-08). `ty = u8` đi qua nhánh ĐẶC HOÁ ctor (miền hữu hạn theo khoảng), `ty = u128` đi qua nhánh `default` (miền vô hạn).
 #[cfg(unix)]
-fn flat_struct_match_src(m: usize) -> String {
-    let fields: Vec<String> = (0..m).map(|i| format!("f{i}: u8")).collect();
+fn flat_struct_match_src(m: usize, ty: &str) -> String {
+    let fields: Vec<String> = (0..m).map(|i| format!("f{i}: {ty}")).collect();
     format!(
         "▢ S {{ {} }}\nƒ main() → u32 ! ∅ {{\n  x: Option<S> ≔ Option::None;\n  ⌥ x {{\n    Option::Some(_) ↦ 1u32,\n    Option::None ↦ 0u32,\n  }}\n}}\n",
         fields.join(", ")
     )
 }
 
-/// V4-39c (biên): độ sâu đúng bằng trần (`MAX_MATRIX_DEPTH` = 1000 ⇒ m = 998) vẫn XANH; vượt 1 (m = 999) ⇒ E0305. Chặn trần ±1 và `>` → `>=`.
+/// Tuple `m` cột `u8`, hàng đầu có or-pattern ở cột 0: khai triển or thêm đúng MỘT mức ⇒ độ sâu sâu nhất vẫn `m + 1` (Edition 2: or-pattern).
+#[cfg(unix)]
+fn or_tuple_match_src(m: usize) -> String {
+    let ty = vec!["u8"; m].join(", ");
+    let val = vec!["0u8"; m].join(", ");
+    let mut first = vec!["_"; m];
+    first[0] = "0u8 | 1u8";
+    let all = vec!["_"; m].join(", ");
+    format!(
+        "ƒ main() → u32 ! ∅ {{\n  x: ({ty}) ≔ ({val});\n  ⌥ x {{\n    ({}) ↦ 1u32,\n    ({all}) ↦ 0u32,\n  }}\n}}\n",
+        first.join(", ")
+    )
+}
+
+/// V4-39c (biên): độ sâu đúng bằng trần (`MAX_MATRIX_DEPTH` = 1000 ⇒ m = 999) vẫn XANH; vượt 1 (m = 1000) ⇒ E0305, cho CẢ BA chỗ đệ quy của `missing`
+/// (đặc hoá ctor, `default`, khai triển or). Chặn trần ±1, `>` → `>=` và bỏ `depth + 1` ở từng chỗ.
 #[cfg(unix)]
 #[test]
 fn ctor_expansion_depth_cap_boundary_v4_39c() {
-    let ok = gritc_check("v439c_ok", &flat_struct_match_src(998), 1, 4_194_304, 30);
-    assert!(!ok.timed_out, "V4-39c (biên dưới): quá đồng hồ");
-    assert_eq!(
-        ok.code,
-        Some(0),
-        "V4-39c (biên dưới): độ sâu đúng trần phải xanh: {}",
-        ok.out.chars().take(300).collect::<String>()
-    );
-    let over = gritc_check("v439c_over", &flat_struct_match_src(999), 1, 4_194_304, 30);
-    assert_red_with(&over, "E0305", "V4-39c (biên trên)");
+    type Gen = Box<dyn Fn(usize) -> String>;
+    let cases: [(&str, u32, Gen); 3] = [
+        (
+            "ctor",
+            1,
+            Box::new(|m: usize| flat_struct_match_src(m, "u8")),
+        ),
+        (
+            "default",
+            1,
+            Box::new(|m: usize| flat_struct_match_src(m, "u128")),
+        ),
+        ("or", 2, Box::new(or_tuple_match_src)),
+    ];
+    for (name, edition, src) in cases {
+        let ok = gritc_check(
+            &format!("v439c_ok_{name}"),
+            &src(999),
+            edition,
+            4_194_304,
+            30,
+        );
+        assert!(!ok.timed_out, "V4-39c (biên dưới, {name}): quá đồng hồ");
+        assert_eq!(
+            ok.code,
+            Some(0),
+            "V4-39c (biên dưới, {name}): độ sâu đúng trần phải xanh: {}",
+            ok.out.chars().take(300).collect::<String>()
+        );
+        let over = gritc_check(
+            &format!("v439c_over_{name}"),
+            &src(1000),
+            edition,
+            4_194_304,
+            30,
+        );
+        assert_red_with(&over, "E0305", &format!("V4-39c (biên trên, {name})"));
+    }
 }
 
 const STD: &str = include_str!("../../../lib/std/src/std.gt");
