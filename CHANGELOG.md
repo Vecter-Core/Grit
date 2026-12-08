@@ -3,6 +3,7 @@
 Định dạng: mới nhất ở trên. Số phiên bản ở `gritc --version` / `Cargo.toml` (gt-driver, rig). Nền đã kiểm: Linux x86_64 (dòng Seed) và Windows x86_64 (cổng 2026-11-18, xem `docs/HISTORY.md`).
 
 ## Chưa phát hành — L17 (Gemini V4, nhánh `claude/cool-cray-hqha6n`)
+- **Sửa (DoS compiler):** đồ thị instance gt-term cắt ở độ sâu 64 (V4-08, E0703 thay vì hết bộ nhớ); `⌥` or-pattern đếm hàng khai triển trước khi cấp phát (V4-09, E0305); kiểu "cây" 2^n lá không còn mũ ở `needs_drop`/`layout_of`/`lower_ty` (V4-39).
 - **Sửa (std, FB-V4-24 + V4-30):** `HashMap::place` (công khai) idempotent và an toàn khi `cap == 0`; `f64_put_exp` đúng với `i64::MIN`; `ci_rest_eq` với `p > len` trả `false`. Chữ ký std không đổi.
 - **Sửa (DoS):** `bn_mul_pow2/pow10` với n ≥ 1280 trả 0 (V4-25); LSP giới hạn 64 dòng tiêu đề (V4-32).
 - **Sửa (kết quả sai im lặng trong `std`, FB-V4-11):** `parse_f64`/`str::parse_f64` đúng toán với mantissa dài + số mũ ≥ 6 chữ số (bão hoà `e > n + 1000`); lệch có chủ ý so với `str::parse` của Rust chỉ ở vùng Rust cắt số mũ ở 65 536. Chữ ký std không đổi (FREEZE); `rig.lock` của gói dùng std đổi băm (chốt một lần ở V4-37).
