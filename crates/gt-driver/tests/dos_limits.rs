@@ -185,3 +185,40 @@ fn lsp_header_line_count_is_bounded_fb_v4_32() {
         "máy chủ LSP phải đóng với mã 1 khi quá nhiều dòng tiêu đề (None = vẫn chờ sau 10 s)"
     );
 }
+
+/// V4-32 (biên): đúng 64 dòng tiêu đề (63 dòng + dòng trống) vẫn được nhận: yêu cầu `initialize` được trả lời (trần là `>`, không phải `>=`).
+#[test]
+fn lsp_header_exactly_at_the_line_cap_is_accepted_fb_v4_32() {
+    use std::io::Read;
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_gritc"))
+        .arg("lsp")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("chạy gritc lsp");
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
+    {
+        let mut w = child.stdin.take().expect("stdin");
+        let mut hdr = format!("Content-Length: {}\r\n", body.len());
+        for i in 0..62 {
+            hdr.push_str(&format!("X-Pad-{i}: 1\r\n"));
+        }
+        hdr.push_str("\r\n");
+        hdr.push_str(body);
+        let _ = w.write_all(hdr.as_bytes());
+        // `w` bị thả ở cuối khối ⇒ EOF
+    }
+    let mut out = String::new();
+    child
+        .stdout
+        .take()
+        .expect("stdout")
+        .read_to_string(&mut out)
+        .expect("đọc");
+    let _ = child.wait();
+    assert!(
+        out.contains("capabilities"),
+        "64 dòng tiêu đề (đúng trần) phải được nhận; đầu ra: {out:?}"
+    );
+}
