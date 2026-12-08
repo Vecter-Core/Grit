@@ -27,7 +27,7 @@ struct Gen {
     n: u32,
     wipes: u64,
     sum: u64,
-    stats: [u32; 3],
+    stats: [u32; 4],
 }
 
 impl Gen {
@@ -54,7 +54,26 @@ impl Gen {
                     .map(move |(i, _)| (s, i))
             })
             .collect();
-        match self.r.below(5) {
+        match self.r.below(6) {
+            5 => {
+                // V4-35: `Secret<()>` (cỡ 0, không có byte để xoá): vẫn MỘT lần đếm mỗi điểm xoá đã thực thi — hết phạm vi (còn sống) hoặc `declassify` (move ra)
+                let name = format!("z{}", self.n);
+                self.n += 1;
+                self.src
+                    .push_str(&format!("{ind}{name} ≔ Secret::new(());\n"));
+                if self.r.below(2) == 0 {
+                    self.src
+                        .push_str(&format!("{ind}_d{name} ≔ {name}.declassify();\n"));
+                    self.wipes += 1;
+                    if let Some(sc) = self.scopes.last_mut() {
+                        sc.push((name, 0, false, false));
+                    }
+                } else if let Some(sc) = self.scopes.last_mut() {
+                    // còn sống, không dùng lại bằng `declassify` (giá trị cộng vào tổng sẽ là `()`), xoá khi hết phạm vi
+                    sc.push((name, 0, true, false));
+                }
+                self.stats[3] += 1;
+            }
             0 | 1 => {
                 let v = 1 + self.r.below(1000);
                 let name = format!("s{}", self.n);
@@ -107,7 +126,7 @@ impl Gen {
     }
 }
 
-fn program(seed: u64) -> (String, u64, u64, [u32; 3]) {
+fn program(seed: u64) -> (String, u64, u64, [u32; 4]) {
     let mut g = Gen {
         r: Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1),
         src: String::from(
@@ -117,7 +136,7 @@ fn program(seed: u64) -> (String, u64, u64, [u32; 3]) {
         n: 0,
         wipes: 0,
         sum: 0,
-        stats: [0; 3],
+        stats: [0; 4],
     };
     for _ in 0..3 + g.r.below(8) {
         g.stmt(0);
@@ -213,7 +232,7 @@ fn run(src: &str, tag: &str) -> Vec<(String, Option<u64>, u64)> {
 
 #[test]
 fn every_secret_is_wiped_when_it_dies_and_its_source_after_a_move_on_every_backend_and_profile() {
-    let mut tally = [0u32; 3];
+    let mut tally = [0u32; 4];
     for seed in 1..=24u64 {
         let (src, sum, wipes, st) = program(seed);
         for (k, v) in st.iter().enumerate() {
@@ -227,11 +246,20 @@ fn every_secret_is_wiped_when_it_dies_and_its_source_after_a_move_on_every_backe
             );
         }
     }
-    for (k, n) in ["declassify", "declassify có điều kiện", "khối lồng"]
-        .iter()
-        .enumerate()
+    for (k, n) in [
+        "declassify",
+        "declassify có điều kiện",
+        "khối lồng",
+        // V4-35: ô cỡ 0 (`Secret::new(())`); mỗi điểm xoá đã thực thi vẫn đếm 1
+        "Secret cỡ 0",
+    ]
+    .iter()
+    .enumerate()
     {
-        assert!(tally[k] >= 8, "bộ sinh quá ít ca `{n}`: {tally:?}");
+        assert!(
+            tally[k] >= if k == 3 { 10 } else { 8 },
+            "bộ sinh quá ít ca `{n}`: {tally:?}"
+        );
     }
 }
 
@@ -264,6 +292,44 @@ fn hand_written_secret_lifetimes_wipe_exactly_as_specified() {
             assert_eq!(w, *wipes, "ca {i} ({backend}): số lần xoá\n{src}");
         }
     }
+}
+
+/// V4-35 (Gemini V4, quyết định hợp đồng B6 `docs/PHASE2_ADR_DRAFTS.md` §18.1): đơn vị đếm của kênh bằng chứng xoá `Secret` là MỘT điểm xoá ĐÃ THỰC THI, KỂ CẢ kiểu cỡ 0
+/// (`Secret<()>`: không có byte nào để ghi, `bytes` cộng 0). Trước sửa `gt-rt::gritrt_secret_wipe` trả sớm cho `len == 0` TRƯỚC khi đếm ⇒ exe đếm ít hơn thông dịch MIR.
+/// Số đếm TÍNH TAY (cùng quy tắc với `hand_written_secret_lifetimes_wipe_exactly_as_specified`, mỗi lần xoá một dòng):
+///  - `s ≔ Secret::new(());`: `s` hết phạm vi = 1
+///  - `s ≔ Secret::new(()); _u ≔ s.declassify();`: `declassify` move `s` ra, xoá chỗ nguồn = 1 (cờ drop chặn xoá lần hai)
+///  - `a ≔ Secret::new(()); b ≔ Secret::new(7u64);`: mẫu của báo cáo (exe từng báo 1, đúng là 2) = 2
+///  - `s ≔ keep0(Secret::new(()));`: tạm đối số (1) + `k` move vào `_0` (1) + `_0` khi trả về (1) + `s` hết phạm vi (1) = 4
+///  - `s ≔ Secret::new(Secret::new(()));`: tạm trong move vào ngoài (1) + `s` hết phạm vi: glue xoá ô ngoài (1) rồi ô trong (1) = 3 (đối chứng hình `u64` đo bằng exe: `gritrt_secret_wipes=3 bytes=24`)
+///  - vòng 3 lần `s ≔ Secret::new(());` = 3 (mỗi lần hết phạm vi thân vòng)
+#[test]
+fn zero_sized_secret_wipes_count_like_the_interpreter_v4_35() {
+    let cases: [(&str, &str, u64); 6] = [
+        ("drop", "s ≔ Secret::new(());", 1),
+        ("declassify", "s ≔ Secret::new(()); _u ≔ s.declassify();", 1),
+        ("with_u64", "a ≔ Secret::new(()); b ≔ Secret::new(7u64);", 2),
+        ("through_fn", "s ≔ keep0(Secret::new(()));", 4),
+        ("nested", "s ≔ Secret::new(Secret::new(()));", 3),
+        (
+            "loop3",
+            "μi ≔ 0u64; ⟳ i < 3u64 ↓ 3u64 - i { s ≔ Secret::new(()); i ← i + 1u64; }",
+            3,
+        ),
+    ];
+    let mut bad = Vec::new();
+    for (name, body, wipes) in cases {
+        let src = format!(
+            "ƒ keep0(k: Secret<()>) → Secret<()> ! ∅ {{ k }}\nƒ main() → u64 ! ∅ {{\n  {body}\n  0u64\n}}\n"
+        );
+        for (backend, got, w) in run(&src, &format!("zst-{name}")) {
+            assert_eq!(got, Some(0), "{name} ({backend})\n{src}");
+            if w != wipes {
+                bad.push(format!("{name} ({backend}): xoá {w}, kỳ vọng {wipes}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "số lần xoá lệch kỳ vọng tính tay: {bad:#?}");
 }
 
 /// FB-S15a (ADR-P2-13 §13.5): `Option::unwrap(Some)` trên `Option<T>` chứa Secret chép giá trị vào ô tạm rồi XOÁ ô đó (V3-14a, `option_op` của codegen); thông dịch MIR
