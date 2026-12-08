@@ -104,6 +104,23 @@ fn or_pattern_expansion_is_counted_before_it_is_allocated_fb_v4_09() {
     assert_red_with(&r, "E0305", "V4-09");
 }
 
+/// V4-09 (biên dưới): khai triển vừa phải (2 cột × 220 alternative = 48 400 hàng ≤ ngân sách) vẫn được chấp nhận; chỉ vượt ngân sách mới E0305.
+#[cfg(unix)]
+#[test]
+fn moderate_or_pattern_expansion_still_passes_fb_v4_09() {
+    let alt = vec!["()"; 220].join("|");
+    let src =
+        format!("ƒ main() → u32 ! ∅ {{\n  x ≔ ((), ());\n  ⌥ x {{ ({alt}, {alt}) ↦ 0u32 }}\n}}\n");
+    let r = gritc_check("v409ok", &src, 2, 1_572_864, 60);
+    assert!(!r.timed_out, "V4-09 (biên): quá đồng hồ");
+    assert_eq!(
+        r.code,
+        Some(0),
+        "V4-09 (biên): khai triển vừa phải phải xanh: {}",
+        r.out.chars().take(300).collect::<String>()
+    );
+}
+
 const STD: &str = include_str!("../../../lib/std/src/std.gt");
 const STD_ORD: &str = include_str!("../../../lib/std/src/std_ord.gt");
 const STD_ORD_INT: &str = include_str!("../../../lib/std/src/std_ord_int.gt");
