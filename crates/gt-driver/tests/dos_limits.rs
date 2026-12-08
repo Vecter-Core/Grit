@@ -112,9 +112,11 @@ fn bn_mul_pow_with_huge_shift_terminates_and_is_zero_mod_2_1280_fb_v4_25() {
   ⟳ i < 40usize ↓ 40usize - i { s ← s +% (a[i] as u64); i ← i + 1usize; }
   a[0usize] ← 7u32;
   std::bn_mul_pow2(&!a, 10000000000usize);
+  i ← 0usize;
   ⟳ i < 40usize ↓ 40usize - i { s ← s +% (a[i] as u64) *% 3u64; i ← i + 1usize; }
   a[0usize] ← 7u32;
   std::bn_mul_pow10(&!a, 10000000000usize);
+  i ← 0usize;
   ⟳ i < 40usize ↓ 40usize - i { s ← s +% (a[i] as u64) *% 5u64; i ← i + 1usize; }
   r1 +% s
 }
