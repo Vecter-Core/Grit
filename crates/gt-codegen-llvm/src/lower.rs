@@ -283,6 +283,9 @@ struct Cg<'ctx, 'a> {
     tramps: BTreeMap<Ty, FunctionValue<'ctx>>,
     /// symbol ASCII → (instance, dạng đọc được): phát hiện va chạm băm và là nguồn của `!gt.instances`
     inst_names: BTreeMap<String, (Inst, String)>,
+    /// V4-39: kiểu Grit → kiểu LLVM đã hạ, và bố cục `gt-layout` đã tính (kiểu "cây" 2^n lá chỉ có n kiểu phân biệt)
+    ty_memo: std::cell::RefCell<BTreeMap<Ty, BasicTypeEnum<'ctx>>>,
+    layout_memo: std::cell::RefCell<gt_layout::LayoutMemo>,
 }
 
 /// Biên dịch cả chương trình. Gọi SAU khi cổng phán quyết cho phép (xanh/vàng) — chính hàm này không kiểm lại M4–M9.
@@ -344,6 +347,8 @@ pub fn compile(
         inject: opts.inject,
         tramps: BTreeMap::new(),
         inst_names: BTreeMap::new(),
+        ty_memo: std::cell::RefCell::new(BTreeMap::new()),
+        layout_memo: std::cell::RefCell::new(gt_layout::LayoutMemo::new()),
     };
 
     let main = find_main(bodies)?;
@@ -671,9 +676,13 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
     /// Kiểu LLVM của một kiểu Grit ĐÃ CỤ THỂ. Gặp thứ chưa hỗ trợ ⇒ `Unsupported`.
     /// ADR-P2-02 bước 1: bản dựng debug ĐỐI CHIẾU cỡ/căn lề `DataLayout` của LLVM với `gt-layout` (Rust thuần) cho MỌI kiểu được hạ; lệch ⇒ ICE.
     fn lower_ty(&self, ty: &Ty) -> R<BasicTypeEnum<'ctx>> {
+        if let Some(t) = self.ty_memo.borrow().get(ty) {
+            return Ok(*t);
+        }
         let lt = self.lower_ty_raw(ty)?;
         if cfg!(debug_assertions)
-            && let Ok(want) = gt_layout::layout_of(&self.t.db, ty)
+            && let Ok(want) =
+                gt_layout::layout_of_memo(&self.t.db, ty, &mut self.layout_memo.borrow_mut())
         {
             let got = (
                 self.td.get_abi_size(&lt),
@@ -686,6 +695,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 ));
             }
         }
+        self.ty_memo.borrow_mut().insert(ty.clone(), lt);
         Ok(lt)
     }
 

@@ -388,23 +388,54 @@ impl TypeDb {
     /// ADT không có trong db (db không nhất quán) ⇒ coi là CẦN drop (bảo thủ, không bao giờ "không cần"); dùng [`TypeDb::needs_drop_checked`] khi cần BÁO lỗi nội bộ.
     #[must_use]
     pub fn needs_drop(&self, ty: &Ty) -> bool {
-        self.needs_drop_inner(ty, 0, &mut None)
+        self.needs_drop_inner(ty, 0, &mut None, &mut BTreeMap::new(), &mut 0)
     }
 
     /// Như [`TypeDb::needs_drop`] nhưng `Err` (lý do) nếu gặp ADT không có trong db — người gọi báo ICE E9901 (FAIL_OPEN_AUDIT).
     pub fn needs_drop_checked(&self, ty: &Ty) -> Result<bool, String> {
         let mut fault = None;
-        let r = self.needs_drop_inner(ty, 0, &mut fault);
+        let r = self.needs_drop_inner(ty, 0, &mut fault, &mut BTreeMap::new(), &mut 0);
         match fault {
             Some(f) => Err(f),
             None => Ok(r),
         }
     }
 
-    fn needs_drop_inner(&self, ty: &Ty, depth: u32, fault: &mut Option<String>) -> bool {
+    /// V4-39: `memo` nhớ kết quả theo kiểu (kiểu "cây" `L(n) = {a: L(n-1), b: L(n-1)}` có 2^n lá nhưng n kiểu phân biệt); `cuts` đếm số lần chạm trần độ sâu —
+    /// chỉ nhớ kiểu mà việc tính KHÔNG chạm trần (kết quả bị trần cắt phụ thuộc độ sâu nơi gặp, không được tái dùng ở nơi nông hơn).
+    fn needs_drop_inner(
+        &self,
+        ty: &Ty,
+        depth: u32,
+        fault: &mut Option<String>,
+        memo: &mut BTreeMap<Ty, bool>,
+        cuts: &mut u32,
+    ) -> bool {
         if depth > 32 {
+            *cuts += 1;
             return true; // kiểu đệ quy sâu bất thường: an toàn là coi như cần drop
         }
+        let memoable = matches!(ty, Ty::Tuple(_) | Ty::Array(..) | Ty::Adt(..));
+        if memoable && let Some(r) = memo.get(ty) {
+            return *r;
+        }
+        let (cuts0, fault0) = (*cuts, fault.is_some());
+        let r = self.needs_drop_walk(ty, depth, fault, memo, cuts);
+        // một lỗi db (`fault`) mới xuất hiện trong lần tính này cũng không được nhớ: lần gặp sau phải báo lại đúng chỗ
+        if memoable && *cuts == cuts0 && fault.is_some() == fault0 {
+            memo.insert(ty.clone(), r);
+        }
+        r
+    }
+
+    fn needs_drop_walk(
+        &self,
+        ty: &Ty,
+        depth: u32,
+        fault: &mut Option<String>,
+        memo: &mut BTreeMap<Ty, bool>,
+        cuts: &mut u32,
+    ) -> bool {
         match ty {
             Ty::Int(_)
             | Ty::Float(_)
@@ -418,9 +449,11 @@ impl TypeDb {
             | Ty::Ref(..)
             | Ty::Infer(_) => false,
             Ty::Param(_) => true,
-            Ty::Tuple(v) => v.iter().any(|t| self.needs_drop_inner(t, depth + 1, fault)),
-            Ty::Array(t, n) => *n > 0 && self.needs_drop_inner(t, depth + 1, fault),
-            Ty::Slice(t) => self.needs_drop_inner(t, depth + 1, fault),
+            Ty::Tuple(v) => v
+                .iter()
+                .any(|t| self.needs_drop_inner(t, depth + 1, fault, memo, cuts)),
+            Ty::Array(t, n) => *n > 0 && self.needs_drop_inner(t, depth + 1, fault, memo, cuts),
+            Ty::Slice(t) => self.needs_drop_inner(t, depth + 1, fault, memo, cuts),
             Ty::Adt(d, args) => {
                 let Some(adt) = self.adts.get(d) else {
                     fault.get_or_insert_with(|| {
@@ -440,6 +473,8 @@ impl TypeDb {
                             &subst_with(&f.ty, &adt.generics, args),
                             depth + 1,
                             fault,
+                            memo,
+                            cuts,
                         )
                     }),
                     AdtKind::Enum(vs) => vs.iter().any(|v| {
@@ -448,6 +483,8 @@ impl TypeDb {
                                 &subst_with(f, &adt.generics, args),
                                 depth + 1,
                                 fault,
+                                memo,
+                                cuts,
                             )
                         })
                     }),

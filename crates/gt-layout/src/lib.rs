@@ -3,6 +3,10 @@
 //! `Mutex<T, L>` = `{T, i64}`, enum = `{i64, [k × i64]}` (k = ⌈cỡ lớn nhất của một biến thể / 8⌉; mỗi biến thể căn lề ≤ 8).
 //! TRẠNG THÁI: chỉ để ĐỐI CHIẾU (codegen xác nhận cỡ/căn lề của MỌI kiểu nó hạ bằng `DataLayout` của LLVM; lệch ⇒ ICE) — chưa là nguồn sự thật của bố cục.
 use gt_types::{AdtKind, FloatTy, Lang, Ty, TypeDb};
+use std::collections::HashMap;
+
+/// Bộ nhớ đệm bố cục theo kiểu (V4-39): kiểu "cây" `L(n) = {a: L(n-1), b: L(n-1)}` có 2^n lá nhưng chỉ n kiểu phân biệt.
+pub type LayoutMemo = HashMap<Ty, Layout>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
@@ -88,14 +92,34 @@ pub fn glir_layout(t: &gt_glir::Ty) -> Layout {
 
 /// Cỡ + căn lề của `ty` (đã cụ thể). `Err` khi kiểu chưa hỗ trợ (cùng tập mà codegen từ chối).
 pub fn layout_of(db: &TypeDb, ty: &Ty) -> Result<Layout, String> {
-    layout_inner(db, ty, 0)
+    layout_of_memo(db, ty, &mut LayoutMemo::new())
 }
 
-fn layout_inner(db: &TypeDb, ty: &Ty, depth: u32) -> Result<Layout, String> {
+/// Như `layout_of` nhưng dùng (và bổ sung) `memo` do người gọi giữ: gọi liên tiếp trên nhiều kiểu chung nhau kiểu con không tính lại (V4-39).
+pub fn layout_of_memo(db: &TypeDb, ty: &Ty, memo: &mut LayoutMemo) -> Result<Layout, String> {
+    layout_inner(db, ty, 0, memo)
+}
+
+fn layout_inner(db: &TypeDb, ty: &Ty, depth: u32, memo: &mut LayoutMemo) -> Result<Layout, String> {
     if depth > 256 {
         return Err("kiểu lồng quá sâu".to_string());
     }
-    let rec = |t: &Ty| layout_inner(db, t, depth + 1);
+    if let Some(l) = memo.get(ty) {
+        return Ok(*l);
+    }
+    let l = layout_compute(db, ty, depth, memo)?;
+    memo.insert(ty.clone(), l);
+    Ok(l)
+}
+
+fn layout_compute(
+    db: &TypeDb,
+    ty: &Ty,
+    depth: u32,
+    memo: &mut LayoutMemo,
+) -> Result<Layout, String> {
+    // `rec` mượn `memo` độc quyền ở mỗi lần gọi (không giữ giữa các lần)
+    let mut rec = |t: &Ty| layout_inner(db, t, depth + 1, memo);
     Ok(match ty {
         Ty::Int(it) => int_layout(it.bits()),
         Ty::Bool => Layout { size: 1, align: 1 },
@@ -103,7 +127,7 @@ fn layout_inner(db: &TypeDb, ty: &Ty, depth: u32) -> Result<Layout, String> {
         Ty::Never => Layout { size: 0, align: 1 },
         Ty::Float(FloatTy::F64) => Layout { size: 8, align: 8 },
         Ty::Float(_) => return Err("f32".to_string()),
-        Ty::Tuple(v) => struct_layout(&v.iter().map(rec).collect::<Result<Vec<_>, _>>()?),
+        Ty::Tuple(v) => struct_layout(&v.iter().map(&mut rec).collect::<Result<Vec<_>, _>>()?),
         Ty::Array(e, n) => {
             let el = rec(e)?;
             Layout {
@@ -131,13 +155,14 @@ fn layout_inner(db: &TypeDb, ty: &Ty, depth: u32) -> Result<Layout, String> {
                 }
                 (AdtKind::Struct(_), _) => {
                     let fs = fields_of(db, *def, args, 0)?;
-                    struct_layout(&fs.iter().map(rec).collect::<Result<Vec<_>, _>>()?)
+                    struct_layout(&fs.iter().map(&mut rec).collect::<Result<Vec<_>, _>>()?)
                 }
                 (AdtKind::Enum(vs), _) => {
                     let mut max = 0u64;
                     for v in 0..vs.len() {
                         let fs = fields_of(db, *def, args, v)?;
-                        let l = struct_layout(&fs.iter().map(rec).collect::<Result<Vec<_>, _>>()?);
+                        let l =
+                            struct_layout(&fs.iter().map(&mut rec).collect::<Result<Vec<_>, _>>()?);
                         if l.align > 8 {
                             return Err("biến thể enum cần căn lề > 8".to_string());
                         }
