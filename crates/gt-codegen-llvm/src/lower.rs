@@ -421,6 +421,15 @@ pub fn compile(
         llvm(cg.builder.build_call(ext, &[], ""))?;
         llvm(cg.builder.build_return(None))?;
     }
+    // V4-38b (stack clash, ADR §23.2(1); Guard G10 đòi lại): MỌI hàm có thân mang `"probe-stack"="inline-asm"` ⇒ prologue chạm từng trang 4 KiB từ cao xuống
+    // khi khung > 4 KiB (trang canh của luồng bị chạm TRƯỚC mọi ánh xạ kề). MỘT vòng trên module, SAU khi mọi hàm đã hạ và sau chèn lỗi trước-Guard,
+    // để hàm thêm sau này tự được che (hàm thêm SAU vòng này bị Guard từ chối). Không `stack-probe-size` (mặc định 4096 = một trang canh glibc).
+    let probe = ctx.create_string_attribute("probe-stack", "inline-asm");
+    for f in cg.module.get_functions() {
+        if f.count_basic_blocks() > 0 {
+            f.add_attribute(AttributeLoc::Function, probe);
+        }
+    }
     let violations = guard(&cg.module);
     if !violations.is_empty() {
         return Err(CodegenError::Guard(violations));
@@ -463,6 +472,11 @@ fn inject_post(cg: &Cg<'_, '_>, k: Inject) -> R<()> {
         let f = cg
             .module
             .add_function(name, ctx.void_type().fn_type(&[], false), None);
+        // như mọi hàm có thân của codegen (V4-38b): hàm lỗi chèn chỉ làm IR XẤU ĐÚNG MỘT cách, không thêm vi phạm G10
+        f.add_attribute(
+            AttributeLoc::Function,
+            ctx.create_string_attribute("probe-stack", "inline-asm"),
+        );
         let bb = ctx.append_basic_block(f, "bb0");
         cg.builder.position_at_end(bb);
         f
@@ -508,6 +522,10 @@ fn inject_post(cg: &Cg<'_, '_>, k: Inject) -> R<()> {
             let f64t = ctx.f64_type();
             let ft = f64t.fn_type(&[f64t.into(), f64t.into()], false);
             let func = cg.module.add_function("gt.fault", ft, None);
+            func.add_attribute(
+                AttributeLoc::Function,
+                ctx.create_string_attribute("probe-stack", "inline-asm"),
+            );
             let bb = ctx.append_basic_block(func, "bb0");
             cg.builder.position_at_end(bb);
             let (Some(a), Some(b)) = (func.get_nth_param(0), func.get_nth_param(1)) else {
@@ -539,6 +557,10 @@ fn inject_post(cg: &Cg<'_, '_>, k: Inject) -> R<()> {
                 .i32_type()
                 .fn_type(&[ctx.i32_type().into(), ctx.i32_type().into()], false);
             let func = cg.module.add_function("gt.fault", ft, None);
+            func.add_attribute(
+                AttributeLoc::Function,
+                ctx.create_string_attribute("probe-stack", "inline-asm"),
+            );
             let bb = ctx.append_basic_block(func, "bb0");
             cg.builder.position_at_end(bb);
             let (Some(a), Some(b)) = (func.get_nth_param(0), func.get_nth_param(1)) else {

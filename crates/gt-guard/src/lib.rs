@@ -13,7 +13,8 @@
 //! 5. Không có cờ sinh poison/UB trên số học (`nsw`/`nuw`/`exact`/fast-math/`disjoint`/`nneg`/`samesign`) và không `llvm.assume`.
 //!    Cờ đọc QUA API LLVM; lưới quét chữ dự phòng chỉ trên văn bản lệnh đã bỏ mọi TÊN (V3-22: `■ fast` từng bị báo giả).
 //! 6. (V3-22, docs/TCB_INTRINSICS.md mục G) không `call asm`, `module asm`, biến toàn cục `llvm.*`, alias/ifunc; không thuộc tính hàm số thực
-//!    không an toàn (`UNSAFE_FP_ATTRS`). Chỉ TRƯỚC tối ưu ([`check_module`]): không `inttoptr`, không thuộc tính hàm dạng chuỗi nào.
+//!    không an toàn (`UNSAFE_FP_ATTRS`). Chỉ TRƯỚC tối ưu ([`check_module`]): không `inttoptr`, không thuộc tính hàm dạng chuỗi nào NGOÀI cặp `probe-stack=inline-asm` (G7).
+//! 7. (V4-38b, G10) trước VÀ sau tối ưu: mọi hàm có thân mang đúng `"probe-stack"="inline-asm"`; cấm `no-stack-arg-probe`/`stack-probe-size`.
 use gt_llvm::inkwell::AtomicOrdering;
 use gt_llvm::inkwell::attributes::{Attribute, AttributeLoc};
 use gt_llvm::inkwell::module::Module;
@@ -289,6 +290,12 @@ const UB_FLAGS: [&str; 14] = [
     "arcp", "contract", "reassoc",
 ];
 
+/// G10 (V4-38b): khoá/giá trị thuộc tính hàm của stack probe nội tuyến, và các thuộc tính tắt/nới probe bị cấm.
+pub const PROBE_STACK_KEY: &str = "probe-stack";
+/// Giá trị DUY NHẤT được phép của [`PROBE_STACK_KEY`] (xem `fn_attr_violations`).
+pub const PROBE_STACK_VALUE: &str = "inline-asm";
+const STACK_PROBE_DISABLERS: [&str; 2] = ["no-stack-arg-probe", "stack-probe-size"];
+
 /// Thuộc tính HÀM dạng chuỗi bật số học thực không an toàn (ADR-036 §6b; V3-22 thêm denormal/fp-contract): cấm ở mọi hồ sơ, trước VÀ sau tối ưu.
 const UNSAFE_FP_ATTRS: [&str; 9] = [
     "unsafe-fp-math",
@@ -438,11 +445,16 @@ fn module_text_violations(m: &Module<'_>) -> Vec<String> {
     v
 }
 
-/// Thuộc tính hàm số thực không an toàn (G6), và — chỉ trước tối ưu — mọi thuộc tính hàm dạng chuỗi (G7).
+/// Thuộc tính hàm số thực không an toàn (G6), mọi thuộc tính hàm dạng chuỗi trừ cặp stack probe (G7, chỉ trước tối ưu) và luật stack probe (G10).
+///
+/// G10 (V4-38b, `docs/TCB_INTRINSICS.md` mục G): TRƯỚC và SAU tối ưu, mọi hàm CÓ THÂN phải mang ĐÚNG `"probe-stack"="inline-asm"` (giá trị khác, vd tên
+/// hàm probe, là lời gọi ở mức máy mà Guard không thấy ⇒ cấm); cấm `no-stack-arg-probe` và `stack-probe-size` (tắt/nới probe). Hàm chỉ khai báo
+/// (runtime, intrinsic) không bị đòi: thân của chúng do rustc dựng. Cặp `probe-stack=inline-asm` là thuộc tính chuỗi DUY NHẤT G7 cho phép.
 fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
     let mut v = Vec::new();
     for f in m.get_functions() {
         let fname = f.get_name().to_string_lossy().into_owned();
+        let mut probe_ok = false;
         for a in f.attributes(AttributeLoc::Function) {
             if a.is_string() {
                 let key = a.get_string_kind_id().to_string_lossy().into_owned();
@@ -451,12 +463,33 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
                         "{fname}: thuộc tính hàm số thực không an toàn `{key}`"
                     ));
                 }
+                if key == PROBE_STACK_KEY {
+                    let val = a.get_string_value().to_string_lossy().into_owned();
+                    if val == PROBE_STACK_VALUE {
+                        probe_ok = true;
+                    } else {
+                        v.push(format!(
+                            "G10 stack probe: {fname}: `{PROBE_STACK_KEY}`=`{val}` (chỉ `{PROBE_STACK_VALUE}` được phép: mọi giá trị khác là lời gọi ở mức máy)"
+                        ));
+                    }
+                    continue;
+                }
+                if STACK_PROBE_DISABLERS.contains(&key.as_str()) {
+                    v.push(format!(
+                        "G10 stack probe: {fname}: `{key}` tắt/nới stack probe bị cấm"
+                    ));
+                }
                 if pre {
                     v.push(format!(
-                        "{fname}: thuộc tính hàm dạng chuỗi `{key}` (codegen không phát thuộc tính chuỗi nào)"
+                        "{fname}: thuộc tính hàm dạng chuỗi `{key}` (codegen chỉ phát `{PROBE_STACK_KEY}={PROBE_STACK_VALUE}`)"
                     ));
                 }
             }
+        }
+        if f.count_basic_blocks() > 0 && !probe_ok {
+            v.push(format!(
+                "G10 stack probe: {fname}: hàm có thân thiếu `\"{PROBE_STACK_KEY}\"=\"{PROBE_STACK_VALUE}\"` (stack clash, V4-38b)"
+            ));
         }
     }
     v

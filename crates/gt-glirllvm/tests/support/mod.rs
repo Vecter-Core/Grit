@@ -157,6 +157,13 @@ pub fn build_both_opt(
         Ok(m) => m,
         Err(e) => return Built::Bad(format!("GLIR→LLVM: {e}")),
     };
+    // V4-38b (Guard G10): `gritc` thêm `probe-stack=inline-asm` cho mọi hàm có thân ở `compile`; đường GLIR→LLVM (chỉ dùng trong test) làm ĐÚNG như vậy trước Guard
+    let probe = ctx.create_string_attribute("probe-stack", "inline-asm");
+    for f in m.get_functions() {
+        if f.count_basic_blocks() > 0 {
+            f.add_attribute(gt_llvm::inkwell::attributes::AttributeLoc::Function, probe);
+        }
+    }
     let mut guard = gt_guard::check_module(&m, &input);
     let glir_facts = gt_guard::pre_facts(&m);
     guard.extend(gt_glirllvm::check_abort_cover(

@@ -361,6 +361,13 @@ fn spawn_box_lowers_clean_through_the_verifier_the_guard_and_the_abort_cover() {
         attestation: "att-spawn-box",
         instances: &instances,
     };
+    // V4-38b (Guard G10): như `gritc` (`compile`), thêm probe-stack cho mọi hàm có thân trước Guard
+    let probe = ctx.create_string_attribute("probe-stack", "inline-asm");
+    for f in lm.get_functions() {
+        if f.count_basic_blocks() > 0 {
+            f.add_attribute(gt_llvm::inkwell::attributes::AttributeLoc::Function, probe);
+        }
+    }
     let mut v = gt_guard::check_module(&lm, &input);
     v.extend(gt_glirllvm::check_abort_cover(
         &m,

@@ -8,7 +8,7 @@ target triple = "x86_64-pc-windows-msvc"
 ; Function Attrs: noreturn
 declare void @gritrt_abort(i32) #0
 
-define i64 @prog__main.06e433423c68530e() {
+define i64 @prog__main.06e433423c68530e() #1 {
 alloca:
   %l0 = alloca i64, align 8
   %l1 = alloca [3 x i64], align 8
@@ -65,7 +65,7 @@ trap.0:                                           ; preds = %bb0
   unreachable
 }
 
-define i64 @prog__sum.f4efe6fc43b0edbe({ ptr, i64 } %0) {
+define i64 @prog__sum.f4efe6fc43b0edbe({ ptr, i64 } %0) #1 {
 alloca:
   %l0 = alloca i64, align 8
   %l1 = alloca { ptr, i64 }, align 8
@@ -184,12 +184,12 @@ trap.2:                                           ; preds = %bb6
 }
 
 ; Function Attrs: nocallback nofree nosync nounwind speculatable willreturn memory(none)
-declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64) #1
+declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64) #2
 
 ; Function Attrs: nocallback nofree nosync nounwind speculatable willreturn memory(none)
-declare { i64, i1 } @llvm.uadd.with.overflow.i64(i64, i64) #1
+declare { i64, i1 } @llvm.uadd.with.overflow.i64(i64, i64) #2
 
-define void @gt_entry() {
+define void @gt_entry() #1 {
 entry:
   call void @gritrt_dev_checks()
   %main = call i64 @prog__main.06e433423c68530e()
@@ -200,14 +200,15 @@ declare void @gritrt_dev_checks()
 
 declare i32 @gritrt_start(ptr)
 
-define i32 @main() {
+define i32 @main() #1 {
 entry:
   %r = call i32 @gritrt_start(ptr @gt_entry)
   ret i32 %r
 }
 
 attributes #0 = { noreturn }
-attributes #1 = { nocallback nofree nosync nounwind speculatable willreturn memory(none) }
+attributes #1 = { "probe-stack"="inline-asm" }
+attributes #2 = { nocallback nofree nosync nounwind speculatable willreturn memory(none) }
 
 !gt.attest = !{!0}
 !gt.instances = !{!1}

@@ -17,6 +17,9 @@ struct W<'c> {
     abort: FunctionValue<'c>,
     /// tên hàm đã định nghĩa qua `func` (tập cho phép và nội dung `!gt.instances` mặc định của harness)
     names: std::cell::RefCell<Vec<String>>,
+    /// V4-38b (G10): trước khi kiểm, thêm `"probe-stack"="inline-asm"` cho mọi hàm có thân chưa có thuộc tính đó (như codegen thật). Các test G10
+    /// (`*_v4_38b`) đặt `false` để kiểm IR NGUYÊN VĂN.
+    probe: bool,
 }
 
 fn world<'a>(ctx: &'a Context, noreturn: bool, attest: Option<&str>) -> W<'a> {
@@ -43,6 +46,24 @@ fn world<'a>(ctx: &'a Context, noreturn: bool, attest: Option<&str>) -> W<'a> {
         b,
         abort,
         names: std::cell::RefCell::new(Vec::new()),
+        probe: true,
+    }
+}
+
+/// Thêm `"probe-stack"="inline-asm"` vào mọi hàm CÓ THÂN chưa mang thuộc tính `probe-stack` (đúng việc vòng V4-38b ở `compile`).
+fn add_probe(w: &W<'_>) {
+    if !w.probe {
+        return;
+    }
+    let attr = w.ctx.create_string_attribute("probe-stack", "inline-asm");
+    for f in w.m.get_functions() {
+        let has = f
+            .attributes(AttributeLoc::Function)
+            .iter()
+            .any(|a| a.is_string() && a.get_string_kind_id().to_bytes() == b"probe-stack");
+        if f.count_basic_blocks() > 0 && !has {
+            f.add_attribute(AttributeLoc::Function, attr);
+        }
     }
 }
 
@@ -94,6 +115,7 @@ impl<'c> W<'c> {
 
     /// kiểm với tập cho phép tuỳ ý (không thêm metadata)
     fn check_with(&self, allowed: &[String]) -> Vec<String> {
+        add_probe(self);
         check_module(
             &self.m,
             &GuardInput {
@@ -727,6 +749,7 @@ fn module_with_traps<'a>(ctx: &'a Context, traps: &[(&str, u64)]) -> W<'a> {
 }
 
 fn post(w: &W<'_>, pre: &PreFacts) -> Vec<String> {
+    add_probe(w);
     let names = w.names.borrow().clone();
     check_post(
         &w.m,
@@ -952,6 +975,7 @@ fn world_from_text<'a>(ctx: &'a Context, text: &str) -> W<'a> {
         b: ctx.create_builder(),
         abort,
         names: std::cell::RefCell::new(vec!["f".to_string()]),
+        probe: true,
     }
 }
 
@@ -1239,6 +1263,24 @@ fn text_post(ir: &str) -> Vec<String> {
     post(&w, &pre)
 }
 
+/// Như [`text_check`] nhưng KHÔNG tự thêm `probe-stack` (kiểm IR nguyên văn: các test G10).
+fn raw_check(ir: &str) -> Vec<String> {
+    let ctx = Context::create();
+    let mut w = world_from_text(&ctx, &format!("{HDR}{ir}"));
+    w.probe = false;
+    w.check()
+}
+
+/// Như [`text_post`] nhưng KHÔNG tự thêm `probe-stack`.
+fn raw_post(ir: &str) -> Vec<String> {
+    let ctx = Context::create();
+    let mut w = world_from_text(&ctx, &format!("{HDR}{ir}"));
+    w.probe = false;
+    add_instances(&w);
+    let pre = pre_facts(&w.m);
+    post(&w, &pre)
+}
+
 /// `call asm` không có hàm đích (`callee_name` = None) nên lọt luật "đích mọi lời gọi": phải bị cấm ở cả Guard trước và sau tối ưu.
 #[test]
 fn inline_asm_call_is_rejected_v3_22() {
@@ -1455,20 +1497,20 @@ fn probe_fn(attrs: &str) -> String {
 #[test]
 fn function_with_inline_probe_is_accepted_v4_38b() {
     let ir = probe_fn("\"probe-stack\"=\"inline-asm\"");
-    assert_eq!(text_check(&ir), Vec::<String>::new());
-    assert_eq!(text_post(&ir), Vec::<String>::new());
+    assert_eq!(raw_check(&ir), Vec::<String>::new());
+    assert_eq!(raw_post(&ir), Vec::<String>::new());
 }
 
 /// Thiếu `probe-stack` trên hàm có thân ⇒ từ chối trước VÀ sau tối ưu (trước sửa: chấp nhận ⇒ ĐỎ).
 #[test]
 fn function_without_probe_stack_is_rejected_before_and_after_optimisation_v4_38b() {
     let ir = probe_fn("");
-    for (when, v) in [("trước", text_check(&ir)), ("sau", text_post(&ir))] {
+    for (when, v) in [("trước", raw_check(&ir)), ("sau", raw_post(&ir))] {
         assert!(has(&v, "G10"), "{when} tối ưu: {v:?}");
     }
     // hàm có thuộc tính khác nhưng không có probe-stack: vẫn thiếu
     let ir = probe_fn("nounwind");
-    for (when, v) in [("trước", text_check(&ir)), ("sau", text_post(&ir))] {
+    for (when, v) in [("trước", raw_check(&ir)), ("sau", raw_post(&ir))] {
         assert!(has(&v, "G10"), "{when} tối ưu (nounwind): {v:?}");
     }
 }
@@ -1478,7 +1520,7 @@ fn function_without_probe_stack_is_rejected_before_and_after_optimisation_v4_38b
 fn probe_stack_with_any_other_value_is_rejected_v4_38b() {
     for val in ["__probestack", "inline-asm ", "", "Inline-Asm"] {
         let ir = probe_fn(&format!("\"probe-stack\"=\"{val}\""));
-        for (when, v) in [("trước", text_check(&ir)), ("sau", text_post(&ir))] {
+        for (when, v) in [("trước", raw_check(&ir)), ("sau", raw_post(&ir))] {
             assert!(has(&v, "G10"), "{when} tối ưu, giá trị `{val}`: {v:?}");
         }
     }
@@ -1494,7 +1536,7 @@ fn disabling_or_loosening_the_probe_is_rejected_v4_38b() {
         "\"stack-probe-size\"=\"4096\"",
     ] {
         let ir = probe_fn(&format!("\"probe-stack\"=\"inline-asm\" {extra}"));
-        for (when, v) in [("trước", text_check(&ir)), ("sau", text_post(&ir))] {
+        for (when, v) in [("trước", raw_check(&ir)), ("sau", raw_post(&ir))] {
             assert!(has(&v, "G10"), "{when} tối ưu, {extra}: {v:?}");
         }
     }
@@ -1504,13 +1546,13 @@ fn disabling_or_loosening_the_probe_is_rejected_v4_38b() {
 #[test]
 fn other_string_attributes_are_still_rejected_before_optimisation_v4_38b() {
     let ir = probe_fn("\"probe-stack\"=\"inline-asm\" \"foo\"=\"bar\"");
-    let v = text_check(&ir);
+    let v = raw_check(&ir);
     assert!(has(&v, "thuộc tính hàm dạng chuỗi `foo`"), "{v:?}");
     assert!(
         !has(&v, "`probe-stack`"),
         "cặp probe-stack bị G7 báo: {v:?}"
     );
-    assert_eq!(text_post(&ir), Vec::<String>::new());
+    assert_eq!(raw_post(&ir), Vec::<String>::new());
 }
 
 /// Hàm CHỈ KHAI BÁO (runtime/intrinsic; thân do rustc dựng) không bị đòi probe-stack.
@@ -1520,7 +1562,7 @@ fn declarations_are_not_required_to_carry_probe_stack_v4_38b() {
         "declare void @ngoai()\n{}",
         probe_fn("\"probe-stack\"=\"inline-asm\"")
     );
-    for v in [text_check(&ir), text_post(&ir)] {
+    for v in [raw_check(&ir), raw_post(&ir)] {
         assert!(!has(&v, "G10"), "{v:?}");
     }
 }

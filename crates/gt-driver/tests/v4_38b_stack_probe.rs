@@ -76,11 +76,12 @@ fn every_defined_function_carries_probe_stack_v4_38b() {
         for l in ir.lines().filter(|l| l.starts_with("define ")) {
             defines += 1;
             names.push(l.to_string());
-            let head = l.split('{').next().unwrap_or(l);
+            // dòng `define <kiểu trả về> @tên(<tham số>) #N {`: nhóm thuộc tính là từ `#N` CUỐI trước `{` cuối (kiểu trả về có thể chứa `{}`)
+            let head = l.trim_end().trim_end_matches('{').trim_end();
             let group = head
                 .split_whitespace()
-                .rev()
-                .find_map(|w| w.strip_prefix('#'));
+                .next_back()
+                .and_then(|w| w.strip_prefix('#'));
             let ok = group
                 .and_then(|g| groups.get(g))
                 .is_some_and(|b| b.contains("\"probe-stack\"=\"inline-asm\""));
