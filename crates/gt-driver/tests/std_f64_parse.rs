@@ -692,3 +692,102 @@ fn parse_f64_interpreter_equals_llvm_equals_model() {
         );
     }
 }
+
+// ------------------------------------------------------------------ V4-11: mantissa dài + số mũ ≥ 6 chữ số
+/// Mô hình ĐỘC LẬP theo đúng toán (không phải `str::parse`: dec2flt của Rust cắt số mũ ở 0x10000 nên SAI với mantissa ≥ 65 536 chữ số): chữ số đầu `d` (1..9)
+/// theo sau là `z` số 0, hoặc `0.` + `z` số 0 + `d`; số mũ `±e`. Giá trị = d × 10^k với k tính bằng i128 (không tràn); bit = `str::parse` của `"{d}e{k}"` với k kẹp ±400.
+fn exact_long(shape_frac: bool, d: u8, z: usize, neg: bool, e: u64) -> (String, u64) {
+    let mant = if shape_frac {
+        format!("0.{}{d}", "0".repeat(z))
+    } else {
+        format!("{d}{}", "0".repeat(z))
+    };
+    let e = e as i128;
+    let base: i128 = if shape_frac {
+        -(z as i128) - 1
+    } else {
+        z as i128
+    };
+    let k = base + if neg { -e } else { e };
+    let k = k.clamp(-400, 400);
+    let bits = format!("{d}e{k}")
+        .parse::<f64>()
+        .expect("mô hình")
+        .to_bits();
+    (format!("{mant}e{}{e}", if neg { "-" } else { "+" }), bits)
+}
+
+#[test]
+fn parse_f64_long_mantissa_with_large_exponent_is_exact_fb_v4_11() {
+    let mut rng = Rng(0x00f6_4f64_0b04_0011);
+    let mut cases: Vec<(String, u64)> = Vec::new();
+    for z in [0usize, 7, 65_535, 65_536, 66_000, 140_000] {
+        for e in [
+            65_536u64,
+            99_999,
+            100_000,
+            655_360,
+            1_234_567,
+            99_999_999_999_999,
+        ] {
+            for neg in [true, false] {
+                for frac in [false, true] {
+                    cases.push(exact_long(frac, 1 + rng.below(9) as u8, z, neg, e));
+                }
+            }
+        }
+        // số mũ lệch nhẹ quanh độ dài mantissa ⇒ giá trị gần 10^t (chuẩn / phi chuẩn / 0 / inf)
+        for t in [-330i64, -325, -324, -323, -1, 0, 1, 307, 308, 309, 320] {
+            let e = z as i64 + t;
+            if e >= 0 {
+                cases.push(exact_long(false, 1 + rng.below(9) as u8, z, true, e as u64));
+            }
+        }
+    }
+    let (exe, _art) = build(STDIN_PROG, "long").unwrap_or_else(|e| panic!("dựng exe: {e}"));
+    let mut input = Vec::new();
+    for (s, _) in &cases {
+        input.extend_from_slice(s.as_bytes());
+        input.push(b'\n');
+    }
+    let mut child = Command::new(&exe)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("chạy exe");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(&input);
+    });
+    let out = child.wait_with_output().expect("chờ exe");
+    writer.join().expect("ghi stdin");
+    let _ = std::fs::remove_file(&exe);
+    assert!(out.status.success(), "exe lỗi: {:?}", out.status);
+    let got = String::from_utf8_lossy(&out.stdout).into_owned();
+    let lines: Vec<&str> = got.lines().collect();
+    assert_eq!(lines.len(), cases.len(), "số dòng ra ≠ số chuỗi vào");
+    let bad: Vec<String> = cases
+        .iter()
+        .zip(&lines)
+        .filter(|((_, b), l)| **l != format!("0 {b}"))
+        .take(12)
+        .map(|((s, b), l)| {
+            let shown: String = s.chars().take(20).collect();
+            let tail: String = s
+                .chars()
+                .rev()
+                .take(20)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            format!(
+                "{shown}…{tail} (dài {}): Grit {l} ≠ đúng toán 0 {b}",
+                s.len()
+            )
+        })
+        .collect();
+    assert!(bad.is_empty(), "lệch:\n{}", bad.join("\n"));
+    assert!(cases.len() >= 100, "bộ sinh quá ít ca: {}", cases.len());
+}
