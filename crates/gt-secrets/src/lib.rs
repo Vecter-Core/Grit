@@ -378,11 +378,33 @@ fn scan_body(t: &TypesOutput, b: &Body, out: &mut Vec<Finding>) {
                         Rvalue::Use(Operand::Copy(q) | Operand::Move(q)) => {
                             add.extend(pts[q.local.index()].iter().copied());
                         }
+                        // V4-19 (a): tham chiếu cất trong tuple/struct/biến thể (`(&!x, 0)`, `W { r: &!x }`, `Some(&!x)`): vật mang trỏ tới mọi local mà toán hạng của nó trỏ tới
+                        Rvalue::Aggregate(_, ops) => {
+                            for o in ops {
+                                if let Some(l) = operand_locals(o) {
+                                    add.extend(pts[l].iter().copied());
+                                }
+                            }
+                        }
                         _ => {}
                     }
                     for a in add {
                         grew |= pts[dst.local.index()].insert(a);
                     }
+                }
+            }
+            // V4-19 (b): kết quả của lời gọi có thể mang (một phần của) bất kỳ tham chiếu nào trong đối số (`id(&!x)`, `o.get_mut()`): bảo thủ ⇒ tập trỏ-tới của đích
+            // chứa tập trỏ-tới của MỌI đối số (không theo chữ ký hàm: chỉ thêm cảnh báo vàng, chấp nhận dương tính giả)
+            if let Some(TerminatorKind::Call { args, dest, .. }) =
+                bb.terminator.as_ref().map(|x| &x.kind)
+            {
+                let add: Vec<usize> = args
+                    .iter()
+                    .filter_map(operand_locals)
+                    .flat_map(|l| pts[l].iter().copied().collect::<Vec<_>>())
+                    .collect();
+                for a in add {
+                    grew |= pts[dest.local.index()].insert(a);
                 }
             }
         }
