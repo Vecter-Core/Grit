@@ -175,6 +175,51 @@ fn deep_type_tree_layout_is_linear_not_exponential_fb_v4_39() {
     }
 }
 
+/// V4-39c: `Env::missing` (exhaust.rs) đệ quy một khung cho MỖI cột đặc hoá: `Option<L16>` (L16 = cây 2^16 lá `u8`) với `Some(_)` ⇒ ~2^17 khung lồng (ngân sách chỉ chặn ở 50 000)
+/// ⇒ tràn ngăn xếp 64 MiB của luồng `gt-big-stack` (SIGABRT, mã 134) ở `gritc check`. Sau sửa: trần độ sâu ⇒ E0305 sẵn có ("vượt giới hạn khai triển").
+/// LƯU Ý: §20.2 giả định `ulimit -s 1024` (ngăn xếp luồng chính) làm tràn; thực tế `check` chạy trong luồng riêng 64 MiB cố định (`gt-stack`) nên `ulimit -s`
+/// không ảnh hưởng — tràn tất định ở MỌI môi trường (kể cả CI `ulimit -s unlimited`), nên test không cần `ulimit -s`.
+#[cfg(unix)]
+#[test]
+fn deep_ctor_expansion_is_bounded_v4_39c() {
+    let n = 16;
+    let mut defs = String::from("▢ L1 { a: u8, b: u8 }\n");
+    for i in 2..=n {
+        defs.push_str(&format!("▢ L{i} {{ a: L{}, b: L{} }}\n", i - 1, i - 1));
+    }
+    let src = format!(
+        "{defs}ƒ main() → u32 ! ∅ {{\n  x: Option<L{n}> ≔ Option::None;\n  ⌥ x {{\n    Option::Some(_) ↦ 1u32,\n    Option::None ↦ 0u32,\n  }}\n}}\n"
+    );
+    let r = gritc_check("v439c", &src, 1, 4_194_304, 30);
+    assert_red_with(&r, "E0305", "V4-39c");
+}
+
+/// `Option<S>` với `S` phẳng có `m` trường `u8` và nhánh `Some(_)`: độ sâu `missing` sâu nhất = `m + 2` (đo 2026-12-08).
+#[cfg(unix)]
+fn flat_struct_match_src(m: usize) -> String {
+    let fields: Vec<String> = (0..m).map(|i| format!("f{i}: u8")).collect();
+    format!(
+        "▢ S {{ {} }}\nƒ main() → u32 ! ∅ {{\n  x: Option<S> ≔ Option::None;\n  ⌥ x {{\n    Option::Some(_) ↦ 1u32,\n    Option::None ↦ 0u32,\n  }}\n}}\n",
+        fields.join(", ")
+    )
+}
+
+/// V4-39c (biên): độ sâu đúng bằng trần (`MAX_MATRIX_DEPTH` = 1000 ⇒ m = 998) vẫn XANH; vượt 1 (m = 999) ⇒ E0305. Chặn trần ±1 và `>` → `>=`.
+#[cfg(unix)]
+#[test]
+fn ctor_expansion_depth_cap_boundary_v4_39c() {
+    let ok = gritc_check("v439c_ok", &flat_struct_match_src(998), 1, 4_194_304, 30);
+    assert!(!ok.timed_out, "V4-39c (biên dưới): quá đồng hồ");
+    assert_eq!(
+        ok.code,
+        Some(0),
+        "V4-39c (biên dưới): độ sâu đúng trần phải xanh: {}",
+        ok.out.chars().take(300).collect::<String>()
+    );
+    let over = gritc_check("v439c_over", &flat_struct_match_src(999), 1, 4_194_304, 30);
+    assert_red_with(&over, "E0305", "V4-39c (biên trên)");
+}
+
 const STD: &str = include_str!("../../../lib/std/src/std.gt");
 const STD_ORD: &str = include_str!("../../../lib/std/src/std_ord.gt");
 const STD_ORD_INT: &str = include_str!("../../../lib/std/src/std_ord_int.gt");
