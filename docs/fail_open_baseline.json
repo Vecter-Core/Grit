@@ -21,6 +21,7 @@
 "crates/gt-codegen-llvm/src/lower.rs|_ =>|_ => unsupported(format!(\"phép một ngôi {op:?} trên {ty:?}\")),",
 "crates/gt-codegen-llvm/src/lower.rs|_ =>|_ => {",
 "crates/gt-codegen-llvm/src/lower.rs|_ =>|_ => {}",
+"crates/gt-codegen-llvm/src/lower.rs|is_none_or|.is_none_or(|w| w > gt_layout::MAX_SSA_AGGREGATE_WEIGHT)",
 "crates/gt-codegen-llvm/src/lower.rs|is_some_and|.is_some_and(|c| c.get_name().to_bytes() == b\"gritrt_abort\")",
 "crates/gt-codegen-llvm/src/lower.rs|is_some_and|if adt.lang.is_some_and(Lang::interior_mutable) {",
 "crates/gt-codegen-llvm/src/lower.rs|let _ =|let _ = i.set_fast_math_flags(",
