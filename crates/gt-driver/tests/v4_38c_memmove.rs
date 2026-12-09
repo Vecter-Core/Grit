@@ -189,6 +189,12 @@ fn check_profile(profile: &str, ns: &[u64]) {
                 continue;
             }
             let r = gritc(&format!("{name}_{n}_{profile}"), &src, "run", profile, 60);
+            // số đo (xem bằng `--nocapture`): giây, đỉnh RSS MiB
+            println!(
+                "MEAS {name} {n} {profile} {:.1}s rss={}MiB",
+                r.secs,
+                r.rss_kib.map_or(0, |k| k / 1024)
+            );
             assert!(!r.timed_out, "{name}/{n}/{profile}: quá 60 s");
             assert_eq!(
                 r.code,
