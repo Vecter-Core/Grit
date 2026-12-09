@@ -1566,3 +1566,18 @@ fn declarations_are_not_required_to_carry_probe_stack_v4_38b() {
         assert!(!has(&v, "G10"), "{v:?}");
     }
 }
+
+/// Khoá GIẢ (`probe-stack-x`, `probe-stack-size`…) KHÔNG được tính là `probe-stack`: hàm chỉ mang khoá giả vẫn THIẾU probe ở cả hai giai đoạn
+/// (giết đột biến "khớp theo tiền tố": G10 bị thoả nhầm và G7 không báo khoá lạ).
+#[test]
+fn lookalike_probe_stack_key_is_rejected_v4_38b() {
+    for key in ["probe-stack-x", "probe-stack-size", "xprobe-stack"] {
+        let ir = probe_fn(&format!("\"{key}\"=\"inline-asm\""));
+        for (when, v) in [("trước", raw_check(&ir)), ("sau", raw_post(&ir))] {
+            assert!(
+                has(&v, "G10") && has(&v, "thiếu"),
+                "{when} tối ưu, khoá `{key}`: {v:?}"
+            );
+        }
+    }
+}
