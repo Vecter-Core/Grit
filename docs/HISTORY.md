@@ -419,3 +419,7 @@ Thứ tự: A (bảo đảm) → B (độc lập backend) → C (dùng cho AI) �
 
 ### Cổng sạch trên 51f5645 (V4-38b, stack probe + Guard G10) — 2026-12-09
 `bash tools/gate_clean.sh 51f5645 /tmp/gate21`: GATE_RESULT=GREEN, TEST_PASSED=1347 FAILED=0 SUITES=285, fail_open 591 mục / 0 mới. Chỉ Linux. CHƯA KIỂM: Windows/COFF `__chkstk` (bắt buộc trước khi đẩy main), bản release gritc, đích khác x86-64 ELF/COFF. V4-38c chưa làm.
+
+### L17-D / V4-38c — memmove cho aggregate > 1 024 ô (ADR §23.5): **DỪNG §23.6(2)** (2026-12-09, Claude Sonnet 5.5)
+- **Trạng thái:** mã `fix(V4-38c)` đã viết và commit nhưng CHƯA ĐÓNG: mẫu `static_list` (literal liệt kê) ở w = 65 536 vượt 20 s (dev 22,4 / release 23,7 / release-o2 58,7 s, RSS 1 730 MiB) ⇒ dừng, không hạ phạm vi, chờ O/Giang. Số liệu đầy đủ ở `docs/V4_TRIAGE.md` hàng "V4-38c (ĐO + SỬA)". TCB/READINESS/nhãn không đổi; hợp đồng G11 đã ghi trước mã (`0b67ad8`).
+- **Commit:** ĐỎ `11cf893` → hợp đồng G11 `0b67ad8` → sửa (HEAD, mang nhãn DỪNG). **Oracle IR** 554/554 trùng byte. **Chưa làm:** đột biến, docs người dùng (KNOWN_LIMITATIONS/CHANGELOG), B6 'Đổi mã sau khi ghi hợp đồng', fail_open, platform_tests, tắt-từng-phần, bộ test rộng. Cổng đầy đủ: Giang chạy.
