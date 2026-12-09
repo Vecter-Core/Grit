@@ -272,10 +272,15 @@ fn big_copies_lower_to_memmove_not_memcpy_v4_38c() {
 /// phần tử lặp `[v; n]` có `v` lớn.
 #[test]
 fn deferred_forms_stay_exit_3_v4_38c() {
-    let cases: [(&str, &str); 6] = [
+    let cases: [(&str, &str); 7] = [
         (
             "secret_static",
             "■ K: Secret<[u8; 2048]> ≔ Secret::new([1u8; 2048]);\nƒ peek(k: &Secret<[u8; 2048]>) → u64 ! ∅ { 3u64 }\nƒ main() → u64 ! ∅ { peek(&K) }\n",
+        ),
+        (
+            // init `■` có phần `Secret` VÀ phần lớn (không qua lời gọi theo giá trị): chỉ loại trừ Secret của `direct_static` giữ nó ở exit 3 (nếu `_0` là bí danh của global thì `Return` xoá CHÍNH static)
+            "secret_struct_static",
+            "▢ S { k: Secret<u64>, b: [u8; 2048] }\n■ G: S ≔ S { k: Secret::new(7u64), b: [1u8; 2048] };\nƒ main() → u64 ! ∅ { G.b[3usize] as u64 }\n",
         ),
         (
             "param",
