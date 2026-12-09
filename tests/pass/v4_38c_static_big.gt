@@ -1,0 +1,8 @@
+// expect: pass
+// note: V4-38c (ADR §23.5(4)): `■` > 1 024 ô (hàm khởi tạo ghi THẲNG vào global): literal lặp, tuple có toán hạng lớn, sao chép từ static khác; đọc theo chỉ số hằng
+■ T: [u8; 2048] ≔ [7u8; 2048];
+■ U: [u8; 2048] ≔ T;
+■ P: ([u8; 2048], u32) ≔ ([9u8; 2048], 5u32);
+ƒ probe() → u64 ! ∅ {
+  (T[0] as u64) + (U[2047] as u64) * 100u64 + (P.0[1024] as u64) * 10000u64 + (P.1 as u64) * 1000000u64
+}

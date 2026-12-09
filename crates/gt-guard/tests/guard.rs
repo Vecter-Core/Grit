@@ -1581,3 +1581,56 @@ fn lookalike_probe_stack_key_is_rejected_v4_38b() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// V4-38c (ADR §23.5(2), §23.6(5)): luật G11 — danh sách cho phép intrinsic thêm ĐÚNG `llvm.memmove.p0.p0.i64` (trước VÀ sau tối ưu). Codegen chỉ phát nó cho
+// sao chép aggregate > 1 024 ô (chọn `memmove` thay `memcpy` để không cần chứng minh nguồn/đích rời nhau). Mọi họ/độ rộng khác vẫn bị từ chối.
+
+fn memmove_ir(decl: &str, call: &str) -> String {
+    format!(
+        "declare void @{decl}\ndefine void @f(ptr %a, ptr %b) {{\nbb0:\n  call void @{call}\n  ret void\n}}\n"
+    )
+}
+
+/// `llvm.memmove.p0.p0.i64` ⇒ chấp nhận ở CẢ HAI giai đoạn (trước sửa: "LLVM intrinsic ngoài danh sách cho phép" ⇒ ĐỎ).
+#[test]
+fn memmove_p0_p0_i64_is_accepted_before_and_after_optimisation_v4_38c() {
+    let ir = memmove_ir(
+        "llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)",
+        "llvm.memmove.p0.p0.i64(ptr %a, ptr %b, i64 4096, i1 false)",
+    );
+    assert_eq!(text_check(&ir), Vec::<String>::new());
+    assert_eq!(text_post(&ir), Vec::<String>::new());
+}
+
+/// Biến thể khác của họ `memmove`/`memcpy`/`memset` KHÔNG được thêm ké: `i32`, địa chỉ khác `p0`, `memcpy.inline`, `memset`, `memcpy` độ rộng khác (cả hai giai đoạn).
+#[test]
+fn other_mem_intrinsic_variants_stay_rejected_v4_38c() {
+    let cases: [(&str, &str); 4] = [
+        (
+            "llvm.memmove.p0.p0.i32(ptr, ptr, i32, i1)",
+            "llvm.memmove.p0.p0.i32(ptr %a, ptr %b, i32 8, i1 false)",
+        ),
+        (
+            "llvm.memmove.p1.p0.i64(ptr addrspace(1), ptr, i64, i1)",
+            "llvm.memmove.p1.p0.i64(ptr addrspace(1) null, ptr %b, i64 8, i1 false)",
+        ),
+        (
+            "llvm.memcpy.inline.p0.p0.i64(ptr, ptr, i64, i1)",
+            "llvm.memcpy.inline.p0.p0.i64(ptr %a, ptr %b, i64 8, i1 false)",
+        ),
+        (
+            "llvm.memcpy.p0.p0.i32(ptr, ptr, i32, i1)",
+            "llvm.memcpy.p0.p0.i32(ptr %a, ptr %b, i32 8, i1 false)",
+        ),
+    ];
+    for (decl, call) in cases {
+        let ir = memmove_ir(decl, call);
+        for (when, v) in [("trước", text_check(&ir)), ("sau", text_post(&ir))] {
+            assert!(
+                has(&v, "LLVM intrinsic ngoài danh sách cho phép"),
+                "{when} tối ưu, {decl}: {v:?}"
+            );
+        }
+    }
+}

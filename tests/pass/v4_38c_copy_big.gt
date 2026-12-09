@@ -1,0 +1,27 @@
+// expect: pass
+// note: V4-38c (ADR §23.5(2),(3)): sao chép chỗ→chỗ, gán vào trường, vòng qua `Some(..)` và hoán vị `p ← (p.1, p.0)` (cục bộ và qua `Deref`) của aggregate > 1 024 ô
+▢ S { a: [u8; 2048], t: u32 }
+ƒ sw(p: &!([u8; 2048], [u8; 2048])) ! ∅ {
+  *p ← (p.1, p.0);
+}
+ƒ big_copies() → u64 ! ∅ {
+  μx ≔ [3u8; 2048];
+  x[0] ← 10u8;
+  x[2047] ← 30u8;
+  y ≔ x;
+  μz ≔ [0u8; 2048];
+  z ← y;
+  z ← z;
+  μs ≔ S { a: z, t: 5u32 };
+  s.a ← x;
+  o ≔ Some(s.a);
+  v ≔ ⌥ o {
+    Some(a) ↦ a,
+    None ↦ x
+  };
+  μp ≔ (x, v);
+  p ← (p.1, p.0);
+  sw(&!p);
+  q ≔ p.0;
+  (q[0] as u64) + (q[2047] as u64) * 100u64 + (s.t as u64) * 10000u64
+}
