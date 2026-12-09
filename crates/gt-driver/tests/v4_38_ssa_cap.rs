@@ -5,6 +5,8 @@
 //! Mỗi mẫu chạy `gritc` THẬT ở tiến trình con có `ulimit -v 4194304` (4 GiB) và đồng hồ; mẫu gây abort KHÔNG nằm trong `tests/` (chỉ được sinh lúc chạy test).
 //! Chỉ Unix (`ulimit` qua `sh`): trên Windows không chạy (CHƯA KIỂM ở đó).
 //! Số 1 024 để LITERAL (không dùng `gt_layout::MAX_SSA_AGGREGATE_WEIGHT`): đổi hằng ở mã nguồn phải làm các ca biên dưới ĐỎ.
+//! V4-38c (ADR §23.5, 2026-12-09): ba dạng — chép chỗ→chỗ, `aggregate` có toán hạng lớn, khởi tạo `■` — nay chạy được ở `w > 1 024` bằng `llvm.memmove`
+//! (`v4_38c_memmove.rs`); bộ này chỉ còn khẳng định các dạng VẪN exit 3 (tham số theo giá trị, phần tử lặp `[v; n]` lớn) và ranh giới.
 #[cfg(unix)]
 use std::path::PathBuf;
 #[cfg(unix)]
@@ -18,6 +20,8 @@ struct Run {
     out: String,
     secs: f64,
     timed_out: bool,
+    /// IR LLVM (`GRITC_DUMP_IR`); rỗng nếu `gritc` dừng trước khi phát
+    ir: String,
 }
 
 /// `gritc <mode> <tệp> [-o exe] --profile=<profile> [extra…]` trên `src`, `ulimit -v 4194304`, đồng hồ `secs`.
@@ -45,7 +49,9 @@ fn gritc(tag: &str, src: &str, mode: &str, profile: &str, extra: &[&str], secs: 
     }
     c.arg(format!("--profile={profile}"));
     c.args(extra);
+    let ir_path = dir.join("main.ll");
     let mut child = c
+        .env("GRITC_DUMP_IR", &ir_path)
         .stdin(Stdio::null())
         .stdout(out_file)
         .stderr(err_file)
@@ -71,6 +77,7 @@ fn gritc(tag: &str, src: &str, mode: &str, profile: &str, extra: &[&str], secs: 
         out: std::fs::read_to_string(&outp).unwrap_or_default(),
         secs: t0.elapsed().as_secs_f64(),
         timed_out,
+        ir: std::fs::read_to_string(&ir_path).unwrap_or_default(),
     }
 }
 
@@ -136,11 +143,15 @@ fn samples(n: u64) -> Vec<(&'static str, String, u64)> {
 #[cfg(unix)]
 const PROFILES: [&str; 3] = ["dev", "release", "release-o2"];
 
-/// Trần chuyển-theo-giá-trị: `C + 1` = 1 025 ô ở MỌI mẫu ⇒ `build` exit 3 "theo giá trị", nhanh (< 5 s), ở MỌI hồ sơ (kết quả độc lập hồ sơ).
+/// Trần chuyển-theo-giá-trị: `C + 1` = 1 025 ô ở các dạng CÒN bị chặn sau V4-38c (tham số theo giá trị, phần tử lặp `[v; n]`) ⇒ `build` exit 3 "theo giá trị",
+/// nhanh (< 5 s), ở MỌI hồ sơ (kết quả độc lập hồ sơ). Các dạng khác (static, trường struct, `Some(..)`, hoán vị) chạy được từ V4-38c: xem `v4_38c_memmove.rs`.
 #[cfg(unix)]
 #[test]
 fn ssa_aggregate_just_over_cap_is_exit_3_in_every_profile_v4_38() {
-    for (name, src, _) in samples(1025) {
+    for (name, src, _) in samples(1025)
+        .into_iter()
+        .filter(|(n, _, _)| matches!(*n, "param" | "repeat"))
+    {
         for prof in PROFILES {
             let r = gritc(&format!("over_{name}_{prof}"), &src, "build", prof, &[], 60);
             assert!(!r.timed_out, "{name}/{prof}: quá đồng hồ");
@@ -187,7 +198,8 @@ fn ssa_aggregate_exactly_at_cap_builds_and_runs_v4_38() {
     }
 }
 
-/// Kiểu cỡ 0 vẫn tính 1 ô mỗi phần tử (`max(1, …)`): `[(); 1025]` chuyển theo giá trị ⇒ exit 3; `[(); 1024]` chạy được; mảng lồng cỡ 0 `[[(); 40]; 40]` = 1 600 ô ⇒ exit 3.
+/// Kiểu cỡ 0 vẫn tính 1 ô mỗi phần tử (`max(1, …)`): `[(); 1025]` có `w = 1 025` nên sao chép chỗ→chỗ đi đường `memmove` (V4-38c; cỡ 0 byte) — IR có `memmove`;
+/// `[(); 1024]` còn đường cũ (không có `memmove`). Mảng lồng cỡ 0 `[[(); 40]; 40]` = 1 600 ô cũng đi đường mới. Cả ba chạy được (trước V4-38c: exit 3).
 #[cfg(unix)]
 #[test]
 fn zero_sized_aggregate_counts_one_cell_per_element_v4_38() {
@@ -195,14 +207,22 @@ fn zero_sized_aggregate_counts_one_cell_per_element_v4_38() {
     let ok = gritc("zst_1024", &moved("[(); 1024]"), "run", "dev", &[], 60);
     assert_eq!(ok.code, Some(0), "[(); 1024] phải chạy: {}", head(&ok));
     assert!(ok.out.contains("main trả về 7"), "{}", head(&ok));
+    assert!(
+        !ok.ir.contains("@llvm.memmove"),
+        "[(); 1024]: đường cũ, không memmove"
+    );
     for (tag, ty) in [("zst_1025", "[(); 1025]"), ("zst_nested", "[[(); 40]; 40]")] {
-        let r = gritc(tag, &moved(ty), "build", "dev", &[], 60);
-        assert_eq!(r.code, Some(3), "{ty}: phải exit 3: {}", head(&r));
-        assert!(r.out.contains("theo giá trị"), "{ty}: {}", head(&r));
+        let r = gritc(tag, &moved(ty), "run", "dev", &[], 60);
+        assert_eq!(r.code, Some(0), "{ty}: phải chạy (memmove): {}", head(&r));
+        assert!(r.out.contains("main trả về 7"), "{ty}: {}", head(&r));
+        assert!(
+            r.ir.contains("call void @llvm.memmove.p0.p0.i64"),
+            "{ty}: phải dùng memmove cho w > 1 024"
+        );
     }
 }
 
-/// Trọng số của kiểu HỢP THÀNH: tuple = TỔNG các trường (512 + 512 = 1 024 ô chạy được, 513 + 513 = 1 026 ⇒ exit 3 dù mỗi trường ≤ 1 024); enum = 1 + biến thể lớn nhất
+/// Trọng số của kiểu HỢP THÀNH: tuple = TỔNG các trường (512 + 512 = 1 024 ô: đường cũ, 513 + 513 = 1 026 ⇒ `memmove` dù mỗi trường ≤ 1 024; trước V4-38c: exit 3); enum = 1 + biến thể lớn nhất
 /// (trần ô của đối tượng 2^31−1: biến thể `[(); 2147483646]` vừa đủ, `[(); 2147483647]` + thẻ ⇒ 2^31 ⇒ "kiểu quá lớn"); struct tại chỗ gồm hai mảng cỡ 0 cực lớn
 /// (mỗi mảng ≤ 2^31−1 ô nhưng tổng vượt) ⇒ "kiểu quá lớn".
 #[cfg(unix)]
@@ -217,14 +237,23 @@ fn compound_type_weights_are_summed_not_maxed_v4_38() {
     let ok = gritc("pair_512", &pair(512), "run", "dev", &[], 60);
     assert_eq!(ok.code, Some(0), "tuple 2 × 512 ô phải chạy: {}", head(&ok));
     assert!(ok.out.contains("main trả về 42"), "{}", head(&ok));
-    let over = gritc("pair_513", &pair(513), "build", "dev", &[], 60);
+    assert!(
+        !ok.ir.contains("@llvm.memmove"),
+        "tuple 512 + 512 = 1 024 ô: đường cũ, không memmove"
+    );
+    // V4-38c: 513 + 513 = 1 026 > 1 024 dù mỗi trường ≤ 1 024 ⇒ `q ≔ p` đi đường `memmove` (trước: exit 3). Có `memmove` ⇒ tổng được CỘNG, không lấy max.
+    let over = gritc("pair_513", &pair(513), "run", "dev", &[], 60);
     assert_eq!(
         over.code,
-        Some(3),
-        "tuple 2 × 513 ô phải exit 3: {}",
+        Some(0),
+        "tuple 2 × 513 ô phải chạy: {}",
         head(&over)
     );
-    assert!(over.out.contains("theo giá trị"), "{}", head(&over));
+    assert!(over.out.contains("main trả về 42"), "{}", head(&over));
+    assert!(
+        over.ir.contains("call void @llvm.memmove.p0.p0.i64"),
+        "tuple 513 + 513 = 1 026 ô phải dùng memmove (tổng, không max)"
+    );
 
     let enum_src = |n: &str| {
         format!(

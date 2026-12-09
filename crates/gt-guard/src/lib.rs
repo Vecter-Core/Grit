@@ -149,7 +149,12 @@ fn ascii_symbol(name: &str) -> bool {
 fn allowed_llvm_intrinsic(name: &str) -> bool {
     if matches!(
         name,
-        "llvm.sqrt.f64" | "llvm.fshl.i32" | "llvm.fshr.i32" | "llvm.memcpy.p0.p0.i64"
+        "llvm.sqrt.f64"
+            | "llvm.fshl.i32"
+            | "llvm.fshr.i32"
+            | "llvm.memcpy.p0.p0.i64"
+            // V4-38c (G11, docs/TCB_INTRINSICS.md mục G): sao chép aggregate > 1 024 ô; `memmove` (cho phép chồng lấn) thay `memcpy` để không cần chứng minh rời nhau
+            | "llvm.memmove.p0.p0.i64"
     ) {
         return true;
     }

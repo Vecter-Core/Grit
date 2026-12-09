@@ -11,7 +11,7 @@ use gt_llvm::inkwell::values::Operand;
 use std::collections::HashMap;
 
 /// `w(T)` của kiểu LLVM: vô hướng/con trỏ = 1; struct = `max(1, Σ trường)`; mảng = `n · max(1, w(phần tử))` (`n = 0` ⇒ 1). `None` nếu tràn `u64`.
-fn weight(t: BasicTypeEnum<'_>, memo: &mut HashMap<usize, Option<u64>>) -> Option<u64> {
+pub(crate) fn weight(t: BasicTypeEnum<'_>, memo: &mut HashMap<usize, Option<u64>>) -> Option<u64> {
     let key = t.as_type_ref() as usize;
     if let Some(w) = memo.get(&key) {
         return *w;

@@ -59,9 +59,9 @@ fn program(seed: u64, n: u64) -> Prog {
             src.push_str(&format!("  a{i}[{}] ← {c}u8;\n", idx(k)));
         }
     }
-    for i in 0..2 {
+    for (i, slot) in sb.iter_mut().enumerate() {
         let j = r.below(3) as usize;
-        sb[i] = a[j];
+        *slot = a[j];
         src.push_str(&format!(
             "  μs{i} ≔ S {{ k: Secret::new({}u64), b: a{j} }};\n",
             70 + i

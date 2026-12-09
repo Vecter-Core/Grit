@@ -1147,11 +1147,11 @@ fn external_declarations_may_only_be_called_directly_fb_c27() {
 }
 
 /// R11b (GUARD-01, 2026-11-17): danh sách trắng intrinsic LLVM phải ĐÓNG với MỌI họ có thể sinh poison/UB hoặc đổi ngữ nghĩa mà `verifier` vẫn chấp nhận:
-/// `ctlz/cttz` với cờ `is_zero_poison`, `abs`, `bswap`, `ctpop`, `bitreverse`, `fabs`, `minnum`, `memset`, `memmove`, `expect`, `trap`, `ptrmask`, `objectsize`, `is.constant`,
+/// `ctlz/cttz` với cờ `is_zero_poison`, `abs`, `bswap`, `ctpop`, `bitreverse`, `fabs`, `minnum`, `memset`, `expect`, `trap`, `ptrmask`, `objectsize`, `is.constant`,
 /// `umul.fix`, `smul.fix.sat`, `sdiv.fix`. Mỗi họ ở một module riêng; Guard phải báo "LLVM intrinsic ngoài danh sách cho phép" (HOẶC luật chuyên biệt như `assume`).
 #[test]
 fn every_unlisted_llvm_intrinsic_family_is_rejected() {
-    let cases: [(&str, &str, &str); 16] = [
+    let cases: [(&str, &str, &str); 15] = [
         (
             "llvm.ctlz.i32",
             "i32 (i32, i1)",
@@ -1188,11 +1188,6 @@ fn every_unlisted_llvm_intrinsic_family_is_rejected() {
             "llvm.memset.p0.i64",
             "void (ptr, i8, i64, i1)",
             "void @llvm.memset.p0.i64(ptr null, i8 0, i64 0, i1 false)",
-        ),
-        (
-            "llvm.memmove.p0.p0.i64",
-            "void (ptr, ptr, i64, i1)",
-            "void @llvm.memmove.p0.p0.i64(ptr null, ptr null, i64 0, i1 false)",
         ),
         (
             "llvm.expect.i32",
