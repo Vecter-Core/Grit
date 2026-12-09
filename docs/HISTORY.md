@@ -428,3 +428,6 @@ Thứ tự: A (bảo đảm) → B (độc lập backend) → C (dùng cho AI) �
 - **Đột biến** `docs/MUT_V4_38C.jsonl`: 52 (37 tự động qua `tools/mut.py` + 15 tay), 44 giết, 8 sống có lập luận (không dòng nào thuộc đường memmove/tạm V3-11/loại trừ Secret còn sống không lập luận); 1 invalid không tính. Bản sao làm việc của mut.py dùng rustc 1.97.0 (không có `rust-toolchain.toml`).
 - **Chưa kiểm:** Windows/COFF `memmove` (bắt buộc trước `main`); cổng đầy đủ (Giang chạy trong clone sạch); 3 mutant sống chỉ có lập luận không có test (1739, 1775, 1790). TCB/READINESS/nhãn KHÔNG đổi; B6 vẫn CHỜ DUYỆT (đoạn "Đổi mã sau khi ghi hợp đồng" đã ghi ở `docs/TCB_INTRINSICS.md`).
 - **Rủi ro:** memmove căn lề 1; mỗi toán hạng lớn của aggregate thêm một `alloca` tạm; V4-38d (sret/byval/`□` lớn/`[v; n]` lớn/static Secret) và V4-38e (literal liệt kê lớn) mở.
+
+### Cổng sạch trên 39e4d2c (V4-38c) — 2026-12-10: ĐỎ (sổ sách)
+`GATE_RED: test:gt-glirllvm` (golden_glir): manifest thiếu 2 mẫu corpus mới `v4_38c_copy_big.gt`, `v4_38c_static_big.gt` (chỉ thêm 2 dòng, không đổi dòng cũ). fail_open 592 / 0 mới. Sửa: `GT_GLIR_GOLDEN_UPDATE=1` tái sinh manifest, diff chỉ +2 dòng; chạy lại toàn bộ cổng.
