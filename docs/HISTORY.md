@@ -431,3 +431,6 @@ Thứ tự: A (bảo đảm) → B (độc lập backend) → C (dùng cho AI) �
 
 ### Cổng sạch trên 39e4d2c (V4-38c) — 2026-12-10: ĐỎ (sổ sách)
 `GATE_RED: test:gt-glirllvm` (golden_glir): manifest thiếu 2 mẫu corpus mới `v4_38c_copy_big.gt`, `v4_38c_static_big.gt` (chỉ thêm 2 dòng, không đổi dòng cũ). fail_open 592 / 0 mới. Sửa: `GT_GLIR_GOLDEN_UPDATE=1` tái sinh manifest, diff chỉ +2 dòng; chạy lại toàn bộ cổng.
+
+### Cổng sạch trên eb256a8 (V4-38c, sau sửa manifest golden) — 2026-12-10: XANH
+`bash tools/gate_clean.sh eb256a8 /tmp/gate23`: GATE_RESULT=GREEN, TEST_PASSED=1356 FAILED=0 SUITES=287, fail_open 592 mục / 0 mới. Chỉ Linux. CHƯA KIỂM: Windows/COFF (`__chkstk`, `memmove` MSVC), bản release gritc, test cho 3 mutant sống chỉ có lập luận (1739/1775/1790). Mở: V4-38d, V4-38e.
