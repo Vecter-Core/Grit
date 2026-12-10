@@ -77,6 +77,28 @@ fn guard_post_rejects_every_injected_fault() {
     }
 }
 
+/// V4-38e (G12): bộ khởi tạo global xấu bị từ chối bằng E1101 cả TRƯỚC (`ir:global-*`) và SAU (`post:global-*`) tối ưu; không exe.
+#[test]
+fn guard_g12_rejects_bad_global_initialisers_v4_38e() {
+    for kind in ["fnptr", "ptrtoint", "rogue", "undef"] {
+        let r = rel();
+        for (profile, fault) in [
+            ("dev", format!("ir:global-{kind}")),
+            (r.as_str(), format!("ir:global-{kind}")),
+            (r.as_str(), format!("post:global-{kind}")),
+        ] {
+            let (o, exe, _) = build(profile, Some(&fault), false);
+            let err = String::from_utf8_lossy(&o.stderr).into_owned();
+            assert_eq!(o.status.code(), Some(1), "{profile}/{fault}: {err}");
+            assert!(
+                err.contains("E1101") && err.contains("G12"),
+                "{profile}/{fault}: {err}"
+            );
+            assert!(!exe.exists(), "{profile}/{fault}: ĐỎ ⇒ KHÔNG được có exe");
+        }
+    }
+}
+
 /// lỗi chèn TRƯỚC tối ưu (Guard-pre) vẫn bị từ chối ở hồ sơ release
 #[test]
 fn guard_pre_still_runs_before_the_optimizer_in_release() {

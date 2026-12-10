@@ -3,7 +3,7 @@
 use crate::pipeline::Artifacts;
 use crate::runner::RunReport;
 use crate::verdict::RunEnd;
-use gt_codegen_llvm::{CodegenError, Inject, Opt, Options};
+use gt_codegen_llvm::{CodegenError, GlobalFault, Inject, Opt, Options};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -195,6 +195,10 @@ fn inject_from_env() -> Option<Inject> {
             "nsw" => Some(Inject::PostNsw),
             "unreachable" => Some(Inject::PostUnreachable),
             "untagged-spawn" => Some(Inject::PostUntaggedSpawn),
+            "global-fnptr" => Some(Inject::PostGlobal(GlobalFault::FnPtr)),
+            "global-ptrtoint" => Some(Inject::PostGlobal(GlobalFault::PtrToInt)),
+            "global-rogue" => Some(Inject::PostGlobal(GlobalFault::RogueName)),
+            "global-undef" => Some(Inject::PostGlobal(GlobalFault::Undef)),
             _ => None,
         };
     }
@@ -205,6 +209,10 @@ fn inject_from_env() -> Option<Inject> {
         "runtime-call" => Some(Inject::UnknownRuntimeCall),
         "external-call" => Some(Inject::ExternalCall),
         "instance" => Some(Inject::RogueInstance),
+        "global-fnptr" => Some(Inject::Global(GlobalFault::FnPtr)),
+        "global-ptrtoint" => Some(Inject::Global(GlobalFault::PtrToInt)),
+        "global-rogue" => Some(Inject::Global(GlobalFault::RogueName)),
+        "global-undef" => Some(Inject::Global(GlobalFault::Undef)),
         _ => None,
     }
 }

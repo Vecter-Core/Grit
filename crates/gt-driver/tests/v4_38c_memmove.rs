@@ -184,10 +184,6 @@ const GIB2_KIB: u64 = 2 * 1024 * 1024;
 fn check_profile(profile: &str, ns: &[u64]) {
     for &n in ns {
         for (name, src, want) in samples(n) {
-            // ADR §24.2(1): literal LIỆT KÊ chỉ đòi ở 1 025 và 4 096 ô. V4-38e bước 1 đã bỏ bậc 2 của front-end (gt-mir seq_operands/stabilize); bước 2 đo lại ở 65 536: dev 4,2 s, release 5,3 s, release-o2 38,2 s / 1 747 MiB (> 20 s: -O2 trên hàm init, chờ ADR bước 3) — nên VẪN loại ở 65 536 (docs/V4_TRIAGE.md V4-38e); ngưỡng 20 s/2 GiB KHÔNG nới.
-            if name == "static_list" && n >= 65536 {
-                continue;
-            }
             let r = gritc(&format!("{name}_{n}_{profile}"), &src, "run", profile, 60);
             // số đo (xem bằng `--nocapture`): giây, đỉnh RSS MiB
             println!(

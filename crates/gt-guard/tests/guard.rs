@@ -1629,3 +1629,52 @@ fn other_mem_intrinsic_variants_stay_rejected_v4_38c() {
         }
     }
 }
+
+// ---- V4-38e (G12): bộ khởi tạo global ----
+
+const F_DEF: &str = "define void @f() {\nbb0:\n  ret void\n}\n";
+
+/// Mỗi mục chấp nhận ở CẢ HAI giai đoạn (dữ liệu thuần; chuỗi `str.*`; `gt.attestation`; global khác chỉ khởi tạo bằng 0).
+#[test]
+fn g12_accepts_pure_integer_data_and_zero_initialisers_v4_38e() {
+    for g in [
+        "@static.a = global [4 x i8] c\"\\01\\02\\03\\04\"",
+        "@static.b = global [3 x i32] [i32 1, i32 -2, i32 3]",
+        "@static.c = global [2 x i128] [i128 -1, i128 170141183460469231731687303715884105727]",
+        "@static.d = global [2 x i1] [i1 true, i1 false]",
+        "@static.e = global i64 -9223372036854775808",
+        "@static.z = global [4 x i8] zeroinitializer",
+        "@str.0 = constant [3 x i8] c\"abc\"",
+        "@gt.attestation = constant [3 x i8] c\"att\"",
+        "@other.x = global i32 0",
+    ] {
+        let ir = format!("{g}\n{F_DEF}");
+        assert_eq!(text_check(&ir), Vec::<String>::new(), "trước tối ưu: {g}");
+        assert_eq!(text_post(&ir), Vec::<String>::new(), "sau tối ưu: {g}");
+    }
+}
+
+/// Mỗi mục bị từ chối ở CẢ HAI giai đoạn bằng luật G12: con trỏ/hàm/biểu thức hằng/`undef`/`poison`/tên lạ khác 0/struct.
+#[test]
+fn g12_rejects_non_data_initialisers_v4_38e() {
+    for g in [
+        "@static.a = global ptr @f",
+        "@static.b = global i64 ptrtoint (ptr @f to i64)",
+        "@static.c = global [1 x i64] [i64 ptrtoint (ptr @f to i64)]",
+        "@static.d = global [1 x ptr] [ptr @f]",
+        "@static.e = global [4 x i8] undef",
+        "@static.f = global i32 undef",
+        "@static.g = global i32 poison",
+        "@static.h = global [2 x i32] [i32 1, i32 undef]",
+        "@static.i = global { i32 } { i32 1 }",
+        "@static.j = global i64 sub (i64 ptrtoint (ptr @f to i64), i64 1)",
+        "@gt.rogue = global i32 7",
+        "@rogue2 = global [2 x i8] c\"ab\"",
+        "@gt.attestation = global ptr @f",
+    ] {
+        let ir = format!("{g}\n{F_DEF}");
+        let (pre, post) = (text_check(&ir), text_post(&ir));
+        assert!(has(&pre, "G12"), "trước tối ưu, {g}: {pre:?}");
+        assert!(has(&post, "G12"), "sau tối ưu, {g}: {post:?}");
+    }
+}

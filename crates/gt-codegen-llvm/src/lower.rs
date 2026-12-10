@@ -114,6 +114,24 @@ pub enum Inject {
     PostUnreachable,
     /// thêm lời gọi `gritrt_spawn` KHÔNG mang `!gt.obl`
     PostUntaggedSpawn,
+    // ---- lỗi chèn bộ khởi tạo global (V4-38e, Guard G12): TRƯỚC tối ưu (`ir:global-*`) hoặc SAU tối ưu (`post:global-*`) ----
+    /// thêm một global có bộ khởi tạo xấu (trước tối ưu)
+    Global(GlobalFault),
+    /// như `Global` nhưng chèn sau tối ưu (chỉ có tác dụng ở hồ sơ release)
+    PostGlobal(GlobalFault),
+}
+
+/// Dạng bộ khởi tạo global xấu (V4-38e, Guard G12): chỉ để kiểm Guard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlobalFault {
+    /// `@static.gt.fault = global ptr @gt_entry` (con trỏ hàm)
+    FnPtr,
+    /// `@static.gt.fault = global i64 ptrtoint (ptr @gt_entry to i64)` (biểu thức hằng)
+    PtrToInt,
+    /// `@gt.rogue = global i32 7` (tên lạ, bộ khởi tạo khác 0)
+    RogueName,
+    /// `@static.gt.fault = global i32 undef`
+    Undef,
 }
 
 impl Inject {
@@ -129,6 +147,7 @@ impl Inject {
                 | Inject::PostNsw
                 | Inject::PostUnreachable
                 | Inject::PostUntaggedSpawn
+                | Inject::PostGlobal(_)
         )
     }
 }
@@ -424,6 +443,9 @@ pub fn compile(
         llvm(cg.builder.build_call(ext, &[], ""))?;
         llvm(cg.builder.build_return(None))?;
     }
+    if let Some(Inject::Global(k)) = opts.inject {
+        inject_global(&cg, k)?;
+    }
     // V4-38b (stack clash, ADR §23.2(1); Guard G10 đòi lại): MỌI hàm có thân mang `"probe-stack"="inline-asm"` ⇒ prologue chạm từng trang 4 KiB từ cao xuống
     // khi khung > 4 KiB (trang canh của luồng bị chạm TRƯỚC mọi ánh xạ kề). MỘT vòng trên module, SAU khi mọi hàm đã hạ và sau chèn lỗi trước-Guard,
     // để hàm thêm sau này tự được che (hàm thêm SAU vòng này bị Guard từ chối). Không `stack-probe-size` (mặc định 4096 = một trang canh glibc).
@@ -450,6 +472,9 @@ pub fn compile(
         // V4-38: quét LẠI sau tối ưu (một pass có thể tạo giá trị aggregate mới trước khi chọn lệnh)
         ssa_weight_post = Some(crate::ssa_agg::ssa_aggregate_check(&cg.module)?);
         if let Some(k) = opts.inject.filter(|k| k.is_post()) {
+            if let Inject::PostGlobal(g) = k {
+                inject_global(&cg, g)?;
+            }
             inject_post(&cg, k)?;
         }
         // GUARD-POST: kiểm IR SAU tối ưu (ADR-036 §6a); mọi vi phạm ⇒ từ chối, không sinh exe
@@ -466,6 +491,34 @@ pub fn compile(
         ssa_weight_pre,
         ssa_weight_post,
     })
+}
+
+/// V4-38e (Guard G12): thêm MỘT global có bộ khởi tạo xấu; chỉ làm IR XẤU hơn.
+fn inject_global(cg: &Cg<'_, '_>, k: GlobalFault) -> R<()> {
+    let ctx = cg.ctx;
+    let Some(entry) = cg.module.get_function("gt_entry") else {
+        return internal("inject_global: thiếu gt_entry");
+    };
+    let fp = entry.as_global_value().as_pointer_value();
+    let g = match k {
+        GlobalFault::FnPtr => cg.module.add_global(
+            ctx.ptr_type(AddressSpace::default()),
+            None,
+            "static.gt.fault",
+        ),
+        GlobalFault::PtrToInt | GlobalFault::Undef => {
+            cg.module
+                .add_global(ctx.i64_type(), None, "static.gt.fault")
+        }
+        GlobalFault::RogueName => cg.module.add_global(ctx.i32_type(), None, "gt.rogue"),
+    };
+    match k {
+        GlobalFault::FnPtr => g.set_initializer(&fp),
+        GlobalFault::PtrToInt => g.set_initializer(&fp.const_to_int(ctx.i64_type())),
+        GlobalFault::RogueName => g.set_initializer(&ctx.i32_type().const_int(7, false)),
+        GlobalFault::Undef => g.set_initializer(&ctx.i64_type().get_undef()),
+    }
+    Ok(())
 }
 
 /// Chèn lỗi SAU tối ưu để kiểm Guard-post (`GRITC_FAULT=post:…`): chỉ làm IR XẤU hơn.
