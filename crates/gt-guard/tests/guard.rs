@@ -832,7 +832,7 @@ fn known_limitation_guard02_post_counts_abort_calls_not_reachable_ones() {
     let c0 = Context::create();
     let w0 = world(&c0, true, Some(ATT));
     let f0 = w0.func("f");
-    let cond_g = w0.m.add_global(c0.bool_type(), None, "cond");
+    let cond_g = w0.m.add_global(c0.bool_type(), None, "static.cond");
     cond_g.set_initializer(&c0.bool_type().const_int(1, false));
     let ok0 = c0.append_basic_block(f0, "ok");
     trap_kind(&w0, f0, "trap.0", 1);
@@ -1336,7 +1336,7 @@ fn aliases_and_ifuncs_are_rejected_v3_22() {
         }
     }
     // đối chứng: biến toàn cục thường (kể cả tên chứa `alias`/`ifunc`) được chấp nhận
-    let ok = "@g = internal global i64 1\n@\"static.m::alias\" = global i64 0\n@ifunc = constant i64 2\ndefine void @f() {\nbb0:\n  ret void\n}\n";
+    let ok = "@\"static.g\" = internal global i64 1\n@\"static.m::alias\" = global i64 0\n@\"static.ifunc\" = constant i64 2\ndefine void @f() {\nbb0:\n  ret void\n}\n";
     assert_eq!(text_check(ok), Vec::<String>::new());
     assert_eq!(text_post(ok), Vec::<String>::new());
 }
@@ -1350,13 +1350,17 @@ fn inttoptr_is_rejected_before_optimisation_only_v3_22() {
     let cexpr =
         "define void @f() {\nbb0:\n  store i8 0, ptr inttoptr (i64 8 to ptr)\n  ret void\n}\n";
     let glob = "@g = global ptr inttoptr (i64 8 to ptr)\ndefine void @f() {\nbb0:\n  ret void\n}\n";
-    for ir in [inst, cexpr, glob] {
+    // V4-38e (G12): bộ khởi tạo global chứa `inttoptr` bị cấm Ở CẢ HAI giai đoạn (global không thuộc họ cho phép và không phải dữ liệu số nguyên thuần)
+    let v = text_check(glob);
+    assert!(has(&v, "`inttoptr`") && has(&v, "G12"), "{glob}: {v:?}");
+    assert!(has(&text_post(glob), "G12"), "{glob}");
+    for ir in [inst, cexpr] {
         let v = text_check(ir);
         assert!(has(&v, "`inttoptr`"), "{ir}: {v:?}");
         assert_eq!(text_post(ir), Vec::<String>::new(), "{ir}");
     }
     // đối chứng (giết đột biến "không bỏ chuỗi" của `strip_names`): từ khoá chỉ nằm trong CHUỖI (`section "…"`) hay TÊN không phải lệnh
-    let quoted = "@g = global i64 0, section \"inttoptr fast\"\n@\"inttoptr\" = global i64 1\ndefine void @f() {\nbb0:\n  ret void\n}\n";
+    let quoted = "@g = global i64 0, section \"inttoptr fast\"\n@\"static.inttoptr\" = global i64 1\ndefine void @f() {\nbb0:\n  ret void\n}\n";
     assert_eq!(text_check(quoted), Vec::<String>::new());
 }
 
@@ -1421,7 +1425,7 @@ fn non_string_metadata_operands_are_rejected_without_panicking_v3_22() {
 /// KHÔNG phải cờ. Trước sửa: "cờ sinh poison/UB `fast`" trên `store ... ptr @"static.m::fast"`.
 #[test]
 fn flag_keywords_inside_names_are_not_flags_v3_22() {
-    let ir = "%\"contract\" = type { i64 }\n@\"static.m::fast\" = global i64 1\n@nsw = global i64 2\n\
+    let ir = "%\"contract\" = type { i64 }\n@\"static.m::fast\" = global i64 1\n@nsw = global i64 0\n\
               define void @f() {\nexact:\n  %fast = load i64, ptr @\"static.m::fast\"\n  %samesign = load i64, ptr @nsw\n  \
               %nuw = add i64 %fast, %samesign\n  store i64 %nuw, ptr @\"static.m::fast\"\n  %disjoint = alloca %\"contract\"\n  \
               br label %nneg\nnneg:\n  ret void\n}\n";

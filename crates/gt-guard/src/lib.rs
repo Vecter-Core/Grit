@@ -14,6 +14,7 @@
 //!    Cờ đọc QUA API LLVM; lưới quét chữ dự phòng chỉ trên văn bản lệnh đã bỏ mọi TÊN (V3-22: `■ fast` từng bị báo giả).
 //! 6. (V3-22, docs/TCB_INTRINSICS.md mục G) không `call asm`, `module asm`, biến toàn cục `llvm.*`, alias/ifunc; không thuộc tính hàm số thực
 //!    không an toàn (`UNSAFE_FP_ATTRS`). Chỉ TRƯỚC tối ưu ([`check_module`]): không `inttoptr`, không thuộc tính hàm dạng chuỗi nào NGOÀI cặp `probe-stack=inline-asm` (G7).
+//! 8. (V4-38e, G12) trước VÀ sau tối ưu: global không `llvm.*` có bộ khởi tạo khác 0 chỉ thuộc `str.*`/`gt.attestation` (`constant`)/`static.*` và là dữ liệu số nguyên thuần.
 //! 7. (V4-38b, G10) trước VÀ sau tối ưu: mọi hàm có thân mang đúng `"probe-stack"="inline-asm"`; cấm `no-stack-arg-probe`/`stack-probe-size`.
 use gt_llvm::inkwell::AtomicOrdering;
 use gt_llvm::inkwell::attributes::{Attribute, AttributeLoc};
@@ -500,6 +501,105 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
     v
 }
 
+/// V4-38e G12: văn bản MỘT bộ khởi tạo hằng là DỮ LIỆU THUẦN? `i<N> <số>` hoặc `[N x i<W>] [i<W> <số>, …]` (số nguyên, `true`/`false`), hoặc chuỗi `[N x i8] c"…"`.
+/// Bảng chữ-cho-phép ĐÓNG: chỉ chữ số, `-`, `,`, khoảng trắng, `[`, `]`, và các từ `x`, `true`, `false`, `i<chữ số>`; mọi ký tự/từ khác (`@`, `%`, `(`, `)`, `ptr`,
+/// `undef`, `poison`, `getelementptr`, `ptrtoint`, `zeroinitializer` lẫn trong phần tử…) ⇒ không thuần.
+fn pure_int_data_text(text: &str, i8_array: bool) -> bool {
+    if i8_array && text.starts_with('[') {
+        if let Some(pos) = text.find("] c\"") {
+            let head = &text[1..pos];
+            let tail = &text[pos + 4..];
+            let n_ok = head
+                .strip_suffix(" x i8")
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+            if n_ok && tail.ends_with('"') && !tail[..tail.len() - 1].contains('"') {
+                return true;
+            }
+        }
+    }
+    let mut word = String::new();
+    for c in text.chars().chain(std::iter::once(' ')) {
+        if c.is_ascii_alphabetic() {
+            word.push(c);
+            continue;
+        }
+        if !word.is_empty() {
+            let int_ty = word.strip_prefix('i').is_some_and(|d| d.is_empty());
+            // `i` đứng ngay trước chữ số (`i128`): từ là `i`, chữ số là phần sau — chấp nhận `i` khi liền kề chữ số
+            let ok =
+                matches!(word.as_str(), "x" | "true" | "false") || (int_ty && c.is_ascii_digit());
+            if !ok {
+                return false;
+            }
+            word.clear();
+        }
+        if !(c.is_ascii_digit() || matches!(c, '-' | ',' | ' ' | '[' | ']')) {
+            return false;
+        }
+    }
+    true
+}
+
+/// V4-38e G12 (trước VÀ sau tối ưu): mọi global KHÔNG `llvm.*` có bộ khởi tạo khác 0 chỉ được thuộc ba họ — `str.*` (`constant`), `gt.attestation` (`constant`),
+/// `static.*` — và bộ khởi tạo phải là DỮ LIỆU THUẦN: `ConstantInt` hoặc mảng PHẲNG có kiểu phần tử số nguyên, không `undef`/`poison`, không con trỏ, không
+/// tham chiếu hàm/global, không biểu thức hằng. Loại giá trị đọc QUA API LLVM; phần tử (không có API an toàn) kiểm bằng bảng chữ-cho-phép đóng trên văn bản.
+fn global_init_violations(m: &Module<'_>) -> Vec<String> {
+    let mut v = Vec::new();
+    for g in m.get_globals() {
+        let name = g.get_name().to_string_lossy().into_owned();
+        if name.starts_with("llvm.") {
+            continue; // G3
+        }
+        let Some(init) = g.get_initializer() else {
+            continue;
+        };
+        let zero = match init {
+            BasicValueEnum::IntValue(x) => x.is_null(),
+            BasicValueEnum::ArrayValue(x) => x.is_null(),
+            BasicValueEnum::PointerValue(x) => x.is_null(),
+            BasicValueEnum::StructValue(x) => x.is_null(),
+            BasicValueEnum::FloatValue(x) => x.is_null(),
+            BasicValueEnum::VectorValue(x) => x.is_null(),
+            _ => false,
+        };
+        if zero {
+            continue;
+        }
+        let needs_const = name.starts_with("str.") || name == "gt.attestation";
+        if !(needs_const || name.starts_with("static.")) {
+            v.push(format!(
+                "G12 bộ khởi tạo global: `{name}` có bộ khởi tạo khác 0 nhưng không thuộc họ `str.*`/`gt.attestation`/`static.*`"
+            ));
+            continue;
+        }
+        if needs_const && !g.is_constant() {
+            v.push(format!(
+                "G12 bộ khởi tạo global: `{name}` có bộ khởi tạo khác 0 nhưng không phải `constant`"
+            ));
+            continue;
+        }
+        let pure = match init {
+            BasicValueEnum::IntValue(x) => {
+                !x.is_undef() && pure_int_data_text(&init.print_to_string().to_string(), false)
+            }
+            BasicValueEnum::ArrayValue(x) => {
+                let elem = x.get_type().get_element_type();
+                let i8_array = matches!(elem, gt_llvm::inkwell::types::BasicTypeEnum::IntType(t) if t.get_bit_width() == 8);
+                matches!(elem, gt_llvm::inkwell::types::BasicTypeEnum::IntType(_))
+                    && !x.is_undef()
+                    && pure_int_data_text(&init.print_to_string().to_string(), i8_array)
+            }
+            _ => false,
+        };
+        if !pure {
+            v.push(format!(
+                "G12 bộ khởi tạo global: `{name}` có bộ khởi tạo không phải dữ liệu số nguyên thuần (con trỏ/hàm/biểu thức hằng/undef/poison/kiểu khác)"
+            ));
+        }
+    }
+    v
+}
+
 /// V3-22 G5 (chỉ trước tối ưu): `inttoptr` — lệnh, biểu thức hằng trong toán hạng, bộ khởi tạo biến toàn cục.
 fn inttoptr_violations(m: &Module<'_>) -> Vec<String> {
     let mut v = Vec::new();
@@ -669,6 +769,8 @@ fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
             ));
         }
     }
+
+    v.extend(global_init_violations(m));
 
     let noreturn_kind = Attribute::get_named_enum_kind_id("noreturn");
     for f in m.get_functions() {
