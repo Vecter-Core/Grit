@@ -777,11 +777,24 @@ impl Builder<'_> {
     /// Thứ tự đánh giá trái sang phải (semantics §3a): toán hạng là CHỖ (biến/trường/`*r`) bị đọc/move ở lúc dùng,
     /// nên nếu một biểu thức đứng sau có thể ghi/move/mượn thì phải chụp giá trị vào biến tạm NGAY bây giờ.
     fn stabilize(&mut self, op: Operand, ty: &Ty, later: &[&Expr]) -> Operand {
+        let all_read_only = later.iter().all(|l| self.is_read_only(l));
+        let any_non_lit = later.iter().any(|l| !matches!(l.kind, ExprKind::Lit(_)));
+        self.stabilize_with(op, ty, all_read_only, any_non_lit)
+    }
+
+    /// Lõi của [`Self::stabilize`] với hai vị từ trên phần `later` đã tính sẵn (V4-38e: `seq_operands` tính hai mảng hậu tố MỘT lần, O(n), thay vì quét lại `later` ở mỗi toán hạng, O(n²)).
+    /// `all_read_only` = mọi biểu thức đứng sau đều chỉ-đọc; `any_non_lit` = có biểu thức đứng sau không phải literal.
+    fn stabilize_with(
+        &mut self,
+        op: Operand,
+        ty: &Ty,
+        all_read_only: bool,
+        any_non_lit: bool,
+    ) -> Operand {
         // FB-V4-05 (semantics §3a, "move tại điểm đánh giá"): toán hạng MOVE một chỗ phải xảy ra TẠI ĐÂY, trước mọi biểu thức đứng sau (trừ literal): chụp vào tạm
         // bằng `move`, để đọc/mượn/move lại chỗ đó ở biểu thức sau là dùng-sau-move (E0401) thay vì bị dời tới lúc gọi.
-        let moves_before_later = matches!(op, Operand::Move(_))
-            && later.iter().any(|l| !matches!(l.kind, ExprKind::Lit(_)));
-        if !moves_before_later && later.iter().all(|l| self.is_read_only(l)) {
+        let moves_before_later = matches!(op, Operand::Move(_)) && any_non_lit;
+        if !moves_before_later && all_read_only {
             return op;
         }
         self.snapshot(op, ty)
@@ -814,13 +827,18 @@ impl Builder<'_> {
     pub(crate) fn seq_operands(&mut self, es: &[&Expr], coerced: bool) -> R<Vec<Operand>> {
         let mut out: Vec<Option<Operand>> = Vec::with_capacity(es.len());
         let mut deferred = Vec::new();
+        // V4-38e: hậu tố O(n) thay cho quét lại `later` ở mỗi toán hạng (n²/2 lời gọi `is_read_only`). `ro_suffix[i]` = mọi `es[j]`, j ≥ i, chỉ-đọc (`ro_suffix[n]` = đúng);
+        // `nonlit_suffix[i]` = có `es[j]`, j ≥ i, không phải literal (`nonlit_suffix[n]` = sai). Vị từ thuần (chỉ đọc bảng kiểu) ⇒ cùng kết quả, cùng thứ tự đánh giá.
+        let n = es.len();
+        let mut ro_suffix = vec![true; n + 1];
+        let mut nonlit_suffix = vec![false; n + 1];
+        for i in (0..n).rev() {
+            ro_suffix[i] = self.is_read_only(es[i]) && ro_suffix[i + 1];
+            nonlit_suffix[i] = !matches!(es[i].kind, ExprKind::Lit(_)) || nonlit_suffix[i + 1];
+        }
         for (i, e) in es.iter().enumerate() {
-            let later = &es[i + 1..];
-            if coerced
-                && !later.is_empty()
-                && later.iter().all(|l| self.is_read_only(l))
-                && self.is_bare_local_unique_ref(e)?
-            {
+            let (later_ro, later_nonlit) = (ro_suffix[i + 1], nonlit_suffix[i + 1]);
+            if coerced && i + 1 < n && later_ro && self.is_bare_local_unique_ref(e)? {
                 deferred.push(i);
                 out.push(None);
                 continue;
@@ -834,9 +852,9 @@ impl Builder<'_> {
             // lời gọi (`coerced`): vị trí của tạm chụp là CHÍNH đối số (nhãn "giá trị bị move ở đây" vẫn trỏ vào `b` như trước khi có tạm); biểu thức dựng giá trị (tuple/mảng/struct):
             // giữ vị trí của cả biểu thức như trước (snapshot chẩn đoán không đổi)
             out.push(Some(if coerced {
-                self.with_at(e, |b| Ok(b.stabilize(o, &ty, later)))?
+                self.with_at(e, |b| Ok(b.stabilize_with(o, &ty, later_ro, later_nonlit)))?
             } else {
-                self.stabilize(o, &ty, later)
+                self.stabilize_with(o, &ty, later_ro, later_nonlit)
             }));
         }
         // V3-34c: khoản tái mượn `&!*r` hoãn sống tới hết lời gọi; mọi toán hạng CHỖ khác (`r.x`) bị đọc lúc gọi sẽ xung đột với nó
