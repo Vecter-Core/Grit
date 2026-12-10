@@ -1735,6 +1735,8 @@ fn g12_still_rejects_glir_family_with_pointers_or_non_constant_v4_38e4() {
         "@glir.g.s.f = private constant { i32 } { i32 1 }",
         "@glir.g.s.g = private global [3 x i8] c\"abc\"",
         "@glir.s.h = private global [3 x i8] c\"abc\"",
+        "@glir.s.i = private constant [3 x i8] c\"abc\"",
+        "@glir.x.j = private constant [3 x i8] c\"abc\"",
     ] {
         let ir = format!("{g}\n{F_DEF}");
         let (pre, post) = (text_check(&ir), text_post(&ir));
