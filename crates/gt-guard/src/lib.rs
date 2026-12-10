@@ -568,10 +568,11 @@ fn global_init_violations(m: &Module<'_>) -> Vec<String> {
         if zero {
             continue;
         }
-        let needs_const = name.starts_with("str.") || name == "gt.attestation";
+        let needs_const =
+            name.starts_with("str.") || name == "gt.attestation" || name.starts_with("glir.g."); // V4-38e4: chuỗi của đường GLIR→LLVM
         if !(needs_const || name.starts_with("static.")) {
             v.push(format!(
-                "G12 bộ khởi tạo global: `{name}` có bộ khởi tạo khác 0 nhưng không thuộc họ `str.*`/`gt.attestation`/`static.*`"
+                "G12 bộ khởi tạo global: `{name}` có bộ khởi tạo khác 0 nhưng không thuộc họ `str.*`/`gt.attestation`/`glir.g.*`/`static.*`"
             ));
             continue;
         }
