@@ -505,16 +505,18 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
 /// Bảng chữ-cho-phép ĐÓNG: chỉ chữ số, `-`, `,`, khoảng trắng, `[`, `]`, và các từ `x`, `true`, `false`, `i<chữ số>`; mọi ký tự/từ khác (`@`, `%`, `(`, `)`, `ptr`,
 /// `undef`, `poison`, `getelementptr`, `ptrtoint`, `zeroinitializer` lẫn trong phần tử…) ⇒ không thuần.
 fn pure_int_data_text(text: &str, i8_array: bool) -> bool {
-    if i8_array && text.starts_with('[') {
-        if let Some(pos) = text.find("] c\"") {
-            let head = &text[1..pos];
-            let tail = &text[pos + 4..];
-            let n_ok = head
-                .strip_suffix(" x i8")
-                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-            if n_ok && tail.ends_with('"') && !tail[..tail.len() - 1].contains('"') {
-                return true;
-            }
+    if i8_array
+        && text.starts_with('[')
+        && let Some(pos) = text.find("] c\"")
+    {
+        let head = &text[1..pos];
+        let tail = &text[pos + 4..];
+        let n_ok = match head.strip_suffix(" x i8") {
+            Some(n) => !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()),
+            None => false,
+        };
+        if n_ok && tail.ends_with('"') && !tail[..tail.len() - 1].contains('"') {
+            return true;
         }
     }
     let mut word = String::new();
@@ -524,7 +526,7 @@ fn pure_int_data_text(text: &str, i8_array: bool) -> bool {
             continue;
         }
         if !word.is_empty() {
-            let int_ty = word.strip_prefix('i').is_some_and(|d| d.is_empty());
+            let int_ty = word == "i";
             // `i` đứng ngay trước chữ số (`i128`): từ là `i`, chữ số là phần sau — chấp nhận `i` khi liền kề chữ số
             let ok =
                 matches!(word.as_str(), "x" | "true" | "false") || (int_ty && c.is_ascii_digit());
@@ -560,7 +562,8 @@ fn global_init_violations(m: &Module<'_>) -> Vec<String> {
             BasicValueEnum::StructValue(x) => x.is_null(),
             BasicValueEnum::FloatValue(x) => x.is_null(),
             BasicValueEnum::VectorValue(x) => x.is_null(),
-            _ => false,
+            // vector co giãn: không có `is_null` an toàn ở đây ⇒ coi là KHÁC 0, rồi bị loại ở bước "dữ liệu thuần" (fail-closed)
+            BasicValueEnum::ScalableVectorValue(_) => false,
         };
         if zero {
             continue;
@@ -589,7 +592,11 @@ fn global_init_violations(m: &Module<'_>) -> Vec<String> {
                     && !x.is_undef()
                     && pure_int_data_text(&init.print_to_string().to_string(), i8_array)
             }
-            _ => false,
+            BasicValueEnum::FloatValue(_)
+            | BasicValueEnum::PointerValue(_)
+            | BasicValueEnum::StructValue(_)
+            | BasicValueEnum::VectorValue(_)
+            | BasicValueEnum::ScalableVectorValue(_) => false,
         };
         if !pure {
             v.push(format!(

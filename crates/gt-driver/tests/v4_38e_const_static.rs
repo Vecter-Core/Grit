@@ -376,7 +376,7 @@ fn scope_boundary_falls_back_to_the_v4_38c_path_v4_38e() {
             "■ T: [(u8, u8); 600] ≔ [{}];\nƒ main() → u64 ! ∅ {{ (T[5usize].0 as u64) + (T[599usize].1 as u64) }}\n",
             list(600, &|i| format!("({}u8, {}u8)", i % 200, (i + 1) % 200))
         ),
-        (5 % 200 + 600 % 200) as u64,
+        5, // T[5].0 = 5; T[599].1 = (599 + 1) % 200 = 0
         false,
     ));
     cases.push((

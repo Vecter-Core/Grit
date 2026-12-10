@@ -1597,7 +1597,12 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 self.ctx.i32_type().const_int(u64::from(*ch), false).into(),
                 Ty::Char,
             ),
-            _ => return None,
+            // mọi hằng khác KHÔNG phải vô hướng nguyên ⇒ không khớp (liệt kê tường minh: thêm biến thể `Const` mới ⇒ lỗi biên dịch, không rơi lặng lẽ)
+            Const::Float { .. }
+            | Const::Str(_)
+            | Const::Unit
+            | Const::FnItem { .. }
+            | Const::Item { .. } => return None,
         })
     }
 
