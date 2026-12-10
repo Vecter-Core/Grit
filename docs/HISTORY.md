@@ -468,3 +468,6 @@ Thứ tự: A (bảo đảm) → B (độc lập backend) → C (dùng cho AI) �
 - **Tắt fix ⇒ ĐỎ:** bỏ họ `glir.g.` ⇒ unit đỏ và E2E `glir_io` đỏ (G12 từ chối `glir.g.s.*`), hoàn nguyên bằng sao lưu tệp.
 - **Đột biến** `docs/MUT_V4_38E4.jsonl`: 15 = 13 `tự động` (`tools/mut.py`, dòng 570–579 của `gt-guard/src/lib.rs`, `GRIT_MUT_DIR=/tmp/grit_mut_e4`, `--out` ngoài kho, 13/13 giết) + 2 `tay` (bỏ họ ⇒ giết; nới tiền tố `glir.` ⇒ SỐNG lần đầu, thêm hai ca từ chối ⇒ giết). 15/15 giết.
 - **CHƯA KIỂM:** cổng sạch liền mạch (`tools/gate_clean.sh`, Giang/gói lệnh); Windows/COFF; G12 vẫn CHỜ DUYỆT (không đổi READINESS).
+
+### Cổng sạch trên 3eac519 (V4-38e bước 3 + sửa G12 glir.g.*) — 2026-12-10: XANH
+Lần chạy trên a366cb8 ĐỎ ở test:gt-glirllvm (16 test; G12 từ chối global chuỗi `glir.g.s.*` của GLIR→LLVM; lô V4-38e bước 3 không chạy gt-glirllvm). Sửa test-trước ở 72dae7a/f871ea6/5421711/3eac519. `bash tools/gate_clean.sh 3eac519 /tmp/gate38`: GATE_RESULT=GREEN, TEST_PASSED=1370 FAILED=0 SUITES=289, fail_open 592 mục / 0 mới. Chỉ Linux. CHƯA KIỂM: Windows/COFF (`.data` 64 KiB MSVC, `__chkstk`, `memmove`), bản release gritc. G12 CHỜ DUYỆT. Mở: V4-38d (ADR §26).
