@@ -1682,3 +1682,29 @@ fn g12_rejects_non_data_initialisers_v4_38e() {
         assert!(has(&post, "G12"), "sau tối ưu, {g}: {post:?}");
     }
 }
+
+/// `str.*`/`gt.attestation` có bộ khởi tạo khác 0 PHẢI là `constant` (G12); `llvm.*` chỉ do G3 báo (G12 không báo trùng).
+#[test]
+fn g12_requires_constant_for_string_families_and_leaves_llvm_globals_to_g3_v4_38e() {
+    for g in [
+        "@str.0 = global [3 x i8] c\"abc\"",
+        "@gt.attestation = global [3 x i8] c\"att\"",
+    ] {
+        let ir = format!("{g}\n{F_DEF}");
+        let (pre, post) = (text_check(&ir), text_post(&ir));
+        assert!(
+            has(&pre, "G12") && has(&post, "G12"),
+            "{g}: {pre:?} / {post:?}"
+        );
+    }
+    let ir = format!("@llvm.used = appending global [1 x ptr] [ptr @f]\n{F_DEF}");
+    let (pre, post) = (text_check(&ir), text_post(&ir));
+    assert!(
+        has(&pre, "biến toàn cục đặc biệt") && !has(&pre, "G12"),
+        "{pre:?}"
+    );
+    assert!(
+        has(&post, "biến toàn cục đặc biệt") && !has(&post, "G12"),
+        "{post:?}"
+    );
+}
