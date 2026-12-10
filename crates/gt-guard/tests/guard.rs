@@ -1708,3 +1708,37 @@ fn g12_requires_constant_for_string_families_and_leaves_llvm_globals_to_g3_v4_38
         "{post:?}"
     );
 }
+
+/// V4-38e4: chuỗi `glir.g.*` của đường GLIR→LLVM (`private constant`, dữ liệu nguyên) được chấp nhận ở CẢ HAI giai đoạn.
+#[test]
+fn g12_accepts_glir_string_family_with_integer_data_v4_38e4() {
+    for g in [
+        "@glir.g.s.x = private constant [3 x i8] c\"abc\", align 1",
+        "@glir.g.s.af63dc4c8601ec8c = private constant [2 x i8] c\"\\00\\01\", align 1",
+        "@glir.g.s.n = private constant [2 x i32] [i32 1, i32 2]",
+    ] {
+        let ir = format!("{g}\n{F_DEF}");
+        assert_eq!(text_check(&ir), Vec::<String>::new(), "trước tối ưu: {g}");
+        assert_eq!(text_post(&ir), Vec::<String>::new(), "sau tối ưu: {g}");
+    }
+}
+
+/// V4-38e4: cùng họ `glir.g.*` nhưng không phải `constant` hoặc bộ khởi tạo không là dữ liệu nguyên thuần ⇒ vẫn G12 (không nới điều kiện).
+#[test]
+fn g12_still_rejects_glir_family_with_pointers_or_non_constant_v4_38e4() {
+    for g in [
+        "@glir.g.s.a = private constant ptr @f",
+        "@glir.g.s.b = private constant i64 ptrtoint (ptr @f to i64)",
+        "@glir.g.s.c = private constant [1 x ptr] [ptr @f]",
+        "@glir.g.s.d = private constant [4 x i8] undef",
+        "@glir.g.s.e = private constant i32 poison",
+        "@glir.g.s.f = private constant { i32 } { i32 1 }",
+        "@glir.g.s.g = private global [3 x i8] c\"abc\"",
+        "@glir.s.h = private global [3 x i8] c\"abc\"",
+    ] {
+        let ir = format!("{g}\n{F_DEF}");
+        let (pre, post) = (text_check(&ir), text_post(&ir));
+        assert!(has(&pre, "G12"), "trước tối ưu, {g}: {pre:?}");
+        assert!(has(&post, "G12"), "sau tối ưu, {g}: {post:?}");
+    }
+}
