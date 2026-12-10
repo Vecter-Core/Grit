@@ -295,6 +295,8 @@ struct Cg<'ctx, 'a> {
     /// static: node → (global, kiểu)
     statics: BTreeMap<NodeId, (GlobalValue<'ctx>, Ty)>,
     static_order: Vec<NodeId>,
+    /// V4-38e: static có bộ khởi tạo HẰNG (`const_array_init`): global đã mang giá trị từ lúc nạp, KHÔNG hàm init, KHÔNG gọi trong `gt_entry`
+    const_statics: BTreeSet<NodeId>,
     /// instance đang được định nghĩa (để ghi cạnh gọi/giá trị hàm trong `get_fn`)
     cur: Option<Inst>,
     /// instance → các instance nó nhắc tới (gọi trực tiếp, giá trị hàm, `spawn`, …): đồ thị cho thứ tự khởi tạo static (FB-C21)
@@ -367,6 +369,7 @@ pub fn compile(
         nfuncs: 0,
         statics: BTreeMap::new(),
         static_order: Vec::new(),
+        const_statics: BTreeSet::new(),
         cur: None,
         inst_edges: BTreeMap::new(),
         inst_statics: BTreeMap::new(),
@@ -398,6 +401,9 @@ pub fn compile(
         }
         for i in done_statics..cg.static_order.len() {
             let node = cg.static_order[i];
+            if cg.const_statics.contains(&node) {
+                continue;
+            }
             cg.get_fn(&Inst {
                 node,
                 args: Vec::new(),
@@ -960,6 +966,10 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         }
         // khởi tạo static (theo thứ tự phụ thuộc) TRƯỚC main
         for node in self.static_init_order()? {
+            if self.const_statics.contains(&node) {
+                // V4-38e: global đã mang bộ khởi tạo hằng; không có hàm init
+                continue;
+            }
             let g = self.statics[&node].0;
             let f = self.funcs[&Inst {
                 node,
@@ -1351,6 +1361,11 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         let name = format!("static.{}", body.key);
         let g = self.module.add_global(lt, None, &name);
         g.set_initializer(&lt.const_zero());
+        if let Some(init) = self.const_array_init(body)? {
+            // V4-38e (ADR §25.2): static liệt kê toàn hằng nguyên ⇒ bộ khởi tạo hằng; Guard G12 kiểm lại bằng API LLVM
+            g.set_initializer(&init);
+            self.const_statics.insert(node);
+        }
         self.statics.insert(node, (g, ty));
         self.static_order.push(node);
         Ok(g)
@@ -1567,8 +1582,9 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         g
     }
 
-    fn constant(&mut self, fx: &mut Fx<'ctx, '_>, c: &Const) -> R<(BasicValueEnum<'ctx>, Ty)> {
-        Ok(match c {
+    /// Hằng vô hướng `Int`/`Bool`/`Char` ⇒ giá trị LLVM + kiểu Grit (MỘT nguồn mã hoá cho `constant` và `const_array_init`; không cần `Fx`/builder).
+    fn scalar_const(&self, c: &Const) -> Option<(BasicValueEnum<'ctx>, Ty)> {
+        Some(match c {
             Const::Int { bits, ty } => (
                 self.const_int(self.int_type(*ty), *bits).into(),
                 Ty::Int(*ty),
@@ -1581,6 +1597,69 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 self.ctx.i32_type().const_int(u64::from(*ch), false).into(),
                 Ty::Char,
             ),
+            _ => return None,
+        })
+    }
+
+    /// V4-38e (ADR §25.2): thân của `■` kiểu `w > 1 024` không Secret (`direct_static`) có hình ĐÚNG MỘT khối `_0 = Aggregate(Array, ops); Return`
+    /// (một local, một lệnh, không `Assert`/`Call`), mọi `ops[i]` là `Int`/`Bool`/`Char` cùng kiểu phần tử, đủ `n` phần tử ⇒ mảng hằng LLVM.
+    /// Không khớp ⇒ `None` (đường V4-38c cũ: hàm init + ghi thẳng).
+    fn const_array_init(&mut self, body: &Body) -> R<Option<BasicValueEnum<'ctx>>> {
+        if !self.direct_static(body)? {
+            return Ok(None);
+        }
+        let Ty::Array(elem, n) = body.return_ty().clone() else {
+            return Ok(None);
+        };
+        let [bd] = body.blocks.as_slice() else {
+            return Ok(None);
+        };
+        if body.locals.len() != 1
+            || bd.statements.len() != 1
+            || !matches!(
+                bd.terminator.as_ref().map(|t| &t.kind),
+                Some(TerminatorKind::Return)
+            )
+        {
+            return Ok(None);
+        }
+        let StatementKind::Assign(p, Rvalue::Aggregate(AggregateKind::Array(ety), ops)) =
+            &bd.statements[0].kind
+        else {
+            return Ok(None);
+        };
+        if p.local.index() != 0
+            || !p.projection.is_empty()
+            || *ety != *elem
+            || ops.len() as u64 != n
+        {
+            return Ok(None);
+        }
+        let BasicTypeEnum::IntType(et) = self.lower_ty(&elem)? else {
+            return Ok(None);
+        };
+        let mut vals: Vec<IntValue<'ctx>> = Vec::with_capacity(ops.len());
+        for op in ops {
+            let Operand::Const(c) = op else {
+                return Ok(None);
+            };
+            let Some((BasicValueEnum::IntValue(iv), cty)) = self.scalar_const(c) else {
+                return Ok(None);
+            };
+            if cty != *elem || iv.get_type() != et {
+                return Ok(None);
+            }
+            vals.push(iv);
+        }
+        Ok(Some(et.const_array(&vals).into()))
+    }
+
+    fn constant(&mut self, fx: &mut Fx<'ctx, '_>, c: &Const) -> R<(BasicValueEnum<'ctx>, Ty)> {
+        Ok(match c {
+            Const::Int { .. } | Const::Bool(_) | Const::Char(_) => match self.scalar_const(c) {
+                Some(x) => x,
+                None => return internal("hằng vô hướng không hạ được"),
+            },
             Const::Unit => (self.unit_type().const_zero(), Ty::unit()),
             Const::Str(s) => {
                 let g = self.string_global(s);
