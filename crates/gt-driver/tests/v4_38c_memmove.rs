@@ -264,11 +264,11 @@ fn big_copies_lower_to_memmove_not_memcpy_v4_38c() {
     }
 }
 
-/// Vẫn exit 3 "theo giá trị" ở MỌI hồ sơ (hiện trạng giữ; V4-38d): static chứa `Secret` > 1 024 ô, tham số theo giá trị, trả về theo giá trị, `□` lớn,
-/// phần tử lặp `[v; n]` có `v` lớn.
+/// Vẫn exit 3 "theo giá trị" ở MỌI hồ sơ (hiện trạng giữ; V4-38d): static chứa `Secret` > 1 024 ô, tham số theo giá trị, trả về theo giá trị, `□` lớn.
+/// (`[v; n]` có `v` lớn không-Secret chạy được từ V4-38d D1: `v4_38d.rs`.)
 #[test]
 fn deferred_forms_stay_exit_3_v4_38c() {
-    let cases: [(&str, &str); 7] = [
+    let cases: [(&str, &str); 6] = [
         (
             "secret_static",
             "■ K: Secret<[u8; 2048]> ≔ Secret::new([1u8; 2048]);\nƒ peek(k: &Secret<[u8; 2048]>) → u64 ! ∅ { 3u64 }\nƒ main() → u64 ! ∅ { peek(&K) }\n",
@@ -289,10 +289,6 @@ fn deferred_forms_stay_exit_3_v4_38c() {
         (
             "const",
             "□ T: [u8; 2048] ≔ [5u8; 2048];\nƒ main() → u64 ! ∅ { T[3] as u64 }\n",
-        ),
-        (
-            "repeat_elem",
-            "ƒ main() → u64 ! ∅ {\n  μa ≔ [1u8; 2048];\n  a[0] ← 9u8;\n  b ≔ [a; 2usize];\n  c ≔ b[1usize];\n  c[0] as u64\n}\n",
         ),
         (
             // chuyển theo giá trị 1 025 ô qua lời gọi hàm (tham số) dù phần còn lại của chương trình dùng đường mới

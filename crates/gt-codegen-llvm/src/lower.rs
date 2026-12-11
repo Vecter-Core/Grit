@@ -1918,6 +1918,35 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         Ok(Some((pv.ptr, lt)))
     }
 
+    /// V4-38d D1: nguồn lớn của toán hạng: chỗ (Copy/Move) `w > 1 024` HOẶC giá trị của một `■` `w > 1 024` ⇒ `(con trỏ nguồn, kiểu LLVM)`; còn lại `None` (không phát lệnh nào).
+    fn big_source(
+        &mut self,
+        fx: &mut Fx<'ctx, '_>,
+        op: &Operand,
+    ) -> R<Option<(PointerValue<'ctx>, BasicTypeEnum<'ctx>)>> {
+        match op {
+            Operand::Copy(_) | Operand::Move(_) => self.big_operand(fx, op),
+            Operand::Const(Const::Item { node, ty }) => {
+                let ty = Self::sub(fx, ty);
+                if self.body_of(*node)?.kind != BodyKind::Static {
+                    return Ok(None);
+                }
+                let Some(lt) = self.big_lt_of(&ty)? else {
+                    return Ok(None);
+                };
+                if self.has_interior_mut(&ty) {
+                    return unsupported(
+                        "sao chép giá trị của static có mutability bên trong (Atomic/Mutex/Cell)",
+                    );
+                }
+                let g = self.static_global(*node)?;
+                self.note_static_ref(*node);
+                Ok(Some((g.as_pointer_value(), lt)))
+            }
+            Operand::Const(_) => Ok(None),
+        }
+    }
+
     /// V4-38c: `dest ← Use(o)` với kiểu `w > 1 024`: `o` là chỗ (Copy/Move) HOẶC giá trị của một `■` (khởi tạo static từ static khác) ⇒ `memmove` và trả `true`;
     /// kiểu nhỏ / toán hạng khác ⇒ `false` (đường cũ, không phát lệnh). `□` lớn KHÔNG vào đây (mỗi lần dùng là một lần trả giá trị: V4-38d).
     fn big_use(&mut self, fx: &mut Fx<'ctx, '_>, dest: &Place, o: &Operand) -> R<bool> {
@@ -1978,7 +2007,20 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         n: u64,
     ) -> R<()> {
         let at = self.lower_ty(dty)?;
-        let (v, _) = self.operand(fx, op)?;
+        // V4-38d D1 (ADR §26.4): phần tử `w > 1 024` KHÔNG chứa `Secret` ⇒ `memmove` MỘT lần vào `alloca` TẠM trước vòng (đích có thể chứa nguồn: `a ← [a[1]; 2]`), rồi trong
+        // vòng `memmove(slot_i ← tạm)`; không có giá trị SSA lớn. Kiểu chứa `Secret` (vế xoá B6) và kiểu nhỏ giữ đường cũ (kiểu lớn chứa Secret ⇒ bộ quét exit 3).
+        let big_src = match dty {
+            Ty::Array(et, _) if !self.t.db.contains_secret(et) => self.big_source(fx, op)?,
+            _ => None,
+        };
+        let (v, tmp) = match big_src {
+            Some((sp, lt)) => {
+                let tmp = self.entry_alloca(fx, lt, "rep.tmp")?;
+                self.memmove(tmp, sp, lt)?;
+                (None, Some((tmp, lt)))
+            }
+            None => (Some(self.operand(fx, op)?.0), None),
+        };
         let i64t = self.i64t();
         let counter = self.entry_alloca(fx, i64t.into(), "rep.i")?;
         llvm(self.builder.build_store(counter, i64t.const_zero()))?;
@@ -1997,7 +2039,13 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         llvm(self.builder.build_conditional_branch(lt, body, end))?;
         self.builder.position_at_end(body);
         let slot = self.gep(at, dp, &[i64t.const_zero(), i])?;
-        llvm(self.builder.build_store(slot, v))?;
+        match (v, tmp) {
+            (Some(v), _) => {
+                llvm(self.builder.build_store(slot, v))?;
+            }
+            (None, Some((tmp, lt))) => self.memmove(slot, tmp, lt)?,
+            (None, None) => return internal("repeat: không có giá trị phần tử"),
+        }
         let next = llvm(
             self.builder
                 .build_int_add(i, i64t.const_int(1, false), "next"),
