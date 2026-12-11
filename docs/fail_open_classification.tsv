@@ -10,40 +10,41 @@ crates/gt-borrowck/src/regions.rs	304	is_some_and	AN TOÀN		ADT không có `lang
 crates/gt-borrowck/src/regions.rs	339	_ =>	AN TOÀN		ty_invariant: kiểu không chứa region (int/bool/char/str/never/param) ⇒ false vì không có vị trí region (region_slots cũng cho 0); Adt xét qua đối số kiểu.	_ => false,
 crates/gt-borrowck/src/regions.rs	397	_ =>	AN TOÀN		relate: kiểu không có vị trí region (region_slots `_ => 0`) nên không có gì để ràng buộc; nhất quán với region_slots.	_ => {}
 crates/gt-borrowck/src/regions.rs	461	let _ =	AN TOÀN		`let _ = pty;` chỉ tránh cảnh báo biến không dùng.	let _ = pty;
-crates/gt-codegen-llvm/src/lower.rs	161	_ =>	AN TOÀN		find_main: không có hoặc nhiều hơn một `main` đều trả internal (ICE), không chọn bừa.	_ => internal("có nhiều hàm `main`"),
-crates/gt-codegen-llvm/src/lower.rs	497	is_some_and	AN TOÀN		Chỉ trong inject_post (chèn lỗi test GRITC_FAULT làm IR XẤU hơn); không thấy lời gọi thì trả internal, không im lặng.	.is_some_and(|c| c.get_name().to_bytes() == b"gritrt_abort")
-crates/gt-codegen-llvm/src/lower.rs	543	let _ =	AN TOÀN		Chèn lỗi test: bỏ qua kết quả đặt cờ fast-math chỉ làm lỗi chèn mất tác dụng (test sẽ đỏ), không làm IR thật bớt an toàn; Guard-post vẫn chạy sau.	let _ = i.set_fast_math_flags(
-crates/gt-codegen-llvm/src/lower.rs	590	_ =>	AN TOÀN		`_` của inject_post chỉ gồm các Inject không-post (đã lọc bằng is_post trước khi gọi); chỉ liên quan harness fault-injection.	_ => {}
-crates/gt-codegen-llvm/src/lower.rs	1169	unwrap_or	AN TOÀN		get_nth_param trả None ⇒ internal "thiếu tham số hàm"; u32::MAX chỉ khi >4 tỷ tham số.	let Some(arg) = f.get_nth_param(u32::try_from(i).unwrap_or(u32::MAX)) else {
-crates/gt-codegen-llvm/src/lower.rs	1261	_ =>	SỬA	FB-C22	prescan coi local `AtomicOrdering` là hằng nếu chỉ có MỘT câu lệnh gán trực tiếp, nhưng KHÔNG tính ghi gián tiếp qua `&!o` (gán `*p` đếm cho local `p`, không phải `o`) ⇒ ordering bị cố định sai (cùng giới hạn ở gt-conc::variant_of nên E0503 cũng không bắt): `μo ≔ Relaxed; set(&!o)` (đặt SeqCst) rồi `a.load(o)` biên dịch thành monotonic.	_ => {}
-crates/gt-codegen-llvm/src/lower.rs	1405	_ =>	AN TOÀN		`_` = struct/tuple (enum luôn đi qua Downcast do MIR builder phát, pv.variant=Some); kiểu sai ⇒ internal "Field trên kiểu không phải struct" hoặc LLVM từ chối chỉ số.	_ => {
-crates/gt-codegen-llvm/src/lower.rs	1583	_ =>	AN TOÀN		Const::Item không phải const/static ⇒ internal (ICE), fail-closed.	_ => return internal("Const::Item không phải const/static"),
-crates/gt-codegen-llvm/src/lower.rs	1607	is_some_and	AN TOÀN		has_interior_mut: ADT không có trong db ⇒ true (đóng); lang Cell/Mutex/Atomic ⇒ true; chỉ dùng để TỪ CHỐI sao chép static (unsupported).	if adt.lang.is_some_and(Lang::interior_mutable) {
-crates/gt-codegen-llvm/src/lower.rs	1622	_ =>	GHI NHẬN		`_ => false` đúng cho Int/Ref/RawPtr/Fn/Str (sao chép tham chiếu không sao chép ô); Param/Infer/Err ⇒ true (đóng). Giới hạn: ở dòng 1381 `variant_fields(..).is_ok_and(..)` coi lỗi là 'không có ô' (mở) nhưng static không generic nên Err chỉ khi db hỏng; thử static có Atomic bên trong struct: bị từ chối đúng (exit 3 unsupported).	_ => false,
-crates/gt-codegen-llvm/src/lower.rs	1654	_ =>	AN TOÀN		`_` = mọi Rvalue khác đi tiếp đường rvalue() chung; không bỏ qua câu lệnh nào.	_ => {}
-crates/gt-codegen-llvm/src/lower.rs	1716	unwrap_or	AN TOÀN		u32::MAX chỉ khi >4 tỷ trường; build_struct_gep chỉ số sai bị LLVM/inkwell từ chối (llvm()?).	u32::try_from(i).unwrap_or(u32::MAX),
-crates/gt-codegen-llvm/src/lower.rs	1719	_ =>	AN TOÀN		Aggregate trên kiểu không khớp ⇒ internal (ICE).	_ => return internal("Aggregate trên kiểu không khớp"),
-crates/gt-codegen-llvm/src/lower.rs	1734	is_none_or	AN TOÀN		V4-38c `is_big_lt`: trọng số tràn `u64` (None) ⇒ `is_none_or` = true ⇒ coi là LỚN ⇒ đường `memmove`; bộ quét `ssa_agg` trước/sau tối ưu vẫn chạy nên không nhận thừa (tràn = u64::MAX bị từ chối), kiểu > 2^31−1 ô bị `check_object` chặn trước; chiều sai chỉ là chọn thừa `memmove`, không bỏ kiểm tra nào (đột biến 'tràn ⇒ nhỏ' ở docs/MUT_V4_38C.jsonl chỉ đổi memmove→exit 3); tiền lệ `interp.rs` `is_none_or` V4-38	.is_none_or(|w| w > gt_layout::MAX_SSA_AGGREGATE_WEIGHT)
-crates/gt-codegen-llvm/src/lower.rs	1923	_ =>	AN TOÀN		Phép một ngôi lạ ⇒ unsupported (build thất bại, exit 3), không sinh mã.	_ => unsupported(format!("phép một ngôi {op:?} trên {ty:?}")),
-crates/gt-codegen-llvm/src/lower.rs	1978	_ =>	AN TOÀN		Chỉ tới được với BinOp::Ne (nhánh ngoài chỉ nhận Lt..Ne) ⇒ UNE là đúng cho `!=` của IEEE; không phải mặc định bừa.	_ => inkwell::FloatPredicate::UNE,
-crates/gt-codegen-llvm/src/lower.rs	2319	_ =>	AN TOÀN		None ⇒ cast/cast_fits trả unsupported (không sinh mã); chỉ là bảng bit/dấu.	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	2577	unwrap_or	AN TOÀN		rsplit().next() luôn Some; "" chỉ là dự phòng, không khớp quy tắc nào ngoài lỗi unsupported.	let m = key.rsplit("::").next().unwrap_or("");
-crates/gt-codegen-llvm/src/lower.rs	2600	_ =>	AN TOÀN		Tên phương thức Text lạ ⇒ None ⇒ call() trả unsupported "hàm không có thân MIR".	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	2612	_ =>	AN TOÀN		Tên phương thức f64 lạ ⇒ None ⇒ unsupported.	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	2633	_ =>	AN TOÀN		Tên phương thức Vec lạ ⇒ None ⇒ unsupported.	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	2640	_ =>	AN TOÀN		Không phải phép bit ⇒ None, rơi tiếp các quy tắc sau rồi unsupported.	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	2648	_ =>	AN TOÀN		Toán hạng ordering không phải local trần/hằng ⇒ unsupported "E0503 đòi tường minh"; (lỗ thật nằm ở prescan dòng 1029, không ở đây).	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	2663	_ =>	AN TOÀN		phương thức Owned lạ không phải intrinsic ⇒ prelude không có thân ⇒ unsupported/ICE	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	2741	_ =>	GHI NHẬN		Cuối intr_of ⇒ None ⇒ unsupported (đóng). Giới hạn: định tuyến intrinsic bằng key.contains("Atomic"/"Cell"/"File"/"Arena") là khớp chuỗi con, chỉ áp cho hàm KHÔNG có thân MIR (prelude) nên người dùng không chen vào được; nên đổi sang so khoá đầy đủ.	_ => return None,
-crates/gt-codegen-llvm/src/lower.rs	2757	_ =>	AN TOÀN		phương thức Secret lạ không phải intrinsic ⇒ prelude không có thân ⇒ unsupported/ICE	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	2790	unwrap_or_default	AN TOÀN		Thiếu key ⇒ "" ⇒ intr_of("") = None ⇒ unsupported (không khớp quy tắc nào).	let key = self.keys.get(node).cloned().unwrap_or_default();
-crates/gt-codegen-llvm/src/lower.rs	2999	_ =>	AN TOÀN		Đối số ordering không phải local trần ⇒ None ⇒ `let Some(v) = v else` trả unsupported (không sinh mã)	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	3012	_ =>	AN TOÀN		Biến thể AtomicOrdering ngoài 0..4 ⇒ internal (ICE).	_ => return internal("biến thể AtomicOrdering lạ"),
-crates/gt-codegen-llvm/src/lower.rs	3584	_ =>	AN TOÀN		Chỉ tới được với AtomicFetchSub (arm ngoài chỉ nhận Swap/FetchAdd/FetchSub) ⇒ Sub đúng.	_ => AtomicRMWBinOp::Sub,
-crates/gt-codegen-llvm/src/lower.rs	3759	_ =>	AN TOÀN		Chỉ tới được với Rotr/Rotl (arm ngoài chỉ nhận Shl/Shr/Rotr/Rotl; nhánh trong chọn fshr/fshl theo op); đã có guard n<32 trước đó.	_ => {
-crates/gt-codegen-llvm/src/lower.rs	3835	_ =>	AN TOÀN		Caller (dòng 2716) chỉ gọi với AtomicNew/MutexNew/CellNew; None ⇒ internal "không thấy lang item".	_ => Lang::Cell,
-crates/gt-codegen-llvm/src/lower.rs	4359	_ =>	AN TOÀN		option_op (Kiểm kê GĐ1): đối số không đúng dạng ⇒ internal (ICE, không sinh nhị phân)	_ => return internal("Option::is_some/unwrap: đối số không đúng dạng"),
-crates/gt-codegen-llvm/src/lower.rs	4520	unwrap_or	AN TOÀN		get_abi_size của kiểu nguyên tử luôn vừa u32; u64→u32 lỗi chỉ khi kiểu >4GiB.	llvm(inst.set_alignment(u32::try_from(sz).unwrap_or(8)))?;
+crates/gt-codegen-llvm/src/lower.rs	196	_ =>	AN TOÀN		find_main: không có hoặc nhiều hơn một `main` đều trả internal (ICE), không chọn bừa.	_ => internal("có nhiều hàm `main`"),
+crates/gt-codegen-llvm/src/lower.rs	613	is_some_and	AN TOÀN		Chỉ trong inject_post (chèn lỗi test GRITC_FAULT làm IR XẤU hơn); không thấy lời gọi thì trả internal, không im lặng.	.is_some_and(|c| c.get_name().to_bytes() == b"gritrt_abort")
+crates/gt-codegen-llvm/src/lower.rs	659	let _ =	AN TOÀN		Chèn lỗi test: bỏ qua kết quả đặt cờ fast-math chỉ làm lỗi chèn mất tác dụng (test sẽ đỏ), không làm IR thật bớt an toàn; Guard-post vẫn chạy sau.	let _ = i.set_fast_math_flags(
+crates/gt-codegen-llvm/src/lower.rs	706	_ =>	AN TOÀN		`_` của inject_post chỉ gồm các Inject không-post (đã lọc bằng is_post trước khi gọi); chỉ liên quan harness fault-injection.	_ => {}
+crates/gt-codegen-llvm/src/lower.rs	1361	unwrap_or	AN TOÀN		get_nth_param trả None ⇒ internal "thiếu tham số hàm"; u32::MAX chỉ khi >4 tỷ tham số (V4-38d: lệch ret_ind).	f.get_nth_param(u32::try_from(i + usize::from(ret_ind)).unwrap_or(u32::MAX))
+crates/gt-codegen-llvm/src/lower.rs	1459	_ =>	SỬA	FB-C22	prescan coi local `AtomicOrdering` là hằng nếu chỉ có MỘT câu lệnh gán trực tiếp, nhưng KHÔNG tính ghi gián tiếp qua `&!o` (gán `*p` đếm cho local `p`, không phải `o`) ⇒ ordering bị cố định sai (cùng giới hạn ở gt-conc::variant_of nên E0503 cũng không bắt): `μo ≔ Relaxed; set(&!o)` (đặt SeqCst) rồi `a.load(o)` biên dịch thành monotonic.	_ => {}
+crates/gt-codegen-llvm/src/lower.rs	1608	_ =>	AN TOÀN		`_` = struct/tuple (enum luôn đi qua Downcast do MIR builder phát, pv.variant=Some); kiểu sai ⇒ internal "Field trên kiểu không phải struct" hoặc LLVM từ chối chỉ số.	_ => {
+crates/gt-codegen-llvm/src/lower.rs	1861	_ =>	AN TOÀN		Const::Item không phải const/static ⇒ internal (ICE), fail-closed.	_ => return internal("Const::Item không phải const/static"),
+crates/gt-codegen-llvm/src/lower.rs	1885	is_some_and	AN TOÀN		has_interior_mut: ADT không có trong db ⇒ true (đóng); lang Cell/Mutex/Atomic ⇒ true; chỉ dùng để TỪ CHỐI sao chép static (unsupported).	if adt.lang.is_some_and(Lang::interior_mutable) {
+crates/gt-codegen-llvm/src/lower.rs	1900	_ =>	GHI NHẬN		`_ => false` đúng cho Int/Ref/RawPtr/Fn/Str (sao chép tham chiếu không sao chép ô); Param/Infer/Err ⇒ true (đóng). Giới hạn: ở dòng 1381 `variant_fields(..).is_ok_and(..)` coi lỗi là 'không có ô' (mở) nhưng static không generic nên Err chỉ khi db hỏng; thử static có Atomic bên trong struct: bị từ chối đúng (exit 3 unsupported).	_ => false,
+crates/gt-codegen-llvm/src/lower.rs	1932	_ =>	AN TOÀN		`_` = mọi Rvalue khác đi tiếp đường rvalue() chung; không bỏ qua câu lệnh nào.	_ => {}
+crates/gt-codegen-llvm/src/lower.rs	1998	unwrap_or	AN TOÀN		u32::MAX chỉ khi >4 tỷ trường; build_struct_gep chỉ số sai bị LLVM/inkwell từ chối (llvm()?).	u32::try_from(i).unwrap_or(u32::MAX),
+crates/gt-codegen-llvm/src/lower.rs	2001	_ =>	AN TOÀN		Aggregate trên kiểu không khớp ⇒ internal (ICE).	_ => return internal("Aggregate trên kiểu không khớp"),
+crates/gt-codegen-llvm/src/lower.rs	2016	is_none_or	AN TOÀN		V4-38c `is_big_lt`: trọng số tràn `u64` (None) ⇒ `is_none_or` = true ⇒ coi là LỚN ⇒ đường `memmove`; bộ quét `ssa_agg` trước/sau tối ưu vẫn chạy nên không nhận thừa (tràn = u64::MAX bị từ chối), kiểu > 2^31−1 ô bị `check_object` chặn trước; chiều sai chỉ là chọn thừa `memmove`, không bỏ kiểm tra nào (đột biến 'tràn ⇒ nhỏ' ở docs/MUT_V4_38C.jsonl chỉ đổi memmove→exit 3); tiền lệ `interp.rs` `is_none_or` V4-38	.is_none_or(|w| w > gt_layout::MAX_SSA_AGGREGATE_WEIGHT)
+crates/gt-codegen-llvm/src/lower.rs	2180	_ =>	AN TOÀN		None ⇒ cast/cast_fits trả unsupported (không sinh mã); chỉ là bảng bit/dấu.	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	2275	_ =>	AN TOÀN		Phép một ngôi lạ ⇒ unsupported (build thất bại, exit 3), không sinh mã.	_ => unsupported(format!("phép một ngôi {op:?} trên {ty:?}")),
+crates/gt-codegen-llvm/src/lower.rs	2330	_ =>	AN TOÀN		Chỉ tới được với BinOp::Ne (nhánh ngoài chỉ nhận Lt..Ne) ⇒ UNE là đúng cho `!=` của IEEE; không phải mặc định bừa.	_ => inkwell::FloatPredicate::UNE,
+crates/gt-codegen-llvm/src/lower.rs	2671	_ =>	AN TOÀN		Tên phương thức Text lạ ⇒ None ⇒ call() trả unsupported "hàm không có thân MIR".	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	2940	unwrap_or	AN TOÀN		rsplit().next() luôn Some; "" chỉ là dự phòng, không khớp quy tắc nào ngoài lỗi unsupported.	let m = key.rsplit("::").next().unwrap_or("");
+crates/gt-codegen-llvm/src/lower.rs	2963	_ =>	AN TOÀN		Tên phương thức f64 lạ ⇒ None ⇒ unsupported.	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	2975	_ =>	AN TOÀN		Tên phương thức Vec lạ ⇒ None ⇒ unsupported.	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	2996	_ =>	AN TOÀN		Không phải phép bit ⇒ None, rơi tiếp các quy tắc sau rồi unsupported.	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	3003	_ =>	AN TOÀN		Toán hạng ordering không phải local trần/hằng ⇒ unsupported "E0503 đòi tường minh"; (lỗ thật nằm ở prescan dòng 1029, không ở đây).	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	3011	_ =>	AN TOÀN		phương thức Owned lạ không phải intrinsic ⇒ prelude không có thân ⇒ unsupported/ICE	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	3026	_ =>	AN TOÀN		phương thức Secret lạ không phải intrinsic ⇒ prelude không có thân ⇒ unsupported/ICE	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	3104	_ =>	GHI NHẬN		Cuối intr_of ⇒ None ⇒ unsupported (đóng). Giới hạn: định tuyến intrinsic bằng key.contains("Atomic"/"Cell"/"File"/"Arena") là khớp chuỗi con, chỉ áp cho hàm KHÔNG có thân MIR (prelude) nên người dùng không chen vào được; nên đổi sang so khoá đầy đủ.	_ => return None,
+crates/gt-codegen-llvm/src/lower.rs	3148	_ =>	AN TOÀN		Đối số ordering không phải local trần ⇒ None ⇒ `let Some(v) = v else` trả unsupported (không sinh mã)	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	3208	unwrap_or_default	AN TOÀN		Thiếu key ⇒ "" ⇒ intr_of("") = None ⇒ unsupported (không khớp quy tắc nào).	let key = self.keys.get(node).cloned().unwrap_or_default();
+crates/gt-codegen-llvm/src/lower.rs	3419	_ =>	AN TOÀN		ordering_arg: toán hạng không phải local hằng ⇒ None ⇒ unsupported "thứ tự bộ nhớ không phải hằng" ngay sau đó (dòng chỉ dịch số do V4-38d).	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	3432	_ =>	AN TOÀN		Biến thể AtomicOrdering ngoài 0..4 ⇒ internal (ICE).	_ => return internal("biến thể AtomicOrdering lạ"),
+crates/gt-codegen-llvm/src/lower.rs	4004	_ =>	AN TOÀN		Chỉ tới được với AtomicFetchSub (arm ngoài chỉ nhận Swap/FetchAdd/FetchSub) ⇒ Sub đúng.	_ => AtomicRMWBinOp::Sub,
+crates/gt-codegen-llvm/src/lower.rs	4192	_ =>	AN TOÀN		Chỉ tới được với Rotr/Rotl (arm ngoài chỉ nhận Shl/Shr/Rotr/Rotl; nhánh trong chọn fshr/fshl theo op); đã có guard n<32 trước đó.	_ => {
+crates/gt-codegen-llvm/src/lower.rs	4268	_ =>	AN TOÀN		Caller (dòng 2716) chỉ gọi với AtomicNew/MutexNew/CellNew; None ⇒ internal "không thấy lang item".	_ => Lang::Cell,
+crates/gt-codegen-llvm/src/lower.rs	4792	_ =>	AN TOÀN		option_op (Kiểm kê GĐ1): đối số không đúng dạng ⇒ internal (ICE, không sinh nhị phân)	_ => return internal("Option::is_some/unwrap: đối số không đúng dạng"),
+crates/gt-codegen-llvm/src/lower.rs	4953	unwrap_or	AN TOÀN		get_abi_size của kiểu nguyên tử luôn vừa u32; u64→u32 lỗi chỉ khi kiểu >4GiB.	llvm(inst.set_alignment(u32::try_from(sz).unwrap_or(8)))?;
 crates/gt-codegen-llvm/src/ssa_agg.rs	34	_ =>	AN TOÀN		V4-38 `weight`: nhánh còn lại là số nguyên/thực/con trỏ = 1 ô (vô hướng); aggregate, vectơ, vectơ co giãn có nhánh riêng ở trên	_ => Some(1),
 crates/gt-codegen-llvm/src/ssa_agg.rs	46	unwrap_or	AN TOÀN		V4-38: tràn `u64` khi tính trọng số (None) ⇒ `u64::MAX` > trần ⇒ TỪ CHỐI (fail-closed)	let w = weight(t, &mut memo).unwrap_or(u64::MAX);
 crates/gt-conc/src/lib.rs	74	_ =>	AN TOÀN		không truy ngược được biến thể ordering ⇒ None ⇒ E0503 (từ chối)	_ => None,
@@ -84,18 +85,18 @@ crates/gt-driver/src/native.rs	100	unwrap_or_default	AN TOÀN		Chỉ Windows: PA
 crates/gt-driver/src/native.rs	128	unwrap_or	AN TOÀN		Chỉ định dạng dòng phiên bản trình liên kết cho `gritc doctor`; không ảnh hưởng phán quyết.	.unwrap_or("")
 crates/gt-driver/src/native.rs	138	let _ =	AN TOÀN		Windows: `let _ = &mut c` chỉ tắt cảnh báo biến chưa dùng.	let _ = &mut c;
 crates/gt-driver/src/native.rs	188	ok()?	AN TOÀN		GRITC_FAULT chỉ để chèn lỗi test; không đặt ⇒ không chèn (hành vi bình thường); chèn chỉ làm IR xấu hơn.	let v = std::env::var("GRITC_FAULT").ok()?;
-crates/gt-driver/src/native.rs	198	_ =>	AN TOÀN		Giá trị post: lạ ⇒ không chèn lỗi nào; harness test, không ảnh hưởng an toàn của build thường.	_ => None,
-crates/gt-driver/src/native.rs	208	_ =>	AN TOÀN		Giá trị ir: lạ ⇒ không chèn lỗi; như trên.	_ => None,
-crates/gt-driver/src/native.rs	281	let _ =	AN TOÀN		GRITC_DUMP_IR chỉ ghi IR chẩn đoán; lỗi ghi bị bỏ qua, không đổi kết quả.	let _ = std::fs::write(p, &compiled.ir);
-crates/gt-driver/src/native.rs	335	let _ =	AN TOÀN		Dọn tệp .obj tạm sau liên kết; lỗi xoá không đổi kết quả build.	let _ = std::fs::remove_file(&obj);
-crates/gt-driver/src/native.rs	339	let _ =	AN TOÀN		Liên kết thất bại ⇒ xoá exe rồi trả NativeError::Link; lỗi xoá không biến thất bại thành thành công.	let _ = std::fs::remove_file(out);
-crates/gt-driver/src/native.rs	366	let _ =	GHI NHẬN		Xoá .result cũ trước khi chạy; nếu xoá thất bại (quyền) mà chương trình chết trước khi ghi thì `value` có thể là của lần chạy trước. Chỉ ảnh hưởng giá trị báo cáo của run_exe (công cụ test/run), không phán quyết an toàn.	let _ = std::fs::remove_file(&result_file);
-crates/gt-driver/src/native.rs	386	is_some_and	AN TOÀN		limit=None ⇒ không giới hạn thời gian (đúng nghĩa); chỉ cho chạy exe, không phải phán quyết.	if limit.is_some_and(|l| start.elapsed() > l) {
-crates/gt-driver/src/native.rs	387	let _ =	AN TOÀN		Bỏ qua kết quả kill khi quá hạn; vẫn trả TimedOut ⇒ RunEnd::Limit (không báo thành công).	let _ = child.kill();
-crates/gt-driver/src/native.rs	388	let _ =	AN TOÀN		Bỏ qua kết quả wait sau kill; vẫn trả TimedOut.	let _ = child.wait();
-crates/gt-driver/src/native.rs	395	unwrap_or_default	AN TOÀN		stderr đọc không được ⇒ rỗng; mã thoát 70 vẫn thành Aborted (lý do "unknown"), không thành Normal.	let err = std::fs::read_to_string(&err_file).unwrap_or_default();
-crates/gt-driver/src/native.rs	396	unwrap_or_default	AN TOÀN		stdout đọc không được ⇒ rỗng; chỉ ảnh hưởng nội dung in lại, không ảnh hưởng RunEnd.	let out = std::fs::read_to_string(&out_file).unwrap_or_default();
-crates/gt-driver/src/native.rs	398	let _ =	AN TOÀN		Dọn tệp phụ; không ảnh hưởng kết quả.	let _ = std::fs::remove_file(f);
+crates/gt-driver/src/native.rs	202	_ =>	AN TOÀN		Giá trị post: lạ ⇒ không chèn lỗi nào; harness test, không ảnh hưởng an toàn của build thường.	_ => None,
+crates/gt-driver/src/native.rs	220	_ =>	AN TOÀN		Giá trị ir: lạ ⇒ không chèn lỗi; như trên.	_ => None,
+crates/gt-driver/src/native.rs	293	let _ =	AN TOÀN		GRITC_DUMP_IR chỉ ghi IR chẩn đoán; lỗi ghi bị bỏ qua, không đổi kết quả.	let _ = std::fs::write(p, &compiled.ir);
+crates/gt-driver/src/native.rs	347	let _ =	AN TOÀN		Dọn tệp .obj tạm sau liên kết; lỗi xoá không đổi kết quả build.	let _ = std::fs::remove_file(&obj);
+crates/gt-driver/src/native.rs	351	let _ =	AN TOÀN		Liên kết thất bại ⇒ xoá exe rồi trả NativeError::Link; lỗi xoá không biến thất bại thành thành công.	let _ = std::fs::remove_file(out);
+crates/gt-driver/src/native.rs	378	let _ =	GHI NHẬN		Xoá .result cũ trước khi chạy; nếu xoá thất bại (quyền) mà chương trình chết trước khi ghi thì `value` có thể là của lần chạy trước. Chỉ ảnh hưởng giá trị báo cáo của run_exe (công cụ test/run), không phán quyết an toàn.	let _ = std::fs::remove_file(&result_file);
+crates/gt-driver/src/native.rs	398	is_some_and	AN TOÀN		limit=None ⇒ không giới hạn thời gian (đúng nghĩa); chỉ cho chạy exe, không phải phán quyết.	if limit.is_some_and(|l| start.elapsed() > l) {
+crates/gt-driver/src/native.rs	399	let _ =	AN TOÀN		Bỏ qua kết quả kill khi quá hạn; vẫn trả TimedOut ⇒ RunEnd::Limit (không báo thành công).	let _ = child.kill();
+crates/gt-driver/src/native.rs	400	let _ =	AN TOÀN		Bỏ qua kết quả wait sau kill; vẫn trả TimedOut.	let _ = child.wait();
+crates/gt-driver/src/native.rs	407	unwrap_or_default	AN TOÀN		stderr đọc không được ⇒ rỗng; mã thoát 70 vẫn thành Aborted (lý do "unknown"), không thành Normal.	let err = std::fs::read_to_string(&err_file).unwrap_or_default();
+crates/gt-driver/src/native.rs	408	unwrap_or_default	AN TOÀN		stdout đọc không được ⇒ rỗng; chỉ ảnh hưởng nội dung in lại, không ảnh hưởng RunEnd.	let out = std::fs::read_to_string(&out_file).unwrap_or_default();
+crates/gt-driver/src/native.rs	410	let _ =	AN TOÀN		Dọn tệp phụ; không ảnh hưởng kết quả.	let _ = std::fs::remove_file(f);
 crates/gt-driver/src/pipeline.rs	238	_ =>	AN TOÀN		alias chỉ gọi SAU khi pass cha đã chạy xong (Done) và chỉ ghi Done khi không có Fault chèn; để kiểm cổng.	_ => self.record(name, PassStatus::Done),
 crates/gt-driver/src/render.rs	129	let _ =	AN TOÀN		write! vào String không thể lỗi; chỉ định dạng đầu ra.	let _ = write!(
 crates/gt-driver/src/render.rs	181	let _ =	AN TOÀN		write! vào String không thể lỗi; chỉ định dạng đầu ra.	let _ = write!(
@@ -124,22 +125,22 @@ crates/gt-glirllvm/src/lib.rs	1365	_ =>	AN TOÀN		gt-glirllvm là backend THỬ 
 crates/gt-glirllvm/src/lib.rs	1367	_ =>	AN TOÀN		gt-glirllvm là backend THỬ trong test (ngoài sản phẩm, ADR-P2-02 Q5–Q7): phép gấp hằng TỐI THIỂU của check_abort_cover; không gấp được ⇒ None ⇒ coi nhánh là TỚI ĐƯỢC (giới hạn đã biết, FB-P2-06: chốt chết do gấp ngoài tập tối thiểu không bị loại) — hai phía dùng cùng phép gấp.	_ => None,
 crates/gt-glirllvm/src/lib.rs	1369	_ =>	AN TOÀN		gt-glirllvm là backend THỬ trong test (ngoài sản phẩm, ADR-P2-02 Q5–Q7): phép gấp hằng TỐI THIỂU của check_abort_cover; không gấp được ⇒ None ⇒ coi nhánh là TỚI ĐƯỢC (giới hạn đã biết, FB-P2-06: chốt chết do gấp ngoài tập tối thiểu không bị loại) — hai phía dùng cùng phép gấp.	_ => None,
 crates/gt-glirllvm/src/lib.rs	1393	_ =>	AN TOÀN		gt-glirllvm là backend THỬ trong test (ngoài sản phẩm, ADR-P2-02 Q5–Q7): phép gấp hằng TỐI THIỂU của check_abort_cover; không gấp được ⇒ None ⇒ coi nhánh là TỚI ĐƯỢC (giới hạn đã biết, FB-P2-06: chốt chết do gấp ngoài tập tối thiểu không bị loại) — hai phía dùng cùng phép gấp.	_ => None,
-crates/gt-guard/src/lib.rs	53	is_some_and	AN TOÀN		tên không khớp ba dạng hỗ trợ ⇒ không phải hàm hỗ trợ ⇒ phải thuộc bảng instance, nếu không bị từ chối	.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-crates/gt-guard/src/lib.rs	62	ok()?	SỬA	FB-C27	callee_name trả None cho lời gọi gián tiếp; luật địa chỉ G1 chỉ cấm lấy địa chỉ hàm gritrt_*, nên khai báo ngoài khác (vd declare @system) có địa chỉ được lưu rồi call gián tiếp thì không bị luật 3b (đích mọi lời gọi) hay luật lớp nghĩa vụ kiểm; cần codegen lỗi mới phát ra, không tái hiện được từ nguồn Grit (nên mở rộng luật địa chỉ cho mọi hàm chỉ khai báo không phải llvm.*)	let call = CallSiteValue::try_from(*inst).ok()?;
-crates/gt-guard/src/lib.rs	73	_ =>	AN TOÀN		loại giá trị lạ ⇒ None ⇒ user_inst None ⇒ direct=false ⇒ báo vi phạm (đóng)	_ => None,
-crates/gt-guard/src/lib.rs	93	_ =>	GHI NHẬN		is_atomic chỉ gồm load/store atomic, atomicrmw, cmpxchg; lệnh fence không thuộc lớp E0503; fence không sinh UB/race dữ liệu và codegen không phát	_ => false,
-crates/gt-guard/src/lib.rs	177	is_some_and	AN TOÀN	FB-C30	Chỉ khớp hậu tố độ rộng nguyên nằm trong allowlist; hậu tố lạ làm predicate false và Guard từ chối intrinsic, không thể nới chấp nhận.	.is_some_and(|width| WIDTHS.contains(&width))
-crates/gt-guard/src/lib.rs	192	_ =>	AN TOÀN		toán hạng không phải hằng ⇒ khoá '?' riêng; hằng bị tối ưu thành không hằng làm số lần loại gốc giảm ⇒ R1 báo	_ => None,
-crates/gt-guard/src/lib.rs	229	_ =>	AN TOÀN		người dùng không phải lệnh call ⇒ direct=false ⇒ vi phạm (đóng)	_ => false,
-crates/gt-guard/src/lib.rs	267	unwrap_or_default	AN TOÀN		thiếu metadata !gt.instances ⇒ tập rỗng ⇒ lệch tập hàm đã định nghĩa ⇒ vi phạm	.flat_map(|md| md.get_node_values().unwrap_or_default())
-crates/gt-guard/src/lib.rs	270	unwrap_or	AN TOÀN		split().next() không bao giờ None; chuỗi rỗng ⇒ lệch tập ⇒ vi phạm	t.split('=').next().unwrap_or("").to_string()
-crates/gt-guard/src/lib.rs	555	_ =>	AN TOÀN		Guard-post: toán hạng không phải hằng nguyên ⇒ None ⇒ KHÔNG coi là hằng ⇒ chốt bị coi là không chứng minh được (từ chối, fail-closed) (V3-22).	_ => None,
-crates/gt-guard/src/lib.rs	598	unwrap_or	AN TOÀN		thiếu mục sau tối ưu ⇒ 0 < n ⇒ vi phạm (đóng)	let now = post.get(&(f.clone(), k.clone())).copied().unwrap_or(0);
-crates/gt-guard/src/lib.rs	610	is_some_and	GHI NHẬN		cấm FMA theo tiền tố tên llvm.fmuladd/llvm.fma nên sót biến thể như llvm.experimental.constrained.fma hay llvm.vp.fma, và 3b cho phép mọi llvm.*; chỉ ảnh hưởng bit số thực, codegen không phát	if callee_name(&inst).is_some_and(|c| fused_intrinsic(&c)) {
-crates/gt-guard/src/lib.rs	646	unwrap_or_default	AN TOÀN		thiếu !gt.attest ⇒ got rỗng ⇒ vi phạm 'thiếu metadata'	.flat_map(|md| md.get_node_values().unwrap_or_default())
-crates/gt-guard/src/lib.rs	698	is_some_and	AN TOÀN		không thấy hàm hoặc không có thân ⇒ defined=false ⇒ từ chối trừ llvm.*	.is_some_and(|c| c.count_basic_blocks() > 0);
-crates/gt-guard/src/lib.rs	737	is_some_and	AN TOÀN		unreachable không có lệnh liền trước ⇒ ok=false ⇒ vi phạm	&& prev.as_ref().is_some_and(|p| {
-crates/gt-guard/src/lib.rs	739	is_some_and	AN TOÀN		không có gritrt_abort hoặc thiếu noreturn ⇒ ok=false ⇒ vi phạm	&& m.get_function("gritrt_abort").is_some_and(|a| {
+crates/gt-guard/src/lib.rs	54	is_some_and	AN TOÀN		tên không khớp ba dạng hỗ trợ ⇒ không phải hàm hỗ trợ ⇒ phải thuộc bảng instance, nếu không bị từ chối	.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+crates/gt-guard/src/lib.rs	63	ok()?	SỬA	FB-C27	callee_name trả None cho lời gọi gián tiếp; luật địa chỉ G1 chỉ cấm lấy địa chỉ hàm gritrt_*, nên khai báo ngoài khác (vd declare @system) có địa chỉ được lưu rồi call gián tiếp thì không bị luật 3b (đích mọi lời gọi) hay luật lớp nghĩa vụ kiểm; cần codegen lỗi mới phát ra, không tái hiện được từ nguồn Grit (nên mở rộng luật địa chỉ cho mọi hàm chỉ khai báo không phải llvm.*)	let call = CallSiteValue::try_from(*inst).ok()?;
+crates/gt-guard/src/lib.rs	74	_ =>	AN TOÀN		loại giá trị lạ ⇒ None ⇒ user_inst None ⇒ direct=false ⇒ báo vi phạm (đóng)	_ => None,
+crates/gt-guard/src/lib.rs	94	_ =>	GHI NHẬN		is_atomic chỉ gồm load/store atomic, atomicrmw, cmpxchg; lệnh fence không thuộc lớp E0503; fence không sinh UB/race dữ liệu và codegen không phát	_ => false,
+crates/gt-guard/src/lib.rs	178	is_some_and	AN TOÀN	FB-C30	Chỉ khớp hậu tố độ rộng nguyên nằm trong allowlist; hậu tố lạ làm predicate false và Guard từ chối intrinsic, không thể nới chấp nhận.	.is_some_and(|width| WIDTHS.contains(&width))
+crates/gt-guard/src/lib.rs	193	_ =>	AN TOÀN		toán hạng không phải hằng ⇒ khoá '?' riêng; hằng bị tối ưu thành không hằng làm số lần loại gốc giảm ⇒ R1 báo	_ => None,
+crates/gt-guard/src/lib.rs	230	_ =>	AN TOÀN		người dùng không phải lệnh call ⇒ direct=false ⇒ vi phạm (đóng)	_ => false,
+crates/gt-guard/src/lib.rs	268	unwrap_or_default	AN TOÀN		thiếu metadata !gt.instances ⇒ tập rỗng ⇒ lệch tập hàm đã định nghĩa ⇒ vi phạm	.flat_map(|md| md.get_node_values().unwrap_or_default())
+crates/gt-guard/src/lib.rs	271	unwrap_or	AN TOÀN		split().next() không bao giờ None; chuỗi rỗng ⇒ lệch tập ⇒ vi phạm	t.split('=').next().unwrap_or("").to_string()
+crates/gt-guard/src/lib.rs	679	_ =>	AN TOÀN		Guard-post: toán hạng không phải hằng nguyên ⇒ None ⇒ KHÔNG coi là hằng ⇒ chốt bị coi là không chứng minh được (từ chối, fail-closed) (V3-22).	_ => None,
+crates/gt-guard/src/lib.rs	722	unwrap_or	AN TOÀN		thiếu mục sau tối ưu ⇒ 0 < n ⇒ vi phạm (đóng)	let now = post.get(&(f.clone(), k.clone())).copied().unwrap_or(0);
+crates/gt-guard/src/lib.rs	734	is_some_and	GHI NHẬN		cấm FMA theo tiền tố tên llvm.fmuladd/llvm.fma nên sót biến thể như llvm.experimental.constrained.fma hay llvm.vp.fma, và 3b cho phép mọi llvm.*; chỉ ảnh hưởng bit số thực, codegen không phát	if callee_name(&inst).is_some_and(|c| fused_intrinsic(&c)) {
+crates/gt-guard/src/lib.rs	770	unwrap_or_default	AN TOÀN		thiếu !gt.attest ⇒ got rỗng ⇒ vi phạm 'thiếu metadata'	.flat_map(|md| md.get_node_values().unwrap_or_default())
+crates/gt-guard/src/lib.rs	824	is_some_and	AN TOÀN		không thấy hàm hoặc không có thân ⇒ defined=false ⇒ từ chối trừ llvm.*	.is_some_and(|c| c.count_basic_blocks() > 0);
+crates/gt-guard/src/lib.rs	863	is_some_and	AN TOÀN		unreachable không có lệnh liền trước ⇒ ok=false ⇒ vi phạm	&& prev.as_ref().is_some_and(|p| {
+crates/gt-guard/src/lib.rs	865	is_some_and	AN TOÀN		không có gritrt_abort hoặc thiếu noreturn ⇒ ok=false ⇒ vi phạm	&& m.get_function("gritrt_abort").is_some_and(|a| {
 crates/gt-kernel/src/lib.rs	88	_ =>	AN TOÀN		require_kernel: không có chứng chỉ được kernel chấp nhận ⇒ Unknown (fail-closed: giữ kiểm/từ chối)	_ => {
 crates/gt-kernel/src/lib.rs	96	is_some_and	AN TOÀN		chỉ đếm độ phủ (measure), không ảnh hưởng phán quyết	if find_cert(ob, &mut steps).is_some_and(|c| check(ob, &c).is_ok()) {
 crates/gt-kernel/src/lib.rs	106	let _ =	AN TOÀN		trừ ngân sách bước đã dùng; bộ tìm đã bị giới hạn bởi min(search_steps, budget.steps)	let _ = budget.spend(before - steps);
@@ -173,45 +174,45 @@ crates/gt-mir/src/build/expr.rs	599	is_some_and	AN TOÀN	FB-C20	may_mutate: như
 crates/gt-mir/src/build/expr.rs	718	_ =>	AN TOÀN		ICE: literal với kiểu không khớp bị từ chối	_ => return ice(format!("literal với kiểu {ty:?}")),
 crates/gt-mir/src/build/expr.rs	752	_ =>	AN TOÀN		is_read_only mặc định false = coi là có thể ghi ⇒ chụp lại toán hạng (bảo thủ)	_ => false,
 crates/gt-mir/src/build/expr.rs	773	_ =>	AN TOÀN	FB-V4-05	place_read_only: biểu thức KHÔNG phải chỗ (lời gọi, khối…) ⇒ giao cho `is_read_only`, mặc định false (coi là có thể ghi/move ⇒ chụp lại toán hạng; bảo thủ)	_ => self.is_read_only(e),
-crates/gt-mir/src/build/expr.rs	916	_ =>	AN TOÀN		ICE (GÓI 12, ADR-C15): nút được M4 đánh dấu ép unsize nhưng kiểu nguồn không phải `&[T; N]` ⇒ lỗi nội bộ, không bao giờ chấp nhận	_ => return ice(format!("ép unsize từ kiểu không phải mảng {src:?}")),
-crates/gt-mir/src/build/expr.rs	918	_ =>	AN TOÀN		ICE (GÓI 12, ADR-C15): kiểu nguồn của phép ép unsize không phải tham chiếu ⇒ lỗi nội bộ, không bao giờ chấp nhận	_ => return ice(format!("ép unsize từ kiểu không phải tham chiếu {src:?}")),
-crates/gt-mir/src/build/expr.rs	959	_ =>	AN TOÀN		Path rơi xuống đây (không phải biến/hàm/hằng/assoc) bị ICE ở khối kiểm ngay sau; chỉ biến thể được đi tiếp	_ => {}
-crates/gt-mir/src/build/expr.rs	965	_ =>	AN TOÀN		nhánh không phải đường dẫn: rơi xuống tạo temp và expr_into; không có giả định an toàn	_ => {}
-crates/gt-mir/src/build/expr.rs	1003	_ =>	AN TOÀN		def_const None = không phải hằng (biến thể); đường dẫn khác bị ICE ở as_operand	_ => None,
-crates/gt-mir/src/build/expr.rs	1027	_ =>	GHI NHẬN		adt_args trả Vec rỗng nếu kiểu kết quả của lời gọi biến thể không phải Adt, trong khi nhánh as_rvalue tương ứng thì ICE; M4 luôn cho Adt nên không với tới, nên đổi thành ICE cho đồng nhất	_ => Vec::new(),
-crates/gt-mir/src/build/expr.rs	1050	_ =>	AN TOÀN		Path không phải biến thể đi qua as_operand (có ICE cho đường dẫn không hạ được)	_ => Ok(Rvalue::Use(b.as_operand(e)?)),
-crates/gt-mir/src/build/expr.rs	1179	_ =>	AN TOÀN		biểu thức còn lại đi qua temp+expr_into; duy nhất khả năng đệ quy vô hạn là Range thiếu đầu mút, nhưng M4 từ chối trước (E0301; thử 1.. / ..5 / ∈ 1.. đều ĐỎ)	_ => b.via_temp(e, &ty),
-crates/gt-mir/src/build/expr.rs	1192	_ =>	AN TOÀN		ICE nếu lang item range không đúng hai trường	_ => ice("lang item range cần đúng hai trường `start`, `end`"),
-crates/gt-mir/src/build/expr.rs	1195	_ =>	AN TOÀN		ICE nếu lang item range không phải struct	_ => ice("lang item range phải là struct"),
-crates/gt-mir/src/build/expr.rs	1255	_ =>	AN TOÀN		None = không phải toán tử so sánh; đi tiếp các nhánh khác	_ => None,
-crates/gt-mir/src/build/expr.rs	1283	_ =>	AN TOÀN		nhánh mặc định chỉ nhận MulSat vì match ngoài đã giới hạn sáu toán tử wrap/sat	_ => BinOp::MulSat,
-crates/gt-mir/src/build/expr.rs	1296	_ =>	AN TOÀN		nhánh mặc định chỉ nhận Rem vì match ngoài giới hạn Add/Sub/Mul/Div/Rem; Mul/Div/Rem đều có Assert tràn/chia 0	_ => BinOp::Rem,
-crates/gt-mir/src/build/expr.rs	1321	_ =>	AN TOÀN		nhánh Div/Rem: Assert chia 0 và MIN/-1 được phát; số thực không có nghĩa vụ (đã trả sớm)	_ => {
-crates/gt-mir/src/build/expr.rs	1376	_ =>	AN TOÀN		ICE: toán tử nhị phân lạ bị từ chối	_ => ice("toán tử nhị phân lạ"),
-crates/gt-mir/src/build/expr.rs	1513	unwrap_or	AN TOÀN		vi là chỉ số biến thể (usize) ⇒ luôn vừa u128; u128::MAX không bao giờ xảy ra (và nếu xảy ra thì không khớp thẻ nào ⇒ phép so cho kết quả cố định, không đọc bộ nhớ).	bits: u128::try_from(vi).unwrap_or(u128::MAX),
-crates/gt-mir/src/build/expr.rs	1559	unwrap_or	AN TOÀN		struct_eq: chỉ số trường/biến thể ≤ số trường thật (nhỏ); u32::MAX nếu tràn ⇒ phép chiếu sai ⇒ validate MIR/ICE, không chấp nhận	.map(|(i, t)| (u32::try_from(i).unwrap_or(u32::MAX), t.clone()))
-crates/gt-mir/src/build/expr.rs	1572	unwrap_or	AN TOÀN		struct_eq: chỉ số trường/biến thể ≤ số trường thật (nhỏ); u32::MAX nếu tràn ⇒ phép chiếu sai ⇒ validate MIR/ICE, không chấp nhận	.map(|(i, t)| (u32::try_from(i).unwrap_or(u32::MAX), t))
-crates/gt-mir/src/build/expr.rs	1593	unwrap_or	AN TOÀN		struct_eq: chỉ số trường/biến thể ≤ số trường thật (nhỏ); u32::MAX nếu tràn ⇒ phép chiếu sai ⇒ validate MIR/ICE, không chấp nhận	.map(|i| u32::try_from(i).unwrap_or(u32::MAX))
-crates/gt-mir/src/build/expr.rs	1626	unwrap_or	AN TOÀN		struct_eq: chỉ số trường/biến thể ≤ số trường thật (nhỏ); u32::MAX nếu tràn ⇒ phép chiếu sai ⇒ validate MIR/ICE, không chấp nhận	.map(|(i, t)| (u32::try_from(i).unwrap_or(u32::MAX), t))
-crates/gt-mir/src/build/expr.rs	1696	_ =>	AN TOÀN		∈ trên vế phải không phải Range literal: ICE nếu không phải Adt/range hai trường; M4 báo E0301 trước (thử ∈ struct start/end ⇒ E0301)	_ => {
-crates/gt-mir/src/build/expr.rs	1706	unwrap_or	AN TOÀN		Ty::Err làm kiểu trường bị validate.rs ('kiểu chưa giải quyết') bắt thành ICE E9901; thực tế Range luôn có đối số	let el = args.first().cloned().unwrap_or(Ty::Err);
-crates/gt-mir/src/build/expr.rs	1782	_ =>	AN TOÀN		nhánh mặc định expr_into hạ qua as_rvalue; không đọc thiếu thành đúng	_ => {
-crates/gt-mir/src/build/expr.rs	1850	_ =>	AN TOÀN		nhánh Implies của short_circuit (a sai ⇒ true); caller chỉ truyền And/Or/Implies	_ => (vec![(0, short_bb)], rhs_bb, true),
-crates/gt-mir/src/build/expr.rs	1887	unwrap_or	AN TOÀN		Ty::Err đi vào kiểu local/trường ⇒ validate.rs ICE; thực tế Option luôn có đối số	let el = args.first().cloned().unwrap_or(Ty::Err);
-crates/gt-mir/src/build/expr.rs	1891	_ =>	AN TOÀN		nhánh mặc định chỉ nhận MulChecked (caller giới hạn ba toán tử +? -? *?)	_ => BinOp::Mul,
-crates/gt-mir/src/build/expr.rs	1935	_ =>	AN TOÀN		ICE nếu lang item option thiếu None/Some	_ => ice("lang item option cần biến thể `None` và `Some`"),
-crates/gt-mir/src/build/expr.rs	1938	_ =>	AN TOÀN		ICE nếu lang item option không phải enum	_ => ice("lang item option phải là enum"),
-crates/gt-mir/src/build/expr.rs	1996	_ =>	GHI NHẬN		phương thức gọi dạng x.m() mà không có self_kind (hàm không có self) bị hạ như nhận theo giá trị, không có khoản mượn; typeck vẫn chấp nhận nhưng downstream từ chối bằng ICE E9901 ở borrowck (đã chạy, exit 2), nên fail-closed; nên báo lỗi rõ ở M4	_ => self.operand_of(recv, &rty),
-crates/gt-mir/src/build/expr.rs	2038	_ =>	AN TOÀN		callee không phải Path có site ⇒ gọi qua giá trị (Callee::Value) có stabilize; Path thiếu site thì fn_item_const ICE	_ => {
-crates/gt-mir/src/build/expr.rs	2122	_ =>	AN TOÀN		None = vòng lặp không phải while nên không có cond; chỉ là siêu dữ liệu vòng	_ => None,
-crates/gt-mir/src/build/expr.rs	2244	_ =>	AN TOÀN		nhánh không với tới (inner đã khớp Slice|Array ở guard) và biến el không được dùng	_ => Ty::Err,
-crates/gt-mir/src/build/expr.rs	2314	let _ =	AN TOÀN		let _ = el chỉ để tắt cảnh báo biến không dùng	let _ = el;
-crates/gt-mir/src/build/expr.rs	2318	unwrap_or	AN TOÀN		Ty::Err không phải Ty::Int ⇒ ICE 'lặp trên range không phải số nguyên'	let el = args.first().cloned().unwrap_or(Ty::Err);
-crates/gt-mir/src/build/expr.rs	2334	_ =>	AN TOÀN		nhánh mặc định lấy range từ place (kể cả không phải literal); range_field_order ICE nếu không đúng hai trường	_ => {
-crates/gt-mir/src/build/expr.rs	2433	_ =>	AN TOÀN		ICE: ⟳ trên kiểu không hỗ trợ	_ => ice(format!("⟳ in trên kiểu {ity:?}")),
-crates/gt-mir/src/build/expr.rs	2469	_ =>	AN TOÀN		miền không phải a..b ⇒ ghi Body.uncheckable và dùng hằng thay thế, nhưng gt-oblig driver.rs:215 đổi mỗi uncheckable thành E0902 (ĐỎ); đã chạy ∀/∃ trên Range<i32> ở ⊳ và ⋈ đều ĐỎ	_ => {
-crates/gt-mir/src/build/expr.rs	2523	let _ =	AN TOÀN		let _ = to_step chỉ để tắt cảnh báo	let _ = to_step;
-crates/gt-mir/src/build/expr.rs	2537	let _ =	AN TOÀN		let _ = to_decided chỉ để tắt cảnh báo	let _ = to_decided;
+crates/gt-mir/src/build/expr.rs	934	_ =>	AN TOÀN		ICE (GÓI 12, ADR-C15): nút được M4 đánh dấu ép unsize nhưng kiểu nguồn không phải `&[T; N]` ⇒ lỗi nội bộ, không bao giờ chấp nhận	_ => return ice(format!("ép unsize từ kiểu không phải mảng {src:?}")),
+crates/gt-mir/src/build/expr.rs	936	_ =>	AN TOÀN		ICE (GÓI 12, ADR-C15): kiểu nguồn của phép ép unsize không phải tham chiếu ⇒ lỗi nội bộ, không bao giờ chấp nhận	_ => return ice(format!("ép unsize từ kiểu không phải tham chiếu {src:?}")),
+crates/gt-mir/src/build/expr.rs	977	_ =>	AN TOÀN		Path rơi xuống đây (không phải biến/hàm/hằng/assoc) bị ICE ở khối kiểm ngay sau; chỉ biến thể được đi tiếp	_ => {}
+crates/gt-mir/src/build/expr.rs	983	_ =>	AN TOÀN		nhánh không phải đường dẫn: rơi xuống tạo temp và expr_into; không có giả định an toàn	_ => {}
+crates/gt-mir/src/build/expr.rs	1021	_ =>	AN TOÀN		def_const None = không phải hằng (biến thể); đường dẫn khác bị ICE ở as_operand	_ => None,
+crates/gt-mir/src/build/expr.rs	1045	_ =>	GHI NHẬN		adt_args trả Vec rỗng nếu kiểu kết quả của lời gọi biến thể không phải Adt, trong khi nhánh as_rvalue tương ứng thì ICE; M4 luôn cho Adt nên không với tới, nên đổi thành ICE cho đồng nhất	_ => Vec::new(),
+crates/gt-mir/src/build/expr.rs	1068	_ =>	AN TOÀN		Path không phải biến thể đi qua as_operand (có ICE cho đường dẫn không hạ được)	_ => Ok(Rvalue::Use(b.as_operand(e)?)),
+crates/gt-mir/src/build/expr.rs	1197	_ =>	AN TOÀN		biểu thức còn lại đi qua temp+expr_into; duy nhất khả năng đệ quy vô hạn là Range thiếu đầu mút, nhưng M4 từ chối trước (E0301; thử 1.. / ..5 / ∈ 1.. đều ĐỎ)	_ => b.via_temp(e, &ty),
+crates/gt-mir/src/build/expr.rs	1210	_ =>	AN TOÀN		ICE nếu lang item range không đúng hai trường	_ => ice("lang item range cần đúng hai trường `start`, `end`"),
+crates/gt-mir/src/build/expr.rs	1213	_ =>	AN TOÀN		ICE nếu lang item range không phải struct	_ => ice("lang item range phải là struct"),
+crates/gt-mir/src/build/expr.rs	1273	_ =>	AN TOÀN		None = không phải toán tử so sánh; đi tiếp các nhánh khác	_ => None,
+crates/gt-mir/src/build/expr.rs	1301	_ =>	AN TOÀN		nhánh mặc định chỉ nhận MulSat vì match ngoài đã giới hạn sáu toán tử wrap/sat	_ => BinOp::MulSat,
+crates/gt-mir/src/build/expr.rs	1314	_ =>	AN TOÀN		nhánh mặc định chỉ nhận Rem vì match ngoài giới hạn Add/Sub/Mul/Div/Rem; Mul/Div/Rem đều có Assert tràn/chia 0	_ => BinOp::Rem,
+crates/gt-mir/src/build/expr.rs	1339	_ =>	AN TOÀN		nhánh Div/Rem: Assert chia 0 và MIN/-1 được phát; số thực không có nghĩa vụ (đã trả sớm)	_ => {
+crates/gt-mir/src/build/expr.rs	1394	_ =>	AN TOÀN		ICE: toán tử nhị phân lạ bị từ chối	_ => ice("toán tử nhị phân lạ"),
+crates/gt-mir/src/build/expr.rs	1531	unwrap_or	AN TOÀN		vi là chỉ số biến thể (usize) ⇒ luôn vừa u128; u128::MAX không bao giờ xảy ra (và nếu xảy ra thì không khớp thẻ nào ⇒ phép so cho kết quả cố định, không đọc bộ nhớ).	bits: u128::try_from(vi).unwrap_or(u128::MAX),
+crates/gt-mir/src/build/expr.rs	1577	unwrap_or	AN TOÀN		struct_eq: chỉ số trường/biến thể ≤ số trường thật (nhỏ); u32::MAX nếu tràn ⇒ phép chiếu sai ⇒ validate MIR/ICE, không chấp nhận	.map(|(i, t)| (u32::try_from(i).unwrap_or(u32::MAX), t.clone()))
+crates/gt-mir/src/build/expr.rs	1590	unwrap_or	AN TOÀN		struct_eq: chỉ số trường/biến thể ≤ số trường thật (nhỏ); u32::MAX nếu tràn ⇒ phép chiếu sai ⇒ validate MIR/ICE, không chấp nhận	.map(|(i, t)| (u32::try_from(i).unwrap_or(u32::MAX), t))
+crates/gt-mir/src/build/expr.rs	1611	unwrap_or	AN TOÀN		struct_eq: chỉ số trường/biến thể ≤ số trường thật (nhỏ); u32::MAX nếu tràn ⇒ phép chiếu sai ⇒ validate MIR/ICE, không chấp nhận	.map(|i| u32::try_from(i).unwrap_or(u32::MAX))
+crates/gt-mir/src/build/expr.rs	1644	unwrap_or	AN TOÀN		struct_eq: chỉ số trường/biến thể ≤ số trường thật (nhỏ); u32::MAX nếu tràn ⇒ phép chiếu sai ⇒ validate MIR/ICE, không chấp nhận	.map(|(i, t)| (u32::try_from(i).unwrap_or(u32::MAX), t))
+crates/gt-mir/src/build/expr.rs	1714	_ =>	AN TOÀN		∈ trên vế phải không phải Range literal: ICE nếu không phải Adt/range hai trường; M4 báo E0301 trước (thử ∈ struct start/end ⇒ E0301)	_ => {
+crates/gt-mir/src/build/expr.rs	1724	unwrap_or	AN TOÀN		Ty::Err làm kiểu trường bị validate.rs ('kiểu chưa giải quyết') bắt thành ICE E9901; thực tế Range luôn có đối số	let el = args.first().cloned().unwrap_or(Ty::Err);
+crates/gt-mir/src/build/expr.rs	1800	_ =>	AN TOÀN		nhánh mặc định expr_into hạ qua as_rvalue; không đọc thiếu thành đúng	_ => {
+crates/gt-mir/src/build/expr.rs	1868	_ =>	AN TOÀN		nhánh Implies của short_circuit (a sai ⇒ true); caller chỉ truyền And/Or/Implies	_ => (vec![(0, short_bb)], rhs_bb, true),
+crates/gt-mir/src/build/expr.rs	1905	unwrap_or	AN TOÀN		Ty::Err đi vào kiểu local/trường ⇒ validate.rs ICE; thực tế Option luôn có đối số	let el = args.first().cloned().unwrap_or(Ty::Err);
+crates/gt-mir/src/build/expr.rs	1909	_ =>	AN TOÀN		nhánh mặc định chỉ nhận MulChecked (caller giới hạn ba toán tử +? -? *?)	_ => BinOp::Mul,
+crates/gt-mir/src/build/expr.rs	1953	_ =>	AN TOÀN		ICE nếu lang item option thiếu None/Some	_ => ice("lang item option cần biến thể `None` và `Some`"),
+crates/gt-mir/src/build/expr.rs	1956	_ =>	AN TOÀN		ICE nếu lang item option không phải enum	_ => ice("lang item option phải là enum"),
+crates/gt-mir/src/build/expr.rs	2014	_ =>	GHI NHẬN		phương thức gọi dạng x.m() mà không có self_kind (hàm không có self) bị hạ như nhận theo giá trị, không có khoản mượn; typeck vẫn chấp nhận nhưng downstream từ chối bằng ICE E9901 ở borrowck (đã chạy, exit 2), nên fail-closed; nên báo lỗi rõ ở M4	_ => self.operand_of(recv, &rty),
+crates/gt-mir/src/build/expr.rs	2056	_ =>	AN TOÀN		callee không phải Path có site ⇒ gọi qua giá trị (Callee::Value) có stabilize; Path thiếu site thì fn_item_const ICE	_ => {
+crates/gt-mir/src/build/expr.rs	2140	_ =>	AN TOÀN		None = vòng lặp không phải while nên không có cond; chỉ là siêu dữ liệu vòng	_ => None,
+crates/gt-mir/src/build/expr.rs	2262	_ =>	AN TOÀN		nhánh không với tới (inner đã khớp Slice|Array ở guard) và biến el không được dùng	_ => Ty::Err,
+crates/gt-mir/src/build/expr.rs	2332	let _ =	AN TOÀN		let _ = el chỉ để tắt cảnh báo biến không dùng	let _ = el;
+crates/gt-mir/src/build/expr.rs	2336	unwrap_or	AN TOÀN		Ty::Err không phải Ty::Int ⇒ ICE 'lặp trên range không phải số nguyên'	let el = args.first().cloned().unwrap_or(Ty::Err);
+crates/gt-mir/src/build/expr.rs	2352	_ =>	AN TOÀN		nhánh mặc định lấy range từ place (kể cả không phải literal); range_field_order ICE nếu không đúng hai trường	_ => {
+crates/gt-mir/src/build/expr.rs	2451	_ =>	AN TOÀN		ICE: ⟳ trên kiểu không hỗ trợ	_ => ice(format!("⟳ in trên kiểu {ity:?}")),
+crates/gt-mir/src/build/expr.rs	2487	_ =>	AN TOÀN		miền không phải a..b ⇒ ghi Body.uncheckable và dùng hằng thay thế, nhưng gt-oblig driver.rs:215 đổi mỗi uncheckable thành E0902 (ĐỎ); đã chạy ∀/∃ trên Range<i32> ở ⊳ và ⋈ đều ĐỎ	_ => {
+crates/gt-mir/src/build/expr.rs	2541	let _ =	AN TOÀN		let _ = to_step chỉ để tắt cảnh báo	let _ = to_step;
+crates/gt-mir/src/build/expr.rs	2555	let _ =	AN TOÀN		let _ = to_decided chỉ để tắt cảnh báo	let _ = to_decided;
 crates/gt-mir/src/build/matching.rs	190	_ =>	AN TOÀN		ADR-P2-09 try_into: Option/Result không phải enum ⇒ ICE E9901 (đóng-khi-lỗi)	_ => ice("Option/Result không phải enum"),
 crates/gt-mir/src/build/matching.rs	259	_ =>	AN TOÀN		`destructures` khớp từng chữ với gt-types/check/pat.rs; lệch chế độ tham chiếu ⇒ ICE (hai kiểm chéo trong test_pat).	_ => false,
 crates/gt-mir/src/build/matching.rs	343	_ =>	AN TOÀN		Binding không phải biến thể: bắt buộc có định danh trong resolve.decls, không thì ICE (không tạo binding tuỳ tiện).	_ => {

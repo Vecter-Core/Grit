@@ -471,3 +471,12 @@ Thứ tự: A (bảo đảm) → B (độc lập backend) → C (dùng cho AI) �
 
 ### Cổng sạch trên 3eac519 (V4-38e bước 3 + sửa G12 glir.g.*) — 2026-12-10: XANH
 Lần chạy trên a366cb8 ĐỎ ở test:gt-glirllvm (16 test; G12 từ chối global chuỗi `glir.g.s.*` của GLIR→LLVM; lô V4-38e bước 3 không chạy gt-glirllvm). Sửa test-trước ở 72dae7a/f871ea6/5421711/3eac519. `bash tools/gate_clean.sh 3eac519 /tmp/gate38`: GATE_RESULT=GREEN, TEST_PASSED=1370 FAILED=0 SUITES=289, fail_open 592 mục / 0 mới. Chỉ Linux. CHƯA KIỂM: Windows/COFF (`.data` 64 KiB MSVC, `__chkstk`, `memmove`), bản release gritc. G12 CHỜ DUYỆT. Mở: V4-38d (ADR §26).
+
+### V4-38d — D0 đo, D1 `[v; n]` lớn, D2 tham số/trả về/`□` lớn gián tiếp + Guard G13 (ADR §26): **ĐÃ LÀM, CHỜ DUYỆT** (2026-12-11, Claude Sonnet 5.5)
+- **D0 (fafae84, chỉ đo):** thuộc tính tham số/trả về trong 569 tệp IR nền = 0 (loại khai báo `llvm.*` do LLVM tự gắn); 7 dạng ở 1 025 ô đều exit 3; literal không-nguyên `■` vượt 20 s ở N ≥ 32 768 ⇒ chờ ADR §27, KHÔNG sửa.
+- **D1 (b0ddbe5 ĐỎ → ef3f9d7 → oracle d988cbe):** `[v; n]`, `v` > 1 024 ô không Secret ⇒ ô tạm + `memmove`.
+- **D2 (0c09b21 hợp đồng; 9657356 ĐỎ → 3bfe9a4 G13 → 8e996c1):** tham số/trả về/`□` lớn không Secret qua `ptr` trần + `memmove`; `spawn`/`Mutex::with` lớn và `□` lớn làm đối số intrinsic exit 3 tường minh. Sửa `v4_38c_memmove.rs`, `v4_38_ssa_cap.rs` (các dạng không còn exit 3).
+- **Lệnh đã chạy (Linux, `CARGO_BUILD_JOBS=2`, `--test-threads=2`, tiền cảnh, `flock /tmp/cargo.lock`):** gt-driver toàn bộ 91 bộ `tests/*.rs` xanh (`hashmap_collide::hashmap_public_place…` chạy chia 3 lô hạt giống 1–20 = 587 s, 21–30 = 239 s, 31–40 = 247 s vì cả bộ vượt 14 phút; thời gian một chương trình mẫu bản nền 11,8 s vs D2 10,2 s ⇒ chậm sẵn có, không do V4-38d; bản sao chia lô đã xoá); gt-glirllvm toàn bộ (`glir_io` 12, `glir_apps`, `golden_glir`, `corpus_exe` 476 s, `corpus_exe_opt` chạy chia lô theo ký tự đầu tên tệp `pass/<c>`, mọi lô xanh; khẳng định `COMPARED_MIN` toàn phần CHƯA KIỂM), gt-guard 65/65, gt-codegen-llvm, gt-layout, gt-mir lib; `fmt --check` exit 0; `clippy --workspace --all-targets -D warnings` exit 0; fail_open scan 593 mục / 0 mới + sync OK (cập nhật 2 dòng phân loại do dịch chỉ số tham số); unsafe_inventory 114/4; check_expectations OK; platform_tests OK (30).
+- **Đột biến:** `docs/MUT_V4_38D.jsonl` 88 dòng, 69 `tự động` (78%), 19 `tay`; chi tiết ở hàng V4_TRIAGE.
+- **CHƯA KIỂM:** cổng đầy đủ (KHÔNG chạy theo lệnh); Windows/COFF; `corpus_exe_opt` một lần liền mạch; literal không-nguyên (ADR §27).
+

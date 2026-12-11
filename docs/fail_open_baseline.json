@@ -26,7 +26,7 @@
 "crates/gt-codegen-llvm/src/lower.rs|is_some_and|if adt.lang.is_some_and(Lang::interior_mutable) {",
 "crates/gt-codegen-llvm/src/lower.rs|let _ =|let _ = i.set_fast_math_flags(",
 "crates/gt-codegen-llvm/src/lower.rs|unwrap_or_default|let key = self.keys.get(node).cloned().unwrap_or_default();",
-"crates/gt-codegen-llvm/src/lower.rs|unwrap_or|let Some(arg) = f.get_nth_param(u32::try_from(i).unwrap_or(u32::MAX)) else {",
+"crates/gt-codegen-llvm/src/lower.rs|unwrap_or|f.get_nth_param(u32::try_from(i + usize::from(ret_ind)).unwrap_or(u32::MAX))",
 "crates/gt-codegen-llvm/src/lower.rs|unwrap_or|let m = key.rsplit(\"::\").next().unwrap_or(\"\");",
 "crates/gt-codegen-llvm/src/lower.rs|unwrap_or|llvm(inst.set_alignment(u32::try_from(sz).unwrap_or(8)))?;",
 "crates/gt-codegen-llvm/src/lower.rs|unwrap_or|u32::try_from(i).unwrap_or(u32::MAX),",
