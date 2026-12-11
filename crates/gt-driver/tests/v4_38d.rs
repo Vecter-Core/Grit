@@ -393,7 +393,7 @@ fn big_calls_use_bare_ptr_convention_v4_38d() {
 /// nhắc `spawn` (không lỗi LLVM/ICE/panic); (3) intrinsic nhận `T` lớn (`Secret::new`, `Vec::push`) ⇒ exit 3 "theo giá trị".
 #[test]
 fn out_of_scope_big_forms_stay_exit_3_v4_38d() {
-    let cases: [(&str, &str, &str); 6] = [
+    let cases: [(&str, &str, &str); 8] = [
         (
             "secret_param",
             "ƒ f(s: ([u8; 2048], Secret<u64>)) → u64 ! ∅ { 3u64 }\nƒ main() → u64 ! ∅ { s ≔ ([1u8; 2048], Secret::new(5u64)); f(s) }\n",
@@ -418,6 +418,17 @@ fn out_of_scope_big_forms_stay_exit_3_v4_38d() {
             "vec_push",
             "ƒ main() → u64 ! {mem} { μar ≔ Arena::new(); μv ≔ Vec::new(&ar); v.push([1u8; 1025]); v.len() as u64 }\n",
             "theo giá trị",
+        ),
+        (
+            // `Mutex::with(f, a)` gọi `f` gián tiếp ngoài `call` ⇒ đối số lớn: exit 3 tường minh (không lệch chữ ký LLVM)
+            "mutex_with_big_arg",
+            "#level(\"1\")\n▢ Lo { }\n■ M: Mutex<u32, Lo> ≔ Mutex::new(0u32);\nƒ f(v: &!u32, a: [u8; 2048]) → u32 ! ∅ { *v +% (a[0] as u32) }\nƒ main() ! {lock(Lo)} { M.with(f, [1u8; 2048]); }\n",
+            "Mutex::with",
+        ),
+        (
+            "mutex_with_big_ret",
+            "#level(\"1\")\n▢ Lo { }\n■ M: Mutex<u32, Lo> ≔ Mutex::new(0u32);\nƒ g(v: &!u32, n: u32) → [u8; 2048] ! ∅ { [1u8; 2048] }\nƒ main() ! {lock(Lo)} { M.with(g, 1u32); }\n",
+            "Mutex::with",
         ),
         (
             "secret_static",
