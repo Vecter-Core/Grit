@@ -194,8 +194,8 @@ fn samples_d2(n: u64) -> Vec<(&'static str, String, u64)> {
         (
             // `□` nhỏ và `□` lớn trong cùng chương trình: `□` nhỏ giữ đường cũ (gọi hàm const, nhận giá trị)
             "const_mix",
-            "□ S: u64 ≔ 7u64;\n□ T: [u8; @N@] ≔ [5u8; @N@];\nƒ main() → u64 ! ∅ { S + (T[@L@] as u64) * 10u64 + S * 100u64 }\n".to_string(),
-            757,
+            "□ S: u64 ≔ 7u64;\n■ Z: u64 ≔ 3u64;\n□ T: [u8; @N@] ≔ [5u8; @N@];\nƒ main() → u64 ! ∅ { s ≔ S; z ≔ Z; s + (T[@L@] as u64) * 10u64 + s * 100u64 + z * 1000u64 }\n".to_string(),
+            3757,
         ),
         (
             "contract",
