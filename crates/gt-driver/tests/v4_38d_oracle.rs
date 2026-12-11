@@ -1,6 +1,7 @@
 //! V4-38d (ADR §26.6(2)): oracle vi sai cho đường D1 (`[v; n]` với `v` lớn) và D2 (tham số/trả về/`□` lớn qua quy ước gián tiếp). Bộ sinh ngẫu nhiên (hạt giống cố định)
 //! dựng chương trình có 3 mảng `[u8; N]` với `N` ∈ 1 025 … 70 000 (kèm `N = 8` làm ĐỐI CHỨNG: đường cũ, cùng văn bản chương trình). Mô hình độc lập (chỉ 3 ô đóng dấu mỗi mảng +
-//! giá trị điền) cho GIÁ TRỊ cuối; thông dịch MIR ở `N` lớn VÀ exe dev/release/release-o2 đều phải bằng mô hình VÀ bằng nhau (vi sai thông dịch ≡ exe).
+//! giá trị điền) cho GIÁ TRỊ cuối; thông dịch MIR ở `N` lớn VÀ exe dev/release/release-o2 đều phải bằng mô hình VÀ bằng nhau (vi sai thông dịch ≡ exe); SỐ LẦN XOÁ Secret
+//! (`GRITRT_SECRET_REPORT`) của chương trình có Secret NHỎ cùng tham số lớn phải bằng đối chứng `N = 8` (đường cũ đã duyệt).
 //! Chương trình bị `check` từ chối (bộ sinh có thể sai luật tĩnh) bị bỏ qua; đòi ≥ 75 % hạt giống được nhận và ngưỡng phủ từng dạng.
 #![cfg(feature = "llvm")]
 use gt_driver::{Options, RunEnd, check};
@@ -25,6 +26,12 @@ struct Arr {
     fill: u8,
     c: [u8; 3],
 }
+impl Arr {
+    /// ô giữa (chỉ số h) — `c[1]`
+    fn fill_mid(&self) -> u8 {
+        self.c[1]
+    }
+}
 
 struct Prog {
     src: String,
@@ -33,20 +40,30 @@ struct Prog {
     stats: [u32; NOPS],
 }
 
-const NOPS: usize = 5;
+const NOPS: usize = 12;
 const NAMES: [&str; NOPS] = [
     "gán chỗ→chỗ",
     "ghi ô",
     "[a; 3] rồi ghi một bản sao rồi lấy bản sao",
     "[r[k]; 3] đích chứa nguồn",
     "[[a; 2]; 2] lồng",
+    "x ← id(y) (tham số + trả về, kể cả x ← g(x))",
+    "x ← stamp(y, c) (callee ghi bản sao tham số)",
+    "x ← rev(&y) (trả về, kể cả x ← f(&x))",
+    "x ← stamp(stamp(y, c1), c2) (lời gọi lồng)",
+    "□ lớn: dùng trực tiếp / ghi bản sao",
+    "generic id<T> với T lớn + có điều kiện",
+    "tham số lớn + Secret nhỏ move có điều kiện (số lần xoá = đối chứng N=8)",
 ];
 
 fn program(seed: u64, n: u64) -> Prog {
     let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let (h, l) = (n / 2, n - 1);
     let mut a = [Arr { fill: 0, c: [0; 3] }; 3];
-    let mut src = String::from("ƒ main() → u64 ! ∅ {\n");
+    let kfill = 1 + r.below(200) as u8;
+    let mut src = format!(
+        "□ K: [u8; {n}] ≔ [{kfill}u8; {n}];\nƒ opq(x: bool) → bool ! ∅ {{ x }}\nƒ id1(a: [u8; {n}]) → [u8; {n}] ! ∅ {{ a }}\nƒ gid<T: Copy>(x: T) → T ! ∅ {{ x }}\nƒ stamp(a: [u8; {n}], c: u8) → [u8; {n}] ! ∅ {{ μb ≔ a; b[{h}] ← c; b }}\nƒ mix(a: [u8; {n}], k: Secret<u64>) → [u8; {n}] ! ∅ {{ a }}\nƒ rev(p: &[u8; {n}]) → [u8; {n}] ! ∅ {{ μb ≔ [0u8; {n}]; b[0] ← p[{l}]; b[{l}] ← p[0]; b[{h}] ← p[{h}]; b }}\nƒ main() → u64 ! ∅ {{\n"
+    );
     let mut stats = [0u32; NOPS];
     let idx = |k: usize| [0, h, l][k];
     for (i, arr) in a.iter_mut().enumerate() {
@@ -62,7 +79,7 @@ fn program(seed: u64, n: u64) -> Prog {
     }
     for _ in 0..4 + r.below(10) {
         let (i, j) = (r.below(3) as usize, r.below(3) as usize);
-        match r.below(8) {
+        match r.below(18) {
             0 => {
                 src.push_str(&format!("  a{i} ← a{j};\n"));
                 a[i] = a[j];
@@ -100,6 +117,79 @@ fn program(seed: u64, n: u64) -> Prog {
                 ));
                 a[i] = a[k];
                 stats[3] += 1;
+            }
+            6 => {
+                src.push_str(&format!("  a{i} ← id1(a{j});\n"));
+                a[i] = a[j];
+                stats[5] += 1;
+            }
+            7 => {
+                let c = 1 + r.below(200) as u8;
+                src.push_str(&format!("  a{i} ← stamp(a{j}, {c}u8);\n"));
+                let mut t = a[j];
+                t.c[1] = c;
+                a[i] = t;
+                stats[6] += 1;
+            }
+            8 => {
+                // các ô khác của kết quả đều 0 (b khởi tạo bằng 0): mô hình `fill = 0`
+                src.push_str(&format!("  a{i} ← rev(&a{j});\n"));
+                let p = a[j];
+                a[i] = Arr {
+                    fill: 0,
+                    c: [p.c[2], p.fill_mid(), p.c[0]],
+                };
+                stats[7] += 1;
+            }
+            9 => {
+                let (c1, c2) = (1 + r.below(200) as u8, 1 + r.below(200) as u8);
+                src.push_str(&format!("  a{i} ← stamp(stamp(a{j}, {c1}u8), {c2}u8);\n"));
+                let mut t = a[j];
+                t.c[1] = c2;
+                a[i] = t;
+                stats[8] += 1;
+            }
+            10 | 11 => {
+                if r.below(2) == 0 {
+                    let c = 1 + r.below(200) as u8;
+                    src.push_str(&format!(
+                        "  {{\n    μk ≔ K;\n    k[0] ← {c}u8;\n    a{i} ← k;\n  }};\n"
+                    ));
+                    a[i] = Arr {
+                        fill: kfill,
+                        c: [c, kfill, kfill],
+                    };
+                } else {
+                    src.push_str(&format!("  a{i} ← K;\n"));
+                    a[i] = Arr {
+                        fill: kfill,
+                        c: [kfill; 3],
+                    };
+                }
+                stats[9] += 1;
+            }
+            12 | 13 => {
+                let t = r.below(2) == 0;
+                let c = 1 + r.below(200) as u8;
+                src.push_str(&format!(
+                    "  ⎇ opq({t}) {{ a{i} ← gid(a{j}); }} ⇝ {{ a{i}[0] ← {c}u8; }}\n"
+                ));
+                if t {
+                    a[i] = a[j];
+                } else {
+                    a[i].c[0] = c;
+                }
+                stats[10] += 1;
+            }
+            14 | 15 => {
+                let t = r.below(2) == 0;
+                src.push_str(&format!(
+                    "  {{\n    μk ≔ Secret::new(7u64);\n    ⎇ opq({t}) {{ a{i} ← mix(a{j}, k); }} ⇝ {{ }}\n  }};\n"
+                ));
+                if t {
+                    a[i] = a[j];
+                }
+                stats[11] += 1;
             }
             _ => {
                 let (k, m) = (r.below(2) as usize, r.below(2) as usize);
@@ -225,7 +315,7 @@ fn run(src: &str, tag: &str, exes: bool) -> Option<Vec<(String, Option<u64>, u64
 }
 
 #[test]
-fn big_repeat_matches_model_and_interpreter_v4_38d() {
+fn big_calls_and_repeat_match_model_and_interpreter_v4_38d() {
     const SIZES: [u64; 5] = [1025, 3000, 8192, 20000, 70000];
     let (mut accepted, mut total) = (0u32, 0u32);
     let mut tally = [0u32; NOPS];
@@ -243,6 +333,7 @@ fn big_repeat_matches_model_and_interpreter_v4_38d() {
             "#{seed} N=8: mô hình sai\n{}",
             small.src
         );
+        let wipes = base[0].2;
         let big = program(seed, n);
         assert_eq!(big.value, small.value, "#{seed}: mô hình phụ thuộc N");
         let Some(res) = run(&big.src, &format!("d{seed}b"), true) else {
@@ -255,11 +346,16 @@ fn big_repeat_matches_model_and_interpreter_v4_38d() {
         for (k, v) in big.stats.iter().enumerate() {
             tally[k] += v;
         }
-        for (backend, got, _) in res {
+        for (backend, got, w) in res {
             assert_eq!(
                 got,
                 Some(big.value),
                 "#{seed} N={n} ({backend}): giá trị sai\n{}",
+                big.src
+            );
+            assert_eq!(
+                w, wipes,
+                "#{seed} N={n} ({backend}): số lần xoá Secret {w} ≠ đối chứng N=8 ({wipes})\n{}",
                 big.src
             );
         }

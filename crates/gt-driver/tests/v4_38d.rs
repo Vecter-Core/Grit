@@ -136,6 +136,80 @@ fn samples_d1(n: u64) -> Vec<(&'static str, String, u64)> {
         .collect()
 }
 
+/// Mẫu D2 `(tên, mã nguồn, giá trị main)` với `n` ô: tham số/trả về/`□` lớn qua quy ước gián tiếp (hàm thường, đệ quy, con trỏ hàm, phương thức trait, generic, `⊳`, bí danh
+/// `x ← f(&x)` / `x ← g(x)`, `□` dùng nhiều lần). `@N@` = số ô, `@H@` = n/2, `@L@` = n−1. Đệ quy sâu 3 (khung ≤ 3 × 64 KiB ở 65 536 ô, trong 8 MiB stack).
+fn samples_d2(n: u64) -> Vec<(&'static str, String, u64)> {
+    let (h, l) = (n / 2, n - 1);
+    let raw: Vec<(&'static str, String, u64)> = vec![
+        (
+            "param",
+            "ƒ f(a: [u64; @N@]) → u64 ! ∅ { a[0] + a[@H@] + a[@L@] }\nƒ main() → u64 ! ∅ { μx ≔ [3u64; @N@]; x[0] ← 10u64; x[@H@] ← 20u64; x[@L@] ← 30u64; f(x) }\n".to_string(),
+            60,
+        ),
+        (
+            "param_copy",
+            "ƒ g(a: [u8; @N@]) → u64 ! ∅ { μb ≔ a; b[0] ← 99u8; (b[0] as u64) + (a[0] as u64) * 1000u64 }\nƒ main() → u64 ! ∅ { μx ≔ [3u8; @N@]; x[0] ← 10u8; r ≔ g(x); r + (x[0] as u64) * 1000000u64 }\n".to_string(),
+            10_010_099,
+        ),
+        (
+            "ret",
+            "ƒ mk(v: u8) → [u8; @N@] ! ∅ { μa ≔ [v; @N@]; a[0] ← 1u8; a[@L@] ← 2u8; a }\nƒ main() → u64 ! ∅ { x ≔ mk(7u8); (x[0] as u64) + (x[@H@] as u64) * 10u64 + (x[@L@] as u64) * 100u64 }\n".to_string(),
+            271,
+        ),
+        (
+            "ret_alias",
+            "ƒ rev(p: &[u8; @N@]) → [u8; @N@] ! ∅ { μa ≔ [0u8; @N@]; a[0] ← p[@L@]; a[@L@] ← p[0]; a[@H@] ← p[@H@]; a }\nƒ main() → u64 ! ∅ { μx ≔ [4u8; @N@]; x[0] ← 1u8; x[@L@] ← 2u8; x ← rev(&x); (x[0] as u64) + (x[@H@] as u64) * 10u64 + (x[@L@] as u64) * 100u64 }\n".to_string(),
+            142,
+        ),
+        (
+            "arg_alias",
+            "ƒ inc(a: [u8; @N@]) → [u8; @N@] ! ∅ { μb ≔ a; b[0] ← b[0] +% 1u8; b }\nƒ main() → u64 ! ∅ { μx ≔ [4u8; @N@]; x ← inc(x); x ← inc(x); (x[0] as u64) + (x[@L@] as u64) * 10u64 }\n".to_string(),
+            46,
+        ),
+        (
+            "rec",
+            "ƒ rec(a: [u8; @N@], d: u64) → u64 ! ∅ ↓ d {\n  μres ≔ 0u64;\n  ⎇ d == 0u64 { res ← (a[0] as u64) + (a[@L@] as u64) * 10u64; } ⇝ { μb ≔ a; b[0] ← b[0] +% 1u8; res ← rec(b, d - 1u64); }\n  res\n}\nƒ main() → u64 ! ∅ { x ≔ [5u8; @N@]; rec(x, 3u64) }\n".to_string(),
+            58,
+        ),
+        (
+            "fnptr",
+            "ƒ f(a: [u8; @N@]) → [u8; @N@] ! ∅ { μb ≔ a; b[@L@] ← 9u8; b }\nƒ ap(g: ƒ([u8; @N@]) → [u8; @N@] ! ∅, a: [u8; @N@]) → [u8; @N@] ! ∅ { g(a) }\nƒ main() → u64 ! ∅ { x ≔ [5u8; @N@]; y ≔ ap(f, x); (y[0] as u64) + (y[@L@] as u64) * 10u64 + (x[@L@] as u64) * 100u64 }\n".to_string(),
+            595,
+        ),
+        (
+            "trait",
+            "⊏ Sum { ƒ sum(&self, a: [u8; @N@]) → u64 ! ∅; ƒ make(&self) → [u8; @N@] ! ∅; }\n▢ W { k: u8 }\n⊐ Sum for W { ƒ sum(&self, a: [u8; @N@]) → u64 ! ∅ { (a[0] as u64) + (a[@L@] as u64) + (self.k as u64) } ƒ make(&self) → [u8; @N@] ! ∅ { [self.k; @N@] } }\nƒ via<T: Sum>(t: &T) → u64 ! ∅ { x ≔ t.make(); t.sum(x) }\nƒ main() → u64 ! ∅ { w ≔ W { k: 6u8 }; via(&w) }\n".to_string(),
+            18,
+        ),
+        (
+            "generic",
+            "ƒ id<T: Copy>(x: T) → T ! ∅ { x }\nƒ main() → u64 ! ∅ { μx ≔ [3u8; @N@]; x[@L@] ← 8u8; y ≔ id(x); z ≔ id(y); (z[0] as u64) + (z[@L@] as u64) * 10u64 }\n".to_string(),
+            83,
+        ),
+        (
+            "const",
+            "□ T: [u8; @N@] ≔ [5u8; @N@];\nƒ f(a: [u8; @N@]) → u64 ! ∅ { a[@L@] as u64 }\nƒ main() → u64 ! ∅ { μa ≔ T; a[0] ← 9u8; b ≔ T; (a[0] as u64) + (b[0] as u64) * 10u64 + (T[@H@] as u64) * 100u64 + f(T) * 1000u64 }\n".to_string(),
+            5_559,
+        ),
+        (
+            "contract",
+            "ƒ f(a: [u8; @N@], k: u64) → u64 ! ∅ ⊳ k <= 10 { (a[0] as u64) + k }\nƒ main() → u64 ! ∅ { x ≔ [3u8; @N@]; f(x, 5u64) }\n".to_string(),
+            8,
+        ),
+    ];
+    raw.into_iter()
+        .map(|(name, t, v)| {
+            (
+                name,
+                t.replace("@N@", &n.to_string())
+                    .replace("@H@", &h.to_string())
+                    .replace("@L@", &l.to_string()),
+                v,
+            )
+        })
+        .collect()
+}
+
 const GIB2_KIB: u64 = 2 * 1024 * 1024;
 
 /// Mọi mẫu ở `n` ô, hồ sơ `profile`: `run` exit 0, đúng giá trị, ≤ 20 s, đỉnh RSS ≤ 2 GiB.
@@ -255,5 +329,158 @@ fn boundary_1024_keeps_old_repeat_and_1025_uses_d1_v4_38d() {
     assert!(
         over.ir.contains("call void @llvm.memmove.p0.p0.i64"),
         "1025 ô phải dùng `memmove` (D1)"
+    );
+}
+
+#[test]
+fn big_params_returns_and_consts_build_and_run_in_dev_v4_38d() {
+    check_profile(samples_d2, "dev", &[1025, 4096, 65536]);
+}
+
+#[test]
+fn big_params_returns_and_consts_build_and_run_in_release_v4_38d() {
+    check_profile(samples_d2, "release", &[1025, 4096, 65536]);
+}
+
+#[test]
+fn big_params_returns_and_consts_build_and_run_in_release_o2_v4_38d() {
+    check_profile(samples_d2, "release-o2", &[1025, 4096, 65536]);
+}
+
+/// Quy ước gián tiếp: KHÔNG còn `load`/`store`/`ret`/tham số `[N x …]` lớn theo giá trị trong IR, chỉ có `ptr` trần + `llvm.memmove` (không `memcpy`), và KHÔNG thuộc tính
+/// `sret`/`byval`/`noalias`/`dereferenceable`/`nocapture` ở hàm Grit (G13).
+#[test]
+fn big_calls_use_bare_ptr_convention_v4_38d() {
+    for (name, src, _) in samples_d2(4096) {
+        let r = gritc(&format!("ir_{name}"), &src, "build", "dev", 60);
+        assert_eq!(r.code, Some(0), "{name}: build phải exit 0: {}", head(&r));
+        let big_ssa = r
+            .ir
+            .lines()
+            .filter(|l| {
+                l.contains(" = load [4096 x")
+                    || l.contains("store [4096 x")
+                    || l.contains("ret [4096 x")
+                    || ((l.starts_with("define") || l.contains("call ")) && l.contains("[4096 x"))
+            })
+            .count();
+        assert_eq!(
+            big_ssa, 0,
+            "{name}: còn giá trị/tham số [4096 x …] theo giá trị trong IR"
+        );
+        assert!(
+            r.ir.contains("call void @llvm.memmove.p0.p0.i64"),
+            "{name}: không có `memmove`"
+        );
+        assert!(
+            !r.ir.contains("@llvm.memcpy"),
+            "{name}: dùng `memmove`, không `memcpy`"
+        );
+        for bad in ["sret", "byval", "noalias", "dereferenceable", "nocapture"] {
+            assert!(
+                !r.ir
+                    .lines()
+                    .filter(|l| (l.starts_with("define") || l.starts_with("declare"))
+                        && !l.contains("@llvm."))
+                    .any(|l| l.contains(bad)),
+                "{name}: thuộc tính `{bad}` ở hàm Grit"
+            );
+        }
+    }
+}
+
+/// Biên phạm vi D2 ở MỌI hồ sơ: (1) kiểu CHỨA `Secret` ở tham số / trả về ⇒ VẪN exit 3 "theo giá trị"; (2) `spawn` với đối số lớn ⇒ exit 3 với thông điệp TƯỜNG MINH
+/// nhắc `spawn` (không lỗi LLVM/ICE/panic); (3) intrinsic nhận `T` lớn (`Secret::new`, `Vec::push`) ⇒ exit 3 "theo giá trị".
+#[test]
+fn out_of_scope_big_forms_stay_exit_3_v4_38d() {
+    let cases: [(&str, &str, &str); 6] = [
+        (
+            "secret_param",
+            "ƒ f(s: ([u8; 2048], Secret<u64>)) → u64 ! ∅ { 3u64 }\nƒ main() → u64 ! ∅ { s ≔ ([1u8; 2048], Secret::new(5u64)); f(s) }\n",
+            "theo giá trị",
+        ),
+        (
+            "secret_return",
+            "ƒ mk() → ([u8; 2048], Secret<u64>) ! ∅ { ([1u8; 2048], Secret::new(5u64)) }\nƒ main() → u64 ! ∅ { s ≔ mk(); 3u64 }\n",
+            "theo giá trị",
+        ),
+        (
+            "spawn_arg",
+            "ƒ w(a: [u8; 2048]) ! ∅ { }\nƒ main() ! ∅ { spawn(w, [1u8; 2048]); }\n",
+            "spawn",
+        ),
+        (
+            "secret_new",
+            "ƒ main() → u64 ! ∅ { s ≔ Secret::new([1u8; 1025]); 3u64 }\n",
+            "theo giá trị",
+        ),
+        (
+            "vec_push",
+            "ƒ main() → u64 ! {mem} { μar ≔ Arena::new(); μv ≔ Vec::new(&ar); v.push([1u8; 1025]); v.len() as u64 }\n",
+            "theo giá trị",
+        ),
+        (
+            "secret_static",
+            "■ K: Secret<[u8; 2048]> ≔ Secret::new([1u8; 2048]);\nƒ peek(k: &Secret<[u8; 2048]>) → u64 ! ∅ { 3u64 }\nƒ main() → u64 ! ∅ { peek(&K) }\n",
+            "theo giá trị",
+        ),
+    ];
+    for (name, src, needle) in cases {
+        for prof in ["dev", "release", "release-o2"] {
+            let r = gritc(&format!("oos_{name}_{prof}"), src, "build", prof, 60);
+            assert!(!r.timed_out, "{name}/{prof}: quá đồng hồ");
+            assert_eq!(r.code, Some(3), "{name}/{prof}: phải exit 3: {}", head(&r));
+            assert!(
+                r.out.contains(needle),
+                "{name}/{prof}: thiếu `{needle}`: {}",
+                head(&r)
+            );
+            for bad in ["LLVM ERROR", "panicked", "ICE", "internal"] {
+                assert!(
+                    !r.out.contains(bad),
+                    "{name}/{prof}: `{bad}` trong thông điệp: {}",
+                    head(&r)
+                );
+            }
+        }
+    }
+}
+
+/// Ranh giới D2: `w = 1 024` ⇒ đường cũ (tham số/trả về `[1024 x i8]` theo giá trị trong IR, KHÔNG `memmove`); `w = 1 025` ⇒ quy ước gián tiếp (không `[1025 x i8]` ở chữ ký).
+/// Chặn đột biến `>` ↔ `>=` của vị từ `indirect`.
+#[test]
+fn boundary_1024_keeps_by_value_and_1025_goes_indirect_v4_38d() {
+    let src = |n: u32| {
+        format!(
+            "ƒ mk(v: u8) → [u8; {n}] ! ∅ {{ [v; {n}] }}\nƒ f(a: [u8; {n}]) → u64 ! ∅ {{ (a[0] as u64) + (a[{l}] as u64) * 100u64 }}\nƒ main() → u64 ! ∅ {{ x ≔ mk(3u8); f(x) }}\n",
+            l = n - 1
+        )
+    };
+    let at = gritc("d2_edge_1024", &src(1024), "run", "dev", 60);
+    assert_eq!(at.code, Some(0), "1024: {}", head(&at));
+    assert!(at.out.contains("main trả về 303"), "{}", head(&at));
+    assert!(
+        !at.ir.contains("@llvm.memmove"),
+        "1024 ô phải giữ quy ước theo giá trị cũ"
+    );
+    assert!(
+        at.ir
+            .lines()
+            .any(|l| l.starts_with("define") && l.contains("[1024 x i8]")),
+        "1024 ô: chữ ký theo giá trị `[1024 x i8]`"
+    );
+    let over = gritc("d2_edge_1025", &src(1025), "run", "dev", 60);
+    assert_eq!(over.code, Some(0), "1025: {}", head(&over));
+    assert!(over.out.contains("main trả về 303"), "{}", head(&over));
+    assert!(
+        over.ir.contains("call void @llvm.memmove.p0.p0.i64"),
+        "1025 ô phải dùng `memmove`"
+    );
+    assert!(
+        !over
+            .ir
+            .lines()
+            .any(|l| l.starts_with("define") && l.contains("[1025 x i8]")),
+        "1025 ô: chữ ký KHÔNG được mang `[1025 x i8]` theo giá trị"
     );
 }

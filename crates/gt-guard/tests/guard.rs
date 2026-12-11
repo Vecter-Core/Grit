@@ -1744,3 +1744,96 @@ fn g12_still_rejects_glir_family_with_pointers_or_non_constant_v4_38e4() {
         assert!(has(&post, "G12"), "sau tối ưu, {g}: {post:?}");
     }
 }
+
+// ---- V4-38d (G13): thuộc tính tham số/trả về ----
+
+/// G13 chấp nhận: hàm KHÔNG có thuộc tính tham số/trả về (kể cả tham số `ptr` trần — quy ước gián tiếp D2) và khai báo `llvm.*` do LLVM tự gắn thuộc tính.
+#[test]
+fn g13_accepts_bare_params_and_llvm_intrinsic_declarations_v4_38d() {
+    for ir in [
+        "define void @f(ptr %p, i64 %n) {\nbb0:\n  ret void\n}\n",
+        "define void @f(ptr %ret, ptr %a, i64 %n) {\nbb0:\n  call void @llvm.memmove.p0.p0.i64(ptr align 1 %ret, ptr align 1 %a, i64 8, i1 false)\n  ret void\n}\ndeclare void @llvm.memmove.p0.p0.i64(ptr nocapture writeonly, ptr nocapture readonly, i64, i1 immarg)\n",
+        "declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg)\ndefine void @f() {\nbb0:\n  ret void\n}\n",
+        "define i32 @f() {\nbb0:\n  ret i32 0\n}\n",
+    ] {
+        assert_eq!(text_check(ir), Vec::<String>::new(), "trước tối ưu: {ir}");
+        assert_eq!(text_post(ir), Vec::<String>::new(), "sau tối ưu: {ir}");
+    }
+}
+
+/// G13 từ chối TRƯỚC tối ưu mọi thuộc tính ở tham số/trả về của hàm không-`llvm.*`; SAU tối ưu KHÔNG kiểm (LLVM tự suy đúng).
+#[test]
+fn g13_rejects_param_and_return_attributes_before_optimisation_only_v4_38d() {
+    for (what, ir) in [
+        (
+            "noalias",
+            "define void @f(ptr noalias %p) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "sret",
+            "define void @f(ptr sret(i64) %p) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "byval",
+            "define void @f(ptr byval(i64) %p) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "nocapture",
+            "define void @f(ptr nocapture %p) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "readonly",
+            "define void @f(ptr readonly %p) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "nonnull",
+            "define void @f(ptr nonnull %p) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "dereferenceable",
+            "define void @f(ptr dereferenceable(8) %p) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "align",
+            "define void @f(ptr align 8 %p) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "noundef-param",
+            "define void @f(i32 noundef %x) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "param-2nd",
+            "define void @f(ptr %a, ptr noalias %b) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "noundef-ret",
+            "define noundef i32 @f() {\nbb0:\n  ret i32 0\n}\n",
+        ),
+        (
+            "nonnull-ret",
+            "define nonnull ptr @f(ptr %p) {\nbb0:\n  ret ptr %p\n}\n",
+        ),
+        (
+            "zeroext-ret",
+            "define zeroext i8 @f() {\nbb0:\n  ret i8 0\n}\n",
+        ),
+        (
+            "range-ret",
+            "define range(i32 0, 5) i32 @f() {\nbb0:\n  ret i32 0\n}\n",
+        ),
+    ] {
+        let (pre, post) = (text_check(ir), text_post(ir));
+        assert!(has(&pre, "G13"), "trước tối ưu, {what}: {pre:?}");
+        assert!(
+            !has(&post, "G13"),
+            "sau tối ưu KHÔNG kiểm G13, {what}: {post:?}"
+        );
+    }
+}
+
+/// Khai báo (không thân) KHÔNG phải `llvm.*` cũng bị G13 (hàm runtime/ngoài không được mang thuộc tính tham số do codegen đặt).
+#[test]
+fn g13_covers_declarations_that_are_not_llvm_intrinsics_v4_38d() {
+    let ir = "declare void @gritrt_alloc(ptr noalias)\ndefine void @f() {\nbb0:\n  ret void\n}\n";
+    assert!(has(&text_check(ir), "G13"), "{:?}", text_check(ir));
+}

@@ -99,6 +99,25 @@ fn guard_g12_rejects_bad_global_initialisers_v4_38e() {
     }
 }
 
+/// V4-38d (G13): thuộc tính tham số/trả về trên hàm không-`llvm.*` bị từ chối bằng E1101 TRƯỚC tối ưu (`ir:param-*`, `ir:ret-*`) ở mọi hồ sơ; không exe.
+#[test]
+fn guard_g13_rejects_param_and_return_attributes_v4_38d() {
+    for kind in ["param-noalias", "param-sret", "param-byval", "ret-noundef"] {
+        let r = rel();
+        for profile in ["dev", r.as_str()] {
+            let fault = format!("ir:{kind}");
+            let (o, exe, _) = build(profile, Some(&fault), false);
+            let err = String::from_utf8_lossy(&o.stderr).into_owned();
+            assert_eq!(o.status.code(), Some(1), "{profile}/{fault}: {err}");
+            assert!(
+                err.contains("E1101") && err.contains("G13"),
+                "{profile}/{fault}: {err}"
+            );
+            assert!(!exe.exists(), "{profile}/{fault}: ĐỎ ⇒ KHÔNG được có exe");
+        }
+    }
+}
+
 /// lỗi chèn TRƯỚC tối ưu (Guard-pre) vẫn bị từ chối ở hồ sơ release
 #[test]
 fn guard_pre_still_runs_before_the_optimizer_in_release() {
