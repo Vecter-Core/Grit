@@ -507,3 +507,14 @@ fn boundary_1024_keeps_by_value_and_1025_goes_indirect_v4_38d() {
         "1025 ô: chữ ký KHÔNG được mang `[1025 x i8]` theo giá trị"
     );
 }
+
+/// Đường KHÔNG lớn của `spawn` và `Mutex::with` còn nguyên (khoá đột biến "chặn mọi spawn/with" của `sig_has_indirect`).
+#[test]
+fn small_spawn_and_mutex_with_still_work_v4_38d() {
+    let src = "#level(\"1\")\n▢ Lo { }\n■ M: Mutex<u32, Lo> ≔ Mutex::new(0u32);\nƒ add(v: &!u32, n: u32) → u32 ! ∅ { *v ← *v +% n; *v }\nƒ worker(n: u32) ! {lock(Lo)} { M.with(add, n); }\nƒ main() ! {lock(Lo)} { spawn(worker, 1u32); spawn(worker, 2u32); }\n";
+    for prof in ["dev", "release", "release-o2"] {
+        let r = gritc(&format!("small_sm_{prof}"), src, "run", prof, 60);
+        assert!(!r.timed_out, "{prof}: quá đồng hồ");
+        assert_eq!(r.code, Some(0), "{prof}: phải exit 0: {}", head(&r));
+    }
+}
