@@ -399,7 +399,7 @@ fn big_calls_use_bare_ptr_convention_v4_38d() {
 /// nhắc `spawn` (không lỗi LLVM/ICE/panic); (3) intrinsic nhận `T` lớn (`Secret::new`, `Vec::push`) ⇒ exit 3 "theo giá trị".
 #[test]
 fn out_of_scope_big_forms_stay_exit_3_v4_38d() {
-    let cases: [(&str, &str, &str); 9] = [
+    let cases: [(&str, &str, &str); 10] = [
         (
             "secret_param",
             "ƒ f(s: ([u8; 2048], Secret<u64>)) → u64 ! ∅ { 3u64 }\nƒ main() → u64 ! ∅ { s ≔ ([1u8; 2048], Secret::new(5u64)); f(s) }\n",
@@ -413,6 +413,12 @@ fn out_of_scope_big_forms_stay_exit_3_v4_38d() {
         (
             "spawn_arg",
             "ƒ w(a: [u8; 2048]) ! ∅ { }\nƒ main() ! ∅ { spawn(w, [1u8; 2048]); }\n",
+            "spawn",
+        ),
+        (
+            // spawn với đối số lớn CHỨA Secret: cũng thông điệp tường minh về `spawn` (chặn đột biến `||` → `&&` của điều kiện chặn)
+            "spawn_secret_arg",
+            "ƒ w(a: ([u8; 2048], Secret<u64>)) ! ∅ { }\nƒ main() ! ∅ { spawn(w, ([1u8; 2048], Secret::new(5u64))); }\n",
             "spawn",
         ),
         (
