@@ -141,7 +141,7 @@ fn program(seed: u64, n: u64) -> Prog {
                 };
                 stats[7] += 1;
             }
-            9 => {
+            9 | 16 => {
                 let (c1, c2) = (1 + r.below(200) as u8, 1 + r.below(200) as u8);
                 src.push_str(&format!("  a{i} ← stamp(stamp(a{j}, {c1}u8), {c2}u8);\n"));
                 let mut t = a[j];
@@ -319,7 +319,7 @@ fn big_calls_and_repeat_match_model_and_interpreter_v4_38d() {
     const SIZES: [u64; 5] = [1025, 3000, 8192, 20000, 70000];
     let (mut accepted, mut total) = (0u32, 0u32);
     let mut tally = [0u32; NOPS];
-    for seed in 1..=16u64 {
+    for seed in 1..=24u64 {
         total += 1;
         let n = SIZES[(seed % 5) as usize];
         let small = program(seed, 8);

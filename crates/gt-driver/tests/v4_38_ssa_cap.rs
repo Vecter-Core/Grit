@@ -143,15 +143,18 @@ fn samples(n: u64) -> Vec<(&'static str, String, u64)> {
 #[cfg(unix)]
 const PROFILES: [&str; 3] = ["dev", "release", "release-o2"];
 
-/// Trần chuyển-theo-giá-trị: `C + 1` = 1 025 ô ở các dạng CÒN bị chặn sau V4-38d D1 (tham số theo giá trị; `[v; n]` lớn đã chạy được từ D1: `v4_38d.rs`) ⇒ `build` exit 3 "theo giá trị",
+/// Trần chuyển-theo-giá-trị: `C + 1` = 1 025 ô ở dạng CÒN bị chặn sau V4-38d D1/D2 (intrinsic nhận `T` lớn; tham số/trả về/`□`/`[v; n]` lớn chạy được: `v4_38d.rs`) ⇒ `build` exit 3 "theo giá trị",
 /// nhanh (< 5 s), ở MỌI hồ sơ (kết quả độc lập hồ sơ). Các dạng khác (static, trường struct, `Some(..)`, hoán vị) chạy được từ V4-38c: xem `v4_38c_memmove.rs`.
 #[cfg(unix)]
 #[test]
 fn ssa_aggregate_just_over_cap_is_exit_3_in_every_profile_v4_38() {
-    for (name, src, _) in samples(1025)
-        .into_iter()
-        .filter(|(n, _, _)| matches!(*n, "param"))
-    {
+    // sau V4-38d D2 tham số lớn không-Secret chạy được (`v4_38d.rs`); dạng còn bị chặn ở 1 025 ô: intrinsic nhận `T` lớn (`Secret::new`)
+    let cases = [(
+        "secret_new",
+        "ƒ main() → u64 ! ∅ { s ≔ Secret::new([1u8; 1025]); 3u64 }\n".to_string(),
+        0u64,
+    )];
+    for (name, src, _) in cases {
         for prof in PROFILES {
             let r = gritc(&format!("over_{name}_{prof}"), &src, "build", prof, &[], 60);
             assert!(!r.timed_out, "{name}/{prof}: quá đồng hồ");

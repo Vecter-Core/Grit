@@ -264,11 +264,11 @@ fn big_copies_lower_to_memmove_not_memcpy_v4_38c() {
     }
 }
 
-/// Vẫn exit 3 "theo giá trị" ở MỌI hồ sơ (hiện trạng giữ; V4-38d): static chứa `Secret` > 1 024 ô, tham số theo giá trị, trả về theo giá trị, `□` lớn.
-/// (`[v; n]` có `v` lớn không-Secret chạy được từ V4-38d D1: `v4_38d.rs`.)
+/// Vẫn exit 3 "theo giá trị" ở MỌI hồ sơ (hiện trạng giữ): static chứa `Secret` > 1 024 ô. (Tham số/trả về/`□`/`[v; n]` lớn không-Secret chạy được từ V4-38d D1/D2: `v4_38d.rs`;
+/// các dạng ngoài phạm vi D2 — Secret, spawn, intrinsic — được khoá ở `out_of_scope_big_forms_stay_exit_3_v4_38d`.)
 #[test]
 fn deferred_forms_stay_exit_3_v4_38c() {
-    let cases: [(&str, &str); 6] = [
+    let cases: [(&str, &str); 2] = [
         (
             "secret_static",
             "■ K: Secret<[u8; 2048]> ≔ Secret::new([1u8; 2048]);\nƒ peek(k: &Secret<[u8; 2048]>) → u64 ! ∅ { 3u64 }\nƒ main() → u64 ! ∅ { peek(&K) }\n",
@@ -277,23 +277,6 @@ fn deferred_forms_stay_exit_3_v4_38c() {
             // init `■` có phần `Secret` VÀ phần lớn (không qua lời gọi theo giá trị): chỉ loại trừ Secret của `direct_static` giữ nó ở exit 3 (nếu `_0` là bí danh của global thì `Return` xoá CHÍNH static)
             "secret_struct_static",
             "▢ S { k: Secret<u64>, b: [u8; 2048] }\n■ G: S ≔ S { k: Secret::new(7u64), b: [1u8; 2048] };\nƒ main() → u64 ! ∅ { G.b[3usize] as u64 }\n",
-        ),
-        (
-            "param",
-            "ƒ f(a: [u64; 2048]) → u64 ! ∅ {\n  a[0] + a[2047]\n}\nƒ main() → u64 ! ∅ {\n  μx ≔ [3u64; 2048];\n  f(x)\n}\n",
-        ),
-        (
-            "return",
-            "ƒ mk() → [u8; 2048] ! ∅ { [1u8; 2048] }\nƒ main() → u64 ! ∅ {\n  x ≔ mk();\n  x[3] as u64\n}\n",
-        ),
-        (
-            "const",
-            "□ T: [u8; 2048] ≔ [5u8; 2048];\nƒ main() → u64 ! ∅ { T[3] as u64 }\n",
-        ),
-        (
-            // chuyển theo giá trị 1 025 ô qua lời gọi hàm (tham số) dù phần còn lại của chương trình dùng đường mới
-            "param_after_move",
-            "ƒ f(a: [u8; 1025]) → u64 ! ∅ {\n  a[0] as u64\n}\nƒ main() → u64 ! ∅ {\n  μx ≔ [3u8; 1025];\n  μy ≔ [0u8; 1025];\n  y ← x;\n  f(y)\n}\n",
         ),
     ];
     for (name, src) in cases {
