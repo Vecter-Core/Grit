@@ -26,7 +26,7 @@ use inkwell::targets::{
     CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetData, TargetMachine,
 };
 use inkwell::types::{
-    BasicMetadataTypeEnum, BasicType, BasicTypeEnum, FunctionType, IntType, StructType,
+    AnyType, BasicMetadataTypeEnum, BasicType, BasicTypeEnum, FunctionType, IntType, StructType,
 };
 use inkwell::values::{
     BasicMetadataValueEnum, BasicValue, BasicValueEnum, FunctionValue, GlobalValue, IntValue,
@@ -119,6 +119,22 @@ pub enum Inject {
     Global(GlobalFault),
     /// như `Global` nhưng chèn sau tối ưu (chỉ có tác dụng ở hồ sơ release)
     PostGlobal(GlobalFault),
+    // ---- lỗi chèn thuộc tính tham số/trả về TRƯỚC tối ưu (V4-38d, Guard G13): `GRITC_FAULT=ir:param-*|ir:ret-*` ----
+    /// gắn thuộc tính tham số/trả về lên một hàm CÓ SẴN của Grit/runtime (không thêm hàm lạ: chỉ G13 được phép từ chối)
+    Attr(AttrFault),
+}
+
+/// Dạng thuộc tính tham số/trả về xấu (V4-38d, Guard G13): chỉ để kiểm Guard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttrFault {
+    /// `noalias` ở tham số `ptr` của `gritrt_start`
+    ParamNoalias,
+    /// `sret(i8)` ở tham số `ptr` của `gritrt_start`
+    ParamSret,
+    /// `byval(i8)` ở tham số `ptr` của `gritrt_start`
+    ParamByval,
+    /// `noundef` ở giá trị trả về của `main`
+    RetNoundef,
 }
 
 /// Dạng bộ khởi tạo global xấu (V4-38e, Guard G12): chỉ để kiểm Guard.
@@ -452,6 +468,9 @@ pub fn compile(
     if let Some(Inject::Global(k)) = opts.inject {
         inject_global(&cg, k)?;
     }
+    if let Some(Inject::Attr(k)) = opts.inject {
+        inject_attr(&cg, k)?;
+    }
     // V4-38b (stack clash, ADR §23.2(1); Guard G10 đòi lại): MỌI hàm có thân mang `"probe-stack"="inline-asm"` ⇒ prologue chạm từng trang 4 KiB từ cao xuống
     // khi khung > 4 KiB (trang canh của luồng bị chạm TRƯỚC mọi ánh xạ kề). MỘT vòng trên module, SAU khi mọi hàm đã hạ và sau chèn lỗi trước-Guard,
     // để hàm thêm sau này tự được che (hàm thêm SAU vòng này bị Guard từ chối). Không `stack-probe-size` (mặc định 4096 = một trang canh glibc).
@@ -497,6 +516,44 @@ pub fn compile(
         ssa_weight_pre,
         ssa_weight_post,
     })
+}
+
+/// V4-38d (Guard G13): gắn MỘT thuộc tính tham số/trả về lên hàm có sẵn; chỉ làm IR XẤU hơn.
+fn inject_attr(cg: &Cg<'_, '_>, k: AttrFault) -> R<()> {
+    let ctx = cg.ctx;
+    let (fname, loc, attr) = match k {
+        AttrFault::ParamNoalias => (
+            "gritrt_start",
+            AttributeLoc::Param(0),
+            ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("noalias"), 0),
+        ),
+        AttrFault::ParamSret => (
+            "gritrt_start",
+            AttributeLoc::Param(0),
+            ctx.create_type_attribute(
+                Attribute::get_named_enum_kind_id("sret"),
+                ctx.i8_type().as_any_type_enum(),
+            ),
+        ),
+        AttrFault::ParamByval => (
+            "gritrt_start",
+            AttributeLoc::Param(0),
+            ctx.create_type_attribute(
+                Attribute::get_named_enum_kind_id("byval"),
+                ctx.i8_type().as_any_type_enum(),
+            ),
+        ),
+        AttrFault::RetNoundef => (
+            "main",
+            AttributeLoc::Return,
+            ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("noundef"), 0),
+        ),
+    };
+    let Some(f) = cg.module.get_function(fname) else {
+        return internal(format!("inject_attr: thiếu hàm {fname}"));
+    };
+    f.add_attribute(loc, attr);
+    Ok(())
 }
 
 /// V4-38e (Guard G12): thêm MỘT global có bộ khởi tạo xấu; chỉ làm IR XẤU hơn.

@@ -9,8 +9,8 @@ mod lower;
 mod ssa_agg;
 
 pub use lower::{
-    Compiled, GlobalFault, Inject, Opt, Options, RELEASE_PASSES, compile, expected_instances,
-    lowers_prelude_fn,
+    AttrFault, Compiled, GlobalFault, Inject, Opt, Options, RELEASE_PASSES, compile,
+    expected_instances, lowers_prelude_fn,
 };
 
 use std::fmt;

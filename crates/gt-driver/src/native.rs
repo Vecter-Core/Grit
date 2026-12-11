@@ -3,7 +3,7 @@
 use crate::pipeline::Artifacts;
 use crate::runner::RunReport;
 use crate::verdict::RunEnd;
-use gt_codegen_llvm::{CodegenError, GlobalFault, Inject, Opt, Options};
+use gt_codegen_llvm::{AttrFault, CodegenError, GlobalFault, Inject, Opt, Options};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -213,6 +213,10 @@ fn inject_from_env() -> Option<Inject> {
         "global-ptrtoint" => Some(Inject::Global(GlobalFault::PtrToInt)),
         "global-rogue" => Some(Inject::Global(GlobalFault::RogueName)),
         "global-undef" => Some(Inject::Global(GlobalFault::Undef)),
+        "param-noalias" => Some(Inject::Attr(AttrFault::ParamNoalias)),
+        "param-sret" => Some(Inject::Attr(AttrFault::ParamSret)),
+        "param-byval" => Some(Inject::Attr(AttrFault::ParamByval)),
+        "ret-noundef" => Some(Inject::Attr(AttrFault::RetNoundef)),
         _ => None,
     }
 }

@@ -461,6 +461,22 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
     for f in m.get_functions() {
         let fname = f.get_name().to_string_lossy().into_owned();
         let mut probe_ok = false;
+        // G13 (V4-38d, `docs/TCB_INTRINSICS.md` mục G): TRƯỚC tối ưu, hàm KHÔNG tên `llvm.*` (có thân hoặc chỉ khai báo) không mang thuộc tính nào ở trả về/tham số
+        // (`noalias`/`sret`/`byval`/`nonnull`/`noundef`/`dereferenceable`/`align`/`range`…: lời hứa với tối ưu hoá). Khai báo `llvm.*`: LLVM tự gắn thuộc tính ⇒ loại.
+        // SAU tối ưu: không kiểm (LLVM tự suy đúng từ thân hàm, như G7).
+        if pre && !fname.starts_with("llvm.") {
+            let mut locs = vec![(AttributeLoc::Return, "trả về".to_string())];
+            for i in 0..f.count_params() {
+                locs.push((AttributeLoc::Param(i), format!("tham số {i}")));
+            }
+            for (loc, what) in locs {
+                if !f.attributes(loc).is_empty() {
+                    v.push(format!(
+                        "G13 thuộc tính tham số/trả về: {fname}: {what} mang thuộc tính (codegen chỉ phát `ptr` trần, KHÔNG `noalias`/`sret`/`byval`/…)"
+                    ));
+                }
+            }
+        }
         for a in f.attributes(AttributeLoc::Function) {
             if a.is_string() {
                 let key = a.get_string_kind_id().to_string_lossy().into_owned();
