@@ -192,6 +192,12 @@ fn samples_d2(n: u64) -> Vec<(&'static str, String, u64)> {
             5_559,
         ),
         (
+            // `□` nhỏ và `□` lớn trong cùng chương trình: `□` nhỏ giữ đường cũ (gọi hàm const, nhận giá trị)
+            "const_mix",
+            "□ S: u64 ≔ 7u64;\n□ T: [u8; @N@] ≔ [5u8; @N@];\nƒ main() → u64 ! ∅ { S + (T[@L@] as u64) * 10u64 + S * 100u64 }\n".to_string(),
+            757,
+        ),
+        (
             "contract",
             "ƒ f(a: [u8; @N@], k: u64) → u64 ! ∅ ⊳ k <= 10 { (a[0] as u64) + k }\nƒ main() → u64 ! ∅ { x ≔ [3u8; @N@]; f(x, 5u64) }\n".to_string(),
             8,
@@ -393,7 +399,7 @@ fn big_calls_use_bare_ptr_convention_v4_38d() {
 /// nhắc `spawn` (không lỗi LLVM/ICE/panic); (3) intrinsic nhận `T` lớn (`Secret::new`, `Vec::push`) ⇒ exit 3 "theo giá trị".
 #[test]
 fn out_of_scope_big_forms_stay_exit_3_v4_38d() {
-    let cases: [(&str, &str, &str); 8] = [
+    let cases: [(&str, &str, &str); 9] = [
         (
             "secret_param",
             "ƒ f(s: ([u8; 2048], Secret<u64>)) → u64 ! ∅ { 3u64 }\nƒ main() → u64 ! ∅ { s ≔ ([1u8; 2048], Secret::new(5u64)); f(s) }\n",
@@ -429,6 +435,12 @@ fn out_of_scope_big_forms_stay_exit_3_v4_38d() {
             "mutex_with_big_ret",
             "#level(\"1\")\n▢ Lo { }\n■ M: Mutex<u32, Lo> ≔ Mutex::new(0u32);\nƒ g(v: &!u32, n: u32) → [u8; 2048] ! ∅ { [1u8; 2048] }\nƒ main() ! {lock(Lo)} { M.with(g, 1u32); }\n",
             "Mutex::with",
+        ),
+        (
+            // `□` lớn làm đối số của INTRINSIC (không có quy ước gián tiếp) ⇒ exit 3 tường minh, không lỗi chữ ký LLVM
+            "const_to_intrinsic",
+            "□ K: [u8; 2048] ≔ [5u8; 2048];\nƒ main() → u64 ! {mem} { μar ≔ Arena::new(); μv ≔ Vec::new(&ar); v.push(K); v.len() as u64 }\n",
+            "`□` lớn",
         ),
         (
             "secret_static",
