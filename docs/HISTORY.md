@@ -480,3 +480,6 @@ Lần chạy trên a366cb8 ĐỎ ở test:gt-glirllvm (16 test; G12 từ chối 
 - **Đột biến:** `docs/MUT_V4_38D.jsonl` 88 dòng, 69 `tự động` (78%), 19 `tay`; chi tiết ở hàng V4_TRIAGE.
 - **CHƯA KIỂM:** cổng đầy đủ (KHÔNG chạy theo lệnh); Windows/COFF; `corpus_exe_opt` một lần liền mạch; literal không-nguyên (ADR §27).
 
+
+### Cổng sạch trên cb3f670 (V4-38d: D1 `[v;n]` lớn, D2 tham số/trả về/`□` lớn, G13) — 2026-12-11: XANH
+`bash tools/gate_clean.sh cb3f670 /tmp/gate39`: GATE_RESULT=GREEN, TEST_PASSED=1388 FAILED=0 SUITES=291, fail_open 593 mục / 0 mới. Chỉ Linux. CHƯA KIỂM: Windows/COFF, bản release gritc. G10–G13 và diff lower.rs/B6 CHỜ DUYỆT. Mở: ADR §27 (E1 đo tuple/struct, E2 f64 global `[N x i64]`).
