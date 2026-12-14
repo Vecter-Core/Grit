@@ -5,7 +5,7 @@ Phiên `fail` KHÔNG được tính vào giờ nhưng được báo (và phải 
 import hashlib, json, os, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOG = os.path.join(ROOT, "docs", "FUZZ_LOG.jsonl")
+LOG = os.environ.get("FUZZ_LOG_PATH") or os.path.join(ROOT, "docs", "FUZZ_LOG.jsonl")  # FUZZ_LOG_PATH: chỉ để test độc lập với nhật ký thật
 TARGET_HOURS = 24.0  # GRIT_PLAN §7 #2 (sửa bởi ADR-037): mỗi loại (lexer, parser)
 
 
