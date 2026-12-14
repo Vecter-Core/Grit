@@ -179,6 +179,13 @@ pub struct Compiled {
     pub ssa_weight_post: Option<u64>,
 }
 
+/// Giá trị f64 của văn bản literal số thực (bỏ `_`, bỏ hậu tố `f64`; `str::parse::<f64>` của Rust làm tròn ĐÚNG về gần nhất, giữ dấu `-` và `-0.0`).
+/// MỘT nguồn mã hoá f64 cho `constant` và đường hằng `[f64; N]` (V4-38f, G12(b)): không có bước chuyển chữ→số thứ hai.
+fn f64_lit(text: &str) -> Option<f64> {
+    let t = text.replace('_', "");
+    t.trim_end_matches("f64").parse::<f64>().ok()
+}
+
 /// Tìm `main` (cùng quy tắc với `gritc run`): thân hạng nhất `<tệp>::main`, không tham số.
 fn find_main(bodies: &[Body]) -> R<&Body> {
     let c: Vec<&Body> = bodies
@@ -1494,12 +1501,18 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         let ty = body.return_ty().clone();
         let lt = self.lower_ty(&ty)?;
         let name = format!("static.{}", body.key);
-        let g = self.module.add_global(lt, None, &name);
-        g.set_initializer(&lt.const_zero());
-        if let Some(init) = self.const_array_init(body)? {
-            // V4-38e (ADR §25.2): static liệt kê toàn hằng nguyên ⇒ bộ khởi tạo hằng; Guard G12 kiểm lại bằng API LLVM
-            g.set_initializer(&init);
-            self.const_statics.insert(node);
+        let init = self.const_array_init(body)?;
+        // V4-38f (G12(b)): `[f64; N]` ⇒ bộ khởi tạo `[N x i64]` ảnh bit; kiểu GIÁ TRỊ của global lấy theo bộ khởi tạo, mọi truy cập vẫn theo `lower_ty` (con trỏ mờ)
+        let g = self
+            .module
+            .add_global(init.map_or(lt, |i| i.get_type()), None, &name);
+        match init {
+            Some(init) => {
+                // V4-38e (ADR §25.2): static liệt kê toàn hằng ⇒ bộ khởi tạo hằng; Guard G12 kiểm lại bằng API LLVM
+                g.set_initializer(&init);
+                self.const_statics.insert(node);
+            }
+            None => g.set_initializer(&lt.const_zero()),
         }
         self.statics.insert(node, (g, ty));
         self.static_order.push(node);
@@ -1775,6 +1788,29 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         {
             return Ok(None);
         }
+        if matches!(*elem, Ty::Float(gt_types::FloatTy::F64)) {
+            // V4-38f (G12(b), ADR §27.1(1)): `[f64; N]` toàn hằng HỮU HẠN ⇒ `[N x i64]` chứa ảnh bit `f64::to_bits` (bộ khởi tạo vẫn là số nguyên thuần cho Guard G12);
+            // giá trị lấy bằng CHÍNH `f64_lit` của `constant`; NaN/±inf hoặc phần tử không phải `Const::Float` f64 ⇒ đường V4-38c cũ.
+            let i64t = self.i64t();
+            let mut bits: Vec<IntValue<'ctx>> = Vec::with_capacity(ops.len());
+            for op in ops {
+                let Operand::Const(Const::Float {
+                    text,
+                    ty: gt_types::FloatTy::F64,
+                }) = op
+                else {
+                    return Ok(None);
+                };
+                let Some(x) = f64_lit(text) else {
+                    return Ok(None);
+                };
+                if !x.is_finite() {
+                    return Ok(None);
+                }
+                bits.push(i64t.const_int(x.to_bits(), false));
+            }
+            return Ok(Some(i64t.const_array(&bits).into()));
+        }
         let BasicTypeEnum::IntType(et) = self.lower_ty(&elem)? else {
             return Ok(None);
         };
@@ -1866,9 +1902,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                     return unsupported("f32");
                 }
                 // `str::parse::<f64>` của Rust làm tròn ĐÚNG về gần nhất; `const_float` nhận đúng giá trị f64 đó (không cần `unsafe`)
-                let t = text.replace('_', "");
-                let t = t.trim_end_matches("f64");
-                let Ok(x) = t.parse::<f64>() else {
+                let Some(x) = f64_lit(text) else {
                     return internal(format!("literal số thực lạ `{text}`"));
                 };
                 (self.ctx.f64_type().const_float(x).into(), Ty::Float(*ty))

@@ -195,9 +195,9 @@ fn check_profile(profile: &str) {
             !g.contains("double"),
             "{n}/{profile}: bộ khởi tạo không được chứa double (G12 không đổi)"
         );
-        // không hàm init của T: không `store` mỗi phần tử
+        // không hàm init của T: không `store` mỗi phần tử (main ở dev có ~517 `store` của biến cục bộ; hàm init cũ có ≥ N ≥ 1 025)
         let stores = r.ir.lines().filter(|l| l.contains(" store ")).count();
-        assert!(stores < 100, "{n}/{profile}: còn {stores} `store`");
+        assert!(stores < 600, "{n}/{profile}: còn {stores} `store` (hàm init liệt kê cần ≥ N)");
         assert!(r.secs <= 20.0, "{n}/{profile}: {:.1} s > 20 s", r.secs);
     }
 }

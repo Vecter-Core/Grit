@@ -361,11 +361,12 @@ fn scope_boundary_falls_back_to_the_v4_38c_path_v4_38e() {
         2 + 9,
         false,
     ));
+    // V4-38f: `[f64; N]` toàn hằng hữu hạn ĐÃ vào đường hằng (ảnh bit i64) — kiểm ở `v4_38f_f64_static.rs`; ở đây giữ ca f64 KHÔNG hằng (gọi hàm)
     cases.push((
-        "f64",
+        "f64_call",
         format!(
-            "■ T: [f64; 1500] ≔ [{}];\nƒ main() → u64 ! ∅ {{ ⎇ T[7usize] > 6.5f64 {{ 1u64 }} ⇝ {{ 0u64 }} }}\n",
-            list(1500, &|i| format!("{i}.0f64"))
+            "ƒ h() → f64 ! ∅ {{ 7.5f64 }}\n■ T: [f64; 1500] ≔ [{}, h()];\nƒ main() → u64 ! ∅ {{ ⎇ T[7usize] > 6.5f64 {{ 1u64 }} ⇝ {{ 0u64 }} }}\n",
+            list(1499, &|i| format!("{i}.0f64"))
         ),
         1,
         false,
