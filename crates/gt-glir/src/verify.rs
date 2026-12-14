@@ -537,6 +537,17 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
                     ),
                 );
             }
+            // GL1 (V4-07, ADR §28.3), chiều NGƯỢC: lời gọi `gritrt_spawn` (bất kể `@gritrt_spawn` là `declare` runtime hay không) phải có
+            // đối số 0 là `fn @…`; con trỏ khác (`null`, `%p`, `@g`, `$s`) làm luồng mới nhảy vào địa chỉ tuỳ ý. Chiều thuận (G0113/G0114) ở dưới.
+            if let Inst::Call { callee, args, .. } = i
+                && callee == SPAWN
+                && !matches!(args.first(), Some(Opd::Func(_)))
+            {
+                cx.err(
+                    "G0113",
+                    format!("GL1: đối số 0 của `call @{SPAWN}` phải là `fn @bước_đệm`"),
+                );
+            }
             for (k, o) in inst_opds(i).into_iter().enumerate() {
                 if let Opd::Int(t, _) = o
                     && !t.is_int()
