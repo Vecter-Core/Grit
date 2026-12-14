@@ -83,3 +83,51 @@ entry:
 fn spawn_with_a_trampoline_is_still_accepted_v4_07() {
     assert_clean(&spawn_mod("call void @gritrt_spawn(fn @gt.tramp.0, %b)"));
 }
+
+// ───────────────────────── GL2 (V4-40): `condbr %c, X, X` ─────────────────────────
+
+/// GL2: `condbr` có hai đích TRÙNG ⇒ G0108 (dùng `br`) — kể cả khi không có phi, kể cả phi 1 mục (hôm nay được nhận, LLVM bác) và phi 2 mục
+/// (hôm nay G0401, LLVM nhận): không dạng nào của `condbr X, X` được nhận.
+#[test]
+fn condbr_with_identical_targets_is_refused_v4_40() {
+    let tail = |phi: &str| {
+        format!(
+            "glir 1
+fn @f(%c: i1) -> i64 {{
+entry:
+  condbr %c, j, j
+j:
+{phi}  ret i64 i64 0
+}}
+"
+        )
+    };
+    for phi in [
+        "",
+        "  %x = phi i64 [i64 0, entry]\n",
+        "  %x = phi i64 [i64 0, entry], [i64 1, entry]\n",
+    ] {
+        let e = errs(&tail(phi));
+        assert_eq!(count(&e, "G0108"), 1, "phi={phi:?}: {e:?}");
+    }
+}
+
+/// GL2 ca dương: hai đích KHÁC nhau, phi hai mục ở khối nối.
+#[test]
+fn condbr_with_distinct_targets_and_a_two_entry_phi_is_accepted_v4_40() {
+    assert_clean(
+        "glir 1
+fn @f(%c: i1) -> i64 {
+entry:
+  condbr %c, a, b
+a:
+  br j
+b:
+  br j
+j:
+  %x = phi i64 [i64 1, a], [i64 2, b]
+  ret i64 %x
+}
+",
+    );
+}
