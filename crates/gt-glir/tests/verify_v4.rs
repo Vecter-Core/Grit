@@ -194,13 +194,23 @@ fn abort_mod(kind: &str) -> gt_glir::Module {
 /// GL4: `abort` với loại ngoài bảng `ABORT_KINDS` ⇒ G0115 (bộ hạ vốn đã bác; thông dịch nhận mọi chuỗi): lạ, sai hoa/thường, rỗng, có khoảng trắng.
 #[test]
 fn abort_with_an_unknown_kind_is_refused_v4_42a() {
-    for k in ["bogus", "Bounds", "", "overflow ", "OVERFLOW", "index_out_of_bounds\n"] {
+    for k in [
+        "bogus",
+        "Bounds",
+        "",
+        "overflow ",
+        "OVERFLOW",
+        "index_out_of_bounds\n",
+    ] {
         let e = verify(&abort_mod(k));
         assert_eq!(count(&e, "G0115"), 1, "{k:?}: {e:?}");
     }
     // đường văn bản: cùng kết quả
     assert_eq!(
-        count(&errs("glir 1\nfn @f() -> void {\nentry:\n  abort bogus\n}\n"), "G0115"),
+        count(
+            &errs("glir 1\nfn @f() -> void {\nentry:\n  abort bogus\n}\n"),
+            "G0115"
+        ),
         1
     );
 }
@@ -246,4 +256,41 @@ fn array_lengths_up_to_u32_max_are_accepted_v4_42b() {
             "glir 1\nfn @f() -> void {{\nslot $s: {ty}\nentry:\n  ret void\n}}\n"
         ));
     }
+}
+
+// ───────────────────────── GL7 (V4-43(1)): SSA trong khối không tới được ─────────────────────────
+
+fn dead_block(body: &str) -> String {
+    format!(
+        "glir 1
+fn @f() -> i64 {{
+entry:
+  %a = bin add i64 i64 1, i64 2
+  ret i64 %a
+d:
+{body}}}
+"
+    )
+}
+
+/// GL7(a): dùng một giá trị định nghĩa CÙNG khối phải đứng SAU định nghĩa — kể cả ở khối không tới được (tự tham chiếu, dùng trước định nghĩa);
+/// GL7(b): `phi` của khối không tới được vẫn phải có ≥ 1 mục vào (không tiền nhiệm ⇒ không hợp lệ).
+#[test]
+fn ssa_order_is_enforced_inside_unreachable_blocks_v4_43() {
+    let e = errs(&dead_block("  %x = bin add i64 %x, i64 1\n  ret i64 %x\n"));
+    assert!(count(&e, "G0205") >= 1, "tự tham chiếu: {e:?}");
+    let e = errs(&dead_block(
+        "  %y = bin add i64 %z, i64 1\n  %z = bin add i64 i64 1, i64 1\n  ret i64 %y\n",
+    ));
+    assert!(count(&e, "G0205") >= 1, "dùng trước định nghĩa: {e:?}");
+    let e = errs(&dead_block("  %p = phi i64\n  ret i64 %p\n"));
+    assert!(count(&e, "G0401") >= 1, "phi 0 mục: {e:?}");
+}
+
+/// GL7 ca dương (c, bảo thủ): khối chết dùng `%a` định nghĩa ở `entry`, và khối chết rỗng, được nhận; dùng CHÉO khối giữa hai khối chết
+/// (`unreachable_blocks_are_not_checked_for_dominance.glir`) vẫn được nhận như LLVM.
+#[test]
+fn unreachable_blocks_using_dominating_or_cross_block_values_stay_accepted_v4_43() {
+    assert_clean(&dead_block("  %b = bin add i64 %a, i64 1\n  ret i64 %b\n"));
+    assert_clean(&dead_block("  ret i64 i64 0\n"));
 }
