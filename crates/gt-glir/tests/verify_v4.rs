@@ -170,3 +170,37 @@ entry:
 ",
     );
 }
+
+// ───────────────────────── GL4 (V4-42a): loại abort ─────────────────────────
+
+fn abort_mod(kind: &str) -> gt_glir::Module {
+    use gt_glir::{Block, Func, Module, Term, Ty};
+    Module {
+        funcs: vec![Func {
+            name: "f".into(),
+            params: vec![],
+            ret: Ty::Void,
+            slots: vec![],
+            blocks: vec![Block {
+                name: "entry".into(),
+                insts: vec![],
+                term: Term::Abort(kind.into()),
+            }],
+        }],
+        ..Module::default()
+    }
+}
+
+/// GL4: `abort` với loại ngoài bảng `ABORT_KINDS` ⇒ G0115 (bộ hạ vốn đã bác; thông dịch nhận mọi chuỗi): lạ, sai hoa/thường, rỗng, có khoảng trắng.
+#[test]
+fn abort_with_an_unknown_kind_is_refused_v4_42a() {
+    for k in ["bogus", "Bounds", "", "overflow ", "OVERFLOW", "index_out_of_bounds\n"] {
+        let e = verify(&abort_mod(k));
+        assert_eq!(count(&e, "G0115"), 1, "{k:?}: {e:?}");
+    }
+    // đường văn bản: cùng kết quả
+    assert_eq!(
+        count(&errs("glir 1\nfn @f() -> void {\nentry:\n  abort bogus\n}\n"), "G0115"),
+        1
+    );
+}
