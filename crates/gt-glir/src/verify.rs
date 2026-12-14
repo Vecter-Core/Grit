@@ -554,13 +554,13 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
                         None
                     }
                     Some((db, di, t)) => {
+                        // GL7(a) (V4-43, ADR §28.3): dùng giá trị định nghĩa CÙNG khối phải đứng sau định nghĩa, BẤT KỂ khối có tới được hay
+                        // không (tự tham chiếu `%x = add %x, 1` ở khối chết bị bác như LLVM). Dùng CHÉO khối từ khối không tới được vẫn được
+                        // nhận (GL7(c), như LLVM: mã chết được coi là bị mọi khối trội).
                         let ok = match phi_pred {
                             Some(p) => !reach[p] || dom[p].contains(db),
-                            None => {
-                                !reach[bi]
-                                    || (*db == bi && *di < ii)
-                                    || (*db != bi && dom[bi].contains(db))
-                            }
+                            None if *db == bi => *di < ii,
+                            None => !reach[bi] || dom[bi].contains(db),
                         };
                         if !ok {
                             cx.err("G0205", format!("`%{v}` không trội (dominate) chỗ dùng"));
@@ -873,6 +873,10 @@ fn check_inst(
             }
         }
         Inst::Phi { ty, ins, .. } => {
+            // GL7(b): phi có ≥ 1 mục vào (phi 0 mục ở khối không tiền nhiệm trước đây qua do hai tập rỗng bằng nhau)
+            if ins.is_empty() {
+                cx.err("G0401", "GL7: phi không có mục vào nào".into());
+            }
             let names: BTreeSet<&str> = ins.iter().map(|(_, b)| b.as_str()).collect();
             let want: BTreeSet<&str> = pred[bi]
                 .iter()
