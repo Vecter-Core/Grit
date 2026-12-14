@@ -376,6 +376,16 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
     let mut succ: Vec<Vec<usize>> = vec![Vec::new(); n];
     let mut pred: Vec<Vec<usize>> = vec![Vec::new(); n];
     for (i, b) in f.blocks.iter().enumerate() {
+        // GL2 (V4-40, ADR §28.3): `condbr %c, X, X` bị CẤM (dùng `br`): danh sách tiền nhiệm không bao giờ có cặp trùng nên so TẬP của
+        // G0401 đúng nghĩa đa tập (LLVM bác phi 1 mục, nhận phi 2 mục — verifier cũ làm ngược lại).
+        if let Term::CondBr(_, a, b2) = &b.term
+            && a == b2
+        {
+            cx.err(
+                "G0108",
+                format!("GL2: condbr hai đích trùng `{a}` (dùng `br`)"),
+            );
+        }
         for t in term_targets(&b.term) {
             match idx.get(t) {
                 Some(&j) => {
