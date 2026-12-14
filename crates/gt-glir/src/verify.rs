@@ -190,8 +190,67 @@ fn check_value_ty(cx: &mut Cx, what: &str, t: &Ty) {
     }
 }
 
+/// GL5 (V4-42b, ADR §28.3): mọi `[n x T]` có `n ≤ u32::MAX` và mọi struct có ≤ `u32::MAX` trường (bộ hạ LLVM đòi `u32`; `size_ok` bỏ sót mảng
+/// phần tử cỡ 0 hoặc < `isize::MAX` byte).
+fn ty_index_ok(t: &Ty) -> bool {
+    match t {
+        Ty::Struct(fs) => u32::try_from(fs.len()).is_ok() && fs.iter().all(ty_index_ok),
+        Ty::Array(e, n) => *n <= u64::from(u32::MAX) && ty_index_ok(e),
+        _ => true,
+    }
+}
+
+/// Gọi `f(tên hàm/mục, kiểu)` cho MỌI `Ty` của module: tham số/trả về của `declare`/`fn`, slot, static, mọi kiểu trong lệnh (kể cả `ret` của
+/// `call` không gán, kiểu của hằng nguyên) và terminator.
+fn for_each_ty<'a>(m: &'a Module, mut f: impl FnMut(&'a str, &'a Ty)) {
+    for d in &m.decls {
+        d.params.iter().chain([&d.ret]).for_each(|t| f(&d.name, t));
+    }
+    for s in &m.statics {
+        f(&s.name, &s.ty);
+    }
+    for g in &m.funcs {
+        g.params
+            .iter()
+            .map(|p| &p.1)
+            .chain([&g.ret])
+            .for_each(|t| f(&g.name, t));
+        g.slots.iter().for_each(|s| f(&g.name, &s.1));
+        for b in &g.blocks {
+            for i in &b.insts {
+                inst_value_tys(i).into_iter().for_each(|t| f(&g.name, t));
+                if let Inst::Call { ret, .. } = i {
+                    f(&g.name, ret);
+                }
+                for o in inst_opds(i) {
+                    if let Opd::Int(t, _) = o {
+                        f(&g.name, t);
+                    }
+                }
+            }
+            match &b.term {
+                Term::CondBr(Opd::Int(t, _), ..) | Term::Ret(Some((_, Opd::Int(t, _)))) => {
+                    f(&g.name, t);
+                }
+                _ => {}
+            }
+            if let Term::Ret(Some((t, _))) = &b.term {
+                f(&g.name, t);
+            }
+        }
+    }
+}
+
 pub fn verify(m: &Module) -> Vec<String> {
     let mut out = Vec::new();
+    // GL5: kiểu có chỉ số vượt `u32` (báo thêm vào các kiểm tra G0308/G0309 cũ, không thay chúng)
+    for_each_ty(m, |n, t| {
+        if !ty_index_ok(t) {
+            out.push(format!(
+                "G0309: @{n}: GL5: kiểu có chỉ số mảng/số trường vượt u32::MAX"
+            ));
+        }
+    });
     let mut dseen = BTreeSet::new();
     for d in &m.decls {
         if !dseen.insert(&d.name) {
