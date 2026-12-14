@@ -1,6 +1,6 @@
 //! V4-38f E2 (ADR §27.1(1), §27.4(3); hợp đồng G12(b) ở `docs/TCB_INTRINSICS.md`): `■ [f64; N]` liệt kê toàn hằng HỮU HẠN, N > 1 024 ⇒ global có bộ khởi tạo
 //! `[N x i64]` chứa ẢNH BIT `f64::to_bits` (không hàm init, không `store`; Guard G12 không đổi chữ).
-//! Vi sai exe ≡ MÔ HÌNH Rust độc lập: tổng có trọng số 2^-20 (cộng tuần tự IEEE), số phần tử âm theo `1.0 / x < 0` (phân biệt `0.0`/`-0.0`), số phần tử `== 0.0`,
+//! Vi sai exe ≡ MÔ HÌNH Rust độc lập: băm đa thức mod 1 000 003 của `to_bits()` TỪNG phần tử (bit-exact, phân biệt `0.0`/`-0.0`, subnormal), `to_bits` của phần tử mẫu, tổng có trọng số 2^-20 (cộng tuần tự IEEE), số phần tử âm theo `1.0 / x < 0` (phân biệt `0.0`/`-0.0`), số phần tử `== 0.0`,
 //! và so từng phần tử mẫu với literal (cùng chữ). Giá trị: `0.0`, `-0.0`, `1.0`, `0.1`, min normal, subnormal nhỏ nhất, max, literal cần làm tròn (17+ chữ số), hạt cố định.
 //! N ∈ {1 025, 4 096, 65 536} × 3 hồ sơ; biên phạm vi (≤ 1 024, phần tử không hằng, tuple chứa f64 ⇒ đường V4-38c). Chỉ Unix.
 #![cfg(all(feature = "llvm", unix))]
@@ -85,6 +85,9 @@ fn lit(x: f64) -> String {
     }
 }
 
+/// modulo của băm theo BIT (`to_bits`, đường lấy bit của Grit): so từng phần tử bit-exact
+const HM: u64 = 1_000_003;
+
 const SCALE: f64 = 1.0 / 1_048_576.0; // 2^-20, chính xác
 
 /// giá trị phần tử `i`: 14 giá trị đặc biệt đầu, sau đó bit ngẫu nhiên hữu hạn (gồm subnormal)
@@ -125,8 +128,9 @@ fn program(n: usize, seed: u64) -> String {
     let list = v.iter().map(|&x| lit(x)).collect::<Vec<_>>().join(", ");
     // mô hình độc lập
     let mut sum = 0.0f64;
-    let (mut neg, mut zero) = (0u64, 0u64);
+    let (mut neg, mut zero, mut hash) = (0u64, 0u64, 0u64);
     for &x in &v {
+        hash = (hash * 31 + x.to_bits() % HM) % HM;
         sum += x * SCALE;
         if x.is_sign_negative() {
             neg += 1;
@@ -146,17 +150,18 @@ fn program(n: usize, seed: u64) -> String {
         .iter()
         .map(|&k| {
             format!(
-                "  mis ← mis + 8u64 * ne(T[{k}usize], {l}) + 8u64 * ne(U[{k}usize], {l});\n",
-                l = lit(v[k])
+                "  mis ← mis + 8u64 * ne(T[{k}usize], {l}) + 8u64 * ne(U[{k}usize], {l});\n  ⎇ T[{k}usize].to_bits() != {b}u64 {{ mis ← mis + 128u64; }}\n",
+                l = lit(v[k]),
+                b = v[k].to_bits()
             )
         })
         .collect();
     format!(
         "■ T: [f64; {n}] ≔ [{list}];\n■ U: [f64; {n}] ≔ T;\n■ W: f64 ≔ T[1usize];\n\
 ƒ ne(a: f64, b: f64) → u64 ! ∅ {{ ⎇ a < b {{ 1u64 }} ⇝ {{ ⎇ a > b {{ 1u64 }} ⇝ {{ 0u64 }} }} }}\n\
-ƒ main() → u64 ! ∅ {{\n  μmis ≔ 0u64;\n  μs ≔ 0.0f64;\n  μsu ≔ 0.0f64;\n  μneg ≔ 0u64;\n  μzero ≔ 0u64;\n  μi ≔ 0usize;\n\
-  ⟳ i < {n}usize ↓ {n}usize - i {{\n    s ← s + T[i] * 0.00000095367431640625f64;\n    su ← su + U[i] * 0.00000095367431640625f64;\n    ⎇ (1.0f64 / T[i]) < 0.0f64 {{ neg ← neg + 1u64; }}\n    ⎇ ne(T[i], 0.0f64) == 0u64 {{ zero ← zero + 1u64; }}\n    i ← i + 1usize;\n  }}\n\
-  mis ← mis + ne(s, {sum}) + ne(su, {sum});\n  ⎇ neg != {neg}u64 {{ mis ← mis + 2u64; }}\n  ⎇ zero != {zero}u64 {{ mis ← mis + 4u64; }}\n  ⎇ (1.0f64 / W) > 0.0f64 {{ mis ← mis + 16u64; }}\n{samples}  mis\n}}\n",
+ƒ main() → u64 ! ∅ {{\n  μmis ≔ 0u64;\n  μs ≔ 0.0f64;\n  μsu ≔ 0.0f64;\n  μneg ≔ 0u64;\n  μzero ≔ 0u64;\n  μh ≔ 0u64;\n  μhu ≔ 0u64;\n  μi ≔ 0usize;\n\
+  ⟳ i < {n}usize ↓ {n}usize - i {{\n    s ← s + T[i] * 0.00000095367431640625f64;\n    su ← su + U[i] * 0.00000095367431640625f64;\n    h ← (h * 31u64 + T[i].to_bits() % 1000003u64) % 1000003u64;\n    hu ← (hu * 31u64 + U[i].to_bits() % 1000003u64) % 1000003u64;\n    ⎇ (1.0f64 / T[i]) < 0.0f64 {{ neg ← neg + 1u64; }}\n    ⎇ ne(T[i], 0.0f64) == 0u64 {{ zero ← zero + 1u64; }}\n    i ← i + 1usize;\n  }}\n\
+  mis ← mis + ne(s, {sum}) + ne(su, {sum});\n  ⎇ h != {hash}u64 {{ mis ← mis + 32u64; }}\n  ⎇ hu != {hash}u64 {{ mis ← mis + 64u64; }}\n  ⎇ neg != {neg}u64 {{ mis ← mis + 2u64; }}\n  ⎇ zero != {zero}u64 {{ mis ← mis + 4u64; }}\n  ⎇ (1.0f64 / W) > 0.0f64 {{ mis ← mis + 16u64; }}\n{samples}  mis\n}}\n",
         sum = lit(sum),
     )
 }
@@ -195,9 +200,13 @@ fn check_profile(profile: &str) {
             !g.contains("double"),
             "{n}/{profile}: bộ khởi tạo không được chứa double (G12 không đổi)"
         );
-        // không hàm init của T: không `store` mỗi phần tử (main ở dev có ~517 `store` của biến cục bộ; hàm init cũ có ≥ N ≥ 1 025)
-        let stores = r.ir.lines().filter(|l| l.contains(" store ")).count();
-        assert!(stores < 600, "{n}/{profile}: còn {stores} `store` (hàm init liệt kê cần ≥ N)");
+        // không hàm init của T: đường V4-38c cũ có ≥ N `store double` (một mỗi phần tử); `main` ở dev chỉ có ~90 `store double` (đối số, biến cục bộ)
+        let stores = r
+            .ir
+            .lines()
+            .filter(|l| l.contains(" store double "))
+            .count();
+        assert!(stores < 500, "{n}/{profile}: còn {stores} `store double`");
         assert!(r.secs <= 20.0, "{n}/{profile}: {:.1} s > 20 s", r.secs);
     }
 }
