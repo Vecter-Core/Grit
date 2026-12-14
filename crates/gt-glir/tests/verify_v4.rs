@@ -194,23 +194,13 @@ fn abort_mod(kind: &str) -> gt_glir::Module {
 /// GL4: `abort` với loại ngoài bảng `ABORT_KINDS` ⇒ G0115 (bộ hạ vốn đã bác; thông dịch nhận mọi chuỗi): lạ, sai hoa/thường, rỗng, có khoảng trắng.
 #[test]
 fn abort_with_an_unknown_kind_is_refused_v4_42a() {
-    for k in [
-        "bogus",
-        "Bounds",
-        "",
-        "overflow ",
-        "OVERFLOW",
-        "index_out_of_bounds\n",
-    ] {
+    for k in ["bogus", "Bounds", "", "overflow ", "OVERFLOW", "index_out_of_bounds\n"] {
         let e = verify(&abort_mod(k));
         assert_eq!(count(&e, "G0115"), 1, "{k:?}: {e:?}");
     }
     // đường văn bản: cùng kết quả
     assert_eq!(
-        count(
-            &errs("glir 1\nfn @f() -> void {\nentry:\n  abort bogus\n}\n"),
-            "G0115"
-        ),
+        count(&errs("glir 1\nfn @f() -> void {\nentry:\n  abort bogus\n}\n"), "G0115"),
         1
     );
 }
@@ -222,5 +212,38 @@ fn every_kind_in_the_abort_table_is_accepted_v4_42a() {
     for k in gt_glir::ABORT_KINDS {
         let e = verify(&abort_mod(k));
         assert!(e.is_empty(), "{k}: {e:?}");
+    }
+}
+
+// ───────────────────────── GL5 (V4-42b): cỡ chỉ số của kiểu ─────────────────────────
+
+/// GL5: mọi `[n x T]` có `n ≤ u32::MAX`, mọi struct có ≤ `u32::MAX` trường ⇒ khác là G0309 (bộ hạ vốn đã bác bằng `u32::try_from`):
+/// phần tử cỡ 0 (cỡ tổng 0 ⇒ `size_ok` qua), 4 GiB `i8` (< `isize::MAX` ⇒ qua), và lồng trong struct.
+#[test]
+fn a_type_with_an_oversized_array_index_is_refused_v4_42b() {
+    for ty in [
+        "[5000000000 x {}]",
+        "[4294967296 x i8]",
+        "{[4294967296 x {}]}",
+        "{i32, [1 x [4294967296 x {}]]}",
+    ] {
+        let slot = errs(&format!(
+            "glir 1\nfn @f() -> void {{\nslot $s: {ty}\nentry:\n  ret void\n}}\n"
+        ));
+        assert_eq!(count(&slot, "G0309"), 1, "slot {ty}: {slot:?}");
+        let st = errs(&format!(
+            "glir 1\nstatic @S = {ty} init @s.init\nfn @s.init() -> {ty} {{\nslot $t: {ty}\nentry:\n  %v = load {ty} $t\n  ret {ty} %v\n}}\n"
+        ));
+        assert!(count(&st, "G0309") >= 1, "static {ty}: {st:?}");
+    }
+}
+
+/// GL5 ca dương sát biên: `u32::MAX` phần tử cỡ 0 và mảng thường.
+#[test]
+fn array_lengths_up_to_u32_max_are_accepted_v4_42b() {
+    for ty in ["[4294967295 x {}]", "[1024 x i64]"] {
+        assert_clean(&format!(
+            "glir 1\nfn @f() -> void {{\nslot $s: {ty}\nentry:\n  ret void\n}}\n"
+        ));
     }
 }
