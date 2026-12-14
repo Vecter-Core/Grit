@@ -46,13 +46,13 @@ Nhãn hiện hành: **`1.0.0-rc7`** (ứng viên, **CHƯA** phải `1.0.0-seed`)
 - Không thêm cú pháp/từ khoá/intrinsic nếu chưa có ADR + hợp đồng TCB. Phiên viết chương trình Grit chỉ sửa `apps/` và ghi `docs/USER_BUGS.md`.
 
 ## 4. Điều kiện chuyển Giai đoạn (GRIT_PLAN §7) — 12 điều kiện (kiểm 2026-11-18, giữ nguyên tới nay)
-Đạt: **#4** (mã lỗi có tài liệu + test), **#7** (Obligation IR đóng băng, ADR-039), **#11** (E0601/E0307), **#12** (capability). Đạt có điều kiện: **#1** (test xanh; còn false negative tiềm ẩn), **#3** (6 dogfood + benchmark, một máy), **#5** (tái lập ở `dev`; chưa `release`), **#9** (đột biến 361/591/554: chấp nhận bằng lập luận + 24.143 chương trình đo máy), **#10** (191 đột biến M7 nhóm nguy hiểm: 30 chỉ có lập luận; `--checks=all` mặc định). **Chưa**: **#2** (fuzz lexer 1,2 h / parser 2,0 h trên 24 h; `fuzz.yml` chưa có `check`), **#6** (Giang đọc KNOWN_LIMITATIONS), **#8** (schema JSON đã khoá; LSP mới có chẩn đoán/định dạng/hover/định nghĩa cấp item). **Phase 1 CHƯA xong.**
+Đạt: **#4** (mã lỗi có tài liệu + test), **#7** (Obligation IR đóng băng, ADR-039), **#11** (E0601/E0307), **#12** (capability). Đạt có điều kiện: **#1** (test xanh; còn false negative tiềm ẩn), **#3** (6 dogfood + benchmark, một máy), **#5** (tái lập ở `dev`; chưa `release`), **#9** (đột biến 361/591/554: chấp nhận bằng lập luận + 24.143 chương trình đo máy), **#10** (191 đột biến M7 nhóm nguy hiểm: 30 chỉ có lập luận; `--checks=all` mặc định). **Chưa**: **#2** ĐẠT (2026-12-14, Giang chạy trên Windows: lexer 24,08 h / parser 24,07 h TRÊN BĂM HIỆN TẠI `69883f4b8853`/`4e3add5928d9`, 288 phiên `ok`, 0 phiên lỗi; `python tools/fuzz_total.py --done-on-current-hash` exit 0; mã lexer/parser không đổi băm kể từ đó; fuzz `check` chưa nằm trong điều kiện 24 h), **#6** (Giang đọc KNOWN_LIMITATIONS), **#8** (schema JSON đã khoá; LSP mới có chẩn đoán/định dạng/hover/định nghĩa cấp item). **Phase 1 CHƯA xong.**
 
 ## 5. Điều kiện nhãn `1.0.0-seed` (sáu mục A1–A6; định nghĩa: mục 9 dưới)
 | Mục | Trạng thái | Ghi chú |
 |---|---|---|
 | A1 dùng được | có điều kiện | dogfood + capstone chạy đúng; capstone K1/K2/K4 trên Windows và phiên sạch viết lại **CHƯA** |
-| A2 an toàn | **CHƯA** | fuzz ≪ 24 h; không TSan/loom đầy đủ; đọc chéo khác họ chỉ ở `gt-rt` + `gt-guard` (≈ 2.650 dòng); ≈ 63.000 dòng checker chưa đọc chéo |
+| A2 an toàn | **CHƯA** | fuzz lexer/parser 24 h ĐÃ ĐẠT (2026-12-14); còn thiếu: không TSan/loom đầy đủ; đọc chéo khác họ chỉ ở `gt-rt` + `gt-guard` (≈ 2.650 dòng); ≈ 63.000 dòng checker chưa đọc chéo |
 | A3 cổng xanh liền mạch | đạt | Windows rc7 xanh (mục 2); Linux rc7 **CHƯA** |
 | A4 tái lập & di động | có điều kiện | exe Grit tái lập (dev, release, release-o2); tái lập của chính `gritc` chưa đo |
 | A5 tài liệu kiểm được | đạt | `tools/doc_test.py` (207 khối) + `STD_REFERENCE` khoá từng byte |

@@ -157,6 +157,13 @@ pub fn build_both_opt(
         Ok(m) => m,
         Err(e) => return Built::Bad(format!("GLIR→LLVM: {e}")),
     };
+    // V4-38b (Guard G10): `gritc` thêm `probe-stack=inline-asm` cho mọi hàm có thân ở `compile`; đường GLIR→LLVM (chỉ dùng trong test) làm ĐÚNG như vậy trước Guard
+    let probe = ctx.create_string_attribute("probe-stack", "inline-asm");
+    for f in m.get_functions() {
+        if f.count_basic_blocks() > 0 {
+            f.add_attribute(gt_llvm::inkwell::attributes::AttributeLoc::Function, probe);
+        }
+    }
     let mut guard = gt_guard::check_module(&m, &input);
     let glir_facts = gt_guard::pre_facts(&m);
     guard.extend(gt_glirllvm::check_abort_cover(
@@ -767,6 +774,36 @@ fn normalize(lines: &[String]) -> String {
     rename(&kept)
 }
 
+/// Các tên `%…` (không gồm `%`) theo thứ tự xuất hiện trong `s` — cùng quy tắc tách tên với vòng chính của `rename`.
+fn percent_names(s: &str) -> Vec<String> {
+    let cs: Vec<char> = s.chars().collect();
+    let (mut i, mut out) = (0, Vec::new());
+    while i < cs.len() {
+        if cs[i] == '%' {
+            let mut j = i + 1;
+            if j < cs.len() && cs[j] == '"' {
+                j += 1;
+                while j < cs.len() && cs[j] != '"' {
+                    j += 1;
+                }
+                j += 1;
+            } else {
+                while j < cs.len()
+                    && (cs[j].is_alphanumeric() || matches!(cs[j], '_' | '.' | '$' | '-'))
+                {
+                    j += 1;
+                }
+            }
+            let name: String = cs[i + 1..j.min(cs.len())].iter().collect();
+            out.push(name.trim_matches('"').to_string());
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
 fn rename(lines: &[String]) -> String {
     let mut map: BTreeMap<String, usize> = BTreeMap::new();
     let id = |s: &str, map: &mut BTreeMap<String, usize>| -> String {
@@ -780,8 +817,23 @@ fn rename(lines: &[String]) -> String {
             l.truncate(p);
         }
         if k == 0 {
-            // dòng `define`: chỉ giữ kiểu (tên hàm/tham số khác nhau giữa hai đường)
-            l = l.split('@').next().unwrap_or("").to_string();
+            // dòng `define`: chỉ giữ kiểu (tên hàm/tham số khác nhau giữa hai đường). V4-44: nhưng tham số được ĐĂNG KÝ theo VỊ TRÍ (`%v0`, `%v1`, …)
+            // trước khi bỏ danh sách, để `sub %a, %b` và `sub %b, %a` (tham số đổi chỗ) không cho cùng văn bản; tham số không dùng vẫn chiếm vị trí.
+            let mut plist = String::new();
+            if let Some((_, after)) = l.split_once('@') {
+                let ps: Vec<String> = percent_names(after.split_once('(').map_or("", |x| x.1))
+                    .iter()
+                    .map(|n| id(n, &mut map))
+                    .collect();
+                // giữ danh sách vị trí `(%v0, %v1, …)` TRONG văn bản: lượt `rename` thứ hai (sau khi bỏ alloca chết) cần thấy chúng
+                plist = format!("({})", ps.join(", "));
+            }
+            l = format!("{}{plist}", l.split('@').next().unwrap_or(""));
+            if !plist.is_empty() {
+                // đã là `%vN` cuối cùng: không cho vòng tách tên bên dưới đổi số lần nữa
+                res.push(l.trim().to_string());
+                continue;
+            }
         }
         let t = l.trim_start();
         if t.is_empty() || t.starts_with(';') {

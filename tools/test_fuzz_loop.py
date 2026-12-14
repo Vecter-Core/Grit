@@ -41,8 +41,11 @@ class FuzzLoopPlan(unittest.TestCase):
 
 
 class FuzzTotal(unittest.TestCase):
-    def run_total(self, *a):
-        return subprocess.run([sys.executable, "tools/fuzz_total.py", *a], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    def run_total(self, *a, log=None):
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        if log is not None:
+            env["FUZZ_LOG_PATH"] = log
+        return subprocess.run([sys.executable, "tools/fuzz_total.py", *a], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", env=env)
 
     def test_prints_hours_on_current_hash_and_number_of_hashed_files(self):
         p = self.run_total()
@@ -56,8 +59,13 @@ class FuzzTotal(unittest.TestCase):
         self.assertIn("crates/gt-parser/src/", p.stdout)
 
     def test_kind_done_is_false_below_24_hours(self):
-        self.assertEqual(self.run_total("--kind-done", "lex").returncode, 1)
-        self.assertEqual(self.run_total("--kind-done", "parse").returncode, 1)
+        # nhật ký rỗng riêng (không phụ thuộc docs/FUZZ_LOG.jsonl thật, vốn đã đủ 24 giờ)
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            empty = os.path.join(d, "log.jsonl")
+            open(empty, "w").close()
+            self.assertEqual(self.run_total("--kind-done", "lex", log=empty).returncode, 1)
+            self.assertEqual(self.run_total("--kind-done", "parse", log=empty).returncode, 1)
 
 
 if __name__ == "__main__":

@@ -367,9 +367,9 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ bn_cmp(a: &[u32; 40], b: &[u32; 40]) → Ordering ! ∅` — so sánh a với b
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ bn_mul_pow2(a: &![u32; 40], n: usize) ! ∅` — a ← a · 2^n
+- `ƒ bn_mul_pow2(a: &![u32; 40], n: usize) ! ∅` — a ← a · 2^n V4-25: a · 2^n mod 2^1280 = 0 khi n ≥ 1280 (a là [u32; 40] = 1280 bit, phép nhân cuộn): trả 0 NGAY, không lặp O(n/31) (n = 10^10 từng treo)
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ bn_mul_pow10(a: &![u32; 40], n: usize) ! ∅` — a ← a · 10^n
+- `ƒ bn_mul_pow10(a: &![u32; 40], n: usize) ! ∅` — a ← a · 10^n V4-25: 10^n chia hết cho 2^n nên a · 10^n mod 2^1280 = 0 khi n ≥ 1280: trả 0 ngay
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ dr_lt(c: Ordering, incl: bool) → bool ! ∅` — 1 nếu `c < rounding` (rounding = Greater khi khoảng đóng `incl`, Equal khi mở)
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
@@ -391,7 +391,7 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ f64_fill(buf_: &![u8; 32], p: usize, c: u8, cnt: usize) → usize ! ∅` — `c` lặp `cnt` lần
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ f64_put_exp(buf_: &![u8; 32], p: usize, ex: i64) → usize ! ∅` — số mũ thập phân của dạng khoa học: dấu `-` nếu âm, rồi các chữ số
+- `ƒ f64_put_exp(buf_: &![u8; 32], p: usize, ex: i64) → usize ! ∅` — số mũ thập phân của dạng khoa học: dấu `-` nếu âm, rồi các chữ số (V4-30: độ lớn `(−(ex+1)) + 1` như `fmt_i64` ⇒ đúng cả với `i64::MIN`)
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ f64_layout(buf_: &![u8; 32], p0: usize, ds: &[u8; 24], n: usize, k: i64) → usize ! ∅` — bố cục của `{:?}`: k > 16 hoặc k < −3 (|x| ≥ 1e16 hoặc < 1e-4) ⇒ dạng khoa học `d.ddde±x`, ngược lại thập phân với ít nhất một chữ số sau dấu chấm
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
@@ -413,7 +413,7 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ dec_to_bits(a: &!F64Dec) → u64 ! ∅` — bit IEEE (không dấu) của số thập phân đã đọc; `a` bị dịch (huỷ)
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ ci_rest_eq(s: &[u8], p: usize, lit: &[u8]) → bool ! ∅` — so khớp không phân biệt hoa thường `s[p..]` với `lit` (chữ thường ASCII), toàn bộ phần còn lại
+- `ƒ ci_rest_eq(s: &[u8], p: usize, lit: &[u8]) → bool ! ∅` — so khớp không phân biệt hoa thường `s[p..]` với `lit` (chữ thường ASCII), toàn bộ phần còn lại; `p > s.len()` ⇒ `false` (V4-30: không underflow)
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ dec_read(s: &[u8], p0: usize, a: &!F64Dec) → bool ! ∅` — đọc phần mantissa (+ mũ) của `s[p0..]` vào `a`; `false` nếu sai văn phạm
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
@@ -602,7 +602,7 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: không
 - `ƒ contains_key(&self, k: &K) → bool ! ∅`
   - hiệu ứng: `∅`; abort: không
-- `ƒ place(&!self, idx0: usize) ! ∅` — đặt `ents[idx0]` vào ô trống đầu tiên của chuỗi dò (bảng luôn còn ô trống: tải < 1/2)
+- `ƒ place(&!self, idx0: usize) ! ∅` — đặt `ents[idx0]` vào ô trống đầu tiên của chuỗi dò (bảng luôn còn ô trống: tải < 1/2); không làm gì nếu `ents[idx0]` đã có ô (xem V4-24 dưới) V4-24: nội bộ của `insert`/`rebuild` (công khai do FREEZE) và TOÀN PHẦN + IDEMPOTENT: `cap == 0` ⇒ không làm gì; gặp ô `== idx0 + 1` (đã đặt) ⇒ dừng không ghi. Bất biến: ô chỉ bị xoá khi `rebuild` (đặt lại toàn bộ) ⇒ entry đã đặt luôn nằm trên chuỗi dò của nó TRƯỚC ô trống đầu tiên ⇒ kiểm trùng đúng; mỗi chỉ số `ents` xuất hiện ≤ 1 lần trong `slots` ⇒ số ô dùng ≤ `ents.len()` ≤ cap/2 (`insert` kiểm `(ents.len()+1)·2 > cap` trước `push`) ⇒ luôn còn ô trống. `idx0` ngoài biên ⇒ abort `index` (lớn tiếng).
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ rebuild(&!self, newcap_: usize) ! {mem}` — dựng lại với `newcap_` ô: bỏ entry đã xoá, rồi đặt lại mọi entry sống
   - hiệu ứng: `{mem}`; abort: toàn phần theo thiết kế (xem mặc định ở trên)

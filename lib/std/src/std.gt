@@ -508,29 +508,35 @@
 }
 
 // a ← a · 2^n
+// V4-25: a · 2^n mod 2^1280 = 0 khi n ≥ 1280 (a là [u32; 40] = 1280 bit, phép nhân cuộn): trả 0 NGAY, không lặp O(n/31) (n = 10^10 từng treo)
 ◈ ƒ bn_mul_pow2(a: &![u32; 40], n: usize) ! ∅ {
-  μr ≔ n;
-  ⟳ r >= 31usize ↓ r {
-    bn_mul_small(&!*a, 2147483648u32);
-    r ← r - 31usize;
+  ⎇ n >= 1280usize { bn_zero(&!*a); } ⇝ {
+    μr ≔ n;
+    ⟳ r >= 31usize ↓ r {
+      bn_mul_small(&!*a, 2147483648u32);
+      r ← r - 31usize;
+    }
+    μp ≔ 1u32;
+    μj ≔ 0usize;
+    ⟳ j < r ↓ r - j { p ← p *% 2u32; j ← j + 1usize; }
+    bn_mul_small(&!*a, p);
   }
-  μp ≔ 1u32;
-  μj ≔ 0usize;
-  ⟳ j < r ↓ r - j { p ← p *% 2u32; j ← j + 1usize; }
-  bn_mul_small(&!*a, p);
 }
 
 // a ← a · 10^n
+// V4-25: 10^n chia hết cho 2^n nên a · 10^n mod 2^1280 = 0 khi n ≥ 1280: trả 0 ngay
 ◈ ƒ bn_mul_pow10(a: &![u32; 40], n: usize) ! ∅ {
-  μr ≔ n;
-  ⟳ r >= 9usize ↓ r {
-    bn_mul_small(&!*a, 1000000000u32);
-    r ← r - 9usize;
+  ⎇ n >= 1280usize { bn_zero(&!*a); } ⇝ {
+    μr ≔ n;
+    ⟳ r >= 9usize ↓ r {
+      bn_mul_small(&!*a, 1000000000u32);
+      r ← r - 9usize;
+    }
+    μp ≔ 1u32;
+    μj ≔ 0usize;
+    ⟳ j < r ↓ r - j { p ← p *% 10u32; j ← j + 1usize; }
+    bn_mul_small(&!*a, p);
   }
-  μp ≔ 1u32;
-  μj ≔ 0usize;
-  ⟳ j < r ↓ r - j { p ← p *% 10u32; j ← j + 1usize; }
-  bn_mul_small(&!*a, p);
 }
 
 // ---------------------------------------------------------------- in f64 (Dragon4 dạng ngắn nhất đúng, như `format!("{:?}")` của Rust)
@@ -677,10 +683,10 @@
   q
 }
 
-// số mũ thập phân của dạng khoa học: dấu `-` nếu âm, rồi các chữ số
+// số mũ thập phân của dạng khoa học: dấu `-` nếu âm, rồi các chữ số (V4-30: độ lớn `(−(ex+1)) + 1` như `fmt_i64` ⇒ đúng cả với `i64::MIN`)
 ◈ ƒ f64_put_exp(buf_: &![u8; 32], p: usize, ex: i64) → usize ! ∅ {
   μq ≔ p;
-  mag ≔ ⎇ ex < 0i64 { buf_[q] ← 45u8; q ← q + 1usize; (0i64 - ex) as u64 } ⇝ { ex as u64 };
+  mag ≔ ⎇ ex < 0i64 { buf_[q] ← 45u8; q ← q + 1usize; ((0i64 - (ex + 1i64)) as u64) + 1u64 } ⇝ { ex as u64 };
   μtmp ≔ [0u8; 24];
   s ≔ fmt_u64(&!tmp, mag);
   μi ≔ s;
@@ -928,10 +934,10 @@
   }
 }
 
-// so khớp không phân biệt hoa thường `s[p..]` với `lit` (chữ thường ASCII), toàn bộ phần còn lại
+// so khớp không phân biệt hoa thường `s[p..]` với `lit` (chữ thường ASCII), toàn bộ phần còn lại; `p > s.len()` ⇒ `false` (V4-30: không underflow)
 ◈ ƒ ci_rest_eq(s: &[u8], p: usize, lit: &[u8]) → bool ! ∅ {
   n ≔ s.len();
-  ⎇ n - p != lit.len() { false } ⇝ {
+  ⎇ p > n { false } ⇝ { ⎇ n - p != lit.len() { false } ⇝ {
     μok ≔ true;
     μi ≔ 0usize;
     ⟳ i < lit.len() ↓ lit.len() - i {
@@ -941,7 +947,7 @@
       i ← i + 1usize;
     }
     ok
-  }
+  } }
 }
 
 // đọc phần mantissa (+ mũ) của `s[p0..]` vào `a`; `false` nếu sai văn phạm
@@ -1136,17 +1142,24 @@
     ⌥ self.find(k) { Some(i) ↦ Some(self.ents.as_slice()[i].v), None ↦ None }
   }
   ƒ contains_key(&self, k: &K) → bool ! ∅ { ¬self.find(k).is_none() }
-  // đặt `ents[idx0]` vào ô trống đầu tiên của chuỗi dò (bảng luôn còn ô trống: tải < 1/2)
+  // đặt `ents[idx0]` vào ô trống đầu tiên của chuỗi dò (bảng luôn còn ô trống: tải < 1/2); không làm gì nếu `ents[idx0]` đã có ô (xem V4-24 dưới)
+  // V4-24: nội bộ của `insert`/`rebuild` (công khai do FREEZE) và TOÀN PHẦN + IDEMPOTENT: `cap == 0` ⇒ không làm gì; gặp ô `== idx0 + 1` (đã đặt) ⇒ dừng không ghi.
+  // Bất biến: ô chỉ bị xoá khi `rebuild` (đặt lại toàn bộ) ⇒ entry đã đặt luôn nằm trên chuỗi dò của nó TRƯỚC ô trống đầu tiên ⇒ kiểm trùng đúng; mỗi chỉ số `ents`
+  // xuất hiện ≤ 1 lần trong `slots` ⇒ số ô dùng ≤ `ents.len()` ≤ cap/2 (`insert` kiểm `(ents.len()+1)·2 > cap` trước `push`) ⇒ luôn còn ô trống. `idx0` ngoài biên ⇒ abort `index` (lớn tiếng).
   ƒ place(&!self, idx0: usize) ! ∅ {
     cap_ ≔ self.slots.len();
-    h ≔ self.ents.as_slice()[idx0].h;
-    μp ≔ (h % (cap_ as u64)) as usize;
-    μstep ≔ 0usize;
-    ⟳ step < cap_ ↓ cap_ - step {
-      μs ≔ self.slots.as_mut_slice();
-      ⎇ s[p] == 0usize { s[p] ← idx0 + 1usize; step ← cap_; } ⇝ {
-        p ← (p + 1usize) % cap_;
-        step ← step + 1usize;
+    ⎇ cap_ == 0usize { } ⇝ {
+      h ≔ self.ents.as_slice()[idx0].h;
+      μp ≔ (h % (cap_ as u64)) as usize;
+      μstep ≔ 0usize;
+      ⟳ step < cap_ ↓ cap_ - step {
+        μs ≔ self.slots.as_mut_slice();
+        ⎇ s[p] == 0usize { s[p] ← idx0 + 1usize; step ← cap_; } ⇝ {
+          ⎇ s[p] == idx0 + 1usize { step ← cap_; } ⇝ {
+            p ← (p + 1usize) % cap_;
+            step ← step + 1usize;
+          }
+        }
       }
     }
   }

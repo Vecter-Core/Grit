@@ -1,0 +1,4 @@
+// expect: fail E0703
+// note: V4-08 (Gemini V4): đệ quy đa hình trong hàm generic CHƯA gọi (`f<T>` gọi `f<Option<T>>`) làm đồ thị instance của gt-term nở kiểu lồng vô hạn (trước sửa: hết bộ nhớ, abort); nay cắt ở độ sâu `MAX_INSTANCE_DEPTH` và lùi về đồ thị bảo thủ
+ƒ f<T>(x: T) ! ∅ { f(Option::Some(x)) }
+ƒ main() → u32 ! ∅ { 0u32 }

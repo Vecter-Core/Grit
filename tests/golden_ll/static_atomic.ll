@@ -9,7 +9,7 @@ target triple = "x86_64-pc-windows-msvc"
 ; Function Attrs: noreturn
 declare void @gritrt_abort(i32) #0
 
-define i32 @prog__main.06e433423c68530e() {
+define i32 @prog__main.06e433423c68530e() #1 {
 alloca:
   %l0 = alloca i32, align 4
   %l1 = alloca {}, align 8
@@ -38,7 +38,7 @@ bb2:                                              ; preds = %bb1
   ret i32 %ret
 }
 
-define {} @prog__worker.c0e26e01e9729395(i32 %0) {
+define {} @prog__worker.c0e26e01e9729395(i32 %0) #1 {
 alloca:
   %l0 = alloca {}, align 8
   %l1 = alloca i32, align 4
@@ -66,7 +66,7 @@ bb1:                                              ; preds = %bb0
   ret {} %ret
 }
 
-define { i32 } @prog__COUNT.64a39aefa184457a() {
+define { i32 } @prog__COUNT.64a39aefa184457a() #1 {
 alloca:
   %l0 = alloca { i32 }, align 8
   br label %bb0
@@ -80,7 +80,7 @@ bb1:                                              ; preds = %bb0
   ret { i32 } %ret
 }
 
-define void @gt_entry() {
+define void @gt_entry() #1 {
 entry:
   call void @gritrt_dev_checks()
   %sinit = call { i32 } @prog__COUNT.64a39aefa184457a()
@@ -93,13 +93,14 @@ declare void @gritrt_dev_checks()
 
 declare i32 @gritrt_start(ptr)
 
-define i32 @main() {
+define i32 @main() #1 {
 entry:
   %r = call i32 @gritrt_start(ptr @gt_entry)
   ret i32 %r
 }
 
 attributes #0 = { noreturn }
+attributes #1 = { "probe-stack"="inline-asm" }
 
 !gt.attest = !{!0}
 !gt.instances = !{!1}

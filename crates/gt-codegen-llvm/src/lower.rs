@@ -26,7 +26,7 @@ use inkwell::targets::{
     CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetData, TargetMachine,
 };
 use inkwell::types::{
-    BasicMetadataTypeEnum, BasicType, BasicTypeEnum, FunctionType, IntType, StructType,
+    AnyType, BasicMetadataTypeEnum, BasicType, BasicTypeEnum, FunctionType, IntType, StructType,
 };
 use inkwell::values::{
     BasicMetadataValueEnum, BasicValue, BasicValueEnum, FunctionValue, GlobalValue, IntValue,
@@ -114,6 +114,40 @@ pub enum Inject {
     PostUnreachable,
     /// thêm lời gọi `gritrt_spawn` KHÔNG mang `!gt.obl`
     PostUntaggedSpawn,
+    // ---- lỗi chèn bộ khởi tạo global (V4-38e, Guard G12): TRƯỚC tối ưu (`ir:global-*`) hoặc SAU tối ưu (`post:global-*`) ----
+    /// thêm một global có bộ khởi tạo xấu (trước tối ưu)
+    Global(GlobalFault),
+    /// như `Global` nhưng chèn sau tối ưu (chỉ có tác dụng ở hồ sơ release)
+    PostGlobal(GlobalFault),
+    // ---- lỗi chèn thuộc tính tham số/trả về TRƯỚC tối ưu (V4-38d, Guard G13): `GRITC_FAULT=ir:param-*|ir:ret-*` ----
+    /// gắn thuộc tính tham số/trả về lên một hàm CÓ SẴN của Grit/runtime (không thêm hàm lạ: chỉ G13 được phép từ chối)
+    Attr(AttrFault),
+}
+
+/// Dạng thuộc tính tham số/trả về xấu (V4-38d, Guard G13): chỉ để kiểm Guard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttrFault {
+    /// `noalias` ở tham số `ptr` của `gritrt_start`
+    ParamNoalias,
+    /// `sret(i8)` ở tham số `ptr` của `gritrt_start`
+    ParamSret,
+    /// `byval(i8)` ở tham số `ptr` của `gritrt_start`
+    ParamByval,
+    /// `noundef` ở giá trị trả về của `main`
+    RetNoundef,
+}
+
+/// Dạng bộ khởi tạo global xấu (V4-38e, Guard G12): chỉ để kiểm Guard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlobalFault {
+    /// `@static.gt.fault = global ptr @gt_entry` (con trỏ hàm)
+    FnPtr,
+    /// `@static.gt.fault = global i64 ptrtoint (ptr @gt_entry to i64)` (biểu thức hằng)
+    PtrToInt,
+    /// `@gt.rogue = global i32 7` (tên lạ, bộ khởi tạo khác 0)
+    RogueName,
+    /// `@static.gt.fault = global i32 undef`
+    Undef,
 }
 
 impl Inject {
@@ -129,6 +163,7 @@ impl Inject {
                 | Inject::PostNsw
                 | Inject::PostUnreachable
                 | Inject::PostUntaggedSpawn
+                | Inject::PostGlobal(_)
         )
     }
 }
@@ -138,6 +173,17 @@ impl Inject {
 pub struct Compiled {
     pub ir: String,
     pub object: Vec<u8>,
+    /// V4-38: trọng số ô lớn nhất của một giá trị SSA aggregate TRƯỚC tối ưu (bộ quét `ssa_aggregate_check`; ≤ `MAX_SSA_AGGREGATE_WEIGHT`)
+    pub ssa_weight_pre: u64,
+    /// như trên SAU `run_passes` (chỉ release*; `None` ở dev)
+    pub ssa_weight_post: Option<u64>,
+}
+
+/// Giá trị f64 của văn bản literal số thực (bỏ `_`, bỏ hậu tố `f64`; `str::parse::<f64>` của Rust làm tròn ĐÚNG về gần nhất, giữ dấu `-` và `-0.0`).
+/// MỘT nguồn mã hoá f64 cho `constant` và đường hằng `[f64; N]` (V4-38f, G12(b)): không có bước chuyển chữ→số thứ hai.
+fn f64_lit(text: &str) -> Option<f64> {
+    let t = text.replace('_', "");
+    t.trim_end_matches("f64").parse::<f64>().ok()
 }
 
 /// Tìm `main` (cùng quy tắc với `gritc run`): thân hạng nhất `<tệp>::main`, không tham số.
@@ -272,6 +318,8 @@ struct Cg<'ctx, 'a> {
     /// static: node → (global, kiểu)
     statics: BTreeMap<NodeId, (GlobalValue<'ctx>, Ty)>,
     static_order: Vec<NodeId>,
+    /// V4-38e: static có bộ khởi tạo HẰNG (`const_array_init`): global đã mang giá trị từ lúc nạp, KHÔNG hàm init, KHÔNG gọi trong `gt_entry`
+    const_statics: BTreeSet<NodeId>,
     /// instance đang được định nghĩa (để ghi cạnh gọi/giá trị hàm trong `get_fn`)
     cur: Option<Inst>,
     /// instance → các instance nó nhắc tới (gọi trực tiếp, giá trị hàm, `spawn`, …): đồ thị cho thứ tự khởi tạo static (FB-C21)
@@ -283,6 +331,13 @@ struct Cg<'ctx, 'a> {
     tramps: BTreeMap<Ty, FunctionValue<'ctx>>,
     /// symbol ASCII → (instance, dạng đọc được): phát hiện va chạm băm và là nguồn của `!gt.instances`
     inst_names: BTreeMap<String, (Inst, String)>,
+    /// V4-39: kiểu Grit → kiểu LLVM đã hạ, và bố cục `gt-layout` đã tính (kiểu "cây" 2^n lá chỉ có n kiểu phân biệt)
+    ty_memo: std::cell::RefCell<BTreeMap<Ty, BasicTypeEnum<'ctx>>>,
+    layout_memo: std::cell::RefCell<gt_layout::LayoutMemo>,
+    /// V4-38: trọng số ô theo kiểu (trần đối tượng `gt_layout::MAX_OBJECT`)
+    weight_memo: std::cell::RefCell<gt_layout::WeightMemo>,
+    /// V4-38c: trọng số ô của KIỂU LLVM (cùng hàm với bộ quét `ssa_agg`; khoá = con trỏ kiểu) — quyết định đường `memmove` cho giá trị `w > MAX_SSA_AGGREGATE_WEIGHT`
+    llvm_weight_memo: std::cell::RefCell<std::collections::HashMap<usize, Option<u64>>>,
 }
 
 /// Biên dịch cả chương trình. Gọi SAU khi cổng phán quyết cho phép (xanh/vàng) — chính hàm này không kiểm lại M4–M9.
@@ -337,6 +392,7 @@ pub fn compile(
         nfuncs: 0,
         statics: BTreeMap::new(),
         static_order: Vec::new(),
+        const_statics: BTreeSet::new(),
         cur: None,
         inst_edges: BTreeMap::new(),
         inst_statics: BTreeMap::new(),
@@ -344,6 +400,10 @@ pub fn compile(
         inject: opts.inject,
         tramps: BTreeMap::new(),
         inst_names: BTreeMap::new(),
+        ty_memo: std::cell::RefCell::new(BTreeMap::new()),
+        layout_memo: std::cell::RefCell::new(gt_layout::LayoutMemo::new()),
+        weight_memo: std::cell::RefCell::new(gt_layout::WeightMemo::new()),
+        llvm_weight_memo: std::cell::RefCell::new(std::collections::HashMap::new()),
     };
 
     let main = find_main(bodies)?;
@@ -364,6 +424,9 @@ pub fn compile(
         }
         for i in done_statics..cg.static_order.len() {
             let node = cg.static_order[i];
+            if cg.const_statics.contains(&node) {
+                continue;
+            }
             cg.get_fn(&Inst {
                 node,
                 args: Vec::new(),
@@ -409,10 +472,28 @@ pub fn compile(
         llvm(cg.builder.build_call(ext, &[], ""))?;
         llvm(cg.builder.build_return(None))?;
     }
+    if let Some(Inject::Global(k)) = opts.inject {
+        inject_global(&cg, k)?;
+    }
+    if let Some(Inject::Attr(k)) = opts.inject {
+        inject_attr(&cg, k)?;
+    }
+    // V4-38b (stack clash, ADR §23.2(1); Guard G10 đòi lại): MỌI hàm có thân mang `"probe-stack"="inline-asm"` ⇒ prologue chạm từng trang 4 KiB từ cao xuống
+    // khi khung > 4 KiB (trang canh của luồng bị chạm TRƯỚC mọi ánh xạ kề). MỘT vòng trên module, SAU khi mọi hàm đã hạ và sau chèn lỗi trước-Guard,
+    // để hàm thêm sau này tự được che (hàm thêm SAU vòng này bị Guard từ chối). Không `stack-probe-size` (mặc định 4096 = một trang canh glibc).
+    let probe = ctx.create_string_attribute("probe-stack", "inline-asm");
+    for f in cg.module.get_functions() {
+        if f.count_basic_blocks() > 0 {
+            f.add_attribute(AttributeLoc::Function, probe);
+        }
+    }
     let violations = guard(&cg.module);
     if !violations.is_empty() {
         return Err(CodegenError::Guard(violations));
     }
+    // V4-38: trần chuyển aggregate theo giá trị, TRƯỚC mọi bước đắt (tối ưu, chọn lệnh); mọi hồ sơ như nhau
+    let ssa_weight_pre = crate::ssa_agg::ssa_aggregate_check(&cg.module)?;
+    let mut ssa_weight_post = None;
     if opts.opt.is_release() {
         cg.module
             .run_passes(RELEASE_PASSES, &tm, PassBuilderOptions::create())
@@ -420,7 +501,12 @@ pub fn compile(
         if let Err(e) = cg.module.verify() {
             return internal(format!("IR sau tối ưu không hợp lệ: {e}"));
         }
+        // V4-38: quét LẠI sau tối ưu (một pass có thể tạo giá trị aggregate mới trước khi chọn lệnh)
+        ssa_weight_post = Some(crate::ssa_agg::ssa_aggregate_check(&cg.module)?);
         if let Some(k) = opts.inject.filter(|k| k.is_post()) {
+            if let Inject::PostGlobal(g) = k {
+                inject_global(&cg, g)?;
+            }
             inject_post(&cg, k)?;
         }
         // GUARD-POST: kiểm IR SAU tối ưu (ADR-036 §6a); mọi vi phạm ⇒ từ chối, không sinh exe
@@ -434,7 +520,75 @@ pub fn compile(
     Ok(Compiled {
         ir,
         object: buf.as_slice().to_vec(),
+        ssa_weight_pre,
+        ssa_weight_post,
     })
+}
+
+/// V4-38d (Guard G13): gắn MỘT thuộc tính tham số/trả về lên hàm có sẵn; chỉ làm IR XẤU hơn.
+fn inject_attr(cg: &Cg<'_, '_>, k: AttrFault) -> R<()> {
+    let ctx = cg.ctx;
+    let (fname, loc, attr) = match k {
+        AttrFault::ParamNoalias => (
+            "gritrt_start",
+            AttributeLoc::Param(0),
+            ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("noalias"), 0),
+        ),
+        AttrFault::ParamSret => (
+            "gritrt_start",
+            AttributeLoc::Param(0),
+            ctx.create_type_attribute(
+                Attribute::get_named_enum_kind_id("sret"),
+                ctx.i8_type().as_any_type_enum(),
+            ),
+        ),
+        AttrFault::ParamByval => (
+            "gritrt_start",
+            AttributeLoc::Param(0),
+            ctx.create_type_attribute(
+                Attribute::get_named_enum_kind_id("byval"),
+                ctx.i8_type().as_any_type_enum(),
+            ),
+        ),
+        AttrFault::RetNoundef => (
+            "main",
+            AttributeLoc::Return,
+            ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("noundef"), 0),
+        ),
+    };
+    let Some(f) = cg.module.get_function(fname) else {
+        return internal(format!("inject_attr: thiếu hàm {fname}"));
+    };
+    f.add_attribute(loc, attr);
+    Ok(())
+}
+
+/// V4-38e (Guard G12): thêm MỘT global có bộ khởi tạo xấu; chỉ làm IR XẤU hơn.
+fn inject_global(cg: &Cg<'_, '_>, k: GlobalFault) -> R<()> {
+    let ctx = cg.ctx;
+    let Some(entry) = cg.module.get_function("gt_entry") else {
+        return internal("inject_global: thiếu gt_entry");
+    };
+    let fp = entry.as_global_value().as_pointer_value();
+    let g = match k {
+        GlobalFault::FnPtr => cg.module.add_global(
+            ctx.ptr_type(AddressSpace::default()),
+            None,
+            "static.gt.fault",
+        ),
+        GlobalFault::PtrToInt | GlobalFault::Undef => {
+            cg.module
+                .add_global(ctx.i64_type(), None, "static.gt.fault")
+        }
+        GlobalFault::RogueName => cg.module.add_global(ctx.i32_type(), None, "gt.rogue"),
+    };
+    match k {
+        GlobalFault::FnPtr => g.set_initializer(&fp),
+        GlobalFault::PtrToInt => g.set_initializer(&fp.const_to_int(ctx.i64_type())),
+        GlobalFault::RogueName => g.set_initializer(&ctx.i32_type().const_int(7, false)),
+        GlobalFault::Undef => g.set_initializer(&ctx.i64_type().get_undef()),
+    }
+    Ok(())
 }
 
 /// Chèn lỗi SAU tối ưu để kiểm Guard-post (`GRITC_FAULT=post:…`): chỉ làm IR XẤU hơn.
@@ -444,6 +598,11 @@ fn inject_post(cg: &Cg<'_, '_>, k: Inject) -> R<()> {
         let f = cg
             .module
             .add_function(name, ctx.void_type().fn_type(&[], false), None);
+        // như mọi hàm có thân của codegen (V4-38b): hàm lỗi chèn chỉ làm IR XẤU ĐÚNG MỘT cách, không thêm vi phạm G10
+        f.add_attribute(
+            AttributeLoc::Function,
+            ctx.create_string_attribute("probe-stack", "inline-asm"),
+        );
         let bb = ctx.append_basic_block(f, "bb0");
         cg.builder.position_at_end(bb);
         f
@@ -489,6 +648,10 @@ fn inject_post(cg: &Cg<'_, '_>, k: Inject) -> R<()> {
             let f64t = ctx.f64_type();
             let ft = f64t.fn_type(&[f64t.into(), f64t.into()], false);
             let func = cg.module.add_function("gt.fault", ft, None);
+            func.add_attribute(
+                AttributeLoc::Function,
+                ctx.create_string_attribute("probe-stack", "inline-asm"),
+            );
             let bb = ctx.append_basic_block(func, "bb0");
             cg.builder.position_at_end(bb);
             let (Some(a), Some(b)) = (func.get_nth_param(0), func.get_nth_param(1)) else {
@@ -520,6 +683,10 @@ fn inject_post(cg: &Cg<'_, '_>, k: Inject) -> R<()> {
                 .i32_type()
                 .fn_type(&[ctx.i32_type().into(), ctx.i32_type().into()], false);
             let func = cg.module.add_function("gt.fault", ft, None);
+            func.add_attribute(
+                AttributeLoc::Function,
+                ctx.create_string_attribute("probe-stack", "inline-asm"),
+            );
             let bb = ctx.append_basic_block(func, "bb0");
             cg.builder.position_at_end(bb);
             let (Some(a), Some(b)) = (func.get_nth_param(0), func.get_nth_param(1)) else {
@@ -576,6 +743,25 @@ struct Fx<'ctx, 'b> {
     ord_consts: BTreeMap<usize, u32>,
     /// local tạm gán MỘT lần từ `Const::Item(static)` ⇒ là BÍ DANH của static (KHÔNG sao chép)
     static_alias: BTreeMap<usize, NodeId>,
+    /// V4-38c: thân là hàm khởi tạo `■` GHI THẲNG vào global (kiểu `w > 1 024`, không chứa `Secret`): `_0` là bí danh của global, hàm kiểu `void()`
+    static_init: bool,
+    /// V4-38d D2: kiểu trả về `indirect` ⇒ tham số `ptr` ĐẦU TIÊN của hàm là đích trả về (hàm kiểu `void`); `Return` `memmove` `_0` vào đó
+    ret_ptr: Option<PointerValue<'ctx>>,
+}
+
+/// V4-38d: nguồn lớn của một toán hạng (xem `big_source`): con trỏ + kiểu LLVM + kiểu Grit; `fresh` = `ptr` là `alloca` tạm mới do `big_source` dựng (kết quả `□`)
+/// nên người dùng có thể dùng trực tiếp làm ô tạm, không cần `memmove` thêm một bản.
+struct BigSrc<'ctx> {
+    ptr: PointerValue<'ctx>,
+    lt: BasicTypeEnum<'ctx>,
+    ty: Ty,
+    fresh: bool,
+}
+
+/// V4-38c: toán hạng của `aggregate` đã đọc: giá trị vô hướng/nhỏ, hoặc bản sao `memmove` trong `alloca` tạm (kiểu `w > 1 024`).
+enum AggVal<'ctx> {
+    Scalar(BasicValueEnum<'ctx>),
+    Big(PointerValue<'ctx>, BasicTypeEnum<'ctx>),
 }
 
 /// Một chỗ đã tính: con trỏ tới ô nhớ + kiểu + (chỉ khi không kích thước) độ dài + biến thể đang xem.
@@ -671,10 +857,30 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
     /// Kiểu LLVM của một kiểu Grit ĐÃ CỤ THỂ. Gặp thứ chưa hỗ trợ ⇒ `Unsupported`.
     /// ADR-P2-02 bước 1: bản dựng debug ĐỐI CHIẾU cỡ/căn lề `DataLayout` của LLVM với `gt-layout` (Rust thuần) cho MỌI kiểu được hạ; lệch ⇒ ICE.
     fn lower_ty(&self, ty: &Ty) -> R<BasicTypeEnum<'ctx>> {
+        if let Some(t) = self.ty_memo.borrow().get(ty) {
+            return Ok(*t);
+        }
+        // V4-38 (ADR §21.1(2)): trần đối tượng — cỡ byte VÀ số ô ≤ `MAX_OBJECT`, MỌI hồ sơ, TRƯỚC khi hạ (kiểu quá lớn không bao giờ tới LLVM)
+        gt_layout::check_object(
+            &self.t.db,
+            ty,
+            &mut self.layout_memo.borrow_mut(),
+            &mut self.weight_memo.borrow_mut(),
+        )
+        .or_else(unsupported)?;
         let lt = self.lower_ty_raw(ty)?;
-        if cfg!(debug_assertions)
-            && let Ok(want) = gt_layout::layout_of(&self.t.db, ty)
-        {
+        if cfg!(debug_assertions) {
+            // `layout_of` lỗi ở đây (sau `check_object`) nghĩa là hai bên bất đồng về tính hạ được ⇒ ICE như lệch cỡ (fail-closed)
+            let want =
+                match gt_layout::layout_of_memo(&self.t.db, ty, &mut self.layout_memo.borrow_mut())
+                {
+                    Ok(w) => w,
+                    Err(e) => {
+                        return internal(format!(
+                            "gt-layout từ chối kiểu `{ty:?}` mà codegen hạ được: {e}"
+                        ));
+                    }
+                };
             let got = (
                 self.td.get_abi_size(&lt),
                 u64::from(self.td.get_abi_alignment(&lt)),
@@ -686,6 +892,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 ));
             }
         }
+        self.ty_memo.borrow_mut().insert(ty.clone(), lt);
         Ok(lt)
     }
 
@@ -755,12 +962,63 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         })
     }
 
+    /// V4-38d D2 (ADR §26.3(1)): kiểu `w > 1 024` ô KHÔNG chứa `Secret` ⇒ truyền/trả bằng `ptr` TRẦN (quy ước gián tiếp), trả `Some(kiểu LLVM)`. Kiểu chứa `Secret` GIỮ quy ước
+    /// theo giá trị (bộ quét `ssa_agg` exit 3): vế xoá `_0`/bản sao tạm ở ranh giới của B6 không đổi nghĩa. MỘT vị từ cho chữ ký, callee, caller, `□`.
+    fn indirect(&self, ty: &Ty) -> R<Option<BasicTypeEnum<'ctx>>> {
+        let Some(lt) = self.big_lt_of(ty)? else {
+            return Ok(None);
+        };
+        Ok((!self.t.db.contains_secret(ty)).then_some(lt))
+    }
+
+    /// MỘT chỗ duy nhất dựng kiểu hàm Grit (thân hàm, `□`/`■`, con trỏ hàm, bước đệm, `Mutex::with`): tham số `indirect` ⇒ `ptr`; trả về `indirect` ⇒ tham số `ptr` ĐẦU TIÊN
+    /// (đích trả về) + kiểu trả về `void`. Kiểu không lớn ⇒ cho ĐÚNG kết quả cũ (IR chương trình đang nhận trùng byte).
     fn fn_type(&self, params: &[Ty], ret: &Ty) -> R<FunctionType<'ctx>> {
         let ps = params
             .iter()
-            .map(|t| self.lower_ty(t).map(BasicMetadataTypeEnum::from))
+            .map(|t| {
+                if self.indirect(t)?.is_some() {
+                    Ok(BasicMetadataTypeEnum::from(self.ptr_type()))
+                } else {
+                    self.lower_ty(t).map(BasicMetadataTypeEnum::from)
+                }
+            })
             .collect::<R<Vec<_>>>()?;
+        if self.indirect(ret)?.is_some() {
+            let mut all = vec![BasicMetadataTypeEnum::from(self.ptr_type())];
+            all.extend(ps);
+            return Ok(self.ctx.void_type().fn_type(&all, false));
+        }
         Ok(self.lower_ty(ret)?.fn_type(&ps, false))
+    }
+
+    /// V4-38d: chữ ký có tham số/trả về `indirect` không (cho chỗ KHÔNG hỗ trợ quy ước gián tiếp: `spawn`, `Mutex::with`) ⇒ `unsupported` tường minh trước khi dựng lời gọi.
+    fn sig_has_indirect(&self, params: &[Ty], ret: &Ty) -> R<bool> {
+        for t in params {
+            if self.indirect(t)?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(self.indirect(ret)?.is_some())
+    }
+
+    /// V4-38d: kiểm kiểu hàm LLVM khớp các đối số đã dựng (ngoại lệ `ptr` đầu nếu trả gián tiếp) — lệch ⇒ ICE sạch thay vì IR sai kiểu.
+    fn check_call_sig(
+        ft: FunctionType<'ctx>,
+        ret_ptr: bool,
+        vals: &[BasicValueEnum<'ctx>],
+    ) -> R<()> {
+        let pts = ft.get_param_types();
+        let off = usize::from(ret_ptr);
+        if ft.get_return_type().is_none() != ret_ptr || pts.len() != vals.len() + off {
+            return internal("V4-38d: chữ ký hàm không khớp quy ước gián tiếp của lời gọi");
+        }
+        for (i, v) in vals.iter().enumerate() {
+            if pts[i + off] != BasicMetadataTypeEnum::from(v.get_type()) {
+                return internal("V4-38d: kiểu đối số không khớp chữ ký hàm");
+            }
+        }
+        Ok(())
     }
 
     /// Thứ tự tham số kiểu của một thân: generics của impl (nếu thành viên) rồi của hàm.
@@ -798,6 +1056,10 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                     .collect();
                 self.fn_type(&ps, &sub(body.return_ty()))?
             }
+            // V4-38c: init `■` ghi thẳng vào global (kiểu lớn, không Secret) ⇒ `void()`; `gt_entry` không `store`
+            BodyKind::Static if self.direct_static(body)? => {
+                self.ctx.void_type().fn_type(&[], false)
+            }
             BodyKind::Const | BodyKind::Static => self.fn_type(&[], &sub(body.return_ty()))?,
         };
         let (name, readable) = gt_types::instance_name(&body.key, &inst.args, &self.t.resolve.defs);
@@ -830,12 +1092,20 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         }
         // khởi tạo static (theo thứ tự phụ thuộc) TRƯỚC main
         for node in self.static_init_order()? {
+            if self.const_statics.contains(&node) {
+                // V4-38e: global đã mang bộ khởi tạo hằng; không có hàm init
+                continue;
+            }
             let g = self.statics[&node].0;
             let f = self.funcs[&Inst {
                 node,
                 args: Vec::new(),
             }];
             let call = llvm(self.builder.build_call(f, &[], "sinit"))?;
+            if self.direct_static(self.body_of(node)?)? {
+                // V4-38c: hàm khởi tạo đã ghi thẳng vào global
+                continue;
+            }
             let Some(v) = call.try_as_basic_value().basic() else {
                 return internal("hàm khởi tạo static không trả giá trị");
             };
@@ -1050,6 +1320,8 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             traps: 0,
             ord_consts: BTreeMap::new(),
             static_alias: BTreeMap::new(),
+            static_init: false,
+            ret_ptr: None,
         };
         self.cur = Some(inst.clone());
         let r = self.define_body_inner(fx, f, body);
@@ -1064,6 +1336,12 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         body: &'a Body,
     ) -> R<()> {
         self.prescan(&mut fx)?;
+        if self.direct_static(body)? {
+            // V4-38c: `_0` của hàm khởi tạo là chính global của static (không có ô nhớ riêng, không `load`/`ret` giá trị)
+            fx.static_alias.insert(0, body.node);
+            fx.static_init = true;
+            self.static_global(body.node)?;
+        }
         let entry = self.ctx.append_basic_block(f, "alloca");
         self.builder.position_at_end(entry);
         for i in 0..body.locals.len() {
@@ -1076,12 +1354,27 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             let p = llvm(self.builder.build_alloca(ty, &format!("l{i}")))?;
             fx.locals.push(p);
         }
+        // V4-38d D2: trả về `indirect` (và không phải init ghi-thẳng) ⇒ tham số `ptr` ĐẦU TIÊN là đích trả về; mọi tham số dịch sang phải một vị trí
+        let ret_ind = !fx.static_init && self.indirect(&fx.local_tys[0])?.is_some();
+        if ret_ind {
+            let Some(rp) = f.get_nth_param(0) else {
+                return internal("thiếu tham số đích trả về");
+            };
+            fx.ret_ptr = Some(rp.into_pointer_value());
+        }
         if matches!(body.kind, BodyKind::Fn | BodyKind::Pre | BodyKind::Post) {
             for i in 0..body.arg_count {
-                let Some(arg) = f.get_nth_param(u32::try_from(i).unwrap_or(u32::MAX)) else {
+                let Some(arg) =
+                    f.get_nth_param(u32::try_from(i + usize::from(ret_ind)).unwrap_or(u32::MAX))
+                else {
                     return internal("thiếu tham số hàm");
                 };
-                llvm(self.builder.build_store(fx.locals[i + 1], arg))?;
+                // V4-38d D2: tham số `indirect` đến bằng `ptr` ⇒ `memmove` vào ô local của callee (thay `store`); mọi `Wipe`/drop/ghi của MIR áp lên local này như cũ
+                if let Some(lt) = self.indirect(&fx.local_tys[i + 1])? {
+                    self.memmove(fx.locals[i + 1], arg.into_pointer_value(), lt)?;
+                } else {
+                    llvm(self.builder.build_store(fx.locals[i + 1], arg))?;
+                }
             }
         }
         for i in 0..body.blocks.len() {
@@ -1208,8 +1501,19 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         let ty = body.return_ty().clone();
         let lt = self.lower_ty(&ty)?;
         let name = format!("static.{}", body.key);
-        let g = self.module.add_global(lt, None, &name);
-        g.set_initializer(&lt.const_zero());
+        let init = self.const_array_init(body)?;
+        // V4-38f (G12(b)): `[f64; N]` ⇒ bộ khởi tạo `[N x i64]` ảnh bit; kiểu GIÁ TRỊ của global lấy theo bộ khởi tạo, mọi truy cập vẫn theo `lower_ty` (con trỏ mờ)
+        let g = self
+            .module
+            .add_global(init.map_or(lt, |i| i.get_type()), None, &name);
+        match init {
+            Some(init) => {
+                // V4-38e (ADR §25.2): static liệt kê toàn hằng ⇒ bộ khởi tạo hằng; Guard G12 kiểm lại bằng API LLVM
+                g.set_initializer(&init);
+                self.const_statics.insert(node);
+            }
+            None => g.set_initializer(&lt.const_zero()),
+        }
         self.statics.insert(node, (g, ty));
         self.static_order.push(node);
         Ok(g)
@@ -1426,8 +1730,9 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         g
     }
 
-    fn constant(&mut self, fx: &mut Fx<'ctx, '_>, c: &Const) -> R<(BasicValueEnum<'ctx>, Ty)> {
-        Ok(match c {
+    /// Hằng vô hướng `Int`/`Bool`/`Char` ⇒ giá trị LLVM + kiểu Grit (MỘT nguồn mã hoá cho `constant` và `const_array_init`; không cần `Fx`/builder).
+    fn scalar_const(&self, c: &Const) -> Option<(BasicValueEnum<'ctx>, Ty)> {
+        Some(match c {
             Const::Int { bits, ty } => (
                 self.const_int(self.int_type(*ty), *bits).into(),
                 Ty::Int(*ty),
@@ -1440,6 +1745,97 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 self.ctx.i32_type().const_int(u64::from(*ch), false).into(),
                 Ty::Char,
             ),
+            // mọi hằng khác KHÔNG phải vô hướng nguyên ⇒ không khớp (liệt kê tường minh: thêm biến thể `Const` mới ⇒ lỗi biên dịch, không rơi lặng lẽ)
+            Const::Float { .. }
+            | Const::Str(_)
+            | Const::Unit
+            | Const::FnItem { .. }
+            | Const::Item { .. } => return None,
+        })
+    }
+
+    /// V4-38e (ADR §25.2): thân của `■` kiểu `w > 1 024` không Secret (`direct_static`) có hình ĐÚNG MỘT khối `_0 = Aggregate(Array, ops); Return`
+    /// (một local, một lệnh, không `Assert`/`Call`), mọi `ops[i]` là `Int`/`Bool`/`Char` cùng kiểu phần tử, đủ `n` phần tử ⇒ mảng hằng LLVM.
+    /// Không khớp ⇒ `None` (đường V4-38c cũ: hàm init + ghi thẳng).
+    fn const_array_init(&mut self, body: &Body) -> R<Option<BasicValueEnum<'ctx>>> {
+        if !self.direct_static(body)? {
+            return Ok(None);
+        }
+        let Ty::Array(elem, n) = body.return_ty().clone() else {
+            return Ok(None);
+        };
+        let [bd] = body.blocks.as_slice() else {
+            return Ok(None);
+        };
+        if body.locals.len() != 1
+            || bd.statements.len() != 1
+            || !matches!(
+                bd.terminator.as_ref().map(|t| &t.kind),
+                Some(TerminatorKind::Return)
+            )
+        {
+            return Ok(None);
+        }
+        let StatementKind::Assign(p, Rvalue::Aggregate(AggregateKind::Array(ety), ops)) =
+            &bd.statements[0].kind
+        else {
+            return Ok(None);
+        };
+        if p.local.index() != 0
+            || !p.projection.is_empty()
+            || *ety != *elem
+            || ops.len() as u64 != n
+        {
+            return Ok(None);
+        }
+        if matches!(*elem, Ty::Float(gt_types::FloatTy::F64)) {
+            // V4-38f (G12(b), ADR §27.1(1)): `[f64; N]` toàn hằng HỮU HẠN ⇒ `[N x i64]` chứa ảnh bit `f64::to_bits` (bộ khởi tạo vẫn là số nguyên thuần cho Guard G12);
+            // giá trị lấy bằng CHÍNH `f64_lit` của `constant`; NaN/±inf hoặc phần tử không phải `Const::Float` f64 ⇒ đường V4-38c cũ.
+            let i64t = self.i64t();
+            let mut bits: Vec<IntValue<'ctx>> = Vec::with_capacity(ops.len());
+            for op in ops {
+                let Operand::Const(Const::Float {
+                    text,
+                    ty: gt_types::FloatTy::F64,
+                }) = op
+                else {
+                    return Ok(None);
+                };
+                let Some(x) = f64_lit(text) else {
+                    return Ok(None);
+                };
+                if !x.is_finite() {
+                    return Ok(None);
+                }
+                bits.push(i64t.const_int(x.to_bits(), false));
+            }
+            return Ok(Some(i64t.const_array(&bits).into()));
+        }
+        let BasicTypeEnum::IntType(et) = self.lower_ty(&elem)? else {
+            return Ok(None);
+        };
+        let mut vals: Vec<IntValue<'ctx>> = Vec::with_capacity(ops.len());
+        for op in ops {
+            let Operand::Const(c) = op else {
+                return Ok(None);
+            };
+            let Some((BasicValueEnum::IntValue(iv), cty)) = self.scalar_const(c) else {
+                return Ok(None);
+            };
+            if cty != *elem || iv.get_type() != et {
+                return Ok(None);
+            }
+            vals.push(iv);
+        }
+        Ok(Some(et.const_array(&vals).into()))
+    }
+
+    fn constant(&mut self, fx: &mut Fx<'ctx, '_>, c: &Const) -> R<(BasicValueEnum<'ctx>, Ty)> {
+        Ok(match c {
+            Const::Int { .. } | Const::Bool(_) | Const::Char(_) => match self.scalar_const(c) {
+                Some(x) => x,
+                None => return internal("hằng vô hướng không hạ được"),
+            },
             Const::Unit => (self.unit_type().const_zero(), Ty::unit()),
             Const::Str(s) => {
                 let g = self.string_global(s);
@@ -1469,6 +1865,12 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 let body = self.body_of(*node)?;
                 match body.kind {
                     BodyKind::Const => {
+                        // V4-38d D2: `□` lớn không-Secret trả gián tiếp (`big_source`); tới đây ở vị trí KHÔNG phải chỗ→chỗ/đối số/phần tử ⇒ không hỗ trợ (exit 3 tường minh)
+                        if self.indirect(&ty)?.is_some() {
+                            return unsupported(
+                                "`□` lớn (> 1 024 ô) ở vị trí giá trị khác chỗ→chỗ/đối số/phần tử (V4-38d)",
+                            );
+                        }
                         let f = self.get_fn(&Inst {
                             node: *node,
                             args: Vec::new(),
@@ -1500,9 +1902,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                     return unsupported("f32");
                 }
                 // `str::parse::<f64>` của Rust làm tròn ĐÚNG về gần nhất; `const_float` nhận đúng giá trị f64 đó (không cần `unsafe`)
-                let t = text.replace('_', "");
-                let t = t.trim_end_matches("f64");
-                let Ok(x) = t.parse::<f64>() else {
+                let Some(x) = f64_lit(text) else {
                     return internal(format!("literal số thực lạ `{text}`"));
                 };
                 (self.ctx.f64_type().const_float(x).into(), Ty::Float(*ty))
@@ -1538,8 +1938,20 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
     // ---------------------------------------------------------------- câu lệnh
 
     fn assign(&mut self, fx: &mut Fx<'ctx, '_>, dest: &Place, rv: &Rvalue) -> R<()> {
-        if dest.projection.is_empty() && fx.static_alias.contains_key(&dest.local.index()) {
+        // V4-38c: `_0` của hàm khởi tạo ghi-thẳng là bí danh của global nhưng PHẢI được ghi (không phải "sao chép static")
+        let init_ret = fx.static_init && dest.local.index() == 0;
+        if dest.projection.is_empty()
+            && fx.static_alias.contains_key(&dest.local.index())
+            && !init_ret
+        {
             // bí danh: KHÔNG sao chép static
+            return Ok(());
+        }
+        // V4-38c (ADR §23.5(2)): `dest ← src` chỗ→chỗ của kiểu `w > 1 024` ⇒ `llvm.memmove`, không qua giá trị SSA. Quyết định CHỈ theo kiểu (không phát lệnh nào trước khi
+        // chắc chắn dùng đường mới) nên chương trình đang được nhận có IR không đổi.
+        if let Rvalue::Use(o) = rv
+            && self.big_use(fx, dest, o)?
+        {
             return Ok(());
         }
         match rv {
@@ -1569,9 +1981,20 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
     ) -> R<()> {
         let ct = self.lower_ty(dty)?;
         // V3-11: đọc HẾT toán hạng trước khi ghi bất kỳ trường nào của đích (đích có thể là nguồn: `p ← (p.1, p.0)`)
+        // V4-38c (ADR §23.5(3)): toán hạng `w > 1 024` được `memmove` vào một `alloca` TẠM (khối đầu) ở vòng đọc này, rồi mới `memmove` từ tạm vào đích ở vòng ghi
         let mut vals = Vec::with_capacity(ops.len());
         for op in ops {
-            vals.push(self.operand(fx, op)?.0);
+            if let Some(src) = self.big_source(fx, op)? {
+                if src.fresh {
+                    vals.push(AggVal::Big(src.ptr, src.lt));
+                } else {
+                    let tmp = self.entry_alloca(fx, src.lt, "agg.tmp")?;
+                    self.memmove(tmp, src.ptr, src.lt)?;
+                    vals.push(AggVal::Big(tmp, src.lt));
+                }
+            } else {
+                vals.push(AggVal::Scalar(self.operand(fx, op)?.0));
+            }
         }
         // (con trỏ gốc của các trường, kiểu struct chứa chúng)
         let (base, st): (PointerValue<'ctx>, Option<StructType<'ctx>>) = match kind {
@@ -1611,9 +2034,168 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 ))?,
                 _ => return internal("Aggregate trên kiểu không khớp"),
             };
-            llvm(self.builder.build_store(slot, v))?;
+            match v {
+                AggVal::Scalar(v) => {
+                    llvm(self.builder.build_store(slot, v))?;
+                }
+                AggVal::Big(tmp, lt) => self.memmove(slot, tmp, lt)?,
+            }
         }
         Ok(())
+    }
+
+    /// V4-38c: kiểu LLVM `lt` có trọng số ô > `MAX_SSA_AGGREGATE_WEIGHT` (cùng hàm `weight` với bộ quét `ssa_agg`; tràn `u64` ⇒ coi là lớn).
+    fn is_big_lt(&self, lt: BasicTypeEnum<'ctx>) -> bool {
+        crate::ssa_agg::weight(lt, &mut self.llvm_weight_memo.borrow_mut())
+            .is_none_or(|w| w > gt_layout::MAX_SSA_AGGREGATE_WEIGHT)
+    }
+
+    /// V4-38c: kiểu Grit đã cụ thể có hạ thành kiểu LLVM `w > 1 024` không (hạ kiểu KHÔNG phát lệnh). Kiểu không kích thước ⇒ `false`.
+    fn big_lt_of(&self, ty: &Ty) -> R<Option<BasicTypeEnum<'ctx>>> {
+        if Self::is_unsized(ty) {
+            return Ok(None);
+        }
+        let lt = self.lower_ty(ty)?;
+        Ok(self.is_big_lt(lt).then_some(lt))
+    }
+
+    /// V4-38c (G11): `llvm.memmove(dst, src, size_of lt)`. Căn lề 1 (bảo thủ: không khẳng định gì về căn lề của chỗ); `memmove` cho phép chồng lấn
+    /// (V3-11 `p ← (p.1, p.0)`, tự gán `z ← z`) nên không cần chứng minh nguồn/đích rời nhau. Chép đúng `size_of` byte — cùng tập byte `load`/`store` kiểu đó đã chép.
+    fn memmove(
+        &self,
+        dst: PointerValue<'ctx>,
+        src: PointerValue<'ctx>,
+        lt: BasicTypeEnum<'ctx>,
+    ) -> R<()> {
+        let size = self.i64t().const_int(self.td.get_abi_size(&lt), false);
+        llvm(self.builder.build_memmove(dst, 1, src, 1, size))?;
+        Ok(())
+    }
+
+    /// V4-38c: toán hạng là chỗ (Copy/Move) có kiểu `w > 1 024` ⇒ `(con trỏ nguồn, kiểu LLVM)`, ngược lại `None` (không phát lệnh nào).
+    fn big_operand(
+        &mut self,
+        fx: &mut Fx<'ctx, '_>,
+        op: &Operand,
+    ) -> R<Option<(PointerValue<'ctx>, BasicTypeEnum<'ctx>)>> {
+        let (Operand::Copy(p) | Operand::Move(p)) = op else {
+            return Ok(None);
+        };
+        let Some(pty) = gt_mir::types::place_ty(fx.body, p) else {
+            return Ok(None);
+        };
+        let Some(lt) = self.big_lt_of(&Self::sub(fx, &pty))? else {
+            return Ok(None);
+        };
+        let pv = self.place(fx, p)?;
+        if fx.static_alias.contains_key(&p.local.index()) && self.has_interior_mut(&pv.ty) {
+            // V3-10c: như `operand()`
+            return unsupported(
+                "sao chép giá trị của static có mutability bên trong (Atomic/Mutex/Cell)",
+            );
+        }
+        Ok(Some((pv.ptr, lt)))
+    }
+
+    /// V4-38d: nguồn LỚN của một toán hạng (`w > 1 024`): (1) chỗ (Copy/Move); (2) giá trị của một `■`; (3) giá trị của một `□` KHÔNG chứa `Secret` — hàm const được GỌI vào một
+    /// `alloca` TẠM MỚI qua quy ước trả gián tiếp (mỗi lần dùng một lần gọi: ngữ nghĩa "tính lại mỗi lần dùng" giữ nguyên; `fresh`). Còn lại `None` (không phát lệnh nào).
+    fn big_source(&mut self, fx: &mut Fx<'ctx, '_>, op: &Operand) -> R<Option<BigSrc<'ctx>>> {
+        match op {
+            Operand::Copy(p) | Operand::Move(p) => {
+                let Some(pty) = gt_mir::types::place_ty(fx.body, p) else {
+                    return Ok(None);
+                };
+                let ty = Self::sub(fx, &pty);
+                Ok(self.big_operand(fx, op)?.map(|(ptr, lt)| BigSrc {
+                    ptr,
+                    lt,
+                    ty,
+                    fresh: false,
+                }))
+            }
+            Operand::Const(Const::Item { node, ty }) => {
+                let ty = Self::sub(fx, ty);
+                let kind = self.body_of(*node)?.kind;
+                if kind == BodyKind::Static {
+                    let Some(lt) = self.big_lt_of(&ty)? else {
+                        return Ok(None);
+                    };
+                    if self.has_interior_mut(&ty) {
+                        return unsupported(
+                            "sao chép giá trị của static có mutability bên trong (Atomic/Mutex/Cell)",
+                        );
+                    }
+                    let g = self.static_global(*node)?;
+                    self.note_static_ref(*node);
+                    Ok(Some(BigSrc {
+                        ptr: g.as_pointer_value(),
+                        lt,
+                        ty,
+                        fresh: false,
+                    }))
+                } else if kind == BodyKind::Const {
+                    let Some(lt) = self.indirect(&ty)? else {
+                        return Ok(None);
+                    };
+                    let f = self.get_fn(&Inst {
+                        node: *node,
+                        args: Vec::new(),
+                    })?;
+                    let tmp = self.entry_alloca(fx, lt, "const.tmp")?;
+                    llvm(self.builder.build_call(f, &[tmp.into()], ""))?;
+                    Ok(Some(BigSrc {
+                        ptr: tmp,
+                        lt,
+                        ty,
+                        fresh: true,
+                    }))
+                } else {
+                    Ok(None)
+                }
+            }
+            Operand::Const(_) => Ok(None),
+        }
+    }
+
+    /// V4-38c: `dest ← Use(o)` với kiểu `w > 1 024`: `o` là chỗ (Copy/Move) HOẶC giá trị của một `■` (khởi tạo static từ static khác) ⇒ `memmove` và trả `true`;
+    /// kiểu nhỏ / toán hạng khác ⇒ `false` (đường cũ, không phát lệnh). `□` lớn KHÔNG vào đây (mỗi lần dùng là một lần trả giá trị: V4-38d).
+    fn big_use(&mut self, fx: &mut Fx<'ctx, '_>, dest: &Place, o: &Operand) -> R<bool> {
+        match o {
+            Operand::Copy(_) | Operand::Move(_) => {
+                let Some(dty) = gt_mir::types::place_ty(fx.body, dest) else {
+                    return Ok(false);
+                };
+                let Some(lt) = self.big_lt_of(&Self::sub(fx, &dty))? else {
+                    return Ok(false);
+                };
+                let Some((sp, _)) = self.big_operand(fx, o)? else {
+                    return internal("V4-38c: toán hạng lớn không phải chỗ");
+                };
+                let dp = self.place(fx, dest)?;
+                self.memmove(dp.ptr, sp, lt)?;
+                Ok(true)
+            }
+            Operand::Const(Const::Item { .. }) => {
+                // `■` lớn (V4-38c) hoặc `□` lớn không-Secret (V4-38d D2: gọi hàm const vào tạm rồi `memmove` — KHÔNG biến `□` thành global)
+                let Some(src) = self.big_source(fx, o)? else {
+                    return Ok(false);
+                };
+                let dp = self.place(fx, dest)?;
+                self.memmove(dp.ptr, src.ptr, src.lt)?;
+                Ok(true)
+            }
+            Operand::Const(_) => Ok(false),
+        }
+    }
+
+    /// V4-38c (ADR §23.5(4)): `■` có kiểu `w > 1 024` và KHÔNG chứa `Secret` ⇒ hàm khởi tạo ghi thẳng vào global. Static chứa `Secret` GIỮ đường cũ (vẫn exit 3 qua
+    /// bộ quét): nếu `_0` là bí danh của global thì nhánh xoá `_0` ở `Return` sẽ xoá CHÍNH static (B6).
+    fn direct_static(&self, body: &Body) -> R<bool> {
+        if body.kind != BodyKind::Static {
+            return Ok(false);
+        }
+        let ty = body.return_ty();
+        Ok(self.big_lt_of(ty)?.is_some() && !self.t.db.contains_secret(ty))
     }
 
     fn repeat(
@@ -1625,7 +2207,21 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         n: u64,
     ) -> R<()> {
         let at = self.lower_ty(dty)?;
-        let (v, _) = self.operand(fx, op)?;
+        // V4-38d D1 (ADR §26.4): phần tử `w > 1 024` KHÔNG chứa `Secret` ⇒ `memmove` MỘT lần vào `alloca` TẠM trước vòng (đích có thể chứa nguồn: `a ← [a[1]; 2]`), rồi trong
+        // vòng `memmove(slot_i ← tạm)`; không có giá trị SSA lớn. Kiểu chứa `Secret` (vế xoá B6) và kiểu nhỏ giữ đường cũ (kiểu lớn chứa Secret ⇒ bộ quét exit 3).
+        let big_src = match dty {
+            Ty::Array(et, _) if !self.t.db.contains_secret(et) => self.big_source(fx, op)?,
+            _ => None,
+        };
+        let (v, tmp) = match big_src {
+            Some(src) if src.fresh => (None, Some((src.ptr, src.lt))),
+            Some(src) => {
+                let tmp = self.entry_alloca(fx, src.lt, "rep.tmp")?;
+                self.memmove(tmp, src.ptr, src.lt)?;
+                (None, Some((tmp, src.lt)))
+            }
+            None => (Some(self.operand(fx, op)?.0), None),
+        };
         let i64t = self.i64t();
         let counter = self.entry_alloca(fx, i64t.into(), "rep.i")?;
         llvm(self.builder.build_store(counter, i64t.const_zero()))?;
@@ -1644,7 +2240,13 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         llvm(self.builder.build_conditional_branch(lt, body, end))?;
         self.builder.position_at_end(body);
         let slot = self.gep(at, dp, &[i64t.const_zero(), i])?;
-        llvm(self.builder.build_store(slot, v))?;
+        match (v, tmp) {
+            (Some(v), _) => {
+                llvm(self.builder.build_store(slot, v))?;
+            }
+            (None, Some((tmp, lt))) => self.memmove(slot, tmp, lt)?,
+            (None, None) => return internal("repeat: không có giá trị phần tử"),
+        }
         let next = llvm(
             self.builder
                 .build_int_add(i, i64t.const_int(1, false), "next"),
@@ -2279,6 +2881,21 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                         .build_unconditional_branch(fx.blocks[target.index()]),
                 )?;
             }
+            TerminatorKind::Return if fx.static_init => {
+                // V4-38c: hàm khởi tạo ghi-thẳng: giá trị đã nằm trong global, không `load`/`ret` giá trị (static không chứa Secret ⇒ không có gì để xoá)
+                llvm(self.builder.build_return(None))?;
+            }
+            TerminatorKind::Return if fx.ret_ptr.is_some() => {
+                // V4-38d D2: trả `indirect` — kiểu KHÔNG chứa Secret (vị từ `indirect`) nên không có gì để xoá ở `_0`; `memmove` vào đích rồi `ret void`
+                let (Some(rp), Some(lt)) = (fx.ret_ptr, self.indirect(&fx.local_tys[0])?) else {
+                    return internal("V4-38d: Return gián tiếp thiếu đích/kiểu");
+                };
+                if self.t.db.contains_secret(&fx.local_tys[0]) {
+                    return internal("V4-38d: trả gián tiếp kiểu chứa Secret");
+                }
+                self.memmove(rp, fx.locals[0], lt)?;
+                llvm(self.builder.build_return(None))?;
+            }
             TerminatorKind::Return => {
                 let lt = self.lower_ty(&fx.local_tys[0])?;
                 let v = llvm(self.builder.build_load(lt, fx.locals[0], "ret"))?;
@@ -2522,6 +3139,34 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         })
     }
 
+    /// V4-38d D2: danh sách đối số LLVM của lời gọi hàm Grit: chèn `ptr` đích trả về ĐẦU TIÊN nếu `ft` trả `void` (trả gián tiếp; `ret_tmp` ← tạm mới), kiểm `ft` khớp
+    /// các đối số đã dựng (lệch ⇒ ICE sạch). Không phát lệnh nào cho kiểu trả về không lớn.
+    fn grit_call_args(
+        &mut self,
+        fx: &mut Fx<'ctx, '_>,
+        ft: FunctionType<'ctx>,
+        dest: &Place,
+        vals: &[BasicValueEnum<'ctx>],
+        ret_tmp: &mut Option<(PointerValue<'ctx>, BasicTypeEnum<'ctx>)>,
+    ) -> R<Vec<BasicMetadataValueEnum<'ctx>>> {
+        let ret_ind = ft.get_return_type().is_none();
+        Self::check_call_sig(ft, ret_ind, vals)?;
+        let mut mv: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(vals.len() + 1);
+        if ret_ind {
+            let Some(dty) = gt_mir::types::place_ty(fx.body, dest) else {
+                return internal("V4-38d: kiểu đích lời gọi");
+            };
+            let Some(lt) = self.indirect(&Self::sub(fx, &dty))? else {
+                return internal("V4-38d: hàm trả void mà kiểu đích không phải gián tiếp");
+            };
+            let tmp = self.entry_alloca(fx, lt, "ret.tmp")?;
+            *ret_tmp = Some((tmp, lt));
+            mv.push(tmp.into());
+        }
+        mv.extend(vals.iter().map(|v| BasicMetadataValueEnum::from(*v)));
+        Ok(mv)
+    }
+
     fn call(
         &mut self,
         fx: &mut Fx<'ctx, '_>,
@@ -2538,7 +3183,32 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         };
         let mut vals: Vec<BasicValueEnum<'ctx>> = Vec::new();
         let mut tys: Vec<Ty> = Vec::new();
+        // V4-38d D2: callee Grit có thân (hàm, con trỏ hàm, phương thức trait) ⇒ đối số `indirect` đi bằng `ptr` tới `alloca` TẠM MỚI (đã đầy ở vòng đọc này, TRƯỚC xoá phân kỳ:
+        // thứ tự callee → đối số → xoá → `call` giữ nguyên; V3-11/V4-04). Intrinsic (không thân) giữ đường theo giá trị (giá trị lớn ⇒ bộ quét exit 3).
+        let grit_callee = match callee {
+            Callee::Fn { node, .. } => self.has_body(*node),
+            Callee::Value(_) | Callee::TraitMethod { .. } => true,
+        };
         for a in args {
+            if grit_callee && let Some(src) = self.big_source(fx, a)? {
+                if self.t.db.contains_secret(&src.ty) {
+                    // kiểu lớn chứa Secret: giữ theo giá trị (exit 3 qua bộ quét; vế B6 không đổi). `big_source` của `□` đã loại Secret nên `src` chỉ là chỗ/`■`
+                    let (v, t) = self.operand(fx, a)?;
+                    vals.push(v);
+                    tys.push(t);
+                } else {
+                    let tmp = if src.fresh {
+                        src.ptr
+                    } else {
+                        let tmp = self.entry_alloca(fx, src.lt, "arg.tmp")?;
+                        self.memmove(tmp, src.ptr, src.lt)?;
+                        tmp
+                    };
+                    vals.push(tmp.into());
+                    tys.push(src.ty);
+                }
+                continue;
+            }
             let (v, t) = self.operand(fx, a)?;
             vals.push(v);
             tys.push(t);
@@ -2547,6 +3217,9 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         for p in divergent_wipes {
             self.wipe_place(fx, p)?;
         }
+        // V4-38d D2: trả `indirect` ⇒ `alloca` TẠM MỚI làm đích (KHÔNG truyền thẳng `dest`: bí danh `x ← f(&x)`/đích chồng đối số chưa chứng minh được là không xảy ra),
+        // `memmove(dest ← tạm)` SAU `call`. Quyết định theo kiểu hàm LLVM của callee (void ⇔ trả gián tiếp, do `fn_type` dựng) nên caller/callee nhất quán theo xây dựng.
+        let mut ret_tmp: Option<(PointerValue<'ctx>, BasicTypeEnum<'ctx>)> = None;
         let result: Option<BasicValueEnum<'ctx>> = match callee {
             Callee::Fn { node, generics } => {
                 let gargs: Vec<Ty> = generics.iter().map(|g| Self::sub(fx, g)).collect();
@@ -2555,8 +3228,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                         node: *node,
                         args: gargs,
                     })?;
-                    let mv: Vec<BasicMetadataValueEnum<'ctx>> =
-                        vals.iter().map(|v| (*v).into()).collect();
+                    let mv = self.grit_call_args(fx, f.get_type(), dest, &vals, &mut ret_tmp)?;
                     let c = llvm(self.builder.build_call(f, &mv, "call"))?;
                     c.try_as_basic_value().basic()
                 } else {
@@ -2583,8 +3255,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                     return internal("gọi giá trị không phải hàm");
                 };
                 let ft = self.fn_type(ps, r)?;
-                let mv: Vec<BasicMetadataValueEnum<'ctx>> =
-                    vals.iter().map(|v| (*v).into()).collect();
+                let mv = self.grit_call_args(fx, ft, dest, &vals, &mut ret_tmp)?;
                 let c = llvm(self.builder.build_indirect_call(
                     ft,
                     fv.into_pointer_value(),
@@ -2616,8 +3287,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                     return unsupported("phương thức trait của impl không có thân MIR");
                 }
                 let f = self.get_fn(&Inst { node, args: all })?;
-                let mv: Vec<BasicMetadataValueEnum<'ctx>> =
-                    vals.iter().map(|v| (*v).into()).collect();
+                let mv = self.grit_call_args(fx, f.get_type(), dest, &vals, &mut ret_tmp)?;
                 let c = llvm(self.builder.build_call(f, &mv, "tcall"))?;
                 c.try_as_basic_value().basic()
             }
@@ -2627,6 +3297,10 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 if let Some(v) = result {
                     let dp = self.place(fx, dest)?;
                     llvm(self.builder.build_store(dp.ptr, v))?;
+                }
+                if let Some((tmp, lt)) = ret_tmp {
+                    let dp = self.place(fx, dest)?;
+                    self.memmove(dp.ptr, tmp, lt)?;
                 }
                 llvm(
                     self.builder
@@ -3440,6 +4114,11 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 let Ty::Fn(ps, r, _) = &tys[1] else {
                     return internal("Mutex::with: đối số f không phải hàm");
                 };
+                if self.sig_has_indirect(ps, r)? {
+                    return unsupported(
+                        "Mutex::with với đối số hoặc kết quả lớn (> 1 024 ô) chưa hỗ trợ (V4-38d)",
+                    );
+                }
                 let ft = self.fn_type(ps, r)?;
                 let c = llvm(self.builder.build_indirect_call(
                     ft,
@@ -3475,6 +4154,14 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             Intr::Spawn => {
                 // spawn(f, a): hộp {f, a} trên heap của runtime; luồng thật chạy bước đệm gọi f(a)
                 let a_ty = tys[1].clone();
+                // V4-38d (ADR §26.3(5)): đối số/trả về lớn KHÔNG có quy ước gián tiếp ở bước đệm ⇒ exit 3 TƯỜNG MINH trước khi dựng gì (không để lệch chữ ký thành lỗi LLVM)
+                if let Ty::Fn(ps, r, _) = &tys[0]
+                    && (self.big_lt_of(&a_ty)?.is_some() || self.sig_has_indirect(ps, r)?)
+                {
+                    return unsupported(
+                        "spawn với đối số hoặc kết quả lớn (> 1 024 ô) chưa hỗ trợ (V4-38d); dùng tham chiếu `&` hoặc `Vec`",
+                    );
+                }
                 let tramp = self.trampoline(&a_ty, &tys[0])?;
                 let bt = self
                     .ctx
@@ -4309,6 +4996,9 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         let Ty::Fn(ps, r, _) = f_ty else {
             return internal("spawn: f không phải hàm");
         };
+        if self.sig_has_indirect(ps, r)? {
+            return unsupported("spawn với đối số hoặc kết quả lớn chưa hỗ trợ (V4-38d)");
+        }
         let ft = self.fn_type(ps, r)?;
         let at = self.lower_ty(a_ty)?;
         let bt = self.ctx.struct_type(&[self.ptr_type().into(), at], false);

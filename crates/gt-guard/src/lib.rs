@@ -13,7 +13,9 @@
 //! 5. Không có cờ sinh poison/UB trên số học (`nsw`/`nuw`/`exact`/fast-math/`disjoint`/`nneg`/`samesign`) và không `llvm.assume`.
 //!    Cờ đọc QUA API LLVM; lưới quét chữ dự phòng chỉ trên văn bản lệnh đã bỏ mọi TÊN (V3-22: `■ fast` từng bị báo giả).
 //! 6. (V3-22, docs/TCB_INTRINSICS.md mục G) không `call asm`, `module asm`, biến toàn cục `llvm.*`, alias/ifunc; không thuộc tính hàm số thực
-//!    không an toàn (`UNSAFE_FP_ATTRS`). Chỉ TRƯỚC tối ưu ([`check_module`]): không `inttoptr`, không thuộc tính hàm dạng chuỗi nào.
+//!    không an toàn (`UNSAFE_FP_ATTRS`). Chỉ TRƯỚC tối ưu ([`check_module`]): không `inttoptr`, không thuộc tính hàm dạng chuỗi nào NGOÀI cặp `probe-stack=inline-asm` (G7).
+//! 8. (V4-38e, G12) trước VÀ sau tối ưu: global không `llvm.*` có bộ khởi tạo khác 0 chỉ thuộc `str.*`/`gt.attestation` (`constant`)/`static.*` và là dữ liệu số nguyên thuần.
+//! 7. (V4-38b, G10) trước VÀ sau tối ưu: mọi hàm có thân mang đúng `"probe-stack"="inline-asm"`; cấm `no-stack-arg-probe`/`stack-probe-size`.
 use gt_llvm::inkwell::AtomicOrdering;
 use gt_llvm::inkwell::attributes::{Attribute, AttributeLoc};
 use gt_llvm::inkwell::module::Module;
@@ -148,7 +150,12 @@ fn ascii_symbol(name: &str) -> bool {
 fn allowed_llvm_intrinsic(name: &str) -> bool {
     if matches!(
         name,
-        "llvm.sqrt.f64" | "llvm.fshl.i32" | "llvm.fshr.i32" | "llvm.memcpy.p0.p0.i64"
+        "llvm.sqrt.f64"
+            | "llvm.fshl.i32"
+            | "llvm.fshr.i32"
+            | "llvm.memcpy.p0.p0.i64"
+            // V4-38c (G11, docs/TCB_INTRINSICS.md mục G): sao chép aggregate > 1 024 ô; `memmove` (cho phép chồng lấn) thay `memcpy` để không cần chứng minh rời nhau
+            | "llvm.memmove.p0.p0.i64"
     ) {
         return true;
     }
@@ -288,6 +295,12 @@ const UB_FLAGS: [&str; 14] = [
     "nsw", "nuw", "exact", "nnan", "ninf", "nsz", "fast", "disjoint", "nneg", "samesign", "afn",
     "arcp", "contract", "reassoc",
 ];
+
+/// G10 (V4-38b): khoá/giá trị thuộc tính hàm của stack probe nội tuyến, và các thuộc tính tắt/nới probe bị cấm.
+pub const PROBE_STACK_KEY: &str = "probe-stack";
+/// Giá trị DUY NHẤT được phép của [`PROBE_STACK_KEY`] (xem `fn_attr_violations`).
+pub const PROBE_STACK_VALUE: &str = "inline-asm";
+const STACK_PROBE_DISABLERS: [&str; 2] = ["no-stack-arg-probe", "stack-probe-size"];
 
 /// Thuộc tính HÀM dạng chuỗi bật số học thực không an toàn (ADR-036 §6b; V3-22 thêm denormal/fp-contract): cấm ở mọi hồ sơ, trước VÀ sau tối ưu.
 const UNSAFE_FP_ATTRS: [&str; 9] = [
@@ -438,11 +451,32 @@ fn module_text_violations(m: &Module<'_>) -> Vec<String> {
     v
 }
 
-/// Thuộc tính hàm số thực không an toàn (G6), và — chỉ trước tối ưu — mọi thuộc tính hàm dạng chuỗi (G7).
+/// Thuộc tính hàm số thực không an toàn (G6), mọi thuộc tính hàm dạng chuỗi trừ cặp stack probe (G7, chỉ trước tối ưu) và luật stack probe (G10).
+///
+/// G10 (V4-38b, `docs/TCB_INTRINSICS.md` mục G): TRƯỚC và SAU tối ưu, mọi hàm CÓ THÂN phải mang ĐÚNG `"probe-stack"="inline-asm"` (giá trị khác, vd tên
+/// hàm probe, là lời gọi ở mức máy mà Guard không thấy ⇒ cấm); cấm `no-stack-arg-probe` và `stack-probe-size` (tắt/nới probe). Hàm chỉ khai báo
+/// (runtime, intrinsic) không bị đòi: thân của chúng do rustc dựng. Cặp `probe-stack=inline-asm` là thuộc tính chuỗi DUY NHẤT G7 cho phép.
 fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
     let mut v = Vec::new();
     for f in m.get_functions() {
         let fname = f.get_name().to_string_lossy().into_owned();
+        let mut probe_ok = false;
+        // G13 (V4-38d, `docs/TCB_INTRINSICS.md` mục G): TRƯỚC tối ưu, hàm KHÔNG tên `llvm.*` (có thân hoặc chỉ khai báo) không mang thuộc tính nào ở trả về/tham số
+        // (`noalias`/`sret`/`byval`/`nonnull`/`noundef`/`dereferenceable`/`align`/`range`…: lời hứa với tối ưu hoá). Khai báo `llvm.*`: LLVM tự gắn thuộc tính ⇒ loại.
+        // SAU tối ưu: không kiểm (LLVM tự suy đúng từ thân hàm, như G7).
+        if pre && !fname.starts_with("llvm.") {
+            let mut locs = vec![(AttributeLoc::Return, "trả về".to_string())];
+            for i in 0..f.count_params() {
+                locs.push((AttributeLoc::Param(i), format!("tham số {i}")));
+            }
+            for (loc, what) in locs {
+                if !f.attributes(loc).is_empty() {
+                    v.push(format!(
+                        "G13 thuộc tính tham số/trả về: {fname}: {what} mang thuộc tính (codegen chỉ phát `ptr` trần, KHÔNG `noalias`/`sret`/`byval`/…)"
+                    ));
+                }
+            }
+        }
         for a in f.attributes(AttributeLoc::Function) {
             if a.is_string() {
                 let key = a.get_string_kind_id().to_string_lossy().into_owned();
@@ -451,12 +485,140 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
                         "{fname}: thuộc tính hàm số thực không an toàn `{key}`"
                     ));
                 }
+                if key == PROBE_STACK_KEY {
+                    let val = a.get_string_value().to_string_lossy().into_owned();
+                    if val == PROBE_STACK_VALUE {
+                        probe_ok = true;
+                    } else {
+                        v.push(format!(
+                            "G10 stack probe: {fname}: `{PROBE_STACK_KEY}`=`{val}` (chỉ `{PROBE_STACK_VALUE}` được phép: mọi giá trị khác là lời gọi ở mức máy)"
+                        ));
+                    }
+                    continue;
+                }
+                if STACK_PROBE_DISABLERS.contains(&key.as_str()) {
+                    v.push(format!(
+                        "G10 stack probe: {fname}: `{key}` tắt/nới stack probe bị cấm"
+                    ));
+                }
                 if pre {
                     v.push(format!(
-                        "{fname}: thuộc tính hàm dạng chuỗi `{key}` (codegen không phát thuộc tính chuỗi nào)"
+                        "{fname}: thuộc tính hàm dạng chuỗi `{key}` (codegen chỉ phát `{PROBE_STACK_KEY}={PROBE_STACK_VALUE}`)"
                     ));
                 }
             }
+        }
+        if f.count_basic_blocks() > 0 && !probe_ok {
+            v.push(format!(
+                "G10 stack probe: {fname}: hàm có thân thiếu `\"{PROBE_STACK_KEY}\"=\"{PROBE_STACK_VALUE}\"` (stack clash, V4-38b)"
+            ));
+        }
+    }
+    v
+}
+
+/// V4-38e G12: văn bản MỘT bộ khởi tạo hằng là DỮ LIỆU THUẦN? `i<N> <số>` hoặc `[N x i<W>] [i<W> <số>, …]` (số nguyên, `true`/`false`), hoặc chuỗi `[N x i8] c"…"`.
+/// Bảng chữ-cho-phép ĐÓNG: chỉ chữ số, `-`, `,`, khoảng trắng, `[`, `]`, và các từ `x`, `true`, `false`, `i<chữ số>`; mọi ký tự/từ khác (`@`, `%`, `(`, `)`, `ptr`,
+/// `undef`, `poison`, `getelementptr`, `ptrtoint`, `zeroinitializer` lẫn trong phần tử…) ⇒ không thuần.
+fn pure_int_data_text(text: &str, i8_array: bool) -> bool {
+    if i8_array
+        && text.starts_with('[')
+        && let Some(pos) = text.find("] c\"")
+    {
+        let head = &text[1..pos];
+        let tail = &text[pos + 4..];
+        let n_ok = match head.strip_suffix(" x i8") {
+            Some(n) => !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()),
+            None => false,
+        };
+        if n_ok && tail.ends_with('"') && !tail[..tail.len() - 1].contains('"') {
+            return true;
+        }
+    }
+    let mut word = String::new();
+    for c in text.chars().chain(std::iter::once(' ')) {
+        if c.is_ascii_alphabetic() {
+            word.push(c);
+            continue;
+        }
+        if !word.is_empty() {
+            let int_ty = word == "i";
+            // `i` đứng ngay trước chữ số (`i128`): từ là `i`, chữ số là phần sau — chấp nhận `i` khi liền kề chữ số
+            let ok =
+                matches!(word.as_str(), "x" | "true" | "false") || (int_ty && c.is_ascii_digit());
+            if !ok {
+                return false;
+            }
+            word.clear();
+        }
+        if !(c.is_ascii_digit() || matches!(c, '-' | ',' | ' ' | '[' | ']')) {
+            return false;
+        }
+    }
+    true
+}
+
+/// V4-38e G12 (trước VÀ sau tối ưu): mọi global KHÔNG `llvm.*` có bộ khởi tạo khác 0 chỉ được thuộc ba họ — `str.*` (`constant`), `gt.attestation` (`constant`),
+/// `static.*` — và bộ khởi tạo phải là DỮ LIỆU THUẦN: `ConstantInt` hoặc mảng PHẲNG có kiểu phần tử số nguyên, không `undef`/`poison`, không con trỏ, không
+/// tham chiếu hàm/global, không biểu thức hằng. Loại giá trị đọc QUA API LLVM; phần tử (không có API an toàn) kiểm bằng bảng chữ-cho-phép đóng trên văn bản.
+fn global_init_violations(m: &Module<'_>) -> Vec<String> {
+    let mut v = Vec::new();
+    for g in m.get_globals() {
+        let name = g.get_name().to_string_lossy().into_owned();
+        if name.starts_with("llvm.") {
+            continue; // G3
+        }
+        let Some(init) = g.get_initializer() else {
+            continue;
+        };
+        let zero = match init {
+            BasicValueEnum::IntValue(x) => x.is_null(),
+            BasicValueEnum::ArrayValue(x) => x.is_null(),
+            BasicValueEnum::PointerValue(x) => x.is_null(),
+            BasicValueEnum::StructValue(x) => x.is_null(),
+            BasicValueEnum::FloatValue(x) => x.is_null(),
+            BasicValueEnum::VectorValue(x) => x.is_null(),
+            // vector co giãn: không có `is_null` an toàn ở đây ⇒ coi là KHÁC 0, rồi bị loại ở bước "dữ liệu thuần" (fail-closed)
+            BasicValueEnum::ScalableVectorValue(_) => false,
+        };
+        if zero {
+            continue;
+        }
+        let needs_const =
+            name.starts_with("str.") || name == "gt.attestation" || name.starts_with("glir.g."); // V4-38e4: chuỗi của đường GLIR→LLVM
+        if !(needs_const || name.starts_with("static.")) {
+            v.push(format!(
+                "G12 bộ khởi tạo global: `{name}` có bộ khởi tạo khác 0 nhưng không thuộc họ `str.*`/`gt.attestation`/`glir.g.*`/`static.*`"
+            ));
+            continue;
+        }
+        if needs_const && !g.is_constant() {
+            v.push(format!(
+                "G12 bộ khởi tạo global: `{name}` có bộ khởi tạo khác 0 nhưng không phải `constant`"
+            ));
+            continue;
+        }
+        let pure = match init {
+            BasicValueEnum::IntValue(x) => {
+                !x.is_undef() && pure_int_data_text(&init.print_to_string().to_string(), false)
+            }
+            BasicValueEnum::ArrayValue(x) => {
+                let elem = x.get_type().get_element_type();
+                let i8_array = matches!(elem, gt_llvm::inkwell::types::BasicTypeEnum::IntType(t) if t.get_bit_width() == 8);
+                matches!(elem, gt_llvm::inkwell::types::BasicTypeEnum::IntType(_))
+                    && !x.is_undef()
+                    && pure_int_data_text(&init.print_to_string().to_string(), i8_array)
+            }
+            BasicValueEnum::FloatValue(_)
+            | BasicValueEnum::PointerValue(_)
+            | BasicValueEnum::StructValue(_)
+            | BasicValueEnum::VectorValue(_)
+            | BasicValueEnum::ScalableVectorValue(_) => false,
+        };
+        if !pure {
+            v.push(format!(
+                "G12 bộ khởi tạo global: `{name}` có bộ khởi tạo không phải dữ liệu số nguyên thuần (con trỏ/hàm/biểu thức hằng/undef/poison/kiểu khác)"
+            ));
         }
     }
     v
@@ -631,6 +793,8 @@ fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
             ));
         }
     }
+
+    v.extend(global_init_violations(m));
 
     let noreturn_kind = Attribute::get_named_enum_kind_id("noreturn");
     for f in m.get_functions() {

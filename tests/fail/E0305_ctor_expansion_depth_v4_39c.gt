@@ -1,0 +1,25 @@
+// expect: fail E0305
+// note: V4-39c — kiểu cây L16 (2^16 lá u8) trong Option: `Some(_)` đặc hoá ctor đơn thành nhiều cột ký tự đại diện ⇒ `missing` đệ quy rất sâu (trước sửa: tràn ngăn xếp, SIGABRT rc 134). Sau sửa: trần độ sâu ⇒ E0305 (vượt giới hạn khai triển).
+▢ L1 { a: u8, b: u8 }
+▢ L2 { a: L1, b: L1 }
+▢ L3 { a: L2, b: L2 }
+▢ L4 { a: L3, b: L3 }
+▢ L5 { a: L4, b: L4 }
+▢ L6 { a: L5, b: L5 }
+▢ L7 { a: L6, b: L6 }
+▢ L8 { a: L7, b: L7 }
+▢ L9 { a: L8, b: L8 }
+▢ L10 { a: L9, b: L9 }
+▢ L11 { a: L10, b: L10 }
+▢ L12 { a: L11, b: L11 }
+▢ L13 { a: L12, b: L12 }
+▢ L14 { a: L13, b: L13 }
+▢ L15 { a: L14, b: L14 }
+▢ L16 { a: L15, b: L15 }
+ƒ main() → u32 ! ∅ {
+  x: Option<L16> ≔ Option::None;
+  ⌥ x {
+    Option::Some(_) ↦ 1u32,
+    Option::None ↦ 0u32,
+  }
+}

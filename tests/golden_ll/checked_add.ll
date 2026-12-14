@@ -8,7 +8,7 @@ target triple = "x86_64-pc-windows-msvc"
 ; Function Attrs: noreturn
 declare void @gritrt_abort(i32) #0
 
-define i8 @prog__main.06e433423c68530e() {
+define i8 @prog__main.06e433423c68530e() #1 {
 alloca:
   %l0 = alloca i8, align 1
   br label %bb0
@@ -23,7 +23,7 @@ bb1:                                              ; preds = %bb0
   ret i8 %ret
 }
 
-define i8 @prog__add.f016c5565df880da(i8 %0, i8 %1) {
+define i8 @prog__add.f016c5565df880da(i8 %0, i8 %1) #1 {
 alloca:
   %l0 = alloca i8, align 1
   %l1 = alloca i8, align 1
@@ -55,9 +55,9 @@ trap.0:                                           ; preds = %bb0
 }
 
 ; Function Attrs: nocallback nofree nosync nounwind speculatable willreturn memory(none)
-declare { i8, i1 } @llvm.uadd.with.overflow.i8(i8, i8) #1
+declare { i8, i1 } @llvm.uadd.with.overflow.i8(i8, i8) #2
 
-define void @gt_entry() {
+define void @gt_entry() #1 {
 entry:
   call void @gritrt_dev_checks()
   %main = call i8 @prog__main.06e433423c68530e()
@@ -68,14 +68,15 @@ declare void @gritrt_dev_checks()
 
 declare i32 @gritrt_start(ptr)
 
-define i32 @main() {
+define i32 @main() #1 {
 entry:
   %r = call i32 @gritrt_start(ptr @gt_entry)
   ret i32 %r
 }
 
 attributes #0 = { noreturn }
-attributes #1 = { nocallback nofree nosync nounwind speculatable willreturn memory(none) }
+attributes #1 = { "probe-stack"="inline-asm" }
+attributes #2 = { nocallback nofree nosync nounwind speculatable willreturn memory(none) }
 
 !gt.attest = !{!0}
 !gt.instances = !{!1}

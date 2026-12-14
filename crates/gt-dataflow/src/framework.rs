@@ -68,8 +68,33 @@ impl BitSet {
         i < self.len && self.words[i / 64] & (1u64 << (i % 64)) != 0
     }
 
+    /// Các chỉ số bit đã đặt, TĂNG DẦN (V4-38f: duyệt theo từ 64 bit, chi phí `len/64 + số bit đặt` thay vì `len` phép `contains`).
     pub fn iter(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..self.len).filter(|i| self.contains(*i))
+        self.iter_masked(None)
+    }
+
+    /// Như [`BitSet::iter`] nhưng chỉ các bit cũng có trong `mask` (cùng độ rộng; thừa/thiếu từ tính như 0).
+    pub fn iter_and<'a>(&'a self, mask: &'a BitSet) -> impl Iterator<Item = usize> + 'a {
+        self.iter_masked(Some(mask))
+    }
+
+    fn iter_masked<'a>(&'a self, mask: Option<&'a BitSet>) -> impl Iterator<Item = usize> + 'a {
+        let len = self.len;
+        self.words.iter().enumerate().flat_map(move |(wi, &w)| {
+            let mut w = match mask {
+                Some(m) => w & m.words.get(wi).copied().unwrap_or(0),
+                None => w,
+            };
+            std::iter::from_fn(move || {
+                if w == 0 {
+                    return None;
+                }
+                let b = w.trailing_zeros() as usize;
+                w &= w - 1;
+                Some(wi * 64 + b)
+            })
+            .filter(move |i| *i < len)
+        })
     }
 
     /// Giao (cho dàn "chắc chắn").

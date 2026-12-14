@@ -17,6 +17,9 @@ struct W<'c> {
     abort: FunctionValue<'c>,
     /// tên hàm đã định nghĩa qua `func` (tập cho phép và nội dung `!gt.instances` mặc định của harness)
     names: std::cell::RefCell<Vec<String>>,
+    /// V4-38b (G10): trước khi kiểm, thêm `"probe-stack"="inline-asm"` cho mọi hàm có thân chưa có thuộc tính đó (như codegen thật). Các test G10
+    /// (`*_v4_38b`) đặt `false` để kiểm IR NGUYÊN VĂN.
+    probe: bool,
 }
 
 fn world<'a>(ctx: &'a Context, noreturn: bool, attest: Option<&str>) -> W<'a> {
@@ -43,6 +46,24 @@ fn world<'a>(ctx: &'a Context, noreturn: bool, attest: Option<&str>) -> W<'a> {
         b,
         abort,
         names: std::cell::RefCell::new(Vec::new()),
+        probe: true,
+    }
+}
+
+/// Thêm `"probe-stack"="inline-asm"` vào mọi hàm CÓ THÂN chưa mang thuộc tính `probe-stack` (đúng việc vòng V4-38b ở `compile`).
+fn add_probe(w: &W<'_>) {
+    if !w.probe {
+        return;
+    }
+    let attr = w.ctx.create_string_attribute("probe-stack", "inline-asm");
+    for f in w.m.get_functions() {
+        let has = f
+            .attributes(AttributeLoc::Function)
+            .iter()
+            .any(|a| a.is_string() && a.get_string_kind_id().to_bytes() == b"probe-stack");
+        if f.count_basic_blocks() > 0 && !has {
+            f.add_attribute(AttributeLoc::Function, attr);
+        }
     }
 }
 
@@ -94,6 +115,7 @@ impl<'c> W<'c> {
 
     /// kiểm với tập cho phép tuỳ ý (không thêm metadata)
     fn check_with(&self, allowed: &[String]) -> Vec<String> {
+        add_probe(self);
         check_module(
             &self.m,
             &GuardInput {
@@ -727,6 +749,7 @@ fn module_with_traps<'a>(ctx: &'a Context, traps: &[(&str, u64)]) -> W<'a> {
 }
 
 fn post(w: &W<'_>, pre: &PreFacts) -> Vec<String> {
+    add_probe(w);
     let names = w.names.borrow().clone();
     check_post(
         &w.m,
@@ -809,7 +832,7 @@ fn known_limitation_guard02_post_counts_abort_calls_not_reachable_ones() {
     let c0 = Context::create();
     let w0 = world(&c0, true, Some(ATT));
     let f0 = w0.func("f");
-    let cond_g = w0.m.add_global(c0.bool_type(), None, "cond");
+    let cond_g = w0.m.add_global(c0.bool_type(), None, "static.cond");
     cond_g.set_initializer(&c0.bool_type().const_int(1, false));
     let ok0 = c0.append_basic_block(f0, "ok");
     trap_kind(&w0, f0, "trap.0", 1);
@@ -952,6 +975,7 @@ fn world_from_text<'a>(ctx: &'a Context, text: &str) -> W<'a> {
         b: ctx.create_builder(),
         abort,
         names: std::cell::RefCell::new(vec!["f".to_string()]),
+        probe: true,
     }
 }
 
@@ -1123,11 +1147,11 @@ fn external_declarations_may_only_be_called_directly_fb_c27() {
 }
 
 /// R11b (GUARD-01, 2026-11-17): danh sách trắng intrinsic LLVM phải ĐÓNG với MỌI họ có thể sinh poison/UB hoặc đổi ngữ nghĩa mà `verifier` vẫn chấp nhận:
-/// `ctlz/cttz` với cờ `is_zero_poison`, `abs`, `bswap`, `ctpop`, `bitreverse`, `fabs`, `minnum`, `memset`, `memmove`, `expect`, `trap`, `ptrmask`, `objectsize`, `is.constant`,
+/// `ctlz/cttz` với cờ `is_zero_poison`, `abs`, `bswap`, `ctpop`, `bitreverse`, `fabs`, `minnum`, `memset`, `expect`, `trap`, `ptrmask`, `objectsize`, `is.constant`,
 /// `umul.fix`, `smul.fix.sat`, `sdiv.fix`. Mỗi họ ở một module riêng; Guard phải báo "LLVM intrinsic ngoài danh sách cho phép" (HOẶC luật chuyên biệt như `assume`).
 #[test]
 fn every_unlisted_llvm_intrinsic_family_is_rejected() {
-    let cases: [(&str, &str, &str); 16] = [
+    let cases: [(&str, &str, &str); 15] = [
         (
             "llvm.ctlz.i32",
             "i32 (i32, i1)",
@@ -1164,11 +1188,6 @@ fn every_unlisted_llvm_intrinsic_family_is_rejected() {
             "llvm.memset.p0.i64",
             "void (ptr, i8, i64, i1)",
             "void @llvm.memset.p0.i64(ptr null, i8 0, i64 0, i1 false)",
-        ),
-        (
-            "llvm.memmove.p0.p0.i64",
-            "void (ptr, ptr, i64, i1)",
-            "void @llvm.memmove.p0.p0.i64(ptr null, ptr null, i64 0, i1 false)",
         ),
         (
             "llvm.expect.i32",
@@ -1239,6 +1258,24 @@ fn text_post(ir: &str) -> Vec<String> {
     post(&w, &pre)
 }
 
+/// Như [`text_check`] nhưng KHÔNG tự thêm `probe-stack` (kiểm IR nguyên văn: các test G10).
+fn raw_check(ir: &str) -> Vec<String> {
+    let ctx = Context::create();
+    let mut w = world_from_text(&ctx, &format!("{HDR}{ir}"));
+    w.probe = false;
+    w.check()
+}
+
+/// Như [`text_post`] nhưng KHÔNG tự thêm `probe-stack`.
+fn raw_post(ir: &str) -> Vec<String> {
+    let ctx = Context::create();
+    let mut w = world_from_text(&ctx, &format!("{HDR}{ir}"));
+    w.probe = false;
+    add_instances(&w);
+    let pre = pre_facts(&w.m);
+    post(&w, &pre)
+}
+
 /// `call asm` không có hàm đích (`callee_name` = None) nên lọt luật "đích mọi lời gọi": phải bị cấm ở cả Guard trước và sau tối ưu.
 #[test]
 fn inline_asm_call_is_rejected_v3_22() {
@@ -1299,7 +1336,7 @@ fn aliases_and_ifuncs_are_rejected_v3_22() {
         }
     }
     // đối chứng: biến toàn cục thường (kể cả tên chứa `alias`/`ifunc`) được chấp nhận
-    let ok = "@g = internal global i64 1\n@\"static.m::alias\" = global i64 0\n@ifunc = constant i64 2\ndefine void @f() {\nbb0:\n  ret void\n}\n";
+    let ok = "@\"static.g\" = internal global i64 1\n@\"static.m::alias\" = global i64 0\n@\"static.ifunc\" = constant i64 2\ndefine void @f() {\nbb0:\n  ret void\n}\n";
     assert_eq!(text_check(ok), Vec::<String>::new());
     assert_eq!(text_post(ok), Vec::<String>::new());
 }
@@ -1313,13 +1350,17 @@ fn inttoptr_is_rejected_before_optimisation_only_v3_22() {
     let cexpr =
         "define void @f() {\nbb0:\n  store i8 0, ptr inttoptr (i64 8 to ptr)\n  ret void\n}\n";
     let glob = "@g = global ptr inttoptr (i64 8 to ptr)\ndefine void @f() {\nbb0:\n  ret void\n}\n";
-    for ir in [inst, cexpr, glob] {
+    // V4-38e (G12): bộ khởi tạo global chứa `inttoptr` bị cấm Ở CẢ HAI giai đoạn (global không thuộc họ cho phép và không phải dữ liệu số nguyên thuần)
+    let v = text_check(glob);
+    assert!(has(&v, "`inttoptr`") && has(&v, "G12"), "{glob}: {v:?}");
+    assert!(has(&text_post(glob), "G12"), "{glob}");
+    for ir in [inst, cexpr] {
         let v = text_check(ir);
         assert!(has(&v, "`inttoptr`"), "{ir}: {v:?}");
         assert_eq!(text_post(ir), Vec::<String>::new(), "{ir}");
     }
     // đối chứng (giết đột biến "không bỏ chuỗi" của `strip_names`): từ khoá chỉ nằm trong CHUỖI (`section "…"`) hay TÊN không phải lệnh
-    let quoted = "@g = global i64 0, section \"inttoptr fast\"\n@\"inttoptr\" = global i64 1\ndefine void @f() {\nbb0:\n  ret void\n}\n";
+    let quoted = "@g = global i64 0, section \"inttoptr fast\"\n@\"static.inttoptr\" = global i64 1\ndefine void @f() {\nbb0:\n  ret void\n}\n";
     assert_eq!(text_check(quoted), Vec::<String>::new());
 }
 
@@ -1384,7 +1425,7 @@ fn non_string_metadata_operands_are_rejected_without_panicking_v3_22() {
 /// KHÔNG phải cờ. Trước sửa: "cờ sinh poison/UB `fast`" trên `store ... ptr @"static.m::fast"`.
 #[test]
 fn flag_keywords_inside_names_are_not_flags_v3_22() {
-    let ir = "%\"contract\" = type { i64 }\n@\"static.m::fast\" = global i64 1\n@nsw = global i64 2\n\
+    let ir = "%\"contract\" = type { i64 }\n@\"static.m::fast\" = global i64 1\n@nsw = global i64 0\n\
               define void @f() {\nexact:\n  %fast = load i64, ptr @\"static.m::fast\"\n  %samesign = load i64, ptr @nsw\n  \
               %nuw = add i64 %fast, %samesign\n  store i64 %nuw, ptr @\"static.m::fast\"\n  %disjoint = alloca %\"contract\"\n  \
               br label %nneg\nnneg:\n  ret void\n}\n";
@@ -1435,4 +1476,364 @@ fn poison_flags_are_read_through_the_api_v3_22() {
             );
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// V4-38b (stack clash, ADR §23.2): luật G10 — mọi hàm CÓ THÂN phải mang `"probe-stack"="inline-asm"` (trước VÀ sau tối ưu); cấm tắt/nới probe
+// (`no-stack-arg-probe`, `stack-probe-size`); G7 chỉ cho phép ĐÚNG cặp `probe-stack=inline-asm`. Hàm chỉ khai báo không bị đòi.
+// Thông điệp vi phạm mang tiền tố `G10` để test bám đúng luật (không bám G7).
+
+/// IR một hàm `@f` có thân với đúng chuỗi thuộc tính `attrs` (rỗng = không nhóm thuộc tính).
+fn probe_fn(attrs: &str) -> String {
+    if attrs.is_empty() {
+        "define void @f() {\nbb0:\n  ret void\n}\n".to_string()
+    } else {
+        format!("define void @f() #0 {{\nbb0:\n  ret void\n}}\nattributes #0 = {{ {attrs} }}\n")
+    }
+}
+
+/// Đúng: `probe-stack=inline-asm` ⇒ chấp nhận ở CẢ HAI giai đoạn (trước sửa: G7 từ chối ⇒ ĐỎ).
+#[test]
+fn function_with_inline_probe_is_accepted_v4_38b() {
+    let ir = probe_fn("\"probe-stack\"=\"inline-asm\"");
+    assert_eq!(raw_check(&ir), Vec::<String>::new());
+    assert_eq!(raw_post(&ir), Vec::<String>::new());
+}
+
+/// Thiếu `probe-stack` trên hàm có thân ⇒ từ chối trước VÀ sau tối ưu (trước sửa: chấp nhận ⇒ ĐỎ).
+#[test]
+fn function_without_probe_stack_is_rejected_before_and_after_optimisation_v4_38b() {
+    let ir = probe_fn("");
+    for (when, v) in [("trước", raw_check(&ir)), ("sau", raw_post(&ir))] {
+        assert!(has(&v, "G10"), "{when} tối ưu: {v:?}");
+    }
+    // hàm có thuộc tính khác nhưng không có probe-stack: vẫn thiếu
+    let ir = probe_fn("nounwind");
+    for (when, v) in [("trước", raw_check(&ir)), ("sau", raw_post(&ir))] {
+        assert!(has(&v, "G10"), "{when} tối ưu (nounwind): {v:?}");
+    }
+}
+
+/// Giá trị khác `inline-asm` (tên hàm probe = lời gọi ở mức máy mà Guard không thấy) ⇒ từ chối trước VÀ sau tối ưu.
+#[test]
+fn probe_stack_with_any_other_value_is_rejected_v4_38b() {
+    for val in ["__probestack", "inline-asm ", "", "Inline-Asm"] {
+        let ir = probe_fn(&format!("\"probe-stack\"=\"{val}\""));
+        for (when, v) in [("trước", raw_check(&ir)), ("sau", raw_post(&ir))] {
+            assert!(has(&v, "G10"), "{when} tối ưu, giá trị `{val}`: {v:?}");
+        }
+    }
+}
+
+/// Tắt/nới probe ngay cả khi `probe-stack=inline-asm` còn đó ⇒ từ chối trước VÀ sau tối ưu.
+#[test]
+fn disabling_or_loosening_the_probe_is_rejected_v4_38b() {
+    for extra in [
+        "\"no-stack-arg-probe\"",
+        "\"no-stack-arg-probe\"=\"true\"",
+        "\"stack-probe-size\"=\"1048576\"",
+        "\"stack-probe-size\"=\"4096\"",
+    ] {
+        let ir = probe_fn(&format!("\"probe-stack\"=\"inline-asm\" {extra}"));
+        for (when, v) in [("trước", raw_check(&ir)), ("sau", raw_post(&ir))] {
+            assert!(has(&v, "G10"), "{when} tối ưu, {extra}: {v:?}");
+        }
+    }
+}
+
+/// G7 vẫn cấm MỌI khoá chuỗi khác trước tối ưu (danh sách cho phép chỉ gồm đúng cặp probe-stack); sau tối ưu thuộc tính vô hại vẫn được.
+#[test]
+fn other_string_attributes_are_still_rejected_before_optimisation_v4_38b() {
+    let ir = probe_fn("\"probe-stack\"=\"inline-asm\" \"foo\"=\"bar\"");
+    let v = raw_check(&ir);
+    assert!(has(&v, "thuộc tính hàm dạng chuỗi `foo`"), "{v:?}");
+    assert!(
+        !has(&v, "`probe-stack`"),
+        "cặp probe-stack bị G7 báo: {v:?}"
+    );
+    assert_eq!(raw_post(&ir), Vec::<String>::new());
+}
+
+/// Hàm CHỈ KHAI BÁO (runtime/intrinsic; thân do rustc dựng) không bị đòi probe-stack.
+#[test]
+fn declarations_are_not_required_to_carry_probe_stack_v4_38b() {
+    let ir = format!(
+        "declare void @ngoai()\n{}",
+        probe_fn("\"probe-stack\"=\"inline-asm\"")
+    );
+    for v in [raw_check(&ir), raw_post(&ir)] {
+        assert!(!has(&v, "G10"), "{v:?}");
+    }
+}
+
+/// Khoá GIẢ (`probe-stack-x`, `probe-stack-size`…) KHÔNG được tính là `probe-stack`: hàm chỉ mang khoá giả vẫn THIẾU probe ở cả hai giai đoạn
+/// (giết đột biến "khớp theo tiền tố": G10 bị thoả nhầm và G7 không báo khoá lạ).
+#[test]
+fn lookalike_probe_stack_key_is_rejected_v4_38b() {
+    for key in ["probe-stack-x", "probe-stack-size", "xprobe-stack"] {
+        let ir = probe_fn(&format!("\"{key}\"=\"inline-asm\""));
+        for (when, v) in [("trước", raw_check(&ir)), ("sau", raw_post(&ir))] {
+            assert!(
+                has(&v, "G10") && has(&v, "thiếu"),
+                "{when} tối ưu, khoá `{key}`: {v:?}"
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// V4-38c (ADR §23.5(2), §23.6(5)): luật G11 — danh sách cho phép intrinsic thêm ĐÚNG `llvm.memmove.p0.p0.i64` (trước VÀ sau tối ưu). Codegen chỉ phát nó cho
+// sao chép aggregate > 1 024 ô (chọn `memmove` thay `memcpy` để không cần chứng minh nguồn/đích rời nhau). Mọi họ/độ rộng khác vẫn bị từ chối.
+
+fn memmove_ir(decl: &str, call: &str) -> String {
+    format!(
+        "declare void @{decl}\ndefine void @f(ptr %a, ptr %b) {{\nbb0:\n  call void @{call}\n  ret void\n}}\n"
+    )
+}
+
+/// `llvm.memmove.p0.p0.i64` ⇒ chấp nhận ở CẢ HAI giai đoạn (trước sửa: "LLVM intrinsic ngoài danh sách cho phép" ⇒ ĐỎ).
+#[test]
+fn memmove_p0_p0_i64_is_accepted_before_and_after_optimisation_v4_38c() {
+    let ir = memmove_ir(
+        "llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)",
+        "llvm.memmove.p0.p0.i64(ptr %a, ptr %b, i64 4096, i1 false)",
+    );
+    assert_eq!(text_check(&ir), Vec::<String>::new());
+    assert_eq!(text_post(&ir), Vec::<String>::new());
+}
+
+/// Biến thể khác của họ `memmove`/`memcpy`/`memset` KHÔNG được thêm ké: `i32`, địa chỉ khác `p0`, `memcpy.inline`, `memset`, `memcpy` độ rộng khác (cả hai giai đoạn).
+#[test]
+fn other_mem_intrinsic_variants_stay_rejected_v4_38c() {
+    let cases: [(&str, &str); 4] = [
+        (
+            "llvm.memmove.p0.p0.i32(ptr, ptr, i32, i1)",
+            "llvm.memmove.p0.p0.i32(ptr %a, ptr %b, i32 8, i1 false)",
+        ),
+        (
+            "llvm.memmove.p1.p0.i64(ptr addrspace(1), ptr, i64, i1)",
+            "llvm.memmove.p1.p0.i64(ptr addrspace(1) null, ptr %b, i64 8, i1 false)",
+        ),
+        (
+            "llvm.memcpy.inline.p0.p0.i64(ptr, ptr, i64, i1)",
+            "llvm.memcpy.inline.p0.p0.i64(ptr %a, ptr %b, i64 8, i1 false)",
+        ),
+        (
+            "llvm.memcpy.p0.p0.i32(ptr, ptr, i32, i1)",
+            "llvm.memcpy.p0.p0.i32(ptr %a, ptr %b, i32 8, i1 false)",
+        ),
+    ];
+    for (decl, call) in cases {
+        let ir = memmove_ir(decl, call);
+        for (when, v) in [("trước", text_check(&ir)), ("sau", text_post(&ir))] {
+            assert!(
+                has(&v, "LLVM intrinsic ngoài danh sách cho phép"),
+                "{when} tối ưu, {decl}: {v:?}"
+            );
+        }
+    }
+}
+
+// ---- V4-38e (G12): bộ khởi tạo global ----
+
+const F_DEF: &str = "define void @f() {\nbb0:\n  ret void\n}\n";
+
+/// Mỗi mục chấp nhận ở CẢ HAI giai đoạn (dữ liệu thuần; chuỗi `str.*`; `gt.attestation`; global khác chỉ khởi tạo bằng 0).
+#[test]
+fn g12_accepts_pure_integer_data_and_zero_initialisers_v4_38e() {
+    for g in [
+        "@static.a = global [4 x i8] c\"\\01\\02\\03\\04\"",
+        "@static.b = global [3 x i32] [i32 1, i32 -2, i32 3]",
+        "@static.c = global [2 x i128] [i128 -1, i128 170141183460469231731687303715884105727]",
+        "@static.d = global [2 x i1] [i1 true, i1 false]",
+        "@static.e = global i64 -9223372036854775808",
+        "@static.z = global [4 x i8] zeroinitializer",
+        "@str.0 = constant [3 x i8] c\"abc\"",
+        "@gt.attestation = constant [3 x i8] c\"att\"",
+        "@other.x = global i32 0",
+    ] {
+        let ir = format!("{g}\n{F_DEF}");
+        assert_eq!(text_check(&ir), Vec::<String>::new(), "trước tối ưu: {g}");
+        assert_eq!(text_post(&ir), Vec::<String>::new(), "sau tối ưu: {g}");
+    }
+}
+
+/// Mỗi mục bị từ chối ở CẢ HAI giai đoạn bằng luật G12: con trỏ/hàm/biểu thức hằng/`undef`/`poison`/tên lạ khác 0/struct.
+#[test]
+fn g12_rejects_non_data_initialisers_v4_38e() {
+    for g in [
+        "@static.a = global ptr @f",
+        "@static.b = global i64 ptrtoint (ptr @f to i64)",
+        "@static.c = global [1 x i64] [i64 ptrtoint (ptr @f to i64)]",
+        "@static.d = global [1 x ptr] [ptr @f]",
+        "@static.e = global [4 x i8] undef",
+        "@static.f = global i32 undef",
+        "@static.g = global i32 poison",
+        "@static.h = global [2 x i32] [i32 1, i32 undef]",
+        "@static.i = global { i32 } { i32 1 }",
+        "@static.j = global i64 sub (i64 ptrtoint (ptr @f to i64), i64 1)",
+        "@gt.rogue = global i32 7",
+        "@rogue2 = global [2 x i8] c\"ab\"",
+        "@gt.attestation = global ptr @f",
+    ] {
+        let ir = format!("{g}\n{F_DEF}");
+        let (pre, post) = (text_check(&ir), text_post(&ir));
+        assert!(has(&pre, "G12"), "trước tối ưu, {g}: {pre:?}");
+        assert!(has(&post, "G12"), "sau tối ưu, {g}: {post:?}");
+    }
+}
+
+/// `str.*`/`gt.attestation` có bộ khởi tạo khác 0 PHẢI là `constant` (G12); `llvm.*` chỉ do G3 báo (G12 không báo trùng).
+#[test]
+fn g12_requires_constant_for_string_families_and_leaves_llvm_globals_to_g3_v4_38e() {
+    for g in [
+        "@str.0 = global [3 x i8] c\"abc\"",
+        "@gt.attestation = global [3 x i8] c\"att\"",
+    ] {
+        let ir = format!("{g}\n{F_DEF}");
+        let (pre, post) = (text_check(&ir), text_post(&ir));
+        assert!(
+            has(&pre, "G12") && has(&post, "G12"),
+            "{g}: {pre:?} / {post:?}"
+        );
+    }
+    let ir = format!("@llvm.used = appending global [1 x ptr] [ptr @f]\n{F_DEF}");
+    let (pre, post) = (text_check(&ir), text_post(&ir));
+    assert!(
+        has(&pre, "biến toàn cục đặc biệt") && !has(&pre, "G12"),
+        "{pre:?}"
+    );
+    assert!(
+        has(&post, "biến toàn cục đặc biệt") && !has(&post, "G12"),
+        "{post:?}"
+    );
+}
+
+/// V4-38e4: chuỗi `glir.g.*` của đường GLIR→LLVM (`private constant`, dữ liệu nguyên) được chấp nhận ở CẢ HAI giai đoạn.
+#[test]
+fn g12_accepts_glir_string_family_with_integer_data_v4_38e4() {
+    for g in [
+        "@glir.g.s.x = private constant [3 x i8] c\"abc\", align 1",
+        "@glir.g.s.af63dc4c8601ec8c = private constant [2 x i8] c\"\\00\\01\", align 1",
+        "@glir.g.s.n = private constant [2 x i32] [i32 1, i32 2]",
+    ] {
+        let ir = format!("{g}\n{F_DEF}");
+        assert_eq!(text_check(&ir), Vec::<String>::new(), "trước tối ưu: {g}");
+        assert_eq!(text_post(&ir), Vec::<String>::new(), "sau tối ưu: {g}");
+    }
+}
+
+/// V4-38e4: cùng họ `glir.g.*` nhưng không phải `constant` hoặc bộ khởi tạo không là dữ liệu nguyên thuần ⇒ vẫn G12 (không nới điều kiện).
+#[test]
+fn g12_still_rejects_glir_family_with_pointers_or_non_constant_v4_38e4() {
+    for g in [
+        "@glir.g.s.a = private constant ptr @f",
+        "@glir.g.s.b = private constant i64 ptrtoint (ptr @f to i64)",
+        "@glir.g.s.c = private constant [1 x ptr] [ptr @f]",
+        "@glir.g.s.d = private constant [4 x i8] undef",
+        "@glir.g.s.e = private constant i32 poison",
+        "@glir.g.s.f = private constant { i32 } { i32 1 }",
+        "@glir.g.s.g = private global [3 x i8] c\"abc\"",
+        "@glir.s.h = private global [3 x i8] c\"abc\"",
+        "@glir.s.i = private constant [3 x i8] c\"abc\"",
+        "@glir.x.j = private constant [3 x i8] c\"abc\"",
+    ] {
+        let ir = format!("{g}\n{F_DEF}");
+        let (pre, post) = (text_check(&ir), text_post(&ir));
+        assert!(has(&pre, "G12"), "trước tối ưu, {g}: {pre:?}");
+        assert!(has(&post, "G12"), "sau tối ưu, {g}: {post:?}");
+    }
+}
+
+// ---- V4-38d (G13): thuộc tính tham số/trả về ----
+
+/// G13 chấp nhận: hàm KHÔNG có thuộc tính tham số/trả về (kể cả tham số `ptr` trần — quy ước gián tiếp D2) và khai báo `llvm.*` do LLVM tự gắn thuộc tính.
+#[test]
+fn g13_accepts_bare_params_and_llvm_intrinsic_declarations_v4_38d() {
+    for ir in [
+        "define void @f(ptr %p, i64 %n) {\nbb0:\n  ret void\n}\n",
+        "define void @f(ptr %ret, ptr %a, i64 %n) {\nbb0:\n  call void @llvm.memmove.p0.p0.i64(ptr align 1 %ret, ptr align 1 %a, i64 8, i1 false)\n  ret void\n}\ndeclare void @llvm.memmove.p0.p0.i64(ptr nocapture writeonly, ptr nocapture readonly, i64, i1 immarg)\n",
+        "declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg)\ndefine void @f() {\nbb0:\n  ret void\n}\n",
+        "define i32 @f() {\nbb0:\n  ret i32 0\n}\n",
+    ] {
+        assert_eq!(text_check(ir), Vec::<String>::new(), "trước tối ưu: {ir}");
+        assert_eq!(text_post(ir), Vec::<String>::new(), "sau tối ưu: {ir}");
+    }
+}
+
+/// G13 từ chối TRƯỚC tối ưu mọi thuộc tính ở tham số/trả về của hàm không-`llvm.*`; SAU tối ưu KHÔNG kiểm (LLVM tự suy đúng).
+#[test]
+fn g13_rejects_param_and_return_attributes_before_optimisation_only_v4_38d() {
+    for (what, ir) in [
+        (
+            "noalias",
+            "define void @f(ptr noalias %p) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "sret",
+            "define void @f(ptr sret(i64) %p) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "byval",
+            "define void @f(ptr byval(i64) %p) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "nocapture",
+            "define void @f(ptr nocapture %p) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "readonly",
+            "define void @f(ptr readonly %p) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "nonnull",
+            "define void @f(ptr nonnull %p) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "dereferenceable",
+            "define void @f(ptr dereferenceable(8) %p) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "align",
+            "define void @f(ptr align 8 %p) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "noundef-param",
+            "define void @f(i32 noundef %x) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "param-2nd",
+            "define void @f(ptr %a, ptr noalias %b) {\nbb0:\n  ret void\n}\n",
+        ),
+        (
+            "noundef-ret",
+            "define noundef i32 @f() {\nbb0:\n  ret i32 0\n}\n",
+        ),
+        (
+            "nonnull-ret",
+            "define nonnull ptr @f(ptr %p) {\nbb0:\n  ret ptr %p\n}\n",
+        ),
+        (
+            "zeroext-ret",
+            "define zeroext i8 @f() {\nbb0:\n  ret i8 0\n}\n",
+        ),
+        (
+            "range-ret",
+            "define range(i32 0, 5) i32 @f() {\nbb0:\n  ret i32 0\n}\n",
+        ),
+    ] {
+        let (pre, post) = (text_check(ir), text_post(ir));
+        assert!(has(&pre, "G13"), "trước tối ưu, {what}: {pre:?}");
+        assert!(
+            !has(&post, "G13"),
+            "sau tối ưu KHÔNG kiểm G13, {what}: {post:?}"
+        );
+    }
+}
+
+/// Khai báo (không thân) KHÔNG phải `llvm.*` cũng bị G13 (hàm runtime/ngoài không được mang thuộc tính tham số do codegen đặt).
+#[test]
+fn g13_covers_declarations_that_are_not_llvm_intrinsics_v4_38d() {
+    let ir = "declare void @gritrt_alloc(ptr noalias)\ndefine void @f() {\nbb0:\n  ret void\n}\n";
+    assert!(has(&text_check(ir), "G13"), "{:?}", text_check(ir));
 }

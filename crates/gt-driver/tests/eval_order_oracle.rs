@@ -364,3 +364,30 @@ fn runtime_values_follow_the_left_to_right_model_fb_v4_05() {
     );
     assert!(shapes.iter().all(|&c| c as usize >= n / 6), "{shapes:?}");
 }
+
+/// V4-38e (đột biến `all → any` ở `stabilize`, sống ở lô đầu): giá trị kiểu hàm làm CALLEE được đọc TRƯỚC mọi đối số (semantics §3a), kể cả khi một đối số đứng sau gán lại chính nó
+/// và đối số khác là literal/chỉ-đọc. Thông dịch MIR; `f` bị đọc lúc gọi (chụp thiếu) sẽ gọi `two` thay vì `one`.
+#[test]
+fn function_value_callee_is_read_before_later_arguments_v4_38e() {
+    let prelude = "ƒ one(x: i64, y: i64) → i64 ! ∅ { x + y }\nƒ two(x: i64, y: i64) → i64 ! ∅ { x * 100i64 + y }\n";
+    for (args, want) in [
+        ("1i64, { f ← two; 2i64 }", 3),
+        ("{ f ← two; 1i64 }, 2i64", 3),
+        ("1i64, 2i64, { f ← two; 3i64 }", 6),
+    ] {
+        let params = if args.matches(',').count() == 2 { 3 } else { 2 };
+        let defs = if params == 3 {
+            "ƒ one(x: i64, y: i64, z: i64) → i64 ! ∅ { x + y + z }\nƒ two(x: i64, y: i64, z: i64) → i64 ! ∅ { x * 10000i64 + y * 100i64 + z }\n"
+        } else {
+            prelude
+        };
+        let src = format!("{defs}ƒ main() → i64 ! ∅ {{\n  μf ≔ one;\n  f({args})\n}}\n");
+        let (end, value) = run_value(&src).unwrap_or_else(|e| panic!("check ĐỎ {e:?}\n{src}"));
+        assert!(matches!(end, RunEnd::Normal), "{end:?}\n{src}");
+        assert_eq!(
+            value.as_deref(),
+            Some(format!("Int({want}, I64)").as_str()),
+            "callee phải được đọc trước đối số\n{src}"
+        );
+    }
+}
