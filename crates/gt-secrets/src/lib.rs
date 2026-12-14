@@ -412,9 +412,52 @@ fn scan_body(t: &TypesOutput, b: &Body, out: &mut Vec<Finding>) {
             break;
         }
     }
+    // V4-19 (d): vật `■` tĩnh (Mutex/Atomic/Cell…) được dùng qua một BẢN SAO tạm (`t ≔ Const::Item(M)`, rồi `&t` đưa vào `with`/`store`): taint của tạm KHÔNG tới lần dùng sau
+    // của cùng `■` (tạm khác). Ghi nhận (local ← `■`) và nhiễm theo `■` (hai chiều, bảo thủ, chỉ trong thân này): `■` bị nhiễm khi một tạm của nó nhiễm hoặc nó là đối số
+    // trực tiếp của lời gọi có đối số nhiễm; mọi tạm của `■` nhiễm ⇒ kết quả đọc lại (`M.with(rd, 0)`, `load`) nhiễm.
+    let is_static_item = |node: NodeId| {
+        t.defs()
+            .iter()
+            .any(|d| d.node == node && d.kind == gt_resolve::DefKind::Static)
+    };
+    let mut from_item: Vec<(usize, NodeId)> = Vec::new();
+    for bb in &b.blocks {
+        for s in &bb.statements {
+            if let StatementKind::Assign(
+                dst,
+                Rvalue::Use(Operand::Const(gt_mir::Const::Item { node, .. })),
+            ) = &s.kind
+                && dst.projection.is_empty()
+                && is_static_item(*node)
+            {
+                from_item.push((dst.local.index(), *node));
+            }
+        }
+    }
+    let mut item_taint: BTreeSet<NodeId> = BTreeSet::new();
+    let static_args = |args: &[Operand]| -> Vec<NodeId> {
+        let mut v = Vec::new();
+        for o in args {
+            if let Operand::Const(gt_mir::Const::Item { node, .. }) = o
+                && is_static_item(*node)
+            {
+                v.push(*node);
+            }
+        }
+        v
+    };
     // lan truyền taint tới điểm cố định (không theo luồng điều khiển: bảo thủ)
     loop {
         let mut changed = false;
+        for &(l, node) in &from_item {
+            if tainted[l] && item_taint.insert(node) {
+                changed = true;
+            }
+            if item_taint.contains(&node) && !tainted[l] {
+                tainted[l] = true;
+                changed = true;
+            }
+        }
         for bb in &b.blocks {
             for s in &bb.statements {
                 if let StatementKind::Assign(dst, rv) = &s.kind {
@@ -446,13 +489,18 @@ fn scan_body(t: &TypesOutput, b: &Body, out: &mut Vec<Finding>) {
                 callee, args, dest, ..
             }) = bb.terminator.as_ref().map(|x| &x.kind)
             {
+                let sargs = static_args(args);
                 let any = args.iter().filter_map(operand_locals).any(|l| tainted[l])
+                    || sargs.iter().any(|n| item_taint.contains(n))
                     || is_declassify(callee);
                 if any && !tainted[dest.local.index()] {
                     tainted[dest.local.index()] = true;
                     changed = true;
                 }
                 if args.iter().filter_map(operand_locals).any(|l| tainted[l]) {
+                    for n in sargs {
+                        changed |= item_taint.insert(n);
+                    }
                     for l in args.iter().filter_map(operand_locals) {
                         for &q in &pts[l] {
                             if !tainted[q] {
