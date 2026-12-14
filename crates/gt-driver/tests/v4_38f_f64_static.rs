@@ -103,7 +103,7 @@ fn values(n: usize, seed: u64) -> Vec<f64> {
         0.300_000_000_000_000_04,
         f64::MIN,
         -4.9e-324,
-        123_456_789.123_456_789_012_345_678,
+        123_456_789.123_456_79,
         1e22,
         9_007_199_254_740_993.0,
         -2.225_073_858_507_201_4e-308,
@@ -201,11 +201,10 @@ fn check_profile(profile: &str) {
             "{n}/{profile}: bộ khởi tạo không được chứa double (G12 không đổi)"
         );
         // không hàm init của T: đường V4-38c cũ có ≥ N `store double` (một mỗi phần tử); `main` ở dev chỉ có ~90 `store double` (đối số, biến cục bộ)
-        let stores = r
-            .ir
-            .lines()
-            .filter(|l| l.contains(" store double "))
-            .count();
+        let stores =
+            r.ir.lines()
+                .filter(|l| l.contains(" store double "))
+                .count();
         assert!(stores < 500, "{n}/{profile}: còn {stores} `store double`");
         assert!(r.secs <= 20.0, "{n}/{profile}: {:.1} s > 20 s", r.secs);
     }
