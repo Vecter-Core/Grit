@@ -131,3 +131,42 @@ j:
 ",
     );
 }
+
+// ───────────────────────── GL3 (V4-41): so sánh con trỏ ─────────────────────────
+
+fn cmp_ptr(pred: &str) -> String {
+    format!(
+        "glir 1
+fn @f(%a: ptr, %b: ptr) -> i1 {{
+entry:
+  %r = icmp {pred} ptr %a, %b
+  ret i1 %r
+}}
+"
+    )
+}
+
+/// GL3: `icmp` thứ tự trên `ptr` ⇒ G0304 (thông dịch chỉ `eq`/`ne`, còn lại `Ub`): cả 8 vị từ thứ tự.
+#[test]
+fn ordered_icmp_on_pointers_is_refused_v4_41() {
+    for pred in ["slt", "sle", "sgt", "sge", "ult", "ule", "ugt", "uge"] {
+        let e = errs(&cmp_ptr(pred));
+        assert_eq!(count(&e, "G0304"), 1, "{pred}: {e:?}");
+    }
+}
+
+/// GL3 ca dương: `eq`/`ne` trên `ptr`, và so thứ tự trên số nguyên.
+#[test]
+fn equality_on_pointers_and_ordering_on_integers_are_accepted_v4_41() {
+    assert_clean(&cmp_ptr("eq"));
+    assert_clean(&cmp_ptr("ne"));
+    assert_clean(
+        "glir 1
+fn @f(%a: i64, %b: i64) -> i1 {
+entry:
+  %r = icmp ult i64 %a, %b
+  ret i1 %r
+}
+",
+    );
+}
