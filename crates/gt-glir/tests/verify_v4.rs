@@ -194,13 +194,23 @@ fn abort_mod(kind: &str) -> gt_glir::Module {
 /// GL4: `abort` với loại ngoài bảng `ABORT_KINDS` ⇒ G0115 (bộ hạ vốn đã bác; thông dịch nhận mọi chuỗi): lạ, sai hoa/thường, rỗng, có khoảng trắng.
 #[test]
 fn abort_with_an_unknown_kind_is_refused_v4_42a() {
-    for k in ["bogus", "Bounds", "", "overflow ", "OVERFLOW", "index_out_of_bounds\n"] {
+    for k in [
+        "bogus",
+        "Bounds",
+        "",
+        "overflow ",
+        "OVERFLOW",
+        "index_out_of_bounds\n",
+    ] {
         let e = verify(&abort_mod(k));
         assert_eq!(count(&e, "G0115"), 1, "{k:?}: {e:?}");
     }
     // đường văn bản: cùng kết quả
     assert_eq!(
-        count(&errs("glir 1\nfn @f() -> void {\nentry:\n  abort bogus\n}\n"), "G0115"),
+        count(
+            &errs("glir 1\nfn @f() -> void {\nentry:\n  abort bogus\n}\n"),
+            "G0115"
+        ),
         1
     );
 }
@@ -246,4 +256,51 @@ fn array_lengths_up_to_u32_max_are_accepted_v4_42b() {
             "glir 1\nfn @f() -> void {{\nslot $s: {ty}\nentry:\n  ret void\n}}\n"
         ));
     }
+}
+
+// ───────────────────────── GL6 (V4-42c): một không gian tên ─────────────────────────
+
+/// GL6: tên của `decls ∪ funcs ∪ globals ∪ statics` đôi một khác nhau (như một module LLVM): trùng giữa họ hàm và họ dữ liệu ⇒ G0107.
+#[test]
+fn a_name_used_by_both_a_function_and_a_data_item_is_refused_v4_42c() {
+    let f = "fn @foo() -> void {\nentry:\n  ret void\n}\n";
+    let init = "fn @i.init() -> i32 {\nentry:\n  ret i32 i32 1\n}\n";
+    for (what, src) in [
+        ("global+fn", format!("glir 1\nglobal @foo = 00\n{f}")),
+        (
+            "static+declare",
+            format!("glir 1\nstatic @foo = i32 init @i.init\ndeclare @foo() -> void\n{init}"),
+        ),
+        (
+            "global+declare",
+            "glir 1\nglobal @foo = 00\ndeclare @foo() -> void\nfn @bar() -> void {\nentry:\n  ret void\n}\n".to_string(),
+        ),
+        (
+            "static+fn",
+            format!("glir 1\nstatic @foo = i32 init @foo\n{f}"),
+        ),
+    ] {
+        let e = errs(&src);
+        assert!(count(&e, "G0107") >= 1, "{what}: {e:?}");
+    }
+}
+
+/// GL6 ca dương: các tên khác nhau giữa các họ.
+#[test]
+fn distinct_names_across_function_and_data_families_are_accepted_v4_42c() {
+    assert_clean(
+        "glir 1
+global @g = 00
+static @s = i32 init @s.init
+declare @d() -> void
+fn @s.init() -> i32 {
+entry:
+  ret i32 i32 1
+}
+fn @f() -> void {
+entry:
+  ret void
+}
+",
+    );
 }
