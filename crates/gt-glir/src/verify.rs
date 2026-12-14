@@ -4,7 +4,7 @@
 //! hằng không nguyên; G0309 kiểu có cỡ tràn `u64` hoặc > `isize::MAX`. ADR-P2-02 Q8 (static ghi được): G0111 hàm khởi tạo, G0112 thứ tự khởi tạo.
 //! ADR-P2-13 §4.1(g) (`spawn`): G0113 `fn @f` sai vị trí (chỉ đối số 0 của `call @gritrt_spawn`), G0114 đích `@f` sai (không phải `fn` có thân
 //! tên `gt.tramp.<chữ số>` chữ ký `(ptr) -> void`; duyệt diff S10/S11 (FB-S11a): MỌI hàm tên bước đệm phải `(ptr) -> void` và không bị gọi trực tiếp).
-use crate::{AtomicOrd, Func, Inst, Module, Opd, Term, Ty};
+use crate::{AtomicOrd, CmpPred, Func, Inst, Module, Opd, Term, Ty};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// (ngữ cảnh, toán hạng, khối, chỉ số lệnh, khối tiền nhiệm của phi) → kiểu toán hạng
@@ -663,9 +663,16 @@ fn check_inst(
             expect(cx, a, ty);
             expect(cx, b, ty);
         }
-        Inst::ICmp { ty, a, b, .. } => {
+        Inst::ICmp { pred, ty, a, b, .. } => {
             if !ty.is_int() && *ty != Ty::Ptr {
                 cx.err("G0304", format!("icmp trên kiểu {ty:?}"));
+            }
+            // GL3 (V4-41, ADR §28.3): trên `ptr` chỉ `eq`/`ne` (khớp thông dịch: vị từ thứ tự là `Ub`); so địa chỉ khác vùng vô nghĩa
+            if *ty == Ty::Ptr && !matches!(pred, CmpPred::Eq | CmpPred::Ne) {
+                cx.err(
+                    "G0304",
+                    format!("GL3: icmp thứ tự {pred:?} trên `ptr` (chỉ eq/ne)"),
+                );
             }
             expect(cx, a, ty);
             expect(cx, b, ty);
