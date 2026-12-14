@@ -294,3 +294,66 @@ fn unreachable_blocks_using_dominating_or_cross_block_values_stay_accepted_v4_43
     assert_clean(&dead_block("  %b = bin add i64 %a, i64 1\n  ret i64 %b\n"));
     assert_clean(&dead_block("  ret i64 i64 0\n"));
 }
+
+// ───────────────────────── GL8 (V4-43(2)): trần độ sâu kiểu ─────────────────────────
+
+fn nested(depth: usize) -> gt_glir::Ty {
+    let mut t = gt_glir::Ty::I8;
+    for _ in 0..depth {
+        t = gt_glir::Ty::Struct(vec![t]);
+    }
+    t
+}
+
+fn slot_mod(t: gt_glir::Ty) -> gt_glir::Module {
+    use gt_glir::{Block, Func, Module, Term, Ty};
+    Module {
+        funcs: vec![Func {
+            name: "f".into(),
+            params: vec![],
+            ret: Ty::Void,
+            slots: vec![("s".into(), t)],
+            blocks: vec![Block {
+                name: "entry".into(),
+                insts: vec![],
+                term: Term::Ret(None),
+            }],
+        }],
+        ..Module::default()
+    }
+}
+
+/// GL8: kiểu lồng quá `MAX_TY_DEPTH` = 64 (65 tầng) ⇒ G0309.
+#[test]
+fn a_type_nested_one_level_past_the_cap_is_refused_v4_43() {
+    let e = verify(&slot_mod(nested(65)));
+    assert_eq!(count(&e, "G0309"), 1, "{e:?}");
+}
+
+/// GL8: 5 000 tầng, verify trong luồng stack nhỏ (256 KiB — đủ cho trần 64, không đủ cho đệ quy 5 000 tầng của `has_void`/`checked_layout`)
+/// ⇒ G0309 và KHÔNG sập stack. `Drop` của cây kiểu sâu là đệ quy Rust ngoài verifier (rủi ro ghi ở ADR §28.3) nên cây được `forget`.
+#[test]
+fn a_type_nested_five_thousand_levels_does_not_overflow_the_stack_v4_43() {
+    let h = std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(|| {
+            let m = slot_mod(nested(5000));
+            let e = verify(&m);
+            std::mem::forget(m);
+            e
+        })
+        .expect("luồng");
+    let e = h.join().expect("verify không được sập stack");
+    assert_eq!(count(&e, "G0309"), 1, "{e:?}");
+}
+
+/// GL8 ca dương sát biên: đúng 64 tầng được nhận (khớp trần 64 của parser); `MAX_TY_DEPTH` công khai và là CHÍNH hằng của parser.
+#[test]
+fn a_type_nested_exactly_to_the_cap_is_accepted_v4_43() {
+    let e = verify(&slot_mod(nested(64)));
+    assert!(e.is_empty(), "{e:?}");
+    let txt = gt_glir::print(&slot_mod(nested(64)));
+    assert!(gt_glir::parse(&txt).is_ok(), "parser nhận 64 tầng");
+    let txt65 = gt_glir::print(&slot_mod(nested(65)));
+    assert!(gt_glir::parse(&txt65).is_err(), "parser từ chối 65 tầng");
+}
