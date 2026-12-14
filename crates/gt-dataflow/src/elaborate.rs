@@ -64,14 +64,9 @@ impl Cx<'_> {
     }
 
     fn kids(&self, n: usize) -> Vec<(usize, PlaceElem)> {
-        self.mp
-            .nodes
+        self.mp.children[n]
             .iter()
-            .enumerate()
-            .filter_map(|(k, (par, e, _))| match (par, e) {
-                (Some(p), Some(e)) if *p == n => Some((k, e.clone())),
-                _ => None,
-            })
+            .filter_map(|&k| self.mp.nodes[k].1.clone().map(|e| (k, e)))
             .collect()
     }
 

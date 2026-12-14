@@ -11,6 +11,9 @@ pub struct MovePaths {
     pub nodes: Vec<(Option<usize>, Option<PlaceElem>, Local)>,
     /// Nút gốc của mỗi local.
     pub roots: Vec<usize>,
+    /// Chỉ mục phụ của `nodes` (V4-38f): `children[n]` = mọi `k` có `nodes[k].0 == Some(n)`, theo thứ tự tạo (tăng dần) — cùng thứ tự mà quét tuyến tính `nodes` cho ra,
+    /// nên `find`/`subtree`/`build` giữ NGUYÊN kết quả nhưng không còn quét toàn bộ cây cho mỗi bước (trước đây bậc 2 theo số local tạm của literal liệt kê lớn).
+    pub children: Vec<Vec<usize>>,
 }
 
 fn movable_prefix(p: &Place) -> &[PlaceElem] {
@@ -28,23 +31,24 @@ impl MovePaths {
         let mut mp = MovePaths {
             nodes: Vec::new(),
             roots: Vec::new(),
+            children: Vec::new(),
         };
         for i in 0..body.locals.len() {
             mp.roots.push(mp.nodes.len());
             mp.nodes.push((None, None, Local(i as u32)));
+            mp.children.push(Vec::new());
         }
         let add = |p: &Place, mp: &mut MovePaths| {
             let mut cur = mp.roots[p.local.index()];
             for e in movable_prefix(p) {
-                let found = mp
-                    .nodes
-                    .iter()
-                    .position(|(par, el, _)| *par == Some(cur) && el.as_ref() == Some(e));
-                cur = match found {
+                cur = match mp.child(cur, e) {
                     Some(c) => c,
                     None => {
                         mp.nodes.push((Some(cur), Some(e.clone()), p.local));
-                        mp.nodes.len() - 1
+                        let k = mp.nodes.len() - 1;
+                        mp.children[cur].push(k);
+                        mp.children.push(Vec::new());
+                        k
                     }
                 };
             }
@@ -81,16 +85,21 @@ impl MovePaths {
         mp
     }
 
+    /// Con của `cur` ứng với phép chiếu `e` (con đầu tiên theo thứ tự tạo).
+    #[must_use]
+    pub fn child(&self, cur: usize, e: &PlaceElem) -> Option<usize> {
+        self.children[cur]
+            .iter()
+            .copied()
+            .find(|&k| self.nodes[k].1.as_ref() == Some(e))
+    }
+
     /// Nút ứng với chỗ (tiền tố movable dài nhất có trong cây). `None` nếu chỗ đi qua `Deref` ngay từ gốc.
     #[must_use]
     pub fn find(&self, p: &Place) -> usize {
         let mut cur = self.roots[p.local.index()];
         for e in movable_prefix(p) {
-            match self
-                .nodes
-                .iter()
-                .position(|(par, el, _)| *par == Some(cur) && el.as_ref() == Some(e))
-            {
+            match self.child(cur, e) {
                 Some(c) => cur = c,
                 None => break,
             }
@@ -105,11 +114,7 @@ impl MovePaths {
         let mut i = 0;
         while i < out.len() {
             let x = out[i];
-            for (k, (par, _, _)) in self.nodes.iter().enumerate() {
-                if *par == Some(x) {
-                    out.push(k);
-                }
-            }
+            out.extend_from_slice(&self.children[x]);
             i += 1;
         }
         out

@@ -74,8 +74,15 @@ pub(crate) fn solve(g: &Gen<'_>, pts: &Points, live: &[BitSet]) -> Values {
     let width = pts.total + nuniv;
     let mut v: Vec<BitSet> = (0..g.n).map(|_| BitSet::empty(width)).collect();
     // điểm sống: local x sống tại P ⇒ mọi region trong kiểu của x chứa P
+    // V4-38f: chỉ duyệt local CÓ region (local không region không làm gì ở vòng trong) — `iter_and` thay vì mọi bit sống (literal liệt kê lớn: n local tạm sống cùng lúc)
+    let mut has_regions = BitSet::empty(body.locals.len());
+    for (x, l) in body.locals.iter().enumerate() {
+        if !l.regions.is_empty() {
+            has_regions.insert(x);
+        }
+    }
     for (p, lv) in live.iter().enumerate() {
-        for x in lv.iter() {
+        for x in lv.iter_and(&has_regions) {
             for r in &body.locals[x].regions {
                 v[r.0 as usize].insert(p);
             }

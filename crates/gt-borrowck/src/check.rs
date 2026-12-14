@@ -385,11 +385,7 @@ impl<'a> Checker<'a> {
             if !matches!(e, PlaceElem::Field(..) | PlaceElem::Downcast(_)) {
                 break;
             }
-            match mp
-                .nodes
-                .iter()
-                .position(|(par, el, _)| *par == Some(cur) && el.as_ref() == Some(e))
-            {
+            match mp.child(cur, e) {
                 Some(c) => {
                     cur = c;
                     used += 1;
