@@ -194,13 +194,33 @@ fn abort_mod(kind: &str) -> gt_glir::Module {
 /// GL4: `abort` với loại ngoài bảng `ABORT_KINDS` ⇒ G0115 (bộ hạ vốn đã bác; thông dịch nhận mọi chuỗi): lạ, sai hoa/thường, rỗng, có khoảng trắng.
 #[test]
 fn abort_with_an_unknown_kind_is_refused_v4_42a() {
-    for k in ["bogus", "Bounds", "", "overflow ", "OVERFLOW", "index_out_of_bounds\n"] {
+    for k in [
+        "bogus",
+        "Bounds",
+        "",
+        "overflow ",
+        "OVERFLOW",
+        "index_out_of_bounds\n",
+    ] {
         let e = verify(&abort_mod(k));
         assert_eq!(count(&e, "G0115"), 1, "{k:?}: {e:?}");
     }
     // đường văn bản: cùng kết quả
     assert_eq!(
-        count(&errs("glir 1\nfn @f() -> void {\nentry:\n  abort bogus\n}\n"), "G0115"),
+        count(
+            &errs("glir 1\nfn @f() -> void {\nentry:\n  abort bogus\n}\n"),
+            "G0115"
+        ),
         1
     );
+}
+
+/// GL4 ca dương: VÒNG qua mọi loại trong bảng ⇒ đều được nhận (bảng là MỘT nguồn: `gt_glir::ABORT_KINDS`, `gt-glirllvm` dùng lại).
+#[test]
+fn every_kind_in_the_abort_table_is_accepted_v4_42a() {
+    assert_eq!(gt_glir::ABORT_KINDS.len(), 22);
+    for k in gt_glir::ABORT_KINDS {
+        let e = verify(&abort_mod(k));
+        assert!(e.is_empty(), "{k}: {e:?}");
+    }
 }

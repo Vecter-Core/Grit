@@ -97,10 +97,10 @@ fn lowering_refuses_what_it_cannot_copy_one_to_one() {
     let m = gt_glir::parse("glir 1\ndeclare @gritrt_exec() -> void\nfn @f() -> void {\nentry:\n  call void @gritrt_exec()\n  ret void\n}\n")
         .expect("đọc");
     assert!(lower_ir(&m).is_err_and(|e| e.contains("ngoài bảng")));
-    // loại abort không có trong bảng runtime
+    // loại abort không có trong bảng runtime: từ GL4 (V4-42a) verifier bác trước (G0115); nhánh "loại abort lạ" của bộ hạ chỉ còn là lớp phòng thủ chiều sâu
     let m =
         gt_glir::parse("glir 1\nfn @f() -> void {\nentry:\n  abort khong_co\n}\n").expect("đọc");
-    assert!(lower_ir(&m).is_err_and(|e| e.contains("loại abort lạ")));
+    assert!(lower_ir(&m).is_err_and(|e| e.contains("verifier") && e.contains("G0115")));
     // GLIR không qua verifier
     let m = gt_glir::parse("glir 1\nfn @f() -> i32 {\nentry:\n  ret i32 %x\n}\n").expect("đọc");
     assert!(lower_ir(&m).is_err_and(|e| e.contains("verifier")));

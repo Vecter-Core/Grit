@@ -341,6 +341,43 @@ pub struct Module {
     pub funcs: Vec<Func>,
 }
 
+/// (GL4, V4-42a) bảng này DỜI từ `gt-glirllvm` sang đây (tách cơ học, nội dung/thứ tự không đổi); `gt-glirllvm` `pub use` lại.
+/// Loại abort theo số thứ tự — PHẢI khớp `ABORT_KINDS` của `runtime/gt-rt` và `gt_codegen_llvm::abort_kind` (test `abort_kinds_match_codegen`).
+/// Tên = `AssertKind::name` của MIR = tên trong `Term::Abort` của GLIR.
+pub const ABORT_KINDS: [&str; 22] = [
+    "unknown",
+    "overflow",
+    "index_out_of_bounds",
+    "div_by_zero",
+    "assertion",
+    "unreachable",
+    "cast_lossy",
+    "precondition",
+    "postcondition",
+    "invariant",
+    "abort",
+    "overflow_neg",
+    "rem_by_zero",
+    "slice_range",
+    "io_error",
+    "arg_out_of_range",
+    "fuel_exhausted",
+    "arena_exhausted",
+    "arena_overlap",
+    "spawn_failed",
+    "heap_exhausted",
+    "heap_invalid_free",
+];
+
+/// số thứ tự của loại abort (lạ ⇒ `None`, bộ hạ từ chối)
+#[must_use]
+pub fn abort_code(kind: &str) -> Option<u64> {
+    ABORT_KINDS
+        .iter()
+        .position(|k| *k == kind)
+        .and_then(|i| u64::try_from(i).ok())
+}
+
 pub use parse::parse;
 pub use print::print;
 pub use verify::{is_tramp_name, verify};

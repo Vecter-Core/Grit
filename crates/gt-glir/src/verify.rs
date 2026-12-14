@@ -626,7 +626,16 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
                 }
                 _ => cx.err("G0303", format!("ret không khớp kiểu trả về {:?}", f.ret)),
             },
-            Term::Br(_) | Term::Abort(_) => {}
+            Term::Br(_) => {}
+            // GL4 (V4-42a, ADR §28.3): loại abort PHẢI thuộc bảng đóng `ABORT_KINDS` (bộ hạ vốn đã bác; thông dịch nhận mọi chuỗi)
+            Term::Abort(k) => {
+                if !crate::ABORT_KINDS.contains(&k.as_str()) {
+                    cx.err(
+                        "G0115",
+                        format!("GL4: loại abort `{k}` ngoài bảng ABORT_KINDS"),
+                    );
+                }
+            }
         }
     }
     cx.errs
