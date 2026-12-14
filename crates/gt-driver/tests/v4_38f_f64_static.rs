@@ -278,6 +278,26 @@ fn f64_scope_boundary_v4_38f() {
         1,
         true,
     ));
+    // literal có `_` (f64_lit bỏ `_`): 1_0.5 = 10.5
+    cases.push((
+        "f64_underscore_1500",
+        format!(
+            "■ T: [f64; 1500] ≔ [1_0.5f64, {}];\nƒ main() → u64 ! ∅ {{ ⎇ T[0usize] > 10.25f64 {{ ⎇ T[0usize] < 10.75f64 {{ 1u64 }} ⇝ {{ 0u64 }} }} ⇝ {{ 0u64 }} }}\n",
+            list(1499, &|i| format!("{i}.0f64"))
+        ),
+        1,
+        true,
+    ));
+    // literal tràn `1e999f64` = +inf (không hữu hạn ⇒ ĐƯỜNG CŨ, ADR §27.1(1)); NaN không viết được bằng literal
+    cases.push((
+        "f64_inf_1500",
+        format!(
+            "■ T: [f64; 1500] ≔ [{}, 1e999f64];\nƒ main() → u64 ! ∅ {{ ⎇ T[1499usize] > 1.0e308f64 {{ 1u64 }} ⇝ {{ 0u64 }} }}\n",
+            list(1499, &|i| format!("{i}.0f64"))
+        ),
+        1,
+        false,
+    ));
     cases.push((
         "call_elem",
         format!(
