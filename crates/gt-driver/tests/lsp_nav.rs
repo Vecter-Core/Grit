@@ -114,11 +114,7 @@ fn samples(tmp: &Path) -> Vec<(String, PathBuf)> {
     names.sort();
     let mut v = Vec::new();
     for p in names {
-        let stem = p
-            .file_stem()
-            .expect("tên")
-            .to_string_lossy()
-            .into_owned();
+        let stem = p.file_stem().expect("tên").to_string_lossy().into_owned();
         let d = tmp.join(&stem);
         if p.is_dir() {
             copy_dir(&p, &d);

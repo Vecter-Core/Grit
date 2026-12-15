@@ -9,3 +9,5 @@
 // lsp-def 4:14 => alpha.gt:1:5
 // lsp-def 5:13 => beta.gt:2:5
 // lsp-def 6:7 => -:2:3
+// lsp-def 7:3 => -:4:3
+// lsp-hover 7:3 => `x`: `u32`

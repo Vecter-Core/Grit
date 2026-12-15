@@ -1,8 +1,9 @@
 //! `gritc lsp` (Seed 1.0 S6): máy chủ LSP TỐI THIỂU qua stdio (JSON-RPC, khung `Content-Length`).
 //! Có: `initialize`/`shutdown`/`exit`, đồng bộ TOÀN VĂN (`didOpen`/`didChange`/`didSave`/`didClose`), `publishDiagnostics` (mỗi chẩn đoán gritc = một chẩn đoán LSP; chỉ MÃ và vị trí
-//! là giao diện đóng băng), `textDocument/formatting` (gt-fmt, toàn tài liệu). `textDocument/hover` (trên chẩn đoán: thông điệp + tài liệu `gritc explain`; trên
-//! biến/biểu thức đường dẫn hoặc chỗ khai báo biến cục bộ: KIỂU do M4 suy — Kiểm kê GĐ1 2026-12-01), `definition` (biến CỤC BỘ: chỗ khai báo theo
-//! `gt-resolve` — Kiểm kê GĐ1; ngoài ra định nghĩa cấp ITEM, theo TÊN), `documentSymbol`. KHÔNG có: hoàn thành mã, đổi tên, sửa nhanh.
+//! là giao diện đóng băng), `textDocument/formatting` (gt-fmt, toàn tài liệu). `textDocument/hover` (trên chẩn đoán: thông điệp + tài liệu `gritc explain`; trên MỌI biểu thức
+//! hoặc chỗ khai báo biến cục bộ: KIỂU do M4 suy), `definition` (bước 3: theo `Res` của `gt-resolve` và bảng kiểu của `gt-types`, KHÔNG so theo tên — biến cục bộ, item
+//! ĐÚNG MỘT vị trí kể cả khi trùng tên ở module/tệp khác, biến thể, phương thức `x.m()`/`Kiểu::m`, trường `x.f`/`S { f: … }`, đường dẫn `⇲`), `documentSymbol`.
+//! KHÔNG có: hoàn thành mã, đổi tên, sửa nhanh. Không phân giải được ⇒ `null` (không đoán). Ngoài phạm vi: trường của kiểu prelude/tuple, trường qua deref thông minh.
 //! LSP CHỈ HIỂN THỊ: dữ liệu lấy từ `check`/`resolve` của gritc; không có đường nào đổi phán quyết.
 //! Nguồn kiểm: tài liệu đang mở (bộ đệm) + các tệp `.gt` cùng thư mục trên đĩa (gói Rig: `src/`) + gói `std` nếu tìm thấy (`GRIT_STD` hoặc `lib/std` cạnh `gritc`).
 //! Vị trí LSP là (dòng 0-based, cột UTF-16) tính từ offset BYTE của gritc.
@@ -379,29 +380,6 @@ fn offset_of(text: &str, line: usize, col16: usize) -> Option<usize> {
     (c >= col16).then_some(text.len())
 }
 
-/// định danh chứa offset (chữ/số/`_` Unicode): (đầu, cuối)
-fn ident_at(text: &str, off: usize) -> Option<(usize, usize)> {
-    let is_id = |c: char| c.is_alphanumeric() || c == '_';
-    let mut lo = off.min(text.len());
-    while lo > 0 {
-        let prev = text.get(..lo)?.chars().next_back()?;
-        if is_id(prev) {
-            lo -= prev.len_utf8();
-        } else {
-            break;
-        }
-    }
-    let mut hi = lo;
-    for ch in text.get(lo..)?.chars() {
-        if is_id(ch) {
-            hi += ch.len_utf8();
-        } else {
-            break;
-        }
-    }
-    (hi > lo && off <= hi).then_some((lo, hi))
-}
-
 /// `textDocument/hover`: vị trí nằm trong một chẩn đoán ⇒ thông điệp + tài liệu `gritc explain <mã>`; ngược lại `null`. CHỈ HIỂN THỊ.
 fn hover_core(check: &CheckFn, snap: &Snap, line: usize, col: usize) -> Value {
     let Some(off) = offset_of(&snap.text, line, col) else {
@@ -411,7 +389,7 @@ fn hover_core(check: &CheckFn, snap: &Snap, line: usize, col: usize) -> Value {
         .into_iter()
         .filter(|(s, e, ..)| *s <= off && (off < *e || (*s == *e && off == *s)))
         .collect();
-    let ty_line = type_at(&snap.inputs, snap.edition, off);
+    let ty_line = type_at(snap, off);
     if hits.is_empty() {
         return match ty_line {
             Some(t) => json!({"contents": {"kind": "markdown", "value": t}}),
@@ -478,7 +456,340 @@ fn range_json(text: &str, s: usize, e: usize) -> Value {
     json!({"start": {"line": sl, "character": sc}, "end": {"line": el, "character": ec}})
 }
 
-/// `textDocument/definition`: định danh dưới con trỏ ⇒ mọi định nghĩa CẤP ITEM trùng tên trong chương trình (từ `gt-resolve`).
+/// Chạy giải tên + kiểm kiểu (M3/M4) trên đầu vào để HIỂN THỊ: (kết quả, tên module theo chỉ số đầu vào; phần tử đầu = chính tài liệu).
+/// Lỗi giải tên ⇒ bảng kiểu rỗng nhưng `resolve` vẫn dùng được (định nghĩa item/biến cục bộ vẫn chạy). CHỈ gọi trong luồng stack lớn có ngân sách (xem `Jobs::run`).
+fn analyze(inputs: &[SourceInput], edition: u32) -> Option<(gt_types::TypesOutput, Vec<String>)> {
+    let prelude = gt_resolve::Prelude::from_source(&crate::pipeline::prelude_text()).ok()?;
+    let mapped: Vec<SourceInput> = inputs
+        .iter()
+        .map(|i| SourceInput {
+            name: gt_resolve::module_file_name_for(&i.name),
+            text: i.text.clone(),
+        })
+        .collect();
+    let mods: Vec<String> = mapped
+        .iter()
+        .map(|i| i.name.strip_suffix(".gt").unwrap_or(&i.name).to_string())
+        .collect();
+    let t = gt_types::check_program_with_edition(&mapped, &prelude, edition).ok()?;
+    Some((t, mods))
+}
+
+/// Một vị trí định nghĩa: tên MODULE (theo `module_names`) + khoảng byte của tên trong văn bản của module đó.
+#[derive(Clone, PartialEq, Eq)]
+struct Loc {
+    module: String,
+    start: usize,
+    end: usize,
+}
+
+/// Chỉ mục các item/hàm của MỌI tệp người dùng theo `NodeId` (để đi từ `Def.node`, `MethodRes`, `CallTarget` tới tên được khai báo). Chỉ đọc.
+struct Index<'a> {
+    items: BTreeMap<gt_ast::NodeId, (usize, &'a gt_ast::Item)>,
+    fns: BTreeMap<gt_ast::NodeId, (usize, usize, usize)>,
+}
+
+impl<'a> Index<'a> {
+    fn new(programs: &'a [gt_ast::Program]) -> Index<'a> {
+        let mut ix = Index {
+            items: BTreeMap::new(),
+            fns: BTreeMap::new(),
+        };
+        for (k, p) in programs.iter().enumerate() {
+            ix.add(k, &p.items);
+        }
+        ix
+    }
+
+    fn name(&mut self, k: usize, node: gt_ast::NodeId, n: &gt_ast::Ident) {
+        self.fns
+            .insert(node, (k, n.span.start as usize, n.span.end as usize));
+    }
+
+    fn add(&mut self, k: usize, items: &'a [gt_ast::Item]) {
+        use gt_ast::ItemKind as K;
+        for it in items {
+            self.items.insert(it.id, (k, it));
+            match &it.kind {
+                K::Fn(f) => self.name(k, it.id, &f.sig.name),
+                K::Impl(i) => {
+                    for m in &i.members {
+                        self.name(k, m.id, &m.func.sig.name);
+                    }
+                }
+                K::Trait(t) => {
+                    for m in &t.members {
+                        self.name(k, m.id, &m.sig.name);
+                    }
+                }
+                K::Mod(m) => self.add(k, &m.items),
+                K::Struct(_)
+                | K::Enum(_)
+                | K::Use(_)
+                | K::TypeAlias(_)
+                | K::Const(_)
+                | K::Static(_) => {}
+            }
+        }
+    }
+}
+
+fn loc_of_def(out: &gt_resolve::ResolveOutput, d: gt_resolve::DefId) -> Option<Loc> {
+    let def = out.defs.get(d.index())?;
+    if def.path.starts_with("$prelude") {
+        return None;
+    }
+    Some(Loc {
+        module: out.module_names.get(def.file.index())?.clone(),
+        start: def.name_span.start as usize,
+        end: def.name_span.end as usize,
+    })
+}
+
+/// Tổ tiên cách `levels` bậc theo `Def.parent` (module/enum chứa).
+fn ancestor(
+    out: &gt_resolve::ResolveOutput,
+    mut d: gt_resolve::DefId,
+    levels: usize,
+) -> Option<gt_resolve::DefId> {
+    for _ in 0..levels {
+        d = out.defs.get(d.index())?.parent?;
+    }
+    Some(d)
+}
+
+fn loc_of_fn(out: &gt_resolve::ResolveOutput, ix: &Index<'_>, node: gt_ast::NodeId) -> Option<Loc> {
+    let (k, s, e) = *ix.fns.get(&node)?;
+    Some(Loc {
+        module: out.module_names.get(k)?.clone(),
+        start: s,
+        end: e,
+    })
+}
+
+/// Hàm kết hợp `Kiểu::tên` (đường dẫn biểu thức `expr`): chỗ dùng đã giải (`sites`) cho đích chính xác; thiếu ⇒ mọi thành viên cùng tên của impl cho ĐÚNG kiểu đó.
+fn assoc_targets(
+    t: &gt_types::TypesOutput,
+    ix: &Index<'_>,
+    expr: Option<gt_ast::NodeId>,
+    base: gt_resolve::DefId,
+    member: &str,
+) -> Vec<Loc> {
+    let out = &t.resolve;
+    if let Some(gt_types::CallTarget::Fn(n)) = expr.and_then(|e| t.sites.get(&e)).map(|s| &s.target)
+    {
+        return loc_of_fn(out, ix, *n).into_iter().collect();
+    }
+    t.db.impls
+        .iter()
+        .filter(|i| matches!(&i.self_ty, gt_types::Ty::Adt(d, _) if *d == base))
+        .flat_map(|i| i.members.iter())
+        .filter(|m| m.name == member)
+        .filter_map(|m| loc_of_fn(out, ix, m.node))
+        .collect()
+}
+
+/// Phương thức `x.m(…)`: đích của lời gọi `call` (impl cụ thể, hoặc khai báo trong trait khi gọi qua ràng buộc).
+fn method_targets(t: &gt_types::TypesOutput, ix: &Index<'_>, call: gt_ast::NodeId) -> Vec<Loc> {
+    let out = &t.resolve;
+    let Some(site) = t.sites.get(&call) else {
+        return Vec::new();
+    };
+    match &site.target {
+        gt_types::CallTarget::Fn(n) => loc_of_fn(out, ix, *n).into_iter().collect(),
+        gt_types::CallTarget::TraitMethod {
+            trait_def, member, ..
+        } => {
+            let Some(def) = out.defs.get(trait_def.index()) else {
+                return Vec::new();
+            };
+            let Some((k, item)) = ix.items.get(&def.node) else {
+                return Vec::new();
+            };
+            let gt_ast::ItemKind::Trait(tr) = &item.kind else {
+                return Vec::new();
+            };
+            let (Some(m), Some(module)) = (tr.members.get(*member), out.module_names.get(*k))
+            else {
+                return Vec::new();
+            };
+            vec![Loc {
+                module: module.clone(),
+                start: m.sig.name.span.start as usize,
+                end: m.sig.name.span.end as usize,
+            }]
+        }
+    }
+}
+
+/// Trường `tên` của struct mà `ty` chỉ tới (bóc `&`/`&!`); kiểu không phải struct của người dùng ⇒ rỗng.
+fn field_targets(
+    t: &gt_types::TypesOutput,
+    ix: &Index<'_>,
+    ty: Option<&gt_types::Ty>,
+    name: &str,
+) -> Vec<Loc> {
+    let out = &t.resolve;
+    let mut ty = ty;
+    while let Some(gt_types::Ty::Ref(_, inner)) = ty {
+        ty = Some(inner);
+    }
+    let Some(gt_types::Ty::Adt(d, _)) = ty else {
+        return Vec::new();
+    };
+    let Some(def) = out.defs.get(d.index()) else {
+        return Vec::new();
+    };
+    let Some((k, item)) = ix.items.get(&def.node) else {
+        return Vec::new();
+    };
+    let gt_ast::ItemKind::Struct(s) = &item.kind else {
+        return Vec::new();
+    };
+    let (Some(f), Some(module)) = (
+        s.fields.iter().find(|f| f.name.name == name),
+        out.module_names.get(*k),
+    ) else {
+        return Vec::new();
+    };
+    vec![Loc {
+        module: module.clone(),
+        start: f.name.span.start as usize,
+        end: f.name.span.end as usize,
+    }]
+}
+
+/// Đích của đoạn thứ `k` (trong `n` đoạn) của đường dẫn `pid`, theo `Res` do `gt-resolve` ghi — KHÔNG so theo tên.
+fn path_targets(
+    t: &gt_types::TypesOutput,
+    ix: &Index<'_>,
+    sp: &AstSpans,
+    my_mod: &str,
+    (pid, k, n): (gt_ast::NodeId, usize, usize),
+) -> Vec<Loc> {
+    use gt_resolve::Res;
+    let out = &t.resolve;
+    match out.uses.get(&pid) {
+        Some(Res::Local(lid)) => sp
+            .decls
+            .iter()
+            .find(|(_, _, d)| out.decls.get(d) == Some(lid))
+            .map(|(s, e, _)| Loc {
+                module: my_mod.to_string(),
+                start: *s,
+                end: *e,
+            })
+            .into_iter()
+            .collect(),
+        Some(Res::Def(d)) => ancestor(out, *d, n.saturating_sub(1 + k))
+            .and_then(|a| loc_of_def(out, a))
+            .into_iter()
+            .collect(),
+        Some(Res::Assoc { base, member }) => {
+            let Res::Def(bd) = &**base else {
+                return Vec::new();
+            };
+            if k + 1 == n {
+                assoc_targets(t, ix, sp.path_expr.get(&pid).copied(), *bd, member)
+            } else {
+                ancestor(out, *bd, n.saturating_sub(2 + k))
+                    .and_then(|a| loc_of_def(out, a))
+                    .into_iter()
+                    .collect()
+            }
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Đường dẫn của `⇲` không có `Res` riêng: khớp ĐÚNG đường dẫn đủ tên (`module::tên` từ gốc, hoặc tương đối với module của tài liệu); đúng MỘT def mới trả.
+fn import_targets(out: &gt_resolve::ResolveOutput, my_mod: &str, joined: &str) -> Vec<Loc> {
+    for cand in [joined.to_string(), format!("{my_mod}::{joined}")] {
+        let hits: Vec<gt_resolve::DefId> = out
+            .defs
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| d.path == cand)
+            .map(|(i, _)| gt_resolve::DefId::from_index(i))
+            .collect();
+        if let [d] = hits.as_slice() {
+            return loc_of_def(out, *d).into_iter().collect();
+        }
+    }
+    Vec::new()
+}
+
+/// Mọi vị trí định nghĩa của con trỏ `off` (theo thứ tự: chỗ khai báo/biến thể, tên trường, tên phương thức, đường dẫn, `⇲`).
+fn definition_targets(
+    t: &gt_types::TypesOutput,
+    sp: &AstSpans,
+    my_mod: &str,
+    off: usize,
+) -> Vec<Loc> {
+    use gt_resolve::Res;
+    let out = &t.resolve;
+    let ix = Index::new(&out.programs);
+    if let Some((s, e, n)) = AstSpans::innermost(&sp.decls, off) {
+        // ident của pattern có thể là BIẾN THỂ (`Empty ↦ …`): `uses` ghi `Res::Def`; ngược lại là chỗ khai báo biến cục bộ (chính nó)
+        if let Some(Res::Def(d)) = out.uses.get(&n) {
+            return loc_of_def(out, *d).into_iter().collect();
+        }
+        return vec![Loc {
+            module: my_mod.to_string(),
+            start: s,
+            end: e,
+        }];
+    }
+    if let Some(f) = sp
+        .fields
+        .iter()
+        .filter(|f| f.s <= off && off <= f.e)
+        .min_by_key(|f| f.e - f.s)
+    {
+        return field_targets(t, &ix, t.types.get(&f.base), &f.name);
+    }
+    if let Some(i) = sp
+        .inits
+        .iter()
+        .filter(|i| i.s <= off && off <= i.e)
+        .min_by_key(|i| i.e - i.s)
+    {
+        return field_targets(t, &ix, t.types.get(&i.lit), &i.name);
+    }
+    if let Some((_, _, call)) = AstSpans::innermost(&sp.methods, off) {
+        return method_targets(t, &ix, call);
+    }
+    if let Some((_, _, pid)) = AstSpans::innermost(&sp.paths, off) {
+        let segs = sp.path_segs.get(&pid).map_or(&[][..], Vec::as_slice);
+        let k = segs
+            .iter()
+            .position(|(s, e)| *s <= off && off <= *e)
+            .or_else(|| segs.len().checked_sub(1));
+        if let Some(k) = k {
+            return path_targets(t, &ix, sp, my_mod, (pid, k, segs.len()));
+        }
+    }
+    for imp in &sp.imports {
+        let segs: Vec<&(usize, usize, String)> = imp.segs.iter().collect();
+        if let Some(k) = segs.iter().position(|(s, e, _)| *s <= off && off <= *e) {
+            let joined: Vec<&str> = segs
+                .iter()
+                .take(k + 1)
+                .map(|(_, _, n)| n.as_str())
+                .collect();
+            return import_targets(out, my_mod, &joined.join("::"));
+        }
+        if let Some((_, _, n)) = imp.names.iter().find(|(s, e, _)| *s <= off && off <= *e) {
+            let mut joined: Vec<&str> = segs.iter().map(|(_, _, n)| n.as_str()).collect();
+            joined.push(n);
+            return import_targets(out, my_mod, &joined.join("::"));
+        }
+    }
+    Vec::new()
+}
+
+/// `textDocument/definition` (bước 3): mọi đích theo `Res` của `gt-resolve` / bảng kiểu của `gt-types` — biến cục bộ, item (ĐÚNG MỘT vị trí, kể cả khi trùng tên ở module/tệp khác),
+/// biến thể, phương thức (`x.m()`, `Kiểu::m`), trường (`x.f`, `S { f: … }`). Không phân giải được ⇒ `null` (không đoán theo tên).
 fn definition_core(uri: &str, snap: &Snap, line: usize, col: usize) -> Value {
     let Snap {
         me,
@@ -489,31 +800,22 @@ fn definition_core(uri: &str, snap: &Snap, line: usize, col: usize) -> Value {
     let Some(off) = offset_of(text, line, col) else {
         return Value::Null;
     };
-    let Some((lo, hi)) = ident_at(text, off) else {
+    let Some((t, mods)) = analyze(inputs, *edition) else {
         return Value::Null;
     };
-    let Some(name) = text.get(lo..hi) else {
+    let Some(my_mod) = mods.first() else {
         return Value::Null;
     };
-    let Some((out, mods)) = resolve_inputs(inputs, *edition) else {
+    let Some(sp) = my_spans(&t.resolve, my_mod) else {
         return Value::Null;
     };
-    // biến CỤC BỘ (Kiểm kê GĐ1): đường dẫn dưới con trỏ phân giải thành `Res::Local` ⇒ chỗ khai báo của chính local đó (cùng tệp)
-    if let Some(r) = local_definition(&out, off) {
-        return json!([{"uri": uri, "range": range_json(text, r.0, r.1)}]);
-    }
+    let mut targets = definition_targets(&t, &sp, my_mod, off);
+    targets.dedup();
     let dir = uri_to_path(uri).and_then(|p| p.parent().map(Path::to_path_buf));
     let std_dir = find_std();
     let mut locs = Vec::new();
-    for d in &out.defs {
-        let last = d.path.rsplit("::").next().unwrap_or("");
-        if last != name || d.path.starts_with("$prelude") {
-            continue;
-        }
-        let Some(modname) = out.module_names.get(d.file.index()) else {
-            continue;
-        };
-        let Some(k) = mods.iter().position(|m| m == modname) else {
+    for l in &targets {
+        let Some(k) = mods.iter().position(|m| *m == l.module) else {
             continue;
         };
         let Some(inp) = inputs.get(k) else {
@@ -532,12 +834,7 @@ fn definition_core(uri: &str, snap: &Snap, line: usize, col: usize) -> Value {
                 None => continue,
             }
         };
-        let r = range_json(
-            &inp.text,
-            d.name_span.start as usize,
-            d.name_span.end as usize,
-        );
-        locs.push(json!({"uri": duri, "range": r}));
+        locs.push(json!({"uri": duri, "range": range_json(&inp.text, l.start, l.end)}));
     }
     if locs.is_empty() {
         Value::Null
@@ -546,14 +843,47 @@ fn definition_core(uri: &str, snap: &Snap, line: usize, col: usize) -> Value {
     }
 }
 
-/// Vị trí AST của TÀI LIỆU ĐANG MỞ (tệp đầu vào đầu tiên): mọi biểu thức đường dẫn `(đầu, cuối, nút)` và mọi ident khai báo biến cục bộ
-/// (tham số, `≔`, pattern, biến `⟳ … in`, lượng từ). Chỉ để HIỂN THỊ (hover/định nghĩa); không ảnh hưởng phán quyết.
+/// Tên trường dùng `x.f` / đường dẫn của `⇲` — phần của [`AstSpans`].
+struct FieldUse {
+    s: usize,
+    e: usize,
+    /// NodeId của biểu thức `x` (khoá của `types` để biết struct)
+    base: gt_ast::NodeId,
+    name: String,
+}
+
+/// Tên trường trong literal `S { f: … }`.
+struct InitUse {
+    s: usize,
+    e: usize,
+    /// NodeId của biểu thức literal (kiểu = struct)
+    lit: gt_ast::NodeId,
+    name: String,
+}
+
+/// Đường dẫn của một `⇲`: các đoạn `(đầu, cuối, tên)` và tên trong `{…}`.
+struct ImportPath {
+    segs: Vec<(usize, usize, String)>,
+    names: Vec<(usize, usize, String)>,
+}
+
+/// Vị trí AST của TÀI LIỆU ĐANG MỞ (tệp đầu vào đầu tiên): mọi đường dẫn (biểu thức, kiểu, literal struct, pattern), mọi biểu thức, mọi ident khai báo biến cục bộ
+/// (tham số, `≔`, pattern, biến `⟳ … in`, lượng từ), tên trường, tên phương thức, đường dẫn `⇲`. Chỉ để HIỂN THỊ (hover/định nghĩa); không ảnh hưởng phán quyết.
 #[derive(Default)]
 struct AstSpans {
-    /// (đầu, cuối, NodeId của `Path` — khoá của `uses`), kèm NodeId của BIỂU THỨC (khoá của `types`) ở `path_expr`
+    /// (đầu, cuối, NodeId của `Path` — khoá của `uses`); `path_expr`: NodeId `Path` → NodeId BIỂU THỨC (khoá của `types`/`sites`), chỉ cho đường dẫn biểu thức
     paths: Vec<(usize, usize, gt_ast::NodeId)>,
     path_expr: BTreeMap<gt_ast::NodeId, gt_ast::NodeId>,
+    /// đoạn `(đầu, cuối)` của từng đường dẫn
+    path_segs: BTreeMap<gt_ast::NodeId, Vec<(usize, usize)>>,
     decls: Vec<(usize, usize, gt_ast::NodeId)>,
+    /// MỌI biểu thức (trừ chân gọi phương thức `x.m` của `x.m(…)`: không có kiểu riêng, lời gọi mới có)
+    exprs: Vec<(usize, usize, gt_ast::NodeId)>,
+    fields: Vec<FieldUse>,
+    inits: Vec<InitUse>,
+    /// tên phương thức của `x.m(…)`: (đầu, cuối của tên, NodeId của lời gọi)
+    methods: Vec<(usize, usize, gt_ast::NodeId)>,
+    imports: Vec<ImportPath>,
 }
 
 impl AstSpans {
@@ -562,34 +892,138 @@ impl AstSpans {
             .push((i.span.start as usize, i.span.end as usize, i.id));
     }
 
+    fn path(&mut self, p: &gt_ast::Path) {
+        self.paths
+            .push((p.span.start as usize, p.span.end as usize, p.id));
+        self.path_segs.insert(
+            p.id,
+            p.segments
+                .iter()
+                .map(|s| (s.span.start as usize, s.span.end as usize))
+                .collect(),
+        );
+    }
+
+    fn import(&mut self, u: &gt_ast::UseItem) {
+        use gt_ast::SegmentKind as S;
+        let seg_name = |k: &S| match k {
+            S::Name(n) => n.clone(),
+            S::SelfType => "Self".to_string(),
+            S::SelfValue => "self".to_string(),
+        };
+        self.imports.push(ImportPath {
+            segs: u
+                .path
+                .segments
+                .iter()
+                .map(|s| {
+                    (
+                        s.span.start as usize,
+                        s.span.end as usize,
+                        seg_name(&s.kind),
+                    )
+                })
+                .collect(),
+            names: u
+                .names
+                .iter()
+                .map(|n| (n.span.start as usize, n.span.end as usize, n.name.clone()))
+                .collect(),
+        });
+    }
+
+    fn ty(&mut self, t: &gt_ast::Type) {
+        use gt_ast::TypeKind as T;
+        match &t.kind {
+            T::Path { path, args, .. } => {
+                self.path(path);
+                args.iter().for_each(|a| self.ty(a));
+            }
+            T::Ref { inner, .. } | T::RawPtr { inner, .. } | T::Slice(inner) => self.ty(inner),
+            T::Array { elem, len } => {
+                self.ty(elem);
+                self.expr(len);
+            }
+            T::Tuple(v) => v.iter().for_each(|a| self.ty(a)),
+            T::Fn { params, ret, .. } => {
+                params.iter().for_each(|a| self.ty(a));
+                if let Some(r) = ret {
+                    self.ty(r);
+                }
+            }
+            T::Prim(_) | T::SelfType | T::Never => {}
+        }
+    }
+
+    fn generics(&mut self, g: Option<&gt_ast::Generics>) {
+        let Some(g) = g else {
+            return;
+        };
+        for p in &g.params {
+            if let gt_ast::GenericParamKind::Type { bounds, .. } = &p.kind {
+                bounds.iter().for_each(|b| self.path(b));
+            }
+        }
+    }
+
     fn items(&mut self, items: &[gt_ast::Item]) {
         use gt_ast::ItemKind as K;
         for it in items {
             match &it.kind {
                 K::Fn(f) => self.func(f),
                 K::Impl(i) => {
+                    self.generics(i.generics.as_ref());
+                    if let Some(tp) = &i.trait_path {
+                        self.path(tp);
+                    }
+                    self.ty(&i.self_ty);
                     for m in &i.members {
                         self.func(&m.func);
                     }
                 }
                 K::Mod(m) => self.items(&m.items),
-                K::Const(c) => self.expr(&c.value),
-                K::Static(c) => self.expr(&c.value),
+                K::Const(c) => {
+                    self.ty(&c.ty);
+                    self.expr(&c.value);
+                }
+                K::Static(c) => {
+                    self.ty(&c.ty);
+                    self.expr(&c.value);
+                }
                 K::Trait(t) => {
+                    self.generics(t.generics.as_ref());
                     for m in &t.members {
                         self.sig(&m.sig);
                     }
                 }
-                K::Struct(_) | K::Enum(_) | K::Use(_) | K::TypeAlias(_) => {}
+                K::Struct(s) => {
+                    self.generics(s.generics.as_ref());
+                    for f in &s.fields {
+                        self.ty(&f.ty);
+                    }
+                }
+                K::Enum(e) => {
+                    self.generics(e.generics.as_ref());
+                    for v in &e.variants {
+                        v.fields.iter().for_each(|t| self.ty(t));
+                    }
+                }
+                K::TypeAlias(a) => self.ty(&a.ty),
+                K::Use(u) => self.import(u),
             }
         }
     }
 
     fn sig(&mut self, s: &gt_ast::FnSig) {
+        self.generics(s.generics.as_ref());
         for p in &s.params {
-            if let gt_ast::ParamKind::Named { name, .. } = &p.kind {
+            if let gt_ast::ParamKind::Named { name, ty, .. } = &p.kind {
                 self.ident(name);
+                self.ty(ty);
             }
+        }
+        if let Some(r) = &s.ret {
+            self.ty(r);
         }
         for c in &s.contracts {
             self.expr(&c.expr);
@@ -605,11 +1039,17 @@ impl AstSpans {
         use gt_ast::StmtKind as S;
         for st in &b.stmts {
             match &st.kind {
-                S::Let { name, init, .. } => {
+                S::Let { name, ty, init, .. } => {
+                    if let Some(t) = ty {
+                        self.ty(t);
+                    }
                     self.expr(init);
                     self.ident(name);
                 }
-                S::LetPat { pat, init, .. } => {
+                S::LetPat { pat, ty, init } => {
+                    if let Some(t) = ty {
+                        self.ty(t);
+                    }
                     self.expr(init);
                     self.pat(pat);
                 }
@@ -630,8 +1070,12 @@ impl AstSpans {
         use gt_ast::PatternKind as P;
         match &p.kind {
             P::Binding(i) => self.ident(i),
-            P::Variant { args, .. } => args.iter().for_each(|a| self.pat(a)),
-            P::Struct { fields, .. } => {
+            P::Variant { path, args } => {
+                self.path(path);
+                args.iter().for_each(|a| self.pat(a));
+            }
+            P::Struct { path, fields, .. } => {
+                self.path(path);
                 for f in fields {
                     match &f.pattern {
                         Some(q) => self.pat(q),
@@ -646,10 +1090,14 @@ impl AstSpans {
 
     fn expr(&mut self, e: &gt_ast::Expr) {
         use gt_ast::ExprKind as E;
+        // chân gọi phương thức `x.m` của `x.m(…)` không phải biểu thức có kiểu riêng: lời gọi mang kiểu kết quả (xem `Call` bên dưới)
+        let method_callee = matches!(&e.kind, E::Call { callee, .. }
+            if matches!(&callee.kind, E::Field { name: gt_ast::FieldName::Named(_), .. }));
+        let span = (e.span.start as usize, e.span.end as usize);
+        self.exprs.push((span.0, span.1, e.id));
         match &e.kind {
             E::Path(p) => {
-                self.paths
-                    .push((e.span.start as usize, e.span.end as usize, p.id));
+                self.path(p);
                 self.path_expr.insert(p.id, e.id);
             }
             E::Lit(_) => {}
@@ -658,12 +1106,37 @@ impl AstSpans {
                 self.expr(lhs);
                 self.expr(rhs);
             }
-            E::Cast { expr, .. } | E::Try(expr) => self.expr(expr),
+            E::Cast { expr, ty } => {
+                self.expr(expr);
+                self.ty(ty);
+            }
+            E::Try(expr) => self.expr(expr),
             E::Call { callee, args } => {
-                self.expr(callee);
+                if method_callee
+                    && let E::Field {
+                        base,
+                        name: gt_ast::FieldName::Named(n),
+                    } = &callee.kind
+                {
+                    self.methods
+                        .push((n.span.start as usize, n.span.end as usize, e.id));
+                    self.expr(base);
+                } else {
+                    self.expr(callee);
+                }
                 args.iter().for_each(|a| self.expr(a));
             }
-            E::Field { base, .. } => self.expr(base),
+            E::Field { base, name } => {
+                if let gt_ast::FieldName::Named(n) = name {
+                    self.fields.push(FieldUse {
+                        s: n.span.start as usize,
+                        e: n.span.end as usize,
+                        base: base.id,
+                        name: n.name.clone(),
+                    });
+                }
+                self.expr(base);
+            }
             E::Index { base, index } => {
                 self.expr(base);
                 self.expr(index);
@@ -681,7 +1154,18 @@ impl AstSpans {
                 self.expr(value);
                 self.expr(len);
             }
-            E::StructLit { fields, .. } => fields.iter().for_each(|f| self.expr(&f.value)),
+            E::StructLit { path, fields } => {
+                self.path(path);
+                for f in fields {
+                    self.inits.push(InitUse {
+                        s: f.name.span.start as usize,
+                        e: f.name.span.end as usize,
+                        lit: e.id,
+                        name: f.name.name.clone(),
+                    });
+                    self.expr(&f.value);
+                }
+            }
             E::Block(b) => self.block(b),
             E::If {
                 cond,
@@ -742,7 +1226,7 @@ impl AstSpans {
     }
 }
 
-/// AST của tài liệu đang mở trong kết quả giải tên (tệp đầu vào đầu tiên).
+/// AST của tài liệu đang mở trong kết quả giải tên (tìm theo TÊN module — `FileId` theo thứ tự sắp xếp, không theo thứ tự đầu vào).
 fn my_spans(out: &gt_resolve::ResolveOutput, my_mod: &str) -> Option<AstSpans> {
     let k = out.module_names.iter().position(|m| m == my_mod)?;
     let prog = out.programs.get(k)?;
@@ -754,47 +1238,28 @@ fn my_spans(out: &gt_resolve::ResolveOutput, my_mod: &str) -> Option<AstSpans> {
     .ok()
 }
 
-/// Định nghĩa của BIẾN CỤC BỘ dưới con trỏ: `(đầu, cuối)` của ident khai báo trong tài liệu đang mở.
-fn local_definition(out: &gt_resolve::ResolveOutput, off: usize) -> Option<(usize, usize)> {
-    let my_mod = out.module_names.first()?.clone();
-    let sp = my_spans(out, &my_mod)?;
-    if let Some((s, e, _)) = AstSpans::innermost(&sp.decls, off) {
-        return Some((s, e));
-    }
-    let (_, _, pid) = AstSpans::innermost(&sp.paths, off)?;
-    let Some(gt_resolve::Res::Local(lid)) = out.uses.get(&pid) else {
-        return None;
-    };
-    sp.decls
-        .iter()
-        .find(|(_, _, n)| out.decls.get(n) == Some(lid))
-        .map(|(s, e, _)| (*s, *e))
-}
-
-/// Hover KIỂU (Kiểm kê GĐ1): biểu thức đường dẫn hoặc chỗ khai báo biến cục bộ dưới con trỏ ⇒ "`tên`: `Kiểu`" theo M4. Kiểu chưa có
-/// (lỗi trước M4, nút không được kiểm) ⇒ `None` (không đoán).
-fn type_at(inputs: &[SourceInput], edition: u32, off: usize) -> Option<String> {
-    let prelude = gt_resolve::Prelude::from_source(&crate::pipeline::prelude_text()).ok()?;
-    let mapped: Vec<SourceInput> = inputs
-        .iter()
-        .map(|i| SourceInput {
-            name: gt_resolve::module_file_name_for(&i.name),
-            text: i.text.clone(),
-        })
-        .collect();
-    let t = gt_types::check_program_with_edition(&mapped, &prelude, edition).ok()?;
-    let my_mod = mapped.first()?.name.strip_suffix(".gt")?.to_string();
-    let sp = my_spans(&t.resolve, &my_mod)?;
+/// Hover KIỂU: biểu thức BẤT KỲ (literal, toán tử, lời gọi hàm/phương thức, trường, tham chiếu, khối, …) hoặc chỗ khai báo biến cục bộ dưới con trỏ ⇒ "`nguồn`: `Kiểu`" theo M4
+/// (nguồn quá dài/nhiều dòng ⇒ chỉ kiểu). Kiểu chưa có (lỗi trước M4, nút không được kiểm) hoặc `Err` ⇒ `None` (không đoán).
+fn type_at(snap: &Snap, off: usize) -> Option<String> {
+    let (t, mods) = analyze(&snap.inputs, snap.edition)?;
+    let sp = my_spans(&t.resolve, mods.first()?)?;
     let defs = &t.resolve.defs;
     if let Some((_, _, n)) = AstSpans::innermost(&sp.decls, off) {
         let lid = t.resolve.decls.get(&n)?;
         let (_, name, ty) = t.locals.get(lid)?;
         return Some(format!("`{name}`: `{}`", ty.render(defs)));
     }
-    let (s, e, pid) = AstSpans::innermost(&sp.paths, off)?;
-    let ty = t.types.get(sp.path_expr.get(&pid)?)?;
-    let name = inputs.first().and_then(|i| i.text.get(s..e))?;
-    Some(format!("`{name}`: `{}`", ty.render(defs)))
+    let (s, e, id) = AstSpans::innermost(&sp.exprs, off)?;
+    let ty = t.types.get(&id)?;
+    if matches!(ty, gt_types::Ty::Err) {
+        return None;
+    }
+    match snap.text.get(s..e) {
+        Some(src) if !src.contains('\n') && src.chars().count() <= 48 => {
+            Some(format!("`{src}`: `{}`", ty.render(defs)))
+        }
+        _ => Some(format!("`{}`", ty.render(defs))),
+    }
 }
 
 /// `textDocument/documentSymbol`: item của CHÍNH tài liệu (từ `gt-resolve`).
