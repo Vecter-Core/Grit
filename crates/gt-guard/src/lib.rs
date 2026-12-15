@@ -560,6 +560,10 @@ fn call_site_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
                 };
                 let callee = call.get_called_fn_value();
                 let cname = callee.map(|c| c.get_name().to_string_lossy().into_owned());
+                let shown = match &cname {
+                    Some(n) => n.clone(),
+                    None => "<gián tiếp>".to_string(),
+                };
                 // vị trí: Function, Return, rồi mọi tham số (đếm theo số toán hạng - 1: toán hạng cuối là callee; số dư không gây hại)
                 let nparams = inst.get_num_operands().saturating_sub(1);
                 let mut locs = vec![
@@ -578,7 +582,7 @@ fn call_site_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
                             if pre || unsafe_fp {
                                 v.push(format!(
                                     "{TAG}: {fname}: lời gọi `{}` có thuộc tính chuỗi `{key}` ở {what}",
-                                    cname.as_deref().unwrap_or("<gián tiếp>")
+                                    shown
                                 ));
                             }
                             continue;
@@ -596,14 +600,17 @@ fn call_site_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
                                             cname.as_deref(),
                                             Some("gritrt_abort" | "gritrt_exit")
                                         )
-                                        && callee.is_some_and(|c| {
-                                            c.count_basic_blocks() == 0
-                                                && c.get_enum_attribute(
-                                                    AttributeLoc::Function,
-                                                    noreturn,
-                                                )
-                                                .is_some()
-                                        })
+                                        && match callee {
+                                            Some(c) => {
+                                                c.count_basic_blocks() == 0
+                                                    && c.get_enum_attribute(
+                                                        AttributeLoc::Function,
+                                                        noreturn,
+                                                    )
+                                                    .is_some()
+                                            }
+                                            None => false,
+                                        }
                                 }
                                 AttributeLoc::Param(0 | 1) => {
                                     kind == align
@@ -616,7 +623,7 @@ fn call_site_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
                                         && call.attributes(loc).len() == 1
                                         && matches!(a.get_enum_value(), 1 | 2 | 4 | 8 | 16)
                                 }
-                                _ => false,
+                                AttributeLoc::Param(_) | AttributeLoc::Return => false,
                             }
                         } else {
                             false
@@ -624,7 +631,7 @@ fn call_site_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
                         if !allowed {
                             v.push(format!(
                                 "{TAG}: {fname}: lời gọi `{}` có thuộc tính ngoài danh sách cho phép ở {what}: {}",
-                                cname.as_deref().unwrap_or("<gián tiếp>"),
+                                shown,
                                 inst.print_to_string().to_string().trim()
                             ));
                         }
