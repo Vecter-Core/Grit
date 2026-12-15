@@ -2387,7 +2387,10 @@ impl Builder<'_> {
                         empty,
                     )?;
                     self.cur = empty;
+                    // V4-23: `⋈` có thể chứa vòng lặp lồng; nó ghi đè `pending_loop` của vòng NGOÀI (chưa được `register_head` dưới tiêu thụ) ⇒ cất rồi trả lại
+                    let outer_loop = self.pending_loop.take();
                     self.invariants_at_head(invs)?;
+                    self.pending_loop = outer_loop;
                     self.terminate(TerminatorKind::Goto(exit))?;
                     self.cur = pre;
                     self.goto(head)?;
