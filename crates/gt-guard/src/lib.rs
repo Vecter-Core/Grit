@@ -15,6 +15,8 @@
 //! 6. (V3-22, docs/TCB_INTRINSICS.md mục G) không `call asm`, `module asm`, biến toàn cục `llvm.*`, alias/ifunc; không thuộc tính hàm số thực
 //!    không an toàn (`UNSAFE_FP_ATTRS`). Chỉ TRƯỚC tối ưu ([`check_module`]): không `inttoptr`, không thuộc tính hàm dạng chuỗi nào NGOÀI cặp `probe-stack=inline-asm` (G7).
 //! 8. (V4-38e, G12) trước VÀ sau tối ưu: global không `llvm.*` có bộ khởi tạo khác 0 chỉ thuộc `str.*`/`gt.attestation` (`constant`)/`static.*` và là dữ liệu số nguyên thuần.
+//! 9. (V4-14, G15) thuộc tính ĐIỂM GỌI: trước tối ưu chỉ `noreturn` ở `gritrt_abort`/`gritrt_exit` (khai báo cũng `noreturn`) và `align` {1,2,4,8,16} ở `Param(0/1)` của
+//!    `llvm.memcpy/memmove.p0.p0.i64`; sau tối ưu chỉ cấm chuỗi `UNSAFE_FP_ATTRS` (xem `call_site_attr_violations`).
 //! 7. (V4-38b, G10) trước VÀ sau tối ưu: mọi hàm có thân mang đúng `"probe-stack"="inline-asm"`; cấm `no-stack-arg-probe`/`stack-probe-size`.
 use gt_llvm::inkwell::AtomicOrdering;
 use gt_llvm::inkwell::attributes::{Attribute, AttributeLoc};
@@ -532,6 +534,108 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
     v
 }
 
+/// L17-D3 G15 (V4-14, ADR §28.9 (a), `docs/TCB_INTRINSICS.md` mục G): thuộc tính ĐIỂM GỌI. G6/G7/G13 chỉ đọc thuộc tính của `FunctionValue`; một lời gọi mang
+/// `"unsafe-fp-math"`/`noalias`/`nonnull`/`noreturn` ở ĐIỂM GỌI lọt qua. TRƯỚC tối ưu (`pre`), mọi `call`:
+/// (A) `Function`: không thuộc tính chuỗi; enum: tập RỖNG, trừ đúng MỘT `noreturn` khi (i) lời gọi trực tiếp, (ii) callee đúng `gritrt_abort`/`gritrt_exit`,
+/// (iii) callee là KHAI BÁO, (iv) khai báo callee mang `noreturn` ở `Function`; (B) `Return`/`Param(i)`: KHÔNG thuộc tính nào, trừ callee trực tiếp đúng tên
+/// `llvm.memcpy.p0.p0.i64`/`llvm.memmove.p0.p0.i64` với `Param(0)`/`Param(1)` mỗi chỗ tối đa MỘT thuộc tính enum `align` ∈ {1,2,4,8,16}. SAU tối ưu (`!pre`) chỉ (a′):
+/// thuộc tính chuỗi ở `Function` thuộc [`UNSAFE_FP_ATTRS`] (LLVM tự suy thuộc tính điểm gọi đúng, như G7/G13). Thuộc tính loại khác (chuỗi, kiểu như `byval`,
+/// hằng-khoảng như `range`) ở bất kỳ vị trí không được liệt kê ⇒ vi phạm (fail-closed). Chỉ API an toàn của inkwell; không đụng toán hạng (chạy SAU G16).
+fn call_site_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
+    const TAG: &str = "G15 thuộc tính điểm gọi";
+    let noreturn = Attribute::get_named_enum_kind_id("noreturn");
+    let align = Attribute::get_named_enum_kind_id("align");
+    let mut v = Vec::new();
+    for f in m.get_functions() {
+        let fname = f.get_name().to_string_lossy().into_owned();
+        for bb in f.get_basic_blocks() {
+            let mut cur = bb.get_first_instruction();
+            while let Some(inst) = cur {
+                cur = inst.get_next_instruction();
+                if inst.get_opcode() != InstructionOpcode::Call {
+                    continue;
+                }
+                let Ok(call) = CallSiteValue::try_from(inst) else {
+                    continue;
+                };
+                let callee = call.get_called_fn_value();
+                let cname = callee.map(|c| c.get_name().to_string_lossy().into_owned());
+                // vị trí: Function, Return, rồi mọi tham số (đếm theo số toán hạng - 1: toán hạng cuối là callee; số dư không gây hại)
+                let nparams = inst.get_num_operands().saturating_sub(1);
+                let mut locs = vec![
+                    (AttributeLoc::Function, "điểm gọi".to_string()),
+                    (AttributeLoc::Return, "trả về".to_string()),
+                ];
+                for i in 0..nparams {
+                    locs.push((AttributeLoc::Param(i), format!("tham số {i}")));
+                }
+                for (loc, what) in locs {
+                    for a in call.attributes(loc) {
+                        if a.is_string() {
+                            let key = a.get_string_kind_id().to_string_lossy().into_owned();
+                            let unsafe_fp = loc == AttributeLoc::Function
+                                && UNSAFE_FP_ATTRS.contains(&key.as_str());
+                            if pre || unsafe_fp {
+                                v.push(format!(
+                                    "{TAG}: {fname}: lời gọi `{}` có thuộc tính chuỗi `{key}` ở {what}",
+                                    cname.as_deref().unwrap_or("<gián tiếp>")
+                                ));
+                            }
+                            continue;
+                        }
+                        if !pre {
+                            continue;
+                        }
+                        let allowed = if a.is_enum() {
+                            let kind = a.get_enum_kind_id();
+                            match loc {
+                                AttributeLoc::Function => {
+                                    kind == noreturn
+                                        && call.attributes(AttributeLoc::Function).len() == 1
+                                        && matches!(
+                                            cname.as_deref(),
+                                            Some("gritrt_abort" | "gritrt_exit")
+                                        )
+                                        && callee.is_some_and(|c| {
+                                            c.count_basic_blocks() == 0
+                                                && c.get_enum_attribute(
+                                                    AttributeLoc::Function,
+                                                    noreturn,
+                                                )
+                                                .is_some()
+                                        })
+                                }
+                                AttributeLoc::Param(0 | 1) => {
+                                    kind == align
+                                        && matches!(
+                                            cname.as_deref(),
+                                            Some(
+                                                "llvm.memcpy.p0.p0.i64" | "llvm.memmove.p0.p0.i64"
+                                            )
+                                        )
+                                        && call.attributes(loc).len() == 1
+                                        && matches!(a.get_enum_value(), 1 | 2 | 4 | 8 | 16)
+                                }
+                                _ => false,
+                            }
+                        } else {
+                            false
+                        };
+                        if !allowed {
+                            v.push(format!(
+                                "{TAG}: {fname}: lời gọi `{}` có thuộc tính ngoài danh sách cho phép ở {what}: {}",
+                                cname.as_deref().unwrap_or("<gián tiếp>"),
+                                inst.print_to_string().to_string().trim()
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    v
+}
+
 /// V4-38e G12: văn bản MỘT bộ khởi tạo hằng là DỮ LIỆU THUẦN? `i<N> <số>` hoặc `[N x i<W>] [i<W> <số>, …]` (số nguyên, `true`/`false`), hoặc chuỗi `[N x i8] c"…"`.
 /// Bảng chữ-cho-phép ĐÓNG: chỉ chữ số, `-`, `,`, khoảng trắng, `[`, `]`, và các từ `x`, `true`, `false`, `i<chữ số>`; mọi ký tự/từ khác (`@`, `%`, `(`, `)`, `ptr`,
 /// `undef`, `poison`, `getelementptr`, `ptrtoint`, `zeroinitializer` lẫn trong phần tử…) ⇒ không thuần.
@@ -762,6 +866,7 @@ pub fn check_post(m: &Module<'_>, input: &GuardInput<'_>, pre: &PreFacts) -> Vec
         return v;
     }
     v.extend(fn_attr_violations(m, false));
+    v.extend(call_site_attr_violations(m, false)); // G15 (a′)
     let post = abort_profile(m);
     for ((f, k), n) in &pre.aborts {
         let now = post.get(&(f.clone(), k.clone())).copied().unwrap_or(0);
@@ -798,6 +903,7 @@ pub fn check_module(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
         return v;
     }
     v.extend(fn_attr_violations(m, true));
+    v.extend(call_site_attr_violations(m, true)); // G15
     v.extend(inttoptr_violations(m));
     v
 }
