@@ -4,6 +4,9 @@
 //! hằng không nguyên; G0309 kiểu có cỡ tràn `u64` hoặc > `isize::MAX`. ADR-P2-02 Q8 (static ghi được): G0111 hàm khởi tạo, G0112 thứ tự khởi tạo.
 //! ADR-P2-13 §4.1(g) (`spawn`): G0113 `fn @f` sai vị trí (chỉ đối số 0 của `call @gritrt_spawn`), G0114 đích `@f` sai (không phải `fn` có thân
 //! tên `gt.tramp.<chữ số>` chữ ký `(ptr) -> void`; duyệt diff S10/S11 (FB-S11a): MỌI hàm tên bước đệm phải `(ptr) -> void` và không bị gọi trực tiếp).
+//! L17-D2 (ADR §28.3, siết phòng thủ): GL1 G0113 đối số 0 của `gritrt_spawn` phải là `fn @…` (hai chiều); GL2 G0108 `condbr` hai đích trùng;
+//! GL3 G0304 `icmp` thứ tự trên `ptr`; GL4 G0115 loại abort ngoài `ABORT_KINDS`; GL5 G0309 chỉ số mảng/số trường > `u32::MAX`; GL7 G0205/G0401
+//! thứ tự SSA cùng khối và phi ≥ 1 mục kể cả ở khối không tới được; GL8 G0309 kiểu lồng quá `MAX_TY_DEPTH` (verify trả ngay). (GL6 DỪNG, xem HISTORY.)
 use crate::{AtomicOrd, CmpPred, Func, Inst, Module, Opd, Term, Ty};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -190,13 +193,37 @@ fn check_value_ty(cx: &mut Cx, what: &str, t: &Ty) {
     }
 }
 
-/// GL5 (V4-42b, ADR §28.3): mọi `[n x T]` có `n ≤ u32::MAX` và mọi struct có ≤ `u32::MAX` trường (bộ hạ LLVM đòi `u32`; `size_ok` bỏ sót mảng
-/// phần tử cỡ 0 hoặc < `isize::MAX` byte).
-fn ty_index_ok(t: &Ty) -> bool {
+/// GL8 (V4-43(2), ADR §28.3): trần độ sâu lồng của kiểu — CHÍNH hằng mà `parse.rs` dùng (kiểu ở độ sâu `d` hợp lệ iff `d ≤ MAX_TY_DEPTH`;
+/// gốc ở độ sâu 0). `Module` dựng bằng mã (glirgen) không qua parser, nên verifier tự giữ trần: `has_void`/`size_ok`/`checked_layout`/`layout`
+/// đệ quy không trần ⇒ sập stack với kiểu lồng hàng nghìn tầng.
+pub const MAX_TY_DEPTH: u32 = 64;
+
+enum TyBad {
+    /// GL8: lồng quá `MAX_TY_DEPTH`
+    Deep,
+    /// GL5: chỉ số mảng / số trường vượt `u32::MAX` (bộ hạ LLVM đòi `u32`; `size_ok` bỏ sót mảng phần tử cỡ 0 hoặc < `isize::MAX` byte)
+    Index,
+}
+
+/// Duyệt kiểu CÓ TRẦN (dừng ngay khi vượt `MAX_TY_DEPTH` ⇒ độ sâu đệ quy ≤ 65 bất kể kiểu sâu cỡ nào).
+fn ty_check(t: &Ty, depth: u32) -> Result<(), TyBad> {
+    if depth > MAX_TY_DEPTH {
+        return Err(TyBad::Deep);
+    }
     match t {
-        Ty::Struct(fs) => u32::try_from(fs.len()).is_ok() && fs.iter().all(ty_index_ok),
-        Ty::Array(e, n) => *n <= u64::from(u32::MAX) && ty_index_ok(e),
-        _ => true,
+        Ty::Struct(fs) => {
+            if u32::try_from(fs.len()).is_err() {
+                return Err(TyBad::Index);
+            }
+            fs.iter().try_for_each(|f| ty_check(f, depth + 1))
+        }
+        Ty::Array(e, n) => {
+            if *n > u64::from(u32::MAX) {
+                return Err(TyBad::Index);
+            }
+            ty_check(e, depth + 1)
+        }
+        _ => Ok(()),
     }
 }
 
@@ -243,14 +270,24 @@ fn for_each_ty<'a>(m: &'a Module, mut f: impl FnMut(&'a str, &'a Ty)) {
 
 pub fn verify(m: &Module) -> Vec<String> {
     let mut out = Vec::new();
-    // GL5: kiểu có chỉ số vượt `u32` (báo thêm vào các kiểm tra G0308/G0309 cũ, không thay chúng)
-    for_each_ty(m, |n, t| {
-        if !ty_index_ok(t) {
+    // GL5/GL8: duyệt MỌI kiểu của module có trần độ sâu TRƯỚC mọi kiểm tra đệ quy không trần. GL5 (chỉ số > `u32::MAX`) báo thêm vào các
+    // G0308/G0309 cũ; GL8 (lồng quá `MAX_TY_DEPTH`) ⇒ TRẢ NGAY chỉ với các lỗi này (không gọi `has_void`/`size_ok`/`checked_layout`).
+    let mut too_deep = false;
+    for_each_ty(m, |n, t| match ty_check(t, 0) {
+        Ok(()) => {}
+        Err(TyBad::Index) => out.push(format!(
+            "G0309: @{n}: GL5: kiểu có chỉ số mảng/số trường vượt u32::MAX"
+        )),
+        Err(TyBad::Deep) => {
+            too_deep = true;
             out.push(format!(
-                "G0309: @{n}: GL5: kiểu có chỉ số mảng/số trường vượt u32::MAX"
+                "G0309: @{n}: GL8: kiểu lồng quá {MAX_TY_DEPTH} tầng"
             ));
         }
     });
+    if too_deep {
+        return out;
+    }
     let mut dseen = BTreeSet::new();
     for d in &m.decls {
         if !dseen.insert(&d.name) {

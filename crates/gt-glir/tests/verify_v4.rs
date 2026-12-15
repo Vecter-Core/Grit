@@ -350,6 +350,7 @@ fn a_type_nested_five_thousand_levels_does_not_overflow_the_stack_v4_43() {
 /// GL8 ca dương sát biên: đúng 64 tầng được nhận (khớp trần 64 của parser); `MAX_TY_DEPTH` công khai và là CHÍNH hằng của parser.
 #[test]
 fn a_type_nested_exactly_to_the_cap_is_accepted_v4_43() {
+    assert_eq!(gt_glir::verify::MAX_TY_DEPTH, 64);
     let e = verify(&slot_mod(nested(64)));
     assert!(e.is_empty(), "{e:?}");
     let txt = gt_glir::print(&slot_mod(nested(64)));
