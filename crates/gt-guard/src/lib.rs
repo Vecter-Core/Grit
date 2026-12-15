@@ -405,6 +405,11 @@ fn keywords(text: &str) -> Vec<String> {
 /// Lưới dự phòng: cờ poison/UB trong văn bản lệnh ĐÃ BỎ TÊN — cho cờ LLVM-C 20 chưa có API (`icmp samesign`, `uitofp nneg`) và cờ của
 /// biểu thức hằng trong toán hạng. Bỏ cụm cờ GEP của biểu thức hằng (FB-9).
 fn text_poison_flag(text: &str) -> Option<String> {
+    // tiền lọc rẻ (hiệu năng, KHÔNG đổi kết quả): `strip_names` chỉ thay tên/chuỗi bằng khoảng trắng nên không tạo ra chữ mới — văn bản thô không chứa
+    // chuỗi con của cờ nào thì văn bản đã bỏ tên cũng không có cờ nào. Module rất lớn (hàng triệu lệnh) tốn nhiều thời gian vì cấp phát của `strip_names`.
+    if !UB_FLAGS.iter().any(|f| text.contains(f)) {
+        return None;
+    }
     let body = strip_names(text)
         .replace("getelementptr inbounds nuw", "getelementptr")
         .replace("getelementptr nuw", "getelementptr");
@@ -432,6 +437,16 @@ fn module_text_violations(m: &Module<'_>) -> Vec<String> {
     let mut v = Vec::new();
     let text = m.print_to_string().to_string();
     for line in text.lines() {
+        // G14 (V4-12): lưới văn bản của `section` (dòng mức đỉnh; tiền lọc rẻ trước khi bỏ tên)
+        if (line.starts_with("define") || line.starts_with("declare") || line.starts_with('@'))
+            && line.contains("section")
+            && keywords(line).iter().any(|w| w == "section")
+        {
+            v.push(format!(
+                "G14 section: dòng mức đỉnh có từ khoá `section` (lưới văn bản): {}",
+                line.trim()
+            ));
+        }
         if line.starts_with("module asm") {
             v.push(format!("`module asm` bị cấm: {}", line.trim()));
         } else if line.starts_with('@') {
@@ -627,7 +642,7 @@ fn global_init_violations(m: &Module<'_>) -> Vec<String> {
 /// L17-D3 G14 (V4-12, ADR §28.4): KHÔNG hàm (có thân hoặc chỉ khai báo) và KHÔNG global nào mang `section` — chặn mã/con trỏ chạy ngoài `gt_entry` qua
 /// `.init`/`.init_array`/`.fini_array`/`.CRT$XC*` (G12 chỉ chặn bộ khởi tạo có con trỏ, không chặn hàm có `section` hay số nguyên/`zeroinitializer` đặt trong
 /// các section đó). Hai lớp: (1) API an toàn của inkwell 0.10 (`GlobalValue::get_section`, `FunctionValue::get_section`; `Some("")` = không section);
-/// (2) LƯỚI VĂN BẢN: dòng mức đỉnh `define`/`declare`/`@…` của dạng in module, sau [`strip_names`], có từ khoá `section` (như G2/G4; tên/chuỗi đã bị bỏ).
+/// (2) LƯỚI VĂN BẢN: dòng mức đỉnh `define`/`declare`/`@…` của dạng in module, sau [`strip_names`], có từ khoá `section` (như G2/G4; tên/chuỗi đã bị bỏ) — nằm trong [`module_text_violations`] để dùng CHUNG một lần in module (module lớn: in hai lần tốn gấp đôi).
 fn section_violations(m: &Module<'_>) -> Vec<String> {
     let mut v = Vec::new();
     for g in m.get_globals() {
@@ -645,17 +660,6 @@ fn section_violations(m: &Module<'_>) -> Vec<String> {
                 "G14 section: hàm `{}` mang section `{}` (mã chạy ngoài gt_entry qua .init/.fini)",
                 f.get_name().to_string_lossy(),
                 s.to_string_lossy()
-            ));
-        }
-    }
-    let text = m.print_to_string().to_string();
-    for line in text.lines() {
-        if (line.starts_with("define") || line.starts_with("declare") || line.starts_with('@'))
-            && keywords(line).iter().any(|w| w == "section")
-        {
-            v.push(format!(
-                "G14 section: dòng mức đỉnh có từ khoá `section` (lưới văn bản): {}",
-                line.trim()
             ));
         }
     }
@@ -803,7 +807,11 @@ pub fn check_module(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
 /// `define`/`declare` của mọi hàm, (b) văn bản mọi lệnh — sau [`strip_names`] (bỏ tên/chuỗi/`!…`) — có từ khoá `metadata` hoặc `token` ⇒ vi phạm. Chỉ đọc
 /// qua `print_to_string` (an toàn); không gọi `get_operand`. Codegen không phát `metadata`/`token` (đo D0), nên mọi vi phạm là IR lạ ⇒ từ chối (fail-closed).
 fn g16_violations(m: &Module<'_>) -> Vec<String> {
+    // tiền lọc rẻ (module rất lớn: `strip_names` cấp phát gấp nhiều lần văn bản): chỉ bỏ tên khi văn bản THÔ có chữ `metadata`/`token`
     let bad = |text: &str| -> Option<String> {
+        if !(text.contains("metadata") || text.contains("token")) {
+            return None;
+        }
         keywords(text)
             .into_iter()
             .find(|w| w == "metadata" || w == "token")
@@ -811,14 +819,12 @@ fn g16_violations(m: &Module<'_>) -> Vec<String> {
     let mut v = Vec::new();
     for f in m.get_functions() {
         let fname = f.get_name().to_string_lossy().into_owned();
-        for line in f.print_to_string().to_string().lines() {
-            if (line.starts_with("define") || line.starts_with("declare"))
-                && let Some(w) = bad(line)
-            {
-                v.push(format!(
-                    "G16 toán hạng metadata/token: tiêu đề hàm `{fname}` có kiểu `{w}` (inkwell panic trên toán hạng này; Guard từ chối thay vì ICE)"
-                ));
-            }
+        // tiêu đề `define`/`declare` = kiểu hàm (trả về + tham số) và tên; chỉ in KIỂU hàm (rẻ), không in cả thân
+        let header = f.get_type().print_to_string().to_string();
+        if let Some(w) = bad(&header) {
+            v.push(format!(
+                "G16 toán hạng metadata/token: tiêu đề hàm `{fname}` có kiểu `{w}` (inkwell panic trên toán hạng này; Guard từ chối thay vì ICE)"
+            ));
         }
         for bb in f.get_basic_blocks() {
             let mut cur = bb.get_first_instruction();
