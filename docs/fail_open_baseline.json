@@ -52,6 +52,7 @@
 "crates/gt-driver/src/lsp.rs|_ =>|_ => true,",
 "crates/gt-driver/src/lsp.rs|_ =>|_ => {",
 "crates/gt-driver/src/lsp.rs|is_some_and|.filter(|p| p.extension().is_some_and(|x| x == \"gt\"))",
+"crates/gt-driver/src/lsp.rs|is_some_and|.is_some_and(|r| r.trim_start().starts_with('='))",
 "crates/gt-driver/src/lsp.rs|let _ =|let _ = tx.send(r);",
 "crates/gt-driver/src/lsp.rs|ok()?|Some((usize::try_from(l).ok()?, usize::try_from(c).ok()?))",
 "crates/gt-driver/src/lsp.rs|ok()?|let exe = std::env::current_exe().ok()?;",

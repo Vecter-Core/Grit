@@ -176,8 +176,8 @@ fn declares_std(path: &Path) -> bool {
     for d in path.ancestors().skip(1) {
         if let Ok(text) = std::fs::read_to_string(d.join("rig.toml")) {
             return text.lines().any(|l| {
-                let l = l.split('#').next().unwrap_or("").trim();
-                l.strip_prefix("std")
+                l.trim()
+                    .strip_prefix("std")
                     .is_some_and(|r| r.trim_start().starts_with('='))
             });
         }
