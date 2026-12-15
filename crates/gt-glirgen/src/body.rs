@@ -4144,10 +4144,56 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
     let mut unavail: std::collections::BTreeSet<gt_ast::NodeId> = std::collections::BTreeSet::new();
     // cạnh bị loại vì callee (tên hàm bị loại → tên callee thiếu đầu tiên), chỉ để tính `root_cause`
     let mut blocked_by: BTreeMap<String, String> = BTreeMap::new();
+    // V4-16(b): exe trực tiếp chỉ dựng (và khởi tạo static của) hàm TỚI ĐƯỢC từ `main`; GLIR hạ mọi hàm gốc nên một static chỉ được nhắc trong hàm
+    // chết bị kéo vào `statics` và abort trước `main`. Cùng quy tắc tìm `main` với `gt_codegen_llvm::find_main` (đúng MỘT thân `<tệp>::main`, không tham số).
+    // Không có `main` duy nhất (thư viện/test hạ từng phần) hoặc `main` không hạ được ⇒ giữ hành vi cũ (mọi hàm là gốc).
+    let main_name: Option<String> = {
+        let mut c = fns.iter().filter(|b| {
+            b.key.ends_with("::main") && b.key.matches("::").count() == 1 && b.arg_count == 0
+        });
+        match (c.next(), c.next()) {
+            (Some(b), None) => Some(inst_name(&b.key, &[], &t.resolve.defs)),
+            _ => None,
+        }
+    };
     let order: Vec<gt_ast::NodeId> = loop {
         let names: std::collections::BTreeSet<String> = ok.keys().cloned().collect();
+        // static sống = được nhắc bởi hàm tới được từ `main` (bắc cầu qua lời gọi, bước đệm spawn và hàm khởi tạo của static sống)
+        let live: Option<std::collections::BTreeSet<gt_ast::NodeId>> = main_name
+            .as_ref()
+            .filter(|m| names.contains(*m))
+            .map(|m| {
+                let mut live = std::collections::BTreeSet::new();
+                let mut seen_fn: std::collections::BTreeSet<String> =
+                    std::collections::BTreeSet::new();
+                let mut stack = vec![m.clone()];
+                while let Some(n) = stack.pop() {
+                    if !seen_fn.insert(n.clone()) {
+                        continue;
+                    }
+                    let Some((_, f)) = ok.get(&n) else { continue };
+                    for d in fn_uses.get(&n).into_iter().flatten() {
+                        if live.insert(*d)
+                            && let Some(i) = init_of(d)
+                        {
+                            stack.push(i);
+                        }
+                    }
+                    for i in f.blocks.iter().flat_map(|b| &b.insts) {
+                        if let Inst::Call { callee, .. } = i {
+                            stack.push(callee.clone());
+                        }
+                        if let Some(c) = pending_target(i) {
+                            stack.push(c.to_string());
+                        }
+                    }
+                }
+                live
+            });
         let avail = |n: &gt_ast::NodeId| {
-            !unavail.contains(n) && init_of(n).is_some_and(|i| names.contains(&i))
+            !unavail.contains(n)
+                && init_of(n).is_some_and(|i| names.contains(&i))
+                && live.as_ref().is_none_or(|l| l.contains(n))
         };
         let drop: Vec<(String, &str)> = ok
             .values()
@@ -4485,6 +4531,12 @@ fn lower_inst(cx: &Ctx<'_>, body: &Body, inst: &Instance) -> R<LoweredInst> {
         static_uses: Vec::new(),
         tramps: Vec::new(),
     };
+    // V4-16(a): codegen LLVM tạo global + hàm khởi tạo cho MỌI bí danh static ngay ở `prescan` (kể cả khi giá trị bị vứt: `BAD;`) ⇒ static ấy được
+    // khởi tạo háo hức trước `main`. Ghi nhận cùng việc ở đây (lỗi `static_ref` = static ngoài tập con: bỏ qua như trước — không thêm lý do loại hàm mới)
+    let aliased: Vec<gt_ast::NodeId> = lw.alias.values().copied().collect();
+    for n in aliased {
+        drop(lw.static_ref(n));
+    }
     // tham số: store vào slot ở khối vào
     let mut params = Vec::new();
     for i in 1..=body.arg_count {
