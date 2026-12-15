@@ -5,7 +5,9 @@
 //! (3) hành vi: không hồi quy cho khung hợp lệ, khung 300 MiB bị HĐH dừng, PoC stack clash KHÔNG BAO GIỜ (exit 0 ∧ có byte nạn nhân bị đổi).
 //! Phần chạy exe chỉ Unix (`ulimit` qua `sh`): trên Windows không chạy (CHƯA KIỂM ở đó; Windows dùng `__chkstk`, (a)4 của §23.3 đo ở máy Giang).
 #![cfg(feature = "llvm")]
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::Command;
 
 fn workdir(tag: &str) -> PathBuf {
@@ -225,6 +227,7 @@ fn one_mib_frame_runs_and_three_hundred_mib_frame_is_stopped_v4_38b() {
     }
 }
 
+#[cfg(unix)]
 /// PoC stack clash (§23.3(a)3): Vec nạn nhân 64 MiB đầy `7`; `deep(d)` đệ quy, mỗi tầng có `[0u8; 1048576]` trong nhánh KHÔNG đi (khung ~1 MiB, không chạm);
 /// ở đáy `leaf` có `[0u8; 65536]` trong nhánh không đi và gọi `count` TRƯỚC nhánh. `d` lấy từ ĐỘ DÀI đối số dòng lệnh. In số byte nạn nhân ≠ 7.
 const POC: &str = "ƒ count(s: &[u8]) → u64 ! ∅ {
