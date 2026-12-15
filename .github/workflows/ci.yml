@@ -122,7 +122,7 @@ jobs:
           EVENT_BEFORE: ${{ github.event.before }}
           EVENT_SHA: ${{ github.sha }}
         run: |
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then if [ "$INPUT_ONLY" = "coverage" ]; then echo "tsan=false" >> "$GITHUB_OUTPUT"; else echo "tsan=true" >> "$GITHUB_OUTPUT"; fi; exit 0; fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then if [ "$INPUT_ONLY" = "coverage" ] || [ "$INPUT_ONLY" = "winlist" ]; then echo "tsan=false" >> "$GITHUB_OUTPUT"; else echo "tsan=true" >> "$GITHUB_OUTPUT"; fi; exit 0; fi
           B="$EVENT_BEFORE"; A="$EVENT_SHA"
           if [ -z "$B" ] || [ "$B" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$B^{commit}" 2>/dev/null; then echo "tsan=true" >> "$GITHUB_OUTPUT"; echo "không có commit trước ⇒ chạy"; exit 0; fi
           git diff --name-only "$B" "$A" > changed.txt; cat changed.txt
