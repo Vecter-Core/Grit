@@ -1837,3 +1837,40 @@ fn g13_covers_declarations_that_are_not_llvm_intrinsics_v4_38d() {
     let ir = "declare void @gritrt_alloc(ptr noalias)\ndefine void @f() {\nbb0:\n  ret void\n}\n";
     assert!(has(&text_check(ir), "G13"), "{:?}", text_check(ir));
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// L17-D3 (ADR §28.4, `docs/TCB_INTRINSICS.md` mục G): luật G16 (V4-15), G14 (V4-12), G8′ (V4-13a), khoá V4-13b, G15 (V4-14).
+// Mọi test dưới đây là **phòng thủ — không tới được từ nguồn Grit** (đo D0, `docs/V4_TRIAGE.md` hàng "L17-D3 D0": codegen không phát
+// `metadata`/`token`/`section`/thuộc tính điểm gọi ngoài `align` của `llvm.memmove`): IR văn bản dựng tay.
+
+/// G16 (V4-15): toán hạng `metadata`/`token` ⇒ Guard KHÔNG panic và trả vi phạm tiền tố "G16" (cả trước VÀ sau tối ưu). Test đặt thẳng, không
+/// `catch_unwind`: panic của inkwell ⇒ test ĐỎ.
+#[test]
+fn g16_metadata_and_token_operands_are_rejected_without_panic_v4_15() {
+    let metadata_ir = "declare void @llvm.experimental.noalias.scope.decl(metadata)\n\
+define void @f() {\nbb0:\n  call void @llvm.experimental.noalias.scope.decl(metadata !0)\n  ret void\n}\n\
+!0 = !{!1}\n!1 = !{!1, !2}\n!2 = !{!2, !\"dom\"}\n";
+    let token_ir = "declare token @llvm.coro.id(i32, ptr, ptr, ptr)\n\
+define void @f() {\nbb0:\n  %t = call token @llvm.coro.id(i32 0, ptr null, ptr null, ptr null)\n  ret void\n}\n";
+    // metadata chỉ ở tiêu đề khai báo (không có lời gọi) cũng bị bắt: tiêu đề là nguồn gốc của toán hạng
+    let header_only = "declare void @llvm.dbg.value(metadata, metadata, metadata)\n\
+define void @f() {\nbb0:\n  ret void\n}\n";
+    for (what, ir) in [
+        ("metadata", metadata_ir),
+        ("token", token_ir),
+        ("tiêu đề", header_only),
+    ] {
+        let (pre, post) = (text_check(ir), text_post(ir));
+        assert!(has(&pre, "G16"), "trước tối ưu, {what}: {pre:?}");
+        assert!(has(&post, "G16"), "sau tối ưu, {what}: {post:?}");
+    }
+}
+
+/// G16 dương: `!gt.obl` hợp lệ (metadata GẮN trên lệnh, không phải toán hạng) và tên/chuỗi chứa chữ `metadata`/`token` KHÔNG bị báo (đã bỏ tên).
+#[test]
+fn g16_accepts_attached_metadata_and_lookalike_names_v4_15() {
+    let ir = "@static.token = global i64 0\n@\"static.metadata\" = global i64 0\n\
+define void @f() {\nbb0:\n  %metadata = load i64, ptr @static.token\n  store i64 %metadata, ptr @\"static.metadata\"\n  ret void\n}\n";
+    assert_eq!(text_check(ir), Vec::<String>::new());
+    assert_eq!(text_post(ir), Vec::<String>::new());
+}
