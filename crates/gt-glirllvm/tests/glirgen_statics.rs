@@ -82,6 +82,14 @@ fn abort_in_static_init_aborts_before_main() {
 }
 
 /// sao chép bitwise `■ Atomic` ⇒ hàm đó KHÔNG hạ được (lý do nêu mutability), hàm khác vẫn hạ
+/// V4-16(b): bộ chọn static "tới được từ `main`" đi qua cạnh gọi ẩn của `gritrt_spawn(fn @bước-đệm, …)`: `K` chỉ được nhắc trong worker `w`.
+#[test]
+fn a_static_used_only_by_a_spawned_worker_is_still_initialised_v4_16() {
+    let (b, g) = three_ways("glir_static_spawn_worker.gt");
+    assert_eq!(g.value.as_deref(), Some("8"), "{g:?}");
+    assert_eq!(b.glir.statics.len(), 2, "{:?}", b.glir.statics);
+}
+
 #[test]
 fn copying_a_static_with_interior_mutability_is_never_lowered() {
     let src = "■ A: Atomic<u32> ≔ Atomic::new(1u32);\nƒ cp() → u32 ! ∅ { b ≔ A; b.load(AtomicOrdering::SeqCst) }\nƒ main() → u32 ! ∅ { A.load(AtomicOrdering::SeqCst) }\n";
