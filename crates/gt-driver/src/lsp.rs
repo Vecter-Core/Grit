@@ -169,6 +169,23 @@ fn edition_for(path: &Path) -> u32 {
     1
 }
 
+/// Dự án của tệp có KHAI BÁO phụ thuộc `std` không: `rig.toml` gần nhất ở thư mục tổ tiên có khoá `std =` (hoặc bảng `[dependencies.std]`). Tệp lẻ (không có
+/// `rig.toml`) ⇒ `false`: kiểm như `gritc check <tệp>`, KHÔNG đồng nạp `std` (FB-LSP4-01: trước đây luôn đồng nạp ⇒ `E9901` do lỗi của `std` mà `check` không có,
+/// và `⇲ std::…` trong tệp lẻ không báo lỗi như `check`). Thiếu `std` chỉ làm LSP báo THÊM lỗi (to), không bao giờ bớt.
+fn declares_std(path: &Path) -> bool {
+    for d in path.ancestors().skip(1) {
+        if let Ok(text) = std::fs::read_to_string(d.join("rig.toml")) {
+            return text.lines().any(|l| {
+                let l = l.split('#').next().unwrap_or("").trim();
+                l == "[dependencies.std]"
+                    || l.strip_prefix("std")
+                        .is_some_and(|r| r.trim_start().starts_with('='))
+            });
+        }
+    }
+    false
+}
+
 fn find_std() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("GRIT_STD") {
         let p = PathBuf::from(p);
@@ -258,7 +275,9 @@ fn build_inputs(uri: &str, docs: &BTreeMap<String, Doc>) -> Option<Snap> {
         }
         add_dir(dir, &mut inputs, &mut seen);
     }
-    if let Some(std_dir) = find_std() {
+    if declares_std(&path)
+        && let Some(std_dir) = find_std()
+    {
         add_dir(&std_dir, &mut inputs, &mut seen);
     }
     Some(Snap {
