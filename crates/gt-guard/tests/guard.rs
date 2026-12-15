@@ -1856,10 +1856,17 @@ define void @f() {\nbb0:\n  %t = call token @llvm.coro.id(i32 0, ptr null, ptr n
     // metadata chỉ ở tiêu đề khai báo (không có lời gọi) cũng bị bắt: tiêu đề là nguồn gốc của toán hạng
     let header_only = "declare void @llvm.experimental.noalias.scope.decl(metadata)\n\
 define void @f() {\nbb0:\n  ret void\n}\n";
+    // lời gọi GIÁN TIẾP: tiêu đề hàm KHÔNG có `metadata`/`token`, chỉ văn bản lệnh có ⇒ chỉ lưới quét lệnh bắt được
+    let indirect_metadata = "define void @f(ptr %fp) {\nbb0:\n  call void %fp(metadata !0)\n  ret void\n}\n\
+!0 = !{!1}\n!1 = !{!1, !2}\n!2 = !{!2, !\"dom\"}\n";
+    let indirect_token =
+        "define void @f(ptr %fp) {\nbb0:\n  %t = call token %fp()\n  ret void\n}\n";
     for (what, ir) in [
         ("metadata", metadata_ir),
         ("token", token_ir),
         ("tiêu đề", header_only),
+        ("gián tiếp metadata", indirect_metadata),
+        ("gián tiếp token", indirect_token),
     ] {
         let (pre, post) = (text_check(ir), text_post(ir));
         assert!(has(&pre, "G16"), "trước tối ưu, {what}: {pre:?}");
