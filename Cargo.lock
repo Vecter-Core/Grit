@@ -280,6 +280,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "gt-rank"
+version = "0.0.1"
+dependencies = [
+ "gt-ast",
+ "gt-diag",
+ "gt-invcheck",
+ "gt-kernel",
+ "gt-mir",
+ "gt-oblig",
+ "gt-parser",
+ "gt-resolve",
+ "gt-term",
+ "gt-types",
+]
+
+[[package]]
 name = "gt-resolve"
 version = "0.1.0"
 dependencies = [
