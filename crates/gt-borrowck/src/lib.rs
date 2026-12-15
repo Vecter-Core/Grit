@@ -4,6 +4,8 @@
 //! Đọc MIR của gt-mir (+ `RegionSig`/`TypeDb` của gt-types); KHÔNG đọc AST. Không có state ngoài đầu vào: tất định.
 //! Chỉ chạy khi kiểm kiểu và hạ MIR sạch (fail-closed): `check_program` trả rỗng nếu một trong hai có chẩn đoán.
 mod check;
+#[cfg(feature = "research-polonius")]
+mod polonius;
 mod regions;
 mod solve;
 
@@ -54,11 +56,11 @@ fn name_of(r: &RegionRef) -> String {
 pub fn check_body(t: &TypesOutput, body: &Body) -> Vec<Diagnostic> {
     #[cfg(feature = "mutant-probe")]
     {
-        check_body_impl(t, body, Mutant::None)
+        check_body_impl(t, body, Mutant::None, false)
     }
     #[cfg(not(feature = "mutant-probe"))]
     {
-        check_body_impl(t, body)
+        check_body_impl(t, body, false)
     }
 }
 
@@ -66,6 +68,7 @@ fn check_body_impl(
     t: &TypesOutput,
     body: &Body,
     #[cfg(feature = "mutant-probe")] mutant: Mutant,
+    polo_on: bool,
 ) -> Vec<Diagnostic> {
     let pts = solve::Points::new(body);
     let live = match solve::live_before(body, &pts) {
@@ -78,14 +81,37 @@ fn check_body_impl(
         g.mutant = mutant;
     }
     g.generate();
+    #[cfg(not(feature = "research-polonius"))]
+    let _ = polo_on;
+    #[cfg(feature = "research-polonius")]
+    let polo = polo_on.then(|| polonius::loan_live(&g, &pts, &live));
     if let Some(e) = g.ice.take() {
         return vec![ice(t, body, &e)];
     }
     let values = solve::solve(&g, &pts, &live);
     let mut ck = check::Checker::new(t, body);
-    if let Err(e) = ck.run(&pts, &values) {
+    let nll = |b: usize, p: usize| values.contains_point(body.borrows[b].region.0 as usize, p);
+    #[cfg(feature = "research-polonius")]
+    if let Some(pl) = &polo {
+        let pol = |b: usize, p: usize| pl.at[p].contains(b);
+        if let Err(e) = ck.run(&pts, &pol) {
+            return vec![ice(t, body, &e)];
+        }
+        return finish_universal(ck, &g, &values, body);
+    }
+    if let Err(e) = ck.run(&pts, &nll) {
         return vec![ice(t, body, &e)];
     }
+    finish_universal(ck, &g, &values, body)
+}
+
+/// Lỗi region phổ quát (E0404 theo `end(U)`) — dùng chung cho NLL và R2.
+fn finish_universal(
+    mut ck: check::Checker<'_>,
+    g: &Gen<'_>,
+    values: &solve::Values,
+    body: &Body,
+) -> Vec<Diagnostic> {
     // vi phạm region phổ quát: region `U` phải outlive `V` mà chữ ký không hứa
     let mut seen = BTreeSet::new();
     for j in 1..g.univ.len() {
@@ -96,7 +122,7 @@ fn check_body_impl(
             if !seen.insert((j, k)) {
                 continue;
             }
-            let span = cause_span(&g, g.univ[k].0, g.univ[j].0).unwrap_or(body.span);
+            let span = cause_span(g, g.univ[k].0, g.univ[j].0).unwrap_or(body.span);
             let msg = format!(
                 "tham chiếu có region {} bị dùng ở nơi cần {}: chữ ký không hứa {} sống lâu hơn {} (thêm `'r` tường minh hoặc đổi dữ liệu trả về)",
                 name_of(&g.univ[j].1),
@@ -142,16 +168,30 @@ fn cause_span(g: &Gen<'_>, from: usize, to: usize) -> Option<Span> {
     best
 }
 
+/// CHỈ NGHIÊN CỨU (feature `research-polonius`, R2): như `check_program` nhưng khoản vay sống theo vị trí (Polonius naive).
+#[cfg(feature = "research-polonius")]
+#[must_use]
+pub fn check_program_polonius(t: &TypesOutput, m: &MirOutput) -> Report {
+    #[cfg(feature = "mutant-probe")]
+    {
+        check_program_impl(t, m, Mutant::None, true)
+    }
+    #[cfg(not(feature = "mutant-probe"))]
+    {
+        check_program_impl(t, m, true)
+    }
+}
+
 /// Kiểm mọi thân. Fail-closed: nếu kiểm kiểu hoặc hạ MIR đã có chẩn đoán thì không chạy (trả rỗng).
 #[must_use]
 pub fn check_program(t: &TypesOutput, m: &MirOutput) -> Report {
     #[cfg(feature = "mutant-probe")]
     {
-        check_program_impl(t, m, Mutant::None)
+        check_program_impl(t, m, Mutant::None, false)
     }
     #[cfg(not(feature = "mutant-probe"))]
     {
-        check_program_impl(t, m)
+        check_program_impl(t, m, false)
     }
 }
 
@@ -159,7 +199,7 @@ pub fn check_program(t: &TypesOutput, m: &MirOutput) -> Report {
 #[cfg(feature = "mutant-probe")]
 #[must_use]
 pub fn check_program_probe(t: &TypesOutput, m: &MirOutput, mutant: Mutant) -> Report {
-    check_program_impl(t, m, mutant)
+    check_program_impl(t, m, mutant, false)
 }
 
 /// CHỈ TEST (feature `mutant-probe`): tập CẠNH ràng buộc outlives `(a, b)` ("a : b") mà `Gen` sinh cho mọi thân, theo đột biến đã chọn. Dùng để kiểm TIỀN ĐỀ
@@ -185,6 +225,7 @@ fn check_program_impl(
     t: &TypesOutput,
     m: &MirOutput,
     #[cfg(feature = "mutant-probe")] mutant: Mutant,
+    polo_on: bool,
 ) -> Report {
     let mut bag = Diagnostics::new(LIMIT);
     if !t.report.diagnostics.is_empty() || !m.report.diagnostics.is_empty() {
@@ -194,9 +235,9 @@ fn check_program_impl(
         let mut all = Vec::new();
         for b in &m.bodies {
             #[cfg(feature = "mutant-probe")]
-            all.extend(check_body_impl(t, b, mutant));
+            all.extend(check_body_impl(t, b, mutant, polo_on));
             #[cfg(not(feature = "mutant-probe"))]
-            all.extend(check_body_impl(t, b));
+            all.extend(check_body_impl(t, b, polo_on));
         }
         all
     });

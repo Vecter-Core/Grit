@@ -46,9 +46,9 @@ Các hướng còn lại ghi nhận, chưa mở.
 - Câu hỏi: tổng hợp hàm xếp hạng tuyến tính (kể cả không phải `n - i` đơn giản) cho vòng lặp của M8, chứng chỉ do kernel kiểm?
 - Giả thuyết: phần lớn 555 chương trình bị từ chối có hàm xếp hạng tuyến tính trên biến vòng lặp; Farkas tìm được.
 - Kiểm chứng: chạy trên đúng bộ `term_oracle`, đếm số được nhận thêm; oracle: chương trình không kết thúc không bao giờ được nhận.
-- Thành công: nhận thêm ≥ 50% trong 555, 0 chương trình không kết thúc bị nhận. **Trạng thái: chưa bắt đầu.**
+- Thành công: nhận thêm ≥ 50% trong 555, 0 chương trình không kết thúc bị nhận. **Trạng thái: mẫu thử xong** — xem `R8_RANKING.md`: trên 3000 chương trình (kiểu u8/i8), trong 656 chương trình không đệ quy mà M8 bác và chạy thử đều dừng, R8 chứng nhận 509 (77,6 %); 0 chương trình R8 nhận mà chạy thử lặp mãi.
 
 ### R2
 - Câu hỏi: một borrowck thứ hai viết theo quan hệ Datalog có đồng ý với borrowck hiện tại trên toàn bộ test và chương trình sinh ngẫu nhiên?
 - Kiểm chứng: thử vi sai; mọi bất đồng được phân loại (lỗi borrowck cũ / lỗi borrowck mới / khác biệt chủ ý).
-- **Trạng thái: chưa bắt đầu.**
+- **Trạng thái: mẫu thử xong** — xem `R2_POLONIUS.md`: 12 942 chương trình, Polonius không bao giờ báo thêm lỗi; nhận thêm 469/6000 chương trình nhắm mục tiêu, oracle sạch cả 469.

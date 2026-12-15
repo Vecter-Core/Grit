@@ -1,5 +1,5 @@
 //! Khoản vay hiệu lực, kiểm truy cập (E0402/E0403/E0404/E0405/E0406), dùng sau move và move bất hợp lệ (E0401/E0407).
-use crate::solve::{Points, Values};
+use crate::solve::Points;
 use gt_dataflow::{Analysis, BitSet, Direction, MaybeUninit, MovePaths, solve};
 use gt_diag::{Code, Diagnostic};
 use gt_mir::types::place_ty;
@@ -15,20 +15,14 @@ use std::collections::BTreeSet;
 pub(crate) struct LoanScope<'a> {
     pub body: &'a Body,
     pub pts: &'a Points,
-    pub values: &'a Values,
+    /// `live(khoản vay, điểm)`: NLL = điểm thuộc giá trị region của khoản vay; R2 = quan hệ theo vị trí (Polonius).
+    pub live: &'a dyn Fn(usize, usize) -> bool,
 }
 
 impl LoanScope<'_> {
     fn filter(&self, s: &mut BitSet, loc: Location) {
         let p = self.pts.idx(loc);
-        let dead: Vec<usize> = s
-            .iter()
-            .filter(|b| {
-                !self
-                    .values
-                    .contains_point(self.body.borrows[*b].region.0 as usize, p)
-            })
-            .collect();
+        let dead: Vec<usize> = s.iter().filter(|b| !(self.live)(*b, p)).collect();
         for b in dead {
             s.remove(b);
         }
@@ -681,9 +675,9 @@ impl<'a> Checker<'a> {
 
     // ---------------- vòng chính ----------------
 
-    pub fn run(&mut self, pts: &Points, values: &Values) -> Result<(), String> {
+    pub fn run(&mut self, pts: &Points, live: &dyn Fn(usize, usize) -> bool) -> Result<(), String> {
         let body = self.body;
-        let loans = LoanScope { body, pts, values };
+        let loans = LoanScope { body, pts, live };
         let lres = solve(&loans, body)?;
         let mp = MovePaths::build(body);
         let un = MaybeUninit { paths: &mp };
@@ -699,10 +693,7 @@ impl<'a> Checker<'a> {
                 };
                 // lọc theo điểm hiện tại trước khi kiểm
                 let p = pts.idx(loc);
-                let dead: Vec<usize> = ls
-                    .iter()
-                    .filter(|x| !values.contains_point(body.borrows[*x].region.0 as usize, p))
-                    .collect();
+                let dead: Vec<usize> = ls.iter().filter(|x| !live(*x, p)).collect();
                 for x in dead {
                     ls.remove(x);
                 }
@@ -719,10 +710,7 @@ impl<'a> Checker<'a> {
                 statement: bb.statements.len(),
             };
             let p = pts.idx(loc);
-            let dead: Vec<usize> = ls
-                .iter()
-                .filter(|x| !values.contains_point(body.borrows[*x].region.0 as usize, p))
-                .collect();
+            let dead: Vec<usize> = ls.iter().filter(|x| !live(*x, p)).collect();
             for x in dead {
                 ls.remove(x);
             }
