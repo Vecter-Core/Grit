@@ -271,6 +271,143 @@ fn succs(term: &str) -> Vec<String> {
     out
 }
 
+/// `phi` đã tách: `d = phi ty [ v, %p ], …` (V4-49). Chỉ nhận dạng mà `parse_ty` đọc hết được; dạng khác (cờ fast-math, kiểu lạ, ô lồng nhau
+/// không cân) ⇒ `None` và luật gọi nó TỪ CHỐI biến đổi (fail-closed: không viết lại cái không hiểu).
+struct Phi {
+    d: String,
+    ty: String,
+    entries: Vec<(String, String)>,
+}
+
+fn parse_phi(i: &str) -> Option<Phi> {
+    let d = def(i)?.to_string();
+    let r = rhs(i).strip_prefix("phi ")?;
+    let (_, rest) = parse_ty(r)?;
+    let ty = r[..r.len() - rest.len()].trim().to_string();
+    let mut rest = rest.trim();
+    let mut entries = Vec::new();
+    loop {
+        let inner = rest.strip_prefix('[')?;
+        let mut depth = 1usize;
+        let mut end = None;
+        for (k, c) in inner.char_indices() {
+            match c {
+                '[' => depth += 1,
+                ']' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(k);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let end = end?;
+        let (v, p) = inner[..end].trim().rsplit_once(", ")?;
+        if !p.starts_with('%') || p.contains(' ') {
+            return None;
+        }
+        entries.push((v.trim().to_string(), p.to_string()));
+        rest = inner[end + 1..].trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        rest = rest.strip_prefix(',')?.trim_start();
+    }
+    Some(Phi { d, ty, entries })
+}
+
+fn print_phi(p: &Phi) -> String {
+    let es: Vec<String> = p
+        .entries
+        .iter()
+        .map(|(v, b)| format!("[ {v}, {b} ]"))
+        .collect();
+    format!("{} = phi {} {}", p.d, p.ty, es.join(", "))
+}
+
+fn is_phi(i: &str) -> bool {
+    rhs(i).starts_with("phi ")
+}
+
+/// Mọi `phi` của khối `name` đọc được? (khối không có `phi` ⇒ đúng). `name` không tồn tại ⇒ sai.
+fn phis_parse(f: &Fun, name: &str) -> bool {
+    f.blocks
+        .iter()
+        .find(|b| b.0 == name)
+        .is_some_and(|b| b.1.iter().filter(|i| is_phi(i)).all(|i| parse_phi(i).is_some()))
+}
+
+/// Các ô `phi` của khối `target` nhắc tiền nhiệm `old` được thay bằng MỘT ô (cùng giá trị — LLVM đòi các cạnh trùng cùng giá trị) cho mỗi tiền nhiệm
+/// mới trong `news` (mỗi CẠNH một ô).
+fn retarget_phis(f: &mut Fun, target: &str, old: &str, news: &[String]) {
+    let Some(b) = f.blocks.iter_mut().find(|b| b.0 == target) else {
+        return;
+    };
+    for i in &mut b.1 {
+        if !is_phi(i) {
+            continue;
+        }
+        let Some(mut p) = parse_phi(i) else { continue };
+        let Some(first) = p.entries.iter().position(|(_, b)| b == old) else {
+            continue;
+        };
+        let v = p.entries[first].0.clone();
+        let mut out = Vec::new();
+        for (k, e) in p.entries.drain(..).enumerate() {
+            if k == first {
+                out.extend(news.iter().map(|n| (v.clone(), n.clone())));
+            }
+            if e.1 != old {
+                out.push(e);
+            }
+        }
+        p.entries = out;
+        *i = print_phi(&p);
+    }
+}
+
+/// Sau khi CFG mất cạnh/khối: mỗi `phi` giữ tối đa MỘT ô cho mỗi cạnh `tiền nhiệm → khối` còn lại (ô của khối đã bỏ hoặc cạnh đã gộp bị xoá).
+/// Trả `false` nếu gặp `phi` không đọc được (người gọi hoàn nguyên).
+fn prune_phis(f: &mut Fun) -> bool {
+    let mut edges: HashMap<(String, String), usize> = HashMap::new();
+    for (n, insts) in &f.blocks {
+        if let Some(t) = insts.last() {
+            for s in succs(t) {
+                *edges.entry((n.clone(), s)).or_default() += 1;
+            }
+        }
+    }
+    for (bn, insts) in &mut f.blocks {
+        for i in insts.iter_mut() {
+            if !is_phi(i) {
+                continue;
+            }
+            let Some(mut p) = parse_phi(i) else {
+                return false;
+            };
+            let mut left: HashMap<String, usize> = HashMap::new();
+            p.entries.retain(|(_, pred)| {
+                let l = left.entry(pred.clone()).or_insert_with(|| {
+                    edges
+                        .get(&(pred.clone(), bn.clone()))
+                        .copied()
+                        .unwrap_or(0)
+                });
+                if *l > 0 {
+                    *l -= 1;
+                    true
+                } else {
+                    false
+                }
+            });
+            *i = print_phi(&p);
+        }
+    }
+    true
+}
+
 // ---------------- kiểu LLVM (chỉ phần cần: cỡ/căn lề x86_64 để biết có đệm hay không) ----------------
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -444,8 +581,25 @@ pub fn switch(f: &mut Fun) {
             bi += 1;
             continue;
         }
+        // từ chối nếu một đích không có khối hoặc có `phi` không đọc được (không viết lại cái không hiểu)
+        let targets: Vec<&str> = cases
+            .iter()
+            .map(|c| c.1.as_str())
+            .chain(std::iter::once(dflt.as_str()))
+            .collect();
+        if !targets.iter().all(|t| phis_parse(f, t)) {
+            bi += 1;
+            continue;
+        }
+        let p_name = f.blocks[bi].0.clone();
         f.blocks[bi].1.pop();
         let mut cur = bi;
+        // cạnh MỚI (nguồn, đích) theo thứ tự ca rồi mặc định; `phi` ở đích phải đổi tiền nhiệm `p_name` sang nguồn của từng cạnh
+        let mut edges: Vec<(String, String)> = Vec::new();
+        if cases.is_empty() {
+            f.blocks[cur].1.push(format!("br label {dflt}"));
+            edges.push((p_name.clone(), dflt.clone()));
+        }
         for (k, (v, tgt)) in cases.iter().enumerate() {
             let t = f.fresh();
             let next = f.fresh();
@@ -453,11 +607,26 @@ pub fn switch(f: &mut Fun) {
             f.blocks[cur]
                 .1
                 .push(format!("br i1 {t}, label {tgt}, label {next}"));
+            edges.push((f.blocks[cur].0.clone(), tgt.clone()));
             f.blocks.insert(cur + 1, (next, Vec::new()));
             cur += 1;
             if k + 1 == cases.len() {
                 f.blocks[cur].1.push(format!("br label {dflt}"));
+                edges.push((f.blocks[cur].0.clone(), dflt.clone()));
             }
+        }
+        let mut done: Vec<&str> = Vec::new();
+        for (_, t) in &edges {
+            if done.contains(&t.as_str()) {
+                continue;
+            }
+            done.push(t);
+            let news: Vec<String> = edges
+                .iter()
+                .filter(|e| e.1 == *t)
+                .map(|e| e.0.clone())
+                .collect();
+            retarget_phis(f, t, &p_name, &news);
         }
         bi = cur + 1;
     }
@@ -465,6 +634,15 @@ pub fn switch(f: &mut Fun) {
 
 /// `br i1 true|false, label A, label B` ≡ `br label A|B`; khối không tới được từ khối vào không bao giờ chạy ⇒ bỏ.
 pub fn constbr(f: &mut Fun) {
+    let saved = f.clone();
+    constbr_fold(f);
+    // cạnh/khối bị bỏ kéo theo ô `phi` của nó; không sửa được (phi lạ) ⇒ KHÔNG áp luật
+    if !prune_phis(f) {
+        *f = saved;
+    }
+}
+
+fn constbr_fold(f: &mut Fun) {
     for (_, insts) in &mut f.blocks {
         if let Some(t) = insts.last_mut() {
             for (lit, pick) in [("br i1 true, ", 0), ("br i1 false, ", 1)] {
