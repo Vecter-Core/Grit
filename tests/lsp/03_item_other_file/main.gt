@@ -9,3 +9,4 @@
 // lsp-def 5:7 => util.gt:2:5
 // lsp-def 2:9 => util.gt:2:5
 // lsp-hover 4:3 => `a`: `u32`
+// lsp-def 2:14 => util.gt:2:5
