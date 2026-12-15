@@ -11,8 +11,8 @@ mod progen;
 use gt_mir::interp::{Interp, V};
 use gt_oblig::I256;
 use gt_oblig::analysis::DomainQuery;
-use gt_oblig::driver::build_prog_info;
-use gt_oblig::ir::{Prop, Term};
+use gt_oblig::driver::{analyze_program, build_prog_info};
+use gt_oblig::ir::{Budget, Obligation, Prop, Prover, Term, Verdict};
 use std::collections::BTreeSet;
 
 fn inputs(rng: &mut progen::Rng, ranges: &[(i128, i128)], count: usize) -> Vec<Vec<i128>> {
@@ -47,6 +47,18 @@ fn ity_of(name: &str) -> gt_types::IntTy {
         "i64" => gt_types::IntTy::I64,
         "u64" => gt_types::IntTy::U64,
         _ => gt_types::IntTy::Usize,
+    }
+}
+
+/// Bộ giải "không chứng minh gì": MIR tham chiếu giữ MỌI `Assert` và chèn kiểm lúc chạy cho MỌI hợp đồng (`⊳` ở nơi gọi). Cần vì bộ kiểm
+/// GIẢ THIẾT `⊳` ở cạnh vào hàm — giả thiết đó chỉ đúng khi nơi gọi kiểm `⊳` (như trình biên dịch thật làm), không đúng trên MIR thô.
+struct ZeroProver;
+impl Prover for ZeroProver {
+    fn name(&self) -> &'static str {
+        "zero"
+    }
+    fn prove(&mut self, _: &Obligation, _: &mut Budget) -> Verdict {
+        Verdict::Unknown
     }
 }
 
@@ -129,12 +141,18 @@ fn one(seed: u64, poisoned: bool, cov: &mut Cov) {
         }
     }
     cov.certified += certified.len() as u64;
+    let o_ref = analyze_program(&t, &m, &mut ZeroProver);
+    let m_ref = gt_mir::MirOutput {
+        report: gt_diag::Diagnostics::new(1).finish(),
+        bodies: o_ref.bodies.clone(),
+        keys: m.keys.clone(),
+    };
     let ty = ity_of(p.ty.name);
     let mut irng = progen::Rng(seed ^ 0xABCD_EF01_2345_6789 | 1);
     for input in inputs(&mut irng, &p.entry_ranges, 24) {
         cov.runs += 1;
         let args: Vec<V> = input.iter().map(|v| V::Int(*v, ty)).collect();
-        let mut ir = Interp::new(&m, 200_000);
+        let mut ir = Interp::new(&m_ref, 200_000);
         let _ = ir.call_key("main::entry", args);
         for (k, bb, ok) in &ir.asserts {
             let key = (k.clone(), *bb);

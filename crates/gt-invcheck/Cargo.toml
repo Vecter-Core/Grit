@@ -17,6 +17,7 @@ gt-types = { path = "../gt-types" }
 gt-driver = { path = "../gt-driver", default-features = false }
 gt-resolve = { path = "../gt-resolve" }
 gt-parser = { path = "../gt-parser" }
+gt-diag = { path = "../gt-diag" }
 
 [lints]
 workspace = true

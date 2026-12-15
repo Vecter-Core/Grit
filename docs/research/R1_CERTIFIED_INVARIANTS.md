@@ -80,17 +80,27 @@ lát nạp từ trường (`ks ≔ n.kids`) và `xs.len() > 0 ⇒ xs[0]` trên l
 
 ### 5.2 Oracle độ đúng (`crates/gt-invcheck/tests/oracle.rs`)
 
-Chương trình ngẫu nhiên của bộ sinh nghĩa vụ M7 (`obgen`); MIR giữ mọi check chạy bằng thông dịch trên 24 đầu vào biên/ngẫu nhiên mỗi
-chương trình. Khẳng định: không `Assert` nào THẤT BẠI lúc chạy được bộ kiểm xác nhận. Biến thể đầu độc: mỗi cận ứng viên có thêm một bản bị
-siết 1..5, thêm đẳng thức bịa `x = 0..2` — mô phỏng M7 sai.
+Chương trình ngẫu nhiên của bộ sinh nghĩa vụ M7 (`obgen`), 24 đầu vào biên/ngẫu nhiên mỗi chương trình. Bộ kiểm chạy trên MIR thô (như
+trong đường biên dịch); thông dịch chạy MIR **tham chiếu**: mọi `Assert` còn nguyên và mọi hợp đồng được chèn kiểm lúc chạy (M7 với bộ giải
+"không chứng minh gì"). Khẳng định: không `Assert` nào THẤT BẠI lúc chạy được bộ kiểm xác nhận. Biến thể đầu độc: mỗi cận ứng viên có thêm
+một bản bị siết 1..5, thêm đẳng thức bịa `x = 0..2` — mô phỏng M7 sai.
 
-| Lần chạy | chương trình | lần chạy | check thất bại gặp phải | xác nhận sai |
-|---|---|---|---|---|
-| Ứng viên M7, 300 | 300 | 7.200 | 4.752 | **0** |
-| Đầu độc, 300 | 300 | 7.200 | 4.752 | **0** |
-| Ứng viên M7, 3000 (bản trước worklist/len) | 3.000 | 72.000 | 49.115 | **0** |
-| Đầu độc, 3000 (bản trước worklist/len) | xem log | | | |
-| Bản cuối, 3000 | xem mục 7 | | | |
+| Lần chạy | chương trình | lần chạy | check thất bại gặp phải | check được xác nhận | xác nhận sai |
+|---|---|---|---|---|---|
+| Bản đầu, ứng viên M7 | 300 | 7.200 | 4.752 | 4.807 | **0** |
+| Bản đầu, đầu độc | 300 | 7.200 | 4.752 | 4.813 | **0** |
+| Bản đầu, ứng viên M7 | 3.000 | 72.000 | 49.115 | 48.116 | **0** |
+| Bản cuối, ứng viên M7 | 3.000 | 72.000 | 50.306 | 50.610 | **0** |
+| Bản cuối, đầu độc | 3.000 | 72.000 | 50.306 | 50.707 | **0** |
+
+**Phát hiện quan trọng của oracle (2026-12-16):** lần chạy đầu của bản cuối dùng MIR thô (không chèn kiểm hợp đồng) và báo xác nhận sai ở
+chương trình #402: `entry` gọi `h1(a0)` với `a0 = 0` vi phạm `⊳ p0 > 0`, rồi check `p0 % p0` trong `h1` thất bại — check mà bộ kiểm đã
+xác nhận nhờ giả thiết `⊳`. Đây là đúng giới hạn đã ghi ở §4: giả thiết `⊳` ở cạnh vào chỉ đúng khi MỌI nơi gọi kiểm `⊳`. Với MIR tham
+chiếu có kiểm hợp đồng ở nơi gọi, lỗi biến mất. Hệ quả cho tích hợp: không được tách bộ kiểm khỏi việc kiểm `Pre` ở nơi gọi — hoặc giữ
+kiểm `Pre` lúc chạy, hoặc bộ kiểm phải chứng nhận cả nghĩa vụ `Pre`.
+
+Biến thể đầu độc xác nhận NHIỀU hơn (50.707 so với 50.610) mà vẫn 0 sai: một số mệnh đề "bịa" tình cờ đúng và quy nạp. Nghĩa là tập ứng
+viên của M7 chưa mạnh nhất; thêm ứng viên rẻ (đẳng thức hằng nhỏ) là hướng tăng độ chính xác an toàn vì bộ kiểm tự lọc.
 
 ## 6. Đề xuất tích hợp (CẦN CHỦ DỰ ÁN DUYỆT)
 
@@ -105,4 +115,4 @@ Chi phí thời gian chưa tách riêng khỏi thời gian biên dịch (invbenc
 
 ## 7. Nhật ký
 - 2026-12-15: mẫu thử, đo lần đầu 277/362; oracle 300 + 3000 chương trình 0 xác nhận sai.
-- 2026-12-16: giả thiết `⊳`, Houdini worklist RPO, mô hình `len()` ⇒ 355/362.
+- 2026-12-16: giả thiết `⊳`, Houdini worklist RPO, mô hình `len()` ⇒ 355/362; oracle chạy MIR có kiểm hợp đồng; 3000 chương trình × 2 biến thể, 0 sai.

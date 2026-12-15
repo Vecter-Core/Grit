@@ -197,6 +197,7 @@ name = "gt-invcheck"
 version = "0.0.1"
 dependencies = [
  "gt-ast",
+ "gt-diag",
  "gt-driver",
  "gt-kernel",
  "gt-mir",
