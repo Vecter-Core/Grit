@@ -794,3 +794,26 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 ### Đo D0 chung cho GL1–GL8 (2026-12-15, Linux x86-64; luật áp lên mã, KHÔNG đổi sinh mã)
 - Verifier mới (GL1,2,3,4,5,7,8 cùng áp) trên đầu ra THẬT của `gt-glirgen`/corpus: `gt-glir` 119/119; `gt-glirllvm`: `golden_glir` (509 tệp, manifest KHÔNG đổi), `backend` 12, `glir_apps`, `glirgen_statics`, `glir_option_repeat`, `spawn_gen`, `spawn_exe`, `static_gen`, `statics_exe`, `glir_io`, `irnorm`, `gen_exe`, `obs_eq`, `ops_exe`, `corpus_exe` (349 s), `corpus_exe_opt` (569 s): **0 lệch, 0 test hiện có đỏ trên đầu ra bộ sinh**. Ngoại lệ test viết tay bị luật làm đỏ (đã nêu): `spawn.rs` (GL1) và `backend.rs` (GL4, chỉ đổi thông điệp); GL6 DỪNG vì hai mẫu corpus viết tay (xem FB-V4-42(c)). Lô nặng (corpus_exe + corpus_exe_opt + 7 bộ) chạy một lượt 16 phút 42 giây (> trần 15 phút của §28.6, vì hai bộ không chia được; ghi nhận).
 - **CHƯA KIỂM:** Windows/COFF; cổng đầy đủ trong clone sạch (Giang chạy); người đọc chéo KHÁC HỌ cho verifier sau L17-D (§16.4(2)).
+
+## FB-V4-15 — ĐÃ SỬA (TCB phòng thủ, KHÔNG tới được từ nguồn Grit; Gemini V4-15, Opus §28.1/§28.4 G16): Guard PANIC (ICE) trên toán hạng `metadata`/`token`
+- **Lỗi (ĐÃ ĐO L17-0 và lại ở D3, 2026-12-15):** hàm chỉ-khai-báo ngoài allowlist có use mang toán hạng `metadata`/`token` ⇒ `runtime_address_violations` gọi `get_operand` ⇒ inkwell 0.10 panic (`enums.rs:276 "The given type is not a basic type."`, `enums.rs:112`). Hệ quả: ICE thay vì E1101 có mã (fail-closed: không binary). Nhãn: TCB phòng thủ, không tới được từ nguồn (đọc mã + đo D0: 0 dòng `metadata`/`token` trong 559 tệp IR thật); nguồn Gemini V4; kiểm Opus ADR §28.
+- **Sửa (G16):** `crates/gt-guard/src/lib.rs` `g16_violations` là bước ĐẦU của `check_common`: tiêu đề `define`/`declare` + văn bản mọi lệnh, sau `strip_names`, có từ khoá `metadata`/`token` ⇒ "G16 …" và trả NGAY (`check_module`/`check_post` cũng không chạy luật còn lại). Chỉ `print_to_string`, không `get_operand`; không `unsafe`/FFI mới.
+- **ĐỎ trước:** `bd57a5f` (`g16_metadata_and_token_operands_are_rejected_without_panic_v4_15`: PANIC `enums.rs:276`, KHÔNG `catch_unwind`), `837e47f` (ca tiêu đề-chỉ). Sửa `944d42f`. Ca dương `g16_accepts_attached_metadata_and_lookalike_names_v4_15`.
+- **Oracle/bộ sinh:** không có bộ sinh IR ngẫu nhiên cho Guard; ca dương toàn kho = mọi bộ chạy Guard trên đầu ra thật (xem HISTORY L17-D3).
+- **Đột biến:** `docs/MUT_V4_L17D.jsonl` (mục "D3").
+
+## FB-V4-12 — ĐÃ SỬA (TCB phòng thủ, KHÔNG tới được từ nguồn Grit; Gemini V4-12, Opus §28.1/§28.4 G14): `section` trên hàm/global không bị Guard xét
+- **Lỗi:** Guard (G3) chỉ xét TÊN `llvm.*`; không đọc `section`. PoC gốc (`[1 x ptr]` trong `.init_array`) đã bị G12 chặn; còn hở: hàm `define … section ".init"` và global số nguyên/`zeroinitializer` đặt trong `.init_array`/`.fini_array`/`.CRT$XC*` ⇒ chạy mã/nhảy ngoài `gt_entry`. Nhãn: TCB phòng thủ, không tới được từ nguồn (đọc mã + đo D0: 0 `section` trong 559 tệp IR; codegen không phát `section`); nguồn Gemini V4; kiểm Opus ADR §28.
+- **Sửa (G14):** `section_violations` (sau G12 trong `check_common`): API an toàn inkwell 0.10 (`GlobalValue::get_section`, `FunctionValue::get_section`; `Some("")` = không section) + LƯỚI VĂN BẢN dòng mức đỉnh `define`/`declare`/`@…` có từ khoá `section` sau `strip_names`. Không `unsafe`/FFI mới.
+- **ĐỎ trước:** `cb9ed5a` `test(V4-12)` (`g14_rejects_section_on_functions_and_globals_v4_12`, 5 phản ví dụ gồm khai báo; ca dương tên chứa chữ `section`). Sửa `90ade1d`. **Test hiện có đổi vì chính luật:** `inttoptr_is_rejected_before_optimisation_only_v3_22` đặt chuỗi đối chứng `strip_names` ở `section "inttoptr fast"` ⇒ chuyển sang `c"inttoptr fast"` của `@str.q` (ý đồ giữ nguyên). Nêu rõ để Opus xem.
+- **Đột biến:** `docs/MUT_V4_L17D.jsonl` (mục "D3").
+
+## FB-V4-13 — ĐÃ SỬA (a); (b) KHOÁ (TCB phòng thủ, KHÔNG tới được từ nguồn Grit; Gemini V4-13, Opus §28.1/§28.4 G8′): lệnh GEP miễn lưới chữ cờ poison
+- **Lỗi (a):** `check_common` miễn lưới chữ (`!is_gep && text_poison_flag`) cho lệnh GEP; `api_poison_flag` không thấy cờ của BIỂU THỨC HẰNG trong toán hạng ⇒ `getelementptr i8, ptr %p, i64 sub nuw (…)` lọt ⇒ LLVM được giả định không tràn. Miễn trừ thừa: `text_poison_flag` đã tự bỏ cụm `getelementptr inbounds nuw`/`getelementptr nuw`. Nhãn: TCB phòng thủ, không tới được từ nguồn (đọc mã + đo D0: cụm cờ GEP của lệnh chỉ `inbounds nuw` 25 746 và `inbounds` 1 386 trong 559 tệp IR).
+- **Sửa (G8′):** bỏ `!is_gep &&`; lệnh GEP cũng qua `text_poison_flag`; không mở rộng cụm cờ GEP hợp lệ.
+- **(b) bộ khởi tạo global:** ĐÃ ĐÓNG bởi G12 (`a71b1d4`); chỉ thêm test khoá `v4_13b_global_initializer_constant_expressions_stay_rejected_by_g12` (6 dạng, XANH ngay — G12 từ chối mọi biểu thức hằng; điều kiện DỪNG §28.6(4) KHÔNG xảy ra).
+- **ĐỎ trước:** `a62213b` `test(V4-13)` (`g8_prime_rejects_poison_flags_inside_gep_operands_v4_13a`; ca dương `g8_prime_accepts_the_gep_forms_codegen_emits_v4_13a`). Sửa `479f5cb`.
+- **Đột biến:** `docs/MUT_V4_L17D.jsonl` (mục "D3"), gồm đột biến tay khôi phục `!is_gep &&`.
+
+## V4-14 (G15) — KHÔNG SỬA, DỪNG theo §28.4/§28.6(1): D0 thấy `noreturn` ở ĐIỂM GỌI `gritrt_abort` (5 518 lần, do codegen đặt)
+- Không phải lỗi mới và không có FB: ngoại lệ ngoài danh sách đã đoán. Chờ Opus (xem hàng V4-14 trong `docs/V4_TRIAGE.md`). KHÔNG viết mã G15, không nới.
