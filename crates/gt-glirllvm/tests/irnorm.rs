@@ -422,7 +422,8 @@ const GLOBALS: &str = "@gc = global i64 0\n@gb = global i1 false\n";
 /// Mỗi mức cộng dồn của bộ chuẩn hoá phải là IR hợp lệ (đầu vào cũng phải hợp lệ — bảo chứng cho chính ca thử).
 fn assert_every_level_verifies(ir: &str) {
     use support::normalized_functions;
-    llvm_verify(&format!("{GLOBALS}{ir}")).unwrap_or_else(|e| panic!("đầu vào của ca thử không hợp lệ: {e}\n{ir}"));
+    llvm_verify(&format!("{GLOBALS}{ir}"))
+        .unwrap_or_else(|e| panic!("đầu vào của ca thử không hợp lệ: {e}\n{ir}"));
     let t0 = normalized_functions(ir)["f"].clone();
     for (k, level) in support::irnorm::normalize_all(&t0).iter().enumerate() {
         let rule = if k == 0 { "bậc 0" } else { RULES[k - 1].0 };
@@ -431,7 +432,10 @@ fn assert_every_level_verifies(ir: &str) {
         }
         // luật PHẢI bắn (từ chối cũng cho IR hợp lệ nhưng không phải điều ta đo): không còn `switch` / nhánh hằng
         if rule == "switch" {
-            assert!(!level.contains("switch "), "luật `switch` không bắn:\n{level}");
+            assert!(
+                !level.contains("switch "),
+                "luật `switch` không bắn:\n{level}"
+            );
         }
         if rule == "constbr" {
             assert!(

@@ -4159,10 +4159,8 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
     let order: Vec<gt_ast::NodeId> = loop {
         let names: std::collections::BTreeSet<String> = ok.keys().cloned().collect();
         // static sống = được nhắc bởi hàm tới được từ `main` (bắc cầu qua lời gọi, bước đệm spawn và hàm khởi tạo của static sống)
-        let live: Option<std::collections::BTreeSet<gt_ast::NodeId>> = main_name
-            .as_ref()
-            .filter(|m| names.contains(*m))
-            .map(|m| {
+        let live: Option<std::collections::BTreeSet<gt_ast::NodeId>> =
+            main_name.as_ref().filter(|m| names.contains(*m)).map(|m| {
                 let mut live = std::collections::BTreeSet::new();
                 let mut seen_fn: std::collections::BTreeSet<String> =
                     std::collections::BTreeSet::new();

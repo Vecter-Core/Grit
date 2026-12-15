@@ -333,10 +333,11 @@ fn is_phi(i: &str) -> bool {
 
 /// Mọi `phi` của khối `name` đọc được? (khối không có `phi` ⇒ đúng). `name` không tồn tại ⇒ sai.
 fn phis_parse(f: &Fun, name: &str) -> bool {
-    f.blocks
-        .iter()
-        .find(|b| b.0 == name)
-        .is_some_and(|b| b.1.iter().filter(|i| is_phi(i)).all(|i| parse_phi(i).is_some()))
+    f.blocks.iter().find(|b| b.0 == name).is_some_and(|b| {
+        b.1.iter()
+            .filter(|i| is_phi(i))
+            .all(|i| parse_phi(i).is_some())
+    })
 }
 
 /// Các ô `phi` của khối `target` nhắc tiền nhiệm `old` được thay bằng MỘT ô (cùng giá trị — LLVM đòi các cạnh trùng cùng giá trị) cho mỗi tiền nhiệm
@@ -390,10 +391,7 @@ fn prune_phis(f: &mut Fun) -> bool {
             let mut left: HashMap<String, usize> = HashMap::new();
             p.entries.retain(|(_, pred)| {
                 let l = left.entry(pred.clone()).or_insert_with(|| {
-                    edges
-                        .get(&(pred.clone(), bn.clone()))
-                        .copied()
-                        .unwrap_or(0)
+                    edges.get(&(pred.clone(), bn.clone())).copied().unwrap_or(0)
                 });
                 if *l > 0 {
                     *l -= 1;
