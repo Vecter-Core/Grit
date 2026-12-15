@@ -716,6 +716,9 @@ pub fn pre_facts(m: &Module<'_>) -> PreFacts {
 #[must_use]
 pub fn check_post(m: &Module<'_>, input: &GuardInput<'_>, pre: &PreFacts) -> Vec<String> {
     let mut v = check_common(m, input);
+    if has_g16(&v) {
+        return v;
+    }
     v.extend(fn_attr_violations(m, false));
     let post = abort_profile(m);
     for ((f, k), n) in &pre.aborts {
@@ -749,14 +752,64 @@ pub fn check_post(m: &Module<'_>, input: &GuardInput<'_>, pre: &PreFacts) -> Vec
 #[must_use]
 pub fn check_module(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
     let mut v = check_common(m, input);
+    if has_g16(&v) {
+        return v;
+    }
     v.extend(fn_attr_violations(m, true));
     v.extend(inttoptr_violations(m));
     v
 }
 
+/// L17-D3 G16 (V4-15, ADR §28.4): Guard KHÔNG BAO GIỜ panic trên IR LLVM 20 hợp lệ. inkwell 0.10 PANIC khi `get_operand`/`get_user` gặp toán hạng kiểu
+/// `metadata` hoặc `token` (`enums.rs:276`, `enums.rs:112`; đo L17-0). Bước QUÉT ĐẦU TIÊN của [`check_common`], TRƯỚC mọi luật chạm toán hạng: (a) dòng tiêu đề
+/// `define`/`declare` của mọi hàm, (b) văn bản mọi lệnh — sau [`strip_names`] (bỏ tên/chuỗi/`!…`) — có từ khoá `metadata` hoặc `token` ⇒ vi phạm. Chỉ đọc
+/// qua `print_to_string` (an toàn); không gọi `get_operand`. Codegen không phát `metadata`/`token` (đo D0), nên mọi vi phạm là IR lạ ⇒ từ chối (fail-closed).
+fn g16_violations(m: &Module<'_>) -> Vec<String> {
+    let bad = |text: &str| -> Option<String> {
+        keywords(text)
+            .into_iter()
+            .find(|w| w == "metadata" || w == "token")
+    };
+    let mut v = Vec::new();
+    for f in m.get_functions() {
+        let fname = f.get_name().to_string_lossy().into_owned();
+        for line in f.print_to_string().to_string().lines() {
+            if (line.starts_with("define") || line.starts_with("declare"))
+                && let Some(w) = bad(line)
+            {
+                v.push(format!(
+                    "G16 toán hạng metadata/token: tiêu đề hàm `{fname}` có kiểu `{w}` (inkwell panic trên toán hạng này; Guard từ chối thay vì ICE)"
+                ));
+            }
+        }
+        for bb in f.get_basic_blocks() {
+            let mut cur = bb.get_first_instruction();
+            while let Some(inst) = cur {
+                let text = inst.print_to_string().to_string();
+                if let Some(w) = bad(&text) {
+                    v.push(format!(
+                        "G16 toán hạng metadata/token: {fname}: lệnh có `{w}`: {}",
+                        text.trim()
+                    ));
+                }
+                cur = inst.get_next_instruction();
+            }
+        }
+    }
+    v
+}
+
+/// Có vi phạm G16 ⇒ các luật còn lại KHÔNG được chạy (chúng gọi `get_operand`/`get_user` có thể panic).
+fn has_g16(v: &[String]) -> bool {
+    v.iter().any(|s| s.starts_with("G16 "))
+}
+
 /// Luật chung của Guard trước và sau tối ưu.
 fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
-    let mut v: Vec<String> = Vec::new();
+    let mut v: Vec<String> = g16_violations(m);
+    if !v.is_empty() {
+        return v;
+    }
 
     // 1. verifier
     if let Err(e) = m.verify() {
