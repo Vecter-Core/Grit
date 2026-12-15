@@ -1905,3 +1905,66 @@ define void @f() {\nbb0:\n  store i64 1, ptr @static.section\n  ret void\n}\n";
     assert_eq!(text_check(ir), Vec::<String>::new());
     assert_eq!(text_post(ir), Vec::<String>::new());
 }
+
+/// G8′ (V4-13a): lệnh GEP cũng qua lưới chữ — cờ `nuw`/`nsw` của BIỂU THỨC HẰNG trong chỉ số GEP (API `api_poison_flag` không thấy) ⇒ từ chối, cả trước VÀ
+/// sau tối ưu. Cụm cờ GEP hợp lệ (`inbounds nuw`, `nuw`) KHÔNG mở rộng: `nusw nuw` bị bắt (fail-closed).
+#[test]
+fn g8_prime_rejects_poison_flags_inside_gep_operands_v4_13a() {
+    let wrap = |gep: &str| {
+        format!(
+            "@static.a = global i64 0\ndefine void @f(ptr %p) {{\nbb0:\n  %q = {gep}\n  ret void\n}}\n"
+        )
+    };
+    for gep in [
+        "getelementptr i8, ptr %p, i64 sub nuw (i64 ptrtoint (ptr @static.a to i64), i64 8)",
+        "getelementptr i8, ptr %p, i64 sub nsw (i64 ptrtoint (ptr @static.a to i64), i64 8)",
+        "getelementptr inbounds nuw i8, ptr %p, i64 sub nuw (i64 ptrtoint (ptr @static.a to i64), i64 8)",
+        "getelementptr nusw nuw i8, ptr %p, i64 1",
+    ] {
+        let ir = wrap(gep);
+        let (pre, post) = (text_check(&ir), text_post(&ir));
+        assert!(
+            has(&pre, "cờ sinh poison/UB"),
+            "trước tối ưu, {gep}: {pre:?}"
+        );
+        assert!(
+            has(&post, "cờ sinh poison/UB"),
+            "sau tối ưu, {gep}: {post:?}"
+        );
+    }
+}
+
+/// G8′ dương: GEP hợp lệ mà codegen thật phát (`inbounds`, `inbounds nuw`, chỉ số struct) giữ nguyên được chấp nhận.
+#[test]
+fn g8_prime_accepts_the_gep_forms_codegen_emits_v4_13a() {
+    for gep in [
+        "getelementptr inbounds nuw i8, ptr %p, i64 8",
+        "getelementptr inbounds i8, ptr %p, i64 8",
+        "getelementptr inbounds { i64, i64 }, ptr %p, i64 0, i32 1",
+        "getelementptr inbounds [4 x i64], ptr %p, i64 0, i64 3",
+        "getelementptr i8, ptr %p, i64 8",
+    ] {
+        let ir = format!("define void @f(ptr %p) {{\nbb0:\n  %q = {gep}\n  ret void\n}}\n");
+        assert_eq!(text_check(&ir), Vec::<String>::new(), "trước: {gep}");
+        assert_eq!(text_post(&ir), Vec::<String>::new(), "sau: {gep}");
+    }
+}
+
+/// V4-13b KHOÁ (không đổi mã; G12 `a71b1d4` đã đóng): bộ khởi tạo global chứa BIỂU THỨC HẰNG có cờ (`sub nuw/nsw (…)`) bị G12 từ chối, ở `static.*`, `str.*`
+/// và `glir.g.*`, cả trước VÀ sau tối ưu. Nếu Guard CHẤP NHẬN ⇒ FN thật của G12 ⇒ DỪNG (ADR §28.6(4)).
+#[test]
+fn v4_13b_global_initializer_constant_expressions_stay_rejected_by_g12() {
+    for g in [
+        "@static.k = global i64 sub nsw (i64 ptrtoint (ptr @static.a to i64), i64 1)",
+        "@static.k = global i64 sub nuw (i64 ptrtoint (ptr @static.a to i64), i64 1)",
+        "@static.k = global [1 x i64] [i64 sub nuw (i64 ptrtoint (ptr @static.a to i64), i64 1)]",
+        "@str.q = constant i64 sub nsw (i64 ptrtoint (ptr @static.a to i64), i64 1)",
+        "@glir.g.s.q = private constant i64 sub nuw (i64 ptrtoint (ptr @static.a to i64), i64 1)",
+        "@static.k = global ptr getelementptr nuw (i8, ptr @static.a, i64 8)",
+    ] {
+        let ir = format!("@static.a = global i64 0\n{g}\n{F_DEF}");
+        let (pre, post) = (text_check(&ir), text_post(&ir));
+        assert!(has(&pre, "G12"), "trước tối ưu, {g}: {pre:?}");
+        assert!(has(&post, "G12"), "sau tối ưu, {g}: {post:?}");
+    }
+}
