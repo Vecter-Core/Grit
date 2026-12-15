@@ -624,6 +624,44 @@ fn global_init_violations(m: &Module<'_>) -> Vec<String> {
     v
 }
 
+/// L17-D3 G14 (V4-12, ADR §28.4): KHÔNG hàm (có thân hoặc chỉ khai báo) và KHÔNG global nào mang `section` — chặn mã/con trỏ chạy ngoài `gt_entry` qua
+/// `.init`/`.init_array`/`.fini_array`/`.CRT$XC*` (G12 chỉ chặn bộ khởi tạo có con trỏ, không chặn hàm có `section` hay số nguyên/`zeroinitializer` đặt trong
+/// các section đó). Hai lớp: (1) API an toàn của inkwell 0.10 (`GlobalValue::get_section`, `FunctionValue::get_section`; `Some("")` = không section);
+/// (2) LƯỚI VĂN BẢN: dòng mức đỉnh `define`/`declare`/`@…` của dạng in module, sau [`strip_names`], có từ khoá `section` (như G2/G4; tên/chuỗi đã bị bỏ).
+fn section_violations(m: &Module<'_>) -> Vec<String> {
+    let mut v = Vec::new();
+    for g in m.get_globals() {
+        if let Some(s) = g.get_section().filter(|s| !s.to_bytes().is_empty()) {
+            v.push(format!(
+                "G14 section: global `{}` mang section `{}` (mã/con trỏ chạy ngoài gt_entry qua .init_array/.fini_array/.CRT$XC*)",
+                g.get_name().to_string_lossy(),
+                s.to_string_lossy()
+            ));
+        }
+    }
+    for f in m.get_functions() {
+        if let Some(s) = f.get_section().filter(|s| !s.to_bytes().is_empty()) {
+            v.push(format!(
+                "G14 section: hàm `{}` mang section `{}` (mã chạy ngoài gt_entry qua .init/.fini)",
+                f.get_name().to_string_lossy(),
+                s.to_string_lossy()
+            ));
+        }
+    }
+    let text = m.print_to_string().to_string();
+    for line in text.lines() {
+        if (line.starts_with("define") || line.starts_with("declare") || line.starts_with('@'))
+            && keywords(line).iter().any(|w| w == "section")
+        {
+            v.push(format!(
+                "G14 section: dòng mức đỉnh có từ khoá `section` (lưới văn bản): {}",
+                line.trim()
+            ));
+        }
+    }
+    v
+}
+
 /// V3-22 G5 (chỉ trước tối ưu): `inttoptr` — lệnh, biểu thức hằng trong toán hạng, bộ khởi tạo biến toàn cục.
 fn inttoptr_violations(m: &Module<'_>) -> Vec<String> {
     let mut v = Vec::new();
@@ -848,6 +886,7 @@ fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
     }
 
     v.extend(global_init_violations(m));
+    v.extend(section_violations(m)); // G14
 
     let noreturn_kind = Attribute::get_named_enum_kind_id("noreturn");
     for f in m.get_functions() {

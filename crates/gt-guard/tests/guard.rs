@@ -1359,8 +1359,9 @@ fn inttoptr_is_rejected_before_optimisation_only_v3_22() {
         assert!(has(&v, "`inttoptr`"), "{ir}: {v:?}");
         assert_eq!(text_post(ir), Vec::<String>::new(), "{ir}");
     }
-    // đối chứng (giết đột biến "không bỏ chuỗi" của `strip_names`): từ khoá chỉ nằm trong CHUỖI (`section "…"`) hay TÊN không phải lệnh
-    let quoted = "@g = global i64 0, section \"inttoptr fast\"\n@\"static.inttoptr\" = global i64 1\ndefine void @f() {\nbb0:\n  ret void\n}\n";
+    // đối chứng (giết đột biến "không bỏ chuỗi" của `strip_names`): từ khoá chỉ nằm trong CHUỖI (`c"…"`) hay TÊN không phải lệnh.
+    // (L17-D3 G14: trước đây chuỗi đặt ở `section "…"`; `section` nay bị cấm ⇒ chuyển sang bộ khởi tạo chuỗi `str.*`.)
+    let quoted = "@str.q = constant [13 x i8] c\"inttoptr fast\"\n@\"static.inttoptr\" = global i64 1\ndefine void @f() {\nbb0:\n  ret void\n}\n";
     assert_eq!(text_check(quoted), Vec::<String>::new());
 }
 
