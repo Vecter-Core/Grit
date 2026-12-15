@@ -430,3 +430,46 @@ entry:
     assert!(matches!(o, Outcome::Ub(_)), "{o:?}");
     assert!(log.stdout.is_empty(), "không được ghi gì khi Ub");
 }
+
+// ---- V4-29 (FB-V4-29): bộ cố định KHÔNG có `root` tuyệt đối ⇒ mô hình không đoán: `Unmodeled`, không panic, không ghi giả ----
+
+#[test]
+fn a_fixture_without_an_absolute_root_is_unmodeled_for_every_path_form_and_writes_nothing() {
+    let src = "glir 1
+declare @gritrt_fs_open(ptr, i64) -> i32
+declare @gritrt_fs_write(ptr, i64, ptr, i64) -> i32
+global @dot = 2e
+global @a = 612e747874
+fn @open_dot() -> i64 {
+entry:
+  %h = call i32 @gritrt_fs_open(@dot, i64 1)
+  %r = cast sext i32 %h to i64
+  ret i64 %r
+}
+fn @open_rel() -> i64 {
+entry:
+  %h = call i32 @gritrt_fs_open(@a, i64 5)
+  %r = cast sext i32 %h to i64
+  ret i64 %r
+}
+fn @write_rel() -> i64 {
+entry:
+  %h = call i32 @gritrt_fs_write(@a, i64 5, @a, i64 5)
+  %r = cast sext i32 %h to i64
+  ret i64 %r
+}
+";
+    for io in [
+        IoFixture::default(),
+        IoFixture {
+            root: b"rel/dir".to_vec(),
+            ..IoFixture::default()
+        },
+    ] {
+        for f in ["open_dot", "open_rel", "write_rel"] {
+            let (o, _, log) = run_module_io(&module(src), f, &[], 1000, &io);
+            assert!(matches!(o, Outcome::Unmodeled(_)), "{f}: {o:?}");
+            assert!(log.written.is_empty(), "{f}: ghi giả {:?}", log.written);
+        }
+    }
+}
