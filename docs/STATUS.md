@@ -24,6 +24,8 @@ Nhãn hiện hành: **`1.0.0-rc7`** (ứng viên, **CHƯA** phải `1.0.0-seed`)
 | Máy này (đo 2026-11-21) | Linux, `cargo 1.98.1` (đúng bản ghim): dựng `gritc` **không-LLVM** được; thiếu LLVM 20 (có 17/18) ⇒ backend `llvm` và test chạy nhị phân thật **CHƯA dựng được ở đây** |
 | Test không-LLVM (ĐO 2026-11-21) | trước dọn: 181 bộ/863 test đạt/0 lỗi (≈ 2.263 s; 5 bộ chiếm 89,7% thời gian); sau dọn: 931 ⇒ 821 test; 781 đạt, 37 lỗi (tất cả ở 7 bộ `rig`, cần LLVM), `comments.rs` 1.337 s ⇒ 695 s. Chi tiết, cách đo và việc còn dở: `docs/HISTORY.md` mục 7. Cổng đầy đủ và test LLVM **CHƯA chạy** |
 
+**L17-CI+G15 (2026-12-15, Sonnet; nhánh `claude/cool-cray-hqha6n`; CHỜ cổng sạch + CI trên mã cuối):** sửa 4 job CI đỏ (deny/serde yanked, nollvm, clippy Windows, danh sách test Windows thật + `platform_tests_unix_only.list`; `deny`/`linux-nollvm`/`determinism` XANH ở run `49493421327`, `windows-core` các bước XANH, `linux-gate` đỏ nhanh ở bước diff danh sách đã sửa sau đó — CHƯA có run xanh trên mã cuối); G12(b) kiểm đích; Guard G15 (V4-14, §28.9 (a)) — G14/G15/G16/G12(b) đều CHỜ DUYỆT. Nhãn GIỮ `1.0.0-rc7`; KHÔNG đổi READINESS/trạng thái TCB. Chi tiết: HISTORY "L17-CI+G15".
+
 **GÓI 12 phần 2 (2026-11-21):** mượn hai pha (ADR-C14), ép `&[T; N]` → `&[T]` (ADR-C15), vòng/đệ quy qua `/` và `%` chứng minh được dừng
 (ADR-C16). Nhãn GIỮ `1.0.0-rc7` (chưa có cổng đầy đủ trên mã mới — không đổi nhãn khi chưa có bằng chứng). Kế hoạch từng M: `docs/ROADMAP.md` mục 0b.
 
