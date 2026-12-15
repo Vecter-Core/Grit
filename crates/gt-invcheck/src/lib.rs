@@ -28,6 +28,29 @@ pub const LEN_BASE: VarId = 1 << 20;
 const LEN_END: VarId = 2 << 20;
 /// Biến phiên bản (SSA) riêng của bộ kiểm: không trùng dải nào của ứng viên.
 const VBASE: VarId = 3 << 29;
+/// NGHIÊN CỨU R8: biến BÓNG của ứng viên, `Var(GHOST_BASE + (h << 12) + l)` = giá trị của local nguyên `l` ở lần GẦN NHẤT thực thi tới
+/// đầu vòng `h` (khối đích của một cạnh lùi). Chỉ có nghĩa trong `check_body_term`; ở chế độ R1 mọi mệnh đề có biến bóng đều bị loại.
+pub const GHOST_BASE: VarId = 1 << 24;
+const GHOST_END: VarId = 2 << 24;
+
+/// Biến bóng của local `l` cho đầu vòng `h` (cả hai phải < 4096).
+#[must_use]
+pub fn ghost_var(h: usize, l: usize) -> Option<VarId> {
+    if h < 4096 && l < 4096 {
+        Some(GHOST_BASE + (VarId::try_from(h).ok()? << 12) + VarId::try_from(l).ok()?)
+    } else {
+        None
+    }
+}
+
+fn ghost_of(v: VarId) -> Option<(usize, usize)> {
+    if (GHOST_BASE..GHOST_END).contains(&v) {
+        let k = v - GHOST_BASE;
+        Some(((k >> 12) as usize, (k & 0xfff) as usize))
+    } else {
+        None
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -182,6 +205,8 @@ struct St {
     noovf: BTreeSet<usize>,
     /// ràng buộc đường đi (đúng trên mọi thực thi theo đường này)
     cons: Vec<Prop>,
+    /// (đầu vòng, local) → phiên bản của biến bóng (R8)
+    ghost: BTreeMap<(usize, usize), VarId>,
 }
 
 fn subst_t(t: &Term, st: &St) -> Option<Term> {
@@ -193,7 +218,7 @@ fn subst_t(t: &Term, st: &St) -> Option<Term> {
             } else if *v < LEN_END {
                 Term::Var(*st.lenv.get(&((*v - LEN_BASE) as usize))?)
             } else {
-                return None;
+                Term::Var(*st.ghost.get(&ghost_of(*v)?)?)
             }
         }
         Term::Add(a, b) => Term::add(subst_t(a, st)?, subst_t(b, st)?),
@@ -242,6 +267,13 @@ struct Ck<'a> {
     cache: BTreeMap<String, bool>,
     cut: Vec<bool>,
     out: Outcome,
+    /// R8: đích của cạnh lùi (theo RPO) — có biến bóng; rỗng ở chế độ R1
+    heads: BTreeSet<usize>,
+    rpo: Vec<usize>,
+    /// R8: ứng viên hàm xếp hạng (trên `Var(l)` hiện tại) cho từng đầu vòng
+    rf: BTreeMap<usize, Vec<Term>>,
+    /// R8: chỉ số ứng viên xếp hạng đã THẤT BẠI ở ít nhất một cạnh lùi
+    rf_fail: BTreeMap<usize, BTreeSet<usize>>,
 }
 
 impl Ck<'_> {
@@ -262,6 +294,15 @@ impl Ck<'_> {
             if self.sh.slice[i] {
                 let v = self.fresh(usize_ty());
                 st.lenv.insert(i, v);
+            }
+        }
+        let heads: Vec<usize> = self.heads.iter().copied().collect();
+        for h in heads {
+            for i in 0..self.body.locals.len() {
+                if let Some(ty) = self.sh.int[i] {
+                    let v = self.fresh(ty);
+                    st.ghost.insert((h, i), v);
+                }
             }
         }
         st
@@ -501,10 +542,16 @@ impl Ck<'_> {
                             Vec::new()
                         }
                     }
-                    // chia/dư không dấu cho hằng k > 0: k·x ≤ a ≤ k·x + k − 1 ; x ≤ k − 1 ∧ x ≤ a
-                    BinOp::Div | BinOp::Rem if !ty.signed => {
+                    // chia/dư cho hằng k > 0 khi số bị chia a ≥ 0 (không dấu: luôn; có dấu: kernel chứng minh a ≥ 0 trên đường — khi đó chia
+                    // cắt về 0 = chia sàn): k·x ≤ a ≤ k·x + k − 1 ; 0 ≤ x ≤ k − 1 ∧ x ≤ a
+                    BinOp::Div | BinOp::Rem => {
                         let Term::Int(k) = tb else { return Vec::new() };
                         if k <= I256::ZERO {
+                            return Vec::new();
+                        }
+                        if ty.signed
+                            && !self.entails(&st.cons, &Prop::Le(Term::Int(I256::ZERO), ta.clone()))
+                        {
                             return Vec::new();
                         }
                         let Some(km1) = k.checked_sub(I256::from_i128(1)) else {
@@ -517,7 +564,11 @@ impl Ck<'_> {
                                 Prop::Le(ta, Term::add(kx, Term::Int(km1))),
                             ]
                         } else {
-                            vec![Prop::Le(xv.clone(), Term::Int(km1)), Prop::Le(xv, ta)]
+                            vec![
+                                Prop::Le(Term::Int(I256::ZERO), xv.clone()),
+                                Prop::Le(xv.clone(), Term::Int(km1)),
+                                Prop::Le(xv, ta),
+                            ]
                         }
                     }
                     _ => Vec::new(),
@@ -646,6 +697,13 @@ type Cands = BTreeMap<usize, Vec<(Prop, bool)>>;
 impl Ck<'_> {
     fn region_start(&mut self, c: usize, cands: &Cands) -> St {
         let mut st = self.fresh_state();
+        if self.heads.contains(&c) {
+            // R8: vào đầu vòng `c` ⇒ chụp biến bóng `g_c := x` (biến bóng của vòng khác giữ nguyên = biến mới, ràng buộc bởi ứng viên)
+            let vs: Vec<(usize, VarId)> = st.ver.iter().map(|(l, v)| (*l, *v)).collect();
+            for (l, v) in vs {
+                st.ghost.insert((c, l), v);
+            }
+        }
         if let Some(v) = cands.get(&c) {
             for (p, alive) in v {
                 if *alive && let Some(q) = subst_p(p, &st) {
@@ -770,6 +828,12 @@ impl Ck<'_> {
             }
             for (succ, s) in edges {
                 if self.cut[succ] {
+                    if mode == Mode::Final
+                        && self.heads.contains(&succ)
+                        && self.rpo[succ] <= self.rpo[bb]
+                    {
+                        self.check_rf(succ, &s);
+                    }
                     if mode == Mode::Houdini {
                         for i in self.check_cut(succ, &s, cands) {
                             fails.push((succ, i));
@@ -781,6 +845,28 @@ impl Ck<'_> {
             }
         }
         fails
+    }
+
+    /// R8: trên cạnh LÙI vào đầu vòng `h` với trạng thái `s`, ứng viên `f` sống sót khi kernel chứng minh `f(x) ≤ f(g_h) − 1` và
+    /// `f(g_h) ≥ 0`, với `g_h` = giá trị ở lần trước tới `h`.
+    fn check_rf(&mut self, h: usize, s: &St) {
+        let fs = self.rf.get(&h).cloned().unwrap_or_default();
+        for (i, f) in fs.iter().enumerate() {
+            if self.rf_fail.get(&h).is_some_and(|x| x.contains(&i)) {
+                continue;
+            }
+            let ok = match (subst_t(f, s), ghostify(f, h).and_then(|g| subst_t(&g, s))) {
+                (Some(cur), Some(old)) => {
+                    let dec = Prop::Le(cur, Term::sub(old.clone(), Term::Int(I256::from_i128(1))));
+                    let bnd = Prop::Le(Term::Int(I256::ZERO), old);
+                    self.entails(&s.cons, &dec) && self.entails(&s.cons, &bnd)
+                }
+                _ => false,
+            };
+            if !ok {
+                self.rf_fail.entry(h).or_default().insert(i);
+            }
+        }
     }
 
     fn switch_edges(
@@ -853,6 +939,111 @@ impl Ck<'_> {
 /// Kết quả độc lập với độ đúng của ứng viên: mọi `Assert` "đã chứng minh" đều có chứng chỉ được kernel chấp nhận từ bất biến QUY NẠP.
 #[must_use]
 pub fn check_body(body: &Body, cands_in: &[Vec<Prop>], opts: &Options) -> Outcome {
+    run(body, cands_in, None, opts).0
+}
+
+/// Kết quả R8 cho một đầu vòng (đích của cạnh lùi theo RPO từ `bb0`).
+#[derive(Clone, Debug)]
+pub struct HeadResult {
+    pub head: u32,
+    /// ứng viên xếp hạng ĐẦU TIÊN qua được mọi cạnh lùi vào `head` (vắng = chưa chứng minh vòng dừng)
+    pub rank: Option<Term>,
+    pub tried: usize,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct TermOutcome {
+    pub heads: Vec<HeadResult>,
+}
+
+impl TermOutcome {
+    /// MỌI vòng của thân có hàm xếp hạng được kernel chứng nhận ⇒ mọi thực thi của thân (không tính lời gọi) là hữu hạn.
+    #[must_use]
+    pub fn all_proven(&self) -> bool {
+        self.heads.iter().all(|h| h.rank.is_some())
+    }
+}
+
+/// NGHIÊN CỨU R8 (docs/research/R8_RANKING.md): như `check_body`, thêm biến bóng ở mọi đầu vòng và kiểm ứng viên hàm xếp hạng `rf[h]`.
+///
+/// Lập luận dừng (với MỌI thứ tự khối, ở đây RPO): giả sử thực thi vô hạn; gọi `H` là tập khối thăm vô hạn lần và `h*` khối có chỉ số RPO
+/// nhỏ nhất trong `H`. Sau một lúc thực thi ở trong `H`, nên MỌI lần tới `h*` đi qua cạnh `u → h*` với `rpo[u] ≥ rpo[h*]` (cạnh lùi) ⇒
+/// mỗi lần, `f(x)` giảm ít nhất 1 so với lần tới `h*` trước (biến bóng) và luôn ≥ 0: dãy số nguyên giảm ngặt bị chặn dưới — mâu thuẫn.
+/// Bất biến có biến bóng là bất biến của chương trình đã gắn `g_h := x` ở đầu `h` (Houdini như R1). Lời gọi hàm coi như dừng (đệ quy do
+/// M8 xử lý riêng).
+#[must_use]
+pub fn check_body_term(
+    body: &Body,
+    cands_in: &[Vec<Prop>],
+    rf: &BTreeMap<usize, Vec<Term>>,
+    opts: &Options,
+) -> (Outcome, TermOutcome) {
+    run(body, cands_in, Some(rf), opts)
+}
+
+/// Thay `Var(l)` (local) bằng biến bóng của đầu vòng `h`; biến khác ⇒ `None`.
+fn ghostify(t: &Term, h: usize) -> Option<Term> {
+    Some(match t {
+        Term::Int(v) => Term::Int(*v),
+        Term::Var(v) if *v < LEN_BASE => Term::Var(ghost_var(h, *v as usize)?),
+        Term::Add(a, b) => Term::add(ghostify(a, h)?, ghostify(b, h)?),
+        Term::Sub(a, b) => Term::sub(ghostify(a, h)?, ghostify(b, h)?),
+        Term::Mul(a, b) => Term::mul(ghostify(a, h)?, ghostify(b, h)?),
+        Term::Neg(a) => Term::Neg(Box::new(ghostify(a, h)?)),
+        _ => return None,
+    })
+}
+
+/// Các cạnh lùi `(u, h)` theo RPO từ `bb0` (chỉ khối tới được): `rpo[h] ≤ rpo[u]`.
+#[must_use]
+pub fn retreating_edges(body: &Body) -> Vec<(usize, usize)> {
+    let reach = reachable(body);
+    let rpo = rpo_index(body, &reach);
+    let n = body.blocks.len();
+    let mut out = Vec::new();
+    for (b, bd) in body.blocks.iter().enumerate() {
+        if !reach[b] {
+            continue;
+        }
+        if let Some(t) = &bd.terminator {
+            for s in t.kind.successors() {
+                let s = s.index();
+                if s < n && rpo[s] <= rpo[b] {
+                    out.push((b, s));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn reachable(body: &Body) -> Vec<bool> {
+    let n = body.blocks.len();
+    let mut reach = vec![false; n];
+    let mut stack = vec![0usize];
+    if n > 0 {
+        reach[0] = true;
+    }
+    while let Some(b) = stack.pop() {
+        if let Some(t) = &body.blocks[b].terminator {
+            for s in t.kind.successors() {
+                let s = s.index();
+                if s < n && !reach[s] {
+                    reach[s] = true;
+                    stack.push(s);
+                }
+            }
+        }
+    }
+    reach
+}
+
+fn run(
+    body: &Body,
+    cands_in: &[Vec<Prop>],
+    rf: Option<&BTreeMap<usize, Vec<Term>>>,
+    opts: &Options,
+) -> (Outcome, TermOutcome) {
     let n = body.blocks.len();
     // khối tới được theo cú pháp CFG và số CẠNH tới từ khối tới được
     let mut reach = vec![false; n];
@@ -887,6 +1078,24 @@ pub fn check_body(body: &Body, cands_in: &[Vec<Prop>], opts: &Options) -> Outcom
     let cut: Vec<bool> = (0..n)
         .map(|b| reach[b] && (b == 0 || preds[b] >= 2))
         .collect();
+    let rpo = rpo_index(body, &reach);
+    // R8: đầu vòng = đích của cạnh lùi; luôn là điểm cắt (bb0, hoặc có cạnh tới theo cây DFS + cạnh lùi ⇒ ≥ 2 cạnh tới)
+    let mut heads = BTreeSet::new();
+    if rf.is_some() {
+        for (b, bd) in body.blocks.iter().enumerate() {
+            if !reach[b] {
+                continue;
+            }
+            if let Some(t) = &bd.terminator {
+                for s in t.kind.successors() {
+                    let s = s.index();
+                    if s < n && rpo[s] <= rpo[b] {
+                        heads.insert(s);
+                    }
+                }
+            }
+        }
+    }
     let mut ck = Ck {
         body,
         sh: shape(body),
@@ -896,13 +1105,27 @@ pub fn check_body(body: &Body, cands_in: &[Vec<Prop>], opts: &Options) -> Outcom
         cache: BTreeMap::new(),
         cut: cut.clone(),
         out: Outcome::default(),
+        heads: heads.clone(),
+        rpo: rpo.clone(),
+        rf: rf.cloned().unwrap_or_default(),
+        rf_fail: BTreeMap::new(),
     };
     let mut cands: Cands = BTreeMap::new();
     for (b, &is_cut) in cut.iter().enumerate() {
         if is_cut {
+            // ứng viên ở đầu vòng `b` không được nhắc biến bóng của CHÍNH `b` (bị chụp lại khi vào `b`, nên kiểm và giả thiết lệch nhau)
             let v: Vec<(Prop, bool)> = cands_in
                 .get(b)
-                .map(|v| v.iter().map(|p| (p.clone(), true)).collect())
+                .map(|v| {
+                    v.iter()
+                        .filter(|p| {
+                            !pvars(p)
+                                .iter()
+                                .any(|x| ghost_of(*x).is_some_and(|(h, _)| h == b))
+                        })
+                        .map(|p| (p.clone(), true))
+                        .collect()
+                })
                 .unwrap_or_default();
             ck.out.candidates += v.len();
             cands.insert(b, v);
@@ -913,7 +1136,6 @@ pub fn check_body(body: &Body, cands_in: &[Vec<Prop>], opts: &Options) -> Outcom
     // còn chứa tập đó — Flanagan–Leino 2001), nên áp dụng loại NGAY và dùng worklist theo thứ tự hậu-thứ-tự-ngược (RPO): bỏ ứng viên ở `c` chỉ làm
     // YẾU giả thiết của vùng bắt đầu ở `c` (đích của vùng khác chỉ bớt mục tiêu ⇒ kết quả cũ vẫn đúng), nên chỉ duyệt lại vùng của `c`.
     // Code không vòng lặp: đúng MỘT lượt.
-    let rpo = rpo_index(body, &reach);
     let mut dirty: BTreeSet<(usize, usize)> = cands.keys().map(|&c| (rpo[c], c)).collect();
     // cạnh vào: trạng thái tuỳ ý (chỉ cận kiểu) + giả thiết cạnh vào
     if n > 0 {
@@ -984,7 +1206,24 @@ pub fn check_body(body: &Body, cands_in: &[Vec<Prop>], opts: &Options) -> Outcom
             ck.out.asserts.push((b as u32, kind_name(kind), true));
         }
     }
-    ck.out
+    // R8: bỏ cuộc ở bất kỳ đâu ⇒ có thể còn cạnh lùi chưa kiểm ⇒ không vòng nào được coi là dừng (fail-closed)
+    let gave_up = ck.out.gave_up.is_some();
+    let mut term = TermOutcome::default();
+    for &h in &heads {
+        let tried = ck.rf.get(&h).map_or(0, Vec::len);
+        let fail = ck.rf_fail.get(&h).cloned().unwrap_or_default();
+        let pick = if gave_up || !cut[h] {
+            None
+        } else {
+            (0..tried).find(|i| !fail.contains(i))
+        };
+        term.heads.push(HeadResult {
+            head: h as u32,
+            rank: pick.and_then(|i| ck.rf.get(&h).and_then(|v| v.get(i)).cloned()),
+            tried,
+        });
+    }
+    (ck.out, term)
 }
 
 /// Tuỳ chọn cho `body` lấy từ thông tin chương trình: giả thiết cạnh vào và các hàm `len` của prelude.

@@ -21,8 +21,14 @@ fn ity_of(name: &str) -> gt_types::IntTy {
 }
 
 fn main() {
-    let n: u64 = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(1500);
-    let show: usize = std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let n: u64 = std::env::args()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1500);
+    let show: usize = std::env::args()
+        .nth(2)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
     // `strip`: xoá MỌI biến thể vòng lặp người viết (`⟳ cond ↓ v {` → `⟳ cond {`) để đo riêng độ chính xác của phần TỰ SUY
     let strip = std::env::args().any(|a| a == "strip");
     let mut tally: BTreeMap<String, u64> = BTreeMap::new();
@@ -42,7 +48,9 @@ fn main() {
         let mut rng = progen::Rng(seed ^ 0x1357_9BDF_2468_ACE1 | 1);
         let mut diverged = false;
         for _ in 0..8 {
-            let args: Vec<V> = (0..p.entry_params).map(|_| V::Int(rng.below(26) as i128, ty)).collect();
+            let args: Vec<V> = (0..p.entry_params)
+                .map(|_| V::Int(rng.below(26) as i128, ty))
+                .collect();
             let mut it = Interp::new(&m, 300_000);
             match it.call_key("main::entry", args) {
                 Outcome::OutOfFuel => diverged = true,
@@ -53,11 +61,22 @@ fn main() {
         if accepted || diverged {
             continue;
         }
-        let mut codes: Vec<String> = o.report.diagnostics.iter().map(|d| d.code.as_str().to_string()).collect();
+        let mut codes: Vec<String> = o
+            .report
+            .diagnostics
+            .iter()
+            .map(|d| d.code.as_str().to_string())
+            .collect();
         codes.sort();
         codes.dedup();
         let user_var = p.src.contains('↓');
-        *tally.entry(format!("{} biến thể người viết={}", codes.join("+"), user_var)).or_default() += 1;
+        *tally
+            .entry(format!(
+                "{} biến thể người viết={}",
+                codes.join("+"),
+                user_var
+            ))
+            .or_default() += 1;
         *tally.entry("TỔNG".into()).or_default() += 1;
         if shown < show && !user_var {
             shown += 1;

@@ -34,11 +34,57 @@ dùng cận kiểu, MỌI vòng làm một biến tăng/giảm đơn điệu có
 - Vòng có bước nhân/chia (`i ← i * 2`, `i ← i / 3`): cần biến thể không tuyến tính hoặc lập luận theo dấu.
 - Đệ quy thiếu `↓` (E0703): luật ngôn ngữ hiện tại bắt buộc viết `↓` cho đệ quy — tự suy cho đệ quy là quyết định ngôn ngữ, không đụng.
 
-## 4. Thiết kế mẫu thử (đang làm)
+## 4. Mẫu thử (ĐÃ CÀI, nhánh `research/open-problems`)
 
-Đoán-rồi-kiểm, mọi bước do kernel quyết định, dùng lại bộ kiểm R1:
-1. Biến bóng `g_x` chụp giá trị ở đầu vòng; ứng viên bất biến đoán thêm: từ điều kiện vòng (`x != y` ⇒ `x ≤ y`, `x ≥ y`), quan hệ
-   `x ≤ g_x`, `x ≥ g_x`, `x = g_x`, và điều kiện vòng viết theo biến bóng ở các điểm cắt trong thân.
-2. Houdini (R1) lọc ứng viên.
-3. Ứng viên biến thể `f` (từ mọi so sánh trong điều kiện, kể cả `!=`): ở mọi cạnh lùi, kernel phải chứng minh `f(x) ≤ f(g) − 1` và `f(g) ≥ 0`.
-4. Đo trên 1500 chương trình `strip`: số được nhận thêm; oracle: không chương trình nào được nhận mà cạn nhiên liệu, đầu vào trải cả số âm.
+Đoán-rồi-kiểm; mọi bước chấp nhận do kernel Farkas quyết định, dùng lại bộ kiểm R1 (`gt-invcheck`):
+
+- `gt_invcheck::check_body_term(body, ứng viên bất biến, ứng viên xếp hạng, opts)`:
+  - **Đầu vòng** = đích của cạnh lùi theo RPO từ `bb0` (`rpo[h] ≤ rpo[u]`); luôn là điểm cắt.
+  - **Biến bóng** `Var(GHOST_BASE + (h << 12) + l)`: ở đầu mỗi vùng bắt đầu tại `h`, `g_h := x` (cùng phiên bản SSA); ở điểm cắt khác là
+    biến mới, chỉ bị ràng buộc bởi ứng viên đã qua Houdini. Ứng viên ở `h` không được nhắc biến bóng của chính `h` (bị lọc).
+  - Ở mỗi **cạnh lùi** `u → h` (lượt cuối), ứng viên `f` sống khi kernel chứng minh `f(x) ≤ f(g_h) − 1` **và** `f(g_h) ≥ 0`.
+  - Vòng `h` "dừng" khi có ít nhất một `f` qua MỌI cạnh lùi vào `h`. Bỏ cuộc ở bất kỳ đâu ⇒ không vòng nào dừng (fail-closed).
+- `gt_rank::guess(body)` (KHÔNG tin cậy): nguyên tử = mọi so sánh `a ⋈ b` trong thân vòng (thay bản sao tạm); bất biến `a ≤ b`, `b ≤ a`;
+  xếp hạng `b − a`, `a − b`, `x − min(T)`, `max(T) − x` cho biến người viết bị gán trong vòng; trong thân: `x ≤ g_x`, `g_x ≤ x`,
+  `f(x) ≤ f(g)`, `f(x) ≤ f(g) − 1`. Ghép với ứng viên M7 (`DomainQuery::block_candidates`).
+- Bổ sung vào bộ kiểm (phần tin cậy, dùng chung với R1): chia/dư **có dấu** cho hằng `k > 0` khi kernel chứng minh số bị chia `≥ 0`
+  trên đường (khi đó chia cắt về 0 = chia sàn). R1 không đổi: 355/362, 47.556 truy vấn.
+
+## 5. Lập luận đúng đắn
+
+Giả sử một thực thi vô hạn (lời gọi hàm coi như dừng; đệ quy do M8 xử lý riêng). Gọi `H` là tập khối thăm vô hạn lần, `h*` là khối có
+chỉ số RPO nhỏ nhất trong `H`. Từ một lúc, thực thi ở hẳn trong `H`, nên mọi lần tới `h*` đều qua cạnh `u → h*` với `rpo[u] ≥ rpo[h*]`
+— cạnh lùi. Biến bóng giữ giá trị ở lần tới `h*` trước; bất biến có biến bóng là bất biến quy nạp của chương trình đã gắn `g_h := x`
+(Houdini, như R1). Vậy mỗi lần `f` giảm ít nhất 1 và luôn ≥ 0: dãy số nguyên giảm ngặt bị chặn dưới, mâu thuẫn. Lập luận đúng với MỌI thứ
+tự khối và cả CFG không khả quy (mọi chu trình đều chứa cạnh lùi). Giá trị biến luôn nằm trong kiểu (phép kiểm tràn abort), nên dùng cận
+kiểu làm cận dưới là đúng: vòng như `⟳ i != 7u8 { i ← i - 1u8; }` dừng thật (bằng abort), giống cách M8 hiện tính.
+
+## 6. Kết quả đo (ĐÃ KIỂM trên VPS, `cargo run --release -p gt-rank --example rankbench -- N strip narrow`)
+
+Chương trình của bộ sinh `term_oracle`, biến thể vòng người viết bị xoá (`strip`), kiểu đổi thành `u8`/`i8` (`narrow`, hằng của bộ sinh
+< 20) để vòng chạy tới biên kiểu vẫn nằm gọn trong nhiên liệu 2.000.000 bước ⇒ "cạn nhiên liệu" ở đây gần như chắc chắn là lặp vô hạn
+thật. 16 đầu vào phủ toàn miền `u8`/`i8` mỗi chương trình. R8 không xét chương trình có đệ quy.
+
+| Chạy | Chương trình | Có đệ quy | M8 nhận | R8 nhận | R8 nhận, M8 bác | M8 nhận, R8 bác | Cả hai bác mà dừng trên thử | **R8 nhận mà cạn nhiên liệu** |
+|---|---|---|---|---|---|---|---|---|
+| 1500, trước chia có dấu | 1500 | 674 | 387 | 532 | 238 | 27 | 87 | **0** |
+| 3000, trước chia có dấu | 3000 | 1350 | 795 | 1071 | 492 | 54 | 164 | **0** |
+| 3000, có chia có dấu | 3000 | 1350 | 795 | **1120** | **509** | 22 | 147 | **0** |
+
+- Trong 1650 chương trình không đệ quy, R8 chứng nhận 1120 (67,9 %).
+- 54 ca "M8 nhận mà cạn nhiên liệu" đều là `r(n: u8)` đệ quy sâu > 200: giới hạn độ sâu của bộ thông dịch (`interp.rs`, 201 khung),
+  không phải M8 sai (đã soát cả 54).
+- Giữ biến thể người viết (`narrow`, không `strip`, 1500): M8 nhận 310 (biến thể sai cố ý ⇒ E0702), R8 vẫn nhận 532 (R8 bỏ qua biến thể
+  người viết).
+- Kiểu gốc 32/64 bit (`strip`, 1500): 82 chương trình R8 nhận mà cạn nhiên liệu 300.000 bước — đều là vòng dừng bằng abort ở biên kiểu
+  sau ~2^31 bước (vd `⟳ i1 != 6u32 { i1 ← i1 + 2u32 }` từ 12); M8 cũng có 11 ca như vậy. Vì thế oracle thật là bản `narrow`.
+- Thời gian: 3000 chương trình (gồm M8, R8, chạy thử) 233 giây.
+
+## 7. Còn thiếu / việc tiếp
+
+1. 22 chương trình M8 nhận mà R8 bác, 147 chương trình cả hai bác mà dừng trên thử: phân loại tiếp (dự đoán: vòng có `∨` trong điều kiện,
+   xếp hạng từ điển cho vòng lồng, biến bị gán trong nhánh).
+2. Xếp hạng **từ điển** (vòng lồng dùng chung biến) và tổng hợp hệ số bằng LP (Podelski–Rybalchenko 2004) thay vì chỉ đoán mẫu.
+3. Đưa vào M8 (CẦN DUYỆT): R8 chỉ là đường chấp nhận THÊM — khi M8 báo E0701 cho một vòng mà R8 chứng nhận được, bỏ lỗi đó. Không đổi
+   ngữ nghĩa ngôn ngữ, không đổi chương trình đang được nhận.
+4. Câu hỏi ngữ nghĩa cho anh: "dừng bằng abort ở biên kiểu" có được tính là dừng không (M8 hiện tính, R8 theo M8).
