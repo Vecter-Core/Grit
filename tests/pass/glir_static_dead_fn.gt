@@ -1,0 +1,6 @@
+// expect: pass
+// note: V4-16(b): `■` chỉ được nhắc trong hàm KHÔNG tới được từ `main` thì không được khởi tạo (exe trực tiếp chỉ dựng hàm tới được từ `main`, trả 0); GLIR phải khớp (trước sửa: kéo static vào ⇒ abort tràn số)
+ƒ big(x: u8) → u8 ! ∅ { x + 1u8 }
+■ BAD: u8 ≔ big(255u8);
+ƒ unused() → u8 ! ∅ { BAD }
+ƒ main() → u32 ! ∅ { 0u32 }
