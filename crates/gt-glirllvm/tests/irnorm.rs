@@ -429,6 +429,16 @@ fn assert_every_level_verifies(ir: &str) {
         if let Err(e) = llvm_verify(&as_llvm(level)) {
             panic!("sau luật `{rule}` IR hỏng: {e}\n{level}");
         }
+        // luật PHẢI bắn (từ chối cũng cho IR hợp lệ nhưng không phải điều ta đo): không còn `switch` / nhánh hằng
+        if rule == "switch" {
+            assert!(!level.contains("switch "), "luật `switch` không bắn:\n{level}");
+        }
+        if rule == "constbr" {
+            assert!(
+                !level.contains("br i1 true") && !level.contains("br i1 false"),
+                "luật `constbr` không bắn:\n{level}"
+            );
+        }
     }
 }
 
@@ -528,4 +538,111 @@ j:
 }
 ",
     );
+}
+
+#[test]
+fn switch_expansion_handles_nested_bracket_phi_values_and_targets_after_a_repeated_one() {
+    // giá trị `phi` là hằng mảng (dấu `[` `]` lồng nhau trong ô `[ v, %p ]`)
+    assert_every_level_verifies(
+        "define i32 @f() {
+entry:
+  %c = load i64, ptr @gc
+  switch i64 %c, label %d [
+    i64 0, label %j
+  ]
+d:
+  br label %j
+j:
+  %p = phi [2 x i32] [ [i32 1, i32 2], %entry ], [ zeroinitializer, %d ]
+  ret i32 0
+}
+",
+    );
+    // `j` lặp (ca 0, ca 1) rồi tới `a` và mặc định `d`: MỌI đích sau đích lặp vẫn phải được viết lại
+    assert_every_level_verifies(
+        "define i32 @f() {
+entry:
+  %c = load i64, ptr @gc
+  switch i64 %c, label %d [
+    i64 0, label %j
+    i64 1, label %j
+    i64 2, label %a
+  ]
+a:
+  %pa = phi i32 [ 1, %entry ]
+  ret i32 %pa
+d:
+  %pd = phi i32 [ 2, %entry ]
+  ret i32 %pd
+j:
+  %p = phi i32 [ 3, %entry ], [ 3, %entry ]
+  ret i32 %p
+}
+",
+    );
+}
+
+/// `phi` mà bộ đọc không hiểu (cờ fast-math, nhãn không phải `%tên`, ô thừa/thiếu) ⇒ luật TỪ CHỐI biến đổi (giữ nguyên `switch`/nhánh hằng),
+/// không viết lại bừa. Đầu vào là văn bản bậc 0 (không đi qua LLVM: các dạng này không phải IR hợp lệ).
+#[test]
+fn rules_refuse_to_rewrite_phis_they_cannot_read() {
+    let bad_phis = [
+        "%v7 = phi fast double [ 1.0, %v0 ]",
+        "%v7 = phi i32 [ 1, v0 ]",
+        "%v7 = phi i32 [ 1, %v0 x ]",
+        "%v7 = phi i32 [ 1 %v0 ]",
+        "%v7 = phi i32 [ 1, %v0 ] junk",
+        "%v7 = phi i32 [ 1, %v0 ], junk",
+        "%v7 = phi [ 1, %v0 ]",
+    ];
+    let k_switch = RULES.iter().position(|r| r.0 == "switch").expect("luật") + 1;
+    let k_constbr = RULES.iter().position(|r| r.0 == "constbr").expect("luật") + 1;
+    for bad in bad_phis {
+        // hai `switch` nối tiếp: cái ĐẦU có đích mang phi lạ ⇒ giữ; cái THỨ HAI (đích phi đọc được) ⇒ vẫn được mở
+        let t = format!(
+            "define i32 ()
+%v0:
+switch i64 %v9, label %v1 [ i64 0, label %v2 ]
+%v1:
+switch i64 %v9, label %v3 [ i64 1, label %v3 ]
+%v2:
+{bad}
+ret i32 0
+%v3:
+%v8 = phi i32 [ 1, %v1 ], [ 1, %v1 ]
+ret i32 0"
+        );
+        let out = normalize(&t, k_switch);
+        assert_eq!(out.matches("switch ").count(), 1, "{bad}:\n{out}");
+        assert!(out.contains("icmp eq"), "{bad}:\n{out}");
+        // chỉ MỘT đích phi lạ trong số các đích của cùng một `switch` cũng đủ để từ chối cả `switch`
+        let t = format!(
+            "define i32 ()
+%v0:
+switch i64 %v9, label %v1 [ i64 0, label %v2 ]
+%v1:
+%v8 = phi i32 [ 1, %v0 ]
+ret i32 0
+%v2:
+{bad}
+ret i32 0"
+        );
+        let out = normalize(&t, k_switch);
+        assert_eq!(out.matches("switch ").count(), 1, "{bad}:\n{out}");
+        // nhánh hằng: gấp xong còn phi lạ ở khối đích ⇒ KHÔNG gấp
+        let t = format!(
+            "define i32 ()
+%v0:
+br i1 true, label %v1, label %v2
+%v1:
+br label %v3
+%v2:
+br label %v3
+%v3:
+{bad}
+ret i32 0"
+        );
+        let out = normalize(&t, k_constbr);
+        assert!(out.contains("br i1 true"), "{bad}:\n{out}");
+    }
 }
