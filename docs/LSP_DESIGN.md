@@ -79,19 +79,22 @@ JSON chẩn đoán đóng băng"; STATUS ghi #8 **Chưa** (schema đã khoá; LS
   `gt_lsp::serve(Cursor, Vec<u8>, &host_giả)`; thuộc tính: không panic, kết thúc, đầu ra là chuỗi khung hợp lệ. Thêm từ điển `Content-Length`,
   `\r\n\r\n`, tên method. Không tính vào giờ của điều kiện #2.
 
-## 5. Các bước cho Sonnet (mỗi bước: preflight, `CARGO_BUILD_JOBS=2`, `--test-threads=2`, commit riêng)
-1. **Tách crate, KHÔNG đổi hành vi.** Tạo `crates/gt-lsp` + `Host`; chuyển mã `lsp.rs` sang; `cli.rs` gọi `gt_lsp::serve`. Xong khi: 6 test
-   `tests/lsp.rs` + 2 test LSP của `dos_limits.rs` xanh KHÔNG sửa test; `cargo tree -p gt-lsp` không có gt-driver; `cargo deny check` không
-   có crate mới; xoá `src/lsp.rs` ghi vào `docs/DELETIONS.md`.
-2. **Cứng hoá (fail-closed).** Bọc resolve/types bằng `run_with_big_stack`; `-32700`/`-32602`/`-32002`; lint deny unwrap/expect/panic/indexing;
-   target fuzz `lsp_frame`. Xong khi: test E2E mới cho từng lỗi (đỏ trước bản sửa); fuzz chạy ≥ 30 phút không lỗi, ghi `docs/FUZZ_LOG.jsonl`.
-3. **Luồng nền + ngân sách + gộp sửa.** Xong khi: 50 `didChange` liên tiếp ⇒ lần publish cuối khớp bản cuối; `Host` chậm ⇒ `E9901` "chưa
-   kiểm xong", không có `[]`; hover theo `version` cũ ⇒ `null`.
-4. **Hover/định nghĩa đầy đủ.** Item theo `Res::Def`; hover mọi biểu thức; định nghĩa phương thức (+ trường nếu mục 3 được duyệt). Xong khi:
-   ≥ 1 mẫu `tests/lsp/*.gt` cho mỗi loại (local, item cùng tệp, item tệp khác, item trùng tên ở module khác ⇒ đúng MỘT vị trí, phương thức,
-   trường) xanh.
-5. **Oracle chéo + tài liệu + cổng.** Test oracle LSP ≡ `check --json` trên toàn corpus; cập nhật `docs/STATUS.md` (#8), `KNOWN_LIMITATIONS.md`,
+## 5. Các bước cho Sonnet (thứ tự theo Quyết định mục 7; mỗi bước: preflight, `CARGO_BUILD_JOBS=2`, `--test-threads=2`, commit riêng)
+Mã ở lại `crates/gt-driver/src/lsp.rs` (Q-LSP1); "gt-lsp"/`Host` ở mục 1–4 đọc là "module `lsp` + hàm `serve(reader, writer, check_fn)`".
+1. **LÀM TRƯỚC — cứng hoá chống sập (an toàn nhất, không đổi phán quyết).** Tách `pub fn serve(r: impl BufRead, w: impl Write, …) -> i32`
+   (`run()` chỉ gọi nó); bọc resolve/types bằng `gt_stack::run_with_big_stack`; kiểm chạy ở luồng nền, gộp sửa, ngân sách `T_CHECK` ⇒ `E9901`
+   "chưa kiểm xong" (không bao giờ `[]`); `-32700`/`-32602`/`-32002`; `#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic,
+   clippy::indexing_slicing)]` ở đầu `lsp.rs`. Xong khi: 6 test `tests/lsp.rs` + 2 test LSP `dos_limits.rs` xanh KHÔNG sửa; test E2E mới cho
+   từng lỗi (đỏ trước bản sửa): JSON hỏng ⇒ `-32700` rồi `shutdown` vẫn được trả lời; `position` âm ⇒ `-32602`; tệp lồng sâu ⇒ máy chủ sống;
+   50 `didChange` liên tiếp ⇒ publish cuối khớp bản cuối; checker chậm (tiêm qua `serve`) ⇒ `E9901`, không `[]`.
+2. **Fuzz khung.** Target `crates/gt-driver/fuzz/fuzz_targets/lsp_frame.rs` gọi `serve` trên byte tùy ý. Xong khi: đủ thời lượng Q-LSP6, ghi
+   `docs/FUZZ_LOG.jsonl`; mọi sập tìm được ⇒ FB + test đỏ trước.
+3. **Hover/định nghĩa đầy đủ.** Item theo `Res::Def`; hover mọi biểu thức; định nghĩa phương thức và trường (Q-LSP5). Xong khi: ≥ 1 mẫu
+   `tests/lsp/*.gt` cho mỗi loại (local, item cùng tệp, item tệp khác, item trùng tên ở module khác ⇒ đúng MỘT vị trí, phương thức, trường) xanh.
+4. **Oracle chéo + tài liệu + cổng.** Oracle LSP ≡ `check --json` trên toàn corpus; cập nhật `docs/STATUS.md` (#8), `KNOWN_LIMITATIONS.md`,
    `editors/vscode`; `bash tools/gate_clean.sh <commit> <thư_mục_ngoài>` xanh liền mạch. Chỉ khi đó mới đề nghị đổi nhãn #8.
+5. **(Tùy chọn, sau #8) Tách `crates/gt-lsp`** theo mục 1 (tiêm `Host`, không vòng phụ thuộc). Xong khi: mọi test LSP xanh KHÔNG sửa;
+   `cargo tree -p gt-lsp` không có gt-driver; `cargo deny check` không có crate mới; xoá `src/lsp.rs` ghi `docs/DELETIONS.md`.
 
 ## 6. Cần Giang/Opus quyết
 - Q-LSP1: Tách `gt-lsp` (thiết kế này) hay giữ trong gt-driver (ít việc hơn, nhưng mã LSP nằm trong gói chứa cổng phán quyết).
@@ -100,3 +103,20 @@ JSON chẩn đoán đóng băng"; STATUS ghi #8 **Chưa** (schema đã khoá; LS
 - Q-LSP4: Giá trị `T_CHECK`, `MAX_DOCS`, tổng byte.
 - Q-LSP5: Cho phép thêm accessor chỉ-đọc `pub` trong gt-types cho "đi tới trường" hay bỏ tính năng đó.
 - Q-LSP6: Fuzz `lsp_frame` có bắt buộc số giờ tối thiểu cho #8 không.
+
+## 7. Quyết định (Opus, 2026-12-15; Giang có thể lật)
+- **Q-LSP1 — GIỮ trong gt-driver, tách sau (bước 5 tùy chọn).** Tách bằng `Host` không tạo vòng phụ thuộc, nhưng chuyển 900 dòng + thêm lớp trừu
+  tượng làm phình phạm vi và đổi chỗ test cùng lúc với cứng hoá. Mọi lợi ích an toàn (không sập, không `[]` giả) đạt được ngay trong module
+  hiện có; `lsp.rs` không có đường tới `Verdict`/`build`/`run` (chỉ đọc `check`), nên giữ chỗ cũ không thêm rủi ro TCB.
+- **Q-LSP2 — "M13 hoàn thành" = bước 1–4** (cứng hoá, fuzz, hover/định nghĩa đầy đủ, oracle chéo + cổng sạch xanh). Bước 5 KHÔNG thuộc #8.
+  Không thêm completion/inlay hint/đổi tên.
+- **Q-LSP3 — Trả `-32700` (`id: null`) và chạy tiếp** khi khung đúng mà JSON hỏng. Đúng chuẩn JSON-RPC; khung còn đồng bộ nên tiếp tục là an
+  toàn. Lỗi KHUNG vẫn thoát mã 1 (giữ hành vi hiện có, không đồng bộ lại được). Đổi hành vi có chủ đích, có test E2E đỏ trước.
+- **Q-LSP4 — `T_CHECK` = 10 s, `MAX_DOCS` = 256, tổng byte tài liệu mở = 64 MiB** (bằng `MAX_MSG_BYTES` hiện có). Vượt ⇒ chẩn đoán `E9901`
+  trên tài liệu đó, không `[]`. Số đặt bảo thủ; CHƯA KIỂM trên máy thật (thời gian `check` của app lớn nhất trong `apps/`): bước 1 đo và ghi.
+- **Q-LSP5 — Cho phép** thêm hàm `pub` CHỈ ĐỌC trong gt-types (lấy `DefId` của ADT từ `Ty`) NẾU bước 3 cho thấy API hiện có không đủ.
+  Điều kiện: không đổi hành vi (không sửa hàm nào khác, không đổi phán quyết; `corpus_e2e.rs` và golden không đổi một byte); commit riêng
+  ghi rõ "accessor chỉ đọc, không đổi hành vi". Không đủ điều kiện ⇒ bỏ "đi tới trường", ghi KNOWN_LIMITATIONS.
+- **Q-LSP6 — Fuzz `lsp_frame` ≥ 10 phút trên băm hiện tại** của `lsp.rs` trước khi đề nghị đổi nhãn #8 (một phiên `tools/fuzz_session.sh`
+  hoặc job CI 10 phút), ghi `docs/FUZZ_LOG.jsonl`. Không tính vào 24 h của #2. CHƯA KIỂM: chưa chạy; chưa có job CI cho target này.
+- **Thứ tự:** Sonnet làm **bước 1 (cứng hoá chống sập) TRƯỚC**: an toàn nhất, chỉ làm máy chủ từ chối/báo lỗi to hơn, không chạm crate kiểm.
