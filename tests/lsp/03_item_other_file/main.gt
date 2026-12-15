@@ -1,0 +1,11 @@
+// Mẫu LSP: item ở TỆP KHÁC (util.gt cùng thư mục) — gọi qua đường dẫn module và qua `⇲`.
+⇲ util::twice;
+ƒ main() → u32 ! ∅ {
+  a ≔ util::helper();
+  b ≔ twice(a);
+  b
+}
+// lsp-def 4:13 => util.gt:1:5
+// lsp-def 5:7 => util.gt:2:5
+// lsp-def 2:9 => util.gt:2:5
+// lsp-hover 4:3 => `a`: `u32`

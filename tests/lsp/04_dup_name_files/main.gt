@@ -1,0 +1,11 @@
+// Mẫu LSP: `f` trùng tên ở HAI tệp khác + một `f` cùng tệp — mỗi lời gọi phải ra ĐÚNG MỘT vị trí (không so theo tên cuối).
+ƒ f() → u32 ! ∅ { 0u32 }
+ƒ main() → u32 ! ∅ {
+  x ≔ alpha::f();
+  y ≔ beta::f();
+  z ≔ f();
+  x
+}
+// lsp-def 4:14 => alpha.gt:1:5
+// lsp-def 5:13 => beta.gt:2:5
+// lsp-def 6:7 => -:2:3
