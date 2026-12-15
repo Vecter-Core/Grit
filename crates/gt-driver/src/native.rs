@@ -22,6 +22,9 @@ pub fn secure_temp_dir(prefix: &str) -> std::io::Result<PathBuf> {
         let mut b = std::fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+        // Windows không có `mode`: `mut` sẽ thừa (clippy `unused_mut` đỏ ở CI windows-core); mẫu như `linker_probe`
+        #[cfg(not(unix))]
+        let _ = &mut b;
         match b.create(&p) {
             Ok(()) => return Ok(p),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = Some(e),
