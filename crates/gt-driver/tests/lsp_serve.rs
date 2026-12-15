@@ -221,3 +221,276 @@ fn documents_over_the_total_byte_cap_are_refused_with_e9901() {
     }));
     assert_eq!(code, 0);
 }
+
+// ---- bổ sung sau đột biến (docs/MUT_LSP.jsonl): các hành vi quan sát được mà bản đầu chưa khoá ----
+
+/// Đọc có trễ: mỗi đoạn đến sau `Duration` — mô phỏng người dùng gõ chậm (khác `Cursor` đưa hết một lần).
+struct Delayed {
+    chunks: std::collections::VecDeque<(Duration, Vec<u8>)>,
+    cur: Cursor<Vec<u8>>,
+}
+
+impl std::io::Read for Delayed {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.cur.position() as usize >= self.cur.get_ref().len() {
+            match self.chunks.pop_front() {
+                Some((d, c)) => {
+                    std::thread::sleep(d);
+                    self.cur = Cursor::new(c);
+                }
+                None => return Ok(0),
+            }
+        }
+        self.cur.read(buf)
+    }
+}
+
+fn delayed(chunks: Vec<(u64, Vec<u8>)>) -> std::io::BufReader<Delayed> {
+    std::io::BufReader::new(Delayed {
+        chunks: chunks
+            .into_iter()
+            .map(|(ms, c)| (Duration::from_millis(ms), c))
+            .collect(),
+        cur: Cursor::new(Vec::new()),
+    })
+}
+
+fn run_delayed(chunks: Vec<(u64, Vec<u8>)>, host: &Host) -> (Vec<Value>, i32) {
+    let mut out: Vec<u8> = Vec::new();
+    let code = serve(delayed(chunks), &mut out, host);
+    (parse_frames(&out), code)
+}
+
+fn cat(parts: Vec<Vec<u8>>) -> Vec<u8> {
+    parts.into_iter().flatten().collect()
+}
+
+/// Bản kiểm cũ trả về SAU khi văn bản đã đổi không được publish (publish chỉ hợp lệ cho đúng thế hệ văn bản hiện tại).
+#[test]
+fn a_stale_check_result_is_never_published() {
+    let host = Host::new(
+        |me, inputs, _| {
+            std::thread::sleep(Duration::from_millis(400));
+            marker(me, inputs.first().map_or("", |i| i.text.as_str()))
+        },
+        Duration::from_secs(10),
+    );
+    let uri = "file:///tmp/gt-stale/main.gt";
+    let (out, code) = run_delayed(
+        vec![
+            (0, cat(vec![init(), open(uri, "v1")])),
+            (150, cat(vec![change(uri, 2, "v2"), shutdown()])),
+        ],
+        &host,
+    );
+    let msgs: Vec<String> = publishes(&out, uri)
+        .iter()
+        .flat_map(|p| {
+            p["params"]["diagnostics"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        })
+        .map(|d| d["message"].as_str().unwrap_or("").to_string())
+        .collect();
+    assert!(msgs.contains(&"checked:v2".to_string()), "{msgs:?}");
+    assert!(
+        !msgs.contains(&"checked:v1".to_string()),
+        "publish cũ lọt qua: {msgs:?}"
+    );
+    assert_eq!(code, 0);
+}
+
+/// `didSave` kiểm lại tài liệu đang mở (một publish nữa); trên tài liệu chưa mở thì không làm gì.
+#[test]
+fn did_save_rechecks_an_open_document_only() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let c2 = Arc::clone(&calls);
+    let host = Host::new(
+        move |me, inputs, _| {
+            c2.fetch_add(1, Ordering::SeqCst);
+            marker(me, inputs.first().map_or("", |i| i.text.as_str()))
+        },
+        Duration::from_secs(10),
+    );
+    let uri = "file:///tmp/gt-save/main.gt";
+    let save = |u: &str| {
+        frame(
+            &json!({"jsonrpc":"2.0","method":"textDocument/didSave","params":{"textDocument":{"uri":u}}}),
+        )
+    };
+    let (out, code) = run_delayed(
+        vec![
+            (0, cat(vec![init(), open(uri, "v1")])),
+            (
+                300,
+                cat(vec![save(uri), save("file:///tmp/gt-save/never-opened.gt")]),
+            ),
+            (300, shutdown()),
+        ],
+        &host,
+    );
+    assert_eq!(publishes(&out, uri).len(), 2, "{out:?}");
+    assert!(publishes(&out, "file:///tmp/gt-save/never-opened.gt").is_empty());
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(code, 0);
+}
+
+/// Yêu cầu có id trước `initialize` ⇒ `-32002`; thông báo/yêu cầu sau `initialize` bình thường.
+#[test]
+fn requests_before_initialize_get_32002() {
+    let host = Host::standard();
+    let req = frame(
+        &json!({"jsonrpc":"2.0","id":5,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file:///tmp/x/main.gt"}}}),
+    );
+    let (out, _) = run(cat(vec![req, init()]), &host);
+    let first = out.first().expect("có phản hồi");
+    assert_eq!(first["id"], 5);
+    assert_eq!(first["error"]["code"], -32002, "{first}");
+    assert!(
+        out.iter()
+            .any(|m| m["id"] == 1 && m["result"]["capabilities"].is_object())
+    );
+}
+
+/// JSON hợp lệ nhưng không phải đối tượng ⇒ `-32600` (id null) rồi chạy tiếp.
+#[test]
+fn a_non_object_message_gets_32600_and_the_server_keeps_going() {
+    let host = Host::standard();
+    let mut input = init();
+    for raw in ["[1,2]", "42", "null", "\"x\""] {
+        input.extend(format!("Content-Length: {}\r\n\r\n{raw}", raw.len()).into_bytes());
+    }
+    input.extend(shutdown());
+    let (out, code) = run(input, &host);
+    assert_eq!(
+        out.iter().filter(|m| m["error"]["code"] == -32600).count(),
+        4,
+        "{out:?}"
+    );
+    assert!(out.iter().any(|m| m["id"] == 99));
+    assert_eq!(code, 0);
+}
+
+/// Thông báo/yêu cầu sai dạng (thiếu uri/text/id) bị bỏ qua: máy chủ KHÔNG thoát và `shutdown` sau đó vẫn được trả lời, mã 0.
+#[test]
+fn malformed_notifications_are_ignored_without_killing_the_server() {
+    let host = Host::standard();
+    let n = |m: &str, p: Value| frame(&json!({"jsonrpc":"2.0","method":m,"params":p}));
+    let mut input = init();
+    input.extend(n(
+        "textDocument/didOpen",
+        json!({"textDocument":{"uri":"file:///tmp/m/main.gt"}}),
+    ));
+    input.extend(n(
+        "textDocument/didChange",
+        json!({"textDocument":{"uri":"file:///tmp/m/main.gt"},"contentChanges":[]}),
+    ));
+    input.extend(n("textDocument/didSave", json!({})));
+    input.extend(n("textDocument/didClose", json!({})));
+    input.extend(n(
+        "textDocument/hover",
+        json!({"textDocument":{"uri":"file:///tmp/m/main.gt"},"position":{"line":0,"character":0}}),
+    ));
+    input.extend(n("textDocument/unknownNotification", json!({})));
+    input.extend(shutdown());
+    let (out, code) = run(input, &host);
+    assert!(out.iter().any(|m| m["id"] == 99), "{out:?}");
+    assert_eq!(code, 0);
+}
+
+/// `exit` bỏ phần đang chờ: một lần kiểm 4 s đang chạy không giữ máy chủ lại (thoát trong < 2 s).
+#[test]
+fn exit_does_not_wait_for_an_in_flight_check() {
+    let host = Host::new(
+        |me, inputs, _| {
+            std::thread::sleep(Duration::from_secs(4));
+            marker(me, inputs.first().map_or("", |i| i.text.as_str()))
+        },
+        Duration::from_secs(10),
+    );
+    let uri = "file:///tmp/gt-exit/main.gt";
+    let exit = frame(&json!({"jsonrpc":"2.0","method":"exit"}));
+    let t0 = std::time::Instant::now();
+    let (_, code) = run_delayed(
+        vec![
+            (0, cat(vec![init(), open(uri, "v1"), shutdown()])),
+            (200, exit),
+        ],
+        &host,
+    );
+    assert!(
+        t0.elapsed() < Duration::from_secs(2),
+        "exit chờ lần kiểm: {:?}",
+        t0.elapsed()
+    );
+    assert_eq!(code, 0);
+}
+
+/// Quá 4 lần kiểm đang treo ⇒ lần kiểm mới bị từ chối bằng `E9901` "treo" (không chất đống luồng, không `[]`).
+#[test]
+fn too_many_hung_checks_are_refused_with_e9901() {
+    let host = Host::new(
+        |_, _, _| {
+            std::thread::sleep(Duration::from_secs(3));
+            Vec::new()
+        },
+        Duration::from_millis(60),
+    );
+    let mut input = init();
+    for i in 0..6 {
+        input.extend(open(&format!("file:///tmp/gt-hang/d{i}/main.gt"), "x"));
+    }
+    input.extend(shutdown());
+    let (out, code) = run(input, &host);
+    let busy: Vec<_> = (0..6)
+        .filter(|i| {
+            publishes(&out, &format!("file:///tmp/gt-hang/d{i}/main.gt"))
+                .iter()
+                .any(|p| {
+                    p["params"]["diagnostics"][0]["message"]
+                        .as_str()
+                        .is_some_and(|m| m.contains("đang treo"))
+                })
+        })
+        .collect();
+    assert_eq!(
+        busy.len(),
+        2,
+        "đúng 2 tài liệu (thứ 5, 6) bị từ chối vì treo: {busy:?}"
+    );
+    for i in 0..6 {
+        for p in publishes(&out, &format!("file:///tmp/gt-hang/d{i}/main.gt")) {
+            assert!(
+                !p["params"]["diagnostics"]
+                    .as_array()
+                    .expect("mảng")
+                    .is_empty(),
+                "{p}"
+            );
+        }
+    }
+    assert_eq!(code, 0);
+}
+
+struct FailingWriter;
+impl std::io::Write for FailingWriter {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("đường ra hỏng"))
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Không ghi được đầu ra ⇒ thoát mã 1 (kể cả khi `shutdown` đã thấy): không giả vờ phục vụ.
+#[test]
+fn a_broken_output_pipe_ends_the_server_with_code_1() {
+    let host = Host::standard();
+    let code = serve(
+        Cursor::new(cat(vec![init(), shutdown()])),
+        FailingWriter,
+        &host,
+    );
+    assert_eq!(code, 1);
+}
