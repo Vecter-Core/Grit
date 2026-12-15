@@ -2189,3 +2189,51 @@ define double @f(double %x) {{\nbb0:\n  %r = call double @g(double %x) #0\n  ret
         text_post(ir)
     );
 }
+
+/// G15 — đột biến sống (`tools/mut.py` lô G15): (1) lệnh KHÔNG phải `call` đứng TRƯỚC lời gọi vi phạm không được làm Guard bỏ qua phần còn lại của khối;
+/// (2) SAU tối ưu chuỗi vô hại ở điểm gọi KHÔNG bị cấm (chỉ `UNSAFE_FP_ATTRS`), nhưng TRƯỚC tối ưu thì bị; (3) mỗi thuộc tính chuỗi một thông điệp (không dừng ở
+/// cái đầu); (4) sau tối ưu, chuỗi không an toàn đứng SAU thuộc tính enum cùng vị trí vẫn bị bắt.
+#[test]
+fn g15_scans_the_whole_block_and_every_attribute_v4_14() {
+    // (1) `add` trước lời gọi vi phạm
+    let ir = g15_ir(
+        "",
+        "  %x = add i64 1, 2\n  %y = add i64 %x, 3\n  call void @g(ptr noalias %p)",
+        "",
+    );
+    let ctx = Context::create();
+    let pre = world_from_text(&ctx, &ir).check();
+    assert!(
+        has(&pre, G15_PRE),
+        "lời gọi sau lệnh khác phải bị bắt: {pre:?}"
+    );
+    // (2) chuỗi vô hại: trước ⇒ vi phạm, sau ⇒ KHÔNG
+    let harmless = "define void @g(ptr %p) {\nbb0:\n  ret void\n}\n\
+define void @f(ptr %p) {\nbb0:\n  call void @g(ptr %p) #0\n  ret void\n}\nattributes #0 = { \"foo\"=\"bar\" }\n";
+    assert!(
+        has(&text_check(harmless), G15_PRE),
+        "trước: {:?}",
+        text_check(harmless)
+    );
+    assert!(
+        !has(&text_post(harmless), "G15"),
+        "sau tối ưu chuỗi vô hại không bị cấm: {:?}",
+        text_post(harmless)
+    );
+    // (3) hai thuộc tính chuỗi ⇒ hai thông điệp
+    let two = "define void @g(ptr %p) {\nbb0:\n  ret void\n}\n\
+define void @f(ptr %p) {\nbb0:\n  call void @g(ptr %p) #0\n  ret void\n}\nattributes #0 = { \"a\"=\"1\" \"b\"=\"2\" }\n";
+    let n = text_check(two)
+        .iter()
+        .filter(|s| s.starts_with(G15_PRE))
+        .count();
+    assert_eq!(n, 2, "mỗi thuộc tính một thông điệp: {:?}", text_check(two));
+    // (4) sau tối ưu: enum rồi chuỗi không an toàn cùng vị trí ⇒ vẫn bắt chuỗi
+    let mixed = "define void @g(ptr %p) {\nbb0:\n  ret void\n}\n\
+define void @f(ptr %p) {\nbb0:\n  call void @g(ptr %p) #0\n  ret void\n}\nattributes #0 = { nounwind \"unsafe-fp-math\"=\"true\" }\n";
+    assert!(
+        has(&text_post(mixed), "G15"),
+        "sau tối ưu: {:?}",
+        text_post(mixed)
+    );
+}
