@@ -9,10 +9,10 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "all = mọi job; tsan = chỉ job tsan; coverage = chỉ job độ phủ nhánh (GÓI 5 S3)"
+        description: "all = mọi job; tsan = chỉ job tsan; coverage = chỉ job độ phủ nhánh (GÓI 5 S3); winlist = chỉ in/so danh sách test THẬT của Windows (L17-CI)"
         default: "all"
         type: choice
-        options: [all, tsan, coverage, deny]
+        options: [all, tsan, coverage, deny, winlist]
       full:
         description: "true = Windows chạy THÊM audit + test toàn workspace (≈ 74 phút tính phí; chạy thủ công trước mỗi thẻ phát hành)"
         default: false
@@ -49,17 +49,20 @@ jobs:
           restore-keys: linux-cargo-
       - name: Cài môi trường (Rust, libllvm20, dựng runtime/gritc/rig, gritc doctor)
         run: bash tools/setup_cloud.sh
+      - name: "Diff danh sách test Linux và Windows (GÓI 5 S2.a; chạy TRƯỚC cổng ~1,5 giờ để đỏ nhanh)"
+        # Linux = (danh sách Windows THẬT − 3 test chỉ-Windows) + test chỉ-unix (docs/platform_tests_unix_only.list). So sánh khớp TUYỆT ĐỐI cả hai chiều.
+        run: |
+          cargo test --workspace -- --list 2>/dev/null | grep ': test$' | sed 's/: test$//' | sort > list_linux.txt
+          wc -l list_linux.txt docs/platform_tests_windows.list docs/platform_tests_unix_only.list
+          grep -v -E 'a_locked_file_aborts_io_error|built_exe_does_not_depend_on_llvm_dll|check_runs_without_llvm_on_path' docs/platform_tests_windows.list | sort > win_minus_only.txt
+          if [ -n "$(sort docs/platform_tests_windows.list | comm -12 - <(sort docs/platform_tests_unix_only.list))" ]; then echo "test chỉ-unix lại có trong danh sách Windows"; exit 1; fi
+          sort win_minus_only.txt docs/platform_tests_unix_only.list > expected_linux.txt
+          diff expected_linux.txt list_linux.txt && echo "PLATFORM_DIFF_OK: Linux = Windows trừ 3 test chỉ-Windows cộng test chỉ-unix"
       - run: cargo install cargo-audit --locked
       - name: Cổng đầy đủ
         run: bash tools/gate.sh .
         env:
           GRIT_LLVM_LIB_DIR: /usr/lib/x86_64-linux-gnu
-      - name: "Diff danh sách test Linux và Windows (GÓI 5 S2.a)"
-        run: |
-          cargo test --workspace -- --list 2>/dev/null | grep ': test$' | sed 's/: test$//' | sort > list_linux.txt
-          wc -l list_linux.txt docs/platform_tests_windows.list
-          grep -v -E 'a_locked_file_aborts_io_error|built_exe_does_not_depend_on_llvm_dll|check_runs_without_llvm_on_path' docs/platform_tests_windows.list | sort > expected_linux.txt
-          diff expected_linux.txt list_linux.txt && echo "PLATFORM_DIFF_OK: Linux = Windows trừ 3 test chỉ-Windows"
       - name: Capstone K1–K4 (dev và release-o2) so với bản tham chiếu Rust
         run: |
           (cd capstone/reference && cargo build --release)
@@ -196,7 +199,7 @@ jobs:
             cov_summary.txt
 
   windows-core:
-    if: github.event_name != 'workflow_dispatch' || inputs.only == 'all'
+    if: github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'winlist'
     # BẢN RÚT GỌN (windows-2022, phút tính gấp đôi): dựng, doctor, các giai đoạn cổng nhẹ (fmt, clippy, expect, doc, deletions, nul, failopen, track) và test lõi.
     # KHÔNG chạy: audit, test toàn bộ workspace (gt-fmt riêng ≈ 17 phút, gt-driver ≈ 20 phút trên máy chính) — đã chạy trên máy Windows chính (docs/HISTORY.md).
     runs-on: windows-2022
@@ -240,15 +243,27 @@ jobs:
       - name: gritc doctor
         run: cargo run --release -p gt-driver --bin gritc -- doctor
       - name: Giai đoạn cổng nhẹ
+        if: inputs.only != 'winlist'
         run: GATE_STAGES="nul gtrt fmt clippy expect doc deletions failopen track" bash tools/gate.sh .
         env:
           GRIT_RT_LIB: ${{ github.workspace }}/runtime/gt-rt/target/release/gt_rt.lib
       - name: Test lõi (lexer, parser, resolve, types, mir, guard, term, effects)
+        if: inputs.only != 'winlist'
         run: cargo test --locked -p gt-lexer -p gt-parser -p gt-resolve -p gt-types -p gt-mir -p gt-guard -p gt-term -p gt-effects -- --test-threads=2
       - name: "BẢN ĐẦY ĐỦ (chỉ khi dispatch full=true) - audit và test toàn workspace"
         if: github.event_name == 'workflow_dispatch' && inputs.full
         run: |
           cargo install cargo-audit --locked
           GATE_STAGES="audit test" bash tools/gate.sh .
+        env:
+          GRIT_RT_LIB: ${{ github.workspace }}/runtime/gt-rt/target/release/gt_rt.lib
+      - name: "Danh sách test THẬT của Windows (--list) và so với docs/platform_tests_windows.list (chỉ dispatch only=winlist hoặc full=true)"
+        if: github.event_name == 'workflow_dispatch' && (inputs.only == 'winlist' || inputs.full)
+        run: |
+          cargo test --workspace -- --list 2>/dev/null | grep ': test$' | sed 's/: test$//' | sort > list_windows.txt
+          wc -l list_windows.txt docs/platform_tests_windows.list
+          echo WINLIST_BEGIN; cat list_windows.txt; echo WINLIST_END
+          sort docs/platform_tests_windows.list > expected_windows.txt
+          diff expected_windows.txt list_windows.txt && echo "WINDOWS_LIST_OK: docs/platform_tests_windows.list = --list thật của Windows"
         env:
           GRIT_RT_LIB: ${{ github.workspace }}/runtime/gt-rt/target/release/gt_rt.lib
