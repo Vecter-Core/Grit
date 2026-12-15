@@ -967,15 +967,15 @@ fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
                 }
                 // 5. cờ UB / assume. Cờ của LỆNH đọc qua API (V3-22). Lưới dự phòng: văn bản lệnh ĐÃ BỎ TÊN (cờ chưa có API trong LLVM-C 20:
                 // `samesign`, `uitofp nneg`; cờ trong biểu thức hằng). BIỂU THỨC HẰNG `getelementptr inbounds nuw (...)` mang cờ GEP hợp lệ
-                // như LỆNH GEP (miễn): FB-9. CHỈ bỏ cụm từ GEP; `add nuw`/`mul nsw`... vẫn bị từ chối.
+                // như LỆNH GEP: FB-9. CHỈ bỏ cụm từ GEP (`text_poison_flag`); `add nuw`/`mul nsw`... vẫn bị từ chối. G8′ (V4-13a, L17-D3): lệnh GEP
+                // KHÔNG còn được miễn lưới chữ — cờ của biểu thức hằng trong CHỈ SỐ GEP (API `api_poison_flag` không thấy) cũng bị bắt.
                 let text = inst.print_to_string().to_string();
-                let is_gep = inst.get_opcode() == InstructionOpcode::GetElementPtr;
                 if let Some(tok) = api_poison_flag(&inst) {
                     v.push(format!(
                         "{fname}/{bname}: cờ sinh poison/UB `{tok}` trong `{}`",
                         text.trim()
                     ));
-                } else if !is_gep && let Some(tok) = text_poison_flag(&text) {
+                } else if let Some(tok) = text_poison_flag(&text) {
                     v.push(format!(
                         "{fname}/{bname}: cờ sinh poison/UB `{tok}` (quét chữ) trong `{}`",
                         text.trim()
