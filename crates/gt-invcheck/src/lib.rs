@@ -65,6 +65,8 @@ pub struct Options {
     pub entry_assumptions: Vec<Prop>,
     /// hàm là `<[T]>::len` của prelude (giả định TIN: trả đúng độ dài lát; xem docs/research/R1)
     pub len_fns: BTreeSet<gt_ast::NodeId>,
+    /// khi một mục tiêu thất bại, thử chứng minh đường đang đi là KHÔNG KHẢ THI (`cons ⊢ False`) ⇒ mục tiêu đúng rỗng (R8 bước 2)
+    pub dead_paths: bool,
 }
 
 impl Default for Options {
@@ -75,6 +77,7 @@ impl Default for Options {
             max_queries: 200_000,
             entry_assumptions: Vec::new(),
             len_fns: BTreeSet::new(),
+            dead_paths: true,
         }
     }
 }
@@ -91,6 +94,8 @@ pub struct Outcome {
     pub passes: usize,
     pub queries: u64,
     pub cache_hits: u64,
+    /// số lần một đường được kernel chứng minh không khả thi (mục tiêu thất bại được cứu)
+    pub dead_hits: u64,
     pub gave_up: Option<String>,
 }
 
@@ -341,6 +346,46 @@ impl Ck<'_> {
             self.out.cache_hits += 1;
             return *r;
         }
+        let ok = self.kernel(hyps, &set, goal);
+        self.cache.insert(key, ok);
+        ok
+    }
+
+    /// Trạng thái `cons` MÂU THUẪN (đường không khả thi): đúng CHỈ khi kernel chấp nhận chứng chỉ Farkas cho `cons ⊢ False`. Khác `entails`,
+    /// KHÔNG lọc giả thiết theo biến của mục tiêu (mục tiêu `False` không có biến, mâu thuẫn có thể nằm ở bất kỳ nhóm giả thiết nào).
+    /// Dùng khi một mục tiêu thất bại: mọi mục tiêu đều đúng trên đường không khả thi (đường đó không bao giờ được đi).
+    fn dead(&mut self, cons: &[Prop]) -> bool {
+        if cons.contains(&Prop::False) {
+            return true;
+        }
+        if !self.opts.dead_paths {
+            return false;
+        }
+        self.out.queries += 1;
+        let hyps: Vec<Prop> = cons
+            .iter()
+            .filter(|p| !pvars(p).is_empty())
+            .cloned()
+            .collect();
+        if hyps.is_empty() {
+            return false;
+        }
+        let key = format!("DEAD|{hyps:?}");
+        if let Some(r) = self.cache.get(&key) {
+            self.out.cache_hits += 1;
+            return *r;
+        }
+        let set: BTreeSet<VarId> = hyps.iter().flat_map(pvars).collect();
+        let ok = self.kernel(hyps, &set, &Prop::False);
+        if ok {
+            self.out.dead_hits += 1;
+        }
+        self.cache.insert(key, ok);
+        ok
+    }
+
+    /// Hỏi kernel `hyps ⊢ goal` trên các biến `set` (bộ tìm chứng chỉ ngoài TCB, kernel kiểm).
+    fn kernel(&mut self, hyps: Vec<Prop>, set: &BTreeSet<VarId>, goal: &Prop) -> bool {
         let vars: Vec<VarDecl> = set
             .iter()
             .filter_map(|v| {
@@ -365,12 +410,10 @@ impl Ck<'_> {
             runtime: Checkability::NotCheckable("invcheck".into()),
         };
         let mut steps = self.opts.steps;
-        let ok = match gt_kernel::find_cert(&ob, &mut steps) {
+        match gt_kernel::find_cert(&ob, &mut steps) {
             Some(c) => gt_kernel::check(&ob, &c).is_ok(),
             None => false,
-        };
-        self.cache.insert(key, ok);
-        ok
+        }
     }
 
     fn term_of(&self, st: &St, op: &Operand) -> Option<Term> {
@@ -731,6 +774,10 @@ impl Ck<'_> {
                 fails.push(i);
             }
         }
+        // đường tới không khả thi ⇒ không tới được `c` theo đường này ⇒ mọi ứng viên đúng rỗng
+        if !fails.is_empty() && self.dead(&st.cons) {
+            fails.clear();
+        }
         fails
     }
 
@@ -803,7 +850,7 @@ impl Ck<'_> {
                         let ok = match &goal {
                             Some(g) => self.entails(&st.cons, g),
                             None => false,
-                        };
+                        } || self.dead(&st.cons);
                         self.out.asserts.push((bb as u32, kind_name(kind), ok));
                     }
                     // cạnh tiếp: assert đã qua (nếu không chương trình đã dừng)
@@ -851,6 +898,7 @@ impl Ck<'_> {
     /// `f(g_h) ≥ 0`, với `g_h` = giá trị ở lần trước tới `h`.
     fn check_rf(&mut self, h: usize, s: &St) {
         let fs = self.rf.get(&h).cloned().unwrap_or_default();
+        let mut dead: Option<bool> = None;
         for (i, f) in fs.iter().enumerate() {
             if self.rf_fail.get(&h).is_some_and(|x| x.contains(&i)) {
                 continue;
@@ -863,6 +911,8 @@ impl Ck<'_> {
                 }
                 _ => false,
             };
+            // cạnh lùi không khả thi ⇒ không bao giờ được đi ⇒ không đòi giảm (lập luận dừng chỉ xét cạnh đi vô hạn lần)
+            let ok = ok || *dead.get_or_insert_with(|| self.dead(&s.cons));
             if !ok {
                 self.rf_fail.entry(h).or_default().insert(i);
             }

@@ -88,3 +88,36 @@ thật. 16 đầu vào phủ toàn miền `u8`/`i8` mỗi chương trình. R8 kh
 3. Đưa vào M8 (CẦN DUYỆT): R8 chỉ là đường chấp nhận THÊM — khi M8 báo E0701 cho một vòng mà R8 chứng nhận được, bỏ lỗi đó. Không đổi
    ngữ nghĩa ngôn ngữ, không đổi chương trình đang được nhận.
 4. Câu hỏi ngữ nghĩa cho anh: "dừng bằng abort ở biên kiểu" có được tính là dừng không (M8 hiện tính, R8 theo M8).
+
+## 8. Bước 2: đường không khả thi (2026-12-15) — ĐÃ KIỂM
+
+**Phân loại 22 chương trình "M8 nhận, R8 bác".** Gần như tất cả là vòng KHÔNG BAO GIỜ vào (vd `μi1 ≔ 19u8; ⟳ i1 <= 14u8 { i1 ← a0; }`) hoặc vòng
+trong nằm ở thân không tới được. M8 nhận nhờ M7 chứng minh cạnh lùi không tới được. R8 đòi hàm xếp hạng giảm trên MỌI cạnh lùi, kể cả cạnh chết.
+
+**Nguyên nhân kỹ thuật.** `entails` chỉ giữ giả thiết nối (qua biến) với biến của mục tiêu. Mâu thuẫn của đường (`i1₀ ≥ 15 ∧ i1₀ ≤ 14`) nằm ở
+nhóm biến khác mục tiêu (`a0`), nên bị bỏ. Hệ quả kép: Houdini loại cả ứng viên bất biến ở đầu vòng (vd `i1 ≥ 15`), và cạnh lùi trông như khả thi.
+
+**Sửa.** `Ck::dead(cons)`: hỏi kernel `cons ⊢ False` với TOÀN BỘ giả thiết (không lọc), chỉ gọi khi một mục tiêu đã thất bại (lười, có cache).
+Dùng ở 3 chỗ: `check_cut` (Houdini), `Assert` ở lượt cuối, `check_rf` (cạnh lùi). Bật/tắt bằng `Options::dead_paths` (mặc định bật; rankbench:
+`GT_NODEAD=1` để tắt).
+
+**Lập luận đúng.** Giả thiết là bất biến quy nạp + điều kiện đường; kernel chấp nhận chứng chỉ Farkas cho `False` ⇒ không trạng thái thật nào đi
+qua đường đó. Houdini: mục tiêu đúng rỗng trên đường không khả thi, điểm bất động vẫn quy nạp. Dừng: lập luận ở §2 chỉ xét cạnh lùi được đi vô hạn
+lần; cạnh không bao giờ được đi không cần giảm.
+
+**Kết quả (rankbench 3000 strip narrow, cùng hạt giống, 235 s).**
+
+| | trước | sau |
+|---|---|---|
+| R8 nhận | 1120 | 1182 |
+| R8 nhận, M8 bác | 509 | 549 |
+| M8 nhận, R8 bác | 22 | 0 |
+| cả hai bác, không đệ quy, dừng trên thử | 147 | 107 |
+| R8 nhận mà cạn nhiên liệu (nhận sai) | 0 | 0 |
+
+R8 giờ nhận MỌI chương trình M8 nhận trong mẫu (R8 ⊇ M8 trên 3000 chương trình), và thêm 549.
+
+**Hồi quy R1.** invbench `tests/pass`: xác nhận 356/362 (trước 355), test gt-invcheck và gt-rank qua, clippy sạch.
+
+**Còn lại (CHƯA KIỂM).** 107 chương trình cả hai bác mà dừng trên thử: cần phân loại (dự đoán: bước nhân/chia, gán từ đầu vào, vòng lồng cần
+xếp hạng từ điển, điều kiện `∨`). Chi phí riêng của `dead` chưa đo tách.

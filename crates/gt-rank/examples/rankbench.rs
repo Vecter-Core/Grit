@@ -53,6 +53,8 @@ fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> bool {
         // oracle chạy `entry` với đầu vào tuỳ ý và không kiểm `⊳` ở nơi gọi ⇒ KHÔNG dùng giả thiết cạnh vào
         let mut opts = gt_invcheck::options_for(b, info);
         opts.entry_assumptions.clear();
+        // `GT_NODEAD=1`: tắt "đường không khả thi" (đo so sánh R8 bước 2)
+        opts.dead_paths = std::env::var_os("GT_NODEAD").is_none();
         let (_, t) = gt_invcheck::check_body_term(b, &cv, &gs.rf, &opts);
         if !t.all_proven() {
             return false;
