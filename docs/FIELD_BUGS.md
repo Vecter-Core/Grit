@@ -821,3 +821,27 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 - **ĐỎ trước:** `ebf9ee5` `test(V4-14)` (`g15_rejects_call_site_attributes_outside_the_closed_allowlist_v4_14` 15 ca, `g15_rejects_unsafe_fp_call_site_strings_before_and_after_optimization_v4_14`; ca dương `g15_accepts_the_call_site_attributes_codegen_emits_v4_14`). Sửa `494830b`. Tắt luật (xoá hai lời gọi `call_site_attr_violations`) ⇒ hai test từ chối ĐỎ (kiểm lại ở HEAD, rồi `git checkout`). Test thêm sau đột biến sống: `e764a70`, `8759ad4`.
 - **Oracle/bộ sinh:** không có bộ sinh IR ngẫu nhiên cho Guard; ca dương toàn kho = 534 lượt dựng thật (tests/{pass,warn} × 3 hồ sơ, 0 vi phạm G15) + mọi bộ chạy Guard trên đầu ra thật (xem HISTORY L17-CI+G15).
 - **Đột biến:** `docs/MUT_V4_L17D.jsonl` (mục "G15"): 57 dòng, 45 tự động.
+
+## FB-V4-29 — ĐÃ SỬA (oracle GLIR; Gemini V4-29, L17-E): `abs_path` panic / ghi giả khi `IoFixture` không có root tuyệt đối
+- **Lỗi (ĐÃ ĐO 2026-12-15):** `gt-glir/src/interp.rs` `abs_path` cắt `abs[1..]` giả định root bắt đầu bằng `/`; `IoFixture::default()` (root rỗng) hoặc root tương đối ⇒ PANIC `interp.rs:487 "range start index 1 out of range"` (ICE của oracle, không phải Unmodeled). Nhãn: oracle/test-only, không tới được từ `gritc`.
+- **Sửa:** `abs_path` trả `Err("hộp cát không có thư mục gốc tuyệt đối")` ⇒ `Outcome::Unmodeled` (fail-closed, không ghi gì). Root `/` cũng Unmodeled (biên chặt hơn, chủ ý).
+- **ĐỎ trước:** `b235b99` (`crates/gt-glir/tests/io.rs` `a_fixture_without_an_absolute_root_is_unmodeled_for_every_path_form_and_writes_nothing`). Sửa `f5756ab`. Tắt bản sửa ⇒ ĐỎ (panic).
+- **Đột biến:** `docs/MUT_V4_L17D.jsonl` (id `L17E-*`, interp.rs): 11 `tự động`, 11 giết, 0 sống.
+
+## FB-V4-49 — ĐÃ SỬA (công cụ đo irnorm, test-only; Gemini V4-49, L17-E): luật `switch`/`constbr` sinh CFG/phi hỏng
+- **Lỗi (ĐÃ ĐO):** `crates/gt-glirllvm/tests/support/irnorm.rs`: `switch` rỗng mất terminator và khối đích; mở `switch` không viết lại phi của khối đích (tiền thân cũ); `constbr` bỏ cạnh nhưng giữ ô phi của khối đã mất ⇒ IR mà verifier LLVM từ chối. Nhãn: công cụ đo T1 (không phải TCB; không tới sản phẩm); ngưỡng T1 đo trên IR hỏng là đo sai.
+- **Sửa:** phân tích/in phi (`Phi`, `parse_phi`, `retarget_phis`, `prune_phis`); `switch` từ chối nếu đích thiếu/phi không đọc được, xử lý switch rỗng (`br dflt`), viết lại phi theo cạnh mới; `constbr` gấp rồi `prune_phis`, hoàn nguyên khi phi lạ.
+- **ĐỎ trước:** `24d7b77` (`crates/gt-glirllvm/tests/irnorm.rs`: 3 test, kiểm mọi bậc bằng verifier LLVM thật). Sửa `b285b45`; test bổ sung `3e40d21` (luật PHẢI bắn; phi lồng ngoặc; đích lặp; từ chối phi lạ). `corpus_exe` đầy đủ XANH (702,8 s) với bản sửa.
+- **Đột biến:** 72 `tự động` (irnorm.rs): 68 giết, 4 sống = TƯƠNG ĐƯƠNG (phi luôn ở đầu khối; phi thiếu ô cạnh cũ không có trong IR hợp lệ).
+
+## FB-V4-16 — ĐÃ SỬA (oracle GLIR ≠ exe trực tiếp; Gemini V4-16, L17-E): `gt-glirgen` vứt static bị nhắc-rồi-bỏ và giữ static của hàm chết
+- **Lỗi (ĐÃ ĐO bằng `corpus_exe`):** (a) `BAD;` (nhắc static chỉ để vứt) — exe trực tiếp chạy bộ khởi tạo (abort 70), qua GLIR không (0); (b) static chỉ dùng trong `unused()` — exe trực tiếp bỏ (0), qua GLIR khởi tạo và abort (70). Hai chiều khác nhau ⇒ oracle bất đồng. Nhãn: oracle (`gt-glirgen` là đường kiểm, không phải sinh mã sản phẩm).
+- **Sửa:** `gt-glirgen/src/body.rs`: (a) mọi static trong `lw.alias` được `static_ref` (khởi tạo dù giá trị bị vứt); (b) `lower_module` tính tập static `live` từ `main` (lời gọi, cạnh spawn, hàm khởi tạo của static sống); không có `main` ⇒ giữ hành vi cũ.
+- **ĐỎ trước:** `b87669d` (`tests/pass/glir_static_discarded.gt`, `glir_static_dead_fn.gt`, `GT_GLIRLLVM_ONLY=glir_static_ cargo test -p gt-glirllvm --test corpus_exe`). Sửa `84de5ff`; `c5b1b3f` (`glir_static_spawn_worker.gt` + `a_static_used_only_by_a_spawned_worker_is_still_initialised_v4_16`); golden GLIR `8514b67` (+3 mẫu, KHÔNG hash cũ nào đổi). Tắt (a) ⇒ `glir_static_discarded` ĐỎ; tắt (b) ⇒ `glir_static_dead_fn` ĐỎ.
+- **Đột biến:** 15 `tự động` (body.rs): 14 giết (một ca "bỏ cạnh spawn" sống ở lượt đầu, giết sau test mới), 1 không biên dịch; + 2 `tay` giết.
+
+## FB-V4-23 — ĐÃ SỬA (builder MIR, không quan sát được từ người dùng; Gemini V4-23, L17-E): vòng lồng trong `⋈` của `a..=b` làm vòng NGOÀI mất khỏi `Body.loops`
+- **Lỗi (ĐÃ ĐO):** `for_in` khối `empty` của dải bao gồm gọi `invariants_at_head` mà không cất `pending_loop`; vòng `⟳` lồng trong `⋈` ghi đè ⇒ `Body.loops` = `[While, While, While]` thay vì có một `ForRange`. Cùng họ V3-34b. Hệ quả: thông tin hình dạng vòng mất; người dùng hiện tại (gt-term bỏ qua `ForRange`) KHÔNG thấy sai kết quả.
+- **Sửa:** `gt-mir/src/build/expr.rs`: `take()` trước, khôi phục sau `invariants_at_head`.
+- **ĐỎ trước:** `ac80b56` (`crates/gt-mir/tests/v4_23_loops.rs`). Sửa `68cfd59`. Tắt khôi phục ⇒ ĐỎ.
+- **Đột biến:** 2 `tay`: bỏ khôi phục = giết; `take()`→`clone()` = sống, TƯƠNG ĐƯƠNG. Không có đột biến `tự động` cho các dòng này (CHƯA có: ghi rõ).
