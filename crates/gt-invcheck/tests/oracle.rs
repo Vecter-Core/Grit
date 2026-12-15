@@ -1,0 +1,182 @@
+//! ORACLE ĐỘ ĐÚNG của gt-invcheck (NGHIÊN CỨU R1). Chương trình ngẫu nhiên của bộ sinh nghĩa vụ M7 (obgen); MIR giữ MỌI check
+//! được chạy bằng thông dịch trên đầu vào biên + ngẫu nhiên. Mọi `Assert` THẤT BẠI trong một lần chạy nào đó KHÔNG BAO GIỜ được bộ
+//! kiểm xác nhận — với ứng viên thật của M7 và với ứng viên bị ĐẦU ĐỘC (siết cận, thêm đẳng thức bịa). Ứng viên đầu độc mô phỏng một
+//! M7 có lỗi: tuyên bố "M7 ra khỏi TCB" chỉ đứng được nếu bộ kiểm loại mọi ứng viên sai mà không xác nhận check sai.
+#[path = "../../gt-mir/tests/common/mod.rs"]
+mod common;
+#[path = "../../gt-oblig/tests/support/obgen.rs"]
+mod obgen;
+#[path = "../../gt-mir/tests/support/progen.rs"]
+mod progen;
+use gt_mir::interp::{Interp, V};
+use gt_oblig::I256;
+use gt_oblig::analysis::DomainQuery;
+use gt_oblig::driver::build_prog_info;
+use gt_oblig::ir::{Prop, Term};
+use std::collections::BTreeSet;
+
+fn inputs(rng: &mut progen::Rng, ranges: &[(i128, i128)], count: usize) -> Vec<Vec<i128>> {
+    (0..count)
+        .map(|_| {
+            ranges
+                .iter()
+                .map(|&(lo, hi)| {
+                    let edges = [lo, lo + 1, hi - 1, hi, (lo + hi) / 2, 0, 1, -1];
+                    if rng.chance(70) {
+                        let e = edges[rng.below(edges.len() as u64) as usize];
+                        if e >= lo && e <= hi {
+                            return e;
+                        }
+                    }
+                    let span = ((hi - lo).min(1 << 30)) as u64;
+                    lo + rng.below(span + 1) as i128
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn ity_of(name: &str) -> gt_types::IntTy {
+    match name {
+        "i8" => gt_types::IntTy::I8,
+        "u8" => gt_types::IntTy::U8,
+        "i16" => gt_types::IntTy::I16,
+        "u16" => gt_types::IntTy::U16,
+        "i32" => gt_types::IntTy::I32,
+        "u32" => gt_types::IntTy::U32,
+        "i64" => gt_types::IntTy::I64,
+        "u64" => gt_types::IntTy::U64,
+        _ => gt_types::IntTy::Usize,
+    }
+}
+
+fn shift(c: I256, d: i128) -> Option<Term> {
+    c.to_i128().and_then(|v| v.checked_add(d)).map(Term::int)
+}
+
+/// Ứng viên đầu độc: mỗi cận hằng có thêm một bản bị siết 1..5, cộng vài đẳng thức bịa trên biến cục bộ nhỏ.
+fn poison(v: &[Prop], rng: &mut progen::Rng) -> Vec<Prop> {
+    let mut out = v.to_vec();
+    for p in v {
+        let k = 1 + rng.below(5) as i128;
+        match p {
+            Prop::Le(a, Term::Int(c)) => {
+                if let Some(t) = shift(*c, -k) {
+                    out.push(Prop::Le(a.clone(), t));
+                }
+            }
+            Prop::Le(Term::Int(c), b) => {
+                if let Some(t) = shift(*c, k) {
+                    out.push(Prop::Le(t, b.clone()));
+                }
+            }
+            _ => {}
+        }
+    }
+    for l in 1..8u32 {
+        if rng.chance(25) {
+            out.push(Prop::Eq(Term::Var(l), Term::int(rng.below(3) as i128)));
+        }
+    }
+    out
+}
+
+#[derive(Default, Debug)]
+struct Cov {
+    programs: u64,
+    runs: u64,
+    failing: u64,
+    certified: u64,
+    certified_hits: u64,
+    gave_up: u64,
+}
+
+fn one(seed: u64, poisoned: bool, cov: &mut Cov) {
+    let mut g = obgen::OGen::new(seed);
+    let p = g.program();
+    let t = common::run(&[("main.gt", p.src.as_str())]);
+    if !t.report.diagnostics.is_empty() {
+        return;
+    }
+    let m = gt_mir::lower_program(&t);
+    if !m.report.diagnostics.is_empty() {
+        return;
+    }
+    cov.programs += 1;
+    let info = build_prog_info(&t, &m);
+    let mut rng = progen::Rng(seed ^ 0x5EED_1234_ABCD_0001 | 1);
+    let mut certified: BTreeSet<(String, u32)> = BTreeSet::new();
+    for b in &m.bodies {
+        let mut cv: Vec<Vec<Prop>> = match DomainQuery::new(b, &info) {
+            Some(q) => (0..b.blocks.len())
+                .map(|bb| q.block_candidates(bb))
+                .collect(),
+            None => vec![Vec::new(); b.blocks.len()],
+        };
+        if poisoned {
+            cv = cv.iter().map(|v| poison(v, &mut rng)).collect();
+        }
+        // giả thiết cạnh vào (`⊳`) là phần TIN, không đầu độc: đầu vào của `entry` thoả `⊳` của nó; nơi gọi khác giữ kiểm `Pre`
+        let opts = gt_invcheck::options_for(b, &info);
+        let out = gt_invcheck::check_body(b, &cv, &opts);
+        if out.gave_up.is_some() {
+            cov.gave_up += 1;
+        }
+        for (bb, _, ok) in out.asserts {
+            if ok {
+                certified.insert((b.key.clone(), bb));
+            }
+        }
+    }
+    cov.certified += certified.len() as u64;
+    let ty = ity_of(p.ty.name);
+    let mut irng = progen::Rng(seed ^ 0xABCD_EF01_2345_6789 | 1);
+    for input in inputs(&mut irng, &p.entry_ranges, 24) {
+        cov.runs += 1;
+        let args: Vec<V> = input.iter().map(|v| V::Int(*v, ty)).collect();
+        let mut ir = Interp::new(&m, 200_000);
+        let _ = ir.call_key("main::entry", args);
+        for (k, bb, ok) in &ir.asserts {
+            let key = (k.clone(), *bb);
+            if !*ok {
+                cov.failing += 1;
+                assert!(
+                    !certified.contains(&key),
+                    "#{seed} (đầu độc: {poisoned}): Assert {k} bb{bb} THẤT BẠI với đầu vào {input:?} nhưng bộ kiểm đã xác nhận\n{}",
+                    p.src
+                );
+            } else if certified.contains(&key) {
+                cov.certified_hits += 1;
+            }
+        }
+    }
+}
+
+fn programs() -> u64 {
+    std::env::var("GT_INVCHECK_PROGRAMS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(300)
+}
+
+fn run(poisoned: bool) {
+    let mut cov = Cov::default();
+    for seed in 1..=programs() {
+        one(seed, poisoned, &mut cov);
+    }
+    eprintln!("đầu độc={poisoned}: {cov:?}");
+    assert!(
+        cov.programs > 0 && cov.failing > 0 && cov.certified_hits > 0,
+        "oracle không có răng: {cov:?}"
+    );
+}
+
+#[test]
+fn certified_asserts_never_fail_m7_candidates() {
+    run(false);
+}
+
+#[test]
+fn certified_asserts_never_fail_poisoned_candidates() {
+    run(true);
+}

@@ -3011,6 +3011,49 @@ impl<'a> DomainQuery<'a> {
     pub fn local_interval(&self, loc: gt_mir::Location, l: gt_mir::Local) -> Option<Interval> {
         self.interval_at(loc, &Term::Var(l.0))
     }
+
+    /// NGHIÊN CỨU R1 (docs/research/R1_CERTIFIED_INVARIANTS.md): ỨNG VIÊN bất biến ở ĐẦU khối `bb` (trước biến bóng), dạng các
+    /// mệnh đề tuyến tính trên biến `Var(l)` = local `l` và `Var(LEN_BASE + r)` = độ dài lát của gốc `r`. KHÔNG phải sự thật: bộ kiểm
+    /// độc lập `gt-invcheck` chỉ giữ những mệnh đề nó tự chứng minh là quy nạp (Houdini) bằng kernel. `[False]` = phân tích cho rằng
+    /// khối không tới được (cũng chỉ là ứng viên). Không dùng ở đường biên dịch.
+    #[must_use]
+    pub fn block_candidates(&self, bb: usize) -> Vec<Prop> {
+        let Some(Some(s)) = self.states.get(bb) else {
+            return vec![Prop::False];
+        };
+        if s.env.is_dead() {
+            return vec![Prop::False];
+        }
+        let keep = |v: VarId| v < BOOL_BASE;
+        let vars: Vec<VarId> = s.env.vars().filter(|v| keep(*v)).collect();
+        let mut out = Vec::new();
+        for v in &vars {
+            let iv = s.env.interval(*v);
+            if let crate::interval::B::Fin(lo) = iv.lo {
+                out.push(Prop::Le(Term::Int(lo), Term::Var(*v)));
+            }
+            if let crate::interval::B::Fin(hi) = iv.hi {
+                out.push(Prop::Le(Term::Var(*v), Term::Int(hi)));
+            }
+        }
+        for x in &vars {
+            for y in &vars {
+                if x != y
+                    && let Some(c) = s.env.zone_bound(*x, *y)
+                {
+                    out.push(Prop::Le(Term::sub(Term::Var(*x), Term::Var(*y)), Term::int(c)));
+                }
+            }
+        }
+        out.extend(s.facts.iter().cloned());
+        out
+    }
+
+    /// Số khối của thân (để duyệt ứng viên).
+    #[must_use]
+    pub fn block_count(&self) -> usize {
+        self.states.len()
+    }
 }
 
 #[cfg(test)]

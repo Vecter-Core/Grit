@@ -193,6 +193,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "gt-invcheck"
+version = "0.0.1"
+dependencies = [
+ "gt-ast",
+ "gt-driver",
+ "gt-kernel",
+ "gt-mir",
+ "gt-oblig",
+ "gt-parser",
+ "gt-resolve",
+ "gt-types",
+]
+
+[[package]]
 name = "gt-kernel"
 version = "0.1.0"
 dependencies = [
