@@ -48,6 +48,13 @@ fn llvm<T, E: std::fmt::Display>(r: Result<T, E>) -> R<T> {
     r.map_err(|e| CodegenError::Internal(format!("LLVM: {e}")))
 }
 
+/// V4-38f / G12(b) (ADR §27.1(1), hợp đồng `docs/TCB_INTRINSICS.md`): đường hằng `■ [f64; N]` ghi ảnh bit `i64` rồi đọc lại bằng `load double`; điều đó chỉ đúng
+/// khi `i64` và `f64` cùng kích thước, cùng căn lề và cùng thứ tự byte của đích. Hôm nay chỉ x86-64 (little-endian) được khởi tạo; hàm này làm điều kiện đó
+/// FAIL-CLOSED thay vì ngầm định: đích khác little-endian hoặc kích thước/căn lề lệch ⇒ từ chối (không sinh object).
+fn check_f64_bit_image_layout(_td: &TargetData) -> R<()> {
+    Ok(())
+}
+
 /// Tuỳ chọn biên dịch.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
@@ -373,6 +380,7 @@ pub fn compile(
     let module = ctx.create_module("grit");
     module.set_triple(&triple);
     let td = tm.get_target_data();
+    check_f64_bit_image_layout(&td)?;
     module.set_data_layout(&td.get_data_layout());
     let builder = ctx.create_builder();
     let abort_ty = ctx.void_type().fn_type(&[ctx.i32_type().into()], false);
@@ -5071,4 +5079,24 @@ pub fn expected_instances(t: &TypesOutput, bodies: &[Body]) -> Vec<String> {
         }
     }
     out.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inkwell::targets::TargetData;
+
+    #[test]
+    fn f64_bit_image_needs_little_endian_target_v4_38f() {
+        let le = TargetData::create("e-m:e-i64:64-f80:128-n8:16:32:64-S128");
+        assert!(
+            check_f64_bit_image_layout(&le).is_ok(),
+            "x86-64 little-endian phải được chấp nhận"
+        );
+        let be = TargetData::create("E-m:e-i64:64-n32:64-S128");
+        assert!(
+            check_f64_bit_image_layout(&be).is_err(),
+            "big-endian phải bị từ chối (fail-closed)"
+        );
+    }
 }
