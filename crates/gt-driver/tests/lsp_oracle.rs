@@ -60,8 +60,8 @@ fn check_set(file: &Path, text: &str) -> Result<Vec<D>, String> {
         .arg("--json")
         .output()
         .map_err(|e| format!("không chạy được gritc check: {e}"))?;
-    let j: Value =
-        serde_json::from_slice(&out.stdout).map_err(|e| format!("check --json không phải JSON: {e}"))?;
+    let j: Value = serde_json::from_slice(&out.stdout)
+        .map_err(|e| format!("check --json không phải JSON: {e}"))?;
     let mut v = Vec::new();
     for d in j["diagnostics"].as_array().ok_or("thiếu diagnostics")? {
         if d["file"].as_str() != Some("main.gt") {
@@ -89,7 +89,9 @@ fn lsp_set(diags: &[Value], text: &str) -> Result<Vec<D>, String> {
     let mut v = Vec::new();
     for d in diags {
         let line = d["range"]["start"]["line"].as_u64().ok_or("thiếu line")?;
-        let col = d["range"]["start"]["character"].as_u64().ok_or("thiếu character")?;
+        let col = d["range"]["start"]["character"]
+            .as_u64()
+            .ok_or("thiếu character")?;
         let level = match d["severity"].as_u64() {
             Some(1) => "error",
             Some(2) => "warn",
@@ -167,7 +169,9 @@ impl Server {
         });
         let mut s = Server { child, stdin, rx };
         s.send(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}));
-        let init = s.rx.recv_timeout(WAIT).expect("initialize không được trả lời");
+        let init =
+            s.rx.recv_timeout(WAIT)
+                .expect("initialize không được trả lời");
         assert_eq!(init["id"], 1, "{init}");
         s.send(&json!({"jsonrpc":"2.0","method":"initialized","params":{}}));
         s

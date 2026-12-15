@@ -36,7 +36,10 @@ impl Server {
         let mut len = 0usize;
         loop {
             let mut l = String::new();
-            assert!(self.out.read_line(&mut l).expect("đọc") > 0, "máy chủ đóng sớm");
+            assert!(
+                self.out.read_line(&mut l).expect("đọc") > 0,
+                "máy chủ đóng sớm"
+            );
             let l = l.trim_end().to_string();
             if l.is_empty() {
                 break;
@@ -95,7 +98,11 @@ fn loose_file_is_checked_without_std_like_gritc_check() {
 #[test]
 fn project_without_std_dependency_is_checked_without_std() {
     let d = fresh("nodep");
-    std::fs::write(d.join("rig.toml"), "[package]\nname = \"p\"\nversion = \"0.1.0\"\n\n[dependencies]\n").expect("rig.toml");
+    std::fs::write(
+        d.join("rig.toml"),
+        "[package]\nname = \"p\"\nversion = \"0.1.0\"\n\n[dependencies]\n",
+    )
+    .expect("rig.toml");
     let mut s = Server::start();
     assert_eq!(s.codes(&d.join("main.gt"), POLY), ["E0703"]);
     let _ = std::fs::remove_dir_all(&d);
@@ -134,8 +141,44 @@ fn loose_file_importing_std_reports_an_error_like_gritc_check() {
         .map(|x| x["code"].as_str().unwrap_or("").to_string())
         .collect();
     want.sort();
-    assert!(!want.is_empty(), "gritc check phải báo lỗi khi không có std: {j}");
+    assert!(
+        !want.is_empty(),
+        "gritc check phải báo lỗi khi không có std: {j}"
+    );
     let mut s = Server::start();
     assert_eq!(s.codes(&main, USES_STD), want);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// `std` chỉ tính khi là KHOÁ phụ thuộc thật: dòng chú thích `# std = …` và khoá giống tên (`stdx = …`) không đồng nạp `std`.
+#[test]
+fn commented_or_look_alike_dependency_is_not_std() {
+    let d = fresh("lookalike");
+    std::fs::write(
+        d.join("rig.toml"),
+        "[package]\nname = \"p\"\nversion = \"0.1.0\"\n\n[dependencies]\n# std = { path = \"../std\" }\nstdx = { path = \"../stdx\" }\n",
+    )
+    .expect("rig.toml");
+    let mut s = Server::start();
+    assert_eq!(s.codes(&d.join("main.gt"), POLY), ["E0703"]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// `rig.toml` nằm ở thư mục TỔ TIÊN xa hơn thư mục của tệp vẫn là dự án của tệp (như `edition`).
+#[test]
+fn std_dependency_of_an_ancestor_project_is_found() {
+    let d = fresh("ancestor");
+    std::fs::write(
+        d.join("rig.toml"),
+        "[package]\nname = \"p\"\nversion = \"0.1.0\"\n\n[dependencies]\nstd = { path = \"../std\" }\n",
+    )
+    .expect("rig.toml");
+    let sub = d.join("src");
+    std::fs::create_dir_all(&sub).expect("mkdir");
+    let mut s = Server::start();
+    assert_eq!(
+        s.codes(&sub.join("main.gt"), USES_STD),
+        Vec::<String>::new()
+    );
     let _ = std::fs::remove_dir_all(&d);
 }
