@@ -1975,3 +1975,217 @@ fn v4_13b_global_initializer_constant_expressions_stay_rejected_by_g12() {
         assert!(has(&post, "G12"), "sau tối ưu, {g}: {post:?}");
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// G15 (V4-14, ADR §28.9 (a), `docs/TCB_INTRINSICS.md` mục G): thuộc tính ĐIỂM GỌI. Phòng thủ — không tới được từ nguồn Grit (đo D0 lại: chỉ `noreturn` ở
+// `gritrt_abort`/`gritrt_exit` và `align` ở `llvm.memcpy/memmove`). IR văn bản dựng tay; mỗi ca khẳng định vi phạm có tiền tố "G15".
+
+const G15_PRE: &str = "G15 thuộc tính điểm gọi";
+
+/// IR đầy đủ (tự khai báo `gritrt_abort`): `body` đặt SAU các khai báo; `attrs` = dòng `attributes #0 = {…}`.
+fn g15_ir(decls: &str, body: &str, attrs: &str) -> String {
+    format!(
+        "declare void @gritrt_abort(i32) noreturn\n{decls}\ndefine void @g(ptr %p) {{\nbb0:\n  ret void\n}}\n\
+define void @f(ptr %p, ptr %q, ptr %fp) {{\nbb0:\n{body}\n  ret void\n}}\n{attrs}\n"
+    )
+}
+
+/// G15 (A)/(B): từ chối TRƯỚC tối ưu mọi thuộc tính điểm gọi ngoài danh sách cho phép đóng.
+#[test]
+fn g15_rejects_call_site_attributes_outside_the_closed_allowlist_v4_14() {
+    let nr = "attributes #0 = { noreturn }";
+    let cases: Vec<(&str, String)> = vec![
+        // (1) `noreturn` ở điểm gọi hàm Grit có thân
+        (
+            "noreturn ở hàm Grit có thân",
+            g15_ir("", "  call void @g(ptr %p) #0", nr),
+        ),
+        // (2) `noreturn` ở điểm gọi runtime CÓ trả về
+        (
+            "noreturn ở runtime có trả về",
+            g15_ir(
+                "declare void @gritrt_write_u64(i64)",
+                "  call void @gritrt_write_u64(i64 1) #0",
+                nr,
+            ),
+        ),
+        // (4) `noreturn nounwind` ở điểm gọi gritrt_abort
+        (
+            "noreturn nounwind ở gritrt_abort",
+            g15_ir(
+                "",
+                "  call void @gritrt_abort(i32 1) #0",
+                "attributes #0 = { noreturn nounwind }",
+            ),
+        ),
+        // (5) thêm thuộc tính chuỗi
+        (
+            "noreturn kèm chuỗi ở gritrt_abort",
+            g15_ir(
+                "",
+                "  call void @gritrt_abort(i32 1) #0",
+                "attributes #0 = { noreturn \"foo\"=\"bar\" }",
+            ),
+        ),
+        // (6) thuộc tính tham số ở gritrt_abort
+        (
+            "noundef tham số ở gritrt_abort",
+            g15_ir("", "  call void @gritrt_abort(i32 noundef 1) #0", nr),
+        ),
+        // (7) thuộc tính trả về
+        (
+            "nonnull trả về ở gritrt_heap_alloc",
+            g15_ir(
+                "declare ptr @gritrt_heap_alloc(i64)",
+                "  %r = call nonnull ptr @gritrt_heap_alloc(i64 8)",
+                "",
+            ),
+        ),
+        // (8) thuộc tính tham số ở hàm Grit
+        (
+            "noalias tham số",
+            g15_ir("", "  call void @g(ptr noalias %p)", ""),
+        ),
+        (
+            "byval tham số",
+            g15_ir("", "  call void @g(ptr byval([4 x i64]) %p)", ""),
+        ),
+        (
+            "dereferenceable tham số",
+            g15_ir("", "  call void @g(ptr dereferenceable(64) %p)", ""),
+        ),
+        // (9..12) intrinsic bộ nhớ
+        (
+            "memcpy noalias align 8",
+            g15_ir(
+                "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)",
+                "  call void @llvm.memcpy.p0.p0.i64(ptr noalias align 8 %p, ptr align 8 %q, i64 8, i1 false)",
+                "",
+            ),
+        ),
+        (
+            "memcpy align 32",
+            g15_ir(
+                "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)",
+                "  call void @llvm.memcpy.p0.p0.i64(ptr align 32 %p, ptr align 8 %q, i64 8, i1 false)",
+                "",
+            ),
+        ),
+        (
+            "memmove align 8 dereferenceable",
+            g15_ir(
+                "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)",
+                "  call void @llvm.memmove.p0.p0.i64(ptr align 8 dereferenceable(8) %p, ptr align 8 %q, i64 8, i1 false)",
+                "",
+            ),
+        ),
+        (
+            "memset align 8",
+            g15_ir(
+                "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)",
+                "  call void @llvm.memset.p0.i64(ptr align 8 %p, i8 0, i64 8, i1 false)",
+                "",
+            ),
+        ),
+        // `align` ở đối số KHÔNG phải con trỏ đích/nguồn (Param(2) là độ dài) — không được phép
+        (
+            "memcpy align ở Param(2)",
+            g15_ir(
+                "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)",
+                "  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %p, ptr align 8 %q, i64 align 8 8, i1 false)",
+                "",
+            ),
+        ),
+        // (14) lời gọi gián tiếp mang noreturn
+        (
+            "noreturn ở lời gọi gián tiếp",
+            g15_ir("", "  call void %fp(ptr %p) #0", nr),
+        ),
+        // (3) khai báo gritrt_abort KHÔNG noreturn nhưng điểm gọi có: điều kiện (iv)
+        (
+            "noreturn ở điểm gọi nhưng khai báo không",
+            "declare void @gritrt_abort(i32)\ndefine void @f() {\nbb0:\n  call void @gritrt_abort(i32 1) #0\n  ret void\n}\nattributes #0 = { noreturn }\n"
+                .to_string(),
+        ),
+    ];
+    for (what, ir) in cases {
+        let ctx = Context::create();
+        let w = world_from_text(&ctx, &ir);
+        let pre = w.check();
+        assert!(has(&pre, G15_PRE), "trước tối ưu, {what}: {pre:?}\n{ir}");
+    }
+}
+
+/// G15 dương: đúng các dạng codegen thật phát (trap `gritrt_abort` noreturn + `unreachable`; `gritrt_exit` noreturn; `llvm.memcpy` align 8/8; `llvm.memmove` align 1/1;
+/// `align` 2/4/16 trong trần; lời gọi trần) KHÔNG bị G15.
+#[test]
+fn g15_accepts_the_call_site_attributes_codegen_emits_v4_14() {
+    let ok: Vec<(&str, String)> = vec![
+        (
+            "trap",
+            "declare void @gritrt_abort(i32) noreturn\ndefine void @f() {\nbb0:\n  br label %trap.0\ntrap.0:\n  call void @gritrt_abort(i32 3) #0\n  unreachable\n}\nattributes #0 = { noreturn }\n"
+                .to_string(),
+        ),
+        (
+            "exit",
+            "declare void @gritrt_abort(i32) noreturn\ndeclare void @gritrt_exit(i32) noreturn\ndefine void @f() {\nbb0:\n  call void @gritrt_exit(i32 0) #0\n  ret void\n}\nattributes #0 = { noreturn }\n"
+                .to_string(),
+        ),
+        (
+            "memcpy 8/8",
+            g15_ir(
+                "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)",
+                "  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %p, ptr align 8 %q, i64 8, i1 false)",
+                "",
+            ),
+        ),
+        (
+            "memmove 1/1",
+            g15_ir(
+                "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)",
+                "  call void @llvm.memmove.p0.p0.i64(ptr align 1 %p, ptr align 1 %q, i64 8, i1 false)",
+                "",
+            ),
+        ),
+        (
+            "memcpy 16/2",
+            g15_ir(
+                "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)",
+                "  call void @llvm.memcpy.p0.p0.i64(ptr align 16 %p, ptr align 2 %q, i64 8, i1 false)",
+                "",
+            ),
+        ),
+        ("trần", g15_ir("", "  call void @g(ptr %p)", "")),
+    ];
+    for (what, ir) in ok {
+        let ctx = Context::create();
+        let w = world_from_text(&ctx, &ir);
+        let pre = w.check();
+        assert!(!has(&pre, "G15"), "trước tối ưu, {what}: {pre:?}\n{ir}");
+    }
+}
+
+/// G15 (a′), SAU tối ưu: thuộc tính chuỗi không an toàn ở điểm gọi (`UNSAFE_FP_ATTRS`) bị từ chối cả trước VÀ sau; thuộc tính enum/tham số KHÔNG bị cấm sau tối ưu.
+#[test]
+fn g15_rejects_unsafe_fp_call_site_strings_before_and_after_optimization_v4_14() {
+    for attr in [
+        "\"unsafe-fp-math\"=\"true\"",
+        "\"fp-contract\"=\"fast\"",
+        "\"no-nans-fp-math\"=\"true\"",
+    ] {
+        let ir = format!(
+            "define double @g(double %x) {{\nbb0:\n  ret double %x\n}}\n\
+define double @f(double %x) {{\nbb0:\n  %r = call double @g(double %x) #0\n  ret double %r\n}}\nattributes #0 = {{ {attr} }}\n"
+        );
+        let (pre, post) = (text_check(&ir), text_post(&ir));
+        assert!(has(&pre, "G15"), "trước tối ưu, {attr}: {pre:?}");
+        assert!(has(&post, "G15"), "sau tối ưu, {attr}: {post:?}");
+    }
+    // sau tối ưu KHÔNG cấm thuộc tính tham số/enum (LLVM tự suy)
+    let ir = "define void @g(ptr %p) {\nbb0:\n  ret void\n}\ndefine void @f(ptr %p) {\nbb0:\n  call void @g(ptr noalias nonnull %p)\n  ret void\n}\n";
+    assert!(
+        !has(&text_post(ir), "G15"),
+        "sau tối ưu không kiểm enum/tham số: {:?}",
+        text_post(ir)
+    );
+}
