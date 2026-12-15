@@ -2237,3 +2237,39 @@ define void @f(ptr %p) {\nbb0:\n  call void @g(ptr %p) #0\n  ret void\n}\nattrib
         text_post(mixed)
     );
 }
+
+/// G15 (A) — từng điều kiện của ngoại lệ `noreturn` phải TỰ GIỮ (đột biến tay V4-14): (ii) callee KHÔNG phải `gritrt_abort`/`gritrt_exit` dù khai báo của nó cũng `noreturn`;
+/// (iii) callee TÊN `gritrt_abort` nhưng có THÂN (không phải khai báo); (A) thuộc tính enum KHÁC `noreturn` (đứng một mình) ở điểm gọi `gritrt_abort`.
+#[test]
+fn g15_noreturn_exception_needs_every_condition_v4_14() {
+    let nr = "attributes #0 = { noreturn }";
+    let cases: Vec<(&str, String)> = vec![
+        (
+            "(ii) runtime khác, khai báo cũng noreturn",
+            g15_ir(
+                "declare void @gritrt_write_u64(i64) noreturn",
+                "  call void @gritrt_write_u64(i64 1) #0",
+                nr,
+            ),
+        ),
+        (
+            "(iii) gritrt_abort có thân",
+            format!(
+                "define void @gritrt_abort(i32 %c) noreturn {{\nbb0:\n  unreachable\n}}\ndefine void @f() {{\nbb0:\n  call void @gritrt_abort(i32 1) #0\n  ret void\n}}\n{nr}\n"
+            ),
+        ),
+        (
+            "enum khác noreturn một mình",
+            g15_ir(
+                "",
+                "  call void @gritrt_abort(i32 1) #0",
+                "attributes #0 = { nounwind }",
+            ),
+        ),
+    ];
+    for (what, ir) in cases {
+        let ctx = Context::create();
+        let pre = world_from_text(&ctx, &ir).check();
+        assert!(has(&pre, G15_PRE), "{what}: {pre:?}\n{ir}");
+    }
+}
