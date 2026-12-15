@@ -1853,7 +1853,7 @@ define void @f() {\nbb0:\n  call void @llvm.experimental.noalias.scope.decl(meta
     let token_ir = "declare token @llvm.coro.id(i32, ptr, ptr, ptr)\n\
 define void @f() {\nbb0:\n  %t = call token @llvm.coro.id(i32 0, ptr null, ptr null, ptr null)\n  ret void\n}\n";
     // metadata chỉ ở tiêu đề khai báo (không có lời gọi) cũng bị bắt: tiêu đề là nguồn gốc của toán hạng
-    let header_only = "declare void @llvm.dbg.value(metadata, metadata, metadata)\n\
+    let header_only = "declare void @llvm.experimental.noalias.scope.decl(metadata)\n\
 define void @f() {\nbb0:\n  ret void\n}\n";
     for (what, ir) in [
         ("metadata", metadata_ir),
