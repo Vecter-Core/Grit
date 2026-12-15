@@ -69,6 +69,8 @@ Nhãn hiện hành: **`1.0.0-rc7`** (ứng viên, **CHƯA** phải `1.0.0-seed`)
 **Việc chỉ người làm được**: đọc `KNOWN_LIMITATIONS.md` (#6); thử `editors/vscode` trong VS Code thật (`docs/QUICKSTART_VSCODE.md`); mở hai phiên capstone sạch (Haiku 5.5, Sonnet 5.5; `docs/CAPSTONE.md`); fuzz qua đêm `bash tools/fuzz_loop.sh 26 --parallel` (đóng WSL/trình duyệt để bộ nhớ ảo ≥ 4 GB); cài đặt GitHub (Secret scanning, Push protection, Private vulnerability reporting, Actions chỉ-đọc).
 **Việc AI làm được khi có lệnh**: cổng Linux rc7; S3 (fuzz WSL + TSan); S4 (độ phủ nhóm D); fuzz typechecker trong `fuzz.yml` (target `check` ĐÃ thêm 2026-12-03, chưa chạy trên GitHub; xem HISTORY); phiên Opus đọc mã checker (R11c).
 
+**L17-D2 (2026-12-15, Sonnet 5.5; CHỜ DUYỆT, cổng clone sạch CHƯA CHẠY trên mã này):** verifier GLIR GL1–GL5, GL7, GL8 đã làm (V4-07/40/41/42a,b/43; xem `docs/HISTORY.md`, `docs/FIELD_BUGS.md` FB-V4-07/40/41/42/43). **Chờ Opus: GL6** (V4-42c) DỪNG vì làm đỏ hai mẫu corpus viết tay (`tests/glir/pass/io_read.glir`, `io_write_file.glir`): đổi tên global trong hai mẫu rồi áp luật, hoặc bỏ GL6. **Chưa làm:** D3 (Guard G16, G14, G8′, V4-13b, G15) và D4 (GL9).
+
 ## 8. Quyết định đã ỦY QUYỀN cho kiến trúc sư (2026-11-18/20; Giang đảo được bằng một tin nhắn)
 - #9 (361/591/554) chấp nhận có điều kiện; #10 (30 đột biến M7 chỉ có lập luận) chấp nhận có điều kiện, **`--checks=proven` giữ THỬ NGHIỆM** (bị từ chối cùng `release*`, không làm mặc định).
 - Đọc chéo khác họ: "đạt có điều kiện" CHỈ cho intrinsic/runtime/Guard; không nâng thành "TCB đã kiểm toán". H7/H8 không có TSan/loom: chấp nhận rủi ro cho Seed; nói thẳng trong `SAFETY_CLAIMS`.
