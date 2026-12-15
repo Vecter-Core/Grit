@@ -227,6 +227,13 @@ fn polgen(seed: u64) -> String {
     ) -> String {
         let cond = ["c", "d"][r.below(2) as usize];
         match r.below(if depth > 1 { 6 } else { 8 }) {
+            0 if top && r.chance(30) => {
+                // ghi qua `&!&i32`: khoản vay mới chảy vào region của `q` qua tham chiếu bất biến (cần luật subset qua cạnh)
+                let name = format!("r{}", vars.len());
+                let (a, b) = (*r.pick(places), *r.pick(places));
+                vars.push((name.clone(), false));
+                format!("μ{name} ≔ &{a}; p{name} ≔ &!{name}; *p{name} ← &{b};")
+            }
             0 if top => {
                 let name = format!("r{}", vars.len());
                 let uniq = r.chance(75);

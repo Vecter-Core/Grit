@@ -51,4 +51,4 @@ Các hướng còn lại ghi nhận, chưa mở.
 ### R2
 - Câu hỏi: một borrowck thứ hai viết theo quan hệ Datalog có đồng ý với borrowck hiện tại trên toàn bộ test và chương trình sinh ngẫu nhiên?
 - Kiểm chứng: thử vi sai; mọi bất đồng được phân loại (lỗi borrowck cũ / lỗi borrowck mới / khác biệt chủ ý).
-- **Trạng thái: mẫu thử xong** — xem `R2_POLONIUS.md`: 12 942 chương trình, Polonius không bao giờ báo thêm lỗi; nhận thêm 469/6000 chương trình nhắm mục tiêu, oracle sạch cả 469.
+- **Trạng thái: mẫu thử xong** — xem `R2_POLONIUS.md`: 12 942 chương trình, Polonius không bao giờ báo thêm lỗi; nhận thêm 358/6000 chương trình nhắm mục tiêu, oracle sạch cả 358.
