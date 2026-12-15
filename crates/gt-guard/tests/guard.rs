@@ -1874,3 +1874,33 @@ define void @f() {\nbb0:\n  %metadata = load i64, ptr @static.token\n  store i64
     assert_eq!(text_check(ir), Vec::<String>::new());
     assert_eq!(text_post(ir), Vec::<String>::new());
 }
+
+/// G14 (V4-12): `section` trên MỌI hàm (có thân hoặc khai báo) và MỌI global (kể cả số nguyên thuần/`zeroinitializer` mà G12 cho qua) ⇒ "G14",
+/// cả trước VÀ sau tối ưu. Phản ví dụ gồm các PoC của Gemini (`.init_array`, `.fini_array`, `.CRT$XC*`, `.init`).
+#[test]
+fn g14_rejects_section_on_functions_and_globals_v4_12() {
+    let cases = [
+        // global số nguyên thuần trong `.init_array` (địa chỉ tuyệt đối ở bản không-PIE): G12 cho qua, G14 phải bắt
+        "@static.x = global i64 4198400, section \".init_array\"\ndefine void @f() {\nbb0:\n  ret void\n}\n",
+        "@static.z = global [1 x i64] zeroinitializer, section \".fini_array\"\ndefine void @f() {\nbb0:\n  ret void\n}\n",
+        "@str.a = constant [2 x i8] c\"hi\", section \".CRT$XCU\"\ndefine void @f() {\nbb0:\n  ret void\n}\n",
+        // hàm định nghĩa trong `.init` (chạy trong `_init`)
+        "define void @f() section \".init\" {\nbb0:\n  ret void\n}\n",
+        // hàm chỉ khai báo mang section
+        "declare void @gritrt_exit(i32) section \".x\"\ndefine void @f() {\nbb0:\n  ret void\n}\n",
+    ];
+    for ir in cases {
+        let (pre, post) = (text_check(ir), text_post(ir));
+        assert!(has(&pre, "G14"), "trước tối ưu: {ir}\n{pre:?}");
+        assert!(has(&post, "G14"), "sau tối ưu: {ir}\n{post:?}");
+    }
+}
+
+/// G14 dương: hàm/global không `section` (kể cả tên chứa chữ `section`) giữ nguyên được chấp nhận.
+#[test]
+fn g14_accepts_globals_and_functions_without_section_v4_12() {
+    let ir = "@static.section = global i64 7\n@\"static.in section\" = global i64 0\n@str.s = constant [7 x i8] c\"section\"\n\
+define void @f() {\nbb0:\n  store i64 1, ptr @static.section\n  ret void\n}\n";
+    assert_eq!(text_check(ir), Vec::<String>::new());
+    assert_eq!(text_post(ir), Vec::<String>::new());
+}
