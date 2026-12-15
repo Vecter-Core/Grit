@@ -51,7 +51,23 @@ fn llvm<T, E: std::fmt::Display>(r: Result<T, E>) -> R<T> {
 /// V4-38f / G12(b) (ADR §27.1(1), hợp đồng `docs/TCB_INTRINSICS.md`): đường hằng `■ [f64; N]` ghi ảnh bit `i64` rồi đọc lại bằng `load double`; điều đó chỉ đúng
 /// khi `i64` và `f64` cùng kích thước, cùng căn lề và cùng thứ tự byte của đích. Hôm nay chỉ x86-64 (little-endian) được khởi tạo; hàm này làm điều kiện đó
 /// FAIL-CLOSED thay vì ngầm định: đích khác little-endian hoặc kích thước/căn lề lệch ⇒ từ chối (không sinh object).
-fn check_f64_bit_image_layout(_td: &TargetData) -> R<()> {
+fn check_f64_bit_image_layout(td: &TargetData, ctx: &Context) -> R<()> {
+    use inkwell::targets::ByteOrdering;
+    if td.get_byte_ordering() != ByteOrdering::LittleEndian {
+        return unsupported(
+            "đích không phải little-endian: ảnh bit f64/i64 của `■ [f64; N]` chưa được hỗ trợ ở đích này (G12(b))",
+        );
+    }
+    let (i, f) = (ctx.i64_type(), ctx.f64_type());
+    let same = td.get_abi_size(&i) == 8
+        && td.get_abi_size(&f) == 8
+        && td.get_store_size(&i) == td.get_store_size(&f)
+        && td.get_abi_alignment(&i) == td.get_abi_alignment(&f);
+    if !same {
+        return unsupported(
+            "đích có f64 và i64 khác kích thước hoặc căn lề: ảnh bit `■ [f64; N]` không hợp lệ ở đích này (G12(b))",
+        );
+    }
     Ok(())
 }
 
@@ -380,7 +396,7 @@ pub fn compile(
     let module = ctx.create_module("grit");
     module.set_triple(&triple);
     let td = tm.get_target_data();
-    check_f64_bit_image_layout(&td)?;
+    check_f64_bit_image_layout(&td, &ctx)?;
     module.set_data_layout(&td.get_data_layout());
     let builder = ctx.create_builder();
     let abort_ty = ctx.void_type().fn_type(&[ctx.i32_type().into()], false);
@@ -5090,12 +5106,12 @@ mod tests {
     fn f64_bit_image_needs_little_endian_target_v4_38f() {
         let le = TargetData::create("e-m:e-i64:64-f80:128-n8:16:32:64-S128");
         assert!(
-            check_f64_bit_image_layout(&le).is_ok(),
+            check_f64_bit_image_layout(&le, &Context::create()).is_ok(),
             "x86-64 little-endian phải được chấp nhận"
         );
         let be = TargetData::create("E-m:e-i64:64-n32:64-S128");
         assert!(
-            check_f64_bit_image_layout(&be).is_err(),
+            check_f64_bit_image_layout(&be, &Context::create()).is_err(),
             "big-endian phải bị từ chối (fail-closed)"
         );
     }
