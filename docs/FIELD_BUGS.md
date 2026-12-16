@@ -856,5 +856,5 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 ## FB-V4-28 — ĐÃ SỬA (TCB phòng thủ, GL9, ADR §28.5, 2026-12-16)
 
 - **Lỗi.** Bộ hạ GLIR→LLVM chỉ tìm hàm trùng tên. Hàm `glir.g.s0` đụng global `s0`, LLVM có thể tự đổi tên. D0 qua `golden_glir` không thấy vi phạm trên đầu ra thật.
-- **ĐỎ** `2143247`, `gl9_reserved_symbols` lọt cả sáu ca (exit 101). **Sửa** `9bbe6e6` chặn symbol trùng và tiền tố dành riêng, kiểm tên sau Guard. `a760ae1` cập nhật đối chứng theo quyết định kiến trúc sư.
-- **Oracle.** `gl9_trampoline_and_separate_namespaces` kiểm tên đầu ra thật. `gl9_guard_rejects_duplicate_and_truncated_symbols` đưa tên trùng và tên chứa NUL qua bảng Guard. Bỏ hậu điều kiện ⇒ exit 101. Xem HISTORY L17-D4 và MUT_V4_L17D.jsonl.
+- **ĐỎ** khi chạy lại `2143247` (14 xanh, 1 đỏ), `gl9_reserved_symbols` lọt cả sáu ca (exit 101). **Sửa** `9bbe6e6` chặn symbol trùng và tiền tố dành riêng, kiểm tên sau Guard. `a760ae1` cập nhật đối chứng theo quyết định kiến trúc sư.
+- **Oracle.** Đối chứng dương `gl9_trampoline_and_separate_namespaces` xanh cả trước sửa, kiểm tên đầu ra thật. `gl9_guard_rejects_duplicate_and_truncated_symbols` đưa tên trùng và tên chứa NUL qua bảng Guard. Bỏ riêng hậu điều kiện hoặc kiểm trùng hàm trên `ef97557` ⇒ exit 101 mỗi lần. Xem HISTORY L17-D4 và MUT_V4_L17D.jsonl.
