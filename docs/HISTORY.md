@@ -590,3 +590,7 @@ Lần chạy trên a366cb8 ĐỎ ở test:gt-glirllvm (16 test; G12 từ chối 
 - **fail_open:** +1 mục (`ranking.rs` `unwrap_or_default`, AN TOÀN: ICE/ngắt ⇒ không đầu vòng nào được chứng nhận ⇒ GIỮ E0701) vào `docs/fail_open_classification.tsv` + baseline.
 - **Phụ thuộc:** `gt-rank` chỉ phụ thuộc crate nội bộ (không crate ngoài mới); `cargo deny` KHÔNG có trên máy này ⇒ job `deny` CHƯA KIỂM.
 - **CHƯA KIỂM:** `gate_clean`, CI, Windows (tên test mới cần dispatch `winlist` để vào `platform_tests_windows.list` — KHÔNG tự sửa tệp đó; xem danh sách ở báo cáo), `cargo deny`, 31 đột biến sống sót của bộ dịch, bản thử trên mã nguồn thật ngoài corpus, thời gian biên dịch ở `--term=ranking` trên chương trình lớn, đọc chéo bộ dịch (TCB).
+
+### L17-D4 — GL9 (V4-28, 2026-12-16, Codex)
+
+- Bước 4 trên `a760ae1`, mỗi lần bỏ riêng một phần trong `gt-glirllvm/src/lib.rs`, chạy `timeout 840 cargo test -p gt-glirllvm --test backend -- --test-threads=2` rồi khôi phục. Bỏ dòng 298 (get_global) exit 0, vì (b) chặn cả hai họ global có trước. Bỏ 299–300 (b) exit 101, hai test đỏ. Bỏ 324–348 (c) exit 0, 15 test ban đầu chưa ép LLVM đổi tên qua được (a)(b).
