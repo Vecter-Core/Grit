@@ -180,6 +180,7 @@ struct Cx<'c, 'm> {
     g: &'m gt_glir::Module,
     funcs: BTreeMap<String, FunctionValue<'c>>,
     globals: BTreeMap<String, GlobalValue<'c>>,
+    names: Names<'c>,
     abort_fn: FunctionValue<'c>,
     obl_kind: u32,
     /// kiểu LLVM (LLVM gộp kiểu struct vô danh trùng cấu trúc ⇒ so con trỏ, rẻ) đã đối chiếu bố cục với `DataLayout`; KHÔNG khoá theo `Ty`:
@@ -229,15 +230,14 @@ pub fn lower<'c>(
         g,
         funcs: BTreeMap::new(),
         globals: BTreeMap::new(),
+        names: vec![(abort_fn.as_global_value(), "gritrt_abort".into())],
         abort_fn,
         obl_kind: ctx.get_kind_id("gt.obl"),
         checked: BTreeSet::new(),
     };
     for gl in &g.globals {
         let init = ctx.const_string(&gl.bytes, false);
-        let v = cx
-            .module
-            .add_global(init.get_type(), None, &format!("glir.g.{}", gl.name));
+        let v = cx.add_named_global(init.get_type(), format!("glir.g.{}", gl.name));
         v.set_initializer(&init);
         v.set_constant(true);
         v.set_linkage(Linkage::Private);
@@ -250,9 +250,7 @@ pub fn lower<'c>(
         let lt = cx.ty(&st.ty)?;
         let al = u32::try_from(gt_glir::layout::layout(&st.ty).align.max(1))
             .map_err(|_| format!("static `@{}`: căn lề quá lớn", st.name))?;
-        let v = cx
-            .module
-            .add_global(lt, None, &format!("glir.s.{}", st.name));
+        let v = cx.add_named_global(lt, format!("glir.s.{}", st.name));
         v.set_initializer(&lt.const_zero());
         v.set_constant(false);
         v.set_linkage(Linkage::Private);
@@ -279,10 +277,9 @@ pub fn lower<'c>(
             ));
         }
         let ft = cx.fn_type(&d.params, &d.ret)?;
-        let f = cx.module.add_function(&d.name, ft, None);
+        let f = cx.add_named_fn(&d.name, ft);
         cx.funcs.insert(d.name.clone(), f);
     }
-    let mut symbols = Vec::with_capacity(g.funcs.len());
     for f in &g.funcs {
         let sym = match &opts.guard {
             // bước đệm `gt.tramp.<k>` (ADR-P2-13 §4.3): tên LLVM = tên GLIR; Guard coi là hàm hỗ trợ (`support_fn`), không phải instance
@@ -306,8 +303,7 @@ pub fn lower<'c>(
         }
         let ps: Vec<Ty> = f.params.iter().map(|(_, t)| t.clone()).collect();
         let ft = cx.fn_type(&ps, &f.ret)?;
-        let lf = cx.module.add_function(&sym, ft, None);
-        symbols.push((lf, sym));
+        let lf = cx.add_named_fn(&sym, ft);
         cx.funcs.insert(f.name.clone(), lf);
     }
     for f in &g.funcs {
@@ -316,25 +312,20 @@ pub fn lower<'c>(
     if let Some(e) = &opts.entry {
         cx.entry(e)?;
     }
-    let attestation = opts
-        .guard
-        .as_ref()
-        .map(|gm| cx.guard_meta(gm))
-        .transpose()?;
-    let mut names = Names::new();
-    for (lf, sym) in symbols {
-        names.insert(lf.as_global_value(), sym);
+    if let Some(gm) = &opts.guard {
+        cx.guard_meta(gm)?;
     }
-    for gl in &g.globals {
-        names.insert(cx.globals[&gl.name], format!("glir.g.{}", gl.name));
+    for name in g
+        .globals
+        .iter()
+        .map(|gl| &gl.name)
+        .chain(g.statics.iter().map(|st| &st.name))
+    {
+        cx.globals
+            .get(name)
+            .ok_or_else(|| format!("GL9 thiếu global `{name}`"))?;
     }
-    for st in &g.statics {
-        names.insert(cx.globals[&st.name], format!("glir.s.{}", st.name));
-    }
-    if let Some(v) = attestation {
-        names.insert(v, "gt.attestation".into());
-    }
-    check_module_names(&cx.module, &names)?;
+    check_module_names(&cx.module, &cx.names)?;
     if let Err(e) = cx.module.verify() {
         return Err(format!("LLVM verifier từ chối IR hạ từ GLIR: {e}"));
     }
@@ -342,6 +333,18 @@ pub fn lower<'c>(
 }
 
 impl<'c> Cx<'c, '_> {
+    fn add_named_fn(&mut self, name: &str, ty: FunctionType<'c>) -> FunctionValue<'c> {
+        let f = self.module.add_function(name, ty, None);
+        self.names.push((f.as_global_value(), name.into()));
+        f
+    }
+
+    fn add_named_global(&mut self, ty: impl BasicType<'c>, name: String) -> GlobalValue<'c> {
+        let v = self.module.add_global(ty, None, &name);
+        self.names.push((v, name));
+        v
+    }
+
     fn ty(&mut self, t: &Ty) -> R<BasicTypeEnum<'c>> {
         let ctx = self.ctx;
         let lt: BasicTypeEnum<'c> = match t {
@@ -1089,17 +1092,11 @@ impl<'c> Cx<'c, '_> {
             return Err("main có tham số".into());
         }
         let main_fn = self.funcs[&e.main];
-        let entry = self
-            .module
-            .add_function("gt_entry", ctx.void_type().fn_type(&[], false), None);
+        let entry = self.add_named_fn("gt_entry", ctx.void_type().fn_type(&[], false));
         let bb = ctx.append_basic_block(entry, "entry");
         self.b.position_at_end(bb);
         if e.dev_checks {
-            let f = self.module.add_function(
-                "gritrt_dev_checks",
-                ctx.void_type().fn_type(&[], false),
-                None,
-            );
+            let f = self.add_named_fn("gritrt_dev_checks", ctx.void_type().fn_type(&[], false));
             llvm(self.b.build_call(f, &[], ""))?;
         }
         // khởi tạo static MỘT lần, theo thứ tự của module, TRƯỚC main (như `emit_entry` của codegen)
@@ -1118,11 +1115,10 @@ impl<'c> Cx<'c, '_> {
         let r = llvm(self.b.build_call(main_fn, &[], "main"))?;
         if let Some(signed) = e.report {
             let i64t = ctx.i64_type();
-            let rep = self.module.add_function(
+            let rep = self.add_named_fn(
                 "gritrt_report_int",
                 ctx.void_type()
                     .fn_type(&[i64t.into(), ctx.i32_type().into()], false),
-                None,
             );
             let BasicValueEnum::IntValue(iv) = basic(r)? else {
                 return Err("main không trả số nguyên".into());
@@ -1144,14 +1140,11 @@ impl<'c> Cx<'c, '_> {
         }
         llvm(self.b.build_return(None))?;
         let i32t = ctx.i32_type();
-        let start = self.module.add_function(
+        let start = self.add_named_fn(
             "gritrt_start",
             i32t.fn_type(&[ctx.ptr_type(AddressSpace::default()).into()], false),
-            None,
         );
-        let cmain = self
-            .module
-            .add_function("main", i32t.fn_type(&[], false), None);
+        let cmain = self.add_named_fn("main", i32t.fn_type(&[], false));
         let bb = ctx.append_basic_block(cmain, "entry");
         self.b.position_at_end(bb);
         let r = llvm(self.b.build_call(
@@ -1164,7 +1157,7 @@ impl<'c> Cx<'c, '_> {
         Ok(())
     }
 
-    fn guard_meta(&mut self, gm: &GuardMeta) -> R<GlobalValue<'c>> {
+    fn guard_meta(&mut self, gm: &GuardMeta) -> R<()> {
         let ctx = self.ctx;
         let node = ctx.metadata_node(&[ctx.metadata_string(&gm.attestation).into()]);
         llvm(self.module.add_global_metadata("gt.attest", &node))?;
@@ -1182,12 +1175,10 @@ impl<'c> Cx<'c, '_> {
         let inodes = ctx.metadata_node(&entries);
         llvm(self.module.add_global_metadata("gt.instances", &inodes))?;
         let init = ctx.const_string(gm.attestation.as_bytes(), true);
-        let g = self
-            .module
-            .add_global(init.get_type(), None, "gt.attestation");
+        let g = self.add_named_global(init.get_type(), "gt.attestation".into());
         g.set_initializer(&init);
         g.set_constant(true);
-        Ok(g)
+        Ok(())
     }
 }
 
@@ -1443,18 +1434,31 @@ mod tests {
     }
 }
 
-type Names<'c> = std::collections::HashMap<GlobalValue<'c>, String>;
+type Names<'c> = Vec<(GlobalValue<'c>, String)>;
 
-fn check_module_names<'c>(_module: &Module<'c>, names: &Names<'c>) -> R<()> {
+fn check_module_names<'c>(module: &Module<'c>, names: &Names<'c>) -> R<()> {
     // GL9: kiểm trên chính giá trị vừa tạo, tra theo tên có thể trả về đối tượng khác.
-    let check_name = |actual: &std::ffi::CStr, expected: &str| {
+    let mut known = std::collections::HashSet::with_capacity(names.len());
+    for &(value, ref expected) in names {
+        let actual = value.get_name();
         if actual.to_bytes() != expected.as_bytes() {
             return Err(format!("GL9 LLVM đổi tên `{expected}` thành {actual:?}"));
         }
-        Ok(())
-    };
-    for (value, expected) in names {
-        check_name(value.get_name(), expected)?;
+        known.insert(value);
+    }
+    for f in module.get_functions() {
+        if known.contains(&f.as_global_value()) {
+            continue;
+        }
+        if !f.get_name().to_bytes().starts_with(b"llvm.") || f.count_basic_blocks() != 0 {
+            return Err(format!("GL9 hàm chưa ghi tên {:?}", f.get_name()));
+        }
+    }
+    // Không dùng build_global_string(_ptr), nên không có hằng ẩn danh được miễn.
+    for v in module.get_globals() {
+        if !known.contains(&v) {
+            return Err(format!("GL9 global chưa ghi tên {:?}", v.get_name()));
+        }
     }
     Ok(())
 }
