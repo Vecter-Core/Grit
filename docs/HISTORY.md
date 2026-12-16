@@ -590,3 +590,9 @@ Lần chạy trên a366cb8 ĐỎ ở test:gt-glirllvm (16 test; G12 từ chối 
 - **fail_open:** +1 mục (`ranking.rs` `unwrap_or_default`, AN TOÀN: ICE/ngắt ⇒ không đầu vòng nào được chứng nhận ⇒ GIỮ E0701) vào `docs/fail_open_classification.tsv` + baseline.
 - **Phụ thuộc:** `gt-rank` chỉ phụ thuộc crate nội bộ (không crate ngoài mới); `cargo deny` KHÔNG có trên máy này ⇒ job `deny` CHƯA KIỂM.
 - **CHƯA KIỂM:** `gate_clean`, CI, Windows (tên test mới cần dispatch `winlist` để vào `platform_tests_windows.list` — KHÔNG tự sửa tệp đó; xem danh sách ở báo cáo), `cargo deny`, 31 đột biến sống sót của bộ dịch, bản thử trên mã nguồn thật ngoài corpus, thời gian biên dịch ở `--term=ranking` trên chương trình lớn, đọc chéo bộ dịch (TCB).
+
+### L17-E / V4-34 (2026-12-16, Codex)
+- FB-V4-34, test `cdbfa82` rồi sửa `87edee6`. Trước đây check chỉ băm gt-driver, lsp thêm gt-resolve, gt-types và lsp_frame.rs. Nay mỗi target băm 21 crate và tệp target riêng. Check a5040051203e → bc858467e36b, lsp e7580647adfe → e1b7d30cd4de. Giờ cũ không tính trên băm mới. Ngoài #2, lex 69883f4b8853 và parse 4e3add5928d9 giữ nguyên.
+- Python 3.12.3. `python3 -m unittest tools/test_fuzz_sources.py -v` trước sửa exit 1 (6 ca con). `python3 -m unittest tools/test_fuzz_ingest.py tools/test_fuzz_loop.py tools/test_fuzz_sources.py -v` 14/14, `python3 tools/fuzz_total.py`, `bash -n tools/fuzz_session.sh` đều exit 0.
+- Tắt sửa bằng `sed -i '/^    "crates\/gt-types\/src",/d' tools/fuzz_total.py` rồi `python3 -B -m unittest tools/test_fuzz_sources.py -v` exit 1 (2 ca con). Đã khôi phục. mut.py dành cho Rust nên làm tay theo đặc tả, 3/3 bị bắt (bỏ gt-borrowck, bỏ phụ thuộc gián tiếp lexer/parser, dùng lsp cũ), xem MUT_V4_L17D.jsonl.
+- CHỜ cổng sạch. CHƯA KIỂM phiên fuzz thật trên băm mới.

@@ -117,6 +117,6 @@ Mã ở lại `crates/gt-driver/src/lsp.rs` (Q-LSP1); "gt-lsp"/`Host` ở mục 
 - **Q-LSP5 — Cho phép** thêm hàm `pub` CHỈ ĐỌC trong gt-types (lấy `DefId` của ADT từ `Ty`) NẾU bước 3 cho thấy API hiện có không đủ.
   Điều kiện: không đổi hành vi (không sửa hàm nào khác, không đổi phán quyết; `corpus_e2e.rs` và golden không đổi một byte); commit riêng
   ghi rõ "accessor chỉ đọc, không đổi hành vi". Không đủ điều kiện ⇒ bỏ "đi tới trường", ghi KNOWN_LIMITATIONS.
-- **Q-LSP6 — Fuzz `lsp_frame` ≥ 10 phút trên băm hiện tại** của `lsp.rs` trước khi đề nghị đổi nhãn #8 (một phiên `tools/fuzz_session.sh`
+- **Q-LSP6 — Fuzz `lsp_frame` ≥ 10 phút trên băm hiện tại** của toàn bộ nguồn theo V4-34 trước khi đề nghị đổi nhãn #8 (một phiên `tools/fuzz_session.sh`
   hoặc job CI 10 phút), ghi `docs/FUZZ_LOG.jsonl`. Không tính vào 24 h của #2. CHƯA KIỂM: chưa chạy; chưa có job CI cho target này.
 - **Thứ tự:** Sonnet làm **bước 1 (cứng hoá chống sập) TRƯỚC**: an toàn nhất, chỉ làm máy chủ từ chối/báo lỗi to hơn, không chạm crate kiểm.

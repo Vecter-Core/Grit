@@ -852,3 +852,6 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 - **ĐỎ trước:** `35a0a3a` (`tests/lsp_oracle.rs` ĐỎ 6/1277 mẫu; `tests/lsp_std_scope.rs` 3/4 ĐỎ trên mã cũ: loose E0703 có `E9901`, dự án không khai `std` có `E9901`, tệp lẻ `⇲ std::max` được `[]` thay vì E0201). Sửa `72f5c80` (đơn giản hoá `9b66466`, `4b3da4a`). Sau sửa: oracle 1277/1277 XANH (73 s), `lsp_std_scope` 6/6. "Tắt bản sửa" = chạy cùng bộ test trên mã cũ (`35a0a3a`): ĐỎ như trên.
 - **Oracle/bộ sinh:** `lsp_oracle.rs` (toàn corpus đơn tệp, mỗi lần chạy lại khi thêm mẫu); đột biến `docs/MUT_LSP.jsonl` (`step` = 4): 3 `tự động` (2 giết, 1 không biên dịch) + 3 `tay` (2 giết, 1 tương đương ⇒ đã đơn giản hoá mã).
 
+
+## FB-V4-34 — ĐÃ SỬA (Gemini V4, L17-E, công cụ fuzz)
+Đổi nguồn checker có thể giữ nguyên băm check/lsp nên giờ cũ vẫn tính cho mã mới. Test ĐỎ `cdbfa82` đọc Cargo.toml đệ quy. Bản sửa `87edee6` dùng chung danh sách cho phiên và báo cáo. Bỏ gt-types làm cả hai ca đỏ lại (exit 1). Xem HISTORY mục V4-34.
