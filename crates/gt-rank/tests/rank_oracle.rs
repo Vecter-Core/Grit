@@ -88,3 +88,62 @@ fn rank_candidate_must_be_bounded_below() {
         "x − 5 không bị chặn dưới (≥ 0) mà vẫn được chứng nhận"
     );
 }
+
+/// Cạnh lùi thứ hai phải kiểm cả những ứng viên SAU một ứng viên đã hỏng ở cạnh trước (`rf_fail` chỉ bỏ qua ứng viên đã hỏng, không dừng vòng kiểm), và ứng viên
+/// không thế được vào trạng thái (`Uf` không diễn giải) KHÔNG bao giờ được chứng nhận. Vòng có hai cạnh lùi: nhánh `⊡` chỉ giảm `j`, nhánh thân chỉ giảm `i`
+/// ⇒ `i` hỏng ở cạnh `⊡`, `j` hỏng ở cạnh thân: cả hai thứ tự ứng viên đều phải không có hạng.
+#[test]
+fn rank_candidates_are_checked_on_every_back_edge_in_any_order() {
+    use gt_oblig::ir::{Prop, Term};
+    let src = "ƒ f(a0: u8, a1: u8) → u8 ! ∅ { μi ≔ a0; μj ≔ a1; ⟳ i != 3u8 { ⎇ j > 5u8 { j ← j - 1u8; ⊡; } i ← i - 1u8; } i }\n";
+    let t = common::run(&[("main.gt", src)]);
+    assert!(t.report.diagnostics.is_empty());
+    let m = gt_mir::lower_program(&t);
+    let info = gt_oblig::driver::build_prog_info(&t, &m);
+    let b = m
+        .bodies
+        .iter()
+        .find(|b| b.key == "main::f")
+        .expect("thân main::f");
+    let gs = gt_rank::guess(b);
+    let (&h, _) = gs.rf.iter().next().expect("một đầu vòng");
+    let local = |n: &str| {
+        let i = b
+            .locals
+            .iter()
+            .position(|l| matches!(&l.kind, gt_mir::LocalKind::User { name, .. } if name == n))
+            .expect("biến");
+        Term::Var(u32::try_from(i).expect("u32"))
+    };
+    let cv: Vec<Vec<Prop>> = {
+        let q = gt_oblig::analysis::DomainQuery::new(b, &info).expect("domain");
+        (0..b.blocks.len())
+            .map(|bb| {
+                let mut v = q.block_candidates(bb);
+                v.extend(gs.cands[bb].clone());
+                v
+            })
+            .collect()
+    };
+    let ranks = |fs: Vec<Term>| {
+        let rf = std::collections::BTreeMap::from([(h, fs)]);
+        let (_, t) = gt_invcheck::check_body_term(b, &cv, &rf, &gt_invcheck::options_for(b, &info));
+        t.heads
+            .iter()
+            .find(|x| x.head as usize == h)
+            .and_then(|x| x.rank.clone())
+    };
+    let uf = Term::Uf("không_diễn_giải".to_string(), Vec::new());
+    for fs in [
+        vec![local("i"), local("j")],
+        vec![local("j"), local("i")],
+        vec![local("i"), uf.clone(), local("j")],
+        vec![uf.clone()],
+    ] {
+        assert_eq!(
+            ranks(fs.clone()),
+            None,
+            "ứng viên {fs:?} không được chứng nhận"
+        );
+    }
+}

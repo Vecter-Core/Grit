@@ -301,3 +301,35 @@ fn ranking_never_removes_e0701_of_non_function_bodies() {
     assert!(has(&base, "E0701"), "{base:?}");
     assert_eq!(base, codes(STATIC_BODY_LOOP, true));
 }
+
+// chia/dư cho hằng (bộ dịch `Div`/`Rem` của gt-invcheck): `i / 2` giảm ngặt khi i > 0 (M8 bác vì điều kiện `!=`), `i % 3` có thể dừng ở 2 mãi, `i / 1` đứng yên
+const HALVING_NE: &str = "ƒ f(a0: u8) → u8 ! ∅ { μi ≔ a0; ⟳ i != 0u8 { i ← i / 2u8; } i }\nƒ main() → u8 ! ∅ { f(3u8) }\n";
+const SPIN_REM: &str = "ƒ f(a0: u8) → u8 ! ∅ { μi ≔ a0; ⟳ i != 0u8 { i ← i % 3u8; } i }\nƒ main() → u8 ! ∅ { f(5u8) }\n";
+const SPIN_DIV1: &str = "ƒ f(a0: u8) → u8 ! ∅ { μi ≔ a0; ⟳ i != 0u8 { i ← i / 1u8; } i }\nƒ main() → u8 ! ∅ { f(5u8) }\n";
+// độ dài lát (`xs.len()`): đếm lên tới độ dài (M8 bác vì `!=`), và đứng yên
+const SLICE_COUNT_UP: &str = "ƒ f(xs: &[u8]) → usize ! ∅ { μi ≔ 0usize; ⟳ i != xs.len() { i ← i + 1usize; } i }\nƒ main() → usize ! ∅ { f(&[1u8, 2u8]) }\n";
+const SLICE_SPIN: &str = "ƒ f(xs: &[u8]) → usize ! ∅ { μi ≔ 0usize; ⟳ i != xs.len() { i ← i + 0usize; } i }\nƒ main() → usize ! ∅ { f(&[1u8, 2u8]) }\n";
+
+#[test]
+fn ranking_handles_division_and_slice_lengths_soundly() {
+    for (name, src, accepted) in [
+        ("halving_ne", HALVING_NE, true),
+        ("spin_rem", SPIN_REM, false),
+        ("spin_div1", SPIN_DIV1, false),
+        ("slice_count_up", SLICE_COUNT_UP, true),
+        ("slice_spin", SLICE_SPIN, false),
+    ] {
+        let base = codes(src, false);
+        let rk = codes(src, true);
+        if accepted {
+            assert!(has(&base, "E0701"), "{name}: M8 phải bác trước: {base:?}");
+            assert!(!has(&rk, "E"), "{name}: ranking phải nhận: {rk:?}");
+        } else {
+            assert!(has(&base, "E0701"), "{name}: M8 phải bác: {base:?}");
+            assert!(
+                has(&rk, "E0701"),
+                "{name}: vòng không dừng mà ranking gỡ E0701 (SAI): {rk:?}"
+            );
+        }
+    }
+}
