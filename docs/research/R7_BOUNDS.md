@@ -109,6 +109,48 @@ Ghi chú: số đo bước 1 và 2 ở trên chạy không có `GT_CONG`; với 
 - Bất biến đã quy nạp làm cận thân chặt hơn 8,3 lần so với chỉ dùng cận kiểu, và số thân mà cận ĐÚNG bằng ca tệ nhất quan sát được tăng
   từ 14 lên 242. Tỉ lệ tổng 8,9 % thấp vì đầu vào thử ngẫu nhiên hiếm khi chạm ca xấu nhất; 242 thân đạt đúng cận là bằng chứng cận
   không lỏng một cách hệ thống.
-- Cận là hằng theo kiểu; với kiểu 32/64 bit cận hằng vô dụng. Bước tiếp: cận theo THAM SỐ, tức `M_L` là một biểu thức tuyến tính trên giá
-  trị tham số lúc vào hàm (cần bất biến liên hệ local ở đầu vòng với tham số, ví dụ `i ≤ n`), rồi đưa vào ước lượng chi phí của R7.
+- Cận là hằng theo kiểu; với kiểu 32/64 bit cận hằng vô dụng. Bước 4 (cận theo tham số): xem §8.
 - Không đổi TCB và không nằm trên đường biên dịch: chỉ đọc chứng chỉ R8 và thêm truy vấn kernel ngoài TCB, kernel kiểm lại.
+
+## 8. Bước 4: cận theo tham số của hàm (ĐÃ KIỂM)
+
+### 8.1 Cách tính (SUY LUẬN)
+
+- **Tham số ổn định** (`gt_invcheck::stable_params`): local `1..=arg_count` không bao giờ là chỗ được gán (mọi phép chiếu), không bị mượn
+  (mọi loại mượn) và không là đích lời gọi. Theo cú pháp MIR thì giá trị của nó ở MỌI điểm bằng giá trị lúc vào hàm. Bảo thủ: thiếu sót chỉ
+  làm mất cận, không làm sai.
+- **Mẫu** `T ∈ {p, p − q}` trên các tham số ổn định kiểu nguyên. Với mỗi hàm xếp hạng qua được `f_i` (tối đa 3) và mỗi mẫu, tìm `c` nhỏ
+  nhất trong `[−1024, 1024]` sao cho kernel chứng nhận `bất biến ở đầu ∧ cận kiểu ⊢ f_i − T ≤ c` (chia đôi). Mỗi `g = T + c` thoả
+  `f_i ≤ g` ở mọi lần tới đầu, nên mỗi lần vào đi tối đa `max(g + 1, 0)` cạnh lùi (§2). Mã: `Ck::rank_param`, trả
+  `HeadResult::param_bounds` khi bật `Options::rank_param` (mặc định TẮT).
+- **Cận mỗi lần vào**: `B_L(tham số) = max(min(M_L, min_j g_j(tham số)) + 1, 0)`. Lấy min với cận hằng `M_L` nên không bao giờ tệ hơn §7.
+- **Cận thân** như §7.1: `Σ_L Π_{A ⊋ L}(B_A + 1) · B_L`, giờ là biểu thức (min, max, cộng, nhân) trên tham số. Vì tham số ổn định, mọi
+  `B_A` là hằng trong một lần gọi nên phép ghép của §7.1 vẫn đúng.
+
+### 8.2 Kết quả (3000 chương trình u8/i8, `GT_CONG=1`)
+
+Lệnh: `GT_BOUND_PARAM=1 GT_CONG=1 GT_BOUND=1 GT_BOUND_MIN=1 GT_BOUND_STATIC=1 ./target/release/examples/rankbench 3000 strip narrow`
+(log `/root/r7b4.log`; đối chứng `GT_PARAM_BREAK=1` đòi nửa cận: `/root/r7b4-break.log`). Bench tính cận thân theo tham số với giá trị
+tham số thật của từng lần gọi rồi so với số cạnh lùi thật.
+
+| Đo (trên 19 248 lần gọi thân có vòng) | Cận hằng (§7) | Cận theo tham số |
+|---|---|---|
+| **Vượt cận thân** | 0 | **0** |
+| Vượt cận một lần vào | 0 | **0** |
+| Tổng cạnh lùi thật / tổng cận | 2 234 743 / 25 082 928 (8,9 %) | 2 234 743 / 12 940 051 (**17,3 %**) |
+| Lần gọi mà số cạnh lùi ĐÚNG bằng cận | 3 872 (20,1 %) | **5 538 (28,8 %)** |
+| Đối chứng nửa cận: vượt | 2 581 | 3 338 (bộ kiểm có tác dụng) |
+| Thời gian (cả hai bước) | 274,9 s | 379,0 s |
+
+2 307 đầu vòng có ít nhất một cận theo tham số.
+
+### 8.3 Nhận xét và bước tiếp
+
+- Cận theo tham số chặt hơn cận hằng 1,94 lần trên tổng và đúng bằng chi phí thật ở 28,8 % lần gọi. Phần lỏng còn lại (SUY LUẬN): vòng
+  thoát sớm phụ thuộc dữ liệu (`⊠`, `⏎`), mẫu chỉ có hệ số ±1, và phép nhân `Π (B_A + 1)` coi mọi lần lặp vòng ngoài đều vào vòng trong
+  với cận lớn nhất (vòng trong kiểu `j < i` thực ra cho tổng tam giác `~n²/2`, cận cho `n²`).
+- Thời gian thêm ~38 % (kernel được hỏi ~10 lần cho mỗi cặp hàm × mẫu). Chấp nhận được cho công cụ phân tích, chưa cho đường biên dịch.
+- Bước tiếp có giá trị nhất cho R7 thật: (a) mẫu tổng quát hơn bằng LP thật (tìm hệ số tối ưu thay vì liệt kê mẫu), cần kernel hỗ trợ
+  chứng chỉ cho bài toán tối ưu, tức là đổi TCB nên phải hỏi trước; (b) cận tổng tam giác cho vòng lồng phụ thuộc (tổng theo biến vòng
+  ngoài thay vì nhân); (c) đưa cận vào ước lượng chi phí (số lệnh MIR × số lần chạy khối).
+- Không đổi TCB, không nằm trên đường biên dịch.

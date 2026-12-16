@@ -38,15 +38,42 @@ fn max_of(name: &str) -> i128 {
 }
 
 /// R8 trên mọi thân: đúng khi MỌI vòng có hàm xếp hạng được chứng nhận.
-/// Hàm xếp hạng đã chứng nhận: khoá thân → đầu vòng → (hàm, nguồn các cạnh lùi vào đầu, cận trên tĩnh `M` của f ở đầu — R7 bước 3).
-type Heads = BTreeMap<u32, (Vec<Term>, BTreeSet<u32>, Option<i128>)>;
+/// Hàm xếp hạng đã chứng nhận: khoá thân → đầu vòng → (hàm, nguồn các cạnh lùi vào đầu, cận trên tĩnh `M` của f ở đầu — R7 bước 3,
+/// cận theo tham số ổn định — R7 bước 4).
+type Heads = BTreeMap<u32, (Vec<Term>, BTreeSet<u32>, Option<i128>, Vec<Term>)>;
+
+/// `B = max(m + 1, 0)`: số cạnh lùi tối đa của một lần vào vòng khi `f ≤ m` ở mọi lần tới đầu.
+fn per_entry(m: i128) -> Result<u128, &'static str> {
+    if m < 0 {
+        Ok(0)
+    } else {
+        Ok(u128::try_from(m).map_err(|_| "M quá lớn")? + 1)
+    }
+}
+
+/// R7 bước 3: `B_L` hằng từ `M_L`.
+fn b_const(hs: &Heads, h: u32) -> Result<u128, &'static str> {
+    per_entry(hs[&h].2.ok_or("thiếu cận M ở đầu vòng")?)
+}
+
+/// R7 bước 4: `B_L = max(min(M_L, min_j g_j(tham số)) + 1, 0)`, `ls` = các local ở một lần tới đầu bất kỳ trong lần gọi (tham số ổn định
+/// nên bằng giá trị lúc vào hàm).
+fn b_param(hs: &Heads, h: u32, ls: &[V]) -> Result<u128, &'static str> {
+    let (_, _, m, gs) = &hs[&h];
+    let v = gs.iter().filter_map(|g| eval(g, ls)).chain(*m).min();
+    per_entry(v.ok_or("thiếu cận ở đầu vòng")?)
+}
 type Ranks = BTreeMap<String, Heads>;
 
 /// NGHIÊN CỨU R7 bước 3: cận tĩnh số cạnh lùi trong MỘT lần gọi thân (không tính hàm được gọi): `Σ_L vào(L) · B_L` với
 /// `B_L = max(M_L + 1, 0)` (cận số vòng mỗi lần vào `L`) và `vào(L) = Π_{A ⊋ L} (B_A + 1)` (mỗi vòng `A` bao `L` tới đầu nó tối đa
 /// `B_A + 1` lần mỗi lần vào; giữa hai lần tới đầu `A` liên tiếp, CFG khả quy cho vào `L` tối đa một lần). Vòng = vòng tự nhiên của
 /// các cạnh lùi về cùng đầu; `Err` nếu thiếu `M` ở một đầu hoặc đầu không trội nguồn cạnh lùi (CFG bất khả quy).
-fn body_bound(b: &gt_mir::Body, hs: &Heads) -> Result<u128, &'static str> {
+fn body_bound(
+    b: &gt_mir::Body,
+    hs: &Heads,
+    bl_of: &dyn Fn(u32) -> Result<u128, &'static str>,
+) -> Result<u128, &'static str> {
     let n = b.blocks.len();
     let mut preds = vec![Vec::new(); n];
     for (i, bd) in b.blocks.iter().enumerate() {
@@ -59,13 +86,8 @@ fn body_bound(b: &gt_mir::Body, hs: &Heads) -> Result<u128, &'static str> {
         }
     }
     let mut loops: Vec<(u32, u128, Vec<bool>)> = Vec::new();
-    for (&h, (_, srcs, m)) in hs {
-        let m = m.ok_or("thiếu cận M ở đầu vòng")?;
-        let bl: u128 = if m < 0 {
-            0
-        } else {
-            u128::try_from(m).map_err(|_| "M quá lớn")? + 1
-        };
+    for (&h, (_, srcs, _, _)) in hs {
+        let bl = bl_of(h)?;
         let mut inl = vec![false; n];
         inl[h as usize] = true;
         let mut st: Vec<usize> = srcs.iter().map(|&u| u as usize).collect();
@@ -110,6 +132,9 @@ fn eval(t: &Term, ls: &[V]) -> Option<i128> {
     })
 }
 
+/// R7 bước 4: số đầu vòng (của chương trình R8 nhận hay không) có ít nhất một cận theo tham số.
+static PARAM_HEADS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> Option<Ranks> {
     let mut ranks: Ranks = BTreeMap::new();
     gt_rank::CONG_ON.store(
@@ -138,6 +163,8 @@ fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> Option<Rank
         opts.rank_max = std::env::var_os("GT_BOUND_STATIC").is_some();
         // `GT_STATIC_NOINV=1`: chỉ cận kiểu, không bất biến (đo phần đóng góp của bất biến)
         opts.rank_max_noinv = std::env::var_os("GT_STATIC_NOINV").is_some();
+        // `GT_BOUND_PARAM=1`: cận theo tham số ổn định (R7 bước 4)
+        opts.rank_param = std::env::var_os("GT_BOUND_PARAM").is_some();
         let (o, t) = gt_invcheck::check_body_term(b, &cv, &gs.rf, &opts);
         if std::env::var_os("GT_VERBOSE").is_some() {
             eprintln!(
@@ -160,7 +187,13 @@ fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> Option<Rank
                 .map(|(u, _)| *u as u32)
                 .collect();
             h.rank.as_ref()?;
-            e.insert(h.head, (h.ranks.clone(), srcs, h.max_at_head));
+            if !h.param_bounds.is_empty() {
+                PARAM_HEADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            e.insert(
+                h.head,
+                (h.ranks.clone(), srcs, h.max_at_head, h.param_bounds.clone()),
+            );
         }
     }
     Some(ranks)
@@ -225,7 +258,7 @@ fn main() {
         if stat && let Some(rk) = &ranks {
             for b in &m.bodies {
                 if let Some(hs) = rk.get(&b.key) {
-                    let r = body_bound(b, hs);
+                    let r = body_bound(b, hs, &|h| b_const(hs, h));
                     match &r {
                         Ok(v) => {
                             *tally.entry("R7b3 thân có cận tĩnh").or_default() += 1;
@@ -289,7 +322,7 @@ fn main() {
                     .map(|(k, hs)| {
                         (
                             k.clone(),
-                            hs.iter().map(|(h, (_, s, _))| (*h, s.clone())).collect(),
+                            hs.iter().map(|(h, (_, s, _, _))| (*h, s.clone())).collect(),
                         )
                     })
                     .collect();
@@ -298,9 +331,20 @@ fn main() {
             if bound && let Some(rk) = &ranks {
                 // R7 bước 3: tổng cạnh lùi mỗi lần gọi thân ≤ cận tĩnh của thân; mỗi lần vào vòng ≤ max(M + 1, 0)
                 if stat {
-                    let mut per_call: BTreeMap<u64, (&String, u128)> = BTreeMap::new();
-                    for (key, h, _, k, call) in &it.loop_log {
-                        per_call.entry(*call).or_insert((key, 0)).1 += u128::from(*k);
+                    let mut per_call: BTreeMap<u64, (&String, u128, &Vec<V>)> = BTreeMap::new();
+                    let par = std::env::var_os("GT_BOUND_PARAM").is_some();
+                    for (key, h, snap, k, call) in &it.loop_log {
+                        per_call.entry(*call).or_insert((key, 0, snap)).1 += u128::from(*k);
+                        // R7 bước 4: mỗi lần vào ≤ cận theo tham số tính ở lúc vào
+                        if par
+                            && let Ok(bp) = b_param(&rk[key], *h, snap)
+                            && u128::from(*k) > bp
+                        {
+                            *tally
+                                .entry("!!! R7b4 VƯỢT CẬN VÒNG THEO THAM SỐ")
+                                .or_default() += 1;
+                            println!("!!! R7b4 #{seed} {key} bb{h}: {k} vòng > {bp}\n{}", p.src);
+                        }
                         if let Some(mm) = rk[key][h].2 {
                             let bl = if mm < 0 { 0 } else { mm + 1 };
                             if i128::from(*k) > bl {
@@ -312,10 +356,43 @@ fn main() {
                             }
                         }
                     }
-                    for (key, tot) in per_call.values() {
+                    for (key, tot, snap) in per_call.values() {
                         let Some(Ok(lim)) = bbs.get(*key) else {
                             continue;
                         };
+                        // R7 bước 4: cận thân theo tham số của lần gọi này (luôn ≤ cận hằng vì lấy min với M)
+                        if par
+                            && let Some(b) = m.bodies.iter().find(|b| &b.key == *key)
+                            && let Ok(pl) =
+                                body_bound(b, &rk[*key], &|h| b_param(&rk[*key], h, snap))
+                        {
+                            *tally.entry("R7b4 tổng cận thân theo tham số").or_default() +=
+                                u64::try_from(pl).unwrap_or(u64::MAX);
+                            if *tot == pl {
+                                *tally
+                                    .entry("R7b4 lần gọi đạt đúng cận tham số")
+                                    .or_default() += 1;
+                            }
+                            if *tot == *lim {
+                                *tally.entry("R7b3 lần gọi đạt đúng cận hằng").or_default() += 1;
+                            }
+                            let pl2 = if std::env::var_os("GT_PARAM_BREAK").is_some() {
+                                pl / 2
+                            } else {
+                                pl
+                            };
+                            if *tot > pl2 {
+                                *tally
+                                    .entry("!!! R7b4 VƯỢT CẬN THÂN THEO THAM SỐ")
+                                    .or_default() += 1;
+                                if std::env::var_os("GT_PARAM_BREAK").is_none() {
+                                    println!(
+                                        "!!! R7b4 #{seed} {key}: {tot} > cận tham số {pl}\n{}",
+                                        p.src
+                                    );
+                                }
+                            }
+                        }
                         *tally.entry("R7b3 lần gọi thân có vòng").or_default() += 1;
                         *tally.entry("R7b3 tổng cạnh lùi").or_default() += *tot as u64;
                         *tally.entry("R7b3 tổng cận thân").or_default() +=
@@ -452,6 +529,10 @@ fn main() {
                 println!("#{seed} cả hai bác\n{}", p.src);
             }
         }
+    }
+    let ph = PARAM_HEADS.load(std::sync::atomic::Ordering::Relaxed);
+    if ph > 0 {
+        tally.insert("R7b4 đầu vòng có cận theo tham số", ph);
     }
     for (k, v) in &tally {
         println!("{v:6}  {k}");

@@ -73,6 +73,8 @@ pub struct Options {
     pub rank_max: bool,
     /// NGHIÊN CỨU R7 bước 3 (đo so sánh): bỏ bất biến khi tính `max_at_head`, chỉ dùng cận kiểu.
     pub rank_max_noinv: bool,
+    /// NGHIÊN CỨU R7 bước 4: tính `HeadResult::param_bounds` (cận theo tham số ổn định). Mặc định TẮT.
+    pub rank_param: bool,
 }
 
 impl Default for Options {
@@ -87,6 +89,7 @@ impl Default for Options {
             int_cuts: false,
             rank_max: false,
             rank_max_noinv: false,
+            rank_param: false,
         }
     }
 }
@@ -527,6 +530,76 @@ impl Ck<'_> {
             }
         }
         best
+    }
+
+    /// NGHIÊN CỨU R7 bước 4: với mỗi `f_i` (tối đa 3) và mỗi mẫu `T ∈ {p, p − q}` trên tham số ổn định, `c` nhỏ nhất trong `[−1024, 1024]`
+    /// với `bất biến ⊢ f_i − T ≤ c` (chia đôi; mỗi bước một chứng chỉ kernel). Trả các `T + c` (trên local, chưa thế).
+    fn rank_param(&mut self, h: usize, cands: &Cands, fs: &[Term]) -> Vec<Term> {
+        let ps: Vec<usize> = stable_params(self.body)
+            .into_iter()
+            .filter(|&l| self.sh.int[l].is_some())
+            .collect();
+        let mut tmpl: Vec<Term> = Vec::new();
+        for &p in &ps {
+            tmpl.push(Term::Var(p as VarId));
+            for &q in &ps {
+                if q != p {
+                    tmpl.push(Term::sub(Term::Var(p as VarId), Term::Var(q as VarId)));
+                }
+            }
+        }
+        if tmpl.is_empty() {
+            return Vec::new();
+        }
+        let st = self.fresh_state();
+        let hyps: Vec<Prop> = cands
+            .get(&h)
+            .map(|v| {
+                v.iter()
+                    .filter(|e| e.1)
+                    .filter_map(|e| subst_p(&e.0, &st))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut base: BTreeSet<VarId> = BTreeSet::new();
+        for p in &hyps {
+            base.extend(pvars(p));
+        }
+        let mut out = Vec::new();
+        for f in fs.iter().take(3) {
+            for tt in &tmpl {
+                let Some(d) = subst_t(&Term::sub(f.clone(), tt.clone()), &st) else {
+                    continue;
+                };
+                let mut set = base.clone();
+                set.extend(pvars(&Prop::Le(d.clone(), Term::Int(I256::from_i128(0)))));
+                let le = |ck: &mut Self, c: i128| {
+                    ck.kernel(
+                        hyps.clone(),
+                        &set,
+                        &Prop::Le(d.clone(), Term::Int(I256::from_i128(c))),
+                    )
+                };
+                // `hi` chứng minh được, `lo` không (hoặc là biên dưới của khoảng tìm)
+                let (mut lo, mut hi) = (-1025i128, 1024i128);
+                if !le(self, hi) {
+                    continue;
+                }
+                if le(self, lo + 1) {
+                    hi = lo + 1;
+                }
+                while hi - lo > 1 {
+                    let mid = lo + (hi - lo) / 2;
+                    if le(self, mid) {
+                        hi = mid;
+                    } else {
+                        lo = mid;
+                    }
+                }
+                out.push(Term::add(tt.clone(), Term::Int(I256::from_i128(hi))));
+            }
+        }
+        out
     }
 
     /// Hỏi kernel `hyps ⊢ goal` trên các biến `set` (bộ tìm chứng chỉ ngoài TCB, kernel kiểm).
@@ -1168,6 +1241,9 @@ pub struct HeadResult {
     /// NGHIÊN CỨU R7 bước 3 (`Options::rank_max`): số `M` sao cho `min_i f_i ≤ M` ở MỌI lần tới `head` (bất biến đã quy nạp ở `head` +
     /// cận kiểu; kernel chứng nhận `bất biến ⊢ f_i ≤ M`). Một lần vào vòng đi tối đa `max(M + 1, 0)` cạnh lùi.
     pub max_at_head: Option<i128>,
+    /// NGHIÊN CỨU R7 bước 4 (`Options::rank_param`): các biểu thức `g` trên local THAM SỐ ỔN ĐỊNH (xem `stable_params`) sao cho, với một
+    /// hàm xếp hạng qua được `f_i`, kernel chứng nhận `bất biến ở head ⊢ f_i ≤ g`. Mỗi `g` cho cận `max(g(tham số) + 1, 0)` cho một lần vào.
+    pub param_bounds: Vec<Term>,
     pub tried: usize,
 }
 
@@ -1212,6 +1288,31 @@ fn ghostify(t: &Term, h: usize) -> Option<Term> {
         Term::Neg(a) => Term::Neg(Box::new(ghostify(a, h)?)),
         _ => return None,
     })
+}
+
+/// NGHIÊN CỨU R7 bước 4: tham số (local `1..=arg_count`) KHÔNG BAO GIỜ bị ghi, mượn hay làm đích lời gọi trong thân ⇒ giá trị ở mọi điểm
+/// bằng giá trị lúc vào hàm (xét theo cú pháp MIR, bảo thủ: mọi phép chiếu, mọi loại mượn đều tính).
+#[must_use]
+pub fn stable_params(body: &Body) -> Vec<usize> {
+    let mut bad = vec![false; body.locals.len()];
+    for bd in &body.blocks {
+        for st in &bd.statements {
+            if let StatementKind::Assign(pl, rv) = &st.kind {
+                bad[pl.local.index()] = true;
+                if let Rvalue::Ref(_, _, q) = rv {
+                    bad[q.local.index()] = true;
+                }
+            }
+        }
+        if let Some(t) = &bd.terminator
+            && let TerminatorKind::Call { dest, .. } = &t.kind
+        {
+            bad[dest.local.index()] = true;
+        }
+    }
+    (1..=body.arg_count)
+        .filter(|&l| l < bad.len() && !bad[l])
+        .collect()
 }
 
 /// Các cạnh lùi `(u, h)` theo RPO từ `bb0` (chỉ khối tới được): `rpo[h] ≤ rpo[u]`.
@@ -1450,11 +1551,17 @@ fn run(
         } else {
             None
         };
+        let param_bounds = if opts.rank_param && pick.is_some() {
+            ck.rank_param(h, &cands, &ranks)
+        } else {
+            Vec::new()
+        };
         term.heads.push(HeadResult {
             head: h as u32,
             rank: pick.and_then(|i| ck.rf.get(&h).and_then(|v| v.get(i)).cloned()),
             ranks,
             max_at_head,
+            param_bounds,
             tried,
         });
     }
