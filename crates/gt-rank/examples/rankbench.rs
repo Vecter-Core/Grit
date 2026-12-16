@@ -11,9 +11,9 @@ mod progen;
 use gt_mir::interp::{Interp, Outcome, V};
 use gt_oblig::analysis::DomainQuery;
 use gt_oblig::driver::build_prog_info;
-use gt_oblig::ir::Prop;
+use gt_oblig::ir::{Prop, Term};
 use gt_oblig::prover::ZoneProver;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn ity_of(name: &str) -> gt_types::IntTy {
     match name {
@@ -38,7 +38,27 @@ fn max_of(name: &str) -> i128 {
 }
 
 /// R8 trên mọi thân: đúng khi MỌI vòng có hàm xếp hạng được chứng nhận.
-fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> bool {
+/// Hàm xếp hạng đã chứng nhận: khoá thân → đầu vòng → (hàm, nguồn các cạnh lùi vào đầu).
+type Ranks = BTreeMap<String, BTreeMap<u32, (Term, BTreeSet<u32>)>>;
+
+/// NGHIÊN CỨU R7: giá trị của hàm xếp hạng trên các local lúc vào vòng (`None` nếu local không phải số nguyên).
+fn eval(t: &Term, ls: &[V]) -> Option<i128> {
+    Some(match t {
+        Term::Int(k) => k.to_i128()?,
+        Term::Var(v) => match ls.get(*v as usize)? {
+            V::Int(x, _) => *x,
+            _ => return None,
+        },
+        Term::Add(a, b) => eval(a, ls)?.checked_add(eval(b, ls)?)?,
+        Term::Sub(a, b) => eval(a, ls)?.checked_sub(eval(b, ls)?)?,
+        Term::Mul(a, b) => eval(a, ls)?.checked_mul(eval(b, ls)?)?,
+        Term::Neg(a) => eval(a, ls)?.checked_neg()?,
+        _ => return None,
+    })
+}
+
+fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> Option<Ranks> {
+    let mut ranks: Ranks = BTreeMap::new();
     gt_rank::CONG_ON.store(
         std::env::var_os("GT_CONG").is_some(),
         std::sync::atomic::Ordering::Relaxed,
@@ -72,10 +92,20 @@ fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> bool {
             }
         }
         if !t.all_proven() {
-            return false;
+            return None;
+        }
+        let back = gt_invcheck::retreating_edges(b);
+        let e = ranks.entry(b.key.clone()).or_default();
+        for h in &t.heads {
+            let srcs: BTreeSet<u32> = back
+                .iter()
+                .filter(|(_, hh)| *hh == h.head as usize)
+                .map(|(u, _)| *u as u32)
+                .collect();
+            e.insert(h.head, (h.rank.clone()?, srcs));
         }
     }
-    true
+    Some(ranks)
 }
 
 fn main() {
@@ -94,7 +124,7 @@ fn main() {
         assert!(t.report.diagnostics.is_empty(), "lỗi kiểu");
         let m = gt_mir::lower_program(&t);
         let info = build_prog_info(&t, &m);
-        println!("R8 = {}", r8(&m, &info));
+        println!("R8 = {}", r8(&m, &info).is_some());
         return;
     }
     let t0 = std::time::Instant::now();
@@ -126,7 +156,10 @@ fn main() {
             .iter()
             .any(|d| d.code.as_str() == "E0703")
             || strip_loop_variants(&p.src).contains('↓');
-        let r8ok = !rec && r8(&m, &info);
+        let ranks = if rec { None } else { r8(&m, &info) };
+        let r8ok = ranks.is_some();
+        // `GT_BOUND=1` (R7): ghi mỗi lần vào vòng và kiểm số vòng ≤ f(lúc vào) + 1
+        let bound = std::env::var_os("GT_BOUND").is_some();
         // chạy thử: 16 đầu vào — 8 nhỏ (0..25), 8 trải số âm (kiểu có dấu) hoặc sát cận trên (kiểu không dấu)
         let ty = ity_of(p.ty);
         let signed = p.ty.starts_with('i');
@@ -163,7 +196,51 @@ fn main() {
                 })
                 .collect();
             let mut it = Interp::new(&m, fuel);
-            match it.call_key("main::entry", args) {
+            if bound && let Some(rk) = &ranks {
+                it.loop_trace = rk
+                    .iter()
+                    .map(|(k, hs)| {
+                        (
+                            k.clone(),
+                            hs.iter().map(|(h, (_, s))| (*h, s.clone())).collect(),
+                        )
+                    })
+                    .collect();
+            }
+            let out = it.call_key("main::entry", args);
+            if bound && let Some(rk) = &ranks {
+                for (key, h, snap, k) in &it.loop_log {
+                    let f = &rk[key][h].0;
+                    *tally.entry("R7 lần vào vòng").or_default() += 1;
+                    let Some(v) = eval(f, snap) else {
+                        *tally.entry("R7 không tính được f lúc vào").or_default() += 1;
+                        continue;
+                    };
+                    let k = i128::from(*k);
+                    // đối chứng `GT_BOUND_BREAK=1`: đòi cận chặt hơn mức đúng (v/2) để xem bộ kiểm có bắt được không
+                    let lim = if std::env::var_os("GT_BOUND_BREAK").is_some() {
+                        v / 2
+                    } else {
+                        v + 1
+                    };
+                    let ok = k == 0 || (v >= 0 && k <= lim);
+                    if !ok {
+                        *tally.entry("!!! R7 VƯỢT CẬN").or_default() += 1;
+                        println!(
+                            "!!! R7 #{seed} {key} bb{h}: {k} vòng > f = {v} (+1)\n{}",
+                            p.src
+                        );
+                    }
+                    if v >= 0 {
+                        *tally.entry("R7 tổng số vòng").or_default() += k as u64;
+                        *tally.entry("R7 tổng cận f+1").or_default() += (v + 1) as u64;
+                        if k == v + 1 {
+                            *tally.entry("R7 cận khít (số vòng = f+1)").or_default() += 1;
+                        }
+                    }
+                }
+            }
+            match out {
                 Outcome::OutOfFuel => diverged = true,
                 Outcome::Bug(b) if b.contains("đệ quy quá sâu") => diverged = true,
                 _ => {}
