@@ -86,6 +86,7 @@ fn parse(args: &[String]) -> Result<Cli, String> {
             "--check" => cli.fmt_check = true,
             "--checks=all" => cli.checks = Checks::All,
             "--checks=proven" => cli.checks = Checks::Proven,
+            "--checks=cross" => cli.checks = Checks::CrossChecked,
             "--backend=interpreter" => cli.backend = Backend::Interpreter,
             "--backend=llvm" => cli.backend = Backend::Llvm,
             "--profile=dev" => cli.profile = gt_codegen_llvm::Opt::Dev,
@@ -137,9 +138,9 @@ fn parse(args: &[String]) -> Result<Cli, String> {
         }
     }
     // chế độ XOÁ check (`--checks=proven`) là THỬ NGHIỆM và KHÔNG được dùng bởi hồ sơ release (lệnh Giang 2026-10-14, mục 5)
-    if cli.checks == Checks::Proven && cli.profile.is_release() {
+    if cli.checks != Checks::All && cli.profile.is_release() {
         return Err(
-            "`--checks=proven` (thử nghiệm: xoá check đã chứng minh) không được dùng cùng `--profile=release*`: hồ sơ release luôn giữ mọi check"
+            "`--checks=proven`/`--checks=cross` (thử nghiệm: xoá check đã chứng minh) không được dùng cùng `--profile=release*`: hồ sơ release luôn giữ mọi check"
                 .to_string(),
         );
     }

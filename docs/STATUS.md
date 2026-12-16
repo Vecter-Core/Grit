@@ -26,6 +26,8 @@ Nhãn hiện hành: **`1.0.0-rc7`** (ứng viên, **CHƯA** phải `1.0.0-seed`)
 
 **L17-CI+G15 (2026-12-15, Sonnet; nhánh `claude/cool-cray-hqha6n`; CHỜ cổng sạch + CI trên mã cuối):** sửa 4 job CI đỏ (deny/serde yanked, nollvm, clippy Windows, danh sách test Windows thật + `platform_tests_unix_only.list`; `deny`/`linux-nollvm`/`determinism` XANH ở run `49493421327`, `windows-core` các bước XANH, `linux-gate` đỏ nhanh ở bước diff danh sách đã sửa sau đó — CHƯA có run xanh trên mã cuối); G12(b) kiểm đích; Guard G15 (V4-14, §28.9 (a)) — G14/G15/G16/G12(b) đều CHỜ DUYỆT. Nhãn GIỮ `1.0.0-rc7`; KHÔNG đổi READINESS/trạng thái TCB. Chi tiết: HISTORY "L17-CI+G15".
 
+**R1 (2026-12-16, Sonnet; nhánh `feat/r1-invcheck-crosscheck`; CHƯA cổng sạch/CI):** `gritc check --checks=cross` (mặc định TẮT) chỉ xoá `Assert` khi M7 xoá VÀ gt-invcheck (ngoài TCB) xác nhận: 356/362 trên `tests/pass`, "thêm" 104 không xoá; xem HISTORY mục R1.
+
 **Ghi chú duyệt (2026-12-15, cập nhật):** `crates/gt-codegen-llvm/src/lower.rs` và diff Guard G14, G15, G16, G8′, G12(b) ĐÃ DUYỆT lúc 16:04 UTC 2026-12-15 sau khi Opus đọc chéo, không thấy lỗi an toàn (nguồn: tin liên phiên được Giang cho phép; văn bản gốc không có trong commit; thay căn cứ cũ ở `abe0f94`). Mọi nhãn/READINESS/TCB khác KHÔNG đổi; Guard G11, G12 (không (b)) vẫn CHỜ DUYỆT; GL1–GL9 CHỜ DUYỆT; Windows/COFF đầy đủ CHƯA KIỂM.
 
 **GÓI 12 phần 2 (2026-11-21):** mượn hai pha (ADR-C14), ép `&[T; N]` → `&[T]` (ADR-C15), vòng/đệ quy qua `/` và `%` chứng minh được dừng

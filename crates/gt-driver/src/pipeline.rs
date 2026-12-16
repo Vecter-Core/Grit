@@ -6,7 +6,7 @@ use crate::verdict::{Verdict, decide};
 use gt_diag::{Code, Diagnostic, Diagnostics, Report};
 use gt_kernel::CertifiedProver;
 use gt_mir::MirOutput;
-use gt_oblig::driver::{Checks, OblOutput, analyze_program_with, build_prog_info};
+use gt_oblig::driver::{Checks, OblOutput, analyze_program_cross, build_prog_info};
 use gt_oblig::prover::ZoneProver;
 use gt_resolve::{Prelude, SourceInput};
 use gt_secrets::Allowed;
@@ -312,6 +312,12 @@ fn run_passes(
             "`--checks=proven` là chế độ THỬ NGHIỆM: xoá các check đã chứng minh (mặc định an toàn là `--checks=all`; còn 69 đột biến nguy hiểm của bộ giải chưa giải quyết — KNOWN_LIMITATIONS)".to_string(),
         ));
     }
+    if opts.checks == Checks::CrossChecked {
+        run.bag.push(gritc_diag(
+            "N0606",
+            "`--checks=cross` là chế độ THỬ NGHIỆM (R1): xoá check chỉ khi M7 chứng minh VÀ bộ kiểm độc lập gt-invcheck xác nhận (mặc định an toàn là `--checks=all`)".to_string(),
+        ));
+    }
     if with_selftest {
         if let Some(Err(why)) = run.stage("selftest", selftest) {
             // pass chạy xong nhưng kết luận HỎNG: đánh dấu Failed + ICE
@@ -398,7 +404,13 @@ fn run_passes(
     let checks = opts.checks;
     let obl = run.stage("m7.obligations", || {
         // Giai đoạn 2 (ADR-P2-04): zone như Phase 1; khi zone "Unknown" ⇒ chứng chỉ Farkas, CHỈ tính khi kernel chấp nhận
-        analyze_program_with(&t, &m, &mut kernel_prover(), checks)
+        analyze_program_cross(
+            &t,
+            &m,
+            &mut kernel_prover(),
+            checks,
+            Some(&crate::crosscheck::confirm),
+        )
     });
     if let Some(o) = &obl {
         // E0601 (literal ngoài phạm vi) do chính `analyze_program` báo
@@ -496,11 +508,7 @@ pub fn attestation(res: &CheckResult, mir_dump: &str) -> String {
     s.push_str(&format!("gritc {}\n", env!("CARGO_PKG_VERSION")));
     s.push_str(&format!(
         "checks {}\n",
-        if res.checks == Checks::All {
-            "all"
-        } else {
-            "proven"
-        }
+        crate::render::checks_name(res.checks)
     ));
     // FB-C48 (Gemini G-09b): cùng văn bản biên dịch khác edition có thể khác nghĩa ⇒ edition vào attestation (edition 1 không thêm dòng: băm cũ giữ nguyên)
     if res.edition != 1 {
