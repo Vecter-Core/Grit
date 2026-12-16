@@ -1421,19 +1421,6 @@ fn reachable(f: &Func) -> Vec<bool> {
     r
 }
 
-#[cfg(test)]
-mod tests {
-    /// ADR-P2-13 D1: mọi hàm trong bảng `declare` của bộ hạ nằm trong bảng runtime của Guard VÀ cùng lớp nghĩa vụ; mỗi hàm có chữ ký.
-    #[test]
-    fn runtime_decls_are_a_subset_of_the_guard_table_with_the_same_class() {
-        for (name, class) in super::RUNTIME_DECLS {
-            let guard = gt_guard::RUNTIME.iter().find(|(n, _)| *n == name);
-            assert_eq!(guard.map(|(_, c)| *c), Some(class), "{name}");
-            assert!(super::runtime_sig(name).is_some(), "{name}: thiếu chữ ký");
-        }
-    }
-}
-
 type Names<'c> = Vec<(GlobalValue<'c>, String)>;
 
 fn check_module_names<'c>(module: &Module<'c>, names: &Names<'c>) -> R<()> {
@@ -1464,6 +1451,19 @@ fn check_module_names<'c>(module: &Module<'c>, names: &Names<'c>) -> R<()> {
 }
 
 #[cfg(test)]
+mod tests {
+    /// ADR-P2-13 D1: mọi hàm trong bảng `declare` của bộ hạ nằm trong bảng runtime của Guard VÀ cùng lớp nghĩa vụ; mỗi hàm có chữ ký.
+    #[test]
+    fn runtime_decls_are_a_subset_of_the_guard_table_with_the_same_class() {
+        for (name, class) in super::RUNTIME_DECLS {
+            let guard = gt_guard::RUNTIME.iter().find(|(n, _)| *n == name);
+            assert_eq!(guard.map(|(_, c)| *c), Some(class), "{name}");
+            assert!(super::runtime_sig(name).is_some(), "{name}: thiếu chữ ký");
+        }
+    }
+}
+
+#[cfg(test)]
 mod name_tests {
     use super::*;
 
@@ -1483,6 +1483,15 @@ mod name_tests {
         let m = ctx.create_module("global");
         m.add_global(ctx.i8_type(), None, "extra");
         rejects(&m);
+        let m = ctx.create_module("mixed");
+        let known = m.add_function("known", ty, None);
+        m.add_function("extra", ty, None);
+        let tracked = vec![(known.as_global_value(), "known".into())];
+        assert!(
+            check_module_names(&m, &tracked)
+                .unwrap_err()
+                .starts_with("GL9")
+        );
         let m = ctx.create_module("function");
         m.add_function("extra", ty, None);
         rejects(&m);
