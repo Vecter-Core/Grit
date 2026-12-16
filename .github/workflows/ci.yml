@@ -260,6 +260,7 @@ jobs:
       - name: "Danh sách test THẬT của Windows (--list) và so với docs/platform_tests_windows.list (chỉ dispatch only=winlist hoặc full=true)"
         if: github.event_name == 'workflow_dispatch' && (inputs.only == 'winlist' || inputs.full)
         run: |
+          cargo test --workspace --no-run 2>&1 | tail -60; cargo test --workspace -- --list 2>&1 >/dev/null | tail -40 || true
           cargo test --workspace -- --list 2>/dev/null | grep ': test$' | sed 's/: test$//' | sort > list_windows.txt
           wc -l list_windows.txt docs/platform_tests_windows.list
           echo WINLIST_BEGIN; cat list_windows.txt; echo WINLIST_END
