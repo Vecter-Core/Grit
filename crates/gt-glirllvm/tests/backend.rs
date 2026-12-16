@@ -162,7 +162,8 @@ fn an_instance_symbol_named_like_a_support_function_is_refused_in_guard_mode() {
             r.map(|_| ())
         );
     }
-    // đối chứng dương: tên bình thường vẫn qua; `gt.tramp.x` (không phải chữ số) không phải tên bước đệm
+    // Kiến trúc sư 2026-12-16 giữ GL9(b). Ba tên gần giống bước đệm thuộc
+    // tiền tố dành riêng, nhưng không được nhận nhầm là hàm hỗ trợ.
     for sym in ["f", "gt.tramp.x", "gt.tramp.", "gt.trampoline"] {
         let ctx = Context::create();
         let mut names = std::collections::BTreeMap::new();
@@ -174,10 +175,16 @@ fn an_instance_symbol_named_like_a_support_function_is_refused_in_guard_mode() {
                 names,
             }),
         };
-        assert!(
-            gt_glirllvm::lower(&ctx, &tm, &m, &opts).is_ok(),
-            "symbol `{sym}` không được bị từ chối"
-        );
+        let result = gt_glirllvm::lower(&ctx, &tm, &m, &opts).map(|_| ());
+        if sym == "f" {
+            result.unwrap();
+        } else {
+            let err = result.unwrap_err();
+            assert!(
+                err.starts_with("GL9") && !err.contains("hàm hỗ trợ"),
+                "{sym}: {err}"
+            );
+        }
     }
 }
 
