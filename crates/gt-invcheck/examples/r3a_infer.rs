@@ -524,6 +524,11 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let verbose = args.iter().any(|a| a == "--v");
     let strict = args.iter().any(|a| a == "--strict");
+    // --unique-pre: cờ ĐO (gt_oblig::analysis::set_unique_pre), coi tiền điều kiện có đối số `&!` là kiểm
+    // được lúc chạy; chỉ để đếm lợi ích của đề xuất E0902, không phải ngữ nghĩa hiện hành
+    gt_oblig::analysis::set_unique_pre(args.iter().any(|a| a == "--unique-pre"));
+    // --div: bật R9 §1 (sự kiện chia hằng, cờ tắt mặc định) để đo R3-a cộng R9
+    gt_oblig::analysis::set_div_facts(args.iter().any(|a| a == "--div"));
     let (mut tot_before, mut tot_after, mut tot_acc, mut tot_files) =
         (0usize, 0usize, 0usize, 0usize);
     let mut tot_stats: BTreeMap<&'static str, usize> = BTreeMap::new();

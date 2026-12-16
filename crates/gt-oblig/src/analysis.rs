@@ -280,6 +280,22 @@ pub fn div_facts_on() -> bool {
     DIV_FACTS.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// R3-a (CHỈ ĐỂ ĐO, tắt mặc định): coi tiền điều kiện có đối số `&!` (cả local, không chiếu) là kiểm
+/// được lúc chạy, như thể điểm gọi mượn lại chung (`&`) đối số đó để gọi hợp đồng. Chưa hạ thật:
+/// bật cờ này chỉ để đếm số check sẽ bớt, KHÔNG dùng để sinh mã.
+static UNIQUE_PRE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bật/tắt cờ đo R3-a cho đối số `&!` (chỉ cho thử nghiệm).
+pub fn set_unique_pre(on: bool) {
+    UNIQUE_PRE.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Cờ đo R3-a cho đối số `&!` có đang bật không.
+#[must_use]
+pub fn unique_pre_on() -> bool {
+    UNIQUE_PRE.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 fn ity(t: &GTy) -> Option<Ty> {
     match t {
         GTy::Int(it) => Some(Ty::new(it.bits(), it.signed())),
@@ -1952,7 +1968,9 @@ impl<'a> Ctx<'a> {
                 let g = goal.clone().unwrap_or(Prop::Atom(self.unrep_atom(bb, idx)));
                 let why = if let Some(u) = &cp.unchecked {
                     Some(format!("hợp đồng chứa phần không kiểm được lúc chạy: {u}"))
-                } else if !args.iter().all(|a| self.operand_is_copy(a)) {
+                } else if !args.iter().all(|a| {
+                    self.operand_is_copy(a) || (unique_pre_on() && self.operand_is_unique_ref(a))
+                }) {
                     Some(
                         "đối số không sao chép được (không Copy) nên không gọi được hợp đồng lúc chạy"
                             .to_string(),
@@ -2069,6 +2087,17 @@ impl<'a> Ctx<'a> {
         match self.info.local_copy.get(&self.body.key) {
             Some(v) => v.get(l).copied().unwrap_or(false),
             None => Self::ty_is_copy(&self.body.locals[l].ty),
+        }
+    }
+
+    /// Đối số là cả một local kiểu `&!T` (dùng cho cờ đo [`unique_pre_on`]).
+    fn operand_is_unique_ref(&self, op: &Operand) -> bool {
+        match op {
+            Operand::Const(_) => false,
+            Operand::Copy(p) | Operand::Move(p) => {
+                p.projection.is_empty()
+                    && matches!(self.body.locals[p.local.index()].ty, GTy::Ref(true, _))
+            }
         }
     }
 

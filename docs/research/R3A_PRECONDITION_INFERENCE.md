@@ -32,14 +32,20 @@ Công cụ **viết lại mã nguồn** rồi chạy lại `gt_driver::check` (`
 
 Hai chế độ có ngữ nghĩa khác nhau, và đây là điểm thiết kế quan trọng nhất:
 
-| chế độ | điểm gọi không chứng minh được | ngữ nghĩa chương trình đúng | ngữ nghĩa chương trình lỗi |
+| chế độ | điểm gọi không chứng minh được | chương trình đúng | chương trình lỗi |
 |---|---|---|---|
 | `--strict` | bị từ chối | giữ nguyên | giữ nguyên |
-| lỏng | check lúc chạy ở điểm gọi (N0901) | giữ nguyên | **dừng sớm hơn** (ở điểm gọi thay vì trong thân) |
+| lỏng | check lúc chạy ở điểm gọi (N0901) | **có thể bị dừng oan** | dừng sớm hơn |
 
-Chế độ lỏng giảm nhiều check hơn vì một check ở điểm gọi thay cho nhiều check trong vòng lặp, nhưng
-thông điệp và thời điểm dừng của chương trình sai thay đổi. Vì vậy chỉ `--strict` được coi là an toàn
-để bật tự động.
+`--strict` giữ nguyên ngữ nghĩa vì mệnh đề được chứng minh đúng ở *mọi* điểm gọi, nên không bao giờ
+sinh lần dừng mới. Chế độ lỏng **không** an toàn, kể cả với chương trình đúng, vì hai lẽ:
+
+- mệnh đề suy ngược là điều kiện *đủ*, không phải *cần*. Ví dụ đo được (§4 mục 1, chế độ lỏng có cờ đo `--unique-pre`): công cụ nhận
+  `digest ⊳ b.len() <= 127usize` cho sha256, tức là sha256 sẽ dừng với mọi đầu vào dài hơn 127 byte;
+- kể cả mệnh đề lấy thẳng từ check, dời nó lên đầu hàm sẽ chặn cả những lần chạy không đi qua nhánh
+  có check đó.
+
+Vì vậy chỉ `--strict` là ứng viên để bật tự động. Số của chế độ lỏng dưới đây chỉ để biết trần lợi ích.
 
 ## 3. Kết quả đo
 
@@ -88,12 +94,21 @@ phù hợp** cho R3-a. Thước đo đúng là mã kiểu ứng dụng (`example
 
 ## 4. Rào cản tìm được
 
-1. **E0902 với tham số `&!`.** Tiền điều kiện không chứng minh được trên hàm có tham số không Copy
-   (`&!`) bị từ chối thay vì hạ thành check lúc chạy (gặp ở `compress`, `copy_tail`, `put_length`,
-   `hexval`, `zero_first`). Với mệnh đề chỉ đọc `x.len()` của lát cắt `&!`, việc kiểm ở điểm gọi không
-   cần chép hay mượn thêm gì. **Đề xuất cho trình biên dịch (cần duyệt):** cho phép hạ tiền điều kiện
-   chỉ nhắc `len()` của tham số `&!` thành check lúc chạy. Đây là thay đổi ngữ nghĩa ngôn ngữ, nên phải
-   có quyết định của chủ dự án.
+1. **E0902 với tham số `&!` (đã đo, rút đề xuất).** Tiền điều kiện không chứng minh được trên hàm có
+   tham số `&!` bị từ chối (E0902) thay vì hạ thành check lúc chạy (`compress`, `copy_tail`,
+   `put_length`, `hexval`, `zero_first`). Để đo lợi ích của việc nới quy tắc này, nhánh có cờ đo
+   `gt_oblig::analysis::set_unique_pre` (tắt mặc định, `r3a_infer --unique-pre`) coi các đối số đó là
+   kiểm được lúc chạy. Kết quả trên examples:
+
+   | | không cờ | `--unique-pre` |
+   |---|---|---|
+   | `--strict` | 103 → 96 | 103 → 96 |
+   | lỏng | 103 → 87 | 103 → 77 |
+
+   Nới E0902 **không giúp gì cho chế độ an toàn**: ở `--strict`, mệnh đề đã phải chứng minh được ở mọi
+   điểm gọi, mà khi chứng minh được thì vốn không có E0902. Toàn bộ 10 check thêm chỉ đến từ chế độ lỏng,
+   trong đó có mệnh đề sai ý `digest ⊳ b.len() <= 127usize`. **Kết luận: không đề xuất đổi E0902 cho
+   R3-a.** Cờ đo giữ lại để tái lập, không dùng để sinh mã.
 2. **Check nhắc biến cục bộ** (64/103 ở examples). Đa số là chỉ số vòng lặp. Suy ngược Fourier–Motzkin
    sinh 5 ứng viên ở examples nhưng chưa cái nào được nhận ở strict. Hướng tiếp: suy ngược có xét bất
    biến vòng lặp (dùng zone đã tính ở đầu vòng thay vì hyps tại điểm check).
@@ -108,13 +123,14 @@ phù hợp** cho R3-a. Thước đo đúng là mã kiểu ứng dụng (`example
 
 ## 5. Đánh giá và đề xuất
 
-- R3-a chế độ strict an toàn, lợi ích vừa phải (−7% check trên examples, 103 → 96). Chế độ lỏng lợi hơn
-  (−16%, 103 → 87) nhưng đổi thời điểm dừng của chương trình lỗi.
-- Lợi ích lớn nhất nằm sau rào cản 1 (E0902 với `&!`) và rào cản 2 (biến vòng lặp). Đề xuất thứ tự:
-  (a) rút gọn mệnh đề, (b) suy ngược theo bất biến vòng lặp, (c) xin duyệt thay đổi E0902.
-- Kết hợp với R9 §1 (sự kiện chia hằng, cờ tắt mặc định): **CHƯA KIỂM** tổng hợp hai cái. Đề xuất đo
-  `r3a_infer` với `set_div_facts(true)` trước khi xin bật mặc định cả hai.
-- Không đề xuất đưa công cụ vào `gritc` lúc này: nó là thước đo, không phải tính năng.
+- R3-a chế độ strict an toàn, lợi ích vừa phải: −7% check trên examples (103 → 96). Chế độ lỏng tới −16%
+  (103 → 87) nhưng có thể làm chương trình đúng dừng oan, nên loại.
+- **Cộng R9 §1** (sự kiện chia hằng, `--div`), ĐÃ KIỂM trên examples: strict 103 → 101 (R9) → **94**
+  (thêm R3-a), cùng 5 mệnh đề như không có R9; hai cái cộng dồn, không cản nhau.
+- Hướng đáng làm tiếp, theo thứ tự: (a) suy ngược theo bất biến vòng lặp, vì 64/103 check nhắc biến cục
+  bộ và đó là phần lớn nhất chưa chạm tới; (b) rút gọn mệnh đề cho dễ đọc. Không theo hướng đổi E0902.
+- Không đề xuất đưa công cụ vào `gritc` lúc này: nó là thước đo, không phải tính năng. Nếu sau này đưa
+  vào, chỉ đưa chế độ strict, và vẫn cần anh Giang duyệt vì nó thêm `⊳` (đổi giao diện hàm).
 
 ## 6. Tái lập
 
@@ -123,6 +139,8 @@ cargo build --release -p gt-invcheck --example r3a_infer
 target/release/examples/r3a_infer examples/*/src --strict --v
 target/release/examples/r3a_infer examples/*/src --v
 target/release/examples/r3a_infer $(ls -d tests/pass/*.gt) --strict
+target/release/examples/r3a_infer examples/*/src --strict --div          # cộng R9 §1
+target/release/examples/r3a_infer examples/*/src --unique-pre           # cờ đo E0902
 ```
 
 `--out=DIR` ghi mã đã chú thích ra thư mục để đọc lại.
