@@ -142,3 +142,36 @@ fn compound_condition_used_as_a_value_keeps_its_relations() {
         oblig(src, true)
     );
 }
+
+#[test]
+fn shortcut_definitions_are_exact_on_both_sides() {
+    // mỗi ca: (nguồn, kỳ vọng khi bật cờ). Nhánh `⇝` dùng `¬c`: định nghĩa dựng sai một chiều sẽ làm nhánh đó chết (xoá check oan).
+    for (src, want) in [
+        // ¬(x ≥ 10 ∨ x < 5) ⇒ 5 ≤ x < 10 ⇒ x - 20 chắc chắn tràn
+        (
+            "ƒ f(x: u8) → u8 ! ∅ { c ≔ x >= 10 ∨ x < 5; ⎇ c { 0 } ⇝ { x - 20 } }",
+            "overflow:d",
+        ),
+        // ¬(x ≥ 10 ∨ x < 5) ⇒ x ≥ 5 ⇒ x - 5 vừa
+        (
+            "ƒ f(x: u8) → u8 ! ∅ { c ≔ x >= 10 ∨ x < 5; ⎇ c { 0 } ⇝ { x - 5 } }",
+            "overflow:x",
+        ),
+        // ¬(x ≥ 10 ∧ x < 20) không cho gì về x ⇒ x - 1 phải giữ
+        (
+            "ƒ f(x: u8) → u8 ! ∅ { c ≔ x >= 10 ∧ x < 20; ⎇ c { x - 10 } ⇝ { x - 1 } }",
+            "overflow:x,overflow:g",
+        ),
+        // cờ khả biến gán lại trong nhánh
+        (
+            "ƒ f(x: u8) → u8 ! ∅ { μc ≔ x >= 10; ⎇ x > 100 { c ← false; } ⎇ c { x - 10 } ⇝ { 0 } }",
+            "overflow:x",
+        ),
+        (
+            "ƒ f(x: u8) → u8 ! ∅ { μc ≔ x >= 10; ⎇ x > 100 { c ← true; } ⎇ c { x - 20 } ⇝ { 0 } }",
+            "overflow:g",
+        ),
+    ] {
+        assert_eq!(oblig(src, true), want, "\n{src}");
+    }
+}

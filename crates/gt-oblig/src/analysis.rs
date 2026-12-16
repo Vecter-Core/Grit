@@ -397,10 +397,13 @@ fn bool_def_equiv(st: &AState, l: usize, p: &Prop) -> bool {
     let Some(Def::Bool { p: q }) = st.defs.get(&l) else {
         return false;
     };
-    if q == p {
+    if q == p || r13_mutant("equiv_true") {
         return true;
     }
     for pos in [true, false] {
+        if (pos && r13_mutant("equiv_neg_only")) || (!pos && r13_mutant("equiv_pos_only")) {
+            continue;
+        }
         let mut e = st.env.clone();
         e.assume(q, pos);
         if e.is_dead() {
@@ -419,7 +422,12 @@ fn def_holds(out: &AState, l: usize, d: &Def) -> bool {
         return true;
     }
     BOOL_FLAG_DEF.load(std::sync::atomic::Ordering::SeqCst)
-        && matches!(d, Def::Bool { p } if bool_def_equiv(out, l, p))
+        && (r13_mutant("holds_true") || matches!(d, Def::Bool { p } if bool_def_equiv(out, l, p)))
+}
+
+/// NGHIÊN CỨU (kiểm thử đột biến R8 §12/§13): `GT_R13_MUT=<tên>` bật đúng một đột biến; rỗng = mã thật.
+fn r13_mutant(k: &str) -> bool {
+    std::env::var("GT_R13_MUT").is_ok_and(|v| v.split(',').any(|x| x == k))
 }
 
 /// R8 §13: dựng định nghĩa chung cho cờ `l` từ hai định nghĩa khác nhau `p1` (ở `a`) và `p2` (ở `b`), dùng các "lính gác" là định nghĩa bool
@@ -452,7 +460,10 @@ fn synth_bool_def(a: &AState, b: &AState, l: usize, p1: &Prop, p2: &Prop) -> Opt
         if prop_size(&c) > SYNTH_MAX_NODES || seen.contains(&c) {
             continue;
         }
-        if bool_def_equiv(a, l, &c) && bool_def_equiv(b, l, &c) {
+        if r13_mutant("synth_no_check")
+            || (bool_def_equiv(a, l, &c)
+                && (r13_mutant("synth_a_only") || bool_def_equiv(b, l, &c)))
+        {
             return Some(c);
         }
         seen.push(c);
@@ -962,12 +973,14 @@ impl<'a> Ctx<'a> {
         let decl = &self.body.locals[dst];
         matches!(decl.kind, LocalKind::User { .. })
             && matches!(decl.ty, GTy::Bool)
-            && !self.aliased[dst]
+            && (!self.aliased[dst] || r13_mutant("noalias"))
             && matches!(d, Def::Bool { .. })
     }
 
     fn is_variant_var(&self, l: usize) -> bool {
-        if !FIELD_COPY_VARIANT_FIX.load(std::sync::atomic::Ordering::SeqCst) {
+        // cờ trước, đột biến sau: khi cờ tắt (main) không đọc biến môi trường
+        if !FIELD_COPY_VARIANT_FIX.load(std::sync::atomic::Ordering::SeqCst) || r13_mutant("fc_off")
+        {
             return false;
         }
         let v = l as VarId;

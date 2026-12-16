@@ -327,7 +327,29 @@ cờ bị mượn `&!` không mang định nghĩa (như `prop_of` đã bỏ qua 
 - Clippy (`gt-oblig`, `gt-term`, `gt-rank`, kể cả test và ví dụ, `-D warnings`): sạch.
 
 Còn mở: cờ chỉ đúng một chiều (`¬done ⇒ i ≤ n`, cần hàm ý chứ không phải tương đương) và cờ `∨` (cần biến thể `max`). R8 nhận cả hai.
-Chưa làm: kiểm đột biến các dòng mới; `corpus_e2e` của `gt-driver` với cờ bật.
+Chưa làm: `corpus_e2e` của `gt-driver` với cờ bật.
+
+### 13.1 Kiểm đột biến các dòng mới của §12 và §13 (ĐÃ KIỂM)
+
+Đột biến bật bằng `GT_R13_MUT=<tên>[,<tên>…]` (hàm `r13_mutant` trong `analysis.rs`); chạy hai bộ test `r8_bool_flag.rs` (5 test, thêm
+`shortcut_definitions_are_exact_on_both_sides`: nhánh `⇝` dùng `¬c`, nên định nghĩa dựng sai một chiều làm nhánh đó chết) và
+`r8_field_copy.rs` (3 test).
+
+| Đột biến | Ý nghĩa | Kết quả |
+|---|---|---|
+| `equiv_true` | `bool_def_equiv` luôn đúng | bị bắt (4 test hỏng) |
+| `equiv_pos_only` | chỉ kiểm chiều `q ⇒ ứng viên` | bị bắt (3) |
+| `equiv_neg_only` | chỉ kiểm chiều `¬q ⇒ ¬ứng viên` | bị bắt (3) |
+| `synth_a_only` | chỉ kiểm ứng viên ở một đường | bị bắt (3) |
+| `synth_no_check` | nhận ứng viên đầu tiên không kiểm | bị bắt (3; hàng rào hậu điểm cố định báo ICE) |
+| `fc_off` | tắt bản sửa §12 | bị bắt (1) |
+| `noalias` | cờ bị mượn `&!` vẫn mang định nghĩa | SỐNG, tương đương: `prop_of` đã bỏ bool bị mượn trước khi đọc định nghĩa |
+| `holds_true` | hai hàng rào bỏ phép kiểm tương đương | SỐNG khi đứng một mình (phép hợp đúng thì hàng rào không có gì để bắt) |
+
+Hàng rào có tác dụng thật: các đột biến kép `synth_no_check,holds_true`, `synth_a_only,holds_true`, `equiv_true,holds_true` đều cho
+kết quả SAI mà test bắt được (check bị xoá oan: `overflow:g` thành `overflow:x`; nhánh `⇝` chết nên mất cả nghĩa vụ), trong khi
+`synth_no_check` một mình chỉ gây ICE do hàng rào chặn. Tức là một lỗi trong bước dựng định nghĩa sẽ bị hàng rào chặn trước khi tới
+kernel; còn hai test bắt lỗi khi cả hai cùng hỏng.
 
 Đề xuất (cần Giang duyệt, cùng lúc với §12): bật trong main, cập nhật ca ở `decisions.rs` thành `overflow:x`, sửa mục "Điều kiện ghép" của
-`KNOWN_LIMITATIONS.md`. Đây là thay đổi trong M7 (bộ phân tích xoá check), nên nên qua kiểm đột biến trước khi bật.
+`KNOWN_LIMITATIONS.md`. Đây là thay đổi trong M7 (bộ phân tích xoá check); kiểm đột biến ở §13.1.
