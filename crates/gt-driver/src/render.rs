@@ -270,7 +270,10 @@ pub fn human_report(res: &CheckResult, color: bool) -> String {
     let show_notes = std::env::var_os("GRIT_NOTES").is_some_and(|v| v == "1");
     let mut hidden = 0usize;
     for d in &res.report.diagnostics {
-        if !show_notes && d.code.as_str().starts_with('N') && d.code.as_str() != "N0606" {
+        if !show_notes
+            && d.code.as_str().starts_with('N')
+            && !matches!(d.code.as_str(), "N0606" | "N0607")
+        {
             hidden += 1;
             continue;
         }

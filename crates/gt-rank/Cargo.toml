@@ -1,0 +1,24 @@
+[package]
+name = "gt-rank"
+version = "0.0.1"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Grit R8: tổng hợp hàm xếp hạng tuyến tính cho vòng lặp (chứng chỉ do kernel Farkas kiểm). Nằm trên đường biên dịch CHỈ khi bật `gritc --term=ranking` (R8, mặc định TẮT); NGOÀI TCB: chỉ đưa ứng viên."
+
+[dependencies]
+gt-ast = { path = "../gt-ast" }
+gt-mir = { path = "../gt-mir" }
+gt-oblig = { path = "../gt-oblig" }
+gt-kernel = { path = "../gt-kernel" }
+gt-types = { path = "../gt-types" }
+gt-invcheck = { path = "../gt-invcheck" }
+
+[dev-dependencies]
+gt-term = { path = "../gt-term" }
+gt-resolve = { path = "../gt-resolve" }
+gt-parser = { path = "../gt-parser" }
+gt-diag = { path = "../gt-diag" }
+
+[lints]
+workspace = true

@@ -26,6 +26,7 @@ gt-dataflow = { path = "../gt-dataflow" }
 gt-borrowck = { path = "../gt-borrowck" }
 gt-oblig = { path = "../gt-oblig" }
 gt-invcheck = { path = "../gt-invcheck" }
+gt-rank = { path = "../gt-rank" }
 gt-kernel = { path = "../gt-kernel" }
 gt-term = { path = "../gt-term" }
 gt-effects = { path = "../gt-effects" }

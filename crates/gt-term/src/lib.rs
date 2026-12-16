@@ -30,6 +30,20 @@ pub struct TermOutput {
     /// số vòng lặp cần chứng minh / đã chứng minh (để báo cáo)
     pub loops_checked: usize,
     pub loops_proved: usize,
+    /// R8: mọi E0701 của vòng lặp trong thân hàm (để đường `--term=ranking` ánh xạ theo KHỐI MIR, không theo span). Không đổi `report`.
+    pub e0701_sites: Vec<E0701Site>,
+}
+
+/// Một chẩn đoán E0701 của vòng lặp trong thân hàm: thân (`body`), khối đầu vòng MIR (`head`), vị trí chẩn đoán (`file`, `span`).
+/// `rankable`: chỉ vòng `⟳ cond { … }` KHÔNG có `↓` của người viết (E0701 do không suy ra/không chứng minh được biến thể tự suy) — R8 chỉ được gỡ loại này.
+/// Vòng vô hạn `⟳ { … }` thiếu `div` và mọi E0702 KHÔNG bao giờ gỡ được.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct E0701Site {
+    pub body: NodeId,
+    pub head: u32,
+    pub file: String,
+    pub span: Span,
+    pub rankable: bool,
 }
 
 fn index_fns<'a>(items: &'a [Item], out: &mut BTreeMap<NodeId, &'a FnItem>) {
@@ -1131,6 +1145,7 @@ pub fn check_termination(
 
     // ---- vòng lặp ----
     let mut loop_nodes: Vec<(String, u32, NodeId, Span, bool)> = Vec::new(); // (thân, đầu, nút, span, tự suy)
+    let mut e0701_sites: Vec<E0701Site> = Vec::new();
     for b in &bodies {
         if !fns.contains_key(&b.node) {
             // thân KHÔNG có chữ ký hàm nhưng có vòng lặp ⇒ KHÔNG kiểm được dừng ⇒ ICE (trước đây bị bỏ qua trong im lặng)
@@ -1197,6 +1212,13 @@ pub fn check_termination(
                 },
                 (LoopShape::Infinite, None) => {
                     if !has_div(b) {
+                        e0701_sites.push(E0701Site {
+                            body: b.node,
+                            head,
+                            file: t.file_name(li.node),
+                            span: li.span,
+                            rankable: false,
+                        });
                         bag.push(mk(
                             t,
                             "E0701",
@@ -1209,6 +1231,13 @@ pub fn check_termination(
                 (LoopShape::While, None) => {
                     let cands = li.cond.as_ref().map(|c| inferred_candidates(&tx, c)).unwrap_or_default();
                     if cands.is_empty() {
+                        e0701_sites.push(E0701Site {
+                            body: b.node,
+                            head,
+                            file: t.file_name(li.node),
+                            span: li.span,
+                            rankable: true,
+                        });
                         bag.push(mk(
                             t,
                             "E0701",
@@ -1225,6 +1254,13 @@ pub fn check_termination(
                 }
             }
             if li.shape == LoopShape::Infinite && li.variant.is_some() && !has_div(b) {
+                e0701_sites.push(E0701Site {
+                    body: b.node,
+                    head,
+                    file: t.file_name(li.node),
+                    span: li.span,
+                    rankable: false,
+                });
                 bag.push(mk(
                     t,
                     "E0701",
@@ -1276,6 +1312,15 @@ pub fn check_termination(
         if ok {
             proved += 1;
         } else if *inferred {
+            if let Some(b) = bodies.iter().find(|b| &b.key == key) {
+                e0701_sites.push(E0701Site {
+                    body: b.node,
+                    head: *head,
+                    file: t.file_name(*node),
+                    span: Span::new(span.start, span.end),
+                    rankable: true,
+                });
+            }
             bag.push(mk(
                 t,
                 "E0701",
@@ -1330,5 +1375,6 @@ pub fn check_termination(
         per_body,
         loops_checked: loop_nodes.len(),
         loops_proved: proved,
+        e0701_sites,
     }
 }

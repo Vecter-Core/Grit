@@ -89,6 +89,7 @@
 "crates/gt-driver/src/native.rs|unwrap_or_default|let path = std::env::var_os(\"PATH\").unwrap_or_default();",
 "crates/gt-driver/src/native.rs|unwrap_or|.unwrap_or(\"\")",
 "crates/gt-driver/src/pipeline.rs|_ =>|_ => self.record(name, PassStatus::Done),",
+"crates/gt-driver/src/ranking.rs|unwrap_or_default|gt_stack::run_with_big_stack(run).unwrap_or_default()",
 "crates/gt-driver/src/render.rs|_ =>|_ => (false, String::new()),",
 "crates/gt-driver/src/render.rs|is_some_and|let show_notes = std::env::var_os(\"GRIT_NOTES\").is_some_and(|v| v == \"1\");",
 "crates/gt-driver/src/render.rs|let _ =|let _ = write!(",
