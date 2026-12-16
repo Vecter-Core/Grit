@@ -459,3 +459,49 @@ fn the_abort_cover_stays_fail_closed_on_constant_chains_it_does_not_fold_v4_36()
     let lm = gt_glirllvm::lower(&ctx, &tm, &g, &gt_glirllvm::Opts::default()).expect("hạ");
     assert!(gt_glirllvm::check_abort_cover(&g, &lm, &|g| g.to_string(), false).is_empty());
 }
+
+#[test]
+fn gl9_reserved_symbols() {
+    let tm = gt_glirllvm::target_machine().unwrap();
+    let mut accepted = Vec::new();
+    for (sym, data) in [
+        ("glir.g.s0", "global @s0 = 61\n"),
+        (
+            "glir.s.x",
+            "static @x = i32 init @init\nfn @init() -> i32 {\nentry:\n  ret i32 i32 1\n}\n",
+        ),
+        ("gt.attestation", ""),
+        ("gt.foo", ""),
+        ("glir.g.outside", "global @outside = 2f6574632f78\n"),
+        ("glir.free", ""),
+    ] {
+        let m = gt_glir::parse(&format!(
+            "glir 1\n{data}fn @{sym}() -> void {{\nentry:\n  ret void\n}}\n"
+        ))
+        .unwrap();
+        let mut opts = gt_glirllvm::Opts::default();
+        if sym == "gt.attestation" {
+            opts.guard = Some(gt_glirllvm::GuardMeta {
+                attestation: "a".into(),
+                names: [(sym.into(), (sym.into(), "f".into()))].into(),
+            });
+        }
+        let ctx = Context::create();
+        match gt_glirllvm::lower(&ctx, &tm, &m, &opts) {
+            Ok(_) => accepted.push(sym),
+            Err(e) => assert!(e.starts_with("GL9"), "{sym}: {e}"),
+        }
+    }
+    assert!(accepted.is_empty(), "lọt {accepted:?}");
+}
+
+#[test]
+fn gl9_trampoline_and_separate_namespaces() {
+    let m = gt_glir::parse("glir 1\nglobal @x = 61\nfn @x() -> void {\nentry:\n  ret void\n}\nfn @gt.tramp.0(%b: ptr) -> void {\nentry:\n  ret void\n}\n").unwrap();
+    let ctx = Context::create();
+    let tm = gt_glirllvm::target_machine().unwrap();
+    let lm = gt_glirllvm::lower(&ctx, &tm, &m, &Default::default()).unwrap();
+    assert!(lm.get_function("x").is_some());
+    assert!(lm.get_global("glir.g.x").is_some());
+    assert!(lm.get_function("gt.tramp.0").is_some());
+}
