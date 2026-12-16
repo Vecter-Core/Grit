@@ -38,8 +38,61 @@ fn max_of(name: &str) -> i128 {
 }
 
 /// R8 trên mọi thân: đúng khi MỌI vòng có hàm xếp hạng được chứng nhận.
-/// Hàm xếp hạng đã chứng nhận: khoá thân → đầu vòng → (hàm, nguồn các cạnh lùi vào đầu).
-type Ranks = BTreeMap<String, BTreeMap<u32, (Vec<Term>, BTreeSet<u32>)>>;
+/// Hàm xếp hạng đã chứng nhận: khoá thân → đầu vòng → (hàm, nguồn các cạnh lùi vào đầu, cận trên tĩnh `M` của f ở đầu — R7 bước 3).
+type Heads = BTreeMap<u32, (Vec<Term>, BTreeSet<u32>, Option<i128>)>;
+type Ranks = BTreeMap<String, Heads>;
+
+/// NGHIÊN CỨU R7 bước 3: cận tĩnh số cạnh lùi trong MỘT lần gọi thân (không tính hàm được gọi): `Σ_L vào(L) · B_L` với
+/// `B_L = max(M_L + 1, 0)` (cận số vòng mỗi lần vào `L`) và `vào(L) = Π_{A ⊋ L} (B_A + 1)` (mỗi vòng `A` bao `L` tới đầu nó tối đa
+/// `B_A + 1` lần mỗi lần vào; giữa hai lần tới đầu `A` liên tiếp, CFG khả quy cho vào `L` tối đa một lần). Vòng = vòng tự nhiên của
+/// các cạnh lùi về cùng đầu; `Err` nếu thiếu `M` ở một đầu hoặc đầu không trội nguồn cạnh lùi (CFG bất khả quy).
+fn body_bound(b: &gt_mir::Body, hs: &Heads) -> Result<u128, &'static str> {
+    let n = b.blocks.len();
+    let mut preds = vec![Vec::new(); n];
+    for (i, bd) in b.blocks.iter().enumerate() {
+        if let Some(t) = &bd.terminator {
+            for s in t.kind.successors() {
+                if s.index() < n {
+                    preds[s.index()].push(i);
+                }
+            }
+        }
+    }
+    let mut loops: Vec<(u32, u128, Vec<bool>)> = Vec::new();
+    for (&h, (_, srcs, m)) in hs {
+        let m = m.ok_or("thiếu cận M ở đầu vòng")?;
+        let bl: u128 = if m < 0 {
+            0
+        } else {
+            u128::try_from(m).map_err(|_| "M quá lớn")? + 1
+        };
+        let mut inl = vec![false; n];
+        inl[h as usize] = true;
+        let mut st: Vec<usize> = srcs.iter().map(|&u| u as usize).collect();
+        while let Some(x) = st.pop() {
+            if inl[x] {
+                continue;
+            }
+            if x == 0 {
+                return Err("CFG bất khả quy");
+            }
+            inl[x] = true;
+            st.extend(preds[x].iter().copied());
+        }
+        loops.push((h, bl, inl));
+    }
+    let mut tot: u128 = 0;
+    for (h, bl, _) in &loops {
+        let mut e: u128 = 1;
+        for (h2, b2, in2) in &loops {
+            if h2 != h && in2[*h as usize] {
+                e = e.saturating_mul(b2 + 1);
+            }
+        }
+        tot = tot.saturating_add(e.saturating_mul(*bl));
+    }
+    Ok(tot)
+}
 
 /// NGHIÊN CỨU R7: giá trị của hàm xếp hạng trên các local lúc vào vòng (`None` nếu local không phải số nguyên).
 fn eval(t: &Term, ls: &[V]) -> Option<i128> {
@@ -81,6 +134,10 @@ fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> Option<Rank
         opts.dead_paths = std::env::var_os("GT_NODEAD").is_none();
         // `GT_CONG=1`: mặt cắt nguyên + ứng viên đồng dư (R8 bước 3, §9)
         opts.int_cuts = std::env::var_os("GT_CONG").is_some();
+        // `GT_BOUND_STATIC=1`: cận trên tĩnh của f ở đầu vòng (R7 bước 3)
+        opts.rank_max = std::env::var_os("GT_BOUND_STATIC").is_some();
+        // `GT_STATIC_NOINV=1`: chỉ cận kiểu, không bất biến (đo phần đóng góp của bất biến)
+        opts.rank_max_noinv = std::env::var_os("GT_STATIC_NOINV").is_some();
         let (o, t) = gt_invcheck::check_body_term(b, &cv, &gs.rf, &opts);
         if std::env::var_os("GT_VERBOSE").is_some() {
             eprintln!(
@@ -103,7 +160,7 @@ fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> Option<Rank
                 .map(|(u, _)| *u as u32)
                 .collect();
             h.rank.as_ref()?;
-            e.insert(h.head, (h.ranks.clone(), srcs));
+            e.insert(h.head, (h.ranks.clone(), srcs, h.max_at_head));
         }
     }
     Some(ranks)
@@ -162,6 +219,35 @@ fn main() {
         // `GT_BOUND=1` (R7): ghi mỗi lần vào vòng và kiểm số vòng ≤ f(lúc vào) + 1
         let bound = std::env::var_os("GT_BOUND").is_some();
         // chạy thử: 16 đầu vào — 8 nhỏ (0..25), 8 trải số âm (kiểu có dấu) hoặc sát cận trên (kiểu không dấu)
+        // R7 bước 3: cận tĩnh cho cả thân (mỗi lần gọi), tính một lần cho chương trình
+        let stat = bound && std::env::var_os("GT_BOUND_STATIC").is_some();
+        let mut bbs: BTreeMap<String, Result<u128, &'static str>> = BTreeMap::new();
+        if stat && let Some(rk) = &ranks {
+            for b in &m.bodies {
+                if let Some(hs) = rk.get(&b.key) {
+                    let r = body_bound(b, hs);
+                    match &r {
+                        Ok(v) => {
+                            *tally.entry("R7b3 thân có cận tĩnh").or_default() += 1;
+                            if *v <= 256 {
+                                *tally.entry("R7b3 thân có cận tĩnh ≤ 256").or_default() += 1;
+                            }
+                        }
+                        Err(e) => {
+                            *tally
+                                .entry(if *e == "CFG bất khả quy" {
+                                    "R7b3 thân CFG bất khả quy"
+                                } else {
+                                    "R7b3 thân thiếu cận tĩnh"
+                                })
+                                .or_default() += 1;
+                        }
+                    }
+                    bbs.insert(b.key.clone(), r);
+                }
+            }
+        }
+        let mut seen_max: BTreeMap<String, u128> = BTreeMap::new();
         let ty = ity_of(p.ty);
         let signed = p.ty.starts_with('i');
         // kiểu hẹp: chạy tới biên kiểu (dừng do abort) vẫn trong nhiên liệu ⇒ oracle có nghĩa cả với vòng "chỉ nhờ cận kiểu"
@@ -203,14 +289,57 @@ fn main() {
                     .map(|(k, hs)| {
                         (
                             k.clone(),
-                            hs.iter().map(|(h, (_, s))| (*h, s.clone())).collect(),
+                            hs.iter().map(|(h, (_, s, _))| (*h, s.clone())).collect(),
                         )
                     })
                     .collect();
             }
             let out = it.call_key("main::entry", args);
             if bound && let Some(rk) = &ranks {
-                for (key, h, snap, k) in &it.loop_log {
+                // R7 bước 3: tổng cạnh lùi mỗi lần gọi thân ≤ cận tĩnh của thân; mỗi lần vào vòng ≤ max(M + 1, 0)
+                if stat {
+                    let mut per_call: BTreeMap<u64, (&String, u128)> = BTreeMap::new();
+                    for (key, h, _, k, call) in &it.loop_log {
+                        per_call.entry(*call).or_insert((key, 0)).1 += u128::from(*k);
+                        if let Some(mm) = rk[key][h].2 {
+                            let bl = if mm < 0 { 0 } else { mm + 1 };
+                            if i128::from(*k) > bl {
+                                *tally.entry("!!! R7b3 VƯỢT CẬN TĨNH VÒNG").or_default() += 1;
+                                println!(
+                                    "!!! R7b3 #{seed} {key} bb{h}: {k} vòng > M+1 = {bl}\n{}",
+                                    p.src
+                                );
+                            }
+                        }
+                    }
+                    for (key, tot) in per_call.values() {
+                        let Some(Ok(lim)) = bbs.get(*key) else {
+                            continue;
+                        };
+                        *tally.entry("R7b3 lần gọi thân có vòng").or_default() += 1;
+                        *tally.entry("R7b3 tổng cạnh lùi").or_default() += *tot as u64;
+                        *tally.entry("R7b3 tổng cận thân").or_default() +=
+                            u64::try_from(*lim).unwrap_or(u64::MAX);
+                        let e = seen_max.entry((*key).clone()).or_default();
+                        *e = (*e).max(*tot);
+                        // đối chứng `GT_STATIC_BREAK=1`: đòi cận bằng nửa cận đúng
+                        let lim2 = if std::env::var_os("GT_STATIC_BREAK").is_some() {
+                            lim / 2
+                        } else {
+                            *lim
+                        };
+                        if *tot > lim2 {
+                            *tally.entry("!!! R7b3 VƯỢT CẬN THÂN").or_default() += 1;
+                            if std::env::var_os("GT_STATIC_BREAK").is_none() {
+                                println!(
+                                    "!!! R7b3 #{seed} {key}: {tot} cạnh lùi > cận {lim}\n{}",
+                                    p.src
+                                );
+                            }
+                        }
+                    }
+                }
+                for (key, h, snap, k, _) in &it.loop_log {
                     let fs = &rk[key][h].0;
                     *tally.entry("R7 lần vào vòng").or_default() += 1;
                     // bước 1: hàm ĐẦU TIÊN qua được; bước 2 (`GT_BOUND_MIN=1`): min trên mọi hàm qua được (min của các cận hợp lệ)
@@ -255,6 +384,16 @@ fn main() {
             }
             if diverged {
                 break;
+            }
+        }
+        for (key, mx) in &seen_max {
+            if let Some(Ok(lim)) = bbs.get(key) {
+                *tally.entry("R7b3 thân đã chạy vòng").or_default() += 1;
+                if mx == lim {
+                    *tally
+                        .entry("R7b3 thân đạt đúng cận (khít ca xấu nhất)")
+                        .or_default() += 1;
+                }
             }
         }
         *tally.entry("chương trình").or_default() += 1;

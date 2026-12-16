@@ -109,8 +109,10 @@ pub struct Interp<'a> {
     /// Rỗng (mặc định) = không ghi gì, không tốn gì.
     pub loop_trace: BTreeMap<String, BTreeMap<u32, BTreeSet<u32>>>,
     /// NGHIÊN CỨU R7: mỗi lần VÀO một vòng được ghi (tới đầu không qua cạnh lùi): (khoá thân, đầu, giá trị các local lúc vào,
-    /// số lần đi cạnh lùi về đầu đó cho tới lần vào kế tiếp hoặc khi thân trả về).
-    pub loop_log: Vec<(String, u32, Vec<V>, u64)>,
+    /// số lần đi cạnh lùi về đầu đó cho tới lần vào kế tiếp hoặc khi thân trả về, số thứ tự lần gọi thân — R7 bước 3).
+    pub loop_log: Vec<(String, u32, Vec<V>, u64, u64)>,
+    /// NGHIÊN CỨU R7 bước 3: đếm lần gọi thân (chỉ tăng khi `loop_trace` khác rỗng).
+    pub loop_calls: u64,
 }
 
 enum Flow {
@@ -138,6 +140,7 @@ impl<'a> Interp<'a> {
             call_generics: Vec::new(),
             loop_trace: BTreeMap::new(),
             loop_log: Vec::new(),
+            loop_calls: 0,
         }
     }
 
@@ -262,6 +265,10 @@ impl<'a> Interp<'a> {
         let mut cur = ENTRY;
         let mut prev: Option<u32> = None;
         let mut open: BTreeMap<u32, usize> = BTreeMap::new();
+        let call = self.loop_calls;
+        if !self.loop_trace.is_empty() {
+            self.loop_calls += 1;
+        }
         loop {
             if self.fuel == 0 {
                 return Flow::Fuel;
@@ -277,7 +284,7 @@ impl<'a> Interp<'a> {
                 } else {
                     open.insert(cur.0, self.loop_log.len());
                     let snap = self.frames[self.top()].locals.clone();
-                    self.loop_log.push((b.key.clone(), cur.0, snap, 0));
+                    self.loop_log.push((b.key.clone(), cur.0, snap, 0, call));
                 }
             }
             prev = Some(cur.0);

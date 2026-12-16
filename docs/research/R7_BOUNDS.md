@@ -42,8 +42,7 @@ Lệnh: `GT_BOUND=1 ./target/release/examples/rankbench 3000 strip narrow` (log 
 - Cận đúng trên mọi lần vào vòng đo được và có giá trị thực dụng: trung bình chỉ gấp ~2,4 lần số vòng thật. Độ lỏng chủ yếu do R8 chọn
   ứng viên ĐẦU TIÊN qua được (ví dụ `max_kiểu − x` thay cho `a − x`), không do định lý.
 - Bước 2: xem §6.
-- Bước 3 (đề xuất): cận cho cả thân hàm = tổng/tích theo cây vòng lồng nhau (vòng trong: cận theo `f` lúc vào vòng trong, lấy cận trên
-  bằng khoảng M7 của biến ở đầu vòng ngoài). Đây là phần còn thiếu để có "cận chi phí runtime" tĩnh của R7.
+- Bước 3: xem §7.
 - Chưa đưa vào trình biên dịch; không đổi TCB (chỉ đọc chứng chỉ R8).
 
 ## 6. Bước 2: lấy min trên MỌI hàm xếp hạng qua được (ĐÃ KIỂM)
@@ -65,3 +64,51 @@ Lệnh: `GT_BOUND=1 GT_BOUND_MIN=1 ./target/release/examples/rankbench 3000 stri
 Phần lỏng còn lại (SUY LUẬN, chưa đo riêng): vòng thoát sớm bằng `⏎`/`⊠`/`⊡` hoặc bước tăng có điều kiện, nơi số vòng thật phụ thuộc
 dữ liệu; và vòng chỉ có ứng viên theo cận kiểu (`max − x`). Cận tĩnh tốt hơn cần hàm xếp hạng theo khúc (xem R8 §10) hoặc tổng hợp
 ứng viên từ điều kiện thoát, chưa làm.
+
+## 7. Bước 3: cận tĩnh cho cả thân hàm qua vòng lồng nhau (ĐÃ KIỂM)
+
+### 7.1 Cách tính (SUY LUẬN, chứng minh ngắn)
+
+1. **Cận `M_L` của hàm xếp hạng ở đầu vòng `L`.** Sau Houdini, các bất biến còn giữ ở đầu `h_L` đúng ở MỌI lần tới `h_L`, kể cả lần vào.
+   Với mỗi hàm xếp hạng qua được `f_i` (tối đa 6), tìm số nguyên `c` nhỏ nhất sao cho kernel chứng nhận `bất biến ∧ cận kiểu ⊢ f_i ≤ c`
+   (nhân đôi rồi chia đôi; mỗi bước là một chứng chỉ Farkas kernel kiểm). `M_L = min_i c_i`. Mã: `Ck::rank_max`, trả về
+   `HeadResult::max_at_head` khi bật `Options::rank_max` (mặc định TẮT, không đổi TCB: chỉ thêm truy vấn kernel).
+2. **Cận mỗi lần vào.** Theo §2, `k ≤ f_i(lúc vào) + 1 ≤ M_L + 1` với mọi `i`; nếu `M_L < 0` thì `k = 0`. Gọi `B_L = max(M_L + 1, 0)`;
+   mỗi lần vào `L` tới đầu `h_L` tối đa `B_L + 1` lần.
+3. **Số lần vào.** Vòng = vòng tự nhiên của các cạnh lùi về cùng đầu. Kiểm CFG khả quy bằng cách tìm ngược từ nguồn cạnh lùi, không qua
+   `h_L`: nếu chạm `bb0` thì `h_L` không trội nguồn, báo bất khả quy. Trong CFG khả quy, giữa hai lần tới đầu của vòng cha trực tiếp `P`
+   liên tiếp, `L` được vào tối đa MỘT lần: hai lần vào tạo một chu trình qua `h_L` và một khối ngoài `L` mà không qua `h_P`; đầu `h'` của
+   chu trình đó khác `h_L` (mọi cạnh lùi về `h_L` đã gộp vào `L`) nên vòng của `h'` bao `L` và nằm trong `P`, trái với `P` là cha trực
+   tiếp. Vòng không có cha được vào tối đa một lần mỗi lần gọi. Suy ra `vào(L) ≤ Π_{A ⊋ L} (B_A + 1)`.
+4. **Cận thân.** Số cạnh lùi trong MỘT lần gọi thân (không tính hàm được gọi) `≤ Σ_L vào(L) · B_L`. Mã: `body_bound` trong `rankbench`.
+
+Với kiểu hẹp (u8/i8) mọi biến bị chặn nên cận là một HẰNG cho mỗi thân (chi phí ca xấu nhất). Cận theo tham số là bước sau.
+
+### 7.2 Kết quả (3000 chương trình u8/i8, `GT_CONG=1`, 1203 chương trình R8 nhận)
+
+Lệnh: `GT_CONG=1 GT_BOUND=1 GT_BOUND_MIN=1 GT_BOUND_STATIC=1 ./target/release/examples/rankbench 3000 strip narrow`
+(log `/root/r7b3.log`; đối chứng `GT_STATIC_BREAK=1` đòi nửa cận: `/root/r7b3-break.log`; chỉ cận kiểu `GT_STATIC_NOINV=1`: `/root/r7b3-noinv.log`).
+
+| Đo | Bất biến + cận kiểu | Chỉ cận kiểu |
+|---|---|---|
+| Thân có cận tĩnh | 7 218 / 7 218 (không thân nào thiếu cận hay bất khả quy) | 7 218 |
+| Thân có cận ≤ 256 | 7 025 | 6 585 |
+| Lần gọi thân có vòng đã chạy | 19 248 | 19 248 |
+| **Vượt cận thân** | **0** | 0 |
+| Vượt cận `M + 1` của một lần vào | **0** | 0 |
+| Tổng cạnh lùi thật / tổng cận thân | 2 234 743 / 25 082 928 (8,9 %) | 2 234 743 / 209 085 488 (1,1 %) |
+| Thân đã chạy vòng mà lần gọi tệ nhất đạt ĐÚNG cận | **242 / 1 203** (20 %) | 14 / 1 203 |
+| Đối chứng nửa cận: vượt | 2 581 (bộ kiểm có tác dụng) | |
+| Thời gian | 274,9 s | 271,8 s |
+
+Ghi chú: số đo bước 1 và 2 ở trên chạy không có `GT_CONG`; với `GT_CONG=1` có 150 307 lần vào vòng và tỉ lệ bước 2 là
+2 234 743 / 4 204 178 = 53,2 %, vẫn 0 vượt cận.
+
+### 7.3 Nhận xét
+
+- Bất biến đã quy nạp làm cận thân chặt hơn 8,3 lần so với chỉ dùng cận kiểu, và số thân mà cận ĐÚNG bằng ca tệ nhất quan sát được tăng
+  từ 14 lên 242. Tỉ lệ tổng 8,9 % thấp vì đầu vào thử ngẫu nhiên hiếm khi chạm ca xấu nhất; 242 thân đạt đúng cận là bằng chứng cận
+  không lỏng một cách hệ thống.
+- Cận là hằng theo kiểu; với kiểu 32/64 bit cận hằng vô dụng. Bước tiếp: cận theo THAM SỐ, tức `M_L` là một biểu thức tuyến tính trên giá
+  trị tham số lúc vào hàm (cần bất biến liên hệ local ở đầu vòng với tham số, ví dụ `i ≤ n`), rồi đưa vào ước lượng chi phí của R7.
+- Không đổi TCB và không nằm trên đường biên dịch: chỉ đọc chứng chỉ R8 và thêm truy vấn kernel ngoài TCB, kernel kiểm lại.

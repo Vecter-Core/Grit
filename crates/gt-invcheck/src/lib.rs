@@ -69,6 +69,10 @@ pub struct Options {
     pub dead_paths: bool,
     /// NGHIÊN CỨU §9: cho phép kernel dùng mặt cắt nguyên (`gt_kernel::find_cert_int`); cần cho ứng viên đồng dư. Mặc định TẮT.
     pub int_cuts: bool,
+    /// NGHIÊN CỨU R7 bước 3: tính `HeadResult::max_at_head` (thêm truy vấn kernel). Mặc định TẮT.
+    pub rank_max: bool,
+    /// NGHIÊN CỨU R7 bước 3 (đo so sánh): bỏ bất biến khi tính `max_at_head`, chỉ dùng cận kiểu.
+    pub rank_max_noinv: bool,
 }
 
 impl Default for Options {
@@ -81,6 +85,8 @@ impl Default for Options {
             len_fns: BTreeSet::new(),
             dead_paths: true,
             int_cuts: false,
+            rank_max: false,
+            rank_max_noinv: false,
         }
     }
 }
@@ -452,6 +458,75 @@ impl Ck<'_> {
             }
         }
         true
+    }
+
+    /// NGHIÊN CỨU R7 bước 3: cận trên nhỏ nhất (trong số nguyên) của `min_i f_i` ở mọi lần tới `h`, dưới các bất biến CÒN GIỮ ở `h` sau
+    /// Houdini (đúng ở MỌI lần tới `h`) và cận kiểu. Mỗi cận là một chứng chỉ kernel `bất biến ⊢ f_i ≤ c`; tìm `c` bằng nhân đôi rồi chia
+    /// đôi. `-1` nghĩa là vòng không bao giờ đi cạnh lùi. `None`: không chứng minh được cận nào.
+    fn rank_max(&mut self, h: usize, cands: &Cands, fs: &[Term]) -> Option<i128> {
+        let st = self.fresh_state();
+        let hyps: Vec<Prop> = cands
+            .get(&h)
+            .filter(|_| !self.opts.rank_max_noinv)
+            .map(|v| {
+                v.iter()
+                    .filter(|e| e.1)
+                    .filter_map(|e| subst_p(&e.0, &st))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut base: BTreeSet<VarId> = BTreeSet::new();
+        for p in &hyps {
+            base.extend(pvars(p));
+        }
+        let mut best: Option<i128> = None;
+        for f in fs.iter().take(6) {
+            let Some(t) = subst_t(f, &st) else {
+                continue;
+            };
+            let mut set = base.clone();
+            set.extend(pvars(&Prop::Le(t.clone(), Term::Int(I256::from_i128(0)))));
+            let le = |ck: &mut Self, c: i128| {
+                ck.kernel(
+                    hyps.clone(),
+                    &set,
+                    &Prop::Le(t.clone(), Term::Int(I256::from_i128(c))),
+                )
+            };
+            let m = if le(self, -1) {
+                -1
+            } else {
+                // nhân đôi tới khi chứng minh được, rồi chia đôi trên (lo, hi]: `lo` không chứng minh được, `hi` chứng minh được
+                let mut lo = -1i128;
+                let mut hi = 0i128;
+                let mut found = false;
+                for _ in 0..64 {
+                    if le(self, hi) {
+                        found = true;
+                        break;
+                    }
+                    lo = hi;
+                    hi = if hi == 0 { 1 } else { hi.saturating_mul(2) };
+                }
+                if !found {
+                    continue;
+                }
+                while hi - lo > 1 {
+                    let mid = lo + (hi - lo) / 2;
+                    if le(self, mid) {
+                        hi = mid;
+                    } else {
+                        lo = mid;
+                    }
+                }
+                hi
+            };
+            best = Some(best.map_or(m, |b| b.min(m)));
+            if m == -1 {
+                break;
+            }
+        }
+        best
     }
 
     /// Hỏi kernel `hyps ⊢ goal` trên các biến `set` (bộ tìm chứng chỉ ngoài TCB, kernel kiểm).
@@ -1090,6 +1165,9 @@ pub struct HeadResult {
     pub rank: Option<Term>,
     /// NGHIÊN CỨU R7: MỌI ứng viên qua được (mỗi cái cho một cận số vòng hợp lệ `f(lúc vào) + 1`; lấy min để cận khít hơn)
     pub ranks: Vec<Term>,
+    /// NGHIÊN CỨU R7 bước 3 (`Options::rank_max`): số `M` sao cho `min_i f_i ≤ M` ở MỌI lần tới `head` (bất biến đã quy nạp ở `head` +
+    /// cận kiểu; kernel chứng nhận `bất biến ⊢ f_i ≤ M`). Một lần vào vòng đi tối đa `max(M + 1, 0)` cạnh lùi.
+    pub max_at_head: Option<i128>,
     pub tried: usize,
 }
 
@@ -1367,10 +1445,16 @@ fn run(
         } else {
             Vec::new()
         };
+        let max_at_head = if opts.rank_max && pick.is_some() {
+            ck.rank_max(h, &cands, &ranks)
+        } else {
+            None
+        };
         term.heads.push(HeadResult {
             head: h as u32,
             rank: pick.and_then(|i| ck.rf.get(&h).and_then(|v| v.get(i)).cloned()),
             ranks,
+            max_at_head,
             tried,
         });
     }
