@@ -114,6 +114,7 @@ dependencies = [
  "gt-glir",
  "gt-glirgen",
  "gt-guard",
+ "gt-invcheck",
  "gt-kernel",
  "gt-layout",
  "gt-mir",
@@ -190,6 +191,21 @@ name = "gt-guard"
 version = "0.1.0"
 dependencies = [
  "gt-llvm",
+]
+
+[[package]]
+name = "gt-invcheck"
+version = "0.0.1"
+dependencies = [
+ "gt-ast",
+ "gt-diag",
+ "gt-driver",
+ "gt-kernel",
+ "gt-mir",
+ "gt-oblig",
+ "gt-parser",
+ "gt-resolve",
+ "gt-types",
 ]
 
 [[package]]

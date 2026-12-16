@@ -5,6 +5,7 @@
 pub const SUPPORTED_EDITIONS: [u32; 2] = [1, 2];
 
 pub mod cli;
+pub mod crosscheck;
 pub mod lsp;
 #[cfg(feature = "llvm")]
 pub mod native;
