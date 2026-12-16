@@ -12,7 +12,7 @@ Nguyên tắc: code nghiên cứu nằm trong crate riêng (hiện `crates/gt-in
 |---|---|---|
 | R1 | Bất biến của M7 là TIN: kernel chỉ kiểm `giả thiết ⇒ mục tiêu`, giả thiết lấy từ điểm cố định của `analysis.rs` (~3000 dòng, 60–69 đột biến nguy hiểm) | `crates/gt-kernel/src/lib.rs`, `KNOWN_LIMITATIONS.md` (M7), `M7_DANGER_MUTANTS.md`, `GRIT_PLAN.md` §7 |
 | R2 | Borrowck chưa có chứng minh; NLL đúng-nhưng-chưa-đủ, đột biến còn treo | `KNOWN_LIMITATIONS.md` (borrowck), tài liệu kế hoạch §6.2 |
-| R3 | Hợp đồng tĩnh đầy đủ (SMT/WP) — 8.A | `GRIT_PLAN.md` |
+| R3 | Hợp đồng tĩnh đầy đủ (SMT/WP) — 8.A | `GRIT_PLAN.md`; R3-a: `R3A_PRECONDITION_INFERENCE.md` |
 | R4 | Chứng chỉ LRAT / bit-vector — 8.B | `GRIT_PLAN.md` |
 | R5 | Chứng minh cho `⚠` (unsafe), hiện E1001 từ chối hết — 8.C | `GRIT_PLAN.md` |
 | R6 | Đồng thời: race/deadlock, chưa có oracle — 8.D | `DECISIONS.md` (ADR-C12), `TSAN_FEASIBILITY.md` |
@@ -57,3 +57,8 @@ Chi tiết và lý do: `R9_SURVEY_KEPT_CHECKS.md` §6.
 - Câu hỏi: một borrowck thứ hai viết theo quan hệ Datalog có đồng ý với borrowck hiện tại trên toàn bộ test và chương trình sinh ngẫu nhiên?
 - Kiểm chứng: thử vi sai; mọi bất đồng được phân loại (lỗi borrowck cũ / lỗi borrowck mới / khác biệt chủ ý).
 - **Trạng thái: mẫu thử xong** — xem `R2_POLONIUS.md`: 12 942 chương trình, Polonius không bao giờ báo thêm lỗi; nhận thêm 358/6000 chương trình nhắm mục tiêu, oracle sạch cả 358.
+
+**Cập nhật 2026-12-16 (R3-a, ĐÃ KIỂM số):** mẫu thử suy `⊳` giảm check 103 → 100 trên `examples/` ở chế độ an
+toàn (mọi điểm gọi phải chứng minh được), 103 → 91 ở chế độ dời check lên điểm gọi; `tests/pass` 732 → 732
+(check ở `main` hoặc hàm không ai gọi). Lợi ích còn lại nằm sau E0902 với tham số `&!` (cần duyệt) và suy
+ngược theo bất biến vòng lặp. Thứ tự tiếp: rút gọn mệnh đề → suy ngược theo vòng lặp → các mục nhỏ của R9 → R3-b.

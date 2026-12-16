@@ -1,0 +1,627 @@
+//! NGHIÊN CỨU R3-a (mẫu thử NGOÀI trình biên dịch): suy tiền điều kiện `⊳` cho hàm từ các check M7 còn giữ, chỉ giữ ứng viên khi
+//! gritc chứng minh được nó ở MỌI điểm gọi (hoặc ít nhất làm tổng số check giảm mà không sinh lỗi). Không đổi gritc: công cụ viết lại
+//! MÃ NGUỒN (thêm mệnh đề `⊳ P` trước thân hàm) rồi chạy lại `gt_driver::check` với `--checks=proven` và đếm `Assert` còn lại.
+//!
+//! Dùng: `cargo run -p gt-invcheck --example r3a_infer --release -- <thư mục src/ của gói>… [--out=DIR] [--v]`
+//!
+//! Ứng viên: một nghĩa vụ bị giữ (`Status::Lowered`) trong hàm tự do `mod::f` (không phải `main`), mà mục tiêu, sau khi dịch sang
+//! dạng tuyến tính, là MỘT hội các ràng buộc chỉ nhắc tham số nguyên KHÔNG khả biến hoặc độ dài lát tham số (`p.len()`). Chỉ in được
+//! các dạng không thể tự tràn khi gritc lượng giá hợp đồng: `x ≤ K`, `x ≥ K` (K trong miền kiểu), `x ≤ y`, `x < y`.
+//! Tham số không khả biến nên giá trị tại check = giá trị lúc vào hàm: `⊳ P` ⇒ check đúng (đúng đắn do gritc chứng minh lại, không do công cụ).
+use gt_driver::{Options, check};
+use gt_kernel::linear::{Key, Lin, dnf, refutation_dnf};
+use gt_mir::mir::{BodyKind, LocalKind, TerminatorKind};
+use gt_oblig::analysis::{LEN_BASE, Status};
+use gt_oblig::driver::{Checks, OblOutput};
+use gt_resolve::SourceInput;
+use std::collections::BTreeMap;
+
+struct Module {
+    name: String,
+    file: String,
+    text: String,
+}
+
+fn load(dir: &std::path::Path) -> Vec<Module> {
+    let mut es: Vec<_> = if dir.is_file() {
+        vec![dir.to_path_buf()]
+    } else {
+        std::fs::read_dir(dir)
+            .map(|r| r.flatten().map(|e| e.path()).collect())
+            .unwrap_or_default()
+    };
+    es.sort();
+    es.into_iter()
+        .filter(|p| p.extension().is_some_and(|x| x == "gt"))
+        .filter_map(|p| {
+            let text = std::fs::read_to_string(&p).ok()?.replace("\r\n", "\n");
+            let f = p.file_name()?.to_string_lossy().into_owned();
+            let file = gt_resolve::module_file_name_for(&f);
+            Some(Module {
+                name: file.strip_suffix(".gt").unwrap_or(&file).to_string(),
+                file,
+                text,
+            })
+        })
+        .collect()
+}
+
+struct Outcome {
+    errors: Vec<String>,
+    asserts: usize,
+    /// tiền điều kiện không chứng minh được ⇒ kiểm lúc chạy ở điểm gọi (N0901)
+    n0901: usize,
+    obl: Option<OblOutput>,
+    mir: Option<gt_mir::MirOutput>,
+}
+
+fn run(mods: &[Module]) -> Outcome {
+    let inputs: Vec<SourceInput> = mods
+        .iter()
+        .map(|m| SourceInput {
+            name: m.file.clone(),
+            text: m.text.clone(),
+        })
+        .collect();
+    let opts = Options {
+        checks: Checks::Proven,
+        ..Options::default()
+    };
+    let Ok(mut res) = check(&inputs, &opts) else {
+        return Outcome {
+            errors: vec!["lỗi kiểm".into()],
+            asserts: usize::MAX,
+            n0901: usize::MAX,
+            obl: None,
+            mir: None,
+        };
+    };
+    let n0901 = res
+        .report
+        .diagnostics
+        .iter()
+        .filter(|d| d.code.as_str() == "N0901")
+        .count();
+    let errors: Vec<String> = res
+        .report
+        .diagnostics
+        .iter()
+        .map(|d| d.code.as_str().to_string())
+        .filter(|c| c.starts_with('E'))
+        .collect();
+    let Some(art) = res.take_gated() else {
+        return Outcome {
+            errors: if errors.is_empty() {
+                vec!["cổng đóng".into()]
+            } else {
+                errors
+            },
+            asserts: usize::MAX,
+            n0901: usize::MAX,
+            obl: None,
+            mir: None,
+        };
+    };
+    // chỉ thân hàm thường (thân hợp đồng chỉ chạy khi kiểm lúc chạy ở điểm gọi, và lời kiểm đó đã là một `Assert` ở bên gọi)
+    let asserts = art
+        .obl
+        .bodies
+        .iter()
+        .filter(|b| b.kind == BodyKind::Fn)
+        .map(|b| {
+            b.blocks
+                .iter()
+                .filter(|bb| {
+                    matches!(
+                        bb.terminator.as_ref().map(|t| &t.kind),
+                        Some(TerminatorKind::Assert { .. })
+                    )
+                })
+                .count()
+        })
+        .sum();
+    Outcome {
+        errors,
+        asserts,
+        n0901,
+        obl: Some(art.obl),
+        mir: Some(art.mir),
+    }
+}
+
+/// Tên nguồn của biến nghĩa vụ `v` trong thân `b`: tham số nguyên không khả biến, hoặc `p.len()` của tham số lát.
+fn src_name(b: &gt_mir::mir::Body, v: u32) -> Option<(String, &'static str)> {
+    let (l, is_len) = if v >= LEN_BASE {
+        ((v - LEN_BASE) as usize, true)
+    } else {
+        (v as usize, false)
+    };
+    if l == 0 || l > b.arg_count {
+        return None;
+    }
+    let d = b.locals.get(l)?;
+    let LocalKind::Arg(Some(name)) = &d.kind else {
+        return None;
+    };
+    if d.mutable {
+        return None;
+    }
+    if is_len {
+        return Some((format!("{name}.len()"), "usize"));
+    }
+    match &d.ty {
+        gt_types::Ty::Int(it) => Some((name.clone(), it.name())),
+        _ => None,
+    }
+}
+
+fn int_range(ty: &str) -> (i128, i128) {
+    match ty {
+        "u8" => (0, 255),
+        "u16" => (0, 65535),
+        "u32" => (0, u32::MAX as i128),
+        "u64" | "usize" => (0, u64::MAX as i128),
+        "i8" => (-128, 127),
+        "i16" => (-32768, 32767),
+        "i32" => (i32::MIN as i128, i32::MAX as i128),
+        "i64" | "isize" => (i64::MIN as i128, i64::MAX as i128),
+        _ => (1, 0),
+    }
+}
+
+/// Một ràng buộc của tiền điều kiện ứng viên (đã chuẩn hoá để gộp: giữ cận mạnh nhất).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Cand {
+    /// `x ≤ k`
+    Upper(String, &'static str, i128),
+    /// `x ≥ k`
+    Lower(String, &'static str, i128),
+    /// `p − q + c ≤ 0`, tức `p + c ≤ q`
+    Diff(String, String, &'static str, i128),
+}
+
+impl Cand {
+    fn print(&self) -> String {
+        match self {
+            Cand::Upper(x, ty, k) => format!("{x} <= {k}{ty}"),
+            Cand::Lower(x, ty, k) => format!("{x} >= {k}{ty}"),
+            // `∧`/`∨` của hợp đồng đánh giá tắt (vế phải chỉ chạy khi cần) nên vế phải không tràn
+            Cand::Diff(p, q, ty, c) => match *c {
+                0 => format!("{p} <= {q}"),
+                1 => format!("{p} < {q}"),
+                c if c >= 2 => format!("({p} <= {q} ∧ {q} - {p} >= {c}{ty})"),
+                c => format!("({p} <= {q} ∨ {p} - {q} <= {}{ty})", -c),
+            },
+        }
+    }
+}
+
+/// Một ràng buộc `Σ a·k + c ≤ 0` ⇒ ứng viên in được không tự tràn; `Err(())` nếu dạng không hỗ trợ, `Ok(None)` nếu hiển nhiên đúng.
+fn cand_of(b: &gt_mir::mir::Body, coef: &BTreeMap<Key, i128>, c: i128) -> Result<Option<Cand>, ()> {
+    let mut terms = Vec::new();
+    for (k, a) in coef {
+        let Key::Var(v) = k else { return Err(()) };
+        terms.push((src_name(b, *v).ok_or(())?, *a));
+    }
+    match terms.as_slice() {
+        [((x, ty), a)] => {
+            let (lo, hi) = int_range(ty);
+            if *a > 0 {
+                let k = (-c).div_euclid(*a);
+                if k >= hi {
+                    return Ok(None);
+                }
+                if k < lo {
+                    return Err(());
+                }
+                Ok(Some(Cand::Upper(x.clone(), ty, k)))
+            } else {
+                let aa = -*a;
+                let k = (c + aa - 1).div_euclid(aa);
+                if k <= lo {
+                    return Ok(None);
+                }
+                if k > hi {
+                    return Err(());
+                }
+                Ok(Some(Cand::Lower(x.clone(), ty, k)))
+            }
+        }
+        [((x, tx), ax), ((y, ty), ay)] if tx == ty => match (ax, ay) {
+            (1, -1) => Ok(Some(Cand::Diff(x.clone(), y.clone(), tx, c))),
+            (-1, 1) => Ok(Some(Cand::Diff(y.clone(), x.clone(), tx, c))),
+            _ => Err(()),
+        },
+        _ => Err(()),
+    }
+}
+
+/// Gộp: cùng biến/cùng cặp ⇒ giữ ràng buộc mạnh nhất.
+fn merge(v: &mut Vec<Cand>) {
+    let mut out: Vec<Cand> = Vec::new();
+    for c in v.drain(..) {
+        let mut merged = false;
+        for o in &mut out {
+            match (&mut *o, &c) {
+                (Cand::Upper(x, _, k), Cand::Upper(y, _, j)) if x == y => {
+                    *k = (*k).min(*j);
+                    merged = true;
+                }
+                (Cand::Lower(x, _, k), Cand::Lower(y, _, j)) if x == y => {
+                    *k = (*k).max(*j);
+                    merged = true;
+                }
+                (Cand::Diff(p, q, _, k), Cand::Diff(p2, q2, _, j)) if p == p2 && q == q2 => {
+                    *k = (*k).max(*j);
+                    merged = true;
+                }
+                _ => {}
+            }
+            if merged {
+                break;
+            }
+        }
+        if !merged {
+            out.push(c);
+        }
+    }
+    out.sort();
+    *v = out;
+}
+
+fn gcd(a: i128, b: i128) -> i128 {
+    if b == 0 { a.abs() } else { gcd(b, a % b) }
+}
+
+/// Chuẩn hoá `Σ a·k + c ≤ 0`: chia cho ƯCLN các hệ số (làm tròn hằng lên — chặt hơn trên số nguyên, vẫn đúng).
+fn norm(mut l: Lin) -> Lin {
+    let g = l.coef.values().fold(0, |g, a| gcd(g, *a));
+    if g > 1 {
+        for a in l.coef.values_mut() {
+            *a /= g;
+        }
+        l.c = l.c.div_euclid(g) + i128::from(l.c.rem_euclid(g) != 0);
+    }
+    l
+}
+
+/// Khử Fourier–Motzkin mọi khoá thoả `drop`. `None` nếu nổ (quá nhiều ràng buộc) hoặc tràn.
+fn project(mut cons: Vec<Lin>, drop: impl Fn(&Key) -> bool) -> Option<Vec<Lin>> {
+    while let Some(k) = cons
+        .iter()
+        .flat_map(|l| l.coef.keys())
+        .find(|k| drop(k))
+        .cloned()
+    {
+        let (mut pos, mut neg, mut rest) = (Vec::new(), Vec::new(), Vec::new());
+        for l in cons {
+            match l.coef.get(&k).copied().unwrap_or(0) {
+                a if a > 0 => pos.push((a, l)),
+                a if a < 0 => neg.push((-a, l)),
+                _ => rest.push(l),
+            }
+        }
+        for (ap, p) in &pos {
+            for (an, n) in &neg {
+                // an·p + ap·n: hệ số của k triệt tiêu
+                let comb = p.scale(*an)?.add_scaled(n, *ap)?;
+                let comb = norm(comb);
+                if comb.coef.is_empty() {
+                    if comb.c > 0 {
+                        // hệ vô nghiệm: hyps ∧ ¬goal mâu thuẫn ⇒ goal đã đúng, không cần ứng viên
+                        return Some(vec![comb]);
+                    }
+                    continue;
+                }
+                if !rest.contains(&comb) {
+                    rest.push(comb);
+                }
+            }
+        }
+        if rest.len() > 400 {
+            return None;
+        }
+        cons = rest;
+    }
+    Some(cons)
+}
+
+/// ABDUCTION: tìm `P(tham số)` đủ để `hyps ∧ P ⇒ goal`. `P` yếu nhất là `¬∃ biến khác. (cận ∧ hyps ∧ ¬goal)`; chiếu bằng Fourier–Motzkin
+/// lên các khoá là tham số, rồi với MỖI ca của DNF lấy một vế phủ định in được (mạnh hơn `P` yếu nhất nên vẫn đủ). gritc kiểm lại hết.
+fn abduce(b: &gt_mir::mir::Body, ob: &gt_oblig::ir::Obligation) -> Option<Vec<Cand>> {
+    let d = refutation_dnf(ob)?;
+    let is_param = |k: &Key| matches!(k, Key::Var(v) if src_name(b, *v).is_some());
+    let mut out = Vec::new();
+    for case in &d {
+        let proj = project(case.cons.clone(), |k| !is_param(k))?;
+        if proj.iter().any(|l| l.coef.is_empty() && l.c > 0) {
+            continue; // ca này tự vô nghiệm
+        }
+        // ¬(l ≤ 0) ⇔ l ≥ 1 ⇔ −l + 1 ≤ 0: chọn vế in được, không tầm thường và không sát biên kiểu (vế sát biên thường là phủ định
+        // của chính cận kiểu, gần như luôn sai ⇒ gritc sẽ bác ở điểm gọi)
+        let sane = |c: &Cand| match c {
+            Cand::Upper(_, _, k) | Cand::Lower(_, _, k) => k.unsigned_abs() < 1 << 40,
+            Cand::Diff(_, _, _, k) => k.unsigned_abs() < 1 << 40,
+        };
+        let pick = proj.iter().find_map(|l| {
+            let mut neg = l.scale(-1)?;
+            neg.c += 1;
+            cand_of(b, &neg.coef, neg.c).ok().flatten().filter(sane)
+        })?;
+        out.push(pick);
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Ứng viên cho từng hàm: khoá hàm → các mệnh đề (đã khử trùng lặp).
+fn candidates(
+    obl: &OblOutput,
+    mir: &gt_mir::MirOutput,
+    stats: &mut BTreeMap<&'static str, usize>,
+) -> BTreeMap<String, Vec<String>> {
+    let mut acc: BTreeMap<String, Vec<Cand>> = BTreeMap::new();
+    // hàm có ít nhất một lời gọi trực tiếp từ thân KHÁC (hàm không ai gọi là mã chết: thêm `⊳` cho nó "thắng" vô nghĩa)
+    let mut called: BTreeMap<gt_ast::NodeId, usize> = BTreeMap::new();
+    for b in &mir.bodies {
+        for bb in &b.blocks {
+            if let Some(t) = &bb.terminator
+                && let TerminatorKind::Call {
+                    callee: gt_mir::mir::Callee::Fn { node, .. },
+                    ..
+                } = &t.kind
+                && *node != b.node
+            {
+                *called.entry(*node).or_default() += 1;
+            }
+        }
+    }
+    for (i, rep) in obl.per_body.iter().enumerate() {
+        let Some(b) = mir.bodies.get(i) else { continue };
+        if b.kind != BodyKind::Fn {
+            continue;
+        }
+        for j in &rep.judged {
+            if !matches!(j.status, Status::Lowered { .. }) {
+                continue;
+            }
+            *stats.entry("giữ").or_default() += 1;
+            let segs: Vec<&str> = b.key.split("::").collect();
+            if segs.len() != 2 || segs[1] == "main" {
+                *stats
+                    .entry("bỏ: không phải hàm tự do / là main")
+                    .or_default() += 1;
+                continue;
+            }
+            if !called.contains_key(&b.node) {
+                *stats
+                    .entry("bỏ: hàm không có lời gọi trực tiếp")
+                    .or_default() += 1;
+                continue;
+            }
+            let Some(d) = dnf(&j.ob.goal, true) else {
+                *stats.entry("bỏ: không dịch được").or_default() += 1;
+                continue;
+            };
+            let [case] = d.as_slice() else {
+                *stats.entry("bỏ: mục tiêu nhiều ca").or_default() += 1;
+                continue;
+            };
+            if !case.atoms.is_empty() {
+                *stats.entry("bỏ: có nguyên tử bool").or_default() += 1;
+                continue;
+            }
+            let got: Result<Vec<Option<Cand>>, ()> =
+                case.cons.iter().map(|l| cand_of(b, &l.coef, l.c)).collect();
+            let ps: Vec<Option<Cand>> = match got {
+                Ok(ps) => ps,
+                Err(()) => match abduce(b, &j.ob) {
+                    Some(ps) => {
+                        *stats.entry("suy ngược (Fourier–Motzkin)").or_default() += 1;
+                        ps.into_iter().map(Some).collect()
+                    }
+                    None => {
+                        *stats
+                            .entry("bỏ: nhắc biến không phải tham số / dạng không in được")
+                            .or_default() += 1;
+                        continue;
+                    }
+                },
+            };
+            let ps: Vec<Cand> = ps.into_iter().flatten().collect();
+            if ps.is_empty() {
+                continue;
+            }
+            *stats.entry("ứng viên").or_default() += 1;
+            acc.entry(b.key.clone()).or_default().extend(ps);
+        }
+    }
+    acc.into_iter()
+        .map(|(k, mut v)| {
+            merge(&mut v);
+            (k, v.iter().map(Cand::print).collect())
+        })
+        .collect()
+}
+
+/// Chèn `⊳ clause` ngay trước `{` mở thân của `ƒ fname(`. `None` nếu không tìm được đúng một chỗ.
+fn insert_pre(text: &str, fname: &str, clause: &str) -> Option<String> {
+    let pat = format!("ƒ {fname}(");
+    let mut it = text.match_indices(&pat);
+    let (at, _) = it.next()?;
+    if it.next().is_some() {
+        return None;
+    }
+    let bytes = text.as_bytes();
+    let mut i = at + pat.len();
+    let mut depth = 1i32;
+    while i < bytes.len() && depth > 0 {
+        match bytes[i] {
+            b'(' | b'[' => depth += 1,
+            b')' | b']' => depth -= 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    // bỏ qua tập hiệu ứng `! {div, …}`: dấu `{` đó không phải thân hàm
+    let mut pos = None;
+    let mut after_bang = false;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'!' => after_bang = true,
+            b'{' if after_bang => {
+                i += text[i..].find('}')?;
+                after_bang = false;
+            }
+            b'{' => {
+                pos = Some(i);
+                break;
+            }
+            c if c.is_ascii_whitespace() => {}
+            _ => after_bang = false,
+        }
+        i += 1;
+    }
+    let pos = pos?;
+    Some(format!(
+        "{} ⊳ {clause} {}",
+        text[..pos].trim_end(),
+        &text[pos..]
+    ))
+}
+
+fn apply(mods: &[Module], key: &str, clause: &str) -> Option<Vec<Module>> {
+    let (module, fname) = key.split_once("::")?;
+    let mut out = Vec::new();
+    let mut hit = false;
+    for m in mods {
+        let text = if m.name == module {
+            hit = true;
+            insert_pre(&m.text, fname, clause)?
+        } else {
+            m.text.clone()
+        };
+        out.push(Module {
+            name: m.name.clone(),
+            file: m.file.clone(),
+            text,
+        });
+    }
+    hit.then_some(out)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let verbose = args.iter().any(|a| a == "--v");
+    let strict = args.iter().any(|a| a == "--strict");
+    let (mut tot_before, mut tot_after, mut tot_acc, mut tot_files) =
+        (0usize, 0usize, 0usize, 0usize);
+    let mut tot_stats: BTreeMap<&'static str, usize> = BTreeMap::new();
+    let out_dir = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--out="))
+        .map(str::to_string);
+    for dir in args.iter().filter(|a| !a.starts_with("--")) {
+        let mut mods = load(std::path::Path::new(dir));
+        let base = run(&mods);
+        if base.obl.is_none() {
+            println!("{dir}: BỎ QUA ({:?})", base.errors);
+            continue;
+        }
+        let before = base.asserts;
+        let n0901_before = base.n0901;
+        let mut cur = base;
+        let mut accepted: Vec<(String, String)> = Vec::new();
+        let mut tried = 0usize;
+        let mut stats: BTreeMap<&'static str, usize> = BTreeMap::new();
+        for round in 0..6 {
+            let (Some(obl), Some(mir)) = (&cur.obl, &cur.mir) else {
+                break;
+            };
+            let mut st = BTreeMap::new();
+            let cands = candidates(obl, mir, &mut st);
+            if round == 0 {
+                stats = st;
+            }
+            let mut changed = false;
+            for (key, mut clauses) in cands {
+                clauses.retain(|cl| !accepted.iter().any(|(k, c)| k == &key && c == cl));
+                // thử cả hội trước (một check trong hàm thường cần nhiều mệnh đề cùng lúc mới giảm được tổng)
+                if clauses.len() > 1 {
+                    clauses.insert(0, clauses.join(" ∧ "));
+                }
+                for cl in clauses {
+                    if accepted.iter().any(|(k, c)| k == &key && c == &cl) {
+                        continue;
+                    }
+                    tried += 1;
+                    let Some(next) = apply(&mods, &key, &cl) else {
+                        if verbose {
+                            eprintln!("  không chèn được: {key} ⊳ {cl}");
+                        }
+                        continue;
+                    };
+                    let o = run(&next);
+                    // --strict: R3-a đúng nghĩa — tiền điều kiện phải được CHỨNG MINH ở mọi điểm gọi (không thêm N0901)
+                    let ok = o.errors.is_empty()
+                        && o.asserts < cur.asserts
+                        && (!strict || o.n0901 <= cur.n0901);
+                    if verbose {
+                        eprintln!(
+                            "  vòng {round} {key} ⊳ {cl}: {} → {} {:?} {}",
+                            cur.asserts,
+                            o.asserts,
+                            o.errors,
+                            if ok { "NHẬN" } else { "bỏ" }
+                        );
+                    }
+                    if ok {
+                        mods = next;
+                        cur = o;
+                        accepted.push((key.clone(), cl));
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        tot_files += 1;
+        tot_before += before;
+        tot_after += cur.asserts;
+        tot_acc += accepted.len();
+        for (k, v) in &stats {
+            *tot_stats.entry(k).or_default() += v;
+        }
+        if verbose || cur.asserts < before {
+            println!(
+                "{dir}: Assert {before} → {} (N0901 {} → {}) | ứng viên thử {tried}, nhận {} | {:?}",
+                cur.asserts,
+                n0901_before,
+                cur.n0901,
+                accepted.len(),
+                stats
+            );
+            for (k, c) in &accepted {
+                println!("  NHẬN {k} ⊳ {c}");
+            }
+        }
+        if let Some(od) = &out_dir {
+            let d = std::path::Path::new(od).join(
+                std::path::Path::new(dir)
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+                    .join("_"),
+            );
+            let _ = std::fs::create_dir_all(&d);
+            for m in &mods {
+                let _ = std::fs::write(d.join(format!("{}.gt", m.name)), &m.text);
+            }
+        }
+    }
+    println!(
+        "TỔNG ({} đơn vị, strict={strict}): Assert {tot_before} → {tot_after}, nhận {tot_acc} | {:?}",
+        tot_files, tot_stats
+    );
+}

@@ -1,0 +1,124 @@
+# R3-a — Suy tiền điều kiện `⊳` cho hàm nội bộ (mẫu thử, chưa đụng trình biên dịch)
+
+Trạng thái: **mẫu thử đo được**, không đổi hành vi `gritc`. Mọi con số dưới đây đo trên nhánh
+`research/open-problems`; điều gì chưa đo ghi **CHƯA KIỂM**.
+
+## 1. Câu hỏi
+
+R9 (`R9_SURVEY_KEPT_CHECKS.md`) cho thấy phần lớn check còn giữ lúc chạy (N0601/N0602) nằm trong hàm
+nhận tham số mà phần thân không tự biết giới hạn của chúng (ví dụ `b[i]` với `i`, `b` là tham số).
+Câu hỏi của R3-a: **nếu tự thêm tiền điều kiện `⊳` cho các hàm đó, bao nhiêu check biến mất mà không
+đổi ngữ nghĩa chương trình?**
+
+Tiền điều kiện là cơ chế sẵn có: `⊳` được giả định ở đầu hàm và phải chứng minh tại điểm gọi; nếu
+không chứng minh được thì hạ thành check lúc chạy ở điểm gọi (N0901), nếu sai chắc chắn thì E0901.
+
+## 2. Phương pháp (công cụ `crates/gt-invcheck/examples/r3a_infer.rs`)
+
+Công cụ **viết lại mã nguồn** rồi chạy lại `gt_driver::check` (`Checks::Proven`), nên kết quả là thứ
+`gritc` thật sẽ làm với mã đã chú thích.
+
+1. Chạy trình kiểm, lấy các nghĩa vụ ở trạng thái *Lowered* (check còn giữ) trong thân `BodyKind::Fn`.
+2. Chỉ xét **hàm tự do** (không phải `main`, không phải phương thức/trait) **có ít nhất một lời gọi
+   trực tiếp** từ thân khác. Hàm không ai gọi thì dời check lên điểm gọi là vô nghĩa.
+3. Sinh ứng viên từ mục tiêu một ca (`Lin` của gt-kernel):
+   - nếu mục tiêu chỉ nhắc tham số bất biến (hoặc `p.len()` của tham số lát cắt) thì lấy chính nó;
+   - nếu không, **suy ngược (abduction)**: lấy `refutation_dnf` của nghĩa vụ, chiếu Fourier–Motzkin lên
+     các biến tham số (trần 400 ràng buộc), lấy phủ định của vế in được đầu tiên; bỏ hằng quá lớn
+     (|k| ≥ 2^40).
+4. Mỗi vòng (tối đa 6), mỗi hàm: thử **hội của mọi mệnh đề** trước, rồi từng mệnh đề riêng.
+5. Nhận khi: không có lỗi mới **và** tổng Assert giảm nghiêm ngặt. Chế độ `--strict` thêm: **N0901 không
+   tăng**, tức mọi điểm gọi phải *chứng minh* được tiền điều kiện.
+
+Hai chế độ có ngữ nghĩa khác nhau, và đây là điểm thiết kế quan trọng nhất:
+
+| chế độ | điểm gọi không chứng minh được | ngữ nghĩa chương trình đúng | ngữ nghĩa chương trình lỗi |
+|---|---|---|---|
+| `--strict` | bị từ chối | giữ nguyên | giữ nguyên |
+| lỏng | check lúc chạy ở điểm gọi (N0901) | giữ nguyên | **dừng sớm hơn** (ở điểm gọi thay vì trong thân) |
+
+Chế độ lỏng giảm nhiều check hơn vì một check ở điểm gọi thay cho nhiều check trong vòng lặp, nhưng
+thông điệp và thời điểm dừng của chương trình sai thay đổi. Vì vậy chỉ `--strict` được coi là an toàn
+để bật tự động.
+
+## 3. Kết quả đo
+
+### 3.1 `examples/*/src` (5 gói biên dịch được riêng: json, sha256, stats, wc, wordfreq)
+
+| chế độ | Assert trước → sau | mệnh đề nhận | N0901 |
+|---|---|---|---|
+| `--strict` | 103 → **100** | 3 (đều ở json) | 0 → 0 |
+| lỏng | 103 → **91** | 5 | 0 → 6 |
+
+Mệnh đề được nhận:
+
+- strict: `string ⊳ start <= 18446744073709551614usize`, `string ⊳ start <= b.len()`,
+  `utf8_len ⊳ i < b.len()` (json).
+- lỏng: `match4 ⊳ i <= … ∧ (i <= b.len() ∧ b.len() - i >= 4usize)` (50→46),
+  `utf8_len ⊳ … ∧ i < b.len()` (→42), `load_be ⊳ (o <= b.len() ∧ b.len() - o >= 4usize)` (sha256, 23→20),
+  `hex_digit ⊳ n <= 168u32` (sha256).
+
+`rpn` và `sortlines` bị bỏ qua: nạp riêng `src/` thì thiếu gói phụ thuộc (E0101) hoặc lỗi E0309 —
+giới hạn của công cụ, không phải của phương pháp. **CHƯA KIỂM** hai gói này.
+
+### 3.2 `tests/pass/*.gt` (537 đơn vị biên dịch được)
+
+| chế độ | Assert trước → sau | mệnh đề nhận |
+|---|---|---|
+| `--strict` | 732 → 732 | 0 |
+| lỏng | 732 → 732 | 0 |
+
+Phân loại 732 check giữ: 327 nằm trong `main` hoặc hàm không tự do, 247 trong hàm không ai gọi,
+90 mục tiêu nhiều ca, 37 nhắc biến không phải tham số, 15 có nguyên tử bool; còn 14 ứng viên, không
+cái nào được nhận. Các lần thử thất bại đáng chú ý:
+
+- `glir_static_init_abort::big ⊳ x <= 127u8` → E0901: điểm gọi *thật sự* tràn (bài kiểm này cố ý dừng
+  lúc chạy). Từ chối là đúng: công cụ không được biến một chương trình dừng lúc chạy thành lỗi biên dịch.
+- `array_to_slice_coercion::zero_first ⊳ xs.len() >= 1usize` → E0902: tham số `&!`.
+- `m_179_…::g ⊳ a.len() >= 1usize`: 2 → 3, dời check lên khiến tổng tăng.
+
+Một lần đo trước (chưa có bộ lọc "có lời gọi trực tiếp") báo 732 → 717. Con số đó là **ảo**: toàn bộ
+từ hàm không ai gọi, nơi tiền điều kiện chỉ xoá check mà không đặt lại ở đâu. Bộ lọc đã loại nó.
+
+Kết luận: `tests/pass` là bộ kiểm đơn vị, check nằm ở `main` hoặc hàm mồ côi, **không phải thước đo
+phù hợp** cho R3-a. Thước đo đúng là mã kiểu ứng dụng (`examples/`, và các gói người dùng thật).
+
+## 4. Rào cản tìm được
+
+1. **E0902 với tham số `&!`.** Tiền điều kiện không chứng minh được trên hàm có tham số không Copy
+   (`&!`) bị từ chối thay vì hạ thành check lúc chạy (gặp ở `compress`, `copy_tail`, `put_length`,
+   `hexval`, `zero_first`). Với mệnh đề chỉ đọc `x.len()` của lát cắt `&!`, việc kiểm ở điểm gọi không
+   cần chép hay mượn thêm gì. **Đề xuất cho trình biên dịch (cần duyệt):** cho phép hạ tiền điều kiện
+   chỉ nhắc `len()` của tham số `&!` thành check lúc chạy. Đây là thay đổi ngữ nghĩa ngôn ngữ, nên phải
+   có quyết định của chủ dự án.
+2. **Check nhắc biến cục bộ** (64/103 ở examples). Đa số là chỉ số vòng lặp. Suy ngược Fourier–Motzkin
+   sinh 5 ứng viên ở examples nhưng chưa cái nào được nhận ở strict. Hướng tiếp: suy ngược có xét bất
+   biến vòng lặp (dùng zone đã tính ở đầu vòng thay vì hyps tại điểm check).
+3. **Mệnh đề in ra còn thừa.** Ví dụ `start <= 18446744073709551614usize` hay vế
+   `b.len() - start <= 18446744073709551613usize`. Cần bước rút gọn: bỏ mệnh đề bị mệnh đề khác hoặc
+   miền của kiểu suy ra. **CHƯA KIỂM** ảnh hưởng tới số check.
+4. **Lỗi chèn của công cụ (đã sửa).** Bản đầu chèn `⊳` trước tập hiệu ứng `! {div}` thay vì trước thân
+   hàm, sinh E0101 (`exit_nested_call::middle`); và đặt tên module sai cho tệp có tên bắt đầu bằng chữ
+   số (`m_142_…`). Cả hai đã sửa; sau sửa, `middle ⊳ x <= 4294967291u32` chèn được nhưng không giảm
+   check (2 → 2).
+
+## 5. Đánh giá và đề xuất
+
+- R3-a chế độ strict an toàn nhưng lợi ích hiện nhỏ (−3% check trên examples). Chế độ lỏng lợi hơn
+  (−12%) nhưng đổi thời điểm dừng của chương trình lỗi.
+- Lợi ích lớn nhất nằm sau rào cản 1 (E0902 với `&!`) và rào cản 2 (biến vòng lặp). Đề xuất thứ tự:
+  (a) rút gọn mệnh đề, (b) suy ngược theo bất biến vòng lặp, (c) xin duyệt thay đổi E0902.
+- Kết hợp với R9 §1 (sự kiện chia hằng, cờ tắt mặc định): **CHƯA KIỂM** tổng hợp hai cái. Đề xuất đo
+  `r3a_infer` với `set_div_facts(true)` trước khi xin bật mặc định cả hai.
+- Không đề xuất đưa công cụ vào `gritc` lúc này: nó là thước đo, không phải tính năng.
+
+## 6. Tái lập
+
+```
+cargo build --release -p gt-invcheck --example r3a_infer
+target/release/examples/r3a_infer examples/*/src --strict --v
+target/release/examples/r3a_infer examples/*/src --v
+target/release/examples/r3a_infer $(ls -d tests/pass/*.gt) --strict
+```
+
+`--out=DIR` ghi mã đã chú thích ra thư mục để đọc lại.
