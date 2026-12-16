@@ -437,3 +437,39 @@ fn polonius_rejects_local_escaping_through_param() {
         );
     }
 }
+
+/// Luật "subset đi qua cạnh CFG" phải chạy tới điểm cố định qua CẠNH LÙI: ràng buộc `pr ← &!r` sinh ở cuối thân vòng, phép ghi
+/// `*pr ← &m.b.v` ở vòng sau cần nó để khoản vay chảy vào `r`. Đột biến `subset_once` (không quay lại) từng lọt qua 40 000 chương
+/// trình `polgen`; ca dựng tay này bắt được nó. Oracle động xác nhận chương trình thật sự vi phạm khi vòng chạy hai lần.
+#[test]
+fn polonius_subset_must_flow_around_back_edge() {
+    let sets: Vec<Vec<V>> = (0..8u8)
+        .map(|m| (0..3).map(|i| V::Bool((m >> i) & 1 == 1)).collect())
+        .collect();
+    for body in [
+        "  μs ≔ &m.n;\n  μr ≔ &m.n;\n  μpr ≔ &!s;\n  ⟳ j in 0..2 { *pr ← &m.b.v; pr ← &!r; }\n  m.b.v ← 1;\n  use_i(*r);\n  &!m.n\n",
+        "  μs ≔ &m.n;\n  μr ≔ &m.n;\n  μpr ≔ &!s;\n  ⟳ j in 0..2 { ⎇ c { *pr ← &m.b.v; }; pr ← &!r; }\n  m.b.v ← 1;\n  use_i(*r);\n  &!m.n\n",
+    ] {
+        let src = format!(
+            "{}ƒ h<'a>(m: &!'a W, c: bool, d: bool) → &!'a i32 ! ∅ {{\n{body}}}\nƒ entry(c: bool, d: bool, e: bool) → i32 ! {{mem}} {{\n  μw ≔ mkw();\n  x ≔ h(&!w, c, d);\n  *x ← 5;\n  0\n}}\n",
+            progen::PRELUDE
+        );
+        let (n, p, m) = both(&src).expect("M4/M5 sạch");
+        eprintln!("NLL {n:?} | Polonius {p:?}");
+        let viol = sets.iter().any(|a| {
+            matches!(
+                Oracle::new(&m, FUEL).call_key("main::entry", a.clone()),
+                Outcome::Violation(_)
+            )
+        });
+        assert!(
+            viol,
+            "oracle phải thấy vi phạm (ca kiểm mất sức tấn công)\n{body}"
+        );
+        assert!(!n.is_empty(), "NLL phải từ chối: {n:?}");
+        assert!(
+            !p.is_empty(),
+            "Polonius phải từ chối (subset qua cạnh lùi): {p:?}\n{body}"
+        );
+    }
+}

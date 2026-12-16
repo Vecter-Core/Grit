@@ -93,7 +93,7 @@ Script: `/root/polo-mut.sh` trên VPS (log `/root/polo-mut.log`).
 | `loan_once`: điểm cố định khoản vay chỉ một lượt | nới | BẮT | progen 72, polgen 110 |
 | `nouniv`: region phổ quát không sống mọi nơi | nới | **SỐNG** → nay BẮT | corpus `fail/E0404_param_holds_inner_ref` (sau khi vá test) |
 | `noevery`: bỏ ràng buộc không vị trí | nới | **SỐNG** → nay BẮT | như trên |
-| `subset_once`: subset không quay lại qua cạnh lùi | nới | SỐNG | — (40 000 polgen: 0 vi phạm) |
+| `subset_once`: subset không quay lại qua cạnh lùi | nới | **SỐNG** → nay BẮT | test dựng tay `polonius_subset_must_flow_around_back_edge` (40 000 polgen không bắt được) |
 | `kill_after_issue`: giết sau khi vay tại cùng điểm | nới | SỐNG (tương đương) | — (40 000 polgen: 0 vi phạm) |
 | `subset_a` / `subset_or` / `subset_none`: nới điều kiện sống của cạnh subset | chặt | SỐNG | — |
 | `nostoragedead`: không giết khi `StorageDead` | chặt | SỐNG (tương đương) | — (40 000 polgen: 0 khác biệt) |
@@ -112,10 +112,15 @@ riêng `polonius_rejects_local_escaping_through_param` với ba biến thể (th
   xử lý như vậy (khoản vay bị giết tại điểm phát không lan sang điểm sau). Kết luận: tương đương.
 - `nostoragedead`: sau `StorageDead(x)` không còn truy cập `x` hợp lệ, và khoản vay còn sống tại đó đã bị báo lỗi ngay tại điểm ấy, nên
   giữ khoản vay lâu hơn không đổi kết quả. Kết luận: tương đương.
-- `subset_once`, `nocallkill`, `subset_a/or/none`: không bộ kiểm nào phân biệt được, kể cả 40 000 chương trình `polgen`. `subset_once`
-  về lý thuyết là nới (subset tạo cuối thân vòng không quay về đầu vòng), nhưng luồng giá trị thật đi qua chính điểm sinh ràng buộc nên
-  oracle động khó thấy vi phạm. Đây là giới hạn của kiểm vi sai bằng oracle: nó chỉ bắt lỗi biểu hiện thành vi phạm khi chạy. Ghi lại
-  làm việc tiếp theo: một chứng minh nhỏ (hoặc test dựng tay) cho luật cạnh lùi.
+- `subset_once` (nới, KHÔNG tương đương): 40 000 chương trình `polgen` không phân biệt được, nhưng một ca dựng tay thì có:
+  `μpr ≔ &!s; ⟳ j in 0..2 { *pr ← &m.b.v; pr ← &!r; } m.b.v ← 1; use_i(*r);`. Ràng buộc từ `pr ← &!r` sinh ở CUỐI thân vòng; ở vòng
+  thứ hai, `*pr ← &m.b.v` ghi vào `r` nên khoản vay `m.b.v` phải chảy vào region của `r`, việc này cần subset đi ngược qua cạnh lùi.
+  Oracle xác nhận chương trình vi phạm (ghi `m.b.v` khi `r` còn trỏ vào nó); bản thật từ chối (E0406), đột biến nhận. Đã thành test
+  `polonius_subset_must_flow_around_back_edge` (thẳng và trong nhánh). Bài học cho bộ sinh: `polgen` không gán lại biến `&!&` trong
+  vòng lặp sau khi đã ghi qua nó; nên thêm dạng này nếu mở rộng `polgen`.
+- `nocallkill`, `subset_a/or/none` (chặt): không bộ kiểm nào phân biệt được, kể cả 40 000 chương trình `polgen` (số chương trình
+  Polonius nhận thêm giữ nguyên 2229). Chúng chỉ có thể làm Polonius kém chính xác hơn, không làm nó sai.
 
-**Điểm đột biến:** 10/17 bị bắt sau khi vá (từ 8/17), 2 tương đương có lập luận, 5 sống không phân biệt được (4 trong số đó chỉ ảnh hưởng
-độ chính xác). Mọi đột biến nới không tương đương đều bị bắt, trừ `subset_once`.
+**Điểm đột biến:** 11/17 bị bắt sau khi vá (từ 8/17), 2 tương đương có lập luận, 4 sống không phân biệt được và cả 4 đều là đột biến
+"chặt" (chỉ ảnh hưởng độ chính xác). **Mọi đột biến nới không tương đương đều bị bắt.** Ba đột biến nới từng lọt là dấu hiệu bộ kiểm
+cũ thiếu: kiểm mẫu fail giữ lỗi, dạng thoát tham chiếu qua tham số, và subset qua cạnh lùi; cả ba đã có test.
