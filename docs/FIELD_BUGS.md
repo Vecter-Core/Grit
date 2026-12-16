@@ -852,3 +852,7 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 - **ĐỎ trước:** `35a0a3a` (`tests/lsp_oracle.rs` ĐỎ 6/1277 mẫu; `tests/lsp_std_scope.rs` 3/4 ĐỎ trên mã cũ: loose E0703 có `E9901`, dự án không khai `std` có `E9901`, tệp lẻ `⇲ std::max` được `[]` thay vì E0201). Sửa `72f5c80` (đơn giản hoá `9b66466`, `4b3da4a`). Sau sửa: oracle 1277/1277 XANH (73 s), `lsp_std_scope` 6/6. "Tắt bản sửa" = chạy cùng bộ test trên mã cũ (`35a0a3a`): ĐỎ như trên.
 - **Oracle/bộ sinh:** `lsp_oracle.rs` (toàn corpus đơn tệp, mỗi lần chạy lại khi thêm mẫu); đột biến `docs/MUT_LSP.jsonl` (`step` = 4): 3 `tự động` (2 giết, 1 không biên dịch) + 3 `tay` (2 giết, 1 tương đương ⇒ đã đơn giản hoá mã).
 
+
+## FB-V4-27 — ĐÃ SỬA (che dấu sập, Gemini V4, kiểm Opus §17, CHƯA KIỂM trên Windows)
+- Sau FB-V3-38, trạng thái dương > 255 như `0x40000015` vẫn bị kẹp thành `ProgramExit(255)`. `gritrt_exit` giới hạn mã ở 255 trên mọi nền. Từ `992d7e5`, `run_end_from_exit` báo `Internal` (exit 2) kèm mã hex cho cả miền này trong `gritc run` và `rig run`.
+- Test `native::transient_tests::exit_status_boundaries` truyền trực tiếp trạng thái vào hàm trên Linux. Trước sửa và khi tắt sửa, 256 cho `ProgramExit(255)` (test exit 101).
