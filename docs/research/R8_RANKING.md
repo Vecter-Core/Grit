@@ -180,3 +180,35 @@ Trạng thái: **SUY LUẬN** cho phần lý thuyết; số đếm dưới đây
   có khúc tuyến tính ít khúc. Không đề xuất làm.
 - Đánh giá giá trị: lớp này chủ yếu do bộ sinh ngẫu nhiên tạo ra; mã thật hiếm khi dựa vào tràn vòng để dừng (vòng đệm vòng dùng
   `%` tường minh). Ưu tiên THẤP hơn R7 (cận số vòng lặp từ hàm xếp hạng R8). Nếu làm: Bước 1 trước, đo, rồi mới Bước 2 cho `s = 1`.
+
+## 11. R8 trên các giới hạn M8 đã ghi trong KNOWN_LIMITATIONS (ĐÃ KIỂM, 2026-12-16)
+
+Câu hỏi: các chặn oan (fail-closed) của M8 mà `docs/KNOWN_LIMITATIONS.md` ghi lại, R8 có chứng minh được không, và có còn bác vòng sai?
+Cách đo: `GT_SRC=tệp.gt ./target/release/examples/rankbench` in kết luận R8 và mã lỗi M8 trên cùng chương trình (vòng KHÔNG ghi `↓`,
+trừ chỗ ghi rõ). Thời gian là cả tiến trình (phân tích cú pháp, MIR, R8), bản release trên VPS.
+
+| Chương trình | M8 | R8 | Thời gian R8 |
+|---|---|---|---|
+| 12 vòng đếm độc lập (24 biến) | nhận | nhận | 0,06 s |
+| 13 vòng (26 biến, vượt `ZONE_MAX_VARS` = 24) | E0701 ×2 | **nhận** | 0,07 s |
+| 20 / 40 / 60 vòng | E0701 ×16 / ×40 / ×60 | **nhận** | 0,19 / 1,21 / 4,52 s |
+| 20 vòng, vòng 20 không tăng biến | E0701 | **bác** | 0,18 s |
+| 40 vòng, vòng 1 không tăng biến | (không đo) | **bác** | 1,22 s |
+| bước tiến là tham số: `⎇ w0 > 0 { ⟳ lo < n ↓ n - lo { lo ← lo + w0; } }` | E0702 | **nhận** | |
+| như trên, không `↓` | E0701 | **nhận** | |
+| điều kiện `!=`: `⟳ i != n { i ← i + 1; }` | E0701 | **nhận** | |
+| phép nhân: `⟳ 2u32 * i < n { i ← i + 1; }` | E0701 | **nhận** | |
+| biến thể từ local chép từ trường: `dp ≔ p.0; ⟳ k < dp ↓ dp - k { k ← k + 1; }` (mẫu `tests/fail/E0702_variant_local_copied_from_field_known_imprecision.gt`) | E0702 | **nhận** | |
+| như trên nhưng thân vòng rỗng (lặp mãi) | E0701 | **bác** | |
+| bước nhân đôi `w ← w + w` (có hoặc không `↓ n - w`) | nhận (khác ghi chú cũ ngày 2026-10-14: nay M8 đã nhận) | nhận | |
+
+Ghi chú: `⟳ i != n { i ← i + 2; }` cũng được R8 nhận; đúng theo ngữ nghĩa Grit vì `+` tràn thì abort, nên vòng luôn dừng (bằng abort
+khi `n` lẻ). Oracle của R8 cũng coi dừng do abort là dừng.
+
+Khoá bằng test `crates/gt-rank/tests/r8_limits.rs` (4 test, 1,6 s bản release): 30 vòng được nhận; một vòng sai ở vị trí 1, 15 hoặc
+30 thì bị bác; bốn chặn oan trên được nhận; vòng chép từ trường mà không tiến thì bị bác.
+
+Nhận xét (SUY LUẬN): giới hạn 24 biến của M8 đến từ kích thước zone O(n³) ở `analysis.rs`. R8 không dựng zone chung cho cả thân: mỗi
+truy vấn kernel chỉ chứa các biến mà mệnh đề nhắc tới, nên chi phí tăng theo số vòng chứ không theo lập phương số biến (60 vòng:
+4,5 s, tăng khoảng bậc 2,7 từ 20 lên 60 vòng). Đây là lý do thêm để cân nhắc đưa R8 vào trình biên dịch như đường dự phòng khi M8 bác
+(quyết định của chủ dự án; đặc tả ở `SPEC_R1_R8.md`).

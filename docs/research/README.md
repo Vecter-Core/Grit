@@ -16,8 +16,8 @@ Nguyên tắc: code nghiên cứu nằm trong crate riêng (hiện `crates/gt-in
 | R4 | Chứng chỉ LRAT / bit-vector — 8.B | `GRIT_PLAN.md` |
 | R5 | Chứng minh cho `⚠` (unsafe), hiện E1001 từ chối hết — 8.C | `GRIT_PLAN.md` |
 | R6 | Đồng thời: race/deadlock, chưa có oracle — 8.D | `DECISIONS.md` (ADR-C12), `TSAN_FEASIBILITY.md` |
-| R7 | Cận chi phí runtime — 8.I (bước 1: cận số vòng từ R8, xem `R7_BOUNDS.md`) | `GRIT_PLAN.md` |
-| R8 | M8 kết thúc: biến thể chỉ là tổng tuyến tính ±1, không nhân; `term_oracle` từ chối 555/1500 chương trình CÓ kết thúc | `KNOWN_LIMITATIONS.md` (M8) |
+| R7 | Cận chi phí runtime — 8.I (bước 1–4: cận số vòng, cả thân, theo tham số từ R8, xem `R7_BOUNDS.md`) | `GRIT_PLAN.md` |
+| R8 | M8 kết thúc: biến thể chỉ là tổng tuyến tính ±1, không nhân; `term_oracle` từ chối 555/1500 chương trình CÓ kết thúc (R8 gỡ được các chặn oan đã ghi, kể cả giới hạn 24 biến: `R8_RANKING.md` §11) | `KNOWN_LIMITATIONS.md` (M8) |
 | R9 | Độ chính xác M7 (khoảng + zone, `ZONE_MAX_VARS` = 24) | `crates/gt-oblig` |
 | R10 | In số thực ngắn nhất | `ROADMAP.md` |
 | R11 | Bố cục/hiệu năng (8.G, D2/D4) | `GRIT_PLAN.md` |

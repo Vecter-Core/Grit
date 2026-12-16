@@ -216,6 +216,15 @@ fn main() {
         let m = gt_mir::lower_program(&t);
         let info = build_prog_info(&t, &m);
         println!("R8 = {}", r8(&m, &info).is_some());
+        // so với M8 trên cùng chương trình (mã lỗi, rỗng = nhận)
+        let o = gt_term::check_termination(&t, &m, &info, &mut ZoneProver::new(24));
+        let codes: Vec<&str> = o
+            .report
+            .diagnostics
+            .iter()
+            .map(|d| d.code.as_str())
+            .collect();
+        println!("M8 = {codes:?}");
         return;
     }
     let t0 = std::time::Instant::now();
