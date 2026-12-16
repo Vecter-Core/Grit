@@ -512,3 +512,29 @@ fn gl9_trampoline_and_separate_namespaces() {
     assert!(lm.get_global("glir.g.x").is_some());
     assert!(lm.get_function("gt.tramp.0").is_some());
 }
+
+#[test]
+fn gl9_guard_rejects_duplicate_and_truncated_symbols() {
+    let m = gt_glir::parse(
+        "glir 1\nfn @f() -> void {\nentry:\n  ret void\n}\nfn @g() -> void {\nentry:\n  ret void\n}\n",
+    )
+    .unwrap();
+    let tm = gt_glirllvm::target_machine().unwrap();
+    // Trùng phải bị chặn trước khi tạo hàm. Tên bị C cắt tại NUL chỉ lộ ở hậu điều kiện.
+    for (sym, reason) in [("x", "GL9 symbol"), ("y\0z", "GL9 LLVM đổi tên")] {
+        let ctx = Context::create();
+        let opts = gt_glirllvm::Opts {
+            entry: None,
+            guard: Some(gt_glirllvm::GuardMeta {
+                attestation: "a".into(),
+                names: [
+                    ("f".into(), ("x".into(), "f".into())),
+                    ("g".into(), (sym.into(), "g".into())),
+                ]
+                .into(),
+            }),
+        };
+        let result = gt_glirllvm::lower(&ctx, &tm, &m, &opts).map(|_| ());
+        assert!(result.unwrap_err().starts_with(reason));
+    }
+}
