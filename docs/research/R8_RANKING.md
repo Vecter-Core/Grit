@@ -161,3 +161,22 @@ bị sửa (ước sai, ước 1, hệ số âm, chỉ số ngoài) đều bị 
 
 **Khuyến nghị.** Mặt cắt nguyên là thay đổi TCB: nhỏ (≈40 dòng kiểm), nhưng cần người dùng duyệt trước khi đưa vào main. Còn lại: phép cộng vòng
 (cần hàm xếp hạng mô-đun hoặc lập luận "chu trình đi qua mọi giá trị") và tách ca theo nhánh — CHƯA KIỂM.
+
+## 10. Vòng lặp dùng số học bao (`+%`): phân tích, chưa làm (2026-12-16)
+
+Trạng thái: **SUY LUẬN** cho phần lý thuyết; số đếm dưới đây là **ĐÃ KIỂM** (đếm trên `/root/rank-cong.log`, 86 chương trình cả hai bác sau §9).
+
+- 52/86 chương trình còn lại có `+%`/`-%`. Theo điều kiện vòng của biến bị bao: `!=` 24 (17 không có `⏎` trong thân, 5 có, 2 ghép),
+  `>`/`>=` 20, `<`/`<=` 7, còn lại ghép.
+- Mô hình hiện tại (`gt-invcheck::rhs_int`): phép bao chỉ chính xác khi chứng minh được kết quả trong kiểu; ngược lại biến mới bị
+  HAVOC. Nên mọi vòng thật sự bao đều không chứng minh được, dù hàm xếp hạng có tồn tại.
+- Bước 1 (rẻ, đúng): mô hình bao CHÍNH XÁC cho `x ← e ±% c` (|c| < 2^w) bằng tuyển:
+  `(x = e ∧ e ∈ kiểu) ∨ (x = e − 2^w ∧ e > max) ∨ (x = e + 2^w ∧ e < min)`. Kernel đã tách tuyển thành ca (DNF), không cần đổi TCB.
+- Bước 2: hàm xếp hạng TỪNG KHÚC. Với `x +%= s`, đích `T` (vòng `x != T`, hay `⎇ x == T { ⏎ }`): số bước còn lại
+  `k(x) = ((T − x)·s⁻¹) mod 2^w` là tuyến tính trên mỗi khúc (lớp dư `x mod s` × phía của `T`). Với `s = 1`: hai khúc
+  (`T − x` nếu `x ≤ T`, `T − x + 2^w` nếu ngược lại). Với `s` chẵn cần bất biến đồng dư của §9 để loại trường hợp "nhảy qua đích".
+  Biểu diễn: giá trị hàm là biến mới `v` với giả thiết `∨_khúc (điều_kiện_khúc ∧ v = f_khúc)` — lại dùng DNF có sẵn.
+- Vòng `x > a` / `x < a` với `x` tăng có bao: kết thúc phụ thuộc động học lớp dư qua mỗi vòng quấn (ví dụ `256 mod 3 = 1`), không
+  có khúc tuyến tính ít khúc. Không đề xuất làm.
+- Đánh giá giá trị: lớp này chủ yếu do bộ sinh ngẫu nhiên tạo ra; mã thật hiếm khi dựa vào tràn vòng để dừng (vòng đệm vòng dùng
+  `%` tường minh). Ưu tiên THẤP hơn R7 (cận số vòng lặp từ hàm xếp hạng R8). Nếu làm: Bước 1 trước, đo, rồi mới Bước 2 cho `s = 1`.
