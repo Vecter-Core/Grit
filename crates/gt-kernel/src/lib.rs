@@ -8,6 +8,32 @@ pub mod search;
 pub use check::{CaseCert, FarkasCert, check};
 use gt_oblig::ir::{Budget, Cert, Obligation, Prover, Verdict};
 
+/// NGHIÊN CỨU: như `find_cert` nhưng ca nào Farkas hữu tỉ không bác được thì thử thêm mặt cắt nguyên (`CaseCert::Cuts`). Chỉ dùng ở chỗ
+/// gọi chủ động bật (gt-invcheck `Options::int_cuts`); `find_cert` và mọi đường cũ không đổi.
+#[must_use]
+pub fn find_cert_int(ob: &Obligation, steps: &mut u64) -> Option<FarkasCert> {
+    let d = linear::refutation_dnf(ob)?;
+    let mut cases = Vec::with_capacity(d.len());
+    for case in &d {
+        let conflict = case
+            .atoms
+            .iter()
+            .find(|(a, p)| *p && case.atoms.contains(&(*a, false)))
+            .map(|(a, _)| *a);
+        cases.push(match conflict {
+            Some(a) => CaseCert::Atom(a),
+            None => match search::refute_case(&case.cons, steps) {
+                Some(m) => CaseCert::Farkas(m),
+                None => {
+                    let (cuts, fin) = search::refute_case_int(&case.cons, steps)?;
+                    CaseCert::Cuts { cuts, fin }
+                }
+            },
+        });
+    }
+    Some(FarkasCert { cases })
+}
+
 /// Tìm chứng chỉ cho cả nghĩa vụ (mọi ca); `None` nếu không tìm được trong ngân sách.
 #[must_use]
 pub fn find_cert(ob: &Obligation, steps: &mut u64) -> Option<FarkasCert> {

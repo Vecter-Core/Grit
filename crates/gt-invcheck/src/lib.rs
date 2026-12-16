@@ -67,6 +67,8 @@ pub struct Options {
     pub len_fns: BTreeSet<gt_ast::NodeId>,
     /// khi một mục tiêu thất bại, thử chứng minh đường đang đi là KHÔNG KHẢ THI (`cons ⊢ False`) ⇒ mục tiêu đúng rỗng (R8 bước 2)
     pub dead_paths: bool,
+    /// NGHIÊN CỨU §9: cho phép kernel dùng mặt cắt nguyên (`gt_kernel::find_cert_int`); cần cho ứng viên đồng dư. Mặc định TẮT.
+    pub int_cuts: bool,
 }
 
 impl Default for Options {
@@ -78,6 +80,7 @@ impl Default for Options {
             entry_assumptions: Vec::new(),
             len_fns: BTreeSet::new(),
             dead_paths: true,
+            int_cuts: false,
         }
     }
 }
@@ -235,6 +238,39 @@ fn subst_t(t: &Term, st: &St) -> Option<Term> {
 }
 
 /// Thế biến của ứng viên bằng phiên bản hiện tại. Nguyên tử/lượng từ/vị từ ⇒ `None` (mệnh đề không dùng được, bị Houdini loại).
+const CONG: &str = "≡mod";
+
+fn cong_rhs(q: VarId, m: i128, r: i128) -> Term {
+    Term::add(
+        Term::mul(Term::Int(I256::from_i128(m)), Term::Var(q)),
+        Term::Int(I256::from_i128(r)),
+    )
+}
+
+/// NGHIÊN CỨU §9: ứng viên đồng dư `t ≡ r (mod m)` (`m ≥ 2`, `0 ≤ r < m`, phép chia Euclid). Mã hoá trong `Prop` bằng một `Uf` riêng mà kernel
+/// KHÔNG bao giờ thấy: gt-invcheck khai triển nó (giả thiết: `t = m·q + r` với `q` mới; mục tiêu: loại từng số dư khác bằng mặt cắt nguyên).
+#[must_use]
+pub fn cong(t: Term, m: i128, r: i128) -> Prop {
+    Prop::Eq(
+        Term::Uf(CONG.into(), vec![t, Term::Int(I256::from_i128(m))]),
+        Term::Int(I256::from_i128(r)),
+    )
+}
+
+fn as_cong(p: &Prop) -> Option<(&Term, i128, i128)> {
+    let Prop::Eq(Term::Uf(name, args), Term::Int(r)) = p else {
+        return None;
+    };
+    if name != CONG {
+        return None;
+    }
+    let [t, Term::Int(m)] = args.as_slice() else {
+        return None;
+    };
+    let (m, r) = (m.to_i128()?, r.to_i128()?);
+    (m >= 2 && (0..m).contains(&r)).then_some((t, m, r))
+}
+
 fn subst_p(p: &Prop, st: &St) -> Option<Prop> {
     Some(match p {
         Prop::True => Prop::True,
@@ -361,6 +397,18 @@ impl Ck<'_> {
         if !self.opts.dead_paths {
             return false;
         }
+        let ok = self.refute(cons);
+        if ok {
+            self.out.dead_hits += 1;
+        }
+        ok
+    }
+
+    /// Kernel bác `cons` (mâu thuẫn), dùng TOÀN BỘ giả thiết; có cache.
+    fn refute(&mut self, cons: &[Prop]) -> bool {
+        if cons.contains(&Prop::False) {
+            return true;
+        }
         self.out.queries += 1;
         let hyps: Vec<Prop> = cons
             .iter()
@@ -377,11 +425,33 @@ impl Ck<'_> {
         }
         let set: BTreeSet<VarId> = hyps.iter().flat_map(pvars).collect();
         let ok = self.kernel(hyps, &set, &Prop::False);
-        if ok {
-            self.out.dead_hits += 1;
-        }
         self.cache.insert(key, ok);
         ok
+    }
+
+    /// `cons ⊢ t ≡ r (mod m)`: với MỖI số dư `s ≠ r`, kernel bác `cons ∧ t = m·q + s` (q mới) — cần mặt cắt nguyên. Đúng vì mọi số nguyên
+    /// có đúng một số dư Euclid trong `[0, m)`.
+    fn cong_holds(&mut self, cons: &[Prop], t: &Term, m: i128, r: i128) -> bool {
+        if !self.opts.int_cuts {
+            return false;
+        }
+        // đối chứng nghiên cứu: `GT_BREAK_CONG=1` chỉ kiểm số dư `r + 1` (bỏ các số dư khác) — bộ đo PHẢI bắt được nhận sai
+        let only_next = std::env::var_os("GT_BREAK_CONG").is_some();
+        for s in 0..m {
+            if only_next && s != (r + 1) % m {
+                continue;
+            }
+            if s == r {
+                continue;
+            }
+            let q = self.fresh(ITy::new(64, true));
+            let mut c2 = cons.to_vec();
+            c2.push(Prop::Eq(t.clone(), cong_rhs(q, m, s)));
+            if !self.refute(&c2) {
+                return false;
+            }
+        }
+        true
     }
 
     /// Hỏi kernel `hyps ⊢ goal` trên các biến `set` (bộ tìm chứng chỉ ngoài TCB, kernel kiểm).
@@ -410,7 +480,12 @@ impl Ck<'_> {
             runtime: Checkability::NotCheckable("invcheck".into()),
         };
         let mut steps = self.opts.steps;
-        match gt_kernel::find_cert(&ob, &mut steps) {
+        let cert = if self.opts.int_cuts {
+            gt_kernel::find_cert_int(&ob, &mut steps)
+        } else {
+            gt_kernel::find_cert(&ob, &mut steps)
+        };
+        match cert {
             Some(c) => gt_kernel::check(&ob, &c).is_ok(),
             None => false,
         }
@@ -749,6 +824,14 @@ impl Ck<'_> {
         }
         if let Some(v) = cands.get(&c) {
             for (p, alive) in v {
+                if *alive && let Some((t, m, r)) = as_cong(p) {
+                    // giả thiết `t ≡ r (mod m)` ⇔ ∃q. t = m·q + r: q mới (|q| ≤ |t| vừa i64 vì t là số nguyên của chương trình)
+                    if let Some(t) = subst_t(t, &st) {
+                        let q = self.fresh(ITy::new(64, true));
+                        st.cons.push(Prop::Eq(t, cong_rhs(q, m, r)));
+                    }
+                    continue;
+                }
                 if *alive && let Some(q) = subst_p(p, &st) {
                     st.cons.push(q);
                 }
@@ -766,9 +849,16 @@ impl Ck<'_> {
             if !*alive {
                 continue;
             }
-            let ok = match subst_p(p, st) {
-                Some(g) => self.entails(&st.cons, &g),
-                None => false,
+            let ok = if let Some((t, m, r)) = as_cong(p) {
+                match subst_t(t, st) {
+                    Some(t) => self.cong_holds(&st.cons, &t, m, r),
+                    None => false,
+                }
+            } else {
+                match subst_p(p, st) {
+                    Some(g) => self.entails(&st.cons, &g),
+                    None => false,
+                }
             };
             if !ok {
                 fails.push(i);

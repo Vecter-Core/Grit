@@ -39,6 +39,10 @@ fn max_of(name: &str) -> i128 {
 
 /// R8 trên mọi thân: đúng khi MỌI vòng có hàm xếp hạng được chứng nhận.
 fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> bool {
+    gt_rank::CONG_ON.store(
+        std::env::var_os("GT_CONG").is_some(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     for b in &m.bodies {
         let gs = gt_rank::guess(b);
         let mut cv: Vec<Vec<Prop>> = match DomainQuery::new(b, info) {
@@ -55,7 +59,18 @@ fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> bool {
         opts.entry_assumptions.clear();
         // `GT_NODEAD=1`: tắt "đường không khả thi" (đo so sánh R8 bước 2)
         opts.dead_paths = std::env::var_os("GT_NODEAD").is_none();
-        let (_, t) = gt_invcheck::check_body_term(b, &cv, &gs.rf, &opts);
+        // `GT_CONG=1`: mặt cắt nguyên + ứng viên đồng dư (R8 bước 3, §9)
+        opts.int_cuts = std::env::var_os("GT_CONG").is_some();
+        let (o, t) = gt_invcheck::check_body_term(b, &cv, &gs.rf, &opts);
+        if std::env::var_os("GT_VERBOSE").is_some() {
+            eprintln!(
+                "thân {}: ứng viên {} giữ {} truy vấn {} dead {} bỏ cuộc {:?}",
+                b.key, o.candidates, o.kept, o.queries, o.dead_hits, o.gave_up
+            );
+            for h in &t.heads {
+                eprintln!("  đầu bb{}: thử {} xếp hạng {:?}", h.head, h.tried, h.rank);
+            }
+        }
         if !t.all_proven() {
             return false;
         }
@@ -73,6 +88,15 @@ fn main() {
     let show: usize = std::env::args()
         .find_map(|a| a.strip_prefix("show=").and_then(|v| v.parse().ok()))
         .unwrap_or(0);
+    if let Some(path) = std::env::var_os("GT_SRC") {
+        let src = std::fs::read_to_string(path).expect("đọc GT_SRC");
+        let t = common::run(&[("main.gt", src.as_str())]);
+        assert!(t.report.diagnostics.is_empty(), "lỗi kiểu");
+        let m = gt_mir::lower_program(&t);
+        let info = build_prog_info(&t, &m);
+        println!("R8 = {}", r8(&m, &info));
+        return;
+    }
     let t0 = std::time::Instant::now();
     let mut tally: BTreeMap<&'static str, u64> = BTreeMap::new();
     let mut shown = 0;

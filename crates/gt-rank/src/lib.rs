@@ -2,7 +2,7 @@
 //! gt-rank — NGHIÊN CỨU R8 (docs/research/R8_RANKING.md): ĐOÁN ứng viên bất biến có biến bóng và hàm xếp hạng tuyến tính cho mọi vòng
 //! lặp của một thân MIR. Toàn bộ crate này KHÔNG tin cậy: nó chỉ đưa ứng viên; `gt_invcheck::check_body_term` (Houdini + kernel Farkas)
 //! quyết định. Ứng viên sai chỉ làm mất độ chính xác, không bao giờ làm sai.
-use gt_invcheck::{LEN_BASE, ghost_var, retreating_edges};
+use gt_invcheck::{LEN_BASE, cong, ghost_var, retreating_edges};
 use gt_mir::{BinOp, Body, Const, LocalKind, Operand, Rvalue, StatementKind};
 use gt_oblig::I256;
 use gt_oblig::Ty as ITy;
@@ -100,6 +100,9 @@ fn push_unique<T: PartialEq>(v: &mut Vec<T>, x: T) {
     }
 }
 
+/// NGHIÊN CỨU §9: bật ứng viên đồng dư (cần `gt_invcheck::Options::int_cuts`). Mặc định TẮT.
+pub static CONG_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Đoán ứng viên cho mọi vòng (đầu vòng = đích cạnh lùi theo RPO, thân vòng = khối tới được NGƯỢC từ nguồn cạnh lùi mà không qua đầu vòng).
 ///
 /// - nguyên tử: mọi phép so sánh `a ⋈ b` (sau khi thay bản sao tạm) trong thân vòng;
@@ -140,6 +143,8 @@ pub fn guess(body: &Body) -> Guess {
         }
         let mut atoms: Vec<(Term, Term)> = Vec::new();
         let mut modified: BTreeSet<usize> = BTreeSet::new();
+        // NGHIÊN CỨU §9: mô-đun đồng dư = |hằng| của phép cộng/trừ trong thân vòng, trong [2, 8]
+        let mut moduli: BTreeSet<i128> = BTreeSet::new();
         for &b in &lp {
             for s in &body.blocks[b].statements {
                 let StatementKind::Assign(p, rv) = &s.kind else {
@@ -153,6 +158,14 @@ pub fn guess(body: &Body) -> Guess {
                     && int_ty(body, p.local.index()).is_some()
                 {
                     modified.insert(p.local.index());
+                }
+                if let Rvalue::BinaryOp(BinOp::Add | BinOp::Sub, _, c)
+                | Rvalue::CheckedBinaryOp(BinOp::Add | BinOp::Sub, _, c) = rv
+                    && let Some(Term::Int(k)) = op_term(body, c, &al)
+                    && let Some(k) = k.to_i128()
+                    && (2..=8).contains(&k.abs())
+                {
+                    moduli.insert(k.abs());
                 }
                 if let Rvalue::BinaryOp(bo, a, c) = rv
                     && matches!(
@@ -180,8 +193,22 @@ pub fn guess(body: &Body) -> Guess {
             push_unique(&mut rf, Term::sub(Term::Var(xv), Term::Int(ty.min())));
             push_unique(&mut rf, Term::sub(Term::Int(ty.max()), Term::Var(xv)));
         }
+        let mut congs: Vec<Prop> = Vec::new();
+        if CONG_ON.load(std::sync::atomic::Ordering::Relaxed) {
+            for &x in &modified {
+                let Ok(xv) = u32::try_from(x) else { continue };
+                for &m in &moduli {
+                    for r in 0..m {
+                        congs.push(cong(Term::Var(xv), m, r));
+                    }
+                }
+            }
+        }
         for &b in &lp {
             for p in &inv {
+                push_unique(&mut g.cands[b], p.clone());
+            }
+            for p in &congs {
                 push_unique(&mut g.cands[b], p.clone());
             }
             if b == h {

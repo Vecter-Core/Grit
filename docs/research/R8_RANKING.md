@@ -121,3 +121,43 @@ R8 giờ nhận MỌI chương trình M8 nhận trong mẫu (R8 ⊇ M8 trên 300
 
 **Còn lại (CHƯA KIỂM).** 107 chương trình cả hai bác mà dừng trên thử: cần phân loại (dự đoán: bước nhân/chia, gán từ đầu vào, vòng lồng cần
 xếp hạng từ điển, điều kiện `∨`). Chi phí riêng của `dead` chưa đo tách.
+
+## 9. Bước 3: bất biến đồng dư và mặt cắt nguyên (2026-12-16) — ĐÃ KIỂM
+
+**Phân loại 107 chương trình "cả hai bác mà dừng trên thử"** (đếm theo mẫu chữ, một chương trình có thể thuộc nhiều nhóm):
+
+| nhóm | số | vì sao R8 bác |
+|---|---|---|
+| có phép cộng vòng `+%` | 54 | dừng nhờ số học mô-đun 2⁸ (đi vòng rồi chạm giá trị thoát); hàm xếp hạng tuyến tính không đủ |
+| có `⎇ x == c { ⊡; }` (tiếp tục khi bằng) | 41 (31 không có `+%`) | `x` không bao giờ bằng `c` vì lý do ĐỒNG DƯ (vd `x` chẵn, `c = 3`); bất biến tuyến tính không nói được |
+| có phép chia | 26 | nhiều chương trình KHÔNG dừng với đầu vào mà oracle không thử (vd `⟳ i ≥ a0 { i ← i / 3 }` với `a0 = 0`) |
+| `⎇ a0 < 3 { … }` (tiến chỉ trong một nhánh) | 12 | cần tách ca |
+| có `∨` | 11 | |
+
+Hệ quả: oracle "dừng trên 16 đầu vào thử" ĐẾM CẢ chương trình không dừng thật; con số 107 là cận trên của số bỏ sót, không phải số bỏ sót.
+
+**Thay đổi.**
+1. Kernel (`gt-kernel`, TCB): thêm `CaseCert::Cuts` — chứng minh mặt cắt Chvátal–Gomory. Mỗi mặt cắt là tổ hợp Farkas không âm trên ràng
+   buộc của ca và các mặt cắt trước nó; mọi hệ số biến chia hết cho `g ≥ 2`; hàng mới = hệ số/g, hằng làm tròn lên. Đúng vì mọi biến của kernel
+   nhận giá trị nguyên (kể cả `Key::Opaque`, là tích số nguyên). `find_cert` KHÔNG đổi; `find_cert_int` mới chỉ được gọi khi bật.
+   Bộ tìm (ngoài TCB): Fourier–Motzkin có làm chặt, ưu tiên khử biến có mọi hệ số ±1 (khử chính xác trên số nguyên). Mã hoá chứng chỉ cũ không đổi.
+2. gt-invcheck: ứng viên đồng dư `t ≡ r (mod m)`. Là giả thiết: `t = m·q + r` với `q` mới. Là mục tiêu: với MỖI `s ≠ r` trong `[0, m)`,
+   kernel bác `giả thiết ∧ t = m·q + s`. Bật bằng `Options::int_cuts` (mặc định TẮT ⇒ R1 không đổi).
+3. gt-rank: mô-đun = |hằng| của phép cộng/trừ trong thân vòng (2..8), mọi số dư, cho mọi biến bị gán; bật bằng `CONG_ON`.
+
+**Kết quả (rankbench 3000 strip narrow, `GT_CONG=1`, 272 s, trước 235 s).**
+
+| | bước 2 | bước 3 |
+|---|---|---|
+| R8 nhận | 1182 | 1203 |
+| R8 nhận, M8 bác | 549 | 570 |
+| M8 nhận, R8 bác | 0 | 0 |
+| cả hai bác, không đệ quy, dừng trên thử | 107 | 86 |
+| R8 nhận mà cạn nhiên liệu (nhận sai) | 0 | 0 |
+
+**Đối chứng.** `GT_BREAK_CONG=1` (mục tiêu đồng dư chỉ loại số dư `r+1`, bỏ các số dư khác): bộ đo bắt 54 chương trình nhận sai.
+Kernel: test vét cạn 3000 hệ ngẫu nhiên 3 biến trong hộp [−6, 6] — mọi chứng chỉ mặt cắt được nhận đều đúng là vô nghiệm nguyên; test chứng chỉ
+bị sửa (ước sai, ước 1, hệ số âm, chỉ số ngoài) đều bị từ chối.
+
+**Khuyến nghị.** Mặt cắt nguyên là thay đổi TCB: nhỏ (≈40 dòng kiểm), nhưng cần người dùng duyệt trước khi đưa vào main. Còn lại: phép cộng vòng
+(cần hàm xếp hạng mô-đun hoặc lập luận "chu trình đi qua mọi giá trị") và tách ca theo nhánh — CHƯA KIỂM.
