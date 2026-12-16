@@ -241,6 +241,20 @@ pub fn set_drop_variant_obligations_for_test(on: bool) {
     DROP_VARIANT_FOR_TEST.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// R8 §13 (nghiên cứu, mặc định TẮT): cho biến cờ bool khả biến mang `Def::Bool`.
+static BOOL_FLAG_DEF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bật/tắt R8 §13 (chỉ cho thử nghiệm).
+pub fn set_bool_flag_def(on: bool) {
+    BOOL_FLAG_DEF.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// R8 §13 có đang bật không (gt-term dùng để suy thêm ứng viên biến thể từ phép gán cờ).
+#[must_use]
+pub fn bool_flag_def_on() -> bool {
+    BOOL_FLAG_DEF.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// R8 §12 (nhánh nghiên cứu): bật bản sửa "local bất biến là biến của biến thể không mang định nghĩa". MẶC ĐỊNH TẮT, để hành vi của
 /// main không đổi cho tới khi Giang duyệt (bật sẽ đổi mẫu `tests/fail/E0702_variant_local_copied_from_field_known_imprecision.gt`
 /// sang nhận). Xem `docs/research/R8_RANKING.md` §12.
@@ -323,14 +337,26 @@ struct AState {
 }
 
 impl AState {
-    fn merge_meta(&self, o: &AState, env: Env) -> AState {
+    fn merge_meta(&self, o: &AState, env: Env, synth: bool) -> AState {
         // một định nghĩa đúng ở CẢ HAI trạng thái thì đúng ở trạng thái hợp
-        let defs = self
+        let mut defs: BTreeMap<usize, Def> = self
             .defs
             .iter()
             .filter(|(k, d)| o.defs.get(k) == Some(d))
             .map(|(k, d)| (*k, d.clone()))
             .collect();
+        // R8 §13: cờ bool có định nghĩa KHÁC nhau ở hai đường (lối tắt `a ∧ b` / `a ∨ b`) ⇒ thử dựng một định nghĩa đúng ở CẢ HAI
+        // chỉ ở phép HỢP, không ở widening (widening phải bảo đảm dừng: định nghĩa ở đầu vòng chỉ được rụng, không được lớn lên)
+        if synth && BOOL_FLAG_DEF.load(std::sync::atomic::Ordering::SeqCst) {
+            for (k, d) in &self.defs {
+                if let (Def::Bool { p: p1 }, Some(Def::Bool { p: p2 })) = (d, o.defs.get(k))
+                    && p1 != p2
+                    && let Some(pd) = synth_bool_def(self, o, *k, p1, p2)
+                {
+                    defs.insert(*k, Def::Bool { p: pd });
+                }
+            }
+        }
         let facts = self
             .facts
             .iter()
@@ -352,7 +378,7 @@ impl AState {
         if o.env.is_dead() {
             return self.clone();
         }
-        self.merge_meta(o, self.env.join(&o.env))
+        self.merge_meta(o, self.env.join(&o.env), true)
     }
 
     fn widen(&self, new: &AState, th: &[I256]) -> AState {
@@ -362,7 +388,113 @@ impl AState {
         if new.env.is_dead() {
             return self.clone();
         }
-        self.merge_meta(new, self.env.widen(&new.env, th))
+        self.merge_meta(new, self.env.widen(&new.env, th), false)
+    }
+}
+
+/// R8 §13: `st` bảo đảm `l ⇔ p` khi `l` có định nghĩa `Def::Bool q` ở `st` và môi trường chứng được `q ⇒ p` lẫn `¬q ⇒ ¬p`.
+fn bool_def_equiv(st: &AState, l: usize, p: &Prop) -> bool {
+    let Some(Def::Bool { p: q }) = st.defs.get(&l) else {
+        return false;
+    };
+    if q == p {
+        return true;
+    }
+    for pos in [true, false] {
+        let mut e = st.env.clone();
+        e.assume(q, pos);
+        if e.is_dead() {
+            continue;
+        }
+        if e.eval_prop(p) != if pos { Tri::Yes } else { Tri::No } {
+            return false;
+        }
+    }
+    true
+}
+
+/// `out` bảo đảm định nghĩa `d` của `l` (bằng hệt, hoặc với R8 §13: tương đương dưới môi trường của `out`).
+fn def_holds(out: &AState, l: usize, d: &Def) -> bool {
+    if out.defs.get(&l) == Some(d) {
+        return true;
+    }
+    BOOL_FLAG_DEF.load(std::sync::atomic::Ordering::SeqCst)
+        && matches!(d, Def::Bool { p } if bool_def_equiv(out, l, p))
+}
+
+/// R8 §13: dựng định nghĩa chung cho cờ `l` từ hai định nghĩa khác nhau `p1` (ở `a`) và `p2` (ở `b`), dùng các "lính gác" là định nghĩa bool
+/// GIỐNG HỆT ở cả hai trạng thái (điều kiện lối tắt, vd `_5 = i < n`). Mỗi ứng viên được KIỂM ở cả hai trạng thái (`bool_def_equiv`).
+fn synth_bool_def(a: &AState, b: &AState, l: usize, p1: &Prop, p2: &Prop) -> Option<Prop> {
+    let mut guards: Vec<Prop> = Vec::new();
+    for (k, d) in &a.defs {
+        if *k != l
+            && let Def::Bool { p: g } = d
+            && b.defs.get(k) == Some(d)
+            && !guards.contains(g)
+        {
+            guards.push(g.clone());
+        }
+    }
+    // p1/p2 trước: điểm hợp lặp lại với trạng thái cũ phải ỔN ĐỊNH (giữ nguyên định nghĩa cũ nếu nó vẫn đúng ở trạng thái mới)
+    let mut cands: Vec<Prop> = vec![p1.clone(), p2.clone()];
+    for g in &guards {
+        for x in [p1, p2] {
+            for gg in [g.clone(), g.clone().not()] {
+                cands.push(syn_and(gg.clone(), x.clone()));
+                cands.push(syn_or(gg, x.clone()));
+            }
+        }
+    }
+    cands.push(syn_or(p1.clone(), p2.clone()));
+    cands.push(syn_and(p1.clone(), p2.clone()));
+    let mut seen: Vec<Prop> = Vec::new();
+    for c in cands {
+        if prop_size(&c) > SYNTH_MAX_NODES || seen.contains(&c) {
+            continue;
+        }
+        if bool_def_equiv(a, l, &c) && bool_def_equiv(b, l, &c) {
+            return Some(c);
+        }
+        seen.push(c);
+    }
+    None
+}
+
+/// Cỡ tối đa của một định nghĩa bool dựng ở điểm hợp (bảo đảm điểm cố định dừng: số định nghĩa có thể là hữu hạn).
+const SYNTH_MAX_NODES: usize = 12;
+
+fn prop_size(p: &Prop) -> usize {
+    match p {
+        Prop::And(v) | Prop::Or(v) => 1 + v.iter().map(prop_size).sum::<usize>(),
+        Prop::Not(q) => 1 + prop_size(q),
+        Prop::Forall(_, q) | Prop::Exists(_, q) => 1 + prop_size(q),
+        _ => 1,
+    }
+}
+
+fn syn_and(x: Prop, y: Prop) -> Prop {
+    match (&x, &y) {
+        (Prop::False, _) | (_, Prop::False) => Prop::False,
+        _ if x == y => x,
+        _ => Prop::and(vec![x, y]),
+    }
+}
+
+fn syn_or(x: Prop, y: Prop) -> Prop {
+    match (x, y) {
+        (Prop::True, _) | (_, Prop::True) => Prop::True,
+        (Prop::False, z) | (z, Prop::False) => z,
+        (x, y) if x == y => x,
+        (x, y) => {
+            let mut v = Vec::new();
+            for z in [x, y] {
+                match z {
+                    Prop::Or(w) => v.extend(w),
+                    z => v.push(z),
+                }
+            }
+            Prop::Or(v)
+        }
     }
 }
 
@@ -821,6 +953,19 @@ impl<'a> Ctx<'a> {
     /// local bất biến không được mang định nghĩa thay nó bằng biểu thức khác (vd biến trường `p.0`, không có chỗ trong zone): nếu không,
     /// điều kiện vòng được viết theo biểu thức đó và quan hệ với biến bóng bị mất (E0702 oan, KNOWN_LIMITATIONS 2026-12-03). Bỏ định
     /// nghĩa chỉ làm mất sự kiện (local vẫn được gán giá trị trong môi trường), không thêm sự kiện nào.
+    /// R8 §13: biến cờ bool người dùng KHẢ BIẾN (`μgo ≔ i < n; … go ← i < n`) được mang `Def::Bool` như biến tạm (chỉ khi bật cờ nghiên cứu).
+    /// Đúng đắn: định nghĩa bị xoá khi một local nó nhắc bị gán lại (`purge`) và khi chính `dst` bị gán lại; `prop_of` vẫn bỏ bool bị mượn `&!`.
+    fn bool_flag_def_ok(&self, dst: usize, d: &Def) -> bool {
+        if !BOOL_FLAG_DEF.load(std::sync::atomic::Ordering::SeqCst) {
+            return false;
+        }
+        let decl = &self.body.locals[dst];
+        matches!(decl.kind, LocalKind::User { .. })
+            && matches!(decl.ty, GTy::Bool)
+            && !self.aliased[dst]
+            && matches!(d, Def::Bool { .. })
+    }
+
     fn is_variant_var(&self, l: usize) -> bool {
         if !FIELD_COPY_VARIANT_FIX.load(std::sync::atomic::Ordering::SeqCst) {
             return false;
@@ -1350,7 +1495,8 @@ impl<'a> Ctx<'a> {
             (matches!(decl.kind, LocalKind::Temp | LocalKind::Return)
                 || (matches!(decl.kind, LocalKind::User { .. })
                     && !decl.mutable
-                    && !self.is_variant_var(dst)))
+                    && !self.is_variant_var(dst))
+                || self.bool_flag_def_ok(dst, d))
                 && !d.locals(self).contains(&dst)
         });
         // cập nhật môi trường
@@ -2729,7 +2875,7 @@ fn check_descending(
                 for out in &incoming[bb] {
                     if !(out.env.leq(&t.env)
                         && t.facts.iter().all(|f| out.facts.contains(f))
-                        && t.defs.iter().all(|(k, d)| out.defs.get(k) == Some(d)))
+                        && t.defs.iter().all(|(k, d)| def_holds(out, *k, d)))
                     {
                         return Err(format!(
                             "narrowing tại bb{bb} không được một cạnh vào bảo đảm"
@@ -2795,7 +2941,7 @@ fn check_post_fixpoint(
                     if out.env.leq(&t.env)
                         && (!strict_meta
                             || (t.facts.iter().all(|f| out.facts.contains(f))
-                                && t.defs.iter().all(|(k, d)| out.defs.get(k) == Some(d)))) => {}
+                                && t.defs.iter().all(|(k, d)| def_holds(&out, *k, d)))) => {}
                 _ => {
                     return Err(format!(
                         "trạng thái cuối không phải hậu-điểm-cố-định tại cạnh bb{bb} → bb{}",

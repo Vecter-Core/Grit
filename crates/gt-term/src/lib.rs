@@ -178,6 +178,93 @@ fn inferred_candidates(tx: &Tx<'_>, cond: &Expr) -> Vec<Term> {
     out
 }
 
+/// R8 §13 (nghiên cứu, theo cờ `gt_oblig::analysis::bool_flag_def_on`): điều kiện `while` là MỘT cờ bool (`⟳ go`, `⟳ ¬done`) ⇒ suy ứng viên từ các
+/// phép so sánh được GÁN vào cờ (`go ← i < n`, kể cả qua biến tạm của lối tắt `a ∧ b`). Chỉ là ứng viên: M7 vẫn phải chứng minh như mọi ứng viên khác.
+fn flag_candidates(tx: &Tx<'_>, cond: &Expr) -> Vec<Term> {
+    use gt_mir::{BinOp, Const, Operand, Rvalue, StatementKind, UnOp};
+    if !gt_oblig::analysis::bool_flag_def_on() {
+        return Vec::new();
+    }
+    let (e, neg0) = match &cond.kind {
+        ExprKind::Unary {
+            op: UnaryOp::Not,
+            operand,
+        } => (&**operand, true),
+        _ => (cond, false),
+    };
+    let Some(flag) = tx.local_of(e) else {
+        return Vec::new();
+    };
+    if !matches!(tx.body.locals[flag.index()].ty, gt_types::Ty::Bool) {
+        return Vec::new();
+    }
+    let op_term = |o: &Operand| -> Option<Term> {
+        match o {
+            Operand::Copy(p) | Operand::Move(p) if p.projection.is_empty() => tx
+                .is_int_local(p.local)
+                .then(|| Term::var(p.local.index() as VarId)),
+            Operand::Const(Const::Int { bits, .. }) => i128::try_from(*bits)
+                .ok()
+                .filter(|v| *v <= i128::from(i64::MAX))
+                .map(Term::int),
+            _ => None,
+        }
+    };
+    let mut out: Vec<Term> = Vec::new();
+    let mut work: Vec<(Local, bool)> = vec![(flag, neg0)];
+    let mut seen: BTreeSet<(u32, bool)> = BTreeSet::new();
+    while let Some((l, neg)) = work.pop() {
+        if !seen.insert((l.index() as u32, neg)) || seen.len() > 64 {
+            continue;
+        }
+        for bb in &tx.body.blocks {
+            for st in &bb.statements {
+                let StatementKind::Assign(pl, rv) = &st.kind else {
+                    continue;
+                };
+                if pl.local != l || !pl.projection.is_empty() {
+                    continue;
+                }
+                match rv {
+                    Rvalue::Use(Operand::Copy(p) | Operand::Move(p)) if p.projection.is_empty() => {
+                        work.push((p.local, neg));
+                    }
+                    Rvalue::UnaryOp(UnOp::Not, Operand::Copy(p) | Operand::Move(p))
+                        if p.projection.is_empty() =>
+                    {
+                        work.push((p.local, !neg));
+                    }
+                    Rvalue::BinaryOp(op, a, b) => {
+                        let (Some(a), Some(b)) = (op_term(a), op_term(b)) else {
+                            continue;
+                        };
+                        // cờ đúng ⇔ so sánh (neg = false) hoặc ⇔ phủ định của nó (neg = true)
+                        let op = match (op, neg) {
+                            (BinOp::Lt, false) | (BinOp::Ge, true) => BinOp::Lt,
+                            (BinOp::Le, false) | (BinOp::Gt, true) => BinOp::Le,
+                            (BinOp::Gt, false) | (BinOp::Le, true) => BinOp::Gt,
+                            (BinOp::Ge, false) | (BinOp::Lt, true) => BinOp::Ge,
+                            _ => continue,
+                        };
+                        let m = match op {
+                            BinOp::Lt => Term::sub(b, a),
+                            BinOp::Le => Term::add(Term::sub(b, a), Term::int(1)),
+                            BinOp::Gt => Term::sub(a, b),
+                            _ => Term::add(Term::sub(a, b), Term::int(1)),
+                        };
+                        if !out.contains(&m) {
+                            out.push(m);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    out.truncate(4);
+    out
+}
+
 fn mk(t: &TypesOutput, code: &str, node: NodeId, span: Span, msg: String) -> Diagnostic {
     let c = Code::parse(code).unwrap_or_else(|_| Code::parse("E9901").expect("E9901 hợp lệ"));
     Diagnostic::new(c, &t.file_name(node), span, msg)
@@ -1207,7 +1294,12 @@ pub fn check_termination(
                     }
                 }
                 (LoopShape::While, None) => {
-                    let cands = li.cond.as_ref().map(|c| inferred_candidates(&tx, c)).unwrap_or_default();
+                    let mut cands = li.cond.as_ref().map(|c| inferred_candidates(&tx, c)).unwrap_or_default();
+                    if cands.is_empty()
+                        && let Some(c) = li.cond.as_ref()
+                    {
+                        cands = flag_candidates(&tx, c);
+                    }
                     if cands.is_empty() {
                         bag.push(mk(
                             t,

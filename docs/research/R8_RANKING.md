@@ -263,3 +263,71 @@ thì không mang định nghĩa. Lập luận an toàn (SUY LUẬN, có đo dư�
 Đề xuất (cần Giang duyệt vì đổi hành vi M8 và một mẫu corpus): bật bản sửa trong main, chuyển mẫu trên sang `tests/pass`, cập nhật dòng
 E0702 ở `docs/spec/error_codes.md` và mục của `KNOWN_LIMITATIONS.md`. Chưa làm: chạy đột biến cho dòng mới (`is_variant_var` và điều kiện
 lọc định nghĩa), và `corpus_e2e` của `gt-driver` với cờ bật.
+
+## 13. Vòng điều khiển bằng cờ bool và điều kiện ghép dùng như giá trị (2026-12-16, ĐÃ KIỂM)
+
+Câu hỏi: vì sao M8 bác `μgo ≔ i < n; ⟳ go { i ← i + 1; go ← i < n; }` (E0701), và vẫn bác (E0702) khi người viết thêm `↓ n - i`,
+trong khi R8 nhận? Đây cũng là mục "Điều kiện ghép" của `KNOWN_LIMITATIONS.md`: điều kiện dùng làm GIÁ TRỊ (`c ≔ a ∧ b; ⎇ c { … }`)
+mất quan hệ của `a` và `b`.
+
+Đo (rankbench `GT_SRC`, tệp thử ở VPS `/root/r10/f*.gt`, `/root/r13/*.gt`):
+
+| Vòng | M8 trước | M8 với bản sửa | R8 |
+|---|---|---|---|
+| `μgo ≔ i<n; ⟳ go { i←i+1; go ← i<n }` | E0701 | nhận | nhận |
+| như trên, có `↓ n - i` | E0702 | nhận | nhận |
+| `μc ≔ i<n ∧ i<m; ⟳ c { i←i+1; c ← i<n ∧ i<m }` | E0701 | nhận | nhận |
+| như trên, có `↓ n - i` | E0702 | nhận | nhận |
+| đếm xuống `go ← i > 0` | E0701 | nhận | nhận |
+| cờ phủ định `⟳ ¬done { …; done ← i ≥ n }` | E0701 | nhận | nhận |
+| bước tăng có điều kiện `⎇ i<n { i←i+1 } go ← i<n` | E0701 | nhận | **bác** |
+| `⟳ ¬done { …; ⎇ i ≥ n { done ← true } }` | E0701 | E0701 | nhận |
+| cờ `∨`: `c ← i<n ∨ i<m` | E0701 | E0701 | nhận |
+
+Nguyên nhân trong `crates/gt-oblig/src/analysis.rs`:
+
+1. Chỉ biến tạm và local BẤT BIẾN mang định nghĩa (`defs`). Cờ khả biến `go` chỉ là một nguyên tử bool, nên sau `go ← i < n` quan hệ
+   `go ⇔ i < n` không được giữ; ở đầu vòng, nhánh `go` đúng không cho biết `i < n` ⇒ không chứng minh được biến thể bị chặn dưới.
+2. `a ∧ b` dùng như giá trị được hạ thành lối tắt: một đường gán `c ← b` (với `a` đã đúng), đường kia gán `c ← false`. Điểm hợp chỉ giữ định
+   nghĩa GIỐNG HỆT ở hai đường, nên định nghĩa của `c` rụng (kể cả khi `c` bất biến) ⇒ đúng mục "Điều kiện ghép" của KNOWN_LIMITATIONS.
+3. gt-term chỉ suy ứng viên biến thể từ các vế so sánh NGAY TRONG điều kiện `while`, nên `⟳ go` không có ứng viên nào ⇒ E0701.
+
+Bản sửa (một cờ nghiên cứu, mặc định TẮT: `gt_oblig::analysis::set_bool_flag_def`; rankbench và term_oracle đọc `GT_BOOL_FLAG=1`):
+
+1. Cờ bool người dùng khả biến, không bị mượn `&!`, được mang `Def::Bool` như biến tạm. Định nghĩa rụng khi một local nó nhắc bị gán lại
+   (`purge`, như mọi định nghĩa) và khi chính cờ bị gán lại.
+2. Ở phép HỢP (không ở widening), hai định nghĩa bool khác nhau `p1`, `p2` của cùng một local được thay bằng một định nghĩa chung, chọn từ
+   một danh sách ứng viên nhỏ: `p1`, `p2`, rồi `g ∧ pᵢ`, `¬g ∧ pᵢ`, `g ∨ pᵢ`, `¬g ∨ pᵢ` với `g` là định nghĩa bool giống hệt ở cả hai đường
+   (điều kiện của lối tắt), rồi `p1 ∨ p2`, `p1 ∧ p2`; cỡ tối đa 12 nút. Một ứng viên chỉ được nhận khi môi trường của TỪNG đường chứng được
+   nó tương đương với định nghĩa của đường đó (`bool_def_equiv`: giả thiết `q` ⇒ ứng viên đúng, giả thiết `¬q` ⇒ ứng viên sai).
+3. Hai hàng rào độc lập (`check_post_fixpoint`, `check_descending`) trước đây đòi định nghĩa của khối đích GIỐNG HỆT ở mọi cạnh vào; với cờ
+   bật chúng chấp nhận thêm định nghĩa bool TƯƠNG ĐƯƠNG dưới môi trường của cạnh đó (`def_holds`), cùng phép kiểm như bước 2.
+4. gt-term (`flag_candidates`): khi điều kiện `while` là một cờ bool (hay `¬cờ`) và không có ứng viên nào khác, lần theo các phép gán vào
+   cờ (qua bản sao và biến tạm của lối tắt) để lấy các phép so sánh làm ứng viên, tối đa 4. Đây chỉ là ứng viên, M7 vẫn phải chứng minh.
+
+Vì sao chỉ hợp, không widening: lần chạy đầu dựng ứng viên ở cả hai và vòng lặp điểm cố định không dừng (định nghĩa lớn dần
+`And(And(…), x)` ở khối bên trong vòng, 60 giây không xong). Sau khi (a) đặt `p1`, `p2` lên đầu danh sách (điểm hợp với trạng thái cũ giữ
+nguyên định nghĩa cũ nếu nó vẫn đúng), (b) rút gọn `False ∧ x`, `True ∨ x`, (c) giới hạn cỡ, và (d) chỉ dựng ở phép hợp, mọi tệp thử chạy
+dưới 1 giây. Ở đầu vòng, định nghĩa chỉ có thể rụng (widening giữ phần giống hệt), nên chuỗi tăng là hữu hạn (SUY LUẬN); `MAX_BLOCK_STEPS`
+vẫn là chốt chặn cuối.
+
+Lập luận an toàn (SUY LUẬN): mỗi định nghĩa mới được kiểm ở CHÍNH trạng thái nó mô tả bằng `Env::eval_prop`, hàm đã dùng để cắt nhánh chết;
+cờ bị mượn `&!` không mang định nghĩa (như `prop_of` đã bỏ qua nó). Ứng viên biến thể mới không thể làm nhận sai, vì M7 vẫn chứng minh.
+
+Đo với bản sửa:
+- `crates/gt-term/tests/r8_bool_flag.rs` (4 test): 7 vòng đúng được nhận; 5 vòng sai vẫn bị bác đúng mã: cờ không đổi (E0701), `i` bị đặt
+  lại sau khi gán cờ (E0701), cờ bị ghi qua `&!` (E0701), `≤` thay `<` nên đứng yên ở `i = n` (E0701), `↓` viết tay nhưng vòng đứng yên
+  (E0702). Khi cờ tắt, mã cũ trở lại. Điều kiện ghép dùng như giá trị: `c ≔ x >= 10 ∧ x < 20; ⎇ c { x - 10 }` nay XOÁ được check tràn;
+  đối chứng `x >= 5 ∧ …`, `… ∨ …` và cờ có biến bị gán lại vẫn giữ check.
+- Mọi test của `gt-oblig` và `gt-term` (release, cờ BẬT CỐ ĐỊNH, 40 bộ): 39 qua; đúng một ca khác ở `gt-oblig/tests/decisions.rs`
+  (`c ≔ x >= 10 ∧ x < 20; ⎇ c { x - 10 }`: `overflow:g` thành `overflow:x`), đúng là giới hạn được gỡ ở trên.
+- `term_oracle` 1500 chương trình với `GT_BOOL_FLAG=1` (169 s): 310 nhận và đều dừng, 629 bác đúng, 561 bác dù dừng; E0701 633, E0702
+  1083, E0703 112; 0 nhận sai. Giống hệt khi tắt (bộ sinh ngẫu nhiên không sinh vòng điều khiển bằng cờ).
+- Corpus `tests/pass` + `tests/fail` (1253 tệp, `tools/research/flag_corpus.sh`): 948 tệp chạy được, 948 cho mã M8 giống hệt.
+- Clippy (`gt-oblig`, `gt-term`, `gt-rank`, kể cả test và ví dụ, `-D warnings`): sạch.
+
+Còn mở: cờ chỉ đúng một chiều (`¬done ⇒ i ≤ n`, cần hàm ý chứ không phải tương đương) và cờ `∨` (cần biến thể `max`). R8 nhận cả hai.
+Chưa làm: kiểm đột biến các dòng mới; `corpus_e2e` của `gt-driver` với cờ bật.
+
+Đề xuất (cần Giang duyệt, cùng lúc với §12): bật trong main, cập nhật ca ở `decisions.rs` thành `overflow:x`, sửa mục "Điều kiện ghép" của
+`KNOWN_LIMITATIONS.md`. Đây là thay đổi trong M7 (bộ phân tích xoá check), nên nên qua kiểm đột biến trước khi bật.

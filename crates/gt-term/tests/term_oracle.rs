@@ -48,6 +48,8 @@ fn accepted_programs_never_run_out_of_fuel() {
     gt_oblig::analysis::set_field_copy_variant_fix(
         std::env::var("GT_FIELD_COPY").is_ok_and(|v| v == "1"),
     );
+    // R8 §13 (nhánh nghiên cứu): GT_BOOL_FLAG=1 cho biến cờ bool khả biến mang định nghĩa (mặc định tắt)
+    gt_oblig::analysis::set_bool_flag_def(std::env::var("GT_BOOL_FLAG").is_ok_and(|v| v == "1"));
     let n = programs();
     let mut tally: BTreeMap<&'static str, u64> = BTreeMap::new();
     let mut codes: BTreeMap<String, u64> = BTreeMap::new();

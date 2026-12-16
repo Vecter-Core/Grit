@@ -215,6 +215,7 @@ fn main() {
         assert!(t.report.diagnostics.is_empty(), "lỗi kiểu");
         let m = gt_mir::lower_program(&t);
         gt_oblig::analysis::set_field_copy_variant_fix(std::env::var_os("GT_FIELD_COPY").is_some());
+        gt_oblig::analysis::set_bool_flag_def(std::env::var_os("GT_BOOL_FLAG").is_some());
         let info = build_prog_info(&t, &m);
         if std::env::var_os("GT_DUMP").is_some() {
             let pcx = gt_mir::print::PrintCx {
