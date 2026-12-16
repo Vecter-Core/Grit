@@ -327,7 +327,7 @@ cờ bị mượn `&!` không mang định nghĩa (như `prop_of` đã bỏ qua 
 - Clippy (`gt-oblig`, `gt-term`, `gt-rank`, kể cả test và ví dụ, `-D warnings`): sạch.
 
 Còn mở: cờ chỉ đúng một chiều (`¬done ⇒ i ≤ n`, cần hàm ý chứ không phải tương đương) và cờ `∨` (cần biến thể `max`). R8 nhận cả hai.
-Chưa làm: `corpus_e2e` của `gt-driver` với cờ bật.
+`corpus_e2e` của `gt-driver` với CẢ HAI cờ §12 và §13 bật (chạy qua `gritc check --json` thật, toàn bộ pipeline, `tests/{pass,fail,warn}` + `tests/ed2`; bật bằng một móc biến môi trường tạm trong `cli.rs`, KHÔNG commit): đúng 1 mẫu đổi phán quyết, là `E0702_variant_local_copied_from_field_known_imprecision.gt` (đỏ → xanh), tức chính mẫu ghi lại chặn oan mà §12 gỡ. Không mẫu nào khác đổi, kể cả mã của các pass khác (gt-oblig, borrowck, cảnh báo S). Nếu bật cờ trên main thì mẫu đó phải chuyển sang `tests/pass` (hoặc đổi kỳ vọng) trong cùng PR.
 
 ### 13.1 Kiểm đột biến các dòng mới của §12 và §13 (ĐÃ KIỂM)
 
