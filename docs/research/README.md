@@ -58,7 +58,7 @@ Chi tiết và lý do: `R9_SURVEY_KEPT_CHECKS.md` §6.
 - Kiểm chứng: thử vi sai; mọi bất đồng được phân loại (lỗi borrowck cũ / lỗi borrowck mới / khác biệt chủ ý).
 - **Trạng thái: mẫu thử xong** — xem `R2_POLONIUS.md`: 12 942 chương trình, Polonius không bao giờ báo thêm lỗi; nhận thêm 358/6000 chương trình nhắm mục tiêu, oracle sạch cả 358.
 
-**Cập nhật 2026-12-16 (R3-a, ĐÃ KIỂM số):** mẫu thử suy `⊳` giảm check 103 → 100 trên `examples/` ở chế độ an
-toàn (mọi điểm gọi phải chứng minh được), 103 → 91 ở chế độ dời check lên điểm gọi; `tests/pass` 732 → 732
+**Cập nhật 2026-12-16 (R3-a, ĐÃ KIỂM số):** mẫu thử suy `⊳` giảm check 103 → 96 trên `examples/` ở chế độ an
+toàn (mọi điểm gọi phải chứng minh được), 103 → 87 ở chế độ dời check lên điểm gọi; `tests/pass` 732 → 732 (an toàn), 732 → 730 (dời)
 (check ở `main` hoặc hàm không ai gọi). Lợi ích còn lại nằm sau E0902 với tham số `&!` (cần duyệt) và suy
 ngược theo bất biến vòng lặp. Thứ tự tiếp: rút gọn mệnh đề → suy ngược theo vòng lặp → các mục nhỏ của R9 → R3-b.

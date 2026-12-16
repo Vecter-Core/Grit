@@ -445,43 +445,54 @@ fn candidates(
 
 /// Chèn `⊳ clause` ngay trước `{` mở thân của `ƒ fname(`. `None` nếu không tìm được đúng một chỗ.
 fn insert_pre(text: &str, fname: &str, clause: &str) -> Option<String> {
-    let pat = format!("ƒ {fname}(");
-    let mut it = text.match_indices(&pat);
-    let (at, _) = it.next()?;
-    if it.next().is_some() {
+    // `ƒ tên(` hoặc `ƒ tên<…>(`; phải duy nhất trong tệp
+    let pat = format!("ƒ {fname}");
+    let hits: Vec<usize> = text
+        .match_indices(&pat)
+        .map(|(at, _)| at + pat.len())
+        .filter(|&e| matches!(text.as_bytes().get(e), Some(b'(' | b'<')))
+        .collect();
+    let [mut i] = hits[..] else {
         return None;
-    }
+    };
     let bytes = text.as_bytes();
-    let mut i = at + pat.len();
-    let mut depth = 1i32;
-    while i < bytes.len() && depth > 0 {
-        match bytes[i] {
-            b'(' | b'[' => depth += 1,
-            b')' | b']' => depth -= 1,
-            _ => {}
+    // bỏ qua tham số kiểu `<…>` rồi danh sách tham số `(…)`
+    for (open, close) in [(b'<', b'>'), (b'(', b')')] {
+        if bytes.get(i) != Some(&open) {
+            continue;
         }
-        i += 1;
-    }
-    // bỏ qua tập hiệu ứng `! {div, …}`: dấu `{` đó không phải thân hàm
-    let mut pos = None;
-    let mut after_bang = false;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'!' => after_bang = true,
-            b'{' if after_bang => {
-                i += text[i..].find('}')?;
-                after_bang = false;
+        let mut depth = 0i32;
+        loop {
+            let c = *bytes.get(i)?;
+            if c == open || (open == b'(' && c == b'[') {
+                depth += 1;
+            } else if c == close || (open == b'(' && c == b']') {
+                depth -= 1;
             }
-            b'{' => {
-                pos = Some(i);
+            i += 1;
+            if depth == 0 {
                 break;
             }
-            c if c.is_ascii_whitespace() => {}
+        }
+    }
+    // tiếp tới thân `{` hoặc biến thể `↓` (thứ tự cú pháp: `! hiệu ứng ⊳ … ↓ … {`);
+    // bỏ qua tập hiệu ứng `! {div, …}`
+    let mut after_bang = false;
+    let pos = loop {
+        let rest = text.get(i..)?;
+        let c = rest.chars().next()?;
+        match c {
+            '!' => after_bang = true,
+            '{' if after_bang => {
+                i += rest.find('}')?;
+                after_bang = false;
+            }
+            '{' | '↓' => break i,
+            c if c.is_whitespace() => {}
             _ => after_bang = false,
         }
-        i += 1;
-    }
-    let pos = pos?;
+        i += c.len_utf8();
+    };
     Some(format!(
         "{} ⊳ {clause} {}",
         text[..pos].trim_end(),

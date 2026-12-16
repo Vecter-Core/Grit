@@ -47,14 +47,17 @@ thông điệp và thời điểm dừng của chương trình sai thay đổi. 
 
 | chế độ | Assert trước → sau | mệnh đề nhận | N0901 |
 |---|---|---|---|
-| `--strict` | 103 → **100** | 3 (đều ở json) | 0 → 0 |
-| lỏng | 103 → **91** | 5 | 0 → 6 |
+| `--strict` | 103 → **96** | 5 (đều ở json) | 0 → 0 |
+| lỏng | 103 → **87** | 7 | 0 → 6 |
 
 Mệnh đề được nhận:
 
 - strict: `string ⊳ start <= 18446744073709551614usize`, `string ⊳ start <= b.len()`,
-  `utf8_len ⊳ i < b.len()` (json).
-- lỏng: `match4 ⊳ i <= … ∧ (i <= b.len() ∧ b.len() - i >= 4usize)` (50→46),
+  `utf8_len ⊳ i < b.len()`, `arr ⊳ start <= 18446744073709551614usize ∧ budget >= 1u32` (50→48),
+  `obj ⊳ …` cùng dạng (→46), đều ở json. Với `arr`/`obj`, mệnh đề `budget >= 1` trùng đúng chú thích
+  sẵn có của tác giả ("budget … (≥ 1)"), và điểm gọi duy nhất trong `value` đã chặn `budget < 2u32`
+  trước khi gọi với `budget - 1u32`, nên chứng minh được.
+- lỏng: thêm `arr`, `obj` như trên, `match4 ⊳ i <= … ∧ (i <= b.len() ∧ b.len() - i >= 4usize)` (50→46),
   `utf8_len ⊳ … ∧ i < b.len()` (→42), `load_be ⊳ (o <= b.len() ∧ b.len() - o >= 4usize)` (sha256, 23→20),
   `hex_digit ⊳ n <= 168u32` (sha256).
 
@@ -66,11 +69,11 @@ giới hạn của công cụ, không phải của phương pháp. **CHƯA KIỂ
 | chế độ | Assert trước → sau | mệnh đề nhận |
 |---|---|---|
 | `--strict` | 732 → 732 | 0 |
-| lỏng | 732 → 732 | 0 |
+| lỏng | 732 → 730 | 2 (`make ⊳ v <= 9223372036854775807u64` ở hai bài `glir_recursive_ref_*`) |
 
 Phân loại 732 check giữ: 327 nằm trong `main` hoặc hàm không tự do, 247 trong hàm không ai gọi,
 90 mục tiêu nhiều ca, 37 nhắc biến không phải tham số, 15 có nguyên tử bool; còn 14 ứng viên, không
-cái nào được nhận. Các lần thử thất bại đáng chú ý:
+cái nào được nhận ở strict. Các lần thử thất bại đáng chú ý:
 
 - `glir_static_init_abort::big ⊳ x <= 127u8` → E0901: điểm gọi *thật sự* tràn (bài kiểm này cố ý dừng
   lúc chạy). Từ chối là đúng: công cụ không được biến một chương trình dừng lúc chạy thành lỗi biên dịch.
@@ -100,12 +103,13 @@ phù hợp** cho R3-a. Thước đo đúng là mã kiểu ứng dụng (`example
 4. **Lỗi chèn của công cụ (đã sửa).** Bản đầu chèn `⊳` trước tập hiệu ứng `! {div}` thay vì trước thân
    hàm, sinh E0101 (`exit_nested_call::middle`); và đặt tên module sai cho tệp có tên bắt đầu bằng chữ
    số (`m_142_…`). Cả hai đã sửa; sau sửa, `middle ⊳ x <= 4294967291u32` chèn được nhưng không giảm
-   check (2 → 2).
+   check (2 → 2). Bản thứ ba còn bỏ sót hàm generic `ƒ f<'a>(` và hàm có biến thể `↓` (phải chèn `⊳`
+   trước `↓`); sửa xong thì `arr`, `obj` được nhận (số ở §3.1 là sau khi sửa).
 
 ## 5. Đánh giá và đề xuất
 
-- R3-a chế độ strict an toàn nhưng lợi ích hiện nhỏ (−3% check trên examples). Chế độ lỏng lợi hơn
-  (−12%) nhưng đổi thời điểm dừng của chương trình lỗi.
+- R3-a chế độ strict an toàn, lợi ích vừa phải (−7% check trên examples, 103 → 96). Chế độ lỏng lợi hơn
+  (−16%, 103 → 87) nhưng đổi thời điểm dừng của chương trình lỗi.
 - Lợi ích lớn nhất nằm sau rào cản 1 (E0902 với `&!`) và rào cản 2 (biến vòng lặp). Đề xuất thứ tự:
   (a) rút gọn mệnh đề, (b) suy ngược theo bất biến vòng lặp, (c) xin duyệt thay đổi E0902.
 - Kết hợp với R9 §1 (sự kiện chia hằng, cờ tắt mặc định): **CHƯA KIỂM** tổng hợp hai cái. Đề xuất đo
