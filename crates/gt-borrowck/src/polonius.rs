@@ -22,6 +22,11 @@ use gt_dataflow::{BitSet, JoinSemiLattice};
 use gt_mir::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// NGHIÊN CỨU (kiểm thử đột biến): `GT_POLO_MUT=<tên>` bật đúng một đột biến; rỗng = mã thật.
+fn mutant(k: &str) -> bool {
+    std::env::var("GT_POLO_MUT").is_ok_and(|v| v == k)
+}
+
 /// Khoản vay sống NGAY TRƯỚC mỗi điểm.
 pub(crate) struct LoanLive {
     pub at: Vec<BitSet>,
@@ -46,7 +51,10 @@ fn successors(body: &Body, pts: &Points) -> Vec<Vec<usize>> {
                 block: b,
                 statement: bb.statements.len(),
             });
-            for q in t.kind.successors() {
+            for (qi, q) in t.kind.successors().into_iter().enumerate() {
+                if qi > 0 && mutant("first_succ") {
+                    break;
+                }
                 s[p].push(pts.idx(Location {
                     block: q,
                     statement: 0,
@@ -59,6 +67,9 @@ fn successors(body: &Body, pts: &Points) -> Vec<Vec<usize>> {
 
 /// Bao đóng bắc cầu của một tập cạnh.
 fn close(edges: &BTreeSet<(usize, usize)>) -> BTreeSet<(usize, usize)> {
+    if mutant("noclose") {
+        return edges.iter().copied().filter(|(a, b)| a != b).collect();
+    }
     let mut adj: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for &(a, b) in edges {
         adj.entry(a).or_default().push(b);
@@ -101,8 +112,10 @@ pub(crate) fn loan_live(g: &Gen<'_>, pts: &Points, live: &[BitSet]) -> LoanLive 
                 olive[p].insert(r.0 as usize);
             }
         }
-        for (u, _) in &g.univ {
-            olive[p].insert(*u);
+        if !mutant("nouniv") {
+            for (u, _) in &g.univ {
+                olive[p].insert(*u);
+            }
         }
     }
     // subset gốc
@@ -117,7 +130,9 @@ pub(crate) fn loan_live(g: &Gen<'_>, pts: &Points, live: &[BitSet]) -> LoanLive 
                 base[pts.idx(l)].insert((c.a, c.b));
             }
             None => {
-                every.insert((c.a, c.b));
+                if !mutant("noevery") {
+                    every.insert((c.a, c.b));
+                }
             }
         }
     }
@@ -140,7 +155,18 @@ pub(crate) fn loan_live(g: &Gen<'_>, pts: &Points, live: &[BitSet]) -> LoanLive 
             let add: Vec<(usize, usize)> = sub[p]
                 .iter()
                 .filter(|(a, b)| {
-                    olive[q].contains(*a) && olive[q].contains(*b) && !sub[q].contains(&(*a, *b))
+                    let la = olive[q].contains(*a);
+                    let lb = olive[q].contains(*b);
+                    let live = if mutant("subset_a") {
+                        la
+                    } else if mutant("subset_none") {
+                        true
+                    } else if mutant("subset_or") {
+                        la || lb
+                    } else {
+                        la && lb
+                    };
+                    live && !sub[q].contains(&(*a, *b))
                 })
                 .copied()
                 .collect();
@@ -150,7 +176,9 @@ pub(crate) fn loan_live(g: &Gen<'_>, pts: &Points, live: &[BitSet]) -> LoanLive 
             let mut e = sub[q].clone();
             e.extend(add);
             sub[q] = close(&e);
-            work.insert(q);
+            if !mutant("subset_once") {
+                work.insert(q);
+            }
         }
     }
     // vay và giết theo điểm
@@ -172,7 +200,13 @@ pub(crate) fn loan_live(g: &Gen<'_>, pts: &Points, live: &[BitSet]) -> LoanLive 
             });
             match &s.kind {
                 StatementKind::Assign(dst, rv) => {
-                    if dst.projection.is_empty() {
+                    if mutant("kill_local") {
+                        for (i, bd) in body.borrows.iter().enumerate() {
+                            if bd.place.local == dst.local {
+                                killed[p].insert(i);
+                            }
+                        }
+                    } else if dst.projection.is_empty() || mutant("kill_proj") {
                         kill_deref(&mut killed[p], dst.local);
                     }
                     if let Rvalue::Ref(bid, ..) = rv {
@@ -180,7 +214,7 @@ pub(crate) fn loan_live(g: &Gen<'_>, pts: &Points, live: &[BitSet]) -> LoanLive 
                         issued[p].push((body.borrows[i].region.0 as usize, i));
                     }
                 }
-                StatementKind::StorageDead(l) => {
+                StatementKind::StorageDead(l) if !mutant("nostoragedead") => {
                     for (i, bd) in body.borrows.iter().enumerate() {
                         if bd.place.local == *l {
                             killed[p].insert(i);
@@ -193,6 +227,7 @@ pub(crate) fn loan_live(g: &Gen<'_>, pts: &Points, live: &[BitSet]) -> LoanLive 
         if let Some(t) = &bb.terminator
             && let TerminatorKind::Call { dest, .. } = &t.kind
             && dest.projection.is_empty()
+            && !mutant("nocallkill")
         {
             let p = pts.idx(Location {
                 block: b,
@@ -214,12 +249,29 @@ pub(crate) fn loan_live(g: &Gen<'_>, pts: &Points, live: &[BitSet]) -> LoanLive 
             }
             out.insert(*o, s);
         }
-        for &(o, l) in &issued[p] {
-            out.entry(o)
-                .or_insert_with(|| BitSet::empty(nloans))
-                .insert(l);
+        if !mutant("issue_after_flow") {
+            for &(o, l) in &issued[p] {
+                out.entry(o)
+                    .or_insert_with(|| BitSet::empty(nloans))
+                    .insert(l);
+            }
+        }
+        if mutant("kill_after_issue") {
+            for ls in out.values_mut() {
+                for k in killed[p].iter() {
+                    ls.remove(k);
+                }
+            }
         }
         let mut flowed: BTreeMap<usize, BitSet> = out.clone();
+        if mutant("issue_after_flow") {
+            for &(o, l) in &issued[p] {
+                flowed
+                    .entry(o)
+                    .or_insert_with(|| BitSet::empty(nloans))
+                    .insert(l);
+            }
+        }
         for &(a, b) in &sub[p] {
             if brk == "flow" {
                 break;
@@ -234,7 +286,12 @@ pub(crate) fn loan_live(g: &Gen<'_>, pts: &Points, live: &[BitSet]) -> LoanLive 
         for &q in &succ[p] {
             let mut changed = false;
             for (o, ls) in &flowed {
-                if !olive[q].contains(*o) || ls.is_empty() {
+                let live = if mutant("flow_live_p") {
+                    olive[p].contains(*o)
+                } else {
+                    mutant("flow_nolive") || olive[q].contains(*o)
+                };
+                if !live || ls.is_empty() {
                     continue;
                 }
                 let e = cin[q].entry(*o).or_insert_with(|| BitSet::empty(nloans));
@@ -242,7 +299,7 @@ pub(crate) fn loan_live(g: &Gen<'_>, pts: &Points, live: &[BitSet]) -> LoanLive 
                     changed = true;
                 }
             }
-            if changed {
+            if changed && !mutant("loan_once") {
                 work.insert(q);
             }
         }

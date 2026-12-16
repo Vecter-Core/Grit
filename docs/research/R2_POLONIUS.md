@@ -71,3 +71,51 @@ không bắt được `edge`; đã thêm).
    kèm oracle chạy 52 giây). Trước đó nên chạy đột biến trên `polonius.rs`.
 4. **Điều kiện cứng mutability bên trong** (KNOWN_LIMITATIONS) vẫn áp dụng y nguyên: Polonius đọc cùng ràng buộc nên không gỡ hay làm
    nặng thêm điều kiện đó.
+
+## 5. Kiểm thử đột biến `polonius.rs` (2026-12-16)
+
+Biến môi trường `GT_POLO_MUT=<tên>` (chỉ trong feature `research-polonius`) bật đúng một đột biến; rỗng = mã thật. Mỗi đột biến chạy cả
+5 test của `polonius_diff` với `GT_POLO_PROGRAMS=6000` (corpus 942 + `progen` 6000 + `polgen` 6000). Bản gốc: 5/5 qua, 56 giây.
+Script: `/root/polo-mut.sh` trên VPS (log `/root/polo-mut.log`).
+
+"Nới" = đột biến làm Polonius ít khoản vay sống hơn (nguy hiểm: có thể nhận chương trình sai). "Chặt" = nhiều khoản vay sống hơn
+(chỉ mất độ chính xác).
+
+| Đột biến | Loại | Kết quả | Bị bắt bởi |
+|---|---|---|---|
+| `first_succ`: terminator chỉ đi nhánh đầu | nới | BẮT | progen 71 vi phạm, polgen 122 |
+| `noclose`: bỏ bao đóng bắc cầu subset | nới | BẮT | progen 905, polgen 1347 |
+| `kill_local`: gán `x` giết MỌI khoản vay của `x` | nới | BẮT | progen 3, polgen 15 |
+| `kill_proj`: gán `x.f` cũng giết khoản vay qua `*x` | nới | BẮT | progen 2, polgen 15 |
+| `issue_after_flow`: khoản vay mới không đi qua subset tại điểm vay | nới | BẮT | cả ba bộ |
+| `flow_live_p`: xét sống của origin tại P thay vì Q | trộn | BẮT | cả ba bộ (thêm 189 lỗi + 1688 vi phạm) |
+| `flow_nolive`: bỏ điều kiện origin sống | chặt | BẮT | corpus 897 lỗi thêm, problem case #3 |
+| `loan_once`: điểm cố định khoản vay chỉ một lượt | nới | BẮT | progen 72, polgen 110 |
+| `nouniv`: region phổ quát không sống mọi nơi | nới | **SỐNG** → nay BẮT | corpus `fail/E0404_param_holds_inner_ref` (sau khi vá test) |
+| `noevery`: bỏ ràng buộc không vị trí | nới | **SỐNG** → nay BẮT | như trên |
+| `subset_once`: subset không quay lại qua cạnh lùi | nới | SỐNG | — (40 000 polgen: 0 vi phạm) |
+| `kill_after_issue`: giết sau khi vay tại cùng điểm | nới | SỐNG (tương đương) | — (40 000 polgen: 0 vi phạm) |
+| `subset_a` / `subset_or` / `subset_none`: nới điều kiện sống của cạnh subset | chặt | SỐNG | — |
+| `nostoragedead`: không giết khi `StorageDead` | chặt | SỐNG (tương đương) | — (40 000 polgen: 0 khác biệt) |
+| `nocallkill`: không giết khi gán đích của lời gọi | chặt | SỐNG | — (40 000 polgen: 0 khác biệt) |
+
+**Lỗ hổng tìm ra và đã vá.** Test corpus mang tên "keeps_every_bad_sample" nhưng KHÔNG kiểm điều đó: nó chỉ cấm Polonius báo thêm lỗi.
+Hai đột biến nới `nouniv` và `noevery` làm `fail/E0404_param_holds_inner_ref` (ghi `&x` của biến cục bộ vào tham số `&!&i32`) mất lỗi
+E0404, tức Polonius nhận một chương trình con trỏ treo, mà cả ba test vẫn qua. Đã thêm kiểm: mọi mẫu `tests/fail` có dòng
+`// expect: fail EXXXX` mà NLL báo đúng mã đó thì Polonius cũng phải báo mã đó (716/716 mẫu fail có dòng này). Hai đột biến nay bị bắt.
+Ghi chú: chỉ MỘT mẫu corpus canh hai luật này và cả hai bộ sinh không sinh được dạng "ghi tham chiếu cục bộ ra tham số" — đã thêm test
+riêng `polonius_rejects_local_escaping_through_param` với ba biến thể (thẳng, trong nhánh, trong vòng lặp).
+
+**Đột biến sống, đánh giá.**
+- `kill_after_issue`: khoản vay `L` trên `*x` phát ra ở chính câu gán `x ← &!*x` bị giết ngay. Sau phép gán, đường dẫn `*x` chỉ tới
+  đối tượng mới, nên không còn truy cập nào xung đột với `L` qua tên; khoản vay gốc vẫn được giữ qua subset. Polonius của rustc cũng
+  xử lý như vậy (khoản vay bị giết tại điểm phát không lan sang điểm sau). Kết luận: tương đương.
+- `nostoragedead`: sau `StorageDead(x)` không còn truy cập `x` hợp lệ, và khoản vay còn sống tại đó đã bị báo lỗi ngay tại điểm ấy, nên
+  giữ khoản vay lâu hơn không đổi kết quả. Kết luận: tương đương.
+- `subset_once`, `nocallkill`, `subset_a/or/none`: không bộ kiểm nào phân biệt được, kể cả 40 000 chương trình `polgen`. `subset_once`
+  về lý thuyết là nới (subset tạo cuối thân vòng không quay về đầu vòng), nhưng luồng giá trị thật đi qua chính điểm sinh ràng buộc nên
+  oracle động khó thấy vi phạm. Đây là giới hạn của kiểm vi sai bằng oracle: nó chỉ bắt lỗi biểu hiện thành vi phạm khi chạy. Ghi lại
+  làm việc tiếp theo: một chứng minh nhỏ (hoặc test dựng tay) cho luật cạnh lùi.
+
+**Điểm đột biến:** 10/17 bị bắt sau khi vá (từ 8/17), 2 tương đương có lập luận, 5 sống không phân biệt được (4 trong số đó chỉ ảnh hưởng
+độ chính xác). Mọi đột biến nới không tương đương đều bị bắt, trừ `subset_once`.

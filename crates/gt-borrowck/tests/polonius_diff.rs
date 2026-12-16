@@ -86,6 +86,8 @@ fn files(kind: &str) -> Vec<PathBuf> {
 fn corpus_polonius_never_adds_errors_and_keeps_every_bad_sample() {
     let (mut same, mut fewer, mut skipped) = (0usize, Vec::new(), 0usize);
     let mut more = Vec::new();
+    // Mẫu `fail` phải giữ đúng mã lỗi mong đợi (đột biến `nouniv`/`noevery` từng lọt vì thiếu kiểm này).
+    let mut lost = Vec::new();
     for kind in ["fail", "pass"] {
         for f in files(kind) {
             let name = f.file_stem().expect("tên").to_string_lossy().to_string();
@@ -96,6 +98,20 @@ fn corpus_polonius_never_adds_errors_and_keeps_every_bad_sample() {
                 skipped += 1;
                 continue;
             };
+            let want = src
+                .lines()
+                .next()
+                .and_then(|l| l.strip_prefix("// expect: fail "))
+                .map(|c| c.trim().to_string());
+            if kind == "fail"
+                && let Some(c) = want
+                && n.contains(&c)
+                && !p.contains(&c)
+            {
+                lost.push(format!(
+                    "{kind}/{name}: mong đợi {c}, NLL {n:?} → Polonius {p:?}"
+                ));
+            }
             if n == p {
                 same += 1;
             } else if subset(&p, &n) {
@@ -117,6 +133,11 @@ fn corpus_polonius_never_adds_errors_and_keeps_every_bad_sample() {
         more.is_empty(),
         "Polonius báo THÊM lỗi:\n{}",
         more.join("\n")
+    );
+    assert!(
+        lost.is_empty(),
+        "Polonius mất mã lỗi mong đợi của mẫu fail:\n{}",
+        lost.join("\n")
     );
 }
 
@@ -393,4 +414,26 @@ fn targeted_programs_polonius_differs_and_stays_sound() {
         eprintln!("{x}");
     }
     assert!(more.is_empty() && gained_viol.is_empty() && acc_viol_both.is_empty());
+}
+
+/// Dạng "ghi tham chiếu cục bộ ra tham số" mà cả hai bộ sinh không tạo ra; kiểm thử đột biến cho thấy chỉ một mẫu corpus canh
+/// luật region phổ quát (`nouniv`) và ràng buộc không vị trí (`noevery`). Ba biến thể: thẳng, trong nhánh, trong vòng lặp.
+#[test]
+fn polonius_rejects_local_escaping_through_param() {
+    for src in [
+        "ƒ f(out: &!&i32) ! ∅ { x ≔ 1; *out ← &x; }\n",
+        "ƒ f(out: &!&i32, c: bool) ! ∅ { x ≔ 1; ⎇ c { *out ← &x; }; }\n",
+        "ƒ f(out: &!&i32) ! ∅ { x ≔ 1; ⟳ j in 0..2 { *out ← &x; } }\n",
+    ] {
+        let (n, p, _) = both(src).expect("M4/M5 sạch");
+        eprintln!("NLL {n:?} | Polonius {p:?}");
+        assert!(
+            n.contains(&"E0404".to_string()),
+            "NLL phải báo E0404: {n:?}\n{src}"
+        );
+        assert!(
+            p.contains(&"E0404".to_string()),
+            "Polonius phải báo E0404: {p:?}\n{src}"
+        );
+    }
 }
