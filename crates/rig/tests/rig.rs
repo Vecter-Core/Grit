@@ -714,3 +714,57 @@ fn ancestor_and_descendant_with_same_package_name_are_rejected() {
     assert!(err(&o).contains("cùng tên `foo`"), "{}", err(&o));
     assert!(!d.join("root").join("rig.lock").exists());
 }
+
+fn diamond(shared: &str, declared: &str, reverse: bool) -> PathBuf {
+    let root = tmp("diamond");
+    let mut deps = [(shared, shared), ("b", "b")];
+    if reverse {
+        deps.reverse();
+    }
+    write(&root, "rig.toml", &manifest("app", &deps));
+    write(&root, "src/app.gt", "ƒ main() → u32 ! ∅ { 0u32 }\n");
+    for (name, dependencies) in [
+        (shared, manifest(shared, &[])),
+        ("b", manifest("b", &[(declared, &format!("../{shared}"))])),
+    ] {
+        let dir = root.join(name);
+        write(&dir, "rig.toml", &dependencies);
+        write(
+            &dir,
+            &format!("src/{name}.gt"),
+            "◈ ƒ value() → u32 ! ∅ { 1u32 }\n",
+        );
+    }
+    root
+}
+
+#[test]
+fn cached_dependency_rejects_wrong_name() {
+    for reverse in [false, true] {
+        let o = rig(&diamond("a", "c", reverse), &["check"]);
+        assert_eq!(code(&o), 11, "{}", err(&o));
+        assert!(
+            err(&o).contains("tên gói là `a` nhưng được khai là phụ thuộc `c`"),
+            "{}",
+            err(&o)
+        );
+    }
+}
+
+#[test]
+fn first_dependency_visit_rejects_wrong_name() {
+    // BTreeMap duyệt b trước z dù gốc khai z trước.
+    let o = rig(&diamond("z", "c", false), &["check"]);
+    assert_eq!(code(&o), 11, "{}", err(&o));
+    assert!(
+        err(&o).contains("tên gói là `z` nhưng được khai là phụ thuộc `c`"),
+        "{}",
+        err(&o)
+    );
+}
+
+#[test]
+fn diamond_loads_shared_package_once() {
+    let project = rig::project::load(&diamond("a", "a", false)).expect("hình thoi hợp lệ");
+    assert_eq!(project.pkgs.iter().filter(|p| p.name == "a").count(), 1);
+}
