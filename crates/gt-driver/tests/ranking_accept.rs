@@ -262,3 +262,42 @@ fn cli_flag_verbose_and_release_rules() {
     let (code, _, _) = gritc(&["--term=lexi"], NE_COUNT_UP);
     assert_eq!(code, 3);
 }
+
+// hàm không vòng lặp đứng TRƯỚC hàm có vòng (bộ lọc thân không được dừng sớm)
+const LOOPFREE_THEN_LOOP: &str = "ƒ g(a0: u8) → u8 ! ∅ { a0 }\nƒ h(a0: u8) → u8 ! ∅ { a0 }\nƒ f(a0: u8) → u8 ! ∅ { μi ≔ a0; ⟳ i != 14u8 { i ← i + 1u8; } i }\nƒ main() → u8 ! ∅ { f(3u8) }\n";
+// E0702 (`↓` sai) và E0701 (có hạng) trong CÙNG báo cáo M8: chỉ E0701 được gỡ
+const E0702_NEXT_TO_RANKABLE: &str = "ƒ w(a0: u8) → u8 ! ∅ { μi ≔ a0; ⟳ i < 10u8 ↓ i { i ← i + 1u8; } i }\nƒ f(a0: u8) → u8 ! ∅ { μi ≔ a0; ⟳ i != 14u8 { i ← i + 1u8; } i }\nƒ main() → u8 ! ∅ { f(w(3u8)) }\n";
+// E0702 cạnh E0701 KHÔNG có hạng: giữ cả hai
+const E0702_NEXT_TO_SPIN: &str = "ƒ w(a0: u8) → u8 ! ∅ { μi ≔ a0; ⟳ i < 10u8 ↓ i { i ← i + 1u8; } i }\nƒ f(a0: u8) → u8 ! ∅ { μi ≔ a0; ⟳ i != 14u8 { i ← i + 0u8; } i }\nƒ main() → u8 ! ∅ { f(w(3u8)) }\n";
+// vòng trong thân `■` (không phải hàm): E0701 không bao giờ gỡ, kể cả khi vòng đếm lên tới cận
+const STATIC_BODY_LOOP: &str =
+    "■ BAD: u8 ≔ { μi ≔ 0u8; ⟳ i != 5u8 { i ← i + 1u8; } i };\nƒ main() → u8 ! ∅ { BAD }\n";
+
+#[test]
+fn ranking_filter_covers_every_body_and_only_removes_e0701() {
+    assert!(has(&codes(LOOPFREE_THEN_LOOP, false), "E0701"));
+    assert!(
+        !has(&codes(LOOPFREE_THEN_LOOP, true), "E"),
+        "hàm có vòng đứng sau hàm không vòng vẫn phải được xét: {:?}",
+        codes(LOOPFREE_THEN_LOOP, true)
+    );
+    let base = codes(E0702_NEXT_TO_RANKABLE, false);
+    let rk = codes(E0702_NEXT_TO_RANKABLE, true);
+    assert!(has(&base, "E0701") && has(&base, "E0702"), "{base:?}");
+    assert!(!has(&rk, "E0701"), "E0701 có hạng phải được gỡ: {rk:?}");
+    assert_eq!(
+        count(&base, "E0702"),
+        count(&rk, "E0702"),
+        "E0702 bị đổi: {rk:?}"
+    );
+    let base = codes(E0702_NEXT_TO_SPIN, false);
+    let rk = codes(E0702_NEXT_TO_SPIN, true);
+    assert_eq!(base, rk, "không có hạng ⇒ báo cáo không đổi");
+}
+
+#[test]
+fn ranking_never_removes_e0701_of_non_function_bodies() {
+    let base = codes(STATIC_BODY_LOOP, false);
+    assert!(has(&base, "E0701"), "{base:?}");
+    assert_eq!(base, codes(STATIC_BODY_LOOP, true));
+}
