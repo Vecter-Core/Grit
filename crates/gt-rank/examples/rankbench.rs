@@ -214,7 +214,18 @@ fn main() {
         let t = common::run(&[("main.gt", src.as_str())]);
         assert!(t.report.diagnostics.is_empty(), "lỗi kiểu");
         let m = gt_mir::lower_program(&t);
+        gt_oblig::analysis::set_field_copy_variant_fix(std::env::var_os("GT_FIELD_COPY").is_some());
         let info = build_prog_info(&t, &m);
+        if std::env::var_os("GT_DUMP").is_some() {
+            let pcx = gt_mir::print::PrintCx {
+                defs: &t.resolve.defs,
+                db: &t.db,
+                keys: &m.keys,
+            };
+            for b in &m.bodies {
+                println!("{}", gt_mir::print::print_body(&pcx, b));
+            }
+        }
         println!("R8 = {}", r8(&m, &info).is_some());
         // so với M8 trên cùng chương trình (mã lỗi, rỗng = nhận)
         let o = gt_term::check_termination(&t, &m, &info, &mut ZoneProver::new(24));

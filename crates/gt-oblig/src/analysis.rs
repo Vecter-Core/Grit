@@ -241,6 +241,16 @@ pub fn set_drop_variant_obligations_for_test(on: bool) {
     DROP_VARIANT_FOR_TEST.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// R8 §12 (nhánh nghiên cứu): bật bản sửa "local bất biến là biến của biến thể không mang định nghĩa". MẶC ĐỊNH TẮT, để hành vi của
+/// main không đổi cho tới khi Giang duyệt (bật sẽ đổi mẫu `tests/fail/E0702_variant_local_copied_from_field_known_imprecision.gt`
+/// sang nhận). Xem `docs/research/R8_RANKING.md` §12.
+static FIELD_COPY_VARIANT_FIX: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_field_copy_variant_fix(on: bool) {
+    FIELD_COPY_VARIANT_FIX.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
 fn ity(t: &GTy) -> Option<Ty> {
     match t {
         GTy::Int(it) => Some(Ty::new(it.bits(), it.signed())),
@@ -807,6 +817,18 @@ impl<'a> Ctx<'a> {
         self.itys[l].is_some() && !self.aliased[l]
     }
 
+    /// R8 §12 (nghiên cứu, 2026-12-16): local là biến của một biến thể `↓`/biến thể suy ra. Biến bóng chụp CHÍNH local này ở đầu vòng, nên
+    /// local bất biến không được mang định nghĩa thay nó bằng biểu thức khác (vd biến trường `p.0`, không có chỗ trong zone): nếu không,
+    /// điều kiện vòng được viết theo biểu thức đó và quan hệ với biến bóng bị mất (E0702 oan, KNOWN_LIMITATIONS 2026-12-03). Bỏ định
+    /// nghĩa chỉ làm mất sự kiện (local vẫn được gán giá trị trong môi trường), không thêm sự kiện nào.
+    fn is_variant_var(&self, l: usize) -> bool {
+        if !FIELD_COPY_VARIANT_FIX.load(std::sync::atomic::Ordering::SeqCst) {
+            return false;
+        }
+        let v = l as VarId;
+        self.specs.values().flatten().any(|sp| sp.vars.contains(&v))
+    }
+
     fn bool_atom(&self, l: usize) -> VarId {
         BOOL_BASE + l as VarId
     }
@@ -1326,7 +1348,9 @@ impl<'a> Ctx<'a> {
             let decl = &self.body.locals[dst];
             // biến tạm, giá trị trả về, và biến người dùng BẤT BIẾN (`x ≔ …`: gán đúng một lần; bị xoá khi một biến nó nhắc tới bị gán lại)
             (matches!(decl.kind, LocalKind::Temp | LocalKind::Return)
-                || (matches!(decl.kind, LocalKind::User { .. }) && !decl.mutable))
+                || (matches!(decl.kind, LocalKind::User { .. })
+                    && !decl.mutable
+                    && !self.is_variant_var(dst)))
                 && !d.locals(self).contains(&dst)
         });
         // cập nhật môi trường

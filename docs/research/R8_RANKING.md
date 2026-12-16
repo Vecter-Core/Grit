@@ -212,3 +212,54 @@ Nhận xét (SUY LUẬN): giới hạn 24 biến của M8 đến từ kích thư
 truy vấn kernel chỉ chứa các biến mà mệnh đề nhắc tới, nên chi phí tăng theo số vòng chứ không theo lập phương số biến (60 vòng:
 4,5 s, tăng khoảng bậc 2,7 từ 20 lên 60 vòng). Đây là lý do thêm để cân nhắc đưa R8 vào trình biên dịch như đường dự phòng khi M8 bác
 (quyết định của chủ dự án; đặc tả ở `SPEC_R1_R8.md`).
+
+## 12. Nguyên nhân gốc của E0702 oan khi biến thể dùng local chép từ trường (2026-12-16, ĐÃ KIỂM)
+
+Câu hỏi: `KNOWN_LIMITATIONS.md` (mục "M8: biến thể `↓` dùng local sao chép từ TRƯỜNG", 2026-12-03) ghi "nguyên nhân gốc: CHƯA điều tra".
+Vì sao `dp ≔ p.0; ⟳ k < dp ↓ dp - k { k ← k + 1; }` bị E0702 mà `μdp ≔ p.0` hay `dp` là tham số thì qua?
+
+Đo (rankbench `GT_SRC`, có thêm `GT_DUMP=1` để in MIR): 7 biến thể của cùng hàm.
+
+| Khởi tạo `dp` | Vòng | M8 trước | M8 với bản sửa |
+|---|---|---|---|
+| `dp ≔ p.0;` | `↓ dp - k` | E0702 | nhận |
+| `dp ≔ p.0 + 0usize;` | `↓ dp - k` | E0702 | nhận |
+| `q ≔ p.0; dp ≔ q;` | `↓ dp - k` | E0702 | nhận |
+| `dp: usize ≔ p.0;` | `↓ dp - k` | E0702 | nhận |
+| `μdp ≔ p.0;` (khả biến) | `↓ dp - k` | **nhận** | nhận |
+| `dp ≔ p.0;`, trả `k + dp` | `↓ dp - k` | E0702 | nhận |
+| `dp ≔ p.0;` | không `↓` (biến thể suy ra) | E0701 | nhận |
+
+MIR của `dp ≔ p.0` và `μdp ≔ p.0` giống hệt nhau, chỉ khác cờ `mut` của local. Từ đó lần ra nguyên nhân trong
+`crates/gt-oblig/src/analysis.rs`:
+
+1. `assign_local` cho local người dùng BẤT BIẾN mang một định nghĩa (`Def::Int`); với `dp ≔ p.0` định nghĩa là `dp = biến trường p.0`.
+2. `term_of` thay `dp` bằng định nghĩa đó ở mọi chỗ dùng, nên điều kiện vòng thành `k < p.0`, không phải `k < dp`.
+3. Biến trường (`fvars`) chỉ có khoảng, KHÔNG có chỗ trong zone (chỉ tham số, biến người dùng, nguyên tử độ dài, một số biến tạm và biến
+   bóng được vào zone). Vì vậy quan hệ `dp = p.0` không biểu diễn được.
+4. Biến bóng của biến thể chụp CHÍNH `dp` (zone biết `bóng_dp = dp`). Vế "bị chặn dưới" `0 ≤ bóng_dp − bóng_k` cần `k ≤ dp`, nhưng điều
+   kiện vòng chỉ cho `k < p.0`, và `p.0` không nối được với `dp` ⇒ không chứng minh được ⇒ E0702 (hay E0701 khi biến thể là suy ra).
+
+Local khả biến không mang định nghĩa (chỉ biến tạm và local bất biến mới có), nên điều kiện vòng giữ nguyên `k < dp`: đó là lý do
+`μdp` qua. Tham số không có định nghĩa; `dp ≔ s[0]` cho một khoảng chứ không phải định nghĩa: cả hai đều qua.
+
+Bản sửa (mặc định TẮT, `gt_oblig::analysis::set_field_copy_variant_fix`): local bất biến là biến của một biến thể (viết tay hay suy ra)
+thì không mang định nghĩa. Lập luận an toàn (SUY LUẬN, có đo dưới đây): bỏ định nghĩa chỉ làm mất sự kiện; môi trường vẫn được gán
+`dp ≔ p.0` như trước (khoảng, và quan hệ nếu vế phải nằm trong zone), không thêm sự kiện nào.
+
+Đo với bản sửa:
+- `crates/gt-term/tests/r8_field_copy.rs` (3 test): 10 tổ hợp (5 cách khởi tạo × có/không `↓`) và qua `&A` đều được nhận; vòng đứng
+  yên (E0701/E0702), biến thể không bị chặn dưới (điều kiện dùng `p.1`, E0702) và biến thể tăng (E0702) vẫn bị bác đúng mã; khi cờ tắt
+  mẫu cũ vẫn E0702/E0701 như main.
+- Mọi test của `gt-oblig` và `gt-term` qua khi bản sửa BẬT CỐ ĐỊNH (lần chạy trước khi thêm cờ), kể cả `corpus.rs`, golden, oracle
+  xoá check của M7.
+- `term_oracle` (1500 chương trình × 8 lần chạy, bản release, 175–178 s): bật và tắt cho KẾT QUẢ GIỐNG HỆT: 310 nhận và đều dừng, 629 bác
+  đúng, 561 bác dù dừng; mã E0701 633, E0702 1083, E0703 112; 0 nhận sai. (Bộ sinh ngẫu nhiên không sinh local chép từ trường, nên đây
+  là bằng chứng không làm hỏng gì, không phải bằng chứng cho phần được gỡ.)
+- Corpus `tests/pass` + `tests/fail` (1253 tệp, so mã M8 qua rankbench, `tools/research/field_copy_corpus.sh`): 948 tệp chạy được (537 pass, 411 fail;
+  305 mẫu fail dừng ở lỗi kiểu trước M8 ở cả hai bên). 947 cho mã giống hệt; đúng MỘT khác: `tests/fail/E0702_variant_local_copied_from_field_known_imprecision.gt`
+  từ E0702 thành nhận, đúng là chặn oan đã ghi.
+
+Đề xuất (cần Giang duyệt vì đổi hành vi M8 và một mẫu corpus): bật bản sửa trong main, chuyển mẫu trên sang `tests/pass`, cập nhật dòng
+E0702 ở `docs/spec/error_codes.md` và mục của `KNOWN_LIMITATIONS.md`. Chưa làm: chạy đột biến cho dòng mới (`is_variant_var` và điều kiện
+lọc định nghĩa), và `corpus_e2e` của `gt-driver` với cờ bật.
