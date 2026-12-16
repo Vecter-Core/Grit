@@ -4,6 +4,7 @@ GRIT_PREFLIGHT_DIR chỉ để kiểm thử (trỏ preflight tới kho tạm); P
 import os
 import shutil
 import subprocess
+import sys
 import shutil
 BASH = shutil.which("bash") or "bash"  # Windows: CreateProcess ưu tiên System32\bash.exe (WSL); which() theo PATH (Git Bash đứng đầu)
 import tempfile
@@ -56,11 +57,11 @@ class RefuseOnPreflightFail(unittest.TestCase):
     def test_mut_py_run_refuses_but_list_does_not(self):
         d = self.mkrepo(True)
         out = os.path.join(d, "o.jsonl")
-        r = self.run_cmd(["python", "tools/mut.py", "run", "--out", out, "crates/gt-term/src/lib.rs"], d)
+        r = self.run_cmd([sys.executable, "tools/mut.py", "run", "--out", out, "crates/gt-term/src/lib.rs"], d)
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("PREFLIGHT", r.stdout + r.stderr)
         self.assertFalse(os.path.exists(out))
-        r = self.run_cmd(["python", "tools/mut.py", "list", "crates/gt-term/src/lib.rs"], d)
+        r = self.run_cmd([sys.executable, "tools/mut.py", "list", "crates/gt-term/src/lib.rs"], d)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_full_gate_refuses(self):

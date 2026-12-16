@@ -5,8 +5,11 @@ use gt_driver::runner::run_main;
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
 use std::io::Write;
+#[cfg(unix)]
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::process::{Command, Stdio};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]

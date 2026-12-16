@@ -387,3 +387,266 @@ fn level0_normalization_handles_quoted_parameter_names_fb_v4_44() {
     let zx = normalized_functions(&f("%\"z\"", "%\"x y\""));
     assert_ne!(xz["f"], zx["f"], "tham số tên trích dẫn đổi chỗ phải khác");
 }
+
+// ---- V4-49 (FB-V4-49): `switch`/`constbr` phải để CFG + `phi` HỢP LỆ (verifier của LLVM), hoặc từ chối biến đổi ----
+
+/// Phân tích + `verify()` IR chữ bằng LLVM thật; `Err` = thông báo của LLVM.
+fn llvm_verify(text: &str) -> Result<(), String> {
+    use gt_llvm::inkwell::{context::Context, memory_buffer::MemoryBuffer};
+    let ctx = Context::create();
+    let m = ctx
+        .create_module_from_ir(MemoryBuffer::create_from_memory_range_copy(
+            text.as_bytes(),
+            "t",
+        ))
+        .map_err(|e| format!("không phân tích được: {e}"))?;
+    m.verify().map_err(|e| e.to_string())
+}
+
+/// Đầu ra chuẩn hoá (dòng đầu `define i32 ()` chỉ giữ kiểu trả về; nhãn dạng `%vN:`) → IR LLVM đầy đủ (hàm `i32 @f()`, nhãn `vN:`, đóng `}`).
+/// Ca thử không có tham số: giá trị đầu vào lấy từ hai global `@gc` (`i64`) và `@gb` (`i1`).
+fn as_llvm(norm: &str) -> String {
+    let body: Vec<String> = norm
+        .lines()
+        .skip(1)
+        .map(|l| match l.strip_prefix('%') {
+            Some(r) if r.ends_with(':') => r.to_string(),
+            _ => l.to_string(),
+        })
+        .collect();
+    format!("{GLOBALS}define i32 @f() {{\n{}\n}}\n", body.join("\n"))
+}
+
+const GLOBALS: &str = "@gc = global i64 0\n@gb = global i1 false\n";
+
+/// Mỗi mức cộng dồn của bộ chuẩn hoá phải là IR hợp lệ (đầu vào cũng phải hợp lệ — bảo chứng cho chính ca thử).
+fn assert_every_level_verifies(ir: &str) {
+    use support::normalized_functions;
+    llvm_verify(&format!("{GLOBALS}{ir}"))
+        .unwrap_or_else(|e| panic!("đầu vào của ca thử không hợp lệ: {e}\n{ir}"));
+    let t0 = normalized_functions(ir)["f"].clone();
+    for (k, level) in support::irnorm::normalize_all(&t0).iter().enumerate() {
+        let rule = if k == 0 { "bậc 0" } else { RULES[k - 1].0 };
+        if let Err(e) = llvm_verify(&as_llvm(level)) {
+            panic!("sau luật `{rule}` IR hỏng: {e}\n{level}");
+        }
+        // luật PHẢI bắn (từ chối cũng cho IR hợp lệ nhưng không phải điều ta đo): không còn `switch` / nhánh hằng
+        if rule == "switch" {
+            assert!(
+                !level.contains("switch "),
+                "luật `switch` không bắn:\n{level}"
+            );
+        }
+        if rule == "constbr" {
+            assert!(
+                !level.contains("br i1 true") && !level.contains("br i1 false"),
+                "luật `constbr` không bắn:\n{level}"
+            );
+        }
+    }
+}
+
+#[test]
+fn empty_switch_keeps_a_terminator_and_the_default_target() {
+    assert_every_level_verifies(
+        "define i32 @f() {
+entry:
+  %c = load i64, ptr @gc
+  switch i64 %c, label %d [
+  ]
+d:
+  ret i32 7
+}
+",
+    );
+}
+
+#[test]
+fn switch_expansion_rewires_phi_predecessors_for_later_cases_the_default_and_duplicate_cases() {
+    // `j` nhận cạnh từ ca 1 (khối tiền nhiệm thật sau khi mở là khối `next`, không còn `entry`), từ `a`, và từ mặc định
+    assert_every_level_verifies(
+        "define i32 @f() {
+entry:
+  %c = load i64, ptr @gc
+  switch i64 %c, label %d [
+    i64 0, label %a
+    i64 1, label %j
+  ]
+a:
+  br label %j
+d:
+  br label %j
+j:
+  %p = phi i32 [ 1, %entry ], [ 2, %a ], [ 3, %d ]
+  ret i32 %p
+}
+",
+    );
+    // hai ca cùng đích + mặc định cùng đích: ba cạnh từ MỘT khối ⇒ ba ô `phi` (mỗi cạnh một ô)
+    assert_every_level_verifies(
+        "define i32 @f() {
+entry:
+  %c = load i64, ptr @gc
+  switch i64 %c, label %j [
+    i64 0, label %j
+    i64 1, label %j
+  ]
+j:
+  %p = phi i32 [ 5, %entry ], [ 5, %entry ], [ 5, %entry ]
+  ret i32 %p
+}
+",
+    );
+}
+
+#[test]
+fn constant_branch_folding_drops_the_dead_phi_entries() {
+    // cạnh `b → j` biến mất cùng khối `b` (không tới được) ⇒ `phi` của `j` mất ô tương ứng
+    assert_every_level_verifies(
+        "define i32 @f() {
+entry:
+  br i1 true, label %a, label %b
+a:
+  br label %j
+b:
+  br label %j
+j:
+  %p = phi i32 [ 1, %a ], [ 2, %b ]
+  ret i32 %p
+}
+",
+    );
+    // hai nhánh CÙNG đích: hai cạnh thành một ⇒ `phi` mất một ô; đích còn tới được từ nơi khác nên không bị xoá
+    assert_every_level_verifies(
+        "define i32 @f() {
+entry:
+  %c = load i1, ptr @gb
+  br i1 %c, label %t, label %j
+t:
+  br i1 false, label %x, label %j
+x:
+  ret i32 0
+j:
+  %p = phi i32 [ 1, %entry ], [ 2, %t ]
+  ret i32 %p
+}
+",
+    );
+    assert_every_level_verifies(
+        "define i32 @f() {
+entry:
+  br i1 true, label %j, label %j
+j:
+  %p = phi i32 [ 1, %entry ], [ 1, %entry ]
+  ret i32 %p
+}
+",
+    );
+}
+
+#[test]
+fn switch_expansion_handles_nested_bracket_phi_values_and_targets_after_a_repeated_one() {
+    // giá trị `phi` là hằng mảng (dấu `[` `]` lồng nhau trong ô `[ v, %p ]`)
+    assert_every_level_verifies(
+        "define i32 @f() {
+entry:
+  %c = load i64, ptr @gc
+  switch i64 %c, label %d [
+    i64 0, label %j
+  ]
+d:
+  br label %j
+j:
+  %p = phi [2 x i32] [ [i32 1, i32 2], %entry ], [ zeroinitializer, %d ]
+  ret i32 0
+}
+",
+    );
+    // `j` lặp (ca 0, ca 1) rồi tới `a` và mặc định `d`: MỌI đích sau đích lặp vẫn phải được viết lại
+    assert_every_level_verifies(
+        "define i32 @f() {
+entry:
+  %c = load i64, ptr @gc
+  switch i64 %c, label %d [
+    i64 0, label %j
+    i64 1, label %j
+    i64 2, label %a
+  ]
+a:
+  %pa = phi i32 [ 1, %entry ]
+  ret i32 %pa
+d:
+  %pd = phi i32 [ 2, %entry ]
+  ret i32 %pd
+j:
+  %p = phi i32 [ 3, %entry ], [ 3, %entry ]
+  ret i32 %p
+}
+",
+    );
+}
+
+/// `phi` mà bộ đọc không hiểu (cờ fast-math, nhãn không phải `%tên`, ô thừa/thiếu) ⇒ luật TỪ CHỐI biến đổi (giữ nguyên `switch`/nhánh hằng),
+/// không viết lại bừa. Đầu vào là văn bản bậc 0 (không đi qua LLVM: các dạng này không phải IR hợp lệ).
+#[test]
+fn rules_refuse_to_rewrite_phis_they_cannot_read() {
+    let bad_phis = [
+        "%v7 = phi fast double [ 1.0, %v0 ]",
+        "%v7 = phi i32 [ 1, v0 ]",
+        "%v7 = phi i32 [ 1, %v0 x ]",
+        "%v7 = phi i32 [ 1 %v0 ]",
+        "%v7 = phi i32 [ 1, %v0 ] junk",
+        "%v7 = phi i32 [ 1, %v0 ], junk",
+        "%v7 = phi [ 1, %v0 ]",
+    ];
+    let k_switch = RULES.iter().position(|r| r.0 == "switch").expect("luật") + 1;
+    let k_constbr = RULES.iter().position(|r| r.0 == "constbr").expect("luật") + 1;
+    for bad in bad_phis {
+        // hai `switch` nối tiếp: cái ĐẦU có đích mang phi lạ ⇒ giữ; cái THỨ HAI (đích phi đọc được) ⇒ vẫn được mở
+        let t = format!(
+            "define i32 ()
+%v0:
+switch i64 %v9, label %v1 [ i64 0, label %v2 ]
+%v1:
+switch i64 %v9, label %v3 [ i64 1, label %v3 ]
+%v2:
+{bad}
+ret i32 0
+%v3:
+%v8 = phi i32 [ 1, %v1 ], [ 1, %v1 ]
+ret i32 0"
+        );
+        let out = normalize(&t, k_switch);
+        assert_eq!(out.matches("switch ").count(), 1, "{bad}:\n{out}");
+        assert!(out.contains("icmp eq"), "{bad}:\n{out}");
+        // chỉ MỘT đích phi lạ trong số các đích của cùng một `switch` cũng đủ để từ chối cả `switch`
+        let t = format!(
+            "define i32 ()
+%v0:
+switch i64 %v9, label %v1 [ i64 0, label %v2 ]
+%v1:
+%v8 = phi i32 [ 1, %v0 ]
+ret i32 0
+%v2:
+{bad}
+ret i32 0"
+        );
+        let out = normalize(&t, k_switch);
+        assert_eq!(out.matches("switch ").count(), 1, "{bad}:\n{out}");
+        // nhánh hằng: gấp xong còn phi lạ ở khối đích ⇒ KHÔNG gấp
+        let t = format!(
+            "define i32 ()
+%v0:
+br i1 true, label %v1, label %v2
+%v1:
+br label %v3
+%v2:
+br label %v3
+%v3:
+{bad}
+ret i32 0"
+        );
+        let out = normalize(&t, k_constbr);
+        assert!(out.contains("br i1 true"), "{bad}:\n{out}");
+    }
+}

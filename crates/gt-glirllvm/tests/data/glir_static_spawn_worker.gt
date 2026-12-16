@@ -1,0 +1,12 @@
+// expect: pass
+// note: V4-16(b): static chỉ được nhắc trong worker `spawn` vẫn TỚI ĐƯỢC từ `main` (cạnh gọi ẩn của `gritrt_spawn`) ⇒ vẫn được khởi tạo và hạ; `main` đọc 1 + K = 8
+■ C: Atomic<u64> ≔ Atomic::new(0u64);
+■ K: u64 ≔ 7u64;
+ƒ w(n: u64) ! ∅ { C.fetch_add(n + K, AtomicOrdering::SeqCst); }
+ƒ main() → u64 ! {div} {
+  spawn(w, 1u64);
+  ⟳ {
+    ⎇ C.load(AtomicOrdering::SeqCst) ≥ 8u64 { ⊠; }
+  }
+  C.load(AtomicOrdering::SeqCst)
+}

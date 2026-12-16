@@ -316,18 +316,26 @@ entry:
     }
 }
 
+/// Phòng thủ chiều sâu: module BỎ QUA verifier (từ GL1/V4-07 verifier đã từ chối G0113) mà đối số 0 của `gritrt_spawn` không phải `fn @…` thì
+/// thông dịch vẫn là `Ub` ("đối số 0 phải là hằng `fn`").
 #[test]
 fn spawn_whose_first_argument_is_not_a_function_constant_is_ub() {
-    ub_with(
-        "fn @main() -> i64 {
+    let src = format!(
+        "{HDR}fn @main() -> i64 {{
 entry:
   %box = call ptr @gritrt_alloc(i64 8)
   call void @gritrt_spawn(%box, %box)
   ret i64 i64 0
-}
-",
-        "fn @",
+}}
+"
     );
+    let m = gt_glir::parse(&src).expect("parse");
+    let e = gt_glir::verify(&m);
+    assert!(e.iter().any(|x| x.starts_with("G0113")), "GL1: {e:?}");
+    match run_module(&m, "main", &[], 100_000) {
+        Outcome::Ub(why) => assert!(why.contains("fn @"), "{why}"),
+        other => panic!("cần Ub, được {other:?}"),
+    }
 }
 
 #[test]

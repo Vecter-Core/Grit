@@ -1,0 +1,20 @@
+// Mẫu LSP: `f` và `T` trùng tên ở các module cùng tệp — định nghĩa theo Res::Def, mỗi chỗ dùng ra ĐÚNG MỘT vị trí.
+▦ a { ◈ ƒ f() → u32 ! ∅ { 1u32 } ◈ ▢ T { ◈ n: u32 } }
+▦ b { ◈ ƒ f() → u32 ! ∅ { 2u32 } ◈ ▢ T { ◈ n: u32 } }
+ƒ f() → u32 ! ∅ { 3u32 }
+ƒ mk() → b::T ! ∅ { b::T { n: 1u32 } }
+ƒ main() → u32 ! ∅ {
+  x ≔ a::f();
+  y ≔ b::f();
+  z ≔ f();
+  t ≔ mk();
+  x
+}
+// lsp-def 7:10 => -:2:11
+// lsp-def 8:10 => -:3:11
+// lsp-def 9:7 => -:4:3
+// lsp-def 5:13 => -:3:38
+// lsp-def 5:24 => -:3:38
+// lsp-def 8:7 => -:3:3
+// lsp-def 7:8 => -:2:3
+// lsp-def 7:11 => -:2:11

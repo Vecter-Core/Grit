@@ -3,7 +3,7 @@
 //! tại chỗ cực lớn / thông dịch `vec![v; n]` hết bộ nhớ. Quyết định cuối §22: trần chuyển-theo-giá-trị DUY NHẤT 1 024 ô cho mọi hồ sơ (`C + 1` ⇒ `build` exit 3,
 //! "theo giá trị"), đối tượng ≤ 2^31−1 byte và ô (vượt ⇒ exit 3 "kiểu quá lớn"), thông dịch `[v; n]` > 2^21 nút ⇒ exit 71. KHÔNG mã lỗi mới; `check` vẫn xanh.
 //! Mỗi mẫu chạy `gritc` THẬT ở tiến trình con có `ulimit -v 4194304` (4 GiB) và đồng hồ; mẫu gây abort KHÔNG nằm trong `tests/` (chỉ được sinh lúc chạy test).
-//! Chỉ Unix (`ulimit` qua `sh`): trên Windows không chạy (CHƯA KIỂM ở đó).
+//! Chỉ Unix (`ulimit` qua `sh`): trên Windows không chạy (CHƯA KIỂM ở đó). 6 ca cần backend LLVM (trần theo giá trị, exit 3 của `build`) mang `#[cfg(feature = "llvm")]`; bản `--no-default-features` (chỉ thông dịch, job CI linux-nollvm) chỉ chạy 2 ca hợp lệ cho thông dịch.
 //! Số 1 024 để LITERAL (không dùng `gt_layout::MAX_SSA_AGGREGATE_WEIGHT`): đổi hằng ở mã nguồn phải làm các ca biên dưới ĐỎ.
 //! V4-38c (ADR §23.5, 2026-12-09): ba dạng — chép chỗ→chỗ, `aggregate` có toán hạng lớn, khởi tạo `■` — nay chạy được ở `w > 1 024` bằng `llvm.memmove`
 //! (`v4_38c_memmove.rs`); bộ này chỉ còn khẳng định các dạng VẪN exit 3 (tham số theo giá trị, phần tử lặp `[v; n]` lớn) và ranh giới.
@@ -15,6 +15,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]
+#[cfg_attr(not(feature = "llvm"), allow(dead_code))] // `secs`/`ir` chỉ được đọc bởi các ca LLVM
 struct Run {
     code: Option<i32>,
     out: String,
@@ -88,6 +89,7 @@ fn head(r: &Run) -> String {
 
 /// Mẫu `(tên, mã nguồn, giá trị main khi `N` = trần)`; `@N@` = số ô, `@H@` = N/2, `@L@` = N−1.
 #[cfg(unix)]
+#[cfg(feature = "llvm")]
 fn samples(n: u64) -> Vec<(&'static str, String, u64)> {
     let raw: [(&str, &str, u64); 6] = [
         (
@@ -146,6 +148,7 @@ const PROFILES: [&str; 3] = ["dev", "release", "release-o2"];
 /// Trần chuyển-theo-giá-trị: `C + 1` = 1 025 ô ở dạng CÒN bị chặn sau V4-38d D1/D2 (intrinsic nhận `T` lớn; tham số/trả về/`□`/`[v; n]` lớn chạy được: `v4_38d.rs`) ⇒ `build` exit 3 "theo giá trị",
 /// nhanh (< 5 s), ở MỌI hồ sơ (kết quả độc lập hồ sơ). Các dạng khác (static, trường struct, `Some(..)`, hoán vị) chạy được từ V4-38c: xem `v4_38c_memmove.rs`.
 #[cfg(unix)]
+#[cfg(feature = "llvm")]
 #[test]
 fn ssa_aggregate_just_over_cap_is_exit_3_in_every_profile_v4_38() {
     // sau V4-38d D2 tham số lớn không-Secret chạy được (`v4_38d.rs`); dạng còn bị chặn ở 1 025 ô: intrinsic nhận `T` lớn (`Secret::new`)
@@ -180,6 +183,7 @@ fn ssa_aggregate_just_over_cap_is_exit_3_in_every_profile_v4_38() {
 
 /// Biên: đúng `C` = 1 024 ô PHẢI dựng + chạy đúng (đầu/giữa/cuối) — dev cho mọi mẫu; release và release-o2 cho mẫu static và trường struct.
 #[cfg(unix)]
+#[cfg(feature = "llvm")]
 #[test]
 fn ssa_aggregate_exactly_at_cap_builds_and_runs_v4_38() {
     for (name, src, want) in samples(1024) {
@@ -204,6 +208,7 @@ fn ssa_aggregate_exactly_at_cap_builds_and_runs_v4_38() {
 /// Kiểu cỡ 0 vẫn tính 1 ô mỗi phần tử (`max(1, …)`): `[(); 1025]` có `w = 1 025` nên sao chép chỗ→chỗ đi đường `memmove` (V4-38c; cỡ 0 byte) — IR có `memmove`;
 /// `[(); 1024]` còn đường cũ (không có `memmove`). Mảng lồng cỡ 0 `[[(); 40]; 40]` = 1 600 ô cũng đi đường mới. Cả ba chạy được (trước V4-38c: exit 3).
 #[cfg(unix)]
+#[cfg(feature = "llvm")]
 #[test]
 fn zero_sized_aggregate_counts_one_cell_per_element_v4_38() {
     let moved = |ty: &str| format!("ƒ main() → u64 ! ∅ {{\n  x ≔ {ty};\n  y ≔ x;\n  7u64\n}}\n");
@@ -229,6 +234,7 @@ fn zero_sized_aggregate_counts_one_cell_per_element_v4_38() {
 /// (trần ô của đối tượng 2^31−1: biến thể `[(); 2147483646]` vừa đủ, `[(); 2147483647]` + thẻ ⇒ 2^31 ⇒ "kiểu quá lớn"); struct tại chỗ gồm hai mảng cỡ 0 cực lớn
 /// (mỗi mảng ≤ 2^31−1 ô nhưng tổng vượt) ⇒ "kiểu quá lớn".
 #[cfg(unix)]
+#[cfg(feature = "llvm")]
 #[test]
 fn compound_type_weights_are_summed_not_maxed_v4_38() {
     let pair = |n: u32| {
@@ -320,6 +326,7 @@ fn huge_in_place_object_still_builds_v4_38() {
 
 /// Đối tượng tại chỗ 1 MiB (< 8 MiB của luồng chính) dựng VÀ chạy đúng ở cả 3 hồ sơ: đường tại chỗ chạy được, không chỉ dựng được.
 #[cfg(unix)]
+#[cfg(feature = "llvm")]
 #[test]
 fn in_place_one_mib_object_builds_and_runs_v4_38() {
     let src = "ƒ main() → u64 ! ∅ {\n  μb ≔ [0u8; 1048576];\n  b[0] ← 7u8;\n  b[524288] ← 8u8;\n  b[1048575] ← 9u8;\n  r ≔ &b[..];\n  (r[0] as u64) + (r[524288] as u64) * 100u64 + (b[1048575] as u64) * 10000u64\n}\n";
@@ -337,6 +344,7 @@ fn in_place_one_mib_object_builds_and_runs_v4_38() {
 
 /// Đối tượng > 2^31−1 byte HOẶC > 2^31−1 ô (kể cả kiểu cỡ 0 lồng nhau) ⇒ `build` exit 3 "kiểu quá lớn" (trước: OOM 134 / ICE 2), nhanh, 3 hồ sơ.
 #[cfg(unix)]
+#[cfg(feature = "llvm")]
 #[test]
 fn oversize_object_is_exit_3_v4_38() {
     let cases: [(&str, &str); 8] = [

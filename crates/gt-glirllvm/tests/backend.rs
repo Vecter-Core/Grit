@@ -97,10 +97,10 @@ fn lowering_refuses_what_it_cannot_copy_one_to_one() {
     let m = gt_glir::parse("glir 1\ndeclare @gritrt_exec() -> void\nfn @f() -> void {\nentry:\n  call void @gritrt_exec()\n  ret void\n}\n")
         .expect("đọc");
     assert!(lower_ir(&m).is_err_and(|e| e.contains("ngoài bảng")));
-    // loại abort không có trong bảng runtime
+    // loại abort không có trong bảng runtime: từ GL4 (V4-42a) verifier bác trước (G0115); nhánh "loại abort lạ" của bộ hạ chỉ còn là lớp phòng thủ chiều sâu
     let m =
         gt_glir::parse("glir 1\nfn @f() -> void {\nentry:\n  abort khong_co\n}\n").expect("đọc");
-    assert!(lower_ir(&m).is_err_and(|e| e.contains("loại abort lạ")));
+    assert!(lower_ir(&m).is_err_and(|e| e.contains("verifier") && e.contains("G0115")));
     // GLIR không qua verifier
     let m = gt_glir::parse("glir 1\nfn @f() -> i32 {\nentry:\n  ret i32 %x\n}\n").expect("đọc");
     assert!(lower_ir(&m).is_err_and(|e| e.contains("verifier")));
@@ -419,4 +419,43 @@ fn a_function_constant_outside_the_spawn_argument_never_reaches_the_lowering() {
     )
     .expect("đọc");
     assert!(lower_ir(&m).is_err_and(|e| e.contains("verifier") && e.contains("G0113")));
+}
+
+/// V4-36 (KHOÁ, không sửa mã): IRBuilder của LLVM còn gấp `fcmp` hai hằng và chuỗi `bin` hằng → `icmp`; `reachable`/`const_cond` của chốt (d)-tương đương
+/// CHỈ gấp `i1` hằng và `icmp` hai hằng. Với GLIR dựng tay có điều kiện chốt thuộc các dạng kia, chốt (d) báo OAN (chặt hơn LLVM) — FAIL-CLOSED (từ chối, không
+/// bao giờ chấp nhận thiếu abort). `gt-glirgen` không sinh các dạng này (điều kiện đi qua ô nhớ; 538 mẫu corpus + 3 mẫu nguồn thử riêng: 0 báo oan), nên không có hệ
+/// quả quan sát được từ nguồn Grit. Nới phải bằng quyết định riêng (cần khớp CHÍNH XÁC luật gấp của IRBuilder, nếu gấp mạnh hơn LLVM thì chốt hụt).
+#[test]
+fn the_abort_cover_stays_fail_closed_on_constant_chains_it_does_not_fold_v4_36() {
+    let tm = gt_glirllvm::target_machine().expect("tm");
+    for (name, cond) in [
+        (
+            "fcmp",
+            "  %c = fcmp olt f64 f64 0x3ff0000000000000, f64 0x4000000000000000\n",
+        ),
+        (
+            "bin+icmp",
+            "  %s = bin add i32 i32 1, i32 2\n  %c = icmp ult i32 %s, i32 5\n",
+        ),
+    ] {
+        let g = gt_glir::parse(&format!(
+            "glir 1\nfn @f() -> i8 {{\nentry:\n{cond}  condbr %c, ok, bad\nbad:\n  abort overflow\nok:\n  ret i8 i8 1\n}}\n"
+        ))
+        .expect("đọc");
+        let ctx = Context::create();
+        let lm = gt_glirllvm::lower(&ctx, &tm, &g, &gt_glirllvm::Opts::default()).expect("hạ");
+        let v = gt_glirllvm::check_abort_cover(&g, &lm, &|g| g.to_string(), false);
+        assert!(
+            v.iter().any(|x| x.contains("gritrt_abort(1)")),
+            "{name}: chốt (d) phải từ chối (chặt hơn IRBuilder), không được chấp nhận: {v:?}"
+        );
+    }
+    // đối chứng: `icmp` hai hằng LÀ dạng được gấp (FB-P2-06) ⇒ chốt chết hợp lệ, không báo
+    let g = gt_glir::parse(
+        "glir 1\nfn @f() -> i8 {\nentry:\n  %c = icmp ult i32 i32 1, i32 2\n  condbr %c, ok, bad\nbad:\n  abort overflow\nok:\n  ret i8 i8 1\n}\n",
+    )
+    .expect("đọc");
+    let ctx = Context::create();
+    let lm = gt_glirllvm::lower(&ctx, &tm, &g, &gt_glirllvm::Opts::default()).expect("hạ");
+    assert!(gt_glirllvm::check_abort_cover(&g, &lm, &|g| g.to_string(), false).is_empty());
 }

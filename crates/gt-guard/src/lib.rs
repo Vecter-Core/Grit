@@ -15,6 +15,8 @@
 //! 6. (V3-22, docs/TCB_INTRINSICS.md mục G) không `call asm`, `module asm`, biến toàn cục `llvm.*`, alias/ifunc; không thuộc tính hàm số thực
 //!    không an toàn (`UNSAFE_FP_ATTRS`). Chỉ TRƯỚC tối ưu ([`check_module`]): không `inttoptr`, không thuộc tính hàm dạng chuỗi nào NGOÀI cặp `probe-stack=inline-asm` (G7).
 //! 8. (V4-38e, G12) trước VÀ sau tối ưu: global không `llvm.*` có bộ khởi tạo khác 0 chỉ thuộc `str.*`/`gt.attestation` (`constant`)/`static.*` và là dữ liệu số nguyên thuần.
+//! 9. (V4-14, G15) thuộc tính ĐIỂM GỌI: trước tối ưu chỉ `noreturn` ở `gritrt_abort`/`gritrt_exit` (khai báo cũng `noreturn`) và `align` {1,2,4,8,16} ở `Param(0/1)` của
+//!    `llvm.memcpy/memmove.p0.p0.i64`; sau tối ưu chỉ cấm chuỗi `UNSAFE_FP_ATTRS` (xem `call_site_attr_violations`).
 //! 7. (V4-38b, G10) trước VÀ sau tối ưu: mọi hàm có thân mang đúng `"probe-stack"="inline-asm"`; cấm `no-stack-arg-probe`/`stack-probe-size`.
 use gt_llvm::inkwell::AtomicOrdering;
 use gt_llvm::inkwell::attributes::{Attribute, AttributeLoc};
@@ -405,6 +407,11 @@ fn keywords(text: &str) -> Vec<String> {
 /// Lưới dự phòng: cờ poison/UB trong văn bản lệnh ĐÃ BỎ TÊN — cho cờ LLVM-C 20 chưa có API (`icmp samesign`, `uitofp nneg`) và cờ của
 /// biểu thức hằng trong toán hạng. Bỏ cụm cờ GEP của biểu thức hằng (FB-9).
 fn text_poison_flag(text: &str) -> Option<String> {
+    // tiền lọc rẻ (hiệu năng, KHÔNG đổi kết quả): `strip_names` chỉ thay tên/chuỗi bằng khoảng trắng nên không tạo ra chữ mới — văn bản thô không chứa
+    // chuỗi con của cờ nào thì văn bản đã bỏ tên cũng không có cờ nào. Module rất lớn (hàng triệu lệnh) tốn nhiều thời gian vì cấp phát của `strip_names`.
+    if !UB_FLAGS.iter().any(|f| text.contains(f)) {
+        return None;
+    }
     let body = strip_names(text)
         .replace("getelementptr inbounds nuw", "getelementptr")
         .replace("getelementptr nuw", "getelementptr");
@@ -432,6 +439,16 @@ fn module_text_violations(m: &Module<'_>) -> Vec<String> {
     let mut v = Vec::new();
     let text = m.print_to_string().to_string();
     for line in text.lines() {
+        // G14 (V4-12): lưới văn bản của `section` (dòng mức đỉnh; tiền lọc rẻ trước khi bỏ tên)
+        if (line.starts_with("define") || line.starts_with("declare") || line.starts_with('@'))
+            && line.contains("section")
+            && keywords(line).iter().any(|w| w == "section")
+        {
+            v.push(format!(
+                "G14 section: dòng mức đỉnh có từ khoá `section` (lưới văn bản): {}",
+                line.trim()
+            ));
+        }
         if line.starts_with("module asm") {
             v.push(format!("`module asm` bị cấm: {}", line.trim()));
         } else if line.starts_with('@') {
@@ -512,6 +529,115 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
             v.push(format!(
                 "G10 stack probe: {fname}: hàm có thân thiếu `\"{PROBE_STACK_KEY}\"=\"{PROBE_STACK_VALUE}\"` (stack clash, V4-38b)"
             ));
+        }
+    }
+    v
+}
+
+/// L17-D3 G15 (V4-14, ADR §28.9 (a), `docs/TCB_INTRINSICS.md` mục G): thuộc tính ĐIỂM GỌI. G6/G7/G13 chỉ đọc thuộc tính của `FunctionValue`; một lời gọi mang
+/// `"unsafe-fp-math"`/`noalias`/`nonnull`/`noreturn` ở ĐIỂM GỌI lọt qua. TRƯỚC tối ưu (`pre`), mọi `call`:
+/// (A) `Function`: không thuộc tính chuỗi; enum: tập RỖNG, trừ đúng MỘT `noreturn` khi (i) lời gọi trực tiếp, (ii) callee đúng `gritrt_abort`/`gritrt_exit`,
+/// (iii) callee là KHAI BÁO, (iv) khai báo callee mang `noreturn` ở `Function`; (B) `Return`/`Param(i)`: KHÔNG thuộc tính nào, trừ callee trực tiếp đúng tên
+/// `llvm.memcpy.p0.p0.i64`/`llvm.memmove.p0.p0.i64` với `Param(0)`/`Param(1)` mỗi chỗ tối đa MỘT thuộc tính enum `align` ∈ {1,2,4,8,16}. SAU tối ưu (`!pre`) chỉ (a′):
+/// thuộc tính chuỗi ở `Function` thuộc [`UNSAFE_FP_ATTRS`] (LLVM tự suy thuộc tính điểm gọi đúng, như G7/G13). Thuộc tính loại khác (chuỗi, kiểu như `byval`,
+/// hằng-khoảng như `range`) ở bất kỳ vị trí không được liệt kê ⇒ vi phạm (fail-closed). Chỉ API an toàn của inkwell; không đụng toán hạng (chạy SAU G16).
+fn call_site_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
+    const TAG: &str = "G15 thuộc tính điểm gọi";
+    let noreturn = Attribute::get_named_enum_kind_id("noreturn");
+    let align = Attribute::get_named_enum_kind_id("align");
+    let mut v = Vec::new();
+    for f in m.get_functions() {
+        let fname = f.get_name().to_string_lossy().into_owned();
+        for bb in f.get_basic_blocks() {
+            let mut cur = bb.get_first_instruction();
+            while let Some(inst) = cur {
+                cur = inst.get_next_instruction();
+                if inst.get_opcode() != InstructionOpcode::Call {
+                    continue;
+                }
+                let Ok(call) = CallSiteValue::try_from(inst) else {
+                    continue;
+                };
+                let callee = call.get_called_fn_value();
+                let cname = callee.map(|c| c.get_name().to_string_lossy().into_owned());
+                let shown = match &cname {
+                    Some(n) => n.clone(),
+                    None => "<gián tiếp>".to_string(),
+                };
+                // vị trí: Function, Return, rồi mọi tham số (đếm theo số toán hạng - 1: toán hạng cuối là callee; số dư không gây hại)
+                let nparams = inst.get_num_operands().saturating_sub(1);
+                let mut locs = vec![
+                    (AttributeLoc::Function, "điểm gọi".to_string()),
+                    (AttributeLoc::Return, "trả về".to_string()),
+                ];
+                for i in 0..nparams {
+                    locs.push((AttributeLoc::Param(i), format!("tham số {i}")));
+                }
+                for (loc, what) in locs {
+                    for a in call.attributes(loc) {
+                        if a.is_string() {
+                            let key = a.get_string_kind_id().to_string_lossy().into_owned();
+                            let unsafe_fp = loc == AttributeLoc::Function
+                                && UNSAFE_FP_ATTRS.contains(&key.as_str());
+                            if pre || unsafe_fp {
+                                v.push(format!(
+                                    "{TAG}: {fname}: lời gọi `{}` có thuộc tính chuỗi `{key}` ở {what}",
+                                    shown
+                                ));
+                            }
+                            continue;
+                        }
+                        if !pre {
+                            continue;
+                        }
+                        let allowed = if a.is_enum() {
+                            let kind = a.get_enum_kind_id();
+                            match loc {
+                                AttributeLoc::Function => {
+                                    kind == noreturn
+                                        && call.attributes(AttributeLoc::Function).len() == 1
+                                        && matches!(
+                                            cname.as_deref(),
+                                            Some("gritrt_abort" | "gritrt_exit")
+                                        )
+                                        && match callee {
+                                            Some(c) => {
+                                                c.count_basic_blocks() == 0
+                                                    && c.get_enum_attribute(
+                                                        AttributeLoc::Function,
+                                                        noreturn,
+                                                    )
+                                                    .is_some()
+                                            }
+                                            None => false,
+                                        }
+                                }
+                                AttributeLoc::Param(0 | 1) => {
+                                    kind == align
+                                        && matches!(
+                                            cname.as_deref(),
+                                            Some(
+                                                "llvm.memcpy.p0.p0.i64" | "llvm.memmove.p0.p0.i64"
+                                            )
+                                        )
+                                        && call.attributes(loc).len() == 1
+                                        && matches!(a.get_enum_value(), 1 | 2 | 4 | 8 | 16)
+                                }
+                                AttributeLoc::Param(_) | AttributeLoc::Return => false,
+                            }
+                        } else {
+                            false
+                        };
+                        if !allowed {
+                            v.push(format!(
+                                "{TAG}: {fname}: lời gọi `{}` có thuộc tính ngoài danh sách cho phép ở {what}: {}",
+                                shown,
+                                inst.print_to_string().to_string().trim()
+                            ));
+                        }
+                    }
+                }
+            }
         }
     }
     v
@@ -624,6 +750,33 @@ fn global_init_violations(m: &Module<'_>) -> Vec<String> {
     v
 }
 
+/// L17-D3 G14 (V4-12, ADR §28.4): KHÔNG hàm (có thân hoặc chỉ khai báo) và KHÔNG global nào mang `section` — chặn mã/con trỏ chạy ngoài `gt_entry` qua
+/// `.init`/`.init_array`/`.fini_array`/`.CRT$XC*` (G12 chỉ chặn bộ khởi tạo có con trỏ, không chặn hàm có `section` hay số nguyên/`zeroinitializer` đặt trong
+/// các section đó). Hai lớp: (1) API an toàn của inkwell 0.10 (`GlobalValue::get_section`, `FunctionValue::get_section`; `Some("")` = không section);
+/// (2) LƯỚI VĂN BẢN: dòng mức đỉnh `define`/`declare`/`@…` của dạng in module, sau [`strip_names`], có từ khoá `section` (như G2/G4; tên/chuỗi đã bị bỏ) — nằm trong [`module_text_violations`] để dùng CHUNG một lần in module (module lớn: in hai lần tốn gấp đôi).
+fn section_violations(m: &Module<'_>) -> Vec<String> {
+    let mut v = Vec::new();
+    for g in m.get_globals() {
+        if let Some(s) = g.get_section().filter(|s| !s.to_bytes().is_empty()) {
+            v.push(format!(
+                "G14 section: global `{}` mang section `{}` (mã/con trỏ chạy ngoài gt_entry qua .init_array/.fini_array/.CRT$XC*)",
+                g.get_name().to_string_lossy(),
+                s.to_string_lossy()
+            ));
+        }
+    }
+    for f in m.get_functions() {
+        if let Some(s) = f.get_section().filter(|s| !s.to_bytes().is_empty()) {
+            v.push(format!(
+                "G14 section: hàm `{}` mang section `{}` (mã chạy ngoài gt_entry qua .init/.fini)",
+                f.get_name().to_string_lossy(),
+                s.to_string_lossy()
+            ));
+        }
+    }
+    v
+}
+
 /// V3-22 G5 (chỉ trước tối ưu): `inttoptr` — lệnh, biểu thức hằng trong toán hạng, bộ khởi tạo biến toàn cục.
 fn inttoptr_violations(m: &Module<'_>) -> Vec<String> {
     let mut v = Vec::new();
@@ -716,7 +869,11 @@ pub fn pre_facts(m: &Module<'_>) -> PreFacts {
 #[must_use]
 pub fn check_post(m: &Module<'_>, input: &GuardInput<'_>, pre: &PreFacts) -> Vec<String> {
     let mut v = check_common(m, input);
+    if has_g16(&v) {
+        return v;
+    }
     v.extend(fn_attr_violations(m, false));
+    v.extend(call_site_attr_violations(m, false)); // G15 (a′)
     let post = abort_profile(m);
     for ((f, k), n) in &pre.aborts {
         let now = post.get(&(f.clone(), k.clone())).copied().unwrap_or(0);
@@ -749,14 +906,67 @@ pub fn check_post(m: &Module<'_>, input: &GuardInput<'_>, pre: &PreFacts) -> Vec
 #[must_use]
 pub fn check_module(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
     let mut v = check_common(m, input);
+    if has_g16(&v) {
+        return v;
+    }
     v.extend(fn_attr_violations(m, true));
+    v.extend(call_site_attr_violations(m, true)); // G15
     v.extend(inttoptr_violations(m));
     v
 }
 
+/// L17-D3 G16 (V4-15, ADR §28.4): Guard KHÔNG BAO GIỜ panic trên IR LLVM 20 hợp lệ. inkwell 0.10 PANIC khi `get_operand`/`get_user` gặp toán hạng kiểu
+/// `metadata` hoặc `token` (`enums.rs:276`, `enums.rs:112`; đo L17-0). Bước QUÉT ĐẦU TIÊN của [`check_common`], TRƯỚC mọi luật chạm toán hạng: (a) dòng tiêu đề
+/// `define`/`declare` của mọi hàm, (b) văn bản mọi lệnh — sau [`strip_names`] (bỏ tên/chuỗi/`!…`) — có từ khoá `metadata` hoặc `token` ⇒ vi phạm. Chỉ đọc
+/// qua `print_to_string` (an toàn); không gọi `get_operand`. Codegen không phát `metadata`/`token` (đo D0), nên mọi vi phạm là IR lạ ⇒ từ chối (fail-closed).
+fn g16_violations(m: &Module<'_>) -> Vec<String> {
+    // tiền lọc rẻ (module rất lớn: `strip_names` cấp phát gấp nhiều lần văn bản): chỉ bỏ tên khi văn bản THÔ có chữ `metadata`/`token`
+    let bad = |text: &str| -> Option<String> {
+        if !(text.contains("metadata") || text.contains("token")) {
+            return None;
+        }
+        keywords(text)
+            .into_iter()
+            .find(|w| w == "metadata" || w == "token")
+    };
+    let mut v = Vec::new();
+    for f in m.get_functions() {
+        let fname = f.get_name().to_string_lossy().into_owned();
+        // tiêu đề `define`/`declare` = kiểu hàm (trả về + tham số) và tên; chỉ in KIỂU hàm (rẻ), không in cả thân
+        let header = f.get_type().print_to_string().to_string();
+        if let Some(w) = bad(&header) {
+            v.push(format!(
+                "G16 toán hạng metadata/token: tiêu đề hàm `{fname}` có kiểu `{w}` (inkwell panic trên toán hạng này; Guard từ chối thay vì ICE)"
+            ));
+        }
+        for bb in f.get_basic_blocks() {
+            let mut cur = bb.get_first_instruction();
+            while let Some(inst) = cur {
+                let text = inst.print_to_string().to_string();
+                if let Some(w) = bad(&text) {
+                    v.push(format!(
+                        "G16 toán hạng metadata/token: {fname}: lệnh có `{w}`: {}",
+                        text.trim()
+                    ));
+                }
+                cur = inst.get_next_instruction();
+            }
+        }
+    }
+    v
+}
+
+/// Có vi phạm G16 ⇒ các luật còn lại KHÔNG được chạy (chúng gọi `get_operand`/`get_user` có thể panic).
+fn has_g16(v: &[String]) -> bool {
+    v.iter().any(|s| s.starts_with("G16 "))
+}
+
 /// Luật chung của Guard trước và sau tối ưu.
 fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
-    let mut v: Vec<String> = Vec::new();
+    let mut v: Vec<String> = g16_violations(m);
+    if !v.is_empty() {
+        return v;
+    }
 
     // 1. verifier
     if let Err(e) = m.verify() {
@@ -795,6 +1005,7 @@ fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
     }
 
     v.extend(global_init_violations(m));
+    v.extend(section_violations(m)); // G14
 
     let noreturn_kind = Attribute::get_named_enum_kind_id("noreturn");
     for f in m.get_functions() {
@@ -875,15 +1086,15 @@ fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
                 }
                 // 5. cờ UB / assume. Cờ của LỆNH đọc qua API (V3-22). Lưới dự phòng: văn bản lệnh ĐÃ BỎ TÊN (cờ chưa có API trong LLVM-C 20:
                 // `samesign`, `uitofp nneg`; cờ trong biểu thức hằng). BIỂU THỨC HẰNG `getelementptr inbounds nuw (...)` mang cờ GEP hợp lệ
-                // như LỆNH GEP (miễn): FB-9. CHỈ bỏ cụm từ GEP; `add nuw`/`mul nsw`... vẫn bị từ chối.
+                // như LỆNH GEP: FB-9. CHỈ bỏ cụm từ GEP (`text_poison_flag`); `add nuw`/`mul nsw`... vẫn bị từ chối. G8′ (V4-13a, L17-D3): lệnh GEP
+                // KHÔNG còn được miễn lưới chữ — cờ của biểu thức hằng trong CHỈ SỐ GEP (API `api_poison_flag` không thấy) cũng bị bắt.
                 let text = inst.print_to_string().to_string();
-                let is_gep = inst.get_opcode() == InstructionOpcode::GetElementPtr;
                 if let Some(tok) = api_poison_flag(&inst) {
                     v.push(format!(
                         "{fname}/{bname}: cờ sinh poison/UB `{tok}` trong `{}`",
                         text.trim()
                     ));
-                } else if !is_gep && let Some(tok) = text_poison_flag(&text) {
+                } else if let Some(tok) = text_poison_flag(&text) {
                     v.push(format!(
                         "{fname}/{bname}: cờ sinh poison/UB `{tok}` (quét chữ) trong `{}`",
                         text.trim()

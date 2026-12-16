@@ -112,6 +112,7 @@ fn gate(sources: &[(String, String)], deny_yellow: bool, edition: u32) -> Result
             deny_yellow,
             fault: None,
             edition,
+            ranking: false,
         },
     )
     .map_err(|e| {
@@ -288,6 +289,7 @@ fn cmd_test(a: &Args) -> i32 {
                     deny_yellow: a.deny_yellow,
                     fault: None,
                     edition: p.root().edition,
+                    ranking: false,
                 },
             )
         };
@@ -363,6 +365,7 @@ fn cmd_test_auto(a: &Args) -> i32 {
         deny_yellow: false,
         fault: None,
         edition: p.root().edition,
+        ranking: false,
     };
     let ts = autotest::targets(&root_files, p.root().edition);
     if ts.is_empty() {

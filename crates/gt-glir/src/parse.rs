@@ -21,7 +21,7 @@ fn tyname(t: &str) -> Option<Ty> {
 
 /// Đọc một kiểu từ đầu `s`; trả (kiểu, phần còn lại).
 fn parse_ty(s: &str, depth: u32) -> R<(Ty, &str)> {
-    if depth > 64 {
+    if depth > crate::verify::MAX_TY_DEPTH {
         return Err("kiểu lồng quá sâu".into());
     }
     let s = s.trim_start();

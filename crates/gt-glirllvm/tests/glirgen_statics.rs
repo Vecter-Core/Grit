@@ -9,6 +9,14 @@ fn three_ways(name: &str) -> (support::Both, gt_driver::runner::RunReport) {
     let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/pass")
         .join(name);
+    // mẫu chỉ-cho-bộ-này (không nằm trong corpus: giữ `MIR_SKIP_MAX` của corpus_exe) ở tests/data
+    let p = if p.exists() {
+        p
+    } else {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data")
+            .join(name)
+    };
     let src = std::fs::read_to_string(p).expect("đọc");
     let res = check(
         &[SourceInput {
@@ -82,6 +90,26 @@ fn abort_in_static_init_aborts_before_main() {
 }
 
 /// sao chép bitwise `■ Atomic` ⇒ hàm đó KHÔNG hạ được (lý do nêu mutability), hàm khác vẫn hạ
+/// V4-16(a): `■` nhắc tới nhưng giá trị bị vứt (`BAD;`) VẪN được khởi tạo trước `main` (tràn số ⇒ abort ở exe trực tiếp); GLIR phải khớp (ba đường trong `three_ways`).
+/// Mẫu ở `tests/data` (không ở `tests/pass`): thông dịch MIR không so được `■` ⇒ thêm vào corpus sẽ vượt `MIR_SKIP_MAX` của corpus_exe (không nới ngưỡng).
+#[test]
+fn a_static_mentioned_and_discarded_is_still_initialised_v4_16() {
+    let (b, g) = three_ways("glir_static_discarded.gt");
+    assert!(
+        g.value.is_none(),
+        "phải abort ở bộ khởi tạo, không trả giá trị: {g:?}"
+    );
+    assert_eq!(b.glir.statics.len(), 1, "{:?}", b.glir.statics);
+}
+
+/// V4-16(b): bộ chọn static "tới được từ `main`" đi qua cạnh gọi ẩn của `gritrt_spawn(fn @bước-đệm, …)`: `K` chỉ được nhắc trong worker `w`.
+#[test]
+fn a_static_used_only_by_a_spawned_worker_is_still_initialised_v4_16() {
+    let (b, g) = three_ways("glir_static_spawn_worker.gt");
+    assert_eq!(g.value.as_deref(), Some("8"), "{g:?}");
+    assert_eq!(b.glir.statics.len(), 2, "{:?}", b.glir.statics);
+}
+
 #[test]
 fn copying_a_static_with_interior_mutability_is_never_lowered() {
     let src = "■ A: Atomic<u32> ≔ Atomic::new(1u32);\nƒ cp() → u32 ! ∅ { b ≔ A; b.load(AtomicOrdering::SeqCst) }\nƒ main() → u32 ! ∅ { A.load(AtomicOrdering::SeqCst) }\n";

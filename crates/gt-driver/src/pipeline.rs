@@ -6,7 +6,7 @@ use crate::verdict::{Verdict, decide};
 use gt_diag::{Code, Diagnostic, Diagnostics, Report};
 use gt_kernel::CertifiedProver;
 use gt_mir::MirOutput;
-use gt_oblig::driver::{Checks, OblOutput, analyze_program_with, build_prog_info};
+use gt_oblig::driver::{Checks, OblOutput, analyze_program_cross, build_prog_info};
 use gt_oblig::prover::ZoneProver;
 use gt_resolve::{Prelude, SourceInput};
 use gt_secrets::Allowed;
@@ -101,6 +101,8 @@ pub struct Options {
     pub fault: Option<Fault>,
     /// edition của ngôn ngữ (ADR-P2-01/09); mặc định 1 = hành vi đóng băng của Seed
     pub edition: u32,
+    /// R8 (`--term=ranking`, mặc định TẮT): M8 còn E0701 của vòng `⟳ cond` ⇒ thử gỡ bằng hàm xếp hạng do kernel chứng nhận (xem `ranking.rs`)
+    pub ranking: bool,
 }
 
 impl Default for Options {
@@ -110,6 +112,7 @@ impl Default for Options {
             deny_yellow: false,
             fault: None,
             edition: 1,
+            ranking: false,
         }
     }
 }
@@ -129,6 +132,9 @@ pub struct CheckResult {
     pub checks: Checks,
     /// edition đã dùng để biên dịch (FB-C48: nằm trong attestation khi ≠ 1)
     pub edition: u32,
+    /// R8: `--term=ranking` đã bật (vào attestation); `ranking_notes`: vòng được gỡ E0701 + hàm xếp hạng (in ở `--verbose`)
+    pub ranking: bool,
+    pub ranking_notes: Vec<String>,
     /// báo cáo "check còn lại" (chỉ là DỮ LIỆU báo cáo, không phải sản phẩm để ghi/chạy)
     pub checks_report: Option<ChecksReport>,
     /// các `#allow` đã áp dụng (dấu vết kiểm toán)
@@ -188,6 +194,7 @@ struct Run<'a> {
     opts: &'a Options,
     passes: Vec<PassRecord>,
     bag: Diagnostics,
+    ranking_notes: Vec<String>,
 }
 
 impl Run<'_> {
@@ -300,6 +307,7 @@ fn run_passes(
         opts,
         passes: Vec::new(),
         bag: Diagnostics::new(5000),
+        ranking_notes: Vec::new(),
     };
     let sources: Vec<(String, String)> = inputs
         .iter()
@@ -310,6 +318,18 @@ fn run_passes(
         run.bag.push(gritc_diag(
             "N0606",
             "`--checks=proven` là chế độ THỬ NGHIỆM: xoá các check đã chứng minh (mặc định an toàn là `--checks=all`; còn 69 đột biến nguy hiểm của bộ giải chưa giải quyết — KNOWN_LIMITATIONS)".to_string(),
+        ));
+    }
+    if opts.checks == Checks::CrossChecked {
+        run.bag.push(gritc_diag(
+            "N0606",
+            "`--checks=cross` là chế độ THỬ NGHIỆM (R1): xoá check chỉ khi M7 chứng minh VÀ bộ kiểm độc lập gt-invcheck xác nhận (mặc định an toàn là `--checks=all`)".to_string(),
+        ));
+    }
+    if opts.ranking {
+        run.bag.push(gritc_diag(
+            "N0607",
+            "`--term=ranking` là chế độ THỬ NGHIỆM (R8): E0701 của vòng `⟳ cond` chỉ được gỡ khi kernel chứng nhận hàm xếp hạng (mặc định an toàn là M8 thuần)".to_string(),
         ));
     }
     if with_selftest {
@@ -398,7 +418,13 @@ fn run_passes(
     let checks = opts.checks;
     let obl = run.stage("m7.obligations", || {
         // Giai đoạn 2 (ADR-P2-04): zone như Phase 1; khi zone "Unknown" ⇒ chứng chỉ Farkas, CHỈ tính khi kernel chấp nhận
-        analyze_program_with(&t, &m, &mut kernel_prover(), checks)
+        analyze_program_cross(
+            &t,
+            &m,
+            &mut kernel_prover(),
+            checks,
+            Some(&crate::crosscheck::confirm),
+        )
     });
     if let Some(o) = &obl {
         // E0601 (literal ngoài phạm vi) do chính `analyze_program` báo
@@ -408,11 +434,23 @@ fn run_passes(
         run.skip(&["m7.const_bounds"]);
     }
     // ---- M8
-    if let Some(r) = run.stage("m8.termination", || {
+    let ranking = run.opts.ranking;
+    if let Some((r, notes)) = run.stage("m8.termination", || {
         let info = build_prog_info(&t, &m);
-        gt_term::check_termination(&t, &m, &info, &mut kernel_prover()).report
+        let o = gt_term::check_termination(&t, &m, &info, &mut kernel_prover());
+        if ranking
+            && o.report
+                .diagnostics
+                .iter()
+                .any(|d| d.code.as_str() == "E0701")
+        {
+            crate::ranking::apply(&m, &info, &o)
+        } else {
+            (o.report, Vec::new())
+        }
     }) {
         merge(&mut run.bag, &r);
+        run.ranking_notes = notes;
     }
     if let Some(o) = run.stage("m8.effects", || gt_effects::check_effects(&t, &m)) {
         merge(&mut run.bag, &o.report);
@@ -458,6 +496,8 @@ fn finish(
         sources,
         checks: run.opts.checks,
         edition: run.opts.edition,
+        ranking: run.opts.ranking,
+        ranking_notes: run.ranking_notes,
         checks_report: None,
         allowed: Vec::new(),
         artifacts,
@@ -496,15 +536,15 @@ pub fn attestation(res: &CheckResult, mir_dump: &str) -> String {
     s.push_str(&format!("gritc {}\n", env!("CARGO_PKG_VERSION")));
     s.push_str(&format!(
         "checks {}\n",
-        if res.checks == Checks::All {
-            "all"
-        } else {
-            "proven"
-        }
+        crate::render::checks_name(res.checks)
     ));
     // FB-C48 (Gemini G-09b): cùng văn bản biên dịch khác edition có thể khác nghĩa ⇒ edition vào attestation (edition 1 không thêm dòng: băm cũ giữ nguyên)
     if res.edition != 1 {
         s.push_str(&format!("edition {}\n", res.edition));
+    }
+    // R8: chế độ nhận thêm vòng lặp đổi tập chương trình được nhận ⇒ vào attestation (mặc định không thêm dòng: băm cũ giữ nguyên)
+    if res.ranking {
+        s.push_str("term ranking\n");
     }
     for p in &res.passes {
         s.push_str(&format!("pass {} {}\n", p.name, p.status.name()));

@@ -143,11 +143,7 @@ pub fn package_text(res: &CheckResult, art: &Artifacts) -> (String, String) {
     s.push_str(&format!("backend: {}\n", res.backend));
     s.push_str(&format!(
         "checks: {}\n",
-        if res.checks == gt_oblig::driver::Checks::All {
-            "all"
-        } else {
-            "proven"
-        }
+        crate::render::checks_name(res.checks)
     ));
     s.push_str(&format!(
         "passes: {}\n",

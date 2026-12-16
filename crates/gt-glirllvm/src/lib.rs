@@ -35,41 +35,9 @@ fn llvm<T, E: std::fmt::Display>(r: Result<T, E>) -> R<T> {
     r.map_err(|e| format!("LLVM: {e}"))
 }
 
-/// Loại abort theo số thứ tự — PHẢI khớp `ABORT_KINDS` của `runtime/gt-rt` và `gt_codegen_llvm::abort_kind` (test `abort_kinds_match_codegen`).
-/// Tên = `AssertKind::name` của MIR = tên trong `Term::Abort` của GLIR.
-pub const ABORT_KINDS: [&str; 22] = [
-    "unknown",
-    "overflow",
-    "index_out_of_bounds",
-    "div_by_zero",
-    "assertion",
-    "unreachable",
-    "cast_lossy",
-    "precondition",
-    "postcondition",
-    "invariant",
-    "abort",
-    "overflow_neg",
-    "rem_by_zero",
-    "slice_range",
-    "io_error",
-    "arg_out_of_range",
-    "fuel_exhausted",
-    "arena_exhausted",
-    "arena_overlap",
-    "spawn_failed",
-    "heap_exhausted",
-    "heap_invalid_free",
-];
-
-/// số thứ tự của loại abort (lạ ⇒ `None`, bộ hạ từ chối)
-#[must_use]
-pub fn abort_code(kind: &str) -> Option<u64> {
-    ABORT_KINDS
-        .iter()
-        .position(|k| *k == kind)
-        .and_then(|i| u64::try_from(i).ok())
-}
+/// Bảng loại abort và `abort_code` nay nằm ở `gt-glir` (GL4, V4-42a: verifier GLIR đòi `Term::Abort(k)` có `k` trong bảng; MỘT nguồn bảng) —
+/// `pub use` lại cùng tên nên API của `gt-glirllvm` giữ nguyên. Test `abort_kinds_match_codegen` vẫn đối chiếu với codegen và `gt-rt`.
+pub use gt_glir::{ABORT_KINDS, abort_code};
 
 /// Hàm runtime mà GLIR được `declare`, kèm lớp nghĩa vụ (`!gt.obl`) mà IR Guard đòi trên lời gọi (`None` = không nhạy cảm). Bảng ĐÓNG:
 /// `declare` ngoài bảng ⇒ bộ hạ từ chối. Lớp ở đây do BẢNG quyết (GLIR chưa mang Obligation-ID — ADR-P2-02 CHƯA KIỂM), nên luật 3 của Guard

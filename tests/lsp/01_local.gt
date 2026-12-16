@@ -1,0 +1,13 @@
+// Mẫu LSP: biến cục bộ — hover = kiểu M4, định nghĩa = chỗ khai báo (cùng tệp).
+ƒ add(a: u32, b: u32) → u32 ! ∅ {
+  s ≔ a + b;
+  t ≔ s;
+  t
+}
+// lsp-hover 4:7 => `s`: `u32`
+// lsp-hover 2:15 => `b`: `u32`
+// lsp-hover 3:3 => `s`: `u32`
+// lsp-def 4:7 => -:3:3
+// lsp-def 3:7 => -:2:7
+// lsp-def 5:3 => -:4:3
+// lsp-def 1:1 => none

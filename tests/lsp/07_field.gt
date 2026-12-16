@@ -1,0 +1,27 @@
+// Mẫu LSP: trường — `p.v`, `w.b.v`, qua tham chiếu (`r.v`), tên trường trong literal; hover = kiểu trường.
+▢ P { v: i64, n: u32 }
+▢ W { b: P }
+ƒ main() → i64 ! ∅ {
+  p ≔ P { v: 1i64, n: 2u32 };
+  r ≔ &p;
+  w ≔ W { b: P { v: 3i64, n: 4u32 } };
+  a ≔ p.n;
+  b ≔ r.v;
+  c ≔ w.b.v;
+  b +% c
+}
+// lsp-def 8:9 => -:2:15
+// lsp-def 9:9 => -:2:7
+// lsp-def 10:9 => -:3:7
+// lsp-def 10:11 => -:2:7
+// lsp-def 5:11 => -:2:7
+// lsp-def 5:20 => -:2:15
+// lsp-def 7:11 => -:3:7
+// lsp-def 7:18 => -:2:7
+// lsp-hover 8:9 => `p.n`: `u32`
+// lsp-hover 9:9 => `r.v`: `i64`
+// lsp-hover 10:9 => `w.b`: `P`
+// lsp-hover 10:11 => `w.b.v`: `i64`
+// lsp-hover 9:7 => `r`: `&P`
+// lsp-def 8:10 => -:2:15
+// lsp-def 5:12 => -:2:7

@@ -1,0 +1,24 @@
+// Mẫu LSP: phương thức — `p.get()` (impl thường), `P::new` (hàm kết hợp), `p.show()` (impl trait), kiểu của lời gọi.
+▢ P { v: i64 }
+⊏ Show { ƒ show(&self) → i64 ! ∅; ƒ name(&self) → i64 ! ∅; }
+⊐ P {
+  ƒ new(v: i64) → P ! ∅ { P { v: v } }
+  ƒ get(&self) → i64 ! ∅ { self.v }
+}
+⊐ Show for P { ƒ show(&self) → i64 ! ∅ { self.v } ƒ name(&self) → i64 ! ∅ { 0i64 } }
+ƒ main() → i64 ! ∅ {
+  p ≔ P::new(5i64);
+  a ≔ p.get();
+  b ≔ p.show();
+  a +% b
+}
+ƒ gen<T: Show>(x: &T) → i64 ! ∅ { x.name() }
+// lsp-def 10:10 => -:5:5
+// lsp-def 10:7 => -:2:3
+// lsp-def 11:9 => -:6:5
+// lsp-def 12:9 => -:8:18
+// lsp-hover 11:9 => i64
+// lsp-hover 10:3 => `p`: `P`
+// lsp-def 15:37 => -:3:37
+// lsp-def 15:10 => -:3:3
+// lsp-hover 15:37 => `x.name()`: `i64`

@@ -1,0 +1,5 @@
+// expect: pass
+// note: V4-16(a): `■` nhắc tới nhưng giá trị bị vứt (`BAD;`) VẪN được khởi tạo háo hức trước `main` (exe trực tiếp abort tràn số); GLIR phải khớp (trước sửa: bỏ static ⇒ trả 0)
+ƒ big(x: u8) → u8 ! ∅ { x + 1u8 }
+■ BAD: u8 ≔ big(255u8);
+ƒ main() → u32 ! ∅ { BAD; 0u32 }

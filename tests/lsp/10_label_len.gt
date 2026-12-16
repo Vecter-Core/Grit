@@ -1,0 +1,11 @@
+// Mẫu LSP: nhãn hover là mã nguồn biểu thức nếu ≤ 48 ký tự (một dòng); dài hơn ⇒ chỉ kiểu.
+ƒ main() → i64 ! ∅ {
+  p ≔ 1i64;
+  ppp ≔ 2i64;
+  pppp ≔ 3i64;
+  a ≔ ppp +% p +% p +% p +% p +% p +% p +% p +% p +% p;
+  b ≔ pppp +% p +% p +% p +% p +% p +% p +% p +% p +% p;
+  a +% b
+}
+// lsp-hover 6:51 => =`ppp +% p +% p +% p +% p +% p +% p +% p +% p +% p`: `i64`
+// lsp-hover 7:52 => =`i64`

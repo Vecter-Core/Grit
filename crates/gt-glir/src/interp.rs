@@ -474,6 +474,10 @@ fn abs_path(io: &IoFixture, path: &[u8]) -> Result<Vec<u8>, &'static str> {
     if path.contains(&0) {
         return Err("đường dẫn có NUL");
     }
+    // `root` phải TUYỆT ĐỐI (doc `IoFixture::root`); rỗng/tương đối ⇒ không đoán (V4-29: `abs[1..]` panic, ghi giả thành công trên root rỗng)
+    if io.root.first() != Some(&b'/') {
+        return Err("hộp cát không có thư mục gốc tuyệt đối");
+    }
     let abs: Vec<u8> = if path == b"." {
         io.root.clone()
     } else if path[0] == b'/' {

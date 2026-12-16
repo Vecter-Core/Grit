@@ -13,12 +13,21 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 gt-driver = { path = "..", default-features = false }
 gt-resolve = { path = "../../gt-resolve" }
+gt-diag = { path = "../../gt-diag" }
+serde_json = "1"
 
 [workspace]
 
 [[bin]]
 name = "check"
 path = "fuzz_targets/check.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lsp_frame"
+path = "fuzz_targets/lsp_frame.rs"
 test = false
 doc = false
 bench = false

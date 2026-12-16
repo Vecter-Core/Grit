@@ -1359,8 +1359,9 @@ fn inttoptr_is_rejected_before_optimisation_only_v3_22() {
         assert!(has(&v, "`inttoptr`"), "{ir}: {v:?}");
         assert_eq!(text_post(ir), Vec::<String>::new(), "{ir}");
     }
-    // đối chứng (giết đột biến "không bỏ chuỗi" của `strip_names`): từ khoá chỉ nằm trong CHUỖI (`section "…"`) hay TÊN không phải lệnh
-    let quoted = "@g = global i64 0, section \"inttoptr fast\"\n@\"static.inttoptr\" = global i64 1\ndefine void @f() {\nbb0:\n  ret void\n}\n";
+    // đối chứng (giết đột biến "không bỏ chuỗi" của `strip_names`): từ khoá chỉ nằm trong CHUỖI (`c"…"`) hay TÊN không phải lệnh.
+    // (L17-D3 G14: trước đây chuỗi đặt ở `section "…"`; `section` nay bị cấm ⇒ chuyển sang bộ khởi tạo chuỗi `str.*`.)
+    let quoted = "@str.q = constant [13 x i8] c\"inttoptr fast\"\n@\"static.inttoptr\" = global i64 1\ndefine void @f() {\nbb0:\n  ret void\n}\n";
     assert_eq!(text_check(quoted), Vec::<String>::new());
 }
 
@@ -1836,4 +1837,439 @@ fn g13_rejects_param_and_return_attributes_before_optimisation_only_v4_38d() {
 fn g13_covers_declarations_that_are_not_llvm_intrinsics_v4_38d() {
     let ir = "declare void @gritrt_alloc(ptr noalias)\ndefine void @f() {\nbb0:\n  ret void\n}\n";
     assert!(has(&text_check(ir), "G13"), "{:?}", text_check(ir));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// L17-D3 (ADR §28.4, `docs/TCB_INTRINSICS.md` mục G): luật G16 (V4-15), G14 (V4-12), G8′ (V4-13a), khoá V4-13b, G15 (V4-14).
+// Mọi test dưới đây là **phòng thủ — không tới được từ nguồn Grit** (đo D0, `docs/V4_TRIAGE.md` hàng "L17-D3 D0": codegen không phát
+// `metadata`/`token`/`section`/thuộc tính điểm gọi ngoài `align` của `llvm.memmove`): IR văn bản dựng tay.
+
+/// G16 (V4-15): toán hạng `metadata`/`token` ⇒ Guard KHÔNG panic và trả vi phạm tiền tố "G16" (cả trước VÀ sau tối ưu). Test đặt thẳng, không
+/// `catch_unwind`: panic của inkwell ⇒ test ĐỎ.
+#[test]
+fn g16_metadata_and_token_operands_are_rejected_without_panic_v4_15() {
+    let metadata_ir = "declare void @llvm.experimental.noalias.scope.decl(metadata)\n\
+define void @f() {\nbb0:\n  call void @llvm.experimental.noalias.scope.decl(metadata !0)\n  ret void\n}\n\
+!0 = !{!1}\n!1 = !{!1, !2}\n!2 = !{!2, !\"dom\"}\n";
+    let token_ir = "declare token @llvm.coro.id(i32, ptr, ptr, ptr)\n\
+define void @f() {\nbb0:\n  %t = call token @llvm.coro.id(i32 0, ptr null, ptr null, ptr null)\n  ret void\n}\n";
+    // metadata chỉ ở tiêu đề khai báo (không có lời gọi) cũng bị bắt: tiêu đề là nguồn gốc của toán hạng
+    let header_only = "declare void @llvm.experimental.noalias.scope.decl(metadata)\n\
+define void @f() {\nbb0:\n  ret void\n}\n";
+    // lời gọi GIÁN TIẾP: tiêu đề hàm KHÔNG có `metadata`/`token`, chỉ văn bản lệnh có ⇒ chỉ lưới quét lệnh bắt được
+    let indirect_metadata = "define void @f(ptr %fp) {\nbb0:\n  call void %fp(metadata !0)\n  ret void\n}\n\
+!0 = !{!1}\n!1 = !{!1, !2}\n!2 = !{!2, !\"dom\"}\n";
+    let indirect_token =
+        "define void @f(ptr %fp) {\nbb0:\n  %t = call token %fp()\n  ret void\n}\n";
+    for (what, ir) in [
+        ("metadata", metadata_ir),
+        ("token", token_ir),
+        ("tiêu đề", header_only),
+        ("gián tiếp metadata", indirect_metadata),
+        ("gián tiếp token", indirect_token),
+    ] {
+        let (pre, post) = (text_check(ir), text_post(ir));
+        assert!(has(&pre, "G16"), "trước tối ưu, {what}: {pre:?}");
+        assert!(has(&post, "G16"), "sau tối ưu, {what}: {post:?}");
+    }
+}
+
+/// G16 dương: `!gt.obl` hợp lệ (metadata GẮN trên lệnh, không phải toán hạng) và tên/chuỗi chứa chữ `metadata`/`token` KHÔNG bị báo (đã bỏ tên).
+#[test]
+fn g16_accepts_attached_metadata_and_lookalike_names_v4_15() {
+    let ir = "@static.token = global i64 0\n@\"static.metadata\" = global i64 0\n\
+define void @f() {\nbb0:\n  %metadata = load i64, ptr @static.token\n  store i64 %metadata, ptr @\"static.metadata\"\n  ret void\n}\n";
+    assert_eq!(text_check(ir), Vec::<String>::new());
+    assert_eq!(text_post(ir), Vec::<String>::new());
+}
+
+/// G14 (V4-12): `section` trên MỌI hàm (có thân hoặc khai báo) và MỌI global (kể cả số nguyên thuần/`zeroinitializer` mà G12 cho qua) ⇒ "G14",
+/// cả trước VÀ sau tối ưu. Phản ví dụ gồm các PoC của Gemini (`.init_array`, `.fini_array`, `.CRT$XC*`, `.init`).
+#[test]
+fn g14_rejects_section_on_functions_and_globals_v4_12() {
+    let cases = [
+        // global số nguyên thuần trong `.init_array` (địa chỉ tuyệt đối ở bản không-PIE): G12 cho qua, G14 phải bắt
+        "@static.x = global i64 4198400, section \".init_array\"\ndefine void @f() {\nbb0:\n  ret void\n}\n",
+        "@static.z = global [1 x i64] zeroinitializer, section \".fini_array\"\ndefine void @f() {\nbb0:\n  ret void\n}\n",
+        "@str.a = constant [2 x i8] c\"hi\", section \".CRT$XCU\"\ndefine void @f() {\nbb0:\n  ret void\n}\n",
+        // hàm định nghĩa trong `.init` (chạy trong `_init`)
+        "define void @f() section \".init\" {\nbb0:\n  ret void\n}\n",
+        // hàm chỉ khai báo mang section
+        "declare void @gritrt_exit(i32) section \".x\"\ndefine void @f() {\nbb0:\n  ret void\n}\n",
+    ];
+    for ir in cases {
+        let (pre, post) = (text_check(ir), text_post(ir));
+        assert!(has(&pre, "G14"), "trước tối ưu: {ir}\n{pre:?}");
+        assert!(has(&post, "G14"), "sau tối ưu: {ir}\n{post:?}");
+    }
+}
+
+/// G14 dương: hàm/global không `section` (kể cả tên chứa chữ `section`) giữ nguyên được chấp nhận.
+#[test]
+fn g14_accepts_globals_and_functions_without_section_v4_12() {
+    let ir = "@static.section = global i64 7\n@\"static.in section\" = global i64 0\n@str.s = constant [7 x i8] c\"section\"\n\
+define void @f() {\nbb0:\n  store i64 1, ptr @static.section\n  ret void\n}\n";
+    assert_eq!(text_check(ir), Vec::<String>::new());
+    assert_eq!(text_post(ir), Vec::<String>::new());
+}
+
+/// G8′ (V4-13a): lệnh GEP cũng qua lưới chữ — cờ `nuw`/`nsw` của BIỂU THỨC HẰNG trong chỉ số GEP (API `api_poison_flag` không thấy) ⇒ từ chối, cả trước VÀ
+/// sau tối ưu. Cụm cờ GEP hợp lệ (`inbounds nuw`, `nuw`) KHÔNG mở rộng: `nusw nuw` bị bắt (fail-closed).
+#[test]
+fn g8_prime_rejects_poison_flags_inside_gep_operands_v4_13a() {
+    let wrap = |gep: &str| {
+        format!(
+            "@static.a = global i64 0\ndefine void @f(ptr %p) {{\nbb0:\n  %q = {gep}\n  ret void\n}}\n"
+        )
+    };
+    for gep in [
+        "getelementptr i8, ptr %p, i64 sub nuw (i64 ptrtoint (ptr @static.a to i64), i64 8)",
+        "getelementptr i8, ptr %p, i64 sub nsw (i64 ptrtoint (ptr @static.a to i64), i64 8)",
+        "getelementptr inbounds nuw i8, ptr %p, i64 sub nuw (i64 ptrtoint (ptr @static.a to i64), i64 8)",
+        "getelementptr nusw nuw i8, ptr %p, i64 1",
+    ] {
+        let ir = wrap(gep);
+        let (pre, post) = (text_check(&ir), text_post(&ir));
+        assert!(
+            has(&pre, "cờ sinh poison/UB"),
+            "trước tối ưu, {gep}: {pre:?}"
+        );
+        assert!(
+            has(&post, "cờ sinh poison/UB"),
+            "sau tối ưu, {gep}: {post:?}"
+        );
+    }
+}
+
+/// G8′ dương: GEP hợp lệ mà codegen thật phát (`inbounds`, `inbounds nuw`, chỉ số struct) giữ nguyên được chấp nhận.
+#[test]
+fn g8_prime_accepts_the_gep_forms_codegen_emits_v4_13a() {
+    for gep in [
+        "getelementptr inbounds nuw i8, ptr %p, i64 8",
+        "getelementptr inbounds i8, ptr %p, i64 8",
+        "getelementptr inbounds { i64, i64 }, ptr %p, i64 0, i32 1",
+        "getelementptr inbounds [4 x i64], ptr %p, i64 0, i64 3",
+        "getelementptr i8, ptr %p, i64 8",
+    ] {
+        let ir = format!("define void @f(ptr %p) {{\nbb0:\n  %q = {gep}\n  ret void\n}}\n");
+        assert_eq!(text_check(&ir), Vec::<String>::new(), "trước: {gep}");
+        assert_eq!(text_post(&ir), Vec::<String>::new(), "sau: {gep}");
+    }
+}
+
+/// V4-13b KHOÁ (không đổi mã; G12 `a71b1d4` đã đóng): bộ khởi tạo global chứa BIỂU THỨC HẰNG có cờ (`sub nuw/nsw (…)`) bị G12 từ chối, ở `static.*`, `str.*`
+/// và `glir.g.*`, cả trước VÀ sau tối ưu. Nếu Guard CHẤP NHẬN ⇒ FN thật của G12 ⇒ DỪNG (ADR §28.6(4)).
+#[test]
+fn v4_13b_global_initializer_constant_expressions_stay_rejected_by_g12() {
+    for g in [
+        "@static.k = global i64 sub nsw (i64 ptrtoint (ptr @static.a to i64), i64 1)",
+        "@static.k = global i64 sub nuw (i64 ptrtoint (ptr @static.a to i64), i64 1)",
+        "@static.k = global [1 x i64] [i64 sub nuw (i64 ptrtoint (ptr @static.a to i64), i64 1)]",
+        "@str.q = constant i64 sub nsw (i64 ptrtoint (ptr @static.a to i64), i64 1)",
+        "@glir.g.s.q = private constant i64 sub nuw (i64 ptrtoint (ptr @static.a to i64), i64 1)",
+        "@static.k = global ptr getelementptr nuw (i8, ptr @static.a, i64 8)",
+    ] {
+        let ir = format!("@static.a = global i64 0\n{g}\n{F_DEF}");
+        let (pre, post) = (text_check(&ir), text_post(&ir));
+        assert!(has(&pre, "G12"), "trước tối ưu, {g}: {pre:?}");
+        assert!(has(&post, "G12"), "sau tối ưu, {g}: {post:?}");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// G15 (V4-14, ADR §28.9 (a), `docs/TCB_INTRINSICS.md` mục G): thuộc tính ĐIỂM GỌI. Phòng thủ — không tới được từ nguồn Grit (đo D0 lại: chỉ `noreturn` ở
+// `gritrt_abort`/`gritrt_exit` và `align` ở `llvm.memcpy/memmove`). IR văn bản dựng tay; mỗi ca khẳng định vi phạm có tiền tố "G15".
+
+const G15_PRE: &str = "G15 thuộc tính điểm gọi";
+
+/// IR đầy đủ (tự khai báo `gritrt_abort`): `body` đặt SAU các khai báo; `attrs` = dòng `attributes #0 = {…}`.
+fn g15_ir(decls: &str, body: &str, attrs: &str) -> String {
+    format!(
+        "declare void @gritrt_abort(i32) noreturn\n{decls}\ndefine void @g(ptr %p) {{\nbb0:\n  ret void\n}}\n\
+define void @f(ptr %p, ptr %q, ptr %fp) {{\nbb0:\n{body}\n  ret void\n}}\n{attrs}\n"
+    )
+}
+
+/// G15 (A)/(B): từ chối TRƯỚC tối ưu mọi thuộc tính điểm gọi ngoài danh sách cho phép đóng.
+#[test]
+fn g15_rejects_call_site_attributes_outside_the_closed_allowlist_v4_14() {
+    let nr = "attributes #0 = { noreturn }";
+    let cases: Vec<(&str, String)> = vec![
+        // (1) `noreturn` ở điểm gọi hàm Grit có thân
+        (
+            "noreturn ở hàm Grit có thân",
+            g15_ir("", "  call void @g(ptr %p) #0", nr),
+        ),
+        // (2) `noreturn` ở điểm gọi runtime CÓ trả về
+        (
+            "noreturn ở runtime có trả về",
+            g15_ir(
+                "declare void @gritrt_write_u64(i64)",
+                "  call void @gritrt_write_u64(i64 1) #0",
+                nr,
+            ),
+        ),
+        // (4) `noreturn nounwind` ở điểm gọi gritrt_abort
+        (
+            "noreturn nounwind ở gritrt_abort",
+            g15_ir(
+                "",
+                "  call void @gritrt_abort(i32 1) #0",
+                "attributes #0 = { noreturn nounwind }",
+            ),
+        ),
+        // (5) thêm thuộc tính chuỗi
+        (
+            "noreturn kèm chuỗi ở gritrt_abort",
+            g15_ir(
+                "",
+                "  call void @gritrt_abort(i32 1) #0",
+                "attributes #0 = { noreturn \"foo\"=\"bar\" }",
+            ),
+        ),
+        // (6) thuộc tính tham số ở gritrt_abort
+        (
+            "noundef tham số ở gritrt_abort",
+            g15_ir("", "  call void @gritrt_abort(i32 noundef 1) #0", nr),
+        ),
+        // (7) thuộc tính trả về
+        (
+            "nonnull trả về ở gritrt_heap_alloc",
+            g15_ir(
+                "declare ptr @gritrt_heap_alloc(i64)",
+                "  %r = call nonnull ptr @gritrt_heap_alloc(i64 8)",
+                "",
+            ),
+        ),
+        // (8) thuộc tính tham số ở hàm Grit
+        (
+            "noalias tham số",
+            g15_ir("", "  call void @g(ptr noalias %p)", ""),
+        ),
+        (
+            "byval tham số",
+            g15_ir("", "  call void @g(ptr byval([4 x i64]) %p)", ""),
+        ),
+        (
+            "dereferenceable tham số",
+            g15_ir("", "  call void @g(ptr dereferenceable(64) %p)", ""),
+        ),
+        // (9..12) intrinsic bộ nhớ
+        (
+            "memcpy noalias align 8",
+            g15_ir(
+                "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)",
+                "  call void @llvm.memcpy.p0.p0.i64(ptr noalias align 8 %p, ptr align 8 %q, i64 8, i1 false)",
+                "",
+            ),
+        ),
+        (
+            "memcpy align 32",
+            g15_ir(
+                "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)",
+                "  call void @llvm.memcpy.p0.p0.i64(ptr align 32 %p, ptr align 8 %q, i64 8, i1 false)",
+                "",
+            ),
+        ),
+        (
+            "memmove align 8 dereferenceable",
+            g15_ir(
+                "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)",
+                "  call void @llvm.memmove.p0.p0.i64(ptr align 8 dereferenceable(8) %p, ptr align 8 %q, i64 8, i1 false)",
+                "",
+            ),
+        ),
+        (
+            "memset align 8",
+            g15_ir(
+                "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)",
+                "  call void @llvm.memset.p0.i64(ptr align 8 %p, i8 0, i64 8, i1 false)",
+                "",
+            ),
+        ),
+        // `align` ở đối số KHÔNG phải con trỏ đích/nguồn (Param(2) là độ dài) — không được phép
+        (
+            "memcpy align ở Param(2)",
+            g15_ir(
+                "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)",
+                "  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %p, ptr align 8 %q, i64 align 8 8, i1 false)",
+                "",
+            ),
+        ),
+        // (14) lời gọi gián tiếp mang noreturn
+        (
+            "noreturn ở lời gọi gián tiếp",
+            g15_ir("", "  call void %fp(ptr %p) #0", nr),
+        ),
+        // (3) khai báo gritrt_abort KHÔNG noreturn nhưng điểm gọi có: điều kiện (iv)
+        (
+            "noreturn ở điểm gọi nhưng khai báo không",
+            "declare void @gritrt_abort(i32)\ndefine void @f() {\nbb0:\n  call void @gritrt_abort(i32 1) #0\n  ret void\n}\nattributes #0 = { noreturn }\n"
+                .to_string(),
+        ),
+    ];
+    for (what, ir) in cases {
+        let ctx = Context::create();
+        let w = world_from_text(&ctx, &ir);
+        let pre = w.check();
+        assert!(has(&pre, G15_PRE), "trước tối ưu, {what}: {pre:?}\n{ir}");
+    }
+}
+
+/// G15 dương: đúng các dạng codegen thật phát (trap `gritrt_abort` noreturn + `unreachable`; `gritrt_exit` noreturn; `llvm.memcpy` align 8/8; `llvm.memmove` align 1/1;
+/// `align` 2/4/16 trong trần; lời gọi trần) KHÔNG bị G15.
+#[test]
+fn g15_accepts_the_call_site_attributes_codegen_emits_v4_14() {
+    let ok: Vec<(&str, String)> = vec![
+        (
+            "trap",
+            "declare void @gritrt_abort(i32) noreturn\ndefine void @f() {\nbb0:\n  br label %trap.0\ntrap.0:\n  call void @gritrt_abort(i32 3) #0\n  unreachable\n}\nattributes #0 = { noreturn }\n"
+                .to_string(),
+        ),
+        (
+            "exit",
+            "declare void @gritrt_abort(i32) noreturn\ndeclare void @gritrt_exit(i32) noreturn\ndefine void @f() {\nbb0:\n  call void @gritrt_exit(i32 0) #0\n  ret void\n}\nattributes #0 = { noreturn }\n"
+                .to_string(),
+        ),
+        (
+            "memcpy 8/8",
+            g15_ir(
+                "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)",
+                "  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %p, ptr align 8 %q, i64 8, i1 false)",
+                "",
+            ),
+        ),
+        (
+            "memmove 1/1",
+            g15_ir(
+                "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)",
+                "  call void @llvm.memmove.p0.p0.i64(ptr align 1 %p, ptr align 1 %q, i64 8, i1 false)",
+                "",
+            ),
+        ),
+        (
+            "memcpy 16/2",
+            g15_ir(
+                "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)",
+                "  call void @llvm.memcpy.p0.p0.i64(ptr align 16 %p, ptr align 2 %q, i64 8, i1 false)",
+                "",
+            ),
+        ),
+        ("trần", g15_ir("", "  call void @g(ptr %p)", "")),
+    ];
+    for (what, ir) in ok {
+        let ctx = Context::create();
+        let w = world_from_text(&ctx, &ir);
+        let pre = w.check();
+        assert!(!has(&pre, "G15"), "trước tối ưu, {what}: {pre:?}\n{ir}");
+    }
+}
+
+/// G15 (a′), SAU tối ưu: thuộc tính chuỗi không an toàn ở điểm gọi (`UNSAFE_FP_ATTRS`) bị từ chối cả trước VÀ sau; thuộc tính enum/tham số KHÔNG bị cấm sau tối ưu.
+#[test]
+fn g15_rejects_unsafe_fp_call_site_strings_before_and_after_optimization_v4_14() {
+    for attr in [
+        "\"unsafe-fp-math\"=\"true\"",
+        "\"fp-contract\"=\"fast\"",
+        "\"no-nans-fp-math\"=\"true\"",
+    ] {
+        let ir = format!(
+            "define double @g(double %x) {{\nbb0:\n  ret double %x\n}}\n\
+define double @f(double %x) {{\nbb0:\n  %r = call double @g(double %x) #0\n  ret double %r\n}}\nattributes #0 = {{ {attr} }}\n"
+        );
+        let (pre, post) = (text_check(&ir), text_post(&ir));
+        assert!(has(&pre, "G15"), "trước tối ưu, {attr}: {pre:?}");
+        assert!(has(&post, "G15"), "sau tối ưu, {attr}: {post:?}");
+    }
+    // sau tối ưu KHÔNG cấm thuộc tính tham số/enum (LLVM tự suy)
+    let ir = "define void @g(ptr %p) {\nbb0:\n  ret void\n}\ndefine void @f(ptr %p) {\nbb0:\n  call void @g(ptr noalias nonnull %p)\n  ret void\n}\n";
+    assert!(
+        !has(&text_post(ir), "G15"),
+        "sau tối ưu không kiểm enum/tham số: {:?}",
+        text_post(ir)
+    );
+}
+
+/// G15 — đột biến sống (`tools/mut.py` lô G15): (1) lệnh KHÔNG phải `call` đứng TRƯỚC lời gọi vi phạm không được làm Guard bỏ qua phần còn lại của khối;
+/// (2) SAU tối ưu chuỗi vô hại ở điểm gọi KHÔNG bị cấm (chỉ `UNSAFE_FP_ATTRS`), nhưng TRƯỚC tối ưu thì bị; (3) mỗi thuộc tính chuỗi một thông điệp (không dừng ở
+/// cái đầu); (4) sau tối ưu, chuỗi không an toàn đứng SAU thuộc tính enum cùng vị trí vẫn bị bắt.
+#[test]
+fn g15_scans_the_whole_block_and_every_attribute_v4_14() {
+    // (1) `add` trước lời gọi vi phạm
+    let ir = g15_ir(
+        "",
+        "  %x = add i64 1, 2\n  %y = add i64 %x, 3\n  call void @g(ptr noalias %p)",
+        "",
+    );
+    let ctx = Context::create();
+    let pre = world_from_text(&ctx, &ir).check();
+    assert!(
+        has(&pre, G15_PRE),
+        "lời gọi sau lệnh khác phải bị bắt: {pre:?}"
+    );
+    // (2) chuỗi vô hại: trước ⇒ vi phạm, sau ⇒ KHÔNG
+    let harmless = "define void @g(ptr %p) {\nbb0:\n  ret void\n}\n\
+define void @f(ptr %p) {\nbb0:\n  call void @g(ptr %p) #0\n  ret void\n}\nattributes #0 = { \"foo\"=\"bar\" }\n";
+    assert!(
+        has(&text_check(harmless), G15_PRE),
+        "trước: {:?}",
+        text_check(harmless)
+    );
+    assert!(
+        !has(&text_post(harmless), "G15"),
+        "sau tối ưu chuỗi vô hại không bị cấm: {:?}",
+        text_post(harmless)
+    );
+    // (3) hai thuộc tính chuỗi ⇒ hai thông điệp
+    let two = "define void @g(ptr %p) {\nbb0:\n  ret void\n}\n\
+define void @f(ptr %p) {\nbb0:\n  call void @g(ptr %p) #0\n  ret void\n}\nattributes #0 = { \"a\"=\"1\" \"b\"=\"2\" }\n";
+    let n = text_check(two)
+        .iter()
+        .filter(|s| s.starts_with(G15_PRE))
+        .count();
+    assert_eq!(n, 2, "mỗi thuộc tính một thông điệp: {:?}", text_check(two));
+    // (4) sau tối ưu: enum rồi chuỗi không an toàn cùng vị trí ⇒ vẫn bắt chuỗi
+    let mixed = "define void @g(ptr %p) {\nbb0:\n  ret void\n}\n\
+define void @f(ptr %p) {\nbb0:\n  call void @g(ptr %p) #0\n  ret void\n}\nattributes #0 = { nounwind \"unsafe-fp-math\"=\"true\" }\n";
+    assert!(
+        has(&text_post(mixed), "G15"),
+        "sau tối ưu: {:?}",
+        text_post(mixed)
+    );
+}
+
+/// G15 (A) — từng điều kiện của ngoại lệ `noreturn` phải TỰ GIỮ (đột biến tay V4-14): (ii) callee KHÔNG phải `gritrt_abort`/`gritrt_exit` dù khai báo của nó cũng `noreturn`;
+/// (iii) callee TÊN `gritrt_abort` nhưng có THÂN (không phải khai báo); (A) thuộc tính enum KHÁC `noreturn` (đứng một mình) ở điểm gọi `gritrt_abort`.
+#[test]
+fn g15_noreturn_exception_needs_every_condition_v4_14() {
+    let nr = "attributes #0 = { noreturn }";
+    let cases: Vec<(&str, String)> = vec![
+        (
+            "(ii) runtime khác, khai báo cũng noreturn",
+            g15_ir(
+                "declare void @gritrt_write_u64(i64) noreturn",
+                "  call void @gritrt_write_u64(i64 1) #0",
+                nr,
+            ),
+        ),
+        (
+            "(iii) gritrt_abort có thân",
+            format!(
+                "define void @gritrt_abort(i32 %c) noreturn {{\nbb0:\n  unreachable\n}}\ndefine void @f() {{\nbb0:\n  call void @gritrt_abort(i32 1) #0\n  ret void\n}}\n{nr}\n"
+            ),
+        ),
+        (
+            "enum khác noreturn một mình",
+            g15_ir(
+                "",
+                "  call void @gritrt_abort(i32 1) #0",
+                "attributes #0 = { nounwind }",
+            ),
+        ),
+    ];
+    for (what, ir) in cases {
+        let ctx = Context::create();
+        let pre = world_from_text(&ctx, &ir).check();
+        assert!(has(&pre, G15_PRE), "{what}: {pre:?}\n{ir}");
+    }
 }

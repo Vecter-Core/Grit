@@ -4,7 +4,10 @@
 //! hằng không nguyên; G0309 kiểu có cỡ tràn `u64` hoặc > `isize::MAX`. ADR-P2-02 Q8 (static ghi được): G0111 hàm khởi tạo, G0112 thứ tự khởi tạo.
 //! ADR-P2-13 §4.1(g) (`spawn`): G0113 `fn @f` sai vị trí (chỉ đối số 0 của `call @gritrt_spawn`), G0114 đích `@f` sai (không phải `fn` có thân
 //! tên `gt.tramp.<chữ số>` chữ ký `(ptr) -> void`; duyệt diff S10/S11 (FB-S11a): MỌI hàm tên bước đệm phải `(ptr) -> void` và không bị gọi trực tiếp).
-use crate::{AtomicOrd, Func, Inst, Module, Opd, Term, Ty};
+//! L17-D2 (ADR §28.3, siết phòng thủ): GL1 G0113 đối số 0 của `gritrt_spawn` phải là `fn @…` (hai chiều); GL2 G0108 `condbr` hai đích trùng;
+//! GL3 G0304 `icmp` thứ tự trên `ptr`; GL4 G0115 loại abort ngoài `ABORT_KINDS`; GL5 G0309 chỉ số mảng/số trường > `u32::MAX`; GL7 G0205/G0401
+//! thứ tự SSA cùng khối và phi ≥ 1 mục kể cả ở khối không tới được; GL8 G0309 kiểu lồng quá `MAX_TY_DEPTH` (verify trả ngay). (GL6 DỪNG, xem HISTORY.)
+use crate::{AtomicOrd, CmpPred, Func, Inst, Module, Opd, Term, Ty};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// (ngữ cảnh, toán hạng, khối, chỉ số lệnh, khối tiền nhiệm của phi) → kiểu toán hạng
@@ -190,8 +193,101 @@ fn check_value_ty(cx: &mut Cx, what: &str, t: &Ty) {
     }
 }
 
+/// GL8 (V4-43(2), ADR §28.3): trần độ sâu lồng của kiểu — CHÍNH hằng mà `parse.rs` dùng (kiểu ở độ sâu `d` hợp lệ iff `d ≤ MAX_TY_DEPTH`;
+/// gốc ở độ sâu 0). `Module` dựng bằng mã (glirgen) không qua parser, nên verifier tự giữ trần: `has_void`/`size_ok`/`checked_layout`/`layout`
+/// đệ quy không trần ⇒ sập stack với kiểu lồng hàng nghìn tầng.
+pub const MAX_TY_DEPTH: u32 = 64;
+
+enum TyBad {
+    /// GL8: lồng quá `MAX_TY_DEPTH`
+    Deep,
+    /// GL5: chỉ số mảng / số trường vượt `u32::MAX` (bộ hạ LLVM đòi `u32`; `size_ok` bỏ sót mảng phần tử cỡ 0 hoặc < `isize::MAX` byte)
+    Index,
+}
+
+/// Duyệt kiểu CÓ TRẦN (dừng ngay khi vượt `MAX_TY_DEPTH` ⇒ độ sâu đệ quy ≤ 65 bất kể kiểu sâu cỡ nào).
+fn ty_check(t: &Ty, depth: u32) -> Result<(), TyBad> {
+    if depth > MAX_TY_DEPTH {
+        return Err(TyBad::Deep);
+    }
+    match t {
+        Ty::Struct(fs) => {
+            if u32::try_from(fs.len()).is_err() {
+                return Err(TyBad::Index);
+            }
+            fs.iter().try_for_each(|f| ty_check(f, depth + 1))
+        }
+        Ty::Array(e, n) => {
+            if *n > u64::from(u32::MAX) {
+                return Err(TyBad::Index);
+            }
+            ty_check(e, depth + 1)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Gọi `f(tên hàm/mục, kiểu)` cho MỌI `Ty` của module: tham số/trả về của `declare`/`fn`, slot, static, mọi kiểu trong lệnh (kể cả `ret` của
+/// `call` không gán, kiểu của hằng nguyên) và terminator.
+fn for_each_ty<'a>(m: &'a Module, mut f: impl FnMut(&'a str, &'a Ty)) {
+    for d in &m.decls {
+        d.params.iter().chain([&d.ret]).for_each(|t| f(&d.name, t));
+    }
+    for s in &m.statics {
+        f(&s.name, &s.ty);
+    }
+    for g in &m.funcs {
+        g.params
+            .iter()
+            .map(|p| &p.1)
+            .chain([&g.ret])
+            .for_each(|t| f(&g.name, t));
+        g.slots.iter().for_each(|s| f(&g.name, &s.1));
+        for b in &g.blocks {
+            for i in &b.insts {
+                inst_value_tys(i).into_iter().for_each(|t| f(&g.name, t));
+                if let Inst::Call { ret, .. } = i {
+                    f(&g.name, ret);
+                }
+                for o in inst_opds(i) {
+                    if let Opd::Int(t, _) = o {
+                        f(&g.name, t);
+                    }
+                }
+            }
+            match &b.term {
+                Term::CondBr(Opd::Int(t, _), ..) | Term::Ret(Some((_, Opd::Int(t, _)))) => {
+                    f(&g.name, t);
+                }
+                _ => {}
+            }
+            if let Term::Ret(Some((t, _))) = &b.term {
+                f(&g.name, t);
+            }
+        }
+    }
+}
+
 pub fn verify(m: &Module) -> Vec<String> {
     let mut out = Vec::new();
+    // GL5/GL8: duyệt MỌI kiểu của module có trần độ sâu TRƯỚC mọi kiểm tra đệ quy không trần. GL5 (chỉ số > `u32::MAX`) báo thêm vào các
+    // G0308/G0309 cũ; GL8 (lồng quá `MAX_TY_DEPTH`) ⇒ TRẢ NGAY chỉ với các lỗi này (không gọi `has_void`/`size_ok`/`checked_layout`).
+    let mut too_deep = false;
+    for_each_ty(m, |n, t| match ty_check(t, 0) {
+        Ok(()) => {}
+        Err(TyBad::Index) => out.push(format!(
+            "G0309: @{n}: GL5: kiểu có chỉ số mảng/số trường vượt u32::MAX"
+        )),
+        Err(TyBad::Deep) => {
+            too_deep = true;
+            out.push(format!(
+                "G0309: @{n}: GL8: kiểu lồng quá {MAX_TY_DEPTH} tầng"
+            ));
+        }
+    });
+    if too_deep {
+        return out;
+    }
     let mut dseen = BTreeSet::new();
     for d in &m.decls {
         if !dseen.insert(&d.name) {
@@ -376,6 +472,16 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
     let mut succ: Vec<Vec<usize>> = vec![Vec::new(); n];
     let mut pred: Vec<Vec<usize>> = vec![Vec::new(); n];
     for (i, b) in f.blocks.iter().enumerate() {
+        // GL2 (V4-40, ADR §28.3): `condbr %c, X, X` bị CẤM (dùng `br`): danh sách tiền nhiệm không bao giờ có cặp trùng nên so TẬP của
+        // G0401 đúng nghĩa đa tập (LLVM bác phi 1 mục, nhận phi 2 mục — verifier cũ làm ngược lại).
+        if let Term::CondBr(_, a, b2) = &b.term
+            && a == b2
+        {
+            cx.err(
+                "G0108",
+                format!("GL2: condbr hai đích trùng `{a}` (dùng `br`)"),
+            );
+        }
         for t in term_targets(&b.term) {
             match idx.get(t) {
                 Some(&j) => {
@@ -485,13 +591,13 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
                         None
                     }
                     Some((db, di, t)) => {
+                        // GL7(a) (V4-43, ADR §28.3): dùng giá trị định nghĩa CÙNG khối phải đứng sau định nghĩa, BẤT KỂ khối có tới được hay
+                        // không (tự tham chiếu `%x = add %x, 1` ở khối chết bị bác như LLVM). Dùng CHÉO khối từ khối không tới được vẫn được
+                        // nhận (GL7(c), như LLVM: mã chết được coi là bị mọi khối trội).
                         let ok = match phi_pred {
                             Some(p) => !reach[p] || dom[p].contains(db),
-                            None => {
-                                !reach[bi]
-                                    || (*db == bi && *di < ii)
-                                    || (*db != bi && dom[bi].contains(db))
-                            }
+                            None if *db == bi => *di < ii,
+                            None => !reach[bi] || dom[bi].contains(db),
                         };
                         if !ok {
                             cx.err("G0205", format!("`%{v}` không trội (dominate) chỗ dùng"));
@@ -535,6 +641,17 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
                     format!(
                         "bước đệm `@{callee}` bị gọi trực tiếp (chỉ được làm đích `gritrt_spawn`)"
                     ),
+                );
+            }
+            // GL1 (V4-07, ADR §28.3), chiều NGƯỢC: lời gọi `gritrt_spawn` (bất kể `@gritrt_spawn` là `declare` runtime hay không) phải có
+            // đối số 0 là `fn @…`; con trỏ khác (`null`, `%p`, `@g`, `$s`) làm luồng mới nhảy vào địa chỉ tuỳ ý. Chiều thuận (G0113/G0114) ở dưới.
+            if let Inst::Call { callee, args, .. } = i
+                && callee == SPAWN
+                && !matches!(args.first(), Some(Opd::Func(_)))
+            {
+                cx.err(
+                    "G0113",
+                    format!("GL1: đối số 0 của `call @{SPAWN}` phải là `fn @bước_đệm`"),
                 );
             }
             for (k, o) in inst_opds(i).into_iter().enumerate() {
@@ -605,7 +722,16 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
                 }
                 _ => cx.err("G0303", format!("ret không khớp kiểu trả về {:?}", f.ret)),
             },
-            Term::Br(_) | Term::Abort(_) => {}
+            Term::Br(_) => {}
+            // GL4 (V4-42a, ADR §28.3): loại abort PHẢI thuộc bảng đóng `ABORT_KINDS` (bộ hạ vốn đã bác; thông dịch nhận mọi chuỗi)
+            Term::Abort(k) => {
+                if !crate::ABORT_KINDS.contains(&k.as_str()) {
+                    cx.err(
+                        "G0115",
+                        format!("GL4: loại abort `{k}` ngoài bảng ABORT_KINDS"),
+                    );
+                }
+            }
         }
     }
     cx.errs
@@ -642,9 +768,16 @@ fn check_inst(
             expect(cx, a, ty);
             expect(cx, b, ty);
         }
-        Inst::ICmp { ty, a, b, .. } => {
+        Inst::ICmp { pred, ty, a, b, .. } => {
             if !ty.is_int() && *ty != Ty::Ptr {
                 cx.err("G0304", format!("icmp trên kiểu {ty:?}"));
+            }
+            // GL3 (V4-41, ADR §28.3): trên `ptr` chỉ `eq`/`ne` (khớp thông dịch: vị từ thứ tự là `Ub`); so địa chỉ khác vùng vô nghĩa
+            if *ty == Ty::Ptr && !matches!(pred, CmpPred::Eq | CmpPred::Ne) {
+                cx.err(
+                    "G0304",
+                    format!("GL3: icmp thứ tự {pred:?} trên `ptr` (chỉ eq/ne)"),
+                );
             }
             expect(cx, a, ty);
             expect(cx, b, ty);
@@ -777,6 +910,10 @@ fn check_inst(
             }
         }
         Inst::Phi { ty, ins, .. } => {
+            // GL7(b): phi có ≥ 1 mục vào (phi 0 mục ở khối không tiền nhiệm trước đây qua do hai tập rỗng bằng nhau)
+            if ins.is_empty() {
+                cx.err("G0401", "GL7: phi không có mục vào nào".into());
+            }
             let names: BTreeSet<&str> = ins.iter().map(|(_, b)| b.as_str()).collect();
             let want: BTreeSet<&str> = pred[bi]
                 .iter()

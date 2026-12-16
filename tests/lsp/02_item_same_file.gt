@@ -1,0 +1,24 @@
+// Mẫu LSP: item cùng tệp — hàm, struct (kiểu trong tham số, literal), enum + biến thể.
+▢ P { v: i64 }
+⊔ Color { Red, Green }
+ƒ helper() → u32 ! ∅ { 1u32 }
+ƒ mk(v: i64) → P ! ∅ { P { v: v } }
+ƒ pick() → Color ! ∅ { Color::Green }
+ƒ main() → u32 ! ∅ {
+  q ≔ mk(2i64);
+  c ≔ pick();
+  helper()
+}
+ƒ rank(c: Color) → u32 ! ∅ { ⌥ c { Red ↦ 1u32, Green ↦ 2u32, } }
+// lsp-def 8:7 => -:5:3
+// lsp-def 10:3 => -:4:3
+// lsp-def 5:24 => -:2:3
+// lsp-def 5:16 => -:2:3
+// lsp-def 6:12 => -:3:3
+// lsp-def 6:24 => -:3:3
+// lsp-def 6:31 => -:3:16
+// lsp-hover 10:3 => `helper`: `ƒ() → u32 ! ∅`
+// lsp-hover 8:3 => `q`: `P`
+// lsp-def 12:36 => -:3:11
+// lsp-def 12:48 => -:3:16
+// lsp-def 12:11 => -:3:3

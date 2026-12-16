@@ -90,7 +90,7 @@ stage_gtrt() {
   env -u CARGO_TARGET_DIR cargo test --manifest-path runtime/gt-rt/Cargo.toml 2>&1 | grep "test result" | head -1; [ "${PIPESTATUS[0]}" = 0 ] || return 1
 }
 stage_fmt() { cargo fmt --all --check && echo FMT_OK; }
-stage_clippy() { cargo clippy --workspace --all-targets -- -D warnings 2>&1 | tail -5; local c=${PIPESTATUS[0]}; echo "CLIPPY_EXIT=$c"; return "$c"; }
+stage_clippy() { cargo clippy --workspace --all-targets -- -D warnings 2>&1; local c=${PIPESTATUS[0]}; echo "CLIPPY_EXIT=$c"; return "$c"; }
 stage_audit() { cargo audit 2>&1 | tail -3; local c=${PIPESTATUS[0]}; echo "AUDIT_EXIT=$c"; return "$c"; }
 stage_expect() {
   local r=0
