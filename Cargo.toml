@@ -1,7 +1,7 @@
 # Workspace gốc của Grit (Phase 1 — Seed). Crate được thêm vào `members` ở đúng milestone của nó (crates/TASK.md).
 [workspace]
 resolver = "3"
-members = ["crates/gt-span", "crates/gt-lexer", "crates/gt-diag", "crates/gt-ast", "crates/gt-parser", "crates/gt-stack", "crates/gt-fmt", "crates/gt-resolve", "crates/gt-types", "crates/gt-layout", "crates/gt-glir", "crates/gt-glirgen", "crates/gt-mir", "crates/gt-dataflow", "crates/gt-borrowck", "crates/gt-oblig", "crates/gt-effects", "crates/gt-conc", "crates/gt-term", "crates/gt-kernel", "crates/gt-secrets", "crates/gt-llvm", "crates/gt-guard", "crates/gt-codegen-llvm", "crates/gt-glirllvm", "crates/gt-driver", "crates/gt-invcheck", "crates/rig"]
+members = ["crates/gt-span", "crates/gt-lexer", "crates/gt-diag", "crates/gt-ast", "crates/gt-parser", "crates/gt-stack", "crates/gt-fmt", "crates/gt-resolve", "crates/gt-types", "crates/gt-layout", "crates/gt-glir", "crates/gt-glirgen", "crates/gt-mir", "crates/gt-dataflow", "crates/gt-borrowck", "crates/gt-oblig", "crates/gt-effects", "crates/gt-conc", "crates/gt-term", "crates/gt-kernel", "crates/gt-secrets", "crates/gt-llvm", "crates/gt-guard", "crates/gt-codegen-llvm", "crates/gt-glirllvm", "crates/gt-driver", "crates/gt-invcheck", "crates/gt-rank", "crates/rig"]
 
 [workspace.package]
 edition = "2024"
@@ -35,4 +35,10 @@ opt-level = 2
 
 # R1: gt-invcheck chạy trên đường biên dịch của chế độ `--checks=cross`; tối ưu như các crate nóng khác (vẫn giữ kiểm tràn của dev).
 [profile.dev.package.gt-invcheck]
+opt-level = 2
+
+# R8: gt-rank (đoán) và thông dịch MIR của gt-mir (oracle `rank_oracle` chạy 2 triệu bước × 16 đầu vào × 400 chương trình) tối ưu như các crate nóng (vẫn giữ kiểm tràn của dev).
+[profile.dev.package.gt-rank]
+opt-level = 2
+[profile.dev.package.gt-mir]
 opt-level = 2

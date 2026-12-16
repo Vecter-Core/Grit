@@ -27,7 +27,7 @@ mod gt_codegen_llvm {
     }
 }
 
-const USAGE: &str = "dùng: gritc <lệnh> …\n  gritc check <tệp|thư mục> [--json] [--deny-yellow] [--checks=all|proven (mặc định: all; proven là THỬ NGHIỆM: xoá check đã chứng minh, in ghi chú N0606, không dùng với release)]\n  gritc build <tệp|thư mục> [-o ra.exe|ra.gtmir] [--backend=llvm|interpreter (mặc định: llvm nếu bản dựng có)] [--profile=dev|release|release-o2 (mặc định: dev; release và release-o2 đã có bằng chứng thực nghiệm dev≡release, KHÔNG phải chứng minh: ADR-036 §9)] [--json] [--deny-yellow] [--checks=all|proven (mặc định: all; proven là THỬ NGHIỆM: xoá check đã chứng minh, in ghi chú N0606, không dùng với release)]\n  gritc run   <tệp|thư mục> [--backend=llvm|interpreter (mặc định: llvm nếu bản dựng có)] [--profile=dev|release|release-o2 (mặc định: dev; release và release-o2 đã có bằng chứng thực nghiệm dev≡release, KHÔNG phải chứng minh: ADR-036 §9)] [--json] [--deny-yellow] [--checks=all|proven (mặc định: all; proven là THỬ NGHIỆM: xoá check đã chứng minh, in ghi chú N0606, không dùng với release)]\n  gritc explain <mã>\n  gritc fmt <tệp> [--check]\n  gritc lsp      (máy chủ LSP qua stdio: chẩn đoán + định dạng; xem editors/vscode)\n  gritc doctor   (kiểm môi trường: LLVM, runtime, trình liên kết, thư mục tạm; dựng và chạy thử một chương trình)\n  gritc --version\nMã thoát: 0 qua | 1 ĐỎ (hoặc VÀNG khi --deny-yellow) | 2 ICE | 3 lỗi dùng/IO | run: 70 abort, 71 hết giới hạn bộ chạy, 100+s trạng thái chương trình\n";
+const USAGE: &str = "dùng: gritc <lệnh> …\n  gritc check <tệp|thư mục> [--json] [--deny-yellow] [--checks=all|proven (mặc định: all; proven là THỬ NGHIỆM: xoá check đã chứng minh, in ghi chú N0606, không dùng với release)] [--term=ranking (THỬ NGHIỆM R8: gỡ E0701 khi kernel chứng nhận hàm xếp hạng, ghi chú N0607, không dùng với release; --verbose in hàm xếp hạng)]\n  gritc build <tệp|thư mục> [-o ra.exe|ra.gtmir] [--backend=llvm|interpreter (mặc định: llvm nếu bản dựng có)] [--profile=dev|release|release-o2 (mặc định: dev; release và release-o2 đã có bằng chứng thực nghiệm dev≡release, KHÔNG phải chứng minh: ADR-036 §9)] [--json] [--deny-yellow] [--checks=all|proven (mặc định: all; proven là THỬ NGHIỆM: xoá check đã chứng minh, in ghi chú N0606, không dùng với release)] [--term=ranking (THỬ NGHIỆM R8: gỡ E0701 khi kernel chứng nhận hàm xếp hạng, ghi chú N0607, không dùng với release; --verbose in hàm xếp hạng)]\n  gritc run   <tệp|thư mục> [--backend=llvm|interpreter (mặc định: llvm nếu bản dựng có)] [--profile=dev|release|release-o2 (mặc định: dev; release và release-o2 đã có bằng chứng thực nghiệm dev≡release, KHÔNG phải chứng minh: ADR-036 §9)] [--json] [--deny-yellow] [--checks=all|proven (mặc định: all; proven là THỬ NGHIỆM: xoá check đã chứng minh, in ghi chú N0606, không dùng với release)] [--term=ranking (THỬ NGHIỆM R8: gỡ E0701 khi kernel chứng nhận hàm xếp hạng, ghi chú N0607, không dùng với release; --verbose in hàm xếp hạng)]\n  gritc explain <mã>\n  gritc fmt <tệp> [--check]\n  gritc lsp      (máy chủ LSP qua stdio: chẩn đoán + định dạng; xem editors/vscode)\n  gritc doctor   (kiểm môi trường: LLVM, runtime, trình liên kết, thư mục tạm; dựng và chạy thử một chương trình)\n  gritc --version\nMã thoát: 0 qua | 1 ĐỎ (hoặc VÀNG khi --deny-yellow) | 2 ICE | 3 lỗi dùng/IO | run: 70 abort, 71 hết giới hạn bộ chạy, 100+s trạng thái chương trình\n";
 
 #[derive(Debug)]
 struct Cli {
@@ -36,6 +36,8 @@ struct Cli {
     json: bool,
     deny_yellow: bool,
     checks: Checks,
+    ranking: bool,
+    verbose: bool,
     out: Option<String>,
     fmt_check: bool,
     backend: Backend,
@@ -73,6 +75,8 @@ fn parse(args: &[String]) -> Result<Cli, String> {
         json: false,
         deny_yellow: false,
         checks: crate::pipeline::DEFAULT_CHECKS,
+        ranking: false,
+        verbose: false,
         out: None,
         fmt_check: false,
         backend: default_backend(),
@@ -87,6 +91,8 @@ fn parse(args: &[String]) -> Result<Cli, String> {
             "--checks=all" => cli.checks = Checks::All,
             "--checks=proven" => cli.checks = Checks::Proven,
             "--checks=cross" => cli.checks = Checks::CrossChecked,
+            "--term=ranking" => cli.ranking = true,
+            "--verbose" => cli.verbose = true,
             "--backend=interpreter" => cli.backend = Backend::Interpreter,
             "--backend=llvm" => cli.backend = Backend::Llvm,
             "--profile=dev" => cli.profile = gt_codegen_llvm::Opt::Dev,
@@ -125,6 +131,9 @@ fn parse(args: &[String]) -> Result<Cli, String> {
                     "`{s}`: chỉ nhận --profile=dev, --profile=release hoặc --profile=release-o2"
                 ));
             }
+            s if s.starts_with("--term=") => {
+                return Err(format!("`{s}`: chỉ nhận --term=ranking"));
+            }
             s if s.starts_with("--checks=") => {
                 return Err(format!("`{s}`: chỉ nhận --checks=all hoặc --checks=proven"));
             }
@@ -141,6 +150,13 @@ fn parse(args: &[String]) -> Result<Cli, String> {
     if cli.checks != Checks::All && cli.profile.is_release() {
         return Err(
             "`--checks=proven`/`--checks=cross` (thử nghiệm: xoá check đã chứng minh) không được dùng cùng `--profile=release*`: hồ sơ release luôn giữ mọi check"
+                .to_string(),
+        );
+    }
+    // R8 nhận THÊM chương trình (gỡ E0701) nên cũng là thử nghiệm, không dùng cho hồ sơ release
+    if cli.ranking && cli.profile.is_release() {
+        return Err(
+            "`--term=ranking` (thử nghiệm R8: nhận thêm vòng lặp bằng hàm xếp hạng) không được dùng cùng `--profile=release*`"
                 .to_string(),
         );
     }
@@ -203,10 +219,17 @@ fn options(cli: &Cli) -> Options {
         deny_yellow: cli.deny_yellow,
         fault,
         edition: cli.edition,
+        ranking: cli.ranking,
     }
 }
 
 fn emit(res: &CheckResult, cli: &Cli, phase: Phase, run: Option<&RunReport>, att: Option<&str>) {
+    if cli.verbose {
+        // R8: hàm xếp hạng đã chứng nhận (stderr, không lẫn vào JSON/văn bản chẩn đoán); chế độ thường không in gì
+        for n in &res.ranking_notes {
+            eprintln!("{n}");
+        }
+    }
     if cli.json {
         println!("{}", json_report(res, cli.deny_yellow, phase, run, att));
     } else {

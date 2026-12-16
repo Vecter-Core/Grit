@@ -10,6 +10,7 @@ pub mod lsp;
 #[cfg(feature = "llvm")]
 pub mod native;
 pub mod pipeline;
+pub mod ranking;
 pub mod render;
 pub mod runner;
 pub mod sha256;

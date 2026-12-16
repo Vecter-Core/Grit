@@ -120,6 +120,7 @@ dependencies = [
  "gt-mir",
  "gt-oblig",
  "gt-parser",
+ "gt-rank",
  "gt-resolve",
  "gt-secrets",
  "gt-span",
@@ -278,6 +279,22 @@ dependencies = [
  "gt-lexer",
  "gt-span",
  "gt-stack",
+]
+
+[[package]]
+name = "gt-rank"
+version = "0.0.1"
+dependencies = [
+ "gt-ast",
+ "gt-diag",
+ "gt-invcheck",
+ "gt-kernel",
+ "gt-mir",
+ "gt-oblig",
+ "gt-parser",
+ "gt-resolve",
+ "gt-term",
+ "gt-types",
 ]
 
 [[package]]

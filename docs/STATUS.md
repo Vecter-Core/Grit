@@ -28,6 +28,8 @@ Nhãn hiện hành: **`1.0.0-rc7`** (ứng viên, **CHƯA** phải `1.0.0-seed`)
 
 **R1 (2026-12-16, Sonnet; nhánh `feat/r1-invcheck-crosscheck`; CHƯA cổng sạch/CI):** `gritc check --checks=cross` (mặc định TẮT) chỉ xoá `Assert` khi M7 xoá VÀ gt-invcheck (ngoài TCB) xác nhận: 356/362 trên `tests/pass`, "thêm" 104 không xoá; xem HISTORY mục R1.
 
+**R8 (2026-12-16, Sonnet; nhánh `feat/r8-ranking-accept` từ đầu nhánh R1; CHƯA cổng sạch/CI):** `gritc check --term=ranking` (mặc định TẮT, cấm với release) chỉ GỠ E0701 của vòng `⟳ cond` khi kernel chứng nhận hàm xếp hạng: `rankbench 3000 strip narrow` R8 nhận 1182, nhận-mà-cạn-nhiên-liệu 0, M8-nhận-R8-bác 0; phép dịch của gt-invcheck thành TCB cho quyết định đó (`TCB_INTRINSICS.md` mục R8, CHỜ DUYỆT); đột biến 49/80 giết, 31 sống sót ghi `docs/MUT_R8.jsonl`; xem HISTORY mục R8.
+
 **Ghi chú duyệt (2026-12-15, cập nhật):** `crates/gt-codegen-llvm/src/lower.rs` và diff Guard G14, G15, G16, G8′, G12(b) ĐÃ DUYỆT lúc 16:04 UTC 2026-12-15 sau khi Opus đọc chéo, không thấy lỗi an toàn (nguồn: tin liên phiên được Giang cho phép; văn bản gốc không có trong commit; thay căn cứ cũ ở `abe0f94`). Mọi nhãn/READINESS/TCB khác KHÔNG đổi; Guard G11, G12 (không (b)) vẫn CHỜ DUYỆT; GL1–GL9 CHỜ DUYỆT; Windows/COFF đầy đủ CHƯA KIỂM.
 
 **GÓI 12 phần 2 (2026-11-21):** mượn hai pha (ADR-C14), ép `&[T; N]` → `&[T]` (ADR-C15), vòng/đệ quy qua `/` và `%` chứng minh được dừng
