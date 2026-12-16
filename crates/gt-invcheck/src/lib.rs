@@ -1088,6 +1088,8 @@ pub struct HeadResult {
     pub head: u32,
     /// ứng viên xếp hạng ĐẦU TIÊN qua được mọi cạnh lùi vào `head` (vắng = chưa chứng minh vòng dừng)
     pub rank: Option<Term>,
+    /// NGHIÊN CỨU R7: MỌI ứng viên qua được (mỗi cái cho một cận số vòng hợp lệ `f(lúc vào) + 1`; lấy min để cận khít hơn)
+    pub ranks: Vec<Term>,
     pub tried: usize,
 }
 
@@ -1357,9 +1359,18 @@ fn run(
         } else {
             (0..tried).find(|i| !fail.contains(i))
         };
+        let ranks = if pick.is_some() {
+            (0..tried)
+                .filter(|i| !fail.contains(i))
+                .filter_map(|i| ck.rf.get(&h).and_then(|v| v.get(i)).cloned())
+                .collect()
+        } else {
+            Vec::new()
+        };
         term.heads.push(HeadResult {
             head: h as u32,
             rank: pick.and_then(|i| ck.rf.get(&h).and_then(|v| v.get(i)).cloned()),
+            ranks,
             tried,
         });
     }

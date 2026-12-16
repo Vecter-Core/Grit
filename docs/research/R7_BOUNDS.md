@@ -41,8 +41,27 @@ Lệnh: `GT_BOUND=1 ./target/release/examples/rankbench 3000 strip narrow` (log 
 
 - Cận đúng trên mọi lần vào vòng đo được và có giá trị thực dụng: trung bình chỉ gấp ~2,4 lần số vòng thật. Độ lỏng chủ yếu do R8 chọn
   ứng viên ĐẦU TIÊN qua được (ví dụ `max_kiểu − x` thay cho `a − x`), không do định lý.
-- Bước 2 (đề xuất): chọn hàm xếp hạng NHỎ NHẤT trong các ứng viên qua được (so điểm từng cặp bằng kernel: `f₁ ≤ f₂` dưới bất biến đầu vòng)
-  để cận khít hơn; đo lại tỉ lệ 42,4 %.
+- Bước 2: xem §6.
 - Bước 3 (đề xuất): cận cho cả thân hàm = tổng/tích theo cây vòng lồng nhau (vòng trong: cận theo `f` lúc vào vòng trong, lấy cận trên
   bằng khoảng M7 của biến ở đầu vòng ngoài). Đây là phần còn thiếu để có "cận chi phí runtime" tĩnh của R7.
 - Chưa đưa vào trình biên dịch; không đổi TCB (chỉ đọc chứng chỉ R8).
+
+## 6. Bước 2: lấy min trên MỌI hàm xếp hạng qua được (ĐÃ KIỂM)
+
+Bộ kiểm R8 vốn đã thử MỌI ứng viên trên mọi cạnh lùi; chỉ là trước đây chỉ trả về ứng viên đầu tiên. Nay `HeadResult::ranks` trả mọi
+ứng viên qua được. Mỗi ứng viên cho một cận hợp lệ, nên `min_i (f_i(lúc vào)) + 1` cũng là cận hợp lệ (cận tĩnh = min của các biểu
+thức tuyến tính). Ứng viên nhắc tới local chưa khởi tạo lúc vào vòng thì không cho cận và bị bỏ qua.
+
+Lệnh: `GT_BOUND=1 GT_BOUND_MIN=1 ./target/release/examples/rankbench 3000 strip narrow` (log `/root/r7-min.log`).
+
+| Đo | Bước 1 (ứng viên đầu) | Bước 2 (min) |
+|---|---|---|
+| Lần vào vòng | 146 049 | 146 049 |
+| Vượt cận | 0 | **0** |
+| Tổng cận `f + 1` | 5 212 285 | 4 398 681 |
+| Số vòng thật / cận | 42,4 % | **50,3 %** |
+| Cận khít tuyệt đối | 9 159 | 9 191 |
+
+Phần lỏng còn lại (SUY LUẬN, chưa đo riêng): vòng thoát sớm bằng `⏎`/`⊠`/`⊡` hoặc bước tăng có điều kiện, nơi số vòng thật phụ thuộc
+dữ liệu; và vòng chỉ có ứng viên theo cận kiểu (`max − x`). Cận tĩnh tốt hơn cần hàm xếp hạng theo khúc (xem R8 §10) hoặc tổng hợp
+ứng viên từ điều kiện thoát, chưa làm.

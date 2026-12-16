@@ -39,7 +39,7 @@ fn max_of(name: &str) -> i128 {
 
 /// R8 trên mọi thân: đúng khi MỌI vòng có hàm xếp hạng được chứng nhận.
 /// Hàm xếp hạng đã chứng nhận: khoá thân → đầu vòng → (hàm, nguồn các cạnh lùi vào đầu).
-type Ranks = BTreeMap<String, BTreeMap<u32, (Term, BTreeSet<u32>)>>;
+type Ranks = BTreeMap<String, BTreeMap<u32, (Vec<Term>, BTreeSet<u32>)>>;
 
 /// NGHIÊN CỨU R7: giá trị của hàm xếp hạng trên các local lúc vào vòng (`None` nếu local không phải số nguyên).
 fn eval(t: &Term, ls: &[V]) -> Option<i128> {
@@ -102,7 +102,8 @@ fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> Option<Rank
                 .filter(|(_, hh)| *hh == h.head as usize)
                 .map(|(u, _)| *u as u32)
                 .collect();
-            e.insert(h.head, (h.rank.clone()?, srcs));
+            h.rank.as_ref()?;
+            e.insert(h.head, (h.ranks.clone(), srcs));
         }
     }
     Some(ranks)
@@ -210,9 +211,16 @@ fn main() {
             let out = it.call_key("main::entry", args);
             if bound && let Some(rk) = &ranks {
                 for (key, h, snap, k) in &it.loop_log {
-                    let f = &rk[key][h].0;
+                    let fs = &rk[key][h].0;
                     *tally.entry("R7 lần vào vòng").or_default() += 1;
-                    let Some(v) = eval(f, snap) else {
+                    // bước 1: hàm ĐẦU TIÊN qua được; bước 2 (`GT_BOUND_MIN=1`): min trên mọi hàm qua được (min của các cận hợp lệ)
+                    // (hàm nhắc tới local chưa khởi tạo lúc vào ⇒ không cho cận, bỏ qua hàm đó)
+                    let v = if std::env::var_os("GT_BOUND_MIN").is_some() {
+                        fs.iter().filter_map(|f| eval(f, snap)).min()
+                    } else {
+                        fs.first().and_then(|f| eval(f, snap))
+                    };
+                    let Some(v) = v else {
                         *tally.entry("R7 không tính được f lúc vào").or_default() += 1;
                         continue;
                     };
