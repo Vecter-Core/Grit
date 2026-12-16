@@ -590,3 +590,8 @@ Lần chạy trên a366cb8 ĐỎ ở test:gt-glirllvm (16 test; G12 từ chối 
 - **fail_open:** +1 mục (`ranking.rs` `unwrap_or_default`, AN TOÀN: ICE/ngắt ⇒ không đầu vòng nào được chứng nhận ⇒ GIỮ E0701) vào `docs/fail_open_classification.tsv` + baseline.
 - **Phụ thuộc:** `gt-rank` chỉ phụ thuộc crate nội bộ (không crate ngoài mới); `cargo deny` KHÔNG có trên máy này ⇒ job `deny` CHƯA KIỂM.
 - **CHƯA KIỂM:** `gate_clean`, CI, Windows (tên test mới cần dispatch `winlist` để vào `platform_tests_windows.list` — KHÔNG tự sửa tệp đó; xem danh sách ở báo cáo), `cargo deny`, 31 đột biến sống sót của bộ dịch, bản thử trên mã nguồn thật ngoài corpus, thời gian biên dịch ở `--term=ranking` trên chương trình lớn, đọc chéo bộ dịch (TCB).
+
+### L17-E / V4-26 (2026-12-16, Codex)
+- FB-V4-26. D0 tại `/root/codex-tasks/v426-repro`, `target/debug/rig check` exit 0 ghi phụ thuộc ma c → exit 11 sau sửa. Test ĐỎ `8e72f24`, sửa `6b8c67e`. Đảo khai báo a/b không đổi thứ tự BTreeMap nên dùng b/z để đi qua cạnh sai trước.
+- `cargo test -p rig --test rig -- --test-threads=2` trước sửa exit 101 (19 đạt, 1 đỏ). Sau sửa `cargo test -p rig -- --test-threads=2` exit 0 (68 đạt, 3 ignore có sẵn). Trên project.rs ở commit sửa, lần lượt dùng `sed '250d'` (tắt kiểm cache) và `sed '230s/!=/==/'` trên bản gốc rồi chạy lại bộ `--test rig`, cả hai exit 101. Đã khôi phục mã.
+- `tools/mut.py run --workers 2 --max-seconds 840 --resume` dòng 222–237 và 249–252, flock tuần tự Cargo, exit 0. Sổ `MUT_V4_L17E.jsonl` ghi 4 tự động và 2 tay đều bị giết (5 biến thể khác nhau). `cargo test -p rig -- --list` exit 0, đủ 71 tên trong danh sách Windows sau khi thêm 3. Windows thật và cổng sạch CHƯA KIỂM.
