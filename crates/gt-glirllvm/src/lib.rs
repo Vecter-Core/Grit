@@ -282,6 +282,7 @@ pub fn lower<'c>(
         let f = cx.module.add_function(&d.name, ft, None);
         cx.funcs.insert(d.name.clone(), f);
     }
+    let mut symbols = Vec::with_capacity(g.funcs.len());
     for f in &g.funcs {
         let sym = match &opts.guard {
             // bước đệm `gt.tramp.<k>` (ADR-P2-13 §4.3): tên LLVM = tên GLIR; Guard coi là hàm hỗ trợ (`support_fn`), không phải instance
@@ -294,15 +295,19 @@ pub fn lower<'c>(
         };
         // tên dành riêng: hàm vào (`gt_entry`, `main` của C — khi có `Entry`) và runtime — trùng ⇒ LLVM tự đổi tên hoặc gộp nhầm, nên từ chối
         if cx.module.get_function(&sym).is_some()
+            || cx.module.get_global(&sym).is_some()
+            || ((sym.starts_with("glir.") || sym.starts_with("gt."))
+                && !gt_glir::is_tramp_name(&sym))
             || (opts.entry.is_some() && (sym == "gt_entry" || sym == "main"))
             || sym.starts_with("gritrt_")
             || sym.starts_with("llvm.")
         {
-            return Err(format!("symbol `{sym}` trùng hoặc dành riêng"));
+            return Err(format!("GL9 symbol `{sym}` trùng hoặc dành riêng"));
         }
         let ps: Vec<Ty> = f.params.iter().map(|(_, t)| t.clone()).collect();
         let ft = cx.fn_type(&ps, &f.ret)?;
         let lf = cx.module.add_function(&sym, ft, None);
+        symbols.push((lf, sym));
         cx.funcs.insert(f.name.clone(), lf);
     }
     for f in &g.funcs {
@@ -311,8 +316,35 @@ pub fn lower<'c>(
     if let Some(e) = &opts.entry {
         cx.entry(e)?;
     }
-    if let Some(gm) = &opts.guard {
-        cx.guard_meta(gm)?;
+    let attestation = opts
+        .guard
+        .as_ref()
+        .map(|gm| cx.guard_meta(gm))
+        .transpose()?;
+    // GL9: kiểm trên chính giá trị vừa tạo, tra theo tên có thể trả về đối tượng khác.
+    let check_name = |actual: &std::ffi::CStr, expected: &str| {
+        if actual.to_bytes() != expected.as_bytes() {
+            return Err(format!("GL9 LLVM đổi tên `{expected}` thành {actual:?}"));
+        }
+        Ok(())
+    };
+    for (lf, sym) in symbols {
+        check_name(lf.get_name(), &sym)?;
+    }
+    for gl in &g.globals {
+        check_name(
+            cx.globals[&gl.name].get_name(),
+            &format!("glir.g.{}", gl.name),
+        )?;
+    }
+    for st in &g.statics {
+        check_name(
+            cx.globals[&st.name].get_name(),
+            &format!("glir.s.{}", st.name),
+        )?;
+    }
+    if let Some(v) = attestation {
+        check_name(v.get_name(), "gt.attestation")?;
     }
     if let Err(e) = cx.module.verify() {
         return Err(format!("LLVM verifier từ chối IR hạ từ GLIR: {e}"));
@@ -1143,7 +1175,7 @@ impl<'c> Cx<'c, '_> {
         Ok(())
     }
 
-    fn guard_meta(&mut self, gm: &GuardMeta) -> R<()> {
+    fn guard_meta(&mut self, gm: &GuardMeta) -> R<GlobalValue<'c>> {
         let ctx = self.ctx;
         let node = ctx.metadata_node(&[ctx.metadata_string(&gm.attestation).into()]);
         llvm(self.module.add_global_metadata("gt.attest", &node))?;
@@ -1166,7 +1198,7 @@ impl<'c> Cx<'c, '_> {
             .add_global(init.get_type(), None, "gt.attestation");
         g.set_initializer(&init);
         g.set_constant(true);
-        Ok(())
+        Ok(g)
     }
 }
 
