@@ -265,6 +265,21 @@ pub fn set_field_copy_variant_fix(on: bool) {
     FIELD_COPY_VARIANT_FIX.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// R9 §1 (nghiên cứu, MẶC ĐỊNH TẮT): sau `q ← x / c` (c hằng ≥ 2, x ≥ 0) thêm hai sự kiện tuyến tính chặt `c·q ≤ x ≤ c·q + c − 1`.
+/// Zone chỉ giữ hệ số đơn vị nên trước đây mất. Xem `docs/research/R9_SURVEY_KEPT_CHECKS.md` §5, §7.
+static DIV_FACTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bật/tắt R9 §1 (chỉ cho thử nghiệm).
+pub fn set_div_facts(on: bool) {
+    DIV_FACTS.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// R9 §1 có đang bật không.
+#[must_use]
+pub fn div_facts_on() -> bool {
+    DIV_FACTS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 fn ity(t: &GTy) -> Option<Ty> {
     match t {
         GTy::Int(it) => Some(Ty::new(it.bits(), it.signed())),
@@ -1310,6 +1325,8 @@ impl<'a> Ctx<'a> {
             RefOf(usize),
             Unknown,
         }
+        // R9 §1: `q ← x / c` (c hằng ≥ 2, x ≥ 0) ⇒ sự kiện tuyến tính CHẶT `c·q ≤ x ≤ c·q + c − 1` (zone chỉ giữ hệ số đơn vị nên mất)
+        let mut lin_facts: Vec<Prop> = Vec::new();
         let dty = self.itys[dst];
         let is_bool = matches!(self.body.locals[dst].ty, GTy::Bool);
         // Kiểm kê GĐ1: dựng struct/tuple tại chỗ ⇒ biến trường của `dst` = toán hạng tương ứng (tính TRƯỚC khi quên trường cũ của `dst`)
@@ -1379,6 +1396,22 @@ impl<'a> Ctx<'a> {
                             } else {
                                 ia.rem_trunc_nz(ib)
                             };
+                            if div_facts_on()
+                                && *op == BinOp::Div
+                                && ia.lo >= B::from_i128(0)
+                                && let Some(Term::Int(c)) = self.term_of(st, b)
+                                && let Some(c) = c.to_i128()
+                                && c >= 2
+                                && let Some(ta) = self.term_of(st, a)
+                            {
+                                let mut vs = Vec::new();
+                                ta.vars(&mut vs);
+                                if !vs.contains(&(dst as VarId)) {
+                                    let cq = Term::mul(Term::int(c), Term::Var(dst as VarId));
+                                    lin_facts.push(Prop::Le(cq.clone(), ta.clone()));
+                                    lin_facts.push(Prop::Le(ta, Term::add(cq, Term::int(c - 1))));
+                                }
+                            }
                             match r {
                                 Some(iv) => {
                                     let (facts, shift) = Self::div_rem_facts(
@@ -1548,6 +1581,9 @@ impl<'a> Ctx<'a> {
         }
         if let Some(d) = new_def {
             st.defs.insert(dst, d);
+        }
+        for p in &lin_facts {
+            self.add_fact(st, p, true);
         }
     }
 

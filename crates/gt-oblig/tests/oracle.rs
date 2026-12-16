@@ -274,6 +274,8 @@ const FULL_PROGRAMS: u64 = 2000;
 const END_THRESHOLD: usize = 100;
 
 fn programs() -> u64 {
+    // R9 §1: `GT_DIV_FACTS=1` chạy oracle với sự kiện chia hằng bật (mặc định tắt)
+    gt_oblig::analysis::set_div_facts(std::env::var("GT_DIV_FACTS").is_ok_and(|v| v == "1"));
     std::env::var("GT_OBLIG_PROGRAMS")
         .ok()
         .and_then(|v| v.parse().ok())

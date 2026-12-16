@@ -1,0 +1,117 @@
+# Khảo sát: check nào M7 còn giữ lúc chạy, vì sao, và nên nghiên cứu gì tiếp (2026-12-17)
+
+Câu hỏi: trong các hướng còn ghi "đang nghiên cứu" (R3 = 8.A hợp đồng tĩnh, R4, R5, R6, R9–R13), hướng nào giúp Grit nhiều nhất?
+Thay vì chọn theo cảm tính, khảo sát này đo **check nào còn bị giữ lúc chạy** sau M7 (`--checks=proven`) và R1 (gt-invcheck), rồi phân loại nguyên nhân.
+Mọi số dưới đây là ĐÃ KIỂM trên VPS, nhánh `research/open-problems`; chỗ nào là suy luận thì ghi SUY LUẬN.
+
+## 1. Công cụ (ĐÃ KIỂM)
+
+`crates/gt-invcheck/examples/invbench.rs` thêm ba cờ:
+- `--pkg`: mỗi thư mục `src/` là MỘT đơn vị biên dịch (như `gritc check <thư mục>`), để đo được gói nhiều module (`examples/*`).
+- `--kept`: in từng `Assert` còn giữ (M7 không xoá, gt-invcheck không chứng minh) kèm dòng nguồn.
+- Bảng "lớp phụ thuộc": taint KHÔNG theo luồng trên MIR (bit 1 = phụ thuộc tham số, bit 2 = phụ thuộc kết quả lời gọi). Đây là xấp xỉ TRÊN:
+  một chỉ số vòng `i < b.len()` với `b` là tham số cũng bị tính là "tham số". Vì vậy §3 phân loại TAY các check của `examples/`.
+
+Tái lập:
+```
+cargo build --release -p gt-invcheck --example invbench
+target/release/examples/invbench tests/pass
+target/release/examples/invbench examples --pkg --kept
+```
+Giới hạn đo: `examples/rpn`, `examples/sortlines` và cả ba `apps/*` bị bỏ qua vì cần `rig` và `lib/std` (gritc báo đỏ khi kiểm riêng thư mục `src`). CHƯA KIỂM: các gói đó.
+
+## 2. Số liệu tổng (ĐÃ KIỂM)
+
+| Tập | Assert | M7 xoá | gt-invcheck xác nhận | gt-invcheck chứng minh thêm | còn giữ |
+|---|---|---|---|---|---|
+| `tests/pass` (543 tệp) | 1081 | 362 (33,5%) | 356 | 104 | 615 |
+| `examples` (5 gói) | 355 | 252 (71,0%) | 252 | 4 | 99 |
+
+Lớp phụ thuộc (xấp xỉ trên) của check còn giữ:
+
+| Tập | chỉ cục bộ | tham số | kết quả lời gọi | cả hai |
+|---|---|---|---|---|
+| `tests/pass` | 206 | 342 | 35 | 32 |
+| `examples` | 9 | 39 | 0 | 51 |
+
+`tests/pass` "chỉ cục bộ" 206: 147 nằm ở MỘT tệp thử sức chịu `V3_long_add_chain_250.gt` (chuỗi 250 phép cộng hằng; M7 cố ý bỏ định nghĩa quá cỡ
+`MAX_DEF_NODES` để tránh bộ nhớ O(n³), ghi ở đầu tệp) và 44 ở các tệp `glir_repeat_*` (mảng lặp cỡ lớn). Bỏ hai nhóm đó, chỉ còn khoảng 15
+check "chỉ cục bộ" trên toàn `tests/pass`. Nghĩa là: **trong một hàm, M7 gần như đã bão hoà trên corpus; phần còn giữ chủ yếu phụ thuộc thứ
+nằm NGOÀI hàm** (giá trị tham số, kết quả hàm được gọi).
+
+## 3. Phân loại tay 99 check còn giữ trong `examples` (ĐÃ KIỂM bằng đọc từng dòng `--kept`)
+
+| Nguyên nhân | Ví dụ | Hướng gỡ |
+|---|---|---|
+| Cần biết miền của tham số (tiền điều kiện) | `load_be(b, o)`: `b[o]..b[o+3]`; `utf8_len`: `b[i]`; `compress`: `h[0]..h[7]`, `k[i]`; `copy_tail`: `b[start + j]` | R3: hợp đồng giữa các hàm |
+| Cần biết hàm được gọi trả gì (tóm tắt hàm) | `hexval`: `(c as u32) - 48` dưới `⎇ is_digit(c)`; `hex_digit(nib)` với `nib = band(…, 15)` | R3: tóm tắt/hậu điều kiện suy ra |
+| Số học chia–nhân hằng (phi tuyến với zone) | `digest`: `rem ≔ b.len() - full * 64` với `full = b.len() / 64`; `tail[rem]` | R9 §1 (dưới đây) — ĐÃ GỠ |
+| Bộ đếm bị chặn bởi chỉ số vòng | `wc`: `lines + 1`, `words + 1`; `stats`: `n + 1`; `json`: `n + 1`, `count + cnt` | R9: quan hệ `bộ đếm ≤ chỉ số ≤ len ≤ isize::MAX` (CHƯA LÀM) |
+| Thật sự có thể sai | `usize as f64` (mất chính xác > 2^53), `(len_bytes as u64) * 8` | không gỡ được bằng chứng minh; là chính sách |
+| Nhiên liệu vòng (`core::fuel_left`) | `json`: `string`, `arr`, `obj` | M8/R8 |
+
+Phát hiện thêm (ĐÃ KIỂM, `/root/exp-r3/t1/t1.gt`): một tiền điều kiện `⊳ h.len() >= 8usize` trên hàm nhận `h: &![u32]`, gọi với `&!h[..]` mà
+`h ≔ [0u32; 8]`, bị **E0902** (đối số `&!` không sao chép được nên không kiểm lúc chạy được, mà M7 lại không biết `[..]` của mảng 8 phần tử dài 8).
+Hệ quả cho R3: tiền điều kiện suy tự động KHÔNG được thêm khi không chứng minh được ở mọi điểm gọi, nếu không sẽ biến chương trình xanh thành đỏ.
+
+## 4. Thí nghiệm R3 bằng tay: thêm tiền điều kiện cho `sha256` (ĐÃ KIỂM)
+
+Bản chép `examples/sha256/src` với ba tiền điều kiện chỉ trên hàm có đối số sao chép được:
+`load_be ⊳ o < b.len() ∧ b.len() - o >= 4usize`, `hex_digit ⊳ n < 16u32`, `report ⊳ h.len() >= 8usize`.
+- Check còn giữ: **24 → 17**. Bốn check biên trong `load_be` (chạy 16 lần mỗi khối 64 byte) đổi thành MỘT check tiền điều kiện ở điểm gọi;
+  tiền điều kiện của `hex_digit` và `report` chứng minh được ở điểm gọi (không còn check nào).
+- Khi thêm cả tiền điều kiện cho `compress`, `copy_tail`, `put_length`, `digest` (đối số `&!`): 5 lỗi E0902 — đúng phát hiện ở §3.
+
+Kết luận SUY LUẬN (từ §2–§4): hướng có lợi lớn nhất cho việc xoá check là **hợp đồng giữa các hàm** (R3, 8.A), làm theo kiểu suy tự động
+(người viết và AI hiếm khi viết `⊳`: corpus chỉ có 56 lần dùng `⊳`, 18 lần `⊲`).
+
+## 5. R9 §1: sự kiện chia hằng chặt (ĐÃ KIỂM, nhánh nghiên cứu)
+
+Trước: `q ← x / c` chỉ cho `q ≤ x` (hoặc `q < x`) vào zone; zone chỉ giữ hệ số đơn vị nên mất `c·q ≤ x`.
+Sửa (`analysis.rs`, `assign_local`, sau cờ `set_div_facts`, MẶC ĐỊNH TẮT nên gritc trên nhánh không đổi hành vi): với `c` hằng ≥ 2 và `x ≥ 0`, thêm hai sự kiện tuyến tính (A2 bước 2) `c·q ≤ x` và `x ≤ c·q + c − 1`.
+Đúng đắn: chia cắt về 0 với `x ≥ 0`, `c > 0` là chia lấy sàn, nên `c·⌊x/c⌋ ≤ x < c·⌊x/c⌋ + c`. Sự kiện chỉ thêm SAU khi đã xoá mọi sự kiện cũ
+nhắc `q`, và bỏ nếu `x` nhắc chính `q`.
+
+| Đo | Trước | Sau |
+|---|---|---|
+| `examples` M7 xoá | 252 | 254 (2 check của `digest`; gt-invcheck xác nhận cả 254) |
+| `tests/pass` M7 xoá | 362 | 362 (không đổi, không mất) |
+| `t1.gt`: `need(b, n * 64)` với `⊳ off <= b.len() ∧ b.len() - off >= 64` trong vòng `n < b.len() / 64` | N0901 (kiểm lúc chạy) | chứng minh được |
+| `tailpos`: `rem ≔ b.len() - full * 64`; `t[rem]` với `t: [u8; 128]` | N0602 (kiểm lúc chạy) | chứng minh được |
+| Đối chứng: vòng lệch một `n <= full` (tiền điều kiện SAI thật khi `len` chia hết cho 64) | N0901 | vẫn N0901 (đúng) |
+
+Ghi chú (ĐÃ KIỂM): bộ chứng minh trần `ZoneProver` KHÔNG dùng được hai sự kiện này (cần nhân `n + 1 ≤ full` với 64; zone chỉ có hệ số
+đơn vị). Chỉ đường của gritc, `CertifiedProver` (zone, rồi chứng chỉ Farkas do `gt-kernel` kiểm, `require_kernel = true`), mới chứng minh
+được. Nghĩa là mọi check bị xoá nhờ §1 đều có chứng chỉ kernel, không thêm gì vào TCB ngoài hai dòng sinh sự kiện (đúng đắn ở trên).
+
+Kiểm hồi quy: xem §7.
+
+## 6. Thứ tự ưu tiên v2 (ĐỀ XUẤT)
+
+1. **R3-a: suy tiền điều kiện tự động, chỉ dùng khi chứng minh được ở MỌI điểm gọi.** Với hàm không xuất (mọi điểm gọi đều thấy được trong
+   chương trình): lấy check còn giữ chỉ phụ thuộc tham số, đẩy điều kiện của nó về đầu hàm thành ứng viên `⊳`; ở mỗi điểm gọi, hỏi M7 (kèm chứng
+   chỉ kernel như mọi chứng minh khác). Đủ mọi điểm gọi ⇒ xoá check trong hàm; thiếu một ⇒ giữ nguyên như hiện nay. Không bao giờ sinh E0902.
+   Đúng đắn chỉ cần hai bằng chứng đã có loại: (a) `giả thiết đầu hàm ⇒ điều kiện check`, (b) `trạng thái điểm gọi ⇒ tiền điều kiện`.
+2. **R9 các mục nhỏ đo được**: §1 chia hằng (đã có mẫu); bộ đếm bị chặn bởi chỉ số vòng; độ dài `[..]` của mảng hằng (gỡ E0902 ở §3).
+3. **R3-b: chứng minh `⊲` (hậu điều kiện) và `⋈`** — sau R3-a, vì cùng hạ tầng nhưng ít mã dùng.
+4. Ghi nhận, chưa mở, kèm lý do: R4 (LRAT/bit-vector: kernel Farkas hiện đủ cho mọi chứng chỉ đang sinh), R5 (unsafe: E1001 đang từ chối
+   hết, an toàn), R6 (đồng thời: cần giải ADR-C12 trước), R10–R13 (không ảnh hưởng tính đúng).
+
+## 7. Kiểm hồi quy của R9 §1 (ĐÃ KIỂM, 2026-12-16)
+
+Chạy với thay đổi BẬT VÔ ĐIỀU KIỆN (trước khi đặt cờ; tương đương `GT_DIV_FACTS=1`), `--test-threads=2`:
+
+| Bộ | Kết quả |
+|---|---|
+| `cargo test -p gt-oblig -p gt-invcheck -p gt-term` (cả hai oracle "bản đã xoá check chạy y hệt bản kiểm đủ" của gt-oblig, hai oracle "check được xác nhận không bao giờ hỏng" của gt-invcheck kể cả ứng viên bị đầu độc, oracle dừng của gt-term) | 216 qua, 0 hỏng |
+| `cargo test -p gt-driver --test corpus_e2e --test docs_lock --test kernel_coverage` | 5 qua, 0 hỏng |
+| `invbench examples --pkg` tắt / bật cờ | xoá 252 / 254; xác nhận 252 / 254; giữ lớp "cả hai" 51 / 49 |
+
+Sau khi đặt cờ: test mới `crates/gt-driver/tests/r9_div_facts.rs` (3 ca ở §5) qua; `cargo clippy -p gt-oblig -p gt-invcheck -p gt-driver
+--tests --examples -- -D warnings` sạch. Hai oracle nhận `GT_DIV_FACTS=1` để chạy lại với cờ bật.
+
+Giới hạn (CHƯA KIỂM): bộ sinh `obgen` có phép chia (`/`, `%`) nhưng chưa đếm bao nhiêu phép chia cho hằng ≥ 2 với số bị chia ≥ 0, nên
+chưa biết oracle chạm tới §1 nhiều hay ít. Oracle `linear_facts` của gt-driver chưa chạy với cờ bật.
+
+Đề xuất: bật mặc định cần Giang duyệt (đổi hành vi gritc: xoá thêm check). Lợi thấp trên kho hiện có (+2 ở `examples`, 0 ở `tests/pass`)
+nhưng đúng mẫu thường gặp (đi theo khối cố định: băm, mã hoá, đệm). Chưa gửi PR vào main.

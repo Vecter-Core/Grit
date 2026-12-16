@@ -18,7 +18,7 @@ Nguyên tắc: code nghiên cứu nằm trong crate riêng (hiện `crates/gt-in
 | R6 | Đồng thời: race/deadlock, chưa có oracle — 8.D | `DECISIONS.md` (ADR-C12), `TSAN_FEASIBILITY.md` |
 | R7 | Cận chi phí runtime — 8.I (bước 1–4: cận số vòng, cả thân, theo tham số từ R8, xem `R7_BOUNDS.md`) | `GRIT_PLAN.md` |
 | R8 | M8 kết thúc: biến thể chỉ là tổng tuyến tính ±1, không nhân; `term_oracle` từ chối 555/1500 chương trình CÓ kết thúc (R8 gỡ được các chặn oan đã ghi, kể cả giới hạn 24 biến: `R8_RANKING.md` §11; nguyên nhân gốc và bản sửa cho E0702 với local chép từ trường: §12; vòng điều khiển bằng cờ bool và điều kiện ghép dùng như giá trị: §13) | `KNOWN_LIMITATIONS.md` (M8) |
-| R9 | Độ chính xác M7 (khoảng + zone, `ZONE_MAX_VARS` = 24) | `crates/gt-oblig` |
+| R9 | Độ chính xác M7 (khoảng + zone, `ZONE_MAX_VARS` = 24). Khảo sát check còn giữ và §1 sự kiện chia hằng (cờ tắt mặc định): `R9_SURVEY_KEPT_CHECKS.md` | `crates/gt-oblig` |
 | R10 | In số thực ngắn nhất | `ROADMAP.md` |
 | R11 | Bố cục/hiệu năng (8.G, D2/D4) | `GRIT_PLAN.md` |
 | R12 | Bộ thông dịch bóng kiểu Miri | tài liệu kế hoạch §6.1 |
@@ -32,6 +32,11 @@ Nguyên tắc: code nghiên cứu nằm trong crate riêng (hiện `crates/gt-in
 3. **R2 — borrowck thứ hai độc lập** (kiểu Datalog/Polonius) để kiểm thử vi sai với borrowck hiện tại.
 
 Các hướng còn lại ghi nhận, chưa mở.
+
+**Thứ tự v2 (2026-12-16, sau khảo sát R9, ĐÃ KIỂM số):** R1, R8, R2 đã có mẫu thử. Khảo sát check còn giữ (`R9_SURVEY_KEPT_CHECKS.md`)
+cho thấy trong một hàm M7 gần bão hoà; phần lớn check còn giữ phụ thuộc tham số (342/615 ở `tests/pass`, 39 + 51/99 ở `examples`).
+Vì vậy tiếp theo là **R3-a** (suy tiền điều kiện tự động, chỉ dùng khi chứng minh được ở mọi điểm gọi), rồi các mục nhỏ của R9, rồi R3-b.
+Chi tiết và lý do: `R9_SURVEY_KEPT_CHECKS.md` §6.
 
 ## Kế hoạch từng hướng
 
