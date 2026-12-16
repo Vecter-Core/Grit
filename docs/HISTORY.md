@@ -594,3 +594,6 @@ Lần chạy trên a366cb8 ĐỎ ở test:gt-glirllvm (16 test; G12 từ chối 
 ### L17-D4 — GL9 (V4-28, 2026-12-16, Codex)
 
 - Bước 4 trên `a760ae1`, mỗi lần bỏ riêng một phần trong `gt-glirllvm/src/lib.rs`, chạy `timeout 840 cargo test -p gt-glirllvm --test backend -- --test-threads=2` rồi khôi phục. Bỏ dòng 298 (get_global) exit 0, vì (b) chặn cả hai họ global có trước. Bỏ 299–300 (b) exit 101, hai test đỏ. Bỏ 324–348 (c) exit 0, 15 test ban đầu chưa ép LLVM đổi tên qua được (a)(b).
+- D0 `golden_glir` đo đầu ra `gt_glirgen::lower_module` trên 537 tệp, 22 009 hàm, 13 bước đệm, 0 vi phạm. `2143247` ĐỎ (6 ca âm lọt, backend exit 101), `9bbe6e6` sửa. Kiến trúc sư giữ (b), `a760ae1` đổi đối chứng Guard theo §28.5 để vẫn phân biệt tên gần giống với hàm hỗ trợ.
+- Bước 3 do kiến trúc sư chạy, gl9-step3.log: backend 15, corpus_exe 1, glir_apps 1, golden_glir 1 và gt-glir đều qua (hai exit 0). Bước 5 thêm tên Guard chứa NUL và tên trùng, tắt (c) exit 101, khôi phục 16/16 exit 0. Thử global trùng không tới được (c) vì verifier chặn.
+- `tools/mut.py` 2 worker, Cargo tuần tự, lib.rs:298–300,326, chỉ backend. Giết 10/10 tự động và 2/3 tay. Bỏ get_global tương đương vì chỉ glir.g.* và glir.s.* đã có, gt.attestation tạo sau. Tự động 10/13. Xem MUT_V4_L17D.jsonl. CHỜ cổng clone sạch, duyệt GL9 và kiểm Windows.

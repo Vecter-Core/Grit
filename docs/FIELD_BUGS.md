@@ -852,3 +852,9 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 - **ĐỎ trước:** `35a0a3a` (`tests/lsp_oracle.rs` ĐỎ 6/1277 mẫu; `tests/lsp_std_scope.rs` 3/4 ĐỎ trên mã cũ: loose E0703 có `E9901`, dự án không khai `std` có `E9901`, tệp lẻ `⇲ std::max` được `[]` thay vì E0201). Sửa `72f5c80` (đơn giản hoá `9b66466`, `4b3da4a`). Sau sửa: oracle 1277/1277 XANH (73 s), `lsp_std_scope` 6/6. "Tắt bản sửa" = chạy cùng bộ test trên mã cũ (`35a0a3a`): ĐỎ như trên.
 - **Oracle/bộ sinh:** `lsp_oracle.rs` (toàn corpus đơn tệp, mỗi lần chạy lại khi thêm mẫu); đột biến `docs/MUT_LSP.jsonl` (`step` = 4): 3 `tự động` (2 giết, 1 không biên dịch) + 3 `tay` (2 giết, 1 tương đương ⇒ đã đơn giản hoá mã).
 
+
+## FB-V4-28 — ĐÃ SỬA (TCB phòng thủ, GL9, ADR §28.5, 2026-12-16)
+
+- **Lỗi.** Bộ hạ GLIR→LLVM chỉ tìm hàm trùng tên. Hàm `glir.g.s0` đụng global `s0`, LLVM có thể tự đổi tên. D0 qua `golden_glir` không thấy vi phạm trên đầu ra thật.
+- **ĐỎ** `2143247`, `gl9_reserved_symbols` lọt cả sáu ca (exit 101). **Sửa** `9bbe6e6` chặn symbol trùng và tiền tố dành riêng, kiểm tên sau Guard. `a760ae1` cập nhật đối chứng theo quyết định kiến trúc sư.
+- **Oracle.** `gl9_trampoline_and_separate_namespaces` kiểm tên đầu ra thật. `gl9_guard_rejects_duplicate_and_truncated_symbols` đưa tên trùng và tên chứa NUL qua bảng Guard. Bỏ hậu điều kiện ⇒ exit 101. Xem HISTORY L17-D4 và MUT_V4_L17D.jsonl.
