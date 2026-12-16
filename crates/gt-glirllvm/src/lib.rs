@@ -321,31 +321,20 @@ pub fn lower<'c>(
         .as_ref()
         .map(|gm| cx.guard_meta(gm))
         .transpose()?;
-    // GL9: kiểm trên chính giá trị vừa tạo, tra theo tên có thể trả về đối tượng khác.
-    let check_name = |actual: &std::ffi::CStr, expected: &str| {
-        if actual.to_bytes() != expected.as_bytes() {
-            return Err(format!("GL9 LLVM đổi tên `{expected}` thành {actual:?}"));
-        }
-        Ok(())
-    };
+    let mut names = Names::new();
     for (lf, sym) in symbols {
-        check_name(lf.get_name(), &sym)?;
+        names.insert(lf.as_global_value(), sym);
     }
     for gl in &g.globals {
-        check_name(
-            cx.globals[&gl.name].get_name(),
-            &format!("glir.g.{}", gl.name),
-        )?;
+        names.insert(cx.globals[&gl.name], format!("glir.g.{}", gl.name));
     }
     for st in &g.statics {
-        check_name(
-            cx.globals[&st.name].get_name(),
-            &format!("glir.s.{}", st.name),
-        )?;
+        names.insert(cx.globals[&st.name], format!("glir.s.{}", st.name));
     }
     if let Some(v) = attestation {
-        check_name(v.get_name(), "gt.attestation")?;
+        names.insert(v, "gt.attestation".into());
     }
+    check_module_names(&cx.module, &names)?;
     if let Err(e) = cx.module.verify() {
         return Err(format!("LLVM verifier từ chối IR hạ từ GLIR: {e}"));
     }
@@ -1451,5 +1440,52 @@ mod tests {
             assert_eq!(guard.map(|(_, c)| *c), Some(class), "{name}");
             assert!(super::runtime_sig(name).is_some(), "{name}: thiếu chữ ký");
         }
+    }
+}
+
+type Names<'c> = std::collections::HashMap<GlobalValue<'c>, String>;
+
+fn check_module_names<'c>(_module: &Module<'c>, names: &Names<'c>) -> R<()> {
+    // GL9: kiểm trên chính giá trị vừa tạo, tra theo tên có thể trả về đối tượng khác.
+    let check_name = |actual: &std::ffi::CStr, expected: &str| {
+        if actual.to_bytes() != expected.as_bytes() {
+            return Err(format!("GL9 LLVM đổi tên `{expected}` thành {actual:?}"));
+        }
+        Ok(())
+    };
+    for (value, expected) in names {
+        check_name(value.get_name(), expected)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    /// Phòng thủ — không tới được từ nguồn Grit (D0 không thấy symbol vi phạm).
+    #[test]
+    fn untracked_values_v4_28() {
+        let ctx = Context::create();
+        let ty = ctx.void_type().fn_type(&[], false);
+        let names = Names::new();
+        let rejects = |m: &Module<'_>| {
+            assert!(
+                check_module_names(m, &names)
+                    .unwrap_err()
+                    .starts_with("GL9")
+            )
+        };
+        let m = ctx.create_module("global");
+        m.add_global(ctx.i8_type(), None, "extra");
+        rejects(&m);
+        let m = ctx.create_module("function");
+        m.add_function("extra", ty, None);
+        rejects(&m);
+        let m = ctx.create_module("intrinsic");
+        let f = m.add_function("llvm.trap", ty, None);
+        check_module_names(&m, &names).unwrap();
+        ctx.append_basic_block(f, "entry");
+        rejects(&m);
     }
 }
