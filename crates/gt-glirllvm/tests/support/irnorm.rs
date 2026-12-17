@@ -861,9 +861,52 @@ fn remove_defs(f: &mut Fun, m: &HashMap<String, String>) {
     }
 }
 
+// V4-45: chỉ truy cập đúng trường mới không chạm đệm ngoài trường.
+// Không suy diễn qua bí danh thứ hai hay khi địa chỉ trở thành dữ liệu.
+fn field_only(f: &Fun, i: &str, base: &str, alloc: &str) -> Option<bool> {
+    let g = def(i)?;
+    let (ty, _) = parse_ty(rhs(alloc).strip_prefix("alloca ")?)?;
+    let r = rhs(i).strip_prefix("getelementptr ")?;
+    let r = r.strip_prefix("inbounds ").unwrap_or(r);
+    let (src, rest) = parse_ty(r.strip_prefix("nuw ").unwrap_or(r))?;
+    if src != ty {
+        return None;
+    }
+    let LTy::Struct(fs) = ty else { return None };
+    let idx = rest
+        .strip_prefix(&format!(", ptr {base}, i32 0, i32 "))?
+        .parse::<usize>()
+        .ok()?;
+    let field = fs.get(idx)?;
+    for u in f.all_insts() {
+        let r = rhs(u);
+        if !tokens(r).contains(&g) {
+            continue;
+        }
+        let x = r
+            .strip_prefix("load ")
+            .or_else(|| r.strip_prefix("store "))?;
+        let (t, v) = parse_ty(x)?;
+        let (value, dest) = v.rsplit_once(", ptr ")?;
+        if &t != field || first_opd(dest) != g || tokens(value).contains(&g) {
+            return None;
+        }
+    }
+    Some(true)
+}
+
+// Mỗi lá ở độ dời chia hết cho căn lề của nó. Một lá đạt ABI
+// bảo đảm các lệnh mới đòi đúng căn lề gốc theo cả hai chiều.
+fn preserves_align(t: &LTy, a: &str, out: &[String]) -> bool {
+    layout(t).is_some_and(|(_, abi)| {
+        a == abi.to_string() && out.iter().any(|i| i.ends_with(&format!(", align {a}")))
+    })
+}
+
 /// tập con trỏ `alloca` mà phần ĐỆM không bao giờ bị quan sát: mọi lần dùng khác là toán hạng con trỏ của `load`/`store` kiểu VÔ HƯỚNG, gốc của
 /// `getelementptr`, hoặc đích của `store` aggregate (chính lệnh đang xét). Không được truyền đi, không bị nạp nguyên khối.
 fn padding_unobserved(f: &Fun) -> BTreeSet<String> {
+    let defs = f.defs();
     let mut ok: BTreeSet<String> = f
         .all_insts()
         .filter(|i| rhs(i).starts_with("alloca "))
@@ -885,7 +928,7 @@ fn padding_unobserved(f: &Fun) -> BTreeSet<String> {
                 r.rsplit_once(", ptr ")
                     .is_some_and(|(v, p)| first_opd(p) == t && !tokens(v).contains(&t))
             } else if r.starts_with("getelementptr ") {
-                ptr_operand(r) == Some(t)
+                field_only(f, i, t, &defs[t]).unwrap_or(false)
             } else {
                 false
             };
@@ -950,13 +993,13 @@ fn split_store(
         return None;
     }
     let (val, ptr) = rest.trim_start().rsplit_once(", ptr ")?;
-    let (ptr, _) = ptr.split_once(", align ")?;
+    let (ptr, a) = ptr.split_once(", align ")?;
     if !(no_padding(&t) || pad_ok.contains(ptr)) {
         return None;
     }
     let mut out = Vec::new();
     store_fields(f, &t, val.trim(), ptr, ch, &mut out)?;
-    Some(out)
+    preserves_align(&t, a, &out).then_some(out)
 }
 
 fn store_fields(
@@ -1191,7 +1234,7 @@ pub fn loadsplit(f: &mut Fun) {
                 && let Some((t, rest)) = parse_ty(r)
                 && let LTy::Struct(fs) = &t
                 && let Some((_, p)) = rest.split_once(", ptr ")
-                && let Some((p, _)) = p.split_once(", align ")
+                && let Some((p, a)) = p.split_once(", align ")
             {
                 let pfx = format!("extractvalue {} {d}, ", show(&t));
                 let n = insts[k + 1..]
@@ -1215,7 +1258,7 @@ pub fn loadsplit(f: &mut Fun) {
                         ));
                         ok.push(format!("{e} = load {}, ptr {g}, align {al}", show(ft)));
                     }
-                    if ok.len() == 2 * n {
+                    if ok.len() == 2 * n && preserves_align(&t, a, &ok) {
                         out.extend(ok);
                         k += n + 1;
                         continue;
