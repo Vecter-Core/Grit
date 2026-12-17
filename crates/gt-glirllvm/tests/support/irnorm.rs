@@ -1120,16 +1120,23 @@ pub fn dead_slot(f: &mut Fun) {
     }
 }
 
+// Không có toán hạng số phần tử: ô chứa đúng một đối tượng.
+fn static_slot(i: &str) -> Option<(LTy, u64)> {
+    let (t, r) = parse_ty(rhs(i).strip_prefix("alloca ")?)?;
+    let a = if r.is_empty() {
+        layout(&t)?.1
+    } else {
+        r.strip_prefix(", align ")?.parse().ok()?
+    };
+    Some((t, a))
+}
+
 /// Ô tạm (`alloca` T) nhận ĐÚNG một lệnh ghi aggregate `store S %x, ptr T`, sau đó CHỈ bị đọc từng trường (`load` vô hướng qua
 /// `getelementptr S, ptr T, i32 0, i32 k`) trong CÙNG khối, không có `store`/`call`/lệnh nguyên tử nào xen giữa, và T không dùng ở đâu khác ⇒
 /// mỗi lần đọc trường k ≡ `extractvalue S %x, k` (vòng ghi–đọc qua bộ nhớ cục bộ không thoát của một giá trị). GLIR không có `extractvalue`
 /// nên chiếu trường của một giá trị aggregate bằng cách ghi ra ô tạm; codegen dùng `extractvalue`.
 pub fn spill(f: &mut Fun) {
-    let allocas: BTreeSet<String> = f
-        .all_insts()
-        .filter(|i| rhs(i).starts_with("alloca "))
-        .filter_map(|i| def(i).map(str::to_string))
-        .collect();
+    let defs = f.defs();
     let uses = f.use_counts();
     for bi in 0..f.blocks.len() {
         let mut k = 0;
@@ -1147,8 +1154,19 @@ pub fn spill(f: &mut Fun) {
                 k += 1;
                 continue;
             };
+            // V4-46: chỉ chiếu khi ô chứa đúng kiểu tổng hợp, store
+            // đòi căn lề ABI và load đọc đúng kiểu trường.
+            let align = p
+                .split_once(", align ")
+                .and_then(|(_, a)| a.parse::<u64>().ok());
             let (x, p) = (x.trim().to_string(), first_opd(p).to_string());
-            if !allocas.contains(&p) || !x.starts_with('%') {
+            if !x.starts_with('%')
+                || !defs
+                    .get(&p)
+                    .and_then(|i| static_slot(i))
+                    .is_some_and(|(slot, _)| slot == t)
+                || !layout(&t).is_some_and(|(_, abi)| align == Some(abi))
+            {
                 k += 1;
                 continue;
             }
@@ -1182,6 +1200,7 @@ pub fn spill(f: &mut Fun) {
                     && !lr.starts_with('[')
                     && let Some(pp) = ptr_operand(ry)
                     && let Some(&idx) = geps.get(pp)
+                    && parse_ty(lr).is_some_and(|(lt, _)| fs.get(idx) == Some(&lt))
                 {
                     loads.push((j, d.to_string(), idx));
                 }
