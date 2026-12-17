@@ -1710,7 +1710,8 @@ pub fn alloca_order(f: &mut Fun) {
     let entry = std::mem::take(&mut f.blocks[0].1);
     let (mut al, rest): (Vec<String>, Vec<String>) = entry
         .into_iter()
-        .partition(|i| rhs(i).starts_with("alloca ") && def(i).is_some());
+        // Chỉ ô tĩnh độc lập với giá trị tính trong khối. Giữ thứ tự phần còn lại để định nghĩa luôn đứng trước số phần tử.
+        .partition(|i| static_slot(i).is_some() && def(i).is_some());
     let mut first: HashMap<String, usize> = HashMap::new();
     for (pos, i) in rest
         .iter()
