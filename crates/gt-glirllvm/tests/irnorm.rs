@@ -735,3 +735,64 @@ ret i64 %v4";
         assert!(full(&bad).contains("store {"));
     }
 }
+
+#[test]
+fn dead_access_v4_47() {
+    let empty = "define void\n%v0:\nret void";
+    for op in ["store i64 0", "%v2 = load i64"] {
+        let ir = format!(
+            "define void\n%v0:\n%v1 = alloca i64, align 8\n{op}, ptr %v1, align 8\nret void"
+        );
+        assert!(same(empty, &ir));
+        for bad in [
+            ir.replace("alloca i64", "alloca i8")
+                .replace("i8, align 8", "i8, align 1"),
+            ir.replace("alloca i64", "alloca i8"),
+            ir.replace("i64, align 8", "i64, align 1"),
+            ir.replace("alloca i64", "alloca i64, i32 0"),
+            ir.replace("%v1, align 8", "%v1"),
+        ] {
+            assert!(!same(empty, &bad), "{bad}");
+        }
+    }
+}
+
+#[test]
+fn dead_gep_v4_47() {
+    let empty = "define void\n%v0:\nret void";
+    let ir = "define void
+%v0:
+%v1 = alloca [2 x i64], align 8
+%v2 = getelementptr inbounds i8, ptr %v1, i64 8
+%v3 = load i64, ptr %v2, align 8
+ret void";
+    for idx in [
+        "inbounds i8, ptr %v1, i64 999999999",
+        "i8, ptr %v1, i64 999999999",
+        "i8, ptr %v1, i64 8",
+        "inbounds i8, ptr %v1, i64 4",
+        "inbounds i8, ptr %v1, i64 %v9",
+        "inbounds i64, ptr %v1, i64 2305843009213693952",
+        "inbounds i8, ptr %v1, i64 -8",
+        "inbounds [2 x i64], ptr %v1, i64 0, i64 2",
+    ] {
+        assert!(
+            !same(empty, &ir.replace("inbounds i8, ptr %v1, i64 8", idx)),
+            "{idx}"
+        );
+    }
+    for idx in [
+        "inbounds i8, ptr %v1, i64 8",
+        "inbounds [2 x i64], ptr %v1, i64 0, i64 1",
+        "inbounds { i8, i64 }, ptr %v1, i64 0, i32 1",
+        "inbounds i8, ptr %v1, i64 4\n%v4 = getelementptr inbounds i8, ptr %v2, i64 4",
+    ] {
+        let good = ir.replace("inbounds i8, ptr %v1, i64 8", idx);
+        let good = if idx.contains("%v4") {
+            good.replace("load i64, ptr %v2", "load i64, ptr %v4")
+        } else {
+            good
+        };
+        assert!(same(empty, &good), "{idx}");
+    }
+}
