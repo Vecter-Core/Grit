@@ -650,3 +650,42 @@ ret i32 0"
         assert!(out.contains("br i1 true"), "{bad}:\n{out}");
     }
 }
+
+#[test]
+fn aggregate_alignment_v4_45() {
+    let st = "define void\n%v0:\nstore { i64, i64 } zeroinitializer, ptr %v1, align 8\nret void";
+    let ld = "define i64\n%v0:\n%v2 = load { i64, i32 }, ptr %v1, align 8\n%v3 = extractvalue { i64, i32 } %v2, 0\nret i64 %v3";
+    for ir in [st, ld] {
+        assert!(!full(ir).contains("store {") && !full(ir).contains("load {"));
+        for a in [", align 1", ", align 16", ""] {
+            assert!(!same(ir, &ir.replace(", align 8", a)));
+        }
+    }
+    let weak = ld
+        .replace("i64, i32", "i32, i64")
+        .replace("ret i64", "ret i32")
+        .replace("define i64", "define i32");
+    assert!(full(&weak).contains("load {"));
+}
+
+#[test]
+fn padding_alias_v4_45() {
+    let base = "define void\n%v0:\n%v1 = alloca { i32, i1 }, align 4\nstore { i32, i1 } zeroinitializer, ptr %v1, align 4\n%v2 = getelementptr { i32, i1 }, ptr %v1, i32 0, i32 1\nUSE\nret void";
+    let split = base.replace("store { i32, i1 } zeroinitializer, ptr %v1, align 4","store i32 0, ptr %v1, align 4\n%v4 = getelementptr inbounds nuw { i32, i1 }, ptr %v1, i32 0, i32 1\nstore i1 false, ptr %v4, align 1");
+    for u in [
+        "call void @f(ptr %v2)",
+        "store ptr %v2, ptr %v8, align 1",
+        "store i32 7, ptr %v2, align 1",
+        "%v5 = load i32, ptr %v2, align 1\ncall void @h(i32 %v5)",
+        "%v6 = getelementptr i8, ptr %v2, i32 1\ncall void @f(ptr %v6)",
+    ] {
+        let a = base.replace("USE", u);
+        assert!(full(&a).contains("store {"), "{u}");
+        assert!(!same(&a, &split.replace("USE", u)));
+    }
+    let byte = base
+        .replace("{ i32, i1 }, ptr %v1, i32 0, i32 1", "i8, ptr %v1, i64 0")
+        .replace("USE", "call void @f(ptr %v2)");
+    assert!(full(&byte).contains("store {"));
+    assert!(!full(&base.replace("USE", "store i1 true, ptr %v2, align 1")).contains("store {"));
+}
