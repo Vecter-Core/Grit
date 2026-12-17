@@ -185,3 +185,69 @@ Một E0901 lạ khi bật `--sum`/`--sub` đã được kiểm: nó đến từ
 Kiểm: test `crates/gt-driver/tests/r9_goal_fold.rs` (tắt cờ 1 N0901, bật 0; đối chứng không lính gác vẫn
 N0901; hằng vi phạm vẫn E0901). Hai oracle xanh với `GT_DEREF_WRITE_LEN=1 GT_SUM_REL=1 GT_FACT_SUBST=1
 GT_GOAL_FOLD=1`. Đề xuất: §5 rẻ và an toàn nhất, nên bật mặc định đầu tiên; cần anh Giang duyệt.
+
+## §10. Độ dài `Vec` qua `push` (R9 §6) và siết zone bằng khoảng ở join (R9 §6b)
+
+Hai N0901 cuối của §9 cần `x.len() = y.len()` cho hai `Vec` được `push` song song. Có hai rào cản
+riêng, mỗi rào một cờ (mặc định TẮT):
+
+- **§6 độ dài `Vec`** (cờ `set_vec_len`, `--vec`, `GT_VEC_LEN=1`): `vec_len_scan` chọn theo cú pháp, đóng
+  khi nghi ngờ, các local `v` là đích trần của đúng một `Vec::new`, không phải tham số, và mọi lần nhắc tới
+  `v` chỉ là StorageLive/Dead, FakeRead, Drop, hoặc `t ≔ &v` / `t ≔ &!v` với `t` ghi đúng một lần và chỉ
+  dùng làm đối số 0 của một phương thức `Vec` (`push`, `reserve`, `len`, `as_slice`, `as_mut_slice`,
+  `truncate`). Mọi cách dùng khác (truyền `&!v` cho hàm khác, gán lại, move) loại `v`. Độ dài là biến
+  `LEN_BASE+v` (u64), có ô zone riêng ngoài ngân sách (tối đa `VEC_EXTRA_MAX` = 8). Chuyển đổi:
+  `new` ⇒ `len := 0`; `push` ⇒ `len := len + 1` (push hết bộ nhớ hay tràn thì abort, nên sau lời gọi
+  thành công độ dài tăng đúng 1); `truncate` ⇒ quên `len`; `reserve` không đổi; `len()` ⇒ `d := len`;
+  `as_slice`/`as_mut_slice` ⇒ thêm `atom(d) = len` cho nguyên tử độ dài của lát trả về. Mọi chuyển đổi
+  đều `purge` sự kiện/định nghĩa cũ nhắc tới `v`.
+- **§6b siết bằng khoảng** (cờ `set_join_iv`, `--joiniv`, `GT_JOIN_IV=1`): hai `Vec` bắt đầu ở hằng 0,
+  nên zone không có quan hệ `len_x − len_y`; join theo từng phần tử (max) làm mất `0 ≤ len_x − len_y ≤ 0`
+  dù khoảng của cả hai là `[0,0]`. `Zone::tighten_unary` thêm `x_i − x_j ≤ hi_i − lo_j` từ khoảng rồi đóng
+  bao Floyd–Warshall; `Env::join`, `widen` (phía `old`) và `leq` (thử thêm bản siết của `self`) dùng bản
+  siết khi cờ bật. Đúng đắn: bản siết có cùng tập cụ thể như trạng thái gốc (mọi ràng buộc thêm vào đều
+  suy ra từ khoảng của chính nó), nên join/leq vẫn là phép trừu tượng hoá hợp lệ. Dừng: widen vẫn chỉ giữ
+  cận khi `new ≤ old`; hằng mới chỉ đến từ khoảng, mà khoảng đã được widen theo tập ngưỡng hữu hạn, và
+  `MAX_BLOCK_STEPS` vẫn chặn trên.
+
+| `/root/r3b/wf` (`--unique-pre`, cùng `--dwl --sum --sub --fold`) | Assert | N0901 |
+|---|---|---|
+| không thêm | 16 | 2 |
+| `--vec` | 16 | 2 |
+| `--joiniv` | 13 | 2 |
+| `--vec --joiniv` | 11 | **0** |
+
+Cần cả hai: `--vec` cho biến độ dài, `--joiniv` giữ quan hệ qua vòng lặp. Đối chứng âm (`--vec --joiniv`):
+x được push hai lần mỗi vòng, chỉ x được push, hoặc `grow(&!x)` ở giữa: đều còn N0901/E0902.
+
+Trên kho hiện có (`invbench`, cột: tổng, M7 xoá, invcheck xác nhận, invcheck thêm):
+
+| | examples+apps --pkg | tests/pass |
+|---|---|---|
+| tắt | 355, 252, 252, 4 | 1081, 362, 356, 104 |
+| `--joiniv` | 355, 258, 248, 3 | 1081, 362, 356, 104 |
+| `--vec --joiniv` | 355, 258, 248, 3 | 1081, 368, 356, 104 |
+
+Mọi check mới bị M7 xoá đã được đọc tay và đều đúng:
+
+- `--joiniv` ở examples: `stats::count_tokens` (`n + 1`), `wc::count` (`lines + 1`, `words + 1`),
+  `wordfreq::count_words` (`n + 1`), `wordfreq::run` (`&b[start..i]` cần `start ≤ i`; `cnt + 1u64` cần
+  `cnt ≤ k`). Cùng một mẫu: bộ đếm và chỉ số cùng khởi đầu 0, bộ đếm tăng nhiều nhất một lần mỗi lần chỉ
+  số tăng, chỉ số < độ dài. Đúng là quan hệ `n − i ≤ 0` mà join theo phần tử làm mất.
+- `--vec` ở tests/pass (6 check, 4 tệp `sa_slice_of_a_held_across_push_to_b`, `vec_and_text_share_one_arena`,
+  `vec_arena_reused_after_vec_dies`, `vec_slice_dead_before_push`): đều là `v.as_slice()[k]` với `k` nhỏ hơn
+  số lần `push` đã thấy.
+
+invcheck xác nhận ít hơn 4 ở examples: đó là các check cả hai cấu hình đều xoá (json `string` nhánh
+surrogate, có `i + 12 <= b.len()` canh; vài check ở `wordfreq::run`), nhưng với `--joiniv` invcheck phải
+kiểm nhiều ứng viên hơn (19 925 → 43 277, 6,6 s → 263 s) và không quy nạp được hết. invcheck không dùng
+`gt_oblig::env`, nên đây là giới hạn của invcheck, không phải dấu hiệu sai. Tương tự 6 check `--vec` chưa
+được invcheck xác nhận vì invcheck chưa mô hình hoá độ dài `Vec`.
+
+Mất chính xác đã biết: với `--joiniv`, `wordfreq::run bb21` (một phép chỉ số mà cấu hình tắt xoá được)
+bị giữ lại. Không ảnh hưởng đúng đắn; chưa tìm nguyên nhân (nghi do widen phía `old` đã siết).
+
+Kiểm: `crates/gt-driver/tests/r9_vec_len.rs` (lockstep: tắt cờ 1 E0902, bật 0; đẩy x hai lần, chỉ x, và
+`grow(&!x)` vẫn 1 E0902). Oracle `gt-oblig` xanh với sáu cờ `GT_DEREF_WRITE_LEN GT_SUM_REL GT_FACT_SUBST
+GT_GOAL_FOLD GT_VEC_LEN GT_JOIN_IV` = 1. §6b đụng join/widen/leq của mọi hàm nên rủi ro cao hơn §6; nên bật
+§6 cùng §6b sau §5, và cần anh Giang duyệt trước khi bật mặc định.

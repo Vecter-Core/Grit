@@ -21,6 +21,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Số biến tối đa được cấp zone mỗi hàm (ADR-025 §12): vượt thì giữ các biến đầu theo thứ tự cố định và phát GHI CHÚ N0605.
 pub const ZONE_MAX_VARS: usize = 24;
+/// R9 §6: số chỗ zone thêm (ngoài ngân sách) cho độ dài `Vec` theo dõi được và độ dài lát nối với chúng.
+const VEC_EXTRA_MAX: usize = 8;
 /// Trần số lần xử lý khối (D20, đo bằng BƯỚC): vượt ⇒ bỏ mọi quan hệ và chạy lại; vẫn vượt ⇒ mọi nghĩa vụ là `Unknown`.
 /// Miền id biến độc lập với số local của thân (để mệnh đề hợp đồng dùng chung giữa hàm và thân hợp đồng của nó):
 /// `[0, LEN_BASE)` giá trị nguyên của local; `LEN_BASE + l` độ dài lát của gốc `l`; `BOOL_BASE + l` nguyên tử bool của local `l`;
@@ -320,6 +322,257 @@ pub fn set_goal_fold(on: bool) {
     GOAL_FOLD.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// R9 §6 (NGHIÊN CỨU, mặc định TẮT): theo dõi độ dài của một `Vec` cục bộ qua `Vec::new`/`push`/`reserve`/`truncate`/`len` và nối nó với
+/// độ dài lát của `as_slice`/`as_mut_slice`. `Vec` luôn bị mượn `&!` khi `push` nên trước đây độ dài bị bỏ hoàn toàn; hai `Vec` được
+/// `push` song song không chứng minh được bằng nhau. Chỉ theo dõi `Vec` mà MỌI lần xuất hiện nằm trong mẫu cú pháp đóng (xem
+/// `vec_len_scan`): được tạo đúng một lần bằng `Vec::new`, và mọi tham chiếu tới nó là biến tạm gán một lần chỉ dùng làm đối số đầu của
+/// một phép `Vec` đã mô hình hoá. Ngoài mẫu ⇒ không theo dõi (fail-closed). Độ dài là `LEN_BASE + v`, chỉ sống trong zone (không sự kiện).
+static VEC_LEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bật/tắt R9 §6 (chỉ cho thử nghiệm).
+pub fn set_vec_len(on: bool) {
+    VEC_LEN.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// R9 §6b (NGHIÊN CỨU, mặc định TẮT): phép hợp `Env::join` đưa cận suy từ khoảng (`x − y ≤ hi(x) − lo(y)`) vào zone của mỗi phía trước khi
+/// hợp, để `x = y` sống qua đầu vòng khi cả hai được khởi tạo bằng hằng riêng rẽ (`μx ≔ 0; μy ≔ 0`, hai `Vec::new`). Chỉ thêm sự thật đúng.
+static JOIN_IV: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bật/tắt R9 §6b (chỉ cho thử nghiệm).
+pub fn set_join_iv(on: bool) {
+    JOIN_IV.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[must_use]
+pub fn join_iv_on() -> bool {
+    JOIN_IV.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VecOp {
+    New,
+    Push,
+    Reserve,
+    Len,
+    AsSlice,
+    Truncate,
+}
+
+fn vec_op_of(key: &str) -> Option<VecOp> {
+    let rest = key.strip_prefix("$prelude::Vec<")?;
+    match rest.rsplit("::").next()? {
+        "new" => Some(VecOp::New),
+        "push" => Some(VecOp::Push),
+        "reserve" => Some(VecOp::Reserve),
+        "len" => Some(VecOp::Len),
+        "as_slice" | "as_mut_slice" => Some(VecOp::AsSlice),
+        "truncate" => Some(VecOp::Truncate),
+        _ => None,
+    }
+}
+
+fn place_locals(p: &gt_mir::Place, out: &mut Vec<usize>) {
+    out.push(p.local.index());
+    for e in &p.projection {
+        match e {
+            PlaceElem::Index(l) => out.push(l.index()),
+            PlaceElem::Subslice { from, to } => {
+                out.push(from.index());
+                if let Some(t) = to {
+                    out.push(t.index());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn op_locals(o: &Operand, out: &mut Vec<usize>) {
+    if let Operand::Copy(p) | Operand::Move(p) = o {
+        place_locals(p, out);
+    }
+}
+
+fn rv_locals(rv: &Rvalue, out: &mut Vec<usize>) {
+    match rv {
+        Rvalue::Use(o)
+        | Rvalue::Repeat(o, _)
+        | Rvalue::Cast(o, _)
+        | Rvalue::CastFits(o, _)
+        | Rvalue::UnaryOp(_, o) => op_locals(o, out),
+        Rvalue::Ref(_, _, p) | Rvalue::Len(p) | Rvalue::Discriminant(p) => place_locals(p, out),
+        Rvalue::BinaryOp(_, a, b) | Rvalue::CheckedBinaryOp(_, a, b) => {
+            op_locals(a, out);
+            op_locals(b, out);
+        }
+        Rvalue::Aggregate(_, os) => os.iter().for_each(|o| op_locals(o, out)),
+    }
+}
+
+fn assert_locals(k: &gt_mir::AssertKind, out: &mut Vec<usize>) {
+    use gt_mir::AssertKind as K;
+    match k {
+        K::Overflow(_, a, b) => {
+            op_locals(a, out);
+            op_locals(b, out);
+        }
+        K::OverflowNeg(a) | K::DivisionByZero(a) | K::RemainderByZero(a) => op_locals(a, out),
+        K::IndexOutOfBounds { len, index } => {
+            op_locals(len, out);
+            op_locals(index, out);
+        }
+        K::SliceRange { from, to, len } => {
+            op_locals(from, out);
+            op_locals(to, out);
+            op_locals(len, out);
+        }
+        K::CastLossy { value, .. } => op_locals(value, out),
+        K::Precondition | K::Postcondition | K::Invariant | K::Fuel => {}
+    }
+}
+
+/// R9 §6: các `Vec` cục bộ theo dõi được độ dài và biến tạm tham chiếu tới chúng (tạm → `Vec`). Rỗng khi cờ tắt.
+fn vec_len_scan(
+    body: &Body,
+    ops: &BTreeMap<gt_ast::NodeId, VecOp>,
+) -> (BTreeSet<usize>, BTreeMap<usize, usize>) {
+    let mut vecs = BTreeSet::new();
+    let mut refs = BTreeMap::new();
+    if !VEC_LEN.load(std::sync::atomic::Ordering::SeqCst) {
+        return (vecs, refs);
+    }
+    let op_of = |c: &gt_mir::Callee| match c {
+        gt_mir::Callee::Fn { node, .. } => ops.get(node).copied(),
+        _ => None,
+    };
+    let nl = body.locals.len();
+    // ứng viên: đích trần của đúng một lời gọi `Vec::new`, không phải tham số
+    let mut news = vec![0u32; nl];
+    for bb in &body.blocks {
+        if let Some(Terminator {
+            kind: TerminatorKind::Call { callee, dest, .. },
+            ..
+        }) = &bb.terminator
+            && op_of(callee) == Some(VecOp::New)
+            && dest.projection.is_empty()
+        {
+            news[dest.local.index()] += 1;
+        }
+    }
+    let mut cand: BTreeSet<usize> = (0..nl)
+        .filter(|&l| news[l] == 1 && !matches!(body.locals[l].kind, LocalKind::Arg(_)))
+        .collect();
+    // biến tạm `t = &v` / `&!v` (place trần), mỗi tạm được ghi đúng một lần trong cả thân
+    let mut writes = vec![0u32; nl];
+    for bb in &body.blocks {
+        for st in &bb.statements {
+            if let StatementKind::Assign(p, rv) = &st.kind {
+                writes[p.local.index()] += 1;
+                if p.projection.is_empty()
+                    && let Rvalue::Ref(_, _, q) = rv
+                    && q.projection.is_empty()
+                    && cand.contains(&q.local.index())
+                {
+                    refs.insert(p.local.index(), q.local.index());
+                }
+            }
+        }
+        if let Some(Terminator {
+            kind: TerminatorKind::Call { dest, .. },
+            ..
+        }) = &bb.terminator
+        {
+            writes[dest.local.index()] += 1;
+        }
+    }
+    let mut bad: BTreeSet<usize> = BTreeSet::new();
+    for (t, v) in &refs {
+        if writes[*t] != 1 || matches!(body.locals[*t].kind, LocalKind::Arg(_)) {
+            bad.insert(*v);
+        }
+    }
+    let watched = |l: usize| cand.contains(&l) || refs.contains_key(&l);
+    // mọi lần xuất hiện khác của `v` hoặc tạm của nó ⇒ `v` không theo dõi
+    let flag = |ls: &[usize], bad: &mut BTreeSet<usize>| {
+        for l in ls {
+            if cand.contains(l) {
+                bad.insert(*l);
+            } else if let Some(v) = refs.get(l) {
+                bad.insert(*v);
+            }
+        }
+    };
+    for bb in &body.blocks {
+        for st in &bb.statements {
+            let mut ls = Vec::new();
+            match &st.kind {
+                StatementKind::StorageLive(_)
+                | StatementKind::StorageDead(_)
+                | StatementKind::Nop => {}
+                StatementKind::FakeRead(_, p) => {
+                    if !(p.projection.is_empty() && cand.contains(&p.local.index())) {
+                        place_locals(p, &mut ls);
+                    }
+                }
+                StatementKind::Wipe(p) => place_locals(p, &mut ls),
+                StatementKind::Assign(p, rv) => {
+                    let is_ref = p.projection.is_empty()
+                        && matches!(rv, Rvalue::Ref(_, _, q) if q.projection.is_empty()
+                            && refs.get(&p.local.index()) == Some(&q.local.index()));
+                    if !is_ref {
+                        place_locals(p, &mut ls);
+                        rv_locals(rv, &mut ls);
+                    }
+                }
+            }
+            flag(&ls, &mut bad);
+        }
+        let Some(term) = &bb.terminator else { continue };
+        let mut ls = Vec::new();
+        match &term.kind {
+            TerminatorKind::Goto(_) | TerminatorKind::Return | TerminatorKind::Unreachable => {}
+            TerminatorKind::SwitchInt { discr, .. } => op_locals(discr, &mut ls),
+            TerminatorKind::Assert { cond, kind, .. } => {
+                op_locals(cond, &mut ls);
+                assert_locals(kind, &mut ls);
+            }
+            TerminatorKind::Drop { place, .. } => {
+                if !(place.projection.is_empty() && watched(place.local.index())) {
+                    place_locals(place, &mut ls);
+                }
+            }
+            TerminatorKind::Call {
+                callee, args, dest, ..
+            } => {
+                if let gt_mir::Callee::Value(o) = callee {
+                    op_locals(o, &mut ls);
+                }
+                let op = op_of(callee);
+                let new_dest = op == Some(VecOp::New)
+                    && dest.projection.is_empty()
+                    && cand.contains(&dest.local.index());
+                if !new_dest {
+                    place_locals(dest, &mut ls);
+                }
+                for (i, a) in args.iter().enumerate() {
+                    let recv = i == 0
+                        && matches!(op, Some(o) if o != VecOp::New)
+                        && matches!(a, Operand::Copy(p) | Operand::Move(p)
+                            if p.projection.is_empty() && refs.contains_key(&p.local.index()));
+                    if !recv {
+                        op_locals(a, &mut ls);
+                    }
+                }
+            }
+        }
+        flag(&ls, &mut bad);
+    }
+    cand.retain(|v| !bad.contains(v));
+    refs.retain(|_, v| cand.contains(v));
+    vecs.extend(cand);
+    (vecs, refs)
+}
+
 /// R3-a §7 (NGHIÊN CỨU, mặc định TẮT, chỉ cho CÔNG CỤ ĐO `r3a_infer`): giả thiết của nghĩa vụ kèm thêm khoảng và cận zone giữa biến của mục
 /// tiêu và các THAM SỐ (giá trị nguyên, độ dài lát). Mặc định `hyps_for` chỉ giữ cận giữa các biến của mục tiêu, nên quan hệ kiểu
 /// `k < a.len()` (a là tham số) bị cắt khi mục tiêu là `k < b.len()`, và suy ngược không thấy được `a.len() ≤ b.len()`. Chỉ THÊM sự thật
@@ -613,6 +866,10 @@ struct Ctx<'a> {
     rpo: Vec<BasicBlock>,
     rpo_pos: Vec<usize>,
     len_callee: BTreeSet<gt_ast::NodeId>,
+    /// R9 §6: phép `Vec` đã mô hình hoá, `Vec` theo dõi được độ dài (biến `LEN_BASE + v`), tạm tham chiếu → `Vec`
+    vec_ops: BTreeMap<gt_ast::NodeId, VecOp>,
+    vec_len: BTreeSet<usize>,
+    vec_ref: BTreeMap<usize, usize>,
     info: &'a ProgInfo,
     record_pc: bool,
     /// đầu vòng → [(biến gốc, biến bóng)] (M8)
@@ -752,6 +1009,12 @@ impl<'a> Ctx<'a> {
             }
             let _ = l;
         }
+        let vec_ops: BTreeMap<gt_ast::NodeId, VecOp> = keys
+            .iter()
+            .filter_map(|(n, k)| Some((*n, vec_op_of(k)?)))
+            .collect();
+        let (vec_len, vec_ref) = vec_len_scan(body, &vec_ops);
+
         // biến của biến thể vòng lặp (M8) xếp TRƯỚC trong ngân sách zone, để hàm nhiều tham số không làm mất biến cần chứng minh
         let prio: BTreeSet<VarId> = info
             .loops
@@ -790,6 +1053,38 @@ impl<'a> Ctx<'a> {
                             zvars.push(v);
                         }
                     }
+                }
+            }
+        }
+        // R9 §6: độ dài `Vec` theo dõi được và độ dài lát mà `as_slice`/`as_mut_slice` trả về nhận chỗ zone NGOÀI ngân sách (tối đa
+        // VEC_EXTRA_MAX), vì hàm dùng `Vec` thường đã đầy ngân sách bởi biến có tên và nguyên tử độ dài lát; không đẩy biến nào ra.
+        if use_zone && !vec_len.is_empty() {
+            let mut extra: Vec<VarId> = vec_len.iter().map(|v| LEN_BASE + *v as VarId).collect();
+            for bb in &body.blocks {
+                if let Some(Terminator {
+                    kind:
+                        TerminatorKind::Call {
+                            callee: gt_mir::Callee::Fn { node, .. },
+                            args,
+                            dest,
+                            ..
+                        },
+                    ..
+                }) = &bb.terminator
+                    && vec_ops.get(node) == Some(&VecOp::AsSlice)
+                    && dest.projection.is_empty()
+                    && matches!(args.first(), Some(Operand::Copy(p) | Operand::Move(p))
+                        if p.projection.is_empty() && vec_ref.contains_key(&p.local.index()))
+                    && let Some(a) = slice_atom.get(&dest.local.index())
+                {
+                    extra.push(*a);
+                }
+            }
+            let mut added = 0;
+            for a in extra {
+                if added < VEC_EXTRA_MAX && !zvars.contains(&a) {
+                    zvars.push(a);
+                    added += 1;
                 }
             }
         }
@@ -877,6 +1172,9 @@ impl<'a> Ctx<'a> {
                 .filter(|(_, k)| k.as_str() == "$prelude::[T0]::len")
                 .map(|(n, _)| *n)
                 .collect(),
+            vec_ops,
+            vec_len,
+            vec_ref,
             info,
             record_pc: false,
             assigns,
@@ -1179,6 +1477,9 @@ impl<'a> Ctx<'a> {
         }
         for a in self.slice_atom.values() {
             env.declare(*a, Ty::new(64, false));
+        }
+        for v in &self.vec_len {
+            env.declare(LEN_BASE + *v as VarId, Ty::new(64, false));
         }
         for (v, t) in &self.fvars {
             env.declare(*v, *t);
@@ -2628,6 +2929,7 @@ impl<'a> Ctx<'a> {
                     if dest.projection.is_empty() {
                         let d = dest.local.index();
                         self.forget_local(&mut s, d, loc);
+                        self.vec_call(&mut s, callee, args, d);
                         // `<[T]>::len(&s)` = nguyên tử độ dài của gốc `s`
                         if let (
                             gt_mir::Callee::Fn { node, .. },
@@ -2663,6 +2965,64 @@ impl<'a> Ctx<'a> {
             }
         }
         out
+    }
+
+    /// R9 §6: hiệu ứng của một phép `Vec` lên độ dài `LEN_BASE + v` của `Vec` theo dõi được (`vec_len_scan` đã bảo đảm mọi thay đổi của
+    /// `v` đều đi qua đây). Đích `d` đã bị quên.
+    fn vec_call(&self, s: &mut AState, callee: &gt_mir::Callee, args: &[Operand], d: usize) {
+        let gt_mir::Callee::Fn { node, .. } = callee else {
+            return;
+        };
+        let Some(op) = self.vec_ops.get(node).copied() else {
+            return;
+        };
+        if s.env.is_dead() {
+            return;
+        }
+        let v = if op == VecOp::New {
+            d
+        } else {
+            match args.first() {
+                Some(Operand::Copy(p) | Operand::Move(p)) if p.projection.is_empty() => {
+                    match self.vec_ref.get(&p.local.index()) {
+                        Some(v) => *v,
+                        None => return,
+                    }
+                }
+                _ => return,
+            }
+        };
+        if !self.vec_len.contains(&v) {
+            return;
+        }
+        let len = LEN_BASE + v as VarId;
+        match op {
+            VecOp::New => {
+                self.purge(s, v);
+                s.env.assign(len, &Term::int(0));
+            }
+            VecOp::Push => {
+                self.purge(s, v);
+                s.env.assign(len, &Term::add(Term::Var(len), Term::int(1)));
+            }
+            VecOp::Truncate => {
+                self.purge(s, v);
+                s.env.forget(len);
+            }
+            VecOp::Reserve => {}
+            VecOp::Len => {
+                if self.tracked(d) {
+                    let t = Term::Var(len);
+                    s.env.assign(d as VarId, &t);
+                    s.defs.insert(d, Def::Int { t });
+                }
+            }
+            VecOp::AsSlice => {
+                if let Some(a) = self.slice_atom.get(&d) {
+                    s.env.assume(&Prop::Eq(Term::Var(*a), Term::Var(len)), true);
+                }
+            }
+        }
     }
 
     /// Hiệu ứng của cả khối lên trạng thái đầu, rồi các cạnh ra.
