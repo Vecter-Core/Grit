@@ -115,3 +115,32 @@ chưa biết oracle chạm tới §1 nhiều hay ít. Oracle `linear_facts` củ
 
 Đề xuất: bật mặc định cần Giang duyệt (đổi hành vi gritc: xoá thêm check). Lợi thấp trên kho hiện có (+2 ở `examples`, 0 ở `tests/pass`)
 nhưng đúng mẫu thường gặp (đi theo khối cố định: băm, mã hoá, đệm). Chưa gửi PR vào main.
+
+## 8. R9 §2: ghi chỉ số qua `&![T]` bị giữ check oan (ĐÃ KIỂM, nhánh nghiên cứu, cờ tắt)
+
+Triệu chứng: `while k < a.len() { a[k] ← 0u8 }` với `a: &![u8]` giữ N0602, trong khi đọc `a[k]` cùng
+vòng lặp thì xoá được.
+
+Nguyên nhân: bảng `assigns` của phân tích cục bộ đếm cả lệnh ghi có phép chiếu `(*_1)[k] = v` là gán lại
+`_1`. Vì thế `_1` không còn được coi là gán đúng một lần, phép mượn lại `_8 = &*_1` (đối số của `len`)
+không quy về gốc `_1`, `a.len()` được nguyên tử độ dài riêng, và `k < a.len()` không nối với `Len(*_1)`
+của check chỉ số. Đọc không có lệnh ghi chiếu nên không bị.
+
+Bản sửa (cờ `gt_oblig::analysis::set_deref_write_len`, mặc định tắt): đếm riêng `rebinds`, chỉ tăng khi
+chỗ ghi không có phép chiếu (gán cả biến, hoặc đích của lời gọi); `root_of` dùng bảng này khi cờ bật.
+Ghi qua chỉ số không đổi độ dài lát, nên bỏ qua chúng là đúng. Các chỗ khác dùng `assigns` (tham số trong
+hậu điều kiện, biến thiên) giữ nguyên.
+
+| Đo | tắt | bật |
+|---|---|---|
+| `invbench examples --pkg` xoá / xác nhận bằng invcheck | 252 / 252 | 253 / 253 |
+| `invbench tests/pass` xoá / xác nhận | 362 / 356 | 363 / 357 |
+| `r3a_infer examples --strict` | 103 → 96 | 102 → 95 |
+| cộng R9 §1 (`--div`) | 101 → 94 | 100 → 93 |
+
+Test `crates/gt-driver/tests/r9_deref_write_len.rs`: ghi trong vòng `k < a.len()`; độ dài chụp trước rồi
+mượn lại `&!*a` truyền cho hàm khác; và ca đối chứng `a[a.len()] ← 1u8` vẫn báo lỗi (E0603) khi cờ bật.
+Hai oracle nhận `GT_DEREF_WRITE_LEN=1`.
+
+Đề xuất: bật mặc định cần anh Giang duyệt (đổi hành vi gritc). Lợi nhỏ trên kho hiện có nhưng đây là mẫu
+rất thường gặp (điền/ghi đè mảng qua tham chiếu ghi được).

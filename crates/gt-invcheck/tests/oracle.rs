@@ -173,6 +173,9 @@ fn one(seed: u64, poisoned: bool, cov: &mut Cov) {
 fn programs() -> u64 {
     // R9 §1: `GT_DIV_FACTS=1` chạy oracle với sự kiện chia hằng bật (mặc định tắt)
     gt_oblig::analysis::set_div_facts(std::env::var("GT_DIV_FACTS").is_ok_and(|v| v == "1"));
+    gt_oblig::analysis::set_deref_write_len(
+        std::env::var("GT_DEREF_WRITE_LEN").is_ok_and(|v| v == "1"),
+    );
     std::env::var("GT_INVCHECK_PROGRAMS")
         .ok()
         .and_then(|v| v.parse().ok())

@@ -144,3 +144,43 @@ target/release/examples/r3a_infer examples/*/src --unique-pre           # cờ �
 ```
 
 `--out=DIR` ghi mã đã chú thích ra thư mục để đọc lại.
+
+## 7. Lượt 2 (2026-12-17): vì sao 64 check "nhắc biến cục bộ" chưa được suy
+
+### 7.1 Phân loại (ĐÃ KIỂM, `GT_R3A_WHY=1` in đích, biến bị khử và phép chiếu FM cho từng ca)
+
+- Phần lớn là tràn số của bộ đếm hoặc `chỉ số + hằng`, nhân chữ số hex với giá trị trả về từ hàm khác
+  (cần suy hậu điều kiện, không phải tiền điều kiện), và `fuel > 0`.
+- Một nhóm là check chỉ số mà giả thiết của nghĩa vụ không chứa quan hệ nào với tham số: `hyps_for` chỉ
+  lấy biến của đích và các sự kiện nối bắc cầu với chúng, nên ràng buộc zone giữa biến cục bộ và tham số
+  bị bỏ, phép chiếu lên tham số ra rỗng.
+- Một check là lỗi phân tích thật, không phải giới hạn của suy ngược: ghi chỉ số qua `&![T]` bị giữ oan
+  (R9 §2, xem `R9_SURVEY_KEPT_CHECKS.md` §8).
+
+### 7.2 Thí nghiệm `--params` (cờ nghiên cứu `gt_oblig::analysis::set_abduct_params`, mặc định tắt)
+
+Khi bật, `hyps_for` thêm biến tham số `a` và độ dài `LEN_BASE + a` của mọi tham số có kiểu, nên giả
+thiết mang cả bất đẳng thức zone nối biến của đích với tham số. Công cụ chỉ dùng lượt này để SINH ứng
+viên; đo và nhận vẫn dùng phân tích mặc định, nên cờ không đổi tính đúng của phép đo.
+
+| `examples/*/src --strict` | ứng viên suy được | không in được | kết quả |
+|---|---|---|---|
+| mặc định | 5 | 63 | 103 → 96 |
+| `--dwl` | | | 102 → 95 |
+| `--dwl --params` | 47 | 21 | 102 → 95 (7 mệnh đề tách) |
+| `--dwl --div --params` | | | 100 → 93 |
+
+Ứng viên quan hệ đúng đã xuất hiện, ví dụ `merge_runs`: `hi <= src.len()`, `dst.len() <= src.len()`.
+Nhưng chúng bị loại vì E0902: hàm gọi (`pass`, `sort`) chưa chứng minh được tiền điều kiện mới đó.
+
+### 7.3 Kết luận
+
+Rào cản chính đã đổi: không còn là bất biến vòng lặp mà là **liên thủ tục**. Muốn nhận `merge_runs` phải
+suy tiền điều kiện lan ngược lên chuỗi gọi (`sort` → `pass` → `merge_runs`), lặp tới điểm bất động trên
+đồ thị gọi, và dừng ở hàm công khai (không được thêm `⊳` cho API) hoặc ở chỗ hàm gọi tự chứng minh được.
+Đây là hướng R3-b đề xuất tiếp. Tái lập:
+
+```
+target/release/examples/r3a_infer examples/*/src --strict --dwl --params --v
+GT_R3A_WHY=1 target/release/examples/r3a_infer examples/*/src --strict --dwl
+```

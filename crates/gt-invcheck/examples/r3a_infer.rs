@@ -328,7 +328,75 @@ fn project(mut cons: Vec<Lin>, drop: impl Fn(&Key) -> bool) -> Option<Vec<Lin>> 
 
 /// ABDUCTION: tìm `P(tham số)` đủ để `hyps ∧ P ⇒ goal`. `P` yếu nhất là `¬∃ biến khác. (cận ∧ hyps ∧ ¬goal)`; chiếu bằng Fourier–Motzkin
 /// lên các khoá là tham số, rồi với MỖI ca của DNF lấy một vế phủ định in được (mạnh hơn `P` yếu nhất nên vẫn đủ). gritc kiểm lại hết.
+fn kname(b: &gt_mir::mir::Body, k: &Key) -> String {
+    match k {
+        Key::Var(v) => match src_name(b, *v) {
+            Some((n, _)) => n,
+            None => {
+                let (l, len) = if *v >= LEN_BASE {
+                    (*v - LEN_BASE, ".len()")
+                } else {
+                    (*v, "")
+                };
+                let nm = b.locals.get(l as usize).map(|d| match &d.kind {
+                    LocalKind::Arg(Some(n)) => format!("{n}{}", if d.mutable { "!" } else { "" }),
+                    LocalKind::User { name, .. } => name.clone(),
+                    _ => format!("_{l}"),
+                });
+                format!("{}{len}", nm.unwrap_or(format!("v{v}")))
+            }
+        },
+        Key::Opaque(o) => format!("«{o}»"),
+    }
+}
+
+fn show(b: &gt_mir::mir::Body, l: &Lin) -> String {
+    let mut s = String::new();
+    for (k, a) in &l.coef {
+        s += &format!("{a:+}·{} ", kname(b, k));
+    }
+    format!("{s}{:+} ≤ 0", l.c)
+}
+
+/// GT_R3A_WHY=1: in lý do suy ngược thất bại (thước đo cho hướng "theo bất biến vòng lặp").
+fn why(b: &gt_mir::mir::Body, ob: &gt_oblig::ir::Obligation) {
+    if std::env::var("GT_R3A_WHY").is_err() {
+        return;
+    }
+    let is_param = |k: &Key| matches!(k, Key::Var(v) if src_name(b, *v).is_some());
+    eprintln!("WHY {} goal={:?}", b.key, ob.goal);
+    let Some(d) = refutation_dnf(ob) else {
+        eprintln!("  -> refutation_dnf None");
+        return;
+    };
+    for (ci, case) in d.iter().enumerate() {
+        let others: std::collections::BTreeSet<String> = case
+            .cons
+            .iter()
+            .flat_map(|l| l.coef.keys())
+            .filter(|k| !is_param(k))
+            .map(|k| kname(b, k))
+            .collect();
+        eprintln!(
+            "  ca {ci}: {} ràng buộc, biến khử: {:?}",
+            case.cons.len(),
+            others
+        );
+        match project(case.cons.clone(), |k| !is_param(k)) {
+            None => eprintln!("    -> FM vượt trần"),
+            Some(pr) => {
+                for l in &pr {
+                    eprintln!("    proj: {}", show(b, l));
+                }
+            }
+        }
+    }
+}
+
+static ALL_PICKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn abduce(b: &gt_mir::mir::Body, ob: &gt_oblig::ir::Obligation) -> Option<Vec<Cand>> {
+    why(b, ob);
     let d = refutation_dnf(ob)?;
     let is_param = |k: &Key| matches!(k, Key::Var(v) if src_name(b, *v).is_some());
     let mut out = Vec::new();
@@ -343,12 +411,26 @@ fn abduce(b: &gt_mir::mir::Body, ob: &gt_oblig::ir::Obligation) -> Option<Vec<Ca
             Cand::Upper(_, _, k) | Cand::Lower(_, _, k) => k.unsigned_abs() < 1 << 40,
             Cand::Diff(_, _, _, k) => k.unsigned_abs() < 1 << 40,
         };
-        let pick = proj.iter().find_map(|l| {
-            let mut neg = l.scale(-1)?;
-            neg.c += 1;
-            cand_of(b, &neg.coef, neg.c).ok().flatten().filter(sane)
-        })?;
-        out.push(pick);
+        let picks: Vec<Cand> = proj
+            .iter()
+            .filter_map(|l| {
+                let mut neg = l.scale(-1)?;
+                neg.c += 1;
+                cand_of(b, &neg.coef, neg.c).ok().flatten().filter(sane)
+            })
+            .collect();
+        if picks.is_empty() {
+            return None;
+        }
+        if ALL_PICKS.load(std::sync::atomic::Ordering::SeqCst) {
+            // R3-a §7: mỗi vế phủ định đều ĐỦ cho ca này; thử tất cả (quan hệ hai biến trước), gritc lọc
+            let mut picks = picks;
+            picks.sort_by_key(|c| !matches!(c, Cand::Diff(..)));
+            picks.truncate(6);
+            out.extend(picks);
+        } else {
+            out.push(picks[0].clone());
+        }
     }
     (!out.is_empty()).then_some(out)
 }
@@ -529,6 +611,9 @@ fn main() {
     gt_oblig::analysis::set_unique_pre(args.iter().any(|a| a == "--unique-pre"));
     // --div: bật R9 §1 (sự kiện chia hằng, cờ tắt mặc định) để đo R3-a cộng R9
     gt_oblig::analysis::set_div_facts(args.iter().any(|a| a == "--div"));
+    gt_oblig::analysis::set_deref_write_len(args.iter().any(|a| a == "--dwl"));
+    let params = args.iter().any(|a| a == "--params");
+    ALL_PICKS.store(params, std::sync::atomic::Ordering::SeqCst);
     let (mut tot_before, mut tot_after, mut tot_acc, mut tot_files) =
         (0usize, 0usize, 0usize, 0usize);
     let mut tot_stats: BTreeMap<&'static str, usize> = BTreeMap::new();
@@ -550,7 +635,17 @@ fn main() {
         let mut tried = 0usize;
         let mut stats: BTreeMap<&'static str, usize> = BTreeMap::new();
         for round in 0..6 {
-            let (Some(obl), Some(mir)) = (&cur.obl, &cur.mir) else {
+            // --params (R3-a §7): sinh ứng viên từ một lần chạy riêng mà giả thiết nghĩa vụ kèm quan hệ với tham số; đo/nhận vẫn bằng `cur`
+            let cr = if params {
+                gt_oblig::analysis::set_abduct_params(true);
+                let r = run(&mods);
+                gt_oblig::analysis::set_abduct_params(false);
+                Some(r)
+            } else {
+                None
+            };
+            let src = cr.as_ref().unwrap_or(&cur);
+            let (Some(obl), Some(mir)) = (&src.obl, &src.mir) else {
                 break;
             };
             let mut st = BTreeMap::new();

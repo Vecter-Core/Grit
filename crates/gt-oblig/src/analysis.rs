@@ -274,6 +274,28 @@ pub fn set_div_facts(on: bool) {
     DIV_FACTS.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// R9 §2 (NGHIÊN CỨU, mặc định TẮT): ghi qua con trỏ `(*s)[i] ← v` / `(*s).f ← v` KHÔNG gán lại chính `s` (độ dài nằm trong con trỏ béo `s`,
+/// không nằm trong vùng được trỏ). Trước đây mọi `Assign` đều tăng `assigns[s]`, nên tham số lát bị ghi qua `*s` mất tư cách "gốc không bao giờ
+/// bị gán lại" ⇒ tái mượn `&*s` (vd. đối số của `s.len()`) nhận nguyên tử độ dài RIÊNG, không nối được với `len(*s)` của check chỉ số.
+/// Bật: chỉ đếm phép gán vào local TRẦN (đúng như chú thích của `assigns` nói) khi tìm gốc tái mượn. Xem `docs/research/R9_SURVEY_KEPT_CHECKS.md` §8.
+static DEREF_WRITE_LEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bật/tắt R9 §2 (chỉ cho thử nghiệm).
+pub fn set_deref_write_len(on: bool) {
+    DEREF_WRITE_LEN.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// R3-a §7 (NGHIÊN CỨU, mặc định TẮT, chỉ cho CÔNG CỤ ĐO `r3a_infer`): giả thiết của nghĩa vụ kèm thêm khoảng và cận zone giữa biến của mục
+/// tiêu và các THAM SỐ (giá trị nguyên, độ dài lát). Mặc định `hyps_for` chỉ giữ cận giữa các biến của mục tiêu, nên quan hệ kiểu
+/// `k < a.len()` (a là tham số) bị cắt khi mục tiêu là `k < b.len()`, và suy ngược không thấy được `a.len() ≤ b.len()`. Chỉ THÊM sự thật
+/// đúng của trạng thái M7 ⇒ không đổi tính đúng đắn; có thể làm nghĩa vụ to hơn.
+static ABDUCT_PARAMS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bật/tắt R3-a §7 (chỉ cho công cụ đo).
+pub fn set_abduct_params(on: bool) {
+    ABDUCT_PARAMS.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// R9 §1 có đang bật không.
 #[must_use]
 pub fn div_facts_on() -> bool {
@@ -598,11 +620,16 @@ impl<'a> Ctx<'a> {
         let mut array_len = BTreeMap::new();
         // số lần gán tĩnh của mỗi local (Assign vào local trần + đích của Call); tham số = 0 lần gán thêm
         let mut assigns = vec![0u32; nl];
+        // R9 §2: số lần gán vào local TRẦN (không qua `*`/trường), chỉ dùng để tìm gốc tái mượn khi cờ bật
+        let mut rebinds = vec![0u32; nl];
         let mut reborrow: BTreeMap<usize, usize> = BTreeMap::new();
         for bb in &body.blocks {
             for st in &bb.statements {
                 if let StatementKind::Assign(p, rv) = &st.kind {
                     assigns[p.local.index()] += 1;
+                    if p.projection.is_empty() {
+                        rebinds[p.local.index()] += 1;
+                    }
                     if p.projection.is_empty() {
                         match rv {
                             Rvalue::Ref(_, _, q)
@@ -626,8 +653,14 @@ impl<'a> Ctx<'a> {
             }) = &bb.terminator
             {
                 assigns[dest.local.index()] += 1;
+                rebinds[dest.local.index()] += 1;
             }
         }
+        let root_count: &[u32] = if DEREF_WRITE_LEN.load(std::sync::atomic::Ordering::SeqCst) {
+            &rebinds
+        } else {
+            &assigns
+        };
         let is_slice_ref = |i: usize| matches!(&body.locals[i].ty, GTy::Ref(_, inner) if matches!(**inner, GTy::Slice(_)));
         let is_arg = |i: usize| matches!(body.locals[i].kind, LocalKind::Arg(_));
         // gốc của một tham chiếu lát: đi theo chuỗi tái mượn chỉ khi mỗi mắt xích được gán đúng một lần và gốc là tham số KHÔNG BAO GIỜ bị gán lại
@@ -636,11 +669,11 @@ impl<'a> Ctx<'a> {
             for _ in 0..nl {
                 match reborrow.get(&cur) {
                     // tham số có thêm một lần gán ngầm (giá trị lúc vào) nên KHÔNG phải mắt xích đơn-gán
-                    Some(&r) if assigns[cur] == 1 && !is_arg(cur) && is_slice_ref(r) => cur = r,
+                    Some(&r) if root_count[cur] == 1 && !is_arg(cur) && is_slice_ref(r) => cur = r,
                     _ => break,
                 }
             }
-            if cur != i && !(is_arg(cur) && assigns[cur] == 0) {
+            if cur != i && !(is_arg(cur) && root_count[cur] == 0) {
                 i
             } else {
                 cur
@@ -1698,6 +1731,17 @@ impl<'a> Ctx<'a> {
             }
             if !grew {
                 break;
+            }
+        }
+        if ABDUCT_PARAMS.load(std::sync::atomic::Ordering::SeqCst) {
+            for a in 1..=self.body.arg_count {
+                for v in [a as VarId, LEN_BASE + a as VarId] {
+                    if st.env.ty(v).is_some()
+                        && let Err(k) = vars.binary_search(&v)
+                    {
+                        vars.insert(k, v);
+                    }
+                }
             }
         }
         atoms.sort_unstable();

@@ -193,6 +193,7 @@ fn main() {
     let pkg = args.iter().any(|a| a == "--pkg");
     // R9 §1 (mặc định tắt): sự kiện tuyến tính chặt sau phép chia cho hằng
     gt_oblig::analysis::set_div_facts(args.iter().any(|a| a == "--div"));
+    gt_oblig::analysis::set_deref_write_len(args.iter().any(|a| a == "--dwl"));
     let mut files = Vec::new();
     for a in args.iter().filter(|a| !a.starts_with("--")) {
         if pkg {
