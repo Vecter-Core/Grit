@@ -954,3 +954,21 @@ fn leaf_overflow_v4_51() {
         assert!(full(&ir).contains("store {"));
     }
 }
+
+#[test]
+fn dynamic_alloca_v4_51() {
+    let ir = "define i32 @f() {
+entry:
+ %n = load i64, ptr @gc
+ %p = alloca i8, i64 %n, align 1
+ %q = alloca i32, align 4
+ call void @escape(ptr %p)
+ call void @escape(ptr %q)
+ ret i32 0
+}";
+    let norm = |s: &str| full(&support::normalized_functions(s)["f"]);
+    assert_ne!(norm(ir), norm(&ir.replace("ret i32 0", "ret i32 1")));
+    assert_every_level_verifies(ir);
+    let out = norm(ir);
+    assert!(out.find("alloca i32").unwrap() < out.find("load i64").unwrap());
+}
