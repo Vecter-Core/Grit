@@ -879,3 +879,22 @@ fn dead_unproven_v4_47() {
         .replace("ptr %v2, align", "ptr %v4, align");
     assert!(!same(empty, &over));
 }
+
+#[test]
+fn nested_indices_v4_50() {
+    let ir = "define i32 @f() {
+entry:
+ %v1 = load i32, ptr @gc
+ %a = insertvalue { { i32, i32 }, i32 } zeroinitializer, i32 7, 1
+ %v2 = insertvalue { { i32, i32 }, i32 } %a, i32 %v1, 0, 1
+ %v3 = extractvalue { { i32, i32 }, i32 } %v2, 1
+ ret i32 %v3
+}";
+    let ir = ir.replace("zeroinitializer", "undef");
+    let nested = ir.replace("%v2, 1", "%v2, 0, 1");
+    assert!(!same(&ir, &nested));
+    assert_every_level_verifies(&nested);
+    assert_every_level_verifies(&ir);
+    let flat = ir.replace("%v1, 0, 1", "%v1, 1");
+    assert!(!full(&flat).contains("extractvalue"));
+}
