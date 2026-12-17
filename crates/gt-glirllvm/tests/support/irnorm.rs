@@ -1574,7 +1574,9 @@ pub fn sinkgep(f: &mut Fun) {
         }
         // GEP có người dùng trong khối ⇒ hoãn
         let mut used_here: BTreeSet<usize> = BTreeSet::new();
-        for i in insts.iter() {
+        // V4-48: phi dùng giá trị ở cuối tiền nhiệm. GEP chỉ dùng
+        // trên cạnh giữ nguyên vị trí, vẫn chi phối cuối khối.
+        for i in insts.iter().filter(|i| !rhs(i).starts_with("phi ")) {
             for t in tokens(i) {
                 if let Some(&k) = names.get(t)
                     && def(i) != Some(t)
@@ -1597,6 +1599,12 @@ pub fn sinkgep(f: &mut Fun) {
                 return;
             }
             emitted[k] = true;
+            // Phát nguyên nhóm phi theo thứ tự cũ, kể cả khi GEP
+            // còn có người dùng thông thường trong khối này.
+            if rhs(&old[k]).starts_with("phi ") {
+                out.push(old[k].clone());
+                return;
+            }
             let d = def(&old[k]);
             for t in tokens(&old[k]) {
                 if Some(t) != d
