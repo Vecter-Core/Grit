@@ -689,3 +689,49 @@ fn padding_alias_v4_45() {
     assert!(full(&byte).contains("store {"));
     assert!(!full(&base.replace("USE", "store i1 true, ptr %v2, align 1")).contains("store {"));
 }
+
+#[test]
+fn spill_type_v4_46() {
+    for ty in ["i32", "i8"] {
+        let ext = if ty == "i8" {
+            "%y = zext i8 %x to i32\nret i32 %y"
+        } else {
+            "ret i32 %x"
+        };
+        assert_every_level_verifies(&format!(
+            "define i32 @f() {{
+entry:
+%a = alloca {{ ptr, i64 }}, align 8
+%s = freeze {{ ptr, i64 }} zeroinitializer
+store {{ ptr, i64 }} %s, ptr %a, align 8
+%g = getelementptr inbounds nuw {{ ptr, i64 }}, ptr %a, i32 0, i32 1
+%x = load {ty}, ptr %g, align 8
+{ext}
+}}\n"
+        ));
+    }
+}
+
+#[test]
+fn spill_slot_v4_46() {
+    let ir = "define i64
+%v0:
+%v1 = alloca { ptr, i64 }, align 8
+store { ptr, i64 } %v2, ptr %v1, align 8
+%v3 = getelementptr inbounds nuw { ptr, i64 }, ptr %v1, i32 0, i32 1
+%v4 = load i64, ptr %v3, align 8
+ret i64 %v4";
+    assert!(full(ir).contains("extractvalue"));
+    for bad in [
+        ir.replace("alloca { ptr, i64 }", "alloca i8"),
+        ir.replace("alloca { ptr, i64 }", "alloca { ptr, i64 }, i32 0"),
+        ir.replace("load i64", "load double")
+            .replace("ret i64", "ret double")
+            .replace("define i64", "define double"),
+        ir.replace("%v1, align 8", "%v1, align 16"),
+        ir.replace("%v1, align 8", "%v1"),
+    ] {
+        assert!(!same(ir, &bad));
+        assert!(full(&bad).contains("store {"));
+    }
+}
