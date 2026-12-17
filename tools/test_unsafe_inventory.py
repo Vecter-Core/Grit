@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import subprocess
 import tempfile
 import unittest
 
@@ -32,6 +33,51 @@ class Mechanism(unittest.TestCase):
         mk(self.d, "crates/a/Cargo.toml", "[package]\nname='a'\n[lints]\nworkspace = true\n")
         mk(self.d, "crates/a/src/lib.rs", "#![forbid(unsafe_code)]\npub fn f() {}\n")
         mk(self.d, "docs/unsafe_baseline.json", json.dumps({"allowed_crates": [], "files": {}}))
+
+    def test_tokens(self):
+        cases = [
+            (r"""fn f<'a>(x: &'a str) { '"' ; b'"'; 'x'; '\n'; '\u{22}'; unsafe {} }""", 1),
+            (r'''"\"" b"unsafe {}" c"unsafe fn" /* /* */ unsafe {} */ unsafe {}''', 1),
+            ("r#unsafe {} unsafe_code unsafe_op_in_unsafe_fn αunsafe unsafeβ", 0),
+            ("#[cfg_attr(all(), unsafe(no_mangle))] unsafe async fn f() {}", 2),
+        ]
+        for prefix in ("r", "br", "cr"):
+            for n in (0, 1, 64, 255):
+                hashes = "#" * n
+                body = 'a" unsafe {}' if n else "unsafe {}"
+                cases.append((f'{prefix}{hashes}"{body}"{hashes}; unsafe {{}}', 1))
+        for code, expected in cases:
+            with self.subTest(code=code):
+                mk(self.d, "sample.rs", code)
+                self.assertEqual(inv.count_file(os.path.join(self.d, "sample.rs")), expected)
+
+    def test_eof(self):
+        for code in ('"oops', 'cr#"oops"', '/* /* */', "b'x"):
+            with self.subTest(code=code):
+                mk(self.d, "crates/a/src/broken.rs", code)
+                result = subprocess.run([sys.executable, inv.__file__, self.d],
+                                        text=True, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("broken.rs", result.stderr + result.stdout)
+
+    def test_roots(self):
+        for path, manifest in [("src/main.rs", ""), ("src/bin/x.rs", ""),
+                               ("alt.rs", "[lib]"), ("cli.rs", "[[bin]]")]:
+            with self.subTest(path=path):
+                mk(self.d, "crates/a/Cargo.toml", f"{manifest}\npath='{path}'")
+                mk(self.d, "crates/a/" + path, "fn main() {}")
+                self.assertTrue(inv.check(self.d))
+                mk(self.d, "crates/a/" + path, '#![doc="x"]\n#![forbid(dead_code, unsafe_code)]')
+                self.assertEqual(inv.check(self.d), [])
+
+    def test_scope(self):
+        for code in ("#[cfg(test)] mod tests { #![forbid(unsafe_code)] }",
+                     '#![cfg_attr(test, forbid(unsafe_code))]', '#![forbid(foo::unsafe_code)]'):
+            with self.subTest(code=code):
+                mk(self.d, "crates/a/src/lib.rs", code)
+                self.assertTrue(inv.check(self.d))
+        mk(self.d, "Cargo.toml", '[workspace.lints.rust]\nunsafe_code="forbid"')
+        self.assertEqual(inv.check(self.d), [])
 
     def test_clean_tree_passes(self):
         self.assertEqual(inv.check(self.d), [])
