@@ -797,10 +797,18 @@ fn insert_chains(f: &Fun) -> HashMap<String, (LTy, Vec<Option<String>>)> {
         let Some((base, rest)) = rest.split_once(", ") else {
             continue;
         };
-        let Some((val, k)) = rest.rsplit_once(", ") else {
+        // Tách kiểu trước vì kiểu cấu trúc có thể chứa dấu phẩy.
+        // Chỉ nhận giá trị đơn và đúng một chỉ số. Đường dẫn lồng
+        // không ghi đè toàn trường nên không được đưa vào chuỗi.
+        let Some((ft, operand)) = parse_ty(rest) else {
             continue;
         };
-        let Ok(k) = k.parse::<usize>() else { continue };
+        let Some((v, k)) = operand.split_once(',') else {
+            continue;
+        };
+        let Ok(k) = k.trim().parse::<usize>() else {
+            continue;
+        };
         let mut fields = if base == "undef" || base == "poison" {
             vec![None; fs.len()]
         } else if let Some((_, b)) = m.get(base) {
@@ -811,10 +819,6 @@ fn insert_chains(f: &Fun) -> HashMap<String, (LTy, Vec<Option<String>>)> {
         if k >= fields.len() {
             continue;
         }
-        // `val` = "<kiểu> <giá trị>"
-        let Some((ft, v)) = parse_ty(val) else {
-            continue;
-        };
         if ft != fs[k] {
             continue;
         }
@@ -840,7 +844,9 @@ pub fn evfold(f: &mut Fun) {
         let Some((p, k)) = rest.trim_start().split_once(", ") else {
             continue;
         };
-        let Ok(k) = k.parse::<usize>() else { continue };
+        let Ok(k) = k.trim().parse::<usize>() else {
+            continue;
+        };
         if let Some((_, fs)) = ch.get(p)
             && let Some(Some(v)) = fs.get(k)
             && v.starts_with('%')
