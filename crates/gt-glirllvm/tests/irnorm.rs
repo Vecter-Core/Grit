@@ -939,3 +939,18 @@ entry:
     assert!(full(&format!("{chain}call void @use({{}} %v2)\nret void")).contains("alloca"));
     assert!(!full(&format!("{chain}ret void")).contains("alloca"));
 }
+
+#[test]
+fn leaf_overflow_v4_51() {
+    for ty in [
+        "[9223372036854775808 x i16]",
+        "[18446744073709551615 x i8], i8",
+        "[18446744073709551615 x i8], i64",
+    ] {
+        let ir = format!(
+            "define void\n%v0:\nstore {{ {ty} }} zeroinitializer, ptr %v1, align 8\nret void"
+        );
+        assert_ne!(full(&ir), full(&ir.replace("%v1", "@gc")));
+        assert!(full(&ir).contains("store {"));
+    }
+}
