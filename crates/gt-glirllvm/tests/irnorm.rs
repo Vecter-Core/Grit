@@ -14,6 +14,25 @@ fn same(a: &str, b: &str) -> bool {
 
 #[test]
 fn overflow_formulas_match_intrinsics_exhaustively_i8() {
+    // Vét hết các mẫu bit ở cả hai vị trí qua chính luật ovf.
+    for x in 0..=255u8 {
+        let y = x.rotate_left(1);
+        let ir = |op: &str| {
+            format!(
+                "define {{ i8, i1 }}\n%v0:\n%v1 = call {{ i8, i1 }} @llvm.{op}.with.overflow.i8(i8 {x}, i8 {y})\nret {{ i8, i1 }} %v1"
+            )
+        };
+        let signed = full(&ir("smul"));
+        let unsigned = full(&ir("umul"));
+        assert!(unsigned.contains(&format!("mul i16 {x}, {y}")));
+        if x == 255 {
+            assert_ne!(signed, unsigned);
+        }
+        assert!(
+            signed.contains(&format!("mul i16 {}, {}", x as i8, y as i8)),
+            "{signed}"
+        );
+    }
     // công thức GLIR (gt-glirgen `checked`) mà luật `ovf` thay cho intrinsic, viết lại bằng số học i8/u8 bao quanh
     for a in 0..=255u8 {
         for b in 0..=255u8 {
