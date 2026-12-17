@@ -1,5 +1,5 @@
 // expect: pass
-// note: cách né của E0702_variant_local_copied_from_field_known_imprecision: truyền giá trị trường qua THAM SỐ (hoặc đọc `s[0]`) thì biến thể `↓ dp - k` được chứng minh
+// note: cách né cũ (trước 2026-12-17) của chặn oan nay đã sửa, xem variant_local_copied_from_field.gt: truyền giá trị trường qua THAM SỐ (hoặc đọc `s[0]`) thì biến thể `↓ dp - k` được chứng minh
 ƒ lp(dp: usize) → usize ! ∅ {
   μk ≔ 0usize;
   ⟳ k < dp ↓ dp - k { k ← k + 1usize; }
