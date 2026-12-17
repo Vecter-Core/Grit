@@ -417,7 +417,7 @@ fn as_llvm(norm: &str) -> String {
     format!("{GLOBALS}define i32 @f() {{\n{}\n}}\n", body.join("\n"))
 }
 
-const GLOBALS: &str = "@gc = global i64 0\n@gb = global i1 false\n";
+const GLOBALS: &str = "@gc = global i64 0\n@gb = global i1 false\ndeclare {} @unit()\ndeclare void @escape(ptr)\ndeclare void @take({ {}, i32 })\n";
 
 /// Mỗi mức cộng dồn của bộ chuẩn hoá phải là IR hợp lệ (đầu vào cũng phải hợp lệ — bảo chứng cho chính ca thử).
 fn assert_every_level_verifies(ir: &str) {
@@ -899,4 +899,43 @@ entry:
     assert_every_level_verifies(ir);
     let flat = ir.replace("%v1, 0, 1", "%v1, 1");
     assert!(!full(&support::normalized_functions(&flat)["f"]).contains("extractvalue"));
+}
+
+#[test]
+fn live_zst_v4_50() {
+    let ir = "define i32 @f() {
+entry:
+ %x = alloca {}, align 8
+ call void @escape(ptr %x)
+ %a = call {} @unit()
+ %s = insertvalue { {}, i32 } undef, {} %a, 0
+ call void @take({ {}, i32 } %s)
+ ret i32 0
+}";
+    let norm = |s| full(&support::normalized_functions(s)["f"]);
+    assert_ne!(norm(ir), norm(&ir.replace("ptr %x", "ptr null")));
+    assert_every_level_verifies(ir);
+    for use_site in [
+        "%b = icmp eq ptr %v1, null\nret i1 %b",
+        "%b = ptrtoint ptr %v1 to i64\nret i64 %b",
+        "store ptr %v1, ptr @gc, align 8\nret void",
+        "br label %v2\n%v2:\n%b = phi ptr [ %v1, %v0 ]\nret ptr %b",
+    ] {
+        let ty = use_site
+            .split("ret ")
+            .last()
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap();
+        assert!(
+            full(&format!(
+                "define {ty}\n%v0:\n%v1 = alloca {{}}, align 8\n{use_site}"
+            ))
+            .contains("alloca")
+        );
+    }
+    let chain = "define void\n%v0:\n%v1 = alloca {}, align 8\n%v2 = load {}, ptr %v1, align 1\n";
+    assert!(full(&format!("{chain}call void @use({{}} %v2)\nret void")).contains("alloca"));
+    assert!(!full(&format!("{chain}ret void")).contains("alloca"));
 }
