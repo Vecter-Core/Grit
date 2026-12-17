@@ -529,17 +529,33 @@ pub fn zst(f: &mut Fun) {
     } else if f.head.contains(" {} ") {
         f.head = f.head.replacen(" {} ", " void ", 1);
     }
+    // Lời gọi luôn giữ hiệu ứng và các đối số. Lan truyền nhu cầu
+    // từ lệnh còn lại tới khi không còn định nghĩa nào phải giữ thêm.
+    let slot = |i: &str| rhs(i).starts_with("alloca {},") || rhs(i).starts_with("load {},");
+    let mut live = BTreeSet::new();
+    loop {
+        let before = live.len();
+        for i in f.all_insts() {
+            if i.starts_with("store {} ")
+                || i.starts_with("ret {} ")
+                || (slot(i) && def(i).is_some_and(|d| !live.contains(d)))
+            {
+                continue;
+            }
+            live.extend(tokens(rhs(i)).into_iter().map(str::to_owned));
+        }
+        if live.len() == before {
+            break;
+        }
+    }
     for (_, insts) in &mut f.blocks {
         insts.retain(|i| {
-            let r = rhs(i);
-            !(r.starts_with("alloca {},")
-                || r.starts_with("load {},")
-                || i.starts_with("store {} "))
+            !i.starts_with("store {} ") && (!slot(i) || def(i).is_some_and(|d| live.contains(d)))
         });
         for i in insts.iter_mut() {
             if i.starts_with("ret {} ") {
                 *i = "ret void".into();
-            } else if def(i).is_some() && rhs(i).starts_with("call {} ") {
+            } else if def(i).is_some_and(|d| !live.contains(d)) && rhs(i).starts_with("call {} ") {
                 *i = format!("call void {}", &rhs(i)["call {} ".len()..]);
             }
         }
