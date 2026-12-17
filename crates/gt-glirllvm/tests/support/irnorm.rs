@@ -495,11 +495,13 @@ fn layout(t: &LTy) -> Option<(u64, u64)> {
     })
 }
 
-/// tổng cỡ các lá (không tính đệm)
+/// tổng cỡ các lá (không tính đệm). Tràn thì không chứng minh được kiểu không đệm.
 fn leaf_size(t: &LTy) -> Option<u64> {
     Some(match t {
-        LTy::Array(n, e) => n * leaf_size(e)?,
-        LTy::Struct(fs) => fs.iter().map(leaf_size).sum::<Option<u64>>()?,
+        LTy::Array(n, e) => n.checked_mul(leaf_size(e)?)?,
+        LTy::Struct(fs) => fs
+            .iter()
+            .try_fold(0u64, |sum, f| sum.checked_add(leaf_size(f)?))?,
         _ => layout(t)?.0,
     })
 }
