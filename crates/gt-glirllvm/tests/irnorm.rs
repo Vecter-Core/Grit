@@ -1007,7 +1007,7 @@ fn erased_zst_uses_v4_50() {
 fn independent_chains_v4_50() {
     // Mẫu không nhận diện được không cản gấp chuỗi độc lập phía sau.
     for prefix in [
-        "%v2 = insertvalue { i32, float } { i32 1, float 2.000000e+00 }, i32 %v1, 0",
+        "%v2 = insertvalue { ptr, i32 } { ptr blockaddress(@other, %target), i32 2 }, i32 %v1, 1",
         "%v2 = extractvalue { { i32 } } undef, 0, 0",
         // Phòng thủ khi đầu vào văn bản bị cắt mất chỉ số.
         "%v2 = insertvalue { i32 } undef, i32 %v1",
