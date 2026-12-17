@@ -776,7 +776,11 @@ fn expand_ovf(f: &mut Fun, i: &str) -> Option<Vec<String>> {
                     // ép hằng (IRBuilder gập): zext lấy giá trị không dấu, sext giữ giá trị có dấu
                     match x.parse::<i128>() {
                         Ok(c) if ext == "zext" => (c.rem_euclid(1i128 << bits)).to_string(),
-                        Ok(c) => c.to_string(),
+                        Ok(c) => {
+                            // Dịch bit dấu gốc lên đỉnh i128 rồi dịch phải số học để mở rộng dấu.
+                            let shift = 128 - bits;
+                            ((c << shift) >> shift).to_string()
+                        }
                         Err(_) => x.to_string(),
                     }
                 }
