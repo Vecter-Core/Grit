@@ -858,3 +858,27 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 - **Lỗi.** Bộ hạ GLIR→LLVM chỉ tìm hàm trùng tên. Hàm `glir.g.s0` đụng global `s0`, LLVM có thể tự đổi tên. D0 qua `golden_glir` không thấy vi phạm trên đầu ra thật.
 - **ĐỎ** khi chạy lại `2143247` (14 xanh, 1 đỏ), `gl9_reserved_symbols` lọt cả sáu ca (exit 101). **Sửa** `9bbe6e6` chặn symbol trùng và tiền tố dành riêng, kiểm tên sau Guard. `a760ae1` cập nhật đối chứng theo quyết định kiến trúc sư.
 - **Oracle.** Đối chứng dương `gl9_trampoline_and_separate_namespaces` xanh cả trước sửa, kiểm tên đầu ra thật. `gl9_guard_rejects_duplicate_and_truncated_symbols` đưa tên trùng và tên chứa NUL qua bảng Guard. Bỏ riêng hậu điều kiện hoặc kiểm trùng hàm trên `ef97557` ⇒ exit 101 mỗi lần. Xem HISTORY L17-D4 và MUT_V4_L17D.jsonl.
+
+## FB-V4-45 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-45, Opus §17.3, L17-E2a)
+- **Lỗi đã đo** ở `crates/gt-glirllvm/tests/support/irnorm.rs`. Tách load/store làm mất align gốc và bỏ qua bí danh quan sát đệm. Chỉ ảnh hưởng công cụ đo T1.
+- **Sửa** trong `2dc4e74b`. Chỉ tách khi align bằng ABI và có lá đạt căn lề đó. GEP phải chọn trường hằng đúng kiểu và chỉ dùng làm địa chỉ load/store đúng kiểu trường.
+- **Hồi quy** trong `crates/gt-glirllvm/tests/irnorm.rs`. Commit ĐỎ `3eea4a4a` và lần tắt sửa đều exit 101. Sau sửa exit 0. Bộ hiện tại gồm ‘aggregate_alignment_v4_45’, ‘padding_alias_v4_45’, ‘padding_field_escape_v4_45’.
+- **Đột biến** ghi theo dòng trong `MUT_V4_L17D.jsonl` (L17E2, xem HISTORY). CHƯA KIỂM T1 và cổng sạch.
+
+## FB-V4-46 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-46, Opus §17.3, L17-E2a)
+- **Lỗi đã đo** ở `crates/gt-glirllvm/tests/support/irnorm.rs`. spill thay load i32 từ trường i64 bằng extractvalue sai kiểu. Chỉ ảnh hưởng công cụ đo T1.
+- **Sửa** trong `2a83627b`. Kiểm kiểu trường, kiểu alloca tĩnh và align ABI của store trước khi chiếu.
+- **Hồi quy** trong `crates/gt-glirllvm/tests/irnorm.rs`. Commit ĐỎ `b9176e10` và lần tắt sửa đều exit 101. Sau sửa exit 0. Bộ hiện tại gồm ‘spill_slot_v4_46’, ‘spill_type_v4_46’.
+- **Đột biến** ghi theo dòng trong `MUT_V4_L17D.jsonl` (L17E2, xem HISTORY). CHƯA KIỂM T1 và cổng sạch.
+
+## FB-V4-47 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-47, Opus §17.3, L17-E2a)
+- **Lỗi đã đo** ở `crates/gt-glirllvm/tests/support/irnorm.rs`. dead và dead_slot xoá truy cập ngoài biên hoặc lệch căn lề. Chỉ ảnh hưởng công cụ đo T1.
+- **Sửa** trong `f2f40409`. Dùng chung access_in_alloca để chứng minh cỡ và căn lề tại độ dời qua GEP inbounds hằng bằng số học có kiểm tra tràn.
+- **Hồi quy** trong `crates/gt-glirllvm/tests/irnorm.rs`. Commit ĐỎ `00cdd996` và lần tắt sửa đều exit 101. Sau sửa exit 0. Bộ hiện tại gồm ‘dead_access_v4_47’, ‘dead_gep_v4_47’, ‘dead_unproven_v4_47’.
+- **Đột biến** ghi theo dòng trong `MUT_V4_L17D.jsonl` (L17E2, xem HISTORY). CHƯA KIỂM T1 và cổng sạch.
+
+## FB-V4-48 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-48, Opus §17.3, L17-E2a)
+- **Lỗi đã đo** ở `crates/gt-glirllvm/tests/support/irnorm.rs`. sinkgep phát GEP trước phi định nghĩa toán hạng của nó. Chỉ ảnh hưởng công cụ đo T1.
+- **Sửa** trong `833c3b8e`. Giữ nhóm phi đầu khối. Bỏ qua toán hạng phi khi tìm nơi dùng trong khối và khi phát đệ quy vì chúng được dùng trên cạnh.
+- **Hồi quy** trong `crates/gt-glirllvm/tests/irnorm.rs`. Commit ĐỎ `a07b28c8` và lần tắt sửa đều exit 101. Sau sửa exit 0. Bộ hiện tại gồm ‘sinkgep_phi_v4_48’.
+- **Đột biến** ghi theo dòng trong `MUT_V4_L17D.jsonl` (L17E2, xem HISTORY). CHƯA KIỂM T1 và cổng sạch.

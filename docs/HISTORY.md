@@ -600,3 +600,16 @@ Lần chạy trên a366cb8 ĐỎ ở test:gt-glirllvm (16 test; G12 từ chối 
 - Bước 3 do kiến trúc sư chạy, gl9-step3.log: backend 15, corpus_exe 1, glir_apps 1, golden_glir 1 và gt-glir đều qua (hai exit 0). Bước 5 thêm tên Guard chứa NUL và tên trùng, tắt (c) exit 101, khôi phục 16/16 exit 0. Thử global trùng không tới được (c) vì verifier chặn.
 - `tools/mut.py` 2 worker, Cargo tuần tự, lib.rs:298–300,326, chỉ backend. Giết 10/10 tự động và 2/3 tay. Bỏ get_global tương đương có điều kiện vì chỉ glir.g.* và glir.s.* đã có, gt.attestation tạo sau. Tự động 10/13. Xem MUT_V4_L17D.jsonl. CHỜ cổng clone sạch, duyệt GL9 và kiểm Windows.
 - Bước 6b–7 trên `fa5e369`: `cargo test -p gt-glirllvm --test backend -- --list` exit 0, đủ 16/16 tên trong `platform_tests_windows.list` (thêm 3). `cargo fmt --all -- --check` và `cargo clippy -p gt-glirllvm --all-targets -- -D warnings` cùng exit 0.
+
+### L17-E / V4-45..48 (2026-12-17, Codex)
+
+Chỉ sửa oracle đo T1 và test trong gt-glirllvm. Không đổi sản phẩm, TCB, READINESS hay ngưỡng.
+- V4-45 ĐỎ 3eea4a4a → sửa 2dc4e74b · ‘aggregate_alignment_v4_45’, ‘padding_alias_v4_45’, ‘padding_field_escape_v4_45’.
+- V4-46 ĐỎ b9176e10 → sửa 2a83627b · ‘spill_slot_v4_46’, ‘spill_type_v4_46’.
+- V4-47 ĐỎ 00cdd996 → sửa f2f40409 · ‘dead_access_v4_47’, ‘dead_gep_v4_47’, ‘dead_unproven_v4_47’.
+- V4-48 ĐỎ a07b28c8 → sửa 833c3b8e · ‘sinkgep_phi_v4_48’.
+- `bash tools/preflight.sh "$PWD"` exit 0. Linux, env.sh, hai job, một Cargo. `cargo test -p gt-glirllvm --test irnorm -- --test-threads=2` trước mỗi sửa exit 101 (2/2/2/1 test mới đỏ), sau sửa exit 0 (18/20/22/23 xanh). Tắt từng sửa bằng `git show HEAD^:crates/gt-glirllvm/tests/support/irnorm.rs` thay nội dung, test exit 101 đúng các ca trên rồi khôi phục từ HEAD. LLVM bắt lỗi kiểu V4-46 và dominance V4-48. `cargo fmt --all` và Clippy trước commit sửa exit 0.
+- `cargo test -p gt-glirllvm --test irnorm --test glir_option_repeat --test golden_glir --test obs_eq -- --test-threads=2` lần đầu exit 101 (7 glir_option_repeat thiếu libgt_rt.a). Theo E2a-resume, `cargo build --release --manifest-path runtime/gt-rt/Cargo.toml` exit 0 rồi chạy lại exit 0 (23 + 7 + 1 + 10). `cargo fmt -p gt-glirllvm -- --check` và `cargo clippy -p gt-glirllvm --all-targets -- -D warnings` exit 0 cả trước và sau test bổ sung.
+- `python tools/mut.py run --max-seconds 680 --out /tmp/e2auto.jsonl crates/gt-glirllvm/tests/support/irnorm.rs` exit 0, GRIT_MUT_LINES lấy từ git diff -U0 origin/main, GRIT_MUT_TEST là lệnh irnorm trên. 50 giết, 10 sống, 2 không biên dịch (1205, 1258 đổi && let hoặc chuỗi let thành ||). Tay trên bản sao 9 giết, 1 sống. Thêm e693a613 và fe8f2532, irnorm exit 0 (24 rồi 25). Chạy lại với `--only-survivors /tmp/e2auto.jsonl --out /tmp/e2retry.jsonl` exit 0, giết 16 gồm 6 trùng văn bản thay thế đã bị bắt. Tay chạy lại 10/10 exit 101. Sổ dc37e6ce (L17E2-*, tay-L17E2-*) theo ID duy nhất có 60 tự động + 10 tay bị giết, 0 sống, 0 tương đương, 2 không biên dịch.
+- 38a5bdd5 thêm 9 tên, lấy từ --list Linux, chờ dispatch winlist (`cargo test -p gt-glirllvm --test irnorm -- --list` exit 0).
+- **CHƯA KIỂM** Windows, cổng clone sạch, corpus_exe, corpus_exe_opt và T1. Kiến trúc sư đo tiếp vì aggstore, loadsplit, spill, dead, dead_slot và sinkgep có thể áp dụng ít hơn, làm giảm T1.
