@@ -991,3 +991,30 @@ entry:
     let out = norm(ir);
     assert!(out.find("alloca i32").unwrap() < out.find("load i64").unwrap());
 }
+
+#[test]
+fn erased_zst_uses_v4_50() {
+    // Đo ngay sau zst vì dead_slot và dead cũng có thể xoá các ô này.
+    let level = RULES.iter().position(|r| r.0 == "zst").unwrap() + 1;
+    let ir = "define {}\n%v0:\n%v1 = alloca {}, align 8\n%v2 = load {}, ptr %v1, align 1\n%v3 = call {} @unit()\nstore {} %v3, ptr %v1, align 1\nret {} %v2";
+    assert_eq!(
+        normalize(ir, level),
+        normalize("define void\n%v0:\ncall void @unit()\nret void", level)
+    );
+}
+
+#[test]
+fn independent_chains_v4_50() {
+    // Mẫu không nhận diện được không cản gấp chuỗi độc lập phía sau.
+    for prefix in [
+        "%v2 = insertvalue { i32, float } { i32 1, float 2.000000e+00 }, i32 %v1, 0",
+        "%v2 = extractvalue { { i32 } } undef, 0, 0",
+        // Phòng thủ khi đầu vào văn bản bị cắt mất chỉ số.
+        "%v2 = insertvalue { i32 } undef, i32 %v1",
+    ] {
+        let ir = format!(
+            "define i32\n%v0:\n%v1 = load i32, ptr @gc\n{prefix}\n%v3 = insertvalue {{ i32 }} undef, i32 %v1, 0\n%v4 = extractvalue {{ i32 }} %v3, 0\nret i32 %v4"
+        );
+        assert!(full(&ir).contains("ret i32 %v1"));
+    }
+}
