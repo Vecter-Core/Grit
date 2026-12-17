@@ -82,6 +82,31 @@ fn run(mods: &[Module]) -> Outcome {
         .iter()
         .filter(|d| d.code.as_str() == "N0901")
         .count();
+    if std::env::var("GT_R3A_ERRS").as_deref() == Ok("1") {
+        // in vị trí chẩn đoán lỗi để đọc tay (chuỗi R3-b): tệp:dòng và đoạn mã
+        for d in res
+            .report
+            .diagnostics
+            .iter()
+            .filter(|d| d.code.as_str().starts_with('E'))
+        {
+            let text = mods
+                .iter()
+                .find(|m| m.file == d.file)
+                .map(|m| m.text.as_str())
+                .unwrap_or("");
+            let at = (d.span.start as usize).min(text.len());
+            let line = text[..at].matches('\n').count() + 1;
+            let end = (d.span.end as usize).clamp(at, text.len());
+            eprintln!(
+                "  {} {}:{line} `{}` — {}",
+                d.code.as_str(),
+                d.file,
+                &text[at..end],
+                d.message
+            );
+        }
+    }
     let errors: Vec<String> = res
         .report
         .diagnostics
@@ -102,6 +127,31 @@ fn run(mods: &[Module]) -> Outcome {
             mir: None,
         };
     };
+    if std::env::var("GT_R3A_PRE").as_deref() == Ok("1") {
+        // in nghĩa vụ `Pre` chưa chứng minh (cần bật --unique-pre để cổng mở khi có E0902)
+        for rep in &art.obl.per_body {
+            for j in &rep.judged {
+                if (j.ob.kind == gt_oblig::ir::ObKind::Pre
+                    && !matches!(j.status, Status::Discharged { .. }))
+                    || matches!(j.status, Status::DefinitelyFalse)
+                {
+                    eprintln!(
+                        "  PRE {} {:?} {:?} goal: {}",
+                        j.ob.id,
+                        j.ob.kind,
+                        j.status,
+                        j.ob.goal.to_text()
+                    );
+                    for v in &j.ob.vars {
+                        eprintln!("    var v{} = {}", v.id, v.name);
+                    }
+                    for h in &j.ob.hyps {
+                        eprintln!("    hyp {}", h.to_text());
+                    }
+                }
+            }
+        }
+    }
     // chỉ thân hàm thường (thân hợp đồng chỉ chạy khi kiểm lúc chạy ở điểm gọi, và lời kiểm đó đã là một `Assert` ở bên gọi)
     let asserts = art
         .obl
@@ -441,6 +491,16 @@ fn candidates(
     mir: &gt_mir::MirOutput,
     stats: &mut BTreeMap<&'static str, usize>,
 ) -> BTreeMap<String, Vec<String>> {
+    candidates_where(obl, mir, stats, |_| true)
+}
+
+/// Như [`candidates`] nhưng chỉ xét nghĩa vụ thoả `keep` (R3-b: chỉ nghĩa vụ `Pre` chưa chứng minh ở bên gọi).
+fn candidates_where(
+    obl: &OblOutput,
+    mir: &gt_mir::MirOutput,
+    stats: &mut BTreeMap<&'static str, usize>,
+    keep: impl Fn(&gt_oblig::analysis::Judged) -> bool,
+) -> BTreeMap<String, Vec<String>> {
     let mut acc: BTreeMap<String, Vec<Cand>> = BTreeMap::new();
     // hàm có ít nhất một lời gọi trực tiếp từ thân KHÁC (hàm không ai gọi là mã chết: thêm `⊳` cho nó "thắng" vô nghĩa)
     let mut called: BTreeMap<gt_ast::NodeId, usize> = BTreeMap::new();
@@ -463,7 +523,7 @@ fn candidates(
             continue;
         }
         for j in &rep.judged {
-            if !matches!(j.status, Status::Lowered { .. }) {
+            if !matches!(j.status, Status::Lowered { .. }) || !keep(j) {
                 continue;
             }
             *stats.entry("giữ").or_default() += 1;
@@ -602,6 +662,85 @@ fn apply(mods: &[Module], key: &str, clause: &str) -> Option<Vec<Module>> {
     hit.then_some(out)
 }
 
+/// Kết quả một chuỗi R3-b: các mệnh đề `(hàm, mệnh đề)` đã thêm, các mô-đun sau khi chèn, và lần đo cuối.
+type Chain = (Vec<(String, String)>, Vec<Module>, Outcome);
+
+/// R3-b (liên thủ tục): `next` vừa thêm một `⊳` mà bên gọi chưa chứng minh được. Suy tiền điều kiện cho
+/// chính bên gọi từ nghĩa vụ `Pre` còn giữ ở đó, lan ngược tới `depth` tầng. Lượt sinh bật `unique_pre` (để
+/// E0902 thành nghĩa vụ đọc được thay vì đóng cổng) và tuỳ `params`; lượt ĐO luôn tắt cả hai, nên điều kiện
+/// nhận vẫn là của R3-a strict. Trả chuỗi mệnh đề đã thêm, các mô-đun và kết quả đo.
+#[allow(clippy::too_many_arguments)]
+fn chain(
+    next: &[Module],
+    cur: &Outcome,
+    strict: bool,
+    params: bool,
+    depth: usize,
+    seen: &mut Vec<String>,
+    budget: &mut usize,
+    verbose: bool,
+) -> Option<Chain> {
+    if depth == 0 || *budget == 0 {
+        return None;
+    }
+    let ud = gt_oblig::analysis::unique_pre_on();
+    gt_oblig::analysis::set_unique_pre(true);
+    gt_oblig::analysis::set_abduct_params(params);
+    let g = run(next);
+    gt_oblig::analysis::set_unique_pre(ud);
+    gt_oblig::analysis::set_abduct_params(false);
+    let (Some(obl), Some(mir)) = (&g.obl, &g.mir) else {
+        return None;
+    };
+    let mut st = BTreeMap::new();
+    let cc = candidates_where(obl, mir, &mut st, |j| {
+        j.ob.kind == gt_oblig::ir::ObKind::Pre
+    });
+    for (gkey, mut clauses) in cc {
+        if seen.contains(&gkey) {
+            continue; // không quay vòng trên đồ thị gọi
+        }
+        if clauses.len() > 1 {
+            clauses.insert(0, clauses.join(" ∧ "));
+        }
+        for cl in clauses {
+            if *budget == 0 {
+                return None;
+            }
+            *budget -= 1;
+            let Some(n2) = apply(next, &gkey, &cl) else {
+                continue;
+            };
+            let o = run(&n2);
+            let ok =
+                o.errors.is_empty() && o.asserts < cur.asserts && (!strict || o.n0901 <= cur.n0901);
+            if verbose {
+                eprintln!(
+                    "    chuỗi[{depth}] {gkey} ⊳ {cl}: {} → {} {:?} N0901 {} {}",
+                    cur.asserts,
+                    o.asserts,
+                    o.errors,
+                    o.n0901,
+                    if ok { "NHẬN" } else { "bỏ" }
+                );
+            }
+            if ok {
+                return Some((vec![(gkey, cl)], n2, o));
+            }
+            seen.push(gkey.clone());
+            if let Some((mut more, m, o)) =
+                chain(&n2, cur, strict, params, depth - 1, seen, budget, verbose)
+            {
+                more.insert(0, (gkey.clone(), cl));
+                seen.pop();
+                return Some((more, m, o));
+            }
+            seen.pop();
+        }
+    }
+    None
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let verbose = args.iter().any(|a| a == "--v");
@@ -612,7 +751,16 @@ fn main() {
     // --div: bật R9 §1 (sự kiện chia hằng, cờ tắt mặc định) để đo R3-a cộng R9
     gt_oblig::analysis::set_div_facts(args.iter().any(|a| a == "--div"));
     gt_oblig::analysis::set_deref_write_len(args.iter().any(|a| a == "--dwl"));
+    gt_oblig::analysis::set_sum_rel(args.iter().any(|a| a == "--sum"));
+    gt_oblig::analysis::set_fact_subst(args.iter().any(|a| a == "--sub"));
+    gt_oblig::analysis::set_goal_fold(args.iter().any(|a| a == "--fold"));
     let params = args.iter().any(|a| a == "--params");
+    // --chain=N: R3-b, lan tiền điều kiện ngược lên chuỗi gọi tới N tầng khi bên gọi chưa chứng minh được
+    let chain_depth: usize = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--chain="))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     ALL_PICKS.store(params, std::sync::atomic::Ordering::SeqCst);
     let (mut tot_before, mut tot_after, mut tot_acc, mut tot_files) =
         (0usize, 0usize, 0usize, 0usize);
@@ -630,6 +778,11 @@ fn main() {
         }
         let before = base.asserts;
         let n0901_before = base.n0901;
+        if args.iter().any(|a| a == "--count") {
+            // chỉ đếm (đo R9 §5): Assert và N0901 của lần chạy gốc
+            println!("{dir}: Assert {before}, N0901 {n0901_before}");
+            continue;
+        }
         let mut cur = base;
         let mut accepted: Vec<(String, String)> = Vec::new();
         let mut tried = 0usize;
@@ -690,6 +843,27 @@ fn main() {
                         cur = o;
                         accepted.push((key.clone(), cl));
                         changed = true;
+                    } else if chain_depth > 0 {
+                        let mut seen = vec![key.clone()];
+                        let mut budget = 24usize;
+                        if let Some((more, m, o)) = chain(
+                            &next,
+                            &cur,
+                            strict,
+                            params,
+                            chain_depth,
+                            &mut seen,
+                            &mut budget,
+                            verbose,
+                        ) {
+                            mods = m;
+                            cur = o;
+                            accepted.push((key.clone(), cl));
+                            accepted.extend(
+                                more.into_iter().map(|(k, c)| (k, format!("{c}   [chuỗi]"))),
+                            );
+                            changed = true;
+                        }
                     }
                 }
             }

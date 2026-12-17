@@ -144,3 +144,44 @@ Hai oracle nhận `GT_DEREF_WRITE_LEN=1`.
 
 Đề xuất: bật mặc định cần anh Giang duyệt (đổi hành vi gritc). Lợi nhỏ trên kho hiện có nhưng đây là mẫu
 rất thường gặp (điền/ghi đè mảng qua tham chiếu ghi được).
+
+## 9. R9 §3, §3b, §5: mẫu `merge_runs` trong msort (ĐÃ KIỂM, nhánh nghiên cứu, cả ba cờ tắt)
+
+Mẫu thử: bản sao `examples/wordfreq/src` có hợp đồng "lý tưởng" (`merge_runs ⊳ lo <= mid ∧ mid <= hi ∧
+hi <= src.len() ∧ hi <= dst.len()`, `pass ⊳ src.len() <= dst.len()`, `sort ⊳ a.len() <= b.len() ∧
+b.len() <= a.len()`). Lời gọi `merge_runs(src, dst, lo, mid, hi)` trong `pass` không chứng minh được vì
+ba lý do chồng nhau, mỗi lý do một bản sửa riêng:
+
+- **§3 quan hệ tổng** (cờ `set_sum_rel`, `--sum`, `GT_SUM_REL=1`): `x ≔ y + e` với `e` nhiều biến làm
+  zone quên `x`. Bản sửa thêm `lo(e) ≤ x − y ≤ hi(e)` từ khoảng của các biến còn lại (`Env::sum_relations`).
+  Sửa được `lo < mid` khi `mid ≔ lo + w`.
+- **§3b thế sự kiện** (cờ `set_fact_subst`, `--sub`, `GT_FACT_SUBST=1`): idiom lấy min
+  `hi ≔ ⎇ lo + w < n { lo + w } ⇝ { n }` tính lại `lo + w`, nên lính gác là sự kiện 3 biến
+  `lo + w − n ≤ −1` mà zone không giữ được. Khi gán `d ≔ l` (l nhiều biến), sự kiện `F ≤ 0` có chứa đúng
+  các hạng của `±l` được viết lại theo `d` (`subst_fact`) và đưa vào zone. Sửa được `hi ≤ n`.
+- **§5 gấp hằng logic** (cờ `set_goal_fold`, `--fold`, `GT_GOAL_FOLD=1`): đây là rào cản bất ngờ nhất. Tiền
+  điều kiện `a ∧ b ∧ c ∧ d` qua `∧` ngắn mạch thành `(¬a ∧ false) ∨ (a ∧ ¬b ∧ false) ∨ ...`. Phủ định của
+  mục tiêu có 2·3·4·4 = 96 ca DNF, vượt `MAX_CASES` = 64 của kernel; vì driver chạy `require_kernel`,
+  nghĩa vụ bị hạ thành N0901 **dù giả thiết suy ra mục tiêu** (đã in giả thiết để xác nhận). `Prop::folded`
+  bỏ các vế hằng (tương đương logic) trước khi chứng minh, còn 4 ca. Kernel và TCB không đổi.
+
+| `/root/r3b/wf` (`--unique-pre`) | Assert | N0901 |
+|---|---|---|
+| tắt hết | 20 | 5 |
+| `--fold` | 20 | 5 |
+| `--dwl --sum --sub` | 17 | 3 |
+| `--dwl --sum --sub --fold` | 16 | 2 |
+
+Hai N0901 còn lại là `msort::sort(x, y)` trong `main`: cần `x.len() = y.len()` của hai `Vec` được `push`
+song song; M7 không theo dõi độ dài `Vec` qua `push`, nên đây là giới hạn cứng hiện nay.
+
+Trên kho hiện có (hợp đồng thật, không lý tưởng) ba cờ không đổi số liệu: `invbench examples` 49 (47 với
+`--dwl`), `tests/golden` 16, `tests/pass` (26 tệp có `⊳`) Assert 14 / N0901 7 ở mọi tổ hợp cờ. Lợi ích chỉ
+hiện ra khi người viết thêm hợp đồng nhiều vế, đúng chỗ R3 nhắm tới.
+
+Một E0901 lạ khi bật `--sum`/`--sub` đã được kiểm: nó đến từ ứng viên suy ngược `merge_runs ⊳ src.len() <= 0`
+(R3-a thử rồi bỏ), và bên gọi bác đúng vì `lo < mid ≤ hi ≤ src.len()`. Không phải lỗi đúng đắn.
+
+Kiểm: test `crates/gt-driver/tests/r9_goal_fold.rs` (tắt cờ 1 N0901, bật 0; đối chứng không lính gác vẫn
+N0901; hằng vi phạm vẫn E0901). Hai oracle xanh với `GT_DEREF_WRITE_LEN=1 GT_SUM_REL=1 GT_FACT_SUBST=1
+GT_GOAL_FOLD=1`. Đề xuất: §5 rẻ và an toàn nhất, nên bật mặc định đầu tiên; cần anh Giang duyệt.

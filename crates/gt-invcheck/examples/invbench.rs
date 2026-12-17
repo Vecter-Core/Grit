@@ -194,6 +194,9 @@ fn main() {
     // R9 §1 (mặc định tắt): sự kiện tuyến tính chặt sau phép chia cho hằng
     gt_oblig::analysis::set_div_facts(args.iter().any(|a| a == "--div"));
     gt_oblig::analysis::set_deref_write_len(args.iter().any(|a| a == "--dwl"));
+    gt_oblig::analysis::set_sum_rel(args.iter().any(|a| a == "--sum"));
+    gt_oblig::analysis::set_fact_subst(args.iter().any(|a| a == "--sub"));
+    gt_oblig::analysis::set_goal_fold(args.iter().any(|a| a == "--fold"));
     let mut files = Vec::new();
     for a in args.iter().filter(|a| !a.starts_with("--")) {
         if pkg {

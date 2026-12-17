@@ -285,6 +285,41 @@ pub fn set_deref_write_len(on: bool) {
     DEREF_WRITE_LEN.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// R9 §3 (NGHIÊN CỨU, mặc định TẮT): `v := y + r` với `r` là tổng các biến khác (hệ số ±1) và hằng. Zone chỉ biểu diễn `v − y ≤ c` với hằng
+/// `c`, nên trước đây phép gán nhiều biến làm `v` mất mọi quan hệ (vd. `mid ≔ lo + w` quên `mid ≥ lo + 1` dù `w ≥ 1`). Bật: với từng biến
+/// `y` hệ số +1 trong vế phải (và `v` không có mặt ở vế phải) thêm `v − y ∈ khoảng(r)` (tuyến tính hoá theo khoảng, Miné 2006). Giá trị là
+/// số học toán học (đường tràn đã abort) và `r` dùng khoảng của trạng thái TRƯỚC phép gán ⇒ chỉ thêm sự thật đúng. Xem `R9_SURVEY_KEPT_CHECKS.md` §9.
+static SUM_REL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bật/tắt R9 §3 (chỉ cho thử nghiệm).
+pub fn set_sum_rel(on: bool) {
+    SUM_REL.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// R9 §3 có đang bật không.
+#[must_use]
+pub fn sum_rel_on() -> bool {
+    SUM_REL.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// R9 §3b (NGHIÊN CỨU, mặc định TẮT): thế biểu thức nhiều biến vừa gán vào sự kiện (xem `subst_fact`).
+static FACT_SUBST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bật/tắt R9 §3b (chỉ cho thử nghiệm).
+pub fn set_fact_subst(on: bool) {
+    FACT_SUBST.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// R9 §5 (NGHIÊN CỨU, mặc định TẮT): gấp hằng logic trong mục tiêu nghĩa vụ trước khi chứng minh (xem `Prop::folded`). Tiền điều
+/// kiện `a ∧ b ∧ c ∧ d` hạ qua `∧` ngắn mạch thành `(¬a ∧ false) ∨ ...`; với 4 vế, phủ định của nó có 2·3·4·4 = 96 ca DNF > `MAX_CASES` = 64
+/// nên kernel không dịch được và nghĩa vụ bị hạ thành N0901 dù giả thiết suy ra mục tiêu. Dạng gấp tương đương ⇒ không đổi tính đúng đắn.
+static GOAL_FOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bật/tắt R9 §5 (chỉ cho thử nghiệm).
+pub fn set_goal_fold(on: bool) {
+    GOAL_FOLD.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// R3-a §7 (NGHIÊN CỨU, mặc định TẮT, chỉ cho CÔNG CỤ ĐO `r3a_infer`): giả thiết của nghĩa vụ kèm thêm khoảng và cận zone giữa biến của mục
 /// tiêu và các THAM SỐ (giá trị nguyên, độ dài lát). Mặc định `hyps_for` chỉ giữ cận giữa các biến của mục tiêu, nên quan hệ kiểu
 /// `k < a.len()` (a là tham số) bị cắt khi mục tiêu là `k < b.len()`, và suy ngược không thấy được `a.len() ≤ b.len()`. Chỉ THÊM sự thật
@@ -1362,6 +1397,62 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// R9 §3b: sự kiện `f` dạng `F ≤ 0` (từ `≤`, `<`, hoặc phủ định của chúng) chứa nguyên `±l` ⇒ `±d + (F ∓ l) ≤ 0`, khi biết `d = l`.
+    /// `None` nếu `f` không có dạng đó, không chứa `l`, hoặc nhắc `d` (giá trị cũ).
+    fn subst_fact(f: &Prop, l: &crate::env::Lin, d: VarId) -> Option<Prop> {
+        let (a, b, strict) = match f {
+            Prop::Le(a, b) => (a, b, false),
+            Prop::Lt(a, b) => (a, b, true),
+            Prop::Not(q) => match &**q {
+                Prop::Le(a, b) => (b, a, true),
+                Prop::Lt(a, b) => (b, a, false),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let mut fl = crate::env::lin(&Term::sub(a.clone(), b.clone()))?;
+        if strict {
+            fl.c = fl.c.checked_add(I256::from_i128(1))?;
+        }
+        if fl.vars.iter().any(|(_, x)| *x == d) {
+            return None;
+        }
+        for sign in [1i8, -1] {
+            if !l
+                .vars
+                .iter()
+                .all(|(s, x)| fl.vars.contains(&(s * sign, *x)))
+            {
+                continue;
+            }
+            let rest: Vec<(i8, VarId)> = fl
+                .vars
+                .iter()
+                .copied()
+                .filter(|(_, x)| !l.vars.iter().any(|(_, y)| y == x))
+                .collect();
+            let c = if sign > 0 {
+                fl.c.checked_sub(l.c)?
+            } else {
+                fl.c.checked_add(l.c)?
+            };
+            let var = |s: i8, x: VarId| {
+                if s > 0 {
+                    Term::Var(x)
+                } else {
+                    Term::Neg(Box::new(Term::Var(x)))
+                }
+            };
+            let mut t = var(sign, d);
+            for (s, x) in rest {
+                t = Term::add(t, var(s, x));
+            }
+            t = Term::add(t, Term::Int(c));
+            return Some(Prop::Le(t, Term::int(0)));
+        }
+        None
+    }
+
     fn assign_local(&self, st: &mut AState, dst: usize, rv: &Rvalue, _loc: u32) {
         enum Val {
             Int(Term),
@@ -1612,6 +1703,24 @@ impl<'a> Ctx<'a> {
                 if self.itys[dst].is_some() {
                     st.env.forget(dst as VarId);
                 }
+            }
+        }
+        // R9 §3b: `dst := l` (l nhiều biến) và có sự kiện `l + r ≤ 0` (vd. điều kiện `a + w < n` của `⎇ a + w < n { a + w } ⇝ { n }`)
+        // ⇒ thế `l` bằng `dst`: `dst + r ≤ 0`, thường là quan hệ zone hai biến mà sự kiện ba biến không cho được.
+        if FACT_SUBST.load(std::sync::atomic::Ordering::SeqCst)
+            && tracked
+            && let Val::Int(t) = &val
+            && let Some(l) = crate::env::lin(t)
+            && l.vars.len() >= 2
+            && l.vars.iter().all(|(_, x)| *x != dst as VarId)
+        {
+            let derived: Vec<Prop> = st
+                .facts
+                .iter()
+                .filter_map(|f| Self::subst_fact(f, &l, dst as VarId))
+                .collect();
+            for p in &derived {
+                st.env.assume(p, true);
             }
         }
         self.forget_fields(st, dst);
@@ -2669,6 +2778,11 @@ impl Judge<'_> {
         is_assert: bool,
         tag: Option<(u32, u32)>,
     ) {
+        let goal = if GOAL_FOLD.load(std::sync::atomic::Ordering::SeqCst) {
+            goal.folded()
+        } else {
+            goal
+        };
         let (vars, atoms, hyps) = cx.hyps_for(st, &goal, false);
         let mut ob = Obligation {
             id: format!("{}#{}", self.key, self.ordinal),

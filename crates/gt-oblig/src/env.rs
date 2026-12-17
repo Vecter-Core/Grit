@@ -775,7 +775,14 @@ impl Env {
                 None => self.zone.forget(i),
             },
             (Some(_), None) if scaled.is_some() => {}
-            (Some(i), None) => self.zone.forget(i),
+            (Some(i), None) => {
+                self.zone.forget(i);
+                if crate::analysis::sum_rel_on()
+                    && let Some(l) = l.as_ref()
+                {
+                    self.sum_relations(i, v, l);
+                }
+            }
             _ => {}
         }
         match val.meet(ty.range()) {
@@ -790,6 +797,40 @@ impl Env {
             }
         }
         self.reduce();
+    }
+
+    /// R9 §3: sau `v := c + Σ ±x` (zone của `v` đã quên), với mỗi `y` hệ số +1 thêm `v − y ∈ c + Σ_{x≠y} ±khoảng(x)`.
+    /// Bỏ qua khi `v` có mặt ở vế phải (khoảng cũ của `v` không còn là giá trị của nó sau phép gán).
+    fn sum_relations(&mut self, i: usize, v: VarId, l: &Lin) {
+        if l.vars.len() < 2 || l.vars.iter().any(|(_, x)| *x == v) {
+            return;
+        }
+        for (s, y) in &l.vars {
+            if *s != 1 {
+                continue;
+            }
+            let Some(j) = self.zv.get(y).copied() else {
+                continue;
+            };
+            let mut rest = Interval::point(l.c);
+            for (s2, x) in &l.vars {
+                if x == y {
+                    continue;
+                }
+                let ix = self.interval(*x);
+                rest = rest.add(if *s2 > 0 { ix } else { ix.neg() });
+            }
+            if let B::Fin(h) = rest.hi
+                && let Some(h) = i128_of(h)
+            {
+                self.zone.add_le(i, j, h);
+            }
+            if let B::Fin(lo) = rest.lo
+                && let Some(nl) = i128_of(lo).and_then(i128::checked_neg)
+            {
+                self.zone.add_le(j, i, nl);
+            }
+        }
     }
 
     /// `v := khoảng` với thêm sự thật `v_mới ≤ v_cũ + c` (GÓI 12: `x ← x / k`, `x ← a % x`): giữ quan hệ cận trên của `v` dịch `c`.

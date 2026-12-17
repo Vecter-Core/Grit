@@ -184,3 +184,19 @@ suy tiền điều kiện lan ngược lên chuỗi gọi (`sort` → `pass` →
 target/release/examples/r3a_infer examples/*/src --strict --dwl --params --v
 GT_R3A_WHY=1 target/release/examples/r3a_infer examples/*/src --strict --dwl
 ```
+
+## 8. R3-b (2026-12-17): suy theo chuỗi gọi
+
+`r3a_infer --chain=N`: khi một mệnh đề cho hàm `f` bị `--strict` bác vì điểm gọi trong `g` không chứng minh
+được, công cụ chạy lại với `--unique-pre` (+ `--params`), suy ngược ứng viên `⊳` cho `g` từ chính nghĩa vụ
+`Pre` đó, và lặp lên tối đa N tầng (ngân sách 24 lần chạy, tránh vòng). Mệnh đề nhận theo chuỗi có hậu tố
+`[chuỗi]`.
+
+Kết quả `--strict --dwl --params --chain=3` trên `examples`: **không nhận thêm mệnh đề nào** (json 50 → 43
+như trước; sha256, stats, wc, wordfreq không đổi), 1 phút 41 giây. Nhiều ứng viên suy ra bị suy biến (vd
+`b.len() <= 0usize`), và một số bị bên gọi bác đúng bằng E0901.
+
+Đọc tay chuỗi msort (`main → sort → pass → merge_runs`) cho thấy rào cản không nằm ở suy ngược mà ở
+phân tích cục bộ: hợp đồng lý tưởng chỉ chứng minh được ở `pass → merge_runs` sau ba bản sửa R9 §3, §3b,
+§5 (xem `R9_SURVEY_KEPT_CHECKS.md` §9); `main → sort` cần bằng nhau độ dài hai `Vec` sau `push` song song,
+M7 chưa theo dõi được. Đề xuất: giữ `--chain` làm công cụ đo; ưu tiên trước là R9 §5 rồi theo dõi độ dài `Vec`.
