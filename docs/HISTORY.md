@@ -600,3 +600,11 @@ Lần chạy trên a366cb8 ĐỎ ở test:gt-glirllvm (16 test; G12 từ chối 
 - Bước 3 do kiến trúc sư chạy, gl9-step3.log: backend 15, corpus_exe 1, glir_apps 1, golden_glir 1 và gt-glir đều qua (hai exit 0). Bước 5 thêm tên Guard chứa NUL và tên trùng, tắt (c) exit 101, khôi phục 16/16 exit 0. Thử global trùng không tới được (c) vì verifier chặn.
 - `tools/mut.py` 2 worker, Cargo tuần tự, lib.rs:298–300,326, chỉ backend. Giết 10/10 tự động và 2/3 tay. Bỏ get_global tương đương có điều kiện vì chỉ glir.g.* và glir.s.* đã có, gt.attestation tạo sau. Tự động 10/13. Xem MUT_V4_L17D.jsonl. CHỜ cổng clone sạch, duyệt GL9 và kiểm Windows.
 - Bước 6b–7 trên `fa5e369`: `cargo test -p gt-glirllvm --test backend -- --list` exit 0, đủ 16/16 tên trong `platform_tests_windows.list` (thêm 3). `cargo fmt --all -- --check` và `cargo clippy -p gt-glirllvm --all-targets -- -D warnings` cùng exit 0.
+
+## L17-E / V4-17, V4-18, V4-20 (2026-12-17, Codex)
+
+- FB-V4-17 `4733888b` → `c066cf82` kiểm đúng cấp thư mục tests. FB-V4-18 `4dd6b18d` → `d58803b6` đếm token và kiểm mọi gốc. FB-V4-20 `503418fd` → `04cb724c` thống nhất phán quyết TSan. Test V4-20 ban đầu đỏ khi chưa có thư viện hàm chung.
+- Theo báo cáo hai lượt trước, `python3 -m unittest tools/test_<tên>.py -v` với main_check, unsafe_inventory, tsan_lib đều exit 1 → 0 → 1 (ĐỎ, sửa, tắt sửa lần lượt 2/13/28 thất bại). `bash -n` bốn script exit 0.
+- Hai lần dừng do PATH thiếu Cargo rồi thiếu libgt_rt.a. Lượt 3 có runtime, source /root/codex-tasks/env.sh. `bash tools/preflight.sh "$PWD"` exit 0. `python3 -m unittest discover -s tools -p 'test_*.py'` exit 0 (149 test, bỏ qua 8, có ResourceWarning).
+- `python3 tools/unsafe_inventory.py` exit 0, 114 → 114 trong 4 tệp. gt-rt 91 → 91, gt-llvm 21 → 21, gt-codegen-llvm và gt-glirllvm mỗi crate 1 → 1, còn lại 0 → 0. Giữ baseline. `bash tools/main_check.sh origin/main~5 origin/main` exit 1 đúng dự kiến (44 tài liệu, 78 công cụ/test/CI, 55 khác gồm gt-borrowck/src/check.rs).
+- `d184088e` ghi 6/6 đột biến tay bị bắt trên bản sao git archive 04cb724c, từng lệnh exit 1 trong MUT_V4_L17D.jsonl. TSan chỉ thử log mẫu và đối chứng giả. TSan thật, gate đầy đủ, CI CHƯA KIỂM.

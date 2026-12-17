@@ -858,3 +858,12 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 - **Lỗi.** Bộ hạ GLIR→LLVM chỉ tìm hàm trùng tên. Hàm `glir.g.s0` đụng global `s0`, LLVM có thể tự đổi tên. D0 qua `golden_glir` không thấy vi phạm trên đầu ra thật.
 - **ĐỎ** khi chạy lại `2143247` (14 xanh, 1 đỏ), `gl9_reserved_symbols` lọt cả sáu ca (exit 101). **Sửa** `9bbe6e6` chặn symbol trùng và tiền tố dành riêng, kiểm tên sau Guard. `a760ae1` cập nhật đối chứng theo quyết định kiến trúc sư.
 - **Oracle.** Đối chứng dương `gl9_trampoline_and_separate_namespaces` xanh cả trước sửa, kiểm tên đầu ra thật. `gl9_guard_rejects_duplicate_and_truncated_symbols` đưa tên trùng và tên chứa NUL qua bảng Guard. Bỏ riêng hậu điều kiện hoặc kiểm trùng hàm trên `ef97557` ⇒ exit 101 mỗi lần. Xem HISTORY L17-D4 và MUT_V4_L17D.jsonl.
+
+## FB-V4-17 — ĐÃ SỬA (Gemini V4, L17-E, công cụ main_check)
+Glob cho phép mã sản phẩm trong crates/x/src/tests/evil.rs vượt kiểm tra. Test ĐỎ `4733888b`. Bản sửa `c066cf82` — Chỉ nhận crates/<một thành phần>/tests/ trong crates/. Tắt sửa có 2 thất bại (exit 1). Xem HISTORY mục V4-17.
+
+## FB-V4-18 — ĐÃ SỬA (Gemini V4, L17-E, công cụ unsafe_inventory)
+Chuỗi raw C che từ khoá unsafe và một gốc có forbid có thể che gốc thiếu lệnh cấm. Test ĐỎ `4dd6b18d`. Bản sửa `d58803b6` — Tách token Rust và kiểm từng gốc crate. Tắt sửa có 13 thất bại (exit 1). Xem HISTORY mục V4-18.
+
+## FB-V4-20 — ĐÃ SỬA (Gemini V4, L17-E, công cụ TSan)
+Hai pipeline bỏ sót ERROR/FATAL và có thể cho qua đối chứng thoát bất thường. Test ĐỎ `503418fd`. Bản sửa `04cb724c` — Dùng chung tsan_lib.sh để kiểm báo cáo, mã thoát, đối chứng và giữ log mẫu bất thường. Tắt sửa có 28 thất bại (exit 1). Xem HISTORY mục V4-20.

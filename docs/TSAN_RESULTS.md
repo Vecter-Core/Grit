@@ -1,5 +1,7 @@
 # TSAN_RESULTS — ThreadSanitizer trên IR của Grit (GÓI 4 S3, 2026-11-19)
 
+**Quy tắc từ V4-20 (2026-12-17)** — Cả hai pipeline đếm WARNING, ERROR và FATAL của ThreadSanitizer. Chỉ loại thread leak khi tính `races`. Chấp nhận exit 0 hoặc 66 kèm báo cáo. Một lần thoát bất thường làm hỏng cả đối chứng. Mẫu giữ log khi có báo cáo hoặc thoát bất thường. Các số liệu lịch sử dưới đây có trước thay đổi này.
+
 **ĐÂY LÀ BUILD PHÂN TÍCH, KHÔNG PHẢI binary đã qua Guard cuối.** Quy trình (`tools/tsan_check.sh`, job CI `tsan`, chỉ Linux): `gritc build --profile=dev` sinh IR (đã qua Guard-pre) qua `GRITC_DUMP_IR` ⇒ `tools/tsan_inject.py` chèn thuộc tính `sanitize_thread` vào MỌI hàm định nghĩa ⇒ `clang-20 -fsanitize=thread` (Ubuntu 24.04, 20.1.2) ⇒ liên kết với `gt-rt` dựng bằng Rust nightly `-Zsanitizer=thread -Zbuild-std=std,panic_abort`. Thời gian job ≈ 2–3 phút (tsan only: 8 phút khi dựng lạnh).
 
 ## (a) Đối chứng — chạy TRƯỚC (đường kiểm có nghĩa)
