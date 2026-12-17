@@ -20,34 +20,15 @@ export TSAN_OPTIONS="${TSAN_OPTIONS:-halt_on_error=0 second_deadlock_stack=1}"
 command -v "$CLANG" >/dev/null 2>&1 || { echo "TSAN_RESULT KHÔNG KIỂM ĐƯỢC: không có $CLANG"; exit 3; }
 [ -f "$RTA" ] || { echo "TSAN_RESULT KHÔNG KIỂM ĐƯỢC: thiếu gt-rt dựng với TSan: $RTA"; exit 3; }
 link() { "$CLANG" -fsanitize=thread -O1 -g "$1" "$RTA" $LIBS -o "$2" 2>"$2.link.log"; }
-# V3-29: đếm MỌI cảnh báo TSan có nghĩa (data race, lock-order-inversion = deadlock tiềm ẩn, heap-use-after-free, ...), trừ "thread leak" (spawn không join là ngữ nghĩa M8, đã biết).
-races() { grep "WARNING: ThreadSanitizer:" "$1" 2>/dev/null | grep -vc "thread leak" || true; }
+source tools/tsan_lib.sh || exit 3
 echo "TSAN_ENV clang=$($CLANG --version | head -1) N=$N"
 ctl_fail=0
 CR="${TSAN_CTL_RUNS:-30}"   # số lần chạy MỖI đối chứng (GÓI 5 S1.b); tỉ lệ phát hiện = hits/CR
 rate_lines=""
-# run_rate EXE LABEL: chạy CR lần, đếm số lần có báo data race; đặt biến hits
-run_rate() {
-  hits=0
-  for i in $(seq 1 "$CR"); do
-    rm -f "$OUT/rate.res"
-    GRITRT_RESULT_FILE="$OUT/rate.res" timeout 120 "$1" > "$OUT/rate.out" 2>&1
-    h=$(races "$OUT/rate.out"); [ "${h:-0}" -gt 0 ] && hits=$((hits+1))
-  done
-}
-# control NAME KIND(pos|neg) EXE: ghi tỉ lệ; pos phải có hits>=1; neg phải 0
-control() {
-  run_rate "$3"
-  case "$2" in
-    neg) if [ "$hits" = 0 ]; then echo "TSAN_CONTROL $1 OK (đối chứng âm: 0/$CR báo, đúng)"; else echo "TSAN_CONTROL $1 BÁO SAI ($hits/$CR)"; ctl_fail=1; fi ;;
-    *) if [ "$hits" -ge 1 ]; then echo "TSAN_CONTROL $1 CAUGHT detection_rate=$hits/$CR"; else echo "TSAN_CONTROL $1 MISSED detection_rate=0/$CR (KHÔNG ĐỦ NHẠY)"; ctl_fail=1; fi
-       rate_lines="$rate_lines $1=$hits/$CR" ;;
-  esac
-}
 for c in race_pthread race_gritrt_spawn race_narrow_ir norace_atomic_pthread; do
   $PY tools/tsan_inject.py tests/tsan/$c.ll > "$OUT/$c.ll"
   if ! link "$OUT/$c.ll" "$OUT/$c.exe"; then echo "TSAN_CONTROL $c LINK_FAIL"; head -5 "$OUT/$c.exe.link.log"; ctl_fail=1; continue; fi
-  case "$c" in norace*) control "$c" neg "$OUT/$c.exe" ;; *) control "$c" pos "$OUT/$c.exe" ;; esac
+  case "$c" in norace*) control "$c" neg "$OUT/$c.exe" TSAN ;; *) control "$c" pos "$OUT/$c.exe" TSAN ;; esac
 done
 # Đối chứng qua ĐÚNG pipeline Grit (GÓI 5 S1.a/b): chương trình Grit -> IR của gritc -> (bỏ lệnh gọi khoá bằng tools/tsan_inject.py --drop-locks) -> TSan.
 # Không bỏ khoá = đối chứng âm (cùng chương trình, cùng đường, PHẢI không báo).
@@ -57,8 +38,8 @@ grit_control() {  # NAME SRC
   $PY tools/tsan_inject.py --drop-locks "$OUT/$n.raw.ll" > "$OUT/$n.nolock.ll"
   $PY tools/tsan_inject.py "$OUT/$n.raw.ll" > "$OUT/$n.lock.ll"
   if ! link "$OUT/$n.nolock.ll" "$OUT/$n.nolock.exe" || ! link "$OUT/$n.lock.ll" "$OUT/$n.lock.exe"; then echo "TSAN_CONTROL $n LINK_FAIL"; ctl_fail=1; return; fi
-  control "grit_${n}_nolock" pos "$OUT/$n.nolock.exe"
-  control "grit_${n}_lock" neg "$OUT/$n.lock.exe"
+  control "grit_${n}_nolock" pos "$OUT/$n.nolock.exe" TSAN
+  control "grit_${n}_lock" neg "$OUT/$n.lock.exe" TSAN
 }
 grit_control two_locks tests/samples/two_locks.gt
 grit_control narrow_droplock tests/tsan/narrow_droplock.gt
@@ -83,9 +64,7 @@ for src in $SAMPLES; do
   for i in $(seq 1 "$N"); do
     rm -f "$OUT/res.txt"
     GRITRT_RESULT_FILE="$OUT/res.txt" timeout 120 "$OUT/$s.exe" > "$OUT/$s.out.$i" 2>&1; rc=$?
-    [ "$rc" != 0 ] && [ "$rc" != 66 ] && bad_exit=$((bad_exit+1))
-    h=$(races "$OUT/$s.out.$i"); reports=$((reports + ${h:-0}))
-    [ "${h:-0}" = 0 ] && rm -f "$OUT/$s.out.$i"
+    sample_result "$rc" "$OUT/$s.out.$i"
   done
   total_reports=$((total_reports + reports))
   total_bad=$((total_bad + bad_exit))
