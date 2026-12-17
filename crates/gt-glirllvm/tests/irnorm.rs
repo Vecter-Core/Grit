@@ -796,3 +796,30 @@ ret void";
         assert!(same(empty, &good), "{idx}");
     }
 }
+
+#[test]
+fn sinkgep_phi_v4_48() {
+    let ir = "define i32 @f() {
+entry:
+  br label %loop
+loop:
+  %p = phi ptr [ @gc, %entry ], [ %next, %loop ]
+  %n = phi i32 [ 0, %entry ], [ %inc, %loop ]
+  %next = getelementptr i8, ptr %p, i64 1
+  %inc = add i32 %n, 1
+  %done = icmp eq i32 %inc, 2
+  br i1 %done, label %end, label %loop
+end:
+  %x = load i8, ptr %p, align 1
+  %y = zext i8 %x to i32
+  ret i32 %y
+}
+";
+    let norm = |x: &str| support::normalized_functions(x)["f"].clone();
+    assert!(!same(&norm(ir), &norm(&ir.replace("i64 1", "i64 2"))));
+    assert_every_level_verifies(ir);
+    let both = ir.replace("  %done", "  store i8 3, ptr %next, align 1\n  %done");
+    assert_every_level_verifies(&both);
+    let out = full(&norm(&both));
+    assert!(out.find("add i32").unwrap() < out.find("getelementptr").unwrap());
+}
