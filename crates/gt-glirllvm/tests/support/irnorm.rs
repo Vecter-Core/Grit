@@ -481,16 +481,16 @@ fn layout(t: &LTy) -> Option<(u64, u64)> {
         LTy::Int(_) => return None,
         LTy::Array(n, e) => {
             let (s, a) = layout(e)?;
-            (s * n, a)
+            (s.checked_mul(*n)?, a)
         }
         LTy::Struct(fs) => {
             let (mut off, mut al) = (0u64, 1u64);
             for f in fs {
                 let (s, a) = layout(f)?;
-                off = off.div_ceil(a) * a + s;
+                off = off.div_ceil(a).checked_mul(a)?.checked_add(s)?;
                 al = al.max(a);
             }
-            (off.div_ceil(al) * al, al)
+            (off.div_ceil(al).checked_mul(al)?, al)
         }
     })
 }
@@ -1084,6 +1084,7 @@ fn const_fields(val: &str, fs: &[LTy]) -> Option<Vec<String>> {
 /// Ô `alloca` chỉ bị GHI (mọi lần dùng là con trỏ đích của `store` không nguyên tử/không volatile; không nạp, không truyền đi, không lấy địa
 /// chỉ) ⇒ nội dung không bao giờ được đọc ⇒ bỏ ô và mọi lệnh ghi vào nó. (Codegen chép bản sao MIR vào local không dùng; GLIR không cấp ô.)
 pub fn dead_slot(f: &mut Fun) {
+    let defs = f.defs();
     let allocas: BTreeSet<String> = f
         .all_insts()
         .filter(|i| rhs(i).starts_with("alloca "))
@@ -1098,6 +1099,7 @@ pub fn dead_slot(f: &mut Fun) {
             let ok = i.starts_with("store ")
                 && !i.starts_with("store atomic")
                 && !i.starts_with("store volatile")
+                && safe_access(i, &defs)
                 && i.rsplit_once(", ptr ")
                     .is_some_and(|(v, p)| first_opd(p) == t && !tokens(v).contains(&t));
             if !ok {
@@ -1387,31 +1389,89 @@ fn pure(i: &str, defs: &HashMap<String, String>) -> bool {
             if r.starts_with("load atomic") || r.starts_with("load volatile") {
                 return false;
             }
-            ptr_operand(r).is_some_and(|p| alloca_rooted(p, defs))
+            safe_access(r, defs)
         }
         _ => false,
     }
 }
 
-fn alloca_rooted(p: &str, defs: &HashMap<String, String>) -> bool {
-    let mut cur = p.to_string();
-    for _ in 0..64 {
-        let Some(i) = defs.get(&cur) else {
-            return false;
-        };
-        let r = rhs(i);
-        if r.starts_with("alloca ") {
-            return true;
-        }
-        if !r.starts_with("getelementptr ") {
-            return false;
-        }
-        let Some(x) = ptr_operand(r) else {
-            return false;
-        };
-        cur = x.to_string();
+fn safe_access(r: &str, defs: &HashMap<String, String>) -> bool {
+    let Some((_, x)) = r.split_once(' ') else {
+        return false;
+    };
+    let Some((ty, rest)) = parse_ty(x) else {
+        return false;
+    };
+    let Some((_, dest)) = rest.rsplit_once(", ptr ") else {
+        return false;
+    };
+    let Some((ptr, a)) = dest.split_once(", align ") else {
+        return false;
+    };
+    a.parse()
+        .is_ok_and(|align| access_in_alloca(ptr, &ty, align, defs))
+}
+
+// V4-47: chỉ bỏ truy cập nếu toàn bộ khoảng byte nằm trong ô.
+// Địa chỉ gốc và độ dời đều phải chia hết cho căn lề (lũy thừa hai).
+fn access_in_alloca(ptr: &str, ty: &LTy, align: u64, defs: &HashMap<String, String>) -> bool {
+    let Some((size, base, off)) = slot_offset(ptr, defs, 64) else {
+        return false;
+    };
+    align.is_power_of_two()
+        && base.is_multiple_of(align)
+        && off.is_multiple_of(align)
+        && layout(ty)
+            .and_then(|(n, _)| off.checked_add(n))
+            .is_some_and(|end| end <= size)
+}
+
+// Chỉ chứng minh chỉ số không âm biểu diễn được có dấu. Kiểm
+// từng bước để không bỏ qua poison của GEP inbounds trung gian.
+fn slot_offset(ptr: &str, defs: &HashMap<String, String>, depth: u32) -> Option<(u64, u64, u64)> {
+    let i = defs.get(ptr)?;
+    if let Some((ty, a)) = static_slot(i) {
+        return Some((layout(&ty)?.0, a, 0));
     }
-    false
+    let x = rhs(i).strip_prefix("getelementptr inbounds ")?;
+    let (mut ty, r) = parse_ty(x.strip_prefix("nuw ").unwrap_or(x))?;
+    let (p, indices) = r.strip_prefix(", ptr ")?.split_once(", ")?;
+    let (size, a, mut off) = slot_offset(p, defs, depth.checked_sub(1)?)?;
+    for (k, index) in indices.split(", ").enumerate() {
+        let (width, n) = index.split_once(' ')?;
+        let n = match width {
+            "i32" => u64::try_from(n.parse::<i32>().ok()?).ok()?,
+            "i64" => u64::try_from(n.parse::<i64>().ok()?).ok()?,
+            _ => return None,
+        };
+        let delta = if k == 0 {
+            layout(&ty)?.0.checked_mul(n)?
+        } else {
+            match ty {
+                LTy::Array(_, elem) => {
+                    ty = *elem;
+                    layout(&ty)?.0.checked_mul(n)?
+                }
+                LTy::Struct(fs) => {
+                    let idx = usize::try_from(n).ok()?;
+                    ty = fs.get(idx)?.clone();
+                    let mut field = 0u64;
+                    for f in &fs[..idx] {
+                        let (s, b) = layout(f)?;
+                        field = field.div_ceil(b).checked_mul(b)?.checked_add(s)?;
+                    }
+                    let b = layout(&ty)?.1;
+                    field.div_ceil(b).checked_mul(b)?
+                }
+                _ => return None,
+            }
+        };
+        off = off.checked_add(delta)?;
+        if off > size || off > i64::MAX as u64 {
+            return None;
+        }
+    }
+    Some((size, a, off))
 }
 
 /// Đơn giản CFG KHÔNG đổi chuỗi lệnh của bất kỳ đường chạy nào: (a) khối B (không phải khối vào) chỉ gồm `br label X` (X ≠ B) và X không có
