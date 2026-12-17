@@ -882,3 +882,14 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 - **Sửa** trong `833c3b8e`. Giữ nhóm phi đầu khối. Bỏ qua toán hạng phi khi tìm nơi dùng trong khối và khi phát đệ quy vì chúng được dùng trên cạnh.
 - **Hồi quy** trong `crates/gt-glirllvm/tests/irnorm.rs`. Commit ĐỎ `a07b28c8` và lần tắt sửa đều exit 101. Sau sửa exit 0. Bộ hiện tại gồm ‘sinkgep_phi_v4_48’.
 - **Đột biến** ghi theo dòng trong `MUT_V4_L17D.jsonl` (L17E2, xem HISTORY). CHƯA KIỂM T1 và cổng sạch.
+
+## FB-V4-50 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-50, L17-E). Phần gep0 SAI
+- **Lỗi đã đo** — evfold nhầm đường dẫn lồng với trường ngoài, phát `ret i32 %v1, 0`. zst xoá định nghĩa còn dùng, verifier báo thiếu %v1.
+- **ĐỎ trước và sửa** — 35fac4e6, f87dcd56 → a30147d0 chỉ gấp khi mỗi lần chèn và phép trích có đúng một chỉ số. fbbb9a22 → 2a2a5efc giữ các định nghĩa cần cho lệnh còn lại đến điểm bất động, kể cả kết quả lời gọi.
+- **gep0 SAI** — LangRef LLVM 20.1.0 và opt-20 xác nhận mọi chỉ số bằng 0 luôn inbounds. Giữ nguyên, xem HISTORY L17-E2b.
+
+## FB-V4-51 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-51, L17-E)
+- **Lỗi đã đo** — panic tràn cỡ lá, alloca động đứng trước định nghĩa số phần tử, smul mở rộng i8 128 thành i16 128.
+- **ĐỎ trước và sửa** — bbd765e9 → 3240c235 dùng checked_mul và checked_add cho leaf_size (layout đã kiểm tràn). 9c2926ce → 50a42745 chỉ dời ô tĩnh. b13c1068 → 02b64aba mở rộng dấu từ bit dấu gốc, kiểm đủ 256 mẫu bit từng toán hạng cho cả smul và umul.
+
+Cả hai FB chỉ ảnh hưởng công cụ đo T1. Tắt từng sửa đều ĐỎ lại. Sổ d8259de7 ghi 22 tự động và 8 tay đều bị giết. CHƯA KIỂM T1 và cổng sạch.

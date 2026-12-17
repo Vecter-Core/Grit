@@ -1,5 +1,7 @@
 # STATUS — trạng thái hiện tại của Grit (ĐỌC TỆP NÀY ĐẦU TIÊN)
 
+**2026-12-17 · L17-E2b** V4-50, V4-51 đã sửa trong oracle irnorm. Phần gep0 SAI. CHỜ cổng sạch, corpus_exe, corpus_exe_opt, T1 và winlist Windows. Xem HISTORY.
+
 **2026-12-17 · L17-E2a** V4-45..48 đã sửa trong oracle irnorm. CHỜ cổng sạch, corpus_exe, corpus_exe_opt, T1 và winlist Windows. Xem HISTORY.
 > Lập 2026-11-21 (GÓI 12) bằng cách GỘP và nén: `HANDOFF`, `PROJECT_STATUS`, `READINESS`, `PENDING_GIANG`, `SEED_FINISH_LINE`, `KNOWN_LIMITATIONS_DIGEST`. Cập nhật tại commit 44b7fd3.
 > Số liệu bên dưới được CHÉP từ các tài liệu đó (ngày ghi kèm), **không đo lại** trừ chỗ ghi "ĐO 2026-11-21". Bản gốc còn nguyên trong git: `git show e8a8ae5:docs/<TÊN>.md`.

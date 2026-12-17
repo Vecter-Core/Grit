@@ -73,8 +73,8 @@ Cột "Loại": S = soundness (chương trình sai được chấp nhận hoặc
 | V4-47 | Cao | ĐÃ SỬA | `irnorm.rs:1158-1177` (`alloca_rooted`) không kiểm biên, căn lề, cỡ; `:879-900` (`dead_slot`) không kiểm cỡ store so với alloca. | TC (xoá UB) | L17-E2a `f2f40409`, FB-V4-47 |
 | V4-48 | Cao | ĐÃ SỬA | `irnorm.rs:1266-1331` (`sinkgep`): `emit` đệ quy đẩy `%next = gep ..., %p` trước `%p = phi` (vì `%next` nằm trong `used_here`). IR sai dominance/PHI; test sẽ hỏng lớn tiếng. | TC | L17-E2a `833c3b8e`, FB-V4-48 |
 | V4-49 | Trung bình | CHƯA KIỂM | Báo cáo mô tả `switch`/`constbr` (`irnorm.rs:416-513`); chưa đọc chi tiết. | TC | Sonnet kiểm sau |
-| V4-50 | Trung bình | ĐÚNG (mã, một phần) | `irnorm.rs:624`: `rest.rsplit_once(", ")` làm `val` = `"i32 %v1, 0"` cho `insertvalue ... i32 %v1, 0, 1`, sai trường. `zst` và `gep0` chưa chạy; `gep0` là làm yếu ngữ nghĩa một chiều (poison→giá trị, vẫn là tinh chỉnh hợp lệ), nên chỉ là lỗi nếu oracle yêu cầu tương đương hai chiều. | TC | Sonnet sửa `insert_chains` |
-| V4-51 | Thấp–TB | ĐÚNG (mã) | `irnorm.rs:339-357` (`layout`) và `:364-367` (`leaf_size`) dùng `s * n`, `off.div_ceil(a)*a + s` không kiểm tràn; `alloca_order` (`:1376-1401`) kéo alloca động lên trước định nghĩa `%n`. Trong test debug là panic lớn tiếng. | TC | Sonnet dùng `checked_*` |
+| V4-50 | Trung bình | ĐÃ SỬA (insert_chains, zst), gep0 SAI | Chỉ gấp một chỉ số, giữ định nghĩa ZST theo điểm bất động. GEP toàn chỉ số 0 luôn inbounds theo LLVM 20.1.0. | TC | FB-V4-50, HISTORY L17-E2b |
+| V4-51 | Thấp–TB | ĐÃ SỬA | layout đã kiểm tràn, bổ sung kiểm cỡ lá, chỉ dời alloca tĩnh và mở rộng dấu hằng smul đúng độ rộng. | TC | FB-V4-51 |
 
 ## Danh sách PHÂN VÂN và câu hỏi cho Sonnet
 
