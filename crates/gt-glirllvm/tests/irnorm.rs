@@ -836,3 +836,46 @@ fn padding_field_escape_v4_45() {
         assert!(full(&bad).contains("store {"), "{bad}");
     }
 }
+
+#[test]
+fn dead_unproven_v4_47() {
+    let empty = "define void\n%v0:\nret void";
+    for load in [
+        "load\ti64,ptr\t%v1,align\t8",
+        "load float, ptr %v1, align 4",
+        "load i64,ptr %v1, align 8",
+    ] {
+        assert!(
+            !same(
+                empty,
+                &format!("define void\n%v0:\n%v1 = alloca i8, align 1\n%v2 = {load}\nret void")
+            ),
+            "{load}"
+        );
+    }
+    let mut chain = "define void\n%v0:\n%v1 = alloca i8, align 1".to_string();
+    for i in 1..=65 {
+        chain.push_str(&format!(
+            "\n%v{} = getelementptr inbounds i8, ptr %v{i}, i64 0",
+            i + 1
+        ));
+        let ir = format!("{chain}\n%x = load i8, ptr %v{}, align 1\nret void", i + 1);
+        assert_eq!(same(empty, &ir), i <= 64);
+    }
+    // Biên số học của oracle, không cấp bộ nhớ thật.
+    let probe = |size: u64, idx: u64| {
+        format!(
+            "define void\n%v0:\n%v1 = alloca [{size} x i8], align 1\n%v2 = getelementptr inbounds i8, ptr %v1, i64 {idx}\n%v3 = load [0 x i8], ptr %v2, align 1\nret void"
+        )
+    };
+    let max = i64::MAX as u64;
+    assert!(same(empty, &probe(8, 8)));
+    assert!(same(empty, &probe(max + 1, max)));
+    let over = probe(max + 1, max)
+        .replace(
+            "%v3 = load",
+            "%v4 = getelementptr inbounds i8, ptr %v2, i64 1\n%v3 = load",
+        )
+        .replace("ptr %v2, align", "ptr %v4, align");
+    assert!(!same(empty, &over));
+}
