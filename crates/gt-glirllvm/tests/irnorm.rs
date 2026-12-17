@@ -823,3 +823,16 @@ end:
     let out = full(&norm(&both));
     assert!(out.find("add i32").unwrap() < out.find("getelementptr").unwrap());
 }
+
+#[test]
+fn padding_field_escape_v4_45() {
+    let ir = "define void\n%v0:\n%v1 = alloca { i8, ptr }, align 8\nstore { i8, ptr } zeroinitializer, ptr %v1, align 8\n%v2 = getelementptr { i8, ptr }, ptr %v1, i32 0, i32 1\nstore ptr null, ptr %v2, align 8\nret void";
+    assert!(!full(ir).contains("store {"));
+    for bad in [
+        ir.replace("store ptr null", "store ptr %v2"),
+        ir.replace("getelementptr { i8", "getelementptr { i32"),
+        ir.replace("%v1, align 8", "%v1, align 1"),
+    ] {
+        assert!(full(&bad).contains("store {"), "{bad}");
+    }
+}
