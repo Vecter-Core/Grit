@@ -167,6 +167,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn quote_round_trip() {
+        for s in ["", "\"", "\\", "\\\"", "#", "tiếng Việt", "\n", "\t"] {
+            let encoded = quote(s).expect("mã hoá");
+            assert!(!encoded.contains(['\n', '\t']));
+            assert_eq!(
+                parse_string(&encoded, 1).expect("đọc lại"),
+                (s.to_owned(), "")
+            );
+        }
+        for s in ["\r", "\u{1}"] {
+            assert!(quote(s).is_err());
+        }
+    }
+
+    #[test]
     fn parses_manifest_shape() {
         let d = parse("# c\n[package]\nname = \"a\" # x\nversion = \"0.1.0\"\n\n[dependencies]\nb = { path = \"../b\" }\n").unwrap();
         assert_eq!(d["package"]["name"].0, Value::Str("a".into()));
