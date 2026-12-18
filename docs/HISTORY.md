@@ -672,3 +672,11 @@ define ptr @f(ptr %p) {
 - `cargo test -p gt-glirllvm --test irnorm -- --list` exit 0, e11a1c96 lấy từ --list Linux, chờ dispatch winlist. fmt check và clippy cuối exit 0.
 - corpus_exe đo sau trên 7ca718be (điều phối, VPS): T1 18340/18483 (bằng E2a), nhỏ 306/449, exit 0 trong 1325 s; backend 16/16, glir_apps 1/1.
 - CHƯA KIỂM corpus_exe_opt, Windows và cổng clone sạch. insert_chains, zst, aggstore khi tràn và alloca_order có thể bắn ít hơn, T1 có thể giảm. Không đổi ngưỡng, TCB hay READINESS.
+
+## L17-E / V4-17, V4-18, V4-20 (2026-12-17, Codex)
+
+- FB-V4-17 `4733888b` → `c066cf82` kiểm đúng cấp thư mục tests. FB-V4-18 `4dd6b18d` → `d58803b6` đếm token và kiểm mọi gốc. FB-V4-20 `503418fd` → `04cb724c` thống nhất phán quyết TSan. Test V4-20 ban đầu đỏ khi chưa có thư viện hàm chung.
+- Theo báo cáo hai lượt trước, `python3 -m unittest tools/test_<tên>.py -v` với main_check, unsafe_inventory, tsan_lib đều exit 1 → 0 → 1 (ĐỎ, sửa, tắt sửa lần lượt 2/13/28 thất bại). `bash -n` bốn script exit 0.
+- Hai lần dừng do PATH thiếu Cargo rồi thiếu libgt_rt.a. Lượt 3 có runtime, source /root/codex-tasks/env.sh. `bash tools/preflight.sh "$PWD"` exit 0. `python3 -m unittest discover -s tools -p 'test_*.py'` exit 0 (149 test, bỏ qua 8, có ResourceWarning).
+- `python3 tools/unsafe_inventory.py` exit 0, 114 → 114 trong 4 tệp. gt-rt 91 → 91, gt-llvm 21 → 21, gt-codegen-llvm và gt-glirllvm mỗi crate 1 → 1, còn lại 0 → 0. Giữ baseline. `bash tools/main_check.sh origin/main~5 origin/main` exit 1 đúng dự kiến (44 tài liệu, 78 công cụ/test/CI, 55 khác gồm gt-borrowck/src/check.rs).
+- `d184088e` ghi 6/6 đột biến tay bị bắt trên bản sao git archive 04cb724c, từng lệnh exit 1 trong MUT_V4_L17D.jsonl. TSan chỉ thử log mẫu và đối chứng giả. TSan thật, gate đầy đủ, CI CHƯA KIỂM.

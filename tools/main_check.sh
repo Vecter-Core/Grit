@@ -13,9 +13,12 @@ docs=0; aux=0; other=0
 while IFS= read -r f; do
   [ -z "$f" ] && continue
   # V3-44: `*.md` chỉ tính ở GỐC kho (một `crates/x/src/y.md` có thể được `include_str!` vào sản phẩm)
+  if [[ $f =~ ^crates/[^/]+/tests/ ]]; then
+    echo "  công cụ/test/CI  $f"; aux=$((aux+1)); continue
+  fi
   case "$f" in
     docs/*) echo "  doc    $f"; docs=$((docs+1)) ;;
-    tests/*|crates/*/tests/*|tools/*|.github/*|apps/*) echo "  công cụ/test/CI  $f"; aux=$((aux+1)) ;;
+    tests/*|tools/*|.github/*|apps/*) echo "  công cụ/test/CI  $f"; aux=$((aux+1)) ;;
     */*) echo "  ĐỔI-HÀNH-VI?  $f"; other=$((other+1)) ;;
     *.md) echo "  doc    $f"; docs=$((docs+1)) ;;
     *) echo "  ĐỔI-HÀNH-VI?  $f"; other=$((other+1)) ;;

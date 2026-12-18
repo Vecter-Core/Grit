@@ -904,3 +904,12 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 - **ĐỎ trước và sửa** — bbd765e9 → 3240c235 dùng checked_mul và checked_add cho leaf_size (layout đã kiểm tràn). 9c2926ce → 50a42745 chỉ dời ô tĩnh. b13c1068 → 02b64aba mở rộng dấu từ bit dấu gốc, kiểm đủ 256 mẫu bit từng toán hạng cho cả smul và umul.
 
 Cả hai FB chỉ ảnh hưởng công cụ đo T1. Tắt từng sửa đều ĐỎ lại. Sổ d8259de7 ghi 22 tự động và 8 tay đều bị giết. CHƯA KIỂM T1 và cổng sạch.
+
+## FB-V4-17 — ĐÃ SỬA (Gemini V4, L17-E, công cụ main_check)
+Glob cho phép mã sản phẩm trong crates/x/src/tests/evil.rs vượt kiểm tra. Test ĐỎ `4733888b`. Bản sửa `c066cf82` — Chỉ nhận crates/<một thành phần>/tests/ trong crates/. Tắt sửa có 2 thất bại (exit 1). Xem HISTORY mục V4-17.
+
+## FB-V4-18 — ĐÃ SỬA (Gemini V4, L17-E, công cụ unsafe_inventory)
+Chuỗi raw C che từ khoá unsafe và một gốc có forbid có thể che gốc thiếu lệnh cấm. Test ĐỎ `4dd6b18d`. Bản sửa `d58803b6` — Tách token Rust và kiểm từng gốc crate. Tắt sửa có 13 thất bại (exit 1). Xem HISTORY mục V4-18.
+
+## FB-V4-20 — ĐÃ SỬA (Gemini V4, L17-E, công cụ TSan)
+Hai pipeline bỏ sót ERROR/FATAL và có thể cho qua đối chứng thoát bất thường. Test ĐỎ `503418fd`. Bản sửa `04cb724c` — Dùng chung tsan_lib.sh để kiểm báo cáo, mã thoát, đối chứng và giữ log mẫu bất thường. Tắt sửa có 28 thất bại (exit 1). Xem HISTORY mục V4-20.
