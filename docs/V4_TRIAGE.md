@@ -57,7 +57,7 @@ Cột "Loại": S = soundness (chương trình sai được chấp nhận hoặc
 | V4-31 | Thấp | ĐÚNG (OAN) | `f(q, q)` với `q: &![i32;2]` và tham số `&[i32]` đỏ E0402 (`v4_31f`). Hai mượn chia sẻ từ một tham chiếu unique là hợp lệ trong Rust, nên đây là báo oan. Trái lại `f(&!r, &!r)` đỏ là đúng (xung đột thật). | OAN | Sonnet test đỏ trước (`unsize_of`) |
 | V4-32 | Thấp | ĐÚNG (ĐÃ SỬA) | `crates/gt-driver/src/lsp.rs:25-42`: giới hạn độ dài từng dòng tiêu đề nhưng không giới hạn số dòng (vòng `loop`). | DoS (LSP cục bộ) | Sonnet thêm giới hạn số dòng |
 | V4-33 | Thấp | ĐÚNG một phần | `rig add` với `[dependencies] # comment` trả exit 11 "khai báo hai lần" và hoàn nguyên `rig.toml` (an toàn). Lỗi thoát dấu `"` chưa kiểm. | OAN/VH | Sonnet sửa phân tích TOML + test |
-| V4-34 | Thấp | ĐÚNG | `tools/fuzz_total.py:15`: `SRC_DIRS["check"] = ["crates/gt-driver/src"]`. | TC | Sonnet mở rộng danh sách |
+| V4-34 | Thấp | ĐÃ SỬA | `87edee6` băm bao đóng gt-driver và tệp target riêng cho check/lsp. | TC | FB-V4-34, CHỜ cổng sạch |
 | V4-35 | Thấp | CHƯA KIỂM | Chỉ đọc `crates/gt-glir/src/interp.rs:1141, 1375-1424`. Không chạy. | TC | Sonnet kiểm sau |
 | V4-36 | Thấp | CHƯA KIỂM | Chỉ đọc `crates/gt-glirllvm/src/lib.rs:1322-1371`. Không chạy. | OAN | Sonnet kiểm sau |
 | V4-37 | Trung bình (VH) | ĐÚNG (ĐÃ `rig lock` 2026-12-08, `rig check` exit 0) | `rig check` trong 4 thư mục `capstone/solutions/{calc,csvstat,grep_lite,kvstore}`: cả 4 thoát **10**: `rig.lock không khớp: gói std đã đổi nội dung`. | VH | Sonnet chạy `rig lock` có chủ đích và kiểm lại cổng |

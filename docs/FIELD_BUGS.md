@@ -866,3 +866,6 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 ## FB-V4-26 — ĐÃ SỬA (rig, Gemini V4, Opus §17, TỰ TÁI HIỆN)
 - Gốc khai a và b, b khai c trỏ tới ../a. DFS theo tên (BTreeMap) đã nạp a nên Loader trả chỉ số cũ trước khi kiểm tên. `rig check` thoát 0, ghi `deps = ["c"]` cho b vì lock lấy tên khai. Đồ thị chỉ có app, a, b. Kiểm tên mô-đun vẫn dựa vào tên thật a, không tạo bí danh c.
 - `6b8c67e` kiểm từng cạnh bằng cùng hàm khi đọc manifest và khi dùng cache, sai tên thoát 11. **Test** trong `crates/rig/tests/rig.rs` gồm `cached_dependency_rejects_wrong_name`, `first_dependency_visit_rejects_wrong_name` và `diamond_loads_shared_package_once`.
+
+## FB-V4-34 — ĐÃ SỬA (Gemini V4, L17-E, công cụ fuzz)
+Đổi nguồn checker có thể giữ nguyên băm check/lsp nên giờ cũ vẫn tính cho mã mới. Test ĐỎ `cdbfa82` đọc Cargo.toml đệ quy. Bản sửa `87edee6` dùng chung danh sách cho phiên và báo cáo. Bỏ gt-types làm cả hai ca đỏ lại (exit 1). Xem HISTORY mục V4-34.
