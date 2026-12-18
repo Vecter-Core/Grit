@@ -862,3 +862,7 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 ## FB-V4-27 — ĐÃ SỬA (che dấu sập, Gemini V4, kiểm Opus §17, CHƯA KIỂM trên Windows)
 - Sau FB-V3-38, trạng thái dương > 255 như `0x40000015` vẫn bị kẹp thành `ProgramExit(255)`. `gritrt_exit` giới hạn mã ở 255 trên mọi nền. Từ `992d7e5`, `run_end_from_exit` báo `Internal` (exit 2) kèm mã hex cho cả miền này trong `gritc run` và `rig run`.
 - Test `native::transient_tests::exit_status_boundaries` truyền trực tiếp trạng thái vào hàm trên Linux. Trước sửa và khi tắt sửa, 256 cho `ProgramExit(255)` (test exit 101).
+
+## FB-V4-26 — ĐÃ SỬA (rig, Gemini V4, Opus §17, TỰ TÁI HIỆN)
+- Gốc khai a và b, b khai c trỏ tới ../a. DFS theo tên (BTreeMap) đã nạp a nên Loader trả chỉ số cũ trước khi kiểm tên. `rig check` thoát 0, ghi `deps = ["c"]` cho b vì lock lấy tên khai. Đồ thị chỉ có app, a, b. Kiểm tên mô-đun vẫn dựa vào tên thật a, không tạo bí danh c.
+- `6b8c67e` kiểm từng cạnh bằng cùng hàm khi đọc manifest và khi dùng cache, sai tên thoát 11. **Test** trong `crates/rig/tests/rig.rs` gồm `cached_dependency_rejects_wrong_name`, `first_dependency_visit_rejects_wrong_name` và `diamond_loads_shared_package_once`.

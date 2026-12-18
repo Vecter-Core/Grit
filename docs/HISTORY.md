@@ -607,3 +607,8 @@ Lần chạy trên a366cb8 ĐỎ ở test:gt-glirllvm (16 test; G12 từ chối 
 - Linux `df48628`, hai luồng test, exit 0 từng bộ. `cargo test -p gt-driver --lib` 6 đạt, `cargo test -p rig` 65 đạt (3 đo hiệu năng bỏ qua sẵn), `cargo test -p gt-driver --test <bộ>` cli 12, core_exit 4, gate 15.
 - Sổ `MUT_V4_L17D.jsonl` tại `f91267a`. `tools/mut.py` dòng 106–126, hai worker dùng flock, 2 tự động (giết ≥255, sống ≤0 tương đương vì Some(0) đã trả Normal). Hai ca tay >256 và ProgramExit(255) đều bị bắt, exit 101 mỗi ca.
 - `163c2a5` thêm tên test dùng chung vào danh sách Windows. `python3 tools/platform_tests.py` và `python3 -m unittest tools/test_platform_tests.py` exit 0 (2 unittest, có ResourceWarning). CHƯA KIỂM trên Windows. CHỜ cổng sạch.
+
+### L17-E / V4-26 (2026-12-16, Codex)
+- FB-V4-26. D0 tại `/root/codex-tasks/v426-repro`, `target/debug/rig check` exit 0 ghi phụ thuộc ma c → exit 11 sau sửa. Test ĐỎ `8e72f24`, sửa `6b8c67e`. Đảo khai báo a/b không đổi thứ tự BTreeMap nên dùng b/z để đi qua cạnh sai trước.
+- `cargo test -p rig --test rig -- --test-threads=2` trước sửa exit 101 (19 đạt, 1 đỏ). Sau sửa `cargo test -p rig -- --test-threads=2` exit 0 (68 đạt, 3 ignore có sẵn). Trên project.rs ở commit sửa, lần lượt dùng `sed '250d'` (tắt kiểm cache) và `sed '230s/!=/==/'` trên bản gốc rồi chạy lại bộ `--test rig`, cả hai exit 101. Đã khôi phục mã.
+- `tools/mut.py run --workers 2 --max-seconds 840 --resume` dòng 222–237 và 249–252, flock tuần tự Cargo, exit 0. Sổ `MUT_V4_L17E.jsonl` ghi 4 tự động và 2 tay đều bị giết (5 biến thể khác nhau). `cargo test -p rig -- --list` exit 0, đủ 71 tên trong danh sách Windows sau khi thêm 3. Windows thật và cổng sạch CHƯA KIỂM.
