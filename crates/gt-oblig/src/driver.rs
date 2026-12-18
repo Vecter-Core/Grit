@@ -829,6 +829,7 @@ fn ret_summaries(m: &MirOutput, info: &mut ProgInfo) {
             }
         }
     }
+    info.ret_order.clone_from(&order);
     for n in order {
         if cyclic.contains(&n) {
             continue;

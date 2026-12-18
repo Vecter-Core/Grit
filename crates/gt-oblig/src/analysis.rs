@@ -217,6 +217,9 @@ pub struct ProgInfo {
     /// R9 §8 (nghiên cứu, rỗng trừ khi bật `set_ret_summary`): khoảng giá trị trả về của hàm nguyên không đệ quy, theo NodeId hàm.
     /// Chỉ dùng ở lời gọi trực tiếp `Callee::Fn` tới đúng hàm đó.
     pub ret_iv: BTreeMap<gt_ast::NodeId, Interval>,
+    /// R9 §8: hậu thứ tự của đồ thị gọi (hàm được gọi đứng trước bên gọi); bộ kiểm độc lập duyệt theo thứ tự này để xác nhận tóm
+    /// tắt của hàm được gọi trước khi dùng nó. Rỗng trừ khi bật `set_ret_summary`.
+    pub ret_order: Vec<gt_ast::NodeId>,
 }
 
 #[derive(Clone, Debug, Default)]

@@ -78,6 +78,12 @@ pub struct Options {
     /// NGHIÊN CỨU R9 §6: phương thức `Vec` của prelude mà bộ kiểm mô hình hoá độ dài (giả định TIN: `new` rỗng, `push` thành công
     /// tăng đúng 1, `reserve` giữ nguyên, `len`/`as_slice` trả đúng độ dài). Rỗng = tắt (mặc định).
     pub vec_fns: BTreeMap<gt_ast::NodeId, VecFn>,
+    /// NGHIÊN CỨU R9 §8: MỤC TIÊU cho giá trị trả về (`lo ≤ _0 ≤ hi`), chứng minh ở mọi `Return` trong lượt cuối; kết quả ở
+    /// `Outcome::ret_ok`. Vắng = không kiểm (mặc định).
+    pub ret_goal: Option<(Term, Term)>,
+    /// NGHIÊN CỨU R9 §8: GIẢ THIẾT ở lời gọi trực tiếp tới hàm trong bảng: đích nằm trong `[lo, hi]`. Chỉ được điền bằng tóm tắt mà
+    /// bộ kiểm này đã tự xác nhận (`ret_ok`) trên thân hàm được gọi. Rỗng = tắt (mặc định).
+    pub ret_iv: BTreeMap<gt_ast::NodeId, (Term, Term)>,
 }
 
 /// R9 §6: các phương thức `Vec` mà bộ kiểm hiểu. `truncate` CỐ Ý không có: `Vec` nào dùng nó thì không được theo dõi.
@@ -121,6 +127,8 @@ impl Default for Options {
             rank_max_noinv: false,
             rank_param: false,
             vec_fns: BTreeMap::new(),
+            ret_goal: None,
+            ret_iv: BTreeMap::new(),
         }
     }
 }
@@ -140,6 +148,8 @@ pub struct Outcome {
     /// số lần một đường được kernel chứng minh không khả thi (mục tiêu thất bại được cứu)
     pub dead_hits: u64,
     pub gave_up: Option<String>,
+    /// R9 §8: có `Options::ret_goal` thì `Some(đã chứng minh ở MỌI Return tới được và không bỏ cuộc)`; không có thì `None`
+    pub ret_ok: Option<bool>,
 }
 
 fn ity(t: &GTy) -> Option<ITy> {
@@ -1314,7 +1324,24 @@ impl Ck<'_> {
             match &term.kind {
                 TerminatorKind::Goto(t) => edges.push((t.index(), st)),
                 TerminatorKind::Drop { target, .. } => edges.push((target.index(), st)),
-                TerminatorKind::Return | TerminatorKind::Unreachable => {}
+                TerminatorKind::Unreachable => {}
+                TerminatorKind::Return => {
+                    if mode == Mode::Final
+                        && let Some((lo, hi)) = self.opts.ret_goal.clone()
+                    {
+                        let ok = match st.ver.get(&0) {
+                            Some(v) if self.sh.int[0].is_some() => {
+                                let x = Term::Var(*v);
+                                let g = Prop::And(vec![Prop::Le(lo, x.clone()), Prop::Le(x, hi)]);
+                                self.entails(&st.cons, &g)
+                            }
+                            _ => false,
+                        } || self.dead(&st.cons);
+                        if !ok {
+                            self.out.ret_ok = Some(false);
+                        }
+                    }
+                }
                 TerminatorKind::Call {
                     dest,
                     target,
@@ -1339,6 +1366,16 @@ impl Ck<'_> {
                             && let Some(v) = st.ver.get(&d)
                         {
                             st.cons.push(Prop::Eq(Term::Var(*v), t));
+                        }
+                        // R9 §8: tóm tắt trả về ĐÃ XÁC NHẬN của hàm được gọi
+                        if let gt_mir::Callee::Fn { node, .. } = callee
+                            && let Some((lo, hi)) = self.opts.ret_iv.get(node)
+                            && self.sh.int[d].is_some()
+                            && let Some(v) = st.ver.get(&d)
+                        {
+                            let x = Term::Var(*v);
+                            st.cons.push(Prop::Le(lo.clone(), x.clone()));
+                            st.cons.push(Prop::Le(x, hi.clone()));
                         }
                     } else {
                         st.pend.remove(&dest.local.index());
@@ -1807,6 +1844,10 @@ fn run(
     }
     // R8: bỏ cuộc ở bất kỳ đâu ⇒ có thể còn cạnh lùi chưa kiểm ⇒ không vòng nào được coi là dừng (fail-closed)
     let gave_up = ck.out.gave_up.is_some();
+    // R9 §8: bỏ cuộc ⇒ có thể còn `Return` chưa duyệt ⇒ tóm tắt không được xác nhận (fail-closed)
+    if opts.ret_goal.is_some() {
+        ck.out.ret_ok = Some(!gave_up && ck.out.ret_ok != Some(false));
+    }
     let mut term = TermOutcome::default();
     for &h in &heads {
         let tried = ck.rf.get(&h).map_or(0, Vec::len);
@@ -1865,7 +1906,22 @@ pub fn options_for(body: &Body, info: &gt_oblig::analysis::ProgInfo) -> Options 
         } else {
             BTreeMap::new()
         },
+        ret_goal: ret_goal_of(body, info),
         ..Options::default()
+    }
+}
+
+/// R9 §8: tóm tắt trả về mà M7 tính cho `body` (nếu có), làm MỤC TIÊU cho bộ kiểm. Không phải giả thiết.
+#[must_use]
+pub fn ret_goal_of(body: &Body, info: &gt_oblig::analysis::ProgInfo) -> Option<(Term, Term)> {
+    use gt_oblig::interval::B;
+    if body.kind != gt_mir::BodyKind::Fn {
+        return None;
+    }
+    let iv = info.ret_iv.get(&body.node)?;
+    match (iv.lo, iv.hi) {
+        (B::Fin(lo), B::Fin(hi)) => Some((Term::Int(lo), Term::Int(hi))),
+        _ => None,
     }
 }
 

@@ -13,7 +13,7 @@ use gt_oblig::I256;
 use gt_oblig::analysis::DomainQuery;
 use gt_oblig::driver::{analyze_program, build_prog_info};
 use gt_oblig::ir::{Budget, Obligation, Prop, Prover, Term, Verdict};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn inputs(rng: &mut progen::Rng, ranges: &[(i128, i128)], count: usize) -> Vec<Vec<i128>> {
     (0..count)
@@ -101,6 +101,8 @@ struct Cov {
     certified: u64,
     certified_hits: u64,
     gave_up: u64,
+    /// R9 §8: số tóm tắt trả về bộ kiểm đã xác nhận (rồi dùng ở lời gọi)
+    ret_certified: u64,
 }
 
 fn one(seed: u64, poisoned: bool, cov: &mut Cov) {
@@ -118,7 +120,22 @@ fn one(seed: u64, poisoned: bool, cov: &mut Cov) {
     let info = build_prog_info(&t, &m);
     let mut rng = progen::Rng(seed ^ 0x5EED_1234_ABCD_0001 | 1);
     let mut certified: BTreeSet<(String, u32)> = BTreeSet::new();
-    for b in &m.bodies {
+    // R9 §8: hàm được gọi trước bên gọi; chỉ tóm tắt trả về đã xác nhận mới được giả định ở lời gọi
+    let mut ret_ok: BTreeMap<gt_ast::NodeId, (Term, Term)> = BTreeMap::new();
+    let pos: BTreeMap<gt_ast::NodeId, usize> = info
+        .ret_order
+        .iter()
+        .enumerate()
+        .map(|(k, n)| (*n, k))
+        .collect();
+    let mut order: Vec<&gt_mir::mir::Body> = m.bodies.iter().collect();
+    order.sort_by_key(|b| {
+        (b.kind == gt_mir::BodyKind::Fn)
+            .then(|| pos.get(&b.node).copied())
+            .flatten()
+            .unwrap_or(usize::MAX)
+    });
+    for b in order {
         let mut cv: Vec<Vec<Prop>> = match DomainQuery::new(b, &info) {
             Some(q) => (0..b.blocks.len())
                 .map(|bb| q.block_candidates(bb))
@@ -129,8 +146,29 @@ fn one(seed: u64, poisoned: bool, cov: &mut Cov) {
             cv = cv.iter().map(|v| poison(v, &mut rng)).collect();
         }
         // giả thiết cạnh vào (`⊳`) là phần TIN, không đầu độc: đầu vào của `entry` thoả `⊳` của nó; nơi gọi khác giữ kiểm `Pre`
-        let opts = gt_invcheck::options_for(b, &info);
+        let mut opts = gt_invcheck::Options {
+            ret_iv: ret_ok.clone(),
+            ..gt_invcheck::options_for(b, &info)
+        };
+        // đầu độc tóm tắt trả về: thu hẹp một cận (thường sai) — bộ kiểm không được xác nhận tóm tắt sai
+        if poisoned && let Some((Term::Int(lo), Term::Int(hi))) = opts.ret_goal.clone() {
+            let k = 1 + rng.below(5) as i128;
+            let g = if rng.below(2) == 0 {
+                shift(hi, -k).map(|h| (Term::Int(lo), h))
+            } else {
+                shift(lo, k).map(|l| (l, Term::Int(hi)))
+            };
+            if g.is_some() {
+                opts.ret_goal = g;
+            }
+        }
         let out = gt_invcheck::check_body(b, &cv, &opts);
+        if let Some(g) = &opts.ret_goal
+            && out.ret_ok == Some(true)
+        {
+            cov.ret_certified += 1;
+            ret_ok.insert(b.node, g.clone());
+        }
         if out.gave_up.is_some() {
             cov.gave_up += 1;
         }

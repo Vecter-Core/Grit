@@ -218,6 +218,7 @@ fn main() {
     let mut by_kind: BTreeMap<&'static str, Tally> = BTreeMap::new();
     let (mut ok_files, mut skipped, mut bodies, mut gave_up) = (0usize, 0usize, 0usize, 0usize);
     let (mut cands, mut kept, mut queries) = (0usize, 0usize, 0u64);
+    let (mut ret_goals, mut ret_certified) = (0usize, 0usize);
     let t0 = Instant::now();
     for f in &files {
         let inputs: Vec<gt_resolve::SourceInput> = if pkg {
@@ -242,7 +243,25 @@ fn main() {
         };
         ok_files += 1;
         let info = build_prog_info(&art.types, &art.mir);
-        for (i, b) in art.mir.bodies.iter().enumerate() {
+        // R9 §8: hàm được gọi trước bên gọi (`ret_order`), để tóm tắt trả về đã xác nhận có sẵn khi kiểm bên gọi
+        let mut idx: Vec<usize> = (0..art.mir.bodies.len()).collect();
+        let pos: BTreeMap<gt_ast::NodeId, usize> = info
+            .ret_order
+            .iter()
+            .enumerate()
+            .map(|(k, n)| (*n, k))
+            .collect();
+        idx.sort_by_key(|&i| {
+            let b = &art.mir.bodies[i];
+            (b.kind == gt_mir::BodyKind::Fn)
+                .then(|| pos.get(&b.node).copied())
+                .flatten()
+                .unwrap_or(usize::MAX)
+        });
+        let mut certified: BTreeMap<gt_ast::NodeId, (gt_oblig::ir::Term, gt_oblig::ir::Term)> =
+            BTreeMap::new();
+        for i in idx {
+            let b = &art.mir.bodies[i];
             bodies += 1;
             let Some(rep) = art.obl.per_body.get(i) else {
                 continue;
@@ -257,9 +276,17 @@ fn main() {
                 steps: iopts.steps,
                 max_passes: iopts.max_passes,
                 max_queries: iopts.max_queries,
+                ret_iv: certified.clone(),
                 ..gt_invcheck::options_for(b, &info)
             };
             let out = gt_invcheck::check_body(b, &cv, &bopts);
+            if let Some(g) = &bopts.ret_goal {
+                ret_goals += 1;
+                if out.ret_ok == Some(true) {
+                    ret_certified += 1;
+                    certified.insert(b.node, g.clone());
+                }
+            }
             if dump.as_deref() == Some(b.key.as_str()) {
                 let pcx = gt_mir::print::PrintCx {
                     defs: &art.types.resolve.defs,
@@ -373,4 +400,7 @@ fn main() {
         "{:<12} {:>8} {:>8} {:>8} {:>8}",
         "TỔNG", tot[0], tot[1], tot[2], tot[3]
     );
+    if ret_goals > 0 {
+        println!("tóm tắt trả về (R9 §8): {ret_goals} của M7, invcheck xác nhận {ret_certified}");
+    }
 }

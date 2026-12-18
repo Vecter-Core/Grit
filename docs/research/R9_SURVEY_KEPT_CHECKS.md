@@ -336,10 +336,7 @@ check tràn nên kết quả không âm, và `c ≤ 255`).
 
   examples: đúng 12 check tràn ở `json::string` dòng 90, 94 được xoá (lớp "cả hai" 51 → 39), không check
   nào mới bị giữ. Thời gian tests/pass 48,8 s → 62,4 s (mỗi hàm phân tích thêm một lần).
-- **Giới hạn đã biết**: invcheck chưa có tóm tắt hàm (lời gọi vẫn là havoc), nên không xác nhận độc lập
-  được các check mới xoá (cột "xác nhận" không đổi). Muốn xác nhận cần: chứng minh khoảng của `_0` như một
-  mục tiêu ở `Return` trong Mode::Final, chỉ giả định tóm tắt đã chứng minh tại lời gọi, và duyệt hàm theo
-  thứ tự callee trước trong invbench/oracle. Để mục sau.
+- Ở bản đầu, invcheck chưa có tóm tắt hàm nên không xác nhận được các check mới xoá; §12b sửa điều này.
 - Kiểm: `crates/gt-driver/tests/r9_ret_summary.rs` (`pick` trả 3 hoặc 15; `pick(7u8) * 268435456u32`: tắt
   cờ giữ N0601, bật cờ xoá; đối chứng nhân 300000000 vẫn giữ; `id` trả lại tham số nên tóm tắt là cả miền
   u32, vẫn giữ). Oracle `gt-invcheck` với tám cờ: 2/2 ok. Oracle `gt-oblig` với tám cờ: không chương trình
@@ -347,3 +344,27 @@ check tràn nên kết quả không âm, và `c ≤ 255`).
   nghĩa vụ, vì tóm tắt chứng minh thêm tiền điều kiện nên ô "giữ" ít đi. Đây là ngưỡng hiệu chỉnh cho cấu
   hình mặc định, không phải lỗi đúng đắn; nếu bật mặc định thì cần tăng số chương trình sinh hoặc sửa bộ
   sinh để ô này đủ. Bật mặc định cần anh Giang duyệt.
+
+### §12b. invcheck tự xác nhận tóm tắt trả về (ĐÃ KIỂM, 2026-12-18)
+
+- **Cách làm**: `Options::ret_goal` (lấy từ `ProgInfo.ret_iv` của chính thân đó qua `ret_goal_of`) là MỤC TIÊU
+  `lo ≤ _0 ≤ hi`, chứng minh bằng kernel ở mọi `Return` trong lượt cuối (đường không khả thi cũng tính là
+  đúng); bỏ cuộc ở đâu thì không xác nhận (`Outcome::ret_ok`). `Options::ret_iv` là GIẢ THIẾT ở lời gọi
+  `Callee::Fn` (sau havoc, thêm `lo ≤ đích ≤ hi`), và chỉ chứa tóm tắt mà bộ kiểm đã tự xác nhận trên thân
+  hàm được gọi. invbench và oracle duyệt thân theo `ProgInfo.ret_order` (hậu thứ tự đồ thị gọi, hàm được
+  gọi trước). Hàm trên chu trình không có mục tiêu, nên không có vòng lập luận.
+- Số liệu (`invbench`, cột: tổng, M7 xoá, invcheck xác nhận, invcheck thêm):
+
+| | examples+apps+golden --pkg | tests/pass |
+|---|---|---|
+| tắt | 355, 252, 252, 4 | 1081, 362, 356, 104 |
+| `--retsum` | 355, 264, **264**, 4 | 1081, 366, **360**, 104 |
+| tám cờ | 355, 271, **271**, 5 | 1081, 615, 462, 8 |
+
+  Tóm tắt: examples 14/14 được xác nhận; tests/pass 914/989 (tám cờ: 913/989). Sau §12b, invcheck xác nhận
+  lại TOÀN BỘ check M7 xoá trong examples, kể cả 12 check `json::string`.
+- Oracle `gt-invcheck` (đã sửa để duyệt theo `ret_order` và dùng tóm tắt đã xác nhận; bản đầu độc thu hẹp
+  một cận của mục tiêu đi 1..5): chỉ `--retsum`: 2/2 ok, xác nhận 548 tóm tắt thật, 8 tóm tắt bị thu hẹp
+  (thu hẹp mà vẫn đúng vì M7 không khít; không assert nào sai bị xác nhận). Tám cờ: 2/2 ok (546 và 9).
+- Kiểm: `crates/gt-invcheck/tests/ret_summary.rs` (`[3, 15]` của `pick` được xác nhận, `[3, 14]` thì không;
+  check tràn ở `main` chỉ được xác nhận khi có tóm tắt đã xác nhận).
