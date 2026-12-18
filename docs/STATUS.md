@@ -1,5 +1,11 @@
 # STATUS — trạng thái hiện tại của Grit (ĐỌC TỆP NÀY ĐẦU TIÊN)
 
+> **2026-12-16 · L17-E / V4-27** — Đã sửa tại `992d7e5`. Test mục tiêu Linux đạt. CHỜ cổng sạch. Windows CHƯA KIỂM.
+
+**L17-E / V4-26 (2026-12-16, Codex)** — Đã sửa kiểm tên gói trong cache của rig (`6b8c67e`). 68 test đạt, 3 bỏ qua có sẵn. CHỜ cổng sạch do kiến trúc sư chạy.
+
+**L17-E / V4-34 (2026-12-16)** — Đã sửa băm check/lsp (`87edee6`), CHỜ cổng sạch. Giờ trên băm mới CHƯA KIỂM.
+
 **L17-E3 (2026-12-17, Codex, cục bộ)** — V4-17/18/20 đã sửa. Bộ Python đạt (149 test, bỏ qua 8), 6/6 đột biến tay bị bắt. TSan thật, cổng sạch và CI CHƯA KIỂM. Xem HISTORY mục L17-E.
 
 > Lập 2026-11-21 (GÓI 12) bằng cách GỘP và nén: `HANDOFF`, `PROJECT_STATUS`, `READINESS`, `PENDING_GIANG`, `SEED_FINISH_LINE`, `KNOWN_LIMITATIONS_DIGEST`. Cập nhật tại commit 44b7fd3.

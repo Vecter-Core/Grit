@@ -99,8 +99,9 @@ pub enum RunEnd {
     Internal(String),
 }
 
-/// Phân loại mã thoát của exe do Grit sinh (V3-38). Mã ÂM (Windows: `NTSTATUS` như `0xC0000005` = access violation hiện ra là số âm) KHÔNG phải mã thoát của chương
-/// trình: trước đây `clamp(1, 255)` biến nó thành `ProgramExit(1)` che dấu sập. Nay là `Internal` (ICE, exit 2). Linux: `None` (tín hiệu) cũng là `Internal`.
+/// `gritrt_exit` chỉ trả mã 0..=255. Trên Windows, trạng thái âm (V3-38,
+/// `0xC0000005`) hoặc lớn hơn 255 (V4-27, `0x40000015`) có thể báo sập.
+/// Cả hai và `None` (tín hiệu trên Linux) đều là `Internal` (exit 2).
 #[must_use]
 pub fn run_end_from_exit(code: Option<i32>, err: &str) -> RunEnd {
     match code {
@@ -116,7 +117,10 @@ pub fn run_end_from_exit(code: Option<i32>, err: &str) -> RunEnd {
             "chương trình sập với mã trạng thái hệ điều hành 0x{:08X} (không phải mã thoát của chương trình)",
             c as u32
         )),
-        Some(c) => RunEnd::ProgramExit(u8::try_from(c.clamp(1, 255)).unwrap_or(255)),
+        Some(c) if c > 255 => RunEnd::Internal(format!(
+            "trạng thái hệ điều hành 0x{c:08X} không phải mã thoát của chương trình (gritrt_exit kẹp ≤ 255)"
+        )),
+        Some(c) => RunEnd::ProgramExit(u8::try_from(c).expect("đã loại mã âm và mã vượt 255")),
         None => RunEnd::Internal("chương trình bị hệ điều hành dừng".to_string()),
     }
 }

@@ -219,6 +219,23 @@ struct Loader {
     stack_names: Vec<String>,
 }
 
+fn check_dependency_name(
+    canon: &Path,
+    name: &str,
+    expect_name: Option<&str>,
+) -> Result<(), String> {
+    let Some(e) = expect_name else {
+        return Ok(());
+    };
+    if e != name {
+        return Err(format!(
+            "{}: tên gói là `{name}` nhưng được khai là phụ thuộc `{e}`",
+            canon.display()
+        ));
+    }
+    Ok(())
+}
+
 impl Loader {
     fn load(
         &mut self,
@@ -230,6 +247,7 @@ impl Loader {
             .canonicalize()
             .map_err(|e| format!("không tìm thấy gói tại {}: {e}", dir.display()))?;
         if let Some(i) = self.seen.get(&canon) {
+            check_dependency_name(&canon, &self.pkgs[*i].name, expect_name)?;
             return Ok(*i);
         }
         if self.stack.contains(&canon) {
@@ -248,14 +266,7 @@ impl Loader {
             deps,
             text: manifest_text,
         } = parse_manifest(&canon)?;
-        if let Some(e) = expect_name
-            && e != name
-        {
-            return Err(format!(
-                "{}: tên gói là `{name}` nhưng được khai là phụ thuộc `{e}`",
-                canon.display()
-            ));
-        }
+        check_dependency_name(&canon, &name, expect_name)?;
         // V3-41: tên trùng với gói TỔ TIÊN đang được nạp (chưa vào `pkgs`) cũng là hai gói khác nhau cùng tên
         if let Some(anc) = self.stack_names.iter().position(|n| *n == name) {
             return Err(format!(
