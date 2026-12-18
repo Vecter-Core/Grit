@@ -600,3 +600,10 @@ Lần chạy trên a366cb8 ĐỎ ở test:gt-glirllvm (16 test; G12 từ chối 
 - Bước 3 do kiến trúc sư chạy, gl9-step3.log: backend 15, corpus_exe 1, glir_apps 1, golden_glir 1 và gt-glir đều qua (hai exit 0). Bước 5 thêm tên Guard chứa NUL và tên trùng, tắt (c) exit 101, khôi phục 16/16 exit 0. Thử global trùng không tới được (c) vì verifier chặn.
 - `tools/mut.py` 2 worker, Cargo tuần tự, lib.rs:298–300,326, chỉ backend. Giết 10/10 tự động và 2/3 tay. Bỏ get_global tương đương có điều kiện vì chỉ glir.g.* và glir.s.* đã có, gt.attestation tạo sau. Tự động 10/13. Xem MUT_V4_L17D.jsonl. CHỜ cổng clone sạch, duyệt GL9 và kiểm Windows.
 - Bước 6b–7 trên `fa5e369`: `cargo test -p gt-glirllvm --test backend -- --list` exit 0, đủ 16/16 tên trong `platform_tests_windows.list` (thêm 3). `cargo fmt --all -- --check` và `cargo clippy -p gt-glirllvm --all-targets -- -D warnings` cùng exit 0.
+
+### L17-E / V4-27 (2026-12-16, Codex)
+- D0 `b5707a8` — phòng thủ trên Linux (8 bit mã thoát hoặc None khi có tín hiệu), tới được trên Windows. `runtime/gt-rt/src/lib.rs:60–63` kẹp 255 trên mọi nền. Giữ `min(255)` ở `runner.rs:111` và `gt-glirllvm/tests/support/mod.rs:270` vì đây là mô phỏng mã chương trình.
+- FB-V4-27, ĐỎ `7f878c2` → sửa `992d7e5`. `cargo test -p gt-driver --lib -- --test-threads=2 exit_status_boundaries` exit 101 trước sửa và khi tắt bằng `git show 7f878c2:crates/gt-driver/src/verdict.rs > crates/gt-driver/src/verdict.rs` (256 thành ProgramExit(255)). Đã phục hồi bản sửa.
+- Linux `df48628`, hai luồng test, exit 0 từng bộ. `cargo test -p gt-driver --lib` 6 đạt, `cargo test -p rig` 65 đạt (3 đo hiệu năng bỏ qua sẵn), `cargo test -p gt-driver --test <bộ>` cli 12, core_exit 4, gate 15.
+- Sổ `MUT_V4_L17D.jsonl` tại `f91267a`. `tools/mut.py` dòng 106–126, hai worker dùng flock, 2 tự động (giết ≥255, sống ≤0 tương đương vì Some(0) đã trả Normal). Hai ca tay >256 và ProgramExit(255) đều bị bắt, exit 101 mỗi ca.
+- `163c2a5` thêm tên test dùng chung vào danh sách Windows. `python3 tools/platform_tests.py` và `python3 -m unittest tools/test_platform_tests.py` exit 0 (2 unittest, có ResourceWarning). CHƯA KIỂM trên Windows. CHỜ cổng sạch.

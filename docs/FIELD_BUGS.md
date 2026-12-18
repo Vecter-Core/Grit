@@ -858,3 +858,7 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 - **Lỗi.** Bộ hạ GLIR→LLVM chỉ tìm hàm trùng tên. Hàm `glir.g.s0` đụng global `s0`, LLVM có thể tự đổi tên. D0 qua `golden_glir` không thấy vi phạm trên đầu ra thật.
 - **ĐỎ** khi chạy lại `2143247` (14 xanh, 1 đỏ), `gl9_reserved_symbols` lọt cả sáu ca (exit 101). **Sửa** `9bbe6e6` chặn symbol trùng và tiền tố dành riêng, kiểm tên sau Guard. `a760ae1` cập nhật đối chứng theo quyết định kiến trúc sư.
 - **Oracle.** Đối chứng dương `gl9_trampoline_and_separate_namespaces` xanh cả trước sửa, kiểm tên đầu ra thật. `gl9_guard_rejects_duplicate_and_truncated_symbols` đưa tên trùng và tên chứa NUL qua bảng Guard. Bỏ riêng hậu điều kiện hoặc kiểm trùng hàm trên `ef97557` ⇒ exit 101 mỗi lần. Xem HISTORY L17-D4 và MUT_V4_L17D.jsonl.
+
+## FB-V4-27 — ĐÃ SỬA (che dấu sập, Gemini V4, kiểm Opus §17, CHƯA KIỂM trên Windows)
+- Sau FB-V3-38, trạng thái dương > 255 như `0x40000015` vẫn bị kẹp thành `ProgramExit(255)`. `gritrt_exit` giới hạn mã ở 255 trên mọi nền. Từ `992d7e5`, `run_end_from_exit` báo `Internal` (exit 2) kèm mã hex cho cả miền này trong `gritc run` và `rig run`.
+- Test `native::transient_tests::exit_status_boundaries` truyền trực tiếp trạng thái vào hàm trên Linux. Trước sửa và khi tắt sửa, 256 cho `ProgramExit(255)` (test exit 101).

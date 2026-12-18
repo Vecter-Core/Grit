@@ -50,7 +50,7 @@ Cột "Loại": S = soundness (chương trình sai được chấp nhận hoặc
 | V4-24 | Trung bình | ĐÚNG (ĐÃ SỬA, FB-V4-24) | Chạy thật: không gọi `place` → `m.insert(2,20)`, `m.get(&2)` trả `20`. Có 7 lần `m.place(0usize)` → `get(&2)` trả `None` (`-1`). `std.gt:1138` `place` là công khai. | S (kết quả sai im lặng, std) | Sonnet: đặt `place` riêng tư hoặc sửa invariant; test đỏ |
 | V4-25 | Trung bình | ĐÚNG (ĐÃ SỬA) | `std::bn_mul_pow2(&!a, n)` (`std.gt:511-523`): lặp O(n/31) không dừng sớm. Chạy: `n = 10^8` → ~1 s cho phần lặp (tổng 3,3 s kể cả biên dịch); `n = 10^10` → quá 40 s (timeout). | DoS | Sonnet: dừng sớm khi dịch ≥ 1280 bit |
 | V4-26 | Trung bình | ĐÚNG (mã) | `crates/rig/src/project.rs:232-234`: nếu đã có trong `self.seen` thì trả `Ok` ngay, trước khi kiểm `expect_name`. Chưa tái hiện trên `rig`. | FN (rig) | Sonnet sửa + test |
-| V4-27 | Trung bình | ĐÚNG (mã) | `crates/gt-driver/src/verdict.rs:118`: `Some(c) => ProgramExit(clamp(c,1,255))`: mã crash dương > 255 (ví dụ `0x40000015`) bị kẹp thành 255 thay vì `Internal`. Chưa tái hiện. | VH | Sonnet sửa + test |
+| V4-27 | Trung bình | ĐÃ SỬA | FB-V4-27, `992d7e5` — trạng thái > 255 ⇒ `Internal` (exit 2). Test đơn vị trên Linux. CHƯA KIỂM trên Windows. | VH | CHỜ cổng sạch |
 | V4-28 | Trung bình | ĐÚNG (mã) | `crates/gt-glirllvm/src/lib.rs:328-334` chỉ kiểm `get_function(&sym)`; tên `glir.g.*`, `glir.s.*`, `gt.attestation` từng không bị từ chối. | VH/TCB | **ĐÃ SỬA (phòng thủ)** GL9, FB-V4-28 |
 | V4-29 | Trung bình | CHƯA KIỂM | `crates/gt-glir/src/interp.rs:468-482` `abs_path` đọc đúng; panic `abs[1..]` và ghi giả thành công chưa chạy được (cần `IoFixture::default()` qua cargo). | TC | Xem câu hỏi P-29 |
 | V4-30 | Thấp–TB | ĐÚNG (ĐÃ SỬA) | `◈ f64_put_exp(&![u8;32], 0, i64::MIN)` và `◈ ci_rest_eq(s, 5, s)` từ mã người dùng: `check` xanh, `run` `abort overflow` (exit 70). Đều là hàm `◈` gọi được từ ngoài. | Lỗi biên (abort, không im lặng) | Sonnet: kiểm đầu vào hoặc giảm phạm vi công khai |
@@ -88,7 +88,7 @@ Cột "Loại": S = soundness (chương trình sai được chấp nhận hoặc
 ## Danh sách CHƯA KIỂM
 
 - V4-23, V4-29, V4-35, V4-36, V4-49: chỉ đọc mã hoặc không có mẫu, chưa chạy.
-- V4-05 (phần báo oan `(k.v, (k, 1))`), V4-07/V4-12/V4-13 (đạt được từ nguồn Grit hay không), V4-26, V4-27, V4-28, V4-09 (mẫu 5 KB) và V4-38 (ảnh hưởng bản release): đúng về mã, chưa tái hiện đầy đủ.
+- V4-05 (phần báo oan `(k.v, (k, 1))`), V4-07/V4-12/V4-13 (đạt được từ nguồn Grit hay không), V4-26, V4-28, V4-09 (mẫu 5 KB) và V4-38 (ảnh hưởng bản release): đúng về mã, chưa tái hiện đầy đủ.
 - Mọi kết quả chạy dùng `target/debug/gritc` cũ hơn HEAD; `gt-mir/src/interp.rs` và `gt-glirgen/src/body.rs` đã đổi sau `363d430` và CHƯA KIỂM trên HEAD.
 - Không chạy cổng đầy đủ, không chạy `cargo`, không chạy lại `opt-20` trên IR của mục nào.
 

@@ -433,6 +433,23 @@ pub fn run_exe_timeout(exe: &Path, limit: Option<std::time::Duration>) -> RunRep
 mod transient_tests {
     use super::*;
 
+    #[test]
+    fn exit_status_boundaries() {
+        use crate::verdict::{run_end_from_exit, run_exit_code};
+
+        let classify = |code| run_end_from_exit(Some(code), "");
+        assert_eq!(classify(0), RunEnd::Normal);
+        assert_eq!(classify(70), RunEnd::Aborted("unknown".into()));
+        for code in [1, 3, 255] {
+            assert_eq!(classify(i32::from(code)), RunEnd::ProgramExit(code));
+        }
+        for code in [-1, 256, 0x4000_0015, i32::MAX] {
+            let end = classify(code);
+            assert!(matches!(end, RunEnd::Internal(_)), "{code}: {end:?}");
+            assert_eq!(run_exit_code(&end), 2);
+        }
+    }
+
     /// V3-38: `NTSTATUS` âm (0xC0000005) là SẬP (Internal), không phải `ProgramExit(1)`; thư mục tạm không đoán được và không trùng.
     #[test]
     fn negative_status_is_internal_and_temp_dirs_are_unique() {
