@@ -31,6 +31,10 @@
 | `crates/gt-driver/tests/v4_38b_stack_probe.rs::machine_code_has_a_probe_loop_in_the_one_mib_frame_v4_38b` | chỉ unix | đọc mã máy bằng `llvm-objdump -d` của exe ELF x86-64 (V4-38b); Windows dùng `__chkstk` (đo riêng ở máy Giang, §23.3(a)4); thiếu `llvm-objdump` ⇒ CHƯA KIỂM |
 | `crates/gt-driver/tests/v4_38b_stack_probe.rs::one_mib_frame_runs_and_three_hundred_mib_frame_is_stopped_v4_38b` | chỉ unix | chạy `gritc run` ở tiến trình con `sh` có `ulimit -s`/`ulimit -v 4194304` (V4-38b) (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
 | `crates/gt-driver/tests/v4_38b_stack_probe.rs::stack_clash_poc_never_corrupts_silently_v4_38b` | chỉ unix | PoC stack clash chạy exe ở tiến trình con `sh` có `ulimit -s`/`ulimit -v 4194304` (V4-38b); bố cục mmap/trang canh là của glibc/Linux; CHƯA KIỂM ở Windows (nơi `__chkstk` che) |
+| `crates/rig/tests/rig.rs::add_quote_path` | chỉ unix | tên thư mục chứa dấu `"` (V4-33); Windows không cho `"` trong tên tệp |
+| `crates/rig/tests/rig.rs::add_backslash_path` | chỉ unix | tên thư mục chứa `\` thật (V4-33); trên Windows `\` là dấu phân cách |
+| `crates/rig/tests/rig.rs::add_control_path` | chỉ unix | tên thư mục chứa ký tự điều khiển (V4-33); Windows không cho tên như vậy |
+| `crates/rig/tests/rig.rs::new_quote_path` | chỉ unix | `GRIT_STD` ở đường dẫn chứa dấu `"` (V4-33); Windows không cho `"` trong tên tệp |
 
 (Các `cfg` TRONG thân một test — `argv_e2e.rs`, `leak_check.rs`, `gt-rt` kiểm `NUL` — không tạo test riêng nền nào; cùng một tên test chạy ở cả hai nền với nhánh mã khác nhau.)
 
