@@ -20,6 +20,25 @@ fn is_key(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
+/// Ghi chuỗi theo đúng tập escape mà parse_string đọc được.
+pub fn quote(s: &str) -> Result<String, String> {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => {
+                return Err(format!("ký tự điều khiển {c:?} không hỗ trợ trong TOML"));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    Ok(out)
+}
+
 /// Chuỗi `"…"` với escape `\\ \" \n \t`; trả (nội dung, phần còn lại sau dấu `"` đóng).
 fn parse_string(s: &str, line: usize) -> Result<(String, &str), String> {
     let mut chars = s.char_indices();
@@ -50,7 +69,7 @@ fn parse_string(s: &str, line: usize) -> Result<(String, &str), String> {
     Err(format!("dòng {line}: chuỗi không đóng"))
 }
 
-fn strip_comment(l: &str) -> &str {
+pub(crate) fn strip_comment(l: &str) -> &str {
     // `#` ngoài chuỗi bắt đầu chú thích
     let mut in_str = false;
     let mut esc = false;

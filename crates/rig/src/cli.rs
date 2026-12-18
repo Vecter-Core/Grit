@@ -488,10 +488,10 @@ fn cmd_new(a: &Args) -> i32 {
     }
     let std_dir = if a.no_std { None } else { find_std() };
     let std_dep = match &std_dir {
-        Some(p) => format!(
-            "std = {{ path = \"{}\" }}\n",
-            p.display().to_string().replace('\\', "/")
-        ),
+        Some(p) => match crate::toml::quote(&p.display().to_string().replace('\\', "/")) {
+            Ok(value) => format!("std = {{ path = {value} }}\n"),
+            Err(e) => return fail_with(E_PROJECT, &e),
+        },
         None => String::new(),
     };
     if std_dir.is_none() && !a.no_std {
@@ -553,34 +553,59 @@ fn cmd_add(a: &Args) -> i32 {
     if deps.iter().any(|(n, _)| *n == dep_name) {
         return fail_with(E_PROJECT, &format!("đã có phụ thuộc `{dep_name}`"));
     }
-    let entry = format!(
-        "{dep_name} = {{ path = \"{}\" }}\n",
-        path.replace('\\', "/")
-    );
+    let normalized = path.replace('\\', "/");
+    let entry = match crate::toml::quote(&normalized) {
+        Ok(value) => format!("{dep_name} = {{ path = {value} }}"),
+        Err(e) => return fail_with(E_PROJECT, &e),
+    };
     let mut lines: Vec<String> = original.lines().map(str::to_string).collect();
-    match lines.iter().position(|l| l.trim() == "[dependencies]") {
+    match lines
+        .iter()
+        .position(|l| crate::toml::strip_comment(l).trim() == "[dependencies]")
+    {
         Some(i) => {
             // chèn sau dòng khoá cuối của mục (trước mục kế hoặc cuối tệp)
             let mut at = i + 1;
-            while at < lines.len() && !lines[at].trim_start().starts_with('[') {
+            while at < lines.len()
+                && !crate::toml::strip_comment(&lines[at])
+                    .trim()
+                    .starts_with('[')
+            {
                 at += 1;
             }
-            while at > i + 1 && lines[at - 1].trim().is_empty() {
+            // Giữ chú thích ngay trước tiêu đề kế tiếp cùng với mục đó.
+            let has_next = at < lines.len();
+            while at > i + 1
+                && (lines[at - 1].trim().is_empty()
+                    || (has_next && lines[at - 1].trim_start().starts_with('#')))
+            {
                 at -= 1;
             }
-            lines.insert(at, entry.trim_end().to_string());
+            lines.insert(at, entry);
         }
         None => {
             lines.push(String::new());
             lines.push("[dependencies]".to_string());
-            lines.push(entry.trim_end().to_string());
+            lines.push(entry);
         }
     }
     let edited = format!("{}\n", lines.join("\n"));
     if let Err(e) = std::fs::write(&manifest, &edited) {
         return fail(&format!("không ghi được rig.toml: {e}"));
     }
-    match project::load(&dir) {
+    match project::load(&dir).and_then(|p| {
+        if p.root()
+            .deps
+            .iter()
+            .any(|(n, v)| n == &dep_name && v == &normalized)
+        {
+            Ok(p)
+        } else {
+            Err(format!(
+                "đường dẫn của {dep_name} không khớp sau khi đọc lại"
+            ))
+        }
+    }) {
         Ok(p) => match std::fs::write(dir.join("rig.lock"), lock::render(&p)) {
             Ok(()) => {
                 eprintln!("rig: đã thêm phụ thuộc `{dep_name}` ({path}) và khoá lại");
