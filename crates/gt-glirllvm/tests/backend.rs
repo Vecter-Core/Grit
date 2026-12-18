@@ -162,7 +162,8 @@ fn an_instance_symbol_named_like_a_support_function_is_refused_in_guard_mode() {
             r.map(|_| ())
         );
     }
-    // đối chứng dương: tên bình thường vẫn qua; `gt.tramp.x` (không phải chữ số) không phải tên bước đệm
+    // Kiến trúc sư 2026-12-16 giữ GL9(b). Ba tên gần giống bước đệm thuộc
+    // tiền tố dành riêng, nhưng không được nhận nhầm là hàm hỗ trợ.
     for sym in ["f", "gt.tramp.x", "gt.tramp.", "gt.trampoline"] {
         let ctx = Context::create();
         let mut names = std::collections::BTreeMap::new();
@@ -174,10 +175,16 @@ fn an_instance_symbol_named_like_a_support_function_is_refused_in_guard_mode() {
                 names,
             }),
         };
-        assert!(
-            gt_glirllvm::lower(&ctx, &tm, &m, &opts).is_ok(),
-            "symbol `{sym}` không được bị từ chối"
-        );
+        let result = gt_glirllvm::lower(&ctx, &tm, &m, &opts).map(|_| ());
+        if sym == "f" {
+            result.unwrap();
+        } else {
+            let err = result.unwrap_err();
+            assert!(
+                err.starts_with("GL9") && !err.contains("hàm hỗ trợ"),
+                "{sym}: {err}"
+            );
+        }
     }
 }
 
@@ -458,4 +465,76 @@ fn the_abort_cover_stays_fail_closed_on_constant_chains_it_does_not_fold_v4_36()
     let ctx = Context::create();
     let lm = gt_glirllvm::lower(&ctx, &tm, &g, &gt_glirllvm::Opts::default()).expect("hạ");
     assert!(gt_glirllvm::check_abort_cover(&g, &lm, &|g| g.to_string(), false).is_empty());
+}
+
+#[test]
+fn gl9_reserved_symbols() {
+    let tm = gt_glirllvm::target_machine().unwrap();
+    let mut accepted = Vec::new();
+    for (sym, data) in [
+        ("glir.g.s0", "global @s0 = 61\n"),
+        (
+            "glir.s.x",
+            "static @x = i32 init @init\nfn @init() -> i32 {\nentry:\n  ret i32 i32 1\n}\n",
+        ),
+        ("gt.attestation", ""),
+        ("gt.foo", ""),
+        ("glir.g.outside", "global @outside = 2f6574632f78\n"),
+        ("glir.free", ""),
+    ] {
+        let m = gt_glir::parse(&format!(
+            "glir 1\n{data}fn @{sym}() -> void {{\nentry:\n  ret void\n}}\n"
+        ))
+        .unwrap();
+        let mut opts = gt_glirllvm::Opts::default();
+        if sym == "gt.attestation" {
+            opts.guard = Some(gt_glirllvm::GuardMeta {
+                attestation: "a".into(),
+                names: [(sym.into(), (sym.into(), "f".into()))].into(),
+            });
+        }
+        let ctx = Context::create();
+        match gt_glirllvm::lower(&ctx, &tm, &m, &opts) {
+            Ok(_) => accepted.push(sym),
+            Err(e) => assert!(e.starts_with("GL9"), "{sym}: {e}"),
+        }
+    }
+    assert!(accepted.is_empty(), "lọt {accepted:?}");
+}
+
+#[test]
+fn gl9_trampoline_and_separate_namespaces() {
+    let m = gt_glir::parse("glir 1\nglobal @x = 61\nfn @x() -> void {\nentry:\n  ret void\n}\nfn @gt.tramp.0(%b: ptr) -> void {\nentry:\n  ret void\n}\n").unwrap();
+    let ctx = Context::create();
+    let tm = gt_glirllvm::target_machine().unwrap();
+    let lm = gt_glirllvm::lower(&ctx, &tm, &m, &Default::default()).unwrap();
+    assert!(lm.get_function("x").is_some());
+    assert!(lm.get_global("glir.g.x").is_some());
+    assert!(lm.get_function("gt.tramp.0").is_some());
+}
+
+#[test]
+fn gl9_guard_rejects_duplicate_and_truncated_symbols() {
+    let m = gt_glir::parse(
+        "glir 1\nfn @f() -> void {\nentry:\n  ret void\n}\nfn @g() -> void {\nentry:\n  ret void\n}\n",
+    )
+    .unwrap();
+    let tm = gt_glirllvm::target_machine().unwrap();
+    // Trùng phải bị chặn trước khi tạo hàm. Tên bị C cắt tại NUL chỉ lộ ở hậu điều kiện.
+    for (sym, reason) in [("x", "GL9 symbol"), ("y\0z", "GL9 LLVM đổi tên")] {
+        let ctx = Context::create();
+        let opts = gt_glirllvm::Opts {
+            entry: None,
+            guard: Some(gt_glirllvm::GuardMeta {
+                attestation: "a".into(),
+                names: [
+                    ("f".into(), ("x".into(), "f".into())),
+                    ("g".into(), (sym.into(), "g".into())),
+                ]
+                .into(),
+            }),
+        };
+        let result = gt_glirllvm::lower(&ctx, &tm, &m, &opts).map(|_| ());
+        assert!(result.unwrap_err().starts_with(reason));
+    }
 }
