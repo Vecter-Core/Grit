@@ -1163,6 +1163,8 @@ rig test --auto     sinh test từ hợp đồng ⊳ ⊲ của hàm công khai (
 rig fmt             định dạng src/ và tests/
 ```
 
+`rig add ../geom` thêm gói cục bộ và cập nhật khoá, kể cả khi tiêu đề có chú thích như `[dependencies] # deps`. Khi ghi đường dẫn phụ thuộc, `rig add` và `rig new` đổi `\` thành `/` và thoát dấu nháy kép, xuống dòng LF và tab. Các ký tự điều khiển khác (kể cả CR) gây lỗi 11 trước khi ghi.
+
 Rig từ chối build khi `rig.lock` lệch nội dung (mã thoát 10); thông báo nhắc bạn chạy `rig lock`. Đó là chủ ý, không phải lỗi. Tệp `target/<tên>.exe` có đuôi `.exe` cả trên Linux. Phụ thuộc `std` trong `rig.toml` là đường dẫn tới thư mục `lib/std` trên máy bạn:
 
 ```text
