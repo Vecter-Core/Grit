@@ -619,6 +619,60 @@ Lần chạy trên a366cb8 ĐỎ ở test:gt-glirllvm (16 test; G12 từ chối 
 - Tắt sửa bằng `sed -i '/^    "crates\/gt-types\/src",/d' tools/fuzz_total.py` rồi `python3 -B -m unittest tools/test_fuzz_sources.py -v` exit 1 (2 ca con). Đã khôi phục. mut.py dành cho Rust nên làm tay theo đặc tả, 3/3 bị bắt (bỏ gt-borrowck, bỏ phụ thuộc gián tiếp lexer/parser, dùng lsp cũ), xem MUT_V4_L17D.jsonl.
 - CHỜ cổng sạch. CHƯA KIỂM phiên fuzz thật trên băm mới.
 
+### L17-E / V4-45..48 (2026-12-17, Codex)
+
+Chỉ sửa oracle đo T1 và test trong gt-glirllvm. Không đổi sản phẩm, TCB, READINESS hay ngưỡng.
+- V4-45 ĐỎ 3eea4a4a → sửa 2dc4e74b · ‘aggregate_alignment_v4_45’, ‘padding_alias_v4_45’, ‘padding_field_escape_v4_45’.
+- V4-46 ĐỎ b9176e10 → sửa 2a83627b · ‘spill_slot_v4_46’, ‘spill_type_v4_46’.
+- V4-47 ĐỎ 00cdd996 → sửa f2f40409 · ‘dead_access_v4_47’, ‘dead_gep_v4_47’, ‘dead_unproven_v4_47’.
+- V4-48 ĐỎ a07b28c8 → sửa 833c3b8e · ‘sinkgep_phi_v4_48’.
+- `bash tools/preflight.sh "$PWD"` exit 0. Linux, env.sh, hai job, một Cargo. `cargo test -p gt-glirllvm --test irnorm -- --test-threads=2` trước mỗi sửa exit 101 (2/2/2/1 test mới đỏ), sau sửa exit 0 (18/20/22/23 xanh). Tắt từng sửa bằng `git show HEAD^:crates/gt-glirllvm/tests/support/irnorm.rs` thay nội dung, test exit 101 đúng các ca trên rồi khôi phục từ HEAD. LLVM bắt lỗi kiểu V4-46 và dominance V4-48. `cargo fmt --all` và Clippy trước commit sửa exit 0.
+- `cargo test -p gt-glirllvm --test irnorm --test glir_option_repeat --test golden_glir --test obs_eq -- --test-threads=2` lần đầu exit 101 (7 glir_option_repeat thiếu libgt_rt.a). Theo E2a-resume, `cargo build --release --manifest-path runtime/gt-rt/Cargo.toml` exit 0 rồi chạy lại exit 0 (23 + 7 + 1 + 10). `cargo fmt -p gt-glirllvm -- --check` và `cargo clippy -p gt-glirllvm --all-targets -- -D warnings` exit 0 cả trước và sau test bổ sung.
+- `python tools/mut.py run --max-seconds 680 --out /tmp/e2auto.jsonl crates/gt-glirllvm/tests/support/irnorm.rs` exit 0, GRIT_MUT_LINES lấy từ git diff -U0 origin/main, GRIT_MUT_TEST là lệnh irnorm trên. 50 giết, 10 sống, 2 không biên dịch (1205, 1258 đổi && let hoặc chuỗi let thành ||). Tay trên bản sao 9 giết, 1 sống. Thêm e693a613 và fe8f2532, irnorm exit 0 (24 rồi 25). Chạy lại với `--only-survivors /tmp/e2auto.jsonl --out /tmp/e2retry.jsonl` exit 0, giết 16 gồm 6 trùng văn bản thay thế đã bị bắt. Tay chạy lại 10/10 exit 101. Sổ dc37e6ce (L17E2-*, tay-L17E2-*) theo ID duy nhất có 60 tự động + 10 tay bị giết, 0 sống, 0 tương đương, 2 không biên dịch.
+- 38a5bdd5 thêm 9 tên, lấy từ --list Linux, chờ dispatch winlist (`cargo test -p gt-glirllvm --test irnorm -- --list` exit 0).
+- corpus_exe đo sau trên cc10e39f (điều phối, VPS): T1 18340/18483, nhỏ 306/449, exit 0, T1 không giảm dưới ngưỡng 18329/295.
+- **CHƯA KIỂM** Windows, cổng clone sạch, corpus_exe_opt. Kiến trúc sư đo tiếp vì aggstore, loadsplit, spill, dead, dead_slot và sinkgep có thể áp dụng ít hơn, làm giảm T1.
+
+### L17-E / V4-50, V4-51 (2026-12-17, Codex)
+
+Chỉ oracle test. Trên nền cc10e39f, chạy `source /root/codex-tasks/env.sh`, runtime đã có. `bash tools/preflight.sh "$PWD"` exit 0. Lệnh chính `cargo test -p gt-glirllvm --test irnorm -- --test-threads=2`. Mỗi hàng ĐỎ exit 101 đúng một test, sửa exit 0, tắt sửa bằng `git show HEAD^:$s >"$s"` rồi chạy lại exit 101 cùng test, khôi phục `git show HEAD:$s >"$s"` với s=crates/gt-glirllvm/tests/support/irnorm.rs. Trước mỗi fix, `cargo fmt --all` và `cargo clippy -p gt-glirllvm --all-targets -- -D warnings` exit 0.
+
+| Phần | ĐỎ | Sửa | Xanh | Test |
+|---|---|---|---:|---|
+| insert_chains | 35fac4e6, f87dcd56 | a30147d0 | 26 | nested_indices_v4_50 |
+| zst | fbbb9a22 | 2a2a5efc | 27 | live_zst_v4_50 |
+| leaf_size | bbd765e9 | 3240c235 | 28 | leaf_overflow_v4_51 |
+| alloca_order | 9c2926ce | 50a42745 | 29 | dynamic_alloca_v4_51 |
+| ovf | b13c1068 | 02b64aba | 29 | overflow_formulas_match_intrinsics_exhaustively_i8 (mở rộng) |
+
+Lượt đầu sau sửa insert_chains exit 101 do ca dương mới đưa IR thô vào full. Trả mã cũ, sửa test đi qua bậc 0 rồi đo ĐỎ lại. Khi soạn dynamic_alloca, hai lần biên dịch exit 101 E0716 trước khi sửa lifetime trong test và đo ĐỎ trên mã cũ. Rà layout và access_in_alloca (gồm slot_offset) đã có checked_mul/checked_add từ E2a. Chỉ nhân và cộng trong leaf_size còn thiếu. sadd/ssub không nới toán hạng.
+
+**V4-50 gep0 SAI, giữ nguyên theo (a).** `find / -name 'LangRef*' 2>/dev/null` exit 1, không có kết quả, /usr/share/doc/llvm-20 không có LangRef. [LangRef LLVM 20.1.0, getelementptr](https://releases.llvm.org/20.1.0/docs/LangRef.html#getelementptr-instruction) ghi “`getelementptr` with all-zero indices is always considered to be `inbounds`, even if the base pointer does not point to an allocated object.” Hai chỉ số 0 không thêm poison và giữ nguyên địa chỉ, kể cả với đối số bất kỳ. Không suy rộng sang chỉ số khác 0 có tổng độ dời 0. Đo exit 0 bằng
+
+```sh
+opt-20 -passes=instsimplify -S <<'IR'
+define ptr @f(ptr %p) {
+ %g = getelementptr inbounds { i32 }, ptr %p, i32 0, i32 0
+ ret ptr %g
+}
+IR
+```
+
+```llvm
+; ModuleID = '<stdin>'
+source_filename = "<stdin>"
+
+define ptr @f(ptr %p) {
+  ret ptr %p
+}
+```
+
+- `cargo test -p gt-glirllvm --test irnorm --test glir_option_repeat --test golden_glir --test obs_eq -- --test-threads=2` exit 0 (29 + 7 + 1 + 10). `cargo fmt -p gt-glirllvm -- --check` và clippy như trên exit 0.
+- L17-E2b, đột biến. Lệnh đầu trỏ --out vào thư mục, exit 1 trước khi chạy. Đổi sang tệp ngoài kho, `python tools/mut.py run --max-seconds 680 --out /tmp/e2bauto.jsonl/run.jsonl "$s"` exit 0. GRIT_MUT_LINES từ git diff -U0 cc10e39f, GRIT_MUT_TEST là lệnh chính, GRIT_MUT_TIMEOUT=20, một worker. 15 giết, 7 sống. Thêm c46fe5a7, chạy --only-survivors exit 0 (7 giết, 1 sống kể cả chạy trùng). Thêm 406268d8, chạy --only-survivors exit 0 (4 giết, gồm 3 trùng). Cả hai lần bổ sung irnorm 31/31 exit 0. Tay trên bản sao bỏ từng kiểm tra, 8 lần exit 101 đúng test. Sổ d8259de7 theo ID duy nhất L17E2b-* và tay-L17E2b-* có 22 tự động, 8 tay, giết 30, sống 0, tương đương 0.
+- `cargo test -p gt-glirllvm --test irnorm -- --list` exit 0, e11a1c96 lấy từ --list Linux, chờ dispatch winlist. fmt check và clippy cuối exit 0.
+- corpus_exe đo sau trên 7ca718be (điều phối, VPS): T1 18340/18483 (bằng E2a), nhỏ 306/449, exit 0 trong 1325 s; backend 16/16, glir_apps 1/1.
+- CHƯA KIỂM corpus_exe_opt, Windows và cổng clone sạch. insert_chains, zst, aggstore khi tràn và alloca_order có thể bắn ít hơn, T1 có thể giảm. Không đổi ngưỡng, TCB hay READINESS.
+
 ## L17-E / V4-17, V4-18, V4-20 (2026-12-17, Codex)
 
 - FB-V4-17 `4733888b` → `c066cf82` kiểm đúng cấp thư mục tests. FB-V4-18 `4dd6b18d` → `d58803b6` đếm token và kiểm mọi gốc. FB-V4-20 `503418fd` → `04cb724c` thống nhất phán quyết TSan. Test V4-20 ban đầu đỏ khi chưa có thư viện hàm chung.

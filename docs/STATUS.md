@@ -6,6 +6,10 @@
 
 **L17-E / V4-34 (2026-12-16)** — Đã sửa băm check/lsp (`87edee6`), CHỜ cổng sạch. Giờ trên băm mới CHƯA KIỂM.
 
+**2026-12-17 · L17-E2b** V4-50, V4-51 đã sửa trong oracle irnorm. Phần gep0 SAI. corpus_exe đo trên 7ca718be: T1 18340/18483, nhỏ 306/449 (ngưỡng 18329/295), xanh. CHỜ cổng sạch, corpus_exe_opt và winlist Windows. Xem HISTORY.
+
+**2026-12-17 · L17-E2a** V4-45..48 đã sửa trong oracle irnorm. corpus_exe đo trên cc10e39f: T1 18340/18483, nhỏ 306/449, xanh. CHỜ cổng sạch, corpus_exe_opt và winlist Windows. Xem HISTORY.
+
 **L17-E3 (2026-12-17, Codex, cục bộ)** — V4-17/18/20 đã sửa. Bộ Python đạt (149 test, bỏ qua 8), 6/6 đột biến tay bị bắt. TSan thật, cổng sạch và CI CHƯA KIỂM. Xem HISTORY mục L17-E.
 
 > Lập 2026-11-21 (GÓI 12) bằng cách GỘP và nén: `HANDOFF`, `PROJECT_STATUS`, `READINESS`, `PENDING_GIANG`, `SEED_FINISH_LINE`, `KNOWN_LIMITATIONS_DIGEST`. Cập nhật tại commit 44b7fd3.
