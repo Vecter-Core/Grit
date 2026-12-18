@@ -601,6 +601,24 @@ Lần chạy trên a366cb8 ĐỎ ở test:gt-glirllvm (16 test; G12 từ chối 
 - `tools/mut.py` 2 worker, Cargo tuần tự, lib.rs:298–300,326, chỉ backend. Giết 10/10 tự động và 2/3 tay. Bỏ get_global tương đương có điều kiện vì chỉ glir.g.* và glir.s.* đã có, gt.attestation tạo sau. Tự động 10/13. Xem MUT_V4_L17D.jsonl. CHỜ cổng clone sạch, duyệt GL9 và kiểm Windows.
 - Bước 6b–7 trên `fa5e369`: `cargo test -p gt-glirllvm --test backend -- --list` exit 0, đủ 16/16 tên trong `platform_tests_windows.list` (thêm 3). `cargo fmt --all -- --check` và `cargo clippy -p gt-glirllvm --all-targets -- -D warnings` cùng exit 0.
 
+### L17-E / V4-27 (2026-12-16, Codex)
+- D0 `b5707a8` — phòng thủ trên Linux (8 bit mã thoát hoặc None khi có tín hiệu), tới được trên Windows. `runtime/gt-rt/src/lib.rs:60–63` kẹp 255 trên mọi nền. Giữ `min(255)` ở `runner.rs:111` và `gt-glirllvm/tests/support/mod.rs:270` vì đây là mô phỏng mã chương trình.
+- FB-V4-27, ĐỎ `7f878c2` → sửa `992d7e5`. `cargo test -p gt-driver --lib -- --test-threads=2 exit_status_boundaries` exit 101 trước sửa và khi tắt bằng `git show 7f878c2:crates/gt-driver/src/verdict.rs > crates/gt-driver/src/verdict.rs` (256 thành ProgramExit(255)). Đã phục hồi bản sửa.
+- Linux `df48628`, hai luồng test, exit 0 từng bộ. `cargo test -p gt-driver --lib` 6 đạt, `cargo test -p rig` 65 đạt (3 đo hiệu năng bỏ qua sẵn), `cargo test -p gt-driver --test <bộ>` cli 12, core_exit 4, gate 15.
+- Sổ `MUT_V4_L17D.jsonl` tại `f91267a`. `tools/mut.py` dòng 106–126, hai worker dùng flock, 2 tự động (giết ≥255, sống ≤0 tương đương vì Some(0) đã trả Normal). Hai ca tay >256 và ProgramExit(255) đều bị bắt, exit 101 mỗi ca.
+- `163c2a5` thêm tên test dùng chung vào danh sách Windows. `python3 tools/platform_tests.py` và `python3 -m unittest tools/test_platform_tests.py` exit 0 (2 unittest, có ResourceWarning). CHƯA KIỂM trên Windows. CHỜ cổng sạch.
+
+### L17-E / V4-26 (2026-12-16, Codex)
+- FB-V4-26. D0 tại `/root/codex-tasks/v426-repro`, `target/debug/rig check` exit 0 ghi phụ thuộc ma c → exit 11 sau sửa. Test ĐỎ `8e72f24`, sửa `6b8c67e`. Đảo khai báo a/b không đổi thứ tự BTreeMap nên dùng b/z để đi qua cạnh sai trước.
+- `cargo test -p rig --test rig -- --test-threads=2` trước sửa exit 101 (19 đạt, 1 đỏ). Sau sửa `cargo test -p rig -- --test-threads=2` exit 0 (68 đạt, 3 ignore có sẵn). Trên project.rs ở commit sửa, lần lượt dùng `sed '250d'` (tắt kiểm cache) và `sed '230s/!=/==/'` trên bản gốc rồi chạy lại bộ `--test rig`, cả hai exit 101. Đã khôi phục mã.
+- `tools/mut.py run --workers 2 --max-seconds 840 --resume` dòng 222–237 và 249–252, flock tuần tự Cargo, exit 0. Sổ `MUT_V4_L17E.jsonl` ghi 4 tự động và 2 tay đều bị giết (5 biến thể khác nhau). `cargo test -p rig -- --list` exit 0, đủ 71 tên trong danh sách Windows sau khi thêm 3. Windows thật và cổng sạch CHƯA KIỂM.
+
+### L17-E / V4-34 (2026-12-16, Codex)
+- FB-V4-34, test `cdbfa82` rồi sửa `87edee6`. Trước đây check chỉ băm gt-driver, lsp thêm gt-resolve, gt-types và lsp_frame.rs. Nay mỗi target băm 21 crate và tệp target riêng. Check a5040051203e → bc858467e36b, lsp e7580647adfe → e1b7d30cd4de. Giờ cũ không tính trên băm mới. Ngoài #2, lex 69883f4b8853 và parse 4e3add5928d9 giữ nguyên.
+- Python 3.12.3. `python3 -m unittest tools/test_fuzz_sources.py -v` trước sửa exit 1 (6 ca con). `python3 -m unittest tools/test_fuzz_ingest.py tools/test_fuzz_loop.py tools/test_fuzz_sources.py -v` 14/14, `python3 tools/fuzz_total.py`, `bash -n tools/fuzz_session.sh` đều exit 0.
+- Tắt sửa bằng `sed -i '/^    "crates\/gt-types\/src",/d' tools/fuzz_total.py` rồi `python3 -B -m unittest tools/test_fuzz_sources.py -v` exit 1 (2 ca con). Đã khôi phục. mut.py dành cho Rust nên làm tay theo đặc tả, 3/3 bị bắt (bỏ gt-borrowck, bỏ phụ thuộc gián tiếp lexer/parser, dùng lsp cũ), xem MUT_V4_L17D.jsonl.
+- CHỜ cổng sạch. CHƯA KIỂM phiên fuzz thật trên băm mới.
+
 ### L17-E / V4-45..48 (2026-12-17, Codex)
 
 Chỉ sửa oracle đo T1 và test trong gt-glirllvm. Không đổi sản phẩm, TCB, READINESS hay ngưỡng.
@@ -612,7 +630,8 @@ Chỉ sửa oracle đo T1 và test trong gt-glirllvm. Không đổi sản phẩm
 - `cargo test -p gt-glirllvm --test irnorm --test glir_option_repeat --test golden_glir --test obs_eq -- --test-threads=2` lần đầu exit 101 (7 glir_option_repeat thiếu libgt_rt.a). Theo E2a-resume, `cargo build --release --manifest-path runtime/gt-rt/Cargo.toml` exit 0 rồi chạy lại exit 0 (23 + 7 + 1 + 10). `cargo fmt -p gt-glirllvm -- --check` và `cargo clippy -p gt-glirllvm --all-targets -- -D warnings` exit 0 cả trước và sau test bổ sung.
 - `python tools/mut.py run --max-seconds 680 --out /tmp/e2auto.jsonl crates/gt-glirllvm/tests/support/irnorm.rs` exit 0, GRIT_MUT_LINES lấy từ git diff -U0 origin/main, GRIT_MUT_TEST là lệnh irnorm trên. 50 giết, 10 sống, 2 không biên dịch (1205, 1258 đổi && let hoặc chuỗi let thành ||). Tay trên bản sao 9 giết, 1 sống. Thêm e693a613 và fe8f2532, irnorm exit 0 (24 rồi 25). Chạy lại với `--only-survivors /tmp/e2auto.jsonl --out /tmp/e2retry.jsonl` exit 0, giết 16 gồm 6 trùng văn bản thay thế đã bị bắt. Tay chạy lại 10/10 exit 101. Sổ dc37e6ce (L17E2-*, tay-L17E2-*) theo ID duy nhất có 60 tự động + 10 tay bị giết, 0 sống, 0 tương đương, 2 không biên dịch.
 - 38a5bdd5 thêm 9 tên, lấy từ --list Linux, chờ dispatch winlist (`cargo test -p gt-glirllvm --test irnorm -- --list` exit 0).
-- **CHƯA KIỂM** Windows, cổng clone sạch, corpus_exe, corpus_exe_opt và T1. Kiến trúc sư đo tiếp vì aggstore, loadsplit, spill, dead, dead_slot và sinkgep có thể áp dụng ít hơn, làm giảm T1.
+- corpus_exe đo sau trên cc10e39f (điều phối, VPS): T1 18340/18483, nhỏ 306/449, exit 0, T1 không giảm dưới ngưỡng 18329/295.
+- **CHƯA KIỂM** Windows, cổng clone sạch, corpus_exe_opt. Kiến trúc sư đo tiếp vì aggstore, loadsplit, spill, dead, dead_slot và sinkgep có thể áp dụng ít hơn, làm giảm T1.
 
 ### L17-E / V4-50, V4-51 (2026-12-17, Codex)
 
@@ -651,4 +670,5 @@ define ptr @f(ptr %p) {
 - `cargo test -p gt-glirllvm --test irnorm --test glir_option_repeat --test golden_glir --test obs_eq -- --test-threads=2` exit 0 (29 + 7 + 1 + 10). `cargo fmt -p gt-glirllvm -- --check` và clippy như trên exit 0.
 - L17-E2b, đột biến. Lệnh đầu trỏ --out vào thư mục, exit 1 trước khi chạy. Đổi sang tệp ngoài kho, `python tools/mut.py run --max-seconds 680 --out /tmp/e2bauto.jsonl/run.jsonl "$s"` exit 0. GRIT_MUT_LINES từ git diff -U0 cc10e39f, GRIT_MUT_TEST là lệnh chính, GRIT_MUT_TIMEOUT=20, một worker. 15 giết, 7 sống. Thêm c46fe5a7, chạy --only-survivors exit 0 (7 giết, 1 sống kể cả chạy trùng). Thêm 406268d8, chạy --only-survivors exit 0 (4 giết, gồm 3 trùng). Cả hai lần bổ sung irnorm 31/31 exit 0. Tay trên bản sao bỏ từng kiểm tra, 8 lần exit 101 đúng test. Sổ d8259de7 theo ID duy nhất L17E2b-* và tay-L17E2b-* có 22 tự động, 8 tay, giết 30, sống 0, tương đương 0.
 - `cargo test -p gt-glirllvm --test irnorm -- --list` exit 0, e11a1c96 lấy từ --list Linux, chờ dispatch winlist. fmt check và clippy cuối exit 0.
-- CHƯA KIỂM corpus_exe, corpus_exe_opt, T1, Windows và cổng clone sạch. insert_chains, zst, aggstore khi tràn và alloca_order có thể bắn ít hơn, T1 có thể giảm. Không đổi ngưỡng, TCB hay READINESS.
+- corpus_exe đo sau trên 7ca718be (điều phối, VPS): T1 18340/18483 (bằng E2a), nhỏ 306/449, exit 0 trong 1325 s; backend 16/16, glir_apps 1/1.
+- CHƯA KIỂM corpus_exe_opt, Windows và cổng clone sạch. insert_chains, zst, aggstore khi tràn và alloca_order có thể bắn ít hơn, T1 có thể giảm. Không đổi ngưỡng, TCB hay READINESS.

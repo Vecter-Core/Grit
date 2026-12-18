@@ -38,7 +38,8 @@ runs=$(grep -o 'number_of_executed_units: [0-9]*' "$SLOG" 2>/dev/null | tail -1 
 runs="${runs:-0}"
 status=ok; [ "$code" -ne 0 ] && status=fail
 # băm NGUỒN của chính crate (và phụ thuộc) để tích luỹ chỉ tính trên mã hiện tại (P3.a)
-case "$T" in lex) SRCDIRS="crates/gt-lexer/src crates/gt-lexer/fuzz/fuzz_targets";; lsp) SRCDIRS="crates/gt-driver/src crates/gt-driver/fuzz/fuzz_targets/lsp_frame.rs crates/gt-resolve/src crates/gt-types/src";; parse) SRCDIRS="crates/gt-parser/src crates/gt-parser/fuzz/fuzz_targets crates/gt-lexer/src crates/gt-ast/src crates/gt-span/src crates/gt-diag/src";; *) SRCDIRS="crates/gt-driver/src";; esac
+SRCDIRS=$(python3 "$ROOT/tools/fuzz_total.py" --src-dirs "$T") || exit 1
+[ -n "$SRCDIRS" ] || exit 1
 SRCH="$(cd "$ROOT" && git ls-files -s $SRCDIRS | sha1sum | cut -c1-12)"
 echo "{\"ts\":\"$(ts)\",\"target\":\"$T\",\"status\":\"$status\",\"seconds\":$SEC,\"runs\":$runs,\"exit\":$code,\"src\":\"$SRCH\"}" >> "$LOG"
 # lưới tệp-đã-theo-dõi: phiên fuzz không được đổi gì ngoài FUZZ_LOG (ghi nối có chủ ý)

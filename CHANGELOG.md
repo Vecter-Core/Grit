@@ -3,9 +3,12 @@
 Định dạng: mới nhất ở trên. Số phiên bản ở `gritc --version` / `Cargo.toml` (gt-driver, rig). Nền đã kiểm: Linux x86_64 (dòng Seed) và Windows x86_64 (cổng 2026-11-18, xem `docs/HISTORY.md`).
 
 ## Chưa phát hành — L17 (Gemini V4, nhánh `claude/cool-cray-hqha6n`)
+- **V4-27** — `gritc run` và `rig run` báo lỗi nội bộ (exit 2) khi hệ điều hành trả trạng thái lớn hơn 255, tránh che dấu sự cố trên Windows.
+
 - **Sửa oracle L17-E2b (V4-50, V4-51)**. irnorm giữ đường dẫn lồng và định nghĩa ZST còn dùng, kiểm tràn cỡ lá, giữ vị trí alloca động và mở rộng đúng dấu hằng nhân.
 - **Sửa oracle L17-E2a (V4-45..48)**. irnorm giữ điều kiện căn lề, kiểm bí danh đệm và kiểu ô tạm, chỉ xoá truy cập chết đã chứng minh an toàn và giữ phi đầu khối khi dời GEP.
 - **Sửa (oracle/công cụ/builder, L17-E; không đổi hành vi sản phẩm hợp lệ):** V4-29 (`gt-glir` interp: root không tuyệt đối ⇒ Unmodeled thay vì panic), V4-49 (irnorm: switch/constbr giữ CFG/phi hợp lệ), V4-16 (`gt-glirgen`: static nhắc-rồi-vứt vẫn khởi tạo; static của hàm không tới được từ `main` bị loại — khớp exe trực tiếp), V4-23 (`gt-mir`: vòng ngoài của `a..=b` còn trong `Body.loops`); V4-36 khoá bằng test (không đổi mã); V4-38e ghi giới hạn. Xem FB-V4-29/49/16/23.
+- **Sửa (L17-E, V4-26)** — `rig` từ chối tên phụ thuộc khác tên trong manifest kể cả khi đã nạp gói qua đường khác.
 - **Sửa (TCB phòng thủ, V4-14; không đổi hành vi hợp lệ của sản phẩm):** IR Guard (`gt-guard`) thêm G15: thuộc tính ĐIỂM GỌI chỉ được `noreturn` ở `gritrt_abort`/`gritrt_exit` (khai báo cũng `noreturn`) và `align` {1,2,4,8,16} ở con trỏ `llvm.memcpy/memmove`; mọi thuộc tính khác ⇒ E1101 "G15"; sau tối ưu chỉ cấm chuỗi FP không an toàn. Đo 534 lượt dựng thật: 0 vi phạm. Chờ Giang duyệt.
 - **Sửa (back-end, G12(b)):** `gritc build` từ chối (không object) đích không little-endian hoặc `i64`/`f64` lệch kích thước/căn lề trước khi dùng đường hằng ảnh bit `■ [f64; N]` (hôm nay không đích nào kích hoạt).
 - **Sửa (CI/công cụ):** `deny` (serde 1.0.230 thay bản yanked), `linux-nollvm` (test cần LLVM mang `cfg(feature = "llvm")`), `windows-core` (clippy chỉ-Windows), `linux-gate` (danh sách test Windows thật + `docs/platform_tests_unix_only.list`; so danh sách chạy TRƯỚC cổng); `tools/gate.sh` in toàn bộ đầu ra clippy.

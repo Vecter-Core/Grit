@@ -859,6 +859,17 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 - **ĐỎ** khi chạy lại `2143247` (14 xanh, 1 đỏ), `gl9_reserved_symbols` lọt cả sáu ca (exit 101). **Sửa** `9bbe6e6` chặn symbol trùng và tiền tố dành riêng, kiểm tên sau Guard. `a760ae1` cập nhật đối chứng theo quyết định kiến trúc sư.
 - **Oracle.** Đối chứng dương `gl9_trampoline_and_separate_namespaces` xanh cả trước sửa, kiểm tên đầu ra thật. `gl9_guard_rejects_duplicate_and_truncated_symbols` đưa tên trùng và tên chứa NUL qua bảng Guard. Bỏ riêng hậu điều kiện hoặc kiểm trùng hàm trên `ef97557` ⇒ exit 101 mỗi lần. Xem HISTORY L17-D4 và MUT_V4_L17D.jsonl.
 
+## FB-V4-27 — ĐÃ SỬA (che dấu sập, Gemini V4, kiểm Opus §17, CHƯA KIỂM trên Windows)
+- Sau FB-V3-38, trạng thái dương > 255 như `0x40000015` vẫn bị kẹp thành `ProgramExit(255)`. `gritrt_exit` giới hạn mã ở 255 trên mọi nền. Từ `992d7e5`, `run_end_from_exit` báo `Internal` (exit 2) kèm mã hex cho cả miền này trong `gritc run` và `rig run`.
+- Test `native::transient_tests::exit_status_boundaries` truyền trực tiếp trạng thái vào hàm trên Linux. Trước sửa và khi tắt sửa, 256 cho `ProgramExit(255)` (test exit 101).
+
+## FB-V4-26 — ĐÃ SỬA (rig, Gemini V4, Opus §17, TỰ TÁI HIỆN)
+- Gốc khai a và b, b khai c trỏ tới ../a. DFS theo tên (BTreeMap) đã nạp a nên Loader trả chỉ số cũ trước khi kiểm tên. `rig check` thoát 0, ghi `deps = ["c"]` cho b vì lock lấy tên khai. Đồ thị chỉ có app, a, b. Kiểm tên mô-đun vẫn dựa vào tên thật a, không tạo bí danh c.
+- `6b8c67e` kiểm từng cạnh bằng cùng hàm khi đọc manifest và khi dùng cache, sai tên thoát 11. **Test** trong `crates/rig/tests/rig.rs` gồm `cached_dependency_rejects_wrong_name`, `first_dependency_visit_rejects_wrong_name` và `diamond_loads_shared_package_once`.
+
+## FB-V4-34 — ĐÃ SỬA (Gemini V4, L17-E, công cụ fuzz)
+Đổi nguồn checker có thể giữ nguyên băm check/lsp nên giờ cũ vẫn tính cho mã mới. Test ĐỎ `cdbfa82` đọc Cargo.toml đệ quy. Bản sửa `87edee6` dùng chung danh sách cho phiên và báo cáo. Bỏ gt-types làm cả hai ca đỏ lại (exit 1). Xem HISTORY mục V4-34.
+
 ## FB-V4-45 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-45, Opus §17.3, L17-E2a)
 - **Lỗi đã đo** ở `crates/gt-glirllvm/tests/support/irnorm.rs`. Tách load/store làm mất align gốc và bỏ qua bí danh quan sát đệm. Chỉ ảnh hưởng công cụ đo T1.
 - **Sửa** trong `2dc4e74b`. Chỉ tách khi align bằng ABI và có lá đạt căn lề đó. GEP phải chọn trường hằng đúng kiểu và chỉ dùng làm địa chỉ load/store đúng kiểu trường.
