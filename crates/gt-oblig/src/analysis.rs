@@ -354,6 +354,40 @@ pub fn join_iv_on() -> bool {
     JOIN_IV.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// R9 §7: thu gọn biểu thức tuyến tính quá cỡ thành `c ± v₁ ± …` thay vì bỏ định nghĩa (tắt mặc định).
+static LIN_COMPACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bật/tắt R9 §7 (chỉ cho thử nghiệm).
+pub fn set_lin_compact(on: bool) {
+    LIN_COMPACT.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[must_use]
+pub fn lin_compact_on() -> bool {
+    LIN_COMPACT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// R9 §7: một số hạng sắp quá cỡ (`> MAX_DEF_NODES / 2` nút) mà tuyến tính (`env::lin`: hệ số ±1, ≤ 4 biến, hằng `I256`
+/// cộng có kiểm tràn) được dựng lại thành `c ± v₁ ± …`. Bằng nhau trên ℤ nên mọi định nghĩa/flag dựng từ nó giữ nguyên nghĩa;
+/// không tuyến tính hay cờ tắt ⇒ trả lại nguyên vẹn (rồi bị bỏ như trước nếu quá cỡ).
+fn compact_term(t: Term) -> Term {
+    if !lin_compact_on() || term_nodes(&t) <= MAX_DEF_NODES / 2 {
+        return t;
+    }
+    let Some(l) = crate::env::lin(&t) else {
+        return t;
+    };
+    let mut out = Term::Int(l.c);
+    for (s, v) in l.vars {
+        out = if s > 0 {
+            Term::add(out, Term::Var(v))
+        } else {
+            Term::sub(out, Term::Var(v))
+        };
+    }
+    out
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum VecOp {
     New,
@@ -1678,8 +1712,8 @@ impl<'a> Ctx<'a> {
 
     fn arith_term(op: BinOp, a: Term, b: Term) -> Option<Term> {
         match op {
-            BinOp::Add | BinOp::AddWrap | BinOp::AddSat => Some(Term::add(a, b)),
-            BinOp::Sub | BinOp::SubWrap | BinOp::SubSat => Some(Term::sub(a, b)),
+            BinOp::Add | BinOp::AddWrap | BinOp::AddSat => Some(compact_term(Term::add(a, b))),
+            BinOp::Sub | BinOp::SubWrap | BinOp::SubSat => Some(compact_term(Term::sub(a, b))),
             BinOp::Mul | BinOp::MulWrap | BinOp::MulSat => Some(Term::mul(a, b)),
             _ => None,
         }

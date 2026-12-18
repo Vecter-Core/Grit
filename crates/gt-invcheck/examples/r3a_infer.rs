@@ -756,6 +756,7 @@ fn main() {
     gt_oblig::analysis::set_goal_fold(args.iter().any(|a| a == "--fold"));
     gt_oblig::analysis::set_vec_len(args.iter().any(|a| a == "--vec"));
     gt_oblig::analysis::set_join_iv(args.iter().any(|a| a == "--joiniv"));
+    gt_oblig::analysis::set_lin_compact(args.iter().any(|a| a == "--lincomp"));
     let params = args.iter().any(|a| a == "--params");
     // --chain=N: R3-b, lan tiền điều kiện ngược lên chuỗi gọi tới N tầng khi bên gọi chưa chứng minh được
     let chain_depth: usize = args

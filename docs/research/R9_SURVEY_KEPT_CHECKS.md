@@ -244,8 +244,9 @@ Mọi check mới bị M7 xoá đã được đọc tay và đều đúng:
 Bản đầu ghi invcheck xác nhận ít hơn 4 ở examples và chậm (6,6 s → 263 s); nguyên nhân và cách sửa ở
 §10c. Sau §10c invcheck xác nhận đủ mọi check M7 xoá ở cả hai cấu hình.
 
-Mất chính xác đã biết: với `--joiniv`, `wordfreq::run bb21` (một phép chỉ số mà cấu hình tắt xoá được)
-bị giữ lại. Không ảnh hưởng đúng đắn; chưa tìm nguyên nhân (nghi do widen phía `old` đã siết).
+Bản đầu ghi một mất chính xác với `--joiniv` (`wordfreq::run bb21`). Ở 4fe17ea không tái hiện: so danh
+sách check còn giữ (`invbench --kept`) có và không có `--joiniv` trên examples (cả `--pkg` lẫn từng tệp),
+apps, tests/golden, tests/pass và `/root/r3b/wf`: không check nào chỉ bị giữ khi bật cờ.
 
 Kiểm: `crates/gt-driver/tests/r9_vec_len.rs` (lockstep: tắt cờ 1 E0902, bật 0; đẩy x hai lần, chỉ x, và
 `grow(&!x)` vẫn 1 E0902). Oracle `gt-oblig` xanh với sáu cờ `GT_DEREF_WRITE_LEN GT_SUM_REL GT_FACT_SUBST
@@ -274,4 +275,38 @@ GT_GOAL_FOLD GT_VEC_LEN GT_JOIN_IV` = 1. §6b đụng join/widen/leq của mọi
 - Số liệu: tests/pass `--vec --joiniv` xác nhận 356 → 362 (đủ 6 check `--vec`); tắt cờ không đổi
   (examples 355, 252, 252, 4; tests/pass 1081, 362, 356, 104). Oracle `gt-invcheck` với sáu cờ: 2/2 ok
   (`m7_candidates`, `poisoned_candidates`, ~120 s). Oracle `gt-oblig` sáu cờ: 2/2 ok.
-- Còn mở: `wordfreq::run bb21` (mất chính xác với `--joiniv`, ví dụ thu nhỏ chưa tái hiện được).
+- Mất chính xác `wordfreq::run bb21` ghi ở §10 không tái hiện ở 4fe17ea (xem trên); đóng mục này.
+
+## §11. R9 §7: thu gọn số hạng tuyến tính quá cỡ thay vì bỏ định nghĩa (ĐÃ KIỂM, 2026-12-18, cờ tắt)
+
+Khảo sát check còn giữ ở tests/pass khi bật cả sáu cờ: 206 check chỉ phụ thuộc biến cục bộ (c0), trong đó
+147 nằm trong đúng một tệp, `V3_long_add_chain_250.gt` (`x ≔ 1u32 + 1u32 + …`, 250 hạng). Nguyên nhân: bản
+sửa V3 bỏ mọi định nghĩa có hơn `MAX_DEF_NODES` = 32 nút (với `Chk`, kết quả hơn 16 nút) để tránh bộ nhớ
+O(n³). Biến tạm của `CheckedBinaryOp` là bộ đôi, không nằm trong `env`, nên bỏ định nghĩa là mất hẳn giá trị:
+từ phép cộng thứ ~9 trở đi mọi check tràn bị giữ, dù toàn là hằng.
+
+- **Sửa** (cờ `set_lin_compact`, `--lincomp`, `GT_LIN_COMPACT=1`): trong `arith_term`, kết quả cộng/trừ
+  sắp quá cỡ (`> MAX_DEF_NODES / 2`) được đưa qua `env::lin` (hệ số ±1, tối đa 4 biến, hằng `I256` cộng có
+  kiểm tràn) và dựng lại thành `c ± v₁ ± …`. Hai số hạng bằng nhau trên ℤ nên định nghĩa và cờ tràn dựng từ
+  nó giữ nguyên nghĩa; không tuyến tính (nhân, hàm không diễn giải, hệ số khác ±1, quá 4 biến) thì giữ
+  nguyên và bị bỏ như trước. Bộ nhớ vẫn bị chặn: số hạng sau thu gọn có tối đa 9 nút.
+- Số liệu (`invbench`, cột: tổng, M7 xoá, invcheck xác nhận, invcheck thêm):
+
+| | examples+apps+golden --pkg | tests/pass |
+|---|---|---|
+| tắt | 355, 252, 252, 4 | 1081, 362, 356, 104 |
+| `--lincomp` | 355, 252, 252, 4 | 1081, 604, 451, 9 |
+| sáu cờ | 355, 259, 259, 5 | 1081, 369, 363, 103 |
+| sáu cờ + `--lincomp` | 355, 259, 259, 5 | 1081, 611, 458, 8 |
+
+  Toàn bộ phần tăng nằm trong `V3_long_add_chain_250.gt` (so danh sách `--kept` theo tệp: chỉ tệp này
+  đổi, 147 → 0 check giữ). Tệp đó: M7 xoá 249/249 thay vì 7 (95 check trước đây chỉ invcheck tìm ra).
+  invcheck vẫn chỉ xác nhận 102: từ khối thứ ~100 trở đi hệ ràng buộc vượt giới hạn hàng của kernel
+  (`gt_kernel::search::MAX_ROWS` = 400); không đổi kernel trong mục này.
+- Đánh giá thẳng: đây là sửa một hệ quả phụ của V3 trên một tệp kiểm sức chịu, không phải mẫu hay gặp
+  trong mã thật (examples không đổi). Giá trị chính: bỏ một nguồn mất chính xác âm thầm, chi phí thấp.
+- Kiểm: `crates/gt-driver/tests/r9_lin_compact.rs` (chuỗi 40 phép cộng rồi `need(x) ⊳ x == 40u32`: tắt cờ
+  còn N0901 và các N0601; bật cờ không còn; đối chứng `x == 41u32` vẫn có chẩn đoán; chuỗi nhân vẫn N0901).
+  Oracle `gt-oblig` và `gt-invcheck` với bảy cờ (sáu cờ trước + `GT_LIN_COMPACT`): đều 2/2 ok. Bật mặc định
+  cần anh Giang duyệt.
+

@@ -284,6 +284,7 @@ fn programs() -> u64 {
     gt_oblig::analysis::set_goal_fold(std::env::var("GT_GOAL_FOLD").is_ok_and(|v| v == "1"));
     gt_oblig::analysis::set_vec_len(std::env::var("GT_VEC_LEN").is_ok_and(|v| v == "1"));
     gt_oblig::analysis::set_join_iv(std::env::var("GT_JOIN_IV").is_ok_and(|v| v == "1"));
+    gt_oblig::analysis::set_lin_compact(std::env::var("GT_LIN_COMPACT").is_ok_and(|v| v == "1"));
     std::env::var("GT_OBLIG_PROGRAMS")
         .ok()
         .and_then(|v| v.parse().ok())
