@@ -75,6 +75,36 @@ pub struct Options {
     pub rank_max_noinv: bool,
     /// NGHIÊN CỨU R7 bước 4: tính `HeadResult::param_bounds` (cận theo tham số ổn định). Mặc định TẮT.
     pub rank_param: bool,
+    /// NGHIÊN CỨU R9 §6: phương thức `Vec` của prelude mà bộ kiểm mô hình hoá độ dài (giả định TIN: `new` rỗng, `push` thành công
+    /// tăng đúng 1, `reserve` giữ nguyên, `len`/`as_slice` trả đúng độ dài). Rỗng = tắt (mặc định).
+    pub vec_fns: BTreeMap<gt_ast::NodeId, VecFn>,
+}
+
+/// R9 §6: các phương thức `Vec` mà bộ kiểm hiểu. `truncate` CỐ Ý không có: `Vec` nào dùng nó thì không được theo dõi.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VecFn {
+    New,
+    Push,
+    Reserve,
+    Len,
+    Slice,
+}
+
+fn vec_fn_of(key: &str) -> Option<VecFn> {
+    if !key.starts_with("$prelude::Vec<") {
+        return None;
+    }
+    [
+        ("::new", VecFn::New),
+        ("::push", VecFn::Push),
+        ("::reserve", VecFn::Reserve),
+        ("::len", VecFn::Len),
+        ("::as_slice", VecFn::Slice),
+        ("::as_mut_slice", VecFn::Slice),
+    ]
+    .into_iter()
+    .find(|(s, _)| key.ends_with(s))
+    .map(|(_, f)| f)
 }
 
 impl Default for Options {
@@ -90,6 +120,7 @@ impl Default for Options {
             rank_max: false,
             rank_max_noinv: false,
             rank_param: false,
+            vec_fns: BTreeMap::new(),
         }
     }
 }
@@ -168,9 +199,197 @@ struct Shape {
     arr_own: Vec<Option<u64>>,
     /// local kiểu tham chiếu tới mảng `&[T; n]`
     arr_ref: Vec<Option<u64>>,
+    /// R9 §6: `Vec` cục bộ mà bộ kiểm theo dõi độ dài (`lenv`), xem `vec_shape`
+    vec_own: Vec<bool>,
+    /// R9 §6: biến tạm tham chiếu → `Vec` nó trỏ tới
+    vec_ref: BTreeMap<usize, usize>,
 }
 
-fn shape(body: &Body) -> Shape {
+/// Mọi local được nhắc trong một place (gốc và chỉ số trong phép chiếu).
+fn place_mentions(p: &Place, out: &mut BTreeSet<usize>) {
+    out.insert(p.local.index());
+    for e in &p.projection {
+        match e {
+            PlaceElem::Index(l) => {
+                out.insert(l.index());
+            }
+            PlaceElem::Subslice { from, to } => {
+                out.insert(from.index());
+                if let Some(t) = to {
+                    out.insert(t.index());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn operand_mentions(o: &Operand, out: &mut BTreeSet<usize>) {
+    if let Operand::Copy(p) | Operand::Move(p) = o {
+        place_mentions(p, out);
+    }
+}
+
+fn bare(o: &Operand) -> Option<usize> {
+    match o {
+        Operand::Copy(p) | Operand::Move(p) if p.projection.is_empty() => Some(p.local.index()),
+        _ => None,
+    }
+}
+
+/// R9 §6 (viết riêng cho bộ kiểm, KHÔNG dùng lại mã của M7): `v` được theo dõi khi (1) là đích trần của đúng một `Vec::new`, không phải
+/// tham số; (2) mọi tham chiếu tới `v` là `t ≔ &v`/`&!v` với `t` chỉ được ghi đúng lần đó; (3) mọi lần nhắc khác tới `v` hoặc `t` chỉ là
+/// `StorageLive/Dead`, `FakeRead` trần, `Drop` trần, hoặc `t` làm đối số ĐẦU của một phương thức trong `vec_fns` (khác `new`). Còn lại
+/// (gán, move, truyền cho hàm khác, `truncate`, phép chiếu…) ⇒ không theo dõi.
+fn vec_shape(
+    body: &Body,
+    fns: &BTreeMap<gt_ast::NodeId, VecFn>,
+) -> (Vec<bool>, BTreeMap<usize, usize>) {
+    let n = body.locals.len();
+    let mut own = vec![false; n];
+    let mut refs = BTreeMap::new();
+    if fns.is_empty() {
+        return (own, refs);
+    }
+    let fn_of = |c: &gt_mir::Callee| match c {
+        gt_mir::Callee::Fn { node, .. } => fns.get(node).copied(),
+        gt_mir::Callee::TraitMethod { .. } | gt_mir::Callee::Value(_) => None,
+    };
+    let mut writes = vec![0usize; n];
+    let mut news = vec![0usize; n];
+    for bb in &body.blocks {
+        for s in &bb.statements {
+            if let StatementKind::Assign(p, _) = &s.kind {
+                writes[p.local.index()] += 1;
+            }
+        }
+        if let Some(t) = &bb.terminator
+            && let TerminatorKind::Call { dest, callee, .. } = &t.kind
+        {
+            writes[dest.local.index()] += 1;
+            if dest.projection.is_empty() && fn_of(callee) == Some(VecFn::New) {
+                news[dest.local.index()] += 1;
+            }
+        }
+    }
+    for l in 0..n {
+        own[l] = news[l] == 1
+            && writes[l] == 1
+            && !matches!(body.locals[l].kind, gt_mir::LocalKind::Arg(_));
+    }
+    for bb in &body.blocks {
+        for s in &bb.statements {
+            if let StatementKind::Assign(p, Rvalue::Ref(_, _, q)) = &s.kind
+                && p.projection.is_empty()
+                && q.projection.is_empty()
+                && own[q.local.index()]
+                && writes[p.local.index()] == 1
+                && !matches!(body.locals[p.local.index()].kind, gt_mir::LocalKind::Arg(_))
+            {
+                refs.insert(p.local.index(), q.local.index());
+            }
+        }
+    }
+    // mọi lần nhắc KHÔNG thuộc mẫu cho phép; một tạm bị nhắc sai thì `Vec` của nó cũng hỏng
+    let mut wrong: BTreeSet<usize> = BTreeSet::new();
+    for bb in &body.blocks {
+        for s in &bb.statements {
+            match &s.kind {
+                StatementKind::StorageLive(_)
+                | StatementKind::StorageDead(_)
+                | StatementKind::Nop => {}
+                StatementKind::FakeRead(_, p) if p.projection.is_empty() => {}
+                StatementKind::FakeRead(_, p) | StatementKind::Wipe(p) => {
+                    place_mentions(p, &mut wrong);
+                }
+                StatementKind::Assign(p, rv) => {
+                    let pattern = p.projection.is_empty()
+                        && matches!(rv, Rvalue::Ref(_, _, q)
+                            if q.projection.is_empty()
+                                && refs.get(&p.local.index()) == Some(&q.local.index()));
+                    if !pattern {
+                        place_mentions(p, &mut wrong);
+                        match rv {
+                            Rvalue::Use(o)
+                            | Rvalue::Repeat(o, _)
+                            | Rvalue::Cast(o, _)
+                            | Rvalue::CastFits(o, _)
+                            | Rvalue::UnaryOp(_, o) => operand_mentions(o, &mut wrong),
+                            Rvalue::Ref(_, _, q) | Rvalue::Len(q) | Rvalue::Discriminant(q) => {
+                                place_mentions(q, &mut wrong);
+                            }
+                            Rvalue::BinaryOp(_, a, b) | Rvalue::CheckedBinaryOp(_, a, b) => {
+                                operand_mentions(a, &mut wrong);
+                                operand_mentions(b, &mut wrong);
+                            }
+                            Rvalue::Aggregate(_, os) => {
+                                for o in os {
+                                    operand_mentions(o, &mut wrong);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let Some(t) = &bb.terminator else { continue };
+        match &t.kind {
+            TerminatorKind::Goto(_) | TerminatorKind::Return | TerminatorKind::Unreachable => {}
+            TerminatorKind::Drop { place, .. } => {
+                if !place.projection.is_empty() {
+                    place_mentions(place, &mut wrong);
+                }
+            }
+            TerminatorKind::SwitchInt { discr, .. } => operand_mentions(discr, &mut wrong),
+            TerminatorKind::Assert { cond, kind, .. } => {
+                operand_mentions(cond, &mut wrong);
+                use gt_mir::AssertKind as K;
+                let ops: Vec<&Operand> = match kind {
+                    K::Overflow(_, a, b) => vec![a, b],
+                    K::OverflowNeg(a) | K::DivisionByZero(a) | K::RemainderByZero(a) => vec![a],
+                    K::IndexOutOfBounds { len, index } => vec![len, index],
+                    K::SliceRange { from, to, len } => vec![from, to, len],
+                    K::CastLossy { value, .. } => vec![value],
+                    K::Precondition | K::Postcondition | K::Invariant | K::Fuel => vec![],
+                };
+                for o in ops {
+                    operand_mentions(o, &mut wrong);
+                }
+            }
+            TerminatorKind::Call {
+                callee, args, dest, ..
+            } => {
+                if let gt_mir::Callee::Value(o) = callee {
+                    operand_mentions(o, &mut wrong);
+                }
+                let f = fn_of(callee);
+                if !(f == Some(VecFn::New) && dest.projection.is_empty()) {
+                    place_mentions(dest, &mut wrong);
+                }
+                for (i, a) in args.iter().enumerate() {
+                    let receiver = i == 0
+                        && f.is_some_and(|f| f != VecFn::New)
+                        && bare(a).is_some_and(|t| refs.contains_key(&t));
+                    if !receiver {
+                        operand_mentions(a, &mut wrong);
+                    }
+                }
+            }
+        }
+    }
+    for l in &wrong {
+        if let Some(v) = refs.get(l) {
+            own[*v] = false;
+        }
+        if *l < n {
+            own[*l] = false;
+        }
+    }
+    refs.retain(|_, v| own[*v]);
+    (own, refs)
+}
+
+fn shape(body: &Body, fns: &BTreeMap<gt_ast::NodeId, VecFn>) -> Shape {
     let n = body.locals.len();
     let mut borrowed = vec![false; n];
     for bb in &body.blocks {
@@ -188,7 +407,10 @@ fn shape(body: &Body) -> Shape {
         slice: vec![false; n],
         arr_own: vec![None; n],
         arr_ref: vec![None; n],
+        vec_own: Vec::new(),
+        vec_ref: BTreeMap::new(),
     };
+    (sh.vec_own, sh.vec_ref) = vec_shape(body, fns);
     for (i, d) in body.locals.iter().enumerate() {
         match &d.ty {
             GTy::Array(_, k) => sh.arr_own[i] = Some(*k),
@@ -341,7 +563,7 @@ impl Ck<'_> {
                 let v = self.fresh(ty);
                 st.ver.insert(i, v);
             }
-            if self.sh.slice[i] {
+            if self.sh.slice[i] || self.sh.vec_own[i] {
                 let v = self.fresh(usize_ty());
                 st.lenv.insert(i, v);
             }
@@ -740,13 +962,64 @@ impl Ck<'_> {
 }
 
 impl Ck<'_> {
+    /// R9 §6: hiệu ứng của phương thức `Vec` lên độ dài (gọi SAU khi đích đã bị quên). `Vec` không được theo dõi ⇒ không làm gì.
+    fn vec_call(&mut self, st: &mut St, f: VecFn, args: &[Operand], dest: &Place) {
+        let v = if f == VecFn::New {
+            dest.projection.is_empty().then(|| dest.local.index())
+        } else {
+            args.first()
+                .and_then(bare)
+                .and_then(|t| self.sh.vec_ref.get(&t).copied())
+        };
+        let Some(v) = v.filter(|v| self.sh.vec_own[*v]) else {
+            return;
+        };
+        let cur = st.lenv.get(&v).copied();
+        let d = dest.projection.is_empty().then(|| dest.local.index());
+        match f {
+            VecFn::New => {
+                let x = self.fresh(usize_ty());
+                st.lenv.insert(v, x);
+                st.cons.push(Prop::Eq(Term::Var(x), Term::int(0)));
+            }
+            VecFn::Push => {
+                // push hết bộ nhớ hay tràn độ dài thì abort ⇒ trên cạnh tiếp, độ dài mới = cũ + 1 (và vẫn trong usize)
+                let x = self.fresh(usize_ty());
+                if let Some(o) = cur {
+                    st.cons.push(Prop::Eq(
+                        Term::Var(x),
+                        Term::add(Term::Var(o), Term::int(1)),
+                    ));
+                }
+                st.lenv.insert(v, x);
+            }
+            VecFn::Reserve => {}
+            VecFn::Len => {
+                if let (Some(o), Some(d)) = (cur, d)
+                    && self.sh.int[d].is_some()
+                    && let Some(dv) = st.ver.get(&d)
+                {
+                    st.cons.push(Prop::Eq(Term::Var(*dv), Term::Var(o)));
+                }
+            }
+            VecFn::Slice => {
+                if let (Some(o), Some(d)) = (cur, d)
+                    && self.sh.slice[d]
+                    && let Some(dl) = st.lenv.get(&d)
+                {
+                    st.cons.push(Prop::Eq(Term::Var(*dl), Term::Var(o)));
+                }
+            }
+        }
+    }
+
     /// Quên giá trị của local `l` (biến mới không ràng buộc ngoài cận kiểu).
     fn havoc(&mut self, st: &mut St, l: usize) {
         if let Some(ty) = self.sh.int[l] {
             let v = self.fresh(ty);
             st.ver.insert(l, v);
         }
-        if self.sh.slice[l] {
+        if self.sh.slice[l] || self.sh.vec_own[l] {
             let v = self.fresh(usize_ty());
             st.lenv.insert(l, v);
         }
@@ -1070,6 +1343,11 @@ impl Ck<'_> {
                     } else {
                         st.pend.remove(&dest.local.index());
                         st.noovf.remove(&dest.local.index());
+                    }
+                    if let gt_mir::Callee::Fn { node, .. } = callee
+                        && let Some(f) = self.opts.vec_fns.get(node).copied()
+                    {
+                        self.vec_call(&mut st, f, args, dest);
                     }
                     if let Some(t) = target {
                         edges.push((t.index(), st));
@@ -1419,7 +1697,7 @@ fn run(
     }
     let mut ck = Ck {
         body,
-        sh: shape(body),
+        sh: shape(body, &opts.vec_fns),
         opts: opts.clone(),
         next: 0,
         decls: BTreeMap::new(),
@@ -1579,6 +1857,14 @@ pub fn options_for(body: &Body, info: &gt_oblig::analysis::ProgInfo) -> Options 
             .filter(|(_, k)| k.as_str() == "$prelude::[T0]::len")
             .map(|(n, _)| *n)
             .collect(),
+        vec_fns: if gt_oblig::analysis::vec_len_on() {
+            info.keys
+                .iter()
+                .filter_map(|(n, k)| vec_fn_of(k).map(|f| (*n, f)))
+                .collect()
+        } else {
+            BTreeMap::new()
+        },
         ..Options::default()
     }
 }

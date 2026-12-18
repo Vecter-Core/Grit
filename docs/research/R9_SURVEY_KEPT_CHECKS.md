@@ -225,8 +225,11 @@ Trên kho hiện có (`invbench`, cột: tổng, M7 xoá, invcheck xác nhận, 
 | | examples+apps --pkg | tests/pass |
 |---|---|---|
 | tắt | 355, 252, 252, 4 | 1081, 362, 356, 104 |
-| `--joiniv` | 355, 258, 248, 3 | 1081, 362, 356, 104 |
-| `--vec --joiniv` | 355, 258, 248, 3 | 1081, 368, 356, 104 |
+| `--joiniv` | 355, 258, 258, 5 | 1081, 362, 356, 104 |
+| `--vec --joiniv` | 355, 258, 258, 5 | 1081, 368, 362, 104 |
+| cả sáu cờ | 355, 259, 259, 5 | 1081, 369, 357, 103 |
+
+(Số liệu sau §10c bên dưới; bản đầu của mục này ghi `--joiniv` 248 xác nhận và tests/pass 356 với `--vec`.)
 
 Mọi check mới bị M7 xoá đã được đọc tay và đều đúng:
 
@@ -238,11 +241,8 @@ Mọi check mới bị M7 xoá đã được đọc tay và đều đúng:
   `vec_arena_reused_after_vec_dies`, `vec_slice_dead_before_push`): đều là `v.as_slice()[k]` với `k` nhỏ hơn
   số lần `push` đã thấy.
 
-invcheck xác nhận ít hơn 4 ở examples: đó là các check cả hai cấu hình đều xoá (json `string` nhánh
-surrogate, có `i + 12 <= b.len()` canh; vài check ở `wordfreq::run`), nhưng với `--joiniv` invcheck phải
-kiểm nhiều ứng viên hơn (19 925 → 43 277, 6,6 s → 263 s) và không quy nạp được hết. invcheck không dùng
-`gt_oblig::env`, nên đây là giới hạn của invcheck, không phải dấu hiệu sai. Tương tự 6 check `--vec` chưa
-được invcheck xác nhận vì invcheck chưa mô hình hoá độ dài `Vec`.
+Bản đầu ghi invcheck xác nhận ít hơn 4 ở examples và chậm (6,6 s → 263 s); nguyên nhân và cách sửa ở
+§10c. Sau §10c invcheck xác nhận đủ mọi check M7 xoá ở cả hai cấu hình.
 
 Mất chính xác đã biết: với `--joiniv`, `wordfreq::run bb21` (một phép chỉ số mà cấu hình tắt xoá được)
 bị giữ lại. Không ảnh hưởng đúng đắn; chưa tìm nguyên nhân (nghi do widen phía `old` đã siết).
@@ -251,3 +251,27 @@ Kiểm: `crates/gt-driver/tests/r9_vec_len.rs` (lockstep: tắt cờ 1 E0902, b�
 `grow(&!x)` vẫn 1 E0902). Oracle `gt-oblig` xanh với sáu cờ `GT_DEREF_WRITE_LEN GT_SUM_REL GT_FACT_SUBST
 GT_GOAL_FOLD GT_VEC_LEN GT_JOIN_IV` = 1. §6b đụng join/widen/leq của mọi hàm nên rủi ro cao hơn §6; nên bật
 §6 cùng §6b sau §5, và cần anh Giang duyệt trước khi bật mặc định.
+
+### §10c. invcheck theo kịp §6/§6b (ĐÃ KIỂM, 2026-12-18)
+
+- **Vì sao chậm**: với `--joiniv`, zone đã siết chứa thêm mọi `x − y ≤ hi_x − lo_y` suy từ khoảng.
+  `block_candidates` đưa hết chúng cho invcheck làm ứng viên Houdini, nên số ứng viên tăng vọt (19 925 →
+  43 277) mà các ứng viên này không mang thông tin gì hơn khoảng. Oracle `gt-invcheck` phần `poisoned`
+  với sáu cờ chạy hơn 3 giờ không xong.
+- **Sửa** (chỉ khi `join_iv_on()`): `block_candidates` bỏ ứng viên `x − y ≤ c` khi khoảng của `x`, `y`
+  đều hữu hạn và `hi_x − lo_y ≤ c` (tính bằng `i128`, `checked_sub`). Bỏ ứng viên chỉ làm invcheck biết
+  ít hơn, nên không ảnh hưởng đúng đắn; ứng viên khoảng vẫn được đưa riêng nên không mất gì. Kết quả:
+  examples+apps `--joiniv` 263 s → 10 s, xác nhận 248 → 258/258; `wordfreq --pkg --joiniv` 84 s → 1 s.
+- **invcheck hiểu độ dài `Vec`** (độc lập với `gt_oblig::analysis`, chỉ bật khi `vec_len_on()`):
+  `Options::vec_fns` nhận diện các hàm prelude `Vec::{new, push, reserve, len, as_slice, as_mut_slice}`
+  (`truncate` cố ý để ngoài: không nhận diện thì lời gọi bị havoc). `vec_shape` chọn biến `Vec` theo kiểu
+  fail-closed: đúng một lần gán, bằng `new`, không phải tham số; mọi lần nhắc tới nó phải thuộc mẫu cho
+  phép (`t = &!v` gán một lần rồi `t` chỉ làm đối số 0 của hàm `Vec` đã nhận diện; `FakeRead`/`Drop`
+  trần; Storage). Một lần nhắc khác (truyền đi, trả về, chiếu, gán lại) làm biến đó mất mô hình. Trạng thái
+  dùng lại phiên bản độ dài `lenv` của lát: `new` ⇒ phiên bản mới `= 0`; `push` ⇒ phiên bản mới `= cũ + 1`
+  (push thất bại thì abort); `len` ⇒ đích `= len`; `as_slice`/`as_mut_slice` ⇒ độ dài lát đích `= len`.
+  Mọi kết luận vẫn qua nhân Farkas như cũ.
+- Số liệu: tests/pass `--vec --joiniv` xác nhận 356 → 362 (đủ 6 check `--vec`); tắt cờ không đổi
+  (examples 355, 252, 252, 4; tests/pass 1081, 362, 356, 104). Oracle `gt-invcheck` với sáu cờ: 2/2 ok
+  (`m7_candidates`, `poisoned_candidates`, ~120 s). Oracle `gt-oblig` sáu cờ: 2/2 ok.
+- Còn mở: `wordfreq::run bb21` (mất chính xác với `--joiniv`, ví dụ thu nhỏ chưa tái hiện được).

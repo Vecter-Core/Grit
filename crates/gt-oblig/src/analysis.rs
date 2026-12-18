@@ -334,6 +334,12 @@ pub fn set_vec_len(on: bool) {
     VEC_LEN.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// Cờ R9 §6 đang bật? (bộ kiểm độc lập `gt-invcheck` dùng để bật mô hình độ dài `Vec` của RIÊNG nó)
+#[must_use]
+pub fn vec_len_on() -> bool {
+    VEC_LEN.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// R9 §6b (NGHIÊN CỨU, mặc định TẮT): phép hợp `Env::join` đưa cận suy từ khoảng (`x − y ≤ hi(x) − lo(y)`) vào zone của mỗi phía trước khi
 /// hợp, để `x = y` sống qua đầu vòng khi cả hai được khởi tạo bằng hằng riêng rẽ (`μx ≔ 0; μy ≔ 0`, hai `Vec::new`). Chỉ thêm sự thật đúng.
 static JOIN_IV: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -3802,12 +3808,26 @@ impl<'a> DomainQuery<'a> {
                 out.push(Prop::Le(Term::Var(*v), Term::Int(hi)));
             }
         }
+        // R9 §6b: khi siết bằng khoảng, zone chứa thêm mọi cận `x − y ≤ hi_x − lo_y`; các cận đó suy ra từ hai ứng viên khoảng ở
+        // trên nên bỏ đi (không đổi điều chứng minh được từ tập ứng viên, nhưng giảm số ứng viên Houdini phải kiểm). Cờ tắt: như cũ.
+        let implied = |x: VarId, y: VarId, c: i128| {
+            join_iv_on()
+                && matches!(
+                    (s.env.interval(x).hi, s.env.interval(y).lo),
+                    (B::Fin(h), B::Fin(l))
+                        if h.to_i128().zip(l.to_i128()).and_then(|(h, l)| h.checked_sub(l)).is_some_and(|d| d <= c)
+                )
+        };
         for x in &vars {
             for y in &vars {
                 if x != y
                     && let Some(c) = s.env.zone_bound(*x, *y)
+                    && !implied(*x, *y, c)
                 {
-                    out.push(Prop::Le(Term::sub(Term::Var(*x), Term::Var(*y)), Term::int(c)));
+                    out.push(Prop::Le(
+                        Term::sub(Term::Var(*x), Term::Var(*y)),
+                        Term::int(c),
+                    ));
                 }
             }
         }
