@@ -14,6 +14,25 @@ fn same(a: &str, b: &str) -> bool {
 
 #[test]
 fn overflow_formulas_match_intrinsics_exhaustively_i8() {
+    // Vét hết các mẫu bit ở cả hai vị trí qua chính luật ovf.
+    for x in 0..=255u8 {
+        let y = x.rotate_left(1);
+        let ir = |op: &str| {
+            format!(
+                "define {{ i8, i1 }}\n%v0:\n%v1 = call {{ i8, i1 }} @llvm.{op}.with.overflow.i8(i8 {x}, i8 {y})\nret {{ i8, i1 }} %v1"
+            )
+        };
+        let signed = full(&ir("smul"));
+        let unsigned = full(&ir("umul"));
+        assert!(unsigned.contains(&format!("mul i16 {x}, {y}")));
+        if x == 255 {
+            assert_ne!(signed, unsigned);
+        }
+        assert!(
+            signed.contains(&format!("mul i16 {}, {}", x as i8, y as i8)),
+            "{signed}"
+        );
+    }
     // công thức GLIR (gt-glirgen `checked`) mà luật `ovf` thay cho intrinsic, viết lại bằng số học i8/u8 bao quanh
     for a in 0..=255u8 {
         for b in 0..=255u8 {
@@ -417,7 +436,7 @@ fn as_llvm(norm: &str) -> String {
     format!("{GLOBALS}define i32 @f() {{\n{}\n}}\n", body.join("\n"))
 }
 
-const GLOBALS: &str = "@gc = global i64 0\n@gb = global i1 false\n";
+const GLOBALS: &str = "@gc = global i64 0\n@gb = global i1 false\ndeclare {} @unit()\ndeclare void @escape(ptr)\ndeclare void @take({ {}, i32 })\n";
 
 /// Mỗi mức cộng dồn của bộ chuẩn hoá phải là IR hợp lệ (đầu vào cũng phải hợp lệ — bảo chứng cho chính ca thử).
 fn assert_every_level_verifies(ir: &str) {
@@ -648,5 +667,354 @@ ret i32 0"
         );
         let out = normalize(&t, k_constbr);
         assert!(out.contains("br i1 true"), "{bad}:\n{out}");
+    }
+}
+
+#[test]
+fn aggregate_alignment_v4_45() {
+    let st = "define void\n%v0:\nstore { i64, i64 } zeroinitializer, ptr %v1, align 8\nret void";
+    let ld = "define i64\n%v0:\n%v2 = load { i64, i32 }, ptr %v1, align 8\n%v3 = extractvalue { i64, i32 } %v2, 0\nret i64 %v3";
+    for ir in [st, ld] {
+        assert!(!full(ir).contains("store {") && !full(ir).contains("load {"));
+        for a in [", align 1", ", align 16", ""] {
+            assert!(!same(ir, &ir.replace(", align 8", a)));
+        }
+    }
+    let weak = ld
+        .replace("i64, i32", "i32, i64")
+        .replace("ret i64", "ret i32")
+        .replace("define i64", "define i32");
+    assert!(full(&weak).contains("load {"));
+}
+
+#[test]
+fn padding_alias_v4_45() {
+    let base = "define void\n%v0:\n%v1 = alloca { i32, i1 }, align 4\nstore { i32, i1 } zeroinitializer, ptr %v1, align 4\n%v2 = getelementptr { i32, i1 }, ptr %v1, i32 0, i32 1\nUSE\nret void";
+    let split = base.replace("store { i32, i1 } zeroinitializer, ptr %v1, align 4","store i32 0, ptr %v1, align 4\n%v4 = getelementptr inbounds nuw { i32, i1 }, ptr %v1, i32 0, i32 1\nstore i1 false, ptr %v4, align 1");
+    for u in [
+        "call void @f(ptr %v2)",
+        "store ptr %v2, ptr %v8, align 1",
+        "store i32 7, ptr %v2, align 1",
+        "%v5 = load i32, ptr %v2, align 1\ncall void @h(i32 %v5)",
+        "%v6 = getelementptr i8, ptr %v2, i32 1\ncall void @f(ptr %v6)",
+    ] {
+        let a = base.replace("USE", u);
+        assert!(full(&a).contains("store {"), "{u}");
+        assert!(!same(&a, &split.replace("USE", u)));
+    }
+    let byte = base
+        .replace("{ i32, i1 }, ptr %v1, i32 0, i32 1", "i8, ptr %v1, i64 0")
+        .replace("USE", "call void @f(ptr %v2)");
+    assert!(full(&byte).contains("store {"));
+    assert!(!full(&base.replace("USE", "store i1 true, ptr %v2, align 1")).contains("store {"));
+}
+
+#[test]
+fn spill_type_v4_46() {
+    for ty in ["i32", "i8"] {
+        let ext = if ty == "i8" {
+            "%y = zext i8 %x to i32\nret i32 %y"
+        } else {
+            "ret i32 %x"
+        };
+        assert_every_level_verifies(&format!(
+            "define i32 @f() {{
+entry:
+%a = alloca {{ ptr, i64 }}, align 8
+%s = freeze {{ ptr, i64 }} zeroinitializer
+store {{ ptr, i64 }} %s, ptr %a, align 8
+%g = getelementptr inbounds nuw {{ ptr, i64 }}, ptr %a, i32 0, i32 1
+%x = load {ty}, ptr %g, align 8
+{ext}
+}}\n"
+        ));
+    }
+}
+
+#[test]
+fn spill_slot_v4_46() {
+    let ir = "define i64
+%v0:
+%v1 = alloca { ptr, i64 }, align 8
+store { ptr, i64 } %v2, ptr %v1, align 8
+%v3 = getelementptr inbounds nuw { ptr, i64 }, ptr %v1, i32 0, i32 1
+%v4 = load i64, ptr %v3, align 8
+ret i64 %v4";
+    assert!(full(ir).contains("extractvalue"));
+    for bad in [
+        ir.replace("alloca { ptr, i64 }", "alloca i8"),
+        ir.replace("alloca { ptr, i64 }", "alloca { ptr, i64 }, i32 0"),
+        ir.replace("load i64", "load double")
+            .replace("ret i64", "ret double")
+            .replace("define i64", "define double"),
+        ir.replace("%v1, align 8", "%v1, align 16"),
+        ir.replace("%v1, align 8", "%v1"),
+    ] {
+        assert!(!same(ir, &bad));
+        assert!(full(&bad).contains("store {"));
+    }
+}
+
+#[test]
+fn dead_access_v4_47() {
+    let empty = "define void\n%v0:\nret void";
+    for op in ["store i64 0", "%v2 = load i64"] {
+        let ir = format!(
+            "define void\n%v0:\n%v1 = alloca i64, align 8\n{op}, ptr %v1, align 8\nret void"
+        );
+        assert!(same(empty, &ir));
+        for bad in [
+            ir.replace("alloca i64", "alloca i8")
+                .replace("i8, align 8", "i8, align 1"),
+            ir.replace("alloca i64", "alloca i8"),
+            ir.replace("i64, align 8", "i64, align 1"),
+            ir.replace("alloca i64", "alloca i64, i32 0"),
+            ir.replace("%v1, align 8", "%v1"),
+        ] {
+            assert!(!same(empty, &bad), "{bad}");
+        }
+    }
+}
+
+#[test]
+fn dead_gep_v4_47() {
+    let empty = "define void\n%v0:\nret void";
+    let ir = "define void
+%v0:
+%v1 = alloca [2 x i64], align 8
+%v2 = getelementptr inbounds i8, ptr %v1, i64 8
+%v3 = load i64, ptr %v2, align 8
+ret void";
+    for idx in [
+        "inbounds i8, ptr %v1, i64 999999999",
+        "i8, ptr %v1, i64 999999999",
+        "i8, ptr %v1, i64 8",
+        "inbounds i8, ptr %v1, i64 4",
+        "inbounds i8, ptr %v1, i64 %v9",
+        "inbounds i64, ptr %v1, i64 2305843009213693952",
+        "inbounds i8, ptr %v1, i64 -8",
+        "inbounds [2 x i64], ptr %v1, i64 0, i64 2",
+    ] {
+        assert!(
+            !same(empty, &ir.replace("inbounds i8, ptr %v1, i64 8", idx)),
+            "{idx}"
+        );
+    }
+    for idx in [
+        "inbounds i8, ptr %v1, i64 8",
+        "inbounds [2 x i64], ptr %v1, i64 0, i64 1",
+        "inbounds { i8, i64 }, ptr %v1, i64 0, i32 1",
+        "inbounds i8, ptr %v1, i64 4\n%v4 = getelementptr inbounds i8, ptr %v2, i64 4",
+    ] {
+        let good = ir.replace("inbounds i8, ptr %v1, i64 8", idx);
+        let good = if idx.contains("%v4") {
+            good.replace("load i64, ptr %v2", "load i64, ptr %v4")
+        } else {
+            good
+        };
+        assert!(same(empty, &good), "{idx}");
+    }
+}
+
+#[test]
+fn sinkgep_phi_v4_48() {
+    let ir = "define i32 @f() {
+entry:
+  br label %loop
+loop:
+  %p = phi ptr [ @gc, %entry ], [ %next, %loop ]
+  %n = phi i32 [ 0, %entry ], [ %inc, %loop ]
+  %next = getelementptr i8, ptr %p, i64 1
+  %inc = add i32 %n, 1
+  %done = icmp eq i32 %inc, 2
+  br i1 %done, label %end, label %loop
+end:
+  %x = load i8, ptr %p, align 1
+  %y = zext i8 %x to i32
+  ret i32 %y
+}
+";
+    let norm = |x: &str| support::normalized_functions(x)["f"].clone();
+    assert!(!same(&norm(ir), &norm(&ir.replace("i64 1", "i64 2"))));
+    assert_every_level_verifies(ir);
+    let both = ir.replace("  %done", "  store i8 3, ptr %next, align 1\n  %done");
+    assert_every_level_verifies(&both);
+    let out = full(&norm(&both));
+    assert!(out.find("add i32").unwrap() < out.find("getelementptr").unwrap());
+}
+
+#[test]
+fn padding_field_escape_v4_45() {
+    let ir = "define void\n%v0:\n%v1 = alloca { i8, ptr }, align 8\nstore { i8, ptr } zeroinitializer, ptr %v1, align 8\n%v2 = getelementptr { i8, ptr }, ptr %v1, i32 0, i32 1\nstore ptr null, ptr %v2, align 8\nret void";
+    assert!(!full(ir).contains("store {"));
+    for bad in [
+        ir.replace("store ptr null", "store ptr %v2"),
+        ir.replace("getelementptr { i8", "getelementptr { i32"),
+        ir.replace("%v1, align 8", "%v1, align 1"),
+    ] {
+        assert!(full(&bad).contains("store {"), "{bad}");
+    }
+}
+
+#[test]
+fn dead_unproven_v4_47() {
+    let empty = "define void\n%v0:\nret void";
+    for load in [
+        "load\ti64,ptr\t%v1,align\t8",
+        "load float, ptr %v1, align 4",
+        "load i64,ptr %v1, align 8",
+    ] {
+        assert!(
+            !same(
+                empty,
+                &format!("define void\n%v0:\n%v1 = alloca i8, align 1\n%v2 = {load}\nret void")
+            ),
+            "{load}"
+        );
+    }
+    let mut chain = "define void\n%v0:\n%v1 = alloca i8, align 1".to_string();
+    for i in 1..=65 {
+        chain.push_str(&format!(
+            "\n%v{} = getelementptr inbounds i8, ptr %v{i}, i64 0",
+            i + 1
+        ));
+        let ir = format!("{chain}\n%x = load i8, ptr %v{}, align 1\nret void", i + 1);
+        assert_eq!(same(empty, &ir), i <= 64);
+    }
+    // Biên số học của oracle, không cấp bộ nhớ thật.
+    let probe = |size: u64, idx: u64| {
+        format!(
+            "define void\n%v0:\n%v1 = alloca [{size} x i8], align 1\n%v2 = getelementptr inbounds i8, ptr %v1, i64 {idx}\n%v3 = load [0 x i8], ptr %v2, align 1\nret void"
+        )
+    };
+    let max = i64::MAX as u64;
+    assert!(same(empty, &probe(8, 8)));
+    assert!(same(empty, &probe(max + 1, max)));
+    let over = probe(max + 1, max)
+        .replace(
+            "%v3 = load",
+            "%v4 = getelementptr inbounds i8, ptr %v2, i64 1\n%v3 = load",
+        )
+        .replace("ptr %v2, align", "ptr %v4, align");
+    assert!(!same(empty, &over));
+}
+
+#[test]
+fn nested_indices_v4_50() {
+    let ir = "define i32 @f() {
+entry:
+ %v1 = load i32, ptr @gc
+ %a = insertvalue { { i32, i32 }, i32 } undef, i32 7, 1
+ %v2 = insertvalue { { i32, i32 }, i32 } %a, i32 %v1, 0, 1
+ %v3 = extractvalue { { i32, i32 }, i32 } %v2, 1
+ ret i32 %v3
+}";
+    let nested = ir.replace("%v2, 1", "%v2, 0, 1");
+    assert!(!same(
+        &support::normalized_functions(ir)["f"],
+        &support::normalized_functions(&nested)["f"]
+    ));
+    assert_every_level_verifies(&nested);
+    assert_every_level_verifies(ir);
+    let flat = ir.replace("%v1, 0, 1", "%v1, 1");
+    assert!(!full(&support::normalized_functions(&flat)["f"]).contains("extractvalue"));
+}
+
+#[test]
+fn live_zst_v4_50() {
+    let ir = "define i32 @f() {
+entry:
+ %x = alloca {}, align 8
+ call void @escape(ptr %x)
+ %a = call {} @unit()
+ %s = insertvalue { {}, i32 } undef, {} %a, 0
+ call void @take({ {}, i32 } %s)
+ ret i32 0
+}";
+    let norm = |s| full(&support::normalized_functions(s)["f"]);
+    assert_ne!(norm(ir), norm(&ir.replace("ptr %x", "ptr null")));
+    assert_every_level_verifies(ir);
+    for use_site in [
+        "%b = icmp eq ptr %v1, null\nret i1 %b",
+        "%b = ptrtoint ptr %v1 to i64\nret i64 %b",
+        "store ptr %v1, ptr @gc, align 8\nret void",
+        "br label %v2\n%v2:\n%b = phi ptr [ %v1, %v0 ]\nret ptr %b",
+    ] {
+        let ty = use_site
+            .split("ret ")
+            .last()
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap();
+        assert!(
+            full(&format!(
+                "define {ty}\n%v0:\n%v1 = alloca {{}}, align 8\n{use_site}"
+            ))
+            .contains("alloca")
+        );
+    }
+    let chain = "define void\n%v0:\n%v1 = alloca {}, align 8\n%v2 = load {}, ptr %v1, align 1\n";
+    assert!(full(&format!("{chain}call void @use({{}} %v2)\nret void")).contains("alloca"));
+    assert!(!full(&format!("{chain}ret void")).contains("alloca"));
+}
+
+#[test]
+fn leaf_overflow_v4_51() {
+    for ty in [
+        "[9223372036854775808 x i16]",
+        "[18446744073709551615 x i8], i8",
+        "[18446744073709551615 x i8], i64",
+    ] {
+        let ir = format!(
+            "define void\n%v0:\nstore {{ {ty} }} zeroinitializer, ptr %v1, align 8\nret void"
+        );
+        assert_ne!(full(&ir), full(&ir.replace("%v1", "@gc")));
+        assert!(full(&ir).contains("store {"));
+    }
+}
+
+#[test]
+fn dynamic_alloca_v4_51() {
+    let ir = "define i32 @f() {
+entry:
+ %n = load i64, ptr @gc
+ %p = alloca i8, i64 %n, align 1
+ %q = alloca i32, align 4
+ call void @escape(ptr %p)
+ call void @escape(ptr %q)
+ ret i32 0
+}";
+    let norm = |s: &str| full(&support::normalized_functions(s)["f"]);
+    assert_ne!(norm(ir), norm(&ir.replace("ret i32 0", "ret i32 1")));
+    assert_every_level_verifies(ir);
+    let out = norm(ir);
+    assert!(out.find("alloca i32").unwrap() < out.find("load i64").unwrap());
+}
+
+#[test]
+fn erased_zst_uses_v4_50() {
+    // Đo ngay sau zst vì dead_slot và dead cũng có thể xoá các ô này.
+    let level = RULES.iter().position(|r| r.0 == "zst").unwrap() + 1;
+    let ir = "define {}\n%v0:\n%v1 = alloca {}, align 8\n%v2 = load {}, ptr %v1, align 1\n%v3 = call {} @unit()\nstore {} %v3, ptr %v1, align 1\nret {} %v2";
+    assert_eq!(
+        normalize(ir, level),
+        normalize("define void\n%v0:\ncall void @unit()\nret void", level)
+    );
+}
+
+#[test]
+fn independent_chains_v4_50() {
+    // Mẫu không nhận diện được không cản gấp chuỗi độc lập phía sau.
+    for prefix in [
+        "%v2 = insertvalue { ptr, i32 } { ptr blockaddress(@other, %target), i32 2 }, i32 %v1, 1",
+        "%v2 = extractvalue { { i32 } } undef, 0, 0",
+        // Phòng thủ khi đầu vào văn bản bị cắt mất chỉ số.
+        "%v2 = insertvalue { i32 } undef, i32 %v1",
+    ] {
+        let ir = format!(
+            "define i32\n%v0:\n%v1 = load i32, ptr @gc\n{prefix}\n%v3 = insertvalue {{ i32 }} undef, i32 %v1, 0\n%v4 = extractvalue {{ i32 }} %v3, 0\nret i32 %v4"
+        );
+        assert!(full(&ir).contains("ret i32 %v1"));
     }
 }

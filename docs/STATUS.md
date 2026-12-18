@@ -6,6 +6,9 @@
 
 **L17-E / V4-34 (2026-12-16)** — Đã sửa băm check/lsp (`87edee6`), CHỜ cổng sạch. Giờ trên băm mới CHƯA KIỂM.
 
+**2026-12-17 · L17-E2b** V4-50, V4-51 đã sửa trong oracle irnorm. Phần gep0 SAI. corpus_exe đo trên 7ca718be: T1 18340/18483, nhỏ 306/449 (ngưỡng 18329/295), xanh. CHỜ cổng sạch, corpus_exe_opt và winlist Windows. Xem HISTORY.
+
+**2026-12-17 · L17-E2a** V4-45..48 đã sửa trong oracle irnorm. corpus_exe đo trên cc10e39f: T1 18340/18483, nhỏ 306/449, xanh. CHỜ cổng sạch, corpus_exe_opt và winlist Windows. Xem HISTORY.
 > Lập 2026-11-21 (GÓI 12) bằng cách GỘP và nén: `HANDOFF`, `PROJECT_STATUS`, `READINESS`, `PENDING_GIANG`, `SEED_FINISH_LINE`, `KNOWN_LIMITATIONS_DIGEST`. Cập nhật tại commit 44b7fd3.
 > Số liệu bên dưới được CHÉP từ các tài liệu đó (ngày ghi kèm), **không đo lại** trừ chỗ ghi "ĐO 2026-11-21". Bản gốc còn nguyên trong git: `git show e8a8ae5:docs/<TÊN>.md`.
 > Lịch sử từng gói: `docs/HISTORY.md`. Kế hoạch tiếp: `docs/ROADMAP.md` (gần) và `docs/PHASE2_PLAN.md` (Giai đoạn 2). Giới hạn kỹ thuật chi tiết: `docs/KNOWN_LIMITATIONS.md`.

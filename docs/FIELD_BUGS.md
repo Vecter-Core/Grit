@@ -869,3 +869,38 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 
 ## FB-V4-34 — ĐÃ SỬA (Gemini V4, L17-E, công cụ fuzz)
 Đổi nguồn checker có thể giữ nguyên băm check/lsp nên giờ cũ vẫn tính cho mã mới. Test ĐỎ `cdbfa82` đọc Cargo.toml đệ quy. Bản sửa `87edee6` dùng chung danh sách cho phiên và báo cáo. Bỏ gt-types làm cả hai ca đỏ lại (exit 1). Xem HISTORY mục V4-34.
+
+## FB-V4-45 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-45, Opus §17.3, L17-E2a)
+- **Lỗi đã đo** ở `crates/gt-glirllvm/tests/support/irnorm.rs`. Tách load/store làm mất align gốc và bỏ qua bí danh quan sát đệm. Chỉ ảnh hưởng công cụ đo T1.
+- **Sửa** trong `2dc4e74b`. Chỉ tách khi align bằng ABI và có lá đạt căn lề đó. GEP phải chọn trường hằng đúng kiểu và chỉ dùng làm địa chỉ load/store đúng kiểu trường.
+- **Hồi quy** trong `crates/gt-glirllvm/tests/irnorm.rs`. Commit ĐỎ `3eea4a4a` và lần tắt sửa đều exit 101. Sau sửa exit 0. Bộ hiện tại gồm ‘aggregate_alignment_v4_45’, ‘padding_alias_v4_45’, ‘padding_field_escape_v4_45’.
+- **Đột biến** ghi theo dòng trong `MUT_V4_L17D.jsonl` (L17E2, xem HISTORY). CHƯA KIỂM T1 và cổng sạch.
+
+## FB-V4-46 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-46, Opus §17.3, L17-E2a)
+- **Lỗi đã đo** ở `crates/gt-glirllvm/tests/support/irnorm.rs`. spill thay load i32 từ trường i64 bằng extractvalue sai kiểu. Chỉ ảnh hưởng công cụ đo T1.
+- **Sửa** trong `2a83627b`. Kiểm kiểu trường, kiểu alloca tĩnh và align ABI của store trước khi chiếu.
+- **Hồi quy** trong `crates/gt-glirllvm/tests/irnorm.rs`. Commit ĐỎ `b9176e10` và lần tắt sửa đều exit 101. Sau sửa exit 0. Bộ hiện tại gồm ‘spill_slot_v4_46’, ‘spill_type_v4_46’.
+- **Đột biến** ghi theo dòng trong `MUT_V4_L17D.jsonl` (L17E2, xem HISTORY). CHƯA KIỂM T1 và cổng sạch.
+
+## FB-V4-47 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-47, Opus §17.3, L17-E2a)
+- **Lỗi đã đo** ở `crates/gt-glirllvm/tests/support/irnorm.rs`. dead và dead_slot xoá truy cập ngoài biên hoặc lệch căn lề. Chỉ ảnh hưởng công cụ đo T1.
+- **Sửa** trong `f2f40409`. Dùng chung access_in_alloca để chứng minh cỡ và căn lề tại độ dời qua GEP inbounds hằng bằng số học có kiểm tra tràn.
+- **Hồi quy** trong `crates/gt-glirllvm/tests/irnorm.rs`. Commit ĐỎ `00cdd996` và lần tắt sửa đều exit 101. Sau sửa exit 0. Bộ hiện tại gồm ‘dead_access_v4_47’, ‘dead_gep_v4_47’, ‘dead_unproven_v4_47’.
+- **Đột biến** ghi theo dòng trong `MUT_V4_L17D.jsonl` (L17E2, xem HISTORY). CHƯA KIỂM T1 và cổng sạch.
+
+## FB-V4-48 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-48, Opus §17.3, L17-E2a)
+- **Lỗi đã đo** ở `crates/gt-glirllvm/tests/support/irnorm.rs`. sinkgep phát GEP trước phi định nghĩa toán hạng của nó. Chỉ ảnh hưởng công cụ đo T1.
+- **Sửa** trong `833c3b8e`. Giữ nhóm phi đầu khối. Bỏ qua toán hạng phi khi tìm nơi dùng trong khối và khi phát đệ quy vì chúng được dùng trên cạnh.
+- **Hồi quy** trong `crates/gt-glirllvm/tests/irnorm.rs`. Commit ĐỎ `a07b28c8` và lần tắt sửa đều exit 101. Sau sửa exit 0. Bộ hiện tại gồm ‘sinkgep_phi_v4_48’.
+- **Đột biến** ghi theo dòng trong `MUT_V4_L17D.jsonl` (L17E2, xem HISTORY). CHƯA KIỂM T1 và cổng sạch.
+
+## FB-V4-50 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-50, L17-E). Phần gep0 SAI
+- **Lỗi đã đo** — evfold nhầm đường dẫn lồng với trường ngoài, phát `ret i32 %v1, 0`. zst xoá định nghĩa còn dùng, verifier báo thiếu %v1.
+- **ĐỎ trước và sửa** — 35fac4e6, f87dcd56 → a30147d0 chỉ gấp khi mỗi lần chèn và phép trích có đúng một chỉ số. fbbb9a22 → 2a2a5efc giữ các định nghĩa cần cho lệnh còn lại đến điểm bất động, kể cả kết quả lời gọi.
+- **gep0 SAI** — LangRef LLVM 20.1.0 và opt-20 xác nhận mọi chỉ số bằng 0 luôn inbounds. Giữ nguyên, xem HISTORY L17-E2b.
+
+## FB-V4-51 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-51, L17-E)
+- **Lỗi đã đo** — panic tràn cỡ lá, alloca động đứng trước định nghĩa số phần tử, smul mở rộng i8 128 thành i16 128.
+- **ĐỎ trước và sửa** — bbd765e9 → 3240c235 dùng checked_mul và checked_add cho leaf_size (layout đã kiểm tràn). 9c2926ce → 50a42745 chỉ dời ô tĩnh. b13c1068 → 02b64aba mở rộng dấu từ bit dấu gốc, kiểm đủ 256 mẫu bit từng toán hạng cho cả smul và umul.
+
+Cả hai FB chỉ ảnh hưởng công cụ đo T1. Tắt từng sửa đều ĐỎ lại. Sổ d8259de7 ghi 22 tự động và 8 tay đều bị giết. CHƯA KIỂM T1 và cổng sạch.
