@@ -292,9 +292,14 @@ fn negation_casts_and_comparisons_feed_later_obligations() {
             "ƒ f(xs: &[u8]) → usize ! ∅ { μi ≔ 0; ⟳ i < xs.len() ∧ xs[i] > 0 ↓ xs.len() - i { i ← i + 1; } i }",
             "index:x,overflow:x",
         ),
-        // dùng điều kiện như GIÁ TRỊ vẫn hạ như cũ (không refine)
+        // dùng điều kiện như GIÁ TRỊ: hạ như cũ (hợp hai đường), nhưng điểm hợp dựng lại định nghĩa `c ⇔ x ≥ 10 ∧ x < 20` (2026-12-17)
         (
             "ƒ f(x: u8) → u8 ! ∅ { c ≔ x >= 10 ∧ x < 20; ⎇ c { x - 10 } ⇝ { 0 } }",
+            "overflow:x",
+        ),
+        // đối chứng: vế `x >= 5` không đủ cho `x - 10`
+        (
+            "ƒ f(x: u8) → u8 ! ∅ { c ≔ x >= 5 ∧ x < 20; ⎇ c { x - 10 } ⇝ { 0 } }",
             "overflow:g",
         ),
     ]);

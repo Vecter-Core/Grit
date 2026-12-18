@@ -853,6 +853,16 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 - **Oracle/bộ sinh:** `lsp_oracle.rs` (toàn corpus đơn tệp, mỗi lần chạy lại khi thêm mẫu); đột biến `docs/MUT_LSP.jsonl` (`step` = 4): 3 `tự động` (2 giết, 1 không biên dịch) + 3 `tay` (2 giết, 1 tương đương ⇒ đã đơn giản hoá mã).
 
 
+## FB-V4-28 — ĐÃ SỬA (TCB phòng thủ, GL9, ADR §28.5, 2026-12-16)
+
+- **Lỗi.** Bộ hạ GLIR→LLVM chỉ tìm hàm trùng tên. Hàm `glir.g.s0` đụng global `s0`, LLVM có thể tự đổi tên. D0 qua `golden_glir` không thấy vi phạm trên đầu ra thật.
+- **ĐỎ** khi chạy lại `2143247` (14 xanh, 1 đỏ), `gl9_reserved_symbols` lọt cả sáu ca (exit 101). **Sửa** `9bbe6e6` chặn symbol trùng và tiền tố dành riêng, kiểm tên sau Guard. `a760ae1` cập nhật đối chứng theo quyết định kiến trúc sư.
+- **Oracle.** Đối chứng dương `gl9_trampoline_and_separate_namespaces` xanh cả trước sửa, kiểm tên đầu ra thật. `gl9_guard_rejects_duplicate_and_truncated_symbols` đưa tên trùng và tên chứa NUL qua bảng Guard. Bỏ riêng hậu điều kiện hoặc kiểm trùng hàm trên `ef97557` ⇒ exit 101 mỗi lần. Xem HISTORY L17-D4 và MUT_V4_L17D.jsonl.
+
+## FB-V4-27 — ĐÃ SỬA (che dấu sập, Gemini V4, kiểm Opus §17, CHƯA KIỂM trên Windows)
+- Sau FB-V3-38, trạng thái dương > 255 như `0x40000015` vẫn bị kẹp thành `ProgramExit(255)`. `gritrt_exit` giới hạn mã ở 255 trên mọi nền. Từ `992d7e5`, `run_end_from_exit` báo `Internal` (exit 2) kèm mã hex cho cả miền này trong `gritc run` và `rig run`.
+- Test `native::transient_tests::exit_status_boundaries` truyền trực tiếp trạng thái vào hàm trên Linux. Trước sửa và khi tắt sửa, 256 cho `ProgramExit(255)` (test exit 101).
+
 ## FB-V4-26 — ĐÃ SỬA (rig, Gemini V4, Opus §17, TỰ TÁI HIỆN)
 - Gốc khai a và b, b khai c trỏ tới ../a. DFS theo tên (BTreeMap) đã nạp a nên Loader trả chỉ số cũ trước khi kiểm tên. `rig check` thoát 0, ghi `deps = ["c"]` cho b vì lock lấy tên khai. Đồ thị chỉ có app, a, b. Kiểm tên mô-đun vẫn dựa vào tên thật a, không tạo bí danh c.
 - `6b8c67e` kiểm từng cạnh bằng cùng hàm khi đọc manifest và khi dùng cache, sai tên thoát 11. **Test** trong `crates/rig/tests/rig.rs` gồm `cached_dependency_rejects_wrong_name`, `first_dependency_visit_rejects_wrong_name` và `diamond_loads_shared_package_once`.
