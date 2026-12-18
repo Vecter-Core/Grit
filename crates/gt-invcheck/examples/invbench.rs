@@ -200,6 +200,7 @@ fn main() {
     gt_oblig::analysis::set_vec_len(args.iter().any(|a| a == "--vec"));
     gt_oblig::analysis::set_join_iv(args.iter().any(|a| a == "--joiniv"));
     gt_oblig::analysis::set_lin_compact(args.iter().any(|a| a == "--lincomp"));
+    gt_oblig::analysis::set_ret_summary(args.iter().any(|a| a == "--retsum"));
     gt_oblig::analysis::set_unique_pre(args.iter().any(|a| a == "--unique-pre"));
     let mut files = Vec::new();
     for a in args.iter().filter(|a| !a.starts_with("--")) {

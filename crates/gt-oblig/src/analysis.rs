@@ -214,6 +214,9 @@ pub struct ProgInfo {
     pub fn_variant: BTreeMap<gt_ast::NodeId, Term>,
     /// hàm → số hiệu thành phần liên thông mạnh đệ quy (chỉ hàm đệ quy)
     pub scc: BTreeMap<gt_ast::NodeId, usize>,
+    /// R9 §8 (nghiên cứu, rỗng trừ khi bật `set_ret_summary`): khoảng giá trị trả về của hàm nguyên không đệ quy, theo NodeId hàm.
+    /// Chỉ dùng ở lời gọi trực tiếp `Callee::Fn` tới đúng hàm đó.
+    pub ret_iv: BTreeMap<gt_ast::NodeId, Interval>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -352,6 +355,19 @@ pub fn set_join_iv(on: bool) {
 #[must_use]
 pub fn join_iv_on() -> bool {
     JOIN_IV.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// R9 §8: tóm tắt khoảng giá trị trả về của hàm (tắt mặc định).
+static RET_SUMMARY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bật/tắt R9 §8 (chỉ cho thử nghiệm).
+pub fn set_ret_summary(on: bool) {
+    RET_SUMMARY.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[must_use]
+pub fn ret_summary_on() -> bool {
+    RET_SUMMARY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// R9 §7: thu gọn biểu thức tuyến tính quá cỡ thành `c ± v₁ ± …` thay vì bỏ định nghĩa (tắt mặc định).
@@ -2969,6 +2985,13 @@ impl<'a> Ctx<'a> {
                     if dest.projection.is_empty() {
                         let d = dest.local.index();
                         self.forget_local(&mut s, d, loc);
+                        // R9 §8: lời gọi trực tiếp tới hàm có tóm tắt ⇒ đích nằm trong khoảng trả về của nó
+                        if let gt_mir::Callee::Fn { node, .. } = callee
+                            && let Some(iv) = self.info.ret_iv.get(node)
+                            && self.tracked(d)
+                        {
+                            s.env.assign_interval(d as VarId, *iv);
+                        }
                         self.vec_call(&mut s, callee, args, d);
                         // `<[T]>::len(&s)` = nguyên tử độ dài của gốc `s`
                         if let (

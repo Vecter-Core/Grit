@@ -310,3 +310,40 @@ từ phép cộng thứ ~9 trở đi mọi check tràn bị giữ, dù toàn là
   Oracle `gt-oblig` và `gt-invcheck` với bảy cờ (sáu cờ trước + `GT_LIN_COMPACT`): đều 2/2 ok. Bật mặc định
   cần anh Giang duyệt.
 
+
+## §12. R9 §8: tóm tắt khoảng giá trị trả về của hàm (ĐÃ KIỂM, 2026-12-18, cờ tắt)
+
+Sau §11, nhóm check còn giữ lớn nhất trong examples là `json::string` dòng 90 và 94:
+`hexval(b[i+2]) * 4096u32 + …` giữ 12 check tràn. M7 quên kết quả mọi lời gọi (⊤ của kiểu), dù `hexval`
+chỉ trả một khoảng hữu hạn nhỏ với mọi `u8` (ba nhánh `c - 48`, `c - 87`, `c - 55`, mỗi phép trừ đã có
+check tràn nên kết quả không âm, và `c ≤ 255`).
+
+- **Sửa** (cờ `set_ret_summary`, `--retsum`, `GT_RET_SUMMARY=1`): `build_prog_info` dựng đồ thị gọi của các
+  thân `BodyKind::Fn` (chỉ `Callee::Fn`), duyệt hậu thứ tự, đánh dấu mọi hàm nằm trên chu trình. Với hàm
+  không đệ quy có kiểu trả về nguyên, chạy `DomainQuery` trên thân và hợp khoảng của `_0` tại mọi khối
+  `Return`; nếu cả hai cận hữu hạn thì ghi vào `ProgInfo.ret_iv`. Ở lời gọi, sau `forget_local(dest)`,
+  khoảng tóm tắt được gán cho `dest`. Đúng đắn: khoảng tại `Return` là bất biến M7 đúng với MỌI lời gọi
+  (tham số là ⊤ của kiểu, không dùng ngữ cảnh gọi), và hàm được phân tích trước bên gọi nên tóm tắt của
+  hàm được gọi đã có khi phân tích nó. Hàm trên chu trình, gọi qua giá trị hàm hay phương thức trait
+  không có tóm tắt (giữ ⊤ như trước).
+- Số liệu (`invbench`, cột: tổng, M7 xoá, invcheck xác nhận, invcheck thêm):
+
+| | examples+apps+golden --pkg | tests/pass |
+|---|---|---|
+| tắt | 355, 252, 252, 4 | 1081, 362, 356, 104 |
+| `--retsum` | 355, 264, 252, 4 | 1081, 366, 356, 104 |
+| bảy cờ (§11) + `--retsum` | 355, 271, 259, 5 | chưa đo |
+
+  examples: đúng 12 check tràn ở `json::string` dòng 90, 94 được xoá (lớp "cả hai" 51 → 39), không check
+  nào mới bị giữ. Thời gian tests/pass 48,8 s → 62,4 s (mỗi hàm phân tích thêm một lần).
+- **Giới hạn đã biết**: invcheck chưa có tóm tắt hàm (lời gọi vẫn là havoc), nên không xác nhận độc lập
+  được các check mới xoá (cột "xác nhận" không đổi). Muốn xác nhận cần: chứng minh khoảng của `_0` như một
+  mục tiêu ở `Return` trong Mode::Final, chỉ giả định tóm tắt đã chứng minh tại lời gọi, và duyệt hàm theo
+  thứ tự callee trước trong invbench/oracle. Để mục sau.
+- Kiểm: `crates/gt-driver/tests/r9_ret_summary.rs` (`pick` trả 3 hoặc 15; `pick(7u8) * 268435456u32`: tắt
+  cờ giữ N0601, bật cờ xoá; đối chứng nhân 300000000 vẫn giữ; `id` trả lại tham số nên tóm tắt là cả miền
+  u32, vẫn giữ). Oracle `gt-invcheck` với tám cờ: 2/2 ok. Oracle `gt-oblig` với tám cờ: không chương trình
+  nào lệch hành vi giữa bản cắt check và bản đủ check, nhưng hụt ngưỡng độ phủ của ô (pre, giữ): 98 < 100
+  nghĩa vụ, vì tóm tắt chứng minh thêm tiền điều kiện nên ô "giữ" ít đi. Đây là ngưỡng hiệu chỉnh cho cấu
+  hình mặc định, không phải lỗi đúng đắn; nếu bật mặc định thì cần tăng số chương trình sinh hoặc sửa bộ
+  sinh để ô này đủ. Bật mặc định cần anh Giang duyệt.
