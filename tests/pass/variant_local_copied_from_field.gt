@@ -1,0 +1,9 @@
+// expect: pass
+// note: trước 2026-12-17 là CHẶN OAN E0702 (mẫu tests/fail/E0702_variant_local_copied_from_field_known_imprecision.gt, docs/KNOWN_LIMITATIONS.md 2026-12-03): local bất biến `dp ≔ p.0` mang định nghĩa `dp = p.0` nên điều kiện vòng được viết theo biến trường, mất quan hệ với biến bóng của `↓`. Nay local là biến của biến thể không mang định nghĩa (gt-oblig `is_variant_var`).
+ƒ f(p: (usize, usize)) → usize ! ∅ {
+  dp ≔ p.0;
+  μk ≔ 0usize;
+  ⟳ k < dp ↓ dp - k { k ← k + 1usize; }
+  k
+}
+ƒ main() → i32 ! ∅ { 0 }
