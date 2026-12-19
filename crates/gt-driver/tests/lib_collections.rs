@@ -1,7 +1,10 @@
 //! Oracle Arena cho collections với VecDeque và BinaryHeap độc lập của Rust.
+#[cfg(feature = "llvm")]
+use gt_driver::pipeline::{attestation, mir_dump};
 use gt_driver::runner::run_main;
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
+use std::collections::{BinaryHeap, VecDeque};
 
 const STD: &str = include_str!("../../../lib/std/src/std.gt");
 const STD_ORD: &str = include_str!("../../../lib/std/src/std_ord.gt");
@@ -40,8 +43,8 @@ fn inputs(main: &str) -> Vec<SourceInput> {
     })
     .collect()
 }
-use std::collections::{BinaryHeap, VecDeque};
-fn program(seed: u64) -> (String, u64) {
+
+fn program(seed: u64) -> (String, u64, bool, usize) {
     let mut r = Rng(seed.wrapping_mul(0x9e3779b97f4a7c15));
     let mut q = VecDeque::new();
     let mut h = BinaryHeap::new();
@@ -72,43 +75,76 @@ fn program(seed: u64) -> (String, u64) {
             acc = acc.wrapping_mul(31).wrapping_add($v);
         }};
     }
-    for x in [7, 2, 4, 2, 1] {
+    // Phần tử thứ tám phải leo ba bậc. Xen kẽ rồi rút đến rỗng.
+    for x in [7, 2, 4, 2, 6, 5, 3, 1] {
         src.push_str(&format!("m.push(Rev {{ v: {x}u64 }});\n"));
     }
-    for x in [1, 2, 2, 4, 7] {
+    mix!("rv(m.peek())", 1);
+    mix!("rv(m.pop())", 1);
+    src.push_str("m.push(Rev { v: 0u64 });\n");
+    mix!("rv(m.peek())", 0);
+    for x in [0, 2, 2, 3, 4, 5, 6, 7, 99] {
         mix!("rv(m.pop())", x);
     }
+    // 4→8 bằng push_back và 8→16 bằng push_front, đều từ head = 2.
     let mut ops = vec![
-        2, 3, 8, 4, 5, 1, 1, 1, 1, 0, 0, 4, 5, 6, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8, 9,
+        2, 3, 8, 4, 5, 1, 1, 0, 0, 0, 0, 0, 0, 1, 15, 16, 17, 18, 19, 20, 6,
+        // head = 15, hai pop liên tiếp qua ô 0.
+        1, 0, 0, 3, 3, 6, 7, 9, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8,
     ];
-    for _ in 0..9 {
+    for _ in 0..18 {
         ops.extend([1, 2]);
     }
-    ops.extend((0..32).map(|_| r.below(15)));
+    let random_len = 20 + r.below(40);
+    ops.extend((0..random_len).map(|_| match r.below(64) {
+        0..=35 => 7,
+        36..=45 => r.below(2),
+        46..=51 => 8,
+        52..=61 => 2 + r.below(4),
+        62 => 6,
+        _ => 9,
+    }));
+    // 21 thao tác Rev và 14 lần đọc sau khi nở.
+    let mut total = ops.len() + 21;
+    let mut head = 0;
+    let mut grew = false;
+    let mut depth_peak = 0;
     for (step, op) in ops.into_iter().enumerate() {
-        let x = if (14..20).contains(&step) {
-            3
-        } else {
-            r.below(12)
+        let x = match step {
+            5..=13 => step as u64,
+            29..=34 => 3,
+            _ => r.below(12),
         };
-        let i = if step < 5 {
-            99
-        } else {
-            r.below(q.len() as u64 + 1) as usize
+        let i = match op {
+            15 | 16 => 4,
+            17 | 18 => q.len(),
+            19 | 20 => usize::MAX,
+            _ => r.below(q.len() as u64 + 1) as usize,
         };
+        let old_cap = if peak == 0 {
+            0
+        } else {
+            peak.next_power_of_two().max(4)
+        };
+        if op == 3 && !q.is_empty() {
+            head = (head + 1) % old_cap;
+        }
+        if op == 6 {
+            head = 0;
+        }
         match op {
-            0 | 10 => {
+            0 => {
                 q.push_back(x);
                 src.push_str(&format!("q.push_back({x}u64);\n"));
             }
-            1 | 11 => {
+            1 => {
                 q.push_front(x);
                 src.push_str(&format!("q.push_front({x}u64);\n"));
             }
             2 => mix!("ov(q.pop_back())", ov(q.pop_back())),
             3 => mix!("ov(q.pop_front())", ov(q.pop_front())),
-            4 => mix!(format!("ov(q.get({i}usize))"), ov(q.get(i).copied())),
-            5 => {
+            4 | 16 | 17 | 19 => mix!(format!("ov(q.get({i}usize))"), ov(q.get(i).copied())),
+            5 | 15 | 18 | 20 => {
                 if i < q.len() {
                     q[i] = x;
                 }
@@ -121,11 +157,11 @@ fn program(seed: u64) -> (String, u64) {
                 q.clear();
                 src.push_str("q.clear();\n");
             }
-            7 | 12 | 13 => {
+            7 => {
                 h.push(x);
                 src.push_str(&format!("h.push({x}u64);\n"));
             }
-            8 | 14 => mix!("ov(h.pop())", ov(h.pop())),
+            8 => mix!("ov(h.pop())", ov(h.pop())),
             _ => {
                 h.clear();
                 src.push_str("h.clear();\n");
@@ -137,6 +173,20 @@ fn program(seed: u64) -> (String, u64) {
         } else {
             peak.next_power_of_two().max(4)
         };
+        if cap > old_cap && old_cap > 0 {
+            if step == 9 || step == 13 {
+                assert_eq!(head, 2);
+            }
+            grew |= old_cap == 8 && head != 0;
+            total += q.len();
+            for (j, &v) in q.iter().enumerate() {
+                mix!(format!("ov(q.get({j}usize))"), ov(Some(v)));
+            }
+        }
+        if op == 1 {
+            head = (head + cap - 1) % cap;
+        }
+        depth_peak = depth_peak.max(h.len());
         assert!(cap <= 4.max(2 * peak));
         src.push_str(&format!("ok ← ok ∧ q.capacity() == {cap}usize;\n"));
         src.push_str("acc ← snapshot(&q, &h, acc);\n");
@@ -154,16 +204,41 @@ fn program(seed: u64) -> (String, u64) {
         }
     }
     src.push_str("⎇ ok { acc } ⇝ { acc +% 1u64 }\n}\n");
-    (src, acc)
+    assert!((20..=200).contains(&total));
+    (src, acc, grew, depth_peak)
 }
 #[test]
 fn collections_match_rust_models() {
     let mut counts = std::collections::BTreeMap::new();
+    let (mut growth, mut deep) = (0, 0);
     for seed in 1..=32u64 {
-        let (src, want) = program(seed);
-        for name in "Deque::new q.len q.is_empty q.capacity q.push_back q.push_front q.pop_back q.pop_front q.front q.back q.get q.set q.clear Heap::new h.len h.is_empty h.push h.pop h.peek h.clear".split_whitespace(){
-*counts.entry(name).or_insert(0)+=usize::from(src.contains(&format!("{name}(")));
-}
+        let (src, want, grew, peak) = program(seed);
+        growth += usize::from(grew);
+        deep += usize::from(peak >= 15);
+        for name in [
+            "Deque::new",
+            "q.len",
+            "q.is_empty",
+            "q.capacity",
+            "q.push_back",
+            "q.push_front",
+            "q.pop_back",
+            "q.pop_front",
+            "q.front",
+            "q.back",
+            "q.get",
+            "q.set",
+            "q.clear",
+            "Heap::new",
+            "h.len",
+            "h.is_empty",
+            "h.push",
+            "h.pop",
+            "h.peek",
+            "h.clear",
+        ] {
+            *counts.entry(name).or_insert(0) += usize::from(src.contains(&format!("{name}(")));
+        }
         let mut res = check(&inputs(&src), &Options::default()).expect("đầu vào hợp lệ");
         let codes: Vec<String> = res
             .report
@@ -175,7 +250,6 @@ fn collections_match_rust_models() {
         assert!(codes.is_empty(), "#{seed}: gritc từ chối: {codes:?}\n{src}");
         #[cfg(feature = "llvm")]
         {
-            use gt_driver::pipeline::{attestation, mir_dump};
             let att = {
                 let art = res.open_gate().expect("cổng mở");
                 attestation(&res, &mir_dump(art))
@@ -210,6 +284,8 @@ fn collections_match_rust_models() {
             .and_then(|v| v.parse::<u64>().ok());
         assert_eq!(got, Some(want), "#{seed}: MIR ≠ mô hình\n{src}");
     }
+    eprintln!("8→16 lệch đầu: {growth}, Heap ≥ 15: {deep}");
+    assert!(growth >= 10 && deep >= 10);
     for (name, n) in counts {
         assert!(n >= 30, "{name}: {n}");
     }
