@@ -161,7 +161,6 @@
 
 // Khoảng [lo, hi) co ít nhất một ô mỗi bước, dừng ngay khi rỗng.
 ƒ bound<K: Ord + Copy, V: Copy>(data: &[Ent<K, V>], k: &K, upper: bool) → usize ! ∅ {
-
   n ≔ data.len();
   μlo ≔ 0usize;
   μhi ≔ n;
@@ -181,10 +180,10 @@
 
 // Chỉ nhận phần tử tại cận dưới nếu khoá bằng k.
 ƒ value_at<K: Ord + Copy, V: Copy>(data: &[Ent<K, V>], i: usize, k: &K) → Option<V> ! ∅ {
-  ⌥ ⎇ i < data.len() { Some(data[i]) } ⇝ { None } {
-    Some(e) ↦ { ⎇ e.k.cmp(k).is_eq() { Some(e.v) } ⇝ { None } },
-    None ↦ None
-  }
+  ⎇ i < data.len() {
+    e ≔ data[i];
+    ⎇ e.k.cmp(k).is_eq() { Some(e.v) } ⇝ { None }
+  } ⇝ { None }
 }
 
 // Khoá tăng nghiêm ngặt theo cmp. Chỉ {mem} có thể abort khi hết bộ nhớ.

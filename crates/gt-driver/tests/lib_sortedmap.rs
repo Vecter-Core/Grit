@@ -238,7 +238,7 @@ fn sortedmap_matches_btreemap() {
             .unwrap_or_else(|e| panic!("#{seed}: backend lỗi: {e}"));
             let r =
                 gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(30)));
-            let _ = std::fs::remove_file(&exe);
+            let _ = std::fs::remove_dir_all(&dir);
             assert_eq!(r.end, RunEnd::Normal, "#{seed}: exe {:?}", r.end);
             let got: Option<u64> = r.value.as_deref().and_then(|v| v.trim().parse().ok());
             assert_eq!(got, Some(want), "#{seed}: exe LLVM ≠ mô hình\n{src}");
