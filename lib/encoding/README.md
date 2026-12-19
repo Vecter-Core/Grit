@@ -1,7 +1,7 @@
 # encoding
 
 Gói Grit độc lập, không cần std. Trong `[dependencies]` của gói cùng cấp thêm
-`encoding = { path = "../encoding" }`. Các hàm dùng `usize` 64 bit trên nền x86-64.
+`encoding = { path = "../encoding" }`. Hai hàm độ dài dùng `*?` và `+?` để kiểm tràn theo `usize`.
 
 ## Mã hóa
 
@@ -31,10 +31,13 @@ DecodeError hỗ trợ Copy và Eq. Chỉ số InvalidByte bắt đầu từ 0 t
 
 `cargo test -p gt-driver --features llvm --test lib_encoding -- --test-threads=2`
 
-Bảy véc-tơ RFC 4648 §10 và 32 ca ngẫu nhiên tất định. Mỗi ca sinh hai
+Không cần LLVM để kiểm độ dài qua MIR với `cargo test -p gt-driver --no-default-features --test lib_encoding -- --test-threads=2`.
+
+Nhóm Vec dùng bảy véc-tơ RFC 4648 §10 và 32 ca ngẫu nhiên tất định.
+Nhóm độ dài dùng các độ dài 0 đến 6 và 32 mẫu ngẫu nhiên kèm biên tràn, tổng cộng 39
 chương trình. Hàm độ dài so Rust, MIR và LLVM. Hàm dùng Vec so Rust và LLVM
 vì MIR chưa mô phỏng Arena (như std2_lib). Kiểm cả nội dung sau lỗi.
-Mỗi đột biến dưới đây làm exe khác mô hình, exit 101. tools/mut_std.py
+Mỗi đột biến trong bảng LIB-ENC ban đầu làm exe khác mô hình, exit 101. tools/mut_std.py
 cố định đường dẫn std nên các thay đổi được chọn tay.
 
 | Đột biến | Nguồn | Kết quả (ca đầu) |
@@ -47,3 +50,29 @@ cố định đường dẫn std nên các thay đổi được chọn tay.
 | Chỉ bác bit dư trước đệm khi carry > 16 | tay | Giết #0 |
 | Lỗi hex cắt out về 0 | tay | Giết #0 |
 | Ký tự URL 62 dùng dấu chấm | tay | Giết #0 |
+
+### Phản biện LIB-ENCFIX
+
+Trên commit 02e12ae7, cả 17 đột biến đều bị giết ngay ở ca cố định
+số 0. Số dòng tính theo encoding.gt trước khi thay hằng 64 bit.
+Phép đổi dòng 16 loại đúng nhóm cuối còn vừa khi đuôi có đệm dài 4.
+
+| Dòng | Thay đổi | Nguồn | Exit | Kết quả exe ở ca 0 |
+|---|---|---|---|---|
+| 136 | `carry != 0u8` → `carry != 0u8 ∧ n - i == 2usize` | tay | 101 | LLVM ≠ mô hình |
+| 158 | `carry != 0u8` → `carry != 0u8 ∧ n % 4usize == 2usize` | tay | 101 | LLVM ≠ mô hình |
+| 34 | `48u8` → `47u8` | tay | 101 | Dừng vì tràn |
+| 34 | `57u8` → `58u8` | tay | 101 | LLVM ≠ mô hình |
+| 35 | `65u8` → `64u8` | tay | 101 | LLVM ≠ mô hình |
+| 36 | `97u8` → `96u8` | tay | 101 | LLVM ≠ mô hình |
+| 36 | `102u8` → `103u8` | tay | 101 | Dừng vì tràn |
+| 105 | `65u8` → `64u8` | tay | 101 | Dừng vì tràn |
+| 105 | `90u8` → `91u8` | tay | 101 | LLVM ≠ mô hình |
+| 106 | `97u8` → `96u8` | tay | 101 | LLVM ≠ mô hình |
+| 106 | `122u8` → `123u8` | tay | 101 | LLVM ≠ mô hình |
+| 107 | `48u8` → `47u8` | tay | 101 | LLVM ≠ mô hình |
+| 107 | `57u8` → `58u8` | tay | 101 | LLVM ≠ mô hình |
+| 109 | `c == symbol(63u8, url)` → `c == symbol(63u8, url) ∨ c == 47u8` | tay | 101 | LLVM ≠ mô hình |
+| 132 | `s[n - 1usize] != 61u8` → `s[n - 1usize] != 61u8 ∧ sextet(s[n - 1usize], url) != 255u8` | tay | 101 | LLVM ≠ mô hình |
+| 115 | `s[i] == 61u8` → `s[i] == 61u8 ∧ i + 1usize == s.len()` | tay | 101 | LLVM ≠ mô hình |
+| 16 | `⎇ q >` → `⎇ (tail == 4usize ∧ q == 4611686018427387902usize) ∨ q >` | tay | 101 | LLVM ≠ mô hình |
