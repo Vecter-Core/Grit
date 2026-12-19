@@ -881,3 +881,39 @@ fn add_spaced_header() {
 fn add_spaced_commented_header() {
     check_add(&add_fixture("dep", "[dependencies ] # c"), "dep", "dep");
 }
+
+fn check_insert(before: &str, after: &str) {
+    let d = add_fixture("dep", "[dependencies]");
+    write(&d, "other/rig.toml", &manifest("other", &[]));
+    write(&d, "other/src/other.gt", "◈ ƒ zero() → u32 ! ∅ { 0u32 }\n");
+    write(&d, "rig.toml", before);
+    let o = rig(&d, &["add", "dep"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert_eq!(std::fs::read_to_string(d.join("rig.toml")).unwrap(), after);
+}
+
+const PACKAGE: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\n";
+const ENTRY: &str = "base = { path = \"dep\" }\n";
+
+#[test]
+fn add_final_comment() {
+    let before = format!("{PACKAGE}[dependencies]\n# end\n");
+    check_insert(&before, &format!("{before}{ENTRY}"));
+}
+
+#[test]
+fn add_existing_before_package() {
+    let deps = "[dependencies]\nother = { path = \"other\" }\n";
+    check_insert(
+        &format!("{deps}{PACKAGE}"),
+        &format!("{deps}{ENTRY}{PACKAGE}"),
+    );
+}
+
+#[test]
+fn add_disabled_header() {
+    check_insert(
+        &format!("[dependencies]\n# [dev]\n{PACKAGE}"),
+        &format!("[dependencies]\n{ENTRY}# [dev]\n{PACKAGE}"),
+    );
+}

@@ -196,8 +196,28 @@ mod tests {
 
     #[test]
     fn quote_round_trip() {
-        for s in ["", "\"", "\\", "\\\"", "#", "tiếng Việt", "\n", "\t"] {
+        for s in [
+            "",
+            "\"",
+            "\\",
+            "\\\"",
+            "#",
+            "tiếng Việt",
+            "\n",
+            "\t",
+            r#"a"\b#"#,
+            r#"\\""#,
+            "=",
+            ",",
+            "}",
+            "x = y",
+        ] {
             let encoded = quote(s).expect("mã hoá");
+            let doc = parse(&format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\n[dependencies]\nx = {{ path = {encoded} }}\n")).unwrap();
+            let Value::Table(t) = &doc["dependencies"]["x"].0 else {
+                panic!()
+            };
+            assert_eq!(t["path"], s);
             assert!(!encoded.contains(['\n', '\t']));
             assert_eq!(
                 parse_string(&encoded, 1).expect("đọc lại"),
