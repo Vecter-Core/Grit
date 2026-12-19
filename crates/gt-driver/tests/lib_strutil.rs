@@ -180,6 +180,7 @@ fn run(src: &str, seed: usize, pure: bool) {
         .map(|d| format!("{}: {}", d.code.as_str(), d.message))
         .collect();
     assert!(codes.is_empty(), "#{seed}: gritc từ chối: {codes:?}\n{src}");
+    assert!(res.verdict.allows_output(), "#{seed}: cổng đóng");
     #[cfg(feature = "llvm")]
     {
         use gt_driver::pipeline::{attestation, mir_dump};
@@ -202,8 +203,7 @@ fn run(src: &str, seed: usize, pure: bool) {
         let seconds = if !pure && seed == 0 { 2 } else { 30 };
         let r =
             gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(seconds)));
-        std::fs::remove_file(&exe).unwrap();
-        std::fs::remove_dir(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(r.end, RunEnd::Normal, "#{seed}: exe {:?}", r.end);
         let got: Option<u64> = r.value.as_deref().and_then(|v| v.trim().parse().ok());
         assert_eq!(got, Some(want), "#{seed}: exe LLVM ≠ mô hình\n{src}");
