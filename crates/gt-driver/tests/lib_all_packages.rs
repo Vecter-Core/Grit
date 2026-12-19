@@ -41,6 +41,7 @@ fn all_library_packages_work_together() {
     sample = (sample ^ (sample >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
     sample = (sample ^ (sample >> 27)).wrapping_mul(0x94d049bb133111eb);
     sample ^= sample >> 31;
+    let formatted = format!(r#"A\"A\"{:x}"#, 42);
     let src = format!(
         r#"ƒ main() → u64 ! {{mem}} {{
  ar ≔ Arena::new();
@@ -62,8 +63,10 @@ fn all_library_packages_work_together() {
  ⎇ ¬(encoding::hex_encoded_len(7usize) == Some({hex}usize)) {{ errors_ ← errors_ + 64u64; }} ⇝ {{ }}
  ⎇ ¬(std::is_ascii_ws(32u8) == {ws} ∧ ¬std::is_ascii_ws(65u8)) {{ errors_ ← errors_ + 128u64; }} ⇝ {{ }}
  ⎇ ¬(strutil::eq_ignore_ascii_case("A","a") == {equal} ∧ ¬strutil::eq_ignore_ascii_case("A","b")) {{ errors_ ← errors_ + 256u64; }} ⇝ {{ }}
+ ⎇ numfmt::u64_into(&!out,42u64,16u32,false,numfmt::default_spec()) ∧ out.len() == {total}usize ∧ out.as_slice().starts_with("{formatted}".as_bytes()) {{ }} ⇝ {{ errors_ ← errors_ + 512u64; }}
  errors_
 }}"#,
+        total = 4 + format!("{:x}", 42).len(),
         count = [7u64, 9].len(),
         ws = b' '.is_ascii_whitespace(),
         equal = "A".eq_ignore_ascii_case("a"),
