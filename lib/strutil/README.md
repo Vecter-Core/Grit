@@ -27,7 +27,7 @@ Sáu đột biến ban đầu dùng số ca của LIB-TEXT trước khi bổ sun
 
 ### Phản biện LIB-TEXTFIX
 
-Ca #0 kiểm từng byte của U+007F, U+0080, U+07FF, U+0800, U+FFFF, U+10000 và U+10FFFF, kể cả byte nối 0x80 và 0xBF. Chương trình Arena #0 có giới hạn chạy 2 giây để bắt việc lặp vô ích khi nối chuỗi rỗng một tỷ lần. Mỗi ca kiểm ghép 0 và 1 phần. Khi ghép nhiều phần, #1 dùng dấu tách rỗng và #5 dùng “界”. Các ca #7–10 so sánh chuỗi cùng độ dài khác byte cuối, gồm cả hai cặp ký hiệu lệch 32.
+Ca #0 kiểm từng byte của U+007F, U+0080, U+07FF, U+0800, U+FFFF, U+10000 và U+10FFFF, kể cả byte nối 0x80 và 0xBF. Mỗi chương trình Arena gọi `repeat_into` với chuỗi rỗng và số lần lặp là một tỷ. Bộ chạy exe đặt timeout 60 giây để bắt trường hợp thiếu đường tắt. Mỗi ca kiểm ghép 0 và 1 phần. Khi ghép nhiều phần, #1 dùng dấu tách rỗng và #5 dùng “界”. Các ca #7–10 so sánh chuỗi cùng độ dài khác byte cuối, gồm cả hai cặp ký hiệu lệch 32.
 
 Mỗi dòng dưới đây là một lần chạy riêng với LLVM, Cargo trả 101. Ca sai cho kết quả khác Rust, riêng dòng cuối vượt thời gian.
 

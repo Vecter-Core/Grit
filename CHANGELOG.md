@@ -3,6 +3,7 @@
 Định dạng: mới nhất ở trên. Số phiên bản ở `gritc --version` / `Cargo.toml` (gt-driver, rig). Nền đã kiểm: Linux x86_64 (dòng Seed) và Windows x86_64 (cổng 2026-11-18, xem `docs/HISTORY.md`).
 
 ## Chưa phát hành — L17 (Gemini V4, nhánh `claude/cool-cray-hqha6n`)
+- **Thêm (thư viện, phiên Hỗ trợ)** — chín gói Grit trong `lib/` dùng qua `rig` cạnh `std`: `checksum`, `encoding`, `collections` (Deque, Heap, SortedMap), `bitops`, `random`, `strutil`, `hashes`, `json` (bảng ở `lib/README.md`). Không đổi compiler, runtime hay `std`. Chỗ vướng ngôn ngữ ghi ở `docs/LIB_BLOCKERS.md` (LB-1 E0205 toàn đồ thị, LB-2 thiếu chuyển `u32` → `char`).
 - **Sửa (L17-E, V4-33)** — `rig add` nhận `[dependencies] # deps` và `[ dependencies ]` (cùng quy tắc tiêu đề với bộ phân tích), và giữ chú thích của mục kế. `rig add` và `rig new` ghi đúng đường dẫn chứa dấu nháy kép trong TOML.
 
 - **APPSTD** — `csv2json`, `difflite` và `todo` dùng `../../lib/std` và lock mới để chạy được `rig check` ngoài `D:/Grit`.

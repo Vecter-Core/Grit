@@ -155,3 +155,83 @@
   // Xoá hết, giữ bộ nhớ.
   ƒ clear(&!self) ! ∅ { self.data.clear(); }
 }
+
+▢ Ent<K, V> { k: K, v: V }
+⊐ <K: Copy, V: Copy> Copy for Ent<K, V> { }
+
+// Khoảng [lo, hi) co ít nhất một ô mỗi bước, dừng ngay khi rỗng.
+ƒ bound<K: Ord + Copy, V: Copy>(data: &[Ent<K, V>], k: &K, upper: bool) → usize ! ∅ {
+  n ≔ data.len();
+  μlo ≔ 0usize;
+  μhi ≔ n;
+  μsteps ≔ 0usize;
+  ⟳ steps < n ↓ n - steps {
+    ⎇ lo < hi {
+      mid ≔ lo + (hi - lo) / 2usize;
+      order ≔ data[mid].k.cmp(k);
+      ⎇ (⌥ order { Ordering::Less ↦ true, Ordering::Equal ↦ upper, Ordering::Greater ↦ false }) {
+        lo ← mid + 1usize;
+      } ⇝ { hi ← mid; }
+      steps ← steps + 1usize;
+    } ⇝ { steps ← n; }
+  }
+  lo
+}
+
+// Chỉ nhận phần tử tại cận dưới nếu khoá bằng k.
+ƒ value_at<K: Ord + Copy, V: Copy>(data: &[Ent<K, V>], i: usize, k: &K) → Option<V> ! ∅ {
+  ⎇ i < data.len() {
+    e ≔ data[i];
+    ⎇ e.k.cmp(k).is_eq() { Some(e.v) } ⇝ { None }
+  } ⇝ { None }
+}
+
+// Khoá tăng nghiêm ngặt theo cmp. Chỉ {mem} có thể abort khi hết bộ nhớ.
+◈ ▢ SortedMap<'a, K, V> { data: Vec<'a, Ent<K, V>> }
+
+⊐ <'a, K: Ord + Copy, V: Copy> SortedMap<'a, K, V> {
+  // Tạo ánh xạ rỗng.
+  ƒ new(a: &'a Arena) → SortedMap<'a, K, V> ! {mem} { SortedMap { data: Vec::new(a) } }
+  // Số khoá hiện có.
+  ƒ len(&self) → usize ! ∅ { self.data.len() }
+  // Kiểm tra rỗng.
+  ƒ is_empty(&self) → bool ! ∅ { self.len() == 0usize }
+
+  // Vị trí đầu tiên có khoá ≥ k, hoặc len.
+  ƒ lower_bound(&self, k: &K) → usize ! ∅ { bound(self.data.as_slice(), k, false) }
+  // Vị trí đầu tiên có khoá > k, hoặc len.
+  ƒ upper_bound(&self, k: &K) → usize ! ∅ { bound(self.data.as_slice(), k, true) }
+  // Tra giá trị, thiếu trả None.
+  ƒ get(&self, k: &K) → Option<V> ! ∅ { value_at(self.data.as_slice(), self.lower_bound(k), k) }
+  // Kiểm tra khoá tồn tại.
+  ƒ contains_key(&self, k: &K) → bool ! ∅ { self.get(k).is_some() }
+  // Chèn mới hoặc giữ khoá cũ và thay giá trị, trả giá trị trước đó.
+  ƒ insert(&!self, k: K, v: V) → Option<V> ! {mem} {
+    i ≔ self.lower_bound(&k);
+    old ≔ value_at(self.data.as_slice(), i, &k);
+    ⎇ old.is_some() {
+      μs ≔ self.data.as_mut_slice();
+      s[i].v ← v;
+    } ⇝ { self.data.insert(i, Ent { k: k, v: v }); }
+    old
+  }
+  // Xoá và trả giá trị, thiếu trả None.
+  ƒ remove(&!self, k: &K) → Option<V> ! ∅ {
+    i ≔ self.lower_bound(k);
+    old ≔ value_at(self.data.as_slice(), i, k);
+    ⎇ old.is_some() { self.data.remove(i); } ⇝ { }
+    old
+  }
+  // Cặp ở chỉ số i tính từ 0, ngoài phạm vi trả None.
+  ƒ entry_at(&self, i: usize) → Option<(K, V)> ! ∅ {
+    ⌥ self.data.get(i) { Some(e) ↦ Some((e.k, e.v)), None ↦ None }
+  }
+  // Cặp nhỏ nhất theo khoá, rỗng trả None.
+  ƒ first(&self) → Option<(K, V)> ! ∅ { self.entry_at(0usize) }
+  // Cặp lớn nhất theo khoá, rỗng trả None.
+  ƒ last(&self) → Option<(K, V)> ! ∅ {
+    ⎇ self.is_empty() { None } ⇝ { self.entry_at(self.len() - 1usize) }
+  }
+  // Xoá hết, giữ bộ nhớ.
+  ƒ clear(&!self) ! ∅ { self.data.clear(); }
+}
