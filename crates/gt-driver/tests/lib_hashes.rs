@@ -33,6 +33,10 @@ fn inputs(main: &str) -> Vec<SourceInput> {
 }
 // FIPS 180-4. Sinh hằng từ phần lẻ căn bậc hai và ba của số nguyên tố.
 fn model(data: &[u8]) -> [u8; 32] {
+    with_length(data, data.len() as u64 * 8)
+}
+
+fn with_length(data: &[u8], bits: u64) -> [u8; 32] {
     let primes: Vec<u32> = (2..)
         .filter(|n| (2..*n).all(|d| n % d != 0))
         .take(64)
@@ -45,7 +49,7 @@ fn model(data: &[u8]) -> [u8; 32] {
     while msg.len() % 64 != 56 {
         msg.push(0)
     }
-    msg.extend(((data.len() as u64) * 8).to_be_bytes());
+    msg.extend(bits.to_be_bytes());
     for chunk in msg.as_chunks::<64>().0 {
         let mut w: Vec<u32> = chunk
             .as_chunks::<4>()
@@ -96,9 +100,26 @@ fn fnv(data: &[u8]) -> (u32, u64) {
 #[test]
 fn hashes_matches_rust() {
     #[cfg(feature = "llvm")]
-    let dir = std::env::temp_dir().join(format!("gt-hashes-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "gt-hashes-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
     #[cfg(feature = "llvm")]
-    std::fs::create_dir_all(&dir).expect("tạo thư mục");
+    std::fs::create_dir(&dir).expect("tạo thư mục");
+    #[cfg(feature = "llvm")]
+    let _cleanup = {
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        Cleanup(dir.clone())
+    };
     let mut rng = Rng(0xdead_beef_cafe_1234);
     let mut cases = vec![
         vec![],
@@ -118,6 +139,7 @@ fn hashes_matches_rust() {
     }
     assert_eq!(fnv(b""), (0x811c9dc5, 0xcbf29ce484222325));
     assert_eq!(fnv(b"a"), (0xe40c292c, 0xaf63dc4c8601ec8c));
+    assert_eq!(fnv(b"foobar"), (0xbf9cf968, 0x85944171f73967e8));
     for n in [55, 56, 63, 64, 119, 120, 300]
         .into_iter()
         .chain((0..32).map(|_| rng.next() as usize % 301))
@@ -148,15 +170,24 @@ fn hashes_matches_rust() {
         } else {
             array(data)
         };
-        let mut calls = String::from("s.update(&v[..0usize]);");
+        let mut calls = String::new();
         if large {
             calls.push_str(
                 "μj ≔ 0usize; ⟳ j < 1000usize ↓ 1000usize - j { s.update(&v[..]); j ← j + 1; }",
             );
         } else {
             let mut pos = 0;
+            if data.len() == 300 {
+                calls.push_str(&format!(
+                    "s.update(&v[..65usize]); snap_ ≔ s;
+                    s.update(&v[..0usize]); s.update(&v[65usize..205usize]);
+                    snap_.finish(&!one); verify_(&one, &{}, &!err_);",
+                    array(&model(&data[..65]))
+                ));
+                pos = 205;
+            }
             while pos < data.len() {
-                let next = (pos + 1 + rng.next() as usize % 41).min(data.len());
+                let next = (pos + 1 + rng.next() as usize % 140).min(data.len());
                 calls.push_str(&format!("s.update(&v[{pos}usize..{next}usize]);"));
                 pos = next;
             }
@@ -171,11 +202,27 @@ fn hashes_matches_rust() {
             )
         };
         let extra = if large { "" } else { " ∨ one[i] ≠ want[i]" };
+        // Trạng thái giả lập sau 2^61 - 1 byte, giữ IV và 63 byte đuôi bằng 0.
+        let wrap = if seed == 0 {
+            format!(
+                "μnear_ ≔ hashes::near_limit_();
+                near_.finish(&!one); verify_(&one, &{}, &!err_);
+                near_.update(&v[..]); near_.finish(&!one); verify_(&one, &{}, &!err_);",
+                array(&with_length(&[0; 63], u64::MAX - 7)),
+                array(&with_length(&[0; 64], 0))
+            )
+        } else {
+            String::new()
+        };
         let src = format!(
-            "ƒ main() → u64 ! ∅ {{
-v ≔ {input}; μs ≔ hashes::Sha256::new(); {calls}
-μout ≔ [0u8;32]; μone ≔ [0u8;32]; μtxt ≔ [0u8;64]; μerr_ ≔ 0u64;
-s.finish(&!out); {once} hashes::hex_digest32(&out,&!txt);
+            "ƒ verify_(got_: &[u8;32], expected_: &[u8;32], result_: &!u64) ! ∅ {{
+ μj_ ≔ 0usize;
+ ⟳ j_ < 32usize ↓ 32usize - j_ {{ ⎇ got_[j_] ≠ expected_[j_] {{ *result_ ← 4u64; }} j_ ← j_ + 1; }}
+}}
+ƒ main() → u64 ! ∅ {{
+v ≔ {input}; μs ≔ hashes::Sha256::new();
+μout ≔ [0xAAu8;32]; μone ≔ [0xAAu8;32]; μtxt ≔ [0xAAu8;64]; μerr_ ≔ 0u64;
+{wrap} {calls} one ← [0xAAu8;32]; s.finish(&!out); {once} hashes::hex_digest32(&out,&!txt);
 want ≔ {}; ascii ≔ {};
 μi ≔ 0usize;
 ⟳ i < 32usize ↓ 32usize - i {{ ⎇ out[i] ≠ want[i]{extra} {{ err_ ← 2u64; }} i ← i + 1; }}
@@ -196,7 +243,12 @@ err_ }}",
         ] {
             *counts.entry(name).or_insert(0usize) += usize::from(src.contains(name));
         }
-        let mut res = check(&inputs(&src), &Options::default()).expect("đầu vào hợp lệ");
+        let mut sources = inputs(&src);
+        if seed == 0 {
+            sources[1].text.push_str("
+◈ ƒ near_limit_() → Sha256 ! ∅ { μctx_ ≔ Sha256::new(); ctx_.bits ← 18446744073709551608u64; ctx_ }");
+        }
+        let mut res = check(&sources, &Options::default()).expect("đầu vào hợp lệ");
         let codes: Vec<String> = res
             .report
             .diagnostics
@@ -248,7 +300,6 @@ err_ }}",
         let mir = got.expect("mask MIR");
         assert_eq!(mir, 0, "MIR #{seed}");
     }
-    #[cfg(feature = "llvm")]
-    std::fs::remove_dir_all(dir).unwrap();
+
     assert!(counts.values().all(|&n| n >= 30));
 }
