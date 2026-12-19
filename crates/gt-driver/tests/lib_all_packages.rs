@@ -47,13 +47,14 @@ fn all_library_packages_work_together() {
  μq ≔ collections::Deque::new(&ar);
  q.push_back(7u64); q.push_back(9u64);
  μout ≔ Vec::new(&ar);
+ csv::write_field_into(&!out,"A".as_bytes(),44u8);
  json::write_string_into(&!out,"A");
  μrng ≔ random::SplitMix64::new(0u64);
  sample ≔ rng.next_u64();
  data_ ≔ [{byte}u8];
  μerrors_ ≔ 0u64;
  ⎇ ¬(q.len() == {count}usize ∧ q.pop_front() == Some(7u64) ∧ q.pop_front() == Some(9u64)) {{ errors_ ← errors_ + 1u64; }} ⇝ {{ }}
- ⎇ ¬(out.len() == {length}usize ∧ out.as_slice().starts_with("\"A\"".as_bytes())) {{ errors_ ← errors_ + 2u64; }} ⇝ {{ }}
+ ⎇ ¬(out.len() == {length}usize ∧ out.as_slice().starts_with("A\"A\"".as_bytes())) {{ errors_ ← errors_ + 2u64; }} ⇝ {{ }}
  ⎇ ¬(sample == {sample}u64) {{ errors_ ← errors_ + 4u64; }} ⇝ {{ }}
  ⎇ ¬(bitops::lo32(sample) == {low}u32) {{ errors_ ← errors_ + 8u64; }} ⇝ {{ }}
  ⎇ ¬(checksum::adler32(&data_[..1usize]) == {adler}u32) {{ errors_ ← errors_ + 16u64; }} ⇝ {{ }}
@@ -66,7 +67,7 @@ fn all_library_packages_work_together() {
         count = [7u64, 9].len(),
         ws = b' '.is_ascii_whitespace(),
         equal = "A".eq_ignore_ascii_case("a"),
-        length = r#""A""#.len(),
+        length = "A".len() + r#""A""#.len(),
         low = sample as u32,
         hex = 7 * 2
     );
