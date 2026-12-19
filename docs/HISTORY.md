@@ -687,9 +687,9 @@ define ptr @f(ptr %p) {
 - Sửa `e546cec6` dùng chung strip_comment, giữ chú thích trước mục kế, thoát chuỗi và kiểm path qua project::load trước khi khoá. rig new với GRIT_STD có nháy kép rồi rig check exit 0. `cargo fmt --all`, `cargo fmt --check`, `cargo clippy -p rig --all-targets -- -D warnings` exit 0.
 - Tắt bằng git apply -R diff của e546cec6, chạy lại hai lệnh ĐỎ cùng kết quả và exit 101, áp lại diff. Đột biến tay `110f1fd5` trong MUT_V4_L17D.jsonl, 4/4 bị giết (exit 101 từng lượt). Sau khôi phục `cargo test -p rig --lib --test rig` exit 0, 32 đạt.
 - Vận hành, không FB mới. CHƯA KIỂM Windows và cổng sạch. Chuẩn hoá gạch chéo ngược thành / CHƯA ĐỔI. Ca Unix dùng symlink để hai cách viết cùng trỏ một gói.
-- Sáu ca đỏ ở `f92c949d` gồm `add_commented_header`, `add_hash_path`, `add_quote_path`, `add_backslash_path`, `add_control_path`, `new_quote_path`. Chỉ test đơn vị kiểm thoát `\` vì CLI đổi `\` thành `/` trước quote. Kiến trúc sư bổ sung bốn ca Unix vào PLATFORM_TESTS.md ở `2aad754f`.
+- Sáu ca đỏ ở `f92c949d` gồm `add_commented_header`, `add_hash_path`, `add_quote_path`, `add_backslash_path`, `add_control_path`, `new_quote_path`. Trước `d81447ea`, chỉ test đơn vị kiểm thoát `\`. Nay CLI Unix giữ nguyên dấu này và `add_backslash_path` giết tay-FBV433-7. Kiến trúc sư bổ sung bốn ca Unix vào PLATFORM_TESTS.md ở `2aad754f`.
 - Fix2 (review PR #42). `0b4ae90f` chạy `cargo test -p rig --test rig -- add_ --test-threads=2` exit 101, chỉ `add_spaced_header` và `add_spaced_commented_header` đỏ (exit 11 khai báo hai lần). `d2633dc4` dùng chung section_header cho parse và add, chạy lại exit 0 (8 đạt).
-- `d2e86a70` so nguyên văn ba vị trí chèn và mở rộng quote_round_trip qua parse. `cargo test -p rig --lib --test rig` exit 0 (6 + 31 đạt). Đột biến tay 5 và 6 bị giết (101), 7 không chạm tới nhánh lỗi khi quote đúng (31 đạt, exit 0). Đã khôi phục mã. `2cc5fca7` tách kiểm path và sửa cách trình bày tên. Sáu hạn chế cũ FB-V4-33-1 đến 6 chưa sửa.
+- `d2e86a70` so nguyên văn ba vị trí chèn và mở rộng quote_round_trip qua parse. `cargo test -p rig --lib --test rig` exit 0 (6 + 31 đạt). Đột biến tay 5 và 6 bị giết (101), 7 không chạm tới nhánh lỗi khi quote đúng (31 đạt, exit 0). Đã khôi phục mã. `2cc5fca7` tách kiểm path và sửa cách trình bày tên. Sáu hạn chế FB-V4-33-1 đến 6 đã sửa sau đó ở `d81447ea`.
 - Kiểm cuối Linux fix2 trên `2cc5fca7`. Preflight, `cargo test -p rig -- --test-threads=2` (80 đạt, 3 bỏ qua có sẵn), `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings`, `python tools/platform_tests.py` đều exit 0. CHƯA KIỂM Windows thật và cổng sạch.
 
 ## APPSTD — đường dẫn std của apps/ (2026-12-19, Codex)
@@ -714,8 +714,57 @@ Lệnh Giang 2026-12-19: mở phiên "Hỗ trợ" song song phiên phát triển
 
 - ĐỎ `742b7817`. `cargo test -p rig --test rig -- --test-threads=2` exit 101, 32 đạt, 7 đỏ gồm `add_crlf`, `add_rollback_error`, `add_lock_error`, `add_invalid_utf8`, `new_invalid_utf8`, `new_cleanup`, `add_backslash_path`. Ca cuối đổi kỳ vọng có chủ đích theo quyết định 6, dùng thư mục Unix thật `a\b`. Ghi chú cũ về chỉ kiểm thoát `\` bằng test đơn vị chỉ áp dụng trước bản sửa này.
 - Sửa `d81447ea`. Giữ byte gốc, giữ CRLF đồng nhất, báo lỗi hoàn nguyên, phục hồi khi lỗi khoá, kiểm UTF-8 cả ở đối số và std, dọn gói tạo dở, chỉ đổi dấu phân cách trên Windows. Linux, preflight và dựng runtime release exit 0. `cargo test -p rig -- --test-threads=2` exit 0 (88 đạt, 3 bỏ qua có sẵn). `cargo fmt --all`, `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings`, `python tools/platform_tests.py` đều exit 0.
-- Kiểm tay với RLIMIT_FSIZE 190 byte, bỏ qua SIGXFSZ để nhận lỗi OS 27 khi ghi khoá. Hai lần add exit 13, manifest nguyên byte, khoá cũ nguyên byte hoặc khoá mới bị xoá. Liên kết tượng trưng tới khoá thường vẫn giữ sau add và check --locked exit 0.
 - Tắt sửa bằng `git show 742b7817:<tệp>` cho cli.rs và main.rs rồi chạy lại lệnh ĐỎ, exit 101 đúng bảy ca trên. Khôi phục mã. Sổ `242bde96`, tay-FBV433-1..7 trong MUT_V4_L17D.jsonl, cả 7 exit 101 đúng test đích, kể cả bỏ thoát gạch ngược trong quote qua CLI. Sau khôi phục, lệnh tích hợp trên exit 0, 39 đạt. Windows thật và cổng sạch CHƯA KIỂM.
+
+### FB-V4-33 fix2 (2026-12-19 UTC, Codex, PR #48)
+
+- `72ea39b3` bổ sung danh sách Windows và lý do chỉ chạy Unix. Trước và sau fix2, `cargo test -p rig -- --list > /tmp/vlist` và đối chiếu bên dưới đều exit 0. Có 88 rồi 92 tên riêng biệt, thiếu 0 ở cả hai lượt. Cuối cùng 85 tên trong danh sách Windows và 7 chỉ Unix. `python tools/platform_tests.py` exit 0 cả hai lượt.
+- `8eb533f0` tách thao tác ghi giữ hành vi cũ. `cargo test -p rig --lib manifest_write_error -- --test-threads=2` exit 101 vì đích là thư mục, lỗi OS 21 thiếu “hoàn nguyên thất bại”. `8526935a` thử ghi lại byte gốc và báo kết quả, cùng lệnh exit 0.
+- `2b3cc4d8` thêm test hai nền, phục hồi và ghi khoá với cha không tồn tại. `cargo test -p rig --lib add_tests -- --test-threads=2` exit 0 (4 đạt). `c43f2712` giới hạn chờ FIFO 30 giây, kiểm vị trí đối số và CRLF thiếu xuống dòng cuối. `cargo test -p rig --test rig -- --test-threads=2` exit 0 (39 đạt). `64589315` khôi phục nháy ngược và giải thích dọn gói.
+- `python /tmp/vmut` exit 0. Sổ MUT_V4_L17D.jsonl ghi lệnh và lỗi của từng đột biến tay 8–10 (exit 101). Bỏ hoàn nguyên manifest hoặc khoá làm mất thông báo trong `manifest_write_error` hoặc `lock_write_error`. Luôn đổi dấu khiến `path_separators` nhận `a/b` thay cho `a\b`. Đã phục hồi mã và sửa ghi chú số 4.
+- Linux, `bash tools/preflight.sh "$PWD"`, `cargo fmt --all`, `cargo test -p rig -- --test-threads=2` (92 đạt, 3 bỏ qua có sẵn), `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings` đều exit 0. Windows thật và cổng sạch CHƯA KIỂM.
+
+```bash
+set -eo pipefail
+sed -n 's/: test$//p' /tmp/vlist | LC_ALL=C sort -u >/tmp/vnames
+cat docs/platform_tests_{windows,unix_only}.list | LC_ALL=C sort -u >/tmp/vboth
+LC_ALL=C comm -23 /tmp/vnames /tmp/vboth >/tmp/vmissing
+cat /tmp/vmissing
+wc -l /tmp/vnames /tmp/vmissing
+test ! -s /tmp/vmissing
+```
+
+Kiểm tay Linux, `python /tmp/vmanual` exit 0 với mã dưới đây. Giới hạn 190 byte gây lỗi ghi khoá OS 27, hai lần add exit 13. Manifest nguyên byte, khoá cũ nguyên byte hoặc khoá mới bị xoá. Với symlink, add và check --locked exit 0, giữ liên kết. Chạy thêm `python /tmp/vpartial` (chỉ old, giới hạn 70 byte và kiểm lỗi ghi rig.toml) exit 0, add exit 13, manifest và khoá nguyên byte.
+
+```python
+from pathlib import Path
+import resource, signal, subprocess, tempfile
+rig = Path("target/debug/rig").resolve()
+def limit():
+    signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (190,190))
+for mode in ("old","new","link"):
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        for root,name,file,body in [(d,"app","main","ƒ main() → u32 ! ∅ { 0u32 }"),(d/"dep","base","base","◈ ƒ zero() → u32 ! ∅ { 0u32 }")]:
+            (root/"src").mkdir(parents=True)
+            (root/"src"/(file+".gt")).write_text(body+"\n")
+            (root/"rig.toml").write_text(f'[package]\nname = "{name}"\nversion = "0.1.0"\n\n[dependencies]\n')
+        m,k = d/"rig.toml",d/"rig.lock"
+        before = m.read_bytes()
+        if mode=="old": k.write_bytes(b"old")
+        if mode=="link":
+            (d/"real").write_bytes(b"old")
+            k.symlink_to("real")
+        a = subprocess.run([rig,"add","dep"],cwd=d,preexec_fn=None if mode=="link" else limit,capture_output=True,text=True)
+        print(mode,a.returncode,a.stderr)
+        if mode=="link":
+            assert a.returncode==0 and k.is_symlink()
+            subprocess.run([rig,"check","--locked"],cwd=d,check=True)
+        else:
+            assert a.returncode==13 and "os error 27" in a.stderr and m.read_bytes()==before
+            assert (k.read_bytes()==b"old" if mode=="old" else not k.exists())
+```
 
 ## Cổng sạch Linux trên 35da7c39 (2026-12-20, kiến trúc sư)
 
