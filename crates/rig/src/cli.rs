@@ -469,6 +469,14 @@ fn find_std() -> Option<PathBuf> {
         .find(|c| c.join("rig.toml").is_file())
 }
 
+fn manifest_path(path: &str) -> String {
+    if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    }
+}
+
 fn cmd_new(a: &Args) -> i32 {
     let [name] = a.pos.as_slice() else {
         return usage_err("`rig new` cần đúng một tên gói");
@@ -479,16 +487,21 @@ fn cmd_new(a: &Args) -> i32 {
             &format!("tên gói `{name}` không hợp lệ (chữ thường/số/`_`, bắt đầu bằng chữ cái)"),
         );
     }
-    let dir = match cwd() {
-        Ok(d) => d.join(name),
+    let parent = match cwd() {
+        Ok(d) => d,
         Err(c) => return c,
     };
+    let dir = parent.join(name);
     if dir.exists() {
         return fail(&format!("{} đã tồn tại", dir.display()));
     }
     let std_dir = if a.no_std { None } else { find_std() };
     let std_dep = match &std_dir {
-        Some(p) => match crate::toml::quote(&p.display().to_string().replace('\\', "/")) {
+        Some(p) => match p
+            .to_str()
+            .ok_or_else(|| format!("đường dẫn std không phải UTF-8: {p:?}"))
+            .and_then(|path| crate::toml::quote(&manifest_path(path)))
+        {
             Ok(value) => format!("std = {{ path = {value} }}\n"),
             Err(e) => return fail_with(E_PROJECT, &e),
         },
@@ -499,8 +512,19 @@ fn cmd_new(a: &Args) -> i32 {
             "rig: không tìm thấy lib/std (đặt GRIT_STD hoặc chạy `rig add <đường-dẫn lib/std>`); gói mới không có `std`"
         );
     }
+    if let Err(e) = std::fs::create_dir(&dir) {
+        return fail(&format!("không tạo được gói: {e}"));
+    }
+    let cleanup = |code, msg: &str| {
+        if dir == parent.join(name)
+            && let Err(e) = std::fs::remove_dir_all(&dir)
+        {
+            eprintln!("rig: không xoá được {}: {e}", dir.display());
+        }
+        fail_with(code, msg)
+    };
     let mk = || -> std::io::Result<()> {
-        std::fs::create_dir_all(dir.join("src"))?;
+        std::fs::create_dir(dir.join("src"))?;
         std::fs::write(
             dir.join("rig.toml"),
             format!(
@@ -515,18 +539,48 @@ fn cmd_new(a: &Args) -> i32 {
         Ok(())
     };
     if let Err(e) = mk() {
-        let _ = std::fs::remove_dir_all(&dir);
-        return fail(&format!("không tạo được gói: {e}"));
+        return cleanup(E_IO, &format!("không tạo được gói: {e}"));
     }
     let p = match project::load(&dir) {
         Ok(p) => p,
-        Err(e) => return fail_with(E_PROJECT, &e),
+        Err(e) => return cleanup(E_PROJECT, &e),
     };
     if let Err(e) = std::fs::write(dir.join("rig.lock"), lock::render(&p)) {
-        return fail(&format!("không ghi được rig.lock: {e}"));
+        return cleanup(E_IO, &format!("không ghi được rig.lock: {e}"));
     }
     eprintln!("rig: đã tạo gói `{name}` tại {}", dir.display());
     0
+}
+
+fn restore(path: &Path, original: Option<&[u8]>) -> String {
+    let result = match original {
+        Some(bytes) => std::fs::write(path, bytes),
+        None => match std::fs::remove_file(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        },
+    };
+    match result {
+        Ok(()) => format!("đã hoàn nguyên {}", path.display()),
+        Err(e) => format!("hoàn nguyên thất bại {}: {e}", path.display()),
+    }
+}
+
+fn write_add_lock(path: &Path, contents: String) -> Result<(), String> {
+    let old = match std::fs::symlink_metadata(path) {
+        Ok(m) if m.is_file() || (m.is_symlink() && path.is_file()) => {
+            Some(std::fs::read(path).map_err(|e| format!("không đọc được rig.lock: {e}"))?)
+        }
+        Ok(_) => return Err(format!("{} không phải tệp thường", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("không kiểm tra được rig.lock: {e}")),
+    };
+    std::fs::write(path, contents).map_err(|e| {
+        format!(
+            "không ghi được rig.lock: {e} ({})",
+            restore(path, old.as_deref())
+        )
+    })
 }
 
 fn cmd_add(a: &Args) -> i32 {
@@ -542,8 +596,8 @@ fn cmd_add(a: &Args) -> i32 {
         Err(e) => return fail_with(E_PROJECT, &e),
     };
     let manifest = dir.join("rig.toml");
-    let original = match std::fs::read_to_string(&manifest) {
-        Ok(t) => t.replace("\r\n", "\n"),
+    let original = match std::fs::read(&manifest) {
+        Ok(t) => t,
         Err(e) => return fail(&format!("không đọc được rig.toml: {e}")),
     };
     let deps = match project::parse_manifest(&dir) {
@@ -553,12 +607,25 @@ fn cmd_add(a: &Args) -> i32 {
     if deps.iter().any(|(n, _)| *n == dep_name) {
         return fail_with(E_PROJECT, &format!("đã có phụ thuộc `{dep_name}`"));
     }
-    let normalized = path.replace('\\', "/");
+    let normalized = manifest_path(path);
     let entry = match crate::toml::quote(&normalized) {
         Ok(value) => format!("{dep_name} = {{ path = {value} }}"),
         Err(e) => return fail_with(E_PROJECT, &e),
     };
-    let mut lines: Vec<String> = original.lines().map(str::to_string).collect();
+    let text = match std::str::from_utf8(&original) {
+        Ok(t) => t,
+        Err(e) => return fail(&format!("không đọc được rig.toml: {e}")),
+    };
+    let newline = if text.contains("\r\n")
+        && text
+            .split_inclusive('\n')
+            .all(|l| !l.ends_with('\n') || l.ends_with("\r\n"))
+    {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     match lines
         .iter()
         .position(|l| crate::toml::section_header(l) == Some("dependencies"))
@@ -585,7 +652,7 @@ fn cmd_add(a: &Args) -> i32 {
             lines.push(entry);
         }
     }
-    let edited = format!("{}\n", lines.join("\n"));
+    let edited = format!("{}{newline}", lines.join(newline));
     if let Err(e) = std::fs::write(&manifest, &edited) {
         return fail(&format!("không ghi được rig.toml: {e}"));
     }
@@ -603,23 +670,21 @@ fn cmd_add(a: &Args) -> i32 {
         }
         result => result,
     };
-    match loaded {
-        Ok(p) => match std::fs::write(dir.join("rig.lock"), lock::render(&p)) {
+    let (code, reason) = match loaded {
+        Ok(p) => match write_add_lock(&dir.join("rig.lock"), lock::render(&p)) {
             Ok(()) => {
-                eprintln!("rig: đã thêm phụ thuộc `{dep_name}` ({path}) và khoá lại");
-                0
+                eprintln!("rig: đã thêm phụ thuộc {dep_name} ({path}) và khoá lại");
+                return 0;
             }
-            Err(e) => fail(&format!("không ghi được rig.lock: {e}")),
+            Err(e) => (E_IO, e),
         },
-        Err(e) => {
-            // hoàn nguyên: không để rig.toml hỏng
-            let _ = std::fs::write(&manifest, original);
-            fail_with(
-                E_PROJECT,
-                &format!("không thêm được `{dep_name}`: {e} (đã hoàn nguyên rig.toml)"),
-            )
-        }
-    }
+        Err(e) => (E_PROJECT, e),
+    };
+    let rollback = restore(&manifest, Some(&original));
+    fail_with(
+        code,
+        &format!("không thêm được {dep_name}: {reason} ({rollback})"),
+    )
 }
 
 fn cmd_fmt(a: &Args) -> i32 {
