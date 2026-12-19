@@ -1,0 +1,149 @@
+// Lỗi CSV. BadLineEnding dành cho CR đơn ngoài ngoặc.
+◈ ⊔ CsvErrorKind { UnclosedQuote, QuoteInUnquoted, CharAfterQuote, BadUtf8, BadSeparator, BadLineEnding }
+// Vị trí byte từ 0, EOF bằng chiều dài nguồn.
+◈ ▢ CsvError { ◈ pos: usize, ◈ kind: CsvErrorKind }
+▢ Cell { lo: usize, hi: usize, quoted: bool }
+⊐ Copy for Cell { }
+// Bảng mượn nguồn, mỗi hàng lưu chỉ số ô đầu tiên.
+◈ ▢ Table<'a> { src: &'a [u8], cells: Vec<'a, Cell>, rows: Vec<'a, usize> }
+ƒ is_cont(c: u8) → bool ! ∅ { c >= 128u8 ∧ c <= 191u8 }
+
+// độ dài chuỗi UTF-8 hợp lệ bắt đầu tại i (2..4), 0 nếu sai (RFC 3629: không overlong, không surrogate, ≤ U+10FFFF)
+ƒ utf8_len(b: &[u8], i: usize) → usize ! ∅ {
+  c ≔ b[i];
+  ⎇ c >= 194u8 ∧ c <= 223u8 {
+    ⎇ b.len() - i >= 2 ∧ is_cont(b[i + 1]) { 2usize } ⇝ { 0usize }
+  } ⇝ { ⎇ c >= 224u8 ∧ c <= 239u8 {
+    ⎇ b.len() - i >= 3 ∧ is_cont(b[i + 2]) ∧ ((c == 224u8 ∧ b[i + 1] >= 160u8 ∧ b[i + 1] <= 191u8) ∨ (c == 237u8 ∧ b[i + 1] >= 128u8 ∧ b[i + 1] <= 159u8) ∨ (c != 224u8 ∧ c != 237u8 ∧ is_cont(b[i + 1]))) { 3usize } ⇝ { 0usize }
+  } ⇝ { ⎇ c >= 240u8 ∧ c <= 244u8 {
+    ⎇ b.len() - i >= 4 ∧ is_cont(b[i + 2]) ∧ is_cont(b[i + 3]) ∧ ((c == 240u8 ∧ b[i + 1] >= 144u8 ∧ b[i + 1] <= 191u8) ∨ (c == 244u8 ∧ b[i + 1] >= 128u8 ∧ b[i + 1] <= 143u8) ∨ (c >= 241u8 ∧ c <= 243u8 ∧ is_cont(b[i + 1]))) { 4usize } ⇝ { 0usize }
+  } ⇝ { 0usize } } }
+}
+ƒ valid_sep(c: u8) → bool ! ∅ { c < 128u8 ∧ c != 34u8 ∧ c != 13u8 ∧ c != 10u8 }
+
+// Đọc toàn bảng. Chỉ có thể abort khi cấp phát.
+◈ ƒ parse<'a>(a: &'a Arena, src: &'a [u8], sep: u8) → Result<Table<'a>, CsvError> ! {mem} {
+  ⎇ ¬valid_sep(sep) { ⏎ Err(CsvError { pos: 0usize, kind: CsvErrorKind::BadSeparator }); } ⇝ { }
+  μcells ≔ Vec::new(a);
+  μrows ≔ Vec::new(a);
+  μi ≔ 0usize;
+  μlo ≔ 0usize;
+  μinside ≔ false;
+  μquoted ≔ false;
+  μnew_row ≔ true;
+  // Mỗi vòng tăng i đúng 1. next bỏ qua byte tiếp của UTF-8, CRLF hoặc cặp ngoặc.
+  μnext ≔ 0usize;
+  ⟳ i < src.len() ↓ src.len() - i {
+    ⎇ i == next {
+      ⎇ new_row { rows.push(cells.len()); new_row ← false; } ⇝ { }
+      c ≔ src[i];
+      μstep ≔ 1usize;
+      ⎇ ¬inside ∧ (c == sep ∨ c == 10u8 ∨ c == 13u8) {
+        ⎇ c == 13u8 {
+          ⎇ i + 1usize == src.len() ∨ src[i + 1usize] != 10u8 { ⏎ Err(CsvError { pos: i, kind: CsvErrorKind::BadLineEnding }); } ⇝ { }
+          step ← 2usize;
+        } ⇝ { }
+        cells.push(Cell { lo: lo, hi: i, quoted: quoted });
+        new_row ← c != sep;
+        quoted ← false;
+        lo ← i + step;
+      } ⇝ { ⎇ quoted ∧ ¬inside {
+        ⏎ Err(CsvError { pos: i, kind: CsvErrorKind::CharAfterQuote });
+      } ⇝ { ⎇ c == 34u8 {
+        ⎇ inside {
+          ⎇ i + 1usize < src.len() ∧ src[i + 1usize] == 34u8 { step ← 2usize; } ⇝ { inside ← false; }
+        } ⇝ {
+          ⎇ i != lo { ⏎ Err(CsvError { pos: i, kind: CsvErrorKind::QuoteInUnquoted }); } ⇝ { }
+          inside ← true;
+          quoted ← true;
+        }
+      } ⇝ { ⎇ c >= 128u8 {
+        step ← utf8_len(src,i);
+        ⎇ step == 0usize { ⏎ Err(CsvError { pos: i, kind: CsvErrorKind::BadUtf8 }); } ⇝ { }
+      } ⇝ { } } } }
+      next ← i + step;
+    } ⇝ { }
+    i ← i + 1usize;
+  }
+  ⎇ inside { ⏎ Err(CsvError { pos: i, kind: CsvErrorKind::UnclosedQuote }); } ⇝ { }
+  ⎇ ¬new_row { cells.push(Cell { lo: lo, hi: i, quoted: quoted }); } ⇝ { }
+  Ok(Table { src: src, cells: cells, rows: rows })
+}
+// Số bản ghi, thuần, không abort.
+◈ ƒ records<'a>(t: &Table<'a>) → usize ! ∅ { t.rows.len() }
+// Số ô, 0 nếu hàng không tồn tại. Thuần, không abort.
+◈ ƒ fields<'a>(t: &Table<'a>, r: usize) → usize ! ∅ {
+  s ≔ t.rows.as_slice();
+  ⎇ r >= s.len() { ⏎ 0usize; } ⇝ { }
+  end ≔ ⎇ r + 1usize < s.len() { s[r + 1usize] } ⇝ { t.cells.len() };
+  end - s[r]
+}
+ƒ cell<'a>(t: &Table<'a>, r: usize, f: usize) → Option<Cell> ! ∅ {
+  ⎇ f < fields(t,r) { Some(t.cells.as_slice()[t.rows.as_slice()[r] + f]) } ⇝ { None }
+}
+// Cả ngoặc ngoài, None nếu thiếu ô. Thuần, không abort.
+◈ ƒ field_raw<'a>(t: &Table<'a>, r: usize, f: usize) → Option<&'a [u8]> ! ∅ {
+  ⌥ cell(t,r,f) { None ↦ None, Some(x) ↦ Some(&t.src[x.lo..x.hi]) }
+}
+// Nối nội dung đã giải, false nếu thiếu ô. Chỉ abort khi cấp phát.
+◈ ƒ field_into<'a,'b>(t: &Table<'a>, r: usize, f: usize, out: &!Vec<'b,u8>) → bool ! {mem} {
+  ⌥ cell(t,r,f) { None ↦ false, Some(x) ↦ {
+    μi ≔ ⎇ x.quoted { x.lo + 1usize } ⇝ { x.lo };
+    end ≔ ⎇ x.quoted { x.hi - 1usize } ⇝ { x.hi };
+    ⟳ i < end ↓ end - i {
+      c ≔ t.src[i];
+      out.push(c);
+      ⎇ c == 34u8 { i ← i + 1usize; } ⇝ { }
+      i ← i + 1usize;
+    }
+    true
+  } }
+}
+// So byte đã giải, false nếu thiếu ô. Thuần, không abort.
+◈ ƒ field_eq<'a>(t: &Table<'a>, r: usize, f: usize, s: &str) → bool ! ∅ {
+  ⌥ cell(t,r,f) { None ↦ false, Some(x) ↦ {
+    μi ≔ ⎇ x.quoted { x.lo + 1usize } ⇝ { x.lo };
+    end ≔ ⎇ x.quoted { x.hi - 1usize } ⇝ { x.hi };
+    μj ≔ 0usize;
+    ⟳ i < end ↓ end - i {
+      c ≔ t.src[i];
+      ⎇ j >= s.len() ∨ c != s.as_bytes()[j] { ⏎ false; } ⇝ { }
+      j ← j + 1usize;
+      ⎇ c == 34u8 { i ← i + 1usize; } ⇝ { }
+      i ← i + 1usize;
+    }
+    j == s.len()
+  } }
+}
+ƒ needs_quotes(s: &[u8], sep: u8) → bool ! ∅ {
+  μi ≔ 0usize;
+  ⟳ i < s.len() ↓ s.len() - i {
+    c ≔ s[i];
+    ⎇ c == sep ∨ c == 34u8 ∨ c == 10u8 ∨ c == 13u8 ∨ ((i == 0usize ∨ i + 1usize == s.len()) ∧ std::is_ascii_ws(c)) { ⏎ true; } ⇝ { }
+    i ← i + 1usize;
+  }
+  false
+}
+// Nối một ô, nhân đôi ngoặc. Chỉ abort khi cấp phát.
+◈ ƒ write_field_into<'a>(out: &!Vec<'a,u8>, s: &[u8], sep: u8) ! {mem} {
+  q ≔ needs_quotes(s,sep);
+  ⎇ q { out.push(34u8); } ⇝ { }
+  μi ≔ 0usize;
+  ⟳ i < s.len() ↓ s.len() - i {
+    ⎇ s[i] == 34u8 { out.push(34u8); } ⇝ { }
+    out.push(s[i]);
+    i ← i + 1usize;
+  }
+  ⎇ q { out.push(34u8); } ⇝ { }
+}
+// Nối một hàng kèm CRLF. Chỉ abort khi cấp phát.
+◈ ƒ write_record_into<'a>(out: &!Vec<'a,u8>, parts: &[&[u8]], sep: u8) ! {mem} {
+  μi ≔ 0usize;
+  ⟳ i < parts.len() ↓ parts.len() - i {
+    ⎇ i != 0usize { out.push(sep); } ⇝ { }
+    write_field_into(out,parts[i],sep);
+    i ← i + 1usize;
+  }
+  out.push(13u8);
+  out.push(10u8);
+}

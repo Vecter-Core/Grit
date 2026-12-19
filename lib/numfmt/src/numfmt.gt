@@ -1,0 +1,153 @@
+// Căn giữa dành byte dư cho bên phải.
+◈ ⊔ Align { Left, Right, Center }
+⊐ Copy for Align { }
+
+// Độ rộng tính bằng byte. group = 0 tắt phân nhóm.
+◈ ▢ Spec { ◈ width: usize, ◈ fill: u8, ◈ align: Align, ◈ sign_plus: bool, ◈ zero_pad: bool, ◈ group: u8 }
+⊐ Copy for Spec { }
+
+// Thuần, không abort. Mặc định căn phải, đệm khoảng trắng.
+◈ ƒ default_spec() → Spec ! ∅ {
+  Spec { width: 0usize, fill: 32u8, align: Align::Right, sign_plus: false, zero_pad: false, group: 0u8 }
+}
+
+ƒ repeat_byte<'a>(out: &!Vec<'a,u8>, b: u8, n: usize) ! {mem} {
+  μi ≔ 0usize;
+  ⟳ i < n ↓ n - i { out.push(b); i ← i + 1usize; }
+}
+
+// Chữ số đảo, chưa có dấu hay dấu chấm. 1 ≤ len - frac ≤ 309.
+ƒ render<'a>(out: &!Vec<'a,u8>, buf_: &[u8; 328], len: usize, frac: usize, neg: bool, s: Spec) ! {mem} {
+  whole ≔ len - frac;
+  sep ≔ ⎇ s.group == 0u8 { 0usize } ⇝ { (whole - 1usize) / 3usize };
+  size ≔ len + sep + (⎇ frac > 0usize { 1usize } ⇝ { 0usize }) + (⎇ neg ∨ s.sign_plus { 1usize } ⇝ { 0usize });
+  pad ≔ ⎇ s.width > size { s.width - size } ⇝ { 0usize };
+  left ≔ ⎇ s.zero_pad { pad } ⇝ { ⌥ s.align { Align::Left ↦ 0usize, Align::Right ↦ pad, Align::Center ↦ pad / 2usize } };
+  ⎇ ¬s.zero_pad { repeat_byte(&!*out, s.fill, left); } ⇝ { }
+  ⎇ neg { out.push(45u8); } ⇝ { ⎇ s.sign_plus { out.push(43u8); } ⇝ { } }
+  ⎇ s.zero_pad { repeat_byte(&!*out, 48u8, pad); } ⇝ { }
+  μi ≔ len;
+  ⟳ i > 0usize ↓ i {
+    ⎇ i == frac { out.push(46u8); } ⇝ {
+      ⎇ i > frac ∧ i < len ∧ s.group != 0u8 { ⎇ (i - frac) % 3usize == 0usize { out.push(s.group); } ⇝ { } } ⇝ { }
+    }
+    i ← i - 1usize;
+    out.push(buf_[i]);
+  }
+  repeat_byte(out, s.fill, pad - left);
+}
+
+ƒ integer<'a>(out: &!Vec<'a,u8>, n: u64, neg: bool, base: u32, upper: bool, s: Spec) → bool ! {mem} {
+  ⎇ base < 2u32 ∨ base > 36u32 { false } ⇝ {
+    μbuf_ ≔ [0u8; 328];
+    μv ≔ n;
+    μi ≔ 0usize;
+    ⟳ i < 64usize ∧ (i == 0usize ∨ v > 0u64) ↓ 64usize - i {
+      d ≔ (v % (base as u64)) as u8;
+      buf_[i] ← d + (⎇ d < 10u8 { 48u8 } ⇝ { ⎇ upper { 55u8 } ⇝ { 87u8 } });
+      v ← v / (base as u64);
+      i ← i + 1usize;
+    }
+    render(out, &buf_, i, 0usize, neg, s);
+    true
+  }
+}
+
+// mem, chỉ abort khi hết bộ nhớ. Cơ số ngoài 2..36 trả false, không ghi.
+◈ ƒ u64_into<'a>(out: &!Vec<'a,u8>, n: u64, base: u32, upper: bool, spec: Spec) → bool ! {mem} {
+  integer(out, n, false, base, upper, spec)
+}
+
+// mem, chỉ abort khi hết bộ nhớ. Như u64_into, ghi dấu trước trị tuyệt đối.
+◈ ƒ i64_into<'a>(out: &!Vec<'a,u8>, n: i64, base: u32, upper: bool, spec: Spec) → bool ! {mem} {
+  mag_ ≔ ⎇ n < 0i64 { ((0i64 - (n + 1i64)) as u64) + 1u64 } ⇝ { n as u64 };
+  integer(out, mag_, n < 0i64, base, upper, spec)
+}
+
+// Chia dài cơ số 2^32. Số dư luôn nhỏ hơn m ≤ 2^31.
+ƒ divide(a: &![u32; 40], m: u64) → u64 ! ∅ {
+  μr ≔ 0u64;
+  μi ≔ 40usize;
+  ⟳ i > 0usize ↓ i {
+    i ← i - 1usize;
+    t ≔ r * 4294967296u64 + (a[i] as u64);
+    a[i] ← (t / m) as u32;
+    r ← t % m;
+  }
+  r
+}
+
+// Chia 2^k. Giữ thông tin phần dư khác 0 ở các khối thấp để phân biệt đúng nửa.
+ƒ rounded(a: &![u32; 40], k: usize) ! ∅ {
+  μsticky ≔ false;
+  μr ≔ k;
+  ⟳ r > 31usize ↓ r {
+    rem_ ≔ divide(&!*a, 2147483648u64);
+    sticky ← sticky ∨ rem_ != 0u64;
+    r ← r - 31usize;
+  }
+  μm ≔ 1u64;
+  ⟳ r > 0usize ↓ r { m ← m * 2u64; r ← r - 1usize; }
+  twice ≔ 2u64 * divide(&!*a, m);
+  ⎇ twice > m ∨ (twice == m ∧ (sticky ∨ a[0usize] % 2u32 == 1u32)) {
+    μone ≔ [0u32; 40];
+    one[0usize] ← 1u32;
+    std::bn_add(a, &one);
+  } ⇝ { }
+}
+
+// x = mant × 2^(max(ef,1)-1075). Sau nhân 10^17 cần tối đa 1081 bit.
+ƒ decimal(buf_: &![u8; 328], ef: u64, fr: u64, places: usize) → usize ! ∅ {
+  μa ≔ [0u32; 40];
+  // ef < 960 ⇒ x × 10^17 < 2^-5, kể cả dưới chuẩn.
+  ⎇ ef >= 960u64 {
+    std::bn_from_u64(&!a, fr + 4503599627370496u64);
+    std::bn_mul_pow10(&!a, places);
+    ⎇ ef >= 1075u64 { std::bn_mul_pow2(&!a, (ef - 1075u64) as usize); } ⇝ {
+      rounded(&!a, (1075u64 - ef) as usize);
+    }
+  } ⇝ { }
+  μi ≔ 0usize;
+  μtop ≔ 40usize;
+  μchunks ≔ 0usize;
+  ⟳ (top > 0usize ∨ i ≤ places) ∧ chunks < 37usize ↓ 37usize - chunks {
+    chunks ← chunks + 1usize;
+    μblock_ ≔ divide(&!a, 1000000000u64);
+    ⟳ (⎇ top > 0usize { a[top - 1usize] == 0u32 } ⇝ { false }) ↓ top { top ← top - 1usize; }
+    μj ≔ 0usize;
+    ⟳ j < 9usize ∧ (top > 0usize ∨ block_ > 0u64 ∨ i ≤ places) ↓ 9usize - j {
+      buf_[i] ← 48u8 + ((block_ % 10u64) as u8);
+      block_ ← block_ / 10u64;
+      i ← i + 1usize;
+      j ← j + 1usize;
+    }
+  }
+  i
+}
+
+// mem, chỉ abort khi hết bộ nhớ. Hòa về chẵn. Quá 17 chữ số trả false, không ghi.
+◈ ƒ f64_fixed_into<'a>(out: &!Vec<'a,u8>, x: f64, digits: u32, spec: Spec) → bool ! {mem} {
+  ⎇ digits > 17u32 { false } ⇝ {
+    bits ≔ x.to_bits();
+    ef ≔ (bits / 4503599627370496u64) % 2048u64;
+    fr ≔ bits % 4503599627370496u64;
+    neg ≔ bits >= 9223372036854775808u64;
+    μbuf_ ≔ [0u8; 328];
+    μs ≔ spec;
+    ⎇ ef == 2047u64 {
+      s.zero_pad ← false;
+      nan_ ≔ fr != 0u64;
+      ⎇ nan_ {
+        buf_[0usize] ← 78u8; buf_[1usize] ← 97u8; buf_[2usize] ← 78u8;
+        s.sign_plus ← false;
+      } ⇝ {
+        buf_[0usize] ← 102u8; buf_[1usize] ← 110u8; buf_[2usize] ← 105u8;
+      }
+      render(out, &buf_, 3usize, 0usize, neg ∧ ¬nan_, s);
+    } ⇝ {
+      n ≔ decimal(&!buf_, ef, fr, digits as usize);
+      render(out, &buf_, n, digits as usize, neg, s);
+    }
+    true
+  }
+}
