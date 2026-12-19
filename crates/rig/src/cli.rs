@@ -470,7 +470,11 @@ fn find_std() -> Option<PathBuf> {
 }
 
 fn manifest_path(path: &str) -> String {
-    if cfg!(windows) {
+    manifest_path_for(path, cfg!(windows))
+}
+
+fn manifest_path_for(path: &str, windows: bool) -> String {
+    if windows {
         path.replace('\\', "/")
     } else {
         path.to_owned()
@@ -822,6 +826,44 @@ mod add_tests {
         let msg = write_manifest_or_restore(&path, "edited", b"old").unwrap_err();
         assert!(
             msg.contains("không ghi được rig.toml") && msg.contains("hoàn nguyên thất bại"),
+            "{msg}"
+        );
+    }
+
+    #[test]
+    fn path_separators() {
+        assert_eq!(manifest_path_for(r"a\b", true), "a/b");
+        assert_eq!(manifest_path_for(r"a\b", false), r"a\b");
+    }
+
+    #[test]
+    fn restore_file() {
+        let dir = std::env::temp_dir().join(format!("rig-restore-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("rig.lock");
+        std::fs::write(&path, "truncated").unwrap();
+        let original = b"\xff\r\n";
+        let ok = format!("đã hoàn nguyên {}", path.display());
+        assert_eq!(restore(&path, Some(original)), ok);
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        for _ in 0..2 {
+            assert_eq!(restore(&path, None), ok);
+            assert!(!path.try_exists().unwrap());
+        }
+        assert!(restore(&dir, None).starts_with("hoàn nguyên thất bại"));
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn lock_write_error() {
+        let path = std::env::temp_dir()
+            .join(format!("rig-missing-{}", std::process::id()))
+            .join("rig.lock");
+        assert!(!path.parent().unwrap().try_exists().unwrap());
+        let msg = write_add_lock(&path, "lock".into()).unwrap_err();
+        assert!(
+            msg.starts_with("không ghi được rig.lock")
+                && msg.contains(&format!("đã hoàn nguyên {}", path.display())),
             "{msg}"
         );
     }
