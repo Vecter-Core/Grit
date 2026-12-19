@@ -83,11 +83,31 @@ Chạy `cargo test -p gt-driver --features llvm --test lib_sortedmap -- --test-t
 
 Công cụ `tools/mut_std.py` chỉ nhắm vào std. Mỗi đột biến dưới đây chạy riêng với lệnh trên và bị giết do exe LLVM khác mô hình (exit 101).
 
-| Nguồn | Đột biến | Hạt bắt đầu tiên |
+| Nguồn | Đột biến | Kết quả |
 |---|---|---|
-| tay | lower_bound dùng cận trên | 1 |
-| tay | upper_bound dùng cận dưới | 1 |
-| tay | last đọc chỉ số len | 1 |
-| tay | first đọc chỉ số 1 | 1 |
-| tay | remove xoá tại i + 1 | 2 |
-| tay | clear giữ lại tối đa một cặp | 1 |
+| tay | lower_bound dùng cận trên | Giết, hạt 1 |
+| tay | upper_bound dùng cận dưới | Giết, hạt 1 |
+| tay | last đọc chỉ số len | Giết, hạt 1 |
+| tay | first đọc chỉ số 1 | Giết, hạt 1 |
+| tay | remove xoá tại i + 1 | Giết, hạt 2 |
+| tay | clear giữ lại tối đa một cặp | Giết, hạt 1 |
+
+### SortedMap sau phản biện LIB-SMAPFIX ngày 2026-12-19
+
+Cùng lệnh trên, 32 hạt, mỗi hạt có 40 thao tác ngẫu nhiên với khoá 0–63 và xác suất clear 1/36. Mười hạt đầu chèn thêm 32 khoá phân biệt theo thứ tự hoán vị. Test đếm số chương trình đạt ít nhất 30 phần tử và yêu cầu ít nhất 10. Khoá Rev so ngược theo v, bỏ qua tag. Chèn lại cùng v phải giữ tag cũ. Sau mỗi lần xoá đầu, giữa và cuối trong chuỗi cố định, test đọc lại mọi cặp và thử chỉ số len trước khi clear.
+
+| Nguồn | Thay đổi trong collections.gt | Kết quả |
+|---|---|---|
+| tay | insert đổi `s[i].v ← v` thành `s[i] ← Ent { k: k, v: v }` | Giết, sai tag |
+| tay | insert gán lại `s[i].v` cho chính nó | Giết, giá trị cũ |
+| tay | insert chèn tại 0 thay cho i | Giết, sai thứ tự |
+| tay | bound đổi Less thành false | Giết, sai cận |
+| tay | bound đổi Greater thành true | Giết, sai cận |
+| tay | bound gán lo bằng mid thay vì mid + 1 | Giết, sai cận |
+| tay | bound gán hi bằng lo thay vì mid | Giết, sai cận |
+| tay | remove xoá tại i + 1 thay cho i | Giết, sai phần tử |
+| tay | value_at thay `e.k.cmp(k).is_eq()` bằng true | Giết, nhận cả khoá thiếu |
+
+Cả 9 lần exe LLVM khác mô hình tại hạt 1 (exit 101). Đây là kết quả trước khi rút gọn value_at.
+
+Phân tích tĩnh với Ord nhất quán, CHƯA KIỂM bằng chạy đột biến hiệu năng. Chọn mid bằng lo hoặc hi − 1 vẫn giữ đúng cận vì mỗi bước loại ít nhất một ô trong khoảng n ô, nhưng có thể cần O(n) bước. Tăng steps từng đơn vị khi khoảng đã rỗng cũng cho cùng kết quả sau n bước. Chia khoảng cho 3 vẫn co theo tỉ lệ cố định nên vẫn là O(log n). Công thức (lo + hi) / 2 chỉ tương đương khi tổng không tràn, nên giữ cách tính qua hiệu.
