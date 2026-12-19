@@ -684,6 +684,6 @@ define ptr @f(ptr %p) {
 ## APPSTD — đường dẫn std của apps/ (2026-12-19, Codex)
 
 Trên 4c872a12, kiến trúc sư đo `rig check` trên Linux thoát 11 do ba app trỏ tới `D:/Grit/lib/std`. Chỉ đổi đường dẫn thì thoát 10 vì băm gói gốc gồm manifest và lock còn ghi băm std cũ `c6f6efc3…`.
-- 6613213b kiểm 14 dự án, đỏ đúng csv2json, difflite và todo (101). d8cefcbb dùng `../../lib/std`, tạo lại bằng `rig lock` (std `a50161fd…`). Cả ba `rig check` và test hồi quy thoát 0. Bộ rig qua 69, bỏ qua 3, lỗi 0.
-- c22574c7 nạp trực tiếp từ kho. glir_apps qua 1/1 (43,722 giây cả dựng). Preflight, platform_tests.py, fmt và Clippy hai crate thoát 0.
+- e8d55521 kiểm 14 dự án, đỏ đúng csv2json, difflite và todo (101). 305f6fc5 dùng `../../lib/std`, tạo lại bằng `rig lock` (std `a50161fd…`). Cả ba `rig check` và test hồi quy thoát 0. Bộ rig qua 69, bỏ qua 3, lỗi 0.
+- 480a4fd7 nạp trực tiếp từ kho. glir_apps qua 1/1 (43,722 giây cả dựng). Preflight, platform_tests.py, fmt và Clippy hai crate thoát 0.
 - check_app.py (dev và release-o2) thoát 0, csv2json 148/148, difflite 186/186, todo 110/110. Bốn đột biến tay APPSTD-a…d đều bị bắt (101), khôi phục rồi chạy lại xanh (0). Windows thật và cổng đầy đủ CHƯA KIỂM.
