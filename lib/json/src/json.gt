@@ -1,0 +1,380 @@
+// JSON UTF-8 thuần Grit. Bộ đọc dùng ngăn xếp tường minh và lưu nút theo tiền thứ tự.
+// Sáu loại giá trị JSON.
+◈ ⊔ Kind { Null, Bool, Number, String, Array, Object }
+⊐ Copy for Kind { }
+// Syntax gồm cả lỗi từ vựng nội bộ 2–6. TooDeep báo vượt 512 tầng.
+◈ ⊔ ErrorKind { Syntax, TooDeep }
+// pos tính từ 0, EOF = độ dài. Escape, UTF-8 và từ khoá sai trỏ đầu cụm.
+◈ ▢ ParseError { ◈ pos: usize, ◈ kind: ErrorKind }
+// Chỉ số 0 dành cho gốc, cũng là liên kết rỗng. lo..hi trong kho UTF-8 đã giải.
+◈ ▢ Node { kind: Kind, start: usize, end: usize, first_child: usize, next_sibling: usize, count: usize, last: usize, lo: usize, hi: usize }
+⊐ Copy for Node { }
+// Các nút theo tiền thứ tự. Dùng parse để tạo.
+◈ ▢ Doc<'a> { src: &'a [u8], nodes: Vec<'a, Node>, decoded: Vec<'a, u8> }
+
+// Kiểm tra từ vựng theo examples/json, so số byte còn lại (b.len() - i) trước khi đọc tiếp để tránh tràn chỉ số.
+ƒ is_ws(c: u8) → bool ! ∅ { c == 32u8 ∨ c == 10u8 ∨ c == 9u8 ∨ c == 13u8 }
+ƒ is_digit(c: u8) → bool ! ∅ { c >= 48u8 ∧ c <= 57u8 }
+ƒ is_hex(c: u8) → bool ! ∅ { is_digit(c) ∨ (c >= 65u8 ∧ c <= 70u8) ∨ (c >= 97u8 ∧ c <= 102u8) }
+ƒ hexval(c: u8) → u32 ! ∅ {
+  ⎇ is_digit(c) { (c as u32) - 48u32 } ⇝ { ⎇ c >= 97u8 { (c as u32) - 87u32 } ⇝ { (c as u32) - 55u32 } }
+}
+ƒ is_cont(c: u8) → bool ! ∅ { c >= 128u8 ∧ c <= 191u8 }
+
+// độ dài chuỗi UTF-8 hợp lệ bắt đầu tại i (2..4), 0 nếu sai (RFC 3629: không overlong, không surrogate, ≤ U+10FFFF)
+ƒ utf8_len(b: &[u8], i: usize) → usize ! ∅ {
+  c ≔ b[i];
+  ⎇ c >= 194u8 ∧ c <= 223u8 {
+    ⎇ b.len() - i >= 2 ∧ is_cont(b[i + 1]) { 2usize } ⇝ { 0usize }
+  } ⇝ { ⎇ c >= 224u8 ∧ c <= 239u8 {
+    ⎇ b.len() - i >= 3 ∧ is_cont(b[i + 2]) ∧ ((c == 224u8 ∧ b[i + 1] >= 160u8 ∧ b[i + 1] <= 191u8) ∨ (c == 237u8 ∧ b[i + 1] >= 128u8 ∧ b[i + 1] <= 159u8) ∨ (c != 224u8 ∧ c != 237u8 ∧ is_cont(b[i + 1]))) { 3usize } ⇝ { 0usize }
+  } ⇝ { ⎇ c >= 240u8 ∧ c <= 244u8 {
+    ⎇ b.len() - i >= 4 ∧ is_cont(b[i + 2]) ∧ is_cont(b[i + 3]) ∧ ((c == 240u8 ∧ b[i + 1] >= 144u8 ∧ b[i + 1] <= 191u8) ∨ (c == 244u8 ∧ b[i + 1] >= 128u8 ∧ b[i + 1] <= 143u8) ∨ (c >= 241u8 ∧ c <= 243u8 ∧ is_cont(b[i + 1]))) { 4usize } ⇝ { 0usize }
+  } ⇝ { 0usize } } }
+}
+
+// số JSON bắt đầu tại start: trả (vị trí sau, mã lỗi 0=ok)
+ƒ number(b: &[u8], start: usize) → (usize, u32) ! ∅ {
+  μi ≔ start;
+  μerr ≔ 0u32;
+  ⎇ i < b.len() ∧ b[i] == 45u8 { i ← i + 1; } ⇝ { }
+  ⎇ i >= b.len() { err ← 3u32; } ⇝ {
+    ⎇ b[i] == 48u8 { i ← i + 1; } ⇝ {
+      ⎇ b[i] >= 49u8 ∧ b[i] <= 57u8 {
+        i ← i + 1;
+        ⟳ i < b.len() ∧ is_digit(b[i]) ↓ b.len() - i { i ← i + 1; }
+      } ⇝ { err ← 3u32; }
+    }
+  }
+  ⎇ err == 0u32 ∧ i < b.len() ∧ b[i] == 46u8 {
+    i ← i + 1;
+    ⎇ i < b.len() ∧ is_digit(b[i]) {
+      ⟳ i < b.len() ∧ is_digit(b[i]) ↓ b.len() - i { i ← i + 1; }
+    } ⇝ { err ← 3u32; }
+  } ⇝ { }
+  ⎇ err == 0u32 ∧ i < b.len() ∧ (b[i] == 101u8 ∨ b[i] == 69u8) {
+    i ← i + 1;
+    ⎇ i < b.len() ∧ (b[i] == 43u8 ∨ b[i] == 45u8) { i ← i + 1; } ⇝ { }
+    ⎇ i < b.len() ∧ is_digit(b[i]) {
+      ⟳ i < b.len() ∧ is_digit(b[i]) ↓ b.len() - i { i ← i + 1; }
+    } ⇝ { err ← 3u32; }
+  } ⇝ { }
+  (i, err)
+}
+
+// chuỗi bắt đầu tại dấu `"` ở start: trả (vị trí sau dấu `"` đóng, 0) hoặc (vị trí byte sai, mã lỗi)
+ƒ string(b: &[u8], start: usize) → (usize, u32) ! ∅ {
+  μi ≔ start + 1;
+  μerr ≔ 0u32;
+  μepos ≔ 0usize;
+  μdone ≔ false;
+  μskip ≔ 0usize;
+  ⟳ i < b.len() ∧ ¬done ∧ err == 0u32 ↓ b.len() - i {
+    ⎇ i >= skip {
+      c ≔ b[i];
+      ⎇ c == 34u8 { done ← true; } ⇝ {
+        ⎇ c < 32u8 { err ← 4u32; epos ← i; } ⇝ {
+          ⎇ c == 92u8 {
+            ⎇ i + 1 >= b.len() { err ← 2u32; epos ← b.len(); } ⇝ {
+              e ≔ b[i + 1];
+              ⎇ e == 34u8 ∨ e == 92u8 ∨ e == 47u8 ∨ e == 98u8 ∨ e == 102u8 ∨ e == 110u8 ∨ e == 114u8 ∨ e == 116u8 { skip ← i + 2; } ⇝ {
+                ⎇ e == 117u8 {
+                  ⎇ b.len() - i >= 6 ∧ is_hex(b[i + 2]) ∧ is_hex(b[i + 3]) ∧ is_hex(b[i + 4]) ∧ is_hex(b[i + 5]) {
+                    cu ≔ hexval(b[i + 2]) * 4096u32 + hexval(b[i + 3]) * 256u32 + hexval(b[i + 4]) * 16u32 + hexval(b[i + 5]);
+                    ⎇ cu >= 55296u32 ∧ cu <= 56319u32 {
+                      // surrogate cao (U+D800..U+DBFF): phải đi liền một surrogate thấp (U+DC00..U+DFFF)
+                      ⎇ b.len() - i >= 12 ∧ b[i + 6] == 92u8 ∧ b[i + 7] == 117u8 ∧ is_hex(b[i + 8]) ∧ is_hex(b[i + 9]) ∧ is_hex(b[i + 10]) ∧ is_hex(b[i + 11]) {
+                        lo ≔ hexval(b[i + 8]) * 4096u32 + hexval(b[i + 9]) * 256u32 + hexval(b[i + 10]) * 16u32 + hexval(b[i + 11]);
+                        ⎇ lo >= 56320u32 ∧ lo <= 57343u32 { skip ← i + 12; } ⇝ { err ← 5u32; epos ← i; }
+                      } ⇝ { err ← 5u32; epos ← i; }
+                    } ⇝ {
+                      ⎇ cu >= 56320u32 ∧ cu <= 57343u32 { err ← 5u32; epos ← i; } ⇝ { skip ← i + 6; }
+                    }
+                  } ⇝ { err ← 5u32; epos ← i; }
+                } ⇝ { err ← 5u32; epos ← i; }
+              }
+            }
+          } ⇝ {
+            ⎇ c < 128u8 {  } ⇝ {
+              n ≔ utf8_len(b, i);
+              ⎇ n >= 1usize { skip ← i + n; } ⇝ { err ← 6u32; epos ← i; }
+            }
+          }
+        }
+      }
+    } ⇝ { }
+    i ← i + 1;
+  }
+  ⎇ err == 0u32 ∧ ¬done { err ← 2u32; epos ← b.len(); } ⇝ { }
+  ⎇ err != 0u32 { (epos, err) } ⇝ { (i, 0u32) }
+}
+
+ƒ unit_(b: &[u8], p: usize) → u32 ! ∅ {
+  hexval(b[p]) * 4096u32 + hexval(b[p+1]) * 256u32 + hexval(b[p+2]) * 16u32 + hexval(b[p+3])
+}
+
+ƒ emit<'a>(v: &!Vec<'a,u8>, cp: u32) ! {mem} {
+  ⎇ cp < 128u32 { v.push(cp as u8); ⏎; } ⇝ { }
+  ⎇ cp < 2048u32 { v.push((192u32 + cp / 64u32) as u8); } ⇝ {
+    ⎇ cp < 65536u32 { v.push((224u32 + cp / 4096u32) as u8); } ⇝ {
+      v.push((240u32 + cp / 262144u32) as u8);
+      v.push((128u32 + cp / 4096u32 % 64u32) as u8);
+    }
+    v.push((128u32 + cp / 64u32 % 64u32) as u8);
+  }
+  v.push((128u32 + cp % 64u32) as u8);
+}
+
+// Chỉ gọi trên nội dung chuỗi đã kiểm.
+ƒ decode<'a>(v: &!Vec<'a,u8>, b: &[u8]) ! {mem} {
+  μi ≔ 0usize;
+  μskip ≔ 0usize;
+  ⟳ i < b.len() ↓ b.len() - i {
+    ⎇ i >= skip {
+      ⎇ b[i] != 92u8 { v.push(b[i]); } ⇝ {
+        e ≔ b[i+1];
+        skip ← i + 2;
+        ⎇ e == 117u8 {
+          h ≔ unit_(b,i+2);
+          ⎇ h >= 55296u32 ∧ h < 56320u32 {
+            emit(v,65536u32 + (h - 55296u32)*1024u32 + unit_(b,i+8) - 56320u32);
+            skip ← i + 12;
+          } ⇝ { emit(v,h); skip ← i + 6; }
+        } ⇝ {
+          v.push(⌥ e { 98u8 ↦ 8u8, 102u8 ↦ 12u8, 110u8 ↦ 10u8, 114u8 ↦ 13u8, 116u8 ↦ 9u8, _ ↦ e });
+        }
+      }
+    } ⇝ { }
+    i ← i + 1;
+  }
+}
+
+ƒ token(b: &[u8], i: usize) → (Kind,usize,bool) ! ∅ {
+  c ≔ b[i];
+  ⎇ c == 34u8 { r ≔ string(b,i); ⏎ (Kind::String,r.0,r.1 == 0u32); } ⇝ { }
+  ⎇ c == 91u8 { ⏎ (Kind::Array,i+1,true); } ⇝ { }
+  ⎇ c == 123u8 { ⏎ (Kind::Object,i+1,true); } ⇝ { }
+  s ≔ &b[i..b.len()];
+  ⎇ s.starts_with("null".as_bytes()) { ⏎ (Kind::Null,i+4,true); } ⇝ { }
+  ⎇ s.starts_with("true".as_bytes()) { ⏎ (Kind::Bool,i+4,true); } ⇝ { }
+  ⎇ s.starts_with("false".as_bytes()) { ⏎ (Kind::Bool,i+5,true); } ⇝ { }
+  r2 ≔ number(b,i);
+  (Kind::Number,r2.0,r2.1 == 0u32)
+}
+
+ƒ link<'a>(v: &!Vec<'a,Node>, p: usize, n: usize, key: bool) ! ∅ {
+  μs ≔ v.as_mut_slice();
+  μparent ≔ s[p];
+  last ≔ parent.last;
+  ⎇ last == 0usize { parent.first_child ← n; } ⇝ {
+    μprev ≔ s[last];
+    prev.next_sibling ← n;
+    s[last] ← prev;
+  }
+  parent.last ← n;
+  ⎇ ¬key { parent.count ← parent.count + 1; } ⇝ { }
+  s[p] ← parent;
+}
+
+ƒ bad(pos: usize) → ParseError ! ∅ { ParseError { pos: pos, kind: ErrorKind::Syntax } }
+
+// Một bước tại đầu token. 0 cần giá trị, 1 vừa mở, 2 sau dấu phẩy,
+// 3 cần dấu hai chấm, 4 vừa hết giá trị.
+ƒ step<'a>(d: &!Doc<'a>, stack: &!Vec<'a,usize>, i: usize, state: u8) → Result<(usize,u8),ParseError> ! {mem} {
+  b ≔ d.src;
+  c ≔ b[i];
+  depth ≔ stack.len();
+  p ≔ ⎇ depth > 0usize { stack.as_slice()[depth-1] } ⇝ { 0usize };
+  obj ≔ depth > 0usize ∧ b[d.nodes.as_slice()[p].start] == 123u8;
+  ⎇ state == 3u8 {
+    ⎇ c == 58u8 { ⏎ Ok((i+1,0u8)); } ⇝ { ⏎ Err(bad(i)); }
+  } ⇝ { }
+  ⎇ depth > 0usize ∧ (state == 1u8 ∨ state == 4u8) ∧ ((obj ∧ c == 125u8) ∨ (¬obj ∧ c == 93u8)) {
+    μs ≔ d.nodes.as_mut_slice();
+    μparent ≔ s[p];
+    parent.end ← i+1;
+    s[p] ← parent;
+    stack.truncate(depth-1);
+    ⏎ Ok((i+1,4u8));
+  } ⇝ { }
+  ⎇ state == 4u8 {
+    ⎇ depth > 0usize ∧ c == 44u8 { ⏎ Ok((i+1,2u8)); } ⇝ { ⏎ Err(bad(i)); }
+  } ⇝ { }
+  key ≔ obj ∧ (state == 1u8 ∨ state == 2u8);
+  ⎇ key ∧ c != 34u8 { ⏎ Err(bad(i)); } ⇝ { }
+  t ≔ token(b,i);
+  ⎇ ¬t.2 { ⏎ Err(bad(t.1)); } ⇝ { }
+  n ≔ d.nodes.len();
+  lo ≔ d.decoded.len();
+  ⎇ c == 34u8 { decode(&!d.decoded,&b[i+1..t.1-1]); } ⇝ { }
+  d.nodes.push(Node { kind: t.0, start: i, end: t.1, first_child: 0usize, next_sibling: 0usize, count: 0usize, last: 0usize, lo: lo, hi: d.decoded.len() });
+  ⎇ depth > 0usize { link(&!d.nodes,p,n,key); } ⇝ { }
+  ⎇ c == 91u8 ∨ c == 123u8 {
+    ⎇ depth >= 512usize { ⏎ Err(ParseError { pos: i, kind: ErrorKind::TooDeep }); } ⇝ { }
+    stack.push(n);
+    ⏎ Ok((t.1,1u8));
+  } ⇝ { }
+  Ok((t.1,⎇ key { 3u8 } ⇝ { 4u8 }))
+}
+
+// Đọc đúng một giá trị. {mem}, chỉ abort nếu cấp phát thất bại.
+◈ ƒ parse<'a>(a: &'a Arena, src: &'a [u8]) → Result<Doc<'a>, ParseError> ! {mem} {
+  μd ≔ Doc { src: src, nodes: Vec::new(a), decoded: Vec::new(a) };
+  μstack ≔ Vec::new(a);
+  μstate ≔ 0u8;
+  μnext ≔ 0usize;
+  μi ≔ 0usize;
+  ⟳ i < src.len() ↓ src.len() - i {
+    ⎇ i >= next ∧ ¬is_ws(src[i]) {
+      ⌥ step(&!d,&!stack,i,state) {
+        Err(e) ↦ { ⏎ Err(e); },
+        Ok(r) ↦ { next ← r.0; state ← r.1; }
+      }
+    } ⇝ { }
+    i ← i + 1;
+  }
+  ⎇ state == 4u8 ∧ stack.len() == 0usize { Ok(d) } ⇝ { Err(bad(i)) }
+}
+
+// mode 0 mảng, 1 khoá, 2 giá trị. Chặn cả liên kết ngoài bảng.
+ƒ nth<'a>(d: &Doc<'a>, n: usize, i: usize, mode: u8) → Option<usize> ! ∅ {
+  s ≔ d.nodes.as_slice();
+  ⎇ n >= s.len() ∨ i >= s[n].count { ⏎ None; } ⇝ { }
+  ok ≔ ⌥ s[n].kind { Kind::Array ↦ mode == 0u8, Kind::Object ↦ mode != 0u8, _ ↦ false };
+  ⎇ ¬ok { ⏎ None; } ⇝ { }
+  μp ≔ s[n].first_child;
+  μj ≔ 0usize;
+  ⟳ j < i ↓ i-j {
+    ⎇ p == 0usize ∨ p >= s.len() { ⏎ None; } ⇝ { }
+    p ← s[p].next_sibling;
+    ⎇ mode != 0u8 {
+      ⎇ p == 0usize ∨ p >= s.len() { ⏎ None; } ⇝ { }
+      p ← s[p].next_sibling;
+    } ⇝ { }
+    j ← j+1;
+  }
+  ⎇ mode == 2u8 ∧ p < s.len() ∧ p != 0usize { p ← s[p].next_sibling; } ⇝ { }
+  ⎇ p > 0usize ∧ p < s.len() { Some(p) } ⇝ { None }
+}
+
+ƒ matches_key(b: &[u8],k: Node,key: &str) → bool ! ∅ {
+  k.lo <= k.hi ∧ k.hi <= b.len() ∧ k.hi-k.lo == key.as_bytes().len() ∧ (&b[k.lo..k.hi]).starts_with(key.as_bytes())
+}
+
+⊐ <'a> Doc<'a> {
+  // Gốc luôn ở đầu bảng. Thuần, không abort.
+  ƒ root(&self) → usize ! ∅ { 0usize }
+  // Loại nút nếu có. Thuần, không abort.
+  ƒ kind(&self,n: usize) → Option<Kind> ! ∅ {
+    ⎇ n < self.nodes.len() { Some(self.nodes.as_slice()[n].kind) } ⇝ { None }
+  }
+  // Số phần tử hoặc cặp, mặc định 0. Thuần, không abort.
+  ƒ len(&self,n: usize) → usize ! ∅ {
+    ⎇ n < self.nodes.len() { self.nodes.as_slice()[n].count } ⇝ { 0usize }
+  }
+  // Phần tử mảng thứ i từ 0. Thuần, không abort.
+  ƒ child(&self,n: usize,i: usize) → Option<usize> ! ∅ { nth(self,n,i,0u8) }
+  // Khoá thứ i từ 0. Thuần, không abort.
+  ƒ key_at(&self,n: usize,i: usize) → Option<usize> ! ∅ { nth(self,n,i,1u8) }
+  // Giá trị thứ i từ 0. Thuần, không abort.
+  ƒ value_at(&self,n: usize,i: usize) → Option<usize> ! ∅ { nth(self,n,i,2u8) }
+  // So byte sau giải escape, lấy cặp đầu. Thuần, không abort.
+  ƒ object_get(&self,n: usize,key: &str) → Option<usize> ! ∅ {
+    s ≔ self.nodes.as_slice();
+    limit ≔ s.len();
+    μp ≔ self.key_at(n,0usize).unwrap_or(0usize);
+    μi ≔ 0usize;
+    ⟳ i < limit ↓ limit-i {
+      ⎇ p == 0usize ∨ p >= s.len() { ⏎ None; } ⇝ { }
+      k ≔ s[p];
+      v ≔ k.next_sibling;
+      ⎇ v == 0usize ∨ v >= s.len() { ⏎ None; } ⇝ { }
+      ⎇ matches_key(self.decoded.as_slice(),k,key) { ⏎ Some(v); } ⇝ { }
+      p ← s[v].next_sibling;
+      i ← i+1;
+    }
+    None
+  }
+  // Đọc boolean. Thuần, không abort.
+  ƒ as_bool(&self,n: usize) → Option<bool> ! ∅ {
+    ⌥ self.kind(n) {
+      Some(Kind::Bool) ↦ { p ≔ self.nodes.as_slice()[n].start; ⎇ p < self.src.len() { Some(self.src[p] == 116u8) } ⇝ { None } },
+      _ ↦ None
+    }
+  }
+  // Đọc số qua std, None nếu chuyển đổi thất bại. Thuần, không abort.
+  ƒ as_i64(&self,n: usize) → Option<i64> ! ∅ {
+    ⌥ self.kind(n) {
+      Some(Kind::Number) ↦ {
+        x ≔ self.nodes.as_slice()[n];
+        ⎇ x.start <= x.end ∧ x.end <= self.src.len() {
+          ⌥ (&self.src[x.start..x.end]).parse_i64() { Ok(y) ↦ Some(y), Err(_) ↦ None }
+        } ⇝ { None }
+      },
+      _ ↦ None
+    }
+  }
+  // Đọc số qua std, None nếu chuyển đổi thất bại. Thuần, không abort.
+  ƒ as_f64(&self,n: usize) → Option<f64> ! ∅ {
+    ⌥ self.kind(n) {
+      Some(Kind::Number) ↦ {
+        x ≔ self.nodes.as_slice()[n];
+        ⎇ x.start <= x.end ∧ x.end <= self.src.len() {
+          ⌥ (&self.src[x.start..x.end]).parse_f64() { Ok(y) ↦ Some(y), Err(_) ↦ None }
+        } ⇝ { None }
+      },
+      _ ↦ None
+    }
+  }
+  // Nối UTF-8 đã giải. {mem}, chỉ abort do cấp phát.
+  ƒ string_into(&self,n: usize,out: &!Vec<'a,u8>) → bool ! {mem} {
+    ⌥ self.kind(n) {
+      Some(Kind::String) ↦ {
+        x ≔ self.nodes.as_slice()[n];
+        b ≔ self.decoded.as_slice();
+        ⎇ x.lo <= x.hi ∧ x.hi <= b.len() { out.extend_from_slice(&b[x.lo..x.hi]); true } ⇝ { false }
+      },
+      _ ↦ false
+    }
+  }
+}
+
+// Nối chuỗi có ngoặc kép. {mem}, chỉ abort do cấp phát.
+◈ ƒ write_string_into<'a>(out: &!Vec<'a,u8>, s: &str) ! {mem} {
+  b ≔ s.as_bytes();
+  hex ≔ "0123456789ABCDEF".as_bytes();
+  out.push(34u8);
+  μi ≔ 0usize;
+  ⟳ i < b.len() ↓ b.len()-i {
+    c ≔ b[i];
+    ⎇ c < 32u8 ∨ c == 34u8 ∨ c == 92u8 {
+      out.push(92u8);
+      e ≔ ⌥ c { 8u8 ↦ 98u8, 12u8 ↦ 102u8, 10u8 ↦ 110u8, 13u8 ↦ 114u8, 9u8 ↦ 116u8, _ ↦ c };
+      ⎇ e < 32u8 {
+        out.push_str("u00");
+        out.push(hex[(c as usize)/16]);
+        out.push(hex[(c as usize)%16]);
+      } ⇝ { out.push(e); }
+    } ⇝ { out.push(c); }
+    i ← i+1;
+  }
+  out.push(34u8);
+}
+
+// Nối cây con, bỏ khoảng trắng ngoài chuỗi, giữ nguyên escape và số.
+// Chỉ số sai không ghi gì. {mem}, chỉ abort do cấp phát.
+◈ ƒ write_doc_into<'a>(out: &!Vec<'a,u8>, d: &Doc<'a>, n: usize) ! {mem} {
+  ⎇ n >= d.nodes.len() { ⏎; } ⇝ { }
+  x ≔ d.nodes.as_slice()[n];
+  μi ≔ x.start;
+  μinside ≔ false;
+  μescaped ≔ false;
+  stop ≔ x.end;
+  ⟳ i < stop ∧ i < d.src.len() ↓ stop-i {
+    c ≔ d.src[i];
+    ⎇ inside ∨ ¬is_ws(c) { out.push(c); } ⇝ { }
+    ⎇ ¬escaped ∧ c == 34u8 { inside ← ¬inside; } ⇝ { }
+    escaped ← ¬escaped ∧ c == 92u8;
+    i ← i+1;
+  }
+}

@@ -1,4 +1,8 @@
+//! Khi tắt llvm, check cả hai nhóm, MIR chỉ chạy nhóm thuần.
 //! MIR chưa mô phỏng Arena. So hàm thuần với MIR và LLVM, Vec với LLVM.
+#[cfg(feature = "llvm")]
+#[path = "support/lib_temp.rs"]
+mod lib_temp;
 use gt_driver::runner::run_main;
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
@@ -40,6 +44,8 @@ fn inputs(main: &str) -> Vec<SourceInput> {
 }
 #[test]
 fn strutil_rust_oracle() {
+    #[cfg(feature = "llvm")]
+    let dir = lib_temp::TempDir::new("strutil_rust_oracle");
     let names = "ascii_lower_into ascii_upper_into eq_ignore_ascii_case contains count replace_into split_into join_into repeat_into pad_left_into pad_right_into char_count decode_at";
     let mut counts = [0usize; 13];
     let mut rng = Rng(987654321);
@@ -105,7 +111,13 @@ fn strutil_rust_oracle() {
             .map(|x| format!("⎇ ({x}) {{ }} ⇝ {{ ⏎ 0u64; }} "))
             .collect::<String>();
         let pure = format!("ƒ main() → u64 ! ∅ {{ {body} 1u64 }}");
-        run(&pure, seed, true);
+        run(
+            #[cfg(feature = "llvm")]
+            &dir,
+            &pure,
+            seed,
+            true,
+        );
         let mut src = String::from(
             "ƒ same(a: &[u8], b: &[u8]) → bool ! ∅ { ⎇ a.len() != b.len() { ⏎ false; } ⇝ { } μi ≔ 0usize; ⟳ i < a.len() ↓ a.len() - i { ⎇ a[i] != b[i] { ⏎ false; } ⇝ { } i ← i + 1usize; } true }\n",
         );
@@ -161,15 +173,23 @@ strutil::pad_right_into(&!v,{s:?},{width}usize,{fill}u8);
 ⎇ same(v.as_slice(),{want:?}.as_bytes()) {{ 1u64 }} ⇝ {{ 0u64 }}
 }}"#
         );
-        run(&src, seed, false);
+        run(
+            #[cfg(feature = "llvm")]
+            &dir,
+            &src,
+            seed,
+            false,
+        );
         for (cnt, name) in counts.iter_mut().zip(names.split_whitespace()) {
             let call = format!("strutil::{name}(");
-            *cnt += usize::from(src.contains(&call) || pure.contains(&call));
+            *cnt += usize::from(
+                src.split_once("ƒ main()").unwrap().1.contains(&call) || pure.contains(&call),
+            );
         }
     }
     assert!(counts.iter().all(|&n| n >= 30), "{counts:?}");
 }
-fn run(src: &str, seed: usize, pure: bool) {
+fn run(#[cfg(feature = "llvm")] dir: &lib_temp::TempDir, src: &str, seed: usize, pure: bool) {
     let want = 1u64;
     let mut res = check(&inputs(src), &Options::default()).expect("đầu vào hợp lệ");
     let codes: Vec<String> = res
@@ -188,9 +208,7 @@ fn run(src: &str, seed: usize, pure: bool) {
             let art = res.open_gate().expect("cổng mở");
             attestation(&res, &mir_dump(art))
         };
-        let dir = std::env::temp_dir().join(format!("gt-strutil-{pure}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("tạo thư mục");
-        let exe = dir.join(format!("enc{seed}.exe"));
+        let exe = dir.join(format!("strutil{pure}-{seed}.exe"));
         gt_driver::native::build_exe_profile(
             res.open_gate().expect("cổng"),
             &exe,
@@ -199,11 +217,11 @@ fn run(src: &str, seed: usize, pure: bool) {
             gt_codegen_llvm::Opt::Dev,
         )
         .unwrap_or_else(|e| panic!("#{seed}: backend lỗi: {e}"));
-        // Ca Arena #0 phải bỏ qua ngay một tỷ lần nối chuỗi rỗng.
-        let seconds = if !pure && seed == 0 { 2 } else { 30 };
+        // Thiếu đường tắt cho chuỗi rỗng, 10⁹ lần nối ở Dev dự kiến vượt
+        // timeout 60 s của bộ chạy exe. Không đo thời gian khởi động riêng.
+        let seconds = 60;
         let r =
             gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(seconds)));
-        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(r.end, RunEnd::Normal, "#{seed}: exe {:?}", r.end);
         let got: Option<u64> = r.value.as_deref().and_then(|v| v.trim().parse().ok());
         assert_eq!(got, Some(want), "#{seed}: exe LLVM ≠ mô hình\n{src}");

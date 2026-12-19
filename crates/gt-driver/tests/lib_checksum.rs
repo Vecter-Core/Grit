@@ -1,4 +1,8 @@
+//! Khi tắt llvm, chạy check và đối chiếu MIR với kết quả kỳ vọng.
 //! So mô hình Rust với MIR và (khi bật llvm) từng exe. Nạp cả std để kiểm hai gói cùng cổng.
+#[cfg(feature = "llvm")]
+#[path = "support/lib_temp.rs"]
+mod lib_temp;
 use gt_driver::runner::run_main;
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
@@ -110,9 +114,7 @@ fn checksum_vectors_and_random_splits_match_rust() {
     }
     cases.push((vec![255; 6000], 5552));
     #[cfg(feature = "llvm")]
-    let dir = std::env::temp_dir().join(format!("gt-checksum-{}", std::process::id()));
-    #[cfg(feature = "llvm")]
-    std::fs::create_dir_all(&dir).expect("tạo thư mục");
+    let dir = lib_temp::TempDir::new("checksum");
     let names = ["crc32", "crc32c", "adler32"];
     let mut counts = [0; 6];
     for (seed, (data, k)) in cases.iter().enumerate() {
@@ -200,7 +202,6 @@ fn checksum_vectors_and_random_splits_match_rust() {
             .unwrap_or_else(|e| panic!("#{seed}: backend lỗi: {e}"));
             let r =
                 gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(30)));
-            let _ = std::fs::remove_file(&exe);
             assert_eq!(r.end, RunEnd::Normal, "#{seed}: exe {:?}", r.end);
             r.value
                 .as_deref()
@@ -235,7 +236,5 @@ fn checksum_vectors_and_random_splits_match_rust() {
             }
         }
     }
-    #[cfg(feature = "llvm")]
-    std::fs::remove_dir(dir).expect("dọn thư mục checksum");
     assert!(counts.iter().all(|&n| n >= 30), "{counts:?}");
 }

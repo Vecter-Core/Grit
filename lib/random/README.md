@@ -9,7 +9,7 @@
 - `next_f64()` gọi `next_u32()` hai lần, lấy 27 bit cao của lần đầu làm a và 26 bit cao của lần sau làm b. Kết quả (a × 2²⁶ + b) / 2⁵³ thuộc [0, 1).
 - `random::shuffle(&!p, &!a)` duyệt n từ độ dài lát xuống 2, gọi `next_below(n)` khi n ≤ u32::MAX hoặc `next_below64(n)` khi n lớn hơn rồi đổi phần tử n−1 với phần tử có chỉ số vừa nhận. Lát dài 0 hoặc 1 không tiêu thụ số.
 
-Hệ số nhân đồng dư 1 modulo 4 và bước cộng lẻ nên chu kỳ trạng thái dài 2⁶⁴, luân phiên chẵn lẻ. Cả 2⁵⁸ và 2⁵⁸ + 1 cho XSH-RR bằng 2³¹ + 2¹³ (quay 0 bit). Ngưỡng 2ʷ mod b luôn nhỏ hơn 2ʷ⁻¹ vì với b nhỏ hơn hoặc bằng nửa miền, số dư nhỏ hơn b, còn với b lớn hơn nửa miền, số dư là 2ʷ − b. Vì vậy vòng 32 bit gặp mẫu được nhận trong tối đa 2⁶⁴ lần. Vòng 64 bit tiến hai bước mỗi mẫu nên nửa cao đi qua đủ 2⁶³ trạng thái cùng tính chẵn lẻ, gồm một trong hai trạng thái trên. Khi đó mẫu lớn hơn 2⁶³ và được nhận.
+Hệ số nhân đồng dư 1 modulo 4 và bước cộng lẻ nên bộ sinh đi qua đủ 2⁶⁴ trạng thái trước khi lặp lại. Nhân với số lẻ giữ nguyên tính chẵn lẻ, rồi cộng số lẻ làm đổi tính chẵn lẻ ở mỗi bước. Cả 2⁵⁸ và 2⁵⁸ + 1 cho XSH-RR bằng 2³¹ + 2¹³ (quay 0 bit). Ngưỡng 2ʷ mod b luôn nhỏ hơn 2ʷ⁻¹ vì với b nhỏ hơn hoặc bằng nửa miền, số dư nhỏ hơn b, còn với b lớn hơn nửa miền, số dư là 2ʷ − b. Vì vậy vòng 32 bit gặp mẫu được nhận trong tối đa 2⁶⁴ lần. Vòng 64 bit tiến hai bước mỗi mẫu nên các trạng thái dùng để sinh nửa cao của mẫu đi qua đủ 2⁶³ giá trị cùng tính chẵn lẻ, gồm một trong hai trạng thái trên. Khi đó mẫu lớn hơn 2⁶³ và được nhận.
 
 ## Kiểm thử
 
