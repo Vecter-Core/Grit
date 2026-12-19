@@ -1004,16 +1004,18 @@ fn add_crlf() {
     let d = add_fixture("dep", "[dependencies]");
     let file = d.join("rig.toml");
     let before = manifest("app", &[]).replace("\n", "\r\n");
-    write(&d, "rig.toml", &before);
-    write(&d, "bad/rig.toml", &manifest("bad", &[]));
-    assert_eq!(code(&rig(&d, &["add", "bad"])), 11);
-    assert_eq!(std::fs::read(&file).unwrap(), before.as_bytes());
-    assert_eq!(code(&rig(&d, &["add", "dep"])), 0);
-    assert_eq!(
-        std::fs::read_to_string(file).unwrap(),
-        manifest("app", &[("base", "dep")]).replace("\n", "\r\n")
-    );
-    assert_eq!(code(&rig(&d, &["check"])), 0);
+    for before in [before.as_str(), before.strip_suffix("\r\n").unwrap()] {
+        write(&d, "rig.toml", before);
+        write(&d, "bad/rig.toml", &manifest("bad", &[]));
+        assert_eq!(code(&rig(&d, &["add", "bad"])), 11);
+        assert_eq!(std::fs::read(&file).unwrap(), before.as_bytes());
+        assert_eq!(code(&rig(&d, &["add", "dep"])), 0);
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            manifest("app", &[("base", "dep")]).replace("\n", "\r\n")
+        );
+        assert_eq!(code(&rig(&d, &["check"])), 0);
+    }
 }
 
 #[cfg(unix)]
@@ -1032,17 +1034,29 @@ fn add_rollback_error() {
         Command::new("mkfifo")
             .arg(&fifo)
             .status()
-            .unwrap()
-            .success()
+            .expect("add_rollback_error cần lệnh mkfifo")
+            .success(),
+        "mkfifo không tạo được FIFO"
     );
-    let child = Command::new(env!("CARGO_BIN_EXE_rig"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rig"))
         .current_dir(&d)
         .args(["add", "dep"])
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
     // Khi đầu đọc mở FIFO, manifest mới đã ghi. EOF khiến load lỗi.
-    let writer = std::fs::File::create(fifo).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(std::fs::OpenOptions::new().write(true).open(fifo));
+    });
+    let writer = rx
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .unwrap_or_else(|e| {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("rig add không mở FIFO trong 30 giây: {e}");
+        })
+        .unwrap();
     let file = d.join("rig.toml");
     std::fs::remove_file(&file).unwrap();
     std::fs::create_dir(&file).unwrap();
@@ -1087,7 +1101,9 @@ fn add_invalid_utf8() {
         .unwrap();
     assert_eq!(code(&o), 11, "{}", err(&o));
     assert!(
-        err(&o).contains("UTF-8") && err(&o).contains("2") && err(&o).contains(&format!("{bad:?}"))
+        err(&o).contains("UTF-8")
+            && err(&o).contains("đối số thứ 2")
+            && err(&o).contains(&format!("{bad:?}"))
     );
     assert_eq!(std::fs::read(d.join("rig.toml")).unwrap(), before);
     assert_eq!(std::fs::read(d.join("rig.lock")).unwrap(), b"old");
