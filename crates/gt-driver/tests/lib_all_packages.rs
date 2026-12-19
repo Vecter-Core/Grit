@@ -7,6 +7,19 @@ use gt_driver::{Options, RunEnd, check, runner::run_main};
 use gt_resolve::SourceInput;
 use std::{fs, path::Path};
 
+fn collect(dir: &Path, inputs: &mut Vec<SourceInput>) {
+    for file in fs::read_dir(dir).unwrap() {
+        let path = file.unwrap().path();
+        if path.is_dir() {
+            collect(&path, inputs);
+        } else if path.extension().is_some_and(|s| s == "gt") {
+            inputs.push(SourceInput {
+                name: path.file_name().unwrap().to_str().unwrap().to_owned(),
+                text: fs::read_to_string(path).unwrap(),
+            });
+        }
+    }
+}
 #[test]
 fn all_library_packages_work_together() {
     let mut inputs = Vec::new();
@@ -18,15 +31,7 @@ fn all_library_packages_work_together() {
             continue;
         }
         packages.push(pkg.file_name().unwrap().to_str().unwrap().to_owned());
-        for file in fs::read_dir(pkg.join("src")).unwrap() {
-            let path = file.unwrap().path();
-            if path.extension().is_some_and(|s| s == "gt") {
-                inputs.push(SourceInput {
-                    name: path.file_name().unwrap().to_str().unwrap().to_owned(),
-                    text: fs::read_to_string(path).unwrap(),
-                });
-            }
-        }
+        collect(&pkg.join("src"), &mut inputs);
     }
     inputs.sort_by(|a, b| a.name.cmp(&b.name));
     let byte = b'A';
@@ -40,22 +45,25 @@ fn all_library_packages_work_together() {
         r#"ƒ main() → u64 ! {{mem}} {{
  ar ≔ Arena::new();
  μq ≔ collections::Deque::new(&ar);
- q.push_back(7u64);
+ q.push_back(7u64); q.push_back(9u64);
  μout ≔ Vec::new(&ar);
  json::write_string_into(&!out,"A");
  μrng ≔ random::SplitMix64::new(0u64);
  sample ≔ rng.next_u64();
  data_ ≔ [{byte}u8];
- ⎇ q.len() == {count}usize ∧ out.len() == {length}usize
- ∧ sample == {sample}u64
- ∧ bitops::lo32(sample) == {low}u32
- ∧ checksum::adler32(&data_[..1usize]) == {adler}u32
- ∧ hashes::fnv1a32(&data_[..1usize]) == {hash}u32
- ∧ encoding::hex_encoded_len(7usize) == Some({hex}usize)
- ∧ std::is_ascii_ws(32u8) == {ws}
- ∧ strutil::eq_ignore_ascii_case("A","a") == {equal} {{ 1u64 }} ⇝ {{ 0u64 }}
+ μerrors_ ≔ 0u64;
+ ⎇ ¬(q.len() == {count}usize ∧ q.pop_front() == Some(7u64) ∧ q.pop_front() == Some(9u64)) {{ errors_ ← errors_ + 1u64; }} ⇝ {{ }}
+ ⎇ ¬(out.len() == {length}usize ∧ out.as_slice().starts_with("\"A\"".as_bytes())) {{ errors_ ← errors_ + 2u64; }} ⇝ {{ }}
+ ⎇ ¬(sample == {sample}u64) {{ errors_ ← errors_ + 4u64; }} ⇝ {{ }}
+ ⎇ ¬(bitops::lo32(sample) == {low}u32) {{ errors_ ← errors_ + 8u64; }} ⇝ {{ }}
+ ⎇ ¬(checksum::adler32(&data_[..1usize]) == {adler}u32) {{ errors_ ← errors_ + 16u64; }} ⇝ {{ }}
+ ⎇ ¬(hashes::fnv1a32(&data_[..1usize]) == {hash}u32) {{ errors_ ← errors_ + 32u64; }} ⇝ {{ }}
+ ⎇ ¬(encoding::hex_encoded_len(7usize) == Some({hex}usize)) {{ errors_ ← errors_ + 64u64; }} ⇝ {{ }}
+ ⎇ ¬(std::is_ascii_ws(32u8) == {ws} ∧ ¬std::is_ascii_ws(65u8)) {{ errors_ ← errors_ + 128u64; }} ⇝ {{ }}
+ ⎇ ¬(strutil::eq_ignore_ascii_case("A","a") == {equal} ∧ ¬strutil::eq_ignore_ascii_case("A","b")) {{ errors_ ← errors_ + 256u64; }} ⇝ {{ }}
+ errors_
 }}"#,
-        count = [7u64].len(),
+        count = [7u64, 9].len(),
         ws = b' '.is_ascii_whitespace(),
         equal = "A".eq_ignore_ascii_case("a"),
         length = r#""A""#.len(),
@@ -75,8 +83,16 @@ fn all_library_packages_work_together() {
             d.message
         );
     }
+    assert!(res.verdict.allows_output());
+    assert_eq!(res.verdict, gt_driver::Verdict::Green);
     for pkg in packages {
-        assert!(src.contains(&format!("{pkg}::")), "Thiếu lời gọi cho {pkg}");
+        assert!(
+            src.match_indices(&format!("{pkg}::")).any(|(i, _)| src[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|c| c != '_' && !c.is_alphanumeric())),
+            "Thiếu lời gọi cho {pkg}"
+        );
     }
     #[cfg(feature = "llvm")]
     {
@@ -95,12 +111,12 @@ fn all_library_packages_work_together() {
         let run =
             gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(30)));
         assert_eq!(run.end, RunEnd::Normal);
-        assert_eq!(run.value.unwrap().trim(), "1");
+        assert_eq!(run.value.unwrap().trim(), "0");
     }
     let run = run_main(res.take_gated().unwrap());
     assert_eq!(run.end, RunEnd::Normal);
     assert!(
-        run.value.as_deref().unwrap().starts_with("Int(1,"),
+        run.value.as_deref().unwrap().starts_with("Int(0,"),
         "{:?}",
         run.value
     );
