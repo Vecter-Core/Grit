@@ -38,6 +38,14 @@ Heap dùng phương thức công khai `Ordering.is_lt()` của std. Ví dụ Rev
 
 Cả hai kiểu dùng Vec trong Arena chia sẻ. `new` và các phép đẩy có hiệu ứng `{mem}`. Cấp phát thất bại có thể abort. Các phương thức còn lại có hiệu ứng `∅`. `clear` giữ bộ nhớ cho lần dùng sau.
 
+## SortedMap
+
+`collections::SortedMap<'a, K, V>` cần `K: Ord + Copy` và `V: Copy`. Tạo bằng `collections::SortedMap::new(&ar)`. Mảng chứa các cặp theo thứ tự khoá tăng nghiêm ngặt. Nếu `cmp` trả `Equal`, `insert` giữ khoá đang lưu, thay giá trị và trả `Some(giá trị cũ)`. Khoá mới cho kết quả `None`. Chỉ `new` và `insert` có hiệu ứng `{mem}`, có thể abort khi hết bộ nhớ Arena.
+
+- `lower_bound(&k)` tìm chỉ số đầu tiên có khoá ≥ k, `upper_bound(&k)` tìm chỉ số đầu tiên có khoá > k. Cả hai trả `len()` nếu không tìm thấy. Ví dụ với khoá 2, 4, 8 thì hai cận của 4 là 1 và 2, hai cận của 5 đều là 2.
+- Hai cận, `get` và `contains_key` dùng tìm nhị phân O(log n). `get` và `remove` trả `None` nếu thiếu khoá. Chèn và xoá mất O(n) trong trường hợp xấu nhất vì phải dịch phần đuôi mảng.
+- `len`, `is_empty`, `first`, `last` và `entry_at(i)` mất O(1). Ba phép đọc cặp trả `None` khi rỗng hoặc ngoài biên. Duyệt từ chỉ số 0 đến trước `len()` mất O(n). `clear` xoá hết và giữ dung lượng.
+
 ## Kiểm thử
 
 `cargo test -p gt-driver --features llvm --test lib_collections -- --test-threads=2` đối chiếu VecDeque và BinaryHeap của Rust với MIR và exe LLVM. Mỗi thao tác cập nhật giá trị gộp gồm cả độ dài và dung lượng. Một cờ riêng kiểm dung lượng đúng theo đỉnh từ đầu chuỗi, tối đa max(4, 2 × đỉnh). Bộ sinh kiểm số chương trình gọi từng phương thức.
@@ -68,3 +76,18 @@ Bảy đột biến chạy riêng đều bị giết (exit 101). Đột biến #
 | tay | #6 bỏ qua con phải khi vun | Hạt 1, rút Rev sau khi xen thêm 0, sai giá trị |
 | tay | #7 chỉ vun xuống một bậc | Hạt 3, chuỗi Heap ngẫu nhiên, sai giá trị |
 | tay | #8 đổi chỗ làm mất giá trị đã lưu | Hạt 1, đẩy và rút Rev, sai giá trị |
+
+### SortedMap ngày 2026-12-19
+
+Chạy `cargo test -p gt-driver --features llvm --test lib_sortedmap -- --test-threads=2`. Tách test để chạy riêng mô hình BTreeMap và thử đột biến mà không phải dựng lại các chương trình Deque và Heap. Cả 32 chương trình qua check, MIR và exe LLVM khớp mô hình Rust. Mỗi chương trình có khoá struct Rev so ngược, các ca biên và 40 thao tác ngẫu nhiên trên khoá u64 từ 1 đến 9. Mỗi bước gộp kết quả và độ dài, cuối chuỗi đọc toàn bộ bằng entry_at và thử thêm chỉ số len.
+
+Công cụ `tools/mut_std.py` chỉ nhắm vào std. Mỗi đột biến dưới đây chạy riêng với lệnh trên và bị giết do exe LLVM khác mô hình (exit 101).
+
+| Nguồn | Đột biến | Hạt bắt đầu tiên |
+|---|---|---|
+| tay | lower_bound dùng cận trên | 1 |
+| tay | upper_bound dùng cận dưới | 1 |
+| tay | last đọc chỉ số len | 1 |
+| tay | first đọc chỉ số 1 | 1 |
+| tay | remove xoá tại i + 1 | 2 |
+| tay | clear giữ lại tối đa một cặp | 1 |
