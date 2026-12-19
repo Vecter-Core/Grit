@@ -5,7 +5,7 @@
 
 // ! ∅, không abort. None khi số chữ số vượt usize.
 ◈ ƒ hex_encoded_len(n: usize) → Option<usize> ! ∅ {
-  ⎇ n > 9223372036854775807usize { None } ⇝ { Some(n * 2usize) }
+  n *? 2usize
 }
 
 // ! ∅, không abort. Tách nhóm ba byte trước khi nhân để tránh tràn trung gian.
@@ -13,7 +13,7 @@
   q ≔ n / 3usize;
   r ≔ n % 3usize;
   tail ≔ ⎇ r == 0usize { 0usize } ⇝ { ⎇ pad { 4usize } ⇝ { r + 1usize } };
-  ⎇ q > (18446744073709551615usize - tail) / 4usize { None } ⇝ { Some(q * 4usize + tail) }
+  ⌥ q *? 4usize { Some(x) ↦ x +? tail, None ↦ None }
 }
 
 ƒ digit(d: u8) → u8 ! ∅ {
