@@ -589,19 +589,21 @@ fn cmd_add(a: &Args) -> i32 {
     if let Err(e) = std::fs::write(&manifest, &edited) {
         return fail(&format!("không ghi được rig.toml: {e}"));
     }
-    match project::load(&dir).and_then(|p| {
-        if p.root()
-            .deps
-            .iter()
-            .any(|(n, v)| n == &dep_name && v == &normalized)
+    let loaded = match project::load(&dir) {
+        Ok(p)
+            if !p
+                .root()
+                .deps
+                .iter()
+                .any(|(n, v)| n == &dep_name && v == &normalized) =>
         {
-            Ok(p)
-        } else {
             Err(format!(
-                "đường dẫn của {dep_name} không khớp sau khi đọc lại"
+                "đường dẫn của `{dep_name}` không khớp sau khi đọc lại"
             ))
         }
-    }) {
+        result => result,
+    };
+    match loaded {
         Ok(p) => match std::fs::write(dir.join("rig.lock"), lock::render(&p)) {
             Ok(()) => {
                 eprintln!("rig: đã thêm phụ thuộc `{dep_name}` ({path}) và khoá lại");

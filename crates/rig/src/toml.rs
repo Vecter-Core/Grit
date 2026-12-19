@@ -20,7 +20,7 @@ fn is_key(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-/// Ghi chuỗi theo đúng tập escape mà parse_string đọc được.
+/// Ghi chuỗi theo đúng tập escape mà `parse_string` đọc được.
 pub fn quote(s: &str) -> Result<String, String> {
     let mut out = String::from("\"");
     for c in s.chars() {
