@@ -1,5 +1,6 @@
 # STATUS — trạng thái hiện tại của Grit (ĐỌC TỆP NÀY ĐẦU TIÊN)
 
+APPSTD (2026-12-19) — Ba app dùng std tương đối, 14 dự án khớp lock trên Linux, 444/444 ca khớp. Windows thật và cổng đầy đủ CHƯA KIỂM.
 > **2026-12-16 · L17-E / V4-27** — Đã sửa tại `992d7e5`. Test mục tiêu Linux đạt. CHỜ cổng sạch. Windows CHƯA KIỂM.
 
 **L17-E / V4-26 (2026-12-16, Codex)** — Đã sửa kiểm tên gói trong cache của rig (`6b8c67e`). 68 test đạt, 3 bỏ qua có sẵn. CHỜ cổng sạch do kiến trúc sư chạy.
