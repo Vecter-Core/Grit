@@ -12,7 +12,9 @@ Các hàm ghi nối tiếp vào `&!Vec<'a, u8>` để tái dùng bộ đệm và
 
 ## Kiểm thử
 
-`lib_strutil` so với API Rust trên 32 ca ngẫu nhiên hạt giống 987654321 và 6 ca biên. Mỗi ca có một chương trình thuần (MIR và LLVM) và một chương trình Arena (LLVM vì MIR chưa mô phỏng Arena).
+`lib_strutil` so với API Rust trên 32 ca ngẫu nhiên hạt giống 987654321 và 11 ca biên. Mỗi ca có một chương trình thuần (MIR và LLVM) và một chương trình Arena (LLVM vì MIR chưa mô phỏng Arena).
+
+Sáu đột biến ban đầu dùng số ca của LIB-TEXT trước khi bổ sung biên.
 
 | Nguồn | Đột biến | Kết quả (ca đầu tiên sai so với Rust) |
 |---|---|---|
@@ -22,3 +24,36 @@ Các hàm ghi nối tiếp vào `&!Vec<'a, u8>` để tái dùng bộ đệm và
 | tay | split_into tiến một byte sau khớp | Giết #0 |
 | tay | decode_at nhân 63 thay 64 | Giết #1 |
 | tay | Đệm bằng 33 thay 32 khi fill ngoài ASCII | Giết #3 |
+
+### Phản biện LIB-TEXTFIX
+
+Ca #0 kiểm từng byte của U+007F, U+0080, U+07FF, U+0800, U+FFFF, U+10000 và U+10FFFF, kể cả byte nối 0x80 và 0xBF. Chương trình Arena #0 có giới hạn chạy 2 giây để bắt việc lặp vô ích khi nối chuỗi rỗng một tỷ lần. Mỗi ca kiểm ghép 0 và 1 phần. Khi ghép nhiều phần, #1 dùng dấu tách rỗng và #5 dùng “界”. Các ca #7–10 so sánh chuỗi cùng độ dài khác byte cuối, gồm cả hai cặp ký hiệu lệch 32.
+
+Mỗi dòng dưới đây là một lần chạy riêng với LLVM, Cargo trả 101. Ca sai cho kết quả khác Rust, riêng dòng cuối vượt thời gian.
+
+| Nguồn | Hàm | Thay đổi | Kết quả |
+|---|---|---|---|
+| tay | decode_at | `x % 32u8 → x % 16u8` | Giết #0 |
+| tay | decode_at | `x % 32u8 → x % 8u8` | Giết #0 |
+| tay | decode_at | `x % 16u8 → x % 8u8` | Giết #0 |
+| tay | decode_at | `x % 16u8 → x % 4u8` | Giết #0 |
+| tay | decode_at | `x % 8u8 → x % 4u8` | Giết #0 |
+| tay | decode_at | `x % 8u8 → 0u8` | Giết #0 |
+| tay | decode_at | `Cả biểu thức chọn mặt nạ → x % 8u8` | Giết #0 |
+| tay | decode_at | `n == 2usize → n == 3usize` | Giết #0 |
+| tay | lead_ | `x < 128u8 → x <= 128u8` | Giết #0 |
+| tay | lead_ | `x < 128u8 → x < 130u8` | Giết #0 |
+| tay | lead_ | `x < 128u8 → x < 127u8` | Giết #0 |
+| tay | decode_at | `x < 128u8 → x <= 128u8` | Giết #0 |
+| tay | decode_at | `x < 128u8 → x < 130u8` | Giết #0 |
+| tay | decode_at | `x < 128u8 → x < 127u8` | Giết #0 |
+| tay | lead_ | `>= 192u8 → >= 195u8` | Giết #0 |
+| tay | lead_ | `>= 192u8 → >= 191u8` | Giết #0 |
+| tay | decode_at | `< 192u8 → < 195u8` | Giết #0 |
+| tay | decode_at | `< 192u8 → < 191u8` | Giết #0 |
+| tay | decode_at | `< 224u8 → <= 224u8` | Giết #0 |
+| tay | decode_at | `< 224u8 → < 226u8` | Giết #0 |
+| tay | decode_at | `< 240u8 → < 239u8` | Giết #0 |
+| tay | decode_at | `< 240u8 → <= 226u8` | Giết #0 |
+| tay | eq_ignore_ascii_case | `i < limit_ → i + 1usize < limit_` | Giết #7 |
+| tay | repeat_into | `Bỏ nhánh trả về khi s.len() == 0usize` | Giết #0 (Limit) |
