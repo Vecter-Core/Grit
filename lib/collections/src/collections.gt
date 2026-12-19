@@ -1,0 +1,130 @@
+// Hàng đợi vòng. slots.len() là số ô đã khởi tạo, n là số ô sống.
+// Mọi phương thức thuần không abort. {mem} chỉ có thể abort khi hết bộ nhớ.
+◈ ▢ Deque<'a, T> { slots: Vec<'a, T>, head: usize, n: usize }
+
+// i < cap và head < cap. Trừ trước khi cộng để không tràn.
+ƒ position(head: usize, i: usize, cap_: usize) → usize ! ∅ {
+  tail_ ≔ cap_ - head;
+  ⎇ i < tail_ { head + i } ⇝ { i - tail_ }
+}
+
+⊐ <'a, T: Copy> Deque<'a, T> {
+  // Tạo rỗng, chưa cấp ô.
+  ƒ new(a: &'a Arena) → Deque<'a, T> ! {mem} {
+    Deque { slots: Vec::new(a), head: 0usize, n: 0usize }
+  }
+  // Số phần tử sống.
+  ƒ len(&self) → usize ! ∅ { self.n }
+  // Đúng khi không có phần tử.
+  ƒ is_empty(&self) → bool ! ∅ { self.n == 0usize }
+  // Số ô có thể dùng trước lần nở tiếp theo.
+  ƒ capacity(&self) → usize ! ∅ { self.slots.len() }
+  // Đọc theo thứ tự từ đầu, ngoài biên trả None.
+  ƒ get(&self, i: usize) → Option<T> ! ∅ {
+    ⎇ i < self.n { self.slots.get(position(self.head, i, self.capacity())) } ⇝ { None }
+  }
+  // Ghi theo chỉ số logic, ngoài biên trả false.
+  ƒ set(&!self, i: usize, x: T) → bool ! ∅ {
+    ⎇ i < self.n {
+      p ≔ position(self.head, i, self.capacity());
+      μs ≔ self.slots.as_mut_slice();
+      s[p] ← x;
+      true
+    } ⇝ { false }
+  }
+  // Phần tử đầu hoặc None.
+  ƒ front(&self) → Option<T> ! ∅ { self.get(0usize) }
+  // Phần tử cuối hoặc None.
+  ƒ back(&self) → Option<T> ! ∅ {
+    ⎇ self.is_empty() { None } ⇝ { self.get(self.n - 1usize) }
+  }
+  // Nối thêm một bản sao bộ đệm khi đầy. Đoạn quấn [0, head)
+  // nằm ngay sau đoạn [head, n) trong bản mở rộng.
+  ƒ push_back(&!self, x: T) ! {mem} {
+    ⎇ self.n == self.capacity() {
+      ⎇ self.n == 0usize {
+        self.slots.push(x);
+        self.slots.push(x);
+        self.slots.push(x);
+        self.slots.push(x);
+      } ⇝ {
+        μi ≔ 0usize;
+        limit ≔ self.n;
+        ⟳ i < limit ↓ limit - i {
+          v ≔ self.slots.as_slice()[i];
+          self.slots.push(v);
+          i ← i + 1usize;
+        }
+      }
+    } ⇝ { }
+    p ≔ position(self.head, self.n, self.capacity());
+    μs ≔ self.slots.as_mut_slice();
+    s[p] ← x;
+    self.n ← self.n + 1usize;
+  }
+  // Dành một ô qua push_back rồi dịch cửa sổ về trước một ô.
+  ƒ push_front(&!self, x: T) ! {mem} {
+    self.push_back(x);
+    self.head ← ⎇ self.head == 0usize { self.capacity() - 1usize } ⇝ { self.head - 1usize };
+    self.set(0usize, x);
+  }
+  // Lấy và bỏ phần tử cuối, rỗng trả None.
+  ƒ pop_back(&!self) → Option<T> ! ∅ {
+    v ≔ self.back();
+    ⎇ self.n > 0usize { self.n ← self.n - 1usize; } ⇝ { }
+    v
+  }
+  // Lấy và bỏ phần tử đầu, rỗng trả None.
+  ƒ pop_front(&!self) → Option<T> ! ∅ {
+    v ≔ self.front();
+    ⎇ self.n > 0usize {
+      self.head ← position(self.head, 1usize, self.capacity());
+      self.n ← self.n - 1usize;
+    } ⇝ { }
+    v
+  }
+  // Giữ lại toàn bộ ô để tái dùng.
+  ƒ clear(&!self) ! ∅ { self.n ← 0usize; self.head ← 0usize; }
+}
+
+// Đống cực đại. Các thao tác thuần không abort, {mem} có thể hết bộ nhớ.
+◈ ▢ Heap<'a, T> { data: Vec<'a, T> }
+
+⊐ <'a, T: Ord + Copy> Heap<'a, T> {
+  // Tạo đống rỗng.
+  ƒ new(a: &'a Arena) → Heap<'a, T> ! {mem} { Heap { data: Vec::new(a) } }
+  // Số phần tử.
+  ƒ len(&self) → usize ! ∅ { self.data.len() }
+  // Kiểm tra rỗng.
+  ƒ is_empty(&self) → bool ! ∅ { self.len() == 0usize }
+  // Xem cực đại hoặc None.
+  ƒ peek(&self) → Option<T> ! ∅ { self.data.get(0usize) }
+  // Thêm ở lá rồi đưa lên tới khi cha không nhỏ hơn.
+  ƒ push(&!self, x: T) ! {mem} {
+    μi ≔ self.len();
+    self.data.push(x);
+    μs ≔ self.data.as_mut_slice();
+    limit ≔ i;
+    μsteps ≔ 0usize;
+    ⟳ steps < limit ↓ limit - steps {
+      p ≔ (i - 1usize) / 2usize;
+      ⎇ s[p].cmp(&x).is_lt() {
+        std::swap_at(&!*s, p, i);
+        i ← p;
+        ⎇ p == 0usize { steps ← limit; } ⇝ { steps ← steps + 1usize; }
+      } ⇝ { steps ← limit; }
+    }
+  }
+  // Đưa lá cuối lên gốc rồi vun lại. Rỗng trả None.
+  ƒ pop(&!self) → Option<T> ! ∅ {
+    ⎇ self.is_empty() { None } ⇝ {
+      n ≔ self.len() - 1usize;
+      std::swap_at(self.data.as_mut_slice(), 0usize, n);
+      v ≔ self.data.pop();
+      std::sift_down(self.data.as_mut_slice(), 0usize, n);
+      v
+    }
+  }
+  // Xoá hết, giữ bộ nhớ.
+  ƒ clear(&!self) ! ∅ { self.data.clear(); }
+}

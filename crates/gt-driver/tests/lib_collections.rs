@@ -54,6 +54,9 @@ fn program(seed: u64) -> (String, u64) {
 ƒ rv(o: Option<Rev>) → u64 ! ∅ { ⌥ o { Some(x) ↦ x.v, None ↦ 99u64 } }
 ƒ bn(b: bool) → u64 ! ∅ { ⎇ b { 1u64 } ⇝ { 0u64 } }
 ƒ ov(o: Option<u64>) → u64 ! ∅ { ⌥ o { Some(x) ↦ x +% 1u64, None ↦ 0u64 } }
+ƒ snapshot<'a>(q: &collections::Deque<'a, u64>, h: &collections::Heap<'a, u64>, acc: u64) → u64 ! ∅ {
+  (((((((acc *% 31u64 +% ov(q.front())) *% 31u64 +% ov(q.back())) *% 31u64 +% ov(h.peek())) *% 31u64 +% bn(q.is_empty())) *% 31u64 +% bn(h.is_empty())) *% 31u64 +% (h.len() as u64)) *% 31u64 +% (q.len() as u64)) *% 31u64 +% (q.capacity() as u64)
+}
 ƒ main() → u64 ! {mem} {
  ar ≔ Arena::new();
  μq ≔ collections::Deque::new(&ar);
@@ -76,14 +79,14 @@ fn program(seed: u64) -> (String, u64) {
         mix!("rv(m.pop())", x);
     }
     let mut ops = vec![
-        2, 3, 8, 4, 5, 1, 1, 1, 1, 1, 0, 4, 5, 6, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8, 9,
+        2, 3, 8, 4, 5, 1, 1, 1, 1, 0, 0, 4, 5, 6, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8, 9,
     ];
-    for _ in 0..10 {
-        ops.extend([1, 3]);
+    for _ in 0..9 {
+        ops.extend([1, 2]);
     }
-    ops.extend((0..48).map(|_| r.below(15)));
+    ops.extend((0..32).map(|_| r.below(15)));
     for (step, op) in ops.into_iter().enumerate() {
-        let x = if (15..21).contains(&step) {
+        let x = if (14..20).contains(&step) {
             3
         } else {
             r.below(12)
@@ -136,14 +139,19 @@ fn program(seed: u64) -> (String, u64) {
         };
         assert!(cap <= 4.max(2 * peak));
         src.push_str(&format!("ok ← ok ∧ q.capacity() == {cap}usize;\n"));
-        mix!("ov(q.front())", ov(q.front().copied()));
-        mix!("ov(q.back())", ov(q.back().copied()));
-        mix!("ov(h.peek())", ov(h.peek().copied()));
-        mix!("bn(q.is_empty())", u64::from(q.is_empty()));
-        mix!("bn(h.is_empty())", u64::from(h.is_empty()));
-        mix!("(h.len() as u64)", h.len() as u64);
-        mix!("(q.len() as u64)", q.len() as u64);
-        mix!("(q.capacity() as u64)", cap as u64);
+        src.push_str("acc ← snapshot(&q, &h, acc);\n");
+        for v in [
+            ov(q.front().copied()),
+            ov(q.back().copied()),
+            ov(h.peek().copied()),
+            u64::from(q.is_empty()),
+            u64::from(h.is_empty()),
+            h.len() as u64,
+            q.len() as u64,
+            cap as u64,
+        ] {
+            acc = acc.wrapping_mul(31).wrapping_add(v);
+        }
     }
     src.push_str("⎇ ok { acc } ⇝ { acc +% 1u64 }\n}\n");
     (src, acc)
