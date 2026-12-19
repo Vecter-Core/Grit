@@ -20,6 +20,25 @@ fn is_key(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
+/// Ghi chuỗi theo đúng tập escape mà `parse_string` đọc được.
+pub fn quote(s: &str) -> Result<String, String> {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => {
+                return Err(format!("ký tự điều khiển {c:?} không hỗ trợ trong TOML"));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    Ok(out)
+}
+
 /// Chuỗi `"…"` với escape `\\ \" \n \t`; trả (nội dung, phần còn lại sau dấu `"` đóng).
 fn parse_string(s: &str, line: usize) -> Result<(String, &str), String> {
     let mut chars = s.char_indices();
@@ -50,7 +69,7 @@ fn parse_string(s: &str, line: usize) -> Result<(String, &str), String> {
     Err(format!("dòng {line}: chuỗi không đóng"))
 }
 
-fn strip_comment(l: &str) -> &str {
+pub(crate) fn strip_comment(l: &str) -> &str {
     // `#` ngoài chuỗi bắt đầu chú thích
     let mut in_str = false;
     let mut esc = false;
@@ -72,6 +91,16 @@ fn strip_comment(l: &str) -> &str {
     l
 }
 
+pub(crate) fn section_header(line: &str) -> Option<&str> {
+    Some(
+        strip_comment(line)
+            .trim()
+            .strip_prefix('[')?
+            .strip_suffix(']')?
+            .trim(),
+    )
+}
+
 pub fn parse(text: &str) -> Result<Doc, String> {
     let mut doc: Doc = BTreeMap::new();
     let mut cur: Option<String> = None;
@@ -81,11 +110,10 @@ pub fn parse(text: &str) -> Result<Doc, String> {
         if l.is_empty() {
             continue;
         }
-        if let Some(rest) = l.strip_prefix('[') {
-            let Some(name) = rest.strip_suffix(']') else {
+        if l.starts_with('[') {
+            let Some(name) = section_header(raw) else {
                 return Err(format!("dòng {line}: tiêu đề mục thiếu `]`"));
             };
-            let name = name.trim();
             if !is_key(name) {
                 return Err(format!(
                     "dòng {line}: tên mục `{name}` không hợp lệ (mục lồng/mảng bảng chưa hỗ trợ)"
@@ -165,6 +193,41 @@ pub fn parse(text: &str) -> Result<Doc, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quote_round_trip() {
+        for s in [
+            "",
+            "\"",
+            "\\",
+            "\\\"",
+            "#",
+            "tiếng Việt",
+            "\n",
+            "\t",
+            r#"a"\b#"#,
+            r#"\\""#,
+            "=",
+            ",",
+            "}",
+            "x = y",
+        ] {
+            let encoded = quote(s).expect("mã hoá");
+            let doc = parse(&format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\n[dependencies]\nx = {{ path = {encoded} }}\n")).unwrap();
+            let Value::Table(t) = &doc["dependencies"]["x"].0 else {
+                panic!()
+            };
+            assert_eq!(t["path"], s);
+            assert!(!encoded.contains(['\n', '\t']));
+            assert_eq!(
+                parse_string(&encoded, 1).expect("đọc lại"),
+                (s.to_owned(), "")
+            );
+        }
+        for s in ["\r", "\u{1}"] {
+            assert!(quote(s).is_err());
+        }
+    }
 
     #[test]
     fn parses_manifest_shape() {

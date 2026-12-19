@@ -3,6 +3,7 @@
 Định dạng: mới nhất ở trên. Số phiên bản ở `gritc --version` / `Cargo.toml` (gt-driver, rig). Nền đã kiểm: Linux x86_64 (dòng Seed) và Windows x86_64 (cổng 2026-11-18, xem `docs/HISTORY.md`).
 
 ## Chưa phát hành — L17 (Gemini V4, nhánh `claude/cool-cray-hqha6n`)
+- **Sửa (L17-E, V4-33)** — `rig add` nhận `[dependencies] # deps` và giữ chú thích của mục kế. `rig add` và `rig new` ghi đúng đường dẫn chứa dấu nháy kép trong TOML.
 - **V4-27** — `gritc run` và `rig run` báo lỗi nội bộ (exit 2) khi hệ điều hành trả trạng thái lớn hơn 255, tránh che dấu sự cố trên Windows.
 
 - **Sửa oracle L17-E2b (V4-50, V4-51)**. irnorm giữ đường dẫn lồng và định nghĩa ZST còn dùng, kiểm tràn cỡ lá, giữ vị trí alloca động và mở rộng đúng dấu hằng nhân.
