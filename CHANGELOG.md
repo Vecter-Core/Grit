@@ -4,6 +4,7 @@
 
 ## Chưa phát hành — L17 (Gemini V4, nhánh `claude/cool-cray-hqha6n`)
 - **Thêm (thư viện, phiên Hỗ trợ)** — chín gói Grit trong `lib/` dùng qua `rig` cạnh `std`: `checksum`, `encoding`, `collections` (Deque, Heap, SortedMap), `bitops`, `random`, `strutil`, `hashes`, `json` (bảng ở `lib/README.md`). Không đổi compiler, runtime hay `std`. Chỗ vướng ngôn ngữ ghi ở `docs/LIB_BLOCKERS.md` (LB-1 E0205 toàn đồ thị, LB-2 thiếu chuyển `u32` → `char`).
+- **FB-V4-33** — `rig add` giữ CRLF, khôi phục manifest và khoá khi ghi khoá lỗi, báo rõ nếu hoàn nguyên thất bại. `rig new` dọn gói vừa tạo khi gặp lỗi. Cả hai giữ dấu gạch ngược trên Unix và từ chối đường dẫn ngoài UTF-8.
 - **Sửa (L17-E, V4-33)** — `rig add` nhận `[dependencies] # deps` và `[ dependencies ]` (cùng quy tắc tiêu đề với bộ phân tích), và giữ chú thích của mục kế. `rig add` và `rig new` ghi đúng đường dẫn chứa dấu nháy kép trong TOML.
 
 - **APPSTD** — `csv2json`, `difflite` và `todo` dùng `../../lib/std` và lock mới để chạy được `rig check` ngoài `D:/Grit`.
