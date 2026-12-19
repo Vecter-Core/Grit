@@ -6,11 +6,11 @@ name = "std"
 version = "0.1.0"
 source = "path"
 deps = []
-hash = "sha256:c6f6efc3fe64a07a6d35454eef97c3106bc892e8d8c28730cce48dc79c4d4ac2"
+hash = "sha256:a50161fdbf3019ea7be19431bb212c070240dbe73e27d08c2eb5c5828d705686"
 
 [[package]]
 name = "todo"
 version = "0.1.0"
 source = "root"
 deps = ["std"]
-hash = "sha256:f57f66f7e25aeaed70859a3da7817319d02142e766133d6e813417f853328b1f"
+hash = "sha256:8fd5c43e02ae904e0d6b5e46fffb9f3c564c3f0ffe331d56af152ac9e26607a0"

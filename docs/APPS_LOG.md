@@ -33,3 +33,5 @@ Lệch ở so sánh lần đầu: 10 ca lệch — **cả 10 do bản tham chi�
 
 Khoảng trống thư viện gặp (chỉ ghi, không làm trong gói này): không có `HashMap` tiện cho chuỗi (đã có nhưng cần `Bytes`), không có hàm chia chuỗi theo ký tự phân tách, không có `Vec<(usize,usize)>` dễ dùng (dùng hai `Vec<usize>`), không có `break` (dùng `⊠;`/nhiên liệu). Không cái nào chặn cả ba chương trình.
 `docs/USER_BUGS.md`: không thêm mục (không có chương trình đúng bị từ chối oan ngoài các trường hợp giới hạn đã biết ở mục 1; đó là thiết kế fail-closed có tài liệu).
+
+APPSTD (2026-12-19) — Cả ba app qua `rig check` với đường dẫn std tương đối và lock mới, khớp 444/444 ca trên Linux.

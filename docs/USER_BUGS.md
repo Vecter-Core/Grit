@@ -21,3 +21,13 @@ Ghi mục mới ở CUỐI tệp theo mẫu. `python tools/triage_user_bugs.py` 
 ```
 
 <!-- MỤC MỚI Ở DƯỚI -->
+
+### UB-1: Python cảnh báo escape trong ca ký tự đặc biệt của todo
+- Ngày: 2026-12-19
+- Chương trình: apps/todo/cases.py:35
+- Hành vi mong đợi: Python biên dịch bộ ca không cảnh báo.
+- Hành vi thực tế: `python3 -Walways -c 'from pathlib import Path; p=Path("apps/todo/cases.py"); compile(p.read_text(),str(p),"exec")'` thoát 0, báo `SyntaxWarning: invalid escape sequence '\ '`.
+- Mã lỗi: không có
+- Loại: cảnh báo Python trong bộ ca, ngoài hai loại lỗi gritc
+- Tệp tái hiện tối thiểu: apps/todo/cases.py, dòng 35
+- Trạng thái: mở

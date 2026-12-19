@@ -913,3 +913,21 @@ Chuỗi raw C che từ khoá unsafe và một gốc có forbid có thể che g�
 
 ## FB-V4-20 — ĐÃ SỬA (Gemini V4, L17-E, công cụ TSan)
 Hai pipeline bỏ sót ERROR/FATAL và có thể cho qua đối chứng thoát bất thường. Test ĐỎ `503418fd`. Bản sửa `04cb724c` — Dùng chung tsan_lib.sh để kiểm báo cáo, mã thoát, đối chứng và giữ log mẫu bất thường. Tắt sửa có 28 thất bại (exit 1). Xem HISTORY mục V4-20.
+
+## FB-V4-33-1 — Mất CRLF khi hoàn nguyên (chưa sửa, review PR #42)
+Thấp. `crates/rig/src/cli.rs` `cmd_add` đổi `\r\n` thành `\n` trong `original` nên sau lỗi, rig.toml khác bản gốc từng byte.
+
+## FB-V4-33-2 — Báo hoàn nguyên thành công dù ghi lỗi (chưa sửa, review PR #42)
+Trung bình. `crates/rig/src/cli.rs` `cmd_add` bỏ kết quả `let _ = std::fs::write(&manifest, original)`. Người dùng thấy “đã hoàn nguyên” dù rig.toml có thể vẫn hỏng.
+
+## FB-V4-33-3 — Lỗi ghi khoá để lại manifest mới (chưa sửa, review PR #42)
+Trung bình. `crates/rig/src/cli.rs` `cmd_add` trả lỗi ghi rig.lock mà không phục hồi rig.toml, khiến hai tệp có thể mất đồng bộ.
+
+## FB-V4-33-4 — Đường dẫn std ngoài UTF-8 (chưa sửa, review PR #42)
+Trung bình. `crates/rig/src/cli.rs` `cmd_new` dùng `display().to_string()` có thể thay byte không hợp lệ bằng ký tự thay thế, khiến đường dẫn sai hoặc trỏ nhầm gói.
+
+## FB-V4-33-5 — Tạo dự án dở dang (chưa sửa, review PR #42)
+Thấp. `crates/rig/src/cli.rs` `cmd_new` trả về khi `project::load` lỗi sau khi đã ghi tệp, để lại thư mục khiến lần tạo lại có thể thất bại.
+
+## FB-V4-33-6 — Đổi dấu phân cách trên Unix (chưa sửa, review PR #42)
+Trung bình. `crates/rig/src/cli.rs` `cmd_add` và `cmd_new` đổi `\` thành `/`. Thư mục thật `a\b` có thể bị thay bằng `a/b` trỏ tới gói khác cùng tên.
