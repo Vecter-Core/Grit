@@ -1,0 +1,129 @@
+// Nửa thấp, phần dư luôn vừa u32. ! ∅, không abort.
+◈ ƒ lo32(x: u64) → u32 ! ∅ {
+  (x % 4294967296u64) as u32
+}
+
+// Nửa cao, thương luôn vừa u32. ! ∅, không abort.
+◈ ƒ hi32(x: u64) → u32 ! ∅ {
+  (x / 4294967296u64) as u32
+}
+
+// Ghép hai nửa cao và thấp. ! ∅, không abort.
+◈ ƒ join64(hi: u32, lo: u32) → u64 ! ∅ {
+  (hi as u64) * 4294967296u64 + (lo as u64)
+}
+
+// AND từng bit. ! ∅, không abort.
+◈ ƒ and64(a: u64, b: u64) → u64 ! ∅ {
+  join64(band(hi32(a), hi32(b)), band(lo32(a), lo32(b)))
+}
+
+// OR từng bit. ! ∅, không abort.
+◈ ƒ or64(a: u64, b: u64) → u64 ! ∅ {
+  join64(bor(hi32(a), hi32(b)), bor(lo32(a), lo32(b)))
+}
+
+// XOR từng bit. ! ∅, không abort.
+◈ ƒ xor64(a: u64, b: u64) → u64 ! ∅ {
+  join64(bxor(hi32(a), hi32(b)), bxor(lo32(a), lo32(b)))
+}
+
+// NOT từng bit. ! ∅, không abort.
+◈ ƒ not64(a: u64) → u64 ! ∅ {
+  join64(bnot(hi32(a)), bnot(lo32(a)))
+}
+
+// Dịch trái, n ≥ 64 trả 0. Prelude shl đòi n < 32. ! ∅, không abort.
+◈ ƒ shl64(x: u64, n: u32) → u64 ! ∅ {
+  ⎇ n >= 64u32 { 0u64 } ⇝ {
+    ⎇ n >= 32u32 { join64(shl(lo32(x), n - 32u32), 0u32) } ⇝ {
+      ⎇ n == 0u32 { x } ⇝ {
+        carry_ ≔ shr(lo32(x), 32u32 - n);
+        join64(bor(shl(hi32(x), n), carry_), shl(lo32(x), n))
+      }
+    }
+  }
+}
+
+// Quay trái theo n modulo 64. ! ∅, không abort.
+◈ ƒ rotl64(x: u64, n: u32) → u64 ! ∅ {
+  k_ ≔ n % 64u32;
+  or64(shl64(x, k_), shr64(x, 64u32 - k_))
+}
+
+// Dịch phải, n ≥ 64 trả 0. Prelude shr đòi n < 32. ! ∅, không abort.
+◈ ƒ shr64(x: u64, n: u32) → u64 ! ∅ {
+  ⎇ n >= 64u32 { 0u64 } ⇝ {
+    ⎇ n >= 32u32 { join64(0u32, shr(hi32(x), n - 32u32)) } ⇝ {
+      ⎇ n == 0u32 { x } ⇝ {
+        carry_ ≔ shl(hi32(x), 32u32 - n);
+        join64(shr(hi32(x), n), bor(shr(lo32(x), n), carry_))
+      }
+    }
+  }
+}
+
+// Quay phải theo n modulo 64. ! ∅, không abort.
+◈ ƒ rotr64(x: u64, n: u32) → u64 ! ∅ {
+  k_ ≔ n % 64u32;
+  or64(shr64(x, k_), shl64(x, 64u32 - k_))
+}
+
+// Đếm bit 1. ! ∅, không abort.
+◈ ƒ popcount32(x: u32) → u32 ! ∅ {
+  μtotal_ ≔ 0u32;
+  μi_ ≔ 0u32;
+  ⟳ i_ < 32u32 ↓ 32u32 - i_ {
+    total_ ← total_ + band(shr(x, i_), 1u32);
+    i_ ← i_ + 1u32;
+  }
+  total_
+}
+
+// Đếm bit 1. ! ∅, không abort.
+◈ ƒ popcount64(x: u64) → u32 ! ∅ {
+  popcount32(hi32(x)) + popcount32(lo32(x))
+}
+
+// Đếm bit 0 liên tiếp từ đầu, x = 0 trả 32. ! ∅, không abort.
+◈ ƒ leading_zeros32(x: u32) → u32 ! ∅ {
+  μi_ ≔ 0u32;
+  ⟳ i_ < 32u32 ↓ 32u32 - i_ {
+    ⎇ band(shr(x, 31u32 - i_), 1u32) != 0u32 { ⊠; } ⇝ { }
+    i_ ← i_ + 1u32;
+  }
+  i_
+}
+
+// Đếm bit 0 liên tiếp từ đầu, x = 0 trả 64. ! ∅, không abort.
+◈ ƒ leading_zeros64(x: u64) → u32 ! ∅ {
+  part_ ≔ hi32(x);
+  ⎇ part_ == 0u32 { 32u32 + leading_zeros32(lo32(x)) } ⇝ { leading_zeros32(part_) }
+}
+
+// Đếm bit 0 liên tiếp từ cuối, x = 0 trả 32. ! ∅, không abort.
+◈ ƒ trailing_zeros32(x: u32) → u32 ! ∅ {
+  μi_ ≔ 0u32;
+  ⟳ i_ < 32u32 ↓ 32u32 - i_ {
+    ⎇ band(shr(x, i_), 1u32) != 0u32 { ⊠; } ⇝ { }
+    i_ ← i_ + 1u32;
+  }
+  i_
+}
+
+// Đếm bit 0 liên tiếp từ cuối, x = 0 trả 64. ! ∅, không abort.
+◈ ƒ trailing_zeros64(x: u64) → u32 ! ∅ {
+  part_ ≔ lo32(x);
+  ⎇ part_ == 0u32 { 32u32 + trailing_zeros32(hi32(x)) } ⇝ { trailing_zeros32(part_) }
+}
+
+// Đảo thứ tự 4 byte. ! ∅, không abort.
+◈ ƒ swap_bytes32(x: u32) → u32 ! ∅ {
+  pairs_ ≔ bor(shl(band(x, 0x00FF00FFu32), 8u32), shr(band(x, 0xFF00FF00u32), 8u32));
+  rotl(pairs_, 16u32)
+}
+
+// Đảo thứ tự 8 byte. ! ∅, không abort.
+◈ ƒ swap_bytes64(x: u64) → u64 ! ∅ {
+  join64(swap_bytes32(lo32(x)), swap_bytes32(hi32(x)))
+}
