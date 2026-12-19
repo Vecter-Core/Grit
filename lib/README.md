@@ -8,6 +8,7 @@ Bảng liệt kê các thư mục có `rig.toml`. Compiler nạp riêng prelude 
 | checksum | CRC32, CRC32C và Adler-32 | — | lib_checksum.rs | 6 |
 | collections | Deque, heap và bảng ánh xạ có thứ tự | std | lib_collections.rs, lib_sortedmap.rs | 33 |
 | csv | Đọc và ghi bảng CSV UTF-8 | std | lib_csv.rs | 8 |
+| datetime | Lịch Gregory, giây Unix và đọc ISO UTC | — | lib_datetime.rs | 20 |
 | encoding | Mã hóa và giải mã hex, Base64 | — | lib_encoding.rs | 8 |
 | hashes | SHA-256 và FNV-1a | bitops | lib_hashes.rs | 7 |
 | json | Đọc, truy vấn và ghi JSON | std | lib_json.rs | 14 |

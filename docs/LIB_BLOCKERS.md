@@ -42,3 +42,27 @@ error[E0201]: tên `char` chưa được định nghĩa
 ```
 - Đề xuất bổ sung phép chuyển u32 sang Option<char> kiểm miền Unicode scalar.
 - Phân loại THIẾU TÍNH NĂNG.
+
+## LB-3 datetime::format_iso_into — nối byte vào Vec cần hiệu ứng mem
+
+- Ngày 2026-12-19, nền e374473e.
+- Cần nối 20 byte ISO UTC vào Vec do người gọi cấp trong hàm khai báo `! ∅`.
+- Lưu vào /tmp/date_push.gt và chạy `target/debug/gritc check /tmp/date_push.gt` (exit 1).
+
+```gt
+ƒ append<'a>(out: &!Vec<'a,u8>) ! ∅ { out.push(90u8); }
+```
+
+```text
+error[E0801]: `date_push::append` khai báo hiệu ứng ∅ nhưng suy ra `mem` (lời gọi `push`)
+```
+
+- Thử đặt trước chỗ bằng `out.reserve(20usize);` thay lệnh push trong /tmp/date_reserve.gt. `target/debug/gritc check /tmp/date_reserve.gt` exit 1.
+
+```text
+error[E0801]: `date_reserve::append` khai báo hiệu ứng ∅ nhưng suy ra `mem` (lời gọi `reserve`)
+```
+
+- Prelude yêu cầu mem để tăng dung lượng. Lát ghi chỉ bao phủ chiều dài hiện có. Đã kiểm chữ ký `extend_from_slice` trong lib/std/src/std.gt, cũng yêu cầu mem.
+- Đề xuất cho phép `! {mem}` ở hàm này và xác định cách báo năm ngoài 0000–9999. Nếu giữ ∅ cần API ghi vào bộ đệm có sẵn với chiều dài cố định.
+- Phân loại GIỚI HẠN ĐÃ BIẾT.
