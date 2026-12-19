@@ -52,15 +52,60 @@ fn radix(mut n: u64, b: u32, upper: bool) -> String {
     }
     s
 }
+// x·10^d = mant·5^d·2^(ef-1075+d). Phần lẻ vừa u128 trước khi chia.
+// Khi dịch trái, nhân đôi số nguyên lớn lưu từng chữ số thập phân, thấp trước.
+fn fixed(x: f64, d: usize) -> String {
+    if !x.is_finite() {
+        return x.to_string();
+    }
+    let bits = x.to_bits();
+    let ef = ((bits >> 52) & 2047) as i32;
+    let mant = (bits & ((1 << 52) - 1)) | (u64::from(ef != 0) << 52);
+    let shift = ef.max(1) - 1075 + d as i32;
+    let mut n = u128::from(mant) * 5u128.pow(d as u32);
+    if shift <= -128 {
+        n = 0;
+    } else if shift < 0 {
+        let divisor = 1u128 << (-shift);
+        let rem = n % divisor;
+        n /= divisor;
+        if rem > divisor / 2 || (rem == divisor / 2 && n % 2 == 1) {
+            n += 1
+        }
+    }
+    let mut v: Vec<_> = n.to_string().bytes().rev().map(|b| b - b'0').collect();
+    for _ in 0..shift {
+        let mut carry = 0;
+        for digit in &mut v {
+            let t = *digit * 2 + carry;
+            *digit = t % 10;
+            carry = t / 10;
+        }
+        if carry != 0 {
+            v.push(carry)
+        }
+    }
+    v.resize(v.len().max(d + 1), 0);
+    let mut s: String = v.iter().rev().map(|b| char::from(b + b'0')).collect();
+    if d > 0 {
+        s.insert(s.len() - d, '.')
+    }
+    if x.is_sign_negative() {
+        s.insert(0, '-')
+    }
+    assert_eq!(s, format!("{x:.d$}"));
+    s
+}
+
 #[test]
 fn numfmt_matches_rust() {
     #[cfg(feature = "llvm")]
     let dir = lib_temp::TempDir::new("numfmt");
     let mut rng = Rng(9837654321);
     let mut counts = [0; 4];
-    for seed in 0..32 {
+    for seed in (0..32).rev() {
         let mut src = String::from(
-            "ƒ main() → u64 ! {mem} { ar ≔ Arena::new(); μout ≔ Vec::new(&ar); μbad ≔ 0u64; ",
+            "ƒ main() → u64 ! {mem} { ar ≔ Arena::new(); μout ≔ Vec::new(&ar); μbad ≔ 0u64; μdefaults ≔ numfmt::default_spec(); defaults.width ← 8usize; ",
         );
         let mut expected = String::new();
         let mut add = |call: String, value: Option<String>| {
@@ -76,12 +121,22 @@ fn numfmt_matches_rust() {
         let plus = seed & 1 != 0;
         let zero = seed & 2 != 0;
         let group = seed & 4 != 0;
+        add(
+            "numfmt::u64_into(&!out,1234u64,10u32,false,defaults)".into(),
+            Some("    1234".into()),
+        );
+        let width: usize = [1, 2, 15, 30][seed / 8];
+        let fill = [b'*', b' ', b'0', b'_'][seed % 4];
+        let sep = [b',', b'_', b'.', b' '][seed % 4];
         let spec = format!(
-            "numfmt::Spec {{ width: 15usize, fill: 42u8, align: numfmt::Align::{align}, sign_plus: {plus}, zero_pad: {zero}, group: {}u8 }}",
-            if group { 44 } else { 0 }
+            "numfmt::Spec {{ width: {width}usize, fill: {fill}u8, align: numfmt::Align::{align}, sign_plus: {plus}, zero_pad: {zero}, group: {}u8 }}",
+            if group { sep } else { 0 }
         );
         let pad = |s: String, neg: bool| {
-            let sign = if neg {
+            let special = matches!(s.as_str(), "NaN" | "inf");
+            let sign = if s == "NaN" {
+                ""
+            } else if neg {
                 "-"
             } else if plus {
                 "+"
@@ -94,20 +149,26 @@ fn numfmt_matches_rust() {
             let mut body = String::new();
             for (i, c) in int.chars().enumerate() {
                 if group && i > 0 && (int.len() - i) % 3 == 0 {
-                    body.push(',')
+                    body.push(char::from(sep))
                 }
                 body.push(c)
             }
             body += &frac;
-            if zero {
-                return format!("{sign}{body:0>width$}", width = 15 - sign.len());
+            if zero && !special {
+                return format!(
+                    "{sign}{body:0>width$}",
+                    width = width.saturating_sub(sign.len())
+                );
             }
             let v = format!("{sign}{body}");
-            match align {
-                "Left" => format!("{v:*<15}"),
-                "Right" => format!("{v:*>15}"),
-                _ => format!("{v:*^15}"),
-            }
+            let count = width.saturating_sub(v.len());
+            let left = match align {
+                "Left" => 0,
+                "Right" => count,
+                _ => count / 2,
+            };
+            let f = char::from(fill).to_string();
+            format!("{}{v}{}", f.repeat(left), f.repeat(count - left))
         };
         for b in [2, 10, 16, 36, 2 + (rng.next() % 35) as u32] {
             let n = rng.next();
@@ -127,32 +188,66 @@ fn numfmt_matches_rust() {
                 Some(pad(radix(i.unsigned_abs(), b, upper), i < 0)),
             );
         }
-        for n in [0, 42, 1234567] {
+        for n in [0, 42, 1234567, u64::MAX] {
             add(
                 format!("numfmt::u64_into(&!out,{n}u64,10u32,false,{spec})"),
                 Some(pad(format!("{n}"), false)),
             )
         }
-        add(
-            format!("numfmt::u64_into(&!out,1u64,1u32,false,{spec})"),
-            None,
-        );
-        add(
-            format!("numfmt::i64_into(&!out,1i64,37u32,false,{spec})"),
-            None,
-        );
-        add(
-            format!("numfmt::f64_fixed_into(&!out,1.0,18u32,{spec})"),
-            None,
-        );
-        add(
-            format!("numfmt::f64_fixed_into(&!out,-12345.125,2u32,{spec})"),
-            Some(pad(format!("{:.2}", 12345.125), true)),
-        );
+        for n in [
+            0,
+            -1,
+            i64::MAX,
+            100,
+            -100,
+            1234,
+            -1234,
+            123456,
+            -123456,
+            123456789,
+            -123456789,
+        ] {
+            add(
+                format!("numfmt::i64_into(&!out,{n}i64,10u32,false,{spec})"),
+                Some(pad(n.unsigned_abs().to_string(), n < 0)),
+            );
+        }
+        for b in [0, 1, 37, u32::MAX] {
+            add(
+                format!("numfmt::u64_into(&!out,1u64,{b}u32,false,{spec})"),
+                None,
+            );
+            add(
+                format!("numfmt::i64_into(&!out,1i64,{b}u32,false,{spec})"),
+                None,
+            );
+        }
+        for d in [18, 19, u32::MAX] {
+            add(
+                format!("numfmt::f64_fixed_into(&!out,1.0,{d}u32,{spec})"),
+                None,
+            );
+        }
+        for (x, d) in [
+            (-12345.125_f64, 2),
+            (12345.5, 0),
+            (f64::NAN, 2),
+            (-f64::NAN, 2),
+            (f64::INFINITY, 2),
+            (f64::NEG_INFINITY, 2),
+        ] {
+            add(
+                format!(
+                    "numfmt::f64_fixed_into(&!out,core::f64_from_bits({}u64),{d}u32,{spec})",
+                    x.to_bits()
+                ),
+                Some(pad(fixed(x.abs(), d), x.is_sign_negative())),
+            );
+        }
         for (x, d) in [
             (0.125, 2),
-            (2.5, 0),
-            (3.5, 0),
+            // k=63, thương 68335656, dư 2^62 + 2^11. Khối giữa bằng 0.
+            (f64::from_bits(0x3f46_6469_0c91_3975), 11),
             (9.99, 1),
             (-0.0, 3),
             (f64::MAX, 17),
@@ -162,14 +257,24 @@ fn numfmt_matches_rust() {
             (f64::NEG_INFINITY, 2),
         ]
         .into_iter()
-        .chain((0..64).map(|_| (f64::from_bits(rng.next()), (rng.next() % 18) as usize)))
-        {
+        .chain(
+            [(2.5_f64, 0), (3.5, 0), (5e-18, 17)]
+                .into_iter()
+                .flat_map(|(x, d)| [x.next_down(), x, x.next_up()].map(|y| (y, d))),
+        )
+        .chain((0..64).map(|i| {
+            let mut bits = rng.next();
+            if i < 48 {
+                bits = (bits & !(2047 << 52)) | ((950 + rng.next() % 131) << 52);
+            }
+            (f64::from_bits(bits), (rng.next() % 18) as usize)
+        })) {
             add(
                 format!(
                     "numfmt::f64_fixed_into(&!out,core::f64_from_bits({}u64),{d}u32,numfmt::default_spec())",
                     x.to_bits()
                 ),
-                Some(format!("{x:.d$}")),
+                Some(fixed(x, d)),
             );
         }
         src += &format!(
