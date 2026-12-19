@@ -91,6 +91,16 @@ pub(crate) fn strip_comment(l: &str) -> &str {
     l
 }
 
+pub(crate) fn section_header(line: &str) -> Option<&str> {
+    Some(
+        strip_comment(line)
+            .trim()
+            .strip_prefix('[')?
+            .strip_suffix(']')?
+            .trim(),
+    )
+}
+
 pub fn parse(text: &str) -> Result<Doc, String> {
     let mut doc: Doc = BTreeMap::new();
     let mut cur: Option<String> = None;
@@ -100,11 +110,10 @@ pub fn parse(text: &str) -> Result<Doc, String> {
         if l.is_empty() {
             continue;
         }
-        if let Some(rest) = l.strip_prefix('[') {
-            let Some(name) = rest.strip_suffix(']') else {
+        if l.starts_with('[') {
+            let Some(name) = section_header(raw) else {
                 return Err(format!("dòng {line}: tiêu đề mục thiếu `]`"));
             };
-            let name = name.trim();
             if !is_key(name) {
                 return Err(format!(
                     "dòng {line}: tên mục `{name}` không hợp lệ (mục lồng/mảng bảng chưa hỗ trợ)"

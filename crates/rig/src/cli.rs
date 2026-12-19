@@ -561,16 +561,12 @@ fn cmd_add(a: &Args) -> i32 {
     let mut lines: Vec<String> = original.lines().map(str::to_string).collect();
     match lines
         .iter()
-        .position(|l| crate::toml::strip_comment(l).trim() == "[dependencies]")
+        .position(|l| crate::toml::section_header(l) == Some("dependencies"))
     {
         Some(i) => {
             // chèn sau dòng khoá cuối của mục (trước mục kế hoặc cuối tệp)
             let mut at = i + 1;
-            while at < lines.len()
-                && !crate::toml::strip_comment(&lines[at])
-                    .trim()
-                    .starts_with('[')
-            {
+            while at < lines.len() && crate::toml::section_header(&lines[at]).is_none() {
                 at += 1;
             }
             // Giữ chú thích ngay trước tiêu đề kế tiếp cùng với mục đó.
