@@ -6,11 +6,11 @@ name = "csv2json"
 version = "0.1.0"
 source = "root"
 deps = ["std"]
-hash = "sha256:d3d6d55ae9f5d89f71a5c57bb2c359d33075434f5abb09d027e8b5ddcda9cdeb"
+hash = "sha256:55016340ae3eae5e4a6120f45d023e25de76b9ee77a1c3a6a179eb0c537a2ccd"
 
 [[package]]
 name = "std"
 version = "0.1.0"
 source = "path"
 deps = []
-hash = "sha256:c6f6efc3fe64a07a6d35454eef97c3106bc892e8d8c28730cce48dc79c4d4ac2"
+hash = "sha256:a50161fdbf3019ea7be19431bb212c070240dbe73e27d08c2eb5c5828d705686"

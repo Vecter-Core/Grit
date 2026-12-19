@@ -917,3 +917,78 @@ fn add_disabled_header() {
         &format!("[dependencies]\n{ENTRY}# [dev]\n{PACKAGE}"),
     );
 }
+
+// Nhận ra cả đường dẫn Windows khi chạy trên Linux.
+fn is_absolute_dep_path(path: &str) -> bool {
+    path.starts_with(['/', '\\'])
+        || matches!(path.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', ..])
+}
+
+#[test]
+fn dep_path_absoluteness_is_detected_on_every_platform() {
+    for path in ["/a", r"\a", "//srv/x", r"\\srv\x", "D:/x", "d:x", r"C:\x"] {
+        assert!(
+            is_absolute_dep_path(path),
+            "phải là đường dẫn tuyệt đối: {path}"
+        );
+    }
+    for path in ["../../lib/std", "lib/std", "./x"] {
+        assert!(
+            !is_absolute_dep_path(path),
+            "phải là đường dẫn tương đối: {path}"
+        );
+    }
+}
+
+#[test]
+fn in_repo_rig_projects_use_relative_paths_and_match_their_lock() {
+    use std::fs;
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut failures = Vec::new();
+    for (base, min) in [("apps", 3), ("examples", 7), ("capstone/solutions", 4)] {
+        let mut count = 0;
+        for entry in fs::read_dir(repo.join(base)).expect("đọc thư mục dự án") {
+            let dir = entry.expect("đọc mục thư mục").path();
+            if !dir.metadata().expect("đọc thông tin đường dẫn").is_dir()
+                || !dir
+                    .join("rig.toml")
+                    .try_exists()
+                    .expect("kiểm tra rig.toml")
+            {
+                continue;
+            }
+            count += 1;
+            let name = dir
+                .strip_prefix(&repo)
+                .expect("dự án nằm trong kho")
+                .display();
+            let manifest = match rig::project::parse_manifest(&dir) {
+                Ok(m) => m,
+                Err(e) => {
+                    failures.push(format!("{name}: {e}"));
+                    continue;
+                }
+            };
+            for (dep, path) in manifest.deps {
+                if is_absolute_dep_path(&path) {
+                    failures.push(format!(
+                        "{name}: {dep} phải dùng đường dẫn tương đối ({path})"
+                    ));
+                }
+            }
+            let result = rig::project::load(&dir).and_then(|project| {
+                let lock = fs::read_to_string(dir.join("rig.lock"))
+                    .map_err(|e| format!("rig.lock: {e}"))?;
+                rig::lock::verify(&project, &lock)
+            });
+            if let Err(e) = result {
+                failures.push(format!("{name}: {e}"));
+            }
+        }
+        if count < min {
+            failures.push(format!("{base}: đã kiểm {count} dự án, cần ít nhất {min}"));
+        }
+    }
+    failures.sort();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
