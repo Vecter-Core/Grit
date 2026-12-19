@@ -1,3 +1,6 @@
+add_rollback_error
+add_invalid_utf8
+new_invalid_utf8
 add_backslash_path
 add_control_path
 add_quote_path

@@ -830,9 +830,15 @@ fn add_quote_path() {
 #[cfg(unix)]
 #[test]
 fn add_backslash_path() {
-    let d = add_fixture("a/b", "[dependencies]");
-    std::os::unix::fs::symlink("a/b", d.join("a\\b")).unwrap();
-    check_add(&d, "a\\b", "a/b");
+    let d = add_fixture(r"a\b", "[dependencies]");
+    check_add(&d, r"a\b", r"a\b");
+    assert!(
+        std::fs::read_to_string(d.join("rig.toml"))
+            .unwrap()
+            .contains(r#"path = "a\\b""#)
+    );
+    let o = rig(&d, &["check"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
 }
 
 #[cfg(unix)]
@@ -991,4 +997,138 @@ fn in_repo_rig_projects_use_relative_paths_and_match_their_lock() {
     }
     failures.sort();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn add_crlf() {
+    let d = add_fixture("dep", "[dependencies]");
+    let file = d.join("rig.toml");
+    let before = manifest("app", &[]).replace("\n", "\r\n");
+    write(&d, "rig.toml", &before);
+    write(&d, "bad/rig.toml", &manifest("bad", &[]));
+    assert_eq!(code(&rig(&d, &["add", "bad"])), 11);
+    assert_eq!(std::fs::read(&file).unwrap(), before.as_bytes());
+    assert_eq!(code(&rig(&d, &["add", "dep"])), 0);
+    assert_eq!(
+        std::fs::read_to_string(file).unwrap(),
+        manifest("app", &[("base", "dep")]).replace("\n", "\r\n")
+    );
+    assert_eq!(code(&rig(&d, &["check"])), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn add_rollback_error() {
+    let d = add_fixture("dep", "[dependencies]");
+    write(
+        &d,
+        "dep/rig.toml",
+        &manifest("base", &[("nested", "nested")]),
+    );
+    let nested = d.join("dep/nested");
+    std::fs::create_dir(&nested).unwrap();
+    let fifo = nested.join("rig.toml");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let child = Command::new(env!("CARGO_BIN_EXE_rig"))
+        .current_dir(&d)
+        .args(["add", "dep"])
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Khi đầu đọc mở FIFO, manifest mới đã ghi. EOF khiến load lỗi.
+    let writer = std::fs::File::create(fifo).unwrap();
+    let file = d.join("rig.toml");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    drop(writer);
+    let o = child.wait_with_output().unwrap();
+    assert_eq!(code(&o), 11);
+    let msg = err(&o);
+    assert!(
+        msg.contains("hoàn nguyên thất bại")
+            && msg.contains(file.to_str().unwrap())
+            && msg.contains("os error")
+            && !msg.contains("đã hoàn nguyên"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn add_lock_error() {
+    let d = add_fixture("dep", "[dependencies]");
+    let file = d.join("rig.toml");
+    let before = std::fs::read(&file).unwrap();
+    write(&d, "rig.lock/keep", "ok");
+    assert_eq!(code(&rig(&d, &["add", "dep"])), 13);
+    assert_eq!(std::fs::read(file).unwrap(), before);
+    assert_eq!(std::fs::read(d.join("rig.lock/keep")).unwrap(), b"ok");
+}
+
+#[cfg(unix)]
+#[test]
+fn add_invalid_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let d = add_fixture("dep", "[dependencies]");
+    let bad = std::ffi::OsStr::from_bytes(b"a\xff");
+    std::fs::rename(d.join("dep"), d.join(bad)).unwrap();
+    write(&d, "rig.lock", "old");
+    let before = std::fs::read(d.join("rig.toml")).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_rig"))
+        .current_dir(&d)
+        .arg("add")
+        .arg(bad)
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 11, "{}", err(&o));
+    assert!(
+        err(&o).contains("UTF-8") && err(&o).contains("2") && err(&o).contains(&format!("{bad:?}"))
+    );
+    assert_eq!(std::fs::read(d.join("rig.toml")).unwrap(), before);
+    assert_eq!(std::fs::read(d.join("rig.lock")).unwrap(), b"old");
+}
+
+#[cfg(unix)]
+#[test]
+fn new_invalid_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let d = tmp("invalid");
+    let std_dir = d.join(std::ffi::OsStr::from_bytes(b"a\xff"));
+    copy_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/std"),
+        &std_dir,
+    );
+    let o = Command::new(env!("CARGO_BIN_EXE_rig"))
+        .current_dir(&d)
+        .env("GRIT_STD", std_dir)
+        .args(["new", "app"])
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 11);
+    assert!(err(&o).contains("UTF-8"), "{}", err(&o));
+    assert!(!d.join("app").exists());
+}
+
+#[test]
+fn new_cleanup() {
+    let d = tmp("cleanup");
+    write(&d, "std/rig.toml", "[broken");
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_rig"))
+            .current_dir(&d)
+            .env("GRIT_STD", d.join("std"))
+            .args(["new", "app"])
+            .output()
+            .unwrap()
+    };
+    assert_eq!(code(&run()), 11);
+    assert!(!d.join("app").exists());
+    write(&d, "app/keep", "ok");
+    assert_eq!(code(&run()), 13);
+    assert_eq!(std::fs::read(d.join("app/keep")).unwrap(), b"ok");
 }
