@@ -64,8 +64,10 @@ fn all_library_packages_work_together() {
  ⎇ ¬(std::is_ascii_ws(32u8) == {ws} ∧ ¬std::is_ascii_ws(65u8)) {{ errors_ ← errors_ + 128u64; }} ⇝ {{ }}
  ⎇ ¬(strutil::eq_ignore_ascii_case("A","a") == {equal} ∧ ¬strutil::eq_ignore_ascii_case("A","b")) {{ errors_ ← errors_ + 256u64; }} ⇝ {{ }}
  ⎇ numfmt::u64_into(&!out,42u64,16u32,false,numfmt::default_spec()) ∧ out.len() == {total}usize ∧ out.as_slice().starts_with("{formatted}".as_bytes()) {{ }} ⇝ {{ errors_ ← errors_ + 512u64; }}
+ ⎇ datetime::days_from_civil(1970i64,2u32,1u32) == Some({january}i64) {{ }} ⇝ {{ errors_ ← errors_ + 1024u64; }}
  errors_
 }}"#,
+        january = (1..=31).count(),
         total = 4 + format!("{:x}", 42).len(),
         count = [7u64, 9].len(),
         ws = b' '.is_ascii_whitespace(),
