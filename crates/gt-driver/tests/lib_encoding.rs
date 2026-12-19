@@ -1,12 +1,8 @@
 //! Arena chưa được MIR mô phỏng (std2_lib). So Vec với exe, độ dài với cả MIR và exe.
-#![cfg(feature = "llvm")]
+
 use gt_driver::runner::run_main;
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
-
-const STD: &str = include_str!("../../../lib/std/src/std.gt");
-const STD_ORD: &str = include_str!("../../../lib/std/src/std_ord.gt");
-const STD_ORD_INT: &str = include_str!("../../../lib/std/src/std_ord_int.gt");
 
 struct Rng(u64);
 impl Rng {
@@ -23,9 +19,6 @@ impl Rng {
 
 fn inputs(main: &str) -> Vec<SourceInput> {
     [
-        ("std.gt", STD),
-        ("std_ord.gt", STD_ORD),
-        ("std_ord_int.gt", STD_ORD_INT),
         (
             "encoding.gt",
             include_str!("../../../lib/encoding/src/encoding.gt"),
@@ -39,9 +32,13 @@ fn inputs(main: &str) -> Vec<SourceInput> {
     })
     .collect()
 }
+#[cfg(feature = "llvm")]
 const STD64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+#[cfg(feature = "llvm")]
 const URL: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+#[cfg(feature = "llvm")]
 const HEX: &[u8] = b"0123456789abcdef";
+#[cfg(feature = "llvm")]
 fn encode(b: &[u8], abc: &[u8], pad: bool) -> Vec<u8> {
     let w = abc.len().ilog2() as usize;
     let mut bits = b
@@ -58,6 +55,7 @@ fn encode(b: &[u8], abc: &[u8], pad: bool) -> Vec<u8> {
     }
     v
 }
+#[cfg(feature = "llvm")]
 fn decode(s: &[u8], abc: &[u8]) -> Result<Vec<u8>, String> {
     let hex = abc == HEX;
     let modulus = if hex {
@@ -93,6 +91,7 @@ fn decode(s: &[u8], abc: &[u8]) -> Result<Vec<u8>, String> {
         .map(|c| c.iter().fold(0, |a, &x| 2 * a + x))
         .collect())
 }
+#[cfg(feature = "llvm")]
 fn arr(v: &[u8]) -> String {
     if v.is_empty() {
         return "[0u8;1]".into();
@@ -105,6 +104,7 @@ fn arr(v: &[u8]) -> String {
             .join(",")
     )
 }
+#[cfg(feature = "llvm")]
 fn case(
     src: &mut String,
     calls: &mut Vec<String>,
@@ -134,10 +134,11 @@ fn case(
     }
     src.push_str(&format!("ƒ c{id}() → bool ! {{mem}} {{ μar ≔ Arena::new(); μv ≔ Vec::new(&ar); v.push(7u8); v.push(9u8); x ≔ {}; {check} y ≔ {}; good ∧ same(v.as_slice(),&y[0usize..{}usize]) }}\n",arr(input),arr(&want),want.len()));
 }
+#[cfg(feature = "llvm")]
 #[test]
 fn encoding_vectors_and_random_errors_match_rust() {
     let mut rng = Rng(0xabc123);
-    let mut counts = [0; 8];
+    let mut counts = [0; 6];
     let vectors = [
         "", "Zg==", "Zm8=", "Zm9v", "Zm9vYg==", "Zm9vYmE=", "Zm9vYmFy",
     ];
@@ -184,16 +185,20 @@ fn encoding_vectors_and_random_errors_match_rust() {
                 2 => bad.insert(i, rng.next() as u8),
                 3 => bad.insert(i, b'='),
                 _ if abc != HEX => {
-                    bad = encode(&[rng.next() as u8], abc, pad);
-                    bad[1] = abc[abc.iter().position(|&x| x == bad[1]).unwrap() + 1];
+                    let len = 1 + seed % 2;
+                    let bytes = [rng.next() as u8, rng.next() as u8];
+                    bad = encode(&bytes[..len], abc, pad);
+                    bad[len] = abc[abc.iter().position(|&x| x == bad[len]).unwrap() + 1];
                 }
                 _ => bad.push(255),
             }
             samples.push(bad);
             if seed == 0 {
                 for s in [
-                    "====", "A===", "AA=A", "AA==AAAA", "AAA ", "AA!!", "QR==", "QQ", "A=",
-                    "AAAAAA=A", "AAAA+/==", "AAAA_w==", "ffFG", "!", "-w==", "QQ==", "FFFF",
+                    "AAB=", "AAC=", "AAD=", "AAB", "Zm9vYmF", "AA=!", "=A", "A=A", "A", "AAAAA",
+                    "/AAA", ":AAA", "@AAA", "[AAA", "`AAA", "{AAA", "gAAA", "====", "A===", "AA=A",
+                    "AA==AAAA", "AAA ", "AA!!", "QR==", "QQ", "A=", "AAAAAA=A", "AAAA+/==",
+                    "AAAA_w==", "ffFG", "!", "-w==", "QQ==", "FFFF",
                 ] {
                     samples.push(s.as_bytes().to_vec())
                 }
@@ -206,14 +211,47 @@ fn encoding_vectors_and_random_errors_match_rust() {
                 case(&mut src, &mut calls, &format!("{name}_decode"), s, "", r);
             }
         }
+        src.push_str(&format!(
+            "ƒ main() → u64 ! {{mem}} {{ ⎇ {} {{ 1u64 }} ⇝ {{ 0u64 }} }}",
+            calls.join(" ∧ ")
+        ));
+        for (i, f) in [
+            "hex_encode_into",
+            "hex_decode_into",
+            "base64_encode_into",
+            "base64_decode_into",
+            "base64url_encode_into",
+            "base64url_decode_into",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let pat = format!("encoding::{f}(");
+            counts[i] += usize::from(src.contains(&pat));
+        }
+        run(&src, seed, false);
+    }
+    assert!(counts.iter().all(|&x| x >= 30));
+}
+#[test]
+fn encoding_lengths_match_rust() {
+    let mut rng = Rng(0xabc123);
+    let mut counts = [0; 2];
+    for seed in 0..39 {
         let m = usize::MAX;
         let mut lens = vec![];
         for n in [
-            b.len(),
+            if seed < 7 {
+                seed
+            } else {
+                rng.below(81) as usize
+            },
             m,
             m - 1,
             m / 2,
             m / 2 + 1,
+            m / 4 * 3 - 2,
+            m / 4 * 3 - 1,
             m / 4 * 3,
             m / 4 * 3 + 1,
             m / 4 * 3 + 2,
@@ -244,30 +282,13 @@ fn encoding_vectors_and_random_errors_match_rust() {
             lens.join(" ∧ ")
         );
         run(&pure, seed, true);
-        src.push_str(&format!(
-            "ƒ main() → u64 ! {{mem}} {{ ⎇ {} {{ 1u64 }} ⇝ {{ 0u64 }} }}",
-            calls.join(" ∧ ")
-        ));
-        for (i, f) in [
-            "hex_encode_into",
-            "hex_decode_into",
-            "base64_encode_into",
-            "base64_decode_into",
-            "base64url_encode_into",
-            "base64url_decode_into",
-            "hex_encoded_len",
-            "base64_encoded_len",
-        ]
-        .iter()
-        .enumerate()
-        {
-            let pat = format!("encoding::{f}(");
-            counts[i] += usize::from(src.contains(&pat) || pure.contains(&pat));
+        for (i, name) in ["hex_encoded_len", "base64_encoded_len"].iter().enumerate() {
+            counts[i] += usize::from(pure.contains(&format!("encoding::{name}(")));
         }
-        run(&src, seed, false);
     }
     assert!(counts.iter().all(|&x| x >= 30));
 }
+
 fn run(src: &str, seed: usize, pure: bool) {
     let want = 1u64;
     let mut res = check(&inputs(src), &Options::default()).expect("đầu vào hợp lệ");
@@ -286,7 +307,7 @@ fn run(src: &str, seed: usize, pure: bool) {
             let art = res.open_gate().expect("cổng mở");
             attestation(&res, &mir_dump(art))
         };
-        let dir = std::env::temp_dir().join(format!("gt-encoding-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gt-encoding-{pure}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("tạo thư mục");
         let exe = dir.join(format!("enc{seed}.exe"));
         gt_driver::native::build_exe_profile(
@@ -298,7 +319,8 @@ fn run(src: &str, seed: usize, pure: bool) {
         )
         .unwrap_or_else(|e| panic!("#{seed}: backend lỗi: {e}"));
         let r = gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(30)));
-        let _ = std::fs::remove_file(&exe);
+        std::fs::remove_file(&exe).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
         assert_eq!(r.end, RunEnd::Normal, "#{seed}: exe {:?}", r.end);
         let got: Option<u64> = r.value.as_deref().and_then(|v| v.trim().parse().ok());
         assert_eq!(got, Some(want), "#{seed}: exe LLVM ≠ mô hình\n{src}");
