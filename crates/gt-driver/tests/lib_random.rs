@@ -76,6 +76,17 @@ impl Pcg {
             }
         }
     }
+    fn below64(&mut self, b: u64) -> u64 {
+        if b == 0 {
+            return 0;
+        }
+        loop {
+            let v = (u128::from(self.draw()) << 32) | u128::from(self.draw());
+            if v >= (1u128 << 64) % u128::from(b) {
+                return (v % u128::from(b)) as u64;
+            }
+        }
+    }
     fn real(&mut self) -> f64 {
         let k = ((self.draw() as u64 >> 5) << 26) | (self.draw() as u64 >> 6);
         k as f64 * 2f64.powi(-53)
@@ -104,11 +115,13 @@ fn random_matches_rust() {
     std::fs::create_dir_all(&dir).expect("tạo thư mục");
     let mut rng = Rng(0xdead_beef_cafe_1234);
     vectors();
-    let mut counts = [0; 7];
-    for seed in 0..=40 {
+    let mut counts = [0; 8];
+    for seed in 0..=42 {
         let (x, y, mut z) = match seed {
             0 => (42, 54, 0),
             1 => (u64::MAX, u64::MAX, u64::MAX),
+            41 => (0, 0, 0),
+            42 => (164005, 0, 0),
             _ => (rng.next(), rng.next(), rng.next()),
         };
         let mut p = Pcg::new(x, y);
@@ -116,6 +129,46 @@ fn random_matches_rust() {
             "μp ≔ random::Pcg32::new({x}u64,{y}u64); μg ≔ random::SplitMix64::new({z}u64);"
         );
         let mut checks = vec![];
+        start.push_str("μp2 ≔ p; μg2 ≔ g;");
+        let mut q = Pcg::new(x, y);
+        let mut w = z;
+        if seed == 42 {
+            let mut probe = Pcg::new(x, y);
+            assert_eq!(
+                std::iter::from_fn(|| Some(probe.draw()))
+                    .take_while(|&v| v < 2147483647)
+                    .count(),
+                22
+            );
+            checks.push(format!(
+                "p2.next_below(2147483649u32) == {}u32",
+                q.below(2147483649)
+            ));
+        }
+        for _ in 0..2 {
+            checks.push(format!("g2.next_u64() == {}u64", split(&mut w)));
+            checks.push(format!("p2.next_u32() == {}u32", q.draw()));
+            if seed == 0 && checks.len() == 2 {
+                let v = 0x7b47f409u32;
+                let b = v.wrapping_neg();
+                assert_eq!((1u64 << 32) % u64::from(b), u64::from(v));
+                assert_eq!(q.below(b), v);
+                checks.push(format!("p2.next_below({b}u32) == {v}u32"));
+            }
+        }
+        for b in [
+            0,
+            1,
+            1 << 32,
+            (1 << 32) + 1,
+            1 << 63,
+            (1 << 63) + 1,
+            u64::MAX,
+            rng.next(),
+        ] {
+            checks.push(format!("p2.next_below64({b}u64) == {}u64", q.below64(b)));
+        }
+        checks.push(format!("p2.next_u32() == {}u32", q.draw()));
         for _ in 0..6 {
             checks.push(format!("p.next_u32() == {}u32", p.draw()));
         }
@@ -128,9 +181,15 @@ fn random_matches_rust() {
             ));
         }
         let mut a = (0..seed).collect::<Vec<u32>>();
-        start.push_str(&format!("μa ≔ [0u32; {seed}];"));
+        let ty = match seed {
+            41 => "u8",
+            42 => "u64",
+            _ => "u32",
+        };
+        assert!(checks.len() <= 56);
+        start.push_str(&format!("μa ≔ [0{ty}; {seed}];"));
         for i in &a {
-            start.push_str(&format!("a[{i}usize] ← {i}u32;"));
+            start.push_str(&format!("a[{i}usize] ← {i}{ty};"));
         }
         for n in (2..=seed).rev() {
             a.swap((n - 1) as usize, p.below(n) as usize);
@@ -144,11 +203,11 @@ fn random_matches_rust() {
             .iter()
             .enumerate()
             .map(|(i, v)| {
-                format!("⎇ a[{i}usize] ≠ {v}u32 {{ errors_ ← errors_ + 4294967296u64; }}")
+                format!("⎇ a[{i}usize] ≠ {v}{ty} {{ errors_ ← errors_ + 288230376151711744u64; }}")
             })
             .collect::<String>();
         let src = format!(
-            "ƒ main() → u64 ! ∅ {{ μerrors_ ≔ 0u64; {start} {mask} random::shuffle(&!p,&!a); {perm} ⎇ p.next_u32() ≠ {}u32 {{ errors_ ← errors_ + 2147483648u64; }} errors_ }}",
+            "ƒ main() → u64 ! ∅ {{ μerrors_ ≔ 0u64; {start} {mask} random::shuffle(&!p,&!a); {perm} ⎇ p.next_u32() ≠ {}u32 {{ errors_ ← errors_ + 72057594037927936u64; }} errors_ }}",
             p.draw()
         );
         for (i, name) in [
@@ -158,6 +217,7 @@ fn random_matches_rust() {
             "next_u64(",
             "next_below(",
             "next_f64(",
+            "next_below64(",
             "random::shuffle",
         ]
         .iter()
@@ -223,7 +283,11 @@ fn random_matches_rust() {
                     .enumerate()
                     .filter(|(i, _)| bits & (1u64 << i) != 0)
                     .collect::<Vec<_>>();
-                panic!("#{seed}: {backend} sai {failed:?}, mặt nạ {results:?}");
+                panic!(
+                    "#{seed}: {backend} sai {failed:?}, số vị trí sai {}, sai lần rút sau xáo {}, mặt nạ {results:?}",
+                    bits >> 58,
+                    bits & (1 << 56) != 0
+                );
             }
         }
     }
