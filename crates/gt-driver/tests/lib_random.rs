@@ -1,4 +1,8 @@
+//! Khi tắt llvm, chạy check và đối chiếu MIR với kết quả kỳ vọng.
 //! So mô hình Rust với MIR và (khi bật llvm) từng exe. Nạp cả std để kiểm mọi gói cùng cổng.
+#[cfg(feature = "llvm")]
+#[path = "support/lib_temp.rs"]
+mod lib_temp;
 use gt_driver::runner::run_main;
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
@@ -110,9 +114,7 @@ fn vectors() {
 #[test]
 fn random_matches_rust() {
     #[cfg(feature = "llvm")]
-    let dir = std::env::temp_dir().join(format!("gt-random-{}", std::process::id()));
-    #[cfg(feature = "llvm")]
-    std::fs::create_dir_all(&dir).expect("tạo thư mục");
+    let dir = lib_temp::TempDir::new("random");
     let mut rng = Rng(0xdead_beef_cafe_1234);
     vectors();
     let mut counts = [0; 8];
@@ -210,20 +212,22 @@ fn random_matches_rust() {
             "ƒ main() → u64 ! ∅ {{ μerrors_ ≔ 0u64; {start} {mask} random::shuffle(&!p,&!a); {perm} ⎇ p.next_u32() ≠ {}u32 {{ errors_ ← errors_ + 72057594037927936u64; }} errors_ }}",
             p.draw()
         );
+        // main chạy tuần tự. Đếm đúng lời gọi có tên gói hoặc receiver.
+        let main = src.split_once("ƒ main()").unwrap().1;
         for (i, name) in [
-            "Pcg32::new",
-            "SplitMix64::new",
-            "next_u32(",
-            "next_u64(",
-            "next_below(",
-            "next_f64(",
-            "next_below64(",
-            "random::shuffle",
+            "random::Pcg32::new(",
+            "random::SplitMix64::new(",
+            ".next_u32(",
+            ".next_u64(",
+            ".next_below(",
+            ".next_f64(",
+            ".next_below64(",
+            "random::shuffle(",
         ]
         .iter()
         .enumerate()
         {
-            counts[i] += usize::from(src.contains(name));
+            counts[i] += usize::from(main.contains(name));
         }
         let mut res = check(&inputs(&src), &Options::default()).expect("đầu vào hợp lệ");
         let codes: Vec<String> = res
@@ -252,7 +256,6 @@ fn random_matches_rust() {
             .unwrap_or_else(|e| panic!("#{seed}: backend lỗi: {e}"));
             let r =
                 gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(30)));
-            let _ = std::fs::remove_file(&exe);
             assert_eq!(r.end, RunEnd::Normal, "#{seed}: exe {:?}", r.end);
             r.value
                 .as_deref()
@@ -291,7 +294,5 @@ fn random_matches_rust() {
             }
         }
     }
-    #[cfg(feature = "llvm")]
-    std::fs::remove_dir(dir).expect("dọn thư mục random");
     assert!(counts.into_iter().all(|s| s >= 30));
 }

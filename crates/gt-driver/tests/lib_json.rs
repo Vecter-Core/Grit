@@ -1,5 +1,9 @@
+//! Khi tắt llvm, bỏ qua toàn bộ test JSON vì MIR chưa mô phỏng Arena.
 //! MIR chưa mô phỏng Arena. So serde_json và exe LLVM sau cổng check.
 #![cfg(feature = "llvm")]
+#[cfg(feature = "llvm")]
+#[path = "support/lib_temp.rs"]
+mod lib_temp;
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
 
@@ -37,6 +41,8 @@ fn inputs(main: &str) -> Vec<SourceInput> {
 }
 #[test]
 fn json_rust_oracle() {
+    #[cfg(feature = "llvm")]
+    let dir = lib_temp::TempDir::new("json_rust_oracle");
     let mut rng = Rng(141324);
     let names = "parse root kind len child key_at value_at object_get as_bool as_f64 as_i64 string_into write_doc_into write_string_into";
     let mut counts = [0; 14];
@@ -227,14 +233,22 @@ fn json_rust_oracle() {
             quoted = vals[2].to_string(),
             size = compact.len()
         );
-        run(&src, seed);
+        run(
+            #[cfg(feature = "llvm")]
+            &dir,
+            &src,
+            seed,
+        );
         for (n, name) in counts.iter_mut().zip(names.split_whitespace()) {
-            *n += usize::from(src.contains(&format!("{name}(")));
+            let main = src.split_once("ƒ main()").unwrap().1;
+            let called = main.contains(&format!("json::{name}("))
+                || (main.contains("verify(&doc_,&ar)") && checks.contains(&format!("d.{name}(")));
+            *n += usize::from(called);
         }
     }
     assert!(counts.iter().all(|n| *n >= 30));
 }
-fn run(src: &str, seed: usize) {
+fn run(#[cfg(feature = "llvm")] dir: &lib_temp::TempDir, src: &str, seed: usize) {
     let want = 1u64;
     let res = check(&inputs(src), &Options::default()).expect("đầu vào hợp lệ");
     let codes: Vec<String> = res
@@ -253,8 +267,6 @@ fn run(src: &str, seed: usize) {
             let art = res.open_gate().expect("cổng mở");
             attestation(&res, &mir_dump(art))
         };
-        let dir = std::env::temp_dir().join(format!("gt-json-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("tạo thư mục");
         let exe = dir.join(format!("enc{seed}.exe"));
         gt_driver::native::build_exe_profile(
             res.open_gate().expect("cổng"),
@@ -267,7 +279,6 @@ fn run(src: &str, seed: usize) {
         let seconds = 30;
         let r =
             gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(seconds)));
-        let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(r.end, RunEnd::Normal, "#{seed}: exe {:?}", r.end);
         let got: Option<u64> = r.value.as_deref().and_then(|v| v.trim().parse().ok());
         assert_eq!(got, Some(want), "#{seed}: exe LLVM ≠ mô hình\n{src}");

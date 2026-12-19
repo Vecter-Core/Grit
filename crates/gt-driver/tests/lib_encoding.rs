@@ -1,4 +1,8 @@
+//! Khi tắt llvm, chỉ kiểm độ dài bằng MIR. Các ca Vec cần exe LLVM.
 //! Arena chưa được MIR mô phỏng (std2_lib). So Vec với exe, độ dài với cả MIR và exe.
+#[cfg(feature = "llvm")]
+#[path = "support/lib_temp.rs"]
+mod lib_temp;
 
 use gt_driver::runner::run_main;
 use gt_driver::{Options, RunEnd, check};
@@ -137,6 +141,8 @@ fn case(
 #[cfg(feature = "llvm")]
 #[test]
 fn encoding_vectors_and_random_errors_match_rust() {
+    #[cfg(feature = "llvm")]
+    let dir = lib_temp::TempDir::new("encoding_vectors_and_random_errors_match_rust");
     let mut rng = Rng(0xabc123);
     let mut counts = [0; 6];
     let vectors = [
@@ -215,6 +221,16 @@ fn encoding_vectors_and_random_errors_match_rust() {
             "ƒ main() → u64 ! {{mem}} {{ ⎇ {} {{ 1u64 }} ⇝ {{ 0u64 }} }}",
             calls.join(" ∧ ")
         ));
+        // main chỉ trả 1 nếu mọi cN() trong phép hội đều đã chạy.
+        let (helpers, main) = src.split_once("ƒ main()").unwrap();
+        let executed: Vec<_> = helpers
+            .split("ƒ ")
+            .skip(1)
+            .filter(|body| {
+                let (name, _) = body.split_once('(').unwrap();
+                main.contains(&format!("{name}()"))
+            })
+            .collect();
         for (i, f) in [
             "hex_encode_into",
             "hex_decode_into",
@@ -227,14 +243,22 @@ fn encoding_vectors_and_random_errors_match_rust() {
         .enumerate()
         {
             let pat = format!("encoding::{f}(");
-            counts[i] += usize::from(src.contains(&pat));
+            counts[i] += usize::from(executed.iter().any(|body| body.contains(&pat)));
         }
-        run(&src, seed, false);
+        run(
+            #[cfg(feature = "llvm")]
+            &dir,
+            &src,
+            seed,
+            false,
+        );
     }
     assert!(counts.iter().all(|&x| x >= 30));
 }
 #[test]
 fn encoding_lengths_match_rust() {
+    #[cfg(feature = "llvm")]
+    let dir = lib_temp::TempDir::new("encoding_lengths_match_rust");
     let mut rng = Rng(0xabc123);
     let mut counts = [0; 2];
     for seed in 0..39 {
@@ -281,7 +305,13 @@ fn encoding_lengths_match_rust() {
             "ƒ main() → u64 ! ∅ {{ ⎇ {} {{ 1u64 }} ⇝ {{ 0u64 }} }}",
             lens.join(" ∧ ")
         );
-        run(&pure, seed, true);
+        run(
+            #[cfg(feature = "llvm")]
+            &dir,
+            &pure,
+            seed,
+            true,
+        );
         for (i, name) in ["hex_encoded_len", "base64_encoded_len"].iter().enumerate() {
             counts[i] += usize::from(pure.contains(&format!("encoding::{name}(")));
         }
@@ -289,7 +319,7 @@ fn encoding_lengths_match_rust() {
     assert!(counts.iter().all(|&x| x >= 30));
 }
 
-fn run(src: &str, seed: usize, pure: bool) {
+fn run(#[cfg(feature = "llvm")] dir: &lib_temp::TempDir, src: &str, seed: usize, pure: bool) {
     let want = 1u64;
     let mut res = check(&inputs(src), &Options::default()).expect("đầu vào hợp lệ");
     let codes: Vec<String> = res
@@ -307,8 +337,6 @@ fn run(src: &str, seed: usize, pure: bool) {
             let art = res.open_gate().expect("cổng mở");
             attestation(&res, &mir_dump(art))
         };
-        let dir = std::env::temp_dir().join(format!("gt-encoding-{pure}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("tạo thư mục");
         let exe = dir.join(format!("enc{seed}.exe"));
         gt_driver::native::build_exe_profile(
             res.open_gate().expect("cổng"),
@@ -319,8 +347,6 @@ fn run(src: &str, seed: usize, pure: bool) {
         )
         .unwrap_or_else(|e| panic!("#{seed}: backend lỗi: {e}"));
         let r = gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(30)));
-        std::fs::remove_file(&exe).unwrap();
-        std::fs::remove_dir(&dir).unwrap();
         assert_eq!(r.end, RunEnd::Normal, "#{seed}: exe {:?}", r.end);
         let got: Option<u64> = r.value.as_deref().and_then(|v| v.trim().parse().ok());
         assert_eq!(got, Some(want), "#{seed}: exe LLVM ≠ mô hình\n{src}");

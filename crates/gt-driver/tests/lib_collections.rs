@@ -1,4 +1,8 @@
+//! Khi tắt llvm, chạy check và đối chiếu MIR với kết quả kỳ vọng.
 //! Oracle Arena cho collections với VecDeque và BinaryHeap độc lập của Rust.
+#[cfg(feature = "llvm")]
+#[path = "support/lib_temp.rs"]
+mod lib_temp;
 #[cfg(feature = "llvm")]
 use gt_driver::pipeline::{attestation, mir_dump};
 use gt_driver::runner::run_main;
@@ -121,6 +125,8 @@ fn program(seed: u64) -> (String, u64, bool, usize) {
             19 | 20 => usize::MAX,
             _ => r.below(q.len() as u64 + 1) as usize,
         };
+        // LIB-COL quy định nở gấp đôi từ 4. Kiểm cả chính sách này và
+        // bất biến capacity ≤ max(4, 2·peak). head chỉ theo dõi ca nở lệch đầu.
         let old_cap = if peak == 0 {
             0
         } else {
@@ -211,10 +217,15 @@ fn program(seed: u64) -> (String, u64, bool, usize) {
 fn collections_match_rust_models() {
     let mut counts = std::collections::BTreeMap::new();
     let (mut growth, mut deep) = (0, 0);
+    #[cfg(feature = "llvm")]
+    let dir = lib_temp::TempDir::new("std-collections");
     for seed in 1..=32u64 {
         let (src, want, grew, peak) = program(seed);
         growth += usize::from(grew);
         deep += usize::from(peak >= 15);
+        let (helpers, main) = src.split_once("ƒ main()").unwrap();
+        let snapshot = helpers.split_once("ƒ snapshot").unwrap().1;
+        let sampled = main.contains("acc ← snapshot(&q, &h, acc)");
         for name in [
             "Deque::new",
             "q.len",
@@ -237,7 +248,9 @@ fn collections_match_rust_models() {
             "h.peek",
             "h.clear",
         ] {
-            *counts.entry(name).or_insert(0) += usize::from(src.contains(&format!("{name}(")));
+            let call = format!("{name}(");
+            *counts.entry(name).or_insert(0) +=
+                usize::from(main.contains(&call) || (sampled && snapshot.contains(&call)));
         }
         let mut res = check(&inputs(&src), &Options::default()).expect("đầu vào hợp lệ");
         let codes: Vec<String> = res
@@ -254,9 +267,6 @@ fn collections_match_rust_models() {
                 let art = res.open_gate().expect("cổng mở");
                 attestation(&res, &mir_dump(art))
             };
-            let dir =
-                std::env::temp_dir().join(format!("gt-std-collections-{}", std::process::id()));
-            std::fs::create_dir_all(&dir).expect("tạo thư mục");
             let exe = dir.join(format!("collections{seed}.exe"));
             gt_driver::native::build_exe_profile(
                 res.open_gate().expect("cổng"),
@@ -268,7 +278,6 @@ fn collections_match_rust_models() {
             .unwrap_or_else(|e| panic!("#{seed}: backend lỗi: {e}"));
             let r =
                 gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(30)));
-            let _ = std::fs::remove_file(&exe);
             assert_eq!(r.end, RunEnd::Normal, "#{seed}: exe {:?}", r.end);
             let got: Option<u64> = r.value.as_deref().and_then(|v| v.trim().parse().ok());
             assert_eq!(got, Some(want), "#{seed}: exe LLVM ≠ mô hình\n{src}");

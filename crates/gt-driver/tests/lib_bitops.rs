@@ -1,4 +1,8 @@
+//! Khi tắt llvm, chạy check và đối chiếu MIR với kết quả kỳ vọng.
 //! So mô hình Rust với MIR và (khi bật llvm) từng exe. Nạp cả std để kiểm nhiều gói cùng cổng.
+#[cfg(feature = "llvm")]
+#[path = "support/lib_temp.rs"]
+mod lib_temp;
 use gt_driver::runner::run_main;
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
@@ -50,9 +54,7 @@ fn inputs(main: &str) -> Vec<SourceInput> {
 #[test]
 fn bitops_matches_rust() {
     #[cfg(feature = "llvm")]
-    let dir = std::env::temp_dir().join(format!("gt-bitops-{}", std::process::id()));
-    #[cfg(feature = "llvm")]
-    std::fs::create_dir_all(&dir).expect("tạo thư mục");
+    let dir = lib_temp::TempDir::new("bitops");
     let mut rng = Rng(0xdead_beef_cafe_1234);
     let edges = [
         0,
@@ -218,8 +220,6 @@ fn bitops_matches_rust() {
             }
         }
     }
-    #[cfg(feature = "llvm")]
-    std::fs::remove_dir_all(dir).expect("dọn thư mục bitops");
     assert_eq!(counts.len(), 19);
     assert!(counts.values().all(|s| s.len() >= 30));
 }

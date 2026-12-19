@@ -1,4 +1,8 @@
+//! Khi tắt llvm, chạy check và đối chiếu MIR với kết quả kỳ vọng.
 //! Nạp chung để bắt cả xung đột D7 giữa các gói không phụ thuộc nhau (LB-1).
+#[cfg(feature = "llvm")]
+#[path = "support/lib_temp.rs"]
+mod lib_temp;
 use gt_driver::{Options, RunEnd, check, runner::run_main};
 use gt_resolve::SourceInput;
 use std::{fs, path::Path};
@@ -78,8 +82,7 @@ fn all_library_packages_work_together() {
     {
         use gt_driver::pipeline::{attestation, mir_dump};
         let att = attestation(&res, &mir_dump(res.open_gate().unwrap()));
-        let dir = std::env::temp_dir().join(format!("gt-all-{}", std::process::id()));
-        fs::create_dir(&dir).unwrap();
+        let dir = lib_temp::TempDir::new("all");
         let exe = dir.join("all.exe");
         gt_driver::native::build_exe_profile(
             res.open_gate().unwrap(),
@@ -91,7 +94,6 @@ fn all_library_packages_work_together() {
         .unwrap();
         let run =
             gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(30)));
-        fs::remove_dir_all(dir).unwrap();
         assert_eq!(run.end, RunEnd::Normal);
         assert_eq!(run.value.unwrap().trim(), "1");
     }

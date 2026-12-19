@@ -1,4 +1,8 @@
+//! Khi tắt llvm, chạy MIR trừ ca một triệu byte.
 //! Rust ≡ MIR ≡ LLVM. Một triệu a chỉ chạy LLVM vì chi phí thông dịch.
+#[cfg(feature = "llvm")]
+#[path = "support/lib_temp.rs"]
+mod lib_temp;
 use gt_driver::runner::run_main;
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
@@ -100,26 +104,7 @@ fn fnv(data: &[u8]) -> (u32, u64) {
 #[test]
 fn hashes_matches_rust() {
     #[cfg(feature = "llvm")]
-    let dir = std::env::temp_dir().join(format!(
-        "gt-hashes-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    #[cfg(feature = "llvm")]
-    std::fs::create_dir(&dir).expect("tạo thư mục");
-    #[cfg(feature = "llvm")]
-    let _cleanup = {
-        struct Cleanup(std::path::PathBuf);
-        impl Drop for Cleanup {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-        Cleanup(dir.clone())
-    };
+    let dir = lib_temp::TempDir::new("hashes");
     let mut rng = Rng(0xdead_beef_cafe_1234);
     let mut cases = vec![
         vec![],
@@ -241,7 +226,8 @@ err_ }}",
             "::fnv1a64(",
             "::hex_digest32(",
         ] {
-            *counts.entry(name).or_insert(0usize) += usize::from(src.contains(name));
+            *counts.entry(name).or_insert(0usize) +=
+                usize::from(src.split_once("ƒ main()").unwrap().1.contains(name));
         }
         let mut sources = inputs(&src);
         if seed == 0 {

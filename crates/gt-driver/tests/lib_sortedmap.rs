@@ -1,4 +1,8 @@
+//! Khi tắt llvm, chạy check và đối chiếu MIR với kết quả kỳ vọng.
 //! SortedMap so với BTreeMap qua MIR và LLVM.
+#[cfg(feature = "llvm")]
+#[path = "support/lib_temp.rs"]
+mod lib_temp;
 #[cfg(feature = "llvm")]
 use gt_driver::pipeline::{attestation, mir_dump};
 use gt_driver::runner::run_main;
@@ -190,6 +194,8 @@ fn program(seed: u64) -> (String, u64, usize) {
 fn sortedmap_matches_btreemap() {
     let mut counts = BTreeMap::new();
     let mut large = 0;
+    #[cfg(feature = "llvm")]
+    let dir = lib_temp::TempDir::new("std-sortedmap");
     for seed in 1..=32 {
         let (src, want, peak) = program(seed);
         large += usize::from(peak >= 30);
@@ -208,7 +214,12 @@ fn sortedmap_matches_btreemap() {
             "m.upper_bound",
             "m.clear",
         ] {
-            *counts.entry(name).or_insert(0) += usize::from(src.contains(&format!("{name}(")));
+            *counts.entry(name).or_insert(0) += usize::from(
+                src.split_once("ƒ main()")
+                    .unwrap()
+                    .1
+                    .contains(&format!("{name}(")),
+            );
         }
         let mut res = check(&inputs(&src), &Options::default()).expect("đầu vào hợp lệ");
         let codes: Vec<String> = res
@@ -225,8 +236,6 @@ fn sortedmap_matches_btreemap() {
                 let art = res.open_gate().expect("cổng mở");
                 attestation(&res, &mir_dump(art))
             };
-            let dir = std::env::temp_dir().join(format!("gt-std-sortedmap-{}", std::process::id()));
-            std::fs::create_dir_all(&dir).expect("tạo thư mục");
             let exe = dir.join(format!("sortedmap{seed}.exe"));
             gt_driver::native::build_exe_profile(
                 res.open_gate().expect("cổng"),
@@ -238,7 +247,6 @@ fn sortedmap_matches_btreemap() {
             .unwrap_or_else(|e| panic!("#{seed}: backend lỗi: {e}"));
             let r =
                 gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(30)));
-            let _ = std::fs::remove_dir_all(&dir);
             assert_eq!(r.end, RunEnd::Normal, "#{seed}: exe {:?}", r.end);
             let got: Option<u64> = r.value.as_deref().and_then(|v| v.trim().parse().ok());
             assert_eq!(got, Some(want), "#{seed}: exe LLVM ≠ mô hình\n{src}");
