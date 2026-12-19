@@ -1,3 +1,5 @@
+// random dùng cho mô phỏng và kiểm thử, không dùng cho mật mã.
+
 // Bộ sinh SplitMix64 cho mô phỏng.
 ◈ ▢ SplitMix64 { state: u64 }
 ⊐ Copy for SplitMix64 { }
@@ -26,7 +28,7 @@
 ⊐ Pcg32 {
   // Bước đầu từ 0 cho inc, cộng hạt rồi tiến tiếp. ! ∅, không abort.
   ƒ new(seed: u64, seq: u64) → Pcg32 ! ∅ {
-    c ≔ bitops::shl64(seq, 1u32) + 1u64;
+    c ≔ bitops::or64(bitops::shl64(seq, 1u32), 1u64);
     Pcg32 { state: step_(c +% seed, c), inc: c }
   }
 
@@ -52,6 +54,20 @@
     }
   }
 
+  // Cận 0 giữ trạng thái. Mỗi mẫu lấy nửa cao trước. ! ∅, không abort.
+  ƒ next_below64(&!self, bound: u64) → u64 ! ∅ {
+    ⎇ bound == 0u64 { 0u64 } ⇝ {
+      t ≔ (0u64 -% bound) % bound;
+      μv ≔ pair_(&!*self);
+      μleft_ ≔ 9223372036854775807u64;
+      ⟳ v < t ∧ left_ > 0u64 ↓ left_ {
+        v ← pair_(&!*self);
+        left_ ← left_ - 1u64;
+      }
+      v % bound
+    }
+  }
+
   // Ghép 27 rồi 26 bit cao, chia cho 2^53. ! ∅, không abort.
   ƒ next_f64(&!self) → f64 ! ∅ {
     a ≔ shr(self.next_u32(), 5u32);
@@ -60,19 +76,14 @@
   }
 }
 
-// Với lát dài hơn u32, lấy mẫu trên chu kỳ đủ 64 bit của trạng thái.
+ƒ pair_(r: &!Pcg32) → u64 ! ∅ {
+  hi_ ≔ r.next_u32();
+  bitops::join64(hi_, r.next_u32())
+}
+
 ƒ index_(r: &!Pcg32, n: usize) → usize ! ∅ {
   ⎇ n ≤ 4294967295usize { r.next_below(n as u32) as usize } ⇝ {
-    b ≔ n as u64;
-    t ≔ (0u64 -% b) % b;
-    μv ≔ r.state;
-    μleft_ ≔ 18446744073709551615u64;
-    ⟳ v < t ∧ left_ > 0u64 ↓ left_ {
-      v ← step_(v, r.inc);
-      left_ ← left_ - 1u64;
-    }
-    r.state ← step_(v, r.inc);
-    (v % b) as usize
+    r.next_below64(n as u64) as usize
   }
 }
 
