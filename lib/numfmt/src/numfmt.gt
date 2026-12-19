@@ -135,6 +135,7 @@
     μbuf_ ≔ [0u8; 328];
     μs ≔ spec;
     ⎇ ef == 2047u64 {
+      s.zero_pad ← false;
       nan_ ≔ fr != 0u64;
       ⎇ nan_ {
         buf_[0usize] ← 78u8; buf_[1usize] ← 97u8; buf_[2usize] ← 78u8;

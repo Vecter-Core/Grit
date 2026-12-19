@@ -126,8 +126,8 @@ fn numfmt_matches_rust() {
             Some("    1234".into()),
         );
         let width: usize = [1, 2, 15, 30][seed / 8];
-        let fill = [b'*', b' ', b'0', b'_'][seed % 4];
-        let sep = [b',', b'_', b'.', b' '][seed % 4];
+        let fill = b"* 0_"[seed % 4];
+        let sep = b",_. "[seed % 4];
         let spec = format!(
             "numfmt::Spec {{ width: {width}usize, fill: {fill}u8, align: numfmt::Align::{align}, sign_plus: {plus}, zero_pad: {zero}, group: {}u8 }}",
             if group { sep } else { 0 }
