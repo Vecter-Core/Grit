@@ -30,6 +30,12 @@ fn inputs(main: &str) -> Vec<SourceInput> {
             include_str!("../../../lib/checksum/src/checksum.gt"),
         ),
         ("main.gt", main),
+        // D7: tên module của người dùng cũng thấy được từ thư viện.
+        ("crc.gt", ""),
+        ("poly.gt", ""),
+        ("bits.gt", ""),
+        ("low.gt", ""),
+        ("adler.gt", ""),
     ]
     .iter()
     .map(|(n, t)| SourceInput {
@@ -50,18 +56,21 @@ fn model(data: &[u8]) -> [u32; 3] {
         }
         !r.reverse_bits()
     };
-    // Tổng có trọng số, chỉ lấy dư ở cuối.
-    let mut a = 1u64;
-    let mut b = data.len() as u64;
+    [crc(0x04c11db7), crc(0x1edc6f41), adler_model(1, data)]
+}
+
+// Tổng có trọng số, chỉ lấy dư ở cuối với lát có dữ liệu.
+fn adler_model(state: u32, data: &[u8]) -> u32 {
+    if data.is_empty() {
+        return state;
+    }
+    let mut a = u64::from(state & 0xffff);
+    let mut b = u64::from(state >> 16) + data.len() as u64 * a;
     for (i, &v) in data.iter().enumerate() {
         a += u64::from(v);
         b += (data.len() - i) as u64 * u64::from(v);
     }
-    [
-        crc(0x04c11db7),
-        crc(0x1edc6f41),
-        ((b % 65521) << 16 | (a % 65521)) as u32,
-    ]
+    ((b % 65521) << 16 | (a % 65521)) as u32
 }
 
 #[test]
@@ -74,6 +83,7 @@ fn checksum_vectors_and_random_splits_match_rust() {
     let mut cases = vec![
         (b"123456789".to_vec(), 4),
         (vec![], 0),
+        (vec![0], 1),
         (b"Wikipedia".to_vec(), 9),
         (vec![0; 32], 0),
         (vec![255; 32], 16),
@@ -88,13 +98,17 @@ fn checksum_vectors_and_random_splits_match_rust() {
         ));
     }
     cases.push((vec![255; 6000], 5552));
+    #[cfg(feature = "llvm")]
+    let dir = std::env::temp_dir().join(format!("gt-checksum-{}", std::process::id()));
+    #[cfg(feature = "llvm")]
+    std::fs::create_dir_all(&dir).expect("tạo thư mục");
     let names = ["crc32", "crc32c", "adler32"];
     let mut counts = [0; 6];
     for (seed, (data, k)) in cases.iter().enumerate() {
         let n = data.len();
-        let array = match n {
-            0 => "[0u8; 1]".into(),
-            6000 => "[255u8; 6000]".into(),
+        let array = match data.as_slice() {
+            [] => "[0u8; 1]".into(),
+            [v, rest @ ..] if rest.iter().all(|b| b == v) => format!("[{v}u8; {n}]"),
             _ => format!(
                 "[{}]",
                 data.iter()
@@ -117,9 +131,29 @@ fn checksum_vectors_and_random_splits_match_rust() {
                 checks.push(format!("(checksum::{call} == {value}u32)"));
             }
         }
+        if matches!(n, 0 | 1 | 6000) {
+            for state in [
+                0xffffffff, 0xfff1fff1, 0xfff0fff0, 0x0000ffff, 0xffff0000, 0xfffffff0,
+            ] {
+                let value = adler_model(state, data);
+                checks.push(format!(
+                    "(checksum::adler32_update(0x{state:08X}u32,b) == {value}u32)"
+                ));
+            }
+        }
+        let mask = checks
+            .iter()
+            .enumerate()
+            .map(|(bit, cmp)| {
+                format!(
+                    "⎇ {cmp} {{ }} ⇝ {{ errors_ ← errors_ + {}u64; }}",
+                    1u64 << bit
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
         let src = format!(
-            "ƒ main() → u64 ! ∅ {{ x ≔ {array}; b ≔ &x[0usize..{n}usize]; left ≔ &x[0usize..{k}usize]; right ≔ &x[{k}usize..{n}usize]; ⎇ {} {{ 1u64 }} ⇝ {{ 0u64 }} }}",
-            checks.join(" ∧ ")
+            "ƒ main() → u64 ! ∅ {{ x ≔ {array}; b ≔ &x[0usize..{n}usize]; left ≔ &x[0usize..{k}usize]; right ≔ &x[{k}usize..{n}usize]; μerrors_ ≔ 0u64; {mask} errors_ }}"
         );
         for (i, name) in names.iter().enumerate() {
             for (j, suffix) in ["", "_update"].iter().enumerate() {
@@ -127,7 +161,7 @@ fn checksum_vectors_and_random_splits_match_rust() {
                     usize::from(src.contains(&format!("checksum::{name}{suffix}(")));
             }
         }
-        let want = 1u64;
+
         let mut res = check(&inputs(&src), &Options::default()).expect("đầu vào hợp lệ");
         let codes: Vec<String> = res
             .report
@@ -138,14 +172,12 @@ fn checksum_vectors_and_random_splits_match_rust() {
             .collect();
         assert!(codes.is_empty(), "#{seed}: gritc từ chối: {codes:?}\n{src}");
         #[cfg(feature = "llvm")]
-        {
+        let llvm = {
             use gt_driver::pipeline::{attestation, mir_dump};
             let att = {
                 let art = res.open_gate().expect("cổng mở");
                 attestation(&res, &mir_dump(art))
             };
-            let dir = std::env::temp_dir().join(format!("gt-checksum-{}", std::process::id()));
-            std::fs::create_dir_all(&dir).expect("tạo thư mục");
             let exe = dir.join(format!("sum{seed}.exe"));
             gt_driver::native::build_exe_profile(
                 res.open_gate().expect("cổng"),
@@ -159,9 +191,13 @@ fn checksum_vectors_and_random_splits_match_rust() {
                 gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(30)));
             let _ = std::fs::remove_file(&exe);
             assert_eq!(r.end, RunEnd::Normal, "#{seed}: exe {:?}", r.end);
-            let got: Option<u64> = r.value.as_deref().and_then(|v| v.trim().parse().ok());
-            assert_eq!(got, Some(want), "#{seed}: exe LLVM ≠ mô hình\n{src}");
-        }
+            r.value
+                .as_deref()
+                .expect("giá trị LLVM")
+                .trim()
+                .parse::<u64>()
+                .expect("mask LLVM")
+        };
         let art = res.take_gated().expect("cổng mở (XANH/VÀNG)");
         let run = run_main(art);
         assert_eq!(run.end, RunEnd::Normal, "#{seed}: {:?}\n{src}", run.end);
@@ -171,7 +207,24 @@ fn checksum_vectors_and_random_splits_match_rust() {
             .and_then(|v| v.strip_prefix("Int("))
             .and_then(|v| v.split(',').next())
             .and_then(|v| v.parse::<u64>().ok());
-        assert_eq!(got, Some(want), "#{seed}: MIR ≠ mô hình\n{src}");
+        let mir = got.expect("mask MIR");
+        let results = [
+            ("MIR", mir),
+            #[cfg(feature = "llvm")]
+            ("LLVM", llvm),
+        ];
+        for (backend, bits) in &results {
+            if *bits != 0 {
+                let failed = checks
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| bits & (1u64 << i) != 0)
+                    .collect::<Vec<_>>();
+                panic!("#{seed}: {backend} sai {failed:?}, mặt nạ {results:?}");
+            }
+        }
     }
+    #[cfg(feature = "llvm")]
+    std::fs::remove_dir(dir).expect("dọn thư mục checksum");
     assert!(counts.iter().all(|&n| n >= 30), "{counts:?}");
 }
