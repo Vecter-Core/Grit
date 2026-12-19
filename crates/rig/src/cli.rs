@@ -566,6 +566,10 @@ fn restore(path: &Path, original: Option<&[u8]>) -> String {
     }
 }
 
+fn write_manifest_or_restore(path: &Path, edited: &str, _original: &[u8]) -> Result<(), String> {
+    std::fs::write(path, edited).map_err(|e| format!("không ghi được rig.toml: {e}"))
+}
+
 fn write_add_lock(path: &Path, contents: String) -> Result<(), String> {
     let old = match std::fs::symlink_metadata(path) {
         Ok(m) if m.is_file() || (m.is_symlink() && path.is_file()) => {
@@ -653,8 +657,8 @@ fn cmd_add(a: &Args) -> i32 {
         }
     }
     let edited = format!("{}{newline}", lines.join(newline));
-    if let Err(e) = std::fs::write(&manifest, &edited) {
-        return fail(&format!("không ghi được rig.toml: {e}"));
+    if let Err(e) = write_manifest_or_restore(&manifest, &edited, &original) {
+        return fail(&e);
     }
     let loaded = match project::load(&dir) {
         Ok(p)
@@ -800,5 +804,20 @@ pub fn main(args: Vec<String>) -> i32 {
         "fmt" => cmd_fmt(&a),
         "clean" => cmd_clean(),
         other => usage_err(&format!("lệnh lạ `{other}`")),
+    }
+}
+
+#[cfg(test)]
+mod add_tests {
+    use super::*;
+
+    #[test]
+    fn manifest_write_error() {
+        let path = std::env::temp_dir();
+        let msg = write_manifest_or_restore(&path, "edited", b"old").unwrap_err();
+        assert!(
+            msg.contains("không ghi được rig.toml") && msg.contains("hoàn nguyên thất bại"),
+            "{msg}"
+        );
     }
 }
