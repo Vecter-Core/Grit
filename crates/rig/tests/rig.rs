@@ -769,20 +769,50 @@ fn diamond_loads_shared_package_once() {
     assert_eq!(project.pkgs.iter().filter(|p| p.name == "a").count(), 1);
 }
 
+// Nhận ra cả đường dẫn Windows khi chạy trên Linux.
+fn is_absolute_dep_path(path: &str) -> bool {
+    path.starts_with(['/', '\\'])
+        || matches!(path.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', ..])
+}
+
+#[test]
+fn dep_path_absoluteness_is_detected_on_every_platform() {
+    for path in ["/a", r"\a", "//srv/x", r"\\srv\x", "D:/x", "d:x", r"C:\x"] {
+        assert!(
+            is_absolute_dep_path(path),
+            "phải là đường dẫn tuyệt đối: {path}"
+        );
+    }
+    for path in ["../../lib/std", "lib/std", "./x"] {
+        assert!(
+            !is_absolute_dep_path(path),
+            "phải là đường dẫn tương đối: {path}"
+        );
+    }
+}
+
 #[test]
 fn in_repo_rig_projects_use_relative_paths_and_match_their_lock() {
     use std::fs;
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut failures = Vec::new();
-    let mut count = 0;
-    for base in ["apps", "examples", "capstone/solutions"] {
-        for entry in fs::read_dir(repo.join(base)).unwrap() {
-            let dir = entry.unwrap().path();
-            if !dir.metadata().unwrap().is_dir() || !dir.join("rig.toml").try_exists().unwrap() {
+    for (base, min) in [("apps", 3), ("examples", 7), ("capstone/solutions", 4)] {
+        let mut count = 0;
+        for entry in fs::read_dir(repo.join(base)).expect("đọc thư mục dự án") {
+            let dir = entry.expect("đọc mục thư mục").path();
+            if !dir.metadata().expect("đọc thông tin đường dẫn").is_dir()
+                || !dir
+                    .join("rig.toml")
+                    .try_exists()
+                    .expect("kiểm tra rig.toml")
+            {
                 continue;
             }
             count += 1;
-            let name = dir.strip_prefix(&repo).unwrap().display();
+            let name = dir
+                .strip_prefix(&repo)
+                .expect("dự án nằm trong kho")
+                .display();
             let manifest = match rig::project::parse_manifest(&dir) {
                 Ok(m) => m,
                 Err(e) => {
@@ -791,10 +821,7 @@ fn in_repo_rig_projects_use_relative_paths_and_match_their_lock() {
                 }
             };
             for (dep, path) in manifest.deps {
-                // Nhận ra cả đường dẫn Windows khi chạy trên Linux.
-                if path.starts_with(['/', '\\'])
-                    || matches!(path.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', ..])
-                {
+                if is_absolute_dep_path(&path) {
                     failures.push(format!(
                         "{name}: {dep} phải dùng đường dẫn tương đối ({path})"
                     ));
@@ -809,11 +836,10 @@ fn in_repo_rig_projects_use_relative_paths_and_match_their_lock() {
                 failures.push(format!("{name}: {e}"));
             }
         }
+        if count < min {
+            failures.push(format!("{base}: đã kiểm {count} dự án, cần ít nhất {min}"));
+        }
     }
     failures.sort();
-    assert!(
-        count >= 14 && failures.is_empty(),
-        "Đã kiểm {count} dự án (cần ít nhất 14)\n{}",
-        failures.join("\n")
-    );
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
