@@ -35,3 +35,22 @@ Mỗi đột biến chạy riêng bằng lệnh trên. `tools/mut_std.py` cố �
 | tay | Cộng 86 thay 87 cho chữ hex | #0 rỗng | giết, 101 |
 | tay | Chọn một khối khi n ≤ 56 thay vì n < 56 | #2 448 bit | giết, 101 |
 | tay | Nén ở 63 thay vì 64 byte | #3 một triệu a | giết, 101 |
+
+### Phản biện LIB-HASHFIX (2026-12-19)
+
+Ca 300 byte sao chép trạng thái sau 65 byte, nối mảnh rỗng rồi 140 byte từ vị trí 1 và kiểm riêng digest tiền tố lẫn toàn chuỗi. Các bộ đệm đầu ra bắt đầu bằng 0xAA. Ca rỗng gọi finish trực tiếp. Test còn đối chiếu FNV với `foobar`.
+
+Riêng ca #0, test thêm hàm dựng trạng thái vào bản nguồn trong bộ nhớ. Với IV ban đầu, 63 byte đuôi bằng 0 và bộ đếm 2^64 − 8, mô hình Rust kiểm cả tám byte độ dài trước và sau khi nối một byte 0. Đây là trạng thái tổng hợp, chưa chạy luồng thật dài 2^61 byte.
+
+| Nguồn | Đột biến riêng lẻ | Phát hiện | Kết quả |
+|---|---|---|---|
+| tay | Bỏ Copy của Sha256 | #0 E0401 | giết, 101 |
+| tay | Chỉ ghi 7 byte độ dài | #0 LLVM | giết, 101 |
+| tay | Cộng số bit bằng + thay +% | #0 LLVM tràn số | giết, 101 |
+| tay | Bắt đầu mỗi mảnh ở vị trí 0 | #0 LLVM | giết, 101 |
+| tay | Sau nén đặt vị trí 1 thay 0 | #3 LLVM | giết, 101 |
+| tay | Một khối khi n_ < 55 thay 56 | #5 LLVM | giết, 101 |
+| tay | Nén khối đệm thứ hai khi n_ > 56 thay ≥ 56 | #2 LLVM | giết, 101 |
+| tay | Lịch từ trong compress dùng t_ − 6 thay t_ − 7 | #0 LLVM | giết, 101 |
+| tay | Cộng dồn byte digest vào đầu ra | #0 LLVM | giết, 101 |
+| tay | Cộng byte ở vị trí chẵn vào cả hai chữ số hex | #0 LLVM | giết, 101 |
