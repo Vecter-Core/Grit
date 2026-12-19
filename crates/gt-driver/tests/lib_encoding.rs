@@ -84,11 +84,14 @@ fn decode(s: &[u8], abc: &[u8]) -> Result<Vec<u8>, String> {
             .ok_or_else(|| format!("InvalidByte({i}usize)"))?;
         bits.extend((0..abc.len().ilog2()).rev().map(|j| ((d >> j) & 1) as u8));
     }
-    let bytes = bits.chunks_exact(8);
-    if bytes.remainder().contains(&1) {
+    let (bytes, rest) = bits.as_chunks::<8>();
+    if rest.contains(&1) {
         return Err(format!("InvalidByte({}usize)", bits.len() / 6 - 1));
     }
-    Ok(bytes.map(|c| c.iter().fold(0, |a, &x| 2 * a + x)).collect())
+    Ok(bytes
+        .iter()
+        .map(|c| c.iter().fold(0, |a, &x| 2 * a + x))
+        .collect())
 }
 fn arr(v: &[u8]) -> String {
     if v.is_empty() {
@@ -144,8 +147,8 @@ fn encoding_vectors_and_random_errors_match_rust() {
         } else {
             (0..rng.below(81)).map(|_| rng.next() as u8).collect()
         };
-        if seed < 7 {
-            assert_eq!(encode(&b, STD64, true), vectors[seed].as_bytes());
+        if let Some(vector) = vectors.get(seed) {
+            assert_eq!(encode(&b, STD64, true), vector.as_bytes());
             assert_eq!(encode(&b, HEX, false), &b"666f6f626172"[..2 * seed]);
         }
         let mut src = String::from(
@@ -190,7 +193,7 @@ fn encoding_vectors_and_random_errors_match_rust() {
             if seed == 0 {
                 for s in [
                     "====", "A===", "AA=A", "AA==AAAA", "AAA ", "AA!!", "QR==", "QQ", "A=",
-                    "AAAAAA=A", "AAAA+/==", "AAAA_w==", "ffFG", "!",
+                    "AAAAAA=A", "AAAA+/==", "AAAA_w==", "ffFG", "!", "-w==", "QQ==", "FFFF",
                 ] {
                     samples.push(s.as_bytes().to_vec())
                 }

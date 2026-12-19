@@ -1,0 +1,175 @@
+// Vị trí byte tính từ 0 trong đầu vào.
+◈ ⊔ DecodeError { InvalidByte(usize), BadLength, BadPadding }
+⊐ Copy for DecodeError { }
+⊐ Eq for DecodeError { }
+
+// ! ∅, không abort. None khi số chữ số vượt usize.
+◈ ƒ hex_encoded_len(n: usize) → Option<usize> ! ∅ {
+  ⎇ n > 9223372036854775807usize { None } ⇝ { Some(n * 2usize) }
+}
+
+// ! ∅, không abort. Tách nhóm ba byte trước khi nhân để tránh tràn trung gian.
+◈ ƒ base64_encoded_len(n: usize, pad: bool) → Option<usize> ! ∅ {
+  q ≔ n / 3usize;
+  r ≔ n % 3usize;
+  tail ≔ ⎇ r == 0usize { 0usize } ⇝ { ⎇ pad { 4usize } ⇝ { r + 1usize } };
+  ⎇ q > (18446744073709551615usize - tail) / 4usize { None } ⇝ { Some(q * 4usize + tail) }
+}
+
+ƒ digit(d: u8) → u8 ! ∅ {
+  ⎇ d < 10u8 { d + 48u8 } ⇝ { d + 87u8 }
+}
+
+// ! {mem}, chỉ abort khi hết Arena. Nối hex thường.
+◈ ƒ hex_encode_into<'a>(out: &!Vec<'a, u8>, b: &[u8]) ! {mem} {
+  μi ≔ 0usize;
+  ⟳ i < b.len() ↓ b.len() - i {
+    out.push(digit(b[i] / 16u8));
+    out.push(digit(b[i] % 16u8));
+    i ← i + 1usize;
+  }
+}
+
+ƒ nibble(c: u8) → u8 ! ∅ {
+  ⎇ c >= 48u8 ∧ c <= 57u8 { ⏎ c - 48u8; } ⇝ { }
+  ⎇ c >= 65u8 ∧ c <= 70u8 { ⏎ c - 55u8; } ⇝ { }
+  ⎇ c >= 97u8 ∧ c <= 102u8 { ⏎ c - 87u8; } ⇝ { }
+  255u8
+}
+
+// ! {mem}, chỉ abort khi hết Arena. Lẻ trả BadLength trước, rồi InvalidByte đầu tiên
+// ngoài 0-9, A-F, a-f. Err khôi phục out.
+◈ ƒ hex_decode_into<'a>(out: &!Vec<'a, u8>, s: &[u8]) → Result<(), DecodeError> ! {mem} {
+  ⎇ s.len() % 2usize != 0usize { ⏎ Err(DecodeError::BadLength); } ⇝ { }
+  start ≔ out.len();
+  μi ≔ 0usize;
+  μhi ≔ 0u8;
+  ⟳ i < s.len() ↓ s.len() - i {
+    d ≔ nibble(s[i]);
+    ⎇ d == 255u8 { out.truncate(start); ⏎ Err(DecodeError::InvalidByte(i)); } ⇝ { }
+    ⎇ i % 2usize == 0usize { hi ← d * 16u8; } ⇝ { out.push(hi + d); }
+    i ← i + 1usize;
+  }
+  Ok(())
+}
+
+ƒ symbol(d: u8, url: bool) → u8 ! ∅ {
+  ⎇ d < 26u8 { ⏎ d + 65u8; } ⇝ { }
+  ⎇ d < 52u8 { ⏎ d + 71u8; } ⇝ { }
+  ⎇ d < 62u8 { ⏎ d - 4u8; } ⇝ { }
+  ⎇ d == 62u8 { ⎇ url { 45u8 } ⇝ { 43u8 } } ⇝ { ⎇ url { 95u8 } ⇝ { 47u8 } }
+}
+
+// carry giữ các bit thấp chưa xuất, đã dịch đến vị trí trong ký tự kế.
+ƒ emit<'a>(out: &!Vec<'a, u8>, b: &[u8], url: bool, pad: bool) ! {mem} {
+  μcarry ≔ 0u8;
+  μi ≔ 0usize;
+  ⟳ i < b.len() ↓ b.len() - i {
+    x ≔ b[i];
+    r ≔ i % 3usize;
+    ⎇ r == 0usize {
+      out.push(symbol(x / 4u8, url));
+      carry ← (x % 4u8) * 16u8;
+    } ⇝ {
+      ⎇ r == 1usize {
+        out.push(symbol(carry + x / 16u8, url));
+        carry ← (x % 16u8) * 4u8;
+      } ⇝ {
+        out.push(symbol(carry + x / 64u8, url));
+        out.push(symbol(x % 64u8, url));
+        carry ← 0u8;
+      }
+    }
+    i ← i + 1usize;
+  }
+  ⎇ i % 3usize != 0usize {
+    out.push(symbol(carry, url));
+    ⎇ pad {
+      out.push(61u8);
+      ⎇ i % 3usize == 1usize { out.push(61u8); } ⇝ { }
+    } ⇝ { }
+  } ⇝ { }
+}
+
+// ! {mem}, chỉ abort khi hết Arena. Bảng +/ có đệm.
+◈ ƒ base64_encode_into<'a>(out: &!Vec<'a, u8>, b: &[u8]) ! {mem} {
+  emit(out, b, false, true);
+}
+
+// ! {mem}, chỉ abort khi hết Arena. Bảng -_ với đệm theo pad.
+◈ ƒ base64url_encode_into<'a>(out: &!Vec<'a, u8>, b: &[u8], pad: bool) ! {mem} {
+  emit(out, b, true, pad);
+}
+
+ƒ sextet(c: u8, url: bool) → u8 ! ∅ {
+  ⎇ c >= 65u8 ∧ c <= 90u8 { ⏎ c - 65u8; } ⇝ { }
+  ⎇ c >= 97u8 ∧ c <= 122u8 { ⏎ c - 71u8; } ⇝ { }
+  ⎇ c >= 48u8 ∧ c <= 57u8 { ⏎ c + 4u8; } ⇝ { }
+  ⎇ c == symbol(62u8, url) { ⏎ 62u8; } ⇝ { }
+  ⎇ c == symbol(63u8, url) { 63u8 } ⇝ { 255u8 }
+}
+
+ƒ has_pad(s: &[u8]) → bool ! ∅ {
+  μi ≔ 0usize;
+  ⟳ i < s.len() ↓ s.len() - i {
+    ⎇ s[i] == 61u8 { ⏎ true; } ⇝ { }
+    i ← i + 1usize;
+  }
+  false
+}
+
+ƒ read64<'a>(out: &!Vec<'a, u8>, s: &[u8], url: bool) → Result<(), DecodeError> ! {mem} {
+  n ≔ s.len();
+  ⎇ n % 4usize == 1usize ∨ (n % 4usize != 0usize ∧ (url == false ∨ has_pad(s))) {
+    ⏎ Err(DecodeError::BadLength);
+  } ⇝ { }
+  start ≔ out.len();
+  μcarry ≔ 0u8;
+  μi ≔ 0usize;
+  ⟳ i < n ↓ n - i {
+    c ≔ s[i];
+    ⎇ c == 61u8 {
+      ⎇ n - i > 2usize ∨ s[n - 1usize] != 61u8 {
+        out.truncate(start);
+        ⏎ Err(DecodeError::BadPadding);
+      } ⇝ { }
+      ⎇ carry != 0u8 { out.truncate(start); ⏎ Err(DecodeError::InvalidByte(i - 1usize)); } ⇝ { }
+      ⏎ Ok(());
+    } ⇝ { }
+    d ≔ sextet(c, url);
+    ⎇ d == 255u8 { out.truncate(start); ⏎ Err(DecodeError::InvalidByte(i)); } ⇝ { }
+    r ≔ i % 4usize;
+    ⎇ r == 0usize { carry ← d * 4u8; } ⇝ {
+      ⎇ r == 1usize {
+        out.push(carry + d / 16u8);
+        carry ← (d % 16u8) * 16u8;
+      } ⇝ {
+        ⎇ r == 2usize {
+          out.push(carry + d / 4u8);
+          carry ← (d % 4u8) * 64u8;
+        } ⇝ {
+          out.push(carry + d);
+          carry ← 0u8;
+        }
+      }
+    }
+    i ← i + 1usize;
+  }
+  ⎇ carry != 0u8 { out.truncate(start); ⏎ Err(DecodeError::InvalidByte(n - 1usize)); } ⇝ { }
+  Ok(())
+}
+
+// ! {mem}, chỉ abort khi hết Arena. BadLength trước nếu độ dài không chia hết cho 4.
+// Quét +/ từ trái, InvalidByte ngoài bảng, BadPadding nếu = không tạo hậu tố một
+// hoặc hai dấu. Bit dư khác 0 trả InvalidByte tại ký tự cuối có nghĩa. Err khôi phục out.
+◈ ƒ base64_decode_into<'a>(out: &!Vec<'a, u8>, s: &[u8]) → Result<(), DecodeError> ! {mem} {
+  read64(out, s, false)
+}
+
+// ! {mem}, chỉ abort khi hết Arena. BadLength trước nếu dư 1 khi chia 4 hoặc có =
+// mà độ dài không chia hết cho 4. Quét -_ từ trái, InvalidByte ngoài bảng, BadPadding
+// nếu = không tạo hậu tố một hoặc hai dấu. Bit dư khác 0 trả InvalidByte tại ký tự
+// cuối có nghĩa. Err khôi phục out.
+◈ ƒ base64url_decode_into<'a>(out: &!Vec<'a, u8>, s: &[u8]) → Result<(), DecodeError> ! {mem} {
+  read64(out, s, true)
+}
