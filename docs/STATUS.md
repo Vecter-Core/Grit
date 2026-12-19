@@ -1,5 +1,7 @@
 # STATUS — trạng thái hiện tại của Grit (ĐỌC TỆP NÀY ĐẦU TIÊN)
 
+**L17-E / V4-33 (2026-12-19, Codex)** — Đã sửa TOML của rig (`e546cec6`). Linux 75 đạt, 3 bỏ qua có sẵn, 4/4 đột biến tay bị giết. CHỜ cổng sạch.
+
 **APPSTD (2026-12-19, Codex)** — Đã sửa đường dẫn std của ba app (`305f6fc5`). Trên Linux, 14 dự án khớp lock, 444/444 ca khớp. Windows CHƯA KIỂM. CHỜ cổng sạch.
 
 > **2026-12-16 · L17-E / V4-27** — Đã sửa tại `992d7e5`. Test mục tiêu Linux đạt. CHỜ cổng sạch. Windows CHƯA KIỂM.

@@ -769,6 +769,155 @@ fn diamond_loads_shared_package_once() {
     assert_eq!(project.pkgs.iter().filter(|p| p.name == "a").count(), 1);
 }
 
+fn add_fixture(path: &str, header: &str) -> PathBuf {
+    let d = tmp("add");
+    write(
+        &d,
+        "rig.toml",
+        &format!("{header}\n\n# package\n[package]\nname = \"app\"\nversion = \"0.1.0\"\n"),
+    );
+    write(&d, "src/main.gt", "ƒ main() → u32 ! ∅ { 0u32 }\n");
+    let dep = d.join(path);
+    write(&dep, "rig.toml", &manifest("base", &[]));
+    write(&dep, "src/base.gt", "◈ ƒ zero() → u32 ! ∅ { 0u32 }\n");
+    d
+}
+
+fn check_add(d: &Path, path: &str, expected: &str) {
+    let o = rig(d, &["add", path]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let m = rig::project::parse_manifest(d).unwrap();
+    assert_eq!(m.deps, [("base".to_string(), expected.to_string())]);
+    let text = std::fs::read_to_string(d.join("rig.toml")).unwrap();
+    assert_eq!(
+        text.lines()
+            .filter(|l| l
+                .split('#')
+                .next()
+                .unwrap()
+                .trim()
+                .strip_prefix('[')
+                .and_then(|s| s.strip_suffix(']'))
+                .map(str::trim)
+                == Some("dependencies"))
+            .count(),
+        1
+    );
+    assert!(text.contains("\n\n# package\n[package]"), "{text}");
+    assert!(
+        std::fs::read_to_string(d.join("rig.lock"))
+            .unwrap()
+            .contains("name = \"base\"")
+    );
+}
+
+#[test]
+fn add_commented_header() {
+    check_add(&add_fixture("dep", "[dependencies] # deps"), "dep", "dep");
+}
+
+#[test]
+fn add_hash_path() {
+    check_add(&add_fixture("a#b", "[dependencies]"), "a#b", "a#b");
+}
+
+#[cfg(unix)]
+#[test]
+fn add_quote_path() {
+    check_add(&add_fixture("a\"b", "[dependencies]"), "a\"b", "a\"b");
+}
+
+#[cfg(unix)]
+#[test]
+fn add_backslash_path() {
+    let d = add_fixture("a/b", "[dependencies]");
+    std::os::unix::fs::symlink("a/b", d.join("a\\b")).unwrap();
+    check_add(&d, "a\\b", "a/b");
+}
+
+#[cfg(unix)]
+#[test]
+fn add_control_path() {
+    let d = add_fixture("a\rb", "[dependencies]");
+    let file = d.join("rig.toml");
+    let before = std::fs::read(&file).unwrap();
+    let o = rig(&d, &["add", "a\rb"]);
+    assert_eq!(code(&o), 11, "{}", err(&o));
+    assert_eq!(std::fs::read(file).unwrap(), before);
+    assert!(!d.join("rig.lock").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn new_quote_path() {
+    let d = tmp("parent\"");
+    let std_dir = d.join("std\"");
+    copy_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/std"),
+        &std_dir,
+    );
+    let o = Command::new(env!("CARGO_BIN_EXE_rig"))
+        .current_dir(&d)
+        .env("GRIT_STD", &std_dir)
+        .args(["new", "app"])
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let app = d.join("app");
+    assert_eq!(
+        rig::project::parse_manifest(&app).unwrap().deps,
+        [("std".to_string(), std_dir.display().to_string())]
+    );
+    let o = rig(&app, &["check"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+}
+
+#[test]
+fn add_spaced_header() {
+    check_add(&add_fixture("dep", "[ dependencies ]"), "dep", "dep");
+}
+
+#[test]
+fn add_spaced_commented_header() {
+    check_add(&add_fixture("dep", "[dependencies ] # c"), "dep", "dep");
+}
+
+fn check_insert(before: &str, after: &str) {
+    let d = add_fixture("dep", "[dependencies]");
+    write(&d, "other/rig.toml", &manifest("other", &[]));
+    write(&d, "other/src/other.gt", "◈ ƒ zero() → u32 ! ∅ { 0u32 }\n");
+    write(&d, "rig.toml", before);
+    let o = rig(&d, &["add", "dep"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert_eq!(std::fs::read_to_string(d.join("rig.toml")).unwrap(), after);
+}
+
+const PACKAGE: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\n";
+const ENTRY: &str = "base = { path = \"dep\" }\n";
+
+#[test]
+fn add_final_comment() {
+    let before = format!("{PACKAGE}[dependencies]\n# end\n");
+    check_insert(&before, &format!("{before}{ENTRY}"));
+}
+
+#[test]
+fn add_existing_before_package() {
+    let deps = "[dependencies]\nother = { path = \"other\" }\n";
+    check_insert(
+        &format!("{deps}{PACKAGE}"),
+        &format!("{deps}{ENTRY}{PACKAGE}"),
+    );
+}
+
+#[test]
+fn add_disabled_header() {
+    check_insert(
+        &format!("[dependencies]\n# [dev]\n{PACKAGE}"),
+        &format!("[dependencies]\n{ENTRY}# [dev]\n{PACKAGE}"),
+    );
+}
+
 // Nhận ra cả đường dẫn Windows khi chạy trên Linux.
 fn is_absolute_dep_path(path: &str) -> bool {
     path.starts_with(['/', '\\'])
