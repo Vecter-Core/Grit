@@ -87,6 +87,33 @@
   ƒ clear(&!self) ! ∅ { self.n ← 0usize; self.head ← 0usize; }
 }
 
+ƒ exchange<T: Copy>(s: &![T], i: usize, j: usize) ! ∅ {
+  saved ≔ s[i];
+  s[i] ← s[j];
+  s[j] ← saved;
+}
+
+// Chỉ nút có chỉ số < n/2 mới có con. Khi đó left < n và right ≤ n.
+// Mỗi lần đổi chỗ đi xuống một tầng, nên không thể vượt quá n/2 nút trong.
+ƒ restore_heap<T: Ord + Copy>(s: &![T]) ! ∅ {
+  n ≔ s.len();
+  limit ≔ n / 2usize;
+  μroot ≔ 0usize;
+  μsteps ≔ 0usize;
+  ⟳ steps < limit ↓ limit - steps {
+    ⎇ root < limit {
+      left ≔ root * 2usize + 1usize;
+      right ≔ left + 1usize;
+      child ≔ ⎇ right < n ∧ s[left].cmp(&s[right]).is_lt() { right } ⇝ { left };
+      ⎇ s[root].cmp(&s[child]).is_lt() {
+        exchange(&!*s, root, child);
+        root ← child;
+        steps ← steps + 1usize;
+      } ⇝ { steps ← limit; }
+    } ⇝ { steps ← limit; }
+  }
+}
+
 // Đống cực đại. Các thao tác thuần không abort, {mem} có thể hết bộ nhớ.
 ◈ ▢ Heap<'a, T> { data: Vec<'a, T> }
 
@@ -109,7 +136,7 @@
     ⟳ steps < limit ↓ limit - steps {
       p ≔ (i - 1usize) / 2usize;
       ⎇ s[p].cmp(&x).is_lt() {
-        std::swap_at(&!*s, p, i);
+        exchange(&!*s, p, i);
         i ← p;
         ⎇ p == 0usize { steps ← limit; } ⇝ { steps ← steps + 1usize; }
       } ⇝ { steps ← limit; }
@@ -119,9 +146,9 @@
   ƒ pop(&!self) → Option<T> ! ∅ {
     ⎇ self.is_empty() { None } ⇝ {
       n ≔ self.len() - 1usize;
-      std::swap_at(self.data.as_mut_slice(), 0usize, n);
+      exchange(self.data.as_mut_slice(), 0usize, n);
       v ≔ self.data.pop();
-      std::sift_down(self.data.as_mut_slice(), 0usize, n);
+      restore_heap(self.data.as_mut_slice());
       v
     }
   }
