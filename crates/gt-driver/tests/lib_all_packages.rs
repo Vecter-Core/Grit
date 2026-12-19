@@ -67,7 +67,7 @@ fn all_library_packages_work_together() {
  ⎇ datetime::days_from_civil(1970i64,2u32,1u32) == Some({january}i64) {{ }} ⇝ {{ errors_ ← errors_ + 1024u64; }}
  errors_
 }}"#,
-        january = (1..=31).count(),
+        january = 31, // Tháng 1 có 31 ngày.
         total = 4 + format!("{:x}", 42).len(),
         count = [7u64, 9].len(),
         ws = b' '.is_ascii_whitespace(),

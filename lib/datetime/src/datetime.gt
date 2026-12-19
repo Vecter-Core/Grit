@@ -110,12 +110,12 @@
   }
 }
 
-// Dưới 32 nghìn tỷ giây theo miền Date.
+// Luôn Some với DateTime hợp lệ vì trị tuyệt đối dưới 32 nghìn tỷ giây.
 ◈ ƒ to_unix(dt: DateTime) → Option<i64> ! ∅ {
   Some(serial(dt.day_) * 86400i64 + (dt.h as i64) * 3600i64 + (dt.mi as i64) * 60i64 + (dt.s as i64))
 }
 
-// Chỉ gọi với hai byte nằm trong chuỗi. 100 báo lỗi.
+// Bên gọi bảo đảm i và i+1 trong b. Trả 00–99 hoặc 100 nếu có byte ngoài ASCII 0–9.
 ƒ pair(b: &[u8], i: usize) → u32 ! ∅ {
   x ≔ b[i];
   y ≔ b[i + 1usize];
