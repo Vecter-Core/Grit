@@ -1,0 +1,182 @@
+ƒ lower_(x: u8) → u8 ! ∅ {
+  ⎇ x >= 65u8 ∧ x <= 90u8 { x + 32u8 } ⇝ { x }
+}
+
+// Nối chữ thường ASCII, giữ các byte khác. {mem}, chỉ abort khi cấp phát thất bại.
+◈ ƒ ascii_lower_into<'a>(out: &!Vec<'a, u8>, s: &str) ! {mem} {
+  b ≔ s.as_bytes();
+  μi ≔ 0usize;
+  ⟳ i < b.len() ↓ b.len() - i {
+    out.push(lower_(b[i]));
+    i ← i + 1usize;
+  }
+}
+
+// Nối chữ hoa ASCII, giữ các byte khác. {mem}, chỉ abort khi cấp phát thất bại.
+◈ ƒ ascii_upper_into<'a>(out: &!Vec<'a, u8>, s: &str) ! {mem} {
+  b ≔ s.as_bytes();
+  μi ≔ 0usize;
+  ⟳ i < b.len() ↓ b.len() - i {
+    x ≔ b[i];
+    out.push(⎇ x >= 97u8 ∧ x <= 122u8 { x - 32u8 } ⇝ { x });
+    i ← i + 1usize;
+  }
+}
+
+// So sau khi hạ chữ ASCII. ∅, không abort.
+◈ ƒ eq_ignore_ascii_case(a: &str, b: &str) → bool ! ∅ {
+  ⎇ a.len() != b.len() { ⏎ false; } ⇝ { }
+  μi ≔ 0usize;
+  limit_ ≔ a.len();
+  ⟳ i < limit_ ↓ limit_ - i {
+    ⎇ lower_(a.as_bytes()[i]) != lower_(b.as_bytes()[i]) { ⏎ false; } ⇝ { }
+    i ← i + 1usize;
+  }
+  true
+}
+
+ƒ lead_(x: u8) → bool ! ∅ { x < 128u8 ∨ x >= 192u8 }
+
+// Chỉ xét i < s.len(). Mẫu rỗng còn khớp ở cuối, do bên gọi xử lý.
+ƒ hit_(s: &str, p: &str, i: usize) → bool ! ∅ {
+  ⎇ p.len() == 0usize { ⏎ lead_(s.as_bytes()[i]); } ⇝ { }
+  ⎇ p.len() > s.len() - i { ⏎ false; } ⇝ { }
+  μj ≔ 0usize;
+  limit_ ≔ p.len();
+  ⟳ j < limit_ ↓ limit_ - j {
+    ⎇ s.as_bytes()[i + j] != p.as_bytes()[j] { ⏎ false; } ⇝ { }
+    j ← j + 1usize;
+  }
+  true
+}
+
+// Có chứa p, kể cả mẫu rỗng. ∅, không abort.
+◈ ƒ contains(s: &str, p: &str) → bool ! ∅ {
+  μi ≔ 0usize;
+  limit_ ≔ s.len();
+  ⟳ i < limit_ ↓ limit_ - i {
+    ⎇ hit_(s, p, i) { ⏎ true; } ⇝ { }
+    i ← i + 1usize;
+  }
+  p.len() == 0usize
+}
+
+// Đếm không chồng lấn, mẫu rỗng đếm ranh giới ký tự. ∅, không abort.
+◈ ƒ count(s: &str, p: &str) → usize ! ∅ {
+  μn ≔ ⎇ p.len() == 0usize { 1usize } ⇝ { 0usize };
+  μstart ≔ 0usize;
+  μi ≔ 0usize;
+  limit_ ≔ s.len();
+  ⟳ i < limit_ ↓ limit_ - i {
+    ⎇ i >= start ∧ hit_(s, p, i) {
+      n ← n + 1usize;
+      start ← i + p.len();
+    } ⇝ { }
+    i ← i + 1usize;
+  }
+  n
+}
+
+// Nối kết quả thay không chồng lấn. {mem}, chỉ abort khi cấp phát thất bại.
+◈ ƒ replace_into<'a>(out: &!Vec<'a, u8>, s: &str, from_: &str, to_: &str) ! {mem} {
+  μstart ≔ 0usize;
+  μi ≔ 0usize;
+  limit_ ≔ s.len();
+  ⟳ i < limit_ ↓ limit_ - i {
+    ⎇ i >= start ∧ hit_(s, from_, i) {
+      out.extend_from_slice(s.slice(start, i).as_bytes());
+      out.extend_from_slice(to_.as_bytes());
+      start ← i + from_.len();
+    } ⇝ { }
+    i ← i + 1usize;
+  }
+  out.extend_from_slice(s.slice(start, s.len()).as_bytes());
+  ⎇ from_.len() == 0usize { out.extend_from_slice(to_.as_bytes()); } ⇝ { }
+}
+
+// Nối các lát mượn từ s, giữ phần rỗng. {mem}, chỉ abort khi cấp phát thất bại.
+◈ ƒ split_into<'a, 'b>(out: &!Vec<'a, &'b str>, s: &'b str, sep: &str) ! {mem} {
+  μstart ≔ 0usize;
+  μi ≔ 0usize;
+  limit_ ≔ s.len();
+  ⟳ i < limit_ ↓ limit_ - i {
+    ⎇ i >= start ∧ hit_(s, sep, i) {
+      out.push(s.slice(start, i));
+      start ← i + sep.len();
+    } ⇝ { }
+    i ← i + 1usize;
+  }
+  out.push(s.slice(start, s.len()));
+  ⎇ sep.len() == 0usize { out.push(s.slice(s.len(), s.len())); } ⇝ { }
+}
+
+// Chèn sep giữa các phần. {mem}, chỉ abort khi cấp phát thất bại.
+◈ ƒ join_into<'a>(out: &!Vec<'a, u8>, parts: &[&str], sep: &str) ! {mem} {
+  μi ≔ 0usize;
+  ⟳ i < parts.len() ↓ parts.len() - i {
+    ⎇ i > 0usize { out.extend_from_slice(sep.as_bytes()); } ⇝ { }
+    out.extend_from_slice(parts[i].as_bytes());
+    i ← i + 1usize;
+  }
+}
+
+// Nối n bản sao. {mem}, chỉ abort khi cấp phát thất bại.
+◈ ƒ repeat_into<'a>(out: &!Vec<'a, u8>, s: &str, n: usize) ! {mem} {
+  ⎇ s.len() == 0usize { ⏎; } ⇝ { }
+  μi ≔ 0usize;
+  ⟳ i < n ↓ n - i {
+    out.extend_from_slice(s.as_bytes());
+    i ← i + 1usize;
+  }
+}
+
+ƒ padding_<'a>(out: &!Vec<'a, u8>, s: &str, width: usize, fill: u8) ! {mem} {
+  x ≔ ⎇ fill < 128u8 { fill } ⇝ { 32u8 };
+  μi ≔ char_count(s);
+  ⟳ i < width ↓ width - i {
+    out.push(x);
+    i ← i + 1usize;
+  }
+}
+
+// Đệm trái theo số ký tự, fill ngoài ASCII dùng dấu cách. {mem}, chỉ abort khi cấp phát thất bại.
+◈ ƒ pad_left_into<'a>(out: &!Vec<'a, u8>, s: &str, width: usize, fill: u8) ! {mem} {
+  padding_(out, s, width, fill);
+  out.extend_from_slice(s.as_bytes());
+}
+
+// Đệm phải theo số ký tự, fill ngoài ASCII dùng dấu cách. {mem}, chỉ abort khi cấp phát thất bại.
+◈ ƒ pad_right_into<'a>(out: &!Vec<'a, u8>, s: &str, width: usize, fill: u8) ! {mem} {
+  out.extend_from_slice(s.as_bytes());
+  padding_(out, s, width, fill);
+}
+
+// Đếm mã điểm Unicode. ∅, không abort.
+◈ ƒ char_count(s: &str) → usize ! ∅ {
+  μn ≔ 0usize;
+  μi ≔ 0usize;
+  limit_ ≔ s.len();
+  ⟳ i < limit_ ↓ limit_ - i {
+    ⎇ lead_(s.as_bytes()[i]) { n ← n + 1usize; } ⇝ { }
+    i ← i + 1usize;
+  }
+  n
+}
+
+// Mã điểm và số byte tại i, None nếu không phải byte đầu. ∅, không abort.
+◈ ƒ decode_at(s: &str, i: usize) → Option<(u32, usize)> ! ∅ {
+  ⎇ i >= s.len() { ⏎ None; } ⇝ { }
+  b ≔ s.as_bytes();
+  x ≔ b[i];
+  ⎇ x < 128u8 { ⏎ Some((x as u32, 1usize)); } ⇝ { }
+  ⎇ x < 192u8 { ⏎ None; } ⇝ { }
+  // &str hợp lệ nên đủ byte nối. Mỗi byte nối mang sáu bit.
+  n ≔ ⎇ x < 224u8 { 2usize } ⇝ { ⎇ x < 240u8 { 3usize } ⇝ { 4usize } };
+  μcp ≔ (⎇ n == 2usize { x % 32u8 } ⇝ { ⎇ n == 3usize { x % 16u8 } ⇝ { x % 8u8 } }) as u32;
+  μj ≔ 1usize;
+  ⟳ j < n ↓ n - j {
+    cp ← cp * 64u32 + ((b[i + j] % 64u8) as u32);
+    j ← j + 1usize;
+  }
+  Some((cp, n))
+}
