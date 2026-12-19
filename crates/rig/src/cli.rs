@@ -566,8 +566,13 @@ fn restore(path: &Path, original: Option<&[u8]>) -> String {
     }
 }
 
-fn write_manifest_or_restore(path: &Path, edited: &str, _original: &[u8]) -> Result<(), String> {
-    std::fs::write(path, edited).map_err(|e| format!("không ghi được rig.toml: {e}"))
+fn write_manifest_or_restore(path: &Path, edited: &str, original: &[u8]) -> Result<(), String> {
+    std::fs::write(path, edited).map_err(|e| {
+        format!(
+            "không ghi được rig.toml: {e} ({})",
+            restore(path, Some(original))
+        )
+    })
 }
 
 fn write_add_lock(path: &Path, contents: String) -> Result<(), String> {
