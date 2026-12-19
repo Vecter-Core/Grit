@@ -716,3 +716,7 @@ Lệnh Giang 2026-12-19: mở phiên "Hỗ trợ" song song phiên phát triển
 - Sửa `d81447ea`. Giữ byte gốc, giữ CRLF đồng nhất, báo lỗi hoàn nguyên, phục hồi khi lỗi khoá, kiểm UTF-8 cả ở đối số và std, dọn gói tạo dở, chỉ đổi dấu phân cách trên Windows. Linux, preflight và dựng runtime release exit 0. `cargo test -p rig -- --test-threads=2` exit 0 (88 đạt, 3 bỏ qua có sẵn). `cargo fmt --all`, `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings`, `python tools/platform_tests.py` đều exit 0.
 - Kiểm tay với RLIMIT_FSIZE 190 byte, bỏ qua SIGXFSZ để nhận lỗi OS 27 khi ghi khoá. Hai lần add exit 13, manifest nguyên byte, khoá cũ nguyên byte hoặc khoá mới bị xoá. Liên kết tượng trưng tới khoá thường vẫn giữ sau add và check --locked exit 0.
 - Tắt sửa bằng `git show 742b7817:<tệp>` cho cli.rs và main.rs rồi chạy lại lệnh ĐỎ, exit 101 đúng bảy ca trên. Khôi phục mã. Sổ `242bde96`, tay-FBV433-1..7 trong MUT_V4_L17D.jsonl, cả 7 exit 101 đúng test đích, kể cả bỏ thoát gạch ngược trong quote qua CLI. Sau khôi phục, lệnh tích hợp trên exit 0, 39 đạt. Windows thật và cổng sạch CHƯA KIỂM.
+
+## Cổng sạch Linux trên 35da7c39 (2026-12-20, kiến trúc sư)
+
+- `bash tools/gate_clean.sh 35da7c39 /root/gate-35da7c39 .` trên VPS (Linux, LLVM 20), 19:50→23:26 UTC 19/12: `GATE_RESULT=GREEN`, `TEST_PASSED=1534 FAILED=0 SUITES=320`, `GATE_TREE=8ee1593cb5976b5d7c07c05af9c15980e35a79053ed95719017ea94243e3f1cb`, exit 0. Phủ V4-26, V4-27, V4-33 (cả fix2), V4-34, L17-E2a/E2b, L17-E3, APPSTD và thư viện lô 1–3. Windows CHƯA KIỂM.
