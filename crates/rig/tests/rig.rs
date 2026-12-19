@@ -789,7 +789,20 @@ fn check_add(d: &Path, path: &str, expected: &str) {
     let m = rig::project::parse_manifest(d).unwrap();
     assert_eq!(m.deps, [("base".to_string(), expected.to_string())]);
     let text = std::fs::read_to_string(d.join("rig.toml")).unwrap();
-    assert_eq!(text.matches("[dependencies]").count(), 1);
+    assert_eq!(
+        text.lines()
+            .filter(|l| l
+                .split('#')
+                .next()
+                .unwrap()
+                .trim()
+                .strip_prefix('[')
+                .and_then(|s| s.strip_suffix(']'))
+                .map(str::trim)
+                == Some("dependencies"))
+            .count(),
+        1
+    );
     assert!(text.contains("\n\n# package\n[package]"), "{text}");
     assert!(
         std::fs::read_to_string(d.join("rig.lock"))
@@ -857,4 +870,14 @@ fn new_quote_path() {
     );
     let o = rig(&app, &["check"]);
     assert_eq!(code(&o), 0, "{}", err(&o));
+}
+
+#[test]
+fn add_spaced_header() {
+    check_add(&add_fixture("dep", "[ dependencies ]"), "dep", "dep");
+}
+
+#[test]
+fn add_spaced_commented_header() {
+    check_add(&add_fixture("dep", "[dependencies ] # c"), "dep", "dep");
 }
