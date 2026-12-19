@@ -43,24 +43,34 @@ fn strutil_rust_oracle() {
     let names = "ascii_lower_into ascii_upper_into eq_ignore_ascii_case contains count replace_into split_into join_into repeat_into pad_left_into pad_right_into char_count decode_at";
     let mut counts = [0usize; 13];
     let mut rng = Rng(987654321);
-    let alphabet = ['a', 'A', 'z', 'Z', 'é', '€', '𝄞', ' ', '@', '[', '{', '`'];
-    for seed in 0usize..38 {
+    let edges = "\u{7f}\u{80}\u{7ff}\u{800}\u{ffff}\u{10000}\u{10ffff}";
+    let mut alphabet = vec![
+        'λ', '中', '🦀', 'Ж', '한', '𠀀', 'a', 'A', 'z', 'Z', 'é', '€', '𝄞', ' ', '@', '[', '{',
+        '`',
+    ];
+    alphabet.extend(edges.chars());
+    for seed in 0usize..43 {
         let mut word = |max| {
             (0..rng.below(max))
-                .map(|_| alphabet[rng.below(12) as usize])
+                .map(|_| alphabet[rng.below(alphabet.len() as u64) as usize])
                 .collect::<String>()
         };
         let (s, p) = match seed {
-            0 => ("aaa".into(), "aa".into()),
+            0 => (edges.into(), "".into()),
             1 => ("Azé€𝄞".into(), "".into()),
             2 => ("".into(), "".into()),
             3 => ("x".into(), "xyz".into()),
             4 => ("é".into(), "é".into()),
             5 => ("a,,b,".into(), ",".into()),
+            6 => ("aaa".into(), "aa".into()),
+            7 => ("sameX".into(), "sameY".into()),
+            8 => ("@".into(), "`".into()),
+            9 => ("[".into(), "{".into()),
+            10 => ("a".into(), "b".into()),
             _ => (word(8), word(4)),
         };
         let to = word(4);
-        let b = if seed % 2 == 0 {
+        let b = if seed % 2 == 0 && !(7..=10).contains(&seed) {
             s.to_ascii_uppercase()
         } else {
             p.clone()
@@ -106,12 +116,17 @@ fn strutil_rust_oracle() {
         let pad = char::from(if fill < 128 { fill } else { 32 })
             .to_string()
             .repeat(width.saturating_sub(s.chars().count()));
-        let mut want = format!(
-            "#{}{}{}{}{}{}{}{}{}",
+        let sep = match seed {
+            1 => "",
+            5 => "界",
+            _ => "|",
+        };
+        let want = format!(
+            "#!{}{}{}!{sep}{}{}{}{}{}{}",
             s.to_ascii_lowercase(),
             s.to_ascii_uppercase(),
             s.replace(&p, &to),
-            parts.join("|"),
+            parts.join(sep),
             s.repeat(n),
             pad,
             s,
@@ -123,18 +138,23 @@ fn strutil_rust_oracle() {
             .enumerate()
             .map(|(i, x)| format!("⎇ xs[{}usize] == {x:?} {{ }} ⇝ {{ ⏎ 0u64; }}", i + 1))
             .collect::<String>();
-        want.insert_str(1 + s.len() * 2 + s.replace(&p, &to).len(), "!|");
+
         let total = parts.len() + 1;
         src += &format!(
             r#"ƒ main() → u64 ! {{mem}} {{
 μar ≔ Arena::new(); μv ≔ Vec::new(&ar); v.push(35u8);
+μfields ≔ Vec::new(&ar);
+strutil::join_into(&!v,fields.as_slice(),"|");
+fields.push("!");
+strutil::join_into(&!v,fields.as_slice(),"|");
+strutil::repeat_into(&!v,"",1000000000usize);
 strutil::ascii_lower_into(&!v,{s:?}); strutil::ascii_upper_into(&!v,{s:?});
 strutil::replace_into(&!v,{s:?},{p:?},{to:?});
-μfields ≔ Vec::new(&ar); fields.push("!");
+
 strutil::split_into(&!fields,{s:?},{p:?});
 xs ≔ fields.as_slice(); ⎇ xs.len() != {total}usize {{ ⏎ 0u64; }} ⇝ {{ }}
 {split_checks}
-strutil::join_into(&!v,xs,"|");
+strutil::join_into(&!v,xs,"{sep}");
 strutil::repeat_into(&!v,{s:?},{n}usize);
 strutil::pad_left_into(&!v,{s:?},{width}usize,{fill}u8);
 strutil::pad_right_into(&!v,{s:?},{width}usize,{fill}u8);
@@ -178,7 +198,10 @@ fn run(src: &str, seed: usize, pure: bool) {
             gt_codegen_llvm::Opt::Dev,
         )
         .unwrap_or_else(|e| panic!("#{seed}: backend lỗi: {e}"));
-        let r = gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(30)));
+        // Ca Arena #0 phải bỏ qua ngay một tỷ lần nối chuỗi rỗng.
+        let seconds = if !pure && seed == 0 { 2 } else { 30 };
+        let r =
+            gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(seconds)));
         std::fs::remove_file(&exe).unwrap();
         std::fs::remove_dir(&dir).unwrap();
         assert_eq!(r.end, RunEnd::Normal, "#{seed}: exe {:?}", r.end);
