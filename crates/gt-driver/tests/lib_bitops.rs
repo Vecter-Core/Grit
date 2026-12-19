@@ -1,4 +1,4 @@
-//! So mô hình Rust với MIR và (khi bật llvm) từng exe. Nạp cả std để kiểm mọi gói cùng cổng.
+//! So mô hình Rust với MIR và (khi bật llvm) từng exe. Nạp cả std để kiểm nhiều gói cùng cổng.
 use gt_driver::runner::run_main;
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
@@ -65,19 +65,23 @@ fn bitops_matches_rust() {
         0x5555_5555_5555_5555,
     ];
     let mut counts = std::collections::BTreeMap::new();
-    let mut cases = Vec::new();
+    // Chia đều các tổ hợp biên, giữ cả y theo thứ tự sinh ban đầu.
+    let mut batches = vec![Vec::new(); 32];
+    let mut index = 0;
     for n in [0, 1, 31, 32, 33, 63, 64, 65, 200, u32::MAX] {
         for x in edges {
-            cases.push((x, rng.next(), n));
+            batches[index].push((x, rng.next(), n));
+            index = (index + 1) % batches.len();
         }
     }
-    for _ in 0..32 {
-        cases.push((rng.next(), rng.next(), (rng.next() % 64) as u32));
-    }
-    for (seed, (x, y, n)) in cases.into_iter().enumerate() {
-        let w = x as u32;
-        let h = (x >> 32) as u32;
+    for (seed, batch) in batches.into_iter().enumerate() {
         let mut checks = Vec::new();
+        let n = if seed == 0 {
+            u32::MAX
+        } else {
+            (rng.next() % 201) as u32
+        };
+        let random = (rng.next(), rng.next(), n);
         macro_rules! compare {
             ($name:literal,$args:expr,$want:expr) => {{
                 let expected = $want;
@@ -90,29 +94,50 @@ fn bitops_matches_rust() {
                 ));
             }};
         }
-        let pair = format!("{x}u64, {y}u64");
-        let shift = format!("{x}u64, {n}u32");
-        let wide = format!("{x}u64");
+        for (i, (x, y, n)) in std::iter::once(random).chain(batch).enumerate() {
+            let w = x as u32;
+            let h = (x >> 32) as u32;
+            let pair = format!("{x}u64, {y}u64");
+            let shift = format!("{x}u64, {n}u32");
+            let wide = format!("{x}u64");
+            let narrow = format!("{w}u32");
+            compare!("and64", pair, x & y);
+            compare!("or64", pair, x | y);
+            compare!("xor64", pair, x ^ y);
+            compare!("shl64", shift, x.checked_shl(n).unwrap_or(0));
+            compare!("shr64", shift, x.checked_shr(n).unwrap_or(0));
+            compare!("rotl64", shift, x.rotate_left(n));
+            compare!("rotr64", shift, x.rotate_right(n));
+            // Các phép còn lại chỉ phụ thuộc x, kiểm mỗi biên ở n = 0.
+            if i > 0 && n != 0 {
+                continue;
+            }
+            compare!("not64", wide, !x);
+            compare!("lo32", wide, w);
+            compare!("hi32", wide, h);
+            compare!("join64", format!("{h}u32, {w}u32"), x);
+            compare!("popcount32", narrow, w.count_ones());
+            compare!("popcount64", wide, x.count_ones());
+            compare!("leading_zeros32", narrow, w.leading_zeros());
+            compare!("leading_zeros64", wide, x.leading_zeros());
+            compare!("trailing_zeros32", narrow, w.trailing_zeros());
+            compare!("trailing_zeros64", wide, x.trailing_zeros());
+            compare!("swap_bytes32", narrow, w.swap_bytes());
+            compare!("swap_bytes64", wide, x.swap_bytes());
+        }
+        // Một vị trí u32 và hai vị trí u64 cho mỗi chương trình.
+        let w = 1u32 << seed;
         let narrow = format!("{w}u32");
-        compare!("and64", pair, x & y);
-        compare!("or64", pair, x | y);
-        compare!("xor64", pair, x ^ y);
-        compare!("not64", wide, !x);
-        compare!("shl64", shift, x.checked_shl(n).unwrap_or(0));
-        compare!("shr64", shift, x.checked_shr(n).unwrap_or(0));
-        compare!("rotl64", shift, x.rotate_left(n));
-        compare!("rotr64", shift, x.rotate_right(n));
-        compare!("lo32", wide, w);
-        compare!("hi32", wide, h);
-        compare!("join64", format!("{h}u32, {w}u32"), x);
         compare!("popcount32", narrow, w.count_ones());
-        compare!("popcount64", wide, x.count_ones());
         compare!("leading_zeros32", narrow, w.leading_zeros());
-        compare!("leading_zeros64", wide, x.leading_zeros());
         compare!("trailing_zeros32", narrow, w.trailing_zeros());
-        compare!("trailing_zeros64", wide, x.trailing_zeros());
         compare!("swap_bytes32", narrow, w.swap_bytes());
-        compare!("swap_bytes64", wide, x.swap_bytes());
+        for x in [1u64 << seed, 1u64 << (seed + 32)] {
+            let wide = format!("{x}u64");
+            compare!("leading_zeros64", wide, x.leading_zeros());
+            compare!("trailing_zeros64", wide, x.trailing_zeros());
+        }
+        assert!(checks.len() <= 64);
         let mask = checks
             .iter()
             .enumerate()
@@ -159,7 +184,6 @@ fn bitops_matches_rust() {
             .unwrap_or_else(|e| panic!("#{seed}: backend lỗi: {e}"));
             let r =
                 gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(30)));
-            let _ = std::fs::remove_file(&exe);
             assert_eq!(r.end, RunEnd::Normal, "#{seed}: exe {:?}", r.end);
             r.value
                 .as_deref()
@@ -195,7 +219,7 @@ fn bitops_matches_rust() {
         }
     }
     #[cfg(feature = "llvm")]
-    std::fs::remove_dir(dir).expect("dọn thư mục bitops");
+    std::fs::remove_dir_all(dir).expect("dọn thư mục bitops");
     assert_eq!(counts.len(), 19);
     assert!(counts.values().all(|s| s.len() >= 30));
 }
