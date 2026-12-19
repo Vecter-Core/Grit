@@ -46,10 +46,12 @@ fn model(data: &[u8]) -> [u8; 32] {
         msg.push(0)
     }
     msg.extend(((data.len() as u64) * 8).to_be_bytes());
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         let mut w: Vec<u32> = chunk
-            .chunks_exact(4)
-            .map(|v| u32::from_be_bytes(v.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|v| u32::from_be_bytes(*v))
             .collect();
         let mut regs = state;
         for i in 0..64 {
