@@ -520,9 +520,9 @@ fn cmd_new(a: &Args) -> i32 {
         return fail(&format!("không tạo được gói: {e}"));
     }
     let cleanup = |code, msg: &str| {
-        if dir == parent.join(name)
-            && let Err(e) = std::fs::remove_dir_all(&dir)
-        {
+        // valid_name giới hạn tên ở một thành phần. create_dir tạo nguyên tử,
+        // thất bại nếu đã tồn tại nên chỉ dọn thư mục vừa tạo.
+        if let Err(e) = std::fs::remove_dir_all(&dir) {
             eprintln!("rig: không xoá được {}: {e}", dir.display());
         }
         fail_with(code, msg)
@@ -686,7 +686,7 @@ fn cmd_add(a: &Args) -> i32 {
     let (code, reason) = match loaded {
         Ok(p) => match write_add_lock(&dir.join("rig.lock"), lock::render(&p)) {
             Ok(()) => {
-                eprintln!("rig: đã thêm phụ thuộc {dep_name} ({path}) và khoá lại");
+                eprintln!("rig: đã thêm phụ thuộc `{dep_name}` ({path}) và khoá lại");
                 return 0;
             }
             Err(e) => (E_IO, e),
@@ -696,7 +696,7 @@ fn cmd_add(a: &Args) -> i32 {
     let rollback = restore(&manifest, Some(&original));
     fail_with(
         code,
-        &format!("không thêm được {dep_name}: {reason} ({rollback})"),
+        &format!("không thêm được `{dep_name}`: {reason} ({rollback})"),
     )
 }
 
