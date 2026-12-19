@@ -1,3 +1,5 @@
+// bitops dùng phép toán u32 của prelude để xử lý từng nửa của số u64.
+
 // Nửa thấp, phần dư luôn vừa u32. ! ∅, không abort.
 ◈ ƒ lo32(x: u64) → u32 ! ∅ {
   (x % 4294967296u64) as u32
@@ -9,8 +11,8 @@
 }
 
 // Ghép hai nửa cao và thấp. ! ∅, không abort.
-◈ ƒ join64(hi: u32, lo: u32) → u64 ! ∅ {
-  (hi as u64) * 4294967296u64 + (lo as u64)
+◈ ƒ join64(hi_: u32, lo_: u32) → u64 ! ∅ {
+  (hi_ as u64) * 4294967296u64 + (lo_ as u64)
 }
 
 // AND từng bit. ! ∅, không abort.
