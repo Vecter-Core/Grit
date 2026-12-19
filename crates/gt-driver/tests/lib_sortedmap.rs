@@ -45,20 +45,21 @@ fn inputs(main: &str) -> Vec<SourceInput> {
 }
 
 fn pair(p: Option<(&u64, &u64)>) -> u64 {
-    p.map_or(0, |(k, v)| k * 1000 + v)
+    p.map_or(0, |(k, v)| k.wrapping_mul(1000).wrapping_add(*v))
 }
-fn program(seed: u64) -> (String, u64) {
+fn program(seed: u64) -> (String, u64, usize) {
     let mut r = Rng(seed.wrapping_mul(0x9e3779b97f4a7c15));
     let mut m = BTreeMap::new();
     let mut acc = 7u64;
     let mut src = String::from(
         "
-▢ Rev { v: u64 }
+▢ Rev { v: u64, tag: u64 }
 ⊐ Copy for Rev { }
 ⊐ Ord for Rev { ƒ cmp(&self, o: &Rev) → Ordering ! ∅ { o.v.cmp(&self.v) } }
 ƒ bn(b: bool) → u64 ! ∅ { ⎇ b { 1u64 } ⇝ { 0u64 } }
 ƒ ov(o: Option<u64>) → u64 ! ∅ { ⌥ o { Some(x) ↦ x +% 1u64, None ↦ 0u64 } }
-ƒ pair(o: Option<(u64,u64)>) → u64 ! ∅ { ⌥ o { Some((x,y)) ↦ x * 1000u64 + y, None ↦ 0u64 } }
+ƒ pair(o: Option<(u64,u64)>) → u64 ! ∅ { ⌥ o { Some((x,y)) ↦ x *% 1000u64 +% y, None ↦ 0u64 } }
+ƒ tagged(o: Option<(Rev,u64)>) → u64 ! ∅ { ⌥ o { Some((x,y)) ↦ x.tag * 100u64 + y, None ↦ 0u64 } }
 ƒ main() → u64 ! {mem} {
  ar ≔ Arena::new();
  μm ≔ collections::SortedMap::new(&ar);
@@ -73,10 +74,23 @@ fn program(seed: u64) -> (String, u64) {
         }};
     }
     for k in [2, 7, 3] {
-        mix!(format!("ov(rev.insert(Rev {{ v: {k}u64 }}, {k}u64))"), 0);
+        mix!(
+            format!("ov(rev.insert(Rev {{ v: {k}u64, tag: {k}u64 }}, {k}u64))"),
+            0
+        );
     }
-    mix!("(rev.lower_bound(&Rev { v: 3u64 }) as u64)", 1);
-    mix!("(rev.upper_bound(&Rev { v: 7u64 }) as u64)", 1);
+    mix!("(rev.lower_bound(&Rev { v: 3u64, tag: 0u64 }) as u64)", 1);
+    mix!("(rev.upper_bound(&Rev { v: 7u64, tag: 0u64 }) as u64)", 1);
+    mix!(
+        "ov(rev.insert(Rev { v: 3u64, tag: 9u64 }, 42u64))",
+        ov(Some(3))
+    );
+    mix!("tagged(rev.entry_at(1usize))", 342);
+    mix!("tagged(rev.first())", 707);
+    mix!("tagged(rev.last())", 202);
+    mix!("ov(rev.get(&Rev { v: 3u64, tag: 0u64 }))", ov(Some(42)));
+    mix!("ov(rev.remove(&Rev { v: 3u64, tag: 0u64 }))", ov(Some(42)));
+    let mut peak = 0;
     let mut ops = vec![
         (4, 4),
         (5, 4),
@@ -94,10 +108,38 @@ fn program(seed: u64) -> (String, u64) {
         (3, 4),
         (5, 4),
         (6, 4),
+        (4, 2),
+        (2, 3),
+        (3, 3),
+        (1, 3),
+        (0, 6),
+        (0, 8),
+        (0, 10),
         (1, 2),
+        (11, 0),
+        (1, 6),
+        (11, 0),
+        (1, 10),
+        (11, 0),
+        (0, 0),
+        (0, u64::MAX),
+        (4, u64::MAX),
+        (8, usize::MAX as u64),
         (9, 4),
     ];
-    ops.extend((0..40).map(|_| (r.below(14), 1 + r.below(9))));
+    if seed <= 10 {
+        ops.extend((0..32).map(|i| (0, (i * 17 + seed) % 32)));
+    }
+    ops.extend((0..40).map(|_| {
+        (
+            match r.below(36) {
+                11..=18 => 1,
+                19..=24 => 4,
+                op => op,
+            },
+            r.below(64),
+        )
+    }));
     for (op, k) in ops {
         let v = 1 + r.below(999);
         match op {
@@ -124,25 +166,33 @@ fn program(seed: u64) -> (String, u64) {
                 format!("pair(m.entry_at({k}usize))"),
                 pair(m.iter().nth(k as usize))
             ),
+            11 => {
+                for i in 0..=m.len() {
+                    mix!(format!("pair(m.entry_at({i}usize))"), pair(m.iter().nth(i)));
+                }
+            }
             9 => {
                 src.push_str("m.clear();\n");
                 m.clear();
             }
             _ => mix!(format!("ov(m.insert({k}u64,{v}u64))"), ov(m.insert(k, v))),
         }
+        peak = peak.max(m.len());
         mix!("(m.len() as u64)", m.len() as u64);
     }
     for i in 0..=m.len() {
         mix!(format!("pair(m.entry_at({i}usize))"), pair(m.iter().nth(i)));
     }
     src.push_str("acc }");
-    (src, acc)
+    (src, acc, peak)
 }
 #[test]
 fn sortedmap_matches_btreemap() {
     let mut counts = BTreeMap::new();
+    let mut large = 0;
     for seed in 1..=32 {
-        let (src, want) = program(seed);
+        let (src, want, peak) = program(seed);
+        large += usize::from(peak >= 30);
         for name in [
             "SortedMap::new",
             "m.len",
@@ -204,6 +254,7 @@ fn sortedmap_matches_btreemap() {
             .and_then(|v| v.parse::<u64>().ok());
         assert_eq!(got, Some(want), "#{seed}: MIR ≠ mô hình\n{src}");
     }
+    assert!(large >= 10);
     for (name, n) in counts {
         assert!(n >= 30, "{name}: {n}");
     }
