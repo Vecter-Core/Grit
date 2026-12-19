@@ -33,7 +33,6 @@ fn inputs(main: &str) -> Vec<SourceInput> {
         // D7: tên module của người dùng cũng thấy được từ thư viện.
         ("crc.gt", ""),
         ("poly.gt", ""),
-        ("bits.gt", ""),
         ("low.gt", ""),
         ("adler.gt", ""),
     ]
@@ -75,6 +74,18 @@ fn adler_model(state: u32, data: &[u8]) -> u32 {
 
 #[test]
 fn checksum_vectors_and_random_splits_match_rust() {
+    // std.gt cũng dùng biến bits, nên kiểm bits.gt riêng với checksum.
+    let mut standalone = inputs("ƒ main() → u64 ! ∅ { 0u64 }");
+    standalone.retain(|file| !file.name.starts_with("std"));
+    standalone.push(SourceInput {
+        name: "bits.gt".into(),
+        text: String::new(),
+    });
+    let checked = check(&standalone, &Options::default()).expect("đầu vào hợp lệ");
+    checked
+        .open_gate()
+        .expect("checksum dùng được cùng bits.gt");
+
     assert_eq!(model(b"123456789"), [0xcbf43926, 0xe3069283, 0x091e01de]);
     assert_eq!(model(b""), [0, 0, 1]);
     assert_eq!(model(b"Wikipedia")[2], 0x11e60398);
