@@ -1,161 +1,162 @@
+// SHA-256 theo FIPS 180-4 và FNV-1a trên lát byte.
 // ---- hàm của FIPS 180-4
-ƒ ch(e: u32, f: u32, g: u32) → u32 ! ∅ { bxor(band(e, f), band(bnot(e), g)) }
-ƒ maj(a: u32, b: u32, c: u32) → u32 ! ∅ { bxor(bxor(band(a, b), band(a, c)), band(b, c)) }
-ƒ big0(x: u32) → u32 ! ∅ { bxor(bxor(rotr(x, 2u32), rotr(x, 13u32)), rotr(x, 22u32)) }
-ƒ big1(x: u32) → u32 ! ∅ { bxor(bxor(rotr(x, 6u32), rotr(x, 11u32)), rotr(x, 25u32)) }
-ƒ small0(x: u32) → u32 ! ∅ { bxor(bxor(rotr(x, 7u32), rotr(x, 18u32)), shr(x, 3u32)) }
-ƒ small1(x: u32) → u32 ! ∅ { bxor(bxor(rotr(x, 17u32), rotr(x, 19u32)), shr(x, 10u32)) }
+ƒ ch(e_: u32, f_: u32, g_: u32) → u32 ! ∅ { bxor(band(e_, f_), band(bnot(e_), g_)) }
+ƒ maj(a_: u32, b_: u32, c_: u32) → u32 ! ∅ { bxor(bxor(band(a_, b_), band(a_, c_)), band(b_, c_)) }
+ƒ big0(x_: u32) → u32 ! ∅ { bxor(bxor(rotr(x_, 2u32), rotr(x_, 13u32)), rotr(x_, 22u32)) }
+ƒ big1(x_: u32) → u32 ! ∅ { bxor(bxor(rotr(x_, 6u32), rotr(x_, 11u32)), rotr(x_, 25u32)) }
+ƒ small0(x_: u32) → u32 ! ∅ { bxor(bxor(rotr(x_, 7u32), rotr(x_, 18u32)), shr(x_, 3u32)) }
+ƒ small1(x_: u32) → u32 ! ∅ { bxor(bxor(rotr(x_, 17u32), rotr(x_, 19u32)), shr(x_, 10u32)) }
 
-// 4 byte big-endian từ b[o..o+4]
-ƒ load_be(b: &[u8], o: usize) → u32 ! ∅ {
-  bor(bor(shl(b[o] as u32, 24u32), shl(b[o + 1] as u32, 16u32)), bor(shl(b[o + 2] as u32, 8u32), b[o + 3] as u32))
+// 4 byte big-endian từ b_[o_..o_+4]
+ƒ load_be(b_: &[u8], o_: usize) → u32 ! ∅ {
+  bor(bor(shl(b_[o_] as u32, 24u32), shl(b_[o_ + 1] as u32, 16u32)), bor(shl(b_[o_ + 2] as u32, 8u32), b_[o_ + 3] as u32))
 }
 
-// nén MỘT khối 64 byte b[off..off+64] vào trạng thái h (8 từ)
-ƒ compress(h: &![u32], b: &[u8], off: usize) ! ∅ {
-  k ≔ [0x428a2f98u32, 0x71374491u32, 0xb5c0fbcfu32, 0xe9b5dba5u32, 0x3956c25bu32, 0x59f111f1u32, 0x923f82a4u32, 0xab1c5ed5u32, 0xd807aa98u32, 0x12835b01u32, 0x243185beu32, 0x550c7dc3u32, 0x72be5d74u32, 0x80deb1feu32, 0x9bdc06a7u32, 0xc19bf174u32, 0xe49b69c1u32, 0xefbe4786u32, 0x0fc19dc6u32, 0x240ca1ccu32, 0x2de92c6fu32, 0x4a7484aau32, 0x5cb0a9dcu32, 0x76f988dau32, 0x983e5152u32, 0xa831c66du32, 0xb00327c8u32, 0xbf597fc7u32, 0xc6e00bf3u32, 0xd5a79147u32, 0x06ca6351u32, 0x14292967u32, 0x27b70a85u32, 0x2e1b2138u32, 0x4d2c6dfcu32, 0x53380d13u32, 0x650a7354u32, 0x766a0abbu32, 0x81c2c92eu32, 0x92722c85u32, 0xa2bfe8a1u32, 0xa81a664bu32, 0xc24b8b70u32, 0xc76c51a3u32, 0xd192e819u32, 0xd6990624u32, 0xf40e3585u32, 0x106aa070u32, 0x19a4c116u32, 0x1e376c08u32, 0x2748774cu32, 0x34b0bcb5u32, 0x391c0cb3u32, 0x4ed8aa4au32, 0x5b9cca4fu32, 0x682e6ff3u32, 0x748f82eeu32, 0x78a5636fu32, 0x84c87814u32, 0x8cc70208u32, 0x90befffau32, 0xa4506cebu32, 0xbef9a3f7u32, 0xc67178f2u32];
-  μw ≔ [0u32; 64];
-  μt ≔ 0usize;
-  ⟳ t < 16usize ↓ 16usize - t {
-    w[t] ← load_be(b, off + t * 4);
-    t ← t + 1;
+// nén MỘT khối 64 byte b_[off_..off_+64] vào trạng thái h_ (8 từ)
+ƒ compress(h_: &![u32], b_: &[u8], off_: usize) ! ∅ {
+  k_ ≔ [0x428a2f98u32, 0x71374491u32, 0xb5c0fbcfu32, 0xe9b5dba5u32, 0x3956c25bu32, 0x59f111f1u32, 0x923f82a4u32, 0xab1c5ed5u32, 0xd807aa98u32, 0x12835b01u32, 0x243185beu32, 0x550c7dc3u32, 0x72be5d74u32, 0x80deb1feu32, 0x9bdc06a7u32, 0xc19bf174u32, 0xe49b69c1u32, 0xefbe4786u32, 0x0fc19dc6u32, 0x240ca1ccu32, 0x2de92c6fu32, 0x4a7484aau32, 0x5cb0a9dcu32, 0x76f988dau32, 0x983e5152u32, 0xa831c66du32, 0xb00327c8u32, 0xbf597fc7u32, 0xc6e00bf3u32, 0xd5a79147u32, 0x06ca6351u32, 0x14292967u32, 0x27b70a85u32, 0x2e1b2138u32, 0x4d2c6dfcu32, 0x53380d13u32, 0x650a7354u32, 0x766a0abbu32, 0x81c2c92eu32, 0x92722c85u32, 0xa2bfe8a1u32, 0xa81a664bu32, 0xc24b8b70u32, 0xc76c51a3u32, 0xd192e819u32, 0xd6990624u32, 0xf40e3585u32, 0x106aa070u32, 0x19a4c116u32, 0x1e376c08u32, 0x2748774cu32, 0x34b0bcb5u32, 0x391c0cb3u32, 0x4ed8aa4au32, 0x5b9cca4fu32, 0x682e6ff3u32, 0x748f82eeu32, 0x78a5636fu32, 0x84c87814u32, 0x8cc70208u32, 0x90befffau32, 0xa4506cebu32, 0xbef9a3f7u32, 0xc67178f2u32];
+  μw_ ≔ [0u32; 64];
+  μt_ ≔ 0usize;
+  ⟳ t_ < 16usize ↓ 16usize - t_ {
+    w_[t_] ← load_be(b_, off_ + t_ * 4);
+    t_ ← t_ + 1;
   }
-  ⟳ t < 64usize ↓ 64usize - t {
-    w[t] ← small1(w[t - 2]) +% w[t - 7] +% small0(w[t - 15]) +% w[t - 16];
-    t ← t + 1;
+  ⟳ t_ < 64usize ↓ 64usize - t_ {
+    w_[t_] ← small1(w_[t_ - 2]) +% w_[t_ - 7] +% small0(w_[t_ - 15]) +% w_[t_ - 16];
+    t_ ← t_ + 1;
   }
-  μva ≔ h[0];
-  μvb ≔ h[1];
-  μvc ≔ h[2];
-  μvd ≔ h[3];
-  μve ≔ h[4];
-  μvf ≔ h[5];
-  μvg ≔ h[6];
-  μvh ≔ h[7];
-  μi ≔ 0usize;
-  ⟳ i < 64usize ↓ 64usize - i {
-    t1 ≔ vh +% big1(ve) +% ch(ve, vf, vg) +% k[i] +% w[i];
-    t2 ≔ big0(va) +% maj(va, vb, vc);
-    vh ← vg;
-    vg ← vf;
-    vf ← ve;
-    ve ← vd +% t1;
-    vd ← vc;
-    vc ← vb;
-    vb ← va;
-    va ← t1 +% t2;
-    i ← i + 1;
+  μva_ ≔ h_[0];
+  μvb_ ≔ h_[1];
+  μvc_ ≔ h_[2];
+  μvd_ ≔ h_[3];
+  μve_ ≔ h_[4];
+  μvf_ ≔ h_[5];
+  μvg_ ≔ h_[6];
+  μvh_ ≔ h_[7];
+  μi_ ≔ 0usize;
+  ⟳ i_ < 64usize ↓ 64usize - i_ {
+    t1_ ≔ vh_ +% big1(ve_) +% ch(ve_, vf_, vg_) +% k_[i_] +% w_[i_];
+    t2_ ≔ big0(va_) +% maj(va_, vb_, vc_);
+    vh_ ← vg_;
+    vg_ ← vf_;
+    vf_ ← ve_;
+    ve_ ← vd_ +% t1_;
+    vd_ ← vc_;
+    vc_ ← vb_;
+    vb_ ← va_;
+    va_ ← t1_ +% t2_;
+    i_ ← i_ + 1;
   }
-  h[0] ← h[0] +% va;
-  h[1] ← h[1] +% vb;
-  h[2] ← h[2] +% vc;
-  h[3] ← h[3] +% vd;
-  h[4] ← h[4] +% ve;
-  h[5] ← h[5] +% vf;
-  h[6] ← h[6] +% vg;
-  h[7] ← h[7] +% vh;
+  h_[0] ← h_[0] +% va_;
+  h_[1] ← h_[1] +% vb_;
+  h_[2] ← h_[2] +% vc_;
+  h_[3] ← h_[3] +% vd_;
+  h_[4] ← h_[4] +% ve_;
+  h_[5] ← h_[5] +% vf_;
+  h_[6] ← h_[6] +% vg_;
+  h_[7] ← h_[7] +% vh_;
 }
 
 // Trạng thái Copy. bits đếm modulo 2^64, kể cả khi tổng độ dài vượt giới hạn FIPS.
 ◈ ▢ Sha256 { h: [u32; 8], buf: [u8; 64], bits: u64 }
 ⊐ Copy for Sha256 { }
 
-ƒ position(bits: u64) → usize ! ∅ {
-  ((bits / 8u64) % 64u64) as usize
+ƒ position(bits_: u64) → usize ! ∅ {
+  ((bits_ / 8u64) % 64u64) as usize
 }
 
 ⊐ Sha256 {
   // Khởi tạo theo FIPS 180-4. ! ∅, không abort.
   ƒ new() → Sha256 ! ∅ {
-    h ≔ [0x6a09e667u32, 0xbb67ae85u32, 0x3c6ef372u32, 0xa54ff53au32, 0x510e527fu32, 0x9b05688cu32, 0x1f83d9abu32, 0x5be0cd19u32];
-    Sha256 { h: h, buf: [0u8; 64], bits: 0u64 }
+    h_ ≔ [0x6a09e667u32, 0xbb67ae85u32, 0x3c6ef372u32, 0xa54ff53au32, 0x510e527fu32, 0x9b05688cu32, 0x1f83d9abu32, 0x5be0cd19u32];
+    Sha256 { h: h_, buf: [0u8; 64], bits: 0u64 }
   }
 
-  // Nối mảnh b, giữ phần khối chưa đầy. ! ∅, không abort.
-  ƒ update(&!self, b: &[u8]) ! ∅ {
-    μi ≔ 0usize;
-    μp ≔ position(self.bits);
-    ⟳ i < b.len() ↓ b.len() - i {
-      self.buf[p] ← b[i];
-      p ← p + 1;
-      ⎇ p == 64usize {
+  // Nối mảnh b_, giữ phần khối chưa đầy. ! ∅, không abort.
+  ƒ update(&!self, b_: &[u8]) ! ∅ {
+    μi_ ≔ 0usize;
+    μp_ ≔ position(self.bits);
+    ⟳ i_ < b_.len() ↓ b_.len() - i_ {
+      self.buf[p_] ← b_[i_];
+      p_ ← p_ + 1;
+      ⎇ p_ == 64usize {
         compress(&!self.h[..], &self.buf[..], 0usize);
-        p ← 0usize;
+        p_ ← 0usize;
       }
-      i ← i + 1;
+      i_ ← i_ + 1;
     }
-    self.bits ← self.bits +% ((b.len() as u64) *% 8u64);
+    self.bits ← self.bits +% ((b_.len() as u64) *% 8u64);
   }
 
   // Đệm rồi ghi 32 byte big-endian từ bản sao. ! ∅, không abort.
-  ƒ finish(self, out: &![u8; 32]) ! ∅ {
-    μstate ≔ self.h;
-    μtail ≔ [0u8; 128];
-    n ≔ position(self.bits);
-    μi ≔ 0usize;
-    ⟳ i < n ↓ n - i {
-      tail[i] ← self.buf[i];
-      i ← i + 1;
+  ƒ finish(self, out_: &![u8; 32]) ! ∅ {
+    μstate_ ≔ self.h;
+    μtail_ ≔ [0u8; 128];
+    n_ ≔ position(self.bits);
+    μi_ ≔ 0usize;
+    ⟳ i_ < n_ ↓ n_ - i_ {
+      tail_[i_] ← self.buf[i_];
+      i_ ← i_ + 1;
     }
-    tail[n] ← 128u8;
-    end_ ≔ ⎇ n < 56usize { 64usize } ⇝ { 128usize };
-    μv ≔ self.bits;
-    μj ≔ 0usize;
-    ⟳ j < 8usize ↓ 8usize - j {
-      tail[end_ - 1usize - j] ← (v % 256u64) as u8;
-      v ← v / 256u64;
-      j ← j + 1;
+    tail_[n_] ← 128u8;
+    end_ ≔ ⎇ n_ < 56usize { 64usize } ⇝ { 128usize };
+    μv_ ≔ self.bits;
+    μj_ ≔ 0usize;
+    ⟳ j_ < 8usize ↓ 8usize - j_ {
+      tail_[end_ - 1usize - j_] ← (v_ % 256u64) as u8;
+      v_ ← v_ / 256u64;
+      j_ ← j_ + 1;
     }
-    compress(&!state[..], &tail[..], 0usize);
-    ⎇ n ≥ 56usize { compress(&!state[..], &tail[..], 64usize); }
-    μq ≔ 0usize;
-    ⟳ q < 32usize ↓ 32usize - q {
-      shift ≔ ((3usize - q % 4usize) * 8usize) as u32;
-      out[q] ← band(shr(state[q / 4usize], shift), 255u32) as u8;
-      q ← q + 1;
+    compress(&!state_[..], &tail_[..], 0usize);
+    ⎇ n_ ≥ 56usize { compress(&!state_[..], &tail_[..], 64usize); }
+    μq_ ≔ 0usize;
+    ⟳ q_ < 32usize ↓ 32usize - q_ {
+      shift_ ≔ ((3usize - q_ % 4usize) * 8usize) as u32;
+      out_[q_] ← band(shr(state_[q_ / 4usize], shift_), 255u32) as u8;
+      q_ ← q_ + 1;
     }
   }
 }
 
 // Băm một lần, cùng quy tắc độ dài với update. ! ∅, không abort.
-◈ ƒ sha256(b: &[u8], out: &![u8; 32]) ! ∅ {
-  μs ≔ Sha256::new();
-  s.update(b);
-  s.finish(out);
+◈ ƒ sha256(b_: &[u8], out_: &![u8; 32]) ! ∅ {
+  μs_ ≔ Sha256::new();
+  s_.update(b_);
+  s_.finish(out_);
 }
 
 // FNV-1a 32 bit, nhân modulo 2^32. ! ∅, không abort.
-◈ ƒ fnv1a32(b: &[u8]) → u32 ! ∅ {
-  μx ≔ 0x811c9dc5u32;
-  μi ≔ 0usize;
-  ⟳ i < b.len() ↓ b.len() - i {
-    x ← bxor(x, b[i] as u32) *% 16777619u32;
-    i ← i + 1;
+◈ ƒ fnv1a32(b_: &[u8]) → u32 ! ∅ {
+  μx_ ≔ 0x811c9dc5u32;
+  μi_ ≔ 0usize;
+  ⟳ i_ < b_.len() ↓ b_.len() - i_ {
+    x_ ← bxor(x_, b_[i_] as u32) *% 16777619u32;
+    i_ ← i_ + 1;
   }
-  x
+  x_
 }
 
 // FNV-1a 64 bit, nhân modulo 2^64. ! ∅, không abort.
-◈ ƒ fnv1a64(b: &[u8]) → u64 ! ∅ {
-  μx ≔ 0xcbf29ce484222325u64;
-  μi ≔ 0usize;
-  ⟳ i < b.len() ↓ b.len() - i {
-    x ← bitops::xor64(x, b[i] as u64) *% 1099511628211u64;
-    i ← i + 1;
+◈ ƒ fnv1a64(b_: &[u8]) → u64 ! ∅ {
+  μx_ ≔ 0xcbf29ce484222325u64;
+  μi_ ≔ 0usize;
+  ⟳ i_ < b_.len() ↓ b_.len() - i_ {
+    x_ ← bitops::xor64(x_, b_[i_] as u64) *% 1099511628211u64;
+    i_ ← i_ + 1;
   }
-  x
+  x_
 }
 
-ƒ digit(x: u8) → u8 ! ∅ {
-  ⎇ x < 10u8 { x + 48u8 } ⇝ { x + 87u8 }
+ƒ digit(x_: u8) → u8 ! ∅ {
+  ⎇ x_ < 10u8 { x_ + 48u8 } ⇝ { x_ + 87u8 }
 }
 
 // Ghi đúng 64 chữ số hex thường, không có NUL. ! ∅, không abort.
-◈ ƒ hex_digest32(d: &[u8; 32], out: &![u8; 64]) ! ∅ {
-  μi ≔ 0usize;
-  ⟳ i < 32usize ↓ 32usize - i {
-    out[i * 2usize] ← digit(d[i] / 16u8);
-    out[i * 2usize + 1usize] ← digit(d[i] % 16u8);
-    i ← i + 1;
+◈ ƒ hex_digest32(d_: &[u8; 32], out_: &![u8; 64]) ! ∅ {
+  μi_ ≔ 0usize;
+  ⟳ i_ < 32usize ↓ 32usize - i_ {
+    out_[i_ * 2usize] ← digit(d_[i_] / 16u8);
+    out_[i_ * 2usize + 1usize] ← digit(d_[i_] % 16u8);
+    i_ ← i_ + 1;
   }
 }
