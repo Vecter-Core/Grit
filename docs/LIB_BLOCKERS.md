@@ -21,3 +21,24 @@ error[E0205]: biến `bits` che khuất tên cấp module (item, nhập hoặc p
 - Cách vòng theo đặc tả là đổi tên thành bitops. Kiểm tra cùng toàn bộ thư viện trong lib_bitops.
 - Đề xuất chỉ cho thấy module-tệp của gói ngoài qua đường dẫn hoặc giới hạn E0205 ở gói hiện tại và các gói nhập trực tiếp.
 - Phân loại GIỚI HẠN ĐÃ BIẾT (thiết kế D7).
+
+## LB-2 strutil::char_at — thiếu phép chuyển mã điểm sang char
+- Ngày 2026-12-19, commit nền 63e23f9d.
+- Muốn trả Option<char> từ mã điểm hợp lệ của decode_at.
+- Tái hiện bằng `target/debug/gritc check /tmp/scalar.gt` (exit 1)
+```gt
+ƒ scalar(x: u32) → char ! ∅ { x as char }
+```
+```text
+error[E0301]: không thể ép kiểu `u32` sang `char` bằng `as`
+```
+- LANGUAGE_REFERENCE mục ép kiểu cấm chiều này. STD_REFERENCE không có hàm dựng char từ mã điểm.
+- Thử `target/debug/gritc check /tmp/convert.gt` (exit 1)
+```gt
+ƒ scalar(x: u32) → Option<char> ! ∅ { char::from_u32(x) }
+```
+```text
+error[E0201]: tên `char` chưa được định nghĩa
+```
+- Đề xuất bổ sung phép chuyển u32 sang Option<char> kiểm miền Unicode scalar.
+- Phân loại THIẾU TÍNH NĂNG.
