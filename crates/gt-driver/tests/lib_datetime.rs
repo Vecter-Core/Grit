@@ -30,6 +30,41 @@ fn model(y: i64, m: usize, d: i64) -> (i64, i64) {
         months[m - 1],
     )
 }
+fn format_checks(y: i64, m: usize, d: i64, time: i64) -> String {
+    let secs = model(y, m, d).0 * 86400 + time;
+    let expected = format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        time / 3600,
+        time / 60 % 60,
+        time % 60
+    );
+    format!(
+        r#"ƒ formatted() → bool ! {{mem}} {{
+ ar ≔ Arena::new();
+ μout ≔ Vec::new(&ar);
+ out.push(255u8);
+ t ≔ ⌥ datetime::from_unix({secs}i64) {{ Some(v) ↦ v, None ↦ {{ ⏎ false; }} }};
+ ⎇ ¬datetime::format_iso_into(&!out,t) ∨ out.len()!=21usize {{ ⏎ false; }} ⇝ {{ }}
+ ⎇ out.as_slice()[0usize]!=255u8 {{ ⏎ false; }} ⇝ {{ }}
+ b ≔ out.as_slice()[1usize..21usize];
+ μi ≔ 0usize;
+ ⟳ i < 20usize ↓ 20usize - i {{
+   ⎇ b[i]!="{expected}".as_bytes()[i] {{ ⏎ false; }} ⇝ {{ }}
+   i ← i + 1usize;
+ }}
+ ⌥ Text::from_utf8(&ar,b) {{ Some(v) ↦ datetime::parse_iso(v.as_str())==Some(t), None ↦ false }}
+}}
+ƒ rejected(secs:i64) → bool ! {{mem}} {{
+ ar ≔ Arena::new();
+ μout ≔ Vec::new(&ar);
+ out.push(255u8);
+ t ≔ ⌥ datetime::from_unix(secs) {{ Some(v) ↦ v, None ↦ {{ ⏎ false; }} }};
+ ¬datetime::format_iso_into(&!out,t) ∧ out.len()==1usize ∧ out.as_slice()[0usize]==255u8
+}}
+"#
+    )
+}
+
 fn verify(src: String) {
     let inputs = [
         SourceInput {
@@ -140,7 +175,14 @@ fn datetime_matches_rust() {
         let y = (draw() % 2000001) as i64 - 1000000;
         let m = 1 + draw() as usize % 12;
         let d = 1 + draw() as i64 % model(y, m, 1).1;
-        let mut src = String::new();
+        let fy = match i {
+            0 => 0,
+            1 => 9999,
+            _ => (draw() % 10000) as i64,
+        };
+        let fm = 1 + draw() as usize % 12;
+        let fd = 1 + draw() as i64 % model(fy, fm, 1).1;
+        let mut src = format_checks(fy, fm, fd, draw() as i64 % 86400);
         for (j, (y, m, d)) in [
             (y, m, d),
             (1970, 1, 1),
@@ -184,7 +226,8 @@ fn datetime_matches_rust() {
             );
         }
         src += &format!(
-            r#"ƒ main() → u64 ! ∅ {{
+            r#"ƒ main() → u64 ! {{mem}} {{
+ ⎇ ¬formatted() ∨ ¬rejected(-62167219201i64) ∨ ¬rejected(253402300800i64) {{ ⏎ 4u64; }} ⇝ {{ }}
  lo ≔ 0i64 - 9223372036854775807i64 - 1i64;
  hi ≔ 9223372036854775807i64;
  base ≔ ⌥ datetime::civil_from_days(1i64) {{ Some(v) ↦ v, None ↦ {{ ⏎ 2u64; }} }};
