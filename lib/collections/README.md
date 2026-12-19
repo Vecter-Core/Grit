@@ -50,7 +50,7 @@ Cả hai kiểu dùng Vec trong Arena chia sẻ. `new` và các phép đẩy có
 
 `cargo test -p gt-driver --features llvm --test lib_collections -- --test-threads=2` đối chiếu VecDeque và BinaryHeap của Rust với MIR và exe LLVM. Mỗi thao tác cập nhật giá trị gộp gồm cả độ dài và dung lượng. Một cờ riêng kiểm dung lượng đúng theo đỉnh từ đầu chuỗi, tối đa max(4, 2 × đỉnh). Bộ sinh kiểm số chương trình gọi từng phương thức.
 
-Ngày 2026-12-19, 32 chương trình đạt trên cả ba nguồn. Mỗi đột biến dưới đây được thử riêng bằng cùng lệnh, đều bị giết ở hạt 1 (exit 101). Công cụ mut_std.py cố định đường dẫn lib/std/src/.
+Ngày 2026-12-19, 32 chương trình đạt trên cả ba nguồn. Mỗi đột biến dưới đây được thử riêng bằng cùng lệnh, đều bị giết ở hạt 1 (exit 101). Hạt này gồm cả thao tác cố định và ngẫu nhiên. Kết quả không tách được đóng góp riêng của phần ngẫu nhiên. Công cụ mut_std.py cố định đường dẫn lib/std/src/.
 
 | Nguồn | Thay đổi | Kết quả LLVM |
 |---|---|---|

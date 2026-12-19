@@ -15,7 +15,7 @@ Gói Grit độc lập. Mọi hàm đều thuần (`! ∅`), không abort. Gọi
 
 ## Kiểm thử
 
-`cargo test -p gt-driver --features llvm --test lib_bitops -- --test-threads=2` đối chiếu phép toán Rust với MIR và exe LLVM. Cả 19 hàm chạy trong 32 chương trình ngẫu nhiên hạt giống cố định (32 exe). Chia đều 80 tổ hợp biên vào các chương trình này, chỉ kiểm một lần cho mỗi x biên nếu các đối số không đổi. Với x ngẫu nhiên, n lấy từ 0 đến 200 hoặc u32::MAX. Kiểm mọi đầu vào một bit cho bốn hàm nhận u32 và cho leading_zeros64, trailing_zeros64. Mỗi chương trình nạp cùng std, checksum, collections và encoding để bắt E0205.
+`cargo test -p gt-driver --features llvm --test lib_bitops -- --test-threads=2` đối chiếu phép toán Rust với MIR và exe LLVM. Cả 19 hàm chạy trong 32 chương trình ngẫu nhiên hạt giống cố định (32 exe). Chia đều 80 tổ hợp biên vào các chương trình này, chỉ kiểm một lần cho mỗi x biên nếu các đối số không đổi. Với x ngẫu nhiên, n lấy từ 0 đến 200 hoặc u32::MAX. Kiểm mọi đầu vào một bit cho bốn hàm nhận u32 và cho leading_zeros64, trailing_zeros64. Mỗi chương trình nạp cùng std, checksum, collections và encoding để bắt E0205. Test lib_all_packages nạp thêm mọi gói có rig.toml trong lib ngoài core để phát hiện xung đột giữa các gói.
 
 Trên VPS ngày 2026-12-19, thời gian test giảm từ 451,23 giây (112 exe, báo cáo LIB-BITS) xuống 135,78 giây (32 exe, LIB-BITSFIX).
 
