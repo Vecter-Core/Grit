@@ -1,4 +1,4 @@
-// Lịch Gregory mở rộng có năm 0. Mọi hàm ! ∅, không abort.
+// Lịch Gregory mở rộng có năm 0. Trừ format_iso_into, mọi hàm ! ∅, không abort.
 // Ngày hợp lệ trong miền năm ±1 triệu.
 ◈ ▢ Date { y: i64, m: u32, d: u32 }
 ⊐ Copy for Date { }
@@ -140,4 +140,32 @@
       }
     }
   }
+}
+
+// Các thành phần đã được giới hạn trong 0–99.
+ƒ write_pair<'a>(out: &!Vec<'a,u8>, v: u32) ! {mem} {
+  out.push(48u8 + ((v / 10u32) as u8));
+  out.push(48u8 + ((v % 10u32) as u8));
+}
+
+// Nối YYYY-MM-DDTHH:MM:SSZ. Năm ngoài 0000–9999 trả false, giữ nguyên out.
+// ! {mem}, chỉ có thể abort nếu cấp phát thất bại.
+◈ ƒ format_iso_into<'a>(out: &!Vec<'a,u8>, dt: DateTime) → bool ! {mem} {
+  a ≔ dt.day_;
+  ⎇ a.y < 0i64 ∨ a.y > 9999i64 { ⏎ false; } ⇝ { }
+  y ≔ a.y as u32;
+  write_pair(out,y / 100u32);
+  write_pair(out,y % 100u32);
+  out.push(45u8);
+  write_pair(out,a.m);
+  out.push(45u8);
+  write_pair(out,a.d);
+  out.push(84u8);
+  write_pair(out,dt.h);
+  out.push(58u8);
+  write_pair(out,dt.mi);
+  out.push(58u8);
+  write_pair(out,dt.s);
+  out.push(90u8);
+  true
 }

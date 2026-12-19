@@ -46,7 +46,8 @@ fn format_checks(y: i64, m: usize, d: i64, time: i64) -> String {
  t ≔ ⌥ datetime::from_unix({secs}i64) {{ Some(v) ↦ v, None ↦ {{ ⏎ false; }} }};
  ⎇ ¬datetime::format_iso_into(&!out,t) ∨ out.len()!=21usize {{ ⏎ false; }} ⇝ {{ }}
  ⎇ out.as_slice()[0usize]!=255u8 {{ ⏎ false; }} ⇝ {{ }}
- b ≔ out.as_slice()[1usize..21usize];
+ bytes_ ≔ out.as_slice();
+ b ≔ &bytes_[1usize..21usize];
  μi ≔ 0usize;
  ⟳ i < 20usize ↓ 20usize - i {{
    ⎇ b[i]!="{expected}".as_bytes()[i] {{ ⏎ false; }} ⇝ {{ }}
