@@ -57,3 +57,8 @@ Danh sách `--list` Windows nay 1059 mục (thêm 3 test `gt-term/tests/limit_hi
 
 ## Cập nhật L17-CI+G15 (2026-12-15)
 `docs/platform_tests_windows.list` = đầu ra `cargo test --workspace -- --list` THẬT của job `windows-core` (dispatch `only=winlist`, commit `4b4dad1`): 1 390 mục (danh sách cũ 1 323 là tập con; thiếu 61 + 6 test mới của đợt này). Linux (CI/local `--list`) = 1 434 = Windows − 3 test chỉ-Windows + 47 test chỉ-unix (`docs/platform_tests_unix_only.list`, MỚI). 47 = 17 test có `#[cfg(unix)]` ở mức hàm (bảng trên) + 30 test của bốn tệp có `#![cfg(all(feature = "llvm", unix))]` ở mức TỆP (`v4_38c_memmove.rs`, `v4_38d.rs`, `v4_38e_const_static.rs`, `v4_38f_f64_static.rs`) — `tools/platform_tests.py` CHỈ quét thuộc tính mức hàm nên KHÔNG thấy 30 test này (hạn chế của công cụ, CHƯA sửa; bảng ở trên không liệt kê chúng). CI so khớp TUYỆT ĐỐI hai chiều: Linux (bước chạy TRƯỚC cổng ~1,5 giờ) so `(windows − 3 chỉ-Windows) ∪ unix_only`; Windows (chỉ khi dispatch `only=winlist` hoặc `full=true`) so `--list` thật với `platform_tests_windows.list`. Thêm test mới ở một nền ⇒ cập nhật danh sách bằng đầu ra thật của nền đó (dispatch `winlist`), KHÔNG chép từ Linux.
+
+## V4-33 fix2 (2026-12-19)
+Năm test rig dùng chung đã bổ sung theo tên hàm vào danh sách Windows dự kiến. Windows thật CHƯA KIỂM. Không thêm ca chỉ Unix.
+
+`add_disabled_header`, `add_existing_before_package`, `add_final_comment`, `add_spaced_commented_header`, `add_spaced_header`.
