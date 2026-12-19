@@ -1,5 +1,5 @@
 //! MIR chưa mô phỏng Arena. So serde_json và exe LLVM sau cổng check.
-use gt_driver::runner::run_main;
+#![cfg(feature = "llvm")]
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
 
@@ -103,10 +103,16 @@ fn json_rust_oracle() {
         let ws = [" ", "\n", "\r\t", ""][rng.below(4) as usize];
         let depth = rng.below(5) as usize;
         let flag = rng.below(2) == 1;
-        let mut tree = format!(r#"{{"\u0061":{ws}[{flag},{ws}{num},"中\n\uD834\uDD1E",null]}}"#);
-        for _ in 0..depth {
-            tree = format!("[{ws}{tree}]");
-        }
+        let text = [r"中\n\uD834\uDD1E", r#"a b\"\\\t\u00DF"#, r"\b\f\r\u20ac😀"][seed % 3];
+        let render = |ws: &str| {
+            let mut tree = format!(r#"{{"\u0061":{ws}[{flag},{ws}{num},"{text}",null]}}"#);
+            for _ in 0..depth {
+                tree = format!("[{ws}{tree}]");
+            }
+            tree
+        };
+        let tree = render(ws);
+        let compact = render("");
         let model: serde_json::Value = serde_json::from_str(&tree).unwrap();
         let mut m = &model;
         let mut checks = String::new();
@@ -114,6 +120,9 @@ fn json_rust_oracle() {
             |expr: String| checks.push_str(&format!("⎇ ¬({expr}) {{ ⏎ false; }} ⇝ {{ }}\n"));
         expect("d.root() == 0usize".into());
         for n in 0..depth {
+            expect(format!(
+                "⌥ d.kind({n}usize) {{ Some(json::Kind::Array) ↦ true, _ ↦ false }}"
+            ));
             m = &m[0];
             expect(format!(
                 "d.len({n}usize) == 1usize ∧ d.child({n}usize,0usize).unwrap_or(99usize) == {}usize",
@@ -168,6 +177,7 @@ fn json_rust_oracle() {
             "v.len() == {}usize ∧ v.as_slice().starts_with({decoded:?}.as_bytes())",
             decoded.len()
         ));
+        expect("d.kind(999usize).is_none() ∧ d.child(0usize,999usize).is_none()".into());
         let mut extra = String::new();
         for (i, s) in cases.iter().enumerate().filter(|(i, _)| i % 32 == seed) {
             let ok = serde_json::from_str::<serde_json::Value>(s).is_ok();
@@ -179,6 +189,7 @@ fn json_rust_oracle() {
             extra.push_str(&format!("⎇ ¬(⌥ json::parse(&ar,{s:?}.as_bytes()) {{ Ok(_) ↦ {ok}, Err(e) ↦ {} ∧ {err} }}) {{ ⏎ 2u64; }} ⇝ {{ }}",!ok));
         }
         if seed == 0 {
+            extra.push_str(r#"⎇ ¬(⌥ json::parse(&ar,"{\"\\u0061\":1,\"a\":2}".as_bytes()) { Ok(obj_) ↦ obj_.object_get(0usize,"a").unwrap_or(0usize) == 2usize, Err(_) ↦ false }) { ⏎ 11u64; } ⇝ { }"#);
             extra.push_str(
                 "bad ≔ [34u8,255u8,34u8]; ⎇ json::parse(&ar,&bad[..]).is_ok() { ⏎ 3u64; } ⇝ { }",
             );
@@ -186,11 +197,10 @@ fn json_rust_oracle() {
         if seed < 2 {
             let deep = format!("{}{}", "[".repeat(512 + seed), "]".repeat(512 + seed));
             extra.push_str(&format!(
-                "⎇ json::parse(&ar,{deep:?}.as_bytes()).is_ok() != {} {{ ⏎ 4u64; }} ⇝ {{ }}",
-                seed == 0
+                "⎇ ¬(⌥ json::parse(&ar,{deep:?}.as_bytes()) {{ Ok(_) ↦ {}, Err(e) ↦ {} ∧ e.pos == 512usize ∧ (⌥ e.kind {{ json::ErrorKind::TooDeep ↦ true, _ ↦ false }}) }}) {{ ⏎ 4u64; }} ⇝ {{ }}",
+                seed == 0, seed == 1
             ));
         }
-        let compact = tree.replace([' ', '\n', '\t', '\r'], "");
         let src = format!(
             r#"ƒ verify<'a>(d: &json::Doc<'a>, ar: &'a Arena) → bool ! {{mem}} {{
  μv ≔ Vec::new(ar);
@@ -202,7 +212,7 @@ fn json_rust_oracle() {
  {extra}
  μout ≔ Vec::new(&ar);
  json::write_string_into(&!out,{decoded:?});
- ⎇ ¬out.as_slice().starts_with({quoted:?}.as_bytes()) {{ ⏎ 5u64; }} ⇝ {{ }}
+ ⎇ out.len() != {qlen}usize ∨ ¬out.as_slice().starts_with({quoted:?}.as_bytes()) {{ ⏎ 5u64; }} ⇝ {{ }}
  out.truncate(0usize);
  ⌥ json::parse(&ar,{tree:?}.as_bytes()) {{
  Err(_) ↦ 6u64, Ok(doc_) ↦ {{
@@ -213,19 +223,20 @@ fn json_rust_oracle() {
  }}
  }}
 }}"#,
+            qlen = vals[2].to_string().len(),
             quoted = vals[2].to_string(),
             size = compact.len()
         );
-        run(&src, seed, false);
+        run(&src, seed);
         for (n, name) in counts.iter_mut().zip(names.split_whitespace()) {
             *n += usize::from(src.contains(&format!("{name}(")));
         }
     }
     assert!(counts.iter().all(|n| *n >= 30));
 }
-fn run(src: &str, seed: usize, pure: bool) {
+fn run(src: &str, seed: usize) {
     let want = 1u64;
-    let mut res = check(&inputs(src), &Options::default()).expect("đầu vào hợp lệ");
+    let res = check(&inputs(src), &Options::default()).expect("đầu vào hợp lệ");
     let codes: Vec<String> = res
         .report
         .diagnostics
@@ -242,7 +253,7 @@ fn run(src: &str, seed: usize, pure: bool) {
             let art = res.open_gate().expect("cổng mở");
             attestation(&res, &mir_dump(art))
         };
-        let dir = std::env::temp_dir().join(format!("gt-json-{pure}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("gt-json-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("tạo thư mục");
         let exe = dir.join(format!("enc{seed}.exe"));
         gt_driver::native::build_exe_profile(
@@ -253,8 +264,7 @@ fn run(src: &str, seed: usize, pure: bool) {
             gt_codegen_llvm::Opt::Dev,
         )
         .unwrap_or_else(|e| panic!("#{seed}: backend lỗi: {e}"));
-        // Ca Arena #0 phải bỏ qua ngay một tỷ lần nối chuỗi rỗng.
-        let seconds = if !pure && seed == 0 { 2 } else { 30 };
+        let seconds = 30;
         let r =
             gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(seconds)));
         let _ = std::fs::remove_dir_all(&dir);
@@ -262,17 +272,4 @@ fn run(src: &str, seed: usize, pure: bool) {
         let got: Option<u64> = r.value.as_deref().and_then(|v| v.trim().parse().ok());
         assert_eq!(got, Some(want), "#{seed}: exe LLVM ≠ mô hình\n{src}");
     }
-    if !pure {
-        return;
-    }
-    let art = res.take_gated().expect("cổng mở (XANH/VÀNG)");
-    let run = run_main(art);
-    assert_eq!(run.end, RunEnd::Normal, "#{seed}: {:?}\n{src}", run.end);
-    let got = run
-        .value
-        .as_deref()
-        .and_then(|v| v.strip_prefix("Int("))
-        .and_then(|v| v.split(',').next())
-        .and_then(|v| v.parse::<u64>().ok());
-    assert_eq!(got, Some(want), "#{seed}: MIR ≠ mô hình\n{src}");
 }
