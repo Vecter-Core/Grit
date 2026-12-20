@@ -368,3 +368,18 @@ check tràn nên kết quả không âm, và `c ≤ 255`).
   (thu hẹp mà vẫn đúng vì M7 không khít; không assert nào sai bị xác nhận). Tám cờ: 2/2 ok (546 và 9).
 - Kiểm: `crates/gt-invcheck/tests/ret_summary.rs` (`[3, 15]` của `pick` được xác nhận, `[3, 14]` thì không;
   check tràn ở `main` chỉ được xác nhận khi có tóm tắt đã xác nhận).
+
+## §13. R9 §9 (thử, KẾT QUẢ ÂM, 2026-12-20): diễn giải hàm trả `bool` bằng thân của nó
+
+Ý tưởng: `hexval` giữ check tràn `c - 48` dưới `⎇ is_digit(c)` vì `is_digit` là nguyên tử không diễn giải.
+Thử: với hàm trả `bool` không có `⊳`, không ghi vào tham số, trích mệnh đề "thân chạy xong không abort và
+trả `true`" bằng chính `extract_contract` (chỉ giữ mệnh đề thuần số học trên tham số), và ở lời gọi trực
+tiếp định nghĩa đích là mệnh đề đó với đối số thế vào.
+
+- examples+golden: M7 xoá 252 → 253 (đúng `hexval` bb2); bảy cờ + `--retsum` + thử này: 271 → 272.
+- tests/pass: không đổi (362).
+- Có hại: với tám cờ, invcheck xác nhận 271 → 259. Khoảng trả về của `hexval` hẹp lại nên tóm tắt §12
+  của nó không còn được invcheck chứng minh (invcheck không có định nghĩa này), kéo theo 12 check
+  `json::string` mất xác nhận.
+- Quyết định: KHÔNG giữ mã (lợi 1 check, phải thêm mô hình tương ứng vào invcheck mới không mất xác nhận).
+  Bản vá để tái lập: `docs/research/patches/r9s9_preddef.patch` (áp lên 62f8025).

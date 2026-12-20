@@ -200,3 +200,27 @@ như trước; sha256, stats, wc, wordfreq không đổi), 1 phút 41 giây. Nhi
 phân tích cục bộ: hợp đồng lý tưởng chỉ chứng minh được ở `pass → merge_runs` sau ba bản sửa R9 §3, §3b,
 §5 (xem `R9_SURVEY_KEPT_CHECKS.md` §9); `main → sort` cần bằng nhau độ dài hai `Vec` sau `push` song song,
 M7 chưa theo dõi được. Đề xuất: giữ `--chain` làm công cụ đo; ưu tiên trước là R9 §5 rồi theo dõi độ dài `Vec`.
+
+## 9. R3-b đo lại sau R9 §6–§8 (ĐÃ KIỂM, 2026-12-20)
+
+§8 dự đoán chuỗi msort chỉ nhận được khi M7 theo dõi độ dài `Vec`. R9 §6 (`--vec`) và §6b (`--joiniv`) đã
+có, nên đo lại cùng lệnh `--strict --dwl --params --chain=3` trên `examples`:
+
+| cờ thêm | Assert (5 đơn vị) | mệnh đề nhận | wordfreq |
+|---|---|---|---|
+| không | 102 → 95 | 7 | không đổi |
+| `--vec` | (wordfreq 20 → 20) | | không nhận |
+| `--vec --joiniv` | (wordfreq 17 → 15) | | 3 |
+| `--sum --sub --fold --vec --joiniv` | (wordfreq 17 → 13) | | 4 |
+| `--sum --sub --fold --vec --joiniv --lincomp --retsum` | **84 → 73** | 11 | 4 |
+
+Mệnh đề nhận thêm ở wordfreq (cả ba tầng của chuỗi, đúng hợp đồng lý tưởng đã đọc tay ở §8):
+`msort::merge_runs ⊳ dst.len() <= src.len()`, `msort::pass ⊳ dst.len() <= src.len()` [chuỗi],
+`msort::sort ⊳ a.len() <= b.len() ∧ b.len() <= a.len()` [chuỗi], và `msort::merge_runs ⊳ hi <= src.len()`
+(cái cuối cần thêm §3/§3b/§5). json nhận đúng 7 mệnh đề như trước (38 → 31 với các cờ).
+
+- Kết luận: rào cản của R3-b ở msort đúng là độ dài `Vec`; `--vec` một mình chưa đủ, cần cả siết zone ở
+  join (`--joiniv`). Với mọi cờ nghiên cứu, R3-a/b strict bỏ thêm 11 check trên examples (−13%).
+- Còn lại chủ yếu là sha256 (`compress`, `copy_tail`, `put_length`, `digest` có tham số `&!`, bị E0902 như §4
+  mục 1) và `load_be`: cần R3-a chấp nhận được tiền điều kiện trên hàm có `&!` mà vẫn strict.
+- Vẫn là công cụ đo (chèn `⊳` vào bản chép); đưa vào `gritc` cần anh Giang duyệt vì đổi giao diện hàm.
