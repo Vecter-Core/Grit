@@ -251,7 +251,7 @@ fn all_candidates_out_of_fuel_are_inconclusive() {
     );
     let o = rig(&d, &["test", "--auto"]);
     let so = text(&o.stdout);
-    assert_eq!(o.status.code(), Some(0), "{so}\\n{}", text(&o.stderr));
+    assert_eq!(o.status.code(), Some(0), "{so}\n{}", text(&o.stderr));
     let line = so
         .lines()
         .find(|l| l.contains("auto lib1::spin"))
