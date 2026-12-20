@@ -388,9 +388,10 @@ tiếp định nghĩa đích là mệnh đề đó với đối số thế vào.
 
 ## §14. Bật mặc định (2026-12-20, anh Giang duyệt)
 
-Bảy cờ bật mặc định: §3 `set_sum_rel`, §3b `set_fact_subst`, §5 `set_goal_fold`, §6 `set_vec_len`, §6b `set_join_iv`,
-§7 `set_lin_compact`, §8 `set_ret_summary`. Công cụ đo (`invbench`, `r3a_infer`) bật cả bảy, `--r9-off` tắt cả để
-đối chứng; oracle đọc `GT_<CỜ>=0` để tắt từng cờ. §1 (`--div`) vẫn tắt như trước.
+Sáu cờ bật mặc định: §3 `set_sum_rel`, §3b `set_fact_subst`, §5 `set_goal_fold`, §6b `set_join_iv`,
+§7 `set_lin_compact`, §8 `set_ret_summary`. Công cụ đo (`invbench`, `r3a_infer`) bật cả sáu, `--r9-off` tắt cả để
+đối chứng; oracle đọc `GT_<CỜ>=0` để tắt từng cờ. §1 (`--div`) vẫn tắt như trước. §6 (`set_vec_len`) ban đầu cũng
+bật nhưng CI bắt lỗi nên đã tắt lại (mục cuối dưới đây).
 
 **§2 (`set_deref_write_len`) vẫn TẮT.** Bật nó (một mình cũng vậy) làm `lib/random` hỏng: vòng Fisher–Yates
 `⟳ n > 1usize ↓ n { … n ← n - 1usize; … s[n] ← …; s[j] ← …; }` bị E0702 oan. Ví dụ thu nhỏ (ĐÃ KIỂM):
@@ -409,7 +410,7 @@ nhật khối đó khi độ dài lát của `s` được nối vào zone. Giả
 mới của một khối) nên mọi khối giữ trạng thái sau widening. Để mục sau. Đây là mất chính xác
 (từ chối oan), không phải lỗi đúng đắn.
 
-Số đo với bảy cờ mặc định: `tests/pass` M7 xoá 615, chế độ `--checks=cross` xác nhận 458 (test
+Số đo với sáu cờ mặc định: `tests/pass` M7 xoá 609, chế độ `--checks=cross` xác nhận 452 (bảy cờ: 615/458) (test
 `cross_checked.rs` đổi ngưỡng theo). Các test đối chứng nay chứng minh được đã đổi cho đúng ý định:
 - `tests/fail/E0902_field_fact_invalidated_by_call_write.gt` và `field_facts.rs`: `zero()` trả 0 nên §8 biết
   kết quả và tiền điều kiện chắc chắn sai (E0901, mẫu mới `E0901_pre_false_via_return_summary.gt`); ca E0902 dùng
@@ -425,3 +426,17 @@ Số đo với bảy cờ mặc định: `tests/pass` M7 xoá 615, chế độ `
 Kiểm (2026-12-20, VPS): test lõi `gt-oblig`, `gt-invcheck`, `gt-term`, `gt-rank` (49 bộ, gồm mọi oracle) qua; các test
 `gt-driver` đã đổi qua; clippy `-D warnings`, fmt, cổng `nul expect doc deletions failopen track` XANH. Bộ đầy đủ của
 `gt-driver` và các test so sánh corpus qua LLVM để CI chạy.
+
+**§6 (`set_vec_len`) tắt lại (2026-12-20, CI lượt 2 đỏ, ĐÃ KIỂM).** Với §6 bật, `gt-driver/tests/llvm_sort.rs` hỏng ở
+`n = 0`: thư viện sắp xếp bị E0603 (chỉ số ngoài biên CHẮC CHẮN) oan tại `s[j]` trong `⟳ j < s.len()`. Chạy từng cờ
+một (tắt riêng §6 thì hết lỗi, chỉ bật §6 thì có lỗi) cho thấy chỉ §6 gây ra. Nguyên nhân suy ra từ dấu vết, CHƯA chứng
+minh: độ dài `Vec` mà §6 biết (0 sau `Vec::new`) được nối sang lát của `as_slice`, nhưng lời gọi `s.len()` qua một lần
+mượn lại (reborrow) không được nối với cùng độ dài đó; kết quả là trên nhánh được coi là tới được, chỉ số bị coi là chắc
+chắn ≥ độ dài. Đây là lỗi ĐÚNG ĐẮN của phán quyết "chắc chắn sai" (P5: không được từ chối bằng một khẳng định sai), không
+chỉ mất chính xác, nên §6 không được bật mặc định cho tới khi sửa và có test hồi quy cho mảng rỗng. Cùng lượt CI,
+`llvm_vec` (`v.push(1); v.as_slice()[1]` thành E0603 lúc biên dịch thay vì abort lúc chạy) là hệ quả đúng của §6 và sẽ
+cần đổi test khi §6 bật lại.
+
+Cũng trong lượt đó, fixture `t_check` của `crates/rig/tests/rig.rs` chia cho `zero()` trả hằng 0: với §8 (tóm tắt giá trị
+trả về) phép chia thành E0602 chắc chắn lúc biên dịch, đúng triết lý (lỗi chắc chắn là lỗi biên dịch). Fixture đổi thành
+`zero(x)` trả lại tham số để vẫn kiểm đường "check lúc chạy".

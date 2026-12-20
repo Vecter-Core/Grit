@@ -78,7 +78,7 @@ fn three_packages(root: &Path, test_expect: u32) {
         &root.join("app"),
         "tests/t_check.gt",
         &format!(
-            "ƒ zero() → u32 ! ∅ {{ 0 }}\nƒ bad() → u32 ! ∅ {{ 1u32 / zero() }}\nƒ main() ! ∅ {{ ⎇ mid::add3(base::add(1u32, 1u32)) == {test_expect}u32 {{ }} ⇝ {{ bad(); }} }}\n"
+            "ƒ zero(x: u32) → u32 ! ∅ {{ x }}\nƒ bad() → u32 ! ∅ {{ 1u32 / zero(0u32) }}\nƒ main() ! ∅ {{ ⎇ mid::add3(base::add(1u32, 1u32)) == {test_expect}u32 {{ }} ⇝ {{ bad(); }} }}\n"
         ),
     );
 }

@@ -23,6 +23,7 @@ Nguyên tắc: code nghiên cứu nằm trong crate riêng (hiện `crates/gt-in
 | R11 | Bố cục/hiệu năng (8.G, D2/D4) | `GRIT_PLAN.md` |
 | R12 | Bộ thông dịch bóng kiểu Miri | tài liệu kế hoạch §6.1 |
 | R13 | Tự host / DDC (8.H) | `GRIT_PLAN.md` |
+| R14 | Học từ Rattle (Anthropic, 12/2026), lọc theo P1–P8: nhận / đề xuất / không nhận; bản nháp Agent Skill viết Grit | `R14_RATTLE_LESSONS.md`, `skills/grit-write/SKILL.md` |
 
 ## Thứ tự ưu tiên và lý do
 

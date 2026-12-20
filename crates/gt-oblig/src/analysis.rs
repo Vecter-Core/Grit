@@ -309,13 +309,14 @@ pub fn set_goal_fold(on: bool) {
     GOAL_FOLD.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// R9 §6 (NGHIÊN CỨU, MẶC ĐỊNH BẬT từ 2026-12-20, anh Giang duyệt): theo dõi độ dài của một `Vec` cục bộ qua `Vec::new`/`push`/`reserve`/`truncate`/`len` và nối nó với
+/// R9 §6 (NGHIÊN CỨU, mặc định TẮT): theo dõi độ dài của một `Vec` cục bộ qua `Vec::new`/`push`/`reserve`/`truncate`/`len` và nối nó với
 /// độ dài lát của `as_slice`/`as_mut_slice`. `Vec` luôn bị mượn `&!` khi `push` nên trước đây độ dài bị bỏ hoàn toàn; hai `Vec` được
 /// `push` song song không chứng minh được bằng nhau. Chỉ theo dõi `Vec` mà MỌI lần xuất hiện nằm trong mẫu cú pháp đóng (xem
 /// `vec_len_scan`): được tạo đúng một lần bằng `Vec::new`, và mọi tham chiếu tới nó là biến tạm gán một lần chỉ dùng làm đối số đầu của
 /// một phép `Vec` đã mô hình hoá. Ngoài mẫu ⇒ không theo dõi (fail-closed). Độ dài là `LEN_BASE + v`, chỉ sống trong zone (không sự kiện).
-/// MẶC ĐỊNH BẬT từ 2026-12-20 (anh Giang duyệt); tắt bằng setter để đo/đối chứng.
-static VEC_LEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// VẪN TẮT mặc định (2026-12-20): bật thì sắp xếp mảng RỖNG bị E0603 oan (`s.len()` gọi qua tái mượn không nối với độ dài
+/// `Vec` mà `as_slice` truyền sang, nên thân vòng `j < s.len()` tưởng tới được); xem `R9_SURVEY_KEPT_CHECKS.md` §14.
+static VEC_LEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Bật/tắt R9 §6 (chỉ cho thử nghiệm).
 pub fn set_vec_len(on: bool) {
