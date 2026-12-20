@@ -788,3 +788,11 @@ diff /tmp/433expected /tmp/433linux && echo "PLATFORM_DIFF_OK: Linux = Windows t
 ## Cổng sạch Linux trên 35da7c39 (2026-12-20, kiến trúc sư)
 
 - `bash tools/gate_clean.sh 35da7c39 /root/gate-35da7c39 .` trên VPS (Linux, LLVM 20), 19:50→23:26 UTC 19/12: `GATE_RESULT=GREEN`, `TEST_PASSED=1534 FAILED=0 SUITES=320`, `GATE_TREE=8ee1593cb5976b5d7c07c05af9c15980e35a79053ed95719017ea94243e3f1cb`, exit 0. Phủ V4-26, V4-27, V4-33 (cả fix2), V4-34, L17-E2a/E2b, L17-E3, APPSTD và thư viện lô 1–3. Windows CHƯA KIỂM.
+
+## RIGAUTO (2026-12-20, Codex) — phán quyết của `rig test --auto`
+
+- Linux, nền `c8de82d8`. `bash tools/preflight.sh .` đạt trước các lô. `cargo build --release --manifest-path runtime/gt-rt/Cargo.toml` và `cargo test -p rig -- --test-threads=2` exit 0 (94 đạt, 3 bỏ qua).
+- ĐỎ `94fc0d86` cho FB-RIGAUTO-1/2. Cùng lệnh test exit 101 ở `autotest::tests::runner_error_preserves_counterexamples` (nhận Skipped). Cargo dừng ở lib nên chạy riêng `cargo test -p rig --test auto all_candidates -- --test-threads=2` exit 101 ở `all_candidates_out_of_fuel_are_inconclusive` (2 ứng viên, 3,12 s, báo ok). Tiêm lỗi vào vòng thử vì chưa có mẫu nguồn gây lỗi bộ chạy xác định.
+- Sửa `98fea436` giữ phản ví dụ và lý do dừng, tách trường hợp hết nhiên liệu khi chưa chạy xong lần nào. Test rig exit 0 (97 đạt, 3 bỏ qua). `cargo fmt --all`, `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings`, `cargo test --workspace -- --list`, đối chiếu CI bằng sort/comm -12/diff (1560 tên Linux), `python tools/platform_tests.py` đều exit 0. Thêm 3 tên chung vào danh sách Windows.
+- Tạm dùng lại hai tệp Rust của commit ĐỎ, không commit. `cargo test -p rig --lib autotest::tests::runner_error_preserves_counterexamples -- --test-threads=2` và `cargo test -p rig --test auto all_candidates_out_of_fuel_are_inconclusive -- --test-threads=2` đều đỏ lại, exit 101. Khôi phục đúng bản sửa.
+- Sổ `9f4bf44c`, `docs/MUT_V4_L17D.jsonl`. Test lib bắt tay-RIGAUTO-1/2 (mất phản ví dụ hoặc lý do), E2E bắt tay-RIGAUTO-3/4 (xoá nhánh hoặc đảo điều kiện), mỗi lần exit 101. Sau khôi phục, lọc `--lib runner_error` và `--test auto all_candidates` đều exit 0. Windows và cổng sạch CHƯA KIỂM.

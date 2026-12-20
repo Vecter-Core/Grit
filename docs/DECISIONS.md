@@ -1490,6 +1490,9 @@ BƯỚC — nghĩa vụ không sự kiện trước (đúng nghĩa vụ Phase 1 
 863/3000 được chấp nhận (trước 855), 0 sai. Mẫu hồi quy `tests/pass/265_linear_facts_keep_variant_provable.gt`.
 
 ## ADR-P2-06 — C1: `rig test --auto`, sinh test từ hợp đồng (2026-11-23; Giai đoạn 2)
+
+**Sửa 2026-12-20** — Nếu bộ chạy lỗi sau khi đã tìm thấy phản ví dụ, giữ toàn bộ phản ví dụ, báo lý do dừng sớm và thoát 1. Nếu chưa có phản ví dụ thì vẫn bỏ qua hàm. Khi không lần nào chạy xong và có ứng viên hết nhiên liệu, báo CHƯA KẾT LUẬN và tính vào nhóm bỏ qua. Riêng việc hết nhiên liệu không làm lệnh thoát 1. Nếu có lần chạy xong và không có phản ví dụ, vẫn báo ok.
+
 **Mục tiêu:** cho người (và AI) viết Grit một cách rẻ để tìm lỗi của hàm công khai mà không tự viết test. **Không đổi cú pháp/ngữ nghĩa; NGOÀI TCB** — công cụ chỉ TÌM
 phản ví dụ, không bao giờ cấp phép hay đổi phán quyết `gritc`; công cụ sai chỉ làm thiếu phản ví dụ hoặc báo thừa một ứng viên.
 - **Phạm vi:** hàm tự do `◈ ƒ` của gói gốc (trừ `main.gt`), thuần (`! ∅`), không generic, MỌI tham số là số nguyên hoặc `bool`. Hàm khác được LIỆT KÊ "BỎ QUA" kèm

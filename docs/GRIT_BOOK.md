@@ -1160,6 +1160,7 @@ rig run             build rồi chạy
 rig build           dựng target/<tên>.exe
 rig test            mỗi tests/*.gt là một chương trình có main; thoát 0 là qua
 rig test --auto     sinh test từ hợp đồng ⊳ ⊲ của hàm công khai (đối số biên); thoát 1 nếu tìm thấy phản ví dụ
+                    CHƯA KẾT LUẬN nếu có ứng viên hết nhiên liệu và không lần nào chạy xong (tính vào nhóm bỏ qua)
 rig fmt             định dạng src/ và tests/
 ```
 
