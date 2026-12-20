@@ -413,7 +413,7 @@ fn cmd_test_auto(a: &Args) -> i32 {
                 println!("{label} ... ok (chạy {ran}, bỏ {dropped} vì ⊳ sai{slow_note}{amb_note})");
                 ok += 1;
             }
-            Outcome::Failed { found, ran } => {
+            Outcome::Failed { found, ran, .. } => {
                 println!(
                     "{label} ... FAILED ({} phản ví dụ trong {ran} lần chạy)",
                     found.len()

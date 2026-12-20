@@ -242,3 +242,27 @@ fn an_edition_2_package_is_parsed_with_its_edition_and_its_functions_are_tested(
         text(&o.stderr)
     );
 }
+
+#[test]
+fn all_candidates_out_of_fuel_are_inconclusive() {
+    let d = project(
+        "fuel",
+        "◈ ƒ spin(b: bool) → bool ! ∅ { μi ≔ 0u64; ⟳ i < 1000000000u64 ↓ 1000000000u64 - i { i ← i + 1u64; } b }\n",
+    );
+    let o = rig(&d, &["test", "--auto"]);
+    let so = text(&o.stdout);
+    assert_eq!(o.status.code(), Some(0), "{so}\\n{}", text(&o.stderr));
+    let line = so
+        .lines()
+        .find(|l| l.contains("auto lib1::spin"))
+        .expect("dòng spin");
+    assert!(!line.contains("... ok"), "{line}");
+    assert!(
+        line.contains("CHƯA KẾT LUẬN (0 lần chạy xong; 2 hết nhiên liệu"),
+        "{line}"
+    );
+    assert!(
+        so.contains("kết quả: 0 qua, 0 có phản ví dụ, 1 bỏ qua"),
+        "{so}"
+    );
+}

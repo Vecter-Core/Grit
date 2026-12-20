@@ -46,6 +46,7 @@ pub enum Outcome {
     },
     Failed {
         found: Vec<String>,
+        aborted: Option<String>,
         ran: usize,
     },
     Skipped(String),
@@ -387,17 +388,26 @@ pub fn run_target(
         .map(|(k, p)| literals(*k, suffix_of(*p)))
         .collect();
     let cands = combos(&vals, cap.max(1), &format!("{}::{}", t.module, t.name));
+    run_calls(cands.iter().map(|c| call_text(t, c)), t.amb, |call| {
+        try_candidate(base, call, opts)
+    })
+}
+
+fn run_calls(
+    calls: impl IntoIterator<Item = String>,
+    amb: bool,
+    mut attempt: impl FnMut(&str) -> Result<Cand, String>,
+) -> Outcome {
     let (mut ran, mut dropped, mut slow, mut ambiguous) = (0usize, 0usize, 0usize, 0usize);
     let mut found: Vec<String> = Vec::new();
-    for c in cands {
-        let call = call_text(t, &c);
-        match try_candidate(base, &call, opts) {
+    for call in calls {
+        match attempt(&call) {
             Err(why) => return Outcome::Skipped(why),
             Ok(Cand::OutOfDomain) => dropped += 1,
             Ok(Cand::Ran) => ran += 1,
             Ok(Cand::Slow) => slow += 1,
             // hàm có `⊳` mà gritc không quyết định được: abort `precondition` có thể là của cửa vào (đầu vào ngoài miền) — không đổ lỗi
-            Ok(Cand::Counter(what)) if t.amb && what == "abort precondition" => ambiguous += 1,
+            Ok(Cand::Counter(what)) if amb && what == "abort precondition" => ambiguous += 1,
             Ok(Cand::Counter(what)) => {
                 ran += 1;
                 found.push(format!("{call} → {what}"));
@@ -412,6 +422,60 @@ pub fn run_target(
             ambiguous,
         }
     } else {
-        Outcome::Failed { found, ran }
+        Outcome::Failed {
+            found,
+            ran,
+            aborted: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runner_error_preserves_counterexamples() {
+        let first = run_calls(["f(0)", "f(1)"].map(String::from), false, |call| {
+            if call == "f(0)" {
+                Ok(Cand::Counter("abort overflow".into()))
+            } else {
+                Err("lỗi thử".into())
+            }
+        });
+        assert_eq!(
+            first,
+            Outcome::Failed {
+                found: vec!["f(0) → abort overflow".into()],
+                ran: 1,
+                aborted: Some("lỗi thử".into())
+            }
+        );
+        let calls = ["f(0)", "f(1)", "f(2)"].map(String::from);
+        let outcome = run_calls(calls, false, |call| match call {
+            "f(0)" => Ok(Cand::Counter("abort overflow".into())),
+            "f(1)" => Ok(Cand::Counter("abort index".into())),
+            _ => Err("lỗi thử".into()),
+        });
+        assert_eq!(
+            outcome,
+            Outcome::Failed {
+                found: vec!["f(0) → abort overflow".into(), "f(1) → abort index".into()],
+                ran: 2,
+                aborted: Some("lỗi thử".into()),
+            }
+        );
+    }
+
+    #[test]
+    fn runner_error_without_counterexamples_skips() {
+        let outcome = run_calls(["f(0)", "f(1)"].map(String::from), false, |call| {
+            if call == "f(0)" {
+                Ok(Cand::Ran)
+            } else {
+                Err("lỗi thử".into())
+            }
+        });
+        assert_eq!(outcome, Outcome::Skipped("lỗi thử".into()));
     }
 }
