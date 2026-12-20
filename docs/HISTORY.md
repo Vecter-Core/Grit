@@ -788,3 +788,19 @@ diff /tmp/433expected /tmp/433linux && echo "PLATFORM_DIFF_OK: Linux = Windows t
 ## Cổng sạch Linux trên 35da7c39 (2026-12-20, kiến trúc sư)
 
 - `bash tools/gate_clean.sh 35da7c39 /root/gate-35da7c39 .` trên VPS (Linux, LLVM 20), 19:50→23:26 UTC 19/12: `GATE_RESULT=GREEN`, `TEST_PASSED=1534 FAILED=0 SUITES=320`, `GATE_TREE=8ee1593cb5976b5d7c07c05af9c15980e35a79053ed95719017ea94243e3f1cb`, exit 0. Phủ V4-26, V4-27, V4-33 (cả fix2), V4-34, L17-E2a/E2b, L17-E3, APPSTD và thư viện lô 1–3. Windows CHƯA KIỂM.
+
+## RIGAUTO (2026-12-20, Codex) — phán quyết của `rig test --auto`
+
+- Linux, nền `c8de82d8`. `bash tools/preflight.sh .` đạt trước các lô. `cargo build --release --manifest-path runtime/gt-rt/Cargo.toml` và `cargo test -p rig -- --test-threads=2` exit 0 (94 đạt, 3 bỏ qua).
+- ĐỎ `94fc0d86` cho FB-RIGAUTO-1/2. Cùng lệnh test exit 101 ở `autotest::tests::runner_error_preserves_counterexamples` (nhận Skipped). Cargo dừng ở lib nên chạy riêng `cargo test -p rig --test auto all_candidates -- --test-threads=2` exit 101 ở `all_candidates_out_of_fuel_are_inconclusive` (2 ứng viên, 3,12 s, báo ok). Tiêm lỗi vào vòng thử vì chưa có mẫu nguồn gây lỗi bộ chạy xác định.
+- Sửa `98fea436` giữ phản ví dụ và lý do dừng, tách trường hợp hết nhiên liệu khi chưa chạy xong lần nào. Test rig exit 0 (97 đạt, 3 bỏ qua). `cargo fmt --all`, `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings`, `cargo test --workspace -- --list`, đối chiếu CI bằng sort/comm -12/diff (1560 tên Linux), `python tools/platform_tests.py` đều exit 0. Thêm 3 tên chung vào danh sách Windows.
+- Tạm dùng lại hai tệp Rust của commit ĐỎ, không commit. `cargo test -p rig --lib autotest::tests::runner_error_preserves_counterexamples -- --test-threads=2` và `cargo test -p rig --test auto all_candidates_out_of_fuel_are_inconclusive -- --test-threads=2` đều đỏ lại, exit 101. Khôi phục đúng bản sửa.
+- Sổ `9f4bf44c`, `docs/MUT_V4_L17D.jsonl`. Test lib bắt tay-RIGAUTO-1/2 (mất phản ví dụ hoặc lý do), E2E bắt tay-RIGAUTO-3/4 (xoá nhánh hoặc đảo điều kiện), mỗi lần exit 101. Sau khôi phục, lọc `--lib runner_error` và `--test auto all_candidates` đều exit 0. Windows và cổng sạch CHƯA KIỂM.
+
+### RIGAUTO-fix2 (2026-12-20, Codex)
+
+- Kiểm xuống dòng trước và sau sửa. Cả 11 tệp so với `origin/main` đều dùng LF. `git diff origin/main -- <tệp> | grep -c $'\r'` đều in 0 (grep exit 1 vì không khớp). `git diff --stat origin/main -- crates/rig` từ +120/−7 thành +258/−54 trên 3 tệp. Không cần chuyển kiểu xuống dòng.
+- Lệnh tái hiện bước tắt sửa lần trước trên `98fea436` là `source /root/codex-tasks/env.sh` rồi `python /tmp/rigproof.py off` (script tạm ngoài kho). Script dùng `git show 94fc0d86:crates/rig/src/autotest.rs > crates/rig/src/autotest.rs` và `git show 94fc0d86:crates/rig/src/cli.rs > crates/rig/src/cli.rs` qua subprocess, chạy hai lệnh test nêu trên rồi ghi lại nội dung đã lưu trong finally. Hai test exit 101 theo nhật ký lần trước, fix2 không chạy lại bước này.
+- Nền `2af409c3` có 97 đạt, 3 bỏ qua. Tách `auto_report` (`7c4c9ff6`), kiểm 5 trường hợp (`8ae97a1c`). Bỏ nhánh in lý do dừng sớm làm `cargo test -p rig --lib reports_early_stop_only_when_aborted -- --test-threads=2` đỏ đúng dòng bị thiếu (tay-RIGAUTO-5, exit 101). Khôi phục rồi chạy `cargo test -p rig --lib auto_tests -- --test-threads=2` exit 0.
+- `0d992d73` đổi thông báo vì đầu vào không hợp lệ, chương trình thử bị từ chối hoặc cổng gritc không mở cũng làm dừng thử. Giữ mã thoát và tổng kết. `1b0e4348` kiểm chuỗi Ran, Counter, Err. `f5427414` sửa xuống dòng trong chẩn đoán test E2E.
+- Kiểm cuối Linux exit 0 cho từng lệnh `bash tools/preflight.sh .`, `cargo test -p rig -- --test-threads=2` (100 đạt, 3 bỏ qua), `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings`, `cargo test --workspace -- --list`, đối chiếu sort/comm -12/diff theo CI (1563 tên khớp), `python tools/platform_tests.py` (37 trường hợp). Windows và cổng sạch CHƯA KIỂM.
