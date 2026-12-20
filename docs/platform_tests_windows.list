@@ -269,6 +269,8 @@ cli::add_tests::manifest_partial_write
 cli::add_tests::manifest_write_error
 cli::add_tests::path_separators
 cli::add_tests::restore_file
+cli::auto_tests::classifies_completed_and_unfinished_runs
+cli::auto_tests::reports_early_stop_only_when_aborted
 cli::fmt_invariant_tests::fmt_refuses_an_output_that_changes_check_results
 cli_flag_verbose_and_release_rules
 clock_now_is_a_plausible_wall_clock

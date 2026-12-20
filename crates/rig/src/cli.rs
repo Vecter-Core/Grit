@@ -977,3 +977,52 @@ mod add_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod auto_tests {
+    use super::{Tally, auto_report};
+    use crate::autotest::Outcome;
+
+    #[test]
+    fn classifies_completed_and_unfinished_runs() {
+        let report = |ran, slow| {
+            auto_report(
+                "f",
+                Outcome::Ok {
+                    ran,
+                    slow,
+                    dropped: 1,
+                    ambiguous: 1,
+                },
+            )
+        };
+        assert_eq!(report(0,2),(Tally::Skipped, vec!["f ... CHƯA KẾT LUẬN (0 lần chạy xong; 2 hết nhiên liệu, 1 ngoài miền ⊳, 1 mơ hồ: không có bằng chứng)".into()]));
+        let (tally, lines) = report(0, 0);
+        assert_eq!(tally, Tally::Skipped);
+        assert!(lines[0].starts_with("f ... BỎ QUA"));
+        let (tally, lines) = report(2, 1);
+        assert_eq!(tally, Tally::Ok);
+        assert!(lines[0].starts_with("f ... ok (chạy 2, bỏ 1 vì ⊳ sai, 1 chậm"));
+    }
+
+    #[test]
+    fn reports_early_stop_only_when_aborted() {
+        let report = |aborted| {
+            auto_report(
+                "f",
+                Outcome::Failed {
+                    ran: 1,
+                    found: vec!["f(0) → abort overflow".into()],
+                    aborted,
+                },
+            )
+        };
+        let mut lines = vec![
+            "f ... FAILED (1 phản ví dụ trong 1 lần chạy)".to_string(),
+            "    f(0) → abort overflow".to_string(),
+        ];
+        assert_eq!(report(None), (Tally::Failed, lines.clone()));
+        lines.push("    (dừng sớm: bộ chạy lỗi: lỗi thử)".into());
+        assert_eq!(report(Some("lỗi thử".into())), (Tally::Failed, lines));
+    }
+}
