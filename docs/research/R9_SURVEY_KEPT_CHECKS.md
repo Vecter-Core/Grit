@@ -344,6 +344,8 @@ check tràn nên kết quả không âm, và `c ≤ 255`).
   nghĩa vụ, vì tóm tắt chứng minh thêm tiền điều kiện nên ô "giữ" ít đi. Đây là ngưỡng hiệu chỉnh cho cấu
   hình mặc định, không phải lỗi đúng đắn; nếu bật mặc định thì cần tăng số chương trình sinh hoặc sửa bộ
   sinh để ô này đủ. Bật mặc định cần anh Giang duyệt.
+  Đo lại 2026-12-20 với `GT_OBLIG_PROGRAMS=2500` (tám cờ): 2/2 ok, không lệch hành vi, ô (pre, giữ) = 119
+  nghĩa vụ ≥ 100, mọi ngưỡng khác đạt. Vậy hụt ngưỡng ở 2000 chương trình chỉ do cỡ mẫu.
 
 ### §12b. invcheck tự xác nhận tóm tắt trả về (ĐÃ KIỂM, 2026-12-18)
 
