@@ -83,9 +83,9 @@ thân hàm, và khi `⊳` tự mâu thuẫn. Chỉ cảnh báo nên không ảnh
 vòng làm việc có tiêu chí xong rõ ("xong khi build trả 0"); luật "không bao giờ qua bằng cách nới hợp đồng"; "chờ đợi
 hai mươi lần chạy trở lên"; bảng "việc → chép từ ví dụ nào"; bảng lỗi "thấy → nguyên nhân → viết". `AI_GUIDE.md` của
 Grit đã có phần lớn nội dung, nhưng chưa có dạng Skill, chưa có tiêu chí xong, chưa có bảng "chép từ đâu", chưa có bước
-"cố ý gài lỗi để kiểm test". **Đã làm trong commit này:** bản nháp `docs/research/skills/grit-write/SKILL.md`, chỉ trỏ
-tới `AI_GUIDE.md`/`AI_PITFALLS.md`/`STD_REFERENCE.md` (một nguồn duy nhất, không chép lại) và thêm bốn phần còn thiếu.
-Nằm trong thư mục nghiên cứu, KHÔNG đặt vào `.claude/skills/` (sẽ tự nạp vào phiên làm việc của người đóng góp).
+"cố ý gài lỗi để kiểm test". **Đã làm:** `.claude/skills/grit-write/SKILL.md` (ban đầu là bản nháp trong thư mục nghiên cứu; anh Giang đồng ý
+chuyển vào chỗ chính thức ngày 2026-12-21). Nó chỉ trỏ tới `AI_GUIDE.md`/`AI_PITFALLS.md`/`STD_REFERENCE.md` (một nguồn
+duy nhất, không chép lại) và thêm bốn phần còn thiếu.
 
 **B8. Bản thường trước, bản nhanh sau; heuristic ra khỏi chứng minh (P4, P6).** `large.md` của Rattle: viết bản theo
 sát đặc tả trước, bản nhanh dùng cùng hợp đồng; heuristic chỉ cần cận và dừng, kết quả của nó đi qua một hàm hẹp có
@@ -120,7 +120,7 @@ phán quyết E0603). Test bắt buộc: đổi một cờ, phán quyết cũ kh
 
 ## 5. Thứ tự đề xuất
 
-1. B7 (đã có bản nháp) và B3: chỉ tài liệu, không đổi hành vi. Anh Giang duyệt thì chuyển Skill vào chỗ chính thức.
+1. B7 (xong) và B3: chỉ tài liệu, không đổi hành vi.
 2. B4 (`--explain-kept`) và B2 (phán quyết liệt kê thứ nó tin): thêm trường JSON, không đổi phán quyết.
 3. B5 (`abort` tuỳ chọn): đo trước số hàm đủ điều kiện, rồi xin duyệt vì là đổi ngôn ngữ.
 4. B1 → R2-b (borrowck xuất chứng chỉ): hướng nghiên cứu lớn, cùng loại với R1/R8.

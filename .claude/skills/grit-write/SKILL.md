@@ -3,7 +3,7 @@ name: grit-write
 description: Write, fix and test Grit programs (.gt files, rig packages) until `rig check` is green. Use for writing a new Grit program, fixing an E-code from gritc, or making a kept runtime check go away.
 ---
 
-<!-- BẢN NHÁP NGHIÊN CỨU (R14, docs/research/R14_RATTLE_LESSONS.md §B7). Chưa đặt vào .claude/skills/: chờ anh Giang duyệt.
+<!-- Nguồn: R14 (docs/research/R14_RATTLE_LESSONS.md §B7), anh Giang đồng ý đặt vào .claude/skills ngày 2026-12-21.
      Nguồn duy nhất về cú pháp và mã lỗi là docs/AI_GUIDE.md; tệp này không chép lại nội dung đó. -->
 
 # Viết chương trình Grit
