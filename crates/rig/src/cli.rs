@@ -339,6 +339,88 @@ fn cmd_test(a: &Args) -> i32 {
     if ice { 2 } else { i32::from(failed > 0) }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Tally {
+    Ok,
+    Failed,
+    Skipped,
+}
+
+fn auto_report(label: &str, outcome: crate::autotest::Outcome) -> (Tally, Vec<String>) {
+    use crate::autotest::Outcome;
+    let mut lines = Vec::new();
+    let tally = match outcome {
+        Outcome::Ok {
+            ran: 0,
+            dropped,
+            slow,
+            ambiguous,
+        } if slow > 0 => {
+            lines.push(format!(
+                    "{label} ... CHƯA KẾT LUẬN (0 lần chạy xong; {slow} hết nhiên liệu, {dropped} ngoài miền ⊳, {ambiguous} mơ hồ: không có bằng chứng)"
+                ));
+            Tally::Skipped
+        }
+        Outcome::Ok {
+            ran: 0,
+            dropped,
+            slow: 0,
+            ambiguous,
+        } => {
+            lines.push(format!(
+                    "{label} ... BỎ QUA (cả {} ứng viên đều ngoài miền ⊳ hoặc không phân biệt được: không có đầu vào hợp lệ để thử)",
+                    dropped + ambiguous
+                ));
+            Tally::Skipped
+        }
+        Outcome::Ok {
+            ran,
+            dropped,
+            slow,
+            ambiguous,
+        } => {
+            let slow_note = if slow > 0 {
+                format!(", {slow} chậm (hết nhiên liệu — không phải lỗi)")
+            } else {
+                String::new()
+            };
+            let amb_note = if ambiguous > 0 {
+                format!(
+                    ", {ambiguous} mơ hồ (abort precondition mà gritc không quyết định được ⊳ của hàm — không đổ lỗi)"
+                )
+            } else {
+                String::new()
+            };
+            lines.push(format!(
+                "{label} ... ok (chạy {ran}, bỏ {dropped} vì ⊳ sai{slow_note}{amb_note})"
+            ));
+            Tally::Ok
+        }
+        Outcome::Failed {
+            found,
+            ran,
+            aborted,
+        } => {
+            lines.push(format!(
+                "{label} ... FAILED ({} phản ví dụ trong {ran} lần chạy)",
+                found.len()
+            ));
+            for f in found.iter().take(3) {
+                lines.push(format!("    {f}"));
+            }
+            if let Some(why) = aborted {
+                lines.push(format!("    (dừng sớm: bộ chạy lỗi: {why})"));
+            }
+            Tally::Failed
+        }
+        Outcome::Skipped(why) => {
+            lines.push(format!("{label} ... BỎ QUA ({why})"));
+            Tally::Skipped
+        }
+    };
+    (tally, lines)
+}
+
 /// `rig test --auto` (C1, ADR-P2-06): NGOÀI TCB — chỉ tìm phản ví dụ, không đổi phán quyết gritc; chạy trên thông dịch tham chiếu (không cần LLVM).
 fn cmd_test_auto(a: &Args) -> i32 {
     use crate::autotest::{self, Outcome};
@@ -379,72 +461,14 @@ fn cmd_test_auto(a: &Args) -> i32 {
             Some(why) => Outcome::Skipped(why.clone()),
             None => autotest::run_target(&base, t, prims, CAP, &opts),
         };
-        match outcome {
-            Outcome::Ok {
-                ran: 0,
-                dropped,
-                slow,
-                ambiguous,
-            } if slow > 0 => {
-                println!(
-                    "{label} ... CHƯA KẾT LUẬN (0 lần chạy xong; {slow} hết nhiên liệu, {dropped} ngoài miền ⊳, {ambiguous} mơ hồ: không có bằng chứng)"
-                );
-                skipped += 1;
-            }
-            Outcome::Ok {
-                ran: 0,
-                dropped,
-                slow: 0,
-                ambiguous,
-            } => {
-                println!(
-                    "{label} ... BỎ QUA (cả {} ứng viên đều ngoài miền ⊳ hoặc không phân biệt được: không có đầu vào hợp lệ để thử)",
-                    dropped + ambiguous
-                );
-                skipped += 1;
-            }
-            Outcome::Ok {
-                ran,
-                dropped,
-                slow,
-                ambiguous,
-            } => {
-                let slow_note = if slow > 0 {
-                    format!(", {slow} chậm (hết nhiên liệu — không phải lỗi)")
-                } else {
-                    String::new()
-                };
-                let amb_note = if ambiguous > 0 {
-                    format!(
-                        ", {ambiguous} mơ hồ (abort precondition mà gritc không quyết định được ⊳ của hàm — không đổ lỗi)"
-                    )
-                } else {
-                    String::new()
-                };
-                println!("{label} ... ok (chạy {ran}, bỏ {dropped} vì ⊳ sai{slow_note}{amb_note})");
-                ok += 1;
-            }
-            Outcome::Failed {
-                found,
-                ran,
-                aborted,
-            } => {
-                println!(
-                    "{label} ... FAILED ({} phản ví dụ trong {ran} lần chạy)",
-                    found.len()
-                );
-                for f in found.iter().take(3) {
-                    println!("    {f}");
-                }
-                if let Some(why) = aborted {
-                    println!("    (dừng sớm: bộ chạy lỗi: {why})");
-                }
-                failed += 1;
-            }
-            Outcome::Skipped(why) => {
-                println!("{label} ... BỎ QUA ({why})");
-                skipped += 1;
-            }
+        let (tally, lines) = auto_report(&label, outcome);
+        for line in lines {
+            println!("{line}");
+        }
+        match tally {
+            Tally::Ok => ok += 1,
+            Tally::Failed => failed += 1,
+            Tally::Skipped => skipped += 1,
         }
     }
     println!("kết quả: {ok} qua, {failed} có phản ví dụ, {skipped} bỏ qua");
