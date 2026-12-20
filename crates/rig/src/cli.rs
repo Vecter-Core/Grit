@@ -556,9 +556,17 @@ fn cmd_new(a: &Args) -> i32 {
     0
 }
 
-fn restore(path: &Path, original: Option<&[u8]>) -> String {
+fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    std::fs::write(path, bytes)
+}
+
+fn restore(
+    path: &Path,
+    original: Option<&[u8]>,
+    write: &mut impl FnMut(&Path, &[u8]) -> std::io::Result<()>,
+) -> String {
     let result = match original {
-        Some(bytes) => std::fs::write(path, bytes),
+        Some(bytes) => write(path, bytes),
         None => match std::fs::remove_file(path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             result => result,
@@ -570,16 +578,25 @@ fn restore(path: &Path, original: Option<&[u8]>) -> String {
     }
 }
 
-fn write_manifest_or_restore(path: &Path, edited: &str, original: &[u8]) -> Result<(), String> {
-    std::fs::write(path, edited).map_err(|e| {
+fn write_manifest_or_restore(
+    path: &Path,
+    edited: &str,
+    original: &[u8],
+    write: &mut impl FnMut(&Path, &[u8]) -> std::io::Result<()>,
+) -> Result<(), String> {
+    write(path, edited.as_bytes()).map_err(|e| {
         format!(
             "không ghi được rig.toml: {e} ({})",
-            restore(path, Some(original))
+            restore(path, Some(original), write)
         )
     })
 }
 
-fn write_add_lock(path: &Path, contents: String) -> Result<(), String> {
+fn write_add_lock(
+    path: &Path,
+    contents: String,
+    write: &mut impl FnMut(&Path, &[u8]) -> std::io::Result<()>,
+) -> Result<(), String> {
     let old = match std::fs::symlink_metadata(path) {
         Ok(m) if m.is_file() || (m.is_symlink() && path.is_file()) => {
             Some(std::fs::read(path).map_err(|e| format!("không đọc được rig.lock: {e}"))?)
@@ -588,10 +605,10 @@ fn write_add_lock(path: &Path, contents: String) -> Result<(), String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(format!("không kiểm tra được rig.lock: {e}")),
     };
-    std::fs::write(path, contents).map_err(|e| {
+    write(path, contents.as_bytes()).map_err(|e| {
         format!(
             "không ghi được rig.lock: {e} ({})",
-            restore(path, old.as_deref())
+            restore(path, old.as_deref(), write)
         )
     })
 }
@@ -666,7 +683,7 @@ fn cmd_add(a: &Args) -> i32 {
         }
     }
     let edited = format!("{}{newline}", lines.join(newline));
-    if let Err(e) = write_manifest_or_restore(&manifest, &edited, &original) {
+    if let Err(e) = write_manifest_or_restore(&manifest, &edited, &original, &mut write_file) {
         return fail(&e);
     }
     let loaded = match project::load(&dir) {
@@ -684,7 +701,7 @@ fn cmd_add(a: &Args) -> i32 {
         result => result,
     };
     let (code, reason) = match loaded {
-        Ok(p) => match write_add_lock(&dir.join("rig.lock"), lock::render(&p)) {
+        Ok(p) => match write_add_lock(&dir.join("rig.lock"), lock::render(&p), &mut write_file) {
             Ok(()) => {
                 eprintln!("rig: đã thêm phụ thuộc `{dep_name}` ({path}) và khoá lại");
                 return 0;
@@ -693,7 +710,7 @@ fn cmd_add(a: &Args) -> i32 {
         },
         Err(e) => (E_PROJECT, e),
     };
-    let rollback = restore(&manifest, Some(&original));
+    let rollback = restore(&manifest, Some(&original), &mut write_file);
     fail_with(
         code,
         &format!("không thêm được `{dep_name}`: {reason} ({rollback})"),
@@ -823,7 +840,7 @@ mod add_tests {
     #[test]
     fn manifest_write_error() {
         let path = std::env::temp_dir();
-        let msg = write_manifest_or_restore(&path, "edited", b"old").unwrap_err();
+        let msg = write_manifest_or_restore(&path, "edited", b"old", &mut write_file).unwrap_err();
         assert!(
             msg.contains("không ghi được rig.toml") && msg.contains("hoàn nguyên thất bại"),
             "{msg}"
@@ -844,13 +861,13 @@ mod add_tests {
         std::fs::write(&path, "truncated").unwrap();
         let original = b"\xff\r\n";
         let ok = format!("đã hoàn nguyên {}", path.display());
-        assert_eq!(restore(&path, Some(original)), ok);
+        assert_eq!(restore(&path, Some(original), &mut write_file), ok);
         assert_eq!(std::fs::read(&path).unwrap(), original);
         for _ in 0..2 {
-            assert_eq!(restore(&path, None), ok);
+            assert_eq!(restore(&path, None, &mut write_file), ok);
             assert!(!path.try_exists().unwrap());
         }
-        assert!(restore(&dir, None).starts_with("hoàn nguyên thất bại"));
+        assert!(restore(&dir, None, &mut write_file).starts_with("hoàn nguyên thất bại"));
         std::fs::remove_dir(dir).unwrap();
     }
 
@@ -860,7 +877,7 @@ mod add_tests {
             .join(format!("rig-missing-{}", std::process::id()))
             .join("rig.lock");
         assert!(!path.parent().unwrap().try_exists().unwrap());
-        let msg = write_add_lock(&path, "lock".into()).unwrap_err();
+        let msg = write_add_lock(&path, "lock".into(), &mut write_file).unwrap_err();
         assert!(
             msg.starts_with("không ghi được rig.lock")
                 && msg.contains(&format!("đã hoàn nguyên {}", path.display())),
