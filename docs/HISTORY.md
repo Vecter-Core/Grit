@@ -796,3 +796,7 @@ diff /tmp/433expected /tmp/433linux && echo "PLATFORM_DIFF_OK: Linux = Windows t
 - Sửa `98fea436` giữ phản ví dụ và lý do dừng, tách trường hợp hết nhiên liệu khi chưa chạy xong lần nào. Test rig exit 0 (97 đạt, 3 bỏ qua). `cargo fmt --all`, `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings`, `cargo test --workspace -- --list`, đối chiếu CI bằng sort/comm -12/diff (1560 tên Linux), `python tools/platform_tests.py` đều exit 0. Thêm 3 tên chung vào danh sách Windows.
 - Tạm dùng lại hai tệp Rust của commit ĐỎ, không commit. `cargo test -p rig --lib autotest::tests::runner_error_preserves_counterexamples -- --test-threads=2` và `cargo test -p rig --test auto all_candidates_out_of_fuel_are_inconclusive -- --test-threads=2` đều đỏ lại, exit 101. Khôi phục đúng bản sửa.
 - Sổ `9f4bf44c`, `docs/MUT_V4_L17D.jsonl`. Test lib bắt tay-RIGAUTO-1/2 (mất phản ví dụ hoặc lý do), E2E bắt tay-RIGAUTO-3/4 (xoá nhánh hoặc đảo điều kiện), mỗi lần exit 101. Sau khôi phục, lọc `--lib runner_error` và `--test auto all_candidates` đều exit 0. Windows và cổng sạch CHƯA KIỂM.
+
+### RIGAUTO-fix2 (2026-12-20, Codex)
+
+- Kiểm xuống dòng trước và sau sửa. Cả 11 tệp so với `origin/main` đều dùng LF. `git diff origin/main -- <tệp> | grep -c $'\r'` đều in 0 (grep exit 1 vì không khớp). `git diff --stat origin/main -- crates/rig` từ +120/−7 thành +258/−54 trên 3 tệp. Không cần chuyển kiểu xuống dòng.
