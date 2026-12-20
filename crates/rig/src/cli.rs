@@ -383,6 +383,17 @@ fn cmd_test_auto(a: &Args) -> i32 {
             Outcome::Ok {
                 ran: 0,
                 dropped,
+                slow,
+                ambiguous,
+            } if slow > 0 => {
+                println!(
+                    "{label} ... CHƯA KẾT LUẬN (0 lần chạy xong; {slow} hết nhiên liệu, {dropped} ngoài miền ⊳, {ambiguous} mơ hồ: không có bằng chứng)"
+                );
+                skipped += 1;
+            }
+            Outcome::Ok {
+                ran: 0,
+                dropped,
                 slow: 0,
                 ambiguous,
             } => {
@@ -413,13 +424,20 @@ fn cmd_test_auto(a: &Args) -> i32 {
                 println!("{label} ... ok (chạy {ran}, bỏ {dropped} vì ⊳ sai{slow_note}{amb_note})");
                 ok += 1;
             }
-            Outcome::Failed { found, ran, .. } => {
+            Outcome::Failed {
+                found,
+                ran,
+                aborted,
+            } => {
                 println!(
                     "{label} ... FAILED ({} phản ví dụ trong {ran} lần chạy)",
                     found.len()
                 );
                 for f in found.iter().take(3) {
                     println!("    {f}");
+                }
+                if let Some(why) = aborted {
+                    println!("    (dừng sớm: bộ chạy lỗi: {why})");
                 }
                 failed += 1;
             }

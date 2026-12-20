@@ -402,7 +402,14 @@ fn run_calls(
     let mut found: Vec<String> = Vec::new();
     for call in calls {
         match attempt(&call) {
-            Err(why) => return Outcome::Skipped(why),
+            Err(why) if found.is_empty() => return Outcome::Skipped(why),
+            Err(why) => {
+                return Outcome::Failed {
+                    found,
+                    ran,
+                    aborted: Some(why),
+                };
+            }
             Ok(Cand::OutOfDomain) => dropped += 1,
             Ok(Cand::Ran) => ran += 1,
             Ok(Cand::Slow) => slow += 1,
