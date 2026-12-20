@@ -548,3 +548,243 @@ Lần chạy trên a366cb8 ĐỎ ở test:gt-glirllvm (16 test; G12 từ chối 
 - **Lệnh đã chạy:** `bash tools/preflight.sh /home/user/Grit` (OK trước mỗi lô); `flock /tmp/cargo.lock cargo test -q -p gt-driver --test lsp_hardening --test lsp_serve --test lsp -- --test-threads=2` XANH; `--test dos_limits -- fb_v4_32` 2/2 XANH; `cargo fmt -p gt-driver`; `cargo clippy -p gt-driver --all-targets -- -D warnings` sạch; `fail_open_scan.py --baseline` (603 mục, 0 MỚI sau khi phân loại 15 mục MỚI + sổ cái 72 dòng; baseline đã cập nhật) và `fail_open_sync.py` mã 0.
 - **CHƯA KIỂM:** cổng đầy đủ clone sạch (không chạy theo lệnh); CI; Windows (`file://` ổ đĩa, luồng, đường ống); toàn bộ `cargo test -p gt-driver` (chỉ các bộ liên quan LSP); đột biến biên 64 MiB; hiệu năng bản release; hành vi với editor thật (`editors/vscode`); fuzz khung (bước 2).
 - **Rủi ro/việc kế:** luồng kiểm quá hạn không giết được (bỏ rơi, tối đa 4); hover/định nghĩa vẫn so khớp item theo TÊN (bước 3); bước 2 = fuzz `lsp_frame` (dùng `serve` với `Cursor` + `Vec<u8>`).
+
+### LSP bước 3 — hover mọi biểu thức + định nghĩa theo `Res::Def`/phương thức/trường (docs/LSP_DESIGN.md mục 5 + Q-LSP5): **ĐÃ LÀM, CHƯA CHẠY CỔNG SẠCH** (2026-12-15, Claude Sonnet 5.5; nhánh `claude/cool-cray-hqha6n`, chỉ commit cục bộ, CHƯA đẩy)
+- **Thay đổi (chỉ `crates/gt-driver/src/lsp.rs` + test/mẫu; không chạm gt-types/gt-resolve/Guard/TCB/phán quyết `check`):** `analyze` chạy `gt_types::check_program_with_edition` một lần cho hover/định nghĩa (trong luồng `Jobs::run` có ngân sách như cũ). Định nghĩa không còn so TÊN cuối: đoạn đường dẫn ⇒ `Res::Def`/`Res::Assoc` (đoạn tiền tố qua `Def.parent`), biến thể ở pattern qua `uses` của `Ident`, phương thức qua `sites[call].target` (`CallTarget::Fn`/`TraitMethod`), trường qua `types[base]` bóc `&` ⇒ `Ty::Adt(DefId)` ⇒ `Def.node` ⇒ item `Struct`, `⇲` khớp đúng đường dẫn đủ tên. Hover: mọi biểu thức (nhãn nguồn ≤ 48 ký tự một dòng, ngược lại chỉ kiểu; `Ty::Err` ⇒ không hover). Sửa kèm: module của tài liệu tìm theo TÊN (trước đây `module_names.first()` mà `FileId` theo thứ tự sắp xếp ⇒ định nghĩa biến cục bộ sai khi có tệp anh em đứng trước theo bảng chữ cái; mẫu 04 tái hiện, đỏ trên mã cũ).
+- **Q-LSP5:** KHÔNG thêm accessor vào gt-types: `Ty::Adt(DefId, _)`, `TypesOutput.sites/types/db.impls` đã `pub` và đủ. Không có commit gt-types; `corpus_e2e`/golden không bị chạm.
+- **Commit:** `60336de` test ĐỎ (`tests/lsp/*.gt` + `tests/lsp_nav.rs`; trên `330d441`: 36/59 kỳ vọng sai, định nghĩa trả nhiều vị trí; sau khi sửa hai kỳ vọng kiểu hàm 34), `97b4c3d` sửa, hai commit test bổ sung sau đột biến, commit tài liệu + sổ đột biến + fail_open. Tắt-sửa: đặt lại `lsp.rs` của `330d441` với bộ mẫu cuối của commit sửa ⇒ ĐỎ 39/67 kỳ vọng (kể cả 4 định nghĩa trùng tên, phương thức, trường, hover biểu thức, biến cục bộ khi có tệp anh em đứng trước). Mẫu: 01 local, 02 item cùng tệp + biến thể, 03 item tệp khác (+`⇲`), 04 `f` trùng tên ở hai tệp + cùng tệp, 05 `f`/`T` trùng tên ở module cùng tệp, 06 phương thức (impl thường, `Kiểu::new`, impl trait, qua ràng buộc generics), 07 trường (`p.n`, `r.v`, `w.b.v`, literal), 08 hover biểu thức, 09 `⇲ util::{a, b}`, 10 độ dài nhãn. Cuối cùng 80 kỳ vọng xanh.
+- **FB?** KHÔNG ghi `docs/FIELD_BUGS.md`: so-theo-tên trả THỪA vị trí (vị trí đúng luôn nằm trong tập trả về), chỉ ở LSP hiển thị, không có đường tới phán quyết; đã nêu là khoảng trống 1 của docs/LSP_DESIGN.md từ trước. Vẫn làm đỏ-trước + tắt-sửa như quy trình.
+- **Đột biến (`tools/mut.py` + tay; `docs/MUT_LSP.jsonl`, trường `step` = 3, `source`):** phần MỚI của `lsp.rs` (dòng theo `97b4c3d`): 51 TỰ ĐỘNG + 8 TAY (51/59 ≥ một nửa tự động). Tự động: 42 giết, 8 sống, 1 không biên dịch (`&& → ||` trong let-chain); vòng 1 sống 19 ⇒ thêm kỳ vọng (biên cuối định danh, `⇲` ngoặc nhọn, nhãn 48/49, `none` đòi `null`) ⇒ vòng 2/3 còn 8. Tay: 7 giết, 1 sống. Sống: 539, 585, 587, 767, 819, 822, 1101 và tay `tay-L3-4` đều TƯƠNG ĐƯƠNG theo ĐỌC mã (lập luận ở cột `note`, không phải chứng minh): nhánh dự phòng khi thiếu `sites`, kiểm `$prelude` thừa, `continue→break` chỉ khác khi ≥ 2 đích; **1254 (`Ty::Err` ⇒ không hover) CHƯA GIẾT** vì mẫu LSP phải sạch lỗi, CHƯA KIỂM.
+- **Lệnh đã chạy:** `bash tools/preflight.sh /home/user/Grit` (OK trước mỗi lô); `flock /tmp/cargo.lock cargo test -q -p gt-driver --test lsp_nav --test lsp_hardening --test lsp_serve --test lsp -- --test-threads=2` XANH (lsp_nav 1 test/80 kỳ vọng ≈ 50 s; 7+4+13 test cũ KHÔNG sửa) và `--test dos_limits -- fb_v4_32` 2/2 XANH (chạy lại cuối cùng: XANH); `cargo fmt -p gt-driver` sạch; `cargo clippy -p gt-driver --all-targets -- -D warnings` sạch; `fail_open_scan.py mark` 44 chỗ `an_toan` (đọc mã) + 3 dòng `fail_open_classification.tsv` + `--write-baseline` (605 mục, 0 MỚI) + `fail_open_sync.py` mã 0. `#![deny(clippy::unwrap_used, expect_used, panic, indexing_slicing)]` của `lsp.rs` giữ nguyên.
+- **CHƯA KIỂM:** cổng đầy đủ clone sạch; CI; Windows; toàn bộ `cargo test -p gt-driver`; hover/định nghĩa trên dự án lớn (mỗi yêu cầu chạy lại giải tên + kiểu ≈ 0,5 s debug, chưa đo release/`apps/`, chưa nhớ theo `(uri, version)`); client thật (`editors/vscode`); đột biến 1254; trường tuple/prelude/deref thông minh (ngoài phạm vi, xem KNOWN_LIMITATIONS).
+- **Rủi ro/việc kế:** bước 2 (fuzz khung `lsp_frame`) và 4 (oracle chéo LSP ≡ `check --json` + cổng sạch + nhãn #8); cân nhắc nhớ kết quả phân tích theo `(uri, version)` nếu độ trễ hover là vấn đề.
+
+### LSP bước 2 (fuzz khung) và bước 4 (oracle chéo, KHÔNG gồm `gate_clean`) — docs/LSP_DESIGN.md mục 5, Q-LSP6: **ĐÃ LÀM, CHƯA CHẠY CỔNG SẠCH** (2026-12-15, Claude Sonnet 5.5; nhánh `claude/cool-cray-hqha6n`)
+- **Bước 2 — fuzz:** target `crates/gt-driver/fuzz/fuzz_targets/lsp_frame.rs` (đăng ký trong `fuzz/Cargo.toml`, thêm `gt-diag`, `serde_json`): gọi `gt_driver::lsp::serve(Cursor, Vec<u8>, Host)` với checker GIẢ nhanh/tất định (resolve/types của hover/định nghĩa là mã THẬT); hai chế độ (byte đầu chẵn = byte thô; lẻ = tách theo `\n`, bọc khung ĐÚNG); thuộc tính: không panic, kết thúc, mã thoát 0/1, đầu ra là chuỗi khung `Content-Length` + JSON đối tượng đúng, không có `E9901` do ICE/ngân sách/treo (`E9901` URI không phải `file://` và MAX_DOCS được phép). Công cụ: `tools/fuzz_lsp.sh` (sinh hạt giống từ `tests/lsp/*.gt` + khung thô; ghi log `lsp_session_<i>.log`), `tools/fuzz_session.sh lsp [giây]` (ghi `docs/FUZZ_LOG.jsonl`, `target":"lsp"`), `tools/fuzz_total.py` (`SRC_DIRS["lsp"]` = `gt-driver/src` + target + `gt-resolve/src` + `gt-types/src`; in một dòng `lsp`, KHÔNG tính vào 24 giờ của #2; `--hash lsp`). `crates/gt-driver/fuzz/Cargo.lock` KHÔNG commit (cargo fuzz sửa nó). Không có job CI (workflow `fuzz.yml` không đổi; `fuzz_ingest.py` chỉ `lex|parse`), CHƯA KIỂM.
+  - **Số liệu (máy Linux x86-64, nightly, ASan):** phiên thử 60 s (758 lượt) rồi 90 s (1643 lượt, không ghi nhật ký); phiên ghi nhật ký 1 = 660 s, 6912 lượt, `status: fail` — KHÔNG phải sập: LeakSanitizer báo 13 cấp phát/1050 byte từ `fake_check` trong luồng kiểm bị BỎ RƠI có chủ đích khi `exit`/EOF (KNOWN_LIMITATIONS bước 1) ⇒ thêm `-detect_leaks=0` vào `fuzz_lsp.sh` (có chú thích); phiên 2 = 660 s, **55 168 lượt, `status: ok`, exit 0**, băm `8df3b7dad284` (băm hiện tại của `lsp`; 83 lượt/s, RSS đỉnh 180 MB). Tổng đã chạy ≈ 1 470 s (≈ 24,5 phút) trong đó 660 s `ok` được ghi. Một lần phiên đầu của target tự ngắt do harness assert quá chặt (E9901 URI không phải `file://` là fail-closed CÓ CHỦ ĐÍCH) ⇒ sửa harness, không phải lỗi của `lsp.rs`.
+  - **Phát hiện từ fuzz:** KHÔNG có sập/treo trong `lsp.rs` ⇒ không FB từ fuzz. Giới hạn: 55 k lượt/11 phút là ít (tốc độ thấp vì mỗi hover/định nghĩa giải tên + kiểu thật); CHƯA nhiều giờ.
+- **Bước 4 — oracle chéo:** `crates/gt-driver/tests/lsp_oracle.rs` (1 test, qua tiến trình): với MỌI mẫu ĐƠN TỆP của `tests/{pass,fail,warn}` (1277 = 537 pass + 716 fail + 24 warn), tập `(mã, mức, dòng đầu, cột đầu nếu so được, dòng cuối)` của `publishDiagnostics` (`didOpen`) == của `gritc check main.gt --json`; 17 mẫu nhiều tệp (thư mục) BỎ QUA có đếm; hai `gritc lsp` song song; ≈ 73 s. **Lần đầu ĐỎ 6/1277** ⇒ FB-LSP4-01 (xem `docs/FIELD_BUGS.md`): LSP luôn đồng nạp `std`. Test đỏ trước `35a0a3a` (`lsp_oracle` + `lsp_std_scope` 3/4 đỏ), sửa `72f5c80` (chỉ `lsp.rs`: `declares_std`), đơn giản hoá/test bổ sung `9b66466`, `4b3da4a`. Sau sửa: oracle 1277/1277 XANH; 7 test `tests/lsp.rs` + 4 `lsp_hardening` + 13 `lsp_serve` + `lsp_nav` (1, 80 kỳ vọng) + `dos_limits fb_v4_32` (2) KHÔNG sửa, xanh.
+- **Đột biến:** `docs/MUT_LSP.jsonl` (`step` = 4): phần MỚI `declares_std` + dòng gọi: 3 TỰ ĐỘNG (`any→all` giết, `false→true` giết, `&&→||` không biên dịch) + 3 TAY (bỏ `trim_start` giết, `skip(1)→skip(2)` giết, bỏ cắt chú thích `#` SỐNG = tương đương ⇒ đã bỏ đoạn đó khỏi mã) ⇒ tự động 3/6 = một nửa. Lưu ý `tools/mut.py` đòi `--out` ngoài kho khi chạy (kho có tệp theo dõi bị đổi ⇒ `TRACK_CHANGED`); đã gộp tay vào `docs/MUT_LSP.jsonl` sau khi lô xong.
+- **Lệnh đã chạy (đều trong `/home/user/Grit`, `GRIT_LLVM_LIB_DIR=/usr/lib/x86_64-linux-gnu CARGO_BUILD_JOBS=2`, `bash tools/preflight.sh` OK trước mỗi lô, `flock /tmp/cargo.lock`):** `cargo +nightly fuzz build lsp_frame` (2 phút 8 s); `tools/fuzz_session.sh lsp 660` ×2 (xem trên); `cargo test -q -p gt-driver --test lsp_oracle -- --test-threads=2` (lần 1 ĐỎ 6, 670 s do `std`; lần 2 XANH 73 s); `--test lsp_std_scope --test lsp --test lsp_hardening --test lsp_serve --test lsp_nav` XANH; `--test dos_limits -- fb_v4_32` 2/2 XANH; `cargo fmt -p gt-driver`; `cargo clippy -p gt-driver --all-targets -- -D warnings` sạch; `python3 -m unittest tools/test_fuzz_loop.py tools/test_fuzz_ingest.py` 12/12 OK; `fail_open_scan.py --baseline docs/fail_open_baseline.json` (606 mục; 1 MỚI `lsp.rs` `is_some_and` ⇒ `mark an_toan` + 1 dòng `fail_open_classification.tsv` + `--write-baseline` ⇒ 0 MỚI) và `fail_open_sync.py` mã 0. `#![deny(clippy::unwrap_used, expect_used, panic, indexing_slicing)]` của `lsp.rs` giữ nguyên.
+- **editors/vscode:** README ghi chú `std` theo `rig.toml`; không đổi mã tiện ích (không đổi giao thức).
+- **CHƯA KIỂM:** `gate_clean` (điều phối chạy), toàn bộ `cargo test -p gt-driver`, CI, Windows, nhiều giờ fuzz và job CI cho `lsp_frame`, oracle với mẫu nhiều tệp / edition 2, `rig.toml` viết tay có khai báo `std` dạng khác `std = …`, hành vi trên client thật, đột biến mut.py cho harness fuzz và `lsp_oracle.rs` (test-only).
+- **Rủi ro/việc kế:** `gate_clean` rồi mới đề nghị đổi nhãn #8 (KHÔNG đổi ở đây); cân nhắc job CI `lsp_frame` ≥ 10 phút và mở rộng oracle sang mẫu nhiều tệp; mở rộng fuzz sang hover/định nghĩa với đầu vào lớn hơn.
+
+
+### R1 — kiểm chéo việc M7 xoá `Assert` bằng gt-invcheck (`--checks=cross`): **ĐÃ LÀM, CHƯA CHẠY CỔNG SẠCH** (2026-12-16, Claude Sonnet 5.5; nhánh `feat/r1-invcheck-crosscheck` từ `de099dd`, đặc tả `docs/research/SPEC_R1_R8.md` của nhánh `research/open-problems`)
+- **Thay đổi:** lấy crate `crates/gt-invcheck` (+ `DomainQuery::block_candidates` ở `gt-oblig/src/analysis.rs`, chỉ thêm) từ `origin/research/open-problems` (`fb6229b`), đăng ký workspace. `gt_oblig::driver::Checks::CrossChecked` (MẶC ĐỊNH TẮT; CLI `gritc check --checks=cross`, cấm cùng `--profile=release*` như `proven`): `analyze_program_cross(…, confirm)`; sau M7, tập khối xoá bị GIAO với tập `confirm` trả về; không có `confirm` ⇒ không xoá gì. `crates/gt-driver/src/crosscheck.rs` nối `confirm` với `gt_invcheck::check_body` (ứng viên `DomainQuery::block_candidates`, `options_for`; bỏ cuộc/vượt ngân sách/bị ngắt ⇒ tập rỗng ⇒ GIỮ `Assert`). Tên chế độ `cross` ở JSON/attestation; `all`/`proven` giữ nguyên từng byte. Chọn cách bật tối thiểu: cờ CLI (corpus_e2e không đổi, không có cờ).
+- **gt-invcheck NGOÀI TCB:** nó chỉ có thể GIỮ thêm `Assert` (giao tập), không thể xoá thêm; mọi "chứng minh" trong nó vẫn phải qua `gt_kernel::check` (kernel là TCB duy nhất). Vì vậy KHÔNG đổi `docs/TCB_INTRINSICS.md`/READINESS. Không chạm Guard/runtime.
+- **Số đo thật (`invbench tests/pass`, release, 543 tệp, 6922 thân, 35,0 s, bỏ cuộc 0):** M7 xoá **362**, xác nhận **356** (6 không xác nhận: cast_lossy 1, index 1, other 1, overflow 3), "thêm" (gt-invcheck chứng minh mà M7 không xoá) **104** — KHÔNG xoá trong R1, chỉ ghi số. Test `cross_mode_confirms_at_least_356_of_362_m7_removals_on_pass_corpus` đo lại trong tiến trình qua `analyze_program_cross`: 362/356 (đúng bằng invbench).
+- **Test mới (3, `crates/gt-driver/tests/cross_checked.rs`):** `cross_mode_gives_the_same_verdict_as_default_on_pass_and_warn_corpus` (E2E qua `gritc`: cùng phán quyết/mã thoát với mặc định trên mọi mẫu `tests/{pass,warn}`, mặc định xoá 0, cross xoá > 0), `cross_mode_confirms_at_least_356_of_362_m7_removals_on_pass_corpus`, `cross_mode_deletes_nothing_when_check_body_always_says_false` (đột biến: `check_body` lật mọi kết luận ⇒ 0 `Assert` bị xoá; có đối chứng M7 xoá > 0 và `confirm = None` ⇒ 0). 2 test oracle của gt-invcheck (`certified_asserts_never_fail_m7_candidates`, `certified_asserts_never_fail_poisoned_candidates`) qua (release 79,6 s).
+- **Đột biến (`docs/MUT_R1.jsonl`, trường `source`):** 13 TỰ ĐỘNG (`tools/mut.py`, giết 10, sống sót 2 = tương đương theo thiết kế, không biên dịch 1) + 3 TAY (bỏ `retain`, bỏ `*ok`, `None` ⇒ xoá hết: cả 3 giết) ⇒ tự động 13/16.
+- **fail_open:** thêm 1 mục (`crosscheck.rs` `unwrap_or_default`, AN TOÀN: ICE ⇒ tập rỗng ⇒ giữ `Assert`) vào `docs/fail_open_classification.tsv` + baseline (gt-invcheck không nằm trong 13 crate quét).
+- **Phụ thuộc:** gt-invcheck chỉ phụ thuộc crate nội bộ (không crate ngoài mới); `cargo deny` KHÔNG có trên máy này ⇒ job `deny` của CI chưa xác nhận (CHƯA KIỂM). `[profile.dev.package.gt-invcheck] opt-level = 2` (như các crate nóng; vẫn giữ kiểm tràn).
+- **CHƯA KIỂM:** `gate_clean`, CI, Windows (tên test mới cần dispatch `winlist` để vào `platform_tests_windows.list`), `cargo deny`, bản thử trên mã nguồn thật ngoài `tests/pass`, thời gian biên dịch ở `--checks=cross` trên chương trình lớn (đo: ≈ +35 s cho 543 mẫu ở release).
+
+### R8 — nhận thêm vòng lặp bằng hàm xếp hạng do kernel chứng nhận (`gritc check --term=ranking`): **ĐÃ LÀM, CHƯA CHẠY CỔNG SẠCH** (2026-12-16, Claude Sonnet 5.5; nhánh `feat/r8-ranking-accept` từ `d4922c7` = đầu nhánh R1 vì cần `gt-invcheck`; đặc tả `docs/research/SPEC_R1_R8.md` của nhánh `research/open-problems`)
+- **Thay đổi:** lấy crate `crates/gt-rank` (+ `examples/rankbench.rs`, `termsurvey.rs`) từ `origin/research/open-problems`, đăng ký workspace. `gt_term::TermOutput` thêm `e0701_sites` (khối đầu vòng MIR của từng E0701; chỉ vòng `⟳ cond` không có `↓` là `rankable`; `report` KHÔNG đổi). `crates/gt-driver/src/ranking.rs`: với thân có site `rankable`: `gt_rank::guess` + `block_candidates` → `gt_invcheck::check_body_term` (giữ `entry_assumptions` như `options_for`); gỡ E0701 tại (tệp, span) CHỈ KHI mọi site ở đó `rankable`, `(thân, đầu vòng)` có `HeadResult.rank = Some` và bộ kiểm không `gave_up`. Không đụng E0702/E0703, vòng vô hạn thiếu `div`, thân `■`/`□`/hợp đồng, đệ quy. Cờ `--term=ranking` (MẶC ĐỊNH TẮT; cấm cùng `--profile=release*` — mã thoát 3; ghi chú N0607; attestation thêm dòng `term ranking` CHỈ khi bật; `--verbose` in hạng ra stderr, JSON stdout nguyên). Mặc định giữ từng byte (corpus_e2e/golden giữ). `[profile.dev.package.gt-rank/gt-mir] opt-level = 2` (oracle thông dịch 2 triệu bước × 16 đầu vào; vẫn giữ kiểm tràn của dev).
+- **TCB (CHỜ DUYỆT):** phép dịch MIR→ràng buộc của `gt-invcheck` trở thành TCB cho quyết định "vòng này dừng" (R8 nhận THÊM chương trình, khác R1): mục "R8" ở `docs/TCB_INTRINSICS.md` + `docs/PHASE2_ADR_DRAFTS.md` §29. KHÔNG đổi nhãn/READINESS/trạng thái TCB nào khác. `gt-rank` ngoài TCB.
+- **Số đo thật (release, `rankbench 3000 strip narrow`, 127,6 s):** 3000 chương trình; M8 nhận 795; **R8 nhận 1182** (≥ 1182 theo đặc tả); R8 nhận mà M8 bác 549; có đệ quy (R8 không xét) 1350; **R8 nhận mà cạn nhiên liệu (kiểu hẹp) 0**; **M8 nhận, R8 bác (không đệ quy) 0**; cả hai bác & dừng khi thử 107. (54 chương trình "M8 nhận mà cạn nhiên liệu" là chương trình CÓ ĐỆ QUY `r(n)` với oracle chạm giới hạn độ sâu — thuộc M8, ngoài R8; số đo có sẵn từ trước.) Bản sao có đột biến "bỏ `0 ≤ f` trong `check_rf`" cho số liệu GIỐNG HỆT (xem dưới).
+- **Test mới (14):** `crates/gt-driver/tests/ranking_accept.rs` (11): `ranking_only_removes_e0701_on_corpus` (148 mẫu có vòng/biến thể trên `tests/{pass,warn,fail}`: chẩn đoán ranking ⊆ mặc định, E0702/E0703 không đổi, xanh vẫn xanh; ranking gỡ E0701 ở 1 mẫu: `E0701_disjunction_cond`), `ranking_accepts_never_entered_and_counting_up_loops` (`μi ≔ 19u8; ⟳ i <= 14u8 { i ← a0; }` và vòng đếm lên), `ranking_accepts_loops_m8_rejects`, `ranking_keeps_e0701_for_genuinely_infinite_loops` (`⟳ i < 10u8 { i ← i + 0u8; }` vẫn E0701), `ranking_never_touches_infinite_without_div_or_e0702`, `ranking_removes_nothing_when_checker_never_finds_a_rank` (đột biến), `ranking_keeps_error_when_checker_gave_up`, `ranking_filter_covers_every_body_and_only_removes_e0701`, `ranking_never_removes_e0701_of_non_function_bodies`, `ranking_handles_division_and_slice_lengths_soundly`, `cli_flag_verbose_and_release_rules`; `crates/gt-rank/tests/rank_oracle.rs` (3): `r8_accepts_are_sound_on_generated_loops` (**N = 400** seed đầu của rankbench: R8 nhận 156, nhận-mà-cạn-nhiên-liệu 0, M8-nhận-R8-bác 0; dev ≈ 28 s), `rank_candidate_must_be_bounded_below`, `rank_candidates_are_checked_on_every_back_edge_in_any_order`. Bộ sinh/oracle dùng chung `tests/support/bench.rs` với `examples/rankbench.rs`.
+- **Đột biến (`docs/MUT_R8.jsonl`, trường `source`):** 85 dòng = 82 TỰ ĐỘNG (`tools/mut.py` trên `gt-driver/src/ranking.rs` + dòng 419–738 và 899–920 của `gt-invcheck/src/lib.rs`: bộ dịch MIR→ràng buộc và `check_rf`) + 3 TAY. Kết quả: giết 49 (46 tự động + 3 tay), SỐNG SÓT 31 (4 ở `ranking.rs` đều tương đương theo cấu trúc; 27 ở `gt-invcheck` chưa có chương trình thử phân biệt: đường lát qua tham chiếu, ép kiểu có mất mát, gán qua projection, chia hằng k ≤ 0 — ghi từng dòng trong `note`; **CHƯA KIỂM, người duyệt TCB phải đọc các dòng này**), không biên dịch 5. Vòng 1 sống sót 7 ở `ranking.rs` + 33 ở `gt-invcheck` ⇒ thêm 4 test ⇒ giết thêm 3 + 6; vòng oracle độc lập của gt-invcheck (release, 7 lô) KHÔNG giết thêm đột biến nào. **Đột biến bắt buộc theo đặc tả "bỏ `0 ≤ f(ghost)` trong `check_rf` ⇒ rankbench phải bắt": KHÔNG THỎA — rankbench 3000 strip narrow cho đúng 1182/0/0 như bản gốc**, vì với số nguyên có biên mọi chuỗi giảm ngặt đều dừng (không chương trình sinh nào nhận sai); chỉ test khẳng định trực tiếp `rank_candidate_must_be_bounded_below` bắt (xem `docs/PHASE2_ADR_DRAFTS.md` §29.5). Kết quả đã báo điều phối.
+- **fail_open:** +1 mục (`ranking.rs` `unwrap_or_default`, AN TOÀN: ICE/ngắt ⇒ không đầu vòng nào được chứng nhận ⇒ GIỮ E0701) vào `docs/fail_open_classification.tsv` + baseline.
+- **Phụ thuộc:** `gt-rank` chỉ phụ thuộc crate nội bộ (không crate ngoài mới); `cargo deny` KHÔNG có trên máy này ⇒ job `deny` CHƯA KIỂM.
+- **CHƯA KIỂM:** `gate_clean`, CI, Windows (tên test mới cần dispatch `winlist` để vào `platform_tests_windows.list` — KHÔNG tự sửa tệp đó; xem danh sách ở báo cáo), `cargo deny`, 31 đột biến sống sót của bộ dịch, bản thử trên mã nguồn thật ngoài corpus, thời gian biên dịch ở `--term=ranking` trên chương trình lớn, đọc chéo bộ dịch (TCB).
+
+### L17-D4 — GL9 (V4-28, 2026-12-16, Codex)
+- Sau review PR #34, G0107 chặn declare trùng và bảng runtime loại tên Entry. Test trực tiếp `name_tests::untracked_values_v4_28` đỏ ở `7be7e52` (exit 101). `ef97557` quét toàn module, backend 16, lib 2, glir_apps 1, golden_glir 1 đều qua. `5b8eac8` chuyển hàm kiểm lên trước cfg(test) để mut.py quét được, bổ sung ca xen kẽ, giết 20/20 tự động (338,344,1426–1451, backend + lib), fmt và clippy exit 0. CHỜ duyệt và cổng sạch.
+- Kiểm lại sau review bằng `timeout 840 cargo test -p gt-glirllvm --test backend -- --test-threads=2`. Ở `2143247`, 14/15 xanh, gồm đối chứng dương `gl9_trampoline_and_separate_namespaces`. Trên `ef97557`, bỏ riêng lời gọi `check_module_names` (NUL lọt) hoặc thay riêng `get_function(...).is_some()` bằng false (tên trùng bị bắt muộn, sai tiền tố) đều chỉ làm đỏ `gl9_guard_rejects_duplicate_and_truncated_symbols` của `ba14021`, exit 101 mỗi lần. Khôi phục 16/16, exit 0.
+
+- Bước 4 trên `a760ae1`, mỗi lần bỏ riêng một phần trong `gt-glirllvm/src/lib.rs`, chạy `timeout 840 cargo test -p gt-glirllvm --test backend -- --test-threads=2` rồi khôi phục. Bỏ dòng 298 (get_global) exit 0, vì (b) chặn cả hai họ global có trước. Bỏ 299–300 (b) exit 101, hai test đỏ. Bỏ 324–348 (c) exit 0, 15 test ban đầu chưa ép LLVM đổi tên qua được (a)(b).
+- D0 `golden_glir` đo đầu ra `gt_glirgen::lower_module` trên 537 tệp, 22 009 hàm, 13 bước đệm, 0 vi phạm. Chạy lại `2143247` trong worktree riêng, chỉ `gl9_reserved_symbols` ĐỎ (6 ca âm lọt, backend exit 101), `9bbe6e6` sửa. Kiến trúc sư giữ (b), `a760ae1` đổi đối chứng Guard theo §28.5 để vẫn phân biệt tên gần giống với hàm hỗ trợ.
+- Bước 3 do kiến trúc sư chạy, gl9-step3.log: backend 15, corpus_exe 1, glir_apps 1, golden_glir 1 và gt-glir đều qua (hai exit 0). Bước 5 thêm tên Guard chứa NUL và tên trùng, tắt (c) exit 101, khôi phục 16/16 exit 0. Thử global trùng không tới được (c) vì verifier chặn.
+- `tools/mut.py` 2 worker, Cargo tuần tự, lib.rs:298–300,326, chỉ backend. Giết 10/10 tự động và 2/3 tay. Bỏ get_global tương đương có điều kiện vì chỉ glir.g.* và glir.s.* đã có, gt.attestation tạo sau. Tự động 10/13. Xem MUT_V4_L17D.jsonl. CHỜ cổng clone sạch, duyệt GL9 và kiểm Windows.
+- Bước 6b–7 trên `fa5e369`: `cargo test -p gt-glirllvm --test backend -- --list` exit 0, đủ 16/16 tên trong `platform_tests_windows.list` (thêm 3). `cargo fmt --all -- --check` và `cargo clippy -p gt-glirllvm --all-targets -- -D warnings` cùng exit 0.
+
+### L17-E / V4-27 (2026-12-16, Codex)
+- D0 `b5707a8` — phòng thủ trên Linux (8 bit mã thoát hoặc None khi có tín hiệu), tới được trên Windows. `runtime/gt-rt/src/lib.rs:60–63` kẹp 255 trên mọi nền. Giữ `min(255)` ở `runner.rs:111` và `gt-glirllvm/tests/support/mod.rs:270` vì đây là mô phỏng mã chương trình.
+- FB-V4-27, ĐỎ `7f878c2` → sửa `992d7e5`. `cargo test -p gt-driver --lib -- --test-threads=2 exit_status_boundaries` exit 101 trước sửa và khi tắt bằng `git show 7f878c2:crates/gt-driver/src/verdict.rs > crates/gt-driver/src/verdict.rs` (256 thành ProgramExit(255)). Đã phục hồi bản sửa.
+- Linux `df48628`, hai luồng test, exit 0 từng bộ. `cargo test -p gt-driver --lib` 6 đạt, `cargo test -p rig` 65 đạt (3 đo hiệu năng bỏ qua sẵn), `cargo test -p gt-driver --test <bộ>` cli 12, core_exit 4, gate 15.
+- Sổ `MUT_V4_L17D.jsonl` tại `f91267a`. `tools/mut.py` dòng 106–126, hai worker dùng flock, 2 tự động (giết ≥255, sống ≤0 tương đương vì Some(0) đã trả Normal). Hai ca tay >256 và ProgramExit(255) đều bị bắt, exit 101 mỗi ca.
+- `163c2a5` thêm tên test dùng chung vào danh sách Windows. `python3 tools/platform_tests.py` và `python3 -m unittest tools/test_platform_tests.py` exit 0 (2 unittest, có ResourceWarning). CHƯA KIỂM trên Windows. CHỜ cổng sạch.
+
+### L17-E / V4-26 (2026-12-16, Codex)
+- FB-V4-26. D0 tại `/root/codex-tasks/v426-repro`, `target/debug/rig check` exit 0 ghi phụ thuộc ma c → exit 11 sau sửa. Test ĐỎ `8e72f24`, sửa `6b8c67e`. Đảo khai báo a/b không đổi thứ tự BTreeMap nên dùng b/z để đi qua cạnh sai trước.
+- `cargo test -p rig --test rig -- --test-threads=2` trước sửa exit 101 (19 đạt, 1 đỏ). Sau sửa `cargo test -p rig -- --test-threads=2` exit 0 (68 đạt, 3 ignore có sẵn). Trên project.rs ở commit sửa, lần lượt dùng `sed '250d'` (tắt kiểm cache) và `sed '230s/!=/==/'` trên bản gốc rồi chạy lại bộ `--test rig`, cả hai exit 101. Đã khôi phục mã.
+- `tools/mut.py run --workers 2 --max-seconds 840 --resume` dòng 222–237 và 249–252, flock tuần tự Cargo, exit 0. Sổ `MUT_V4_L17E.jsonl` ghi 4 tự động và 2 tay đều bị giết (5 biến thể khác nhau). `cargo test -p rig -- --list` exit 0, đủ 71 tên trong danh sách Windows sau khi thêm 3. Windows thật và cổng sạch CHƯA KIỂM.
+
+### L17-E / V4-34 (2026-12-16, Codex)
+- FB-V4-34, test `cdbfa82` rồi sửa `87edee6`. Trước đây check chỉ băm gt-driver, lsp thêm gt-resolve, gt-types và lsp_frame.rs. Nay mỗi target băm 21 crate và tệp target riêng. Check a5040051203e → bc858467e36b, lsp e7580647adfe → e1b7d30cd4de. Giờ cũ không tính trên băm mới. Ngoài #2, lex 69883f4b8853 và parse 4e3add5928d9 giữ nguyên.
+- Python 3.12.3. `python3 -m unittest tools/test_fuzz_sources.py -v` trước sửa exit 1 (6 ca con). `python3 -m unittest tools/test_fuzz_ingest.py tools/test_fuzz_loop.py tools/test_fuzz_sources.py -v` 14/14, `python3 tools/fuzz_total.py`, `bash -n tools/fuzz_session.sh` đều exit 0.
+- Tắt sửa bằng `sed -i '/^    "crates\/gt-types\/src",/d' tools/fuzz_total.py` rồi `python3 -B -m unittest tools/test_fuzz_sources.py -v` exit 1 (2 ca con). Đã khôi phục. mut.py dành cho Rust nên làm tay theo đặc tả, 3/3 bị bắt (bỏ gt-borrowck, bỏ phụ thuộc gián tiếp lexer/parser, dùng lsp cũ), xem MUT_V4_L17D.jsonl.
+- CHỜ cổng sạch. CHƯA KIỂM phiên fuzz thật trên băm mới.
+
+### L17-E / V4-45..48 (2026-12-17, Codex)
+
+Chỉ sửa oracle đo T1 và test trong gt-glirllvm. Không đổi sản phẩm, TCB, READINESS hay ngưỡng.
+- V4-45 ĐỎ 3eea4a4a → sửa 2dc4e74b · ‘aggregate_alignment_v4_45’, ‘padding_alias_v4_45’, ‘padding_field_escape_v4_45’.
+- V4-46 ĐỎ b9176e10 → sửa 2a83627b · ‘spill_slot_v4_46’, ‘spill_type_v4_46’.
+- V4-47 ĐỎ 00cdd996 → sửa f2f40409 · ‘dead_access_v4_47’, ‘dead_gep_v4_47’, ‘dead_unproven_v4_47’.
+- V4-48 ĐỎ a07b28c8 → sửa 833c3b8e · ‘sinkgep_phi_v4_48’.
+- `bash tools/preflight.sh "$PWD"` exit 0. Linux, env.sh, hai job, một Cargo. `cargo test -p gt-glirllvm --test irnorm -- --test-threads=2` trước mỗi sửa exit 101 (2/2/2/1 test mới đỏ), sau sửa exit 0 (18/20/22/23 xanh). Tắt từng sửa bằng `git show HEAD^:crates/gt-glirllvm/tests/support/irnorm.rs` thay nội dung, test exit 101 đúng các ca trên rồi khôi phục từ HEAD. LLVM bắt lỗi kiểu V4-46 và dominance V4-48. `cargo fmt --all` và Clippy trước commit sửa exit 0.
+- `cargo test -p gt-glirllvm --test irnorm --test glir_option_repeat --test golden_glir --test obs_eq -- --test-threads=2` lần đầu exit 101 (7 glir_option_repeat thiếu libgt_rt.a). Theo E2a-resume, `cargo build --release --manifest-path runtime/gt-rt/Cargo.toml` exit 0 rồi chạy lại exit 0 (23 + 7 + 1 + 10). `cargo fmt -p gt-glirllvm -- --check` và `cargo clippy -p gt-glirllvm --all-targets -- -D warnings` exit 0 cả trước và sau test bổ sung.
+- `python tools/mut.py run --max-seconds 680 --out /tmp/e2auto.jsonl crates/gt-glirllvm/tests/support/irnorm.rs` exit 0, GRIT_MUT_LINES lấy từ git diff -U0 origin/main, GRIT_MUT_TEST là lệnh irnorm trên. 50 giết, 10 sống, 2 không biên dịch (1205, 1258 đổi && let hoặc chuỗi let thành ||). Tay trên bản sao 9 giết, 1 sống. Thêm e693a613 và fe8f2532, irnorm exit 0 (24 rồi 25). Chạy lại với `--only-survivors /tmp/e2auto.jsonl --out /tmp/e2retry.jsonl` exit 0, giết 16 gồm 6 trùng văn bản thay thế đã bị bắt. Tay chạy lại 10/10 exit 101. Sổ dc37e6ce (L17E2-*, tay-L17E2-*) theo ID duy nhất có 60 tự động + 10 tay bị giết, 0 sống, 0 tương đương, 2 không biên dịch.
+- 38a5bdd5 thêm 9 tên, lấy từ --list Linux, chờ dispatch winlist (`cargo test -p gt-glirllvm --test irnorm -- --list` exit 0).
+- corpus_exe đo sau trên cc10e39f (điều phối, VPS): T1 18340/18483, nhỏ 306/449, exit 0, T1 không giảm dưới ngưỡng 18329/295.
+- **CHƯA KIỂM** Windows, cổng clone sạch, corpus_exe_opt. Kiến trúc sư đo tiếp vì aggstore, loadsplit, spill, dead, dead_slot và sinkgep có thể áp dụng ít hơn, làm giảm T1.
+
+### L17-E / V4-50, V4-51 (2026-12-17, Codex)
+
+Chỉ oracle test. Trên nền cc10e39f, chạy `source /root/codex-tasks/env.sh`, runtime đã có. `bash tools/preflight.sh "$PWD"` exit 0. Lệnh chính `cargo test -p gt-glirllvm --test irnorm -- --test-threads=2`. Mỗi hàng ĐỎ exit 101 đúng một test, sửa exit 0, tắt sửa bằng `git show HEAD^:$s >"$s"` rồi chạy lại exit 101 cùng test, khôi phục `git show HEAD:$s >"$s"` với s=crates/gt-glirllvm/tests/support/irnorm.rs. Trước mỗi fix, `cargo fmt --all` và `cargo clippy -p gt-glirllvm --all-targets -- -D warnings` exit 0.
+
+| Phần | ĐỎ | Sửa | Xanh | Test |
+|---|---|---|---:|---|
+| insert_chains | 35fac4e6, f87dcd56 | a30147d0 | 26 | nested_indices_v4_50 |
+| zst | fbbb9a22 | 2a2a5efc | 27 | live_zst_v4_50 |
+| leaf_size | bbd765e9 | 3240c235 | 28 | leaf_overflow_v4_51 |
+| alloca_order | 9c2926ce | 50a42745 | 29 | dynamic_alloca_v4_51 |
+| ovf | b13c1068 | 02b64aba | 29 | overflow_formulas_match_intrinsics_exhaustively_i8 (mở rộng) |
+
+Lượt đầu sau sửa insert_chains exit 101 do ca dương mới đưa IR thô vào full. Trả mã cũ, sửa test đi qua bậc 0 rồi đo ĐỎ lại. Khi soạn dynamic_alloca, hai lần biên dịch exit 101 E0716 trước khi sửa lifetime trong test và đo ĐỎ trên mã cũ. Rà layout và access_in_alloca (gồm slot_offset) đã có checked_mul/checked_add từ E2a. Chỉ nhân và cộng trong leaf_size còn thiếu. sadd/ssub không nới toán hạng.
+
+**V4-50 gep0 SAI, giữ nguyên theo (a).** `find / -name 'LangRef*' 2>/dev/null` exit 1, không có kết quả, /usr/share/doc/llvm-20 không có LangRef. [LangRef LLVM 20.1.0, getelementptr](https://releases.llvm.org/20.1.0/docs/LangRef.html#getelementptr-instruction) ghi “`getelementptr` with all-zero indices is always considered to be `inbounds`, even if the base pointer does not point to an allocated object.” Hai chỉ số 0 không thêm poison và giữ nguyên địa chỉ, kể cả với đối số bất kỳ. Không suy rộng sang chỉ số khác 0 có tổng độ dời 0. Đo exit 0 bằng
+
+```sh
+opt-20 -passes=instsimplify -S <<'IR'
+define ptr @f(ptr %p) {
+ %g = getelementptr inbounds { i32 }, ptr %p, i32 0, i32 0
+ ret ptr %g
+}
+IR
+```
+
+```llvm
+; ModuleID = '<stdin>'
+source_filename = "<stdin>"
+
+define ptr @f(ptr %p) {
+  ret ptr %p
+}
+```
+
+- `cargo test -p gt-glirllvm --test irnorm --test glir_option_repeat --test golden_glir --test obs_eq -- --test-threads=2` exit 0 (29 + 7 + 1 + 10). `cargo fmt -p gt-glirllvm -- --check` và clippy như trên exit 0.
+- L17-E2b, đột biến. Lệnh đầu trỏ --out vào thư mục, exit 1 trước khi chạy. Đổi sang tệp ngoài kho, `python tools/mut.py run --max-seconds 680 --out /tmp/e2bauto.jsonl/run.jsonl "$s"` exit 0. GRIT_MUT_LINES từ git diff -U0 cc10e39f, GRIT_MUT_TEST là lệnh chính, GRIT_MUT_TIMEOUT=20, một worker. 15 giết, 7 sống. Thêm c46fe5a7, chạy --only-survivors exit 0 (7 giết, 1 sống kể cả chạy trùng). Thêm 406268d8, chạy --only-survivors exit 0 (4 giết, gồm 3 trùng). Cả hai lần bổ sung irnorm 31/31 exit 0. Tay trên bản sao bỏ từng kiểm tra, 8 lần exit 101 đúng test. Sổ d8259de7 theo ID duy nhất L17E2b-* và tay-L17E2b-* có 22 tự động, 8 tay, giết 30, sống 0, tương đương 0.
+- `cargo test -p gt-glirllvm --test irnorm -- --list` exit 0, e11a1c96 lấy từ --list Linux, chờ dispatch winlist. fmt check và clippy cuối exit 0.
+- corpus_exe đo sau trên 7ca718be (điều phối, VPS): T1 18340/18483 (bằng E2a), nhỏ 306/449, exit 0 trong 1325 s; backend 16/16, glir_apps 1/1.
+- CHƯA KIỂM corpus_exe_opt, Windows và cổng clone sạch. insert_chains, zst, aggstore khi tràn và alloca_order có thể bắn ít hơn, T1 có thể giảm. Không đổi ngưỡng, TCB hay READINESS.
+
+## L17-E / V4-17, V4-18, V4-20 (2026-12-17, Codex)
+
+- FB-V4-17 `4733888b` → `c066cf82` kiểm đúng cấp thư mục tests. FB-V4-18 `4dd6b18d` → `d58803b6` đếm token và kiểm mọi gốc. FB-V4-20 `503418fd` → `04cb724c` thống nhất phán quyết TSan. Test V4-20 ban đầu đỏ khi chưa có thư viện hàm chung.
+- Theo báo cáo hai lượt trước, `python3 -m unittest tools/test_<tên>.py -v` với main_check, unsafe_inventory, tsan_lib đều exit 1 → 0 → 1 (ĐỎ, sửa, tắt sửa lần lượt 2/13/28 thất bại). `bash -n` bốn script exit 0.
+- Hai lần dừng do PATH thiếu Cargo rồi thiếu libgt_rt.a. Lượt 3 có runtime, source /root/codex-tasks/env.sh. `bash tools/preflight.sh "$PWD"` exit 0. `python3 -m unittest discover -s tools -p 'test_*.py'` exit 0 (149 test, bỏ qua 8, có ResourceWarning).
+- `python3 tools/unsafe_inventory.py` exit 0, 114 → 114 trong 4 tệp. gt-rt 91 → 91, gt-llvm 21 → 21, gt-codegen-llvm và gt-glirllvm mỗi crate 1 → 1, còn lại 0 → 0. Giữ baseline. `bash tools/main_check.sh origin/main~5 origin/main` exit 1 đúng dự kiến (44 tài liệu, 78 công cụ/test/CI, 55 khác gồm gt-borrowck/src/check.rs).
+- `d184088e` ghi 6/6 đột biến tay bị bắt trên bản sao git archive 04cb724c, từng lệnh exit 1 trong MUT_V4_L17D.jsonl. TSan chỉ thử log mẫu và đối chứng giả. TSan thật, gate đầy đủ, CI CHƯA KIỂM.
+
+### L17-E / V4-33 (2026-12-19, Codex)
+- Linux, nền 4c872a12. Preflight và dựng runtime release exit 0. Mọi test Cargo dùng `-- --test-threads=2`. `cargo test -p rig` trước sửa 68 đạt, sau sửa 75 đạt, mỗi lần exit 0 và 3 bỏ qua có sẵn.
+- ĐỎ `f92c949d`. `cargo test -p rig --test rig` exit 101 (20 đạt, 6 đỏ). Tiêu đề có chú thích và đường dẫn có nháy kép lỗi 11, CR bị nhận. Hai ca # và gạch chéo ngược đọc đúng path nhưng lộ lỗi chèn giữa chú thích và mục kế. `cargo test -p rig --lib` exit 101 (E0425 có chủ đích vì chưa có quote).
+- Sửa `e546cec6` dùng chung strip_comment, giữ chú thích trước mục kế, thoát chuỗi và kiểm path qua project::load trước khi khoá. rig new với GRIT_STD có nháy kép rồi rig check exit 0. `cargo fmt --all`, `cargo fmt --check`, `cargo clippy -p rig --all-targets -- -D warnings` exit 0.
+- Tắt bằng git apply -R diff của e546cec6, chạy lại hai lệnh ĐỎ cùng kết quả và exit 101, áp lại diff. Đột biến tay `110f1fd5` trong MUT_V4_L17D.jsonl, 4/4 bị giết (exit 101 từng lượt). Sau khôi phục `cargo test -p rig --lib --test rig` exit 0, 32 đạt.
+- Vận hành, không FB mới. CHƯA KIỂM Windows và cổng sạch. Chuẩn hoá gạch chéo ngược thành / CHƯA ĐỔI. Ca Unix dùng symlink để hai cách viết cùng trỏ một gói.
+- Sáu ca đỏ ở `f92c949d` gồm `add_commented_header`, `add_hash_path`, `add_quote_path`, `add_backslash_path`, `add_control_path`, `new_quote_path`. Trước `d81447ea`, chỉ test đơn vị kiểm thoát `\`. Nay CLI Unix giữ nguyên dấu này và `add_backslash_path` giết tay-FBV433-7. Kiến trúc sư bổ sung bốn ca Unix vào PLATFORM_TESTS.md ở `2aad754f`.
+- Fix2 (review PR #42). `0b4ae90f` chạy `cargo test -p rig --test rig -- add_ --test-threads=2` exit 101, chỉ `add_spaced_header` và `add_spaced_commented_header` đỏ (exit 11 khai báo hai lần). `d2633dc4` dùng chung section_header cho parse và add, chạy lại exit 0 (8 đạt).
+- `d2e86a70` so nguyên văn ba vị trí chèn và mở rộng quote_round_trip qua parse. `cargo test -p rig --lib --test rig` exit 0 (6 + 31 đạt). Đột biến tay 5 và 6 bị giết (101), 7 không chạm tới nhánh lỗi khi quote đúng (31 đạt, exit 0). Đã khôi phục mã. `2cc5fca7` tách kiểm path và sửa cách trình bày tên. Sáu hạn chế FB-V4-33-1 đến 6 đã sửa sau đó ở `d81447ea`.
+- Kiểm cuối Linux fix2 trên `2cc5fca7`. Preflight, `cargo test -p rig -- --test-threads=2` (80 đạt, 3 bỏ qua có sẵn), `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings`, `python tools/platform_tests.py` đều exit 0. CHƯA KIỂM Windows thật và cổng sạch.
+
+## APPSTD — đường dẫn std của apps/ (2026-12-19, Codex)
+
+Trên 4c872a12, kiến trúc sư đo `rig check` trên Linux thoát 11 do ba app trỏ tới `D:/Grit/lib/std`. Chỉ đổi đường dẫn thì thoát 10 vì băm gói gốc gồm manifest và lock còn ghi băm std cũ `c6f6efc3…`.
+- e8d55521 kiểm 14 dự án, đỏ đúng csv2json, difflite và todo (101). 305f6fc5 dùng `../../lib/std`, tạo lại bằng `rig lock` (std `a50161fd…`). Cả ba `rig check` và test hồi quy thoát 0. Bộ rig qua 69, bỏ qua 3, lỗi 0.
+- 480a4fd7 nạp trực tiếp từ kho. glir_apps qua 1/1 (43,722 giây cả dựng). Preflight, platform_tests.py, fmt và Clippy hai crate thoát 0.
+- check_app.py (dev và release-o2) thoát 0, csv2json 148/148, difflite 186/186, todo 110/110. Bốn đột biến tay APPSTD-a…d đều bị bắt (101), khôi phục rồi chạy lại xanh (0). Windows thật và cổng đầy đủ CHƯA KIỂM.
+- Assert tại `e8d55521` (101) — `Đã kiểm 14 dự án (cần ít nhất 14)`<br>`apps/csv2json: không tìm thấy gói tại /root/codex-tasks/apps-red/apps/csv2json/D:/Grit/lib/std: No such file or directory (os error 2)`<br>`apps/csv2json: std phải dùng đường dẫn tương đối (D:/Grit/lib/std)`<br>`apps/difflite: không tìm thấy gói tại /root/codex-tasks/apps-red/apps/difflite/D:/Grit/lib/std: No such file or directory (os error 2)`<br>`apps/difflite: std phải dùng đường dẫn tương đối (D:/Grit/lib/std)`<br>`apps/todo: không tìm thấy gói tại /root/codex-tasks/apps-red/apps/todo/D:/Grit/lib/std: No such file or directory (os error 2)`<br>`apps/todo: std phải dùng đường dẫn tương đối (D:/Grit/lib/std)`
+- APPSTD-fix2 (`b245414a`) — Ngưỡng apps/examples/capstone/solutions lần lượt 3/7/4, thêm bảng đường dẫn. Đột biến tay b2 và d2 đỏ vì đường dẫn dù đã tạo lại lock, e đỏ ở `/a` (đều 101), khôi phục qua 2/2. Đọc `cmd_new` và `find_std` xác nhận `rig new` tạo lock và có thể ghi đường dẫn tương đối từ `GRIT_STD`.
+
+### Phiên Hỗ trợ — gói thư viện lô 1–3 (2026-12-19, kiến trúc sư Claude; Codex viết mã; agy review)
+Lệnh Giang 2026-12-19: mở phiên "Hỗ trợ" song song phiên phát triển chính; Codex và agy cùng làm gói thư viện còn thiếu, phản biện nhau; chỗ vướng do ngôn ngữ chưa hoàn thiện thì dừng phần đó và ghi lại. Không sửa compiler, runtime, `lib/core`, `lib/std` (FREEZE: std chỉ thêm; đổi std đổi băm và lệch `rig.lock` ứng dụng), nên mọi thứ là GÓI MỚI trong `lib/` (bảng ở `lib/README.md`).
+- Quy trình mỗi gói: đặc tả kiến trúc sư (ngoài kho) → Codex: commit test đỏ (thiếu gói) → cài → ≥ 6 đột biến tay (bảng trong README gói; `tools/mut_std.py` chỉ nhận std) → review agy (Gemini Neon: mã + quy trình; Claude Sonnet 5.5: review cuối) → Codex sửa hoặc phản bác từng điểm (vòng `*FIX`). Test `crates/gt-driver/tests/lib_<gói>.rs` so mô hình Rust độc lập ≡ thông dịch MIR ≡ exe LLVM (hàm dùng Arena: mô hình ≡ exe như `std2_lib`).
+- Lô 1 (PR #44, gộp `b4eeb626`): `checksum` (CRC-32, CRC-32C, Adler-32 nối tiếp kiểu zlib), `encoding` (hex, base64, base64url giải mã nghiêm, `out` giữ nguyên khi lỗi, độ dài dùng `*?`/`+?`), `collections` (`Deque` bộ đệm vòng, `Heap` đống cực đại). Neon bắt một lỗi chặn ở TEST (Deque không phủ nở khi đầu nằm giữa bộ đệm) và việc dùng helper nội bộ của std; đã sửa. CI #44 xanh toàn bộ.
+- Lô 2 (PR #45, gộp `ec461750`): `bitops` (phép bit `u64` toàn phần), `random` (SplitMix64, PCG32 khớp véc-tơ công bố, `next_below`/`next_below64` không lệch, `shuffle`), `strutil` (đổi hoa/thường, đếm, thay thế, tách, nối, lặp, căn lề, UTF-8). CI #45 xanh toàn bộ.
+- Lô 3 (PR này): `hashes` (SHA-256 tăng dần theo FIPS 180-4, FNV-1a 32/64, hex), `collections::SortedMap` (mảng sắp + tìm nhị phân, hành vi như `BTreeMap`), `json` (RFC 8259 nghiêm, cây phẳng, ngăn xếp tường minh, độ sâu 512, đọc/ghi), test chung `lib_all_packages.rs` (nạp std + mọi gói `lib/*` qua cùng cổng), vệ sinh test theo review Sonnet (dọn thư mục tạm, bỏ khẳng định thời gian thực, đếm lời gọi thật).
+- Chỗ vướng ngôn ngữ (`docs/LIB_BLOCKERS.md`): LB-1 — E0205 (D7) xét tên module-tệp toàn đồ thị, nên tên gói mới có thể làm gói khác (kể cả std: biến `bits` ở `std.gt:736`) không biên dịch; gói phải đặt tên cục bộ có hậu tố `_`. LB-2 — chưa có phép chuyển mã điểm `u32` sang `char` an toàn nên chưa có `strutil::char_at`. Giới hạn đã gặp và vòng được (không LB): E0702 khi cận vòng là lời gọi `s.len()` (dùng biến cục bộ).
+- CHƯA KIỂM: cổng clone sạch đầy đủ trên các commit này; Windows thật ngoài CI `windows-core`; JSON và hàm dùng Arena qua thông dịch MIR (MIR chưa mô phỏng Arena).
+
+## FB-V4-33 — rig add/new (2026-12-20, Codex)
+
+- ĐỎ `742b7817`. `cargo test -p rig --test rig -- --test-threads=2` exit 101, 32 đạt, 7 đỏ gồm `add_crlf`, `add_rollback_error`, `add_lock_error`, `add_invalid_utf8`, `new_invalid_utf8`, `new_cleanup`, `add_backslash_path`. Ca cuối đổi kỳ vọng có chủ đích theo quyết định 6, dùng thư mục Unix thật `a\b`. Ghi chú cũ về chỉ kiểm thoát `\` bằng test đơn vị chỉ áp dụng trước bản sửa này.
+- Sửa `d81447ea`. Giữ byte gốc, giữ CRLF đồng nhất, báo lỗi hoàn nguyên, phục hồi khi lỗi khoá, kiểm UTF-8 cả ở đối số và std, dọn gói tạo dở, chỉ đổi dấu phân cách trên Windows. Linux, preflight và dựng runtime release exit 0. `cargo test -p rig -- --test-threads=2` exit 0 (88 đạt, 3 bỏ qua có sẵn). `cargo fmt --all`, `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings`, `python tools/platform_tests.py` đều exit 0.
+- Tắt sửa bằng `git show 742b7817:<tệp>` cho cli.rs và main.rs rồi chạy lại lệnh ĐỎ, exit 101 đúng bảy ca trên. Khôi phục mã. Sổ `242bde96`, tay-FBV433-1..7 trong MUT_V4_L17D.jsonl, cả 7 exit 101 đúng test đích, kể cả bỏ thoát gạch ngược trong quote qua CLI. Sau khôi phục, lệnh tích hợp trên exit 0, 39 đạt. Windows thật và cổng sạch CHƯA KIỂM.
+
+### FB-V4-33 fix2 (2026-12-19 UTC, Codex, PR #48)
+
+- Trước `72ea39b3`, lượt kiểm kê đầu thiếu ba tên trong danh sách Windows (`add_crlf`, `add_lock_error`, `new_cleanup`). Sau `72ea39b3` đã bổ sung danh sách và lý do chỉ chạy Unix, kiểm lại đủ 88 tên. Sau `64589315` đủ 92 tên (85 Windows, 7 chỉ Unix). Ở hai lượt đã đủ tên, `cargo test -p rig -- --list > /tmp/vlist`, đối chiếu một chiều bên dưới và `python tools/platform_tests.py` đều exit 0.
+- `8eb533f0` tách thao tác ghi giữ hành vi cũ. `cargo test -p rig --lib manifest_write_error -- --test-threads=2` exit 101 vì đích là thư mục, lỗi OS 21 thiếu “hoàn nguyên thất bại”. `8526935a` thử ghi lại byte gốc và báo kết quả, cùng lệnh exit 0.
+- `2b3cc4d8` thêm test hai nền, phục hồi và ghi khoá với cha không tồn tại. `cargo test -p rig --lib add_tests -- --test-threads=2` exit 0 (4 đạt). `c43f2712` giới hạn chờ FIFO 30 giây, kiểm vị trí đối số và CRLF thiếu xuống dòng cuối. `cargo test -p rig --test rig -- --test-threads=2` exit 0 (39 đạt). `64589315` khôi phục nháy ngược và giải thích dọn gói.
+- `python /tmp/vmut` exit 0. Sổ MUT_V4_L17D.jsonl ghi lệnh và lỗi của từng đột biến tay 8–10 (exit 101). Bỏ hoàn nguyên manifest hoặc khoá làm mất thông báo trong `manifest_write_error` hoặc `lock_write_error`. Luôn đổi dấu khiến `path_separators` nhận `a/b` thay cho `a\b`. Đã phục hồi mã và sửa ghi chú số 4.
+- Linux, `bash tools/preflight.sh "$PWD"`, `cargo fmt --all`, `cargo test -p rig -- --test-threads=2` (92 đạt, 3 bỏ qua có sẵn), `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings` đều exit 0. Windows thật và cổng sạch CHƯA KIỂM.
+
+```bash
+set -eo pipefail
+sed -n 's/: test$//p' /tmp/vlist | LC_ALL=C sort -u >/tmp/vnames
+cat docs/platform_tests_{windows,unix_only}.list | LC_ALL=C sort -u >/tmp/vboth
+LC_ALL=C comm -23 /tmp/vnames /tmp/vboth >/tmp/vmissing
+cat /tmp/vmissing
+wc -l /tmp/vnames /tmp/vmissing
+test ! -s /tmp/vmissing
+```
+
+Kiểm tay Linux bằng Python, exit 0. Giới hạn 190 byte gây lỗi ghi khoá OS 27, hai lần add exit 13. Manifest nguyên byte, khoá cũ nguyên byte hoặc khoá mới bị xoá. Với symlink, add và check --locked exit 0, giữ liên kết. Chạy thêm một lượt (chỉ old, giới hạn 70 byte và kiểm lỗi ghi rig.toml) exit 0, add exit 13, manifest và khoá nguyên byte.
+
+```python
+from pathlib import Path
+import resource, signal, subprocess, tempfile
+rig = Path("target/debug/rig").resolve()
+def limit():
+    signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (size,size))
+for size,mode in [(190,"old"), (190,"new"), (190,"link"), (70,"old")]:
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        for root,name,file,body in [(d,"app","main","ƒ main() → u32 ! ∅ { 0u32 }"),(d/"dep","base","base","◈ ƒ zero() → u32 ! ∅ { 0u32 }")]:
+            (root/"src").mkdir(parents=True)
+            (root/"src"/(file+".gt")).write_text(body+"\n")
+            (root/"rig.toml").write_text(f'[package]\nname = "{name}"\nversion = "0.1.0"\n\n[dependencies]\n')
+        m,k = d/"rig.toml",d/"rig.lock"
+        before = m.read_bytes()
+        if mode=="old": k.write_bytes(b"old")
+        if mode=="link":
+            (d/"real").write_bytes(b"old")
+            k.symlink_to("real")
+        a = subprocess.run([rig,"add","dep"],cwd=d,preexec_fn=None if mode=="link" else limit,capture_output=True,text=True)
+        print(mode,a.returncode,a.stderr)
+        if mode=="link":
+            assert a.returncode==0 and k.is_symlink()
+            subprocess.run([rig,"check","--locked"],cwd=d,check=True)
+        else:
+            assert a.returncode==13 and "os error 27" in a.stderr and m.read_bytes()==before
+            assert ("không ghi được rig.toml" if size==70 else "không ghi được rig.lock") in a.stderr
+            assert (k.read_bytes()==b"old" if mode=="old" else not k.exists())
+```
+
+### FB-V4-33 fix3 (2026-12-20 UTC, Codex, PR #48)
+
+- Linux, `bash tools/preflight.sh "$PWD"` exit 0. `cargo test -p rig -- --test-threads=2` trên `4bea0f17` exit 0 (92 đạt, 3 bỏ qua có sẵn).
+- `3d940135` cho phép tiêm bộ ghi ở cả lần ghi đầu và lần phục hồi. Mã thật vẫn dùng `std::fs::write`. `e99a5ba5` thêm hai test ghi dở trên đĩa và đăng ký cả hai cho Windows. `cargo fmt --all` và `cargo test -p rig --lib add_tests -- --test-threads=2` exit 0 ở từng bước (4 rồi 6 đạt).
+- Đột biến tay 11 và 12 trong `docs/MUT_V4_L17D.jsonl` đều exit 101. `manifest_partial_write` bắt mất rig.toml, `lock_partial_write` bắt mất rig.lock cũ. Khi chưa có khoá, test đòi xoá tệp ghi dở. Đã phục hồi mã sau từng lần. Chạy lại đoạn Python ở fix2 với cả hai giới hạn, exit 0.
+- Kiểm cuối trên `e99a5ba5`, `cargo test -p rig -- --test-threads=2` exit 0 (94 đạt, 3 bỏ qua có sẵn). `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings`, `python tools/platform_tests.py` đều exit 0. Windows thật và cổng sạch CHƯA KIỂM.
+- Lần trích lệnh CI đầu lấy dư phần Windows sau khi Linux khớp, dừng ở YAML `env:` (exit 127). Chạy lại riêng khối Linux theo CI (1554 mục), giữ tên trùng, giao rỗng và diff hai chiều khớp, exit 0.
+
+```bash
+set -eo pipefail
+cargo test --workspace -- --list 2>/tmp/433listlog | grep ': test$' | sed 's/: test$//' | sort > /tmp/433linux
+wc -l /tmp/433linux docs/platform_tests_windows.list docs/platform_tests_unix_only.list
+grep -v -E 'a_locked_file_aborts_io_error|built_exe_does_not_depend_on_llvm_dll|check_runs_without_llvm_on_path' docs/platform_tests_windows.list | sort > /tmp/433win
+if [ -n "$(sort docs/platform_tests_windows.list | comm -12 - <(sort docs/platform_tests_unix_only.list))" ]; then echo "test chỉ-unix lại có trong danh sách Windows"; exit 1; fi
+sort /tmp/433win docs/platform_tests_unix_only.list > /tmp/433expected
+diff /tmp/433expected /tmp/433linux && echo "PLATFORM_DIFF_OK: Linux = Windows trừ 3 test chỉ-Windows cộng test chỉ-unix"
+```
+
+## Cổng sạch Linux trên 35da7c39 (2026-12-20, kiến trúc sư)
+
+- `bash tools/gate_clean.sh 35da7c39 /root/gate-35da7c39 .` trên VPS (Linux, LLVM 20), 19:50→23:26 UTC 19/12: `GATE_RESULT=GREEN`, `TEST_PASSED=1534 FAILED=0 SUITES=320`, `GATE_TREE=8ee1593cb5976b5d7c07c05af9c15980e35a79053ed95719017ea94243e3f1cb`, exit 0. Phủ V4-26, V4-27, V4-33 (cả fix2), V4-34, L17-E2a/E2b, L17-E3, APPSTD và thư viện lô 1–3. Windows CHƯA KIỂM.

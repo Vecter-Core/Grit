@@ -1,0 +1,10 @@
+// Mẫu LSP: `⇲ util::{helper, twice};` — tên trong ngoặc nhọn và đoạn tiền tố `util` của đường dẫn `⇲`.
+⇲ util::{helper, twice};
+ƒ main() → u32 ! ∅ {
+  twice(helper())
+}
+// lsp-def 4:9 => util.gt:1:5
+// lsp-def 2:10 => util.gt:1:5
+// lsp-def 2:16 => util.gt:1:5
+// lsp-def 2:18 => util.gt:2:5
+// lsp-def 2:3 => util.gt:1:1

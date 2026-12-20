@@ -1,5 +1,25 @@
 # STATUS — trạng thái hiện tại của Grit (ĐỌC TỆP NÀY ĐẦU TIÊN)
 
+**Cổng sạch Linux (2026-12-20, kiến trúc sư, VPS)** — `tools/gate_clean.sh` trên main `35da7c39` XANH liền mạch 1 lượt: 1534 test đạt, 0 lỗi, 320 bộ, `GATE_TREE=8ee1593c…`. Phủ các mục ghi "CHỜ cổng sạch" bên dưới đã có trong commit đó (V4-26, V4-27, V4-33, V4-34, L17-E2a/E2b, L17-E3, APPSTD) và thư viện lô 1–3. Windows CHƯA KIỂM; `corpus_exe_opt` nằm trong cổng này.
+
+**FB-V4-33 (2026-12-20, Codex)** — Đã sửa sáu lỗi rig add/new (`d81447ea`). Fix2 PR #48 (`8526935a`) hoàn nguyên cả khi ghi manifest lỗi. Linux 92 đạt, 3 bỏ qua có sẵn, 10/10 đột biến tay bị giết. Windows CHƯA KIỂM. CHỜ cổng sạch.
+
+**L17-E / V4-33 (2026-12-19, Codex)** — Đã sửa TOML của rig (`e546cec6`, fix2 `d2633dc4`: tiêu đề mục có dấu cách). Tại thời điểm đó, Linux `cargo test -p rig` 80 đạt, 3 bỏ qua có sẵn; đột biến tay 6/7 bị giết, 1 không chạm tới (phòng thủ chiều sâu). Từ `d81447ea`, CLI Unix kiểm được thoát `\` qua `add_backslash_path` (tay-FBV433-7). Kết quả mới ở FB-V4-33 phía trên. Windows CHƯA KIỂM. CHỜ cổng sạch.
+
+**APPSTD (2026-12-19, Codex)** — Đã sửa đường dẫn std của ba app (`305f6fc5`). Trên Linux, 14 dự án khớp lock, 444/444 ca khớp. Windows CHƯA KIỂM. CHỜ cổng sạch.
+
+> **2026-12-16 · L17-E / V4-27** — Đã sửa tại `992d7e5`. Test mục tiêu Linux đạt. CHỜ cổng sạch. Windows CHƯA KIỂM.
+
+**L17-E / V4-26 (2026-12-16, Codex)** — Đã sửa kiểm tên gói trong cache của rig (`6b8c67e`). 68 test đạt, 3 bỏ qua có sẵn. CHỜ cổng sạch do kiến trúc sư chạy.
+
+**L17-E / V4-34 (2026-12-16)** — Đã sửa băm check/lsp (`87edee6`), CHỜ cổng sạch. Giờ trên băm mới CHƯA KIỂM.
+
+**2026-12-17 · L17-E2b** V4-50, V4-51 đã sửa trong oracle irnorm. Phần gep0 SAI. corpus_exe đo trên 7ca718be: T1 18340/18483, nhỏ 306/449 (ngưỡng 18329/295), xanh. CHỜ cổng sạch, corpus_exe_opt và winlist Windows. Xem HISTORY.
+
+**2026-12-17 · L17-E2a** V4-45..48 đã sửa trong oracle irnorm. corpus_exe đo trên cc10e39f: T1 18340/18483, nhỏ 306/449, xanh. CHỜ cổng sạch, corpus_exe_opt và winlist Windows. Xem HISTORY.
+
+**L17-E3 (2026-12-17, Codex, cục bộ)** — V4-17/18/20 đã sửa. Bộ Python đạt (149 test, bỏ qua 8), 6/6 đột biến tay bị bắt. TSan thật, cổng sạch và CI CHƯA KIỂM. Xem HISTORY mục L17-E.
+
 > Lập 2026-11-21 (GÓI 12) bằng cách GỘP và nén: `HANDOFF`, `PROJECT_STATUS`, `READINESS`, `PENDING_GIANG`, `SEED_FINISH_LINE`, `KNOWN_LIMITATIONS_DIGEST`. Cập nhật tại commit 44b7fd3.
 > Số liệu bên dưới được CHÉP từ các tài liệu đó (ngày ghi kèm), **không đo lại** trừ chỗ ghi "ĐO 2026-11-21". Bản gốc còn nguyên trong git: `git show e8a8ae5:docs/<TÊN>.md`.
 > Lịch sử từng gói: `docs/HISTORY.md`. Kế hoạch tiếp: `docs/ROADMAP.md` (gần) và `docs/PHASE2_PLAN.md` (Giai đoạn 2). Giới hạn kỹ thuật chi tiết: `docs/KNOWN_LIMITATIONS.md`.
@@ -26,6 +46,10 @@ Nhãn hiện hành: **`1.0.0-rc7`** (ứng viên, **CHƯA** phải `1.0.0-seed`)
 
 **L17-CI+G15 (2026-12-15, Sonnet; nhánh `claude/cool-cray-hqha6n`; CHỜ cổng sạch + CI trên mã cuối):** sửa 4 job CI đỏ (deny/serde yanked, nollvm, clippy Windows, danh sách test Windows thật + `platform_tests_unix_only.list`; `deny`/`linux-nollvm`/`determinism` XANH ở run `49493421327`, `windows-core` các bước XANH, `linux-gate` đỏ nhanh ở bước diff danh sách đã sửa sau đó — CHƯA có run xanh trên mã cuối); G12(b) kiểm đích; Guard G15 (V4-14, §28.9 (a)) — G14/G15/G16/G12(b) đều CHỜ DUYỆT. Nhãn GIỮ `1.0.0-rc7`; KHÔNG đổi READINESS/trạng thái TCB. Chi tiết: HISTORY "L17-CI+G15".
 
+**R1 (2026-12-16, Sonnet; nhánh `feat/r1-invcheck-crosscheck`; CHƯA cổng sạch/CI):** `gritc check --checks=cross` (mặc định TẮT) chỉ xoá `Assert` khi M7 xoá VÀ gt-invcheck (ngoài TCB) xác nhận: 356/362 trên `tests/pass`, "thêm" 104 không xoá; xem HISTORY mục R1.
+
+**R8 (2026-12-16, Sonnet; nhánh `feat/r8-ranking-accept` từ đầu nhánh R1; CHƯA cổng sạch/CI):** `gritc check --term=ranking` (mặc định TẮT, cấm với release) chỉ GỠ E0701 của vòng `⟳ cond` khi kernel chứng nhận hàm xếp hạng: `rankbench 3000 strip narrow` R8 nhận 1182, nhận-mà-cạn-nhiên-liệu 0, M8-nhận-R8-bác 0; phép dịch của gt-invcheck thành TCB cho quyết định đó (`TCB_INTRINSICS.md` mục R8, CHỜ DUYỆT); đột biến 49/80 giết, 31 sống sót ghi `docs/MUT_R8.jsonl`; xem HISTORY mục R8.
+
 **Ghi chú duyệt (2026-12-15, cập nhật):** `crates/gt-codegen-llvm/src/lower.rs` và diff Guard G14, G15, G16, G8′, G12(b) ĐÃ DUYỆT lúc 16:04 UTC 2026-12-15 sau khi Opus đọc chéo, không thấy lỗi an toàn (nguồn: tin liên phiên được Giang cho phép; văn bản gốc không có trong commit; thay căn cứ cũ ở `abe0f94`). Mọi nhãn/READINESS/TCB khác KHÔNG đổi; Guard G11, G12 (không (b)) vẫn CHỜ DUYỆT; GL1–GL9 CHỜ DUYỆT; Windows/COFF đầy đủ CHƯA KIỂM.
 
 **GÓI 12 phần 2 (2026-11-21):** mượn hai pha (ADR-C14), ép `&[T; N]` → `&[T]` (ADR-C15), vòng/đệ quy qua `/` và `%` chứng minh được dừng
@@ -50,7 +74,7 @@ Nhãn hiện hành: **`1.0.0-rc7`** (ứng viên, **CHƯA** phải `1.0.0-seed`)
 - Không thêm cú pháp/từ khoá/intrinsic nếu chưa có ADR + hợp đồng TCB. Phiên viết chương trình Grit chỉ sửa `apps/` và ghi `docs/USER_BUGS.md`.
 
 ## 4. Điều kiện chuyển Giai đoạn (GRIT_PLAN §7) — 12 điều kiện (kiểm 2026-11-18, giữ nguyên tới nay)
-Đạt: **#4** (mã lỗi có tài liệu + test), **#7** (Obligation IR đóng băng, ADR-039), **#11** (E0601/E0307), **#12** (capability). Đạt có điều kiện: **#1** (test xanh; còn false negative tiềm ẩn), **#3** (6 dogfood + benchmark, một máy), **#5** (tái lập ở `dev`; chưa `release`), **#9** (đột biến 361/591/554: chấp nhận bằng lập luận + 24.143 chương trình đo máy), **#10** (191 đột biến M7 nhóm nguy hiểm: 30 chỉ có lập luận; `--checks=all` mặc định). **Chưa**: **#2** ĐẠT (2026-12-14, Giang chạy trên Windows: lexer 24,08 h / parser 24,07 h TRÊN BĂM HIỆN TẠI `69883f4b8853`/`4e3add5928d9`, 288 phiên `ok`, 0 phiên lỗi; `python tools/fuzz_total.py --done-on-current-hash` exit 0; mã lexer/parser không đổi băm kể từ đó; fuzz `check` chưa nằm trong điều kiện 24 h), **#6** (Giang đọc KNOWN_LIMITATIONS), **#8** (schema JSON đã khoá; LSP mới có chẩn đoán/định dạng/hover/định nghĩa cấp item; bước 1 cứng hoá chống sập đã làm 2026-12-15, CHƯA cổng sạch — xem HISTORY "LSP bước 1"; còn bước 2–4 của docs/LSP_DESIGN.md). **Phase 1 CHƯA xong.**
+Đạt: **#4** (mã lỗi có tài liệu + test), **#7** (Obligation IR đóng băng, ADR-039), **#11** (E0601/E0307), **#12** (capability). Đạt có điều kiện: **#1** (test xanh; còn false negative tiềm ẩn), **#3** (6 dogfood + benchmark, một máy), **#5** (tái lập ở `dev`; chưa `release`), **#9** (đột biến 361/591/554: chấp nhận bằng lập luận + 24.143 chương trình đo máy), **#10** (191 đột biến M7 nhóm nguy hiểm: 30 chỉ có lập luận; `--checks=all` mặc định). **Chưa**: **#2** ĐẠT (2026-12-14, Giang chạy trên Windows: lexer 24,08 h / parser 24,07 h TRÊN BĂM HIỆN TẠI `69883f4b8853`/`4e3add5928d9`, 288 phiên `ok`, 0 phiên lỗi; `python tools/fuzz_total.py --done-on-current-hash` exit 0; mã lexer/parser không đổi băm kể từ đó; fuzz `check` chưa nằm trong điều kiện 24 h), **#6** (Giang đọc KNOWN_LIMITATIONS), **#8** (schema JSON đã khoá; LSP mới có chẩn đoán/định dạng/hover/định nghĩa cấp item; bước 1 cứng hoá chống sập và bước 3 hover mọi biểu thức/định nghĩa theo `Res::Def`/phương thức/trường đã làm 2026-12-15, CHƯA cổng sạch — xem HISTORY "LSP bước 1", "LSP bước 3"; bước 2 (fuzz khung `lsp_frame`: 55.168 lượt/660 s ở băm `8df3b7dad284`, 0 sập, ≥ 10 phút Q-LSP6 — nhưng chưa có job CI, CHƯA KIỂM trên Windows) và bước 4 phần oracle chéo (LSP ≡ `check --json` trên 1277/1277 mẫu đơn tệp của `tests/{pass,fail,warn}`, bỏ qua 17 mẫu nhiều tệp; phát hiện và sửa FB-LSP4-01) đã làm 2026-12-15, CHƯA cổng sạch (`gate_clean` do điều phối chạy): còn `gate_clean` xanh liền mạch trên đúng mã rồi mới đề nghị đổi nhãn #8 — xem HISTORY "LSP bước 2 và 4"). **Nhãn #8 KHÔNG đổi (vẫn Chưa).** **Phase 1 CHƯA xong.**
 
 ## 5. Điều kiện nhãn `1.0.0-seed` (sáu mục A1–A6; định nghĩa: mục 9 dưới)
 | Mục | Trạng thái | Ghi chú |
@@ -73,9 +97,11 @@ Nhãn hiện hành: **`1.0.0-rc7`** (ứng viên, **CHƯA** phải `1.0.0-seed`)
 **Việc chỉ người làm được**: đọc `KNOWN_LIMITATIONS.md` (#6); thử `editors/vscode` trong VS Code thật (`docs/QUICKSTART_VSCODE.md`); mở hai phiên capstone sạch (Haiku 5.5, Sonnet 5.5; `docs/CAPSTONE.md`); fuzz qua đêm `bash tools/fuzz_loop.sh 26 --parallel` (đóng WSL/trình duyệt để bộ nhớ ảo ≥ 4 GB); cài đặt GitHub (Secret scanning, Push protection, Private vulnerability reporting, Actions chỉ-đọc).
 **Việc AI làm được khi có lệnh**: cổng Linux rc7; S3 (fuzz WSL + TSan); S4 (độ phủ nhóm D); fuzz typechecker trong `fuzz.yml` (target `check` ĐÃ thêm 2026-12-03, chưa chạy trên GitHub; xem HISTORY); phiên Opus đọc mã checker (R11c).
 
-**L17-D3 (2026-12-15, Sonnet 5.5; ĐÃ DUYỆT 2026-12-15 16:04 UTC (G16, G14, G8′, G15, G12(b)); cổng clone sạch Linux XANH trên fad3f1a: 1420/0/294; G15/G12(b)/CI: cổng sạch Linux XANH trên d252201 1426/0/294 + CI run 49498097557 xanh gồm windows-core và linux-gate; fail_open 593/0 mới; Windows/COFF đầy đủ CHƯA KIỂM):** IR Guard G16 (V4-15, không panic), G14 (V4-12, cấm `section`), G8′ (V4-13a, GEP qua lưới chữ) đã làm; V4-13b có test khoá (G12 đã đóng); xem `docs/HISTORY.md` (L17-D3), `docs/FIELD_BUGS.md` FB-V4-12/13/15, `docs/V4_TRIAGE.md` hàng "L17-D3 D0". **G15 (V4-14) DỪNG theo §28.4/§28.6(1):** D0 đo `noreturn` ở điểm gọi `gritrt_abort` (5 518 lần) — Opus chọn (a) danh sách cho phép đóng (ADR §28.9, `875274b`); chưa làm. Chưa làm: D4 (GL9). Windows/COFF CHƯA KIỂM.
+**L17-D4 (2026-12-16)** GL9 (FB-V4-28) đã sửa phòng thủ ở `9bbe6e6`. CHỜ cổng clone sạch và duyệt hợp đồng. Windows/COFF CHƯA KIỂM.
 
-**L17-D2 (2026-12-15, Sonnet 5.5; CHỜ DUYỆT, cổng clone sạch Linux XANH trên 50b5d33):** verifier GLIR GL1–GL5, GL7, GL8 đã làm (V4-07/40/41/42a,b/43; xem `docs/HISTORY.md`, `docs/FIELD_BUGS.md` FB-V4-07/40/41/42/43). **GL6 (V4-42c) BỎ theo ADR §28.8** (không phải lỗi; GLIR tách họ bằng cú pháp; va chạm LLVM thuộc GL9); hai test GL1/GL4 đổi đã được Opus duyệt hợp lệ. Cổng sạch Linux trên `50b5d33`: XANH (1413/0/294, fail_open 593/0 mới); Windows/COFF CHƯA KIỂM. **Chưa làm:** D4 (GL9); D3 xem dòng L17-D3 ngay trên.
+**L17-D3 (2026-12-15, Sonnet 5.5; ĐÃ DUYỆT 2026-12-15 16:04 UTC (G16, G14, G8′, G15, G12(b)); cổng clone sạch Linux XANH trên fad3f1a: 1420/0/294; G15/G12(b)/CI: cổng sạch Linux XANH trên d252201 1426/0/294 + CI run 49498097557 xanh gồm windows-core và linux-gate; fail_open 593/0 mới; Windows/COFF đầy đủ CHƯA KIỂM):** IR Guard G16 (V4-15, không panic), G14 (V4-12, cấm `section`), G8′ (V4-13a, GEP qua lưới chữ) đã làm; V4-13b có test khoá (G12 đã đóng); xem `docs/HISTORY.md` (L17-D3), `docs/FIELD_BUGS.md` FB-V4-12/13/15, `docs/V4_TRIAGE.md` hàng "L17-D3 D0". **G15 (V4-14) DỪNG theo §28.4/§28.6(1):** D0 đo `noreturn` ở điểm gọi `gritrt_abort` (5 518 lần) — Opus chọn (a) danh sách cho phép đóng (ADR §28.9, `875274b`); chưa làm. Windows/COFF CHƯA KIỂM.
+
+**L17-D2 (2026-12-15, Sonnet 5.5; CHỜ DUYỆT, cổng clone sạch Linux XANH trên 50b5d33):** verifier GLIR GL1–GL5, GL7, GL8 đã làm (V4-07/40/41/42a,b/43; xem `docs/HISTORY.md`, `docs/FIELD_BUGS.md` FB-V4-07/40/41/42/43). **GL6 (V4-42c) BỎ theo ADR §28.8** (không phải lỗi; GLIR tách họ bằng cú pháp; va chạm LLVM thuộc GL9); hai test GL1/GL4 đổi đã được Opus duyệt hợp lệ. Cổng sạch Linux trên `50b5d33`: XANH (1413/0/294, fail_open 593/0 mới); Windows/COFF CHƯA KIỂM.
 
 ## 8. Quyết định đã ỦY QUYỀN cho kiến trúc sư (2026-11-18/20; Giang đảo được bằng một tin nhắn)
 - #9 (361/591/554) chấp nhận có điều kiện; #10 (30 đột biến M7 chỉ có lập luận) chấp nhận có điều kiện, **`--checks=proven` giữ THỬ NGHIỆM** (bị từ chối cùng `release*`, không làm mặc định).

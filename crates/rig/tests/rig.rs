@@ -714,3 +714,437 @@ fn ancestor_and_descendant_with_same_package_name_are_rejected() {
     assert!(err(&o).contains("cùng tên `foo`"), "{}", err(&o));
     assert!(!d.join("root").join("rig.lock").exists());
 }
+
+fn diamond(shared: &str, declared: &str, reverse: bool) -> PathBuf {
+    let root = tmp("diamond");
+    let mut deps = [(shared, shared), ("b", "b")];
+    if reverse {
+        deps.reverse();
+    }
+    write(&root, "rig.toml", &manifest("app", &deps));
+    write(&root, "src/app.gt", "ƒ main() → u32 ! ∅ { 0u32 }\n");
+    for (name, dependencies) in [
+        (shared, manifest(shared, &[])),
+        ("b", manifest("b", &[(declared, &format!("../{shared}"))])),
+    ] {
+        let dir = root.join(name);
+        write(&dir, "rig.toml", &dependencies);
+        write(
+            &dir,
+            &format!("src/{name}.gt"),
+            "◈ ƒ value() → u32 ! ∅ { 1u32 }\n",
+        );
+    }
+    root
+}
+
+#[test]
+fn cached_dependency_rejects_wrong_name() {
+    for reverse in [false, true] {
+        let o = rig(&diamond("a", "c", reverse), &["check"]);
+        assert_eq!(code(&o), 11, "{}", err(&o));
+        assert!(
+            err(&o).contains("tên gói là `a` nhưng được khai là phụ thuộc `c`"),
+            "{}",
+            err(&o)
+        );
+    }
+}
+
+#[test]
+fn first_dependency_visit_rejects_wrong_name() {
+    // BTreeMap duyệt b trước z dù gốc khai z trước.
+    let o = rig(&diamond("z", "c", false), &["check"]);
+    assert_eq!(code(&o), 11, "{}", err(&o));
+    assert!(
+        err(&o).contains("tên gói là `z` nhưng được khai là phụ thuộc `c`"),
+        "{}",
+        err(&o)
+    );
+}
+
+#[test]
+fn diamond_loads_shared_package_once() {
+    let project = rig::project::load(&diamond("a", "a", false)).expect("hình thoi hợp lệ");
+    assert_eq!(project.pkgs.iter().filter(|p| p.name == "a").count(), 1);
+}
+
+fn add_fixture(path: &str, header: &str) -> PathBuf {
+    let d = tmp("add");
+    write(
+        &d,
+        "rig.toml",
+        &format!("{header}\n\n# package\n[package]\nname = \"app\"\nversion = \"0.1.0\"\n"),
+    );
+    write(&d, "src/main.gt", "ƒ main() → u32 ! ∅ { 0u32 }\n");
+    let dep = d.join(path);
+    write(&dep, "rig.toml", &manifest("base", &[]));
+    write(&dep, "src/base.gt", "◈ ƒ zero() → u32 ! ∅ { 0u32 }\n");
+    d
+}
+
+fn check_add(d: &Path, path: &str, expected: &str) {
+    let o = rig(d, &["add", path]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let m = rig::project::parse_manifest(d).unwrap();
+    assert_eq!(m.deps, [("base".to_string(), expected.to_string())]);
+    let text = std::fs::read_to_string(d.join("rig.toml")).unwrap();
+    assert_eq!(
+        text.lines()
+            .filter(|l| l
+                .split('#')
+                .next()
+                .unwrap()
+                .trim()
+                .strip_prefix('[')
+                .and_then(|s| s.strip_suffix(']'))
+                .map(str::trim)
+                == Some("dependencies"))
+            .count(),
+        1
+    );
+    assert!(text.contains("\n\n# package\n[package]"), "{text}");
+    assert!(
+        std::fs::read_to_string(d.join("rig.lock"))
+            .unwrap()
+            .contains("name = \"base\"")
+    );
+}
+
+#[test]
+fn add_commented_header() {
+    check_add(&add_fixture("dep", "[dependencies] # deps"), "dep", "dep");
+}
+
+#[test]
+fn add_hash_path() {
+    check_add(&add_fixture("a#b", "[dependencies]"), "a#b", "a#b");
+}
+
+#[cfg(unix)]
+#[test]
+fn add_quote_path() {
+    check_add(&add_fixture("a\"b", "[dependencies]"), "a\"b", "a\"b");
+}
+
+#[cfg(unix)]
+#[test]
+fn add_backslash_path() {
+    let d = add_fixture(r"a\b", "[dependencies]");
+    check_add(&d, r"a\b", r"a\b");
+    assert!(
+        std::fs::read_to_string(d.join("rig.toml"))
+            .unwrap()
+            .contains(r#"path = "a\\b""#)
+    );
+    let o = rig(&d, &["check"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+}
+
+#[cfg(unix)]
+#[test]
+fn add_control_path() {
+    let d = add_fixture("a\rb", "[dependencies]");
+    let file = d.join("rig.toml");
+    let before = std::fs::read(&file).unwrap();
+    let o = rig(&d, &["add", "a\rb"]);
+    assert_eq!(code(&o), 11, "{}", err(&o));
+    assert_eq!(std::fs::read(file).unwrap(), before);
+    assert!(!d.join("rig.lock").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn new_quote_path() {
+    let d = tmp("parent\"");
+    let std_dir = d.join("std\"");
+    copy_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/std"),
+        &std_dir,
+    );
+    let o = Command::new(env!("CARGO_BIN_EXE_rig"))
+        .current_dir(&d)
+        .env("GRIT_STD", &std_dir)
+        .args(["new", "app"])
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let app = d.join("app");
+    assert_eq!(
+        rig::project::parse_manifest(&app).unwrap().deps,
+        [("std".to_string(), std_dir.display().to_string())]
+    );
+    let o = rig(&app, &["check"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+}
+
+#[test]
+fn add_spaced_header() {
+    check_add(&add_fixture("dep", "[ dependencies ]"), "dep", "dep");
+}
+
+#[test]
+fn add_spaced_commented_header() {
+    check_add(&add_fixture("dep", "[dependencies ] # c"), "dep", "dep");
+}
+
+fn check_insert(before: &str, after: &str) {
+    let d = add_fixture("dep", "[dependencies]");
+    write(&d, "other/rig.toml", &manifest("other", &[]));
+    write(&d, "other/src/other.gt", "◈ ƒ zero() → u32 ! ∅ { 0u32 }\n");
+    write(&d, "rig.toml", before);
+    let o = rig(&d, &["add", "dep"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert_eq!(std::fs::read_to_string(d.join("rig.toml")).unwrap(), after);
+}
+
+const PACKAGE: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\n";
+const ENTRY: &str = "base = { path = \"dep\" }\n";
+
+#[test]
+fn add_final_comment() {
+    let before = format!("{PACKAGE}[dependencies]\n# end\n");
+    check_insert(&before, &format!("{before}{ENTRY}"));
+}
+
+#[test]
+fn add_existing_before_package() {
+    let deps = "[dependencies]\nother = { path = \"other\" }\n";
+    check_insert(
+        &format!("{deps}{PACKAGE}"),
+        &format!("{deps}{ENTRY}{PACKAGE}"),
+    );
+}
+
+#[test]
+fn add_disabled_header() {
+    check_insert(
+        &format!("[dependencies]\n# [dev]\n{PACKAGE}"),
+        &format!("[dependencies]\n{ENTRY}# [dev]\n{PACKAGE}"),
+    );
+}
+
+// Nhận ra cả đường dẫn Windows khi chạy trên Linux.
+fn is_absolute_dep_path(path: &str) -> bool {
+    path.starts_with(['/', '\\'])
+        || matches!(path.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', ..])
+}
+
+#[test]
+fn dep_path_absoluteness_is_detected_on_every_platform() {
+    for path in ["/a", r"\a", "//srv/x", r"\\srv\x", "D:/x", "d:x", r"C:\x"] {
+        assert!(
+            is_absolute_dep_path(path),
+            "phải là đường dẫn tuyệt đối: {path}"
+        );
+    }
+    for path in ["../../lib/std", "lib/std", "./x"] {
+        assert!(
+            !is_absolute_dep_path(path),
+            "phải là đường dẫn tương đối: {path}"
+        );
+    }
+}
+
+#[test]
+fn in_repo_rig_projects_use_relative_paths_and_match_their_lock() {
+    use std::fs;
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut failures = Vec::new();
+    for (base, min) in [("apps", 3), ("examples", 7), ("capstone/solutions", 4)] {
+        let mut count = 0;
+        for entry in fs::read_dir(repo.join(base)).expect("đọc thư mục dự án") {
+            let dir = entry.expect("đọc mục thư mục").path();
+            if !dir.metadata().expect("đọc thông tin đường dẫn").is_dir()
+                || !dir
+                    .join("rig.toml")
+                    .try_exists()
+                    .expect("kiểm tra rig.toml")
+            {
+                continue;
+            }
+            count += 1;
+            let name = dir
+                .strip_prefix(&repo)
+                .expect("dự án nằm trong kho")
+                .display();
+            let manifest = match rig::project::parse_manifest(&dir) {
+                Ok(m) => m,
+                Err(e) => {
+                    failures.push(format!("{name}: {e}"));
+                    continue;
+                }
+            };
+            for (dep, path) in manifest.deps {
+                if is_absolute_dep_path(&path) {
+                    failures.push(format!(
+                        "{name}: {dep} phải dùng đường dẫn tương đối ({path})"
+                    ));
+                }
+            }
+            let result = rig::project::load(&dir).and_then(|project| {
+                let lock = fs::read_to_string(dir.join("rig.lock"))
+                    .map_err(|e| format!("rig.lock: {e}"))?;
+                rig::lock::verify(&project, &lock)
+            });
+            if let Err(e) = result {
+                failures.push(format!("{name}: {e}"));
+            }
+        }
+        if count < min {
+            failures.push(format!("{base}: đã kiểm {count} dự án, cần ít nhất {min}"));
+        }
+    }
+    failures.sort();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn add_crlf() {
+    let d = add_fixture("dep", "[dependencies]");
+    let file = d.join("rig.toml");
+    let before = manifest("app", &[]).replace("\n", "\r\n");
+    for before in [before.as_str(), before.strip_suffix("\r\n").unwrap()] {
+        write(&d, "rig.toml", before);
+        write(&d, "bad/rig.toml", &manifest("bad", &[]));
+        assert_eq!(code(&rig(&d, &["add", "bad"])), 11);
+        assert_eq!(std::fs::read(&file).unwrap(), before.as_bytes());
+        assert_eq!(code(&rig(&d, &["add", "dep"])), 0);
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            manifest("app", &[("base", "dep")]).replace("\n", "\r\n")
+        );
+        assert_eq!(code(&rig(&d, &["check"])), 0);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn add_rollback_error() {
+    let d = add_fixture("dep", "[dependencies]");
+    write(
+        &d,
+        "dep/rig.toml",
+        &manifest("base", &[("nested", "nested")]),
+    );
+    let nested = d.join("dep/nested");
+    std::fs::create_dir(&nested).unwrap();
+    let fifo = nested.join("rig.toml");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .expect("add_rollback_error cần lệnh mkfifo")
+            .success(),
+        "mkfifo không tạo được FIFO"
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rig"))
+        .current_dir(&d)
+        .args(["add", "dep"])
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Khi đầu đọc mở FIFO, manifest mới đã ghi. EOF khiến load lỗi.
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(std::fs::OpenOptions::new().write(true).open(fifo));
+    });
+    let writer = rx
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .unwrap_or_else(|e| {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("rig add không mở FIFO trong 30 giây: {e}");
+        })
+        .unwrap();
+    let file = d.join("rig.toml");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    drop(writer);
+    let o = child.wait_with_output().unwrap();
+    assert_eq!(code(&o), 11);
+    let msg = err(&o);
+    assert!(
+        msg.contains("hoàn nguyên thất bại")
+            && msg.contains(file.to_str().unwrap())
+            && msg.contains("os error")
+            && !msg.contains("đã hoàn nguyên"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn add_lock_error() {
+    let d = add_fixture("dep", "[dependencies]");
+    let file = d.join("rig.toml");
+    let before = std::fs::read(&file).unwrap();
+    write(&d, "rig.lock/keep", "ok");
+    assert_eq!(code(&rig(&d, &["add", "dep"])), 13);
+    assert_eq!(std::fs::read(file).unwrap(), before);
+    assert_eq!(std::fs::read(d.join("rig.lock/keep")).unwrap(), b"ok");
+}
+
+#[cfg(unix)]
+#[test]
+fn add_invalid_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let d = add_fixture("dep", "[dependencies]");
+    let bad = std::ffi::OsStr::from_bytes(b"a\xff");
+    std::fs::rename(d.join("dep"), d.join(bad)).unwrap();
+    write(&d, "rig.lock", "old");
+    let before = std::fs::read(d.join("rig.toml")).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_rig"))
+        .current_dir(&d)
+        .arg("add")
+        .arg(bad)
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 11, "{}", err(&o));
+    assert!(
+        err(&o).contains("UTF-8")
+            && err(&o).contains("đối số thứ 2")
+            && err(&o).contains(&format!("{bad:?}"))
+    );
+    assert_eq!(std::fs::read(d.join("rig.toml")).unwrap(), before);
+    assert_eq!(std::fs::read(d.join("rig.lock")).unwrap(), b"old");
+}
+
+#[cfg(unix)]
+#[test]
+fn new_invalid_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let d = tmp("invalid");
+    let std_dir = d.join(std::ffi::OsStr::from_bytes(b"a\xff"));
+    copy_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/std"),
+        &std_dir,
+    );
+    let o = Command::new(env!("CARGO_BIN_EXE_rig"))
+        .current_dir(&d)
+        .env("GRIT_STD", std_dir)
+        .args(["new", "app"])
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 11);
+    assert!(err(&o).contains("UTF-8"), "{}", err(&o));
+    assert!(!d.join("app").exists());
+}
+
+#[test]
+fn new_cleanup() {
+    let d = tmp("cleanup");
+    write(&d, "std/rig.toml", "[broken");
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_rig"))
+            .current_dir(&d)
+            .env("GRIT_STD", d.join("std"))
+            .args(["new", "app"])
+            .output()
+            .unwrap()
+    };
+    assert_eq!(code(&run()), 11);
+    assert!(!d.join("app").exists());
+    write(&d, "app/keep", "ok");
+    assert_eq!(code(&run()), 13);
+    assert_eq!(std::fs::read(d.join("app/keep")).unwrap(), b"ok");
+}

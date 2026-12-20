@@ -1,0 +1,237 @@
+// Hàng đợi vòng. slots.len() là số ô đã khởi tạo, n là số ô sống.
+// Mọi phương thức thuần không abort. {mem} chỉ có thể abort khi hết bộ nhớ.
+◈ ▢ Deque<'a, T> { slots: Vec<'a, T>, head: usize, n: usize }
+
+// i < cap và head < cap. Trừ trước khi cộng để không tràn.
+ƒ position(head: usize, i: usize, cap_: usize) → usize ! ∅ {
+  tail_ ≔ cap_ - head;
+  ⎇ i < tail_ { head + i } ⇝ { i - tail_ }
+}
+
+⊐ <'a, T: Copy> Deque<'a, T> {
+  // Tạo rỗng, chưa cấp ô.
+  ƒ new(a: &'a Arena) → Deque<'a, T> ! {mem} {
+    Deque { slots: Vec::new(a), head: 0usize, n: 0usize }
+  }
+  // Số phần tử sống.
+  ƒ len(&self) → usize ! ∅ { self.n }
+  // Đúng khi không có phần tử.
+  ƒ is_empty(&self) → bool ! ∅ { self.n == 0usize }
+  // Số ô có thể dùng trước lần nở tiếp theo.
+  ƒ capacity(&self) → usize ! ∅ { self.slots.len() }
+  // Đọc theo thứ tự từ đầu, ngoài biên trả None.
+  ƒ get(&self, i: usize) → Option<T> ! ∅ {
+    ⎇ i < self.n { self.slots.get(position(self.head, i, self.capacity())) } ⇝ { None }
+  }
+  // Ghi theo chỉ số logic, ngoài biên trả false.
+  ƒ set(&!self, i: usize, x: T) → bool ! ∅ {
+    ⎇ i < self.n {
+      p ≔ position(self.head, i, self.capacity());
+      μs ≔ self.slots.as_mut_slice();
+      s[p] ← x;
+      true
+    } ⇝ { false }
+  }
+  // Phần tử đầu hoặc None.
+  ƒ front(&self) → Option<T> ! ∅ { self.get(0usize) }
+  // Phần tử cuối hoặc None.
+  ƒ back(&self) → Option<T> ! ∅ {
+    ⎇ self.is_empty() { None } ⇝ { self.get(self.n - 1usize) }
+  }
+  // Nối thêm một bản sao bộ đệm khi đầy. Đoạn quấn [0, head)
+  // nằm ngay sau đoạn [head, n) trong bản mở rộng.
+  ƒ push_back(&!self, x: T) ! {mem} {
+    ⎇ self.n == self.capacity() {
+      ⎇ self.n == 0usize {
+        self.slots.push(x);
+        self.slots.push(x);
+        self.slots.push(x);
+        self.slots.push(x);
+      } ⇝ {
+        μi ≔ 0usize;
+        limit ≔ self.n;
+        ⟳ i < limit ↓ limit - i {
+          v ≔ self.slots.as_slice()[i];
+          self.slots.push(v);
+          i ← i + 1usize;
+        }
+      }
+    } ⇝ { }
+    p ≔ position(self.head, self.n, self.capacity());
+    μs ≔ self.slots.as_mut_slice();
+    s[p] ← x;
+    self.n ← self.n + 1usize;
+  }
+  // Dành một ô qua push_back rồi dịch cửa sổ về trước một ô.
+  ƒ push_front(&!self, x: T) ! {mem} {
+    self.push_back(x);
+    self.head ← ⎇ self.head == 0usize { self.capacity() - 1usize } ⇝ { self.head - 1usize };
+    self.set(0usize, x);
+  }
+  // Lấy và bỏ phần tử cuối, rỗng trả None.
+  ƒ pop_back(&!self) → Option<T> ! ∅ {
+    v ≔ self.back();
+    ⎇ self.n > 0usize { self.n ← self.n - 1usize; } ⇝ { }
+    v
+  }
+  // Lấy và bỏ phần tử đầu, rỗng trả None.
+  ƒ pop_front(&!self) → Option<T> ! ∅ {
+    v ≔ self.front();
+    ⎇ self.n > 0usize {
+      self.head ← position(self.head, 1usize, self.capacity());
+      self.n ← self.n - 1usize;
+    } ⇝ { }
+    v
+  }
+  // Giữ lại toàn bộ ô để tái dùng.
+  ƒ clear(&!self) ! ∅ { self.n ← 0usize; self.head ← 0usize; }
+}
+
+ƒ exchange<T: Copy>(s: &![T], i: usize, j: usize) ! ∅ {
+  saved ≔ s[i];
+  s[i] ← s[j];
+  s[j] ← saved;
+}
+
+// Chỉ nút có chỉ số < n/2 mới có con. Khi đó left < n và right ≤ n.
+// Mỗi lần đổi chỗ đi xuống một tầng, nên không thể vượt quá n/2 nút trong.
+ƒ restore_heap<T: Ord + Copy>(s: &![T]) ! ∅ {
+  n ≔ s.len();
+  limit ≔ n / 2usize;
+  μroot ≔ 0usize;
+  μsteps ≔ 0usize;
+  ⟳ steps < limit ↓ limit - steps {
+    ⎇ root < limit {
+      left ≔ root * 2usize + 1usize;
+      right ≔ left + 1usize;
+      child ≔ ⎇ right < n ∧ s[left].cmp(&s[right]).is_lt() { right } ⇝ { left };
+      ⎇ s[root].cmp(&s[child]).is_lt() {
+        exchange(&!*s, root, child);
+        root ← child;
+        steps ← steps + 1usize;
+      } ⇝ { steps ← limit; }
+    } ⇝ { steps ← limit; }
+  }
+}
+
+// Đống cực đại. Các thao tác thuần không abort, {mem} có thể hết bộ nhớ.
+◈ ▢ Heap<'a, T> { data: Vec<'a, T> }
+
+⊐ <'a, T: Ord + Copy> Heap<'a, T> {
+  // Tạo đống rỗng.
+  ƒ new(a: &'a Arena) → Heap<'a, T> ! {mem} { Heap { data: Vec::new(a) } }
+  // Số phần tử.
+  ƒ len(&self) → usize ! ∅ { self.data.len() }
+  // Kiểm tra rỗng.
+  ƒ is_empty(&self) → bool ! ∅ { self.len() == 0usize }
+  // Xem cực đại hoặc None.
+  ƒ peek(&self) → Option<T> ! ∅ { self.data.get(0usize) }
+  // Thêm ở lá rồi đưa lên tới khi cha không nhỏ hơn.
+  ƒ push(&!self, x: T) ! {mem} {
+    μi ≔ self.len();
+    self.data.push(x);
+    μs ≔ self.data.as_mut_slice();
+    limit ≔ i;
+    μsteps ≔ 0usize;
+    ⟳ steps < limit ↓ limit - steps {
+      p ≔ (i - 1usize) / 2usize;
+      ⎇ s[p].cmp(&x).is_lt() {
+        exchange(&!*s, p, i);
+        i ← p;
+        ⎇ p == 0usize { steps ← limit; } ⇝ { steps ← steps + 1usize; }
+      } ⇝ { steps ← limit; }
+    }
+  }
+  // Đưa lá cuối lên gốc rồi vun lại. Rỗng trả None.
+  ƒ pop(&!self) → Option<T> ! ∅ {
+    ⎇ self.is_empty() { None } ⇝ {
+      n ≔ self.len() - 1usize;
+      exchange(self.data.as_mut_slice(), 0usize, n);
+      v ≔ self.data.pop();
+      restore_heap(self.data.as_mut_slice());
+      v
+    }
+  }
+  // Xoá hết, giữ bộ nhớ.
+  ƒ clear(&!self) ! ∅ { self.data.clear(); }
+}
+
+▢ Ent<K, V> { k: K, v: V }
+⊐ <K: Copy, V: Copy> Copy for Ent<K, V> { }
+
+// Khoảng [lo, hi) co ít nhất một ô mỗi bước, dừng ngay khi rỗng.
+ƒ bound<K: Ord + Copy, V: Copy>(data: &[Ent<K, V>], k: &K, upper: bool) → usize ! ∅ {
+  n ≔ data.len();
+  μlo ≔ 0usize;
+  μhi ≔ n;
+  μsteps ≔ 0usize;
+  ⟳ steps < n ↓ n - steps {
+    ⎇ lo < hi {
+      mid ≔ lo + (hi - lo) / 2usize;
+      order ≔ data[mid].k.cmp(k);
+      ⎇ (⌥ order { Ordering::Less ↦ true, Ordering::Equal ↦ upper, Ordering::Greater ↦ false }) {
+        lo ← mid + 1usize;
+      } ⇝ { hi ← mid; }
+      steps ← steps + 1usize;
+    } ⇝ { steps ← n; }
+  }
+  lo
+}
+
+// Chỉ nhận phần tử tại cận dưới nếu khoá bằng k.
+ƒ value_at<K: Ord + Copy, V: Copy>(data: &[Ent<K, V>], i: usize, k: &K) → Option<V> ! ∅ {
+  ⎇ i < data.len() {
+    e ≔ data[i];
+    ⎇ e.k.cmp(k).is_eq() { Some(e.v) } ⇝ { None }
+  } ⇝ { None }
+}
+
+// Khoá tăng nghiêm ngặt theo cmp. Chỉ {mem} có thể abort khi hết bộ nhớ.
+◈ ▢ SortedMap<'a, K, V> { data: Vec<'a, Ent<K, V>> }
+
+⊐ <'a, K: Ord + Copy, V: Copy> SortedMap<'a, K, V> {
+  // Tạo ánh xạ rỗng.
+  ƒ new(a: &'a Arena) → SortedMap<'a, K, V> ! {mem} { SortedMap { data: Vec::new(a) } }
+  // Số khoá hiện có.
+  ƒ len(&self) → usize ! ∅ { self.data.len() }
+  // Kiểm tra rỗng.
+  ƒ is_empty(&self) → bool ! ∅ { self.len() == 0usize }
+
+  // Vị trí đầu tiên có khoá ≥ k, hoặc len.
+  ƒ lower_bound(&self, k: &K) → usize ! ∅ { bound(self.data.as_slice(), k, false) }
+  // Vị trí đầu tiên có khoá > k, hoặc len.
+  ƒ upper_bound(&self, k: &K) → usize ! ∅ { bound(self.data.as_slice(), k, true) }
+  // Tra giá trị, thiếu trả None.
+  ƒ get(&self, k: &K) → Option<V> ! ∅ { value_at(self.data.as_slice(), self.lower_bound(k), k) }
+  // Kiểm tra khoá tồn tại.
+  ƒ contains_key(&self, k: &K) → bool ! ∅ { self.get(k).is_some() }
+  // Chèn mới hoặc giữ khoá cũ và thay giá trị, trả giá trị trước đó.
+  ƒ insert(&!self, k: K, v: V) → Option<V> ! {mem} {
+    i ≔ self.lower_bound(&k);
+    old ≔ value_at(self.data.as_slice(), i, &k);
+    ⎇ old.is_some() {
+      μs ≔ self.data.as_mut_slice();
+      s[i].v ← v;
+    } ⇝ { self.data.insert(i, Ent { k: k, v: v }); }
+    old
+  }
+  // Xoá và trả giá trị, thiếu trả None.
+  ƒ remove(&!self, k: &K) → Option<V> ! ∅ {
+    i ≔ self.lower_bound(k);
+    old ≔ value_at(self.data.as_slice(), i, k);
+    ⎇ old.is_some() { self.data.remove(i); } ⇝ { }
+    old
+  }
+  // Cặp ở chỉ số i tính từ 0, ngoài phạm vi trả None.
+  ƒ entry_at(&self, i: usize) → Option<(K, V)> ! ∅ {
+    ⌥ self.data.get(i) { Some(e) ↦ Some((e.k, e.v)), None ↦ None }
+  }
+  // Cặp nhỏ nhất theo khoá, rỗng trả None.
+  ƒ first(&self) → Option<(K, V)> ! ∅ { self.entry_at(0usize) }
+  // Cặp lớn nhất theo khoá, rỗng trả None.
+  ƒ last(&self) → Option<(K, V)> ! ∅ {
+    ⎇ self.is_empty() { None } ⇝ { self.entry_at(self.len() - 1usize) }
+  }
+  // Xoá hết, giữ bộ nhớ.
+  ƒ clear(&!self) ! ∅ { self.data.clear(); }
+}

@@ -112,6 +112,7 @@ fn gate(sources: &[(String, String)], deny_yellow: bool, edition: u32) -> Result
             deny_yellow,
             fault: None,
             edition,
+            ranking: false,
         },
     )
     .map_err(|e| {
@@ -288,6 +289,7 @@ fn cmd_test(a: &Args) -> i32 {
                     deny_yellow: a.deny_yellow,
                     fault: None,
                     edition: p.root().edition,
+                    ranking: false,
                 },
             )
         };
@@ -363,6 +365,7 @@ fn cmd_test_auto(a: &Args) -> i32 {
         deny_yellow: false,
         fault: None,
         edition: p.root().edition,
+        ranking: false,
     };
     let ts = autotest::targets(&root_files, p.root().edition);
     if ts.is_empty() {
@@ -466,6 +469,18 @@ fn find_std() -> Option<PathBuf> {
         .find(|c| c.join("rig.toml").is_file())
 }
 
+fn manifest_path(path: &str) -> String {
+    manifest_path_for(path, cfg!(windows))
+}
+
+fn manifest_path_for(path: &str, windows: bool) -> String {
+    if windows {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    }
+}
+
 fn cmd_new(a: &Args) -> i32 {
     let [name] = a.pos.as_slice() else {
         return usage_err("`rig new` cần đúng một tên gói");
@@ -476,19 +491,24 @@ fn cmd_new(a: &Args) -> i32 {
             &format!("tên gói `{name}` không hợp lệ (chữ thường/số/`_`, bắt đầu bằng chữ cái)"),
         );
     }
-    let dir = match cwd() {
-        Ok(d) => d.join(name),
+    let parent = match cwd() {
+        Ok(d) => d,
         Err(c) => return c,
     };
+    let dir = parent.join(name);
     if dir.exists() {
         return fail(&format!("{} đã tồn tại", dir.display()));
     }
     let std_dir = if a.no_std { None } else { find_std() };
     let std_dep = match &std_dir {
-        Some(p) => format!(
-            "std = {{ path = \"{}\" }}\n",
-            p.display().to_string().replace('\\', "/")
-        ),
+        Some(p) => match p
+            .to_str()
+            .ok_or_else(|| format!("đường dẫn std không phải UTF-8: {p:?}"))
+            .and_then(|path| crate::toml::quote(&manifest_path(path)))
+        {
+            Ok(value) => format!("std = {{ path = {value} }}\n"),
+            Err(e) => return fail_with(E_PROJECT, &e),
+        },
         None => String::new(),
     };
     if std_dir.is_none() && !a.no_std {
@@ -496,8 +516,19 @@ fn cmd_new(a: &Args) -> i32 {
             "rig: không tìm thấy lib/std (đặt GRIT_STD hoặc chạy `rig add <đường-dẫn lib/std>`); gói mới không có `std`"
         );
     }
+    if let Err(e) = std::fs::create_dir(&dir) {
+        return fail(&format!("không tạo được gói: {e}"));
+    }
+    let cleanup = |code, msg: &str| {
+        // valid_name giới hạn tên ở một thành phần. create_dir tạo nguyên tử,
+        // thất bại nếu đã tồn tại nên chỉ dọn thư mục vừa tạo.
+        if let Err(e) = std::fs::remove_dir_all(&dir) {
+            eprintln!("rig: không xoá được {}: {e}", dir.display());
+        }
+        fail_with(code, msg)
+    };
     let mk = || -> std::io::Result<()> {
-        std::fs::create_dir_all(dir.join("src"))?;
+        std::fs::create_dir(dir.join("src"))?;
         std::fs::write(
             dir.join("rig.toml"),
             format!(
@@ -512,18 +543,74 @@ fn cmd_new(a: &Args) -> i32 {
         Ok(())
     };
     if let Err(e) = mk() {
-        let _ = std::fs::remove_dir_all(&dir);
-        return fail(&format!("không tạo được gói: {e}"));
+        return cleanup(E_IO, &format!("không tạo được gói: {e}"));
     }
     let p = match project::load(&dir) {
         Ok(p) => p,
-        Err(e) => return fail_with(E_PROJECT, &e),
+        Err(e) => return cleanup(E_PROJECT, &e),
     };
     if let Err(e) = std::fs::write(dir.join("rig.lock"), lock::render(&p)) {
-        return fail(&format!("không ghi được rig.lock: {e}"));
+        return cleanup(E_IO, &format!("không ghi được rig.lock: {e}"));
     }
     eprintln!("rig: đã tạo gói `{name}` tại {}", dir.display());
     0
+}
+
+fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    std::fs::write(path, bytes)
+}
+
+fn restore(
+    path: &Path,
+    original: Option<&[u8]>,
+    write: &mut impl FnMut(&Path, &[u8]) -> std::io::Result<()>,
+) -> String {
+    let result = match original {
+        Some(bytes) => write(path, bytes),
+        None => match std::fs::remove_file(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        },
+    };
+    match result {
+        Ok(()) => format!("đã hoàn nguyên {}", path.display()),
+        Err(e) => format!("hoàn nguyên thất bại {}: {e}", path.display()),
+    }
+}
+
+fn write_manifest_or_restore(
+    path: &Path,
+    edited: &str,
+    original: &[u8],
+    write: &mut impl FnMut(&Path, &[u8]) -> std::io::Result<()>,
+) -> Result<(), String> {
+    write(path, edited.as_bytes()).map_err(|e| {
+        format!(
+            "không ghi được rig.toml: {e} ({})",
+            restore(path, Some(original), write)
+        )
+    })
+}
+
+fn write_add_lock(
+    path: &Path,
+    contents: String,
+    write: &mut impl FnMut(&Path, &[u8]) -> std::io::Result<()>,
+) -> Result<(), String> {
+    let old = match std::fs::symlink_metadata(path) {
+        Ok(m) if m.is_file() || (m.is_symlink() && path.is_file()) => {
+            Some(std::fs::read(path).map_err(|e| format!("không đọc được rig.lock: {e}"))?)
+        }
+        Ok(_) => return Err(format!("{} không phải tệp thường", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("không kiểm tra được rig.lock: {e}")),
+    };
+    write(path, contents.as_bytes()).map_err(|e| {
+        format!(
+            "không ghi được rig.lock: {e} ({})",
+            restore(path, old.as_deref(), write)
+        )
+    })
 }
 
 fn cmd_add(a: &Args) -> i32 {
@@ -539,8 +626,8 @@ fn cmd_add(a: &Args) -> i32 {
         Err(e) => return fail_with(E_PROJECT, &e),
     };
     let manifest = dir.join("rig.toml");
-    let original = match std::fs::read_to_string(&manifest) {
-        Ok(t) => t.replace("\r\n", "\n"),
+    let original = match std::fs::read(&manifest) {
+        Ok(t) => t,
         Err(e) => return fail(&format!("không đọc được rig.toml: {e}")),
     };
     let deps = match project::parse_manifest(&dir) {
@@ -550,50 +637,84 @@ fn cmd_add(a: &Args) -> i32 {
     if deps.iter().any(|(n, _)| *n == dep_name) {
         return fail_with(E_PROJECT, &format!("đã có phụ thuộc `{dep_name}`"));
     }
-    let entry = format!(
-        "{dep_name} = {{ path = \"{}\" }}\n",
-        path.replace('\\', "/")
-    );
-    let mut lines: Vec<String> = original.lines().map(str::to_string).collect();
-    match lines.iter().position(|l| l.trim() == "[dependencies]") {
+    let normalized = manifest_path(path);
+    let entry = match crate::toml::quote(&normalized) {
+        Ok(value) => format!("{dep_name} = {{ path = {value} }}"),
+        Err(e) => return fail_with(E_PROJECT, &e),
+    };
+    let text = match std::str::from_utf8(&original) {
+        Ok(t) => t,
+        Err(e) => return fail(&format!("không đọc được rig.toml: {e}")),
+    };
+    let newline = if text.contains("\r\n")
+        && text
+            .split_inclusive('\n')
+            .all(|l| !l.ends_with('\n') || l.ends_with("\r\n"))
+    {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    match lines
+        .iter()
+        .position(|l| crate::toml::section_header(l) == Some("dependencies"))
+    {
         Some(i) => {
             // chèn sau dòng khoá cuối của mục (trước mục kế hoặc cuối tệp)
             let mut at = i + 1;
-            while at < lines.len() && !lines[at].trim_start().starts_with('[') {
+            while at < lines.len() && crate::toml::section_header(&lines[at]).is_none() {
                 at += 1;
             }
-            while at > i + 1 && lines[at - 1].trim().is_empty() {
+            // Giữ chú thích ngay trước tiêu đề kế tiếp cùng với mục đó.
+            let has_next = at < lines.len();
+            while at > i + 1
+                && (lines[at - 1].trim().is_empty()
+                    || (has_next && lines[at - 1].trim_start().starts_with('#')))
+            {
                 at -= 1;
             }
-            lines.insert(at, entry.trim_end().to_string());
+            lines.insert(at, entry);
         }
         None => {
             lines.push(String::new());
             lines.push("[dependencies]".to_string());
-            lines.push(entry.trim_end().to_string());
+            lines.push(entry);
         }
     }
-    let edited = format!("{}\n", lines.join("\n"));
-    if let Err(e) = std::fs::write(&manifest, &edited) {
-        return fail(&format!("không ghi được rig.toml: {e}"));
+    let edited = format!("{}{newline}", lines.join(newline));
+    if let Err(e) = write_manifest_or_restore(&manifest, &edited, &original, &mut write_file) {
+        return fail(&e);
     }
-    match project::load(&dir) {
-        Ok(p) => match std::fs::write(dir.join("rig.lock"), lock::render(&p)) {
+    let loaded = match project::load(&dir) {
+        Ok(p)
+            if !p
+                .root()
+                .deps
+                .iter()
+                .any(|(n, v)| n == &dep_name && v == &normalized) =>
+        {
+            Err(format!(
+                "đường dẫn của `{dep_name}` không khớp sau khi đọc lại"
+            ))
+        }
+        result => result,
+    };
+    let (code, reason) = match loaded {
+        Ok(p) => match write_add_lock(&dir.join("rig.lock"), lock::render(&p), &mut write_file) {
             Ok(()) => {
                 eprintln!("rig: đã thêm phụ thuộc `{dep_name}` ({path}) và khoá lại");
-                0
+                return 0;
             }
-            Err(e) => fail(&format!("không ghi được rig.lock: {e}")),
+            Err(e) => (E_IO, e),
         },
-        Err(e) => {
-            // hoàn nguyên: không để rig.toml hỏng
-            let _ = std::fs::write(&manifest, original);
-            fail_with(
-                E_PROJECT,
-                &format!("không thêm được `{dep_name}`: {e} (đã hoàn nguyên rig.toml)"),
-            )
-        }
-    }
+        Err(e) => (E_PROJECT, e),
+    };
+    let rollback = restore(&manifest, Some(&original), &mut write_file);
+    fail_with(
+        code,
+        &format!("không thêm được `{dep_name}`: {reason} ({rollback})"),
+    )
 }
 
 fn cmd_fmt(a: &Args) -> i32 {
@@ -709,5 +830,108 @@ pub fn main(args: Vec<String>) -> i32 {
         "fmt" => cmd_fmt(&a),
         "clean" => cmd_clean(),
         other => usage_err(&format!("lệnh lạ `{other}`")),
+    }
+}
+
+#[cfg(test)]
+mod add_tests {
+    use super::*;
+
+    fn partial_write(name: &str, existing: bool) {
+        let dir = std::env::temp_dir().join(format!("rig-partial-{}-{name}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join(name);
+        let original = b"old\r\n";
+        if existing {
+            std::fs::write(&path, original).unwrap();
+        }
+        let mut calls = 0;
+        let mut write = |target: &Path, bytes: &[u8]| {
+            calls += 1;
+            if calls == 1 {
+                std::fs::write(target, &bytes[..2]).unwrap();
+                return Err(std::io::Error::other("partial write"));
+            }
+            std::fs::write(target, bytes)
+        };
+        let msg = if name == "rig.toml" {
+            write_manifest_or_restore(&path, "edited", original, &mut write)
+        } else {
+            write_add_lock(&path, "edited".into(), &mut write)
+        }
+        .unwrap_err();
+        assert!(
+            msg.contains("partial write") && msg.contains("đã hoàn nguyên"),
+            "{msg}"
+        );
+        if existing {
+            assert!(path.try_exists().unwrap(), "{name} bị xoá");
+            assert_eq!(std::fs::read(&path).unwrap(), original);
+            assert_eq!(calls, 2);
+            std::fs::remove_file(path).unwrap();
+        } else {
+            assert!(!path.try_exists().unwrap());
+            assert_eq!(calls, 1);
+        }
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn manifest_partial_write() {
+        partial_write("rig.toml", true);
+    }
+
+    #[test]
+    fn lock_partial_write() {
+        partial_write("rig.lock", true);
+        partial_write("rig.lock", false);
+    }
+
+    #[test]
+    fn manifest_write_error() {
+        let path = std::env::temp_dir();
+        let msg = write_manifest_or_restore(&path, "edited", b"old", &mut write_file).unwrap_err();
+        assert!(
+            msg.contains("không ghi được rig.toml") && msg.contains("hoàn nguyên thất bại"),
+            "{msg}"
+        );
+    }
+
+    #[test]
+    fn path_separators() {
+        assert_eq!(manifest_path_for(r"a\b", true), "a/b");
+        assert_eq!(manifest_path_for(r"a\b", false), r"a\b");
+    }
+
+    #[test]
+    fn restore_file() {
+        let dir = std::env::temp_dir().join(format!("rig-restore-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("rig.lock");
+        std::fs::write(&path, "truncated").unwrap();
+        let original = b"\xff\r\n";
+        let ok = format!("đã hoàn nguyên {}", path.display());
+        assert_eq!(restore(&path, Some(original), &mut write_file), ok);
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        for _ in 0..2 {
+            assert_eq!(restore(&path, None, &mut write_file), ok);
+            assert!(!path.try_exists().unwrap());
+        }
+        assert!(restore(&dir, None, &mut write_file).starts_with("hoàn nguyên thất bại"));
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn lock_write_error() {
+        let path = std::env::temp_dir()
+            .join(format!("rig-missing-{}", std::process::id()))
+            .join("rig.lock");
+        assert!(!path.parent().unwrap().try_exists().unwrap());
+        let msg = write_add_lock(&path, "lock".into(), &mut write_file).unwrap_err();
+        assert!(
+            msg.starts_with("không ghi được rig.lock")
+                && msg.contains(&format!("đã hoàn nguyên {}", path.display())),
+            "{msg}"
+        );
     }
 }

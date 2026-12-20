@@ -169,42 +169,9 @@ const PROJECTS: &[(&str, &[Case])] = &[
     ),
 ];
 
-/// Nạp dự án bằng `rig::project::load`. Ba ứng dụng trong `apps/` khai `std = { path = "D:/Grit/lib/std" }` (đường dẫn Windows tuyệt đối của người dùng — KHÔNG sửa
-/// `apps/`): khi đường dẫn đó không tồn tại, nạp từ BẢN SAO tạm của dự án với đường dẫn `std` đổi thành `lib/std` của kho này (mọi thứ khác — nguồn, `rig.lock` — giữ nguyên).
-fn load_project(
-    repo: &std::path::Path,
-    proj: &str,
-    tmp: &std::path::Path,
-) -> rig::project::Project {
-    let src = repo.join(proj);
-    let manifest = std::fs::read_to_string(src.join("rig.toml")).expect("rig.toml");
-    let std_dir = repo.join("lib/std");
-    let root = if manifest.contains("D:/Grit/lib/std")
-        && !std::path::Path::new("D:/Grit/lib/std").exists()
-    {
-        let dst = tmp.join(proj.replace('/', "_"));
-        copy_dir(&src, &dst);
-        let fixed = manifest.replace("D:/Grit/lib/std", &std_dir.to_string_lossy());
-        std::fs::write(dst.join("rig.toml"), fixed).expect("ghi rig.toml tạm");
-        dst
-    } else {
-        src
-    };
-    rig::project::load(&root).unwrap_or_else(|e| panic!("{proj}: {e}"))
-}
-
-fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
-    std::fs::create_dir_all(to).expect("tạo thư mục");
-    for e in std::fs::read_dir(from).expect("đọc thư mục").flatten() {
-        let (p, q) = (e.path(), to.join(e.file_name()));
-        if p.is_dir() {
-            if e.file_name() != "target" {
-                copy_dir(&p, &q);
-            }
-        } else {
-            std::fs::copy(&p, &q).expect("chép tệp");
-        }
-    }
+/// Nạp trực tiếp dự án trong kho theo đường dẫn khai trong rig.toml.
+fn load_project(repo: &std::path::Path, proj: &str) -> rig::project::Project {
+    rig::project::load(&repo.join(proj)).unwrap_or_else(|e| panic!("{proj}: {e}"))
 }
 
 /// số dự án hạ được qua GLIR — CHỈ-ĐƯỢC-TĂNG (đo 2026-12-03: 7/10; 3 dự án còn lại: `todo` "BinaryOp trên kiểu không nguyên", `json` "Call tới hàm ngoài tập con: main::value", `sha256` "Repeat lớn")
@@ -227,7 +194,7 @@ fn apps_and_examples_behave_the_same_through_glir_and_directly() {
     let mut unmodeled: Vec<String> = Vec::new();
     for (k, (proj, cases)) in PROJECTS.iter().enumerate() {
         assert!(cases.len() >= 3, "{proj}: cần ≥ 3 ca");
-        let project = load_project(&repo, proj, &dir);
+        let project = load_project(&repo, proj);
         let inputs: Vec<SourceInput> = project
             .sources(false)
             .into_iter()

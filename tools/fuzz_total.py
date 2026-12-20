@@ -9,10 +9,35 @@ LOG = os.environ.get("FUZZ_LOG_PATH") or os.path.join(ROOT, "docs", "FUZZ_LOG.js
 TARGET_HOURS = 24.0  # GRIT_PLAN §7 #2 (sửa bởi ADR-037): mỗi loại (lexer, parser)
 
 
+# V4-34: phụ thuộc thường không optional, kiểm bằng test_fuzz_sources.py.
+DRIVER_SOURCES = [
+    "crates/gt-ast/src",
+    "crates/gt-borrowck/src",
+    "crates/gt-conc/src",
+    "crates/gt-dataflow/src",
+    "crates/gt-diag/src",
+    "crates/gt-driver/src",
+    "crates/gt-effects/src",
+    "crates/gt-fmt/src",
+    "crates/gt-invcheck/src",
+    "crates/gt-kernel/src",
+    "crates/gt-lexer/src",
+    "crates/gt-mir/src",
+    "crates/gt-oblig/src",
+    "crates/gt-parser/src",
+    "crates/gt-rank/src",
+    "crates/gt-resolve/src",
+    "crates/gt-secrets/src",
+    "crates/gt-span/src",
+    "crates/gt-stack/src",
+    "crates/gt-term/src",
+    "crates/gt-types/src",
+]
+
 SRC_DIRS = {
     "lex": ["crates/gt-lexer/src", "crates/gt-lexer/fuzz/fuzz_targets"],
-    # `check`: cùng danh sách với `tools/fuzz_session.sh` (băm khớp các dòng đã ghi); KHÔNG nằm trong điều kiện 24 giờ lex/parse của `--done-on-current-hash`
-    "check": ["crates/gt-driver/src"],
+    "check": [*DRIVER_SOURCES, "crates/gt-driver/fuzz/fuzz_targets/check.rs"],
+    "lsp": [*DRIVER_SOURCES, "crates/gt-driver/fuzz/fuzz_targets/lsp_frame.rs"],
     "parse": ["crates/gt-parser/src", "crates/gt-parser/fuzz/fuzz_targets", "crates/gt-lexer/src", "crates/gt-ast/src", "crates/gt-span/src", "crates/gt-diag/src"],
 }
 
@@ -85,6 +110,11 @@ def hashed_files(target):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
+    if sys.argv[1:2] == ["--src-dirs"]:
+        if len(sys.argv) != 3 or sys.argv[2] not in SRC_DIRS:
+            sys.exit("--src-dirs <lex|parse|check|lsp>")
+        print(*SRC_DIRS[sys.argv[2]])
+        return
     if "--kind-done" in sys.argv:
         k = sys.argv[sys.argv.index("--kind-done") + 1]
         sys.exit(0 if seconds_on_hash(k, current_hash(k)) >= TARGET_HOURS * 3600 else 1)
@@ -111,6 +141,9 @@ def main():
             f"{target}: {h:.2f} giờ tích luỹ / {TARGET_HOURS:.0f} giờ ({100 * h / TARGET_HOURS:.1f}%), {k['sessions']} phiên "
             f"(trong đó {k['historical_seconds'] / 3600:.2f} giờ là số liệu cũ ghi tay), {k['runs']} lượt, phiên lỗi {k['fail']}, bỏ qua do máy bận {k['skipped_busy']}"
         )
+    if "lsp" in t:
+        k = t["lsp"]
+        print(f"lsp: {k['seconds'] / 3600:.2f} giờ tích luỹ, {k['sessions']} phiên, {k['runs']} lượt, phiên lỗi {k['fail']} (Q-LSP6: KHÔNG tính vào 24 giờ của #2); trên băm hiện tại {current_hash('lsp')}: {seconds_on_hash('lsp', current_hash('lsp')) / 3600:.2f} giờ")
     for target in ("lex", "parse"):
         h = current_hash(target)
         by = seconds_on_hash_by_source(target, h)

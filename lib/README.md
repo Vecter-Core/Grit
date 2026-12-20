@@ -1,0 +1,35 @@
+# Các gói thư viện Grit
+
+Bảng liệt kê các thư mục có `rig.toml`. Compiler nạp riêng prelude trong `core`. Cột cuối cộng hàm tự do công khai và phương thức có thân, kể cả từng bản cài trait. Các tệp test nằm trong [gt-driver](../crates/gt-driver/tests/).
+
+| Gói | Chức năng | Phụ thuộc trực tiếp | Test Rust | Hàm công khai |
+|---|---|---|---|---:|
+| bitops | Ghép, tách và thao tác bit | — | lib_bitops.rs | 19 |
+| checksum | CRC32, CRC32C và Adler-32 | — | lib_checksum.rs | 6 |
+| collections | Deque, heap và bảng ánh xạ có thứ tự | std | lib_collections.rs, lib_sortedmap.rs | 33 |
+| csv | Đọc và ghi bảng CSV UTF-8 | std | lib_csv.rs | 8 |
+| datetime | Lịch Gregory, giây Unix và đọc ISO UTC | — | lib_datetime.rs | 20 |
+| encoding | Mã hóa và giải mã hex, Base64 | — | lib_encoding.rs | 8 |
+| hashes | SHA-256 và FNV-1a | bitops | lib_hashes.rs | 7 |
+| json | Đọc, truy vấn và ghi JSON | std | lib_json.rs | 14 |
+| numfmt | Định dạng số nguyên và số thực thập phân cố định | std | lib_numfmt.rs | 4 |
+| random | SplitMix64, PCG32 và xáo trộn | bitops | lib_random.rs | 8 |
+| std | So sánh, chuyển đổi số, chuỗi và cấu trúc dữ liệu | — | std_lib.rs, std2_lib.rs, std_slab.rs, std_bufout.rs, std_f64_fmt.rs, std_f64_parse.rs | 150 |
+| strutil | Tìm, tách, ghép chuỗi và đọc UTF-8 | std | lib_strutil.rs | 13 |
+
+## Dùng gói
+
+Ví dụ để dùng `json` từ một gói cùng cấp, thêm dòng sau vào bảng `[dependencies]` trong `rig.toml`. Đường dẫn tính từ thư mục chứa tệp này.
+
+```toml
+[dependencies]
+json = { path = "../json" }
+```
+
+Chạy `rig check` tại thư mục gói gọi.
+
+## Tránh E0205
+
+Đặt tên gói trùng tên module chính và tên tệp `src/<gói>.gt`. D7 cấm biến và tham số che tên module trong toàn đồ thị. Kiểm tra cả các tệp phụ và tên cục bộ ở gói cũ trước khi chọn tên mới. Dùng hậu tố `_` cho tên dễ trùng, chẳng hạn `bits_`. Xem [LB-1](../docs/LIB_BLOCKERS.md) trong sổ vướng mắc ngôn ngữ.
+
+Test `lib_all_packages.rs` tự tìm các gói. Khi thêm gói, bổ sung lời gọi công khai và giá trị kỳ vọng tính bằng Rust trong test này. Từ gốc kho chạy `cargo test -p gt-driver --features llvm --test lib_all_packages -- --test-threads=2` để kiểm tra cả MIR và exe.

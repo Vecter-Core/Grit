@@ -3,4 +3,4 @@ name = "todo"
 version = "0.1.0"
 
 [dependencies]
-std = { path = "D:/Grit/lib/std" }
+std = { path = "../../lib/std" }

@@ -44,12 +44,6 @@ fn accepted_programs_never_run_out_of_fuel() {
     // GT_TERM_DROP=1: MÔ PHỎNG nghĩa vụ biến thể bị mất (B.3): gt-term không được chấp nhận chương trình phân kỳ nào (kiểm "tắt bản sửa": với logic cũ test này đỏ)
     let drop_variants = std::env::var("GT_TERM_DROP").is_ok_and(|v| v == "1");
     gt_oblig::analysis::set_drop_variant_obligations_for_test(drop_variants);
-    // R8 §12 (nhánh nghiên cứu): GT_FIELD_COPY=1 bật bản sửa biến thể dùng local chép từ trường (mặc định tắt)
-    gt_oblig::analysis::set_field_copy_variant_fix(
-        std::env::var("GT_FIELD_COPY").is_ok_and(|v| v == "1"),
-    );
-    // R8 §13 (nhánh nghiên cứu): GT_BOOL_FLAG=1 cho biến cờ bool khả biến mang định nghĩa (mặc định tắt)
-    gt_oblig::analysis::set_bool_flag_def(std::env::var("GT_BOOL_FLAG").is_ok_and(|v| v == "1"));
     let n = programs();
     let mut tally: BTreeMap<&'static str, u64> = BTreeMap::new();
     let mut codes: BTreeMap<String, u64> = BTreeMap::new();

@@ -481,25 +481,27 @@ fn layout(t: &LTy) -> Option<(u64, u64)> {
         LTy::Int(_) => return None,
         LTy::Array(n, e) => {
             let (s, a) = layout(e)?;
-            (s * n, a)
+            (s.checked_mul(*n)?, a)
         }
         LTy::Struct(fs) => {
             let (mut off, mut al) = (0u64, 1u64);
             for f in fs {
                 let (s, a) = layout(f)?;
-                off = off.div_ceil(a) * a + s;
+                off = off.div_ceil(a).checked_mul(a)?.checked_add(s)?;
                 al = al.max(a);
             }
-            (off.div_ceil(al) * al, al)
+            (off.div_ceil(al).checked_mul(al)?, al)
         }
     })
 }
 
-/// tổng cỡ các lá (không tính đệm)
+/// tổng cỡ các lá (không tính đệm). Tràn thì không chứng minh được kiểu không đệm.
 fn leaf_size(t: &LTy) -> Option<u64> {
     Some(match t {
-        LTy::Array(n, e) => n * leaf_size(e)?,
-        LTy::Struct(fs) => fs.iter().map(leaf_size).sum::<Option<u64>>()?,
+        LTy::Array(n, e) => n.checked_mul(leaf_size(e)?)?,
+        LTy::Struct(fs) => fs
+            .iter()
+            .try_fold(0u64, |sum, f| sum.checked_add(leaf_size(f)?))?,
         _ => layout(t)?.0,
     })
 }
@@ -529,17 +531,33 @@ pub fn zst(f: &mut Fun) {
     } else if f.head.contains(" {} ") {
         f.head = f.head.replacen(" {} ", " void ", 1);
     }
+    // Lời gọi luôn giữ hiệu ứng và các đối số. Lan truyền nhu cầu
+    // từ lệnh còn lại tới khi không còn định nghĩa nào phải giữ thêm.
+    let slot = |i: &str| rhs(i).starts_with("alloca {},") || rhs(i).starts_with("load {},");
+    let mut live = BTreeSet::new();
+    loop {
+        let before = live.len();
+        for i in f.all_insts() {
+            if i.starts_with("store {} ")
+                || i.starts_with("ret {} ")
+                || (slot(i) && def(i).is_some_and(|d| !live.contains(d)))
+            {
+                continue;
+            }
+            live.extend(tokens(rhs(i)).into_iter().map(str::to_owned));
+        }
+        if live.len() == before {
+            break;
+        }
+    }
     for (_, insts) in &mut f.blocks {
         insts.retain(|i| {
-            let r = rhs(i);
-            !(r.starts_with("alloca {},")
-                || r.starts_with("load {},")
-                || i.starts_with("store {} "))
+            !i.starts_with("store {} ") && (!slot(i) || def(i).is_some_and(|d| live.contains(d)))
         });
         for i in insts.iter_mut() {
             if i.starts_with("ret {} ") {
                 *i = "ret void".into();
-            } else if def(i).is_some() && rhs(i).starts_with("call {} ") {
+            } else if def(i).is_some_and(|d| !live.contains(d)) && rhs(i).starts_with("call {} ") {
                 *i = format!("call void {}", &rhs(i)["call {} ".len()..]);
             }
         }
@@ -758,7 +776,11 @@ fn expand_ovf(f: &mut Fun, i: &str) -> Option<Vec<String>> {
                     // ép hằng (IRBuilder gập): zext lấy giá trị không dấu, sext giữ giá trị có dấu
                     match x.parse::<i128>() {
                         Ok(c) if ext == "zext" => (c.rem_euclid(1i128 << bits)).to_string(),
-                        Ok(c) => c.to_string(),
+                        Ok(c) => {
+                            // Dịch bit dấu gốc lên đỉnh i128 rồi dịch phải số học để mở rộng dấu.
+                            let shift = 128 - bits;
+                            ((c << shift) >> shift).to_string()
+                        }
                         Err(_) => x.to_string(),
                     }
                 }
@@ -797,10 +819,18 @@ fn insert_chains(f: &Fun) -> HashMap<String, (LTy, Vec<Option<String>>)> {
         let Some((base, rest)) = rest.split_once(", ") else {
             continue;
         };
-        let Some((val, k)) = rest.rsplit_once(", ") else {
+        // Tách kiểu trước vì kiểu cấu trúc có thể chứa dấu phẩy.
+        // Chỉ nhận giá trị đơn và đúng một chỉ số. Đường dẫn lồng
+        // không ghi đè toàn trường nên không được đưa vào chuỗi.
+        let Some((ft, operand)) = parse_ty(rest) else {
             continue;
         };
-        let Ok(k) = k.parse::<usize>() else { continue };
+        let Some((v, k)) = operand.split_once(',') else {
+            continue;
+        };
+        let Ok(k) = k.trim().parse::<usize>() else {
+            continue;
+        };
         let mut fields = if base == "undef" || base == "poison" {
             vec![None; fs.len()]
         } else if let Some((_, b)) = m.get(base) {
@@ -811,10 +841,6 @@ fn insert_chains(f: &Fun) -> HashMap<String, (LTy, Vec<Option<String>>)> {
         if k >= fields.len() {
             continue;
         }
-        // `val` = "<kiểu> <giá trị>"
-        let Some((ft, v)) = parse_ty(val) else {
-            continue;
-        };
         if ft != fs[k] {
             continue;
         }
@@ -840,7 +866,9 @@ pub fn evfold(f: &mut Fun) {
         let Some((p, k)) = rest.trim_start().split_once(", ") else {
             continue;
         };
-        let Ok(k) = k.parse::<usize>() else { continue };
+        let Ok(k) = k.trim().parse::<usize>() else {
+            continue;
+        };
         if let Some((_, fs)) = ch.get(p)
             && let Some(Some(v)) = fs.get(k)
             && v.starts_with('%')
@@ -861,9 +889,52 @@ fn remove_defs(f: &mut Fun, m: &HashMap<String, String>) {
     }
 }
 
+// V4-45: chỉ truy cập đúng trường mới không chạm đệm ngoài trường.
+// Không suy diễn qua bí danh thứ hai hay khi địa chỉ trở thành dữ liệu.
+fn field_only(f: &Fun, i: &str, base: &str, alloc: &str) -> Option<bool> {
+    let g = def(i)?;
+    let (ty, _) = parse_ty(rhs(alloc).strip_prefix("alloca ")?)?;
+    let r = rhs(i).strip_prefix("getelementptr ")?;
+    let r = r.strip_prefix("inbounds ").unwrap_or(r);
+    let (src, rest) = parse_ty(r.strip_prefix("nuw ").unwrap_or(r))?;
+    if src != ty {
+        return None;
+    }
+    let LTy::Struct(fs) = ty else { return None };
+    let idx = rest
+        .strip_prefix(&format!(", ptr {base}, i32 0, i32 "))?
+        .parse::<usize>()
+        .ok()?;
+    let field = fs.get(idx)?;
+    for u in f.all_insts() {
+        let r = rhs(u);
+        if !tokens(r).contains(&g) {
+            continue;
+        }
+        let x = r
+            .strip_prefix("load ")
+            .or_else(|| r.strip_prefix("store "))?;
+        let (t, v) = parse_ty(x)?;
+        let (value, dest) = v.rsplit_once(", ptr ")?;
+        if &t != field || first_opd(dest) != g || tokens(value).contains(&g) {
+            return None;
+        }
+    }
+    Some(true)
+}
+
+// Mỗi lá ở độ dời chia hết cho căn lề của nó. Một lá đạt ABI
+// bảo đảm các lệnh mới đòi đúng căn lề gốc theo cả hai chiều.
+fn preserves_align(t: &LTy, a: &str, out: &[String]) -> bool {
+    layout(t).is_some_and(|(_, abi)| {
+        a == abi.to_string() && out.iter().any(|i| i.ends_with(&format!(", align {a}")))
+    })
+}
+
 /// tập con trỏ `alloca` mà phần ĐỆM không bao giờ bị quan sát: mọi lần dùng khác là toán hạng con trỏ của `load`/`store` kiểu VÔ HƯỚNG, gốc của
 /// `getelementptr`, hoặc đích của `store` aggregate (chính lệnh đang xét). Không được truyền đi, không bị nạp nguyên khối.
 fn padding_unobserved(f: &Fun) -> BTreeSet<String> {
+    let defs = f.defs();
     let mut ok: BTreeSet<String> = f
         .all_insts()
         .filter(|i| rhs(i).starts_with("alloca "))
@@ -885,7 +956,7 @@ fn padding_unobserved(f: &Fun) -> BTreeSet<String> {
                 r.rsplit_once(", ptr ")
                     .is_some_and(|(v, p)| first_opd(p) == t && !tokens(v).contains(&t))
             } else if r.starts_with("getelementptr ") {
-                ptr_operand(r) == Some(t)
+                field_only(f, i, t, &defs[t]).unwrap_or(false)
             } else {
                 false
             };
@@ -950,13 +1021,13 @@ fn split_store(
         return None;
     }
     let (val, ptr) = rest.trim_start().rsplit_once(", ptr ")?;
-    let (ptr, _) = ptr.split_once(", align ")?;
+    let (ptr, a) = ptr.split_once(", align ")?;
     if !(no_padding(&t) || pad_ok.contains(ptr)) {
         return None;
     }
     let mut out = Vec::new();
     store_fields(f, &t, val.trim(), ptr, ch, &mut out)?;
-    Some(out)
+    preserves_align(&t, a, &out).then_some(out)
 }
 
 fn store_fields(
@@ -1041,6 +1112,7 @@ fn const_fields(val: &str, fs: &[LTy]) -> Option<Vec<String>> {
 /// Ô `alloca` chỉ bị GHI (mọi lần dùng là con trỏ đích của `store` không nguyên tử/không volatile; không nạp, không truyền đi, không lấy địa
 /// chỉ) ⇒ nội dung không bao giờ được đọc ⇒ bỏ ô và mọi lệnh ghi vào nó. (Codegen chép bản sao MIR vào local không dùng; GLIR không cấp ô.)
 pub fn dead_slot(f: &mut Fun) {
+    let defs = f.defs();
     let allocas: BTreeSet<String> = f
         .all_insts()
         .filter(|i| rhs(i).starts_with("alloca "))
@@ -1055,6 +1127,7 @@ pub fn dead_slot(f: &mut Fun) {
             let ok = i.starts_with("store ")
                 && !i.starts_with("store atomic")
                 && !i.starts_with("store volatile")
+                && safe_access(i, &defs)
                 && i.rsplit_once(", ptr ")
                     .is_some_and(|(v, p)| first_opd(p) == t && !tokens(v).contains(&t));
             if !ok {
@@ -1077,16 +1150,23 @@ pub fn dead_slot(f: &mut Fun) {
     }
 }
 
+// Không có toán hạng số phần tử: ô chứa đúng một đối tượng.
+fn static_slot(i: &str) -> Option<(LTy, u64)> {
+    let (t, r) = parse_ty(rhs(i).strip_prefix("alloca ")?)?;
+    let a = if r.is_empty() {
+        layout(&t)?.1
+    } else {
+        r.strip_prefix(", align ")?.parse().ok()?
+    };
+    Some((t, a))
+}
+
 /// Ô tạm (`alloca` T) nhận ĐÚNG một lệnh ghi aggregate `store S %x, ptr T`, sau đó CHỈ bị đọc từng trường (`load` vô hướng qua
 /// `getelementptr S, ptr T, i32 0, i32 k`) trong CÙNG khối, không có `store`/`call`/lệnh nguyên tử nào xen giữa, và T không dùng ở đâu khác ⇒
 /// mỗi lần đọc trường k ≡ `extractvalue S %x, k` (vòng ghi–đọc qua bộ nhớ cục bộ không thoát của một giá trị). GLIR không có `extractvalue`
 /// nên chiếu trường của một giá trị aggregate bằng cách ghi ra ô tạm; codegen dùng `extractvalue`.
 pub fn spill(f: &mut Fun) {
-    let allocas: BTreeSet<String> = f
-        .all_insts()
-        .filter(|i| rhs(i).starts_with("alloca "))
-        .filter_map(|i| def(i).map(str::to_string))
-        .collect();
+    let defs = f.defs();
     let uses = f.use_counts();
     for bi in 0..f.blocks.len() {
         let mut k = 0;
@@ -1104,8 +1184,19 @@ pub fn spill(f: &mut Fun) {
                 k += 1;
                 continue;
             };
+            // V4-46: chỉ chiếu khi ô chứa đúng kiểu tổng hợp, store
+            // đòi căn lề ABI và load đọc đúng kiểu trường.
+            let align = p
+                .split_once(", align ")
+                .and_then(|(_, a)| a.parse::<u64>().ok());
             let (x, p) = (x.trim().to_string(), first_opd(p).to_string());
-            if !allocas.contains(&p) || !x.starts_with('%') {
+            if !x.starts_with('%')
+                || !defs
+                    .get(&p)
+                    .and_then(|i| static_slot(i))
+                    .is_some_and(|(slot, _)| slot == t)
+                || !layout(&t).is_some_and(|(_, abi)| align == Some(abi))
+            {
                 k += 1;
                 continue;
             }
@@ -1139,6 +1230,7 @@ pub fn spill(f: &mut Fun) {
                     && !lr.starts_with('[')
                     && let Some(pp) = ptr_operand(ry)
                     && let Some(&idx) = geps.get(pp)
+                    && parse_ty(lr).is_some_and(|(lt, _)| fs.get(idx) == Some(&lt))
                 {
                     loads.push((j, d.to_string(), idx));
                 }
@@ -1191,7 +1283,7 @@ pub fn loadsplit(f: &mut Fun) {
                 && let Some((t, rest)) = parse_ty(r)
                 && let LTy::Struct(fs) = &t
                 && let Some((_, p)) = rest.split_once(", ptr ")
-                && let Some((p, _)) = p.split_once(", align ")
+                && let Some((p, a)) = p.split_once(", align ")
             {
                 let pfx = format!("extractvalue {} {d}, ", show(&t));
                 let n = insts[k + 1..]
@@ -1215,7 +1307,7 @@ pub fn loadsplit(f: &mut Fun) {
                         ));
                         ok.push(format!("{e} = load {}, ptr {g}, align {al}", show(ft)));
                     }
-                    if ok.len() == 2 * n {
+                    if ok.len() == 2 * n && preserves_align(&t, a, &ok) {
                         out.extend(ok);
                         k += n + 1;
                         continue;
@@ -1325,31 +1417,89 @@ fn pure(i: &str, defs: &HashMap<String, String>) -> bool {
             if r.starts_with("load atomic") || r.starts_with("load volatile") {
                 return false;
             }
-            ptr_operand(r).is_some_and(|p| alloca_rooted(p, defs))
+            safe_access(r, defs)
         }
         _ => false,
     }
 }
 
-fn alloca_rooted(p: &str, defs: &HashMap<String, String>) -> bool {
-    let mut cur = p.to_string();
-    for _ in 0..64 {
-        let Some(i) = defs.get(&cur) else {
-            return false;
-        };
-        let r = rhs(i);
-        if r.starts_with("alloca ") {
-            return true;
-        }
-        if !r.starts_with("getelementptr ") {
-            return false;
-        }
-        let Some(x) = ptr_operand(r) else {
-            return false;
-        };
-        cur = x.to_string();
+fn safe_access(r: &str, defs: &HashMap<String, String>) -> bool {
+    let Some((_, x)) = r.split_once(' ') else {
+        return false;
+    };
+    let Some((ty, rest)) = parse_ty(x) else {
+        return false;
+    };
+    let Some((_, dest)) = rest.rsplit_once(", ptr ") else {
+        return false;
+    };
+    let Some((ptr, a)) = dest.split_once(", align ") else {
+        return false;
+    };
+    a.parse()
+        .is_ok_and(|align| access_in_alloca(ptr, &ty, align, defs))
+}
+
+// V4-47: chỉ bỏ truy cập nếu toàn bộ khoảng byte nằm trong ô.
+// Địa chỉ gốc và độ dời đều phải chia hết cho căn lề (lũy thừa hai).
+fn access_in_alloca(ptr: &str, ty: &LTy, align: u64, defs: &HashMap<String, String>) -> bool {
+    let Some((size, base, off)) = slot_offset(ptr, defs, 64) else {
+        return false;
+    };
+    align.is_power_of_two()
+        && base.is_multiple_of(align)
+        && off.is_multiple_of(align)
+        && layout(ty)
+            .and_then(|(n, _)| off.checked_add(n))
+            .is_some_and(|end| end <= size)
+}
+
+// Chỉ chứng minh chỉ số không âm biểu diễn được có dấu. Kiểm
+// từng bước để không bỏ qua poison của GEP inbounds trung gian.
+fn slot_offset(ptr: &str, defs: &HashMap<String, String>, depth: u32) -> Option<(u64, u64, u64)> {
+    let i = defs.get(ptr)?;
+    if let Some((ty, a)) = static_slot(i) {
+        return Some((layout(&ty)?.0, a, 0));
     }
-    false
+    let x = rhs(i).strip_prefix("getelementptr inbounds ")?;
+    let (mut ty, r) = parse_ty(x.strip_prefix("nuw ").unwrap_or(x))?;
+    let (p, indices) = r.strip_prefix(", ptr ")?.split_once(", ")?;
+    let (size, a, mut off) = slot_offset(p, defs, depth.checked_sub(1)?)?;
+    for (k, index) in indices.split(", ").enumerate() {
+        let (width, n) = index.split_once(' ')?;
+        let n = match width {
+            "i32" => u64::try_from(n.parse::<i32>().ok()?).ok()?,
+            "i64" => u64::try_from(n.parse::<i64>().ok()?).ok()?,
+            _ => return None,
+        };
+        let delta = if k == 0 {
+            layout(&ty)?.0.checked_mul(n)?
+        } else {
+            match ty {
+                LTy::Array(_, elem) => {
+                    ty = *elem;
+                    layout(&ty)?.0.checked_mul(n)?
+                }
+                LTy::Struct(fs) => {
+                    let idx = usize::try_from(n).ok()?;
+                    ty = fs.get(idx)?.clone();
+                    let mut field = 0u64;
+                    for f in &fs[..idx] {
+                        let (s, b) = layout(f)?;
+                        field = field.div_ceil(b).checked_mul(b)?.checked_add(s)?;
+                    }
+                    let b = layout(&ty)?.1;
+                    field.div_ceil(b).checked_mul(b)?
+                }
+                _ => return None,
+            }
+        };
+        off = off.checked_add(delta)?;
+        if off > size || off > i64::MAX as u64 {
+            return None;
+        }
+    }
+    Some((size, a, off))
 }
 
 /// Đơn giản CFG KHÔNG đổi chuỗi lệnh của bất kỳ đường chạy nào: (a) khối B (không phải khối vào) chỉ gồm `br label X` (X ≠ B) và X không có
@@ -1452,7 +1602,9 @@ pub fn sinkgep(f: &mut Fun) {
         }
         // GEP có người dùng trong khối ⇒ hoãn
         let mut used_here: BTreeSet<usize> = BTreeSet::new();
-        for i in insts.iter() {
+        // V4-48: phi dùng giá trị ở cuối tiền nhiệm. GEP chỉ dùng
+        // trên cạnh giữ nguyên vị trí, vẫn chi phối cuối khối.
+        for i in insts.iter().filter(|i| !rhs(i).starts_with("phi ")) {
             for t in tokens(i) {
                 if let Some(&k) = names.get(t)
                     && def(i) != Some(t)
@@ -1475,6 +1627,12 @@ pub fn sinkgep(f: &mut Fun) {
                 return;
             }
             emitted[k] = true;
+            // Phát nguyên nhóm phi theo thứ tự cũ, kể cả khi GEP
+            // còn có người dùng thông thường trong khối này.
+            if rhs(&old[k]).starts_with("phi ") {
+                out.push(old[k].clone());
+                return;
+            }
             let d = def(&old[k]);
             for t in tokens(&old[k]) {
                 if Some(t) != d
@@ -1556,7 +1714,8 @@ pub fn alloca_order(f: &mut Fun) {
     let entry = std::mem::take(&mut f.blocks[0].1);
     let (mut al, rest): (Vec<String>, Vec<String>) = entry
         .into_iter()
-        .partition(|i| rhs(i).starts_with("alloca ") && def(i).is_some());
+        // Chỉ ô tĩnh độc lập với giá trị tính trong khối. Giữ thứ tự phần còn lại để định nghĩa luôn đứng trước số phần tử.
+        .partition(|i| static_slot(i).is_some() && def(i).is_some());
     let mut first: HashMap<String, usize> = HashMap::new();
     for (pos, i) in rest
         .iter()

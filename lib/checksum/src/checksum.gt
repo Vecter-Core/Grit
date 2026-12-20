@@ -1,0 +1,52 @@
+// CRC phản xạ, xử lý từ bit thấp. Đảo lại kết quả công khai trước khi nối.
+ƒ crc_bytes(crc_: u32, b: &[u8], poly_: u32) → u32 ! ∅ {
+  μr ≔ bnot(crc_);
+  μi ≔ 0usize;
+  ⟳ i < b.len() ↓ b.len() - i {
+    r ← bxor(r, b[i] as u32);
+    μbits_ ≔ 8usize;
+    ⟳ bits_ > 0usize ↓ bits_ {
+      low_ ≔ band(r, 1u32);
+      r ← shr(r, 1u32);
+      ⎇ low_ != 0u32 { r ← bxor(r, poly_); } ⇝ { }
+      bits_ ← bits_ - 1usize;
+    }
+    i ← i + 1usize;
+  }
+  bnot(r)
+}
+
+// CRC-32/ISO-HDLC (zlib, gzip, PNG). ! ∅, không abort.
+◈ ƒ crc32(b: &[u8]) → u32 ! ∅ { crc32_update(0u32, b) }
+
+// Nối b vào CRC-32 đã XOR cuối, bắt đầu từ 0. ! ∅, không abort.
+◈ ƒ crc32_update(crc_: u32, b: &[u8]) → u32 ! ∅ {
+  crc_bytes(crc_, b, 0xEDB88320u32)
+}
+
+// CRC-32C (Castagnoli, iSCSI). ! ∅, không abort.
+◈ ƒ crc32c(b: &[u8]) → u32 ! ∅ { crc32c_update(0u32, b) }
+
+// Nối b vào CRC-32C đã XOR cuối, bắt đầu từ 0. ! ∅, không abort.
+◈ ƒ crc32c_update(crc_: u32, b: &[u8]) → u32 ! ∅ {
+  crc_bytes(crc_, b, 0x82F63B78u32)
+}
+
+// Adler-32 (RFC 1950). ! ∅, không abort.
+◈ ƒ adler32(b: &[u8]) → u32 ! ∅ { adler32_update(1u32, b) }
+
+// Nối b vào Adler-32, bắt đầu từ 1. ! ∅, không abort.
+// Mọi u32 đều hợp lệ. a là 16 bit thấp, s là 16 bit cao, kể cả 65521..=65535.
+// b rỗng giữ nguyên adler_. Nếu b khác rỗng, cả hai nửa kết quả đều < 65521.
+◈ ƒ adler32_update(adler_: u32, b: &[u8]) → u32 ! ∅ {
+  μa ≔ band(adler_, 65535u32);
+  μs ≔ shr(adler_, 16u32);
+  μi ≔ 0usize;
+  // Kể cả trạng thái đầu bất kỳ, hai tổng trước khi chia dư ≤ 65790 và 131055.
+  ⟳ i < b.len() ↓ b.len() - i {
+    a ← (a + (b[i] as u32)) % 65521u32;
+    s ← (s + a) % 65521u32;
+    i ← i + 1usize;
+  }
+  bor(shl(s, 16u32), a)
+}

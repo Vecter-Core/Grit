@@ -297,3 +297,5 @@
 {"ts":"2026-12-14T00:13:17Z","target":"parse","status":"ok","seconds":600,"runs":222429,"exit":0,"src":"4e3add5928d9"}
 {"ts":"2026-12-14T00:23:21Z","target":"lex","status":"ok","seconds":600,"runs":4554148,"exit":0,"src":"69883f4b8853"}
 {"ts":"2026-12-14T00:33:24Z","target":"parse","status":"ok","seconds":600,"runs":227297,"exit":0,"src":"4e3add5928d9"}
+{"ts":"2026-12-15T21:01:11Z","target":"lsp","status":"fail","seconds":660,"runs":6912,"exit":1,"src":"8df3b7dad284"}
+{"ts":"2026-12-15T21:12:52Z","target":"lsp","status":"ok","seconds":660,"runs":55168,"exit":0,"src":"8df3b7dad284"}

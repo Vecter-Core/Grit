@@ -1163,6 +1163,10 @@ rig test --auto     sinh test từ hợp đồng ⊳ ⊲ của hàm công khai (
 rig fmt             định dạng src/ và tests/
 ```
 
+`rig add ../geom` thêm gói cục bộ và cập nhật khoá, kể cả khi tiêu đề có chú thích như `[dependencies] # deps`. Cả `rig add` và `rig new` chỉ đổi `\` thành `/` trên Windows. Trên Unix, tên thư mục `a\b` được ghi thành `"a\\b"` trong TOML. Hai lệnh thoát dấu nháy kép, LF và tab. Đường dẫn ngoài UTF-8 và ký tự điều khiển khác (kể cả CR) gây lỗi 11 trước khi ghi.
+
+`rig add` giữ CRLF nếu toàn bộ tệp dùng CRLF. Nếu ghi khoá lỗi, lệnh cố khôi phục cả hai tệp và báo đường dẫn nếu hoàn nguyên thất bại. Nếu tạo gói lỗi, `rig new` dọn thư mục vừa tạo và giữ nguyên thư mục có sẵn.
+
 Rig từ chối build khi `rig.lock` lệch nội dung (mã thoát 10); thông báo nhắc bạn chạy `rig lock`. Đó là chủ ý, không phải lỗi. Tệp `target/<tên>.exe` có đuôi `.exe` cả trên Linux. Phụ thuộc `std` trong `rig.toml` là đường dẫn tới thư mục `lib/std` trên máy bạn:
 
 ```text

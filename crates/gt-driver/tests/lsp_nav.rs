@@ -1,7 +1,7 @@
 //! LSP BƯỚC 3 (docs/LSP_DESIGN.md mục 5, Q-LSP5): hover kiểu cho mọi biểu thức và đi-tới-định-nghĩa theo `Res::Def` (item: ĐÚNG MỘT vị trí, không so theo tên cuối),
 //! phương thức, trường. E2E thuần: duyệt `tests/lsp/` (mẫu `*.gt` hoặc thư mục có `main.gt` + tệp anh em), sao vào thư mục tạm, mở `main.gt` qua `gritc lsp`
 //! (pipe), hỏi từng dòng kỳ vọng ở CHÍNH tệp đó và so với phản hồi quan sát được. Cú pháp dòng kỳ vọng (vị trí: dòng 1-based : cột 1-based, đếm KÝ TỰ):
-//!   `// lsp-hover L:C => <chuỗi con của markdown>`   hoặc `=> none` (kết quả `null`)
+//!   `// lsp-hover L:C => <chuỗi con của markdown>`, `=> =<markdown chính xác>`, hoặc `=> none` (kết quả `null`)
 //!   `// lsp-def   L:C => <tệp>:L:C [| <tệp>:L:C …]` (`-` = chính `main.gt`; tập vị trí ĐẦU tên, đòi ĐÚNG số lượng) hoặc `=> none`
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -144,6 +144,8 @@ fn lsp_nav_samples() {
         "06_method",
         "07_field",
         "08_expr_hover",
+        "09_import_names",
+        "10_label_len",
     ] {
         assert!(
             all.iter().any(|(n, _)| n == need),
@@ -200,13 +202,23 @@ fn lsp_nav_samples() {
                     }
                 } else {
                     let md = res["contents"]["value"].as_str().unwrap_or("");
-                    if !md.contains(want) {
+                    let ok = match want.strip_prefix('=') {
+                        Some(exact) => md == exact.trim(),
+                        None => md.contains(want),
+                    };
+                    if !ok {
                         failures.push(format!("{name}: {raw}\n   thực tế: {res}"));
                     }
                 }
                 continue;
             }
-            // định nghĩa: so TẬP vị trí đầu tên, đúng số lượng
+            // định nghĩa: `none` đòi `null` đúng nghĩa (không phải `[]`); ngược lại so TẬP vị trí đầu tên, đúng số lượng
+            if want == "none" {
+                if !res.is_null() {
+                    failures.push(format!("{name}: {raw}\n   thực tế: {res}"));
+                }
+                continue;
+            }
             let mut got: Vec<String> = Vec::new();
             for loc in res.as_array().map_or(&[][..], Vec::as_slice) {
                 let u = loc["uri"].as_str().unwrap_or("");

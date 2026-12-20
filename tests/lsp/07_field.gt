@@ -23,3 +23,5 @@
 // lsp-hover 10:9 => `w.b`: `P`
 // lsp-hover 10:11 => `w.b.v`: `i64`
 // lsp-hover 9:7 => `r`: `&P`
+// lsp-def 8:10 => -:2:15
+// lsp-def 5:12 => -:2:7

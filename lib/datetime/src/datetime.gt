@@ -1,0 +1,171 @@
+// Lịch Gregory mở rộng có năm 0. Trừ format_iso_into, mọi hàm ! ∅, không abort.
+// Ngày hợp lệ trong miền năm ±1 triệu.
+◈ ▢ Date { y: i64, m: u32, d: u32 }
+⊐ Copy for Date { }
+⊐ Eq for Date { }
+// Thời điểm UTC chính xác đến giây, bỏ qua giây nhuận.
+◈ ▢ DateTime { day_: Date, h: u32, mi: u32, s: u32 }
+⊐ Copy for DateTime { }
+⊐ Eq for DateTime { }
+
+// Quy tắc nhuận áp dụng cho mọi i64.
+◈ ƒ is_leap(y: i64) → bool ! ∅ {
+  y % 4i64 == 0i64 ∧ (y % 100i64 != 0i64 ∨ y % 400i64 == 0i64)
+}
+
+// None nếu năm hoặc tháng ngoài miền.
+◈ ƒ days_in_month(y: i64, m: u32) → Option<u32> ! ∅ {
+  ⎇ y < -1000000i64 ∨ y > 1000000i64 ∨ m < 1u32 ∨ m > 12u32 { ⏎ None; } ⇝ { }
+  ⎇ m == 2u32 { ⏎ Some(⎇ is_leap(y) { 29u32 } ⇝ { 28u32 }); } ⇝ { }
+  ⎇ m == 4u32 ∨ m == 6u32 ∨ m == 9u32 ∨ m == 11u32 { Some(30u32) } ⇝ { Some(31u32) }
+}
+
+⊐ Date {
+  // Chỉ tạo ngày tồn tại.
+  ƒ new(y: i64, m: u32, d: u32) → Option<Date> ! ∅ {
+    ⌥ days_in_month(y,m) {
+      None ↦ None,
+      Some(n) ↦ ⎇ d > 0u32 ∧ d ≤ n { Some(Date { y: y, m: m, d: d }) } ⇝ { None }
+    }
+  }
+  // Năm thiên văn.
+  ƒ year(self) → i64 ! ∅ { self.y }
+  // Tháng 1–12.
+  ƒ month(self) → u32 ! ∅ { self.m }
+  // Ngày trong tháng.
+  ƒ day(self) → u32 ! ∅ { self.d }
+}
+
+⊐ DateTime {
+  // Loại giờ 24 và giây 60.
+  ƒ new(day_: Date, h: u32, mi: u32, s: u32) → Option<DateTime> ! ∅ {
+    ⎇ h < 24u32 ∧ mi < 60u32 ∧ s < 60u32 { Some(DateTime { day_: day_, h: h, mi: mi, s: s }) } ⇝ { None }
+  }
+  // Ngày UTC.
+  ƒ date(self) → Date ! ∅ { self.day_ }
+  // Giờ UTC.
+  ƒ hour(self) → u32 ! ∅ { self.h }
+  // Phút.
+  ƒ minute(self) → u32 ! ∅ { self.mi }
+  // Giây.
+  ƒ second(self) → u32 ! ∅ { self.s }
+}
+
+// Howard Hinnant, bắt đầu năm vào tháng 3. Chia sàn cho chu kỳ âm.
+// |era| ≤ 2501 nên |số ngày| < 367 triệu, hiệu hai ngày vừa i64.
+ƒ serial(a: Date) → i64 ! ∅ {
+  m ≔ a.m as i64;
+  y ≔ ⎇ m ≤ 2i64 { a.y - 1i64 } ⇝ { a.y };
+  era ≔ (⎇ y < 0i64 { y - 399i64 } ⇝ { y }) / 400i64;
+  r ≔ y - era * 400i64;
+  p ≔ ⎇ m > 2i64 { m - 3i64 } ⇝ { m + 9i64 };
+  era * 146097i64 + r * 365i64 + r / 4i64 - r / 100i64 + (153i64 * p + 2i64) / 5i64 + (a.d as i64) - 1i64 - 719468i64
+}
+
+⊐ Ord for Date {
+  // Thứ tự thời gian.
+  ƒ cmp(&self, o: &Self) → Ordering ! ∅ {
+    n ≔ diff_days(*self,*o);
+    ⎇ n < 0i64 { Ordering::Less } ⇝ { ⎇ n > 0i64 { Ordering::Greater } ⇝ { Ordering::Equal } }
+  }
+}
+
+// Số ngày từ 1970-01-01.
+◈ ƒ days_from_civil(y: i64,m: u32,d: u32) → Option<i64> ! ∅ {
+  ⌥ Date::new(y,m,d) { Some(a) ↦ Some(serial(a)), None ↦ None }
+}
+
+// Đảo phép tính theo chu kỳ 400 năm, kiểm miền trước khi dịch gốc.
+◈ ƒ civil_from_days(z: i64) → Option<Date> ! ∅ {
+  ⎇ z < -367000000i64 ∨ z > 367000000i64 { ⏎ None; } ⇝ { }
+  n ≔ z + 719468i64;
+  era ≔ (⎇ n < 0i64 { n - 146096i64 } ⇝ { n }) / 146097i64;
+  r ≔ n - era * 146097i64;
+  y ≔ (r - r / 1460i64 + r / 36524i64 - r / 146096i64) / 365i64;
+  k ≔ r - (365i64 * y + y / 4i64 - y / 100i64);
+  p ≔ (5i64 * k + 2i64) / 153i64;
+  d ≔ k - (153i64 * p + 2i64) / 5i64 + 1i64;
+  m ≔ ⎇ p < 10i64 { p + 3i64 } ⇝ { p - 9i64 };
+  Date::new(era * 400i64 + y + (⎇ m ≤ 2i64 { 1i64 } ⇝ { 0i64 }),m as u32,d as u32)
+}
+
+// Thứ Hai = 0, Chủ nhật = 6.
+◈ ƒ weekday(d: Date) → u32 ! ∅ { (((serial(d) + 3i64) % 7i64 + 7i64) % 7i64) as u32 }
+
+// None khi tràn hoặc ra ngoài miền.
+◈ ƒ add_days(d: Date,n: i64) → Option<Date> ! ∅ {
+  ⌥ serial(d) +? n { Some(z) ↦ civil_from_days(z), None ↦ None }
+}
+
+// a trừ b, trị tuyệt đối dưới 734 triệu ngày.
+◈ ƒ diff_days(a: Date,b: Date) → i64 ! ∅ { serial(a) - serial(b) }
+
+// Giây âm thuộc ngày trước, phần giây trong ngày luôn không âm.
+◈ ƒ from_unix(secs: i64) → Option<DateTime> ! ∅ {
+  r ≔ (secs % 86400i64 + 86400i64) % 86400i64;
+  z ≔ secs / 86400i64 - (⎇ secs < 0i64 ∧ r != 0i64 { 1i64 } ⇝ { 0i64 });
+  ⌥ civil_from_days(z) {
+    None ↦ None,
+    Some(a) ↦ DateTime::new(a,(r / 3600i64) as u32,((r / 60i64) % 60i64) as u32,(r % 60i64) as u32)
+  }
+}
+
+// Luôn Some với DateTime hợp lệ vì trị tuyệt đối dưới 32 nghìn tỷ giây.
+◈ ƒ to_unix(dt: DateTime) → Option<i64> ! ∅ {
+  Some(serial(dt.day_) * 86400i64 + (dt.h as i64) * 3600i64 + (dt.mi as i64) * 60i64 + (dt.s as i64))
+}
+
+// Bên gọi bảo đảm i và i+1 trong b. Trả 00–99 hoặc 100 nếu có byte ngoài ASCII 0–9.
+ƒ pair(b: &[u8], i: usize) → u32 ! ∅ {
+  x ≔ b[i];
+  y ≔ b[i + 1usize];
+  ⎇ x < 48u8 ∨ x > 57u8 ∨ y < 48u8 ∨ y > 57u8 { 100u32 } ⇝ {
+    ((x - 48u8) as u32) * 10u32 + ((y - 48u8) as u32)
+  }
+}
+
+// YYYY-MM-DD hoặc YYYY-MM-DDTHH:MM:SSZ, mặc định nửa đêm UTC.
+◈ ƒ parse_iso(s: &str) → Option<DateTime> ! ∅ {
+  b ≔ s.as_bytes();
+  ⎇ b.len() != 10usize ∧ b.len() != 20usize { ⏎ None; } ⇝ { }
+  ⎇ b[4usize] != 45u8 ∨ b[7usize] != 45u8 { ⏎ None; } ⇝ { }
+  x ≔ pair(b,0usize);
+  y ≔ pair(b,2usize);
+  ⎇ x == 100u32 ∨ y == 100u32 { ⏎ None; } ⇝ { }
+  ⌥ Date::new((x * 100u32 + y) as i64,pair(b,5usize),pair(b,8usize)) {
+    None ↦ None,
+    Some(a) ↦ ⎇ b.len() == 10usize { DateTime::new(a,0u32,0u32,0u32) } ⇝ {
+      ⎇ b[10usize] != 84u8 ∨ b[13usize] != 58u8 ∨ b[16usize] != 58u8 ∨ b[19usize] != 90u8 { None } ⇝ {
+        DateTime::new(a,pair(b,11usize),pair(b,14usize),pair(b,17usize))
+      }
+    }
+  }
+}
+
+// Các thành phần đã được giới hạn trong 0–99.
+ƒ write_pair<'a>(out: &!Vec<'a,u8>, v: u32) ! {mem} {
+  out.push(48u8 + ((v / 10u32) as u8));
+  out.push(48u8 + ((v % 10u32) as u8));
+}
+
+// Nối YYYY-MM-DDTHH:MM:SSZ. Năm ngoài 0000–9999 trả false, giữ nguyên out.
+// ! {mem}, chỉ có thể abort nếu cấp phát thất bại.
+◈ ƒ format_iso_into<'a>(out: &!Vec<'a,u8>, dt: DateTime) → bool ! {mem} {
+  a ≔ dt.day_;
+  ⎇ a.y < 0i64 ∨ a.y > 9999i64 { ⏎ false; } ⇝ { }
+  y ≔ a.y as u32;
+  write_pair(out,y / 100u32);
+  write_pair(out,y % 100u32);
+  out.push(45u8);
+  write_pair(out,a.m);
+  out.push(45u8);
+  write_pair(out,a.d);
+  out.push(84u8);
+  write_pair(out,dt.h);
+  out.push(58u8);
+  write_pair(out,dt.mi);
+  out.push(58u8);
+  write_pair(out,dt.s);
+  out.push(90u8);
+  true
+}

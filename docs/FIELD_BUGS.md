@@ -845,3 +845,89 @@ Kiểm: `cargo test -p gt-glir -p gt-glirgen` (corpus 5, interp_hardening 3), `g
 - **Sửa:** `gt-mir/src/build/expr.rs`: `take()` trước, khôi phục sau `invariants_at_head`.
 - **ĐỎ trước:** `ac80b56` (`crates/gt-mir/tests/v4_23_loops.rs`). Sửa `68cfd59`. Tắt khôi phục ⇒ ĐỎ.
 - **Đột biến:** 2 `tay`: bỏ khôi phục = giết; `take()`→`clone()` = sống, TƯƠNG ĐƯƠNG. Không có đột biến `tự động` cho các dòng này (CHƯA có: ghi rõ).
+
+## FB-LSP4-01 — ĐÃ SỬA (LSP ≠ `gritc check`; oracle chéo bước 4, `docs/LSP_DESIGN.md`): LSP luôn đồng nạp `std` vào lần kiểm của mọi tài liệu
+- **Lỗi (ĐÃ ĐO 2026-12-15, oracle `lsp_oracle.rs` trên 1277 mẫu đơn tệp: 6 lệch):** `build_inputs` (`crates/gt-driver/src/lsp.rs`) luôn thêm `lib/std/src`, còn `gritc check <tệp>` chỉ kiểm tệp đó (không `std`; `rig check` chỉ có `std` khi `rig.toml` khai báo). Hệ quả quan sát được: (a) 3 mẫu `E0502_div_via_fn_value_under_lock`, `E0703_polymorphic_recursion_uncalled_v4_08`, `E0703_spawn_recursion_under_conservative_graph`: lỗi do chương trình kích hoạt ở `std.gt` (E0703 `<Bytes as Ord>::cmp`) chặn kiểm ⇒ LSP thêm `E9901` "chẩn đoán CÓ THỂ THIẾU" mà `check` không có; (b) 3 mẫu `E0317_{doubling,tripling,quadrupling}_chain`: cùng mã nhưng DÒNG khác (đếm instance gồm cả `std`); (c) tệp lẻ có `⇲ std::max;` — `check` báo E0201, LSP báo `[]` (LSP nuốt lỗi: `std` được cấp ngầm). Không dẫn tới phán quyết (LSP không có đường tới `Verdict`), nhưng (c) là "IDE báo 0 lỗi" trên mã mà `check` từ chối.
+- **Sửa (chỉ `lsp.rs`, không chạm crate khác/TCB/phán quyết):** `declares_std(path)`: `std` chỉ đồng nạp khi `rig.toml` gần nhất ở thư mục tổ tiên có khoá `std =`; tệp lẻ/dự án không khai báo ⇒ không `std`. Thiếu `std` chỉ làm LSP báo THÊM lỗi (to), không bao giờ bớt.
+- **ĐỎ trước:** `35a0a3a` (`tests/lsp_oracle.rs` ĐỎ 6/1277 mẫu; `tests/lsp_std_scope.rs` 3/4 ĐỎ trên mã cũ: loose E0703 có `E9901`, dự án không khai `std` có `E9901`, tệp lẻ `⇲ std::max` được `[]` thay vì E0201). Sửa `72f5c80` (đơn giản hoá `9b66466`, `4b3da4a`). Sau sửa: oracle 1277/1277 XANH (73 s), `lsp_std_scope` 6/6. "Tắt bản sửa" = chạy cùng bộ test trên mã cũ (`35a0a3a`): ĐỎ như trên.
+- **Oracle/bộ sinh:** `lsp_oracle.rs` (toàn corpus đơn tệp, mỗi lần chạy lại khi thêm mẫu); đột biến `docs/MUT_LSP.jsonl` (`step` = 4): 3 `tự động` (2 giết, 1 không biên dịch) + 3 `tay` (2 giết, 1 tương đương ⇒ đã đơn giản hoá mã).
+
+
+## FB-V4-28 — ĐÃ SỬA (TCB phòng thủ, GL9, ADR §28.5, 2026-12-16)
+
+- **Lỗi.** Bộ hạ GLIR→LLVM chỉ tìm hàm trùng tên. Hàm `glir.g.s0` đụng global `s0`, LLVM có thể tự đổi tên. D0 qua `golden_glir` không thấy vi phạm trên đầu ra thật.
+- **ĐỎ** khi chạy lại `2143247` (14 xanh, 1 đỏ), `gl9_reserved_symbols` lọt cả sáu ca (exit 101). **Sửa** `9bbe6e6` chặn symbol trùng và tiền tố dành riêng, kiểm tên sau Guard. `a760ae1` cập nhật đối chứng theo quyết định kiến trúc sư.
+- **Oracle.** Đối chứng dương `gl9_trampoline_and_separate_namespaces` xanh cả trước sửa, kiểm tên đầu ra thật. `gl9_guard_rejects_duplicate_and_truncated_symbols` đưa tên trùng và tên chứa NUL qua bảng Guard. Bỏ riêng hậu điều kiện hoặc kiểm trùng hàm trên `ef97557` ⇒ exit 101 mỗi lần. Xem HISTORY L17-D4 và MUT_V4_L17D.jsonl.
+
+## FB-V4-27 — ĐÃ SỬA (che dấu sập, Gemini V4, kiểm Opus §17, CHƯA KIỂM trên Windows)
+- Sau FB-V3-38, trạng thái dương > 255 như `0x40000015` vẫn bị kẹp thành `ProgramExit(255)`. `gritrt_exit` giới hạn mã ở 255 trên mọi nền. Từ `992d7e5`, `run_end_from_exit` báo `Internal` (exit 2) kèm mã hex cho cả miền này trong `gritc run` và `rig run`.
+- Test `native::transient_tests::exit_status_boundaries` truyền trực tiếp trạng thái vào hàm trên Linux. Trước sửa và khi tắt sửa, 256 cho `ProgramExit(255)` (test exit 101).
+
+## FB-V4-26 — ĐÃ SỬA (rig, Gemini V4, Opus §17, TỰ TÁI HIỆN)
+- Gốc khai a và b, b khai c trỏ tới ../a. DFS theo tên (BTreeMap) đã nạp a nên Loader trả chỉ số cũ trước khi kiểm tên. `rig check` thoát 0, ghi `deps = ["c"]` cho b vì lock lấy tên khai. Đồ thị chỉ có app, a, b. Kiểm tên mô-đun vẫn dựa vào tên thật a, không tạo bí danh c.
+- `6b8c67e` kiểm từng cạnh bằng cùng hàm khi đọc manifest và khi dùng cache, sai tên thoát 11. **Test** trong `crates/rig/tests/rig.rs` gồm `cached_dependency_rejects_wrong_name`, `first_dependency_visit_rejects_wrong_name` và `diamond_loads_shared_package_once`.
+
+## FB-V4-34 — ĐÃ SỬA (Gemini V4, L17-E, công cụ fuzz)
+Đổi nguồn checker có thể giữ nguyên băm check/lsp nên giờ cũ vẫn tính cho mã mới. Test ĐỎ `cdbfa82` đọc Cargo.toml đệ quy. Bản sửa `87edee6` dùng chung danh sách cho phiên và báo cáo. Bỏ gt-types làm cả hai ca đỏ lại (exit 1). Xem HISTORY mục V4-34.
+
+## FB-V4-45 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-45, Opus §17.3, L17-E2a)
+- **Lỗi đã đo** ở `crates/gt-glirllvm/tests/support/irnorm.rs`. Tách load/store làm mất align gốc và bỏ qua bí danh quan sát đệm. Chỉ ảnh hưởng công cụ đo T1.
+- **Sửa** trong `2dc4e74b`. Chỉ tách khi align bằng ABI và có lá đạt căn lề đó. GEP phải chọn trường hằng đúng kiểu và chỉ dùng làm địa chỉ load/store đúng kiểu trường.
+- **Hồi quy** trong `crates/gt-glirllvm/tests/irnorm.rs`. Commit ĐỎ `3eea4a4a` và lần tắt sửa đều exit 101. Sau sửa exit 0. Bộ hiện tại gồm ‘aggregate_alignment_v4_45’, ‘padding_alias_v4_45’, ‘padding_field_escape_v4_45’.
+- **Đột biến** ghi theo dòng trong `MUT_V4_L17D.jsonl` (L17E2, xem HISTORY). CHƯA KIỂM T1 và cổng sạch.
+
+## FB-V4-46 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-46, Opus §17.3, L17-E2a)
+- **Lỗi đã đo** ở `crates/gt-glirllvm/tests/support/irnorm.rs`. spill thay load i32 từ trường i64 bằng extractvalue sai kiểu. Chỉ ảnh hưởng công cụ đo T1.
+- **Sửa** trong `2a83627b`. Kiểm kiểu trường, kiểu alloca tĩnh và align ABI của store trước khi chiếu.
+- **Hồi quy** trong `crates/gt-glirllvm/tests/irnorm.rs`. Commit ĐỎ `b9176e10` và lần tắt sửa đều exit 101. Sau sửa exit 0. Bộ hiện tại gồm ‘spill_slot_v4_46’, ‘spill_type_v4_46’.
+- **Đột biến** ghi theo dòng trong `MUT_V4_L17D.jsonl` (L17E2, xem HISTORY). CHƯA KIỂM T1 và cổng sạch.
+
+## FB-V4-47 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-47, Opus §17.3, L17-E2a)
+- **Lỗi đã đo** ở `crates/gt-glirllvm/tests/support/irnorm.rs`. dead và dead_slot xoá truy cập ngoài biên hoặc lệch căn lề. Chỉ ảnh hưởng công cụ đo T1.
+- **Sửa** trong `f2f40409`. Dùng chung access_in_alloca để chứng minh cỡ và căn lề tại độ dời qua GEP inbounds hằng bằng số học có kiểm tra tràn.
+- **Hồi quy** trong `crates/gt-glirllvm/tests/irnorm.rs`. Commit ĐỎ `00cdd996` và lần tắt sửa đều exit 101. Sau sửa exit 0. Bộ hiện tại gồm ‘dead_access_v4_47’, ‘dead_gep_v4_47’, ‘dead_unproven_v4_47’.
+- **Đột biến** ghi theo dòng trong `MUT_V4_L17D.jsonl` (L17E2, xem HISTORY). CHƯA KIỂM T1 và cổng sạch.
+
+## FB-V4-48 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-48, Opus §17.3, L17-E2a)
+- **Lỗi đã đo** ở `crates/gt-glirllvm/tests/support/irnorm.rs`. sinkgep phát GEP trước phi định nghĩa toán hạng của nó. Chỉ ảnh hưởng công cụ đo T1.
+- **Sửa** trong `833c3b8e`. Giữ nhóm phi đầu khối. Bỏ qua toán hạng phi khi tìm nơi dùng trong khối và khi phát đệ quy vì chúng được dùng trên cạnh.
+- **Hồi quy** trong `crates/gt-glirllvm/tests/irnorm.rs`. Commit ĐỎ `a07b28c8` và lần tắt sửa đều exit 101. Sau sửa exit 0. Bộ hiện tại gồm ‘sinkgep_phi_v4_48’.
+- **Đột biến** ghi theo dòng trong `MUT_V4_L17D.jsonl` (L17E2, xem HISTORY). CHƯA KIỂM T1 và cổng sạch.
+
+## FB-V4-50 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-50, L17-E). Phần gep0 SAI
+- **Lỗi đã đo** — evfold nhầm đường dẫn lồng với trường ngoài, phát `ret i32 %v1, 0`. zst xoá định nghĩa còn dùng, verifier báo thiếu %v1.
+- **ĐỎ trước và sửa** — 35fac4e6, f87dcd56 → a30147d0 chỉ gấp khi mỗi lần chèn và phép trích có đúng một chỉ số. fbbb9a22 → 2a2a5efc giữ các định nghĩa cần cho lệnh còn lại đến điểm bất động, kể cả kết quả lời gọi.
+- **gep0 SAI** — LangRef LLVM 20.1.0 và opt-20 xác nhận mọi chỉ số bằng 0 luôn inbounds. Giữ nguyên, xem HISTORY L17-E2b.
+
+## FB-V4-51 — ĐÃ SỬA (oracle irnorm, test-only, Gemini V4-51, L17-E)
+- **Lỗi đã đo** — panic tràn cỡ lá, alloca động đứng trước định nghĩa số phần tử, smul mở rộng i8 128 thành i16 128.
+- **ĐỎ trước và sửa** — bbd765e9 → 3240c235 dùng checked_mul và checked_add cho leaf_size (layout đã kiểm tràn). 9c2926ce → 50a42745 chỉ dời ô tĩnh. b13c1068 → 02b64aba mở rộng dấu từ bit dấu gốc, kiểm đủ 256 mẫu bit từng toán hạng cho cả smul và umul.
+
+Cả hai FB chỉ ảnh hưởng công cụ đo T1. Tắt từng sửa đều ĐỎ lại. Sổ d8259de7 ghi 22 tự động và 8 tay đều bị giết. CHƯA KIỂM T1 và cổng sạch.
+
+## FB-V4-17 — ĐÃ SỬA (Gemini V4, L17-E, công cụ main_check)
+Glob cho phép mã sản phẩm trong crates/x/src/tests/evil.rs vượt kiểm tra. Test ĐỎ `4733888b`. Bản sửa `c066cf82` — Chỉ nhận crates/<một thành phần>/tests/ trong crates/. Tắt sửa có 2 thất bại (exit 1). Xem HISTORY mục V4-17.
+
+## FB-V4-18 — ĐÃ SỬA (Gemini V4, L17-E, công cụ unsafe_inventory)
+Chuỗi raw C che từ khoá unsafe và một gốc có forbid có thể che gốc thiếu lệnh cấm. Test ĐỎ `4dd6b18d`. Bản sửa `d58803b6` — Tách token Rust và kiểm từng gốc crate. Tắt sửa có 13 thất bại (exit 1). Xem HISTORY mục V4-18.
+
+## FB-V4-20 — ĐÃ SỬA (Gemini V4, L17-E, công cụ TSan)
+Hai pipeline bỏ sót ERROR/FATAL và có thể cho qua đối chứng thoát bất thường. Test ĐỎ `503418fd`. Bản sửa `04cb724c` — Dùng chung tsan_lib.sh để kiểm báo cáo, mã thoát, đối chứng và giữ log mẫu bất thường. Tắt sửa có 28 thất bại (exit 1). Xem HISTORY mục V4-20.
+
+## FB-V4-33-1 — Mất CRLF khi hoàn nguyên (ĐÃ SỬA, review PR #42, ĐỎ `742b7817`, sửa `d81447ea`)
+Thấp. `crates/rig/src/cli.rs` `cmd_add` đổi `\r\n` thành `\n` trong `original` nên sau lỗi, rig.toml khác bản gốc từng byte.
+
+## FB-V4-33-2 — Báo hoàn nguyên thành công dù ghi lỗi (ĐÃ SỬA, review PR #42, ĐỎ `742b7817`, sửa `d81447ea`)
+Trung bình. `crates/rig/src/cli.rs` `cmd_add` bỏ kết quả `let _ = std::fs::write(&manifest, original)`. Người dùng thấy “đã hoàn nguyên” dù rig.toml có thể vẫn hỏng.
+
+## FB-V4-33-3 — Lỗi ghi khoá để lại manifest mới (ĐÃ SỬA, review PR #42, ĐỎ `742b7817`, sửa `d81447ea`)
+Trung bình. `crates/rig/src/cli.rs` `cmd_add` trả lỗi ghi rig.lock mà không phục hồi rig.toml, khiến hai tệp có thể mất đồng bộ.
+
+## FB-V4-33-4 — Đường dẫn std ngoài UTF-8 (ĐÃ SỬA, review PR #42, ĐỎ `742b7817`, sửa `d81447ea`)
+Trung bình. `crates/rig/src/cli.rs` `cmd_new` dùng `display().to_string()` có thể thay byte không hợp lệ bằng ký tự thay thế, khiến đường dẫn sai hoặc trỏ nhầm gói.
+
+## FB-V4-33-5 — Tạo dự án dở dang (ĐÃ SỬA, review PR #42, ĐỎ `742b7817`, sửa `d81447ea`)
+Thấp. `crates/rig/src/cli.rs` `cmd_new` trả về khi `project::load` lỗi sau khi đã ghi tệp, để lại thư mục khiến lần tạo lại có thể thất bại.
+
+## FB-V4-33-6 — Đổi dấu phân cách trên Unix (ĐÃ SỬA, review PR #42, ĐỎ `742b7817`, sửa `d81447ea`)
+Trung bình. `crates/rig/src/cli.rs` `cmd_add` và `cmd_new` đổi `\` thành `/`. Thư mục thật `a\b` có thể bị thay bằng `a/b` trỏ tới gói khác cùng tên.

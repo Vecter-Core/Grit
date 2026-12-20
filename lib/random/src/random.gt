@@ -1,0 +1,100 @@
+// random dùng cho mô phỏng và kiểm thử, không dùng cho mật mã.
+
+// Bộ sinh SplitMix64 cho mô phỏng.
+◈ ▢ SplitMix64 { state: u64 }
+⊐ Copy for SplitMix64 { }
+⊐ SplitMix64 {
+  // Giữ nguyên hạt. ! ∅, không abort.
+  ƒ new(seed: u64) → SplitMix64 ! ∅ { SplitMix64 { state: seed } }
+
+  // Tiến một bước rồi trộn. ! ∅, không abort.
+  ƒ next_u64(&!self) → u64 ! ∅ {
+    self.state ← self.state +% 11400714819323198485u64;
+    x ≔ self.state;
+    y ≔ bitops::xor64(x, bitops::shr64(x, 30u32)) *% 13787848793156543929u64;
+    z ≔ bitops::xor64(y, bitops::shr64(y, 27u32)) *% 10723151780598845931u64;
+    bitops::xor64(z, bitops::shr64(z, 31u32))
+  }
+}
+
+// Bộ sinh PCG XSH-RR với bước cộng lẻ.
+◈ ▢ Pcg32 { state: u64, inc: u64 }
+⊐ Copy for Pcg32 { }
+
+ƒ step_(x: u64, c: u64) → u64 ! ∅ {
+  x *% 6364136223846793005u64 +% bitops::or64(c, 1u64)
+}
+
+⊐ Pcg32 {
+  // Bước đầu từ 0 cho inc, cộng hạt rồi tiến tiếp. ! ∅, không abort.
+  ƒ new(seed: u64, seq: u64) → Pcg32 ! ∅ {
+    c ≔ bitops::or64(bitops::shl64(seq, 1u32), 1u64);
+    Pcg32 { state: step_(c +% seed, c), inc: c }
+  }
+
+  // Trộn trạng thái trước bước tiến. ! ∅, không abort.
+  ƒ next_u32(&!self) → u32 ! ∅ {
+    x ≔ self.state;
+    self.state ← step_(x, self.inc);
+    y ≔ bitops::xor64(x, bitops::shr64(x, 18u32));
+    rotr(bitops::lo32(bitops::shr64(y, 27u32)), bitops::lo32(bitops::shr64(x, 59u32)))
+  }
+
+  // Loại phần dư đầu miền. Cận 0 trả 0 và giữ trạng thái. ! ∅, không abort.
+  ƒ next_below(&!self, bound: u32) → u32 ! ∅ {
+    ⎇ bound == 0u32 { 0u32 } ⇝ {
+      t ≔ (0u32 -% bound) % bound;
+      μv ≔ self.next_u32();
+      μleft_ ≔ 18446744073709551615u64;
+      ⟳ v < t ∧ left_ > 0u64 ↓ left_ {
+        v ← self.next_u32();
+        left_ ← left_ - 1u64;
+      }
+      v % bound
+    }
+  }
+
+  // Cận 0 giữ trạng thái. Mỗi mẫu lấy nửa cao trước. ! ∅, không abort.
+  ƒ next_below64(&!self, bound: u64) → u64 ! ∅ {
+    ⎇ bound == 0u64 { 0u64 } ⇝ {
+      t ≔ (0u64 -% bound) % bound;
+      μv ≔ pair_(&!*self);
+      μleft_ ≔ 9223372036854775807u64;
+      ⟳ v < t ∧ left_ > 0u64 ↓ left_ {
+        v ← pair_(&!*self);
+        left_ ← left_ - 1u64;
+      }
+      v % bound
+    }
+  }
+
+  // Ghép 27 rồi 26 bit cao, chia cho 2^53. ! ∅, không abort.
+  ƒ next_f64(&!self) → f64 ! ∅ {
+    a ≔ shr(self.next_u32(), 5u32);
+    b ≔ shr(self.next_u32(), 6u32);
+    ((a as f64) * 67108864.0f64 + (b as f64)) / 9007199254740992.0f64
+  }
+}
+
+ƒ pair_(r: &!Pcg32) → u64 ! ∅ {
+  hi_ ≔ r.next_u32();
+  bitops::join64(hi_, r.next_u32())
+}
+
+ƒ index_(r: &!Pcg32, n: usize) → usize ! ∅ {
+  ⎇ n ≤ 4294967295usize { r.next_below(n as u32) as usize } ⇝ {
+    r.next_below64(n as u64) as usize
+  }
+}
+
+// Fisher–Yates từ cuối về đầu. ! ∅, không abort.
+◈ ƒ shuffle<T: Copy>(r: &!Pcg32, s: &![T]) ! ∅ {
+  μn ≔ s.len();
+  ⟳ n > 1usize ↓ n {
+    j ≔ index_(&!*r, n);
+    n ← n - 1usize;
+    tmp_ ≔ s[n];
+    s[n] ← s[j];
+    s[j] ← tmp_;
+  }
+}

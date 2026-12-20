@@ -2,7 +2,7 @@
 # Một phiên fuzz TÍCH LUỸ (ADR-037): chạy MỘT phiên `lex` hoặc `parse` (mặc định 600 giây) rồi GHI NỐI một dòng JSON vào docs/FUZZ_LOG.jsonl.
 # Chỉ chạy khi MÁY RẢNH (quy tắc môi trường: không hai cargo cùng lúc; ASan Windows dễ hết commit bộ nhớ khi build song song): nếu thấy
 # cargo/rustc/link/gritc/test đang chạy thì KHÔNG chạy, ghi dòng "skipped_busy" và thoát mã 0.
-# Dùng:  tools/fuzz_session.sh <lex|parse|check> [giây=600]      (cần nightly + cargo-fuzz; Windows: ASan DLL trên PATH, xem ADR-009)
+# Dùng:  tools/fuzz_session.sh <lex|parse|check|lsp> [giây=600]      (cần nightly + cargo-fuzz; Windows: ASan DLL trên PATH, xem ADR-009)
 # Tổng tích luỹ: python tools/fuzz_total.py
 set -u
 T="${1:-}"; SEC="${2:-600}"
@@ -10,7 +10,8 @@ case "$T" in
   lex) CRATE=gt-lexer; SCRIPT=fuzz_lexer.sh ;;
   parse) CRATE=gt-parser; SCRIPT=fuzz_parser.sh ;;
   check) CRATE=gt-driver; SCRIPT=fuzz_check.sh ;;
-  *) echo "dùng: $0 <lex|parse|check> [giây]"; exit 3 ;;
+  lsp) CRATE=gt-driver; SCRIPT=fuzz_lsp.sh ;;   # target `lsp_frame` (docs/LSP_DESIGN.md Q-LSP6); KHÔNG tính vào 24 giờ của #2
+  *) echo "dùng: $0 <lex|parse|check|lsp> [giây]"; exit 3 ;;
 esac
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LOG="$ROOT/docs/FUZZ_LOG.jsonl"
@@ -31,12 +32,14 @@ if [ -n "$busy" ]; then
 fi
 bash "$ROOT/tools/$SCRIPT" 1 "$SEC" > /dev/null 2>&1
 code=$?
-SLOG="$ROOT/crates/$CRATE/fuzz/logs/session_1.log"
+SLOGNAME=session_1.log; [ "$T" = lsp ] && SLOGNAME=lsp_session_1.log
+SLOG="$ROOT/crates/$CRATE/fuzz/logs/$SLOGNAME"
 runs=$(grep -o 'number_of_executed_units: [0-9]*' "$SLOG" 2>/dev/null | tail -1 | grep -o '[0-9]*$')
 runs="${runs:-0}"
 status=ok; [ "$code" -ne 0 ] && status=fail
 # băm NGUỒN của chính crate (và phụ thuộc) để tích luỹ chỉ tính trên mã hiện tại (P3.a)
-case "$T" in lex) SRCDIRS="crates/gt-lexer/src crates/gt-lexer/fuzz/fuzz_targets";; parse) SRCDIRS="crates/gt-parser/src crates/gt-parser/fuzz/fuzz_targets crates/gt-lexer/src crates/gt-ast/src crates/gt-span/src crates/gt-diag/src";; *) SRCDIRS="crates/gt-driver/src";; esac
+SRCDIRS=$(python3 "$ROOT/tools/fuzz_total.py" --src-dirs "$T") || exit 1
+[ -n "$SRCDIRS" ] || exit 1
 SRCH="$(cd "$ROOT" && git ls-files -s $SRCDIRS | sha1sum | cut -c1-12)"
 echo "{\"ts\":\"$(ts)\",\"target\":\"$T\",\"status\":\"$status\",\"seconds\":$SEC,\"runs\":$runs,\"exit\":$code,\"src\":\"$SRCH\"}" >> "$LOG"
 # lưới tệp-đã-theo-dõi: phiên fuzz không được đổi gì ngoài FUZZ_LOG (ghi nối có chủ ý)

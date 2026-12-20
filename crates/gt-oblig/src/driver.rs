@@ -40,7 +40,14 @@ pub struct Stats {
 pub enum Checks {
     All,
     Proven,
+    /// NGHIÊN CỨU R1 (mặc định TẮT; `gritc --checks=cross`): như `Proven` nhưng một `Assert` chỉ bị xoá khi M7 xoá VÀ bộ kiểm độc lập (`Confirm`) xác nhận
+    /// đúng khối đó. Không có `Confirm`, hay bộ kiểm không xác nhận ⇒ GIỮ `Assert` (fail-closed).
+    CrossChecked,
 }
+
+/// Bộ xác nhận chéo (R1): nhận thân, thông tin chương trình và tập khối M7 muốn xoá; trả tập con khối ĐƯỢC xác nhận. Nằm NGOÀI TCB (kernel là TCB duy nhất);
+/// kết quả luôn bị giao với tập M7 xoá nên không thể xoá thêm khối nào M7 giữ.
+pub type Confirm<'a> = &'a (dyn Fn(&Body, &ProgInfo, &BTreeSet<u32>) -> BTreeSet<u32> + 'a);
 
 #[derive(Debug)]
 pub struct OblOutput {
@@ -139,6 +146,18 @@ pub fn analyze_program_with(
     prover: &mut (dyn Prover + Send),
     mode: Checks,
 ) -> OblOutput {
+    analyze_program_cross(t, m, prover, mode, None)
+}
+
+/// Như `analyze_program_with`, thêm bộ xác nhận chéo cho `Checks::CrossChecked` (bị bỏ qua ở chế độ khác).
+#[must_use]
+pub fn analyze_program_cross(
+    t: &TypesOutput,
+    m: &MirOutput,
+    prover: &mut (dyn Prover + Send),
+    mode: Checks,
+    confirm: Option<Confirm<'_>>,
+) -> OblOutput {
     let mut bag = Diagnostics::new(LIMIT);
     let mut stats = Stats::default();
     if !m.report.diagnostics.is_empty() {
@@ -216,7 +235,7 @@ pub fn analyze_program_with(
     let mut per_body = Vec::with_capacity(m.bodies.len());
     for b in &m.bodies {
         let rep = gt_stack::run_with_big_stack(|| analyze_body(b, &info, &mut *prover));
-        let rep = match rep {
+        let mut rep = match rep {
             Ok(r) => r,
             Err(_) => {
                 bag.push(mk(
@@ -339,6 +358,11 @@ pub fn analyze_program_with(
             if let Some(ins) = &j.insert {
                 apply_insert(t, &mut ob, ins, &mut tails);
             }
+        }
+        if mode == Checks::CrossChecked {
+            // R1: chỉ xoá khối M7 xoá VÀ bộ xác nhận đồng ý; không có bộ xác nhận ⇒ không xoá gì
+            let ok = confirm.map_or_else(BTreeSet::new, |f| f(b, &info, &rep.discharged_blocks));
+            rep.discharged_blocks.retain(|x| ok.contains(x));
         }
         if mode == Checks::All {
             // giữ mọi check: chèn thêm kiểm hợp đồng đã chứng minh mà kiểm được lúc chạy, KHÔNG xoá `Assert` nào

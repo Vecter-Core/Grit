@@ -20,38 +20,22 @@ export TSAN_OPTIONS="${TSAN_OPTIONS:-halt_on_error=0 second_deadlock_stack=1}"
 command -v "$CLANG" >/dev/null 2>&1 || { echo "TSAN_GLIR_RESULT KHÔNG KIỂM ĐƯỢC: không có $CLANG"; exit 3; }
 [ -f "$RTA" ] || { echo "TSAN_GLIR_RESULT KHÔNG KIỂM ĐƯỢC: thiếu gt-rt dựng với TSan: $RTA"; exit 3; }
 link() { "$CLANG" -fsanitize=thread -O1 -g "$1" "$RTA" $LIBS -o "$2" 2>"$2.link.log"; }
-# mọi cảnh báo TSan có nghĩa trừ "thread leak" (spawn không join là ngữ nghĩa M8, đã biết)
-races() { grep "WARNING: ThreadSanitizer:" "$1" 2>/dev/null | grep -vc "thread leak" || true; }
+source tools/tsan_lib.sh || exit 3
 echo "TSAN_GLIR_ENV clang=$($CLANG --version | head -1) N=$N dir=$DIR"
 ctl_fail=0
 CR="${TSAN_CTL_RUNS:-30}"
 rate_lines=""
-run_rate() {
-  hits=0
-  for i in $(seq 1 "$CR"); do
-    GRITRT_RESULT_FILE="$OUT/rate.res" timeout 120 "$1" > "$OUT/rate.out" 2>&1
-    h=$(races "$OUT/rate.out"); [ "${h:-0}" -gt 0 ] && hits=$((hits+1))
-  done
-}
-control() {  # NAME pos|neg EXE
-  run_rate "$3"
-  case "$2" in
-    neg) if [ "$hits" = 0 ]; then echo "TSAN_GLIR_CONTROL $1 OK (đối chứng âm: 0/$CR báo, đúng)"; else echo "TSAN_GLIR_CONTROL $1 BÁO SAI ($hits/$CR)"; ctl_fail=1; fi ;;
-    *) if [ "$hits" -ge 1 ]; then echo "TSAN_GLIR_CONTROL $1 CAUGHT detection_rate=$hits/$CR"; else echo "TSAN_GLIR_CONTROL $1 MISSED detection_rate=0/$CR (KHÔNG ĐỦ NHẠY)"; ctl_fail=1; fi
-       rate_lines="$rate_lines $1=$hits/$CR" ;;
-  esac
-}
 for c in race_pthread race_gritrt_spawn race_narrow_ir norace_atomic_pthread; do
   $PY tools/tsan_inject.py tests/tsan/$c.ll > "$OUT/$c.ll"
   if ! link "$OUT/$c.ll" "$OUT/$c.exe"; then echo "TSAN_GLIR_CONTROL $c LINK_FAIL"; head -5 "$OUT/$c.exe.link.log"; ctl_fail=1; continue; fi
-  case "$c" in norace*) control "$c" neg "$OUT/$c.exe" ;; *) control "$c" pos "$OUT/$c.exe" ;; esac
+  case "$c" in norace*) control "$c" neg "$OUT/$c.exe" TSAN_GLIR ;; *) control "$c" pos "$OUT/$c.exe" TSAN_GLIR ;; esac
 done
 # đối chứng QUA PIPELINE GLIR: ctl_mutex.g.ll (hai worker cộng không nguyên tử vào ■ Mutex qua `with`, 400 lần mỗi worker)
 if [ -f "$DIR/ctl_mutex.g.ll" ]; then
   $PY tools/tsan_inject.py --drop-locks "$DIR/ctl_mutex.g.ll" > "$OUT/ctl_nolock.ll"
   $PY tools/tsan_inject.py "$DIR/ctl_mutex.g.ll" > "$OUT/ctl_lock.ll"
   if ! link "$OUT/ctl_nolock.ll" "$OUT/ctl_nolock.exe" || ! link "$OUT/ctl_lock.ll" "$OUT/ctl_lock.exe"; then echo "TSAN_GLIR_CONTROL glir_mutex LINK_FAIL"; ctl_fail=1
-  else control "glir_mutex_nolock" pos "$OUT/ctl_nolock.exe"; control "glir_mutex_lock" neg "$OUT/ctl_lock.exe"; fi
+  else control "glir_mutex_nolock" pos "$OUT/ctl_nolock.exe" TSAN_GLIR; control "glir_mutex_lock" neg "$OUT/ctl_lock.exe" TSAN_GLIR; fi
 else
   echo "TSAN_GLIR_CONTROL glir_mutex THIẾU ($DIR/ctl_mutex.g.ll)"; ctl_fail=1
 fi
@@ -68,9 +52,7 @@ for f in "$DIR"/s*.g.ll; do
   for i in $(seq 1 "$N"); do
     rm -f "$OUT/res.txt"
     GRITRT_RESULT_FILE="$OUT/res.txt" timeout 120 "$OUT/$s.exe" > "$OUT/$s.out.$i" 2>&1; rc=$?
-    [ "$rc" != 0 ] && [ "$rc" != 66 ] && bad_exit=$((bad_exit+1))
-    h=$(races "$OUT/$s.out.$i"); reports=$((reports + ${h:-0}))
-    [ "${h:-0}" = 0 ] && rm -f "$OUT/$s.out.$i"
+    sample_result "$rc" "$OUT/$s.out.$i"
   done
   total_reports=$((total_reports + reports)); total_bad=$((total_bad + bad_exit))
   [ "$reports" != 0 ] || [ "$bad_exit" != 0 ] && echo "TSAN_GLIR_SAMPLE $s runs=$N bad_exit=$bad_exit data_race_reports=$reports"

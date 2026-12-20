@@ -4,7 +4,7 @@ version = "0.0.1"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Grit NGHIÊN CỨU R8: tổng hợp hàm xếp hạng tuyến tính cho vòng lặp (chứng chỉ do kernel Farkas kiểm). Chưa nằm trên đường biên dịch."
+description = "Grit R8: tổng hợp hàm xếp hạng tuyến tính cho vòng lặp (chứng chỉ do kernel Farkas kiểm). Nằm trên đường biên dịch CHỈ khi bật `gritc --term=ranking` (R8, mặc định TẮT); ngoài TCB (chỉ đưa ứng viên), nhưng phép dịch của gt-invcheck là TCB cho quyết định nhận thêm — docs/TCB_INTRINSICS.md mục R8, CHỜ DUYỆT."
 
 [dependencies]
 gt-ast = { path = "../gt-ast" }

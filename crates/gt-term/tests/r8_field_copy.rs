@@ -1,4 +1,4 @@
-//! R8 §12 (nhánh nghiên cứu, 2026-12-16): biến thể `↓` (viết tay hay suy ra) dùng local BẤT BIẾN sao chép từ TRƯỜNG.
+//! Biến thể `↓` (viết tay hay suy ra) dùng local BẤT BIẾN sao chép từ TRƯỜNG.
 //! Trước bản sửa: local `dp ≔ p.0` mang định nghĩa `dp = p.0` nên điều kiện vòng được viết theo biến trường `p.0`, vốn không có chỗ
 //! trong zone, còn biến bóng chụp `dp` ⇒ mất quan hệ ⇒ E0702/E0701 OAN (KNOWN_LIMITATIONS 2026-12-03). Sau bản sửa: vòng đúng qua,
 //! vòng sai vẫn bị bác đúng mã.
@@ -7,20 +7,8 @@ mod common;
 use gt_oblig::driver::build_prog_info;
 use gt_oblig::prover::ZoneProver;
 use gt_term::check_termination;
-use std::sync::Mutex;
-
-/// cờ R8 §12 là biến toàn cục: các test trong tệp này chạy tuần tự qua khoá
-static LOCK: Mutex<()> = Mutex::new(());
 
 fn codes(src: &str) -> Vec<String> {
-    codes_with(src, true)
-}
-
-fn codes_with(src: &str, fix: bool) -> Vec<String> {
-    let _g = LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    gt_oblig::analysis::set_field_copy_variant_fix(fix);
     let (t, m) = common::mir(src);
     assert!(
         m.report.diagnostics.is_empty(),
@@ -36,7 +24,6 @@ fn codes_with(src: &str, fix: bool) -> Vec<String> {
         .map(|d| d.code.as_str().to_string())
         .collect();
     v.sort();
-    gt_oblig::analysis::set_field_copy_variant_fix(false);
     v
 }
 
@@ -81,19 +68,5 @@ fn wrong_loops_over_a_field_copy_are_still_rejected() {
     assert_eq!(
         codes(&f("dp ≔ p.0;", "⟳ k < dp ↓ k { k ← k + 1usize; }")),
         ["E0702"]
-    );
-}
-
-#[test]
-fn without_the_fix_the_known_imprecision_is_unchanged() {
-    // mặc định (cờ tắt) = hành vi của main: mẫu tests/fail/E0702_variant_local_copied_from_field_known_imprecision.gt vẫn E0702
-    let step = "{ k ← k + 1usize; }";
-    assert_eq!(
-        codes_with(&f("dp ≔ p.0;", &format!("⟳ k < dp ↓ dp - k {step}")), false),
-        ["E0702"]
-    );
-    assert_eq!(
-        codes_with(&f("dp ≔ p.0;", &format!("⟳ k < dp {step}")), false),
-        ["E0701"]
     );
 }

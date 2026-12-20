@@ -249,30 +249,6 @@ pub fn set_drop_variant_obligations_for_test(on: bool) {
     DROP_VARIANT_FOR_TEST.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// R8 §13 (nghiên cứu, mặc định TẮT): cho biến cờ bool khả biến mang `Def::Bool`.
-static BOOL_FLAG_DEF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Bật/tắt R8 §13 (chỉ cho thử nghiệm).
-pub fn set_bool_flag_def(on: bool) {
-    BOOL_FLAG_DEF.store(on, std::sync::atomic::Ordering::SeqCst);
-}
-
-/// R8 §13 có đang bật không (gt-term dùng để suy thêm ứng viên biến thể từ phép gán cờ).
-#[must_use]
-pub fn bool_flag_def_on() -> bool {
-    BOOL_FLAG_DEF.load(std::sync::atomic::Ordering::SeqCst)
-}
-
-/// R8 §12 (nhánh nghiên cứu): bật bản sửa "local bất biến là biến của biến thể không mang định nghĩa". MẶC ĐỊNH TẮT, để hành vi của
-/// main không đổi cho tới khi Giang duyệt (bật sẽ đổi mẫu `tests/fail/E0702_variant_local_copied_from_field_known_imprecision.gt`
-/// sang nhận). Xem `docs/research/R8_RANKING.md` §12.
-static FIELD_COPY_VARIANT_FIX: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-pub fn set_field_copy_variant_fix(on: bool) {
-    FIELD_COPY_VARIANT_FIX.store(on, std::sync::atomic::Ordering::SeqCst);
-}
-
 /// R9 §1 (nghiên cứu, MẶC ĐỊNH TẮT): sau `q ← x / c` (c hằng ≥ 2, x ≥ 0) thêm hai sự kiện tuyến tính chặt `c·q ≤ x ≤ c·q + c − 1`.
 /// Zone chỉ giữ hệ số đơn vị nên trước đây mất. Xem `docs/research/R9_SURVEY_KEPT_CHECKS.md` §5, §7.
 static DIV_FACTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -745,9 +721,9 @@ impl AState {
             .filter(|(k, d)| o.defs.get(k) == Some(d))
             .map(|(k, d)| (*k, d.clone()))
             .collect();
-        // R8 §13: cờ bool có định nghĩa KHÁC nhau ở hai đường (lối tắt `a ∧ b` / `a ∨ b`) ⇒ thử dựng một định nghĩa đúng ở CẢ HAI
+        // cờ bool có định nghĩa KHÁC nhau ở hai đường (lối tắt `a ∧ b` / `a ∨ b`) ⇒ thử dựng một định nghĩa đúng ở CẢ HAI;
         // chỉ ở phép HỢP, không ở widening (widening phải bảo đảm dừng: định nghĩa ở đầu vòng chỉ được rụng, không được lớn lên)
-        if synth && BOOL_FLAG_DEF.load(std::sync::atomic::Ordering::SeqCst) {
+        if synth {
             for (k, d) in &self.defs {
                 if let (Def::Bool { p: p1 }, Some(Def::Bool { p: p2 })) = (d, o.defs.get(k))
                     && p1 != p2
@@ -792,18 +768,15 @@ impl AState {
     }
 }
 
-/// R8 §13: `st` bảo đảm `l ⇔ p` khi `l` có định nghĩa `Def::Bool q` ở `st` và môi trường chứng được `q ⇒ p` lẫn `¬q ⇒ ¬p`.
+/// `st` bảo đảm `l ⇔ p` khi `l` có định nghĩa `Def::Bool q` ở `st` và môi trường chứng được `q ⇒ p` lẫn `¬q ⇒ ¬p`.
 fn bool_def_equiv(st: &AState, l: usize, p: &Prop) -> bool {
     let Some(Def::Bool { p: q }) = st.defs.get(&l) else {
         return false;
     };
-    if q == p || r13_mutant("equiv_true") {
+    if q == p {
         return true;
     }
     for pos in [true, false] {
-        if (pos && r13_mutant("equiv_neg_only")) || (!pos && r13_mutant("equiv_pos_only")) {
-            continue;
-        }
         let mut e = st.env.clone();
         e.assume(q, pos);
         if e.is_dead() {
@@ -816,21 +789,12 @@ fn bool_def_equiv(st: &AState, l: usize, p: &Prop) -> bool {
     true
 }
 
-/// `out` bảo đảm định nghĩa `d` của `l` (bằng hệt, hoặc với R8 §13: tương đương dưới môi trường của `out`).
+/// `out` bảo đảm định nghĩa `d` của `l`: bằng hệt, hoặc (định nghĩa bool) tương đương dưới môi trường của `out`.
 fn def_holds(out: &AState, l: usize, d: &Def) -> bool {
-    if out.defs.get(&l) == Some(d) {
-        return true;
-    }
-    BOOL_FLAG_DEF.load(std::sync::atomic::Ordering::SeqCst)
-        && (r13_mutant("holds_true") || matches!(d, Def::Bool { p } if bool_def_equiv(out, l, p)))
+    out.defs.get(&l) == Some(d) || matches!(d, Def::Bool { p } if bool_def_equiv(out, l, p))
 }
 
-/// NGHIÊN CỨU (kiểm thử đột biến R8 §12/§13): `GT_R13_MUT=<tên>` bật đúng một đột biến; rỗng = mã thật.
-fn r13_mutant(k: &str) -> bool {
-    std::env::var("GT_R13_MUT").is_ok_and(|v| v.split(',').any(|x| x == k))
-}
-
-/// R8 §13: dựng định nghĩa chung cho cờ `l` từ hai định nghĩa khác nhau `p1` (ở `a`) và `p2` (ở `b`), dùng các "lính gác" là định nghĩa bool
+/// Dựng định nghĩa chung cho cờ `l` từ hai định nghĩa khác nhau `p1` (ở `a`) và `p2` (ở `b`), dùng các "lính gác" là định nghĩa bool
 /// GIỐNG HỆT ở cả hai trạng thái (điều kiện lối tắt, vd `_5 = i < n`). Mỗi ứng viên được KIỂM ở cả hai trạng thái (`bool_def_equiv`).
 fn synth_bool_def(a: &AState, b: &AState, l: usize, p1: &Prop, p2: &Prop) -> Option<Prop> {
     let mut guards: Vec<Prop> = Vec::new();
@@ -860,10 +824,7 @@ fn synth_bool_def(a: &AState, b: &AState, l: usize, p1: &Prop, p2: &Prop) -> Opt
         if prop_size(&c) > SYNTH_MAX_NODES || seen.contains(&c) {
             continue;
         }
-        if r13_mutant("synth_no_check")
-            || (bool_def_equiv(a, l, &c)
-                && (r13_mutant("synth_a_only") || bool_def_equiv(b, l, &c)))
-        {
+        if bool_def_equiv(a, l, &c) && bool_def_equiv(b, l, &c) {
             return Some(c);
         }
         seen.push(c);
@@ -1416,29 +1377,21 @@ impl<'a> Ctx<'a> {
         self.itys[l].is_some() && !self.aliased[l]
     }
 
-    /// R8 §12 (nghiên cứu, 2026-12-16): local là biến của một biến thể `↓`/biến thể suy ra. Biến bóng chụp CHÍNH local này ở đầu vòng, nên
+    /// Local là biến của một biến thể `↓`/biến thể suy ra. Biến bóng chụp CHÍNH local này ở đầu vòng, nên
     /// local bất biến không được mang định nghĩa thay nó bằng biểu thức khác (vd biến trường `p.0`, không có chỗ trong zone): nếu không,
     /// điều kiện vòng được viết theo biểu thức đó và quan hệ với biến bóng bị mất (E0702 oan, KNOWN_LIMITATIONS 2026-12-03). Bỏ định
     /// nghĩa chỉ làm mất sự kiện (local vẫn được gán giá trị trong môi trường), không thêm sự kiện nào.
-    /// R8 §13: biến cờ bool người dùng KHẢ BIẾN (`μgo ≔ i < n; … go ← i < n`) được mang `Def::Bool` như biến tạm (chỉ khi bật cờ nghiên cứu).
+    /// Biến cờ bool người dùng KHẢ BIẾN (`μgo ≔ i < n; … go ← i < n`) được mang `Def::Bool` như biến tạm.
     /// Đúng đắn: định nghĩa bị xoá khi một local nó nhắc bị gán lại (`purge`) và khi chính `dst` bị gán lại; `prop_of` vẫn bỏ bool bị mượn `&!`.
     fn bool_flag_def_ok(&self, dst: usize, d: &Def) -> bool {
-        if !BOOL_FLAG_DEF.load(std::sync::atomic::Ordering::SeqCst) {
-            return false;
-        }
         let decl = &self.body.locals[dst];
         matches!(decl.kind, LocalKind::User { .. })
             && matches!(decl.ty, GTy::Bool)
-            && (!self.aliased[dst] || r13_mutant("noalias"))
+            && !self.aliased[dst]
             && matches!(d, Def::Bool { .. })
     }
 
     fn is_variant_var(&self, l: usize) -> bool {
-        // cờ trước, đột biến sau: khi cờ tắt (main) không đọc biến môi trường
-        if !FIELD_COPY_VARIANT_FIX.load(std::sync::atomic::Ordering::SeqCst) || r13_mutant("fc_off")
-        {
-            return false;
-        }
         let v = l as VarId;
         self.specs.values().flatten().any(|sp| sp.vars.contains(&v))
     }

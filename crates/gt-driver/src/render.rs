@@ -53,6 +53,16 @@ fn intrinsic_abort_kind(key: &str) -> Option<&'static str> {
     (key == "$prelude::str::slice").then_some("str_slice")
 }
 
+/// Tên chế độ check trong báo cáo/attestation (`all`/`proven` giữ nguyên từng byte; `cross` chỉ có ở chế độ R1 mặc định TẮT).
+#[must_use]
+pub fn checks_name(mode: Checks) -> &'static str {
+    match mode {
+        Checks::All => "all",
+        Checks::Proven => "proven",
+        Checks::CrossChecked => "cross",
+    }
+}
+
 /// Dựng báo cáo check từ kết quả M7 (tất định: theo thân rồi theo thứ tự nghĩa vụ). `keys`: tên đầy đủ theo NodeId, để nhận ra các lời
 /// gọi intrinsic của prelude có thể abort `arena_exhausted` lúc chạy (`Vec::push`, `Arena::alloc`; ADR-032 phụ lục A, 3c).
 #[must_use]
@@ -62,7 +72,7 @@ pub fn checks_report(
     keys: &std::collections::BTreeMap<gt_ast::NodeId, String>,
 ) -> ChecksReport {
     let mut r = ChecksReport {
-        mode: if mode == Checks::All { "all" } else { "proven" },
+        mode: checks_name(mode),
         ..ChecksReport::default()
     };
     for rep in &obl.per_body {
@@ -78,7 +88,7 @@ pub fn checks_report(
             match &j.status {
                 Status::Discharged { prover, .. } => {
                     if rep.discharged_blocks.contains(&j.ob.block) {
-                        if mode == Checks::Proven {
+                        if mode != Checks::All {
                             r.deleted.push(item("deleted_proven", Some(prover)));
                         } else {
                             r.kept.push(item("kept_mode_all", Some(prover)));
@@ -198,11 +208,7 @@ pub fn json_report(
     }
     extra.push(']');
     let cr = res.checks_report.clone().unwrap_or(ChecksReport {
-        mode: if res.checks == Checks::All {
-            "all"
-        } else {
-            "proven"
-        },
+        mode: checks_name(res.checks),
         ..ChecksReport::default()
     });
     let _ = write!(
@@ -264,7 +270,10 @@ pub fn human_report(res: &CheckResult, color: bool) -> String {
     let show_notes = std::env::var_os("GRIT_NOTES").is_some_and(|v| v == "1");
     let mut hidden = 0usize;
     for d in &res.report.diagnostics {
-        if !show_notes && d.code.as_str().starts_with('N') && d.code.as_str() != "N0606" {
+        if !show_notes
+            && d.code.as_str().starts_with('N')
+            && !matches!(d.code.as_str(), "N0606" | "N0607")
+        {
             hidden += 1;
             continue;
         }
