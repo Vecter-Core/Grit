@@ -1520,3 +1520,4 @@ zone::tests::closure_is_transitive_and_detects_emptiness
 zone::tests::join_widen_and_order
 zone::tests::overflow_drops_constraints_instead_of_wrapping
 zone::tests::shift_upper_is_sound_on_all_small_valuations
+vec_len_links_len_call_through_reborrow

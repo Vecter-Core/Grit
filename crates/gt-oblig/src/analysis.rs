@@ -995,7 +995,13 @@ impl<'a> Ctx<'a> {
                     _ => break,
                 }
             }
-            if cur != i && !(is_arg(cur) && root_count[cur] == 0) {
+            // R9 §6 (chỉ khi cờ bật): gốc là local KHÔNG phải tham số, gán đúng một lần (thường là đích của `as_slice`) cũng được dùng
+            // chung nguyên tử, để `s.len()` (đối số là bản tái mượn `&*s`) và `s[i]` (độ dài `*s`) cùng một biến. Không chung thì §6
+            // biết độ dài của `*s` mà phép so `i < s.len()` lại không biết ⇒ E0603 oan trong nhánh chết (llvm_sort n = 0).
+            let vec_root = VEC_LEN.load(std::sync::atomic::Ordering::SeqCst)
+                && !is_arg(cur)
+                && root_count[cur] == 1;
+            if cur != i && !(is_arg(cur) && root_count[cur] == 0) && !vec_root {
                 i
             } else {
                 cur

@@ -440,3 +440,32 @@ cần đổi test khi §6 bật lại.
 Cũng trong lượt đó, fixture `t_check` của `crates/rig/tests/rig.rs` chia cho `zero()` trả hằng 0: với §8 (tóm tắt giá trị
 trả về) phép chia thành E0602 chắc chắn lúc biên dịch, đúng triết lý (lỗi chắc chắn là lỗi biên dịch). Fixture đổi thành
 `zero(x)` trả lại tham số để vẫn kiểm đường "check lúc chạy".
+
+### §14b. Gốc lỗi E0603 oan của §6 và bản sửa (2026-12-21, ĐÃ KIỂM, cờ vẫn TẮT mặc định)
+
+Ví dụ nhỏ nhất (ĐÃ KIỂM bằng `gritc` có cờ bật):
+
+```
+ƒ main() → u64 ! {mem} {
+  μar1 ≔ Arena::new();
+  μx ≔ Vec::new(&ar1);
+  s ≔ x.as_slice();
+  μh ≔ 0u64;
+  ⎇ 0usize < s.len() { h ← s[0usize]; }
+  h
+}
+```
+
+Nguyên nhân (đọc `root_of` trong `analysis.rs`): một lát chỉ dùng chung nguyên tử độ dài với gốc của chuỗi tái mượn khi gốc là THAM SỐ
+không bao giờ bị gán lại. Ở đây `s` là local (đích của `as_slice`), nên `s` có nguyên tử riêng, và bản tái mượn `&*s` truyền cho
+`s.len()` cũng có nguyên tử riêng. §6 gắn độ dài `Vec` (0) vào nguyên tử của `s`, nên `s[0]` bị coi là chắc chắn ngoài biên, còn phép
+so `0 < s.len()` nói về nguyên tử kia nên không làm nhánh chết. Tắt cờ thì không ai biết độ dài, nên không có lỗi, chỉ giữ check.
+
+Bản sửa: khi cờ §6 bật, gốc là local không phải tham số và gán đúng một lần cũng được dùng chung nguyên tử. Khi gốc bị gán lại, nguyên tử
+của nó bị quên (thành không biết), nên bản tái mượn cũ không thể mang một sự kiện sai. Cờ tắt thì mã cũ chạy y nguyên.
+
+Kiểm (VPS): ví dụ trên, biến thể có một `push` với `⎇ 1 < s.len() { s[1] }`, vòng `⟳ j < s.len()` và cả repro `llvm_sort` n = 0 đều
+xanh khi bật cờ; đối chứng `push` một lần rồi đọc `s[1]` không chặn vẫn E0603; biến thể đẩy 7 phần tử rồi `⎇ 3 < s.len() { s[3] }`
+được xoá check (1 ghi chú `N06xx` khi tắt cờ, 0 khi bật) và chạy ra 3. Oracle `gt-oblig` (2 test, 468 s) và `gt-invcheck` (2 test, 131 s) với `GT_VEC_LEN=1` qua. Test hồi quy ĐỎ khi bỏ bản sửa, XANH khi có.
+Test hồi quy: `crates/gt-driver/tests/r9_vec_len_reborrow.rs`. Chưa bật §6 mặc định: còn phải đổi `llvm_vec`
+(`v.push(1); v.as_slice()[1]` thành E0603 lúc biên dịch, đúng hệ quả) và chạy lại toàn bộ cổng, rồi xin anh Giang duyệt.

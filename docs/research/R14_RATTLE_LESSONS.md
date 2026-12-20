@@ -70,8 +70,11 @@ phán quyết; giúp AI viết `⊳` hoặc thêm điều kiện vòng lặp đ�
 (mọi vòng lặp phải chứng minh), nhưng `! ∅` không loại trừ abort: check không chứng minh được thì thành abort lúc chạy.
 Đề xuất (đổi ngôn ngữ, CẦN anh Giang duyệt): một khai báo tuỳ chọn, ví dụ hiệu ứng `abort` được suy ra như `io`/`mem`,
 hàm khai thiếu nó mà còn check lúc chạy thì ĐỎ (E0801). Tuỳ chọn nên không phá chương trình cũ; fail-closed vì
-không chứng minh được thì đỏ chứ không âm thầm cho qua. Cần đo trước: bao nhiêu hàm trong `examples/` và `lib/` đã
-không còn check nào (CHƯA ĐO).
+không chứng minh được thì đỏ chứ không âm thầm cho qua.
+Đo (ĐÃ KIỂM, 2026-12-21, `tools/research/no_kept_checks.py`, `gritc check --checks=proven --json` trên 11 gói kiểm được không
+cần `std`: 5 trong `examples/`, 6 trong `lib/`): 160/238 hàm (67 %) không còn check nào chưa chứng minh trong thân của chính nó. Số
+gần đúng (tên hàm lấy bằng regex) và CHƯA tính hàm được gọi: một dấu "không abort" thật phải bắc cầu qua lời gọi, và cấp phát hết bộ
+nhớ cũng abort. Các gói cần `std` (apps, rpn, sortlines, phần lớn `lib/`) chưa đo vì `rig` chưa truyền `--checks`/`--json`.
 
 **B6. Hợp đồng nói ít hơn vẻ ngoài (P5).** Rattle cảnh báo: hợp đồng yếu vẫn chứng minh được; `requires` bất khả thì
 chứng minh được mọi thứ; nên cố ý làm hỏng thân hàm và xem build có từ chối không. Ở Grit, `⊳` bất khả ít nguy hiểm hơn
