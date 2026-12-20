@@ -409,7 +409,7 @@ fn auto_report(label: &str, outcome: crate::autotest::Outcome) -> (Tally, Vec<St
                 lines.push(format!("    {f}"));
             }
             if let Some(why) = aborted {
-                lines.push(format!("    (dừng sớm: bộ chạy lỗi: {why})"));
+                lines.push(format!("    (dừng sớm, không thử tiếp được: {why})"));
             }
             Tally::Failed
         }
@@ -1022,7 +1022,7 @@ mod auto_tests {
             "    f(0) → abort overflow".to_string(),
         ];
         assert_eq!(report(None), (Tally::Failed, lines.clone()));
-        lines.push("    (dừng sớm: bộ chạy lỗi: lỗi thử)".into());
+        lines.push("    (dừng sớm, không thử tiếp được: lỗi thử)".into());
         assert_eq!(report(Some("lỗi thử".into())), (Tally::Failed, lines));
     }
 }
