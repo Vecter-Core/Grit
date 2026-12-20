@@ -1,6 +1,10 @@
 # STATUS — trạng thái hiện tại của Grit (ĐỌC TỆP NÀY ĐẦU TIÊN)
 
-**L17-E / V4-33 (2026-12-19, Codex)** — Đã sửa TOML của rig (`e546cec6`, fix2 `d2633dc4`: tiêu đề mục có dấu cách). Linux `cargo test -p rig` 80 đạt, 3 bỏ qua có sẵn; đột biến tay 6/7 bị giết, 1 không chạm tới (phòng thủ chiều sâu). Windows CHƯA KIỂM. CHỜ cổng sạch.
+**Cổng sạch Linux (2026-12-20, kiến trúc sư, VPS)** — `tools/gate_clean.sh` trên main `35da7c39` XANH liền mạch 1 lượt: 1534 test đạt, 0 lỗi, 320 bộ, `GATE_TREE=8ee1593c…`. Phủ các mục ghi "CHỜ cổng sạch" bên dưới đã có trong commit đó (V4-26, V4-27, V4-33, V4-34, L17-E2a/E2b, L17-E3, APPSTD) và thư viện lô 1–3. Windows CHƯA KIỂM; `corpus_exe_opt` nằm trong cổng này.
+
+**FB-V4-33 (2026-12-20, Codex)** — Đã sửa sáu lỗi rig add/new (`d81447ea`). Fix2 PR #48 (`8526935a`) hoàn nguyên cả khi ghi manifest lỗi. Linux 92 đạt, 3 bỏ qua có sẵn, 10/10 đột biến tay bị giết. Windows CHƯA KIỂM. CHỜ cổng sạch.
+
+**L17-E / V4-33 (2026-12-19, Codex)** — Đã sửa TOML của rig (`e546cec6`, fix2 `d2633dc4`: tiêu đề mục có dấu cách). Tại thời điểm đó, Linux `cargo test -p rig` 80 đạt, 3 bỏ qua có sẵn; đột biến tay 6/7 bị giết, 1 không chạm tới (phòng thủ chiều sâu). Từ `d81447ea`, CLI Unix kiểm được thoát `\` qua `add_backslash_path` (tay-FBV433-7). Kết quả mới ở FB-V4-33 phía trên. Windows CHƯA KIỂM. CHỜ cổng sạch.
 
 **APPSTD (2026-12-19, Codex)** — Đã sửa đường dẫn std của ba app (`305f6fc5`). Trên Linux, 14 dự án khớp lock, 444/444 ca khớp. Windows CHƯA KIỂM. CHỜ cổng sạch.
 

@@ -32,6 +32,9 @@
 | `crates/gt-driver/tests/v4_38b_stack_probe.rs::one_mib_frame_runs_and_three_hundred_mib_frame_is_stopped_v4_38b` | chỉ unix | chạy `gritc run` ở tiến trình con `sh` có `ulimit -s`/`ulimit -v 4194304` (V4-38b) (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
 | `crates/gt-driver/tests/v4_38b_stack_probe.rs::stack_clash_poc_never_corrupts_silently_v4_38b` | chỉ unix | PoC stack clash chạy exe ở tiến trình con `sh` có `ulimit -s`/`ulimit -v 4194304` (V4-38b); bố cục mmap/trang canh là của glibc/Linux; CHƯA KIỂM ở Windows (nơi `__chkstk` che) |
 | `crates/rig/tests/rig.rs::add_quote_path` | chỉ unix | tên thư mục chứa dấu `"` (V4-33); Windows không cho `"` trong tên tệp |
+| `crates/rig/tests/rig.rs::add_rollback_error` | chỉ unix | (FB-V4-33) dùng mkfifo và FIFO POSIX để đồng bộ lúc nạp phụ thuộc |
+| `crates/rig/tests/rig.rs::add_invalid_utf8` | chỉ unix | (FB-V4-33) dùng OsStrExt của Unix để truyền byte 0xff trong đối số |
+| `crates/rig/tests/rig.rs::new_invalid_utf8` | chỉ unix | (FB-V4-33) dùng OsStrExt của Unix để tạo tên thư mục GRIT_STD chứa byte 0xff |
 | `crates/rig/tests/rig.rs::add_backslash_path` | chỉ unix | tên thư mục chứa `\` thật (V4-33); trên Windows `\` là dấu phân cách |
 | `crates/rig/tests/rig.rs::add_control_path` | chỉ unix | tên thư mục chứa ký tự điều khiển (V4-33); Windows không cho tên như vậy |
 | `crates/rig/tests/rig.rs::new_quote_path` | chỉ unix | `GRIT_STD` ở đường dẫn chứa dấu `"` (V4-33); Windows không cho `"` trong tên tệp |
