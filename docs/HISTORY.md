@@ -718,7 +718,7 @@ Lệnh Giang 2026-12-19: mở phiên "Hỗ trợ" song song phiên phát triển
 
 ### FB-V4-33 fix2 (2026-12-19 UTC, Codex, PR #48)
 
-- `72ea39b3` bổ sung danh sách Windows và lý do chỉ chạy Unix. Trước và sau fix2, `cargo test -p rig -- --list > /tmp/vlist` và đối chiếu bên dưới đều exit 0. Có 88 rồi 92 tên riêng biệt, thiếu 0 ở cả hai lượt. Cuối cùng 85 tên trong danh sách Windows và 7 chỉ Unix. `python tools/platform_tests.py` exit 0 cả hai lượt.
+- Trước `72ea39b3`, lượt kiểm kê đầu thiếu ba tên trong danh sách Windows (`add_crlf`, `add_lock_error`, `new_cleanup`). Sau `72ea39b3` đã bổ sung danh sách và lý do chỉ chạy Unix, kiểm lại đủ 88 tên. Sau `64589315` đủ 92 tên (85 Windows, 7 chỉ Unix). Ở hai lượt đã đủ tên, `cargo test -p rig -- --list > /tmp/vlist`, đối chiếu một chiều bên dưới và `python tools/platform_tests.py` đều exit 0.
 - `8eb533f0` tách thao tác ghi giữ hành vi cũ. `cargo test -p rig --lib manifest_write_error -- --test-threads=2` exit 101 vì đích là thư mục, lỗi OS 21 thiếu “hoàn nguyên thất bại”. `8526935a` thử ghi lại byte gốc và báo kết quả, cùng lệnh exit 0.
 - `2b3cc4d8` thêm test hai nền, phục hồi và ghi khoá với cha không tồn tại. `cargo test -p rig --lib add_tests -- --test-threads=2` exit 0 (4 đạt). `c43f2712` giới hạn chờ FIFO 30 giây, kiểm vị trí đối số và CRLF thiếu xuống dòng cuối. `cargo test -p rig --test rig -- --test-threads=2` exit 0 (39 đạt). `64589315` khôi phục nháy ngược và giải thích dọn gói.
 - `python /tmp/vmut` exit 0. Sổ MUT_V4_L17D.jsonl ghi lệnh và lỗi của từng đột biến tay 8–10 (exit 101). Bỏ hoàn nguyên manifest hoặc khoá làm mất thông báo trong `manifest_write_error` hoặc `lock_write_error`. Luôn đổi dấu khiến `path_separators` nhận `a/b` thay cho `a\b`. Đã phục hồi mã và sửa ghi chú số 4.
@@ -734,7 +734,7 @@ wc -l /tmp/vnames /tmp/vmissing
 test ! -s /tmp/vmissing
 ```
 
-Kiểm tay Linux, `python /tmp/vmanual` exit 0 với mã dưới đây. Giới hạn 190 byte gây lỗi ghi khoá OS 27, hai lần add exit 13. Manifest nguyên byte, khoá cũ nguyên byte hoặc khoá mới bị xoá. Với symlink, add và check --locked exit 0, giữ liên kết. Chạy thêm `python /tmp/vpartial` (chỉ old, giới hạn 70 byte và kiểm lỗi ghi rig.toml) exit 0, add exit 13, manifest và khoá nguyên byte.
+Kiểm tay Linux bằng Python, exit 0. Giới hạn 190 byte gây lỗi ghi khoá OS 27, hai lần add exit 13. Manifest nguyên byte, khoá cũ nguyên byte hoặc khoá mới bị xoá. Với symlink, add và check --locked exit 0, giữ liên kết. Chạy thêm một lượt (chỉ old, giới hạn 70 byte và kiểm lỗi ghi rig.toml) exit 0, add exit 13, manifest và khoá nguyên byte.
 
 ```python
 from pathlib import Path
@@ -742,8 +742,8 @@ import resource, signal, subprocess, tempfile
 rig = Path("target/debug/rig").resolve()
 def limit():
     signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-    resource.setrlimit(resource.RLIMIT_FSIZE, (190,190))
-for mode in ("old","new","link"):
+    resource.setrlimit(resource.RLIMIT_FSIZE, (size,size))
+for size,mode in [(190,"old"), (190,"new"), (190,"link"), (70,"old")]:
     with tempfile.TemporaryDirectory() as tmp:
         d = Path(tmp)
         for root,name,file,body in [(d,"app","main","ƒ main() → u32 ! ∅ { 0u32 }"),(d/"dep","base","base","◈ ƒ zero() → u32 ! ∅ { 0u32 }")]:
@@ -763,7 +763,26 @@ for mode in ("old","new","link"):
             subprocess.run([rig,"check","--locked"],cwd=d,check=True)
         else:
             assert a.returncode==13 and "os error 27" in a.stderr and m.read_bytes()==before
+            assert ("không ghi được rig.toml" if size==70 else "không ghi được rig.lock") in a.stderr
             assert (k.read_bytes()==b"old" if mode=="old" else not k.exists())
+```
+
+### FB-V4-33 fix3 (2026-12-20 UTC, Codex, PR #48)
+
+- Linux, `bash tools/preflight.sh "$PWD"` exit 0. `cargo test -p rig -- --test-threads=2` trên `4bea0f17` exit 0 (92 đạt, 3 bỏ qua có sẵn).
+- `3d940135` cho phép tiêm bộ ghi ở cả lần ghi đầu và lần phục hồi. Mã thật vẫn dùng `std::fs::write`. `e99a5ba5` thêm hai test ghi dở trên đĩa và đăng ký cả hai cho Windows. `cargo fmt --all` và `cargo test -p rig --lib add_tests -- --test-threads=2` exit 0 ở từng bước (4 rồi 6 đạt).
+- Đột biến tay 11 và 12 trong `docs/MUT_V4_L17D.jsonl` đều exit 101. `manifest_partial_write` bắt mất rig.toml, `lock_partial_write` bắt mất rig.lock cũ. Khi chưa có khoá, test đòi xoá tệp ghi dở. Đã phục hồi mã sau từng lần. Chạy lại đoạn Python ở fix2 với cả hai giới hạn, exit 0.
+- Kiểm cuối trên `e99a5ba5`, `cargo test -p rig -- --test-threads=2` exit 0 (94 đạt, 3 bỏ qua có sẵn). `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings`, `python tools/platform_tests.py` đều exit 0. Windows thật và cổng sạch CHƯA KIỂM.
+- Lần trích lệnh CI đầu lấy dư phần Windows sau khi Linux khớp, dừng ở YAML `env:` (exit 127). Chạy lại riêng khối Linux theo CI (1554 mục), giữ tên trùng, giao rỗng và diff hai chiều khớp, exit 0.
+
+```bash
+set -eo pipefail
+cargo test --workspace -- --list 2>/tmp/433listlog | grep ': test$' | sed 's/: test$//' | sort > /tmp/433linux
+wc -l /tmp/433linux docs/platform_tests_windows.list docs/platform_tests_unix_only.list
+grep -v -E 'a_locked_file_aborts_io_error|built_exe_does_not_depend_on_llvm_dll|check_runs_without_llvm_on_path' docs/platform_tests_windows.list | sort > /tmp/433win
+if [ -n "$(sort docs/platform_tests_windows.list | comm -12 - <(sort docs/platform_tests_unix_only.list))" ]; then echo "test chỉ-unix lại có trong danh sách Windows"; exit 1; fi
+sort /tmp/433win docs/platform_tests_unix_only.list > /tmp/433expected
+diff /tmp/433expected /tmp/433linux && echo "PLATFORM_DIFF_OK: Linux = Windows trừ 3 test chỉ-Windows cộng test chỉ-unix"
 ```
 
 ## Cổng sạch Linux trên 35da7c39 (2026-12-20, kiến trúc sư)
