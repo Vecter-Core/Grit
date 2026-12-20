@@ -485,4 +485,22 @@ mod tests {
         });
         assert_eq!(outcome, Outcome::Skipped("lỗi thử".into()));
     }
+
+    #[test]
+    fn runner_error_counts_completed_runs_before_counterexample() {
+        let calls = ["f(0)", "f(1)", "f(2)"].map(String::from);
+        let outcome = run_calls(calls, false, |call| match call {
+            "f(0)" => Ok(Cand::Ran),
+            "f(1)" => Ok(Cand::Counter("abort overflow".into())),
+            _ => Err("lỗi thử".into()),
+        });
+        assert_eq!(
+            outcome,
+            Outcome::Failed {
+                found: vec!["f(1) → abort overflow".into()],
+                ran: 2,
+                aborted: Some("lỗi thử".into()),
+            }
+        );
+    }
 }
