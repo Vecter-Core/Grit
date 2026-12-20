@@ -837,6 +837,56 @@ pub fn main(args: Vec<String>) -> i32 {
 mod add_tests {
     use super::*;
 
+    fn partial_write(name: &str, existing: bool) {
+        let dir = std::env::temp_dir().join(format!("rig-partial-{}-{name}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join(name);
+        let original = b"old\r\n";
+        if existing {
+            std::fs::write(&path, original).unwrap();
+        }
+        let mut calls = 0;
+        let mut write = |target: &Path, bytes: &[u8]| {
+            calls += 1;
+            if calls == 1 {
+                std::fs::write(target, &bytes[..2]).unwrap();
+                return Err(std::io::Error::other("partial write"));
+            }
+            std::fs::write(target, bytes)
+        };
+        let msg = if name == "rig.toml" {
+            write_manifest_or_restore(&path, "edited", original, &mut write)
+        } else {
+            write_add_lock(&path, "edited".into(), &mut write)
+        }
+        .unwrap_err();
+        assert!(
+            msg.contains("partial write") && msg.contains("đã hoàn nguyên"),
+            "{msg}"
+        );
+        if existing {
+            assert!(path.try_exists().unwrap(), "{name} bị xoá");
+            assert_eq!(std::fs::read(&path).unwrap(), original);
+            assert_eq!(calls, 2);
+            std::fs::remove_file(path).unwrap();
+        } else {
+            assert!(!path.try_exists().unwrap());
+            assert_eq!(calls, 1);
+        }
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn manifest_partial_write() {
+        partial_write("rig.toml", true);
+    }
+
+    #[test]
+    fn lock_partial_write() {
+        partial_write("rig.lock", true);
+        partial_write("rig.lock", false);
+    }
+
     #[test]
     fn manifest_write_error() {
         let path = std::env::temp_dir();
