@@ -63,3 +63,14 @@ Chi tiết và lý do: `R9_SURVEY_KEPT_CHECKS.md` §6.
 toàn (mọi điểm gọi phải chứng minh được), 103 → 87 ở chế độ dời check lên điểm gọi; `tests/pass` 732 → 732 (an toàn), 732 → 730 (dời)
 (check ở `main` hoặc hàm không ai gọi). Chỉ chế độ an toàn giữ ngữ nghĩa; cộng R9 §1 thì 103 → 94. Đã đo và rút đề xuất
 nới E0902 (chỉ giúp chế độ không an toàn). Thứ tự tiếp: suy ngược theo bất biến vòng lặp → rút gọn mệnh đề → các mục nhỏ của R9 → R3-b.
+
+**Kế hoạch v3 (2026-12-21, sau R14):**
+1. R9 §6 bật mặc định: gốc lỗi E0603 oan đã sửa (R9 §14b). Còn đổi `llvm_vec` (đọc ngoài biên chắc chắn thành lỗi biên dịch, đúng
+   triết lý), chạy cổng đầy đủ, rồi xin anh Giang duyệt.
+2. R14 B4: `--explain-kept`, in khoảng/zone của biến tại mỗi check còn giữ. Mẫu thử trước trong `gt-invcheck/examples` (không đổi
+   `gritc`), đo trên `examples/`: bao nhiêu check có thể gỡ bằng một `⊳` hoặc một điều kiện chặn mà thông tin in ra gợi ý.
+3. R14 B5: bắc cầu "không còn check chưa chứng minh" qua đồ thị gọi (160/238 hàm mới tính thân hàm) để biết dấu "không abort" phủ được
+   bao nhiêu hàm thật; sau đó mới đề xuất cú pháp.
+4. R14 B2: phán quyết JSON liệt kê thứ nó tin (check còn giữ theo loại, `#allow`, intrinsic trusted đã dùng).
+5. R9 §2 (cờ `dwl`): tìm gốc E0702 oan ở Fisher–Yates (giả thuyết: `check_descending` từ chối lượt hẹp).
+6. R14 B1 → R2-b: borrowck xuất chứng chỉ cho bộ kiểm nhỏ (hướng lớn, viết đặc tả trước).
