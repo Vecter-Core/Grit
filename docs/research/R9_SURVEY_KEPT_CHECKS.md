@@ -405,7 +405,8 @@ Bảy cờ bật mặc định: §3 `set_sum_rel`, §3b `set_fact_subst`, §5 `s
 Một phép ghi qua `*s` thì không sao; hai phép ghi thì có. Lần theo zone (in tạm trạng thái từng câu lệnh): cuối
 khối của phép ghi thứ nhất vẫn có `n − bóng = −1` và `n ∈ [1, MAX−1]`, nhưng trạng thái điểm cố định ở đầu khối kế
 (sau `Assert 0 < len(*s)`) chỉ còn `n ∈ [0, MAX−1]` và mất quan hệ `n − bóng`. Tức là bước hẹp (narrowing) không cập
-nhật khối đó khi độ dài lát của `s` được nối vào zone. CHƯA tìm ra dòng gây lỗi; để mục sau. Đây là mất chính xác
+nhật khối đó khi độ dài lát của `s` được nối vào zone. Giả thuyết CHƯA KIỂM: `check_descending` từ chối cả lượt hẹp (một cạnh vào không bảo đảm trạng thái
+mới của một khối) nên mọi khối giữ trạng thái sau widening. Để mục sau. Đây là mất chính xác
 (từ chối oan), không phải lỗi đúng đắn.
 
 Số đo với bảy cờ mặc định: `tests/pass` M7 xoá 615, chế độ `--checks=cross` xác nhận 458 (test
@@ -418,3 +419,9 @@ Số đo với bảy cờ mặc định: `tests/pass` M7 xoá 615, chế độ `
   tích luỹ có thể tràn (`s ← s + 2`, 200 vòng, u8).
 - golden `contracts.txt`: bất biến `⋈ i <= n` của `inv` nay chứng minh được.
 - oracle `gt-oblig`: `FULL_PROGRAMS` 2000 → 2500 để ô (pre, giữ) đủ 100 nghĩa vụ.
+- cổng `failopen`: 26 mẫu mới (mã nghiên cứu R2/R7/R8/R9 và bộ tìm chứng chỉ) đã đọc từng chỗ, đều AN TOÀN, ghi ở
+  `docs/fail_open_classification.tsv`; `docs/errors/E0901.md` liệt kê mẫu mới.
+
+Kiểm (2026-12-20, VPS): test lõi `gt-oblig`, `gt-invcheck`, `gt-term`, `gt-rank` (49 bộ, gồm mọi oracle) qua; các test
+`gt-driver` đã đổi qua; clippy `-D warnings`, fmt, cổng `nul expect doc deletions failopen track` XANH. Bộ đầy đủ của
+`gt-driver` và các test so sánh corpus qua LLVM để CI chạy.
