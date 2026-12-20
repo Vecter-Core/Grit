@@ -157,7 +157,8 @@ fn postcondition_of_the_callee_is_a_fact_at_the_call_site() {
         "{:?}",
         codes(&o)
     );
-    let src2 = "ƒ one() → i32 ! ∅ { 1 }\nƒ f() → i32 ! ∅ { one() + 2147483646 }\n";
+    // `one` trả lại tham số: tóm tắt khoảng trả về (R9 §8) là cả miền i32, nên không có ⊲ thì không biết kết quả
+    let src2 = "ƒ one(x: i32) → i32 ! ∅ { x }\nƒ f() → i32 ! ∅ { one(1) + 2147483646 }\n";
     let (_t, _m, o) = pipeline(src2);
     assert_eq!(
         count(&o, "N0601"),

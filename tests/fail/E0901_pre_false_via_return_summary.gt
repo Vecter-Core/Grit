@@ -1,0 +1,6 @@
+// expect: fail E0901
+// note: R9 §8 (tóm tắt khoảng trả về): `zero()` luôn trả 0 nên sau `w.n ← zero()` tiền điều kiện `v.n > 3` của `need` chắc chắn sai.
+▢ Bx { n: i32, m: u8 }
+ƒ need(v: Bx) → i32 ! ∅ ⊳ v.n > 3 { v.n }
+ƒ zero() → i32 ! ∅ { 0i32 }
+ƒ f(μw: Bx) → i32 ! ∅ { ⎇ w.n > 5 { w.n ← zero(); need(w) } ⇝ { 0i32 } }

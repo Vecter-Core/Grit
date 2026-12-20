@@ -262,6 +262,8 @@ pub fn set_div_facts(on: bool) {
 /// không nằm trong vùng được trỏ). Trước đây mọi `Assign` đều tăng `assigns[s]`, nên tham số lát bị ghi qua `*s` mất tư cách "gốc không bao giờ
 /// bị gán lại" ⇒ tái mượn `&*s` (vd. đối số của `s.len()`) nhận nguyên tử độ dài RIÊNG, không nối được với `len(*s)` của check chỉ số.
 /// Bật: chỉ đếm phép gán vào local TRẦN (đúng như chú thích của `assigns` nói) khi tìm gốc tái mượn. Xem `docs/research/R9_SURVEY_KEPT_CHECKS.md` §8.
+/// VẪN TẮT mặc định (2026-12-20): bật cờ này (một mình cũng vậy) thì vòng Fisher–Yates của `lib/random` (`shuffle`) bị E0702 oan; xem
+/// `docs/research/R9_SURVEY_KEPT_CHECKS.md` §14.
 static DEREF_WRITE_LEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Bật/tắt R9 §2 (chỉ cho thử nghiệm).
@@ -269,11 +271,12 @@ pub fn set_deref_write_len(on: bool) {
     DEREF_WRITE_LEN.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// R9 §3 (NGHIÊN CỨU, mặc định TẮT): `v := y + r` với `r` là tổng các biến khác (hệ số ±1) và hằng. Zone chỉ biểu diễn `v − y ≤ c` với hằng
+/// R9 §3 (NGHIÊN CỨU, MẶC ĐỊNH BẬT từ 2026-12-20, anh Giang duyệt): `v := y + r` với `r` là tổng các biến khác (hệ số ±1) và hằng. Zone chỉ biểu diễn `v − y ≤ c` với hằng
 /// `c`, nên trước đây phép gán nhiều biến làm `v` mất mọi quan hệ (vd. `mid ≔ lo + w` quên `mid ≥ lo + 1` dù `w ≥ 1`). Bật: với từng biến
 /// `y` hệ số +1 trong vế phải (và `v` không có mặt ở vế phải) thêm `v − y ∈ khoảng(r)` (tuyến tính hoá theo khoảng, Miné 2006). Giá trị là
 /// số học toán học (đường tràn đã abort) và `r` dùng khoảng của trạng thái TRƯỚC phép gán ⇒ chỉ thêm sự thật đúng. Xem `R9_SURVEY_KEPT_CHECKS.md` §9.
-static SUM_REL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// MẶC ĐỊNH BẬT từ 2026-12-20 (anh Giang duyệt); tắt bằng setter để đo/đối chứng.
+static SUM_REL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Bật/tắt R9 §3 (chỉ cho thử nghiệm).
 pub fn set_sum_rel(on: bool) {
@@ -286,30 +289,33 @@ pub fn sum_rel_on() -> bool {
     SUM_REL.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// R9 §3b (NGHIÊN CỨU, mặc định TẮT): thế biểu thức nhiều biến vừa gán vào sự kiện (xem `subst_fact`).
-static FACT_SUBST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// R9 §3b (NGHIÊN CỨU, MẶC ĐỊNH BẬT từ 2026-12-20, anh Giang duyệt): thế biểu thức nhiều biến vừa gán vào sự kiện (xem `subst_fact`).
+/// MẶC ĐỊNH BẬT từ 2026-12-20 (anh Giang duyệt); tắt bằng setter để đo/đối chứng.
+static FACT_SUBST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Bật/tắt R9 §3b (chỉ cho thử nghiệm).
 pub fn set_fact_subst(on: bool) {
     FACT_SUBST.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// R9 §5 (NGHIÊN CỨU, mặc định TẮT): gấp hằng logic trong mục tiêu nghĩa vụ trước khi chứng minh (xem `Prop::folded`). Tiền điều
+/// R9 §5 (NGHIÊN CỨU, MẶC ĐỊNH BẬT từ 2026-12-20, anh Giang duyệt): gấp hằng logic trong mục tiêu nghĩa vụ trước khi chứng minh (xem `Prop::folded`). Tiền điều
 /// kiện `a ∧ b ∧ c ∧ d` hạ qua `∧` ngắn mạch thành `(¬a ∧ false) ∨ ...`; với 4 vế, phủ định của nó có 2·3·4·4 = 96 ca DNF > `MAX_CASES` = 64
 /// nên kernel không dịch được và nghĩa vụ bị hạ thành N0901 dù giả thiết suy ra mục tiêu. Dạng gấp tương đương ⇒ không đổi tính đúng đắn.
-static GOAL_FOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// MẶC ĐỊNH BẬT từ 2026-12-20 (anh Giang duyệt); tắt bằng setter để đo/đối chứng.
+static GOAL_FOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Bật/tắt R9 §5 (chỉ cho thử nghiệm).
 pub fn set_goal_fold(on: bool) {
     GOAL_FOLD.store(on, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// R9 §6 (NGHIÊN CỨU, mặc định TẮT): theo dõi độ dài của một `Vec` cục bộ qua `Vec::new`/`push`/`reserve`/`truncate`/`len` và nối nó với
+/// R9 §6 (NGHIÊN CỨU, MẶC ĐỊNH BẬT từ 2026-12-20, anh Giang duyệt): theo dõi độ dài của một `Vec` cục bộ qua `Vec::new`/`push`/`reserve`/`truncate`/`len` và nối nó với
 /// độ dài lát của `as_slice`/`as_mut_slice`. `Vec` luôn bị mượn `&!` khi `push` nên trước đây độ dài bị bỏ hoàn toàn; hai `Vec` được
 /// `push` song song không chứng minh được bằng nhau. Chỉ theo dõi `Vec` mà MỌI lần xuất hiện nằm trong mẫu cú pháp đóng (xem
 /// `vec_len_scan`): được tạo đúng một lần bằng `Vec::new`, và mọi tham chiếu tới nó là biến tạm gán một lần chỉ dùng làm đối số đầu của
 /// một phép `Vec` đã mô hình hoá. Ngoài mẫu ⇒ không theo dõi (fail-closed). Độ dài là `LEN_BASE + v`, chỉ sống trong zone (không sự kiện).
-static VEC_LEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// MẶC ĐỊNH BẬT từ 2026-12-20 (anh Giang duyệt); tắt bằng setter để đo/đối chứng.
+static VEC_LEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Bật/tắt R9 §6 (chỉ cho thử nghiệm).
 pub fn set_vec_len(on: bool) {
@@ -322,9 +328,10 @@ pub fn vec_len_on() -> bool {
     VEC_LEN.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// R9 §6b (NGHIÊN CỨU, mặc định TẮT): phép hợp `Env::join` đưa cận suy từ khoảng (`x − y ≤ hi(x) − lo(y)`) vào zone của mỗi phía trước khi
+/// R9 §6b (NGHIÊN CỨU, MẶC ĐỊNH BẬT từ 2026-12-20, anh Giang duyệt): phép hợp `Env::join` đưa cận suy từ khoảng (`x − y ≤ hi(x) − lo(y)`) vào zone của mỗi phía trước khi
 /// hợp, để `x = y` sống qua đầu vòng khi cả hai được khởi tạo bằng hằng riêng rẽ (`μx ≔ 0; μy ≔ 0`, hai `Vec::new`). Chỉ thêm sự thật đúng.
-static JOIN_IV: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// MẶC ĐỊNH BẬT từ 2026-12-20 (anh Giang duyệt); tắt bằng setter để đo/đối chứng.
+static JOIN_IV: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Bật/tắt R9 §6b (chỉ cho thử nghiệm).
 pub fn set_join_iv(on: bool) {
@@ -336,8 +343,9 @@ pub fn join_iv_on() -> bool {
     JOIN_IV.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// R9 §8: tóm tắt khoảng giá trị trả về của hàm (tắt mặc định).
-static RET_SUMMARY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// R9 §8: tóm tắt khoảng giá trị trả về của hàm (MẶC ĐỊNH BẬT từ 2026-12-20, anh Giang duyệt).
+/// MẶC ĐỊNH BẬT từ 2026-12-20 (anh Giang duyệt); tắt bằng setter để đo/đối chứng.
+static RET_SUMMARY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Bật/tắt R9 §8 (chỉ cho thử nghiệm).
 pub fn set_ret_summary(on: bool) {
@@ -349,8 +357,9 @@ pub fn ret_summary_on() -> bool {
     RET_SUMMARY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// R9 §7: thu gọn biểu thức tuyến tính quá cỡ thành `c ± v₁ ± …` thay vì bỏ định nghĩa (tắt mặc định).
-static LIN_COMPACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// R9 §7: thu gọn biểu thức tuyến tính quá cỡ thành `c ± v₁ ± …` thay vì bỏ định nghĩa (MẶC ĐỊNH BẬT từ 2026-12-20, anh Giang duyệt).
+/// MẶC ĐỊNH BẬT từ 2026-12-20 (anh Giang duyệt); tắt bằng setter để đo/đối chứng.
+static LIN_COMPACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Bật/tắt R9 §7 (chỉ cho thử nghiệm).
 pub fn set_lin_compact(on: bool) {

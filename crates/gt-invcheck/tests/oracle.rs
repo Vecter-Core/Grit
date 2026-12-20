@@ -214,13 +214,13 @@ fn programs() -> u64 {
     gt_oblig::analysis::set_deref_write_len(
         std::env::var("GT_DEREF_WRITE_LEN").is_ok_and(|v| v == "1"),
     );
-    gt_oblig::analysis::set_sum_rel(std::env::var("GT_SUM_REL").is_ok_and(|v| v == "1"));
-    gt_oblig::analysis::set_fact_subst(std::env::var("GT_FACT_SUBST").is_ok_and(|v| v == "1"));
-    gt_oblig::analysis::set_goal_fold(std::env::var("GT_GOAL_FOLD").is_ok_and(|v| v == "1"));
-    gt_oblig::analysis::set_vec_len(std::env::var("GT_VEC_LEN").is_ok_and(|v| v == "1"));
-    gt_oblig::analysis::set_join_iv(std::env::var("GT_JOIN_IV").is_ok_and(|v| v == "1"));
-    gt_oblig::analysis::set_lin_compact(std::env::var("GT_LIN_COMPACT").is_ok_and(|v| v == "1"));
-    gt_oblig::analysis::set_ret_summary(std::env::var("GT_RET_SUMMARY").is_ok_and(|v| v == "1"));
+    gt_oblig::analysis::set_sum_rel(std::env::var("GT_SUM_REL").map_or(true, |v| v != "0"));
+    gt_oblig::analysis::set_fact_subst(std::env::var("GT_FACT_SUBST").map_or(true, |v| v != "0"));
+    gt_oblig::analysis::set_goal_fold(std::env::var("GT_GOAL_FOLD").map_or(true, |v| v != "0"));
+    gt_oblig::analysis::set_vec_len(std::env::var("GT_VEC_LEN").map_or(true, |v| v != "0"));
+    gt_oblig::analysis::set_join_iv(std::env::var("GT_JOIN_IV").map_or(true, |v| v != "0"));
+    gt_oblig::analysis::set_lin_compact(std::env::var("GT_LIN_COMPACT").map_or(true, |v| v != "0"));
+    gt_oblig::analysis::set_ret_summary(std::env::var("GT_RET_SUMMARY").map_or(true, |v| v != "0"));
     std::env::var("GT_INVCHECK_PROGRAMS")
         .ok()
         .and_then(|v| v.parse().ok())

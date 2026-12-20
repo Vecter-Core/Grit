@@ -193,14 +193,16 @@ fn main() {
     let pkg = args.iter().any(|a| a == "--pkg");
     // R9 §1 (mặc định tắt): sự kiện tuyến tính chặt sau phép chia cho hằng
     gt_oblig::analysis::set_div_facts(args.iter().any(|a| a == "--div"));
+    // R9: bảy cờ mặc định BẬT (`--dwl` vẫn tắt); `--r9-off` tắt cả bảy (đo đối chứng), cờ riêng như `--vec` bật lại từng cái
+    let r9_off = args.iter().any(|a| a == "--r9-off");
     gt_oblig::analysis::set_deref_write_len(args.iter().any(|a| a == "--dwl"));
-    gt_oblig::analysis::set_sum_rel(args.iter().any(|a| a == "--sum"));
-    gt_oblig::analysis::set_fact_subst(args.iter().any(|a| a == "--sub"));
-    gt_oblig::analysis::set_goal_fold(args.iter().any(|a| a == "--fold"));
-    gt_oblig::analysis::set_vec_len(args.iter().any(|a| a == "--vec"));
-    gt_oblig::analysis::set_join_iv(args.iter().any(|a| a == "--joiniv"));
-    gt_oblig::analysis::set_lin_compact(args.iter().any(|a| a == "--lincomp"));
-    gt_oblig::analysis::set_ret_summary(args.iter().any(|a| a == "--retsum"));
+    gt_oblig::analysis::set_sum_rel(!r9_off || args.iter().any(|a| a == "--sum"));
+    gt_oblig::analysis::set_fact_subst(!r9_off || args.iter().any(|a| a == "--sub"));
+    gt_oblig::analysis::set_goal_fold(!r9_off || args.iter().any(|a| a == "--fold"));
+    gt_oblig::analysis::set_vec_len(!r9_off || args.iter().any(|a| a == "--vec"));
+    gt_oblig::analysis::set_join_iv(!r9_off || args.iter().any(|a| a == "--joiniv"));
+    gt_oblig::analysis::set_lin_compact(!r9_off || args.iter().any(|a| a == "--lincomp"));
+    gt_oblig::analysis::set_ret_summary(!r9_off || args.iter().any(|a| a == "--retsum"));
     gt_oblig::analysis::set_unique_pre(args.iter().any(|a| a == "--unique-pre"));
     let mut files = Vec::new();
     for a in args.iter().filter(|a| !a.starts_with("--")) {

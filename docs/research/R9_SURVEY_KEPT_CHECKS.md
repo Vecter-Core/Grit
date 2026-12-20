@@ -385,3 +385,36 @@ tiếp định nghĩa đích là mệnh đề đó với đối số thế vào.
   `json::string` mất xác nhận.
 - Quyết định: KHÔNG giữ mã (lợi 1 check, phải thêm mô hình tương ứng vào invcheck mới không mất xác nhận).
   Bản vá để tái lập: `docs/research/patches/r9s9_preddef.patch` (áp lên 62f8025).
+
+## §14. Bật mặc định (2026-12-20, anh Giang duyệt)
+
+Bảy cờ bật mặc định: §3 `set_sum_rel`, §3b `set_fact_subst`, §5 `set_goal_fold`, §6 `set_vec_len`, §6b `set_join_iv`,
+§7 `set_lin_compact`, §8 `set_ret_summary`. Công cụ đo (`invbench`, `r3a_infer`) bật cả bảy, `--r9-off` tắt cả để
+đối chứng; oracle đọc `GT_<CỜ>=0` để tắt từng cờ. §1 (`--div`) vẫn tắt như trước.
+
+**§2 (`set_deref_write_len`) vẫn TẮT.** Bật nó (một mình cũng vậy) làm `lib/random` hỏng: vòng Fisher–Yates
+`⟳ n > 1usize ↓ n { … n ← n - 1usize; … s[n] ← …; s[j] ← …; }` bị E0702 oan. Ví dụ thu nhỏ (ĐÃ KIỂM):
+
+```
+ƒ shuffle(s: &![u64]) ! ∅ {
+  μn ≔ s.len();
+  ⟳ n > 1usize ↓ n { n ← n - 1usize; s[n] ← 1u64; s[0usize] ← 2u64; }
+}
+```
+
+Một phép ghi qua `*s` thì không sao; hai phép ghi thì có. Lần theo zone (in tạm trạng thái từng câu lệnh): cuối
+khối của phép ghi thứ nhất vẫn có `n − bóng = −1` và `n ∈ [1, MAX−1]`, nhưng trạng thái điểm cố định ở đầu khối kế
+(sau `Assert 0 < len(*s)`) chỉ còn `n ∈ [0, MAX−1]` và mất quan hệ `n − bóng`. Tức là bước hẹp (narrowing) không cập
+nhật khối đó khi độ dài lát của `s` được nối vào zone. CHƯA tìm ra dòng gây lỗi; để mục sau. Đây là mất chính xác
+(từ chối oan), không phải lỗi đúng đắn.
+
+Số đo với bảy cờ mặc định: `tests/pass` M7 xoá 615, chế độ `--checks=cross` xác nhận 458 (test
+`cross_checked.rs` đổi ngưỡng theo). Các test đối chứng nay chứng minh được đã đổi cho đúng ý định:
+- `tests/fail/E0902_field_fact_invalidated_by_call_write.gt` và `field_facts.rs`: `zero()` trả 0 nên §8 biết
+  kết quả và tiền điều kiện chắc chắn sai (E0901, mẫu mới `E0901_pre_false_via_return_summary.gt`); ca E0902 dùng
+  hàm trả lại tham số.
+- `contracts.rs`: đối chứng "không có ⊲" dùng hàm trả lại tham số.
+- `decisions.rs`: hai ca biến đếm khởi tạo bằng hằng (nay giữ được quan hệ nhờ §6b) đổi thành xoá; thêm đối chứng
+  tích luỹ có thể tràn (`s ← s + 2`, 200 vòng, u8).
+- golden `contracts.txt`: bất biến `⋈ i <= n` của `inv` nay chứng minh được.
+- oracle `gt-oblig`: `FULL_PROGRAMS` 2000 → 2500 để ô (pre, giữ) đủ 100 nghĩa vụ.

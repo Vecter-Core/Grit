@@ -126,14 +126,16 @@ fn measure(cross: Option<gt_oblig::driver::Confirm<'_>>) -> (usize, usize) {
     (m7, conf)
 }
 
+/// Số đo từ 2026-12-20, khi bảy cờ R9 bật mặc định: M7 xoá 615, invcheck xác nhận 458 (cờ R9 §2 vẫn tắt). Phần chênh gần hết nằm ở tệp kiểm sức chịu
+/// `V3_long_add_chain_250.gt` (R9 §7: M7 xoá 249/249, kernel chỉ dịch được ~102 vì `gt_kernel::search::MAX_ROWS`).
 #[test]
-fn cross_mode_confirms_at_least_356_of_362_m7_removals_on_pass_corpus() {
+fn cross_mode_confirms_at_least_458_of_615_m7_removals_on_pass_corpus() {
     let (m7, conf) = measure(Some(&gt_driver::crosscheck::confirm));
     eprintln!("R1: M7 xoá {m7}, xác nhận {conf}");
-    assert!(conf >= 356, "xác nhận {conf} < 356 (M7 xoá {m7})");
+    assert!(conf >= 458, "xác nhận {conf} < 458 (M7 xoá {m7})");
     assert!(
-        conf * 362 >= m7 * 356,
-        "tỉ lệ xác nhận tụt: {conf}/{m7} < 356/362"
+        conf * 615 >= m7 * 458,
+        "tỉ lệ xác nhận tụt: {conf}/{m7} < 458/615"
     );
     assert!(conf <= m7);
 }
