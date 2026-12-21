@@ -781,8 +781,20 @@ pub fn build_prog_info(t: &TypesOutput, m: &MirOutput) -> ProgInfo {
         })
         .map(|br| br.node)
         .collect();
+    // gt_entry gọi main không kiểm ⊳. Khớp find_main của runner và LLVM.
+    let entries: BTreeSet<_> = m
+        .bodies
+        .iter()
+        .filter(|b| {
+            b.kind == BodyKind::Fn
+                && b.key.ends_with("::main")
+                && b.key.matches("::").count() == 1
+                && b.arg_count == 0
+        })
+        .map(|b| b.node)
+        .collect();
     for f in info.pre.keys() {
-        if !escaped.contains(f) && !trait_member.contains(f) {
+        if !entries.contains(f) && !escaped.contains(f) && !trait_member.contains(f) {
             info.assume_pre.insert(*f);
         }
     }
