@@ -931,3 +931,9 @@ Thấp. `crates/rig/src/cli.rs` `cmd_new` trả về khi `project::load` lỗi s
 
 ## FB-V4-33-6 — Đổi dấu phân cách trên Unix (ĐÃ SỬA, review PR #42, ĐỎ `742b7817`, sửa `d81447ea`)
 Trung bình. `crates/rig/src/cli.rs` `cmd_add` và `cmd_new` đổi `\` thành `/`. Thư mục thật `a\b` có thể bị thay bằng `a/b` trỏ tới gói khác cùng tên.
+
+## FB-RIGAUTO-1 — Mất phản ví dụ khi bộ chạy lỗi (ĐÃ SỬA, ĐỎ `94fc0d86`, sửa `98fea436`)
+2026-12-20, AI khác báo qua Giang, kiến trúc sư kiểm. Loại (c), công cụ ngoài TCB. Vòng thử trả ngay `Skipped` khi gặp lỗi dù đã ghi nhận `f(0) → abort overflow`. Nếu chỉ thử hàm này, CLI có thể thoát 0. Chưa dựng được lỗi bộ chạy xác định từ nguồn nên `autotest::tests::runner_error_preserves_counterexamples` tiêm lỗi sau một hoặc hai phản ví dụ. Nay `Failed` giữ đủ lời gọi và lý do dừng sớm. `runner_error_without_counterexamples_skips` kiểm trường hợp chưa có phản ví dụ. Không đổi cổng gritc.
+
+## FB-RIGAUTO-2 — Hết nhiên liệu ở mọi ứng viên vẫn báo qua (ĐÃ SỬA, ĐỎ `94fc0d86`, sửa `98fea436`)
+2026-12-20, AI khác báo qua Giang, kiến trúc sư kiểm. Loại (c), công cụ ngoài TCB. E2E `all_candidates_out_of_fuel_are_inconclusive` trong `crates/rig/tests/auto.rs` dùng `spin(b: bool)` lặp tới một tỷ với biến thể giảm. Hai đầu vào đều hết nhiên liệu. CLI chỉ loại trường hợp 0 lần chạy và 0 lần chậm nên in `ok (chạy 0, bỏ 0 vì ⊳ sai, 2 chậm …)`. Nay báo CHƯA KẾT LUẬN, tổng kết 0 qua, 1 bỏ qua, vẫn thoát 0. Không đổi cổng gritc.
