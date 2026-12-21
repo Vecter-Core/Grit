@@ -913,3 +913,33 @@ Chuỗi raw C che từ khoá unsafe và một gốc có forbid có thể che g�
 
 ## FB-V4-20 — ĐÃ SỬA (Gemini V4, L17-E, công cụ TSan)
 Hai pipeline bỏ sót ERROR/FATAL và có thể cho qua đối chứng thoát bất thường. Test ĐỎ `503418fd`. Bản sửa `04cb724c` — Dùng chung tsan_lib.sh để kiểm báo cáo, mã thoát, đối chứng và giữ log mẫu bất thường. Tắt sửa có 28 thất bại (exit 1). Xem HISTORY mục V4-20.
+
+## FB-V4-33-1 — Mất CRLF khi hoàn nguyên (ĐÃ SỬA, review PR #42, ĐỎ `742b7817`, sửa `d81447ea`)
+Thấp. `crates/rig/src/cli.rs` `cmd_add` đổi `\r\n` thành `\n` trong `original` nên sau lỗi, rig.toml khác bản gốc từng byte.
+
+## FB-V4-33-2 — Báo hoàn nguyên thành công dù ghi lỗi (ĐÃ SỬA, review PR #42, ĐỎ `742b7817`, sửa `d81447ea`)
+Trung bình. `crates/rig/src/cli.rs` `cmd_add` bỏ kết quả `let _ = std::fs::write(&manifest, original)`. Người dùng thấy “đã hoàn nguyên” dù rig.toml có thể vẫn hỏng.
+
+## FB-V4-33-3 — Lỗi ghi khoá để lại manifest mới (ĐÃ SỬA, review PR #42, ĐỎ `742b7817`, sửa `d81447ea`)
+Trung bình. `crates/rig/src/cli.rs` `cmd_add` trả lỗi ghi rig.lock mà không phục hồi rig.toml, khiến hai tệp có thể mất đồng bộ.
+
+## FB-V4-33-4 — Đường dẫn std ngoài UTF-8 (ĐÃ SỬA, review PR #42, ĐỎ `742b7817`, sửa `d81447ea`)
+Trung bình. `crates/rig/src/cli.rs` `cmd_new` dùng `display().to_string()` có thể thay byte không hợp lệ bằng ký tự thay thế, khiến đường dẫn sai hoặc trỏ nhầm gói.
+
+## FB-V4-33-5 — Tạo dự án dở dang (ĐÃ SỬA, review PR #42, ĐỎ `742b7817`, sửa `d81447ea`)
+Thấp. `crates/rig/src/cli.rs` `cmd_new` trả về khi `project::load` lỗi sau khi đã ghi tệp, để lại thư mục khiến lần tạo lại có thể thất bại.
+
+## FB-V4-33-6 — Đổi dấu phân cách trên Unix (ĐÃ SỬA, review PR #42, ĐỎ `742b7817`, sửa `d81447ea`)
+Trung bình. `crates/rig/src/cli.rs` `cmd_add` và `cmd_new` đổi `\` thành `/`. Thư mục thật `a\b` có thể bị thay bằng `a/b` trỏ tới gói khác cùng tên.
+
+## FB-RIGAUTO-1 — Mất phản ví dụ khi bộ chạy lỗi (ĐÃ SỬA, ĐỎ `94fc0d86`, sửa `98fea436`)
+2026-12-20, AI khác báo qua Giang, kiến trúc sư kiểm. Loại (c), công cụ ngoài TCB. Vòng thử trả ngay `Skipped` khi gặp lỗi dù đã ghi nhận `f(0) → abort overflow`. Nếu chỉ thử hàm này, CLI có thể thoát 0. Chưa dựng được lỗi bộ chạy xác định từ nguồn nên `autotest::tests::runner_error_preserves_counterexamples` tiêm lỗi sau một hoặc hai phản ví dụ. Nay `Failed` giữ đủ lời gọi và lý do dừng sớm. `runner_error_without_counterexamples_skips` kiểm trường hợp chưa có phản ví dụ. Không đổi cổng gritc.
+
+## FB-RIGAUTO-2 — Hết nhiên liệu ở mọi ứng viên vẫn báo qua (ĐÃ SỬA, ĐỎ `94fc0d86`, sửa `98fea436`)
+2026-12-20, AI khác báo qua Giang, kiến trúc sư kiểm. Loại (c), công cụ ngoài TCB. E2E `all_candidates_out_of_fuel_are_inconclusive` trong `crates/rig/tests/auto.rs` dùng `spin(b: bool)` lặp tới một tỷ với biến thể giảm. Hai đầu vào đều hết nhiên liệu. CLI chỉ loại trường hợp 0 lần chạy và 0 lần chậm nên in `ok (chạy 0, bỏ 0 vì ⊳ sai, 2 chậm …)`. Nay báo CHƯA KẾT LUẬN, tổng kết 0 qua, 1 bỏ qua, vẫn thoát 0. Không đổi cổng gritc.
+
+### FB-MAINPRE-1 — main tin tiền điều kiện chưa kiểm (2026-12-21)
+
+- Nguồn phát hiện là kiến trúc sư đo trên main. Âm tính giả M7/M8. Với `⊳ false`, `gritc check` nhận cả `tests/fail/mainpre_loop.gt` và `tests/fail/mainpre_index.gt` (green, exit 0). Kiến trúc sư ghi nhận vòng lặp hết nhiên liệu khi chạy (71).
+- `gt_entry` gọi thẳng main mà không kiểm ⊳. Các bộ khởi tạo static chạy trước main có loại thân Static và không nhận giả thiết hàm. Tập `assume_pre` từng chứa main nên phân tích coi đầu hàm bất khả thi.
+- Test 9c51e3e7, sửa 45e04aea tại `build_prog_info` theo tiêu chí `find_main` của runner và LLVM. Hai mẫu nhận E0701 và E0603 tương ứng. Oracle `mainpre_generated_bounds` phát hiện khi tắt sửa. Giữ nguyên cơ chế kiểm tại điểm gọi, mutability bên trong, `--checks=all` và cổng ĐỎ/ICE.
