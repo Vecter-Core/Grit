@@ -817,3 +817,5 @@ diff /tmp/433expected /tmp/433linux && echo "PLATFORM_DIFF_OK: Linux = Windows t
 | main ⊳ false, chỉ số bằng độ dài hoặc lớn hơn 3 đơn vị | 16 | 16 |
 
 - Oracle mainpre_generated_bounds đạt (0). Tắt sửa bằng git show HEAD^:crates/gt-oblig/src/driver.rs > crates/gt-oblig/src/driver.rs rồi chạy lại lệnh oracle trên (101, thiếu E0603). Khôi phục từ HEAD. cargo test -p gt-driver --test corpus_e2e -- --test-threads=2 (0), cargo test -p gt-oblig -p gt-term -- --test-threads=2 (0, 213 test đạt).
+
+- FB-MAINPRE-1 — 67aa1b22. Sáu đột biến trong docs/MUT_V4_L17D.jsonl bị test phát hiện (exit 101 từng lần), ba tự động qua tools/mut.py gen_file và ba tay. Khôi phục driver.rs sau mỗi lần thử bằng cách dựng lại từ bản gốc. Mẫu mainpre_true.gt chạy bằng gritc run --backend=interpreter (0, trả 0u32). Mẫu mainpre_loop.gt qua gritc check --term=ranking vẫn nhận E0701 (1). Windows, cổng sạch và LLVM release CHƯA KIỂM.
