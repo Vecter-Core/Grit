@@ -498,16 +498,20 @@ fn loops_widening_narrowing_and_relations() {
             "ƒ f() → u8 ! ∅ { μi ≔ 10u8; ⟳ i >= 0 ↓ i { i ← i - 1; } i }",
             "overflow:g",
         ),
-        // số lần lặp không biết ⇒ tích luỹ phải giữ (đối chứng)
+        // R9 §6b (siết zone bằng khoảng ở phép hợp): `s = i` sống qua đầu vòng dù khởi tạo bằng hai hằng riêng ⇒ s ≤ 10, không tràn
         (
             "ƒ f() → u8 ! ∅ { μi ≔ 0u8; μs ≔ 0u8; ⟳ i < 10 ↓ 10 - i { s ← s + 1; i ← i + 1; } s }",
+            "overflow:x,overflow:x",
+        ),
+        // tích luỹ nhanh hơn biến đếm và CÓ THỂ tràn (2·199 > 255) ⇒ phải giữ (đối chứng)
+        (
+            "ƒ f() → u8 ! ∅ { μi ≔ 0u8; μs ≔ 0u8; ⟳ i < 200 ↓ 200 - i { s ← s + 2; i ← i + 1; } s }",
             "overflow:g,overflow:x",
         ),
-        // hai biến đếm cùng nhịp: quan hệ j = i được giữ qua đầu vòng
-        // hằng khởi tạo không tạo quan hệ ⇒ j + 1 phải giữ (chưa đầy đủ, sound)
+        // hai biến đếm cùng nhịp: quan hệ j = i được giữ qua đầu vòng; từ R9 §6b cả khi khởi tạo bằng hai hằng ⇒ j < n
         (
             "ƒ f(n: usize) → usize ! ∅ { μi ≔ 0; μj ≔ 0; ⟳ i < n ↓ n - i { i ← i + 1; j ← j + 1; } j }",
-            "overflow:x,overflow:g",
+            "overflow:x,overflow:x",
         ),
         // j ≔ i tạo quan hệ j = i, giữ qua đầu vòng ⇒ j < n
         (

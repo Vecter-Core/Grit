@@ -10,6 +10,34 @@ use std::collections::BTreeMap;
 pub enum CaseCert {
     Farkas(Vec<(usize, i128)>),
     Atom(u32),
+    /// NGHIÊN CỨU (docs/research/R8_RANKING.md §9): chứng minh mặt cắt Chvátal–Gomory. Mỗi mặt cắt `(λ, g)`: tổ hợp `Σ λⱼ·hàngⱼ` (λ ≥ 0) trên
+    /// ràng buộc của ca + các mặt cắt TRƯỚC nó; mọi hệ số biến chia hết cho `g ≥ 2`; hàng mới = hệ số / g, hằng = ⌈hằng / g⌉. Đúng vì MỌI biến
+    /// (kể cả `Key::Opaque` = tích số nguyên) nhận giá trị NGUYÊN: `Σ a'·x ≤ −c/g` với vế trái nguyên ⇒ `≤ ⌊−c/g⌋`. `fin`: Farkas trên tất cả.
+    Cuts {
+        cuts: Vec<(Vec<(usize, i128)>, i128)>,
+        fin: Vec<(usize, i128)>,
+    },
+}
+
+fn pairs(v: &[(usize, i128)]) -> String {
+    v.iter()
+        .map(|(i, m)| format!("{i}*{m}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn parse_pairs(c: &str) -> Result<Vec<(usize, i128)>, String> {
+    let mut v = Vec::new();
+    if !c.is_empty() {
+        for p in c.split(',') {
+            let (i, m) = p.split_once('*').ok_or("cặp sai định dạng")?;
+            v.push((
+                i.parse::<usize>().map_err(|_| "chỉ số sai")?,
+                m.parse::<i128>().map_err(|_| "hệ số sai")?,
+            ));
+        }
+    }
+    Ok(v)
 }
 
 /// Chứng chỉ: mỗi ca của DNF một bác bỏ.
@@ -34,6 +62,15 @@ impl FarkasCert {
                     .collect::<Vec<_>>()
                     .join(","),
                 CaseCert::Atom(a) => format!("@{a}"),
+                // `#g:cặp;g:cặp;=cặp` (chỉ xuất hiện khi có mặt cắt; chứng chỉ không mặt cắt giữ nguyên dạng cũ)
+                CaseCert::Cuts { cuts, fin } => {
+                    let mut parts: Vec<String> = cuts
+                        .iter()
+                        .map(|(m, g)| format!("{g}:{}", pairs(m)))
+                        .collect();
+                    parts.push(format!("={}", pairs(fin)));
+                    format!("#{}", parts.join(";"))
+                }
             })
             .collect();
         if cases.is_empty() {
@@ -53,6 +90,29 @@ impl FarkasCert {
         }
         let mut cases = Vec::new();
         for c in body.split('|') {
+            if let Some(body) = c.strip_prefix('#') {
+                let mut cuts = Vec::new();
+                let mut fin = None;
+                for part in body.split(';') {
+                    if let Some(f) = part.strip_prefix('=') {
+                        if fin.is_some() {
+                            return Err("hai tổ hợp cuối".into());
+                        }
+                        fin = Some(parse_pairs(f)?);
+                    } else {
+                        if fin.is_some() {
+                            return Err("mặt cắt sau tổ hợp cuối".into());
+                        }
+                        let (g, m) = part.split_once(':').ok_or("mặt cắt sai định dạng")?;
+                        cuts.push((parse_pairs(m)?, g.parse::<i128>().map_err(|_| "ước sai")?));
+                    }
+                }
+                cases.push(CaseCert::Cuts {
+                    cuts,
+                    fin: fin.ok_or("thiếu tổ hợp cuối")?,
+                });
+                continue;
+            }
             if let Some(a) = c.strip_prefix('@') {
                 cases.push(CaseCert::Atom(
                     a.parse::<u32>().map_err(|_| "nguyên tử sai")?,
@@ -73,6 +133,55 @@ impl FarkasCert {
         }
         Ok(FarkasCert { cases })
     }
+}
+
+/// Tổ hợp `Σ λⱼ·consⱼ` với `λ ≥ 0` (tràn / chỉ số sai / hệ số âm ⇒ `Err`).
+fn combo(cons: &[Lin], mults: &[(usize, i128)]) -> Result<Lin, String> {
+    let mut sum = Lin {
+        coef: BTreeMap::new(),
+        c: 0,
+    };
+    for (j, m) in mults {
+        if *m < 0 {
+            return Err(format!("hệ số âm {m} cho ràng buộc {j}"));
+        }
+        let row = cons
+            .get(*j)
+            .ok_or_else(|| format!("chỉ số ràng buộc {j} ngoài ca"))?;
+        sum = sum.add_scaled(row, *m).ok_or("tràn số khi tổ hợp")?;
+    }
+    Ok(sum)
+}
+
+/// Kiểm chứng minh mặt cắt (xem `CaseCert::Cuts`).
+pub fn check_cuts(
+    cons: &[Lin],
+    cuts: &[(Vec<(usize, i128)>, i128)],
+    fin: &[(usize, i128)],
+) -> Result<(), String> {
+    let mut basis: Vec<Lin> = cons.to_vec();
+    for (k, (m, g)) in cuts.iter().enumerate() {
+        let g = *g;
+        if g < 2 {
+            return Err(format!("mặt cắt {k}: ước {g} < 2"));
+        }
+        let sum = combo(&basis, m).map_err(|e| format!("mặt cắt {k}: {e}"))?;
+        if sum.coef.is_empty() {
+            return Err(format!("mặt cắt {k}: tổ hợp không còn biến"));
+        }
+        let mut coef = BTreeMap::new();
+        for (key, v) in &sum.coef {
+            if v % g != 0 {
+                return Err(format!("mặt cắt {k}: hệ số {v} không chia hết cho {g}"));
+            }
+            coef.insert(key.clone(), v / g);
+        }
+        // ⌈c / g⌉ = −⌊−c / g⌋ (g > 0)
+        let neg = sum.c.checked_neg().ok_or("tràn số ở mặt cắt")?;
+        let c = neg.div_euclid(g).checked_neg().ok_or("tràn số ở mặt cắt")?;
+        basis.push(Lin { coef, c });
+    }
+    check_case(&basis, fin)
 }
 
 /// Kiểm một ca: `Ok` nếu tổ hợp cho mâu thuẫn.
@@ -122,6 +231,7 @@ pub fn check(ob: &Obligation, cert: &FarkasCert) -> Result<(), String> {
 pub fn check_one(case: &Case, c: &CaseCert) -> Result<(), String> {
     match c {
         CaseCert::Farkas(m) => check_case(&case.cons, m),
+        CaseCert::Cuts { cuts, fin } => check_cuts(&case.cons, cuts, fin),
         CaseCert::Atom(a) => {
             if case.atoms.contains(&(*a, true)) && case.atoms.contains(&(*a, false)) {
                 Ok(())

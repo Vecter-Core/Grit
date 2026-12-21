@@ -143,6 +143,51 @@ impl Prop {
         }
     }
 
+    /// R9 §5: gấp hằng logic (`x ∧ false ⇒ false`, `x ∨ false ⇒ x`, `¬true ⇒ false`, ...). TƯƠNG ĐƯƠNG với `self` (chỉ bỏ hằng),
+    /// nên chứng minh dạng gấp là chứng minh dạng gốc. Dùng để mục tiêu sinh từ `∧` ngắn mạch (`(¬a ∧ false) ∨ (a ∧ ¬b ∧ false) ∨ ...`)
+    /// không làm DNF phủ định của kernel vượt `MAX_CASES`.
+    #[must_use]
+    pub fn folded(&self) -> Prop {
+        match self {
+            Prop::And(v) => {
+                let mut out = Vec::with_capacity(v.len());
+                for q in v {
+                    match q.folded() {
+                        Prop::False => return Prop::False,
+                        Prop::True => {}
+                        Prop::And(w) => out.extend(w),
+                        q => out.push(q),
+                    }
+                }
+                match out.len() {
+                    0 => Prop::True,
+                    1 => out.remove(0),
+                    _ => Prop::And(out),
+                }
+            }
+            Prop::Or(v) => {
+                let mut out = Vec::with_capacity(v.len());
+                for q in v {
+                    match q.folded() {
+                        Prop::True => return Prop::True,
+                        Prop::False => {}
+                        Prop::Or(w) => out.extend(w),
+                        q => out.push(q),
+                    }
+                }
+                match out.len() {
+                    0 => Prop::False,
+                    1 => out.remove(0),
+                    _ => Prop::Or(out),
+                }
+            }
+            Prop::Not(q) => q.folded().not(),
+            Prop::Forall(b, q) => Prop::Forall(b.clone(), Box::new(q.folded())),
+            Prop::Exists(b, q) => Prop::Exists(b.clone(), Box::new(q.folded())),
+            p => p.clone(),
+        }
+    }
+
     #[must_use]
     pub fn and(ps: Vec<Prop>) -> Prop {
         let mut flat = Vec::new();

@@ -21,6 +21,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Số biến tối đa được cấp zone mỗi hàm (ADR-025 §12): vượt thì giữ các biến đầu theo thứ tự cố định và phát GHI CHÚ N0605.
 pub const ZONE_MAX_VARS: usize = 24;
+/// R9 §6: số chỗ zone thêm (ngoài ngân sách) cho độ dài `Vec` theo dõi được và độ dài lát nối với chúng.
+const VEC_EXTRA_MAX: usize = 8;
 /// Trần số lần xử lý khối (D20, đo bằng BƯỚC): vượt ⇒ bỏ mọi quan hệ và chạy lại; vẫn vượt ⇒ mọi nghĩa vụ là `Unknown`.
 /// Miền id biến độc lập với số local của thân (để mệnh đề hợp đồng dùng chung giữa hàm và thân hợp đồng của nó):
 /// `[0, LEN_BASE)` giá trị nguyên của local; `LEN_BASE + l` độ dài lát của gốc `l`; `BOOL_BASE + l` nguyên tử bool của local `l`;
@@ -212,6 +214,12 @@ pub struct ProgInfo {
     pub fn_variant: BTreeMap<gt_ast::NodeId, Term>,
     /// hàm → số hiệu thành phần liên thông mạnh đệ quy (chỉ hàm đệ quy)
     pub scc: BTreeMap<gt_ast::NodeId, usize>,
+    /// R9 §8 (nghiên cứu, rỗng trừ khi bật `set_ret_summary`): khoảng giá trị trả về của hàm nguyên không đệ quy, theo NodeId hàm.
+    /// Chỉ dùng ở lời gọi trực tiếp `Callee::Fn` tới đúng hàm đó.
+    pub ret_iv: BTreeMap<gt_ast::NodeId, Interval>,
+    /// R9 §8: hậu thứ tự của đồ thị gọi (hàm được gọi đứng trước bên gọi); bộ kiểm độc lập duyệt theo thứ tự này để xác nhận tóm
+    /// tắt của hàm được gọi trước khi dùng nó. Rỗng trừ khi bật `set_ret_summary`.
+    pub ret_order: Vec<gt_ast::NodeId>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -239,6 +247,408 @@ static DROP_VARIANT_FOR_TEST: std::sync::atomic::AtomicBool =
 
 pub fn set_drop_variant_obligations_for_test(on: bool) {
     DROP_VARIANT_FOR_TEST.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// R9 §1 (nghiên cứu, MẶC ĐỊNH TẮT): sau `q ← x / c` (c hằng ≥ 2, x ≥ 0) thêm hai sự kiện tuyến tính chặt `c·q ≤ x ≤ c·q + c − 1`.
+/// Zone chỉ giữ hệ số đơn vị nên trước đây mất. Xem `docs/research/R9_SURVEY_KEPT_CHECKS.md` §5, §7.
+static DIV_FACTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bật/tắt R9 §1 (chỉ cho thử nghiệm).
+pub fn set_div_facts(on: bool) {
+    DIV_FACTS.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// R9 §2 (NGHIÊN CỨU, mặc định TẮT): ghi qua con trỏ `(*s)[i] ← v` / `(*s).f ← v` KHÔNG gán lại chính `s` (độ dài nằm trong con trỏ béo `s`,
+/// không nằm trong vùng được trỏ). Trước đây mọi `Assign` đều tăng `assigns[s]`, nên tham số lát bị ghi qua `*s` mất tư cách "gốc không bao giờ
+/// bị gán lại" ⇒ tái mượn `&*s` (vd. đối số của `s.len()`) nhận nguyên tử độ dài RIÊNG, không nối được với `len(*s)` của check chỉ số.
+/// Bật: chỉ đếm phép gán vào local TRẦN (đúng như chú thích của `assigns` nói) khi tìm gốc tái mượn. Xem `docs/research/R9_SURVEY_KEPT_CHECKS.md` §8.
+/// VẪN TẮT mặc định (2026-12-20): bật cờ này (một mình cũng vậy) thì vòng Fisher–Yates của `lib/random` (`shuffle`) bị E0702 oan; xem
+/// `docs/research/R9_SURVEY_KEPT_CHECKS.md` §14.
+static DEREF_WRITE_LEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bật/tắt R9 §2 (chỉ cho thử nghiệm).
+pub fn set_deref_write_len(on: bool) {
+    DEREF_WRITE_LEN.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// R9 §3 (NGHIÊN CỨU, MẶC ĐỊNH BẬT từ 2026-12-20, anh Giang duyệt): `v := y + r` với `r` là tổng các biến khác (hệ số ±1) và hằng. Zone chỉ biểu diễn `v − y ≤ c` với hằng
+/// `c`, nên trước đây phép gán nhiều biến làm `v` mất mọi quan hệ (vd. `mid ≔ lo + w` quên `mid ≥ lo + 1` dù `w ≥ 1`). Bật: với từng biến
+/// `y` hệ số +1 trong vế phải (và `v` không có mặt ở vế phải) thêm `v − y ∈ khoảng(r)` (tuyến tính hoá theo khoảng, Miné 2006). Giá trị là
+/// số học toán học (đường tràn đã abort) và `r` dùng khoảng của trạng thái TRƯỚC phép gán ⇒ chỉ thêm sự thật đúng. Xem `R9_SURVEY_KEPT_CHECKS.md` §9.
+/// MẶC ĐỊNH BẬT từ 2026-12-20 (anh Giang duyệt); tắt bằng setter để đo/đối chứng.
+static SUM_REL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Bật/tắt R9 §3 (chỉ cho thử nghiệm).
+pub fn set_sum_rel(on: bool) {
+    SUM_REL.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// R9 §3 có đang bật không.
+#[must_use]
+pub fn sum_rel_on() -> bool {
+    SUM_REL.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// R9 §3b (NGHIÊN CỨU, MẶC ĐỊNH BẬT từ 2026-12-20, anh Giang duyệt): thế biểu thức nhiều biến vừa gán vào sự kiện (xem `subst_fact`).
+/// MẶC ĐỊNH BẬT từ 2026-12-20 (anh Giang duyệt); tắt bằng setter để đo/đối chứng.
+static FACT_SUBST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Bật/tắt R9 §3b (chỉ cho thử nghiệm).
+pub fn set_fact_subst(on: bool) {
+    FACT_SUBST.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// R9 §5 (NGHIÊN CỨU, MẶC ĐỊNH BẬT từ 2026-12-20, anh Giang duyệt): gấp hằng logic trong mục tiêu nghĩa vụ trước khi chứng minh (xem `Prop::folded`). Tiền điều
+/// kiện `a ∧ b ∧ c ∧ d` hạ qua `∧` ngắn mạch thành `(¬a ∧ false) ∨ ...`; với 4 vế, phủ định của nó có 2·3·4·4 = 96 ca DNF > `MAX_CASES` = 64
+/// nên kernel không dịch được và nghĩa vụ bị hạ thành N0901 dù giả thiết suy ra mục tiêu. Dạng gấp tương đương ⇒ không đổi tính đúng đắn.
+/// MẶC ĐỊNH BẬT từ 2026-12-20 (anh Giang duyệt); tắt bằng setter để đo/đối chứng.
+static GOAL_FOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Bật/tắt R9 §5 (chỉ cho thử nghiệm).
+pub fn set_goal_fold(on: bool) {
+    GOAL_FOLD.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// R9 §6 (NGHIÊN CỨU, mặc định TẮT): theo dõi độ dài của một `Vec` cục bộ qua `Vec::new`/`push`/`reserve`/`truncate`/`len` và nối nó với
+/// độ dài lát của `as_slice`/`as_mut_slice`. `Vec` luôn bị mượn `&!` khi `push` nên trước đây độ dài bị bỏ hoàn toàn; hai `Vec` được
+/// `push` song song không chứng minh được bằng nhau. Chỉ theo dõi `Vec` mà MỌI lần xuất hiện nằm trong mẫu cú pháp đóng (xem
+/// `vec_len_scan`): được tạo đúng một lần bằng `Vec::new`, và mọi tham chiếu tới nó là biến tạm gán một lần chỉ dùng làm đối số đầu của
+/// một phép `Vec` đã mô hình hoá. Ngoài mẫu ⇒ không theo dõi (fail-closed). Độ dài là `LEN_BASE + v`, chỉ sống trong zone (không sự kiện).
+/// VẪN TẮT mặc định (2026-12-20): bật thì sắp xếp mảng RỖNG bị E0603 oan (`s.len()` gọi qua tái mượn không nối với độ dài
+/// `Vec` mà `as_slice` truyền sang, nên thân vòng `j < s.len()` tưởng tới được); xem `R9_SURVEY_KEPT_CHECKS.md` §14.
+static VEC_LEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bật/tắt R9 §6 (chỉ cho thử nghiệm).
+pub fn set_vec_len(on: bool) {
+    VEC_LEN.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Cờ R9 §6 đang bật? (bộ kiểm độc lập `gt-invcheck` dùng để bật mô hình độ dài `Vec` của RIÊNG nó)
+#[must_use]
+pub fn vec_len_on() -> bool {
+    VEC_LEN.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// R9 §6b (NGHIÊN CỨU, MẶC ĐỊNH BẬT từ 2026-12-20, anh Giang duyệt): phép hợp `Env::join` đưa cận suy từ khoảng (`x − y ≤ hi(x) − lo(y)`) vào zone của mỗi phía trước khi
+/// hợp, để `x = y` sống qua đầu vòng khi cả hai được khởi tạo bằng hằng riêng rẽ (`μx ≔ 0; μy ≔ 0`, hai `Vec::new`). Chỉ thêm sự thật đúng.
+/// MẶC ĐỊNH BẬT từ 2026-12-20 (anh Giang duyệt); tắt bằng setter để đo/đối chứng.
+static JOIN_IV: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Bật/tắt R9 §6b (chỉ cho thử nghiệm).
+pub fn set_join_iv(on: bool) {
+    JOIN_IV.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[must_use]
+pub fn join_iv_on() -> bool {
+    JOIN_IV.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// R9 §8: tóm tắt khoảng giá trị trả về của hàm (MẶC ĐỊNH BẬT từ 2026-12-20, anh Giang duyệt).
+/// MẶC ĐỊNH BẬT từ 2026-12-20 (anh Giang duyệt); tắt bằng setter để đo/đối chứng.
+static RET_SUMMARY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Bật/tắt R9 §8 (chỉ cho thử nghiệm).
+pub fn set_ret_summary(on: bool) {
+    RET_SUMMARY.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[must_use]
+pub fn ret_summary_on() -> bool {
+    RET_SUMMARY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// R9 §7: thu gọn biểu thức tuyến tính quá cỡ thành `c ± v₁ ± …` thay vì bỏ định nghĩa (MẶC ĐỊNH BẬT từ 2026-12-20, anh Giang duyệt).
+/// MẶC ĐỊNH BẬT từ 2026-12-20 (anh Giang duyệt); tắt bằng setter để đo/đối chứng.
+static LIN_COMPACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Bật/tắt R9 §7 (chỉ cho thử nghiệm).
+pub fn set_lin_compact(on: bool) {
+    LIN_COMPACT.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[must_use]
+pub fn lin_compact_on() -> bool {
+    LIN_COMPACT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// R9 §7: một số hạng sắp quá cỡ (`> MAX_DEF_NODES / 2` nút) mà tuyến tính (`env::lin`: hệ số ±1, ≤ 4 biến, hằng `I256`
+/// cộng có kiểm tràn) được dựng lại thành `c ± v₁ ± …`. Bằng nhau trên ℤ nên mọi định nghĩa/flag dựng từ nó giữ nguyên nghĩa;
+/// không tuyến tính hay cờ tắt ⇒ trả lại nguyên vẹn (rồi bị bỏ như trước nếu quá cỡ).
+fn compact_term(t: Term) -> Term {
+    if !lin_compact_on() || term_nodes(&t) <= MAX_DEF_NODES / 2 {
+        return t;
+    }
+    let Some(l) = crate::env::lin(&t) else {
+        return t;
+    };
+    let mut out = Term::Int(l.c);
+    for (s, v) in l.vars {
+        out = if s > 0 {
+            Term::add(out, Term::Var(v))
+        } else {
+            Term::sub(out, Term::Var(v))
+        };
+    }
+    out
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VecOp {
+    New,
+    Push,
+    Reserve,
+    Len,
+    AsSlice,
+    Truncate,
+}
+
+fn vec_op_of(key: &str) -> Option<VecOp> {
+    let rest = key.strip_prefix("$prelude::Vec<")?;
+    match rest.rsplit("::").next()? {
+        "new" => Some(VecOp::New),
+        "push" => Some(VecOp::Push),
+        "reserve" => Some(VecOp::Reserve),
+        "len" => Some(VecOp::Len),
+        "as_slice" | "as_mut_slice" => Some(VecOp::AsSlice),
+        "truncate" => Some(VecOp::Truncate),
+        _ => None,
+    }
+}
+
+fn place_locals(p: &gt_mir::Place, out: &mut Vec<usize>) {
+    out.push(p.local.index());
+    for e in &p.projection {
+        match e {
+            PlaceElem::Index(l) => out.push(l.index()),
+            PlaceElem::Subslice { from, to } => {
+                out.push(from.index());
+                if let Some(t) = to {
+                    out.push(t.index());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn op_locals(o: &Operand, out: &mut Vec<usize>) {
+    if let Operand::Copy(p) | Operand::Move(p) = o {
+        place_locals(p, out);
+    }
+}
+
+fn rv_locals(rv: &Rvalue, out: &mut Vec<usize>) {
+    match rv {
+        Rvalue::Use(o)
+        | Rvalue::Repeat(o, _)
+        | Rvalue::Cast(o, _)
+        | Rvalue::CastFits(o, _)
+        | Rvalue::UnaryOp(_, o) => op_locals(o, out),
+        Rvalue::Ref(_, _, p) | Rvalue::Len(p) | Rvalue::Discriminant(p) => place_locals(p, out),
+        Rvalue::BinaryOp(_, a, b) | Rvalue::CheckedBinaryOp(_, a, b) => {
+            op_locals(a, out);
+            op_locals(b, out);
+        }
+        Rvalue::Aggregate(_, os) => os.iter().for_each(|o| op_locals(o, out)),
+    }
+}
+
+fn assert_locals(k: &gt_mir::AssertKind, out: &mut Vec<usize>) {
+    use gt_mir::AssertKind as K;
+    match k {
+        K::Overflow(_, a, b) => {
+            op_locals(a, out);
+            op_locals(b, out);
+        }
+        K::OverflowNeg(a) | K::DivisionByZero(a) | K::RemainderByZero(a) => op_locals(a, out),
+        K::IndexOutOfBounds { len, index } => {
+            op_locals(len, out);
+            op_locals(index, out);
+        }
+        K::SliceRange { from, to, len } => {
+            op_locals(from, out);
+            op_locals(to, out);
+            op_locals(len, out);
+        }
+        K::CastLossy { value, .. } => op_locals(value, out),
+        K::Precondition | K::Postcondition | K::Invariant | K::Fuel => {}
+    }
+}
+
+/// R9 §6: các `Vec` cục bộ theo dõi được độ dài và biến tạm tham chiếu tới chúng (tạm → `Vec`). Rỗng khi cờ tắt.
+fn vec_len_scan(
+    body: &Body,
+    ops: &BTreeMap<gt_ast::NodeId, VecOp>,
+) -> (BTreeSet<usize>, BTreeMap<usize, usize>) {
+    let mut vecs = BTreeSet::new();
+    let mut refs = BTreeMap::new();
+    if !VEC_LEN.load(std::sync::atomic::Ordering::SeqCst) {
+        return (vecs, refs);
+    }
+    let op_of = |c: &gt_mir::Callee| match c {
+        gt_mir::Callee::Fn { node, .. } => ops.get(node).copied(),
+        _ => None,
+    };
+    let nl = body.locals.len();
+    // ứng viên: đích trần của đúng một lời gọi `Vec::new`, không phải tham số
+    let mut news = vec![0u32; nl];
+    for bb in &body.blocks {
+        if let Some(Terminator {
+            kind: TerminatorKind::Call { callee, dest, .. },
+            ..
+        }) = &bb.terminator
+            && op_of(callee) == Some(VecOp::New)
+            && dest.projection.is_empty()
+        {
+            news[dest.local.index()] += 1;
+        }
+    }
+    let mut cand: BTreeSet<usize> = (0..nl)
+        .filter(|&l| news[l] == 1 && !matches!(body.locals[l].kind, LocalKind::Arg(_)))
+        .collect();
+    // biến tạm `t = &v` / `&!v` (place trần), mỗi tạm được ghi đúng một lần trong cả thân
+    let mut writes = vec![0u32; nl];
+    for bb in &body.blocks {
+        for st in &bb.statements {
+            if let StatementKind::Assign(p, rv) = &st.kind {
+                writes[p.local.index()] += 1;
+                if p.projection.is_empty()
+                    && let Rvalue::Ref(_, _, q) = rv
+                    && q.projection.is_empty()
+                    && cand.contains(&q.local.index())
+                {
+                    refs.insert(p.local.index(), q.local.index());
+                }
+            }
+        }
+        if let Some(Terminator {
+            kind: TerminatorKind::Call { dest, .. },
+            ..
+        }) = &bb.terminator
+        {
+            writes[dest.local.index()] += 1;
+        }
+    }
+    let mut bad: BTreeSet<usize> = BTreeSet::new();
+    for (t, v) in &refs {
+        if writes[*t] != 1 || matches!(body.locals[*t].kind, LocalKind::Arg(_)) {
+            bad.insert(*v);
+        }
+    }
+    let watched = |l: usize| cand.contains(&l) || refs.contains_key(&l);
+    // mọi lần xuất hiện khác của `v` hoặc tạm của nó ⇒ `v` không theo dõi
+    let flag = |ls: &[usize], bad: &mut BTreeSet<usize>| {
+        for l in ls {
+            if cand.contains(l) {
+                bad.insert(*l);
+            } else if let Some(v) = refs.get(l) {
+                bad.insert(*v);
+            }
+        }
+    };
+    for bb in &body.blocks {
+        for st in &bb.statements {
+            let mut ls = Vec::new();
+            match &st.kind {
+                StatementKind::StorageLive(_)
+                | StatementKind::StorageDead(_)
+                | StatementKind::Nop => {}
+                StatementKind::FakeRead(_, p) => {
+                    if !(p.projection.is_empty() && cand.contains(&p.local.index())) {
+                        place_locals(p, &mut ls);
+                    }
+                }
+                StatementKind::Wipe(p) => place_locals(p, &mut ls),
+                StatementKind::Assign(p, rv) => {
+                    let is_ref = p.projection.is_empty()
+                        && matches!(rv, Rvalue::Ref(_, _, q) if q.projection.is_empty()
+                            && refs.get(&p.local.index()) == Some(&q.local.index()));
+                    if !is_ref {
+                        place_locals(p, &mut ls);
+                        rv_locals(rv, &mut ls);
+                    }
+                }
+            }
+            flag(&ls, &mut bad);
+        }
+        let Some(term) = &bb.terminator else { continue };
+        let mut ls = Vec::new();
+        match &term.kind {
+            TerminatorKind::Goto(_) | TerminatorKind::Return | TerminatorKind::Unreachable => {}
+            TerminatorKind::SwitchInt { discr, .. } => op_locals(discr, &mut ls),
+            TerminatorKind::Assert { cond, kind, .. } => {
+                op_locals(cond, &mut ls);
+                assert_locals(kind, &mut ls);
+            }
+            TerminatorKind::Drop { place, .. } => {
+                if !(place.projection.is_empty() && watched(place.local.index())) {
+                    place_locals(place, &mut ls);
+                }
+            }
+            TerminatorKind::Call {
+                callee, args, dest, ..
+            } => {
+                if let gt_mir::Callee::Value(o) = callee {
+                    op_locals(o, &mut ls);
+                }
+                let op = op_of(callee);
+                let new_dest = op == Some(VecOp::New)
+                    && dest.projection.is_empty()
+                    && cand.contains(&dest.local.index());
+                if !new_dest {
+                    place_locals(dest, &mut ls);
+                }
+                for (i, a) in args.iter().enumerate() {
+                    let recv = i == 0
+                        && matches!(op, Some(o) if o != VecOp::New)
+                        && matches!(a, Operand::Copy(p) | Operand::Move(p)
+                            if p.projection.is_empty() && refs.contains_key(&p.local.index()));
+                    if !recv {
+                        op_locals(a, &mut ls);
+                    }
+                }
+            }
+        }
+        flag(&ls, &mut bad);
+    }
+    cand.retain(|v| !bad.contains(v));
+    refs.retain(|_, v| cand.contains(v));
+    vecs.extend(cand);
+    (vecs, refs)
+}
+
+/// R3-a §7 (NGHIÊN CỨU, mặc định TẮT, chỉ cho CÔNG CỤ ĐO `r3a_infer`): giả thiết của nghĩa vụ kèm thêm khoảng và cận zone giữa biến của mục
+/// tiêu và các THAM SỐ (giá trị nguyên, độ dài lát). Mặc định `hyps_for` chỉ giữ cận giữa các biến của mục tiêu, nên quan hệ kiểu
+/// `k < a.len()` (a là tham số) bị cắt khi mục tiêu là `k < b.len()`, và suy ngược không thấy được `a.len() ≤ b.len()`. Chỉ THÊM sự thật
+/// đúng của trạng thái M7 ⇒ không đổi tính đúng đắn; có thể làm nghĩa vụ to hơn.
+static ABDUCT_PARAMS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bật/tắt R3-a §7 (chỉ cho công cụ đo).
+pub fn set_abduct_params(on: bool) {
+    ABDUCT_PARAMS.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// R9 §1 có đang bật không.
+#[must_use]
+pub fn div_facts_on() -> bool {
+    DIV_FACTS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// R3-a (CHỈ ĐỂ ĐO, tắt mặc định): coi tiền điều kiện có đối số `&!` (cả local, không chiếu) là kiểm
+/// được lúc chạy, như thể điểm gọi mượn lại chung (`&`) đối số đó để gọi hợp đồng. Chưa hạ thật:
+/// bật cờ này chỉ để đếm số check sẽ bớt, KHÔNG dùng để sinh mã.
+static UNIQUE_PRE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Bật/tắt cờ đo R3-a cho đối số `&!` (chỉ cho thử nghiệm).
+pub fn set_unique_pre(on: bool) {
+    UNIQUE_PRE.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Cờ đo R3-a cho đối số `&!` có đang bật không.
+#[must_use]
+pub fn unique_pre_on() -> bool {
+    UNIQUE_PRE.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 fn ity(t: &GTy) -> Option<Ty> {
@@ -486,6 +896,10 @@ struct Ctx<'a> {
     rpo: Vec<BasicBlock>,
     rpo_pos: Vec<usize>,
     len_callee: BTreeSet<gt_ast::NodeId>,
+    /// R9 §6: phép `Vec` đã mô hình hoá, `Vec` theo dõi được độ dài (biến `LEN_BASE + v`), tạm tham chiếu → `Vec`
+    vec_ops: BTreeMap<gt_ast::NodeId, VecOp>,
+    vec_len: BTreeSet<usize>,
+    vec_ref: BTreeMap<usize, usize>,
     info: &'a ProgInfo,
     record_pc: bool,
     /// đầu vòng → [(biến gốc, biến bóng)] (M8)
@@ -528,11 +942,16 @@ impl<'a> Ctx<'a> {
         let mut array_len = BTreeMap::new();
         // số lần gán tĩnh của mỗi local (Assign vào local trần + đích của Call); tham số = 0 lần gán thêm
         let mut assigns = vec![0u32; nl];
+        // R9 §2: số lần gán vào local TRẦN (không qua `*`/trường), chỉ dùng để tìm gốc tái mượn khi cờ bật
+        let mut rebinds = vec![0u32; nl];
         let mut reborrow: BTreeMap<usize, usize> = BTreeMap::new();
         for bb in &body.blocks {
             for st in &bb.statements {
                 if let StatementKind::Assign(p, rv) = &st.kind {
                     assigns[p.local.index()] += 1;
+                    if p.projection.is_empty() {
+                        rebinds[p.local.index()] += 1;
+                    }
                     if p.projection.is_empty() {
                         match rv {
                             Rvalue::Ref(_, _, q)
@@ -556,8 +975,14 @@ impl<'a> Ctx<'a> {
             }) = &bb.terminator
             {
                 assigns[dest.local.index()] += 1;
+                rebinds[dest.local.index()] += 1;
             }
         }
+        let root_count: &[u32] = if DEREF_WRITE_LEN.load(std::sync::atomic::Ordering::SeqCst) {
+            &rebinds
+        } else {
+            &assigns
+        };
         let is_slice_ref = |i: usize| matches!(&body.locals[i].ty, GTy::Ref(_, inner) if matches!(**inner, GTy::Slice(_)));
         let is_arg = |i: usize| matches!(body.locals[i].kind, LocalKind::Arg(_));
         // gốc của một tham chiếu lát: đi theo chuỗi tái mượn chỉ khi mỗi mắt xích được gán đúng một lần và gốc là tham số KHÔNG BAO GIỜ bị gán lại
@@ -566,11 +991,17 @@ impl<'a> Ctx<'a> {
             for _ in 0..nl {
                 match reborrow.get(&cur) {
                     // tham số có thêm một lần gán ngầm (giá trị lúc vào) nên KHÔNG phải mắt xích đơn-gán
-                    Some(&r) if assigns[cur] == 1 && !is_arg(cur) && is_slice_ref(r) => cur = r,
+                    Some(&r) if root_count[cur] == 1 && !is_arg(cur) && is_slice_ref(r) => cur = r,
                     _ => break,
                 }
             }
-            if cur != i && !(is_arg(cur) && assigns[cur] == 0) {
+            // R9 §6 (chỉ khi cờ bật): gốc là local KHÔNG phải tham số, gán đúng một lần (thường là đích của `as_slice`) cũng được dùng
+            // chung nguyên tử, để `s.len()` (đối số là bản tái mượn `&*s`) và `s[i]` (độ dài `*s`) cùng một biến. Không chung thì §6
+            // biết độ dài của `*s` mà phép so `i < s.len()` lại không biết ⇒ E0603 oan trong nhánh chết (llvm_sort n = 0).
+            let vec_root = VEC_LEN.load(std::sync::atomic::Ordering::SeqCst)
+                && !is_arg(cur)
+                && root_count[cur] == 1;
+            if cur != i && !(is_arg(cur) && root_count[cur] == 0) && !vec_root {
                 i
             } else {
                 cur
@@ -614,6 +1045,12 @@ impl<'a> Ctx<'a> {
             }
             let _ = l;
         }
+        let vec_ops: BTreeMap<gt_ast::NodeId, VecOp> = keys
+            .iter()
+            .filter_map(|(n, k)| Some((*n, vec_op_of(k)?)))
+            .collect();
+        let (vec_len, vec_ref) = vec_len_scan(body, &vec_ops);
+
         // biến của biến thể vòng lặp (M8) xếp TRƯỚC trong ngân sách zone, để hàm nhiều tham số không làm mất biến cần chứng minh
         let prio: BTreeSet<VarId> = info
             .loops
@@ -652,6 +1089,38 @@ impl<'a> Ctx<'a> {
                             zvars.push(v);
                         }
                     }
+                }
+            }
+        }
+        // R9 §6: độ dài `Vec` theo dõi được và độ dài lát mà `as_slice`/`as_mut_slice` trả về nhận chỗ zone NGOÀI ngân sách (tối đa
+        // VEC_EXTRA_MAX), vì hàm dùng `Vec` thường đã đầy ngân sách bởi biến có tên và nguyên tử độ dài lát; không đẩy biến nào ra.
+        if use_zone && !vec_len.is_empty() {
+            let mut extra: Vec<VarId> = vec_len.iter().map(|v| LEN_BASE + *v as VarId).collect();
+            for bb in &body.blocks {
+                if let Some(Terminator {
+                    kind:
+                        TerminatorKind::Call {
+                            callee: gt_mir::Callee::Fn { node, .. },
+                            args,
+                            dest,
+                            ..
+                        },
+                    ..
+                }) = &bb.terminator
+                    && vec_ops.get(node) == Some(&VecOp::AsSlice)
+                    && dest.projection.is_empty()
+                    && matches!(args.first(), Some(Operand::Copy(p) | Operand::Move(p))
+                        if p.projection.is_empty() && vec_ref.contains_key(&p.local.index()))
+                    && let Some(a) = slice_atom.get(&dest.local.index())
+                {
+                    extra.push(*a);
+                }
+            }
+            let mut added = 0;
+            for a in extra {
+                if added < VEC_EXTRA_MAX && !zvars.contains(&a) {
+                    zvars.push(a);
+                    added += 1;
                 }
             }
         }
@@ -739,6 +1208,9 @@ impl<'a> Ctx<'a> {
                 .filter(|(_, k)| k.as_str() == "$prelude::[T0]::len")
                 .map(|(n, _)| *n)
                 .collect(),
+            vec_ops,
+            vec_len,
+            vec_ref,
             info,
             record_pc: false,
             assigns,
@@ -1034,6 +1506,9 @@ impl<'a> Ctx<'a> {
         for a in self.slice_atom.values() {
             env.declare(*a, Ty::new(64, false));
         }
+        for v in &self.vec_len {
+            env.declare(LEN_BASE + *v as VarId, Ty::new(64, false));
+        }
         for (v, t) in &self.fvars {
             env.declare(*v, *t);
         }
@@ -1225,8 +1700,8 @@ impl<'a> Ctx<'a> {
 
     fn arith_term(op: BinOp, a: Term, b: Term) -> Option<Term> {
         match op {
-            BinOp::Add | BinOp::AddWrap | BinOp::AddSat => Some(Term::add(a, b)),
-            BinOp::Sub | BinOp::SubWrap | BinOp::SubSat => Some(Term::sub(a, b)),
+            BinOp::Add | BinOp::AddWrap | BinOp::AddSat => Some(compact_term(Term::add(a, b))),
+            BinOp::Sub | BinOp::SubWrap | BinOp::SubSat => Some(compact_term(Term::sub(a, b))),
             BinOp::Mul | BinOp::MulWrap | BinOp::MulSat => Some(Term::mul(a, b)),
             _ => None,
         }
@@ -1251,6 +1726,62 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// R9 §3b: sự kiện `f` dạng `F ≤ 0` (từ `≤`, `<`, hoặc phủ định của chúng) chứa nguyên `±l` ⇒ `±d + (F ∓ l) ≤ 0`, khi biết `d = l`.
+    /// `None` nếu `f` không có dạng đó, không chứa `l`, hoặc nhắc `d` (giá trị cũ).
+    fn subst_fact(f: &Prop, l: &crate::env::Lin, d: VarId) -> Option<Prop> {
+        let (a, b, strict) = match f {
+            Prop::Le(a, b) => (a, b, false),
+            Prop::Lt(a, b) => (a, b, true),
+            Prop::Not(q) => match &**q {
+                Prop::Le(a, b) => (b, a, true),
+                Prop::Lt(a, b) => (b, a, false),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let mut fl = crate::env::lin(&Term::sub(a.clone(), b.clone()))?;
+        if strict {
+            fl.c = fl.c.checked_add(I256::from_i128(1))?;
+        }
+        if fl.vars.iter().any(|(_, x)| *x == d) {
+            return None;
+        }
+        for sign in [1i8, -1] {
+            if !l
+                .vars
+                .iter()
+                .all(|(s, x)| fl.vars.contains(&(s * sign, *x)))
+            {
+                continue;
+            }
+            let rest: Vec<(i8, VarId)> = fl
+                .vars
+                .iter()
+                .copied()
+                .filter(|(_, x)| !l.vars.iter().any(|(_, y)| y == x))
+                .collect();
+            let c = if sign > 0 {
+                fl.c.checked_sub(l.c)?
+            } else {
+                fl.c.checked_add(l.c)?
+            };
+            let var = |s: i8, x: VarId| {
+                if s > 0 {
+                    Term::Var(x)
+                } else {
+                    Term::Neg(Box::new(Term::Var(x)))
+                }
+            };
+            let mut t = var(sign, d);
+            for (s, x) in rest {
+                t = Term::add(t, var(s, x));
+            }
+            t = Term::add(t, Term::Int(c));
+            return Some(Prop::Le(t, Term::int(0)));
+        }
+        None
+    }
+
     fn assign_local(&self, st: &mut AState, dst: usize, rv: &Rvalue, _loc: u32) {
         enum Val {
             Int(Term),
@@ -1263,6 +1794,8 @@ impl<'a> Ctx<'a> {
             RefOf(usize),
             Unknown,
         }
+        // R9 §1: `q ← x / c` (c hằng ≥ 2, x ≥ 0) ⇒ sự kiện tuyến tính CHẶT `c·q ≤ x ≤ c·q + c − 1` (zone chỉ giữ hệ số đơn vị nên mất)
+        let mut lin_facts: Vec<Prop> = Vec::new();
         let dty = self.itys[dst];
         let is_bool = matches!(self.body.locals[dst].ty, GTy::Bool);
         // Kiểm kê GĐ1: dựng struct/tuple tại chỗ ⇒ biến trường của `dst` = toán hạng tương ứng (tính TRƯỚC khi quên trường cũ của `dst`)
@@ -1332,6 +1865,22 @@ impl<'a> Ctx<'a> {
                             } else {
                                 ia.rem_trunc_nz(ib)
                             };
+                            if div_facts_on()
+                                && *op == BinOp::Div
+                                && ia.lo >= B::from_i128(0)
+                                && let Some(Term::Int(c)) = self.term_of(st, b)
+                                && let Some(c) = c.to_i128()
+                                && c >= 2
+                                && let Some(ta) = self.term_of(st, a)
+                            {
+                                let mut vs = Vec::new();
+                                ta.vars(&mut vs);
+                                if !vs.contains(&(dst as VarId)) {
+                                    let cq = Term::mul(Term::int(c), Term::Var(dst as VarId));
+                                    lin_facts.push(Prop::Le(cq.clone(), ta.clone()));
+                                    lin_facts.push(Prop::Le(ta, Term::add(cq, Term::int(c - 1))));
+                                }
+                            }
                             match r {
                                 Some(iv) => {
                                     let (facts, shift) = Self::div_rem_facts(
@@ -1485,6 +2034,24 @@ impl<'a> Ctx<'a> {
                 }
             }
         }
+        // R9 §3b: `dst := l` (l nhiều biến) và có sự kiện `l + r ≤ 0` (vd. điều kiện `a + w < n` của `⎇ a + w < n { a + w } ⇝ { n }`)
+        // ⇒ thế `l` bằng `dst`: `dst + r ≤ 0`, thường là quan hệ zone hai biến mà sự kiện ba biến không cho được.
+        if FACT_SUBST.load(std::sync::atomic::Ordering::SeqCst)
+            && tracked
+            && let Val::Int(t) = &val
+            && let Some(l) = crate::env::lin(t)
+            && l.vars.len() >= 2
+            && l.vars.iter().all(|(_, x)| *x != dst as VarId)
+        {
+            let derived: Vec<Prop> = st
+                .facts
+                .iter()
+                .filter_map(|f| Self::subst_fact(f, &l, dst as VarId))
+                .collect();
+            for p in &derived {
+                st.env.assume(p, true);
+            }
+        }
         self.forget_fields(st, dst);
         for (v, t) in &agg {
             st.env.assign(*v, t);
@@ -1501,6 +2068,9 @@ impl<'a> Ctx<'a> {
         }
         if let Some(d) = new_def {
             st.defs.insert(dst, d);
+        }
+        for p in &lin_facts {
+            self.add_fact(st, p, true);
         }
     }
 
@@ -1599,6 +2169,17 @@ impl<'a> Ctx<'a> {
             }
             if !grew {
                 break;
+            }
+        }
+        if ABDUCT_PARAMS.load(std::sync::atomic::Ordering::SeqCst) {
+            for a in 1..=self.body.arg_count {
+                for v in [a as VarId, LEN_BASE + a as VarId] {
+                    if st.env.ty(v).is_some()
+                        && let Err(k) = vars.binary_search(&v)
+                    {
+                        vars.insert(k, v);
+                    }
+                }
             }
         }
         atoms.sort_unstable();
@@ -1869,7 +2450,9 @@ impl<'a> Ctx<'a> {
                 let g = goal.clone().unwrap_or(Prop::Atom(self.unrep_atom(bb, idx)));
                 let why = if let Some(u) = &cp.unchecked {
                     Some(format!("hợp đồng chứa phần không kiểm được lúc chạy: {u}"))
-                } else if !args.iter().all(|a| self.operand_is_copy(a)) {
+                } else if !args.iter().all(|a| {
+                    self.operand_is_copy(a) || (unique_pre_on() && self.operand_is_unique_ref(a))
+                }) {
                     Some(
                         "đối số không sao chép được (không Copy) nên không gọi được hợp đồng lúc chạy"
                             .to_string(),
@@ -1986,6 +2569,17 @@ impl<'a> Ctx<'a> {
         match self.info.local_copy.get(&self.body.key) {
             Some(v) => v.get(l).copied().unwrap_or(false),
             None => Self::ty_is_copy(&self.body.locals[l].ty),
+        }
+    }
+
+    /// Đối số là cả một local kiểu `&!T` (dùng cho cờ đo [`unique_pre_on`]).
+    fn operand_is_unique_ref(&self, op: &Operand) -> bool {
+        match op {
+            Operand::Const(_) => false,
+            Operand::Copy(p) | Operand::Move(p) => {
+                p.projection.is_empty()
+                    && matches!(self.body.locals[p.local.index()].ty, GTy::Ref(true, _))
+            }
         }
     }
 
@@ -2363,6 +2957,14 @@ impl<'a> Ctx<'a> {
                     if dest.projection.is_empty() {
                         let d = dest.local.index();
                         self.forget_local(&mut s, d, loc);
+                        // R9 §8: lời gọi trực tiếp tới hàm có tóm tắt ⇒ đích nằm trong khoảng trả về của nó
+                        if let gt_mir::Callee::Fn { node, .. } = callee
+                            && let Some(iv) = self.info.ret_iv.get(node)
+                            && self.tracked(d)
+                        {
+                            s.env.assign_interval(d as VarId, *iv);
+                        }
+                        self.vec_call(&mut s, callee, args, d);
                         // `<[T]>::len(&s)` = nguyên tử độ dài của gốc `s`
                         if let (
                             gt_mir::Callee::Fn { node, .. },
@@ -2398,6 +3000,64 @@ impl<'a> Ctx<'a> {
             }
         }
         out
+    }
+
+    /// R9 §6: hiệu ứng của một phép `Vec` lên độ dài `LEN_BASE + v` của `Vec` theo dõi được (`vec_len_scan` đã bảo đảm mọi thay đổi của
+    /// `v` đều đi qua đây). Đích `d` đã bị quên.
+    fn vec_call(&self, s: &mut AState, callee: &gt_mir::Callee, args: &[Operand], d: usize) {
+        let gt_mir::Callee::Fn { node, .. } = callee else {
+            return;
+        };
+        let Some(op) = self.vec_ops.get(node).copied() else {
+            return;
+        };
+        if s.env.is_dead() {
+            return;
+        }
+        let v = if op == VecOp::New {
+            d
+        } else {
+            match args.first() {
+                Some(Operand::Copy(p) | Operand::Move(p)) if p.projection.is_empty() => {
+                    match self.vec_ref.get(&p.local.index()) {
+                        Some(v) => *v,
+                        None => return,
+                    }
+                }
+                _ => return,
+            }
+        };
+        if !self.vec_len.contains(&v) {
+            return;
+        }
+        let len = LEN_BASE + v as VarId;
+        match op {
+            VecOp::New => {
+                self.purge(s, v);
+                s.env.assign(len, &Term::int(0));
+            }
+            VecOp::Push => {
+                self.purge(s, v);
+                s.env.assign(len, &Term::add(Term::Var(len), Term::int(1)));
+            }
+            VecOp::Truncate => {
+                self.purge(s, v);
+                s.env.forget(len);
+            }
+            VecOp::Reserve => {}
+            VecOp::Len => {
+                if self.tracked(d) {
+                    let t = Term::Var(len);
+                    s.env.assign(d as VarId, &t);
+                    s.defs.insert(d, Def::Int { t });
+                }
+            }
+            VecOp::AsSlice => {
+                if let Some(a) = self.slice_atom.get(&d) {
+                    s.env.assume(&Prop::Eq(Term::Var(*a), Term::Var(len)), true);
+                }
+            }
+        }
     }
 
     /// Hiệu ứng của cả khối lên trạng thái đầu, rồi các cạnh ra.
@@ -2513,6 +3173,11 @@ impl Judge<'_> {
         is_assert: bool,
         tag: Option<(u32, u32)>,
     ) {
+        let goal = if GOAL_FOLD.load(std::sync::atomic::Ordering::SeqCst) {
+            goal.folded()
+        } else {
+            goal
+        };
         let (vars, atoms, hyps) = cx.hyps_for(st, &goal, false);
         let mut ob = Obligation {
             id: format!("{}#{}", self.key, self.ordinal),
@@ -3172,10 +3837,21 @@ impl<'a> DomainQuery<'a> {
                 out.push(Prop::Le(Term::Var(*v), Term::Int(hi)));
             }
         }
+        // R9 §6b: khi siết bằng khoảng, zone chứa thêm mọi cận `x − y ≤ hi_x − lo_y`; các cận đó suy ra từ hai ứng viên khoảng ở
+        // trên nên bỏ đi (không đổi điều chứng minh được từ tập ứng viên, nhưng giảm số ứng viên Houdini phải kiểm). Cờ tắt: như cũ.
+        let implied = |x: VarId, y: VarId, c: i128| {
+            join_iv_on()
+                && matches!(
+                    (s.env.interval(x).hi, s.env.interval(y).lo),
+                    (B::Fin(h), B::Fin(l))
+                        if h.to_i128().zip(l.to_i128()).and_then(|(h, l)| h.checked_sub(l)).is_some_and(|d| d <= c)
+                )
+        };
         for x in &vars {
             for y in &vars {
                 if x != y
                     && let Some(c) = s.env.zone_bound(*x, *y)
+                    && !implied(*x, *y, c)
                 {
                     out.push(Prop::Le(
                         Term::sub(Term::Var(*x), Term::Var(*y)),

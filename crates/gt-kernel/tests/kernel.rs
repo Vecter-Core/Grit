@@ -434,3 +434,142 @@ fn a_lying_inner_prover_is_never_trusted_when_the_kernel_is_required() {
         other => panic!("nghĩa vụ đúng phải chứng minh được: {other:?}"),
     }
 }
+
+// ---- NGHIÊN CỨU: mặt cắt nguyên (CaseCert::Cuts) ----
+mod int_cuts {
+    use gt_kernel::check::{CaseCert, check_cuts};
+    use gt_kernel::linear::{Key, Lin};
+    use gt_kernel::search::refute_case_int;
+    use std::collections::BTreeMap;
+
+    fn lin(c: i128, xs: &[(u32, i128)]) -> Lin {
+        Lin {
+            coef: xs
+                .iter()
+                .filter(|(_, v)| *v != 0)
+                .map(|(k, v)| (Key::Var(*k), *v))
+                .collect::<BTreeMap<_, _>>(),
+            c,
+        }
+    }
+
+    /// `x = 2q ∧ x = 3`: hữu tỉ khả thi (q = 1.5), nguyên vô nghiệm.
+    fn parity() -> Vec<Lin> {
+        vec![
+            lin(0, &[(0, 1), (1, -2)]),
+            lin(0, &[(0, -1), (1, 2)]),
+            lin(-3, &[(0, 1)]),
+            lin(3, &[(0, -1)]),
+        ]
+    }
+
+    #[test]
+    fn parity_needs_cut_and_checks() {
+        let cons = parity();
+        let mut st = 10_000;
+        assert!(gt_kernel::search::refute_case(&cons, &mut st).is_none());
+        let mut st = 10_000;
+        let (cuts, fin) = refute_case_int(&cons, &mut st).expect("mặt cắt bác được");
+        assert!(!cuts.is_empty());
+        check_cuts(&cons, &cuts, &fin).expect("kernel nhận");
+        // mã hoá ↔ giải mã
+        let c = gt_kernel::check::FarkasCert {
+            cases: vec![CaseCert::Cuts {
+                cuts: cuts.clone(),
+                fin: fin.clone(),
+            }],
+        };
+        assert_eq!(
+            gt_kernel::check::FarkasCert::decode(&c.encode()).unwrap(),
+            c
+        );
+    }
+
+    #[test]
+    fn tampered_cuts_rejected() {
+        let cons = parity();
+        let mut st = 10_000;
+        let (cuts, fin) = refute_case_int(&cons, &mut st).unwrap();
+        // ước sai, ước 1, hệ số âm, chỉ số tương lai
+        let mut bad = cuts.clone();
+        bad[0].1 = 3;
+        assert!(check_cuts(&cons, &bad, &fin).is_err());
+        let mut bad = cuts.clone();
+        bad[0].1 = 1;
+        assert!(check_cuts(&cons, &bad, &fin).is_err());
+        let mut bad = cuts.clone();
+        bad[0].0[0].1 = -1;
+        assert!(check_cuts(&cons, &bad, &fin).is_err());
+        let mut bad = cuts.clone();
+        bad[0].0.push((cons.len() + 5, 1));
+        assert!(check_cuts(&cons, &bad, &fin).is_err());
+        // x = 2q ∧ x = 4 khả thi: không chứng chỉ nào được nhận
+        let ok = vec![
+            lin(0, &[(0, 1), (1, -2)]),
+            lin(0, &[(0, -1), (1, 2)]),
+            lin(-4, &[(0, 1)]),
+            lin(4, &[(0, -1)]),
+        ];
+        let mut st = 10_000;
+        assert!(refute_case_int(&ok, &mut st).is_none());
+        assert!(check_cuts(&ok, &cuts, &fin).is_err());
+    }
+
+    /// Đối chiếu vét cạn: hệ ngẫu nhiên 3 biến trong hộp [-6, 6]; chứng chỉ được kernel nhận ⇒ không nghiệm nguyên trong hộp.
+    #[test]
+    fn random_soundness_vs_brute_force() {
+        let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut rnd = |m: i128| -> i128 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % (2 * m as u64 + 1)) as i128 - m
+        };
+        let mut proved = 0;
+        for _ in 0..3000 {
+            let mut cons = Vec::new();
+            for k in 0..3u32 {
+                cons.push(lin(-6, &[(k, 1)]));
+                cons.push(lin(-6, &[(k, -1)]));
+            }
+            for _ in 0..3 {
+                let xs = [(0, rnd(4)), (1, rnd(4)), (2, rnd(4))];
+                let c = rnd(9);
+                cons.push(lin(c, &xs));
+                if rnd(1) == 0 {
+                    // đẳng thức: thêm chiều ngược
+                    let neg: Vec<(u32, i128)> = xs.iter().map(|(k, v)| (*k, -v)).collect();
+                    cons.push(lin(-c, &neg));
+                }
+            }
+            let mut st = 20_000;
+            let Some((cuts, fin)) = refute_case_int(&cons, &mut st) else {
+                continue;
+            };
+            if check_cuts(&cons, &cuts, &fin).is_err() {
+                continue;
+            }
+            proved += 1;
+            for x in -6..=6 {
+                for y in -6..=6 {
+                    for z in -6..=6 {
+                        let val = [x, y, z];
+                        let sat = cons.iter().all(|l| {
+                            l.coef
+                                .iter()
+                                .map(|(k, v)| match k {
+                                    Key::Var(i) => v * val[*i as usize],
+                                    Key::Opaque(_) => 0,
+                                })
+                                .sum::<i128>()
+                                + l.c
+                                <= 0
+                        });
+                        assert!(!sat, "chứng chỉ sai: nghiệm {val:?}");
+                    }
+                }
+            }
+        }
+        assert!(proved > 100, "quá ít ca được chứng minh: {proved}");
+    }
+}

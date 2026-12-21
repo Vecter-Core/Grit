@@ -786,7 +786,115 @@ pub fn build_prog_info(t: &TypesOutput, m: &MirOutput) -> ProgInfo {
             info.assume_pre.insert(*f);
         }
     }
+    if crate::analysis::ret_summary_on() {
+        ret_summaries(m, &mut info);
+    }
     info
+}
+
+/// R9 §8: khoảng giá trị trả về của từng hàm nguyên KHÔNG nằm trên chu trình gọi, tính theo hậu thứ tự của đồ thị gọi trực tiếp (hàm bị gọi
+/// trước, nên tóm tắt của nó đã có khi phân tích hàm gọi). Khoảng là hợp các khoảng của `_0` trước mọi `Return` tới được, đọc từ cùng điểm
+/// cố định M7 dùng (`DomainQuery`); phân tích không tin cậy, không `Return` nào tới được, hay khoảng không hữu hạn ⇒ không tóm tắt.
+/// Đúng đắn: điểm cố định phủ mọi lần chạy tới `Return` (kiểm thất bại thì abort, không trả về); chỉ dùng ở lời gọi trực tiếp tới đúng thân này.
+fn ret_summaries(m: &MirOutput, info: &mut ProgInfo) {
+    let fns: BTreeMap<gt_ast::NodeId, &Body> = m
+        .bodies
+        .iter()
+        .filter(|b| b.kind == BodyKind::Fn)
+        .map(|b| (b.node, b))
+        .collect();
+    let callees = |b: &Body| -> Vec<gt_ast::NodeId> {
+        let mut v: Vec<gt_ast::NodeId> = b
+            .blocks
+            .iter()
+            .filter_map(|bb| match bb.terminator.as_ref().map(|t| &t.kind) {
+                Some(TerminatorKind::Call {
+                    callee: Callee::Fn { node, .. },
+                    ..
+                }) => Some(*node),
+                _ => None,
+            })
+            .collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
+    // DFS: 1 = trên ngăn xếp, 2 = xong; gặp lại nút đang trên ngăn xếp ⇒ mọi nút từ đó tới đỉnh nằm trên chu trình
+    let mut state: BTreeMap<gt_ast::NodeId, u8> = BTreeMap::new();
+    let mut order: Vec<gt_ast::NodeId> = Vec::new();
+    let mut cyclic: BTreeSet<gt_ast::NodeId> = BTreeSet::new();
+    for &root in fns.keys() {
+        if state.contains_key(&root) {
+            continue;
+        }
+        let mut stack: Vec<(gt_ast::NodeId, Vec<gt_ast::NodeId>, usize)> =
+            vec![(root, callees(fns[&root]), 0)];
+        state.insert(root, 1);
+        while let Some(top) = stack.last_mut() {
+            if top.2 < top.1.len() {
+                let c = top.1[top.2];
+                top.2 += 1;
+                let Some(cb) = fns.get(&c) else { continue };
+                match state.get(&c) {
+                    None => {
+                        state.insert(c, 1);
+                        stack.push((c, callees(cb), 0));
+                    }
+                    Some(1) => {
+                        let at = stack.iter().position(|e| e.0 == c).unwrap_or(0);
+                        cyclic.extend(stack[at..].iter().map(|e| e.0));
+                    }
+                    _ => {}
+                }
+            } else {
+                let (n, _, _) = stack.pop().expect("không rỗng");
+                state.insert(n, 2);
+                order.push(n);
+            }
+        }
+    }
+    info.ret_order.clone_from(&order);
+    // Tóm tắt chỉ được đọc ở lời gọi TRỰC TIẾP (`Callee::Fn`), nên hàm không ai gọi trực tiếp (thường là `main`) không cần tóm tắt: bỏ qua để
+    // không phân tích thân của nó thêm một lần (tệp kiểm sức chịu `V3_long_add_chain_250.gt`: 6,4 s → 11,6 s khi tính cả `main`, quá
+    // ngân sách 10 s của LSP ⇒ E9901 trong CI 2026-12-20). Lấy lời gọi từ MỌI thân, không chỉ `BodyKind::Fn`.
+    let called: BTreeSet<gt_ast::NodeId> = m.bodies.iter().flat_map(callees).collect();
+    for n in order {
+        if cyclic.contains(&n) || !called.contains(&n) {
+            continue;
+        }
+        let b = fns[&n];
+        if !matches!(b.locals.first().map(|d| &d.ty), Some(gt_types::Ty::Int(_))) {
+            continue;
+        }
+        let iv = {
+            let Some(q) = crate::analysis::DomainQuery::new(b, info) else {
+                continue;
+            };
+            let mut acc: Option<crate::interval::Interval> = None;
+            for (i, bb) in b.blocks.iter().enumerate() {
+                if !matches!(
+                    bb.terminator.as_ref().map(|t| &t.kind),
+                    Some(TerminatorKind::Return)
+                ) {
+                    continue;
+                }
+                let loc = gt_mir::Location {
+                    block: BasicBlock(i as u32),
+                    statement: bb.statements.len(),
+                };
+                if let Some(x) = q.local_interval(loc, Local(0)) {
+                    acc = Some(acc.map_or(x, |a| a.join(x)));
+                }
+            }
+            acc
+        };
+        if let Some(iv) = iv
+            && matches!(iv.lo, crate::interval::B::Fin(_))
+            && matches!(iv.hi, crate::interval::B::Fin(_))
+        {
+            info.ret_iv.insert(n, iv);
+        }
+    }
 }
 
 // ====================================================================== chèn kiểm lúc chạy

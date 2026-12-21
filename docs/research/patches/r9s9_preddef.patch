@@ -1,0 +1,174 @@
+diff --git a/crates/gt-invcheck/examples/invbench.rs b/crates/gt-invcheck/examples/invbench.rs
+index a1b37e3..942f95d 100644
+--- a/crates/gt-invcheck/examples/invbench.rs
++++ b/crates/gt-invcheck/examples/invbench.rs
+@@ -201,6 +201,7 @@ fn main() {
+     gt_oblig::analysis::set_join_iv(args.iter().any(|a| a == "--joiniv"));
+     gt_oblig::analysis::set_lin_compact(args.iter().any(|a| a == "--lincomp"));
+     gt_oblig::analysis::set_ret_summary(args.iter().any(|a| a == "--retsum"));
++    gt_oblig::analysis::set_pred_def(args.iter().any(|a| a == "--preddef"));
+     gt_oblig::analysis::set_unique_pre(args.iter().any(|a| a == "--unique-pre"));
+     let mut files = Vec::new();
+     for a in args.iter().filter(|a| !a.starts_with("--")) {
+diff --git a/crates/gt-invcheck/examples/r3a_infer.rs b/crates/gt-invcheck/examples/r3a_infer.rs
+index 5dc88a6..17e98d2 100644
+--- a/crates/gt-invcheck/examples/r3a_infer.rs
++++ b/crates/gt-invcheck/examples/r3a_infer.rs
+@@ -758,6 +758,7 @@ fn main() {
+     gt_oblig::analysis::set_join_iv(args.iter().any(|a| a == "--joiniv"));
+     gt_oblig::analysis::set_lin_compact(args.iter().any(|a| a == "--lincomp"));
+     gt_oblig::analysis::set_ret_summary(args.iter().any(|a| a == "--retsum"));
++    gt_oblig::analysis::set_pred_def(args.iter().any(|a| a == "--preddef"));
+     let params = args.iter().any(|a| a == "--params");
+     // --chain=N: R3-b, lan tiền điều kiện ngược lên chuỗi gọi tới N tầng khi bên gọi chưa chứng minh được
+     let chain_depth: usize = args
+diff --git a/crates/gt-invcheck/tests/oracle.rs b/crates/gt-invcheck/tests/oracle.rs
+index 12f2c2e..5405584 100644
+--- a/crates/gt-invcheck/tests/oracle.rs
++++ b/crates/gt-invcheck/tests/oracle.rs
+@@ -221,6 +221,7 @@ fn programs() -> u64 {
+     gt_oblig::analysis::set_join_iv(std::env::var("GT_JOIN_IV").is_ok_and(|v| v == "1"));
+     gt_oblig::analysis::set_lin_compact(std::env::var("GT_LIN_COMPACT").is_ok_and(|v| v == "1"));
+     gt_oblig::analysis::set_ret_summary(std::env::var("GT_RET_SUMMARY").is_ok_and(|v| v == "1"));
++    gt_oblig::analysis::set_pred_def(std::env::var("GT_PRED_DEF").is_ok_and(|v| v == "1"));
+     std::env::var("GT_INVCHECK_PROGRAMS")
+         .ok()
+         .and_then(|v| v.parse().ok())
+diff --git a/crates/gt-oblig/src/analysis.rs b/crates/gt-oblig/src/analysis.rs
+index f4b49e6..09e3e83 100644
+--- a/crates/gt-oblig/src/analysis.rs
++++ b/crates/gt-oblig/src/analysis.rs
+@@ -220,6 +220,9 @@ pub struct ProgInfo {
+     /// R9 §8: hậu thứ tự của đồ thị gọi (hàm được gọi đứng trước bên gọi); bộ kiểm độc lập duyệt theo thứ tự này để xác nhận tóm
+     /// tắt của hàm được gọi trước khi dùng nó. Rỗng trừ khi bật `set_ret_summary`.
+     pub ret_order: Vec<gt_ast::NodeId>,
++    /// R9 §9 (nghiên cứu, rỗng trừ khi bật `set_pred_def`): hàm trả `bool` → mệnh đề trên `Var(1..=n)` (tham số) đúng khi và chỉ khi
++    /// thân chạy xong không abort và trả `true` (cùng phép trích như hợp đồng). Chỉ dùng ở lời gọi trực tiếp `Callee::Fn`.
++    pub pred_def: BTreeMap<gt_ast::NodeId, Prop>,
+ }
+ 
+ #[derive(Clone, Debug, Default)]
+@@ -360,6 +363,19 @@ pub fn join_iv_on() -> bool {
+     JOIN_IV.load(std::sync::atomic::Ordering::Relaxed)
+ }
+ 
++/// R9 §9: diễn giải hàm trả `bool` bằng mệnh đề đường-trả-`true` của chính thân nó (tắt mặc định).
++static PRED_DEF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++/// Bật/tắt R9 §9 (chỉ cho thử nghiệm).
++pub fn set_pred_def(on: bool) {
++    PRED_DEF.store(on, std::sync::atomic::Ordering::SeqCst);
++}
++
++#[must_use]
++pub fn pred_def_on() -> bool {
++    PRED_DEF.load(std::sync::atomic::Ordering::Relaxed)
++}
++
+ /// R9 §8: tóm tắt khoảng giá trị trả về của hàm (tắt mặc định).
+ static RET_SUMMARY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+ 
+@@ -3022,6 +3038,23 @@ impl<'a> Ctx<'a> {
+                                 },
+                             );
+                         }
++                        // R9 §9: đích = mệnh đề trả-`true` của thân hàm được gọi, thế đối số (đi qua cạnh này ⇒ lời gọi không abort)
++                        if let gt_mir::Callee::Fn { node, .. } = callee
++                            && let Some(p) = self.info.pred_def.get(node)
++                            && matches!(self.body.locals[d].ty, GTy::Bool)
++                        {
++                            let (ints, props, keys) = self.arg_maps(st, args);
++                            let mentions_dest = ints.values().any(|t| {
++                                let mut v = Vec::new();
++                                t.vars(&mut v);
++                                v.iter().any(|x| self.stamp_local(*x) == Some(d))
++                            });
++                            if !mentions_dest
++                                && let Some(g) = self.subst_prop_k(p, &ints, &props, &keys, bb)
++                            {
++                                s.defs.insert(d, Def::Bool { p: g });
++                            }
++                        }
+                         if let gt_mir::Callee::Fn { node, .. } = callee {
+                             self.assume_posts(&mut s, st, bb, *node, args, d);
+                         }
+diff --git a/crates/gt-oblig/src/driver.rs b/crates/gt-oblig/src/driver.rs
+index 72fcd70..541a4ae 100644
+--- a/crates/gt-oblig/src/driver.rs
++++ b/crates/gt-oblig/src/driver.rs
+@@ -762,12 +762,63 @@ pub fn build_prog_info(t: &TypesOutput, m: &MirOutput) -> ProgInfo {
+             info.assume_pre.insert(*f);
+         }
+     }
++    if crate::analysis::pred_def_on() {
++        pred_defs(m, &mut info);
++    }
+     if crate::analysis::ret_summary_on() {
+         ret_summaries(m, &mut info);
+     }
+     info
+ }
+ 
++/// R9 §9: với mỗi hàm trả `bool` không có `⊳`, không ghi vào tham số, trích mệnh đề "thân chạy xong không abort và trả `true`" bằng
++/// đúng phép trích của hợp đồng (`extract_contract`, không vòng lặp, ≤ 512 đường). Chỉ giữ mệnh đề KHÔNG có nguyên tử (chỉ số học trên
++/// tham số), để không đụng tới việc đánh số nguyên tử hợp đồng. Ở lời gọi trực tiếp, đích được định nghĩa là mệnh đề đó với đối số thế
++/// vào: đi qua cạnh tiếp của lời gọi nghĩa là thân đã chạy xong không abort, nên đích đúng khi và chỉ khi mệnh đề đúng.
++fn pred_defs(m: &MirOutput, info: &mut ProgInfo) {
++    let mut out = BTreeMap::new();
++    for b in &m.bodies {
++        if b.kind != BodyKind::Fn
++            || info.pre.contains_key(&b.node)
++            || !matches!(b.locals.first().map(|d| &d.ty), Some(gt_types::Ty::Bool))
++        {
++            continue;
++        }
++        let writes_param = |pl: &gt_mir::Place| (1..=b.arg_count).contains(&pl.local.index());
++        let writes = b.blocks.iter().any(|bb| {
++            bb.statements.iter().any(|st| match &st.kind {
++                gt_mir::StatementKind::Assign(pl, _) => writes_param(pl),
++                _ => false,
++            }) || matches!(
++                bb.terminator.as_ref().map(|t| &t.kind),
++                Some(TerminatorKind::Call { dest, .. }) if writes_param(dest)
++            )
++        });
++        if writes {
++            continue;
++        }
++        let mut counter = 0u32;
++        let Some(p) = crate::analysis::extract_contract(b, info, &mut counter) else {
++            continue;
++        };
++        let mut vs = Vec::new();
++        let mut atoms = Vec::new();
++        p.vars(&mut vs, &mut atoms);
++        // chỉ biến tham số (`Var(1..=n)`) và độ dài lát của tham số (`Var(LEN_BASE + 1..=n)`), không biến trường, không hàm không diễn giải
++        let n = b.arg_count as crate::ir::VarId;
++        let lb = crate::analysis::LEN_BASE;
++        let ok_var = |v: &crate::ir::VarId| (1..=n).contains(v) || (lb + 1..=lb + n).contains(v);
++        if counter == 0
++            && atoms.is_empty()
++            && vs.iter().all(ok_var)
++            && !format!("{p:?}").contains("Uf(")
++        {
++            out.insert(b.node, p);
++        }
++    }
++    info.pred_def = out;
++}
++
+ /// R9 §8: khoảng giá trị trả về của từng hàm nguyên KHÔNG nằm trên chu trình gọi, tính theo hậu thứ tự của đồ thị gọi trực tiếp (hàm bị gọi
+ /// trước, nên tóm tắt của nó đã có khi phân tích hàm gọi). Khoảng là hợp các khoảng của `_0` trước mọi `Return` tới được, đọc từ cùng điểm
+ /// cố định M7 dùng (`DomainQuery`); phân tích không tin cậy, không `Return` nào tới được, hay khoảng không hữu hạn ⇒ không tóm tắt.
+diff --git a/crates/gt-oblig/tests/oracle.rs b/crates/gt-oblig/tests/oracle.rs
+index 2c91548..b523115 100644
+--- a/crates/gt-oblig/tests/oracle.rs
++++ b/crates/gt-oblig/tests/oracle.rs
+@@ -286,6 +286,7 @@ fn programs() -> u64 {
+     gt_oblig::analysis::set_join_iv(std::env::var("GT_JOIN_IV").is_ok_and(|v| v == "1"));
+     gt_oblig::analysis::set_lin_compact(std::env::var("GT_LIN_COMPACT").is_ok_and(|v| v == "1"));
+     gt_oblig::analysis::set_ret_summary(std::env::var("GT_RET_SUMMARY").is_ok_and(|v| v == "1"));
++    gt_oblig::analysis::set_pred_def(std::env::var("GT_PRED_DEF").is_ok_and(|v| v == "1"));
+     std::env::var("GT_OBLIG_PROGRAMS")
+         .ok()
+         .and_then(|v| v.parse().ok())

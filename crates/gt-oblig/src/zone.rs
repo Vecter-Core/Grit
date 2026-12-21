@@ -183,6 +183,45 @@ impl Zone {
         r
     }
 
+    /// R9 §6b: thêm `x_i − x_j ≤ hi_i − lo_j` cho mọi cặp có cận hữu hạn (sự thật suy từ khoảng), rồi đóng bao Floyd–Warshall O(n³).
+    pub fn tighten_unary(&mut self, lo: &[Option<i128>], hi: &[Option<i128>]) {
+        if self.empty {
+            return;
+        }
+        let n = self.n;
+        for (i, hi_i) in hi.iter().enumerate().take(n) {
+            let Some(h) = *hi_i else { continue };
+            for (j, lo_j) in lo.iter().enumerate().take(n) {
+                if i == j {
+                    continue;
+                }
+                let Some(c) = lo_j.and_then(|l| h.checked_sub(l)) else {
+                    continue;
+                };
+                if self.m[i * n + j].is_none_or(|x| c < x) {
+                    self.m[i * n + j] = Some(c);
+                }
+            }
+        }
+        for k in 0..n {
+            for i in 0..n {
+                for j in 0..n {
+                    if let Some(v) = add(self.m[i * n + k], self.m[k * n + j])
+                        && self.m[i * n + j].is_none_or(|x| v < x)
+                    {
+                        self.m[i * n + j] = Some(v);
+                    }
+                }
+            }
+        }
+        for k in 0..n {
+            if self.m[k * n + k].is_some_and(|v| v < 0) {
+                self.empty = true;
+                return;
+            }
+        }
+    }
+
     /// Widening chuẩn: giữ ràng buộc của `self` chỉ khi `new` không làm nó lỏng hơn; ngược lại bỏ.
     #[must_use]
     pub fn widen(&self, new: &Zone) -> Zone {

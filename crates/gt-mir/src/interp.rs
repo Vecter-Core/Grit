@@ -4,6 +4,7 @@
 use crate::*;
 use gt_ast::NodeId;
 use gt_types::{IntTy, ParamId, Ty, TypesOutput};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum V {
@@ -104,6 +105,14 @@ pub struct Interp<'a> {
     secret_wipes: u64,
     /// đối số kiểu (đã thế) của lời gọi intrinsic hiện tại — để biết `Owned<T>::into_inner`/`spawn<A>` có chứa Secret không (FB-C41)
     call_generics: Vec<Ty>,
+    /// NGHIÊN CỨU R7 (docs/research/R7_BOUNDS.md): đầu vòng cần ghi, theo khoá thân → đầu → nguồn các cạnh lùi vào đầu đó.
+    /// Rỗng (mặc định) = không ghi gì, không tốn gì.
+    pub loop_trace: BTreeMap<String, BTreeMap<u32, BTreeSet<u32>>>,
+    /// NGHIÊN CỨU R7: mỗi lần VÀO một vòng được ghi (tới đầu không qua cạnh lùi): (khoá thân, đầu, giá trị các local lúc vào,
+    /// số lần đi cạnh lùi về đầu đó cho tới lần vào kế tiếp hoặc khi thân trả về, số thứ tự lần gọi thân — R7 bước 3).
+    pub loop_log: Vec<(String, u32, Vec<V>, u64, u64)>,
+    /// NGHIÊN CỨU R7 bước 3: đếm lần gọi thân (chỉ tăng khi `loop_trace` khác rỗng).
+    pub loop_calls: u64,
 }
 
 enum Flow {
@@ -129,6 +138,9 @@ impl<'a> Interp<'a> {
             heap: Vec::new(),
             secret_wipes: 0,
             call_generics: Vec::new(),
+            loop_trace: BTreeMap::new(),
+            loop_log: Vec::new(),
+            loop_calls: 0,
         }
     }
 
@@ -251,11 +263,31 @@ impl<'a> Interp<'a> {
 
     fn exec(&mut self, b: &'a Body) -> Flow {
         let mut cur = ENTRY;
+        let mut prev: Option<u32> = None;
+        let mut open: BTreeMap<u32, usize> = BTreeMap::new();
+        let call = self.loop_calls;
+        if !self.loop_trace.is_empty() {
+            self.loop_calls += 1;
+        }
         loop {
             if self.fuel == 0 {
                 return Flow::Fuel;
             }
             self.fuel -= 1;
+            if !self.loop_trace.is_empty()
+                && let Some(srcs) = self.loop_trace.get(&b.key).and_then(|hs| hs.get(&cur.0))
+            {
+                if prev.is_some_and(|p| srcs.contains(&p)) {
+                    if let Some(&i) = open.get(&cur.0) {
+                        self.loop_log[i].3 += 1;
+                    }
+                } else {
+                    open.insert(cur.0, self.loop_log.len());
+                    let snap = self.frames[self.top()].locals.clone();
+                    self.loop_log.push((b.key.clone(), cur.0, snap, 0, call));
+                }
+            }
+            prev = Some(cur.0);
             let bd = &b.blocks[cur.index()];
             for s in &bd.statements {
                 if let Err(e) = self.stmt(b, s) {

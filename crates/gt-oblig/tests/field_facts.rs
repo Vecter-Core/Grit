@@ -243,7 +243,7 @@ fn every_field_source_proves_its_precondition() {
 #[test]
 fn field_facts_never_leak_to_the_wrong_value() {
     let call_write = format!(
-        "{BX}ƒ zero() → i32 ! ∅ {{ 0i32 }}\nƒ f(μw: Bx) → i32 ! ∅ {{ ⎇ w.n > 5 {{ w.n ← zero(); need(w) }} ⇝ {{ 0i32 }} }}\n"
+        "{BX}ƒ any(x: i32) → i32 ! ∅ {{ x }}\nƒ f(μw: Bx) → i32 ! ∅ {{ ⎇ w.n > 5 {{ w.n ← any(1i32); need(w) }} ⇝ {{ 0i32 }} }}\n"
     );
     assert_eq!(verdict(&call_write), vec!["E0902"], "{call_write}");
     let nested = format!(

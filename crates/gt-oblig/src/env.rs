@@ -775,7 +775,14 @@ impl Env {
                 None => self.zone.forget(i),
             },
             (Some(_), None) if scaled.is_some() => {}
-            (Some(i), None) => self.zone.forget(i),
+            (Some(i), None) => {
+                self.zone.forget(i);
+                if crate::analysis::sum_rel_on()
+                    && let Some(l) = l.as_ref()
+                {
+                    self.sum_relations(i, v, l);
+                }
+            }
             _ => {}
         }
         match val.meet(ty.range()) {
@@ -790,6 +797,40 @@ impl Env {
             }
         }
         self.reduce();
+    }
+
+    /// R9 §3: sau `v := c + Σ ±x` (zone của `v` đã quên), với mỗi `y` hệ số +1 thêm `v − y ∈ c + Σ_{x≠y} ±khoảng(x)`.
+    /// Bỏ qua khi `v` có mặt ở vế phải (khoảng cũ của `v` không còn là giá trị của nó sau phép gán).
+    fn sum_relations(&mut self, i: usize, v: VarId, l: &Lin) {
+        if l.vars.len() < 2 || l.vars.iter().any(|(_, x)| *x == v) {
+            return;
+        }
+        for (s, y) in &l.vars {
+            if *s != 1 {
+                continue;
+            }
+            let Some(j) = self.zv.get(y).copied() else {
+                continue;
+            };
+            let mut rest = Interval::point(l.c);
+            for (s2, x) in &l.vars {
+                if x == y {
+                    continue;
+                }
+                let ix = self.interval(*x);
+                rest = rest.add(if *s2 > 0 { ix } else { ix.neg() });
+            }
+            if let B::Fin(h) = rest.hi
+                && let Some(h) = i128_of(h)
+            {
+                self.zone.add_le(i, j, h);
+            }
+            if let B::Fin(lo) = rest.lo
+                && let Some(nl) = i128_of(lo).and_then(i128::checked_neg)
+            {
+                self.zone.add_le(j, i, nl);
+            }
+        }
     }
 
     /// `v := khoảng` với thêm sự thật `v_mới ≤ v_cũ + c` (GÓI 12: `x ← x / k`, `x ← a % x`): giữ quan hệ cận trên của `v` dịch `c`.
@@ -846,7 +887,13 @@ impl Env {
                 None => *iv = ty.range(),
             }
         }
-        r.zone = self.zone.join(&o.zone);
+        r.zone = if crate::analysis::join_iv_on() {
+            // R9 §6b: hai biến cùng bằng 0 (khoảng) ở một phía và cùng bằng 1 ở phía kia KHÔNG có quan hệ zone nào, nên phép hợp mất `x = y`.
+            // Đưa cận suy từ khoảng của MỖI phía vào zone của phía đó trước khi hợp: chỉ thêm sự thật đúng ⇒ hợp vẫn là xấp xỉ trên đúng.
+            self.tightened_zone().join(&o.tightened_zone())
+        } else {
+            self.zone.join(&o.zone)
+        };
         r.atoms = self
             .atoms
             .iter()
@@ -854,6 +901,24 @@ impl Env {
             .map(|(k, v)| (*k, *v))
             .collect();
         r
+    }
+
+    fn tightened_zone(&self) -> Zone {
+        let n = self.zone.len();
+        let mut lo = vec![None; n];
+        let mut hi = vec![None; n];
+        for (v, i) in &self.zv {
+            let iv = self.interval(*v);
+            if let B::Fin(x) = iv.lo {
+                lo[*i] = i128_of(x);
+            }
+            if let B::Fin(x) = iv.hi {
+                hi[*i] = i128_of(x);
+            }
+        }
+        let mut z = self.zone.clone();
+        z.tighten_unary(&lo, &hi);
+        z
     }
 
     #[must_use]
@@ -874,7 +939,13 @@ impl Env {
                 None => *iv = ty.range(), // thiếu ở phía mới = không biết
             }
         }
-        r.zone = self.zone.widen(&new.zone);
+        r.zone = if crate::analysis::join_iv_on() {
+            // R9 §6b: trạng thái đầu vòng lần đầu (chưa qua phép hợp) chưa có cận suy từ khoảng; không làm chặt thì widening bỏ quan hệ mà
+            // phép hợp vừa giữ. Hằng của cận lấy từ khoảng ĐÃ widening theo ngưỡng (tập hữu hạn) + ngân sách `MAX_BLOCK_STEPS` ⇒ vẫn dừng.
+            self.tightened_zone().widen(&new.zone)
+        } else {
+            self.zone.widen(&new.zone)
+        };
         r.atoms = self
             .atoms
             .iter()
@@ -896,7 +967,9 @@ impl Env {
         self.iv
             .iter()
             .all(|(v, (_, iv))| o.iv.get(v).is_none_or(|(_, oi)| iv.subset_of(*oi)))
-            && self.zone.leq(&o.zone)
+            && (self.zone.leq(&o.zone)
+                // R9 §6b: phép hợp đã đưa cận suy từ khoảng vào zone; so sánh với zone của `self` được làm chặt CÙNG CÁCH (cùng tập trạng thái cụ thể)
+                || crate::analysis::join_iv_on() && self.tightened_zone().leq(&o.zone))
             && o.atoms.iter().all(|(k, v)| self.atoms.get(k) == Some(v))
     }
 }
