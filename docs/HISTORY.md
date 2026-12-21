@@ -680,3 +680,140 @@ define ptr @f(ptr %p) {
 - Hai lần dừng do PATH thiếu Cargo rồi thiếu libgt_rt.a. Lượt 3 có runtime, source /root/codex-tasks/env.sh. `bash tools/preflight.sh "$PWD"` exit 0. `python3 -m unittest discover -s tools -p 'test_*.py'` exit 0 (149 test, bỏ qua 8, có ResourceWarning).
 - `python3 tools/unsafe_inventory.py` exit 0, 114 → 114 trong 4 tệp. gt-rt 91 → 91, gt-llvm 21 → 21, gt-codegen-llvm và gt-glirllvm mỗi crate 1 → 1, còn lại 0 → 0. Giữ baseline. `bash tools/main_check.sh origin/main~5 origin/main` exit 1 đúng dự kiến (44 tài liệu, 78 công cụ/test/CI, 55 khác gồm gt-borrowck/src/check.rs).
 - `d184088e` ghi 6/6 đột biến tay bị bắt trên bản sao git archive 04cb724c, từng lệnh exit 1 trong MUT_V4_L17D.jsonl. TSan chỉ thử log mẫu và đối chứng giả. TSan thật, gate đầy đủ, CI CHƯA KIỂM.
+
+### L17-E / V4-33 (2026-12-19, Codex)
+- Linux, nền 4c872a12. Preflight và dựng runtime release exit 0. Mọi test Cargo dùng `-- --test-threads=2`. `cargo test -p rig` trước sửa 68 đạt, sau sửa 75 đạt, mỗi lần exit 0 và 3 bỏ qua có sẵn.
+- ĐỎ `f92c949d`. `cargo test -p rig --test rig` exit 101 (20 đạt, 6 đỏ). Tiêu đề có chú thích và đường dẫn có nháy kép lỗi 11, CR bị nhận. Hai ca # và gạch chéo ngược đọc đúng path nhưng lộ lỗi chèn giữa chú thích và mục kế. `cargo test -p rig --lib` exit 101 (E0425 có chủ đích vì chưa có quote).
+- Sửa `e546cec6` dùng chung strip_comment, giữ chú thích trước mục kế, thoát chuỗi và kiểm path qua project::load trước khi khoá. rig new với GRIT_STD có nháy kép rồi rig check exit 0. `cargo fmt --all`, `cargo fmt --check`, `cargo clippy -p rig --all-targets -- -D warnings` exit 0.
+- Tắt bằng git apply -R diff của e546cec6, chạy lại hai lệnh ĐỎ cùng kết quả và exit 101, áp lại diff. Đột biến tay `110f1fd5` trong MUT_V4_L17D.jsonl, 4/4 bị giết (exit 101 từng lượt). Sau khôi phục `cargo test -p rig --lib --test rig` exit 0, 32 đạt.
+- Vận hành, không FB mới. CHƯA KIỂM Windows và cổng sạch. Chuẩn hoá gạch chéo ngược thành / CHƯA ĐỔI. Ca Unix dùng symlink để hai cách viết cùng trỏ một gói.
+- Sáu ca đỏ ở `f92c949d` gồm `add_commented_header`, `add_hash_path`, `add_quote_path`, `add_backslash_path`, `add_control_path`, `new_quote_path`. Trước `d81447ea`, chỉ test đơn vị kiểm thoát `\`. Nay CLI Unix giữ nguyên dấu này và `add_backslash_path` giết tay-FBV433-7. Kiến trúc sư bổ sung bốn ca Unix vào PLATFORM_TESTS.md ở `2aad754f`.
+- Fix2 (review PR #42). `0b4ae90f` chạy `cargo test -p rig --test rig -- add_ --test-threads=2` exit 101, chỉ `add_spaced_header` và `add_spaced_commented_header` đỏ (exit 11 khai báo hai lần). `d2633dc4` dùng chung section_header cho parse và add, chạy lại exit 0 (8 đạt).
+- `d2e86a70` so nguyên văn ba vị trí chèn và mở rộng quote_round_trip qua parse. `cargo test -p rig --lib --test rig` exit 0 (6 + 31 đạt). Đột biến tay 5 và 6 bị giết (101), 7 không chạm tới nhánh lỗi khi quote đúng (31 đạt, exit 0). Đã khôi phục mã. `2cc5fca7` tách kiểm path và sửa cách trình bày tên. Sáu hạn chế FB-V4-33-1 đến 6 đã sửa sau đó ở `d81447ea`.
+- Kiểm cuối Linux fix2 trên `2cc5fca7`. Preflight, `cargo test -p rig -- --test-threads=2` (80 đạt, 3 bỏ qua có sẵn), `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings`, `python tools/platform_tests.py` đều exit 0. CHƯA KIỂM Windows thật và cổng sạch.
+
+## APPSTD — đường dẫn std của apps/ (2026-12-19, Codex)
+
+Trên 4c872a12, kiến trúc sư đo `rig check` trên Linux thoát 11 do ba app trỏ tới `D:/Grit/lib/std`. Chỉ đổi đường dẫn thì thoát 10 vì băm gói gốc gồm manifest và lock còn ghi băm std cũ `c6f6efc3…`.
+- e8d55521 kiểm 14 dự án, đỏ đúng csv2json, difflite và todo (101). 305f6fc5 dùng `../../lib/std`, tạo lại bằng `rig lock` (std `a50161fd…`). Cả ba `rig check` và test hồi quy thoát 0. Bộ rig qua 69, bỏ qua 3, lỗi 0.
+- 480a4fd7 nạp trực tiếp từ kho. glir_apps qua 1/1 (43,722 giây cả dựng). Preflight, platform_tests.py, fmt và Clippy hai crate thoát 0.
+- check_app.py (dev và release-o2) thoát 0, csv2json 148/148, difflite 186/186, todo 110/110. Bốn đột biến tay APPSTD-a…d đều bị bắt (101), khôi phục rồi chạy lại xanh (0). Windows thật và cổng đầy đủ CHƯA KIỂM.
+- Assert tại `e8d55521` (101) — `Đã kiểm 14 dự án (cần ít nhất 14)`<br>`apps/csv2json: không tìm thấy gói tại /root/codex-tasks/apps-red/apps/csv2json/D:/Grit/lib/std: No such file or directory (os error 2)`<br>`apps/csv2json: std phải dùng đường dẫn tương đối (D:/Grit/lib/std)`<br>`apps/difflite: không tìm thấy gói tại /root/codex-tasks/apps-red/apps/difflite/D:/Grit/lib/std: No such file or directory (os error 2)`<br>`apps/difflite: std phải dùng đường dẫn tương đối (D:/Grit/lib/std)`<br>`apps/todo: không tìm thấy gói tại /root/codex-tasks/apps-red/apps/todo/D:/Grit/lib/std: No such file or directory (os error 2)`<br>`apps/todo: std phải dùng đường dẫn tương đối (D:/Grit/lib/std)`
+- APPSTD-fix2 (`b245414a`) — Ngưỡng apps/examples/capstone/solutions lần lượt 3/7/4, thêm bảng đường dẫn. Đột biến tay b2 và d2 đỏ vì đường dẫn dù đã tạo lại lock, e đỏ ở `/a` (đều 101), khôi phục qua 2/2. Đọc `cmd_new` và `find_std` xác nhận `rig new` tạo lock và có thể ghi đường dẫn tương đối từ `GRIT_STD`.
+
+### Phiên Hỗ trợ — gói thư viện lô 1–3 (2026-12-19, kiến trúc sư Claude; Codex viết mã; agy review)
+Lệnh Giang 2026-12-19: mở phiên "Hỗ trợ" song song phiên phát triển chính; Codex và agy cùng làm gói thư viện còn thiếu, phản biện nhau; chỗ vướng do ngôn ngữ chưa hoàn thiện thì dừng phần đó và ghi lại. Không sửa compiler, runtime, `lib/core`, `lib/std` (FREEZE: std chỉ thêm; đổi std đổi băm và lệch `rig.lock` ứng dụng), nên mọi thứ là GÓI MỚI trong `lib/` (bảng ở `lib/README.md`).
+- Quy trình mỗi gói: đặc tả kiến trúc sư (ngoài kho) → Codex: commit test đỏ (thiếu gói) → cài → ≥ 6 đột biến tay (bảng trong README gói; `tools/mut_std.py` chỉ nhận std) → review agy (Gemini Neon: mã + quy trình; Claude Sonnet 5.5: review cuối) → Codex sửa hoặc phản bác từng điểm (vòng `*FIX`). Test `crates/gt-driver/tests/lib_<gói>.rs` so mô hình Rust độc lập ≡ thông dịch MIR ≡ exe LLVM (hàm dùng Arena: mô hình ≡ exe như `std2_lib`).
+- Lô 1 (PR #44, gộp `b4eeb626`): `checksum` (CRC-32, CRC-32C, Adler-32 nối tiếp kiểu zlib), `encoding` (hex, base64, base64url giải mã nghiêm, `out` giữ nguyên khi lỗi, độ dài dùng `*?`/`+?`), `collections` (`Deque` bộ đệm vòng, `Heap` đống cực đại). Neon bắt một lỗi chặn ở TEST (Deque không phủ nở khi đầu nằm giữa bộ đệm) và việc dùng helper nội bộ của std; đã sửa. CI #44 xanh toàn bộ.
+- Lô 2 (PR #45, gộp `ec461750`): `bitops` (phép bit `u64` toàn phần), `random` (SplitMix64, PCG32 khớp véc-tơ công bố, `next_below`/`next_below64` không lệch, `shuffle`), `strutil` (đổi hoa/thường, đếm, thay thế, tách, nối, lặp, căn lề, UTF-8). CI #45 xanh toàn bộ.
+- Lô 3 (PR này): `hashes` (SHA-256 tăng dần theo FIPS 180-4, FNV-1a 32/64, hex), `collections::SortedMap` (mảng sắp + tìm nhị phân, hành vi như `BTreeMap`), `json` (RFC 8259 nghiêm, cây phẳng, ngăn xếp tường minh, độ sâu 512, đọc/ghi), test chung `lib_all_packages.rs` (nạp std + mọi gói `lib/*` qua cùng cổng), vệ sinh test theo review Sonnet (dọn thư mục tạm, bỏ khẳng định thời gian thực, đếm lời gọi thật).
+- Chỗ vướng ngôn ngữ (`docs/LIB_BLOCKERS.md`): LB-1 — E0205 (D7) xét tên module-tệp toàn đồ thị, nên tên gói mới có thể làm gói khác (kể cả std: biến `bits` ở `std.gt:736`) không biên dịch; gói phải đặt tên cục bộ có hậu tố `_`. LB-2 — chưa có phép chuyển mã điểm `u32` sang `char` an toàn nên chưa có `strutil::char_at`. Giới hạn đã gặp và vòng được (không LB): E0702 khi cận vòng là lời gọi `s.len()` (dùng biến cục bộ).
+- CHƯA KIỂM: cổng clone sạch đầy đủ trên các commit này; Windows thật ngoài CI `windows-core`; JSON và hàm dùng Arena qua thông dịch MIR (MIR chưa mô phỏng Arena).
+
+## FB-V4-33 — rig add/new (2026-12-20, Codex)
+
+- ĐỎ `742b7817`. `cargo test -p rig --test rig -- --test-threads=2` exit 101, 32 đạt, 7 đỏ gồm `add_crlf`, `add_rollback_error`, `add_lock_error`, `add_invalid_utf8`, `new_invalid_utf8`, `new_cleanup`, `add_backslash_path`. Ca cuối đổi kỳ vọng có chủ đích theo quyết định 6, dùng thư mục Unix thật `a\b`. Ghi chú cũ về chỉ kiểm thoát `\` bằng test đơn vị chỉ áp dụng trước bản sửa này.
+- Sửa `d81447ea`. Giữ byte gốc, giữ CRLF đồng nhất, báo lỗi hoàn nguyên, phục hồi khi lỗi khoá, kiểm UTF-8 cả ở đối số và std, dọn gói tạo dở, chỉ đổi dấu phân cách trên Windows. Linux, preflight và dựng runtime release exit 0. `cargo test -p rig -- --test-threads=2` exit 0 (88 đạt, 3 bỏ qua có sẵn). `cargo fmt --all`, `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings`, `python tools/platform_tests.py` đều exit 0.
+- Tắt sửa bằng `git show 742b7817:<tệp>` cho cli.rs và main.rs rồi chạy lại lệnh ĐỎ, exit 101 đúng bảy ca trên. Khôi phục mã. Sổ `242bde96`, tay-FBV433-1..7 trong MUT_V4_L17D.jsonl, cả 7 exit 101 đúng test đích, kể cả bỏ thoát gạch ngược trong quote qua CLI. Sau khôi phục, lệnh tích hợp trên exit 0, 39 đạt. Windows thật và cổng sạch CHƯA KIỂM.
+
+### FB-V4-33 fix2 (2026-12-19 UTC, Codex, PR #48)
+
+- Trước `72ea39b3`, lượt kiểm kê đầu thiếu ba tên trong danh sách Windows (`add_crlf`, `add_lock_error`, `new_cleanup`). Sau `72ea39b3` đã bổ sung danh sách và lý do chỉ chạy Unix, kiểm lại đủ 88 tên. Sau `64589315` đủ 92 tên (85 Windows, 7 chỉ Unix). Ở hai lượt đã đủ tên, `cargo test -p rig -- --list > /tmp/vlist`, đối chiếu một chiều bên dưới và `python tools/platform_tests.py` đều exit 0.
+- `8eb533f0` tách thao tác ghi giữ hành vi cũ. `cargo test -p rig --lib manifest_write_error -- --test-threads=2` exit 101 vì đích là thư mục, lỗi OS 21 thiếu “hoàn nguyên thất bại”. `8526935a` thử ghi lại byte gốc và báo kết quả, cùng lệnh exit 0.
+- `2b3cc4d8` thêm test hai nền, phục hồi và ghi khoá với cha không tồn tại. `cargo test -p rig --lib add_tests -- --test-threads=2` exit 0 (4 đạt). `c43f2712` giới hạn chờ FIFO 30 giây, kiểm vị trí đối số và CRLF thiếu xuống dòng cuối. `cargo test -p rig --test rig -- --test-threads=2` exit 0 (39 đạt). `64589315` khôi phục nháy ngược và giải thích dọn gói.
+- `python /tmp/vmut` exit 0. Sổ MUT_V4_L17D.jsonl ghi lệnh và lỗi của từng đột biến tay 8–10 (exit 101). Bỏ hoàn nguyên manifest hoặc khoá làm mất thông báo trong `manifest_write_error` hoặc `lock_write_error`. Luôn đổi dấu khiến `path_separators` nhận `a/b` thay cho `a\b`. Đã phục hồi mã và sửa ghi chú số 4.
+- Linux, `bash tools/preflight.sh "$PWD"`, `cargo fmt --all`, `cargo test -p rig -- --test-threads=2` (92 đạt, 3 bỏ qua có sẵn), `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings` đều exit 0. Windows thật và cổng sạch CHƯA KIỂM.
+
+```bash
+set -eo pipefail
+sed -n 's/: test$//p' /tmp/vlist | LC_ALL=C sort -u >/tmp/vnames
+cat docs/platform_tests_{windows,unix_only}.list | LC_ALL=C sort -u >/tmp/vboth
+LC_ALL=C comm -23 /tmp/vnames /tmp/vboth >/tmp/vmissing
+cat /tmp/vmissing
+wc -l /tmp/vnames /tmp/vmissing
+test ! -s /tmp/vmissing
+```
+
+Kiểm tay Linux bằng Python, exit 0. Giới hạn 190 byte gây lỗi ghi khoá OS 27, hai lần add exit 13. Manifest nguyên byte, khoá cũ nguyên byte hoặc khoá mới bị xoá. Với symlink, add và check --locked exit 0, giữ liên kết. Chạy thêm một lượt (chỉ old, giới hạn 70 byte và kiểm lỗi ghi rig.toml) exit 0, add exit 13, manifest và khoá nguyên byte.
+
+```python
+from pathlib import Path
+import resource, signal, subprocess, tempfile
+rig = Path("target/debug/rig").resolve()
+def limit():
+    signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (size,size))
+for size,mode in [(190,"old"), (190,"new"), (190,"link"), (70,"old")]:
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        for root,name,file,body in [(d,"app","main","ƒ main() → u32 ! ∅ { 0u32 }"),(d/"dep","base","base","◈ ƒ zero() → u32 ! ∅ { 0u32 }")]:
+            (root/"src").mkdir(parents=True)
+            (root/"src"/(file+".gt")).write_text(body+"\n")
+            (root/"rig.toml").write_text(f'[package]\nname = "{name}"\nversion = "0.1.0"\n\n[dependencies]\n')
+        m,k = d/"rig.toml",d/"rig.lock"
+        before = m.read_bytes()
+        if mode=="old": k.write_bytes(b"old")
+        if mode=="link":
+            (d/"real").write_bytes(b"old")
+            k.symlink_to("real")
+        a = subprocess.run([rig,"add","dep"],cwd=d,preexec_fn=None if mode=="link" else limit,capture_output=True,text=True)
+        print(mode,a.returncode,a.stderr)
+        if mode=="link":
+            assert a.returncode==0 and k.is_symlink()
+            subprocess.run([rig,"check","--locked"],cwd=d,check=True)
+        else:
+            assert a.returncode==13 and "os error 27" in a.stderr and m.read_bytes()==before
+            assert ("không ghi được rig.toml" if size==70 else "không ghi được rig.lock") in a.stderr
+            assert (k.read_bytes()==b"old" if mode=="old" else not k.exists())
+```
+
+### FB-V4-33 fix3 (2026-12-20 UTC, Codex, PR #48)
+
+- Linux, `bash tools/preflight.sh "$PWD"` exit 0. `cargo test -p rig -- --test-threads=2` trên `4bea0f17` exit 0 (92 đạt, 3 bỏ qua có sẵn).
+- `3d940135` cho phép tiêm bộ ghi ở cả lần ghi đầu và lần phục hồi. Mã thật vẫn dùng `std::fs::write`. `e99a5ba5` thêm hai test ghi dở trên đĩa và đăng ký cả hai cho Windows. `cargo fmt --all` và `cargo test -p rig --lib add_tests -- --test-threads=2` exit 0 ở từng bước (4 rồi 6 đạt).
+- Đột biến tay 11 và 12 trong `docs/MUT_V4_L17D.jsonl` đều exit 101. `manifest_partial_write` bắt mất rig.toml, `lock_partial_write` bắt mất rig.lock cũ. Khi chưa có khoá, test đòi xoá tệp ghi dở. Đã phục hồi mã sau từng lần. Chạy lại đoạn Python ở fix2 với cả hai giới hạn, exit 0.
+- Kiểm cuối trên `e99a5ba5`, `cargo test -p rig -- --test-threads=2` exit 0 (94 đạt, 3 bỏ qua có sẵn). `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings`, `python tools/platform_tests.py` đều exit 0. Windows thật và cổng sạch CHƯA KIỂM.
+- Lần trích lệnh CI đầu lấy dư phần Windows sau khi Linux khớp, dừng ở YAML `env:` (exit 127). Chạy lại riêng khối Linux theo CI (1554 mục), giữ tên trùng, giao rỗng và diff hai chiều khớp, exit 0.
+
+```bash
+set -eo pipefail
+cargo test --workspace -- --list 2>/tmp/433listlog | grep ': test$' | sed 's/: test$//' | sort > /tmp/433linux
+wc -l /tmp/433linux docs/platform_tests_windows.list docs/platform_tests_unix_only.list
+grep -v -E 'a_locked_file_aborts_io_error|built_exe_does_not_depend_on_llvm_dll|check_runs_without_llvm_on_path' docs/platform_tests_windows.list | sort > /tmp/433win
+if [ -n "$(sort docs/platform_tests_windows.list | comm -12 - <(sort docs/platform_tests_unix_only.list))" ]; then echo "test chỉ-unix lại có trong danh sách Windows"; exit 1; fi
+sort /tmp/433win docs/platform_tests_unix_only.list > /tmp/433expected
+diff /tmp/433expected /tmp/433linux && echo "PLATFORM_DIFF_OK: Linux = Windows trừ 3 test chỉ-Windows cộng test chỉ-unix"
+```
+
+## Cổng sạch Linux trên 35da7c39 (2026-12-20, kiến trúc sư)
+
+- `bash tools/gate_clean.sh 35da7c39 /root/gate-35da7c39 .` trên VPS (Linux, LLVM 20), 19:50→23:26 UTC 19/12: `GATE_RESULT=GREEN`, `TEST_PASSED=1534 FAILED=0 SUITES=320`, `GATE_TREE=8ee1593cb5976b5d7c07c05af9c15980e35a79053ed95719017ea94243e3f1cb`, exit 0. Phủ V4-26, V4-27, V4-33 (cả fix2), V4-34, L17-E2a/E2b, L17-E3, APPSTD và thư viện lô 1–3. Windows CHƯA KIỂM.
+
+## RIGAUTO (2026-12-20, Codex) — phán quyết của `rig test --auto`
+
+- Linux, nền `c8de82d8`. `bash tools/preflight.sh .` đạt trước các lô. `cargo build --release --manifest-path runtime/gt-rt/Cargo.toml` và `cargo test -p rig -- --test-threads=2` exit 0 (94 đạt, 3 bỏ qua).
+- ĐỎ `94fc0d86` cho FB-RIGAUTO-1/2. Cùng lệnh test exit 101 ở `autotest::tests::runner_error_preserves_counterexamples` (nhận Skipped). Cargo dừng ở lib nên chạy riêng `cargo test -p rig --test auto all_candidates -- --test-threads=2` exit 101 ở `all_candidates_out_of_fuel_are_inconclusive` (2 ứng viên, 3,12 s, báo ok). Tiêm lỗi vào vòng thử vì chưa có mẫu nguồn gây lỗi bộ chạy xác định.
+- Sửa `98fea436` giữ phản ví dụ và lý do dừng, tách trường hợp hết nhiên liệu khi chưa chạy xong lần nào. Test rig exit 0 (97 đạt, 3 bỏ qua). `cargo fmt --all`, `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings`, `cargo test --workspace -- --list`, đối chiếu CI bằng sort/comm -12/diff (1560 tên Linux), `python tools/platform_tests.py` đều exit 0. Thêm 3 tên chung vào danh sách Windows.
+- Tạm dùng lại hai tệp Rust của commit ĐỎ, không commit. `cargo test -p rig --lib autotest::tests::runner_error_preserves_counterexamples -- --test-threads=2` và `cargo test -p rig --test auto all_candidates_out_of_fuel_are_inconclusive -- --test-threads=2` đều đỏ lại, exit 101. Khôi phục đúng bản sửa.
+- Sổ `9f4bf44c`, `docs/MUT_V4_L17D.jsonl`. Test lib bắt tay-RIGAUTO-1/2 (mất phản ví dụ hoặc lý do), E2E bắt tay-RIGAUTO-3/4 (xoá nhánh hoặc đảo điều kiện), mỗi lần exit 101. Sau khôi phục, lọc `--lib runner_error` và `--test auto all_candidates` đều exit 0. Windows và cổng sạch CHƯA KIỂM.
+
+### RIGAUTO-fix2 (2026-12-20, Codex)
+
+- Kiểm xuống dòng trước và sau sửa. Cả 11 tệp so với `origin/main` đều dùng LF. `git diff origin/main -- <tệp> | grep -c $'\r'` đều in 0 (grep exit 1 vì không khớp). `git diff --stat origin/main -- crates/rig` từ +120/−7 thành +258/−54 trên 3 tệp. Không cần chuyển kiểu xuống dòng.
+- Lệnh tái hiện bước tắt sửa lần trước trên `98fea436` là `source /root/codex-tasks/env.sh` rồi `python /tmp/rigproof.py off` (script tạm ngoài kho). Script dùng `git show 94fc0d86:crates/rig/src/autotest.rs > crates/rig/src/autotest.rs` và `git show 94fc0d86:crates/rig/src/cli.rs > crates/rig/src/cli.rs` qua subprocess, chạy hai lệnh test nêu trên rồi ghi lại nội dung đã lưu trong finally. Hai test exit 101 theo nhật ký lần trước, fix2 không chạy lại bước này.
+- Nền `2af409c3` có 97 đạt, 3 bỏ qua. Tách `auto_report` (`7c4c9ff6`), kiểm 5 trường hợp (`8ae97a1c`). Bỏ nhánh in lý do dừng sớm làm `cargo test -p rig --lib reports_early_stop_only_when_aborted -- --test-threads=2` đỏ đúng dòng bị thiếu (tay-RIGAUTO-5, exit 101). Khôi phục rồi chạy `cargo test -p rig --lib auto_tests -- --test-threads=2` exit 0.
+- `0d992d73` đổi thông báo vì đầu vào không hợp lệ, chương trình thử bị từ chối hoặc cổng gritc không mở cũng làm dừng thử. Giữ mã thoát và tổng kết. `1b0e4348` kiểm chuỗi Ran, Counter, Err. `f5427414` sửa xuống dòng trong chẩn đoán test E2E.
+- Kiểm cuối Linux exit 0 cho từng lệnh `bash tools/preflight.sh .`, `cargo test -p rig -- --test-threads=2` (100 đạt, 3 bỏ qua), `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings`, `cargo test --workspace -- --list`, đối chiếu sort/comm -12/diff theo CI (1563 tên khớp), `python tools/platform_tests.py` (37 trường hợp). Windows và cổng sạch CHƯA KIỂM.
+
+## MAINPRE — kiểm hồi quy Linux (2026-12-21)
+
+- Nền cf907d70. Worktree dùng tệp .git nên preflight thất bại. Preflight đạt trong clone cục bộ /tmp/mainpre-run dùng cho kiểm thử và commit. Mọi Cargo qua flock /tmp/cargo.lock sau khi nạp env.sh.
+- 9c51e3e7 — cargo test -p gt-driver --test corpus_e2e -- --test-threads=2 every_corpus (101). Chỉ mainpre_loop.gt và mainpre_index.gt sai, cả hai nhận green (0). cargo test -p gt-oblig --test oracle -- --test-threads=2 mainpre (101).
+- 45e04aea — cargo fmt --all và cargo clippy -p gt-oblig --all-targets -- -D warnings (0). fail_open_scan.py --baseline docs/fail_open_baseline.json và fail_open_sync.py (0), kết quả trước và sau giống nhau (614 mục, 0 mới, dòng verdict.rs:119 đã biến mất từ trước).
+- Bảng độ phủ FB-MAINPRE-1
+
+| Cấu trúc | Ngưỡng | Đạt |
+|---|---:|---:|
+| main ⊳ false, chỉ số bằng độ dài hoặc lớn hơn 3 đơn vị | 16 | 16 |
+
+- Oracle mainpre_generated_bounds đạt (0). Tắt sửa bằng git show HEAD^:crates/gt-oblig/src/driver.rs > crates/gt-oblig/src/driver.rs rồi chạy lại lệnh oracle trên (101, thiếu E0603). Khôi phục từ HEAD. cargo test -p gt-driver --test corpus_e2e -- --test-threads=2 (0), cargo test -p gt-oblig -p gt-term -- --test-threads=2 (0, 213 test đạt).
