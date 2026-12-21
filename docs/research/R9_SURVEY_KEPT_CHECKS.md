@@ -469,3 +469,12 @@ xanh khi bật cờ; đối chứng `push` một lần rồi đọc `s[1]` khôn
 được xoá check (1 ghi chú `N06xx` khi tắt cờ, 0 khi bật) và chạy ra 3. Oracle `gt-oblig` (2 test, 468 s) và `gt-invcheck` (2 test, 131 s) với `GT_VEC_LEN=1` qua. Test hồi quy ĐỎ khi bỏ bản sửa, XANH khi có.
 Test hồi quy: `crates/gt-driver/tests/r9_vec_len_reborrow.rs`. Chưa bật §6 mặc định: còn phải đổi `llvm_vec`
 (`v.push(1); v.as_slice()[1]` thành E0603 lúc biên dịch, đúng hệ quả) và chạy lại toàn bộ cổng, rồi xin anh Giang duyệt.
+
+### §14c. CI lượt 3 (fd049a31) đỏ: LSP quá ngân sách vì §8 (2026-12-21, ĐÃ KIỂM)
+
+`lsp_oracle` báo `E9901` cho `tests/pass/V3_long_add_chain_250.gt` (LSP: "chưa kiểm xong", ngân sách `T_CHECK` = 10 s) trong khi
+`check --json` sạch. Đo trên VPS (bản release, cùng tệp): sáu cờ mặc định 11,6 s; tắt hết 6,4 s; chỉ tắt §8 7,1 s. Nguyên nhân: §8
+phân tích thêm một lần thân của MỌI hàm nguyên để lấy khoảng trả về, kể cả `main` (ở đây là chuỗi 250 phép cộng), dù tóm tắt chỉ
+được đọc ở lời gọi trực tiếp và không ai gọi `main`. Sửa (`ret_summaries` trong `gt-oblig/src/driver.rs`): bỏ qua hàm không có lời
+gọi trực tiếp nào từ bất kỳ thân nào. Không đổi phán quyết nào (tóm tắt của hàm không ai gọi không bao giờ được đọc). Sau sửa:
+6,3–8,2 s ở bản debug (như CI), ngang mức tắt hết cờ (máy VPS dao động khoảng ±1 s giữa các lần đo).

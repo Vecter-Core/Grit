@@ -854,8 +854,12 @@ fn ret_summaries(m: &MirOutput, info: &mut ProgInfo) {
         }
     }
     info.ret_order.clone_from(&order);
+    // Tóm tắt chỉ được đọc ở lời gọi TRỰC TIẾP (`Callee::Fn`), nên hàm không ai gọi trực tiếp (thường là `main`) không cần tóm tắt: bỏ qua để
+    // không phân tích thân của nó thêm một lần (tệp kiểm sức chịu `V3_long_add_chain_250.gt`: 6,4 s → 11,6 s khi tính cả `main`, quá
+    // ngân sách 10 s của LSP ⇒ E9901 trong CI 2026-12-20). Lấy lời gọi từ MỌI thân, không chỉ `BodyKind::Fn`.
+    let called: BTreeSet<gt_ast::NodeId> = m.bodies.iter().flat_map(callees).collect();
     for n in order {
-        if cyclic.contains(&n) {
+        if cyclic.contains(&n) || !called.contains(&n) {
             continue;
         }
         let b = fns[&n];
