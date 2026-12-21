@@ -1,0 +1,6 @@
+// expect: fail E0603
+ƒ main() → u32 ! ∅ ⊳ false {
+    x ≔ [1u32, 2u32];
+    i ≔ 5usize;
+    x[i]
+}
