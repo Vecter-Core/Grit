@@ -437,3 +437,27 @@ fn pruned_programs_behave_exactly_like_fully_checked_ones() {
         cov.compared
     );
 }
+
+/// FB-MAINPRE-1: không có điểm gọi kiểm ⊳ trước khi chạy main.
+#[test]
+fn mainpre_generated_bounds() {
+    let mut covered = 0;
+    for len in 1..=8 {
+        let items = vec!["1u32"; len].join(", ");
+        for index in [len, len + 3] {
+            let src =
+                format!("ƒ main() → u32 ! ∅ ⊳ false {{ x ≔ [{items}]; i ≔ {index}usize; x[i] }}\n");
+            let (t, m) = common::mir(&src);
+            let o = analyze_program(&t, &m, &mut ZoneProver::new(24));
+            assert!(
+                o.report
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.code.as_str() == "E0603"),
+                "{src}"
+            );
+            covered += 1;
+        }
+    }
+    assert!(covered >= 16);
+}

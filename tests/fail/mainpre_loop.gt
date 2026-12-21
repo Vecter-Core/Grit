@@ -1,0 +1,6 @@
+// expect: fail E0701
+ƒ main() → u32 ! ∅ ⊳ false {
+    μi ≔ 0u32;
+    ⟳ i < 3u32 { }
+    0u32
+}

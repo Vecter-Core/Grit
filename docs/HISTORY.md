@@ -804,3 +804,18 @@ diff /tmp/433expected /tmp/433linux && echo "PLATFORM_DIFF_OK: Linux = Windows t
 - Nền `2af409c3` có 97 đạt, 3 bỏ qua. Tách `auto_report` (`7c4c9ff6`), kiểm 5 trường hợp (`8ae97a1c`). Bỏ nhánh in lý do dừng sớm làm `cargo test -p rig --lib reports_early_stop_only_when_aborted -- --test-threads=2` đỏ đúng dòng bị thiếu (tay-RIGAUTO-5, exit 101). Khôi phục rồi chạy `cargo test -p rig --lib auto_tests -- --test-threads=2` exit 0.
 - `0d992d73` đổi thông báo vì đầu vào không hợp lệ, chương trình thử bị từ chối hoặc cổng gritc không mở cũng làm dừng thử. Giữ mã thoát và tổng kết. `1b0e4348` kiểm chuỗi Ran, Counter, Err. `f5427414` sửa xuống dòng trong chẩn đoán test E2E.
 - Kiểm cuối Linux exit 0 cho từng lệnh `bash tools/preflight.sh .`, `cargo test -p rig -- --test-threads=2` (100 đạt, 3 bỏ qua), `cargo fmt --all -- --check`, `cargo clippy -p rig --all-targets -- -D warnings`, `cargo test --workspace -- --list`, đối chiếu sort/comm -12/diff theo CI (1563 tên khớp), `python tools/platform_tests.py` (37 trường hợp). Windows và cổng sạch CHƯA KIỂM.
+
+## MAINPRE — kiểm hồi quy Linux (2026-12-21)
+
+- Nền cf907d70. Worktree dùng tệp .git nên preflight thất bại. Preflight đạt trong clone cục bộ /tmp/mainpre-run dùng cho kiểm thử và commit. Mọi Cargo qua flock /tmp/cargo.lock sau khi nạp env.sh.
+- 9c51e3e7 — cargo test -p gt-driver --test corpus_e2e -- --test-threads=2 every_corpus (101). Chỉ mainpre_loop.gt và mainpre_index.gt sai, cả hai nhận green (0). cargo test -p gt-oblig --test oracle -- --test-threads=2 mainpre (101).
+- 45e04aea — cargo fmt --all và cargo clippy -p gt-oblig --all-targets -- -D warnings (0). fail_open_scan.py --baseline docs/fail_open_baseline.json và fail_open_sync.py (0), kết quả trước và sau giống nhau (614 mục, 0 mới, dòng verdict.rs:119 đã biến mất từ trước).
+- Bảng độ phủ FB-MAINPRE-1
+
+| Cấu trúc | Ngưỡng | Đạt |
+|---|---:|---:|
+| main ⊳ false, chỉ số bằng độ dài hoặc lớn hơn 3 đơn vị | 16 | 16 |
+
+- Oracle mainpre_generated_bounds đạt (0). Tắt sửa bằng git show HEAD^:crates/gt-oblig/src/driver.rs > crates/gt-oblig/src/driver.rs rồi chạy lại lệnh oracle trên (101, thiếu E0603). Khôi phục từ HEAD. cargo test -p gt-driver --test corpus_e2e -- --test-threads=2 (0), cargo test -p gt-oblig -p gt-term -- --test-threads=2 (0, 213 test đạt).
+
+- FB-MAINPRE-1 — 67aa1b22. Sáu đột biến trong docs/MUT_V4_L17D.jsonl bị test phát hiện (exit 101 từng lần), ba tự động qua tools/mut.py gen_file và ba tay. Khôi phục driver.rs sau mỗi lần thử bằng cách dựng lại từ bản gốc. Mẫu mainpre_true.gt chạy bằng gritc run --backend=interpreter (0, trả 0u32). Mẫu mainpre_loop.gt qua gritc check --term=ranking vẫn nhận E0701 (1). Windows, cổng sạch và LLVM release CHƯA KIỂM.
