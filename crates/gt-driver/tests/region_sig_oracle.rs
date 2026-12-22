@@ -181,11 +181,12 @@ fn trait_impl_region_signatures_match_an_independent_soundness_model() {
     }
     // F4 (FB-TRAITLT-4): mỗi vị trí là `Self` hoặc `Hold<'a>`; impl được nhận ⇔ viết `Self` ở đúng các vị trí của trait.
     // Mọi tổ hợp cùng một kiểu khi xoá lifetime, nên chỉ phép so vùng phân biệt được.
+    // `z` cho `'a` một nguồn ở đầu vào (kết quả mang lifetime không có nguồn bị cấm riêng).
     let word = |b: usize| if b == 1 { "Self" } else { "Hold<'a>" };
     for (t, i) in (0..8usize).flat_map(|t| (0..8usize).map(move |i| (t, i))) {
         let sig = |m: usize| {
             format!(
-                "ƒ m<'a>(&self, x: {}, y: {}) → {} ! {{div}}",
+                "ƒ m<'a>(&self, z: &'a str, x: {}, y: {}) → {} ! {{div}}",
                 word(m & 1),
                 word(m >> 1 & 1),
                 word(m >> 2 & 1)
