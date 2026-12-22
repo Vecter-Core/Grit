@@ -15,6 +15,8 @@ pub struct Prog {
 pub struct LGen {
     rng: Rng,
     n: usize,
+    constants: String,
+    use_constants: bool,
     ty: &'static str,
     signed: bool,
 }
@@ -32,6 +34,8 @@ impl LGen {
         LGen {
             rng,
             n: 0,
+            constants: String::new(),
+            use_constants: false,
             ty,
             signed,
         }
@@ -54,7 +58,18 @@ impl LGen {
     fn bound(&mut self, vars: &[String]) -> String {
         if self.rng.chance(55) || vars.is_empty() {
             let v = 1 + self.small();
-            self.lit(v)
+            if self.use_constants && v % 3 == 0 {
+                let name = self.fresh("BOUND");
+                self.constants.push_str(&format!(
+                    "□ {name}: {} ≔ {} + {};\n",
+                    self.ty,
+                    self.lit(v - 1),
+                    self.lit(1)
+                ));
+                name
+            } else {
+                self.lit(v)
+            }
         } else {
             vars[self.rng.below(vars.len() as u64) as usize].clone()
         }
@@ -158,6 +173,16 @@ impl LGen {
         format!("μ{i} ≔ {init}; ⟳ {cond}{variant} {{ {inner}{extra}{ret}{step} }} ")
     }
 
+    /// Giữ nguyên chương trình cũ cho từng seed và thêm bản □ khi có
+    /// cận thay được. Hai bản dùng cùng đối số và cùng ngân sách nhiên liệu.
+    pub fn programs(seed: u64) -> impl Iterator<Item = Prog> {
+        let mut generator = Self::new(seed);
+        generator.use_constants = true;
+        let named = generator.program();
+        let extra = (!generator.constants.is_empty()).then_some(named);
+        std::iter::once(Self::new(seed).program()).chain(extra)
+    }
+
     pub fn program(&mut self) -> Prog {
         let t = self.ty;
         let mut src = String::new();
@@ -209,6 +234,7 @@ impl LGen {
             "ƒ entry({}) → {t} ! ∅ {{ {body}a0 }}\n",
             params.join(", ")
         ));
+        src.insert_str(0, &self.constants);
         Prog {
             src,
             ty: t,

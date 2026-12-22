@@ -1,0 +1,4 @@
+// expect: fail E0702
+ƒ bound() → u32 ! ∅ { 10u32 }
+□ N: u32 ≔ bound();
+ƒ f() → () ! ∅ { μi ≔ 0u32; ⟳ i < N ↓ N - i { i ← i +% 1u32; } }

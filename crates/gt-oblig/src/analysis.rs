@@ -196,6 +196,8 @@ pub struct LoopSpec {
 /// Thông tin toàn chương trình cho phân tích một thân.
 #[derive(Clone, Debug, Default)]
 pub struct ProgInfo {
+    /// Chỉ M8 điền bảng này cho các hằng nguyên đã kiểm trong vòng lặp.
+    pub loop_constants: BTreeMap<String, BTreeMap<gt_ast::NodeId, i128>>,
     pub keys: BTreeMap<gt_ast::NodeId, String>,
     /// theo NodeId của HÀM
     pub pre: BTreeMap<gt_ast::NodeId, Vec<ContractProp>>,
@@ -1562,6 +1564,16 @@ impl<'a> Ctx<'a> {
     /// Biểu thức TOÁN HỌC của một toán hạng nguyên tại trạng thái `st` (đã thay biến tạm bằng định nghĩa còn hợp lệ).
     fn term_of(&self, st: &AState, op: &Operand) -> Option<Term> {
         match op {
+            Operand::Const(Const::Item {
+                node,
+                ty: GTy::Int(_),
+            }) => self
+                .info
+                .loop_constants
+                .get(&self.body.key)?
+                .get(node)
+                .copied()
+                .map(Term::int),
             Operand::Const(c) => Self::const_int(c).map(Term::Int),
             Operand::Copy(p) | Operand::Move(p) => {
                 let l = p.local.index();

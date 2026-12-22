@@ -925,3 +925,10 @@ FB-BCK-STATIC-3, test đỏ 25d2ed77, sửa a2ef33e7, ADR-023 §14. `rig check` 
 - Q90/Q91 (2026-12-22): cấm gán lại gốc của chỗ đang tính dở (E0403), cấm `spawn` trong hợp đồng (E0801); `slice_stale_len` tách ca từ chối và ca bí danh.
 - FB-TRAITLT-3 (2026-12-22): khoản mượn đứng cạnh `Self` không còn bị coi là bao `Self`; đỏ trước rồi sửa, oracle chữ ký vùng thêm họ F3.
 - FB-TRAITLT-4 (2026-12-22): so chữ ký vùng kèm vị trí viết `Self`; ba dạng đỏ trước rồi sửa. CI `91d7b2c6` đỏ vì mẫu giá trị hàm có `main` vượt trần 7 của `corpus_exe`; bỏ `main` ở sáu mẫu chỉ kiểm phán quyết, trần giữ nguyên.
+
+## CONSTVAR — 2026-12-22, feat/const-in-loop-bound
+
+- Nền `afa71917`. Test ĐỎ `c3701ac1`, `59dfa521` (9 vòng hợp lệ bị 8 E0701 và 1 E0702), sửa `c7b72c51`, golden và mã lỗi `b2e5e017`. Đối chứng `m ≔ N` với cận đóng còn 2 E0701, khóa bằng `29536e66`, sửa `cf2b7546`, golden `5dce56b9`. Cả 9 vòng và bản viết qua biến cục bộ cùng xanh. Sáu ca âm bị bác đúng mã, kể cả `i <= 255u8` với bước cộng quấn số. Chỉ mở rộng chứng minh M8, giữ kiểm tra chỉ số N0602, không sửa gt-kernel. Đây là từ chối oan, không ghi FB âm tính giả.
+- `GT_TERM_PROGRAMS=150 GT_TERM_RUNS=3 cargo test -p gt-term --test term_oracle -- --test-threads=2 --nocapture` (exit 0 cả hai lần, cùng seed 1..150). Chấp nhận 17 → 26, riêng 55 chương trình có □ là 2 → 11. Bác 54 chương trình phân kỳ ở cả hai bản. Không có ca đã chấp nhận mà cạn nhiên liệu hoặc đệ quy quá sâu.
+- `c0f618fe` ghi `docs/MUT_CONSTVAR.jsonl`. 3 tự động qua `tools/mut.py` (`gen_file`, đặt ngoặc quanh phép ép u128 để Rust phân tích được dấu <), 3 tay tắt riêng tra cứu AST, giá trị MIR và đường qua biến cục bộ. Cả 6 dựng được rồi bị `gritc check --json` bắt (exit 1). Lần thử đầu không ngoặc lỗi biên dịch 101, không tính.
+- `cargo fmt --all`, `cargo clippy -p gt-term -p gt-oblig --all-targets -- -D warnings`, `corpus_e2e`, `golden_glir`, test gt-types, gt-oblig đều exit 0. `rig check --locked` cho 3 apps, 7 examples và 4 capstone, `gritc check lib/std/src` đều exit 0 trước và sau. Không có test Rust mới. Lô gộp 4 crate và lô gt-term debug hết 880 giây (124), tách lô để kiểm tiếp. Cổng đầy đủ, Windows và CI CHƯA KIỂM.
