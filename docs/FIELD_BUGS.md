@@ -1059,3 +1059,11 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 - Sửa: bỏ `Subslice` trước khi so (vùng con của chính chỗ đó). Hai nấc khác loại ⇒ coi là cùng chỗ.
 - Oracle mới `slice_path_alias.rs`: 4 cách viết phần tử × 7 đường trường, mọi cặp (784). Cặp chồng nhau phải đỏ; trước sửa 8 cặp lọt. Cặp rời vẫn được nhận.
 
+## FB-FNFIELD-1 — vùng không chảy qua trường kiểu hàm được gán lại (2026-12-22)
+
+- **LỖ AN TOÀN BỘ NHỚ trong M6** (có trên `main` 43aa4f0a). Tìm bằng đọc chéo khác họ mô hình trên `gt-borrowck/src/regions.rs`.
+- Dạng: `▢ PairFn<A, B> { f: ƒ(A) → B }`; `make<A, B>()` dựng `PairFn { f: die }` khi chưa biết vùng của A, B; nơi gọi gán `p.f ← id` rồi `run(p, &x)` trả tham chiếu tới `x` với vùng của B. Tham chiếu sống lâu hơn `x`. Với `Owned`: đọc khối heap đã trả (ra 55 thay vì 1). Thông dịch báo "đọc biến chưa gán / đã chết".
+- Gốc: ADR-023 §14 chỉ nối vùng của các tham số kiểu ở nơi DỰNG struct. Giá trị dựng trong thân generic thì lúc đó chưa có vùng để nối, và phép gán trường không nối.
+- Sửa: áp ràng buộc theo KIỂU của mọi biến cục bộ, kể cả trường lồng trong struct/enum khác (`ty_fn_fields`, `adt_links`). Tham số có kiểu như vậy với hai vùng khác nhau nay bị từ chối (E0404): đúng ý ADR, vì struct có trường hàm là bất biến.
+- Oracle `fn_field_oracle.rs`: 6 dạng chứa × theo giá trị/tham chiếu × `x` chết sớm/sống đủ. Trước sửa 12/12 ca chết sớm lọt; sau sửa 24/24 đúng.
+

@@ -489,3 +489,8 @@ Khi một ràng buộc impl còn chứa biến suy luận, M4 giữ ứng viên 
 - Dùng `Owned<Secret<T>>`: vùng heap được xoá trước khi trả (`owned_into_inner_and_spawn_wipe_their_heap_copies`).
 - `Secret<Text>`, `Secret<Vec<T>>`: chỉ 32 byte của tay cầm bị ghi 0, nội dung trong Arena không bị xoá (đo trên IR). `Vec<Secret<T>>` và `Cell<Option<Secret<T>>>` bị từ chối (E0318).
 - Đổi hành vi là đổi hợp đồng TCB B6, chờ Giang quyết.
+
+## Từ chối oan ở M6 về vùng (2026-12-22)
+
+- `ƒ flatten<'a, 'b>(p: &'a &'b i32) → &'a i32 { *p }` ⇒ E0404. Kiểu `&'a &'b T` ngụ ý `'b` sống lâu hơn `'a`, nhưng M6 chưa rút ra điều đó từ chữ ký. Cách viết khác: dùng một lifetime chung.
+- `Pair<'a, T>` dựng với `T` chứa `Cell` ở hai nhánh, một nhánh mượn biến cục bộ ⇒ E0404. Lúc dựng, cả `'a` bị coi là bất biến.
