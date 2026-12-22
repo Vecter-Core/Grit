@@ -104,6 +104,7 @@ pub struct GParam {
 
 #[derive(Clone, Debug)]
 pub struct FieldInfo {
+    pub regions: Vec<RegionRef>,
     pub name: String,
     pub ty: Ty,
     pub public: bool,
@@ -111,6 +112,7 @@ pub struct FieldInfo {
 
 #[derive(Clone, Debug)]
 pub struct VariantInfo {
+    pub regions: Vec<Vec<RegionRef>>,
     pub def: DefId,
     pub name: String,
     pub fields: Vec<Ty>,
@@ -1006,6 +1008,16 @@ impl<'a> Env<'a> {
             .any(|t| walk(&self.db, root, t, &mut seen, 0))
     }
 
+    fn field_regions(&self, ty: &gt_ast::Type) -> Vec<RegionRef> {
+        let mut slots = Vec::new();
+        region::slots(ty, &mut slots, &|p| self.lt_count_of(p), &[]);
+        let mut anon = 0;
+        slots
+            .iter()
+            .map(|(r, _)| region::region_of(r, &mut anon))
+            .collect()
+    }
+
     fn fill_struct(&mut self, item: &'a Item, s: &'a StructItem) {
         let Some(&d) = self.def_by_node.get(&item.id) else {
             return;
@@ -1021,6 +1033,7 @@ impl<'a> Env<'a> {
             .fields
             .iter()
             .map(|f| FieldInfo {
+                regions: self.field_regions(&f.ty),
                 name: f.name.name.clone(),
                 ty: self.elem_ty(&f.ty, &cx, "trường"),
                 public: f.vis == Visibility::Public,
@@ -1053,6 +1066,7 @@ impl<'a> Env<'a> {
                 .map(|t| self.elem_ty(t, &cx, "trường của biến thể"))
                 .collect();
             vs.push(VariantInfo {
+                regions: v.fields.iter().map(|t| self.field_regions(t)).collect(),
                 def: vd,
                 name: v.name.name.clone(),
                 fields,

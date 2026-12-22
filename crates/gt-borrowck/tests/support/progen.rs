@@ -1353,8 +1353,10 @@ impl Gen {
         } else {
             "μs ≔ S { r: p, t: &x }; s.r ← &x; s"
         };
-        format!("▢ S<'a> {{ r: &'static i32, t: &'a i32 }}
+        format!(
+            "▢ S<'a> {{ r: &'static i32, t: &'a i32 }}
         ƒ need(x: &'static i32) → S<'static> ! ∅ {{ S {{ r: x, t: x }} }}
-        ƒ probe(p: &'static i32) ! ∅ {{ x: i32 ≔ {n}; s ≔ {{ {expr} }}; }}")
+        ƒ probe(p: &'static i32) ! ∅ {{ x: i32 ≔ {n}; s ≔ {{ {expr} }}; }}"
+        )
     }
 }

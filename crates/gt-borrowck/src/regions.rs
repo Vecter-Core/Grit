@@ -234,6 +234,7 @@ impl<'a> Gen<'a> {
         let mut slots = self.local_slots(p.local);
         let mut ty = self.body.locals[p.local.index()].ty.clone();
         let mut derefs = Vec::new();
+        let mut variant = 0;
         for e in &p.projection {
             match (e, ty.clone()) {
                 (PlaceElem::Deref, Ty::Ref(m, inner)) => {
@@ -253,15 +254,15 @@ impl<'a> Gen<'a> {
                     slots = slots.into_iter().skip(off).take(n).collect();
                     ty = fty.clone();
                 }
-                (PlaceElem::Field(_, fty), Ty::Adt(..)) => {
-                    let mut bundle = flat(&slots);
-                    if bundle.is_empty() {
-                        bundle = vec![self.static_r];
-                    }
-                    slots = vec![bundle; self.nslots(fty)];
+                (PlaceElem::Field(i, fty), Ty::Adt(d, _)) => {
+                    slots = self.field_slots(d, variant, *i as usize, fty, &slots);
+                    variant = 0;
                     ty = fty.clone();
                 }
-                (PlaceElem::Downcast(_), t) => ty = t,
+                (PlaceElem::Downcast(v), t) => {
+                    variant = *v as usize;
+                    ty = t;
+                }
                 (PlaceElem::Index(_), Ty::Array(t, _) | Ty::Slice(t)) => ty = *t,
                 (PlaceElem::Subslice { .. }, Ty::Array(t, _) | Ty::Slice(t)) => {
                     ty = Ty::Slice(t);
@@ -276,6 +277,56 @@ impl<'a> Gen<'a> {
             }
         }
         (slots, ty, derefs)
+    }
+
+    // ADR-023 §12. walk mở rộng T theo kiểu đã thế, không tiêu thụ slot khai báo cho T.
+    fn field_slots(
+        &mut self,
+        d: gt_resolve::DefId,
+        variant: usize,
+        index: usize,
+        inst: &Ty,
+        parent: &Slots,
+    ) -> Slots {
+        let field = self.db.adts.get(&d).and_then(|a| match &a.kind {
+            AdtKind::Struct(fs) if variant == 0 => fs.get(index).map(|f| (&f.ty, &f.regions)),
+            AdtKind::Enum(vs) => vs
+                .get(variant)
+                .and_then(|v| v.fields.get(index).zip(v.regions.get(index))),
+            _ => None,
+        });
+        let Some((decl, regions)) = field else {
+            self.defend("thiếu khai báo trường ADT");
+            return Vec::new();
+        };
+        let mut pos = regions.iter();
+        let mut vars = Vec::new();
+        if !self.walk(
+            decl,
+            inst,
+            &mut pos,
+            &mut BTreeMap::new(),
+            &mut BTreeMap::new(),
+            &mut vars,
+        ) || pos.next().is_some()
+            || vars.len() != self.nslots(inst)
+        {
+            self.defend("vùng trường ADT không khớp");
+            return Vec::new();
+        }
+        let bundle = flat(parent);
+        vars.into_iter()
+            .map(|r| {
+                if r == self.static_r {
+                    vec![self.static_r]
+                } else {
+                    if bundle.is_empty() {
+                        self.defend("bó vùng trống cho trường không static");
+                    }
+                    bundle.clone()
+                }
+            })
+            .collect()
     }
 
     fn operand_slots(&mut self, o: &Operand) -> Slots {
@@ -499,19 +550,17 @@ impl<'a> Gen<'a> {
                         self.relate(el, &s, &dslots, false);
                     }
                 }
-                AggregateKind::Adt(d, ..) => {
-                    // `ty_invariant(&dty)`: kiểu ĐÃ THẾ (vd `Id1<Sl<'a>>`) bất biến dù `Id1` hiệp biến
-                    let all = flat(&dslots);
-                    // ADT chứa `&!`/con trỏ thô/kiểu hàm là BẤT BIẾN (ADR-023 §11): dựng nó phải đồng nhất region trong của đối số với
-                    // bó region của ADT (hai chiều); chỉ hiệp biến thì `Sl { s: &!p }` cho phép thu hẹp region của `p` (âm tính giả
-                    // tìm thấy khi đột biến `adt_invariant` sống sót)
+                AggregateKind::Adt(d, v, args) => {
+                    let fields = gt_mir::types::variant_fields(self.db, *d, *v, args);
+                    if fields.len() != ops.len() {
+                        self.defend("số trường khi dựng ADT không khớp");
+                        return;
+                    }
                     let invariant = self.adt_invariant(*d) || self.ty_invariant(&dty);
-                    for op in ops {
-                        let s = flat(&self.operand_slots(op));
-                        self.outl(&s, &all);
-                        if invariant {
-                            self.outl(&all, &s);
-                        }
+                    for (i, (op, ty)) in ops.iter().zip(fields).enumerate() {
+                        let src = self.operand_slots(op);
+                        let dst = self.field_slots(*d, *v as usize, i, &ty, &dslots);
+                        self.relate(&ty, &src, &dst, invariant);
                     }
                 }
             },

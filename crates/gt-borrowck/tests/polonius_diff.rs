@@ -483,18 +483,24 @@ fn static_regressions_both_solvers() {
             let src = std::fs::read_to_string(&path).unwrap();
             let (n, p, _) = both(&src).expect("M4/M5 sạch");
             for codes in [n, p] {
-                assert!(codes.iter().any(|c| name.starts_with(c)), "{name} {codes:?}");
+                assert!(
+                    codes.iter().any(|c| name.starts_with(c)),
+                    "{name} {codes:?}"
+                );
             }
             count += 1;
         }
     }
     assert!(count >= 15);
     // Bản gốc p1b có cả xung đột mượn và hai khoản vay vượt phạm vi.
-    let (n,p,_) = both("▢ Sm { r: &!'static i32 }
+    let (n, p, _) = both(
+        "▢ Sm { r: &!'static i32 }
 ƒ two(a: &!i32, b: &!i32) ! ∅ { *a ← 1; *b ← 2; }
 ƒ main() → i32 ! ∅ { μx: i32 ≔ 0; s1 ≔ Sm { r: &!x }; s2 ≔ Sm { r: &!x }; two(s1.r, s2.r); 0 }
-").expect("M4/M5 sạch");
-    for got in [n,p] {
-        assert_eq!(got, ["E0402","E0404"]);
+",
+    )
+    .expect("M4/M5 sạch");
+    for got in [n, p] {
+        assert_eq!(got, ["E0402", "E0404"]);
     }
 }
