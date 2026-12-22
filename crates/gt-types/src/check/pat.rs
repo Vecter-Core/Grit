@@ -390,7 +390,17 @@ impl<'e, 'a> Checker<'e, 'a> {
             Ty::Tuple(e) => e,
             Ty::Infer(_) if !has_rest => {
                 let e: Vec<Ty> = v.iter().map(|_| self.fresh()).collect();
-                self.infer.unify(ty, &Ty::Tuple(e.clone()));
+                if !self.infer.unify(ty, &Ty::Tuple(e.clone())) {
+                    let s = self.show(ty);
+                    self.err(
+                        "E0301",
+                        p.id,
+                        p.span,
+                        format!("pattern tuple không khớp kiểu `{s}`"),
+                    );
+                    self.bind_all(v);
+                    return XPat::Wild;
+                }
                 e
             }
             Ty::Err => {
