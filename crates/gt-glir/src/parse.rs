@@ -154,6 +154,14 @@ fn ty_then(s: &str) -> R<(Ty, &str)> {
     parse_ty(s, 0)
 }
 
+pub(crate) fn indirect_params(callee: &str) -> R<Vec<Ty>> {
+    let inner = callee
+        .strip_prefix('(')
+        .and_then(|s| s.strip_suffix(')'))
+        .ok_or("icall thiếu chữ ký")?;
+    split_top(inner).into_iter().map(only_ty).collect()
+}
+
 fn parse_inst(line: &str) -> R<Inst> {
     let (d, body) = match line.split_once(" = ") {
         Some((d, b)) if d.starts_with('%') => (Some(ident(&d[1..])?), b),
@@ -356,13 +364,35 @@ fn parse_inst(line: &str) -> R<Inst> {
                 idx: parse_opd(i)?,
             })
         }
-        "call" => {
+        "call" | "icall" => {
             let (ret, r) = ty_then(rest)?;
-            let r = r
-                .trim_start()
-                .strip_prefix('@')
-                .ok_or("call thiếu `@tên`")?;
-            let (callee, r) = r.split_once('(').ok_or("call thiếu `(`")?;
+            let (callee, r) = if op == "icall" {
+                let (sig, args) = r
+                    .trim_start()
+                    .split_once(')')
+                    .ok_or("icall thiếu dấu đóng")?;
+                let ps = indirect_params(&format!("{sig})"))?;
+                (
+                    format!(
+                        "({})",
+                        ps.iter()
+                            .map(crate::print::ty)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                    args.trim_start()
+                        .strip_prefix('(')
+                        .ok_or("icall thiếu toán hạng")?,
+                )
+            } else {
+                let (name, args) = r
+                    .trim_start()
+                    .strip_prefix('@')
+                    .ok_or("call thiếu tên")?
+                    .split_once('(')
+                    .ok_or("call thiếu (")?;
+                (ident(name)?, args)
+            };
             let args = r.trim_end().strip_suffix(')').ok_or("call thiếu `)`")?;
             let args = split_top(args)
                 .into_iter()
@@ -371,7 +401,7 @@ fn parse_inst(line: &str) -> R<Inst> {
             Ok(Inst::Call {
                 d,
                 ret,
-                callee: ident(callee)?,
+                callee,
                 args,
             })
         }

@@ -12,6 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// "Vùng" của con trỏ null (`Opd::Null`): không phải chỉ mục vùng nào ⇒ mọi truy cập/tính địa chỉ khác 0 qua nó là `Ub`.
 const NULL_REGION: usize = usize::MAX;
+// Ngoài mọi Vec<Byte>. Offset là chỉ số hàm, chỉ icall được giải mã.
+const FUNCTION_REGION: usize = usize::MAX - 1;
 
 /// Cỡ tối đa (byte) của MỘT slot mà thông dịch chịu cấp; lớn hơn ⇒ `OutOfFuel` (giới hạn tài nguyên của oracle, không phải phán quyết).
 pub const MAX_SLOT_BYTES: u64 = 1 << 22;
@@ -88,6 +90,7 @@ fn sext(v: u128, w: u32) -> i128 {
 }
 
 struct St<'a> {
+    functions: &'a [Func],
     f: &'a Func,
     env: BTreeMap<String, Val>,
     /// tên slot → vùng
@@ -122,10 +125,10 @@ impl St<'_> {
             Opd::Global(g) => Ok(Val::Ptr(*self.gl.get(g).ok_or("global lạ")?, 0)),
             Opd::Null => Ok(Val::Ptr(NULL_REGION, 0)),
             Opd::F64(b) => Ok(Val::F(*b)),
-            // `fn @…` CHỈ đánh giá được làm đối số 0 của `gritrt_spawn`, và chỗ đó do `spawn_call` xử lý TRƯỚC khi tới đây (ADR-P2-13 §4.1(g)); mọi chỗ khác ⇒ `Ub`
-            Opd::Func(f) => Err(format!(
-                "`fn @{f}` chỉ hợp lệ làm đối số 0 của `gritrt_spawn`"
-            )),
+            Opd::Func(f) => {
+                let i=self.functions.iter().position(|g|g.name==*f && crate::user_function(g)).ok_or_else(||format!("fn @{f} không hợp lệ (bước đệm chỉ hợp lệ làm đối số 0 của gritrt_spawn)"))?;
+                Ok(Val::Ptr(FUNCTION_REGION, i as u64))
+            }
             Opd::Int(t, n) => Ok(Val::Int(
                 (*n as u128) & mask(t.bits().ok_or("hằng không nguyên")?),
             )),
@@ -150,6 +153,9 @@ impl St<'_> {
         }
     }
     fn live(&self, a: usize) -> Result<(), String> {
+        if a == FUNCTION_REGION {
+            return Err("truy cập bộ nhớ qua địa chỉ hàm".into());
+        }
         if a >= self.mem.len() {
             return Err("truy cập qua con trỏ null".into());
         }
@@ -639,6 +645,7 @@ fn run_module_full(
         .map(|d| (d.name.as_str(), (d.params.clone(), d.ret.clone())))
         .collect();
     let glob = Glob {
+        functions: &m.funcs,
         gl,
         nro,
         shared_end,
@@ -752,6 +759,7 @@ fn init_statics(
 
 /// Môi trường chung của một lần chạy: tên global → vùng và số vùng chỉ-đọc đứng đầu.
 struct Glob<'m> {
+    functions: &'m [Func],
     gl: BTreeMap<String, usize>,
     nro: usize,
     /// các vùng `< shared_end` là global + static: CHIA SẺ giữa các luồng (không bao giờ bị cấm/chuyển bởi `gritrt_spawn`)
@@ -1489,6 +1497,7 @@ fn exec_frame(
     glob: &Glob<'_>,
 ) -> Outcome {
     let mut st = St {
+        functions: glob.functions,
         f,
         env: BTreeMap::new(),
         slot: BTreeMap::new(),
@@ -1563,7 +1572,7 @@ fn exec_frame(
                 d,
                 callee,
                 args: cargs,
-                ..
+                ret,
             } = i
             {
                 if depth >= 128 {
@@ -1575,6 +1584,28 @@ fn exec_frame(
                     }
                     continue;
                 }
+                let (target_fn, cargs) = if callee.starts_with('(') {
+                    let (Ok(ps), Some((target, av))) =
+                        (crate::parse::indirect_params(callee), cargs.split_first())
+                    else {
+                        return ub("icall thiếu chữ ký hoặc đích".into());
+                    };
+                    let Ok(Val::Ptr(FUNCTION_REGION, index)) = st.opd(target) else {
+                        return ub("icall cần địa chỉ hàm".into());
+                    };
+                    let Some(g) = usize::try_from(index)
+                        .ok()
+                        .and_then(|k| glob.functions.get(k))
+                    else {
+                        return ub("icall ngoài module".into());
+                    };
+                    if !crate::user_function(g) || !crate::signature_matches(g, &ps, ret) {
+                        return ub("icall sai đích hoặc chữ ký".into());
+                    }
+                    (Some(g), av)
+                } else {
+                    (glob.funcs.get(callee.as_str()).copied(), cargs.as_slice())
+                };
                 let mut vals = Vec::new();
                 for a in cargs {
                     match st.opd(a) {
@@ -1582,7 +1613,7 @@ fn exec_frame(
                         Err(e) => return ub(e),
                     }
                 }
-                let Some(g) = glob.funcs.get(callee.as_str()).copied() else {
+                let Some(g) = target_fn else {
                     match runtime_call(callee, &vals, st.mem, glob) {
                         Ok(v) => {
                             if let (Some(d), Some(v)) = (d, v) {
