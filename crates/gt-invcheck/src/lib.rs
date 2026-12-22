@@ -100,21 +100,16 @@ pub enum VecFn {
     Slice,
 }
 
+/// Khớp CHÍNH XÁC khoá phương thức của `Vec` trong prelude (như `len_fns`): khoá khác, dù cùng tiền tố/hậu tố, không được mô hình.
 fn vec_fn_of(key: &str) -> Option<VecFn> {
-    if !key.starts_with("$prelude::Vec<") {
-        return None;
-    }
-    [
-        ("::new", VecFn::New),
-        ("::push", VecFn::Push),
-        ("::reserve", VecFn::Reserve),
-        ("::len", VecFn::Len),
-        ("::as_slice", VecFn::Slice),
-        ("::as_mut_slice", VecFn::Slice),
-    ]
-    .into_iter()
-    .find(|(s, _)| key.ends_with(s))
-    .map(|(_, f)| f)
+    Some(match key {
+        "$prelude::Vec<T0>::new" => VecFn::New,
+        "$prelude::Vec<T0>::push" => VecFn::Push,
+        "$prelude::Vec<T0>::reserve" => VecFn::Reserve,
+        "$prelude::Vec<T0>::len" => VecFn::Len,
+        "$prelude::Vec<T0>::as_slice" | "$prelude::Vec<T0>::as_mut_slice" => VecFn::Slice,
+        _ => return None,
+    })
 }
 
 impl Default for Options {
