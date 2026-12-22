@@ -6,6 +6,7 @@ Tài liệu này nói đúng mức tin cậy mà dự án có bằng chứng. N�
 - An toàn của Grit đến từ **KIỂM TRA TĨNH có thể sai** + **bằng chứng thực nghiệm**: corpus chương trình đúng/sai, oracle động (chạy chương trình thật rồi so với kết luận của bộ kiểm), đột biến (cố ý làm hỏng chính bộ kiểm và đếm xem test có bắt được không), so sánh ba nguồn (mô hình Rust độc lập ≡ thông dịch ≡ exe LLVM) và fuzz.
 - Đây **KHÔNG phải chứng minh hình thức**. Một lỗi trong compiler (một "âm tính giả") có thể cho phép một chương trình sai chạy được. Dự án coi âm tính giả là lỗi nghiêm trọng nhất: mỗi cái tìm ra được ghi vào `docs/FIELD_BUGS.md` (tiền tố FB-C trong nhánh này), có test ĐỎ trước khi sửa, và vào corpus vĩnh viễn.
 - Thiết kế **fail-closed**: nếu gritc không chứng minh được hoặc không biết ⇒ từ chối (ĐỎ/ICE) chứ không cho qua. Kiểm tra số học/chỉ số không chứng minh được thì được GIỮ lại và chạy lúc chạy (ghi chú `N06xx`), mặc định `--checks=all`.
+- `--checks=cross` chỉ kiểm chéo việc xoá `Assert` có sẵn trong MIR, còn quyết định bỏ chèn kiểm tra tiền/hậu điều kiện lúc chạy vẫn dựa vào chứng minh của M7 (`crates/gt-oblig/src/driver.rs:355–381`).
 
 ## 2. Lớp lỗi Grit chặn (với mức bằng chứng)
 | lớp lỗi | cơ chế | bằng chứng chính |

@@ -151,6 +151,12 @@ Ba trong bốn là hướng chặt hơn (không phải lỗ hổng an toàn nế
 - **Oracle mức chương trình (bằng chứng, không phải chứng minh):** chỉ phủ chương trình một kiểu số nguyên, hàm phụ ≤ 3, mảng ≤ 2, không struct/enum/số thực; chỉ thấy vi phạm trên đầu vào đã thử (biên + ngẫu nhiên).
 - **Không chèn kiểm cho `Drop`/unwinding:** abort của check lúc chạy kết thúc tiến trình (D3), không chạy `Drop`.
 
+### Phạm vi của `--checks=cross`
+
+- Cross chỉ xoá một `Assert` có sẵn trong MIR khi M7 đề nghị xoá và `gt-invcheck` xác nhận chính khối đó. Nếu bộ kiểm bỏ cuộc hoặc không xác nhận khối, Cross giữ `Assert` (`crates/gt-driver/src/crosscheck.rs:16–37`, `crates/gt-oblig/src/driver.rs:362–381`).
+- M7 có thể dùng khoảng trả về `ret_iv` tại lời gọi trực tiếp (`crates/gt-oblig/src/analysis.rs:2960–2966`). Cross đưa khoảng của hàm đang xét vào mục tiêu chứng minh `ret_goal`, để trống bảng khoảng dùng ở lời gọi và lọc theo kết quả từng `Assert` (`crates/gt-invcheck/src/lib.rs:130–131,1398,1937–1949`, `crates/gt-driver/src/crosscheck.rs:26–35`). Vì vậy, dù khoảng chưa được chứng nhận, Cross vẫn có thể xoá một `Assert` nếu cả hai bên chứng minh được kiểm tra đó.
+- Với tiền/hậu điều kiện (`Pre`/`Post`) M7 đã chứng minh và có thể kiểm lúc chạy, chỉ `--checks=all` chèn thêm kiểm tra từ `proven_insert`. Cross không xác nhận độc lập quyết định bỏ chèn này (`crates/gt-oblig/src/analysis.rs:3245–3256`, `crates/gt-oblig/src/driver.rs:355–374`).
+
 ### Những gì oracle không quan sát được (M7; luật grit-contract §3.3, Giang 2026-10-08)
 Oracle mức chương trình (`gt-oblig/tests/oracle.rs`) so MIR giữ-mọi-check với MIR đã tỉa trên cùng đầu vào. Nó MÙ với:
 - **Chương trình bị từ chối bởi kiểm tra khác:** mọi chương trình có E0902 (vd `⊲` nhắc tham số bị gán lại) không có hành vi lúc chạy nào để so. Lỗ hổng #4 (chứng minh `⊲` bằng giá trị hiện tại của tham số bị gán lại) nằm đúng chỗ này; chỉ `tests/decisions2.rs` (golden chính xác) giết được nó.
