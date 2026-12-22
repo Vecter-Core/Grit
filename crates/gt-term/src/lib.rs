@@ -46,7 +46,40 @@ pub struct E0701Site {
     pub rankable: bool,
 }
 
-fn index_fns<'a>(items: &'a [Item], out: &mut BTreeMap<NodeId, &'a FnItem>) {
+/// Mỗi lần đọc □ có thể chạy mã. Chỉ thay bằng số khi toàn bộ cây là
+/// phép tính nguyên thuần và từng kết quả trung gian nằm trong kiểu M4.
+fn loop_constant(t: &TypesOutput, e: &Expr) -> Option<i128> {
+    let gt_types::Ty::Int(ty) = t.types.get(&e.id)? else {
+        return None;
+    };
+    let v = match &e.kind {
+        ExprKind::Lit(l) => {
+            let LitKind::Int(s) = &l.kind else {
+                return None;
+            };
+            let n = i128::try_from(gt_types::int_literal_value(s)?.0).ok()?;
+            if l.negative { -n } else { n }
+        }
+        ExprKind::Binary { op, lhs, rhs } => {
+            let a = loop_constant(t, lhs)?;
+            let b = loop_constant(t, rhs)?;
+            match op {
+                BinaryOp::Add => a.checked_add(b)?,
+                BinaryOp::Sub => a.checked_sub(b)?,
+                BinaryOp::Mul => a.checked_mul(b)?,
+                _ => return None,
+            }
+        }
+        _ => return None,
+    };
+    (v >= ty.min_val() && (v < 0 || v as u128 <= ty.max_val())).then_some(v)
+}
+
+fn index_items<'a>(
+    items: &'a [Item],
+    out: &mut BTreeMap<NodeId, &'a FnItem>,
+    constants: &mut BTreeMap<NodeId, &'a Expr>,
+) {
     for it in items {
         match &it.kind {
             ItemKind::Fn(f) => {
@@ -57,13 +90,19 @@ fn index_fns<'a>(items: &'a [Item], out: &mut BTreeMap<NodeId, &'a FnItem>) {
                     out.insert(m.id, &m.func);
                 }
             }
-            ItemKind::Mod(m) => index_fns(&m.items, out),
+            ItemKind::Const(c) => {
+                constants.insert(it.id, &c.value);
+            }
+            ItemKind::Mod(m) => index_items(&m.items, out, constants),
             _ => {}
         }
     }
 }
 
 struct Tx<'a> {
+    constants: &'a BTreeMap<NodeId, &'a Expr>,
+    used: BTreeMap<NodeId, i128>,
+    saw_const: bool,
     t: &'a TypesOutput,
     body: &'a Body,
     /// tên tham số → local (cho biến thể của hàm, nơi tên không qua `LocalId` của thân)
@@ -71,6 +110,14 @@ struct Tx<'a> {
 }
 
 impl Tx<'_> {
+    fn const_hint(&self) -> &'static str {
+        if self.saw_const {
+            ". Với hằng □, thử đặt `m ≔ N` trước vòng rồi dùng `m`"
+        } else {
+            ""
+        }
+    }
+
     fn local_of(&self, e: &Expr) -> Option<Local> {
         let ExprKind::Path(p) = &e.kind else {
             return None;
@@ -103,7 +150,7 @@ impl Tx<'_> {
     }
 
     /// Dịch biểu thức nguyên tuyến tính thành `Term` theo `Var(local)` / `Var(LEN_BASE + local)`.
-    fn term(&self, e: &Expr) -> Option<Term> {
+    fn term(&mut self, e: &Expr) -> Option<Term> {
         match &e.kind {
             ExprKind::Lit(l) => match &l.kind {
                 LitKind::Int(s) => {
@@ -113,7 +160,15 @@ impl Tx<'_> {
                 }
                 _ => None,
             },
-            ExprKind::Path(_) => {
+            ExprKind::Path(p) => {
+                if let Some(Res::Def(d)) = self.t.resolve.uses.get(&p.id) {
+                    let node = self.t.defs().get(d.index())?.node;
+                    let expr = self.constants.get(&node)?;
+                    self.saw_const = true;
+                    let v = loop_constant(self.t, expr)?;
+                    self.used.insert(node, v);
+                    return Some(Term::int(v));
+                }
                 let l = self.local_of(e)?;
                 self.is_int_local(l).then(|| Term::var(l.index() as VarId))
             }
@@ -169,7 +224,7 @@ fn conjuncts<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
 }
 
 /// Các ứng viên biến thể tự suy từ điều kiện `while`: một vế `a < b`, `a <= b`, `a > b`, `a >= b`.
-fn inferred_candidates(tx: &Tx<'_>, cond: &Expr) -> Vec<Term> {
+fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
     let mut cs = Vec::new();
     conjuncts(cond, &mut cs);
     let mut out = Vec::new();
@@ -1077,8 +1132,9 @@ pub fn check_termination(
 ) -> TermOutput {
     let mut bag = Diagnostics::new(LIMIT);
     let mut fns: BTreeMap<NodeId, &FnItem> = BTreeMap::new();
+    let mut constants = BTreeMap::new();
     for p in &t.resolve.programs {
-        index_fns(&p.items, &mut fns);
+        index_items(&p.items, &mut fns, &mut constants);
     }
     let bodies: Vec<&Body> = m.bodies.iter().filter(|b| b.kind == BodyKind::Fn).collect();
     let by_node: BTreeMap<NodeId, usize> = bodies
@@ -1092,6 +1148,7 @@ pub fn check_termination(
     };
     let mut info = base.clone();
     info.loops.clear();
+    info.loop_constants.clear();
     info.fn_variant.clear();
     info.scc.clear();
 
@@ -1112,7 +1169,14 @@ pub fn check_termination(
                 params.insert(n.clone(), Local(i as u32));
             }
         }
-        let tx = Tx { t, body: b, params };
+        let mut tx = Tx {
+            t,
+            body: b,
+            params,
+            used: BTreeMap::new(),
+            saw_const: false,
+            constants: &BTreeMap::new(),
+        };
         match tx.term(&c.expr) {
             Some(term) => {
                 info.fn_variant.insert(b.node, term);
@@ -1253,9 +1317,17 @@ pub fn check_termination(
                 params.insert(n.clone(), Local(i as u32));
             }
         }
-        let tx = Tx { t, body: b, params };
+        let mut tx = Tx {
+            t,
+            body: b,
+            params,
+            used: BTreeMap::new(),
+            saw_const: false,
+            constants: &constants,
+        };
         let mut specs: Vec<LoopSpec> = Vec::new();
         for li in &b.loops {
+            tx.saw_const = false;
             let head = li.head.index() as u32;
             let span = (li.span.start, li.span.end);
             let mut push = |term: Term, cand: u32, given: bool| {
@@ -1291,7 +1363,7 @@ pub fn check_termination(
                         "E0702",
                         li.node,
                         v.span,
-                        "biểu thức `↓` không thuộc dạng tuyến tính theo biến nguyên (và `xs.len()`) mà bộ kiểm hỗ trợ".to_string(),
+                        "biểu thức `↓` không thuộc dạng tuyến tính theo biến nguyên (và `xs.len()`) mà bộ kiểm hỗ trợ".to_string() + tx.const_hint(),
                     )),
                 },
                 (LoopShape::Infinite, None) => {
@@ -1313,7 +1385,7 @@ pub fn check_termination(
                     }
                 }
                 (LoopShape::While, None) => {
-                    let mut cands = li.cond.as_ref().map(|c| inferred_candidates(&tx, c)).unwrap_or_default();
+                    let mut cands = li.cond.as_ref().map(|c| inferred_candidates(&mut tx, c)).unwrap_or_default();
                     if cands.is_empty()
                         && let Some(c) = li.cond.as_ref()
                     {
@@ -1332,7 +1404,7 @@ pub fn check_termination(
                             "E0701",
                             li.node,
                             li.span,
-                            "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string(),
+                            "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string() + tx.const_hint(),
                         ));
                     } else {
                         for (k, c) in cands.into_iter().enumerate() {
@@ -1359,6 +1431,9 @@ pub fn check_termination(
                         .to_string(),
                 ));
             }
+        }
+        if !tx.used.is_empty() {
+            info.loop_constants.insert(b.key.clone(), tx.used);
         }
         if !specs.is_empty() {
             info.loops.insert(b.key.clone(), specs);
