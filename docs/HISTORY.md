@@ -848,3 +848,11 @@ Kiểm lại trên 232fb6d4, preflight từng lô đạt, các lệnh sau exit 0
 - `GT_SRC=<mẫu> target/debug/examples/rankbench` cho R8=true với vòng tăng theo tham số dương và R8=false với chương trình chỉ trả 1.
 
 Cổng đầy đủ trong clone sạch, Windows, CI và benchmark đầy đủ CHƯA KIỂM. Không đổi TCB, READINESS, nhãn hay winlist.
+
+## R9PROBE — 2026-12-22, Codex, nền e97cdde6
+
+- #2 KHÔNG DỰNG ĐƯỢC khoảng sai. M7 dùng ret_iv trước khi có chứng nhận độc lập. Cross chỉ lọc discharged_blocks (gt-oblig/src/driver.rs:362–366). Chuỗi first → f trả 2 cho phép xoá hai Assert trong useit, nhưng mẫu có thể trả 0 dừng ở precondition.
+- #3 BÁC BỎ với phép gán bool và vị từ thuần. MIR tính lời gọi vào biến tạm trước khi ghi đích (gt-mir/src/build/expr.rs:358–379,1197,1217–1221). Cả hai dừng ở div_by_zero.
+- #4 ĐÃ TÁI HIỆN FB-20. Test f303bdbd đỏ (101), sửa b7334adb xanh (0), tắt sửa đỏ lại (101). Đổi thứ tự b,c trong bộ sinh hai hoán vị kiểm N0901. Chưa thấy khoảng sai hoặc vòng tròn chứng minh.
+- #5 BÁC BỎ các đường đã thử. Trait đòi dấu chấm phẩy (gt-parser/src/parser.rs:873, E0101), spawn bị chặn E0901 (gt-oblig/src/driver.rs:177–191), lời gọi trong Pre/Post đều qua judge_pres (gt-oblig/src/analysis.rs:2947) và dừng ở precondition.
+- Preflight, dựng runtime release và gritc debug, cargo fmt --all, cargo clippy -p gt-oblig --all-targets -- -D warnings, cargo test -p gt-oblig -- --test-threads=2 đều exit 0 (152 qua, 0 lỗi, 0 bỏ qua). Sau sửa chạy gritc check --json và run --json nếu xanh, mặc định, cross, ranking, cross + ranking, proven. 11 mẫu × 5 cấu hình, 10 check đỏ (1), 45 xanh (0), run LLVM 20 exit 0 và 25 abort đúng loại (70). Cả 10 ca #4 có N0901. Cổng sạch, CI, Windows CHƯA KIỂM.

@@ -948,3 +948,10 @@ Trung bình. `crates/rig/src/cli.rs` `cmd_add` và `cmd_new` đổi `\` thành `
 R8PORT tái hiện trên nền `1888a002` bằng `ranking_keeps_truncated_report` (`af364343`, từ R8TRUNC). Bộ sinh tạo 200 hàm đếm lùi có hạng rồi thêm `main` với `⟳ true { }`. M8 giữ 200 E0701 và báo truncated=1. R8 gỡ cả 200 lỗi còn thấy, khiến `gritc check --term=ranking` trả 0 dù vòng cuối vô hạn.
 
 Sửa `15b4c5cd` trong `ranking::apply_with` giữ nguyên báo cáo khi truncated > 0. CLI trả 1, mã lỗi khớp chế độ mặc định. Đúng 200 vòng đếm lùi vẫn qua. Tắt sửa (tay) làm CLI trả 0 và test đỏ lại (Cargo 101).
+
+## FB-20 — R9 bỏ sót hàm đệ quy khi hai chu trình chung cạnh (2026-12-22)
+
+- Codex, R9PROBE #4, nhóm (a) M7. Mẫu Grit trong `crates/gt-oblig/tests/contracts.rs::overlapping_cycles_keep_precondition_in_both_orders` (f303bdbd).
+- Trước sửa, `gritc check` (interpreter) xanh, exit 0. Thứ tự a,b,c cho 0 N0901 ở `one(c(4u32))`, thứ tự a,c,b cho 1. Hàm c luôn trả 1 nên chưa thấy âm tính giả về an toàn.
+- DFS chỉ đánh dấu đoạn ngăn xếp khi gặp cạnh lùi. Sau khi duyệt a → b → a, cạnh c → b gặp b đã xong. M7 lập tóm tắt cho c dù có chu trình a → c → b → a.
+- b7334adb dùng Kosaraju không đệ quy trên lời gọi trực tiếp, loại cả thành phần nhiều đỉnh và hàm tự gọi khỏi tóm tắt. Không đổi chính sách giữ kiểm của `--checks=all`, mutability hay cổng ĐỎ/ICE.
