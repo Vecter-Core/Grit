@@ -831,37 +831,46 @@ fn ret_summaries(m: &MirOutput, info: &mut ProgInfo) {
         v.dedup();
         v
     };
-    // DFS: 1 = trên ngăn xếp, 2 = xong; gặp lại nút đang trên ngăn xếp ⇒ mọi nút từ đó tới đỉnh nằm trên chu trình
-    let mut state: BTreeMap<gt_ast::NodeId, u8> = BTreeMap::new();
-    let mut order: Vec<gt_ast::NodeId> = Vec::new();
-    let mut cyclic: BTreeSet<gt_ast::NodeId> = BTreeSet::new();
+    // Kosaraju không đệ quy. Lượt đầu giữ hậu thứ tự để tính tóm tắt.
+    let mut callers: BTreeMap<_, Vec<_>> = BTreeMap::new();
+    let mut cyclic = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    let mut order = Vec::new();
     for &root in fns.keys() {
-        if state.contains_key(&root) {
+        let mut stack = vec![(root, false)];
+        while let Some((n, exiting)) = stack.pop() {
+            if exiting {
+                order.push(n);
+            } else if seen.insert(n) {
+                stack.push((n, true));
+                for c in callees(fns[&n]).into_iter().rev() {
+                    if c == n {
+                        cyclic.insert(n);
+                    } else if fns.contains_key(&c) {
+                        callers.entry(c).or_default().push(n);
+                        stack.push((c, false));
+                    }
+                }
+            }
+        }
+    }
+    // Trên đồ thị đảo, mỗi lượt gom trọn một thành phần liên thông mạnh.
+    // Thành phần đơn chỉ đệ quy nếu có cạnh tự gọi (đã đánh dấu ở trên).
+    seen.clear();
+    for &root in order.iter().rev() {
+        if !seen.insert(root) {
             continue;
         }
-        let mut stack: Vec<(gt_ast::NodeId, Vec<gt_ast::NodeId>, usize)> =
-            vec![(root, callees(fns[&root]), 0)];
-        state.insert(root, 1);
-        while let Some(top) = stack.last_mut() {
-            if top.2 < top.1.len() {
-                let c = top.1[top.2];
-                top.2 += 1;
-                let Some(cb) = fns.get(&c) else { continue };
-                match state.get(&c) {
-                    None => {
-                        state.insert(c, 1);
-                        stack.push((c, callees(cb), 0));
+        let mut stack = vec![root];
+        while let Some(n) = stack.pop() {
+            if let Some(preds) = callers.get(&n) {
+                for &p in preds {
+                    if seen.insert(p) {
+                        cyclic.insert(root);
+                        cyclic.insert(p);
+                        stack.push(p);
                     }
-                    Some(1) => {
-                        let at = stack.iter().position(|e| e.0 == c).unwrap_or(0);
-                        cyclic.extend(stack[at..].iter().map(|e| e.0));
-                    }
-                    _ => {}
                 }
-            } else {
-                let (n, _, _) = stack.pop().expect("không rỗng");
-                state.insert(n, 2);
-                order.push(n);
             }
         }
     }
