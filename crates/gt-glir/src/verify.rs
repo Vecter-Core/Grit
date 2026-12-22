@@ -99,7 +99,8 @@ fn inst_def(i: &Inst) -> Option<&str> {
         | Inst::FieldPtr { d, .. }
         | Inst::IndexPtr { d, .. }
         | Inst::Phi { d, .. } => Some(d),
-        Inst::Call { d, .. } => d.as_deref(),
+        Inst::ICall { d, .. } | Inst::Call { d, .. } => d.as_deref(),
+
         Inst::Store { .. } | Inst::AtomicStore { .. } => None,
     }
 }
@@ -118,7 +119,8 @@ fn ret_ty(i: &Inst) -> Option<Ty> {
         Inst::ICmp { .. } | Inst::FCmp { .. } => Some(Ty::I1),
         Inst::Cast { to, .. } => Some(to.clone()),
         Inst::FieldPtr { .. } | Inst::IndexPtr { .. } => Some(Ty::Ptr),
-        Inst::Call { ret, .. } => Some(ret.clone()),
+        Inst::ICall { ret, .. } | Inst::Call { ret, .. } => Some(ret.clone()),
+
         Inst::Store { .. } | Inst::AtomicStore { .. } => None,
     }
 }
@@ -157,10 +159,13 @@ fn inst_value_tys(i: &Inst) -> Vec<&Ty> {
         | Inst::Phi { ty, .. } => vec![ty],
         Inst::Cast { from, to, .. } => vec![from, to],
         Inst::IndexPtr { elem, .. } => vec![elem],
-        Inst::Call {
+        Inst::ICall {
+            d: Some(_), ret, ..
+        }
+        | Inst::Call {
             d: Some(_), ret, ..
         } => vec![ret],
-        Inst::Call { d: None, .. } => vec![],
+        Inst::ICall { d: None, .. } | Inst::Call { d: None, .. } => vec![],
     }
 }
 
@@ -181,6 +186,7 @@ fn inst_opds(i: &Inst) -> Vec<&Opd> {
         Inst::Store { val, ptr, .. } => vec![val, ptr],
         Inst::FieldPtr { ptr, .. } => vec![ptr],
         Inst::IndexPtr { ptr, idx, .. } => vec![ptr, idx],
+        Inst::ICall { target, args, .. } => target.iter().chain(args).collect(),
         Inst::Call { args, .. } => args.iter().collect(),
         Inst::Phi { ins, .. } => ins.iter().map(|(v, _)| v).collect(),
     }
@@ -253,7 +259,7 @@ fn for_each_ty<'a>(m: &'a Module, mut f: impl FnMut(&'a str, &'a Ty)) {
         for b in &g.blocks {
             for i in &b.insts {
                 inst_value_tys(i).into_iter().for_each(|t| f(&g.name, t));
-                if let Inst::Call { ret, .. } = i {
+                if let Inst::Call { ret, .. } | Inst::ICall { ret, .. } = i {
                     f(&g.name, ret);
                 }
                 for o in inst_opds(i) {
@@ -295,6 +301,8 @@ pub fn verify(m: &Module) -> Vec<String> {
     if too_deep {
         return out;
     }
+
+    // Tên bắt đầu bằng dấu mở ngoặc không thể in rồi đọc lại.
     for n in m
         .funcs
         .iter()
@@ -302,7 +310,7 @@ pub fn verify(m: &Module) -> Vec<String> {
         .chain(m.decls.iter().map(|d| &d.name))
     {
         if n.starts_with('(') {
-            out.push(format!("G0116: tên dành riêng cho icall {n}"));
+            out.push(format!("G0116: tên hàm không hợp lệ {n}"));
         }
     }
     let mut dseen = BTreeSet::new();
@@ -434,15 +442,13 @@ fn verify_statics(m: &Module, out: &mut Vec<String>) {
                     }
                 }
                 for i in &b.insts {
-                    if let Inst::Call { callee, args, .. } = i {
-                        if callee.starts_with('(') {
-                            if let Some(Opd::Func(t)) = args.first() {
-                                stack.push(t);
-                            } else {
-                                stack.extend(funcs.keys().copied());
-                            }
-                            continue;
+                    if let Inst::ICall { target, .. } = i {
+                        if let Some(Opd::Func(t)) = target {
+                            stack.push(t);
+                        } else {
+                            stack.extend(funcs.keys().copied());
                         }
+                    } else if let Inst::Call { callee, args, .. } = i {
                         stack.push(callee.as_str());
                         // `gritrt_spawn(fn @t, …)` chạy `@t`: cạnh gọi ẩn (ngoài ADR §4.1 — bảo thủ, xem báo cáo S9)
                         if callee == SPAWN
@@ -668,7 +674,12 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
             for t in inst_value_tys(i) {
                 check_value_ty(&mut cx, "lệnh", t);
             }
-            if let Inst::Call {
+            if let Inst::ICall {
+                d: Some(d),
+                ret: Ty::Void,
+                ..
+            }
+            | Inst::Call {
                 d: Some(d),
                 ret: Ty::Void,
                 ..
@@ -910,45 +921,47 @@ fn check_inst(
                 _ => cx.err("G0307", format!("fieldptr {idx} ngoài struct {ty:?}")),
             }
         }
+        Inst::ICall {
+            params: ps,
+            target,
+            args: av,
+            ret,
+            ..
+        } => {
+            let Some(target) = target else {
+                cx.err("G0117", "icall thiếu chữ ký hoặc đích".into());
+                return;
+            };
+            if opd_ty(cx, target, bi, ii, None) != Some(Ty::Ptr) || matches!(target, Opd::Null) {
+                cx.err("G0117", "icall cần đích ptr khác null".into());
+            }
+            if let Opd::Func(t) = target
+                && !cx
+                    .m
+                    .funcs
+                    .iter()
+                    .any(|g| g.name == *t && crate::signature_matches(g, ps, ret))
+            {
+                cx.err("G0117", format!("icall sai chữ ký @{t}"));
+            }
+            if ps.len() != av.len() {
+                cx.err("G0117", "icall sai số đối số".into());
+            }
+            for p in ps {
+                if ty_check(p, 0).is_err() {
+                    cx.err("G0309", "icall vượt giới hạn kiểu".into());
+                }
+                check_value_ty(cx, "icall", p);
+            }
+            for (a, p) in av.iter().zip(ps) {
+                if opd_ty(cx, a, bi, ii, None).as_ref() != Some(p) {
+                    cx.err("G0117", "icall sai kiểu đối số".into());
+                }
+            }
+        }
         Inst::Call {
             ret, callee, args, ..
         } => {
-            if callee.starts_with('(') {
-                let (Ok(ps), Some((target, av))) =
-                    (crate::parse::indirect_params(callee), args.split_first())
-                else {
-                    cx.err("G0117", "icall thiếu chữ ký hoặc đích".into());
-                    return;
-                };
-                if opd_ty(cx, target, bi, ii, None) != Some(Ty::Ptr) || matches!(target, Opd::Null)
-                {
-                    cx.err("G0117", "icall cần đích ptr khác null".into());
-                }
-                if let Opd::Func(t) = target
-                    && !cx
-                        .m
-                        .funcs
-                        .iter()
-                        .any(|g| g.name == *t && crate::signature_matches(g, &ps, ret))
-                {
-                    cx.err("G0117", format!("icall sai chữ ký @{t}"));
-                }
-                if ps.len() != av.len() {
-                    cx.err("G0117", "icall sai số đối số".into());
-                }
-                for p in &ps {
-                    if ty_check(p, 0).is_err() {
-                        cx.err("G0309", "icall vượt giới hạn kiểu".into());
-                    }
-                    check_value_ty(cx, "icall", p);
-                }
-                for (a, p) in av.iter().zip(ps) {
-                    if opd_ty(cx, a, bi, ii, None) != Some(p) {
-                        cx.err("G0117", "icall sai kiểu đối số".into());
-                    }
-                }
-                return;
-            }
             let sig =
                 cx.m.decls
                     .iter()

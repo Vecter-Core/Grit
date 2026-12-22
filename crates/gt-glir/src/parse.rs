@@ -366,6 +366,10 @@ fn parse_inst(line: &str) -> R<Inst> {
         }
         "call" | "icall" => {
             let (ret, r) = ty_then(rest)?;
+            enum Target {
+                Direct(String),
+                Indirect(Vec<Ty>),
+            }
             let (callee, r) = if op == "icall" {
                 let (sig, args) = r
                     .trim_start()
@@ -373,13 +377,7 @@ fn parse_inst(line: &str) -> R<Inst> {
                     .ok_or("icall thiếu dấu đóng")?;
                 let ps = indirect_params(&format!("{sig})"))?;
                 (
-                    format!(
-                        "({})",
-                        ps.iter()
-                            .map(crate::print::ty)
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ),
+                    Target::Indirect(ps),
                     args.trim_start()
                         .strip_prefix('(')
                         .ok_or("icall thiếu toán hạng")?,
@@ -391,19 +389,31 @@ fn parse_inst(line: &str) -> R<Inst> {
                     .ok_or("call thiếu tên")?
                     .split_once('(')
                     .ok_or("call thiếu (")?;
-                (ident(name)?, args)
+                (Target::Direct(ident(name)?), args)
             };
             let args = r.trim_end().strip_suffix(')').ok_or("call thiếu `)`")?;
             let args = split_top(args)
                 .into_iter()
                 .map(parse_opd)
                 .collect::<R<Vec<_>>>()?;
-            Ok(Inst::Call {
-                d,
-                ret,
-                callee,
-                args,
-            })
+            match callee {
+                Target::Direct(callee) => Ok(Inst::Call {
+                    d,
+                    ret,
+                    callee,
+                    args,
+                }),
+                Target::Indirect(params) => {
+                    let mut args = args.into_iter();
+                    Ok(Inst::ICall {
+                        d,
+                        ret,
+                        params,
+                        target: args.next(),
+                        args: args.collect(),
+                    })
+                }
+            }
         }
         "phi" => {
             let (t, r) = ty_then(rest)?;

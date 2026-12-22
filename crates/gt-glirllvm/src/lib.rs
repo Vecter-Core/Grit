@@ -1040,6 +1040,7 @@ impl<'c> Cx<'c, '_> {
                 let i = self.int(idx, vals, slots)?;
                 (d, self.gep(lt, p, i)?.into())
             }
+            Inst::ICall { .. } => return Err("icall ngoài tập con".into()),
             Inst::Call {
                 d,
                 ret,

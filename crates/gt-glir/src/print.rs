@@ -226,12 +226,24 @@ fn inst(i: &Inst) -> String {
         } => {
             let a = args.iter().map(opd).collect::<Vec<_>>().join(", ");
             let dst = d.as_ref().map_or_else(String::new, |d| format!("%{d} = "));
-            let (op, prefix) = if callee.starts_with('(') {
-                ("icall", "")
-            } else {
-                ("call", "@")
-            };
-            format!("{dst}{op} {} {prefix}{callee}({a})", ty(ret))
+            format!("{dst}call {} @{callee}({a})", ty(ret))
+        }
+        Inst::ICall {
+            d,
+            ret,
+            params,
+            target,
+            args,
+        } => {
+            let dst = d.as_ref().map_or_else(String::new, |d| format!("%{d} = "));
+            let ps = params.iter().map(ty).collect::<Vec<_>>().join(", ");
+            let a = target
+                .iter()
+                .chain(args)
+                .map(opd)
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{dst}icall {} ({ps})({a})", ty(ret))
         }
         Inst::Phi { d, ty: t, ins } => format!(
             "%{d} = phi {} {}",

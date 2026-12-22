@@ -1568,26 +1568,26 @@ fn exec_frame(
                 return Outcome::OutOfFuel;
             }
             *fuel -= 1;
-            if let Inst::Call {
-                d,
-                callee,
-                args: cargs,
-                ret,
-            } = i
-            {
+            if let Inst::Call { d, args: cargs, .. } | Inst::ICall { d, args: cargs, .. } = i {
                 if depth >= 128 {
                     return Outcome::OutOfFuel;
                 }
-                if callee == "gritrt_spawn" && !glob.funcs.contains_key("gritrt_spawn") {
+                if matches!(i,Inst::Call{callee,..} if callee=="gritrt_spawn")
+                    && !glob.funcs.contains_key("gritrt_spawn")
+                {
                     if let Err(o) = spawn_call(&mut st, cargs, fuel, depth, glob) {
                         return o;
                     }
                     continue;
                 }
-                let (target_fn, cargs) = if callee.starts_with('(') {
-                    let (Ok(ps), Some((target, av))) =
-                        (crate::parse::indirect_params(callee), cargs.split_first())
-                    else {
+                let target_fn = if let Inst::ICall {
+                    params: ps,
+                    target,
+                    ret,
+                    ..
+                } = i
+                {
+                    let Some(target) = target else {
                         return ub("icall thiếu chữ ký hoặc đích".into());
                     };
                     let Ok(Val::Ptr(FUNCTION_REGION, index)) = st.opd(target) else {
@@ -1599,12 +1599,14 @@ fn exec_frame(
                     else {
                         return ub("icall ngoài module".into());
                     };
-                    if !crate::user_function(g) || !crate::signature_matches(g, &ps, ret) {
+                    if !crate::user_function(g) || !crate::signature_matches(g, ps, ret) {
                         return ub("icall sai đích hoặc chữ ký".into());
                     }
-                    (Some(g), av)
+                    Some(g)
+                } else if let Inst::Call { callee, .. } = i {
+                    glob.funcs.get(callee.as_str()).copied()
                 } else {
-                    (glob.funcs.get(callee.as_str()).copied(), cargs.as_slice())
+                    return ub("lệnh gọi sai".into());
                 };
                 let mut vals = Vec::new();
                 for a in cargs {
@@ -1614,6 +1616,9 @@ fn exec_frame(
                     }
                 }
                 let Some(g) = target_fn else {
+                    let Inst::Call { callee, .. } = i else {
+                        return ub("icall thiếu thân".into());
+                    };
                     match runtime_call(callee, &vals, st.mem, glob) {
                         Ok(v) => {
                             if let (Some(d), Some(v)) = (d, v) {
@@ -1658,7 +1663,8 @@ fn exec_frame(
             }
             let r: Result<(), String> = (|| {
                 match i {
-                    Inst::Phi { .. } | Inst::Call { .. } => {}
+                    Inst::ICall { .. } | Inst::Phi { .. } | Inst::Call { .. } => {}
+
                     Inst::Bin { d, op, ty, a, b } => {
                         let w = ty.bits().ok_or("bin không nguyên")?;
                         let v = binop(*op, w, st.int(a)?, st.int(b)?)?;

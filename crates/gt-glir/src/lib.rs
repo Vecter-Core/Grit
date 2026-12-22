@@ -266,8 +266,14 @@ pub enum Inst {
         ptr: Opd,
         idx: Opd,
     },
-    /// ADR-P2-14: callee là tên trực tiếp hoặc chữ ký (T, ...) của icall.
-    /// Với icall, toán hạng đầu là đích, các toán hạng còn lại là đối số.
+    ICall {
+        d: Option<String>,
+        ret: Ty,
+        params: Vec<Ty>,
+        /// None chỉ để verifier báo G0117 khi văn bản thiếu đích.
+        target: Option<Opd>,
+        args: Vec<Opd>,
+    },
     Call {
         d: Option<String>,
         ret: Ty,
