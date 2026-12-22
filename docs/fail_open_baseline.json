@@ -408,6 +408,7 @@
 "crates/gt-types/src/check/mod.rs|let _ =|let _ = self.expr(e, None);",
 "crates/gt-types/src/check/mod.rs|unwrap_or|let st = self.cx.self_ty.clone().unwrap_or(Ty::Err);",
 "crates/gt-types/src/check/mod.rs|unwrap_or|let ty = f.sig.params.get(i).cloned().unwrap_or(Ty::Err);",
+"crates/gt-types/src/check/mod.rs|unwrap_or|self.err(\"E0301\", n, self.expr_spans.get(&n).copied().unwrap_or(_sig.span),",
 "crates/gt-types/src/check/pat.rs|_ =>|_ => None,",
 "crates/gt-types/src/check/pat.rs|_ =>|_ => false,",
 "crates/gt-types/src/check/pat.rs|_ =>|_ => return false,",
