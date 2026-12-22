@@ -400,3 +400,22 @@ fn mutr8_shared_position() {
         "không được báo đã nhận khi vẫn giữ lỗi"
     );
 }
+
+/// Bộ kiểm chỉ được gọi cho thân CÓ site E0701 xếp hạng được: thân M8 đã nhận hay không có vòng không tốn công kiểm (và không
+/// phụ thuộc ngân sách của nó).
+#[test]
+fn ranking_checks_only_bodies_with_a_rankable_site() {
+    let src = "ƒ accepted(n: u8) → u8 ! ∅ { μi ≔ 0u8; ⟳ i < n { i ← i + 1u8; } i }\n\
+               ƒ stuck(n: u8) → u8 ! ∅ { μi ≔ 0u8; ⟳ i != n { i ← i + 1u8; } i }\n\
+               ƒ main() → u8 ! ∅ { stuck(accepted(3u8)) }\n";
+    static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let spy = |b: &gt_mir::Body,
+               c: &[Vec<gt_oblig::ir::Prop>],
+               rf: &std::collections::BTreeMap<usize, Vec<gt_oblig::ir::Term>>,
+               o: &gt_invcheck::Options| {
+        SEEN.lock().unwrap().push(b.key.clone());
+        gt_invcheck::check_body_term(b, c, rf, o)
+    };
+    assert_eq!(e0701_after(src, &spy), (1, 0));
+    assert_eq!(*SEEN.lock().unwrap(), ["main::stuck"]);
+}
