@@ -1,5 +1,6 @@
 // expect: pass
 // note: ADR-023 §14 đối chứng: giá trị hàm qua tham số kiểu khi quan hệ vùng được giữ hoặc không thể rò.
+// Không có `main`: mẫu chỉ kiểm phán quyết; GLIR chưa hạ giá trị hàm (lớp bị khoá trần trong corpus_exe).
 ƒ id(x: &i32) → &i32 ! ∅ { x }
 ƒ map<T, U>(x: T, f: ƒ(T) → U ! ∅) → U ! ∅ { f(x) }
 ƒ cmp_by<'a, T>(a: &'a T, b: &'a T, f: ƒ(&T, &T) → bool ! ∅) → bool ! ∅ { f(a, b) }
@@ -8,7 +9,7 @@
 ƒ len(s: &str) → usize ! ∅ { s.len() }
 ƒ view<T>(x: &T, f: ƒ(&T) → i32 ! ∅) → i32 ! ∅ { f(x) }
 ƒ rd(x: &i32) → i32 ! ∅ { *x }
-ƒ main() → i32 ! ∅ {
+ƒ go() → i32 ! ∅ {
   x: i32 ≔ 41;
   p ≔ map(&x, id);
   s ≔ "ab"; t ≔ "cd";

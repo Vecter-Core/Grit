@@ -1,0 +1,6 @@
+// expect: pass
+// note: FB-TRAITLT-4 đối chứng: kiểu không có lifetime thì impl ghi `Self` hay ghi tên kiểu đều được.
+▢ P { v: i32 }
+⊏ Tr { ƒ f(&self, a: Self, b: P) → (Self, P) ! ∅; }
+⊐ Tr for P { ƒ f(&self, a: P, b: Self) → (P, Self) ! ∅ { (a, b) } }
+ƒ main() → i32 ! ∅ { p ≔ P { v: 1 }; q ≔ p.f(P { v: 2 }, P { v: 3 }); q.0.v +% q.1.v }

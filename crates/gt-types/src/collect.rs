@@ -1105,9 +1105,11 @@ impl<'a> Env<'a> {
             .map(|s| region::region_of(s, &mut anon))
             .collect();
         let mut self_i = 0usize;
+        let mut self_at: Vec<Vec<usize>> = Vec::new();
         for p in &sig.params {
             match &p.kind {
                 ParamKind::SelfParam(k) => {
+                    self_at.push(Vec::new());
                     self_kind = Some(*k);
                     // `&self`/`&!self`: một vị trí region ẩn (đếm cho elision); rồi các vị trí của kiểu `Self` của impl
                     let mut rs = Vec::new();
@@ -1128,6 +1130,7 @@ impl<'a> Env<'a> {
                 }
                 ParamKind::Named { ty, .. } => {
                     let pt = self.lower_ty(ty, cx);
+                    self_at.push(region::self_positions(ty, &|p| self.lt_count_of(p)));
                     let mut sl = Vec::new();
                     region::slots(ty, &mut sl, &|p| self.lt_count_of(p), &cx.self_slots);
                     self.check_alias_slots(ty, &pt, sl.len(), "E0315");
@@ -1166,6 +1169,7 @@ impl<'a> Env<'a> {
         let mut output_self: Vec<bool> = Vec::new();
         let mut output_inv: Vec<bool> = Vec::new();
         if let Some(rt) = &sig.ret {
+            self_at.push(region::self_positions(rt, &|p| self.lt_count_of(p)));
             let mut sl = Vec::new();
             region::slots(rt, &mut sl, &|p| self.lt_count_of(p), &cx.self_slots);
             self.check_alias_slots(rt, &ret, sl.len(), "E0315");
@@ -1226,6 +1230,8 @@ impl<'a> Env<'a> {
                 input_self,
                 output_self,
                 output_inv,
+                self_lts: cx.self_slots.len(),
+                self_at,
             },
         );
         FnSigInfo {

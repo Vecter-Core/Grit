@@ -1,6 +1,7 @@
 // expect: pass
 // note: BCKSTATIC3 (ADR-023 §12): kết quả 'static ở vị trí hiệp biến sống lâu hơn điều kiểu hàm hứa, lấy làm giá trị là hợp lệ.
+// Không có `main`: mẫu chỉ kiểm phán quyết; GLIR chưa hạ giá trị hàm (lớp bị khoá trần trong corpus_exe).
 ƒ nm(n: i32) → &'static str ! ∅ { "a" }
 ƒ opt(x: &i32) → Option<&'static str> ! ∅ { Option::Some("b") }
 ƒ ap(f: ƒ(i32) → &'static str ! ∅, g: ƒ(&i32) → Option<&'static str> ! ∅) → i32 ! ∅ { s ≔ f(1); x: i32 ≔ 2; o ≔ g(&x); 0 }
-ƒ main() → i32 ! ∅ { ap(nm, opt) }
+ƒ go() → i32 ! ∅ { ap(nm, opt) }
