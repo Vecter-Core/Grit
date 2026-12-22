@@ -1,0 +1,5 @@
+// expect: fail E0404
+// note: BCKSTATIC3: 'static ở vị trí BẤT BIẾN của kết quả vẫn bị từ chối (kiểu hàm không giữ được ràng buộc hai chiều).
+ƒ mk(n: i32) → Cell<Option<&'static i32>> ! ∅ { Cell::new(Option::None) }
+ƒ ap(f: ƒ(i32) → Cell<Option<&'static i32>> ! ∅) → i32 ! ∅ { c ≔ f(1); 0 }
+ƒ main() → i32 ! ∅ { ap(mk) }
