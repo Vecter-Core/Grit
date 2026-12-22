@@ -31,6 +31,22 @@ Bằng chứng yêu cầu trước khi đổi trạng thái TCB (hợp đồng �
 | Cổng liền mạch (MỚI NHẤT) | **XANH trên `312eaf6`** (clone sạch, `TEST_PASSED=1298 FAILED=0 SUITES=275`, 2026-12-04; ADR-P2-13 §14.7 **C3 ĐÃ ĐÁP ỨNG**) — gồm S17 (`&str ==`), S18 (đệ quy qua `Ref`), S19 | chép: HISTORY (dòng cổng `312eaf6`); trên mã SAU (mẫu C1, ngưỡng nâng) cổng CHƯA chạy |
 | Cổng liền mạch (cũ) | XANH trên `cfb0337` (1115/0, 250 bộ, 2026-12-02); mã `irnorm` (`a8a98e9`) và `gt-glirllvm/src` (`9408ed4`) là tổ tiên của `cfb0337` | chép: HISTORY; tổ tiên **kiểm phiên này** (`git merge-base --is-ancestor`). `corpus_exe` thuộc đơn vị `gt-glirllvm` của `gate.sh` (đọc mã, không đo riêng) |
 
+### 2.1 L16-3(a) — Hàm người dùng thiếu chữ ký GLIR
+
+Cả bảy chương trình đều truyền thẳng tên hàm làm đối số. Không có trường hợp lưu trong struct hoặc Vec, chọn theo nhánh, trả về hay truyền cho Mutex::with trong lớp này.
+
+Trong `crates/gt-glirgen/src/body.rs`, tra chữ ký thất bại trước khi đọc đối số (3842–3847). Nếu chỉ gỡ bước này, hằng tên hàm ở đối số còn vướng nhánh `Operand::Const(_)` (870). Trong thân hàm nhận đối số, gọi qua tham số còn vướng `Callee::Value` (3840). Các lý do tiếp theo dưới đây suy từ mã, **CHƯA ĐO** trên compiler thay đổi.
+
+| Tệp trong `tests/pass` | Hình dạng ở `main` | Trở ngại tiếp theo (CHƯA ĐO) |
+|---|---|---|
+| `206_fn_value_with_cap_param.gt` | `apply(emit, &o)`, hàm nhận `&Cap<Out>` | Hằng `emit`, rồi `f(out)` |
+| `208_bc_fn_value_ref_param.gt` | `ap(id, &x)`, hàm trả tham chiếu | Hằng `id`, rồi `f(x)` |
+| `E0901_ok_fn_without_pre_as_value.gt` | `ap(dbl, 3)`, gọi trực tiếp `inc` riêng | Hằng `dbl`, rồi `f(x)` |
+| `E0901_ok_pre_fn_wrapped_as_value.gt` | `ap(pos_or_zero, 0)`, truyền hàm bọc kiểm điều kiện | Hằng `pos_or_zero`, rồi `f(x)` |
+| `fnty_effects_div.gt` | `apply(w, 1u32)`, hiệu ứng `div` | Hằng `w`, rồi `f(x)` |
+| `fnty_effects_io.gt` | `apply(w, 1u32)`, hiệu ứng `io` | Hằng `w`, rồi `f(x)` |
+| `fnty_effects_mem.gt` | `apply(w, 1u32)`, hiệu ứng `mem` | Hằng `w`, rồi `f(x)` |
+
 ## 3. Đánh giá
 - Điều kiện (i) **NGUYÊN VĂN ("chỉ khác tên") KHÔNG ĐẠT**: bậc 0 = 46/18213. Lý do không phải lỗi mà là hai đường hạ khác nhau ở thượng nguồn (Q6).
 - Điều kiện (i) **ĐỌC LẠI** thành "hành vi trùng 3 đường + Guard đầy đủ trên đường mới + IR trùng sau chuẩn hoá bậc 1 có lập luận, phần còn khác được phân loại" — **có bằng chứng** (bảng trên) trên mã đã qua cổng xanh.
