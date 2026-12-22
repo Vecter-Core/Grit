@@ -472,3 +472,5 @@ Do chọn impl bằng kiểu đã xoá vùng, E0311 từ chối cả impl trait 
 
 - M4 từ chối lấy phương thức qua tên trait làm giá trị (E0309). Có thể gọi trực tiếp hoặc truyền hàm bọc. Chốt ICE ở MIR vẫn giữ theo ADR-022 §8.
 - Khi bung bí danh làm tăng số vị trí lifetime so với cú pháp, M4 từ chối đầu đề impl (E0311), tham số, kết quả và thao tác đọc hoặc khởi tạo trường struct (E0315). Hãy ghi kiểu đầy đủ. Chỉ khai báo trường chưa dùng vẫn được phép. So sánh số vị trí không kiểm chứng thứ tự hoặc tính tương đương của các lifetime khi số lượng bằng nhau.
+- Q90: hai phần tử khác nhau của một mảng con trỏ được coi là một (`ps[0][{ ps[1] ← &z; 1 }]` ⇒ E0403); mượn `&!self` trong lúc tính `self.p[i]` cũng ⇒ E0403. Tính giá trị vào một biến trước.
+- Q91: hợp đồng chạm `Drop` bị E0801 nếu một impl `Drop` bất kỳ trong chương trình tạo luồng, kể cả của kiểu khác.

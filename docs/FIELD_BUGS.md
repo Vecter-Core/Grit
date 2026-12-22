@@ -999,3 +999,8 @@ Test đỏ 2f91ae1a gồm E0901_trait_a1_pre, E0901_trait_a5_post_only_g và E09
 - Sửa: lấy cả local chỉ số/đầu mút lát; trỏ-tới bắc cầu và cập nhật qua `Deref`; xét `Callee::Value` nhiễm. Chỉ thêm cảnh báo.
 - Test: `tests/warn/S202_secret_via_{table_index,double_ref,reseated_ref,chosen_fn}.gt`, trước sửa chỉ có S201.
 - Còn lại: luồng ngầm qua rẽ nhánh và xuyên hàm không theo dõi (KNOWN_LIMITATIONS).
+
+## FB-LOCK-NAME — kiểu thiếu `#level` mượn cấp của kiểu trùng tên ngắn (2026-12-22)
+
+- `Mutex<T, b::L>` với `b::L` không có `#level` được nhận nếu module khác có `a::L` mang `#level`. Không thấy đường tới khoá chết (hai kiểu dùng chung tên hiệu ứng `lock(L)` và cùng cấp, lồng nhau vẫn E0502), nhưng trái luật "mỗi cấp khoá phải khai `#level`".
+- Sửa trong `call_effects` (gt-effects): kiểm `level` của chính ADT. Hồi quy `E0502_level_missing_same_short_name.gt`. Tìm bằng đọc chéo khác họ mô hình.
