@@ -1,5 +1,7 @@
 # STATUS — trạng thái hiện tại của Grit (ĐỌC TỆP NÀY ĐẦU TIÊN)
 
+**TRAITPRE (2026-12-22)** — FB-TRAITPRE-1 sửa tại 684b6192. Corpus, 344 test gt-types/gt-oblig và golden GLIR đạt trên Linux. Cổng sạch CHƯA KIỂM. Chờ kiến trúc sư xem xét biến thể ↓ ở trait.
+
 **MAINPRE (2026-12-21)** — FB-MAINPRE-1 sửa tại 45e04aea. Corpus và 213 test gt-oblig/gt-term đạt trên Linux, chờ cổng sạch.
 
 **RIGAUTO (2026-12-20, Codex)** — `rig test --auto` giữ phản ví dụ khi không thể thử tiếp và báo CHƯA KẾT LUẬN nếu chưa chạy xong lần nào do hết nhiên liệu (`98fea436`, fix2 `0d992d73`). Linux rig 100 đạt, 3 bỏ qua, bắt 5/5 đột biến tay. Windows CHƯA KIỂM. CHỜ cổng sạch.

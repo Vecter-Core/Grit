@@ -955,3 +955,9 @@ Sửa `15b4c5cd` trong `ranking::apply_with` giữ nguyên báo cáo khi truncat
 - Trước sửa, `gritc check` (interpreter) xanh, exit 0. Thứ tự a,b,c cho 0 N0901 ở `one(c(4u32))`, thứ tự a,c,b cho 1. Hàm c luôn trả 1 nên chưa thấy âm tính giả về an toàn.
 - DFS chỉ đánh dấu đoạn ngăn xếp khi gặp cạnh lùi. Sau khi duyệt a → b → a, cạnh c → b gặp b đã xong. M7 lập tóm tắt cho c dù có chu trình a → c → b → a.
 - b7334adb dùng Kosaraju không đệ quy trên lời gọi trực tiếp, loại cả thành phần nhiều đỉnh và hàm tự gọi khỏi tóm tắt. Không đổi chính sách giữ kiểm của `--checks=all`, mutability hay cổng ĐỎ/ICE.
+
+### FB-TRAITPRE-1 — Gọi trực tiếp bỏ qua hợp đồng trait (2026-12-22)
+
+Trên 7251723a, lời gọi qua kiểu cụ thể chỉ dùng chữ ký impl. Cả khi trait yêu cầu n > 0 mà người gọi truyền 0 và khi trait yêu cầu result < 2 mà impl trả 5, check đều xanh. FB-C25 chỉ chặn đường gọi qua tham số kiểu.
+
+Test đỏ 3d837a66 gồm E0901_trait_a1_pre, E0901_trait_a5_post_only_g và E0901_trait_diff. Sửa 684b6192 đối chiếu tại impl, giữ trường hợp trait không khai hợp đồng. Mẫu trait_contract_copy đổi tên tham số và chép cả hai loại điều kiện. Bộ sinh tools/traitpre_oracle.py bắt được khi tắt sửa và khi thay phép hội bằng phép tuyển trong so sánh literal.
