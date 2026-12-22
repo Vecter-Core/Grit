@@ -411,8 +411,8 @@ impl<'a> Gen<'a> {
         if self.nslots(&me) == 0 || seen.contains(&me) {
             return false;
         }
-        // kiểu đệ quy không đều có thể lớn mãi: quá sâu thì coi là có nối (bảo thủ)
-        if seen.len() >= 64 {
+        // kiểu đệ quy không đều có thể lớn mãi, thậm chí gấp đôi mỗi tầng: quá sâu hoặc quá lớn thì coi là có nối (bảo thủ)
+        if seen.len() >= 64 || !small_ty(&me, &mut 512) {
             return true;
         }
         seen.push(me);
@@ -1188,6 +1188,20 @@ impl<'a> Gen<'a> {
         self.n += 1;
         names.insert(r.clone(), v);
         v
+    }
+}
+
+/// Kiểu có không quá `left` nút (dừng ngay khi vượt).
+fn small_ty(t: &Ty, left: &mut u32) -> bool {
+    if *left == 0 {
+        return false;
+    }
+    *left -= 1;
+    match t {
+        Ty::Ref(_, t) | Ty::Array(t, _) | Ty::Slice(t) | Ty::RawPtr(_, t) => small_ty(t, left),
+        Ty::Tuple(ts) | Ty::Adt(_, ts) => ts.iter().all(|t| small_ty(t, left)),
+        Ty::Fn(ps, r, _) => ps.iter().all(|t| small_ty(t, left)) && small_ty(r, left),
+        _ => true,
     }
 }
 

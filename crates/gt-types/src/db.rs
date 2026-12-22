@@ -734,7 +734,8 @@ impl TypeDb {
         self.lang
             .get(&Lang::Secret)
             .and_then(|d| self.adts.get(d))
-            .is_some_and(|s| s.module == module)
+            // thiếu `Secret` trong cơ sở kiểu: coi là của prelude ⇒ người gọi từ chối (fail-closed)
+            .is_none_or(|s| s.module == module)
     }
 
     /// Có nguồn drop glue nào trong chương trình không (`drop` người dùng hoặc `Owned`). Không ⇒ mọi glue rỗng.
