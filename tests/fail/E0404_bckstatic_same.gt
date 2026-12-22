@@ -1,0 +1,3 @@
+// expect: fail E0404
+ƒ pick<'a>(x: &'a i32, y: &'a i32) → &'a i32 ! ∅ { x }
+ƒ main() → i32 ! ∅ { a ≔ 1; b ≔ 2; f ≔ pick; *f(&a, &b) }

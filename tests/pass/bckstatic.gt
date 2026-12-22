@@ -29,3 +29,5 @@
     g(&x);
     apply(id, &x)
 }
+⊔ Choice<'a> { Pair(&'static i32, &'a i32), Empty }
+ƒ read<'a>(e: Choice<'a>, fallback: &'static i32) → &'static i32 ! ∅ { ⌥ e { Choice::Pair(r, t) ↦ r, Choice::Empty ↦ fallback } }

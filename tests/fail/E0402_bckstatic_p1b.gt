@@ -1,4 +1,4 @@
 // expect: fail E0402
 ▢ Sm { r: &!'static i32 }
 ƒ two(a: &!i32, b: &!i32) ! ∅ { *a ← 1; *b ← 2; }
-ƒ main() → i32 ! ∅ { μx: i32 ≔ 0; s1 ≔ Sm { r: &!x }; s2 ≔ Sm { r: &!x }; two(s1.r, s2.r); 0 }
+ƒ probe(x: &!'static i32) → i32 ! ∅ { s1 ≔ Sm { r: &!*x }; s2 ≔ Sm { r: &!*x }; two(s1.r, s2.r); 0 }

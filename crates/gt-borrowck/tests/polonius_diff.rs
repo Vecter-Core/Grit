@@ -489,4 +489,12 @@ fn static_regressions_both_solvers() {
         }
     }
     assert!(count >= 15);
+    // Bản gốc p1b có cả xung đột mượn và hai khoản vay vượt phạm vi.
+    let (n,p,_) = both("▢ Sm { r: &!'static i32 }
+ƒ two(a: &!i32, b: &!i32) ! ∅ { *a ← 1; *b ← 2; }
+ƒ main() → i32 ! ∅ { μx: i32 ≔ 0; s1 ≔ Sm { r: &!x }; s2 ≔ Sm { r: &!x }; two(s1.r, s2.r); 0 }
+").expect("M4/M5 sạch");
+    for got in [n,p] {
+        assert_eq!(got, ["E0402","E0404"]);
+    }
 }
