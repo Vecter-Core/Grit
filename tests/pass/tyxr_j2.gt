@@ -1,0 +1,3 @@
+// expect: pass
+// note: FB-TYXR-4 suy toán hạng phân nhánh của phép cộng trả Option
+ƒ main() → i32 ! ∅ { o: Option<i32> ≔ (⎇ true { 1 } ⇝ { 2 }) +? 3; ⌥ o { Some(x) ↦ x, None ↦ 0 } }

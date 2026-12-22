@@ -332,7 +332,22 @@ impl<'e, 'a> Checker<'e, 'a> {
             }
             Add | Sub | Mul | Div | Rem | AddWrap | SubWrap | MulWrap | AddSat | SubSat
             | MulSat | AddChecked | SubChecked | MulChecked => {
-                let lt = self.expr(lhs, expect);
+                let checked = matches!(op, AddChecked | SubChecked | MulChecked);
+                let operand = if checked {
+                    expect.and_then(|t| {
+                        let Ty::Adt(d, args) = self.infer.shallow(t) else {
+                            return None;
+                        };
+                        if Some(d) == self.lang(Lang::Option) {
+                            args.into_iter().next()
+                        } else {
+                            None
+                        }
+                    })
+                } else {
+                    expect.cloned()
+                };
+                let lt = self.expr(lhs, operand.as_ref());
                 let rt = self.expr(rhs, Some(&lt));
                 self.same_operand(&lt, &rt, rhs);
                 let intonly = !matches!(op, Add | Sub | Mul | Div | Rem);
@@ -366,7 +381,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                         );
                     }
                 }
-                if matches!(op, AddChecked | SubChecked | MulChecked) {
+                if checked {
                     self.option_of(lt, e.id, e.span)
                 } else {
                     lt
@@ -763,6 +778,12 @@ impl<'e, 'a> Checker<'e, 'a> {
             }
         }
         let Ty::Adt(d, args) = self.infer.resolve(&adt_ty) else {
+            self.err(
+                "E0301",
+                path.id,
+                path.span,
+                "literal `Self { … }` cần kiểu struct".to_string(),
+            );
             return Ty::Err;
         };
         let Some(adt) = self.env.db.adts.get(&d).cloned() else {
@@ -889,7 +910,9 @@ impl<'e, 'a> Checker<'e, 'a> {
                 None => cur = Some(t.clone()),
                 Some(c) => {
                     let c = c.clone();
-                    self.coerce(t, &c, *n, *sp, sp.end);
+                    if !self.try_unsize(t, &c, *n) {
+                        self.coerce(t, &c, *n, *sp, sp.end);
+                    }
                 }
             }
         }
@@ -917,7 +940,9 @@ impl<'e, 'a> Checker<'e, 'a> {
             }
             Some(x) => {
                 let et = self.expr(x, expect);
-                self.join(&[(tt, then_b.id, then_b.span), (et, x.id, x.span)], expect)
+                // MIR hạ đuôi nhánh then qua expr_into, không hạ trực tiếp nút khối.
+                let tail = then_b.tail.as_ref().map_or(then_b.id, |t| t.id);
+                self.join(&[(tt, tail, then_b.span), (et, x.id, x.span)], expect)
             }
         }
     }

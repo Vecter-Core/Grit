@@ -1,0 +1,6 @@
+// expect: pass
+// note: FB-TYXR-7 tra phương thức có cả impl tổng quát và ràng buộc cùng trait
+⊏ Tr { ƒ ping(&self) → i32 ! ∅; }
+⊐ <T> Tr for T { ƒ ping(&self) → i32 ! ∅ { 1 } }
+ƒ use_tr<X: Tr>(x: X) → i32 ! ∅ { x.ping() }
+ƒ main() → i32 ! ∅ { use_tr(3) }

@@ -1,0 +1,6 @@
+// expect: pass
+// note: FB-TYXR-6 suy tham số phương thức từ kiểu W chứa lát
+▢ W<T> { s: T }
+▢ S { n: i32 }
+⊐ S { ƒ wrap<T>(&self, x: T) → W<T> ! ∅ { W { s: x } } }
+ƒ main() → i32 ! ∅ { a: [i32; 2] ≔ [1, 2]; s ≔ S { n: 0 }; w2: W<&[i32]> ≔ s.wrap(&a); w2.s[1] }

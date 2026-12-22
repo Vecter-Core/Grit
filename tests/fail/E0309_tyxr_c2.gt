@@ -1,0 +1,7 @@
+// expect: fail E0309
+// note: FB-TYXR-3 lấy T::get làm giá trị phải báo E0309
+⊏ Get { ƒ get(&self) → i32 ! ∅; }
+▢ A { v: i32 }
+⊐ Get for A { ƒ get(&self) → i32 ! ∅ { self.v } }
+ƒ run<T: Get>(x: &T) → i32 ! ∅ { f ≔ T::get; f(x) }
+ƒ main() → i32 ! ∅ { a ≔ A { v: 7 }; run(&a) }
