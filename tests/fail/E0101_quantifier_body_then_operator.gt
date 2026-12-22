@@ -1,0 +1,3 @@
+// expect: fail E0101
+// note: FB-PARSE-1. Thân lượng từ là ⎇: `⇒ false` từng rơi ra NGOÀI lượng từ (hợp đồng đổi nghĩa). Phải đặt ngoặc.
+ƒ f(b: bool) → i32 ! ∅ ⊳ (∃ i ∈ 0..0 : ⎇ b { true } ⇝ { false } ⇒ false) { 1 }

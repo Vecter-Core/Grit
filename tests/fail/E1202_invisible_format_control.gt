@@ -1,0 +1,5 @@
+// expect: fail E1202
+// note: FB-LEX-1. U+206A (điều khiển hiển thị cũ, vô hình) trong chú thích.
+ƒ main() → i32 ! ∅ { // a⁪b
+  1
+}
