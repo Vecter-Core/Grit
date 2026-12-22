@@ -466,6 +466,18 @@ Chọn impl qua ràng buộc trait dùng `Ty` đã xoá vùng. Vì vậy mỗi v
 
 Ở đầu vào phương thức, ngoài các vùng do thay `Self`, chỉ nhận lifetime ẩn hoặc của chính phương thức. Impl được ghi `'static` tại một vị trí khi và chỉ khi trait cũng ghi `'static` tại đúng vị trí đó (bổ sung 2026-12-22, kiến trúc sư, trả lời Q89): bên gọi qua trait đã phải chứng minh `'static` theo chữ ký trait. Không đồng nhất các vùng trait để độc lập. Vẫn kiểm quan hệ kết quả với khoản mượn Self và phương sai như trước. Xem FB-TRAITLT-1 và FB-TRAITLT-2.
 
+### 14. Giá trị hàm qua tham số kiểu (FNGEN, 2026-12-22, kiến trúc sư, Giang có thể đảo)
+
+`Ty::Fn` không mang vùng, và trong thân generic tham số kiểu có 0 vị trí vùng, nên quan hệ mà giá trị hàm tạo ra (kết quả mượn từ tham số, ghi tham số này vào tham số kia) chỉ áp được tại nơi thế tham số kiểu: chữ ký lời gọi (kể cả tham số kiểu của impl) và khi dựng ADT có trường hàm. "Vị trí nhận" là kết quả của kiểu hàm, chỗ dưới `&!`/con trỏ thô, chỗ bất biến. Với một `Ty::Fn` khai báo có tham số kiểu được thế bằng kiểu mang vùng:
+
+1. Không vị trí nhận nào chứa vùng: không ràng buộc (vd `ƒ(&T, &T) → bool`).
+2. Có vị trí nhận: mọi vùng của các tham số kiểu trong kiểu hàm đó được đồng nhất hai chiều.
+3. Có vị trí nhận và kiểu hàm có tham chiếu/lifetime của riêng nó ở đầu vào hoặc ở vị trí nhận, hoặc lồng kiểu hàm khác: từ chối E0404.
+
+Bổ sung cùng ngày (đọc chéo bằng họ mô hình khác):
+- Hàm generic nhận kiểu hàm nhắc tham số kiểu mà lấy làm GIÁ TRỊ (`g ≔ call_it`, `m ≔ mk`) bị E0404 khi tham số kiểu mang tham chiếu: kiểu của giá trị không còn ghi ràng buộc phải áp lúc gọi. Gọi trực tiếp vẫn được.
+- Nới: tham chiếu riêng của kiểu hàm ở đầu vào chỉ bị từ chối khi kết quả mang vùng, hoặc khi có chỗ nhận CÙNG kiểu (đã xoá vùng) trong tham số kiểu. Lý do đúng: §12 đòi mọi vùng khai ở đầu vào của giá trị hàm độc lập, nên giá trị hàm chỉ buộc được hai vùng với nhau qua tham số kiểu của chính nó, và khi đó hai chỗ có cùng kiểu.
+
 ## ADR-024 — M6: oracle động, độ phủ bộ sinh, tấn công hai phía (theo lệnh của Giang 2026-10-06; ADR-023 §10b)
 **Phạm vi:** công cụ TEST ngoài TCB, trong `crates/gt-borrowck/tests/` (`support/oracle.rs`, `support/progen.rs`, `oracle.rs`). Độc lập với mã phân tích của borrowck: không dùng `gt-borrowck`, `gt-dataflow`, liveness/tập khoản vay tĩnh; chỉ đọc cấu trúc MIR của `gt-mir`.
 

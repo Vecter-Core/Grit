@@ -909,3 +909,8 @@ Bản sửa TRAITLT từ chối nhầm khi trait và impl cùng ghi `'static` �
 ### BCKSTATIC2/3 (2026-12-22)
 
 Sửa hai âm tính giả của M6 có UAF stack thực chạy trên LLVM (trả 7 thay vì 41): FB-BCK-STATIC-1 (trường khai `'static`) và FB-BCK-STATIC-2 (giá trị hàm). ADR-023 §12. Test đỏ 7b90e29b, sửa 9442c6d9, 5f2b1271, 37f0b5f9; BCKSTATIC3 bỏ từ chối nhầm hàm trả `'static` hiệp biến (test ca5fed08, sửa 228ed00a). Đã chạy: gt-borrowck (gồm oracle 7 test), gt-types, corpus_e2e, golden_glir, tám bước cổng nhẹ GREEN (Linux). Snapshot chẩn đoán cập nhật cho mẫu mới. Đột biến: CHƯA XONG khi viết mục này, sổ sẽ ở `docs/MUT_BCKSTATIC.jsonl`. Cổng đầy đủ trong clone sạch: CHƯA KIỂM.
+
+### FNGEN (2026-12-22)
+
+FB-BCK-STATIC-3, test đỏ 25d2ed77, sửa a2ef33e7, ADR-023 §14. `rig check` lib/std, 3 app, 7 ví dụ giữ xanh sau sửa. Đột biến BCKSTATIC: 48 tự động, 40 bị giết, 8 sống (6 ở chốt ICE phòng thủ, 2 ở bước tìm impl theo thành viên), sổ `docs/MUT_BCKSTATIC.jsonl`. Đột biến FNGEN và cổng đầy đủ clone sạch: CHƯA KIỂM khi viết mục này.
+- FNGEN-HOF (2026-12-22): đọc chéo tìm thêm 3 biến thể (hàm bậc cao generic lấy làm giá trị), đỏ trước rồi sửa; gỡ hai kiểu từ chối nhầm (`with_mut`, tích luỹ vào `&!i32`), khoá bằng `tests/pass/fngen_callbacks_mut.gt` và `E0404_fngen_own_into_sink`.

@@ -985,3 +985,8 @@ Test đỏ 2f91ae1a gồm E0901_trait_a1_pre, E0901_trait_a5_post_only_g và E09
 ### FB-TRAITLT-2 (2026-12-22) — ÂM TÍNH GIẢ, UAF stack thực chạy
 
 Điều phối viên chạy a5 và đọc 7 thay vì 41 sau khi ghi đè stack. Self chỉ ở kết quả nên tập vùng Self lấy từ đầu vào rỗng. Impl buộc tham chiếu cục bộ vào vùng đầu đề rồi trả trong Self. Kiểm nguồn vùng đầu vào theo khai báo phương thức, E0311. Hồi quy `E0311_traitlt_a5.gt`. Cả hai có bộ sinh `tools/traitlt_oracle.py`.
+
+## FB-BCK-STATIC-3 — quan hệ vùng của giá trị hàm mất khi đi qua tham số kiểu (2026-12-22)
+
+**ÂM TÍNH GIẢ, UAF stack thực chạy trên LLVM (trả 7 thay vì 41).** `map<T, U>(x: T, f: ƒ(T) → U)` gọi với `id` cho kết quả vùng tự do; cùng dạng `Option::map` của lib/std. Tìm ra khi đọc phản biện bản sửa BCKSTATIC. Gốc: `walk` trả true ngay ở `Ty::Fn`, còn thân generic không thấy vùng của `T`. Test đỏ 25d2ed77, sửa a2ef33e7, luật ở ADR-023 §14. Hồi quy `tests/fail/E0404_fngen_*.gt` (8), đối chứng `tests/pass/fngen_generic_fn_values.gt`.
+- Biến thể tìm sau bản sửa đầu: hàm bậc cao generic lấy làm giá trị (`E0404_fngen_hof_value`, `_hof_builder`, `_hof_param`); trước sửa cả ba chạy LLVM trả 7 thay vì 41. Nay từ chối tại chỗ lấy giá trị.
