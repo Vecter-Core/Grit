@@ -1432,6 +1432,23 @@ pub fn check_termination(
                 ));
             }
         }
+        // Với m ≔ N, cung cấp cùng sự kiện cho toán hạng N khi m là
+        // biến của ứng viên. M7 vẫn xử lý phép gán và mọi luồng tới m.
+        for st in b.blocks.iter().flat_map(|bb| &bb.statements) {
+            use gt_mir::{Const, Operand, Rvalue, StatementKind};
+            if let StatementKind::Assign(dst, Rvalue::Use(Operand::Const(Const::Item { node, .. }))) =
+                &st.kind
+                && dst.projection.is_empty()
+                && !b.locals[dst.local.index()].mutable
+                && specs
+                    .iter()
+                    .any(|sp| sp.vars.contains(&(dst.local.index() as VarId)))
+                && let Some(expr) = constants.get(node)
+                && let Some(v) = loop_constant(t, expr)
+            {
+                tx.used.insert(*node, v);
+            }
+        }
         if !tx.used.is_empty() {
             info.loop_constants.insert(b.key.clone(), tx.used);
         }
