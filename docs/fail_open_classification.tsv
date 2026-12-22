@@ -10,10 +10,12 @@ crates/gt-borrowck/src/lib.rs	125	unwrap_or	AN TOÀN		chỉ chọn span cho nhã
 crates/gt-borrowck/src/polonius.rs	102	unwrap_or_default	AN TOÀN		R2 (nghiên cứu): biến môi trường đột biến GT_POLO_BREAK; vắng = mã thật, không làm hỏng gì.	let brk = std::env::var("GT_POLO_BREAK").unwrap_or_default();
 crates/gt-borrowck/src/polonius.rs	224	_ =>	AN TOÀN		R2 Polonius: câu lệnh khác Assign/StorageDead không cấp hay giết khoản mượn (giống check.rs:80).	_ => {}
 crates/gt-borrowck/src/regions.rs	298	_ =>	AN TOÀN		field_slots gọi defend khi thiếu trường hoặc sai biến thể, dẫn đến ICE E9901	_ => None,
-crates/gt-borrowck/src/regions.rs	409	is_some_and	AN TOÀN		ADT không có `lang` ⇒ không phải interior_mutable ⇒ đi tiếp tính bất biến theo trường (đúng); ADT thiếu trong db ⇒ defend + trả true (bất biến, bảo thủ).	.is_some_and(gt_types::Lang::interior_mutable)
-crates/gt-borrowck/src/regions.rs	444	_ =>	AN TOÀN		ty_invariant: kiểu không chứa region (int/bool/char/str/never/param) ⇒ false vì không có vị trí region (region_slots cũng cho 0); Adt xét qua đối số kiểu.	_ => false,
-crates/gt-borrowck/src/regions.rs	502	_ =>	AN TOÀN		relate: kiểu không có vị trí region (region_slots `_ => 0`) nên không có gì để ràng buộc; nhất quán với region_slots.	_ => {}
-crates/gt-borrowck/src/regions.rs	566	let _ =	AN TOÀN		`let _ = pty;` chỉ tránh cảnh báo biến không dùng.	let _ = pty;
+crates/gt-borrowck/src/regions.rs	491	is_some_and	AN TOÀN		ADT không có `lang` ⇒ không phải interior_mutable ⇒ đi tiếp tính bất biến theo trường (đúng); ADT thiếu trong db ⇒ defend + trả true (bất biến, bảo thủ).	.is_some_and(gt_types::Lang::interior_mutable)
+crates/gt-borrowck/src/regions.rs	526	_ =>	AN TOÀN		ty_invariant: kiểu không chứa region (int/bool/char/str/never/param) ⇒ false vì không có vị trí region (region_slots cũng cho 0); Adt xét qua đối số kiểu.	_ => false,
+crates/gt-borrowck/src/regions.rs	584	_ =>	AN TOÀN		relate: kiểu không có vị trí region (region_slots `_ => 0`) nên không có gì để ràng buộc; nhất quán với region_slots.	_ => {}
+crates/gt-borrowck/src/regions.rs	648	let _ =	AN TOÀN		`let _ = pty;` chỉ tránh cảnh báo biến không dùng.	let _ = pty;
+crates/gt-borrowck/src/regions.rs	1028	_ =>	AN TOÀN		sink_types: kiểu còn lại không có vị trí vùng thì không cần gom; nếu có vị trí vùng mà chưa được duyệt thì defend (ICE, từ chối).	_ => {
+crates/gt-borrowck/src/regions.rs	1115	_ =>	AN TOÀN		fn_types: kiểu không chứa kiểu hàm KHAI BÁO (nguyên thuỷ, Param) nên không có quan hệ để áp; tham số kiểu thế bằng kiểu hàm có chữ ký đã được kiểm tại toán hạng.	_ => {}
 crates/gt-codegen-llvm/src/lower.rs	226	_ =>	AN TOÀN		find_main: không có hoặc nhiều hơn một `main` đều trả internal (ICE), không chọn bừa.	_ => internal("có nhiều hàm `main`"),
 crates/gt-codegen-llvm/src/lower.rs	644	is_some_and	AN TOÀN		Chỉ trong inject_post (chèn lỗi test GRITC_FAULT làm IR XẤU hơn); không thấy lời gọi thì trả internal, không im lặng.	.is_some_and(|c| c.get_name().to_bytes() == b"gritrt_abort")
 crates/gt-codegen-llvm/src/lower.rs	690	let _ =	AN TOÀN		Chèn lỗi test: bỏ qua kết quả đặt cờ fast-math chỉ làm lỗi chèn mất tác dụng (test sẽ đỏ), không làm IR thật bớt an toàn; Guard-post vẫn chạy sau.	let _ = i.set_fast_math_flags(

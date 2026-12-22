@@ -1,0 +1,8 @@
+// expect: fail E0404
+// note: FB-BCK-STATIC-3 (ADR-023 §14): như map nhưng là phương thức của impl generic (dạng Option::map của lib/std).
+ƒ id(x: &i32) → &i32 ! ∅ { x }
+▢ W<T> { v: T }
+⊐ <T> W<T> { ƒ map<U>(self, f: ƒ(T) → U ! ∅) → U ! ∅ { f(self.v) } }
+ƒ leak() → &'static i32 ! ∅ { x: i32 ≔ 41; w ≔ W { v: &x }; w.map(id) }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ { p ≔ leak(); c ≔ clob(7); *p }

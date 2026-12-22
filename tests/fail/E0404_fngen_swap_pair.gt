@@ -1,0 +1,5 @@
+// expect: fail E0404
+// note: FB-BCK-STATIC-3 (ADR-023 §14): T có hai vùng: hàm đổi chỗ làm lẫn chúng.
+ƒ sw<X: Copy>(p: (X, X)) → (X, X) ! ∅ { (p.1, p.0) }
+ƒ ap<T>(x: T, f: ƒ(T) → T ! ∅) → T ! ∅ { f(x) }
+ƒ main() → i32 ! ∅ { z: i32 ≔ 1; μk: &i32 ≔ &z; { x: i32 ≔ 41; r ≔ ap((&z, &x), sw); k ← r.0; }; *k }

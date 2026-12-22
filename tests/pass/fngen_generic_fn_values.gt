@@ -1,0 +1,18 @@
+// expect: pass
+// note: ADR-023 §14 đối chứng: giá trị hàm qua tham số kiểu khi quan hệ vùng được giữ hoặc không thể rò.
+ƒ id(x: &i32) → &i32 ! ∅ { x }
+ƒ map<T, U>(x: T, f: ƒ(T) → U ! ∅) → U ! ∅ { f(x) }
+ƒ cmp_by<'a, T>(a: &'a T, b: &'a T, f: ƒ(&T, &T) → bool ! ∅) → bool ! ∅ { f(a, b) }
+ƒ same(a: &&str, b: &&str) → bool ! ∅ { a.len() == b.len() }
+ƒ inc(n: i32) → i32 ! ∅ { n +% 1 }
+ƒ len(s: &str) → usize ! ∅ { s.len() }
+ƒ view<T>(x: &T, f: ƒ(&T) → i32 ! ∅) → i32 ! ∅ { f(x) }
+ƒ rd(x: &i32) → i32 ! ∅ { *x }
+ƒ main() → i32 ! ∅ {
+  x: i32 ≔ 41;
+  p ≔ map(&x, id);
+  s ≔ "ab"; t ≔ "cd";
+  b ≔ cmp_by(&s, &t, same);
+  n ≔ map("abc", len);
+  ⎇ b { map(*p, inc) +% view(&x, rd) } ⇝ { 0 }
+}

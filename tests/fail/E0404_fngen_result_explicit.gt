@@ -1,0 +1,7 @@
+// expect: fail E0404
+// note: FB-BCK-STATIC-3 (ADR-023 §14): kết quả là tham chiếu riêng của kiểu hàm nhưng mượn từ T; trước sửa xanh.
+ƒ id(x: &i32) → &i32 ! ∅ { x }
+ƒ go<T>(x: T, f: ƒ(T) → &i32 ! ∅) → &'static i32 ! ∅ { f(x) }
+ƒ leak() → &'static i32 ! ∅ { x: i32 ≔ 41; go(&x, id) }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ { p ≔ leak(); c ≔ clob(7); *p }

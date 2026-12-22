@@ -1,0 +1,6 @@
+// expect: fail E0404
+// note: FB-BCK-STATIC-3 (ADR-023 §14): hàm bậc cao generic lấy làm giá trị rồi gọi, quan hệ T với id mất.
+ƒ id(x: &i32) → &i32 ! ∅ { x }
+ƒ call_it<T>(f: ƒ(&i32) → T ! ∅) → T ! {div} { x: i32 ≔ 41; f(&x) }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! {div} { g ≔ call_it; p ≔ g(id); c ≔ clob(7); *p }

@@ -8,6 +8,7 @@
 "crates/gt-borrowck/src/polonius.rs|unwrap_or_default|let brk = std::env::var(\"GT_POLO_BREAK\").unwrap_or_default();",
 "crates/gt-borrowck/src/regions.rs|_ =>|_ => None,",
 "crates/gt-borrowck/src/regions.rs|_ =>|_ => false,",
+"crates/gt-borrowck/src/regions.rs|_ =>|_ => {",
 "crates/gt-borrowck/src/regions.rs|_ =>|_ => {}",
 "crates/gt-borrowck/src/regions.rs|is_some_and|.is_some_and(gt_types::Lang::interior_mutable)",
 "crates/gt-borrowck/src/regions.rs|let _ =|let _ = pty;",

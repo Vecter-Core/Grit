@@ -1,0 +1,7 @@
+// expect: fail E0404
+// note: ADR-023 §14: tham chiếu riêng của kiểu hàm chảy vào chỗ nhận cùng kiểu trong Q; giết luật nới own_flows.
+ƒ put<T: Copy>(q: &!Option<T>, p: &T) ! ∅ { *q ← Option::Some(*p); }
+ƒ run<Q>(q: Q, f: ƒ(Q, &&i32) ! ∅) ! ∅ { x: i32 ≔ 41; y ≔ &x; f(q, &y); }
+ƒ inner(o: &!Option<&'static i32>) ! ∅ { run(o, put); }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ { μo: Option<&'static i32> ≔ Option::None; inner(&!o); c ≔ clob(7); ⌥ o { Option::Some(r) ↦ *r, Option::None ↦ 0 } }

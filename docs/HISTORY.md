@@ -917,3 +917,7 @@ Sửa hai âm tính giả của M6 có UAF stack thực chạy trên LLVM (trả
 - Đột biến `tools/mut.py gen_file`, từng điều kiện thành false. Tự động `821540c0c4de` (trait, 2 ICE), tự động `41591050c1b3` (chữ ký và impl, 4 ICE), tự động `6f1dc820dec7` (đọc trường, 1 ICE), tự động `9fc6316aaa37` (literal, 1 ICE). Cả 4 lần bộ so mã thoát 1, hoàn nguyên thoát 0.
 - Preflight, dựng runtime release, test gt-types, gt-mir, gt-borrowck và corpus_e2e (296 qua, 0 bỏ qua), fmt và clippy hai crate đã sửa đều thoát 0. Chuyển phân loại `_ => 0` cùng hàm đếm vùng, giữ GHI NHẬN. Không thêm mẫu pass hay test Rust. Cổng đầy đủ và golden_glir CHƯA KIỂM.
 - Cổng giới hạn `gtrt fmt clippy expect doc deletions failopen track` trên Linux trước khi thêm dòng kết quả này, `GATE_RESULT=GREEN` (exit 0), cây `ec73995f8723865cc168f7664237e153cc07b8945f2d14b28964170396e12291`, 645 mục fail-open, 0 mới.
+### FNGEN (2026-12-22)
+
+FB-BCK-STATIC-3, test đỏ 25d2ed77, sửa a2ef33e7, ADR-023 §14. `rig check` lib/std, 3 app, 7 ví dụ giữ xanh sau sửa. Đột biến BCKSTATIC: 48 tự động, 40 bị giết, 8 sống (6 ở chốt ICE phòng thủ, 2 ở bước tìm impl theo thành viên), sổ `docs/MUT_BCKSTATIC.jsonl`. Đột biến FNGEN và cổng đầy đủ clone sạch: CHƯA KIỂM khi viết mục này.
+- FNGEN-HOF (2026-12-22): đọc chéo tìm thêm 3 biến thể (hàm bậc cao generic lấy làm giá trị), đỏ trước rồi sửa; gỡ hai kiểu từ chối nhầm (`with_mut`, tích luỹ vào `&!i32`), khoá bằng `tests/pass/fngen_callbacks_mut.gt` và `E0404_fngen_own_into_sink`.
