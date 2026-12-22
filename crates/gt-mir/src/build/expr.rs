@@ -398,11 +398,14 @@ impl Builder<'_> {
 
     // ---------------- chỗ ----------------
 
-    /// Biểu thức chỉ một chỗ (không tạo tạm)?
+    /// Biểu thức chỉ một chỗ (không tạo tạm)? `f(..).x`, `f(..)[i]` với `f(..)` là tham chiếu cũng là chỗ: autoderef đi qua tham chiếu đó, chép ra
+    /// bản tạm thì phép ghi bị mất (FB-PLACE-1). Phải khớp `is_place` của gt-types, nơi kiểm D5.
     pub(crate) fn is_place_expr(&self, e: &Expr) -> bool {
         match &e.kind {
             ExprKind::Path(p) => matches!(self.res_of(p.id), Some(Res::Local(_) | Res::SelfValue)),
-            ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => self.is_place_expr(base),
+            ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => {
+                self.is_place_expr(base) || matches!(self.ty_of(base), Ok(Ty::Ref(..)))
+            }
             ExprKind::Unary {
                 op: UnaryOp::Deref, ..
             } => true,

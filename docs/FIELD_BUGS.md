@@ -1038,3 +1038,10 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 - Gốc (`gt-codegen-llvm/src/lower.rs`, `aggregate`): toán hạng lớn được chép qua một `alloca` tạm. Ô này không có trong MIR nên không lệnh xoá nào phủ nó. Các đường `repeat`, trả về và tham số đã loại kiểu chứa `Secret` từ trước, riêng `aggregate` thì chưa.
 - Sửa: nguồn và đích là hai local khác nhau, không qua `Deref`, thì chép thẳng vào đích. Không chứng minh được rời nhau thì từ chối (exit 3). Số lần xoá không đổi.
 - Test: `secret_wipe.rs`, bộ kiểm IR nay theo dõi cả `memmove`/`memcpy` và có ba chương trình lớn; trước sửa có 6 vi phạm, sau sửa 0.
+
+## FB-PLACE-1 — ghi vào `f(..)[i]`/`f(..).x` rơi vào bản sao tạm (2026-12-22)
+
+- **SAI KẾT QUẢ ÂM THẦM ở mọi backend** (chung MIR nên so chéo thông dịch/LLVM/GLIR không thấy). Tìm bằng đọc chéo khác họ mô hình.
+- Dạng: `f` trả về `&!T`; `set(&!f(&!a)[0])`, `r ≔ &!f(&!o).x; *r ← 9`, `f(&!o).inner.m()` với `m(&!self)`. Phần tử `Copy` bị chép ra tạm rồi ghi vào tạm. Phần tử không `Copy` thì bị E0407 oan, kể cả khi chỉ đọc một trường.
+- Gốc: `is_place_expr` (gt-mir) chỉ nhìn cú pháp, không biết autoderef đi qua tham chiếu do lời gọi trả về. `is_place` (gt-types) có cùng sai sót nên `&!` qua tham chiếu CHỈ ĐỌC trả về từ hàm cũng được nhận (vô hại khi còn ghi vào bản tạm, thành lỗ D5 nếu chỉ sửa MIR). Sửa cả hai cùng lúc.
+- Oracle mới `autoderef_call_place.rs`: ba cách viết cùng một chỗ phải cho cùng kết quả, 72 chương trình; trước sửa 23 sai. Bản chỉ đọc: 23 được nhận sai, sau sửa đều E0308.

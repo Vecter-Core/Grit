@@ -948,3 +948,4 @@ FB-BCK-STATIC-3, test đỏ 25d2ed77, sửa a2ef33e7, ADR-023 §14. `rig check` 
 - Sau sửa bổ sung, oracle, corpus_e2e, golden_glir, 15 dự án, LLVM r5/r5f/r6/r8 đều giữ kết quả trên, exit 0. CHƯA KIỂM lại toàn bộ hai crate trên 502ac025 theo giới hạn một lượt. Gate tám bước tại 502ac025 exit 1 do thiếu tham chiếu E0313_traitsel_cap_out. 49ec9e0e bổ sung, python3 tools/check_expectations.py và python3 -m unittest tools/test_check_expectations.py exit 0.
 - Chạy lại liền mạch cả tám bước tại 49ec9e0e với cùng lệnh gate ở trên, exit 0 GREEN, cây 2c595a591ea53e4ba1f0c0ccaebf3b2c5b26ec49d1eabc77be38f2d85259dc26. 221 khối tài liệu đạt, 654 mục fail-open, 0 mục mới, TRACK_OK. Sau đó chỉ cập nhật HISTORY và STATUS.
 - FB-SEC-2 (2026-12-22): giá trị lớn chứa `Secret` không còn để lại bản tạm chưa xoá; ghi giới hạn `Secret<Owned<T>>`.
+- FB-PLACE-1 (2026-12-22): ghi qua `f(..)[i]` với `f` trả về `&!T` không còn rơi vào bản tạm; oracle biến hình `autoderef_call_place.rs`.

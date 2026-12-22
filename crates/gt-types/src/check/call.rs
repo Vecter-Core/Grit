@@ -612,7 +612,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             let recv = self.infer.resolve(&bt);
             let ok = match recv {
                 Ty::Ref(..) => Self::ref_chain_mut(&recv) && self.unique_path(base), // V4-02
-                _ => !Self::is_place(base) || self.place_mutable(base),
+                _ => !self.is_place(base) || self.place_mutable(base),
             };
             if !ok {
                 let n = self.place_name(base);

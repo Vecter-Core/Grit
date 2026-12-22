@@ -265,7 +265,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             }
             UnaryOp::BorrowMut => {
                 let t = self.expr(operand, None);
-                if Self::is_place(operand) && !self.place_mutable(operand) {
+                if self.is_place(operand) && !self.place_mutable(operand) {
                     let n = self.place_name(operand);
                     self.immutable_err(
                         operand,

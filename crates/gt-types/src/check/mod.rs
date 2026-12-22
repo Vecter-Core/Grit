@@ -1254,10 +1254,17 @@ impl<'e, 'a> Checker<'e, 'a> {
         }
     }
 
-    pub(crate) fn is_place(e: &Expr) -> bool {
+    /// Chỗ, kể cả chỗ nằm sau tham chiếu do một biểu thức giá trị trả về (`f(..)[i]`): khớp `is_place_expr` của gt-mir (FB-PLACE-1).
+    pub(crate) fn is_place(&self, e: &Expr) -> bool {
         match &e.kind {
             ExprKind::Path(_) => true,
-            ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => Self::is_place(base),
+            ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => {
+                self.is_place(base)
+                    || matches!(
+                        self.types.get(&base.id).map(|t| self.infer.resolve(t)),
+                        Some(Ty::Ref(..))
+                    )
+            }
             ExprKind::Unary {
                 op: UnaryOp::Deref, ..
             } => true,
