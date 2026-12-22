@@ -978,3 +978,7 @@ FB-BCK-STATIC-3, test đỏ 25d2ed77, sửa a2ef33e7, ADR-023 §14. `rig check` 
 - fail_open_scan.py --baseline docs/fail_open_baseline.json và fail_open_sync.py (0), 661 mục, 0 mới. gt-glir ngoài SEED_CRATES, áp riêng SEED_PATTERNS lên các dòng nguồn thêm cũng không có mục mới, giữ TSV và baseline.
 - gt-borrowck 66 qua, corpus_e2e và golden_glir mỗi bộ 1 qua (0). git diff 8526f89d --exit-code -- tests/golden_glir/manifest.txt (0), không tái sinh. Không ghi nhận mẫu pass đỏ mới trong phạm vi kiểm.
 - GATE_STAGES="gtrt fmt clippy expect doc deletions failopen track" flock /tmp/cargo.lock timeout 880 bash tools/gate.sh "$PWD" (0), GREEN trên Linux, cây ee8e8ef112c41e3168207517bcd06acf62211b1a7136f38b8a40cb64bfbf85e3 trước khi bổ sung kết quả cuối vào HISTORY. 221 khối tài liệu, 0 sai. Gate đầy đủ và Windows CHƯA KIỂM. Chờ O duyệt diff trước bước 2.
+
+### GLIRFN-2 — 2026-12-22, dừng ở Q93
+
+Bước 1 tại `010d5697` tách Inst::ICall, giữ G0117 cho thiếu đích và G0116 cho tên không đọc lại được. gt-glirllvm từ chối tường minh khi chưa hạ được. Preflight OK, fmt và clippy gt-glir/gt-glirgen/gt-glirllvm đạt. Lần đầu test reserved_function_values đỏ khi bỏ kiểm tra tên. Sau khi giữ kiểm tra, 130 test gt-glir đạt (exit 0). Đang chuẩn bị bước 2 thì gặp mâu thuẫn giữa bước 5 và ADR-P2-13 về thông dịch MIR với I/O. Bước 2–7 và gate CHƯA KIỂM.
