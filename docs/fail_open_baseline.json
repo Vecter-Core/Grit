@@ -297,7 +297,6 @@
 "crates/gt-oblig/src/driver.rs|is_some_and||| imp.is_some_and(|i| t.db.may_have_interior_mut(&i.self_ty, &gens));",
 "crates/gt-oblig/src/driver.rs|unwrap_or_default|.unwrap_or_default()",
 "crates/gt-oblig/src/driver.rs|unwrap_or|Some((owner, _)) => fn_by_key.get(owner).copied().unwrap_or(b.node),",
-"crates/gt-oblig/src/driver.rs|unwrap_or|let at = stack.iter().position(|e| e.0 == c).unwrap_or(0);",
 "crates/gt-oblig/src/driver.rs|unwrap_or|let cur = *tails.get(&block).unwrap_or(&(block as usize));",
 "crates/gt-oblig/src/env.rs|_ =>|_ => None,",
 "crates/gt-oblig/src/env.rs|_ =>|_ => Tri::Maybe,",
@@ -461,7 +460,11 @@
 "crates/gt-types/src/ty.rs|unwrap_or|Ty::Tuple(v) | Ty::Adt(_, v) => 1 + v.iter().map(Ty::depth).max().unwrap_or(0),",
 "crates/gt-types/src/ty.rs|unwrap_or|x.path.rsplit(\"::\").next().unwrap_or(&x.path).to_string()",
 "crates/gt-types/src/validate.rs|_ =>|_ => false,",
+"crates/gt-types/src/validate.rs|_ =>|_ => return false,",
+"crates/gt-types/src/validate.rs|_ =>|_ => {",
 "crates/gt-types/src/validate.rs|is_some_and|.is_some_and(|rt| rt.iter().any(|x| self_borrow.contains(x)));",
+"crates/gt-types/src/validate.rs|is_some_and|.is_some_and(|td| {",
 "crates/gt-types/src/validate.rs|is_some_and|if first_self.is_some_and(|f0| k < f0) {",
+"crates/gt-types/src/validate.rs|is_some_and||| !imp.members.get(*member).is_some_and(|m| m.name == id.name)",
 "crates/gt-types/src/validate.rs|unwrap_or|inv_t.get(j).copied().unwrap_or(true) || inv_i.get(j).copied().unwrap_or(true);"
 ]
