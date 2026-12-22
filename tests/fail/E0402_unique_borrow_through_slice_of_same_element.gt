@@ -1,0 +1,13 @@
+// expect: fail E0402
+// note: FB-SLICE-1. `x[0..2][0].a.v` và `x[0].a.v` là cùng một ô: không được có hai `&!`.
+▢ I { u: i32, v: i32 }
+▢ O { a: I, b: I }
+ƒ mk() → O ! ∅ { O { a: I { u: 1, v: 2 }, b: I { u: 3, v: 4 } } }
+ƒ main() → i32 ! ∅ {
+  μx ≔ [mk(), mk()];
+  q ≔ &!x[0..2][0].a.v;
+  p ≔ &!x[0].a.v;
+  *p ← 10;
+  *q ← 20;
+  *p
+}

@@ -370,6 +370,94 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// FB-FNFIELD-1. Giá trị ADT có thể được dựng ở nơi chưa biết vùng của tham số kiểu (thân hàm generic) rồi mới gán lại trường hàm, nên ràng buộc
+    /// của `adt_fn_fields` phải áp cho KIỂU của mọi biến cục bộ, không chỉ lúc dựng. Mọi giá trị đều đi qua một biến cục bộ.
+    fn ty_fn_fields(&mut self, ty: &Ty, slots: &[usize]) {
+        if slots.is_empty() {
+            return;
+        }
+        match ty {
+            Ty::Ref(_, t) => self.ty_fn_fields(t, &slots[1..]),
+            Ty::Array(t, _) | Ty::Slice(t) | Ty::RawPtr(_, t) => self.ty_fn_fields(t, slots),
+            Ty::Tuple(ts) => self.args_fn_fields(ts, slots),
+            Ty::Adt(d, args) => {
+                if self.adt_links(*d, args, &mut Vec::new()) {
+                    for w in slots.windows(2) {
+                        self.alias(w[0], w[1]);
+                    }
+                }
+                let lt = self.db.adts.get(d).map_or(0, |a| a.lt_params);
+                self.args_fn_fields(args, &slots[lt.min(slots.len())..]);
+            }
+            _ => {}
+        }
+    }
+
+    fn args_fn_fields(&mut self, ts: &[Ty], mut slots: &[usize]) {
+        for t in ts {
+            let n = self.nslots(t);
+            let Some((now, rest)) = slots.split_at_checked(n) else {
+                self.defend("trường kiểu hàm: kiểu vượt số vị trí region");
+                return;
+            };
+            self.ty_fn_fields(t, now);
+            slots = rest;
+        }
+    }
+
+    /// ADT (kể cả qua trường lồng) có trường hàm nối vùng của các tham số kiểu.
+    fn adt_links(&mut self, d: gt_resolve::DefId, args: &[Ty], seen: &mut Vec<Ty>) -> bool {
+        let me = Ty::Adt(d, args.to_vec());
+        if self.nslots(&me) == 0 || seen.contains(&me) {
+            return false;
+        }
+        // kiểu đệ quy không đều có thể lớn mãi: quá sâu thì coi là có nối (bảo thủ)
+        if seen.len() >= 64 {
+            return true;
+        }
+        seen.push(me);
+        let db = self.db;
+        let decls: Vec<Vec<Ty>> = match db.adts.get(&d).map(|a| &a.kind) {
+            Some(AdtKind::Struct(fs)) => vec![fs.iter().map(|f| f.ty.clone()).collect()],
+            Some(AdtKind::Enum(vs)) => vs.iter().map(|v| v.fields.clone()).collect(),
+            None => {
+                self.defend("trường kiểu hàm: ADT không có trong cơ sở kiểu");
+                return true;
+            }
+        };
+        for (v, decls) in decls.iter().enumerate() {
+            let insts = gt_mir::types::variant_fields(db, d, v as u32, args);
+            for (decl, inst) in decls.iter().zip(&insts) {
+                let mut fns = Vec::new();
+                fn_types(decl, inst, &mut fns);
+                for (fd, fi) in fns {
+                    let mut pvars = BTreeMap::new();
+                    self.fn_generic_regions(fd, fi, &mut pvars);
+                    if !pvars.is_empty() {
+                        return true;
+                    }
+                }
+                if self.ty_links(inst, seen) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn ty_links(&mut self, t: &Ty, seen: &mut Vec<Ty>) -> bool {
+        match t {
+            Ty::Ref(_, t) | Ty::Array(t, _) | Ty::Slice(t) | Ty::RawPtr(_, t) => {
+                self.ty_links(t, seen)
+            }
+            Ty::Tuple(ts) => ts.iter().any(|t| self.ty_links(t, seen)),
+            Ty::Adt(d, args) => {
+                self.adt_links(*d, args, seen) || args.iter().any(|t| self.ty_links(t, seen))
+            }
+            _ => false,
+        }
+    }
+
     /// ADR-023 §14: hàm generic nhận kiểu hàm nhắc tham số kiểu (`call_it<T>(f: ƒ(&i32) → T)`) mà lấy làm GIÁ TRỊ thì ràng buộc phải áp
     /// lúc gọi, nhưng kiểu giá trị không còn ghi nó ⇒ từ chối ngay tại đây khi tham số kiểu mang vùng.
     fn fn_item_higher_order(&mut self, node: gt_ast::NodeId, generics: &[Ty]) {
@@ -589,6 +677,10 @@ impl<'a> Gen<'a> {
 
     pub fn generate(&mut self) {
         let body = self.body;
+        for d in &body.locals {
+            let slots: Vec<usize> = d.regions.iter().map(|r| r.0 as usize).collect();
+            self.ty_fn_fields(&d.ty, &slots);
+        }
         for (bi, bb) in body.blocks.iter().enumerate() {
             for (si, s) in bb.statements.iter().enumerate() {
                 self.cur = (

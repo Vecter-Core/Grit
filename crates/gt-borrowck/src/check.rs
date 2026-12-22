@@ -235,19 +235,33 @@ fn rel(acc: &Place, loan: &Place) -> Rel {
     if acc.local != loan.local {
         return Rel::Disjoint;
     }
-    let n = acc.projection.len().min(loan.projection.len());
-    for i in 0..n {
-        match (&acc.projection[i], &loan.projection[i]) {
+    let (a, l) = (steps(acc), steps(loan));
+    for (x, y) in a.iter().zip(&l) {
+        match (x, y) {
             (PlaceElem::Field(x, _), PlaceElem::Field(y, _)) if x != y => return Rel::Disjoint,
             (PlaceElem::Downcast(x), PlaceElem::Downcast(y)) if x != y => return Rel::Disjoint,
-            _ => {}
+            (PlaceElem::Field(..), PlaceElem::Field(..))
+            | (PlaceElem::Downcast(_), PlaceElem::Downcast(_))
+            | (PlaceElem::Deref, PlaceElem::Deref)
+            | (PlaceElem::Index(_), PlaceElem::Index(_)) => {}
+            // hai nấc khác loại: không còn biết hai đường có rời nhau không ⇒ coi là cùng chỗ (fail-closed)
+            _ => return Rel::Equal,
         }
     }
-    match acc.projection.len().cmp(&loan.projection.len()) {
+    match a.len().cmp(&l.len()) {
         std::cmp::Ordering::Equal => Rel::Equal,
         std::cmp::Ordering::Less => Rel::LoanInside,
         std::cmp::Ordering::Greater => Rel::AccessInside,
     }
+}
+
+/// Các nấc của một chỗ, BỎ `Subslice` (FB-SLICE-1): `x[a..b]` là vùng con của chính `x`, không đi sâu thêm nấc nào. Để nguyên thì `x[0..2][0].f` lệch
+/// một nấc so với `x[0].f` và hai trường không cùng tầng bị đem ra so.
+fn steps(p: &Place) -> Vec<&PlaceElem> {
+    p.projection
+        .iter()
+        .filter(|e| !matches!(e, PlaceElem::Subslice { .. }))
+        .collect()
 }
 
 fn conflicts(acc: &Access, loan: &BorrowData) -> bool {
@@ -261,8 +275,12 @@ fn conflicts(acc: &Access, loan: &BorrowData) -> bool {
     }
     if acc.depth == Depth::Shallow && r == Rel::LoanInside {
         // truy cập nông vào `p` không đụng dữ liệu SAU một `*` của `p`
-        let extra = &loan.place.projection[acc.place.projection.len()..];
-        if extra.iter().any(|e| matches!(e, PlaceElem::Deref)) {
+        let depth = steps(&acc.place).len();
+        if steps(&loan.place)
+            .iter()
+            .skip(depth)
+            .any(|e| matches!(e, PlaceElem::Deref))
+        {
             return false;
         }
     }

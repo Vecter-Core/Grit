@@ -1045,3 +1045,25 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 - Dạng: `f` trả về `&!T`; `set(&!f(&!a)[0])`, `r ≔ &!f(&!o).x; *r ← 9`, `f(&!o).inner.m()` với `m(&!self)`. Phần tử `Copy` bị chép ra tạm rồi ghi vào tạm. Phần tử không `Copy` thì bị E0407 oan, kể cả khi chỉ đọc một trường.
 - Gốc: `is_place_expr` (gt-mir) chỉ nhìn cú pháp, không biết autoderef đi qua tham chiếu do lời gọi trả về. `is_place` (gt-types) có cùng sai sót nên `&!` qua tham chiếu CHỈ ĐỌC trả về từ hàm cũng được nhận (vô hại khi còn ghi vào bản tạm, thành lỗ D5 nếu chỉ sửa MIR). Sửa cả hai cùng lúc.
 - Oracle mới `autoderef_call_place.rs`: ba cách viết cùng một chỗ phải cho cùng kết quả, 72 chương trình; trước sửa 23 sai. Bản chỉ đọc: 23 được nhận sai, sau sửa đều E0308.
+### FB-GLVER-C1 — 2026-12-22 — GL5 che kiểu quá sâu
+
+- Module dựng tay có tham số mảng dài 2^32 chứa 50 000 tầng mảng. GL5 trả Index trước khi GL8 thấy phần tử sâu. Verifier tiếp tục gọi has_void và tràn stack.
+- c7646715, verify_v4::index_before_deep chạy trong tiến trình con, giữ cây đến khi thoát để loại Drop. Đỏ trước sửa và khi dùng lại verify.rs cũ (exit 101, stack overflow), xanh sau sửa (exit 0).
+- d47c0740 trả sớm cả khi GL5 lỗi, làm mất chẩn đoán G0309 của static (test statics đỏ). Bản cuối giữ lỗi chỉ số trong khi duyệt tiếp các trường, kiểm phần tử trước chỉ số mảng và ưu tiên GL8. Test 636705bc bổ sung trường sâu sau trường sai chỉ số. Drop cây do bên gọi sở hữu vẫn đệ quy.
+
+## FB-SLICE-1 — hai `&!` vào cùng một ô qua lát của mảng; dùng bộ nhớ sau khi giải phóng (2026-12-22)
+
+- **LỖ AN TOÀN BỘ NHỚ trong M6** (có từ khi có `Subslice`, có trên `main` 43aa4f0a). Tìm bằng đọc chéo khác họ mô hình trên `gt-borrowck/src/check.rs`.
+- Dạng: `q ≔ &!x[0..2][0].a.v; p ≔ &!x[0].a.v` được nhận. Với `Owned`, gán `x[0].a.v` trả khối heap mà `r` còn mượn: đọc `*r` ra giá trị của khối cấp sau (55 thay vì 1).
+- Gốc: `rel` so hai đường dẫn theo cùng chỉ số. `x[0..2][0]` dài hơn `x[0]` một nấc (`Subslice`), nên trường tầng ngoài bị so với trường tầng trong và ra "rời nhau". Chỉ lộ khi có từ hai tầng trường trở lên, vì vậy các mẫu lát một tầng đều đỏ đúng.
+- Sửa: bỏ `Subslice` trước khi so (vùng con của chính chỗ đó). Hai nấc khác loại ⇒ coi là cùng chỗ.
+- Oracle mới `slice_path_alias.rs`: 4 cách viết phần tử × 7 đường trường, mọi cặp (784). Cặp chồng nhau phải đỏ; trước sửa 8 cặp lọt. Cặp rời vẫn được nhận.
+
+## FB-FNFIELD-1 — vùng không chảy qua trường kiểu hàm được gán lại (2026-12-22)
+
+- **LỖ AN TOÀN BỘ NHỚ trong M6** (có trên `main` 43aa4f0a). Tìm bằng đọc chéo khác họ mô hình trên `gt-borrowck/src/regions.rs`.
+- Dạng: `▢ PairFn<A, B> { f: ƒ(A) → B }`; `make<A, B>()` dựng `PairFn { f: die }` khi chưa biết vùng của A, B; nơi gọi gán `p.f ← id` rồi `run(p, &x)` trả tham chiếu tới `x` với vùng của B. Tham chiếu sống lâu hơn `x`. Với `Owned`: đọc khối heap đã trả (ra 55 thay vì 1). Thông dịch báo "đọc biến chưa gán / đã chết".
+- Gốc: ADR-023 §14 chỉ nối vùng của các tham số kiểu ở nơi DỰNG struct. Giá trị dựng trong thân generic thì lúc đó chưa có vùng để nối, và phép gán trường không nối.
+- Sửa: áp ràng buộc theo KIỂU của mọi biến cục bộ, kể cả trường lồng trong struct/enum khác (`ty_fn_fields`, `adt_links`). Tham số có kiểu như vậy với hai vùng khác nhau nay bị từ chối (E0404): đúng ý ADR, vì struct có trường hàm là bất biến.
+- Oracle `fn_field_oracle.rs`: 6 dạng chứa × theo giá trị/tham chiếu × `x` chết sớm/sống đủ. Trước sửa 12/12 ca chết sớm lọt; sau sửa 24/24 đúng.
+

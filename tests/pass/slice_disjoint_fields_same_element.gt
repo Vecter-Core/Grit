@@ -1,0 +1,13 @@
+// expect: pass
+// note: FB-SLICE-1. Trường khác nhau của cùng phần tử vẫn mượn được qua lát. 10 + 20 = 30.
+▢ I { u: i32, v: i32 }
+▢ O { a: I, b: I }
+ƒ mk() → O ! ∅ { O { a: I { u: 1, v: 2 }, b: I { u: 3, v: 4 } } }
+ƒ main() → i32 ! ∅ {
+  μx ≔ [mk(), mk()];
+  q ≔ &!x[0..2][0].a.v;
+  p ≔ &!x[0].b.v;
+  *p ← 10;
+  *q ← 20;
+  *p +% *q
+}

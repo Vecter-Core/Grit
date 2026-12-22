@@ -1,0 +1,7 @@
+// expect: fail E0404
+// note: FB-FNFIELD-1. Tham số có hai vùng khác nhau: không được đổi `&'a` thành `&'b` qua trường hàm.
+▢ PairFn<A, B> { f: ƒ(A) → B ! ∅ }
+ƒ id<'a>(x: &'a i32) → &'a i32 ! ∅ { x }
+ƒ run<A, B>(p: PairFn<A, B>, a: A) → B ! ∅ { h ≔ p.f; h(a) }
+ƒ ex<'a, 'b>(q: PairFn<&'a i32, &'b i32>, x: &'a i32) → &'b i32 ! ∅ { μp ≔ q; p.f ← id; run(p, x) }
+ƒ main() → i32 ! ∅ { 0 }
