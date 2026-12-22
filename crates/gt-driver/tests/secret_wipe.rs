@@ -467,12 +467,24 @@ fn heap_blocks_inside_a_dying_secret_are_wiped_b6() {
     let cases: [(&str, u64); 8] = [
         ("s ≔ Secret::new(Owned::new(&a, 7u64));", 2),
         ("s ≔ Secret::new(Owned::new(&a, Owned::new(&a, 7u64)));", 3),
-        ("s ≔ Secret::new((Owned::new(&a, 7u64), 1u8, Owned::new(&a, 8u64)));", 3),
-        ("s ≔ Secret::new([Owned::new(&a, 7u64), Owned::new(&a, 8u64)]);", 3),
+        (
+            "s ≔ Secret::new((Owned::new(&a, 7u64), 1u8, Owned::new(&a, 8u64)));",
+            3,
+        ),
+        (
+            "s ≔ Secret::new([Owned::new(&a, 7u64), Owned::new(&a, 8u64)]);",
+            3,
+        ),
         ("s ≔ Secret::new(Some(Owned::new(&a, 7u64)));", 2),
-        ("s ≔ Secret::new(P { k: Owned::new(&a, [1u8, 2u8]), n: 3u64 });", 2),
+        (
+            "s ≔ Secret::new(P { k: Owned::new(&a, [1u8, 2u8]), n: 3u64 });",
+            2,
+        ),
         ("s ≔ Secret::new(1u8); o ≔ Owned::new(&a, 7u64);", 1),
-        ("s ≔ Secret::new(Owned::new(&a, 7u64)); o ≔ s.declassify();", 1),
+        (
+            "s ≔ Secret::new(Owned::new(&a, 7u64)); o ≔ s.declassify();",
+            1,
+        ),
     ];
     let mut bad = Vec::new();
     for (i, (body, wipes)) in cases.iter().enumerate() {
@@ -482,7 +494,9 @@ fn heap_blocks_inside_a_dying_secret_are_wiped_b6() {
         for (backend, got, w) in run(&src, &format!("b6-{i}")) {
             assert_eq!(got, Some(0), "ca {i} ({backend})\n{src}");
             if w != *wipes {
-                bad.push(format!("ca {i} ({backend}): xoá {w}, kỳ vọng {wipes}: {body}"));
+                bad.push(format!(
+                    "ca {i} ({backend}): xoá {w}, kỳ vọng {wipes}: {body}"
+                ));
             }
         }
     }

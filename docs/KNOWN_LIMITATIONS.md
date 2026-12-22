@@ -484,8 +484,9 @@ Mỗi lần đọc `□` có thể chạy mã. M8 không suy giá trị từ l�
 
 Khi một ràng buộc impl còn chứa biến suy luận, M4 giữ ứng viên để kiểm nghĩa vụ sau. Nhiều ứng viên cùng ưu tiên có thể gây E0309 trước khi mặc định hoá literal. Chú thích kiểu người nhận để phân biệt. Khi kiểm kiểu suy ra theo giá trị, M4 từ chối bảo thủ bằng E0301 nếu cần mở ADT có đối số ở độ sâu từ 32, hoặc thiếu định nghĩa hay sai số đối số.
 
-## `Secret` bọc con trỏ heap (ghi 2026-12-22)
-- `Secret<Owned<T>>` được nhận, nhưng khi chết chỉ `size_of` byte của chính `Secret` (con trỏ) bị ghi 0. Dữ liệu trên heap được trả cho bộ cấp phát mà KHÔNG xoá. Đo trên IR: `gritrt_heap_free(ptr, 8, 8)` rồi mới `gritrt_secret_wipe(ô con trỏ, 8)`.
-- Dùng `Owned<Secret<T>>`: vùng heap được xoá trước khi trả (`owned_into_inner_and_spawn_wipe_their_heap_copies`).
-- `Secret<Text>`, `Secret<Vec<T>>`: chỉ 32 byte của tay cầm bị ghi 0, nội dung trong Arena không bị xoá (đo trên IR). `Vec<Secret<T>>` và `Cell<Option<Secret<T>>>` bị từ chối (E0318).
-- Đổi hành vi là đổi hợp đồng TCB B6, chờ Giang quyết.
+## `Secret` chỉ nhận kiểu xoá hết được (B6 §30, 2026-12-22)
+- `Secret<Owned<T>>` xoá khối heap trước khi trả.
+- `Secret::new` với `Text`, `Vec`, `Arena`, tham chiếu, `File` hoặc tham số kiểu bị E0318, vì nội dung nằm ngoài vùng được xoá. Cách né: mảng cố định `[u8; N]` hoặc `Owned<[u8; N]>`; truyền `&Secret<T>` thay cho `Secret<&T>`; hàm generic nhận `Secret<T>` đã dựng sẵn.
+- `declassify` trả giá trị ra khỏi lớp bí mật: `Owned` nhận được sau đó không bị xoá khi chết.
+- `Vec<Secret<T>>` và `Cell<Option<Secret<T>>>` bị từ chối (E0318).
+

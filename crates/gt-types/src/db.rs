@@ -55,7 +55,8 @@ pub enum Glue {
     /// gọi `drop` người dùng (thành viên impl `NodeId`, instance không đối số) trên chính chỗ, RỒI glue của các trường
     Call(NodeId, Box<Glue>),
     /// `Owned<T>` (ADR-C18 bước 2): glue của `T` tại khối heap mà chỗ trỏ tới, RỒI trả khối (`gritrt_heap_free(ptr, size_of T, align_of T)`)
-    Free(Ty, Box<Glue>),
+    /// `true` (khối nằm trong một `Secret` đang chết; B6 §30): ghi 0 toàn khối (`gritrt_secret_wipe(ptr, size_of T)`) NGAY TRƯỚC khi trả.
+    Free(Ty, Box<Glue>, bool),
     /// `Secret<T>` (ADR-P2-03): glue của `T` (trường `v`) RỒI xoá toàn bộ byte của `Secret<T>` tại chỗ (`gritrt_secret_wipe`)
     Wipe(Box<Glue>),
     /// struct/tuple: các trường có glue ≠ `Nothing`, theo thứ tự khai báo: (chỉ số trường, kiểu trường, glue)
@@ -72,6 +73,22 @@ impl Glue {
         matches!(self, Glue::Nothing)
     }
 
+    /// Mọi khối heap mà glue này trả đều phải được ghi 0 trước (glue nằm trong một `Secret`; B6 §30).
+    fn wipe_heap(&mut self) {
+        match self {
+            Glue::Nothing => {}
+            Glue::Free(_, g, wipe) => {
+                *wipe = true;
+                g.wipe_heap();
+            }
+            Glue::Call(_, g) | Glue::Wipe(g) | Glue::Array(_, _, g) => g.wipe_heap(),
+            Glue::Fields(fs) => fs.iter_mut().for_each(|(_, _, g)| g.wipe_heap()),
+            Glue::Variants(vs) => vs
+                .iter_mut()
+                .for_each(|(_, fs)| fs.iter_mut().for_each(|(_, _, g)| g.wipe_heap())),
+        }
+    }
+
     /// Mọi `drop` người dùng mà glue này có thể gọi (cho đồ thị gọi của M8 và bảng instance).
     pub fn calls(&self, out: &mut Vec<NodeId>) {
         match self {
@@ -82,7 +99,7 @@ impl Glue {
                 }
                 g.calls(out);
             }
-            Glue::Free(_, g) | Glue::Wipe(g) => g.calls(out),
+            Glue::Free(_, g, _) | Glue::Wipe(g) => g.calls(out),
             Glue::Fields(fs) => fs.iter().for_each(|(_, _, g)| g.calls(out)),
             Glue::Variants(vs) => vs
                 .iter()
@@ -587,13 +604,18 @@ impl TypeDb {
                         return Err("`Owned` thiếu đối số kiểu".to_string());
                     };
                     let inner = self.glue_inner(t, depth + 1)?;
-                    return Ok(Glue::Free(t.clone(), Box::new(inner)));
+                    return Ok(Glue::Free(t.clone(), Box::new(inner), false));
                 }
                 if adt.lang == Some(Lang::Secret) {
                     let Some(t) = args.first() else {
                         return Err("`Secret` thiếu đối số kiểu".to_string());
                     };
-                    return Ok(Glue::Wipe(Box::new(self.glue_inner(t, depth + 1)?)));
+                    if let Some(why) = self.secret_unproven(t) {
+                        return Err(format!("`Secret` chứa {why}: chưa chứng minh xoá hết được"));
+                    }
+                    let mut inner = self.glue_inner(t, depth + 1)?;
+                    inner.wipe_heap();
+                    return Ok(Glue::Wipe(Box::new(inner)));
                 }
                 if let Some(l) = adt.lang
                     && matches!(
@@ -652,6 +674,67 @@ impl TypeDb {
                 })
             }
         }
+    }
+
+    /// B6 (§30): `Secret<ty>` có xoá được HẾT dữ liệu không? `None` = đã chứng minh; `Some(lý do)` = phải từ chối (E0318). DANH SÁCH TRẮNG: mọi byte nằm
+    /// ngay trong giá trị, hoặc trong khối heap của `Owned` (glue ghi 0 trước khi trả). Kiểu không có tên ở đây ⇒ chưa chứng minh.
+    #[must_use]
+    pub fn secret_unproven(&self, ty: &Ty) -> Option<String> {
+        self.secret_unproven_at(ty, 0)
+    }
+
+    fn secret_unproven_at(&self, ty: &Ty, depth: u32) -> Option<String> {
+        if depth > 64 {
+            return Some("kiểu lồng quá sâu".to_string());
+        }
+        let all = |ts: &[Ty]| {
+            ts.iter()
+                .find_map(|t| self.secret_unproven_at(t, depth + 1))
+        };
+        match ty {
+            Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Never | Ty::Fn(..) => None,
+            // kiểu lỗi: M4 đã báo lỗi khác cho chính biểu thức này
+            Ty::Err => None,
+            Ty::Tuple(v) => all(v),
+            Ty::Array(t, _) => self.secret_unproven_at(t, depth + 1),
+            Ty::Ref(..) | Ty::RawPtr(..) | Ty::Str | Ty::Slice(_) => {
+                Some("tham chiếu (dữ liệu thuộc nơi khác, không bị xoá cùng Secret)".to_string())
+            }
+            Ty::Param(_) | Ty::Infer(_) => Some("kiểu chưa cụ thể".to_string()),
+            Ty::Adt(d, args) => {
+                let Some(adt) = self.adts.get(d) else {
+                    return Some("kiểu không có trong cơ sở kiểu".to_string());
+                };
+                let fields: Vec<Ty> = match (&adt.lang, &adt.kind) {
+                    (Some(l @ (Lang::Vec | Lang::Text | Lang::Arena)), _) => {
+                        return Some(format!("`{l:?}` (nội dung nằm trong Arena)"));
+                    }
+                    // `Owned<T>`: khối heap giữ đúng một `T`; glue `Free` ghi 0 khối trước khi trả
+                    (Some(Lang::Owned), _) => args.clone(),
+                    // tay cầm tài nguyên của lib/core (`File`, …): nội dung ở ngoài giá trị
+                    (None, AdtKind::Struct(_)) if self.in_prelude(adt.module) => {
+                        return Some("tay cầm tài nguyên của lib/core".to_string());
+                    }
+                    (_, AdtKind::Struct(fs)) => fs
+                        .iter()
+                        .map(|f| subst_with(&f.ty, &adt.generics, args))
+                        .collect(),
+                    (_, AdtKind::Enum(vs)) => vs
+                        .iter()
+                        .flat_map(|v| v.fields.iter().map(|f| subst_with(f, &adt.generics, args)))
+                        .collect(),
+                };
+                all(&fields)
+            }
+        }
+    }
+
+    /// Kiểu khai trong lib/core (cùng module với `Secret`)?
+    fn in_prelude(&self, module: DefId) -> bool {
+        self.lang
+            .get(&Lang::Secret)
+            .and_then(|d| self.adts.get(d))
+            .is_some_and(|s| s.module == module)
     }
 
     /// Có nguồn drop glue nào trong chương trình không (`drop` người dùng hoặc `Owned`). Không ⇒ mọi glue rỗng.

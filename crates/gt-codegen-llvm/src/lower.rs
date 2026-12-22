@@ -3382,7 +3382,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 llvm(self.builder.build_call(f, &[ptr.into()], "drop"))?;
                 self.drop_glue_at(fx, ptr, ty, inner)
             }
-            Glue::Free(t, inner) => {
+            Glue::Free(t, inner, wipe) => {
                 // `ptr` trỏ tới `Owned { ptr }`: glue của `T` tại khối heap rồi trả khối
                 let Ty::Adt(_, args) = ty else {
                     return internal("drop glue: Free trên kiểu không phải Owned");
@@ -3392,6 +3392,9 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 let hp = llvm(self.builder.build_load(self.ptr_type(), pp, "down"))?
                     .into_pointer_value();
                 self.drop_glue_at(fx, hp, t, inner)?;
+                if *wipe {
+                    self.secret_wipe(hp, t)?;
+                }
                 self.heap_free(hp, t)
             }
             Glue::Wipe(inner) => {

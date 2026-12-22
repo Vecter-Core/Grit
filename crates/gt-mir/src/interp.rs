@@ -609,7 +609,7 @@ impl<'a> Interp<'a> {
                 }
                 self.run_glue(fr, local, path, inner)
             }
-            Glue::Free(_, inner) => {
+            Glue::Free(_, inner, wipe) => {
                 let cell = match self.get(fr, local, &path)? {
                     V::Adt(0, f) => match f.first() {
                         Some(V::Ref(0, c, _)) => *c,
@@ -618,6 +618,9 @@ impl<'a> Interp<'a> {
                     other => return Err(Flow::Bug(format!("drop Owned trên {other:?}"))),
                 };
                 self.run_glue(0, cell, Vec::new(), inner)?;
+                if *wipe {
+                    self.secret_wipes += 1;
+                }
                 self.heap_free(cell).map(|_| ())
             }
             Glue::Wipe(inner) => {

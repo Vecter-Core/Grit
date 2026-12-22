@@ -1235,3 +1235,17 @@ Không đổi TCB/READINESS/nhãn. `docs/TCB_INTRINSICS.md` (hàng hợp đồng
 **29.5 Bằng chứng yêu cầu cho quyết định duyệt.** (a) `rankbench 3000 strip narrow` (R8 nhận ≥ 1182; nhận mà cạn nhiên liệu kiểu hẹp = 0; M8 nhận mà R8 bác, không đệ quy = 0) — chuyển thành test `rank_oracle` với N = 400; (b) test E2E `ranking_accept.rs`: chỉ gỡ E0701 trên toàn bộ mẫu corpus có vòng/biến thể, vòng vô hạn thật vẫn E0701, E0702 không đổi, đột biến "bộ kiểm không có hạng" ⇒ không gỡ gì, bỏ cuộc ⇒ giữ; (c) đột biến `tools/mut.py` trên bộ dịch (`docs/MUT_R8.jsonl`, ≥ một nửa `tự động`). **Hạn chế đã biết:** đột biến "bỏ `0 ≤ f(ghost)`" không bị rankbench bắt (miền số nguyên hữu hạn: mọi chuỗi giảm ngặt đều dừng) — chỉ bị bắt bằng test khẳng định trực tiếp; nếu sau này thêm kiểu số nguyên không biên (bignum/`usize` không giới hạn) thì điều kiện này mới là điều kiện an toàn thật và rankbench PHẢI mở rộng để bắt nó.
 
 **29.6 Ngoài phạm vi.** Hạng từ điển; tổng hợp hạng bằng LP (R8_RANKING.md §8 "Còn lại"); bật mặc định; dùng với `--profile=release*`.
+
+## §30 B6 mở rộng: `Secret` xoá cả khối heap, từ chối kiểu chưa chứng minh xoá được (2026-12-22; GIANG DUYỆT trực tiếp 18:31Z)
+
+**30.1 Vấn đề.** `Secret<Owned<T>>` chỉ ghi 0 ô chứa con trỏ; khối heap trả cho bộ cấp phát còn nguyên dữ liệu. `Secret<Text>`, `Secret<Vec<T>>` chỉ ghi 0 tay cầm 32 byte. Cả hai đúng chữ của hợp đồng cũ ("mọi byte của ô nhớ từng chứa Secret") nhưng người dùng hiểu là đã xoá mật khẩu.
+
+**30.2 Quyết định.** Bất biến mới của `drop glue` trên `Secret<T>`: sau khi chết, mọi byte dữ liệu mà `T` SỞ HỮU bằng 0, gồm khối heap của `Owned` lồng ở bất kỳ độ sâu nào. Kiểu chưa chứng minh được điều này thì `Secret::new` bị E0318.
+
+**30.3 Danh sách trắng** (`TypeDb::secret_unproven`): số, `bool`, `char`, `!`, giá trị hàm; tuple, mảng, struct, enum của kiểu được nhận; `Owned<T>`, `Secret<T>`, `Cell`, `Mutex`, `Atomic` với `T` được nhận. Từ chối: `Vec`, `Text`, `Arena`, tham chiếu, con trỏ thô, struct không gắn lang của lib/core (`File`, …), tham số kiểu chưa biết, kiểu lồng quá 64 tầng. Từ chối tham số kiểu kể cả `T: Copy`, vì `&T` cũng Copy. Hàm generic vẫn nhận và trả được `Secret<T>` dựng sẵn.
+
+**30.4 Thực thi.** `Glue::Free` mang cờ `wipe`, chỉ bật trong glue của `Secret`. LLVM, GLIR và thông dịch MIR cùng đọc cờ này: glue của `T`, rồi `gritrt_secret_wipe(khối, size_of T)`, rồi `gritrt_heap_free`. Không intrinsic hay hàm runtime mới. Chốt thứ hai: `drop_glue` trả lỗi cho `Secret` của kiểu chưa chứng minh.
+
+**30.5 Ranh giới.** `declassify` trả giá trị ra khỏi lớp bí mật, nên `Owned` nhận được sau đó không còn được xoá. Dữ liệu tồn tại TRƯỚC `Secret::new` ở nơi khác (biến nguồn của giá trị, bản sao người dùng tự chép) không thuộc bảo đảm. Các loại trừ cũ (thanh ghi, swap, core dump, abort, `■`) giữ nguyên.
+
+**30.6 Bước sau.** `Text`/`Vec` nằm trong Arena, KHÔNG nằm trên heap. Mở lại cần: ghi 0 `[ptr, cap)` khi chết; ghi 0 bộ đệm cũ mỗi lần nới dung lượng; chứng minh không còn mượn vào bộ đệm lúc xoá và Arena còn sống; cả ba backend cùng số đếm. Trước khi có đủ thì vẫn E0318.

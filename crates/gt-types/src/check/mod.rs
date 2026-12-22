@@ -903,6 +903,26 @@ impl<'e, 'a> Checker<'e, 'a> {
             }
             return;
         }
+        if lang == Some(Lang::Secret) {
+            // B6 (§30): chỉ `Secret::new` dựng được Secret (literal bị E0313), nên chặn ở đây là đủ. Tham số kiểu cũng bị chặn, kể cả `T: Copy` (`&T` là Copy).
+            let is_new = imp
+                .members
+                .iter()
+                .any(|m| m.node == callee && m.name == "new");
+            if is_new
+                && let Some(t) = c.args.first()
+                && let Some(why) = self.env.db.secret_unproven(t)
+            {
+                let shown = t.render(self.env.defs());
+                self.err(
+                    "E0318",
+                    c.caller,
+                    c.span,
+                    format!("`Secret<{shown}>`: chưa chứng minh xoá hết được vì chứa {why}. Hãy bọc giá trị thuần, mảng cố định hoặc `Owned` của chúng"),
+                );
+            }
+            return;
+        }
         if matches!(lang, Some(Lang::Cell | Lang::Mutex)) {
             // FB-C42 (Gemini G-05): glue không đi vào được Cell/Mutex chứa giá trị có Drop/`Owned` — elaborate chỉ bắt kiểu CỤ THỂ, nên trong hàm
             // generic phải chặn ở đây: `T` còn là tham số không ràng buộc `Copy` (có thể là `Owned`/`Secret` khi instance hoá). Kiểu cụ thể do elaborate bắt

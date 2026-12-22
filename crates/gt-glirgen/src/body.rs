@@ -2808,7 +2808,7 @@ impl Lw<'_> {
                 });
                 self.drop_glue_at(ptr, ty, inner)
             }
-            Glue::Free(t, inner) => {
+            Glue::Free(t, inner, wipe) => {
                 if owned_elem(self.db, ty).as_ref() != Some(t) {
                     return un("drop glue: Free trên kiểu không phải Owned<T>");
                 }
@@ -2816,6 +2816,9 @@ impl Lw<'_> {
                 let f = self.vec_field(&go, &ptr, 0);
                 let hp = self.load_val(G::Ptr, f);
                 self.drop_glue_at(hp.clone(), t, inner)?;
+                if *wipe {
+                    self.secret_wipe(hp.clone(), t)?;
+                }
                 self.heap_call("gritrt_heap_free", Some(hp), t)?;
                 Ok(())
             }
