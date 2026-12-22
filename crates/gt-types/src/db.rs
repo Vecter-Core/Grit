@@ -8,6 +8,22 @@ use gt_ast::NodeId;
 use gt_resolve::DefId;
 use std::collections::BTreeMap;
 
+/// Số vị trí region của `ty` theo thứ tự duyệt trước: mỗi `&`/`&!`, mỗi tham số lifetime của ADT; không đi vào kiểu hàm;
+/// con trỏ thô không có region riêng.
+#[must_use]
+pub fn region_slots(db: &TypeDb, ty: &Ty) -> usize {
+    match ty {
+        Ty::Ref(_, inner) => 1 + region_slots(db, inner),
+        Ty::Adt(d, args) => {
+            db.adts.get(d).map_or(0, |a| a.lt_params)
+                + args.iter().map(|a| region_slots(db, a)).sum::<usize>()
+        }
+        Ty::Tuple(v) => v.iter().map(|a| region_slots(db, a)).sum(),
+        Ty::Array(t, _) | Ty::Slice(t) | Ty::RawPtr(_, t) => region_slots(db, t),
+        _ => 0,
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct TypeDb {
     pub adts: BTreeMap<DefId, AdtDef>,

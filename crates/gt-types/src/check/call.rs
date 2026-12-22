@@ -181,6 +181,11 @@ impl<'e, 'a> Checker<'e, 'a> {
                     );
                     return Ty::Err;
                 };
+                if self.callee_pos != Some(e.id) {
+                    self.err("E0309", e.id, e.span, format!(
+                        "chưa hỗ trợ dùng phương thức trait `{member}` làm giá trị; hãy viết hàm bọc, ví dụ `ƒ g(x: &A) → i32 ! ∅ {{ x.get() }}`, rồi truyền `g`"
+                    ));
+                }
                 let m = td.members[mi].clone();
                 let self_ty = self.fresh();
                 let targs = fresh_args(&mut self.infer, &m.generics);

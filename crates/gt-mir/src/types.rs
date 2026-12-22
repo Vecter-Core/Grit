@@ -2,21 +2,7 @@
 use crate::mir::*;
 use gt_types::{AdtKind, IntTy, Lang, Ty, TypeDb};
 
-/// Số vị trí region của `ty` theo thứ tự duyệt trước: mỗi `&`/`&!`, mỗi tham số lifetime của ADT; không đi vào kiểu hàm;
-/// con trỏ thô không có region riêng.
-#[must_use]
-pub fn region_slots(db: &TypeDb, ty: &Ty) -> usize {
-    match ty {
-        Ty::Ref(_, inner) => 1 + region_slots(db, inner),
-        Ty::Adt(d, args) => {
-            db.adts.get(d).map_or(0, |a| a.lt_params)
-                + args.iter().map(|a| region_slots(db, a)).sum::<usize>()
-        }
-        Ty::Tuple(v) => v.iter().map(|a| region_slots(db, a)).sum(),
-        Ty::Array(t, _) | Ty::Slice(t) | Ty::RawPtr(_, t) => region_slots(db, t),
-        _ => 0,
-    }
-}
+pub use gt_types::region_slots;
 
 /// Kiểu của các trường một biến thể (`variant = 0` cho struct), đã thế đối số kiểu.
 #[must_use]

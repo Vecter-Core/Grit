@@ -577,6 +577,9 @@ impl<'e, 'a> Checker<'e, 'a> {
                 match &adt.kind {
                     AdtKind::Struct(fields) => match fields.iter().find(|f| f.name == n.name) {
                         Some(f) => {
+                            if crate::region_slots(&self.env.db, &f.ty) > f.regions.len() {
+                                self.err("E0315", n.id, n.span, "bí danh của trường che lifetime chưa được hỗ trợ; hãy viết kiểu đầy đủ trong khai báo trường".to_string());
+                            }
                             if !f.public && !self.is_within(self.module, adt.module) {
                                 self.err(
                                     "E0203",
@@ -806,6 +809,9 @@ impl<'e, 'a> Checker<'e, 'a> {
             seen.push(&f.name.name);
             match def_fields.iter().find(|x| x.name == f.name.name) {
                 Some(df) => {
+                    if crate::region_slots(&self.env.db, &df.ty) > df.regions.len() {
+                        self.err("E0315", f.name.id, f.name.span, "bí danh của trường che lifetime chưa được hỗ trợ; hãy viết kiểu đầy đủ trong khai báo trường".to_string());
+                    }
                     if !forged && !df.public && !self.is_within(self.module, adt.module) {
                         self.err(
                             "E0203",

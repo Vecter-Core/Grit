@@ -1008,6 +1008,14 @@ impl<'a> Env<'a> {
             .any(|t| walk(&self.db, root, t, &mut seen, 0))
     }
 
+    // RegionSig lấy vị trí từ cú pháp, còn MIR dùng kiểu đã bung bí danh.
+    // Chỉ chặn khi khai triển làm lộ thêm vị trí mà chữ ký không mô tả.
+    fn check_alias_slots(&mut self, src: &Type, ty: &Ty, slots: usize, code: &str) {
+        if crate::region_slots(&self.db, ty) > slots {
+            self.err(code, src.id, src.span, "chưa hỗ trợ bí danh che lifetime ở vị trí này; hãy viết kiểu đầy đủ với lifetime tường minh".to_string());
+        }
+    }
+
     fn field_regions(&self, ty: &gt_ast::Type) -> Vec<RegionRef> {
         let mut slots = Vec::new();
         region::slots(ty, &mut slots, &|p| self.lt_count_of(p), &[]);
@@ -1120,9 +1128,10 @@ impl<'a> Env<'a> {
                 }
                 ParamKind::Named { ty, .. } => {
                     let pt = self.lower_ty(ty, cx);
-                    params.push(self.sized_ty(pt, ty, "tham số"));
                     let mut sl = Vec::new();
                     region::slots(ty, &mut sl, &|p| self.lt_count_of(p), &cx.self_slots);
+                    self.check_alias_slots(ty, &pt, sl.len(), "E0315");
+                    params.push(self.sized_ty(pt, ty, "tham số"));
                     let mut rs = Vec::new();
                     let mut fs = Vec::new();
                     for (name, from_self) in &sl {
@@ -1159,6 +1168,7 @@ impl<'a> Env<'a> {
         if let Some(rt) = &sig.ret {
             let mut sl = Vec::new();
             region::slots(rt, &mut sl, &|p| self.lt_count_of(p), &cx.self_slots);
+            self.check_alias_slots(rt, &ret, sl.len(), "E0315");
             // V4-01 R2: phương sai từng vị trí (song song `sl`); lệch độ dài (không xảy ra) ⇒ coi MỌI vị trí là bất biến (fail-closed)
             let mut inv_sl = Vec::new();
             region::slot_invariance(
@@ -1335,6 +1345,7 @@ impl<'a> Env<'a> {
         }
         let mut self_sl: Vec<region::Slot> = Vec::new();
         region::slots(&i.self_ty, &mut self_sl, &|p| self.lt_count_of(p), &[]);
+        self.check_alias_slots(&i.self_ty, &self_ty, self_sl.len(), "E0311");
         let cx = LowerCx {
             self_ty: Some(self_ty.clone()),
             lts: ilts.clone(),
