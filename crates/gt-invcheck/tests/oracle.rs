@@ -328,3 +328,62 @@ fn mutr8_writes() {
         false,
     );
 }
+
+#[test]
+fn mutr8_generated() {
+    let mut rng = progen::Rng(0x8108);
+    // Mỗi lượt bắt buộc chạm đủ các họ, kể cả hai dấu của số chia và 0.
+    for _ in 0..4 {
+        let n = 1 + rng.below(40);
+        let k = 2 + rng.below(7);
+        boundary(
+            &format!(
+                "ƒ f() → i8 ! ∅ {{ x ≔ {}i32 as i8; x - {}i8 }}",
+                128 + n,
+                n + 1
+            ),
+            true,
+            false,
+        );
+        boundary(
+            &format!("ƒ f() → i8 ! ∅ {{ x ≔ {n}i8; y ≔ -x; y + {n}i8 }}"),
+            false,
+            true,
+        );
+        for divisor in [format!("(-{k})"), "0".into(), k.to_string()] {
+            for op in ["/", "%"] {
+                let a = k * n + 1;
+                let value = match (op, divisor.starts_with('(')) {
+                    ("%", _) => 1,
+                    (_, true) => -(n as i64),
+                    _ => n as i64,
+                };
+                boundary(
+                    &format!("ƒ f() → i32 ! ∅ {{ x ≔ {a} {op} {divisor}; 1 / (x - ({value})) }}"),
+                    true,
+                    false,
+                );
+            }
+        }
+        let a = vec!["0"; k as usize].join(",");
+        let index = rng.below(k);
+        boundary(
+            &format!("ƒ f() → i32 ! ∅ {{ a ≔ [{a}]; s: &[i32] ≔ &a; t ≔ s; t[{index}usize] }}"),
+            false,
+            true,
+        );
+        for (init, place) in [
+            (format!("μa ≔ [{a}];"), format!("a[{index}usize]")),
+            ("μx ≔ 0; r ≔ &!x;".into(), "*r".into()),
+            ("μp ≔ P { x: 0 };".into(), "p.x".into()),
+        ] {
+            boundary(
+                &format!(
+                    "▢ P {{ x: i32 }} ƒ f() → i32 ! ∅ {{ {init} ⟳ {place} < {n} {{ {place} ← {place} + 1; }} 1 / ({n} - {place}) }}"
+                ),
+                true,
+                false,
+            );
+        }
+    }
+}
