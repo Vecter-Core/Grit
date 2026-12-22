@@ -1,0 +1,4 @@
+// expect: fail E0301
+// note: W không phải Option, không dùng u32 để suy kiểu hai nhánh của toán hạng.
+▢ W<T> { x: T }
+ƒ main() ! ∅ { w: W<u32> ≔ (⎇ true { 1i32 } ⇝ { 2i32 }) +? 3i32; }

@@ -1,0 +1,4 @@
+// expect: fail E0301
+// note: Kiểu kết quả không khớp ở phần tử thứ hai, T phải suy từ đối số.
+ƒ pair<T>(x: T) → (T, bool) ! ∅ { (x, true) }
+ƒ main() ! ∅ { p: (u32, i32) ≔ pair(1i32); }
