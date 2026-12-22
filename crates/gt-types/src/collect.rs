@@ -471,7 +471,10 @@ impl<'a> Env<'a> {
                     .iter()
                     .map(|x| self.elem_ty(x, cx, "tham số của kiểu hàm"))
                     .collect();
-                let r = ret.as_ref().map_or_else(Ty::unit, |x| self.lower_ty(x, cx));
+                let r = ret.as_ref().map_or_else(Ty::unit, |x| {
+                    let ty = self.lower_ty(x, cx);
+                    self.sized_ty(ty, x, "kết quả của kiểu hàm")
+                });
                 self.check_marker_effects(effects, t.id, t.span);
                 Ty::Fn(p, Box::new(r), effect_names(effects))
             }
