@@ -275,6 +275,9 @@ impl Env<'_> {
                 // V4-01b: impl nới `'static` ở nơi trait ràng buộc — chỉ an toàn ở vị trí hiệp biến
                 (Some(_), None) => !inv,
                 (None, Some(_)) => false,
+                // Ngoài nhánh Self ở trên, vùng khác static phải có nguồn ở đầu vào.
+                // Vùng đầu đề impl có thể vắng mặt ở mọi tham số, khiến all đúng rỗng.
+                (Some(_), Some(ri)) if ri.is_empty() => false,
                 (Some(rt), Some(ri)) => {
                     if inv {
                         ri == rt
