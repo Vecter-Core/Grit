@@ -288,6 +288,11 @@ fn check_boundary(src: &str, m: &gt_mir::MirOutput, fails: bool, prove_last: boo
 #[test]
 fn mutr8_boundaries() {
     boundary(
+        "ƒ f() → i32 ! ∅ { a ≔ [1,2]; r ≔ &a; s: &[i32] ≔ r; s[1usize] }",
+        false,
+        true,
+    );
+    boundary(
         "ƒ f() → i32 ! ∅ { a ≔ [1,2]; r ≔ &a; r[1usize] }",
         false,
         true,
