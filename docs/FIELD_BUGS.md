@@ -961,3 +961,7 @@ Sửa `15b4c5cd` trong `ranking::apply_with` giữ nguyên báo cáo khi truncat
 Trên 7251723a, lời gọi qua kiểu cụ thể chỉ dùng chữ ký impl. Cả khi trait yêu cầu n > 0 mà người gọi truyền 0 và khi trait yêu cầu result < 2 mà impl trả 5, check đều xanh. FB-C25 chỉ chặn đường gọi qua tham số kiểu.
 
 Test đỏ 3d837a66 gồm E0901_trait_a1_pre, E0901_trait_a5_post_only_g và E0901_trait_diff. Sửa 684b6192 đối chiếu tại impl, giữ trường hợp trait không khai hợp đồng. Mẫu trait_contract_copy đổi tên tham số và chép cả hai loại điều kiện. Bộ sinh tools/traitpre_oracle.py bắt được khi tắt sửa và khi thay phép hội bằng phép tuyển trong so sánh literal.
+
+### FB-TRAITPRE-2 — Phương thức riêng che thành viên trait trong hợp đồng (2026-12-22)
+
+Ở f4149394, E0901_traitpre2_shadow qua check (exit 0). Trait đòi self.size() > 0, nhưng size của trait trả 0 còn phương thức riêng trả 1. So tên Field bỏ lọt việc đổi đích. Sửa 47f8d183 đối chiếu sau kiểm thân với MethodRes của lời gọi. Mẫu che tên bị chặn E0901, mẫu traitpre2_method giữ đúng đích qua check.
