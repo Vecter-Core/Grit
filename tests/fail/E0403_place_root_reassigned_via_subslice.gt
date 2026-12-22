@@ -1,0 +1,9 @@
+// expect: fail E0403
+// note: Q90: gán lại phần tử của mảng lát qua lát con `arr[0..1][0]`, cùng phần tử với `arr[0]` đang tính dở.
+ƒ main() → i32 ! ∅ {
+  x: [i32; 2] ≔ [10, 20];
+  y: [i32; 2] ≔ [30, 40];
+  z: [i32; 3] ≔ [50, 60, 70];
+  μarr: [&[i32]; 2] ≔ [&x, &y];
+  arr[0usize][{ arr[0usize..1usize][0usize] ← &z; 2usize }]
+}
