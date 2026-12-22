@@ -62,6 +62,8 @@ fn parse_string(s: &str, line: usize) -> Result<(String, &str), String> {
             esc = true;
         } else if c == '"' {
             return Ok((out, &s[i + 1..]));
+        } else if c.is_control() && c != '\t' {
+            return Err(format!("dòng {line}: ký tự điều khiển {c:?} trong chuỗi"));
         } else {
             out.push(c);
         }

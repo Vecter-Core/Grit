@@ -1116,3 +1116,9 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 
 - `■ BAD: () ≔ z(0u32);` rồi `BAD;` trong `main`: MIR→LLVM khởi tạo `BAD` trước `main` và abort chia cho 0; `gt-glirgen` nuốt lỗi "static kiểu ()" và hạ `main` thành công, không có `BAD`. Đường GLIR chưa phải đường mặc định.
 - Sửa: lỗi `static_ref` loại hàm nhắc static đó. Tìm bằng đọc chéo khác họ mô hình.
+
+## FB-RIG-1 — `rig` lặng lẽ bỏ qua test và mã hỏng (2026-12-22)
+
+- `rig test` / `rig fmt --check` không nhìn `tests/sub/*.gt`: in "0 test", thoát 0. Nay báo lỗi; thư mục con không có `.gt` vẫn được.
+- `rig test --auto` với `src/` hỏng cú pháp in "0 hàm công khai", thoát 0. Nay khi không thấy hàm nào thì phải qua cổng `gritc`.
+- Chuỗi trong `rig.toml` nhận ký tự điều khiển thô (kể cả ESC). Nay từ chối, trừ tab.

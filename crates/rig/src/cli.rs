@@ -224,6 +224,30 @@ fn cmd_run(a: &Args) -> i32 {
     }
 }
 
+/// Tệp `.gt` trong thư mục con không được chạy/định dạng: phải là lỗi, không âm thầm bỏ qua (FB-RIG-1). Thư mục con không có `.gt` (dữ liệu test) thì được.
+fn reject_nested_sources(entry: &Path, sub: &str) -> Result<(), String> {
+    let kind = std::fs::symlink_metadata(entry)
+        .map_err(|e| format!("không đọc được {}: {e}", entry.display()))?;
+    if !kind.is_dir() {
+        return Ok(());
+    }
+    let rd =
+        std::fs::read_dir(entry).map_err(|e| format!("không đọc được {}: {e}", entry.display()))?;
+    for e in rd {
+        let p = e
+            .map_err(|e| format!("lỗi đọc mục trong {}: {e}", entry.display()))?
+            .path();
+        if p.extension().is_some_and(|x| x == "gt") {
+            return Err(format!(
+                "{}: thư mục con trong {sub}/ chưa hỗ trợ (đặt tệp .gt ngay trong {sub}/)",
+                p.display()
+            ));
+        }
+        reject_nested_sources(&p, sub)?;
+    }
+    Ok(())
+}
+
 #[cfg(feature = "llvm")]
 fn cmd_test(a: &Args) -> i32 {
     let dir = match cwd() {
@@ -248,6 +272,9 @@ fn cmd_test(a: &Args) -> i32 {
                 Ok(e) => e,
                 Err(err) => return fail(&format!("lỗi đọc mục trong tests/: {err}")),
             };
+            if let Err(e) = reject_nested_sources(&e.path(), "tests") {
+                return fail_with(E_PROJECT, &e);
+            }
             let name = e.file_name().to_string_lossy().into_owned();
             if name.ends_with(".gt") {
                 match std::fs::read_to_string(e.path()) {
@@ -441,7 +468,6 @@ fn cmd_test_auto(a: &Args) -> i32 {
         .filter(|(n, _)| n != "main.gt")
         .cloned()
         .collect();
-    let base = p.sources(true);
     let opts = Options {
         checks: DEFAULT_CHECKS,
         deny_yellow: false,
@@ -451,6 +477,10 @@ fn cmd_test_auto(a: &Args) -> i32 {
     };
     let ts = autotest::targets(&root_files, p.root().edition);
     if ts.is_empty() {
+        // không thấy hàm nào có thể vì mã hỏng cú pháp: báo lỗi, không báo "0 hàm" với mã thoát 0
+        if let Err(c) = gate(&p.sources(false), false, p.root().edition) {
+            return c;
+        }
         println!("0 hàm công khai để sinh test (cần `◈ ƒ` trong src/ ngoài main.gt)");
         return 0;
     }
@@ -782,6 +812,9 @@ fn cmd_fmt(a: &Args) -> i32 {
                 Ok(e) => e.path(),
                 Err(err) => return fail(&format!("lỗi đọc mục trong {sub}/: {err}")),
             };
+            if let Err(e) = reject_nested_sources(&p, sub) {
+                return fail_with(E_PROJECT, &e);
+            }
             if p.extension().is_some_and(|x| x == "gt") {
                 files.push(p);
             }
