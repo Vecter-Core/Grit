@@ -1,0 +1,5 @@
+// expect: fail E0901
+⊏ Tr { ƒ f(&self) → usize ! ∅ ⊲ result < 2usize; }
+▢ S { a: i32 }
+⊐ Tr for S { ƒ f(&self) → usize ! ∅ { 5usize } }
+ƒ main() → u32 ! ∅ { s ≔ S { a: 1 }; ⎇ s.f() < 2usize { 1u32 } ⇝ { 9u32 } }

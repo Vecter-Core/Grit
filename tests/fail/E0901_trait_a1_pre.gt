@@ -1,0 +1,5 @@
+// expect: fail E0901
+⊏ Tr { ƒ f(&self, n: i32) → i32 ! ∅ ⊳ n > 0; }
+▢ S { a: i32 }
+⊐ Tr for S { ƒ f(&self, n: i32) → i32 ! ∅ { n } }
+ƒ main() → i32 ! ∅ { s ≔ S { a: 1 }; s.f(0) }
