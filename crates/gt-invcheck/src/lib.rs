@@ -1656,10 +1656,11 @@ pub fn retreating_edges(body: &Body) -> Vec<(usize, usize)> {
 fn reachable(body: &Body) -> Vec<bool> {
     let n = body.blocks.len();
     let mut reach = vec![false; n];
-    let mut stack = vec![0usize];
-    if n > 0 {
-        reach[0] = true;
+    if n == 0 {
+        return reach;
     }
+    reach[0] = true;
+    let mut stack = vec![0usize];
     while let Some(b) = stack.pop() {
         if let Some(t) = &body.blocks[b].terminator {
             for s in t.kind.successors() {
@@ -1674,6 +1675,16 @@ fn reachable(body: &Body) -> Vec<bool> {
     reach
 }
 
+fn invalid_body(reason: &str) -> (Outcome, TermOutcome) {
+    (
+        Outcome {
+            gave_up: Some(reason.into()),
+            ..Outcome::default()
+        },
+        TermOutcome::default(),
+    )
+}
+
 fn run(
     body: &Body,
     cands_in: &[Vec<Prop>],
@@ -1681,23 +1692,10 @@ fn run(
     opts: &Options,
 ) -> (Outcome, TermOutcome) {
     let n = body.blocks.len();
-    // khối tới được theo cú pháp CFG và số CẠNH tới từ khối tới được
-    let mut reach = vec![false; n];
-    let mut stack = vec![0usize];
-    if n > 0 {
-        reach[0] = true;
+    if n == 0 {
+        return invalid_body("MIR không có khối vào");
     }
-    while let Some(b) = stack.pop() {
-        if let Some(t) = &body.blocks[b].terminator {
-            for s in t.kind.successors() {
-                let s = s.index();
-                if s < n && !reach[s] {
-                    reach[s] = true;
-                    stack.push(s);
-                }
-            }
-        }
-    }
+    let reach = reachable(body);
     let mut preds = vec![0usize; n];
     for (b, bd) in body.blocks.iter().enumerate() {
         if !reach[b] {
