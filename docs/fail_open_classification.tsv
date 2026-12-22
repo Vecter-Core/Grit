@@ -1,10 +1,10 @@
 # file	line	mẫu	phân loại	tham chiếu sửa	lý do	dòng mã (chuẩn hoá)
 crates/gt-borrowck/src/check.rs	74	_ =>	AN TOÀN		câu lệnh khác (StorageLive/FakeRead/Nop) không đổi tập khoản mượn đang sống	_ => {}
-crates/gt-borrowck/src/check.rs	243	_ =>	AN TOÀN		projection khác Field/Downcast khác nhau ⇒ coi là chồng lấn (có xung đột) — bảo thủ	_ => {}
-crates/gt-borrowck/src/check.rs	350	_ =>	AN TOÀN		kiểu không phải ADT không có Drop riêng; ADT thiếu trong db đã xử lý riêng (fault ⇒ ICE)	_ => false,
-crates/gt-borrowck/src/check.rs	368	_ =>	AN TOÀN		`has_own_drop`: kiểu không phải ADT/Param (số, tham chiếu…) không có Drop riêng; ADT thiếu trong db đã được xử lý bảo thủ ở trên (V3-06).	_ => false,
-crates/gt-borrowck/src/check.rs	488	_ =>	AN TOÀN		chỉ để tìm nhãn vị trí move cho thông báo	_ => {}
-crates/gt-borrowck/src/check.rs	505	unwrap_or	AN TOÀN		chỉ chọn span cho nhãn thông báo	return Some(arg_spans.get(i).copied().unwrap_or(source.span));
+crates/gt-borrowck/src/check.rs	248	_ =>	AN TOÀN		hai nấc khác loại sau khi bỏ Subslice ⇒ coi là cùng chỗ (có xung đột), bảo thủ (FB-SLICE-1)	_ => return Rel::Equal,
+crates/gt-borrowck/src/check.rs	368	_ =>	AN TOÀN		kiểu không phải ADT không có Drop riêng; ADT thiếu trong db đã xử lý riêng (fault ⇒ ICE)	_ => false,
+crates/gt-borrowck/src/check.rs	386	_ =>	AN TOÀN		`has_own_drop`: kiểu không phải ADT/Param (số, tham chiếu…) không có Drop riêng; ADT thiếu trong db đã được xử lý bảo thủ ở trên (V3-06).	_ => false,
+crates/gt-borrowck/src/check.rs	506	_ =>	AN TOÀN		projection khác Field/Downcast khác nhau ⇒ coi là chồng lấn (có xung đột) — bảo thủ	_ => {}
+crates/gt-borrowck/src/check.rs	523	unwrap_or	AN TOÀN		chỉ chọn span cho nhãn thông báo	return Some(arg_spans.get(i).copied().unwrap_or(source.span));
 crates/gt-borrowck/src/lib.rs	85	let _ =	AN TOÀN		`let _ = polo_on;` chỉ tránh cảnh báo biến không dùng khi tắt tính năng research-polonius.	let _ = polo_on;
 crates/gt-borrowck/src/lib.rs	125	unwrap_or	AN TOÀN		chỉ chọn span cho nhãn E0404 (như mục cùng loại ở dòng 99 của main); chẩn đoán vẫn phát.	let span = cause_span(g, g.univ[k].0, g.univ[j].0).unwrap_or(body.span);
 crates/gt-borrowck/src/polonius.rs	102	unwrap_or_default	AN TOÀN		R2 (nghiên cứu): biến môi trường đột biến GT_POLO_BREAK; vắng = mã thật, không làm hỏng gì.	let brk = std::env::var("GT_POLO_BREAK").unwrap_or_default();

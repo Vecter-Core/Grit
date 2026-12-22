@@ -83,6 +83,7 @@ E0402_two_borrows_two_writes | E0402 | `&!x` | [khoản mượn bắt đầu ở
 E0402_two_unique_param_field | E0402 | `&!w.n` | [khoản mượn bắt đầu ở đây @ `&!w.n`] | hai khoản mượn duy nhất `&!` chồng nhau trên `w`: khoản mượn trước còn được dùng về sau
 E0402_two_unique_same_inner_field | E0402 | `&!w.b.v` | [khoản mượn bắt đầu ở đây @ `&!w.b.v`] | hai khoản mượn duy nhất `&!` chồng nhau trên `w`: khoản mượn trước còn được dùng về sau
 E0402_two_unique_same_struct_field | E0402 | `&!w.b` | [khoản mượn bắt đầu ở đây @ `&!w.b`] | hai khoản mượn duy nhất `&!` chồng nhau trên `w`: khoản mượn trước còn được dùng về sau
+E0402_unique_borrow_through_slice_of_same_element | E0402 | `&!x[0].a.v` | [khoản mượn bắt đầu ở đây @ `&!x[0..2][0].a.v`] | hai khoản mượn duy nhất `&!` chồng nhau trên `x`: khoản mượn trước còn được dùng về sau
 E0402_unique_then_unique_via_method | E0402 | `&!b` | [khoản mượn bắt đầu ở đây @ `&!b`] | hai khoản mượn duy nhất `&!` chồng nhau trên `b`: khoản mượn trước còn được dùng về sau
 E0402_whole_then_element | E0402 | `&!a[0]` | [khoản mượn bắt đầu ở đây @ `&!a`] | hai khoản mượn duy nhất `&!` chồng nhau trên `a`: khoản mượn trước còn được dùng về sau
 E0403_array_element_shared_whole_unique | E0403 | `&!a` | [khoản mượn bắt đầu ở đây @ `&a[0]`] | mượn duy nhất `&!` `a` trong khi còn khoản mượn chung `&` đang được dùng về sau

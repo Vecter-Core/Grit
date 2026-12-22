@@ -610,3 +610,4 @@ Tệp này biến mất khỏi cây làm việc (không qua commit) ngày 2026-1
 - R100	tests/fail/traitpre2_outer.gt	tests/fail/E0901_traitpre2_outer.gt
 - R100	tests/fail/traitpre2_shadow.gt	tests/fail/E0901_traitpre2_shadow.gt
 - R100	tests/fail/traitpre2_type.gt	tests/fail/E0901_traitpre2_type.gt
+| tests/fail/E0406_owned_freed_while_borrowed_through_slice.gt | commit này (2026-12-22) | mẫu nhận đúng nhưng ra hai mã (E0404 + E0406), corpus đòi đúng một mã; nội dung chuyển nguyên vẹn vào test `owned_freed_while_borrowed_through_a_slice_is_rejected` (slice_path_alias.rs) |

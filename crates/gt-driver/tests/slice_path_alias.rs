@@ -7,9 +7,12 @@ const PATHS: [&str; 7] = ["", ".0", ".1", ".0.0", ".0.1", ".1.0", ".1.1"];
 const ROOTS: [&str; 4] = ["x[0]", "x[0..2][0]", "x[0..2][0..1][0]", "x[1..2][0]"];
 
 fn codes(body: &str) -> Vec<String> {
-    let text = format!(
+    codes_of(format!(
         "ƒ main() → i32 ! ∅ {{\n  μx ≔ [((1, 2), (3, 4)), ((5, 6), (7, 8))];\n  {body}\n  0\n}}\nƒ use2<A, B>(a: &!A, b: &!B) ! ∅ {{ }}\n"
-    );
+    ))
+}
+
+fn codes_of(text: String) -> Vec<String> {
     let inp = vec![SourceInput {
         name: "main.gt".to_string(),
         text,
@@ -57,4 +60,30 @@ fn same_element_through_slices_is_the_same_place() {
         disjoint_ok >= 60,
         "bản sửa quá tay: chỉ {disjoint_ok} cặp rời được nhận"
     );
+}
+
+/// Gán đè giải phóng khối heap mà `r` còn trỏ tới: trước FB-SLICE-1 chương trình được nhận và in 55 (khối cấp sau).
+#[test]
+fn owned_freed_while_borrowed_through_a_slice_is_rejected() {
+    let c = codes_of(
+        r#"
+▢ I { u: Owned<i32>, v: Owned<i32> }
+▢ O { a: I, b: I }
+ƒ mk(a: &Cap<Alloc>, n: i32) → O ! {mem} {
+  O { a: I { u: Owned::new(a, n), v: Owned::new(a, n) }, b: I { u: Owned::new(a, n), v: Owned::new(a, n) } }
+}
+ƒ main() → i32 ! {mem} {
+  c ≔ root_alloc();
+  μx ≔ [mk(&c, 1), mk(&c, 2)];
+  q ≔ &x[0..2][0].a.v;
+  r: &i32 ≔ Owned::get(q);
+  x[0].a.v ← Owned::new(&c, 77);
+  z ≔ Owned::new(&c, 55);
+  v ≔ *r;
+  v
+}
+"#
+        .to_string(),
+    );
+    assert!(c.iter().any(|c| c == "E0406"), "{c:?}");
 }

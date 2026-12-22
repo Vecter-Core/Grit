@@ -1,5 +1,6 @@
 [
 "crates/gt-borrowck/src/check.rs|_ =>|_ => false,",
+"crates/gt-borrowck/src/check.rs|_ =>|_ => return Rel::Equal,",
 "crates/gt-borrowck/src/check.rs|_ =>|_ => {}",
 "crates/gt-borrowck/src/check.rs|unwrap_or|return Some(arg_spans.get(i).copied().unwrap_or(source.span));",
 "crates/gt-borrowck/src/lib.rs|let _ =|let _ = polo_on;",
