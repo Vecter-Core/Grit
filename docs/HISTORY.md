@@ -895,3 +895,7 @@ Cổng đầy đủ trong clone sạch, Windows, CI và benchmark đầy đủ C
 - Đột biến bằng tools/mut.py gen_file, 2/2 tự động bị bắt. Tự động collect.rs:1315 condition → false làm a1 xanh, oracle exit 1 (6 sai). Tự động validate.rs:215 condition → false làm a5 xanh, oracle exit 1 (12 sai). Khôi phục, dựng lại và oracle exit 0.
 - Preflight, cargo build -p gt-driver, cargo fmt --all, cargo clippy -p gt-types --all-targets -- -D warnings, dựng runtime release đều exit 0. Cargo test -p gt-types -p gt-borrowck exit 101 sau 63 test borrowck qua vì lang_types kỳ vọng một E0311 cho hai lỗi. Giữ mẫu, đòi hai lỗi và thêm đối chứng một lỗi. Chạy lại cargo test -p gt-types (192 qua), cargo test -p gt-driver --test corpus_e2e (1 qua), fmt --check đều exit 0. Qua flock /tmp/cargo.lock, jobs và test threads 2.
 - 7ea9d746: GATE_STAGES="gtrt fmt clippy expect doc deletions failopen track" bash tools/gate.sh "$PWD" exit 0 GREEN, fail-open 644 mục. CHƯA KIỂM cổng đầy đủ, Windows, golden_glir (không thêm mẫu pass).
+
+### TRAITLT2 (2026-12-22)
+
+Bản sửa TRAITLT từ chối nhầm khi trait và impl cùng ghi `'static` ở cùng vị trí. Oracle `tools/traitlt_oracle.py` mở rộng lên 109 ca: trước sửa 13 ca sai, sau sửa 0. Mẫu `trait_impl_static_param_ok.gt`, `E0311_traitlt_static_swapped.gt`. ADR-023 §13 bổ sung, Q89 đóng. Đột biến của riêng dòng này: CHƯA KIỂM bằng `tools/mut.py`; bản trước sửa chính là ca `=> false`.

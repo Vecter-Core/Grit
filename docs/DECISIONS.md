@@ -457,7 +457,7 @@ Làm thêm (Giang):
 
 Chọn impl qua ràng buộc trait dùng `Ty` đã xoá vùng. Vì vậy mỗi vị trí lifetime của kiểu đầu đề impl trait phải ghi một tham số lifetime riêng của impl, kể cả trong đối số kiểu lồng, tham chiếu và kiểu hàm. M4 báo E0311 nếu thiếu, lặp hoặc dùng `'static`. Áp dụng cả Drop và trait lang. Impl riêng giữ nguyên.
 
-Ở đầu vào phương thức, ngoài các vùng do thay `Self`, chỉ nhận lifetime ẩn hoặc của chính phương thức. Không đồng nhất các vùng trait để độc lập. Vẫn kiểm quan hệ kết quả với khoản mượn Self và phương sai như trước. Xem FB-TRAITLT-1 và FB-TRAITLT-2.
+Ở đầu vào phương thức, ngoài các vùng do thay `Self`, chỉ nhận lifetime ẩn hoặc của chính phương thức. Impl được ghi `'static` tại một vị trí khi và chỉ khi trait cũng ghi `'static` tại đúng vị trí đó (bổ sung 2026-12-22, kiến trúc sư, trả lời Q89): bên gọi qua trait đã phải chứng minh `'static` theo chữ ký trait. Không đồng nhất các vùng trait để độc lập. Vẫn kiểm quan hệ kết quả với khoản mượn Self và phương sai như trước. Xem FB-TRAITLT-1 và FB-TRAITLT-2.
 
 ## ADR-024 — M6: oracle động, độ phủ bộ sinh, tấn công hai phía (theo lệnh của Giang 2026-10-06; ADR-023 §10b)
 **Phạm vi:** công cụ TEST ngoài TCB, trong `crates/gt-borrowck/tests/` (`support/oracle.rs`, `support/progen.rs`, `oracle.rs`). Độc lập với mã phân tích của borrowck: không dùng `gt-borrowck`, `gt-dataflow`, liveness/tập khoản vay tĩnh; chỉ đọc cấu trúc MIR của `gt-mir`.

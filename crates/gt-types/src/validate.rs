@@ -206,11 +206,12 @@ impl Env<'_> {
             .collect();
         // FB-TRAITLT-2: Self có thể chỉ ở kết quả. Chỉ vùng ẩn hoặc khai ở
         // chính phương thức mới độc lập với đầu đề impl.
-        for region in &ii {
+        for (region, promised) in ii.iter().zip(&ti) {
             let independent = match region {
                 RegionRef::Anon(_) => true,
                 RegionRef::Named(name) => is.declared.contains(name),
-                RegionRef::Static => false,
+                // bên gọi qua trait đã phải chứng minh 'static ở đúng vị trí này
+                RegionRef::Static => *promised == RegionRef::Static,
             };
             if !independent {
                 return false;
