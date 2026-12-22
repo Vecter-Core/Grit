@@ -333,3 +333,32 @@ fn ranking_handles_division_and_slice_lengths_soundly() {
         }
     }
 }
+
+#[test]
+fn ranking_keeps_truncated_report() {
+    fn countdowns(n: usize) -> String {
+        (0..n)
+            .map(|k| {
+                format!("ƒ f{k}(a: u8) → u8 ! ∅ {{ μi ≔ a; ⟳ i != 0u8 {{ i ← i - 1u8; }} i }}\n")
+            })
+            .collect()
+    }
+
+    let finish = "ƒ main() → u8 ! ∅ { 0u8 }\n";
+    let spin = "ƒ main() → u8 ! ∅ { ⟳ true { } 0u8 }\n";
+    let small = countdowns(5) + finish;
+    assert_eq!(count(&codes(&small, false), "E0701"), 5);
+    assert_eq!(gritc(&["--term=ranking"], &small).0, 0);
+    assert_eq!(count(&codes(spin, true), "E0701"), 1);
+
+    // Đúng 200 lỗi vẫn gỡ được. Vòng vô hạn đứng cuối sẽ bị cắt ở lỗi 201.
+    let prefix = countdowns(200);
+    assert_eq!(gritc(&["--term=ranking"], &(prefix.clone() + finish)).0, 0);
+    let src = prefix + spin;
+    let base = check(&[input(&src)], &Options::default()).expect("check");
+    assert_eq!(base.report.truncated, 1);
+    assert_eq!(base.report.errors(), 200);
+    let (exit, _, err) = gritc(&["--term=ranking"], &src);
+    assert_eq!(exit, 1, "{err}");
+    assert_eq!(codes(&src, true), codes(&src, false));
+}
