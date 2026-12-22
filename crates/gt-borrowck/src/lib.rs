@@ -133,6 +133,17 @@ fn finish_universal(
             ck.push("E0404", span, msg, (1_000_000 + j * 1000 + k, 0));
         }
     }
+    if let Some(span) = g.restricted_fn
+        && !ck.diags.iter().any(|d| d.code.as_str() == "E0404")
+    {
+        ck.push(
+            "E0404",
+            span,
+            "kiểu giá trị hàm không biểu diễn được ràng buộc vùng của chữ ký, hãy gọi trực tiếp"
+                .into(),
+            (usize::MAX, 0),
+        );
+    }
     ck.diags
 }
 

@@ -53,6 +53,7 @@ pub(crate) struct Gen<'a> {
     adt_low: usize,
     /// Lần đầu một chốt chặn phòng thủ bị chạm tới ⇒ ICE (fail-closed, nguyên tắc P3): `check_body` báo E9901 thay vì kết luận.
     pub ice: Option<String>,
+    pub restricted_fn: Option<Span>,
     cur: (Option<Location>, Span),
     /// đột biến đang chọn (chỉ có khi bật feature `mutant-probe`)
     #[cfg(feature = "mutant-probe")]
@@ -114,6 +115,7 @@ impl<'a> Gen<'a> {
             adt_stack: Vec::new(),
             adt_low: usize::MAX,
             ice: None,
+            restricted_fn: None,
             cur: (None, body.span),
             #[cfg(feature = "mutant-probe")]
             mutant: Mutant::None,
@@ -330,6 +332,41 @@ impl<'a> Gen<'a> {
     }
 
     fn operand_slots(&mut self, o: &Operand) -> Slots {
+        // ADR-023 §12. Mỗi vùng đầu vào độc lập. ADR-042 đã buộc
+        // từng đầu ra với mọi đầu vào ở điểm gọi.
+        if let Operand::Const(Const::FnItem { node, .. }) = o {
+            if let (Some(sig), Some(decl)) = (self.t.regions.get(node), self.db.sig_by_node(*node))
+            {
+                if decl.self_kind.is_some()
+                    || sig.inputs.len() != decl.params.len()
+                    || sig
+                        .inputs
+                        .iter()
+                        .zip(&decl.params)
+                        .any(|(rs, t)| rs.len() != self.nslots(t))
+                    || sig.output.len() != self.nslots(&decl.ret)
+                {
+                    self.defend("giá trị hàm có RegionSig không khớp");
+                }
+                let mut inputs = std::collections::BTreeSet::new();
+                let independent = sig
+                    .inputs
+                    .iter()
+                    .flatten()
+                    .all(|r| *r != RegionRef::Static && inputs.insert(r));
+                let mut outputs = std::collections::BTreeSet::new();
+                if !independent
+                    || !sig
+                        .output
+                        .iter()
+                        .all(|r| inputs.contains(r) && outputs.insert(r))
+                {
+                    self.restricted_fn.get_or_insert(self.cur.1);
+                }
+            } else {
+                self.defend("giá trị hàm thiếu RegionSig");
+            }
+        }
         match o {
             Operand::Copy(p) | Operand::Move(p) => self.place_slots(p).0,
             Operand::Const(c) => vec![vec![self.static_r]; self.nslots(&const_ty(c))],

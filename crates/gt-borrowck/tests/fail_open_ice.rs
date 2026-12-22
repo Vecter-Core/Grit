@@ -105,3 +105,28 @@ fn unknown_adt_behind_a_mutable_reference_is_an_ice() {
     }
     assert!(ice(&r, &bad), "{:?}", codes(&r, &bad));
 }
+
+#[test]
+fn missing_static_field_region_is_an_ice() {
+    let mut r = common::good("▢ S { r: &'static str } ƒ make() → S ! ∅ { S { r: \"abc\" } }");
+    let b = body_of(&r, "make");
+    for a in r.t.db.adts.values_mut() {
+        if let gt_types::AdtKind::Struct(fields) = &mut a.kind {
+            for f in fields {
+                if f.name == "r" {
+                    f.regions.clear();
+                }
+            }
+        }
+    }
+    assert!(ice(&r, &b));
+}
+
+#[test]
+fn missing_function_value_input_region_is_an_ice() {
+    let mut r = common::good("ƒ id(x: &i32) → &i32 ! ∅ { x } ƒ probe() ! ∅ { f ≔ id; }");
+    let b = body_of(&r, "probe");
+    let node = body_of(&r, "id").sig_node;
+    r.t.regions.get_mut(&node).unwrap().inputs[0].clear();
+    assert!(ice(&r, &b));
+}
