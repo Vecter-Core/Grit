@@ -31,6 +31,8 @@ Bằng chứng yêu cầu trước khi đổi trạng thái TCB (hợp đồng �
 | Cổng liền mạch (MỚI NHẤT) | **XANH trên `312eaf6`** (clone sạch, `TEST_PASSED=1298 FAILED=0 SUITES=275`, 2026-12-04; ADR-P2-13 §14.7 **C3 ĐÃ ĐÁP ỨNG**) — gồm S17 (`&str ==`), S18 (đệ quy qua `Ref`), S19 | chép: HISTORY (dòng cổng `312eaf6`); trên mã SAU (mẫu C1, ngưỡng nâng) cổng CHƯA chạy |
 | Cổng liền mạch (cũ) | XANH trên `cfb0337` (1115/0, 250 bộ, 2026-12-02); mã `irnorm` (`a8a98e9`) và `gt-glirllvm/src` (`9408ed4`) là tổ tiên của `cfb0337` | chép: HISTORY; tổ tiên **kiểm phiên này** (`git merge-base --is-ancestor`). `corpus_exe` thuộc đơn vị `gt-glirllvm` của `gate.sh` (đọc mã, không đo riêng) |
 
+**Số đo 2026-12-22 sau GLIRFN-2** (`corpus_exe` đủ corpus, 1.716 s, exit 0): 566 tệp; 200 chương trình có `main` = so được 197 + `main` không hạ được 2 (đồng hồ, không tất định) + ngoài khả năng so 1 (kiểu kết quả `main`). Thông dịch GLIR ≡ exe 197/197. Thông dịch MIR ≡ exe 162; 35 không có tham chiếu (23 I/O, 12 hằng/`root_net`). Lớp "hàm người dùng không có chữ ký GLIR" 7 → 0.
+
 ### 2.1 L16-3(a) — Hàm người dùng thiếu chữ ký GLIR
 
 Cả bảy chương trình đều truyền thẳng tên hàm làm đối số. Không có trường hợp lưu trong struct hoặc Vec, chọn theo nhánh, trả về hay truyền cho Mutex::with trong lớp này.

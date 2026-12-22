@@ -982,3 +982,5 @@ FB-BCK-STATIC-3, test đỏ 25d2ed77, sửa a2ef33e7, ADR-023 §14. `rig check` 
 ### GLIRFN-2 — 2026-12-22, dừng ở Q93
 
 Bước 1 tại `010d5697` tách Inst::ICall, giữ G0117 cho thiếu đích và G0116 cho tên không đọc lại được. gt-glirllvm từ chối tường minh khi chưa hạ được. Preflight OK, fmt và clippy gt-glir/gt-glirgen/gt-glirllvm đạt. Lần đầu test reserved_function_values đỏ khi bỏ kiểm tra tên. Sau khi giữ kiểm tra, 130 test gt-glir đạt (exit 0). Đang chuẩn bị bước 2 thì gặp mâu thuẫn giữa bước 5 và ADR-P2-13 về thông dịch MIR với I/O. Bước 2–7 và gate CHƯA KIỂM.
+
+Hoàn tất 2026-12-22 (kiến trúc sư duyệt Q93; điều kiện L16-4 không còn chặn bước 2, vẫn bắt buộc trước khi lên `main`). Lời gọi qua giá trị hàm hạ được ở cả hai đường. `corpus_exe` đủ corpus exit 0, 197/197 khớp; lớp "không có chữ ký GLIR" 7 → 0; `MIR_IO_SKIP_MAX` 22 → 23 (mẫu 206, có tham chiếu exe). Golden chỉ đổi ở chương trình có giá trị hàm. Guard và kernel không đổi. Đột biến: CHƯA KIỂM ở mục này, xem `docs/MUT_GLIR_FN2.jsonl` khi có.
