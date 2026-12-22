@@ -27,7 +27,7 @@ struct Gen {
     n: u32,
     wipes: u64,
     sum: u64,
-    stats: [u32; 4],
+    stats: [u32; 5],
 }
 
 impl Gen {
@@ -54,7 +54,28 @@ impl Gen {
                     .map(move |(i, _)| (s, i))
             })
             .collect();
-        match self.r.below(6) {
+        match self.r.below(7) {
+            6 => {
+                // B6 (2026-12-22): `Secret<Owned<u64>>` — chết thì xoá KHỐI HEAP trước khi trả (1) rồi ô chứa con trỏ (1); `declassify` chỉ xoá ô nguồn (1),
+                // khối heap đã rời lớp bí mật nên `into_inner` không xoá.
+                let v = 1 + self.r.below(1000);
+                let name = format!("h{}", self.n);
+                self.n += 1;
+                self.src.push_str(&format!(
+                    "{ind}{name} ≔ Secret::new(Owned::new(&al, {v}u64));\n"
+                ));
+                if self.r.below(2) == 0 {
+                    self.src.push_str(&format!(
+                        "{ind}acc ← acc +% Owned::into_inner({name}.declassify());\n"
+                    ));
+                    self.sum = self.sum.wrapping_add(v);
+                    self.wipes += 1;
+                } else if let Some(sc) = self.scopes.last_mut() {
+                    sc.push((format!("{name}.heap"), 0, true, false));
+                    sc.push((name, 0, true, false));
+                }
+                self.stats[4] += 1;
+            }
             5 => {
                 // V4-35: `Secret<()>` (cỡ 0, không có byte để xoá): vẫn MỘT lần đếm mỗi điểm xoá đã thực thi — hết phạm vi (còn sống) hoặc `declassify` (move ra)
                 let name = format!("z{}", self.n);
@@ -126,17 +147,17 @@ impl Gen {
     }
 }
 
-fn program(seed: u64) -> (String, u64, u64, [u32; 4]) {
+fn program(seed: u64) -> (String, u64, u64, [u32; 5]) {
     let mut g = Gen {
         r: Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1),
         src: String::from(
-            "ƒ opq(x: bool) → bool ! ∅ { x }\nƒ main() → u64 ! ∅ {\n  μacc ≔ 0u64;\n  {\n",
+            "ƒ opq(x: bool) → bool ! ∅ { x }\nƒ main() → u64 ! {mem} {\n  μacc ≔ 0u64;\n  al ≔ root_alloc();\n  {\n",
         ),
         scopes: vec![Vec::new()],
         n: 0,
         wipes: 0,
         sum: 0,
-        stats: [0; 4],
+        stats: [0; 5],
     };
     for _ in 0..3 + g.r.below(8) {
         g.stmt(0);
@@ -232,7 +253,7 @@ fn run(src: &str, tag: &str) -> Vec<(String, Option<u64>, u64)> {
 
 #[test]
 fn every_secret_is_wiped_when_it_dies_and_its_source_after_a_move_on_every_backend_and_profile() {
-    let mut tally = [0u32; 4];
+    let mut tally = [0u32; 5];
     for seed in 1..=24u64 {
         let (src, sum, wipes, st) = program(seed);
         for (k, v) in st.iter().enumerate() {
@@ -252,12 +273,13 @@ fn every_secret_is_wiped_when_it_dies_and_its_source_after_a_move_on_every_backe
         "khối lồng",
         // V4-35: ô cỡ 0 (`Secret::new(())`); mỗi điểm xoá đã thực thi vẫn đếm 1
         "Secret cỡ 0",
+        "Secret<Owned>",
     ]
     .iter()
     .enumerate()
     {
         assert!(
-            tally[k] >= if k == 3 { 10 } else { 8 },
+            tally[k] >= if k >= 3 { 10 } else { 8 },
             "bộ sinh quá ít ca `{n}`: {tally:?}"
         );
     }
@@ -436,6 +458,35 @@ fn owned_into_inner_and_spawn_wipe_their_heap_copies() {
             );
         }
     }
+}
+
+/// B6 (2026-12-22, `docs/PHASE2_ADR_DRAFTS.md` §30): `Secret<T>` với `T` giữ `Owned` phải xoá KHỐI HEAP trước khi trả nó. Mỗi khối heap trong Secret đang chết = 1 lần xoá,
+/// cộng 1 lần cho chính ô `Secret`; `Owned` ngoài Secret không bị xoá. Số đếm tính tay.
+#[test]
+fn heap_blocks_inside_a_dying_secret_are_wiped_b6() {
+    let cases: [(&str, u64); 8] = [
+        ("s ≔ Secret::new(Owned::new(&a, 7u64));", 2),
+        ("s ≔ Secret::new(Owned::new(&a, Owned::new(&a, 7u64)));", 3),
+        ("s ≔ Secret::new((Owned::new(&a, 7u64), 1u8, Owned::new(&a, 8u64)));", 3),
+        ("s ≔ Secret::new([Owned::new(&a, 7u64), Owned::new(&a, 8u64)]);", 3),
+        ("s ≔ Secret::new(Some(Owned::new(&a, 7u64)));", 2),
+        ("s ≔ Secret::new(P { k: Owned::new(&a, [1u8, 2u8]), n: 3u64 });", 2),
+        ("s ≔ Secret::new(1u8); o ≔ Owned::new(&a, 7u64);", 1),
+        ("s ≔ Secret::new(Owned::new(&a, 7u64)); o ≔ s.declassify();", 1),
+    ];
+    let mut bad = Vec::new();
+    for (i, (body, wipes)) in cases.iter().enumerate() {
+        let src = format!(
+            "▢ P {{ k: Owned<[u8; 2]>, n: u64 }}\nƒ main() → u64 ! {{mem}} {{\n  a ≔ root_alloc();\n  {{ {body} }};\n  0u64\n}}\n"
+        );
+        for (backend, got, w) in run(&src, &format!("b6-{i}")) {
+            assert_eq!(got, Some(0), "ca {i} ({backend})\n{src}");
+            if w != *wipes {
+                bad.push(format!("ca {i} ({backend}): xoá {w}, kỳ vọng {wipes}: {body}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
 }
 
 /// V3-14c (QĐ-1 2026-12-02): Secret MOVE vào lời gọi PHÂN KỲ (`target: None`) — thông dịch MIR phải xoá chỗ nguồn sau khi đọc đối số, trước khi chuyển
