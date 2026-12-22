@@ -1,0 +1,5 @@
+// expect: fail E0311
+⊏ A { ƒ a(&self) → i32 ! ∅; }
+▢ S { v: i32 }
+⊐ <T> A for S { ƒ a(&self) → i32 ! ∅ { 1 } }
+ƒ main() → i32 ! ∅ { S { v: 1 }.a() }

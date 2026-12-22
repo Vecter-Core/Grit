@@ -1,0 +1,6 @@
+// expect: fail E0311
+⊏ A { ƒ a(&self) → i32 ! ∅; }
+▢ S { v: i32 }
+⊐ <T> A for S { ƒ a(&self) → i32 ! ∅ { 1 } }
+ƒ call<X: A>(x: &X) → i32 ! ∅ { x.a() }
+ƒ main() → i32 ! ∅ { call(&S { v: 1 }) }
