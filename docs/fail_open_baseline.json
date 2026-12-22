@@ -374,7 +374,7 @@
 "crates/gt-term/src/lib.rs|unwrap_or_default|.unwrap_or_default();",
 "crates/gt-term/src/lib.rs|unwrap_or_default|let mut cands = li.cond.as_ref().map(|c| inferred_candidates(&mut tx, c)).unwrap_or_default();",
 "crates/gt-term/src/lib.rs|unwrap_or|let (_, c) = j.tag.unwrap_or((0, 0));",
-"crates/gt-types/src/check/call.rs|_ =>|_ => !Self::is_place(base) || self.place_mutable(base),",
+"crates/gt-types/src/check/call.rs|_ =>|_ => !self.is_place(base) || self.place_mutable(base),",
 "crates/gt-types/src/check/call.rs|_ =>|_ => None,",
 "crates/gt-types/src/check/call.rs|_ =>|_ => vec![\"?unknown\".to_string()],",
 "crates/gt-types/src/check/call.rs|_ =>|_ => {",
