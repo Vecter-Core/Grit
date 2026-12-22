@@ -248,3 +248,198 @@ fn certified_asserts_never_fail_m7_candidates() {
 fn certified_asserts_never_fail_poisoned_candidates() {
     run(true);
 }
+
+// Các hàm đóng, không hợp đồng. Thông dịch MIR gốc trước mọi lần xoá Assert.
+fn boundary(src: &str, fails: bool, prove_last: bool) {
+    let (_, m) = common::mir(src);
+    assert!(m.report.diagnostics.is_empty(), "{src}");
+    check_boundary(src, &m, fails, prove_last);
+}
+
+fn check_boundary(src: &str, m: &gt_mir::MirOutput, fails: bool, prove_last: bool) {
+    let b = m.body("main::f").unwrap();
+    let out = gt_invcheck::check_body(b, &[], &Default::default());
+    assert!(out.gave_up.is_none(), "{src}");
+    let mut ir = Interp::new(m, 10000);
+    let result = ir.call_key("main::f", vec![]);
+    assert!(!ir.asserts.is_empty(), "{src}");
+    assert_eq!(ir.asserts.iter().any(|(_, _, ok)| !ok), fails, "{src}");
+    use gt_mir::interp::Outcome;
+    assert!(
+        matches!(
+            (result, fails),
+            (Outcome::Abort(_), true) | (Outcome::Value(_), false)
+        ),
+        "{src}"
+    );
+    for (_, bb, ok) in &ir.asserts {
+        let proven = out.asserts.iter().any(|(id, _, yes)| id == bb && *yes);
+        assert!(*ok || !proven, "bb{bb}: {src}");
+    }
+    if prove_last {
+        let bb = ir.asserts.last().unwrap().1;
+        assert!(
+            out.asserts.iter().any(|(id, _, yes)| *id == bb && *yes),
+            "bb{bb}: {src}"
+        );
+    }
+}
+
+#[test]
+fn mutr8_boundaries() {
+    boundary(
+        "ƒ f() → i32 ! ∅ { a ≔ [1,2]; r ≔ &a; s: &[i32] ≔ r; s[1usize] }",
+        false,
+        true,
+    );
+    boundary(
+        "ƒ f() → i32 ! ∅ { a ≔ [1,2]; r ≔ &a; r[1usize] }",
+        false,
+        true,
+    );
+    boundary("ƒ f() → i8 ! ∅ { x ≔ 128i32 as i8; x - 1i8 }", true, false);
+    boundary("ƒ f() → i32 ! ∅ { x ≔ 7i8 as i32; x + 1 }", false, true);
+    boundary("ƒ f() → i32 ! ∅ { x ≔ 7; y ≔ -x; y + 1 }", false, true);
+    boundary(
+        "ƒ f() → i32 ! ∅ { a ≔ [1,2]; s: &[i32] ≔ &a; t ≔ s; t[1usize] }",
+        false,
+        true,
+    );
+    boundary("ƒ f() → i32 ! ∅ { x ≔ 7 / 0; x + 1 }", true, false);
+    boundary(
+        "ƒ f() → i32 ! ∅ { x ≔ 7 % (-3); x + 2147483647 }",
+        true,
+        false,
+    );
+    boundary("ƒ f() → i32 ! ∅ { x ≔ 7 % 3; x + 2147483645 }", false, true);
+}
+
+#[test]
+fn mutr8_writes() {
+    boundary(
+        "ƒ f() → i32 ! ∅ { a ≔ [1,2]; b ≔ [3]; μs: &[i32] ≔ &a; t: &[i32] ≔ &b; s ← t; s[1usize] }",
+        true,
+        false,
+    );
+    boundary(
+        "▢ P { x: i32 } ƒ f() → i32 ! ∅ { μp ≔ P { x: 0 }; ⟳ p.x == 0 { p.x ← 1; } 1 / (1 - p.x) }",
+        true,
+        false,
+    );
+    boundary(
+        "ƒ f() → i32 ! ∅ { μx ≔ 0; r ≔ &!x; ⟳ *r == 0 { *r ← 1; } 1 / (1 - *r) }",
+        true,
+        false,
+    );
+    boundary(
+        "ƒ f() → i32 ! ∅ { μa ≔ [0]; ⟳ a[0usize] == 0 { a[0usize] ← 1; } 1 / (1 - a[0usize]) }",
+        true,
+        false,
+    );
+}
+
+#[test]
+fn mutr8_generated() {
+    let mut rng = progen::Rng(0x8108);
+    // Mỗi lượt bắt buộc chạm đủ các họ, kể cả hai dấu của số chia và 0.
+    for _ in 0..4 {
+        let n = 1 + rng.below(40);
+        let k = 2 + rng.below(7);
+        boundary(
+            &format!(
+                "ƒ f() → i8 ! ∅ {{ x ≔ {}i32 as i8; x - {}i8 }}",
+                128 + n,
+                n + 1
+            ),
+            true,
+            false,
+        );
+        boundary(
+            &format!("ƒ f() → i8 ! ∅ {{ x ≔ {n}i8; y ≔ -x; y + {n}i8 }}"),
+            false,
+            true,
+        );
+        for divisor in [format!("(-{k})"), "0".into(), k.to_string()] {
+            for op in ["/", "%"] {
+                let a = k * n + 1;
+                let value = match (op, divisor.starts_with('(')) {
+                    ("%", _) => 1,
+                    (_, true) => -(n as i64),
+                    _ => n as i64,
+                };
+                boundary(
+                    &format!("ƒ f() → i32 ! ∅ {{ x ≔ {a} {op} {divisor}; 1 / (x - ({value})) }}"),
+                    true,
+                    false,
+                );
+            }
+        }
+        let a = vec!["0"; k as usize].join(",");
+        let index = rng.below(k);
+        boundary(
+            &format!("ƒ f() → i32 ! ∅ {{ a ≔ [{a}]; s: &[i32] ≔ &a; t ≔ s; t[{index}usize] }}"),
+            false,
+            true,
+        );
+        for (init, place) in [
+            (format!("μa ≔ [{a}];"), format!("a[{index}usize]")),
+            ("μx ≔ 0; r ≔ &!x;".into(), "*r".into()),
+            ("μp ≔ P { x: 0 };".into(), "p.x".into()),
+        ] {
+            boundary(
+                &format!(
+                    "▢ P {{ x: i32 }} ƒ f() → i32 ! ∅ {{ {init} ⟳ {place} < {n} {{ {place} ← {place} + 1; }} 1 / ({n} - {place}) }}"
+                ),
+                true,
+                false,
+            );
+        }
+    }
+}
+
+// Nguồn luôn chặn bằng CastFits/OverflowNeg trước phép toán. Tiêm trực tiếp
+// vế phải MIR có kết quả cuộn về -128, giữ nguyên Assert của phép trừ.
+#[test]
+fn mutr8_raw_values() {
+    use gt_mir::{Const, Operand, Rvalue, StatementKind, UnOp};
+    use gt_types::{IntTy, Ty};
+    for (name, rv) in [
+        (
+            "cast",
+            Rvalue::Cast(
+                Operand::Const(Const::Int {
+                    bits: 128,
+                    ty: IntTy::I32,
+                }),
+                Ty::Int(IntTy::I8),
+            ),
+        ),
+        (
+            "neg",
+            Rvalue::UnaryOp(
+                UnOp::Neg,
+                Operand::Const(Const::Int {
+                    bits: 128,
+                    ty: IntTy::I8,
+                }),
+            ),
+        ),
+    ] {
+        let (_, mut m) = common::mir("ƒ f() → i8 ! ∅ { x ≔ 42i8; x - 1i8 }");
+        let slot = m
+            .bodies
+            .iter_mut()
+            .flat_map(|b| &mut b.blocks)
+            .flat_map(|b| &mut b.statements)
+            .find_map(|s| match &mut s.kind {
+                StatementKind::Assign(
+                    _,
+                    value @ Rvalue::Use(Operand::Const(Const::Int { bits: 42, .. })),
+                ) => Some(value),
+                _ => None,
+            })
+            .unwrap();
+        *slot = rv;
+        check_boundary(name, &m, true, false);
+    }
+}
