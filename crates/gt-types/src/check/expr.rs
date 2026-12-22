@@ -763,6 +763,12 @@ impl<'e, 'a> Checker<'e, 'a> {
             }
         }
         let Ty::Adt(d, args) = self.infer.resolve(&adt_ty) else {
+            self.err(
+                "E0301",
+                path.id,
+                path.span,
+                "literal `Self { … }` cần kiểu struct".to_string(),
+            );
             return Ty::Err;
         };
         let Some(adt) = self.env.db.adts.get(&d).cloned() else {
