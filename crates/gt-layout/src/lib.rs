@@ -213,7 +213,8 @@ fn layout_compute(
 pub type WeightMemo = HashMap<Ty, u64>;
 
 /// Trọng số ô `weight(T)` của kiểu đã cụ thể (V4-38, ADR §20.1 bước 1): vô hướng/con trỏ/`Fn`/`!` = 1; tuple/struct = `max(1, Σ trường)`; `Mutex<T>` = `max(1, w(T) + 1)`;
-/// mảng `[E; n]` = `n · max(1, w(E))` (`n = 0` ⇒ 1); enum = `1 + max_biến_thể`. Số học `checked_*`; tràn ⇒ `Err("kiểu quá lớn …")`. Là cận trên số ô lá mà LLVM thấy.
+/// mảng `[E; n]` = `n · max(1, w(E))` (`n = 0` ⇒ 1); enum = `1 + max_biến_thể`. Số học `checked_*`; tràn ⇒ `Err("kiểu quá lớn …")`. Đếm ô theo kiểu Grit cho trần đối tượng.
+/// Ví dụ `&str` tính một ô dù LLVM dùng hai ô. Trần SSA dùng `ssa_agg::weight` riêng.
 pub fn object_weight(db: &TypeDb, ty: &Ty, memo: &mut WeightMemo) -> Result<u64, String> {
     weight_inner(db, ty, 0, memo)
 }
