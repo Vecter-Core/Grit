@@ -467,3 +467,9 @@ Khi một phiên công cụ bị ngắt đột ngột, `.git/index`, ref `master
 ### TRAITLT (2026-12-22, ADR-023 §13)
 
 Do chọn impl bằng kiểu đã xoá vùng, E0311 từ chối cả impl trait chỉ định dùng với dữ liệu tĩnh hoặc hai vùng bằng nhau, kể cả trait đánh dấu. Viết mỗi vị trí bằng một tham số riêng. Vùng đầu vào ngoài Self phải thuộc phương thức, kể cả khi thân hàm không lưu đầu vào. Impl riêng không chịu luật đầu đề này.
+
+## CONSTVAR — hằng nguyên trong vòng lặp (2026-12-22)
+
+M8 dùng giá trị của `□` trong điều kiện so sánh và biến thể `↓` nếu bộ khởi tạo là literal nguyên hoặc cây phép cộng, trừ, nhân thông thường. Từng bước phải biểu diễn được bằng i128 và nằm trong kiểu M4. Với `m ≔ N` làm cận, M8 cung cấp cùng giá trị cho toán hạng `N` tại phép gán và vẫn phân tích luồng của `m`.
+
+Mỗi lần đọc `□` có thể chạy mã. M8 không suy giá trị từ lời gọi hàm, tham chiếu hằng khác, phép tính quấn số, ép kiểu hay `■`. Khi gặp E0701/E0702, nếu muốn đọc đúng một lần, thử `m ≔ N` trước vòng rồi dùng `m`. Cận đóng vẫn cần chứng minh bước kế tiếp không quấn số. M7 giữ kiểm tra chỉ số mảng khi thiếu bằng chứng (N0602 ở `const_loop.gt`).
