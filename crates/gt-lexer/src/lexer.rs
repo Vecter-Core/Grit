@@ -103,9 +103,12 @@ fn is_invisible(c: char) -> bool {
             | '\u{1160}'
             | '\u{17B4}'
             | '\u{17B5}'
-            | '\u{180B}'..='\u{180E}'
+            | '\u{180B}'..='\u{180F}'
             | '\u{200B}'..='\u{200D}'
-            | '\u{2060}'..='\u{2064}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}'
             | '\u{3164}'
             | '\u{FE00}'..='\u{FE0F}'
             | '\u{FEFF}'
@@ -144,8 +147,13 @@ fn is_ident_continue(c: char) -> bool {
         && !is_forbidden(c)
 }
 
-/// Hai script khác nhau (không kể Common/Inherited/Unknown) trong cùng một định danh (E1203).
+/// Định danh dễ nhìn nhầm (E1203): hai script khác nhau (không kể Common/Inherited/Unknown), hoặc có chữ biến thể tương thích (NFKC khác NFC).
 fn mixed_script(text: &str) -> bool {
+    // FB-LEX-1: chữ biến thể tương thích (`𝜇`, `𝐚`, `ａ`, `ſ`) trông như chữ thường nhưng là ký tự khác, và mang script Common nên lọt vòng dưới
+    // (nguồn chưa NFC và MICRO SIGN đã có lỗi riêng)
+    if !text.contains('\u{00B5}') && !text.nfkc().eq(text.nfc()) {
+        return true;
+    }
     let mut seen: Option<Script> = None;
     for c in text.chars() {
         let s = Script::from(c);
@@ -561,7 +569,7 @@ impl Lexer<'_> {
         if mixed_script(text) {
             self.error(
                 ErrorCode::E1203,
-                "định danh trộn nhiều bảng chữ (nghi homoglyph)",
+                "định danh trộn nhiều bảng chữ hoặc dùng chữ biến thể (nghi homoglyph)",
                 start,
                 self.pos,
             );
@@ -859,7 +867,7 @@ impl Lexer<'_> {
                     if mixed_script(name) {
                         self.error(
                             ErrorCode::E1203,
-                            "tên lifetime trộn nhiều bảng chữ (nghi homoglyph)",
+                            "tên lifetime trộn nhiều bảng chữ hoặc dùng chữ biến thể (nghi homoglyph)",
                             start,
                             self.pos,
                         );

@@ -1,0 +1,3 @@
+// expect: fail E1203
+// note: FB-LEX-1. U+1D707 trông như μ, U+1D41A trông như a: chữ toán học không được làm tên.
+ƒ main() → i32 ! ∅ { 𝜇 ≔ 1; 𝜇 }

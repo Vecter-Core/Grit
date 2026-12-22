@@ -1103,3 +1103,11 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 
 - `Secret<Bad>` với `drop` gán `self.p ← E::B`: khối `Owned` cũ được trả bằng glue thường (không cờ xoá). Có trong bản B6 bước 1 đầu tiên, chưa lên `main`.
 - Tìm bằng đọc chéo khác họ mô hình trên chính bản sửa B6. Nay E0318.
+## FB-LEX-1 — ký tự vô hình và chữ biến thể lọt bộ chặn nhìn nhầm (2026-12-22)
+
+- `U+180F`, `U+2065..206F`, `U+FFF9..FFFB` và vài điều khiển định dạng khác không bị E1202 trong chuỗi/chú thích.
+- `𝜇 ≔ 1` (U+1D707) là tên hợp lệ dù trông như `μ`: chữ toán học mang script Common nên phép kiểm trộn bảng chữ bỏ qua. Nay tên phải có NFKC trùng NFC (E1203).
+
+## FB-PARSE-1 — toán tử sau thân `⎇` của lượng từ rơi ra ngoài lượng từ (2026-12-22)
+
+- `∃ i ∈ 0..0 : ⎇ b { true } ⇝ { false } ⇒ false` được hiểu là `(∃ …) ⇒ false`, đảo chân trị hợp đồng mà không báo gì. Nay E0101, đòi đặt ngoặc.

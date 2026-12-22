@@ -1,0 +1,4 @@
+// expect: pass
+// note: FB-PARSE-1. Có ngoặc thì nghĩa rõ ràng. 1.
+ƒ f(b: bool) → i32 ! ∅ ⊳ (∀ i ∈ 0..3 : ((i >= 0) ⇒ b)) { 1 }
+ƒ main() → i32 ! ∅ { f(true) }
