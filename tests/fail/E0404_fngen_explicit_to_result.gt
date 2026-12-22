@@ -1,0 +1,6 @@
+// expect: fail E0404
+// note: FB-BCK-STATIC-3 (ADR-023 §14): kết quả T của kiểu hàm mượn từ tham chiếu riêng của kiểu hàm; trước sửa xanh, chạy LLVM trả 7 thay vì 41.
+ƒ id(x: &i32) → &i32 ! ∅ { x }
+ƒ call_it<T>(f: ƒ(&i32) → T ! ∅) → T ! ∅ { x: i32 ≔ 41; f(&x) }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ { p ≔ call_it(id); c ≔ clob(7); *p }

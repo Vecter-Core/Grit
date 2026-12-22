@@ -1,0 +1,8 @@
+// expect: fail E0404
+// note: FB-BCK-STATIC-3 (ADR-023 §14): giá trị hàm nằm trong trường struct generic.
+ƒ id(x: &i32) → &i32 ! ∅ { x }
+▢ B<T, U> { f: ƒ(T) → U ! ∅ }
+ƒ go<T, U>(b: B<T, U>, x: T) → U ! ∅ { g ≔ b.f; g(x) }
+ƒ leak() → &'static i32 ! ∅ { x: i32 ≔ 41; b ≔ B { f: id }; go(b, &x) }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ { p ≔ leak(); c ≔ clob(7); *p }

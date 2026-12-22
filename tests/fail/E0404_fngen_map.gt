@@ -1,0 +1,7 @@
+// expect: fail E0404
+// note: FB-BCK-STATIC-3 (ADR-023 §14): map<T, U> làm mất quan hệ kết quả mượn từ tham số; trước sửa xanh, trả 7 thay vì 41.
+ƒ id(x: &i32) → &i32 ! ∅ { x }
+ƒ map<T, U>(x: T, f: ƒ(T) → U ! ∅) → U ! ∅ { f(x) }
+ƒ leak() → &'static i32 ! ∅ { x: i32 ≔ 41; map(&x, id) }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ { p ≔ leak(); c ≔ clob(7); *p }

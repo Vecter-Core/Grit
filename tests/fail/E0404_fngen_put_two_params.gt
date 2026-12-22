@@ -1,0 +1,5 @@
+// expect: fail E0404
+// note: FB-BCK-STATIC-3 (ADR-023 §14): ghi tham số B vào tham số A qua giá trị hàm.
+ƒ two<A, B>(a: A, b: B, f: ƒ(A, B) → i32 ! ∅) → i32 ! ∅ { f(a, b) }
+ƒ put<T: Copy>(q: &!Option<T>, x: T) → i32 ! ∅ { *q ← Option::Some(x); 0 }
+ƒ main() → i32 ! ∅ { μo: Option<&i32> ≔ Option::None; { x: i32 ≔ 41; z ≔ two(&!o, &x, put); }; ⌥ o { Option::Some(r) ↦ *r, Option::None ↦ 0 } }
