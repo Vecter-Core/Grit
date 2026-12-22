@@ -443,18 +443,28 @@ fn count_corpus_samples_that_spawn_from_a_static_initializer() {
 
 // ---------------------------------------------------------------- S14 (đột biến spawn, 2026-12-04): ca giết mutant sống của glirgen
 
-/// worker KHÔNG hạ được (gọi qua giá trị hàm: `main::apply` không có chữ ký GLIR) ⇒ hàm `spawn` nó cũng KHÔNG hạ được và không để lại bước đệm
+/// worker KHÔNG hạ được (đọc đồng hồ `Cap<Clock>::now`; trước GLIRFN-2 dùng lời gọi qua giá trị hàm, nay đã hạ được) ⇒ hàm `spawn` nó cũng KHÔNG hạ được và không để lại bước đệm
 /// mồ côi: cạnh "spawn gọi worker" PHẢI được ghi vào đồ thị gọi (đột biến bỏ cạnh ⇒ `main` được giữ mà bước đệm thiếu).
 #[test]
 fn a_spawner_of_an_unlowerable_worker_is_excluded_with_no_orphan_trampoline() {
-    let src = "ƒ inc(x: u64) → u64 ! ∅ { x +% 1u64 }
-ƒ apply(f: ƒ(u64) → u64 ! ∅, x: u64) → u64 ! {div} { f(x) }
-ƒ w(n: u64) ! {div} { y ≔ apply(inc, n); }
-ƒ main() → u64 ! {div} {
-  spawn(w, 1u64);
+    let src = "ƒ w(c: Cap<Clock>) ! {io, div} { t ≔ c.now(); }
+ƒ main() → u64 ! {io, div} {
+  c: Cap<Clock> ≔ root_clock();
+  spawn(w, c);
   0u64
 }
 ";
+    // đối chứng: chỉ bỏ `now` là hạ được ⇒ `main` bị loại VÌ worker, không vì `root_clock` hay kiểu `Cap<Clock>`
+    lower_src(
+        &src.replace("t ≔ c.now();", "t ≔ 1u64;"),
+        |_art, _mir, lo| {
+            assert!(
+                lo.funcs.contains_key(&gt_glirgen::glir_name("main::main")),
+                "đối chứng phải hạ được"
+            );
+            assert!(!lo.tramps.is_empty(), "đối chứng phải có bước đệm");
+        },
+    );
     lower_src(src, |_art, _mir, lo| {
         assert!(
             !lo.funcs.contains_key(&gt_glirgen::glir_name("main::main")),

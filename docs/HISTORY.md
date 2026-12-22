@@ -997,3 +997,11 @@ FB-BCK-STATIC-3, test đỏ 25d2ed77, sửa a2ef33e7, ADR-023 §14. `rig check` 
 Bước 1 tại `010d5697` tách Inst::ICall, giữ G0117 cho thiếu đích và G0116 cho tên không đọc lại được. gt-glirllvm từ chối tường minh khi chưa hạ được. Preflight OK, fmt và clippy gt-glir/gt-glirgen/gt-glirllvm đạt. Lần đầu test reserved_function_values đỏ khi bỏ kiểm tra tên. Sau khi giữ kiểm tra, 130 test gt-glir đạt (exit 0). Đang chuẩn bị bước 2 thì gặp mâu thuẫn giữa bước 5 và ADR-P2-13 về thông dịch MIR với I/O. Bước 2–7 và gate CHƯA KIỂM.
 
 Hoàn tất 2026-12-22 (kiến trúc sư duyệt Q93; điều kiện L16-4 không còn chặn bước 2, vẫn bắt buộc trước khi lên `main`). Lời gọi qua giá trị hàm hạ được ở cả hai đường. `corpus_exe` đủ corpus exit 0, 197/197 khớp; lớp "không có chữ ký GLIR" 7 → 0; `MIR_IO_SKIP_MAX` 22 → 23 (mẫu 206, có tham chiếu exe). Golden chỉ đổi ở chương trình có giá trị hàm. Guard và kernel không đổi. Đột biến: CHƯA KIỂM ở mục này, xem `docs/MUT_GLIR_FN2.jsonl` khi có.
+
+### Lô 2026-12-22 (tối) — B6 bước 1, GLIRFN-2, đọc chéo khác họ mô hình
+
+- B6 bước 1 (ADR §30, Giang duyệt): `Secret<Owned<T>>` ghi 0 cả khối heap ở ba backend; `Text`/`Vec`/`Arena`/tham chiếu trong `Secret` bị E0318 tới khi bước 2 chứng minh được. Trạng thái TCB/READINESS không đổi.
+- Lỗ hổng đã sửa, mỗi cái có test đỏ trước: FB-SLICE-1, FB-FNFIELD-1 (M6 nhận chương trình dùng bộ nhớ đã trả), FB-TYXR-1 (`&!` lên biến bất biến), FB-OBLIG-LEN-1 (M7 chứng minh sai chỉ số, chỉ hại ở `--checks=proven`), FB-SEC-IDX-1 (lọt S202), FB-CLI-1, FB-INTERP-HEAP-1.
+- Bản sửa đầu của FB-FNFIELD-1 làm M6 treo với kiểu nhân đôi mỗi tầng; chặn theo cỡ kiểu, có test giới hạn 20 giây.
+- CI 51116004038 và 51125099939 đỏ vì test `gt-dataflow/corpus` chưa biết M5 báo được E0403 (Q90), và `spawn_gen` gặp ETXTBSY. Sửa ở bộ test, không nới kiểm tra.
+- Cổng nhẹ (gtrt fmt clippy expect doc deletions failopen track) xanh. Cổng đầy đủ: CHƯA KIỂM trên mã này.
