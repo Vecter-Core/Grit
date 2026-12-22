@@ -4,7 +4,19 @@ use gt_driver::{Options, check};
 use gt_resolve::SourceInput;
 
 /// (tên, khai báo kiểu `W<A, B>`, biểu thức dựng `W` từ `die`, đường tới trường hàm)
-const SHAPES: [(&str, &str, &str, &str); 6] = [
+const SHAPES: [(&str, &str, &str, &str); 8] = [
+    (
+        "ADT trong tuple",
+        "▢ P<A, B> { f: ƒ(A) → B ! {div} }\n▢ W<A, B> { t: (i32, P<A, B>) }",
+        "W { t: (0, P { f: die }) }",
+        ".t.1.f",
+    ),
+    (
+        "enum cạnh trường khác",
+        "▢ P<A, B> { n: Option<i32>, f: ƒ(A) → B ! {div} }\n▢ W<A, B> { o: Option<i32>, p: P<A, B> }",
+        "W { o: None, p: P { n: None, f: die } }",
+        ".p.f",
+    ),
     (
         "thẳng",
         "▢ W<A, B> { f: ƒ(A) → B ! {div} }",

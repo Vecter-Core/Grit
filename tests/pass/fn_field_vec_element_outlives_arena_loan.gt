@@ -5,7 +5,7 @@
   x ≔ 7;
   n ≔ Node { v: &x, next: None };
   μa ≔ Arena::new();
-  p: &Node ≔ { μv: Vec<&Node> ≔ Vec::new(&a); v.push(&n); v[0] };
+  p: &Node ≔ { μv: Vec<&Node> ≔ Vec::new(&a); v.push(&n); v.as_slice()[0] };
   a.reset();
   *p.v
 }

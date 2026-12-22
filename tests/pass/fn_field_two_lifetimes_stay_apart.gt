@@ -1,0 +1,11 @@
+// expect: pass
+// note: FB-FNFIELD-1 (đột biến). Struct có trường hàm KHÔNG nhắc tham số kiểu, có tuple và tự chứa mình: 'a và 'b vẫn độc lập ở tham số. 12.
+▢ I<'c> { v: &'c i32 }
+▢ J<'a, 'b> { x: &'a i32, y: &'b i32, f: ƒ(i32) → i32 ! ∅, t: (i32, I<'b>), next: Option<&'b J<'b, 'b>> }
+ƒ inc(n: i32) → i32 ! ∅ { n +% 1 }
+ƒ sum<'a, 'b>(j: &J<'a, 'b>) → i32 ! ∅ { h ≔ j.f; h(*j.x +% *j.y +% *j.t.1.v) }
+ƒ main() → i32 ! ∅ {
+  y ≔ 5;
+  x ≔ 1;
+  sum(&J { x: &x, y: &y, f: inc, t: (0, I { v: &y }), next: None })
+}
