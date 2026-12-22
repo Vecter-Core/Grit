@@ -480,7 +480,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             name: FieldName::Named(n),
         } = &callee.kind
         {
-            return self.method_call(e, base, n, args);
+            return self.method_call(e, base, n, args, expect);
         }
         let prev = self.callee_pos.replace(callee.id);
         let ct = self.expr(callee, None);
@@ -511,13 +511,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                     }
                     return *ret;
                 }
-                if let Some(x) = expect {
-                    // gợi ý ngược từ kiểu mong đợi giúp suy ra tham số kiểu của kết quả (không bắt buộc)
-                    let r = self.infer.shallow(&ret);
-                    if r.has_infer() && self.infer.probe(|inf| inf.unify(&r, x)) {
-                        self.infer.unify(&r, x);
-                    }
-                }
+                self.infer_from_result(&ret, expect);
                 for (a, p) in args.iter().zip(&params) {
                     let p = self.poly_param(a, p);
                     self.expr_expect(a, &p);
@@ -589,7 +583,24 @@ impl<'e, 'a> Checker<'e, 'a> {
         true
     }
 
-    fn method_call(&mut self, e: &Expr, base: &Expr, name: &Ident, args: &[Expr]) -> Ty {
+    fn infer_from_result(&mut self, ret: &Ty, expect: Option<&Ty>) {
+        if let Some(x) = expect {
+            // gợi ý ngược từ kiểu mong đợi giúp suy ra tham số kiểu của kết quả (không bắt buộc)
+            let r = self.infer.shallow(ret);
+            if r.has_infer() && self.infer.probe(|inf| inf.unify(&r, x)) {
+                self.infer.unify(&r, x);
+            }
+        }
+    }
+
+    fn method_call(
+        &mut self,
+        e: &Expr,
+        base: &Expr,
+        name: &Ident,
+        args: &[Expr],
+        expect: Option<&Ty>,
+    ) -> Ty {
         let bt = self.expr(base, None);
         let scope = self.scope.clone();
         let pick = match self
@@ -660,6 +671,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             }
             return pick.ret;
         }
+        self.infer_from_result(&pick.ret, expect);
         for (a, p) in args.iter().zip(&pick.params) {
             let p = self.poly_param(a, p);
             self.expr_expect(a, &p);
