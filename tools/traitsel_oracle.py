@@ -41,9 +41,33 @@ def verdict(gritc, path):
     return status, codes, (rc, report["run"])
 
 
+
+def generated():
+    for ty, value in [("str", '"hi"'), ("[i32]", "s")]:
+        prefix = "" if ty == "str" else "a: [i32; 1] ≔ [1]; s: &[i32] ≔ &a;"
+        yield "E0301", f"ƒ take(f: ƒ() → {ty} ! ∅) ! ∅ {{ }}"
+        for field in ["T", "(i32, T)", "[T; 2]", "Option<T>"]:
+            yield "E0301", f"""▢ Boxed<T> {{ payload: {field} }}
+ƒ mk<T>(x: &T) → Option<Boxed<T>> ! ∅ {{ Option::None }}
+ƒ main() → i32 ! ∅ {{ {prefix} z ≔ mk({value}); 1 }}"""
+    for name in ["U", "V"]:
+        yield "E0311", f"""⊏ A {{ ƒ a(&self) → i32 ! ∅; }}
+▢ S<T> {{ v: T }}
+⊐ <T, {name}> A for S<T> {{ ƒ a(&self) → i32 ! ∅ {{ 1 }} }}"""
+    for body in ["Loop", "(i32, Loop)", "Option<Loop>"]:
+        yield "E0301", f"≡ Loop ≔ {body};"
+
+
 def main(gritc):
     pairs = runs = errors = 0
     with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "probe.gt"
+        for count, (code, source) in enumerate(generated(), 1):
+            path.write_text(source, encoding="utf8")
+            status, codes, _ = verdict(gritc, path)
+            if status != 1 or set(codes) != {code}:
+                errors += 1
+                print(count, code, status, codes)
         for case in sorted(Path("tests").glob("*/*.gt")):
             source = case.read_text(encoding="utf8", errors="replace")
             other = reverse_impls(source)
@@ -59,8 +83,8 @@ def main(gritc):
             if before != after:
                 print(case, before, after)
                 errors += 1
-    print(pairs, "pairs,", runs, "run pairs,", errors, "differences")
-    return int(errors > 0 or runs == 0)
+    print(count, "generated,", pairs, "pairs,", runs, "run pairs,", errors, "differences")
+    return int(errors > 0 or runs < 12 or pairs < 29 or count < 15)
 
 
 if __name__ == "__main__":
