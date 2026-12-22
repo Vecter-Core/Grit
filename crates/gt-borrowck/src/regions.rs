@@ -337,11 +337,26 @@ impl<'a> Gen<'a> {
         if let Operand::Const(Const::FnItem { node, .. }) = o {
             if let (Some(sig), Some(decl)) = (self.t.regions.get(node), self.db.sig_by_node(*node))
             {
-                if decl.self_kind.is_some()
-                    || sig.inputs.len() != decl.params.len()
+                // FnSigInfo tách self khỏi params, RegionSig đặt self ở đầu.
+                let offset = usize::from(decl.self_kind.is_some());
+                if let Some(kind) = decl.self_kind {
+                    let receiver = self
+                        .db
+                        .impls
+                        .iter()
+                        .find(|i| i.members.iter().any(|m| m.node == *node))
+                        .map(|i| {
+                            self.nslots(&i.self_ty) + usize::from(kind != gt_ast::SelfKind::Value)
+                        });
+                    if receiver.is_none() || receiver != sig.inputs.first().map(Vec::len) {
+                        self.defend("giá trị phương thức thiếu vùng self");
+                    }
+                }
+                if sig.inputs.len() != decl.params.len() + offset
                     || sig
                         .inputs
                         .iter()
+                        .skip(offset)
                         .zip(&decl.params)
                         .any(|(rs, t)| rs.len() != self.nslots(t))
                     || sig.output.len() != self.nslots(&decl.ret)
