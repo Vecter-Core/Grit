@@ -1,0 +1,11 @@
+// expect: pass
+// note: FB-FNFIELD-1. Gán lại trường hàm vẫn dùng được khi mọi tham chiếu sống đủ lâu. 42.
+▢ PairFn<A, B> { f: ƒ(A) → B ! ∅ }
+ƒ id<'a>(x: &'a i32) → &'a i32 ! ∅ { x }
+ƒ run<A, B>(p: PairFn<A, B>, a: A) → B ! ∅ { h ≔ p.f; h(a) }
+ƒ main() → i32 ! ∅ {
+  x ≔ 42;
+  μp: PairFn<&i32, &i32> ≔ PairFn { f: id };
+  p.f ← id;
+  *run(p, &x)
+}

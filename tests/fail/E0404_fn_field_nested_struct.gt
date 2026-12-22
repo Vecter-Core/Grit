@@ -1,0 +1,15 @@
+// expect: fail E0404
+// note: FB-FNFIELD-1. Struct có trường hàm nằm lồng trong struct khác, gán lại qua hai tầng.
+▢ PairFn<A, B> { f: ƒ(A) → B ! {div} }
+▢ Out<A, B> { n: i32, p: PairFn<A, B> }
+ƒ die<A, B>(x: A) → B ! {div} { core::abort("x") }
+ƒ make<A, B>() → Out<A, B> ! {div} { Out { n: 0, p: PairFn { f: die } } }
+ƒ id<'a>(x: &'a i32) → &'a i32 ! {div} { x }
+ƒ run<A, B>(o: Out<A, B>, a: A) → B ! {div} { h ≔ o.p.f; h(a) }
+ƒ main() → i32 ! {div} {
+  μo: Out<&i32, &i32> ≔ make();
+  o.p.f ← id;
+  r: &i32 ≔ { x ≔ 42; run(o, &x) };
+  y ≔ 5;
+  *r
+}

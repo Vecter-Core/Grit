@@ -1,0 +1,14 @@
+// expect: fail E0404
+// note: FB-FNFIELD-1. `make` dựng struct khi A, B chưa biết; gán `p.f ← id` phải buộc vùng của A và B với nhau.
+▢ PairFn<A, B> { f: ƒ(A) → B ! {div} }
+ƒ die<A, B>(x: A) → B ! {div} { core::abort("x") }
+ƒ make<A, B>() → PairFn<A, B> ! {div} { PairFn { f: die } }
+ƒ id<'a>(x: &'a i32) → &'a i32 ! {div} { x }
+ƒ run<A, B>(p: PairFn<A, B>, a: A) → B ! {div} { h ≔ p.f; h(a) }
+ƒ main() → i32 ! {div} {
+  μp: PairFn<&i32, &i32> ≔ make();
+  p.f ← id;
+  r: &i32 ≔ { x ≔ 42; run(p, &x) };
+  y ≔ 5;
+  *r
+}
