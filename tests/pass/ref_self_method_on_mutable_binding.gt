@@ -1,0 +1,13 @@
+// expect: pass
+// note: FB-TYXR-1 đối chứng: `μp` thì được; phương thức `&!self` của kiểu đích qua `q: &!N` không cần `μ`. 9 + 5 = 14.
+⊏ Bump { ƒ bump(&!self) ! ∅; }
+⊐ <'a> Bump for &!'a i32 { ƒ bump(&!self) ! ∅ { **self ← 9; } }
+▢ N { v: i32 }
+⊐ N { ƒ set(&!self, v: i32) ! ∅ { self.v ← v; } }
+ƒ main() → i32 ! ∅ {
+  μa ≔ 1;
+  { μp ≔ &!a; p.bump(); };
+  μn ≔ N { v: 0 };
+  { q ≔ &!n; q.set(5); };
+  a +% n.v
+}
