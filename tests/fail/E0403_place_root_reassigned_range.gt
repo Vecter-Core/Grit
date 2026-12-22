@@ -1,0 +1,9 @@
+// expect: fail E0403
+// note: Q90: gán lại lát trong đầu mút của lát con.
+ƒ main() → usize ! ∅ {
+  a: [i32; 2] ≔ [10, 20];
+  b: [i32; 3] ≔ [30, 40, 50];
+  μp: &[i32] ≔ &a;
+  t ≔ &p[0usize..{ p ← &b; 1usize }];
+  t.len()
+}

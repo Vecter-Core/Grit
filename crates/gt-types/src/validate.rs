@@ -106,7 +106,7 @@ impl Env<'_> {
                             m.span,
                             format!("hàm `{}` trong `⊐ {tname}` không khớp chữ ký của trait (nhận được `{sname}`)", m.name),
                         );
-                    } else if !self.regions_compatible(t.node, m.node) {
+                    } else if !self.regions_compatible(t.node, m) {
                         self.err(
                             "E0311",
                             m.node,
@@ -160,19 +160,20 @@ impl Env<'_> {
 
     /// Chữ ký REGION của impl không được hứa ít hơn trait (ADR-023 §4): với mỗi vị trí kết quả, tập đầu vào mà region của nó
     /// ràng buộc theo impl phải là tập con của tập theo trait (người gọi qua trait tin chữ ký trait). Không tính vị trí của `Self`.
-    fn regions_compatible(
-        &self,
-        trait_member: gt_ast::NodeId,
-        impl_member: gt_ast::NodeId,
-    ) -> bool {
+    fn regions_compatible(&self, trait_member: gt_ast::NodeId, m: &FnSigInfo) -> bool {
         use crate::region::RegionRef;
         let (Some(ts), Some(is)) = (
             self.region_sigs.get(&trait_member),
-            self.region_sigs.get(&impl_member),
+            self.region_sigs.get(&m.node),
         ) else {
             // thiếu chữ ký region: KHÔNG coi là tương thích (fail-closed; collect luôn ghi cho mọi hàm/thành viên)
             return false;
         };
+        // FB-TRAITLT-4: dưới đây so các vị trí KHÔNG thuộc `Self` theo số thứ tự, nên `Self` phải đứng đúng chỗ như ở trait. `Self` không mang lifetime
+        // thì không có gì để lệch: impl được ghi tên kiểu thay cho `Self`.
+        if is.self_lts > 0 && ts.self_at != is.self_at {
+            return false;
+        }
         let flat = |s: &crate::region::RegionSig| -> Vec<RegionRef> {
             s.inputs
                 .iter()
@@ -252,13 +253,35 @@ impl Env<'_> {
                 .collect()
         };
         let (inv_t, inv_i) = (outs_inv(ts), outs_inv(is));
-        // V4-01 R1: các vị trí đầu vào (chỉ số trong `ti`/`ii`) là khoản mượn BAO NGOÀI một chỗ kiểu `Self` (`&self`, `&!self`, `x: &Self`)
+        // V4-01 R1: các vị trí đầu vào (chỉ số trong `ti`/`ii`) là khoản mượn BAO NGOÀI một chỗ kiểu `Self` (`&self`, `&!self`, `x: &Self`).
+        // FB-TRAITLT-3: chỉ các `&` ngoài cùng của tham số mới bao mọi thứ sau nó; `(&'a i32, Self)`, `W<'a, Self>` thì `'a` đứng CẠNH `Self`.
+        // Khoản mượn nằm sâu hơn (`(Self, &'a Self)`) bị bỏ qua: từ chối thừa, không nhận nhầm.
+        let own = match m.self_kind {
+            None => None,
+            Some(gt_ast::SelfKind::Value) => Some(0),
+            Some(_) => Some(1),
+        };
+        let outer_refs = |mut t: &Ty| {
+            let mut n = 0usize;
+            while let Ty::Ref(_, x) = t {
+                n += 1;
+                t = x;
+            }
+            n
+        };
+        let outer: Vec<usize> = own
+            .into_iter()
+            .chain(m.params.iter().map(outer_refs))
+            .collect();
+        if outer.len() != is.inputs.len() {
+            return false;
+        }
         let mut self_borrow: Vec<usize> = Vec::new();
         let mut flat_i = 0usize;
-        for (rs, fs) in is.inputs.iter().zip(&is.input_self) {
+        for ((rs, fs), outer) in is.inputs.iter().zip(&is.input_self).zip(outer) {
             let first_self = fs.iter().position(|f| *f);
             for (k, _) in rs.iter().enumerate().filter(|(k, _)| !fs[*k]) {
-                if first_self.is_some_and(|f0| k < f0) {
+                if k < outer && first_self.is_some_and(|f0| k < f0) {
                     self_borrow.push(flat_i);
                 }
                 flat_i += 1;

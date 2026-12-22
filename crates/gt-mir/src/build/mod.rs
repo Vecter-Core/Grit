@@ -17,14 +17,21 @@ use gt_span::Span;
 use gt_types::{Bound, Ty, TypeDb, TypesOutput};
 use std::collections::BTreeMap;
 
-/// Lỗi nội bộ khi hạ (thành ICE E9901).
+/// Lỗi khi hạ một thân: lỗi nội bộ (ICE E9901), hoặc chương trình vi phạm luật chỉ thấy được theo thứ tự hạ MIR.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BuildError(pub String);
+pub enum BuildError {
+    Ice(String),
+    /// Q90 (E0403): gốc của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` trước lúc dùng chỗ.
+    PlaceRootChanged(Span),
+}
+
+/// Mốc trong MIR đang dựng: số lệnh của từng khối và khối đó đã có terminator chưa.
+pub(crate) struct Mark(Vec<(usize, bool)>);
 
 pub(crate) type R<T> = Result<T, BuildError>;
 
 pub(crate) fn ice<T>(msg: impl Into<String>) -> R<T> {
-    Err(BuildError(msg.into()))
+    Err(BuildError::Ice(msg.into()))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,6 +151,69 @@ impl<'t> Builder<'t> {
 
     pub(crate) fn assign(&mut self, p: Place, rv: Rvalue) {
         self.push(StatementKind::Assign(p, rv));
+    }
+
+    pub(crate) fn mark(&self) -> Mark {
+        Mark(
+            self.body
+                .blocks
+                .iter()
+                .map(|b| (b.statements.len(), b.terminator.is_some()))
+                .collect(),
+        )
+    }
+
+    /// Q90 (semantics §3a): chỗ `p` tính trước, dùng sau. MIR đọc các con trỏ dọc `p` lúc DÙNG, nên mã sinh từ `since` tới nay không được
+    /// gán lại hay mượn `&!` con trỏ nào `p` đi qua; nếu có thì chỗ ghi/đọc khác chỗ đã tính ⇒ E0403. Không theo dõi bí danh
+    /// (`pp ≔ &!p` tạo TRƯỚC mốc rồi `*pp ← …`): an toàn bộ nhớ vẫn do `recheck_place` giữ.
+    pub(crate) fn root_unchanged(&self, p: &Place, since: &Mark) -> R<()> {
+        // chỗ của từng con trỏ mà `p` giải tham chiếu
+        let ptrs: Vec<&[PlaceElem]> = p
+            .projection
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| matches!(e, PlaceElem::Deref))
+            .map(|(k, _)| &p.projection[..k])
+            .collect();
+        // `q` là chính con trỏ đó hoặc vật chứa nó. Lát con không thêm tầng (`a[0..1][0]` có thể là `a[0]`) nên bỏ khi so; mọi chỉ số coi như trùng.
+        let covers = |q: &Place| {
+            let steps = |ps: &[PlaceElem]| -> Vec<PlaceElem> {
+                ps.iter()
+                    .filter(|e| !matches!(e, PlaceElem::Subslice { .. }))
+                    .cloned()
+                    .collect()
+            };
+            let q_steps = steps(&q.projection);
+            q.local == p.local
+                && ptrs.iter().any(|ptr| {
+                    let ptr = steps(ptr);
+                    q_steps.len() <= ptr.len()
+                        && q_steps.iter().zip(&ptr).all(|(a, b)| match (a, b) {
+                            (PlaceElem::Index(_), PlaceElem::Index(_)) => true,
+                            (a, b) => a == b,
+                        })
+                })
+        };
+        for (i, bb) in self.body.blocks.iter().enumerate() {
+            let (from, done) = since.0.get(i).copied().unwrap_or((0, false));
+            for s in bb.statements.iter().skip(from) {
+                if let StatementKind::Assign(dst, rv) = &s.kind {
+                    let reborrowed =
+                        matches!(rv, Rvalue::Ref(_, BorrowKind::Unique, q) if covers(q));
+                    if covers(dst) || reborrowed {
+                        return Err(BuildError::PlaceRootChanged(s.source.span));
+                    }
+                }
+            }
+            if !done
+                && let Some(t) = &bb.terminator
+                && let TerminatorKind::Call { dest, .. } = &t.kind
+                && covers(dest)
+            {
+                return Err(BuildError::PlaceRootChanged(t.source.span));
+            }
+        }
+        Ok(())
     }
 
     /// Kết thúc khối hiện tại. Khối đã có terminator (vd mã sau `⏎` trong cùng khối) là lỗi nội bộ.

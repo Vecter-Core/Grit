@@ -30,6 +30,10 @@ pub struct RegionSig {
     /// Song song với `output` (V4-01 R2): vị trí đó BẤT BIẾN (dưới `&!`, trong `*μ`, hoặc trong tham số/vùng của ADT chưa chứng minh hiệp biến).
     /// Ở vị trí bất biến impl không được đổi quan hệ của region so với trait (không nới thành `'static`, không thu hẹp theo tập đầu vào).
     pub output_inv: Vec<bool>,
+    /// Số vị trí region của kiểu `Self` ở đầu đề impl (0 với trait và hàm thường).
+    pub self_lts: usize,
+    /// FB-TRAITLT-4: chỗ `Self` được viết trong từng tham số, rồi trong kiểu trả về (xem `self_positions`).
+    pub self_at: Vec<Vec<usize>>,
 }
 
 /// Một vị trí region: tên (nếu ghi) và có đến từ `Self` không.
@@ -46,6 +50,22 @@ pub(crate) fn slots(
     self_slots: &[Option<String>],
 ) {
     collect_slots(t, out, lt_count, self_slots, false);
+}
+
+/// Với mỗi chỗ viết `Self` trong `t`: số vị trí region KHÔNG thuộc `Self` đứng trước nó. Có cả ở trait, nơi `Self` chưa biết có lifetime nào.
+pub(crate) fn self_positions(t: &Type, lt_count: &dyn Fn(&Path) -> usize) -> Vec<usize> {
+    let mut sl = Vec::new();
+    slots(t, &mut sl, lt_count, &[None]);
+    let mut before = 0usize;
+    let mut out = Vec::new();
+    for (_, is_self) in sl {
+        if is_self {
+            out.push(before);
+        } else {
+            before += 1;
+        }
+    }
+    out
 }
 
 /// Chọn impl cũng xoá vùng lồng trong kiểu hàm, kể cả vùng có phạm vi elision riêng.

@@ -32,9 +32,16 @@ fn render() -> String {
         let src = std::fs::read_to_string(&p)
             .expect("đọc")
             .replace("\r\n", "\n");
-        let r = bc(&src);
+        // Q90: E0403 về chỗ đang tính dở do M5 báo; mẫu đó không tới được M6, nên khoá chẩn đoán của M5.
+        let t = run(&[("main.gt", &src)]);
+        let m5 = gt_mir::lower_program(&t).report.diagnostics;
+        let diagnostics = if t.report.diagnostics.is_empty() && !m5.is_empty() {
+            m5
+        } else {
+            bc(&src).bc.diagnostics
+        };
         let at = |s: gt_span::Span| clip(&src[s.start as usize..s.end as usize]);
-        for d in &r.bc.diagnostics {
+        for d in &diagnostics {
             let labels: Vec<String> = d
                 .labels
                 .iter()
@@ -76,6 +83,7 @@ fn diagnostics_of_e0401_to_e0407_match_the_snapshot() {
         if !f[1].starts_with("E0407")
             && !f[1].starts_with("E0401")
             && !f[4].starts_with("tham chiếu có region")
+            && !f[4].starts_with("con trỏ/lát của chỗ đang tính dở")
         {
             assert!(f[3] != "[]", "thiếu nhãn: {l}");
         }

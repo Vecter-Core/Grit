@@ -1,0 +1,12 @@
+// expect: fail E0311
+// note: FB-TRAITLT-4: impl hoán đổi `Self` với `S<'a>` giữa hai tham số; trước sửa trả 42 từ stack đã giải phóng.
+▢ S<'s> { r: &'s i32 }
+⊏ Tr { ƒ f<'a>(&self, a: S<'a>, b: Self) → &'a i32 ! ∅; }
+⊐ <'s> Tr for S<'s> { ƒ f<'a>(&self, a: Self, b: S<'a>) → &'a i32 ! ∅ { b.r } }
+ƒ call<'a, X: Tr>(x: &X, a: S<'a>, b: X) → &'a i32 ! ∅ { x.f(a, b) }
+ƒ bad<'a>(long: &'a i32) → &'a i32 ! ∅ {
+  local ≔ 42i32;
+  s ≔ S { r: &local };
+  call(&s, S { r: long }, S { r: &local })
+}
+ƒ main() → i32 ! ∅ { x ≔ 1i32; *bad(&x) }

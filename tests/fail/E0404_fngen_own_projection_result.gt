@@ -1,0 +1,7 @@
+// expect: fail E0404
+// note: ADR-023 §14: kết quả T mượn một trường của tham chiếu riêng, hai kiểu khác nhau; giết đột biến ở điều kiện own_flows.
+▢ Pair { a: i32, b: i32 }
+ƒ fst(p: &Pair) → &i32 ! ∅ { &p.a }
+ƒ call_it<T>(f: ƒ(&Pair) → T ! ∅) → T ! ∅ { x ≔ Pair { a: 41, b: 1 }; f(&x) }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ { p ≔ call_it(fst); c ≔ clob(7); *p }

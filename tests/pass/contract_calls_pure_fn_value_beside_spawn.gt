@@ -1,0 +1,6 @@
+// expect: pass
+// note: Q91 đối chứng: hợp đồng gọi giá trị hàm thuần; hàm tạo luồng trong chương trình không hề được lấy làm giá trị.
+ƒ work(n: u32) ! ∅ { }
+ƒ small(n: u32) → bool ! ∅ { n < 9u32 }
+ƒ f(n: u32, pred: ƒ(u32) → bool ! ∅) → u32 ! ∅ ⊳ pred(n) { spawn(work, n); n }
+ƒ main() → u32 ! ∅ { f(1u32, small) }

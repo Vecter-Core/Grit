@@ -910,10 +910,21 @@ Bản sửa TRAITLT từ chối nhầm khi trait và impl cùng ghi `'static` �
 
 Sửa hai âm tính giả của M6 có UAF stack thực chạy trên LLVM (trả 7 thay vì 41): FB-BCK-STATIC-1 (trường khai `'static`) và FB-BCK-STATIC-2 (giá trị hàm). ADR-023 §12. Test đỏ 7b90e29b, sửa 9442c6d9, 5f2b1271, 37f0b5f9; BCKSTATIC3 bỏ từ chối nhầm hàm trả `'static` hiệp biến (test ca5fed08, sửa 228ed00a). Đã chạy: gt-borrowck (gồm oracle 7 test), gt-types, corpus_e2e, golden_glir, tám bước cổng nhẹ GREEN (Linux). Snapshot chẩn đoán cập nhật cho mẫu mới. Đột biến: CHƯA XONG khi viết mục này, sổ sẽ ở `docs/MUT_BCKSTATIC.jsonl`. Cổng đầy đủ trong clone sạch: CHƯA KIỂM.
 
+### DIAG2 (2026-12-22)
+
+- `9214e062` thêm 8 mẫu fail. Trước sửa, cả 8 nhận E9901 (exit 2) trên bản dựng cùng gốc `91d7b2c6`. `e6975dac` báo tại M4 (exit 1) bằng E0309 khi dùng phương thức trait làm giá trị, E0311 khi bí danh che lifetime trong đầu đề impl, E0315 ở tham số, kết quả, đọc hoặc khởi tạo trường. M4 và MIR dùng chung `region_slots`. Giữ chốt MIR và borrowck. Không có FB âm tính giả.
+- Quét `gritc check --json` trước/sau, 764 fail cũ, 551 pass, lib/std, 3 apps, 7 examples và 4 capstone giữ nguyên mã thoát và tập mã chẩn đoán. 772 fail sau sửa không ICE. Trong 14 mẫu dò, 9 ICE thành lỗi M4, 5 mẫu xanh vẫn xanh.
+- Đột biến `tools/mut.py gen_file`, từng điều kiện thành false. Tự động `821540c0c4de` (trait, 2 ICE), tự động `41591050c1b3` (chữ ký và impl, 4 ICE), tự động `6f1dc820dec7` (đọc trường, 1 ICE), tự động `9fc6316aaa37` (literal, 1 ICE). Cả 4 lần bộ so mã thoát 1, hoàn nguyên thoát 0.
+- Preflight, dựng runtime release, test gt-types, gt-mir, gt-borrowck và corpus_e2e (296 qua, 0 bỏ qua), fmt và clippy hai crate đã sửa đều thoát 0. Chuyển phân loại `_ => 0` cùng hàm đếm vùng, giữ GHI NHẬN. Không thêm mẫu pass hay test Rust. Cổng đầy đủ và golden_glir CHƯA KIỂM.
+- Cổng giới hạn `gtrt fmt clippy expect doc deletions failopen track` trên Linux trước khi thêm dòng kết quả này, `GATE_RESULT=GREEN` (exit 0), cây `ec73995f8723865cc168f7664237e153cc07b8945f2d14b28964170396e12291`, 645 mục fail-open, 0 mới.
 ### FNGEN (2026-12-22)
 
 FB-BCK-STATIC-3, test đỏ 25d2ed77, sửa a2ef33e7, ADR-023 §14. `rig check` lib/std, 3 app, 7 ví dụ giữ xanh sau sửa. Đột biến BCKSTATIC: 48 tự động, 40 bị giết, 8 sống (6 ở chốt ICE phòng thủ, 2 ở bước tìm impl theo thành viên), sổ `docs/MUT_BCKSTATIC.jsonl`. Đột biến FNGEN và cổng đầy đủ clone sạch: CHƯA KIỂM khi viết mục này.
 - FNGEN-HOF (2026-12-22): đọc chéo tìm thêm 3 biến thể (hàm bậc cao generic lấy làm giá trị), đỏ trước rồi sửa; gỡ hai kiểu từ chối nhầm (`with_mut`, tích luỹ vào `&!i32`), khoá bằng `tests/pass/fngen_callbacks_mut.gt` và `E0404_fngen_own_into_sink`.
+- FB-SEC-1 (2026-12-22): lấp bốn dạng sót S202; thêm bốn mẫu giết đột biến cho ADR-023 §14.
+- Q90/Q91 (2026-12-22): cấm gán lại gốc của chỗ đang tính dở (E0403), cấm `spawn` trong hợp đồng (E0801); `slice_stale_len` tách ca từ chối và ca bí danh.
+- FB-TRAITLT-3 (2026-12-22): khoản mượn đứng cạnh `Self` không còn bị coi là bao `Self`; đỏ trước rồi sửa, oracle chữ ký vùng thêm họ F3.
+- FB-TRAITLT-4 (2026-12-22): so chữ ký vùng kèm vị trí viết `Self`; ba dạng đỏ trước rồi sửa. CI `91d7b2c6` đỏ vì mẫu giá trị hàm có `main` vượt trần 7 của `corpus_exe`; bỏ `main` ở sáu mẫu chỉ kiểm phán quyết, trần giữ nguyên.
 
 ## CONSTVAR — 2026-12-22, feat/const-in-loop-bound
 

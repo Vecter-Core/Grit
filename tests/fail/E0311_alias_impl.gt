@@ -1,0 +1,5 @@
+// expect: fail E0311
+▢ Hold<'s> { p: &'s i32 }
+≡ Al ≔ Hold<'static>;
+⊐ Al { ƒ read(&self) → i32 ! ∅ { *self.p } }
+ƒ main() → i32 ! ∅ { 0 }

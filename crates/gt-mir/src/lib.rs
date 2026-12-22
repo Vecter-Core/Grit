@@ -126,6 +126,8 @@ pub fn lower_program(t: &TypesOutput) -> MirOutput {
     }
 }
 
+const ROOT_CHANGED: &str = "con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó";
+
 fn lower_all(t: &TypesOutput) -> (Vec<Body>, Vec<Diagnostic>) {
     let mut srcs: BTreeMap<NodeId, Src<'_>> = BTreeMap::new();
     for p in &t.resolve.programs {
@@ -166,7 +168,7 @@ fn lower_all(t: &TypesOutput) -> (Vec<Body>, Vec<Diagnostic>) {
                 };
                 build::build_const(t, &br.key, br.node, kind, ty, v)
             }
-            _ => Err(build::BuildError(format!(
+            _ => Err(build::BuildError::Ice(format!(
                 "không tìm thấy AST của {}",
                 br.key
             ))),
@@ -192,7 +194,10 @@ fn lower_all(t: &TypesOutput) -> (Vec<Body>, Vec<Diagnostic>) {
                     lower_contracts(t, br, f, &mut bodies, &mut diags);
                 }
             }
-            Err(build::BuildError(m)) => {
+            Err(build::BuildError::PlaceRootChanged(sp)) => {
+                diags.extend(diag(t, "E0403", br.node, sp, ROOT_CHANGED.to_string()));
+            }
+            Err(build::BuildError::Ice(m)) => {
                 diags.extend(diag(
                     t,
                     "E9901",
@@ -243,7 +248,10 @@ fn lower_contracts(
                 }
                 bodies.push(b);
             }
-            Err(build::BuildError(m)) => {
+            Err(build::BuildError::PlaceRootChanged(sp)) => {
+                diags.extend(diag(t, "E0403", c.id, sp, ROOT_CHANGED.to_string()));
+            }
+            Err(build::BuildError::Ice(m)) => {
                 diags.extend(diag(
                     t,
                     "E9901",

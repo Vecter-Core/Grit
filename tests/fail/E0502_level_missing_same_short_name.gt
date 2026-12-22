@@ -1,0 +1,7 @@
+// expect: fail E0502
+// note: FB-LOCK-NAME: `b::L` thiếu `#level` nhưng trùng tên ngắn với `a::L`, trước sửa mượn nhầm cấp của `a::L`.
+▦ a { #level("10") ◈ ▢ L { } }
+▦ b { ◈ ▢ L { } }
+■ M: Mutex<u32, b::L> ≔ Mutex::new(0u32);
+ƒ leaf(v: &!u32, n: u32) → u32 ! ∅ { *v }
+ƒ go() → u32 ! {lock(L)} { M.with(leaf, 0u32) }

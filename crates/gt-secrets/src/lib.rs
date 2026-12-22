@@ -280,10 +280,28 @@ fn ty_has_secret(t: &TypesOutput, ty: &Ty, depth: usize) -> bool {
     }
 }
 
-fn operand_locals(o: &Operand) -> Option<usize> {
+/// Mọi local quyết định giá trị đọc ở một chỗ: gốc và các chỉ số/đầu mút lát (`t[i]` phụ thuộc cả `i`).
+fn place_locals(p: &gt_mir::Place) -> Vec<usize> {
+    let mut v = vec![p.local.index()];
+    for e in &p.projection {
+        match e {
+            gt_mir::PlaceElem::Index(i) => v.push(i.index()),
+            gt_mir::PlaceElem::Subslice { from, to } => {
+                v.push(from.index());
+                v.extend(to.iter().map(|t| t.index()));
+            }
+            gt_mir::PlaceElem::Deref
+            | gt_mir::PlaceElem::Field(..)
+            | gt_mir::PlaceElem::Downcast(_) => {}
+        }
+    }
+    v
+}
+
+fn operand_locals(o: &Operand) -> Vec<usize> {
     match o {
-        Operand::Copy(p) | Operand::Move(p) => Some(p.local.index()),
-        Operand::Const(_) => None,
+        Operand::Copy(p) | Operand::Move(p) => place_locals(p),
+        Operand::Const(_) => Vec::new(),
     }
 }
 
@@ -300,10 +318,10 @@ fn rvalue_operands(rv: &Rvalue) -> Vec<&Operand> {
     }
 }
 
-fn place_local_of_rvalue(rv: &Rvalue) -> Option<usize> {
+fn place_locals_of_rvalue(rv: &Rvalue) -> Vec<usize> {
     match rv {
-        Rvalue::Ref(_, _, p) | Rvalue::Len(p) | Rvalue::Discriminant(p) => Some(p.local.index()),
-        _ => None,
+        Rvalue::Ref(_, _, p) | Rvalue::Len(p) | Rvalue::Discriminant(p) => place_locals(p),
+        _ => Vec::new(),
     }
 }
 
@@ -381,15 +399,26 @@ fn scan_body(t: &TypesOutput, b: &Body, out: &mut Vec<Finding>) {
                         // V4-19 (a): tham chiếu cất trong tuple/struct/biến thể (`(&!x, 0)`, `W { r: &!x }`, `Some(&!x)`): vật mang trỏ tới mọi local mà toán hạng của nó trỏ tới
                         Rvalue::Aggregate(_, ops) => {
                             for o in ops {
-                                if let Some(l) = operand_locals(o) {
+                                for l in operand_locals(o) {
                                     add.extend(pts[l].iter().copied());
                                 }
                             }
                         }
                         _ => {}
                     }
-                    for a in add {
-                        grew |= pts[dst.local.index()].insert(a);
+                    // `*pp ← &!x`: vật được `pp` trỏ tới (chính `p`) nay trỏ tới `x`
+                    let mut dsts = vec![dst.local.index()];
+                    if dst
+                        .projection
+                        .iter()
+                        .any(|e| matches!(e, gt_mir::PlaceElem::Deref))
+                    {
+                        dsts.extend(pts[dst.local.index()].iter().copied());
+                    }
+                    for d in dsts {
+                        for &a in &add {
+                            grew |= pts[d].insert(a);
+                        }
                     }
                 }
             }
@@ -400,12 +429,22 @@ fn scan_body(t: &TypesOutput, b: &Body, out: &mut Vec<Finding>) {
             {
                 let add: Vec<usize> = args
                     .iter()
-                    .filter_map(operand_locals)
+                    .flat_map(operand_locals)
                     .flat_map(|l| pts[l].iter().copied().collect::<Vec<_>>())
                     .collect();
                 for a in add {
                     grew |= pts[dest.local.index()].insert(a);
                 }
+            }
+        }
+        // bắc cầu: `pp → p → x` thì ghi qua `**pp` tới được `x`
+        for l in 0..n {
+            let via: Vec<usize> = pts[l]
+                .iter()
+                .flat_map(|&q| pts[q].iter().copied())
+                .collect();
+            for a in via {
+                grew |= pts[l].insert(a);
             }
         }
         if !grew {
@@ -446,6 +485,11 @@ fn scan_body(t: &TypesOutput, b: &Body, out: &mut Vec<Finding>) {
         }
         v
     };
+    // giá trị hàm được CHỌN theo dữ liệu nhiễm (`fs[i]()`): việc gọi hàm nào đã lộ dữ liệu
+    let callee_tainted = |c: &Callee, tainted: &[bool]| match c {
+        Callee::Value(o) => operand_locals(o).into_iter().any(|l| tainted[l]),
+        Callee::Fn { .. } | Callee::TraitMethod { .. } => false,
+    };
     // lan truyền taint tới điểm cố định (không theo luồng điều khiển: bảo thủ)
     loop {
         let mut changed = false;
@@ -463,8 +507,8 @@ fn scan_body(t: &TypesOutput, b: &Body, out: &mut Vec<Finding>) {
                 if let StatementKind::Assign(dst, rv) = &s.kind {
                     let src = rvalue_operands(rv)
                         .into_iter()
-                        .filter_map(operand_locals)
-                        .chain(place_local_of_rvalue(rv))
+                        .flat_map(operand_locals)
+                        .chain(place_locals_of_rvalue(rv))
                         .any(|l| tainted[l]);
                     if src && !tainted[dst.local.index()] {
                         tainted[dst.local.index()] = true;
@@ -490,18 +534,19 @@ fn scan_body(t: &TypesOutput, b: &Body, out: &mut Vec<Finding>) {
             }) = bb.terminator.as_ref().map(|x| &x.kind)
             {
                 let sargs = static_args(args);
-                let any = args.iter().filter_map(operand_locals).any(|l| tainted[l])
+                let any = args.iter().flat_map(operand_locals).any(|l| tainted[l])
                     || sargs.iter().any(|n| item_taint.contains(n))
+                    || callee_tainted(callee, &tainted)
                     || is_declassify(callee);
                 if any && !tainted[dest.local.index()] {
                     tainted[dest.local.index()] = true;
                     changed = true;
                 }
-                if args.iter().filter_map(operand_locals).any(|l| tainted[l]) {
+                if args.iter().flat_map(operand_locals).any(|l| tainted[l]) {
                     for n in sargs {
                         changed |= item_taint.insert(n);
                     }
-                    for l in args.iter().filter_map(operand_locals) {
+                    for l in args.iter().flat_map(operand_locals) {
                         for &q in &pts[l] {
                             if !tainted[q] {
                                 tainted[q] = true;
@@ -531,7 +576,9 @@ fn scan_body(t: &TypesOutput, b: &Body, out: &mut Vec<Finding>) {
             });
         }
         if callee_effects(callee).iter().any(|e| e == "io")
-            && args.iter().filter_map(operand_locals).any(|l| tainted[l])
+            && (args.iter().flat_map(operand_locals).any(|l| tainted[l])
+                || static_args(args).iter().any(|n| item_taint.contains(n))
+                || callee_tainted(callee, &tainted))
         {
             out.push(Finding {
                 code: "S202",

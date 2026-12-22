@@ -8,7 +8,7 @@
 //! E0801: hiệu ứng suy ra ⊄ khai báo (kể cả hàm `∅`). E0802: chữ ký không tương thích về hiệu ứng — thành viên impl khai nhiều hiệu ứng
 //! hơn thành viên trait, (hiệu ứng trong KIỂU hàm khớp chính xác và do bộ kiểm kiểu M4 bác bằng E0301 nên không cần kiểm lại ở đây). Không có đường lúc chạy: không chứng minh được ⇒ ĐỎ.
 use gt_diag::{Code, Diagnostic, Diagnostics, Report};
-use gt_mir::{BodyKind, Callee, MirOutput, TerminatorKind};
+use gt_mir::{BodyKind, Callee, Const, MirOutput, Operand, Rvalue, StatementKind, TerminatorKind};
 use gt_span::Span;
 use gt_types::{Ty, TypesOutput};
 use std::collections::{BTreeMap, BTreeSet};
@@ -179,6 +179,24 @@ pub fn check_effects(t: &TypesOutput, m: &MirOutput) -> EffectsOutput {
         }
     }
 
+    // ---- Q91: hợp đồng chỉ kiểm tra, không được tạo luồng ----
+    let spawners = spawners(t, m);
+    for b in &m.bodies {
+        if !matches!(b.kind, BodyKind::Pre | BodyKind::Post) {
+            continue;
+        }
+        if let Some(sp) = spawners.site(t, b) {
+            bag.push(mk(
+                t,
+                "E0801",
+                b.node,
+                sp,
+                "hợp đồng `⊳`/`⊲` không được tạo luồng: lời gọi này có thể tới `spawn`; hãy `spawn` trong thân hàm"
+                    .to_string(),
+            ));
+        }
+    }
+
     // ---- chữ ký: thành viên impl ⊆ thành viên trait ----
     for imp in &t.db.impls {
         let Some(tr) = &imp.trait_ref else { continue };
@@ -262,6 +280,119 @@ impl Levels {
     }
 }
 
+/// Tập hàm có thể tới `spawn` (hiệu ứng `detach`), đóng bắc cầu trên đồ thị lời gọi.
+struct Spawners {
+    nodes: BTreeSet<gt_ast::NodeId>,
+    /// có hàm như vậy được lấy làm giá trị ở đâu đó trong chương trình
+    as_value: bool,
+}
+
+/// Các hàm được lấy làm giá trị trong `b`.
+fn fn_values(b: &gt_mir::Body) -> Vec<gt_ast::NodeId> {
+    let mut ops: Vec<&Operand> = Vec::new();
+    for bb in &b.blocks {
+        for s in &bb.statements {
+            let StatementKind::Assign(_, rv) = &s.kind else {
+                continue;
+            };
+            match rv {
+                Rvalue::Use(o)
+                | Rvalue::Repeat(o, _)
+                | Rvalue::Cast(o, _)
+                | Rvalue::CastFits(o, _)
+                | Rvalue::UnaryOp(_, o) => ops.push(o),
+                Rvalue::BinaryOp(_, a, c) | Rvalue::CheckedBinaryOp(_, a, c) => ops.extend([a, c]),
+                Rvalue::Aggregate(_, v) => ops.extend(v),
+                Rvalue::Ref(..) | Rvalue::Len(_) | Rvalue::Discriminant(_) => {}
+            }
+        }
+        if let Some(TerminatorKind::Call { callee, args, .. }) =
+            bb.terminator.as_ref().map(|t| &t.kind)
+        {
+            ops.extend(args);
+            if let Callee::Value(o) = callee {
+                ops.push(o);
+            }
+        }
+    }
+    ops.into_iter()
+        .filter_map(|o| match o {
+            Operand::Const(Const::FnItem { node, .. }) => Some(*node),
+            Operand::Const(_) | Operand::Copy(_) | Operand::Move(_) => None,
+        })
+        .collect()
+}
+
+fn spawners(t: &TypesOutput, m: &MirOutput) -> Spawners {
+    let mut s = Spawners {
+        nodes: BTreeSet::new(),
+        as_value: false,
+    };
+    let values: Vec<_> = m.bodies.iter().flat_map(fn_values).collect();
+    // thành viên trait lấy làm giá trị: không biết impl nào ⇒ coi như có thể tạo luồng khi chương trình có hàm tạo luồng
+    let trait_value = values.iter().any(|n| {
+        t.db.traits
+            .values()
+            .any(|d| d.members.iter().any(|x| x.node == *n))
+    });
+    loop {
+        let more: Vec<_> = m
+            .bodies
+            .iter()
+            .filter(|b| b.kind == BodyKind::Fn && !s.nodes.contains(&b.node))
+            .filter(|b| s.site(t, b).is_some())
+            .map(|b| b.node)
+            .collect();
+        if more.is_empty() {
+            return s;
+        }
+        s.nodes.extend(more);
+        s.as_value = trait_value || values.iter().any(|n| s.nodes.contains(n));
+    }
+}
+
+impl Spawners {
+    /// Nơi đầu tiên trong `b` có thể tới `spawn`. Đích không biết tĩnh thì xấp xỉ TRÊN: gọi qua trait ⇒ mọi impl của trait đó; gọi qua giá trị
+    /// hàm ⇒ mọi hàm được lấy làm giá trị; `Drop` ⇒ mọi impl `Drop`.
+    fn site(&self, t: &TypesOutput, b: &gt_mir::Body) -> Option<Span> {
+        let impl_spawns = |tr: gt_resolve::DefId, name: Option<&str>| {
+            t.db.impls
+                .iter()
+                .filter(|i| i.trait_ref.as_ref().is_some_and(|r| r.trait_def == tr))
+                .flat_map(|i| &i.members)
+                .any(|x| name.is_none_or(|n| x.name == n) && self.nodes.contains(&x.node))
+        };
+        b.blocks.iter().find_map(|bb| {
+            let term = bb.terminator.as_ref()?;
+            let hit = match &term.kind {
+                TerminatorKind::Call { callee, .. } => match callee {
+                    Callee::Fn { node, .. } => {
+                        self.nodes.contains(node)
+                            || t.db
+                                .sig_by_node(*node)
+                                .is_some_and(|c| c.effects.iter().any(|e| e == "detach"))
+                    }
+                    Callee::TraitMethod {
+                        trait_def, member, ..
+                    } => {
+                        let td = t.db.traits.get(trait_def);
+                        let name = td.and_then(|d| d.members.get(*member)).map(|x| &*x.name);
+                        impl_spawns(*trait_def, name)
+                    }
+                    Callee::Value(_) => self.as_value,
+                },
+                TerminatorKind::Drop { .. } => {
+                    t.db.lang
+                        .get(&gt_types::Lang::Drop)
+                        .is_some_and(|d| impl_spawns(*d, None))
+                }
+                _ => false,
+            };
+            hit.then_some(term.source.span)
+        })
+    }
+}
+
 struct CallCx<'a> {
     t: &'a TypesOutput,
     b: &'a gt_mir::Body,
@@ -314,7 +445,8 @@ fn call_effects(cx: &CallCx<'_>, cs: &gt_types::FnSigInfo, bag: &mut Diagnostics
             }
             x if lock_name(x).is_some() && mutex_lock.is_some() => {
                 let lvl = match &mutex_lock {
-                    Some(Ty::Adt(d, _)) => {
+                    // FB-LOCK-NAME: hiệu ứng mang tên ngắn, nên phải kiểm `#level` trên CHÍNH kiểu này, không phải trên kiểu trùng tên
+                    Some(Ty::Adt(d, _)) if t.db.adts.get(d).is_some_and(|x| x.level.is_some()) => {
                         let short = t.defs()[d.index()]
                             .path
                             .rsplit("::")
@@ -337,7 +469,7 @@ fn call_effects(cx: &CallCx<'_>, cs: &gt_types::FnSigInfo, bag: &mut Diagnostics
                         "E0502",
                         cx.b.node,
                         cx.span,
-                        "cấp khoá của `Mutex` phải là một kiểu cụ thể có `#level` (không phải tham số kiểu)".to_string(),
+                        "cấp khoá của `Mutex` phải là một kiểu cụ thể có thuộc tính `#level(\"n\")` (không phải tham số kiểu)".to_string(),
                     )),
                 }
             }

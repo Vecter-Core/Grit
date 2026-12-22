@@ -1,0 +1,9 @@
+// expect: fail E0403
+// note: Q90: gán lại con trỏ của chỗ đích trong lúc tính giá trị; `*p` sẽ ghi vào `b` chứ không phải `a`.
+ƒ main() → i32 ! ∅ {
+  μa: i32 ≔ 1;
+  μb: i32 ≔ 2;
+  μp ≔ &!a;
+  *p ← { p ← &!b; 99 };
+  a
+}

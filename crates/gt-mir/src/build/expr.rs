@@ -358,8 +358,10 @@ impl Builder<'_> {
             StmtKind::Assign { target, value } => self.in_stmt(|b| {
                 // chỗ trước (kể cả kiểm chỉ số), rồi giá trị, rồi drop giá trị cũ, rồi ghi (semantics §3a)
                 let p = b.as_place(target)?;
+                let m = b.mark();
                 let rv = b.as_rvalue(value)?;
                 if !b.is_read_only(value) {
+                    b.root_unchanged(&p, &m)?;
                     // giá trị có thể làm đổi gốc của chỗ đích (`s[i] ← { s ← …; x }`): kiểm biên lại theo trạng thái lúc GHI (FB-C20)
                     b.recheck_place(&p)?;
                 }
@@ -581,6 +583,7 @@ impl Builder<'_> {
         } = &index.kind
         {
             // lát con: from ≤ to ≤ len. Đánh giá `from`, `to` TRƯỚC rồi mới đọc độ dài (FB-C20: `&s[0..{ s ← …; n }]`)
+            let m = self.mark();
             let from = match start {
                 Some(s) => {
                     let o = self.as_operand(s)?;
@@ -599,6 +602,7 @@ impl Builder<'_> {
                 || end.as_ref().is_some_and(|e| !self.is_read_only(e));
             if may_mutate {
                 // các chỉ số có thể đã làm đổi gốc của `p` (kiểm biên của phần tiền tố được dựng trước đó thành cũ)
+                self.root_unchanged(&p, &m)?;
                 self.recheck_place(&p)?;
             }
             self.assign(Place::local(len), Rvalue::Len(p.clone()));
@@ -637,9 +641,11 @@ impl Builder<'_> {
             self.assert_range(from, to_op, len)?;
             return Ok(p.project(PlaceElem::Subslice { from, to }));
         }
+        let m = self.mark();
         let o = self.as_operand(index)?;
         let i = self.usize_temp(o);
         if !self.is_read_only(index) {
+            self.root_unchanged(&p, &m)?;
             self.recheck_place(&p)?;
         }
         self.assign(Place::local(len), Rvalue::Len(p.clone()));
@@ -1977,6 +1983,7 @@ impl Builder<'_> {
             // đối số trước, người nhận SAU: khoản mượn (`&self`/`&!self`, autoref muộn, Q28) và cả người nhận theo giá trị
             // (ADR-022 §5: `x.consume(x.len())` hợp lệ — đối số đánh giá trước khi người nhận bị tiêu thụ)
             let es: Vec<&Expr> = args.iter().collect();
+            let m = self.mark();
             let mut ops = self.seq_operands(&es, true)?;
             // MƯỢN HAI PHA (GÓI 12): autoref `&self`/`&!self` tạo SAU đối số (§3a) ⇒ đối số dạng CHỖ chép (`x.m(x.pos)`) phải được ĐỌC
             // trước autoref, không phải ở lệnh gọi (lúc `&!x` đã sống). Chụp vào tạm: giá trị y hệt, và M6 thấy đúng thứ tự.
@@ -1993,6 +2000,7 @@ impl Builder<'_> {
             }
             if !es.iter().all(|a| self.is_read_only(a)) {
                 // đối số có thể đã đổi gốc của người nhận (FB-C20): kiểm biên lại ngay trước khi mượn/dùng người nhận
+                self.root_unchanged(&recv, &m)?;
                 self.recheck_place(&recv)?;
             }
             let mut spans = vec![base.span];

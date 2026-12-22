@@ -1,0 +1,8 @@
+// expect: fail E0311
+// note: FB-TRAITLT-4: impl hoán đổi `Self` với `S<'a>` trong tuple kết quả; trước sửa trả 42 từ stack đã giải phóng.
+▢ S<'s> { r: &'s i32 }
+⊏ Tr { ƒ f<'a>(&self, a: S<'a>, b: Self) → (S<'a>, Self) ! ∅; }
+⊐ <'s> Tr for S<'s> { ƒ f<'a>(&self, a: S<'a>, b: Self) → (Self, S<'a>) ! ∅ { (b, a) } }
+ƒ call<'a, X: Tr>(x: &X, a: S<'a>, b: X) → S<'a> ! ∅ { x.f(a, b).0 }
+ƒ bad<'a>(long: &'a i32) → &'a i32 ! ∅ { local ≔ 42i32; s ≔ S { r: &local }; k ≔ call(&s, S { r: long }, S { r: &local }); k.r }
+ƒ main() → i32 ! ∅ { x ≔ 1i32; *bad(&x) }

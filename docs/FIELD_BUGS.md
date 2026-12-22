@@ -1002,3 +1002,31 @@ Với `Bx<?int>`, ứng viên đầu tiên ghi ràng buộc ngay trong lúc dò.
 ## FB-TRAITSEL-3 — khai báo thiếu kiểm tra (2026-12-22)
 
 Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện trong đầu đề làm gọi trực tiếp ICE (w4), gọi qua ràng buộc lại qua check (v5). 4d4fb78b kiểm bí danh khi thu thập, 40424d0a báo E0311 tại tham số. Bộ sinh và phép đảo impl ở tools/traitsel_oracle.py.
+## FB-SEC-1 — S202 sót khi giá trị từ Secret đi qua chỉ số, con trỏ hai tầng hoặc việc chọn hàm (2026-12-22)
+
+- **ÂM TÍNH GIẢ CỦA CẢNH BÁO VÀNG** (không đổi đỏ/xanh; S201 vẫn báo ở mọi `declassify`). Tìm bằng đọc chéo khác họ mô hình.
+- Dạng: `v ≔ t[i]` với `i` nhiễm; `**pp ← s.declassify()`; `*pp ← &!x` rồi `*p ← …`; `g ≔ fs[i]; g()` với `g` có `io`; đối số `■` đã nhiễm đưa thẳng vào lời gọi `io`.
+- Gốc (`gt-secrets/src/lib.rs`): `operand_locals` chỉ lấy gốc của chỗ; tập trỏ-tới không bắc cầu; hàm được gọi không được xét.
+- Sửa: lấy cả local chỉ số/đầu mút lát; trỏ-tới bắc cầu và cập nhật qua `Deref`; xét `Callee::Value` nhiễm. Chỉ thêm cảnh báo.
+- Test: `tests/warn/S202_secret_via_{table_index,double_ref,reseated_ref,chosen_fn}.gt`, trước sửa chỉ có S201.
+- Còn lại: luồng ngầm qua rẽ nhánh và xuyên hàm không theo dõi (KNOWN_LIMITATIONS).
+
+## FB-LOCK-NAME — kiểu thiếu `#level` mượn cấp của kiểu trùng tên ngắn (2026-12-22)
+
+- `Mutex<T, b::L>` với `b::L` không có `#level` được nhận nếu module khác có `a::L` mang `#level`. Không thấy đường tới khoá chết (hai kiểu dùng chung tên hiệu ứng `lock(L)` và cùng cấp, lồng nhau vẫn E0502), nhưng trái luật "mỗi cấp khoá phải khai `#level`".
+- Sửa trong `call_effects` (gt-effects): kiểm `level` của chính ADT. Hồi quy `E0502_level_missing_same_short_name.gt`. Tìm bằng đọc chéo khác họ mô hình.
+## FB-TRAITLT-3 — khoản mượn đứng cạnh `Self` bị coi là bao `Self` (2026-12-22)
+
+- **ÂM TÍNH GIẢ, UAF stack thực chạy trên LLVM** (trả 42 từ biến cục bộ của hàm đã thoát). Tìm bằng đọc chéo khác họ mô hình.
+- Dạng: trait `ƒ f<'a>(&self, p: (&'a i32, Self)) → &'a i32`, impl cho `S<'s>` trả `&'s i32`.
+- Gốc (`gt-types/src/validate.rs`): vị trí vùng đứng TRƯỚC vị trí đầu tiên của `Self` theo thứ tự duyệt bị coi là khoản mượn bao ngoài, nên suy sai `'s: 'a`.
+- Sửa: chỉ tính các `&` ngoài cùng của tham số. Khoản mượn nằm sâu hơn bị từ chối thừa.
+- Hồi quy: `E0311_impl_self_beside_borrow{,_in_struct}.gt`, đối chứng `trait_impl_self_inside_borrow.gt`, họ F3 của `region_sig_oracle.rs`.
+
+## FB-TRAITLT-4 — impl đổi chỗ `Self` với kiểu cùng tên mang lifetime khác (2026-12-22)
+
+- **ÂM TÍNH GIẢ, UAF stack thực chạy trên LLVM** (ba dạng, đều trả 42 từ biến cục bộ của hàm đã thoát). Tìm bằng đọc chéo khác họ mô hình.
+- Dạng: trait `(a: S<'a>, b: Self)`, impl `(a: Self, b: S<'a>)`; trait `(&'a S<'b>, Self)`, impl `(&'a Self, S<'b>)`; đổi chỗ trong tuple kết quả.
+- Gốc: `sig_matches` so kiểu đã xoá vùng nên coi `Self` và `S<'a>` là một; `regions_compatible` bỏ vị trí của `Self` rồi so theo số thứ tự, nên hai bên lệch hàng mà vẫn khớp.
+- Sửa: `RegionSig::self_at` ghi chỗ viết `Self`; khi `Self` mang lifetime thì impl phải viết `Self` ở đúng chỗ của trait.
+- Hồi quy: `E0311_impl_swaps_self_and_named_param.gt`, `E0311_impl_self_under_foreign_borrow.gt`, `E0311_impl_swaps_self_in_result.gt`, đối chứng `trait_impl_self_or_name_without_lifetime.gt`, họ F4 của `region_sig_oracle.rs`.

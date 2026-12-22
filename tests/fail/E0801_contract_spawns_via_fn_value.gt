@@ -1,0 +1,7 @@
+// expect: fail E0801
+// note: Q91: hàm tạo luồng được truyền làm giá trị vào hàm mà hợp đồng gọi.
+ƒ work(n: u32) ! ∅ { }
+ƒ mk(n: u32) → bool ! ∅ { spawn(work, n); true }
+ƒ call(g: ƒ(u32) → bool ! ∅, n: u32) → bool ! ∅ { g(n) }
+ƒ f(n: u32) → u32 ! ∅ ⊳ call(mk, n) { n }
+ƒ main() → u32 ! ∅ { f(1u32) }

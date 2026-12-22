@@ -468,6 +468,12 @@ Khi một phiên công cụ bị ngắt đột ngột, `.git/index`, ref `master
 
 Do chọn impl bằng kiểu đã xoá vùng, E0311 từ chối cả impl trait chỉ định dùng với dữ liệu tĩnh hoặc hai vùng bằng nhau, kể cả trait đánh dấu. Viết mỗi vị trí bằng một tham số riêng. Vùng đầu vào ngoài Self phải thuộc phương thức, kể cả khi thân hàm không lưu đầu vào. Impl riêng không chịu luật đầu đề này.
 
+### DIAG2 (2026-12-22)
+
+- M4 từ chối lấy phương thức qua tên trait làm giá trị (E0309). Có thể gọi trực tiếp hoặc truyền hàm bọc. Chốt ICE ở MIR vẫn giữ theo ADR-022 §8.
+- Khi bung bí danh làm tăng số vị trí lifetime so với cú pháp, M4 từ chối đầu đề impl (E0311), tham số, kết quả và thao tác đọc hoặc khởi tạo trường struct (E0315). Hãy ghi kiểu đầy đủ. Chỉ khai báo trường chưa dùng vẫn được phép. So sánh số vị trí không kiểm chứng thứ tự hoặc tính tương đương của các lifetime khi số lượng bằng nhau.
+- Q90: hai phần tử khác nhau của một mảng con trỏ được coi là một (`ps[0][{ ps[1] ← &z; 1 }]` ⇒ E0403); mượn `&!self` trong lúc tính `self.p[i]` cũng ⇒ E0403. Tính giá trị vào một biến trước.
+- Q91: hợp đồng chạm `Drop` bị E0801 nếu một impl `Drop` bất kỳ trong chương trình tạo luồng, kể cả của kiểu khác.
 ## CONSTVAR — hằng nguyên trong vòng lặp (2026-12-22)
 
 M8 dùng giá trị của `□` trong điều kiện so sánh và biến thể `↓` nếu bộ khởi tạo là literal nguyên hoặc cây phép cộng, trừ, nhân thông thường. Từng bước phải biểu diễn được bằng i128 và nằm trong kiểu M4. Với `m ≔ N` làm cận, M8 cung cấp cùng giá trị cho toán hạng `N` tại phép gán và vẫn phân tích luồng của `m`.

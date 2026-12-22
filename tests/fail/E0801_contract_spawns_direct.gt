@@ -1,0 +1,6 @@
+// expect: fail E0801
+// note: Q91: hợp đồng gọi hàm có `spawn` (worker thuần nên hiệu ứng là ∅).
+ƒ work(n: u32) ! ∅ { }
+ƒ mk(n: u32) → bool ! ∅ { spawn(work, n); true }
+ƒ f(n: u32) → u32 ! ∅ ⊳ mk(n) { n }
+ƒ main() → u32 ! ∅ { f(1u32) }
