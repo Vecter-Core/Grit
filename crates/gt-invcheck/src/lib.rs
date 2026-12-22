@@ -1691,18 +1691,25 @@ fn ghostify(t: &Term, h: usize) -> Option<Term> {
     })
 }
 
-/// NGHIÊN CỨU R7 bước 4: tham số (local `1..=arg_count`) KHÔNG BAO GIỜ bị ghi, mượn hay làm đích lời gọi trong thân ⇒ giá trị ở mọi điểm
+/// NGHIÊN CỨU R7 bước 4: tham số (local `1..=arg_count`) KHÔNG BAO GIỜ bị ghi, xoá (`Wipe`), `StorageLive/Dead`, mượn hay làm đích lời gọi trong thân ⇒ giá trị ở mọi điểm
 /// bằng giá trị lúc vào hàm (xét theo cú pháp MIR, bảo thủ: mọi phép chiếu, mọi loại mượn đều tính).
 #[must_use]
 pub fn stable_params(body: &Body) -> Vec<usize> {
     let mut bad = vec![false; body.locals.len()];
     for bd in &body.blocks {
         for st in &bd.statements {
-            if let StatementKind::Assign(pl, rv) = &st.kind {
-                bad[pl.local.index()] = true;
-                if let Rvalue::Ref(_, _, q) = rv {
-                    bad[q.local.index()] = true;
+            match &st.kind {
+                StatementKind::Assign(pl, rv) => {
+                    bad[pl.local.index()] = true;
+                    if let Rvalue::Ref(_, _, q) = rv {
+                        bad[q.local.index()] = true;
+                    }
                 }
+                StatementKind::Wipe(pl) => bad[pl.local.index()] = true,
+                StatementKind::StorageLive(l) | StatementKind::StorageDead(l) => {
+                    bad[l.index()] = true;
+                }
+                StatementKind::FakeRead(..) | StatementKind::Nop => {}
             }
         }
         if let Some(t) = &bd.terminator
