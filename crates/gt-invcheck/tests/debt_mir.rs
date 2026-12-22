@@ -40,8 +40,10 @@ fn verdicts(b: &Body) -> Vec<(&'static str, bool)> {
     v.into_iter().map(|a| (a.1, a.2)).collect()
 }
 
-fn last_proven(b: &Body) -> bool {
-    verdicts(b).last().expect("có Assert").1
+fn all_proven(b: &Body) -> bool {
+    let v = verdicts(b);
+    assert!(!v.is_empty(), "có Assert");
+    v.iter().all(|a| a.1)
 }
 
 /// `x` (`_1`) là 1 nên `x + 1i8` không tràn.
@@ -66,12 +68,9 @@ fn set_call_dest(b: &mut Body, p: Place) {
 fn projected_call_destination_forgets_int_and_bool_locals() {
     for (src, ty) in [(INT, Ty::Int(IntTy::I8)), (BOOL, Ty::Bool)] {
         let mut b = body(src);
-        assert!(last_proven(&b), "{src}");
+        assert!(all_proven(&b), "{src}");
         set_call_dest(&mut b, field(1, ty));
-        assert!(
-            !last_proven(&b),
-            "Call ghi vào `_1.0` phải quên `_1`: {src}"
-        );
+        assert!(!all_proven(&b), "Call ghi vào `_1.0` phải quên `_1`: {src}");
     }
 }
 
@@ -80,7 +79,7 @@ fn projected_wipe_forgets_int_and_bool_locals() {
     for (src, ty) in [(INT, Ty::Int(IntTy::I8)), (BOOL, Ty::Bool)] {
         let mut b = body(src);
         append(&mut b, 0, StatementKind::Wipe(field(1, ty)));
-        assert!(!last_proven(&b), "Wipe `_1.0` phải quên `_1`: {src}");
+        assert!(!all_proven(&b), "Wipe `_1.0` phải quên `_1`: {src}");
     }
 }
 
