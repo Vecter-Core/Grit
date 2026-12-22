@@ -1,0 +1,6 @@
+// expect: fail E0311
+// Trait chỉ đòi 'static ở y; impl đòi 'static ở x (lệch vị trí).
+⊏ Keep { ƒ two(&self, x: &i32, y: &'static i32) → i32 ! ∅; }
+▢ U { n: i32 }
+⊐ Keep for U { ƒ two(&self, x: &'static i32, y: &i32) → i32 ! ∅ { *x } }
+ƒ main() → i32 ! ∅ { 0 }

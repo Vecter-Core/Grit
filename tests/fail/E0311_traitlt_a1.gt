@@ -1,0 +1,8 @@
+// expect: fail E0311
+⊏ Leak { ƒ get(&self) → &'static i32 ! ∅; }
+▢ Hold<'s> { p: &'s i32 }
+⊐ Leak for Hold<'static> { ƒ get(&self) → &'static i32 ! ∅ { self.p } }
+ƒ call_leak<T: Leak>(t: &T) → &'static i32 ! ∅ { t.get() }
+ƒ leak() → &'static i32 ! ∅ { x: i32 ≔ 41; h ≔ Hold { p: &x }; call_leak(&h) }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ { p ≔ leak(); c ≔ clob(7); *p }

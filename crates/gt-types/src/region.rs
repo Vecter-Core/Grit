@@ -45,6 +45,25 @@ pub(crate) fn slots(
     lt_count: &dyn Fn(&Path) -> usize,
     self_slots: &[Option<String>],
 ) {
+    collect_slots(t, out, lt_count, self_slots, false);
+}
+
+/// Chọn impl cũng xoá vùng lồng trong kiểu hàm, kể cả vùng có phạm vi elision riêng.
+pub(crate) fn header_slots(t: &Type, lt_count: &dyn Fn(&Path) -> usize) -> Vec<Slot> {
+    let mut out = Vec::new();
+    collect_slots(t, &mut out, lt_count, &[], true);
+    out
+}
+
+fn collect_slots(
+    t: &Type,
+    out: &mut Vec<Slot>,
+    lt_count: &dyn Fn(&Path) -> usize,
+    self_slots: &[Option<String>],
+    header: bool,
+) {
+    let visit =
+        |ty: &Type, dst: &mut Vec<Slot>| collect_slots(ty, dst, lt_count, self_slots, header);
     match &t.kind {
         TypeKind::SelfType => {
             out.extend(self_slots.iter().map(|s| (s.clone(), true)));
@@ -53,7 +72,7 @@ pub(crate) fn slots(
             lifetime, inner, ..
         } => {
             out.push((lifetime.as_ref().map(|l| l.name.clone()), false));
-            slots(inner, out, lt_count, self_slots);
+            visit(inner, out);
         }
         TypeKind::Path {
             path,
@@ -66,19 +85,27 @@ pub(crate) fn slots(
                 out.extend(lifetimes.iter().map(|l| (Some(l.name.clone()), false)));
             }
             for a in args {
-                slots(a, out, lt_count, self_slots);
+                visit(a, out);
             }
         }
-        TypeKind::Array { elem, .. } => slots(elem, out, lt_count, self_slots),
+        TypeKind::Array { elem, .. } => visit(elem, out),
         TypeKind::Slice(inner) | TypeKind::RawPtr { inner, .. } => {
-            slots(inner, out, lt_count, self_slots);
+            visit(inner, out);
         }
         TypeKind::Tuple(v) => {
             for a in v {
-                slots(a, out, lt_count, self_slots);
+                visit(a, out);
             }
         }
-        _ => {}
+        TypeKind::Fn { params, ret, .. } if header => {
+            for param in params {
+                visit(param, out);
+            }
+            if let Some(result) = ret {
+                visit(result, out);
+            }
+        }
+        TypeKind::Fn { .. } | TypeKind::Never | TypeKind::Prim(_) => {}
     }
 }
 

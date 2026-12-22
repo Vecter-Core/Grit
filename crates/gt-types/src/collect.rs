@@ -1319,6 +1319,20 @@ impl<'a> Env<'a> {
             },
             None => None,
         };
+        // ADR-023 §13: chọn impl bằng Ty đã xoá vùng, nên mỗi vị trí phải độc lập.
+        if trait_ref.is_some() {
+            let mut seen = std::collections::BTreeSet::new();
+            for (slot, _) in region::header_slots(&i.self_ty, &|p| self.lt_count_of(p)) {
+                let general = slot.is_some_and(|name| {
+                    name != "static" && ilts.contains(&name) && seen.insert(name)
+                });
+                if !general {
+                    self.err("E0311", item.id, i.self_ty.span,
+                        "mỗi lifetime trong kiểu đầu đề impl trait phải là một tham số riêng, không dùng 'static hay lặp vùng; hãy viết `⊐ <'a> … for Hold<'a>`".to_string());
+                    break;
+                }
+            }
+        }
         let mut self_sl: Vec<region::Slot> = Vec::new();
         region::slots(&i.self_ty, &mut self_sl, &|p| self.lt_count_of(p), &[]);
         let cx = LowerCx {

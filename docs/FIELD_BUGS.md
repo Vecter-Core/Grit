@@ -978,3 +978,10 @@ Test đỏ 2f91ae1a gồm E0901_trait_a1_pre, E0901_trait_a5_post_only_g và E09
 ## FB-BCK-STATIC-2 — mất điều kiện vùng của giá trị hàm (2026-12-22)
 
 **ÂM TÍNH GIẢ, UAF stack.** Điều phối viên báo tái hiện khi chạy LLVM. Hàm need yêu cầu tham chiếu tĩnh nhưng khi lấy làm giá trị thì kiểu hàm xóa yêu cầu này. Cách nối mọi đối số với nhau ở lời gọi không tạo ra vùng tĩnh. Kiểm chữ ký tại toán hạng hàm trước khi mất danh tính, kể cả truyền qua hàm generic. Hồi quy `tests/fail/E0404_bckstatic_{v1,v9,p3b,p3c,same}.gt`. Không chạy lại mã gây UAF.
+### FB-TRAITLT-1 (2026-12-22) — ÂM TÍNH GIẢ, UAF stack thực chạy
+
+Điều phối viên chạy a1 và đọc 7 thay vì 41 sau khi ghi đè stack. Qua `T: Leak`, chọn impl cho `Hold<'static>` với dữ liệu cục bộ vì Ty xoá vùng. Kiểm đầu đề trước khi mất thông tin vùng, E0311. Hồi quy `E0311_traitlt_a1.gt`.
+
+### FB-TRAITLT-2 (2026-12-22) — ÂM TÍNH GIẢ, UAF stack thực chạy
+
+Điều phối viên chạy a5 và đọc 7 thay vì 41 sau khi ghi đè stack. Self chỉ ở kết quả nên tập vùng Self lấy từ đầu vào rỗng. Impl buộc tham chiếu cục bộ vào vùng đầu đề rồi trả trong Self. Kiểm nguồn vùng đầu vào theo khai báo phương thức, E0311. Hồi quy `E0311_traitlt_a5.gt`. Cả hai có bộ sinh `tools/traitlt_oracle.py`.

@@ -461,3 +461,7 @@ Khi một phiên công cụ bị ngắt đột ngột, `.git/index`, ref `master
 - Hỗ trợ Lit, Path (LocalId đã ghép, self hoặc cùng DefId), Unary, Binary, Index, Field, Call, Range, Quantifier và Cast tới kiểu nguyên thủy. Lượng từ so cùng loại và miền trước khi ghép biến riêng trong thân. Cast so biến thể PrimType của AST.
 - Chữ ký trait thiếu thân nên không có bảng đích gọi như impl. Với lời gọi phương thức trên self, bộ kiểm đòi thành viên của trait có receiver và đích thực tế thuộc chính impl đang xét, đúng thành viên. Phương thức riêng che tên hoặc đích thuộc trait khác gây E0901.
 - E0901 khi chưa đối chiếu được phương thức trên receiver khác self (kể cả tham số T, Self hay kiểu cụ thể), Cast tới kiểu khác Prim, Try, Tuple, Array, ArrayRepeat, StructLit, Block, If, Match, Loop và Unsafe. Danh sách này mô tả phạm vi đối chiếu AST. Các kiểm tra cú pháp, kiểu và hiệu ứng vẫn áp dụng độc lập.
+
+### TRAITLT (2026-12-22, ADR-023 §13)
+
+Do chọn impl bằng kiểu đã xoá vùng, E0311 từ chối cả impl trait chỉ định dùng với dữ liệu tĩnh hoặc hai vùng bằng nhau, kể cả trait đánh dấu. Viết mỗi vị trí bằng một tham số riêng. Vùng đầu vào ngoài Self phải thuộc phương thức, kể cả khi thân hàm không lưu đầu vào. Impl riêng không chịu luật đầu đề này.
