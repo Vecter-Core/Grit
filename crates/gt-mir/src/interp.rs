@@ -105,6 +105,8 @@ pub struct Interp<'a> {
     secret_wipes: u64,
     /// đối số kiểu (đã thế) của lời gọi intrinsic hiện tại — để biết `Owned<T>::into_inner`/`spawn<A>` có chứa Secret không (FB-C41)
     call_generics: Vec<Ty>,
+    /// Oracle R9 ghi giá trị trả về nguyên cả ở lời gọi lồng nhau khi bật.
+    pub int_returns: Option<Vec<(NodeId, i128)>>,
     /// NGHIÊN CỨU R7 (docs/research/R7_BOUNDS.md): đầu vòng cần ghi, theo khoá thân → đầu → nguồn các cạnh lùi vào đầu đó.
     /// Rỗng (mặc định) = không ghi gì, không tốn gì.
     pub loop_trace: BTreeMap<String, BTreeMap<u32, BTreeSet<u32>>>,
@@ -138,6 +140,7 @@ impl<'a> Interp<'a> {
             heap: Vec::new(),
             secret_wipes: 0,
             call_generics: Vec::new(),
+            int_returns: None,
             loop_trace: BTreeMap::new(),
             loop_log: Vec::new(),
             loop_calls: 0,
@@ -193,6 +196,12 @@ impl<'a> Interp<'a> {
         let fr = self.frames.pop();
         match r {
             Flow::Ret => match fr.map(|f| f.locals[0].clone()) {
+                Some(V::Int(x, ty)) => {
+                    if let Some(log) = &mut self.int_returns {
+                        log.push((b.node, x));
+                    }
+                    Outcome::Value(V::Int(x, ty))
+                }
                 Some(V::Uninit) | None => Outcome::Bug("trả về `_0` chưa gán".to_string()),
                 Some(v) => Outcome::Value(v),
             },
