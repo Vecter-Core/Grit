@@ -106,6 +106,8 @@ impl Env<'_> {
                             m.span,
                             format!("hàm `{}` trong `⊐ {tname}` không khớp chữ ký của trait (nhận được `{sname}`)", m.name),
                         );
+                    } else if t.has_contracts && !self.contracts_match(t.node, m.node) {
+                        self.err("E0901", m.node, m.span, format!("hãy chép đầy đủ, đúng thứ tự các điều kiện ⊳ và ⊲ của `{tname}::{}` vào impl, chỉ đổi tên tham số theo vị trí", t.name));
                     } else if !self.regions_compatible(t.node, m.node) {
                         self.err(
                             "E0311",
@@ -543,6 +545,96 @@ impl Env<'_> {
                 b.span,
                 format!("hai `⊐ {tn} for …` chồng lấn: cùng một kiểu có thể khớp cả hai"),
             );
+        }
+    }
+}
+
+impl Env<'_> {
+    fn contracts_match(&self, left: gt_ast::NodeId, right: gt_ast::NodeId) -> bool {
+        use gt_ast::{ContractKind, ParamKind};
+        let (Some(a), Some(b)) = (self.signatures.get(&left), self.signatures.get(&right)) else {
+            return false;
+        };
+        let mut locals = std::collections::BTreeMap::new();
+        for (x, y) in a.params.iter().zip(&b.params) {
+            match (&x.kind, &y.kind) {
+                (ParamKind::SelfParam(_), ParamKind::SelfParam(_)) => (),
+                (ParamKind::Named { name: x, .. }, ParamKind::Named { name: y, .. }) => {
+                    let (Some(&u), Some(&v)) =
+                        (self.res.decls.get(&x.id), self.res.decls.get(&y.id))
+                    else {
+                        return false;
+                    };
+                    locals.insert(u, v);
+                }
+                _ => return false,
+            }
+        }
+        let relevant = |c: &&gt_ast::Contract| c.kind != ContractKind::Variant;
+        let mut actual = b.contracts.iter().filter(relevant);
+        let mut seen = false;
+        for x in a.contracts.iter().filter(relevant) {
+            let Some(y) = actual.next() else { return false };
+            if x.kind != y.kind {
+                return false;
+            }
+            if x.kind == ContractKind::Post {
+                let (Some(&u), Some(&v)) = (self.res.decls.get(&x.id), self.res.decls.get(&y.id))
+                else {
+                    return false;
+                };
+                locals.insert(u, v);
+            }
+            if !self.same_contract_expr(&x.expr, &y.expr, &locals) {
+                return false;
+            }
+            seen = true;
+        }
+        seen && actual.next().is_none()
+    }
+
+    // Chỉ nhận các dạng chứng minh được cùng cấu trúc và đích phân giải.
+    fn same_contract_expr(
+        &self,
+        a: &gt_ast::Expr,
+        b: &gt_ast::Expr,
+        locals: &std::collections::BTreeMap<gt_resolve::LocalId, gt_resolve::LocalId>,
+    ) -> bool {
+        use gt_ast::{ExprKind::*, FieldName};
+        use gt_resolve::Res;
+        let same = |x: &gt_ast::Expr, y: &gt_ast::Expr| self.same_contract_expr(x, y, locals);
+        match (&a.kind, &b.kind) {
+            (Lit(x), Lit(y)) => x.negative == y.negative && x.kind == y.kind,
+            (Path(x), Path(y)) => match (self.res.uses.get(&x.id), self.res.uses.get(&y.id)) {
+                (Some(Res::Local(u)), Some(Res::Local(v))) => locals.get(u) == Some(v),
+                (Some(Res::SelfValue), Some(Res::SelfValue)) => true,
+                (Some(Res::Def(u)), Some(Res::Def(v))) => u == v,
+                _ => false,
+            },
+            (Unary { op, operand }, Unary { op: o, operand: e }) => op == o && same(operand, e),
+            (
+                Binary { op, lhs, rhs },
+                Binary {
+                    op: o,
+                    lhs: x,
+                    rhs: y,
+                },
+            ) => op == o && same(lhs, x) && same(rhs, y),
+            (Index { base, index }, Index { base: x, index: y }) => same(base, x) && same(index, y),
+            (Field { base, name }, Field { base: x, name: y }) => {
+                same(base, x)
+                    && match (name, y) {
+                        (FieldName::Named(i), FieldName::Named(j)) => i.name == j.name,
+                        (FieldName::Index(i), FieldName::Index(j)) => i.value == j.value,
+                        _ => false,
+                    }
+            }
+            (Call { callee, args }, Call { callee: x, args: y }) => {
+                same(callee, x)
+                    && args.len() == y.len()
+                    && args.iter().zip(y).all(|(u, v)| same(u, v))
+            }
+            _ => false,
         }
     }
 }

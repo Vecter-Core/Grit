@@ -211,6 +211,14 @@ pub fn analyze_program_cross(
                     .get(trait_def)
                     .and_then(|tr| tr.members.get(*member))
             else {
+                stats.rejected += 1;
+                bag.push(mk(
+                    t,
+                    "E9901",
+                    term.source.node,
+                    term.source.span,
+                    "không tìm thấy chữ ký thành viên trait khi kiểm hợp đồng".into(),
+                ));
                 continue;
             };
             let in_impls = t.db.impls.iter().any(|i| {
@@ -733,12 +741,13 @@ pub fn build_prog_info(t: &TypesOutput, m: &MirOutput) -> ProgInfo {
         } else {
             '⊲'
         };
-        let Some((owner_key, _)) = b.key.rsplit_once(mark) else {
-            continue;
-        };
-        let Some(&fnode) = fn_by_key.get(owner_key) else {
-            continue;
-        };
+        let (owner_key, _) = b
+            .key
+            .rsplit_once(mark)
+            .expect("MIR hợp đồng thiếu dấu phân cách khoá hàm");
+        let &fnode = fn_by_key
+            .get(owner_key)
+            .expect("MIR hợp đồng thiếu hàm sở hữu");
         let unchecked = b.uncheckable.first().map(|u| u.why.clone());
         let (prop, field_tys) = if unchecked.is_some() {
             (None, Vec::new())

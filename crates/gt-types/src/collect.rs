@@ -208,6 +208,7 @@ pub(crate) struct Env<'a> {
     /// Ép unsize `&[T; N]` → `&[T]` tại nút (GÓI 12): `NodeId` → đích `&!`?
     pub out_unsize: BTreeMap<NodeId, bool>,
     /// Bảng region của từng chữ ký (M4.5).
+    pub signatures: BTreeMap<NodeId, &'a gt_ast::FnSig>,
     pub region_sigs: BTreeMap<NodeId, RegionSig>,
     pub out_calls: Vec<crate::check::CallRec>,
     pub out_sites: BTreeMap<NodeId, crate::check::CallSite>,
@@ -245,6 +246,7 @@ impl<'a> Env<'a> {
             out_methods: BTreeMap::new(),
             out_pat_modes: BTreeMap::new(),
             out_unsize: BTreeMap::new(),
+            signatures: BTreeMap::new(),
             region_sigs: BTreeMap::new(),
             out_calls: Vec::new(),
             out_sites: BTreeMap::new(),
@@ -1190,6 +1192,7 @@ impl<'a> Env<'a> {
                 }
             }
         }
+        self.signatures.insert(owner, sig);
         self.region_sigs.insert(
             owner,
             RegionSig {
