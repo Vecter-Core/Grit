@@ -1,0 +1,9 @@
+// expect: fail E0801
+// note: Q91: `spawn` nằm sau phương thức trait và một hàm trung gian, ở `⊲`.
+ƒ work(n: u32) ! ∅ { }
+⊏ Ck { ƒ ck(&self) → bool ! ∅; }
+▢ A { n: u32 }
+⊐ Ck for A { ƒ ck(&self) → bool ! ∅ { spawn(work, self.n); true } }
+ƒ via<T: Ck>(x: &T) → bool ! ∅ { x.ck() }
+ƒ f(n: u32) → u32 ! ∅ ⊲ via(&A { n: result }) { n }
+ƒ main() → u32 ! ∅ { f(1u32) }

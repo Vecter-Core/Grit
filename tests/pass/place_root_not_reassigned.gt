@@ -6,11 +6,13 @@
 ƒ main() → i32 ! ∅ {
   μa: [i32; 4] ≔ [1, 2, 3, 4];
   μn ≔ 0usize;
-  μq: &[P] ≔ &[P { v: 7 }];
+  c: [P; 1] ≔ [P { v: 7 }];
+  d: [P; 1] ≔ [P { v: 1 }];
+  μq: &[P] ≔ &c;
   p ≔ &!a;
   p[{ n ← n +% 1usize; n }] ← { n ← n +% 1usize; 5 };
   p[2] ← put(p, 3usize);
   x ≔ q[0].get({ n ← 3usize; 1 });
-  q ← &[P { v: 1 }];
+  q ← &d;
   p[1] +% p[2] +% p[n] +% x +% q[0].v
 }
