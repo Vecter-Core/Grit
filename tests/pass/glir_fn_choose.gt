@@ -1,0 +1,11 @@
+// expect: pass
+▢ Handler { run: ƒ(i32) → i32 ! ∅ }
+ƒ up(x: i32) → i32 ! ∅ { x +% 1 }
+ƒ down(x: i32) → i32 ! ∅ { x -% 1 }
+ƒ choose(c: bool) → ƒ(i32) → i32 ! ∅ ! ∅ { ⎇ c { up } ⇝ { down } }
+ƒ main() → i32 ! ∅ {
+  h ≔ Handler { run: choose(true) };
+  f ≔ h.run;
+  g ≔ choose(false);
+  f(40) +% g(2)
+}
