@@ -1,0 +1,7 @@
+// expect: fail E0309
+⊏ A { ƒ m(&self) → i32 ! ∅; }
+⊏ B { ƒ m(&self) → i32 ! ∅; }
+▢ Bx<T> { v: T }
+⊐ A for Bx<i32> { ƒ m(&self) → i32 ! ∅ { 1 } }
+⊐ B for Bx<u32> { ƒ m(&self) → i32 ! ∅ { 2 } }
+ƒ main() → i32 ! ∅ { b ≔ Bx { v: 0 }; b.m() }
