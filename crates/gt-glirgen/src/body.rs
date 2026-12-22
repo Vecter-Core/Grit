@@ -114,6 +114,7 @@ struct Lw<'a> {
     globals: Vec<gt_glir::Global>,
     /// instance mà thân này gọi trực tiếp
     calls: Vec<Instance>,
+    fn_refs: Vec<String>,
     /// local TẠM gán đúng một lần từ `Const::Item(static)` ⇒ BÍ DANH của static (ADR-P2-02 Q8; luật `prescan` của codegen LLVM)
     alias: BTreeMap<usize, gt_ast::NodeId>,
     /// static (nút) mà thân này nhắc tới (mọi chỗ: đọc, ghi, lấy địa chỉ)
@@ -336,6 +337,10 @@ fn in_sub(db: &TypeDb, t: &Ty, depth: u32, budget: &mut u32, w: &mut Walk) -> bo
     }
     *budget -= 1;
     match t {
+        Ty::Fn(ps, r, _) => ps
+            .iter()
+            .chain([r.as_ref()])
+            .all(|t| in_sub(db, t, depth + 1, budget, w)),
         Ty::Tuple(v) => v.iter().all(|x| in_sub(db, x, depth + 1, budget, w)),
         Ty::Ref(_, inner) => {
             w.refs += 1;
@@ -867,7 +872,21 @@ impl Lw<'_> {
             }
             // `()` không có biểu diễn: mọi chỗ ghi/truyền kiểu `()` đều bị bỏ qua (xem `store`, `Call`, `Aggregate`)
             Operand::Const(Const::Unit) => Ok((Opd::Int(G::I1, 0), Ty::Tuple(Vec::new()))),
-            Operand::Const(_) => un("hằng không phải số nguyên/bool/()"),
+            Operand::Const(Const::Float {
+                ty: FloatTy::F32, ..
+            }) => un("hằng không phải số nguyên/bool/()"),
+            Operand::Const(Const::FnItem { node, generics, ty }) => {
+                let inst = Instance {
+                    node: *node,
+                    args: generics.iter().map(|g| self.sub(g)).collect(),
+                };
+                let Some((name, _)) = self.cx.sig(&inst) else {
+                    return un("hằng hàm ngoài tập con");
+                };
+                self.calls.push(inst);
+                self.fn_refs.push(name.clone());
+                Ok((Opd::Func(name), self.sub(ty)))
+            }
         }
     }
     fn store(&mut self, dest: &Place, v: Opd, ty: &Ty) -> R<()> {
@@ -2702,9 +2721,54 @@ impl Lw<'_> {
         Ok(())
     }
 
-    /// Lời gọi PHÂN KỲ (V3-14c / ROADMAP 10a): tính đối số THEO THỨ TỰ vào giá trị (bỏ `()`), RỒI xoá các chỗ do `gt_mir::secret::divergent_call_wipes` trả
-    /// (cùng thứ tự; bí danh static không xoá, như `Wipe`). Đọc trước xoá: giá trị đã nạp vào SSA nên bản truyền đi không bị xoá theo.
-    fn read_args_then_wipe(&mut self, bi: usize, args: &[Operand]) -> R<Vec<Opd>> {
+    fn indirect_call(
+        &mut self,
+        o: &Operand,
+        args: &[Operand],
+        dest: &Place,
+        next: Option<gt_mir::BasicBlock>,
+        bi: usize,
+    ) -> R<()> {
+        // Cg::call đọc đích trước mọi đối số. Với cạnh trở về, MIR đã đặt Wipe ở khối kế.
+        let (target, ty) = self.operand(o)?;
+        let Ty::Fn(ps, r, _) = ty else {
+            return un("đích icall ngoài tập con");
+        };
+        let params = ps
+            .iter()
+            .filter(|p| !is_unit(p))
+            .map(|p| gty(self.db, p))
+            .collect::<R<Vec<_>>>()?;
+        let ret = if is_unit(&r) {
+            G::Void
+        } else {
+            gty(self.db, &r)?
+        };
+        let vals = if next.is_some() {
+            self.read_args(args)?
+        } else {
+            self.read_args_then_wipe(bi, args)?
+        };
+        let d = (ret != G::Void).then(|| self.t());
+        self.push(Inst::ICall {
+            d: d.clone(),
+            ret,
+            params,
+            target: Some(target),
+            args: vals,
+        });
+        if let Some(tg) = next {
+            if let Some(d) = d {
+                self.store(dest, Opd::Val(d), &r)?;
+            }
+            self.finish(Term::Br(Self::block_name(tg.index())), None);
+        } else {
+            self.finish(Term::Abort("unreachable".into()), None);
+        }
+        Ok(())
+    }
+
+    fn read_args(&mut self, args: &[Operand]) -> R<Vec<Opd>> {
         let mut vals = Vec::new();
         for a in args {
             let (v, t) = self.operand(a)?;
@@ -2712,6 +2776,13 @@ impl Lw<'_> {
                 vals.push(v);
             }
         }
+        Ok(vals)
+    }
+
+    /// Lời gọi PHÂN KỲ (V3-14c / ROADMAP 10a): tính đối số THEO THỨ TỰ vào giá trị (bỏ `()`), RỒI xoá các chỗ do `gt_mir::secret::divergent_call_wipes` trả
+    /// (cùng thứ tự; bí danh static không xoá, như `Wipe`). Đọc trước xoá: giá trị đã nạp vào SSA nên bản truyền đi không bị xoá theo.
+    fn read_args_then_wipe(&mut self, bi: usize, args: &[Operand]) -> R<Vec<Opd>> {
+        let vals = self.read_args(args)?;
         let bb = u32::try_from(bi).map_err(|_| Unsupported("quá nhiều khối".into()))?;
         let wipes =
             gt_mir::secret::divergent_call_wipes(self.body, self.db, gt_mir::BasicBlock(bb))
@@ -3840,7 +3911,9 @@ impl Lw<'_> {
                         };
                         Instance { node, args: all }
                     }
-                    gt_mir::Callee::Value(_) => return un("Call không phải hàm trực tiếp"),
+                    gt_mir::Callee::Value(o) => {
+                        return self.indirect_call(o, args, dest, *target, bi);
+                    }
                 };
                 let Some((name, rty)) = self.cx.sig(&inst) else {
                     return un(format!(
@@ -3862,13 +3935,7 @@ impl Lw<'_> {
                     self.finish(Term::Abort("unreachable".into()), None);
                     return Ok(());
                 };
-                let mut vals = Vec::new();
-                for a in args {
-                    let (v, t) = self.operand(a)?;
-                    if !is_unit(&t) {
-                        vals.push(v);
-                    }
-                }
+                let vals = self.read_args(args)?;
                 if is_unit(&rty) {
                     self.push(Inst::Call {
                         d: None,
@@ -3940,7 +4007,7 @@ pub fn lower_body(db: &TypeDb, body: &Body) -> R<Func> {
         node: body.node,
         args: Vec::new(),
     };
-    let (f, globals, _, _, tramps) = lower_inst(&cx, body, &inst)?;
+    let (f, globals, _, _, tramps, _) = lower_inst(&cx, body, &inst)?;
     if !tramps.is_empty() {
         return un("thân dùng spawn: cần lower_module (bước đệm)");
     }
@@ -4047,6 +4114,7 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
     let mut bad: Vec<(String, Instance, Unsupported)> = Vec::new();
     let mut globals: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     // static mà từng hàm (theo tên GLIR) nhắc tới
+    let mut refs = BTreeMap::<String, Vec<String>>::new();
     let mut fn_uses: BTreeMap<String, Vec<gt_ast::NodeId>> = BTreeMap::new();
     // bước đệm `spawn` theo tên GLIR của worker (một instance worker ⇒ một bước đệm; đổi tên tạm → `gt.tramp.<k>` sau điểm cố định)
     let mut tramp_specs: BTreeMap<String, Tramp> = BTreeMap::new();
@@ -4099,7 +4167,7 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
             continue;
         }
         match lower_inst(&cx, b, &inst) {
-            Ok((f, gs, calls, uses, tramps)) => {
+            Ok((f, gs, calls, uses, tramps, fn_refs)) => {
                 queue.extend(calls.into_iter().filter(|c| !seen.contains(c)));
                 let conflict = gs
                     .iter()
@@ -4127,6 +4195,7 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                 for g in gs {
                     globals.insert(g.name, g.bytes);
                 }
+                refs.insert(f.name.clone(), fn_refs);
                 fn_uses.insert(f.name.clone(), uses);
                 for t in tramps {
                     tramp_specs.entry(t.callee.clone()).or_insert(t);
@@ -4173,6 +4242,7 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                         continue;
                     }
                     let Some((_, f)) = ok.get(&n) else { continue };
+                    stack.extend(refs.get(&n).into_iter().flatten().cloned());
                     for d in fn_uses.get(&n).into_iter().flatten() {
                         if live.insert(*d)
                             && let Some(i) = init_of(d)
@@ -4199,11 +4269,16 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
         let drop: Vec<(String, &str)> = ok
             .values()
             .filter_map(|(_, f)| {
-                let missing = f.blocks.iter().flat_map(|b| &b.insts).any(|i| {
-                    matches!(i, Inst::Call { callee, .. }
+                let missing = refs
+                    .get(&f.name)
+                    .into_iter()
+                    .flatten()
+                    .any(|c| !names.contains(c))
+                    || f.blocks.iter().flat_map(|b| &b.insts).any(|i| {
+                        matches!(i, Inst::Call { callee, .. }
                             if !names.contains(callee) && runtime_decl(callee).is_none())
-                        || pending_target(i).is_some_and(|c| !names.contains(c))
-                });
+                            || pending_target(i).is_some_and(|c| !names.contains(c))
+                    });
                 if missing {
                     return Some((f.name.clone(), "callee không hạ được"));
                 }
@@ -4231,6 +4306,7 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                                 .filter(|c| !names.contains(*c))
                                 .map(str::to_string),
                         })
+                        .or_else(|| refs.get(&n)?.iter().find(|c| !names.contains(*c)).cloned())
                 {
                     blocked_by.insert(n.clone(), c);
                 }
@@ -4269,6 +4345,7 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                     continue;
                 }
                 let Some((_, f)) = ok.get(&n) else { continue };
+                stack.extend(refs.get(&n).into_iter().flatten().cloned());
                 for d in fn_uses.get(&n).into_iter().flatten() {
                     out.insert((key_of(d), *d));
                 }
@@ -4492,6 +4569,7 @@ type LoweredInst = (
     Vec<Instance>,
     Vec<gt_ast::NodeId>,
     Vec<Tramp>,
+    Vec<String>,
 );
 
 /// Hạ thân `body` theo instance `inst`: (hàm, global dùng tới, instance được gọi trực tiếp).
@@ -4528,6 +4606,7 @@ fn lower_inst(cx: &Ctx<'_>, body: &Body, inst: &Instance) -> R<LoweredInst> {
         aux_slots: Vec::new(),
         globals: Vec::new(),
         calls: Vec::new(),
+        fn_refs: Vec::new(),
         alias: scan_alias(cx, body),
         static_uses: Vec::new(),
         tramps: Vec::new(),
@@ -4601,6 +4680,7 @@ fn lower_inst(cx: &Ctx<'_>, body: &Body, inst: &Instance) -> R<LoweredInst> {
         lw.calls,
         lw.static_uses,
         lw.tramps,
+        lw.fn_refs,
     ))
 }
 

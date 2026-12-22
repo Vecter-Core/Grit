@@ -225,10 +225,25 @@ fn inst(i: &Inst) -> String {
             args,
         } => {
             let a = args.iter().map(opd).collect::<Vec<_>>().join(", ");
-            match d {
-                Some(d) => format!("%{d} = call {} @{callee}({a})", ty(ret)),
-                None => format!("call {} @{callee}({a})", ty(ret)),
-            }
+            let dst = d.as_ref().map_or_else(String::new, |d| format!("%{d} = "));
+            format!("{dst}call {} @{callee}({a})", ty(ret))
+        }
+        Inst::ICall {
+            d,
+            ret,
+            params,
+            target,
+            args,
+        } => {
+            let dst = d.as_ref().map_or_else(String::new, |d| format!("%{d} = "));
+            let ps = params.iter().map(ty).collect::<Vec<_>>().join(", ");
+            let a = target
+                .iter()
+                .chain(args)
+                .map(opd)
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{dst}icall {} ({ps})({a})", ty(ret))
         }
         Inst::Phi { d, ty: t, ins } => format!(
             "%{d} = phi {} {}",

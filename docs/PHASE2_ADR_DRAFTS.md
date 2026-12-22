@@ -572,6 +572,7 @@ Nguyên tắc chọn: (1) không thêm bề mặt (không opcode, không cú ph�
 - *Căn cứ đọc:* hợp đồng ĐỀ XUẤT ADR-P2-02 chỉ cấm "gọi gián tiếp tới `gritrt_*`", không cấm gọi gián tiếp tới hàm người dùng; Q2/§4 từ chối gọi gián tiếp vì "chưa có mô hình", không vì hợp đồng. Lớp này hiện 7 chương trình corpus, 0 ở `apps/`/`examples/` (10/10 hạ được) ⇒ lợi ích đo được NHỎ, chỉ trở nên bắt buộc khi xét GLIR làm đường sản phẩm (16.3(b): đường sản phẩm không được có lớp "check xanh, build đỏ").
 - *Hướng chọn:* gọi gián tiếp HẠN CHẾ, phản chiếu codegen: kiểu GLIR `ptr` cho giá trị hàm; `Opd::Func(@f)` cho `@f` là hàm CÓ THÂN của module, KHÔNG phải `gt.tramp.*`/`declare`/`gritrt_*`; một lệnh gọi gián tiếp mang CHỮ KÝ TĨNH; verifier kiểm chữ ký lệnh gọi khớp kiểu hàm của toán hạng ở mọi chỗ biết tĩnh; thông dịch GLIR kiểm ĐỘNG đích ∈ hàm có thân của module VÀ chữ ký đúng từng kiểu, khác ⇒ `Ub` (thất bại ở mọi bộ so). G0113/G0114 cho `gritrt_spawn` GIỮ NGUYÊN (không nới chỗ đó). Phải đọc và ghi trong ADR: Guard-post LLVM hiện kiểm lời gọi gián tiếp của codegen thế nào (CHƯA KIỂM) — nếu cần luật Guard mới ⇒ hợp đồng TCB trước mã.
 - *Bỏ:* (1) chuyên biệt hoá theo hằng hàm (defunctionalization trong glirgen) — tạo hàm không có trong bảng instance (đụng luật Guard "tập hàm = tập instance"), chỉ phủ hằng, lệch hình codegen ⇒ T1 giảm; (2) để vĩnh viễn ngoài tập con — chặn đường sản phẩm; (3) gọi gián tiếp không hạn chế (cả `declare`/runtime) — trái hợp đồng ADR-P2-02.
+- *Đổi điều kiện bắt đầu (2026-12-22, kiến trúc sư; Giang đảo được bằng một tin nhắn):* L16-1..3 xong là đủ để mở glirgen/LLVM. Cổng sạch L16-4 KHÔNG còn chặn bước này, vì GLIR không phải đường sản phẩm (16.3(b)); nó vẫn bắt buộc trước khi gộp vào `main`.
 - *Điều kiện bắt đầu:* L16 xong + cổng xanh; bảng hình dạng L16-3; bước đầu chỉ IR + verifier + thông dịch (như S9) và O duyệt diff trước khi sang glirgen/LLVM. Nếu L16-3 cho thấy cả 7 thuộc MỘT hình dạng hẹp hơn (vd chỉ truyền hằng cho tham số), ADR có thể thu nhỏ tương ứng — không mở rộng hơn mức đo cần.
 
 **(b) GLIR thành đường sản phẩm — KHÔNG trong lô gần.** Điều kiện CẦN (tất cả, mỗi cái có bằng chứng, không cái nào "theo lập luận"): (i′) đủ năm vế, trong đó mọi lớp "không hạ được" = 0 (lớp "không so được vì không tất định" như đồng hồ được phép nếu HẠ được); (ii) Guard-post riêng ở mọi hồ sơ (đã đo dev/release/release-o2); (iii) COFF/Windows xanh; đọc chéo khác họ `gt-layout`/verifier/`irnorm`; Obligation-ID trong GLIR; đột biến ≥ 1/2 tự động cho mọi vùng GLIR; hợp đồng GLIR + `gt-layout` vào `TCB_INTRINSICS.md` và dòng B `spawn` sửa TRƯỚC; cổng liền mạch xanh; Giang duyệt riêng (như B5). Hình thức khi tới: cờ thử nghiệm của `gritc`, KHÔNG mặc định; chương trình mà GLIR không hạ được ⇒ lỗi ĐỎ có mã (fail-closed), KHÔNG lặng lẽ rơi về MIR→LLVM theo từng hàm (trộn hai đường hạ trong một exe là bề mặt chưa kiểm). Đường MIR→LLVM giữ tới khi B5.
@@ -1251,3 +1252,33 @@ Không đổi TCB/READINESS/nhãn. `docs/TCB_INTRINSICS.md` (hàng hợp đồng
 **30.5 Ranh giới.** `declassify` trả giá trị ra khỏi lớp bí mật, nên `Owned` nhận được sau đó không còn được xoá. Dữ liệu tồn tại TRƯỚC `Secret::new` ở nơi khác (biến nguồn của giá trị, bản sao người dùng tự chép) không thuộc bảo đảm. Các loại trừ cũ (thanh ghi, swap, core dump, abort, `■`) giữ nguyên.
 
 **30.6 Bước sau.** `Text`/`Vec` nằm trong Arena, KHÔNG nằm trên heap. Mở lại cần: ghi 0 `[ptr, cap)` khi chết; ghi 0 bộ đệm cũ mỗi lần nới dung lượng; chứng minh không còn mượn vào bộ đệm lúc xoá và Arena còn sống; cả ba backend cùng số đếm. Trước khi có đủ thì vẫn E0318.
+## ADR-P2-14 — Giá trị hàm GLIR (GLIRFN-1, 2026-12-22)
+
+### Đo trước thay đổi
+
+Đối chiếu nguồn tests/pass tại 8526f89d với phép đo corpus_exe từng tệp ở GLIR_DIEU_KIEN_I §2.1. Cả 7 truyền hằng rồi gọi qua tham số. Số mẫu lưu struct/Vec, chọn theo nhánh, trả giá trị hàm hoặc dùng Mutex::with trong lớp này đều bằng 0.
+
+| Tệp .gt | Đối số và cách dùng |
+|---|---|
+| 206_fn_value_with_cap_param | apply(emit, &o), truyền Cap qua tham chiếu |
+| 208_bc_fn_value_ref_param | ap(id, &x), lấy tham chiếu trả về |
+| E0901_ok_fn_without_pre_as_value | ap(dbl, 3) |
+| E0901_ok_pre_fn_wrapped_as_value | ap(pos_or_zero, 0), hàm bọc |
+| fnty_effects_div | apply(w, 1u32), div |
+| fnty_effects_io | apply(w, 1u32), io |
+| fnty_effects_mem | apply(w, 1u32), mem |
+
+Trong gt-codegen-llvm/src/lower.rs, call (3194, 3274–3290) lấy Ty::Fn của Callee::Value, dựng fn_type và grit_call_args rồi build_indirect_call với con trỏ đã nạp. Hai điểm khác là intrinsic (3505, 4147) và trampoline (5016, 5053).
+Trong gt-guard/src/lib.rs, check_post (870–878) chạy check_common (965, 1052–1061) và kiểm thuộc tính điểm gọi kể cả gián tiếp (561–588). indirect_callee_ok (425–433) nhận kết quả lệnh, hằng hoặc tham số hàm hiện tại. runtime_address_violations (202–236) cấm lấy địa chỉ runtime ngoài gọi trực tiếp. Các kiểm tra này không chứng minh tập đích động hay đối chiếu chữ ký từng đích.
+
+### Quyết định bước 1
+
+Mở ngoại lệ cho §4.1(g) theo §16.3(a). `fn @f` kiểu ptr dùng như giá trị khi f có thân, không thuộc gt.tramp.* hay gritrt_*, không chỉ khai báo (G0116). G0113/G0114 giữ nguyên cho bước đệm và spawn, kể cả cấm hằng hàm ở đối số thứ hai.
+
+Ví dụ `%r = icall i32 (i32)(%p, i32 7)`, `icall void ()(fn @tick)`. Nhóm đầu là các kiểu tham số, nhóm sau bắt đầu bằng đích ptr khác null rồi đến đối số đúng số lượng và từng kiểu. G0117 cho sai đích, đối số hoặc chữ ký tĩnh khác hàm biết trực tiếp. Áp dụng các luật SSA và kết quả như call. G0112 đi theo đích hằng, khi chưa rõ xét mọi hàm.
+
+Giữ API Inst::Call vì gt-glirllvm khớp đầy đủ các biến thể và trường. Dành chuỗi chữ ký có ngoặc (không thể là định danh) ở trường callee cho icall, đích ở args[0]. Cấm tên hàm hay khai báo trùng dạng dành riêng. Bộ hạ hiện tại sẽ không tìm được hàm đó. Địa chỉ hàm thuộc vùng riêng ngoài bộ nhớ, bảo toàn qua sao chép kể cả hộp spawn. Đọc, ghi, dịch địa chỉ kể cả 0 đều Ub. Khi gọi, chỉ chạy thân hàm người dùng sau khi đối chiếu đúng các kiểu tham số và kết quả, còn lại Ub. Dùng chung nhiên liệu và giới hạn đệ quy.
+
+### Sau khi O duyệt
+
+Bước 2 gt-glirgen cần chốt ánh xạ instance, ABI kiểu đơn vị và aggregate, hiệu ứng và xoá Secret qua tham số. Đo lại bảy mẫu, giữ trần hiện tại trong bước 1. Bước 3 gt-glirllvm cần chốt cách chứng minh hoặc kiểm động tập đích và ABI trước build_indirect_call, kể cả sau tối ưu. Nếu cần luật Guard mới phải duyệt hợp đồng TCB trước mã. Chưa mở hai bước này.

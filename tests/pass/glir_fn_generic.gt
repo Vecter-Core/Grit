@@ -1,0 +1,6 @@
+// expect: pass
+ƒ identity<T>(x: T) → T ! ∅ { x }
+ƒ main() → i32 ! ∅ {
+  f: ƒ(i32) → i32 ! ∅ ≔ identity;
+  f(42)
+}

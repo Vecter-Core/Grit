@@ -2,8 +2,9 @@
 //! G01xx cấu trúc khối · G02xx định nghĩa/dùng SSA, slot · G03xx kiểu · G04xx phi. G0310: thứ tự bộ nhớ không hợp lệ cho lệnh nguyên tử.
 //! FB-G2-04 (Gemini G2-04): G0106 cạnh vào khối vào; G0107 trùng tên `declare`/`fn`; G0302 `%x = call void`; G0308 `void` ở chỗ giá trị,
 //! hằng không nguyên; G0309 kiểu có cỡ tràn `u64` hoặc > `isize::MAX`. ADR-P2-02 Q8 (static ghi được): G0111 hàm khởi tạo, G0112 thứ tự khởi tạo.
-//! ADR-P2-13 §4.1(g) (`spawn`): G0113 `fn @f` sai vị trí (chỉ đối số 0 của `call @gritrt_spawn`), G0114 đích `@f` sai (không phải `fn` có thân
+//! ADR-P2-13 §4.1(g) (`spawn`): G0113 bước đệm sai vị trí (chỉ đối số 0 của `call @gritrt_spawn`), G0114 đích `@f` sai (không phải `fn` có thân
 //! tên `gt.tramp.<chữ số>` chữ ký `(ptr) -> void`; duyệt diff S10/S11 (FB-S11a): MỌI hàm tên bước đệm phải `(ptr) -> void` và không bị gọi trực tiếp).
+//! ADR-P2-14: G0116 giá trị hàm bị cấm, G0117 sai đích hoặc chữ ký icall.
 //! L17-D2 (ADR §28.3, siết phòng thủ): GL1 G0113 đối số 0 của `gritrt_spawn` phải là `fn @…` (hai chiều); GL2 G0108 `condbr` hai đích trùng;
 //! GL3 G0304 `icmp` thứ tự trên `ptr`; GL4 G0115 loại abort ngoài `ABORT_KINDS`; GL5 G0309 chỉ số mảng/số trường > `u32::MAX`; GL7 G0205/G0401
 //! thứ tự SSA cùng khối và phi ≥ 1 mục kể cả ở khối không tới được; GL8 G0309 kiểu lồng quá `MAX_TY_DEPTH` (verify trả ngay). (GL6 DỪNG, xem HISTORY.)
@@ -98,7 +99,8 @@ fn inst_def(i: &Inst) -> Option<&str> {
         | Inst::FieldPtr { d, .. }
         | Inst::IndexPtr { d, .. }
         | Inst::Phi { d, .. } => Some(d),
-        Inst::Call { d, .. } => d.as_deref(),
+        Inst::ICall { d, .. } | Inst::Call { d, .. } => d.as_deref(),
+
         Inst::Store { .. } | Inst::AtomicStore { .. } => None,
     }
 }
@@ -117,7 +119,8 @@ fn ret_ty(i: &Inst) -> Option<Ty> {
         Inst::ICmp { .. } | Inst::FCmp { .. } => Some(Ty::I1),
         Inst::Cast { to, .. } => Some(to.clone()),
         Inst::FieldPtr { .. } | Inst::IndexPtr { .. } => Some(Ty::Ptr),
-        Inst::Call { ret, .. } => Some(ret.clone()),
+        Inst::ICall { ret, .. } | Inst::Call { ret, .. } => Some(ret.clone()),
+
         Inst::Store { .. } | Inst::AtomicStore { .. } => None,
     }
 }
@@ -156,10 +159,13 @@ fn inst_value_tys(i: &Inst) -> Vec<&Ty> {
         | Inst::Phi { ty, .. } => vec![ty],
         Inst::Cast { from, to, .. } => vec![from, to],
         Inst::IndexPtr { elem, .. } => vec![elem],
-        Inst::Call {
+        Inst::ICall {
+            d: Some(_), ret, ..
+        }
+        | Inst::Call {
             d: Some(_), ret, ..
         } => vec![ret],
-        Inst::Call { d: None, .. } => vec![],
+        Inst::ICall { d: None, .. } | Inst::Call { d: None, .. } => vec![],
     }
 }
 
@@ -180,6 +186,7 @@ fn inst_opds(i: &Inst) -> Vec<&Opd> {
         Inst::Store { val, ptr, .. } => vec![val, ptr],
         Inst::FieldPtr { ptr, .. } => vec![ptr],
         Inst::IndexPtr { ptr, idx, .. } => vec![ptr, idx],
+        Inst::ICall { target, args, .. } => target.iter().chain(args).collect(),
         Inst::Call { args, .. } => args.iter().collect(),
         Inst::Phi { ins, .. } => ins.iter().map(|(v, _)| v).collect(),
     }
@@ -252,7 +259,7 @@ fn for_each_ty<'a>(m: &'a Module, mut f: impl FnMut(&'a str, &'a Ty)) {
         for b in &g.blocks {
             for i in &b.insts {
                 inst_value_tys(i).into_iter().for_each(|t| f(&g.name, t));
-                if let Inst::Call { ret, .. } = i {
+                if let Inst::Call { ret, .. } | Inst::ICall { ret, .. } = i {
                     f(&g.name, ret);
                 }
                 for o in inst_opds(i) {
@@ -293,6 +300,18 @@ pub fn verify(m: &Module) -> Vec<String> {
     });
     if too_deep {
         return out;
+    }
+
+    // Tên bắt đầu bằng dấu mở ngoặc không thể in rồi đọc lại.
+    for n in m
+        .funcs
+        .iter()
+        .map(|f| &f.name)
+        .chain(m.decls.iter().map(|d| &d.name))
+    {
+        if n.starts_with('(') {
+            out.push(format!("G0116: tên hàm không hợp lệ {n}"));
+        }
     }
     let mut dseen = BTreeSet::new();
     for d in &m.decls {
@@ -423,7 +442,13 @@ fn verify_statics(m: &Module, out: &mut Vec<String>) {
                     }
                 }
                 for i in &b.insts {
-                    if let Inst::Call { callee, args, .. } = i {
+                    if let Inst::ICall { target, .. } = i {
+                        if let Some(Opd::Func(t)) = target {
+                            stack.push(t);
+                        } else {
+                            stack.extend(funcs.keys().copied());
+                        }
+                    } else if let Inst::Call { callee, args, .. } = i {
                         stack.push(callee.as_str());
                         // `gritrt_spawn(fn @t, …)` chạy `@t`: cạnh gọi ẩn (ngoài ADR §4.1 — bảo thủ, xem báo cáo S9)
                         if callee == SPAWN
@@ -441,6 +466,25 @@ fn verify_statics(m: &Module, out: &mut Vec<String>) {
                 s.name
             ));
         }
+    }
+}
+
+fn check_function_value(cx: &mut Cx, t: &str) {
+    if t.starts_with("gt.tramp.") {
+        cx.err(
+            "G0113",
+            format!("bước đệm fn @{t} chỉ dùng ở đối số 0 của spawn"),
+        );
+    } else if !cx
+        .m
+        .funcs
+        .iter()
+        .any(|f| f.name == t && crate::user_function(f))
+    {
+        cx.err(
+            "G0116",
+            format!("fn @{t} không phải hàm người dùng có thân"),
+        );
     }
 }
 
@@ -630,7 +674,12 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
             for t in inst_value_tys(i) {
                 check_value_ty(&mut cx, "lệnh", t);
             }
-            if let Inst::Call {
+            if let Inst::ICall {
+                d: Some(d),
+                ret: Ty::Void,
+                ..
+            }
+            | Inst::Call {
                 d: Some(d),
                 ret: Ty::Void,
                 ..
@@ -678,11 +727,10 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
                                 "`fn @{t}`: `@{SPAWN}` phải là `declare @{SPAWN}(ptr, ptr) -> void` (không thân, đúng bảng)"
                             ),
                         );
+                    } else if matches!(i,Inst::Call{callee,..} if callee==SPAWN) {
+                        cx.err("G0113", "spawn chỉ nhận hằng hàm ở đối số 0".into());
                     } else {
-                        cx.err(
-                            "G0113",
-                            format!("`fn @{t}` chỉ được làm đối số 0 của `call @{SPAWN}`"),
-                        );
+                        check_function_value(&mut cx, t);
                     }
                 }
             }
@@ -697,17 +745,13 @@ fn verify_fn(m: &Module, f: &Func) -> Vec<String> {
             Term::Ret(Some((Ty::Void, _))) => cx.err("G0308", "`ret void <giá trị>`".into()),
             _ => {}
         }
-        // `fn @f` ở terminator (condbr/ret) luôn sai vị trí
         let term_opd = match &b.term {
             Term::CondBr(c, ..) => Some(c),
             Term::Ret(Some((_, v))) => Some(v),
             _ => None,
         };
         if let Some(Opd::Func(t)) = term_opd {
-            cx.err(
-                "G0113",
-                format!("`fn @{t}` chỉ được làm đối số 0 của `call @{SPAWN}`"),
-            );
+            check_function_value(&mut cx, t);
         }
         match &b.term {
             Term::CondBr(c, ..) => {
@@ -875,6 +919,44 @@ fn check_inst(
             match ty {
                 Ty::Struct(fs) if (*idx as usize) < fs.len() => {}
                 _ => cx.err("G0307", format!("fieldptr {idx} ngoài struct {ty:?}")),
+            }
+        }
+        Inst::ICall {
+            params: ps,
+            target,
+            args: av,
+            ret,
+            ..
+        } => {
+            let Some(target) = target else {
+                cx.err("G0117", "icall thiếu chữ ký hoặc đích".into());
+                return;
+            };
+            if opd_ty(cx, target, bi, ii, None) != Some(Ty::Ptr) || matches!(target, Opd::Null) {
+                cx.err("G0117", "icall cần đích ptr khác null".into());
+            }
+            if let Opd::Func(t) = target
+                && !cx
+                    .m
+                    .funcs
+                    .iter()
+                    .any(|g| g.name == *t && crate::signature_matches(g, ps, ret))
+            {
+                cx.err("G0117", format!("icall sai chữ ký @{t}"));
+            }
+            if ps.len() != av.len() {
+                cx.err("G0117", "icall sai số đối số".into());
+            }
+            for p in ps {
+                if ty_check(p, 0).is_err() {
+                    cx.err("G0309", "icall vượt giới hạn kiểu".into());
+                }
+                check_value_ty(cx, "icall", p);
+            }
+            for (a, p) in av.iter().zip(ps) {
+                if opd_ty(cx, a, bi, ii, None).as_ref() != Some(p) {
+                    cx.err("G0117", "icall sai kiểu đối số".into());
+                }
             }
         }
         Inst::Call {

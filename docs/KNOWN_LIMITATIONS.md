@@ -354,6 +354,7 @@ Khi một phiên công cụ bị ngắt đột ngột, `.git/index`, ref `master
 
 ## `⊐ <T: Copy> Copy for W<T>` với trường `Option<T>` bị từ chối oan (2026-10-18; R3, FB-17)
 - `find_impl` kiểm ràng buộc của impl ADT khác (`Option<T>: Copy` cần `T: Copy`) với scope RỖNG ⇒ `T: Copy` do người dùng khai báo không được công nhận qua `Option<_>` (và mọi ADT chung) ⇒ E0311 / E0401 oan. Chỉ mất tính đầy đủ, không mất an toàn (từ chối, không chấp nhận). Khoá bằng `gt-types/tests/copy_impl_bounds.rs::known_incompleteness_…`; cách vượt: tự viết trường bằng kiểu không đi qua ADT chung.
+
 ## Nền tảng và tài nguyên (cập nhật sau kiểm toán ngoài)
 - **Linux x86_64** nay dựng và chạy được (backend LLVM thật + `gt-rt`), giữ nguyên Windows MSVC là nền tảng chính. Khoá `Mutex` ở Linux là khoá quay + nhường luồng (không phải SRWLOCK/futex): đúng hợp đồng ô khoá 8 byte, nhưng chưa được đo hiệu năng/tranh chấp; H7 (không có ThreadSanitizer/loom) vẫn áp dụng. IR sinh trên Linux (libLLVM 20.1.2) giống từng byte golden Windows (20.1.8) trừ hai dòng `target`.
 - **Ngăn xếp**: `gritrt_start` chạy `main` của chương trình Grit trên một luồng 256 MiB; mỗi worker `spawn` cũng dùng 256 MiB. Nếu không tạo được luồng `main`, runtime ghi lỗi rõ và thoát mã 71; không chạy tiếp trên stack nhỏ. Mảng cục bộ/đệ quy cần quá giới hạn vẫn có thể bị HĐH giết; M8 chứng minh *dừng* chứ không chứng minh *cận ngăn xếp* (8.I, Phase 2). 256 MiB được reserve cho mỗi thread; tạo nhiều thread có thể làm cạn tài nguyên hệ thống. Thông dịch giới hạn 200 khung đệ quy (mã 71 riêng của interpreter). Từ V4-38b mọi hàm có stack probe nên tràn stack sập ở trang canh, không nhảy qua nó (xem mục L17 "Khung stack lớn").
@@ -474,6 +475,7 @@ Do chọn impl bằng kiểu đã xoá vùng, E0311 từ chối cả impl trait 
 - Khi bung bí danh làm tăng số vị trí lifetime so với cú pháp, M4 từ chối đầu đề impl (E0311), tham số, kết quả và thao tác đọc hoặc khởi tạo trường struct (E0315). Hãy ghi kiểu đầy đủ. Chỉ khai báo trường chưa dùng vẫn được phép. So sánh số vị trí không kiểm chứng thứ tự hoặc tính tương đương của các lifetime khi số lượng bằng nhau.
 - Q90: hai phần tử khác nhau của một mảng con trỏ được coi là một (`ps[0][{ ps[1] ← &z; 1 }]` ⇒ E0403); mượn `&!self` trong lúc tính `self.p[i]` cũng ⇒ E0403. Tính giá trị vào một biến trước.
 - Q91: hợp đồng chạm `Drop` bị E0801 nếu một impl `Drop` bất kỳ trong chương trình tạo luồng, kể cả của kiểu khác.
+
 ## CONSTVAR — hằng nguyên trong vòng lặp (2026-12-22)
 
 M8 dùng giá trị của `□` trong điều kiện so sánh và biến thể `↓` nếu bộ khởi tạo là literal nguyên hoặc cây phép cộng, trừ, nhân thông thường. Từng bước phải biểu diễn được bằng i128 và nằm trong kiểu M4. Với `m ≔ N` làm cận, M8 cung cấp cùng giá trị cho toán hạng `N` tại phép gán và vẫn phân tích luồng của `m`.
@@ -494,3 +496,7 @@ Khi một ràng buộc impl còn chứa biến suy luận, M4 giữ ứng viên 
 
 - `ƒ flatten<'a, 'b>(p: &'a &'b i32) → &'a i32 { *p }` ⇒ E0404. Kiểu `&'a &'b T` ngụ ý `'b` sống lâu hơn `'a`, nhưng M6 chưa rút ra điều đó từ chữ ký. Cách viết khác: dùng một lifetime chung.
 - `Pair<'a, T>` dựng với `T` chứa `Cell` ở hai nhánh, một nhánh mượn biến cục bộ ⇒ E0404. Lúc dựng, cả `'a` bị coi là bất biến.
+
+## GLIRFN-1 (2026-12-22, ADR-P2-14)
+
+Trong hàm khởi tạo static, G0112 xét mọi thân hàm nếu đích icall không phải hằng hàm trực tiếp. Vì vậy một hàm không thể được gọi trong thực tế nhưng đọc static chưa khởi tạo cũng có thể làm module bị từ chối. Kiểu ptr không chứng minh được đích động. Thông dịch kiểm lại thân và chữ ký khi gọi, sai thì Ub. Chưa hạ icall từ MIR hoặc sang LLVM, trần lớp thiếu chữ ký vẫn là 7.

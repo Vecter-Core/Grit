@@ -62,7 +62,7 @@ const UNLOWERED_CLASSES: &[(&str, usize)] = &[
     ("I/O capability", 0),
     ("đồng hồ (không tất định)", 2),
     ("core::exit", 0),
-    ("hàm người dùng không có chữ ký GLIR", 7),
+    ("hàm người dùng không có chữ ký GLIR", 0),
     // ADR-P2-13 §13.1 S15 (2026-12-04): `Option::is_some/unwrap` hạ trực tiếp; 2 (`run_option_is_some_unwrap`, `run_env_var`) → 0
     ("hàm prelude chưa mô hình (khác)", 0),
     ("hằng ngoài tập con", 5),
@@ -87,7 +87,9 @@ const SPAWN_PROGRAMS_MIN: usize = 10;
 // nên vào bộ so, mà thông dịch MIR không có I/O ⇒ vào lớp này. 20 tên còn lại không đổi (42/51/57/58/59/64/67, E0310_ok_out_passed_down, 12 mẫu `glir_io_*`), không nằm trong 3 tệp golden đổi của S15.
 // 21 → 22 (ADR-P2-13 §13.3 dòng S17, đo 2026-12-04, danh sách tên in bởi `MIR_SKIP`): chương trình MỚI duy nhất là `glir_str_eq_io.gt` (`Cap<Env>::arg/var` ⇒ I/O; hạ được sau S17 nên vào bộ so,
 // mà thông dịch MIR không có I/O). 21 tên còn lại không đổi (42/51/57/58/59/64/67, E0310_ok_out_passed_down, 12 mẫu `glir_io_*`, `run_env_var`). `MIR_SKIP_MAX` (không I/O) giữ 12 (đo 12).
-const MIR_IO_SKIP_MAX: usize = 22;
+// 22 → 23 (GLIRFN-2, Q93, 2026-12-22): chương trình MỚI duy nhất là `206_fn_value_with_cap_param.gt` (giá trị hàm nhận `Cap<Stdout>`), trước đó nằm ở lớp
+// "hàm người dùng không có chữ ký GLIR" (7 → 0). Có tham chiếu exe MIR→LLVM: `indirect_exe.rs` so kết quả, stdout và số lần xoá Secret.
+const MIR_IO_SKIP_MAX: usize = 23;
 
 /// chương trình có `main` mà bộ đo bỏ qua vì lý do KHÔNG phải hạ GLIR (không tính tệp không có `main`)
 fn harness_skip_of(skipped: &std::collections::BTreeMap<String, usize>) -> usize {

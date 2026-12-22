@@ -57,9 +57,7 @@ pub enum Opd {
     Null,
     /// hằng `f64` theo MẪU BIT IEEE-754 binary64 (in `f64 0x…` 16 chữ số hex: chính xác, không phụ thuộc bộ đọc số thập phân)
     F64(u64),
-    /// địa chỉ của một hàm CÓ THÂN của module (in `fn @f`, kiểu `ptr`) — ADR-P2-13 §4.1(g): CHỈ hợp lệ làm đối số 0 của `call @gritrt_spawn`
-    /// (vị trí khác ⇒ G0113) và `@f` phải là bước đệm `gt.tramp.<chữ số>` có chữ ký `(ptr) -> void` (sai ⇒ G0114). Không có gọi gián tiếp,
-    /// không lưu được con trỏ hàm: mọi chỗ dùng đều thấy được tĩnh.
+    /// ADR-P2-14: ptr hàm người dùng hoặc bước đệm riêng ở đối số 0 của spawn.
     Func(String),
 }
 
@@ -268,6 +266,14 @@ pub enum Inst {
         ptr: Opd,
         idx: Opd,
     },
+    ICall {
+        d: Option<String>,
+        ret: Ty,
+        params: Vec<Ty>,
+        /// None chỉ để verifier báo G0117 khi văn bản thiếu đích.
+        target: Option<Opd>,
+        args: Vec<Opd>,
+    },
     Call {
         d: Option<String>,
         ret: Ty,
@@ -379,5 +385,13 @@ pub fn abort_code(kind: &str) -> Option<u64> {
 }
 
 pub use parse::parse;
+
+fn user_function(f: &Func) -> bool {
+    !f.name.starts_with("gt.tramp.") && !f.name.starts_with("gritrt_") && !f.blocks.is_empty()
+}
+
+fn signature_matches(f: &Func, params: &[Ty], ret: &Ty) -> bool {
+    f.ret == *ret && f.params.iter().map(|p| &p.1).eq(params)
+}
 pub use print::print;
 pub use verify::{is_tramp_name, verify};

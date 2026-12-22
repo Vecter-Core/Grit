@@ -722,7 +722,7 @@ impl<'c> Cx<'c, '_> {
                 .ptr_type(AddressSpace::default())
                 .const_null()
                 .into(),
-            // `fn @t` (ADR-P2-13 §4.1(g)/§4.3): địa chỉ của hàm GLIR `@t` (bước đệm); verifier GLIR đã bảo đảm CHỈ làm đối số 0 của `gritrt_spawn`
+            // `fn @t` (ADR-P2-13 §4.1(g)/§4.3): địa chỉ hàm người dùng (ADR-P2-14) hoặc bước đệm của spawn
             Opd::Func(f) => self
                 .funcs
                 .get(f)
@@ -1039,6 +1039,30 @@ impl<'c> Cx<'c, '_> {
                 let p = self.ptr(ptr, vals, slots)?;
                 let i = self.int(idx, vals, slots)?;
                 (d, self.gep(lt, p, i)?.into())
+            }
+            Inst::ICall {
+                d,
+                ret,
+                params,
+                target,
+                args,
+            } => {
+                let sig = self.fn_type(params, ret)?;
+                let target = target.as_ref().ok_or("icall thiếu đích")?;
+                let ptr = self.ptr(target, vals, slots)?;
+                let mut av = Vec::with_capacity(args.len());
+                for a in args {
+                    av.push(self.opd(a, vals, slots)?.into());
+                }
+                let call =
+                    llvm(
+                        self.b
+                            .build_indirect_call(sig, ptr, &av, d.as_deref().unwrap_or("")),
+                    )?;
+                match d {
+                    Some(d) => (d, basic(call)?),
+                    None => return Ok(()),
+                }
             }
             Inst::Call {
                 d,
