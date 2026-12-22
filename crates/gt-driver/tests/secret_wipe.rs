@@ -719,6 +719,18 @@ mod ir_oracle {
                             stores_seen.insert(r);
                         }
                     }
+                } else if i.contains("@llvm.memmove.") || i.contains("@llvm.memcpy.") {
+                    // chép khối từ một chỗ Secret: đích thành bản sao phải xoá (FB-SEC-2)
+                    let at = |k: &str| {
+                        first_ptr(i, k).map(|p| root.get(&p).cloned().unwrap_or(p.clone()))
+                    };
+                    if let (Some(d), Some(s)) = (at("(ptr align 1 %"), at(", ptr align 1 %"))
+                        && secret.contains(&d)
+                        && secret.contains(&s)
+                    {
+                        st.dirty.insert(d.clone());
+                        stores_seen.insert(d);
+                    }
                 } else if i.contains("@gritrt_secret_wipe(") {
                     if let Some(p) = first_ptr(i, "@gritrt_secret_wipe(ptr %") {
                         let r = root.get(&p).cloned().unwrap_or(p);
@@ -869,7 +881,20 @@ fn every_secret_alloca_with_a_store_is_wiped_on_every_path_in_mir_to_llvm_ir() {
         let _ = std::fs::remove_file(dir.join(format!("{tag}.exe")));
         t
     };
-    let hand: [(&str, &str); 13] = [
+    let hand: [(&str, &str); 16] = [
+        // FB-SEC-2: giá trị > 1 024 ô chứa Secret lồng vào struct / enum / tuple
+        (
+            "big_struct",
+            "▢ B { s: Secret<u64>, p: [u64; 512], q: [u64; 512] }\n▢ W { b: B }\nƒ main() → u64 ! ∅ {\n  b ≔ B { s: Secret::new(3u64), p: [0u64; 512], q: [0u64; 512] };\n  w ≔ W { b: b };\n  w.b.s.declassify()\n}\n",
+        ),
+        (
+            "big_option",
+            "▢ B { s: Secret<u64>, p: [u64; 512], q: [u64; 512] }\nƒ main() → u32 ! ∅ {\n  b ≔ B { s: Secret::new(3u64), p: [0u64; 512], q: [0u64; 512] };\n  o ≔ Some(b);\n  ⎇ o.is_some() { 1u32 } ⇝ { 0u32 }\n}\n",
+        ),
+        (
+            "big_swap",
+            "▢ B { s: Secret<u64>, p: [u64; 512], q: [u64; 512] }\nƒ main() → u32 ! ∅ {\n  a ≔ B { s: Secret::new(3u64), p: [0u64; 512], q: [0u64; 512] };\n  b ≔ B { s: Secret::new(4u64), p: [0u64; 512], q: [0u64; 512] };\n  μt ≔ (a, b);\n  t ← (t.1, t.0);\n  0u32\n}\n",
+        ),
         (
             "keep",
             "ƒ keep(k: Secret<u64>) → Secret<u64> ! ∅ { k }\nƒ main() → u64 ! ∅ {\n  s ≔ keep(Secret::new(1u64));\n  s.declassify()\n}\n",
