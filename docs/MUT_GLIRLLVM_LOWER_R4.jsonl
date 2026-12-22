@@ -1,0 +1,8 @@
+{"id": "d4290058aa8c", "file": "crates/gt-glirllvm/src/lib.rs", "line": 380, "rule": "condition → false", "old": "if self.checked.contains(&key) {", "new": "if false {", "status": "survived", "note": "", "source": "tự động"}
+{"id": "5ea99f6a5191", "file": "crates/gt-glirllvm/src/lib.rs", "line": 388, "rule": "condition → false", "old": "if (sz, al) != (l.size, l.align) {", "new": "if false {", "status": "survived", "note": "", "source": "tự động"}
+{"id": "9309f2218117", "file": "crates/gt-glirllvm/src/lib.rs", "line": 399, "rule": "condition → false", "old": "if ours != theirs {", "new": "if false {", "status": "survived", "note": "", "source": "tự động"}
+{"id": "d27bc03917ff", "file": "crates/gt-glirllvm/src/lib.rs", "line": 406, "rule": "xoá câu lệnh", "old": "self.checked.insert(key);", "new": "{}; // đã xoá", "status": "survived", "note": "", "source": "tự động"}
+{"id": "c4a0e7229fe6", "file": "crates/gt-glirllvm/src/lib.rs", "line": 1053, "rule": "condition → false", "old": "if *ret != Ty::Void {", "new": "if false {", "status": "survived", "note": "", "source": "tự động"}
+{"id": "c4ceff239f1b", "file": "crates/gt-glirllvm/src/lib.rs", "line": 1091, "rule": "condition → false", "old": "if !main_g.params.is_empty() {", "new": "if false {", "status": "survived", "note": "", "source": "tự động"}
+{"id": "845dd062dda8", "file": "crates/gt-glirllvm/src/lib.rs", "line": 1098, "rule": "condition → false", "old": "if e.dev_checks {", "new": "if false {", "status": "survived", "note": "", "source": "tự động"}
+{"id": "b3babe8cbe2c", "file": "crates/gt-glirllvm/src/lib.rs", "line": 1127, "rule": "condition → false", "old": "if bits > 64 {", "new": "if false {", "status": "survived", "note": "", "source": "tự động"}
