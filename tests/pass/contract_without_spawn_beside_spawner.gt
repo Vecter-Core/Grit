@@ -1,12 +1,11 @@
 // expect: pass
-// note: Q91 đối chứng: chương trình có `spawn` trong thân hàm và trong bộ khởi tạo `■`, hợp đồng chỉ kiểm tra.
+// note: Q91 đối chứng: chương trình có `spawn` trong thân hàm và hàm phụ, hợp đồng chỉ kiểm tra (`■` tạo luồng: xem test `glir_spawn`).
 ƒ work(n: u32) ! ∅ { }
 ⊏ Ck { ƒ ck(&self) → bool ! ∅; }
 ▢ A { n: u32 }
 ⊐ Ck for A { ƒ ck(&self) → bool ! ∅ { self.n < 9u32 } }
 ƒ via<T: Ck>(x: &T) → bool ! ∅ { x.ck() }
 ƒ small(n: u32) → bool ! ∅ { n < 9u32 }
-ƒ init() → u32 ! ∅ { spawn(work, 2u32); 3u32 }
-■ S: u32 ≔ init();
+ƒ start() → u32 ! ∅ { spawn(work, 2u32); 3u32 }
 ƒ f(n: u32) → u32 ! ∅ ⊳ small(n) ⊳ via(&A { n: n }) { spawn(work, n); n }
-ƒ main() → u32 ! ∅ { f(1u32) +% S }
+ƒ main() → u32 ! ∅ { f(1u32) +% start() }
