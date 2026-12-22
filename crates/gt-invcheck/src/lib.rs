@@ -1113,6 +1113,16 @@ impl Ck<'_> {
         st.noovf.remove(&l);
     }
 
+    /// Ghi qua phép chiếu lên `l` (gán, đích `Call`, `Wipe`): vào bên trong `l` hay qua con trỏ `l` nên độ dài đang theo dõi không
+    /// đổi; local nguyên/logic không có trường hay phần tử — gặp thì quên (fail-closed). Tạm bộ đôi của phép có kiểm thì bỏ.
+    fn forget_projected(&mut self, st: &mut St, l: usize) {
+        st.pend.remove(&l);
+        st.noovf.remove(&l);
+        if self.sh.int[l].is_some() || self.sh.boolean[l] {
+            self.havoc(st, l);
+        }
+    }
+
     fn exact_bin(op: BinOp, a: Term, b: Term) -> Option<Term> {
         match op {
             BinOp::Add | BinOp::AddWrap => Some(Term::add(a, b)),
@@ -1254,12 +1264,7 @@ impl Ck<'_> {
     fn assign(&mut self, st: &mut St, p: &Place, rv: &Rvalue) {
         let l = p.local.index();
         if !p.projection.is_empty() {
-            // ghi vào bên trong `l` hay qua con trỏ `l`: không đổi giá trị nguyên/logic/độ dài nào đang theo dõi (chúng không bị mượn)
-            st.pend.remove(&l);
-            st.noovf.remove(&l);
-            if self.sh.int[l].is_some() || self.sh.boolean[l] {
-                self.havoc(st, l); // không thể có (nguyên/logic không có trường): fail-closed
-            }
+            self.forget_projected(st, l);
             return;
         }
         if let Some(ty) = self.sh.int[l] {
@@ -1310,8 +1315,7 @@ impl Ck<'_> {
                 if p.projection.is_empty() {
                     self.havoc(st, p.local.index());
                 } else {
-                    st.pend.remove(&p.local.index());
-                    st.noovf.remove(&p.local.index());
+                    self.forget_projected(st, p.local.index());
                 }
             }
             StatementKind::FakeRead(..) | StatementKind::Nop => {}
@@ -1459,8 +1463,7 @@ impl Ck<'_> {
                             st.cons.push(Prop::Le(x, hi.clone()));
                         }
                     } else {
-                        st.pend.remove(&dest.local.index());
-                        st.noovf.remove(&dest.local.index());
+                        self.forget_projected(&mut st, dest.local.index());
                     }
                     if let gt_mir::Callee::Fn { node, .. } = callee
                         && let Some(f) = self.opts.vec_fns.get(node).copied()
