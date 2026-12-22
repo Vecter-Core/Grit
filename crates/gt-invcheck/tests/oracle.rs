@@ -248,3 +248,83 @@ fn certified_asserts_never_fail_m7_candidates() {
 fn certified_asserts_never_fail_poisoned_candidates() {
     run(true);
 }
+
+// Các hàm đóng, không hợp đồng. Thông dịch MIR gốc trước mọi lần xoá Assert.
+fn boundary(src: &str, fails: bool, prove_last: bool) {
+    let (_, m) = common::mir(src);
+    assert!(m.report.diagnostics.is_empty(), "{src}");
+    let b = m.body("main::f").unwrap();
+    let out = gt_invcheck::check_body(b, &[], &Default::default());
+    assert!(out.gave_up.is_none(), "{src}");
+    let mut ir = Interp::new(&m, 10000);
+    let result = ir.call_key("main::f", vec![]);
+    assert!(!ir.asserts.is_empty(), "{src}");
+    assert_eq!(ir.asserts.iter().any(|(_, _, ok)| !ok), fails, "{src}");
+    use gt_mir::interp::Outcome;
+    assert!(
+        matches!(
+            (result, fails),
+            (Outcome::Abort(_), true) | (Outcome::Value(_), false)
+        ),
+        "{src}"
+    );
+    for (_, bb, ok) in &ir.asserts {
+        let proven = out.asserts.iter().any(|(id, _, yes)| id == bb && *yes);
+        assert!(*ok || !proven, "bb{bb}: {src}");
+    }
+    if prove_last {
+        let bb = ir.asserts.last().unwrap().1;
+        assert!(
+            out.asserts.iter().any(|(id, _, yes)| *id == bb && *yes),
+            "bb{bb}: {src}"
+        );
+    }
+}
+
+#[test]
+fn mutr8_boundaries() {
+    boundary(
+        "ƒ f() → i32 ! ∅ { a ≔ [1,2]; r ≔ &a; r[1usize] }",
+        false,
+        true,
+    );
+    boundary("ƒ f() → i8 ! ∅ { x ≔ 128i32 as i8; x - 1i8 }", true, false);
+    boundary("ƒ f() → i32 ! ∅ { x ≔ 7i8 as i32; x + 1 }", false, true);
+    boundary("ƒ f() → i32 ! ∅ { x ≔ 7; y ≔ -x; y + 1 }", false, true);
+    boundary(
+        "ƒ f() → i32 ! ∅ { a ≔ [1,2]; s: &[i32] ≔ &a; t ≔ s; t[1usize] }",
+        false,
+        true,
+    );
+    boundary("ƒ f() → i32 ! ∅ { x ≔ 7 / 0; x + 1 }", true, false);
+    boundary(
+        "ƒ f() → i32 ! ∅ { x ≔ 7 % (-3); x + 2147483647 }",
+        true,
+        false,
+    );
+    boundary("ƒ f() → i32 ! ∅ { x ≔ 7 % 3; x + 2147483645 }", false, true);
+}
+
+#[test]
+fn mutr8_writes() {
+    boundary(
+        "ƒ f() → i32 ! ∅ { a ≔ [1,2]; b ≔ [3]; μs: &[i32] ≔ &a; t: &[i32] ≔ &b; s ← t; s[1usize] }",
+        true,
+        false,
+    );
+    boundary(
+        "▢ P { x: i32 } ƒ f() → i32 ! ∅ { μp ≔ P { x: 0 }; ⟳ p.x == 0 { p.x ← 1; } 1 / (1 - p.x) }",
+        true,
+        false,
+    );
+    boundary(
+        "ƒ f() → i32 ! ∅ { μx ≔ 0; r ≔ &!x; ⟳ *r == 0 { *r ← 1; } 1 / (1 - *r) }",
+        true,
+        false,
+    );
+    boundary(
+        "ƒ f() → i32 ! ∅ { μa ≔ [0]; ⟳ a[0usize] == 0 { a[0usize] ← 1; } 1 / (1 - a[0usize]) }",
+        true,
+        false,
+    );
+}

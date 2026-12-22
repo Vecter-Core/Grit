@@ -362,3 +362,37 @@ fn ranking_keeps_truncated_report() {
     assert_eq!(exit, 1, "{err}");
     assert_eq!(codes(&src, true), codes(&src, false));
 }
+
+/// Tiêm va chạm vị trí sau M8 vì hai vòng nguồn thường có span khác nhau.
+#[test]
+fn mutr8_shared_position() {
+    let t = common::run(&[("main.gt", NE_COUNT_UP)]);
+    let m = gt_mir::lower_program(&t);
+    let info = gt_oblig::driver::build_prog_info(&t, &m);
+    let mut kp = gt_kernel::CertifiedProver::new(gt_oblig::prover::ZoneProver::new(24));
+    kp.require_kernel = true;
+    let mut o = gt_term::check_termination(&t, &m, &info, &mut kp);
+    let mut other = o
+        .report
+        .diagnostics
+        .iter()
+        .find(|d| d.code.as_str() == "E0701")
+        .unwrap()
+        .clone();
+    other.code = gt_diag::Code::parse("E0702").unwrap();
+    o.report.diagnostics.push(other);
+    let retained = |o: &gt_term::TermOutput| {
+        gt_driver::ranking::apply(&m, &info, o)
+            .0
+            .diagnostics
+            .into_iter()
+            .map(|d| d.code.as_str().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let first = retained(&o);
+    assert!(has(&first, "E0702") && !has(&first, "E0701"));
+    let mut blocked = o.e0701_sites[0].clone();
+    blocked.rankable = false;
+    o.e0701_sites.push(blocked);
+    assert!(has(&retained(&o), "E0701"));
+}
