@@ -29,3 +29,9 @@ fn invalid_target() {
         gt_mir::TerminatorKind::Goto(gt_mir::BasicBlock(u32::MAX));
     refuses(&b);
 }
+#[test]
+fn missing_terminator() {
+    let mut b = body();
+    b.blocks[0].terminator = None;
+    refuses(&b);
+}
