@@ -286,3 +286,11 @@ fn trailing_comments_on_removed_parens_are_stable() {
         "ƒ f() → i32 ! ∅ {\n  (1 // c1\n  ) // c2\n  + 2\n}\n",
     );
 }
+
+#[test]
+fn mixed_comments_on_removed_parens_stay_in_order() {
+    check_comment_source(
+        "FB-FMT-C2",
+        "ƒ f() → i32 ! ∅ {\n  (1\n  // c1\n  ) // c2\n  + 2\n}\n",
+    );
+}

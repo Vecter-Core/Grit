@@ -204,3 +204,25 @@ fn struct_literal_in_a_trait_member_contract_is_parenthesized() {
 "
     );
 }
+
+#[test]
+fn comments_around_redundant_parens_roundtrip() {
+    for inner in inners() {
+        for ctx in ["X + 2", "g(X)", "X"] {
+            let flat = wrap(&ctx.replace('X', &inner));
+            let grouped = wrap(&ctx.replace('X', &format!("({inner})")));
+            if !parses_clean(&flat) || !parses_clean(&grouped) || ast_of(&flat) != ast_of(&grouped)
+            {
+                continue;
+            }
+            for gap in [" ", "\n"] {
+                let expr = format!("({inner}{gap}// c1\n) // c2\n");
+                let src = wrap(&ctx.replace('X', &expr));
+                let out = fmt_ok(&src);
+                assert_eq!(comment_texts(&out), comment_texts(&src), "{src}");
+                assert_eq!(fmt_ok(&out), out, "{src}");
+                assert_eq!(ast_of(&out), ast_of(&src), "{src}");
+            }
+        }
+    }
+}
