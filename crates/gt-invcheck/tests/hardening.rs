@@ -22,3 +22,10 @@ fn empty_body() {
     assert!(retreating_edges(&b).is_empty());
     refuses(&b);
 }
+#[test]
+fn invalid_target() {
+    let mut b = body();
+    b.blocks[0].terminator.as_mut().unwrap().kind =
+        gt_mir::TerminatorKind::Goto(gt_mir::BasicBlock(u32::MAX));
+    refuses(&b);
+}
