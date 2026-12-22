@@ -152,6 +152,28 @@ pub struct Outcome {
     pub ret_ok: Option<bool>,
 }
 
+// Mỗi toán hạng lấy từ bdef đã qua giới hạn này. Eq/Ne chỉ có thể
+// nhân bản các cây đã giới hạn trong một bước trước khi kiểm lại.
+const MAX_BOOL_PROP_NODES: usize = 1024;
+const MAX_BOOL_PROP_DEPTH: usize = 64;
+
+fn bounded_bool(root: &Prop) -> bool {
+    let mut stack = vec![(root, 1)];
+    let mut nodes = 0;
+    while let Some((p, depth)) = stack.pop() {
+        nodes += 1;
+        if nodes > MAX_BOOL_PROP_NODES || depth > MAX_BOOL_PROP_DEPTH {
+            return false;
+        }
+        match p {
+            Prop::Not(q) => stack.push((q, depth + 1)),
+            Prop::And(v) | Prop::Or(v) => stack.extend(v.iter().map(|q| (q, depth + 1))),
+            _ => {}
+        }
+    }
+    true
+}
+
 fn ity(t: &GTy) -> Option<ITy> {
     match t {
         GTy::Int(it) => Some(ITy::new(it.bits(), it.signed())),
@@ -1194,6 +1216,10 @@ impl Ck<'_> {
             st.cons.extend(facts);
         } else if self.sh.boolean[l] {
             match self.rhs_bool(st, rv) {
+                Some(d) if !bounded_bool(&d) => {
+                    st.bdef.remove(&l);
+                    self.out.gave_up = Some("Vượt giới hạn cây logic".into());
+                }
                 Some(d) => {
                     st.bdef.insert(l, d);
                 }
