@@ -146,12 +146,13 @@ fn anchor(
                     }
                     // Chỉ chú thích đầu tiên còn nằm cuối dòng. Những chú thích
                     // tiếp theo dùng quy tắc dòng riêng ngay từ lần định dạng đầu.
-                    if a.after[j].is_empty() {
+                    // Nếu đã có chú thích dòng riêng trong cùng khoảng giữa
+                    // hai token, không đưa chú thích sau ngoặc lên trước nó.
+                    let leading = a.before.get_mut(j + 1).unwrap_or(&mut a.eof);
+                    if a.after[j].is_empty() && leading.is_empty() {
                         a.after[j].push(c.text.clone());
-                    } else if j + 1 < base_len {
-                        a.before[j + 1].push(c.text.clone());
                     } else {
-                        a.eof.push(c.text.clone());
+                        leading.push(c.text.clone());
                     }
                 }
                 None => a.before[0].push(c.text.clone()),
