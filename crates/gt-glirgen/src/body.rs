@@ -4612,10 +4612,10 @@ fn lower_inst(cx: &Ctx<'_>, body: &Body, inst: &Instance) -> R<LoweredInst> {
         tramps: Vec::new(),
     };
     // V4-16(a): codegen LLVM tạo global + hàm khởi tạo cho MỌI bí danh static ngay ở `prescan` (kể cả khi giá trị bị vứt: `BAD;`) ⇒ static ấy được
-    // khởi tạo háo hức trước `main`. Ghi nhận cùng việc ở đây (lỗi `static_ref` = static ngoài tập con: bỏ qua như trước — không thêm lý do loại hàm mới)
+    // khởi tạo háo hức trước `main`. Static ngoài tập con ⇒ loại hàm: hạ tiếp là mất khởi tạo (FB-GLIR-STATIC-1)
     let aliased: Vec<gt_ast::NodeId> = lw.alias.values().copied().collect();
     for n in aliased {
-        drop(lw.static_ref(n));
+        lw.static_ref(n)?;
     }
     // tham số: store vào slot ở khối vào
     let mut params = Vec::new();

@@ -1111,3 +1111,8 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 ## FB-PARSE-1 — toán tử sau thân `⎇` của lượng từ rơi ra ngoài lượng từ (2026-12-22)
 
 - `∃ i ∈ 0..0 : ⎇ b { true } ⇝ { false } ⇒ false` được hiểu là `(∃ …) ⇒ false`, đảo chân trị hợp đồng mà không báo gì. Nay E0101, đòi đặt ngoặc.
+
+## FB-GLIR-STATIC-1 — `■` bị vứt giá trị mất khởi tạo ở đường GLIR (2026-12-22)
+
+- `■ BAD: () ≔ z(0u32);` rồi `BAD;` trong `main`: MIR→LLVM khởi tạo `BAD` trước `main` và abort chia cho 0; `gt-glirgen` nuốt lỗi "static kiểu ()" và hạ `main` thành công, không có `BAD`. Đường GLIR chưa phải đường mặc định.
+- Sửa: lỗi `static_ref` loại hàm nhắc static đó. Tìm bằng đọc chéo khác họ mô hình.
