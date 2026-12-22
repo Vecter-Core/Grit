@@ -313,6 +313,9 @@ impl<'e, 'a> Checker<'e, 'a> {
     }
 
     fn apply_pick_types(&mut self, e: &Expr, pick: &Pick) -> Ty {
+        if matches!(pick.res, MethodRes::TraitMethod { .. }) && self.callee_pos != Some(e.id) {
+            self.err("E0309", e.id, e.span, "không thể lấy phương thức trait của tham số kiểu làm giá trị, hãy gọi trực tiếp, ví dụ `T::get(x)`".to_string());
+        }
         if let MethodRes::Impl {
             impl_node, member, ..
         } = &pick.res
