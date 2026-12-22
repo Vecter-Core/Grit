@@ -332,7 +332,22 @@ impl<'e, 'a> Checker<'e, 'a> {
             }
             Add | Sub | Mul | Div | Rem | AddWrap | SubWrap | MulWrap | AddSat | SubSat
             | MulSat | AddChecked | SubChecked | MulChecked => {
-                let lt = self.expr(lhs, expect);
+                let checked = matches!(op, AddChecked | SubChecked | MulChecked);
+                let operand = if checked {
+                    expect.and_then(|t| {
+                        let Ty::Adt(d, args) = self.infer.shallow(t) else {
+                            return None;
+                        };
+                        if Some(d) == self.lang(Lang::Option) {
+                            args.into_iter().next()
+                        } else {
+                            None
+                        }
+                    })
+                } else {
+                    expect.cloned()
+                };
+                let lt = self.expr(lhs, operand.as_ref());
                 let rt = self.expr(rhs, Some(&lt));
                 self.same_operand(&lt, &rt, rhs);
                 let intonly = !matches!(op, Add | Sub | Mul | Div | Rem);
@@ -366,7 +381,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                         );
                     }
                 }
-                if matches!(op, AddChecked | SubChecked | MulChecked) {
+                if checked {
                     self.option_of(lt, e.id, e.span)
                 } else {
                     lt
