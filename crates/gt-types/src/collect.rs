@@ -391,6 +391,8 @@ impl<'a> Env<'a> {
                         }
                     }
                 }
+                let mut seen = std::collections::BTreeSet::new();
+                brefs.retain(|b| seen.insert(b.trait_def));
                 out.push(GParam {
                     id: ParamId { owner, index: idx },
                     bounds: brefs,
@@ -928,7 +930,17 @@ impl<'a> Env<'a> {
                     }
                 }
                 ItemKind::Impl(i) => self.fill_impl(item, i, module),
-                ItemKind::TypeAlias(_) | ItemKind::Mod(_) | ItemKind::Use(_) => {}
+                ItemKind::TypeAlias(alias) => {
+                    if let Some(&d) = self.def_by_node.get(n) {
+                        let args: Vec<_> = self.aliases[&d]
+                            .generics
+                            .iter()
+                            .map(|g| Ty::Param(g.id))
+                            .collect();
+                        self.expand_alias(d, &args, &alias.ty);
+                    }
+                }
+                ItemKind::Mod(_) | ItemKind::Use(_) => {}
             }
         }
         // 3. kiểu có kích thước vô hạn (chứa chính nó THEO GIÁ TRỊ): E0301
@@ -1397,6 +1409,7 @@ pub(crate) fn effect_names(e: &Effects) -> Vec<String> {
             .collect(),
     };
     v.sort();
+    v.dedup();
     v
 }
 
