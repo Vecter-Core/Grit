@@ -1,0 +1,8 @@
+// expect: pass
+⊏ A { ƒ a(&self) → i32 ! ∅; }
+⊏ B { ƒ b(&self) → i32 ! ∅; }
+▢ S { v: i32 }
+⊐ A for S { ƒ a(&self) → i32 ! ∅ { 1 } }
+⊐ <T: A> B for T { ƒ b(&self) → i32 ! ∅ { self.a() } }
+ƒ call_ref(r: &S) → i32 ! ∅ { r.b() }
+ƒ main() → i32 ! ∅ { call_ref(&S { v: 1 }) }
