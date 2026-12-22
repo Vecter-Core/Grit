@@ -1,0 +1,4 @@
+// expect: pass
+▢ Wrap<T> { n: i32 }
+ƒ mk<T>(x: &T) → Wrap<T> ! ∅ { Wrap { n: 1 } }
+ƒ main() → i32 ! ∅ { s ≔ "hi"; z ≔ mk(s); z.n }

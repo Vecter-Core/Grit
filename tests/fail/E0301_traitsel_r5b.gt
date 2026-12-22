@@ -1,0 +1,3 @@
+// expect: fail E0301
+ƒ mk<T>(x: &T) → Option<T> ! ∅ { Option::None }
+ƒ main() → i32 ! ∅ { s ≔ "hi"; z ≔ mk(s); ⌥ z { Option::None ↦ 1, Option::Some(q) ↦ 2 } }

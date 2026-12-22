@@ -1,0 +1,4 @@
+// expect: pass
+▢ P<T> { r: &'static T }
+ƒ mk<T>(x: &'static T) → P<T> ! ∅ { P { r: x } }
+ƒ main() → i32 ! ∅ { z ≔ mk("hi"); 5 }
