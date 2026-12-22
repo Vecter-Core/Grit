@@ -117,13 +117,14 @@ impl Env<'_> {
                 return Err("kiểu của người nhận chưa đủ thông tin để chọn phương thức; hãy thêm chú thích kiểu".to_string());
             }
             let mut picks: Vec<Pick> = Vec::new();
+            let mut candidates = Vec::new();
             // A + B: impl (inherent và trait) có thành viên `name` cho kiểu u
             for imp in &self.db.impls {
                 let Some(mi) = imp.members.iter().position(|m| m.name == name) else {
                     continue;
                 };
-                if let Some(p) = self.try_impl_member(infer, imp, mi, u) {
-                    picks.push(p);
+                if infer.probe(|inf| self.match_header(inf, imp, u).is_some()) {
+                    candidates.push((imp, mi));
                 }
             }
             // C: ràng buộc trên tham số kiểu
@@ -158,29 +159,36 @@ impl Env<'_> {
                     }
                 }
             }
-            for p in &mut picks {
-                p.derefs = derefs;
+            // ADR-018: chỉ so các ứng viên cùng mức ưu tiên.
+            if candidates.iter().any(|(imp, _)| imp.trait_ref.is_none()) {
+                candidates.retain(|(imp, _)| imp.trait_ref.is_none());
+                picks.clear();
             }
-            match picks.len() {
-                0 => continue,
-                1 => return Ok(picks.remove(0)),
+            let mut pick = match (candidates.as_slice(), picks.len()) {
+                ([], 0) => continue,
+                ([], 1) => picks.remove(0),
+                ([(imp, mi)], 0) => self
+                    .try_impl_member(infer, imp, *mi, u)
+                    .ok_or_else(|| format!("không thể xác nhận impl cho `{name}`"))?,
                 _ => {
-                    // inherent trước (trait_ref None)
-                    let inherent: Vec<&Pick> = picks
-                        .iter()
-                        .filter(|p| matches!(&p.res, MethodRes::Impl { impl_node, .. } if self.db.impls.iter().any(|i| i.node == *impl_node && i.trait_ref.is_none())))
-                        .collect();
-                    if inherent.len() == 1 {
-                        return Ok(inherent[0].clone());
-                    }
-                    return Err(format!("phương thức `{name}` mơ hồ: có nhiều ứng viên"));
+                    return Err(format!(
+                        "phương thức `{name}` mơ hồ: có nhiều ứng viên; hãy thêm chú thích kiểu"
+                    ));
                 }
-            }
+            };
+            pick.derefs = derefs;
+            return Ok(pick);
         }
         Err(format!("không có phương thức `{name}` cho kiểu này"))
     }
 
-    pub(crate) fn try_impl_member(
+    fn match_header(&self, infer: &mut InferCtx, imp: &ImplDef, u: &Ty) -> Option<Vec<Ty>> {
+        let args = fresh_args(infer, &imp.generics);
+        let st = subst_with(&imp.self_ty, &imp.generics, &args);
+        infer.unify(&st, u).then_some(args)
+    }
+
+    fn try_impl_member(
         &self,
         infer: &mut InferCtx,
         imp: &ImplDef,
@@ -188,17 +196,7 @@ impl Env<'_> {
         u: &Ty,
     ) -> Option<Pick> {
         let m: &FnSigInfo = &imp.members[mi];
-        let ok = infer.probe(|inf| {
-            let args = fresh_args(inf, &imp.generics);
-            let st = subst_with(&imp.self_ty, &imp.generics, &args);
-            inf.unify(&st, u)
-        });
-        if !ok {
-            return None;
-        }
-        let args = fresh_args(infer, &imp.generics);
-        let st = subst_with(&imp.self_ty, &imp.generics, &args);
-        infer.unify(&st, u);
+        let args = self.match_header(infer, imp, u)?;
         let margs = fresh_args(infer, &m.generics);
         let sub = |t: &Ty| subst_with(&subst_with(t, &imp.generics, &args), &m.generics, &margs);
         let params: Vec<Ty> = m.params.iter().map(&sub).collect();
