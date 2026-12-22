@@ -990,3 +990,15 @@ Test đỏ 2f91ae1a gồm E0901_trait_a1_pre, E0901_trait_a5_post_only_g và E09
 
 **ÂM TÍNH GIẢ, UAF stack thực chạy trên LLVM (trả 7 thay vì 41).** `map<T, U>(x: T, f: ƒ(T) → U)` gọi với `id` cho kết quả vùng tự do; cùng dạng `Option::map` của lib/std. Tìm ra khi đọc phản biện bản sửa BCKSTATIC. Gốc: `walk` trả true ngay ở `Ty::Fn`, còn thân generic không thấy vùng của `T`. Test đỏ 25d2ed77, sửa a2ef33e7, luật ở ADR-023 §14. Hồi quy `tests/fail/E0404_fngen_*.gt` (8), đối chứng `tests/pass/fngen_generic_fn_values.gt`.
 - Biến thể tìm sau bản sửa đầu: hàm bậc cao generic lấy làm giá trị (`E0404_fngen_hof_value`, `_hof_builder`, `_hof_param`); trước sửa cả ba chạy LLVM trả 7 thay vì 41. Nay từ chối tại chỗ lấy giá trị.
+
+## FB-TRAITSEL-1 — chọn impl phụ thuộc thứ tự (2026-12-22)
+
+Với `Bx<?int>`, ứng viên đầu tiên ghi ràng buộc ngay trong lúc dò. Đảo hai impl đổi giá trị main từ 1 sang 2. 2792fa2e cô lập suy luận, báo E0309 khi mơ hồ. 840be3cb bỏ ứng viên không thoả ràng buộc đã biết trước khi xét mức deref tiếp theo (r6).
+
+## FB-TRAITSEL-2 — M4 bỏ lọt kiểu theo giá trị (2026-12-22)
+
+`Option<T>` sau khi suy ra `str` hoặc lát qua tham chiếu và kiểu hàm trả str/lát đều lọt check. 2f1cc364 kiểm trường sau thế kiểu, afa15ff1 kiểm kiểu hàm tại khai báo. Mẫu r5/r5f giữ hai đối chứng không chứa T theo giá trị.
+
+## FB-TRAITSEL-3 — khai báo thiếu kiểm tra (2026-12-22)
+
+Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện trong đầu đề làm gọi trực tiếp ICE (w4), gọi qua ràng buộc lại qua check (v5). 4d4fb78b kiểm bí danh khi thu thập, 40424d0a báo E0311 tại tham số. Bộ sinh và phép đảo impl ở tools/traitsel_oracle.py.

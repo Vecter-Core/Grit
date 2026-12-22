@@ -473,3 +473,7 @@ Do chọn impl bằng kiểu đã xoá vùng, E0311 từ chối cả impl trait 
 M8 dùng giá trị của `□` trong điều kiện so sánh và biến thể `↓` nếu bộ khởi tạo là literal nguyên hoặc cây phép cộng, trừ, nhân thông thường. Từng bước phải biểu diễn được bằng i128 và nằm trong kiểu M4. Với `m ≔ N` làm cận, M8 cung cấp cùng giá trị cho toán hạng `N` tại phép gán và vẫn phân tích luồng của `m`.
 
 Mỗi lần đọc `□` có thể chạy mã. M8 không suy giá trị từ lời gọi hàm, tham chiếu hằng khác, phép tính quấn số, ép kiểu hay `■`. Khi gặp E0701/E0702, nếu muốn đọc đúng một lần, thử `m ≔ N` trước vòng rồi dùng `m`. Cận đóng vẫn cần chứng minh bước kế tiếp không quấn số. M7 giữ kiểm tra chỉ số mảng khi thiếu bằng chứng (N0602 ở `const_loop.gt`).
+
+### TRAITSEL (2026-12-22)
+
+Khi một ràng buộc impl còn chứa biến suy luận, M4 giữ ứng viên để kiểm nghĩa vụ sau. Nhiều ứng viên cùng ưu tiên có thể gây E0309 trước khi mặc định hoá literal. Chú thích kiểu người nhận để phân biệt. Khi kiểm kiểu suy ra theo giá trị, M4 từ chối bảo thủ bằng E0301 nếu cần mở ADT có đối số ở độ sâu từ 32, hoặc thiếu định nghĩa hay sai số đối số.
