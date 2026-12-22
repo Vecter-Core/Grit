@@ -1,0 +1,16 @@
+// expect: fail E0406
+// note: FB-SLICE-1. Gán đè giải phóng khối heap mà `r` còn trỏ tới (trước sửa: đọc bộ nhớ đã trả, ra 55).
+▢ I { u: Owned<i32>, v: Owned<i32> }
+▢ O { a: I, b: I }
+ƒ mk(a: &Cap<Alloc>, n: i32) → O ! {mem} {
+  O { a: I { u: Owned::new(a, n), v: Owned::new(a, n) }, b: I { u: Owned::new(a, n), v: Owned::new(a, n) } }
+}
+ƒ main() → i32 ! {mem} {
+  c ≔ root_alloc();
+  μx ≔ [mk(&c, 1), mk(&c, 2)];
+  q ≔ &x[0..2][0].a.v;
+  r: &i32 ≔ Owned::get(q);
+  x[0].a.v ← Owned::new(&c, 77);
+  z ≔ Owned::new(&c, 55);
+  *r
+}
