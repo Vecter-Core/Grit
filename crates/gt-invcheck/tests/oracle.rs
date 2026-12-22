@@ -443,3 +443,59 @@ fn mutr8_raw_values() {
         check_boundary(name, &m, true, false);
     }
 }
+
+/// Ứng viên đồng dư trên kiểu rộng (u128, i128, tổng nhiều i64) với mọi số dư, đúng lẫn sai: `Assert` thất bại lúc chạy không bao
+/// giờ được xác nhận, `Assert` trước vòng vẫn xác nhận được.
+#[test]
+fn cong_wide_types_oracle() {
+    let mut rng = progen::Rng(0xC0_9610);
+    let (mut failing, mut hits) = (0u32, 0u32);
+    for _ in 0..30 {
+        for (ty, k, sign) in [("u128", 1, 1i128), ("i128", 1, -1), ("i64", 3, 1)] {
+            let value = if ty == "i64" {
+                i128::from(i64::MAX) - rng.below(4) as i128
+            } else {
+                sign * ((1i128 << (66 + rng.below(50))) + rng.below(1000) as i128)
+            };
+            let m = 2 + rng.below(4) as i128;
+            let decls: String = (0..k).map(|j| format!("μx{j} ≔ {value}{ty}; ")).collect();
+            let src = format!(
+                "ƒ f() → i32 ! ∅ {{ {decls}y ≔ 1 + 1; μi ≔ 0u8; μz ≔ 0; ⟳ i < 2u8 {{ i ← i + 1u8; z ← 1 / 0; }} z }}"
+            );
+            let (_, mir) = common::mir(&src);
+            assert!(mir.report.diagnostics.is_empty(), "{src}");
+            let b = mir.body("main::f").unwrap();
+            // `x0..` là các local đầu tiên sau `_0`, theo thứ tự khai báo
+            let t = (2..=k as u32).fold(Term::Var(1), |a, v| Term::add(a, Term::Var(v)));
+            let exact = value * k as i128;
+            let bound = if sign < 0 {
+                Prop::Le(t.clone(), Term::int(-(1i128 << 64)))
+            } else {
+                Prop::Le(Term::int(1i128 << 64), t.clone())
+            };
+            for r in 0..m {
+                let cands =
+                    vec![vec![bound.clone(), gt_invcheck::cong(t.clone(), m, r)]; b.blocks.len()];
+                let opts = gt_invcheck::Options {
+                    int_cuts: true,
+                    ..Default::default()
+                };
+                let out = gt_invcheck::check_body(b, &cands, &opts);
+                assert!(out.gave_up.is_none(), "{src}");
+                assert!(
+                    out.kept <= if exact.rem_euclid(m) == r { 2 } else { 1 },
+                    "ứng viên đồng dư sai được giữ (r={r}, m={m}): {src}"
+                );
+                let mut ir = Interp::new(&mir, 10_000);
+                ir.call_key("main::f", vec![]);
+                for (_, bb, ok) in &ir.asserts {
+                    let proven = out.asserts.iter().any(|a| a.0 == *bb && a.2);
+                    failing += u32::from(!ok);
+                    hits += u32::from(proven);
+                    assert!(*ok || !proven, "r={r}, m={m}, bb{bb}: {src}");
+                }
+            }
+        }
+    }
+    assert!(failing > 0 && hits > 0, "oracle không có răng");
+}
