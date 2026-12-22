@@ -192,6 +192,56 @@ fn in_range(t: &Term, ty: ITy) -> Prop {
     ])
 }
 
+/// Khoảng (đóng) chứa mọi giá trị của `t` khi mỗi biến nằm trong kiểu của nó; `None` khi không tính được.
+fn term_range(t: &Term, decls: &BTreeMap<VarId, ITy>) -> Option<(I256, I256)> {
+    Some(match t {
+        Term::Int(v) => (*v, *v),
+        Term::Var(v) => {
+            let ty = *decls.get(v)?;
+            (ty.min(), ty.max())
+        }
+        Term::Add(a, b) => {
+            let ((al, ah), (bl, bh)) = (term_range(a, decls)?, term_range(b, decls)?);
+            (al.checked_add(bl)?, ah.checked_add(bh)?)
+        }
+        Term::Sub(a, b) => {
+            let ((al, ah), (bl, bh)) = (term_range(a, decls)?, term_range(b, decls)?);
+            (al.checked_sub(bh)?, ah.checked_sub(bl)?)
+        }
+        Term::Neg(a) => {
+            let (al, ah) = term_range(a, decls)?;
+            (I256::ZERO.checked_sub(ah)?, I256::ZERO.checked_sub(al)?)
+        }
+        Term::Mul(a, b) => {
+            let ((al, ah), (bl, bh)) = (term_range(a, decls)?, term_range(b, decls)?);
+            let c = [
+                al.checked_mul(bl)?,
+                al.checked_mul(bh)?,
+                ah.checked_mul(bl)?,
+                ah.checked_mul(bh)?,
+            ];
+            (*c.iter().min()?, *c.iter().max()?)
+        }
+        _ => return None,
+    })
+}
+
+/// Kiểu cho biến thương `q` của `t = m·q + s` (`0 ≤ s < m`, `m ≥ 2`): phải chứa `⌊t/m⌋` với MỌI giá trị của `t`, nếu không ràng buộc
+/// kiểu của `q` tạo mâu thuẫn giả. Không kiểu nào đủ ⇒ `None` (người gọi bỏ ứng viên). `i64` thử trước, rồi `i128`.
+fn quotient_ty(t: &Term, m: i128, decls: &BTreeMap<VarId, ITy>) -> Option<ITy> {
+    let (lo, hi) = term_range(t, decls)?;
+    let m = I256::from_i128(m);
+    let rest = m.checked_sub(I256::from_i128(1))?;
+    [ITy::new(64, true), ITy::new(128, true)]
+        .into_iter()
+        .find(|&q| {
+            m.checked_mul(q.min()).is_some_and(|x| x <= lo)
+                && m.checked_mul(q.max())
+                    .and_then(|x| x.checked_add(rest))
+                    .is_some_and(|x| hi <= x)
+        })
+}
+
 fn range_sub(a: ITy, b: ITy) -> bool {
     b.min() <= a.min() && a.max() <= b.max()
 }
@@ -698,6 +748,9 @@ impl Ck<'_> {
         if !self.opts.int_cuts {
             return false;
         }
+        let Some(qty) = quotient_ty(t, m, &self.decls) else {
+            return false;
+        };
         // đối chứng nghiên cứu: `GT_BREAK_CONG=1` chỉ kiểm số dư `r + 1` (bỏ các số dư khác) — bộ đo PHẢI bắt được nhận sai
         let only_next = std::env::var_os("GT_BREAK_CONG").is_some();
         for s in 0..m {
@@ -707,7 +760,7 @@ impl Ck<'_> {
             if s == r {
                 continue;
             }
-            let q = self.fresh(ITy::new(64, true));
+            let q = self.fresh(qty);
             let mut c2 = cons.to_vec();
             c2.push(Prop::Eq(t.clone(), cong_rhs(q, m, s)));
             if !self.refute(&c2) {
@@ -1282,9 +1335,11 @@ impl Ck<'_> {
         if let Some(v) = cands.get(&c) {
             for (p, alive) in v {
                 if *alive && let Some((t, m, r)) = as_cong(p) {
-                    // giả thiết `t ≡ r (mod m)` ⇔ ∃q. t = m·q + r: q mới (|q| ≤ |t| vừa i64 vì t là số nguyên của chương trình)
-                    if let Some(t) = subst_t(t, &st) {
-                        let q = self.fresh(ITy::new(64, true));
+                    // giả thiết `t ≡ r (mod m)` ⇔ ∃q. t = m·q + r: q mới, kiểu phải chứa mọi thương của `t` (không có thì bỏ giả thiết)
+                    if let Some(t) = subst_t(t, &st)
+                        && let Some(qty) = quotient_ty(&t, m, &self.decls)
+                    {
+                        let q = self.fresh(qty);
                         st.cons.push(Prop::Eq(t, cong_rhs(q, m, r)));
                     }
                     continue;
