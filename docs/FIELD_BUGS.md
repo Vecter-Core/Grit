@@ -969,4 +969,4 @@ Test đỏ 2f91ae1a gồm E0901_trait_a1_pre, E0901_trait_a5_post_only_g và E09
 
 - Module dựng tay có tham số mảng dài 2^32 chứa 50 000 tầng mảng. GL5 trả Index trước khi GL8 thấy phần tử sâu. Verifier tiếp tục gọi has_void và tràn stack.
 - c7646715, verify_v4::index_before_deep chạy trong tiến trình con, giữ cây đến khi thoát để loại Drop. Đỏ trước sửa và khi dùng lại verify.rs cũ (exit 101, stack overflow), xanh sau sửa (exit 0).
-- Trả ngay sau lượt duyệt có trần nếu có lỗi GL5 hoặc GL8 (G0309). Khi GL5 lỗi, các chẩn đoán ở lượt sau không còn được thu thập. Drop cây do bên gọi sở hữu vẫn đệ quy.
+- d47c0740 trả sớm cả khi GL5 lỗi, làm mất chẩn đoán G0309 của static (test statics đỏ). Bản cuối giữ lỗi chỉ số trong khi duyệt tiếp các trường, kiểm phần tử trước chỉ số mảng và ưu tiên GL8. Test 636705bc bổ sung trường sâu sau trường sai chỉ số. Drop cây do bên gọi sở hữu vẫn đệ quy.
