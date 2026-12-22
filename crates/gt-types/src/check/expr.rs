@@ -910,7 +910,9 @@ impl<'e, 'a> Checker<'e, 'a> {
                 None => cur = Some(t.clone()),
                 Some(c) => {
                     let c = c.clone();
-                    self.coerce(t, &c, *n, *sp, sp.end);
+                    if !self.try_unsize(t, &c, *n) {
+                        self.coerce(t, &c, *n, *sp, sp.end);
+                    }
                 }
             }
         }
@@ -938,7 +940,9 @@ impl<'e, 'a> Checker<'e, 'a> {
             }
             Some(x) => {
                 let et = self.expr(x, expect);
-                self.join(&[(tt, then_b.id, then_b.span), (et, x.id, x.span)], expect)
+                // MIR hạ đuôi nhánh then qua expr_into, không hạ trực tiếp nút khối.
+                let tail = then_b.tail.as_ref().map_or(then_b.id, |t| t.id);
+                self.join(&[(tt, tail, then_b.span), (et, x.id, x.span)], expect)
             }
         }
     }
