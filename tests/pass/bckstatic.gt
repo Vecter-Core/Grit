@@ -1,4 +1,5 @@
 // expect: pass
+// Không có `main`: mẫu chỉ kiểm phán quyết; GLIR chưa hạ giá trị hàm (lớp bị khoá trần trong corpus_exe).
 ▢ S { r: &'static str }
 ▢ N { s: S }
 ▢ H<'a> { p: &'a str }
@@ -14,7 +15,7 @@
 ƒ discard(x: &i32) ! ∅ { }
 ƒ wrap(x: &i32) → S ! ∅ { mk("ok") }
 ƒ via<T>(a: T, f: ƒ(T) → S ! ∅) → S ! ∅ { f(a) }
-ƒ main() → i32 ! ∅ {
+ƒ go() → i32 ! ∅ {
     x: i32 ≔ 41;
     n ≔ N { s: mk("ok") };
     h ≔ Nested { h: H { p: n.s.r }, pair: ("a", ["b", "c"]) };

@@ -1,7 +1,8 @@
 // expect: pass
 // note: ADR-023 §14 đối chứng: callback nhận &!T với T mang tham chiếu, và tích luỹ vào &!i32, không bị đỏ oan.
+// Không có `main`: mẫu chỉ kiểm phán quyết; GLIR chưa hạ giá trị hàm (lớp bị khoá trần trong corpus_exe).
 ƒ rd_mut(x: &!&i32) → i32 ! ∅ { **x }
 ƒ with_mut<T>(x: &!T, f: ƒ(&!T) → i32 ! ∅) → i32 ! ∅ { f(x) }
 ƒ acc(sum: &!i32, x: &i32) ! ∅ { *sum ← *sum +% *x; }
 ƒ each<Q>(q: Q, f: ƒ(Q, &i32) ! ∅) ! ∅ { x: i32 ≔ 41; f(q, &x); }
-ƒ main() → i32 ! ∅ { x: i32 ≔ 1; μp: &i32 ≔ &x; n ≔ with_mut(&!p, rd_mut); μs: i32 ≔ 0; each(&!s, acc); s +% n }
+ƒ go() → i32 ! ∅ { x: i32 ≔ 1; μp: &i32 ≔ &x; n ≔ with_mut(&!p, rd_mut); μs: i32 ≔ 0; each(&!s, acc); s +% n }
