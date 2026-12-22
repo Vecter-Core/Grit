@@ -1528,3 +1528,9 @@ stable_params_lists_unwritten_params
 thirty_loops_beyond_the_zone_limit_are_proven
 vec_len_links_len_call_through_reborrow
 mainpre_generated_bounds
+boolean_growth
+empty_body
+invalid_target
+missing_terminator
+no_rank_evidence
+ranking_keeps_truncated_report
