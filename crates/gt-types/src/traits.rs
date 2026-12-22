@@ -123,7 +123,19 @@ impl Env<'_> {
                 let Some(mi) = imp.members.iter().position(|m| m.name == name) else {
                     continue;
                 };
-                if infer.probe(|inf| self.match_header(inf, imp, u).is_some()) {
+                if infer.probe(|inf| {
+                    let Some(args) = self.match_header(inf, imp, u) else {
+                        return false;
+                    };
+                    for (ty, tr) in bounds_of(&imp.generics, &args) {
+                        let ty = inf.resolve(&ty);
+                        // Nghĩa vụ chưa rõ vẫn được kiểm lại trong finish.
+                        if !ty.has_infer() && !self.db.satisfies_bound(inf, &ty, tr, scope, 0) {
+                            return false;
+                        }
+                    }
+                    true
+                }) {
                     candidates.push((imp, mi));
                 }
             }
