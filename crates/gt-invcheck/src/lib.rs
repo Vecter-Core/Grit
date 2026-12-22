@@ -1568,10 +1568,10 @@ pub struct TermOutcome {
 }
 
 impl TermOutcome {
-    /// MỌI vòng của thân có hàm xếp hạng được kernel chứng nhận ⇒ mọi thực thi của thân (không tính lời gọi) là hữu hạn.
+    /// Có ít nhất một đầu vòng và MỌI vòng của thân có hàm xếp hạng được kernel chứng nhận ⇒ mọi thực thi của thân (không tính lời gọi) là hữu hạn.
     #[must_use]
     pub fn all_proven(&self) -> bool {
-        self.heads.iter().all(|h| h.rank.is_some())
+        !self.heads.is_empty() && self.heads.iter().all(|h| h.rank.is_some())
     }
 }
 
