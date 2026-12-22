@@ -487,4 +487,5 @@ Khi một ràng buộc impl còn chứa biến suy luận, M4 giữ ứng viên 
 ## `Secret` bọc con trỏ heap (ghi 2026-12-22)
 - `Secret<Owned<T>>` được nhận, nhưng khi chết chỉ `size_of` byte của chính `Secret` (con trỏ) bị ghi 0. Dữ liệu trên heap được trả cho bộ cấp phát mà KHÔNG xoá. Đo trên IR: `gritrt_heap_free(ptr, 8, 8)` rồi mới `gritrt_secret_wipe(ô con trỏ, 8)`.
 - Dùng `Owned<Secret<T>>`: vùng heap được xoá trước khi trả (`owned_into_inner_and_spawn_wipe_their_heap_copies`).
-- `Secret<Text>`, `Secret<Vec<T>>`: cùng đường drop glue, CHƯA KIỂM bằng chương trình. Đổi hành vi là đổi hợp đồng TCB B6, chờ Giang quyết.
+- `Secret<Text>`, `Secret<Vec<T>>`: chỉ 32 byte của tay cầm bị ghi 0, nội dung trong Arena không bị xoá (đo trên IR). `Vec<Secret<T>>` và `Cell<Option<Secret<T>>>` bị từ chối (E0318).
+- Đổi hành vi là đổi hợp đồng TCB B6, chờ Giang quyết.
