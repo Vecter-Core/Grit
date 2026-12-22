@@ -358,3 +358,26 @@ fn a_type_nested_exactly_to_the_cap_is_accepted_v4_43() {
     let txt65 = gt_glir::print(&slot_mod(nested(65)));
     assert!(gt_glir::parse(&txt65).is_err(), "parser từ chối 65 tầng");
 }
+
+#[test]
+fn index_before_deep() {
+    if std::env::var_os("GLVER_CHILD").is_some() {
+        use gt_glir::Ty;
+        let m = Box::leak(Box::new(parse("glir 1\ndeclare @f(i8) -> void\n")));
+        let mut t = Ty::I8;
+        for _ in 0..50000 {
+            t = Ty::Array(Box::new(t), 1);
+        }
+        m.decls[0].params[0] = Ty::Array(Box::new(t), 1 << 32);
+        assert_eq!(count(&verify(m), "G0309"), 1);
+        return;
+    }
+    assert!(
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "index_before_deep"])
+            .env("GLVER_CHILD", "1")
+            .status()
+            .unwrap()
+            .success()
+    );
+}
