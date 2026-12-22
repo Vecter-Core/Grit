@@ -322,6 +322,7 @@ fn run(resolve: &ResolveOutput, names: Vec<String>) -> Outputs {
         };
         check::Checker::check_fn(&mut env, f, &impl_gens, self_ty);
     }
+    env.validate_contracts();
     // hằng và static
     let consts: Vec<(DefId, NodeId)> = env
         .items

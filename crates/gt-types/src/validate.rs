@@ -106,8 +106,6 @@ impl Env<'_> {
                             m.span,
                             format!("hàm `{}` trong `⊐ {tname}` không khớp chữ ký của trait (nhận được `{sname}`)", m.name),
                         );
-                    } else if t.has_contracts && !self.contracts_match(t.node, m.node) {
-                        self.err("E0901", m.node, m.span, format!("hãy chép đầy đủ, đúng thứ tự các điều kiện ⊳ và ⊲ của `{tname}::{}` vào impl, chỉ đổi tên tham số theo vị trí", t.name));
                     } else if !self.regions_compatible(t.node, m.node) {
                         self.err(
                             "E0311",
@@ -550,7 +548,43 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    fn contracts_match(&self, left: gt_ast::NodeId, right: gt_ast::NodeId) -> bool {
+    pub(crate) fn validate_contracts(&mut self) {
+        for idx in 0..self.db.impls.len() {
+            let imp = &self.db.impls[idx];
+            let Some(tr) = &imp.trait_ref else { continue };
+            let Some(td) = self.db.traits.get(&tr.trait_def) else {
+                continue;
+            };
+            let mut errors = Vec::new();
+            for t in td.members.iter().filter(|t| t.has_contracts) {
+                let Some(m) = imp.members.iter().find(|m| m.name == t.name) else {
+                    continue;
+                };
+                let unsupported = std::cell::Cell::new(None);
+                if self.sig_matches(t, m, td.node, &imp.self_ty)
+                    && !self.contracts_match(imp, &unsupported, t.node, m.node)
+                {
+                    let why = match unsupported.get() {
+                        Some(form) => format!("chưa đối chiếu được dạng {form}"),
+                        None => "điều kiện ⊳, ⊲ phải trùng thứ tự, cấu trúc và đích phân giải"
+                            .to_string(),
+                    };
+                    errors.push((m.node, m.span, format!("hợp đồng của `{}`: {why}", t.name)));
+                }
+            }
+            for (node, span, msg) in errors {
+                self.err("E0901", node, span, msg);
+            }
+        }
+    }
+
+    fn contracts_match(
+        &self,
+        imp: &ImplDef,
+        unsupported: &std::cell::Cell<Option<&'static str>>,
+        left: gt_ast::NodeId,
+        right: gt_ast::NodeId,
+    ) -> bool {
         use gt_ast::{ContractKind, ParamKind};
         let (Some(a), Some(b)) = (self.signatures.get(&left), self.signatures.get(&right)) else {
             return false;
@@ -585,7 +619,7 @@ impl Env<'_> {
                 };
                 locals.insert(u, v);
             }
-            if !self.same_contract_expr(&x.expr, &y.expr, &locals) {
+            if !self.same_contract_expr(imp, unsupported, &x.expr, &y.expr, &locals) {
                 return false;
             }
             seen = true;
@@ -596,13 +630,17 @@ impl Env<'_> {
     // Chỉ nhận các dạng chứng minh được cùng cấu trúc và đích phân giải.
     fn same_contract_expr(
         &self,
+        imp: &ImplDef,
+        unsupported: &std::cell::Cell<Option<&'static str>>,
         a: &gt_ast::Expr,
         b: &gt_ast::Expr,
         locals: &std::collections::BTreeMap<gt_resolve::LocalId, gt_resolve::LocalId>,
     ) -> bool {
         use gt_ast::{ExprKind::*, FieldName};
         use gt_resolve::Res;
-        let same = |x: &gt_ast::Expr, y: &gt_ast::Expr| self.same_contract_expr(x, y, locals);
+        let same = |x: &gt_ast::Expr, y: &gt_ast::Expr| {
+            self.same_contract_expr(imp, unsupported, x, y, locals)
+        };
         match (&a.kind, &b.kind) {
             (Lit(x), Lit(y)) => x.negative == y.negative && x.kind == y.kind,
             (Path(x), Path(y)) => match (self.res.uses.get(&x.id), self.res.uses.get(&y.id)) {
@@ -630,11 +668,148 @@ impl Env<'_> {
                     }
             }
             (Call { callee, args }, Call { callee: x, args: y }) => {
+                // Chữ ký trait không có thân. Với self, đích phải là thành viên
+                // của chính trait ấy, được chọn trong chính impl đang kiểm.
+                if let Field {
+                    base,
+                    name: FieldName::Named(id),
+                } = &callee.kind
+                {
+                    if !matches!(&base.kind, Path(p) if matches!(self.res.uses.get(&p.id),Some(Res::SelfValue)))
+                    {
+                        unsupported.set(Some("phương thức trên biểu thức khác self"));
+                        return false;
+                    }
+                    let Some(crate::traits::MethodRes::Impl {
+                        impl_node, member, ..
+                    }) = self.out_methods.get(&b.id)
+                    else {
+                        return false;
+                    };
+                    if *impl_node != imp.node
+                        || !imp.members.get(*member).is_some_and(|m| m.name == id.name)
+                        || !imp
+                            .trait_ref
+                            .as_ref()
+                            .and_then(|tr| self.db.traits.get(&tr.trait_def))
+                            .is_some_and(|td| {
+                                td.members
+                                    .iter()
+                                    .any(|m| m.name == id.name && m.self_kind.is_some())
+                            })
+                    {
+                        return false;
+                    }
+                }
                 same(callee, x)
                     && args.len() == y.len()
                     && args.iter().zip(y).all(|(u, v)| same(u, v))
             }
-            _ => false,
+            (Cast { expr, ty }, Cast { expr: x, ty: y }) => match (&ty.kind, &y.kind) {
+                (gt_ast::TypeKind::Prim(u), gt_ast::TypeKind::Prim(v)) => u == v && same(expr, x),
+                _ => {
+                    unsupported.set(Some("Cast ngoài kiểu nguyên thủy"));
+                    false
+                }
+            },
+            (
+                Range {
+                    start,
+                    end,
+                    inclusive,
+                },
+                Range {
+                    start: l,
+                    end: r,
+                    inclusive: i,
+                },
+            ) => {
+                let endpoint =
+                    |u: &Option<Box<gt_ast::Expr>>, v: &Option<Box<gt_ast::Expr>>| match (u, v) {
+                        (Some(x), Some(y)) => same(x, y),
+                        (None, None) => true,
+                        _ => false,
+                    };
+                inclusive == i && endpoint(start, l) && endpoint(end, r)
+            }
+            (
+                Quantifier {
+                    kind,
+                    var,
+                    domain,
+                    body,
+                },
+                Quantifier {
+                    kind: k,
+                    var: v,
+                    domain: d,
+                    body: e,
+                },
+            ) => {
+                if kind != k || !same(domain, d) {
+                    return false;
+                }
+                let (Some(&u), Some(&w)) = (self.res.decls.get(&var.id), self.res.decls.get(&v.id))
+                else {
+                    return false;
+                };
+                let mut nested = locals.clone();
+                nested.insert(u, w);
+                self.same_contract_expr(imp, unsupported, body, e, &nested)
+            }
+            (
+                Lit(_)
+                | Path(_)
+                | Unary { .. }
+                | Binary { .. }
+                | Index { .. }
+                | Field { .. }
+                | Call { .. }
+                | Cast { .. }
+                | Range { .. }
+                | Quantifier { .. },
+                _,
+            ) => false,
+            (Try(_), _) => {
+                unsupported.set(Some("Try"));
+                false
+            }
+            (Tuple(_), _) => {
+                unsupported.set(Some("Tuple"));
+                false
+            }
+            (Array(_), _) => {
+                unsupported.set(Some("Array"));
+                false
+            }
+            (ArrayRepeat { .. }, _) => {
+                unsupported.set(Some("ArrayRepeat"));
+                false
+            }
+            (StructLit { .. }, _) => {
+                unsupported.set(Some("StructLit"));
+                false
+            }
+            (Block(_), _) => {
+                unsupported.set(Some("Block"));
+                false
+            }
+            (If { .. }, _) => {
+                unsupported.set(Some("If"));
+                false
+            }
+            (Match { .. }, _) => {
+                unsupported.set(Some("Match"));
+                false
+            }
+            (Loop(_), _) => {
+                unsupported.set(Some("Loop"));
+                false
+            }
+            (Unsafe { .. }, _) => {
+                unsupported.set(Some("Unsafe"));
+                false
+            }
         }
     }
 }
