@@ -249,7 +249,7 @@ fn spawn_programs_agree_on_three_paths_and_are_stable() {
             let src_exe = dir.join(format!("{stem}.{which}.exe"));
             for run in 0..R {
                 let st = format!("{stem}r{run}");
-                std::fs::copy(&src_exe, dir.join(format!("{st}.{which}.exe"))).expect("sao chép");
+                support::link_exe(&src_exe, &dir.join(format!("{st}.{which}.exe")));
                 let r = support::run(&dir, &st, which);
                 if r.end != RunEnd::Normal || r.value.as_deref() != Some(want.as_str()) {
                     bad.push(format!(

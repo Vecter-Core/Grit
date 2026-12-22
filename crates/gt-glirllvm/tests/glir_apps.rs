@@ -229,11 +229,10 @@ fn apps_and_examples_behave_the_same_through_glir_and_directly() {
         };
         lowerable += 1;
         for w in ["d", "g"] {
-            std::fs::copy(
-                dir.join(format!("{stem}.{w}.exe")),
-                dir.join(format!("{stem}.{w}.keep")),
-            )
-            .expect("giữ bản exe");
+            support::link_exe(
+                &dir.join(format!("{stem}.{w}.exe")),
+                &dir.join(format!("{stem}.{w}.keep")),
+            );
         }
         if !both.guard.is_empty() {
             bad.push(format!(
@@ -255,11 +254,10 @@ fn apps_and_examples_behave_the_same_through_glir_and_directly() {
             argv.extend_from_slice(c.args);
             // `run_obs` xoá exe sau khi chạy (một lần mỗi exe): khôi phục từ bản giữ lại trước MỖI lượt
             for w in ["d", "g"] {
-                std::fs::copy(
-                    dir.join(format!("{stem}.{w}.keep")),
-                    dir.join(format!("{stem}.{w}.exe")),
-                )
-                .expect("khôi phục exe");
+                support::link_exe(
+                    &dir.join(format!("{stem}.{w}.keep")),
+                    &dir.join(format!("{stem}.{w}.exe")),
+                );
             }
             let sbx = sandbox_with(&dir, &stem, &argv, c.stdin, c.files, &[]);
             let d = run_obs(&dir, &stem, "d", &sbx);

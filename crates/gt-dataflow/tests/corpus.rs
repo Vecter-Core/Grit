@@ -37,6 +37,16 @@ fn lowered_mir_satisfies_the_assignment_invariant_and_analyses_converge() {
             continue;
         }
         let m = gt_mir::lower_program(&t);
+        // Q90: M5 tự từ chối E0403 về chỗ đang tính dở; chỉ mẫu KHAI đúng mã đó mới được bỏ qua (không có MIR hợp lệ để kiểm)
+        if src.starts_with("// expect: fail E0403")
+            && !m.report.diagnostics.is_empty()
+            && m.report
+                .diagnostics
+                .iter()
+                .all(|d| d.code.as_str() == "E0403")
+        {
+            continue;
+        }
         assert!(
             m.report.diagnostics.is_empty(),
             "{}: {:?}",

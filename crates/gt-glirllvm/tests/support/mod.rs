@@ -533,12 +533,21 @@ pub fn stable_obs(runs: &[Obs]) -> Repeat {
     }
 }
 
+/// Thêm một tên cho exe `src` bằng LIÊN KẾT CỨNG. Không dùng `fs::copy`: trong lúc chép, luồng test khác `fork` sẽ giữ mô tả tệp đang mở để GHI,
+/// và chạy exe đó báo `ETXTBSY` ("Text file busy", gặp thật ở CI 51125099939).
+pub fn link_exe(src: &Path, dst: &Path) {
+    if dst.exists() {
+        std::fs::remove_file(dst).expect("xoá exe cũ");
+    }
+    std::fs::hard_link(src, dst).expect("liên kết exe");
+}
+
 /// Chạy exe `{stem}.{which}.exe` `r` lần trong hộp cát (sao chép exe cho mỗi lần vì `run_obs` xoá exe sau khi chạy; bản gốc cũng bị xoá).
 pub fn run_obs_repeated(dir: &Path, stem: &str, which: &str, sbx: &Sandbox, r: usize) -> Vec<Obs> {
     let src = dir.join(format!("{stem}.{which}.exe"));
     let runs = repeat_obs(r, |i| {
         let st = format!("{stem}r{i}");
-        std::fs::copy(&src, dir.join(format!("{st}.{which}.exe"))).expect("sao chép exe");
+        link_exe(&src, &dir.join(format!("{st}.{which}.exe")));
         run_obs(dir, &st, which, sbx)
     });
     let _ = std::fs::remove_file(&src);
