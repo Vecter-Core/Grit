@@ -819,3 +819,32 @@ diff /tmp/433expected /tmp/433linux && echo "PLATFORM_DIFF_OK: Linux = Windows t
 - Oracle mainpre_generated_bounds đạt (0). Tắt sửa bằng git show HEAD^:crates/gt-oblig/src/driver.rs > crates/gt-oblig/src/driver.rs rồi chạy lại lệnh oracle trên (101, thiếu E0603). Khôi phục từ HEAD. cargo test -p gt-driver --test corpus_e2e -- --test-threads=2 (0), cargo test -p gt-oblig -p gt-term -- --test-threads=2 (0, 213 test đạt).
 
 - FB-MAINPRE-1 — 67aa1b22. Sáu đột biến trong docs/MUT_V4_L17D.jsonl bị test phát hiện (exit 101 từng lần), ba tự động qua tools/mut.py gen_file và ba tay. Khôi phục driver.rs sau mỗi lần thử bằng cách dựng lại từ bản gốc. Mẫu mainpre_true.gt chạy bằng gritc run --backend=interpreter (0, trả 0u32). Mẫu mainpre_loop.gt qua gritc check --term=ranking vẫn nhận E0701 (1). Windows, cổng sạch và LLVM release CHƯA KIỂM.
+### R8PORT — ghép R8FIX và R8TRUNC lên 1888a002 (2026-12-22, Linux)
+
+Nhánh `fix/r8-hardening-main`. Mỗi test chạy trước sửa, sau sửa và khi tắt riêng bản sửa (tay), lần lượt exit 101, 0, 101. Khôi phục trước commit. Không mục nào đã xử lý trên main. Sáu test **chờ winlist**.
+
+| Test | ĐỎ | Sửa | Kết quả |
+|---|---|---|---|
+| empty_body | a80d9239 | f638aa01 | MIR rỗng từng gây panic, nay không có cạnh lùi và bộ kiểm bỏ cuộc |
+| invalid_target | 28151e49 | b34950d5 | Đích ngoài MIR từng gây panic, nay từ chối trước khi lập điểm cắt |
+| missing_terminator | 44995102 | 533ed323 | Bỏ cuộc khi khối tới được thiếu terminator |
+| no_rank_evidence | 4e3554c3 | 26e5853a | all_proven trả false khi thiếu đầu vòng |
+| boolean_growth | a18b2039 | c789aef8 | Bỏ định nghĩa và báo bỏ cuộc khi cây logic vượt 1024 nút hoặc độ sâu 64 |
+| ranking_keeps_truncated_report | af364343 | 15b4c5cd | FB-R8TRUNC-1, giữ báo cáo M8 bị cắt |
+
+Chưa có bằng chứng nhận sai chương trình ở năm mục đầu. R9 kiểm bằng đọc mã. `gt-oblig::driver::ret_summaries` bỏ qua hàm không có lời gọi trực tiếp, dùng DomainQuery cho hàm đủ điều kiện. Phân tích đầu vào M7 và `gt_invcheck::options_for → entry_assumptions` đều kiểm `assume_pre`. Nền này chưa loại riêng main ở build_prog_info nên vẫn có thể giả định ⊳ của main nếu thuộc tập. Không thấy đường bỏ qua tập này. Nhánh loại main chờ gộp, hành vi sau gộp CHƯA KIỂM.
+
+Preflight đạt. Nạp env.sh, dùng `flock /tmp/cargo.lock cargo`, hai job và `-- --test-threads=2` cho test. Lệnh từng mục dùng `test -p gt-invcheck --test hardening <tên>` hoặc `test -p gt-driver --test ranking_accept truncated`. Trước từng commit sửa, `fmt --all` và `clippy -p <crate thay đổi> -- -D warnings` exit 0.
+
+Lượt kiểm cuối đầu tiên trên 15b4c5cd, fmt và Clippy hai crate đạt, ranking_accept đạt 12/12. `test -p gt-invcheck -p gt-rank` exit 101 ở r8_limits (2/4 đạt), chạy riêng rank_oracle cũng exit 101 (2/3 đạt, 81 trường hợp không đệ quy M8 nhận mà R8 bác). GT_VERBOSE cho thấy rankbench dừng ngay tại hợp đồng unwrap của prelude không có vòng. Sau no_rank_evidence, all_proven đòi hạng ngay cả khi bộ gọi đang duyệt thân không có cạnh lùi.
+
+`232fb6d4` điều chỉnh bộ gọi trong r8_limits, oracle và rankbench. Từ chối thân rỗng, bỏ cuộc, đầu vòng không khớp tập đích cạnh lùi hoặc thiếu hạng. Thân không có cạnh lùi không đóng góp hạng. Cả chương trình phải có chứng nhận. Giữ nguyên all_proven, các assert và ngưỡng. `fmt --all`, `clippy -p gt-rank --all-targets -- -D warnings` và `test -p gt-rank --test r8_limits --test rank_oracle -- --test-threads=2 --nocapture` exit 0, 4/4 và 3/3. Trong 400 chương trình, R8 nhận 156, không trường hợp R8 nhận cạn nhiên liệu. Oracle ghi 9 trường hợp M8 nhận cạn nhiên liệu, chưa kết luận phân kỳ, nguyên nhân CHƯA KIỂM.
+
+Kiểm lại trên 232fb6d4, preflight từng lô đạt, các lệnh sau exit 0.
+
+- `cargo fmt --all -- --check` và `cargo clippy -p gt-invcheck -p gt-driver -p gt-rank --all-targets -- -D warnings`.
+- `cargo test -p gt-driver --test ranking_accept -- --test-threads=2` đạt 12/12.
+- `cargo test -p gt-invcheck -p gt-rank -- --test-threads=2` đạt 17/17 (8 và 9), không bỏ qua test. Hai oracle invcheck mất 675,53 giây.
+- `GT_SRC=<mẫu> target/debug/examples/rankbench` cho R8=true với vòng tăng theo tham số dương và R8=false với chương trình chỉ trả 1.
+
+Cổng đầy đủ trong clone sạch, Windows, CI và benchmark đầy đủ CHƯA KIỂM. Không đổi TCB, READINESS, nhãn hay winlist.

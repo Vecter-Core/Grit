@@ -943,3 +943,8 @@ Trung bình. `crates/rig/src/cli.rs` `cmd_add` và `cmd_new` đổi `\` thành `
 - Nguồn phát hiện là kiến trúc sư đo trên main. Âm tính giả M7/M8. Với `⊳ false`, `gritc check` nhận cả `tests/fail/E0701_mainpre_loop.gt` và `tests/fail/E0603_mainpre_index.gt` (green, exit 0). Kiến trúc sư ghi nhận vòng lặp hết nhiên liệu khi chạy (71).
 - `gt_entry` gọi thẳng main mà không kiểm ⊳. Các bộ khởi tạo static chạy trước main có loại thân Static và không nhận giả thiết hàm. Tập `assume_pre` từng chứa main nên phân tích coi đầu hàm bất khả thi.
 - Test 9c51e3e7, sửa 45e04aea tại `build_prog_info` theo tiêu chí `find_main` của runner và LLVM. Hai mẫu nhận E0701 và E0603 tương ứng. Oracle `mainpre_generated_bounds` phát hiện khi tắt sửa. Giữ nguyên cơ chế kiểm tại điểm gọi, mutability bên trong, `--checks=all` và cổng ĐỎ/ICE.
+## FB-R8TRUNC-1 — Ranking nhận nhầm vòng vô hạn khi M8 cắt lỗi thứ 201 (2026-12-22)
+
+R8PORT tái hiện trên nền `1888a002` bằng `ranking_keeps_truncated_report` (`af364343`, từ R8TRUNC). Bộ sinh tạo 200 hàm đếm lùi có hạng rồi thêm `main` với `⟳ true { }`. M8 giữ 200 E0701 và báo truncated=1. R8 gỡ cả 200 lỗi còn thấy, khiến `gritc check --term=ranking` trả 0 dù vòng cuối vô hạn.
+
+Sửa `15b4c5cd` trong `ranking::apply_with` giữ nguyên báo cáo khi truncated > 0. CLI trả 1, mã lỗi khớp chế độ mặc định. Đúng 200 vòng đếm lùi vẫn qua. Tắt sửa (tay) làm CLI trả 0 và test đỏ lại (Cargo 101).
