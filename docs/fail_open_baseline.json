@@ -339,7 +339,6 @@
 "crates/gt-oblig/src/zone.rs|is_none_or|if cur.is_none_or(|x| v < x) {",
 "crates/gt-oblig/src/zone.rs|is_none_or|if self.m[i * n + j].is_none_or(|x| c < x) {",
 "crates/gt-oblig/src/zone.rs|is_some_and|if self.m[k * n + k].is_some_and(|v| v < 0) {",
-"crates/gt-secrets/src/lib.rs|_ =>|_ => None,",
 "crates/gt-secrets/src/lib.rs|_ =>|_ => Vec::new(),",
 "crates/gt-secrets/src/lib.rs|_ =>|_ => false,",
 "crates/gt-secrets/src/lib.rs|_ =>|_ => unknown(),",
