@@ -1081,3 +1081,8 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
   mảng, in rác. Chế độ mặc định giữ chốt nên vẫn abort đúng.
 - Gốc: `root_of` đi qua mắt xích `m` chỉ vì `m` được gán một lần; ghi qua `&!m` không tính là gán. V3-12e chỉ kiểm hai đầu chuỗi.
 - Tìm bằng đọc chéo khác họ mô hình. Oracle `gt-driver/tests/slice_len_oracle.rs` (216 chương trình): 80 sai trước sửa, 0 sau sửa.
+## FB-TYXR-1 — `&!` lên biến bất biến qua lời gọi phương thức (2026-12-22)
+
+- Lỗi nhận sai ở M4 (D5). `⊐ Bump for &!'a i32 { ƒ bump(&!self) … }`, `p ≔ &!a; p.bump()` được nhận dù `p` không `μ`; `&!p` viết tay thì E0308.
+- Gốc: `method_call` thấy người nhận là tham chiếu thì chỉ xét chuỗi tham chiếu, quên số tầng deref tự động. Khi phương thức thuộc chính kiểu tham chiếu, chỗ bị mượn là biến.
+- Không gây lỗi bộ nhớ (M6 vẫn theo dõi khoản mượn), nhưng phá hứa hẹn "biến không `μ` thì không đổi".

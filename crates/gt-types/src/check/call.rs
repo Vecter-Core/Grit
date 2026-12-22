@@ -611,7 +611,10 @@ impl<'e, 'a> Checker<'e, 'a> {
         if pick.self_kind == Some(SelfKind::RefMut) {
             let recv = self.infer.resolve(&bt);
             let ok = match recv {
-                Ty::Ref(..) => Self::ref_chain_mut(&recv) && self.unique_path(base), // V4-02
+                // V4-02. FB-TYXR-1: `derefs == 0` thì chỗ bị mượn là chính `base` (`Self` là kiểu tham chiếu), không phải chỗ nó trỏ tới.
+                Ty::Ref(..) if pick.derefs > 0 => {
+                    Self::ref_chain_mut(&recv) && self.unique_path(base)
+                }
                 _ => !self.is_place(base) || self.place_mutable(base),
             };
             if !ok {

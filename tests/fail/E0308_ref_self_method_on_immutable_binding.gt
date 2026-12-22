@@ -1,0 +1,5 @@
+// expect: fail E0308
+// note: FB-TYXR-1. `Self` là `&!i32`, nên `p.bump()` mượn duy nhất chính biến `p`; `p` không `μ` (giống `&!p` viết tay).
+⊏ Bump { ƒ bump(&!self) ! ∅; }
+⊐ <'a> Bump for &!'a i32 { ƒ bump(&!self) ! ∅ { **self ← 9; } }
+ƒ main() → i32 ! ∅ { μa ≔ 1; { p ≔ &!a; p.bump(); }; a }
