@@ -1067,3 +1067,8 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 - Sửa: áp ràng buộc theo KIỂU của mọi biến cục bộ, kể cả trường lồng trong struct/enum khác (`ty_fn_fields`, `adt_links`). Tham số có kiểu như vậy với hai vùng khác nhau nay bị từ chối (E0404): đúng ý ADR, vì struct có trường hàm là bất biến.
 - Oracle `fn_field_oracle.rs`: 6 dạng chứa × theo giá trị/tham chiếu × `x` chết sớm/sống đủ. Trước sửa 12/12 ca chết sớm lọt; sau sửa 24/24 đúng.
 
+## FB-TYXR-1 — `&!` lên biến bất biến qua lời gọi phương thức (2026-12-22)
+
+- Lỗi nhận sai ở M4 (D5). `⊐ Bump for &!'a i32 { ƒ bump(&!self) … }`, `p ≔ &!a; p.bump()` được nhận dù `p` không `μ`; `&!p` viết tay thì E0308.
+- Gốc: `method_call` thấy người nhận là tham chiếu thì chỉ xét chuỗi tham chiếu, quên số tầng deref tự động. Khi phương thức thuộc chính kiểu tham chiếu, chỗ bị mượn là biến.
+- Không gây lỗi bộ nhớ (M6 vẫn theo dõi khoản mượn), nhưng phá hứa hẹn "biến không `μ` thì không đổi".
