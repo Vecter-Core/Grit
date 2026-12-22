@@ -453,6 +453,12 @@ Làm thêm (Giang):
 - **Bảng nới/chặt bổ sung (§6):** ADT bó/bất biến — chặt hơn; không implied bounds — chặt hơn; không static promotion — chặt hơn; `Drop` của ADT có tham chiếu giữ region sống tới điểm drop (không `may_dangle`) — chặt hơn; Arena gộp một mã E0405 — khác Rust (không có Arena); move một phần khỏi Arena/kiểu có Drop bị cấm — bằng Rust (E0509).
 
 
+### 12. Trường khai `'static` và giá trị hàm (BCKSTATIC2, kiến trúc sư 2026-12-22, Giang có thể đảo)
+
+Giữ bó §11 cho các slot thường, không ánh xạ trường sang tham số lifetime. `'static` không phải tham số. Mỗi slot khai `'static` trong trường struct hoặc biến thể enum, kể cả lồng trong đối số kiểu, tuple hay mảng, dùng riêng `static_r` khi đọc, ghi, mượn chung, mượn độc quyền và khớp mẫu. Khi dựng, slot toán hạng phải sống ít nhất bằng vùng đích tương ứng, hai chiều ở vị trí bất biến. Slot thường mà bó rỗng là ICE.
+
+Khi chuyển hàm có tên thành giá trị, tham số nghịch biến và kết quả hiệp biến. Vì `Ty::Fn` không mang lifetime, từ chối E0404 nếu cần `'static` hoặc đồng nhất các vùng độc lập. Giữ đường bảo thủ ADR-042 cho lời gọi gián tiếp, buộc kết quả với mọi đầu vào. Chỉ ràng buộc ở điểm gọi là không đủ để bảo đảm chữ ký lúc chuyển thành giá trị.
+
 ## ADR-024 — M6: oracle động, độ phủ bộ sinh, tấn công hai phía (theo lệnh của Giang 2026-10-06; ADR-023 §10b)
 **Phạm vi:** công cụ TEST ngoài TCB, trong `crates/gt-borrowck/tests/` (`support/oracle.rs`, `support/progen.rs`, `oracle.rs`). Độc lập với mã phân tích của borrowck: không dùng `gt-borrowck`, `gt-dataflow`, liveness/tập khoản vay tĩnh; chỉ đọc cấu trúc MIR của `gt-mir`.
 
