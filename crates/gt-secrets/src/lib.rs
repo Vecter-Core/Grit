@@ -253,28 +253,26 @@ pub fn scan_text(file: &str, text: &str) -> Vec<Finding> {
 
 // ------------------------------------------------------------------ S201 / S202 (luồng Secret<T>)
 
-fn ty_has_secret(t: &TypesOutput, ty: &Ty, depth: usize) -> bool {
-    if depth > 12 {
-        // quá sâu ⇒ KHÔNG biết ⇒ coi là có Secret (cảnh báo bảo thủ), không im lặng (FAIL_OPEN_AUDIT S1)
-        return true;
-    }
+/// `seen`: ADT đã xét TRƯỜNG (đối số kiểu xét ở mỗi lần gặp, nên trường của một ADT chỉ cần xét một lần) ⇒ dừng trên kiểu tự chứa mình.
+fn ty_has_secret(t: &TypesOutput, ty: &Ty, seen: &mut BTreeSet<gt_resolve::DefId>) -> bool {
     let sec = t.db.lang.get(&Lang::Secret);
     match ty {
         Ty::Adt(d, args) => {
             Some(d) == sec
-                || args.iter().any(|a| ty_has_secret(t, a, depth + 1))
-                || t.db.adts.get(d).is_some_and(|adt| match &adt.kind {
-                    gt_types::AdtKind::Struct(fs) => {
-                        fs.iter().any(|f| ty_has_secret(t, &f.ty, depth + 1))
-                    }
-                    gt_types::AdtKind::Enum(vs) => vs
-                        .iter()
-                        .any(|v| v.fields.iter().any(|f| ty_has_secret(t, f, depth + 1))),
-                })
+                || args.iter().any(|a| ty_has_secret(t, a, seen))
+                || (seen.insert(*d)
+                    && t.db.adts.get(d).is_some_and(|adt| match &adt.kind {
+                        gt_types::AdtKind::Struct(fs) => {
+                            fs.iter().any(|f| ty_has_secret(t, &f.ty, seen))
+                        }
+                        gt_types::AdtKind::Enum(vs) => vs
+                            .iter()
+                            .any(|v| v.fields.iter().any(|f| ty_has_secret(t, f, seen))),
+                    }))
         }
-        Ty::Tuple(v) => v.iter().any(|a| ty_has_secret(t, a, depth + 1)),
+        Ty::Tuple(v) => v.iter().any(|a| ty_has_secret(t, a, seen)),
         Ty::Array(a, _) | Ty::Slice(a) | Ty::Ref(_, a) | Ty::RawPtr(_, a) => {
-            ty_has_secret(t, a, depth + 1)
+            ty_has_secret(t, a, seen)
         }
         _ => false,
     }
@@ -330,7 +328,7 @@ fn scan_body(t: &TypesOutput, b: &Body, out: &mut Vec<Finding>) {
     let n = b.locals.len();
     let mut tainted = vec![false; n];
     for (i, d) in b.locals.iter().enumerate() {
-        if ty_has_secret(t, &d.ty, 0) {
+        if ty_has_secret(t, &d.ty, &mut BTreeSet::new()) {
             tainted[i] = true;
         }
     }
@@ -393,18 +391,14 @@ fn scan_body(t: &TypesOutput, b: &Body, out: &mut Vec<Finding>) {
                                 add.extend(pts[q.local.index()].iter().copied());
                             }
                         }
-                        Rvalue::Use(Operand::Copy(q) | Operand::Move(q)) => {
-                            add.extend(pts[q.local.index()].iter().copied());
-                        }
-                        // V4-19 (a): tham chiếu cất trong tuple/struct/biến thể (`(&!x, 0)`, `W { r: &!x }`, `Some(&!x)`): vật mang trỏ tới mọi local mà toán hạng của nó trỏ tới
-                        Rvalue::Aggregate(_, ops) => {
-                            for o in ops {
+                        // mọi giá trị khác mang theo tham chiếu của toán hạng: chép/move, V4-19 (a) tuple/struct/biến thể, FB-SEC-IDX-1 `[&c; n]` và ép kiểu
+                        _ => {
+                            for o in rvalue_operands(rv) {
                                 for l in operand_locals(o) {
                                     add.extend(pts[l].iter().copied());
                                 }
                             }
                         }
-                        _ => {}
                     }
                     // `*pp ← &!x`: vật được `pp` trỏ tới (chính `p`) nay trỏ tới `x`
                     let mut dsts = vec![dst.local.index()];
@@ -509,6 +503,8 @@ fn scan_body(t: &TypesOutput, b: &Body, out: &mut Vec<Finding>) {
                         .into_iter()
                         .flat_map(operand_locals)
                         .chain(place_locals_of_rvalue(rv))
+                        // FB-SEC-IDX-1: `a[i] ← 1` với `i` nhiễm: ô nào bị ghi đã để lộ `i`
+                        .chain(place_locals(dst).into_iter().skip(1))
                         .any(|l| tainted[l]);
                     if src && !tainted[dst.local.index()] {
                         tainted[dst.local.index()] = true;
@@ -537,12 +533,23 @@ fn scan_body(t: &TypesOutput, b: &Body, out: &mut Vec<Finding>) {
                 let any = args.iter().flat_map(operand_locals).any(|l| tainted[l])
                     || sargs.iter().any(|n| item_taint.contains(n))
                     || callee_tainted(callee, &tainted)
+                    || place_locals(dest).into_iter().skip(1).any(|l| tainted[l])
                     || is_declassify(callee);
                 if any && !tainted[dest.local.index()] {
                     tainted[dest.local.index()] = true;
                     changed = true;
                 }
-                if args.iter().flat_map(operand_locals).any(|l| tainted[l]) {
+                // cùng điều kiện với `dest` (FB-SEC-IDX-1): hàm được chọn theo bí mật, hay đọc `■` nhiễm, cũng ghi ra được qua tham số `&!`
+                if any {
+                    if dest
+                        .projection
+                        .iter()
+                        .any(|e| matches!(e, gt_mir::PlaceElem::Deref))
+                    {
+                        for &q in &pts[dest.local.index()] {
+                            changed |= !std::mem::replace(&mut tainted[q], true);
+                        }
+                    }
                     for n in sargs {
                         changed |= item_taint.insert(n);
                     }

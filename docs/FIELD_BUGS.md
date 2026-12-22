@@ -1067,3 +1067,10 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 - Sửa: áp ràng buộc theo KIỂU của mọi biến cục bộ, kể cả trường lồng trong struct/enum khác (`ty_fn_fields`, `adt_links`). Tham số có kiểu như vậy với hai vùng khác nhau nay bị từ chối (E0404): đúng ý ADR, vì struct có trường hàm là bất biến.
 - Oracle `fn_field_oracle.rs`: 6 dạng chứa × theo giá trị/tham chiếu × `x` chết sớm/sống đủ. Trước sửa 12/12 ca chết sớm lọt; sau sửa 24/24 đúng.
 
+## FB-SEC-IDX-1 — ba đường lọt cảnh báo S202, một cảnh báo oan (2026-12-22)
+
+- M9 (mức VÀNG, không phải lỗi bộ nhớ). Tìm bằng đọc chéo khác họ mô hình trên `gt-secrets`.
+- Lọt: (1) `a[i] ← 1` với `i` bí mật rồi in `a[0]`; (2) hàm chọn theo bí mật ghi ra qua `&!x` rồi in `x`; (3) `arr ≔ [&c; 2]; arr[0].set(bí mật)` rồi in `c`.
+- Gốc: chỉ số ở vế trái không được xét; điều kiện nhiễm của kết quả và của tham số ghi ra lệch nhau; tập trỏ-tới quên `[v; n]` và ép kiểu.
+- Oan: kiểu tự chứa mình (`Node { next: Option<&Node> }`) chạm giới hạn độ sâu nên bị coi là có `Secret`. Nay nhớ ADT đã xét.
+- Vẫn là giới hạn đã ghi: không theo luồng điều khiển (`⎇ bí_mật { x ← 0 } ⇝ { x ← 1 }`).

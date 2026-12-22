@@ -443,6 +443,7 @@
 "crates/gt-types/src/db.rs|_ =>|_ => false,",
 "crates/gt-types/src/db.rs|_ =>|_ => {",
 "crates/gt-types/src/db.rs|is_none_or|.is_none_or(|g| !g.bounds.is_empty())",
+"crates/gt-types/src/db.rs|is_some_and|.is_some_and(|s| s.module == module)",
 "crates/gt-types/src/db.rs|is_some_and|Ty::Param(p) => params.is_some_and(|gs| {",
 "crates/gt-types/src/db.rs|is_some_and|if adt.lang.is_some_and(Lang::interior_mutable) {",
 "crates/gt-types/src/db.rs|is_some_and|if self.adts.get(d).is_some_and(|a| {",
