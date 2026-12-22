@@ -169,6 +169,12 @@ impl Env<'_> {
                         let sub = |t: &Ty| {
                             subst_with(&Self::subst_self(t, td.node, u), &m.generics, &targs)
                         };
+                        // Cả hai đường đã chọn cùng tên thành viên. Thứ tự trong impl có thể khác trait.
+                        candidates.retain(|(imp, _)| {
+                            imp.trait_ref
+                                .as_ref()
+                                .is_none_or(|tr| tr.trait_def != b.trait_def)
+                        });
                         picks.push(Pick {
                             res: MethodRes::TraitMethod {
                                 trait_def: b.trait_def,
