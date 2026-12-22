@@ -1256,3 +1256,15 @@ Không đổi TCB/READINESS/nhãn. `docs/TCB_INTRINSICS.md` (hàng hợp đồng
 
 Trong gt-codegen-llvm/src/lower.rs, call (3194, 3274–3290) lấy Ty::Fn của Callee::Value, dựng fn_type và grit_call_args rồi build_indirect_call với con trỏ đã nạp. Hai điểm khác là intrinsic (3505, 4147) và trampoline (5016, 5053).
 Trong gt-guard/src/lib.rs, check_post (870–878) chạy check_common (965, 1052–1061) và kiểm thuộc tính điểm gọi kể cả gián tiếp (561–588). indirect_callee_ok (425–433) nhận kết quả lệnh, hằng hoặc tham số hàm hiện tại. runtime_address_violations (202–236) cấm lấy địa chỉ runtime ngoài gọi trực tiếp. Các kiểm tra này không chứng minh tập đích động hay đối chiếu chữ ký từng đích.
+
+### Quyết định bước 1
+
+Mở ngoại lệ cho §4.1(g) theo §16.3(a). `fn @f` kiểu ptr dùng như giá trị khi f có thân, không thuộc gt.tramp.* hay gritrt_*, không chỉ khai báo (G0116). G0113/G0114 giữ nguyên cho bước đệm và spawn, kể cả cấm hằng hàm ở đối số thứ hai.
+
+Ví dụ `%r = icall i32 (i32)(%p, i32 7)`, `icall void ()(fn @tick)`. Nhóm đầu là các kiểu tham số, nhóm sau bắt đầu bằng đích ptr khác null rồi đến đối số đúng số lượng và từng kiểu. G0117 cho sai đích, đối số hoặc chữ ký tĩnh khác hàm biết trực tiếp. Áp dụng các luật SSA và kết quả như call. G0112 đi theo đích hằng, khi chưa rõ xét mọi hàm.
+
+Giữ API Inst::Call vì gt-glirllvm khớp đầy đủ các biến thể và trường. Dành chuỗi chữ ký có ngoặc (không thể là định danh) ở trường callee cho icall, đích ở args[0]. Cấm tên hàm hay khai báo trùng dạng dành riêng. Bộ hạ hiện tại sẽ không tìm được hàm đó. Địa chỉ hàm thuộc vùng riêng ngoài bộ nhớ, bảo toàn qua sao chép kể cả hộp spawn. Đọc, ghi, dịch địa chỉ kể cả 0 đều Ub. Khi gọi, chỉ chạy thân hàm người dùng sau khi đối chiếu đúng các kiểu tham số và kết quả, còn lại Ub. Dùng chung nhiên liệu và giới hạn đệ quy.
+
+### Sau khi O duyệt
+
+Bước 2 gt-glirgen cần chốt ánh xạ instance, ABI kiểu đơn vị và aggregate, hiệu ứng và xoá Secret qua tham số. Đo lại bảy mẫu, giữ trần hiện tại trong bước 1. Bước 3 gt-glirllvm cần chốt cách chứng minh hoặc kiểm động tập đích và ABI trước build_indirect_call, kể cả sau tối ưu. Nếu cần luật Guard mới phải duyệt hợp đồng TCB trước mã. Chưa mở hai bước này.
