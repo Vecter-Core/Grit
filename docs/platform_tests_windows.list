@@ -1537,3 +1537,11 @@ ranking_keeps_truncated_report
 overlapping_cycles_keep_precondition_in_both_orders
 differential_returns
 index_before_deep
+missing_function_value_input_region_is_an_ice
+missing_static_field_region_is_an_ice
+mutr8_boundaries
+mutr8_generated
+mutr8_raw_values
+mutr8_shared_position
+mutr8_writes
+static_escape_oracle

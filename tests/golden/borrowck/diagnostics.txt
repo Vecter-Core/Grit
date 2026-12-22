@@ -124,20 +124,21 @@ E0403_unique_vs_shared | E0403 | `&!x` | [khoản mượn bắt đầu ở đây
 E0403_vec_slice_alive_across_push | E0403 | `v.push(2u64)` | [khoản mượn bắt đầu ở đây @ `v.as_slice()`] | mượn duy nhất `&!` `v` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0404_bckstatic_a3 | E0404 | `s.r ← Option::Some(&x);` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_bckstatic_a3b | E0404 | `put(&!s.r, &x);` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
+E0404_bckstatic_fn_value_static_invariant | E0404 | `ap(mk)` | [hàm được dùng làm giá trị ở đây, làm mất ràng buộc vùng @ `ap(mk)`] | kiểu giá trị hàm không biểu diễn được ràng buộc vùng của chữ ký, hãy gọi trực tiếp
 E0404_bckstatic_mixed | E0404 | `{ a ≔ 1; b ≔ 2; s ≔ X { r: (&a, &b) }; }` | [khoản mượn bắt đầu ở đây @ `&b`] | `b` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_bckstatic_p1a | E0404 | `s ≔ S { r: &x };` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_bckstatic_p2 | E0404 | `s ≔ BoxS { a: &y, r: &x };` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
-E0404_bckstatic_p3b | E0404 | `ap(need, &x)` | [] | kiểu giá trị hàm không biểu diễn được ràng buộc vùng của chữ ký, hãy gọi trực tiếp
-E0404_bckstatic_p3c | E0404 | `need` | [] | kiểu giá trị hàm không biểu diễn được ràng buộc vùng của chữ ký, hãy gọi trực tiếp
-E0404_bckstatic_same | E0404 | `pick` | [] | kiểu giá trị hàm không biểu diễn được ràng buộc vùng của chữ ký, hãy gọi trực tiếp
+E0404_bckstatic_p3b | E0404 | `ap(need, &x)` | [hàm được dùng làm giá trị ở đây, làm mất ràng buộc vùng @ `ap(need, &x)`] | kiểu giá trị hàm không biểu diễn được ràng buộc vùng của chữ ký, hãy gọi trực tiếp
+E0404_bckstatic_p3c | E0404 | `need` | [hàm được dùng làm giá trị ở đây, làm mất ràng buộc vùng @ `need`] | kiểu giá trị hàm không biểu diễn được ràng buộc vùng của chữ ký, hãy gọi trực tiếp
+E0404_bckstatic_same | E0404 | `pick` | [hàm được dùng làm giá trị ở đây, làm mất ràng buộc vùng @ `pick`] | kiểu giá trị hàm không biểu diễn được ràng buộc vùng của chữ ký, hãy gọi trực tiếp
 E0404_bckstatic_u1 | E0404 | `s ≔ S { r: &x };` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_bckstatic_u5 | E0404 | `n ≔ N { s: S { r: &x }, k: 1 };` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_bckstatic_u6 | E0404 | `S { r: x }` | [] | tham chiếu có region 'a bị dùng ở nơi cần 'static: chữ ký không hứa 'a sống lâu hơn 'static (thêm `'r` tường minh hoặc đổi dữ liệu trả về)
-E0404_bckstatic_v1 | E0404 | `need` | [] | kiểu giá trị hàm không biểu diễn được ràng buộc vùng của chữ ký, hãy gọi trực tiếp
+E0404_bckstatic_v1 | E0404 | `need` | [hàm được dùng làm giá trị ở đây, làm mất ràng buộc vùng @ `need`] | kiểu giá trị hàm không biểu diễn được ràng buộc vùng của chữ ký, hãy gọi trực tiếp
 E0404_bckstatic_v3 | E0404 | `x: i32 ≔ 41;` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_bckstatic_v4 | E0404 | `x: i32 ≔ 41;` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_bckstatic_v8 | E0404 | `x: i32 ≔ 41;` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
-E0404_bckstatic_v9 | E0404 | `mk(&x, need)` | [] | kiểu giá trị hàm không biểu diễn được ràng buộc vùng của chữ ký, hãy gọi trực tiếp
+E0404_bckstatic_v9 | E0404 | `mk(&x, need)` | [hàm được dùng làm giá trị ở đây, làm mất ràng buộc vùng @ `mk(&x, need)`] | kiểu giá trị hàm không biểu diễn được ràng buộc vùng của chữ ký, hãy gọi trực tiếp
 E0404_cell_adt_invariant_known_imprecision | E0404 | `n1 ≔ L::Cons(Secret::new(10u64), Cell::new(1u64), &n0);` | [khoản mượn bắt đầu ở đây @ `&n0`] | `n0` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_cell_generic_param_ref_dangling | E0404 | `{⏎    y ≔ 2u64;⏎    w.c.set(&y);⏎  }` | [khoản mượn bắt đầu ở đây @ `&y`] | `y` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_cell_ref_in_struct_dangling | E0404 | `{⏎    y ≔ 2u64;⏎    h.c.set(&y);⏎  }` | [khoản mượn bắt đầu ở đây @ `&y`] | `y` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
