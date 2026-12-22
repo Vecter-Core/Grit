@@ -41,3 +41,13 @@ fn no_rank_evidence() {
     assert!(out.gave_up.is_none());
     assert!(!term.all_proven());
 }
+#[test]
+fn boolean_growth() {
+    let src = format!(
+        "ƒ f(x: i32) → bool ! ∅ {{ μb ≔ x < 0; {} b }}",
+        "b ← b == b; ".repeat(7)
+    );
+    let (_, m) = common::mir(&src);
+    assert!(m.report.diagnostics.is_empty());
+    refuses(m.body("main::f").unwrap());
+}
