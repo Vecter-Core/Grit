@@ -1709,6 +1709,8 @@ fn run(
                     return invalid_body("Đích MIR ngoài phạm vi");
                 }
             }
+        } else {
+            return invalid_body("Khối MIR tới được thiếu terminator");
         }
     }
     let cut: Vec<bool> = (0..n)
