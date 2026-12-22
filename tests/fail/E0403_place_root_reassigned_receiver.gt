@@ -1,0 +1,10 @@
+// expect: fail E0403
+// note: Q90: đối số gán lại con trỏ mà người nhận đi qua.
+▢ P { v: i32 }
+⊐ P { ƒ get(&self, k: i32) → i32 ! ∅ { self.v +% k } }
+ƒ main() → i32 ! ∅ {
+  a: [P; 1] ≔ [P { v: 1 }];
+  b: [P; 1] ≔ [P { v: 2 }];
+  μs: &[P] ≔ &a;
+  s[0].get({ s ← &b; 1 })
+}

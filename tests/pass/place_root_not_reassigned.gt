@@ -1,0 +1,16 @@
+// expect: pass
+// note: Q90 đối chứng: giá trị, chỉ số hay đối số có tác dụng phụ nhưng không gán lại con trỏ của chỗ ⇒ vẫn nhận.
+▢ P { v: i32 }
+⊐ P { ƒ get(&self, k: i32) → i32 ! ∅ { self.v +% k } }
+ƒ put(s: &![i32; 4], i: usize) → i32 ! ∅ { s[i] ← 9; 1 }
+ƒ main() → i32 ! ∅ {
+  μa: [i32; 4] ≔ [1, 2, 3, 4];
+  μn ≔ 0usize;
+  μq: &[P] ≔ &[P { v: 7 }];
+  p ≔ &!a;
+  p[{ n ← n +% 1usize; n }] ← { n ← n +% 1usize; 5 };
+  p[2] ← put(p, 3usize);
+  x ≔ q[0].get({ n ← 3usize; 1 });
+  q ← &[P { v: 1 }];
+  p[1] +% p[2] +% p[n] +% x +% q[0].v
+}

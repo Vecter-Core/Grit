@@ -1,0 +1,8 @@
+// expect: fail E0403
+// note: Q90: gán lại lát trong biểu thức chỉ số của chính nó.
+ƒ main() → i32 ! ∅ {
+  a: [i32; 2] ≔ [10, 20];
+  b: [i32; 3] ≔ [30, 40, 50];
+  μp: &[i32] ≔ &a;
+  p[{ p ← &b; 1usize }]
+}

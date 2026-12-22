@@ -1,0 +1,11 @@
+// expect: fail E0403
+// note: Q90: con trỏ nằm trong trường, bị gán lại ở nhánh con.
+▢ H<'a> { r: &!'a i32 }
+ƒ main() → i32 ! ∅ {
+  μa: i32 ≔ 1;
+  μb: i32 ≔ 2;
+  μh ≔ H { r: &!a };
+  *h.r ← ⎇ a_flag() { h.r ← &!b; 5 } ⇝ { 6 };
+  a
+}
+ƒ a_flag() → bool ! ∅ { true }
