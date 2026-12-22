@@ -1,0 +1,4 @@
+{"file": "crates/gt-glir/src/verify.rs", "line": 285, "source": "tự động", "mutation": "bỏ phủ định", "new": "if out.is_empty() {", "test": "index_before_deep", "result": "killed", "exit": 101}
+{"file": "crates/gt-glir/src/verify.rs", "line": 285, "source": "tự động", "mutation": "condition → true", "new": "if true {", "test": "verify_v4", "result": "killed", "exit": 101}
+{"file": "crates/gt-glir/src/verify.rs", "line": 285, "source": "tự động", "mutation": "condition → false", "new": "if false {", "test": "index_before_deep", "result": "killed", "exit": 101}
+{"file": "crates/gt-glir/src/verify.rs", "line": 285, "source": "tự động", "mutation": "condition → phủ định", "new": "if !(!out.is_empty()) {", "test": "index_before_deep", "result": "killed", "exit": 101}

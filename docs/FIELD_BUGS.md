@@ -955,3 +955,9 @@ Sửa `15b4c5cd` trong `ranking::apply_with` giữ nguyên báo cáo khi truncat
 - Trước sửa, `gritc check` (interpreter) xanh, exit 0. Thứ tự a,b,c cho 0 N0901 ở `one(c(4u32))`, thứ tự a,c,b cho 1. Hàm c luôn trả 1 nên chưa thấy âm tính giả về an toàn.
 - DFS chỉ đánh dấu đoạn ngăn xếp khi gặp cạnh lùi. Sau khi duyệt a → b → a, cạnh c → b gặp b đã xong. M7 lập tóm tắt cho c dù có chu trình a → c → b → a.
 - b7334adb dùng Kosaraju không đệ quy trên lời gọi trực tiếp, loại cả thành phần nhiều đỉnh và hàm tự gọi khỏi tóm tắt. Không đổi chính sách giữ kiểm của `--checks=all`, mutability hay cổng ĐỎ/ICE.
+
+### FB-GLVER-C1 — 2026-12-22 — GL5 che kiểu quá sâu
+
+- Module dựng tay có tham số mảng dài 2^32 chứa 50 000 tầng mảng. GL5 trả Index trước khi GL8 thấy phần tử sâu. Verifier tiếp tục gọi has_void và tràn stack.
+- c7646715, verify_v4::index_before_deep chạy trong tiến trình con, giữ cây đến khi thoát để loại Drop. Đỏ trước sửa và khi dùng lại verify.rs cũ (exit 101, stack overflow), xanh sau sửa (exit 0).
+- Trả ngay sau lượt duyệt có trần nếu có lỗi GL5 hoặc GL8 (G0309). Khi GL5 lỗi, các chẩn đoán ở lượt sau không còn được thu thập. Drop cây do bên gọi sở hữu vẫn đệ quy.
