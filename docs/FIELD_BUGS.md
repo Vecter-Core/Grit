@@ -970,3 +970,11 @@ Test đỏ 2f91ae1a gồm E0901_trait_a1_pre, E0901_trait_a5_post_only_g và E09
 - Module dựng tay có tham số mảng dài 2^32 chứa 50 000 tầng mảng. GL5 trả Index trước khi GL8 thấy phần tử sâu. Verifier tiếp tục gọi has_void và tràn stack.
 - 336e92a7, verify_v4::index_before_deep chạy trong tiến trình con, giữ cây đến khi thoát để loại Drop. Đỏ trước sửa và khi dùng lại verify.rs cũ (exit 101, stack overflow), xanh sau sửa (exit 0).
 - 6565b308 trả sớm cả khi GL5 lỗi, làm mất chẩn đoán G0309 của static (test statics đỏ). Bản cuối giữ lỗi chỉ số trong khi duyệt tiếp các trường, kiểm phần tử trước chỉ số mảng và ưu tiên GL8. Test fcb1d065 bổ sung trường sâu sau trường sai chỉ số. Drop cây do bên gọi sở hữu vẫn đệ quy.
+
+## FB-BCK-STATIC-1 — trường ADT khai `'static` (2026-12-22)
+
+**ÂM TÍNH GIẢ, UAF stack.** Điều phối viên đã chạy LLVM và ghi nhận đọc 7 thay vì 41 sau khi ghi đè stack. Ở u1, M6 không nối toán hạng với vùng nào khi dựng S nhưng lại coi s.r là tĩnh. Ở p2, bó không rỗng vì T chứa tham chiếu. a3 và a3b ghi sau khi dựng, trực tiếp hoặc qua mượn độc quyền. Theo ADR-023 §12, M4 giữ vùng khai của từng trường, M6 dùng chung phép tính slot cho dựng và phép chiếu, kể cả enum. Hồi quy `tests/fail/*_bckstatic_{u1,u5,u6,v3,v4,v8,p1a,p1b,p2,a3,a3b,mixed}.gt`, đối chứng `tests/pass/bckstatic.gt`.
+
+## FB-BCK-STATIC-2 — mất điều kiện vùng của giá trị hàm (2026-12-22)
+
+**ÂM TÍNH GIẢ, UAF stack.** Điều phối viên báo tái hiện khi chạy LLVM. Hàm need yêu cầu tham chiếu tĩnh nhưng khi lấy làm giá trị thì kiểu hàm xóa yêu cầu này. Cách nối mọi đối số với nhau ở lời gọi không tạo ra vùng tĩnh. Kiểm chữ ký tại toán hạng hàm trước khi mất danh tính, kể cả truyền qua hàm generic. Hồi quy `tests/fail/E0404_bckstatic_{v1,v9,p3b,p3c,same}.gt`. Không chạy lại mã gây UAF.

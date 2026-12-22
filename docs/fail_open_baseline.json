@@ -6,6 +6,7 @@
 "crates/gt-borrowck/src/lib.rs|unwrap_or|let span = cause_span(g, g.univ[k].0, g.univ[j].0).unwrap_or(body.span);",
 "crates/gt-borrowck/src/polonius.rs|_ =>|_ => {}",
 "crates/gt-borrowck/src/polonius.rs|unwrap_or_default|let brk = std::env::var(\"GT_POLO_BREAK\").unwrap_or_default();",
+"crates/gt-borrowck/src/regions.rs|_ =>|_ => None,",
 "crates/gt-borrowck/src/regions.rs|_ =>|_ => false,",
 "crates/gt-borrowck/src/regions.rs|_ =>|_ => {}",
 "crates/gt-borrowck/src/regions.rs|is_some_and|.is_some_and(gt_types::Lang::interior_mutable)",

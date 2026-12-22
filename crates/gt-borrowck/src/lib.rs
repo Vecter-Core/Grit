@@ -136,13 +136,14 @@ fn finish_universal(
     if let Some(span) = g.restricted_fn
         && !ck.diags.iter().any(|d| d.code.as_str() == "E0404")
     {
-        ck.push(
+        let idx = ck.push(
             "E0404",
             span,
             "kiểu giá trị hàm không biểu diễn được ràng buộc vùng của chữ ký, hãy gọi trực tiếp"
                 .into(),
             (usize::MAX, 0),
         );
+        ck.label(idx, span, "hàm được dùng làm giá trị ở đây, làm mất ràng buộc vùng");
     }
     ck.diags
 }
