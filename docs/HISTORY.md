@@ -869,3 +869,8 @@ Cổng đầy đủ trong clone sạch, Windows, CI và benchmark đầy đủ C
 - FB-TRAITPRE-2. Corpus a65a4dfa, sửa nhãn 6bf1022e và tên f606d739. Lần đầu corpus_e2e exit 101 gồm lỗi nhãn và hai mẫu pass đỏ. Kiểm trực tiếp binary cũ sau sửa nhãn thấy shadow exit 0, quant và cast exit 1 E0901. Sửa e6a0f494 kiểm sau thân, giới hạn receiver và Cast ghi ở KNOWN_LIMITATIONS.
 - Oracle ae5f4b6a đạt 26/26. Sổ 5cb6048e ghi 4/4 đột biến tự động từ tools/mut.py gen_file, chọn theo dòng và toán tử, dựng riêng từng bản. Oracle exit 1 mỗi lần do mẫu xấu lọt khi đổi phép so đích impl, nối miền, điều kiện lượng từ hoặc kiểu ép. Khôi phục, dựng lại, oracle exit 0.
 - Preflight đạt. Cargo qua flock /tmp/cargo.lock, 2 luồng test. Exit 0 cho fmt --all và --check, clippy -p gt-types -p gt-oblig --all-targets -- -D warnings, build -p gt-driver --bin gritc, corpus_e2e sau sửa, test gt-types và gt-oblig (344), build runtime release, golden_glir cả cập nhật và kiểm lại (094164b0 chỉ thêm 3 dòng), python tools/check_expectations.py (1384 tệp). Gate sạch CHƯA KIỂM.
+
+## REGHARD — 2026-12-22
+
+- Trên 091013f9, `gritc check --json` thoát 0 với d7, d8 và biến thể tuple dù impl hứa sai vùng. ADT đã bị E0311 (exit 1) và được giữ làm đối chứng. Commit ae0207b9 thêm bốn ca. Commit 3c2d5708 chặn tập nguồn rỗng của vùng kết quả impl sau khi xét riêng Self và 'static.
+- Thử trên bản gốc bằng `gritc check` với các biến thể d8. Trả x trực tiếp (x1), qua g gọi T::id, trả &z cục bộ hoặc trả x trong phạm vi có D thực thi Drop đều bị E0404 (exit 1). Đệ quy R::id(x) không có điểm dừng và trả chuỗi tĩnh "ok" đều qua (exit 0). Sau sửa, cả năm biến thể d8 bị E0311. Chưa tìm thấy tham chiếu treo, phân loại lỗi chữ ký, không ghi FB. Chưa chứng minh mọi trường hợp đều an toàn.
