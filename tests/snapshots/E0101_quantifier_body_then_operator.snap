@@ -1,0 +1,10 @@
+# tests/fail/E0101_quantifier_body_then_operator.gt: 1 chẩn đoán
+
+## [1] human
+error[E0101]: mong đợi hết thân lượng từ (đặt ngoặc quanh thân hoặc quanh cả lượng từ trước toán tử), gặp token IMPLIES
+ --> tests/fail/E0101_quantifier_body_then_operator.gt:3:65
+  |
+3 | ƒ f(b: bool) → i32 ! ∅ ⊳ (∃ i ∈ 0..0 : ⎇ b { true } ⇝ { false } ⇒ false) { 1 }
+  |                                                                 ^
+## [1] json
+{"code":"E0101","level":"error","message":"mong đợi hết thân lượng từ (đặt ngoặc quanh thân hoặc quanh cả lượng từ trước toán tử), gặp token IMPLIES","file":"tests/fail/E0101_quantifier_body_then_operator.gt","span":{"start":{"offset":253,"line":3,"col":65},"end":{"offset":256,"line":3,"col":66}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}

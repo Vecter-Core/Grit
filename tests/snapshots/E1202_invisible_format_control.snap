@@ -1,0 +1,10 @@
+# tests/fail/E1202_invisible_format_control.gt: 1 chẩn đoán
+
+## [1] human
+error[E1202]: ký tự vô hình/điều khiển/khoảng trắng lạ bị cấm
+ --> tests/fail/E1202_invisible_format_control.gt:3:26
+  |
+3 | ƒ main() → i32 ! ∅ { // a⁪b
+  |                          ^
+## [1] json
+{"code":"E1202","level":"error","message":"ký tự vô hình/điều khiển/khoảng trắng lạ bị cấm","file":"tests/fail/E1202_invisible_format_control.gt","span":{"start":{"offset":143,"line":3,"col":26},"end":{"offset":146,"line":3,"col":27}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}

@@ -1,0 +1,19 @@
+# tests/fail/E1203_mathematical_letter.gt: 2 chẩn đoán
+
+## [1] human
+error[E1203]: định danh trộn nhiều bảng chữ hoặc dùng chữ biến thể (nghi homoglyph)
+ --> tests/fail/E1203_mathematical_letter.gt:3:22
+  |
+3 | ƒ main() → i32 ! ∅ { 𝜇 ≔ 1; 𝜇 }
+  |                      ^
+## [1] json
+{"code":"E1203","level":"error","message":"định danh trộn nhiều bảng chữ hoặc dùng chữ biến thể (nghi homoglyph)","file":"tests/fail/E1203_mathematical_letter.gt","span":{"start":{"offset":159,"line":3,"col":22},"end":{"offset":163,"line":3,"col":23}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
+
+## [2] human
+error[E1203]: định danh trộn nhiều bảng chữ hoặc dùng chữ biến thể (nghi homoglyph)
+ --> tests/fail/E1203_mathematical_letter.gt:3:29
+  |
+3 | ƒ main() → i32 ! ∅ { 𝜇 ≔ 1; 𝜇 }
+  |                             ^
+## [2] json
+{"code":"E1203","level":"error","message":"định danh trộn nhiều bảng chữ hoặc dùng chữ biến thể (nghi homoglyph)","file":"tests/fail/E1203_mathematical_letter.gt","span":{"start":{"offset":171,"line":3,"col":29},"end":{"offset":175,"line":3,"col":30}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
