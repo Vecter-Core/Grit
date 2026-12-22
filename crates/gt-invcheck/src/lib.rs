@@ -1768,10 +1768,12 @@ fn reachable(body: &Body) -> Vec<bool> {
     reach
 }
 
-fn invalid_body(reason: &str) -> (Outcome, TermOutcome) {
+fn invalid_body(reason: &str, opts: &Options) -> (Outcome, TermOutcome) {
     (
         Outcome {
             gave_up: Some(reason.into()),
+            // có mục tiêu trả về mà không duyệt được ⇒ KHÔNG xác nhận
+            ret_ok: opts.ret_goal.as_ref().map(|_| false),
             ..Outcome::default()
         },
         TermOutcome::default(),
@@ -1786,7 +1788,7 @@ fn run(
 ) -> (Outcome, TermOutcome) {
     let n = body.blocks.len();
     if n == 0 {
-        return invalid_body("MIR không có khối vào");
+        return invalid_body("MIR không có khối vào", opts);
     }
     let reach = reachable(body);
     let mut preds = vec![0usize; n];
@@ -1799,11 +1801,11 @@ fn run(
                 if s.index() < n {
                     preds[s.index()] += 1;
                 } else {
-                    return invalid_body("Đích MIR ngoài phạm vi");
+                    return invalid_body("Đích MIR ngoài phạm vi", opts);
                 }
             }
         } else {
-            return invalid_body("Khối MIR tới được thiếu terminator");
+            return invalid_body("Khối MIR tới được thiếu terminator", opts);
         }
     }
     let cut: Vec<bool> = (0..n)
@@ -1920,21 +1922,22 @@ fn run(
         .sum();
     // lượt cuối: chứng minh `Assert` từ bất biến đã quy nạp (không giới hạn truy vấn nữa thì vẫn có giới hạn: bỏ cuộc ⇒ chưa chứng minh)
     ck.opts.max_queries = ck.out.queries.saturating_add(opts.max_queries);
-    let gave_up_before = ck.out.gave_up.clone();
     let cuts: Vec<usize> = cands.keys().copied().collect();
     for c in cuts {
         ck.walk(c, &cands, Mode::Final);
     }
-    if gave_up_before.is_none() && ck.out.gave_up.is_some() {
-        // lượt cuối bị ngắt: mọi assert chưa duyệt coi như chưa chứng minh (đã không được ghi), assert đã ghi vẫn hợp lệ
-    }
+    // lượt cuối bị ngắt: `Assert` tới được mà chưa duyệt ⇒ dòng "chưa chứng minh"; dòng đã ghi vẫn hợp lệ
+    let visited: BTreeSet<u32> = ck.out.asserts.iter().map(|a| a.0).collect();
     for (b, bd) in body.blocks.iter().enumerate() {
-        if !reach[b]
-            && let Some(t) = &bd.terminator
+        if let Some(t) = &bd.terminator
             && let TerminatorKind::Assert { kind, .. } = &t.kind
+            && !visited.contains(&(b as u32))
         {
-            ck.out.dead_asserts += 1;
-            ck.out.asserts.push((b as u32, kind_name(kind), true));
+            // khối không tới được theo cú pháp CFG: chứng minh tầm thường
+            if !reach[b] {
+                ck.out.dead_asserts += 1;
+            }
+            ck.out.asserts.push((b as u32, kind_name(kind), !reach[b]));
         }
     }
     // R8: bỏ cuộc ở bất kỳ đâu ⇒ có thể còn cạnh lùi chưa kiểm ⇒ không vòng nào được coi là dừng (fail-closed)
