@@ -22,7 +22,7 @@ fn read(p: &Path) -> String {
         .replace("\r\n", "\n")
 }
 
-/// Mã M6 nhận được từ một chương trình; M4/M5 phải sạch (corpus M6 chỉ thử borrowck).
+/// Mã sở hữu nhận được từ một chương trình (M5 chỉ cho E0403 của Q90, còn lại là M6); M4 phải sạch.
 fn borrowck_codes(name: &str, src: &str) -> Vec<String> {
     let t = one(src);
     assert!(
@@ -31,7 +31,15 @@ fn borrowck_codes(name: &str, src: &str) -> Vec<String> {
         show(&t)
     );
     let mut m = gt_mir::lower_program(&t);
-    assert!(m.report.diagnostics.is_empty(), "{name}: M5 báo lỗi");
+    // Q90: E0403 về chỗ đang tính dở do M5 báo và chặn trước M6. Mã khác E0403 (gồm ICE) làm mẫu sai kỳ vọng ở nơi gọi.
+    if !m.report.diagnostics.is_empty() {
+        return m
+            .report
+            .diagnostics
+            .iter()
+            .map(|d| d.code.as_str().to_string())
+            .collect();
+    }
     // như pipeline: elaboration drop (ADR-C18) chạy giữa M5 và M6; lỗi của nó (E0407 ở hợp đồng) cũng là lỗi sở hữu
     let e = gt_dataflow::elaborate_program(&t, &mut m);
     let r = gt_borrowck::check_program(&t, &m);
