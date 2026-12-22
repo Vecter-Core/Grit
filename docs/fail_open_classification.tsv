@@ -27,30 +27,30 @@ crates/gt-codegen-llvm/src/lower.rs	1921	_ =>	AN TOÀN		Const::Item không phả
 crates/gt-codegen-llvm/src/lower.rs	1943	is_some_and	AN TOÀN		has_interior_mut: ADT không có trong db ⇒ true (đóng); lang Cell/Mutex/Atomic ⇒ true; chỉ dùng để TỪ CHỐI sao chép static (unsupported).	if adt.lang.is_some_and(Lang::interior_mutable) {
 crates/gt-codegen-llvm/src/lower.rs	1958	_ =>	GHI NHẬN		`_ => false` đúng cho Int/Ref/RawPtr/Fn/Str (sao chép tham chiếu không sao chép ô); Param/Infer/Err ⇒ true (đóng). Giới hạn: ở dòng 1381 `variant_fields(..).is_ok_and(..)` coi lỗi là 'không có ô' (mở) nhưng static không generic nên Err chỉ khi db hỏng; thử static có Atomic bên trong struct: bị từ chối đúng (exit 3 unsupported).	_ => false,
 crates/gt-codegen-llvm/src/lower.rs	1990	_ =>	AN TOÀN		`_` = mọi Rvalue khác đi tiếp đường rvalue() chung; không bỏ qua câu lệnh nào.	_ => {}
-crates/gt-codegen-llvm/src/lower.rs	2056	unwrap_or	AN TOÀN		u32::MAX chỉ khi >4 tỷ trường; build_struct_gep chỉ số sai bị LLVM/inkwell từ chối (llvm()?).	u32::try_from(i).unwrap_or(u32::MAX),
-crates/gt-codegen-llvm/src/lower.rs	2059	_ =>	AN TOÀN		Aggregate trên kiểu không khớp ⇒ internal (ICE).	_ => return internal("Aggregate trên kiểu không khớp"),
-crates/gt-codegen-llvm/src/lower.rs	2074	is_none_or	AN TOÀN		V4-38c `is_big_lt`: trọng số tràn `u64` (None) ⇒ `is_none_or` = true ⇒ coi là LỚN ⇒ đường `memmove`; bộ quét `ssa_agg` trước/sau tối ưu vẫn chạy nên không nhận thừa (tràn = u64::MAX bị từ chối), kiểu > 2^31−1 ô bị `check_object` chặn trước; chiều sai chỉ là chọn thừa `memmove`, không bỏ kiểm tra nào (đột biến 'tràn ⇒ nhỏ' ở docs/MUT_V4_38C.jsonl chỉ đổi memmove→exit 3); tiền lệ `interp.rs` `is_none_or` V4-38	.is_none_or(|w| w > gt_layout::MAX_SSA_AGGREGATE_WEIGHT)
-crates/gt-codegen-llvm/src/lower.rs	2238	_ =>	AN TOÀN		None ⇒ cast/cast_fits trả unsupported (không sinh mã); chỉ là bảng bit/dấu.	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	2333	_ =>	AN TOÀN		Phép một ngôi lạ ⇒ unsupported (build thất bại, exit 3), không sinh mã.	_ => unsupported(format!("phép một ngôi {op:?} trên {ty:?}")),
-crates/gt-codegen-llvm/src/lower.rs	2388	_ =>	AN TOÀN		Chỉ tới được với BinOp::Ne (nhánh ngoài chỉ nhận Lt..Ne) ⇒ UNE là đúng cho `!=` của IEEE; không phải mặc định bừa.	_ => inkwell::FloatPredicate::UNE,
-crates/gt-codegen-llvm/src/lower.rs	2729	_ =>	AN TOÀN		Tên phương thức Text lạ ⇒ None ⇒ call() trả unsupported "hàm không có thân MIR".	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	2998	unwrap_or	AN TOÀN		rsplit().next() luôn Some; "" chỉ là dự phòng, không khớp quy tắc nào ngoài lỗi unsupported.	let m = key.rsplit("::").next().unwrap_or("");
-crates/gt-codegen-llvm/src/lower.rs	3021	_ =>	AN TOÀN		Tên phương thức f64 lạ ⇒ None ⇒ unsupported.	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	3033	_ =>	AN TOÀN		Tên phương thức Vec lạ ⇒ None ⇒ unsupported.	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	3054	_ =>	AN TOÀN		Không phải phép bit ⇒ None, rơi tiếp các quy tắc sau rồi unsupported.	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	3061	_ =>	AN TOÀN		Toán hạng ordering không phải local trần/hằng ⇒ unsupported "E0503 đòi tường minh"; (lỗ thật nằm ở prescan dòng 1029, không ở đây).	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	3069	_ =>	AN TOÀN		phương thức Owned lạ không phải intrinsic ⇒ prelude không có thân ⇒ unsupported/ICE	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	3084	_ =>	AN TOÀN		phương thức Secret lạ không phải intrinsic ⇒ prelude không có thân ⇒ unsupported/ICE	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	3162	_ =>	GHI NHẬN		Cuối intr_of ⇒ None ⇒ unsupported (đóng). Giới hạn: định tuyến intrinsic bằng key.contains("Atomic"/"Cell"/"File"/"Arena") là khớp chuỗi con, chỉ áp cho hàm KHÔNG có thân MIR (prelude) nên người dùng không chen vào được; nên đổi sang so khoá đầy đủ.	_ => return None,
-crates/gt-codegen-llvm/src/lower.rs	3206	_ =>	AN TOÀN		Đối số ordering không phải local trần ⇒ None ⇒ `let Some(v) = v else` trả unsupported (không sinh mã)	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	3266	unwrap_or_default	AN TOÀN		Thiếu key ⇒ "" ⇒ intr_of("") = None ⇒ unsupported (không khớp quy tắc nào).	let key = self.keys.get(node).cloned().unwrap_or_default();
-crates/gt-codegen-llvm/src/lower.rs	3477	_ =>	AN TOÀN		ordering_arg: toán hạng không phải local hằng ⇒ None ⇒ unsupported "thứ tự bộ nhớ không phải hằng" ngay sau đó (dòng chỉ dịch số do V4-38d).	_ => None,
-crates/gt-codegen-llvm/src/lower.rs	3490	_ =>	AN TOÀN		Biến thể AtomicOrdering ngoài 0..4 ⇒ internal (ICE).	_ => return internal("biến thể AtomicOrdering lạ"),
-crates/gt-codegen-llvm/src/lower.rs	4062	_ =>	AN TOÀN		Chỉ tới được với AtomicFetchSub (arm ngoài chỉ nhận Swap/FetchAdd/FetchSub) ⇒ Sub đúng.	_ => AtomicRMWBinOp::Sub,
-crates/gt-codegen-llvm/src/lower.rs	4250	_ =>	AN TOÀN		Chỉ tới được với Rotr/Rotl (arm ngoài chỉ nhận Shl/Shr/Rotr/Rotl; nhánh trong chọn fshr/fshl theo op); đã có guard n<32 trước đó.	_ => {
-crates/gt-codegen-llvm/src/lower.rs	4326	_ =>	AN TOÀN		Caller (dòng 2716) chỉ gọi với AtomicNew/MutexNew/CellNew; None ⇒ internal "không thấy lang item".	_ => Lang::Cell,
-crates/gt-codegen-llvm/src/lower.rs	4850	_ =>	AN TOÀN		option_op (Kiểm kê GĐ1): đối số không đúng dạng ⇒ internal (ICE, không sinh nhị phân)	_ => return internal("Option::is_some/unwrap: đối số không đúng dạng"),
-crates/gt-codegen-llvm/src/lower.rs	5011	unwrap_or	AN TOÀN		get_abi_size của kiểu nguyên tử luôn vừa u32; u64→u32 lỗi chỉ khi kiểu >4GiB.	llvm(inst.set_alignment(u32::try_from(sz).unwrap_or(8)))?;
+crates/gt-codegen-llvm/src/lower.rs	2066	unwrap_or	AN TOÀN		u32::MAX chỉ khi >4 tỷ trường; build_struct_gep chỉ số sai bị LLVM/inkwell từ chối (llvm()?).	u32::try_from(i).unwrap_or(u32::MAX),
+crates/gt-codegen-llvm/src/lower.rs	2069	_ =>	AN TOÀN		Aggregate trên kiểu không khớp ⇒ internal (ICE).	_ => return internal("Aggregate trên kiểu không khớp"),
+crates/gt-codegen-llvm/src/lower.rs	2093	is_none_or	AN TOÀN		V4-38c `is_big_lt`: trọng số tràn `u64` (None) ⇒ `is_none_or` = true ⇒ coi là LỚN ⇒ đường `memmove`; bộ quét `ssa_agg` trước/sau tối ưu vẫn chạy nên không nhận thừa (tràn = u64::MAX bị từ chối), kiểu > 2^31−1 ô bị `check_object` chặn trước; chiều sai chỉ là chọn thừa `memmove`, không bỏ kiểm tra nào (đột biến 'tràn ⇒ nhỏ' ở docs/MUT_V4_38C.jsonl chỉ đổi memmove→exit 3); tiền lệ `interp.rs` `is_none_or` V4-38	.is_none_or(|w| w > gt_layout::MAX_SSA_AGGREGATE_WEIGHT)
+crates/gt-codegen-llvm/src/lower.rs	2257	_ =>	AN TOÀN		None ⇒ cast/cast_fits trả unsupported (không sinh mã); chỉ là bảng bit/dấu.	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	2352	_ =>	AN TOÀN		Phép một ngôi lạ ⇒ unsupported (build thất bại, exit 3), không sinh mã.	_ => unsupported(format!("phép một ngôi {op:?} trên {ty:?}")),
+crates/gt-codegen-llvm/src/lower.rs	2407	_ =>	AN TOÀN		Chỉ tới được với BinOp::Ne (nhánh ngoài chỉ nhận Lt..Ne) ⇒ UNE là đúng cho `!=` của IEEE; không phải mặc định bừa.	_ => inkwell::FloatPredicate::UNE,
+crates/gt-codegen-llvm/src/lower.rs	2748	_ =>	AN TOÀN		Tên phương thức Text lạ ⇒ None ⇒ call() trả unsupported "hàm không có thân MIR".	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	3017	unwrap_or	AN TOÀN		rsplit().next() luôn Some; "" chỉ là dự phòng, không khớp quy tắc nào ngoài lỗi unsupported.	let m = key.rsplit("::").next().unwrap_or("");
+crates/gt-codegen-llvm/src/lower.rs	3040	_ =>	AN TOÀN		Tên phương thức f64 lạ ⇒ None ⇒ unsupported.	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	3052	_ =>	AN TOÀN		Tên phương thức Vec lạ ⇒ None ⇒ unsupported.	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	3073	_ =>	AN TOÀN		Không phải phép bit ⇒ None, rơi tiếp các quy tắc sau rồi unsupported.	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	3080	_ =>	AN TOÀN		Toán hạng ordering không phải local trần/hằng ⇒ unsupported "E0503 đòi tường minh"; (lỗ thật nằm ở prescan dòng 1029, không ở đây).	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	3088	_ =>	AN TOÀN		phương thức Owned lạ không phải intrinsic ⇒ prelude không có thân ⇒ unsupported/ICE	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	3103	_ =>	AN TOÀN		phương thức Secret lạ không phải intrinsic ⇒ prelude không có thân ⇒ unsupported/ICE	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	3181	_ =>	GHI NHẬN		Cuối intr_of ⇒ None ⇒ unsupported (đóng). Giới hạn: định tuyến intrinsic bằng key.contains("Atomic"/"Cell"/"File"/"Arena") là khớp chuỗi con, chỉ áp cho hàm KHÔNG có thân MIR (prelude) nên người dùng không chen vào được; nên đổi sang so khoá đầy đủ.	_ => return None,
+crates/gt-codegen-llvm/src/lower.rs	3225	_ =>	AN TOÀN		Đối số ordering không phải local trần ⇒ None ⇒ `let Some(v) = v else` trả unsupported (không sinh mã)	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	3285	unwrap_or_default	AN TOÀN		Thiếu key ⇒ "" ⇒ intr_of("") = None ⇒ unsupported (không khớp quy tắc nào).	let key = self.keys.get(node).cloned().unwrap_or_default();
+crates/gt-codegen-llvm/src/lower.rs	3496	_ =>	AN TOÀN		ordering_arg: toán hạng không phải local hằng ⇒ None ⇒ unsupported "thứ tự bộ nhớ không phải hằng" ngay sau đó (dòng chỉ dịch số do V4-38d).	_ => None,
+crates/gt-codegen-llvm/src/lower.rs	3509	_ =>	AN TOÀN		Biến thể AtomicOrdering ngoài 0..4 ⇒ internal (ICE).	_ => return internal("biến thể AtomicOrdering lạ"),
+crates/gt-codegen-llvm/src/lower.rs	4081	_ =>	AN TOÀN		Chỉ tới được với AtomicFetchSub (arm ngoài chỉ nhận Swap/FetchAdd/FetchSub) ⇒ Sub đúng.	_ => AtomicRMWBinOp::Sub,
+crates/gt-codegen-llvm/src/lower.rs	4269	_ =>	AN TOÀN		Chỉ tới được với Rotr/Rotl (arm ngoài chỉ nhận Shl/Shr/Rotr/Rotl; nhánh trong chọn fshr/fshl theo op); đã có guard n<32 trước đó.	_ => {
+crates/gt-codegen-llvm/src/lower.rs	4345	_ =>	AN TOÀN		Caller (dòng 2716) chỉ gọi với AtomicNew/MutexNew/CellNew; None ⇒ internal "không thấy lang item".	_ => Lang::Cell,
+crates/gt-codegen-llvm/src/lower.rs	4869	_ =>	AN TOÀN		option_op (Kiểm kê GĐ1): đối số không đúng dạng ⇒ internal (ICE, không sinh nhị phân)	_ => return internal("Option::is_some/unwrap: đối số không đúng dạng"),
+crates/gt-codegen-llvm/src/lower.rs	5030	unwrap_or	AN TOÀN		get_abi_size của kiểu nguyên tử luôn vừa u32; u64→u32 lỗi chỉ khi kiểu >4GiB.	llvm(inst.set_alignment(u32::try_from(sz).unwrap_or(8)))?;
 crates/gt-codegen-llvm/src/ssa_agg.rs	34	_ =>	AN TOÀN		V4-38 `weight`: nhánh còn lại là số nguyên/thực/con trỏ = 1 ô (vô hướng); aggregate, vectơ, vectơ co giãn có nhánh riêng ở trên	_ => Some(1),
 crates/gt-codegen-llvm/src/ssa_agg.rs	46	unwrap_or	AN TOÀN		V4-38: tràn `u64` khi tính trọng số (None) ⇒ `u64::MAX` > trần ⇒ TỪ CHỐI (fail-closed)	let w = weight(t, &mut memo).unwrap_or(u64::MAX);
 crates/gt-conc/src/lib.rs	74	_ =>	AN TOÀN		không truy ngược được biến thể ordering ⇒ None ⇒ E0503 (từ chối)	_ => None,

@@ -1030,3 +1030,11 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 - Gốc: `sig_matches` so kiểu đã xoá vùng nên coi `Self` và `S<'a>` là một; `regions_compatible` bỏ vị trí của `Self` rồi so theo số thứ tự, nên hai bên lệch hàng mà vẫn khớp.
 - Sửa: `RegionSig::self_at` ghi chỗ viết `Self`; khi `Self` mang lifetime thì impl phải viết `Self` ở đúng chỗ của trait.
 - Hồi quy: `E0311_impl_swaps_self_and_named_param.gt`, `E0311_impl_self_under_foreign_borrow.gt`, `E0311_impl_swaps_self_in_result.gt`, đối chứng `trait_impl_self_or_name_without_lifetime.gt`, họ F4 của `region_sig_oracle.rs`.
+
+## FB-SEC-2 — bản tạm `agg.tmp` chứa Secret không bao giờ được xoá (2026-12-22)
+
+- **VI PHẠM VẾ XOÁ B6** (bí mật còn nguyên trên stack sau khi hàm trả về; không phải lỗi an toàn bộ nhớ). Tìm bằng đọc chéo khác họ mô hình.
+- Dạng: giá trị lớn hơn 1 024 ô có chứa `Secret` được đặt vào struct, enum hoặc tuple khác: `W { b: b }`, `Some(b)`, `(a, b)`.
+- Gốc (`gt-codegen-llvm/src/lower.rs`, `aggregate`): toán hạng lớn được chép qua một `alloca` tạm. Ô này không có trong MIR nên không lệnh xoá nào phủ nó. Các đường `repeat`, trả về và tham số đã loại kiểu chứa `Secret` từ trước, riêng `aggregate` thì chưa.
+- Sửa: nguồn và đích là hai local khác nhau, không qua `Deref`, thì chép thẳng vào đích. Không chứng minh được rời nhau thì từ chối (exit 3). Số lần xoá không đổi.
+- Test: `secret_wipe.rs`, bộ kiểm IR nay theo dõi cả `memmove`/`memcpy` và có ba chương trình lớn; trước sửa có 6 vi phạm, sau sửa 0.

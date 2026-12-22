@@ -483,3 +483,8 @@ Mỗi lần đọc `□` có thể chạy mã. M8 không suy giá trị từ l�
 ### TRAITSEL (2026-12-22)
 
 Khi một ràng buộc impl còn chứa biến suy luận, M4 giữ ứng viên để kiểm nghĩa vụ sau. Nhiều ứng viên cùng ưu tiên có thể gây E0309 trước khi mặc định hoá literal. Chú thích kiểu người nhận để phân biệt. Khi kiểm kiểu suy ra theo giá trị, M4 từ chối bảo thủ bằng E0301 nếu cần mở ADT có đối số ở độ sâu từ 32, hoặc thiếu định nghĩa hay sai số đối số.
+
+## `Secret` bọc con trỏ heap (ghi 2026-12-22)
+- `Secret<Owned<T>>` được nhận, nhưng khi chết chỉ `size_of` byte của chính `Secret` (con trỏ) bị ghi 0. Dữ liệu trên heap được trả cho bộ cấp phát mà KHÔNG xoá. Đo trên IR: `gritrt_heap_free(ptr, 8, 8)` rồi mới `gritrt_secret_wipe(ô con trỏ, 8)`.
+- Dùng `Owned<Secret<T>>`: vùng heap được xoá trước khi trả (`owned_into_inner_and_spawn_wipe_their_heap_copies`).
+- `Secret<Text>`, `Secret<Vec<T>>`: cùng đường drop glue, CHƯA KIỂM bằng chương trình. Đổi hành vi là đổi hợp đồng TCB B6, chờ Giang quyết.
