@@ -993,7 +993,15 @@ impl<'a> Ctx<'a> {
             for _ in 0..nl {
                 match reborrow.get(&cur) {
                     // tham số có thêm một lần gán ngầm (giá trị lúc vào) nên KHÔNG phải mắt xích đơn-gán
-                    Some(&r) if root_count[cur] == 1 && !is_arg(cur) && is_slice_ref(r) => cur = r,
+                    // FB-OBLIG-LEN-1: mắt xích bị mượn `&!` có thể đã trỏ sang lát khác qua con trỏ (ghi qua con trỏ không tính là một lần gán)
+                    Some(&r)
+                        if root_count[cur] == 1
+                            && !is_arg(cur)
+                            && !self_borrowed[cur]
+                            && is_slice_ref(r) =>
+                    {
+                        cur = r;
+                    }
                     _ => break,
                 }
             }

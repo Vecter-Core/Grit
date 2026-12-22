@@ -77,8 +77,9 @@ fn an_index_that_aborts_is_never_reported_as_proven() {
         wrong.is_empty(),
         "M7 nói đã chứng minh nhưng chạy thì vượt biên: {wrong:#?}"
     );
+    // 30 = mọi trường hợp lát không đổi, trừ đường qua tuple (không theo dõi độ dài trong tuple)
     assert!(
-        aborted > 60 && proven > 30,
+        aborted > 60 && proven >= 30,
         "bộ sinh quá yếu: abort {aborted}, chứng minh {proven}"
     );
 }

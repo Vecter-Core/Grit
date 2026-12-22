@@ -1074,3 +1074,10 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 - Gốc: chỉ số ở vế trái không được xét; điều kiện nhiễm của kết quả và của tham số ghi ra lệch nhau; tập trỏ-tới quên `[v; n]` và ép kiểu.
 - Oan: kiểu tự chứa mình (`Node { next: Option<&Node> }`) chạm giới hạn độ sâu nên bị coi là có `Secret`. Nay nhớ ADT đã xét.
 - Vẫn là giới hạn đã ghi: không theo luồng điều khiển (`⎇ bí_mật { x ← 0 } ⇝ { x ← 1 }`).
+
+## FB-OBLIG-LEN-1 — M7 tưởng hai lát cùng độ dài dù lát ở giữa đã bị đổi qua con trỏ (2026-12-22)
+
+- `μm ≔ long; set(&!m, short); t ≔ m; ⎇ 5 < long.len() { t[5] }`: M7 nói chỉ số trong biên. `--checks=proven` (THỬ NGHIỆM) xoá chốt ⇒ đọc ngoài
+  mảng, in rác. Chế độ mặc định giữ chốt nên vẫn abort đúng.
+- Gốc: `root_of` đi qua mắt xích `m` chỉ vì `m` được gán một lần; ghi qua `&!m` không tính là gán. V3-12e chỉ kiểm hai đầu chuỗi.
+- Tìm bằng đọc chéo khác họ mô hình. Oracle `gt-driver/tests/slice_len_oracle.rs` (216 chương trình): 80 sai trước sửa, 0 sau sửa.
