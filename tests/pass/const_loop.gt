@@ -1,0 +1,17 @@
+// expect: pass
+□ N: u32 ≔ 10u32;
+□ M: u32 ≔ 2u32 + 3u32;
+□ SIZE: usize ≔ 4usize;
+ƒ lt() → () ! ∅ { μi ≔ 0u32; ⟳ i < N { i ← i +% 1u32; } }
+ƒ le() → () ! ∅ { μi ≔ 0u32; ⟳ i <= N { i ← i +% 1u32; } }
+ƒ gt() → () ! ∅ { μi ≔ 20u32; ⟳ i > N { i ← i -% 1u32; } }
+ƒ ge() → () ! ∅ { μi ≔ 20u32; ⟳ i >= N { i ← i -% 1u32; } }
+ƒ explicit() → () ! ∅ { μi ≔ 0u32; ⟳ i < N ↓ N - i { i ← i +% 1u32; } }
+ƒ expr() → () ! ∅ { μi ≔ 0u32; ⟳ i < M { i ← i +% 1u32; } }
+ƒ main() → u32 ! ∅ {
+  a ≔ [7u32; 4];
+  μi ≔ 0usize;
+  μs ≔ 0u32;
+  ⟳ i < SIZE { s ← s +% a[i]; i ← i +% 1usize; }
+  s
+}

@@ -111,6 +111,14 @@ fn accepted_programs_never_run_out_of_fuel() {
             (true, true, _) => unreachable!(),
         };
         *tally.entry(key).or_default() += 1;
+        if p.src.contains("□ BOUND") {
+            let k = if accepted {
+                "□: chấp nhận"
+            } else {
+                "□: bác"
+            };
+            *tally.entry(k).or_default() += 1;
+        }
         // GÓI 12: chương trình có phép chia/dư (luật quan hệ chia/dư của bộ chứng minh, ADR-C16) phải thật sự được sinh và chấp nhận
         if p.src.contains(" / ") || p.src.contains(" % ") {
             let k = if accepted {

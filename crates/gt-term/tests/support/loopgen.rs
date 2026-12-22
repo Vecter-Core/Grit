@@ -15,6 +15,7 @@ pub struct Prog {
 pub struct LGen {
     rng: Rng,
     n: usize,
+    constants: String,
     ty: &'static str,
     signed: bool,
 }
@@ -32,6 +33,7 @@ impl LGen {
         LGen {
             rng,
             n: 0,
+            constants: String::new(),
             ty,
             signed,
         }
@@ -54,7 +56,18 @@ impl LGen {
     fn bound(&mut self, vars: &[String]) -> String {
         if self.rng.chance(55) || vars.is_empty() {
             let v = 1 + self.small();
-            self.lit(v)
+            if v % 3 == 0 {
+                let name = self.fresh("BOUND");
+                self.constants.push_str(&format!(
+                    "□ {name}: {} ≔ {} + {};\n",
+                    self.ty,
+                    self.lit(v - 1),
+                    self.lit(1)
+                ));
+                name
+            } else {
+                self.lit(v)
+            }
         } else {
             vars[self.rng.below(vars.len() as u64) as usize].clone()
         }
@@ -209,6 +222,7 @@ impl LGen {
             "ƒ entry({}) → {t} ! ∅ {{ {body}a0 }}\n",
             params.join(", ")
         ));
+        src.insert_str(0, &self.constants);
         Prog {
             src,
             ty: t,
