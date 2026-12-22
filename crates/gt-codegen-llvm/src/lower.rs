@@ -1981,7 +1981,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         match rv {
             Rvalue::Aggregate(kind, ops) => {
                 let dp = self.place(fx, dest)?;
-                return self.aggregate(fx, dp.ptr, &dp.ty, kind, ops);
+                return self.aggregate(fx, dest, dp.ptr, &dp.ty, kind, ops);
             }
             Rvalue::Repeat(op, n) => {
                 let dp = self.place(fx, dest)?;
@@ -1998,6 +1998,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
     fn aggregate(
         &mut self,
         fx: &mut Fx<'ctx, '_>,
+        dest: &Place,
         dp: PointerValue<'ctx>,
         dty: &Ty,
         kind: &AggregateKind,
@@ -2010,6 +2011,15 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         for op in ops {
             if let Some(src) = self.big_source(fx, op)? {
                 if src.fresh {
+                    vals.push(AggVal::Big(src.ptr, src.lt));
+                } else if self.t.db.contains_secret(&src.ty) {
+                    // FB-SEC-2 (vế xoá B6): `agg.tmp` không có trong MIR nên không điểm xoá nào phủ nó. Nguồn và đích là hai local khác nhau, không qua `Deref`
+                    // ⇒ rời nhau: chép thẳng nguồn → đích ở vòng ghi. Không chứng minh được thì từ chối, không để lại bản sao chưa xoá.
+                    if !Self::disjoint_locals(dest, op) {
+                        return unsupported(
+                            "dựng giá trị từ phần tử lớn (> 1 024 ô) chứa Secret mà đích có thể chồng lên nguồn",
+                        );
+                    }
                     vals.push(AggVal::Big(src.ptr, src.lt));
                 } else {
                     let tmp = self.entry_alloca(fx, src.lt, "agg.tmp")?;
@@ -2066,6 +2076,15 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             }
         }
         Ok(())
+    }
+
+    /// Toán hạng là chỗ của một local KHÁC local đích, và cả hai không đi qua `Deref` ⇒ hai vùng nhớ rời nhau.
+    fn disjoint_locals(dest: &Place, op: &Operand) -> bool {
+        let (Operand::Copy(p) | Operand::Move(p)) = op else {
+            return false;
+        };
+        let direct = |p: &Place| !p.projection.iter().any(|e| matches!(e, PlaceElem::Deref));
+        p.local != dest.local && direct(p) && direct(dest)
     }
 
     /// V4-38c: kiểu LLVM `lt` có trọng số ô > `MAX_SSA_AGGREGATE_WEIGHT` (cùng hàm `weight` với bộ quét `ssa_agg`; tràn `u64` ⇒ coi là lớn).
