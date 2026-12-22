@@ -144,7 +144,15 @@ fn anchor(
                     {
                         j += 1;
                     }
-                    a.after[j].push(c.text.clone());
+                    // Chỉ chú thích đầu tiên còn nằm cuối dòng. Những chú thích
+                    // tiếp theo dùng quy tắc dòng riêng ngay từ lần định dạng đầu.
+                    if a.after[j].is_empty() {
+                        a.after[j].push(c.text.clone());
+                    } else if j + 1 < base_len {
+                        a.before[j + 1].push(c.text.clone());
+                    } else {
+                        a.eof.push(c.text.clone());
+                    }
                 }
                 None => a.before[0].push(c.text.clone()),
             }
@@ -219,16 +227,8 @@ pub(crate) fn place(src: &str, base: &str, edition: u32) -> Result<String, Place
             out.push_str(gap);
         }
         out.push_str(&base[start..end]);
-        for (k, c) in a.after[j].iter().enumerate() {
-            if k == 0 {
-                out.push_str("  ");
-            } else {
-                // V3-27: comment cuối dòng thứ hai trở đi cùng gắn vào MỘT token (ngoặc nguồn bị bỏ: `( 1 // c1 ) // c2`)
-                // không được nối vào comment trước (sẽ thành một comment duy nhất ⇒ E1301): xuống dòng cùng thụt lề
-                let ind = line_indent(&out);
-                out.push('\n');
-                out.push_str(&ind);
-            }
+        for c in &a.after[j] {
+            out.push_str("  ");
             out.push_str(c);
         }
         trail_pending = !a.after[j].is_empty();
