@@ -617,9 +617,9 @@ crates/gt-types/src/db.rs	399	_ =>	AN TOÀN		holds_glue_source/drop_glue (ADR-C1
 crates/gt-types/src/db.rs	412	_ =>	AN TOÀN		contains_lang: tham chiếu/nguyên thuỷ/lát/hàm không SỞ HỮU Secret (move tham chiếu không cần xoá chỗ của nó)	_ => false,
 crates/gt-types/src/db.rs	557	unwrap_or	AN TOÀN		drop glue (ADR-C18): ADT thiếu ⇒ Err (E0318/ICE); chuyển chỉ số u32; chỉ impl người dùng đã qua kiểm mới được gọi (Drop của prelude là thân rỗng)	out.push((u32::try_from(i).unwrap_or(u32::MAX), t, g));
 crates/gt-types/src/db.rs	661	unwrap_or	AN TOÀN		drop glue (ADR-C18): ADT thiếu ⇒ Err (E0318/ICE); chuyển chỉ số u32; chỉ impl người dùng đã qua kiểm mới được gọi (Drop của prelude là thân rỗng)	out.push((u32::try_from(vi).unwrap_or(u32::MAX), fs));
-crates/gt-types/src/db.rs	738	is_none_or	AN TOÀN		không tra được module của lang item ⇒ coi là thuộc prelude ⇒ `Secret` chưa chứng minh ⇒ từ chối E0318 (fail-closed)	.is_none_or(|s| s.module == module)
-crates/gt-types/src/db.rs	797	_ =>	AN TOÀN		eq_able/eq_usable (Kiểm kê GĐ1): mặc định KHÔNG so được (false); ADT thiếu trong db ⇒ không có impl Eq ⇒ false (từ chối)	_ => false,
-crates/gt-types/src/db.rs	839	_ =>	AN TOÀN		eq_able/eq_usable (Kiểm kê GĐ1): mặc định KHÔNG so được (false); ADT thiếu trong db ⇒ không có impl Eq ⇒ false (từ chối)	_ => false,
+crates/gt-types/src/db.rs	742	is_none_or	AN TOÀN		không tra được module của lang item ⇒ coi là thuộc prelude ⇒ `Secret` chưa chứng minh ⇒ từ chối E0318 (fail-closed)	.is_none_or(|s| s.module == module)
+crates/gt-types/src/db.rs	801	_ =>	AN TOÀN		eq_able/eq_usable (Kiểm kê GĐ1): mặc định KHÔNG so được (false); ADT thiếu trong db ⇒ không có impl Eq ⇒ false (từ chối)	_ => false,
+crates/gt-types/src/db.rs	843	_ =>	AN TOÀN		eq_able/eq_usable (Kiểm kê GĐ1): mặc định KHÔNG so được (false); ADT thiếu trong db ⇒ không có impl Eq ⇒ false (từ chối)	_ => false,
 crates/gt-types/src/exhaust.rs	35	_ =>	AN TOÀN		kiểu không phải int/char ⇒ None ⇒ miền vô hạn, chỉ nhánh bắt-mọi-thứ phủ được	_ => None,
 crates/gt-types/src/exhaust.rs	40	unwrap_or	AN TOÀN		u128 đã bị loại khỏi mô hình miền (all_ctors trả None); các IntTy còn lại vừa i128 nên unwrap_or không bao giờ chạy	i128::try_from(v).unwrap_or(i128::MAX)
 crates/gt-types/src/exhaust.rs	101	_ =>	AN TOÀN		hàng không khớp ctor bị loại khỏi ma trận ⇒ chỉ làm báo thiếu nhiều hơn (E0305), không bao giờ ít hơn	_ => None,
