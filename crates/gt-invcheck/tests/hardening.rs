@@ -35,3 +35,9 @@ fn missing_terminator() {
     b.blocks[0].terminator = None;
     refuses(&b);
 }
+#[test]
+fn no_rank_evidence() {
+    let (out, term) = check_body_term(&body(), &[], &Default::default(), &Default::default());
+    assert!(out.gave_up.is_none());
+    assert!(!term.all_proven());
+}
