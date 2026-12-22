@@ -368,7 +368,13 @@ fn index_before_deep() {
         for _ in 0..50000 {
             t = Ty::Array(Box::new(t), 1);
         }
-        m.decls[0].params[0] = Ty::Array(Box::new(t), 1 << 32);
+        let oversized = |element| Ty::Array(Box::new(element), 1 << 32);
+        m.decls[0].params[0] = Ty::Struct(vec![oversized(Ty::I8), t]);
+        assert_eq!(count(&verify(m), "G0309"), 1);
+        let Ty::Struct(fields) = &mut m.decls[0].params[0] else {
+            unreachable!()
+        };
+        m.decls[0].params[0] = oversized(fields.pop().unwrap());
         assert_eq!(count(&verify(m), "G0309"), 1);
         return;
     }
