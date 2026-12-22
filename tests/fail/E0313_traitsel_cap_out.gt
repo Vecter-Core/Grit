@@ -1,0 +1,6 @@
+// expect: fail E0313
+ƒ main() ! {io} {
+  o ≔ root_out();
+  f: ƒ(&Cap<Out>, u64) ! {io} ≔ Cap::write_u64;
+  f(&o, 7u64);
+}
