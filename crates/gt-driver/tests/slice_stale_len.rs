@@ -1,6 +1,7 @@
 //! FB-C20 / Seed 1.0 S7 (đọc mã đối kháng nhóm C): kiểm biên của `s[a..b]`, `s[i] ← …`, `s[i].m(…)` dùng ĐỘ DÀI/CON TRỎ cũ khi biểu thức đứng sau
 //! (khối `{ s ← &khác[..]; … }`) gán lại `s` trước lúc dùng chỗ ⇒ đọc/ghi NGOÀI mảng thật ở LLVM (và "MIR không hợp lệ" ở thông dịch).
-//! Đúng: kiểm biên theo trạng thái TẠI LÚC DÙNG ⇒ abort (mã 70) ở mọi backend/hồ sơ.
+//! Q90: gán lại TRỰC TIẾP gốc của chỗ đang tính dở bị từ chối (E0403). Gán lại qua bí danh tạo trước (`ps ≔ &!s`) thì compiler không theo dõi:
+//! phải kiểm biên theo trạng thái TẠI LÚC DÙNG ⇒ abort (mã 70) ở mọi backend/hồ sơ.
 #![cfg(feature = "llvm")]
 use std::process::Command;
 
@@ -58,16 +59,40 @@ const CASES: [(&str, &str); 5] = [
     ),
 ];
 
+/// Ba dạng còn được nhận vì gán lại qua bí danh.
+fn aliased() -> Vec<(&'static str, String)> {
+    CASES
+        .iter()
+        .filter(|(n, _)| matches!(*n, "range_read" | "range_write" | "index_expr"))
+        .map(|(n, src)| {
+            // `{ s ← …` thành `{ *ps ← …`, với `ps` tạo ngay trước câu lệnh chứa nó
+            let at = src.find("{ s ←").expect("có chỗ gán lại");
+            let line = src[..at].rfind('\n').expect("có dòng trước") + 1;
+            let body = src[line..].replacen("{ s ←", "{ *ps ←", 1);
+            (*n, format!("{}  ps ≔ &!s;\n{body}", &src[..line]))
+        })
+        .collect()
+}
+
+#[test]
+fn reassigning_the_root_of_a_place_in_progress_is_rejected_q90() {
+    for (name, src) in CASES {
+        let (code, out) = exit_of(name, src, "llvm", "dev");
+        assert_eq!(code, Some(1), "{name}: phải bị từ chối\n{out}");
+        assert!(out.contains("E0403"), "{name}: thiếu E0403\n{out}");
+    }
+}
+
 #[test]
 fn bounds_are_checked_against_the_state_at_the_point_of_use_fb_c20() {
-    for (name, src) in CASES {
+    for (name, src) in aliased() {
         for (backend, profile) in [
             ("llvm", "dev"),
             ("llvm", "release"),
             ("llvm", "release-o2"),
             ("interpreter", "dev"),
         ] {
-            let (code, out) = exit_of(name, src, backend, profile);
+            let (code, out) = exit_of(name, &src, backend, profile);
             assert_eq!(
                 code,
                 Some(70),
