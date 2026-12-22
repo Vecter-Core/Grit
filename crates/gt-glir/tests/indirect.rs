@@ -176,3 +176,50 @@ fn dynamic_signature_and_target() {
         Outcome::Ub(_)
     ));
 }
+
+#[test]
+fn generated_indirect_calls() {
+    let mut seed = 0x51a7_u32;
+    for _ in 0..128 {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let widths = ["i8", "i16", "i32", "i64"];
+        let i = (seed >> 28) as usize % widths.len();
+        let t = widths[i];
+        let wrong = widths[(i + 1) % widths.len()];
+        let value = (seed >> 8) % 127;
+        let target = if seed & 1 == 0 { "fn @pick" } else { "%p" };
+        let s = format!(
+            "glir 1
+fn @pick(%a: i32, %x: {t}) -> {t} {{
+entry:
+  ret {t} %x
+}}
+fn @other(%a: i32, %x: {wrong}) -> {t} {{
+entry:
+  ret {t} {t} 0
+}}
+fn @main() -> {t} {{
+entry:
+  %p = select ptr i1 1, fn @pick, null
+  %r = icall {t} (i32, {t})({target}, i32 33, {t} {value})
+  ret {t} %r
+}}
+"
+        );
+        assert_eq!(run(&s), Outcome::Value(Some(value.into())));
+        for mutant in [
+            s.replace("fn @pick,", "fn @other,"),
+            s.replace(
+                &format!("icall {t} (i32, {t})"),
+                &format!("icall {t} (i32, {wrong})"),
+            )
+            .replace(&format!(", {t} {value})"), &format!(", {wrong} {value})")),
+        ] {
+            if target == "%p" {
+                assert!(matches!(run(&mutant), Outcome::Ub(_)), "{mutant}");
+            } else {
+                reject(&mutant, "G0117");
+            }
+        }
+    }
+}
