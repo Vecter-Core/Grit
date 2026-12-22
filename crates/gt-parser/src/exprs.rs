@@ -446,6 +446,14 @@ impl Parser {
                 let domain = Box::new(self.parse_range_nested()?);
                 self.expect(&TokenKind::Colon, "`:`")?;
                 let body = Box::new(self.parse_expr()?);
+                // FB-PARSE-1: thân là `⎇ ⌥ ⟳ ⚠` kết thúc ở `}`; toán tử đứng sau sẽ áp lên CẢ lượng từ, trái với cái người viết thấy
+                if matches!(
+                    body.kind,
+                    ExprKind::If { .. } | ExprKind::Match { .. } | ExprKind::Loop(_) | ExprKind::Unsafe { .. }
+                ) && binop_info(self.tok()).is_some()
+                {
+                    return Err(self.expected("hết thân lượng từ (đặt ngoặc quanh thân hoặc quanh cả lượng từ trước toán tử)"));
+                }
                 Ok(self.mk_expr(start, ExprKind::Quantifier { kind, var, domain, body }))
             }
             TokenKind::KwIf | TokenKind::KwMatch | TokenKind::LoopSym | TokenKind::KwUnsafe => {
