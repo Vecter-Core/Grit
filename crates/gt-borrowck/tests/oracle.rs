@@ -288,7 +288,8 @@ fn oracle_is_calibrated_on_the_corpus() {
 /// (nơi âm tính giả sẽ lộ ra) VÀ ≥ này chương trình oracle thấy vi phạm (độ nhạy của oracle trên loại đó).
 /// Lý do: quy tắc "ba" — với n ≥ 300 mẫu, một lỗi có tỉ lệ ≥ 1% bị bỏ sót với xác suất < 5%.
 const THRESHOLD: usize = 300;
-const PROGRAMS: u64 = 20_000;
+// ADR-023 §12 chặn pick qua giá trị hàm. Giữ các seed cũ và tăng số mẫu để phủ partial_move.
+const PROGRAMS: u64 = 24_000;
 
 /// `GT_ORACLE_PROGRAMS=n` chạy bản NHANH (đột biến mã nguồn dùng nó); chỉ bản đầy đủ mới kiểm ngưỡng độ phủ.
 fn programs() -> u64 {
@@ -299,7 +300,7 @@ fn programs() -> u64 {
 }
 
 fn quick() -> bool {
-    programs() != PROGRAMS
+    programs() < 20_000
 }
 
 #[derive(Default, Clone, Copy)]
@@ -712,6 +713,9 @@ fn oracle_arena_layout_model_accepts_valid_generations_and_catches_an_injected_o
 
 #[test]
 fn static_escape_oracle() {
+    common::good(
+        "▢ S<'a> { r: &'static i32, t: &'a i32 } ƒ probe(p: &'static i32) ! ∅ { x: i32 ≔ 1; s ≔ S { r: p, t: &x }; }",
+    );
     for indirect in [false, true] {
         for seed in 1..=100 {
             let src = support::progen::Gen::new(seed).static_escape(indirect);

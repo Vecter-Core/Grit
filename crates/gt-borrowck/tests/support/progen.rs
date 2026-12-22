@@ -1347,7 +1347,7 @@ impl Gen {
     pub fn static_escape(&mut self, indirect: bool) -> String {
         let n = self.k();
         let expr = if indirect {
-            "f ≔ need; f(&x)"
+            "f ≔ need; f(&x, &x)"
         } else if self.rng.below(2) == 0 {
             "S { r: &x, t: &x }"
         } else {
@@ -1355,7 +1355,7 @@ impl Gen {
         };
         format!(
             "▢ S<'a> {{ r: &'static i32, t: &'a i32 }}
-        ƒ need(x: &'static i32) → S<'static> ! ∅ {{ S {{ r: x, t: x }} }}
+        ƒ need(x: &'static i32, y: &i32) ! ∅ {{ }}
         ƒ probe(p: &'static i32) ! ∅ {{ x: i32 ≔ {n}; s ≔ {{ {expr} }}; }}"
         )
     }
