@@ -1,0 +1,6 @@
+// expect: fail E0311
+⊏ Tr { ƒ id<'a>(x: &'a i32) → &'a i32 ! {div}; }
+▢ R<'s> { p: &'s i32 }
+⊐ <'s> Tr for R<'s> { ƒ id<'a>(x: &'a i32) → &'s i32 ! {div} { core::exit(0u32) } }
+ƒ g<'a, T: Tr>(r: &'a i32, t: &T) → &'a i32 ! {div} { T::id(r) }
+ƒ main() → i32 ! ∅ { 0 }

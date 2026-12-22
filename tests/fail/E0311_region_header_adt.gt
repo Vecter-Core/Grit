@@ -1,0 +1,6 @@
+// expect: fail E0311
+▢ H<'h> { v: &'h i32 }
+⊏ Tr { ƒ id<'a>(x: &'a i32) → H<'a> ! {div}; }
+▢ R<'s> { p: &'s i32 }
+⊐ <'s> Tr for R<'s> { ƒ id<'a>(x: &'a i32) → H<'s> ! {div} { ⟳ { } } }
+ƒ main() → i32 ! ∅ { 0 }
