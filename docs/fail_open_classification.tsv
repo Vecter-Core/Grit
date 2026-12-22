@@ -458,6 +458,7 @@ crates/gt-secrets/src/lib.rs	165	unwrap_or	AN TOÀN		không bóc được nháy 
 crates/gt-secrets/src/lib.rs	266	is_some_and	GHI NHẬN		ADT không có trong db ⇒ coi là không chứa Secret ⇒ bỏ cảnh báo S201/S202; db luôn đủ sau M4 và bộ quét chỉ là cảnh báo vàng (nên là ICE nếu thành kiểm tra an toàn)	|| t.db.adts.get(d).is_some_and(|adt| match &adt.kind {
 crates/gt-secrets/src/lib.rs	279	_ =>	GHI NHẬN		kiểu khác (Param/Fn/Str...) coi là không chứa Secret; taint không xuyên hàm/generic là giới hạn đã tuyên bố, bộ quét chỉ vàng	_ => false,
 crates/gt-secrets/src/lib.rs	317	_ =>	AN TOÀN		cùng place_local_of_rvalue phân hoạch đủ mọi biến thể Rvalue hiện có (Ref/Len/Discriminant xử lý riêng); biến thể mới sẽ bị bỏ lặng lẽ nhưng chỉ ảnh hưởng cảnh báo vàng	_ => Vec::new(),
+crates/gt-secrets/src/lib.rs	324	_ =>	AN TOÀN		phần còn lại của Rvalue không đọc trực tiếp một chỗ (toán hạng đã do operand_locals thu); chỉ ảnh hưởng cảnh báo vàng S202	_ => Vec::new(),
 crates/gt-secrets/src/lib.rs	357	_ =>	AN TOÀN		Kiểu hàm của Callee::Value không xác định ⇒ unknown() trả hiệu ứng io; đây là giả định bảo thủ làm tăng cảnh báo S202, không bỏ cảnh báo.	_ => unknown(),
 crates/gt-secrets/src/lib.rs	407	_ =>	AN TOÀN		#allow ở thành viên impl/hàm không được thu ⇒ cảnh báo vẫn hiện (thêm cảnh báo, không bớt)	_ => {}
 crates/gt-secrets/src/lib.rs	605	is_some_and	AN TOÀN		S203: thiếu thông tin Secret ⇒ không phát cảnh báo bổ sung (S201/S202 vẫn chạy)	.is_some_and(|l| t.db.secret_used && t.db.contains_secret(&l.ty))
