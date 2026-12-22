@@ -1535,3 +1535,4 @@ missing_terminator
 no_rank_evidence
 ranking_keeps_truncated_report
 overlapping_cycles_keep_precondition_in_both_orders
+differential_returns
