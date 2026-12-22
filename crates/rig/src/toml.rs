@@ -230,6 +230,14 @@ mod tests {
     }
 
     #[test]
+    fn raw_control_characters_in_strings_are_rejected_fb_rig_1() {
+        for c in ['\u{1b}', '\u{1}', '\u{7f}', '\u{85}'] {
+            assert!(parse_string(&format!("\"a{c}b\""), 7).is_err(), "{c:?}");
+        }
+        assert!(parse_string("\"a\tb\"", 7).is_ok());
+    }
+
+    #[test]
     fn parses_manifest_shape() {
         let d = parse("# c\n[package]\nname = \"a\" # x\nversion = \"0.1.0\"\n\n[dependencies]\nb = { path = \"../b\" }\n").unwrap();
         assert_eq!(d["package"]["name"].0, Value::Str("a".into()));

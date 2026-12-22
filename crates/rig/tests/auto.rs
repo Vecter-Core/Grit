@@ -266,3 +266,30 @@ fn all_candidates_out_of_fuel_are_inconclusive() {
         "{so}"
     );
 }
+
+/// FB-RIG-1: mã hỏng cú pháp không được thành "0 hàm công khai", mã thoát 0; test trong thư mục con không được âm thầm bị bỏ qua.
+#[test]
+fn broken_source_and_nested_tests_are_not_silently_skipped_fb_rig_1() {
+    let d = project("broken", "◈ ƒ f(x: i32) → i32 ! ∅ { x + \n");
+    let o = rig(&d, &["test", "--auto"]);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o.stdout));
+
+    let d = project("nested", "◈ ƒ f(x: i32) → i32 ! ∅ { x }\n");
+    write(&d, "tests/data/ghi_chu.txt", "dữ liệu, không phải test\n");
+    let o = rig(&d, &["fmt", "--check"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    write(
+        &d,
+        "tests/sub/fail.gt",
+        "ƒ main() → () ! ∅ { core::abort() }\n",
+    );
+    for args in [&["test"][..], &["fmt", "--check"][..]] {
+        let o = rig(&d, args);
+        assert_ne!(o.status.code(), Some(0), "{args:?}: {}", text(&o.stdout));
+        assert!(
+            text(&o.stderr).contains("thư mục con"),
+            "{args:?}: {}",
+            text(&o.stderr)
+        );
+    }
+}
