@@ -1,0 +1,5 @@
+// expect: fail E0301
+// note: FB-TYXR-2 literal Self trên i32 phải báo E0301
+⊏ Mk { ƒ bad(&self) → Self ! ∅; }
+⊐ Mk for i32 { ƒ bad(&self) → Self ! ∅ { Self { x: 1 } } }
+ƒ main() → i32 ! ∅ { 0 }
