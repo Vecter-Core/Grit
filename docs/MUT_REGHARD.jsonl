@@ -1,0 +1,1 @@
+{"id": "f6e910b6ef22", "file": "crates/gt-types/src/validate.rs", "line": 280, "rule": "false → true", "old": "(Some(_), Some(ri)) if ri.is_empty() => false,", "new": "(Some(_), Some(ri)) if ri.is_empty() => true,", "status": "killed", "note": "", "source": "tự động"}
