@@ -1,0 +1,7 @@
+// expect: fail E0404
+// note: ADR-023 §14: U ghi vào T dưới &!T của kiểu hàm.
+ƒ store<X>(q: &!X, x: X) ! ∅ { *q ← x; }
+ƒ run<T, U>(q: &!T, u: U, f: ƒ(&!T, U) ! ∅) ! ∅ { f(q, u); }
+ƒ inner(o: &!Option<&'static i32>) ! ∅ { x: i32 ≔ 41; run(o, Option::Some(&x), store); }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ { μo: Option<&'static i32> ≔ Option::None; inner(&!o); c ≔ clob(7); ⌥ o { Option::Some(r) ↦ *r, Option::None ↦ 0 } }

@@ -1,0 +1,6 @@
+// expect: pass
+// note: ADR-023 §14: hàm chỉ đọc không buộc vùng của T với U; main trả 41.
+ƒ sum(a: &i32, b: &str) → i32 ! ∅ { *a }
+ƒ run<T: Copy, U: Copy>(t: T, u: U, f: ƒ(T, U) → i32 ! ∅) → U ! ∅ { n ≔ f(t, u); u }
+ƒ inner(k: &'static str) → &'static str ! ∅ { x: i32 ≔ 41; run(&x, k, sum) }
+ƒ main() → i32 ! ∅ { ⎇ inner("ab").len() > 1usize { 41 } ⇝ { 0 } }

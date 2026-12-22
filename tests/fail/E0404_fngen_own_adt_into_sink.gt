@@ -1,0 +1,8 @@
+// expect: fail E0404
+// note: ADR-023 §14: ADT có lifetime riêng của kiểu hàm chảy vào chỗ nhận cùng kiểu.
+▢ H<'a> { r: Option<&'a i32> }
+ƒ put<T>(q: &!T, p: T) ! ∅ { *q ← p; }
+ƒ run<Q>(q: Q, f: ƒ(Q, H) ! ∅) ! ∅ { x: i32 ≔ 41; f(q, H { r: Option::Some(&x) }); }
+ƒ inner(o: &!H<'static>) ! ∅ { run(o, put); }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ { μo: H<'static> ≔ H { r: Option::None }; inner(&!o); c ≔ clob(7); ⌥ o.r { Option::Some(r) ↦ *r, Option::None ↦ 0 } }
