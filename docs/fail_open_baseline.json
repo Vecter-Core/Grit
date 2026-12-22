@@ -233,6 +233,7 @@
 "crates/gt-mir/src/interp.rs|is_none_or|.is_none_or(|total| total > MAX_REPEAT_NODES)",
 "crates/gt-mir/src/interp.rs|is_some_and|.is_some_and(|g| t.db.contains_secret(g))",
 "crates/gt-mir/src/interp.rs|is_some_and|crate::types::place_ty(b, p).is_some_and(|ty| t.db.contains_secret(&self.sub_env(&ty)))",
+"crates/gt-mir/src/interp.rs|is_some_and|if old_cap != 0 && self.types.is_some_and(|t| t.db.secret_used) {",
 "crates/gt-mir/src/interp.rs|is_some_and|if prev.is_some_and(|p| srcs.contains(&p)) {",
 "crates/gt-mir/src/interp.rs|unwrap_or_default|let k = self.mir.keys.get(&node).cloned().unwrap_or_default();",
 "crates/gt-mir/src/interp.rs|unwrap_or|(V::Int(x, _), Ty::Char) => Ok(V::Char(u32::try_from(x).unwrap_or(0))),",
