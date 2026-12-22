@@ -970,3 +970,11 @@ Test đỏ 2f91ae1a gồm E0901_trait_a1_pre, E0901_trait_a5_post_only_g và E09
 - Module dựng tay có tham số mảng dài 2^32 chứa 50 000 tầng mảng. GL5 trả Index trước khi GL8 thấy phần tử sâu. Verifier tiếp tục gọi has_void và tràn stack.
 - 336e92a7, verify_v4::index_before_deep chạy trong tiến trình con, giữ cây đến khi thoát để loại Drop. Đỏ trước sửa và khi dùng lại verify.rs cũ (exit 101, stack overflow), xanh sau sửa (exit 0).
 - 6565b308 trả sớm cả khi GL5 lỗi, làm mất chẩn đoán G0309 của static (test statics đỏ). Bản cuối giữ lỗi chỉ số trong khi duyệt tiếp các trường, kiểm phần tử trước chỉ số mảng và ưu tiên GL8. Test fcb1d065 bổ sung trường sâu sau trường sai chỉ số. Drop cây do bên gọi sở hữu vẫn đệ quy.
+
+### FB-TRAITLT-1 (2026-12-22) — ÂM TÍNH GIẢ, UAF stack thực chạy
+
+Điều phối viên chạy a1 và đọc 7 thay vì 41 sau khi ghi đè stack. Qua `T: Leak`, chọn impl cho `Hold<'static>` với dữ liệu cục bộ vì Ty xoá vùng. Kiểm đầu đề trước khi mất thông tin vùng, E0311. Hồi quy `E0311_traitlt_a1.gt`.
+
+### FB-TRAITLT-2 (2026-12-22) — ÂM TÍNH GIẢ, UAF stack thực chạy
+
+Điều phối viên chạy a5 và đọc 7 thay vì 41 sau khi ghi đè stack. Self chỉ ở kết quả nên tập vùng Self lấy từ đầu vào rỗng. Impl buộc tham chiếu cục bộ vào vùng đầu đề rồi trả trong Self. Kiểm nguồn vùng đầu vào theo khai báo phương thức, E0311. Hồi quy `E0311_traitlt_a5.gt`. Cả hai có bộ sinh `tools/traitlt_oracle.py`.
