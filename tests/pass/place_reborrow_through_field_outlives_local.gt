@@ -1,0 +1,5 @@
+// expect: pass
+// note: FB-SLICE-1 (đột biến). Mượn lại qua trường `s.r` không giữ `s`: `s` hết phạm vi mà kết quả vẫn dùng được. 7.
+▢ S<'a> { n: i32, r: &!'a i32 }
+ƒ g<'a>(s: S<'a>) → &'a i32 ! ∅ { &*s.r }
+ƒ main() → i32 ! ∅ { μv ≔ 7; *g(S { n: 1, r: &!v }) }

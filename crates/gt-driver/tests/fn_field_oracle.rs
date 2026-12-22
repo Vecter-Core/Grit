@@ -99,3 +99,20 @@ fn regions_flow_through_a_reassigned_function_field() {
     }
     assert!(bad.is_empty(), "{} ca sai:\n{}", bad.len(), bad.join("\n"));
 }
+
+/// Kiểu tự chứa chính nó với đối số lớn gấp đôi mỗi tầng: bản sửa đầu của FB-FNFIELD-1 duyệt mãi (treo, 3,8 GB). Phải xong nhanh và vẫn xanh.
+#[test]
+fn a_type_that_doubles_at_each_level_does_not_hang() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let c = codes(
+            "▢ P<'a, T> { v: T, r: &'a i32, n: Option<&'a P<'a, (T, T)>> }\nƒ main() → i32 ! ∅ { x ≔ 7; p: P<i32> ≔ P { v: 1, r: &x, n: None }; *p.r }\n"
+                .to_string(),
+        );
+        let _ = tx.send(c);
+    });
+    let c = rx
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("bộ kiểm mượn không dừng trong 20 giây");
+    assert!(c.is_empty(), "{c:?}");
+}

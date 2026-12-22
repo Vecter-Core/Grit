@@ -1,0 +1,11 @@
+// expect: pass
+// note: FB-FNFIELD-1 (đột biến). Phần tử chép ra khỏi `Vec` không giữ Arena: vùng của Arena và của phần tử KHÔNG bị nối. 7.
+▢ Node<'a> { v: &'a i32, next: Option<&'a Node<'a>> }
+ƒ main() → i32 ! {mem} {
+  x ≔ 7;
+  n ≔ Node { v: &x, next: None };
+  μa ≔ Arena::new();
+  p: &Node ≔ { μv: Vec<&Node> ≔ Vec::new(&a); v.push(&n); v[0] };
+  a.reset();
+  *p.v
+}

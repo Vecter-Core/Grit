@@ -1,0 +1,11 @@
+// expect: fail E0406
+// note: FB-SLICE-1 (đột biến). Move nội dung biến thể trong khi `a` còn mượn đúng nội dung đó.
+ƒ eat(x: Owned<i32>) ! {mem} { }
+ƒ main() → i32 ! {mem} {
+  c ≔ root_alloc();
+  o: Option<Owned<i32>> ≔ Some(Owned::new(&c, 5));
+  ⌥ &o {
+    Some(a) ↦ { ⌥ o { Some(b) ↦ { eat(b); *Owned::get(a) }, None ↦ 0, } },
+    None ↦ 0,
+  }
+}
