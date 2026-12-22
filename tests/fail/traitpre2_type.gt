@@ -1,4 +1,4 @@
-// expect: E0901
+// expect: fail E0901
 ⊏ Tr { ƒ f(&self, n: i32) → i32 ! ∅ ⊳ (n as i64) > 0; }
 ▢ S { a: i32 }
 ⊐ Tr for S { ƒ f(&self, n: i32) → i32 ! ∅ ⊳ (n as i128) > 0 { 1 } }
