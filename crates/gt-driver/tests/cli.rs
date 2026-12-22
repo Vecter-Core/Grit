@@ -526,3 +526,73 @@ fn doctor_passes_on_a_healthy_environment_and_explains_failures() {
         "{out}"
     );
 }
+
+/// FB-CLI-1: `-o` không được nuốt cờ đứng sau, và không bị bỏ qua im lặng ở lệnh không ghi tệp (`fmt a.gt -o b.gt` từng ghi đè `a.gt`).
+#[test]
+fn output_flag_is_refused_where_it_would_be_ignored_or_swallow_a_flag() {
+    let d = scratch("cli_output_flag");
+    let src = "ƒ main() → i32 ! ∅ {    1 +% 2 }\n";
+    let a = write(&d, "a.gt", src);
+    let b = d.join("b.gt");
+    let o = gritc()
+        .arg("fmt")
+        .arg(&a)
+        .arg("-o")
+        .arg(&b)
+        .output()
+        .expect("chạy");
+    assert_eq!(code(&o), 3, "{}", err(&o));
+    assert_eq!(
+        std::fs::read_to_string(&a).expect("đọc"),
+        src,
+        "tệp gốc không được đổi"
+    );
+    let o = gritc()
+        .current_dir(&d)
+        .args(["build", "a.gt", "-o", "--deny-yellow"])
+        .output()
+        .expect("chạy");
+    assert_eq!(code(&o), 3, "{}", err(&o));
+    let o = gritc()
+        .arg("run")
+        .arg(&a)
+        .arg("--check")
+        .output()
+        .expect("chạy");
+    assert_eq!(code(&o), 3, "{}", err(&o));
+}
+
+/// FB-CLI-1: thiếu `main` là lỗi dùng (mã 3 theo bảng mã thoát), không phải lỗi nội bộ (mã 2).
+#[test]
+fn running_a_library_file_is_a_usage_error() {
+    let d = scratch("cli_no_main");
+    let lib = write(&d, "lib.gt", "ƒ f() → i32 ! ∅ { 1 }\n");
+    for extra in [&["--backend=interpreter"][..], &[][..]] {
+        let o = gritc()
+            .arg("run")
+            .arg(&lib)
+            .args(extra)
+            .output()
+            .expect("chạy");
+        assert_eq!(code(&o), 3, "{extra:?}: {}", err(&o));
+        assert!(err(&o).contains("main"), "{}", err(&o));
+    }
+}
+
+/// FB-INTERP-HEAP-1: khối heap chứa `Secret` đã xoá không phải khối đã trả.
+#[test]
+fn the_interpreter_drops_an_owned_secret_once() {
+    let d = scratch("cli_owned_secret");
+    let p = write(
+        &d,
+        "p.gt",
+        "ƒ main() → i32 ! {mem} { c ≔ root_alloc(); o ≔ Owned::new(&c, Secret::new(42)); 0 }\n",
+    );
+    let o = gritc()
+        .arg("run")
+        .arg(&p)
+        .arg("--backend=interpreter")
+        .output()
+        .expect("chạy");
+    assert_eq!(code(&o), 0, "{}", err(&o));
+}
