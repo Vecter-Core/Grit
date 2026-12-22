@@ -1,0 +1,12 @@
+// expect: fail E0311
+// note: FB-TRAITLT-4: trait ghi `&'a S<'b>`, impl ghi `&'a Self`: suy sai `'s: 'a`; trước sửa trả 42 từ stack đã giải phóng.
+▢ S<'s> { r: &'s i32 }
+⊏ Tr { ƒ f<'a, 'b>(&self, p: &'a S<'b>, q: Self) → &'a i32 ! ∅; }
+⊐ <'s> Tr for S<'s> { ƒ f<'a, 'b>(&self, p: &'a Self, q: S<'b>) → &'s i32 ! ∅ { self.r } }
+ƒ call<'a, 'b, X: Tr>(x: &X, p: &'a S<'b>, q: X) → &'a i32 ! ∅ { x.f(p, q) }
+ƒ bad<'a, 'b>(p: &'a S<'b>) → &'a i32 ! ∅ {
+  local ≔ 42i32;
+  s ≔ S { r: &local };
+  call(&s, p, S { r: &local })
+}
+ƒ main() → i32 ! ∅ { x ≔ 1i32; k ≔ S { r: &x }; *bad(&k) }
