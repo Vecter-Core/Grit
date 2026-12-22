@@ -16,6 +16,7 @@ pub struct LGen {
     rng: Rng,
     n: usize,
     constants: String,
+    use_constants: bool,
     ty: &'static str,
     signed: bool,
 }
@@ -34,6 +35,7 @@ impl LGen {
             rng,
             n: 0,
             constants: String::new(),
+            use_constants: false,
             ty,
             signed,
         }
@@ -56,7 +58,7 @@ impl LGen {
     fn bound(&mut self, vars: &[String]) -> String {
         if self.rng.chance(55) || vars.is_empty() {
             let v = 1 + self.small();
-            if v % 3 == 0 {
+            if self.use_constants && v % 3 == 0 {
                 let name = self.fresh("BOUND");
                 self.constants.push_str(&format!(
                     "□ {name}: {} ≔ {} + {};\n",
@@ -169,6 +171,16 @@ impl LGen {
         };
         vars.push(i.clone());
         format!("μ{i} ≔ {init}; ⟳ {cond}{variant} {{ {inner}{extra}{ret}{step} }} ")
+    }
+
+    /// Giữ nguyên chương trình cũ cho từng seed và thêm bản □ khi có
+    /// cận thay được. Hai bản dùng cùng đối số và cùng ngân sách nhiên liệu.
+    pub fn programs(seed: u64) -> impl Iterator<Item = Prog> {
+        let mut generator = Self::new(seed);
+        generator.use_constants = true;
+        let named = generator.program();
+        let extra = (!generator.constants.is_empty()).then_some(named);
+        std::iter::once(Self::new(seed).program()).chain(extra)
     }
 
     pub fn program(&mut self) -> Prog {

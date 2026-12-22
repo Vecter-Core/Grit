@@ -47,9 +47,8 @@ fn accepted_programs_never_run_out_of_fuel() {
     let n = programs();
     let mut tally: BTreeMap<&'static str, u64> = BTreeMap::new();
     let mut codes: BTreeMap<String, u64> = BTreeMap::new();
-    for seed in 1..=n {
-        let mut g = loopgen::LGen::new(seed);
-        let p = g.program();
+    for (seed, p) in (1..=n).flat_map(|seed| loopgen::LGen::programs(seed).map(move |p| (seed, p)))
+    {
         let t = common::run(&[("main.gt", p.src.as_str())]);
         assert!(
             t.report.diagnostics.is_empty(),
@@ -148,6 +147,10 @@ fn accepted_programs_never_run_out_of_fuel() {
         get("có chia: chấp nhận") >= 20,
         "chỉ {} chương trình có chia/dư được chấp nhận: bộ sinh không còn phủ luật chia/dư",
         get("có chia: chấp nhận")
+    );
+    assert!(
+        get("□: chấp nhận") >= 50 && get("□: bác") >= 100,
+        "thiếu chương trình có cận □ được chấp nhận hoặc bị bác"
     );
     for c in ["E0701", "E0702", "E0703"] {
         assert!(
