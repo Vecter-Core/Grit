@@ -53,7 +53,7 @@ pub(crate) struct Gen<'a> {
     adt_low: usize,
     /// Lần đầu một chốt chặn phòng thủ bị chạm tới ⇒ ICE (fail-closed, nguyên tắc P3): `check_body` báo E9901 thay vì kết luận.
     pub ice: Option<String>,
-    pub restricted_fn: Option<Span>,
+    pub restricted_fn: Option<(Span, &'static str)>,
     cur: (Option<Location>, Span),
     /// đột biến đang chọn (chỉ có khi bật feature `mutant-probe`)
     #[cfg(feature = "mutant-probe")]
@@ -331,6 +331,38 @@ impl<'a> Gen<'a> {
             .collect()
     }
 
+    /// ADR-023 §14 khi DỰNG ADT: trường kiểu hàm nhắc tham số kiểu buộc bó vùng của ADT thành một (ADT có trường hàm là bất biến).
+    fn adt_fn_fields(&mut self, d: gt_resolve::DefId, v: usize, args: &[Ty], dslots: &Slots) {
+        let Some(adt) = self.db.adts.get(&d) else {
+            self.defend("dựng ADT: không có trong cơ sở kiểu");
+            return;
+        };
+        let decls: Vec<Ty> = match &adt.kind {
+            AdtKind::Struct(fs) => fs.iter().map(|f| f.ty.clone()).collect(),
+            AdtKind::Enum(vs) => vs.get(v).map(|v| v.fields.clone()).unwrap_or_default(),
+        };
+        let insts = gt_mir::types::variant_fields(self.db, d, v as u32, args);
+        if decls.len() != insts.len() {
+            self.defend("dựng ADT: số trường khai báo và đã thế không khớp");
+            return;
+        }
+        for (decl, inst) in decls.iter().zip(&insts) {
+            let mut fns = Vec::new();
+            fn_types(decl, inst, &mut fns);
+            for (fd, fi) in fns {
+                let mut pvars = BTreeMap::new();
+                self.fn_generic_regions(fd, fi, &mut pvars);
+                if !pvars.is_empty() {
+                    let all = flat(dslots);
+                    for w in all.windows(2) {
+                        self.add(w[0], w[1]);
+                        self.add(w[1], w[0]);
+                    }
+                }
+            }
+        }
+    }
+
     fn operand_slots(&mut self, o: &Operand) -> Slots {
         // ADR-023 §12. Mỗi vùng đầu vào độc lập. ADR-042 đã buộc
         // từng đầu ra với mọi đầu vào ở điểm gọi.
@@ -378,7 +410,10 @@ impl<'a> Gen<'a> {
                             || (inputs.contains(r) && outputs.insert(r))
                     })
                 {
-                    self.restricted_fn.get_or_insert(self.cur.1);
+                    self.restricted_fn.get_or_insert((
+                        self.cur.1,
+                        "kiểu giá trị hàm không biểu diễn được ràng buộc vùng của chữ ký, hãy gọi trực tiếp",
+                    ));
                 }
             } else {
                 self.defend("giá trị hàm thiếu RegionSig");
@@ -611,6 +646,7 @@ impl<'a> Gen<'a> {
                         return;
                     }
                     let invariant = self.adt_invariant(*d) || self.ty_invariant(&dty);
+                    self.adt_fn_fields(*d, *v as usize, args, &dslots);
                     for (i, (op, ty)) in ops.iter().zip(fields).enumerate() {
                         let src = self.operand_slots(op);
                         let dst = self.field_slots(*d, *v as usize, i, &ty, &dslots);
@@ -846,12 +882,116 @@ impl<'a> Gen<'a> {
             (Ty::Array(d, _), Ty::Array(i, _))
             | (Ty::Slice(d), Ty::Slice(i))
             | (Ty::RawPtr(_, d), Ty::RawPtr(_, i)) => self.walk(d, i, pos, names, pvars, out),
-            (Ty::Fn(..), _) | (_, Ty::Fn(..)) => true,
+            (Ty::Fn(..), _) => self.fn_generic_regions(decl, inst, pvars),
+            (_, Ty::Fn(..)) => true,
             (d, i) => {
                 // kiểu nguyên thuỷ cùng loại: không vị trí nào
                 let ok = self.nslots(i) == 0 && self.nslots(d) == 0;
                 if !ok {
                     self.defend("walk: kiểu khai báo và kiểu đã thế không cùng dạng");
+                }
+                ok
+            }
+        }
+    }
+
+    /// ADR-023 §14 (FB-BCK-STATIC-3). `Ty::Fn` không mang vùng, nên quan hệ vùng mà giá trị hàm tạo ra giữa các tham số KIỂU
+    /// (mượn từ tham số sang kết quả, ghi tham số này vào tham số kia) phải áp ngay tại nơi thế tham số kiểu: đồng nhất vùng của
+    /// chúng, hoặc từ chối khi quan hệ dính tới tham chiếu của riêng kiểu hàm.
+    fn fn_generic_regions(
+        &mut self,
+        decl: &Ty,
+        inst: &Ty,
+        pvars: &mut BTreeMap<ParamId, Vec<usize>>,
+    ) -> bool {
+        let (Ty::Fn(dp, dr, _), Ty::Fn(ip, ir, _)) = (decl, inst) else {
+            return self.defend("walk: kiểu hàm khai báo và kiểu đã thế không cùng dạng");
+        };
+        if dp.len() != ip.len() {
+            return self.defend("walk: kiểu hàm khác số tham số");
+        }
+        let mut f = FnUse::default();
+        for (d, i) in dp.iter().zip(ip) {
+            if !self.fn_use(d, i, false, &mut f) {
+                return false;
+            }
+        }
+        let own_in = f.own;
+        // kết quả có thể mượn từ mọi đầu vào: mọi vị trí ở kết quả là đích của quan hệ
+        if !self.fn_use(dr, ir, true, &mut f) {
+            return false;
+        }
+        // chỉ tham số kiểu được thế bằng kiểu có vùng mới có gì để mất
+        if f.params.is_empty() || !(f.param_sink || f.own_sink) {
+            return true;
+        }
+        if f.nested || own_in || f.own_sink {
+            self.restricted_fn.get_or_insert((
+                self.cur.1,
+                "kiểu hàm chứa tham số kiểu mang tham chiếu cùng tham chiếu riêng của nó, không theo dõi được vùng; hãy gọi trực tiếp hoặc dùng tham số kiểu cho mọi vị trí",
+            ));
+        }
+        let mut all: Vec<usize> = Vec::new();
+        for (p, n) in f.params {
+            let v = pvars.entry(p).or_default();
+            while v.len() < n {
+                let x = self.n;
+                self.n += 1;
+                v.push(x);
+            }
+            all.extend(v.iter().take(n));
+        }
+        for w in all.windows(2) {
+            self.add(w[0], w[1]);
+            self.add(w[1], w[0]);
+        }
+        true
+    }
+
+    /// Duyệt một tham số/kết quả của kiểu hàm khai báo. `sink`: vị trí có thể NHẬN tham chiếu (kết quả, dưới `&!`, chỗ bất biến).
+    fn fn_use(&mut self, d: &Ty, i: &Ty, sink: bool, f: &mut FnUse) -> bool {
+        match (d, i) {
+            (Ty::Param(p), i) => {
+                let n = self.nslots(i);
+                if n > 0 {
+                    f.params.insert(*p, n);
+                    f.param_sink |= sink || self.ty_invariant(i);
+                }
+                true
+            }
+            (Ty::Ref(m, d), Ty::Ref(_, i)) => {
+                f.own = true;
+                f.own_sink |= sink;
+                self.fn_use(d, i, sink || *m, f)
+            }
+            (Ty::RawPtr(_, d), Ty::RawPtr(_, i)) => self.fn_use(d, i, true, f),
+            (Ty::Array(d, _), Ty::Array(i, _)) | (Ty::Slice(d), Ty::Slice(i)) => {
+                self.fn_use(d, i, sink, f)
+            }
+            (Ty::Tuple(d), Ty::Tuple(i)) if d.len() == i.len() => {
+                d.iter().zip(i).all(|(d, i)| self.fn_use(d, i, sink, f))
+            }
+            (Ty::Adt(dd, da), Ty::Adt(di, ia)) if dd == di && da.len() == ia.len() => {
+                let Some(lt) = self.db.adts.get(dd).map(|a| a.lt_params) else {
+                    return self.defend("walk: ADT không có trong cơ sở kiểu");
+                };
+                let sink = sink || self.adt_invariant(*dd);
+                if lt > 0 {
+                    f.own = true;
+                    f.own_sink |= sink;
+                }
+                da.iter().zip(ia).all(|(d, i)| self.fn_use(d, i, sink, f))
+            }
+            (Ty::Fn(dp, dr, _), Ty::Fn(ip, ir, _)) if dp.len() == ip.len() => {
+                // hàm bậc cao: không theo dõi, chỉ gom tham số kiểu để từ chối
+                f.nested = true;
+                dp.iter().zip(ip).all(|(d, i)| self.fn_use(d, i, true, f))
+                    && self.fn_use(dr, ir, true, f)
+            }
+            (d, i) => {
+                let ok = self.nslots(d) == 0 && self.nslots(i) == 0;
+                if !ok {
+                    self.defend("walk: kiểu hàm khai báo và kiểu đã thế không cùng dạng");
                 }
                 ok
             }
@@ -870,6 +1010,37 @@ impl<'a> Gen<'a> {
         names.insert(r.clone(), v);
         v
     }
+}
+
+/// Các cặp kiểu hàm (khai báo, đã thế) nằm trong một kiểu trường.
+fn fn_types<'t>(d: &'t Ty, i: &'t Ty, out: &mut Vec<(&'t Ty, &'t Ty)>) {
+    match (d, i) {
+        (Ty::Fn(..), _) => out.push((d, i)),
+        (Ty::Ref(_, d), Ty::Ref(_, i))
+        | (Ty::RawPtr(_, d), Ty::RawPtr(_, i))
+        | (Ty::Array(d, _), Ty::Array(i, _))
+        | (Ty::Slice(d), Ty::Slice(i)) => fn_types(d, i, out),
+        (Ty::Tuple(d), Ty::Tuple(i)) | (Ty::Adt(_, d), Ty::Adt(_, i)) => {
+            for (d, i) in d.iter().zip(i) {
+                fn_types(d, i, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Kết quả duyệt một kiểu hàm khai báo (ADR-023 §14).
+#[derive(Default)]
+struct FnUse {
+    /// tham số kiểu được thế bằng kiểu có vùng, kèm số vị trí
+    params: BTreeMap<ParamId, usize>,
+    /// có tham số kiểu như vậy ở vị trí nhận tham chiếu
+    param_sink: bool,
+    /// kiểu hàm có tham chiếu/lifetime của riêng nó
+    own: bool,
+    /// tham chiếu riêng đó nằm ở vị trí nhận
+    own_sink: bool,
+    nested: bool,
 }
 
 fn flat_ref(s: &Slots) -> Vec<usize> {
