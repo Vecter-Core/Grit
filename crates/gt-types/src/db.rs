@@ -705,6 +705,10 @@ impl TypeDb {
                 let Some(adt) = self.adts.get(d) else {
                     return Some("kiểu không có trong cơ sở kiểu".to_string());
                 };
+                // `drop` tự viết chạy TRƯỚC khi xoá, thấy dữ liệu không còn vỏ `Secret`: gán đè một trường `Owned` là trả khối cũ mà chưa ghi 0
+                if adt.lang.is_none() && self.user_drops.contains_key(d) {
+                    return Some("kiểu có `Drop` tự viết (chạy trước khi xoá)".to_string());
+                }
                 let fields: Vec<Ty> = match (&adt.lang, &adt.kind) {
                     (Some(l @ (Lang::Vec | Lang::Text | Lang::Arena)), _) => {
                         return Some(format!("`{l:?}` (nội dung nằm trong Arena)"));

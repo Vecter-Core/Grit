@@ -229,7 +229,7 @@ fn unit_typed_static_is_refused_but_unit_const_lowers() {
 #[test]
 fn functions_depending_on_unlowerable_code_are_dropped_with_their_root_cause() {
     let lo = lower(
-        "ƒ inc(x: u32) → u32 ! ∅ { x + 1u32 }\nƒ ap(f: ƒ(u32) → u32 ! ∅, x: u32) → u32 ! ∅ { f(x) }\nƒ bad() → u32 ! ∅ { ap(inc, 1u32) }\nƒ g() → u32 ! ∅ { inc(1u32) + bad() }\n■ S: u32 ≔ bad();\nƒ h() → u32 ! ∅ { S }\nƒ main() → u32 ! ∅ { 5u32 }\n",
+        "ƒ inc(x: u32) → u32 ! ∅ { x + 1u32 }\nƒ ap(x: u128) → u128 ! ∅ { x * x }\nƒ bad() → u32 ! ∅ { ⎇ ap(3u128) == 9u128 { 1u32 } ⇝ { 0u32 } }\nƒ g() → u32 ! ∅ { inc(1u32) + bad() }\n■ S: u32 ≔ bad();\nƒ h() → u32 ! ∅ { S }\nƒ main() → u32 ! ∅ { 5u32 }\n",
     );
     assert!(lowered(&lo, "main") && lowered(&lo, "inc"));
     assert!(!lowered(&lo, "g") && !lowered(&lo, "h") && !lowered(&lo, "bad"));
@@ -244,10 +244,11 @@ fn functions_depending_on_unlowerable_code_are_dropped_with_their_root_cause() {
             .and_then(|(_, i, _)| lo.root_cause.get(i))
             .map(String::as_str)
     };
-    let own = Some("Call tới hàm ngoài tập con: main::ap");
+    // trước GLIRFN-2 gốc là hàm nhận giá trị hàm; nay thứ đó hạ được, dùng nhân có kiểm 128 bit
+    let own = Some("nhân có kiểm 128 bit");
     assert_eq!(root("bad"), own);
     assert_eq!(root("g"), own);
     assert_eq!(root("S"), own);
     assert_eq!(root("h"), own);
-    assert_eq!(root("ap"), Some("kiểu hàm"));
+    assert_eq!(root("ap"), own);
 }

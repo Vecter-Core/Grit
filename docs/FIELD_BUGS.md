@@ -1098,3 +1098,8 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 
 - `Owned::new(&a, Secret::new(42))` chết ⇒ lỗi nội bộ, mã 2; LLVM chạy đúng. Fail-closed nhưng làm mất tham chiếu so sánh.
 - Gốc: "đã trả" suy từ giá trị `Uninit`, mà xoá `Secret` cũng để lại `Uninit`. Nay ghi khối đã trả riêng.
+
+## FB-B6-DROP — `Drop` tự viết trong `Secret` trả khối heap chưa ghi 0 (2026-12-22)
+
+- `Secret<Bad>` với `drop` gán `self.p ← E::B`: khối `Owned` cũ được trả bằng glue thường (không cờ xoá). Có trong bản B6 bước 1 đầu tiên, chưa lên `main`.
+- Tìm bằng đọc chéo khác họ mô hình trên chính bản sửa B6. Nay E0318.

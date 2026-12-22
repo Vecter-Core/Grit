@@ -1245,7 +1245,7 @@ Không đổi TCB/READINESS/nhãn. `docs/TCB_INTRINSICS.md` (hàng hợp đồng
 
 **30.2 Quyết định.** Bất biến mới của `drop glue` trên `Secret<T>`: sau khi chết, mọi byte dữ liệu mà `T` SỞ HỮU bằng 0, gồm khối heap của `Owned` lồng ở bất kỳ độ sâu nào. Kiểu chưa chứng minh được điều này thì `Secret::new` bị E0318.
 
-**30.3 Danh sách trắng** (`TypeDb::secret_unproven`): số, `bool`, `char`, `!`, giá trị hàm; tuple, mảng, struct, enum của kiểu được nhận; `Owned<T>`, `Secret<T>`, `Cell`, `Mutex`, `Atomic` với `T` được nhận. Từ chối: `Vec`, `Text`, `Arena`, tham chiếu, con trỏ thô, struct không gắn lang của lib/core (`File`, …), tham số kiểu chưa biết, kiểu lồng quá 64 tầng. Từ chối tham số kiểu kể cả `T: Copy`, vì `&T` cũng Copy. Hàm generic vẫn nhận và trả được `Secret<T>` dựng sẵn.
+**30.3 Danh sách trắng** (`TypeDb::secret_unproven`): số, `bool`, `char`, `!`, giá trị hàm; tuple, mảng, struct, enum của kiểu được nhận; `Owned<T>`, `Secret<T>`, `Cell`, `Mutex`, `Atomic` với `T` được nhận. Từ chối: `Vec`, `Text`, `Arena`, tham chiếu, con trỏ thô, struct không gắn lang của lib/core (`File`, …), tham số kiểu chưa biết, kiểu lồng quá 64 tầng. Từ chối tham số kiểu kể cả `T: Copy`, vì `&T` cũng Copy. Hàm generic vẫn nhận và trả được `Secret<T>` dựng sẵn. Kiểu có `⊐ Drop` tự viết bị từ chối (bổ sung 2026-12-22): `drop` chạy trước khi xoá và gán đè được trường, nên khối heap cũ bị trả mà chưa ghi 0.
 
 **30.4 Thực thi.** `Glue::Free` mang cờ `wipe`, chỉ bật trong glue của `Secret`. LLVM, GLIR và thông dịch MIR cùng đọc cờ này: glue của `T`, rồi `gritrt_secret_wipe(khối, size_of T)`, rồi `gritrt_heap_free`. Không intrinsic hay hàm runtime mới. Chốt thứ hai: `drop_glue` trả lỗi cho `Secret` của kiểu chưa chứng minh.
 
