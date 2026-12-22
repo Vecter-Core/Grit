@@ -46,7 +46,7 @@ impl<'e, 'a> Checker<'e, 'a> {
         });
     }
 
-    pub(crate) fn path_value(&mut self, e: &Expr, p: &Path) -> Ty {
+    pub(crate) fn path_value(&mut self, e: &Expr, p: &Path, expect: Option<&Ty>) -> Ty {
         let Some(res) = self.env.res.uses.get(&p.id).cloned() else {
             return Ty::Err;
         };
@@ -64,7 +64,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                 Ty::Err
             }
             Res::Def(d) => self.def_value(e, d),
-            Res::Assoc { base, member } => self.assoc_value(e, &base, &member),
+            Res::Assoc { base, member } => self.assoc_value(e, &base, &member, expect),
         }
     }
 
@@ -153,7 +153,7 @@ impl<'e, 'a> Checker<'e, 'a> {
     }
 
     /// `Kiểu::tên` — hàm kết hợp (có thể có `self`, dạng gọi tường minh).
-    fn assoc_value(&mut self, e: &Expr, base: &Res, member: &str) -> Ty {
+    fn assoc_value(&mut self, e: &Expr, base: &Res, member: &str, expect: Option<&Ty>) -> Ty {
         if member.contains("::") {
             self.err(
                 "E0309",
@@ -259,7 +259,7 @@ impl<'e, 'a> Checker<'e, 'a> {
         let scope = self.scope.clone();
         match self
             .env
-            .lookup_assoc(&mut self.infer, &base_ty, member, &scope)
+            .lookup_assoc(&mut self.infer, &base_ty, member, &scope, expect)
         {
             Ok(pick) => self.apply_pick_types(e, &pick),
             Err(msg) => {
@@ -326,14 +326,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             self.push_oblig(t.clone(), *tr, e.id, e.span);
         }
         self.record_pick(e.id, e.span, pick);
-        let mut ps: Vec<Ty> = Vec::new();
-        match pick.self_kind {
-            Some(SelfKind::Value) => ps.push(pick.recv_self.clone()),
-            Some(SelfKind::Ref) => ps.push(Ty::Ref(false, Box::new(pick.recv_self.clone()))),
-            Some(SelfKind::RefMut) => ps.push(Ty::Ref(true, Box::new(pick.recv_self.clone()))),
-            None => {}
-        }
-        ps.extend(pick.params.iter().cloned());
+        let ps = pick.assoc_params();
         self.cap_uses.push(CapUse {
             params: ps.clone(),
             ret: pick.ret.clone(),

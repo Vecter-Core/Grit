@@ -49,7 +49,7 @@ impl<'e, 'a> Checker<'e, 'a> {
     fn expr_inner(&mut self, e: &Expr, expect: Option<&Ty>) -> Ty {
         match &e.kind {
             ExprKind::Lit(l) => self.lit(l),
-            ExprKind::Path(p) => self.path_value(e, p),
+            ExprKind::Path(p) => self.path_value(e, p, expect),
             ExprKind::Unary { op, operand } => self.unary(e, *op, operand, expect),
             ExprKind::Binary { op, lhs, rhs } => self.binary(e, *op, lhs, rhs, expect),
             ExprKind::Cast { expr, ty } => self.cast(e, expr, ty),

@@ -46,6 +46,20 @@ pub struct Pick {
     pub bounds: Vec<(Ty, DefId)>,
 }
 
+impl Pick {
+    pub(crate) fn assoc_params(&self) -> Vec<Ty> {
+        let mut ps: Vec<Ty> = Vec::new();
+        match self.self_kind {
+            Some(SelfKind::Value) => ps.push(self.recv_self.clone()),
+            Some(SelfKind::Ref) => ps.push(Ty::Ref(false, Box::new(self.recv_self.clone()))),
+            Some(SelfKind::RefMut) => ps.push(Ty::Ref(true, Box::new(self.recv_self.clone()))),
+            None => {}
+        }
+        ps.extend(self.params.iter().cloned());
+        ps
+    }
+}
+
 pub(crate) fn subst_with(ty: &Ty, gens: &[GParam], args: &[Ty]) -> Ty {
     ty.subst(&|p| {
         gens.iter()
@@ -90,7 +104,7 @@ impl Env<'_> {
         scope: &[Bound],
     ) -> Result<Pick, String> {
         let chain = self.deref_chain(infer, recv);
-        self.lookup_chain(infer, &chain, name, scope)
+        self.lookup_chain(infer, &chain, name, scope, None)
     }
 
     /// Dò hàm kết hợp `Kiểu::tên` (không autoderef).
@@ -100,9 +114,10 @@ impl Env<'_> {
         base: &Ty,
         name: &str,
         scope: &[Bound],
+        expect: Option<&Ty>,
     ) -> Result<Pick, String> {
         let chain = vec![infer.resolve(base)];
-        self.lookup_chain(infer, &chain, name, scope)
+        self.lookup_chain(infer, &chain, name, scope, expect)
     }
 
     fn lookup_chain(
@@ -111,6 +126,7 @@ impl Env<'_> {
         chain: &[Ty],
         name: &str,
         scope: &[Bound],
+        expect: Option<&Ty>,
     ) -> Result<Pick, String> {
         for (derefs, u) in chain.iter().enumerate() {
             if matches!(u, Ty::Infer(_)) {
@@ -175,6 +191,20 @@ impl Env<'_> {
             if candidates.iter().any(|(imp, _)| imp.trait_ref.is_none()) {
                 candidates.retain(|(imp, _)| imp.trait_ref.is_none());
                 picks.clear();
+            }
+            // Với Kiểu::hàm, chú thích kiểu hàm có thể xác định đối số
+            // của kiểu đầu đề (ví dụ &Cap<Out> trong chữ ký write_u64).
+            if candidates.len() > 1
+                && let Some(sig @ Ty::Fn(..)) = expect
+            {
+                candidates.retain(|(imp, mi)| {
+                    infer.probe(|inf| {
+                        self.try_impl_member(inf, imp, *mi, u).is_some_and(|p| {
+                            let ty = Ty::Fn(p.assoc_params(), Box::new(p.ret), p.effects);
+                            inf.unify(&ty, sig)
+                        })
+                    })
+                });
             }
             let mut pick = match (candidates.as_slice(), picks.len()) {
                 ([], 0) => continue,

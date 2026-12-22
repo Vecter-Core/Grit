@@ -457,6 +457,7 @@
 "crates/gt-types/src/send.rs|_ =>|_ => {}",
 "crates/gt-types/src/traits.rs|_ =>|_ => break,",
 "crates/gt-types/src/traits.rs|_ =>|_ => {",
+"crates/gt-types/src/traits.rs|is_some_and|self.try_impl_member(inf, imp, *mi, u).is_some_and(|p| {",
 "crates/gt-types/src/traits.rs|unwrap_or|let last = out.last().cloned().unwrap_or(Ty::Err);",
 "crates/gt-types/src/ty.rs|_ =>|_ => 0,",
 "crates/gt-types/src/ty.rs|_ =>|_ => false,",

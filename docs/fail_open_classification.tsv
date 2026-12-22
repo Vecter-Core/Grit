@@ -502,14 +502,14 @@ crates/gt-types/src/check/call.rs	112	unwrap_or	GHI NHẬN		const/static thiếu
 crates/gt-types/src/check/call.rs	142	_ =>	AN TOÀN		nhánh mặc định phát E0301 'không phải giá trị' rồi mới trả Err	_ => {
 crates/gt-types/src/check/call.rs	248	unwrap_or	GHI NHẬN		`Self` không có self_ty ⇒ Err im lặng; resolver chặn `Self` ngoài impl và gt-mir validate chặn Err trong MIR; chưa tái hiện	Res::SelfType => self.cx.self_ty.clone().unwrap_or(Ty::Err),
 crates/gt-types/src/check/call.rs	249	_ =>	AN TOÀN		nhánh mặc định phát E0309 rồi trả Err	_ => {
-crates/gt-types/src/check/call.rs	372	_ =>	AN TOÀN		Nếu không tra được member hoặc snapshot hiệu ứng lệch DB, `?unknown` được đưa vào tập hiệu ứng suy ra; khai báo không phủ sẽ bị E0801, không bị coi là `∅`.	_ => vec!["?unknown".to_string()],
-crates/gt-types/src/check/call.rs	509	let _ =	AN TOÀN		đã phát E0301 (sai số đối số) trước; chỉ kiểm kiểu đối số để bắt thêm lỗi	let _ = self.expr(a, None);
-crates/gt-types/src/check/call.rs	528	let _ =	GHI NHẬN		callee có kiểu Err ⇒ không phát lỗi ở đây (lỗi gốc đã báo nơi sinh Err); nếu Err sinh im lặng thì chặn cuối là gt-mir validate unresolved_types	let _ = self.expr(a, None);
-crates/gt-types/src/check/call.rs	541	let _ =	AN TOÀN		đã phát E0309 trước; chỉ duyệt đối số	let _ = self.expr(a, None);
-crates/gt-types/src/check/call.rs	579	is_some_and	AN TOÀN		impl không có trait_ref (impl riêng) ⇒ false ⇒ không phải Ord ⇒ người gọi báo E0301 (fail-closed: không khai triển `<` theo tên `cmp`).	.is_some_and(|tr| tr.trait_def == ord),
-crates/gt-types/src/check/call.rs	607	let _ =	AN TOÀN		đã phát E0301 (sai số đối số) trước	let _ = self.expr(a, None);
-crates/gt-types/src/check/call.rs	617	_ =>	AN TOÀN		người nhận không phải tham chiếu: nếu là chỗ (place) thì bắt buộc place_mutable; chỉ rvalue tạm mới được mượn `&!`	_ => !Self::is_place(base) || self.place_mutable(base),
-crates/gt-types/src/check/call.rs	655	let _ =	AN TOÀN		đã phát E0301 trước; chỉ duyệt đối số	let _ = self.expr(a, None);
+crates/gt-types/src/check/call.rs	365	_ =>	AN TOÀN		Nếu không tra được member hoặc snapshot hiệu ứng lệch DB, `?unknown` được đưa vào tập hiệu ứng suy ra; khai báo không phủ sẽ bị E0801, không bị coi là `∅`.	_ => vec!["?unknown".to_string()],
+crates/gt-types/src/check/call.rs	502	let _ =	AN TOÀN		đã phát E0301 (sai số đối số) trước; chỉ kiểm kiểu đối số để bắt thêm lỗi	let _ = self.expr(a, None);
+crates/gt-types/src/check/call.rs	521	let _ =	GHI NHẬN		callee có kiểu Err ⇒ không phát lỗi ở đây (lỗi gốc đã báo nơi sinh Err); nếu Err sinh im lặng thì chặn cuối là gt-mir validate unresolved_types	let _ = self.expr(a, None);
+crates/gt-types/src/check/call.rs	534	let _ =	AN TOÀN		đã phát E0309 trước; chỉ duyệt đối số	let _ = self.expr(a, None);
+crates/gt-types/src/check/call.rs	572	is_some_and	AN TOÀN		impl không có trait_ref (impl riêng) ⇒ false ⇒ không phải Ord ⇒ người gọi báo E0301 (fail-closed: không khai triển `<` theo tên `cmp`).	.is_some_and(|tr| tr.trait_def == ord),
+crates/gt-types/src/check/call.rs	600	let _ =	AN TOÀN		đã phát E0301 (sai số đối số) trước	let _ = self.expr(a, None);
+crates/gt-types/src/check/call.rs	610	_ =>	AN TOÀN		người nhận không phải tham chiếu: nếu là chỗ (place) thì bắt buộc place_mutable; chỉ rvalue tạm mới được mượn `&!`	_ => !Self::is_place(base) || self.place_mutable(base),
+crates/gt-types/src/check/call.rs	648	let _ =	AN TOÀN		đã phát E0301 trước; chỉ duyệt đối số	let _ = self.expr(a, None);
 crates/gt-types/src/check/expr.rs	29	_ =>	AN TOÀN		Predicate thiếu/không khớp trả false ⇒ nơi gọi báo lỗi 'cần kiểu số/số nguyên/số thực' (từ chối).	_ => false,
 crates/gt-types/src/check/expr.rs	37	_ =>	AN TOÀN		Predicate thiếu/không khớp trả false ⇒ nơi gọi báo lỗi 'cần kiểu số/số nguyên/số thực' (từ chối).	_ => false,
 crates/gt-types/src/check/expr.rs	45	_ =>	AN TOÀN		Predicate thiếu/không khớp trả false ⇒ nơi gọi báo lỗi 'cần kiểu số/số nguyên/số thực' (từ chối).	_ => false,
@@ -628,9 +628,10 @@ crates/gt-types/src/mono.rs	91	unwrap_or_default	AN TOÀN		caller không có l�
 crates/gt-types/src/mono.rs	105	_ =>	AN TOÀN		CallRec không có callee lẫn trait_method (record_pick không tìm thấy member) bị bỏ qua: chỉ mất instance (codegen/guard sẽ thiếu symbol), không nới phán quyết; gt-term không dùng mono để quyết định.	_ => continue,
 crates/gt-types/src/region.rs	173	_ =>	AN TOÀN		chỉ kiểu Prim/Never/Fn không có slot; lời gọi qua giá trị kiểu hàm vẫn bị borrowck bắt (r2/r3.gt ĐỎ E0404)	_ => {}
 crates/gt-types/src/send.rs	120	_ =>	AN TOÀN		`_` = lang khác (Option/Cap/Secret/Vec/Text/Cell-Send…) ⇒ rơi xuống suy luận CẤU TRÚC (trường tham chiếu/con trỏ thô/Param không ràng buộc ⇒ Err); ví dụ Vec<'a,T> có `&Arena` ⇒ không Send.	_ => {}
-crates/gt-types/src/traits.rs	71	unwrap_or	AN TOÀN		Danh sách `out` luôn có phần tử đầu nên unwrap_or không đạt tới.	let last = out.last().cloned().unwrap_or(Ty::Err);
-crates/gt-types/src/traits.rs	74	_ =>	AN TOÀN		Chuỗi autoderef chỉ đi qua `&`/`&!` (đúng; con trỏ thô không tự deref), dừng ở kiểu khác.	_ => break,
-crates/gt-types/src/traits.rs	185	_ =>	AN TOÀN		Nhiều ứng viên: chọn inherent duy nhất, ngược lại báo 'mơ hồ' (từ chối).	_ => {
+crates/gt-types/src/traits.rs	85	unwrap_or	AN TOÀN		Danh sách `out` luôn có phần tử đầu nên unwrap_or không đạt tới.	let last = out.last().cloned().unwrap_or(Ty::Err);
+crates/gt-types/src/traits.rs	88	_ =>	AN TOÀN		Chuỗi autoderef chỉ đi qua `&`/`&!` (đúng; con trỏ thô không tự deref), dừng ở kiểu khác.	_ => break,
+crates/gt-types/src/traits.rs	202	is_some_and	AN TOÀN		Chỉ giữ impl nếu dò thành công và hợp nhất được với kiểu hàm chú thích. Khi chọn phải khớp lại đầu đề.	self.try_impl_member(inf, imp, *mi, u).is_some_and(|p| {
+crates/gt-types/src/traits.rs	215	_ =>	AN TOÀN		Nhiều ứng viên: chọn inherent duy nhất, ngược lại báo 'mơ hồ' (từ chối).	_ => {
 crates/gt-types/src/ty.rs	105	_ =>	AN TOÀN		Hậu tố không biết ⇒ parse_int_literal đã trả None (chỉ tách hậu tố hợp lệ) ⇒ literal bị báo E0301; nhánh None chỉ là biến Int không hậu tố.	_ => return None,
 crates/gt-types/src/ty.rs	205	_ =>	AN TOÀN		Liệt kê đủ mọi biến thể có con (Tuple/Adt/Array/Slice/Ref/RawPtr/Fn); lá không chứa biến suy luận.	_ => false,
 crates/gt-types/src/ty.rs	217	_ =>	AN TOÀN		Như has_infer: mọi kiểu có con đã được duyệt, còn lại là lá.	_ => false,
