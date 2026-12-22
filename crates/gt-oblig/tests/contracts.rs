@@ -320,3 +320,16 @@ fn loop_invariant_is_proved_or_checked_at_runtime() {
         Outcome::Abort("invariant".into())
     );
 }
+
+#[test]
+fn overlapping_cycles_keep_precondition_in_both_orders() {
+    // FB-20: a → b → a và a → c → b → a. Dù b đã duyệt xong, c vẫn đệ quy.
+    let a = "ƒ a(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0u32 { 0u32 } ⇝ { ⎇ n == 1u32 { b(0u32) } ⇝ { c(n - 1u32) } } }";
+    let b = "ƒ b(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0u32 { 0u32 } ⇝ { a(n - 1u32) } }";
+    let c = "ƒ c(n: u32) → u32 ! ∅ ↓ n { ⎇ n > 0u32 { b(n - 1u32); } 1u32 }";
+    let caller = "ƒ one(x: u32) ! ∅ ⊳ x == 1u32 { }\nƒ main() ! ∅ { one(c(4u32)); }";
+    for src in [[a, b, c, caller], [a, c, b, caller]] {
+        let (_, _, o) = pipeline(&src.join("\n"));
+        assert_eq!(count(&o, "N0901"), 1, "{src:?} {:?}", codes(&o));
+    }
+}
