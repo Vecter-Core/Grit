@@ -1705,6 +1705,8 @@ fn run(
             for s in t.kind.successors() {
                 if s.index() < n {
                     preds[s.index()] += 1;
+                } else {
+                    return invalid_body("Đích MIR ngoài phạm vi");
                 }
             }
         }
