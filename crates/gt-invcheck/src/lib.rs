@@ -84,6 +84,10 @@ pub struct Options {
     /// NGHIÊN CỨU R9 §8: GIẢ THIẾT ở lời gọi trực tiếp tới hàm trong bảng: đích nằm trong `[lo, hi]`. Chỉ được điền bằng tóm tắt mà
     /// bộ kiểm này đã tự xác nhận (`ret_ok`) trên thân hàm được gọi. Rỗng = tắt (mặc định).
     pub ret_iv: BTreeMap<gt_ast::NodeId, (Term, Term)>,
+    /// LỖI CỐ Ý để đối chứng bộ đo (chỉ có khi bật tính năng `research-faults`, chỉ test/ví dụ nghiên cứu bật): mục tiêu đồng dư
+    /// chỉ loại số dư `r + 1`, bỏ các số dư khác ⇒ KHÔNG đúng đắn.
+    #[cfg(feature = "research-faults")]
+    pub break_cong: bool,
 }
 
 /// R9 §6: các phương thức `Vec` mà bộ kiểm hiểu. `truncate` CỐ Ý không có: `Vec` nào dùng nó thì không được theo dõi.
@@ -129,6 +133,8 @@ impl Default for Options {
             vec_fns: BTreeMap::new(),
             ret_goal: None,
             ret_iv: BTreeMap::new(),
+            #[cfg(feature = "research-faults")]
+            break_cong: false,
         }
     }
 }
@@ -751,10 +757,9 @@ impl Ck<'_> {
         let Some(qty) = quotient_ty(t, m, &self.decls) else {
             return false;
         };
-        // đối chứng nghiên cứu: `GT_BREAK_CONG=1` chỉ kiểm số dư `r + 1` (bỏ các số dư khác) — bộ đo PHẢI bắt được nhận sai
-        let only_next = std::env::var_os("GT_BREAK_CONG").is_some();
         for s in 0..m {
-            if only_next && s != (r + 1) % m {
+            #[cfg(feature = "research-faults")]
+            if self.opts.break_cong && s != (r + 1) % m {
                 continue;
             }
             if s == r {
