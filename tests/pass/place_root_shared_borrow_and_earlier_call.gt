@@ -1,0 +1,11 @@
+// expect: pass
+// note: Q90 đối chứng: lời gọi gán con trỏ TRƯỚC khi tính chỗ, và mượn `&` con trỏ trong lúc tính, đều hợp lệ.
+ƒ pick<'a>(r: &'a [i32; 2]) → &'a [i32; 2] ! ∅ { r }
+ƒ peek(pp: &&[i32; 2]) → usize ! ∅ { ⎇ pp[0usize] > 0 { 1usize } ⇝ { 0usize } }
+ƒ main() → i32 ! ∅ {
+  a: [i32; 2] ≔ [1, 2];
+  b: [i32; 2] ≔ [3, 4];
+  μp: &[i32; 2] ≔ &a;
+  p ← pick(&b);
+  p[peek(&p)]
+}

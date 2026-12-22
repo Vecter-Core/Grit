@@ -1,0 +1,10 @@
+// expect: fail E0403
+// note: Q90: chỗ đi qua hai con trỏ, chỉ con trỏ trong bị gán lại.
+▢ H<'a> { r: &'a [i32; 2] }
+ƒ f<'a>(h: &!H<'a>, z: &'a [i32; 2]) → i32 ! ∅ { h.r[{ h.r ← z; 1usize }] }
+ƒ main() → i32 ! ∅ {
+  a: [i32; 2] ≔ [1, 2];
+  b: [i32; 2] ≔ [3, 4];
+  μh ≔ H { r: &a };
+  f(&!h, &b)
+}

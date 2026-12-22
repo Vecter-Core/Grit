@@ -1,0 +1,11 @@
+// expect: fail E0403
+// note: Q90: như trên, lời gọi nằm trong khối sinh sau mốc.
+ƒ pick<'a>(r: &!'a i32) → &!'a i32 ! ∅ { r }
+ƒ main() → i32 ! ∅ {
+  μa: i32 ≔ 1;
+  μb: i32 ≔ 2;
+  μp ≔ &!a;
+  *p ← ⎇ a_flag() { p ← pick(&!b); 5 } ⇝ { 6 };
+  a
+}
+ƒ a_flag() → bool ! ∅ { true }

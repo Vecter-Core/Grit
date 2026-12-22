@@ -1,0 +1,10 @@
+// expect: fail E0404
+// note: L16-2: `Cell` lồng trong struct ngoài; đặt tham chiếu ngắn qua struct trong, đọc qua struct ngoài.
+▢ In<'a> { c: Cell<&'a i32> }
+▢ Out<'a> { i: In<'a> }
+ƒ main() → i32 ! ∅ {
+  z ≔ 1;
+  o ≔ Out { i: In { c: Cell::new(&z) } };
+  ⎇ true { x ≔ 7; i ≔ &o.i; i.c.set(&x); }
+  *o.i.c.get()
+}
