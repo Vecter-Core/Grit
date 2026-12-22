@@ -604,7 +604,7 @@ Tệp này biến mất khỏi cây làm việc (không qua commit) ngày 2026-1
 | tests/fail/E0702_variant_local_copied_from_field_known_imprecision.gt | (PR #36, 2026-12-17, commit ea470d7) | M8 hết chặn oan vòng chạy trên biến cục bộ chép từ trường (R8 §12): mẫu CHUYỂN thành tests/pass/variant_local_copied_from_field.gt (`// expect: pass`), không mất phủ; vòng SAI cùng dạng vẫn bị bác ở crates/gt-term/tests/r8_field_copy.rs |
 | docs/research/skills/grit-write/SKILL.md | (R14, 2026-12-21; thêm ở fd049a31) | CHUYỂN sang .claude/skills/grit-write/SKILL.md sau khi anh Giang đồng ý (2026-12-21); nội dung giữ nguyên trừ dòng chú thích nguồn |
 
-- 2026-12-22 TRAITPRE2, sau c781b993, đổi tên trong commit này để đúng tools/check_expectations.py (giữ nguyên nội dung)
+- 2026-12-22 TRAITPRE2, sau 6bf1022e, đổi tên trong commit này để đúng tools/check_expectations.py (giữ nguyên nội dung)
 - R100	tests/fail/traitpre2_body.gt	tests/fail/E0901_traitpre2_body.gt
 - R100	tests/fail/traitpre2_domain.gt	tests/fail/E0901_traitpre2_domain.gt
 - R100	tests/fail/traitpre2_outer.gt	tests/fail/E0901_traitpre2_outer.gt
