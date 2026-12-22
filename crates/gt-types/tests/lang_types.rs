@@ -40,7 +40,13 @@ fn user_types_are_copy_only_through_a_valid_copy_impl() {
     ));
     // trường không Copy làm impl không hợp lệ
     err("▢ Q { x: i32 } ▢ P { q: Q } ⊐ Copy for P { }", "E0311", 1);
-    err("▢ P<'a> { x: &!'a i32 } ⊐ Copy for P { }", "E0311", 1);
+    // ADR-023 §13: thiếu vùng đầu đề và trường không Copy là hai lỗi độc lập.
+    err("▢ P<'a> { x: &!'a i32 } ⊐ Copy for P { }", "E0311", 2);
+    err(
+        "▢ P<'a> { x: &!'a i32 } ⊐ <'a> Copy for P<'a> { }",
+        "E0311",
+        1,
+    );
     // Copy cho kiểu không phải ADT của người dùng
     err("⊐ Copy for i32 { }", "E0311", 1);
     // generic: trường kiểu tham số do ràng buộc của impl quyết định
