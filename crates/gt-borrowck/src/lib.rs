@@ -143,7 +143,11 @@ fn finish_universal(
                 .into(),
             (usize::MAX, 0),
         );
-        ck.label(idx, span, "hàm được dùng làm giá trị ở đây, làm mất ràng buộc vùng");
+        ck.label(
+            idx,
+            span,
+            "hàm được dùng làm giá trị ở đây, làm mất ràng buộc vùng",
+        );
     }
     ck.diags
 }

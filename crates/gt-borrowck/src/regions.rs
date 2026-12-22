@@ -370,11 +370,13 @@ impl<'a> Gen<'a> {
                     .flatten()
                     .all(|r| *r != RegionRef::Static && inputs.insert(r));
                 let mut outputs = std::collections::BTreeSet::new();
+                // kết quả 'static ở vị trí HIỆP BIẾN mạnh hơn điều kiểu hàm hứa; thiếu cờ ⇒ coi là bất biến
+                let inv_known = sig.output_inv.len() == sig.output.len();
                 if !independent
-                    || !sig
-                        .output
-                        .iter()
-                        .all(|r| inputs.contains(r) && outputs.insert(r))
+                    || !sig.output.iter().enumerate().all(|(k, r)| {
+                        (*r == RegionRef::Static && inv_known && !sig.output_inv[k])
+                            || (inputs.contains(r) && outputs.insert(r))
+                    })
                 {
                     self.restricted_fn.get_or_insert(self.cur.1);
                 }

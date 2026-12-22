@@ -458,6 +458,8 @@ Làm thêm (Giang):
 Giữ bó §11 cho các slot thường, không ánh xạ trường sang tham số lifetime. `'static` không phải tham số. Mỗi slot khai `'static` trong trường struct hoặc biến thể enum, kể cả lồng trong đối số kiểu, tuple hay mảng, dùng riêng `static_r` khi đọc, ghi, mượn chung, mượn độc quyền và khớp mẫu. Khi dựng, slot toán hạng phải sống ít nhất bằng vùng đích tương ứng, hai chiều ở vị trí bất biến. Slot thường mà bó rỗng là ICE.
 
 Khi chuyển hàm có tên thành giá trị, tham số nghịch biến và kết quả hiệp biến. Vì `Ty::Fn` không mang lifetime, từ chối E0404 nếu cần `'static` hoặc đồng nhất các vùng độc lập. Giữ đường bảo thủ ADR-042 cho lời gọi gián tiếp, buộc kết quả với mọi đầu vào. Chỉ ràng buộc ở điểm gọi là không đủ để bảo đảm chữ ký lúc chuyển thành giá trị.
+**Bổ sung (BCKSTATIC3, kiến trúc sư 2026-12-22, Giang có thể đảo):** khi lấy hàm có tên làm giá trị, vùng kết quả `'static` được chấp nhận ở vị trí hiệp biến (`RegionSig.output_inv = false`; thiếu cờ thì coi là bất biến), vì nó mạnh hơn điều kiểu hàm hứa. Vị trí bất biến và mọi đầu vào `'static` vẫn bị từ chối.
+
 ### 13. Tổng quát vùng khi chọn impl trait (2026-12-22, kiến trúc sư, Giang có thể đảo)
 
 Chọn impl qua ràng buộc trait dùng `Ty` đã xoá vùng. Vì vậy mỗi vị trí lifetime của kiểu đầu đề impl trait phải ghi một tham số lifetime riêng của impl, kể cả trong đối số kiểu lồng, tham chiếu và kiểu hàm. M4 báo E0311 nếu thiếu, lặp hoặc dùng `'static`. Áp dụng cả Drop và trait lang. Impl riêng giữ nguyên.
