@@ -626,6 +626,19 @@ impl<'a> Interp<'a> {
                 }
                 self.heap_free(cell).map(|_| ())
             }
+            Glue::Buffer(_) => {
+                let mut cp = path.clone();
+                cp.push(Step::Field(3));
+                let V::Int(cap, _) = self.get(fr, local, &cp)? else {
+                    return Err(Flow::Bug("drop Vec: cap không phải số nguyên".to_string()));
+                };
+                if cap != 0 {
+                    self.secret_wipes += 1;
+                }
+                let mut items = path;
+                items.push(Step::Field(1));
+                self.set_at(fr, local, &items, V::Uninit)
+            }
             Glue::Wipe(inner) => {
                 // trường `v` (chỉ số 0) trước, rồi xoá cả Secret
                 let mut p = path.clone();
@@ -949,8 +962,9 @@ impl<'a> Interp<'a> {
                         .map(|b| V::Int(i128::from(*b), IntTy::U8))
                         .collect(),
                 );
-                vf[2] = V::Int(bytes.len() as i128, IntTy::Usize);
-                vf[3] = V::Int(bytes.len() as i128, IntTy::Usize);
+                let n = bytes.len() as i128;
+                vf[2] = V::Int(n, IntTy::Usize);
+                vf[3] = V::Int(if n == 0 { 0 } else { n.max(16) }, IntTy::Usize);
                 Ok(V::Adt(1, vec![t]))
             }
             ("len", [V::Ref(fr, l, path)]) => {
@@ -1004,7 +1018,9 @@ impl<'a> Interp<'a> {
                     return Err(bug("cap không phải số nguyên"));
                 };
                 if n > cap {
-                    self.set_at(*fr, *l, &cp, V::Int(n, t))?;
+                    self.buffer_replaced(cap);
+                    // cùng luật với `vec_extend` của codegen: số lần nới quyết định số lần xoá bộ đệm cũ
+                    self.set_at(*fr, *l, &cp, V::Int(n.max(cap * 2).max(16), t))?;
                 }
                 Ok(if m == "push_utf8" {
                     V::Bool(true)
@@ -1074,6 +1090,13 @@ impl<'a> Interp<'a> {
         self.heap.iter().filter(|c| !self.freed.contains(c)).count()
     }
 
+    /// B6 §30.6: `Vec`/`Text` nới dung lượng ⇒ bộ đệm cũ (`cap ≠ 0`) bị ghi 0 trong chương trình có dùng `Secret` (như codegen).
+    fn buffer_replaced(&mut self, old_cap: i128) {
+        if old_cap != 0 && self.types.is_some_and(|t| t.db.secret_used) {
+            self.secret_wipes += 1;
+        }
+    }
+
     fn vec_op(&mut self, m: &str, vals: &[V]) -> Result<V, Flow> {
         let bug = |t: &str| Flow::Bug(format!("Vec::{m}: {t}"));
         match (m, vals) {
@@ -1119,6 +1142,7 @@ impl<'a> Interp<'a> {
                     return Err(bug("cap không phải số nguyên"));
                 };
                 if *n > cap {
+                    self.buffer_replaced(cap);
                     self.set_at(*fr, *l, &cp, V::Int(*n, t))?;
                 }
                 Ok(V::Unit)
@@ -1141,6 +1165,7 @@ impl<'a> Interp<'a> {
                     return Err(bug("cap không phải số nguyên"));
                 };
                 if n > cap {
+                    self.buffer_replaced(cap);
                     self.set_at(*fr, *l, &cp, V::Int((cap * 2).max(4), t))?;
                 }
                 Ok(V::Unit)

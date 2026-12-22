@@ -2125,6 +2125,10 @@ impl Lw<'_> {
             });
             self.finish(Term::Br(head), Some(exit));
         }
+        // B6 §30.6: như codegen, ghi 0 bộ đệm cũ trước khi bỏ nó
+        if self.db.secret_used {
+            self.wipe_vec_buffer(gv, base, l.size);
+        }
         self.push(Inst::Store {
             ty: G::Ptr,
             val: np,
@@ -2136,6 +2140,27 @@ impl Lw<'_> {
             val: ncap,
             ptr: cp,
         });
+    }
+
+    /// `wipe_vec_buffer` của codegen (B6 §30.6): `cap ≠ 0` ⇒ `gritrt_secret_wipe(ptr, cap·size)`
+    fn wipe_vec_buffer(&mut self, gv: &G, base: &Opd, size: u64) {
+        let cp = self.vec_field(gv, base, 3);
+        let cap = self.load_val(G::I64, cp);
+        let has = self.cmp(CmpPred::Ne, &G::I64, cap.clone(), Opd::Int(G::I64, 0));
+        self.extra += 1;
+        let k = self.extra;
+        let (wipe, done) = (format!("rt{k}.wb"), format!("rt{k}.wbd"));
+        self.finish(Term::CondBr(has, wipe.clone(), done.clone()), Some(wipe));
+        let pp = self.vec_field(gv, base, 1);
+        let p = self.load_val(G::Ptr, pp);
+        let n = self.bin(GB::Mul, &G::I64, cap, Opd::Int(G::I64, i128::from(size)));
+        self.push(Inst::Call {
+            d: None,
+            ret: G::Void,
+            callee: "gritrt_secret_wipe".into(),
+            args: vec![p, n],
+        });
+        self.finish(Term::Br(done.clone()), Some(done));
     }
 
     /// ghi `{arena, null, 0, 0}` vào Vec tại `ptr` (`Intr::VecNew`/`TextNew` của codegen: không cấp phát tới lần thêm đầu)
@@ -2891,6 +2916,12 @@ impl Lw<'_> {
                     self.secret_wipe(hp.clone(), t)?;
                 }
                 self.heap_call("gritrt_heap_free", Some(hp), t)?;
+                Ok(())
+            }
+            Glue::Buffer(t) => {
+                let (gv, ge) = (gty(self.db, ty)?, gty(self.db, t)?);
+                let size = gt_glir::layout::layout(&ge).size;
+                self.wipe_vec_buffer(&gv, &ptr, size);
                 Ok(())
             }
             Glue::Wipe(inner) => {

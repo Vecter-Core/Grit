@@ -3397,6 +3397,12 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 }
                 self.heap_free(hp, t)
             }
+            Glue::Buffer(t) => {
+                let vt = self.vec_struct(std::slice::from_ref(t))?;
+                let elem = self.lower_ty(t)?;
+                let size = self.td.get_abi_size(&elem);
+                self.wipe_vec_buffer(fx, vt, ptr, size)
+            }
             Glue::Wipe(inner) => {
                 // `Secret<T> { v }`: glue của `v` rồi xoá cả Secret
                 let BasicTypeEnum::StructType(st) = self.lower_ty(ty)? else {
@@ -4354,18 +4360,53 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
     fn secret_wipe(&mut self, ptr: PointerValue<'ctx>, ty: &Ty) -> R<()> {
         let lt = self.lower_ty(ty)?;
         let size = self.td.get_abi_size(&lt);
-        let i64t = self.i64t();
+        let n = self.i64t().const_int(size, false);
+        self.secret_wipe_bytes(ptr, n)
+    }
+
+    fn secret_wipe_bytes(&mut self, ptr: PointerValue<'ctx>, n: IntValue<'ctx>) -> R<()> {
         let ft = self
             .ctx
             .void_type()
-            .fn_type(&[self.ptr_type().into(), i64t.into()], false);
+            .fn_type(&[self.ptr_type().into(), self.i64t().into()], false);
         let f = self.rt_fn("gritrt_secret_wipe", ft);
-        let c = llvm(self.builder.build_call(
-            f,
-            &[ptr.into(), i64t.const_int(size, false).into()],
-            "",
-        ))?;
+        let c = llvm(self.builder.build_call(f, &[ptr.into(), n.into()], ""))?;
         self.tag_obl(c.try_as_basic_value().instruction(), "D13")
+    }
+
+    /// B6 §30.6: ghi 0 bộ đệm `[ptr, cap·size)` của Vec tại `base`, nếu có (`cap ≠ 0`; `cap = 0` ⇔ `ptr` null, chưa cấp).
+    /// `cap·size` không tràn: đã kiểm ở lần cấp bộ đệm đó.
+    fn wipe_vec_buffer(
+        &mut self,
+        fx: &Fx<'ctx, '_>,
+        vt: StructType<'ctx>,
+        base: PointerValue<'ctx>,
+        size: u64,
+    ) -> R<()> {
+        let i64t = self.i64t();
+        let ptr_p = llvm(self.builder.build_struct_gep(vt, base, 1, "wb.ptr.p"))?;
+        let cap_p = llvm(self.builder.build_struct_gep(vt, base, 3, "wb.cap.p"))?;
+        let cap = llvm(self.builder.build_load(i64t, cap_p, "wb.cap"))?.into_int_value();
+        let has = llvm(self.builder.build_int_compare(
+            IntPredicate::NE,
+            cap,
+            i64t.const_zero(),
+            "wb.has",
+        ))?;
+        let wipe = self.ctx.append_basic_block(fx.f, "wb.wipe");
+        let done = self.ctx.append_basic_block(fx.f, "wb.done");
+        llvm(self.builder.build_conditional_branch(has, wipe, done))?;
+        self.builder.position_at_end(wipe);
+        let p =
+            llvm(self.builder.build_load(self.ptr_type(), ptr_p, "wb.ptr"))?.into_pointer_value();
+        let n = llvm(
+            self.builder
+                .build_int_mul(cap, i64t.const_int(size, false), "wb.bytes"),
+        )?;
+        self.secret_wipe_bytes(p, n)?;
+        llvm(self.builder.build_unconditional_branch(done))?;
+        self.builder.position_at_end(done);
+        Ok(())
     }
 
     /// kiểu LLVM của `Owned<T>` với `gargs = [T]` (bố cục `{ ptr }`)
@@ -4487,6 +4528,10 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         // len ≤ cap và cap*size không tràn (đã kiểm ở lần cấp trước) ⇒ len*size không tràn
         let used = llvm(self.builder.build_int_mul(len, sz, "used"))?;
         self.memcpy_nonempty(fx, np, align, old, align, used)?;
+        // B6 §30.6: nội dung có thể sẽ vào `Secret`; bộ đệm cũ không còn ai trỏ tới sau dòng này nên phải ghi 0 ngay (`&!self` ⇒ không còn mượn)
+        if self.t.db.secret_used {
+            self.wipe_vec_buffer(fx, vt, base, size)?;
+        }
         llvm(self.builder.build_store(ptr_p, np))?;
         llvm(self.builder.build_store(cap_p, ncap))?;
         Ok(())

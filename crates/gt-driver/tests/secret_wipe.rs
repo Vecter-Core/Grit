@@ -27,7 +27,7 @@ struct Gen {
     n: u32,
     wipes: u64,
     sum: u64,
-    stats: [u32; 5],
+    stats: [u32; 6],
 }
 
 impl Gen {
@@ -54,7 +54,34 @@ impl Gen {
                     .map(move |(i, _)| (s, i))
             })
             .collect();
-        match self.r.below(7) {
+        match self.r.below(8) {
+            7 => {
+                // B6 §30.6: `Secret<Vec<u64>>` dựng bằng `k` lần push (dung lượng 0 → 4 → 8 → 16): mỗi lần bỏ bộ đệm cũ xoá 1; chết thì xoá bộ đệm (1, nếu đã
+                // cấp) rồi ô chứa tay cầm (1); `declassify` chỉ xoá ô nguồn (1).
+                let k = self.r.below(13);
+                let name = format!("b{}", self.n);
+                self.n += 1;
+                self.src.push_str(&format!(
+                    "{ind}μv{name}: Vec<u64> ≔ Vec::new(&ar);\n{}{ind}{name} ≔ Secret::new(v{name});\n",
+                    (0..k)
+                        .map(|i| format!("{ind}v{name}.push({i}u64);\n"))
+                        .collect::<String>()
+                ));
+                self.wipes += u64::from(k > 4) + u64::from(k > 8);
+                if self.r.below(2) == 0 {
+                    self.src.push_str(&format!(
+                        "{ind}d{name} ≔ {name}.declassify();\n{ind}acc ← acc +% (d{name}.len() as u64);\n"
+                    ));
+                    self.sum = self.sum.wrapping_add(k);
+                    self.wipes += 1;
+                } else if let Some(sc) = self.scopes.last_mut() {
+                    if k > 0 {
+                        sc.push((format!("{name}.buf"), 0, true, false));
+                    }
+                    sc.push((name, 0, true, false));
+                }
+                self.stats[5] += 1;
+            }
             6 => {
                 // B6 (2026-12-22): `Secret<Owned<u64>>` — chết thì xoá KHỐI HEAP trước khi trả (1) rồi ô chứa con trỏ (1); `declassify` chỉ xoá ô nguồn (1),
                 // khối heap đã rời lớp bí mật nên `into_inner` không xoá.
@@ -147,17 +174,17 @@ impl Gen {
     }
 }
 
-fn program(seed: u64) -> (String, u64, u64, [u32; 5]) {
+fn program(seed: u64) -> (String, u64, u64, [u32; 6]) {
     let mut g = Gen {
         r: Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1),
         src: String::from(
-            "ƒ opq(x: bool) → bool ! ∅ { x }\nƒ main() → u64 ! {mem} {\n  μacc ≔ 0u64;\n  al ≔ root_alloc();\n  {\n",
+            "ƒ opq(x: bool) → bool ! ∅ { x }\nƒ main() → u64 ! {mem} {\n  μacc ≔ 0u64;\n  al ≔ root_alloc();\n  μar ≔ al.arena();\n  {\n",
         ),
         scopes: vec![Vec::new()],
         n: 0,
         wipes: 0,
         sum: 0,
-        stats: [0; 5],
+        stats: [0; 6],
     };
     for _ in 0..3 + g.r.below(8) {
         g.stmt(0);
@@ -176,6 +203,14 @@ fn inputs(main: &str) -> Vec<SourceInput> {
 
 /// (backend, giá trị main, số lần xoá Secret)
 fn run(src: &str, tag: &str) -> Vec<(String, Option<u64>, u64)> {
+    run_bytes(src, tag)
+        .into_iter()
+        .map(|(b, v, w, _)| (b, v, w))
+        .collect()
+}
+
+/// như `run`, kèm số byte đã ghi 0 (chỉ exe báo; thông dịch không có bố cục)
+fn run_bytes(src: &str, tag: &str) -> Vec<(String, Option<u64>, u64, Option<u64>)> {
     let mut res = check(&inputs(src), &Options::default()).expect("đầu vào hợp lệ");
     let errs: Vec<String> = res
         .report
@@ -223,12 +258,20 @@ fn run(src: &str, tag: &str) -> Vec<(String, Option<u64>, u64)> {
                 .find_map(|l| l.strip_prefix("gritrt_secret_wipes="))
                 .and_then(|n| n.split_whitespace().next()?.parse::<u64>().ok())
                 .unwrap_or_else(|| panic!("{tag}/{pname}: exe không báo số lần xoá: {err}"));
+            let bytes = err
+                .lines()
+                .find(|l| l.starts_with("gritrt_secret_wipes="))
+                .and_then(|l| l.split_once("bytes=")?.1.trim().parse::<u64>().ok());
+            assert!(
+                bytes.is_some(),
+                "{tag}/{pname}: exe không báo số byte: {err}"
+            );
             let val = std::fs::read_to_string(&result)
                 .ok()
                 .and_then(|v| v.trim().parse().ok());
             let _ = std::fs::remove_file(&exe);
             let _ = std::fs::remove_file(&result);
-            out.push((format!("llvm-{pname}"), val, wipes));
+            out.push((format!("llvm-{pname}"), val, wipes, bytes));
         }
     }
     let art = res.take_gated().expect("cổng mở");
@@ -247,14 +290,14 @@ fn run(src: &str, tag: &str) -> Vec<(String, Option<u64>, u64)> {
             .parse()
             .ok()
     });
-    out.push(("interp".to_string(), val, stats.secret_wipes));
+    out.push(("interp".to_string(), val, stats.secret_wipes, None));
     out
 }
 
 #[test]
 fn every_secret_is_wiped_when_it_dies_and_its_source_after_a_move_on_every_backend_and_profile() {
-    let mut tally = [0u32; 5];
-    for seed in 1..=24u64 {
+    let mut tally = [0u32; 6];
+    for seed in 1..=32u64 {
         let (src, sum, wipes, st) = program(seed);
         for (k, v) in st.iter().enumerate() {
             tally[k] += v;
@@ -274,6 +317,7 @@ fn every_secret_is_wiped_when_it_dies_and_its_source_after_a_move_on_every_backe
         // V4-35: ô cỡ 0 (`Secret::new(())`); mỗi điểm xoá đã thực thi vẫn đếm 1
         "Secret cỡ 0",
         "Secret<Owned>",
+        "Secret<Vec>",
     ]
     .iter()
     .enumerate()
@@ -496,6 +540,100 @@ fn heap_blocks_inside_a_dying_secret_are_wiped_b6() {
             if w != *wipes {
                 bad.push(format!(
                     "ca {i} ({backend}): xoá {w}, kỳ vọng {wipes}: {body}"
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// B6 §30.6: `Text`/`Vec` trong `Secret`: chết thì ghi 0 cả bộ đệm `[ptr, cap)` trong Arena rồi ô chứa tay cầm; mỗi lần nới dung lượng ghi 0 bộ đệm cũ.
+/// Số lần và SỐ BYTE tính tay: tay cầm Vec/Text = 32 byte; dung lượng Text `max(16, 2·cap, cần)`, Vec `max(4, 2·cap)`.
+#[test]
+fn arena_buffers_inside_a_secret_are_wiped_b6() {
+    let push5 = "v.push(1u64); v.push(2u64); v.push(3u64); v.push(4u64); v.push(5u64);";
+    let cases: [(String, u64, u64); 13] = [
+        ("s ≔ Secret::new(Text::new(&ar));".into(), 1, 32),
+        (
+            "μt ≔ Text::new(&ar); t.push_str(\"mk\"); s ≔ Secret::new(t);".into(),
+            2,
+            16 + 32,
+        ),
+        // 16 byte đầy rồi thêm 1: bộ đệm 16 cũ bị xoá, bộ đệm mới 32
+        (
+            "μt ≔ Text::new(&ar); t.push_str(\"0123456789abcdef\"); t.push_char('x'); s ≔ Secret::new(t);"
+                .into(),
+            3,
+            16 + 32 + 32,
+        ),
+        // 4 → 8 phần tử u64
+        (
+            format!("μv: Vec<u64> ≔ Vec::new(&ar); {push5} s ≔ Secret::new(v);"),
+            3,
+            4 * 8 + 8 * 8 + 32,
+        ),
+        // truncate không giảm dung lượng: vẫn xoá cả 8 ô
+        (
+            format!("μv: Vec<u64> ≔ Vec::new(&ar); {push5} v.truncate(0usize); s ≔ Secret::new(v);"),
+            3,
+            4 * 8 + 8 * 8 + 32,
+        ),
+        (
+            "μv: Vec<u16> ≔ Vec::new(&ar); v.reserve(3usize); v.reserve(2usize); v.reserve(10usize); s ≔ Secret::new(v);"
+                .into(),
+            3,
+            3 * 2 + 10 * 2 + 32,
+        ),
+        // (Vec, Text) = 64 byte
+        (
+            "μv: Vec<u8> ≔ Vec::new(&ar); v.push(1u8); μt ≔ Text::new(&ar); t.push_str(\"a\"); s ≔ Secret::new((v, t));"
+                .into(),
+            3,
+            4 + 16 + 64,
+        ),
+        // Owned<Text>: bộ đệm, khối heap 32, ô con trỏ 8
+        (
+            "μt ≔ Text::new(&ar); t.push_str(\"a\"); s ≔ Secret::new(Owned::new(&a, t));".into(),
+            3,
+            16 + 32 + 8,
+        ),
+        // Option<Text> = 40 byte
+        (
+            "s ≔ Secret::new(Text::from_utf8(&ar, \"0123456789abcdefg\".as_bytes()));".into(),
+            2,
+            17 + 40,
+        ),
+        ("s ≔ Secret::new(Text::from_utf8(&ar, \"\".as_bytes()));".into(), 1, 40),
+        // đã ra khỏi lớp bí mật: chỉ xoá ô nguồn
+        (
+            "μt ≔ Text::new(&ar); t.push_str(\"a\"); s ≔ Secret::new(t); o ≔ s.declassify();".into(),
+            1,
+            32,
+        ),
+        // chương trình có dùng Secret: bộ đệm cũ của mọi Vec bị xoá khi nới
+        (
+            format!("x ≔ Secret::new(1u8); μv: Vec<u64> ≔ Vec::new(&ar); {push5}"),
+            2,
+            4 * 8 + 1,
+        ),
+        // gán đè: bộ đệm của giá trị cũ bị xoá trước khi ghi giá trị mới. Move `t2` vào `Secret::new` xong: tạm kết quả (1), glue cũ (2), tạm giữ (1), `s` chết (2)
+        (
+            "μt ≔ Text::new(&ar); t.push_str(\"a\"); μs ≔ Secret::new(t); μt2 ≔ Text::new(&ar); t2.push_str(\"b\"); s ← Secret::new(t2);"
+                .into(),
+            6,
+            32 + (16 + 32) + 32 + (16 + 32),
+        ),
+    ];
+    let mut bad = Vec::new();
+    for (i, (body, wipes, bytes)) in cases.iter().enumerate() {
+        let src = format!(
+            "ƒ main() → u64 ! {{mem}} {{\n  a ≔ root_alloc();\n  μar ≔ a.arena();\n  {{ {body} }};\n  0u64\n}}\n"
+        );
+        for (backend, got, w, n) in run_bytes(&src, &format!("b6buf-{i}")) {
+            assert_eq!(got, Some(0), "ca {i} ({backend})\n{src}");
+            if w != *wipes || n.is_some_and(|n| n != *bytes) {
+                bad.push(format!(
+                    "ca {i} ({backend}): xoá {w} lần/{n:?} byte, kỳ vọng {wipes}/{bytes}: {body}"
                 ));
             }
         }

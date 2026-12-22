@@ -611,3 +611,6 @@ Tệp này biến mất khỏi cây làm việc (không qua commit) ngày 2026-1
 - R100	tests/fail/traitpre2_shadow.gt	tests/fail/E0901_traitpre2_shadow.gt
 - R100	tests/fail/traitpre2_type.gt	tests/fail/E0901_traitpre2_type.gt
 | tests/fail/E0406_owned_freed_while_borrowed_through_slice.gt | commit này (2026-12-22) | mẫu nhận đúng nhưng ra hai mã (E0404 + E0406), corpus đòi đúng một mã; nội dung chuyển nguyên vẹn vào test `owned_freed_while_borrowed_through_a_slice_is_rejected` (slice_path_alias.rs) |
+| tests/fail/E0318_secret_of_text.gt | commit này (2026-12-22) | B6 bước 2 (ADR §30.6): `Secret<Text>` nay được nhận vì bộ đệm bị xoá; nội dung chuyển vào `tests/pass/secret_text_and_vec_wiped.gt` |
+| tests/fail/E0318_secret_of_owned_text.gt | commit này (2026-12-22) | như trên (`Secret<Owned<Text>>`) |
+| tests/fail/E0318_secret_of_struct_holding_vec.gt | commit này (2026-12-22) | như trên (Vec trong struct và Option) |

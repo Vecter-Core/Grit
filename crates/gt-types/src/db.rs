@@ -57,6 +57,9 @@ pub enum Glue {
     /// `Owned<T>` (ADR-C18 bước 2): glue của `T` tại khối heap mà chỗ trỏ tới, RỒI trả khối (`gritrt_heap_free(ptr, size_of T, align_of T)`)
     /// `true` (khối nằm trong một `Secret` đang chết; B6 §30): ghi 0 toàn khối (`gritrt_secret_wipe(ptr, size_of T)`) NGAY TRƯỚC khi trả.
     Free(Ty, Box<Glue>, bool),
+    /// `Vec<T>` nằm trong một `Secret` đang chết (B6 §30.6): ghi 0 CẢ bộ đệm `[ptr, cap·size_of T)` trong Arena (`cap = 0` ⇒ chưa có bộ đệm, không làm gì).
+    /// Ngoài `Secret`, `Vec`/`Text` không có glue.
+    Buffer(Ty),
     /// `Secret<T>` (ADR-P2-03): glue của `T` (trường `v`) RỒI xoá toàn bộ byte của `Secret<T>` tại chỗ (`gritrt_secret_wipe`)
     Wipe(Box<Glue>),
     /// struct/tuple: các trường có glue ≠ `Nothing`, theo thứ tự khai báo: (chỉ số trường, kiểu trường, glue)
@@ -73,26 +76,10 @@ impl Glue {
         matches!(self, Glue::Nothing)
     }
 
-    /// Mọi khối heap mà glue này trả đều phải được ghi 0 trước (glue nằm trong một `Secret`; B6 §30).
-    fn wipe_heap(&mut self) {
-        match self {
-            Glue::Nothing => {}
-            Glue::Free(_, g, wipe) => {
-                *wipe = true;
-                g.wipe_heap();
-            }
-            Glue::Call(_, g) | Glue::Wipe(g) | Glue::Array(_, _, g) => g.wipe_heap(),
-            Glue::Fields(fs) => fs.iter_mut().for_each(|(_, _, g)| g.wipe_heap()),
-            Glue::Variants(vs) => vs
-                .iter_mut()
-                .for_each(|(_, fs)| fs.iter_mut().for_each(|(_, _, g)| g.wipe_heap())),
-        }
-    }
-
     /// Mọi `drop` người dùng mà glue này có thể gọi (cho đồ thị gọi của M8 và bảng instance).
     pub fn calls(&self, out: &mut Vec<NodeId>) {
         match self {
-            Glue::Nothing => {}
+            Glue::Nothing | Glue::Buffer(_) => {}
             Glue::Call(n, g) => {
                 if !out.contains(n) {
                     out.push(*n);
@@ -534,7 +521,7 @@ impl TypeDb {
             // glue chỉ làm việc khi có `drop` người dùng hoặc `Owned`: không có cả hai ⇒ mọi glue rỗng (chương trình cũ không đổi gì)
             return Ok(Glue::Nothing);
         }
-        self.glue_inner(ty, 0)
+        self.glue_inner(ty, 0, false)
     }
 
     /// Glue của kiểu có thể CÒN tham số: tham số kiểu coi là "có thể có glue" (`true`). Dùng ở MIR đa hình (M6: drop là một lần dùng).
@@ -549,10 +536,15 @@ impl TypeDb {
         !matches!(self.drop_glue(ty), Ok(Glue::Nothing))
     }
 
-    fn glue_fields(&self, tys: impl Iterator<Item = Ty>, depth: u32) -> Result<GlueFields, String> {
+    fn glue_fields(
+        &self,
+        tys: impl Iterator<Item = Ty>,
+        depth: u32,
+        secret: bool,
+    ) -> Result<GlueFields, String> {
         let mut out = Vec::new();
         for (i, t) in tys.enumerate() {
-            let g = self.glue_inner(&t, depth + 1)?;
+            let g = self.glue_inner(&t, depth + 1, secret)?;
             if !g.is_nothing() {
                 out.push((u32::try_from(i).unwrap_or(u32::MAX), t, g));
             }
@@ -560,7 +552,8 @@ impl TypeDb {
         Ok(out)
     }
 
-    fn glue_inner(&self, ty: &Ty, depth: u32) -> Result<Glue, String> {
+    /// `secret`: đang ở trong một `Secret` ⇒ khối heap (`Free`) và bộ đệm (`Buffer`) phải được ghi 0 (B6 §30).
+    fn glue_inner(&self, ty: &Ty, depth: u32, secret: bool) -> Result<Glue, String> {
         if depth > 1024 {
             // độ sâu bất thường ⇒ lỗi (không bao giờ coi là "không có glue")
             return Err("kiểu lồng quá sâu cho drop glue".to_string());
@@ -579,7 +572,7 @@ impl TypeDb {
             | Ty::Slice(_) => Ok(Glue::Nothing),
             Ty::Param(_) | Ty::Infer(_) => Err(format!("drop glue của kiểu chưa cụ thể `{ty:?}`")),
             Ty::Tuple(v) => {
-                let fs = self.glue_fields(v.iter().cloned(), depth)?;
+                let fs = self.glue_fields(v.iter().cloned(), depth, secret)?;
                 Ok(if fs.is_empty() {
                     Glue::Nothing
                 } else {
@@ -587,7 +580,7 @@ impl TypeDb {
                 })
             }
             Ty::Array(t, n) => {
-                let g = self.glue_inner(t, depth + 1)?;
+                let g = self.glue_inner(t, depth + 1, secret)?;
                 Ok(if g.is_nothing() || *n == 0 {
                     Glue::Nothing
                 } else {
@@ -603,8 +596,8 @@ impl TypeDb {
                     let Some(t) = args.first() else {
                         return Err("`Owned` thiếu đối số kiểu".to_string());
                     };
-                    let inner = self.glue_inner(t, depth + 1)?;
-                    return Ok(Glue::Free(t.clone(), Box::new(inner), false));
+                    let inner = self.glue_inner(t, depth + 1, secret)?;
+                    return Ok(Glue::Free(t.clone(), Box::new(inner), secret));
                 }
                 if adt.lang == Some(Lang::Secret) {
                     let Some(t) = args.first() else {
@@ -613,11 +606,21 @@ impl TypeDb {
                     if let Some(why) = self.secret_unproven(t) {
                         return Err(format!("`Secret` chứa {why}: chưa chứng minh xoá hết được"));
                     }
-                    let mut inner = self.glue_inner(t, depth + 1)?;
-                    inner.wipe_heap();
+                    let inner = self.glue_inner(t, depth + 1, true)?;
                     return Ok(Glue::Wipe(Box::new(inner)));
                 }
+                if secret && adt.lang == Some(Lang::Vec) {
+                    let Some(t) = args.first() else {
+                        return Err("`Vec` thiếu đối số kiểu".to_string());
+                    };
+                    if !self.glue_inner(t, depth + 1, true)?.is_nothing() {
+                        return Err("`Vec` trong `Secret` có phần tử giữ bộ nhớ riêng".to_string());
+                    }
+                    return Ok(Glue::Buffer(t.clone()));
+                }
+                // `Text` trong `Secret` đi theo trường `bytes: Vec<u8>` như struct thường
                 if let Some(l) = adt.lang
+                    && !(secret && l == Lang::Text)
                     && matches!(
                         l,
                         Lang::Vec
@@ -630,7 +633,7 @@ impl TypeDb {
                     )
                 {
                     for a in args {
-                        if !self.glue_inner(a, depth + 1)?.is_nothing() {
+                        if !self.glue_inner(a, depth + 1, secret)?.is_nothing() {
                             return Err(format!(
                                 "kiểu lang đục `{l:?}` chứa giá trị có Drop người dùng: chưa hỗ trợ (ADR-C18)"
                             ));
@@ -643,6 +646,7 @@ impl TypeDb {
                         let fs = self.glue_fields(
                             fs.iter().map(|f| subst_with(&f.ty, &adt.generics, args)),
                             depth,
+                            secret,
                         )?;
                         if fs.is_empty() {
                             Glue::Nothing
@@ -656,6 +660,7 @@ impl TypeDb {
                             let fs = self.glue_fields(
                                 v.fields.iter().map(|f| subst_with(f, &adt.generics, args)),
                                 depth,
+                                secret,
                             )?;
                             if !fs.is_empty() {
                                 out.push((u32::try_from(vi).unwrap_or(u32::MAX), fs));
@@ -677,7 +682,7 @@ impl TypeDb {
     }
 
     /// B6 (§30): `Secret<ty>` có xoá được HẾT dữ liệu không? `None` = đã chứng minh; `Some(lý do)` = phải từ chối (E0318). DANH SÁCH TRẮNG: mọi byte nằm
-    /// ngay trong giá trị, hoặc trong khối heap của `Owned` (glue ghi 0 trước khi trả). Kiểu không có tên ở đây ⇒ chưa chứng minh.
+    /// ngay trong giá trị, trong khối heap của `Owned` (glue ghi 0 trước khi trả), hoặc trong bộ đệm của `Vec`/`Text` (glue `Buffer`). Kiểu không có tên ở đây ⇒ chưa chứng minh.
     #[must_use]
     pub fn secret_unproven(&self, ty: &Ty) -> Option<String> {
         self.secret_unproven_at(ty, 0)
@@ -710,8 +715,20 @@ impl TypeDb {
                     return Some("kiểu có `Drop` tự viết (chạy trước khi xoá)".to_string());
                 }
                 let fields: Vec<Ty> = match (&adt.lang, &adt.kind) {
-                    (Some(l @ (Lang::Vec | Lang::Text | Lang::Arena)), _) => {
-                        return Some(format!("`{l:?}` (nội dung nằm trong Arena)"));
+                    (Some(Lang::Arena), _) => {
+                        return Some("`Arena` (nội dung nằm trong Arena)".to_string());
+                    }
+                    // glue `Buffer` ghi 0 cả bộ đệm, không đi vào từng phần tử; kiểu đục không có glue ⇒ phần tử/nội dung phải nằm trọn trong giá trị
+                    (Some(l @ (Lang::Vec | Lang::Cell | Lang::Mutex | Lang::Atomic)), _) => {
+                        if let Some(why) = all(args) {
+                            return Some(why);
+                        }
+                        let flat = args.iter().all(|t| {
+                            matches!(self.glue_inner(t, depth + 1, true), Ok(Glue::Nothing))
+                        });
+                        return (!flat).then(|| {
+                            format!("`{l:?}` của kiểu giữ bộ nhớ riêng (`Vec`/`Text`/`Owned`)")
+                        });
                     }
                     // `Owned<T>`: khối heap giữ đúng một `T`; glue `Free` ghi 0 khối trước khi trả
                     (Some(Lang::Owned), _) => args.clone(),
