@@ -218,6 +218,18 @@ impl Ty {
         }
     }
 
+    pub(crate) fn mentions_param(&self, id: ParamId) -> bool {
+        match self {
+            Ty::Param(p) => *p == id,
+            Ty::Tuple(v) | Ty::Adt(_, v) => v.iter().any(|t| t.mentions_param(id)),
+            Ty::Array(t, _) | Ty::Slice(t) | Ty::Ref(_, t) | Ty::RawPtr(_, t) => {
+                t.mentions_param(id)
+            }
+            Ty::Fn(ps, r, _) => ps.iter().any(|t| t.mentions_param(id)) || r.mentions_param(id),
+            _ => false,
+        }
+    }
+
     /// Có nhắc tới ADT `d` (ở bất kỳ độ sâu nào của cú pháp kiểu)?
     #[must_use]
     pub fn mentions_adt(&self, d: gt_resolve::DefId) -> bool {

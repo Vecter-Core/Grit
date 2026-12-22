@@ -1321,6 +1321,27 @@ impl<'a> Env<'a> {
             self_slots: Vec::new(),
         };
         let self_ty = self.lower_ty(&i.self_ty, &cx0);
+        let names = i
+            .generics
+            .iter()
+            .flat_map(|g| &g.params)
+            .filter_map(|p| match &p.kind {
+                GenericParamKind::Type { name, .. } => Some(name),
+                GenericParamKind::Lifetime(_) => None,
+            });
+        for (g, name) in generics.iter().zip(names) {
+            if !self_ty.mentions_param(g.id) {
+                self.err(
+                    "E0311",
+                    item.id,
+                    name.span,
+                    format!(
+                        "tham số kiểu `{}` không xuất hiện trong kiểu đầu đề impl",
+                        name.name
+                    ),
+                );
+            }
+        }
         let trait_ref = match &i.trait_path {
             Some(p) => match self.res.uses.get(&p.id) {
                 Some(Res::Def(d)) if self.defs()[d.index()].kind == DefKind::Trait => {
