@@ -1,0 +1,4 @@
+// expect: pass
+// note: FB-TYXR-5 ép lát ở từng nhánh có độ dài 2 và 3, kết quả 23
+ƒ size(c: bool) → i32 ! ∅ { a: [i32; 2] ≔ [1, 2]; b: [i32; 3] ≔ [3, 4, 5]; s: &[i32] ≔ ⌥ c { true ↦ &a, false ↦ &b }; s.len() as i32 }
+ƒ main() → i32 ! ∅ { size(true) *% 10 +% size(false) }
