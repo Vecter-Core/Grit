@@ -1,0 +1,14 @@
+// expect: fail E0404
+// note: L16-2: hai nút `Cell` trỏ nhau qua lát; nút trong chết trước khi nút ngoài được đọc.
+▢ N<'a> { v: i32, next: Cell<&'a [N<'a>]> }
+ƒ main() → i32 ! ∅ {
+  e: [N; 0] ≔ [];
+  a: [N; 1] ≔ [N { v: 1, next: Cell::new(&e[0usize..0usize]) }];
+  ⎇ true {
+    b: [N; 1] ≔ [N { v: 7, next: Cell::new(&e[0usize..0usize]) }];
+    a[0usize].next.set(&b[0usize..1usize]);
+    b[0usize].next.set(&a[0usize..1usize]);
+  }
+  r ≔ a[0usize].next.get();
+  r[0usize].v
+}

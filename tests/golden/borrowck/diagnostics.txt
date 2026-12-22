@@ -105,6 +105,10 @@ E0403_nested_block | E0403 | `&x` | [khoản mượn bắt đầu ở đây @ `&
 E0403_ord_lt_while_uniquely_borrowed | E0403 | `a < b` | [khoản mượn bắt đầu ở đây @ `&!a`] | dùng/mượn chung `a` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
 E0403_owned_get_mut_while_shared_ref_alive | E0403 | `o.get_mut()` | [khoản mượn bắt đầu ở đây @ `o.get()`] | mượn duy nhất `&!` `o` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_peek_while_bump_live | E0403 | `&b` | [khoản mượn bắt đầu ở đây @ `&!b`] | dùng/mượn chung `b` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
+E0403_place_root_borrowed_unique | E0403 | `&!p` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
+E0403_place_root_inner_pointer | E0403 | `h.r ← z;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
+E0403_place_root_reassigned_by_call | E0403 | `p ← pick(&!b);` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
+E0403_place_root_reassigned_by_call_in_branch | E0403 | `p ← pick(&!b);` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
 E0403_place_root_reassigned_field | E0403 | `h.r ← &!b;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
 E0403_place_root_reassigned_index | E0403 | `p ← &b;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
 E0403_place_root_reassigned_range | E0403 | `p ← &b;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
@@ -146,7 +150,9 @@ E0404_bckstatic_v4 | E0404 | `x: i32 ≔ 41;` | [khoản mượn bắt đầu �
 E0404_bckstatic_v8 | E0404 | `x: i32 ≔ 41;` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_bckstatic_v9 | E0404 | `mk(&x, need)` | [hàm được dùng làm giá trị ở đây, làm mất ràng buộc vùng @ `mk(&x, need)`] | kiểu giá trị hàm không biểu diễn được ràng buộc vùng của chữ ký, hãy gọi trực tiếp
 E0404_cell_adt_invariant_known_imprecision | E0404 | `n1 ≔ L::Cons(Secret::new(10u64), Cell::new(1u64), &n0);` | [khoản mượn bắt đầu ở đây @ `&n0`] | `n0` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
+E0404_cell_cycle_ab_dangling | E0404 | `{⏎    b: [N; 1] ≔ [N { v: 7, next: Cell::new(&e[0usize..0usize]) }];⏎ …` | [khoản mượn bắt đầu ở đây @ `&b[0usize..1usize]`] | `b` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_cell_generic_param_ref_dangling | E0404 | `{⏎    y ≔ 2u64;⏎    w.c.set(&y);⏎  }` | [khoản mượn bắt đầu ở đây @ `&y`] | `y` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
+E0404_cell_nested_outer_inner_dangling | E0404 | `{ x ≔ 7; i ≔ &o.i; i.c.set(&x); }` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_cell_ref_in_struct_dangling | E0404 | `{⏎    y ≔ 2u64;⏎    h.c.set(&y);⏎  }` | [khoản mượn bắt đầu ở đây @ `&y`] | `y` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_drop_impl_frees_owned_behind_live_ref | E0404 | `g ≔ FreeOnDrop { o: &!opt };` | [khoản mượn bắt đầu ở đây @ `&(*g.o)`] | `g` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_drop_impl_overwrites_behind_live_ref | E0404 | `m ≔ M { r: &!n };` | [khoản mượn bắt đầu ở đây @ `&(*m.r)`] | `m` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau

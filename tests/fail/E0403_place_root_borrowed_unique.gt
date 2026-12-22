@@ -1,0 +1,9 @@
+// expect: fail E0403
+// note: Q90: con trỏ của chỗ đang tính dở bị mượn `&!` để hàm khác gán lại.
+ƒ set<'a>(pp: &!&'a [i32; 2], r: &'a [i32; 2]) → usize ! ∅ { *pp ← r; 1usize }
+ƒ main() → i32 ! ∅ {
+  a: [i32; 2] ≔ [1, 2];
+  b: [i32; 2] ≔ [3, 4];
+  μp: &[i32; 2] ≔ &a;
+  p[set(&!p, &b)]
+}
