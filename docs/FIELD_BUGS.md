@@ -1050,3 +1050,12 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 - Module dựng tay có tham số mảng dài 2^32 chứa 50 000 tầng mảng. GL5 trả Index trước khi GL8 thấy phần tử sâu. Verifier tiếp tục gọi has_void và tràn stack.
 - c7646715, verify_v4::index_before_deep chạy trong tiến trình con, giữ cây đến khi thoát để loại Drop. Đỏ trước sửa và khi dùng lại verify.rs cũ (exit 101, stack overflow), xanh sau sửa (exit 0).
 - d47c0740 trả sớm cả khi GL5 lỗi, làm mất chẩn đoán G0309 của static (test statics đỏ). Bản cuối giữ lỗi chỉ số trong khi duyệt tiếp các trường, kiểm phần tử trước chỉ số mảng và ưu tiên GL8. Test 636705bc bổ sung trường sâu sau trường sai chỉ số. Drop cây do bên gọi sở hữu vẫn đệ quy.
+
+## FB-SLICE-1 — hai `&!` vào cùng một ô qua lát của mảng; dùng bộ nhớ sau khi giải phóng (2026-12-22)
+
+- **LỖ AN TOÀN BỘ NHỚ trong M6** (có từ khi có `Subslice`, có trên `main` 43aa4f0a). Tìm bằng đọc chéo khác họ mô hình trên `gt-borrowck/src/check.rs`.
+- Dạng: `q ≔ &!x[0..2][0].a.v; p ≔ &!x[0].a.v` được nhận. Với `Owned`, gán `x[0].a.v` trả khối heap mà `r` còn mượn: đọc `*r` ra giá trị của khối cấp sau (55 thay vì 1).
+- Gốc: `rel` so hai đường dẫn theo cùng chỉ số. `x[0..2][0]` dài hơn `x[0]` một nấc (`Subslice`), nên trường tầng ngoài bị so với trường tầng trong và ra "rời nhau". Chỉ lộ khi có từ hai tầng trường trở lên, vì vậy các mẫu lát một tầng đều đỏ đúng.
+- Sửa: bỏ `Subslice` trước khi so (vùng con của chính chỗ đó). Hai nấc khác loại ⇒ coi là cùng chỗ.
+- Oracle mới `slice_path_alias.rs`: 4 cách viết phần tử × 7 đường trường, mọi cặp (784). Cặp chồng nhau phải đỏ; trước sửa 8 cặp lọt. Cặp rời vẫn được nhận.
+
