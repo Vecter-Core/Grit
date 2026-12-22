@@ -1,0 +1,5 @@
+// expect: pass
+⊏ Ar { ƒ area(&self) → i32 ! ∅; }
+ƒ f<T: Ar + Ar>(x: &T) → i32 ! ∅ { x.area() }
+ƒ g(h: ƒ() ! {io}) ! ∅ { z: ƒ() ! {io, io} ≔ h; }
+ƒ main() → i32 ! ∅ { 0 }
