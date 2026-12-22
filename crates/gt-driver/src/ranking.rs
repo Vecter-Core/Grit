@@ -56,6 +56,13 @@ pub fn apply_with(
     o: &TermOutput,
     check: &TermCheck,
 ) -> (Report, Vec<String>) {
+    // Phần bị cắt có thể chứa lỗi không gỡ được, kể cả khi mọi vòng còn lại có hạng.
+    if o.report.truncated > 0 {
+        return (
+            o.report.clone(),
+            vec!["R8: báo cáo M8 bị cắt, giữ nguyên mọi E0701".into()],
+        );
+    }
     let mut proven: BTreeMap<(gt_ast::NodeId, u32), Term> = BTreeMap::new();
     let bodies: BTreeSet<gt_ast::NodeId> = o
         .e0701_sites
