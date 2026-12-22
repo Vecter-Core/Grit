@@ -113,6 +113,7 @@ pub(crate) struct Checker<'e, 'a> {
     pub neg_deferred: Vec<(NodeId, Span, Ty)>,
     pub oblig: Vec<Oblig>,
     pub types: BTreeMap<NodeId, Ty>,
+    expr_spans: BTreeMap<NodeId, Span>,
     pub methods: Vec<(NodeId, MethodRes)>,
     pub matches: Vec<MatchCheck>,
     pub calls: Vec<CallRec>,
@@ -162,6 +163,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             neg_deferred: Vec::new(),
             oblig: Vec::new(),
             types: BTreeMap::new(),
+            expr_spans: BTreeMap::new(),
             methods: Vec::new(),
             matches: Vec::new(),
             calls: Vec::new(),
@@ -609,6 +611,52 @@ impl<'e, 'a> Checker<'e, 'a> {
         go(&self.env.db, &self.infer.resolve(ty), cap, &mut Vec::new())
     }
 
+    // Chỉ mở trường khi đối số có thể đưa kiểu không hợp lệ vào bố trí.
+    // Tham chiếu, con trỏ và tham số ảo không chứa giá trị của T.
+    fn invalid_value(
+        &self,
+        ty: &Ty,
+        seen: &mut std::collections::BTreeSet<Ty>,
+        depth: usize,
+    ) -> bool {
+        use crate::collect::AdtKind;
+        match ty {
+            Ty::Never | Ty::Str | Ty::Slice(_) => true,
+            Ty::Array(t, _) => self.invalid_value(t, seen, depth),
+            Ty::Tuple(ts) => ts.iter().any(|t| self.invalid_value(t, seen, depth)),
+            Ty::Fn(ps, r, _) => {
+                ps.iter().any(|t| self.invalid_value(t, seen, depth))
+                    || (**r != Ty::Never && self.invalid_value(r, seen, depth))
+            }
+            Ty::Adt(d, args) => {
+                if args.is_empty() || !seen.insert(ty.clone()) {
+                    return false;
+                }
+                let Some(adt) = self.env.db.adts.get(d) else {
+                    return true;
+                };
+                if depth >= 32 || adt.generics.len() != args.len() {
+                    return true;
+                }
+                if adt.lang == Some(Lang::Owned) {
+                    return args.iter().any(|t| self.invalid_value(t, seen, depth + 1));
+                }
+                let mut invalid = |t: &Ty| {
+                    self.invalid_value(
+                        &crate::traits::subst_with(t, &adt.generics, args),
+                        seen,
+                        depth + 1,
+                    )
+                };
+                match &adt.kind {
+                    AdtKind::Struct(fs) => fs.iter().any(|f| invalid(&f.ty)),
+                    AdtKind::Enum(vs) => vs.iter().flat_map(|v| &v.fields).any(invalid),
+                }
+            }
+            _ => false,
+        }
+    }
+
     /// D28/D29: hàm trả `Cap<…>` mà không nhận `Cap<…>` nào là NGUỒN capability gốc; chỉ `main` được gọi nó.
     fn check_caps(&mut self) {
         let uses = std::mem::take(&mut self.cap_uses);
@@ -748,6 +796,12 @@ impl<'e, 'a> Checker<'e, 'a> {
             if r.has_infer() {
                 // biến còn lại sau mặc định hoá: không suy ra được
                 self.unresolved(n, Span::new(0, 0));
+            }
+            if matches!(r, Ty::Adt(..) | Ty::Tuple(_) | Ty::Array(..) | Ty::Fn(..))
+                && self.invalid_value(&r, &mut std::collections::BTreeSet::new(), 0)
+            {
+                self.err("E0301", n, self.expr_spans.get(&n).copied().unwrap_or(_sig.span),
+                    format!("kiểu suy ra `{}` chứa str, lát hoặc ! theo giá trị hoặc vượt giới hạn kiểm kích thước", self.show(&r)));
             }
             self.env.out_types.insert(n, r);
         }

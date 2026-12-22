@@ -18,6 +18,7 @@ impl<'e, 'a> Checker<'e, 'a> {
     pub(crate) fn expr(&mut self, e: &Expr, expect: Option<&Ty>) -> Ty {
         let t = self.expr_inner(e, expect);
         self.types.insert(e.id, t.clone());
+        self.expr_spans.insert(e.id, e.span);
         t
     }
 
