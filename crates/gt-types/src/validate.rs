@@ -204,11 +204,17 @@ impl Env<'_> {
             .zip(&is.input_self)
             .flat_map(|(rs, fs)| rs.iter().zip(fs).filter(|(_, f)| **f).map(|(r, _)| r))
             .collect();
-        if ii
-            .iter()
-            .any(|r| *r != RegionRef::Static && self_regions.contains(&r))
-        {
-            return false;
+        // FB-TRAITLT-2: Self có thể chỉ ở kết quả. Chỉ vùng ẩn hoặc khai ở
+        // chính phương thức mới độc lập với đầu đề impl.
+        for region in &ii {
+            let independent = match region {
+                RegionRef::Anon(_) => true,
+                RegionRef::Named(name) => is.declared.contains(name),
+                RegionRef::Static => false,
+            };
+            if !independent {
+                return false;
+            }
         }
         // V3-05 (b): impl không được đồng nhất hai vị trí đầu vào mà trait để độc lập, cũng không đòi `'static` ở nơi trait không đòi.
         for i in 0..ii.len() {
