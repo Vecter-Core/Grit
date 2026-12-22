@@ -4,6 +4,8 @@
 //! tới biên kiểu nằm gọn trong nhiên liệu ⇒ "cạn nhiên liệu" gần như chắc chắn là lặp vô hạn thật (oracle có nghĩa với cả vòng dừng do abort).
 #[path = "../../gt-mir/tests/common/mod.rs"]
 mod common;
+#[path = "../tests/support/coverage.rs"]
+mod coverage;
 #[path = "../../gt-term/tests/support/loopgen.rs"]
 mod loopgen;
 #[path = "../../gt-mir/tests/support/progen.rs"]
@@ -141,6 +143,7 @@ fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> Option<Rank
         std::env::var_os("GT_CONG").is_some(),
         std::sync::atomic::Ordering::Relaxed,
     );
+    let mut coverage = coverage::Coverage::default();
     for b in &m.bodies {
         let gs = gt_rank::guess(b);
         let mut cv: Vec<Vec<Prop>> = match DomainQuery::new(b, info) {
@@ -175,7 +178,7 @@ fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> Option<Rank
                 eprintln!("  đầu bb{}: thử {} xếp hạng {:?}", h.head, h.tried, h.rank);
             }
         }
-        if !t.all_proven() {
+        if !coverage.check(b, &o, &t) {
             return None;
         }
         let back = gt_invcheck::retreating_edges(b);
@@ -196,7 +199,7 @@ fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> Option<Rank
             );
         }
     }
-    Some(ranks)
+    coverage.ranked.then_some(ranks)
 }
 
 fn main() {

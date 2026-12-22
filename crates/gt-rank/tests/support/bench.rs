@@ -3,6 +3,8 @@
 //! Dùng: `rankbench N [strip] [narrow] [show=K]`. `narrow`: đổi kiểu của chương trình thành `u8`/`i8` (hằng của bộ sinh < 20) để chạy
 //! tới biên kiểu nằm gọn trong nhiên liệu ⇒ "cạn nhiên liệu" gần như chắc chắn là lặp vô hạn thật (oracle có nghĩa với cả vòng dừng do abort).
 //! Dùng chung cho `examples/rankbench.rs` và `tests/rank_oracle.rs`: `crate::{common, loopgen, progen}` do crate gốc khai báo bằng `#[path]`.
+#[path = "coverage.rs"]
+mod coverage;
 use gt_mir::interp::{Interp, Outcome, V};
 use gt_oblig::analysis::DomainQuery;
 use gt_oblig::driver::build_prog_info;
@@ -34,6 +36,7 @@ fn max_of(name: &str) -> i128 {
 
 /// R8 trên mọi thân: đúng khi MỌI vòng có hàm xếp hạng được chứng nhận.
 fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> bool {
+    let mut coverage = coverage::Coverage::default();
     for b in &m.bodies {
         let gs = gt_rank::guess(b);
         let mut cv: Vec<Vec<Prop>> = match DomainQuery::new(b, info) {
@@ -50,12 +53,12 @@ fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> bool {
         opts.entry_assumptions.clear();
         // `GT_NODEAD=1`: tắt "đường không khả thi" (đo so sánh R8 bước 2)
         opts.dead_paths = std::env::var_os("GT_NODEAD").is_none();
-        let (_, t) = gt_invcheck::check_body_term(b, &cv, &gs.rf, &opts);
-        if !t.all_proven() {
+        let (o, t) = gt_invcheck::check_body_term(b, &cv, &gs.rf, &opts);
+        if !coverage.check(b, &o, &t) {
             return false;
         }
     }
-    true
+    coverage.ranked
 }
 
 /// Chạy seed `1..=n` (xác định); trả bảng đếm. `strip`: bỏ `↓` của vòng; `narrow`: đổi kiểu sang u8/i8; `show`: in tối đa K chương trình đáng chú ý.

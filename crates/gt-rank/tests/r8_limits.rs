@@ -2,6 +2,8 @@
 //! (quá 24 biến của biến thể, bước tiến biến, điều kiện `!=`, phép nhân, biến thể từ local chép từ trường), và vẫn bác vòng sai.
 #[path = "../../gt-mir/tests/common/mod.rs"]
 mod common;
+#[path = "support/coverage.rs"]
+mod coverage;
 use gt_oblig::analysis::DomainQuery;
 use gt_oblig::driver::build_prog_info;
 use gt_oblig::ir::Prop;
@@ -12,6 +14,7 @@ fn r8_accepts(src: &str) -> bool {
     assert!(t.report.diagnostics.is_empty(), "lỗi kiểu: {src}");
     let m = gt_mir::lower_program(&t);
     let info = build_prog_info(&t, &m);
+    let mut coverage = coverage::Coverage::default();
     m.bodies.iter().all(|b| {
         let gs = gt_rank::guess(b);
         let mut cv: Vec<Vec<Prop>> = match DomainQuery::new(b, &info) {
@@ -25,10 +28,9 @@ fn r8_accepts(src: &str) -> bool {
         }
         let mut opts = gt_invcheck::options_for(b, &info);
         opts.entry_assumptions.clear();
-        gt_invcheck::check_body_term(b, &cv, &gs.rf, &opts)
-            .1
-            .all_proven()
-    })
+        let (o, t) = gt_invcheck::check_body_term(b, &cv, &gs.rf, &opts);
+        coverage.check(b, &o, &t)
+    }) && coverage.ranked
 }
 
 /// `n` vòng đếm độc lập, mỗi vòng biến riêng (như `many_loops` của gt-term); vòng trong `bad` không tăng biến đếm.
