@@ -179,6 +179,31 @@ fn trait_impl_region_signatures_match_an_independent_soundness_model() {
             }
         }
     }
+    // F4 (FB-TRAITLT-4): mỗi vị trí là `Self` hoặc `Hold<'a>`; impl được nhận ⇔ viết `Self` ở đúng các vị trí của trait.
+    // Mọi tổ hợp cùng một kiểu khi xoá lifetime, nên chỉ phép so vùng phân biệt được.
+    let word = |b: usize| if b == 1 { "Self" } else { "Hold<'a>" };
+    for (t, i) in (0..8usize).flat_map(|t| (0..8usize).map(move |i| (t, i))) {
+        let sig = |m: usize| {
+            format!(
+                "ƒ m<'a>(&self, x: {}, y: {}) → {} ! {{div}}",
+                word(m & 1),
+                word(m >> 1 & 1),
+                word(m >> 2 & 1)
+            )
+        };
+        let src = format!(
+            "▢ Hold<'s> {{ p: &'s str }}\n⊏ T {{ {}; }}\n⊐ <'s> T for Hold<'s> {{ {} {{ core::exit(0u32) }} }}\nƒ main() → i32 ! ∅ {{ 0i32 }}\n",
+            sig(t),
+            sig(i)
+        );
+        let (verdict, codes) = check(&dir, &format!("p{t}{i}"), &src);
+        if t == i {
+            assert_eq!(verdict, "green", "{codes:?}\n{src}");
+        } else {
+            assert_eq!(verdict, "red", "{codes:?}\n{src}");
+            assert!(codes.iter().all(|c| c == "E0311"), "{codes:?}\n{src}");
+        }
+    }
     let _ = std::fs::remove_dir_all(&dir);
     assert!(
         red >= 40 && green >= 40 && leak_self >= 10 && widen_inv >= 5,

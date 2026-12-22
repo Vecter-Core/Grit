@@ -999,3 +999,19 @@ Test đỏ 2f91ae1a gồm E0901_trait_a1_pre, E0901_trait_a5_post_only_g và E09
 - Sửa: lấy cả local chỉ số/đầu mút lát; trỏ-tới bắc cầu và cập nhật qua `Deref`; xét `Callee::Value` nhiễm. Chỉ thêm cảnh báo.
 - Test: `tests/warn/S202_secret_via_{table_index,double_ref,reseated_ref,chosen_fn}.gt`, trước sửa chỉ có S201.
 - Còn lại: luồng ngầm qua rẽ nhánh và xuyên hàm không theo dõi (KNOWN_LIMITATIONS).
+
+## FB-TRAITLT-3 — khoản mượn đứng cạnh `Self` bị coi là bao `Self` (2026-12-22)
+
+- **ÂM TÍNH GIẢ, UAF stack thực chạy trên LLVM** (trả 42 từ biến cục bộ của hàm đã thoát). Tìm bằng đọc chéo khác họ mô hình.
+- Dạng: trait `ƒ f<'a>(&self, p: (&'a i32, Self)) → &'a i32`, impl cho `S<'s>` trả `&'s i32`.
+- Gốc (`gt-types/src/validate.rs`): vị trí vùng đứng TRƯỚC vị trí đầu tiên của `Self` theo thứ tự duyệt bị coi là khoản mượn bao ngoài, nên suy sai `'s: 'a`.
+- Sửa: chỉ tính các `&` ngoài cùng của tham số. Khoản mượn nằm sâu hơn bị từ chối thừa.
+- Hồi quy: `E0311_impl_self_beside_borrow{,_in_struct}.gt`, đối chứng `trait_impl_self_inside_borrow.gt`, họ F3 của `region_sig_oracle.rs`.
+
+## FB-TRAITLT-4 — impl đổi chỗ `Self` với kiểu cùng tên mang lifetime khác (2026-12-22)
+
+- **ÂM TÍNH GIẢ, UAF stack thực chạy trên LLVM** (ba dạng, đều trả 42 từ biến cục bộ của hàm đã thoát). Tìm bằng đọc chéo khác họ mô hình.
+- Dạng: trait `(a: S<'a>, b: Self)`, impl `(a: Self, b: S<'a>)`; trait `(&'a S<'b>, Self)`, impl `(&'a Self, S<'b>)`; đổi chỗ trong tuple kết quả.
+- Gốc: `sig_matches` so kiểu đã xoá vùng nên coi `Self` và `S<'a>` là một; `regions_compatible` bỏ vị trí của `Self` rồi so theo số thứ tự, nên hai bên lệch hàng mà vẫn khớp.
+- Sửa: `RegionSig::self_at` ghi chỗ viết `Self`; khi `Self` mang lifetime thì impl phải viết `Self` ở đúng chỗ của trait.
+- Hồi quy: `E0311_impl_swaps_self_and_named_param.gt`, `E0311_impl_self_under_foreign_borrow.gt`, `E0311_impl_swaps_self_in_result.gt`, đối chứng `trait_impl_self_or_name_without_lifetime.gt`, họ F4 của `region_sig_oracle.rs`.

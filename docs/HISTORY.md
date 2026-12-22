@@ -922,3 +922,5 @@ Sửa hai âm tính giả của M6 có UAF stack thực chạy trên LLVM (trả
 FB-BCK-STATIC-3, test đỏ 25d2ed77, sửa a2ef33e7, ADR-023 §14. `rig check` lib/std, 3 app, 7 ví dụ giữ xanh sau sửa. Đột biến BCKSTATIC: 48 tự động, 40 bị giết, 8 sống (6 ở chốt ICE phòng thủ, 2 ở bước tìm impl theo thành viên), sổ `docs/MUT_BCKSTATIC.jsonl`. Đột biến FNGEN và cổng đầy đủ clone sạch: CHƯA KIỂM khi viết mục này.
 - FNGEN-HOF (2026-12-22): đọc chéo tìm thêm 3 biến thể (hàm bậc cao generic lấy làm giá trị), đỏ trước rồi sửa; gỡ hai kiểu từ chối nhầm (`with_mut`, tích luỹ vào `&!i32`), khoá bằng `tests/pass/fngen_callbacks_mut.gt` và `E0404_fngen_own_into_sink`.
 - FB-SEC-1 (2026-12-22): lấp bốn dạng sót S202; thêm bốn mẫu giết đột biến cho ADR-023 §14.
+- FB-TRAITLT-3 (2026-12-22): khoản mượn đứng cạnh `Self` không còn bị coi là bao `Self`; đỏ trước rồi sửa, oracle chữ ký vùng thêm họ F3.
+- FB-TRAITLT-4 (2026-12-22): so chữ ký vùng kèm vị trí viết `Self`; ba dạng đỏ trước rồi sửa. CI `91d7b2c6` đỏ vì mẫu giá trị hàm có `main` vượt trần 7 của `corpus_exe`; bỏ `main` ở sáu mẫu chỉ kiểm phán quyết, trần giữ nguyên.

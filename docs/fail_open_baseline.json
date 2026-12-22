@@ -466,7 +466,7 @@
 "crates/gt-types/src/validate.rs|_ =>|_ => {",
 "crates/gt-types/src/validate.rs|is_some_and|.is_some_and(|rt| rt.iter().any(|x| self_borrow.contains(x)));",
 "crates/gt-types/src/validate.rs|is_some_and|.is_some_and(|td| {",
-"crates/gt-types/src/validate.rs|is_some_and|if first_self.is_some_and(|f0| k < f0) {",
+"crates/gt-types/src/validate.rs|is_some_and|if k < outer && first_self.is_some_and(|f0| k < f0) {",
 "crates/gt-types/src/validate.rs|is_some_and||| !imp.members.get(*member).is_some_and(|m| m.name == id.name)",
 "crates/gt-types/src/validate.rs|unwrap_or|inv_t.get(j).copied().unwrap_or(true) || inv_i.get(j).copied().unwrap_or(true);"
 ]
