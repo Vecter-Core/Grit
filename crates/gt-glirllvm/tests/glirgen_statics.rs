@@ -224,6 +224,16 @@ fn unit_typed_static_is_refused_but_unit_const_lowers() {
     assert!(lowered(&lo, "main") && lowered(&lo, "U"));
 }
 
+/// FB-GLIR-STATIC-1: `BAD;` (giá trị bị vứt) vẫn khởi tạo `BAD` trước `main` ở codegen LLVM (ở đây: abort chia cho 0). Static không hạ được thì
+/// hàm nhắc nó phải bị loại, không được hạ thành công mà mất khởi tạo.
+#[test]
+fn discarded_static_outside_the_subset_drops_its_user_fb_glir_static_1() {
+    let lo = lower(
+        "ƒ z(a: u32) → () ! ∅ { _b ≔ 10u32 / a; }\n■ BAD: () ≔ z(0u32);\nƒ main() → u32 ! ∅ { BAD; 0u32 }\n",
+    );
+    assert_eq!(why(&lo, "main"), "static kiểu ()");
+}
+
 /// Hạ theo điểm cố định: hàm gọi hàm KHÔNG hạ được bị loại (kể cả khi còn lệnh khác), `■` có khởi tạo không hạ được ⇒ hàm nhắc nó bị loại;
 /// nguyên nhân gốc (`root_cause`) đi theo cạnh "callee không hạ được" tới lý do riêng.
 #[test]
