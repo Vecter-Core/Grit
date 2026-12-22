@@ -1,0 +1,8 @@
+// expect: fail E0311
+⊏ FromRef { ƒ from_ref(x: &i32) → Self ! ∅; }
+▢ Hold<'s> { p: &'s i32 }
+⊐ <'s> FromRef for Hold<'s> { ƒ from_ref(x: &'s i32) → Self ! ∅ { Hold { p: x } } }
+ƒ mk<T: FromRef>() → T ! ∅ { x: i32 ≔ 41; T::from_ref(&x) }
+ƒ leak() → Hold<'static> ! ∅ { mk() }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ { h ≔ leak(); c ≔ clob(7); *h.p }
