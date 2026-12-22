@@ -1,5 +1,7 @@
 # STATUS — trạng thái hiện tại của Grit (ĐỌC TỆP NÀY ĐẦU TIÊN)
 
+**TRAITSEL (2026-12-22)** — FB-TRAITSEL-1/2/3, mã compiler cuối 502ac025. Tám bước gate Linux theo gói GREEN tại 49ec9e0e. Corpus, golden GLIR, oracle và 15 dự án đạt. Sau hồi quy E0313 đã chạy lại intrinsic_values 2/2. CHƯA KIỂM lại toàn bộ hai crate sau sửa bổ sung, gate đầy đủ và Windows. Xem HISTORY.
+
 **TRAITLT (2026-12-22)** — c74c36ea chặn FB-TRAITLT-1/2 bằng E0311. 7ea9d746 qua tám bước gate Linux theo gói, corpus và oracle 45/45. CHƯA KIỂM gate đầy đủ và Windows. Xem HISTORY.
 
 **TRAITPRE (2026-12-22)** — FB-TRAITPRE-1 sửa tại e417d53a. Corpus, 344 test gt-types/gt-oblig và golden GLIR đạt trên Linux. Cổng sạch CHƯA KIỂM. Chờ kiến trúc sư xem xét biến thể ↓ ở trait.
