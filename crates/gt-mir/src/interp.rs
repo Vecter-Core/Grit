@@ -101,6 +101,8 @@ pub struct Interp<'a> {
     pub asserts: Vec<(String, u32, bool)>,
     /// các ô của kho khung 0 là khối heap của `Owned` (ADR-C18 bước 2)
     heap: Vec<usize>,
+    /// khối đã trả. Không suy từ giá trị `Uninit`: `Secret` đã xoá trong khối còn sống cũng là `Uninit` (FB-INTERP-HEAP-1)
+    freed: BTreeSet<usize>,
     /// số lần xoá Secret (ADR-P2-03)
     secret_wipes: u64,
     /// đối số kiểu (đã thế) của lời gọi intrinsic hiện tại — để biết `Owned<T>::into_inner`/`spawn<A>` có chứa Secret không (FB-C41)
@@ -138,6 +140,7 @@ impl<'a> Interp<'a> {
             types: None,
             asserts: Vec::new(),
             heap: Vec::new(),
+            freed: BTreeSet::new(),
             secret_wipes: 0,
             call_generics: Vec::new(),
             int_returns: None,
@@ -1056,19 +1059,19 @@ impl<'a> Interp<'a> {
                 "heap: trả một ô không phải khối heap".to_string(),
             ));
         }
-        match std::mem::replace(&mut self.frames[0].locals[cell], V::Uninit) {
-            V::Uninit => Err(Flow::Bug("heap: trả khối hai lần".to_string())),
-            v => Ok(v),
+        if !self.freed.insert(cell) {
+            return Err(Flow::Bug("heap: trả khối hai lần".to_string()));
         }
+        Ok(std::mem::replace(
+            &mut self.frames[0].locals[cell],
+            V::Uninit,
+        ))
     }
 
     /// Số khối heap còn sống (để test phát hiện rò rỉ: chương trình kết thúc bình thường phải là 0).
     #[must_use]
     pub fn heap_live(&self) -> usize {
-        self.heap
-            .iter()
-            .filter(|c| self.frames[0].locals[**c] != V::Uninit)
-            .count()
+        self.heap.iter().filter(|c| !self.freed.contains(c)).count()
     }
 
     fn vec_op(&mut self, m: &str, vals: &[V]) -> Result<V, Flow> {

@@ -1086,3 +1086,15 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 - Lỗi nhận sai ở M4 (D5). `⊐ Bump for &!'a i32 { ƒ bump(&!self) … }`, `p ≔ &!a; p.bump()` được nhận dù `p` không `μ`; `&!p` viết tay thì E0308.
 - Gốc: `method_call` thấy người nhận là tham chiếu thì chỉ xét chuỗi tham chiếu, quên số tầng deref tự động. Khi phương thức thuộc chính kiểu tham chiếu, chỗ bị mượn là biến.
 - Không gây lỗi bộ nhớ (M6 vẫn theo dõi khoản mượn), nhưng phá hứa hẹn "biến không `μ` thì không đổi".
+
+## FB-CLI-1 — cờ bị bỏ qua hoặc bị nuốt im lặng (2026-12-22)
+
+- `gritc fmt a.gt -o b.gt` ghi đè `a.gt`, không tạo `b.gt`. `gritc build a.gt -o --deny-yellow` lấy cờ làm tên tệp ra, tắt `--deny-yellow`. Nay cả hai thoát 3.
+- Chạy/dựng tệp không có `main` thoát 2 (lỗi nội bộ); bảng mã thoát ghi 3. Nay 3 ở cả hai backend.
+- `gritc fmt 01_add.gt`: tên không phải định danh làm phép kiểm khứ-hồi V4-21 so `None == None`. Nay chuẩn hoá tên như `check`.
+- `gritc doctor` dùng thư mục tạm đoán được (sót của V3-38). Nay dùng `secure_temp_dir`.
+
+## FB-INTERP-HEAP-1 — trình thông dịch báo "trả khối hai lần" với `Owned<Secret<T>>` (2026-12-22)
+
+- `Owned::new(&a, Secret::new(42))` chết ⇒ lỗi nội bộ, mã 2; LLVM chạy đúng. Fail-closed nhưng làm mất tham chiếu so sánh.
+- Gốc: "đã trả" suy từ giá trị `Uninit`, mà xoá `Secret` cũng để lại `Uninit`. Nay ghi khối đã trả riêng.

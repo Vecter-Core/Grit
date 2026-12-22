@@ -101,6 +101,8 @@ fn parse(args: &[String]) -> Result<Cli, String> {
             "-o" => {
                 cli.out = Some(
                     it.next()
+                        // `-o --deny-yellow` từng nuốt cờ làm tên tệp (FB-CLI-1); tệp tên bắt đầu bằng `-` viết `./-tên`
+                        .filter(|p| !p.starts_with('-'))
                         .ok_or_else(|| "`-o` cần đường dẫn".to_string())?
                         .clone(),
                 );
@@ -145,6 +147,13 @@ fn parse(args: &[String]) -> Result<Cli, String> {
                 cli.path = Some(s.to_string());
             }
         }
+    }
+    // cờ mà lệnh không dùng thì từ chối, không bỏ qua im lặng: `fmt a.gt -o b.gt` từng ghi đè `a.gt` (FB-CLI-1)
+    if cli.out.is_some() && cli.cmd != "build" {
+        return Err("`-o` chỉ dùng với `gritc build`".to_string());
+    }
+    if cli.fmt_check && cli.cmd != "fmt" {
+        return Err("`--check` chỉ dùng với `gritc fmt`".to_string());
     }
     // chế độ XOÁ check (`--checks=proven`) là THỬ NGHIỆM và KHÔNG được dùng bởi hồ sơ release (lệnh Giang 2026-10-14, mục 5)
     if cli.checks != Checks::All && cli.profile.is_release() {
@@ -360,6 +369,9 @@ fn cmd_build(cli: &Cli) -> i32 {
         return code;
     };
     if cli.backend == Backend::Llvm {
+        if let Err(e) = crate::runner::find_main(&art.obl.bodies) {
+            return usage_err(&e);
+        }
         return build_llvm(cli, res, path);
     }
     let out = cli.out.clone().unwrap_or_else(|| {
@@ -410,6 +422,9 @@ fn cmd_run(cli: &Cli) -> i32 {
         eprintln!("gritc: lỗi nội bộ: cổng mở nhưng không có sản phẩm để chạy");
         return 2;
     };
+    if let Err(e) = crate::runner::find_main(&art.obl.bodies) {
+        return usage_err(&e);
+    }
     let rr = if cli.backend == Backend::Llvm {
         match run_llvm(&art, &mut res, cli) {
             Ok(r) => {
@@ -522,6 +537,8 @@ fn cmd_fmt(cli: &Cli) -> i32 {
     let name = Path::new(path)
         .file_name()
         .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
+    // như `load`: tên tệp không phải định danh làm `check` lỗi cả hai lần, và phép so khứ-hồi thành `None == None` (FB-CLI-1)
+    let name = gt_resolve::module_file_name_for(&name);
     match gt_fmt::format_with_edition(&name, &text, cli.edition) {
         Ok(out) => {
             // V4-21: bất biến vòng khứ-hồi — định dạng không được đổi kết quả `check` (cùng tập mã chẩn đoán); vi phạm ⇒ KHÔNG ghi, thoát 1
@@ -611,9 +628,10 @@ fn cmd_doctor() -> i32 {
         ),
     }
     let tmp = std::env::temp_dir();
-    let probe = tmp.join(format!("gritc-doctor-{}", std::process::id()));
-    match std::fs::create_dir_all(&probe) {
-        Ok(()) => line(
+    // V3-38: thư mục mới tên khó đoán, quyền 0700 (tên theo pid cho phép đặt trước symlink để thay chương trình sắp chạy)
+    let made = crate::native::secure_temp_dir("gritc-doctor");
+    match &made {
+        Ok(_) => line(
             true,
             "thư mục tạm",
             format!("{} ghi được", tmp.display()),
@@ -627,21 +645,25 @@ fn cmd_doctor() -> i32 {
         ),
     }
     // dựng và chạy thử THẬT: phủ LLVM, IR Guard, runtime, trình liên kết và quyền chạy
-    let src = probe.join("probe.gt");
-    let smoke = std::fs::write(&src, "ƒ main() → u64 ! ∅ { 40u64 + 2u64 }\n").is_ok()
-        && std::env::current_exe().is_ok_and(|me| {
-            std::process::Command::new(me)
-                .args(["run"])
-                .arg(&src)
-                .env_remove("GRIT_NOTES")
-                .output()
-                .is_ok_and(|o| {
-                    let t = String::from_utf8_lossy(&o.stdout).into_owned()
-                        + &String::from_utf8_lossy(&o.stderr);
-                    o.status.success() && t.contains("main trả về 42")
-                })
-        });
-    let _ = std::fs::remove_dir_all(&probe);
+    let smoke = made.as_ref().is_ok_and(|probe| {
+        let src = probe.join("probe.gt");
+        std::fs::write(&src, "ƒ main() → u64 ! ∅ { 40u64 + 2u64 }\n").is_ok()
+            && std::env::current_exe().is_ok_and(|me| {
+                std::process::Command::new(me)
+                    .args(["run"])
+                    .arg(&src)
+                    .env_remove("GRIT_NOTES")
+                    .output()
+                    .is_ok_and(|o| {
+                        let t = String::from_utf8_lossy(&o.stdout).into_owned()
+                            + &String::from_utf8_lossy(&o.stderr);
+                        o.status.success() && t.contains("main trả về 42")
+                    })
+            })
+    });
+    if let Ok(probe) = &made {
+        let _ = std::fs::remove_dir_all(probe);
+    }
     line(
         smoke,
         "dựng và chạy thử",
