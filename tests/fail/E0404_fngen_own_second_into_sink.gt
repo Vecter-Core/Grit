@@ -1,0 +1,7 @@
+// expect: fail E0404
+// note: ADR-023 §14: hai tham chiếu riêng, chỉ một cái cùng kiểu với chỗ nhận; giết đột biến any → all.
+ƒ put<T: Copy>(q: &!Option<T>, k: &u8, p: T) ! ∅ { *q ← Option::Some(p); }
+ƒ run<Q>(q: Q, f: ƒ(Q, &u8, &i32) ! ∅) ! ∅ { x: i32 ≔ 41; k: u8 ≔ 1; f(q, &k, &x); }
+ƒ inner(o: &!Option<&'static i32>) ! ∅ { run(o, put); }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ { μo: Option<&'static i32> ≔ Option::None; inner(&!o); c ≔ clob(7); ⌥ o { Option::Some(r) ↦ *r, Option::None ↦ 0 } }

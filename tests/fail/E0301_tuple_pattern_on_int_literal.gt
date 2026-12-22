@@ -1,0 +1,3 @@
+// expect: fail E0301
+// note: trước sửa: lọt M4 rồi ICE E9901 ở MIR (mẫu tuple trên literal số chưa chốt kiểu).
+ƒ main() → u32 ! ∅ { ⌥ 5 { () ↦ 1u32, _ ↦ 0u32, } }
