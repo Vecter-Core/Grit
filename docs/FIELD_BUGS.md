@@ -1045,3 +1045,8 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 - Dạng: `f` trả về `&!T`; `set(&!f(&!a)[0])`, `r ≔ &!f(&!o).x; *r ← 9`, `f(&!o).inner.m()` với `m(&!self)`. Phần tử `Copy` bị chép ra tạm rồi ghi vào tạm. Phần tử không `Copy` thì bị E0407 oan, kể cả khi chỉ đọc một trường.
 - Gốc: `is_place_expr` (gt-mir) chỉ nhìn cú pháp, không biết autoderef đi qua tham chiếu do lời gọi trả về. `is_place` (gt-types) có cùng sai sót nên `&!` qua tham chiếu CHỈ ĐỌC trả về từ hàm cũng được nhận (vô hại khi còn ghi vào bản tạm, thành lỗ D5 nếu chỉ sửa MIR). Sửa cả hai cùng lúc.
 - Oracle mới `autoderef_call_place.rs`: ba cách viết cùng một chỗ phải cho cùng kết quả, 72 chương trình; trước sửa 23 sai. Bản chỉ đọc: 23 được nhận sai, sau sửa đều E0308.
+### FB-GLVER-C1 — 2026-12-22 — GL5 che kiểu quá sâu
+
+- Module dựng tay có tham số mảng dài 2^32 chứa 50 000 tầng mảng. GL5 trả Index trước khi GL8 thấy phần tử sâu. Verifier tiếp tục gọi has_void và tràn stack.
+- c7646715, verify_v4::index_before_deep chạy trong tiến trình con, giữ cây đến khi thoát để loại Drop. Đỏ trước sửa và khi dùng lại verify.rs cũ (exit 101, stack overflow), xanh sau sửa (exit 0).
+- d47c0740 trả sớm cả khi GL5 lỗi, làm mất chẩn đoán G0309 của static (test statics đỏ). Bản cuối giữ lỗi chỉ số trong khi duyệt tiếp các trường, kiểm phần tử trước chỉ số mảng và ưu tiên GL8. Test 636705bc bổ sung trường sâu sau trường sai chỉ số. Drop cây do bên gọi sở hữu vẫn đệ quy.
