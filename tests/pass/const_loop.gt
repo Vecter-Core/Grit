@@ -15,3 +15,7 @@
   ⟳ i < SIZE { s ← s +% a[i]; i ← i +% 1usize; }
   s
 }
+□ ZERO: u8 ≔ 0u8;
+□ TOP: u8 ≔ 255u8;
+ƒ bottom() → () ! ∅ { μi ≔ 5u8; ⟳ i > ZERO { i ← i -% 1u8; } }
+ƒ top() → () ! ∅ { μi ≔ 0u8; ⟳ i < TOP { i ← i +% 1u8; } }
