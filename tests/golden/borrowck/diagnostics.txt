@@ -296,6 +296,7 @@ E0406_increment_while_borrowed | E0406 | `x ← x +% 1;` | [khoản mượn bắ
 E0406_move_arg_while_unique_live | E0406 | `eat(b)` | [khoản mượn bắt đầu ở đây @ `&!b`] | move `b` ra trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
 E0406_move_field_while_borrowed | E0406 | `w.b` | [khoản mượn bắt đầu ở đây @ `&w.b`] | move `w` ra trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_move_in_branch_while_borrowed | E0406 | `eat(b)` | [khoản mượn bắt đầu ở đây @ `&b`] | move `b` ra trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
+E0406_move_payload_while_borrowed | E0406 | `Some(b) ↦ { eat(b); *Owned::get(a) }` | [khoản mượn bắt đầu ở đây @ `&o`] | move `o` ra trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_move_via_method_self_while_borrowed | E0406 | `b.take()` | [khoản mượn bắt đầu ở đây @ `&b`] | move `b` ra trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_move_while_borrowed | E0406 | `eat(b)` | [khoản mượn bắt đầu ở đây @ `&b`] | move `b` ra trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_q87_bind_shared_then_overwrite_root | E0406 | `v ← E::C;` | [khoản mượn bắt đầu ở đây @ `&v`] | gán vào `v` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
