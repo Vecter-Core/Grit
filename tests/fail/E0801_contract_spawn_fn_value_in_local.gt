@@ -1,0 +1,6 @@
+// expect: fail E0801
+// note: Q91: hàm tạo luồng được cất vào biến trước khi đưa cho hợp đồng, giữa các hàm được lấy làm giá trị khác
+ƒ work(x: u32) ! ∅ { }
+ƒ bad(n: u32) → bool ! ∅ { spawn(work, n); true }
+ƒ g(h: ƒ(u32) → bool ! ∅, n: u32) → u32 ! ∅ ⊳ h(n) { n }
+ƒ go(n: u32) → u32 ! ∅ { b ≔ bad; g(b, n) }

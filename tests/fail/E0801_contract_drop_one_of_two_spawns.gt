@@ -1,0 +1,9 @@
+// expect: fail E0801
+// note: Q91: hai impl `Drop`, chỉ một tạo luồng; hợp đồng tạo giá trị cần drop
+▢ A { n: u32 }
+▢ B { n: u32 }
+ƒ work(x: u32) ! ∅ { }
+⊐ Drop for A { ƒ drop(&!self) ! ∅ { } }
+⊐ Drop for B { ƒ drop(&!self) ! ∅ { spawn(work, self.n); } }
+ƒ via(n: u32) → bool ! ∅ { b ≔ B { n: n }; b.n < 10u32 }
+ƒ f(n: u32) → u32 ! ∅ ⊳ via(n) { n }

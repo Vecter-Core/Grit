@@ -1,0 +1,5 @@
+// expect: pass
+// note: Q91: chương trình không có hàm nào tạo luồng thì hợp đồng gọi giá trị hàm là hợp lệ
+ƒ small(x: u32) → bool ! ∅ { x < 10u32 }
+ƒ g(h: ƒ(u32) → bool ! ∅, n: u32) → u32 ! ∅ ⊳ h(n) { n }
+ƒ go(n: u32) → u32 ! ∅ { g(small, n) }
