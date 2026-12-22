@@ -17,6 +17,7 @@ crates/gt-borrowck/src/regions.rs	614	_ =>	AN TOÀN		ty_invariant: kiểu không
 crates/gt-borrowck/src/regions.rs	672	_ =>	AN TOÀN		relate: kiểu không có vị trí region (region_slots `_ => 0`) nên không có gì để ràng buộc; nhất quán với region_slots.	_ => {}
 crates/gt-borrowck/src/regions.rs	740	let _ =	AN TOÀN		`let _ = pty;` chỉ tránh cảnh báo biến không dùng.	let _ = pty;
 crates/gt-borrowck/src/regions.rs	1120	_ =>	AN TOÀN		sink_types: kiểu còn lại không có vị trí vùng thì không cần gom; nếu có vị trí vùng mà chưa được duyệt thì defend (ICE, từ chối).	_ => {
+crates/gt-borrowck/src/regions.rs	1204	_ =>	AN TOÀN		small_ty: kiểu lá (nguyên thuỷ, Param) đã được trừ một nút; `true` = còn trong hạn mức, vượt hạn mức mới là "coi là có nối" (bảo thủ)	_ => true,
 crates/gt-borrowck/src/regions.rs	1221	_ =>	AN TOÀN		fn_types: kiểu không chứa kiểu hàm KHAI BÁO (nguyên thuỷ, Param) nên không có quan hệ để áp; tham số kiểu thế bằng kiểu hàm có chữ ký đã được kiểm tại toán hạng.	_ => {}
 crates/gt-codegen-llvm/src/lower.rs	226	_ =>	AN TOÀN		find_main: không có hoặc nhiều hơn một `main` đều trả internal (ICE), không chọn bừa.	_ => internal("có nhiều hàm `main`"),
 crates/gt-codegen-llvm/src/lower.rs	644	is_some_and	AN TOÀN		Chỉ trong inject_post (chèn lỗi test GRITC_FAULT làm IR XẤU hơn); không thấy lời gọi thì trả internal, không im lặng.	.is_some_and(|c| c.get_name().to_bytes() == b"gritrt_abort")
@@ -60,14 +61,13 @@ crates/gt-conc/src/lib.rs	126	_ =>	AN TOÀN		các terminator còn lại (Goto/Re
 crates/gt-conc/src/lib.rs	204	unwrap_or	AN TOÀN		chỉ là tên hiển thị trong thông báo	let name = |v: u32| NAMES.get(v as usize).copied().unwrap_or("?");
 crates/gt-conc/src/lib.rs	205	unwrap_or	GHI NHẬN		thiếu tham số ordering mặc định thành SeqCst (hợp lệ cho mọi thao tác) nên sẽ không kiểm nếu chữ ký prelude trôi khỏi dạng (load 1, store 1, compare_exchange 2 ordering); đã kiểm prelude đúng và người dùng không thể thêm impl Atomic (E0311) nên chưa với tới	let o = |k: usize| ords.get(k).and_then(|x| x.1).unwrap_or(4);
 crates/gt-conc/src/lib.rs	233	_ =>	AN TOÀN		các phương thức Atomic khác (fetch_*, exchange...) chấp nhận mọi ordering	_ => None,
-crates/gt-driver/src/cli.rs	112	_ =>	AN TOÀN		ADR-P2-09 --edition=N: giá trị không phải số nguyên đã hỗ trợ ⇒ Err ⇒ mã 3 (fail-closed)	_ => {
-crates/gt-driver/src/cli.rs	191	is_some_and	AN TOÀN		Chỉ lọc phần mở rộng .gt; mỗi DirEntry trước đó đã map_err thành lỗi trả về, không âm thầm bỏ lỗi đọc mục.	if q.extension().is_some_and(|x| x == "gt") {
-crates/gt-driver/src/cli.rs	214	_ =>	AN TOÀN		GRITC_FAULT sai dạng ⇒ không bơm lỗi; chỉ dùng để làm gritc từ chối thêm khi kiểm thử.	_ => None,
-crates/gt-driver/src/cli.rs	329	let _ =	AN TOÀN		Dọn thư mục tạm sau khi chạy; không ảnh hưởng phán quyết.	let _ = std::fs::remove_dir_all(&dir);
-crates/gt-driver/src/cli.rs	435	unwrap_or	AN TOÀN		Chỉ in giá trị trả về khi chạy xong; không ảnh hưởng phán quyết/mã thoát.	rr.value.as_deref().unwrap_or("()")
-crates/gt-driver/src/cli.rs	488	ok()?	AN TOÀN	FB-V4-21	`check` trả Err chỉ với đầu vào không hợp lệ (trùng tên, quá cỡ); `None` ở cả hai phía = không có thông tin, so bằng nhau; chỉ MỘT phía `None` vẫn bị `fmt_preserves_check` từ chối (không ghi)	let res = check(&inputs, &opts).ok()?;
-crates/gt-driver/src/cli.rs	547	let _ =	AN TOÀN		Dọn tệp tạm của fmt; lỗi ghi đã trả usage_err trước đó.	let _ = std::fs::remove_file(&tmp);
-crates/gt-driver/src/cli.rs	644	let _ =	AN TOÀN		Dọn thư mục thăm dò của doctor; kết quả doctor lấy từ smoke test.	let _ = std::fs::remove_dir_all(&probe);
+crates/gt-driver/src/cli.rs	114	_ =>	AN TOÀN		ADR-P2-09 --edition=N: giá trị không phải số nguyên đã hỗ trợ ⇒ Err ⇒ mã 3 (fail-closed)	_ => {
+crates/gt-driver/src/cli.rs	200	is_some_and	AN TOÀN		Chỉ lọc phần mở rộng .gt; mỗi DirEntry trước đó đã map_err thành lỗi trả về, không âm thầm bỏ lỗi đọc mục.	if q.extension().is_some_and(|x| x == "gt") {
+crates/gt-driver/src/cli.rs	223	_ =>	AN TOÀN		GRITC_FAULT sai dạng ⇒ không bơm lỗi; chỉ dùng để làm gritc từ chối thêm khi kiểm thử.	_ => None,
+crates/gt-driver/src/cli.rs	338	let _ =	AN TOÀN		Dọn thư mục tạm sau khi chạy; không ảnh hưởng phán quyết.	let _ = std::fs::remove_dir_all(&dir);
+crates/gt-driver/src/cli.rs	450	unwrap_or	AN TOÀN		Chỉ in giá trị trả về khi chạy xong; không ảnh hưởng phán quyết/mã thoát.	rr.value.as_deref().unwrap_or("()")
+crates/gt-driver/src/cli.rs	503	ok()?	AN TOÀN	FB-V4-21	`check` trả Err chỉ với đầu vào không hợp lệ (trùng tên, quá cỡ); `None` ở cả hai phía = không có thông tin, so bằng nhau; chỉ MỘT phía `None` vẫn bị `fmt_preserves_check` từ chối (không ghi)	let res = check(&inputs, &opts).ok()?;
+crates/gt-driver/src/cli.rs	564	let _ =	AN TOÀN		Dọn tệp tạm của fmt; lỗi ghi đã trả usage_err trước đó.	let _ = std::fs::remove_file(&tmp);
 crates/gt-driver/src/crosscheck.rs	37	unwrap_or_default	AN TOÀN		R1: bộ xác nhận chéo bị ngắt/ICE ⇒ tập rỗng ⇒ GIỮ mọi Assert (fail-closed; chỉ thêm kiểm, không bao giờ bớt)	gt_stack::run_with_big_stack(run).unwrap_or_default()
 crates/gt-driver/src/lsp.rs	109	unwrap_or	AN TOÀN		LSP bước 1 (2026-12-15), ngoài TCB, chỉ hiển thị: cắt chuỗi/ép kiểu an toàn; thông báo sai dạng bị bỏ (không có id); truy vấn hover/định nghĩa/ký hiệu lỗi hoặc quá hạn ⇒ null/[] (KHÔNG phải chẩn đoán); chẩn đoán lỗi/quá hạn ⇒ E9901 (tests/lsp_serve.rs)	let before = text.get(..off).unwrap_or("");
 crates/gt-driver/src/lsp.rs	114	unwrap_or	AN TOÀN		uri thiếu ⇒ "" ⇒ publish không có docs ⇒ chẩn đoán rỗng; chỉ editor.	.unwrap_or("")
@@ -148,6 +148,7 @@ crates/gt-effects/src/lib.rs	449	is_some_and	AN TOÀN		ADT thiếu trong bảng 
 crates/gt-effects/src/lib.rs	454	unwrap_or	AN TOÀN		rsplit("::").next() luôn Some; chuỗi rỗng không xảy ra.	.unwrap_or("")
 crates/gt-effects/src/lib.rs	458	_ =>	AN TOÀN		cấp khoá không phải kiểu cụ thể (tham số/Infer/Err) ⇒ lvl = None ⇒ nhánh `None => bag.push(E0502)`: từ chối.	_ => None,
 crates/gt-effects/src/lib.rs	502	_ =>	AN TOÀN		không xác định hàm đối số của `Mutex::with` ⇒ else-nhánh báo E9901 ("không im lặng chấp nhận"); `_ => None` trong find_map chỉ bỏ qua đối số không phải Fn.	_ => None,
+crates/gt-glirllvm/src/lib.rs	1060	unwrap_or	AN TOÀN		tên giá trị SSA khi lời gọi không có đích (void); chỉ là nhãn, không ảnh hưởng mã	.build_indirect_call(sig, ptr, &av, d.as_deref().unwrap_or("")),
 crates/gt-glirllvm/src/lib.rs	1367	_ =>	AN TOÀN		gt-glirllvm là backend THỬ trong test (ngoài sản phẩm, ADR-P2-02 Q5–Q7): phép gấp hằng TỐI THIỂU của check_abort_cover; không gấp được ⇒ None ⇒ coi nhánh là TỚI ĐƯỢC (giới hạn đã biết, FB-P2-06: chốt chết do gấp ngoài tập tối thiểu không bị loại) — hai phía dùng cùng phép gấp.	_ => None,
 crates/gt-glirllvm/src/lib.rs	1369	_ =>	AN TOÀN		gt-glirllvm là backend THỬ trong test (ngoài sản phẩm, ADR-P2-02 Q5–Q7): phép gấp hằng TỐI THIỂU của check_abort_cover; không gấp được ⇒ None ⇒ coi nhánh là TỚI ĐƯỢC (giới hạn đã biết, FB-P2-06: chốt chết do gấp ngoài tập tối thiểu không bị loại) — hai phía dùng cùng phép gấp.	_ => None,
 crates/gt-glirllvm/src/lib.rs	1371	_ =>	AN TOÀN		gt-glirllvm là backend THỬ trong test (ngoài sản phẩm, ADR-P2-02 Q5–Q7): phép gấp hằng TỐI THIỂU của check_abort_cover; không gấp được ⇒ None ⇒ coi nhánh là TỚI ĐƯỢC (giới hạn đã biết, FB-P2-06: chốt chết do gấp ngoài tập tối thiểu không bị loại) — hai phía dùng cùng phép gấp.	_ => None,
@@ -262,53 +263,53 @@ crates/gt-mir/src/build/mod.rs	385	unwrap_or	AN TOÀN		u32::MAX chỉ khi >4 t�
 crates/gt-mir/src/build/mod.rs	564	is_none_or	AN TOÀN		Không có đuôi ⇒ open_end=true ⇒ nhánh E0307 (fall_off + Unreachable) nếu tới được: fail-closed (thử canary E0307 trong selftest).	let open_end = body_block.tail.as_ref().is_none_or(|t| {
 crates/gt-mir/src/build/mod.rs	677	unwrap_or	AN TOÀN		map[b] luôn Some vì reach là bao đóng successor của khối tới được; dự phòng giữ nguyên chỉ số.	let m = |b: BasicBlock| map[b.index()].unwrap_or(b);
 crates/gt-mir/src/interp.rs	37	_ =>	AN TOÀN		V4-38 `nodes`: giá trị không phải tuple/mảng/ADT là lá = 1 nút; chỉ để ĐẾM cho trần `[v; n]` của thông dịch, đếm lá không khuếch đại	_ => 1,
-crates/gt-mir/src/interp.rs	265	_ =>	AN TOÀN		read_ref là công cụ đối chiếu TEST (không vào sản phẩm): tham chiếu không phải ô kho khung 0 ⇒ None, test gọi báo lỗi	_ => None,
-crates/gt-mir/src/interp.rs	289	is_some_and	AN TOÀN		R7 (nghiên cứu): chỉ ghi vết số vòng (`loop_trace`) cho bộ đo; không đổi kết quả thông dịch hay phán quyết.	if prev.is_some_and(|p| srcs.contains(&p)) {
-crates/gt-mir/src/interp.rs	384	_ =>	AN TOÀN		V4-04: callee không phải `Callee::Value` ⇒ không có giá trị callee để nạp trước (lời gọi trực tiếp/lang); chỉ quyết định có nạp trước hay không, không bỏ qua lỗi (lỗi `operand` trả về ngay ở nhánh Value)	_ => None,
-crates/gt-mir/src/interp.rs	453	unwrap_or_default	AN TOÀN		khoá thiếu ⇒ chuỗi rỗng, không khớp `core::abort`/`len` ⇒ rơi xuống lang_ops rồi `Flow::Bug("không có thân MIR")`: từ chối, và interp ngoài TCB.	let k = self.mir.keys.get(&node).cloned().unwrap_or_default();
-crates/gt-mir/src/interp.rs	616	_ =>	AN TOÀN		Owned ở thông dịch (ADR-C18 bước 2): nhánh lạ ⇒ Flow::Bug	_ => return Err(Flow::Bug("drop Owned: con trỏ lạ".to_string())),
-crates/gt-mir/src/interp.rs	659	unwrap_or	AN TOÀN		drop glue thông dịch (ADR-C18): nhánh lạ ⇒ Flow::Bug; chuyển chỉ số mảng; thiếu bảng kiểu chỉ ở bộ chạy tham chiếu ngoài TCB (runner luôn with_types)	p.push(Step::Index(usize::try_from(i).unwrap_or(usize::MAX)));
-crates/gt-mir/src/interp.rs	675	is_some_and	AN TOÀN		thông dịch tham chiếu (ngoài TCB): kiểu chỗ luôn xác định vì validator MIR đã kiểm; không đếm thì oracle secret_wipe ĐỎ (không lặng lẽ)	crate::types::place_ty(b, p).is_some_and(|ty| t.db.contains_secret(&self.sub_env(&ty)))
-crates/gt-mir/src/interp.rs	687	is_some_and	AN TOÀN		chỉ đếm xoá Secret cho oracle (không đổi hành vi chương trình); thiếu bảng kiểu ⇒ không đếm	.is_some_and(|g| t.db.contains_secret(g))
-crates/gt-mir/src/interp.rs	813	_ =>	AN TOÀN		ghi trường vào giá trị không phải aggregate ⇒ Err ⇒ Flow::Bug (map_err ở set_at). Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => Err("ghi trường vào giá trị không phải aggregate".to_string()),
-crates/gt-mir/src/interp.rs	817	_ =>	AN TOÀN		ghi chỉ số vào giá trị không phải mảng ⇒ Err ⇒ Flow::Bug. Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => Err("ghi chỉ số vào giá trị không phải mảng".to_string()),
-crates/gt-mir/src/interp.rs	829	_ =>	AN TOÀN		ghi lát đổi độ dài ⇒ Err ⇒ Flow::Bug. Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => Err("ghi vào lát đổi độ dài".to_string()),
-crates/gt-mir/src/interp.rs	832	_ =>	AN TOÀN		ghi vào lát của giá trị không phải mảng ⇒ Err ⇒ Flow::Bug. Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => Err("ghi vào lát của giá trị không phải mảng".to_string()),
-crates/gt-mir/src/interp.rs	874	_ =>	AN TOÀN		str_op: đối số sai dạng ⇒ Flow::Bug. Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => Err(Flow::Bug(format!("str::{m}: đối số không đúng dạng"))),
-crates/gt-mir/src/interp.rs	886	_ =>	AN TOÀN		bytes_of: phần tử không phải byte ⇒ Flow::Bug. Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => Err(Flow::Bug("phần tử không phải byte".to_string())),
-crates/gt-mir/src/interp.rs	907	_ =>	AN TOÀN		f64_op: đối số sai dạng ⇒ Flow::Bug. Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => Err(Flow::Bug(format!("f64::{m}: đối số không đúng dạng"))),
-crates/gt-mir/src/interp.rs	985	_ =>	AN TOÀN		text_op push_*: đối số sai dạng ⇒ bug(...). Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => return Err(bug("đối số không đúng dạng")),
-crates/gt-mir/src/interp.rs	1012	_ =>	AN TOÀN		text_op: phương thức/đối số lạ ⇒ bug(...), không trả giá trị. Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => Err(bug("đối số không đúng dạng")),
-crates/gt-mir/src/interp.rs	1034	_ =>	AN TOÀN		Owned ở thông dịch (ADR-C18 bước 2): nhánh lạ ⇒ Flow::Bug	_ => Err(bug("khối đã trả hoặc con trỏ lạ")),
-crates/gt-mir/src/interp.rs	1036	_ =>	AN TOÀN		Owned ở thông dịch (ADR-C18 bước 2): nhánh lạ ⇒ Flow::Bug	_ => Err(bug("không phải Owned")),
-crates/gt-mir/src/interp.rs	1046	_ =>	AN TOÀN		Owned ở thông dịch (ADR-C18 bước 2): nhánh lạ ⇒ Flow::Bug	_ => Err(bug("con trỏ lạ")),
-crates/gt-mir/src/interp.rs	1048	_ =>	AN TOÀN		vec_op: phương thức/đối số lạ ⇒ bug(...), từ chối.	_ => Err(bug("đối số không đúng dạng")),
-crates/gt-mir/src/interp.rs	1103	unwrap_or	AN TOÀN		truncate: n không vừa usize ⇒ usize::MAX rồi .min(len) = đúng ngữ nghĩa `min(n,len)`; n là usize nên không âm.	let keep = usize::try_from(*n).unwrap_or(usize::MAX).min(a.len());
-crates/gt-mir/src/interp.rs	1145	_ =>	AN TOÀN		Owned ở thông dịch (ADR-C18 bước 2): nhánh lạ ⇒ Flow::Bug	_ => Err(bug("đối số không đúng dạng")),
-crates/gt-mir/src/interp.rs	1159	_ =>	AN TOÀN		lang_ops bit-op prelude: đối số không phải số nguyên ⇒ Flow::Bug.	_ => Err(Flow::Bug(format!("{name}: đối số không phải số nguyên"))),
-crates/gt-mir/src/interp.rs	1170	_ =>	AN TOÀN		nhánh `_` của match con chỉ nhận "band"|"bor"|"bxor" (đã lọc bởi matches! phía trên) ⇒ chỉ có thể là bxor, đúng.	_ => a ^ b,
-crates/gt-mir/src/interp.rs	1173	_ =>	AN TOÀN		nhánh `_` của match ngoài là shl/shr/rotr/rotl (band/bor/bxor/bnot đã xử lý), n ≥ 32 trả Flow::Bug; đúng.	_ => {
-crates/gt-mir/src/interp.rs	1182	_ =>	AN TOÀN		nhánh `_` cuối là rotl (tên đã bị giới hạn bởi matches! trên); n<32 đã kiểm nên không tràn dịch bit.	_ => ((a << n) | (a >> (32 - n))) & m,
-crates/gt-mir/src/interp.rs	1189	unwrap_or	AN TOÀN		rsplit("::").next() luôn có phần tử ⇒ unwrap_or("") không bao giờ chạy; chỉ dùng để chọn toán tử trong bộ chạy ngoài TCB.	let m = key.rsplit("::").next().unwrap_or("");
-crates/gt-mir/src/interp.rs	1202	unwrap_or	AN TOÀN		tên phương thức lạ ⇒ rơi vào nhánh Bug bên dưới	return match (key.rsplit("::").next().unwrap_or(""), vals) {
-crates/gt-mir/src/interp.rs	1209	_ =>	AN TOÀN		thao tác Secret lạ ⇒ Flow::Bug (lỗi nội bộ)	_ => Err(Flow::Bug(format!("Secret: thao tác lạ {key}"))),
-crates/gt-mir/src/interp.rs	1221	_ =>	AN TOÀN		Option::is_some/unwrap (Kiểm kê GĐ1 2026-11-30): đối số lạ ⇒ Flow::Bug (lỗi nội bộ, không chấp nhận)	_ => return Err(Flow::Bug(format!("{key}: đối số không đúng dạng"))),
-crates/gt-mir/src/interp.rs	1253	_ =>	AN TOÀN		Option::is_some/unwrap: giá trị không phải Option ⇒ Flow::Bug	_ => Err(Flow::Bug(format!("{key}: giá trị không phải Option"))),
-crates/gt-mir/src/interp.rs	1275	_ =>	AN TOÀN		str::as_bytes: giá trị không phải chuỗi ⇒ Flow::Bug.	_ => return Err(Flow::Bug("str::as_bytes: không phải chuỗi".to_string())),
-crates/gt-mir/src/interp.rs	1277	_ =>	AN TOÀN		str::as_bytes: đối số sai dạng ⇒ Flow::Bug.	_ => {
-crates/gt-mir/src/interp.rs	1314	_ =>	AN TOÀN		Cell/Mutex/Atomic::new sai số đối số ⇒ Flow::Bug.	_ => Err(Flow::Bug("new: sai số đối số".to_string())),
-crates/gt-mir/src/interp.rs	1330	_ =>	AN TOÀN		fetch_add/sub trên giá trị không nguyên ⇒ Flow::Bug.	_ => Err(Flow::Bug(
-crates/gt-mir/src/interp.rs	1388	_ =>	AN TOÀN		method Cell/Mutex/Atomic lạ ⇒ Ok(None) ⇒ người gọi rơi xuống "không có thân MIR cho {k}" = Flow::Bug (không im lặng thành công).	_ => Ok(None),
-crates/gt-mir/src/interp.rs	1445	is_none_or	AN TOÀN		V4-38: `checked_mul` tràn (None) ⇒ `is_none_or` = true ⇒ vượt trần ⇒ `Flow::Fuel` (exit 71): tràn bị TỪ CHỐI, không bị bỏ qua	.is_none_or(|total| total > MAX_REPEAT_NODES)
-crates/gt-mir/src/interp.rs	1498	_ =>	AN TOÀN		checked op lạ ⇒ Flow::Bug.	_ => return Err(Flow::Bug("checked op lạ".to_string())),
-crates/gt-mir/src/interp.rs	1507	_ =>	AN TOÀN		CheckedBinaryOp với phép không nằm trong Add/Sub/Mul trả Err(Flow::Bug); Interp::run_env đổi thành Outcome::Bug, không trả giá trị thành công.	_ => return Err(Flow::Bug("checked op lạ".to_string())),
-crates/gt-mir/src/interp.rs	1591	_ =>	AN TOÀN		nhánh `_` của match con trong khối `AddSat|SubSat|MulSat` chỉ có thể là MulSat; đúng.	_ => x.saturating_mul(y),
-crates/gt-mir/src/interp.rs	1594	unwrap_or	GHI NHẬN		hi = i128::MAX khi max_val của u128 không vừa i128 ⇒ saturating u128 trong bộ chạy tham chiếu có thể lệch LLVM (V::Int dùng i128); giới hạn của interp ngoài TCB, không ảnh hưởng phán quyết an toàn.	let hi = i128::try_from(t.max_val()).unwrap_or(i128::MAX);
-crates/gt-mir/src/interp.rs	1616	_ =>	AN TOÀN		binop float với toán tử lạ ⇒ Flow::Bug.	_ => return Err(Flow::Bug(format!("phép {op:?} trên số thực"))),
-crates/gt-mir/src/interp.rs	1622	_ =>	AN TOÀN		binop bool với toán tử lạ ⇒ Flow::Bug.	_ => return Err(Flow::Bug("phép bool lạ".to_string())),
-crates/gt-mir/src/interp.rs	1632	_ =>	AN TOÀN		binop char với toán tử lạ ⇒ Flow::Bug.	_ => return Err(Flow::Bug(format!("phép {op:?} trên char"))),
-crates/gt-mir/src/interp.rs	1637	_ =>	AN TOÀN		binop kiểu/toán tử lạ ⇒ Flow::Bug.	_ => return Err(Flow::Bug(format!("binop {op:?} trên {a:?} {b:?}"))),
-crates/gt-mir/src/interp.rs	1679	unwrap_or	AN TOÀN		ép Int→char chỉ có `u8 as char` (check/expr.rs:427 chỉ cho (U8→Char)) nên u32::try_from không thể thất bại; nhánh 0 không tới được.	(V::Int(x, _), Ty::Char) => Ok(V::Char(u32::try_from(x).unwrap_or(0))),
+crates/gt-mir/src/interp.rs	268	_ =>	AN TOÀN		read_ref là công cụ đối chiếu TEST (không vào sản phẩm): tham chiếu không phải ô kho khung 0 ⇒ None, test gọi báo lỗi	_ => None,
+crates/gt-mir/src/interp.rs	292	is_some_and	AN TOÀN		R7 (nghiên cứu): chỉ ghi vết số vòng (`loop_trace`) cho bộ đo; không đổi kết quả thông dịch hay phán quyết.	if prev.is_some_and(|p| srcs.contains(&p)) {
+crates/gt-mir/src/interp.rs	387	_ =>	AN TOÀN		V4-04: callee không phải `Callee::Value` ⇒ không có giá trị callee để nạp trước (lời gọi trực tiếp/lang); chỉ quyết định có nạp trước hay không, không bỏ qua lỗi (lỗi `operand` trả về ngay ở nhánh Value)	_ => None,
+crates/gt-mir/src/interp.rs	456	unwrap_or_default	AN TOÀN		khoá thiếu ⇒ chuỗi rỗng, không khớp `core::abort`/`len` ⇒ rơi xuống lang_ops rồi `Flow::Bug("không có thân MIR")`: từ chối, và interp ngoài TCB.	let k = self.mir.keys.get(&node).cloned().unwrap_or_default();
+crates/gt-mir/src/interp.rs	619	_ =>	AN TOÀN		Owned ở thông dịch (ADR-C18 bước 2): nhánh lạ ⇒ Flow::Bug	_ => return Err(Flow::Bug("drop Owned: con trỏ lạ".to_string())),
+crates/gt-mir/src/interp.rs	662	unwrap_or	AN TOÀN		drop glue thông dịch (ADR-C18): nhánh lạ ⇒ Flow::Bug; chuyển chỉ số mảng; thiếu bảng kiểu chỉ ở bộ chạy tham chiếu ngoài TCB (runner luôn with_types)	p.push(Step::Index(usize::try_from(i).unwrap_or(usize::MAX)));
+crates/gt-mir/src/interp.rs	678	is_some_and	AN TOÀN		thông dịch tham chiếu (ngoài TCB): kiểu chỗ luôn xác định vì validator MIR đã kiểm; không đếm thì oracle secret_wipe ĐỎ (không lặng lẽ)	crate::types::place_ty(b, p).is_some_and(|ty| t.db.contains_secret(&self.sub_env(&ty)))
+crates/gt-mir/src/interp.rs	690	is_some_and	AN TOÀN		chỉ đếm xoá Secret cho oracle (không đổi hành vi chương trình); thiếu bảng kiểu ⇒ không đếm	.is_some_and(|g| t.db.contains_secret(g))
+crates/gt-mir/src/interp.rs	816	_ =>	AN TOÀN		ghi trường vào giá trị không phải aggregate ⇒ Err ⇒ Flow::Bug (map_err ở set_at). Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => Err("ghi trường vào giá trị không phải aggregate".to_string()),
+crates/gt-mir/src/interp.rs	820	_ =>	AN TOÀN		ghi chỉ số vào giá trị không phải mảng ⇒ Err ⇒ Flow::Bug. Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => Err("ghi chỉ số vào giá trị không phải mảng".to_string()),
+crates/gt-mir/src/interp.rs	832	_ =>	AN TOÀN		ghi lát đổi độ dài ⇒ Err ⇒ Flow::Bug. Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => Err("ghi vào lát đổi độ dài".to_string()),
+crates/gt-mir/src/interp.rs	835	_ =>	AN TOÀN		ghi vào lát của giá trị không phải mảng ⇒ Err ⇒ Flow::Bug. Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => Err("ghi vào lát của giá trị không phải mảng".to_string()),
+crates/gt-mir/src/interp.rs	877	_ =>	AN TOÀN		str_op: đối số sai dạng ⇒ Flow::Bug. Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => Err(Flow::Bug(format!("str::{m}: đối số không đúng dạng"))),
+crates/gt-mir/src/interp.rs	889	_ =>	AN TOÀN		bytes_of: phần tử không phải byte ⇒ Flow::Bug. Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => Err(Flow::Bug("phần tử không phải byte".to_string())),
+crates/gt-mir/src/interp.rs	910	_ =>	AN TOÀN		f64_op: đối số sai dạng ⇒ Flow::Bug. Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => Err(Flow::Bug(format!("f64::{m}: đối số không đúng dạng"))),
+crates/gt-mir/src/interp.rs	988	_ =>	AN TOÀN		text_op push_*: đối số sai dạng ⇒ bug(...). Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => return Err(bug("đối số không đúng dạng")),
+crates/gt-mir/src/interp.rs	1015	_ =>	AN TOÀN		text_op: phương thức/đối số lạ ⇒ bug(...), không trả giá trị. Interp ngoài TCB (ADR-020 §9a), không ảnh hưởng phán quyết an toàn.	_ => Err(bug("đối số không đúng dạng")),
+crates/gt-mir/src/interp.rs	1037	_ =>	AN TOÀN		Owned ở thông dịch (ADR-C18 bước 2): nhánh lạ ⇒ Flow::Bug	_ => Err(bug("khối đã trả hoặc con trỏ lạ")),
+crates/gt-mir/src/interp.rs	1039	_ =>	AN TOÀN		Owned ở thông dịch (ADR-C18 bước 2): nhánh lạ ⇒ Flow::Bug	_ => Err(bug("không phải Owned")),
+crates/gt-mir/src/interp.rs	1049	_ =>	AN TOÀN		Owned ở thông dịch (ADR-C18 bước 2): nhánh lạ ⇒ Flow::Bug	_ => Err(bug("con trỏ lạ")),
+crates/gt-mir/src/interp.rs	1051	_ =>	AN TOÀN		vec_op: phương thức/đối số lạ ⇒ bug(...), từ chối.	_ => Err(bug("đối số không đúng dạng")),
+crates/gt-mir/src/interp.rs	1106	unwrap_or	AN TOÀN		truncate: n không vừa usize ⇒ usize::MAX rồi .min(len) = đúng ngữ nghĩa `min(n,len)`; n là usize nên không âm.	let keep = usize::try_from(*n).unwrap_or(usize::MAX).min(a.len());
+crates/gt-mir/src/interp.rs	1148	_ =>	AN TOÀN		Owned ở thông dịch (ADR-C18 bước 2): nhánh lạ ⇒ Flow::Bug	_ => Err(bug("đối số không đúng dạng")),
+crates/gt-mir/src/interp.rs	1162	_ =>	AN TOÀN		lang_ops bit-op prelude: đối số không phải số nguyên ⇒ Flow::Bug.	_ => Err(Flow::Bug(format!("{name}: đối số không phải số nguyên"))),
+crates/gt-mir/src/interp.rs	1173	_ =>	AN TOÀN		nhánh `_` của match con chỉ nhận "band"|"bor"|"bxor" (đã lọc bởi matches! phía trên) ⇒ chỉ có thể là bxor, đúng.	_ => a ^ b,
+crates/gt-mir/src/interp.rs	1176	_ =>	AN TOÀN		nhánh `_` của match ngoài là shl/shr/rotr/rotl (band/bor/bxor/bnot đã xử lý), n ≥ 32 trả Flow::Bug; đúng.	_ => {
+crates/gt-mir/src/interp.rs	1185	_ =>	AN TOÀN		nhánh `_` cuối là rotl (tên đã bị giới hạn bởi matches! trên); n<32 đã kiểm nên không tràn dịch bit.	_ => ((a << n) | (a >> (32 - n))) & m,
+crates/gt-mir/src/interp.rs	1192	unwrap_or	AN TOÀN		rsplit("::").next() luôn có phần tử ⇒ unwrap_or("") không bao giờ chạy; chỉ dùng để chọn toán tử trong bộ chạy ngoài TCB.	let m = key.rsplit("::").next().unwrap_or("");
+crates/gt-mir/src/interp.rs	1205	unwrap_or	AN TOÀN		tên phương thức lạ ⇒ rơi vào nhánh Bug bên dưới	return match (key.rsplit("::").next().unwrap_or(""), vals) {
+crates/gt-mir/src/interp.rs	1212	_ =>	AN TOÀN		thao tác Secret lạ ⇒ Flow::Bug (lỗi nội bộ)	_ => Err(Flow::Bug(format!("Secret: thao tác lạ {key}"))),
+crates/gt-mir/src/interp.rs	1224	_ =>	AN TOÀN		Option::is_some/unwrap (Kiểm kê GĐ1 2026-11-30): đối số lạ ⇒ Flow::Bug (lỗi nội bộ, không chấp nhận)	_ => return Err(Flow::Bug(format!("{key}: đối số không đúng dạng"))),
+crates/gt-mir/src/interp.rs	1256	_ =>	AN TOÀN		Option::is_some/unwrap: giá trị không phải Option ⇒ Flow::Bug	_ => Err(Flow::Bug(format!("{key}: giá trị không phải Option"))),
+crates/gt-mir/src/interp.rs	1278	_ =>	AN TOÀN		str::as_bytes: giá trị không phải chuỗi ⇒ Flow::Bug.	_ => return Err(Flow::Bug("str::as_bytes: không phải chuỗi".to_string())),
+crates/gt-mir/src/interp.rs	1280	_ =>	AN TOÀN		str::as_bytes: đối số sai dạng ⇒ Flow::Bug.	_ => {
+crates/gt-mir/src/interp.rs	1317	_ =>	AN TOÀN		Cell/Mutex/Atomic::new sai số đối số ⇒ Flow::Bug.	_ => Err(Flow::Bug("new: sai số đối số".to_string())),
+crates/gt-mir/src/interp.rs	1333	_ =>	AN TOÀN		fetch_add/sub trên giá trị không nguyên ⇒ Flow::Bug.	_ => Err(Flow::Bug(
+crates/gt-mir/src/interp.rs	1391	_ =>	AN TOÀN		method Cell/Mutex/Atomic lạ ⇒ Ok(None) ⇒ người gọi rơi xuống "không có thân MIR cho {k}" = Flow::Bug (không im lặng thành công).	_ => Ok(None),
+crates/gt-mir/src/interp.rs	1448	is_none_or	AN TOÀN		V4-38: `checked_mul` tràn (None) ⇒ `is_none_or` = true ⇒ vượt trần ⇒ `Flow::Fuel` (exit 71): tràn bị TỪ CHỐI, không bị bỏ qua	.is_none_or(|total| total > MAX_REPEAT_NODES)
+crates/gt-mir/src/interp.rs	1501	_ =>	AN TOÀN		checked op lạ ⇒ Flow::Bug.	_ => return Err(Flow::Bug("checked op lạ".to_string())),
+crates/gt-mir/src/interp.rs	1510	_ =>	AN TOÀN		CheckedBinaryOp với phép không nằm trong Add/Sub/Mul trả Err(Flow::Bug); Interp::run_env đổi thành Outcome::Bug, không trả giá trị thành công.	_ => return Err(Flow::Bug("checked op lạ".to_string())),
+crates/gt-mir/src/interp.rs	1594	_ =>	AN TOÀN		nhánh `_` của match con trong khối `AddSat|SubSat|MulSat` chỉ có thể là MulSat; đúng.	_ => x.saturating_mul(y),
+crates/gt-mir/src/interp.rs	1597	unwrap_or	GHI NHẬN		hi = i128::MAX khi max_val của u128 không vừa i128 ⇒ saturating u128 trong bộ chạy tham chiếu có thể lệch LLVM (V::Int dùng i128); giới hạn của interp ngoài TCB, không ảnh hưởng phán quyết an toàn.	let hi = i128::try_from(t.max_val()).unwrap_or(i128::MAX);
+crates/gt-mir/src/interp.rs	1619	_ =>	AN TOÀN		binop float với toán tử lạ ⇒ Flow::Bug.	_ => return Err(Flow::Bug(format!("phép {op:?} trên số thực"))),
+crates/gt-mir/src/interp.rs	1625	_ =>	AN TOÀN		binop bool với toán tử lạ ⇒ Flow::Bug.	_ => return Err(Flow::Bug("phép bool lạ".to_string())),
+crates/gt-mir/src/interp.rs	1635	_ =>	AN TOÀN		binop char với toán tử lạ ⇒ Flow::Bug.	_ => return Err(Flow::Bug(format!("phép {op:?} trên char"))),
+crates/gt-mir/src/interp.rs	1640	_ =>	AN TOÀN		binop kiểu/toán tử lạ ⇒ Flow::Bug.	_ => return Err(Flow::Bug(format!("binop {op:?} trên {a:?} {b:?}"))),
+crates/gt-mir/src/interp.rs	1682	unwrap_or	AN TOÀN		ép Int→char chỉ có `u8 as char` (check/expr.rs:427 chỉ cho (U8→Char)) nên u32::try_from không thể thất bại; nhánh 0 không tới được.	(V::Int(x, _), Ty::Char) => Ok(V::Char(u32::try_from(x).unwrap_or(0))),
 crates/gt-mir/src/lib.rs	67	_ =>	AN TOÀN		mục khác (struct/trait/...) không có thân hàm cần hạ; trait không có thân mặc định (cú pháp bắt buộc ';')	_ => {}
 crates/gt-mir/src/lib.rs	163	unwrap_or	AN TOÀN		thiếu kiểu const ⇒ Ty::Err ⇒ validate.rs bắt 'kiểu chưa giải quyết' ⇒ ICE E9901	.unwrap_or(Ty::Err);
 crates/gt-mir/src/lib.rs	171	_ =>	AN TOÀN		thiếu AST ⇒ ICE E9901	_ => Err(build::BuildError::Ice(format!(
@@ -464,6 +465,7 @@ crates/gt-oblig/src/zone.rs	210	is_none_or	AN TOÀN		zone: `None` = không có c
 crates/gt-oblig/src/zone.rs	218	is_some_and	AN TOÀN		bao đóng zone: chỉ đường chéo ÂM mới là mâu thuẫn; None/không âm thì zone vẫn khả thi.	if self.m[k * n + k].is_some_and(|v| v < 0) {
 crates/gt-oblig/src/zone.rs	238	_ =>	AN TOÀN		widen chuẩn: cận không chứng minh ổn định ⇒ None (bỏ ràng buộc), sound.	_ => None,
 crates/gt-secrets/src/lib.rs	165	unwrap_or	AN TOÀN		không bóc được nháy thì quét nguyên token (chỉ quét S101/S102 vàng)	.unwrap_or(tok)
+crates/gt-secrets/src/lib.rs	264	is_some_and	AN TOÀN		ADT không có trong cơ sở kiểu ⇒ M4 đã báo lỗi đỏ trước; mức vàng, không ảnh hưởng phán quyết	&& t.db.adts.get(d).is_some_and(|adt| match &adt.kind {
 crates/gt-secrets/src/lib.rs	277	_ =>	GHI NHẬN		kiểu khác (Param/Fn/Str...) coi là không chứa Secret; taint không xuyên hàm/generic là giới hạn đã tuyên bố, bộ quét chỉ vàng	_ => false,
 crates/gt-secrets/src/lib.rs	315	_ =>	AN TOÀN		cùng place_local_of_rvalue phân hoạch đủ mọi biến thể Rvalue hiện có (Ref/Len/Discriminant xử lý riêng); biến thể mới sẽ bị bỏ lặng lẽ nhưng chỉ ảnh hưởng cảnh báo vàng	_ => Vec::new(),
 crates/gt-secrets/src/lib.rs	322	_ =>	AN TOÀN		phần còn lại của Rvalue không đọc trực tiếp một chỗ (toán hạng đã do operand_locals thu); chỉ ảnh hưởng cảnh báo vàng S202	_ => Vec::new(),
@@ -471,6 +473,7 @@ crates/gt-secrets/src/lib.rs	355	_ =>	AN TOÀN		Kiểu hàm của Callee::Value 
 crates/gt-secrets/src/lib.rs	395	_ =>	AN TOÀN		#allow có tham số đầu sai ⇒ E1401 (ĐỎ) và bỏ #allow đó (không tắt được gì)	_ => {
 crates/gt-secrets/src/lib.rs	612	is_some_and	AN TOÀN		S203: thiếu thông tin Secret ⇒ không phát cảnh báo bổ sung (S201/S202 vẫn chạy)	.is_some_and(|l| t.db.secret_used && t.db.contains_secret(&l.ty))
 crates/gt-secrets/src/lib.rs	670	_ =>	AN TOÀN		#allow thiếu lý do hoặc lý do rỗng ⇒ E1401 ĐỎ	_ => {
+crates/gt-secrets/src/lib.rs	684	_ =>	AN TOÀN		mọi Rvalue còn lại đi qua `rvalue_operands`: tập trỏ-tới của toán hạng được cộng vào đích (thêm cảnh báo, không bớt)	_ => {
 crates/gt-secrets/src/lib.rs	709	_ =>	AN TOÀN		#allow ở thành viên impl/hàm không được thu ⇒ cảnh báo vẫn hiện (thêm cảnh báo, không bớt)	_ => {}
 crates/gt-secrets/src/lib.rs	766	let _ =	AN TOÀN		let _ = r.node vô hại	let _ = r.node;
 crates/gt-term/src/lib.rs	60	ok()?	AN TOÀN		Literal ngoài i128 ⇒ không cấp giá trị cho □, không có bằng chứng từ hằng.	let n = i128::try_from(gt_types::int_literal_value(s)?.0).ok()?;
@@ -613,6 +616,7 @@ crates/gt-types/src/db.rs	399	_ =>	AN TOÀN		holds_glue_source/drop_glue (ADR-C1
 crates/gt-types/src/db.rs	412	_ =>	AN TOÀN		contains_lang: tham chiếu/nguyên thuỷ/lát/hàm không SỞ HỮU Secret (move tham chiếu không cần xoá chỗ của nó)	_ => false,
 crates/gt-types/src/db.rs	557	unwrap_or	AN TOÀN		drop glue (ADR-C18): ADT thiếu ⇒ Err (E0318/ICE); chuyển chỉ số u32; chỉ impl người dùng đã qua kiểm mới được gọi (Drop của prelude là thân rỗng)	out.push((u32::try_from(i).unwrap_or(u32::MAX), t, g));
 crates/gt-types/src/db.rs	661	unwrap_or	AN TOÀN		drop glue (ADR-C18): ADT thiếu ⇒ Err (E0318/ICE); chuyển chỉ số u32; chỉ impl người dùng đã qua kiểm mới được gọi (Drop của prelude là thân rỗng)	out.push((u32::try_from(vi).unwrap_or(u32::MAX), fs));
+crates/gt-types/src/db.rs	738	is_none_or	AN TOÀN		không tra được module của lang item ⇒ coi là thuộc prelude ⇒ `Secret` chưa chứng minh ⇒ từ chối E0318 (fail-closed)	.is_none_or(|s| s.module == module)
 crates/gt-types/src/db.rs	797	_ =>	AN TOÀN		eq_able/eq_usable (Kiểm kê GĐ1): mặc định KHÔNG so được (false); ADT thiếu trong db ⇒ không có impl Eq ⇒ false (từ chối)	_ => false,
 crates/gt-types/src/db.rs	839	_ =>	AN TOÀN		eq_able/eq_usable (Kiểm kê GĐ1): mặc định KHÔNG so được (false); ADT thiếu trong db ⇒ không có impl Eq ⇒ false (từ chối)	_ => false,
 crates/gt-types/src/exhaust.rs	35	_ =>	AN TOÀN		kiểu không phải int/char ⇒ None ⇒ miền vô hạn, chỉ nhánh bắt-mọi-thứ phủ được	_ => None,
