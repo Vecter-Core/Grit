@@ -637,6 +637,9 @@ crates/gt-types/src/validate.rs	263	unwrap_or	AN TOÀN		V4-01 R2: thiếu cờ b
 crates/gt-types/src/validate.rs	271	is_some_and	AN TOÀN		V4-01 R1: trait hứa kết quả `'static` (rel = None) hoặc không liên quan khoản mượn Self ⇒ `false` ⇒ E0311 (từ chối)	.is_some_and(|rt| rt.iter().any(|x| self_borrow.contains(x)));
 crates/gt-types/src/validate.rs	503	_ =>	SỬA	FB-C16/C17	Pattern trường `Ty::Param(_) => continue` ngay trên dòng này bỏ qua kiểm Copy cho trường kiểu tham số với giả định "impl tự khai báo T: Copy", nhưng không bắt buộc impl phải có ràng buộc đó: `⊐ <T> Copy for W<T> {}` hợp lệ ⇒ `W<Cap<Out>>`/`W<N>` (N không Copy) thành Copy ⇒ nhân đôi capability/giá trị duy nhất, bỏ qua E0401. Đối chứng: không bọc thì `a ≔ o; b ≔ o` ĐỎ E0401.	_ => false,
 crates/gt-types/src/validate.rs	607	_ =>	AN TOÀN		hai tham số khác loại (self ↔ có tên) ⇒ `contracts_match` trả false ⇒ E0901 (từ chối)	_ => return false,
+crates/gt-types/src/validate.rs	653	_ =>	AN TOÀN		hai đường dẫn khác loại đích (cục bộ/self/định nghĩa) hoặc chưa phân giải ⇒ false ⇒ E0901 (từ chối)	_ => false,
+crates/gt-types/src/validate.rs	670	_ =>	AN TOÀN		trường theo tên ↔ theo số ⇒ false ⇒ E0901 (từ chối)	_ => false,
 crates/gt-types/src/validate.rs	693	is_some_and	AN TOÀN		đứng sau `!`: không tìm thấy thành viên ⇒ điều kiện đúng ⇒ `return false` ⇒ E0901 (từ chối)	|| !imp.members.get(*member).is_some_and(|m| m.name == id.name)
 crates/gt-types/src/validate.rs	698	is_some_and	AN TOÀN		vế của `!imp.trait_ref…`: thiếu trait/thành viên ⇒ `return false` ⇒ E0901 (từ chối)	.is_some_and(|td| {
 crates/gt-types/src/validate.rs	713	_ =>	AN TOÀN		ép kiểu ngoài kiểu nguyên thuỷ ⇒ ghi dạng chưa đối chiếu được và trả false ⇒ E0901 (từ chối)	_ => {
+crates/gt-types/src/validate.rs	734	_ =>	AN TOÀN		một bên có đầu mút, bên kia không ⇒ khoảng khác nhau ⇒ false ⇒ E0901 (từ chối)	_ => false,
