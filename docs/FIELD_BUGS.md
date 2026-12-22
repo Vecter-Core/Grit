@@ -965,3 +965,8 @@ Test đỏ 2f91ae1a gồm E0901_trait_a1_pre, E0901_trait_a5_post_only_g và E09
 ### FB-TRAITPRE-2 — Phương thức riêng che thành viên trait trong hợp đồng (2026-12-22)
 
 Ở 13fd20bc, E0901_traitpre2_shadow qua check (exit 0). Trait đòi self.size() > 0, nhưng size của trait trả 0 còn phương thức riêng trả 1. So tên Field bỏ lọt việc đổi đích. Sửa e6a0f494 đối chiếu sau kiểm thân với MethodRes của lời gọi. Mẫu che tên bị chặn E0901, mẫu traitpre2_method giữ đúng đích qua check.
+### FB-GLVER-C1 — 2026-12-22 — GL5 che kiểu quá sâu
+
+- Module dựng tay có tham số mảng dài 2^32 chứa 50 000 tầng mảng. GL5 trả Index trước khi GL8 thấy phần tử sâu. Verifier tiếp tục gọi has_void và tràn stack.
+- c7646715, verify_v4::index_before_deep chạy trong tiến trình con, giữ cây đến khi thoát để loại Drop. Đỏ trước sửa và khi dùng lại verify.rs cũ (exit 101, stack overflow), xanh sau sửa (exit 0).
+- Trả ngay sau lượt duyệt có trần nếu có lỗi GL5 hoặc GL8 (G0309). Khi GL5 lỗi, các chẩn đoán ở lượt sau không còn được thu thập. Drop cây do bên gọi sở hữu vẫn đệ quy.

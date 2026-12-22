@@ -270,22 +270,19 @@ fn for_each_ty<'a>(m: &'a Module, mut f: impl FnMut(&'a str, &'a Ty)) {
 
 pub fn verify(m: &Module) -> Vec<String> {
     let mut out = Vec::new();
-    // GL5/GL8: duyệt MỌI kiểu của module có trần độ sâu TRƯỚC mọi kiểm tra đệ quy không trần. GL5 (chỉ số > `u32::MAX`) báo thêm vào các
-    // G0308/G0309 cũ; GL8 (lồng quá `MAX_TY_DEPTH`) ⇒ TRẢ NGAY chỉ với các lỗi này (không gọi `has_void`/`size_ok`/`checked_layout`).
-    let mut too_deep = false;
+    // GL5 có thể dừng trước kiểu con sâu. Chỉ kiểm đệ quy tiếp khi mọi kiểu đã qua cả GL5 và GL8.
     for_each_ty(m, |n, t| match ty_check(t, 0) {
         Ok(()) => {}
         Err(TyBad::Index) => out.push(format!(
             "G0309: @{n}: GL5: kiểu có chỉ số mảng/số trường vượt u32::MAX"
         )),
         Err(TyBad::Deep) => {
-            too_deep = true;
             out.push(format!(
                 "G0309: @{n}: GL8: kiểu lồng quá {MAX_TY_DEPTH} tầng"
             ));
         }
     });
-    if too_deep {
+    if !out.is_empty() {
         return out;
     }
     let mut dseen = BTreeSet::new();
