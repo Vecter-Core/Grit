@@ -563,6 +563,8 @@ Nguyên tắc chọn: (1) không thêm bề mặt (không opcode, không cú ph�
 | L16-4 | Cổng liền mạch trong clone sạch trên đầu lô (`tools/gate_clean.sh`) + HISTORY/STATUS | — | — | — | `GATE_RESULT=GREEN` trên ĐÚNG commit đầu lô; mọi số của L16-1..3 hết `CHƯA KIỂM` ở mức cổng |
 
 **Điều kiện DỪNG lô (bất kỳ):** (1) lỗi soundness/false negative (mẫu chốt được chấp nhận; lệch ba đường trên mã không đột biến; số xoá Secret lệch) ⇒ dừng mọi bước khác, quy trình FB của AGENTS, chạy lại TOÀN BỘ cổng; (2) bước nào cần NỚI một ngưỡng (giảm chỉ-tăng / tăng chỉ-giảm / sửa kỳ vọng cho xanh) ⇒ dừng, ghi lý do vào đây, chờ O; (3) cổng ĐỎ ⇒ sửa test-trước, chạy lại toàn bộ; (4) lượt đột biến > 15 phút ⇒ chia lô (`tools/mut.py` resume), không tăng worker quá giới hạn; (5) L16-3 cho thấy cần sửa hợp đồng M8 ⇒ chỉ ghi, không sửa.
+**L16-3(a), 2026-12-22. Đã gỡ điều kiện dừng ghi ở 48d56068.** Trên 0cbea3ef từng có ít nhất 8 mẫu. Sau f5e9b3a3, `contract_calls_pure_fn_value_beside_spawn.gt` không còn main. Cộng kết quả `corpus_exe` từng tệp trên 9bba9a44 và mẫu thêm ở 88ba4559 cho đúng **7** chương trình thiếu chữ ký (3 gọi ap, 4 gọi apply), bằng trần cũ. Xem GLIR_DIEU_KIEN_I §2.1. Lượt lọc không áp ngưỡng, không đổi ngưỡng.
+
 **Không thuộc L16:** hạ lớp kiểu-hàm, nới E0404, Obligation-ID, golden văn bản đầy đủ, mọi việc dòng C/D.
 
 ### 16.3 Quyết định kiến trúc

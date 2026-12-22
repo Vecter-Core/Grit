@@ -31,6 +31,43 @@ Bằng chứng yêu cầu trước khi đổi trạng thái TCB (hợp đồng �
 | Cổng liền mạch (MỚI NHẤT) | **XANH trên `312eaf6`** (clone sạch, `TEST_PASSED=1298 FAILED=0 SUITES=275`, 2026-12-04; ADR-P2-13 §14.7 **C3 ĐÃ ĐÁP ỨNG**) — gồm S17 (`&str ==`), S18 (đệ quy qua `Ref`), S19 | chép: HISTORY (dòng cổng `312eaf6`); trên mã SAU (mẫu C1, ngưỡng nâng) cổng CHƯA chạy |
 | Cổng liền mạch (cũ) | XANH trên `cfb0337` (1115/0, 250 bộ, 2026-12-02); mã `irnorm` (`a8a98e9`) và `gt-glirllvm/src` (`9408ed4`) là tổ tiên của `cfb0337` | chép: HISTORY; tổ tiên **kiểm phiên này** (`git merge-base --is-ancestor`). `corpus_exe` thuộc đơn vị `gt-glirllvm` của `gate.sh` (đọc mã, không đo riêng) |
 
+### 2.1 L16-3(a) — Hàm người dùng thiếu chữ ký GLIR
+
+Cả bảy chương trình đều truyền thẳng tên hàm làm đối số. Không có trường hợp lưu trong struct hoặc Vec, chọn theo nhánh, trả về hay truyền cho Mutex::with trong lớp này.
+
+Trong `crates/gt-glirgen/src/body.rs`, tra chữ ký thất bại trước khi đọc đối số (3842–3847). Nếu chỉ gỡ bước này, hằng tên hàm ở đối số còn vướng nhánh `Operand::Const(_)` (870). Trong thân hàm nhận đối số, gọi qua tham số còn vướng `Callee::Value` (3840). Các lý do tiếp theo dưới đây suy từ mã, **CHƯA ĐO** trên compiler thay đổi.
+
+| Tệp trong `tests/pass` | Hình dạng ở `main` | Trở ngại tiếp theo (CHƯA ĐO) |
+|---|---|---|
+| `206_fn_value_with_cap_param.gt` | `apply(emit, &o)`, hàm nhận `&Cap<Out>` | Hằng `emit`, rồi `f(out)` |
+| `208_bc_fn_value_ref_param.gt` | `ap(id, &x)`, hàm trả tham chiếu | Hằng `id`, rồi `f(x)` |
+| `E0901_ok_fn_without_pre_as_value.gt` | `ap(dbl, 3)`, gọi trực tiếp `inc` riêng | Hằng `dbl`, rồi `f(x)` |
+| `E0901_ok_pre_fn_wrapped_as_value.gt` | `ap(pos_or_zero, 0)`, truyền hàm bọc kiểm điều kiện | Hằng `pos_or_zero`, rồi `f(x)` |
+| `fnty_effects_div.gt` | `apply(w, 1u32)`, hiệu ứng `div` | Hằng `w`, rồi `f(x)` |
+| `fnty_effects_io.gt` | `apply(w, 1u32)`, hiệu ứng `io` | Hằng `w`, rồi `f(x)` |
+| `fnty_effects_mem.gt` | `apply(w, 1u32)`, hiệu ứng `mem` | Hằng `w`, rồi `f(x)` |
+
+### 2.2 L16-3(b) — Hằng ngoài tập con
+
+Thông báo chung ở `body.rs:870` không phân loại hằng. Đối chiếu nguồn cho thấy các tên hàm (`Const::FnItem`) được gán vào biến cục bộ. Sau khi đọc được hằng, lời gọi qua biến vẫn gặp `body.rs:3840` (suy từ mã, **CHƯA ĐO**).
+
+| Tệp trong `tests/pass` | Hằng gán vào biến | Cách dùng |
+|---|---|---|
+| `207_bc_fn_value_ref_basic.gt` | Hàm tự do `id` | `f(&x)` trả tham chiếu |
+| `209_bc_fn_value_ref_arena_ok.gt` | Hàm tự do `id` | `f(ar.alloc(7))` |
+| `assoc_fn_as_value.gt` | Phương thức `B::get` | `f(&b)` |
+| `intrinsic_direct_call_and_wrapper.gt` | Hàm tự do `my_shl` bọc intrinsic | `f(1u32)` |
+| `user_fn_values.gt` | Phương thức `B::get` rồi hàm tự do `inc` | `f(g(&b))`, tính một chương trình |
+
+**Phép đo L16-3, Linux 2026-12-22.** Lượt không lọc dừng sau 870 giây (124). Chạy lại binary `corpus_exe --test-threads=2 --nocapture` với `GT_GLIRLLVM_ONLY=/pass/<tên tệp>` và `GT_GLIRLLVM_TRACE=1` cho từng tệp cũ, lọc riêng `glir_atomic_order_borrows` cho mẫu mới. Kiểm tên tệp, cộng dòng `GLIR_KHONG_HA_DUOC mẫu số` và từng dòng lớp. Tất cả lượt riêng exit 0. Không áp ngưỡng toàn bộ trong lượt lọc.
+
+| Mốc | Tệp | Có main | So được | Thiếu chữ ký | Hằng | Đồng hồ | Ngoài bộ đo |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 9bba9a44 | 562 | 196 | 181 | 7 | 5 | 2 | 1 |
+| Thêm mẫu 88ba4559 | 563 | 197 | 182 | 7 | 5 | 2 | 1 |
+
+Đề nghị O khi xét ADR-P2-14 phân biệt truyền tên hàm trực tiếp (7) với gán vào biến cục bộ (5). Cả hai nhóm cuối cùng đều cần gọi qua giá trị hàm.
+
 ## 3. Đánh giá
 - Điều kiện (i) **NGUYÊN VĂN ("chỉ khác tên") KHÔNG ĐẠT**: bậc 0 = 46/18213. Lý do không phải lỗi mà là hai đường hạ khác nhau ở thượng nguồn (Q6).
 - Điều kiện (i) **ĐỌC LẠI** thành "hành vi trùng 3 đường + Guard đầy đủ trên đường mới + IR trùng sau chuẩn hoá bậc 1 có lập luận, phần còn khác được phân loại" — **có bằng chứng** (bảng trên) trên mã đã qua cổng xanh.
@@ -46,7 +83,7 @@ Bằng chứng yêu cầu trước khi đổi trạng thái TCB (hợp đồng �
 1. ~~Golden GLIR của TOÀN corpus~~ — ĐÃ có (2026-12-04, `golden_glir`, §2): khoá băm SHA-256 từng byte văn bản GLIR của 509 tệp; chưa phải golden văn bản đầy đủ (chỉ băm + số hàm/byte) và chưa kiểm Windows.
 2. ~~Đường GLIR ở hồ sơ release/release-o2 (Guard-post sau tối ưu)~~ — ĐÃ đo (2026-12-04, `corpus_exe_opt`, §2); còn Opus duyệt, và chỉ trong test (gritc không gọi GLIR).
 3. COFF/Windows cho `gt-glirllvm` (`corpus_exe`, `ops_exe`) — cần máy Windows (Giang/agent Windows).
-4. (2026-12-03: vùng `static` ĐÃ có — `docs/MUT_GLIR_STATIC.jsonl` 150 đột biến, 150 tự động, 124 giết, 11 sống phân loại, 15 không biên dịch.) Đột biến tự động ≥ 1/2 cho phần CHƯA có: mã f64/Atomic/Mutex của glirgen (chỉ tay 11/11), vùng `lower` của gt-glirllvm (8 sống CHƯA phân tích: L278/286/297/304/831/869/878/899; 113 đột biến ngoài vùng Guard-post chưa chạy), `gt-layout`; `mut.py` không chạy được `ops_exe` trên Linux (đặt `TEMP` kiểu Windows) — Sonnet.
+4. (2026-12-03: vùng `static` ĐÃ có — `docs/MUT_GLIR_STATIC.jsonl` 150 đột biến, 150 tự động, 124 giết, 11 sống phân loại, 15 không biên dịch.) L16-1 (Linux, 2026-12-22). `ops_exe` đã bắt lại đột biến L498. Đếm bằng Python trên từng sổ với `d = {r["id"]: r for r in map(json.loads, open(path))}`, rồi `Counter((r["source"], r["status"]) for r in d.values())`. Cả ba sổ đều 100% tự động. Theo thứ tự **giết / sống / không biên dịch**: `MUT_GLIRLLVM_LOWER_R4.jsonl` **0/8/0**, `MUT_GT_LAYOUT.jsonl` **32/11/0**, `MUT_GLIR_F64_ATOMIC_AUTO.jsonl` **81/16/6**. Phân loại và phạm vi ở HISTORY mục L16. Chốt phòng thủ còn sống và 113 đột biến ngoài vùng Guard-post nêu ở lần rà trước vẫn CHƯA KIỂM đầy đủ.
 5. Đọc chéo KHÁC HỌ model cho `gt-layout` và verifier GLIR — cần Giang (chọn model/người).
 6. Độ phủ (mẫu số ĐÃ công bố ở §2, vế 4; "toàn corpus" chỉ được nói khi mọi lớp = 0; spawn ĐÃ về 0 ở S12): thân/instance chưa hạ (I/O còn lại, static — static đang làm theo Q8; i128 chia; f32) ⇒ "toàn corpus" hiện là 70 chương trình so được, không phải mọi tệp có `main`.
 7. Obligation-ID trong GLIR (luật 3 Guard trên đường GLIR hiện chỉ kiểm "đúng bảng") — cần Opus (thiết kế).

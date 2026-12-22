@@ -1,0 +1,17 @@
+// expect: pass
+// note: L16-1d. Mượn chung thứ tự và mượn riêng biến khác không đổi Acquire. 35 + 7 = 42.
+// Mutex<()> không cần ghi dữ liệu vào trường rỗng. keep trả nguyên đối số.
+ƒ read_order(o: &AtomicOrdering) ! ∅ { }
+ƒ bump(v: &!u64) ! ∅ { *v ← *v +% 1u64; }
+#level("10")
+▢ Lo { }
+ƒ keep<T>(v: &!(), n: T) → T ! ∅ { n }
+ƒ main() → u64 ! {lock(Lo)} {
+  a ≔ Atomic::new(35u64);
+  o ≔ AtomicOrdering::Acquire;
+  read_order(&o);
+  μn ≔ 6u64;
+  bump(&!n);
+  m: Mutex<(), Lo> ≔ Mutex::new(());
+  m.with(keep, a.load(o) +% n)
+}
