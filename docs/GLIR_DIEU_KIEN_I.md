@@ -47,6 +47,27 @@ Trong `crates/gt-glirgen/src/body.rs`, tra chữ ký thất bại trước khi �
 | `fnty_effects_io.gt` | `apply(w, 1u32)`, hiệu ứng `io` | Hằng `w`, rồi `f(x)` |
 | `fnty_effects_mem.gt` | `apply(w, 1u32)`, hiệu ứng `mem` | Hằng `w`, rồi `f(x)` |
 
+### 2.2 L16-3(b) — Hằng ngoài tập con
+
+Thông báo chung ở `body.rs:870` không phân loại hằng. Đối chiếu nguồn cho thấy các tên hàm (`Const::FnItem`) được gán vào biến cục bộ. Sau khi đọc được hằng, lời gọi qua biến vẫn gặp `body.rs:3840` (suy từ mã, **CHƯA ĐO**).
+
+| Tệp trong `tests/pass` | Hằng gán vào biến | Cách dùng |
+|---|---|---|
+| `207_bc_fn_value_ref_basic.gt` | Hàm tự do `id` | `f(&x)` trả tham chiếu |
+| `209_bc_fn_value_ref_arena_ok.gt` | Hàm tự do `id` | `f(ar.alloc(7))` |
+| `assoc_fn_as_value.gt` | Phương thức `B::get` | `f(&b)` |
+| `intrinsic_direct_call_and_wrapper.gt` | Hàm tự do `my_shl` bọc intrinsic | `f(1u32)` |
+| `user_fn_values.gt` | Phương thức `B::get` rồi hàm tự do `inc` | `f(g(&b))`, tính một chương trình |
+
+**Phép đo L16-3, Linux 2026-12-22.** Lượt không lọc dừng sau 870 giây (124). Chạy lại binary `corpus_exe --test-threads=2 --nocapture` với `GT_GLIRLLVM_ONLY=/pass/<tên tệp>` và `GT_GLIRLLVM_TRACE=1` cho từng tệp cũ, lọc riêng `glir_atomic_order_borrows` cho mẫu mới. Kiểm tên tệp, cộng dòng `GLIR_KHONG_HA_DUOC mẫu số` và từng dòng lớp. Tất cả lượt riêng exit 0. Không áp ngưỡng toàn bộ trong lượt lọc.
+
+| Mốc | Tệp | Có main | So được | Thiếu chữ ký | Hằng | Đồng hồ | Ngoài bộ đo |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 9bba9a44 | 562 | 196 | 181 | 7 | 5 | 2 | 1 |
+| Thêm mẫu 88ba4559 | 563 | 197 | 182 | 7 | 5 | 2 | 1 |
+
+Đề nghị O khi xét ADR-P2-14 phân biệt truyền tên hàm trực tiếp (7) với gán vào biến cục bộ (5). Cả hai nhóm cuối cùng đều cần gọi qua giá trị hàm.
+
 ## 3. Đánh giá
 - Điều kiện (i) **NGUYÊN VĂN ("chỉ khác tên") KHÔNG ĐẠT**: bậc 0 = 46/18213. Lý do không phải lỗi mà là hai đường hạ khác nhau ở thượng nguồn (Q6).
 - Điều kiện (i) **ĐỌC LẠI** thành "hành vi trùng 3 đường + Guard đầy đủ trên đường mới + IR trùng sau chuẩn hoá bậc 1 có lập luận, phần còn khác được phân loại" — **có bằng chứng** (bảng trên) trên mã đã qua cổng xanh.
