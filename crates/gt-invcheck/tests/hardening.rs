@@ -1,0 +1,24 @@
+#[path = "../../gt-mir/tests/common/mod.rs"]
+mod common;
+use gt_invcheck::{check_body_term, retreating_edges};
+use gt_mir::Body;
+
+fn body() -> Body {
+    common::mir("ƒ f() → i32 ! ∅ { 1 }")
+        .1
+        .body("main::f")
+        .unwrap()
+        .clone()
+}
+fn refuses(b: &Body) {
+    let (out, term) = check_body_term(b, &[], &Default::default(), &Default::default());
+    assert!(out.gave_up.is_some());
+    assert!(term.heads.iter().all(|h| h.rank.is_none()));
+}
+#[test]
+fn empty_body() {
+    let mut b = body();
+    b.blocks.clear();
+    assert!(retreating_edges(&b).is_empty());
+    refuses(&b);
+}
