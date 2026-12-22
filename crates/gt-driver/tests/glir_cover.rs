@@ -576,6 +576,10 @@ fn glir_reaches_io(m: &gt_glir::Module, name: &str) -> bool {
         let Some(f) = m.funcs.iter().find(|f| f.name == n) else {
             continue;
         };
+        // GLIRFN-2: hàm được lấy làm GIÁ TRỊ (`fn @f` ở bất kỳ toán hạng nào) có thể được gọi gián tiếp ⇒ cũng đi theo
+        for r in format!("{:?}", f.blocks).split("Func(\"").skip(1) {
+            todo.extend(r.split('"').next().map(str::to_string));
+        }
         for b in &f.blocks {
             for i in &b.insts {
                 if let gt_glir::Inst::Call { callee, .. } = i {
