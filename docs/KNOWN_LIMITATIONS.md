@@ -465,3 +465,8 @@ Khi một phiên công cụ bị ngắt đột ngột, `.git/index`, ref `master
 ### TRAITLT (2026-12-22, ADR-023 §13)
 
 Do chọn impl bằng kiểu đã xoá vùng, E0311 từ chối cả impl trait chỉ định dùng với dữ liệu tĩnh hoặc hai vùng bằng nhau, kể cả trait đánh dấu. Viết mỗi vị trí bằng một tham số riêng. Vùng đầu vào ngoài Self phải thuộc phương thức, kể cả khi thân hàm không lưu đầu vào. Impl riêng không chịu luật đầu đề này.
+
+### DIAG2 (2026-12-22)
+
+- M4 từ chối lấy phương thức qua tên trait làm giá trị (E0309). Có thể gọi trực tiếp hoặc truyền hàm bọc. Chốt ICE ở MIR vẫn giữ theo ADR-022 §8.
+- Khi bung bí danh làm tăng số vị trí lifetime so với cú pháp, M4 từ chối đầu đề impl (E0311), tham số, kết quả và thao tác đọc hoặc khởi tạo trường struct (E0315). Hãy ghi kiểu đầy đủ. Chỉ khai báo trường chưa dùng vẫn được phép. So sánh số vị trí không kiểm chứng thứ tự hoặc tính tương đương của các lifetime khi số lượng bằng nhau.
