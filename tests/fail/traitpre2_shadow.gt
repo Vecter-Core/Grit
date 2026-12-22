@@ -1,0 +1,6 @@
+// expect: E0901
+⊏ Tr { ƒ size(&self) → i32 ! ∅; ƒ f(&self) → i32 ! ∅ ⊳ self.size() > 0; }
+▢ S { a: i32 }
+⊐ S { ƒ size(&self) → i32 ! ∅ { 1 } }
+⊐ Tr for S { ƒ size(&self) → i32 ! ∅ { 0 } ƒ f(&self) → i32 ! ∅ ⊳ self.size() > 0 { 7 } }
+ƒ main() → i32 ! ∅ { s ≔ S { a: 1 }; s.f() }

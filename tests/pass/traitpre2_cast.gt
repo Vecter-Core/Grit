@@ -1,0 +1,5 @@
+// expect: pass
+⊏ Tr { ƒ f(&self, n: i32) → i32 ! ∅ ⊳ (n as i64) > 0; }
+▢ S { a: i32 }
+⊐ Tr for S { ƒ f(&self, n: i32) → i32 ! ∅ ⊳ (n as i64) > 0 { 1 } }
+ƒ main() → i32 ! ∅ { s ≔ S { a: 1 }; s.f(3) }
