@@ -1,0 +1,31 @@
+// expect: pass
+▢ S { r: &'static str }
+▢ N { s: S }
+▢ H<'a> { p: &'a str }
+▢ Nested { h: H<'static>, pair: (&'static str, [&'static str; 2]) }
+⊔ E { A(&'static str), B }
+▢ BoxS<T> { a: T, r: Option<&'static str> }
+▢ Sm { r: &!'static i32 }
+ƒ mk(x: &'static str) → S ! ∅ { S { r: x } }
+ƒ put<'a>(q: &!Option<&'a str>, x: &'a str) ! ∅ { *q ← Option::Some(x); }
+ƒ separate(x: &!'static i32, y: &!'static i32) ! ∅ { a ≔ Sm { r: x }; b ≔ Sm { r: y }; }
+ƒ id<'a>(x: &'a i32) → &'a i32 ! ∅ { x }
+ƒ apply(f: ƒ(&i32) → &i32 ! ∅, x: &i32) → i32 ! ∅ { *f(x) }
+ƒ discard(x: &i32) ! ∅ { }
+ƒ wrap(x: &i32) → S ! ∅ { mk("ok") }
+ƒ via<T>(a: T, f: ƒ(T) → S ! ∅) → S ! ∅ { f(a) }
+ƒ main() → i32 ! ∅ {
+    x: i32 ≔ 41;
+    n ≔ N { s: mk("ok") };
+    h ≔ Nested { h: H { p: n.s.r }, pair: ("a", ["b", "c"]) };
+    e ≔ E::A(h.h.p);
+    μs ≔ BoxS { a: &x, r: Option::Some("a") };
+    s.r ← Option::Some("b");
+    put(&!s.r, "c");
+    f ≔ wrap;
+    t ≔ f(&x);
+    u ≔ via(&x, wrap);
+    g ≔ discard;
+    g(&x);
+    apply(id, &x)
+}

@@ -1,0 +1,5 @@
+// expect: fail E0404
+▢ BoxS<T> { a: T, r: &'static i32 }
+ƒ extract<T>(s: BoxS<T>) → &'static i32 ! ∅ { s.r }
+ƒ leak() → &'static i32 ! ∅ { y: i32 ≔ 1; x: i32 ≔ 42; s ≔ BoxS { a: &y, r: &x }; extract(s) }
+ƒ main() → i32 ! ∅ { p ≔ leak(); *p }

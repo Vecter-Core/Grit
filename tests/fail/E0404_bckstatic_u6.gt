@@ -1,0 +1,5 @@
+// expect: fail E0404
+▢ S { r: &'static i32 }
+ƒ mk<'a>(x: &'a i32) → S ! ∅ { S { r: x } }
+ƒ leak() → &'static i32 ! ∅ { x: i32 ≔ 47; mk(&x).r }
+ƒ main() → i32 ! ∅ { p ≔ leak(); *p }

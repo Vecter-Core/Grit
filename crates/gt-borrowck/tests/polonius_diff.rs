@@ -473,3 +473,20 @@ fn polonius_subset_must_flow_around_back_edge() {
         );
     }
 }
+
+#[test]
+fn static_regressions_both_solvers() {
+    let mut count = 0;
+    for path in files("fail") {
+        let name = path.file_name().unwrap().to_str().unwrap();
+        if name.contains("_bckstatic_") {
+            let src = std::fs::read_to_string(&path).unwrap();
+            let (n, p, _) = both(&src).expect("M4/M5 sạch");
+            for codes in [n, p] {
+                assert!(codes.iter().any(|c| name.starts_with(c)), "{name} {codes:?}");
+            }
+            count += 1;
+        }
+    }
+    assert!(count >= 15);
+}

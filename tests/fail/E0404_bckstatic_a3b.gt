@@ -1,0 +1,7 @@
+// expect: fail E0404
+▢ S<T> { r: Option<&'static i32>, t: T }
+ƒ get<T>(s: S<T>) → Option<&'static i32> ! ∅ { s.r }
+ƒ put<'a>(q: &!Option<&'a i32>, x: &'a i32) ! ∅ { *q ← Option::Some(x); }
+ƒ leak() → Option<&'static i32> ! ∅ { x: i32 ≔ 41; μs ≔ S { r: Option::None, t: &x }; put(&!s.r, &x); get(s) }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ { p ≔ leak(); c ≔ clob(7); ⌥ p { Option::Some(r) ↦ *r, Option::None ↦ 0 } }

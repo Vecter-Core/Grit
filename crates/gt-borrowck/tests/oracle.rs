@@ -709,3 +709,14 @@ fn oracle_arena_layout_model_accepts_valid_generations_and_catches_an_injected_o
         o => panic!("kỳ vọng Bug arena_overlap, nhận {o:?}"),
     }
 }
+
+#[test]
+fn static_escape_oracle() {
+    for indirect in [false, true] {
+        for seed in 1..=100 {
+            let src = support::progen::Gen::new(seed).static_escape(indirect);
+            let r = common::bc(&src);
+            assert!(common::bc_codes(&r).iter().any(|c| c == "E0404"), "{src}");
+        }
+    }
+}

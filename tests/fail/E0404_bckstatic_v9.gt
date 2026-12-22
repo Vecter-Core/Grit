@@ -1,0 +1,7 @@
+// expect: fail E0404
+▢ S { r: &'static i32 }
+ƒ mk<T>(a: T, f: ƒ(T) → S ! ∅) → S ! ∅ { f(a) }
+ƒ need(x: &'static i32) → S ! ∅ { S { r: x } }
+ƒ leak() → S ! ∅ { x: i32 ≔ 41; mk(&x, need) }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ { p ≔ leak(); c ≔ clob(7); *p.r }
