@@ -468,6 +468,7 @@ fn cmd_test_auto(a: &Args) -> i32 {
         .filter(|(n, _)| n != "main.gt")
         .cloned()
         .collect();
+    let base = p.sources(true);
     let opts = Options {
         checks: DEFAULT_CHECKS,
         deny_yellow: false,
