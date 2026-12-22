@@ -25,6 +25,17 @@ def cases():
 ƒ use_it<T: Tr>(t: T) ! ∅ {{ }}
 ƒ probe(x: &i32) ! ∅ {{ use_it(B {{ x: x }}) }}
 """ if name == "generic" else f"⊏ Tr {{ }}\n▢ B<T> {{ x: T }}\n⊐ {params} Tr for {ty} {{ }}"
+    lts = ("", "'a ", "'static ")
+    for t1 in lts:
+        for t2 in lts:
+            for i1 in lts:
+                for i2 in lts:
+                    if t1 == t2 == "'a " or i1 == i2 == "'a ":
+                        continue
+                    ok = all(i != "'static " or t == i for t, i in ((t1, i1), (t2, i2)))
+                    yield f"static{t1}{t2}{i1}{i2}", ok, f"""⊏ Tr {{ ƒ two<'a>(&self, x: &{t1}i32, y: &{t2}i32) → i32 ! ∅; }}
+▢ U {{ n: i32 }}
+⊐ Tr for U {{ ƒ two<'a>(&self, x: &{i1}i32, y: &{i2}i32) → i32 ! ∅ {{ *x }} }}"""
     for result in ("Self", "Option<Self>", "(Self, i32)", "[Self; 1]"):
         for extra in ("", ", y: &i32", ", y: &!Self"):
             for lt in ("'s", "'a", "'static"):

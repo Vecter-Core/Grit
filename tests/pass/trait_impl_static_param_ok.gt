@@ -1,0 +1,12 @@
+// expect: pass
+// note: TRAITLT2: trait đã đòi 'static thì impl ghi lại đúng 'static, hoặc tổng quát hơn, đều hợp lệ.
+⊏ Keep {
+  ƒ same(&self, x: &'static i32, y: &i32) → i32 ! ∅;
+  ƒ wider(&self, x: &'static i32) → i32 ! ∅;
+}
+▢ U { n: i32 }
+⊐ Keep for U {
+  ƒ same(&self, x: &'static i32, y: &i32) → i32 ! ∅ { *x }
+  ƒ wider(&self, x: &i32) → i32 ! ∅ { *x }
+}
+ƒ main() → i32 ! ∅ { 0 }
