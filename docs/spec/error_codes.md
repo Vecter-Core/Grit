@@ -87,3 +87,12 @@ Ghi chú: plan ghi match-đầy-đủ và capability thuộc "E01xx/E03xx/E06xx"
 E0305/E0310 (xem OPEN_QUESTIONS Q4). Các test `—` do milestone sở hữu viết (cần đa file/pass chưa có).
 
 **Mã đã nghỉ (không tái sử dụng số):** E0306 ("dùng biến chưa khởi tạo") — D3 cấm biến chưa khởi tạo và `≔` luôn có vế khởi tạo nên không có nguồn kích hoạt; khởi tạo chắc chắn là bất biến của MIR, vi phạm là ICE (ADR-020 §9, Q25). Mở lại nếu Phase 2 thêm khởi tạo trì hoãn.
+
+## Mã nội bộ của verifier GLIR cho ADR-P2-14
+
+| Mã | Điều kiện |
+|---|---|
+| G0116 | Giá trị hàm không trỏ tới thân người dùng hợp lệ, hoặc tên hàm/khai báo chiếm dạng chữ ký dành riêng của icall. Bước đệm sai vị trí vẫn dùng G0113. |
+| G0117 | icall thiếu chữ ký hoặc đích, đích không phải ptr hoặc là null, sai số hay kiểu đối số, hoặc chữ ký không khớp hàm biết tĩnh. |
+
+Các mã này thuộc verifier GLIR. Chẩn đoán nguồn của gritc không đổi.

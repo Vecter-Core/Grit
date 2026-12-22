@@ -483,3 +483,7 @@ Mỗi lần đọc `□` có thể chạy mã. M8 không suy giá trị từ l�
 ### TRAITSEL (2026-12-22)
 
 Khi một ràng buộc impl còn chứa biến suy luận, M4 giữ ứng viên để kiểm nghĩa vụ sau. Nhiều ứng viên cùng ưu tiên có thể gây E0309 trước khi mặc định hoá literal. Chú thích kiểu người nhận để phân biệt. Khi kiểm kiểu suy ra theo giá trị, M4 từ chối bảo thủ bằng E0301 nếu cần mở ADT có đối số ở độ sâu từ 32, hoặc thiếu định nghĩa hay sai số đối số.
+
+## GLIRFN-1 (2026-12-22, ADR-P2-14)
+
+Trong hàm khởi tạo static, G0112 xét mọi thân hàm nếu đích icall không phải hằng hàm trực tiếp. Vì vậy một hàm không thể được gọi trong thực tế nhưng đọc static chưa khởi tạo cũng có thể làm module bị từ chối. Kiểu ptr không chứng minh được đích động. Thông dịch kiểm lại thân và chữ ký khi gọi, sai thì Ub. Chưa hạ icall từ MIR hoặc sang LLVM, trần lớp thiếu chữ ký vẫn là 7.
