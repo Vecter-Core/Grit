@@ -1,0 +1,7 @@
+// expect: fail E0311
+// note: FB-TRAITLT-3, dạng tham số lifetime của struct đứng trước tham số kiểu `Self`.
+▢ S<'s> { r: &'s i32 }
+▢ W<'a, V> { a: &'a i32, v: V }
+⊏ Tr { ƒ f<'a>(&self, p: W<'a, Self>) → &'a i32 ! ∅; }
+⊐ <'s> Tr for S<'s> { ƒ f<'a>(&self, p: W<'a, Self>) → &'s i32 ! ∅ { self.r } }
+ƒ main() → i32 ! ∅ { 0 }

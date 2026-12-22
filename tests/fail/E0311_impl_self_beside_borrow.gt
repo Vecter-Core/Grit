@@ -1,0 +1,11 @@
+// expect: fail E0311
+// note: FB-TRAITLT-3: trong `(&'a i32, Self)` khoản mượn `'a` đứng cạnh chứ không bao `Self`, nên không bảo đảm `'s` sống lâu bằng `'a`; trước sửa trả 42 từ stack đã giải phóng.
+▢ S<'s> { r: &'s i32 }
+⊏ Tr { ƒ f<'a>(&self, p: (&'a i32, Self)) → &'a i32 ! ∅; }
+⊐ <'s> Tr for S<'s> { ƒ f<'a>(&self, p: (&'a i32, Self)) → &'s i32 ! ∅ { p.1.r } }
+ƒ call<'a, X: Tr>(x: &'a i32, a: X, b: X) → &'a i32 ! ∅ { a.f((x, b)) }
+ƒ bad<'a>(long: &'a i32) → &'a i32 ! ∅ {
+  local ≔ 42i32;
+  call(long, S { r: &local }, S { r: &local })
+}
+ƒ main() → i32 ! ∅ { x ≔ 1i32; *bad(&x) }

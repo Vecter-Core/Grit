@@ -57,6 +57,34 @@ impl Rng {
     }
 }
 
+fn check(dir: &std::path::Path, case: &str, src: &str) -> (String, Vec<String>) {
+    let f = dir.join(format!("c{case}.gt"));
+    std::fs::write(&f, src).expect("ghi");
+    let o = Command::new(env!("CARGO_BIN_EXE_gritc"))
+        .args(["check", "--json"])
+        .arg(&f)
+        .output()
+        .expect("chạy gritc");
+    let text = String::from_utf8_lossy(&o.stdout).into_owned();
+    let line = text
+        .lines()
+        .rev()
+        .find(|l| l.starts_with('{'))
+        .unwrap_or("");
+    let v: serde_json::Value = serde_json::from_str(line).expect("JSON");
+    let verdict = v["verdict"].as_str().unwrap_or("").to_string();
+    let codes: Vec<String> = v["diagnostics"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|d| d["level"].as_str() == Some("error"))
+                .filter_map(|d| d["code"].as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    (verdict, codes)
+}
+
 #[test]
 fn trait_impl_region_signatures_match_an_independent_soundness_model() {
     let mut r = Rng(0x01AB_5E77);
@@ -99,30 +127,7 @@ fn trait_impl_region_signatures_match_an_independent_soundness_model() {
             sig(shape, tr),
             sig(shape, ir)
         );
-        let f = dir.join(format!("c{case}.gt"));
-        std::fs::write(&f, &src).expect("ghi");
-        let o = Command::new(env!("CARGO_BIN_EXE_gritc"))
-            .args(["check", "--json"])
-            .arg(&f)
-            .output()
-            .expect("chạy gritc");
-        let text = String::from_utf8_lossy(&o.stdout).into_owned();
-        let line = text
-            .lines()
-            .rev()
-            .find(|l| l.starts_with('{'))
-            .unwrap_or("");
-        let v: serde_json::Value = serde_json::from_str(line).expect("JSON");
-        let verdict = v["verdict"].as_str().unwrap_or("");
-        let codes: Vec<&str> = v["diagnostics"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter(|d| d["level"].as_str() == Some("error"))
-                    .filter_map(|d| d["code"].as_str())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let (verdict, codes) = check(&dir, &case.to_string(), &src);
         if sound {
             assert!(
                 verdict == "green" || verdict == "yellow",
@@ -132,12 +137,46 @@ fn trait_impl_region_signatures_match_an_independent_soundness_model() {
         } else {
             assert_eq!(verdict, "red", "ca {case}: {codes:?}\n{src}");
             assert!(
-                !codes.is_empty() && codes.iter().all(|c| *c == "E0311"),
+                !codes.is_empty() && codes.iter().all(|c| c == "E0311"),
                 "ca {case}: {codes:?}\n{src}"
             );
             red += 1;
             leak_self += usize::from(ir == R::SelfRegion);
             widen_inv += usize::from(ir == R::Static && inv);
+        }
+    }
+    // F3 (FB-TRAITLT-3): trait hứa `'a`, impl trả `'s`. An toàn ⇔ có một khoản mượn `&'a` BAO NGOÀI `Self` (khi đó `'s: 'a`) và vị trí hiệp biến.
+    let params = [
+        ("&'a Self", true),
+        ("&'a (i32, Self)", true),
+        ("&'a [Self]", true),
+        ("&'a &'b Self", true),
+        ("(&'a i32, Self)", false),
+        ("(&'a i32, Option<Self>)", false),
+        ("W<'a, Self>", false),
+        ("(Self, &'a i32)", false),
+        ("&'b (&'a i32, Self)", false),
+    ];
+    for (k, (param, wraps)) in params.iter().enumerate() {
+        for shape in [Shape::Ref, Shape::Opt, Shape::Cell] {
+            let sig = |rg: R| {
+                format!(
+                    "ƒ m<'a, 'b>(&self, p: {param}) → {} ! {{div}}",
+                    shape_txt(shape, rg)
+                )
+            };
+            let src = format!(
+                "▢ Hold<'s> {{ p: &'s str }}\n▢ W<'a, V> {{ a: &'a i32, v: V }}\n⊏ T {{ {}; }}\n⊐ <'s> T for Hold<'s> {{ {} {{ core::exit(0u32) }} }}\nƒ main() → i32 ! ∅ {{ 0i32 }}\n",
+                sig(R::A),
+                sig(R::SelfRegion)
+            );
+            let (verdict, codes) = check(&dir, &format!("w{k}"), &src);
+            if *wraps && shape != Shape::Cell {
+                assert_eq!(verdict, "green", "{codes:?}\n{src}");
+            } else {
+                assert_eq!(verdict, "red", "{codes:?}\n{src}");
+                assert!(codes.iter().all(|c| c == "E0311"), "{codes:?}\n{src}");
+            }
         }
     }
     let _ = std::fs::remove_dir_all(&dir);

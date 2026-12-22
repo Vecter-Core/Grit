@@ -1,0 +1,11 @@
+// expect: pass
+// note: FB-TRAITLT-3 đối chứng: `&'a (i32, Self)` bao `Self` nên `'s: 'a`; impl trả `&'s` được.
+▢ S<'s> { r: &'s i32 }
+⊏ Tr { ƒ f<'a>(&self, p: &'a (i32, Self)) → &'a i32 ! ∅; }
+⊐ <'s> Tr for S<'s> { ƒ f<'a>(&self, p: &'a (i32, Self)) → &'s i32 ! ∅ { p.1.r } }
+ƒ main() → i32 ! ∅ {
+  x ≔ 7i32;
+  s ≔ S { r: &x };
+  k ≔ (1, S { r: &x });
+  *s.f(&k)
+}
