@@ -1,0 +1,7 @@
+// expect: fail E0404
+// note: FB-BCK-STATIC-3 (ADR-023 §14): kiểu hàm ẩn sau tham số kiểu F.
+ƒ id(x: &i32) → &i32 ! ∅ { x }
+ƒ call_it<T>(f: ƒ(&i32) → T ! ∅) → T ! {div} { x: i32 ≔ 41; f(&x) }
+ƒ apply<F, T>(f: F, r: ƒ(F) → T ! {div}) → T ! {div} { r(f) }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! {div} { p ≔ apply(id, call_it); c ≔ clob(7); *p }
