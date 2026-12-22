@@ -85,6 +85,9 @@ fn reserved_function_values() {
 }
 #[test]
 fn function_is_not_data() {
+    assert!(
+        matches!(run(&module("%v = load i32 fn @id")),Outcome::Ub(msg) if msg.contains("địa chỉ hàm"))
+    );
     for op in [
         "%x = load i8 fn @id",
         "store i8 i8 1, fn @id",
@@ -222,4 +225,32 @@ entry:
             }
         }
     }
+}
+
+#[test]
+fn indirect_and_direct_edges_in_one_initializer() {
+    let s = "glir 1
+static @s = i32 init @init
+fn @init() -> i32 {
+entry:
+  icall i32 ()(fn @good)
+  %r = call i32 @good()
+  ret i32 %r
+}
+fn @good() -> i32 {
+entry:
+  ret i32 i32 1
+}
+fn @bad() -> i32 {
+entry:
+  %v = load i32 @s
+  ret i32 %v
+}
+";
+    assert!(verify(&parse(s).unwrap()).is_empty());
+    reject(&s.replace("call i32 @good()", "call i32 @bad()"), "G0112");
+    reject(
+        &module("icall void ([4294967296 x i8])(null, null)"),
+        "G0309",
+    );
 }
