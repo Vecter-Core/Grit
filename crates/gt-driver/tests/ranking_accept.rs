@@ -395,4 +395,8 @@ fn mutr8_shared_position() {
     blocked.rankable = false;
     o.e0701_sites.push(blocked);
     assert!(has(&retained(&o), "E0701"));
+    assert!(
+        gt_driver::ranking::apply(&m, &info, &o).1.is_empty(),
+        "không được báo đã nhận khi vẫn giữ lỗi"
+    );
 }

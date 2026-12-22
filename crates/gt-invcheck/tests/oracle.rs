@@ -253,10 +253,14 @@ fn certified_asserts_never_fail_poisoned_candidates() {
 fn boundary(src: &str, fails: bool, prove_last: bool) {
     let (_, m) = common::mir(src);
     assert!(m.report.diagnostics.is_empty(), "{src}");
+    check_boundary(src, &m, fails, prove_last);
+}
+
+fn check_boundary(src: &str, m: &gt_mir::MirOutput, fails: bool, prove_last: bool) {
     let b = m.body("main::f").unwrap();
     let out = gt_invcheck::check_body(b, &[], &Default::default());
     assert!(out.gave_up.is_none(), "{src}");
-    let mut ir = Interp::new(&m, 10000);
+    let mut ir = Interp::new(m, 10000);
     let result = ir.call_key("main::f", vec![]);
     assert!(!ir.asserts.is_empty(), "{src}");
     assert_eq!(ir.asserts.iter().any(|(_, _, ok)| !ok), fails, "{src}");
@@ -385,5 +389,52 @@ fn mutr8_generated() {
                 false,
             );
         }
+    }
+}
+
+// Nguồn luôn chặn bằng CastFits/OverflowNeg trước phép toán. Tiêm trực tiếp
+// vế phải MIR có kết quả cuộn về -128, giữ nguyên Assert của phép trừ.
+#[test]
+fn mutr8_raw_values() {
+    use gt_mir::{Const, Operand, Rvalue, StatementKind, UnOp};
+    use gt_types::{IntTy, Ty};
+    for (name, rv) in [
+        (
+            "cast",
+            Rvalue::Cast(
+                Operand::Const(Const::Int {
+                    bits: 128,
+                    ty: IntTy::I32,
+                }),
+                Ty::Int(IntTy::I8),
+            ),
+        ),
+        (
+            "neg",
+            Rvalue::UnaryOp(
+                UnOp::Neg,
+                Operand::Const(Const::Int {
+                    bits: 128,
+                    ty: IntTy::I8,
+                }),
+            ),
+        ),
+    ] {
+        let (_, mut m) = common::mir("ƒ f() → i8 ! ∅ { x ≔ 42i8; x - 1i8 }");
+        let slot = m
+            .bodies
+            .iter_mut()
+            .flat_map(|b| &mut b.blocks)
+            .flat_map(|b| &mut b.statements)
+            .find_map(|s| match &mut s.kind {
+                StatementKind::Assign(
+                    _,
+                    value @ Rvalue::Use(Operand::Const(Const::Int { bits: 42, .. })),
+                ) => Some(value),
+                _ => None,
+            })
+            .unwrap();
+        *slot = rv;
+        check_boundary(name, &m, true, false);
     }
 }
