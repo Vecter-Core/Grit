@@ -1,0 +1,12 @@
+// expect: pass
+// note: FB-PLACE-1: `id(&!a)[0]` là chỗ của `a`; đọc trường qua chỉ số của lát do hàm trả về không move phần tử
+▢ N { v: i32, w: [i32; 2] }
+ƒ id<'a>(p: &!'a [i32; 2]) → &!'a [i32; 2] ! ∅ { p }
+ƒ part<'a>(p: &'a [N]) → &'a [N] ! ∅ { p }
+ƒ set(p: &!i32) ! ∅ { *p ← 9; }
+ƒ main() → i32 ! ∅ {
+  μa: [i32; 2] ≔ [1, 2];
+  set(&!id(&!a)[0]);
+  n ≔ [N { v: 3, w: [4, 5] }];
+  a[0] +% part(&n[..])[0].v +% part(&n[..])[0].w[1]
+}

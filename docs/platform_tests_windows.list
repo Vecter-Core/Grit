@@ -1546,3 +1546,5 @@ mutr8_raw_values
 mutr8_shared_position
 mutr8_writes
 static_escape_oracle
+place_behind_a_returned_reference_is_the_original_place
+unique_borrow_behind_a_returned_shared_reference_is_rejected

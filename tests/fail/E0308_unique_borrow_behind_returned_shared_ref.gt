@@ -1,0 +1,5 @@
+// expect: fail E0308
+// note: FB-PLACE-1: mượn `&!` phần tử sau tham chiếu CHỈ ĐỌC mà một hàm trả về
+ƒ sh<'a>(p: &'a [i32; 2]) → &'a [i32; 2] ! ∅ { p }
+ƒ set<'a>(p: &!'a i32) ! ∅ { *p ← 9; }
+ƒ main() → i32 ! ∅ { a: [i32; 2] ≔ [1, 2]; set(&!sh(&a)[0]); a[0] }
