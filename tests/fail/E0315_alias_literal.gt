@@ -1,0 +1,5 @@
+// expect: fail E0315
+▢ Hold<'s> { p: &'s i32 }
+≡ Al ≔ Hold<'static>;
+▢ Box { a: Al } ƒ make(x: &'static i32) → Box ! ∅ { Box { a: Hold { p: x } } }
+ƒ main() → i32 ! ∅ { 0 }

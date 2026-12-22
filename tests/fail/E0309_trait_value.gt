@@ -1,0 +1,6 @@
+// expect: fail E0309
+⊏ Val { ƒ get(&self) → i32 ! ∅; }
+▢ A { n: i32 }
+⊐ Val for A { ƒ get(&self) → i32 ! ∅ { self.n } }
+ƒ apply<T>(x: &T, f: ƒ(&T) → i32 ! ∅) → i32 ! ∅ { f(x) }
+ƒ main() → i32 ! ∅ { a ≔ A { n: 41 }; apply(&a, Val::get) }
