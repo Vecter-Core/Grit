@@ -1237,3 +1237,22 @@ Không đổi TCB/READINESS/nhãn. `docs/TCB_INTRINSICS.md` (hàng hợp đồng
 **29.5 Bằng chứng yêu cầu cho quyết định duyệt.** (a) `rankbench 3000 strip narrow` (R8 nhận ≥ 1182; nhận mà cạn nhiên liệu kiểu hẹp = 0; M8 nhận mà R8 bác, không đệ quy = 0) — chuyển thành test `rank_oracle` với N = 400; (b) test E2E `ranking_accept.rs`: chỉ gỡ E0701 trên toàn bộ mẫu corpus có vòng/biến thể, vòng vô hạn thật vẫn E0701, E0702 không đổi, đột biến "bộ kiểm không có hạng" ⇒ không gỡ gì, bỏ cuộc ⇒ giữ; (c) đột biến `tools/mut.py` trên bộ dịch (`docs/MUT_R8.jsonl`, ≥ một nửa `tự động`). **Hạn chế đã biết:** đột biến "bỏ `0 ≤ f(ghost)`" không bị rankbench bắt (miền số nguyên hữu hạn: mọi chuỗi giảm ngặt đều dừng) — chỉ bị bắt bằng test khẳng định trực tiếp; nếu sau này thêm kiểu số nguyên không biên (bignum/`usize` không giới hạn) thì điều kiện này mới là điều kiện an toàn thật và rankbench PHẢI mở rộng để bắt nó.
 
 **29.6 Ngoài phạm vi.** Hạng từ điển; tổng hợp hạng bằng LP (R8_RANKING.md §8 "Còn lại"); bật mặc định; dùng với `--profile=release*`.
+
+## ADR-P2-14 — Giá trị hàm GLIR (GLIRFN-1, 2026-12-22)
+
+### Đo trước thay đổi
+
+Đối chiếu nguồn tests/pass tại 8526f89d với phép đo corpus_exe từng tệp ở GLIR_DIEU_KIEN_I §2.1. Cả 7 truyền hằng rồi gọi qua tham số. Số mẫu lưu struct/Vec, chọn theo nhánh, trả giá trị hàm hoặc dùng Mutex::with trong lớp này đều bằng 0.
+
+| Tệp .gt | Đối số và cách dùng |
+|---|---|
+| 206_fn_value_with_cap_param | apply(emit, &o), truyền Cap qua tham chiếu |
+| 208_bc_fn_value_ref_param | ap(id, &x), lấy tham chiếu trả về |
+| E0901_ok_fn_without_pre_as_value | ap(dbl, 3) |
+| E0901_ok_pre_fn_wrapped_as_value | ap(pos_or_zero, 0), hàm bọc |
+| fnty_effects_div | apply(w, 1u32), div |
+| fnty_effects_io | apply(w, 1u32), io |
+| fnty_effects_mem | apply(w, 1u32), mem |
+
+Trong gt-codegen-llvm/src/lower.rs, call (3194, 3274–3290) lấy Ty::Fn của Callee::Value, dựng fn_type và grit_call_args rồi build_indirect_call với con trỏ đã nạp. Hai điểm khác là intrinsic (3505, 4147) và trampoline (5016, 5053).
+Trong gt-guard/src/lib.rs, check_post (870–878) chạy check_common (965, 1052–1061) và kiểm thuộc tính điểm gọi kể cả gián tiếp (561–588). indirect_callee_ok (425–433) nhận kết quả lệnh, hằng hoặc tham số hàm hiện tại. runtime_address_violations (202–236) cấm lấy địa chỉ runtime ngoài gọi trực tiếp. Các kiểm tra này không chứng minh tập đích động hay đối chiếu chữ ký từng đích.
