@@ -1126,3 +1126,7 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 ### FB-VERX-1 (2026-12-23)
 
 Kiểm kiểu kết quả icall bị bỏ qua, trừ void, để chặn void lồng và cỡ quá lớn. Hồi quy đỏ ở 308b2bea.
+
+### FB-VERX-2 (2026-12-23)
+
+Duyệt tham số icall ở GL8 trước khi kiểm đệ quy để tránh tràn stack. Hồi quy đỏ ở 76d583e2.

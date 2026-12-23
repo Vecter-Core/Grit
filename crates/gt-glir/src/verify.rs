@@ -260,6 +260,9 @@ fn for_each_ty<'a>(m: &'a Module, mut f: impl FnMut(&'a str, &'a Ty)) {
         for b in &g.blocks {
             for i in &b.insts {
                 inst_value_tys(i).into_iter().for_each(|t| f(&g.name, t));
+                if let Inst::ICall { params, .. } = i {
+                    params.iter().for_each(|t| f(&g.name, t));
+                }
                 if let Inst::Call { ret, .. } | Inst::ICall { ret, .. } = i {
                     f(&g.name, ret);
                 }
