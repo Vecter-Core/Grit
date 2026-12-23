@@ -488,6 +488,13 @@ fn module_text_violations(m: &Module<'_>) -> Vec<String> {
         {
             v.push(format!("GUARDX-2: dữ liệu `{key}` trên hàm"));
         }
+        if (line.starts_with("define ") || line.starts_with("declare "))
+            && let Some(key) = keywords(line)
+                .into_iter()
+                .find(|w| matches!(w.as_str(), "gc" | "partition" | "personality"))
+        {
+            v.push(format!("GUARDX2-4: hàm có `{key}`"));
+        }
         if line.starts_with("module asm") {
             v.push(format!("`module asm` bị cấm: {}", line.trim()));
         } else if line.starts_with('@') {
@@ -516,6 +523,9 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
     let mut v = Vec::new();
     for f in m.get_functions() {
         let fname = f.get_name().to_string_lossy().into_owned();
+        if f.get_call_conventions() != 0 {
+            v.push(format!("GUARDX2-4: quy ước gọi khác C trên `{fname}`"));
+        }
         let mut probe_ok = false;
         // G13 (V4-38d, `docs/TCB_INTRINSICS.md` mục G): TRƯỚC tối ưu, hàm KHÔNG tên `llvm.*` (có thân hoặc chỉ khai báo) không mang thuộc tính nào ở trả về/tham số
         // (`noalias`/`sret`/`byval`/`nonnull`/`noundef`/`dereferenceable`/`align`/`range`…: lời hứa với tối ưu hoá). Khai báo `llvm.*`: LLVM tự gắn thuộc tính ⇒ loại.
@@ -610,6 +620,11 @@ fn call_site_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
                 let Ok(call) = CallSiteValue::try_from(inst) else {
                     continue;
                 };
+                if call.get_call_convention() != 0 {
+                    v.push(format!(
+                        "GUARDX2-4: điểm gọi khác quy ước C trong `{fname}`"
+                    ));
+                }
                 let callee = call.get_called_fn_value();
                 let cname = callee.map(|c| c.get_name().to_string_lossy().into_owned());
                 let shown = match &cname {

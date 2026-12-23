@@ -1220,3 +1220,7 @@ kiểm giá trị memory trên khai báo intrinsic. Hồi quy trước và sau t
 ### FB-GUARDX2-3 (2026-12-23)
 
 chỉ cho metadata có tên gt.attest và gt.instances ở cấp module. Hồi quy trước và sau tối ưu trong guard.rs (guardx2_3).
+
+### FB-GUARDX2-4 (2026-12-23)
+
+chặn quy ước gọi khác C và gc, partition, personality trên hàm. Hồi quy trước và sau tối ưu trong guard.rs (guardx2_4).
