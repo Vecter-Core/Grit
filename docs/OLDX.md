@@ -348,3 +348,189 @@ Dùng `git show COMMIT^:PATH` thay đúng một tệp khi dựng, khôi phục n
 | oldx_shared_slices (ee6602dc, expr.rs) | 1/1/1 E0402 | 0/0/0, trả 6 cả hai |
 
 Preflight và cả bốn lần `flock /tmp/cargo.lock cargo build --bin gritc` đều trả 0. `du -sm target` sau từng lần lần lượt là 1095, 1130, 1258, 1246 MiB. Dùng env.sh và GRIT_RT_LIB theo OLDX.
+
+### Biến thể FB-OLDX-1
+
+Cùng ba lệnh, edition mặc định. Không có Drop tự định nghĩa. Hàm bad và walk có seed đệ quy chỉ được kiểm tĩnh. main trả 0 ở các mẫu walk. Mẫu list chạy thật qua hai nút. Với next kiểu &L, exact đòi gán &&L cho &L nên E0301 đúng. autowalk dùng p kiểu &&L để giữ nguyên biểu thức theo yêu cầu. init đọc static gặp giới hạn đã ghi ở PHASE2_ADR_DRAFTS Q8 và gt-driver/tests/v4_38e_const_static.rs (MIR chưa hỗ trợ Const::Item static). Không đổi trình thông dịch trong gói này.
+
+#### autowalk.gt
+
+0/0/0 · Int(0, I32) / 0
+
+```grit
+▢ L<'a> { next: &'a L<'a>, v: i32 }
+ƒ walk<'a>(a: &'a L<'a>) → i32 ! ∅ {
+  μp ≔ &a;
+  p ← &(*p).next;
+  (*p).v
+}
+ƒ main() → i32 ! ∅ { 0 }
+```
+
+#### call.gt
+
+1/1/1 · E0406
+
+```grit
+▢ Node<'a> { next: &'a Node<'a>, v: i32 }
+ƒ f<'a>(a: &'a Node<'a>) → &'a Node<'a> ! ∅ { a }
+ƒ bad<'a>(init: &'a Node<'a>) → i32 ! ∅ {
+μn ≔ Node { next: init, v: 1 };
+n.next ← f(&n);
+(*n.next).v
+}
+ƒ main() → i32 ! ∅ { 0 }
+```
+
+#### dynamic.gt
+
+1/1/1 · E0406
+
+```grit
+▢ Node<'a> { next: [&'a Node<'a>; 1], v: i32 }
+ƒ bad<'a>(init: &'a Node<'a>) → i32 ! ∅ {
+i ≔ 0usize;
+μn ≔ Node { next: [init], v: 1 };
+n.next[i] ← &n;
+(*n.next[0]).v
+}
+ƒ main() → i32 ! ∅ { 0 }
+```
+
+#### exact.gt
+
+1/1/1 · E0301
+
+```grit
+▢ L<'a> { next: &'a L<'a>, v: i32 }
+ƒ walk<'a>(a: &'a L<'a>) → i32 ! ∅ {
+  μp ≔ a;
+  p ← &(*p).next;
+  (*p).v
+}
+ƒ main() → i32 ! ∅ { 0 }
+```
+
+#### index.gt
+
+1/1/1 · E0406
+
+```grit
+▢ Node<'a> { next: [&'a Node<'a>; 1], v: i32 }
+ƒ bad<'a>(init: &'a Node<'a>) → i32 ! ∅ {
+μn ≔ Node { next: [init], v: 1 };
+n.next[0] ← &n;
+(*n.next[0]).v
+}
+ƒ main() → i32 ! ∅ { 0 }
+```
+
+#### init.gt
+
+0/2/0 · MIR báo “hằng ngoài phạm vi thông dịch”, LLVM trả 9
+
+```grit
+■ A: i32 ≔ {
+  a ≔ 9;
+  μp ≔ &a;
+  p ← &*p;
+  *p
+};
+ƒ main() → i32 ! ∅ { A }
+```
+
+#### link.gt
+
+0/0/0 · Int(7, I32) / 7
+
+```grit
+▢ L { next: i32 }
+ƒ main() → i32 ! ∅ {
+  a ≔ L { next: 7 };
+  μp ≔ &a.next;
+  p ← &*p;
+  *p
+}
+```
+
+#### list.gt
+
+0/0/0 · Int(7, I32) / 7
+
+```grit
+▢ L<'a> { next: Option<&'a L<'a>>, v: i32 }
+ƒ main() → i32 ! ∅ {
+  tail ≔ L { next: None, v: 7 };
+  head ≔ L { next: Some(&tail), v: 1 };
+  μp ≔ &head;
+  ⌥ (*p).next { Some(q) ↦ { p ← &*q; }, None ↦ {} };
+  (*p).v
+}
+```
+
+#### refwalk.gt
+
+0/0/0 · Int(0, I32) / 0
+
+```grit
+▢ L<'a> { next: &'a L<'a>, v: i32 }
+ƒ walk<'a>(a: &'a L<'a>) → i32 ! ∅ {
+  μp ≔ &a;
+  p ← &(**p).next;
+  (**p).v
+}
+ƒ main() → i32 ! ∅ { 0 }
+```
+
+#### static.gt
+
+1/1/1 · E0308
+
+```grit
+■ A: [i32; 1] ≔ [3];
+ƒ main() → i32 ! ∅ { A[0] ← 2; A[0] }
+```
+
+#### through.gt
+
+1/1/1 · E0406
+
+```grit
+▢ Node<'a> { next: &'a Node<'a>, v: i32 }
+ƒ bad<'a>(init: &'a Node<'a>) → i32 ! ∅ {
+μn ≔ Node { next: init, v: 1 };
+r ≔ &!n;
+(*r).next ← &*r;
+(*(*r).next).v
+}
+ƒ main() → i32 ! ∅ { 0 }
+```
+
+#### unique.gt
+
+1/1/1 · E0406
+
+```grit
+▢ Node<'a> { next: &'a Node<'a>, v: i32 }
+ƒ bad<'a>(init: &'a Node<'a>) → i32 ! ∅ {
+μn ≔ Node { next: init, v: 1 };
+r ≔ &!n;
+(*r).next ← &*r;
+(*n.next).v
+}
+ƒ main() → i32 ! ∅ { 0 }
+```
+
+#### walk.gt
+
+0/0/0 · Int(0, I32) / 0
+
+```grit
+▢ L<'a> { next: &'a L<'a>, v: i32 }
+ƒ walk<'a>(a: &'a L<'a>) → i32 ! ∅ {
+  μp ≔ a;
+  p ← &*(*p).next;
+  (*p).v
+}
+ƒ main() → i32 ! ∅ { 0 }
+```
