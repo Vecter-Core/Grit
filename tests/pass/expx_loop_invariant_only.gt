@@ -1,0 +1,4 @@
+// expect: pass
+// note: vòng lặp không điều kiện mang `⋈` mà không có `↓`, như ngữ pháp ghi (FB-EXPX-5)
+ƒ f() → u32 ! {div} { μi ≔ 0u32; ⟳ ⋈ i ≤ 5u32 { ⎇ i == 5u32 { ⊠; } i ← i + 1u32; } i }
+ƒ main() → u32 ! {div} { f() }

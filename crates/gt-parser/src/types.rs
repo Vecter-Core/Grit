@@ -59,6 +59,9 @@ impl Parser {
                 let mut args = Vec::new();
                 if self.at(&TokenKind::Lt) {
                     self.bump();
+                    if self.at(&TokenKind::Gt) {
+                        return Err(self.expected("đối số kiểu (danh sách `<>` không được rỗng)"));
+                    }
                     loop {
                         if self.at(&TokenKind::Gt) {
                             break;

@@ -1,0 +1,5 @@
+// expect: fail E0101
+// note: danh sách đối số kiểu không được rỗng (FB-EXPX-4)
+▢ S { a: u8 }
+ƒ f(a: S<>) → () ! ∅ { }
+ƒ main() → () ! ∅ { }

@@ -1,0 +1,4 @@
+// expect: fail E0301
+// note: `⎇` có mọi nhánh rời hàm mang kiểu `!`, không làm toán hạng được (ADR-018 §3.2; FB-EXPX-2)
+ƒ f(c: bool) → i32 ! ∅ { x ≔ 1i32 + (⎇ c { ⏎ 0; } ⇝ { ⏎ 0; }); x }
+ƒ main() → () ! ∅ { }

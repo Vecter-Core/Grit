@@ -1,0 +1,3 @@
+// expect: fail E0301
+// note: độ dài mảng có kiểu `usize`: phép cộng hai `u8` không thể cho 300 (FB-EXPX-1)
+ƒ main() → () ! ∅ { x ≔ [0u8; 200u8 + 100u8]; }
