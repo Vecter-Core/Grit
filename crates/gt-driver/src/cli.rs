@@ -8,6 +8,20 @@ use gt_oblig::driver::Checks;
 use gt_resolve::SourceInput;
 use std::path::{Path, PathBuf};
 
+/// Như macro của std nhưng đầu đọc đóng ống sớm (`| head`) không làm sập và không đổi mã thoát (FB-RUNX-3).
+macro_rules! println {
+    ($($a:tt)*) => { crate::runner::say(&mut std::io::stdout(), format_args!("{}\n", format_args!($($a)*))) };
+}
+macro_rules! print {
+    ($($a:tt)*) => { crate::runner::say(&mut std::io::stdout(), format_args!($($a)*)) };
+}
+macro_rules! eprintln {
+    ($($a:tt)*) => { crate::runner::say(&mut std::io::stderr(), format_args!("{}\n", format_args!($($a)*))) };
+}
+macro_rules! eprint {
+    ($($a:tt)*) => { crate::runner::say(&mut std::io::stderr(), format_args!($($a)*)) };
+}
+
 include!(concat!(env!("OUT_DIR"), "/explain_table.rs"));
 
 /// Khi dựng không có feature `llvm`, crate `gt_codegen_llvm` không được liên kết; CLI vẫn cần kiểu `Opt` để phân tích `--profile=` (và báo

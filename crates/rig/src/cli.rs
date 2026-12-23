@@ -20,6 +20,20 @@ pub const E_PROJECT: i32 = 11;
 pub const E_USAGE: i32 = 12;
 pub const E_IO: i32 = 13;
 
+/// Như macro của std nhưng đầu đọc đóng ống sớm (`| head`) không làm sập và không đổi mã thoát (FB-RUNX-3).
+macro_rules! println {
+    ($($a:tt)*) => { gt_driver::runner::say(&mut std::io::stdout(), format_args!("{}\n", format_args!($($a)*))) };
+}
+macro_rules! print {
+    ($($a:tt)*) => { gt_driver::runner::say(&mut std::io::stdout(), format_args!($($a)*)) };
+}
+macro_rules! eprintln {
+    ($($a:tt)*) => { gt_driver::runner::say(&mut std::io::stderr(), format_args!("{}\n", format_args!($($a)*))) };
+}
+macro_rules! eprint {
+    ($($a:tt)*) => { gt_driver::runner::say(&mut std::io::stderr(), format_args!($($a)*)) };
+}
+
 fn usage_err(msg: &str) -> i32 {
     eprintln!("rig: {msg}\n{USAGE}");
     E_USAGE

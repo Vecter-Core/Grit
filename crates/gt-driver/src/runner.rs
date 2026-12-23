@@ -229,6 +229,17 @@ fn neighbor_with_permissions(
     }
     Err(std::io::Error::other("không tạo được tệp tạm"))
 }
+/// Đầu đọc đóng ống sớm là chuyện bình thường của shell, không phải lỗi; lỗi ghi khác giữ nguyên.
+pub(crate) fn ignore_closed_pipe(r: std::io::Result<()>) -> std::io::Result<()> {
+    match r {
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        r => r,
+    }
+}
+/// In thông báo của `gritc`/`rig`: đầu đọc đóng ống thì bỏ qua, lỗi ghi khác thì sập như `println!` của std.
+pub fn say(w: &mut dyn std::io::Write, text: std::fmt::Arguments<'_>) {
+    ignore_closed_pipe(w.write_fmt(text)).expect("ghi thông báo");
+}
 /// Ghi qua tệp tạm cùng thư mục rồi thay thế đường dẫn đích.
 pub fn replace_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     let permissions = match std::fs::metadata(path) {

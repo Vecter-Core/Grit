@@ -383,6 +383,7 @@ pub(crate) fn run_with_output(
     limit: Option<std::time::Duration>,
     json: bool,
 ) -> RunReport {
+    use crate::runner::ignore_closed_pipe;
     use std::io::Write;
     let files = || -> std::io::Result<_> {
         let side = |ext| crate::runner::neighbor(exe, &[], ext);
@@ -437,11 +438,13 @@ pub(crate) fn run_with_output(
                 let (err, out) = streams?;
                 let msg = String::from_utf8_lossy(&err);
                 if json {
-                    std::io::stderr().write_all(msg.as_bytes())?;
-                    std::io::stdout().write_all(String::from_utf8_lossy(&out).as_bytes())?;
+                    ignore_closed_pipe(std::io::stderr().write_all(msg.as_bytes()))?;
+                    ignore_closed_pipe(
+                        std::io::stdout().write_all(String::from_utf8_lossy(&out).as_bytes()),
+                    )?;
                 } else {
-                    std::io::stderr().write_all(&err)?;
-                    std::io::stdout().write_all(&out)?;
+                    ignore_closed_pipe(std::io::stderr().write_all(&err))?;
+                    ignore_closed_pipe(std::io::stdout().write_all(&out))?;
                 }
                 Ok(crate::verdict::run_end_from_exit(st.code(), &msg))
             };
