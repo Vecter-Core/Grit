@@ -364,7 +364,13 @@ fn try_candidate(base: &[(String, String)], call: &str, opts: &Options) -> Resul
         .map(|d| d.code.as_str().to_string())
         .collect();
     if !errs.is_empty() {
-        if errs.len() == 1 && errs.contains("E0901") {
+        // E0901 của chính gói không nói gì về ứng viên: chỉ lỗi trong tệp thử mới là "ngoài miền"
+        let in_probe = res
+            .report
+            .diagnostics
+            .iter()
+            .all(|d| !d.code.as_str().starts_with('E') || d.file == "auto_probe.gt");
+        if errs.len() == 1 && errs.contains("E0901") && in_probe {
             return Ok(Cand::OutOfDomain);
         }
         return Err(format!(

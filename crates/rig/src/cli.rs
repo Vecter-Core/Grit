@@ -496,21 +496,8 @@ fn cmd_test_auto(a: &Args) -> i32 {
         ranking: false,
     };
     let ts = autotest::targets(&root_files, p.root().edition);
-    // Kể cả main.gt bị loại khỏi chương trình thử vẫn phải đúng cú pháp.
-    let sources = p.sources(false);
-    if (ts.is_empty()
-        || sources.iter().any(|(name, text)| {
-            gt_parser::parse_file_with_edition(
-                gt_span::FileId::new(0),
-                name,
-                text,
-                p.root().edition,
-            )
-            .report
-            .has_errors()
-        }))
-        && let Err(c) = gate(&sources, false, p.root().edition)
-    {
+    // Gói phải xanh trước khi thử, kể cả main.gt (bị loại khỏi chương trình thử): lỗi sẵn có không được lẫn với kết quả thử.
+    if let Err(c) = gate(&p.sources(false), false, p.root().edition) {
         return c;
     }
     if ts.is_empty() {
