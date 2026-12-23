@@ -508,7 +508,11 @@ fn module_text_violations(m: &Module<'_>) -> Vec<String> {
         if line.starts_with("module asm") {
             v.push(format!("`module asm` bị cấm: {}", line.trim()));
         } else if line.starts_with('@') {
-            let kind = keywords(line)
+            let words = keywords(line);
+            if words.iter().any(|w| w == "partition") {
+                v.push("GUARDX4-1: partition trên biến toàn cục".into());
+            }
+            let kind = words
                 .into_iter()
                 .find(|w| matches!(w.as_str(), "global" | "constant" | "alias" | "ifunc"));
             match kind.as_deref() {

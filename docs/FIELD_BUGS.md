@@ -1273,3 +1273,7 @@ Quét lại IR lưu từ GUARDX và bổ sung resx3.gt (MIR, GLIR × Dev, Releas
 ### FB-GUARDX3-6 (2026-12-23)
 
 LLVM 20 in tên metadata `!m\20-prefix` không có ngoặc kép. Guard báo giả GUARDX-2 (test guardx3_escaped_metadata_names đỏ, exit 101). Khi bỏ tên metadata, tiêu thụ trọn từng escape gồm dấu gạch chéo ngược và hai chữ số hex. Test kiểm cả trước và sau tối ưu.
+
+### FB-GUARDX4-1 (2026-12-23)
+
+Cả hai Guard nhận IR hợp lệ có partition trên biến toàn cục. Test 16c7c296 đỏ trước sửa (exit 101). Kiểm từ khoá sau khi bỏ tên và chuỗi.
