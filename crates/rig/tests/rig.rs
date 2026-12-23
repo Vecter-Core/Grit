@@ -1226,3 +1226,19 @@ fn rigx_auto_reports_broken_main_with_targets() {
     assert_eq!(code(&o), 1);
     assert!(err(&o).contains("main.gt"));
 }
+
+#[cfg(unix)]
+#[test]
+fn rigx_lock_preserves_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = rigx_project();
+    write(&d, "rig.lock", "old");
+    let f = d.join("rig.lock");
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(code(&rig(&d, &["lock"])), 0);
+    assert_ne!(std::fs::read_to_string(&f).unwrap(), "old");
+    assert_eq!(
+        std::fs::metadata(f).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}

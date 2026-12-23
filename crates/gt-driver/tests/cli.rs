@@ -727,3 +727,18 @@ fn drvx_verbose() {
     assert_eq!(code(&o), 0);
     assert!(err(&o).contains("R8:"));
 }
+
+#[cfg(unix)]
+#[test]
+fn rigx_fmt_preserves_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = scratch("fmt_mode");
+    let f = write(&d, "m.gt", "ƒ main()→u8 ! ∅{1u8}\n");
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o750)).unwrap();
+    assert_eq!(code(&gritc().arg("fmt").arg(&f).output().unwrap()), 0);
+    assert!(std::fs::read_to_string(&f).unwrap().contains(" → "));
+    assert_eq!(
+        std::fs::metadata(f).unwrap().permissions().mode() & 0o777,
+        0o750
+    );
+}

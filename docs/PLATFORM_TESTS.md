@@ -71,3 +71,5 @@ Danh sách `--list` Windows nay 1059 mục (thêm 3 test `gt-term/tests/limit_hi
 Năm test rig dùng chung đã bổ sung theo tên hàm vào danh sách Windows dự kiến. Windows thật CHƯA KIỂM. Không thêm ca chỉ Unix.
 
 `add_disabled_header`, `add_existing_before_package`, `add_final_comment`, `add_spaced_commented_header`, `add_spaced_header`.
+
+RIGX-7 (2026-12-23) — `rigx_fmt_preserves_mode`, `rigx_lock_preserves_mode` chỉ chạy trên Unix vì kiểm bit quyền bằng PermissionsExt.
