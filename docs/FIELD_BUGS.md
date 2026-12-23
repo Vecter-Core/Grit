@@ -1386,3 +1386,15 @@ Tên test chứa _error: bị tính là lỗi biên dịch. Chỉ nhận tiền 
 ### FB-RUNX-1 (2026-12-23)
 
 Nhiều tiến trình chạy cùng exe ghi đè tệp phụ của nhau. Mỗi lần chạy đặt chỗ ba tệp bằng neighbor và tự dọn khi ra khỏi phạm vi. Test runx_1_private_streams chạy đồng thời và kiểm tệp có sẵn.
+
+### FB-RUNX-2 (2026-12-23) — dựng lỗi làm mất chương trình đã dựng
+`link_object` liên kết thẳng lên tệp đích và xoá đích khi lỗi; hai lần dựng song song có thể xoá kết quả của nhau. Nay liên kết ra tệp tạm cùng thư mục rồi thay đích; lỗi thì giữ nguyên tệp cũ, mã thoát khác 0. Test `runx_2_bad_object_preserves_output`.
+
+### FB-RUNX-3 (2026-12-23) — đầu đọc đóng ống sớm bị báo là lỗi trình biên dịch
+`gritc run x.gt | head -1`: backend LLVM trả lỗi nội bộ (mã 2), backend thông dịch sập (101). Nay chỉ riêng `BrokenPipe` được bỏ qua và mã thoát của chương trình được giữ; lỗi ghi khác vẫn báo. Test `runx_3_closed_pipe_keeps_exit_code`.
+
+### FB-RUNX-4 (2026-12-23) — `rig test --auto` bỏ lọt phản ví dụ khi `⊳` có ngoặc nhóm
+`⊳ (x >= 0)` bị coi là có lời gọi, nên abort `precondition` của hàm con chỉ được đếm là "mơ hồ". Nay `(` chỉ là lời gọi khi đứng sau tên, `)` hoặc `]`. Test `runx_4_grouping_does_not_hide_callee_abort`.
+
+### FB-RUNX-5 (2026-12-23) — `rig test --auto` thoát 0 khi gói có sẵn lỗi
+Gói có E0901 trong hàm khác: mọi ứng viên bị coi là ngoài miền, báo "BỎ QUA" và thoát 0. Nay gói phải qua `gritc check` trước, và chỉ E0901 nằm trong tệp thử mới là ngoài miền. Test `runx_5_package_error_is_not_out_of_domain`. Mẫu của một test edition 2 cũ (gọi `checked_add` không tồn tại) phải sửa vì nó dựa vào lỗi này.
