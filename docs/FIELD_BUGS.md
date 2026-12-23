@@ -1138,3 +1138,7 @@ Báo G0107 khi global hoặc static trùng tên fn hoặc declare. Hồi quy đ�
 ### FB-VERX-4 (2026-12-23)
 
 Chặn đích icall là địa chỉ global hoặc slot bằng G0117. Hồi quy đỏ ở 1b419974.
+
+### FB-VERX-5 (2026-12-23)
+
+Giữ cực đại byte và số ô trong memo để check_object bắt phần tử vượt trần dưới mảng rỗng. Hồi quy đỏ ở 60a8210f.

@@ -5,8 +5,15 @@
 use gt_types::{AdtKind, FloatTy, Lang, Ty, TypeDb};
 use std::collections::HashMap;
 
+/// Giữ cực đại của cả cây vì mảng rỗng có thể che phần tử vượt trần.
+#[derive(Clone, Copy, Debug)]
+pub struct Measured<T> {
+    value: T,
+    peak: u64,
+}
+
 /// Bộ nhớ đệm bố cục theo kiểu (V4-39): kiểu "cây" `L(n) = {a: L(n-1), b: L(n-1)}` có 2^n lá nhưng chỉ n kiểu phân biệt.
-pub type LayoutMemo = HashMap<Ty, Layout>;
+pub type LayoutMemo = HashMap<Ty, Measured<Layout>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
@@ -120,29 +127,40 @@ pub fn layout_of(db: &TypeDb, ty: &Ty) -> Result<Layout, String> {
 
 /// Như `layout_of` nhưng dùng (và bổ sung) `memo` do người gọi giữ: gọi liên tiếp trên nhiều kiểu chung nhau kiểu con không tính lại (V4-39).
 pub fn layout_of_memo(db: &TypeDb, ty: &Ty, memo: &mut LayoutMemo) -> Result<Layout, String> {
-    layout_inner(db, ty, 0, memo)
+    layout_inner(db, ty, 0, memo).map(|m| m.value)
 }
 
-fn layout_inner(db: &TypeDb, ty: &Ty, depth: u32, memo: &mut LayoutMemo) -> Result<Layout, String> {
+fn layout_inner(
+    db: &TypeDb,
+    ty: &Ty,
+    depth: u32,
+    memo: &mut LayoutMemo,
+) -> Result<Measured<Layout>, String> {
     if depth > 256 {
         return Err("kiểu lồng quá sâu".to_string());
     }
-    if let Some(l) = memo.get(ty) {
-        return Ok(*l);
+    if let Some(m) = memo.get(ty) {
+        return Ok(*m);
     }
-    let l = layout_compute(db, ty, depth, memo)?;
-    memo.insert(ty.clone(), l);
-    Ok(l)
+    let mut peak = 0;
+    let value = layout_compute(db, ty, |t| {
+        let child = layout_inner(db, t, depth + 1, memo)?;
+        peak = peak.max(child.peak);
+        Ok(child.value)
+    })?;
+    let measured = Measured {
+        value,
+        peak: peak.max(value.size),
+    };
+    memo.insert(ty.clone(), measured);
+    Ok(measured)
 }
 
 fn layout_compute(
     db: &TypeDb,
     ty: &Ty,
-    depth: u32,
-    memo: &mut LayoutMemo,
+    mut rec: impl FnMut(&Ty) -> Result<Layout, String>,
 ) -> Result<Layout, String> {
-    // `rec` mượn `memo` độc quyền ở mỗi lần gọi (không giữ giữa các lần)
-    let mut rec = |t: &Ty| layout_inner(db, t, depth + 1, memo);
     Ok(match ty {
         Ty::Int(it) => int_layout(it.bits()),
         Ty::Bool => Layout { size: 1, align: 1 },
@@ -210,29 +228,46 @@ fn layout_compute(
 }
 
 /// Bộ nhớ đệm trọng số ô theo kiểu (V4-38; như `LayoutMemo`: kiểu "cây" 2^n lá chỉ có n kiểu phân biệt).
-pub type WeightMemo = HashMap<Ty, u64>;
+pub type WeightMemo = HashMap<Ty, Measured<u64>>;
 
 /// Trọng số ô `weight(T)` của kiểu đã cụ thể (V4-38, ADR §20.1 bước 1): vô hướng/con trỏ/`Fn`/`!` = 1; tuple/struct = `max(1, Σ trường)`; `Mutex<T>` = `max(1, w(T) + 1)`;
 /// mảng `[E; n]` = `n · max(1, w(E))` (`n = 0` ⇒ 1); enum = `1 + max_biến_thể`. Số học `checked_*`; tràn ⇒ `Err("kiểu quá lớn …")`. Đếm ô theo kiểu Grit cho trần đối tượng.
 /// Ví dụ `&str` tính một ô dù LLVM dùng hai ô. Trần SSA dùng `ssa_agg::weight` riêng.
 pub fn object_weight(db: &TypeDb, ty: &Ty, memo: &mut WeightMemo) -> Result<u64, String> {
-    weight_inner(db, ty, 0, memo)
+    weight_inner(db, ty, 0, memo).map(|m| m.value)
 }
 
-fn weight_inner(db: &TypeDb, ty: &Ty, depth: u32, memo: &mut WeightMemo) -> Result<u64, String> {
+fn weight_inner(
+    db: &TypeDb,
+    ty: &Ty,
+    depth: u32,
+    memo: &mut WeightMemo,
+) -> Result<Measured<u64>, String> {
     if depth > 256 {
         return Err("kiểu lồng quá sâu".to_string());
     }
-    if let Some(w) = memo.get(ty) {
-        return Ok(*w);
+    if let Some(m) = memo.get(ty) {
+        return Ok(*m);
     }
-    let w = weight_compute(db, ty, depth, memo)?;
-    memo.insert(ty.clone(), w);
-    Ok(w)
+    let mut peak = 0;
+    let value = weight_compute(db, ty, |t| {
+        let child = weight_inner(db, t, depth + 1, memo)?;
+        peak = peak.max(child.peak);
+        Ok(child.value)
+    })?;
+    let measured = Measured {
+        value,
+        peak: peak.max(value),
+    };
+    memo.insert(ty.clone(), measured);
+    Ok(measured)
 }
 
-fn weight_compute(db: &TypeDb, ty: &Ty, depth: u32, memo: &mut WeightMemo) -> Result<u64, String> {
-    let mut rec = |t: &Ty| weight_inner(db, t, depth + 1, memo);
+fn weight_compute(
+    db: &TypeDb,
+    ty: &Ty,
+    mut rec: impl FnMut(&Ty) -> Result<u64, String>,
+) -> Result<u64, String> {
     let mut sum = |ts: &[Ty]| -> Result<u64, String> {
         let mut s = 0u64;
         for t in ts {
@@ -246,7 +281,7 @@ fn weight_compute(db: &TypeDb, ty: &Ty, depth: u32, memo: &mut WeightMemo) -> Re
         Ty::Float(_) => return Err("f32".to_string()),
         Ty::Tuple(v) => sum(v)?,
         Ty::Array(e, n) => {
-            let w = weight_inner(db, e, depth + 1, memo)?;
+            let w = rec(e)?;
             n.checked_mul(w.max(1)).ok_or_else(too_large)?.max(1)
         }
         Ty::Adt(def, args) => {
@@ -257,9 +292,7 @@ fn weight_compute(db: &TypeDb, ty: &Ty, depth: u32, memo: &mut WeightMemo) -> Re
                     let [t0] = fs.as_slice() else {
                         return Err("Mutex phải có đúng một trường".to_string());
                     };
-                    weight_inner(db, t0, depth + 1, memo)?
-                        .checked_add(1)
-                        .ok_or_else(too_large)?
+                    rec(t0)?.checked_add(1).ok_or_else(too_large)?
                 }
                 (AdtKind::Struct(_), _) => sum(&fields_of(db, *def, args, 0)?)?,
                 (AdtKind::Enum(vs), _) => {
@@ -277,7 +310,7 @@ fn weight_compute(db: &TypeDb, ty: &Ty, depth: u32, memo: &mut WeightMemo) -> Re
     })
 }
 
-/// Kiểm trần đối tượng (V4-38, ADR §21.1(2)): cỡ byte VÀ `object_weight` của `ty` phải ≤ `MAX_OBJECT`; tràn số học/lồng quá sâu cũng là vượt.
+/// Kiểm trần đối tượng (V4-38, ADR §21.1(2)): cỡ byte VÀ `object_weight` của `ty` và các kiểu con theo giá trị phải ≤ `MAX_OBJECT`; tràn số học/lồng quá sâu cũng là vượt.
 /// `Err` CHỈ cho vi phạm trần (thông điệp bắt đầu bằng `TOO_LARGE`) — lỗi "chưa hỗ trợ" (f32, kiểu không kích thước, …) là việc của người hạ kiểu, ở đây trả `Ok`.
 pub fn check_object(
     db: &TypeDb,
@@ -285,17 +318,17 @@ pub fn check_object(
     layouts: &mut LayoutMemo,
     weights: &mut WeightMemo,
 ) -> Result<(), String> {
-    match layout_of_memo(db, ty, layouts) {
-        Ok(l) if l.size > MAX_OBJECT => {
+    match layout_inner(db, ty, 0, layouts) {
+        Ok(l) if l.peak > MAX_OBJECT => {
             return Err(format!(
                 "{TOO_LARGE}: {} byte > {MAX_OBJECT} (giới hạn backend, V4-38)",
-                l.size
+                l.peak
             ));
         }
         Err(e) if is_too_large(&e) => return Err(e),
         _ => {}
     }
-    match object_weight(db, ty, weights) {
+    match weight_inner(db, ty, 0, weights).map(|m| m.peak) {
         Ok(w) if w > MAX_OBJECT => Err(format!(
             "{TOO_LARGE}: {w} ô > {MAX_OBJECT} (giới hạn backend, V4-38)"
         )),
