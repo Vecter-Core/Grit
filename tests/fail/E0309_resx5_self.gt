@@ -1,0 +1,4 @@
+// expect: fail E0309
+// note: self::v trong phương thức bị chặn ở M4.
+▢ S { v: i32 }
+⊐ S { ƒ m(self) → i32 ! ∅ { self::v } }

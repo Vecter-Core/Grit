@@ -1,0 +1,3 @@
+// expect: fail E0301
+// note: Tham số n đã thấy trong chữ ký nhưng không phải hằng độ dài.
+ƒ f(n: i32, a: [i32; n]) → [i32; n] ! ∅ { a }

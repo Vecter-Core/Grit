@@ -80,7 +80,9 @@ A. Giữ `x = x: x` (grammar.ebnf, semantics §20) và ADR-017 §8, cho cả hai
 B. Quy định trường viết tắt luôn bind, báo E0205 khi trùng biến thể. Cần sửa đặc tả vì khác dạng đầy đủ.
 Quyết định RESX2 (2026-12-23) chọn A. Parser tạo cùng mẫu con như dạng đầy đủ, gt-fmt giữ cách viết từ nguồn.
 
-## RESX-5 — Phạm vi chữ ký và chẩn đoán self (2026-12-23, chờ quyết định)
+## RESX-5 — Phạm vi chữ ký và chẩn đoán self (2026-12-23, đóng: giữ nguyên)
 
 - `ƒ f(n: i32, a: [i32; n]) → [i32; n] ! ∅ { a }` cho E0301 (1), riêng kiểu trả về dùng n cũng E0301. Đảo hai tham số và trả n kiểu i32 cho E0201 (1). A. Giữ phạm vi tuần tự, để M4 kiểm hằng như grammar.ebnf quy định. B. Chỉ đưa tham số vào phạm vi sau toàn bộ kiểu chữ ký, cả hai thứ tự báo E0201. Đề xuất B để chẩn đoán ổn định, cần quyết định về phạm vi vì ADR-017 §7 không chốt điểm bắt đầu.
 - `▢ S { v: i32 } ⊐ S { ƒ m(self) → i32 ! ∅ { self::v } }` bị M4 chặn E0309 (1), kể cả khi gọi `self::v()` và có hàm kết hợp v. Grammar tách self khỏi path, ADR-017 §9 chỉ nêu điều kiện có tham số self. A. Chặn ở parser bằng E0101. B. Chặn ở resolver bằng E0201. Đề xuất A theo grammar, tương tự `ƒ f(self) → i32 ! ∅ { 1 }` đã báo E0101 (1). Chưa có quy định bắt buộc E0201 cho trường hợp này.
+
+Quyết định RESX2 giữ E0301 cho độ dài dùng tham số đã khai báo và E0309 cho `self::v`. Thứ tự đảo vẫn cho E0201.

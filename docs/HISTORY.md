@@ -1033,3 +1033,5 @@ Kiểm RESX trên Linux (exit 0 từng lệnh): preflight, build gritc và rig, 
 ### RESX2 — 2026-12-23, fix/res-xr
 
 FB-RESX-3, phương án A. Test đỏ 24fa0228 (E9901, E0322). Sau chuẩn hoá, thông dịch MIR, LLVM trực tiếp, thông dịch GLIR và LLVM qua GLIR cho 18 và 9. Thiếu nhánh E0305. Linux, exit 0 từng bộ kiểm bắt buộc: gt-parser 15, gt-resolve 50, diag_snapshot 1, corpus_e2e 1, glir_option_repeat 8, rig check 11 dự án, fmt và clippy. llvm_diff_refpat 10 khớp, 2 đỏ đúng, 0 lệch. Tắt chuẩn hoá trong bản sao cho 10 E9901 (101). MUT_RESX.jsonl ghi đột biến tay này và một đột biến tự động gt-fmt bị bắt. Gate đầy đủ và Windows CHƯA KIỂM.
+
+RESX-5 đóng, giữ nguyên. gritc check trả 1 với E0301 (độ dài), E0309 (self::v), E0201 (đảo tham số). Thêm hai mẫu fail cho E0301 và E0309. diag_snapshot và corpus_e2e chạy lại đều trả 0.
