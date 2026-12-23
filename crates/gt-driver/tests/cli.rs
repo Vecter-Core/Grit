@@ -742,3 +742,72 @@ fn rigx_fmt_preserves_mode() {
         0o750
     );
 }
+
+#[test]
+fn drvx_failed_replacement_cleans_up_the_neighbor() {
+    let d = scratch("replace_directory");
+    let dest = d.join("occupied");
+    std::fs::create_dir(&dest).unwrap();
+    assert!(gt_driver::runner::replace_file(&dest, b"x").is_err());
+    assert!(dest.is_dir());
+    assert_eq!(std::fs::read_dir(d).unwrap().count(), 1);
+}
+
+#[test]
+fn drvx_replacement_skips_target_and_occupied_names() {
+    // Tiến trình mới để tên tạm đầu tiên có số thứ tự xác định.
+    if std::env::var_os("GRIT_TEST_NEIGHBOR_CHILD").is_none() {
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "drvx_replacement_skips_target_and_occupied_names",
+                "--test-threads=2",
+            ])
+            .env("GRIT_TEST_NEIGHBOR_CHILD", "1")
+            .output()
+            .unwrap();
+        assert!(child.status.success(), "{}", out(&child));
+        return;
+    }
+    let d = scratch("neighbor_conflict");
+    let path = |i| d.join(format!(".grit-{}-{i}.tmp", std::process::id()));
+    for i in 1..64 {
+        std::fs::write(path(i), b"keep").unwrap();
+    }
+    // Chỉ còn đích trống, không được dùng chính đích làm tệp tạm.
+    assert!(gt_driver::runner::replace_file(&path(0), b"x").is_err());
+    assert!(!path(0).exists());
+    gt_driver::runner::replace_file(&path(64), b"ok").unwrap();
+    assert_eq!(std::fs::read(path(64)).unwrap(), b"ok");
+    for i in 1..64 {
+        assert_eq!(std::fs::read(path(i)).unwrap(), b"keep");
+    }
+}
+
+#[cfg(all(feature = "llvm", unix))]
+#[test]
+fn drvx_timeout_api_forwards_non_utf8_bytes() {
+    use std::os::unix::fs::PermissionsExt;
+    if std::env::var_os("GRIT_TEST_RAW_CHILD").is_some() {
+        let exe = write(
+            &scratch("raw_timeout"),
+            "emit",
+            "#!/bin/sh\nprintf '\\377'\n",
+        );
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let _ = gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(5)));
+        return;
+    }
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "drvx_timeout_api_forwards_non_utf8_bytes",
+            "--test-threads=2",
+            "--nocapture",
+        ])
+        .env("GRIT_TEST_RAW_CHILD", "1")
+        .output()
+        .unwrap();
+    assert!(child.status.success());
+    assert!(child.stdout.contains(&0xff));
+}
