@@ -130,5 +130,20 @@ class CheckExpectations(unittest.TestCase):
             self.expect_failure(sb, ref)
 
 
+    def test_case_directory_under_edition_two_is_checked(self):
+        with Sandbox() as sb:
+            os.makedirs(sb.p("tests", "ed2", "fail", "E0101_bad"))
+            sb.write("tests/ed2/fail/E0101_bad/a.gt", "x\n")
+            self.expect_failure(sb, "tests/ed2/fail/E0101_bad/")
+
+    def test_repeating_one_reference_does_not_reach_three(self):
+        with Sandbox() as sb:
+            doc = "docs/errors/E0401.md"
+            ref = listed("E0401")[0][0]
+            out = [ln for ln in sb.read(doc).split("\n") if not ln.startswith("- fail:")]
+            sb.write(doc, "\n".join(out) + f"\n- fail: {ref}" * 3 + "\n")
+            self.expect_failure(sb, "cần >=3 dòng '- fail:")
+
+
 if __name__ == "__main__":
     unittest.main()

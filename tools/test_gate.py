@@ -23,6 +23,26 @@ def gate(test_cmd):
 
 
 class GateExitCodes(unittest.TestCase):
+    def test_every_tool_test_is_run_by_the_expect_stage(self):
+        src = open(os.path.join(ROOT, "tools", "gate.sh"), encoding="utf-8").read()
+        self.assertIn("for t in tools/test_*.py; do", src)
+
+    def test_stage_names_may_be_separated_by_tabs(self):
+        env = {k: v for k, v in os.environ.items() if k not in ("GATE_RESET", "GATE_BUDGET_SEC", "GATE_FORCE_PREFLIGHT")}
+        env.update(GATE_STAGES="fmt\ttest", GATE_TEST_CMD="exit 1", PYTHONIOENCODING="utf-8")
+        p = subprocess.run([BASH, "tools/gate.sh", ROOT.replace("\\", "/")], cwd=ROOT, env=env,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        self.assertIn("GATE_RESULT=RED", p.stdout)
+
+    def test_missing_doc_test_is_red(self):
+        d = tracked_repo()
+        self.addCleanup(shutil.rmtree, d, True)
+        env = {k: v for k, v in os.environ.items() if k not in ("GATE_RESET", "GATE_BUDGET_SEC", "GATE_FORCE_PREFLIGHT")}
+        env.update(GATE_STAGES="doc", PYTHONIOENCODING="utf-8")
+        p = subprocess.run([BASH, os.path.join(ROOT, "tools", "gate.sh").replace("\\", "/"), d.replace("\\", "/")], cwd=d, env=env,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        self.assertIn("GATE_RESULT=RED", p.stdout)
+
     def test_green_when_results_are_valid_and_nothing_failed(self):
         rc, out = gate("echo 'test result: ok. 5 passed; 0 failed; 0 ignored'; echo 'test result: ok. 2 passed; 0 failed; 1 ignored'")
         self.assertEqual(rc, 0, out)
@@ -47,7 +67,7 @@ class GateExitCodes(unittest.TestCase):
         self.assertIn("GATE_RESULT=RED", out)
 
     def test_red_when_a_stage_name_is_unknown_or_no_stage_is_named(self):
-        for stages in ("tests", " ", "nul tset"):
+        for stages in ("tests", " ", "nul tset", "\t", "\n", "tset\tnul"):
             with self.subTest(stages=stages):
                 env = {k: v for k, v in os.environ.items() if k not in ("GATE_RESET", "GATE_BUDGET_SEC", "GATE_FORCE_PREFLIGHT")}
                 env.update(GATE_STAGES=stages, PYTHONIOENCODING="utf-8")

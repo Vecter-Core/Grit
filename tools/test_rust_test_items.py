@@ -7,7 +7,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fail_open_scan as fo
 import mut
-from rust_items import test_item_lines
+from rust_items import strip_comment, test_item_lines
 
 SRC = """#[cfg(test)]
 mod testkit;
@@ -54,6 +54,14 @@ class TestItems(unittest.TestCase):
         lines = {m[1] + 1 for m in mut.gen_file(self.path)[0]}
         self.assertIn(5, lines)
         self.assertNotIn(14, lines)
+
+
+class CommentCut(unittest.TestCase):
+    def test_slashes_inside_a_string_do_not_start_a_comment(self):
+        line = 'let x = s.strip_prefix("//").unwrap_or_default(); // "chú thích"'
+        self.assertEqual(strip_comment(line), 'let x = s.strip_prefix("//").unwrap_or_default(); ')
+        self.assertEqual(strip_comment("a('\"') // b"), "a('\"') ")
+        self.assertEqual(strip_comment("f::<'a>(x) // 'y'"), "f::<'a>(x) ")
 
 
 class ItemEnd(unittest.TestCase):
