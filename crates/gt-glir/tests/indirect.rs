@@ -254,3 +254,33 @@ entry:
         "G0309",
     );
 }
+
+#[test]
+fn verx_1_discarded_result() {
+    use gt_glir::{Inst, Ty};
+    let mut m =
+        parse("glir 1\nfn @f(%p: ptr) -> void {\nentry:\n  icall void ()(%p)\n  ret void\n}\n")
+            .unwrap();
+    assert!(verify(&m).is_empty());
+    for (ty, code) in [
+        (Ty::Struct(vec![Ty::Void]), "G0308"),
+        (Ty::Array(Box::new(Ty::Void), 0), "G0308"),
+        (
+            Ty::Array(
+                Box::new(Ty::Array(Box::new(Ty::I8), u32::MAX.into())),
+                u32::MAX.into(),
+            ),
+            "G0309",
+        ),
+        (
+            Ty::Array(Box::new(Ty::Array(Box::new(Ty::I64), 1 << 31)), 1 << 31),
+            "G0309",
+        ),
+    ] {
+        let Inst::ICall { ret, .. } = &mut m.funcs[0].blocks[0].insts[0] else {
+            panic!()
+        };
+        *ret = ty;
+        assert!(verify(&m).iter().any(|e| e.starts_with(code)), "{code}");
+    }
+}
