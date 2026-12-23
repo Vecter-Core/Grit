@@ -306,6 +306,31 @@ pub fn check_object(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn verx_5_zero_array_element() {
+        let db = TypeDb::default();
+        let array = |t, n| Ty::Array(Box::new(t), n);
+        for (elem, n) in [
+            (Ty::Bool, 5_000_000_000),
+            (Ty::Char, MAX_OBJECT / 4 + 1),
+            (Ty::Never, MAX_OBJECT + 1),
+        ] {
+            let ty = Ty::Tuple(vec![array(array(elem, n), 0)]);
+            let mut layouts = LayoutMemo::new();
+            let mut weights = WeightMemo::new();
+            assert_eq!(layout_of_memo(&db, &ty, &mut layouts).unwrap().size, 0);
+            assert_eq!(object_weight(&db, &ty, &mut weights), Ok(1));
+            assert!(
+                check_object(&db, &ty, &mut layouts, &mut weights).is_err_and(|e| is_too_large(&e))
+            );
+        }
+        let ok = array(array(Ty::Bool, MAX_OBJECT), 0);
+        assert_eq!(
+            check_object(&db, &ok, &mut LayoutMemo::new(), &mut WeightMemo::new()),
+            Ok(())
+        );
+    }
     use super::*;
 
     #[test]
