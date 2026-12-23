@@ -1,0 +1,3 @@
+// expect: fail E0101
+// note: `\ifđúng` phải bị từ chối như `\ifdung`: bí danh ASCII kết thúc ở ranh giới định danh, kể cả chữ có dấu
+ƒ main() → i32 ! ∅ { đúng ≔ true; \ifđúng { 1 } ⇝ { 0 } }

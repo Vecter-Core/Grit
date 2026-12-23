@@ -1,0 +1,4 @@
+// expect: pass
+// note: `r ← &!*r` ghi đè `r` nên khoản mượn qua `*r` cũ hết hiệu lực (cùng thứ tự với NLL của Rust)
+ƒ f(q: &!u32) → u32 ! ∅ { μr ≔ q; r ← &!*r; *r ← 1u32; *r }
+ƒ main() → u32 ! ∅ { μx ≔ 5u32; f(&!x) }

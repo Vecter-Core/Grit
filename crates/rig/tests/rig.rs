@@ -1242,3 +1242,56 @@ fn rigx_lock_preserves_mode() {
         0o600
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn rigz_test_in_a_linked_directory_is_not_silently_skipped() {
+    let d = rigx_project();
+    let more = tmp("rigz-more");
+    write(&more, "fail.gt", "ƒ main() → () ! ∅ { hỏng }\n");
+    std::fs::create_dir_all(d.join("tests")).unwrap();
+    std::os::unix::fs::symlink(&more, d.join("tests/sub")).unwrap();
+    for args in [&["test"][..], &["fmt", "--check"][..]] {
+        let o = rig(&d, args);
+        assert_eq!(code(&o), 11, "{args:?}: {}{}", out(&o), err(&o));
+        assert!(err(&o).contains("fail.gt"), "{}", err(&o));
+    }
+    // vòng liên kết không làm treo
+    std::fs::remove_file(more.join("fail.gt")).unwrap();
+    std::os::unix::fs::symlink(&more, more.join("again")).unwrap();
+    assert_eq!(code(&rig(&d, &["fmt", "--check"])), 11);
+}
+
+#[test]
+fn rigz_new_accepts_a_relative_std_path() {
+    let d = tmp("rigz-std");
+    write(&d, "lib/std/rig.toml", &manifest("std", &[]));
+    write(&d, "lib/std/src/std.gt", "◈ ƒ id(x: i32) → i32 ! ∅ { x }\n");
+    let o = Command::new(env!("CARGO_BIN_EXE_rig"))
+        .current_dir(&d)
+        .env("GRIT_STD", "lib/std")
+        .args(["new", "demo"])
+        .output()
+        .expect("chạy rig");
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert_eq!(code(&rig(&d.join("demo"), &["check", "--locked"])), 0);
+}
+
+#[test]
+fn rigz_unused_flags_and_arguments_are_usage_errors() {
+    let d = rigx_project();
+    write(&d, "target/keep.txt", "x");
+    for args in [
+        &["clean", "other"][..],
+        &["lock", "--locked"],
+        &["fmt", "--locked"],
+        &["check", "src"],
+        &["check", "--auto"],
+        &["test", "one.gt"],
+        &["build", "--no-std"],
+    ] {
+        let o = rig(&d, args);
+        assert_eq!(code(&o), 12, "{args:?}: {}{}", out(&o), err(&o));
+    }
+    assert!(d.join("target/keep.txt").is_file());
+}

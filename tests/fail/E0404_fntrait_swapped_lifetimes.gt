@@ -1,0 +1,7 @@
+// expect: fail E0404
+// note: FB-FNTRAIT-1 — `Self` là tuple hai lifetime, `ƒ(Self) → Self` tráo chúng; hàm tổng quát không thấy quan hệ đó
+⊏ Pr { ƒ sw(&self) → ƒ(Self) → Self ! ∅ ! ∅; }
+ƒ swp<'x, 'y>(w: (&'x i32, &'y i32)) → (&'y i32, &'x i32) ! ∅ { (w.1, w.0) }
+⊐<'a, 'b> Pr for (&'a i32, &'b i32) { ƒ sw(&self) → ƒ(Self) → Self ! ∅ ! ∅ { swp } }
+ƒ go<T: Pr>(s: &T, t: T) → T ! ∅ { f ≔ s.sw(); f(t) }
+ƒ main() → i32 ! ∅ { z ≔ 1i32; μk ≔ &z; { y ≔ 42i32; s ≔ (&z, &z); r ≔ go(&s, (&z, &y)); k ← r.0; }; *k }

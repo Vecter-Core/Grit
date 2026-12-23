@@ -348,3 +348,36 @@ fn runx_5_yellow_package_is_still_tested() {
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     assert!(text(&o.stderr).contains("S101"), "{}", text(&o.stderr));
 }
+
+#[test]
+fn rigz_division_before_a_group_is_not_a_call() {
+    let d = project(
+        "rigzdiv",
+        "◈ ƒ need_pos(z: i32) → i32 ! ∅ ⊳ z > 0 { z }\n\
+         ◈ ƒ bad(x: i32) → i32 ! ∅ ⊳ x >= 0 ⊳ x / (1 + 1) >= 0 { need_pos(x - 10) }\n",
+    );
+    let o = rig(&d, &["test", "--auto"]);
+    assert_eq!(
+        o.status.code(),
+        Some(1),
+        "{}{}",
+        text(&o.stdout),
+        text(&o.stderr)
+    );
+    assert!(text(&o.stdout).contains("auto lib1::bad ... FAILED"));
+}
+
+#[test]
+fn rigz_auto_applies_deny_yellow() {
+    let d = project(
+        "rigzyel",
+        "◈ ƒ reveal(k: Secret<i32>) → i32 ! ∅ { k.declassify() }\n",
+    );
+    assert_eq!(rig(&d, &["check"]).status.code(), Some(0));
+    for args in [
+        &["check", "--deny-yellow"][..],
+        &["test", "--auto", "--deny-yellow"][..],
+    ] {
+        assert_eq!(rig(&d, args).status.code(), Some(1), "{args:?}");
+    }
+}
