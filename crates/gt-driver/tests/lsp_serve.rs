@@ -819,3 +819,69 @@ fn lspx11_other_buffers_do_not_consume_snapshot_budget() {
         json!([])
     );
 }
+
+#[test]
+fn lspx12_blocked_publish_allows_reading_changes() {
+    use std::sync::mpsc::{Receiver, Sender, channel};
+    struct Blocked {
+        started: Sender<()>,
+        consumed: Receiver<()>,
+        progressed: bool,
+    }
+    impl std::io::Write for Blocked {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            if b.windows(b"publishDiagnostics".len())
+                .any(|w| w == b"publishDiagnostics")
+                && self.started.send(()).is_ok()
+            {
+                self.progressed = self.consumed.recv_timeout(Duration::from_secs(3)).is_ok();
+            }
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    struct Reader {
+        first: Cursor<Vec<u8>>,
+        second: Cursor<Vec<u8>>,
+        started: Option<Receiver<()>>,
+        consumed: Sender<()>,
+    }
+    impl std::io::Read for Reader {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.first.read(b)?;
+            if n != 0 {
+                return Ok(n);
+            }
+            if let Some(rx) = self.started.take() {
+                rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            }
+            let n = self.second.read(b)?;
+            if n == 0 {
+                let _ = self.consumed.send(());
+            }
+            Ok(n)
+        }
+    }
+    let (tx, rx) = channel();
+    let (done, acks) = channel();
+    let uri = "file:///tmp/lspx12/a.gt";
+    let mut writer = Blocked {
+        started: tx,
+        consumed: acks,
+        progressed: false,
+    };
+    let reader = Reader {
+        first: Cursor::new(cat(vec![init(), open(uri, "old")])),
+        second: Cursor::new(change(uri, 2, "new")),
+        started: Some(rx),
+        consumed: done,
+    };
+    let host = Host::new(|_, _, _| vec![], Duration::from_secs(2));
+    assert_eq!(
+        serve(std::io::BufReader::new(reader), &mut writer, &host),
+        1
+    );
+    assert!(writer.progressed);
+}
