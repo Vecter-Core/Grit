@@ -781,3 +781,41 @@ fn lspx10_save_discards_running_check_and_refreshes_siblings() {
     );
     assert_eq!(publishes(&out, a).len(), 2);
 }
+
+#[test]
+fn lspx11_other_buffers_do_not_consume_snapshot_budget() {
+    let dir = std::env::temp_dir().join(format!("grit-lspx11-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("b.gt");
+    std::fs::write(
+        &path,
+        format!("ƒ g() ! ∅ {{}}\n// {}", "x".repeat(1024 * 1024)),
+    )
+    .unwrap();
+    let uri = format!(
+        "file:///{}/a.gt",
+        dir.to_string_lossy()
+            .replace('\\', "/")
+            .trim_start_matches('/')
+    );
+    let host = Host::new(|_, _, _| vec![], Duration::from_secs(3));
+    let big = " ".repeat(32 * 1024 * 1024 - 1024);
+    let other = "file:///tmp/gt-lspx11-other/a.gt";
+    let (out, code) = run(
+        cat(vec![
+            init(),
+            open(other, &big),
+            open("file:///tmp/gt-lspx11-other/b.gt", &big),
+            open(&uri, "ƒ main() ! ∅ {}"),
+            shutdown(),
+        ]),
+        &host,
+    );
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+    assert_eq!(code, 0);
+    assert_eq!(
+        publishes(&out, &uri).last().unwrap()["params"]["diagnostics"],
+        json!([])
+    );
+}
