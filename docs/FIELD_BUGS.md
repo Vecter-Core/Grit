@@ -1287,3 +1287,7 @@ fmt từng thay symlink và cùng build ghi đè tệp .tmp/.obj có sẵn. Tạ
 ### FB-DRVX-4 (2026-12-23) — cờ CLI và báo cáo
 
 Từ chối cờ ngoài lệnh kể cả giá trị mặc định, đối số thừa, in hạng khi run và báo đúng backend khi build đỏ. Bỏ --backend=interpreter thừa ở check trong tools/scale_probe.py và tools/limits_probe.py. drvx_flags, drvx_verbose, drvx_backend đỏ trước và xanh sau sửa.
+
+### FB-DRVX-5 (2026-12-23) — không coi hai lượt check thất bại là bằng nhau
+
+Tên bad-name.gt làm check trả None. fmt_preserves_check nay đòi có kết quả trước khi so sánh. Test fmt_refuses_an_output_that_changes_check_results đỏ rồi xanh. fmt --check trên tệp chuẩn đổi LF thành CRLF trả 0 vì chuẩn hoá trước khi so. Không đổi xử lý sản phẩm cũ khi check đỏ. Nếu không khởi chạy được linker, object tạm đã được Drop ở mục 3.

@@ -537,7 +537,7 @@ fn fmt_preserves_check(name: &str, text: &str, out: &str, edition: u32) -> Resul
         check_codes(name, text, edition),
         check_codes(name, out, edition),
     );
-    if a == b {
+    if a.is_some() && a == b {
         Ok(())
     } else {
         Err(format!(
