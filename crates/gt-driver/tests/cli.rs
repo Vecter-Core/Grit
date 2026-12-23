@@ -624,3 +624,16 @@ fn drvx_raw_output() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn drvx_bad_arg() {
+    use std::os::unix::ffi::OsStrExt;
+    let o = gritc()
+        .arg("check")
+        .arg(std::ffi::OsStr::from_bytes(b"\xff.gt"))
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 3);
+    assert!(err(&o).contains("UTF-8"));
+}
