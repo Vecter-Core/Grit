@@ -42,12 +42,15 @@ fn formatted_output_still_parses_for_block_as_range_end_and_edition2_wildcard_le
     );
 }
 
-/// Q-V3-27 (Opus 2026-12-01): `Foo<>` và `t.00` không có dạng chuẩn giữ nguyên token ⇒ gt-fmt báo E1301 (KHÔNG ICE E9901).
+/// Q-V3-27: `t.00` không có dạng chuẩn giữ nguyên token ⇒ gt-fmt báo E1301 (KHÔNG ICE E9901). `Foo<>` từ FB-EXPX-4 là lỗi cú pháp E0101.
 #[test]
 fn empty_generic_args_and_leading_zero_tuple_index_are_e1301_not_ice_v3_27() {
-    for src in ["≡ S ≔ Foo<>;\n", "ƒ f(t: (u32, u32)) → u32 ! ∅ { t.00 }\n"] {
+    for (src, want) in [
+        ("≡ S ≔ Foo<>;\n", "E0101"),
+        ("ƒ f(t: (u32, u32)) → u32 ! ∅ { t.00 }\n", "E1301"),
+    ] {
         let e = format_with_edition("t.gt", src, 1).expect_err("phải bị từ chối");
         let codes: Vec<String> = e.codes();
-        assert_eq!(codes, vec!["E1301".to_string()], "{src}: {codes:?}");
+        assert_eq!(codes, vec![want.to_string()], "{src}: {codes:?}");
     }
 }
