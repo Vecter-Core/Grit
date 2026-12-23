@@ -332,11 +332,13 @@ enum Cand {
 /// `(` ngay sau tên, `)` hoặc `]` là lời gọi; sau toán tử là ngoặc nhóm. Nghi ngờ (chú thích, chuỗi) thì coi là lời gọi.
 fn has_call(pre: &str) -> bool {
     pre.match_indices('(').any(|(i, _)| {
-        pre[..i]
-            .trim_end()
-            .chars()
-            .next_back()
-            .is_none_or(|c| c.is_alphanumeric() || matches!(c, '_' | ')' | ']' | '/'))
+        let before = pre[..i].trim_end();
+        // `*/` kết thúc chú thích (nghi ngờ); `/` đứng một mình là phép chia
+        before.ends_with("*/")
+            || before
+                .chars()
+                .next_back()
+                .is_none_or(|c| c.is_alphanumeric() || matches!(c, '_' | ')' | ']'))
     })
 }
 
