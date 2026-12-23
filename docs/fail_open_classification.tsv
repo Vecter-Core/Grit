@@ -166,19 +166,19 @@ crates/gt-glirllvm/src/lib.rs	1397	_ =>	AN TOÀN		gt-glirllvm là backend THỬ 
 crates/gt-guard/src/lib.rs	56	is_some_and	AN TOÀN		tên không khớp ba dạng hỗ trợ ⇒ không phải hàm hỗ trợ ⇒ phải thuộc bảng instance, nếu không bị từ chối	.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 crates/gt-guard/src/lib.rs	65	ok()?	SỬA	FB-C27	callee_name trả None cho lời gọi gián tiếp; luật địa chỉ G1 chỉ cấm lấy địa chỉ hàm gritrt_*, nên khai báo ngoài khác (vd declare @system) có địa chỉ được lưu rồi call gián tiếp thì không bị luật 3b (đích mọi lời gọi) hay luật lớp nghĩa vụ kiểm; cần codegen lỗi mới phát ra, không tái hiện được từ nguồn Grit (nên mở rộng luật địa chỉ cho mọi hàm chỉ khai báo không phải llvm.*)	let call = CallSiteValue::try_from(*inst).ok()?;
 crates/gt-guard/src/lib.rs	76	_ =>	AN TOÀN		loại giá trị lạ ⇒ None ⇒ user_inst None ⇒ direct=false ⇒ báo vi phạm (đóng)	_ => None,
-crates/gt-guard/src/lib.rs	96	_ =>	GHI NHẬN		is_atomic chỉ gồm load/store atomic, atomicrmw, cmpxchg; lệnh fence không thuộc lớp E0503; fence không sinh UB/race dữ liệu và codegen không phát	_ => false,
-crates/gt-guard/src/lib.rs	180	is_some_and	AN TOÀN	FB-C30	Chỉ khớp hậu tố độ rộng nguyên nằm trong allowlist; hậu tố lạ làm predicate false và Guard từ chối intrinsic, không thể nới chấp nhận.	.is_some_and(|width| WIDTHS.contains(&width))
-crates/gt-guard/src/lib.rs	195	_ =>	AN TOÀN		toán hạng không phải hằng ⇒ khoá '?' riêng; hằng bị tối ưu thành không hằng làm số lần loại gốc giảm ⇒ R1 báo	_ => None,
-crates/gt-guard/src/lib.rs	232	_ =>	AN TOÀN		người dùng không phải lệnh call ⇒ direct=false ⇒ vi phạm (đóng)	_ => false,
-crates/gt-guard/src/lib.rs	270	unwrap_or_default	AN TOÀN		thiếu metadata !gt.instances ⇒ tập rỗng ⇒ lệch tập hàm đã định nghĩa ⇒ vi phạm	.flat_map(|md| md.get_node_values().unwrap_or_default())
-crates/gt-guard/src/lib.rs	273	unwrap_or	AN TOÀN		split().next() không bao giờ None; chuỗi rỗng ⇒ lệch tập ⇒ vi phạm	t.split('=').next().unwrap_or("").to_string()
-crates/gt-guard/src/lib.rs	832	_ =>	AN TOÀN		Guard-post: toán hạng không phải hằng nguyên ⇒ None ⇒ KHÔNG coi là hằng ⇒ chốt bị coi là không chứng minh được (từ chối, fail-closed) (V3-22).	_ => None,
-crates/gt-guard/src/lib.rs	879	unwrap_or	AN TOÀN		thiếu mục sau tối ưu ⇒ 0 < n ⇒ vi phạm (đóng)	let now = post.get(&(f.clone(), k.clone())).copied().unwrap_or(0);
-crates/gt-guard/src/lib.rs	891	is_some_and	GHI NHẬN		cấm FMA theo tiền tố tên llvm.fmuladd/llvm.fma nên sót biến thể như llvm.experimental.constrained.fma hay llvm.vp.fma, và 3b cho phép mọi llvm.*; chỉ ảnh hưởng bit số thực, codegen không phát	if callee_name(&inst).is_some_and(|c| fused_intrinsic(&c)) {
-crates/gt-guard/src/lib.rs	980	unwrap_or_default	AN TOÀN		thiếu !gt.attest ⇒ got rỗng ⇒ vi phạm 'thiếu metadata'	.flat_map(|md| md.get_node_values().unwrap_or_default())
-crates/gt-guard/src/lib.rs	1035	is_some_and	AN TOÀN		không thấy hàm hoặc không có thân ⇒ defined=false ⇒ từ chối trừ llvm.*	.is_some_and(|c| c.count_basic_blocks() > 0);
-crates/gt-guard/src/lib.rs	1074	is_some_and	AN TOÀN		unreachable không có lệnh liền trước ⇒ ok=false ⇒ vi phạm	&& prev.as_ref().is_some_and(|p| {
-crates/gt-guard/src/lib.rs	1076	is_some_and	AN TOÀN		không có gritrt_abort hoặc thiếu noreturn ⇒ ok=false ⇒ vi phạm	&& m.get_function("gritrt_abort").is_some_and(|a| {
+crates/gt-guard/src/lib.rs	98	_ =>	GHI NHẬN		is_atomic chỉ gồm load/store atomic, atomicrmw, cmpxchg; lệnh fence không thuộc lớp E0503; fence không sinh UB/race dữ liệu và codegen không phát	_ => false,
+crates/gt-guard/src/lib.rs	182	is_some_and	AN TOÀN	FB-C30	Chỉ khớp hậu tố độ rộng nguyên nằm trong allowlist; hậu tố lạ làm predicate false và Guard từ chối intrinsic, không thể nới chấp nhận.	.is_some_and(|width| WIDTHS.contains(&width))
+crates/gt-guard/src/lib.rs	197	_ =>	AN TOÀN		toán hạng không phải hằng ⇒ khoá '?' riêng; hằng bị tối ưu thành không hằng làm số lần loại gốc giảm ⇒ R1 báo	_ => None,
+crates/gt-guard/src/lib.rs	234	_ =>	AN TOÀN		người dùng không phải lệnh call ⇒ direct=false ⇒ vi phạm (đóng)	_ => false,
+crates/gt-guard/src/lib.rs	272	unwrap_or_default	AN TOÀN		thiếu metadata !gt.instances ⇒ tập rỗng ⇒ lệch tập hàm đã định nghĩa ⇒ vi phạm	.flat_map(|md| md.get_node_values().unwrap_or_default())
+crates/gt-guard/src/lib.rs	275	unwrap_or	AN TOÀN		split().next() không bao giờ None; chuỗi rỗng ⇒ lệch tập ⇒ vi phạm	t.split('=').next().unwrap_or("").to_string()
+crates/gt-guard/src/lib.rs	867	_ =>	AN TOÀN		Guard-post: toán hạng không phải hằng nguyên ⇒ None ⇒ KHÔNG coi là hằng ⇒ chốt bị coi là không chứng minh được (từ chối, fail-closed) (V3-22).	_ => None,
+crates/gt-guard/src/lib.rs	914	unwrap_or	AN TOÀN		thiếu mục sau tối ưu ⇒ 0 < n ⇒ vi phạm (đóng)	let now = post.get(&(f.clone(), k.clone())).copied().unwrap_or(0);
+crates/gt-guard/src/lib.rs	926	is_some_and	GHI NHẬN		cấm FMA theo tiền tố tên llvm.fmuladd/llvm.fma nên sót biến thể như llvm.experimental.constrained.fma hay llvm.vp.fma, và 3b cho phép mọi llvm.*; chỉ ảnh hưởng bit số thực, codegen không phát	if callee_name(&inst).is_some_and(|c| fused_intrinsic(&c)) {
+crates/gt-guard/src/lib.rs	1015	unwrap_or_default	AN TOÀN		thiếu !gt.attest ⇒ got rỗng ⇒ vi phạm 'thiếu metadata'	.flat_map(|md| md.get_node_values().unwrap_or_default())
+crates/gt-guard/src/lib.rs	1070	is_some_and	AN TOÀN		không thấy hàm hoặc không có thân ⇒ defined=false ⇒ từ chối trừ llvm.*	.is_some_and(|c| c.count_basic_blocks() > 0);
+crates/gt-guard/src/lib.rs	1117	is_some_and	AN TOÀN		unreachable không có lệnh liền trước ⇒ ok=false ⇒ vi phạm	&& prev.as_ref().is_some_and(|p| {
+crates/gt-guard/src/lib.rs	1119	is_some_and	AN TOÀN		không có gritrt_abort hoặc thiếu noreturn ⇒ ok=false ⇒ vi phạm	&& m.get_function("gritrt_abort").is_some_and(|a| {
 crates/gt-kernel/src/lib.rs	114	_ =>	AN TOÀN		require_kernel: không có chứng chỉ được kernel chấp nhận ⇒ Unknown (fail-closed: giữ kiểm/từ chối)	_ => {
 crates/gt-kernel/src/lib.rs	122	is_some_and	AN TOÀN		chỉ đếm độ phủ (measure), không ảnh hưởng phán quyết	if find_cert(ob, &mut steps).is_some_and(|c| check(ob, &c).is_ok()) {
 crates/gt-kernel/src/lib.rs	132	let _ =	AN TOÀN		trừ ngân sách bước đã dùng; bộ tìm đã bị giới hạn bởi min(search_steps, budget.steps)	let _ = budget.spend(before - steps);
