@@ -224,7 +224,8 @@ fn a_callee_precondition_violated_by_a_function_without_its_own_precondition_is_
 fn an_edition_2_package_is_parsed_with_its_edition_and_its_functions_are_tested() {
     let d = project(
         "ed2",
-        "◈ ƒ nxt(x: u8) → Option<u8> ! ∅ { y ≔ x.checked_add(1u8)?; Some(y) }\n",
+        "ƒ digit(c: u8) → Result<u32, u8> ! ∅ { ⎇ c >= 48u8 ∧ c <= 57u8 { Ok((c - 48u8) as u32) } ⇝ { Err(c) } }\n\
+         ◈ ƒ nxt(x: u8) → Result<u32, u8> ! ∅ { y ≔ digit(x)?; Ok(y +% 1u32) }\n",
     );
     let toml = std::fs::read_to_string(d.join("rig.toml")).expect("đọc");
     write(
@@ -292,4 +293,32 @@ fn broken_source_and_nested_tests_are_not_silently_skipped_fb_rig_1() {
             text(&o.stderr)
         );
     }
+}
+
+#[test]
+fn runx_4_grouping_does_not_hide_callee_abort() {
+    let d = project(
+        "grouped",
+        "ƒ inner(x: i32) → i32 ! ∅ ⊳ x > 0 { x }\n\
+         ◈ ƒ outer(x: i32) → i32 ! ∅ ⊳ (x >= 0) { inner(x) }\n",
+    );
+    let o = rig(&d, &["test", "--auto"]);
+    let so = text(&o.stdout);
+    assert_eq!(o.status.code(), Some(1), "{so}");
+    assert!(
+        so.contains("lib1::outer(0i32) → abort precondition"),
+        "{so}"
+    );
+}
+
+#[test]
+fn runx_5_package_error_is_not_out_of_domain() {
+    let d = project(
+        "badbase",
+        "◈ ƒ positive(x: i32) → i32 ! ∅ ⊳ x > 0 { x }\n\
+         ƒ bad() → i32 ! ∅ { positive(0i32) }\n",
+    );
+    let o = rig(&d, &["test", "--auto"]);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o.stdout));
+    assert!(text(&o.stderr).contains("E0901"), "{}", text(&o.stderr));
 }

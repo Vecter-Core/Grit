@@ -812,6 +812,110 @@ fn drvx_timeout_api_forwards_non_utf8_bytes() {
     assert!(child.stdout.contains(&0xff));
 }
 
+#[cfg(feature = "llvm")]
+#[test]
+fn runx_1_private_streams() {
+    let d = scratch("private_streams");
+    let exe = d.join("app.exe");
+    let mut res = gt_driver::check(
+        &[gt_resolve::SourceInput {
+            name: "main.gt".into(),
+            text: GOOD.into(),
+        }],
+        &gt_driver::Options::default(),
+    )
+    .unwrap();
+    let art = res.take_gated().unwrap();
+    let att = gt_driver::pipeline::attestation(&res, &gt_driver::pipeline::mir_dump(&art));
+    gt_driver::native::build_exe(&art, &exe, true, &att).unwrap();
+    for ext in ["result", "stdout", "stderr"] {
+        write(&d, &format!("app.exe.{ext}"), "keep");
+    }
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| assert_eq!(gt_driver::native::run_exe(&exe).value.as_deref(), Some("3")));
+        }
+    });
+    assert_eq!(d.read_dir().unwrap().count(), 4);
+    for ext in ["result", "stdout", "stderr"] {
+        assert_eq!(
+            std::fs::read(d.join(format!("app.exe.{ext}"))).unwrap(),
+            b"keep"
+        );
+    }
+}
+
+#[cfg(feature = "llvm")]
+#[test]
+fn runx_2_bad_object_preserves_output() {
+    let d = scratch("bad_obj");
+    let exe = write(&d, "app.exe", "keep");
+    let error = gt_driver::native::link_object(b"invalid object", &exe).unwrap_err();
+    assert_ne!(error.exit_code(), 0);
+    assert_eq!(std::fs::read(exe).unwrap(), b"keep");
+    assert_eq!(d.read_dir().unwrap().count(), 1);
+}
+
+#[test]
+fn runx_3_closed_pipe_keeps_exit_code() {
+    use std::process::Stdio;
+    let d = scratch("pipe");
+    for backend in ["interpreter", "llvm"] {
+        if backend == "llvm" && !cfg!(feature = "llvm") {
+            continue;
+        }
+        let mut cases = vec![(GOOD, 0), (ABORTS, 70)];
+        if backend == "llvm" {
+            cases.insert(
+                0,
+                (
+                    r#"ƒ main() ! {io} { out ≔ root_out(); out.write_str("hello\n"); }"#,
+                    0,
+                ),
+            );
+        }
+        for (src, expected) in cases {
+            let mut child = gritc()
+                .arg("run")
+                .arg(format!("--backend={backend}"))
+                .arg(write(&d, "main.gt", src))
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            drop(child.stdout.take());
+            drop(child.stderr.take());
+            assert_eq!(child.wait().unwrap().code(), Some(expected), "{backend}");
+        }
+    }
+}
+
+#[test]
+fn runx_6_late_error_survives_diagnostic_limit() {
+    // M7 sinh 5050 ghi chú khác vị trí trước lỗi dừng ở M8.
+    use std::fmt::Write;
+    let mut src = String::new();
+    for i in 0..50 {
+        write!(src, "ƒ f{i}(x: u32) ! ∅ {{ ").unwrap();
+        for n in 1..=101 {
+            write!(src, "x + {n}u32; ").unwrap();
+        }
+        src.push_str("}\n");
+    }
+    src.push_str("ƒ main() ! ∅ { μi ≔ 0u32; ⟳ i < 10u32 { } }");
+    let path = write(&scratch("late_error"), "many.gt", &src);
+    let o = gritc()
+        .args(["check", "--json"])
+        .arg(path)
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 1);
+    let j: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let summary = &j["summary"];
+    assert!(summary["notes"].as_u64().unwrap() + summary["truncated"].as_u64().unwrap() > 5000);
+    assert!(out(&o).contains("\"E0701\""));
+}
+
 /// FB-RIGX-8: đích chỉ-đọc không được để lại tệp tạm (Windows không xoá được tệp tạm mang thuộc tính chỉ-đọc).
 #[test]
 fn rigx_readonly_target_leaves_no_temp() {

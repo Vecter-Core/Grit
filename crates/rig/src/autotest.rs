@@ -211,7 +211,7 @@ pub fn targets(
             }
             let amb = !pre_text.is_empty()
                 && (kinds.iter().any(|k| matches!(k, Kind::Float | Kind::Char))
-                    || pre_text.iter().any(|t| t.contains('(')));
+                    || pre_text.iter().any(|t| has_call(t)));
             out.push((
                 Target {
                     module: module.clone(),
@@ -329,6 +329,17 @@ enum Cand {
     Counter(String),
 }
 
+/// `(` ngay sau tên, `)` hoặc `]` là lời gọi; sau toán tử là ngoặc nhóm. Nghi ngờ (chú thích, chuỗi) thì coi là lời gọi.
+fn has_call(pre: &str) -> bool {
+    pre.match_indices('(').any(|(i, _)| {
+        pre[..i]
+            .trim_end()
+            .chars()
+            .next_back()
+            .is_none_or(|c| c.is_alphanumeric() || matches!(c, '_' | ')' | ']' | '/'))
+    })
+}
+
 /// Chạy một ứng viên; `Err(lý do)` nếu không dựng/chạy được.
 fn try_candidate(base: &[(String, String)], call: &str, opts: &Options) -> Result<Cand, String> {
     let mut srcs = base.to_vec();
@@ -353,7 +364,13 @@ fn try_candidate(base: &[(String, String)], call: &str, opts: &Options) -> Resul
         .map(|d| d.code.as_str().to_string())
         .collect();
     if !errs.is_empty() {
-        if errs.len() == 1 && errs.contains("E0901") {
+        // E0901 của chính gói không nói gì về ứng viên: chỉ lỗi trong tệp thử mới là "ngoài miền"
+        let in_probe = res
+            .report
+            .diagnostics
+            .iter()
+            .all(|d| !d.code.as_str().starts_with('E') || d.file == "auto_probe.gt");
+        if errs.len() == 1 && errs.contains("E0901") && in_probe {
             return Ok(Cand::OutOfDomain);
         }
         return Err(format!(

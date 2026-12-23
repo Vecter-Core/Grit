@@ -8,6 +8,9 @@ import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from mut import verdict
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = "pub fn f(a: u32, b: u32) -> bool {\n    if a == b {\n        return true;\n    }\n    a < b && b > 0\n}\n"
 CHECK = (
@@ -15,11 +18,25 @@ CHECK = (
     "time.sleep(float(os.environ.get('MUT_TEST_SLEEP', '0')))\n"
     "cur = open('crates/foo/src/lib.rs', encoding='utf-8', newline='').read()\n"
     "orig = open('tests/orig.txt', encoding='utf-8', newline='').read()\n"
+    "print('a' * 500 + 'case_error:')\n"
     "sys.exit(0 if cur == orig else 1)\n"
 )
 
 
 class MutResume(unittest.TestCase):
+    def test_error_prefix(self):
+        for msg in ("error: bad", "error[E0123]: bad"):
+            self.assertEqual(verdict(1, "build\n" + msg), "invalid")
+            self.assertEqual(verdict(1, "case_" + msg), "killed")
+
+    def test_result_details(self):
+        r = self.run_mut("run", "--limit", "1", "--out", self.out, "crates/foo/src/lib.rs")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        row, = self.rows()
+        self.assertEqual(row["exit_code"], 1)
+        self.assertEqual(row["tail"], ("a" * 500 + "case_error:\n")[-400:])
+        self.assertEqual(row["status"], "killed")
+
     def setUp(self):
         self.d = tempfile.mkdtemp(prefix="mut-resume-")
         self.work = tempfile.mkdtemp(prefix="mut-resume-work-")

@@ -1379,3 +1379,10 @@ Trên Unix, `gritc fmt` đổi 0750 thành 0644 và `rig lock` đổi 0600 thàn
 
 ### FB-RIGX-8 (2026-12-23) — tệp tạm bị bỏ lại trên Windows khi đích chỉ-đọc
 FB-RIGX-7 chép quyền của đích sang tệp tạm. Trên Windows quyền đó là thuộc tính chỉ-đọc: `rename` bị từ chối và tệp tạm cũng không xoá được. Nay chỉ chép quyền trên unix. Test `rigx_readonly_target_leaves_no_temp` xanh trên Linux cả trước và sau sửa; CHƯA KIỂM đỏ trước sửa trên Windows thật.
+### FB-RUNX-7 (2026-12-23)
+
+Tên test chứa _error: bị tính là lỗi biên dịch. Chỉ nhận tiền tố error: và error[ ở đầu dòng. Sổ thêm exit_code và tail (400 ký tự cuối). Hồi quy trong test_mut_resume.py.
+
+### FB-RUNX-1 (2026-12-23)
+
+Nhiều tiến trình chạy cùng exe ghi đè tệp phụ của nhau. Mỗi lần chạy đặt chỗ ba tệp bằng neighbor và tự dọn khi ra khỏi phạm vi. Test runx_1_private_streams chạy đồng thời và kiểm tệp có sẵn.
