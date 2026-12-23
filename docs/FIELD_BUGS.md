@@ -1348,3 +1348,7 @@ Phòng ngừa, chưa tái hiện được lỗi quan sát thấy: `dec_rounded_i
 ### FB-DRVX-7 (2026-12-23) — trait của người dùng cho `Atomic` bị E0503 oan khi gọi bằng dấu chấm
 
 `c.mark(pick(false))` với `⊐ Tag for Atomic<u32>` phân giải thẳng tới thành viên impl, `gt-conc` coi đó là thao tác nguyên tử vì chỉ xét kiểu `Self`. Dạng `Tag::mark(&c, …)` không bị. Nay chỉ xét impl riêng của `Atomic`. Mẫu `E0503_ok_user_trait_on_atomic.gt` đỏ trước, xanh sau; `E0503_inside_user_trait_on_atomic.gt` khoá việc thân trait vẫn bị kiểm (chuyển tiếp ordering từ tham số vào `store`).
+
+## FB-RIGX-2 — ghi nguyên tử manifest, khoá và nguồn qua tệp tạm duy nhất (2026-12-23)
+
+Ghi trực tiếp có thể cắt cụt tệp, fmt làm mất .tmp và thay symlink. Dùng lại runner::replace_file sau khi lần theo liên kết. Hồi quy rigx_fmt_preserves_neighbor_and_lock_replaces_inode và rigx_fmt_follows_source_link.

@@ -84,7 +84,7 @@ fn load_locked(dir: &Path, locked: bool) -> Result<Project, i32> {
             ));
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::write(&lock_path, lock::render(&p))
+            write_file(&lock_path, lock::render(&p).as_bytes())
                 .map_err(|e| fail(&format!("không ghi được rig.lock: {e}")))?;
             eprintln!(
                 "rig: chưa có rig.lock — đã tạo (băm nội dung {} gói)",
@@ -520,7 +520,7 @@ fn cmd_lock() -> i32 {
         Ok(p) => p,
         Err(e) => return fail_with(E_PROJECT, &e),
     };
-    match std::fs::write(dir.join("rig.lock"), lock::render(&p)) {
+    match write_file(&dir.join("rig.lock"), lock::render(&p).as_bytes()) {
         Ok(()) => {
             eprintln!("rig: đã ghi rig.lock ({} gói)", p.pkgs.len());
             0
@@ -602,11 +602,12 @@ fn cmd_new(a: &Args) -> i32 {
     };
     let mk = || -> std::io::Result<()> {
         std::fs::create_dir(dir.join("src"))?;
-        std::fs::write(
-            dir.join("rig.toml"),
+        write_file(
+            &dir.join("rig.toml"),
             format!(
                 "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\n{std_dep}"
-            ),
+            )
+            .as_bytes(),
         )?;
         std::fs::write(
             dir.join("src").join("main.gt"),
@@ -622,7 +623,7 @@ fn cmd_new(a: &Args) -> i32 {
         Ok(p) => p,
         Err(e) => return cleanup(E_PROJECT, &e),
     };
-    if let Err(e) = std::fs::write(dir.join("rig.lock"), lock::render(&p)) {
+    if let Err(e) = write_file(&dir.join("rig.lock"), lock::render(&p).as_bytes()) {
         return cleanup(E_IO, &format!("không ghi được rig.lock: {e}"));
     }
     eprintln!("rig: đã tạo gói `{name}` tại {}", dir.display());
@@ -630,7 +631,22 @@ fn cmd_new(a: &Args) -> i32 {
 }
 
 fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    std::fs::write(path, bytes)
+    // Theo cả liên kết tương đối tới rig.lock chưa tồn tại.
+    let mut dest = path.to_owned();
+    for _ in 0..40 {
+        match std::fs::symlink_metadata(&dest) {
+            Ok(m) if m.is_symlink() => {
+                let next = std::fs::read_link(&dest)?;
+                dest = dest.with_file_name(next);
+            }
+            Ok(_) => return gt_driver::runner::replace_file(&dest, bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return gt_driver::runner::replace_file(&dest, bytes);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other("quá nhiều liên kết tượng trưng"))
 }
 
 fn restore(
@@ -836,13 +852,7 @@ fn cmd_fmt(a: &Args) -> i32 {
                         eprintln!("rig fmt: {sub}/{name} chưa đúng định dạng chuẩn");
                         code = 1;
                     } else {
-                        let mut tmp = f.as_os_str().to_owned();
-                        tmp.push(".tmp");
-                        let tmp = PathBuf::from(tmp);
-                        if let Err(e) =
-                            std::fs::write(&tmp, &out).and_then(|()| std::fs::rename(&tmp, &f))
-                        {
-                            let _ = std::fs::remove_file(&tmp);
+                        if let Err(e) = write_file(&f, out.as_bytes()) {
                             return fail(&format!("không ghi được {}: {e}", f.display()));
                         }
                         eprintln!(

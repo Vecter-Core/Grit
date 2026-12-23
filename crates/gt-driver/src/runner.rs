@@ -210,7 +210,8 @@ pub(crate) fn neighbor(
     }
     Err(std::io::Error::other("không tạo được tệp tạm"))
 }
-pub(crate) fn replace_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+/// Ghi qua tệp tạm cùng thư mục rồi thay thế đường dẫn đích.
+pub fn replace_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = neighbor(path, bytes, "tmp")?;
     std::fs::rename(&tmp.0, path)?;
     // Tên tạm đã tự do, không xoá tệp mới của tiến trình khác.
