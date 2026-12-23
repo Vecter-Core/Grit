@@ -1717,6 +1717,7 @@ impl<W: Write> Ctx<'_, W> {
                     let Some(uri) = req_uri(&params) else { continue };
                     if !lock(&self.sh.state).docs.contains_key(uri) { continue; }
                     let changes = params.get("contentChanges").and_then(Value::as_array);
+                    if changes.is_some_and(Vec::is_empty) { continue; }
                     if let Some(items) = changes
                         && items.iter().all(|c| c.get("range").is_none() && c.get("text").is_some_and(Value::is_string))
                         && let Some(text) = items.last().and_then(|c| c.get("text")?.as_str())
