@@ -728,6 +728,15 @@ fn global_init_violations(m: &Module<'_>) -> Vec<String> {
         if name.starts_with("llvm.") {
             continue; // G3
         }
+        use gt_llvm::inkwell::module::Linkage;
+        if !matches!(
+            g.get_linkage(),
+            Linkage::External | Linkage::Internal | Linkage::Private
+        ) {
+            v.push(format!(
+                "GUARDX2-1: linkage của global `{name}` có thể thay định nghĩa"
+            ));
+        }
         let Some(init) = g.get_initializer() else {
             v.push(format!("GUARDX-1: global ngoài `{name}` thiếu bộ khởi tạo"));
             continue;

@@ -1208,3 +1208,7 @@ Cả hai Guard nhận fence thiếu lớp E0503 và atomic có metadata đúng n
 
 ## FB-GUARDX-6 — Chuyển điều khiển và đối số biến thiên (2026-12-23)
 Cả hai Guard nhận indirectbr và va_arg dù hai backend không sinh. Test `guardx_unsupported_instructions`. Chặn hai opcode này qua API. Không đóng tập opcode theo corpus vì các chương trình hợp lệ khác có thể dùng lệnh vắng trong mẫu đo (ví dụ cmpxchg). Giữ G5, quy tắc tên hàm hỗ trợ và R1 của ADR-036.
+
+### FB-GUARDX2-1 (2026-12-23)
+
+chặn global có linkage cho phép thay định nghĩa dù có bộ khởi tạo. Hồi quy trước và sau tối ưu trong guard.rs (guardx2_1).
