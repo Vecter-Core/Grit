@@ -232,7 +232,11 @@ entry:
                 "G0117",
             );
         }
-        reject(&with_data.replace("global @g", "global @pick"), "G0107");
+        // ADR §28.8: tên hàm và tên dữ liệu ở hai không gian riêng ⇒ trùng tên vẫn hợp lệ và chạy đúng
+        assert_eq!(
+            run(&with_data.replace("global @g", "global @pick")),
+            Outcome::Value(Some(value.into()))
+        );
         for mutant in [
             s.replace("fn @pick,", "fn @other,"),
             s.replace(
