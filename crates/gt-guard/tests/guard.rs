@@ -2501,3 +2501,20 @@ fn guardx2_4_calling_convention() {
         guardx_reject(ir, "GUARDX2-4");
     }
 }
+
+#[test]
+fn guardx2_5_backend_calls() {
+    let ctx = Context::create();
+    for key in [
+        "instrument-function-entry-inlined",
+        "instrument-function-exit-inlined",
+        "split-stack",
+    ] {
+        let w = world_from_text(
+            &ctx,
+            &format!("{HDR}define void @f() \"{key}\"=\"hook\" {{ ret void }}"),
+        );
+        w.m.verify().unwrap();
+        assert!(has(&post(&w, &pre_facts(&w.m)), "GUARDX2-5"), "{key}");
+    }
+}
