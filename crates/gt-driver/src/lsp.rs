@@ -165,7 +165,7 @@ fn uri_to_path(uri: &str) -> Option<PathBuf> {
 
 // Kiểm trước khi mở (tránh FIFO), kiểm lại trên handle và chặn cả tệp đang lớn lên.
 fn read_regular(path: &Path, remaining: &mut usize) -> Option<String> {
-    let meta = std::fs::symlink_metadata(path).ok()?;
+    let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() > *remaining as u64 {
         return None;
     }

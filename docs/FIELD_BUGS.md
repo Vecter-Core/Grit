@@ -1186,3 +1186,7 @@ Hover bỏ sót cuối dòng và nhảy qua ký tự ngoài BMP. Lùi về biên
 - **A6:** đích `Call`/`Wipe` có phép chiếu trên local nguyên/logic không quên giá trị (MIR hợp lệ không sinh dạng này).
 - **Test hồi quy:** `gt-invcheck/tests/debt_{cong,break_cong,mir,gave_up,vec_keys}.rs` (test đỏ commit trước commit sửa).
 - **Chạm điều kiện cứng?** Không: `--checks=cross` và `--term=ranking` vẫn mặc định TẮT; không đổi TCB/READINESS.
+
+### FB-LSPX-6 (2026-12-23, bắt khi soát trước lúc gộp)
+
+Bản sửa LSPX-3 xem tệp bằng `symlink_metadata`, nên một `.gt` hay `rig.toml` là liên kết tượng trưng làm mọi tài liệu cùng thư mục báo E9901, trong khi `gritc check` nhận. Từ chối oan, chưa từng ở `main`. Sửa: theo liên kết rồi mới đòi tệp thường (vẫn kiểm trước khi mở để tránh FIFO, kiểm lại trên handle). Hồi quy: `symlinked_source_files_are_read_like_gritc_check`.
