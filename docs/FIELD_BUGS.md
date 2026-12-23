@@ -1205,3 +1205,6 @@ Cả hai Guard nhận metadata tạo giả định về giá trị, alias và s�
 
 ## FB-GUARDX-5 — Đồng bộ (2026-12-23)
 Cả hai Guard nhận fence thiếu lớp E0503 và atomic có metadata đúng nhưng dùng unordered hoặc syncscope riêng. Test `guardx_atomic_scope_and_order`. Yêu cầu E0503 cho fence, chặn unordered và syncscope tường minh. Giữ mọi thứ tự của AtomicOrdering trong Grit, kể cả các thứ tự không xuất hiện trong corpus.
+
+## FB-GUARDX-6 — Chuyển điều khiển và đối số biến thiên (2026-12-23)
+Cả hai Guard nhận indirectbr và va_arg dù hai backend không sinh. Test `guardx_unsupported_instructions`. Chặn hai opcode này qua API. Không đóng tập opcode theo corpus vì các chương trình hợp lệ khác có thể dùng lệnh vắng trong mẫu đo (ví dụ cmpxchg). Giữ G5, quy tắc tên hàm hỗ trợ và R1 của ADR-036.

@@ -1094,6 +1094,14 @@ fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
                         inst.print_to_string().to_string().trim()
                     ));
                 }
+                if matches!(
+                    inst.get_opcode(),
+                    InstructionOpcode::IndirectBr | InstructionOpcode::VAArg
+                ) {
+                    v.push(format!(
+                        "GUARDX-6: {fname}/{bname}: cấm indirectbr và va_arg"
+                    ));
+                }
                 // 3c. không `invoke`/`callbr` (không qua được `callee_name`)
                 if matches!(
                     inst.get_opcode(),
