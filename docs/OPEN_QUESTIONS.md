@@ -86,3 +86,6 @@ Quyết định RESX2 (2026-12-23) chọn A. Parser tạo cùng mẫu con như d
 - `▢ S { v: i32 } ⊐ S { ƒ m(self) → i32 ! ∅ { self::v } }` bị M4 chặn E0309 (1), kể cả khi gọi `self::v()` và có hàm kết hợp v. Grammar tách self khỏi path, ADR-017 §9 chỉ nêu điều kiện có tham số self. A. Chặn ở parser bằng E0101. B. Chặn ở resolver bằng E0201. Đề xuất A theo grammar, tương tự `ƒ f(self) → i32 ! ∅ { 1 }` đã báo E0101 (1). Chưa có quy định bắt buộc E0201 cho trường hợp này.
 
 Quyết định RESX2 giữ E0301 cho độ dài dùng tham số đã khai báo và E0309 cho `self::v`. Thứ tự đảo vẫn cho E0201.
+### GUARDX2-5 (2026-12-23)
+
+Có cấm riêng ba khoá `instrument-function-entry-inlined`, `instrument-function-exit-inlined`, `split-stack` sau tối ưu như G10 đã làm với stack probe để tránh lời gọi do backend chèn không? Đề xuất cấm đúng ba khoá này và giữ quy tắc chung G7.

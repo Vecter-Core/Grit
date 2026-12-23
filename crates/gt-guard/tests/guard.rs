@@ -2432,3 +2432,72 @@ fn guardx_attribute_boundaries() {
     assert!(has(&w.check(), "GUARDX-2"));
     assert!(has(&post(&w, &pre_facts(&w.m)), "GUARDX-2"));
 }
+
+#[test]
+fn guardx2_1_global_linkage() {
+    for linkage in [
+        "available_externally",
+        "common",
+        "weak",
+        "linkonce",
+        "weak_odr",
+        "linkonce_odr",
+    ] {
+        guardx_reject(
+            &format!("@g = {linkage} global ptr null\ndefine void @f() {{ ret void }}"),
+            "GUARDX2-1",
+        );
+    }
+}
+
+#[test]
+fn guardx2_2_memory() {
+    let ctx = Context::create();
+    let w = world_from_text(
+        &ctx,
+        &format!(
+            "{HDR}declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\ndefine void @f() {{ret void}}"
+        ),
+    );
+    assert_eq!(w.check(), Vec::<String>::new());
+    let copy = w.m.get_function("llvm.memcpy.p0.p0.i64").unwrap();
+    copy.add_attribute(
+        AttributeLoc::Function,
+        ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("memory"), 0),
+    );
+    w.m.verify().unwrap();
+    assert!(has(&w.check(), "GUARDX2-2"));
+    assert!(has(&post(&w, &pre_facts(&w.m)), "GUARDX2-2"));
+}
+
+#[test]
+fn guardx2_3_named_metadata() {
+    for key in [
+        "llvm.dependent-libraries",
+        "llvm.linker.options",
+        "llvm.module.flags",
+        "other",
+    ] {
+        guardx_reject(
+            &format!(
+                "define void @f() {{ ret void }}\n!{key} = !{{!0}}\n!0 = !{{i32 1, !\"x\", i32 1}}"
+            ),
+            "GUARDX2-3",
+        );
+    }
+}
+
+#[test]
+fn guardx2_4_calling_convention() {
+    for ir in [
+        "define fastcc void @f() { ret void }",
+        "declare coldcc void @gritrt_exit(i32)\ndefine void @f() { ret void }",
+        "define void @f() { call fastcc void @f()\nret void }",
+        "define void @f(ptr %p) { call coldcc void %p()\nret void }",
+        "define void @f() gc \"shadow-stack\" { ret void }",
+        "define void @f() partition \"a\" { ret void }",
+        "define void @f() personality ptr @f { ret void }",
+    ] {
+        guardx_reject(ir, "GUARDX2-4");
+    }
+}

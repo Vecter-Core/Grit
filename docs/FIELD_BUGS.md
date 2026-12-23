@@ -1212,3 +1212,18 @@ Cả hai Guard nhận indirectbr và va_arg dù hai backend không sinh. Test `g
 ## FB-RESX-3 — ICE khi tên trường viết tắt là biến thể (2026-12-23, ĐÓNG)
 
 `▢ S { Some: i32 } ƒ f(s: S) → i32 ! ∅ { ⌥ s { S { Some } ↦ 1, } }` gây E9901 (exit 2, không sinh mã). Viết `Some: Some` cho E0301 (1), lặp `Some, Some` cho E0304 (1). M3 ghi biến thể theo ADR-017 §8, M4 coi trường viết tắt là binding và wildcard, M5 cần định danh khai báo nên ICE. Xem RESX-3 trong OPEN_QUESTIONS, kể cả ca hợp lệ. Chuẩn hoá tại parser theo phương án A. Tắt sửa trong bản sao làm 10 ca refgen hợp lệ gặp lại E9901.
+### FB-GUARDX2-1 (2026-12-23)
+
+chặn global có linkage cho phép thay định nghĩa dù có bộ khởi tạo. Hồi quy trước và sau tối ưu trong guard.rs (guardx2_1).
+
+### FB-GUARDX2-2 (2026-12-23)
+
+kiểm giá trị memory trên khai báo intrinsic. Hồi quy trước và sau tối ưu trong guard.rs (guardx2_2).
+
+### FB-GUARDX2-3 (2026-12-23)
+
+chỉ cho metadata có tên gt.attest và gt.instances ở cấp module. Hồi quy trước và sau tối ưu trong guard.rs (guardx2_3).
+
+### FB-GUARDX2-4 (2026-12-23)
+
+chặn quy ước gọi khác C và gc, partition, personality trên hàm. Hồi quy trước và sau tối ưu trong guard.rs (guardx2_4).

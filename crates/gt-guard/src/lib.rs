@@ -462,6 +462,15 @@ fn module_text_violations(m: &Module<'_>) -> Vec<String> {
     let mut v = Vec::new();
     let text = m.print_to_string().to_string();
     for line in text.lines() {
+        // LLVM in nút đánh số và metadata có tên ở đầu dòng.
+        if let Some(rest) = line.strip_prefix('!') {
+            let key = rest.split_ascii_whitespace().next().unwrap_or_default();
+            if !matches!(key, ATTEST_KEY | INSTANCES_KEY) && key.parse::<u64>().is_err() {
+                v.push(format!(
+                    "GUARDX2-3: metadata cấp module `{key}` không được phép"
+                ));
+            }
+        }
         // G14 (V4-12): lưới văn bản của `section` (dòng mức đỉnh; tiền lọc rẻ trước khi bỏ tên)
         if (line.starts_with("define") || line.starts_with("declare") || line.starts_with('@'))
             && line.contains("section")
@@ -478,6 +487,13 @@ fn module_text_violations(m: &Module<'_>) -> Vec<String> {
                 .find(|w| matches!(w.as_str(), "prefix" | "prologue"))
         {
             v.push(format!("GUARDX-2: dữ liệu `{key}` trên hàm"));
+        }
+        if (line.starts_with("define ") || line.starts_with("declare "))
+            && let Some(key) = keywords(line)
+                .into_iter()
+                .find(|w| matches!(w.as_str(), "gc" | "partition" | "personality"))
+        {
+            v.push(format!("GUARDX2-4: hàm có `{key}`"));
         }
         if line.starts_with("module asm") {
             v.push(format!("`module asm` bị cấm: {}", line.trim()));
@@ -507,6 +523,9 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
     let mut v = Vec::new();
     for f in m.get_functions() {
         let fname = f.get_name().to_string_lossy().into_owned();
+        if f.get_call_conventions() != 0 {
+            v.push(format!("GUARDX2-4: quy ước gọi khác C trên `{fname}`"));
+        }
         let mut probe_ok = false;
         // G13 (V4-38d, `docs/TCB_INTRINSICS.md` mục G): TRƯỚC tối ưu, hàm KHÔNG tên `llvm.*` (có thân hoặc chỉ khai báo) không mang thuộc tính nào ở trả về/tham số
         // (`noalias`/`sret`/`byval`/`nonnull`/`noundef`/`dereferenceable`/`align`/`range`…: lời hứa với tối ưu hoá). Khai báo `llvm.*`: LLVM tự gắn thuộc tính ⇒ loại.
@@ -557,6 +576,15 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
                 v.push(format!(
                     "GUARDX-2: thuộc tính hàm ngoài danh sách cho phép trên `{fname}`"
                 ));
+            } else if a.get_enum_kind_id() == Attribute::get_named_enum_kind_id("memory") {
+                // LLVM 20 ModRef.h: ArgMem ở hai bit thấp, ModRef = 3, None = 0.
+                let expected = match fname.as_str() {
+                    "llvm.memcpy.p0.p0.i64" | "llvm.memmove.p0.p0.i64" => 3,
+                    _ => 0,
+                };
+                if a.get_enum_value() != expected {
+                    v.push(format!("GUARDX2-2: memory không khớp intrinsic `{fname}`"));
+                }
             }
         }
         if f.count_basic_blocks() > 0 && !probe_ok {
@@ -592,6 +620,11 @@ fn call_site_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
                 let Ok(call) = CallSiteValue::try_from(inst) else {
                     continue;
                 };
+                if call.get_call_convention() != 0 {
+                    v.push(format!(
+                        "GUARDX2-4: điểm gọi khác quy ước C trong `{fname}`"
+                    ));
+                }
                 let callee = call.get_called_fn_value();
                 let cname = callee.map(|c| c.get_name().to_string_lossy().into_owned());
                 let shown = match &cname {
@@ -727,6 +760,15 @@ fn global_init_violations(m: &Module<'_>) -> Vec<String> {
         let name = g.get_name().to_string_lossy().into_owned();
         if name.starts_with("llvm.") {
             continue; // G3
+        }
+        use gt_llvm::inkwell::module::Linkage;
+        if !matches!(
+            g.get_linkage(),
+            Linkage::External | Linkage::Internal | Linkage::Private
+        ) {
+            v.push(format!(
+                "GUARDX2-1: linkage của global `{name}` có thể thay định nghĩa"
+            ));
         }
         let Some(init) = g.get_initializer() else {
             v.push(format!("GUARDX-1: global ngoài `{name}` thiếu bộ khởi tạo"));
