@@ -811,3 +811,20 @@ fn drvx_timeout_api_forwards_non_utf8_bytes() {
     assert!(child.status.success());
     assert!(child.stdout.contains(&0xff));
 }
+
+/// FB-RIGX-8: đích chỉ-đọc không được để lại tệp tạm (Windows không xoá được tệp tạm mang thuộc tính chỉ-đọc).
+#[test]
+fn rigx_readonly_target_leaves_no_temp() {
+    let d = scratch("fmt_readonly");
+    let f = write(&d, "m.gt", "ƒ main()→u8 ! ∅{1u8}\n");
+    let old = std::fs::metadata(&f).unwrap().permissions();
+    let mut ro = old.clone();
+    ro.set_readonly(true);
+    std::fs::set_permissions(&f, ro).unwrap();
+    let o = gritc().arg("fmt").arg(&f).output().unwrap();
+    let left = std::fs::read_dir(&d).unwrap().count();
+    let changed = std::fs::read_to_string(&f).unwrap().contains(" → ");
+    std::fs::set_permissions(&f, old).unwrap();
+    assert_eq!(left, 1);
+    assert_eq!(code(&o) == 0, changed);
+}

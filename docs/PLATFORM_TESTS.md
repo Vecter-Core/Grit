@@ -42,6 +42,8 @@
 | `crates/rig/tests/rig.rs::add_control_path` | chỉ unix | tên thư mục chứa ký tự điều khiển (V4-33); Windows không cho tên như vậy |
 | `crates/gt-driver/tests/release_traps.rs::abort_exit_code_does_not_depend_on_a_writable_stderr` | chỉ unix | cần `/dev/full` để ghi `stderr` luôn lỗi (FB-RTX-1); Windows không có thiết bị tương đương |
 | `crates/gt-driver/tests/cli.rs::drvx_bad_arg` | chỉ unix | đối số dòng lệnh không phải UTF-8 (FB-DRVX-2); dựng bằng `OsStrExt` của unix |
+| `crates/gt-driver/tests/cli.rs::rigx_fmt_preserves_mode` | chỉ unix | kiểm bit quyền bằng PermissionsExt (FB-RIGX-7) |
+| `crates/rig/tests/rig.rs::rigx_lock_preserves_mode` | chỉ unix | kiểm bit quyền bằng PermissionsExt (FB-RIGX-7) |
 | `crates/gt-driver/tests/cli.rs::drvx_fmt_link` | chỉ unix | `gritc fmt` trên liên kết tượng trưng (FB-DRVX-3); Windows cần quyền riêng để tạo liên kết |
 | `crates/rig/tests/rig.rs::new_quote_path` | chỉ unix | `GRIT_STD` ở đường dẫn chứa dấu `"` (V4-33); Windows không cho `"` trong tên tệp |
 
@@ -71,5 +73,3 @@ Danh sách `--list` Windows nay 1059 mục (thêm 3 test `gt-term/tests/limit_hi
 Năm test rig dùng chung đã bổ sung theo tên hàm vào danh sách Windows dự kiến. Windows thật CHƯA KIỂM. Không thêm ca chỉ Unix.
 
 `add_disabled_header`, `add_existing_before_package`, `add_final_comment`, `add_spaced_commented_header`, `add_spaced_header`.
-
-RIGX-7 (2026-12-23) — `rigx_fmt_preserves_mode`, `rigx_lock_preserves_mode` chỉ chạy trên Unix vì kiểm bit quyền bằng PermissionsExt.

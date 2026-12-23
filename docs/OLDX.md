@@ -8,7 +8,7 @@ Mốc trước sửa e5185d7c. Mỗi mẫu chạy lần lượt `gritc check FIL
 
 ### bcA20.gt
 
-```grit
+```text
 ▢ Node<'a> { next: &'a Node<'a>, v: i32 }
 ƒ bad<'a>(init: &'a Node<'a>) → i32 ! ∅ {
 μn ≔ Node { next: init, v: 1 };
@@ -22,7 +22,7 @@ Exit 0 / 0 / 0 · chạy xong (backend: interpreter); main trả về Int(0, I32
 
 ### bcA21.gt
 
-```grit
+```text
 ▢ Node<'a> { next: Option<&'a Node<'a>>, v: i32 }
 ƒ main() → i32 ! ∅ {
   μn ≔ Node { next: None, v: 1 };
@@ -60,7 +60,7 @@ Có E0404 theo chính sách FB-V3-06. Có giữ Drop sâu trên toàn Pair hay x
 
 ### bcA60.gt
 
-```grit
+```text
 ▢ G { v: i32 }
 ⊐ Drop for G { ƒ drop(&!self) ! ∅ { } }
 ▢ Pair<'a> { r: &!'a i32, g: G }
@@ -79,7 +79,7 @@ Không tới MIR. Edition 2 bác Option<!> bằng E0314. Không suy luận về 
 
 ### mirB20.gt
 
-```grit
+```text
 ƒ f(o: Option<!>, c: bool) → Option<i32> ! ∅ {
   x: i32 ≔ ⎇ c { o? } ⇝ { 42 };
   Some(x)
@@ -95,7 +95,7 @@ Không thấy đảo thứ tự giữa hai backend. Tổng 3 không phân biệt
 
 ### mirB40.gt
 
-```grit
+```text
 ▢ G<'a> { log: &!'a u64, tag: u64 }
 ⊐ <'a> Drop for G<'a> { ƒ drop(&!self) ! ∅ { *self.log ← *self.log *% 10u64 +% self.tag; } }
 ƒ main() → u64 ! ∅ {
@@ -112,7 +112,7 @@ Exit 0 / 0 / 0 · chạy xong (backend: interpreter); main trả về Int(3, U64
 
 ### mirB41.gt
 
-```grit
+```text
 ▢ G<'a> { log: &!'a u64, tag: u64 }
 ⊐ <'a> Drop for G<'a> { ƒ drop(&!self) ! ∅ { *self.log ← *self.log *% 10u64 +% self.tag; } }
 ƒ main() → u64 ! ∅ {
@@ -129,7 +129,7 @@ Exit 0 / 0 / 0 · chạy xong (backend: interpreter); main trả về Int(1, U64
 
 ### mirB42.gt
 
-```grit
+```text
 ƒ probe(t: u64) → u64 ! ∅ { 10u64 / (t - 1u64) }
 ▢ G { tag: u64 }
 ⊐ Drop for G { ƒ drop(&!self) ! ∅ {
@@ -167,7 +167,7 @@ Exit 0 / 0 / 0 · chạy xong (backend: interpreter); main trả về Int(3, U32
 
 ### mirA30.gt
 
-```grit
+```text
 ƒ main() → i32 ! ∅ {
   μn ≔ 1i32;
   r: &!i32 ≔ &!n;
@@ -213,7 +213,7 @@ Exit 0 / 0 / 0 · chạy xong (backend: interpreter); main trả về Int(1, U64
 
 ### mirA41.gt
 
-```grit
+```text
 ▢ M<'a> { r: &!'a u64 }
 ⊐ <'a> Drop for M<'a> { ƒ drop(&!self) ! ∅ { *self.r ← 1u64; } }
 ƒ mk<'a>(r: &!'a u64) → M<'a> ! ∅ { M { r: r } }
@@ -233,7 +233,7 @@ Không tới thông dịch vì &str không Send. Mutex::with từ chối Vec::pu
 
 ### interp50.gt
 
-```grit
+```text
 ƒ main() → i32 ! {div} {
   spawn(core::abort, "x");
   0
@@ -244,7 +244,7 @@ Exit 1 / 1 / 1 · E0501, E0301, E0313
 
 ### interp51.gt
 
-```grit
+```text
 #level("1")
 ▢ Lo { }
 ƒ main() ! {mem, lock(Lo)} {
@@ -263,7 +263,7 @@ Không tái hiện qua nguồn hợp lệ. M6 chặn trả tham chiếu local. M
 
 ### interp60.gt
 
-```grit
+```text
 ƒ bad<'a>() → &'a i32 ! ∅ { x ≔ 42; &x }
 ƒ main() → i32 ! ∅ { *bad() }
 ```
@@ -276,7 +276,7 @@ FB-LEX-1 đã chặn U+180F trong tên và U+206A trong chuỗi.
 
 ### lex20.gt
 
-```grit
+```text
 ƒ main() → i32 ! ∅ { x᠏ ≔ 2; x᠏ }
 ```
 
@@ -284,7 +284,7 @@ Exit 1 / 1 / 1 · E1202, E1202
 
 ### lex21.gt
 
-```grit
+```text
 ƒ main() → i32 ! ∅ { s ≔ "⁪"; 0 }
 ```
 
@@ -296,7 +296,7 @@ FB-LEX-1 đã chặn cả hai tên biến thể.
 
 ### lex30.gt
 
-```grit
+```text
 ƒ main() → i32 ! ∅ {
   𝜇 ≔ 1i32;
   x𝐚 ≔ 2i32;
@@ -312,7 +312,7 @@ Cả hai lỗi đều sinh E0101. Không lọt qua driver. Hình dạng token ph
 
 ### lex40.gt
 
-```grit
+```text
 ƒ main() → i32 ! ∅ {
   s ≔ "\q";
   n ≔ 0xi32;
@@ -371,7 +371,7 @@ Cùng ba lệnh, edition mặc định. Không có Drop tự định nghĩa. Hà
 
 1/1/1 · E0406
 
-```grit
+```text
 ▢ Node<'a> { next: &'a Node<'a>, v: i32 }
 ƒ f<'a>(a: &'a Node<'a>) → &'a Node<'a> ! ∅ { a }
 ƒ bad<'a>(init: &'a Node<'a>) → i32 ! ∅ {
@@ -386,7 +386,7 @@ n.next ← f(&n);
 
 1/1/1 · E0406
 
-```grit
+```text
 ▢ Node<'a> { next: [&'a Node<'a>; 1], v: i32 }
 ƒ bad<'a>(init: &'a Node<'a>) → i32 ! ∅ {
 i ≔ 0usize;
@@ -401,7 +401,7 @@ n.next[i] ← &n;
 
 1/1/1 · E0301
 
-```grit
+```text
 ▢ L<'a> { next: &'a L<'a>, v: i32 }
 ƒ walk<'a>(a: &'a L<'a>) → i32 ! ∅ {
   μp ≔ a;
@@ -415,7 +415,7 @@ n.next[i] ← &n;
 
 1/1/1 · E0406
 
-```grit
+```text
 ▢ Node<'a> { next: [&'a Node<'a>; 1], v: i32 }
 ƒ bad<'a>(init: &'a Node<'a>) → i32 ! ∅ {
 μn ≔ Node { next: [init], v: 1 };
@@ -486,7 +486,7 @@ n.next[0] ← &n;
 
 1/1/1 · E0308
 
-```grit
+```text
 ■ A: [i32; 1] ≔ [3];
 ƒ main() → i32 ! ∅ { A[0] ← 2; A[0] }
 ```
@@ -495,7 +495,7 @@ n.next[0] ← &n;
 
 1/1/1 · E0406
 
-```grit
+```text
 ▢ Node<'a> { next: &'a Node<'a>, v: i32 }
 ƒ bad<'a>(init: &'a Node<'a>) → i32 ! ∅ {
 μn ≔ Node { next: init, v: 1 };
@@ -510,7 +510,7 @@ r ≔ &!n;
 
 1/1/1 · E0406
 
-```grit
+```text
 ▢ Node<'a> { next: &'a Node<'a>, v: i32 }
 ƒ bad<'a>(init: &'a Node<'a>) → i32 ! ∅ {
 μn ≔ Node { next: init, v: 1 };
