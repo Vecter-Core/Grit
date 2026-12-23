@@ -1251,3 +1251,7 @@ Hai tệp ở thư mục khác chiếm gần 64 MiB làm dự án nhỏ bị E99
 ## FB-LSPX-12 — stdout đầy chặn cập nhật bộ đệm (2026-12-23)
 
 Máy khách không đọc stdout (ống 65536 byte), chỉ ghi được 73728/183000 byte thông báo tiếp theo. Khoá đầu ra trước khi kiểm thế hệ, nhả khoá trạng thái trước I/O ở cả hai luồng. Các phản hồi vẫn phải chờ khách đọc. Hồi quy `lspx12_blocked_publish_allows_reading_changes`.
+
+### FB-GUARDX2-5 (2026-12-23)
+
+Sau tối ưu, ba thuộc tính nêu trong GUARDX2-5 có thể làm backend chèn lời gọi. Test a18de6e8 đỏ trước sửa. Kiểm khoá ngay cạnh G10 trên cả định nghĩa và khai báo.

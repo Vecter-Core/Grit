@@ -562,6 +562,16 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
                     }
                     continue;
                 }
+                if matches!(
+                    key.as_str(),
+                    "instrument-function-entry-inlined"
+                        | "instrument-function-exit-inlined"
+                        | "split-stack"
+                ) {
+                    v.push(format!(
+                        "GUARDX2-5: `{key}` có thể chèn lời gọi trong backend trên `{fname}`"
+                    ));
+                }
                 if STACK_PROBE_DISABLERS.contains(&key.as_str()) {
                     v.push(format!(
                         "G10 stack probe: {fname}: `{key}` tắt/nới stack probe bị cấm"

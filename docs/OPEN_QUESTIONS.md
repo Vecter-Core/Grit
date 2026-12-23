@@ -89,3 +89,5 @@ Quyết định RESX2 giữ E0301 cho độ dài dùng tham số đã khai báo 
 ### GUARDX2-5 (2026-12-23)
 
 Có cấm riêng ba khoá `instrument-function-entry-inlined`, `instrument-function-exit-inlined`, `split-stack` sau tối ưu như G10 đã làm với stack probe để tránh lời gọi do backend chèn không? Đề xuất cấm đúng ba khoá này và giữ quy tắc chung G7.
+
+**Trả lời (2026-12-23, GUARDX3).** Đồng ý cấm đúng ba khoá trên tại bước kiểm thuộc tính hàm cùng G10. Giữ G7 cho các khoá khác.
