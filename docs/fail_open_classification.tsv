@@ -57,18 +57,19 @@ crates/gt-codegen-llvm/src/lower.rs	5078	unwrap_or	AN TOÀN		get_abi_size của 
 crates/gt-codegen-llvm/src/ssa_agg.rs	34	_ =>	AN TOÀN		V4-38 `weight`: nhánh còn lại là số nguyên/thực/con trỏ = 1 ô (vô hướng); aggregate, vectơ, vectơ co giãn có nhánh riêng ở trên	_ => Some(1),
 crates/gt-codegen-llvm/src/ssa_agg.rs	46	unwrap_or	AN TOÀN		V4-38: tràn `u64` khi tính trọng số (None) ⇒ `u64::MAX` > trần ⇒ TỪ CHỐI (fail-closed)	let w = weight(t, &mut memo).unwrap_or(u64::MAX);
 crates/gt-conc/src/lib.rs	74	_ =>	AN TOÀN		không truy ngược được biến thể ordering ⇒ None ⇒ E0503 (từ chối)	_ => None,
-crates/gt-conc/src/lib.rs	126	_ =>	AN TOÀN		các terminator còn lại (Goto/Return/Unreachable/Drop) không mang toán hạng; Call/SwitchInt/Assert đã xử lý	_ => {}
-crates/gt-conc/src/lib.rs	204	unwrap_or	AN TOÀN		chỉ là tên hiển thị trong thông báo	let name = |v: u32| NAMES.get(v as usize).copied().unwrap_or("?");
-crates/gt-conc/src/lib.rs	205	unwrap_or	GHI NHẬN		thiếu tham số ordering mặc định thành SeqCst (hợp lệ cho mọi thao tác) nên sẽ không kiểm nếu chữ ký prelude trôi khỏi dạng (load 1, store 1, compare_exchange 2 ordering); đã kiểm prelude đúng và người dùng không thể thêm impl Atomic (E0311) nên chưa với tới	let o = |k: usize| ords.get(k).and_then(|x| x.1).unwrap_or(4);
-crates/gt-conc/src/lib.rs	233	_ =>	AN TOÀN		các phương thức Atomic khác (fetch_*, exchange...) chấp nhận mọi ordering	_ => None,
-crates/gt-driver/src/cli.rs	114	_ =>	AN TOÀN		ADR-P2-09 --edition=N: giá trị không phải số nguyên đã hỗ trợ ⇒ Err ⇒ mã 3 (fail-closed)	_ => {
-crates/gt-driver/src/cli.rs	200	is_some_and	AN TOÀN		Chỉ lọc phần mở rộng .gt; mỗi DirEntry trước đó đã map_err thành lỗi trả về, không âm thầm bỏ lỗi đọc mục.	if q.extension().is_some_and(|x| x == "gt") {
-crates/gt-driver/src/cli.rs	223	_ =>	AN TOÀN		GRITC_FAULT sai dạng ⇒ không bơm lỗi; chỉ dùng để làm gritc từ chối thêm khi kiểm thử.	_ => None,
-crates/gt-driver/src/cli.rs	338	let _ =	AN TOÀN		Dọn thư mục tạm sau khi chạy; không ảnh hưởng phán quyết.	let _ = std::fs::remove_dir_all(&dir);
-crates/gt-driver/src/cli.rs	450	unwrap_or	AN TOÀN		Chỉ in giá trị trả về khi chạy xong; không ảnh hưởng phán quyết/mã thoát.	rr.value.as_deref().unwrap_or("()")
-crates/gt-driver/src/cli.rs	503	ok()?	AN TOÀN	FB-V4-21	`check` trả Err chỉ với đầu vào không hợp lệ (trùng tên, quá cỡ); `None` ở cả hai phía = không có thông tin, so bằng nhau; chỉ MỘT phía `None` vẫn bị `fmt_preserves_check` từ chối (không ghi)	let res = check(&inputs, &opts).ok()?;
-crates/gt-driver/src/cli.rs	564	let _ =	AN TOÀN		Dọn tệp tạm của fmt; lỗi ghi đã trả usage_err trước đó.	let _ = std::fs::remove_file(&tmp);
-crates/gt-driver/src/cli.rs	665	let _ =	AN TOÀN		dọn thư mục tạm của `gritc doctor`; xoá không được chỉ để lại rác, không ảnh hưởng phán quyết	let _ = std::fs::remove_dir_all(probe);
+crates/gt-conc/src/lib.rs	127	_ =>	AN TOÀN		các terminator còn lại (Goto/Return/Unreachable/Drop) không mang toán hạng; Call/SwitchInt/Assert đã xử lý	_ => {}
+crates/gt-conc/src/lib.rs	197	unwrap_or	AN TOÀN		chỉ là tên hiển thị trong thông báo	let name = |v: u32| NAMES.get(v as usize).copied().unwrap_or("?");
+crates/gt-conc/src/lib.rs	198	unwrap_or	GHI NHẬN		thiếu tham số ordering mặc định thành SeqCst (hợp lệ cho mọi thao tác) nên sẽ không kiểm nếu chữ ký prelude trôi khỏi dạng (load 1, store 1, compare_exchange 2 ordering); đã kiểm prelude đúng và người dùng không thể thêm impl Atomic (E0311) nên chưa với tới	let o = |k: usize| ords.get(k).and_then(|x| x.1).unwrap_or(4);
+crates/gt-conc/src/lib.rs	226	_ =>	AN TOÀN		các phương thức Atomic khác (fetch_*, exchange...) chấp nhận mọi ordering	_ => None,
+crates/gt-driver/src/cli.rs	87	unwrap_or_default	AN TOÀN		`split` luôn có phần tử đầu; giá trị mặc định rỗng không khớp cờ nào và bị nhánh phân tích từ chối	let applicable = match a.split('=').next().unwrap_or_default() {
+crates/gt-driver/src/cli.rs	93	_ =>	AN TOÀN		đối số không nằm trong bảng cờ theo lệnh thì để `match` ngay dưới xử lý: cờ lạ vẫn là lỗi dùng sai	_ => true,
+crates/gt-driver/src/cli.rs	125	_ =>	AN TOÀN		ADR-P2-09 --edition=N: giá trị không phải số nguyên đã hỗ trợ ⇒ Err ⇒ mã 3 (fail-closed)	_ => {
+crates/gt-driver/src/cli.rs	211	is_some_and	AN TOÀN		Chỉ lọc phần mở rộng .gt; mỗi DirEntry trước đó đã map_err thành lỗi trả về, không âm thầm bỏ lỗi đọc mục.	if q.extension().is_some_and(|x| x == "gt") {
+crates/gt-driver/src/cli.rs	234	_ =>	AN TOÀN		GRITC_FAULT sai dạng ⇒ không bơm lỗi; chỉ dùng để làm gritc từ chối thêm khi kiểm thử.	_ => None,
+crates/gt-driver/src/cli.rs	353	let _ =	AN TOÀN		Dọn thư mục tạm sau khi chạy; không ảnh hưởng phán quyết.	let _ = std::fs::remove_dir_all(&dir);
+crates/gt-driver/src/cli.rs	470	unwrap_or	AN TOÀN		Chỉ in giá trị trả về khi chạy xong; không ảnh hưởng phán quyết/mã thoát.	rr.value.as_deref().unwrap_or("()")
+crates/gt-driver/src/cli.rs	523	ok()?	AN TOÀN	FB-V4-21	`check` trả Err chỉ với đầu vào không hợp lệ (trùng tên, quá cỡ); `None` ở cả hai phía = không có thông tin, so bằng nhau; chỉ MỘT phía `None` vẫn bị `fmt_preserves_check` từ chối (không ghi)	let res = check(&inputs, &opts).ok()?;
+crates/gt-driver/src/cli.rs	680	let _ =	AN TOÀN		dọn thư mục tạm của `gritc doctor`; xoá không được chỉ để lại rác, không ảnh hưởng phán quyết	let _ = std::fs::remove_dir_all(probe);
 crates/gt-driver/src/crosscheck.rs	37	unwrap_or_default	AN TOÀN		R1: bộ xác nhận chéo bị ngắt/ICE ⇒ tập rỗng ⇒ GIỮ mọi Assert (fail-closed; chỉ thêm kiểm, không bao giờ bớt)	gt_stack::run_with_big_stack(run).unwrap_or_default()
 crates/gt-driver/src/lsp.rs	85	is_some_and	AN TOÀN		`Content-Length` lặp với giá trị khác ⇒ trả lỗi khung; lần đầu hoặc trùng giá trị thì hợp lệ	if len.replace(value).is_some_and(|old| old != value) {
 crates/gt-driver/src/lsp.rs	120	unwrap_or	AN TOÀN		LSP bước 1 (2026-12-15), ngoài TCB, chỉ hiển thị: cắt chuỗi/ép kiểu an toàn; thông báo sai dạng bị bỏ (không có id); truy vấn hover/định nghĩa/ký hiệu lỗi hoặc quá hạn ⇒ null/[] (KHÔNG phải chẩn đoán); chẩn đoán lỗi/quá hạn ⇒ E9901 (tests/lsp_serve.rs)	let before = text.get(..off).unwrap_or("");
@@ -121,15 +122,12 @@ crates/gt-driver/src/native.rs	190	ok()?	AN TOÀN		GRITC_FAULT chỉ để chèn
 crates/gt-driver/src/native.rs	204	_ =>	AN TOÀN		Giá trị post: lạ ⇒ không chèn lỗi nào; harness test, không ảnh hưởng an toàn của build thường.	_ => None,
 crates/gt-driver/src/native.rs	222	_ =>	AN TOÀN		Giá trị ir: lạ ⇒ không chèn lỗi; như trên.	_ => None,
 crates/gt-driver/src/native.rs	295	let _ =	AN TOÀN		GRITC_DUMP_IR chỉ ghi IR chẩn đoán; lỗi ghi bị bỏ qua, không đổi kết quả.	let _ = std::fs::write(p, &compiled.ir);
-crates/gt-driver/src/native.rs	349	let _ =	AN TOÀN		Dọn tệp .obj tạm sau liên kết; lỗi xoá không đổi kết quả build.	let _ = std::fs::remove_file(&obj);
-crates/gt-driver/src/native.rs	353	let _ =	AN TOÀN		Liên kết thất bại ⇒ xoá exe rồi trả NativeError::Link; lỗi xoá không biến thất bại thành thành công.	let _ = std::fs::remove_file(out);
-crates/gt-driver/src/native.rs	380	let _ =	GHI NHẬN		Xoá .result cũ trước khi chạy; nếu xoá thất bại (quyền) mà chương trình chết trước khi ghi thì `value` có thể là của lần chạy trước. Chỉ ảnh hưởng giá trị báo cáo của run_exe (công cụ test/run), không phán quyết an toàn.	let _ = std::fs::remove_file(&result_file);
-crates/gt-driver/src/native.rs	400	is_some_and	AN TOÀN		limit=None ⇒ không giới hạn thời gian (đúng nghĩa); chỉ cho chạy exe, không phải phán quyết.	if limit.is_some_and(|l| start.elapsed() > l) {
-crates/gt-driver/src/native.rs	401	let _ =	AN TOÀN		Bỏ qua kết quả kill khi quá hạn; vẫn trả TimedOut ⇒ RunEnd::Limit (không báo thành công).	let _ = child.kill();
-crates/gt-driver/src/native.rs	402	let _ =	AN TOÀN		Bỏ qua kết quả wait sau kill; vẫn trả TimedOut.	let _ = child.wait();
-crates/gt-driver/src/native.rs	409	unwrap_or_default	AN TOÀN		stderr đọc không được ⇒ rỗng; mã thoát 70 vẫn thành Aborted (lý do "unknown"), không thành Normal.	let err = std::fs::read_to_string(&err_file).unwrap_or_default();
-crates/gt-driver/src/native.rs	410	unwrap_or_default	AN TOÀN		stdout đọc không được ⇒ rỗng; chỉ ảnh hưởng nội dung in lại, không ảnh hưởng RunEnd.	let out = std::fs::read_to_string(&out_file).unwrap_or_default();
-crates/gt-driver/src/native.rs	412	let _ =	AN TOÀN		Dọn tệp phụ; không ảnh hưởng kết quả.	let _ = std::fs::remove_file(f);
+crates/gt-driver/src/native.rs	351	let _ =	AN TOÀN		Liên kết thất bại ⇒ xoá exe rồi trả NativeError::Link; lỗi xoá không biến thất bại thành thành công.	let _ = std::fs::remove_file(out);
+crates/gt-driver/src/native.rs	387	let _ =	GHI NHẬN		Xoá .result cũ trước khi chạy; nếu xoá thất bại (quyền) mà chương trình chết trước khi ghi thì `value` có thể là của lần chạy trước. Chỉ ảnh hưởng giá trị báo cáo của run_exe (công cụ test/run), không phán quyết an toàn.	let _ = std::fs::remove_file(&result_file);
+crates/gt-driver/src/native.rs	407	is_some_and	AN TOÀN		limit=None ⇒ không giới hạn thời gian (đúng nghĩa); chỉ cho chạy exe, không phải phán quyết.	if limit.is_some_and(|l| start.elapsed() > l) {
+crates/gt-driver/src/native.rs	408	let _ =	AN TOÀN		Bỏ qua kết quả kill khi quá hạn; vẫn trả TimedOut ⇒ RunEnd::Limit (không báo thành công).	let _ = child.kill();
+crates/gt-driver/src/native.rs	409	let _ =	AN TOÀN		Bỏ qua kết quả wait sau kill; vẫn trả TimedOut.	let _ = child.wait();
+crates/gt-driver/src/native.rs	419	let _ =	AN TOÀN		Dọn tệp phụ; không ảnh hưởng kết quả.	let _ = std::fs::remove_file(f);
 crates/gt-driver/src/pipeline.rs	245	_ =>	AN TOÀN		alias chỉ gọi SAU khi pass cha đã chạy xong (Done) và chỉ ghi Done khi không có Fault chèn; để kiểm cổng.	_ => self.record(name, PassStatus::Done),
 crates/gt-driver/src/ranking.rs	48	unwrap_or_default	AN TOÀN		R8: bộ đoán/kiểm hạng bị ngắt/ICE ⇒ không có đầu vòng nào được chứng nhận ⇒ GIỮ E0701 (fail-closed; `--term=ranking` chỉ bớt lỗi khi có chứng nhận kernel)	gt_stack::run_with_big_stack(run).unwrap_or_default()
 crates/gt-driver/src/render.rs	139	let _ =	AN TOÀN		write! vào String không thể lỗi; chỉ định dạng đầu ra.	let _ = write!(
@@ -145,8 +143,6 @@ crates/gt-driver/src/render.rs	270	is_some_and	AN TOÀN		Chỉ ẩn ghi chú N�
 crates/gt-driver/src/render.rs	291	let _ =	AN TOÀN		write! vào String không thể lỗi; chỉ định dạng đầu ra.	let _ = write!(
 crates/gt-driver/src/render.rs	301	let _ =	AN TOÀN		write! vào String không thể lỗi; chỉ định dạng đầu ra.	let _ = write!(out, "; pass hỏng: {}", failed.join(", "));
 crates/gt-driver/src/render.rs	304	let _ =	AN TOÀN		write! vào String không thể lỗi; chỉ định dạng đầu ra.	let _ = write!(out, " (ghi chú ẩn; GRIT_NOTES=1 hoặc --json để xem)");
-crates/gt-driver/src/runner.rs	173	let _ =	AN TOÀN		dọn tệp tạm khi ghi lỗi; lỗi vẫn được trả ra, không ảnh hưởng phán quyết	let _ = std::fs::remove_file(&tmp);
-crates/gt-driver/src/runner.rs	177	let _ =	AN TOÀN		dọn tệp tạm khi đổi tên lỗi; lỗi vẫn được trả ra	let _ = std::fs::remove_file(&tmp);
 crates/gt-driver/src/verdict.rs	113	unwrap_or	AN TOÀN		tên abort không đọc được từ stderr ⇒ "unknown": chỉ ảnh hưởng thông điệp; RunEnd::Aborted vẫn được báo (mã 70), không bao giờ coi là thành công.	.unwrap_or("unknown")
 crates/gt-effects/src/lib.rs	266	unwrap_or	AN TOÀN		rsplit("::").next() luôn Some nên "" không xảy ra; trùng tên ngắn với cấp khác nhau ⇒ báo E0502 ngay bên dưới.	let short = def.path.rsplit("::").next().unwrap_or("").to_string();
 crates/gt-effects/src/lib.rs	361	is_some_and	AN TOÀN		impl không trait không thể là đích của lời gọi qua trait này	.filter(|i| i.trait_ref.as_ref().is_some_and(|r| r.trait_def == tr))
@@ -649,6 +645,13 @@ crates/gt-types/src/infer.rs	31	unwrap_or	AN TOÀN		u32::MAX chỉ khi >4 tỷ b
 crates/gt-types/src/infer.rs	90	_ =>	AN TOÀN		occurs: kiểu nguyên tử/Param/Err ⇒ không chứa biến ⇒ false là đúng.	_ => false,
 crates/gt-types/src/infer.rs	101	_ =>	AN TOÀN		bind: hợp nhất Int với Float (hoặc loại khác) ⇒ false ⇒ lỗi kiểu (từ chối).	_ => return false,
 crates/gt-types/src/infer.rs	153	_ =>	AN TOÀN		unify: cặp khác dạng ⇒ false ⇒ lỗi kiểu (từ chối). (Lưu ý ngoài mục: `(Ty::Err,_)=>true` cố ý để không sinh lỗi dây chuyền.)	_ => false,
+crates/gt-types/src/lib.rs	338	_ =>	AN TOÀN		lọc lấy riêng `□`/`■`; mục khác được kiểm ở vòng thân hàm phía trên	_ => None,
+crates/gt-types/src/lib.rs	347	_ =>	AN TOÀN		danh sách chỉ gồm `□`/`■` (dòng 347 không tới được); ở dòng 395 mục khác không có thân hằng cần hạ MIR	_ => continue,
+crates/gt-types/src/lib.rs	349	unwrap_or	AN TOÀN		`collect` ghi `consts` cho mọi `□`/`■` theo cùng điều kiện `def_by_node`, nên khoá luôn có; kiểu sai đã có lỗi đỏ từ `lower_ty`	let ty = env.db.consts.get(&d).cloned().unwrap_or(Ty::Err);
+crates/gt-types/src/lib.rs	355	unwrap_or	AN TOÀN		`collect` ghi `consts` cho mọi `□`/`■` theo cùng điều kiện `def_by_node`, nên khoá luôn có; kiểu sai đã có lỗi đỏ từ `lower_ty`	&& let Err(why) = env.sync_like(&env.db.consts.get(&d).cloned().unwrap_or(Ty::Err), &[])
+crates/gt-types/src/lib.rs	395	_ =>	AN TOÀN		danh sách chỉ gồm `□`/`■` (dòng 347 không tới được); ở dòng 395 mục khác không có thân hằng cần hạ MIR	_ => continue,
+crates/gt-types/src/lib.rs	412	is_some_and	AN TOÀN		giá trị `Owned`/`Secret` chỉ sinh ra từ một biểu thức mang kiểu đó, nên không biểu thức nào nhắc tới ⇒ không có gì để drop/xoá; không có lang item ⇒ không có kiểu	.is_some_and(|d| env.out_types.values().any(|t| t.mentions_adt(*d)));
+crates/gt-types/src/lib.rs	418	is_some_and	AN TOÀN		giá trị `Owned`/`Secret` chỉ sinh ra từ một biểu thức mang kiểu đó, nên không biểu thức nào nhắc tới ⇒ không có gì để drop/xoá; không có lang item ⇒ không có kiểu	.is_some_and(|d| env.out_types.values().any(|t| t.mentions_adt(*d)));
 crates/gt-types/src/mono.rs	91	unwrap_or_default	AN TOÀN		caller không có lời gọi ghi nhận ⇒ không có instance mới; instance chỉ nuôi codegen/E0312/E0317 (gt-term dựng đồ thị từ MIR và bảo thủ khi thiếu); instance thiếu ⇒ hàm không được phát ⇒ lỗi liên kết/guard, không xanh im lặng.	for c in by_caller.get(&inst.node).cloned().unwrap_or_default() {
 crates/gt-types/src/mono.rs	105	_ =>	AN TOÀN		CallRec không có callee lẫn trait_method (record_pick không tìm thấy member) bị bỏ qua: chỉ mất instance (codegen/guard sẽ thiếu symbol), không nới phán quyết; gt-term không dùng mono để quyết định.	_ => continue,
 crates/gt-types/src/region.rs	193	_ =>	AN TOÀN		chỉ kiểu Prim/Never/Fn không có slot; lời gọi qua giá trị kiểu hàm vẫn bị borrowck bắt (r2/r3.gt ĐỎ E0404)	_ => {}
@@ -679,10 +682,4 @@ crates/gt-types/src/validate.rs	723	is_some_and	AN TOÀN		đứng sau `!`: khôn
 crates/gt-types/src/validate.rs	728	is_some_and	AN TOÀN		vế của `!imp.trait_ref…`: thiếu trait/thành viên ⇒ `return false` ⇒ E0901 (từ chối)	.is_some_and(|td| {
 crates/gt-types/src/validate.rs	743	_ =>	AN TOÀN		ép kiểu ngoài kiểu nguyên thuỷ ⇒ ghi dạng chưa đối chiếu được và trả false ⇒ E0901 (từ chối)	_ => {
 crates/gt-types/src/validate.rs	764	_ =>	AN TOÀN		một bên có đầu mút, bên kia không ⇒ khoảng khác nhau ⇒ false ⇒ E0901 (từ chối)	_ => false,
-crates/gt-types/src/lib.rs	338	_ =>	AN TOÀN		lọc lấy riêng `□`/`■`; mục khác được kiểm ở vòng thân hàm phía trên	_ => None,
-crates/gt-types/src/lib.rs	347	_ =>	AN TOÀN		danh sách chỉ gồm `□`/`■` (dòng 347 không tới được); ở dòng 395 mục khác không có thân hằng cần hạ MIR	_ => continue,
-crates/gt-types/src/lib.rs	349	unwrap_or	AN TOÀN		`collect` ghi `consts` cho mọi `□`/`■` theo cùng điều kiện `def_by_node`, nên khoá luôn có; kiểu sai đã có lỗi đỏ từ `lower_ty`	let ty = env.db.consts.get(&d).cloned().unwrap_or(Ty::Err);
-crates/gt-types/src/lib.rs	355	unwrap_or	AN TOÀN		`collect` ghi `consts` cho mọi `□`/`■` theo cùng điều kiện `def_by_node`, nên khoá luôn có; kiểu sai đã có lỗi đỏ từ `lower_ty`	&& let Err(why) = env.sync_like(&env.db.consts.get(&d).cloned().unwrap_or(Ty::Err), &[])
-crates/gt-types/src/lib.rs	395	_ =>	AN TOÀN		danh sách chỉ gồm `□`/`■` (dòng 347 không tới được); ở dòng 395 mục khác không có thân hằng cần hạ MIR	_ => continue,
-crates/gt-types/src/lib.rs	412	is_some_and	AN TOÀN		giá trị `Owned`/`Secret` chỉ sinh ra từ một biểu thức mang kiểu đó, nên không biểu thức nào nhắc tới ⇒ không có gì để drop/xoá; không có lang item ⇒ không có kiểu	.is_some_and(|d| env.out_types.values().any(|t| t.mentions_adt(*d)));
-crates/gt-types/src/lib.rs	418	is_some_and	AN TOÀN		giá trị `Owned`/`Secret` chỉ sinh ra từ một biểu thức mang kiểu đó, nên không biểu thức nào nhắc tới ⇒ không có gì để drop/xoá; không có lang item ⇒ không có kiểu	.is_some_and(|d| env.out_types.values().any(|t| t.mentions_adt(*d)));
+crates/gt-driver/src/runner.rs	178	let _ =	AN TOÀN		dọn tệp tạm của chính mình khi lỗi; xoá không được chỉ để lại rác, lỗi gốc đã được trả về	let _ = std::fs::remove_file(&self.0);
