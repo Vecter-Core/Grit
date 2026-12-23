@@ -41,6 +41,21 @@ class GateExitCodes(unittest.TestCase):
         self.assertNotEqual(rc, 0, out)
         self.assertIn("TEST_STAGE_INVALID", out)
 
+    def test_red_when_every_test_was_filtered_out(self):
+        rc, out = gate("echo 'test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out'")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("GATE_RESULT=RED", out)
+
+    def test_red_when_a_stage_name_is_unknown_or_no_stage_is_named(self):
+        for stages in ("tests", " ", "nul tset"):
+            with self.subTest(stages=stages):
+                env = {k: v for k, v in os.environ.items() if k not in ("GATE_RESET", "GATE_BUDGET_SEC", "GATE_FORCE_PREFLIGHT")}
+                env.update(GATE_STAGES=stages, PYTHONIOENCODING="utf-8")
+                p = subprocess.run([BASH, "tools/gate.sh", ROOT.replace("\\", "/")], cwd=ROOT, env=env,
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace")
+                self.assertNotEqual(p.returncode, 0, p.stdout)
+                self.assertNotIn("GATE_RESULT=GREEN", p.stdout)
+
     def test_red_when_a_test_failed(self):
         rc, out = gate("echo 'test result: FAILED. 3 passed; 1 failed; 0 ignored'; exit 101")
         self.assertNotEqual(rc, 0, out)

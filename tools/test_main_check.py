@@ -26,3 +26,21 @@ class MainCheck(unittest.TestCase):
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode, rc, result.stdout)
                 self.assertIn("MAIN_CHECK NOT_OK" if rc else "MAIN_CHECK OK", result.stdout)
+
+    def test_not_ok_when_git_diff_fails(self):
+        with tempfile.TemporaryDirectory() as repo:
+            def git(*args):
+                return subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=t@example.org", *args],
+                                      cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+            git("init", "-q")
+            git("commit", "-qm", "base", "--allow-empty")
+            Path(repo, "crates").mkdir()
+            Path(repo, "crates", "a.rs").touch()
+            git("add", "-A")
+            git("commit", "-qm", "change")
+            tree = git("rev-parse", "HEAD^{tree}")
+            Path(repo, ".git", "objects", tree[:2], tree[2:]).unlink()
+            result = subprocess.run(["bash", SCRIPT, "HEAD~"], cwd=repo, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertNotIn("MAIN_CHECK OK", result.stdout)
