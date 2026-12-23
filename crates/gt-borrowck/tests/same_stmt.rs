@@ -77,12 +77,14 @@ fn assignment_cannot_write_inside_its_own_borrow() {
             init = format!("({init}, 0)");
         }
         let path = ".0".repeat(depth);
-        let src = format!("▢ Node<'a> {{ next: {ty}, v: i32 }}
+        let src = format!(
+            "▢ Node<'a> {{ next: {ty}, v: i32 }}
             ƒ bad<'a>(seed: &'a Node<'a>) → i32 ! ∅ {{
                 μn ≔ Node {{ next: {init}, v: 1 }};
                 n.next{path} ← &n;
                 (*n.next{path}).v
-            }}");
+            }}"
+        );
         assert!(bc_codes(&bc(&src)).iter().any(|c| c == "E0406"), "{src}");
     }
 }
