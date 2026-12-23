@@ -2533,8 +2533,10 @@ fn guardx3_escaped_metadata_names() {
                 .to_string_lossy()
                 .contains(&format!("!m\\20-{word}"))
         );
-        assert_eq!(w.check(), Vec::<String>::new());
-        assert_eq!(post(&w, &pre_facts(&w.m)), Vec::<String>::new());
+        // tên trông như từ khoá không gây báo giả; chính việc gắn metadata thì bị cấm (GUARDX5-2)
+        for v in [w.check(), post(&w, &pre_facts(&w.m))] {
+            assert!(v.len() == 1 && has(&v, "GUARDX5-2"), "{v:?}");
+        }
     }
 }
 
