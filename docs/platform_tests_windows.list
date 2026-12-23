@@ -1574,3 +1574,4 @@ running_a_library_file_is_a_usage_error
 the_interpreter_drops_an_owned_secret_once
 verx_1_discarded_result
 verx_2_deep_parameter
+verx_3_data_function_names
