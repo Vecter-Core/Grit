@@ -1227,3 +1227,27 @@ chỉ cho metadata có tên gt.attest và gt.instances ở cấp module. Hồi q
 ### FB-GUARDX2-4 (2026-12-23)
 
 chặn quy ước gọi khác C và gc, partition, personality trên hàm. Hồi quy trước và sau tối ưu trong guard.rs (guardx2_4).
+
+## FB-LSPX-7 — danh sách thay đổi rỗng (2026-12-23)
+
+Hai tệp hợp lệ bị E9901 vì mảng rỗng bị coi là mất đồng bộ. Bỏ qua mảng rỗng, vẫn từ chối bản từng phần. Hồi quy `lspx7_empty_change_keeps_buffers`.
+
+## FB-LSPX-8 — mất dấu tài liệu vượt trần (2026-12-23)
+
+Tài liệu thứ 257 bị quên, tệp anh em vẫn được kiểm với đầu vào thiếu hoặc cũ. Giữ riêng URI bị từ chối tới lúc đóng hoặc nhận đủ toàn văn trong trần. Chặn ảnh chụp cùng thư mục lúc thiếu bản mới. Nếu danh sách từ chối cũng vượt 256 URI hoặc 64 MiB thì báo E9901 và dừng phiên để không bỏ sót. Hồi quy `lspx8_refusal_blocks_disk_fallback_until_full_sync`.
+
+## FB-LSPX-9 — thư mục mang tên rig.toml (2026-12-23)
+
+`gritc check` tệp và thư mục đều trả 0, LSP báo E9901. Tiếp tục tìm manifest ở cấp trên khi gặp thư mục. Giữ lỗi đọc mục nguồn `x.gt/` và liên kết gãy vì kiểm cả thư mục trả 3. Hồi quy `lspx9_manifest_directory_is_not_a_project_file`.
+
+## FB-LSPX-10 — lưu không loại kết quả cũ (2026-12-23)
+
+Lưu a khi đang kiểm b vẫn phát `checked:stale` cho b. Tăng thế hệ và xếp kiểm lại cả thư mục cho mỗi didSave của tài liệu đang mở. Hồi quy `lspx10_save_discards_running_check_and_refreshes_siblings`.
+
+## FB-LSPX-11 — trừ bộ đệm ngoài thư mục khỏi ngân sách ảnh chụp (2026-12-23)
+
+Hai tệp ở thư mục khác chiếm gần 64 MiB làm dự án nhỏ bị E9901 dù kiểm thư mục xanh. Giữ trần tổng URI và văn bản mở, tính riêng ngân sách ảnh chụp gồm bộ đệm cùng thư mục, manifest, tên và văn bản đầu vào đĩa. Hồi quy `lspx11_other_buffers_do_not_consume_snapshot_budget`.
+
+## FB-LSPX-12 — stdout đầy chặn cập nhật bộ đệm (2026-12-23)
+
+Máy khách không đọc stdout (ống 65536 byte), chỉ ghi được 73728/183000 byte thông báo tiếp theo. Khoá đầu ra trước khi kiểm thế hệ, nhả khoá trạng thái trước I/O ở cả hai luồng. Các phản hồi vẫn phải chờ khách đọc. Hồi quy `lspx12_blocked_publish_allows_reading_changes`.

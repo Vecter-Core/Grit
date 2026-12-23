@@ -294,3 +294,32 @@ fn mixed_comments_on_removed_parens_stay_in_order() {
         "ƒ f() → i32 ! ∅ {\n  (1\n  // c1\n  ) // c2\n  + 2\n}\n",
     );
 }
+
+/// LSPX2-6: ép hai loại chú thích kẹp cùng dấu đóng, kể cả ngoặc bị lược.
+#[test]
+fn mixed_comments_around_every_closing_paren() {
+    check_comment_source(
+        "LSPX2-6",
+        "ƒ main() ! ∅ {\n  x ≔ (1\n  // c1\n  ) // c2\n  ;\n}\n",
+    );
+    let mut checked = 0;
+    for path in pass_files() {
+        let src = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("\r\n", "\n");
+        for token in gt_lexer::lex(&src).tokens {
+            if token.kind != gt_lexer::TokenKind::RParen {
+                continue;
+            }
+            let mut s = src.clone();
+            s.insert_str(token.span.end as usize, " // c2\n");
+            s.insert_str(token.span.start as usize, "\n// c1\n");
+            if gt_parser::parse("t.gt", &s).report.diagnostics.is_empty() {
+                check_comment_source(&format!("{} @{}", path.display(), token.span.start), &s);
+                checked += 1;
+            }
+        }
+    }
+    eprintln!("LSPX2-6: {checked} ca");
+    assert!(checked > 0);
+}

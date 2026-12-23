@@ -546,11 +546,7 @@ fn lspx1_rechecks_dependents() {
 fn lspx2_requires_full_sync() {
     let u = "file:///tmp/lspx2/a.gt";
     let host = Host::new(|_, _, _| vec![], Duration::from_secs(2));
-    for changes in [
-        json!([{"range":{},"text":"partial"}]),
-        json!([]),
-        json!([{}]),
-    ] {
+    for changes in [json!([{"range":{},"text":"partial"}]), json!([{}])] {
         let bad = frame(
             &json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":u},"contentChanges":changes}}),
         );
@@ -643,4 +639,306 @@ fn lspx5_maps_localhost_and_utf16() {
             "{out:?}"
         );
     }
+}
+
+#[test]
+fn lspx7_empty_change_keeps_buffers() {
+    let a = "file:///tmp/lspx7/a.gt";
+    let b = "file:///tmp/lspx7/b.gt";
+    let host = Host::new(
+        |me, inputs, _| marker(me, &inputs.iter().find(|i| i.name == "a.gt").unwrap().text),
+        Duration::from_secs(2),
+    );
+    let empty = frame(
+        &json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":a},"contentChanges":[]}}),
+    );
+    let (out, code) = run(
+        cat(vec![
+            init(),
+            open(a, "ƒ main() ! ∅ {}"),
+            empty,
+            open(b, "ƒ g() ! ∅ {}"),
+            shutdown(),
+        ]),
+        &host,
+    );
+    assert_eq!(code, 0);
+    for u in [a, b] {
+        assert_eq!(
+            publishes(&out, u).last().unwrap()["params"]["diagnostics"][0]["message"],
+            "checked:ƒ main() ! ∅ {}"
+        );
+    }
+}
+
+#[test]
+fn lspx8_refusal_blocks_disk_fallback_until_full_sync() {
+    let a = "file:///tmp/lspx8/a.gt";
+    let b = "file:///tmp/lspx8/b.gt";
+    let filler = |i| format!("file:///tmp/z-lspx8-other/{i}/main.gt");
+    let mut input = init();
+    input.extend(open(b, "ƒ g() ! ∅ {}"));
+    for i in 1..gt_driver::lsp::MAX_DOCS {
+        input.extend(open(&filler(i), ""));
+    }
+    input.extend(open(a, "ƒ main() ! ∅ {}"));
+    input.extend(open("file:///tmp/lspx8-unrelated/q.gt", ""));
+    let close = |u: &str| {
+        frame(&json!({"method":"textDocument/didClose","params":{"textDocument":{"uri":u}}}))
+    };
+    let host = Host::new(
+        |me, inputs, _| {
+            marker(
+                me,
+                inputs
+                    .iter()
+                    .find(|i| i.name == "a.gt")
+                    .map_or("disk", |i| &i.text),
+            )
+        },
+        Duration::from_secs(2),
+    );
+    let (out, code) = run_delayed(
+        vec![(0, input.clone()), (500, cat(vec![close(a), shutdown()]))],
+        &host,
+    );
+    assert_eq!(code, 0);
+    assert_eq!(
+        publishes(&out, b).last().unwrap()["params"]["diagnostics"][0]["message"],
+        "checked:disk"
+    );
+    for recover in [false, true] {
+        let mut frames = input.clone();
+        if recover {
+            frames.extend(close(&filler(1)));
+            frames.extend(change(a, 2, "ƒ main() ! ∅ {}"));
+        }
+        frames.extend(change(b, 2, "ƒ g() ! ∅ {}"));
+        frames.extend(shutdown());
+        let (out, code) = run(frames, &host);
+        assert_eq!(code, 0);
+        let last = |u: &str| publishes(&out, u).last().unwrap()["params"]["diagnostics"][0].clone();
+        for u in [a, b] {
+            if recover {
+                assert_eq!(last(u)["message"], "checked:ƒ main() ! ∅ {}");
+            } else {
+                assert_eq!(last(u)["code"], "E9901");
+            }
+        }
+    }
+}
+
+#[test]
+fn lspx9_manifest_directory_is_not_a_project_file() {
+    let dir = std::env::temp_dir().join(format!("grit-lspx9-{}", std::process::id()));
+    let manifest = dir.join("rig.toml");
+    std::fs::create_dir_all(&manifest).unwrap();
+    let uri = format!(
+        "file:///{}/a.gt",
+        dir.to_string_lossy()
+            .replace('\\', "/")
+            .trim_start_matches('/')
+    );
+    let (out, code) = run(
+        cat(vec![init(), open(&uri, "ƒ main() ! ∅ {}"), shutdown()]),
+        &Host::standard(),
+    );
+    std::fs::remove_dir(manifest).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+    assert_eq!(code, 0);
+    assert_eq!(
+        publishes(&out, &uri).last().unwrap()["params"]["diagnostics"],
+        json!([])
+    );
+}
+
+#[test]
+fn lspx10_save_discards_running_check_and_refreshes_siblings() {
+    let a = "file:///tmp/lspx10/a.gt";
+    let b = "file:///tmp/lspx10/b.gt";
+    let calls = AtomicUsize::new(0);
+    let host = Host::new(
+        move |me, _, _| {
+            if me == "b.gt" && calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                std::thread::sleep(Duration::from_millis(500));
+                return marker(me, "stale");
+            }
+            marker(me, "fresh")
+        },
+        Duration::from_secs(3),
+    );
+    let save = frame(&json!({"method":"textDocument/didSave","params":{"textDocument":{"uri":a}}}));
+    let (out, code) = run_delayed(
+        vec![
+            (
+                0,
+                cat(vec![
+                    init(),
+                    open(a, "ƒ main() ! ∅ {}"),
+                    open(b, "ƒ g() ! ∅ {}"),
+                ]),
+            ),
+            (250, cat(vec![save, shutdown()])),
+        ],
+        &host,
+    );
+    assert_eq!(code, 0);
+    let ps = publishes(&out, b);
+    assert_eq!(ps.len(), 1);
+    assert_eq!(
+        ps[0]["params"]["diagnostics"][0]["message"],
+        "checked:fresh"
+    );
+    assert_eq!(publishes(&out, a).len(), 2);
+}
+
+#[test]
+fn lspx11_other_buffers_do_not_consume_snapshot_budget() {
+    let dir = std::env::temp_dir().join(format!("grit-lspx11-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("b.gt");
+    std::fs::write(
+        &path,
+        format!("ƒ g() ! ∅ {{}}\n// {}", "x".repeat(1024 * 1024)),
+    )
+    .unwrap();
+    let uri = format!(
+        "file:///{}/a.gt",
+        dir.to_string_lossy()
+            .replace('\\', "/")
+            .trim_start_matches('/')
+    );
+    let host = Host::new(|_, _, _| vec![], Duration::from_secs(3));
+    let big = " ".repeat(32 * 1024 * 1024 - 1024);
+    let other = "file:///tmp/gt-lspx11-other/a.gt";
+    let (out, code) = run(
+        cat(vec![
+            init(),
+            open(other, &big),
+            open("file:///tmp/gt-lspx11-other/b.gt", &big),
+            open(&uri, "ƒ main() ! ∅ {}"),
+            shutdown(),
+        ]),
+        &host,
+    );
+    // URI khác đứng trước không được làm ngừng tính byte của chính tài liệu.
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len((gt_driver::lsp::MAX_TOTAL_BYTES - 16) as u64)
+        .unwrap();
+    let (local, local_code) = run(
+        cat(vec![
+            init(),
+            open("file:///0/other.gt", ""),
+            open(&uri, "ƒ main() ! ∅ {}"),
+            shutdown(),
+        ]),
+        &host,
+    );
+    assert_eq!(local_code, 0);
+    assert_eq!(
+        publishes(&local, &uri).last().unwrap()["params"]["diagnostics"][0]["code"],
+        "E9901"
+    );
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+    assert_eq!(code, 0);
+    assert_eq!(
+        publishes(&out, &uri).last().unwrap()["params"]["diagnostics"],
+        json!([])
+    );
+}
+
+#[test]
+fn lspx12_blocked_publish_allows_reading_changes() {
+    use std::sync::mpsc::{Receiver, Sender, channel};
+    struct Blocked {
+        started: Sender<()>,
+        consumed: Receiver<()>,
+        progressed: bool,
+    }
+    impl std::io::Write for Blocked {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            if b.windows(b"publishDiagnostics".len())
+                .any(|w| w == b"publishDiagnostics")
+                && self.started.send(()).is_ok()
+            {
+                self.progressed = self.consumed.recv_timeout(Duration::from_secs(3)).is_ok();
+            }
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    struct Reader {
+        first: Cursor<Vec<u8>>,
+        second: Cursor<Vec<u8>>,
+        started: Option<Receiver<()>>,
+        consumed: Sender<()>,
+    }
+    impl std::io::Read for Reader {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.first.read(b)?;
+            if n != 0 {
+                return Ok(n);
+            }
+            if let Some(rx) = self.started.take() {
+                rx.recv_timeout(Duration::from_secs(5))
+                    .map_err(std::io::Error::other)?;
+            }
+            let n = self.second.read(b)?;
+            if n == 0 {
+                let _ = self.consumed.send(());
+            }
+            Ok(n)
+        }
+    }
+    let (tx, rx) = channel();
+    let (done, acks) = channel();
+    let uri = "file:///tmp/lspx12/a.gt";
+    let mut writer = Blocked {
+        started: tx,
+        consumed: acks,
+        progressed: false,
+    };
+    let reader = Reader {
+        first: Cursor::new(cat(vec![init(), open(uri, "old")])),
+        second: Cursor::new(change(uri, 2, "new")),
+        started: Some(rx),
+        consumed: done,
+    };
+    let host = Host::new(|_, _, _| vec![], Duration::from_secs(2));
+    assert_eq!(
+        serve(std::io::BufReader::new(reader), &mut writer, &host),
+        1
+    );
+    assert!(writer.progressed);
+}
+
+#[test]
+fn lspx8_refused_metadata_is_bounded() {
+    let host = Host::new(
+        |_, _, _| {
+            std::thread::sleep(Duration::from_millis(3));
+            vec![]
+        },
+        Duration::from_secs(3),
+    );
+    let mut frames = init();
+    for i in 0..2 * gt_driver::lsp::MAX_DOCS {
+        frames.extend(open(&format!("file:///tmp/lspx8-cap/{i}/a.gt"), ""));
+    }
+    // Từ chối lại cùng URI không chiếm thêm chỗ.
+    frames.extend(change("file:///tmp/lspx8-cap/256/a.gt", 2, ""));
+    let last = "file:///tmp/lspx8-over/a.gt";
+    frames.extend(open(last, ""));
+    frames.extend(shutdown());
+    let (out, code) = run(frames, &host);
+    assert_eq!(code, 1);
+    assert_eq!(out.last().unwrap()["params"]["uri"], last);
+    assert_eq!(
+        publishes(&out, last).last().unwrap()["params"]["diagnostics"][0]["code"],
+        "E9901"
+    );
 }
