@@ -1,0 +1,9 @@
+// expect: fail E0406
+// note: FB-OLDX-1. Ghi vào trường của chính giá trị vừa mượn.
+▢ Node<'a> { next: &'a Node<'a>, v: i32 }
+ƒ bad<'a>(init: &'a Node<'a>) → i32 ! ∅ {
+μn ≔ Node { next: init, v: 1 };
+n.next ← &n;
+(*n.next).v
+}
+ƒ main() → i32 ! ∅ { 0 }
