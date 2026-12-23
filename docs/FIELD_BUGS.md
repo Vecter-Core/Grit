@@ -1376,3 +1376,6 @@ Trên Unix, `gritc fmt` đổi 0750 thành 0644 và `rig lock` đổi 0600 thàn
 ## FB-OLDX-2 — hai lát chung từ một tham chiếu độc quyền (2026-12-23)
 
 - `sum(r, r)` với `r: &![i32; 2]` và hai đích `&[i32]` bị E0402 vì MIR tái mượn độc quyền hai lần trước khi tạo lát. Theo ADR-C15, mượn lát chung trực tiếp trên chỗ nguồn. Mẫu oldx_shared_slices.
+
+### FB-RIGX-8 (2026-12-23) — tệp tạm bị bỏ lại trên Windows khi đích chỉ-đọc
+FB-RIGX-7 chép quyền của đích sang tệp tạm. Trên Windows quyền đó là thuộc tính chỉ-đọc: `rename` bị từ chối và tệp tạm cũng không xoá được. Nay chỉ chép quyền trên unix. Test `rigx_readonly_target_leaves_no_temp` xanh trên Linux cả trước và sau sửa; CHƯA KIỂM đỏ trước sửa trên Windows thật.

@@ -232,7 +232,8 @@ fn neighbor_with_permissions(
 /// Ghi qua tệp tạm cùng thư mục rồi thay thế đường dẫn đích.
 pub fn replace_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     let permissions = match std::fs::metadata(path) {
-        Ok(meta) => Some(meta.permissions()),
+        // Windows chỉ có thuộc tính chỉ-đọc: chép nó sang tệp tạm thì không dọn được khi rename lỗi.
+        Ok(meta) => cfg!(unix).then(|| meta.permissions()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e),
     };
