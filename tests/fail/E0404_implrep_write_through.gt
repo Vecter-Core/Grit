@@ -1,0 +1,6 @@
+// expect: fail E0404
+// note: FB-IMPLREP-1 — như trên, tráo qua `&!self`
+⊏ Ov { ƒ ov(&!self) → () ! ∅; }
+⊐<T: Copy> Ov for (T, T) { ƒ ov(&!self) → () ! ∅ { self.0 ← self.1; } }
+ƒ go<U: Ov>(u: &!U) → () ! ∅ { u.ov() }
+ƒ main() → i32 ! ∅ { z ≔ 1i32; μk ≔ &z; { y ≔ 42i32; μt ≔ (k, &y); go(&!t); k ← t.0; }; *k }
