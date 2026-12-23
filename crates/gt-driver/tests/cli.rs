@@ -676,3 +676,54 @@ fn drvx_neighbors() {
         assert_eq!(std::fs::read_to_string(keep).unwrap(), "keep");
     }
 }
+
+#[test]
+fn drvx_flags() {
+    let d = scratch("dxflags");
+    let src = write(&d, "main.gt", "ƒ main() → u8 ! ∅ { 1u8 }\n");
+    for args in [
+        vec!["check", "--backend=interpreter", src.to_str().unwrap()],
+        vec!["fmt", "--json", src.to_str().unwrap()],
+        vec!["lsp", "extra"],
+        vec!["doctor", "--json"],
+        vec!["explain", "E0601", "--verbose"],
+    ] {
+        assert_eq!(code(&gritc().args(&args).output().unwrap()), 3, "{args:?}");
+    }
+}
+#[test]
+fn drvx_backend() {
+    let src = write(
+        &scratch("dxbackend"),
+        "main.gt",
+        "ƒ main() → u8 ! ∅ { true }\n",
+    );
+    let o = gritc()
+        .args(["build", "--backend=llvm", "--json"])
+        .arg(src)
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 1);
+    assert!(out(&o).contains("\"backend\":\"llvm\""));
+}
+#[test]
+fn drvx_verbose() {
+    let src = write(
+        &scratch("dxverbose"),
+        "main.gt",
+        "ƒ f(a: u8) → u8 ! ∅ { μi ≔ a; ⟳ i != 14u8 { i ← i + 1u8; } i }\nƒ main() → u8 ! ∅ { f(3u8) }\n",
+    );
+    let o = gritc()
+        .args([
+            "run",
+            "--backend=interpreter",
+            "--term=ranking",
+            "--verbose",
+            "--json",
+        ])
+        .arg(src)
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 0);
+    assert!(err(&o).contains("R8:"));
+}
