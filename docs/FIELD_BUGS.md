@@ -1190,3 +1190,6 @@ Hover bỏ sót cuối dòng và nhảy qua ký tự ngoài BMP. Lùi về biên
 ### FB-LSPX-6 (2026-12-23, bắt khi soát trước lúc gộp)
 
 Bản sửa LSPX-3 xem tệp bằng `symlink_metadata`, nên một `.gt` hay `rig.toml` là liên kết tượng trưng làm mọi tài liệu cùng thư mục báo E9901, trong khi `gritc check` nhận. Từ chối oan, chưa từng ở `main`. Sửa: theo liên kết rồi mới đòi tệp thường (vẫn kiểm trước khi mở để tránh FIFO, kiểm lại trên handle). Hồi quy: `symlinked_source_files_are_read_like_gritc_check`.
+
+## FB-GUARDX-1 — Global khai báo ngoài (2026-12-23)
+IR dựng tay hợp lệ qua cả hai Guard khi khai báo global thiếu initializer, kể cả khi dùng làm đích gọi ngoài hoặc trùng tên runtime. Từ chối khai báo đó ở cả hai bước. Test `guardx_external_globals`. G1 vẫn cho phép hằng, nên kiểm tra này không chứng minh đích gọi gián tiếp là mã hợp lệ.

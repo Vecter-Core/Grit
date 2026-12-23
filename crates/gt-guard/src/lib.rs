@@ -695,6 +695,7 @@ fn global_init_violations(m: &Module<'_>) -> Vec<String> {
             continue; // G3
         }
         let Some(init) = g.get_initializer() else {
+            v.push(format!("GUARDX-1: global ngoài `{name}` thiếu bộ khởi tạo"));
             continue;
         };
         let zero = match init {
