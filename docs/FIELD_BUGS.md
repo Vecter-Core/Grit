@@ -1291,3 +1291,9 @@ Từ chối cờ ngoài lệnh kể cả giá trị mặc định, đối số t
 ### FB-DRVX-5 (2026-12-23) — không coi hai lượt check thất bại là bằng nhau
 
 Tên bad-name.gt làm check trả None. fmt_preserves_check nay đòi có kết quả trước khi so sánh. Test fmt_refuses_an_output_that_changes_check_results đỏ rồi xanh. fmt --check trên tệp chuẩn đổi LF thành CRLF trả 0 vì chuẩn hoá trước khi so. Không đổi xử lý sản phẩm cũ khi check đỏ. Nếu không khởi chạy được linker, object tạm đã được Drop ở mục 3.
+
+### FB-STDX-1 (2026-12-23) — csv ghi được tệp mà chính nó không đọc lại được
+
+`write_field_into`/`write_record_into` nhận dấu phân cách `"`, CR, LF hoặc byte ≥ 128 trong khi `parse` từ chối chúng. Nay là tiền điều kiện `⊳`. Test 07948893 đỏ trước, xanh sau 981b04f0. Cùng commit: `string_into`/`write_doc_into` của json tách vòng đời của bộ đệm ra (trước đó bắt `out` sống bằng văn bản nguồn).
+
+Phòng ngừa, chưa tái hiện được lỗi quan sát thấy: `dec_rounded_int` bão hoà từ dp = 20; khoảng Dragon4 của số chuẩn nhỏ nhất 2^-1022 đối xứng (chuỗi in ra không đổi); `gt-rank` dùng `unsigned_abs` cho hằng bước.

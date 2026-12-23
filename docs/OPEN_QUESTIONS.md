@@ -108,3 +108,9 @@ Test hồi quy V4-25 trong `crates/gt-driver/tests/dos_limits.rs:277–304` ghé
 Test còn gọi `bn_mul_pow10`. Bộ sinh trong `crates/gt-driver/tests/std_f64_fmt.rs:434` gọi hai hàm này cùng `bn_add`, `bn_add_into`, `bn_cmp`, `bn_from_u64`, `bn_mul_small`, `bn_sub` qua `std::`. Bỏ `◈` sẽ ảnh hưởng quyền truy cập của các chương trình kiểm thử.
 
 Giữ công khai các hàm có người gọi ngoài std hay cho phép chuyển phần gọi vào mô-đun std chỉ khi dựng đầu vào test? Đề xuất phương án sau để thu hẹp API và giữ nguyên các phép kiểm V4-25 cùng oracle số lớn.
+
+**Trả lời DRVX 8(a) (kiến trúc sư, 2026-12-23).** Giữ `◈` cho các hàm `bn_*` vì test V4-25 và oracle số lớn gọi trực tiếp. Bỏ `◈` ở các hàm `dr_*`, `dec_*`, `f64_put`, `f64_fill`, `f64_layout`: không có chỗ nào ngoài std gọi.
+
+## DRVX 8(e) — Duyệt mảng/đối tượng json (2026-12-23, ĐANG MỞ)
+
+`json::Doc::child`, `key_at`, `value_at` đi lại danh sách liên kết từ đầu ở mỗi chỉ số, nên duyệt k phần tử tốn k² bước. Thêm API bước sang nút kế (ví dụ `first_child(n)` và `next_sibling(n)`, trả `Option<usize>`) không? Đề xuất: có, giữ nguyên ba hàm cũ.
