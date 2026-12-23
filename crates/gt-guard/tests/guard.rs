@@ -2296,3 +2296,36 @@ fn guardx_external_globals() {
         );
     }
 }
+
+#[test]
+fn guardx_function_attributes() {
+    for attr in [
+        "naked",
+        "noreturn",
+        "memory(none)",
+        "mustprogress",
+        "nosync",
+        "prologue i64 1",
+        "prefix i64 1",
+    ] {
+        guardx_reject(
+            &format!("define void @f() {attr} {{ ret void }}"),
+            "GUARDX-2",
+        );
+    }
+    for decl in [
+        "declare void @gritrt_abort(i32) noreturn nosync",
+        "declare void @gritrt_write_u64(i64) noreturn",
+    ] {
+        let ir = format!("{decl}\ndefine void @f() {{ret void}}");
+        let ir = if decl.contains("abort") {
+            ir
+        } else {
+            format!("{HDR}{ir}")
+        };
+        let ctx = Context::create();
+        let w = world_from_text(&ctx, &ir);
+        w.m.verify().unwrap();
+        assert!(has(&w.check(), "GUARDX-2"), "{ir}");
+    }
+}
