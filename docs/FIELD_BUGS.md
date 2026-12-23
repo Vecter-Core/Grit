@@ -1122,3 +1122,7 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 - `rig test` / `rig fmt --check` không nhìn `tests/sub/*.gt`: in "0 test", thoát 0. Nay báo lỗi; thư mục con không có `.gt` vẫn được.
 - `rig test --auto` với `src/` hỏng cú pháp in "0 hàm công khai", thoát 0. Nay khi không thấy hàm nào thì phải qua cổng `gritc`.
 - Chuỗi trong `rig.toml` nhận ký tự điều khiển thô (kể cả ESC). Nay từ chối, trừ tab.
+
+## FB-LSPX-1 — kiểm lại tài liệu cùng thư mục khi bộ đệm đổi (2026-12-23)
+
+Trước đây chỉ URI được sửa đổi thế hệ nên tài liệu gọi hàm có thể nhận kết quả cũ. Đổi thế hệ và gộp hàng chờ theo thư mục. Hồi quy trong `lsp_serve::lspx1_rechecks_dependents`.

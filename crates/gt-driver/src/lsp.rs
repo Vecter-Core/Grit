@@ -1449,10 +1449,24 @@ impl<W: Write> Ctx<'_, W> {
         build_inputs(uri, &st.docs)
     }
 
+    // Cùng phạm vi bộ đệm với build_inputs. Chỉ sự kiện từ máy khách mới xếp lại hàng.
+    fn invalidate_dir(&self, st: &mut State, uri: &str) {
+        let Some(path) = uri_to_path(uri) else { return };
+        st.gen_no += 1;
+        for (u, doc) in &mut st.docs {
+            if uri_to_path(u).is_some_and(|p| p.parent() == path.parent()) {
+                doc.gen_no = st.gen_no;
+                st.pending.insert(u.clone());
+            }
+        }
+        self.sh.cv.notify_all();
+    }
+
     /// Gỡ tài liệu khỏi bảng (cập nhật tổng byte, bỏ khỏi hàng chờ).
-    fn remove_doc(st: &mut State, uri: &str) {
+    fn remove_doc(&self, st: &mut State, uri: &str) {
         if let Some(d) = st.docs.remove(uri) {
             st.total = st.total.saturating_sub(d.text.len());
+            self.invalidate_dir(st, uri);
         }
         st.pending.remove(uri);
     }
@@ -1480,19 +1494,16 @@ impl<W: Write> Ctx<'_, W> {
             None
         };
         if let Some(why) = reject {
-            Self::remove_doc(&mut st, uri);
+            self.remove_doc(&mut st, uri);
             return self.publish(uri, vec![lsp_diag("", e9901(why))]);
         }
-        st.gen_no += 1;
-        let gen_no = st.gen_no;
+
         st.total = st
             .total
             .saturating_sub(old.unwrap_or(0))
             .saturating_add(text.len());
-        st.docs.insert(uri.to_string(), Doc { text, gen_no });
-        st.pending.insert(uri.to_string());
-        drop(st);
-        self.sh.cv.notify_all();
+        st.docs.insert(uri.to_string(), Doc { text, gen_no: 0 });
+        self.invalidate_dir(&mut st, uri);
         true
     }
 
@@ -1508,7 +1519,7 @@ impl<W: Write> Ctx<'_, W> {
     /// `didClose`: gỡ tài liệu rồi publish `[]` (tài liệu không còn mở — KHÔNG phải "sạch"); giữ khoá để không publish cũ nào chen sau.
     fn close_doc(&self, uri: &str) -> bool {
         let mut st = lock(&self.sh.state);
-        Self::remove_doc(&mut st, uri);
+        self.remove_doc(&mut st, uri);
         self.publish(uri, Vec::new())
     }
 
