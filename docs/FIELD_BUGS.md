@@ -1364,3 +1364,7 @@ exists() bỏ qua liên kết gãy và lỗi truy cập. Gọi remove_dir_all tr
 ## FB-RIGX-6 — báo trùng auto_probe.gt và lỗi cú pháp kể cả khi có hàm thử (2026-12-23)
 
 Có hàm thử thì main.gt sai cú pháp hoặc trùng module thử vẫn có thể thoát 0. Hồi quy rigx_auto_reports_broken_main_with_targets và rigx_auto_rejects_probe_collision.
+
+## FB-RIGX-7 — mất quyền khi thay tệp (2026-12-23)
+
+Trên Unix, `gritc fmt` đổi 0750 thành 0644 và `rig lock` đổi 0600 thành 0644 (hai test `rigx_*_preserves_mode` đỏ, exit 101). Tệp tạm dùng quyền mặc định. Khi thay tệp có sẵn, tạo tệp tạm riêng tư trên Unix rồi chép quyền qua mô tả tệp sau khi ghi và trước khi đổi tên. Chỉ bỏ qua lỗi metadata khi đích chưa tồn tại.

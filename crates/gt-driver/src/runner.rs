@@ -184,6 +184,15 @@ pub(crate) fn neighbor(
     bytes: &[u8],
     ext: &str,
 ) -> std::io::Result<Neighbor> {
+    neighbor_with_permissions(path, bytes, ext, None)
+}
+
+fn neighbor_with_permissions(
+    path: &std::path::Path,
+    bytes: &[u8],
+    ext: &str,
+    permissions: Option<std::fs::Permissions>,
+) -> std::io::Result<Neighbor> {
     use std::io::{ErrorKind, Write};
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -196,12 +205,22 @@ pub(crate) fn neighbor(
         if tmp == path {
             continue;
         }
-        match std::fs::File::create_new(&tmp) {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // Không để nội dung riêng tư đọc được trong lúc đang ghi.
+        #[cfg(unix)]
+        if permissions.is_some() {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(&tmp) {
             Ok(mut file) => {
                 let guard = Neighbor(tmp);
-                let result = file.write_all(bytes);
+                file.write_all(bytes)?;
+                if let Some(mode) = permissions {
+                    file.set_permissions(mode)?;
+                }
                 drop(file);
-                result?;
                 return Ok(guard);
             }
             Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
@@ -212,7 +231,12 @@ pub(crate) fn neighbor(
 }
 /// Ghi qua tệp tạm cùng thư mục rồi thay thế đường dẫn đích.
 pub fn replace_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = neighbor(path, bytes, "tmp")?;
+    let permissions = match std::fs::metadata(path) {
+        Ok(meta) => Some(meta.permissions()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let tmp = neighbor_with_permissions(path, bytes, "tmp", permissions)?;
     std::fs::rename(&tmp.0, path)?;
     // Tên tạm đã tự do, không xoá tệp mới của tiến trình khác.
     let mut tmp = tmp;
