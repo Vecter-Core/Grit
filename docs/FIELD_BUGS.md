@@ -1224,3 +1224,7 @@ Tài liệu thứ 257 bị quên, tệp anh em vẫn được kiểm với đầ
 ## FB-LSPX-9 — thư mục mang tên rig.toml (2026-12-23)
 
 `gritc check` tệp và thư mục đều trả 0, LSP báo E9901. Tiếp tục tìm manifest ở cấp trên khi gặp thư mục. Giữ lỗi đọc mục nguồn `x.gt/` và liên kết gãy vì kiểm cả thư mục trả 3. Hồi quy `lspx9_manifest_directory_is_not_a_project_file`.
+
+## FB-LSPX-10 — lưu không loại kết quả cũ (2026-12-23)
+
+Lưu a khi đang kiểm b vẫn phát `checked:stale` cho b. Tăng thế hệ và xếp kiểm lại cả thư mục cho mỗi didSave của tài liệu đang mở. Hồi quy `lspx10_save_discards_running_check_and_refreshes_siblings`.

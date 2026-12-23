@@ -1589,9 +1589,7 @@ impl<W: Write> Ctx<'_, W> {
     fn resave(&self, uri: &str) {
         let mut st = lock(&self.sh.state);
         if st.docs.contains_key(uri) {
-            st.pending.insert(uri.to_string());
-            drop(st);
-            self.sh.cv.notify_all();
+            self.invalidate_dir(&mut st, uri);
         }
     }
 
