@@ -844,3 +844,14 @@ fn runx_1_private_streams() {
         );
     }
 }
+
+#[cfg(feature = "llvm")]
+#[test]
+fn runx_2_bad_object_preserves_output() {
+    let d = scratch("bad_obj");
+    let exe = write(&d, "app.exe", "keep");
+    let error = gt_driver::native::link_object(b"invalid object", &exe).unwrap_err();
+    assert_ne!(error.exit_code(), 0);
+    assert_eq!(std::fs::read(exe).unwrap(), b"keep");
+    assert_eq!(d.read_dir().unwrap().count(), 1);
+}
