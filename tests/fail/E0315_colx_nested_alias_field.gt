@@ -1,0 +1,7 @@
+// expect: fail E0315
+// note: bí danh đảo thứ tự nằm trong bí danh khác, dùng ở trường struct (FB-COLX-1)
+≡ Sw<'a, 'b> ≔ (&'b u32, &'a u32);
+≡ In<'a, 'b> ≔ Sw<'a, 'b>;
+▢ W<'a, 'b> { p: In<'a, 'b> }
+ƒ get<'a, 'b>(w: W<'a, 'b>) → &'a u32 ! ∅ { w.p.0 }
+ƒ main() → u32 ! ∅ { 0u32 }

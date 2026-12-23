@@ -1,0 +1,5 @@
+// expect: fail E0315
+// note: bí danh đảo tham số kiểu cũng đảo vị trí lifetime của đối số (FB-COLX-1)
+≡ Fl<A, B> ≔ (B, A);
+ƒ pick<'a, 'b>(x: Fl<&'a u32, &'b u32>) → &'a u32 ! ∅ { x.0 }
+ƒ main() → u32 ! ∅ { 0u32 }

@@ -1,0 +1,8 @@
+// expect: fail E0502
+// note: hai `#level` trên một kiểu: không đoán cấp nào đúng (FB-COLX-5)
+#level("1")
+#level("2")
+▢ La { }
+■ LA: Mutex<u32, La> ≔ Mutex::new(1u32);
+ƒ peek(x: &!u32, n: u32) → u32 ! ∅ { *x + n }
+ƒ main() → u32 ! {lock(La)} { LA.with(peek, 0u32) }
