@@ -717,3 +717,27 @@ fn lspx8_refusal_blocks_disk_fallback_until_full_sync() {
         }
     }
 }
+
+#[test]
+fn lspx9_manifest_directory_is_not_a_project_file() {
+    let dir = std::env::temp_dir().join(format!("grit-lspx9-{}", std::process::id()));
+    let manifest = dir.join("rig.toml");
+    std::fs::create_dir_all(&manifest).unwrap();
+    let uri = format!(
+        "file:///{}/a.gt",
+        dir.to_string_lossy()
+            .replace('\\', "/")
+            .trim_start_matches('/')
+    );
+    let (out, code) = run(
+        cat(vec![init(), open(&uri, "ƒ main() ! ∅ {}"), shutdown()]),
+        &Host::standard(),
+    );
+    std::fs::remove_dir(manifest).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+    assert_eq!(code, 0);
+    assert_eq!(
+        publishes(&out, &uri).last().unwrap()["params"]["diagnostics"],
+        json!([])
+    );
+}
