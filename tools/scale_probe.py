@@ -63,7 +63,7 @@ def main():
             open(src, "w", encoding="utf-8").write(gen(fam, n))
             t0 = time.time()
             try:
-                p = subprocess.run([gritc, "check", src, "--backend=interpreter"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=tmo, env=env)
+                p = subprocess.run([gritc, "check", src], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=tmo, env=env)
                 rc, err, st = p.returncode, p.stdout + p.stderr, "done"
             except subprocess.TimeoutExpired as e:
                 dec = lambda b: b.decode("utf-8", "replace") if isinstance(b, bytes) else (b or "")

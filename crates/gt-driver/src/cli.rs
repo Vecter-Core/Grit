@@ -84,6 +84,17 @@ fn parse(args: &[String]) -> Result<Cli, String> {
         edition: 1,
     };
     while let Some(a) = it.next() {
+        let applicable = match a.split('=').next().unwrap_or_default() {
+            "--backend" | "--profile" => matches!(cli.cmd.as_str(), "run" | "build"),
+            "--json" | "--deny-yellow" | "--checks" | "--term" | "--verbose" => {
+                matches!(cli.cmd.as_str(), "check" | "run" | "build")
+            }
+            "--edition" => matches!(cli.cmd.as_str(), "check" | "run" | "build" | "fmt"),
+            _ => true,
+        };
+        if !applicable {
+            return Err(format!("lệnh {} không nhận {a}", cli.cmd));
+        }
         match a.as_str() {
             "--json" => cli.json = true,
             "--deny-yellow" => cli.deny_yellow = true,
@@ -141,7 +152,7 @@ fn parse(args: &[String]) -> Result<Cli, String> {
             }
             s if s.starts_with('-') => return Err(format!("đối số lạ `{s}`")),
             s => {
-                if cli.path.is_some() {
+                if cli.path.is_some() || matches!(cli.cmd.as_str(), "lsp" | "doctor") {
                     return Err(format!("thừa đối số `{s}`"));
                 }
                 cli.path = Some(s.to_string());
@@ -232,13 +243,17 @@ fn options(cli: &Cli) -> Options {
     }
 }
 
-fn emit(res: &CheckResult, cli: &Cli, phase: Phase, run: Option<&RunReport>, att: Option<&str>) {
+fn emit_ranking(res: &CheckResult, cli: &Cli) {
     if cli.verbose {
         // R8: hàm xếp hạng đã chứng nhận (stderr, không lẫn vào JSON/văn bản chẩn đoán); chế độ thường không in gì
         for n in &res.ranking_notes {
             eprintln!("{n}");
         }
     }
+}
+
+fn emit(res: &CheckResult, cli: &Cli, phase: Phase, run: Option<&RunReport>, att: Option<&str>) {
+    emit_ranking(res, cli);
     if cli.json {
         println!("{}", json_report(res, cli.deny_yellow, phase, run, att));
     } else {
@@ -362,6 +377,10 @@ fn cmd_build(cli: &Cli) -> i32 {
         Ok(r) => r,
         Err(e) => return usage_err(&e),
     };
+    let mut res = res;
+    if cli.backend == Backend::Llvm {
+        res.backend = "llvm";
+    }
     let code = check_exit_code(res.verdict);
     // CỔNG: chỉ XANH/VÀNG mới có sản phẩm để ghi. ĐỎ/ICE ⇒ không tạo tệp nào.
     let Some(art) = res.open_gate() else {
@@ -413,6 +432,7 @@ fn cmd_run(cli: &Cli) -> i32 {
         emit(&res, cli, Phase::Check, None, None);
         return code;
     }
+    emit_ranking(&res, cli);
     // VÀNG: chạy và in cảnh báo (trước khi chạy)
     if !cli.json {
         eprint!("{}", human_report(&res, false));

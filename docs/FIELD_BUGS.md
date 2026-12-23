@@ -1283,3 +1283,7 @@ drvx_bad_arg kiểm đối số Unix chứa byte FF, trước panic 101, nay tho
 ### FB-DRVX-3 (2026-12-23) — tệp tạm cạnh đích
 
 fmt từng thay symlink và cùng build ghi đè tệp .tmp/.obj có sẵn. Tạo độc quyền, dọn bằng Drop, fmt theo đích thật. drvx_fmt_link và drvx_neighbors đỏ trên e3cb14ff, xanh sau sửa.
+
+### FB-DRVX-4 (2026-12-23) — cờ CLI và báo cáo
+
+Từ chối cờ ngoài lệnh kể cả giá trị mặc định, đối số thừa, in hạng khi run và báo đúng backend khi build đỏ. Bỏ --backend=interpreter thừa ở check trong tools/scale_probe.py và tools/limits_probe.py. drvx_flags, drvx_verbose, drvx_backend đỏ trước và xanh sau sửa.
