@@ -1640,3 +1640,7 @@ guardx4_2_linkage
 guardx4_3_comdat
 guardx4_4_modifiers
 guardx4_boundaries
+rigx_fmt_preserves_neighbor_and_lock_replaces_inode
+rigx_fmt_checks_dot_gt
+rigx_auto_rejects_probe_collision
+rigx_auto_reports_broken_main_with_targets

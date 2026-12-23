@@ -1148,3 +1148,81 @@ fn new_cleanup() {
     assert_eq!(code(&run()), 13);
     assert_eq!(std::fs::read(d.join("app/keep")).unwrap(), b"ok");
 }
+
+fn rigx_project() -> PathBuf {
+    let d = tmp("rigx");
+    write(&d, "rig.toml", &manifest("app", &[]));
+    write(&d, "src/lib.gt", "◈ ƒ f(x:i32)→i32 ! ∅ {x}\n");
+    d
+}
+
+#[test]
+fn rigx_fmt_preserves_neighbor_and_lock_replaces_inode() {
+    let d = rigx_project();
+    write(&d, "src/lib.gt.tmp", "keep");
+    assert_eq!(code(&rig(&d, &["fmt"])), 0);
+    assert_eq!(
+        std::fs::read_to_string(d.join("src/lib.gt.tmp")).unwrap(),
+        "keep"
+    );
+    write(&d, "rig.lock", "old");
+    std::fs::hard_link(d.join("rig.lock"), d.join("backup")).unwrap();
+    assert_eq!(code(&rig(&d, &["lock"])), 0);
+    assert_eq!(std::fs::read_to_string(d.join("backup")).unwrap(), "old");
+}
+
+#[cfg(unix)]
+#[test]
+fn rigx_fmt_follows_source_link() {
+    let d = rigx_project();
+    std::os::unix::fs::symlink("real.lock", d.join("rig.lock")).unwrap();
+    assert_eq!(code(&rig(&d, &["lock"])), 0);
+    assert!(d.join("rig.lock").is_symlink());
+    assert!(d.join("real.lock").is_file());
+    std::fs::rename(d.join("src/lib.gt"), d.join("original")).unwrap();
+    std::os::unix::fs::symlink("../original", d.join("src/lib.gt")).unwrap();
+    assert_eq!(code(&rig(&d, &["fmt"])), 0);
+    assert!(d.join("src/lib.gt").is_symlink());
+    assert_eq!(code(&rig(&d, &["fmt", "--check"])), 0);
+}
+
+#[test]
+fn rigx_fmt_checks_dot_gt() {
+    let d = rigx_project();
+    assert_eq!(code(&rig(&d, &["fmt"])), 0);
+    write(&d, "tests/.gt", "ƒ main()→() ! ∅ {}\n");
+    let o = rig(&d, &["fmt", "--check"]);
+    assert_eq!(code(&o), 1);
+    assert!(err(&o).contains("tests/.gt"));
+}
+
+#[cfg(unix)]
+#[test]
+fn rigx_clean_removes_dangling_link() {
+    let d = rigx_project();
+    std::os::unix::fs::symlink("absent", d.join("target")).unwrap();
+    assert_eq!(code(&rig(&d, &["clean"])), 0);
+    assert!(!d.join("target").is_symlink());
+}
+
+#[test]
+fn rigx_auto_rejects_probe_collision() {
+    let d = rigx_project();
+    write(&d, "src/auto_probe.gt", "// keep\n");
+    let o = rig(&d, &["test", "--auto"]);
+    assert_eq!(code(&o), 11);
+    assert!(err(&o).contains("auto_probe.gt"));
+    assert_eq!(
+        std::fs::read_to_string(d.join("src/auto_probe.gt")).unwrap(),
+        "// keep\n"
+    );
+}
+
+#[test]
+fn rigx_auto_reports_broken_main_with_targets() {
+    let d = rigx_project();
+    write(&d, "src/main.gt", "ƒ main(\n");
+    let o = rig(&d, &["test", "--auto"]);
+    assert_eq!(code(&o), 1);
+    assert!(err(&o).contains("main.gt"));
+}
