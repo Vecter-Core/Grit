@@ -592,3 +592,20 @@ fn lspx3_bounds_disk_inputs() {
         "E9901"
     );
 }
+
+#[test]
+fn lspx4_rejects_broken_headers() {
+    for suffix in [
+        "Content-Length: 2\r\n",
+        "Content-Length: 5\r\nContent-Length: 2\r\n\r\n{}",
+    ] {
+        assert_eq!(
+            run(
+                cat(vec![init(), shutdown(), suffix.as_bytes().to_vec()]),
+                &Host::standard()
+            )
+            .1,
+            1
+        );
+    }
+}
