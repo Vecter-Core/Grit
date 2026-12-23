@@ -65,3 +65,26 @@ fn valid_twins_stay_accepted() {
     ));
     good(&format!("{DECLS}ƒ f(n: i32) → (i32, i32) ! ∅ {{ (n, n) }}"));
 }
+
+#[test]
+fn assignment_cannot_write_inside_its_own_borrow() {
+    // Sinh đường chiếu sâu dần. Gốc đệ quy không cần khởi tạo ở main.
+    for depth in 0..8 {
+        let mut ty = "&'a Node<'a>".to_owned();
+        let mut init = "seed".to_owned();
+        for _ in 0..depth {
+            ty = format!("({ty}, i32)");
+            init = format!("({init}, 0)");
+        }
+        let path = ".0".repeat(depth);
+        let src = format!(
+            "▢ Node<'a> {{ next: {ty}, v: i32 }}
+            ƒ bad<'a>(seed: &'a Node<'a>) → i32 ! ∅ {{
+                μn ≔ Node {{ next: {init}, v: 1 }};
+                n.next{path} ← &n;
+                (*n.next{path}).v
+            }}"
+        );
+        assert!(bc_codes(&bc(&src)).iter().any(|c| c == "E0406"), "{src}");
+    }
+}

@@ -719,6 +719,17 @@ impl<'a> Checker<'a> {
                 self.check_uses(&mp, &us, &accs, s.source);
                 self.check_moves_out(&accs, s.source);
                 self.check_conflicts(&ls, &accs, s.source);
+                // RHS tạo khoản vay trước khi LHS ghi, kể cả trong cùng Assign.
+                if let StatementKind::Assign(dst, Rvalue::Ref(id, ..)) = &s.kind {
+                    let write = Access {
+                        place: dst.clone(),
+                        kind: Kind::Write,
+                        depth: Depth::Shallow,
+                    };
+                    if conflicts(&write, &body.borrows[id.index()]) {
+                        self.report_conflict(&write, id.index(), s.source);
+                    }
+                }
                 loans.statement_effect(&mut ls, s, loc);
                 un.statement_effect(&mut us, s, loc);
             }

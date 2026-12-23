@@ -1,0 +1,12 @@
+// expect: pass
+// note: OLDX mirB4. Drop phần bỏ qua trước x, log phải là 33 (1 rồi 2).
+▢ D<'a> { log: &'a Cell<u64>, id: u64 }
+⊐ <'a> Drop for D<'a> { ƒ drop(&!self) ! ∅ { self.log.set(self.log.get() *% 31u64 +% self.id); } }
+ƒ mk<'a>(l: &'a Cell<u64>, id: u64) → D<'a> ! ∅ { D { log: l, id: id } }
+ƒ main() → u64 ! ∅ {
+  log ≔ Cell::new(0u64);
+  {
+    (_, x) ≔ (mk(&log, 1u64), mk(&log, 2u64));
+  };
+  log.get()
+}

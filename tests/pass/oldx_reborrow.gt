@@ -1,0 +1,11 @@
+// expect: pass
+// note: FB-OLDX-1. Tham chiếu p được gán lại mà không ghi qua con trỏ.
+▢ L<'a> { next: Option<&'a L<'a>>, v: i32 }
+ƒ main() → i32 ! ∅ {
+  tail ≔ L { next: None, v: 7 };
+  head ≔ L { next: Some(&tail), v: 1 };
+  μp ≔ &head;
+  p ← &*p;
+  ⌥ (*p).next { Some(q) ↦ { p ← &*q; }, None ↦ {} };
+  (*p).v
+}

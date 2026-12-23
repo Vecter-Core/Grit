@@ -1368,3 +1368,11 @@ Có hàm thử thì main.gt sai cú pháp hoặc trùng module thử vẫn có t
 ## FB-RIGX-7 — mất quyền khi thay tệp (2026-12-23)
 
 Trên Unix, `gritc fmt` đổi 0750 thành 0644 và `rig lock` đổi 0600 thành 0644 (hai test `rigx_*_preserves_mode` đỏ, exit 101). Tệp tạm dùng quyền mặc định. Khi thay tệp có sẵn, tạo tệp tạm riêng tư trên Unix rồi chép quyền qua mô tả tệp sau khi ghi và trước khi đổi tên. Chỉ bỏ qua lỗi metadata khi đích chưa tồn tại.
+## FB-OLDX-1 — ghi vào gốc vừa mượn trong cùng Assign (2026-12-23)
+
+- `n.next ← &n` từng qua M6 vì tập khoản vay trước lệnh chưa chứa khoản vay của vế phải. Kiểm thêm ghi nông của đích với chính khoản vay mới bằng quy tắc xung đột hiện có. Mẫu E0406_self_field.
+- Oracle động không tạo được seed đệ quy của mẫu. Bộ sinh tĩnh trong same_stmt đòi E0406 với tám độ sâu chiếu. Trước sửa đỏ ở độ sâu 0, sau sửa qua cả tám.
+
+## FB-OLDX-2 — hai lát chung từ một tham chiếu độc quyền (2026-12-23)
+
+- `sum(r, r)` với `r: &![i32; 2]` và hai đích `&[i32]` bị E0402 vì MIR tái mượn độc quyền hai lần trước khi tạo lát. Theo ADR-C15, mượn lát chung trực tiếp trên chỗ nguồn. Mẫu oldx_shared_slices.
