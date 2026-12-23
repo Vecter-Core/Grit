@@ -1209,6 +1209,6 @@ Cả hai Guard nhận fence thiếu lớp E0503 và atomic có metadata đúng n
 ## FB-GUARDX-6 — Chuyển điều khiển và đối số biến thiên (2026-12-23)
 Cả hai Guard nhận indirectbr và va_arg dù hai backend không sinh. Test `guardx_unsupported_instructions`. Chặn hai opcode này qua API. Không đóng tập opcode theo corpus vì các chương trình hợp lệ khác có thể dùng lệnh vắng trong mẫu đo (ví dụ cmpxchg). Giữ G5, quy tắc tên hàm hỗ trợ và R1 của ADR-036.
 
-## FB-RESX-3 — ICE khi tên trường viết tắt là biến thể (2026-12-23, MỞ)
+## FB-RESX-3 — ICE khi tên trường viết tắt là biến thể (2026-12-23, ĐÓNG)
 
-`▢ S { Some: i32 } ƒ f(s: S) → i32 ! ∅ { ⌥ s { S { Some } ↦ 1, } }` gây E9901 (exit 2, không sinh mã). Viết `Some: Some` cho E0301 (1), lặp `Some, Some` cho E0304 (1). M3 ghi biến thể theo ADR-017 §8, M4 coi trường viết tắt là binding và wildcard, M5 cần định danh khai báo nên ICE. Xem RESX-3 trong OPEN_QUESTIONS, kể cả ca hợp lệ. Chưa sửa.
+`▢ S { Some: i32 } ƒ f(s: S) → i32 ! ∅ { ⌥ s { S { Some } ↦ 1, } }` gây E9901 (exit 2, không sinh mã). Viết `Some: Some` cho E0301 (1), lặp `Some, Some` cho E0304 (1). M3 ghi biến thể theo ADR-017 §8, M4 coi trường viết tắt là binding và wildcard, M5 cần định danh khai báo nên ICE. Xem RESX-3 trong OPEN_QUESTIONS, kể cả ca hợp lệ. Chuẩn hoá tại parser theo phương án A. Tắt sửa trong bản sao làm 10 ca refgen hợp lệ gặp lại E9901.

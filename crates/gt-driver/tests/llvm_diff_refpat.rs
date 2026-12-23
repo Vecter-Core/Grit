@@ -139,6 +139,7 @@ fn a_small_default_run_agrees_with_the_model_in_the_chosen_profile() {
     let t = run(1, 12);
     println!("{t:?}");
     assert_eq!(t.mismatch, 0, "{}", t.detail.join("\n=====\n"));
+    assert!(t.forms.get("variant-shorthand").copied().unwrap_or(0) >= 8);
     assert!(t.equal >= 8 && t.expected_red >= 2, "{t:?}");
 }
 

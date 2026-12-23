@@ -68,7 +68,7 @@
 
 **Trả lời Q93 (kiến trúc sư, 2026-12-22): ĐỒNG Ý đề xuất.** Mẫu có I/O: exe MIR→LLVM là tham chiếu, so với thông dịch GLIR và exe GLIR→LLVM, gồm số lần xoá Secret. Mẫu không I/O: vẫn so đủ ba đường. Không thêm I/O vào thông dịch MIR.
 
-## RESX-3 — Trường viết tắt trùng biến thể (2026-12-23, chờ quyết định)
+## RESX-3 — Trường viết tắt trùng biến thể (2026-12-23, đóng, A)
 
 ```grit
 ▢ S { None: Option<i32> }
@@ -78,7 +78,7 @@
 `gritc check` gặp E9901 (2), trong khi `S { None: None }` xanh (0).
 A. Giữ `x = x: x` (grammar.ebnf, semantics §20) và ADR-017 §8, cho cả hai khớp biến thể. Cần cho phép chuẩn hóa trước M3 hoặc sửa cả kiểm mẫu và hạ MIR.
 B. Quy định trường viết tắt luôn bind, báo E0205 khi trùng biến thể. Cần sửa đặc tả vì khác dạng đầy đủ.
-Đề xuất A. Dừng ở phạm vi gt-resolve vì tự ép binding sẽ từ chối cả mẫu tương đương hợp lệ, còn chỉ ghi biến thể vẫn gây ICE.
+Quyết định RESX2 (2026-12-23) chọn A. Parser tạo cùng mẫu con như dạng đầy đủ, gt-fmt giữ cách viết từ nguồn.
 
 ## RESX-5 — Phạm vi chữ ký và chẩn đoán self (2026-12-23, chờ quyết định)
 

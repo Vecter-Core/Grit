@@ -123,6 +123,17 @@ pub fn program(seed: u64) -> RefProg {
         main.push_str(&format!("  acc ← acc +% {call};\n"));
         acc = acc.wrapping_add(v);
     };
+    // FB-RESX-3: cùng trường viết tắt, phân biệt biến thể và binding qua &.
+    src.push_str("▢ BoxPat { None: Option<u32>, n: u32 }\nƒ pick(b: &BoxPat) → u32 ! ∅ { ⌥ b { BoxPat { None, n } ↦ *n, _ ↦ 0u32, } }\n");
+    let value = seed as u32;
+    for (tag, expected) in [("None", value), ("Some(1u32)", 0)] {
+        add(
+            &mut main,
+            format!("pick(&BoxPat {{ None: {tag}, n: {value}u32 }})"),
+            expected,
+        );
+    }
+    forms.push("variant-shorthand");
     // ---- enum 0..3 trường, &E và &!E
     src.push_str("⊔ E { V0, V1(u32), V2(u32, u32), V3(u32, u32, u32) }\n");
     for unique in [false, true] {

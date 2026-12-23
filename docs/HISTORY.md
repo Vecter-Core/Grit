@@ -1029,3 +1029,7 @@ Hoàn tất 2026-12-22 (kiến trúc sư duyệt Q93; điều kiện L16-4 khôn
 - **6 — Đúng ADR-017 §§3–4.** `main::helper()` trong hàm main của main.gt và `b::g()` khi a.gt có hàm b cùng tên tệp b.gt đều báo E0201 (1). Biểu thức tra module hiện tại trước tên tệp. Đổi trường hợp thứ hai sang `⇲ b::g;` rồi gọi `g()` qua kiểm tra (0) vì nhập tra từ gốc.
 
 Kiểm RESX trên Linux (exit 0 từng lệnh): preflight, build gritc và rig, cargo test --no-run rồi chạy trực tiếp với --test-threads=2 (gt-resolve 50, gt-parser 15, diag_snapshot 1, corpus_e2e 1), rig check 11/11 dự án dưới apps, examples và lib/std, cargo fmt --all -- --check, cargo clippy -p gt-resolve --all-targets -- -D warnings. Chỉ đổi tài liệu. Không có dòng Rust sửa để đột biến hoặc test mới để đăng ký. CHƯA KIỂM gate đầy đủ, Windows và hồi quy sau sửa cho hai mục chờ quyết định.
+
+### RESX2 — 2026-12-23, fix/res-xr
+
+FB-RESX-3, phương án A. Test đỏ 24fa0228 (E9901, E0322). Sau chuẩn hoá, thông dịch MIR, LLVM trực tiếp, thông dịch GLIR và LLVM qua GLIR cho 18 và 9. Thiếu nhánh E0305. Linux, exit 0 từng bộ kiểm bắt buộc: gt-parser 15, gt-resolve 50, diag_snapshot 1, corpus_e2e 1, glir_option_repeat 8, rig check 11 dự án, fmt và clippy. llvm_diff_refpat 10 khớp, 2 đỏ đúng, 0 lệch. Tắt chuẩn hoá trong bản sao cho 10 E9901 (101). MUT_RESX.jsonl ghi đột biến tay này và một đột biến tự động gt-fmt bị bắt. Gate đầy đủ và Windows CHƯA KIỂM.
