@@ -1005,3 +1005,10 @@ Hoàn tất 2026-12-22 (kiến trúc sư duyệt Q93; điều kiện L16-4 khôn
 - Bản sửa đầu của FB-FNFIELD-1 làm M6 treo với kiểu nhân đôi mỗi tầng; chặn theo cỡ kiểu, có test giới hạn 20 giây.
 - CI 51116004038 và 51125099939 đỏ vì test `gt-dataflow/corpus` chưa biết M5 báo được E0403 (Q90), và `spawn_gen` gặp ETXTBSY. Sửa ở bộ test, không nới kiểm tra.
 - Cổng nhẹ (gtrt fmt clippy expect doc deletions failopen track) xanh. Cổng đầy đủ: CHƯA KIỂM trên mã này.
+
+### 2026-12-23 — trả nợ kiểm chứng gt-invcheck (nhánh `fix/invcheck-xr`)
+
+- FB-INVCHECK-1: sáu nghi vấn A1–A6 đều tái hiện được, sửa sau test đỏ.
+- 13 đột biến còn sống trong `docs/MUT_R8_R2.jsonl` đều bị giết bằng test mới (MIR dựng tay; `ranking.rs:74` bằng test đếm thân được kiểm).
+- `docs/MUT_R8_R3.jsonl`: 65 đột biến `tự động` (vùng dòng vừa sửa + 13 dòng nợ): 62 giết, 2 không biên dịch, 1 sống (`quotient_ty`, `i64 → u64`; tương đương về đúng đắn, độ đầy đủ của bộ tìm CHƯA CHỨNG MINH). Lượt 1 sống 20, thêm test rồi chạy lại hai lượt; test chạy với `GT_INVCHECK_PROGRAMS=20`.
+- CHƯA KIỂM: cổng đầy đủ, CI, Windows.

@@ -1111,3 +1111,14 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 ## FB-PARSE-1 — toán tử sau thân `⎇` của lượng từ rơi ra ngoài lượng từ (2026-12-22)
 
 - `∃ i ∈ 0..0 : ⎇ b { true } ⇝ { false } ⇒ false` được hiểu là `(∃ …) ⇒ false`, đảo chân trị hợp đồng mà không báo gì. Nay E0101, đòi đặt ngoặc.
+
+## FB-INVCHECK-1 — nợ kiểm chứng gt-invcheck (R1/R8, cả hai mặc định TẮT) (2026-12-23)
+- **Ngữ cảnh:** một lượt soát mã; tái hiện bằng test trên MIR (không phải lỗi người dùng gặp).
+- **Âm tính giả (A1, chỉ khi `int_cuts` — nghiên cứu, không cờ `gritc` nào bật):** biến thương `q` của ứng viên đồng dư khai `i64`; với `u128`/`i128`/tổng nhiều `i64`, `t = m·q + s` mâu thuẫn giả ⇒ giữ ứng viên SAI, và ứng viên ĐÚNG làm vùng sống bị coi là chết (`1 / 0` được xác nhận). Sửa: chọn kiểu `q` (`i64`, `i128`) theo khoảng của `t`; không vừa thì bỏ ứng viên. Oracle thêm ca kiểu rộng (`cong_wide_types_oracle`), ĐỎ khi tắt sửa.
+- **A2:** mã sản phẩm đọc `GT_BREAK_CONG` (lỗi cố ý). Sửa: `Options::break_cong` chỉ có khi bật tính năng `research-faults` (test/ví dụ của gt-rank); chỉ `rankbench` đọc biến môi trường.
+- **A3:** `stable_params` bỏ sót `Wipe`/`StorageLive`/`StorageDead`.
+- **A4:** hết `max_queries` ở lượt cuối thì `Assert` chưa duyệt không có dòng; MIR hỏng với `ret_goal` để `ret_ok = None`. Nơi gọi hiện tại đã fail-closed (thiếu dòng = không xác nhận).
+- **A5:** `vec_fn_of` khớp tiền tố + hậu tố; nay khớp chính xác khoá. Prelude hiện tại không có khoá nào bị khớp nhầm.
+- **A6:** đích `Call`/`Wipe` có phép chiếu trên local nguyên/logic không quên giá trị (MIR hợp lệ không sinh dạng này).
+- **Test hồi quy:** `gt-invcheck/tests/debt_{cong,break_cong,mir,gave_up,vec_keys}.rs` (test đỏ commit trước commit sửa).
+- **Chạm điều kiện cứng?** Không: `--checks=cross` và `--term=ranking` vẫn mặc định TẮT; không đổi TCB/READINESS.
