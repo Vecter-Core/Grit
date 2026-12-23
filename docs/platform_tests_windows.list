@@ -1665,3 +1665,4 @@ drvx_timeout_api_forwards_non_utf8_bytes
 runx_1_private_streams
 runx_2_bad_object_preserves_output
 runx_3_closed_pipe_keeps_exit_code
+runx_6_late_error_survives_diagnostic_limit

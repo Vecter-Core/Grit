@@ -889,3 +889,29 @@ fn runx_3_closed_pipe_keeps_exit_code() {
         }
     }
 }
+
+#[test]
+fn runx_6_late_error_survives_diagnostic_limit() {
+    // M7 sinh 5050 ghi chú khác vị trí trước lỗi dừng ở M8.
+    use std::fmt::Write;
+    let mut src = String::new();
+    for i in 0..50 {
+        write!(src, "ƒ f{i}(x: u32) ! ∅ {{ ").unwrap();
+        for n in 1..=101 {
+            write!(src, "x + {n}u32; ").unwrap();
+        }
+        src.push_str("}\n");
+    }
+    src.push_str("ƒ main() ! ∅ { μi ≔ 0u32; ⟳ i < 10u32 { } }");
+    let path = write(&scratch("late_error"), "many.gt", &src);
+    let o = gritc()
+        .args(["check", "--json"])
+        .arg(path)
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 1);
+    let j: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let summary = &j["summary"];
+    assert!(summary["notes"].as_u64().unwrap() + summary["truncated"].as_u64().unwrap() > 5000);
+    assert!(out(&o).contains("\"E0701\""));
+}
