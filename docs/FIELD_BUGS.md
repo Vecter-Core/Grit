@@ -1142,3 +1142,7 @@ Chặn đích icall là địa chỉ global hoặc slot bằng G0117. Hồi quy 
 ### FB-VERX-5 (2026-12-23)
 
 Giữ cực đại byte và số ô trong memo để check_object bắt phần tử vượt trần dưới mảng rỗng. Hồi quy đỏ ở 60a8210f.
+
+### FB-VERX-6 (2026-12-23)
+
+Kiểm chiều cao còn lại khi dùng memo bố cục và trọng số để giữ trần 256 ở mọi thứ tự. Hồi quy đỏ ở f74902be.

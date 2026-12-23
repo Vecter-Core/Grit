@@ -10,6 +10,8 @@ use std::collections::HashMap;
 pub struct Measured<T> {
     value: T,
     peak: u64,
+    // Số cạnh dài nhất xuống lá, độc lập với vị trí gặp kiểu lần đầu.
+    height: u32,
 }
 
 /// Bộ nhớ đệm bố cục theo kiểu (V4-39): kiểu "cây" `L(n) = {a: L(n-1), b: L(n-1)}` có 2^n lá nhưng chỉ n kiểu phân biệt.
@@ -130,25 +132,38 @@ pub fn layout_of_memo(db: &TypeDb, ty: &Ty, memo: &mut LayoutMemo) -> Result<Lay
     layout_inner(db, ty, 0, memo).map(|m| m.value)
 }
 
+fn cached<T: Copy>(
+    memo: &HashMap<Ty, Measured<T>>,
+    ty: &Ty,
+    depth: u32,
+) -> Result<Option<Measured<T>>, String> {
+    let remaining = 256_u32.checked_sub(depth).ok_or("kiểu lồng quá sâu")?;
+    let hit = memo.get(ty).copied();
+    if hit.is_some_and(|m| m.height > remaining) {
+        return Err("kiểu lồng quá sâu".to_string());
+    }
+    Ok(hit)
+}
+
 fn layout_inner(
     db: &TypeDb,
     ty: &Ty,
     depth: u32,
     memo: &mut LayoutMemo,
 ) -> Result<Measured<Layout>, String> {
-    if depth > 256 {
-        return Err("kiểu lồng quá sâu".to_string());
+    if let Some(m) = cached(memo, ty, depth)? {
+        return Ok(m);
     }
-    if let Some(m) = memo.get(ty) {
-        return Ok(*m);
-    }
+    let mut height = 0;
     let mut peak = 0;
     let value = layout_compute(db, ty, |t| {
         let child = layout_inner(db, t, depth + 1, memo)?;
+        height = height.max(child.height + 1);
         peak = peak.max(child.peak);
         Ok(child.value)
     })?;
     let measured = Measured {
+        height,
         value,
         peak: peak.max(value.size),
     };
@@ -243,19 +258,19 @@ fn weight_inner(
     depth: u32,
     memo: &mut WeightMemo,
 ) -> Result<Measured<u64>, String> {
-    if depth > 256 {
-        return Err("kiểu lồng quá sâu".to_string());
+    if let Some(m) = cached(memo, ty, depth)? {
+        return Ok(m);
     }
-    if let Some(m) = memo.get(ty) {
-        return Ok(*m);
-    }
+    let mut height = 0;
     let mut peak = 0;
     let value = weight_compute(db, ty, |t| {
         let child = weight_inner(db, t, depth + 1, memo)?;
+        height = height.max(child.height + 1);
         peak = peak.max(child.peak);
         Ok(child.value)
     })?;
     let measured = Measured {
+        height,
         value,
         peak: peak.max(value),
     };
