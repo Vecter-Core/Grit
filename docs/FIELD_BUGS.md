@@ -1411,3 +1411,15 @@ Nguồn: Gemini soát CI và công cụ (n17), kiến trúc sư tái hiện. Tes
 - `ci.yml`: job `changes` so với lần đẩy trước. Lần đẩy sau huỷ lần chạy trước, nên thay đổi runtime ở lần bị huỷ có thể không qua TSan. Nay nhánh khác `main` so với gốc chung với `main`. Chạy thật trên CI: CHƯA KIỂM.
 
 Không sửa: khối trong hàng rào bốn dấu huyền (tài liệu không dùng), thiếu `gritc` debug khi chạy lẻ `version_docs.py` (cổng luôn dựng trước).
+
+### FB-TOOLX-3 (2026-12-23) — công cụ kiểm báo xanh khi chưa kiểm gì (lượt ba)
+
+Nguồn: Gemini (n18), kiến trúc sư tái hiện. Test đỏ ở commit `test(TOOLX-3)`.
+
+- `gate.sh`: `GATE_STAGES` ngăn bằng tab hoặc xuống dòng thì không giai đoạn nào chạy mà vẫn GREEN. Thiếu `tools/doc_test.py` thì giai đoạn `doc` xanh. Danh sách test công cụ viết tay bỏ sót bốn tệp (`test_fixture_secret_check`, `test_fuzz_sources`, `test_mut_tmp`, `test_tsan_lib`); nay quét `tools/test_*.py`. Cổng đầy đủ không đặt `GATE_STAGES` nên không bị lỗi đầu.
+- `fail_open_scan.py`: `//` trong chuỗi bị coi là chú thích, phần mã phía sau không được quét. Quét lại: không có mục mới, một mục cũ hiện đủ dòng.
+- `tsan_check.sh`: chạy 0 lần, hoặc IR không có lời gọi `__tsan_`, vẫn thoát 0. Nay thoát 2 và 5. Chạy thật trên CI: CHƯA KIỂM.
+- `check_expectations.py`: không kiểm ca nhiều tệp trong `tests/ed2`; một mẫu ghi ba lần được tính là ba mẫu.
+- `setup_cloud.sh`: `1.98.1` khớp `1.98.10`; mã thoát của `cargo build` bị ống dẫn nuốt. `nul_scan.py`: không đọc được tệp thì bỏ qua, nay chỉ bỏ qua tệp đã xoá.
+
+Bác: baseline fail-open không đếm số lần lặp. Đúng với riêng `fail_open_scan.py`, nhưng `fail_open_sync.py` trong cùng giai đoạn đếm từng dòng và đỏ khi có dòng lặp mới.

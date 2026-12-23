@@ -7,6 +7,7 @@
 set -u
 cd "$(dirname "$0")/.." || exit 2
 N="${1:-50}"
+[[ "$N" =~ ^[1-9][0-9]*$ ]] || { echo "TSAN_RESULT KHÔNG KIỂM ĐƯỢC: số lần chạy '$N' không hợp lệ"; exit 2; }
 GRITC="${GRITC:-}"
 if [ -z "$GRITC" ]; then for c in target/debug/gritc target/release/gritc; do [ -x "$c" ] && GRITC="$c" && break; done; fi
 [ -x "${GRITC:-/nonexistent}" ] || { echo "TSAN_RESULT KHÔNG KIỂM ĐƯỢC: không thấy gritc (đặt GRITC=...)"; exit 3; }
@@ -61,6 +62,7 @@ for src in $SAMPLES; do
   # (bad_exit cộng dồn vào total_bad ở cuối vòng)
   "$CLANG" -fsanitize=thread -O1 -S -emit-llvm "$OUT/$s.tsan.ll" -o "$OUT/$s.inst.ll" 2>/dev/null
   inst=$(grep -c "__tsan_" "$OUT/$s.inst.ll" 2>/dev/null || true)
+  [ "${inst:-0}" -gt 0 ] || { echo "TSAN_SAMPLE $s NOT_INSTRUMENTED"; failed=$((failed+1)); continue; }
   for i in $(seq 1 "$N"); do
     rm -f "$OUT/res.txt"
     GRITRT_RESULT_FILE="$OUT/res.txt" timeout 120 "$OUT/$s.exe" > "$OUT/$s.out.$i" 2>&1; rc=$?

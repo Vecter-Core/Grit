@@ -36,7 +36,7 @@ def scan(root):
         try:
             with open(path, "rb") as fh:
                 data = fh.read()
-        except OSError:
+        except FileNotFoundError:
             continue  # tệp đã bị xoá khỏi cây làm việc: việc của giai đoạn `deletions`/`track`
         n = data.count(b"\0")
         if n:

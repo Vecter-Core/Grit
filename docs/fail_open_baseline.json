@@ -259,7 +259,7 @@
 "crates/gt-mir/src/print.rs|let _ =|let _ = writeln!(",
 "crates/gt-mir/src/print.rs|let _ =|let _ = writeln!(s, \" <thiếu terminator>\");",
 "crates/gt-mir/src/print.rs|let _ =|let _ = writeln!(s, \" bb{i}: {{\");",
-"crates/gt-mir/src/print.rs|let _ =|let _ = writeln!(s, \" let {m}_{i}: {};",
+"crates/gt-mir/src/print.rs|let _ =|let _ = writeln!(s, \" let {m}_{i}: {}; // {what}{regions}\", cx.ty(&l.ty));",
 "crates/gt-mir/src/print.rs|let _ =|let _ = writeln!(s, \" {}\", statement(cx, b, st));",
 "crates/gt-mir/src/print.rs|let _ =|let _ = writeln!(s, \" {}\", terminator(cx, b, &t.kind));",
 "crates/gt-mir/src/print.rs|let _ =|let _ = writeln!(s, \" }}\");",

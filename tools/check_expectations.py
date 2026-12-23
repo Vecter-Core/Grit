@@ -81,7 +81,7 @@ def gt_files():
 
 def case_dirs():
     """Ca nhiều tệp (ADR-017b): thư mục `tests/{pass,fail,warn}/<ca>/` có các `.gt` và một tệp `expect`."""
-    for kind in ("pass", "fail", "warn"):
+    for kind in (k for k in DIR_KIND if k != "lexer"):
         d = os.path.join(TESTS, kind)
         if not os.path.isdir(d):
             continue
@@ -179,6 +179,7 @@ def check_error_docs():
             m = DOC_LINE_RE.match(ln)
             if m:
                 found[m.group(1)].append(m.group(2))
+        found = {k: list(dict.fromkeys(v)) for k, v in found.items()}   # một mẫu ghi nhiều lần chỉ tính một
         kinds = ("warn", "pass") if code.startswith("S") else ("fail", "pass")
         for kind in kinds:
             if len(found[kind]) < 3:
@@ -201,7 +202,7 @@ def check_note_docs():
             err(f"{rel}: thiếu tài liệu ghi chú")
             continue
         with open(path, encoding="utf-8") as f:
-            refs = [m.group(2) for m in (DOC_LINE_RE.match(ln) for ln in f.read().split("\n")) if m and m.group(1) == "pass"]
+            refs = list(dict.fromkeys(m.group(2) for m in (DOC_LINE_RE.match(ln) for ln in f.read().split("\n")) if m and m.group(1) == "pass"))
         if len(refs) < 3:
             err(f"{rel}: cần >=3 dòng '- pass: <tham chiếu>', có {len(refs)}")
         for ref in refs:

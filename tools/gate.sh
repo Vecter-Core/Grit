@@ -42,6 +42,7 @@ if [ -f tools/pre-commit.hook ] && ! cmp -s tools/pre-commit.hook .git/hooks/pre
   echo "HOOK_WARN: .git/hooks/pre-commit chưa cài hoặc khác tools/pre-commit.hook — chạy: bash tools/install_hooks.sh"
 fi
 STAGES="${GATE_STAGES:-nul gtrt fmt clippy audit test expect doc deletions failopen track}"
+STAGES="$(echo $STAGES)"   # tab/xuống dòng cũng là dấu cách, nếu không `has` không khớp giai đoạn nào (FB-TOOLX-3)
 rc=0
 START=$(date +%s)
 BUDGET="${GATE_BUDGET_SEC:-0}"
@@ -100,10 +101,8 @@ stage_expect() {
   local r=0
   $PY tools/check_expectations.py | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || { echo "GATE_RED: check_expectations"; r=1; }
   $PY tools/adversarial_check.py | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || { echo "GATE_RED: adversarial_check"; r=1; }
-  for t in test_check_expectations test_mut_guard test_mut_resume test_preflight test_nul_check test_gate test_require_preflight test_unsafe_inventory test_version_docs test_platform_tests test_triage_user_bugs test_main_check test_rust_test_items test_deny test_tsan_inject test_secret_scan_history test_fuzz_ingest test_adversarial_check test_fuzz_loop test_nul_scan test_doc_test test_ai_guide test_gen_docs test_gate_clean test_pyfind; do
-    if [ -f "tools/$t.py" ]; then
-      $PY -m unittest "tools/$t.py" 2>&1 | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || { echo "GATE_RED: unittest $t"; r=1; }
-    fi
+  for t in tools/test_*.py; do   # quét thư mục: danh sách cứng từng bỏ sót bốn tệp (FB-TOOLX-3)
+    $PY -m unittest "$t" 2>&1 | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || { echo "GATE_RED: unittest $t"; r=1; }
   done
   return $r
 }
@@ -115,7 +114,7 @@ stage_nul() {
   return "$r"
 }
 # Giai đoạn `doc` (S3): mọi khối ```grit trong docs/ phải biên dịch/bị từ chối đúng như chú thích.
-stage_doc() { if [ -f tools/doc_test.py ]; then $PY tools/doc_test.py; else echo "doc_test.py chưa có (bỏ qua)"; fi; }
+stage_doc() { $PY tools/doc_test.py; }
 stage_deletions() { bash "$(dirname "$0")/deletions_check.sh" .; }
 # Giai đoạn `failopen` (Seed 1.0 S7): mọi mẫu "im lặng chấp nhận" MỚI ở 11 crate quyết định phán quyết phải được đọc + phân loại (docs/FAIL_OPEN_AUDIT.md mục 8) rồi vào baseline
 stage_failopen() { $PY tools/fail_open_scan.py --baseline docs/fail_open_baseline.json && $PY tools/fail_open_sync.py; }

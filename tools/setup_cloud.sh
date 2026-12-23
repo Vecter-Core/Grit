@@ -49,7 +49,7 @@ OPT_SYS=""; command -v clang >/dev/null 2>&1 || OPT_SYS="clang"
 [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 command -v rustup >/dev/null 2>&1 || MISSING_USER="$MISSING_USER|curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none"
 if command -v rustup >/dev/null 2>&1; then
-  rustup toolchain list 2>/dev/null | grep -q "^$RUSTV" || MISSING_USER="$MISSING_USER|rustup toolchain install $RUSTV --profile minimal -c rustfmt -c clippy"
+  rustup toolchain list 2>/dev/null | grep -q "^${RUSTV//./\\.}-" || MISSING_USER="$MISSING_USER|rustup toolchain install $RUSTV --profile minimal -c rustfmt -c clippy"
 fi
 command -v cargo-audit >/dev/null 2>&1 || MISSING_USER="$MISSING_USER|cargo install cargo-audit --locked"
 if [ "$FUZZ" = 1 ]; then command -v cargo-fuzz >/dev/null 2>&1 || MISSING_USER="$MISSING_USER|cargo install cargo-fuzz --locked"; fi
@@ -78,7 +78,7 @@ if [ -n "$MISSING_SYS" ]; then
 fi
 tick "gói hệ thống"
 if ! command -v rustup >/dev/null 2>&1; then curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none >/dev/null 2>&1 || die "không cài được rustup"; . "$HOME/.cargo/env"; fi
-rustup toolchain list 2>/dev/null | grep -q "^$RUSTV" || rustup toolchain install "$RUSTV" --profile minimal -c rustfmt -c clippy >/dev/null 2>&1 || die "không cài được rustc $RUSTV"
+rustup toolchain list 2>/dev/null | grep -q "^${RUSTV//./\\.}-" || rustup toolchain install "$RUSTV" --profile minimal -c rustfmt -c clippy >/dev/null 2>&1 || die "không cài được rustc $RUSTV"
 command -v cargo-audit >/dev/null 2>&1 || cargo install cargo-audit --locked >/dev/null 2>&1 || die "không cài được cargo-audit"
 [ "$FUZZ" = 1 ] && { command -v cargo-fuzz >/dev/null 2>&1 || cargo install cargo-fuzz --locked >/dev/null 2>&1 || die "không cài được cargo-fuzz"; }
 command -v cargo >/dev/null 2>&1 || die "cargo vẫn không có trong PATH"
@@ -87,9 +87,9 @@ export GRIT_LLVM_LIB_DIR="$LLVMDIR"
 tick "LLVM 20: $LLVMDIR"
 
 # 4. runtime gt-rt (workspace riêng) rồi gritc + rig (release)
-cargo build --release --manifest-path runtime/gt-rt/Cargo.toml 2>&1 | tail -1 | grep -q "Finished" || die "dựng runtime/gt-rt thất bại (chạy lại lệnh cargo để xem lỗi)"
+{ cargo build --release --manifest-path runtime/gt-rt/Cargo.toml 2>&1 | tail -1; [ "${PIPESTATUS[0]}" = 0 ]; } || die "dựng runtime/gt-rt thất bại (chạy lại lệnh cargo để xem lỗi)"
 tick "dựng runtime gt-rt (release)"
-cargo build --release -p gt-driver -p rig --bin gritc --bin rig 2>&1 | tail -1 | grep -q "Finished" || die "dựng gritc/rig thất bại (chạy: cargo build --release -p gt-driver -p rig --bin gritc --bin rig)"
+{ cargo build --release -p gt-driver -p rig --bin gritc --bin rig 2>&1 | tail -1; [ "${PIPESTATUS[0]}" = 0 ]; } || die "dựng gritc/rig thất bại (chạy: cargo build --release -p gt-driver -p rig --bin gritc --bin rig)"
 [ -x target/release/gritc ] && [ -x target/release/rig ] || die "thiếu target/release/gritc hoặc target/release/rig sau khi dựng"
 tick "dựng gritc + rig (release)"
 

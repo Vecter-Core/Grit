@@ -20,7 +20,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rust_items import test_item_lines  # noqa: E402
+from rust_items import strip_comment, test_item_lines  # noqa: E402
 
 ROOT = os.environ.get("GRIT_ROOT") or os.environ.get("FOS_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LEDGER = os.path.join(ROOT, "docs", "FAIL_OPEN_LEDGER.jsonl")
@@ -81,7 +81,7 @@ def scan():
             if i in in_test:
                 continue
             l = lines[i]
-            code = l.split("//")[0] if "//" in l else l
+            code = strip_comment(l)
             if not code.strip():
                 continue
             names = [n for n, rx in PATTERNS if rx.search(code)]
@@ -117,7 +117,7 @@ def scan_baseline():
                     lines = source.read().split("\n")
                 in_test = test_item_lines(lines)
                 for number, line in enumerate(lines, 1):
-                    code = line.split("//", 1)[0]
+                    code = strip_comment(line)
                     if number - 1 in in_test or not code.strip():
                         continue
                     for pattern, rx in SEED_PATTERNS:

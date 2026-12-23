@@ -322,7 +322,7 @@ crates/gt-mir/src/lib.rs	67	_ =>	AN TOÀN		mục khác (struct/trait/...) không
 crates/gt-mir/src/lib.rs	163	unwrap_or	AN TOÀN		thiếu kiểu const ⇒ Ty::Err ⇒ validate.rs bắt 'kiểu chưa giải quyết' ⇒ ICE E9901	.unwrap_or(Ty::Err);
 crates/gt-mir/src/lib.rs	171	_ =>	AN TOÀN		thiếu AST ⇒ ICE E9901	_ => Err(build::BuildError::Ice(format!(
 crates/gt-mir/src/print.rs	43	let _ =	AN TOÀN		writeln! vào String không thể lỗi; print_body chỉ dùng trong tests (gt-mir/tests/common), không ảnh hưởng phán quyết.	let _ = writeln!(
-crates/gt-mir/src/print.rs	65	let _ =	AN TOÀN		Chỉ định dạng MIR vào String cho snapshot/test; fmt::Write của String không báo lỗi nên không bỏ qua lỗi I/O hay ảnh hưởng phán quyết.	let _ = writeln!(s, " let {m}_{i}: {};
+crates/gt-mir/src/print.rs	65	let _ =	AN TOÀN		Chỉ định dạng MIR vào String cho snapshot/test; fmt::Write của String không báo lỗi nên không bỏ qua lỗi I/O hay ảnh hưởng phán quyết.	let _ = writeln!(s, " let {m}_{i}: {}; // {what}{regions}", cx.ty(&l.ty));
 crates/gt-mir/src/print.rs	68	let _ =	AN TOÀN		print.rs chỉ để in MIR cho snapshot/test (không được driver hay crate phán quyết gọi); writeln! vào String không thể lỗi; `let _ = b` là tham số không dùng.	let _ = writeln!(
 crates/gt-mir/src/print.rs	75	let _ =	AN TOÀN		print.rs chỉ để in MIR cho snapshot/test (không được driver hay crate phán quyết gọi); writeln! vào String không thể lỗi; `let _ = b` là tham số không dùng.	let _ = writeln!(s, " bb{i}: {{");
 crates/gt-mir/src/print.rs	77	let _ =	AN TOÀN		print.rs chỉ để in MIR cho snapshot/test (không được driver hay crate phán quyết gọi); writeln! vào String không thể lỗi; `let _ = b` là tham số không dùng.	let _ = writeln!(s, " {}", statement(cx, b, st));

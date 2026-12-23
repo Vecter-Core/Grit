@@ -5,6 +5,11 @@ import re
 _STR = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])\'')
 
 
+def strip_comment(line):
+    """Bỏ chú thích `//`, không cắt ở `//` nằm trong chuỗi."""
+    masked = _STR.sub(lambda m: "_" * len(m.group()), line)
+    return line[: masked.index("//")] if "//" in masked else line
+
 
 def _code(line):
     return _STR.sub("", line).split("//", 1)[0].rstrip()
