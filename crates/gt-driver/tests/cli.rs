@@ -956,3 +956,36 @@ fn rigx_readonly_target_leaves_no_temp() {
     assert_eq!(left, 1);
     assert_eq!(code(&o) == 0, changed);
 }
+
+/// FB-DRVY-1: không ghi được tệp ra là lỗi IO (3), không phải ICE (2).
+#[cfg(feature = "llvm")]
+#[test]
+fn drvy_unwritable_output_is_an_io_error() {
+    let d = scratch("drvy_out");
+    let p = write(&d, "a.gt", GOOD);
+    let o = gritc()
+        .args(["build", "--backend=llvm", "-o"])
+        .arg(d.join("absent").join("a.out"))
+        .arg(&p)
+        .output()
+        .expect("chạy");
+    assert_eq!(code(&o), 3, "{}", err(&o));
+}
+
+/// FB-DRVY-2: bộ kiểm chứng ICE ở cả hai lượt thì không chứng minh được gì, `fmt` không được ghi tệp.
+#[test]
+fn drvy_fmt_does_not_trust_two_internal_errors() {
+    let d = scratch("drvy_fmt");
+    let src = "ƒ f(o: &Option<i32>) → i32 ! ∅ {⌥ o {Some(x) ↦ *x, None ↦ 0,}}\nƒ main() → i32 ! ∅ {f(&Some(1i32))}\n";
+    let p = write(&d, "a.gt", src);
+    let o = gritc()
+        .arg("fmt")
+        .arg(&p)
+        .env("GRITC_FAULT", "mir:pat-mode")
+        .output()
+        .expect("chạy");
+    assert_eq!(code(&o), 2, "{}", err(&o));
+    assert_eq!(std::fs::read_to_string(&p).expect("đọc"), src);
+    let o = gritc().arg("fmt").arg(&p).output().expect("chạy");
+    assert_eq!(code(&o), 0, "{}", err(&o));
+}

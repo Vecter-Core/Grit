@@ -1,0 +1,8 @@
+// expect: fail E0404
+// note: FB-FNTRAIT-1 — trait trả `ƒ(&i32) → Self`; hàm tổng quát trả con trỏ tới biến cục bộ
+▢ Rf<'a> { p: &'a i32 }
+⊏ Pr { ƒ produce() → ƒ(&i32) → Self ! ∅ ! ∅; }
+ƒ mk<'a>(x: &'a i32) → Rf<'a> ! ∅ { Rf { p: x } }
+⊐<'a> Pr for Rf<'a> { ƒ produce() → ƒ(&i32) → Rf<'a> ! ∅ ! ∅ { mk } }
+ƒ leak<T: Pr>() → T ! ∅ { x ≔ 42i32; f ≔ T::produce(); f(&x) }
+ƒ main() → i32 ! ∅ { r: Rf ≔ leak(); *r.p }

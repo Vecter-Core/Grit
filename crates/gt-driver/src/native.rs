@@ -307,11 +307,11 @@ pub fn build_exe_profile(
 pub fn link_object(object: &[u8], out: &Path) -> Result<(), NativeError> {
     let rt = rt_lib()?;
     let temp = crate::runner::neighbor(out, object, "obj")
-        .map_err(|e| NativeError::Link(format!("không ghi được object: {e}")))?;
+        .map_err(|e| NativeError::Env(format!("không ghi được object: {e}")))?;
     let obj = temp.0.as_path();
     let mut cmd = linker()?;
     let pending = crate::runner::neighbor(out, &[], "exe")
-        .map_err(|e| NativeError::Link(format!("không tạo được tệp liên kết: {e}")))?;
+        .map_err(|e| NativeError::Env(format!("không tạo được tệp liên kết: {e}")))?;
     let target = &pending.0;
     // /Brepro: bỏ dấu thời gian khỏi PE ⇒ cùng nguồn cho cùng nhị phân (tái lập, M11); không sinh PDB nên không rò đường dẫn
     #[cfg(windows)]
@@ -354,7 +354,7 @@ pub fn link_object(object: &[u8], out: &Path) -> Result<(), NativeError> {
                 && target.metadata().is_ok_and(|m| m.is_file() && m.len() > 0) =>
         {
             std::fs::rename(target, out)
-                .map_err(|e| NativeError::Link(format!("không thay được {}: {e}", out.display())))
+                .map_err(|e| NativeError::Env(format!("không thay được {}: {e}", out.display())))
         }
         Ok(o) => Err(NativeError::Link(format!(
             "liên kết thất bại ({}): {}{}",
@@ -362,7 +362,10 @@ pub fn link_object(object: &[u8], out: &Path) -> Result<(), NativeError> {
             String::from_utf8_lossy(&o.stdout),
             String::from_utf8_lossy(&o.stderr)
         ))),
-        Err(e) => Err(NativeError::Link(format!("không chạy được link.exe: {e}"))),
+        Err(e) => Err(NativeError::Env(format!(
+            "không chạy được {}: {e}",
+            cmd.get_program().display()
+        ))),
     }
 }
 
@@ -427,11 +430,14 @@ pub(crate) fn run_with_output(
         }
     })();
     // Tệp đặt chỗ rỗng khi main không báo giá trị.
-    let value = std::fs::read_to_string(result_file)
-        .ok()
-        .filter(|v| !v.is_empty());
-    let streams =
-        std::fs::read(err_file).and_then(|err| std::fs::read(out_file).map(|out| (err, out)));
+    let (value, streams) = match std::fs::read_to_string(result_file) {
+        Ok(v) => (
+            Some(v).filter(|v| !v.is_empty()),
+            std::fs::read(err_file).and_then(|err| std::fs::read(out_file).map(|out| (err, out))),
+        ),
+        // không đọc được thì không biết `main` trả gì: lỗi nội bộ, không phải `()`
+        Err(e) => (None, Err(e)),
+    };
     match spawn {
         Ok(st) => {
             let forward = || -> std::io::Result<RunEnd> {

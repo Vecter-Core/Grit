@@ -1,0 +1,18 @@
+// expect: pass
+// note: FB-IMPLREP-1 — hai tham chiếu dùng được cùng vùng, kiểu không mang tham chiếu, và impl không lặp tham số giữ hai vùng riêng
+⊏ Sw { ƒ sw(self) → Self ! ∅; }
+⊏ Ke { ƒ ke(self) → Self ! ∅; }
+⊐<T> Sw for (T, T) { ƒ sw(self) → (T, T) ! ∅ { (self.1, self.0) } }
+⊐<A, B> Ke for (A, B) { ƒ ke(self) → (A, B) ! ∅ { self } }
+ƒ go<U: Sw>(u: U) → U ! ∅ { u.sw() }
+ƒ kg<U: Ke>(u: U) → U ! ∅ { u.ke() }
+ƒ main() → i32 ! ∅ {
+  z ≔ 1i32; w ≔ 2i32;
+  a ≔ go((&z, &w));
+  b ≔ go((3i32, 4i32));
+  μk ≔ &z;
+  { y ≔ 42i32; r ≔ kg((&w, &y)); k ← r.0; };
+  f ≔ go;
+  c ≔ f((&z, &w));
+  *a.0 + b.0 + *k + *c.0
+}

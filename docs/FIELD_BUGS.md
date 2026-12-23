@@ -1485,3 +1485,45 @@ Bác sau khi chạy thử: ghi chú không che lỗi khi vượt trần 200; h�
 - `Secret`: `s ← rot(s)` và `p ← P { a: p.a, … }` giữ đúng giá trị; move riêng trường có `Drop` thì trường `Secret` còn lại vẫn có lệnh drop trong MIR sau khai triển.
 - `S { A }` với trường trùng tên biến thể: khớp như `S { A: A }`, không ICE.
 - json và std: không tìm thấy lỗi.
+
+### FB-FNTRAIT-1 (2026-12-23) — kiểu hàm nhắc `Self` trong chữ ký trait làm mất vùng
+
+**ÂM TÍNH GIẢ, con trỏ treo.** Nguồn: Gemini (n38 mục 1), kiến trúc sư tái hiện. `⊏ Pr { ƒ produce() → ƒ(&i32) → Self ! ∅ ! ∅; }` cài cho `Rf<'a>` trả `mk`; hàm tổng quát `leak<T: Pr>` gọi `T::produce()(&x)` với `x` cục bộ và trả kết quả: `gritc` báo xanh, bộ chạy báo đọc ô đã chết. Trong thân tổng quát `Self` không mang vùng nên không có gì để kiểm, còn ở `⊐` luật ADR-023 §14 không được áp. Nay áp §14 cho từng kiểu hàm trong chữ ký trait tại mỗi hàm của impl, và từ chối (E0404) khi `Self` có từ hai vùng trong kiểu hàm đó. Hồi quy `tests/fail/E0404_fntrait_*.gt` (3), đối chứng `tests/pass/fntrait_no_own_reference.gt`.
+
+### FB-IMPLREP-1 (2026-12-23) — impl lặp tham số kiểu trong đầu đề
+
+**ÂM TÍNH GIẢ, con trỏ treo.** Tìm ra khi soát chỗ lân cận của FB-FNTRAIT-1. `⊐<T> Sw for (T, T)` được tráo hai phần tử; `go<U: Sw>(u)` gọi với `(&z, &y)` thì việc chọn impl xoá vùng nên quan hệ "hai tham chiếu cùng vùng" mất, kết quả `r.0` mượn từ `y` mà M6 nghĩ là từ `z`. Đầu đề impl có lifetime đã bị cấm lặp vùng (E0311), tham số kiểu thì không. Nay tại mỗi lời gọi, tham số kiểu có ràng buộc được đáp ứng bởi impl lặp tham số (trực tiếp hoặc sau ràng buộc của impl khác) thì mọi vùng trong kiểu thế vào được đồng nhất. Lời gọi qua giá trị hàm đã bảo thủ sẵn. Hồi quy `tests/fail/E0404_implrep_*.gt` (4), đối chứng `tests/pass/implrep_same_region_and_linear_header.gt`. Oracle động thêm bộ tổ hợp impl × thân × đường gọi (`trait_impls_reached_through_generic_functions_agree_with_the_oracle`).
+
+### FB-FNTRAIT-2..4 (2026-12-23) — ba chỗ sai nhỏ, không chỗ nào nhận chương trình gây lỗi bộ nhớ
+
+2. `⊐<'a> Drop for Gd<'a> { ƒ drop(&!self) → () … }` bị E0311 oan, trong khi bỏ `→ ()` thì qua.
+3. `r ← &!*r` rồi ghi `*r` bị E0406/E0403 oan: khoản mượn mới được thêm sau khi diệt khoản cũ. Nay vế phải trước, vế trái sau, như NLL của Rust; sửa cả bộ đối chiếu Polonius.
+4. `\ifđúng` được nhận như `\if đúng`. Nay E0101.
+
+### FB-RIGZ-1..5 (2026-12-23) — `rig` bỏ qua im lặng
+
+Nguồn: Gemini (n43), kiến trúc sư tái hiện.
+
+1. `rig test`/`rig fmt --check` không thấy `.gt` trong thư mục con là liên kết tượng trưng: "0 test", thoát 0. Nay mã 11; liên kết vòng dừng ở độ sâu 32.
+2. `rig new` với `GRIT_STD` tương đối luôn hỏng (đường dẫn bị tính từ thư mục gói mới).
+3. `rig test --auto` coi `x / (…)` trong `⊳` là lời gọi hàm nên phản ví dụ thật bị xếp vào "mơ hồ" và thoát 0.
+4. Cờ và đối số mà lệnh không dùng bị bỏ qua (`rig test --auto --deny-yellow` vẫn qua khi có cảnh báo; `rig clean x`). Nay `--auto` áp `--deny-yellow`, còn lại mã 12.
+5. `rig fmt --check` có thể hạ mã thoát từ mã lỗi cao hơn xuống 1.
+
+Bác: `write_file` đi theo liên kết `rig.lock` ra ngoài gói là chủ ý (FB-RIGX, có test); liên kết do người dùng tạo.
+
+Bác hoặc đã biết (n38–n42): `x.consume(x.n)` bị E0401 là quyết định V4-22 (có mẫu khoá); thứ tự trường ADT, lifetime tráo qua ADT nhiều lifetime (vùng của ADT được gộp nên đã E0404); `Drop` tổng quát bị E0313; `&T == &T` và ghép kiểu lạ bị E0301.
+
+### FB-GUARDX5-1..4 (2026-12-23) — IR ngoài phạm vi codegen mà Guard vẫn nhận
+
+Nguồn: Gemini (n44). Codegen không sinh các dạng này; Guard là lớp chặn độc lập nên vẫn phải từ chối. (1) Đích gọi là hằng không phải hàm (`@static.x`, `null`, `poison`, GEP hằng). (2) Metadata gắn trên hàm hoặc biến toàn cục (`!absolute_symbol`, `!prof`). (3) `addrspace(N)` và `addrspacecast` trong thân hàm. (4) Hàm nhận số đối số tuỳ ý. Chưa làm: Guard chỉ so TÊN hàm runtime, chưa so chữ ký của khai báo `gritrt_*`. Giữ nguyên theo quyết định cũ: GEP `inbounds`/`nuw` (G8′, FB-9) và danh sách ba khoá chèn lời gọi (GUARDX2-5).
+
+### FB-DRVY-1..3 (2026-12-23) — mã thoát và lỗi IO của `gritc`
+
+Nguồn: Gemini (n46), kiến trúc sư tái hiện 1 và 2.
+
+1. Không ghi được tệp ra hoặc không có `cc` bị báo mã 2 (ICE), và trên Linux nói nhầm `link.exe`. `docs/spec/FREEZE.md` ghi 3 cho lỗi IO. Trình liên kết chạy được mà thất bại vẫn là 2.
+2. `gritc fmt` ghi tệp khi cả hai lượt `check` cùng ICE. Nay từ chối, mã 2.
+3. Không đọc được tệp kết quả của `main` bị báo là `main` trả `()`. Nay là lỗi nội bộ. Chỉ đọc mã, chưa có test tái hiện.
+
+Bác (n45, n47): `GRITRT_FAULT` và `GRITRT_RESULT_FILE` có trong bản phát hành là hành vi đã ghi (chỉ dẫn tới abort hoặc ghi giá trị `main`); `(true) ≔ b`, `⋈` trước `↓`, `P { x }` là E0101 ngay từ đầu; `-(1i32.ab())` và `-1i32.ab()` cùng nghĩa; ký tự thoát giữ nguyên bản gốc.

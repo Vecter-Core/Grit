@@ -1,0 +1,13 @@
+// expect: pass
+// note: FB-FNTRAIT-1 — `ƒ(Self) → Self` với một lifetime, và `ƒ(&i32) → Self` khi `Self` không mang lifetime, vẫn được nhận
+⊏ Sm { ƒ sm(&self) → ƒ(Self) → Self ! ∅ ! ∅; }
+⊏ Pr { ƒ produce(&self) → ƒ(&i32) → Self ! ∅ ! ∅; }
+▢ Rf<'a> { p: &'a i32 }
+▢ N { v: i32 }
+ƒ id<T>(x: T) → T ! ∅ { x }
+ƒ mk(x: &i32) → N ! ∅ { N { v: *x } }
+⊐<'a> Sm for Rf<'a> { ƒ sm(&self) → ƒ(Self) → Self ! ∅ ! ∅ { id } }
+⊐ Pr for N { ƒ produce(&self) → ƒ(&i32) → N ! ∅ ! ∅ { mk } }
+ƒ go<T: Sm>(s: &T, t: T) → T ! ∅ { f ≔ s.sm(); f(t) }
+ƒ local<T: Pr>(s: &T) → T ! ∅ { x ≔ 42i32; f ≔ s.produce(); f(&x) }
+ƒ main() → i32 ! ∅ { z ≔ 5i32; s ≔ Rf { p: &z }; r ≔ go(&s, Rf { p: &z }); n ≔ local(&N { v: 1i32 }); ⎇ n.v == 42i32 { *r.p } ⇝ { 0 } }

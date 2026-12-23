@@ -82,6 +82,25 @@ fn parse(args: &[String]) -> Result<Args, String> {
             x => a.pos.push(x.to_string()),
         }
     }
+    // cờ và đối số mà lệnh không dùng là dùng sai, không lặng lẽ bỏ qua (FB-RIGZ-4)
+    let (flags, takes_pos): (&[&str], bool) = match a.cmd.as_str() {
+        "new" => (&["--no-std"], true),
+        "add" => (&[], true),
+        "check" | "build" | "run" => (&["--locked", "--deny-yellow"], false),
+        "test" => (&["--locked", "--deny-yellow", "--auto"], false),
+        "fmt" => (&["--check"], false),
+        "lock" | "clean" => (&[], false),
+        _ => return Ok(a),
+    };
+    if let Some(x) = args[1..]
+        .iter()
+        .find(|x| x.starts_with('-') && !flags.contains(&x.as_str()))
+    {
+        return Err(format!("`rig {}` không nhận `{x}`", a.cmd));
+    }
+    if let (false, Some(x)) = (takes_pos, a.pos.first()) {
+        return Err(format!("`rig {}` không nhận đối số `{x}`", a.cmd));
+    }
     Ok(a)
 }
 
@@ -239,11 +258,21 @@ fn cmd_run(a: &Args) -> i32 {
 }
 
 /// Tệp `.gt` trong thư mục con không được chạy/định dạng: phải là lỗi, không âm thầm bỏ qua (FB-RIG-1). Thư mục con không có `.gt` (dữ liệu test) thì được.
-fn reject_nested_sources(entry: &Path, sub: &str) -> Result<(), String> {
-    let kind = std::fs::symlink_metadata(entry)
-        .map_err(|e| format!("không đọc được {}: {e}", entry.display()))?;
+fn reject_nested_sources(entry: &Path, sub: &str, depth: u32) -> Result<(), String> {
+    // theo cả liên kết tới thư mục (FB-RIGZ-1); liên kết gãy không phải thư mục, tệp `.gt` gãy được báo khi đọc
+    let kind = match std::fs::metadata(entry) {
+        Ok(k) => k,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && entry.is_symlink() => return Ok(()),
+        Err(e) => return Err(format!("không đọc được {}: {e}", entry.display())),
+    };
     if !kind.is_dir() {
         return Ok(());
+    }
+    if depth > 32 {
+        return Err(format!(
+            "{}: thư mục lồng quá sâu hoặc liên kết vòng",
+            entry.display()
+        ));
     }
     let rd =
         std::fs::read_dir(entry).map_err(|e| format!("không đọc được {}: {e}", entry.display()))?;
@@ -259,7 +288,7 @@ fn reject_nested_sources(entry: &Path, sub: &str) -> Result<(), String> {
                 p.display()
             ));
         }
-        reject_nested_sources(&p, sub)?;
+        reject_nested_sources(&p, sub, depth + 1)?;
     }
     Ok(())
 }
@@ -288,7 +317,7 @@ fn cmd_test(a: &Args) -> i32 {
                 Ok(e) => e,
                 Err(err) => return fail(&format!("lỗi đọc mục trong tests/: {err}")),
             };
-            if let Err(e) = reject_nested_sources(&e.path(), "tests") {
+            if let Err(e) = reject_nested_sources(&e.path(), "tests", 0) {
                 return fail_with(E_PROJECT, &e);
             }
             let name = e.file_name().to_string_lossy().into_owned();
@@ -497,7 +526,7 @@ fn cmd_test_auto(a: &Args) -> i32 {
     };
     let ts = autotest::targets(&root_files, p.root().edition);
     // Gói phải xanh trước khi thử, kể cả main.gt (bị loại khỏi chương trình thử): lỗi sẵn có không được lẫn với kết quả thử.
-    if let Err(c) = gate(&p.sources(false), false, p.root().edition) {
+    if let Err(c) = gate(&p.sources(false), a.deny_yellow, p.root().edition) {
         return c;
     }
     if ts.is_empty() {
@@ -552,6 +581,8 @@ fn cmd_lock() -> i32 {
 fn find_std() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("GRIT_STD") {
         let p = PathBuf::from(p);
+        // gói mới nằm ở thư mục con: đường dẫn tương đối phải tính từ chỗ đang đứng (FB-RIGZ-2)
+        let p = std::path::absolute(p).ok()?;
         return p.join("rig.toml").is_file().then_some(p);
     }
     let exe = std::env::current_exe().ok()?;
@@ -848,7 +879,7 @@ fn cmd_fmt(a: &Args) -> i32 {
                 Ok(e) => e.path(),
                 Err(err) => return fail(&format!("lỗi đọc mục trong {sub}/: {err}")),
             };
-            if let Err(e) = reject_nested_sources(&p, sub) {
+            if let Err(e) = reject_nested_sources(&p, sub, 0) {
                 return fail_with(E_PROJECT, &e);
             }
             if p.file_name()
@@ -871,7 +902,7 @@ fn cmd_fmt(a: &Args) -> i32 {
                 Ok(out) => {
                     if a.check {
                         eprintln!("rig fmt: {sub}/{name} chưa đúng định dạng chuẩn");
-                        code = 1;
+                        code = code.max(1);
                     } else {
                         if let Err(e) = write_file(&f, out.as_bytes()) {
                             return fail(&format!("không ghi được {}: {e}", f.display()));

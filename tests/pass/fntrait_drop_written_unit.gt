@@ -1,0 +1,5 @@
+// expect: pass
+// note: FB-FNTRAIT-2 — `drop` ghi rõ `→ ()` trên kiểu có lifetime là cùng chữ ký với trait không ghi
+▢ Gd<'a> { p: &'a u32 }
+⊐<'a> Drop for Gd<'a> { ƒ drop(&!self) → () ! ∅ { } }
+ƒ main() → u32 ! ∅ { x ≔ 5u32; g ≔ Gd { p: &x }; *g.p }

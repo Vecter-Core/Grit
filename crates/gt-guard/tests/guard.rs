@@ -2533,8 +2533,10 @@ fn guardx3_escaped_metadata_names() {
                 .to_string_lossy()
                 .contains(&format!("!m\\20-{word}"))
         );
-        assert_eq!(w.check(), Vec::<String>::new());
-        assert_eq!(post(&w, &pre_facts(&w.m)), Vec::<String>::new());
+        // tên trông như từ khoá không gây báo giả; chính việc gắn metadata thì bị cấm (GUARDX5-2)
+        for v in [w.check(), post(&w, &pre_facts(&w.m))] {
+            assert!(v.len() == 1 && has(&v, "GUARDX5-2"), "{v:?}");
+        }
     }
 }
 
@@ -2650,4 +2652,69 @@ fn guardx4_boundaries() {
             assert!(has(&v, "GUARDX4-3: thuộc tính"), "{v:?}");
         }
     }
+}
+
+#[test]
+fn guardx5_1_constant_callee_must_be_a_function() {
+    for callee in [
+        "@static.x",
+        "null",
+        "poison",
+        "getelementptr (i8, ptr @f, i64 4)",
+    ] {
+        guardx_reject(
+            &format!(
+                "@static.x = global [4 x i8] c\"\\C3\\C3\\C3\\C3\"\ndefine void @f() {{ call void {callee}()\nret void }}"
+            ),
+            "GUARDX5-1",
+        );
+    }
+    for v in [
+        text_check(
+            "define void @g() { ret void }\ndefine void @f(ptr %p) { call void @g()\ncall void %p()\nret void }",
+        ),
+        text_post(
+            "define void @g() { ret void }\ndefine void @f(ptr %p) { call void @g()\ncall void %p()\nret void }",
+        ),
+    ] {
+        assert!(!has(&v, "GUARDX5"), "{v:?}");
+    }
+}
+
+#[test]
+fn guardx5_2_metadata_attached_to_functions_and_globals() {
+    for ir in [
+        "@static.x = global i64 0, !absolute_symbol !0\ndefine void @f() { ret void }\n!0 = !{i64 0, i64 16}",
+        "define void @f() !prof !0 { ret void }\n!0 = !{!\"function_entry_count\", i64 1000}",
+    ] {
+        guardx_reject(ir, "GUARDX5-2");
+    }
+    // tên có `!` nằm trong ngoặc kép, không phải metadata
+    let v = text_check("@\"static. !x !0\" = global i64 0\ndefine void @f() { ret void }");
+    assert!(!has(&v, "GUARDX5"), "{v:?}");
+}
+
+#[test]
+fn guardx5_3_address_spaces_inside_bodies() {
+    for body in [
+        "%p = addrspacecast ptr %q to ptr addrspace(257)",
+        "%v = load i64, ptr addrspace(256) null, align 8",
+        "%a = alloca i64, align 8, addrspace(1)",
+    ] {
+        guardx_reject(
+            &format!("define void @f(ptr %q) {{ {body}\nret void }}"),
+            "GUARDX5-3",
+        );
+    }
+    let v = text_check("define void @f() { %addrspace = alloca i64, align 8\nret void }");
+    assert!(!has(&v, "GUARDX5"), "{v:?}");
+}
+
+#[test]
+fn guardx5_4_variadic_functions() {
+    guardx_reject(
+        "declare void @gritrt_exit(...)\ndefine void @f() { ret void }",
+        "GUARDX5-4",
+    );
+    guardx_reject("define void @f(i32 %x, ...) { ret void }", "GUARDX5-4");
 }

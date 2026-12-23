@@ -508,3 +508,4 @@ Trong hàm khởi tạo static, G0112 xét mọi thân hàm nếu đích icall k
 - **Phép toán chắc chắn tràn trong nhánh chết vẫn bị E0601 (2026-12-23).** Khi bộ giải không thấy điều kiện vô nghiệm (vd `x * x == 2u8`), `200u8 + 200u8` trong nhánh đó bị từ chối. Đây là từ chối bảo thủ, không ảnh hưởng an toàn.
 - **Vòng phụ thuộc giữa hai module trong cùng tệp đi qua module con không bị E0204 (2026-12-23).** `m1::sub` gọi `m2`, `m2` gọi `m1`: qua kiểm, trong khi cùng cấu trúc tách thành hai tệp thì đỏ (V3-19b chỉ nâng cạnh lên mức tệp).
 - **`+% -% *%` trên `u128`/`i128` làm mất khoảng (2026-12-23).** `Interval::wrap` trả cả miền của kiểu ngay cả với hằng, nên phép chia sau đó giữ kiểm tra lúc chạy.
+- **Vòng phụ thuộc module đi qua tên tái xuất không bị E0204 (2026-12-23).** `a` có `◈ ⇲ b::f;`, `b` gọi `a::f()`: qua kiểm, vì ADR-017 §6 tính cạnh tới module chứa item gốc (`b::f`), không tính module trung gian `a`. Muốn cấm phải đổi ADR; không ảnh hưởng an toàn.
