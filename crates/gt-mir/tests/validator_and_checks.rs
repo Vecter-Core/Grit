@@ -208,3 +208,49 @@ fn implicit_reborrow_replaces_move_of_a_unique_reference_place_at_coercion_point
     );
     assert!(b2.borrows.iter().all(|x| x.kind == BorrowKind::Shared));
 }
+
+/// FB-REFX-1: toán hạng của lời gọi gián tiếp và của `Assert`, chuỗi phạm vi cha cũng phải được kiểm.
+#[test]
+fn bad_callee_assert_operand_and_scope_parent_are_detected() {
+    let (t, b) = lowered(
+        "ƒ f(g: ƒ(i32) → i32 ! ∅, x: i32) → i32 ! ∅ { g(x) + 1 }",
+        "main::f",
+    );
+    assert!(validate(&b, &t.db).is_ok());
+    let deref = || {
+        let mut p = Place::local(Local(2));
+        p.projection.push(PlaceElem::Deref);
+        Operand::Copy(p)
+    };
+    let edit = |f: &dyn Fn(&mut TerminatorKind) -> bool| {
+        let mut bad = b.clone();
+        let hit = bad
+            .blocks
+            .iter_mut()
+            .filter_map(|bb| bb.terminator.as_mut())
+            .any(|t| f(&mut t.kind));
+        assert!(hit, "không thấy terminator cần sửa");
+        validate(&bad, &t.db).is_err()
+    };
+    for callee in [deref(), Operand::Copy(Place::local(Local(2)))] {
+        assert!(edit(&|k| match k {
+            TerminatorKind::Call { callee: c, .. } => {
+                *c = Callee::Value(callee.clone());
+                true
+            }
+            _ => false,
+        }));
+    }
+    assert!(edit(&|k| match k {
+        TerminatorKind::Assert { kind, .. } => {
+            *kind = AssertKind::OverflowNeg(deref());
+            true
+        }
+        _ => false,
+    }));
+    for parent in [0, 99] {
+        let mut bad = b.clone();
+        bad.scopes[0].parent = Some(ScopeId(parent));
+        assert!(validate(&bad, &t.db).is_err(), "cha {parent}");
+    }
+}

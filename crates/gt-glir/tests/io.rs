@@ -473,3 +473,21 @@ entry:
         }
     }
 }
+
+/// FB-REFX-4: thư mục cha của hộp cát nằm NGOÀI mô hình, dù hộp cát có tệp hay không.
+#[test]
+fn a_parent_of_the_sandbox_is_unmodeled() {
+    let m = module(
+        "glir 1
+declare @gritrt_fs_open(ptr, i64) -> i32
+global @p = 2f736278
+fn @f() -> i32 {
+entry:
+  %h = call i32 @gritrt_fs_open(@p, i64 4)
+  ret i32 %h
+}
+",
+    );
+    let (o, ..) = run_module_io(&m, "f", &[], 100, &fixture2(b""));
+    assert!(matches!(o, Outcome::Unmodeled(_)), "{o:?}");
+}

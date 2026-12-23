@@ -347,3 +347,50 @@ entry:
         assert!(matches!(o, Outcome::Ub(_)), "@{f}: {o:?}");
     }
 }
+
+/// FB-REFX-2: `cmpxchg` ghi vào vùng chỉ-đọc là `Ub` cả khi so sánh thất bại (LLVM coi là truy cập ghi).
+#[test]
+fn failed_cmpxchg_on_a_read_only_global_is_ub() {
+    let m = module(
+        "glir 1
+global @g = 01
+fn @f() -> i8 {
+entry:
+  %r = cmpxchg seq_cst seq_cst i8 @g, i8 2, i8 3
+  ret i8 %r
+}
+",
+    );
+    let o = run_module(&m, "f", &[], 100);
+    assert!(
+        matches!(&o, Outcome::Ub(e) if e.contains("chỉ-đọc")),
+        "{o:?}"
+    );
+}
+
+/// FB-REFX-3: bộ đọc chỉ nhận đúng dạng mà bộ in sinh ra, không có dấu `+`.
+#[test]
+fn parser_rejects_plus_signs() {
+    let body = |line: &str| {
+        format!("glir 1\nfn @f(%p: ptr) -> void {{\nentry:\n  {line}\n  ret void\n}}\n")
+    };
+    for ok in [
+        "%a = bin add i64 i64 1, i64 -1",
+        "%a = fieldptr {i32, i32} %p, 1",
+    ] {
+        assert!(
+            gt_glir::parse(&body(ok)).is_ok(),
+            "{ok}: {:?}",
+            gt_glir::parse(&body(ok))
+        );
+    }
+    for bad in [
+        "%a = bin add i64 i64 +1, i64 1",
+        "%a = fieldptr {i32, i32} %p, +1",
+        "store [+2 x i8] zero, %p",
+    ] {
+        assert!(gt_glir::parse(&body(bad)).is_err(), "{bad}");
+    }
+    assert!(gt_glir::parse("glir 1\nglobal @g = 0a0f\n").is_ok());
+    assert!(gt_glir::parse("glir 1\nglobal @g = +a+f\n").is_err());
+}
