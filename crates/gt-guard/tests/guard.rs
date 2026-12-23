@@ -2449,3 +2449,23 @@ fn guardx2_1_global_linkage() {
         );
     }
 }
+
+#[test]
+fn guardx2_2_memory() {
+    let ctx = Context::create();
+    let w = world_from_text(
+        &ctx,
+        &format!(
+            "{HDR}declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\ndefine void @f() {{ret void}}"
+        ),
+    );
+    assert_eq!(w.check(), Vec::<String>::new());
+    let copy = w.m.get_function("llvm.memcpy.p0.p0.i64").unwrap();
+    copy.add_attribute(
+        AttributeLoc::Function,
+        ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("memory"), 0),
+    );
+    w.m.verify().unwrap();
+    assert!(has(&w.check(), "GUARDX2-2"));
+    assert!(has(&post(&w, &pre_facts(&w.m)), "GUARDX2-2"));
+}
