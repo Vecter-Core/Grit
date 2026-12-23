@@ -67,3 +67,15 @@
 - **Q93 — GLIRFN-2, tham chiếu cho mẫu I/O (2026-12-22, ĐANG MỞ).** Bước 5 yêu cầu so thông dịch MIR, thông dịch GLIR và exe, kể cả số lần xoá Secret, cho mọi mẫu bước 2. Trong bảy mẫu, `206_fn_value_with_cap_param.gt` gọi `root_out()` và `out.write_u64(1)`. ADR-P2-13 §1.3 và §3.3 (QĐ-6) giữ thông dịch MIR không có I/O và cấm tính trường hợp này là khớp MIR. Có duyệt dùng exe MIR→LLVM làm tham chiếu cho mẫu I/O, so với thông dịch GLIR và exe GLIR→LLVM theo ADR, kể cả số lần xoá không? Nếu số mẫu không có tham chiếu MIR vượt trần 22 của `corpus_exe`, cần quyết định cách kiểm riêng lớp này mà vẫn bảo toàn ngưỡng cũ. Số đo sau hạ CHƯA KIỂM.
 
 **Trả lời Q93 (kiến trúc sư, 2026-12-22): ĐỒNG Ý đề xuất.** Mẫu có I/O: exe MIR→LLVM là tham chiếu, so với thông dịch GLIR và exe GLIR→LLVM, gồm số lần xoá Secret. Mẫu không I/O: vẫn so đủ ba đường. Không thêm I/O vào thông dịch MIR.
+
+## RESX-3 — Trường viết tắt trùng biến thể (2026-12-23, chờ quyết định)
+
+```grit
+▢ S { None: Option<i32> }
+ƒ f(s: S) → i32 ! ∅ { ⌥ s { S { None } ↦ 1, _ ↦ 0, } }
+```
+
+`gritc check` gặp E9901 (2), trong khi `S { None: None }` xanh (0).
+A. Giữ `x = x: x` (grammar.ebnf, semantics §20) và ADR-017 §8, cho cả hai khớp biến thể. Cần cho phép chuẩn hóa trước M3 hoặc sửa cả kiểm mẫu và hạ MIR.
+B. Quy định trường viết tắt luôn bind, báo E0205 khi trùng biến thể. Cần sửa đặc tả vì khác dạng đầy đủ.
+Đề xuất A. Dừng ở phạm vi gt-resolve vì tự ép binding sẽ từ chối cả mẫu tương đương hợp lệ, còn chỉ ghi biến thể vẫn gây ICE.
