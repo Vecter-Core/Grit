@@ -494,3 +494,50 @@ fn a_broken_output_pipe_ends_the_server_with_code_1() {
     );
     assert_eq!(code, 1);
 }
+
+#[test]
+fn lspx1_rechecks_dependents() {
+    let a = "file:///tmp/lspx1/a.gt";
+    let b = "file:///tmp/lspx1/b.gt";
+    let close =
+        frame(&json!({"method":"textDocument/didClose","params":{"textDocument":{"uri":b}}}));
+    for (before, event, expected) in [
+        (vec![], open(b, "new"), "new"),
+        (open(b, "old"), change(b, 2, "new"), "new"),
+        (open(b, "old"), close, "missing"),
+    ] {
+        let host = Host::new(
+            |me, inputs, _| {
+                if me != "a.gt" {
+                    return vec![];
+                }
+                std::thread::sleep(Duration::from_millis(300));
+                marker(
+                    me,
+                    inputs
+                        .iter()
+                        .find(|i| i.name == "b.gt")
+                        .map_or("missing", |i| &i.text),
+                )
+            },
+            Duration::from_secs(5),
+        );
+        let (out, code) = run_delayed(
+            vec![
+                (
+                    0,
+                    cat(vec![init(), before, open(a, "ƒ g() → u32 ! ∅ { b::f() }")]),
+                ),
+                (120, cat(vec![event, shutdown()])),
+            ],
+            &host,
+        );
+        assert_eq!(code, 0);
+        let ps = publishes(&out, a);
+        assert_eq!(ps.len(), 1, "{out:?}");
+        assert_eq!(
+            ps[0]["params"]["diagnostics"][0]["message"],
+            format!("checked:{expected}")
+        );
+    }
+}
