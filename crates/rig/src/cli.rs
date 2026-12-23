@@ -237,7 +237,9 @@ fn reject_nested_sources(entry: &Path, sub: &str) -> Result<(), String> {
         let p = e
             .map_err(|e| format!("lỗi đọc mục trong {}: {e}", entry.display()))?
             .path();
-        if p.extension().is_some_and(|x| x == "gt") {
+        if p.file_name()
+            .is_some_and(|x| x.to_string_lossy().ends_with(".gt"))
+        {
             return Err(format!(
                 "{}: thư mục con trong {sub}/ chưa hỗ trợ (đặt tệp .gt ngay trong {sub}/)",
                 p.display()
@@ -832,7 +834,9 @@ fn cmd_fmt(a: &Args) -> i32 {
             if let Err(e) = reject_nested_sources(&p, sub) {
                 return fail_with(E_PROJECT, &e);
             }
-            if p.extension().is_some_and(|x| x == "gt") {
+            if p.file_name()
+                .is_some_and(|x| x.to_string_lossy().ends_with(".gt"))
+            {
                 files.push(p);
             }
         }

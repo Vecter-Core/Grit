@@ -1352,3 +1352,7 @@ Phòng ngừa, chưa tái hiện được lỗi quan sát thấy: `dec_rounded_i
 ## FB-RIGX-2 — ghi nguyên tử manifest, khoá và nguồn qua tệp tạm duy nhất (2026-12-23)
 
 Ghi trực tiếp có thể cắt cụt tệp, fmt làm mất .tmp và thay symlink. Dùng lại runner::replace_file sau khi lần theo liên kết. Hồi quy rigx_fmt_preserves_neighbor_and_lock_replaces_inode và rigx_fmt_follows_source_link.
+
+## FB-RIGX-4 — nhận tên .gt khi định dạng và khi tìm nguồn lồng (2026-12-23)
+
+fmt bỏ qua tên đúng .gt vì Path::extension trả None. Dùng cùng hậu tố với test và load. Hồi quy rigx_fmt_checks_dot_gt.
