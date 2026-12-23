@@ -1,0 +1,5 @@
+// expect: fail E0301
+// note: hằng `i32` không làm độ dài mảng được, như chỉ số mảng (FB-EXPX-1)
+□ N: i32 ≔ 4;
+ƒ f(a: [u8; N]) → u8 ! ∅ { a[0] }
+ƒ main() → () ! ∅ { }

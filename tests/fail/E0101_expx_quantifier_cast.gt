@@ -1,0 +1,4 @@
+// expect: fail E0101
+// note: `as` sau thân `⎇` của lượng từ sẽ áp lên cả lượng từ (FB-EXPX-3)
+ƒ f(n: u32) → u32 ! ∅ ⊳ ∀ x ∈ 0u32..n: ⎇ x > 0u32 { true } ⇝ { false } as bool { n }
+ƒ main() → () ! ∅ { }
