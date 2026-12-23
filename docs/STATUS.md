@@ -1,5 +1,11 @@
 # STATUS — trạng thái hiện tại của Grit (ĐỌC TỆP NÀY ĐẦU TIÊN)
 
+**HIỆN TẠI (2026-12-23)** — các mục ghi "CHỜ cổng sạch" bên dưới là ảnh chụp theo ngày ghi ở từng mục.
+- `main` = `60a98140`: CI đầy đủ xanh (run 51269223478: `linux-gate`, `linux-nollvm`, `windows-core`, `determinism`, `deny`, `tsan`).
+- Lô đang chờ CI trên `fix/borrowck-xr`: canh IR (GUARDX4), `gritc`/`rig` (DRVX, RIGX), kiểm mượn (OLDX: `n.next ← &n` từng được nhận sai, FB-OLDX-1), runtime (RTX-1), công cụ kiểm (TOOLX-1). Từng gói: `docs/HISTORY.md`, `docs/FIELD_BUGS.md`.
+- Nhãn giữ `1.0.0-rc7`. TCB/READINESS không đổi. Cổng sạch liền mạch gần nhất ghi trong tệp này: `35da7c39` (2026-12-20, Linux). Cổng đầy đủ Windows trên mã hiện tại: CHƯA KIỂM.
+- `--checks=cross` (R1), `--term=ranking` (R8) và đường GLIR vẫn TẮT theo mặc định.
+
 **TRAITSEL (2026-12-22)** — FB-TRAITSEL-1/2/3, mã compiler cuối 502ac025. Tám bước gate Linux theo gói GREEN tại 49ec9e0e. Corpus, golden GLIR, oracle và 15 dự án đạt. Sau hồi quy E0313 đã chạy lại intrinsic_values 2/2. CHƯA KIỂM lại toàn bộ hai crate sau sửa bổ sung, gate đầy đủ và Windows. Xem HISTORY.
 
 **TRAITLT (2026-12-22)** — c74c36ea chặn FB-TRAITLT-1/2 bằng E0311. 7ea9d746 qua tám bước gate Linux theo gói, corpus và oracle 45/45. CHƯA KIỂM gate đầy đủ và Windows. Xem HISTORY.
@@ -30,7 +36,7 @@
 
 **L17-E3 (2026-12-17, Codex, cục bộ)** — V4-17/18/20 đã sửa. Bộ Python đạt (149 test, bỏ qua 8), 6/6 đột biến tay bị bắt. TSan thật, cổng sạch và CI CHƯA KIỂM. Xem HISTORY mục L17-E.
 
-> Lập 2026-11-21 (GÓI 12) bằng cách GỘP và nén: `HANDOFF`, `PROJECT_STATUS`, `READINESS`, `PENDING_GIANG`, `SEED_FINISH_LINE`, `KNOWN_LIMITATIONS_DIGEST`. Cập nhật tại commit 44b7fd3.
+> Lập 2026-11-21 (GÓI 12) bằng cách GỘP và nén: `HANDOFF`, `PROJECT_STATUS`, `READINESS`, `PENDING_GIANG`, `SEED_FINISH_LINE`, `KNOWN_LIMITATIONS_DIGEST`. Cập nhật tại commit 5c8ca73f.
 > Số liệu bên dưới được CHÉP từ các tài liệu đó (ngày ghi kèm), **không đo lại** trừ chỗ ghi "ĐO 2026-11-21". Bản gốc còn nguyên trong git: `git show e8a8ae5:docs/<TÊN>.md`.
 > Lịch sử từng gói: `docs/HISTORY.md`. Kế hoạch tiếp: `docs/ROADMAP.md` (gần) và `docs/PHASE2_PLAN.md` (Giai đoạn 2). Giới hạn kỹ thuật chi tiết: `docs/KNOWN_LIMITATIONS.md`.
 
@@ -49,8 +55,8 @@ Nhãn hiện hành: **`1.0.0-rc7`** (ứng viên, **CHƯA** phải `1.0.0-seed`)
 |---|---|
 | Cổng đầy đủ Windows rc7 | **GREEN** — `GATE_TREE=c0d7b267…`, 1054 test / 0 lỗi / 215 bộ (HISTORY GÓI 11, 2026-11-20) |
 | Cổng đầy đủ Linux rc7 | **CHƯA chạy** (rc6 GREEN ở WSL2 trên `16c37f0`, `GATE_TREE` khớp Windows; 2026-11-20) |
-| CI GitHub | **KHOÁ**: tài khoản `gn3305970-lang` bị đình chỉ (HTTP 403), Actions HTTP 422 (2026-11-20). Run xanh cuối: Linux rc4 trên `1793b7f` (1028/0/207, 2026-11-19) |
-| Nhánh (ĐO 2026-11-21 trong clone này) | `origin` = `Vecter-Core/Grit`; `main` = `origin/main` = `e8a8ae5` = điểm xuất phát của nhánh phiên `claude/cool-cray-hqha6n`. Tài liệu cũ ghi `main` = `e450c69`/`17beed4` cho kho `gn3305970-lang` (đã đình chỉ): **hai kho, hai số, chưa đối chiếu được** — `CHƯA KIỂM`. Quy tắc `main` (chỉ fast-forward sau CI xanh; chỉ Giang đẩy): AGENTS.md |
+| CI GitHub | Chạy được trên `Vecter-Core/Grit`. Run xanh đầy đủ gần nhất: 51269223478 trên `60a98140` (2026-12-23) |
+| Nhánh (2026-12-23) | `origin` = `Vecter-Core/Grit`, `main` = `60a98140`. Quy tắc `main`: chỉ fast-forward tới commit có CI xanh (`tools/main_check.sh`) |
 | Máy này (đo 2026-11-21) | Linux, `cargo 1.98.1` (đúng bản ghim): dựng `gritc` **không-LLVM** được; thiếu LLVM 20 (có 17/18) ⇒ backend `llvm` và test chạy nhị phân thật **CHƯA dựng được ở đây** |
 | Test không-LLVM (ĐO 2026-11-21) | trước dọn: 181 bộ/863 test đạt/0 lỗi (≈ 2.263 s; 5 bộ chiếm 89,7% thời gian); sau dọn: 931 ⇒ 821 test; 781 đạt, 37 lỗi (tất cả ở 7 bộ `rig`, cần LLVM), `comments.rs` 1.337 s ⇒ 695 s. Chi tiết, cách đo và việc còn dở: `docs/HISTORY.md` mục 7. Cổng đầy đủ và test LLVM **CHƯA chạy** |
 
