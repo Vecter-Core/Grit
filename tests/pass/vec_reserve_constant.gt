@@ -1,0 +1,10 @@
+// expect: pass
+// note: FB-GLIR-RESERVE-1. `reserve` với hằng: LLVM gấp phép kiểm tràn, bộ sinh GLIR phải gấp cùng kiểu.
+ƒ main() → u64 ! {mem} {
+  μar ≔ Arena::new();
+  μv: Vec<u16> ≔ Vec::new(&ar);
+  v.push(7u16);
+  v.reserve(9usize);
+  v.reserve(2usize);
+  v.len() as u64 + 41u64
+}
