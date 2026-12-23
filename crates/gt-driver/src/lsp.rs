@@ -1420,6 +1420,8 @@ impl Jobs {
 
 #[derive(Default)]
 struct State {
+    // Chỉ giữ URI để nhận lại bản toàn văn và chặn đọc nhầm bản đĩa.
+    refused: BTreeSet<String>,
     docs: BTreeMap<String, Doc>,
     total: usize,
     gen_no: u64,
@@ -1427,6 +1429,21 @@ struct State {
     pending: BTreeSet<String>,
     /// hết đầu vào: luồng nền kiểm nốt phần chờ rồi thoát
     done: bool,
+}
+
+impl State {
+    fn snapshot_docs(&self, uri: &str) -> Option<BTreeMap<String, Doc>> {
+        let path = uri_to_path(uri)?;
+        self.docs.get(uri)?;
+        if self
+            .refused
+            .iter()
+            .any(|u| uri_to_path(u).is_some_and(|p| p.parent() == path.parent()))
+        {
+            return None;
+        }
+        Some(self.docs.clone())
+    }
 }
 
 struct Shared {
@@ -1481,12 +1498,7 @@ impl<W: Write> Ctx<'_, W> {
     }
 
     fn snapshot(&self, uri: &str) -> Option<Snap> {
-        let st = lock(&self.sh.state);
-        if !st.docs.contains_key(uri) {
-            return None;
-        }
-        let docs = st.docs.clone();
-        drop(st);
+        let docs = lock(&self.sh.state).snapshot_docs(uri)?;
         build_inputs(uri, &docs)
     }
 
@@ -1541,6 +1553,20 @@ impl<W: Write> Ctx<'_, W> {
         };
         if let Some(why) = reject {
             self.remove_doc(&mut st, uri);
+            if uri_to_path(uri).is_some() && !st.refused.contains(uri) {
+                // Giới hạn cả siêu dữ liệu. Hết chỗ ghi URI thì kết thúc phiên
+                // vì tiếp tục sẽ có thể kiểm nhầm bản cũ trên đĩa.
+                if st.refused.len() >= MAX_DOCS
+                    || st.refused.iter().map(String::len).sum::<usize>() + uri.len()
+                        > MAX_TOTAL_BYTES
+                {
+                    self.sh.quit.store(true, Ordering::SeqCst);
+                    self.publish(uri, vec![lsp_diag("", e9901(why))]);
+                    return false;
+                }
+                st.refused.insert(uri.to_owned());
+                self.invalidate_dir(&mut st, uri);
+            }
             return self.publish(uri, vec![lsp_diag("", e9901(why))]);
         }
 
@@ -1548,6 +1574,7 @@ impl<W: Write> Ctx<'_, W> {
             .total
             .saturating_sub(old.unwrap_or(0))
             .saturating_add(uri.len() + text.len());
+        st.refused.remove(uri);
         st.docs.insert(
             uri.to_string(),
             Doc {
@@ -1572,6 +1599,9 @@ impl<W: Write> Ctx<'_, W> {
     fn close_doc(&self, uri: &str) -> bool {
         let mut st = lock(&self.sh.state);
         self.remove_doc(&mut st, uri);
+        if st.refused.remove(uri) {
+            self.invalidate_dir(&mut st, uri);
+        }
         self.publish(uri, Vec::new())
     }
 
@@ -1715,7 +1745,10 @@ impl<W: Write> Ctx<'_, W> {
                 }
                 "textDocument/didChange" => {
                     let Some(uri) = req_uri(&params) else { continue };
-                    if !lock(&self.sh.state).docs.contains_key(uri) { continue; }
+                    {
+                        let st = lock(&self.sh.state);
+                        if !st.docs.contains_key(uri) && !st.refused.contains(uri) { continue; }
+                    }
                     let changes = params.get("contentChanges").and_then(Value::as_array);
                     if changes.is_some_and(Vec::is_empty) { continue; }
                     if let Some(items) = changes
@@ -1783,7 +1816,8 @@ fn worker<W: Write>(cx: &Ctx<'_, W>) {
                     let Some(gen_no) = st.docs.get(&uri).map(|d| d.gen_no) else {
                         continue;
                     };
-                    break (uri, gen_no, st.docs.clone());
+                    let docs = st.snapshot_docs(&uri);
+                    break (uri, gen_no, docs);
                 }
                 if st.done {
                     return;
@@ -1791,8 +1825,7 @@ fn worker<W: Write>(cx: &Ctx<'_, W>) {
                 st = sh.cv.wait(st).unwrap_or_else(PoisonError::into_inner);
             }
         };
-        let snap = build_inputs(&uri, &docs);
-        drop(docs);
+        let snap = docs.and_then(|docs| build_inputs(&uri, &docs));
         let Some(snap) = snap else {
             let st = lock(&sh.state);
             if !sh.quit.load(Ordering::SeqCst)

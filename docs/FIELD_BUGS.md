@@ -1216,3 +1216,7 @@ Cả hai Guard nhận indirectbr và va_arg dù hai backend không sinh. Test `g
 ## FB-LSPX-7 — danh sách thay đổi rỗng (2026-12-23)
 
 Hai tệp hợp lệ bị E9901 vì mảng rỗng bị coi là mất đồng bộ. Bỏ qua mảng rỗng, vẫn từ chối bản từng phần. Hồi quy `lspx7_empty_change_keeps_buffers`.
+
+## FB-LSPX-8 — mất dấu tài liệu vượt trần (2026-12-23)
+
+Tài liệu thứ 257 bị quên, tệp anh em vẫn được kiểm với đầu vào thiếu hoặc cũ. Giữ riêng URI bị từ chối tới lúc đóng hoặc nhận đủ toàn văn trong trần. Chặn ảnh chụp cùng thư mục lúc thiếu bản mới. Nếu danh sách từ chối cũng vượt 256 URI hoặc 64 MiB thì báo E9901 và dừng phiên để không bỏ sót. Hồi quy `lspx8_refusal_blocks_disk_fallback_until_full_sync`.
