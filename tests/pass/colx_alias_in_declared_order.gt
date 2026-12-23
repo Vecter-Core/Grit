@@ -3,9 +3,9 @@
 ≡ Pa<'a, 'b, T> ≔ (&'a u32, &'b T);
 ≡ In<'a, 'b> ≔ Pa<'a, 'b, u32>;
 ≡ Fl<A, B> ≔ (B, A);
-▢ W<'a, 'b> { p: In<'a, 'b> }
+▢ W<'a> { p: In<'a, 'a> }
 ƒ first<'a, 'b>(x: In<'a, 'b>) → &'a u32 ! ∅ { x.0 }
-ƒ second<'a, 'b>(w: W<'a, 'b>) → &'b u32 ! ∅ { w.p.1 }
+ƒ second<'a>(w: W<'a>) → &'a u32 ! ∅ { w.p.1 }
 ƒ mix<'a>(x: Fl<u32, bool>, y: &'a u32) → &'a u32 ! ∅ { y }
 ƒ main() → u32 ! ∅ {
   a ≔ 3u32;

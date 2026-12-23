@@ -1466,3 +1466,22 @@ Nguồn: Gemini (n28, n30), kiến trúc sư tái hiện. Không lỗi nào nh�
 3. `⊐<T: A> B for T` không cho `U: B` khi hàm khai `U: A` (E0309), dù lời gọi phương thức `u.b()` cùng chỗ đã nhận.
 
 Bác sau khi chạy thử: tham số impl không có trong kiểu đầu đề bị E0311; biến suy luận còn sót bị E0301; `Cell<Arena>`, `Owned<…>`, `Vec<…>` không qua được `spawn` (E0501); `spawn` và phương thức intrinsic không làm giá trị hàm được (E0313); `⎇ … ⇝ ⎇ …` thiếu nhánh cuối bị E0301; kiểu đệ quy qua `Vec` chạy đúng ở cả hai backend; `Drop::drop` khai `! ∅` nên drop ngầm không mang hiệu ứng; không có thao tác chờ luồng con nên không có deadlock kiểu "chờ trong khoá".
+
+### FB-COLX-1..5 (2026-12-23) — thu thập khai báo và kiểu trong thân hàm
+
+Nguồn: Gemini (n31, n32, n33), kiến trúc sư tái hiện. Không lỗi nào tạo tham chiếu treo: chữ ký bị đọc sai giống nhau ở nơi gọi và trong thân.
+
+1. **Hiểu sai:** `≡ Sw<'a, 'b> ≔ (&'b u32, &'a u32)` ở chữ ký bị đọc là `(&'a, &'b)`: `x.0` được trả ra làm `&'a u32`, còn chương trình viết đúng bị E0404. Tương tự khi bí danh đảo tham số kiểu mang tham chiếu, hoặc `≡ St<'a> ≔ &'static u32`. Nay E0315 (đầu đề impl: E0311), cùng luật với bí danh che lifetime.
+2. **ICE:** bí danh che lifetime trong trường của enum làm bộ kiểm mượn báo E9901. Nay E0315 tại khai báo, struct cũng vậy.
+3. **ICE:** `ph()` với `ƒ ph<T>()` không suy ra được `T` tới bước hạ mới bị chặn (E9901). Nay E0301.
+4. **Từ chối oan:** `x: T ≔ e` và `x ← e` với `e` phân kỳ không làm khối phân kỳ (E0301), trong khi `x ≔ e` thì có.
+5. `#level` viết hai lần hoặc thừa đối số bị bỏ qua im lặng, lấy số đầu. Nay coi như không có cấp ⇒ E0502 khi dùng khoá.
+
+Bác sau khi chạy thử: ghi chú không che lỗi khi vượt trần 200; hợp đồng của impl phải trùng trait (E0901, E0902); hiệu ứng impl rộng hơn trait có E0802; `⊲` nhắc tham số đã gán lại có E0902; `Cap` trong kiểu hàm bị E0310 theo hướng bảo thủ; lifetime của `⊐<'a> S` không có trong đầu đề vẫn được kiểm đúng (E0404). `main ⊳ …` không được kiểm: đang chờ quyết định, đã ghi.
+
+Đọc thêm (n31 mục 6, n34, n35, n36, n37), không có lỗi soundness mới:
+
+- Vị từ trên `&W` với `W` chứa `&!bool`: năm cách ghi qua `w.p` giữa hai lần gọi đều giữ kiểm `⊳` lúc chạy, chương trình sai bị abort.
+- `Secret`: `s ← rot(s)` và `p ← P { a: p.a, … }` giữ đúng giá trị; move riêng trường có `Drop` thì trường `Secret` còn lại vẫn có lệnh drop trong MIR sau khai triển.
+- `S { A }` với trường trùng tên biến thể: khớp như `S { A: A }`, không ICE.
+- json và std: không tìm thấy lỗi.

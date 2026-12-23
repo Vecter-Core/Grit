@@ -50,6 +50,7 @@ E0401_same_stmt_unique_ref_duplicated | E0401 | `(a, a)` | [giá trị bị move
 E0401_same_stmt_use_after_move_in_args | E0401 | `g(b, b.v)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_structlit_move_then_deref_reordered | E0401 | `P { b: r, a: *r }` | [giá trị bị move ở đây @ `P { b: r, a: *r }`] | dùng `r` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_structlit_move_then_read_field_reordered | E0401 | `Pair { b: s, a: s.x }` | [giá trị bị move ở đây @ `Pair { b: s, a: s.x }`] | dùng `s` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
+E0401_trtx_contract_without_copy_bound | E0401 | `two(x, x)` | [giá trị bị move ở đây @ `x`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_tuple_field_moved_then_whole | E0401 | `pair(t)` | [giá trị bị move ở đây @ `t.0`] | dùng `t` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_use_after_move | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_use_owned_after_into_inner | E0401 | `o.get()` | [giá trị bị move ở đây @ `o`] | dùng `o` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
