@@ -541,3 +541,28 @@ fn lspx1_rechecks_dependents() {
         );
     }
 }
+
+#[test]
+fn lspx2_requires_full_sync() {
+    let u = "file:///tmp/lspx2/a.gt";
+    let host = Host::new(|_, _, _| vec![], Duration::from_secs(2));
+    for changes in [
+        json!([{"range":{},"text":"partial"}]),
+        json!([]),
+        json!([{}]),
+    ] {
+        let bad = frame(
+            &json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":u},"contentChanges":changes}}),
+        );
+        let (out, code) = run(cat(vec![init(), open(u, "ok"), bad, shutdown()]), &host);
+        assert_eq!(code, 0);
+        assert_eq!(
+            publishes(&out, u).last().unwrap()["params"]["diagnostics"][0]["code"],
+            "E9901",
+            "{out:?}"
+        );
+    }
+    let (out, code) = run(cat(vec![init(), change(u, 2, "ghost"), shutdown()]), &host);
+    assert_eq!(code, 0);
+    assert!(publishes(&out, u).is_empty());
+}
