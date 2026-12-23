@@ -1172,3 +1172,7 @@ EOF giữa tiêu đề từng kết thúc phiên bình thường và độ dài 
 ## FB-LSPX-5 — kẹp cột UTF-16 và nhận diện URI localhost (2026-12-23)
 
 Hover bỏ sót cuối dòng và nhảy qua ký tự ngoài BMP. Lùi về biên ký tự, kẹp ở cuối dòng và chuẩn hóa localhost trước khi ghép mô-đun. Hồi quy trong `lsp_serve::lspx5_maps_localhost_and_utf16`.
+
+### FB-GLIR-RESERVE-1 (2026-12-23)
+
+`v.reserve(<hằng>)` qua GLIR bị chốt đếm abort từ chối ("n khối Abort loại 1 … chỉ n−1 lời gọi"): LLVM gấp phép kiểm tràn của hai hằng, GLIR giữ nhánh abort. Từ chối oan, không chạy sai; chỉ ở đường GLIR. Sửa ở bộ sinh (`umul_ovf` gấp hai hằng), chốt giữ nguyên. Hồi quy: `tests/pass/vec_reserve_constant.gt` qua `corpus_exe`. Chưa mẫu nào gọi `reserve` với hằng trước lô B6 bước 2.

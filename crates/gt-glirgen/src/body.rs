@@ -2041,8 +2041,26 @@ impl Lw<'_> {
         self.finish(Term::Abort(kind.into()), Some(good));
     }
 
+    /// `¬o` (i1); hằng thì gấp
+    fn not_i1(&mut self, o: Opd) -> Opd {
+        match o {
+            Opd::Int(_, v) => Opd::Int(G::I1, (v & 1) ^ 1),
+            o => self.bin(GB::Xor, &G::I1, o, Opd::Int(G::I1, 1)),
+        }
+    }
+
     /// `(a·b mod 2^64, tràn u64)` bằng nhân 128 bit (thay cho `llvm.umul.with.overflow.i64` của codegen)
     fn umul_ovf(&mut self, a: Opd, b: Opd) -> (Opd, Opd) {
+        // hai hằng: gấp ngay như IRBuilder của LLVM, để nhánh abort chết ở cả hai phía của chốt đếm abort (FB-GLIR-RESERVE-1)
+        if let (Opd::Int(_, x), Opd::Int(_, y)) = (&a, &b)
+            && let (Ok(x), Ok(y)) = (u64::try_from(*x), u64::try_from(*y))
+        {
+            let (r, o) = x.overflowing_mul(y);
+            return (
+                Opd::Int(G::I64, i128::from(r)),
+                Opd::Int(G::I1, i128::from(o)),
+            );
+        }
         let wa = self.cast(CastOp::ZExt, &G::I64, a, &G::I128);
         let wb = self.cast(CastOp::ZExt, &G::I64, b, &G::I128);
         let wm = self.bin(GB::Mul, &G::I128, wa, wb);
@@ -2059,7 +2077,7 @@ impl Lw<'_> {
         let lp = self.vec_field(gv, base, 2);
         let len = self.load_val(G::I64, lp);
         let (bytes, o) = self.umul_ovf(ncap.clone(), Opd::Int(G::I64, i128::from(l.size)));
-        let ok = self.bin(GB::Xor, &G::I1, o, Opd::Int(G::I1, 1));
+        let ok = self.not_i1(o);
         self.guard(ok, "overflow");
         let ap = self.vec_field(gv, base, 0);
         let ar = self.load_val(G::Ptr, ap);
@@ -2196,7 +2214,7 @@ impl Lw<'_> {
         let (grow, copy) = (format!("rt{k}.ext"), format!("rt{k}.extc"));
         self.finish(Term::CondBr(need, grow.clone(), copy.clone()), Some(grow));
         let (dbl, o) = self.umul_ovf(cap, Opd::Int(G::I64, 2));
-        let ok = self.bin(GB::Xor, &G::I1, o, Opd::Int(G::I1, 1));
+        let ok = self.not_i1(o);
         self.guard(ok, "overflow");
         let lt = self.cmp(CmpPred::Ult, &G::I64, dbl.clone(), sum.clone());
         let m1 = self.t();
@@ -3118,7 +3136,7 @@ impl Lw<'_> {
                 );
                 self.finish(Term::CondBr(full, grow.clone(), store.clone()), Some(grow));
                 let (dbl, o) = self.umul_ovf(cap, Opd::Int(G::I64, 2));
-                let ok = self.bin(GB::Xor, &G::I1, o, Opd::Int(G::I1, 1));
+                let ok = self.not_i1(o);
                 self.guard(ok, "overflow");
                 let small = self.cmp(CmpPred::Ult, &G::I64, dbl.clone(), Opd::Int(G::I64, 4));
                 let nc = self.t();
