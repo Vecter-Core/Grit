@@ -351,6 +351,11 @@ pub fn verify(m: &Module) -> Vec<String> {
             ));
         }
     }
+    for name in m.funcs.iter().map(|f| &f.name).chain(dseen) {
+        if gseen.contains(name) {
+            out.push(format!("G0107: hàm `@{name}` trùng tên global hoặc static"));
+        }
+    }
     verify_statics(m, &mut out);
     let mut seen = BTreeSet::new();
     for f in &m.funcs {
