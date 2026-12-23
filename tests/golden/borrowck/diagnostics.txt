@@ -161,6 +161,10 @@ E0404_fn_field_nested_struct | E0404 | `x ≔ 42;` | [khoản mượn bắt đ�
 E0404_fn_field_param_two_lifetimes | E0404 | `{ μp ≔ q; p.f ← id; run(p, x) }` | [] | tham chiếu có region 'a bị dùng ở nơi cần 'b: chữ ký không hứa 'a sống lâu hơn 'b (thêm `'r` tường minh hoặc đổi dữ liệu trả về)
 E0404_fn_field_param_two_lifetimes | E0404 | `{ μp ≔ q; p.f ← id; run(p, x) }` | [] | tham chiếu có region 'b bị dùng ở nơi cần 'a: chữ ký không hứa 'b sống lâu hơn 'a (thêm `'r` tường minh hoặc đổi dữ liệu trả về)
 E0404_fn_field_reassigned_after_generic_make | E0404 | `x ≔ 42;` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
+E0404_fn_field_rgn_depth | E0404 | `{ 0 }` | [] | tham chiếu có region 'a bị dùng ở nơi cần 'b: chữ ký không hứa 'a sống lâu hơn 'b (thêm `'r` tường minh hoặc đổi dữ liệu trả về)
+E0404_fn_field_rgn_depth | E0404 | `{ 0 }` | [] | tham chiếu có region 'b bị dùng ở nơi cần 'a: chữ ký không hứa 'b sống lâu hơn 'a (thêm `'r` tường minh hoặc đổi dữ liệu trả về)
+E0404_fn_field_rgn_tuple | E0404 | `{ μp ≔ q; p.pair.0.f ← id; run(p, x) }` | [] | tham chiếu có region 'a bị dùng ở nơi cần 'b: chữ ký không hứa 'a sống lâu hơn 'b (thêm `'r` tường minh hoặc đổi dữ liệu trả về)
+E0404_fn_field_rgn_tuple | E0404 | `{ μp ≔ q; p.pair.0.f ← id; run(p, x) }` | [] | tham chiếu có region 'b bị dùng ở nơi cần 'a: chữ ký không hứa 'b sống lâu hơn 'a (thêm `'r` tường minh hoặc đổi dữ liệu trả về)
 E0404_fn_value_as_parameter | E0404 | `{ x ≔ 1; r ← ap(id, &x); }` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_fn_value_ref_escapes_scope | E0404 | `{ x ≔ 1; r ← f(&x); }` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_fn_value_two_args_pick | E0404 | `{ y ≔ 2; r ← f(&x, &y); }` | [khoản mượn bắt đầu ở đây @ `&y`] | `y` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
