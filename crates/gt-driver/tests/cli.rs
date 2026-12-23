@@ -811,3 +811,36 @@ fn drvx_timeout_api_forwards_non_utf8_bytes() {
     assert!(child.status.success());
     assert!(child.stdout.contains(&0xff));
 }
+
+#[cfg(feature = "llvm")]
+#[test]
+fn runx_1_private_streams() {
+    let d = scratch("private_streams");
+    let exe = d.join("app.exe");
+    let mut res = gt_driver::check(
+        &[gt_resolve::SourceInput {
+            name: "main.gt".into(),
+            text: GOOD.into(),
+        }],
+        &gt_driver::Options::default(),
+    )
+    .unwrap();
+    let art = res.take_gated().unwrap();
+    let att = gt_driver::pipeline::attestation(&res, &gt_driver::pipeline::mir_dump(&art));
+    gt_driver::native::build_exe(&art, &exe, true, &att).unwrap();
+    for ext in ["result", "stdout", "stderr"] {
+        write(&d, &format!("app.exe.{ext}"), "keep");
+    }
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| assert_eq!(gt_driver::native::run_exe(&exe).value.as_deref(), Some("3")));
+        }
+    });
+    assert_eq!(d.read_dir().unwrap().count(), 4);
+    for ext in ["result", "stdout", "stderr"] {
+        assert_eq!(
+            std::fs::read(d.join(format!("app.exe.{ext}"))).unwrap(),
+            b"keep"
+        );
+    }
+}
