@@ -161,9 +161,9 @@ def verdict(code, out):
         return "survived"
     if "test result: FAILED" in out:
         return "killed"
-    if code < 0 or code in (137, 143) or re.search(r"error\[E\d+\]|could not compile", out):
+    if code < 0 or code in (137, 143) or re.search(r"(?m)^error\[|could not compile", out):
         return "invalid"
-    if re.search(r"error:", out) and "panicked" not in out:
+    if re.search(r"(?m)^error:", out) and "panicked" not in out:
         return "invalid"
     return "killed"
 
@@ -233,17 +233,15 @@ class Worker:
                         os.killpg(proc.pid, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
-                proc.communicate()
-                return "killed", "timeout"
+                so, se = proc.communicate()
+                return "killed", "timeout", proc.returncode, (so + se)[-400:]
             out = so + se
 
-            class r:  # noqa: N801 — giữ tên cũ của kết quả
-                returncode = proc.returncode
             if re.search(r"LNK1104|LNK1108|os error 1455|os error 32\b", out):
                 continue
-            v = verdict(r.returncode, out)
-            return v, out[-300:] if v == "invalid" else ""
-        return "invalid", "liên kết lỗi 4 lần"
+            v = verdict(proc.returncode, out)
+            return v, out[-300:] if v == "invalid" else "", proc.returncode, out[-400:]
+        return "invalid", "liên kết lỗi 4 lần", proc.returncode, out[-400:]
 
     def apply(self, path, ln, new, crlf):
         rel = os.path.relpath(path, ROOT)
@@ -264,13 +262,14 @@ class Worker:
         with self.lock:
             target, orig = self.apply(path, ln, new, crlf)
             try:
-                status, note = self.run_tests()
+                status, note, exit_code, tail = self.run_tests()
             finally:
                 with open(target, "w", encoding="utf-8", newline="") as f:
                     f.write(orig)
                 os.utime(target, None)  # mtime MỚI để cargo biên dịch lại bản gốc (tránh artifact cũ của đột biến)
         return {"id": mid(path, ln, new), "file": os.path.relpath(path, ROOT).replace("\\", "/"), "line": ln + 1,
-                "rule": name, "old": old.strip(), "new": new.strip(), "status": status, "note": note, "source": "tự động"}
+                "rule": name, "old": old.strip(), "new": new.strip(), "status": status, "note": note, "source": "tự động",
+                "exit_code": exit_code, "tail": tail}
 
 
 def cmd_list(args):
@@ -336,7 +335,7 @@ def cmd_run(args):
     # BASELINE: bộ test phải XANH trên mã chưa đột biến, nếu không mọi đột biến đều "bị bắt" một cách giả tạo
     with cf.ThreadPoolExecutor(max_workers=len(workers)) as ex:
         base = list(ex.map(lambda w: w.run_tests(timeout=3600), workers))
-    for w, (st, note) in zip(workers, base):
+    for w, (st, note, _, _) in zip(workers, base):
         if st != "survived":
             sys.exit(f"BASELINE ĐỎ ở worker {w.n} ({st}): {note} — không chạy đột biến.")
     print("baseline xanh ở mọi worker", flush=True)
