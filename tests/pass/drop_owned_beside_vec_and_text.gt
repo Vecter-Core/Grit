@@ -1,0 +1,13 @@
+// expect: pass
+// note: ADR-C18. Glue của tuple/struct đi qua `Vec`, `Text`, `Cell` phẳng (không có gì để dọn) rồi tới `Owned` cạnh nó.
+▢ S<'a> { v: Vec<'a, u64>, t: Text<'a>, c: Cell<u32>, o: Owned<u64> }
+ƒ main() → u64 ! {mem} {
+  ar ≔ Arena::new();
+  a ≔ root_alloc();
+  μv: Vec<u64> ≔ Vec::new(&ar);
+  v.push(7u64);
+  n ≔ v.len();
+  s ≔ S { v: v, t: Text::new(&ar), c: Cell::new(1u32), o: Owned::new(&a, 5u64) };
+  p ≔ (Text::new(&ar), Owned::new(&a, 6u64));
+  n as u64
+}

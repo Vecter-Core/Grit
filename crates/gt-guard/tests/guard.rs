@@ -2501,3 +2501,39 @@ fn guardx2_4_calling_convention() {
         guardx_reject(ir, "GUARDX2-4");
     }
 }
+
+#[test]
+fn guardx2_5_backend_calls() {
+    let ctx = Context::create();
+    for key in [
+        "instrument-function-entry-inlined",
+        "instrument-function-exit-inlined",
+        "split-stack",
+    ] {
+        let w = world_from_text(
+            &ctx,
+            &format!("{HDR}define void @f() \"{key}\"=\"hook\" {{ ret void }}"),
+        );
+        w.m.verify().unwrap();
+        assert!(has(&post(&w, &pre_facts(&w.m)), "GUARDX2-5"), "{key}");
+    }
+}
+
+#[test]
+fn guardx3_escaped_metadata_names() {
+    let ctx = Context::create();
+    for word in ["prefix", "section", "metadata", "token", "gc"] {
+        let w = world_from_text(
+            &ctx,
+            &format!("{HDR}define void @f() !m\\20-{word} !0 {{ ret void }}\n!0 = !{{}}"),
+        );
+        w.m.verify().unwrap();
+        assert!(
+            w.m.print_to_string()
+                .to_string_lossy()
+                .contains(&format!("!m\\20-{word}"))
+        );
+        assert_eq!(w.check(), Vec::<String>::new());
+        assert_eq!(post(&w, &pre_facts(&w.m)), Vec::<String>::new());
+    }
+}

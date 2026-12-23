@@ -382,10 +382,20 @@ fn strip_names(s: &str) -> String {
             if i < b.len() && b[i] == '"' {
                 skip_quoted(&mut i);
             } else {
-                while i < b.len()
-                    && (b[i].is_ascii_alphanumeric() || matches!(b[i], '_' | '.' | '-' | '$'))
-                {
-                    i += 1;
+                while i < b.len() {
+                    if b[i].is_ascii_alphanumeric() || matches!(b[i], '_' | '.' | '-' | '$') {
+                        i += 1;
+                    } else if c == '!'
+                        && b[i] == '\\'
+                        && i + 2 < b.len()
+                        && b[i + 1].is_ascii_hexdigit()
+                        && b[i + 2].is_ascii_hexdigit()
+                    {
+                        // LLVM in ký tự đặc biệt trong tên metadata dưới dạng \XX.
+                        i += 3;
+                    } else {
+                        break;
+                    }
                 }
             }
             out.push(' ');
@@ -561,6 +571,16 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
                         ));
                     }
                     continue;
+                }
+                if matches!(
+                    key.as_str(),
+                    "instrument-function-entry-inlined"
+                        | "instrument-function-exit-inlined"
+                        | "split-stack"
+                ) {
+                    v.push(format!(
+                        "GUARDX2-5: `{key}` có thể chèn lời gọi trong backend trên `{fname}`"
+                    ));
                 }
                 if STACK_PROBE_DISABLERS.contains(&key.as_str()) {
                     v.push(format!(

@@ -1251,3 +1251,25 @@ Hai tệp ở thư mục khác chiếm gần 64 MiB làm dự án nhỏ bị E99
 ## FB-LSPX-12 — stdout đầy chặn cập nhật bộ đệm (2026-12-23)
 
 Máy khách không đọc stdout (ống 65536 byte), chỉ ghi được 73728/183000 byte thông báo tiếp theo. Khoá đầu ra trước khi kiểm thế hệ, nhả khoá trạng thái trước I/O ở cả hai luồng. Các phản hồi vẫn phải chờ khách đọc. Hồi quy `lspx12_blocked_publish_allows_reading_changes`.
+
+### FB-GUARDX2-5 (2026-12-23)
+
+Sau tối ưu, ba thuộc tính nêu trong GUARDX2-5 có thể làm backend chèn lời gọi. Test a18de6e8 đỏ trước sửa. Kiểm khoá ngay cạnh G10 trên cả định nghĩa và khai báo.
+
+### Kiểm lại FB-GUARDX2-1…5 (GUARDX3, 2026-12-23)
+
+Tại 1ccaba2b, lần lượt đảo riêng diff lib.rs của từng commit rồi biên dịch lại và chạy test tương ứng (nguồn tay). Khôi phục trước mỗi lần.
+
+| FB | Commit tắt | Test đỏ | Exit |
+|---|---|---|---|
+| GUARDX2-1 | 4e2b7fdb | guardx2_1_global_linkage | 101 |
+| GUARDX2-2 | 5056cfe6 | guardx2_2_memory | 101 |
+| GUARDX2-3 | 43f0d839 | guardx2_3_named_metadata | 101 |
+| GUARDX2-4 | 2f92a02a | guardx2_4_calling_convention | 101 |
+| GUARDX2-5 | 1ccaba2b | guardx2_5_backend_calls | 101 |
+
+Quét lại IR lưu từ GUARDX và bổ sung resx3.gt (MIR, GLIR × Dev, Release, ReleaseO2, trước và sau nếu có tối ưu). Không thấy ba khoá của GUARDX2-5.
+
+### FB-GUARDX3-6 (2026-12-23)
+
+LLVM 20 in tên metadata `!m\20-prefix` không có ngoặc kép. Guard báo giả GUARDX-2 (test guardx3_escaped_metadata_names đỏ, exit 101). Khi bỏ tên metadata, tiêu thụ trọn từng escape gồm dấu gạch chéo ngược và hai chữ số hex. Test kiểm cả trước và sau tối ưu.
