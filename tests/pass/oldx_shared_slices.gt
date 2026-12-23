@@ -1,0 +1,8 @@
+// expect: pass
+// note: FB-OLDX-2. Hai lát dùng chung từ cùng nguồn &! theo ADR-C15.
+ƒ sum(a: &[i32], b: &[i32]) → i32 ! ∅ { a[0] +% b[0] }
+ƒ main() → i32 ! ∅ {
+  μa: [i32; 2] ≔ [3, 4];
+  r: &![i32; 2] ≔ &!a;
+  sum(r, r)
+}
