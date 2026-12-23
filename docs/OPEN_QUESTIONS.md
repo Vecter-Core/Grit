@@ -67,3 +67,22 @@
 - **Q93 — GLIRFN-2, tham chiếu cho mẫu I/O (2026-12-22, ĐANG MỞ).** Bước 5 yêu cầu so thông dịch MIR, thông dịch GLIR và exe, kể cả số lần xoá Secret, cho mọi mẫu bước 2. Trong bảy mẫu, `206_fn_value_with_cap_param.gt` gọi `root_out()` và `out.write_u64(1)`. ADR-P2-13 §1.3 và §3.3 (QĐ-6) giữ thông dịch MIR không có I/O và cấm tính trường hợp này là khớp MIR. Có duyệt dùng exe MIR→LLVM làm tham chiếu cho mẫu I/O, so với thông dịch GLIR và exe GLIR→LLVM theo ADR, kể cả số lần xoá không? Nếu số mẫu không có tham chiếu MIR vượt trần 22 của `corpus_exe`, cần quyết định cách kiểm riêng lớp này mà vẫn bảo toàn ngưỡng cũ. Số đo sau hạ CHƯA KIỂM.
 
 **Trả lời Q93 (kiến trúc sư, 2026-12-22): ĐỒNG Ý đề xuất.** Mẫu có I/O: exe MIR→LLVM là tham chiếu, so với thông dịch GLIR và exe GLIR→LLVM, gồm số lần xoá Secret. Mẫu không I/O: vẫn so đủ ba đường. Không thêm I/O vào thông dịch MIR.
+
+## RESX-3 — Trường viết tắt trùng biến thể (2026-12-23, đóng, A)
+
+```grit
+▢ S { None: Option<i32> }
+ƒ f(s: S) → i32 ! ∅ { ⌥ s { S { None } ↦ 1, _ ↦ 0, } }
+```
+
+`gritc check` gặp E9901 (2), trong khi `S { None: None }` xanh (0).
+A. Giữ `x = x: x` (grammar.ebnf, semantics §20) và ADR-017 §8, cho cả hai khớp biến thể. Cần cho phép chuẩn hóa trước M3 hoặc sửa cả kiểm mẫu và hạ MIR.
+B. Quy định trường viết tắt luôn bind, báo E0205 khi trùng biến thể. Cần sửa đặc tả vì khác dạng đầy đủ.
+Quyết định RESX2 (2026-12-23) chọn A. Parser tạo cùng mẫu con như dạng đầy đủ, gt-fmt giữ cách viết từ nguồn.
+
+## RESX-5 — Phạm vi chữ ký và chẩn đoán self (2026-12-23, đóng: giữ nguyên)
+
+- `ƒ f(n: i32, a: [i32; n]) → [i32; n] ! ∅ { a }` cho E0301 (1), riêng kiểu trả về dùng n cũng E0301. Đảo hai tham số và trả n kiểu i32 cho E0201 (1). A. Giữ phạm vi tuần tự, để M4 kiểm hằng như grammar.ebnf quy định. B. Chỉ đưa tham số vào phạm vi sau toàn bộ kiểu chữ ký, cả hai thứ tự báo E0201. Đề xuất B để chẩn đoán ổn định, cần quyết định về phạm vi vì ADR-017 §7 không chốt điểm bắt đầu.
+- `▢ S { v: i32 } ⊐ S { ƒ m(self) → i32 ! ∅ { self::v } }` bị M4 chặn E0309 (1), kể cả khi gọi `self::v()` và có hàm kết hợp v. Grammar tách self khỏi path, ADR-017 §9 chỉ nêu điều kiện có tham số self. A. Chặn ở parser bằng E0101. B. Chặn ở resolver bằng E0201. Đề xuất A theo grammar, tương tự `ƒ f(self) → i32 ! ∅ { 1 }` đã báo E0101 (1). Chưa có quy định bắt buộc E0201 cho trường hợp này.
+
+Quyết định RESX2 giữ E0301 cho độ dài dùng tham số đã khai báo và E0309 cho `self::v`. Thứ tự đảo vẫn cho E0201.

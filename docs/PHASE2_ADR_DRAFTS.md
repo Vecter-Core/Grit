@@ -1287,3 +1287,7 @@ Giữ API Inst::Call vì gt-glirllvm khớp đầy đủ các biến thể và t
 ### Sau khi O duyệt
 
 Bước 2 gt-glirgen cần chốt ánh xạ instance, ABI kiểu đơn vị và aggregate, hiệu ứng và xoá Secret qua tham số. Đo lại bảy mẫu, giữ trần hiện tại trong bước 1. Bước 3 gt-glirllvm cần chốt cách chứng minh hoặc kiểm động tập đích và ABI trước build_indirect_call, kể cả sau tối ưu. Nếu cần luật Guard mới phải duyệt hợp đồng TCB trước mã. Chưa mở hai bước này.
+
+### RESX-3 — Mẫu trường viết tắt (2026-12-23, quyết định A)
+
+Theo grammar.ebnf, semantics §20 và ADR-017 §8, parser chuẩn hoá trường mẫu `x` thành `x: x` trước M3. Tên biến thể không đối số kiểm khớp biến thể. Tên binding vẫn chịu E0202 và E0205. Mẫu con tổng hợp có cùng khoảng nguồn với tên trường để gt-fmt giữ nguyên cách viết. Áp dụng cho cả hai edition.

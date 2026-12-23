@@ -1018,3 +1018,20 @@ Hoàn tất 2026-12-22 (kiến trúc sư duyệt Q93; điều kiện L16-4 khôn
 - 13 đột biến còn sống trong `docs/MUT_R8_R2.jsonl` đều bị giết bằng test mới (MIR dựng tay; `ranking.rs:74` bằng test đếm thân được kiểm).
 - `docs/MUT_R8_R3.jsonl`: 65 đột biến `tự động` (vùng dòng vừa sửa + 13 dòng nợ): 62 giết, 2 không biên dịch, 1 sống (`quotient_ty`, `i64 → u64`; tương đương về đúng đắn, độ đầy đủ của bộ tìm CHƯA CHỨNG MINH). Lượt 1 sống 20, thêm test rồi chạy lại hai lượt; test chạy với `GT_INVCHECK_PROGRAMS=20`.
 - CHƯA KIỂM: cổng đầy đủ, CI, Windows.
+
+## RESX — đối chiếu phân giải tên, 2026-12-23
+
+- **1 — Không xác nhận lỗi E0204.** `gritc check` trả 0 cho ba tệp khi `a::fa` gọi `b::fc`, `b` nhập công khai `c::fc` và `b::fb` gọi `a::fa`. Bản một tệp với ba module con cũng trả 0. ADR-017 §6 tính cạnh tới item đã phân giải, ở đây là `c::fc`. Đổi lời gọi thành `b::fb()` thì có vòng trực tiếp và E0204 (1). Tính thêm cạnh tới nơi nhập lại tên sẽ đổi định nghĩa cạnh.
+- **2 — Không xác nhận lỗi E0204.** Mẫu gốc vướng E0201 (1) tại `main::a` do hàm `main` (mục 6). Dùng `a::sub::f()` ở cấp tệp thì `gritc check` trả 0. Đường `a::sub → b → a::other` chưa quay lại cùng module theo ADR-017 §6 và KNOWN_LIMITATIONS mục M3. Tách thành hai tệp trả E0204 (1) đúng phép nâng cạnh riêng cho module-tệp V3-19b, đã có mẫu `E0204_cycle_via_nested_module`.
+- **3 — Dừng, FB-RESX-3.** E9901 (2) với trường viết tắt trùng biến thể. Mẫu đầy đủ tương ứng có thể hợp lệ. Xem OPEN_QUESTIONS, chưa thay đổi quy tắc binding.
+- **5 — Dừng phần chưa quy định.** Tất cả mẫu bị từ chối (1). Chi tiết E0301/E0201 theo thứ tự tham số và E0309/E0101 cho self trong OPEN_QUESTIONS.
+- **4 — Không xác nhận vượt khả kiến.** Theo ADR-017 §§4–5, `◈ ⇲ a::priv_mod::secret;` trong `a::pub_sub` công khai tên của hàm công khai. Tệp b gọi qua tên đó được (0), đi thẳng qua `priv_mod` bị E0203 (1). Đối chứng nhập lại hàm private của a từ module con công khai vẫn bị E0203 (1) ở b. Cấm cả đường công khai tới item công khai sẽ thêm điều kiện về tổ tiên.
+- **6 — Đúng ADR-017 §§3–4.** `main::helper()` trong hàm main của main.gt và `b::g()` khi a.gt có hàm b cùng tên tệp b.gt đều báo E0201 (1). Biểu thức tra module hiện tại trước tên tệp. Đổi trường hợp thứ hai sang `⇲ b::g;` rồi gọi `g()` qua kiểm tra (0) vì nhập tra từ gốc.
+
+Kiểm RESX trên Linux (exit 0 từng lệnh): preflight, build gritc và rig, cargo test --no-run rồi chạy trực tiếp với --test-threads=2 (gt-resolve 50, gt-parser 15, diag_snapshot 1, corpus_e2e 1), rig check 11/11 dự án dưới apps, examples và lib/std, cargo fmt --all -- --check, cargo clippy -p gt-resolve --all-targets -- -D warnings. Chỉ đổi tài liệu. Không có dòng Rust sửa để đột biến hoặc test mới để đăng ký. CHƯA KIỂM gate đầy đủ, Windows và hồi quy sau sửa cho hai mục chờ quyết định.
+
+### RESX2 — 2026-12-23, fix/res-xr
+
+FB-RESX-3, phương án A. Test đỏ 24fa0228 (E9901, E0322). Sau chuẩn hoá, thông dịch MIR, LLVM trực tiếp, thông dịch GLIR và LLVM qua GLIR cho 18 và 9. Thiếu nhánh E0305. Linux, exit 0 từng bộ kiểm bắt buộc: gt-parser 15, gt-resolve 50, diag_snapshot 1, corpus_e2e 1, glir_option_repeat 8, rig check 11 dự án, fmt và clippy. llvm_diff_refpat 10 khớp, 2 đỏ đúng, 0 lệch. Tắt chuẩn hoá trong bản sao cho 10 E9901 (101). MUT_RESX.jsonl ghi đột biến tay này và một đột biến tự động gt-fmt bị bắt. Gate đầy đủ và Windows CHƯA KIỂM.
+
+RESX-5 đóng, giữ nguyên. gritc check trả 1 với E0301 (độ dài), E0309 (self::v), E0201 (đảo tham số). Thêm hai mẫu fail cho E0301 và E0309. diag_snapshot và corpus_e2e chạy lại đều trả 0.

@@ -1,0 +1,4 @@
+// expect: fail E0305
+// note: Thiếu trường hợp Some.
+▢ S { None: Option<i32> }
+ƒ f(s: S) → i32 ! ∅ { ⌥ s { S { None } ↦ 1, } }

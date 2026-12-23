@@ -247,7 +247,12 @@ impl Parser {
             let pattern = if self.eat(&TokenKind::Colon) {
                 Some(self.parse_pattern()?)
             } else {
-                None
+                // RESX-3: x = x: x. Span trùng tên trường lưu cách viết cho fmt.
+                let binding = Ident {
+                    id: self.id(),
+                    ..name.clone()
+                };
+                Some(self.mk_pat(fstart, PatternKind::Binding(binding)))
             };
             let id = self.id();
             fields.push(FieldPat {

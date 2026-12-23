@@ -7,8 +7,24 @@ use gt_resolve::SourceInput;
 use support::{Built, build_both, glir_interp, normalized_functions, same};
 
 fn three_ways(name: &str) -> (support::Both, gt_driver::runner::RunReport) {
+    three_ways_in(name, 1)
+}
+
+#[test]
+fn shorthand_variant_agrees_with_explicit_pattern_through_glir() {
+    for (file, edition, expected) in [("resx3.gt", 1, "18"), ("resx3_or.gt", 2, "9")] {
+        let (_, g) = three_ways_in(file, edition);
+        assert_eq!(g.value.as_deref(), Some(expected), "{g:?}");
+    }
+}
+
+fn three_ways_in(name: &str, edition: u32) -> (support::Both, gt_driver::runner::RunReport) {
     let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/pass")
+        .join(if edition == 1 {
+            "../../tests/pass"
+        } else {
+            "../../tests/ed2/pass"
+        })
         .join(name);
     let src = std::fs::read_to_string(p).expect("đọc");
     let res = check(
@@ -16,7 +32,10 @@ fn three_ways(name: &str) -> (support::Both, gt_driver::runner::RunReport) {
             name: "main.gt".into(),
             text: src,
         }],
-        &Options::default(),
+        &Options {
+            edition,
+            ..Options::default()
+        },
     )
     .expect("check");
     let art = res.open_gate().expect("cổng mở");

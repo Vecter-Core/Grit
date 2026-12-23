@@ -1,0 +1,2 @@
+{"id": "d2f0bd6649e0", "file": "crates/gt-fmt/src/printer.rs", "line": 509, "rule": "== → !=", "old": "Some(sub) if sub.span == x.name.span => x.name.name.clone(),", "new": "Some(sub) if sub.span != x.name.span => x.name.name.clone(),", "status": "killed", "note": "", "source": "tự động"}
+{"file":"crates/gt-parser/src/pats.rs","line":250,"rule":"Tắt chuẩn hoá RESX-3","status":"killed","note":"llvm_diff_refpat a_small_default exit 101, 10 E9901","source":"tay"}
