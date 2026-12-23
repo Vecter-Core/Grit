@@ -2273,3 +2273,26 @@ fn g15_noreturn_exception_needs_every_condition_v4_14() {
         assert!(has(&pre, G15_PRE), "{what}: {pre:?}\n{ir}");
     }
 }
+
+fn guardx_reject(ir: &str, tag: &str) {
+    let ctx = Context::create();
+    let w = world_from_text(&ctx, &format!("{HDR}{ir}"));
+    w.m.verify().expect("IR kiểm thử phải hợp lệ");
+    for v in [text_check(ir), text_post(ir)] {
+        assert!(has(&v, tag), "{tag}: {ir} => {v:?}");
+    }
+}
+
+#[test]
+fn guardx_external_globals() {
+    for (name, kind, body) in [
+        ("outside", "global", ""),
+        ("outside", "constant", "call void @outside()"),
+        ("gritrt_fs_read", "global", "call void @gritrt_fs_read()"),
+    ] {
+        guardx_reject(
+            &format!("@{name} = external {kind} i8\ndefine void @f() {{ {body}\nret void }}"),
+            "GUARDX-1",
+        );
+    }
+}
