@@ -168,6 +168,39 @@ fn every_reachable_abort_kind_is_the_same_in_dev_and_release() {
     }
 }
 
+/// FB-RTX-1: không ghi được `stderr` (`/dev/full`) thì abort vẫn phải thoát đúng mã 70, không chết bằng tín hiệu.
+#[cfg(unix)]
+#[test]
+fn abort_exit_code_does_not_depend_on_a_writable_stderr() {
+    let vec = "ƒ main() → u64 ! {mem} { ar ≔ Arena::new(); μv ≔ Vec::new(&ar); v.push(1u64); v.len() as u64 }\n";
+    let read = "ƒ main() → usize ! {io} { fs ≔ root_fs(); fs.read(\"/khong/co/tep\").len() }\n";
+    let dir = std::env::temp_dir().join(format!("gt-rtrap-full-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tạo");
+    for (name, src, limit) in [("vec", vec, Some("abc")), ("read", read, None)] {
+        let (f, exe) = (dir.join(format!("{name}.gt")), dir.join(name));
+        std::fs::write(&f, src).expect("ghi");
+        let b = Command::new(env!("CARGO_BIN_EXE_gritc"))
+            .args(["build", "--backend=llvm"])
+            .arg(&f)
+            .arg("-o")
+            .arg(&exe)
+            .output()
+            .expect("dựng");
+        assert!(b.status.success(), "{}", String::from_utf8_lossy(&b.stderr));
+        let full = std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .expect("/dev/full");
+        let mut c = Command::new(&exe);
+        if let Some(l) = limit {
+            c.env("GRITRT_ARENA_LIMIT", l);
+        }
+        let st = c.stderr(full).status().expect("chạy");
+        assert_eq!(st.code(), Some(70), "{name}: {st:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn lcg(s: &mut u64) -> u64 {
     *s = s
         .wrapping_mul(6364136223846793005)

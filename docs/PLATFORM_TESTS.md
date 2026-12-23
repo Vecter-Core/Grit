@@ -38,6 +38,7 @@
 | `crates/rig/tests/rig.rs::new_invalid_utf8` | chỉ unix | (FB-V4-33) dùng OsStrExt của Unix để tạo tên thư mục GRIT_STD chứa byte 0xff |
 | `crates/rig/tests/rig.rs::add_backslash_path` | chỉ unix | tên thư mục chứa `\` thật (V4-33); trên Windows `\` là dấu phân cách |
 | `crates/rig/tests/rig.rs::add_control_path` | chỉ unix | tên thư mục chứa ký tự điều khiển (V4-33); Windows không cho tên như vậy |
+| `crates/gt-driver/tests/release_traps.rs::abort_exit_code_does_not_depend_on_a_writable_stderr` | chỉ unix | cần `/dev/full` để ghi `stderr` luôn lỗi (FB-RTX-1); Windows không có thiết bị tương đương |
 | `crates/rig/tests/rig.rs::new_quote_path` | chỉ unix | `GRIT_STD` ở đường dẫn chứa dấu `"` (V4-33); Windows không cho `"` trong tên tệp |
 
 (Các `cfg` TRONG thân một test — `argv_e2e.rs`, `leak_check.rs`, `gt-rt` kiểm `NUL` — không tạo test riêng nền nào; cùng một tên test chạy ở cả hai nền với nhánh mã khác nhau.)

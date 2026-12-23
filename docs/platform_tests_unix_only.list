@@ -1,3 +1,4 @@
+abort_exit_code_does_not_depend_on_a_writable_stderr
 add_backslash_path
 add_control_path
 add_invalid_utf8

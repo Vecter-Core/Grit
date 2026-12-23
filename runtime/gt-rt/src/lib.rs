@@ -1010,6 +1010,27 @@ mod tests {
     }
 
     /// ADR-P2-03: `gritrt_secret_wipe` ghi 0 ĐÚNG `len` byte (không thiếu, không tràn sang byte kề) và đếm lần/byte.
+    /// Độ dài quá `isize::MAX` là hợp đồng bị vi phạm: dừng với mã 70 TRƯỚC khi ghi byte nào (như `ffi_bytes`).
+    #[test]
+    fn secret_wipe_rejects_a_length_over_isize_max() {
+        const ENV: &str = "GRITRT_TEST_WIPE_TOO_LONG";
+        if std::env::var_os(ENV).is_some() {
+            let mut b = [1u8; 8];
+            // SAFETY: cố ý vi phạm; hàm phải dừng tiến trình trước khi chạm bộ nhớ.
+            unsafe { super::gritrt_secret_wipe(b.as_mut_ptr(), 1u64 << 63) };
+            panic!("phải dừng");
+        }
+        let o = std::process::Command::new(std::env::current_exe().expect("test exe"))
+            .args([
+                "--exact",
+                "tests::secret_wipe_rejects_a_length_over_isize_max",
+            ])
+            .env(ENV, "1")
+            .output()
+            .expect("tiến trình con");
+        assert_eq!(o.status.code(), Some(super::ABORT_EXIT_CODE), "{o:?}");
+    }
+
     #[test]
     fn secret_wipe_zeroes_exactly_the_given_bytes() {
         let mut buf = [0xAAu8; 32];
