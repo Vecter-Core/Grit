@@ -1138,3 +1138,7 @@ Máy chủ dùng đoạn thay đổi như toàn văn hoặc bỏ qua thay đổi
 ## FB-LSPX-4 — từ chối tiêu đề bị cắt và độ dài mâu thuẫn (2026-12-23)
 
 EOF giữa tiêu đề từng kết thúc phiên bình thường và độ dài sau ghi đè độ dài trước. Chỉ chấp nhận EOF ở đầu khung và các độ dài nhất quán. Hồi quy trong `lsp_serve::lspx4_rejects_broken_headers`.
+
+## FB-LSPX-5 — kẹp cột UTF-16 và nhận diện URI localhost (2026-12-23)
+
+Hover bỏ sót cuối dòng và nhảy qua ký tự ngoài BMP. Lùi về biên ký tự, kẹp ở cuối dòng và chuẩn hóa localhost trước khi ghép mô-đun. Hồi quy trong `lsp_serve::lspx5_maps_localhost_and_utf16`.

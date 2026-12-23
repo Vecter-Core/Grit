@@ -131,6 +131,10 @@ fn position(text: &str, off: usize) -> (usize, usize) {
 
 fn uri_to_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
+    let rest = rest
+        .strip_prefix("localhost")
+        .filter(|p| p.starts_with('/'))
+        .unwrap_or(rest);
     let b = rest.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
@@ -425,12 +429,12 @@ fn offset_of(text: &str, line: usize, col16: usize) -> Option<usize> {
     }
     let mut c = 0usize;
     for (i, ch) in text.get(start..)?.char_indices() {
-        if ch == '\n' || c >= col16 {
-            return (c >= col16).then_some(start + i);
+        if matches!(ch, '\n' | '\r') || c + ch.len_utf16() > col16 {
+            return Some(start + i);
         }
         c += ch.len_utf16();
     }
-    (c >= col16).then_some(text.len())
+    Some(text.len())
 }
 
 /// `textDocument/hover`: vị trí nằm trong một chẩn đoán ⇒ thông điệp + tài liệu `gritc explain <mã>`; ngược lại `null`. CHỈ HIỂN THỊ.
