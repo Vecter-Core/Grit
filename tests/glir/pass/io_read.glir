@@ -16,9 +16,9 @@ global @dot = 2e
 global @bad = ff
 global @var = 475249545f56
 global @none = 4e4f5045
-global @outside = 2f6574632f78
-global @dotdot = 612f2e2e2f636f2e747874
-global @nul = 610062
+global @path_outside = 2f6574632f78
+global @path_dotdot = 612f2e2e2f636f2e747874
+global @path_nul = 610062
 fn @stdin1() -> i64 {
 entry:
   %h = call i32 @gritrt_stdin_read()
@@ -127,19 +127,19 @@ entry:
 }
 fn @outside() -> i64 {
 entry:
-  %h = call i32 @gritrt_fs_open(@outside, i64 6)
+  %h = call i32 @gritrt_fs_open(@path_outside, i64 6)
   %r = cast sext i32 %h to i64
   ret i64 %r
 }
 fn @dotdot() -> i64 {
 entry:
-  %h = call i32 @gritrt_fs_open(@dotdot, i64 11)
+  %h = call i32 @gritrt_fs_open(@path_dotdot, i64 11)
   %r = cast sext i32 %h to i64
   ret i64 %r
 }
 fn @nul() -> i64 {
 entry:
-  %h = call i32 @gritrt_fs_open(@nul, i64 3)
+  %h = call i32 @gritrt_fs_open(@path_nul, i64 3)
   %r = cast sext i32 %h to i64
   ret i64 %r
 }
