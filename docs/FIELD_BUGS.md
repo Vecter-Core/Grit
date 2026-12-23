@@ -1273,3 +1273,36 @@ Quét lại IR lưu từ GUARDX và bổ sung resx3.gt (MIR, GLIR × Dev, Releas
 ### FB-GUARDX3-6 (2026-12-23)
 
 LLVM 20 in tên metadata `!m\20-prefix` không có ngoặc kép. Guard báo giả GUARDX-2 (test guardx3_escaped_metadata_names đỏ, exit 101). Khi bỏ tên metadata, tiêu thụ trọn từng escape gồm dấu gạch chéo ngược và hai chữ số hex. Test kiểm cả trước và sau tối ưu.
+
+### FB-GUARDX4-1 (2026-12-23)
+
+Cả hai Guard nhận IR hợp lệ có partition trên biến toàn cục. Test 16c7c296 đỏ trước sửa (exit 101). Kiểm từ khoá sau khi bỏ tên và chuỗi.
+
+### FB-GUARDX4-2 (2026-12-23)
+
+Cả hai Guard nhận IR hợp lệ có linkage hàm ngoài danh sách cho phép. Test 8bb591de đỏ trước sửa (exit 101). Đòi External trên định nghĩa và khai báo. LLVM 20 tự loại common trên hàm.
+
+### FB-GUARDX4-3 (2026-12-23)
+
+Cả hai Guard nhận IR hợp lệ có comdat và externally_initialized. Test 04423294 đỏ trước sửa (exit 101). Kiểm cả nhóm $ và thuộc tính trên biến hoặc hàm.
+
+### FB-GUARDX4-4 (2026-12-23)
+
+Cả hai Guard nhận IR hợp lệ có thuộc tính thay đổi liên kết hoặc địa chỉ ngoài phạm vi codegen. Test 37e1d1ef đỏ trước sửa (exit 101). Loại dllimport, dllexport, hidden, protected, thread_local, addrspace và local_unnamed_addr. Chỉ giữ unnamed_addr trên hằng str.*.
+
+### Kiểm lại FB-GUARDX4-1…4 (2026-12-23, Linux LLVM 20)
+
+Quét lại IR GUARDX lưu từ tests/pass, apps, examples và bổ sung drop_owned_beside_vec_and_text.gt, resx3.gt, secret_vec_of_plain_struct.gt. Có 231 mẫu MIR và 229 mẫu GLIR cho mỗi lượt Dev trước, Release và ReleaseO2 trước/sau tối ưu (2.300 bản IR). Hàm chỉ có External. Trong các thuộc tính cần soát chỉ thấy unnamed_addr trên hằng str.* của MIR. LLVM 20 loại hàm common, thread_local và biến dllimport có định nghĩa ngay ở bước đọc hoặc xác minh IR. Biến dllimport khai báo ngoài đã thuộc GUARDX-1.
+
+26 mẫu hợp lệ (1, 8, 3, 14) đều qua check_module và check_post trước sửa. Chạy test tương ứng bằng tệp thực thi guard --test-threads=2.
+
+| Mục | Test đỏ | Luật | Trước / sau / tắt riêng luật (exit) |
+|---|---|---|---|
+| 1 | 16c7c296 | 3d9cfbbd | 101 / 0 / 101 |
+| 2 | 8bb591de | d70b6133 | 101 / 0 / 101 |
+| 3 | 04423294 | 4dcf115a | 101 / 0 / 101 |
+| 4 | 37e1d1ef | 76dedab3 | 101 / 0 / 101 |
+
+Test biên 5177c2d7. tools/mut.py run --workers 1 trên dòng mới (exit 0) bắt 28, sống 1, không biên dịch 2 (đổi && let thành || let). Test 9cf30f58 với chuỗi chứa ` = comdat ` bắt 37c54f01b475 khi chạy lại --only-survivors (exit 0). Sổ ghi kết quả cuối của 31 đột biến tự động.
+
+Trên 9cf30f58, preflight, cargo test --no-run từng bộ, chạy trực tiếp gt-guard (95), gt-driver llvm (29), gt-glirllvm backend (16), cargo fmt --all -- --check và cargo clippy -p gt-guard --all-targets -- -D warnings đều exit 0. Cổng đầy đủ, corpus_exe và Windows CHƯA KIỂM.

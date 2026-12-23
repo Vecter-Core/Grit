@@ -2537,3 +2537,117 @@ fn guardx3_escaped_metadata_names() {
         assert_eq!(post(&w, &pre_facts(&w.m)), Vec::<String>::new());
     }
 }
+
+#[test]
+fn guardx4_1_partition() {
+    guardx_reject(
+        "@static.x = global i64 0, partition \"p\"\ndefine void @f() { ret void }",
+        "GUARDX4-1",
+    );
+}
+
+#[test]
+fn guardx4_2_linkage() {
+    guardx_reject("define internal void @f() { ret void }", "GUARDX4-2");
+    guardx_reject("define private void @f() { ret void }", "GUARDX4-2");
+    guardx_reject(
+        "define available_externally void @f() { ret void }",
+        "GUARDX4-2",
+    );
+    guardx_reject("define weak void @f() { ret void }", "GUARDX4-2");
+    guardx_reject("define weak_odr void @f() { ret void }", "GUARDX4-2");
+    guardx_reject("define linkonce void @f() { ret void }", "GUARDX4-2");
+    guardx_reject("define linkonce_odr void @f() { ret void }", "GUARDX4-2");
+    guardx_reject(
+        "declare extern_weak void @gritrt_exit(i32)\ndefine void @f() { ret void }",
+        "GUARDX4-2",
+    );
+}
+
+#[test]
+fn guardx4_3_comdat() {
+    guardx_reject(
+        "$c = comdat any\n@static.x = global i64 0, comdat($c)\ndefine void @f() { ret void }",
+        "GUARDX4-3",
+    );
+    guardx_reject(
+        "$c = comdat any\ndefine void @f() comdat($c) { ret void }",
+        "GUARDX4-3",
+    );
+    guardx_reject(
+        "@static.x = externally_initialized global i64 0\ndefine void @f() { ret void }",
+        "GUARDX4-3",
+    );
+}
+
+#[test]
+fn guardx4_4_modifiers() {
+    guardx_reject(
+        "@static.x = dllexport global i64 0\ndefine void @f() { ret void }",
+        "GUARDX4-4",
+    );
+    guardx_reject(
+        "@static.x = hidden global i64 0\ndefine void @f() { ret void }",
+        "GUARDX4-4",
+    );
+    guardx_reject(
+        "@static.x = protected global i64 0\ndefine void @f() { ret void }",
+        "GUARDX4-4",
+    );
+    guardx_reject(
+        "@static.x = thread_local global i64 0\ndefine void @f() { ret void }",
+        "GUARDX4-4",
+    );
+    guardx_reject(
+        "@static.x = addrspace(1) global i64 0\ndefine void @f() { ret void }",
+        "GUARDX4-4",
+    );
+    guardx_reject(
+        "@static.x = unnamed_addr global i64 0\ndefine void @f() { ret void }",
+        "GUARDX4-4",
+    );
+    guardx_reject(
+        "@static.x = local_unnamed_addr global i64 0\ndefine void @f() { ret void }",
+        "GUARDX4-4",
+    );
+    guardx_reject("define dllexport void @f() { ret void }", "GUARDX4-4");
+    guardx_reject("define hidden void @f() { ret void }", "GUARDX4-4");
+    guardx_reject("define protected void @f() { ret void }", "GUARDX4-4");
+    guardx_reject("define void @f() addrspace(1) { ret void }", "GUARDX4-4");
+    guardx_reject("define void @f() unnamed_addr { ret void }", "GUARDX4-4");
+    guardx_reject(
+        "define void @f() local_unnamed_addr { ret void }",
+        "GUARDX4-4",
+    );
+    guardx_reject(
+        "declare dllimport void @gritrt_exit(i32)\ndefine void @f() { ret void }",
+        "GUARDX4-4",
+    );
+}
+
+#[test]
+fn guardx4_boundaries() {
+    for ir in [
+        "@str.1 = unnamed_addr constant [10 x i8] c\" = comdat \"\ndefine void @f() { ret void }",
+        "@str.0 = unnamed_addr constant [2 x i8] c\"ok\"\ndefine void @f() { ret void }",
+        "@static.comdat = global i64 0\ndefine void @f() {\n$entry:\nret void\n}",
+    ] {
+        assert_eq!(text_check(ir), Vec::<String>::new());
+        assert_eq!(text_post(ir), Vec::<String>::new());
+    }
+    for ir in [
+        "@str.0 = unnamed_addr global i64 0\ndefine void @f() { ret void }",
+        "@static.x = unnamed_addr constant i64 0\ndefine void @f() { ret void }",
+    ] {
+        guardx_reject(ir, "GUARDX4-4");
+    }
+    for ir in [
+        "$c = comdat any\n@static.x = global i64 0, comdat($c)\ndefine void @f() { ret void }",
+        "$c = comdat any\ndefine void @f() comdat($c) { ret void }",
+    ] {
+        for v in [text_check(ir), text_post(ir)] {
+            assert!(has(&v, "GUARDX4-3: nhóm"), "{v:?}");
+            assert!(has(&v, "GUARDX4-3: thuộc tính"), "{v:?}");
+        }
+    }
+}

@@ -472,6 +472,33 @@ fn module_text_violations(m: &Module<'_>) -> Vec<String> {
     let mut v = Vec::new();
     let text = m.print_to_string().to_string();
     for line in text.lines() {
+        if line.starts_with('$') && line.contains(" = comdat ") {
+            v.push("GUARDX4-3: nhóm comdat ở cấp module".into());
+        }
+        if (line.starts_with("define ") || line.starts_with("declare ") || line.starts_with('@'))
+            && let Some(key) = keywords(line)
+                .into_iter()
+                .find(|w| matches!(w.as_str(), "comdat" | "externally_initialized"))
+        {
+            v.push(format!("GUARDX4-3: thuộc tính `{key}`"));
+        }
+        let function = line.starts_with("define ") || line.starts_with("declare ");
+        if (function || line.starts_with('@'))
+            && let Some(key) = keywords(line).into_iter().find(|w| {
+                matches!(
+                    w.as_str(),
+                    "dllimport"
+                        | "dllexport"
+                        | "hidden"
+                        | "protected"
+                        | "thread_local"
+                        | "addrspace"
+                        | "local_unnamed_addr"
+                ) || (function && w == "unnamed_addr")
+            })
+        {
+            v.push(format!("GUARDX4-4: thuộc tính `{key}`"));
+        }
         // LLVM in nút đánh số và metadata có tên ở đầu dòng.
         if let Some(rest) = line.strip_prefix('!') {
             let key = rest.split_ascii_whitespace().next().unwrap_or_default();
@@ -508,7 +535,11 @@ fn module_text_violations(m: &Module<'_>) -> Vec<String> {
         if line.starts_with("module asm") {
             v.push(format!("`module asm` bị cấm: {}", line.trim()));
         } else if line.starts_with('@') {
-            let kind = keywords(line)
+            let words = keywords(line);
+            if words.iter().any(|w| w == "partition") {
+                v.push("GUARDX4-1: partition trên biến toàn cục".into());
+            }
+            let kind = words
                 .into_iter()
                 .find(|w| matches!(w.as_str(), "global" | "constant" | "alias" | "ifunc"));
             match kind.as_deref() {
@@ -533,6 +564,12 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
     let mut v = Vec::new();
     for f in m.get_functions() {
         let fname = f.get_name().to_string_lossy().into_owned();
+        // Cả hai đường hạ chỉ phát hàm External, kể cả sau tối ưu.
+        if f.get_linkage() != gt_llvm::inkwell::module::Linkage::External {
+            v.push(format!(
+                "GUARDX4-2: linkage khác External trên hàm `{fname}`"
+            ));
+        }
         if f.get_call_conventions() != 0 {
             v.push(format!("GUARDX2-4: quy ước gọi khác C trên `{fname}`"));
         }
@@ -778,6 +815,12 @@ fn global_init_violations(m: &Module<'_>) -> Vec<String> {
     let mut v = Vec::new();
     for g in m.get_globals() {
         let name = g.get_name().to_string_lossy().into_owned();
+        // Chỉ hằng chuỗi str.* được phép bỏ danh tính địa chỉ.
+        if g.get_unnamed_address() == gt_llvm::inkwell::values::UnnamedAddress::Global
+            && !(name.starts_with("str.") && g.is_constant())
+        {
+            v.push(format!("GUARDX4-4: unnamed_addr trên `{name}`"));
+        }
         if name.starts_with("llvm.") {
             continue; // G3
         }
