@@ -50,6 +50,7 @@ Chỗ nào plan chưa nói và agent phải chọn → đánh dấu **[ĐỀ XU�
 - **Gán `chỗ ← giá_trị`:** biểu thức con của chỗ (chỉ số, deref) trước, kiểm chỉ số, rồi giá trị, rồi ghi. Khác Rust (Rust đánh giá vế phải trước).
 - **Gốc của chỗ đang tính dở (Q90, 2026-12-22):** từ lúc tính chỗ tới lúc dùng, chỉ số, đầu mút lát, giá trị gán và đối số không được gán lại hay mượn `&!` con trỏ/lát mà chỗ đó đi qua ⇒ E0403; tính giá trị vào một biến trước. Gán lại qua bí danh tạo trước đó không bị phát hiện: chỗ dùng con trỏ MỚI và biên được kiểm lại lúc dùng.
 - **Biến tạm** chết ở cuối câu lệnh, trừ `tên [: T] ≔ &V;` / `≔ &!V;` với V không phải biểu thức chỗ: tạm sống tới cuối khối chứa câu lệnh.
+- Trong điều kiện có `∧` hoặc `∨`, biến tạm của toán hạng trái sống đến hết điều kiện, còn biến tạm của toán hạng phải hết đời khi đánh giá xong toán hạng đó.
 - Lỗi lúc chạy (tràn, chia 0, chỉ số, ép kiểu mất thông tin) là `Assert` ⇒ abort tức thì, không unwind (D3).
 
 ## 4. Hiệu ứng (D10)
