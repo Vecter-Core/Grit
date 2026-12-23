@@ -103,7 +103,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                             "E0301",
                             len.id,
                             len.span,
-                            "độ dài mảng phải là hằng số nguyên xác định lúc biên dịch".to_string(),
+                            "độ dài mảng phải là hằng `usize` xác định lúc biên dịch".to_string(),
                         );
                         Ty::Err
                     }
@@ -900,9 +900,15 @@ impl<'e, 'a> Checker<'e, 'a> {
         let mut cur: Option<Ty> = expect
             .map(|t| self.infer.shallow(t))
             .filter(|t| !matches!(t, Ty::Infer(_)));
-        let mut any = false;
+        // mọi nhánh `!` ⇒ `!`, kể cả khi ngữ cảnh gợi ý kiểu: gợi ý không được biến `!` thành giá trị
+        if !arms.is_empty()
+            && arms
+                .iter()
+                .all(|(t, ..)| self.infer.shallow(t) == Ty::Never)
+        {
+            return Ty::Never;
+        }
         for (t, n, sp) in arms {
-            any = true;
             if self.infer.shallow(t) == Ty::Never {
                 continue;
             }
@@ -916,11 +922,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                 }
             }
         }
-        match cur {
-            Some(c) => c,
-            None if any => Ty::Never,
-            None => Ty::unit(),
-        }
+        cur.unwrap_or_else(Ty::unit)
     }
 
     fn if_expr(

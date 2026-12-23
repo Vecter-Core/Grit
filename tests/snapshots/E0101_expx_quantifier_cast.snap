@@ -1,0 +1,10 @@
+# tests/fail/E0101_expx_quantifier_cast.gt: 1 chẩn đoán
+
+## [1] human
+error[E0101]: mong đợi hết thân lượng từ (đặt ngoặc quanh thân hoặc quanh cả lượng từ trước toán tử), gặp `as` (từ khoá cứng)
+ --> tests/fail/E0101_expx_quantifier_cast.gt:3:72
+  |
+3 | ƒ f(n: u32) → u32 ! ∅ ⊳ ∀ x ∈ 0u32..n: ⎇ x > 0u32 { true } ⇝ { false } as bool { n }
+  |                                                                        ^^
+## [1] json
+{"code":"E0101","level":"error","message":"mong đợi hết thân lượng từ (đặt ngoặc quanh thân hoặc quanh cả lượng từ trước toán tử), gặp `as` (từ khoá cứng)","file":"tests/fail/E0101_expx_quantifier_cast.gt","span":{"start":{"offset":203,"line":3,"col":72},"end":{"offset":205,"line":3,"col":74}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}

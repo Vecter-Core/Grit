@@ -450,7 +450,17 @@ impl Parser {
                 if matches!(
                     body.kind,
                     ExprKind::If { .. } | ExprKind::Match { .. } | ExprKind::Loop(_) | ExprKind::Unsafe { .. }
-                ) && binop_info(self.tok()).is_some()
+                ) && (binop_info(self.tok()).is_some()
+                    || matches!(
+                        self.tok(),
+                        TokenKind::KwAs
+                            | TokenKind::Dot
+                            | TokenKind::LParen
+                            | TokenKind::LBracket
+                            | TokenKind::Question
+                            | TokenKind::DotDot
+                            | TokenKind::DotDotEq
+                    ))
                 {
                     return Err(self.expected("hết thân lượng từ (đặt ngoặc quanh thân hoặc quanh cả lượng từ trước toán tử)"));
                 }
@@ -633,7 +643,10 @@ impl Parser {
     fn parse_loop(&mut self) -> PResult<Expr> {
         let start = self.start();
         self.bump();
-        let kind = if self.at(&TokenKind::LBrace) || self.at(&TokenKind::Dec) {
+        let kind = if matches!(
+            self.tok(),
+            TokenKind::LBrace | TokenKind::Dec | TokenKind::Inv
+        ) {
             LoopKind::Infinite
         } else if matches!(self.tok(), TokenKind::Ident(_)) && self.peek_is(1, &TokenKind::KwIn) {
             let var = self.parse_ident("tên biến lặp")?;
@@ -689,6 +702,16 @@ impl Parser {
             if self.at(&TokenKind::RBrace) || self.at_eof() {
                 break;
             }
+            if matches!(self.tok(), TokenKind::DocComment(_)) {
+                // chỉ bỏ đúng ghi chú: khôi phục theo câu lệnh sẽ nuốt câu lệnh đứng sau và lỗi trong nó
+                let span = self.span_here();
+                let _: Abort = self.error_at(
+                    span,
+                    "doc comment `///` không gắn được vào node nào ở đây".to_string(),
+                );
+                self.bump();
+                continue;
+            }
             let before = self.pos;
             match self.parse_stmt() {
                 Ok(StmtOrTail::Stmt(s)) => stmts.push(*s),
@@ -738,15 +761,6 @@ impl Parser {
     fn parse_stmt(&mut self) -> PResult<StmtOrTail> {
         let start = self.start();
         match self.tok() {
-            TokenKind::DocComment(_) => {
-                let span = self.span_here();
-                let abort = self.error_at(
-                    span,
-                    "doc comment `///` không gắn được vào node nào ở đây".to_string(),
-                );
-                self.bump();
-                Err(abort)
-            }
             TokenKind::KwMut => {
                 self.bump();
                 self.parse_let(start, true)

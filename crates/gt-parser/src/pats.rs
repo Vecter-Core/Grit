@@ -198,15 +198,10 @@ impl Parser {
     }
 
     fn check_single_rest(&mut self, elems: &[Pattern]) -> PResult<()> {
-        if elems
-            .iter()
-            .filter(|p| matches!(p.kind, PatternKind::Rest))
-            .count()
-            > 1
-        {
-            let span = elems[0].span;
+        let mut rests = elems.iter().filter(|p| matches!(p.kind, PatternKind::Rest));
+        if let Some(second) = rests.nth(1) {
             return Err(self.error_at(
-                span,
+                second.span,
                 "chỉ được có một `..` trong danh sách pattern".to_string(),
             ));
         }

@@ -9,7 +9,7 @@ Chỗ nào plan chưa nói và agent phải chọn → đánh dấu **[ĐỀ XU�
   (Giang yêu cầu ghi ở "§3"; §3 là biến & luồng nên danh sách nằm ở §1 — nội dung đúng như yêu cầu.)
   `isize/usize` rộng bằng con trỏ của mục tiêu (Phase 1: x86-64 ⇒ 64 bit). `char` = một Unicode scalar value (không phải surrogate).
   `str` không biết kích thước, chỉ dùng sau `&`/`&!` (`&str`). Unit là `()`.
-- Phức hợp (cú pháp như Rust): tuple `(A, B)`, 1-tuple `(A,)`, unit `()`; array `[T; N]` (N là hằng lúc biên dịch);
+- Phức hợp (cú pháp như Rust): tuple `(A, B)`, 1-tuple `(A,)`, unit `()`; array `[T; N]` (N là hằng `usize` lúc biên dịch: literal, `□` kiểu `usize`, và `+ - *` của chúng);
   slice `[T]` (không biết kích thước — chỉ hợp lệ sau `&`/`&!`, tức `&[T]`, `&![T]`); `▢` struct, `⊔` enum.
   Truy cập trường tuple `t.0`, trường struct `p.x`; literal struct `Point { x: 1, y: 2 }`; literal array `[1, 2, 3]`, `[0; 8]`.
 - `Option<T>`, `Result<T,E>` là enum thường trong `lib/core` (M12), không phải kiểu đặc biệt của compiler.

@@ -453,7 +453,7 @@ impl<'a> Env<'a> {
                             "E0301",
                             len.id,
                             len.span,
-                            "độ dài mảng phải là hằng số nguyên xác định lúc biên dịch".to_string(),
+                            "độ dài mảng phải là hằng `usize` xác định lúc biên dịch".to_string(),
                         );
                         Ty::Err
                     }
@@ -788,7 +788,7 @@ impl<'a> Env<'a> {
 
     // ---------------- hằng ----------------
 
-    /// Đánh giá hằng nguyên không âm (độ dài mảng): literal, hằng `□`, và `+ - *` của chúng.
+    /// Đánh giá hằng `usize` (độ dài mảng): literal không hậu tố hoặc `usize`, hằng `□` kiểu `usize`, và `+ - *` của chúng.
     pub fn eval_usize(&mut self, e: &Expr) -> Option<u64> {
         self.const_depth += 1;
         let r = if self.const_depth > 32 {
@@ -803,7 +803,9 @@ impl<'a> Env<'a> {
     fn eval_usize_inner(&mut self, e: &Expr) -> Option<u64> {
         match &e.kind {
             ExprKind::Lit(l) if !l.negative => match &l.kind {
-                LitKind::Int(s) => parse_int_literal(s).and_then(|(v, _)| u64::try_from(v).ok()),
+                LitKind::Int(s) => parse_int_literal(s)
+                    .filter(|(_, suf)| suf.as_deref().is_none_or(|x| x == "usize"))
+                    .and_then(|(v, _)| u64::try_from(v).ok()),
                 _ => None,
             },
             ExprKind::Path(p) => {
@@ -813,7 +815,7 @@ impl<'a> Env<'a> {
                 let node = self.defs()[d.index()].node;
                 let item: &'a Item = self.items.get(&node)?.item;
                 match &item.kind {
-                    ItemKind::Const(c) => self.eval_usize(&c.value),
+                    ItemKind::Const(c) if self.is_usize(&c.ty, 0) => self.eval_usize(&c.value),
                     _ => None,
                 }
             }
@@ -827,6 +829,27 @@ impl<'a> Env<'a> {
                 }
             }
             _ => None,
+        }
+    }
+
+    /// `usize` viết thẳng hoặc qua bí danh `≡`.
+    fn is_usize(&self, t: &Type, depth: u32) -> bool {
+        match &t.kind {
+            TypeKind::Prim(p) => *p == PrimType::Usize,
+            TypeKind::Path { path, .. } if depth < 32 => {
+                let Some(Res::Def(d)) = self.res.uses.get(&path.id) else {
+                    return false;
+                };
+                match self
+                    .items
+                    .get(&self.defs()[d.index()].node)
+                    .map(|i| &i.item.kind)
+                {
+                    Some(ItemKind::TypeAlias(a)) => self.is_usize(&a.ty, depth + 1),
+                    _ => false,
+                }
+            }
+            _ => false,
         }
     }
 

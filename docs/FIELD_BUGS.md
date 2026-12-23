@@ -1443,3 +1443,16 @@ Nguồn: Gemini (n24), kiến trúc sư tái hiện.
 2. **Từ chối oan:** `⌥` đã đủ nhánh vẫn E0305 khi `&T` nằm trong tuple, enum hoặc struct (`(&E, bool)`, `Option<&(u32, u32)>`): vét cạn coi `&T` là miền vô hạn dù bộ kiểm kiểu và bước hạ đã cho khớp xuyên tham chiếu một tầng (ADR-040). Oracle `match_oracle_composite` nay sinh cả `&T` lồng; tắt bản sửa thì đỏ.
 
 Bác sau khi đọc mã (n23): `Env::leq`, `join` và `assign` trên biến thiếu ở một phía không tới được, vì mọi môi trường của một thân hàm sinh từ cùng một lần khai báo (`analysis.rs`, `init`); quên nguyên tử luôn đi kèm quên biến (`forget_local`). Bác (n24): hai `..` trong một mẫu bị bộ phân tích cú pháp chặn (E0101).
+
+### FB-EXPX-1..6 (2026-12-23) — kiểm kiểu biểu thức và phân tích cú pháp
+
+Nguồn: Gemini (n25, n26), kiến trúc sư tái hiện. Không lỗi nào làm chương trình chạy sai bộ nhớ; bốn lỗi đầu là nhận thừa.
+
+1. Độ dài mảng nhận mọi kiểu nguyên: `[0u8; 200u8 + 100u8]` dài 300, `[u8; N]` với `N: i32`. Nay chỉ nhận `usize` hoặc literal không hậu tố, như chỉ số mảng (E0301).
+2. `1i32 + (⎇ c { ⏎ 0; } ⇝ { ⏎ 0; })` được nhận: kiểu gợi ý của ngữ cảnh che mất `!` (trái ADR-018 §3.2). Nay E0301.
+3. FB-PARSE-1 còn hở: `as`, `.`, `(`, `[`, `?`, `..`, `..=` đứng sau thân khối của lượng từ áp lên cả lượng từ. Nay E0101.
+4. `S<>` được nhận và mất dấu trong AST. Nay E0101, theo ngữ pháp `type_args`.
+5. **Từ chối oan:** `⟳ ⋈ …` không điều kiện, không `↓` bị E0101 dù ngữ pháp cho phép.
+6. Báo lỗi: mẫu có hai `..` trỏ nhầm phần tử đầu; ghi chú `///` lạc chỗ nuốt luôn câu lệnh sau nó.
+
+Bác hoặc đã biết: `x ∈ 0..n` không ngoặc theo đúng độ ưu tiên trong ngữ pháp và bị E0301; literal ngoài phạm vi có E0601; hậu tố lạ có E0101; `==` trên struct chứa `f64` có E0311; `Secret::declassify` làm giá trị hàm có E0313; gán tham chiếu qua lời gọi vẫn cảnh báo S202 (n27, bốn dạng đã thử); luồng điều khiển và xuyên hàm là giới hạn đã ghi của S202. `&W<NoMark>` với `W<T: Mark>` chỉ bị kiểm lúc dựng giá trị, không ở chỗ nhắc kiểu: không dựng được giá trị vi phạm nên không sửa.
