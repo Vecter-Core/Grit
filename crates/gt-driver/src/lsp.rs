@@ -62,18 +62,29 @@ fn read_frame(r: &mut impl BufRead) -> std::io::Result<Option<Vec<u8>>> {
         let mut line = String::new();
         // V3-37: dòng tiêu đề không trần ⇒ một máy khách độc hại làm hết bộ nhớ; chặn ở MAX_HEADER_LINE
         let n = std::io::Read::take(&mut *r, MAX_HEADER_LINE).read_line(&mut line)?;
-        if n == 0 {
+        if n == 0 && lines == 1 {
             return Ok(None);
         }
         if n as u64 >= MAX_HEADER_LINE && !line.ends_with('\n') {
             return Err(bad("dòng tiêu đề quá dài"));
         }
+        if !line.ends_with('\n') {
+            return Err(bad("tiêu đề bị cắt"));
+        }
         let l = line.trim_end();
         if l.is_empty() {
             break;
         }
-        if let Some(v) = l.strip_prefix("Content-Length:") {
-            len = v.trim().parse().ok();
+        if let Some((name, v)) = l.split_once(':')
+            && name.eq_ignore_ascii_case("Content-Length")
+        {
+            let value = v
+                .trim()
+                .parse()
+                .map_err(|_| bad("Content-Length không hợp lệ"))?;
+            if len.replace(value).is_some_and(|old| old != value) {
+                return Err(bad("Content-Length mâu thuẫn"));
+            }
         }
     }
     let Some(n) = len else {

@@ -1134,3 +1134,7 @@ Máy chủ dùng đoạn thay đổi như toàn văn hoặc bỏ qua thay đổi
 ## FB-LSPX-3 — đọc tệp thường ngoài khóa và giới hạn tổng byte (2026-12-23)
 
 Đọc đĩa dưới khóa không có trần có thể làm treo máy chủ. Chụp bộ đệm trước khi đọc, trừ URI và đầu vào khỏi ngân sách, báo E9901 nếu không dựng được đầu vào. Hồi quy trong `lsp_serve::lspx3_bounds_disk_inputs`.
+
+## FB-LSPX-4 — từ chối tiêu đề bị cắt và độ dài mâu thuẫn (2026-12-23)
+
+EOF giữa tiêu đề từng kết thúc phiên bình thường và độ dài sau ghi đè độ dài trước. Chỉ chấp nhận EOF ở đầu khung và các độ dài nhất quán. Hồi quy trong `lsp_serve::lspx4_rejects_broken_headers`.
