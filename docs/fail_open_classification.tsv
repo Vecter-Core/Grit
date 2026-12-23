@@ -268,7 +268,7 @@ crates/gt-mir/src/build/mod.rs	292	unwrap_or	AN TOÀN		Frame Args luôn được
 crates/gt-mir/src/build/mod.rs	313	unwrap_or	AN TOÀN		u32::MAX chỉ khi >4 tỷ khoản mượn.	let id = BorrowId(u32::try_from(self.body.borrows.len()).unwrap_or(u32::MAX));
 crates/gt-mir/src/build/mod.rs	385	unwrap_or	AN TOÀN		u32::MAX chỉ khi >4 tỷ scope.	self.scope = ScopeId(u32::try_from(self.body.scopes.len() - 1).unwrap_or(u32::MAX));
 crates/gt-mir/src/build/mod.rs	564	is_none_or	AN TOÀN		Không có đuôi ⇒ open_end=true ⇒ nhánh E0307 (fall_off + Unreachable) nếu tới được: fail-closed (thử canary E0307 trong selftest).	let open_end = body_block.tail.as_ref().is_none_or(|t| {
-crates/gt-mir/src/build/mod.rs	677	unwrap_or	AN TOÀN		map[b] luôn Some vì reach là bao đóng successor của khối tới được; dự phòng giữ nguyên chỉ số.	let m = |b: BasicBlock| map[b.index()].unwrap_or(b);
+crates/gt-mir/src/build/mod.rs	678	unwrap_or	AN TOÀN		map[b] luôn Some vì reach là bao đóng successor của khối tới được; dự phòng giữ nguyên chỉ số.	let m = |b: BasicBlock| map[b.index()].unwrap_or(b);
 crates/gt-mir/src/interp.rs	37	_ =>	AN TOÀN		V4-38 `nodes`: giá trị không phải tuple/mảng/ADT là lá = 1 nút; chỉ để ĐẾM cho trần `[v; n]` của thông dịch, đếm lá không khuếch đại	_ => 1,
 crates/gt-mir/src/interp.rs	268	_ =>	AN TOÀN		read_ref là công cụ đối chiếu TEST (không vào sản phẩm): tham chiếu không phải ô kho khung 0 ⇒ None, test gọi báo lỗi	_ => None,
 crates/gt-mir/src/interp.rs	292	is_some_and	AN TOÀN		R7 (nghiên cứu): chỉ ghi vết số vòng (`loop_trace`) cho bộ đo; không đổi kết quả thông dịch hay phán quyết.	if prev.is_some_and(|p| srcs.contains(&p)) {
@@ -561,23 +561,25 @@ crates/gt-types/src/check/mod.rs	486	unwrap_or	GHI NHẬN		tham số AST nhiều
 crates/gt-types/src/check/mod.rs	608	_ =>	GHI NHẬN		has_cap không đi vào trường của Adt người dùng (Adt chứa Cap ở trường không tính là có cap) và `lang(Cap)=None ⇒ false` (tắt E0310): hướng nguồn cap ⇒ chỉ nới nếu tạo được `W{c:Cap}` mà không có cap, nhưng dựng W cần Cap hợp lệ nên chưa tìm được kịch bản; giới hạn thiết kế (cap gốc chỉ qua root_*/main).	_ => false,
 crates/gt-types/src/check/mod.rs	656	_ =>	AN TOÀN		invalid_value đã xét các tổ hợp theo giá trị. Tham chiếu và con trỏ cắt đường chứa, Param chờ thế kiểu.	_ => false,
 crates/gt-types/src/check/mod.rs	803	unwrap_or	AN TOÀN		Chỉ dự phòng vị trí chẩn đoán bằng span chữ ký, vẫn báo E0301.	self.err("E0301", n, self.expr_spans.get(&n).copied().unwrap_or(_sig.span),
-crates/gt-types/src/check/mod.rs	854	is_some_and	AN TOÀN		không nhận ra lời gọi `Drop::drop` tường minh (callee chưa giải) ⇒ không thêm E0313, nhưng callee chưa giải đã bị M4 báo lỗi khác (E0301/E0308…); đường thường là "không phải Drop::drop" ⇒ cho qua (V3-13).	let via_trait = c.trait_method.as_ref().is_some_and(|(d, _, _)| *d == drop);
-crates/gt-types/src/check/mod.rs	855	is_some_and	AN TOÀN		không nhận ra lời gọi `Drop::drop` tường minh (callee chưa giải) ⇒ không thêm E0313, nhưng callee chưa giải đã bị M4 báo lỗi khác (E0301/E0308…); đường thường là "không phải Drop::drop" ⇒ cho qua (V3-13).	let via_impl = c.callee.is_some_and(|callee| {
-crates/gt-types/src/check/mod.rs	857	is_some_and	AN TOÀN		không nhận ra lời gọi `Drop::drop` tường minh (callee chưa giải) ⇒ không thêm E0313, nhưng callee chưa giải đã bị M4 báo lỗi khác (E0301/E0308…); đường thường là "không phải Drop::drop" ⇒ cho qua (V3-13).	i.trait_ref.as_ref().is_some_and(|tr| tr.trait_def == drop)
-crates/gt-types/src/check/mod.rs	1092	_ =>	AN TOÀN		ADR-P2-10: kiểu vét cạn pattern của let phân rã — mặc định giữ kiểu vế phải (như match_expr); chỉ bóc tham chiếu khi pattern phá cấu trúc (ADR-040)	_ => it,
-crates/gt-types/src/check/mod.rs	1139	let _ =	AN TOÀN		chỉ duyệt biểu thức sau `⏎` để báo các lỗi khác; E0301 cho `⏎` trong hợp đồng ĐÃ được báo ngay trên (V3-24); kết quả kiểu không dùng.	let _ = self.expr(e, None);
-crates/gt-types/src/check/mod.rs	1204	_ =>	AN TOÀN		place_name chỉ để dựng thông điệp lỗi D5 ("?" khi không rõ); lỗi vẫn được báo.	_ => "?".to_string(),
-crates/gt-types/src/check/mod.rs	1208	_ =>	AN TOÀN		place_name chỉ để dựng thông điệp lỗi; không ảnh hưởng quyết định.	_ => "?".to_string(),
-crates/gt-types/src/check/mod.rs	1228	is_none_or	GHI NHẬN		is_none_or: local thiếu LocalInfo ⇒ coi là mutable (cho gán). Chỉ xảy ra khi biến không được khai báo (vd pattern `Self{..}` trên kiểu không phải ADT, xem pat.rs:384) — khi đó MIR ICE chặn; các đường khai báo khác đều qua declare_local; nên đổi thành `is_some_and`/ICE.	Some(Res::Local(l)) => self.locals.get(l).is_none_or(|i| i.mutable),
-crates/gt-types/src/check/mod.rs	1230	_ =>	AN TOÀN		Path trỏ tới thứ không phải local/self (hằng, static, hàm) ⇒ không gán được (false = bảo thủ).	_ => false,
-crates/gt-types/src/check/mod.rs	1237	_ =>	AN TOÀN		base có kiểu không phải &/&!: kế thừa tính bất biến của base (đệ quy); kiểu Ref xử lý riêng ở nhánh trên. Đã thử g,h,i,j,k,l: chỉ `&!B` qua biến bất biến được phép (đúng).	_ => self.place_mutable(base),
-crates/gt-types/src/check/mod.rs	1248	_ =>	AN TOÀN		deref kiểu không phải con trỏ ⇒ `true` để tránh lỗi dây chuyền vì E0301 đã báo; đã kiểm *i32, *T, *struct, *Infer đều ĐỎ E0301.	_ => true,
-crates/gt-types/src/check/mod.rs	1250	_ =>	AN TOÀN		biểu thức không phải chỗ ⇒ không gán được (false = bảo thủ).	_ => false,
-crates/gt-types/src/check/mod.rs	1263	_ =>	AN TOÀN		V4-02 `unique_path`: base không phải `Ref` (struct/tuple lồng) ⇒ không thêm lớp con trỏ; ĐỆ QUY vào `base` (không trả true) nên lớp `&` ở gốc vẫn bị bắt (đột biến → `true` bị `unique_path_oracle` giết)	_ => self.unique_path(base),
-crates/gt-types/src/check/mod.rs	1271	_ =>	AN TOÀN		V4-02 `unique_path`: deref của con trỏ thô/kiểu Err ⇒ điểm cắt (chỗ trỏ tới không thuộc đường; thô chỉ trong `⚠`/lib, Err đã có lỗi riêng); mã gốc `place_mutable` cũng trả theo `m` ở nhánh RawPtr	_ => true,
-crates/gt-types/src/check/mod.rs	1273	_ =>	AN TOÀN		V4-02 `unique_path`: biểu thức không phải chỗ (kết quả lời gọi…) sở hữu giá trị ⇒ đường duy nhất; chỗ thật được `place_mutable` xét riêng (`_ => false`); đột biến → `false` bị mẫu `tests/pass/unique_path_through_unique_refs.gt` giết	_ => true,
-crates/gt-types/src/check/mod.rs	1291	_ =>	AN TOÀN		is_place false ⇒ coi là tạm thời (rvalue) nên cho `&!`; AST không có Paren (ngoặc không có node) và Path/Field/Index/Deref đã được liệt kê, còn lại đúng là rvalue.	_ => false,
-crates/gt-types/src/check/mod.rs	1296	unwrap_or	AN TOÀN		`self` ngoài `⊏`/`⊐` bị parser chặn (E0101); Ty::Err chỉ xuất hiện khi đã có lỗi.	let st = self.cx.self_ty.clone().unwrap_or(Ty::Err);
+crates/gt-types/src/check/mod.rs	836	unwrap_or	AN TOÀN		chỉ chọn vị trí in của E0301; lỗi vẫn được báo	let span = self.expr_spans.get(&n).copied().unwrap_or(_sig.span);
+crates/gt-types/src/check/mod.rs	859	is_some_and	AN TOÀN		không nhận ra lời gọi `Drop::drop` tường minh (callee chưa giải) ⇒ không thêm E0313, nhưng callee chưa giải đã bị M4 báo lỗi khác (E0301/E0308…); đường thường là "không phải Drop::drop" ⇒ cho qua (V3-13).	let via_trait = c.trait_method.as_ref().is_some_and(|(d, _, _)| *d == drop);
+crates/gt-types/src/check/mod.rs	860	is_some_and	AN TOÀN		không nhận ra lời gọi `Drop::drop` tường minh (callee chưa giải) ⇒ không thêm E0313, nhưng callee chưa giải đã bị M4 báo lỗi khác (E0301/E0308…); đường thường là "không phải Drop::drop" ⇒ cho qua (V3-13).	let via_impl = c.callee.is_some_and(|callee| {
+crates/gt-types/src/check/mod.rs	862	is_some_and	AN TOÀN		không nhận ra lời gọi `Drop::drop` tường minh (callee chưa giải) ⇒ không thêm E0313, nhưng callee chưa giải đã bị M4 báo lỗi khác (E0301/E0308…); đường thường là "không phải Drop::drop" ⇒ cho qua (V3-13).	i.trait_ref.as_ref().is_some_and(|tr| tr.trait_def == drop)
+crates/gt-types/src/check/mod.rs	1099	_ =>	AN TOÀN		ADR-P2-10: kiểu vét cạn pattern của let phân rã — mặc định giữ kiểu vế phải (như match_expr); chỉ bóc tham chiếu khi pattern phá cấu trúc (ADR-040)	_ => it,
+crates/gt-types/src/check/mod.rs	1122	is_some_and	AN TOÀN		thiếu kiểu ⇒ coi là không phân kỳ ⇒ khối mang kiểu `()` (bảo thủ)	.is_some_and(|t| self.infer.shallow(t) == Ty::Never)
+crates/gt-types/src/check/mod.rs	1148	let _ =	AN TOÀN		chỉ duyệt biểu thức sau `⏎` để báo các lỗi khác; E0301 cho `⏎` trong hợp đồng ĐÃ được báo ngay trên (V3-24); kết quả kiểu không dùng.	let _ = self.expr(e, None);
+crates/gt-types/src/check/mod.rs	1213	_ =>	AN TOÀN		place_name chỉ để dựng thông điệp lỗi D5 ("?" khi không rõ); lỗi vẫn được báo.	_ => "?".to_string(),
+crates/gt-types/src/check/mod.rs	1217	_ =>	AN TOÀN		place_name chỉ để dựng thông điệp lỗi; không ảnh hưởng quyết định.	_ => "?".to_string(),
+crates/gt-types/src/check/mod.rs	1237	is_none_or	GHI NHẬN		is_none_or: local thiếu LocalInfo ⇒ coi là mutable (cho gán). Chỉ xảy ra khi biến không được khai báo (vd pattern `Self{..}` trên kiểu không phải ADT, xem pat.rs:384) — khi đó MIR ICE chặn; các đường khai báo khác đều qua declare_local; nên đổi thành `is_some_and`/ICE.	Some(Res::Local(l)) => self.locals.get(l).is_none_or(|i| i.mutable),
+crates/gt-types/src/check/mod.rs	1239	_ =>	AN TOÀN		Path trỏ tới thứ không phải local/self (hằng, static, hàm) ⇒ không gán được (false = bảo thủ).	_ => false,
+crates/gt-types/src/check/mod.rs	1246	_ =>	AN TOÀN		base có kiểu không phải &/&!: kế thừa tính bất biến của base (đệ quy); kiểu Ref xử lý riêng ở nhánh trên. Đã thử g,h,i,j,k,l: chỉ `&!B` qua biến bất biến được phép (đúng).	_ => self.place_mutable(base),
+crates/gt-types/src/check/mod.rs	1257	_ =>	AN TOÀN		deref kiểu không phải con trỏ ⇒ `true` để tránh lỗi dây chuyền vì E0301 đã báo; đã kiểm *i32, *T, *struct, *Infer đều ĐỎ E0301.	_ => true,
+crates/gt-types/src/check/mod.rs	1259	_ =>	AN TOÀN		biểu thức không phải chỗ ⇒ không gán được (false = bảo thủ).	_ => false,
+crates/gt-types/src/check/mod.rs	1272	_ =>	AN TOÀN		V4-02 `unique_path`: base không phải `Ref` (struct/tuple lồng) ⇒ không thêm lớp con trỏ; ĐỆ QUY vào `base` (không trả true) nên lớp `&` ở gốc vẫn bị bắt (đột biến → `true` bị `unique_path_oracle` giết)	_ => self.unique_path(base),
+crates/gt-types/src/check/mod.rs	1280	_ =>	AN TOÀN		V4-02 `unique_path`: deref của con trỏ thô/kiểu Err ⇒ điểm cắt (chỗ trỏ tới không thuộc đường; thô chỉ trong `⚠`/lib, Err đã có lỗi riêng); mã gốc `place_mutable` cũng trả theo `m` ở nhánh RawPtr	_ => true,
+crates/gt-types/src/check/mod.rs	1282	_ =>	AN TOÀN		V4-02 `unique_path`: biểu thức không phải chỗ (kết quả lời gọi…) sở hữu giá trị ⇒ đường duy nhất; chỗ thật được `place_mutable` xét riêng (`_ => false`); đột biến → `false` bị mẫu `tests/pass/unique_path_through_unique_refs.gt` giết	_ => true,
+crates/gt-types/src/check/mod.rs	1300	_ =>	AN TOÀN		is_place false ⇒ coi là tạm thời (rvalue) nên cho `&!`; AST không có Paren (ngoặc không có node) và Path/Field/Index/Deref đã được liệt kê, còn lại đúng là rvalue.	_ => false,
+crates/gt-types/src/check/mod.rs	1305	unwrap_or	AN TOÀN		`self` ngoài `⊏`/`⊐` bị parser chặn (E0101); Ty::Err chỉ xuất hiện khi đã có lỗi.	let st = self.cx.self_ty.clone().unwrap_or(Ty::Err);
 crates/gt-types/src/check/pat.rs	19	_ =>	AN TOÀN		destructures: false = "không phá cấu trúc" ⇒ không khớp qua tham chiếu, pattern sẽ bị so kiểu thường và báo E0301 nếu không khớp; không phải khẳng định "đúng".	_ => false,
 crates/gt-types/src/check/pat.rs	48	let _ =	AN TOÀN		sau khi đã báo E0301 (pattern phá cấu trúc trên tham chiếu lồng); bỏ XPat vì hàm trả XPat::Wild khi đã có lỗi.	let _ = self.pat_inner(p, &Ty::Err);
 crates/gt-types/src/check/pat.rs	69	_ =>	GHI NHẬN		Binding không phải tên biến thể ⇒ khai báo biến mới và coi là Wild (đúng ngữ nghĩa); hệ quả: gõ nhầm tên biến thể (`Emtpy`) thành bắt-tất-cả, xanh và không cảnh báo (kiểu Rust cũng vậy); không gây mất an toàn bộ nhớ nhưng có thể che lỗi logic.	_ => {
@@ -597,41 +599,43 @@ crates/gt-types/src/check/pat.rs	570	let _ =	GHI NHẬN		bind_fields chỉ gọi
 crates/gt-types/src/check/pat.rs	596	unwrap_or	AN TOÀN		unwrap_or(s) chỉ ở decode_char: bỏ dấu nháy nếu có; sai dạng ⇒ các bước sau trả None.	.unwrap_or(s);
 crates/gt-types/src/check/pat.rs	618	_ =>	AN TOÀN		escape lạ ⇒ None ⇒ pattern thành Opaque (bảo thủ), biểu thức ⇒ ICE "literal ký tự hỏng" ở MIR; thực tế lexer đã báo E0101 trước (ch1.gt/ch2.gt ĐỎ).	_ => None,
 crates/gt-types/src/collect.rs	89	_ =>	GHI NHẬN		Tên #lang không nhận ra trong prelude bị bỏ qua im lặng (lang=None) thay vì ICE: gõ sai `secret`/`send`/`sync` ở lib/core làm mất kiểm tra tương ứng; chỉ prelude đặt được (người dùng bị E1002) và không có kiểm 'đủ mọi lang item'.	_ => return None,
-crates/gt-types/src/collect.rs	338	_ =>	AN TOÀN		`#level` sai/thiếu ⇒ level None ⇒ gt-effects fail-closed E0502 'thiếu #level' (đã thử #level("abc") ⇒ ĐỎ E0502).	_ => None,
-crates/gt-types/src/collect.rs	384	_ =>	AN TOÀN		Ràng buộc generic không phải trait ⇒ E0309; Res::Err/None đã có lỗi ở bước phân giải.	_ => {
-crates/gt-types/src/collect.rs	593	_ =>	AN TOÀN		Chỉ đếm tham số lifetime cho kiểm số lượng; 0 với thứ không phải kiểu thì nơi gọi đã báo lỗi 'không phải kiểu'.	_ => return 0,
-crates/gt-types/src/collect.rs	694	_ =>	AN TOÀN		Item không phải kiểu dùng ở vị trí kiểu ⇒ E0301 + Ty::Err.	_ => {
-crates/gt-types/src/collect.rs	748	_ =>	AN TOÀN		Nhánh không thể đạt: node đã là TypeAlias (cùng item vừa match ở trên).	_ => &a.ty,
-crates/gt-types/src/collect.rs	752	_ =>	AN TOÀN		Nhánh không thể đạt: node đã là TypeAlias; generics None chỉ nếu không có generics.	_ => None,
-crates/gt-types/src/collect.rs	763	_ =>	AN TOÀN		Không đạt được: DefKind::TypeAlias luôn ứng với ItemKind::TypeAlias; (Ty::Err không chẩn đoán sẽ nguy hiểm nếu đạt tới, ghi chú).	_ => Ty::Err,
-crates/gt-types/src/collect.rs	773	unwrap_or_default	AN TOÀN		aliases luôn được điền cho mọi alias ở pha 1; số đối số đã kiểm == generics.len() trước khi subst.	.unwrap_or_default();
-crates/gt-types/src/collect.rs	776	_ =>	AN TOÀN		Alias tham chiếu vòng ⇒ E0301 báo rõ.	_ => {
-crates/gt-types/src/collect.rs	807	is_none_or	AN TOÀN		literal không hậu tố suy ra theo chỗ dùng nên là `usize`; hậu tố khác ⇒ `None` ⇒ E0301 (đóng)	.filter(|(_, suf)| suf.as_deref().is_none_or(|x| x == "usize"))
-crates/gt-types/src/collect.rs	809	_ =>	AN TOÀN		eval_usize trả None ⇒ cả hai nơi gọi (kiểu mảng, ArrayRepeat) báo E0301 'độ dài phải là hằng xác định'; tràn/chia/đệ quy sâu cũng ⇒ None ⇒ từ chối.	_ => None,
-crates/gt-types/src/collect.rs	819	_ =>	AN TOÀN		eval_usize trả None ⇒ cả hai nơi gọi (kiểu mảng, ArrayRepeat) báo E0301 'độ dài phải là hằng xác định'; tràn/chia/đệ quy sâu cũng ⇒ None ⇒ từ chối.	_ => None,
-crates/gt-types/src/collect.rs	828	_ =>	AN TOÀN		eval_usize trả None ⇒ cả hai nơi gọi (kiểu mảng, ArrayRepeat) báo E0301 'độ dài phải là hằng xác định'; tràn/chia/đệ quy sâu cũng ⇒ None ⇒ từ chối.	_ => None,
+crates/gt-types/src/collect.rs	387	_ =>	AN TOÀN		Ràng buộc generic không phải trait ⇒ E0309; Res::Err/None đã có lỗi ở bước phân giải.	_ => {
+crates/gt-types/src/collect.rs	596	_ =>	AN TOÀN		Chỉ đếm tham số lifetime cho kiểm số lượng; 0 với thứ không phải kiểu thì nơi gọi đã báo lỗi 'không phải kiểu'.	_ => return 0,
+crates/gt-types/src/collect.rs	697	_ =>	AN TOÀN		Item không phải kiểu dùng ở vị trí kiểu ⇒ E0301 + Ty::Err.	_ => {
+crates/gt-types/src/collect.rs	751	_ =>	AN TOÀN		Nhánh không thể đạt: node đã là TypeAlias (cùng item vừa match ở trên).	_ => &a.ty,
+crates/gt-types/src/collect.rs	755	_ =>	AN TOÀN		`#level` sai/thiếu ⇒ level None ⇒ gt-effects fail-closed E0502 'thiếu #level' (đã thử #level("abc") ⇒ ĐỎ E0502).	_ => None,
+crates/gt-types/src/collect.rs	766	_ =>	AN TOÀN		Không đạt được: DefKind::TypeAlias luôn ứng với ItemKind::TypeAlias; (Ty::Err không chẩn đoán sẽ nguy hiểm nếu đạt tới, ghi chú).	_ => Ty::Err,
+crates/gt-types/src/collect.rs	776	unwrap_or_default	AN TOÀN		aliases luôn được điền cho mọi alias ở pha 1; số đối số đã kiểm == generics.len() trước khi subst.	.unwrap_or_default();
+crates/gt-types/src/collect.rs	779	_ =>	AN TOÀN		Alias tham chiếu vòng ⇒ E0301 báo rõ.	_ => {
+crates/gt-types/src/collect.rs	810	is_none_or	AN TOÀN		literal không hậu tố suy ra theo chỗ dùng nên là `usize`; hậu tố khác ⇒ `None` ⇒ E0301 (đóng)	.filter(|(_, suf)| suf.as_deref().is_none_or(|x| x == "usize"))
+crates/gt-types/src/collect.rs	812	_ =>	AN TOÀN		Nhánh không thể đạt: node đã là TypeAlias; generics None chỉ nếu không có generics.	_ => None,
+crates/gt-types/src/collect.rs	822	_ =>	AN TOÀN		eval_usize trả None ⇒ cả hai nơi gọi (kiểu mảng, ArrayRepeat) báo E0301 'độ dài phải là hằng xác định'; tràn/chia/đệ quy sâu cũng ⇒ None ⇒ từ chối.	_ => None,
 crates/gt-types/src/collect.rs	831	_ =>	AN TOÀN		eval_usize trả None ⇒ cả hai nơi gọi (kiểu mảng, ArrayRepeat) báo E0301 'độ dài phải là hằng xác định'; tràn/chia/đệ quy sâu cũng ⇒ None ⇒ từ chối.	_ => None,
-crates/gt-types/src/collect.rs	849	_ =>	AN TOÀN		bí danh trỏ tới thứ không phải bí danh kiểu ⇒ không phải `usize` ⇒ E0301 (đóng)	_ => false,
-crates/gt-types/src/collect.rs	852	_ =>	AN TOÀN		kiểu khác `usize` hoặc chuỗi bí danh quá 32 tầng ⇒ E0301 (đóng)	_ => false,
-crates/gt-types/src/collect.rs	931	_ =>	AN TOÀN		Pha 1 chỉ cần struct/enum/trait/alias; các item khác được xử lý ở pha 2.	_ => {}
-crates/gt-types/src/collect.rs	1033	_ =>	AN TOÀN		Chỉ cắt vòng ở tham chiếu/con trỏ/Param/Fn (đúng ý); gặp chính root hoặc quá DEPTH ⇒ coi là vòng (từ chối).	_ => false,
-crates/gt-types/src/collect.rs	1390	_ =>	AN TOÀN		Trait path không phải trait ⇒ E0311 (Res::Err/None đã có lỗi phân giải).	_ => {
-crates/gt-types/src/collect.rs	1401	is_some_and	AN TOÀN		Thiếu tên vùng làm general sai, báo E0311 và dừng duyệt đầu đề.	let general = slot.is_some_and(|name| {
-crates/gt-types/src/collect.rs	1502	ok()?	AN TOÀN		Literal sai/quá lớn ⇒ None ⇒ expr.rs báo E0301; trong pattern ⇒ XPat::Opaque (không phủ gì, bảo thủ).	let v = u128::from_str_radix(digits, radix).ok()?;
+crates/gt-types/src/collect.rs	834	_ =>	AN TOÀN		eval_usize trả None ⇒ cả hai nơi gọi (kiểu mảng, ArrayRepeat) báo E0301 'độ dài phải là hằng xác định'; tràn/chia/đệ quy sâu cũng ⇒ None ⇒ từ chối.	_ => None,
+crates/gt-types/src/collect.rs	852	_ =>	AN TOÀN		bí danh trỏ tới thứ không phải bí danh kiểu ⇒ không phải `usize` ⇒ E0301 (đóng)	_ => false,
+crates/gt-types/src/collect.rs	855	_ =>	AN TOÀN		kiểu khác `usize` hoặc chuỗi bí danh quá 32 tầng ⇒ E0301 (đóng)	_ => false,
+crates/gt-types/src/collect.rs	934	_ =>	AN TOÀN		Pha 1 chỉ cần struct/enum/trait/alias; các item khác được xử lý ở pha 2.	_ => {}
+crates/gt-types/src/collect.rs	1036	_ =>	AN TOÀN		Chỉ cắt vòng ở tham chiếu/con trỏ/Param/Fn (đúng ý); gặp chính root hoặc quá DEPTH ⇒ coi là vòng (từ chối).	_ => false,
+crates/gt-types/src/collect.rs	1069	is_some_and	AN TOÀN		không phải bí danh ⇒ không có gì để lệch; bí danh quá sâu ⇒ `keeps_order` sai ⇒ E0315 (đóng)	(!sl.is_empty() && self.alias_of(path).is_some_and(|a| !self.keeps_order(a, 0)))
+crates/gt-types/src/collect.rs	1088	_ =>	AN TOÀN		eval_usize trả None ⇒ cả hai nơi gọi (kiểu mảng, ArrayRepeat) báo E0301 'độ dài phải là hằng xác định'; tràn/chia/đệ quy sâu cũng ⇒ None ⇒ từ chối.	_ => None,
+crates/gt-types/src/collect.rs	1132	is_none_or	AN TOÀN		không phải bí danh ⇒ lifetime ở chỗ dùng đã đúng thứ tự; bí danh con được kiểm đệ quy	.is_none_or(|a| self.keeps_order(a, depth + 1))
+crates/gt-types/src/collect.rs	1487	_ =>	AN TOÀN		Trait path không phải trait ⇒ E0311 (Res::Err/None đã có lỗi phân giải).	_ => {
+crates/gt-types/src/collect.rs	1498	is_some_and	AN TOÀN		Thiếu tên vùng làm general sai, báo E0311 và dừng duyệt đầu đề.	let general = slot.is_some_and(|name| {
+crates/gt-types/src/collect.rs	1599	ok()?	AN TOÀN		Literal sai/quá lớn ⇒ None ⇒ expr.rs báo E0301; trong pattern ⇒ XPat::Opaque (không phủ gì, bảo thủ).	let v = u128::from_str_radix(digits, radix).ok()?;
 crates/gt-types/src/db.rs	23	_ =>	GHI NHẬN		region_slots đếm 0 cho Ty::Fn/Param/Infer/Err (Fn 'không đi vào kiểu hàm' theo thiết kế ADR-019/021); an toàn chỉ chừng nào kiểu hàm không mang tham chiếu có region trong chữ ký đã được ADR bảo đảm — chưa kiểm chứng được ở đây.	_ => 0,
 crates/gt-types/src/db.rs	118	is_some_and	AN TOÀN		params=None chỉ khi duyệt trường ADT mà tham số ADT đã được xét qua đối số; ở gốc luôn Some	Ty::Param(p) => params.is_some_and(|gs| {
 crates/gt-types/src/db.rs	121	is_none_or	AN TOÀN		tham số không tìm thấy trong generics ⇒ is_none_or ⇒ true (có thể có biến đổi bên trong, bảo thủ)	.is_none_or(|g| !g.bounds.is_empty())
 crates/gt-types/src/db.rs	132	is_some_and	AN TOÀN		lang mutability bên trong gồm Cell/Mutex/Atomic; ADT khác thì duyệt trường; (ghi chú: ở dòng 51-53 ADT thiếu trong db trả false, lệch với needs_drop bảo thủ nhưng db luôn đủ)	if adt.lang.is_some_and(Lang::interior_mutable) {
 crates/gt-types/src/db.rs	148	_ =>	AN TOÀN		các kiểu còn lại (Int/Float/Bool/Char/Str/Never/Fn/Err) không chứa ô có thể ghi	_ => false,
-crates/gt-types/src/db.rs	276	_ =>	AN TOÀN		kiểu cụ thể: Copy qua is_copy, trait khác qua find_impl đòi đúng một impl (mơ hồ/không có ⇒ false, bảo thủ)	_ => {
-crates/gt-types/src/db.rs	363	is_some_and	AN TOÀN		eq_able/eq_usable (Kiểm kê GĐ1): mặc định KHÔNG so được (false); ADT thiếu trong db ⇒ không có impl Eq ⇒ false (từ chối)	if self.adts.get(d).is_some_and(|a| {
-crates/gt-types/src/db.rs	386	_ =>	AN TOÀN		holds_glue_source/drop_glue (ADR-C18): kiểu không phải ADT/tuple/mảng không sở hữu nguồn glue; tham số kiểu chưa biết (KNOWN_LIMITATIONS)	_ => false,
-crates/gt-types/src/db.rs	399	_ =>	AN TOÀN		contains_lang: tham chiếu/nguyên thuỷ/lát/hàm không SỞ HỮU Secret (move tham chiếu không cần xoá chỗ của nó)	_ => false,
-crates/gt-types/src/db.rs	549	unwrap_or	AN TOÀN		drop glue (ADR-C18): ADT thiếu ⇒ Err (E0318/ICE); chuyển chỉ số u32; chỉ impl người dùng đã qua kiểm mới được gọi (Drop của prelude là thân rỗng)	out.push((u32::try_from(i).unwrap_or(u32::MAX), t, g));
-crates/gt-types/src/db.rs	666	unwrap_or	AN TOÀN		drop glue (ADR-C18): ADT thiếu ⇒ Err (E0318/ICE); chuyển chỉ số u32; chỉ impl người dùng đã qua kiểm mới được gọi (Drop của prelude là thân rỗng)	out.push((u32::try_from(vi).unwrap_or(u32::MAX), fs));
-crates/gt-types/src/db.rs	759	is_none_or	AN TOÀN		không tra được module của lang item ⇒ coi là thuộc prelude ⇒ `Secret` chưa chứng minh ⇒ từ chối E0318 (fail-closed)	.is_none_or(|s| s.module == module)
-crates/gt-types/src/db.rs	818	_ =>	AN TOÀN		eq_able/eq_usable (Kiểm kê GĐ1): mặc định KHÔNG so được (false); ADT thiếu trong db ⇒ không có impl Eq ⇒ false (từ chối)	_ => false,
-crates/gt-types/src/db.rs	860	_ =>	AN TOÀN		eq_able/eq_usable (Kiểm kê GĐ1): mặc định KHÔNG so được (false); ADT thiếu trong db ⇒ không có impl Eq ⇒ false (từ chối)	_ => false,
+crates/gt-types/src/db.rs	273	_ =>	AN TOÀN		kiểu cụ thể: Copy qua is_copy, trait khác qua find_impl đòi đúng một impl (mơ hồ/không có ⇒ false, bảo thủ)	_ => {
+crates/gt-types/src/db.rs	369	is_some_and	AN TOÀN		eq_able/eq_usable (Kiểm kê GĐ1): mặc định KHÔNG so được (false); ADT thiếu trong db ⇒ không có impl Eq ⇒ false (từ chối)	if self.adts.get(d).is_some_and(|a| {
+crates/gt-types/src/db.rs	392	_ =>	AN TOÀN		holds_glue_source/drop_glue (ADR-C18): kiểu không phải ADT/tuple/mảng không sở hữu nguồn glue; tham số kiểu chưa biết (KNOWN_LIMITATIONS)	_ => false,
+crates/gt-types/src/db.rs	405	_ =>	AN TOÀN		contains_lang: tham chiếu/nguyên thuỷ/lát/hàm không SỞ HỮU Secret (move tham chiếu không cần xoá chỗ của nó)	_ => false,
+crates/gt-types/src/db.rs	555	unwrap_or	AN TOÀN		drop glue (ADR-C18): ADT thiếu ⇒ Err (E0318/ICE); chuyển chỉ số u32; chỉ impl người dùng đã qua kiểm mới được gọi (Drop của prelude là thân rỗng)	out.push((u32::try_from(i).unwrap_or(u32::MAX), t, g));
+crates/gt-types/src/db.rs	672	unwrap_or	AN TOÀN		drop glue (ADR-C18): ADT thiếu ⇒ Err (E0318/ICE); chuyển chỉ số u32; chỉ impl người dùng đã qua kiểm mới được gọi (Drop của prelude là thân rỗng)	out.push((u32::try_from(vi).unwrap_or(u32::MAX), fs));
+crates/gt-types/src/db.rs	765	is_none_or	AN TOÀN		không tra được module của lang item ⇒ coi là thuộc prelude ⇒ `Secret` chưa chứng minh ⇒ từ chối E0318 (fail-closed)	.is_none_or(|s| s.module == module)
+crates/gt-types/src/db.rs	824	_ =>	AN TOÀN		eq_able/eq_usable (Kiểm kê GĐ1): mặc định KHÔNG so được (false); ADT thiếu trong db ⇒ không có impl Eq ⇒ false (từ chối)	_ => false,
+crates/gt-types/src/db.rs	866	_ =>	AN TOÀN		eq_able/eq_usable (Kiểm kê GĐ1): mặc định KHÔNG so được (false); ADT thiếu trong db ⇒ không có impl Eq ⇒ false (từ chối)	_ => false,
 crates/gt-types/src/exhaust.rs	35	_ =>	AN TOÀN		kiểu không phải int/char ⇒ None ⇒ miền vô hạn, chỉ nhánh bắt-mọi-thứ phủ được	_ => None,
 crates/gt-types/src/exhaust.rs	40	unwrap_or	AN TOÀN		u128 đã bị loại khỏi mô hình miền (all_ctors trả None); các IntTy còn lại vừa i128 nên unwrap_or không bao giờ chạy	i128::try_from(v).unwrap_or(i128::MAX)
 crates/gt-types/src/exhaust.rs	101	_ =>	AN TOÀN		hàng không khớp ctor bị loại khỏi ma trận ⇒ chỉ làm báo thiếu nhiều hơn (E0305), không bao giờ ít hơn	_ => None,
