@@ -1018,3 +1018,7 @@ Hoàn tất 2026-12-22 (kiến trúc sư duyệt Q93; điều kiện L16-4 khôn
 - 13 đột biến còn sống trong `docs/MUT_R8_R2.jsonl` đều bị giết bằng test mới (MIR dựng tay; `ranking.rs:74` bằng test đếm thân được kiểm).
 - `docs/MUT_R8_R3.jsonl`: 65 đột biến `tự động` (vùng dòng vừa sửa + 13 dòng nợ): 62 giết, 2 không biên dịch, 1 sống (`quotient_ty`, `i64 → u64`; tương đương về đúng đắn, độ đầy đủ của bộ tìm CHƯA CHỨNG MINH). Lượt 1 sống 20, thêm test rồi chạy lại hai lượt; test chạy với `GT_INVCHECK_PROGRAMS=20`.
 - CHƯA KIỂM: cổng đầy đủ, CI, Windows.
+
+## RESX — đối chiếu phân giải tên, 2026-12-23
+
+- **1 — Không xác nhận lỗi E0204.** `gritc check` trả 0 cho ba tệp khi `a::fa` gọi `b::fc`, `b` nhập công khai `c::fc` và `b::fb` gọi `a::fa`. Bản một tệp với ba module con cũng trả 0. ADR-017 §6 tính cạnh tới item đã phân giải, ở đây là `c::fc`. Đổi lời gọi thành `b::fb()` thì có vòng trực tiếp và E0204 (1). Tính thêm cạnh tới nơi nhập lại tên sẽ đổi định nghĩa cạnh.
