@@ -205,3 +205,24 @@ fn fifty_rapid_changes_end_with_the_diagnostics_of_the_last_text() {
     assert_eq!(code, Some(0));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// FB-LSPX-6: tệp nguồn là liên kết tượng trưng tới tệp thường ⇒ LSP kiểm như `gritc check` (không báo E9901 cho cả thư mục).
+#[cfg(unix)]
+#[test]
+fn symlinked_source_files_are_read_like_gritc_check() {
+    let (dir, uri) = tmp_uri("symlink");
+    let real = dir.join("helper.txt");
+    std::fs::write(&real, "◈ ƒ two() → u32 ! ∅ { 2u32 }\n").expect("ghi tệp");
+    std::os::unix::fs::symlink(&real, dir.join("helper.gt")).expect("liên kết");
+    let mut input = init();
+    input.extend(msg(&json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"grit","version":1,"text":"⇲ helper::two;\nƒ main() → u32 ! ∅ { two() }\n"}}})));
+    input.extend(shutdown(9));
+    let (out, code) = run_lsp(&input);
+    let _ = std::fs::remove_dir_all(&dir);
+    let last = out
+        .iter()
+        .rfind(|m| m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == uri)
+        .unwrap_or_else(|| panic!("không có chẩn đoán: {out:?}"));
+    assert_eq!(last["params"]["diagnostics"], json!([]), "{last}");
+    assert_eq!(code, Some(0));
+}
