@@ -310,12 +310,15 @@ pub fn link_object(object: &[u8], out: &Path) -> Result<(), NativeError> {
         .map_err(|e| NativeError::Link(format!("không ghi được object: {e}")))?;
     let obj = temp.0.as_path();
     let mut cmd = linker()?;
+    let pending = crate::runner::neighbor(out, &[], "exe")
+        .map_err(|e| NativeError::Link(format!("không tạo được tệp liên kết: {e}")))?;
+    let target = &pending.0;
     // /Brepro: bỏ dấu thời gian khỏi PE ⇒ cùng nguồn cho cùng nhị phân (tái lập, M11); không sinh PDB nên không rò đường dẫn
     #[cfg(windows)]
     cmd.arg("/NOLOGO")
         .arg("/Brepro")
         .arg("/SUBSYSTEM:CONSOLE")
-        .arg(format!("/OUT:{}", out.display()))
+        .arg(format!("/OUT:{}", target.display()))
         .arg(obj)
         .arg(&rt)
         .args([
@@ -330,7 +333,7 @@ pub fn link_object(object: &[u8], out: &Path) -> Result<(), NativeError> {
     cmd.arg("-no-pie")
         .arg("-Wl,--build-id=none")
         .arg("-o")
-        .arg(out)
+        .arg(target)
         .arg(obj)
         .arg(&rt)
         .args(["-lpthread", "-ldl", "-lm"]);
@@ -346,16 +349,19 @@ pub fn link_object(object: &[u8], out: &Path) -> Result<(), NativeError> {
     }
 
     match r {
-        Ok(o) if o.status.success() && out.is_file() => Ok(()),
-        Ok(o) => {
-            let _ = std::fs::remove_file(out);
-            Err(NativeError::Link(format!(
-                "liên kết thất bại ({}): {}{}",
-                o.status,
-                String::from_utf8_lossy(&o.stdout),
-                String::from_utf8_lossy(&o.stderr)
-            )))
+        Ok(o)
+            if o.status.success()
+                && target.metadata().is_ok_and(|m| m.is_file() && m.len() > 0) =>
+        {
+            std::fs::rename(target, out)
+                .map_err(|e| NativeError::Link(format!("không thay được {}: {e}", out.display())))
         }
+        Ok(o) => Err(NativeError::Link(format!(
+            "liên kết thất bại ({}): {}{}",
+            o.status,
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        ))),
         Err(e) => Err(NativeError::Link(format!("không chạy được link.exe: {e}"))),
     }
 }
