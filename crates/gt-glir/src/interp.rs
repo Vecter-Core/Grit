@@ -517,13 +517,13 @@ fn resolve_full(io: &IoFixture, written: &BTreeMap<Vec<u8>, Vec<u8>>, full: &[u8
     if let Some(c) = file_of(full) {
         return Resolved::File(c.clone());
     }
-    if is_dir_prefix(io, written, full) {
-        return Resolved::Dir;
-    }
     let mut under = io.root.clone();
     under.push(b'/');
     if !full.starts_with(&under) {
         return Resolved::Unmodeled("đường dẫn ngoài hộp cát");
+    }
+    if is_dir_prefix(io, written, full) {
+        return Resolved::Dir;
     }
     // một tiền tố thực sự là TỆP ⇒ ENOTDIR của HĐH (mã lỗi riêng) — không đoán
     for (i, _) in full.iter().enumerate().skip(under.len()) {
@@ -1720,9 +1720,8 @@ fn exec_frame(
                         ..
                     } => {
                         let (old, c, n) = (st.load_int(ptr, ty)?, st.int(cmp)?, st.int(new)?);
-                        if old == c {
-                            st.store_int(ptr, ty, n)?;
-                        }
+                        // ghi lại cả khi thất bại: LLVM coi `cmpxchg` luôn là truy cập ghi (vùng chỉ-đọc ⇒ Ub)
+                        st.store_int(ptr, ty, if old == c { n } else { old })?;
                         st.env.insert(d.clone(), Val::Int(old));
                     }
                     Inst::FBin { d, op, a, b, .. } => {

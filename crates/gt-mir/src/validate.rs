@@ -327,6 +327,11 @@ impl V<'_> {
                 self.err(format!("_{i} phải là tham số"));
             }
         }
+        for (i, s) in b.scopes.iter().enumerate() {
+            if s.parent.is_some_and(|p| p.index() >= i) {
+                self.err(format!("phạm vi {i}: phạm vi cha phải đứng trước"));
+            }
+        }
         // biến region: đúng số vị trí, trong phạm vi, không dùng lại giữa hai vị trí
         let mut seen_r = BTreeSet::new();
         for (i, l) in b.locals.iter().enumerate() {
@@ -429,12 +434,25 @@ impl V<'_> {
                     Some(Ty::Int(_) | Ty::Bool | Ty::Char) => {}
                     other => self.err(format!("bb{bi}: switchInt trên kiểu {other:?}")),
                 },
-                TerminatorKind::Assert { cond, .. } => {
+                TerminatorKind::Assert { cond, kind, .. } => {
                     if operand_ty(b, cond) != Some(Ty::Bool) {
                         self.err(format!("bb{bi}: điều kiện assert không phải bool"));
                     }
+                    if assert_operands(kind)
+                        .iter()
+                        .any(|o| operand_ty(b, o).is_none())
+                    {
+                        self.err(format!("bb{bi}: toán hạng assert không hợp lệ"));
+                    }
                 }
-                TerminatorKind::Call { dest, args, .. } => {
+                TerminatorKind::Call {
+                    dest, args, callee, ..
+                } => {
+                    if let Callee::Value(o) = callee
+                        && !matches!(operand_ty(b, o), Some(Ty::Fn(..)))
+                    {
+                        self.err(format!("bb{bi}: gọi giá trị không phải hàm"));
+                    }
                     if place_ty(b, dest).is_none() {
                         self.err(format!("bb{bi}: đích lời gọi không hợp lệ"));
                     }

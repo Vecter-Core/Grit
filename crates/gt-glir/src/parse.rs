@@ -46,7 +46,7 @@ fn parse_ty(s: &str, depth: u32) -> R<(Ty, &str)> {
     }
     if let Some(rest) = s.strip_prefix('[') {
         let (n, r) = rest.split_once(" x ").ok_or("kiểu mảng cần `[n x T]`")?;
-        let n: u64 = n.trim().parse().map_err(|_| "độ dài mảng sai")?;
+        let n: u64 = number(n).ok_or("độ dài mảng sai")?;
         let (t, r) = parse_ty(r, depth + 1)?;
         let r = r.trim_start().strip_prefix(']').ok_or("thiếu `]`")?;
         return Ok((Ty::Array(Box::new(t), n), r));
@@ -104,11 +104,17 @@ fn parse_opd(s: &str) -> R<Opd> {
     if !t.is_int() {
         return Err("hằng phải có kiểu số nguyên".into());
     }
-    let n: i128 = r
-        .trim()
-        .parse()
-        .map_err(|_| format!("hằng sai `{}`", r.trim()))?;
+    let n: i128 = number(r).ok_or_else(|| format!("hằng sai `{}`", r.trim()))?;
     Ok(Opd::Int(t, n))
+}
+
+/// Số thập phân như bộ in: `str::parse` của Rust nhận thêm dấu `+`.
+fn number<T: std::str::FromStr>(s: &str) -> Option<T> {
+    let s = s.trim();
+    if s.starts_with('+') {
+        return None;
+    }
+    s.parse().ok()
 }
 
 fn ident(s: &str) -> R<String> {
@@ -349,7 +355,7 @@ fn parse_inst(line: &str) -> R<Inst> {
                 d: need(d)?,
                 ty: t,
                 ptr: parse_opd(p)?,
-                idx: i.trim().parse().map_err(|_| "chỉ số trường sai")?,
+                idx: number(i).ok_or("chỉ số trường sai")?,
             })
         }
         "indexptr" => {
@@ -477,7 +483,9 @@ pub fn parse(src: &str) -> R<Module> {
             let hex = hex.trim();
             let mut bytes = Vec::new();
             if hex != "-" {
-                if hex.len() % 2 != 0 || !hex.is_ascii() {
+                if hex.len() % 2 != 0
+                    || !hex.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
+                {
                     return Err(wrap(n, "hex của global sai".into()));
                 }
                 for i in (0..hex.len()).step_by(2) {

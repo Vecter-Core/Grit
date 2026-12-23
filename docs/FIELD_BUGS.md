@@ -1423,3 +1423,14 @@ Nguồn: Gemini (n18), kiến trúc sư tái hiện. Test đỏ ở commit `test
 - `setup_cloud.sh`: `1.98.1` khớp `1.98.10`; mã thoát của `cargo build` bị ống dẫn nuốt. `nul_scan.py`: không đọc được tệp thì bỏ qua, nay chỉ bỏ qua tệp đã xoá.
 
 Bác: baseline fail-open không đếm số lần lặp. Đúng với riêng `fail_open_scan.py`, nhưng `fail_open_sync.py` trong cùng giai đoạn đếm từng dòng và đỏ khi có dòng lặp mới.
+
+### FB-REFX-1..4 (2026-12-23) — lưới kiểm nội bộ dễ dãi
+
+Nguồn: Gemini (n21, n22), kiến trúc sư tái hiện. Không có chương trình Grit nào bị ảnh hưởng: bốn lỗi nằm ở lớp phòng thủ và bộ chạy tham chiếu, chỉ lộ khi bước hạ mã sai.
+
+1. `gt-mir/validate.rs` không kiểm kiểu của hàm đích trong lời gọi gián tiếp, toán hạng của `Assert` và chuỗi phạm vi cha.
+2. Thông dịch GLIR nhận `cmpxchg` thất bại trên vùng chỉ-đọc; LLVM coi đó là truy cập ghi.
+3. Bộ đọc GLIR nhận dấu `+` ở số và hex của `global`.
+4. Bộ mô phỏng I/O trả "thư mục" cho đường dẫn cha của hộp cát khi hộp cát có tệp.
+
+Bác sau khi đọc mã: `shift_upper` với số âm (`div_rem_facts` đòi `a ≥ 0`, `b ≥ 1`), `assign_copy(x, x, c)` (`env.rs` rẽ sang `shift`), ép kiểu sai độ rộng, lời gọi và `ret` sai kiểu trong thông dịch GLIR (`verify.rs` chặn: G0302, G0305), chỉ số trong `successors` trùng đích (giữ nguyên bản trùng). Từ chối oan còn lại, chưa sửa: `⌥ x {}` với `x: !` đòi `_`.
