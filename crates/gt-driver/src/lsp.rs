@@ -148,41 +148,54 @@ fn uri_to_path(uri: &str) -> Option<PathBuf> {
     Some(PathBuf::from(path))
 }
 
-/// edition của dự án chứa tệp: `edition = N` trong `rig.toml` gần nhất ở thư mục tổ tiên (vắng ⇒ 1). FB-G2-06b (Gemini R2): trước đây LSP luôn dùng edition 1
-/// nên tệp edition 2 báo E0101 giả. Giá trị không đọc được ⇒ 1 (rig từ chối edition lạ ở `rig check`; LSP chỉ là bề mặt chẩn đoán).
-fn edition_for(path: &Path) -> u32 {
-    for d in path.ancestors().skip(1) {
-        let toml = d.join("rig.toml");
-        if let Ok(text) = std::fs::read_to_string(&toml) {
-            for line in text.lines() {
-                let l = line.split('#').next().unwrap_or("").trim();
-                if let Some(v) = l.strip_prefix("edition")
-                    && let Some(v) = v.trim_start().strip_prefix('=')
-                    && let Ok(n) = v.trim().parse::<u32>()
-                {
-                    return n;
-                }
-            }
-            return 1;
-        }
+// Kiểm trước khi mở (tránh FIFO), kiểm lại trên handle và chặn cả tệp đang lớn lên.
+fn read_regular(path: &Path, remaining: &mut usize) -> Option<String> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > *remaining as u64 {
+        return None;
     }
-    1
+    let file = std::fs::File::open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut text = String::new();
+    file.take(*remaining as u64 + 1)
+        .read_to_string(&mut text)
+        .ok()?;
+    *remaining = remaining.checked_sub(text.len())?;
+    Some(text)
 }
 
-/// Dự án của tệp có KHAI BÁO phụ thuộc `std` không: `rig.toml` gần nhất ở thư mục tổ tiên có khoá `std =` (dạng `rig` ghi: `[dependencies]` rồi `std = { path = … }`). Tệp lẻ (không có
-/// `rig.toml`) ⇒ `false`: kiểm như `gritc check <tệp>`, KHÔNG đồng nạp `std` (FB-LSP4-01: trước đây luôn đồng nạp ⇒ `E9901` do lỗi của `std` mà `check` không có,
-/// và `⇲ std::…` trong tệp lẻ không báo lỗi như `check`). Thiếu `std` chỉ làm LSP báo THÊM lỗi (to), không bao giờ bớt.
-fn declares_std(path: &Path) -> bool {
+// Đọc rig.toml gần nhất một lần cho cả edition và phụ thuộc std.
+fn project(path: &Path, remaining: &mut usize) -> Option<(u32, bool)> {
     for d in path.ancestors().skip(1) {
-        if let Ok(text) = std::fs::read_to_string(d.join("rig.toml")) {
-            return text.lines().any(|l| {
-                l.trim()
-                    .strip_prefix("std")
-                    .is_some_and(|r| r.trim_start().starts_with('='))
-            });
+        let toml = d.join("rig.toml");
+        if !toml.try_exists().ok()? {
+            continue;
         }
+        let text = read_regular(&toml, remaining)?;
+        let edition = text
+            .lines()
+            .find_map(|line| {
+                line.split('#')
+                    .next()?
+                    .trim()
+                    .strip_prefix("edition")?
+                    .trim_start()
+                    .strip_prefix('=')?
+                    .trim()
+                    .parse::<u32>()
+                    .ok()
+            })
+            .unwrap_or(1);
+        let std = text.lines().any(|l| {
+            l.trim()
+                .strip_prefix("std")
+                .is_some_and(|r| r.trim_start().starts_with('='))
+        });
+        return Some((edition, std));
     }
-    false
+    Some((1, false))
 }
 
 fn find_std() -> Option<PathBuf> {
@@ -211,26 +224,32 @@ fn add_dir(
     dir: &Path,
     inputs: &mut Vec<SourceInput>,
     seen: &mut std::collections::BTreeSet<String>,
-) {
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return;
+    remaining: &mut usize,
+) -> Option<()> {
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(()),
+        Err(_) => return None,
     };
-    let mut names: Vec<PathBuf> = rd
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "gt"))
-        .collect();
+    let mut names = Vec::new();
+    for entry in rd {
+        let p = PathBuf::from(entry.ok()?.file_name());
+        if p.extension().is_some_and(|x| x == "gt") {
+            *remaining = remaining.checked_sub(p.file_name()?.len())?;
+            names.push(p);
+        }
+    }
     names.sort();
     for p in names {
-        if seen.insert(file_name(&p))
-            && let Ok(t) = std::fs::read_to_string(&p)
-        {
+        let name = file_name(&p);
+        if seen.insert(name.clone()) {
             inputs.push(SourceInput {
-                name: file_name(&p),
-                text: t,
+                name,
+                text: read_regular(&dir.join(p), remaining)?,
             });
         }
     }
+    Some(())
 }
 
 /// Ảnh chụp đầu vào kiểm của MỘT tài liệu: (tên tệp, văn bản, danh sách đầu vào, edition).
@@ -242,19 +261,25 @@ struct Snap {
 }
 
 /// Một tài liệu đang mở: văn bản + số thế hệ (tăng mỗi lần đổi; publish chỉ hợp lệ nếu thế hệ vẫn khớp).
+#[derive(Clone)]
 struct Doc {
     // None: mất đồng bộ, chỉ bản đầy đủ tiếp theo mới khôi phục được.
-    text: Option<String>,
+    text: Option<Arc<str>>,
     gen_no: u64,
 }
 
 /// Dựng đầu vào kiểm cho tài liệu `uri`.
 fn build_inputs(uri: &str, docs: &BTreeMap<String, Doc>) -> Option<Snap> {
     let path = uri_to_path(uri)?;
+    let mut remaining = MAX_TOTAL_BYTES;
+    for (u, doc) in docs {
+        remaining = remaining.checked_sub(u.len() + doc.text.as_deref().map_or(0, str::len))?;
+    }
+    let (edition, std) = project(&path, &mut remaining)?;
     let me = file_name(&path);
     let mut inputs: Vec<SourceInput> = Vec::new();
     let mut seen = BTreeSet::new();
-    let text = docs.get(uri)?.text.clone()?;
+    let text = docs.get(uri)?.text.as_deref()?.to_owned();
     inputs.push(SourceInput {
         name: me.clone(),
         text: text.clone(),
@@ -269,22 +294,20 @@ fn build_inputs(uri: &str, docs: &BTreeMap<String, Doc>) -> Option<Snap> {
             {
                 inputs.push(SourceInput {
                     name: file_name(&p),
-                    text: d.text.clone()?,
+                    text: d.text.as_deref()?.to_owned(),
                 });
             }
         }
-        add_dir(dir, &mut inputs, &mut seen);
+        add_dir(dir, &mut inputs, &mut seen, &mut remaining)?;
     }
-    if declares_std(&path)
-        && let Some(std_dir) = find_std()
-    {
-        add_dir(&std_dir, &mut inputs, &mut seen);
+    if std && let Some(std_dir) = find_std() {
+        add_dir(&std_dir, &mut inputs, &mut seen, &mut remaining)?;
     }
     Some(Snap {
         me,
         text,
         inputs,
-        edition: edition_for(&path),
+        edition,
     })
 }
 
@@ -1447,7 +1470,9 @@ impl<W: Write> Ctx<'_, W> {
         if !st.docs.contains_key(uri) {
             return None;
         }
-        build_inputs(uri, &st.docs)
+        let docs = st.docs.clone();
+        drop(st);
+        build_inputs(uri, &docs)
     }
 
     // Cùng phạm vi bộ đệm với build_inputs. Chỉ sự kiện từ máy khách mới xếp lại hàng.
@@ -1468,7 +1493,7 @@ impl<W: Write> Ctx<'_, W> {
         if let Some(d) = st.docs.remove(uri) {
             st.total = st
                 .total
-                .saturating_sub(d.text.as_ref().map_or(0, String::len));
+                .saturating_sub(uri.len() + d.text.as_deref().map_or(0, str::len));
             self.invalidate_dir(st, uri);
         }
         st.pending.remove(uri);
@@ -1480,7 +1505,7 @@ impl<W: Write> Ctx<'_, W> {
         let old = st
             .docs
             .get(uri)
-            .map(|d| d.text.as_ref().map_or(0, String::len));
+            .map(|d| uri.len() + d.text.as_deref().map_or(0, str::len));
         let reject = if uri_to_path(uri).is_none() {
             Some("chỉ kiểm được tài liệu có URI `file://`; tài liệu này CHƯA được kiểm".to_string())
         } else if old.is_none() && st.docs.len() >= MAX_DOCS {
@@ -1490,7 +1515,7 @@ impl<W: Write> Ctx<'_, W> {
         } else if st
             .total
             .saturating_sub(old.unwrap_or(0))
-            .saturating_add(text.len())
+            .saturating_add(uri.len() + text.len())
             > MAX_TOTAL_BYTES
         {
             Some(format!(
@@ -1507,11 +1532,11 @@ impl<W: Write> Ctx<'_, W> {
         st.total = st
             .total
             .saturating_sub(old.unwrap_or(0))
-            .saturating_add(text.len());
+            .saturating_add(uri.len() + text.len());
         st.docs.insert(
             uri.to_string(),
             Doc {
-                text: Some(text),
+                text: Some(text.into()),
                 gen_no: 0,
             },
         );
@@ -1581,10 +1606,14 @@ impl<W: Write> Ctx<'_, W> {
                 let uri = uri.to_string();
                 Ok(
                     match self.jobs.run(move || {
+                        let mut remaining = MAX_TOTAL_BYTES;
                         match gt_fmt::format_with_edition(
                             &uri,
                             &text,
-                            uri_to_path(&uri).map_or(1, |p| edition_for(&p)),
+                            match uri_to_path(&uri).and_then(|p| project(&p, &mut remaining)) {
+                                Some((edition,_)) => edition,
+                                None => return Value::Null,
+                            },
                         ) {
                             Ok(new) => {
                                 let (el, ec) = position(&text, text.len());
@@ -1728,7 +1757,7 @@ impl<W: Write> Ctx<'_, W> {
 fn worker<W: Write>(cx: &Ctx<'_, W>) {
     let sh = cx.sh;
     loop {
-        let (uri, gen_no, snap) = {
+        let (uri, gen_no, docs) = {
             let mut st = lock(&sh.state);
             loop {
                 if sh.quit.load(Ordering::SeqCst) {
@@ -1738,20 +1767,32 @@ fn worker<W: Write>(cx: &Ctx<'_, W>) {
                     let Some(gen_no) = st.docs.get(&uri).map(|d| d.gen_no) else {
                         continue;
                     };
-                    if let Some(snap) = build_inputs(&uri, &st.docs) {
-                        break (uri, gen_no, snap);
-                    }
-                    cx.publish(
-                        &uri,
-                        vec![lsp_diag("", e9901("thiếu văn bản đầy đủ để kiểm".into()))],
-                    );
-                    continue;
+                    break (uri, gen_no, st.docs.clone());
                 }
                 if st.done {
                     return;
                 }
                 st = sh.cv.wait(st).unwrap_or_else(PoisonError::into_inner);
             }
+        };
+        let snap = build_inputs(&uri, &docs);
+        drop(docs);
+        let Some(snap) = snap else {
+            let st = lock(&sh.state);
+            if !sh.quit.load(Ordering::SeqCst)
+                && st.docs.get(&uri).map(|d| d.gen_no) == Some(gen_no)
+            {
+                cx.publish(
+                    &uri,
+                    vec![lsp_diag(
+                        "",
+                        e9901(
+                            "thiếu văn bản, không đọc được tệp thường hoặc vượt trần byte".into(),
+                        ),
+                    )],
+                );
+            }
+            continue;
         };
         let Snap {
             me,

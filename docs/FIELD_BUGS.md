@@ -1130,3 +1130,7 @@ Trước đây chỉ URI được sửa đổi thế hệ nên tài liệu gọi
 ## FB-LSPX-2 — báo E9901 khi mất đồng bộ văn bản (2026-12-23)
 
 Máy chủ dùng đoạn thay đổi như toàn văn hoặc bỏ qua thay đổi rỗng. Đánh dấu thiếu văn bản cho đến lần đồng bộ đầy đủ và bỏ qua URI chưa mở. Hồi quy trong `lsp_serve::lspx2_requires_full_sync`.
+
+## FB-LSPX-3 — đọc tệp thường ngoài khóa và giới hạn tổng byte (2026-12-23)
+
+Đọc đĩa dưới khóa không có trần có thể làm treo máy chủ. Chụp bộ đệm trước khi đọc, trừ URI và đầu vào khỏi ngân sách, báo E9901 nếu không dựng được đầu vào. Hồi quy trong `lsp_serve::lspx3_bounds_disk_inputs`.
