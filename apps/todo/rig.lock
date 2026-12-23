@@ -6,7 +6,7 @@ name = "std"
 version = "0.1.0"
 source = "path"
 deps = []
-hash = "sha256:a50161fdbf3019ea7be19431bb212c070240dbe73e27d08c2eb5c5828d705686"
+hash = "sha256:aeecb9eb88490e5b9fe02f10d36f6c74c25c969fdf9dd9ecac57c31c85d1005e"
 
 [[package]]
 name = "todo"

@@ -1294,7 +1294,7 @@ Tên bad-name.gt làm check trả None. fmt_preserves_check nay đòi có kết 
 
 ### FB-STDX-1 (2026-12-23) — csv ghi được tệp mà chính nó không đọc lại được
 
-`write_field_into`/`write_record_into` nhận dấu phân cách `"`, CR, LF hoặc byte ≥ 128 trong khi `parse` từ chối chúng. Nay là tiền điều kiện `⊳`. Test 07948893 đỏ trước, xanh sau 981b04f0. Cùng commit: `string_into`/`write_doc_into` của json tách vòng đời của bộ đệm ra (trước đó bắt `out` sống bằng văn bản nguồn).
+`write_field_into`/`write_record_into` nhận dấu phân cách `"`, CR, LF hoặc byte ≥ 128 trong khi `parse` từ chối chúng. Nay cả hai gọi `need_separator(sep)` có tiền điều kiện `⊳` (đặt thẳng `⊳` lên hàm nhận `&!Vec` thì E0902). Test 07948893 đỏ trước, xanh sau 981b04f0. Cùng commit: `string_into`/`write_doc_into` của json tách vòng đời của bộ đệm ra (trước đó bắt `out` sống bằng văn bản nguồn).
 
 Phòng ngừa, chưa tái hiện được lỗi quan sát thấy: `dec_rounded_int` bão hoà từ dp = 20; khoảng Dragon4 của số chuẩn nhỏ nhất 2^-1022 đối xứng (chuỗi in ra không đổi); `gt-rank` dùng `unsigned_abs` cho hằng bước.
 

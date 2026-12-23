@@ -124,8 +124,11 @@
   }
   false
 }
+// Dấu phân cách mà `parse` nhận. Hàm riêng vì `out` không sao chép được nên hàm ghi không tự mang tiền điều kiện kiểm lúc chạy.
+ƒ need_separator(sep: u8) ! ∅ ⊳ sep < 128u8 ∧ sep != 34u8 ∧ sep != 13u8 ∧ sep != 10u8 { }
 // Nối một ô, nhân đôi ngoặc. Với dấu phân cách hợp lệ, chỉ abort khi cấp phát.
-◈ ƒ write_field_into<'a>(out: &!Vec<'a,u8>, s: &[u8], sep: u8) ! {mem} ⊳ sep < 128u8 ∧ sep != 34u8 ∧ sep != 13u8 ∧ sep != 10u8 {
+◈ ƒ write_field_into<'a>(out: &!Vec<'a,u8>, s: &[u8], sep: u8) ! {mem} {
+  need_separator(sep);
   q ≔ needs_quotes(s,sep);
   ⎇ q { out.push(34u8); } ⇝ { }
   μi ≔ 0usize;
@@ -137,7 +140,8 @@
   ⎇ q { out.push(34u8); } ⇝ { }
 }
 // Nối một hàng kèm CRLF. Với dấu phân cách hợp lệ, chỉ abort khi cấp phát.
-◈ ƒ write_record_into<'a>(out: &!Vec<'a,u8>, parts: &[&[u8]], sep: u8) ! {mem} ⊳ sep < 128u8 ∧ sep != 34u8 ∧ sep != 13u8 ∧ sep != 10u8 {
+◈ ƒ write_record_into<'a>(out: &!Vec<'a,u8>, parts: &[&[u8]], sep: u8) ! {mem} {
+  need_separator(sep);
   μi ≔ 0usize;
   ⟳ i < parts.len() ↓ parts.len() - i {
     ⎇ i != 0usize { out.push(sep); } ⇝ { }
