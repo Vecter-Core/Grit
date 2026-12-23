@@ -1620,3 +1620,4 @@ lspx3_bounds_disk_inputs
 lspx4_rejects_broken_headers
 lspx5_maps_localhost_and_utf16
 shorthand_variant_agrees_with_explicit_pattern_through_glir
+lspx7_empty_change_keeps_buffers

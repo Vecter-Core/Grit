@@ -546,11 +546,7 @@ fn lspx1_rechecks_dependents() {
 fn lspx2_requires_full_sync() {
     let u = "file:///tmp/lspx2/a.gt";
     let host = Host::new(|_, _, _| vec![], Duration::from_secs(2));
-    for changes in [
-        json!([{"range":{},"text":"partial"}]),
-        json!([]),
-        json!([{}]),
-    ] {
+    for changes in [json!([{"range":{},"text":"partial"}]), json!([{}])] {
         let bad = frame(
             &json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":u},"contentChanges":changes}}),
         );
@@ -641,6 +637,36 @@ fn lspx5_maps_localhost_and_utf16() {
             out.iter()
                 .any(|m| m["id"] == id && m["result"].to_string().contains(expected)),
             "{out:?}"
+        );
+    }
+}
+
+#[test]
+fn lspx7_empty_change_keeps_buffers() {
+    let a = "file:///tmp/lspx7/a.gt";
+    let b = "file:///tmp/lspx7/b.gt";
+    let host = Host::new(
+        |me, inputs, _| marker(me, &inputs.iter().find(|i| i.name == "a.gt").unwrap().text),
+        Duration::from_secs(2),
+    );
+    let empty = frame(
+        &json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":a},"contentChanges":[]}}),
+    );
+    let (out, code) = run(
+        cat(vec![
+            init(),
+            open(a, "ƒ main() ! ∅ {}"),
+            empty,
+            open(b, "ƒ g() ! ∅ {}"),
+            shutdown(),
+        ]),
+        &host,
+    );
+    assert_eq!(code, 0);
+    for u in [a, b] {
+        assert_eq!(
+            publishes(&out, u).last().unwrap()["params"]["diagnostics"][0]["message"],
+            "checked:ƒ main() ! ∅ {}"
         );
     }
 }
