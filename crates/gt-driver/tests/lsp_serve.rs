@@ -682,6 +682,7 @@ fn lspx8_refusal_blocks_disk_fallback_until_full_sync() {
         input.extend(open(&filler(i), ""));
     }
     input.extend(open(a, "ƒ main() ! ∅ {}"));
+    input.extend(open("file:///tmp/lspx8-unrelated/q.gt", ""));
     let close = |u: &str| {
         frame(&json!({"method":"textDocument/didClose","params":{"textDocument":{"uri":u}}}))
     };
@@ -696,6 +697,20 @@ fn lspx8_refusal_blocks_disk_fallback_until_full_sync() {
             )
         },
         Duration::from_secs(2),
+    );
+    let (out, code) = run(
+        cat(vec![
+            input.clone(),
+            close(a),
+            change(b, 2, "ƒ g() ! ∅ {}"),
+            shutdown(),
+        ]),
+        &host,
+    );
+    assert_eq!(code, 0);
+    assert_eq!(
+        publishes(&out, b).last().unwrap()["params"]["diagnostics"][0]["message"],
+        "checked:disk"
     );
     for recover in [false, true] {
         let mut frames = input.clone();
@@ -811,6 +826,25 @@ fn lspx11_other_buffers_do_not_consume_snapshot_budget() {
         ]),
         &host,
     );
+    // URI khác đứng trước không được làm ngừng tính byte của chính tài liệu.
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len((gt_driver::lsp::MAX_TOTAL_BYTES - 16) as u64)
+        .unwrap();
+    let (local, local_code) = run(
+        cat(vec![
+            init(),
+            open("file:///0/other.gt", ""),
+            open(&uri, "ƒ main() ! ∅ {}"),
+            shutdown(),
+        ]),
+        &host,
+    );
+    assert_eq!(local_code, 0);
+    assert_eq!(
+        publishes(&local, &uri).last().unwrap()["params"]["diagnostics"][0]["code"],
+        "E9901"
+    );
     std::fs::remove_file(path).unwrap();
     std::fs::remove_dir(dir).unwrap();
     assert_eq!(code, 0);
@@ -884,4 +918,22 @@ fn lspx12_blocked_publish_allows_reading_changes() {
         1
     );
     assert!(writer.progressed);
+}
+
+#[test]
+fn lspx8_refused_metadata_is_bounded() {
+    let host = Host::new(|_, _, _| vec![], Duration::from_secs(3));
+    let mut frames = init();
+    for i in 0..2 * gt_driver::lsp::MAX_DOCS {
+        frames.extend(open(&format!("file:///tmp/lspx8-cap/{i}/a.gt"), ""));
+    }
+    let last = "file:///tmp/lspx8-over/a.gt";
+    frames.extend(open(last, ""));
+    frames.extend(shutdown());
+    let (out, code) = run(frames, &host);
+    assert_eq!(code, 1);
+    assert_eq!(
+        publishes(&out, last).last().unwrap()["params"]["diagnostics"][0]["code"],
+        "E9901"
+    );
 }

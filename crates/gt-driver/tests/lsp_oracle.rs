@@ -186,6 +186,10 @@ impl Server {
     /// Mở tài liệu rồi chờ `publishDiagnostics` của ĐÚNG uri đó; khung khác (của tài liệu đã đóng trước) bị bỏ qua.
     fn open_and_diags(&mut self, uri: &str, text: &str) -> Result<Vec<Value>, String> {
         self.send(&json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"grit","version":1,"text":text}}}));
+        self.wait_diags(uri)
+    }
+
+    fn wait_diags(&mut self, uri: &str) -> Result<Vec<Value>, String> {
         loop {
             let m = self
                 .rx
@@ -306,4 +310,52 @@ fn lsp_diagnostics_equal_check_json_on_whole_corpus() {
         m.len(),
         m.join("\n  ")
     );
+}
+
+/// FB-LSPX-8: bản đĩa xanh không chứng minh được gì khi bản mở bị từ chối.
+#[test]
+fn lspx8_oracle_rejected_overlay_and_recovery() {
+    let root = std::env::temp_dir().join(format!("grit-overlay-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let file = root.join("a.gt");
+    let good = "ƒ main() ! ∅ {}";
+    std::fs::write(&file, good).unwrap();
+    let want = check_set(&file, good).unwrap();
+    assert!(want.is_empty());
+    let uri = |name: &str| {
+        format!(
+            "file:///{}/{}",
+            root.to_string_lossy()
+                .replace('\\', "/")
+                .trim_start_matches('/'),
+            name
+        )
+    };
+    let a = uri("a.gt");
+    let b = uri("b.gt");
+    let mut srv = Server::start();
+    assert!(srv.open_and_diags(&b, "ƒ g() ! ∅ {}").unwrap().is_empty());
+    for i in 1..gt_driver::lsp::MAX_DOCS {
+        srv.send(&json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri(&format!("z{i}/main.gt")),"text":good}}}));
+    }
+    assert_eq!(
+        srv.open_and_diags(&a, "ƒ main(").unwrap()[0]["code"],
+        "E9901"
+    );
+    srv.send(&json!({"jsonrpc":"2.0","method":"textDocument/didSave","params":{"textDocument":{"uri":b}}}));
+    assert!(
+        srv.wait_diags(&b)
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "E9901")
+    );
+    srv.close(&uri("z1/main.gt"));
+    srv.send(&json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":a,"version":2},"contentChanges":[{"text":good}]}}));
+    assert!(same(
+        &want,
+        &lsp_set(&srv.wait_diags(&a).unwrap(), good).unwrap()
+    ));
+    srv.finish();
+    std::fs::remove_file(file).unwrap();
+    std::fs::remove_dir(root).unwrap();
 }
