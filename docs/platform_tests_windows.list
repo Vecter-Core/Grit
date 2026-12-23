@@ -1640,3 +1640,10 @@ guardx4_2_linkage
 guardx4_3_comdat
 guardx4_4_modifiers
 guardx4_boundaries
+drvx_backend
+drvx_csv_separator
+drvx_flags
+drvx_json_regions
+drvx_neighbors
+drvx_raw_output
+drvx_verbose
