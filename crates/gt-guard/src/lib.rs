@@ -472,6 +472,16 @@ fn module_text_violations(m: &Module<'_>) -> Vec<String> {
     let mut v = Vec::new();
     let text = m.print_to_string().to_string();
     for line in text.lines() {
+        if line.starts_with('$') && line.contains(" = comdat ") {
+            v.push("GUARDX4-3: nhóm comdat ở cấp module".into());
+        }
+        if (line.starts_with("define ") || line.starts_with("declare ") || line.starts_with('@'))
+            && let Some(key) = keywords(line)
+                .into_iter()
+                .find(|w| matches!(w.as_str(), "comdat" | "externally_initialized"))
+        {
+            v.push(format!("GUARDX4-3: thuộc tính `{key}`"));
+        }
         // LLVM in nút đánh số và metadata có tên ở đầu dòng.
         if let Some(rest) = line.strip_prefix('!') {
             let key = rest.split_ascii_whitespace().next().unwrap_or_default();

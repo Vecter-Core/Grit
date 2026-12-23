@@ -1281,3 +1281,7 @@ Cả hai Guard nhận IR hợp lệ có partition trên biến toàn cục. Test
 ### FB-GUARDX4-2 (2026-12-23)
 
 Cả hai Guard nhận IR hợp lệ có linkage hàm ngoài danh sách cho phép. Test 8bb591de đỏ trước sửa (exit 101). Đòi External trên định nghĩa và khai báo. LLVM 20 tự loại common trên hàm.
+
+### FB-GUARDX4-3 (2026-12-23)
+
+Cả hai Guard nhận IR hợp lệ có comdat và externally_initialized. Test 04423294 đỏ trước sửa (exit 101). Kiểm cả nhóm $ và thuộc tính trên biến hoặc hàm.
