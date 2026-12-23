@@ -552,7 +552,7 @@ fn heap_blocks_inside_a_dying_secret_are_wiped_b6() {
 #[test]
 fn arena_buffers_inside_a_secret_are_wiped_b6() {
     let push5 = "v.push(1u64); v.push(2u64); v.push(3u64); v.push(4u64); v.push(5u64);";
-    let cases: [(String, u64, u64); 13] = [
+    let cases: [(String, u64, u64); 14] = [
         ("s ≔ Secret::new(Text::new(&ar));".into(), 1, 32),
         (
             "μt ≔ Text::new(&ar); t.push_str(\"mk\"); s ≔ Secret::new(t);".into(),
@@ -622,6 +622,13 @@ fn arena_buffers_inside_a_secret_are_wiped_b6() {
                 .into(),
             6,
             32 + (16 + 32) + 32 + (16 + 32),
+        ),
+        // phần tử 0 byte: vẫn gọi xoá một lần khi nới (4 → 8) và một lần khi chết, đều 0 byte
+        (
+            "μv: Vec<()> ≔ Vec::new(&ar); v.push(()); v.push(()); v.push(()); v.push(()); v.push(()); s ≔ Secret::new(v);"
+                .into(),
+            3,
+            32,
         ),
     ];
     let mut bad = Vec::new();
