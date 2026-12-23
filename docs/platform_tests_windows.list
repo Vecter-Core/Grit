@@ -1577,3 +1577,4 @@ verx_2_deep_parameter
 verx_3_data_function_names
 verx_4_data_targets
 tests::verx_5_zero_array_element
+tests::verx_6_memo_depth

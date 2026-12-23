@@ -341,6 +341,27 @@ pub fn check_object(
 mod tests {
 
     #[test]
+    fn verx_6_memo_depth() {
+        // Tách trần độ sâu của kiểu khỏi giới hạn stack của luồng test.
+        std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(|| {
+                let db = TypeDb::default();
+                let nested = |n| (0..n).fold(Ty::Bool, |t, _| Ty::Array(Box::new(t), 1));
+                for depths in [[200, 400], [400, 200], [200, 256], [256, 200], [200, 255]] {
+                    let ty = Ty::Tuple(depths.map(nested).into());
+                    let valid = depths.into_iter().max().unwrap() < 256;
+                    let l = layout_of(&db, &ty);
+                    let w = object_weight(&db, &ty, &mut WeightMemo::new());
+                    assert_eq!((l.is_ok(), w.is_ok()), (valid, valid), "{depths:?}");
+                }
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    #[test]
     fn verx_5_zero_array_element() {
         let db = TypeDb::default();
         let array = |t, n| Ty::Array(Box::new(t), n);
