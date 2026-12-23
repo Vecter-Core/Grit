@@ -1255,3 +1255,17 @@ Máy khách không đọc stdout (ống 65536 byte), chỉ ghi được 73728/18
 ### FB-GUARDX2-5 (2026-12-23)
 
 Sau tối ưu, ba thuộc tính nêu trong GUARDX2-5 có thể làm backend chèn lời gọi. Test a18de6e8 đỏ trước sửa. Kiểm khoá ngay cạnh G10 trên cả định nghĩa và khai báo.
+
+### Kiểm lại FB-GUARDX2-1…5 (GUARDX3, 2026-12-23)
+
+Tại 1ccaba2b, lần lượt đảo riêng diff lib.rs của từng commit rồi biên dịch lại và chạy test tương ứng (nguồn tay). Khôi phục trước mỗi lần.
+
+| FB | Commit tắt | Test đỏ | Exit |
+|---|---|---|---|
+| GUARDX2-1 | 4e2b7fdb | guardx2_1_global_linkage | 101 |
+| GUARDX2-2 | 5056cfe6 | guardx2_2_memory | 101 |
+| GUARDX2-3 | 43f0d839 | guardx2_3_named_metadata | 101 |
+| GUARDX2-4 | 2f92a02a | guardx2_4_calling_convention | 101 |
+| GUARDX2-5 | 1ccaba2b | guardx2_5_backend_calls | 101 |
+
+Quét lại IR lưu từ GUARDX và bổ sung resx3.gt (MIR, GLIR × Dev, Release, ReleaseO2, trước và sau nếu có tối ưu). Không thấy ba khoá của GUARDX2-5.
