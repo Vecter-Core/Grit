@@ -165,6 +165,7 @@ fn inst_value_tys(i: &Inst) -> Vec<&Ty> {
         | Inst::Call {
             d: Some(_), ret, ..
         } => vec![ret],
+        Inst::ICall { d: None, ret, .. } if *ret != Ty::Void => vec![ret],
         Inst::ICall { d: None, .. } | Inst::Call { d: None, .. } => vec![],
     }
 }

@@ -1122,3 +1122,7 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 - `rig test` / `rig fmt --check` không nhìn `tests/sub/*.gt`: in "0 test", thoát 0. Nay báo lỗi; thư mục con không có `.gt` vẫn được.
 - `rig test --auto` với `src/` hỏng cú pháp in "0 hàm công khai", thoát 0. Nay khi không thấy hàm nào thì phải qua cổng `gritc`.
 - Chuỗi trong `rig.toml` nhận ký tự điều khiển thô (kể cả ESC). Nay từ chối, trừ tab.
+
+### FB-VERX-1 (2026-12-23)
+
+Kiểm kiểu kết quả icall bị bỏ qua, trừ void, để chặn void lồng và cỡ quá lớn. Hồi quy đỏ ở 308b2bea.
