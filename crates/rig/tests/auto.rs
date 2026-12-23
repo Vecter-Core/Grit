@@ -224,7 +224,8 @@ fn a_callee_precondition_violated_by_a_function_without_its_own_precondition_is_
 fn an_edition_2_package_is_parsed_with_its_edition_and_its_functions_are_tested() {
     let d = project(
         "ed2",
-        "◈ ƒ nxt(x: u8) → Option<u8> ! ∅ { y ≔ x.checked_add(1u8)?; Some(y) }\n",
+        "ƒ digit(c: u8) → Result<u32, u8> ! ∅ { ⎇ c >= 48u8 ∧ c <= 57u8 { Ok((c - 48u8) as u32) } ⇝ { Err(c) } }\n\
+         ◈ ƒ nxt(x: u8) → Result<u32, u8> ! ∅ { y ≔ digit(x)?; Ok(y +% 1u32) }\n",
     );
     let toml = std::fs::read_to_string(d.join("rig.toml")).expect("đọc");
     write(
