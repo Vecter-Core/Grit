@@ -2579,3 +2579,48 @@ fn guardx4_3_comdat() {
         "GUARDX4-3",
     );
 }
+
+#[test]
+fn guardx4_4_modifiers() {
+    guardx_reject(
+        "@static.x = dllexport global i64 0\ndefine void @f() { ret void }",
+        "GUARDX4-4",
+    );
+    guardx_reject(
+        "@static.x = hidden global i64 0\ndefine void @f() { ret void }",
+        "GUARDX4-4",
+    );
+    guardx_reject(
+        "@static.x = protected global i64 0\ndefine void @f() { ret void }",
+        "GUARDX4-4",
+    );
+    guardx_reject(
+        "@static.x = thread_local global i64 0\ndefine void @f() { ret void }",
+        "GUARDX4-4",
+    );
+    guardx_reject(
+        "@static.x = addrspace(1) global i64 0\ndefine void @f() { ret void }",
+        "GUARDX4-4",
+    );
+    guardx_reject(
+        "@static.x = unnamed_addr global i64 0\ndefine void @f() { ret void }",
+        "GUARDX4-4",
+    );
+    guardx_reject(
+        "@static.x = local_unnamed_addr global i64 0\ndefine void @f() { ret void }",
+        "GUARDX4-4",
+    );
+    guardx_reject("define dllexport void @f() { ret void }", "GUARDX4-4");
+    guardx_reject("define hidden void @f() { ret void }", "GUARDX4-4");
+    guardx_reject("define protected void @f() { ret void }", "GUARDX4-4");
+    guardx_reject("define void @f() addrspace(1) { ret void }", "GUARDX4-4");
+    guardx_reject("define void @f() unnamed_addr { ret void }", "GUARDX4-4");
+    guardx_reject(
+        "define void @f() local_unnamed_addr { ret void }",
+        "GUARDX4-4",
+    );
+    guardx_reject(
+        "declare dllimport void @gritrt_exit(i32)\ndefine void @f() { ret void }",
+        "GUARDX4-4",
+    );
+}

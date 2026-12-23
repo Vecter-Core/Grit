@@ -1638,3 +1638,4 @@ lspx8_refused_metadata_is_bounded
 guardx4_1_partition
 guardx4_2_linkage
 guardx4_3_comdat
+guardx4_4_modifiers
