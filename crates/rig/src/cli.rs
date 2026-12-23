@@ -889,11 +889,12 @@ fn cmd_clean() -> i32 {
         );
     }
     let t = dir.join("target");
-    if t.exists() {
-        if let Err(e) = std::fs::remove_dir_all(&t) {
+    match std::fs::remove_dir_all(&t) {
+        Ok(()) => eprintln!("rig: đã xoá target/"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(e) => {
             return fail(&format!("không xoá được target/: {e}"));
         }
-        eprintln!("rig: đã xoá target/");
     }
     0
 }

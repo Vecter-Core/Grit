@@ -1356,3 +1356,7 @@ Ghi trực tiếp có thể cắt cụt tệp, fmt làm mất .tmp và thay syml
 ## FB-RIGX-4 — nhận tên .gt khi định dạng và khi tìm nguồn lồng (2026-12-23)
 
 fmt bỏ qua tên đúng .gt vì Path::extension trả None. Dùng cùng hậu tố với test và load. Hồi quy rigx_fmt_checks_dot_gt.
+
+## FB-RIGX-5 — xoá cả liên kết target gãy và báo lỗi IO (2026-12-23)
+
+exists() bỏ qua liên kết gãy và lỗi truy cập. Gọi remove_dir_all trực tiếp, chỉ bỏ qua NotFound. Hồi quy rigx_clean_removes_dangling_link.
