@@ -889,7 +889,8 @@ fn lspx12_blocked_publish_allows_reading_changes() {
                 return Ok(n);
             }
             if let Some(rx) = self.started.take() {
-                rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                rx.recv_timeout(Duration::from_secs(5))
+                    .map_err(std::io::Error::other)?;
             }
             let n = self.second.read(b)?;
             if n == 0 {
