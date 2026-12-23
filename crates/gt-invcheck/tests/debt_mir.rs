@@ -202,6 +202,17 @@ fn writes_through_a_slice_keep_its_length() {
         .statements
         .insert(0, Statement { kind, source });
     assert!(all_proven(&wiped), "Wipe qua lát");
+    // `Wipe` cả local lát thì quên luôn độ dài
+    let Some(PlaceElem::Deref) = target.projection.first() else {
+        unreachable!()
+    };
+    let mut gone = base.clone();
+    let source = gone.blocks[bb].statements[0].source;
+    let kind = StatementKind::Wipe(place(target.local.0));
+    gone.blocks[bb]
+        .statements
+        .insert(0, Statement { kind, source });
+    assert!(!all_proven(&gone), "Wipe cả `s`");
     let mut called = base.clone();
     let dest = called
         .blocks

@@ -131,8 +131,9 @@ fn cong_is_kept_exactly_when_a_quotient_type_covers_the_term() {
         (sub(ab(), k(5)), 7, false),
         (neg(sub(ab(), k(5))), -7, false),
         (neg(add(&x, y.clone())), -9, false),
-        (times(3, &x), 21, false),
-        (times(-3, &x), -21, false),
+        (times(2, &x), 14, false),
+        (times(-2, &x), -14, false),
+        (times(1, &x), 7, true),
     ];
     for (t, value, fits) in cases {
         let cands = vec![vec![cong(t.clone(), 2, i128::rem_euclid(value, 2))]; body.blocks.len()];
