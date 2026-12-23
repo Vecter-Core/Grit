@@ -165,6 +165,7 @@ fn inst_value_tys(i: &Inst) -> Vec<&Ty> {
         | Inst::Call {
             d: Some(_), ret, ..
         } => vec![ret],
+        Inst::ICall { d: None, ret, .. } if *ret != Ty::Void => vec![ret],
         Inst::ICall { d: None, .. } | Inst::Call { d: None, .. } => vec![],
     }
 }
@@ -259,6 +260,9 @@ fn for_each_ty<'a>(m: &'a Module, mut f: impl FnMut(&'a str, &'a Ty)) {
         for b in &g.blocks {
             for i in &b.insts {
                 inst_value_tys(i).into_iter().for_each(|t| f(&g.name, t));
+                if let Inst::ICall { params, .. } = i {
+                    params.iter().for_each(|t| f(&g.name, t));
+                }
                 if let Inst::Call { ret, .. } | Inst::ICall { ret, .. } = i {
                     f(&g.name, ret);
                 }
@@ -345,6 +349,11 @@ pub fn verify(m: &Module) -> Vec<String> {
                 "G0105: static `@{}` định nghĩa hai lần (hoặc trùng tên global)",
                 s.name
             ));
+        }
+    }
+    for name in m.funcs.iter().map(|f| &f.name).chain(dseen) {
+        if gseen.contains(name) {
+            out.push(format!("G0107: hàm `@{name}` trùng tên global hoặc static"));
         }
     }
     verify_statics(m, &mut out);
@@ -932,8 +941,10 @@ fn check_inst(
                 cx.err("G0117", "icall thiếu chữ ký hoặc đích".into());
                 return;
             };
-            if opd_ty(cx, target, bi, ii, None) != Some(Ty::Ptr) || matches!(target, Opd::Null) {
-                cx.err("G0117", "icall cần đích ptr khác null".into());
+            if opd_ty(cx, target, bi, ii, None) != Some(Ty::Ptr)
+                || !matches!(target, Opd::Val(_) | Opd::Func(_))
+            {
+                cx.err("G0117", "icall cần giá trị ptr hoặc địa chỉ hàm".into());
             }
             if let Opd::Func(t) = target
                 && !cx

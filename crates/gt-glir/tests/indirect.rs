@@ -210,6 +210,29 @@ entry:
 "
         );
         assert_eq!(run(&s), Outcome::Value(Some(value.into())));
+        if target == "%p" {
+            for (bad, code) in [
+                ("{void}", "G0308"),
+                ("[4294967295 x [4294967295 x i64]]", "G0309"),
+            ] {
+                let mutant = s
+                    .replace(&format!("%r = icall {t}"), &format!("icall {bad}"))
+                    .replace(" %r\n", &format!(" {t} 0\n"));
+                reject(&mutant, code);
+            }
+        }
+        let data = "global @g = ff\n";
+        let with_data = s.replace("glir 1\n", &format!("glir 1\n{data}")).replace(
+            &format!("fn @main() -> {t} {{"),
+            &format!("fn @main() -> {t} {{\nslot $s: ptr"),
+        );
+        for ptr in ["@g", "$s"] {
+            reject(
+                &with_data.replace(&format!(")({target},"), &format!(")({ptr},")),
+                "G0117",
+            );
+        }
+        reject(&with_data.replace("global @g", "global @pick"), "G0107");
         for mutant in [
             s.replace("fn @pick,", "fn @other,"),
             s.replace(
@@ -253,4 +276,81 @@ entry:
         &module("icall void ([4294967296 x i8])(null, null)"),
         "G0309",
     );
+}
+
+#[test]
+fn verx_1_discarded_result() {
+    use gt_glir::{Inst, Ty};
+    let mut m =
+        parse("glir 1\nfn @f(%p: ptr) -> void {\nentry:\n  icall void ()(%p)\n  ret void\n}\n")
+            .unwrap();
+    assert!(verify(&m).is_empty());
+    for (ty, code) in [
+        (Ty::Struct(vec![Ty::Void]), "G0308"),
+        (Ty::Array(Box::new(Ty::Void), 0), "G0308"),
+        (
+            Ty::Array(
+                Box::new(Ty::Array(Box::new(Ty::I8), u32::MAX.into())),
+                u32::MAX.into(),
+            ),
+            "G0309",
+        ),
+        (
+            Ty::Array(Box::new(Ty::Array(Box::new(Ty::I64), 1 << 31)), 1 << 31),
+            "G0309",
+        ),
+    ] {
+        let Inst::ICall { ret, .. } = &mut m.funcs[0].blocks[0].insts[0] else {
+            panic!()
+        };
+        *ret = ty;
+        assert!(verify(&m).iter().any(|e| e.starts_with(code)), "{code}");
+    }
+}
+
+#[test]
+fn verx_2_deep_parameter() {
+    use gt_glir::{Inst, Ty};
+    for depth in [10000, 500] {
+        let mut m = parse(&module("icall void (i32)(fn @id, i32 1)")).unwrap();
+        let Inst::ICall { params, .. } = &mut m.funcs[1].blocks[0].insts[0] else {
+            panic!()
+        };
+        params[0] = (0..depth).fold(Ty::I8, |t, _| Ty::Array(Box::new(t), 1));
+        let errors = verify(&m);
+        std::mem::forget(m); // Drop cũng đệ quy trên cây sâu.
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.starts_with("G0309") && e.contains("GL8"))
+        );
+    }
+}
+
+#[test]
+fn verx_3_data_function_names() {
+    for name in ["id", "ext"] {
+        for data in [
+            format!("global @{name} = ff"),
+            format!("static @{name} = i32 init @init"),
+        ] {
+            let s = format!(
+                "glir 1\n{data}\ndeclare @ext() -> void\n{ID}fn @init() -> i32 {{\nentry:\n  ret i32 i32 1\n}}\n"
+            );
+            assert!(
+                verify(&parse(&s.replace(&data, &data.replace(name, "data"))).unwrap()).is_empty()
+            );
+            reject(&s, "G0107");
+        }
+    }
+}
+
+#[test]
+fn verx_4_data_targets() {
+    for target in ["@g", "$s"] {
+        let s = format!(
+            "glir 1\nglobal @g = ff\nfn @f() -> void {{\nslot $s: ptr\nentry:\n  icall void ()({target})\n  ret void\n}}\n"
+        );
+        reject(&s, "G0117");
+    }
 }

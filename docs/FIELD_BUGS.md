@@ -1122,3 +1122,27 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 - `rig test` / `rig fmt --check` không nhìn `tests/sub/*.gt`: in "0 test", thoát 0. Nay báo lỗi; thư mục con không có `.gt` vẫn được.
 - `rig test --auto` với `src/` hỏng cú pháp in "0 hàm công khai", thoát 0. Nay khi không thấy hàm nào thì phải qua cổng `gritc`.
 - Chuỗi trong `rig.toml` nhận ký tự điều khiển thô (kể cả ESC). Nay từ chối, trừ tab.
+
+### FB-VERX-1 (2026-12-23)
+
+Kiểm kiểu kết quả icall bị bỏ qua, trừ void, để chặn void lồng và cỡ quá lớn. Hồi quy đỏ ở 308b2bea.
+
+### FB-VERX-2 (2026-12-23)
+
+Duyệt tham số icall ở GL8 trước khi kiểm đệ quy để tránh tràn stack. Hồi quy đỏ ở 76d583e2.
+
+### FB-VERX-3 (2026-12-23)
+
+Báo G0107 khi global hoặc static trùng tên fn hoặc declare. Hồi quy đỏ ở e9e16459.
+
+### FB-VERX-4 (2026-12-23)
+
+Chặn đích icall là địa chỉ global hoặc slot bằng G0117. Hồi quy đỏ ở 1b419974.
+
+### FB-VERX-5 (2026-12-23)
+
+Giữ cực đại byte và số ô trong memo để check_object bắt phần tử vượt trần dưới mảng rỗng. Hồi quy đỏ ở 60a8210f.
+
+### FB-VERX-6 (2026-12-23)
+
+Kiểm chiều cao còn lại khi dùng memo bố cục và trọng số để giữ trần 256 ở mọi thứ tự. Hồi quy đỏ ở f74902be.
