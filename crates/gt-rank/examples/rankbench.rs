@@ -162,6 +162,8 @@ fn r8(m: &gt_mir::MirOutput, info: &gt_oblig::analysis::ProgInfo) -> Option<Rank
         opts.dead_paths = std::env::var_os("GT_NODEAD").is_none();
         // `GT_CONG=1`: mặt cắt nguyên + ứng viên đồng dư (R8 bước 3, §9)
         opts.int_cuts = std::env::var_os("GT_CONG").is_some();
+        // đối chứng `GT_BREAK_CONG=1` (lỗi cố ý, xem `Options::break_cong`): bộ đo PHẢI bắt được nhận sai
+        opts.break_cong = std::env::var_os("GT_BREAK_CONG").is_some();
         // `GT_BOUND_STATIC=1`: cận trên tĩnh của f ở đầu vòng (R7 bước 3)
         opts.rank_max = std::env::var_os("GT_BOUND_STATIC").is_some();
         // `GT_STATIC_NOINV=1`: chỉ cận kiểu, không bất biến (đo phần đóng góp của bất biến)

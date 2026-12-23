@@ -6,6 +6,10 @@ license.workspace = true
 publish.workspace = true
 description = "Grit NGHIÊN CỨU R1: bộ kiểm ĐỘC LẬP cho bất biến của M7 (Houdini trên ứng viên không tin cậy, kernel Farkas quyết định). Chưa nằm trên đường biên dịch."
 
+[features]
+# chỉ cho đối chứng nghiên cứu (lỗi CỐ Ý, không đúng đắn); KHÔNG crate sản phẩm nào được bật
+research-faults = []
+
 [dependencies]
 gt-ast = { path = "../gt-ast" }
 gt-mir = { path = "../gt-mir" }

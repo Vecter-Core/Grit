@@ -84,6 +84,10 @@ pub struct Options {
     /// NGHIÊN CỨU R9 §8: GIẢ THIẾT ở lời gọi trực tiếp tới hàm trong bảng: đích nằm trong `[lo, hi]`. Chỉ được điền bằng tóm tắt mà
     /// bộ kiểm này đã tự xác nhận (`ret_ok`) trên thân hàm được gọi. Rỗng = tắt (mặc định).
     pub ret_iv: BTreeMap<gt_ast::NodeId, (Term, Term)>,
+    /// LỖI CỐ Ý để đối chứng bộ đo (chỉ có khi bật tính năng `research-faults`, chỉ test/ví dụ nghiên cứu bật): mục tiêu đồng dư
+    /// chỉ loại số dư `r + 1`, bỏ các số dư khác ⇒ KHÔNG đúng đắn.
+    #[cfg(feature = "research-faults")]
+    pub break_cong: bool,
 }
 
 /// R9 §6: các phương thức `Vec` mà bộ kiểm hiểu. `truncate` CỐ Ý không có: `Vec` nào dùng nó thì không được theo dõi.
@@ -96,21 +100,16 @@ pub enum VecFn {
     Slice,
 }
 
+/// Khớp CHÍNH XÁC khoá phương thức của `Vec` trong prelude (như `len_fns`): khoá khác, dù cùng tiền tố/hậu tố, không được mô hình.
 fn vec_fn_of(key: &str) -> Option<VecFn> {
-    if !key.starts_with("$prelude::Vec<") {
-        return None;
-    }
-    [
-        ("::new", VecFn::New),
-        ("::push", VecFn::Push),
-        ("::reserve", VecFn::Reserve),
-        ("::len", VecFn::Len),
-        ("::as_slice", VecFn::Slice),
-        ("::as_mut_slice", VecFn::Slice),
-    ]
-    .into_iter()
-    .find(|(s, _)| key.ends_with(s))
-    .map(|(_, f)| f)
+    Some(match key {
+        "$prelude::Vec<T0>::new" => VecFn::New,
+        "$prelude::Vec<T0>::push" => VecFn::Push,
+        "$prelude::Vec<T0>::reserve" => VecFn::Reserve,
+        "$prelude::Vec<T0>::len" => VecFn::Len,
+        "$prelude::Vec<T0>::as_slice" | "$prelude::Vec<T0>::as_mut_slice" => VecFn::Slice,
+        _ => return None,
+    })
 }
 
 impl Default for Options {
@@ -129,6 +128,8 @@ impl Default for Options {
             vec_fns: BTreeMap::new(),
             ret_goal: None,
             ret_iv: BTreeMap::new(),
+            #[cfg(feature = "research-faults")]
+            break_cong: false,
         }
     }
 }
@@ -190,6 +191,56 @@ fn in_range(t: &Term, ty: ITy) -> Prop {
         Prop::Le(Term::Int(ty.min()), t.clone()),
         Prop::Le(t.clone(), Term::Int(ty.max())),
     ])
+}
+
+/// Khoảng (đóng) chứa mọi giá trị của `t` khi mỗi biến nằm trong kiểu của nó; `None` khi không tính được.
+fn term_range(t: &Term, decls: &BTreeMap<VarId, ITy>) -> Option<(I256, I256)> {
+    Some(match t {
+        Term::Int(v) => (*v, *v),
+        Term::Var(v) => {
+            let ty = *decls.get(v)?;
+            (ty.min(), ty.max())
+        }
+        Term::Add(a, b) => {
+            let ((al, ah), (bl, bh)) = (term_range(a, decls)?, term_range(b, decls)?);
+            (al.checked_add(bl)?, ah.checked_add(bh)?)
+        }
+        Term::Sub(a, b) => {
+            let ((al, ah), (bl, bh)) = (term_range(a, decls)?, term_range(b, decls)?);
+            (al.checked_sub(bh)?, ah.checked_sub(bl)?)
+        }
+        Term::Neg(a) => {
+            let (al, ah) = term_range(a, decls)?;
+            (I256::ZERO.checked_sub(ah)?, I256::ZERO.checked_sub(al)?)
+        }
+        Term::Mul(a, b) => {
+            let ((al, ah), (bl, bh)) = (term_range(a, decls)?, term_range(b, decls)?);
+            let c = [
+                al.checked_mul(bl)?,
+                al.checked_mul(bh)?,
+                ah.checked_mul(bl)?,
+                ah.checked_mul(bh)?,
+            ];
+            (*c.iter().min()?, *c.iter().max()?)
+        }
+        _ => return None,
+    })
+}
+
+/// Kiểu cho biến thương `q` của `t = m·q + s` (`0 ≤ s < m`, `m ≥ 2`): phải chứa `⌊t/m⌋` với MỌI giá trị của `t`, nếu không ràng buộc
+/// kiểu của `q` tạo mâu thuẫn giả. Không kiểu nào đủ ⇒ `None` (người gọi bỏ ứng viên). `i64` thử trước, rồi `i128`.
+fn quotient_ty(t: &Term, m: i128, decls: &BTreeMap<VarId, ITy>) -> Option<ITy> {
+    let (lo, hi) = term_range(t, decls)?;
+    let m = I256::from_i128(m);
+    let rest = m.checked_sub(I256::from_i128(1))?;
+    [ITy::new(64, true), ITy::new(128, true)]
+        .into_iter()
+        .find(|&q| {
+            m.checked_mul(q.min()).is_some_and(|x| x <= lo)
+                && m.checked_mul(q.max())
+                    .and_then(|x| x.checked_add(rest))
+                    .is_some_and(|x| hi <= x)
+        })
 }
 
 fn range_sub(a: ITy, b: ITy) -> bool {
@@ -698,16 +749,18 @@ impl Ck<'_> {
         if !self.opts.int_cuts {
             return false;
         }
-        // đối chứng nghiên cứu: `GT_BREAK_CONG=1` chỉ kiểm số dư `r + 1` (bỏ các số dư khác) — bộ đo PHẢI bắt được nhận sai
-        let only_next = std::env::var_os("GT_BREAK_CONG").is_some();
+        let Some(qty) = quotient_ty(t, m, &self.decls) else {
+            return false;
+        };
         for s in 0..m {
-            if only_next && s != (r + 1) % m {
+            #[cfg(feature = "research-faults")]
+            if self.opts.break_cong && s != (r + 1) % m {
                 continue;
             }
             if s == r {
                 continue;
             }
-            let q = self.fresh(ITy::new(64, true));
+            let q = self.fresh(qty);
             let mut c2 = cons.to_vec();
             c2.push(Prop::Eq(t.clone(), cong_rhs(q, m, s)));
             if !self.refute(&c2) {
@@ -1060,6 +1113,16 @@ impl Ck<'_> {
         st.noovf.remove(&l);
     }
 
+    /// Ghi qua phép chiếu lên `l` (gán, đích `Call`, `Wipe`): vào bên trong `l` hay qua con trỏ `l` nên độ dài đang theo dõi không
+    /// đổi; local nguyên/logic không có trường hay phần tử — gặp thì quên (fail-closed). Tạm bộ đôi của phép có kiểm thì bỏ.
+    fn forget_projected(&mut self, st: &mut St, l: usize) {
+        st.pend.remove(&l);
+        st.noovf.remove(&l);
+        if self.sh.int[l].is_some() || self.sh.boolean[l] {
+            self.havoc(st, l);
+        }
+    }
+
     fn exact_bin(op: BinOp, a: Term, b: Term) -> Option<Term> {
         match op {
             BinOp::Add | BinOp::AddWrap => Some(Term::add(a, b)),
@@ -1201,12 +1264,7 @@ impl Ck<'_> {
     fn assign(&mut self, st: &mut St, p: &Place, rv: &Rvalue) {
         let l = p.local.index();
         if !p.projection.is_empty() {
-            // ghi vào bên trong `l` hay qua con trỏ `l`: không đổi giá trị nguyên/logic/độ dài nào đang theo dõi (chúng không bị mượn)
-            st.pend.remove(&l);
-            st.noovf.remove(&l);
-            if self.sh.int[l].is_some() || self.sh.boolean[l] {
-                self.havoc(st, l); // không thể có (nguyên/logic không có trường): fail-closed
-            }
+            self.forget_projected(st, l);
             return;
         }
         if let Some(ty) = self.sh.int[l] {
@@ -1257,8 +1315,7 @@ impl Ck<'_> {
                 if p.projection.is_empty() {
                     self.havoc(st, p.local.index());
                 } else {
-                    st.pend.remove(&p.local.index());
-                    st.noovf.remove(&p.local.index());
+                    self.forget_projected(st, p.local.index());
                 }
             }
             StatementKind::FakeRead(..) | StatementKind::Nop => {}
@@ -1282,9 +1339,11 @@ impl Ck<'_> {
         if let Some(v) = cands.get(&c) {
             for (p, alive) in v {
                 if *alive && let Some((t, m, r)) = as_cong(p) {
-                    // giả thiết `t ≡ r (mod m)` ⇔ ∃q. t = m·q + r: q mới (|q| ≤ |t| vừa i64 vì t là số nguyên của chương trình)
-                    if let Some(t) = subst_t(t, &st) {
-                        let q = self.fresh(ITy::new(64, true));
+                    // giả thiết `t ≡ r (mod m)` ⇔ ∃q. t = m·q + r: q mới, kiểu phải chứa mọi thương của `t` (không có thì bỏ giả thiết)
+                    if let Some(t) = subst_t(t, &st)
+                        && let Some(qty) = quotient_ty(&t, m, &self.decls)
+                    {
+                        let q = self.fresh(qty);
                         st.cons.push(Prop::Eq(t, cong_rhs(q, m, r)));
                     }
                     continue;
@@ -1404,8 +1463,7 @@ impl Ck<'_> {
                             st.cons.push(Prop::Le(x, hi.clone()));
                         }
                     } else {
-                        st.pend.remove(&dest.local.index());
-                        st.noovf.remove(&dest.local.index());
+                        self.forget_projected(&mut st, dest.local.index());
                     }
                     if let gt_mir::Callee::Fn { node, .. } = callee
                         && let Some(f) = self.opts.vec_fns.get(node).copied()
@@ -1631,18 +1689,25 @@ fn ghostify(t: &Term, h: usize) -> Option<Term> {
     })
 }
 
-/// NGHIÊN CỨU R7 bước 4: tham số (local `1..=arg_count`) KHÔNG BAO GIỜ bị ghi, mượn hay làm đích lời gọi trong thân ⇒ giá trị ở mọi điểm
+/// NGHIÊN CỨU R7 bước 4: tham số (local `1..=arg_count`) KHÔNG BAO GIỜ bị ghi, xoá (`Wipe`), `StorageLive/Dead`, mượn hay làm đích lời gọi trong thân ⇒ giá trị ở mọi điểm
 /// bằng giá trị lúc vào hàm (xét theo cú pháp MIR, bảo thủ: mọi phép chiếu, mọi loại mượn đều tính).
 #[must_use]
 pub fn stable_params(body: &Body) -> Vec<usize> {
     let mut bad = vec![false; body.locals.len()];
     for bd in &body.blocks {
         for st in &bd.statements {
-            if let StatementKind::Assign(pl, rv) = &st.kind {
-                bad[pl.local.index()] = true;
-                if let Rvalue::Ref(_, _, q) = rv {
-                    bad[q.local.index()] = true;
+            match &st.kind {
+                StatementKind::Assign(pl, rv) => {
+                    bad[pl.local.index()] = true;
+                    if let Rvalue::Ref(_, _, q) = rv {
+                        bad[q.local.index()] = true;
+                    }
                 }
+                StatementKind::Wipe(pl) => bad[pl.local.index()] = true,
+                StatementKind::StorageLive(l) | StatementKind::StorageDead(l) => {
+                    bad[l.index()] = true;
+                }
+                StatementKind::FakeRead(..) | StatementKind::Nop => {}
             }
         }
         if let Some(t) = &bd.terminator
@@ -1701,10 +1766,12 @@ fn reachable(body: &Body) -> Vec<bool> {
     reach
 }
 
-fn invalid_body(reason: &str) -> (Outcome, TermOutcome) {
+fn invalid_body(reason: &str, opts: &Options) -> (Outcome, TermOutcome) {
     (
         Outcome {
             gave_up: Some(reason.into()),
+            // có mục tiêu trả về mà không duyệt được ⇒ KHÔNG xác nhận
+            ret_ok: opts.ret_goal.as_ref().map(|_| false),
             ..Outcome::default()
         },
         TermOutcome::default(),
@@ -1719,7 +1786,7 @@ fn run(
 ) -> (Outcome, TermOutcome) {
     let n = body.blocks.len();
     if n == 0 {
-        return invalid_body("MIR không có khối vào");
+        return invalid_body("MIR không có khối vào", opts);
     }
     let reach = reachable(body);
     let mut preds = vec![0usize; n];
@@ -1732,11 +1799,11 @@ fn run(
                 if s.index() < n {
                     preds[s.index()] += 1;
                 } else {
-                    return invalid_body("Đích MIR ngoài phạm vi");
+                    return invalid_body("Đích MIR ngoài phạm vi", opts);
                 }
             }
         } else {
-            return invalid_body("Khối MIR tới được thiếu terminator");
+            return invalid_body("Khối MIR tới được thiếu terminator", opts);
         }
     }
     let cut: Vec<bool> = (0..n)
@@ -1853,21 +1920,22 @@ fn run(
         .sum();
     // lượt cuối: chứng minh `Assert` từ bất biến đã quy nạp (không giới hạn truy vấn nữa thì vẫn có giới hạn: bỏ cuộc ⇒ chưa chứng minh)
     ck.opts.max_queries = ck.out.queries.saturating_add(opts.max_queries);
-    let gave_up_before = ck.out.gave_up.clone();
     let cuts: Vec<usize> = cands.keys().copied().collect();
     for c in cuts {
         ck.walk(c, &cands, Mode::Final);
     }
-    if gave_up_before.is_none() && ck.out.gave_up.is_some() {
-        // lượt cuối bị ngắt: mọi assert chưa duyệt coi như chưa chứng minh (đã không được ghi), assert đã ghi vẫn hợp lệ
-    }
+    // lượt cuối bị ngắt: `Assert` tới được mà chưa duyệt ⇒ dòng "chưa chứng minh"; dòng đã ghi vẫn hợp lệ
+    let visited: BTreeSet<u32> = ck.out.asserts.iter().map(|a| a.0).collect();
     for (b, bd) in body.blocks.iter().enumerate() {
-        if !reach[b]
-            && let Some(t) = &bd.terminator
+        if let Some(t) = &bd.terminator
             && let TerminatorKind::Assert { kind, .. } = &t.kind
+            && !visited.contains(&(b as u32))
         {
-            ck.out.dead_asserts += 1;
-            ck.out.asserts.push((b as u32, kind_name(kind), true));
+            // khối không tới được theo cú pháp CFG: chứng minh tầm thường
+            if !reach[b] {
+                ck.out.dead_asserts += 1;
+            }
+            ck.out.asserts.push((b as u32, kind_name(kind), !reach[b]));
         }
     }
     // R8: bỏ cuộc ở bất kỳ đâu ⇒ có thể còn cạnh lùi chưa kiểm ⇒ không vòng nào được coi là dừng (fail-closed)
