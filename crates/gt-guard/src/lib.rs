@@ -557,6 +557,15 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
                 v.push(format!(
                     "GUARDX-2: thuộc tính hàm ngoài danh sách cho phép trên `{fname}`"
                 ));
+            } else if a.get_enum_kind_id() == Attribute::get_named_enum_kind_id("memory") {
+                // LLVM 20 ModRef.h: ArgMem ở hai bit thấp, ModRef = 3, None = 0.
+                let expected = match fname.as_str() {
+                    "llvm.memcpy.p0.p0.i64" | "llvm.memmove.p0.p0.i64" => 3,
+                    _ => 0,
+                };
+                if a.get_enum_value() != expected {
+                    v.push(format!("GUARDX2-2: memory không khớp intrinsic `{fname}`"));
+                }
             }
         }
         if f.count_basic_blocks() > 0 && !probe_ok {

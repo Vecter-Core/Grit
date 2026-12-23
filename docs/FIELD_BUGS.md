@@ -1212,3 +1212,7 @@ Cả hai Guard nhận indirectbr và va_arg dù hai backend không sinh. Test `g
 ### FB-GUARDX2-1 (2026-12-23)
 
 chặn global có linkage cho phép thay định nghĩa dù có bộ khởi tạo. Hồi quy trước và sau tối ưu trong guard.rs (guardx2_1).
+
+### FB-GUARDX2-2 (2026-12-23)
+
+kiểm giá trị memory trên khai báo intrinsic. Hồi quy trước và sau tối ưu trong guard.rs (guardx2_2).
