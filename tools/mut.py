@@ -25,6 +25,9 @@ import sys
 import threading
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rust_items import test_item_lines  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK = os.environ.get("GRIT_MUT_DIR", "D:/Grit_mut")
 TEST_CMD = os.environ.get("GRIT_MUT_TEST", "cargo test -p gt-borrowck").split()
@@ -105,21 +108,9 @@ def gen_file(path):
     crlf = "\r\n" in text
     lines = text.replace("\r\n", "\n").split("\n")
     out = []
-    in_test = False
+    in_test = test_item_lines(lines)
     for ln, line in enumerate(lines):
-        if "#[cfg(test)]" in line:
-            # `#[cfg(test)]` may guard a statement inside production code as
-            # well as a test item. Only enter test-skip mode for a following
-            # item; otherwise a local fault-injection branch would hide every
-            # production line later in the file from mutation generation.
-            for candidate in lines[ln + 1 :]:
-                t = candidate.strip()
-                if not t or t.startswith("#["):
-                    continue
-                if t.startswith(("fn ", "pub fn ", "async fn ", "mod ", "pub mod ")):
-                    in_test = True
-                break
-        if skip_line(line, in_test):
+        if skip_line(line, ln in in_test):
             continue
         code = code_part(line)
         for pat, rep, name in RULES:
@@ -162,6 +153,19 @@ def track_verify():
 
 def mid(path, ln, new):
     return hashlib.sha1(f"{path}:{ln}:{new}".encode("utf-8")).hexdigest()[:12]
+
+
+def verdict(code, out):
+    """Phán quyết từ mã thoát + đầu ra của lệnh test. Không biên dịch được, hoặc CHÍNH lệnh test bị giết (hết bộ nhớ…) ⇒ `invalid`, không tính là bị bắt."""
+    if code == 0:
+        return "survived"
+    if "test result: FAILED" in out:
+        return "killed"
+    if code < 0 or code in (137, 143) or re.search(r"error\[E\d+\]|could not compile", out):
+        return "invalid"
+    if re.search(r"error:", out) and "panicked" not in out:
+        return "invalid"
+    return "killed"
 
 
 class Worker:
@@ -237,11 +241,8 @@ class Worker:
                 returncode = proc.returncode
             if re.search(r"LNK1104|LNK1108|os error 1455|os error 32\b", out):
                 continue
-            if r.returncode == 0:
-                return "survived", ""
-            if re.search(r"error(\[E\d+\])?:|could not compile", out) and "test result: FAILED" not in out and "panicked" not in out:
-                return "invalid", out[-300:]
-            return "killed", ""
+            v = verdict(r.returncode, out)
+            return v, out[-300:] if v == "invalid" else ""
         return "invalid", "liên kết lỗi 4 lần"
 
     def apply(self, path, ln, new, crlf):

@@ -39,7 +39,7 @@ class MutResume(unittest.TestCase):
         w("Cargo.lock", "")
         w(".gitignore", "target/\n")
         os.makedirs(os.path.join(self.d, "tools"))
-        for n in ("mut.py", "track_guard.sh", "require_preflight.sh", "preflight.sh"):  # S2.c: mut.py run gọi require_preflight.sh
+        for n in ("mut.py", "rust_items.py", "track_guard.sh", "require_preflight.sh", "preflight.sh"):  # S2.c: mut.py run gọi require_preflight.sh
             shutil.copy(os.path.join(ROOT, "tools", n), os.path.join(self.d, "tools", n))
 
         def git(*a):

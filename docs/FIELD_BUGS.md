@@ -1312,3 +1312,12 @@ Trên 9cf30f58, preflight, cargo test --no-run từng bộ, chạy trực tiếp
 Sáu đường abort (đối số ngoài phạm vi, đọc tệp lỗi, `GRITRT_ARENA_LIMIT` sai) in lời giải thích bằng `eprintln!`. Hàm này panic khi ghi lỗi, nên với `stderr` là `/dev/full` tiến trình thoát 134 (SIGABRT) thay vì 70 theo hợp đồng. Nay bỏ qua lỗi ghi như `gritrt_abort`. Test `abort_exit_code_does_not_depend_on_a_writable_stderr` đỏ trước, xanh sau. `stderr` đã đóng (`2>&-`) không bị: Rust coi EBADF là ghi được.
 
 Cùng lô, phòng ngừa: `gritrt_secret_wipe` dừng với mã 70 khi độ dài quá `isize::MAX` (trước đó ghi tới khi SIGSEGV). Codegen chỉ truyền `size_of` hoặc `cap·size` đã kiểm tràn nên chưa thấy chương trình Grit nào chạm tới.
+
+### FB-TOOLX-1 (2026-12-23) — công cụ kiểm báo xanh khi chưa kiểm gì
+
+1. `fail_open_scan.py` và `mut.py` bỏ qua mọi dòng sau `#[cfg(test)]` đầu tiên. Vì `crates/gt-types/src/lib.rs` có `#[cfg(test)] mod testkit;` ở dòng 16, 402 dòng còn lại chưa từng được quét hay sinh đột biến. Nay `tools/rust_items.py` chỉ che đúng mục đó. Lộ ra 7 chỗ chưa rà, đọc từng chỗ: đều AN TOÀN, ghi ở `docs/fail_open_classification.tsv`.
+2. `gate.sh` nhận tên giai đoạn lạ hoặc rỗng rồi in GREEN mà không chạy gì. Nay RED, thoát 2. `GATE_TEST_CMD` có 0 test chạy cũng RED. Đường chạy đầy đủ (không đặt `GATE_STAGES`) không bị ảnh hưởng.
+3. `main_check.sh` nuốt mã thoát của `git diff`: lỗi đọc kho thành "không có tệp nào đổi" và OK. Nay NOT_OK.
+4. `mut.py` ghi `killed` khi đột biến không biên dịch được mà đầu ra có chữ `panicked`, hoặc khi lệnh test bị giết vì hết bộ nhớ. Nay ghi `invalid`.
+
+Test đỏ trước, xanh sau: `tools/test_gate.py`, `tools/test_main_check.py`, `tools/test_rust_test_items.py` (hai tệp sau nay nằm trong giai đoạn `expect`). CHƯA KIỂM: các sổ đột biến cũ có dòng nào bị ghi `killed` oan theo mục 4 không.

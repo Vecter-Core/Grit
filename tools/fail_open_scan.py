@@ -19,6 +19,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rust_items import test_item_lines  # noqa: E402
+
 ROOT = os.environ.get("GRIT_ROOT") or os.environ.get("FOS_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LEDGER = os.path.join(ROOT, "docs", "FAIL_OPEN_LEDGER.jsonl")
 AUDIT = os.path.join(ROOT, "docs", "FAIL_OPEN_AUDIT.md")
@@ -72,13 +75,11 @@ def scan():
     for path in src_files():
         rel = os.path.relpath(path, ROOT).replace("\\", "/")
         lines = io.open(path, encoding="utf-8", newline="").read().replace("\r\n", "\n").split("\n")
-        end = len(lines)
-        for i, l in enumerate(lines):
-            if l.startswith("#[cfg(test)]"):
-                end = i
-                break
+        in_test = test_item_lines(lines)
         seen = {}
-        for i in range(end):
+        for i in range(len(lines)):
+            if i in in_test:
+                continue
             l = lines[i]
             code = l.split("//")[0] if "//" in l else l
             if not code.strip():
@@ -112,17 +113,16 @@ def scan_baseline():
                     continue
                 path = os.path.join(dp, name)
                 rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
-                in_test = False
                 with io.open(path, encoding="utf-8") as source:
-                    for number, line in enumerate(source, 1):
-                        if re.match(r"\s*#\[cfg\(test\)\]", line):
-                            in_test = True
-                        code = line.split("//", 1)[0]
-                        if in_test or not code.strip():
-                            continue
-                        for pattern, rx in SEED_PATTERNS:
-                            if rx.search(code):
-                                hits.append({"file": rel, "line": number, "pattern": pattern, "code": norm(code)})
+                    lines = source.read().split("\n")
+                in_test = test_item_lines(lines)
+                for number, line in enumerate(lines, 1):
+                    code = line.split("//", 1)[0]
+                    if number - 1 in in_test or not code.strip():
+                        continue
+                    for pattern, rx in SEED_PATTERNS:
+                        if rx.search(code):
+                            hits.append({"file": rel, "line": number, "pattern": pattern, "code": norm(code)})
     return hits
 
 
@@ -132,6 +132,9 @@ def baseline_key(hit):
 
 def cmd_baseline(argv):
     hits = scan_baseline()
+    if not hits:
+        print("FAIL_OPEN_SCAN: không quét được chỗ nào (sai GRIT_ROOT?) — KHÔNG được coi là xanh", file=sys.stderr)
+        return 2
     if "--summary" in argv:
         by_file = {}
         for hit in hits:

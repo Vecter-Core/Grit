@@ -174,15 +174,15 @@ crates/gt-guard/src/lib.rs	197	_ =>	AN TOÀN		toán hạng không phải hằng 
 crates/gt-guard/src/lib.rs	234	_ =>	AN TOÀN		người dùng không phải lệnh call ⇒ direct=false ⇒ vi phạm (đóng)	_ => false,
 crates/gt-guard/src/lib.rs	272	unwrap_or_default	AN TOÀN		thiếu metadata !gt.instances ⇒ tập rỗng ⇒ lệch tập hàm đã định nghĩa ⇒ vi phạm	.flat_map(|md| md.get_node_values().unwrap_or_default())
 crates/gt-guard/src/lib.rs	275	unwrap_or	AN TOÀN		split().next() không bao giờ None; chuỗi rỗng ⇒ lệch tập ⇒ vi phạm	t.split('=').next().unwrap_or("").to_string()
-crates/gt-guard/src/lib.rs	477	unwrap_or_default	AN TOÀN		khoá rỗng không thuộc hai khoá được phép và không phải số ⇒ bị từ chối (đóng)	let key = rest.split_ascii_whitespace().next().unwrap_or_default();
-crates/gt-guard/src/lib.rs	603	_ =>	AN TOÀN		intrinsic ngoài memcpy/memmove phải có memory(none); giá trị khác 0 ⇒ bị từ chối (đóng)	_ => 0,
-crates/gt-guard/src/lib.rs	929	_ =>	AN TOÀN		Guard-post: toán hạng không phải hằng nguyên ⇒ None ⇒ KHÔNG coi là hằng ⇒ chốt bị coi là không chứng minh được (từ chối, fail-closed) (V3-22).	_ => None,
-crates/gt-guard/src/lib.rs	976	unwrap_or	AN TOÀN		thiếu mục sau tối ưu ⇒ 0 < n ⇒ vi phạm (đóng)	let now = post.get(&(f.clone(), k.clone())).copied().unwrap_or(0);
-crates/gt-guard/src/lib.rs	988	is_some_and	GHI NHẬN		cấm FMA theo tiền tố tên llvm.fmuladd/llvm.fma nên sót biến thể như llvm.experimental.constrained.fma hay llvm.vp.fma, và 3b cho phép mọi llvm.*; chỉ ảnh hưởng bit số thực, codegen không phát	if callee_name(&inst).is_some_and(|c| fused_intrinsic(&c)) {
-crates/gt-guard/src/lib.rs	1077	unwrap_or_default	AN TOÀN		thiếu !gt.attest ⇒ got rỗng ⇒ vi phạm 'thiếu metadata'	.flat_map(|md| md.get_node_values().unwrap_or_default())
-crates/gt-guard/src/lib.rs	1132	is_some_and	AN TOÀN		không thấy hàm hoặc không có thân ⇒ defined=false ⇒ từ chối trừ llvm.*	.is_some_and(|c| c.count_basic_blocks() > 0);
-crates/gt-guard/src/lib.rs	1179	is_some_and	AN TOÀN		unreachable không có lệnh liền trước ⇒ ok=false ⇒ vi phạm	&& prev.as_ref().is_some_and(|p| {
-crates/gt-guard/src/lib.rs	1181	is_some_and	AN TOÀN		không có gritrt_abort hoặc thiếu noreturn ⇒ ok=false ⇒ vi phạm	&& m.get_function("gritrt_abort").is_some_and(|a| {
+crates/gt-guard/src/lib.rs	504	unwrap_or_default	AN TOÀN		khoá rỗng không thuộc hai khoá được phép và không phải số ⇒ bị từ chối (đóng)	let key = rest.split_ascii_whitespace().next().unwrap_or_default();
+crates/gt-guard/src/lib.rs	640	_ =>	AN TOÀN		intrinsic ngoài memcpy/memmove phải có memory(none); giá trị khác 0 ⇒ bị từ chối (đóng)	_ => 0,
+crates/gt-guard/src/lib.rs	972	_ =>	AN TOÀN		Guard-post: toán hạng không phải hằng nguyên ⇒ None ⇒ KHÔNG coi là hằng ⇒ chốt bị coi là không chứng minh được (từ chối, fail-closed) (V3-22).	_ => None,
+crates/gt-guard/src/lib.rs	1019	unwrap_or	AN TOÀN		thiếu mục sau tối ưu ⇒ 0 < n ⇒ vi phạm (đóng)	let now = post.get(&(f.clone(), k.clone())).copied().unwrap_or(0);
+crates/gt-guard/src/lib.rs	1031	is_some_and	GHI NHẬN		cấm FMA theo tiền tố tên llvm.fmuladd/llvm.fma nên sót biến thể như llvm.experimental.constrained.fma hay llvm.vp.fma, và 3b cho phép mọi llvm.*; chỉ ảnh hưởng bit số thực, codegen không phát	if callee_name(&inst).is_some_and(|c| fused_intrinsic(&c)) {
+crates/gt-guard/src/lib.rs	1120	unwrap_or_default	AN TOÀN		thiếu !gt.attest ⇒ got rỗng ⇒ vi phạm 'thiếu metadata'	.flat_map(|md| md.get_node_values().unwrap_or_default())
+crates/gt-guard/src/lib.rs	1175	is_some_and	AN TOÀN		không thấy hàm hoặc không có thân ⇒ defined=false ⇒ từ chối trừ llvm.*	.is_some_and(|c| c.count_basic_blocks() > 0);
+crates/gt-guard/src/lib.rs	1222	is_some_and	AN TOÀN		unreachable không có lệnh liền trước ⇒ ok=false ⇒ vi phạm	&& prev.as_ref().is_some_and(|p| {
+crates/gt-guard/src/lib.rs	1224	is_some_and	AN TOÀN		không có gritrt_abort hoặc thiếu noreturn ⇒ ok=false ⇒ vi phạm	&& m.get_function("gritrt_abort").is_some_and(|a| {
 crates/gt-kernel/src/lib.rs	114	_ =>	AN TOÀN		require_kernel: không có chứng chỉ được kernel chấp nhận ⇒ Unknown (fail-closed: giữ kiểm/từ chối)	_ => {
 crates/gt-kernel/src/lib.rs	122	is_some_and	AN TOÀN		chỉ đếm độ phủ (measure), không ảnh hưởng phán quyết	if find_cert(ob, &mut steps).is_some_and(|c| check(ob, &c).is_ok()) {
 crates/gt-kernel/src/lib.rs	132	let _ =	AN TOÀN		trừ ngân sách bước đã dùng; bộ tìm đã bị giới hạn bởi min(search_steps, budget.steps)	let _ = budget.spend(before - steps);
@@ -679,3 +679,10 @@ crates/gt-types/src/validate.rs	723	is_some_and	AN TOÀN		đứng sau `!`: khôn
 crates/gt-types/src/validate.rs	728	is_some_and	AN TOÀN		vế của `!imp.trait_ref…`: thiếu trait/thành viên ⇒ `return false` ⇒ E0901 (từ chối)	.is_some_and(|td| {
 crates/gt-types/src/validate.rs	743	_ =>	AN TOÀN		ép kiểu ngoài kiểu nguyên thuỷ ⇒ ghi dạng chưa đối chiếu được và trả false ⇒ E0901 (từ chối)	_ => {
 crates/gt-types/src/validate.rs	764	_ =>	AN TOÀN		một bên có đầu mút, bên kia không ⇒ khoảng khác nhau ⇒ false ⇒ E0901 (từ chối)	_ => false,
+crates/gt-types/src/lib.rs	338	_ =>	AN TOÀN		lọc lấy riêng `□`/`■`; mục khác được kiểm ở vòng thân hàm phía trên	_ => None,
+crates/gt-types/src/lib.rs	347	_ =>	AN TOÀN		danh sách chỉ gồm `□`/`■` (dòng 347 không tới được); ở dòng 395 mục khác không có thân hằng cần hạ MIR	_ => continue,
+crates/gt-types/src/lib.rs	349	unwrap_or	AN TOÀN		`collect` ghi `consts` cho mọi `□`/`■` theo cùng điều kiện `def_by_node`, nên khoá luôn có; kiểu sai đã có lỗi đỏ từ `lower_ty`	let ty = env.db.consts.get(&d).cloned().unwrap_or(Ty::Err);
+crates/gt-types/src/lib.rs	355	unwrap_or	AN TOÀN		`collect` ghi `consts` cho mọi `□`/`■` theo cùng điều kiện `def_by_node`, nên khoá luôn có; kiểu sai đã có lỗi đỏ từ `lower_ty`	&& let Err(why) = env.sync_like(&env.db.consts.get(&d).cloned().unwrap_or(Ty::Err), &[])
+crates/gt-types/src/lib.rs	395	_ =>	AN TOÀN		danh sách chỉ gồm `□`/`■` (dòng 347 không tới được); ở dòng 395 mục khác không có thân hằng cần hạ MIR	_ => continue,
+crates/gt-types/src/lib.rs	412	is_some_and	AN TOÀN		giá trị `Owned`/`Secret` chỉ sinh ra từ một biểu thức mang kiểu đó, nên không biểu thức nào nhắc tới ⇒ không có gì để drop/xoá; không có lang item ⇒ không có kiểu	.is_some_and(|d| env.out_types.values().any(|t| t.mentions_adt(*d)));
+crates/gt-types/src/lib.rs	418	is_some_and	AN TOÀN		giá trị `Owned`/`Secret` chỉ sinh ra từ một biểu thức mang kiểu đó, nên không biểu thức nào nhắc tới ⇒ không có gì để drop/xoá; không có lang item ⇒ không có kiểu	.is_some_and(|d| env.out_types.values().any(|t| t.mentions_adt(*d)));

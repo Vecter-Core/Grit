@@ -48,6 +48,10 @@ BUDGET="${GATE_BUDGET_SEC:-0}"
 INCOMPLETE=0
 red() { echo "GATE_RED: $1"; rc=1; }
 has() { case " $STAGES " in *" $1 "*) return 0 ;; esac; return 1; }
+# FB-TOOLX-1: tên giai đoạn lạ hoặc danh sách rỗng ⇒ không kiểm gì ⇒ KHÔNG được coi là xanh
+KNOWN_STAGES=" nul gtrt fmt clippy audit test expect doc deletions failopen track "
+for s in $STAGES; do case "$KNOWN_STAGES" in *" $s "*) ;; *) echo "GATE_STAGES: giai đoạn lạ \`$s\`"; echo "GATE_RESULT=RED"; exit 2 ;; esac; done
+[ -n "${STAGES// /}" ] || { echo "GATE_STAGES: không có giai đoạn nào"; echo "GATE_RESULT=RED"; exit 2; }
 over_budget() { [ "$BUDGET" -gt 0 ] && [ $(( $(date +%s) - START )) -ge "$BUDGET" ]; }
 
 # ---- điểm lưu -------------------------------------------------------------------------------------------------------------------------------
@@ -96,7 +100,7 @@ stage_expect() {
   local r=0
   $PY tools/check_expectations.py | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || { echo "GATE_RED: check_expectations"; r=1; }
   $PY tools/adversarial_check.py | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || { echo "GATE_RED: adversarial_check"; r=1; }
-  for t in test_check_expectations test_mut_guard test_mut_resume test_preflight test_nul_check test_gate test_require_preflight test_unsafe_inventory test_version_docs test_platform_tests test_triage_user_bugs test_deny test_tsan_inject test_secret_scan_history test_fuzz_ingest test_adversarial_check test_fuzz_loop test_nul_scan test_doc_test test_ai_guide test_gen_docs test_gate_clean test_pyfind; do
+  for t in test_check_expectations test_mut_guard test_mut_resume test_preflight test_nul_check test_gate test_require_preflight test_unsafe_inventory test_version_docs test_platform_tests test_triage_user_bugs test_main_check test_rust_test_items test_deny test_tsan_inject test_secret_scan_history test_fuzz_ingest test_adversarial_check test_fuzz_loop test_nul_scan test_doc_test test_ai_guide test_gen_docs test_gate_clean test_pyfind; do
     if [ -f "tools/$t.py" ]; then
       $PY -m unittest "tools/$t.py" 2>&1 | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || { echo "GATE_RED: unittest $t"; r=1; }
     fi
@@ -149,6 +153,7 @@ if has test; then
     if [ "$c" != 0 ]; then echo "TEST_CMD_EXIT=$c"; red "lệnh test thoát mã $c"; fi
     if [ "$n" = 0 ]; then echo "TEST_STAGE_INVALID: không có dòng \`test result\` (lỗi biên dịch/liên kết?) — KHÔNG được coi là xanh"; red "giai đoạn test không hợp lệ"; fi
     if [ "$f" != 0 ]; then red "có test đỏ ($f)"; fi
+    if ! grep -E "test result" "$OUT" | awk '{p+=$4} END {exit !(p>0)}'; then echo "TEST_STAGE_INVALID: 0 test chạy"; red "không test nào chạy"; fi
   else
     # thứ tự phụ thuộc: crate nhỏ trước; mỗi gói một đơn vị. Gói thật lấy từ `cargo metadata` để KHÔNG bỏ sót crate mới.
     PKGS=$(cargo metadata --no-deps --format-version 1 2>/dev/null | $PY -c "import sys,json; print(' '.join(p['name'] for p in json.load(sys.stdin)['packages']))")

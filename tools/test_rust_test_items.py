@@ -50,7 +50,7 @@ class TestItems(unittest.TestCase):
         self.assertEqual([h["text"] for h in fo.scan()], ["x.unwrap_or(7)", "x.unwrap_or(9)"])
 
     def test_mutants_are_generated_after_a_test_item(self):
-        lines = {m[1] + 1 for m in mut.gen_file(self.path)}
+        lines = {m[1] + 1 for m in mut.gen_file(self.path)[0]}
         self.assertIn(5, lines)
         self.assertNotIn(14, lines)
 
