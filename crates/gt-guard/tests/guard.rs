@@ -2432,3 +2432,20 @@ fn guardx_attribute_boundaries() {
     assert!(has(&w.check(), "GUARDX-2"));
     assert!(has(&post(&w, &pre_facts(&w.m)), "GUARDX-2"));
 }
+
+#[test]
+fn guardx2_1_global_linkage() {
+    for linkage in [
+        "available_externally",
+        "common",
+        "weak",
+        "linkonce",
+        "weak_odr",
+        "linkonce_odr",
+    ] {
+        guardx_reject(
+            &format!("@g = {linkage} global ptr null\ndefine void @f() {{ ret void }}"),
+            "GUARDX2-1",
+        );
+    }
+}
