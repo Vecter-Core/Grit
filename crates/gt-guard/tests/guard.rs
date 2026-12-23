@@ -2628,6 +2628,7 @@ fn guardx4_4_modifiers() {
 #[test]
 fn guardx4_boundaries() {
     for ir in [
+        "@str.1 = unnamed_addr constant [10 x i8] c\" = comdat \"\ndefine void @f() { ret void }",
         "@str.0 = unnamed_addr constant [2 x i8] c\"ok\"\ndefine void @f() { ret void }",
         "@static.comdat = global i64 0\ndefine void @f() {\n$entry:\nret void\n}",
     ] {
