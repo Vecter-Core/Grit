@@ -284,3 +284,22 @@ fn verx_1_discarded_result() {
         assert!(verify(&m).iter().any(|e| e.starts_with(code)), "{code}");
     }
 }
+
+#[test]
+fn verx_2_deep_parameter() {
+    use gt_glir::{Inst, Ty};
+    for depth in [10000, 500] {
+        let mut m = parse(&module("icall void (i32)(fn @id, i32 1)")).unwrap();
+        let Inst::ICall { params, .. } = &mut m.funcs[1].blocks[0].insts[0] else {
+            panic!()
+        };
+        params[0] = (0..depth).fold(Ty::I8, |t, _| Ty::Array(Box::new(t), 1));
+        let errors = verify(&m);
+        std::mem::forget(m); // Drop cũng đệ quy trên cây sâu.
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.starts_with("G0309") && e.contains("GL8"))
+        );
+    }
+}
