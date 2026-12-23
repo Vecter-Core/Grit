@@ -293,9 +293,9 @@ fn required_class(inst: &InstructionValue<'_>) -> Option<&'static str> {
         .and_then(|(_, class)| *class)
 }
 
-const UB_FLAGS: [&str; 14] = [
+const UB_FLAGS: [&str; 16] = [
     "nsw", "nuw", "exact", "nnan", "ninf", "nsz", "fast", "disjoint", "nneg", "samesign", "afn",
-    "arcp", "contract", "reassoc",
+    "arcp", "contract", "reassoc", "nusw", "inrange",
 ];
 
 /// G10 (V4-38b): khoá/giá trị thuộc tính hàm của stack probe nội tuyến, và các thuộc tính tắt/nới probe bị cấm.

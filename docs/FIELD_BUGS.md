@@ -1199,3 +1199,6 @@ Cả hai Guard bỏ qua thuộc tính hàm ngoài dạng chuỗi và dữ liệu
 
 ## FB-GUARDX-3 — Metadata trên lệnh (2026-12-23)
 Cả hai Guard nhận metadata tạo giả định về giá trị, alias và số thực. Test `guardx_instruction_metadata` gồm tám trường hợp. Chỉ nhận tên metadata lệnh `gt.obl`, vẫn kiểm lớp cho thao tác nhạy cảm. Không đối chiếu từng điểm với checker vì GuardInput chỉ mang attestation và instance.
+
+## FB-GUARDX-4 — GEP (2026-12-23)
+`nusw` trên lệnh và `inrange` trong biểu thức hằng lọt lưới chữ cả trước và sau tối ưu. Bổ sung hai từ khoá vào lưới hiện có. Giữ nguyên FB-9 và G8′ cho `inbounds` và `nuw` trên GEP. Test `guardx_gep_flags`.
