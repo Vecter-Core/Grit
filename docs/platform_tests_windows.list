@@ -1576,3 +1576,4 @@ lspx1_rechecks_dependents
 lspx2_requires_full_sync
 lspx3_bounds_disk_inputs
 lspx4_rejects_broken_headers
+lspx5_maps_localhost_and_utf16

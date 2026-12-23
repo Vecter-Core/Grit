@@ -609,3 +609,38 @@ fn lspx4_rejects_broken_headers() {
         );
     }
 }
+
+#[test]
+fn lspx5_maps_localhost_and_utf16() {
+    let u = "file://localhost/tmp/lspx5/a.gt";
+    let host = Host::new(
+        |_, inputs, _| {
+            if !inputs.iter().any(|i| i.name == "b.gt") {
+                return vec![];
+            }
+            [0, 4, 7]
+                .into_iter()
+                .map(|i| (i, i, Level::Warn, "W0000".into(), format!("byte{i}")))
+                .collect()
+        },
+        Duration::from_secs(3),
+    );
+    let mut input = cat(vec![
+        init(),
+        open("file:///tmp/lspx5/b.gt", ""),
+        open(u, "😀\r\nx"),
+    ]);
+    for (id, line, col) in [(2, 0, 1), (3, 0, 99), (4, 1, 99)] {
+        input.extend(frame(&json!({"id":id,"method":"textDocument/hover","params":{"textDocument":{"uri":u},"position":{"line":line,"character":col}}})));
+    }
+    input.extend(shutdown());
+    let (out, code) = run(input, &host);
+    assert_eq!(code, 0);
+    for (id, expected) in [(2, "byte0"), (3, "byte4"), (4, "byte7")] {
+        assert!(
+            out.iter()
+                .any(|m| m["id"] == id && m["result"].to_string().contains(expected)),
+            "{out:?}"
+        );
+    }
+}
