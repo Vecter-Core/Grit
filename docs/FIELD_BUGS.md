@@ -1196,3 +1196,6 @@ IR dựng tay hợp lệ qua cả hai Guard khi khai báo global thiếu initial
 
 ## FB-GUARDX-2 — Thuộc tính hàm (2026-12-23)
 Cả hai Guard bỏ qua thuộc tính hàm ngoài dạng chuỗi và dữ liệu prefix/prologue. Test `guardx_function_attributes` dựng từng trường hợp riêng. Chỉ nhận thuộc tính enum phù hợp khai báo runtime không trả về hoặc intrinsic LLVM, chặn prefix/prologue. Không đổi G6/G7/G10/G13/G15.
+
+## FB-GUARDX-3 — Metadata trên lệnh (2026-12-23)
+Cả hai Guard nhận metadata tạo giả định về giá trị, alias và số thực. Test `guardx_instruction_metadata` gồm tám trường hợp. Chỉ nhận tên metadata lệnh `gt.obl`, vẫn kiểm lớp cho thao tác nhạy cảm. Không đối chiếu từng điểm với checker vì GuardInput chỉ mang attestation và instance.

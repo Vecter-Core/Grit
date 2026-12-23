@@ -1122,6 +1122,22 @@ fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
                 // như LỆNH GEP: FB-9. CHỈ bỏ cụm từ GEP (`text_poison_flag`); `add nuw`/`mul nsw`... vẫn bị từ chối. G8′ (V4-13a, L17-D3): lệnh GEP
                 // KHÔNG còn được miễn lưới chữ — cờ của biểu thức hằng trong CHỈ SỐ GEP (API `api_poison_flag` không thấy) cũng bị bắt.
                 let text = inst.print_to_string().to_string();
+                // LLVM 20 in mỗi attachment dưới dạng ", !tên !N".
+                // G16 đã loại toán hạng metadata. Bỏ qua tên trích dẫn
+                // (LLVM in dấu nháy bên trong thành \22) để tránh báo giả.
+                if inst.has_metadata() {
+                    let attachments = text
+                        .split('"')
+                        .step_by(2)
+                        .map(|part| part.matches(", !").count())
+                        .sum::<usize>();
+                    let kind = m.get_context().get_kind_id(OBL_KIND);
+                    if attachments != 1 || inst.get_metadata(kind).is_none() {
+                        v.push(format!(
+                            "GUARDX-3: {fname}/{bname}: chỉ cho phép metadata !{OBL_KIND} trên lệnh"
+                        ));
+                    }
+                }
                 if let Some(tok) = api_poison_flag(&inst) {
                     v.push(format!(
                         "{fname}/{bname}: cờ sinh poison/UB `{tok}` trong `{}`",
