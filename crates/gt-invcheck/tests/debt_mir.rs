@@ -87,6 +87,30 @@ fn projected_wipe_forgets_int_and_bool_locals() {
     }
 }
 
+#[test]
+fn whole_wipe_forgets_the_local() {
+    let mut b = body(INT);
+    append(&mut b, 0, StatementKind::Wipe(place(1)));
+    assert!(!all_proven(&b), "Wipe `_1` phải quên `_1`");
+}
+
+/// Tham số bị gán hay bị mượn không ổn định.
+#[test]
+fn assigned_or_borrowed_parameters_are_not_stable() {
+    let borrowed = body("ƒ f(n: u8) → u8 ! ∅ { r ≔ &n; *r }");
+    assert_eq!(stable_params(&borrowed), Vec::<usize>::new(), "bị mượn");
+    let mut assigned = body("ƒ f(n: u8) → u8 ! ∅ { μm ≔ 0u8; m ← m + 1u8; m }");
+    let value = Operand::Const(Const::Int {
+        bits: 3,
+        ty: IntTy::U8,
+    });
+    prepend(
+        &mut assigned,
+        StatementKind::Assign(place(1), Rvalue::Use(value)),
+    );
+    assert_eq!(stable_params(&assigned), Vec::<usize>::new(), "bị gán");
+}
+
 fn place(l: u32) -> Place {
     Place {
         local: Local(l),
@@ -170,8 +194,13 @@ fn writes_through_a_slice_keep_its_length() {
             })
         })
         .expect("có lần ghi qua lát");
+    // `Wipe` đứng TRƯỚC khi độ dài được đọc lại cho `Assert` kế tiếp
     let mut wiped = base.clone();
-    append(&mut wiped, bb, StatementKind::Wipe(target.clone()));
+    let source = wiped.blocks[bb].statements[0].source;
+    let kind = StatementKind::Wipe(target.clone());
+    wiped.blocks[bb]
+        .statements
+        .insert(0, Statement { kind, source });
     assert!(all_proven(&wiped), "Wipe qua lát");
     let mut called = base.clone();
     let dest = called

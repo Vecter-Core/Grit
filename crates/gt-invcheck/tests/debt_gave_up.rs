@@ -41,6 +41,24 @@ fn asserts_not_visited_in_the_final_pass_are_reported_unproven() {
         all.iter().map(|&bb| (bb, "overflow")).collect::<Vec<_>>()
     );
     assert!(out.asserts.iter().all(|a| !a.2));
+    assert_eq!(out.dead_asserts, 0, "khối tới được không phải assert chết");
+}
+
+/// `Assert` ở khối không tới được: dòng "đã chứng minh" (tầm thường) và được đếm riêng.
+#[test]
+fn an_unreachable_assert_is_counted_as_dead() {
+    let mut b = body("ƒ f(a: i32) → i32 ! ∅ { a + 1 }");
+    let reachable = check_body(&b, &[], &Options::default());
+    assert_eq!((reachable.dead_asserts, reachable.asserts.len()), (0, 1));
+    assert!(!reachable.asserts[0].2);
+    // bản sao của khối có `Assert`, không cạnh nào tới
+    let copy = b.blocks[assert_blocks(&b)[0] as usize].clone();
+    let dead = b.blocks.len() as u32;
+    b.blocks.push(copy);
+    let out = check_body(&b, &[], &Options::default());
+    assert_eq!(out.dead_asserts, 1);
+    assert_eq!(out.asserts.len(), 2);
+    assert!(out.asserts.iter().any(|a| a.0 == dead && a.2));
 }
 
 #[test]
