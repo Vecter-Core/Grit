@@ -1269,3 +1269,7 @@ Tại 1ccaba2b, lần lượt đảo riêng diff lib.rs của từng commit rồ
 | GUARDX2-5 | 1ccaba2b | guardx2_5_backend_calls | 101 |
 
 Quét lại IR lưu từ GUARDX và bổ sung resx3.gt (MIR, GLIR × Dev, Release, ReleaseO2, trước và sau nếu có tối ưu). Không thấy ba khoá của GUARDX2-5.
+
+### FB-GUARDX3-6 (2026-12-23)
+
+LLVM 20 in tên metadata `!m\20-prefix` không có ngoặc kép. Guard báo giả GUARDX-2 (test guardx3_escaped_metadata_names đỏ, exit 101). Khi bỏ tên metadata, tiêu thụ trọn từng escape gồm dấu gạch chéo ngược và hai chữ số hex. Test kiểm cả trước và sau tối ưu.
