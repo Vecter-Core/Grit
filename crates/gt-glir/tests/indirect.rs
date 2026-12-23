@@ -222,10 +222,15 @@ entry:
             }
         }
         let data = "global @g = ff\n";
-        let with_data = s.replace("glir 1\n", &format!("glir 1\n{data}"))
-            .replace(&format!("fn @main() -> {t} {{"), &format!("fn @main() -> {t} {{\nslot $s: ptr"));
+        let with_data = s.replace("glir 1\n", &format!("glir 1\n{data}")).replace(
+            &format!("fn @main() -> {t} {{"),
+            &format!("fn @main() -> {t} {{\nslot $s: ptr"),
+        );
         for ptr in ["@g", "$s"] {
-            reject(&with_data.replace(&format!(")({target},"), &format!(")({ptr},")), "G0117");
+            reject(
+                &with_data.replace(&format!(")({target},"), &format!(")({ptr},")),
+                "G0117",
+            );
         }
         reject(&with_data.replace("global @g", "global @pick"), "G0107");
         for mutant in [
