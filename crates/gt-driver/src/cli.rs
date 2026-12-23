@@ -751,6 +751,7 @@ mod fmt_invariant_tests {
     fn fmt_refuses_an_output_that_changes_check_results() {
         let ok = "ƒ main() → u32 ! ∅ { 0u32 }\n";
         let bad = "ƒ main() → u32 ! ∅ { 0u32 \n";
+        assert!(fmt_preserves_check("bad-name.gt", ok, ok, 1).is_err());
         assert!(fmt_preserves_check("main.gt", ok, ok, 1).is_ok());
         assert!(fmt_preserves_check("main.gt", ok, bad, 1).is_err());
         assert!(fmt_preserves_check("main.gt", bad, ok, 1).is_err());
