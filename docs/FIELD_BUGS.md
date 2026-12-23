@@ -1153,3 +1153,22 @@ Kiểm chiều cao còn lại khi dùng memo bố cục và trọng số để g
 - Trong `(1⏎// c1⏎) // c2⏎+ 2`, chú thích dòng riêng gắn trước `+`, còn chú thích cuối dòng gắn sau `1`. Khi bỏ ngoặc, printer in c2 trước c1 nên `verify` từ chối.
 - Sửa ở `bf1addd0`. Nếu giữa hai token đã có chú thích dòng riêng thì thêm chú thích sau ngoặc vào cuối nhóm đó. Giữ nguyên `verify` và E1301.
 - Hồi quy `mixed_comments_on_removed_parens_stay_in_order` và oracle `comments_around_redundant_parens_roundtrip` (đỏ ở `20aa39a3`). Oracle sinh cả hai dạng quanh ngoặc thừa, so AST, dãy chú thích và kết quả hai lần định dạng. Tắt riêng C2 làm cả hai test thất bại, test C1 vẫn qua.
+## FB-LSPX-1 — kiểm lại tài liệu cùng thư mục khi bộ đệm đổi (2026-12-23)
+
+Trước đây chỉ URI được sửa đổi thế hệ nên tài liệu gọi hàm có thể nhận kết quả cũ. Đổi thế hệ và gộp hàng chờ theo thư mục. Hồi quy trong `lsp_serve::lspx1_rechecks_dependents`.
+
+## FB-LSPX-2 — báo E9901 khi mất đồng bộ văn bản (2026-12-23)
+
+Máy chủ dùng đoạn thay đổi như toàn văn hoặc bỏ qua thay đổi rỗng. Đánh dấu thiếu văn bản cho đến lần đồng bộ đầy đủ và bỏ qua URI chưa mở. Hồi quy trong `lsp_serve::lspx2_requires_full_sync`.
+
+## FB-LSPX-3 — đọc tệp thường ngoài khóa và giới hạn tổng byte (2026-12-23)
+
+Đọc đĩa dưới khóa không có trần có thể làm treo máy chủ. Chụp bộ đệm trước khi đọc, trừ URI và đầu vào khỏi ngân sách, báo E9901 nếu không dựng được đầu vào. Hồi quy trong `lsp_serve::lspx3_bounds_disk_inputs`.
+
+## FB-LSPX-4 — từ chối tiêu đề bị cắt và độ dài mâu thuẫn (2026-12-23)
+
+EOF giữa tiêu đề từng kết thúc phiên bình thường và độ dài sau ghi đè độ dài trước. Chỉ chấp nhận EOF ở đầu khung và các độ dài nhất quán. Hồi quy trong `lsp_serve::lspx4_rejects_broken_headers`.
+
+## FB-LSPX-5 — kẹp cột UTF-16 và nhận diện URI localhost (2026-12-23)
+
+Hover bỏ sót cuối dòng và nhảy qua ký tự ngoài BMP. Lùi về biên ký tự, kẹp ở cuối dòng và chuẩn hóa localhost trước khi ghép mô-đun. Hồi quy trong `lsp_serve::lspx5_maps_localhost_and_utf16`.

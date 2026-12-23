@@ -494,3 +494,153 @@ fn a_broken_output_pipe_ends_the_server_with_code_1() {
     );
     assert_eq!(code, 1);
 }
+
+#[test]
+fn lspx1_rechecks_dependents() {
+    let a = "file:///tmp/lspx1/a.gt";
+    let b = "file:///tmp/lspx1/b.gt";
+    let close =
+        frame(&json!({"method":"textDocument/didClose","params":{"textDocument":{"uri":b}}}));
+    for (before, event, expected) in [
+        (vec![], open(b, "new"), "new"),
+        (open(b, "old"), change(b, 2, "new"), "new"),
+        (open(b, "old"), close, "missing"),
+    ] {
+        let host = Host::new(
+            |me, inputs, _| {
+                if me != "a.gt" {
+                    return vec![];
+                }
+                std::thread::sleep(Duration::from_millis(300));
+                marker(
+                    me,
+                    inputs
+                        .iter()
+                        .find(|i| i.name == "b.gt")
+                        .map_or("missing", |i| &i.text),
+                )
+            },
+            Duration::from_secs(5),
+        );
+        let (out, code) = run_delayed(
+            vec![
+                (
+                    0,
+                    cat(vec![init(), before, open(a, "ƒ g() → u32 ! ∅ { b::f() }")]),
+                ),
+                (120, cat(vec![event, shutdown()])),
+            ],
+            &host,
+        );
+        assert_eq!(code, 0);
+        let ps = publishes(&out, a);
+        assert_eq!(ps.len(), 1, "{out:?}");
+        assert_eq!(
+            ps[0]["params"]["diagnostics"][0]["message"],
+            format!("checked:{expected}")
+        );
+    }
+}
+
+#[test]
+fn lspx2_requires_full_sync() {
+    let u = "file:///tmp/lspx2/a.gt";
+    let host = Host::new(|_, _, _| vec![], Duration::from_secs(2));
+    for changes in [
+        json!([{"range":{},"text":"partial"}]),
+        json!([]),
+        json!([{}]),
+    ] {
+        let bad = frame(
+            &json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":u},"contentChanges":changes}}),
+        );
+        let (out, code) = run(cat(vec![init(), open(u, "ok"), bad, shutdown()]), &host);
+        assert_eq!(code, 0);
+        assert_eq!(
+            publishes(&out, u).last().unwrap()["params"]["diagnostics"][0]["code"],
+            "E9901",
+            "{out:?}"
+        );
+    }
+    let (out, code) = run(cat(vec![init(), change(u, 2, "ghost"), shutdown()]), &host);
+    assert_eq!(code, 0);
+    assert!(publishes(&out, u).is_empty());
+}
+
+#[test]
+fn lspx3_bounds_disk_inputs() {
+    let dir = std::env::temp_dir().join(format!("grit-lspx3-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("b.gt");
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(gt_driver::lsp::MAX_TOTAL_BYTES as u64)
+        .unwrap();
+    let uri = format!(
+        "file:///{}/a.gt",
+        dir.to_string_lossy()
+            .replace('\\', "/")
+            .trim_start_matches('/')
+    );
+    let host = Host::new(|_, _, _| vec![], Duration::from_secs(2));
+    let (out, code) = run(cat(vec![init(), open(&uri, "a"), shutdown()]), &host);
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+    assert_eq!(code, 0);
+    assert_eq!(
+        publishes(&out, &uri).last().unwrap()["params"]["diagnostics"][0]["code"],
+        "E9901"
+    );
+}
+
+#[test]
+fn lspx4_rejects_broken_headers() {
+    for suffix in [
+        "Content-Length: 2\r\n",
+        "Content-Length: 5\r\nContent-Length: 2\r\n\r\n{}",
+    ] {
+        assert_eq!(
+            run(
+                cat(vec![init(), shutdown(), suffix.as_bytes().to_vec()]),
+                &Host::standard()
+            )
+            .1,
+            1
+        );
+    }
+}
+
+#[test]
+fn lspx5_maps_localhost_and_utf16() {
+    let u = "file://localhost/tmp/lspx5/a.gt";
+    let host = Host::new(
+        |_, inputs, _| {
+            if !inputs.iter().any(|i| i.name == "b.gt") {
+                return vec![];
+            }
+            [0, 4, 7]
+                .into_iter()
+                .map(|i| (i, i, Level::Warn, "W0000".into(), format!("byte{i}")))
+                .collect()
+        },
+        Duration::from_secs(3),
+    );
+    let mut input = cat(vec![
+        init(),
+        open("file:///tmp/lspx5/b.gt", ""),
+        open(u, "😀\r\nx"),
+    ]);
+    for (id, line, col) in [(2, 0, 1), (3, 0, 99), (4, 1, 99)] {
+        input.extend(frame(&json!({"id":id,"method":"textDocument/hover","params":{"textDocument":{"uri":u},"position":{"line":line,"character":col}}})));
+    }
+    input.extend(shutdown());
+    let (out, code) = run(input, &host);
+    assert_eq!(code, 0);
+    for (id, expected) in [(2, "byte0"), (3, "byte4"), (4, "byte7")] {
+        assert!(
+            out.iter()
+                .any(|m| m["id"] == id && m["result"].to_string().contains(expected)),
+            "{out:?}"
+        );
+    }
+}
