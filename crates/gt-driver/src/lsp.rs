@@ -288,6 +288,9 @@ fn build_inputs(uri: &str, docs: &BTreeMap<String, Doc>) -> Option<Snap> {
     let path = uri_to_path(uri)?;
     let mut remaining = MAX_TOTAL_BYTES;
     for (u, doc) in docs {
+        if uri_to_path(u)?.parent() != path.parent() {
+            continue;
+        }
         remaining = remaining.checked_sub(u.len() + doc.text.as_deref().map_or(0, str::len))?;
     }
     let (edition, std) = project(&path, &mut remaining)?;

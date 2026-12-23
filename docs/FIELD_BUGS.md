@@ -1228,3 +1228,7 @@ Tài liệu thứ 257 bị quên, tệp anh em vẫn được kiểm với đầ
 ## FB-LSPX-10 — lưu không loại kết quả cũ (2026-12-23)
 
 Lưu a khi đang kiểm b vẫn phát `checked:stale` cho b. Tăng thế hệ và xếp kiểm lại cả thư mục cho mỗi didSave của tài liệu đang mở. Hồi quy `lspx10_save_discards_running_check_and_refreshes_siblings`.
+
+## FB-LSPX-11 — trừ bộ đệm ngoài thư mục khỏi ngân sách ảnh chụp (2026-12-23)
+
+Hai tệp ở thư mục khác chiếm gần 64 MiB làm dự án nhỏ bị E9901 dù kiểm thư mục xanh. Giữ trần tổng URI và văn bản mở, tính riêng ngân sách ảnh chụp gồm bộ đệm cùng thư mục, manifest, tên và văn bản đầu vào đĩa. Hồi quy `lspx11_other_buffers_do_not_consume_snapshot_budget`.
