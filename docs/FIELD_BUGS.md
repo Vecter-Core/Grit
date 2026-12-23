@@ -1353,3 +1353,7 @@ Phòng ngừa, chưa tái hiện được lỗi quan sát thấy: `dec_rounded_i
 
 - `n.next ← &n` từng qua M6 vì tập khoản vay trước lệnh chưa chứa khoản vay của vế phải. Kiểm thêm ghi nông của đích với chính khoản vay mới bằng quy tắc xung đột hiện có. Mẫu E0406_self_field.
 - Oracle động không tạo được seed đệ quy của mẫu. Bộ sinh tĩnh trong same_stmt đòi E0406 với tám độ sâu chiếu. Trước sửa đỏ ở độ sâu 0, sau sửa qua cả tám.
+
+## FB-OLDX-2 — hai lát chung từ một tham chiếu độc quyền (2026-12-23)
+
+- `sum(r, r)` với `r: &![i32; 2]` và hai đích `&[i32]` bị E0402 vì MIR tái mượn độc quyền hai lần trước khi tạo lát. Theo ADR-C15, mượn lát chung trực tiếp trên chỗ nguồn. Mẫu oldx_shared_slices.

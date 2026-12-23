@@ -923,20 +923,28 @@ impl Builder<'_> {
     /// `Subslice`), nên M6/M7 và mọi backend xử lý như lát con người dùng viết (GÓI 12).
     fn unsize_of(&mut self, e: &Expr, unique: bool) -> R<Operand> {
         self.unsize_busy.insert(e.id);
-        // V3-34a: nguồn `&!` (cả khi đích là `&[T]` dùng chung) phải được TÁI MƯỢN, không move (`r` còn dùng được sau lời gọi)
-        let inner = if self.is_unique_ref_place(e)? {
-            self.as_coerced_operand(e)
-        } else {
-            self.as_operand(e)
-        };
+        // ADR-C15: mượn trực tiếp lát trên chỗ nguồn, không tạo
+        // khoản vay độc quyền trung gian khi đích chỉ đọc.
+        let src = self.ty_of(e)?;
+        if self.is_unique_ref_place(e)? && !unique {
+            let p = self.as_place(e)?;
+            self.unsize_busy.remove(&e.id);
+            return self.unsize_place(p, src, unique);
+        }
+        let inner = self.as_coerced_operand(e);
         self.unsize_busy.remove(&e.id);
         let o = inner?;
-        let src = self.ty_of(e)?;
         self.unsize_from(o, src, unique)
     }
 
     /// Phần ép `&[T; N]` → `&[T]` của `unsize_of`, tách ra để dùng cả khi toán hạng đã được hạ sẵn (luật kéo dài tạm của `x: &[T] ≔ &[…]`).
     fn unsize_from(&mut self, o: Operand, src: Ty, unique: bool) -> R<Operand> {
+        let holder = self.temp(src.clone());
+        self.assign(Place::local(holder), Rvalue::Use(o));
+        self.unsize_place(Place::local(holder), src, unique)
+    }
+
+    fn unsize_place(&mut self, place: Place, src: Ty, unique: bool) -> R<Operand> {
         let elem = match &src {
             Ty::Ref(_, a) => match a.as_ref() {
                 Ty::Array(t, _) => (**t).clone(),
@@ -944,9 +952,7 @@ impl Builder<'_> {
             },
             _ => return ice(format!("ép unsize từ kiểu không phải tham chiếu {src:?}")),
         };
-        let holder = self.temp(src.clone());
-        self.assign(Place::local(holder), Rvalue::Use(o));
-        let base = Place::local(holder).project(PlaceElem::Deref);
+        let base = place.project(PlaceElem::Deref);
         let from = self.usize_temp(Operand::Const(int_const(0, IntTy::Usize)));
         let len = self.temp(Ty::Int(IntTy::Usize));
         self.assign(Place::local(len), Rvalue::Len(base.clone()));
