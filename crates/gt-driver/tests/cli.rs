@@ -596,3 +596,31 @@ fn the_interpreter_drops_an_owned_secret_once() {
         .expect("chạy");
     assert_eq!(code(&o), 0, "{}", err(&o));
 }
+
+#[cfg(feature = "llvm")]
+#[test]
+fn drvx_raw_output() {
+    let src = write(
+        &scratch("raw"),
+        "main.gt",
+        r#"ƒ main() → u8 ! {io} { out ≔ root_out(); out.write_str("truoc\n"); out.write_bytes(&[255u8]); out.write_str("sau\n"); 1u8 }"#,
+    );
+    for json in [false, true] {
+        let mut c = gritc();
+        c.args(["run", "--backend=llvm"]).arg(&src);
+        if json {
+            c.arg("--json");
+        }
+        let o = c.output().unwrap();
+        assert_eq!(code(&o), 0, "{}", err(&o));
+        if json {
+            assert!(
+                std::str::from_utf8(&o.stdout)
+                    .unwrap()
+                    .starts_with("truoc\n�sau\n")
+            );
+        } else {
+            assert!(o.stdout.starts_with(b"truoc\n\xffsau\n"));
+        }
+    }
+}
