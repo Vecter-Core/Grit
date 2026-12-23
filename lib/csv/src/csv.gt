@@ -85,7 +85,7 @@
 ◈ ƒ field_raw<'a>(t: &Table<'a>, r: usize, f: usize) → Option<&'a [u8]> ! ∅ {
   ⌥ cell(t,r,f) { None ↦ None, Some(x) ↦ Some(&t.src[x.lo..x.hi]) }
 }
-// Nối nội dung đã giải, false nếu thiếu ô. Chỉ abort khi cấp phát.
+// Nối nội dung đã giải, false nếu thiếu ô. Với dấu phân cách hợp lệ, chỉ abort khi cấp phát.
 ◈ ƒ field_into<'a,'b>(t: &Table<'a>, r: usize, f: usize, out: &!Vec<'b,u8>) → bool ! {mem} {
   ⌥ cell(t,r,f) { None ↦ false, Some(x) ↦ {
     μi ≔ ⎇ x.quoted { x.lo + 1usize } ⇝ { x.lo };
@@ -124,8 +124,11 @@
   }
   false
 }
-// Nối một ô, nhân đôi ngoặc. Chỉ abort khi cấp phát.
+// Dấu phân cách mà `parse` nhận. Hàm riêng vì `out` không sao chép được nên hàm ghi không tự mang tiền điều kiện kiểm lúc chạy.
+ƒ need_separator(sep: u8) ! ∅ ⊳ sep < 128u8 ∧ sep != 34u8 ∧ sep != 13u8 ∧ sep != 10u8 { }
+// Nối một ô, nhân đôi ngoặc. Với dấu phân cách hợp lệ, chỉ abort khi cấp phát.
 ◈ ƒ write_field_into<'a>(out: &!Vec<'a,u8>, s: &[u8], sep: u8) ! {mem} {
+  need_separator(sep);
   q ≔ needs_quotes(s,sep);
   ⎇ q { out.push(34u8); } ⇝ { }
   μi ≔ 0usize;
@@ -136,8 +139,9 @@
   }
   ⎇ q { out.push(34u8); } ⇝ { }
 }
-// Nối một hàng kèm CRLF. Chỉ abort khi cấp phát.
+// Nối một hàng kèm CRLF. Với dấu phân cách hợp lệ, chỉ abort khi cấp phát.
 ◈ ƒ write_record_into<'a>(out: &!Vec<'a,u8>, parts: &[&[u8]], sep: u8) ! {mem} {
+  need_separator(sep);
   μi ≔ 0usize;
   ⟳ i < parts.len() ↓ parts.len() - i {
     ⎇ i != 0usize { out.push(sep); } ⇝ { }

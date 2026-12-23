@@ -1321,3 +1321,30 @@ Cùng lô, phòng ngừa: `gritrt_secret_wipe` dừng với mã 70 khi độ dà
 4. `mut.py` ghi `killed` khi đột biến không biên dịch được mà đầu ra có chữ `panicked`, hoặc khi lệnh test bị giết vì hết bộ nhớ. Nay ghi `invalid`.
 
 Test đỏ trước, xanh sau: `tools/test_gate.py`, `tools/test_main_check.py`, `tools/test_rust_test_items.py` (hai tệp sau nay nằm trong giai đoạn `expect`). CHƯA KIỂM: các sổ đột biến cũ có dòng nào bị ghi `killed` oan theo mục 4 không.
+### FB-DRVX-1 (2026-12-23) — giữ nguyên byte của chương trình LLVM
+drvx_raw_output kiểm byte 255 giữa hai chuỗi và UTF-8 thay thế trong JSON. Đọc/ghi lỗi trả Internal. Đo rec(1000000) có ↓ trên Linux dev, interpreter 71, LLVM 0 trả 1000000 (xem giới hạn ngăn xếp trong KNOWN_LIMITATIONS.md).
+
+### FB-DRVX-2 (2026-12-23) — báo lỗi dùng sai khi đối số không phải UTF-8
+drvx_bad_arg kiểm đối số Unix chứa byte FF, trước panic 101, nay thoát 3.
+
+### FB-DRVX-3 (2026-12-23) — tệp tạm cạnh đích
+
+fmt từng thay symlink và cùng build ghi đè tệp .tmp/.obj có sẵn. Tạo độc quyền, dọn bằng Drop, fmt theo đích thật. drvx_fmt_link và drvx_neighbors đỏ trên e3cb14ff, xanh sau sửa.
+
+### FB-DRVX-4 (2026-12-23) — cờ CLI và báo cáo
+
+Từ chối cờ ngoài lệnh kể cả giá trị mặc định, đối số thừa, in hạng khi run và báo đúng backend khi build đỏ. Bỏ --backend=interpreter thừa ở check trong tools/scale_probe.py và tools/limits_probe.py. drvx_flags, drvx_verbose, drvx_backend đỏ trước và xanh sau sửa.
+
+### FB-DRVX-5 (2026-12-23) — không coi hai lượt check thất bại là bằng nhau
+
+Tên bad-name.gt làm check trả None. fmt_preserves_check nay đòi có kết quả trước khi so sánh. Test fmt_refuses_an_output_that_changes_check_results đỏ rồi xanh. fmt --check trên tệp chuẩn đổi LF thành CRLF trả 0 vì chuẩn hoá trước khi so. Không đổi xử lý sản phẩm cũ khi check đỏ. Nếu không khởi chạy được linker, object tạm đã được Drop ở mục 3.
+
+### FB-STDX-1 (2026-12-23) — csv ghi được tệp mà chính nó không đọc lại được
+
+`write_field_into`/`write_record_into` nhận dấu phân cách `"`, CR, LF hoặc byte ≥ 128 trong khi `parse` từ chối chúng. Nay cả hai gọi `need_separator(sep)` có tiền điều kiện `⊳` (đặt thẳng `⊳` lên hàm nhận `&!Vec` thì E0902). Test 07948893 đỏ trước, xanh sau 981b04f0. Cùng commit: `string_into`/`write_doc_into` của json tách vòng đời của bộ đệm ra (trước đó bắt `out` sống bằng văn bản nguồn).
+
+Phòng ngừa, chưa tái hiện được lỗi quan sát thấy: `dec_rounded_int` bão hoà từ dp = 20; khoảng Dragon4 của số chuẩn nhỏ nhất 2^-1022 đối xứng (chuỗi in ra không đổi); `gt-rank` dùng `unsigned_abs` cho hằng bước.
+
+### FB-DRVX-7 (2026-12-23) — trait của người dùng cho `Atomic` bị E0503 oan khi gọi bằng dấu chấm
+
+`c.mark(pick(false))` với `⊐ Tag for Atomic<u32>` phân giải thẳng tới thành viên impl, `gt-conc` coi đó là thao tác nguyên tử vì chỉ xét kiểu `Self`. Dạng `Tag::mark(&c, …)` không bị. Nay chỉ xét impl riêng của `Atomic`. Mẫu `E0503_ok_user_trait_on_atomic.gt` đỏ trước, xanh sau; `E0503_inside_user_trait_on_atomic.gt` khoá việc thân trait vẫn bị kiểm (chuyển tiếp ordering từ tham số vào `store`).

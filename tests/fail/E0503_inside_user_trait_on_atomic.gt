@@ -1,0 +1,5 @@
+// expect: fail E0503
+// note: E0503: thân của trait người dùng vẫn bị kiểm: chuyển tiếp ordering nhận từ tham số vào `Atomic::store`
+⊏ Tag { ƒ put(&self, o: AtomicOrdering) ! ∅; }
+⊐ Tag for Atomic<u32> { ƒ put(&self, o: AtomicOrdering) ! ∅ { self.store(1u32, o); } }
+ƒ main() → u32 ! ∅ { c ≔ Atomic::new(3u32); c.put(AtomicOrdering::Acquire); 0u32 }

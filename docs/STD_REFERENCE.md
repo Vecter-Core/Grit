@@ -391,7 +391,7 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ f64_fill(buf_: &![u8; 32], p: usize, c: u8, cnt: usize) → usize ! ∅` — `c` lặp `cnt` lần
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ f64_put_exp(buf_: &![u8; 32], p: usize, ex: i64) → usize ! ∅` — số mũ thập phân của dạng khoa học: dấu `-` nếu âm, rồi các chữ số (V4-30: độ lớn `(−(ex+1)) + 1` như `fmt_i64` ⇒ đúng cả với `i64::MIN`)
+- `ƒ f64_put_exp(buf_: &![u8; 32], p: usize, ex: i64) → usize ! ∅` — số mũ thập phân của dạng khoa học: dấu `-` nếu âm, rồi các chữ số (V4-30: độ lớn `(−(ex+1)) + 1` như `fmt_i64` ⇒ đúng cả với `i64::MIN`). Cần tối đa 20 ô từ `p`
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ f64_layout(buf_: &![u8; 32], p0: usize, ds: &[u8; 24], n: usize, k: i64) → usize ! ∅` — bố cục của `{:?}`: k > 16 hoặc k < −3 (|x| ≥ 1e16 hoặc < 1e-4) ⇒ dạng khoa học `d.ddde±x`, ngược lại thập phân với ít nhất một chữ số sau dấu chấm
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
@@ -407,7 +407,7 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ dec_round_up(a: &F64Dec, nd: i64) → bool ! ∅` — có làm tròn LÊN tại chữ số thứ `nd` (đếm từ 0)? hoà đúng nửa ⇒ về chẵn (cờ cắt ⇒ lên)
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ dec_rounded_int(a: &F64Dec, dp: i64, ndg: usize) → u64 ! ∅` — phần nguyên đã làm tròn (dp ≤ 20, tránh tràn); dp < 0 ⇒ 0 (giá trị < 0,1 không làm tròn lên)
+- `ƒ dec_rounded_int(a: &F64Dec, dp: i64, ndg: usize) → u64 ! ∅` — phần nguyên đã làm tròn (dp ≤ 19, tránh tràn; lớn hơn thì bão hoà); dp < 0 ⇒ 0 (giá trị < 0,1 không làm tròn lên)
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ dec_normalize(a: &!F64Dec) → i64 ! ∅` — dịch tới khi 0,5 ≤ giá trị < 1 (dp = 0, d[0] ≥ 5); trả số mũ nhị phân đã cộng
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)

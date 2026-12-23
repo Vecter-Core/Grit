@@ -306,11 +306,9 @@ pub fn build_exe_profile(
 /// GLIR→LLVM — chỉ có trong test, ADR-P2-02 điều kiện (i) — liên kết ĐÚNG như đường hiện có). Lỗi ⇒ không có `out`.
 pub fn link_object(object: &[u8], out: &Path) -> Result<(), NativeError> {
     let rt = rt_lib()?;
-    let mut obj = out.as_os_str().to_owned();
-    obj.push(".obj");
-    let obj = PathBuf::from(obj);
-    std::fs::write(&obj, object)
-        .map_err(|e| NativeError::Link(format!("không ghi được {}: {e}", obj.display())))?;
+    let temp = crate::runner::neighbor(out, object, "obj")
+        .map_err(|e| NativeError::Link(format!("không ghi được object: {e}")))?;
+    let obj = temp.0.as_path();
     let mut cmd = linker()?;
     // /Brepro: bỏ dấu thời gian khỏi PE ⇒ cùng nguồn cho cùng nhị phân (tái lập, M11); không sinh PDB nên không rò đường dẫn
     #[cfg(windows)]
@@ -318,7 +316,7 @@ pub fn link_object(object: &[u8], out: &Path) -> Result<(), NativeError> {
         .arg("/Brepro")
         .arg("/SUBSYSTEM:CONSOLE")
         .arg(format!("/OUT:{}", out.display()))
-        .arg(&obj)
+        .arg(obj)
         .arg(&rt)
         .args([
             "kernel32.lib",
@@ -333,7 +331,7 @@ pub fn link_object(object: &[u8], out: &Path) -> Result<(), NativeError> {
         .arg("-Wl,--build-id=none")
         .arg("-o")
         .arg(out)
-        .arg(&obj)
+        .arg(obj)
         .arg(&rt)
         .args(["-lpthread", "-ldl", "-lm"]);
     let mut r = cmd.output();
@@ -346,7 +344,7 @@ pub fn link_object(object: &[u8], out: &Path) -> Result<(), NativeError> {
         std::thread::sleep(std::time::Duration::from_millis(300 * k));
         r = cmd.output();
     }
-    let _ = std::fs::remove_file(&obj);
+
     match r {
         Ok(o) if o.status.success() && out.is_file() => Ok(()),
         Ok(o) => {
@@ -371,6 +369,15 @@ pub fn run_exe(exe: &Path) -> RunReport {
 /// Như [`run_exe`] nhưng quá hạn ⇒ giết tiến trình và trả [`RunEnd::Limit`] (dùng cho kiểm thử ngẫu nhiên: không để treo).
 #[must_use]
 pub fn run_exe_timeout(exe: &Path, limit: Option<std::time::Duration>) -> RunReport {
+    run_with_output(exe, limit, false)
+}
+
+pub(crate) fn run_with_output(
+    exe: &Path,
+    limit: Option<std::time::Duration>,
+    json: bool,
+) -> RunReport {
+    use std::io::Write;
     let side = |ext: &str| {
         let mut p = exe.as_os_str().to_owned();
         p.push(ext);
@@ -406,16 +413,27 @@ pub fn run_exe_timeout(exe: &Path, limit: Option<std::time::Duration>) -> RunRep
         }
     })();
     let value = std::fs::read_to_string(&result_file).ok();
-    let err = std::fs::read_to_string(&err_file).unwrap_or_default();
-    let out = std::fs::read_to_string(&out_file).unwrap_or_default();
+    let streams =
+        std::fs::read(&err_file).and_then(|err| std::fs::read(&out_file).map(|out| (err, out)));
     for f in [&result_file, &out_file, &err_file] {
         let _ = std::fs::remove_file(f);
     }
     match spawn {
         Ok(st) => {
-            eprint!("{err}");
-            print!("{out}");
-            let end = crate::verdict::run_end_from_exit(st.code(), &err);
+            let forward = || -> std::io::Result<RunEnd> {
+                let (err, out) = streams?;
+                let msg = String::from_utf8_lossy(&err);
+                if json {
+                    std::io::stderr().write_all(msg.as_bytes())?;
+                    std::io::stdout().write_all(String::from_utf8_lossy(&out).as_bytes())?;
+                } else {
+                    std::io::stderr().write_all(&err)?;
+                    std::io::stdout().write_all(&out)?;
+                }
+                Ok(crate::verdict::run_end_from_exit(st.code(), &msg))
+            };
+            let end =
+                forward().unwrap_or_else(|e| RunEnd::Internal(format!("lỗi đọc/ghi đầu ra: {e}")));
             RunReport { end, value }
         }
         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => RunReport {

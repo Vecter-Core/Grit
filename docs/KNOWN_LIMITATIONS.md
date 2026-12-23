@@ -504,3 +504,4 @@ Khi một ràng buộc impl còn chứa biến suy luận, M4 giữ ứng viên 
 Trong hàm khởi tạo static, G0112 xét mọi thân hàm nếu đích icall không phải hằng hàm trực tiếp. Vì vậy một hàm không thể được gọi trong thực tế nhưng đọc static chưa khởi tạo cũng có thể làm module bị từ chối. Kiểu ptr không chứng minh được đích động. Thông dịch kiểm lại thân và chữ ký khi gọi, sai thì Ub. Chưa hạ icall từ MIR hoặc sang LLVM, trần lớp thiếu chữ ký vẫn là 7.
 
 - GUARDX2-5 (2026-12-23) — Guard đã chặn `instrument-function-entry-inlined`, `instrument-function-exit-inlined` và `split-stack` cả sau tối ưu. G7 vẫn cho phép các khoá chuỗi khác ngoài những khoá bị cấm riêng.
+- **json: duyệt theo chỉ số là O(k²) (2026-12-23).** `Doc::child`/`key_at`/`value_at` đi từ phần tử đầu tới chỉ số mỗi lần gọi. Mảng lớn duyệt bằng chỉ số sẽ chậm; hướng sửa ở `docs/OPEN_QUESTIONS.md` mục DRVX 8(e).

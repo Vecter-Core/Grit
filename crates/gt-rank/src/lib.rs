@@ -163,7 +163,7 @@ pub fn guess(body: &Body) -> Guess {
                 | Rvalue::CheckedBinaryOp(BinOp::Add | BinOp::Sub, _, c) = rv
                     && let Some(Term::Int(k)) = op_term(body, c, &al)
                     && let Some(k) = k.to_i128()
-                    && (2..=8).contains(&k.abs())
+                    && (2..=8).contains(&k.unsigned_abs())
                 {
                     moduli.insert(k.abs());
                 }

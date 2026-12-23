@@ -327,7 +327,7 @@
     }
   }
   // Nối UTF-8 đã giải. {mem}, chỉ abort do cấp phát.
-  ƒ string_into(&self,n: usize,out: &!Vec<'a,u8>) → bool ! {mem} {
+  ƒ string_into<'b>(&self,n: usize,out: &!Vec<'b,u8>) → bool ! {mem} {
     ⌥ self.kind(n) {
       Some(Kind::String) ↦ {
         x ≔ self.nodes.as_slice()[n];
@@ -363,7 +363,7 @@
 
 // Nối cây con, bỏ khoảng trắng ngoài chuỗi, giữ nguyên escape và số.
 // Chỉ số sai không ghi gì. {mem}, chỉ abort do cấp phát.
-◈ ƒ write_doc_into<'a>(out: &!Vec<'a,u8>, d: &Doc<'a>, n: usize) ! {mem} {
+◈ ƒ write_doc_into<'a,'b>(out: &!Vec<'b,u8>, d: &Doc<'a>, n: usize) ! {mem} {
   ⎇ n >= d.nodes.len() { ⏎; } ⇝ { }
   x ≔ d.nodes.as_slice()[n];
   μi ≔ x.start;

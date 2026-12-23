@@ -465,3 +465,13 @@ fn run(dir: &lib_temp::TempDir, src: &str, seed: usize) {
         assert_eq!(got, Some(want), "#{seed}: exe LLVM ≠ mô hình\n{src}");
     }
 }
+
+#[test]
+fn drvx_json_regions() {
+    let src = "ƒ copy<'a,'b>(d: &json::Doc<'a>, out: &!Vec<'b,u8>) → bool ! {mem} {
+ json::write_doc_into(out,d,0usize);
+ d.string_into(0usize,out)
+}";
+    let res = check(&inputs(src), &Options::default()).unwrap();
+    assert!(res.open_gate().is_some(), "{:?}", res.report.diagnostics);
+}

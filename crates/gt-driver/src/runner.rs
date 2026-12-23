@@ -166,16 +166,55 @@ pub fn write_package(
     art: &Artifacts,
 ) -> Result<String, String> {
     let (text, att) = package_text(res, art);
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = std::path::PathBuf::from(tmp);
-    if let Err(e) = std::fs::write(&tmp, text) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(format!("không ghi được {}: {e}", tmp.display()));
-    }
-    if let Err(e) = std::fs::rename(&tmp, path) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(format!("không đổi tên thành {}: {e}", path.display()));
-    }
+    replace_file(path, text.as_bytes())
+        .map_err(|e| format!("không ghi được {}: {e}", path.display()))?;
     Ok(att)
+}
+
+pub(crate) struct Neighbor(pub std::path::PathBuf);
+impl Drop for Neighbor {
+    fn drop(&mut self) {
+        if !self.0.as_os_str().is_empty() {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+}
+pub(crate) fn neighbor(
+    path: &std::path::Path,
+    bytes: &[u8],
+    ext: &str,
+) -> std::io::Result<Neighbor> {
+    use std::io::{ErrorKind, Write};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    for _ in 0..64 {
+        let tmp = path.with_file_name(format!(
+            ".grit-{}-{}.{ext}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        if tmp == path {
+            continue;
+        }
+        match std::fs::File::create_new(&tmp) {
+            Ok(mut file) => {
+                let guard = Neighbor(tmp);
+                let result = file.write_all(bytes);
+                drop(file);
+                result?;
+                return Ok(guard);
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other("không tạo được tệp tạm"))
+}
+pub(crate) fn replace_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = neighbor(path, bytes, "tmp")?;
+    std::fs::rename(&tmp.0, path)?;
+    // Tên tạm đã tự do, không xoá tệp mới của tiến trình khác.
+    let mut tmp = tmp;
+    tmp.0.clear();
+    Ok(())
 }

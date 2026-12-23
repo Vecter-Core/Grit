@@ -596,3 +596,134 @@ fn the_interpreter_drops_an_owned_secret_once() {
         .expect("chạy");
     assert_eq!(code(&o), 0, "{}", err(&o));
 }
+
+#[cfg(feature = "llvm")]
+#[test]
+fn drvx_raw_output() {
+    let src = write(
+        &scratch("raw"),
+        "main.gt",
+        r#"ƒ main() → u8 ! {io} { out ≔ root_out(); out.write_str("truoc\n"); out.write_bytes(&[255u8]); out.write_str("sau\n"); 1u8 }"#,
+    );
+    for json in [false, true] {
+        let mut c = gritc();
+        c.args(["run", "--backend=llvm"]).arg(&src);
+        if json {
+            c.arg("--json");
+        }
+        let o = c.output().unwrap();
+        assert_eq!(code(&o), 0, "{}", err(&o));
+        if json {
+            assert!(
+                std::str::from_utf8(&o.stdout)
+                    .unwrap()
+                    .starts_with("truoc\n�sau\n")
+            );
+        } else {
+            assert!(o.stdout.starts_with(b"truoc\n\xffsau\n"));
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn drvx_bad_arg() {
+    use std::os::unix::ffi::OsStrExt;
+    let o = gritc()
+        .arg("check")
+        .arg(std::ffi::OsStr::from_bytes(b"\xff.gt"))
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 3);
+    assert!(err(&o).contains("UTF-8"));
+}
+
+#[cfg(unix)]
+#[test]
+fn drvx_fmt_link() {
+    let d = scratch("fmt_link");
+    let src = write(&d, "orig.gt", "ƒ main()→u8 ! ∅{1u8}\n");
+    let link = d.join("link.gt");
+    std::os::unix::fs::symlink(&src, &link).unwrap();
+    let o = gritc().arg("fmt").arg(&link).output().unwrap();
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(link.is_symlink());
+    assert!(std::fs::read_to_string(src).unwrap().contains(" → "));
+}
+
+#[test]
+fn drvx_neighbors() {
+    for (cmd, backend, temp) in [
+        ("fmt", "", "main.gt.tmp"),
+        ("build", "interpreter", "out.tmp"),
+        ("build", "llvm", "out.obj"),
+    ] {
+        if backend == "llvm" && !cfg!(feature = "llvm") {
+            continue;
+        }
+        let d = scratch(&format!("neighbors{backend}"));
+        let src = write(&d, "main.gt", "ƒ main()→u8 ! ∅{1u8}\n");
+        let keep = write(&d, temp, "keep");
+        let mut c = gritc();
+        c.arg(cmd).arg(src);
+        if cmd == "build" {
+            c.arg(format!("--backend={backend}"))
+                .arg("-o")
+                .arg(d.join("out"));
+        }
+        let o = c.output().unwrap();
+        assert_eq!(code(&o), 0, "{}", err(&o));
+        assert_eq!(std::fs::read_to_string(keep).unwrap(), "keep");
+    }
+}
+
+#[test]
+fn drvx_flags() {
+    let d = scratch("dxflags");
+    let src = write(&d, "main.gt", "ƒ main() → u8 ! ∅ { 1u8 }\n");
+    for args in [
+        vec!["check", "--backend=interpreter", src.to_str().unwrap()],
+        vec!["fmt", "--json", src.to_str().unwrap()],
+        vec!["lsp", "extra"],
+        vec!["doctor", "--json"],
+        vec!["explain", "E0601", "--verbose"],
+    ] {
+        assert_eq!(code(&gritc().args(&args).output().unwrap()), 3, "{args:?}");
+    }
+}
+#[test]
+fn drvx_backend() {
+    let src = write(
+        &scratch("dxbackend"),
+        "main.gt",
+        "ƒ main() → u8 ! ∅ { true }\n",
+    );
+    let o = gritc()
+        .args(["build", "--backend=llvm", "--json"])
+        .arg(src)
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 1);
+    assert!(out(&o).contains("\"backend\":\"llvm\""));
+}
+#[test]
+fn drvx_verbose() {
+    let src = write(
+        &scratch("dxverbose"),
+        "main.gt",
+        "ƒ f(a: u8) → u8 ! ∅ { μi ≔ a; ⟳ i != 14u8 { i ← i + 1u8; } i }\nƒ main() → u8 ! ∅ { f(3u8) }\n",
+    );
+    let o = gritc()
+        .args([
+            "run",
+            "--backend=interpreter",
+            "--term=ranking",
+            "--verbose",
+            "--json",
+        ])
+        .arg(src)
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 0);
+    assert!(err(&o).contains("R8:"));
+}

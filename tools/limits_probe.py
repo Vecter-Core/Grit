@@ -42,7 +42,7 @@ def run(gritc, src, tmo, extra=()):
     t0 = time.time()
     env = dict(os.environ, GRIT_NOTES="1")
     try:
-        p = subprocess.run([gritc, "check", src, "--backend=interpreter", *extra], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=tmo, env=env)
+        p = subprocess.run([gritc, "check", src, *extra], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=tmo, env=env)
         rc, out, st = p.returncode, p.stdout + p.stderr, "done"
     except subprocess.TimeoutExpired:
         rc, out, st = None, "", "timeout"

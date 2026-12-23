@@ -353,7 +353,7 @@
   }
 }
 
-// ghi số nguyên có dấu/hex/byte ra stdout và stderr
+// ghi số nguyên có dấu/hex/byte ra stdout
 ⊐ Cap<Out> {
   ƒ write_i64(&self, n: i64) ! {io} {
     μbuf_ ≔ [0u8; 24];
@@ -544,12 +544,12 @@
 // cho đúng `x`, trong các chuỗi ngắn nhất lấy chuỗi gần `x` nhất (hoà ⇒ làm tròn lên). Chỉ dùng số học nguyên và `[u32; 40]`.
 
 // 1 nếu `c < rounding` (rounding = Greater khi khoảng đóng `incl`, Equal khi mở)
-◈ ƒ dr_lt(c: Ordering, incl: bool) → bool ! ∅ {
+ƒ dr_lt(c: Ordering, incl: bool) → bool ! ∅ {
   ⌥ c { Ordering::Less ↦ true, Ordering::Equal ↦ incl, Ordering::Greater ↦ false }
 }
 
 // ước lượng (thiếu hoặc đúng, không quá 1) k = ⌈log10(x · 2^e)⌉ bằng `(bitlen(x − 1) + e) · log10(2)` làm tròn xuống
-◈ ƒ dr_est(x: u64, e: i64) → i64 ! ∅ {
+ƒ dr_est(x: u64, e: i64) → i64 ! ∅ {
   μt ≔ ⎇ x > 0u64 { x - 1u64 } ⇝ { 0u64 };
   μb ≔ 0i64;
   μi ≔ 0u32;
@@ -562,7 +562,7 @@
 }
 
 // chữ số kế tiếp: d = ⌊mant / scale⌋ (0..9), mant ← mant mod scale. Đòi mant < 10·scale.
-◈ ƒ dr_digit(mant: &![u32; 40], scale: &[u32; 40]) → u8 ! ∅ {
+ƒ dr_digit(mant: &![u32; 40], scale: &[u32; 40]) → u8 ! ∅ {
   μd ≔ 0u8;
   μi ≔ 0u32;
   ⟳ i < 9u32 ↓ 9u32 - i {
@@ -573,7 +573,7 @@
 }
 
 // làm tròn lên số thập phân `ds[0..cnt]`; true nếu thêm một chữ số (toàn 9 ⇒ "100…0" dài cnt + 1)
-◈ ƒ dr_round_up(ds: &![u8; 24], cnt: usize) → bool ! ∅ {
+ƒ dr_round_up(ds: &![u8; 24], cnt: usize) → bool ! ∅ {
   μi ≔ cnt;
   μfound ≔ false;
   ⟳ i > 0usize ↓ i {
@@ -590,14 +590,14 @@
 }
 
 // nhân cả ba số lớn với 10
-◈ ƒ dr_times10(a: &![u32; 40], b: &![u32; 40], c: &![u32; 40]) ! ∅ {
+ƒ dr_times10(a: &![u32; 40], b: &![u32; 40], c: &![u32; 40]) ! ∅ {
   bn_mul_small(&!*a, 10u32);
   bn_mul_small(&!*b, 10u32);
   bn_mul_small(&!*c, 10u32);
 }
 
 // khởi tạo mant/minus/plus/scale theo Rust: mant·2^e, rồi chia cho 10^k; trả k (sau khi sửa ước lượng) — `v = 0.d1d2… · 10^k`
-◈ ƒ dr_setup(mant: &![u32; 40], minus: &![u32; 40], plus: &![u32; 40], scale: &![u32; 40], tmp: &![u32; 40], m0: u64, mi: u64, pl: u64, e: i64, incl: bool) → i64 ! ∅ {
+ƒ dr_setup(mant: &![u32; 40], minus: &![u32; 40], plus: &![u32; 40], scale: &![u32; 40], tmp: &![u32; 40], m0: u64, mi: u64, pl: u64, e: i64, incl: bool) → i64 ! ∅ {
   bn_from_u64(&!*mant, m0);
   bn_from_u64(&!*minus, mi);
   bn_from_u64(&!*plus, pl);
@@ -621,7 +621,7 @@
 }
 
 // vòng sinh chữ số của Dragon4 trên trạng thái đã `dr_setup`; chữ số ASCII vào `ds`; trả (số chữ số, true nếu làm tròn lên thêm một chữ số ⇒ k + 1)
-◈ ƒ dr_loop(ds: &![u8; 24], mant: &![u32; 40], minus: &![u32; 40], plus: &![u32; 40], scale: &![u32; 40], tmp: &![u32; 40], incl: bool) → (usize, bool) ! ∅ {
+ƒ dr_loop(ds: &![u8; 24], mant: &![u32; 40], minus: &![u32; 40], plus: &![u32; 40], scale: &![u32; 40], tmp: &![u32; 40], incl: bool) → (usize, bool) ! ∅ {
   μcnt ≔ 0usize;
   μn ≔ 0u32;
   μup ≔ false;
@@ -648,7 +648,7 @@
 }
 
 // chữ số ngắn nhất của m0·2^e với khoảng [v − mi·2^e, v + pl·2^e] (đóng nếu `incl`): chữ số ASCII vào `ds`; trả (số chữ số, k) với v ≈ 0.d1d2… · 10^k. Đòi m0 > 0.
-◈ ƒ dr_shortest(ds: &![u8; 24], m0: u64, mi: u64, pl: u64, e: i64, incl: bool) → (usize, i64) ! ∅ {
+ƒ dr_shortest(ds: &![u8; 24], m0: u64, mi: u64, pl: u64, e: i64, incl: bool) → (usize, i64) ! ∅ {
   μmant ≔ [0u32; 40];
   μminus ≔ [0u32; 40];
   μplus ≔ [0u32; 40];
@@ -660,7 +660,7 @@
 }
 
 // chép `ds[a..b]` vào `buf_` từ vị trí `p`; trả vị trí mới
-◈ ƒ f64_put(buf_: &![u8; 32], p: usize, ds: &[u8; 24], a: usize, b: usize) → usize ! ∅ {
+ƒ f64_put(buf_: &![u8; 32], p: usize, ds: &[u8; 24], a: usize, b: usize) → usize ! ∅ {
   μq ≔ p;
   μi ≔ a;
   ⟳ i < b ↓ b - i {
@@ -672,7 +672,7 @@
 }
 
 // `c` lặp `cnt` lần
-◈ ƒ f64_fill(buf_: &![u8; 32], p: usize, c: u8, cnt: usize) → usize ! ∅ {
+ƒ f64_fill(buf_: &![u8; 32], p: usize, c: u8, cnt: usize) → usize ! ∅ {
   μq ≔ p;
   μi ≔ 0usize;
   ⟳ i < cnt ↓ cnt - i {
@@ -683,7 +683,7 @@
   q
 }
 
-// số mũ thập phân của dạng khoa học: dấu `-` nếu âm, rồi các chữ số (V4-30: độ lớn `(−(ex+1)) + 1` như `fmt_i64` ⇒ đúng cả với `i64::MIN`)
+// số mũ thập phân của dạng khoa học: dấu `-` nếu âm, rồi các chữ số (V4-30: độ lớn `(−(ex+1)) + 1` như `fmt_i64` ⇒ đúng cả với `i64::MIN`). Cần tối đa 20 ô từ `p`
 ◈ ƒ f64_put_exp(buf_: &![u8; 32], p: usize, ex: i64) → usize ! ∅ {
   μq ≔ p;
   mag ≔ ⎇ ex < 0i64 { buf_[q] ← 45u8; q ← q + 1usize; ((0i64 - (ex + 1i64)) as u64) + 1u64 } ⇝ { ex as u64 };
@@ -699,7 +699,7 @@
 }
 
 // bố cục của `{:?}`: k > 16 hoặc k < −3 (|x| ≥ 1e16 hoặc < 1e-4) ⇒ dạng khoa học `d.ddde±x`, ngược lại thập phân với ít nhất một chữ số sau dấu chấm
-◈ ƒ f64_layout(buf_: &![u8; 32], p0: usize, ds: &[u8; 24], n: usize, k: i64) → usize ! ∅ {
+ƒ f64_layout(buf_: &![u8; 32], p0: usize, ds: &[u8; 24], n: usize, k: i64) → usize ! ∅ {
   ⎇ k > 16i64 ∨ k < 0i64 - 3i64 {
     μp ≔ f64_put(&!*buf_, p0, ds, 0usize, 1usize);
     ⎇ n > 1usize {
@@ -750,7 +750,7 @@
       e ≔ ⎇ ef == 0u64 { 0i64 - 1074i64 } ⇝ { (ef as i64) - 1075i64 };
       incl ≔ f % 2u64 == 0u64;
       μds ≔ [0u8; 24];
-      r ≔ ⎇ f == 4503599627370496u64 { dr_shortest(&!ds, f * 4u64, 1u64, 2u64, e - 2i64, incl) } ⇝ { dr_shortest(&!ds, f * 2u64, 1u64, 1u64, e - 1i64, incl) };
+      r ≔ ⎇ f == 4503599627370496u64 ∧ ef > 1u64 { dr_shortest(&!ds, f * 4u64, 1u64, 2u64, e - 2i64, incl) } ⇝ { dr_shortest(&!ds, f * 2u64, 1u64, 1u64, e - 1i64, incl) };
       f64_layout(&!*buf_, p, &ds, r.0, r.1)
     }
   }
@@ -765,7 +765,7 @@
 ◈ ▢ F64Dec { d: [u8; 768], nd: usize, dp: i64, trunc: bool }
 
 // bỏ chữ số 0 ở cuối; không còn chữ số ⇒ dp = 0
-◈ ƒ dec_trim(a: &!F64Dec) ! ∅ {
+ƒ dec_trim(a: &!F64Dec) ! ∅ {
   μn ≔ a.nd;
   ⟳ n > 0usize ∧ a.d[n - 1usize] == 0u8 ↓ n { n ← n - 1usize; }
   a.nd ← n;
@@ -773,7 +773,7 @@
 }
 
 // a ← a / 2^k (1 ≤ k ≤ 28)
-◈ ƒ dec_rshift(a: &!F64Dec, k: u32) ! ∅ {
+ƒ dec_rshift(a: &!F64Dec, k: u32) ! ∅ {
   p ≔ shl(1u32, k) as u64;
   nd0 ≔ a.nd;
   μr ≔ 0usize;
@@ -807,7 +807,7 @@
 }
 
 // a ← a · 2^k (1 ≤ k ≤ 28): từ chữ số thấp nhất lên, ghi ngược vào `t`, rồi chép lại (chữ số thấp rơi khỏi 768 ⇒ cờ cắt nếu khác 0)
-◈ ƒ dec_lshift(a: &!F64Dec, k: u32) ! ∅ {
+ƒ dec_lshift(a: &!F64Dec, k: u32) ! ∅ {
   p ≔ shl(1u32, k) as u64;
   nd0 ≔ a.nd;
   μt ≔ [0u8; 800];
@@ -843,7 +843,7 @@
 }
 
 // k > 0: nhân 2^k; k < 0: chia 2^(−k); từng đoạn ≤ 28 bit
-◈ ƒ dec_shift(a: &!F64Dec, k: i64) ! ∅ {
+ƒ dec_shift(a: &!F64Dec, k: i64) ! ∅ {
   ⎇ k > 0i64 {
     μm ≔ k;
     ⟳ m > 28i64 ↓ m { dec_lshift(&!*a, 28u32); m ← m - 28i64; }
@@ -856,7 +856,7 @@
 }
 
 // có làm tròn LÊN tại chữ số thứ `nd` (đếm từ 0)? hoà đúng nửa ⇒ về chẵn (cờ cắt ⇒ lên)
-◈ ƒ dec_round_up(a: &F64Dec, nd: i64) → bool ! ∅ {
+ƒ dec_round_up(a: &F64Dec, nd: i64) → bool ! ∅ {
   ⎇ nd < 0i64 ∨ nd >= (a.nd as i64) { false } ⇝ {
     i ≔ nd as usize;
     ⎇ a.d[i] == 5u8 ∧ i + 1usize == a.nd {
@@ -865,9 +865,9 @@
   }
 }
 
-// phần nguyên đã làm tròn (dp ≤ 20, tránh tràn); dp < 0 ⇒ 0 (giá trị < 0,1 không làm tròn lên)
-◈ ƒ dec_rounded_int(a: &F64Dec, dp: i64, ndg: usize) → u64 ! ∅ {
-  ⎇ dp > 20i64 { 18446744073709551615u64 } ⇝ {
+// phần nguyên đã làm tròn (dp ≤ 19, tránh tràn; lớn hơn thì bão hoà); dp < 0 ⇒ 0 (giá trị < 0,1 không làm tròn lên)
+ƒ dec_rounded_int(a: &F64Dec, dp: i64, ndg: usize) → u64 ! ∅ {
+  ⎇ dp > 19i64 { 18446744073709551615u64 } ⇝ {
     ⎇ dp < 0i64 { 0u64 } ⇝ {
       nd ≔ ndg as i64;
       μn ≔ 0u64;
@@ -882,7 +882,7 @@
 }
 
 // dịch tới khi 0,5 ≤ giá trị < 1 (dp = 0, d[0] ≥ 5); trả số mũ nhị phân đã cộng
-◈ ƒ dec_normalize(a: &!F64Dec) → i64 ! ∅ {
+ƒ dec_normalize(a: &!F64Dec) → i64 ! ∅ {
   pw ≔ [1i64, 3i64, 6i64, 9i64, 13i64, 16i64, 19i64, 23i64, 26i64];
   μexp ≔ 0i64;
   μg ≔ 0u32;
@@ -903,7 +903,7 @@
 }
 
 // bit IEEE (không dấu) của số thập phân đã đọc; `a` bị dịch (huỷ)
-◈ ƒ dec_to_bits(a: &!F64Dec) → u64 ! ∅ {
+ƒ dec_to_bits(a: &!F64Dec) → u64 ! ∅ {
   ⎇ a.nd == 0usize { 0u64 } ⇝ {
     ⎇ a.dp > 310i64 { 9218868437227405312u64 } ⇝ {
       ⎇ a.dp < 0i64 - 330i64 { 0u64 } ⇝ {
@@ -951,7 +951,7 @@
 }
 
 // đọc phần mantissa (+ mũ) của `s[p0..]` vào `a`; `false` nếu sai văn phạm
-◈ ƒ dec_read(s: &[u8], p0: usize, a: &!F64Dec) → bool ! ∅ {
+ƒ dec_read(s: &[u8], p0: usize, a: &!F64Dec) → bool ! ∅ {
   n ≔ s.len();
   a.nd ← 0usize;
   a.dp ← 0i64;
