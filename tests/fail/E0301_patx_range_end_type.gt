@@ -1,0 +1,6 @@
+// expect: fail E0301
+// note: cận đầu ≥ 2^127 không được làm bỏ qua kiểm kiểu của cận cuối (FB-PATX-1)
+ƒ f(x: u128) → u32 ! ∅ {
+  ⌥ x { 170141183460469231731687303715884105728u128..='z' ↦ 1u32, _ ↦ 0u32, }
+}
+ƒ main() → u32 ! ∅ { f(1u128) }

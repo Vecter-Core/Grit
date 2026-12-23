@@ -1,0 +1,17 @@
+// expect: pass
+// note: vét cạn xuyên tham chiếu nằm trong tuple, enum và struct; danh sách nối bằng tham chiếu vẫn dừng (FB-PATX-2)
+⊔ E { A, B }
+⊔ L<'a> { Nil, Cons(u32, &'a L<'a>) }
+▢ W<'a> { p: &'a (u32, u32) }
+ƒ pair(x: (&E, bool)) → u32 ! ∅ {
+  ⌥ x { (E::A, true) ↦ 1u32, (E::A, false) ↦ 2u32, (E::B, true) ↦ 3u32, (E::B, false) ↦ 4u32, }
+}
+ƒ opt(x: Option<&(u32, u32)>) → u32 ! ∅ { ⌥ x { Some((a, _)) ↦ *a, None ↦ 2u32, } }
+ƒ field(w: W) → u32 ! ∅ { ⌥ w { W { p: (_, b) } ↦ *b, } }
+ƒ len(l: L) → u32 ! ∅ { ⌥ l { L::Nil ↦ 0u32, L::Cons(_, L::Nil) ↦ 1u32, L::Cons(_, L::Cons(_, _)) ↦ 2u32, } }
+ƒ main() → u32 ! ∅ {
+  t ≔ (5u32, 6u32);
+  nil ≔ L::Nil;
+  one ≔ L::Cons(7u32, &nil);
+  pair((&E::A, false)) + pair((&E::B, false)) + opt(Some(&t)) + field(W { p: &t }) + len(L::Cons(8u32, &one))
+}

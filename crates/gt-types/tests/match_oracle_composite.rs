@@ -9,6 +9,8 @@ enum Ty {
     U8,
     Opt(Box<Ty>),
     Tup(Box<Ty>, Box<Ty>),
+    /// `&T`: mẫu phá cấu trúc khớp thẳng qua tham chiếu (ADR-040); tập giá trị là của `T`.
+    Ref(Box<Ty>),
     E,
     S,
 }
@@ -60,6 +62,7 @@ fn ty_text(t: &Ty) -> String {
         Ty::U8 => "u8".into(),
         Ty::Opt(x) => format!("Option<{}>", ty_text(x)),
         Ty::Tup(a, b) => format!("({}, {})", ty_text(a), ty_text(b)),
+        Ty::Ref(x) => format!("&{}", ty_text(x)),
         Ty::E => "E".into(),
         Ty::S => "S".into(),
     }
@@ -71,6 +74,7 @@ fn size(t: &Ty) -> u64 {
         Ty::U8 => 256,
         Ty::Opt(x) => 1 + size(x),
         Ty::Tup(a, b) => size(a) * size(b),
+        Ty::Ref(x) => size(x),
         Ty::E => 1 + 2 + 256,
         Ty::S => 2 * 256,
     }
@@ -78,6 +82,7 @@ fn size(t: &Ty) -> u64 {
 
 fn values(t: &Ty) -> Vec<Val> {
     match t {
+        Ty::Ref(x) => values(x),
         Ty::Bool => vec![Val::B(false), Val::B(true)],
         Ty::U8 => (0..=255u8).map(Val::N).collect(),
         Ty::Opt(x) => {
@@ -149,12 +154,22 @@ fn pat_text(p: &Pat) -> String {
 
 fn gen_ty(r: &mut Rng, depth: u32) -> Ty {
     loop {
-        let t = match r.below(if depth == 0 { 4 } else { 8 }) {
+        let t = match r.below(if depth == 0 { 4 } else { 10 }) {
             0 => Ty::Bool,
             1 => Ty::U8,
             2 => Ty::E,
             3 => Ty::S,
             4 | 5 => Ty::Opt(Box::new(gen_ty(r, depth - 1))),
+            8 | 9 => {
+                // nghiêng về kiểu phá cấu trúc được: chỉ dạng đó mới thử vét cạn xuyên tham chiếu
+                let x = gen_ty(r, depth - 1);
+                let x = if destructurable(&x) {
+                    x
+                } else {
+                    gen_ty(r, depth - 1)
+                };
+                Ty::Ref(Box::new(x))
+            }
             _ => Ty::Tup(
                 Box::new(gen_ty(r, depth - 1)),
                 Box::new(gen_ty(r, depth - 1)),
@@ -166,12 +181,19 @@ fn gen_ty(r: &mut Rng, depth: u32) -> Ty {
     }
 }
 
+/// `&T` mà mẫu phá cấu trúc được; literal và tham chiếu kép không khớp xuyên tham chiếu nên chỉ `_` phủ được.
+fn destructurable(t: &Ty) -> bool {
+    !matches!(t, Ty::Bool | Ty::U8 | Ty::Ref(_))
+}
+
 /// một nhánh ngẫu nhiên đúng kiểu
 fn rand_pat(r: &mut Rng, t: &Ty) -> Pat {
     if r.below(6) == 0 {
         return Pat::Wild;
     }
     match t {
+        Ty::Ref(x) if destructurable(x) => rand_pat(r, x),
+        Ty::Ref(_) => Pat::Wild,
         Ty::Bool => Pat::Bool(r.below(2) == 0),
         Ty::U8 => {
             let (a, b) = (r.below(256) as u8, r.below(256) as u8);
@@ -207,6 +229,8 @@ fn cover(r: &mut Rng, t: &Ty) -> Vec<Pat> {
         return vec![Pat::Wild];
     }
     match t {
+        Ty::Ref(x) if destructurable(x) => cover(r, x),
+        Ty::Ref(_) => vec![Pat::Wild],
         Ty::Bool => vec![Pat::Bool(true), Pat::Bool(false)],
         Ty::U8 => {
             let mut cuts: Vec<u16> = (0..1 + r.below(3))
@@ -280,7 +304,7 @@ fn composite_match_exhaustiveness_agrees_with_enumeration() {
     let n: usize = std::env::var("GT_MATCH_COMPOSITE")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(260);
+        .unwrap_or(600);
     let mut r = Rng(0xD1B5_4A32_D192_ED03);
     let (mut total, mut exh) = (0usize, 0usize);
     let mut by_shape: std::collections::BTreeMap<String, Stat> = Default::default();
@@ -333,6 +357,7 @@ fn composite_match_exhaustiveness_agrees_with_enumeration() {
             Ty::U8 => "u8",
             Ty::Opt(_) => "Option<..>",
             Ty::Tup(..) => "tuple",
+            Ty::Ref(_) => "tham chiếu",
             Ty::E => "enum",
             Ty::S => "struct",
         };

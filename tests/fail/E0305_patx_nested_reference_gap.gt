@@ -1,0 +1,5 @@
+// expect: fail E0305
+// note: tham chiếu nằm trong tuple vẫn phải phủ hết: thiếu (E::B, false)
+⊔ E { A, B }
+ƒ f(x: (&E, bool)) → u32 ! ∅ { ⌥ x { (E::A, _) ↦ 1u32, (E::B, true) ↦ 2u32, } }
+ƒ main() → u32 ! ∅ { f((&E::A, true)) }
