@@ -989,3 +989,34 @@ fn drvy_fmt_does_not_trust_two_internal_errors() {
     let o = gritc().arg("fmt").arg(&p).output().expect("chạy");
     assert_eq!(code(&o), 0, "{}", err(&o));
 }
+
+/// FB-LOWX-1: `main` trả tổng hợp lớn (trên 1 024 ô) nhận ô đích ẩn; điểm vào phải truyền nó.
+#[cfg(feature = "llvm")]
+#[test]
+fn lowx_main_returning_a_large_aggregate_builds_and_runs() {
+    let d = scratch("lowx_main");
+    for n in [1024, 1025] {
+        let p = write(
+            &d,
+            "a.gt",
+            &format!("ƒ main() → [i64; {n}] ! ∅ {{ [7i64; {n}] }}\n"),
+        );
+        for profile in ["dev", "release", "release-o2"] {
+            let exe = d.join(format!("a-{n}-{profile}.exe"));
+            let o = gritc()
+                .args(["build", "--backend=llvm"])
+                .arg(format!("--profile={profile}"))
+                .arg("-o")
+                .arg(&exe)
+                .arg(&p)
+                .output()
+                .expect("chạy");
+            assert_eq!(code(&o), 0, "{n} {profile}: {}", err(&o));
+            assert_eq!(
+                code(&Command::new(&exe).output().expect("chạy exe")),
+                0,
+                "{n} {profile}"
+            );
+        }
+    }
+}
