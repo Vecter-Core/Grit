@@ -2372,3 +2372,20 @@ fn guardx_gep_flags() {
         );
     }
 }
+
+#[test]
+fn guardx_atomic_scope_and_order() {
+    for body in [
+        "load atomic i64, ptr %p unordered, align 8",
+        "store atomic i64 0, ptr %p unordered, align 8",
+        "load atomic i64, ptr %p syncscope(\"singlethread\") monotonic, align 8",
+        "atomicrmw add ptr %p, i64 1 syncscope(\"local\") seq_cst",
+        "cmpxchg ptr %p, i64 0, i64 1 syncscope(\"singlethread\") seq_cst monotonic",
+    ] {
+        guardx_reject(
+            &format!("define void @f(ptr %p) {{ {body}, !gt.obl !{{!\"E0503\"}}\nret void }}"),
+            "GUARDX-5",
+        );
+    }
+    guardx_reject("define void @f() { fence seq_cst\nret void }", "E0503");
+}
