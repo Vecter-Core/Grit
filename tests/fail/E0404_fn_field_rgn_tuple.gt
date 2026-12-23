@@ -1,0 +1,8 @@
+// expect: fail E0404
+// note: Chỉ phần tử đầu của tuple nối vùng qua trường hàm. Không được trả tham chiếu từ 'a dưới vùng 'b.
+▢ Map<A, B> { f: ƒ(A) → B ! ∅ }
+▢ Wrap<A, B> { pair: (Map<A, B>, i32) }
+ƒ id(x: &i32) → &i32 ! ∅ { x }
+ƒ run<A, B>(p: Wrap<A, B>, x: A) → B ! ∅ { h ≔ p.pair.0.f; h(x) }
+ƒ ex<'a, 'b>(q: Wrap<&'a i32, &'b i32>, x: &'a i32) → &'b i32 ! ∅ { μp ≔ q; p.pair.0.f ← id; run(p, x) }
+ƒ main() → i32 ! ∅ { 0 }

@@ -1,0 +1,5 @@
+// expect: pass
+// note: Trường hàm không nối vùng. Hai tham chiếu độc lập cả khi duyệt lại kiểu đệ quy.
+▢ Node<'a, 'b> { x: &'a i32, y: &'b i32, f: ƒ(i32) → i32 ! ∅, next: Option<&'b Node<'a, 'b>> }
+ƒ take_pair<'a, 'b>(p: Node<'a, 'b>) → i32 ! ∅ { 0 }
+ƒ main() → i32 ! ∅ { 0 }
