@@ -1276,3 +1276,6 @@ LLVM 20 in tên metadata `!m\20-prefix` không có ngoặc kép. Guard báo gi�
 
 ### FB-DRVX-1 (2026-12-23) — giữ nguyên byte của chương trình LLVM
 drvx_raw_output kiểm byte 255 giữa hai chuỗi và UTF-8 thay thế trong JSON. Đọc/ghi lỗi trả Internal. Đo rec(1000000) có ↓ trên Linux dev, interpreter 71, LLVM 0 trả 1000000 (xem giới hạn ngăn xếp trong KNOWN_LIMITATIONS.md).
+
+### FB-DRVX-2 (2026-12-23) — báo lỗi dùng sai khi đối số không phải UTF-8
+drvx_bad_arg kiểm đối số Unix chứa byte FF, trước panic 101, nay thoát 3.
