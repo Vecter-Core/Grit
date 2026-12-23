@@ -2389,3 +2389,16 @@ fn guardx_atomic_scope_and_order() {
     }
     guardx_reject("define void @f() { fence seq_cst\nret void }", "E0503");
 }
+
+#[test]
+fn guardx_unsupported_instructions() {
+    for body in [
+        "indirectbr ptr %p, [label %end]\nend:",
+        "%x = va_arg ptr %p, i32",
+    ] {
+        guardx_reject(
+            &format!("define void @f(ptr %p) {{ {body}\nret void }}"),
+            "GUARDX-6",
+        );
+    }
+}
