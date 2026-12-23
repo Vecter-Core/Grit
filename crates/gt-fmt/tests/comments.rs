@@ -278,3 +278,19 @@ fn own_line_comments_before_closers_and_after_matched_openers() {
     // một comment trong tệp rỗng ngoài comment; tệp chỉ có comment không kết thúc bằng dòng trống thừa
     assert_eq!(fmt_ok("// a"), "// a\n");
 }
+
+#[test]
+fn trailing_comments_on_removed_parens_are_stable() {
+    check_comment_source(
+        "FB-FMT-C1",
+        "ƒ f() → i32 ! ∅ {\n  (1 // c1\n  ) // c2\n  + 2\n}\n",
+    );
+}
+
+#[test]
+fn mixed_comments_on_removed_parens_stay_in_order() {
+    check_comment_source(
+        "FB-FMT-C2",
+        "ƒ f() → i32 ! ∅ {\n  (1\n  // c1\n  ) // c2\n  + 2\n}\n",
+    );
+}

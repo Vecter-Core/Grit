@@ -1142,3 +1142,14 @@ Giữ cực đại byte và số ô trong memo để check_object bắt phần t
 ### FB-VERX-6 (2026-12-23)
 
 Kiểm chiều cao còn lại khi dùng memo bố cục và trọng số để giữ trần 256 ở mọi thứ tự. Hồi quy đỏ ở f74902be.
+## FB-FMT-C1 — Chú thích cuối dòng thứ hai đổi thụt lề (2026-12-22)
+
+- Khi bỏ ngoặc trong `(1 // c1⏎) // c2⏎+ 2`, cả hai chú thích cùng gắn vào `1`. Lần đầu in `// c2` thụt 2 cách, lần sau thụt 4 cách.
+- Sửa ở `b8fe718c`. Chỉ chú thích đầu tiên nằm cuối dòng. Các chú thích tiếp theo dùng quy tắc dòng riêng từ lần in đầu.
+- Hồi quy `trailing_comments_on_removed_parens_are_stable` (đỏ ở `3bfa46bd`). Tắt riêng C1 làm test này và `comments_around_redundant_parens_roundtrip` thất bại, test C2 vẫn qua.
+
+## FB-FMT-C2 — Đảo thứ tự chú thích quanh ngoặc thừa gây E1301 (2026-12-22)
+
+- Trong `(1⏎// c1⏎) // c2⏎+ 2`, chú thích dòng riêng gắn trước `+`, còn chú thích cuối dòng gắn sau `1`. Khi bỏ ngoặc, printer in c2 trước c1 nên `verify` từ chối.
+- Sửa ở `bf1addd0`. Nếu giữa hai token đã có chú thích dòng riêng thì thêm chú thích sau ngoặc vào cuối nhóm đó. Giữ nguyên `verify` và E1301.
+- Hồi quy `mixed_comments_on_removed_parens_stay_in_order` và oracle `comments_around_redundant_parens_roundtrip` (đỏ ở `20aa39a3`). Oracle sinh cả hai dạng quanh ngoặc thừa, so AST, dãy chú thích và kết quả hai lần định dạng. Tắt riêng C2 làm cả hai test thất bại, test C1 vẫn qua.

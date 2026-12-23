@@ -1577,3 +1577,6 @@ verx_2_deep_parameter
 verx_4_data_targets
 tests::verx_5_zero_array_element
 tests::verx_6_memo_depth
+trailing_comments_on_removed_parens_are_stable
+mixed_comments_on_removed_parens_stay_in_order
+comments_around_redundant_parens_roundtrip
