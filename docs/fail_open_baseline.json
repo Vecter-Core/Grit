@@ -449,6 +449,7 @@
 "crates/gt-types/src/collect.rs|_ =>|_ => return None,",
 "crates/gt-types/src/collect.rs|_ =>|_ => {",
 "crates/gt-types/src/collect.rs|_ =>|_ => {}",
+"crates/gt-types/src/collect.rs|is_none_or|.filter(|(_, suf)| suf.as_deref().is_none_or(|x| x == \"usize\"))",
 "crates/gt-types/src/collect.rs|is_some_and|let general = slot.is_some_and(|name| {",
 "crates/gt-types/src/collect.rs|ok()?|let v = u128::from_str_radix(digits, radix).ok()?;",
 "crates/gt-types/src/collect.rs|unwrap_or_default|.unwrap_or_default();",
