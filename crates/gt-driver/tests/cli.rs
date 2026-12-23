@@ -855,3 +855,37 @@ fn runx_2_bad_object_preserves_output() {
     assert_eq!(std::fs::read(exe).unwrap(), b"keep");
     assert_eq!(d.read_dir().unwrap().count(), 1);
 }
+
+#[test]
+fn runx_3_closed_pipe_keeps_exit_code() {
+    use std::process::Stdio;
+    let d = scratch("pipe");
+    for backend in ["interpreter", "llvm"] {
+        if backend == "llvm" && !cfg!(feature = "llvm") {
+            continue;
+        }
+        let mut cases = vec![(GOOD, 0), (ABORTS, 70)];
+        if backend == "llvm" {
+            cases.insert(
+                0,
+                (
+                    r#"ƒ main() ! {io} { out ≔ root_out(); out.write_str("hello\n"); }"#,
+                    0,
+                ),
+            );
+        }
+        for (src, expected) in cases {
+            let mut child = gritc()
+                .arg("run")
+                .arg(format!("--backend={backend}"))
+                .arg(write(&d, "main.gt", src))
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            drop(child.stdout.take());
+            drop(child.stderr.take());
+            assert_eq!(child.wait().unwrap().code(), Some(expected), "{backend}");
+        }
+    }
+}
