@@ -1456,3 +1456,13 @@ Nguồn: Gemini (n25, n26), kiến trúc sư tái hiện. Không lỗi nào làm
 6. Báo lỗi: mẫu có hai `..` trỏ nhầm phần tử đầu; ghi chú `///` lạc chỗ nuốt luôn câu lệnh sau nó.
 
 Bác hoặc đã biết: `x ∈ 0..n` không ngoặc theo đúng độ ưu tiên trong ngữ pháp và bị E0301; literal ngoài phạm vi có E0601; hậu tố lạ có E0101; `==` trên struct chứa `f64` có E0311; `Secret::declassify` làm giá trị hàm có E0313; gán tham chiếu qua lời gọi vẫn cảnh báo S202 (n27, bốn dạng đã thử); luồng điều khiển và xuyên hàm là giới hạn đã ghi của S202. `&W<NoMark>` với `W<T: Mark>` chỉ bị kiểm lúc dựng giá trị, không ở chỗ nhắc kiểu: không dựng được giá trị vi phạm nên không sửa.
+
+### FB-TRTX-1..3 (2026-12-23) — ràng buộc trait bị quên: ba từ chối oan
+
+Nguồn: Gemini (n28, n30), kiến trúc sư tái hiện. Không lỗi nào nhận sai chương trình.
+
+1. `T: Copy` của hàm không có hiệu lực trong `⊳`/`⊲`: bước hạ hợp đồng tra ràng buộc bằng nút của hợp đồng thay vì của hàm, nên dùng `x` hai lần bị E0401.
+2. Kiểu bọc từ bốn tầng (`W<W<W<W<P>>>>`) hoặc tuple tám tầng mất `Copy` và `Eq` (E0401, E0301): độ lồng kiểu bị tính vào hạn mức 8 của việc tìm impl, mỗi tầng tính hai lần. Nay chỉ tính số impl đi qua.
+3. `⊐<T: A> B for T` không cho `U: B` khi hàm khai `U: A` (E0309), dù lời gọi phương thức `u.b()` cùng chỗ đã nhận.
+
+Bác sau khi chạy thử: tham số impl không có trong kiểu đầu đề bị E0311; biến suy luận còn sót bị E0301; `Cell<Arena>`, `Owned<…>`, `Vec<…>` không qua được `spawn` (E0501); `spawn` và phương thức intrinsic không làm giá trị hàm được (E0313); `⎇ … ⇝ ⎇ …` thiếu nhánh cuối bị E0301; kiểu đệ quy qua `Vec` chạy đúng ở cả hai backend; `Drop::drop` khai `! ∅` nên drop ngầm không mang hiệu ứng; không có thao tác chờ luồng con nên không có deadlock kiểu "chờ trong khoá".

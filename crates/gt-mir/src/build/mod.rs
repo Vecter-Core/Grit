@@ -607,6 +607,7 @@ pub(crate) fn build_contract(
     };
     let (mut b, ret) = start_fn(t, key, c.id, f, self_ty, fn_node, kind, Some(Ty::Bool))?;
     b.body.sig_node = fn_node;
+    b.bounds = t.scope_of(fn_node);
     if c.kind == gt_ast::ContractKind::Post {
         let nd = b.needs_drop(&ret);
         let l = b.decl(ret, LocalKind::Arg(Some("result".into())), false, c.span);
