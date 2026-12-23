@@ -2402,3 +2402,33 @@ fn guardx_unsupported_instructions() {
         );
     }
 }
+
+#[test]
+fn guardx_attribute_boundaries() {
+    for decl in [
+        "define void @gritrt_exit(i32 %code) noreturn { br label %loop\nloop: br label %loop }",
+        "declare void @gritrt_write_u64(i64) nounwind",
+    ] {
+        guardx_reject(
+            &format!("{decl}\ndefine void @f() {{ret void}}"),
+            "GUARDX-2",
+        );
+    }
+    // LLVM chuẩn hoá thuộc tính intrinsic lúc đọc IR, nên tiêm sau khi đọc.
+    let ctx = Context::create();
+    let w = world_from_text(
+        &ctx,
+        &format!(
+            "{HDR}declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\ndefine void @f() {{ret void}}"
+        ),
+    );
+    assert_eq!(w.check(), Vec::<String>::new());
+    let copy = w.m.get_function("llvm.memcpy.p0.p0.i64").unwrap();
+    copy.add_attribute(
+        AttributeLoc::Function,
+        ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("nosync"), 0),
+    );
+    w.m.verify().unwrap();
+    assert!(has(&w.check(), "GUARDX-2"));
+    assert!(has(&post(&w, &pre_facts(&w.m)), "GUARDX-2"));
+}
