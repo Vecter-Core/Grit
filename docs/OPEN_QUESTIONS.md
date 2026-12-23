@@ -91,3 +91,20 @@ Quyết định RESX2 giữ E0301 cho độ dài dùng tham số đã khai báo 
 Có cấm riêng ba khoá `instrument-function-entry-inlined`, `instrument-function-exit-inlined`, `split-stack` sau tối ưu như G10 đã làm với stack probe để tránh lời gọi do backend chèn không? Đề xuất cấm đúng ba khoá này và giữ quy tắc chung G7.
 
 **Trả lời (2026-12-23, GUARDX3).** Đồng ý cấm đúng ba khoá trên tại bước kiểm thuộc tính hàm cùng G10. Giữ G7 cho các khoá khác.
+
+## DRVX 8(a) — Hàm số lớn được gọi ngoài std (2026-12-23, DỪNG)
+
+Test hồi quy V4-25 trong `crates/gt-driver/tests/dos_limits.rs:277–304` ghép `main.gt` riêng với std. Ví dụ rút gọn từ test:
+
+```gt
+ƒ main() → u64 ! ∅ {
+  μa ≔ [0u32; 40];
+  a[0usize] ← 1u32;
+  std::bn_mul_pow2(&!a, 1279usize);
+  a[39usize] as u64
+}
+```
+
+Test còn gọi `bn_mul_pow10`. Bộ sinh trong `crates/gt-driver/tests/std_f64_fmt.rs:434` gọi hai hàm này cùng `bn_add`, `bn_add_into`, `bn_cmp`, `bn_from_u64`, `bn_mul_small`, `bn_sub` qua `std::`. Bỏ `◈` sẽ ảnh hưởng quyền truy cập của các chương trình kiểm thử.
+
+Giữ công khai các hàm có người gọi ngoài std hay cho phép chuyển phần gọi vào mô-đun std chỉ khi dựng đầu vào test? Đề xuất phương án sau để thu hẹp API và giữ nguyên các phép kiểm V4-25 cùng oracle số lớn.
