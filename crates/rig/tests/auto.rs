@@ -322,3 +322,29 @@ fn runx_5_package_error_is_not_out_of_domain() {
     assert_eq!(o.status.code(), Some(1), "{}", text(&o.stdout));
     assert!(text(&o.stderr).contains("E0901"), "{}", text(&o.stderr));
 }
+
+#[test]
+fn runx_4_call_in_any_precondition_is_ambiguous() {
+    let d = project(
+        "twopre",
+        "ƒ inner(x: i32) → i32 ! ∅ ⊳ x > 0 { x }\n\
+         ƒ ok(x: i32) → bool ! ∅ { x < 1000 }\n\
+         ◈ ƒ outer(x: i32) → i32 ! ∅ ⊳ x >= 0 ⊳ ok(x) { inner(x) }\n",
+    );
+    let o = rig(&d, &["test", "--auto"]);
+    let so = text(&o.stdout);
+    assert!(!so.contains("→ abort precondition"), "{so}");
+    assert_eq!(o.status.code(), Some(0), "{so}{}", text(&o.stderr));
+}
+
+#[test]
+fn runx_5_yellow_package_is_still_tested() {
+    let d = project(
+        "yellow",
+        "ƒ tok() → &str ! ∅ { t ≔ \"ghp_abcdefghijklmnopqrstuvwxyz0123456789\"; t }\n\
+         ◈ ƒ same(x: i32) → i32 ! ∅ { x }\n",
+    );
+    let o = rig(&d, &["test", "--auto"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert!(text(&o.stderr).contains("S101"), "{}", text(&o.stderr));
+}

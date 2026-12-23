@@ -491,6 +491,23 @@ mod tests {
         );
     }
 
+    /// Chỉ khi MỌI lỗi đỏ là E0901 trong tệp thử thì ứng viên mới "ngoài miền".
+    #[test]
+    fn only_a_probe_e0901_is_out_of_domain() {
+        let pos = "◈ ƒ pos(x: i32) → i32 ! ∅ ⊳ x > 0 { x }\n";
+        let probe = |text: String, call: &str| {
+            try_candidate(&[("lib1.gt".into(), text)], call, &Options::default())
+        };
+        assert!(matches!(
+            probe(pos.into(), "lib1::pos(0i32)"),
+            Ok(Cand::OutOfDomain)
+        ));
+        assert!(probe(pos.into(), "lib1::pos(true)").is_err());
+        let bad = format!("{pos}ƒ bad() → i32 ! ∅ {{ pos(0i32) }}\n");
+        assert!(probe(bad.clone(), "lib1::pos(1i32)").is_err());
+        assert!(probe(bad, "lib1::pos(0i32)").is_err());
+    }
+
     #[test]
     fn runner_error_without_counterexamples_skips() {
         let outcome = run_calls(["f(0)", "f(1)"].map(String::from), false, |call| {

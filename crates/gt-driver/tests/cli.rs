@@ -856,6 +856,30 @@ fn runx_2_bad_object_preserves_output() {
     assert_eq!(d.read_dir().unwrap().count(), 1);
 }
 
+#[cfg(all(feature = "llvm", unix))]
+#[test]
+fn runx_2_linker_success_without_output_is_an_error() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = scratch("empty_link");
+    let src = write(&d, "main.gt", GOOD);
+    let exe = write(&d, "app.exe", "keep");
+    let cc = write(&d, "cc", "#!/bin/sh\nexit 0\n");
+    std::fs::set_permissions(&cc, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", d.display(), std::env::var("PATH").unwrap());
+    let o = gritc()
+        .env("PATH", path)
+        .arg("build")
+        .arg(&src)
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_ne!(o.status.code(), Some(0), "{err}");
+    assert!(err.contains("liên kết thất bại"), "{err}");
+    assert_eq!(std::fs::read(&exe).unwrap(), b"keep");
+}
+
 #[test]
 fn runx_3_closed_pipe_keeps_exit_code() {
     use std::process::Stdio;
