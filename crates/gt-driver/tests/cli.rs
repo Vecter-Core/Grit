@@ -637,3 +637,42 @@ fn drvx_bad_arg() {
     assert_eq!(code(&o), 3);
     assert!(err(&o).contains("UTF-8"));
 }
+
+#[cfg(unix)]
+#[test]
+fn drvx_fmt_link() {
+    let d = scratch("fmt_link");
+    let src = write(&d, "orig.gt", "ƒ main()→u8 ! ∅{1u8}\n");
+    let link = d.join("link.gt");
+    std::os::unix::fs::symlink(&src, &link).unwrap();
+    let o = gritc().arg("fmt").arg(&link).output().unwrap();
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(link.is_symlink());
+    assert!(std::fs::read_to_string(src).unwrap().contains(" → "));
+}
+
+#[test]
+fn drvx_neighbors() {
+    for (cmd, backend, temp) in [
+        ("fmt", "", "main.gt.tmp"),
+        ("build", "interpreter", "out.tmp"),
+        ("build", "llvm", "out.obj"),
+    ] {
+        if backend == "llvm" && !cfg!(feature = "llvm") {
+            continue;
+        }
+        let d = scratch(&format!("neighbors{backend}"));
+        let src = write(&d, "main.gt", "ƒ main()→u8 ! ∅{1u8}\n");
+        let keep = write(&d, temp, "keep");
+        let mut c = gritc();
+        c.arg(cmd).arg(src);
+        if cmd == "build" {
+            c.arg(format!("--backend={backend}"))
+                .arg("-o")
+                .arg(d.join("out"));
+        }
+        let o = c.output().unwrap();
+        assert_eq!(code(&o), 0, "{}", err(&o));
+        assert_eq!(std::fs::read_to_string(keep).unwrap(), "keep");
+    }
+}
