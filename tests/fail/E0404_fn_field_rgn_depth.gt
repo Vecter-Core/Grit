@@ -1,0 +1,69 @@
+// expect: fail E0404
+// note: Khi tới N64 đã gặp đúng 64 kiểu. M6 bảo thủ nối hai vùng ở ngưỡng này.
+▢ N0<A, B> { n: N1<A, B> }
+▢ N1<A, B> { n: N2<A, B> }
+▢ N2<A, B> { n: N3<A, B> }
+▢ N3<A, B> { n: N4<A, B> }
+▢ N4<A, B> { n: N5<A, B> }
+▢ N5<A, B> { n: N6<A, B> }
+▢ N6<A, B> { n: N7<A, B> }
+▢ N7<A, B> { n: N8<A, B> }
+▢ N8<A, B> { n: N9<A, B> }
+▢ N9<A, B> { n: N10<A, B> }
+▢ N10<A, B> { n: N11<A, B> }
+▢ N11<A, B> { n: N12<A, B> }
+▢ N12<A, B> { n: N13<A, B> }
+▢ N13<A, B> { n: N14<A, B> }
+▢ N14<A, B> { n: N15<A, B> }
+▢ N15<A, B> { n: N16<A, B> }
+▢ N16<A, B> { n: N17<A, B> }
+▢ N17<A, B> { n: N18<A, B> }
+▢ N18<A, B> { n: N19<A, B> }
+▢ N19<A, B> { n: N20<A, B> }
+▢ N20<A, B> { n: N21<A, B> }
+▢ N21<A, B> { n: N22<A, B> }
+▢ N22<A, B> { n: N23<A, B> }
+▢ N23<A, B> { n: N24<A, B> }
+▢ N24<A, B> { n: N25<A, B> }
+▢ N25<A, B> { n: N26<A, B> }
+▢ N26<A, B> { n: N27<A, B> }
+▢ N27<A, B> { n: N28<A, B> }
+▢ N28<A, B> { n: N29<A, B> }
+▢ N29<A, B> { n: N30<A, B> }
+▢ N30<A, B> { n: N31<A, B> }
+▢ N31<A, B> { n: N32<A, B> }
+▢ N32<A, B> { n: &'static N33<A, B> }
+▢ N33<A, B> { n: N34<A, B> }
+▢ N34<A, B> { n: N35<A, B> }
+▢ N35<A, B> { n: N36<A, B> }
+▢ N36<A, B> { n: N37<A, B> }
+▢ N37<A, B> { n: N38<A, B> }
+▢ N38<A, B> { n: N39<A, B> }
+▢ N39<A, B> { n: N40<A, B> }
+▢ N40<A, B> { n: N41<A, B> }
+▢ N41<A, B> { n: N42<A, B> }
+▢ N42<A, B> { n: N43<A, B> }
+▢ N43<A, B> { n: N44<A, B> }
+▢ N44<A, B> { n: N45<A, B> }
+▢ N45<A, B> { n: N46<A, B> }
+▢ N46<A, B> { n: N47<A, B> }
+▢ N47<A, B> { n: N48<A, B> }
+▢ N48<A, B> { n: N49<A, B> }
+▢ N49<A, B> { n: N50<A, B> }
+▢ N50<A, B> { n: N51<A, B> }
+▢ N51<A, B> { n: N52<A, B> }
+▢ N52<A, B> { n: N53<A, B> }
+▢ N53<A, B> { n: N54<A, B> }
+▢ N54<A, B> { n: N55<A, B> }
+▢ N55<A, B> { n: N56<A, B> }
+▢ N56<A, B> { n: N57<A, B> }
+▢ N57<A, B> { n: N58<A, B> }
+▢ N58<A, B> { n: N59<A, B> }
+▢ N59<A, B> { n: N60<A, B> }
+▢ N60<A, B> { n: N61<A, B> }
+▢ N61<A, B> { n: N62<A, B> }
+▢ N62<A, B> { n: N63<A, B> }
+▢ N63<A, B> { n: N64<A, B> }
+▢ N64<A, B> { x: A, y: B }
+ƒ take_pair<'a, 'b>(p: N0<&'a i32, &'b i32>) → i32 ! ∅ { 0 }
+ƒ main() → i32 ! ∅ { 0 }

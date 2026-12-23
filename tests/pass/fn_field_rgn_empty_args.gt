@@ -1,0 +1,6 @@
+// expect: pass
+// note: Leaf có lifetime nhưng không có đối số kiểu. Danh sách rỗng không nối hai vùng của Pair.
+▢ Leaf<'a> { x: &'a i32 }
+▢ Pair<'a, 'b> { left: Leaf<'a>, right: &'b i32 }
+ƒ take_pair<'a, 'b>(p: Pair<'a, 'b>) → i32 ! ∅ { 0 }
+ƒ main() → i32 ! ∅ { 0 }
