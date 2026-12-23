@@ -340,8 +340,9 @@ crates/gt-mir/src/types.rs	96	let _ =	AN TOÀN		Chỉ tắt cảnh báo biến k
 crates/gt-mir/src/validate.rs	49	_ =>	AN TOÀN		local trong projection khác (Deref/Field/Downcast) không mang local — PlaceElem chỉ Index/Subslice có local	_ => {}
 crates/gt-mir/src/validate.rs	193	_ =>	AN TOÀN		`reachable_folded`: điều kiện không phải hằng bool ⇒ None ⇒ KHÔNG gấp ⇒ cả hai nhánh tính là tới được (bảo thủ: chỉ có thể thêm E0307/`→ !` oan, không bỏ sót) (V3-32).	_ => None,
 crates/gt-mir/src/validate.rs	257	_ =>	AN TOÀN		rvalue không chứa kiểu Err/Infer tường minh; mọi kiểu còn lại đã gom từ locals/operands	_ => {}
-crates/gt-mir/src/validate.rs	450	_ =>	AN TOÀN		terminator khác không cần kiểm thêm	_ => {}
-crates/gt-mir/src/validate.rs	495	_ =>	AN TOÀN		câu lệnh còn lại kiểm 'dùng ngoài storage' đúng chỗ	_ => {
+crates/gt-mir/src/validate.rs	331	is_some_and	AN TOÀN		phạm vi gốc không có cha là hợp lệ; có cha thì cha phải đứng trước, sai ⇒ lỗi (đóng)	if s.parent.is_some_and(|p| p.index() >= i) {
+crates/gt-mir/src/validate.rs	468	_ =>	AN TOÀN		terminator khác không cần kiểm thêm	_ => {}
+crates/gt-mir/src/validate.rs	513	_ =>	AN TOÀN		câu lệnh còn lại kiểm 'dùng ngoài storage' đúng chỗ	_ => {
 crates/gt-oblig/src/analysis.rs	417	_ =>	AN TOÀN		kiểu không phải số nguyên ⇒ None ⇒ local không được theo dõi (khoảng top)	_ => None,
 crates/gt-oblig/src/analysis.rs	432	_ =>	AN TOÀN		rvalue khác không tạo liên kết tái mượn ⇒ nguyên tử độ dài riêng của local đó, chỉ mất chính xác	_ => {}
 crates/gt-oblig/src/analysis.rs	493	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => None,
@@ -587,13 +588,14 @@ crates/gt-types/src/check/pat.rs	161	_ =>	AN TOÀN		shadow_hint chỉ để tạ
 crates/gt-types/src/check/pat.rs	168	unwrap_or	AN TOÀN		rsplit(..).next() luôn Some; chỉ dùng cho câu thông báo gợi ý.	p.rsplit("::").next().unwrap_or(p).to_string()
 crates/gt-types/src/check/pat.rs	174	is_some_and	AN TOÀN		is_some_and: ADT thiếu ⇒ false ⇒ không có gợi ý; lỗi E0301 vẫn được báo ở người gọi (chỉ định dạng thông báo).	let has_same = self.env.db.adts.get(&wd).is_some_and(
 crates/gt-types/src/check/pat.rs	243	_ =>	AN TOÀN		lit_value None (literal không biểu diễn chính xác/ không phải số/char) ⇒ người gọi range_pat trả XPat::Opaque (không phủ gì, bảo thủ), không phải "phủ hết".	_ => None,
-crates/gt-types/src/check/pat.rs	412	let _ =	AN TOÀN		`let _ = want;` là biến chết, không ảnh hưởng gì; ngay sau đó báo E0301.	let _ = want;
-crates/gt-types/src/check/pat.rs	442	unwrap_or	GHI NHẬN		`Self {..}` với Self không phải ADT (vd `⊐ T for i32`) ⇒ unwrap_or(Err)/`let Ty::Adt = .. else return Wild` im lặng, không khai báo biến trường (dùng sau ⇒ Ty::Err không lỗi dây chuyền); check kiểu XANH nhưng hạ MIR ICE E9901 "pattern struct trên kiểu không phải ADT" ⇒ vẫn bị chặn (rc 2); đáng chuyển thành lỗi ngay ở M4.	Some(Res::SelfType) => self.cx.self_ty.clone().unwrap_or(Ty::Err),
-crates/gt-types/src/check/pat.rs	447	_ =>	AN TOÀN		`P { .. }` với P không phải struct ⇒ báo E0301 rồi Wild (đã ĐỎ).	_ => {
-crates/gt-types/src/check/pat.rs	511	let _ =	AN TOÀN		sau E0304 (trường không tồn tại) đã báo lỗi; pattern con chỉ để khai báo biến.	let _ = self.pat(sub, &Ty::Err);
-crates/gt-types/src/check/pat.rs	569	let _ =	GHI NHẬN		bind_fields chỉ gọi sau lỗi E0301/ unify, trừ nhánh `Res::Err|None` ở struct_pat trả Wild không lỗi: chỉ tới được khi resolver lỗi (đã chặn M4 ở check_program), tức nhánh chết; nên ICE.	let _ = self.pat(sub, &Ty::Err);
-crates/gt-types/src/check/pat.rs	595	unwrap_or	AN TOÀN		unwrap_or(s) chỉ ở decode_char: bỏ dấu nháy nếu có; sai dạng ⇒ các bước sau trả None.	.unwrap_or(s);
-crates/gt-types/src/check/pat.rs	617	_ =>	AN TOÀN		escape lạ ⇒ None ⇒ pattern thành Opaque (bảo thủ), biểu thức ⇒ ICE "literal ký tự hỏng" ở MIR; thực tế lexer đã báo E0101 trước (ch1.gt/ch2.gt ĐỎ).	_ => None,
+crates/gt-types/src/check/pat.rs	284	_ =>	AN TOÀN		cận không biểu diễn được ⇒ `Opaque`, không bao giờ góp vào vét cạn ⇒ đòi nhánh `_` (đóng)	_ => opaque = true,
+crates/gt-types/src/check/pat.rs	413	let _ =	AN TOÀN		`let _ = want;` là biến chết, không ảnh hưởng gì; ngay sau đó báo E0301.	let _ = want;
+crates/gt-types/src/check/pat.rs	443	unwrap_or	GHI NHẬN		`Self {..}` với Self không phải ADT (vd `⊐ T for i32`) ⇒ unwrap_or(Err)/`let Ty::Adt = .. else return Wild` im lặng, không khai báo biến trường (dùng sau ⇒ Ty::Err không lỗi dây chuyền); check kiểu XANH nhưng hạ MIR ICE E9901 "pattern struct trên kiểu không phải ADT" ⇒ vẫn bị chặn (rc 2); đáng chuyển thành lỗi ngay ở M4.	Some(Res::SelfType) => self.cx.self_ty.clone().unwrap_or(Ty::Err),
+crates/gt-types/src/check/pat.rs	448	_ =>	AN TOÀN		`P { .. }` với P không phải struct ⇒ báo E0301 rồi Wild (đã ĐỎ).	_ => {
+crates/gt-types/src/check/pat.rs	512	let _ =	AN TOÀN		sau E0304 (trường không tồn tại) đã báo lỗi; pattern con chỉ để khai báo biến.	let _ = self.pat(sub, &Ty::Err);
+crates/gt-types/src/check/pat.rs	570	let _ =	GHI NHẬN		bind_fields chỉ gọi sau lỗi E0301/ unify, trừ nhánh `Res::Err|None` ở struct_pat trả Wild không lỗi: chỉ tới được khi resolver lỗi (đã chặn M4 ở check_program), tức nhánh chết; nên ICE.	let _ = self.pat(sub, &Ty::Err);
+crates/gt-types/src/check/pat.rs	596	unwrap_or	AN TOÀN		unwrap_or(s) chỉ ở decode_char: bỏ dấu nháy nếu có; sai dạng ⇒ các bước sau trả None.	.unwrap_or(s);
+crates/gt-types/src/check/pat.rs	618	_ =>	AN TOÀN		escape lạ ⇒ None ⇒ pattern thành Opaque (bảo thủ), biểu thức ⇒ ICE "literal ký tự hỏng" ở MIR; thực tế lexer đã báo E0101 trước (ch1.gt/ch2.gt ĐỎ).	_ => None,
 crates/gt-types/src/collect.rs	89	_ =>	GHI NHẬN		Tên #lang không nhận ra trong prelude bị bỏ qua im lặng (lang=None) thay vì ICE: gõ sai `secret`/`send`/`sync` ở lib/core làm mất kiểm tra tương ứng; chỉ prelude đặt được (người dùng bị E1002) và không có kiểm 'đủ mọi lang item'.	_ => return None,
 crates/gt-types/src/collect.rs	338	_ =>	AN TOÀN		`#level` sai/thiếu ⇒ level None ⇒ gt-effects fail-closed E0502 'thiếu #level' (đã thử #level("abc") ⇒ ĐỎ E0502).	_ => None,
 crates/gt-types/src/collect.rs	384	_ =>	AN TOÀN		Ràng buộc generic không phải trait ⇒ E0309; Res::Err/None đã có lỗi ở bước phân giải.	_ => {
@@ -639,6 +641,7 @@ crates/gt-types/src/exhaust.rs	172	_ =>	AN TOÀN		chỉ là chuỗi mô tả ph�
 crates/gt-types/src/exhaust.rs	188	_ =>	AN TOÀN		miền vô hạn/không mô hình hoá (float, str, ref, slice, array…) ⇒ chỉ `_`/tên phủ được; hướng báo thiếu (an toàn)	_ => None,
 crates/gt-types/src/exhaust.rs	233	_ =>	AN TOÀN	FB-V4-09	đếm số hàng khai triển: hàng không phải or-pattern đóng góp đúng 1 hàng (khớp nhánh `_ => vec![r.clone()]` bên dưới); chỉ dùng để từ chối SỚM khi vượt ngân sách (fail-closed)	_ => 1,
 crates/gt-types/src/exhaust.rs	252	_ =>	AN TOÀN		ADR-P2-11: khai triển Or ở đầu cột — hàng không phải Or được giữ nguyên; chỉ thêm hàng nên không làm vét cạn dễ hơn	_ => vec![r.clone()],
+crates/gt-types/src/exhaust.rs	270	_ =>	AN TOÀN		kiểu không phải tham chiếu, hoặc cột toàn `_`, giữ nguyên: tham chiếu không bóc là miền vô hạn ⇒ chỉ `_` phủ được ⇒ E0305 (đóng)	_ => t0,
 crates/gt-types/src/infer.rs	31	unwrap_or	AN TOÀN		u32::MAX chỉ khi >4 tỷ biến suy luận.	let id = u32::try_from(self.slots.len()).unwrap_or(u32::MAX);
 crates/gt-types/src/infer.rs	90	_ =>	AN TOÀN		occurs: kiểu nguyên tử/Param/Err ⇒ không chứa biến ⇒ false là đúng.	_ => false,
 crates/gt-types/src/infer.rs	101	_ =>	AN TOÀN		bind: hợp nhất Int với Float (hoặc loại khác) ⇒ false ⇒ lỗi kiểu (từ chối).	_ => return false,
