@@ -1,0 +1,9 @@
+// expect: pass
+// note: E0503: trait của người dùng cho `Atomic` không phải thao tác nguyên tử: `load(Release)` và ordering tính lúc chạy đều hợp lệ
+⊏ Tag { ƒ mark(&self, o: AtomicOrdering) → u32 ! ∅; ƒ load(&self, o: AtomicOrdering, k: u32) → u32 ! ∅; }
+⊐ Tag for Atomic<u32> { ƒ mark(&self, o: AtomicOrdering) → u32 ! ∅ { 0u32 } ƒ load(&self, o: AtomicOrdering, k: u32) → u32 ! ∅ { k } }
+ƒ pick(b: bool) → AtomicOrdering ! ∅ { ⎇ b { AtomicOrdering::Release } ⇝ { AtomicOrdering::Relaxed } }
+ƒ main() → u32 ! ∅ {
+  c ≔ Atomic::new(3u32);
+  Tag::load(&c, AtomicOrdering::Release, 1u32) + Tag::load(&c, pick(true), 2u32) + c.mark(pick(false))
+}
