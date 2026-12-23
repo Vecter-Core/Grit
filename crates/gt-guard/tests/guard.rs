@@ -2537,3 +2537,11 @@ fn guardx3_escaped_metadata_names() {
         assert_eq!(post(&w, &pre_facts(&w.m)), Vec::<String>::new());
     }
 }
+
+#[test]
+fn guardx4_1_partition() {
+    guardx_reject(
+        "@static.x = global i64 0, partition \"p\"\ndefine void @f() { ret void }",
+        "GUARDX4-1",
+    );
+}
