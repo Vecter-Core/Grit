@@ -54,6 +54,10 @@ class VersionDocs(unittest.TestCase):
         self.sub(d, "crates/gt-driver/Cargo.toml", 'version = "' + vd.cargo_version(ROOT) + '"', 'version = "1.0.0-rc9"')
         self.assertTrue(vd.check(d, run_binary=False))
 
+    def test_binary_version_must_match_as_a_whole_word(self):
+        self.assertTrue(vd.says("gritc 1.0.0-rc1\n", "1.0.0-rc1"))
+        self.assertFalse(vd.says("gritc 1.0.0-rc10\n", "1.0.0-rc1"))
+
     def test_readme_mentioning_an_old_version_is_red(self):
         d = self.copy()
         with open(os.path.join(d, "README.md"), "a", encoding="utf-8") as f:

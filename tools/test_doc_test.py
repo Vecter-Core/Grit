@@ -78,6 +78,16 @@ class EndToEnd(unittest.TestCase):
         code, out = self.run_doc("```grit value=8\n" + OK + "```\n")
         self.assertEqual(code, 1, out)
 
+    def test_exit_or_output_without_run_is_still_run(self):
+        code, out = self.run_doc("```grit exit=7\n" + OK + "```\n")
+        self.assertEqual(code, 1, out)
+        code, out = self.run_doc("```grit\n" + OK + "```\n\n```output\nkhong co\n```\n")
+        self.assertEqual(code, 1, out)
+
+    def test_two_blocks_for_one_file_in_a_group_are_red(self):
+        code, out = self.run_doc("```grit group=g\n" + BAD_TYPE + "```\n\n```grit group=g\n" + OK + "```\n")
+        self.assertEqual(code, 1, out)
+
     def test_no_grit_blocks_at_all_is_red(self):
         code, out = self.run_doc("chỉ có chữ\n")
         self.assertEqual(code, 1, out)

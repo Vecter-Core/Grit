@@ -27,5 +27,15 @@ class PlatformTests(unittest.TestCase):
         self.assertEqual(sorted(k.split("::")[1] for k in found), ["t1", "t2", "t3"])
 
 
+    def test_wider_cfg_forms_are_seen(self):
+        d = tempfile.mkdtemp(prefix="plat-")
+        os.makedirs(os.path.join(d, "crates", "x", "tests"))
+        with open(os.path.join(d, "crates", "x", "tests", "a.rs"), "w", encoding="utf-8") as f:
+            f.write("#[cfg(all(unix, not(target_os = \"macos\")))]\n#[test]\nfn t1() {}\n#[cfg(target_family = \"unix\")]\n\n#[test]\nfn t2() {}\n"
+                    "#[cfg_attr(windows, ignore)]\n#[test]\nfn t3() {}\n#[cfg(feature = \"llvm\")]\n#[test]\nfn t4() {}\n")
+        found, _ = pt.scan(d)
+        self.assertEqual(sorted(k.split("::")[1] for k in found), ["t1", "t2", "t3"])
+
+
 if __name__ == "__main__":
     unittest.main()

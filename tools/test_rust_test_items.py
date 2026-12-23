@@ -7,6 +7,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fail_open_scan as fo
 import mut
+from rust_items import test_item_lines
 
 SRC = """#[cfg(test)]
 mod testkit;
@@ -53,6 +54,23 @@ class TestItems(unittest.TestCase):
         lines = {m[1] + 1 for m in mut.gen_file(self.path)[0]}
         self.assertIn(5, lines)
         self.assertNotIn(14, lines)
+
+
+class ItemEnd(unittest.TestCase):
+    """FB-TOOLX-2: mục test không có ngoặc nhọn mà xuống dòng không được che luôn hàm sản phẩm phía sau."""
+
+    def hidden(self, src):
+        lines = src.split("\n")
+        return {lines[i] for i in test_item_lines(lines)}
+
+    def test_wrapped_items_stop_at_their_semicolon(self):
+        prod = "\npub fn prod() -> bool {\n    true\n}\n"
+        for item in ("const LIMIT: usize =\n    100 + 200;", "use a::{\n    b,\n    c,\n};", "type T =\n    Vec<u8>;",
+                     "static S: &[u8] =\n    &[1, 2];", "fn t<T>(x: T)\nwhere\n    T: Copy,\n{\n    f(x);\n}", "mod m;", "struct S {\n    a: u8,\n}"):
+            with self.subTest(item=item):
+                got = self.hidden("#[cfg(test)]\n" + item + "\n" + prod)
+                self.assertNotIn("pub fn prod() -> bool {", got)
+                self.assertTrue(set(item.split("\n")) <= got, got)
 
 
 class MutVerdict(unittest.TestCase):

@@ -9,9 +9,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import adversarial_check as A
+
+GRITC = os.environ.get("GRITC") or A._default_gritc()
 import import_attack as I
 
-GRITC = os.path.join(ROOT, "target", "release", "gritc.exe")
+
 PASS_SRC = "// expect: pass\nƒ main() → i32 ! ∅ { 0 }\n"
 FAIL_SRC = "// expect: fail E0702\nƒ f() → () ! ∅ { μi ≔ 0; ⟳ i < 10 ↓ i { i ← i +% 1; } }\nƒ main() → i32 ! ∅ { 0 }\n"
 WRONG_CODE = "// expect: fail E0401\nƒ f() → () ! ∅ { μi ≔ 0; ⟳ i < 10 ↓ i { i ← i +% 1; } }\nƒ main() → i32 ! ∅ { 0 }\n"
@@ -32,7 +34,7 @@ class Judge(unittest.TestCase):
         self.assertIsNotNone(A.judge("pass", None, "green", ["E9901"]))
 
 
-@unittest.skipUnless(os.path.isfile(GRITC), "cần target/release/gritc.exe")
+@unittest.skipUnless(os.path.isfile(GRITC), "cần gritc đã dựng")
 class Gate(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
@@ -60,12 +62,24 @@ class Gate(unittest.TestCase):
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("mong đợi E0401", r.stdout)
 
+    def test_empty_directory_is_red(self):
+        self.assertEqual(self.run_tool().returncode, 1)
+
+    def test_truncated_code_and_nested_files_are_red(self):
+        self.write("fail", "t.gt", FAIL_SRC.replace("// expect: fail E0", "// expect: fail E", 1))
+        self.assertEqual(self.run_tool().returncode, 1)
+        os.remove(os.path.join(self.d, "fail", "t.gt"))
+        self.write("pass", "p.gt", PASS_SRC)
+        os.makedirs(os.path.join(self.d, "fail", "sub"))
+        self.write("fail", os.path.join("sub", "w.gt"), WRONG_CODE)
+        self.assertEqual(self.run_tool().returncode, 1)
+
     def test_missing_expect_fails_gate(self):
         self.write("pass", "n.gt", "ƒ main() → i32 ! ∅ { 0 }\n")
         self.assertEqual(self.run_tool().returncode, 1)
 
 
-@unittest.skipUnless(os.path.isfile(GRITC), "cần target/release/gritc.exe")
+@unittest.skipUnless(os.path.isfile(GRITC), "cần gritc đã dựng")
 class Import(unittest.TestCase):
     def test_dry_run_classifies_without_writing(self):
         src = tempfile.mkdtemp()
