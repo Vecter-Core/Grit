@@ -64,6 +64,20 @@ const TRAIT_PLUS_DIRECT: &str = "⊏ T { ƒ t(&self, n: u32) → u32 ! ∅; }
 
 #[test]
 fn conservative_path_and_graph_limit() {
+    // Lời gọi độc lập không được làm M8 báo nhầm chu trình ở hàm chuyển tiếp.
+    for extra in [
+        "ƒ shift(x: u32) → u32 ! ∅ { shl(x, 3) }",
+        "ƒ unused<T: A>(x: &T) → i32 ! ∅ { x.a() }",
+    ] {
+        assert_eq!(
+            codes(&format!("{FWD_OK}\n{extra}")),
+            Vec::<String>::new(),
+            "{extra}"
+        );
+    }
+    let recursive =
+        include_str!("../../../tests/fail/E0703_uncalled_generic_trait_call_then_recursion.gt");
+    assert_eq!(codes(recursive), ["E0703"]);
     // ---- cận số nút: ĐÚNG biên. Chương trình CYCLE có 4 instance (main, X::a, W<X>::a, ... ) — đo số nút thật bằng cách tăng dần cận
     let before = conservative_fallbacks();
     assert_eq!(codes(FWD_OK), Vec::<String>::new());
