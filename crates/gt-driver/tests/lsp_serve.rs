@@ -670,3 +670,50 @@ fn lspx7_empty_change_keeps_buffers() {
         );
     }
 }
+
+#[test]
+fn lspx8_refusal_blocks_disk_fallback_until_full_sync() {
+    let a = "file:///tmp/lspx8/a.gt";
+    let b = "file:///tmp/lspx8/b.gt";
+    let filler = |i| format!("file:///tmp/lspx8-other/{i}/main.gt");
+    let mut input = init();
+    input.extend(open(b, "ƒ g() ! ∅ {}"));
+    for i in 1..gt_driver::lsp::MAX_DOCS {
+        input.extend(open(&filler(i), ""));
+    }
+    input.extend(open(a, "ƒ main() ! ∅ {}"));
+    let close = |u: &str| {
+        frame(&json!({"method":"textDocument/didClose","params":{"textDocument":{"uri":u}}}))
+    };
+    let host = Host::new(
+        |me, inputs, _| {
+            marker(
+                me,
+                inputs
+                    .iter()
+                    .find(|i| i.name == "a.gt")
+                    .map_or("disk", |i| &i.text),
+            )
+        },
+        Duration::from_secs(2),
+    );
+    for recover in [false, true] {
+        let mut frames = input.clone();
+        if recover {
+            frames.extend(close(&filler(1)));
+            frames.extend(change(a, 2, "ƒ main() ! ∅ {}"));
+        }
+        frames.extend(change(b, 2, "ƒ g() ! ∅ {}"));
+        frames.extend(shutdown());
+        let (out, code) = run(frames, &host);
+        assert_eq!(code, 0);
+        let last = |u: &str| publishes(&out, u).last().unwrap()["params"]["diagnostics"][0].clone();
+        for u in [a, b] {
+            if recover {
+                assert_eq!(last(u)["message"], "checked:ƒ main() ! ∅ {}");
+            } else {
+                assert_eq!(last(u)["code"], "E9901");
+            }
+        }
+    }
+}
