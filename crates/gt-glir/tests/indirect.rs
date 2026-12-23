@@ -321,3 +321,13 @@ fn verx_3_data_function_names() {
         }
     }
 }
+
+#[test]
+fn verx_4_data_targets() {
+    for target in ["@g", "$s"] {
+        let s = format!(
+            "glir 1\nglobal @g = ff\nfn @f() -> void {{\nslot $s: ptr\nentry:\n  icall void ()({target})\n  ret void\n}}\n"
+        );
+        reject(&s, "G0117");
+    }
+}
