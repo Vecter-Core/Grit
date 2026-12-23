@@ -122,6 +122,7 @@ impl<'a> Gen<'a> {
         };
         g.univ_map.insert(RegionRef::Static, n);
         g.setup_universals();
+        g.trait_fn_types();
         g
     }
 
@@ -214,6 +215,51 @@ impl<'a> Gen<'a> {
                 self.static_r
             };
             self.alias(r.0 as usize, u);
+        }
+    }
+
+    /// FB-FNTRAIT-1. Hàm tổng quát `T: Tr` nhận giá trị hàm qua chữ ký trait (`ƒ(&i32) → Self`) và gọi nó khi `Self` chưa mang vùng nào,
+    /// nên quan hệ vùng của giá trị hàm mất hẳn. Chỗ duy nhất thấy cả kiểu hàm lẫn vùng của `Self` là impl: áp luật ADR-023 §14 ở đây.
+    fn trait_fn_types(&mut self) {
+        let (db, body) = (self.db, self.body);
+        if body.kind != BodyKind::Fn {
+            return;
+        }
+        let Some((imp, member)) = db.impls.iter().find_map(|i| {
+            let m = i.members.iter().find(|m| m.node == body.node)?;
+            Some((i, m))
+        }) else {
+            return;
+        };
+        let Some(tr) = &imp.trait_ref else {
+            return;
+        };
+        let Some(td) = db.traits.get(&tr.trait_def) else {
+            self.defend("impl của trait không có trong cơ sở kiểu");
+            return;
+        };
+        let Some(decl) = td.members.iter().find(|t| t.name == member.name) else {
+            self.defend("hàm của impl không có trong trait");
+            return;
+        };
+        for d in decl.params.iter().chain(std::iter::once(&decl.ret)) {
+            let i = d.subst(&|p| {
+                (p.owner == td.node && p.index == SELF_INDEX).then(|| imp.self_ty.clone())
+            });
+            let mut fns = Vec::new();
+            fn_types(d, &i, &mut fns);
+            for (fd, fi) in fns {
+                let mut pvars = BTreeMap::new();
+                self.fn_generic_regions(fd, fi, &mut pvars);
+                // nhiều vùng trong `Self`: giá trị hàm có thể tráo chúng mà nơi gọi qua `T` không biết
+                if self.restricted_fn.is_some() || pvars.values().map(Vec::len).sum::<usize>() > 1 {
+                    self.restricted_fn = Some((
+                        member.span,
+                        "kiểu hàm trong chữ ký trait nhắc tới `Self`, mà `Self` ở impl này mang tham chiếu: gọi qua tham số kiểu sẽ mất ràng buộc vùng",
+                    ));
+                    return;
+                }
+            }
         }
     }
 
@@ -806,6 +852,38 @@ impl<'a> Gen<'a> {
 
     // ---------------- lời gọi ----------------
 
+    /// FB-IMPLREP-1. `t` (vùng đã xoá) đáp ứng trait `td` nhờ một impl có tham số kiểu lặp trong đầu đề (`⊐<T> Sw for (T, T)`), trực tiếp
+    /// hoặc qua ràng buộc của impl đó? Impl như vậy đòi các vùng ở hai chỗ là một, và thân của nó được phép tráo chúng.
+    fn impl_merges_regions(&self, td: gt_resolve::DefId, t: &Ty) -> bool {
+        self.nslots(t) > 1 && self.merges(td, t, &mut Vec::new())
+    }
+
+    fn merges(
+        &self,
+        td: gt_resolve::DefId,
+        t: &Ty,
+        seen: &mut Vec<(gt_resolve::DefId, Ty)>,
+    ) -> bool {
+        if self.nslots(t) == 0 || seen.iter().any(|(d, s)| *d == td && s == t) {
+            return false;
+        }
+        seen.push((td, t.clone()));
+        let db = self.db;
+        db.impls
+            .iter()
+            .filter(|i| i.trait_ref.as_ref().is_some_and(|r| r.trait_def == td))
+            .any(|i| {
+                let mut b = BTreeMap::new();
+                header_binds(&i.generics, &i.self_ty, t, &mut b)
+                    && (b.values().any(|(x, n)| *n > 1 && self.nslots(x) > 0)
+                        || i.generics.iter().any(|g| {
+                            b.get(&g.id).is_some_and(|(x, _)| {
+                                g.bounds.iter().any(|r| self.merges(r.trait_def, x, seen))
+                            })
+                        }))
+            })
+    }
+
     fn call(&mut self, callee: &gt_mir::Callee, args: &[Operand], dest: &Place) {
         let arg_slots: Vec<Slots> = args.iter().map(|o| self.operand_slots(o)).collect();
         let (dslots, _dty, _) = self.place_slots(dest);
@@ -959,6 +1037,28 @@ impl<'a> Gen<'a> {
         ) || iter.next().is_some()
         {
             return self.defend("call_sig/walk: chữ ký không ánh xạ được");
+        }
+        // FB-IMPLREP-1: impl đáp ứng ràng buộc có thể đồng nhất hai phần của kiểu, thân tổng quát không thấy điều đó
+        let mut bounded: Vec<(ParamId, gt_resolve::DefId, Ty)> = Vec::new();
+        for (g, t) in gps.iter().zip(generics) {
+            bounded.extend(g.bounds.iter().map(|b| (g.id, b.trait_def, t.clone())));
+        }
+        if let (Some(n), Some((td, st))) = (trait_node, &trait_ctx) {
+            let id = ParamId {
+                owner: n,
+                index: SELF_INDEX,
+            };
+            bounded.push((id, *td, st.clone()));
+        }
+        for (p, td, t) in bounded {
+            if self.impl_merges_regions(td, &t)
+                && let Some(v) = pvars.get(&p).cloned()
+            {
+                for w in v.windows(2) {
+                    self.add(w[0], w[1]);
+                    self.add(w[1], w[0]);
+                }
+            }
         }
         for ((it, l), a) in inst_params.iter().zip(&lists).zip(arg_slots) {
             self.relate(it, a, l, false);
@@ -1219,6 +1319,40 @@ fn fn_types<'t>(d: &'t Ty, i: &'t Ty, out: &mut Vec<(&'t Ty, &'t Ty)>) {
             }
         }
         _ => {}
+    }
+}
+
+/// Khớp đầu đề impl với một kiểu đã xoá vùng; ghi kiểu và số lần xuất hiện của từng tham số kiểu của impl.
+fn header_binds<'t>(
+    gps: &[GParam],
+    h: &Ty,
+    t: &'t Ty,
+    b: &mut BTreeMap<ParamId, (&'t Ty, u32)>,
+) -> bool {
+    match (h, t) {
+        (Ty::Param(p), _) if gps.iter().any(|g| g.id == *p) => {
+            let e = b.entry(*p).or_insert((t, 0));
+            e.1 += 1;
+            e.0 == t
+        }
+        (Ty::Ref(m, h), Ty::Ref(n, t)) | (Ty::RawPtr(m, h), Ty::RawPtr(n, t)) => {
+            m == n && header_binds(gps, h, t, b)
+        }
+        (Ty::Array(h, _), Ty::Array(t, _)) | (Ty::Slice(h), Ty::Slice(t)) => {
+            header_binds(gps, h, t, b)
+        }
+        (Ty::Adt(d, h), Ty::Adt(e, t)) => {
+            d == e && h.len() == t.len() && h.iter().zip(t).all(|(h, t)| header_binds(gps, h, t, b))
+        }
+        (Ty::Tuple(h), Ty::Tuple(t)) => {
+            h.len() == t.len() && h.iter().zip(t).all(|(h, t)| header_binds(gps, h, t, b))
+        }
+        (Ty::Fn(hp, hr, _), Ty::Fn(tp, tr, _)) => {
+            hp.len() == tp.len()
+                && hp.iter().zip(tp).all(|(h, t)| header_binds(gps, h, t, b))
+                && header_binds(gps, hr, tr, b)
+        }
+        _ => h == t,
     }
 }
 

@@ -582,7 +582,7 @@ impl Lexer<'_> {
         self.bump();
         let word_start = self.pos;
         while let Some(c) = self.peek() {
-            if c.is_ascii_alphanumeric() || c == '_' {
+            if is_ident_continue(c) {
                 self.bump();
             } else {
                 break;

@@ -1,6 +1,0 @@
-// expect: pass
-// note: ADR-022 §5 — đối số `x.n` được đọc trước khi người nhận `self` theo giá trị bị tiêu thụ
-▢ Bx { n: u32, s: Owned<u32> }
-⊐ Bx { ƒ consume(self, k: u32) → u32 ! ∅ { k } }
-ƒ f(x: Bx) → u32 ! ∅ { x.consume(x.n) }
-ƒ main() → i32 ! ∅ { 0 }

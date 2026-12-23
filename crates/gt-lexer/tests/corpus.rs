@@ -67,6 +67,7 @@ fn pass_and_warn_corpus_lex_clean() {
 
 /// Các mẫu `fail` mà lỗi nằm ở tầng lexer (E0101 mức token). Mọi E0101 khác là lỗi của parser (M2).
 const LEXICAL_E0101: &[&str] = &[
+    "E0101_alias_glued_to_unicode.gt",
     "E0101_block_comment.gt",
     "E0101_char_multi.gt",
     "E0101_compound_assign.gt",

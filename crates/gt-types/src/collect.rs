@@ -1303,6 +1303,10 @@ impl<'a> Env<'a> {
         let mut output = Vec::new();
         let mut output_self: Vec<bool> = Vec::new();
         let mut output_inv: Vec<bool> = Vec::new();
+        if sig.ret.is_none() {
+            // `ƒ f()` và `ƒ f() → ()` là cùng chữ ký (FB-FNTRAIT-2)
+            self_at.push(Vec::new());
+        }
         if let Some(rt) = &sig.ret {
             self_at.push(region::self_positions(rt, &|p| self.lt_count_of(p)));
             let mut sl = Vec::new();

@@ -211,7 +211,14 @@ pub(crate) fn loan_live(g: &Gen<'_>, pts: &Points, live: &[BitSet]) -> LoanLive 
                     }
                     if let Rvalue::Ref(bid, ..) = rv {
                         let i = bid.index();
-                        issued[p].push((body.borrows[i].region.0 as usize, i));
+                        let bd = &body.borrows[i];
+                        // `r ← &!*r`: ghi đè `r` diệt luôn khoản vừa tạo (cùng thứ tự với LoanScope)
+                        if !(dst.projection.is_empty()
+                            && bd.place.local == dst.local
+                            && bd.place.has_deref())
+                        {
+                            issued[p].push((bd.region.0 as usize, i));
+                        }
                     }
                 }
                 StatementKind::StorageDead(l) if !mutant("nostoragedead") => {

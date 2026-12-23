@@ -63,11 +63,12 @@ impl Analysis for LoanScope<'_> {
         self.filter(s, loc);
         match &st.kind {
             StatementKind::Assign(dst, rv) => {
-                if dst.projection.is_empty() {
-                    self.kill_through_deref(s, dst.local);
-                }
+                // vế phải trước, vế trái sau (FB-FNTRAIT-3): `r ← &!*r` ghi đè `r` nên chính khoản mượn qua `*r` cũ cũng hết hiệu lực
                 if let Rvalue::Ref(b, ..) = rv {
                     s.insert(b.index());
+                }
+                if dst.projection.is_empty() {
+                    self.kill_through_deref(s, dst.local);
                 }
             }
             StatementKind::StorageDead(l) => self.kill_all(s, *l),
