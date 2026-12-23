@@ -1360,3 +1360,7 @@ fmt bỏ qua tên đúng .gt vì Path::extension trả None. Dùng cùng hậu t
 ## FB-RIGX-5 — xoá cả liên kết target gãy và báo lỗi IO (2026-12-23)
 
 exists() bỏ qua liên kết gãy và lỗi truy cập. Gọi remove_dir_all trực tiếp, chỉ bỏ qua NotFound. Hồi quy rigx_clean_removes_dangling_link.
+
+## FB-RIGX-6 — báo trùng auto_probe.gt và lỗi cú pháp kể cả khi có hàm thử (2026-12-23)
+
+Có hàm thử thì main.gt sai cú pháp hoặc trùng module thử vẫn có thể thoát 0. Hồi quy rigx_auto_reports_broken_main_with_targets và rigx_auto_rejects_probe_collision.
