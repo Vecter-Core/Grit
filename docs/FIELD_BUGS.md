@@ -1193,3 +1193,6 @@ Bản sửa LSPX-3 xem tệp bằng `symlink_metadata`, nên một `.gt` hay `ri
 
 ## FB-GUARDX-1 — Global khai báo ngoài (2026-12-23)
 IR dựng tay hợp lệ qua cả hai Guard khi khai báo global thiếu initializer, kể cả khi dùng làm đích gọi ngoài hoặc trùng tên runtime. Từ chối khai báo đó ở cả hai bước. Test `guardx_external_globals`. G1 vẫn cho phép hằng, nên kiểm tra này không chứng minh đích gọi gián tiếp là mã hợp lệ.
+
+## FB-GUARDX-2 — Thuộc tính hàm (2026-12-23)
+Cả hai Guard bỏ qua thuộc tính hàm ngoài dạng chuỗi và dữ liệu prefix/prologue. Test `guardx_function_attributes` dựng từng trường hợp riêng. Chỉ nhận thuộc tính enum phù hợp khai báo runtime không trả về hoặc intrinsic LLVM, chặn prefix/prologue. Không đổi G6/G7/G10/G13/G15.

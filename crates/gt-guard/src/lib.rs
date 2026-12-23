@@ -432,6 +432,27 @@ fn indirect_callee_ok(f: FunctionValue<'_>, inst: &InstructionValue<'_>) -> bool
         || f.get_param_iter().any(|p: BasicValueEnum<'_>| p == cv)
 }
 
+// Cả hai hồ sơ tối ưu chỉ giữ noreturn của runtime và các thuộc tính mà
+// LLVM 20 tự gắn khi khai báo intrinsic. Không tin thuộc tính trên hàm có thân.
+fn function_attribute_allowed(name: &str, declaration: bool, attr: Attribute) -> bool {
+    if !declaration || !attr.is_enum() {
+        return false;
+    }
+    let kind = attr.get_enum_kind_id();
+    let named = |key: &str| kind == Attribute::get_named_enum_kind_id(key);
+    if matches!(name, "gritrt_abort" | "gritrt_exit") {
+        return named("noreturn");
+    }
+    if !allowed_llvm_intrinsic(name) {
+        return false;
+    }
+    let copy = matches!(name, "llvm.memcpy.p0.p0.i64" | "llvm.memmove.p0.p0.i64");
+    ["nocallback", "nofree", "nounwind", "willreturn", "memory"]
+        .into_iter()
+        .any(named)
+        || (!copy && (named("nosync") || named("speculatable")))
+}
+
 /// V3-22 G2/G4: dạng in của module — `module asm`, alias, ifunc (inkwell không có API an toàn; LLVM in mọi tên/chuỗi đã thoát, không có
 /// xuống dòng trần, nên dòng mức đỉnh không thể do tên giả mạo). Dòng `@…` mức đỉnh: từ khoá đầu tiên trong {global, constant, alias,
 /// ifunc}; không nhận dạng được ⇒ từ chối (fail-closed).
@@ -448,6 +469,13 @@ fn module_text_violations(m: &Module<'_>) -> Vec<String> {
                 "G14 section: dòng mức đỉnh có từ khoá `section` (lưới văn bản): {}",
                 line.trim()
             ));
+        }
+        if (line.starts_with("define") || line.starts_with("declare"))
+            && let Some(key) = keywords(line)
+                .into_iter()
+                .find(|w| matches!(w.as_str(), "prefix" | "prologue"))
+        {
+            v.push(format!("GUARDX-2: dữ liệu `{key}` trên hàm"));
         }
         if line.starts_with("module asm") {
             v.push(format!("`module asm` bị cấm: {}", line.trim()));
@@ -523,6 +551,10 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
                         "{fname}: thuộc tính hàm dạng chuỗi `{key}` (codegen chỉ phát `{PROBE_STACK_KEY}={PROBE_STACK_VALUE}`)"
                     ));
                 }
+            } else if !function_attribute_allowed(&fname, f.count_basic_blocks() == 0, a) {
+                v.push(format!(
+                    "GUARDX-2: thuộc tính hàm ngoài danh sách cho phép trên `{fname}`"
+                ));
             }
         }
         if f.count_basic_blocks() > 0 && !probe_ok {
