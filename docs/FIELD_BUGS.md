@@ -1527,3 +1527,15 @@ Nguồn: Gemini (n46), kiến trúc sư tái hiện 1 và 2.
 3. Không đọc được tệp kết quả của `main` bị báo là `main` trả `()`. Nay là lỗi nội bộ. Chỉ đọc mã, chưa có test tái hiện.
 
 Bác (n45, n47): `GRITRT_FAULT` và `GRITRT_RESULT_FILE` có trong bản phát hành là hành vi đã ghi (chỉ dẫn tới abort hoặc ghi giá trị `main`); `(true) ≔ b`, `⋈` trước `↓`, `P { x }` là E0101 ngay từ đầu; `-(1i32.ab())` và `-1i32.ab()` cùng nghĩa; ký tự thoát giữ nguyên bản gốc.
+
+### FB-LSPZ-1..3 (2026-12-23) — LSP lệch `gritc check`
+
+Nguồn: Gemini (n48), kiến trúc sư tái hiện cả ba. (1) Hai tệp cùng tên module (`my-util.gt` và `my_util.gt`, hoặc tệp trùng tên module của `std`): `gritc check` và `rig` từ chối, còn LSP bỏ một tệp rồi báo sạch. Nay đưa cả hai cho bộ kiểm nên ra E9901. (2) Tài liệu mở không phải `.gt` cùng thư mục bị coi là mã nguồn. (3) Tới định nghĩa trong tệp có tên khác tên module, hoặc trong tệp chưa lưu, trả về rỗng. Bác: `std = false` không phải cú pháp của `rig.toml` (phụ thuộc là bảng có `path`). Còn lại: lưu `rig.toml` không làm các tệp đang mở được kiểm lại cho tới lần sửa kế tiếp.
+
+### FB-INVX-1..2 (2026-12-23) — bộ kiểm bất biến độc lập (`gt-invcheck`, mặc định tắt)
+
+Nguồn: Gemini (n49). (1) Ứng viên đồng dư modulo `m` hỏi kernel `m - 1` lần mà không xem ngân sách. (2) Kết quả của phép có kiểm vẫn được coi là `a + b` sau khi bị ghi qua tham chiếu. Bộ hạ bậc hiện không mượn ô tạm này nên chỉ dựng lại được bằng MIR viết tay; bộ kiểm độc lập không được dựa vào điều đó.
+
+### FB-LOWX-1 (2026-12-23) — `main` trả tổng hợp lớn không dựng được bằng LLVM
+
+Nguồn: Codex (XRC-LOW). `ƒ main() → [i64; 1025]` qua `check` nhưng `build` ra E1101 ở cả ba hồ sơ: điểm vào không truyền ô đích ẩn của quy ước trả gián tiếp (V4-38d). Guard chặn nên không sinh tệp chạy sai.
