@@ -1005,3 +1005,10 @@ Hoàn tất 2026-12-22 (kiến trúc sư duyệt Q93; điều kiện L16-4 khôn
 - Bản sửa đầu của FB-FNFIELD-1 làm M6 treo với kiểu nhân đôi mỗi tầng; chặn theo cỡ kiểu, có test giới hạn 20 giây.
 - CI 51116004038 và 51125099939 đỏ vì test `gt-dataflow/corpus` chưa biết M5 báo được E0403 (Q90), và `spawn_gen` gặp ETXTBSY. Sửa ở bộ test, không nới kiểm tra.
 - Cổng nhẹ (gtrt fmt clippy expect doc deletions failopen track) xanh. Cổng đầy đủ: CHƯA KIỂM trên mã này.
+
+## Lô B6 bước 2 và soát chéo (2026-12-22 → 23)
+- **B6 bước 2 (ADR §30.6, Giang duyệt B6 18:31Z):** `Secret<Text>`/`Secret<Vec<T>>` được nhận; bộ đệm trong Arena bị ghi 0 khi chết và khi nới dung lượng. `secret_wipe` 12/12, số lần và số byte tính tay.
+- **FB-TYXR-2…7, FB-RIG-1, FB-GLIR-STATIC-1:** kiểm kiểu, `rig test` bỏ sót test ở thư mục con, `■` trong GLIR. Đột biến TYXR 21/21 bị bắt (`docs/MUT_TYXR.jsonl`).
+- **FB-FMT-C1/C2:** chú thích quanh ngoặc bị bỏ. **FB-LSPX-1…5:** LSP báo kết quả cũ, mất đồng bộ, đọc tệp dưới khoá, khung bị cắt, cột UTF-16.
+- **FB-VERX-1, 2, 4, 5, 6:** bộ kiểm GLIR và `gt-layout`. VERX-3 (cấm hàm trùng tên dữ liệu) bị hoàn tác vì trái ADR §28.8.
+- Hai PR R1 (#31), R8 (#32): mã đã ở `main` từ trước.
