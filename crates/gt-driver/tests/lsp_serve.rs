@@ -675,7 +675,7 @@ fn lspx7_empty_change_keeps_buffers() {
 fn lspx8_refusal_blocks_disk_fallback_until_full_sync() {
     let a = "file:///tmp/lspx8/a.gt";
     let b = "file:///tmp/lspx8/b.gt";
-    let filler = |i| format!("file:///tmp/lspx8-other/{i}/main.gt");
+    let filler = |i| format!("file:///tmp/z-lspx8-other/{i}/main.gt");
     let mut input = init();
     input.extend(open(b, "ƒ g() ! ∅ {}"));
     for i in 1..gt_driver::lsp::MAX_DOCS {
@@ -698,13 +698,8 @@ fn lspx8_refusal_blocks_disk_fallback_until_full_sync() {
         },
         Duration::from_secs(2),
     );
-    let (out, code) = run(
-        cat(vec![
-            input.clone(),
-            close(a),
-            change(b, 2, "ƒ g() ! ∅ {}"),
-            shutdown(),
-        ]),
+    let (out, code) = run_delayed(
+        vec![(0, input.clone()), (500, cat(vec![close(a), shutdown()]))],
         &host,
     );
     assert_eq!(code, 0);
@@ -923,16 +918,25 @@ fn lspx12_blocked_publish_allows_reading_changes() {
 
 #[test]
 fn lspx8_refused_metadata_is_bounded() {
-    let host = Host::new(|_, _, _| vec![], Duration::from_secs(3));
+    let host = Host::new(
+        |_, _, _| {
+            std::thread::sleep(Duration::from_millis(3));
+            vec![]
+        },
+        Duration::from_secs(3),
+    );
     let mut frames = init();
     for i in 0..2 * gt_driver::lsp::MAX_DOCS {
         frames.extend(open(&format!("file:///tmp/lspx8-cap/{i}/a.gt"), ""));
     }
+    // Từ chối lại cùng URI không chiếm thêm chỗ.
+    frames.extend(change("file:///tmp/lspx8-cap/256/a.gt", 2, ""));
     let last = "file:///tmp/lspx8-over/a.gt";
     frames.extend(open(last, ""));
     frames.extend(shutdown());
     let (out, code) = run(frames, &host);
     assert_eq!(code, 1);
+    assert_eq!(out.last().unwrap()["params"]["uri"], last);
     assert_eq!(
         publishes(&out, last).last().unwrap()["params"]["diagnostics"][0]["code"],
         "E9901"
