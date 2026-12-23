@@ -1232,3 +1232,7 @@ Lưu a khi đang kiểm b vẫn phát `checked:stale` cho b. Tăng thế hệ v�
 ## FB-LSPX-11 — trừ bộ đệm ngoài thư mục khỏi ngân sách ảnh chụp (2026-12-23)
 
 Hai tệp ở thư mục khác chiếm gần 64 MiB làm dự án nhỏ bị E9901 dù kiểm thư mục xanh. Giữ trần tổng URI và văn bản mở, tính riêng ngân sách ảnh chụp gồm bộ đệm cùng thư mục, manifest, tên và văn bản đầu vào đĩa. Hồi quy `lspx11_other_buffers_do_not_consume_snapshot_budget`.
+
+## FB-LSPX-12 — stdout đầy chặn cập nhật bộ đệm (2026-12-23)
+
+Máy khách không đọc stdout (ống 65536 byte), chỉ ghi được 73728/183000 byte thông báo tiếp theo. Khoá đầu ra trước khi kiểm thế hệ, nhả khoá trạng thái trước I/O ở cả hai luồng. Các phản hồi vẫn phải chờ khách đọc. Hồi quy `lspx12_blocked_publish_allows_reading_changes`.

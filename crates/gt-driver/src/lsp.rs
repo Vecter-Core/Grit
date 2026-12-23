@@ -1488,16 +1488,30 @@ fn req_pos(params: &Value) -> Option<(usize, usize)> {
 
 impl<W: Write> Ctx<'_, W> {
     fn emit(&self, v: &Value) -> bool {
-        let mut w = lock(self.out);
-        if send(&mut *w, v).is_err() {
+        self.write_frame(&mut *lock(self.out), v)
+    }
+
+    fn write_frame(&self, w: &mut W, v: &Value) -> bool {
+        if send(w, v).is_err() {
             self.sh.broken.store(true, Ordering::SeqCst);
             return false;
         }
         true
     }
 
-    fn publish(&self, uri: &str, diags: Vec<Value>) -> bool {
-        self.emit(&json!({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": diags}}))
+    // Chốt thứ tự ghi trước khi kiểm thế hệ. Nếu didClose tới sau đó,
+    // khung xoá luôn đứng sau khung này. Không giữ state trong lúc ghi.
+    fn publish(&self, uri: &str, diags: Vec<Value>, generation: Option<u64>) -> bool {
+        let mut w = lock(self.out);
+        if let Some(expected) = generation {
+            let st = lock(&self.sh.state);
+            if self.sh.quit.load(Ordering::SeqCst)
+                || st.docs.get(uri).map(|d| d.gen_no) != Some(expected)
+            {
+                return true;
+            }
+        }
+        self.write_frame(&mut *w, &json!({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": diags}}))
     }
 
     fn snapshot(&self, uri: &str) -> Option<Snap> {
@@ -1564,13 +1578,15 @@ impl<W: Write> Ctx<'_, W> {
                         > MAX_TOTAL_BYTES
                 {
                     self.sh.quit.store(true, Ordering::SeqCst);
-                    self.publish(uri, vec![lsp_diag("", e9901(why))]);
+                    drop(st);
+                    self.publish(uri, vec![lsp_diag("", e9901(why))], None);
                     return false;
                 }
                 st.refused.insert(uri.to_owned());
                 self.invalidate_dir(&mut st, uri);
             }
-            return self.publish(uri, vec![lsp_diag("", e9901(why))]);
+            drop(st);
+            return self.publish(uri, vec![lsp_diag("", e9901(why))], None);
         }
 
         st.total = st
@@ -1596,14 +1612,15 @@ impl<W: Write> Ctx<'_, W> {
         }
     }
 
-    /// `didClose`: gỡ tài liệu rồi publish `[]` (tài liệu không còn mở — KHÔNG phải "sạch"); giữ khoá để không publish cũ nào chen sau.
+    /// `didClose`: gỡ tài liệu rồi publish `[]` (tài liệu không còn mở — KHÔNG phải "sạch").
     fn close_doc(&self, uri: &str) -> bool {
         let mut st = lock(&self.sh.state);
         self.remove_doc(&mut st, uri);
         if st.refused.remove(uri) {
             self.invalidate_dir(&mut st, uri);
         }
-        self.publish(uri, Vec::new())
+        drop(st);
+        self.publish(uri, Vec::new(), None)
     }
 
     /// Kết quả một truy vấn hiển thị; `Err(())` = tham số sai (`-32602`).
@@ -1765,7 +1782,8 @@ impl<W: Write> Ctx<'_, W> {
                             self.invalidate_dir(&mut st, uri);
                             st.pending.remove(uri);
                         }
-                        self.publish(uri, vec![lsp_diag("", e9901("cần đồng bộ toàn bộ văn bản".into()))])
+                        drop(st);
+                        self.publish(uri, vec![lsp_diag("", e9901("cần đồng bộ toàn bộ văn bản".into()))], None)
                     }
                 }
                 "textDocument/didSave" => {
@@ -1828,20 +1846,14 @@ fn worker<W: Write>(cx: &Ctx<'_, W>) {
         };
         let snap = docs.and_then(|docs| build_inputs(&uri, &docs));
         let Some(snap) = snap else {
-            let st = lock(&sh.state);
-            if !sh.quit.load(Ordering::SeqCst)
-                && st.docs.get(&uri).map(|d| d.gen_no) == Some(gen_no)
-            {
-                cx.publish(
-                    &uri,
-                    vec![lsp_diag(
-                        "",
-                        e9901(
-                            "thiếu văn bản, không đọc được tệp thường hoặc vượt trần byte".into(),
-                        ),
-                    )],
-                );
-            }
+            cx.publish(
+                &uri,
+                vec![lsp_diag(
+                    "",
+                    e9901("thiếu văn bản, không đọc được tệp thường hoặc vượt trần byte".into()),
+                )],
+                Some(gen_no),
+            );
             continue;
         };
         let Snap {
@@ -1866,15 +1878,7 @@ fn worker<W: Write>(cx: &Ctx<'_, W>) {
             Outcome::Cancelled => return,
         };
         let diags: Vec<Value> = raws.into_iter().map(|d| lsp_diag(&text, d)).collect();
-        let st = lock(&sh.state);
-        if sh.quit.load(Ordering::SeqCst) {
-            return;
-        }
-        if st.docs.get(&uri).map(|d| d.gen_no) == Some(gen_no) {
-            // giữ khoá trạng thái khi ghi: `didClose` (cũng giữ khoá) không thể chen publish `[]` rồi bị publish cũ đè lên
-            cx.publish(&uri, diags);
-        }
-        drop(st);
+        cx.publish(&uri, diags, Some(gen_no));
     }
 }
 
