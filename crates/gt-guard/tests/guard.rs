@@ -2469,3 +2469,20 @@ fn guardx2_2_memory() {
     assert!(has(&w.check(), "GUARDX2-2"));
     assert!(has(&post(&w, &pre_facts(&w.m)), "GUARDX2-2"));
 }
+
+#[test]
+fn guardx2_3_named_metadata() {
+    for key in [
+        "llvm.dependent-libraries",
+        "llvm.linker.options",
+        "llvm.module.flags",
+        "other",
+    ] {
+        guardx_reject(
+            &format!(
+                "define void @f() {{ ret void }}\n!{key} = !{{!0}}\n!0 = !{{i32 1, !\"x\", i32 1}}"
+            ),
+            "GUARDX2-3",
+        );
+    }
+}

@@ -1621,3 +1621,4 @@ lspx4_rejects_broken_headers
 lspx5_maps_localhost_and_utf16
 guardx2_1_global_linkage
 guardx2_2_memory
+guardx2_3_named_metadata
