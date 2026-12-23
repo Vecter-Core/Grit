@@ -741,3 +741,43 @@ fn lspx9_manifest_directory_is_not_a_project_file() {
         json!([])
     );
 }
+
+#[test]
+fn lspx10_save_discards_running_check_and_refreshes_siblings() {
+    let a = "file:///tmp/lspx10/a.gt";
+    let b = "file:///tmp/lspx10/b.gt";
+    let calls = AtomicUsize::new(0);
+    let host = Host::new(
+        move |me, _, _| {
+            if me == "b.gt" && calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                std::thread::sleep(Duration::from_millis(500));
+                return marker(me, "stale");
+            }
+            marker(me, "fresh")
+        },
+        Duration::from_secs(3),
+    );
+    let save = frame(&json!({"method":"textDocument/didSave","params":{"textDocument":{"uri":a}}}));
+    let (out, code) = run_delayed(
+        vec![
+            (
+                0,
+                cat(vec![
+                    init(),
+                    open(a, "ƒ main() ! ∅ {}"),
+                    open(b, "ƒ g() ! ∅ {}"),
+                ]),
+            ),
+            (250, cat(vec![save, shutdown()])),
+        ],
+        &host,
+    );
+    assert_eq!(code, 0);
+    let ps = publishes(&out, b);
+    assert_eq!(ps.len(), 1);
+    assert_eq!(
+        ps[0]["params"]["diagnostics"][0]["message"],
+        "checked:fresh"
+    );
+    assert_eq!(publishes(&out, a).len(), 2);
+}
