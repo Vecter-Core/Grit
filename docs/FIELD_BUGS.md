@@ -1279,3 +1279,7 @@ drvx_raw_output kiểm byte 255 giữa hai chuỗi và UTF-8 thay thế trong JS
 
 ### FB-DRVX-2 (2026-12-23) — báo lỗi dùng sai khi đối số không phải UTF-8
 drvx_bad_arg kiểm đối số Unix chứa byte FF, trước panic 101, nay thoát 3.
+
+### FB-DRVX-3 (2026-12-23) — tệp tạm cạnh đích
+
+fmt từng thay symlink và cùng build ghi đè tệp .tmp/.obj có sẵn. Tạo độc quyền, dọn bằng Drop, fmt theo đích thật. drvx_fmt_link và drvx_neighbors đỏ trên e3cb14ff, xanh sau sửa.

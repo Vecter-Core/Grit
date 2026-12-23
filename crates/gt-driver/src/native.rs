@@ -306,11 +306,9 @@ pub fn build_exe_profile(
 /// GLIR→LLVM — chỉ có trong test, ADR-P2-02 điều kiện (i) — liên kết ĐÚNG như đường hiện có). Lỗi ⇒ không có `out`.
 pub fn link_object(object: &[u8], out: &Path) -> Result<(), NativeError> {
     let rt = rt_lib()?;
-    let mut obj = out.as_os_str().to_owned();
-    obj.push(".obj");
-    let obj = PathBuf::from(obj);
-    std::fs::write(&obj, object)
-        .map_err(|e| NativeError::Link(format!("không ghi được {}: {e}", obj.display())))?;
+    let temp = crate::runner::neighbor(out, object, "obj")
+        .map_err(|e| NativeError::Link(format!("không ghi được object: {e}")))?;
+    let obj = temp.0.as_path();
     let mut cmd = linker()?;
     // /Brepro: bỏ dấu thời gian khỏi PE ⇒ cùng nguồn cho cùng nhị phân (tái lập, M11); không sinh PDB nên không rò đường dẫn
     #[cfg(windows)]
@@ -318,7 +316,7 @@ pub fn link_object(object: &[u8], out: &Path) -> Result<(), NativeError> {
         .arg("/Brepro")
         .arg("/SUBSYSTEM:CONSOLE")
         .arg(format!("/OUT:{}", out.display()))
-        .arg(&obj)
+        .arg(obj)
         .arg(&rt)
         .args([
             "kernel32.lib",
@@ -333,7 +331,7 @@ pub fn link_object(object: &[u8], out: &Path) -> Result<(), NativeError> {
         .arg("-Wl,--build-id=none")
         .arg("-o")
         .arg(out)
-        .arg(&obj)
+        .arg(obj)
         .arg(&rt)
         .args(["-lpthread", "-ldl", "-lm"]);
     let mut r = cmd.output();
@@ -346,7 +344,7 @@ pub fn link_object(object: &[u8], out: &Path) -> Result<(), NativeError> {
         std::thread::sleep(std::time::Duration::from_millis(300 * k));
         r = cmd.output();
     }
-    let _ = std::fs::remove_file(&obj);
+
     match r {
         Ok(o) if o.status.success() && out.is_file() => Ok(()),
         Ok(o) => {

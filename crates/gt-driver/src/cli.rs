@@ -554,16 +554,11 @@ fn cmd_fmt(cli: &Cli) -> i32 {
                     1
                 }
             } else {
-                if out != text {
-                    let mut tmp = Path::new(path).as_os_str().to_owned();
-                    tmp.push(".tmp");
-                    let tmp = PathBuf::from(tmp);
-                    if let Err(e) =
-                        std::fs::write(&tmp, &out).and_then(|()| std::fs::rename(&tmp, path))
-                    {
-                        let _ = std::fs::remove_file(&tmp);
-                        return usage_err(&format!("không ghi được {path}: {e}"));
-                    }
+                if out != text
+                    && let Err(e) = std::fs::canonicalize(path)
+                        .and_then(|dest| crate::runner::replace_file(&dest, out.as_bytes()))
+                {
+                    return usage_err(&format!("không ghi được {path}: {e}"));
                 }
                 0
             }
