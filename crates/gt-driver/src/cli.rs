@@ -332,7 +332,7 @@ fn run_llvm(
     let exe = dir.join("prog.exe");
     let att = crate::pipeline::attestation(res, &crate::pipeline::mir_dump(art));
     let r = match crate::native::build_exe_profile(art, &exe, true, &att, cli.profile) {
-        Ok(_) => Ok(crate::native::run_exe(&exe)),
+        Ok(_) => Ok(crate::native::run_with_output(&exe, None, cli.json)),
         Err(e) => Err(native_failure(res, cli, &e)),
     };
     let _ = std::fs::remove_dir_all(&dir);
