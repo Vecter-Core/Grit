@@ -2329,3 +2329,31 @@ fn guardx_function_attributes() {
         assert!(has(&w.check(), "GUARDX-2"), "{ir}");
     }
 }
+
+#[test]
+fn guardx_instruction_metadata() {
+    for (ty, md) in [
+        ("i32", "range !{i32 0,i32 2}"),
+        ("i32", "noundef !{}"),
+        ("ptr", "nonnull !{}"),
+        ("ptr", "dereferenceable !{i64 8}"),
+        ("i32", "invariant.load !{}"),
+        ("i32", "tbaa !0"),
+        ("i32", "noalias !3"),
+        ("float", "fpmath !{float 1.0}"),
+    ] {
+        guardx_reject(
+            &format!(
+                r#"define void @f(ptr %p) {{ %x = load {ty}, ptr %p, !{md}
+ret void }}
+!0 = !{{!1,!1,i64 0}}
+!1 = !{{!"a",!2}}
+!2 = !{{!"root"}}
+!3 = !{{!4}}
+!4 = distinct !{{!4,!5}}
+!5 = distinct !{{!5}}"#
+            ),
+            "GUARDX-3",
+        );
+    }
+}
