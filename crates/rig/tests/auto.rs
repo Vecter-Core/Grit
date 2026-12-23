@@ -293,3 +293,19 @@ fn broken_source_and_nested_tests_are_not_silently_skipped_fb_rig_1() {
         );
     }
 }
+
+#[test]
+fn runx_4_grouping_does_not_hide_callee_abort() {
+    let d = project(
+        "grouped",
+        "ƒ inner(x: i32) → i32 ! ∅ ⊳ x > 0 { x }\n\
+         ◈ ƒ outer(x: i32) → i32 ! ∅ ⊳ (x >= 0) { inner(x) }\n",
+    );
+    let o = rig(&d, &["test", "--auto"]);
+    let so = text(&o.stdout);
+    assert_eq!(o.status.code(), Some(1), "{so}");
+    assert!(
+        so.contains("lib1::outer(0i32) → abort precondition"),
+        "{so}"
+    );
+}
