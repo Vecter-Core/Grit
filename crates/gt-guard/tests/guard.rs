@@ -2545,3 +2545,21 @@ fn guardx4_1_partition() {
         "GUARDX4-1",
     );
 }
+
+#[test]
+fn guardx4_2_linkage() {
+    guardx_reject("define internal void @f() { ret void }", "GUARDX4-2");
+    guardx_reject("define private void @f() { ret void }", "GUARDX4-2");
+    guardx_reject(
+        "define available_externally void @f() { ret void }",
+        "GUARDX4-2",
+    );
+    guardx_reject("define weak void @f() { ret void }", "GUARDX4-2");
+    guardx_reject("define weak_odr void @f() { ret void }", "GUARDX4-2");
+    guardx_reject("define linkonce void @f() { ret void }", "GUARDX4-2");
+    guardx_reject("define linkonce_odr void @f() { ret void }", "GUARDX4-2");
+    guardx_reject(
+        "declare extern_weak void @gritrt_exit(i32)\ndefine void @f() { ret void }",
+        "GUARDX4-2",
+    );
+}
