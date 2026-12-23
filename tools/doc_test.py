@@ -140,7 +140,7 @@ def check_program(gritc, files, attrs, expect_out):
             shown = [f"{x.get('code')}: {x.get('message')}" for x in (doc or {}).get("diagnostics", []) if str(x.get("code", "")).startswith("E")][:4]
             errs.append(f"gritc check thoát {r.returncode}: {shown or (r.stderr or r.stdout)[-300:]}")
             return errs
-        if "run" in attrs or "value" in attrs:
+        if "run" in attrs or "value" in attrs or "exit" in attrs or expect_out is not None:
             r2 = run_gritc(gritc, ["run", "--json", d], d)
             want_rc = 0 if str(attrs.get("exit", "0")) == "0" else 100 + int(attrs["exit"])
             if r2.returncode != want_rc:
@@ -211,16 +211,17 @@ def main(argv):
                 bad += 1
                 print(f"DOC_FAIL {label}: " + "; ".join(errs))
     for (rel, g), blks in sorted(groups.items()):
-        files = {}
-        attrs = {}
+        files, attrs, dup = {}, {}, []
         out = None
         for line, a, code, o in blks:
+            if a.get("file", "main.gt") in files:
+                dup.append(f"dòng {line}: trùng file={a.get('file', 'main.gt')}")
             files[a.get("file", "main.gt")] = code
             attrs.update({k: v for k, v in a.items() if k not in ("file", "group")})
             out = o if o is not None else out
         if attrs.get("std"):
             files.update({k: v for k, v in std.items() if k not in files})
-        errs = check_program(gritc, files, attrs, out)
+        errs = dup + check_program(gritc, files, attrs, out)
         if errs:
             bad += 1
             print(f"DOC_FAIL {rel} group={g} (dòng {blks[0][0]}): " + "; ".join(errs))

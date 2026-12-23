@@ -8,7 +8,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOC = os.path.join(ROOT, "docs", "PLATFORM_TESTS.md")
-CFG = re.compile(r"#\[cfg\((?:not\()?(?:windows|unix|target_os)")
+CFG = re.compile(r"#\[cfg(?:_attr)?\(.*\b(?:windows|unix|target_os|target_family)\b")
 IGN = re.compile(r"#\[ignore(?P<rest>[^\]]*)\]")
 FN = re.compile(r"\s*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)")
 
@@ -30,7 +30,7 @@ def scan(root=ROOT):
                         continue
                     attrs = []
                     j = i - 1
-                    while j >= 0 and (lines[j].strip().startswith("#[") or lines[j].strip().startswith("//")):
+                    while j >= 0 and (not lines[j].strip() or lines[j].strip().startswith(("#[", "//"))):
                         attrs.append(lines[j])
                         j -= 1
                     text = "\n".join(attrs)

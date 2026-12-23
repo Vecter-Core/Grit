@@ -46,6 +46,8 @@
 | `crates/rig/tests/rig.rs::rigx_lock_preserves_mode` | chỉ unix | kiểm bit quyền bằng PermissionsExt (FB-RIGX-7) |
 | `crates/gt-driver/tests/cli.rs::drvx_fmt_link` | chỉ unix | `gritc fmt` trên liên kết tượng trưng (FB-DRVX-3); Windows cần quyền riêng để tạo liên kết |
 | `crates/rig/tests/rig.rs::new_quote_path` | chỉ unix | `GRIT_STD` ở đường dẫn chứa dấu `"` (V4-33); Windows không cho `"` trong tên tệp |
+| `crates/gt-driver/tests/cli.rs::drvx_timeout_api_forwards_non_utf8_bytes` | chỉ unix | chương trình con là script `sh` in byte không phải UTF-8 |
+| `crates/gt-driver/tests/cli.rs::runx_2_linker_success_without_output_is_an_error` | chỉ unix | thay `cc` trên PATH bằng script; Windows tìm link.exe của MSVC, không qua PATH |
 
 (Các `cfg` TRONG thân một test — `argv_e2e.rs`, `leak_check.rs`, `gt-rt` kiểm `NUL` — không tạo test riêng nền nào; cùng một tên test chạy ở cả hai nền với nhánh mã khác nhau.)
 

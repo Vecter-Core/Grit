@@ -25,6 +25,11 @@ def first_match(text: str, pat: str):
     return m.group(1) if m else None
 
 
+def says(out: str, v: str) -> bool:
+    """`rc1` không được khớp trong `rc10`."""
+    return v in out.split()
+
+
 def check(root: str, run_binary: bool = True) -> list[str]:
     v = cargo_version(root)
     errs: list[str] = []
@@ -59,7 +64,7 @@ def check(root: str, run_binary: bool = True) -> list[str]:
             p = os.path.join(root, "target", "debug", exe)
             if os.path.isfile(p):
                 out = subprocess.run([p, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
-                if v not in out:
+                if not says(out, v):
                     errs.append(f"{exe} --version in {out.strip()!r}, mã là {v}")
                 break
     return errs

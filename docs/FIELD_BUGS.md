@@ -1398,3 +1398,16 @@ Nhiều tiến trình chạy cùng exe ghi đè tệp phụ của nhau. Mỗi l�
 
 ### FB-RUNX-5 (2026-12-23) — `rig test --auto` thoát 0 khi gói có sẵn lỗi
 Gói có E0901 trong hàm khác: mọi ứng viên bị coi là ngoài miền, báo "BỎ QUA" và thoát 0. Nay gói phải qua `gritc check` trước, và chỉ E0901 nằm trong tệp thử mới là ngoài miền. Test `runx_5_package_error_is_not_out_of_domain`. Mẫu của một test edition 2 cũ (gọi `checked_add` không tồn tại) phải sửa vì nó dựa vào lỗi này.
+
+### FB-TOOLX-2 (2026-12-23) — công cụ kiểm báo xanh khi chưa kiểm gì (lượt hai)
+
+Nguồn: Gemini soát CI và công cụ (n17), kiến trúc sư tái hiện. Test đỏ `ae671a09`.
+
+- `rust_items.py`: mục `#[cfg(test)]` xuống dòng mà không có thân (`const X: usize =⏎ 1;`, `type`, `static`) che luôn hàm sản phẩm phía sau khỏi quét fail-open và đột biến.
+- `platform_tests.py`: bỏ sót `cfg(all(…, unix))`, `target_family`, `cfg_attr(windows, ignore)` và thuộc tính cách test một dòng trống. Bản sửa bắt ngay `drvx_timeout_api_forwards_non_utf8_bytes` chưa khai và nằm nhầm trong danh sách Windows.
+- `adversarial_check.py`: thư mục rỗng, tệp trong thư mục con và mã lỗi thiếu chữ số đều được coi là đạt. Test của chính công cụ này tìm cứng `gritc.exe` nên 6/9 ca luôn bị bỏ qua trên Linux.
+- `doc_test.py`: khối có `exit=` hoặc khối `output` mà không ghi `run` chỉ được `check`; hai khối cùng tên tệp trong một nhóm ghi đè nhau.
+- `version_docs.py`: `rc1` khớp trong `rc10`.
+- `ci.yml`: job `changes` so với lần đẩy trước. Lần đẩy sau huỷ lần chạy trước, nên thay đổi runtime ở lần bị huỷ có thể không qua TSan. Nay nhánh khác `main` so với gốc chung với `main`. Chạy thật trên CI: CHƯA KIỂM.
+
+Không sửa: khối trong hàng rào bốn dấu huyền (tài liệu không dùng), thiếu `gritc` debug khi chạy lẻ `version_docs.py` (cổng luôn dựng trước).

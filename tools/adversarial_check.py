@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXPECT = re.compile(r"^//\s*expect:\s*(pass|fail)(?:\s+(E\d{4}))?", re.M)
+EXPECT = re.compile(r"^//\s*expect:\s*(?:(pass)|(fail)\s+(E\d{4}))\s*$", re.M)
 
 
 def run_check(gritc, path, tmo):
@@ -63,7 +63,8 @@ def main(argv):
         base = os.path.join(d, sub)
         if not os.path.isdir(base):
             continue
-        for name in sorted(os.listdir(base)):
+        names = sorted(os.path.relpath(os.path.join(r, f), base) for r, _, fs in os.walk(base) for f in fs)
+        for name in names:
             if not name.endswith(".gt"):
                 continue
             total += 1
@@ -71,16 +72,16 @@ def main(argv):
             with open(path, encoding="utf-8") as f:
                 m = EXPECT.search(f.read())
             if not m:
-                bad.append("%s/%s: thiếu // expect:" % (sub, name))
+                bad.append("%s/%s: thiếu hoặc sai dạng // expect:" % (sub, name))
                 continue
             verdict, codes, note = run_check(gritc, path, tmo)
-            why = note or judge(m.group(1), m.group(2), verdict, codes)
+            why = note or judge(m.group(1) or m.group(2), m.group(3), verdict, codes)
             if why:
                 bad.append("%s/%s: %s" % (sub, name, why))
     print("ADVERSARIAL: %d chương trình, %d sai" % (total, len(bad)))
     for b in bad:
         print("  SAI", b)
-    return 1 if bad else 0
+    return 1 if bad or not total else 0
 
 
 if __name__ == "__main__":
