@@ -1434,3 +1434,12 @@ Nguồn: Gemini (n21, n22), kiến trúc sư tái hiện. Không có chương tr
 4. Bộ mô phỏng I/O trả "thư mục" cho đường dẫn cha của hộp cát khi hộp cát có tệp.
 
 Bác sau khi đọc mã: `shift_upper` với số âm (`div_rem_facts` đòi `a ≥ 0`, `b ≥ 1`), `assign_copy(x, x, c)` (`env.rs` rẽ sang `shift`), ép kiểu sai độ rộng, lời gọi và `ret` sai kiểu trong thông dịch GLIR (`verify.rs` chặn: G0302, G0305), chỉ số trong `successors` trùng đích (giữ nguyên bản trùng). Từ chối oan còn lại, chưa sửa: `⌥ x {}` với `x: !` đòi `_`.
+
+### FB-PATX-1..2 (2026-12-23) — mẫu khoảng `u128` và vét cạn xuyên tham chiếu lồng
+
+Nguồn: Gemini (n24), kiến trúc sư tái hiện.
+
+1. **Nhận sai:** `2^127u128..='z'` hoặc `..=5i32` xanh ở `gritc check`: cận đầu vượt `i128::MAX` làm bộ kiểm thoát trước khi xét cận cuối. Với `'z'` bộ canh IR từ chối (E1101) nên không sinh binary; với `5i32` chương trình chạy với cận 5. Nay E0301.
+2. **Từ chối oan:** `⌥` đã đủ nhánh vẫn E0305 khi `&T` nằm trong tuple, enum hoặc struct (`(&E, bool)`, `Option<&(u32, u32)>`): vét cạn coi `&T` là miền vô hạn dù bộ kiểm kiểu và bước hạ đã cho khớp xuyên tham chiếu một tầng (ADR-040). Oracle `match_oracle_composite` nay sinh cả `&T` lồng; tắt bản sửa thì đỏ.
+
+Bác sau khi đọc mã (n23): `Env::leq`, `join` và `assign` trên biến thiếu ở một phía không tới được, vì mọi môi trường của một thân hàm sinh từ cùng một lần khai báo (`analysis.rs`, `init`); quên nguyên tử luôn đi kèm quên biến (`forget_local`). Bác (n24): hai `..` trong một mẫu bị bộ phân tích cú pháp chặn (E0101).

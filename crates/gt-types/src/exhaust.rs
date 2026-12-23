@@ -263,6 +263,12 @@ impl Env<'_> {
             return self.missing(&expanded, tys, budget, depth + 1);
         }
         let col: Vec<&Pat> = rows.iter().map(|r| &r[0]).collect();
+        // mẫu phá cấu trúc khớp thẳng qua tham chiếu (ADR-040) và `&T` có đúng tập giá trị của `T` ⇒ xét cột trên `T`. Chỉ bóc khi cột có hàm tạo:
+        // cột toàn `_` không cần khai triển, và kiểu đệ quy qua tham chiếu sẽ khai triển mãi.
+        let t0 = match t0 {
+            Ty::Ref(_, inner) if col.iter().any(|p| !matches!(p, Pat::Wild)) => &**inner,
+            _ => t0,
+        };
         match self.all_ctors(t0, &col) {
             Some(ctors) => {
                 for c in ctors {

@@ -254,6 +254,9 @@ impl<'e, 'a> Checker<'e, 'a> {
     ) -> XPat {
         let mut lo = i128::MIN;
         let mut hi = i128::MAX;
+        // cận không biểu diễn chính xác (hoặc `v - 1` tràn) ⇒ KHÔNG coi là "không giới hạn": cả pattern thành `Opaque` (FAIL_OPEN_AUDIT S-B),
+        // nhưng cận còn lại vẫn phải được kiểm kiểu
+        let mut opaque = false;
         for (l, is_start) in [(start, true), (end, false)] {
             let Some(l) = l else { continue };
             let lt = self.expr_lit_type(l);
@@ -274,20 +277,18 @@ impl<'e, 'a> Checker<'e, 'a> {
                 );
                 return XPat::Wild;
             }
-            // cận không biểu diễn chính xác (hoặc `v - 1` tràn) ⇒ KHÔNG coi là "không giới hạn": cả pattern thành `Opaque` (FAIL_OPEN_AUDIT S-B)
-            let Some(v) = Self::lit_value(l) else {
-                return XPat::Opaque;
-            };
-            if is_start {
-                lo = v;
-            } else {
-                let Some(h) = (if inclusive { Some(v) } else { v.checked_sub(1) }) else {
-                    return XPat::Opaque;
-                };
-                hi = h;
+            match Self::lit_value(l) {
+                Some(v) if is_start => lo = v,
+                Some(v) if inclusive => hi = v,
+                Some(v) if v > i128::MIN => hi = v - 1,
+                _ => opaque = true,
             }
         }
-        XPat::Range(lo, hi)
+        if opaque {
+            XPat::Opaque
+        } else {
+            XPat::Range(lo, hi)
+        }
     }
 
     fn expr_lit_type(&mut self, l: &Lit) -> Ty {
