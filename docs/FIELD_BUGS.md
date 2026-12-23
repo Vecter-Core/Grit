@@ -1126,3 +1126,7 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 ## FB-LSPX-1 — kiểm lại tài liệu cùng thư mục khi bộ đệm đổi (2026-12-23)
 
 Trước đây chỉ URI được sửa đổi thế hệ nên tài liệu gọi hàm có thể nhận kết quả cũ. Đổi thế hệ và gộp hàng chờ theo thư mục. Hồi quy trong `lsp_serve::lspx1_rechecks_dependents`.
+
+## FB-LSPX-2 — báo E9901 khi mất đồng bộ văn bản (2026-12-23)
+
+Máy chủ dùng đoạn thay đổi như toàn văn hoặc bỏ qua thay đổi rỗng. Đánh dấu thiếu văn bản cho đến lần đồng bộ đầy đủ và bỏ qua URI chưa mở. Hồi quy trong `lsp_serve::lspx2_requires_full_sync`.

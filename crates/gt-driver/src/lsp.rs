@@ -243,7 +243,8 @@ struct Snap {
 
 /// Một tài liệu đang mở: văn bản + số thế hệ (tăng mỗi lần đổi; publish chỉ hợp lệ nếu thế hệ vẫn khớp).
 struct Doc {
-    text: String,
+    // None: mất đồng bộ, chỉ bản đầy đủ tiếp theo mới khôi phục được.
+    text: Option<String>,
     gen_no: u64,
 }
 
@@ -253,7 +254,7 @@ fn build_inputs(uri: &str, docs: &BTreeMap<String, Doc>) -> Option<Snap> {
     let me = file_name(&path);
     let mut inputs: Vec<SourceInput> = Vec::new();
     let mut seen = BTreeSet::new();
-    let text = docs.get(uri).map(|d| d.text.clone()).unwrap_or_default();
+    let text = docs.get(uri)?.text.clone()?;
     inputs.push(SourceInput {
         name: me.clone(),
         text: text.clone(),
@@ -268,7 +269,7 @@ fn build_inputs(uri: &str, docs: &BTreeMap<String, Doc>) -> Option<Snap> {
             {
                 inputs.push(SourceInput {
                     name: file_name(&p),
-                    text: d.text.clone(),
+                    text: d.text.clone()?,
                 });
             }
         }
@@ -1465,7 +1466,9 @@ impl<W: Write> Ctx<'_, W> {
     /// Gỡ tài liệu khỏi bảng (cập nhật tổng byte, bỏ khỏi hàng chờ).
     fn remove_doc(&self, st: &mut State, uri: &str) {
         if let Some(d) = st.docs.remove(uri) {
-            st.total = st.total.saturating_sub(d.text.len());
+            st.total = st
+                .total
+                .saturating_sub(d.text.as_ref().map_or(0, String::len));
             self.invalidate_dir(st, uri);
         }
         st.pending.remove(uri);
@@ -1474,7 +1477,10 @@ impl<W: Write> Ctx<'_, W> {
     /// `didOpen`/`didChange`: ghi văn bản mới (kiểm trần), xếp hàng kiểm. Bị từ chối ⇒ gỡ tài liệu và publish `E9901` (KHÔNG `[]`).
     fn put_doc(&self, uri: &str, text: String) -> bool {
         let mut st = lock(&self.sh.state);
-        let old = st.docs.get(uri).map(|d| d.text.len());
+        let old = st
+            .docs
+            .get(uri)
+            .map(|d| d.text.as_ref().map_or(0, String::len));
         let reject = if uri_to_path(uri).is_none() {
             Some("chỉ kiểm được tài liệu có URI `file://`; tài liệu này CHƯA được kiểm".to_string())
         } else if old.is_none() && st.docs.len() >= MAX_DOCS {
@@ -1502,7 +1508,13 @@ impl<W: Write> Ctx<'_, W> {
             .total
             .saturating_sub(old.unwrap_or(0))
             .saturating_add(text.len());
-        st.docs.insert(uri.to_string(), Doc { text, gen_no: 0 });
+        st.docs.insert(
+            uri.to_string(),
+            Doc {
+                text: Some(text),
+                gen_no: 0,
+            },
+        );
         self.invalidate_dir(&mut st, uri);
         true
     }
@@ -1559,7 +1571,10 @@ impl<W: Write> Ctx<'_, W> {
             }
             _ => {
                 // textDocument/formatting
-                let text = lock(&self.sh.state).docs.get(uri).map(|d| d.text.clone());
+                let text = lock(&self.sh.state)
+                    .docs
+                    .get(uri)
+                    .and_then(|d| d.text.clone());
                 let Some(text) = text else {
                     return Ok(Value::Null);
                 };
@@ -1655,17 +1670,23 @@ impl<W: Write> Ctx<'_, W> {
                     }
                 }
                 "textDocument/didChange" => {
-                    match (
-                        params.pointer("/textDocument/uri").and_then(Value::as_str),
-                        params
-                            .pointer("/contentChanges")
-                            .and_then(Value::as_array)
-                            .and_then(|a| a.last())
-                            .and_then(|c| c.get("text"))
-                            .and_then(Value::as_str),
-                    ) {
-                        (Some(u), Some(t)) => self.put_doc(u, t.to_string()),
-                        _ => true,
+                    let Some(uri) = req_uri(&params) else { continue };
+                    if !lock(&self.sh.state).docs.contains_key(uri) { continue; }
+                    let changes = params.get("contentChanges").and_then(Value::as_array);
+                    if let Some(items) = changes
+                        && items.iter().all(|c| c.get("range").is_none() && c.get("text").is_some_and(Value::is_string))
+                        && let Some(text) = items.last().and_then(|c| c.get("text")?.as_str())
+                    {
+                        self.put_doc(uri, text.to_owned())
+                    } else {
+                        let mut st = lock(&self.sh.state);
+                        if let Some(doc) = st.docs.get_mut(uri) {
+                            let removed = doc.text.take().map_or(0, |t| t.len());
+                            st.total -= removed;
+                            self.invalidate_dir(&mut st, uri);
+                            st.pending.remove(uri);
+                        }
+                        self.publish(uri, vec![lsp_diag("", e9901("cần đồng bộ toàn bộ văn bản".into()))])
                     }
                 }
                 "textDocument/didSave" => {
@@ -1720,6 +1741,10 @@ fn worker<W: Write>(cx: &Ctx<'_, W>) {
                     if let Some(snap) = build_inputs(&uri, &st.docs) {
                         break (uri, gen_no, snap);
                     }
+                    cx.publish(
+                        &uri,
+                        vec![lsp_diag("", e9901("thiếu văn bản đầy đủ để kiểm".into()))],
+                    );
                     continue;
                 }
                 if st.done {
