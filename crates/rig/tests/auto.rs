@@ -309,3 +309,15 @@ fn runx_4_grouping_does_not_hide_callee_abort() {
         "{so}"
     );
 }
+
+#[test]
+fn runx_5_package_error_is_not_out_of_domain() {
+    let d = project(
+        "badbase",
+        "◈ ƒ positive(x: i32) → i32 ! ∅ ⊳ x > 0 { x }\n\
+         ƒ bad() → i32 ! ∅ { positive(0i32) }\n",
+    );
+    let o = rig(&d, &["test", "--auto"]);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o.stdout));
+    assert!(text(&o.stderr).contains("E0901"), "{}", text(&o.stderr));
+}
