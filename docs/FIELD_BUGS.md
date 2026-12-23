@@ -1202,3 +1202,6 @@ Cả hai Guard nhận metadata tạo giả định về giá trị, alias và s�
 
 ## FB-GUARDX-4 — GEP (2026-12-23)
 `nusw` trên lệnh và `inrange` trong biểu thức hằng lọt lưới chữ cả trước và sau tối ưu. Bổ sung hai từ khoá vào lưới hiện có. Giữ nguyên FB-9 và G8′ cho `inbounds` và `nuw` trên GEP. Test `guardx_gep_flags`.
+
+## FB-GUARDX-5 — Đồng bộ (2026-12-23)
+Cả hai Guard nhận fence thiếu lớp E0503 và atomic có metadata đúng nhưng dùng unordered hoặc syncscope riêng. Test `guardx_atomic_scope_and_order`. Yêu cầu E0503 cho fence, chặn unordered và syncscope tường minh. Giữ mọi thứ tự của AtomicOrdering trong Grit, kể cả các thứ tự không xuất hiện trong corpus.

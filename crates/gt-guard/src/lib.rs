@@ -89,7 +89,9 @@ fn obl_class(m: &Module<'_>, inst: &InstructionValue<'_>) -> Option<String> {
 
 fn is_atomic(inst: &InstructionValue<'_>) -> bool {
     match inst.get_opcode() {
-        InstructionOpcode::AtomicRMW | InstructionOpcode::AtomicCmpXchg => true,
+        InstructionOpcode::AtomicRMW
+        | InstructionOpcode::AtomicCmpXchg
+        | InstructionOpcode::Fence => true,
         InstructionOpcode::Load | InstructionOpcode::Store => inst
             .get_atomic_ordering()
             .is_ok_and(|o| o != AtomicOrdering::NotAtomic),
@@ -1122,6 +1124,30 @@ fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
                 // như LỆNH GEP: FB-9. CHỈ bỏ cụm từ GEP (`text_poison_flag`); `add nuw`/`mul nsw`... vẫn bị từ chối. G8′ (V4-13a, L17-D3): lệnh GEP
                 // KHÔNG còn được miễn lưới chữ — cờ của biểu thức hằng trong CHỈ SỐ GEP (API `api_poison_flag` không thấy) cũng bị bắt.
                 let text = inst.print_to_string().to_string();
+                // LLVM verifier kiểm các tổ hợp thứ tự hợp lệ. Grit chỉ có
+                // năm thứ tự từ monotonic trở lên và phạm vi hệ thống.
+                if is_atomic(&inst) {
+                    let words = keywords(&text);
+                    let orders = words
+                        .iter()
+                        .filter(|w| {
+                            matches!(
+                                w.as_str(),
+                                "monotonic" | "acquire" | "release" | "acq_rel" | "seq_cst"
+                            )
+                        })
+                        .count();
+                    let expected = if inst.get_opcode() == InstructionOpcode::AtomicCmpXchg {
+                        2
+                    } else {
+                        1
+                    };
+                    if orders != expected || words.iter().any(|w| w == "syncscope") {
+                        v.push(format!(
+                            "GUARDX-5: {fname}/{bname}: thứ tự hoặc phạm vi atomic ngoài Grit"
+                        ));
+                    }
+                }
                 // LLVM 20 in mỗi attachment dưới dạng ", !tên !N".
                 // G16 đã loại toán hạng metadata. Bỏ qua tên trích dẫn
                 // (LLVM in dấu nháy bên trong thành \22) để tránh báo giả.
