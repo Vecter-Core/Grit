@@ -89,7 +89,9 @@ fn obl_class(m: &Module<'_>, inst: &InstructionValue<'_>) -> Option<String> {
 
 fn is_atomic(inst: &InstructionValue<'_>) -> bool {
     match inst.get_opcode() {
-        InstructionOpcode::AtomicRMW | InstructionOpcode::AtomicCmpXchg => true,
+        InstructionOpcode::AtomicRMW
+        | InstructionOpcode::AtomicCmpXchg
+        | InstructionOpcode::Fence => true,
         InstructionOpcode::Load | InstructionOpcode::Store => inst
             .get_atomic_ordering()
             .is_ok_and(|o| o != AtomicOrdering::NotAtomic),
@@ -293,9 +295,9 @@ fn required_class(inst: &InstructionValue<'_>) -> Option<&'static str> {
         .and_then(|(_, class)| *class)
 }
 
-const UB_FLAGS: [&str; 14] = [
+const UB_FLAGS: [&str; 16] = [
     "nsw", "nuw", "exact", "nnan", "ninf", "nsz", "fast", "disjoint", "nneg", "samesign", "afn",
-    "arcp", "contract", "reassoc",
+    "arcp", "contract", "reassoc", "nusw", "inrange",
 ];
 
 /// G10 (V4-38b): khoá/giá trị thuộc tính hàm của stack probe nội tuyến, và các thuộc tính tắt/nới probe bị cấm.
@@ -432,6 +434,27 @@ fn indirect_callee_ok(f: FunctionValue<'_>, inst: &InstructionValue<'_>) -> bool
         || f.get_param_iter().any(|p: BasicValueEnum<'_>| p == cv)
 }
 
+// Cả hai hồ sơ tối ưu chỉ giữ noreturn của runtime và các thuộc tính mà
+// LLVM 20 tự gắn khi khai báo intrinsic. Không tin thuộc tính trên hàm có thân.
+fn function_attribute_allowed(name: &str, declaration: bool, attr: Attribute) -> bool {
+    if !declaration || !attr.is_enum() {
+        return false;
+    }
+    let kind = attr.get_enum_kind_id();
+    let named = |key: &str| kind == Attribute::get_named_enum_kind_id(key);
+    if matches!(name, "gritrt_abort" | "gritrt_exit") {
+        return named("noreturn");
+    }
+    if !allowed_llvm_intrinsic(name) {
+        return false;
+    }
+    let copy = matches!(name, "llvm.memcpy.p0.p0.i64" | "llvm.memmove.p0.p0.i64");
+    ["nocallback", "nofree", "nounwind", "willreturn", "memory"]
+        .into_iter()
+        .any(named)
+        || (!copy && (named("nosync") || named("speculatable")))
+}
+
 /// V3-22 G2/G4: dạng in của module — `module asm`, alias, ifunc (inkwell không có API an toàn; LLVM in mọi tên/chuỗi đã thoát, không có
 /// xuống dòng trần, nên dòng mức đỉnh không thể do tên giả mạo). Dòng `@…` mức đỉnh: từ khoá đầu tiên trong {global, constant, alias,
 /// ifunc}; không nhận dạng được ⇒ từ chối (fail-closed).
@@ -448,6 +471,13 @@ fn module_text_violations(m: &Module<'_>) -> Vec<String> {
                 "G14 section: dòng mức đỉnh có từ khoá `section` (lưới văn bản): {}",
                 line.trim()
             ));
+        }
+        if (line.starts_with("define") || line.starts_with("declare"))
+            && let Some(key) = keywords(line)
+                .into_iter()
+                .find(|w| matches!(w.as_str(), "prefix" | "prologue"))
+        {
+            v.push(format!("GUARDX-2: dữ liệu `{key}` trên hàm"));
         }
         if line.starts_with("module asm") {
             v.push(format!("`module asm` bị cấm: {}", line.trim()));
@@ -523,6 +553,10 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
                         "{fname}: thuộc tính hàm dạng chuỗi `{key}` (codegen chỉ phát `{PROBE_STACK_KEY}={PROBE_STACK_VALUE}`)"
                     ));
                 }
+            } else if !function_attribute_allowed(&fname, f.count_basic_blocks() == 0, a) {
+                v.push(format!(
+                    "GUARDX-2: thuộc tính hàm ngoài danh sách cho phép trên `{fname}`"
+                ));
             }
         }
         if f.count_basic_blocks() > 0 && !probe_ok {
@@ -695,6 +729,7 @@ fn global_init_violations(m: &Module<'_>) -> Vec<String> {
             continue; // G3
         }
         let Some(init) = g.get_initializer() else {
+            v.push(format!("GUARDX-1: global ngoài `{name}` thiếu bộ khởi tạo"));
             continue;
         };
         let zero = match init {
@@ -1059,6 +1094,14 @@ fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
                         inst.print_to_string().to_string().trim()
                     ));
                 }
+                if matches!(
+                    inst.get_opcode(),
+                    InstructionOpcode::IndirectBr | InstructionOpcode::VAArg
+                ) {
+                    v.push(format!(
+                        "GUARDX-6: {fname}/{bname}: cấm indirectbr và va_arg"
+                    ));
+                }
                 // 3c. không `invoke`/`callbr` (không qua được `callee_name`)
                 if matches!(
                     inst.get_opcode(),
@@ -1089,6 +1132,46 @@ fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
                 // như LỆNH GEP: FB-9. CHỈ bỏ cụm từ GEP (`text_poison_flag`); `add nuw`/`mul nsw`... vẫn bị từ chối. G8′ (V4-13a, L17-D3): lệnh GEP
                 // KHÔNG còn được miễn lưới chữ — cờ của biểu thức hằng trong CHỈ SỐ GEP (API `api_poison_flag` không thấy) cũng bị bắt.
                 let text = inst.print_to_string().to_string();
+                // LLVM verifier kiểm các tổ hợp thứ tự hợp lệ. Grit chỉ có
+                // năm thứ tự từ monotonic trở lên và phạm vi hệ thống.
+                if is_atomic(&inst) {
+                    let words = keywords(&text);
+                    let orders = words
+                        .iter()
+                        .filter(|w| {
+                            matches!(
+                                w.as_str(),
+                                "monotonic" | "acquire" | "release" | "acq_rel" | "seq_cst"
+                            )
+                        })
+                        .count();
+                    let expected = if inst.get_opcode() == InstructionOpcode::AtomicCmpXchg {
+                        2
+                    } else {
+                        1
+                    };
+                    if orders != expected || words.iter().any(|w| w == "syncscope") {
+                        v.push(format!(
+                            "GUARDX-5: {fname}/{bname}: thứ tự hoặc phạm vi atomic ngoài Grit"
+                        ));
+                    }
+                }
+                // LLVM 20 in mỗi attachment dưới dạng ", !tên !N".
+                // G16 đã loại toán hạng metadata. Bỏ qua tên trích dẫn
+                // (LLVM in dấu nháy bên trong thành \22) để tránh báo giả.
+                if inst.has_metadata() {
+                    let attachments = text
+                        .split('"')
+                        .step_by(2)
+                        .map(|part| part.matches(", !").count())
+                        .sum::<usize>();
+                    let kind = m.get_context().get_kind_id(OBL_KIND);
+                    if attachments != 1 || inst.get_metadata(kind).is_none() {
+                        v.push(format!(
+                            "GUARDX-3: {fname}/{bname}: chỉ cho phép metadata !{OBL_KIND} trên lệnh"
+                        ));
+                    }
+                }
                 if let Some(tok) = api_poison_flag(&inst) {
                     v.push(format!(
                         "{fname}/{bname}: cờ sinh poison/UB `{tok}` trong `{}`",

@@ -1190,3 +1190,21 @@ Hover bỏ sót cuối dòng và nhảy qua ký tự ngoài BMP. Lùi về biên
 ### FB-LSPX-6 (2026-12-23, bắt khi soát trước lúc gộp)
 
 Bản sửa LSPX-3 xem tệp bằng `symlink_metadata`, nên một `.gt` hay `rig.toml` là liên kết tượng trưng làm mọi tài liệu cùng thư mục báo E9901, trong khi `gritc check` nhận. Từ chối oan, chưa từng ở `main`. Sửa: theo liên kết rồi mới đòi tệp thường (vẫn kiểm trước khi mở để tránh FIFO, kiểm lại trên handle). Hồi quy: `symlinked_source_files_are_read_like_gritc_check`.
+
+## FB-GUARDX-1 — Global khai báo ngoài (2026-12-23)
+IR dựng tay hợp lệ qua cả hai Guard khi khai báo global thiếu initializer, kể cả khi dùng làm đích gọi ngoài hoặc trùng tên runtime. Từ chối khai báo đó ở cả hai bước. Test `guardx_external_globals`. G1 vẫn cho phép hằng, nên kiểm tra này không chứng minh đích gọi gián tiếp là mã hợp lệ.
+
+## FB-GUARDX-2 — Thuộc tính hàm (2026-12-23)
+Cả hai Guard bỏ qua thuộc tính hàm ngoài dạng chuỗi và dữ liệu prefix/prologue. Test `guardx_function_attributes` dựng từng trường hợp riêng. Chỉ nhận thuộc tính enum phù hợp khai báo runtime không trả về hoặc intrinsic LLVM, chặn prefix/prologue. Không đổi G6/G7/G10/G13/G15.
+
+## FB-GUARDX-3 — Metadata trên lệnh (2026-12-23)
+Cả hai Guard nhận metadata tạo giả định về giá trị, alias và số thực. Test `guardx_instruction_metadata` gồm tám trường hợp. Chỉ nhận tên metadata lệnh `gt.obl`, vẫn kiểm lớp cho thao tác nhạy cảm. Không đối chiếu từng điểm với checker vì GuardInput chỉ mang attestation và instance.
+
+## FB-GUARDX-4 — GEP (2026-12-23)
+`nusw` trên lệnh và `inrange` trong biểu thức hằng lọt lưới chữ cả trước và sau tối ưu. Bổ sung hai từ khoá vào lưới hiện có. Giữ nguyên FB-9 và G8′ cho `inbounds` và `nuw` trên GEP. Test `guardx_gep_flags`.
+
+## FB-GUARDX-5 — Đồng bộ (2026-12-23)
+Cả hai Guard nhận fence thiếu lớp E0503 và atomic có metadata đúng nhưng dùng unordered hoặc syncscope riêng. Test `guardx_atomic_scope_and_order`. Yêu cầu E0503 cho fence, chặn unordered và syncscope tường minh. Giữ mọi thứ tự của AtomicOrdering trong Grit, kể cả các thứ tự không xuất hiện trong corpus.
+
+## FB-GUARDX-6 — Chuyển điều khiển và đối số biến thiên (2026-12-23)
+Cả hai Guard nhận indirectbr và va_arg dù hai backend không sinh. Test `guardx_unsupported_instructions`. Chặn hai opcode này qua API. Không đóng tập opcode theo corpus vì các chương trình hợp lệ khác có thể dùng lệnh vắng trong mẫu đo (ví dụ cmpxchg). Giữ G5, quy tắc tên hàm hỗ trợ và R1 của ADR-036.

@@ -2273,3 +2273,162 @@ fn g15_noreturn_exception_needs_every_condition_v4_14() {
         assert!(has(&pre, G15_PRE), "{what}: {pre:?}\n{ir}");
     }
 }
+
+fn guardx_reject(ir: &str, tag: &str) {
+    let ctx = Context::create();
+    let w = world_from_text(&ctx, &format!("{HDR}{ir}"));
+    w.m.verify().expect("IR kiểm thử phải hợp lệ");
+    for v in [text_check(ir), text_post(ir)] {
+        assert!(has(&v, tag), "{tag}: {ir} => {v:?}");
+    }
+}
+
+#[test]
+fn guardx_external_globals() {
+    for (name, kind, body) in [
+        ("outside", "global", ""),
+        ("outside", "constant", "call void @outside()"),
+        ("gritrt_fs_read", "global", "call void @gritrt_fs_read()"),
+    ] {
+        guardx_reject(
+            &format!("@{name} = external {kind} i8\ndefine void @f() {{ {body}\nret void }}"),
+            "GUARDX-1",
+        );
+    }
+}
+
+#[test]
+fn guardx_function_attributes() {
+    for attr in [
+        "naked",
+        "noreturn",
+        "memory(none)",
+        "mustprogress",
+        "nosync",
+        "prologue i64 1",
+        "prefix i64 1",
+    ] {
+        guardx_reject(
+            &format!("define void @f() {attr} {{ ret void }}"),
+            "GUARDX-2",
+        );
+    }
+    for decl in [
+        "declare void @gritrt_abort(i32) noreturn nosync",
+        "declare void @gritrt_write_u64(i64) noreturn",
+    ] {
+        let ir = format!("{decl}\ndefine void @f() {{ret void}}");
+        let ir = if decl.contains("abort") {
+            ir
+        } else {
+            format!("{HDR}{ir}")
+        };
+        let ctx = Context::create();
+        let w = world_from_text(&ctx, &ir);
+        w.m.verify().unwrap();
+        assert!(has(&w.check(), "GUARDX-2"), "{ir}");
+    }
+}
+
+#[test]
+fn guardx_instruction_metadata() {
+    for (ty, md) in [
+        ("i32", "range !{i32 0,i32 2}"),
+        ("i32", "noundef !{}"),
+        ("ptr", "nonnull !{}"),
+        ("ptr", "dereferenceable !{i64 8}"),
+        ("i32", "invariant.load !{}"),
+        ("i32", "tbaa !0"),
+        ("i32", "noalias !3"),
+        ("float", "fpmath !{float 1.0}"),
+    ] {
+        guardx_reject(
+            &format!(
+                r#"define void @f(ptr %p) {{ %x = load {ty}, ptr %p, !{md}
+ret void }}
+!0 = !{{!1,!1,i64 0}}
+!1 = !{{!"a",!2}}
+!2 = !{{!"root"}}
+!3 = !{{!4}}
+!4 = distinct !{{!4,!5}}
+!5 = distinct !{{!5}}"#
+            ),
+            "GUARDX-3",
+        );
+    }
+}
+
+#[test]
+fn guardx_gep_flags() {
+    for body in [
+        "%x = getelementptr nusw i8, ptr %p, i64 %i",
+        "%x = load i8, ptr getelementptr inrange(0, 4) (i8, ptr @str.0, i64 1)",
+    ] {
+        guardx_reject(
+            &format!(
+                "@str.0 = private constant [4 x i8] zeroinitializer\ndefine void @f(ptr %p, i64 %i) {{ {body}\nret void }}"
+            ),
+            "cờ sinh poison/UB",
+        );
+    }
+}
+
+#[test]
+fn guardx_atomic_scope_and_order() {
+    for body in [
+        "load atomic i64, ptr %p unordered, align 8",
+        "store atomic i64 0, ptr %p unordered, align 8",
+        "load atomic i64, ptr %p syncscope(\"singlethread\") monotonic, align 8",
+        "atomicrmw add ptr %p, i64 1 syncscope(\"local\") seq_cst",
+        "cmpxchg ptr %p, i64 0, i64 1 syncscope(\"singlethread\") seq_cst monotonic",
+    ] {
+        guardx_reject(
+            &format!("define void @f(ptr %p) {{ {body}, !gt.obl !{{!\"E0503\"}}\nret void }}"),
+            "GUARDX-5",
+        );
+    }
+    guardx_reject("define void @f() { fence seq_cst\nret void }", "E0503");
+}
+
+#[test]
+fn guardx_unsupported_instructions() {
+    for body in [
+        "indirectbr ptr %p, [label %end]\nend:",
+        "%x = va_arg ptr %p, i32",
+    ] {
+        guardx_reject(
+            &format!("define void @f(ptr %p) {{ {body}\nret void }}"),
+            "GUARDX-6",
+        );
+    }
+}
+
+#[test]
+fn guardx_attribute_boundaries() {
+    for decl in [
+        "define void @gritrt_exit(i32 %code) noreturn { br label %loop\nloop: br label %loop }",
+        "declare void @gritrt_write_u64(i64) nounwind",
+    ] {
+        guardx_reject(
+            &format!("{decl}\ndefine void @f() {{ret void}}"),
+            "GUARDX-2",
+        );
+    }
+    // LLVM chuẩn hoá thuộc tính intrinsic lúc đọc IR, nên tiêm sau khi đọc.
+    let ctx = Context::create();
+    let w = world_from_text(
+        &ctx,
+        &format!(
+            "{HDR}declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\ndefine void @f() {{ret void}}"
+        ),
+    );
+    assert_eq!(w.check(), Vec::<String>::new());
+    let copy = w.m.get_function("llvm.memcpy.p0.p0.i64").unwrap();
+    copy.add_attribute(
+        AttributeLoc::Function,
+        ctx.create_enum_attribute(Attribute::get_named_enum_kind_id("nosync"), 0),
+    );
+    w.m.verify().unwrap();
+    assert!(has(&w.check(), "GUARDX-2"));
+    assert!(has(&post(&w, &pre_facts(&w.m)), "GUARDX-2"));
+}
