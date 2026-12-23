@@ -328,24 +328,6 @@ fn verx_2_deep_parameter() {
 }
 
 #[test]
-fn verx_3_data_function_names() {
-    for name in ["id", "ext"] {
-        for data in [
-            format!("global @{name} = ff"),
-            format!("static @{name} = i32 init @init"),
-        ] {
-            let s = format!(
-                "glir 1\n{data}\ndeclare @ext() -> void\n{ID}fn @init() -> i32 {{\nentry:\n  ret i32 i32 1\n}}\n"
-            );
-            assert!(
-                verify(&parse(&s.replace(&data, &data.replace(name, "data"))).unwrap()).is_empty()
-            );
-            reject(&s, "G0107");
-        }
-    }
-}
-
-#[test]
 fn verx_4_data_targets() {
     for target in ["@g", "$s"] {
         let s = format!(

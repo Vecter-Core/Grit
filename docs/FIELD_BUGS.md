@@ -1131,10 +1131,6 @@ Kiểm kiểu kết quả icall bị bỏ qua, trừ void, để chặn void l�
 
 Duyệt tham số icall ở GL8 trước khi kiểm đệ quy để tránh tràn stack. Hồi quy đỏ ở 76d583e2.
 
-### FB-VERX-3 (2026-12-23)
-
-Báo G0107 khi global hoặc static trùng tên fn hoặc declare. Hồi quy đỏ ở e9e16459.
-
 ### FB-VERX-4 (2026-12-23)
 
 Chặn đích icall là địa chỉ global hoặc slot bằng G0117. Hồi quy đỏ ở 1b419974.

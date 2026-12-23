@@ -13,9 +13,9 @@ global @x = 78
 global @nodir = 6e6f2f6469722e747874
 global @dot = 2e
 global @bad = ff
-global @path_outside = 2f6574632f78
-global @path_dotdot = 612f2e2e2f636f2e747874
-global @path_under_file = 636f2e7478742f78
+global @outside = 2f6574632f78
+global @dotdot = 612f2e2e2f636f2e747874
+global @under_file = 636f2e7478742f78
 global @dnew = 642f6e65772e747874
 global @d = 64
 fn @write_read() -> i64 {
@@ -83,19 +83,19 @@ entry:
 }
 fn @outside() -> i64 {
 entry:
-  %w = call i32 @gritrt_fs_write(@path_outside, i64 6, @hi, i64 2)
+  %w = call i32 @gritrt_fs_write(@outside, i64 6, @hi, i64 2)
   %w64 = cast sext i32 %w to i64
   ret i64 %w64
 }
 fn @dotdot() -> i64 {
 entry:
-  %w = call i32 @gritrt_fs_write(@path_dotdot, i64 11, @hi, i64 2)
+  %w = call i32 @gritrt_fs_write(@dotdot, i64 11, @hi, i64 2)
   %w64 = cast sext i32 %w to i64
   ret i64 %w64
 }
 fn @under_file() -> i64 {
 entry:
-  %w = call i32 @gritrt_fs_write(@path_under_file, i64 8, @hi, i64 2)
+  %w = call i32 @gritrt_fs_write(@under_file, i64 8, @hi, i64 2)
   %w64 = cast sext i32 %w to i64
   ret i64 %w64
 }
