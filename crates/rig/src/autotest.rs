@@ -211,7 +211,7 @@ pub fn targets(
             }
             let amb = !pre_text.is_empty()
                 && (kinds.iter().any(|k| matches!(k, Kind::Float | Kind::Char))
-                    || pre_text.iter().any(|t| t.contains('(')));
+                    || pre_text.iter().any(|t| has_call(t)));
             out.push((
                 Target {
                     module: module.clone(),
@@ -327,6 +327,17 @@ enum Cand {
     /// hết nhiên liệu của bộ chạy tham chiếu
     Slow,
     Counter(String),
+}
+
+/// `(` ngay sau tên, `)` hoặc `]` là lời gọi; sau toán tử là ngoặc nhóm. Nghi ngờ (chú thích, chuỗi) thì coi là lời gọi.
+fn has_call(pre: &str) -> bool {
+    pre.match_indices('(').any(|(i, _)| {
+        pre[..i]
+            .trim_end()
+            .chars()
+            .next_back()
+            .is_none_or(|c| c.is_alphanumeric() || matches!(c, '_' | ')' | ']' | '/'))
+    })
 }
 
 /// Chạy một ứng viên; `Err(lý do)` nếu không dựng/chạy được.
