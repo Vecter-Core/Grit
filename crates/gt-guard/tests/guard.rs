@@ -2486,3 +2486,18 @@ fn guardx2_3_named_metadata() {
         );
     }
 }
+
+#[test]
+fn guardx2_4_calling_convention() {
+    for ir in [
+        "define fastcc void @f() { ret void }",
+        "declare coldcc void @gritrt_exit(i32)\ndefine void @f() { ret void }",
+        "define void @f() { call fastcc void @f()\nret void }",
+        "define void @f(ptr %p) { call coldcc void %p()\nret void }",
+        "define void @f() gc \"shadow-stack\" { ret void }",
+        "define void @f() partition \"a\" { ret void }",
+        "define void @f() personality ptr @f { ret void }",
+    ] {
+        guardx_reject(ir, "GUARDX2-4");
+    }
+}
