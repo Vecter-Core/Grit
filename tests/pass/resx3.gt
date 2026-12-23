@@ -1,0 +1,11 @@
+// expect: pass
+// note: 3 + 4 + 5 + 6 + 0 + 0 = 18. Some phải rơi vào nhánh còn lại.
+▢ S { None: Option<i32>, n: i32 }
+▢ W { inner: S }
+ƒ short(s: S) → i32 ! ∅ { ⌥ s { S { None, n } ↦ n, _ ↦ 0, } }
+ƒ full(s: S) → i32 ! ∅ { ⌥ s { S { None: None, n: n } ↦ n, _ ↦ 0, } }
+ƒ nested(w: W) → i32 ! ∅ { ⌥ w { W { inner: S { None, n } } ↦ n, _ ↦ 0, } }
+ƒ borrowed(s: &S) → i32 ! ∅ { ⌥ s { S { None, n } ↦ *n, _ ↦ 0, } }
+ƒ main() → i32 ! ∅ {
+  short(S { None: None, n: 3 }) + full(S { None: None, n: 4 }) + nested(W { inner: S { None: None, n: 5 } }) + borrowed(&S { None: None, n: 6 }) + short(S { None: Some(1), n: 7 }) + full(S { None: Some(1), n: 8 })
+}

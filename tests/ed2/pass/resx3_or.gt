@@ -1,0 +1,5 @@
+// expect: pass
+// note: Hai alternative không bind, main trả 9.
+▢ S { None: Option<i32> }
+ƒ f(s: S) → i32 ! ∅ { ⌥ s { S { None } | S { None: Some(_) } ↦ 9, } }
+ƒ main() → i32 ! ∅ { f(S { None: None }) }
