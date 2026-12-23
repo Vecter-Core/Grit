@@ -1647,3 +1647,7 @@ drvx_json_regions
 drvx_neighbors
 drvx_raw_output
 drvx_verbose
+rigx_fmt_preserves_neighbor_and_lock_replaces_inode
+rigx_fmt_checks_dot_gt
+rigx_auto_rejects_probe_collision
+rigx_auto_reports_broken_main_with_targets

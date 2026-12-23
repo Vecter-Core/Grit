@@ -20,6 +20,8 @@
 | `crates/gt-driver/tests/dos_limits.rs::moderate_or_pattern_expansion_still_passes_fb_v4_09` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ/đồng hồ bằng `ulimit -v` (V4-09) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
 | `crates/gt-driver/tests/dos_limits.rs::or_pattern_expansion_is_counted_before_it_is_allocated_fb_v4_09` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ/đồng hồ bằng `ulimit -v` (V4-09) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
 | `crates/gt-driver/tests/dos_limits.rs::polymorphic_recursion_in_uncalled_generic_does_not_blow_up_fb_v4_08` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ/đồng hồ bằng `ulimit -v` (V4-08) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
+| `crates/rig/tests/rig.rs::rigx_fmt_follows_source_link` | chỉ unix | tạo liên kết bằng std::os::unix::fs::symlink |
+| `crates/rig/tests/rig.rs::rigx_clean_removes_dangling_link` | chỉ unix | tạo liên kết bằng std::os::unix::fs::symlink |
 | `crates/gt-driver/tests/lsp_hardening.rs::symlinked_source_files_are_read_like_gritc_check` | chỉ unix | tạo liên kết tượng trưng bằng `std::os::unix::fs::symlink` (Windows đòi quyền riêng để tạo) |
 | `crates/gt-driver/tests/v4_38_ssa_cap.rs::compound_type_weights_are_summed_not_maxed_v4_38` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ `ulimit -v 4194304` (V4-38) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
 | `crates/gt-driver/tests/v4_38_ssa_cap.rs::huge_in_place_object_still_builds_v4_38` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ `ulimit -v 4194304` (V4-38) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
@@ -69,3 +71,5 @@ Danh sách `--list` Windows nay 1059 mục (thêm 3 test `gt-term/tests/limit_hi
 Năm test rig dùng chung đã bổ sung theo tên hàm vào danh sách Windows dự kiến. Windows thật CHƯA KIỂM. Không thêm ca chỉ Unix.
 
 `add_disabled_header`, `add_existing_before_package`, `add_final_comment`, `add_spaced_commented_header`, `add_spaced_header`.
+
+RIGX-7 (2026-12-23) — `rigx_fmt_preserves_mode`, `rigx_lock_preserves_mode` chỉ chạy trên Unix vì kiểm bit quyền bằng PermissionsExt.

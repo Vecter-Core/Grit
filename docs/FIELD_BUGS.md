@@ -1348,3 +1348,23 @@ Phòng ngừa, chưa tái hiện được lỗi quan sát thấy: `dec_rounded_i
 ### FB-DRVX-7 (2026-12-23) — trait của người dùng cho `Atomic` bị E0503 oan khi gọi bằng dấu chấm
 
 `c.mark(pick(false))` với `⊐ Tag for Atomic<u32>` phân giải thẳng tới thành viên impl, `gt-conc` coi đó là thao tác nguyên tử vì chỉ xét kiểu `Self`. Dạng `Tag::mark(&c, …)` không bị. Nay chỉ xét impl riêng của `Atomic`. Mẫu `E0503_ok_user_trait_on_atomic.gt` đỏ trước, xanh sau; `E0503_inside_user_trait_on_atomic.gt` khoá việc thân trait vẫn bị kiểm (chuyển tiếp ordering từ tham số vào `store`).
+
+## FB-RIGX-2 — ghi nguyên tử manifest, khoá và nguồn qua tệp tạm duy nhất (2026-12-23)
+
+Ghi trực tiếp có thể cắt cụt tệp, fmt làm mất .tmp và thay symlink. Dùng lại runner::replace_file sau khi lần theo liên kết. Hồi quy rigx_fmt_preserves_neighbor_and_lock_replaces_inode và rigx_fmt_follows_source_link.
+
+## FB-RIGX-4 — nhận tên .gt khi định dạng và khi tìm nguồn lồng (2026-12-23)
+
+fmt bỏ qua tên đúng .gt vì Path::extension trả None. Dùng cùng hậu tố với test và load. Hồi quy rigx_fmt_checks_dot_gt.
+
+## FB-RIGX-5 — xoá cả liên kết target gãy và báo lỗi IO (2026-12-23)
+
+exists() bỏ qua liên kết gãy và lỗi truy cập. Gọi remove_dir_all trực tiếp, chỉ bỏ qua NotFound. Hồi quy rigx_clean_removes_dangling_link.
+
+## FB-RIGX-6 — báo trùng auto_probe.gt và lỗi cú pháp kể cả khi có hàm thử (2026-12-23)
+
+Có hàm thử thì main.gt sai cú pháp hoặc trùng module thử vẫn có thể thoát 0. Hồi quy rigx_auto_reports_broken_main_with_targets và rigx_auto_rejects_probe_collision.
+
+## FB-RIGX-7 — mất quyền khi thay tệp (2026-12-23)
+
+Trên Unix, `gritc fmt` đổi 0750 thành 0644 và `rig lock` đổi 0600 thành 0644 (hai test `rigx_*_preserves_mode` đỏ, exit 101). Tệp tạm dùng quyền mặc định. Khi thay tệp có sẵn, tạo tệp tạm riêng tư trên Unix rồi chép quyền qua mô tả tệp sau khi ghi và trước khi đổi tên. Chỉ bỏ qua lỗi metadata khi đích chưa tồn tại.
