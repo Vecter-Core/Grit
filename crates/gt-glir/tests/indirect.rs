@@ -210,6 +210,24 @@ entry:
 "
         );
         assert_eq!(run(&s), Outcome::Value(Some(value.into())));
+        if target == "%p" {
+            for (bad, code) in [
+                ("{void}", "G0308"),
+                ("[4294967295 x [4294967295 x i64]]", "G0309"),
+            ] {
+                let mutant = s
+                    .replace(&format!("%r = icall {t}"), &format!("icall {bad}"))
+                    .replace(" %r\n", &format!(" {t} 0\n"));
+                reject(&mutant, code);
+            }
+        }
+        let data = "global @g = ff\n";
+        let with_data = s.replace("glir 1\n", &format!("glir 1\n{data}"))
+            .replace(&format!("fn @main() -> {t} {{"), &format!("fn @main() -> {t} {{\nslot $s: ptr"));
+        for ptr in ["@g", "$s"] {
+            reject(&with_data.replace(&format!(")({target},"), &format!(")({ptr},")), "G0117");
+        }
+        reject(&with_data.replace("global @g", "global @pick"), "G0107");
         for mutant in [
             s.replace("fn @pick,", "fn @other,"),
             s.replace(

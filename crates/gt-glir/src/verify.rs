@@ -941,8 +941,10 @@ fn check_inst(
                 cx.err("G0117", "icall thiếu chữ ký hoặc đích".into());
                 return;
             };
-            if opd_ty(cx, target, bi, ii, None) != Some(Ty::Ptr) || matches!(target, Opd::Null) {
-                cx.err("G0117", "icall cần đích ptr khác null".into());
+            if opd_ty(cx, target, bi, ii, None) != Some(Ty::Ptr)
+                || !matches!(target, Opd::Val(_) | Opd::Func(_))
+            {
+                cx.err("G0117", "icall cần giá trị ptr hoặc địa chỉ hàm".into());
             }
             if let Opd::Func(t) = target
                 && !cx
