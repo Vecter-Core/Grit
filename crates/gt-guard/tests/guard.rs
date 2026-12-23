@@ -2624,3 +2624,29 @@ fn guardx4_4_modifiers() {
         "GUARDX4-4",
     );
 }
+
+#[test]
+fn guardx4_boundaries() {
+    for ir in [
+        "@str.0 = unnamed_addr constant [2 x i8] c\"ok\"\ndefine void @f() { ret void }",
+        "@static.comdat = global i64 0\ndefine void @f() {\n$entry:\nret void\n}",
+    ] {
+        assert_eq!(text_check(ir), Vec::<String>::new());
+        assert_eq!(text_post(ir), Vec::<String>::new());
+    }
+    for ir in [
+        "@str.0 = unnamed_addr global i64 0\ndefine void @f() { ret void }",
+        "@static.x = unnamed_addr constant i64 0\ndefine void @f() { ret void }",
+    ] {
+        guardx_reject(ir, "GUARDX4-4");
+    }
+    for ir in [
+        "$c = comdat any\n@static.x = global i64 0, comdat($c)\ndefine void @f() { ret void }",
+        "$c = comdat any\ndefine void @f() comdat($c) { ret void }",
+    ] {
+        for v in [text_check(ir), text_post(ir)] {
+            assert!(has(&v, "GUARDX4-3: nhóm"), "{v:?}");
+            assert!(has(&v, "GUARDX4-3: thuộc tính"), "{v:?}");
+        }
+    }
+}
