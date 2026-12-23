@@ -1513,3 +1513,17 @@ Nguồn: Gemini (n43), kiến trúc sư tái hiện.
 Bác: `write_file` đi theo liên kết `rig.lock` ra ngoài gói là chủ ý (FB-RIGX, có test); liên kết do người dùng tạo.
 
 Bác hoặc đã biết (n38–n42): `x.consume(x.n)` bị E0401 là quyết định V4-22 (có mẫu khoá); thứ tự trường ADT, lifetime tráo qua ADT nhiều lifetime (vùng của ADT được gộp nên đã E0404); `Drop` tổng quát bị E0313; `&T == &T` và ghép kiểu lạ bị E0301.
+
+### FB-GUARDX5-1..4 (2026-12-23) — IR ngoài phạm vi codegen mà Guard vẫn nhận
+
+Nguồn: Gemini (n44). Codegen không sinh các dạng này; Guard là lớp chặn độc lập nên vẫn phải từ chối. (1) Đích gọi là hằng không phải hàm (`@static.x`, `null`, `poison`, GEP hằng). (2) Metadata gắn trên hàm hoặc biến toàn cục (`!absolute_symbol`, `!prof`). (3) `addrspace(N)` và `addrspacecast` trong thân hàm. (4) Hàm nhận số đối số tuỳ ý. Chưa làm: Guard chỉ so TÊN hàm runtime, chưa so chữ ký của khai báo `gritrt_*`. Giữ nguyên theo quyết định cũ: GEP `inbounds`/`nuw` (G8′, FB-9) và danh sách ba khoá chèn lời gọi (GUARDX2-5).
+
+### FB-DRVY-1..3 (2026-12-23) — mã thoát và lỗi IO của `gritc`
+
+Nguồn: Gemini (n46), kiến trúc sư tái hiện 1 và 2.
+
+1. Không ghi được tệp ra hoặc không có `cc` bị báo mã 2 (ICE), và trên Linux nói nhầm `link.exe`. `docs/spec/FREEZE.md` ghi 3 cho lỗi IO. Trình liên kết chạy được mà thất bại vẫn là 2.
+2. `gritc fmt` ghi tệp khi cả hai lượt `check` cùng ICE. Nay từ chối, mã 2.
+3. Không đọc được tệp kết quả của `main` bị báo là `main` trả `()`. Nay là lỗi nội bộ. Chỉ đọc mã, chưa có test tái hiện.
+
+Bác (n45, n47): `GRITRT_FAULT` và `GRITRT_RESULT_FILE` có trong bản phát hành là hành vi đã ghi (chỉ dẫn tới abort hoặc ghi giá trị `main`); `(true) ≔ b`, `⋈` trước `↓`, `P { x }` là E0101 ngay từ đầu; `-(1i32.ab())` và `-1i32.ab()` cùng nghĩa; ký tự thoát giữ nguyên bản gốc.
