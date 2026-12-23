@@ -1277,3 +1277,7 @@ LLVM 20 in tên metadata `!m\20-prefix` không có ngoặc kép. Guard báo gi�
 ### FB-GUARDX4-1 (2026-12-23)
 
 Cả hai Guard nhận IR hợp lệ có partition trên biến toàn cục. Test 16c7c296 đỏ trước sửa (exit 101). Kiểm từ khoá sau khi bỏ tên và chuỗi.
+
+### FB-GUARDX4-2 (2026-12-23)
+
+Cả hai Guard nhận IR hợp lệ có linkage hàm ngoài danh sách cho phép. Test 8bb591de đỏ trước sửa (exit 101). Đòi External trên định nghĩa và khai báo. LLVM 20 tự loại common trên hàm.

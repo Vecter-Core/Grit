@@ -537,6 +537,12 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
     let mut v = Vec::new();
     for f in m.get_functions() {
         let fname = f.get_name().to_string_lossy().into_owned();
+        // Cả hai đường hạ chỉ phát hàm External, kể cả sau tối ưu.
+        if f.get_linkage() != gt_llvm::inkwell::module::Linkage::External {
+            v.push(format!(
+                "GUARDX4-2: linkage khác External trên hàm `{fname}`"
+            ));
+        }
         if f.get_call_conventions() != 0 {
             v.push(format!("GUARDX2-4: quy ước gọi khác C trên `{fname}`"));
         }
