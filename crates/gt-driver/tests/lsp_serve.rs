@@ -566,3 +566,29 @@ fn lspx2_requires_full_sync() {
     assert_eq!(code, 0);
     assert!(publishes(&out, u).is_empty());
 }
+
+#[test]
+fn lspx3_bounds_disk_inputs() {
+    let dir = std::env::temp_dir().join(format!("grit-lspx3-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("b.gt");
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(gt_driver::lsp::MAX_TOTAL_BYTES as u64)
+        .unwrap();
+    let uri = format!(
+        "file:///{}/a.gt",
+        dir.to_string_lossy()
+            .replace('\\', "/")
+            .trim_start_matches('/')
+    );
+    let host = Host::new(|_, _, _| vec![], Duration::from_secs(2));
+    let (out, code) = run(cat(vec![init(), open(&uri, "a"), shutdown()]), &host);
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+    assert_eq!(code, 0);
+    assert_eq!(
+        publishes(&out, &uri).last().unwrap()["params"]["diagnostics"][0]["code"],
+        "E9901"
+    );
+}
