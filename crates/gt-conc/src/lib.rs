@@ -75,10 +75,11 @@ fn variant_of(b: &Body, op: &Operand, ord_def: gt_resolve::DefId, depth: u32) ->
     }
 }
 
-/// `node` là thành viên của một `impl` có `Self = Atomic<_>`?
+/// `node` là thành viên của `impl` RIÊNG của `Atomic<_>` (không qua trait)? Trait của người dùng cho `Atomic` có thân Grit thường, thân đó được kiểm như mọi hàm.
 fn is_atomic_member(t: &TypesOutput, node: gt_ast::NodeId) -> bool {
     t.db.impls.iter().any(|i| {
-        i.members.iter().any(|mm| mm.node == node)
+        i.trait_ref.is_none()
+            && i.members.iter().any(|mm| mm.node == node)
             && matches!(&i.self_ty, Ty::Adt(d, _) if t.db.adts.get(d).and_then(|a| a.lang) == Some(Lang::Atomic))
     })
 }
@@ -160,15 +161,7 @@ pub fn check_orderings(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
                 continue;
             };
             let span = term.source.span;
-            let Some(imp) =
-                t.db.impls
-                    .iter()
-                    .find(|i| i.members.iter().any(|mm| mm.node == *node))
-            else {
-                continue;
-            };
-            let is_atomic = matches!(&imp.self_ty, Ty::Adt(d, _) if t.db.adts.get(d).and_then(|a| a.lang) == Some(Lang::Atomic));
-            if !is_atomic {
+            if !is_atomic_member(t, *node) {
                 continue;
             }
             let Some(sig) = t.db.sig_by_node(*node) else {

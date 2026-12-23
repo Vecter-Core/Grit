@@ -1297,3 +1297,7 @@ Tên bad-name.gt làm check trả None. fmt_preserves_check nay đòi có kết 
 `write_field_into`/`write_record_into` nhận dấu phân cách `"`, CR, LF hoặc byte ≥ 128 trong khi `parse` từ chối chúng. Nay là tiền điều kiện `⊳`. Test 07948893 đỏ trước, xanh sau 981b04f0. Cùng commit: `string_into`/`write_doc_into` của json tách vòng đời của bộ đệm ra (trước đó bắt `out` sống bằng văn bản nguồn).
 
 Phòng ngừa, chưa tái hiện được lỗi quan sát thấy: `dec_rounded_int` bão hoà từ dp = 20; khoảng Dragon4 của số chuẩn nhỏ nhất 2^-1022 đối xứng (chuỗi in ra không đổi); `gt-rank` dùng `unsigned_abs` cho hằng bước.
+
+### FB-DRVX-7 (2026-12-23) — trait của người dùng cho `Atomic` bị E0503 oan khi gọi bằng dấu chấm
+
+`c.mark(pick(false))` với `⊐ Tag for Atomic<u32>` phân giải thẳng tới thành viên impl, `gt-conc` coi đó là thao tác nguyên tử vì chỉ xét kiểu `Self`. Dạng `Tag::mark(&c, …)` không bị. Nay chỉ xét impl riêng của `Atomic`. Mẫu `E0503_ok_user_trait_on_atomic.gt` đỏ trước, xanh sau; `E0503_inside_user_trait_on_atomic.gt` khoá việc thân trait vẫn bị kiểm (chuyển tiếp ordering từ tham số vào `store`).
