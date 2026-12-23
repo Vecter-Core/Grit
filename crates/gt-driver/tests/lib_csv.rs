@@ -466,3 +466,24 @@ fn run(dir: &lib_temp::TempDir, src: &str, seed: usize) -> Vec<u8> {
     );
     stdout
 }
+
+#[test]
+fn drvx_csv_separator() {
+    for call in [
+        r#"csv::write_field_into(&!v,"a".as_bytes(),34u8)"#,
+        r#"csv::write_record_into(&!v,&parts[..0usize],128u8)"#,
+    ] {
+        let src = format!(
+            r#"ƒ main() → u64 ! {{mem}} {{
+ ar ≔ Arena::new();
+ μv ≔ Vec::new(&ar);
+ parts ≔ ["a".as_bytes()];
+ {call};
+ 0u64
+}}"#
+        );
+        let mut res = check(&inputs(&src), &Options::default()).unwrap();
+        let mir = gt_driver::runner::run_main(res.take_gated().unwrap());
+        assert_eq!(mir.end, RunEnd::Aborted("precondition".into()));
+    }
+}
