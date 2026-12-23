@@ -329,3 +329,22 @@ Exit 1 / 1 / 1 · E0101, E0101
 - 2cb5a067 sửa bcA2. `flock /tmp/cargo.lock cargo test -p gt-borrowck --test same_stmt --no-run` trả 0 trước và sau. Chạy binary với `assignment_cannot --test-threads=2` trước sửa trả 101. Sau sửa chạy `--test-threads=2` trả 0, 4/4 qua, gồm tám độ sâu.
 - ee6602dc sửa mirA3. `cargo fmt --all`, `cargo clippy -p gt-mir -p gt-borrowck -- -D warnings` và `cargo fmt --all -- --check` đều trả 0.
 - Preflight cuối trả 2 sau ba lần báo 0 MB khả dụng dưới ngưỡng 5120 MB. Dừng lô nặng. CHƯA KIỂM hai mẫu bằng driver sau sửa, chạy lại khi tắt sửa, đột biến tự động và sổ MUT_OLDX.jsonl, snapshots parser/resolve, corpus lexer/borrowck/dataflow, diag_snapshot, corpus_e2e, glir_spawn, termination, keep_all, struct_pat_privacy và golden_glir. Chưa xác nhận gate. Cần kiểm lại khi đủ đĩa, đặc biệt giá trị 6 của mirA31 và chẩn đoán chính xác E0406.
+
+## Lượt hai ngày 2026-12-23
+
+Đọc lại FIELD_BUGS, KNOWN_LIMITATIONS, OPEN_QUESTIONS, PHASE2_ADR_DRAFTS và spec theo E0406, tái mượn, lát chung, drop, tạm và static. Giữ kiểm sâu bcA6 theo quyết định. mirA4 đúng theo quyết định mới, thay câu hỏi lượt một bằng quy tắc ở semantics §3a (86ccc123).
+
+### mirB4
+
+99a438a0 thêm `tests/ed2/pass/oldx_drop_order.gt`. Mẫu cần edition 2 vì edition 1 trả E0101 (1/1/1). Với `--edition=2`, check và hai run trả 0/0/0. Cả hai trả 33 = 1 × 31 + 2, tức phần bỏ qua được hủy trước x. Thứ tự ngược cho 63.
+
+### Tắt riêng từng sửa
+
+Dùng `git show COMMIT^:PATH` thay đúng một tệp khi dựng, khôi phục nguyên bản sau mỗi lần. Chạy ba lệnh đầu báo cáo trên từng binary. Hai test đỏ ở 55c64235 và 669c51fd.
+
+| Mẫu | Tắt sửa | Đủ hai sửa |
+|---|---|---|
+| E0406_self_field (2cb5a067, check.rs) | 0/0/0, trả 0 cả hai vì main không gọi bad | 1/1/1 E0406 |
+| oldx_shared_slices (ee6602dc, expr.rs) | 1/1/1 E0402 | 0/0/0, trả 6 cả hai |
+
+Preflight và cả bốn lần `flock /tmp/cargo.lock cargo build --bin gritc` đều trả 0. `du -sm target` sau từng lần lần lượt là 1095, 1130, 1258, 1246 MiB. Dùng env.sh và GRIT_RT_LIB theo OLDX.
