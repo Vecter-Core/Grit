@@ -378,13 +378,20 @@ pub(crate) fn run_with_output(
     json: bool,
 ) -> RunReport {
     use std::io::Write;
-    let side = |ext: &str| {
-        let mut p = exe.as_os_str().to_owned();
-        p.push(ext);
-        PathBuf::from(p)
+    let files = || -> std::io::Result<_> {
+        let side = |ext| crate::runner::neighbor(exe, &[], ext);
+        Ok((side("result")?, side("stdout")?, side("stderr")?))
     };
-    let (result_file, out_file, err_file) = (side(".result"), side(".stdout"), side(".stderr"));
-    let _ = std::fs::remove_file(&result_file);
+    let (result, stdout, stderr) = match files() {
+        Ok(files) => files,
+        Err(e) => {
+            return RunReport {
+                end: RunEnd::Internal(format!("không tạo được tệp phụ: {e}")),
+                value: None,
+            };
+        }
+    };
+    let (result_file, out_file, err_file) = (&result.0, &stdout.0, &stderr.0);
     let spawn = (|| -> std::io::Result<std::process::ExitStatus> {
         // `GRITC_FAULT=rt:arena-overlap|rt:arena-misalign` ⇒ `GRITRT_FAULT=arena_overlap|arena_misalign` cho exe (chèn lỗi cấp phát của gt-rt; chỉ có tác dụng
         // khi kiểm động Arena BẬT, tức hồ sơ dev; để chứng minh kiểm bắt được)
@@ -395,9 +402,9 @@ pub(crate) fn run_with_output(
         if let Some(f) = &rt_fault {
             cmd.env("GRITRT_FAULT", f);
         }
-        cmd.env("GRITRT_RESULT_FILE", &result_file)
-            .stdout(std::fs::File::create(&out_file)?)
-            .stderr(std::fs::File::create(&err_file)?);
+        cmd.env("GRITRT_RESULT_FILE", result_file)
+            .stdout(std::fs::File::create(out_file)?)
+            .stderr(std::fs::File::create(err_file)?);
         let mut child = retry_transient(|| cmd.spawn())?;
         let start = std::time::Instant::now();
         loop {
@@ -412,12 +419,12 @@ pub(crate) fn run_with_output(
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     })();
-    let value = std::fs::read_to_string(&result_file).ok();
+    // Tệp đặt chỗ rỗng khi main không báo giá trị.
+    let value = std::fs::read_to_string(result_file)
+        .ok()
+        .filter(|v| !v.is_empty());
     let streams =
-        std::fs::read(&err_file).and_then(|err| std::fs::read(&out_file).map(|out| (err, out)));
-    for f in [&result_file, &out_file, &err_file] {
-        let _ = std::fs::remove_file(f);
-    }
+        std::fs::read(err_file).and_then(|err| std::fs::read(out_file).map(|out| (err, out)));
     match spawn {
         Ok(st) => {
             let forward = || -> std::io::Result<RunEnd> {
