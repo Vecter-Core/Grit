@@ -2563,3 +2563,19 @@ fn guardx4_2_linkage() {
         "GUARDX4-2",
     );
 }
+
+#[test]
+fn guardx4_3_comdat() {
+    guardx_reject(
+        "$c = comdat any\n@static.x = global i64 0, comdat($c)\ndefine void @f() { ret void }",
+        "GUARDX4-3",
+    );
+    guardx_reject(
+        "$c = comdat any\ndefine void @f() comdat($c) { ret void }",
+        "GUARDX4-3",
+    );
+    guardx_reject(
+        "@static.x = externally_initialized global i64 0\ndefine void @f() { ret void }",
+        "GUARDX4-3",
+    );
+}
