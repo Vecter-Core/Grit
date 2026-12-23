@@ -229,7 +229,10 @@ fn arg_at(i: u64) -> &'static [u8] {
     match usize::try_from(i).ok().and_then(|k| cmdline().get(k)) {
         Some(a) => a.as_slice(),
         None => {
-            eprintln!("arg_out_of_range: đối số #{i} không tồn tại");
+            let _ = writeln!(
+                std::io::stderr(),
+                "arg_out_of_range: đối số #{i} không tồn tại"
+            );
             gritrt_abort(15)
         }
     }
@@ -319,11 +322,11 @@ unsafe fn ffi_bytes<'a>(p: *const u8, n: u64) -> Option<&'a [u8]> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn gritrt_fs_read(p: *const u8, n: u64) -> i32 {
     let Some(bytes) = (unsafe { ffi_bytes(p, n) }) else {
-        eprintln!("io_error: độ dài đường dẫn không hợp lệ");
+        let _ = writeln!(std::io::stderr(), "io_error: độ dài đường dẫn không hợp lệ");
         gritrt_abort(14)
     };
     let Ok(path) = std::str::from_utf8(bytes) else {
-        eprintln!("io_error: đường dẫn không phải UTF-8");
+        let _ = writeln!(std::io::stderr(), "io_error: đường dẫn không phải UTF-8");
         gritrt_abort(14)
     };
     match read_file_checked(path) {
@@ -334,7 +337,7 @@ pub unsafe extern "C" fn gritrt_fs_read(p: *const u8, n: u64) -> i32 {
             i32::try_from(g.len() - 1).unwrap_or_else(|_| gritrt_abort(14))
         }
         Err(e) => {
-            eprintln!("io_error: {path}: {e}");
+            let _ = writeln!(std::io::stderr(), "io_error: {path}: {e}");
             gritrt_abort(14)
         }
     }
@@ -661,12 +664,18 @@ fn arena_limit() -> Option<usize> {
     *L.get_or_init(|| match std::env::var("GRITRT_ARENA_LIMIT") {
         Ok(v) => Some(v.parse::<usize>().unwrap_or_else(|_| {
             // giá trị sai KHÔNG được âm thầm thành "không giới hạn" (FAIL_OPEN_AUDIT R3)
-            eprintln!("arena: GRITRT_ARENA_LIMIT không phải số nguyên không âm: {v:?}");
+            let _ = writeln!(
+                std::io::stderr(),
+                "arena: GRITRT_ARENA_LIMIT không phải số nguyên không âm: {v:?}"
+            );
             gritrt_abort(ARENA_EXHAUSTED)
         })),
         Err(std::env::VarError::NotPresent) => None,
         Err(std::env::VarError::NotUnicode(_)) => {
-            eprintln!("arena: GRITRT_ARENA_LIMIT không phải UTF-8");
+            let _ = writeln!(
+                std::io::stderr(),
+                "arena: GRITRT_ARENA_LIMIT không phải UTF-8"
+            );
             gritrt_abort(ARENA_EXHAUSTED)
         }
     })
@@ -821,8 +830,12 @@ pub unsafe extern "C" fn gritrt_secret_wipe(p: *mut u8, len: u64) {
     let Ok(n) = usize::try_from(len) else {
         gritrt_abort(0)
     };
+    // như `ffi_bytes`: quá `isize::MAX` không phải độ dài của ô nhớ nào, và `p.add` đòi độ lệch trong khoảng đó
+    if n > isize::MAX as usize {
+        gritrt_abort(0)
+    }
     for i in 0..n {
-        // SAFETY: theo điều kiện của hàm, `p..p+len` ghi được; `i < len`.
+        // SAFETY: theo điều kiện của hàm, `p..p+len` ghi được; `i < len ≤ isize::MAX`.
         unsafe { std::ptr::write_volatile(p.add(i), 0) };
     }
     std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);

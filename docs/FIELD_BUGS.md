@@ -1306,3 +1306,9 @@ Quét lại IR GUARDX lưu từ tests/pass, apps, examples và bổ sung drop_ow
 Test biên 5177c2d7. tools/mut.py run --workers 1 trên dòng mới (exit 0) bắt 28, sống 1, không biên dịch 2 (đổi && let thành || let). Test 9cf30f58 với chuỗi chứa ` = comdat ` bắt 37c54f01b475 khi chạy lại --only-survivors (exit 0). Sổ ghi kết quả cuối của 31 đột biến tự động.
 
 Trên 9cf30f58, preflight, cargo test --no-run từng bộ, chạy trực tiếp gt-guard (95), gt-driver llvm (29), gt-glirllvm backend (16), cargo fmt --all -- --check và cargo clippy -p gt-guard --all-targets -- -D warnings đều exit 0. Cổng đầy đủ, corpus_exe và Windows CHƯA KIỂM.
+
+### FB-RTX-1 (2026-12-23) — abort của runtime chết bằng tín hiệu khi không ghi được stderr
+
+Sáu đường abort (đối số ngoài phạm vi, đọc tệp lỗi, `GRITRT_ARENA_LIMIT` sai) in lời giải thích bằng `eprintln!`. Hàm này panic khi ghi lỗi, nên với `stderr` là `/dev/full` tiến trình thoát 134 (SIGABRT) thay vì 70 theo hợp đồng. Nay bỏ qua lỗi ghi như `gritrt_abort`. Test `abort_exit_code_does_not_depend_on_a_writable_stderr` đỏ trước, xanh sau. `stderr` đã đóng (`2>&-`) không bị: Rust coi EBADF là ghi được.
+
+Cùng lô, phòng ngừa: `gritrt_secret_wipe` dừng với mã 70 khi độ dài quá `isize::MAX` (trước đó ghi tới khi SIGSEGV). Codegen chỉ truyền `size_of` hoặc `cap·size` đã kiểm tràn nên chưa thấy chương trình Grit nào chạm tới.
