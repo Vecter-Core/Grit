@@ -1022,3 +1022,4 @@ Hoàn tất 2026-12-22 (kiến trúc sư duyệt Q93; điều kiện L16-4 khôn
 ## RESX — đối chiếu phân giải tên, 2026-12-23
 
 - **1 — Không xác nhận lỗi E0204.** `gritc check` trả 0 cho ba tệp khi `a::fa` gọi `b::fc`, `b` nhập công khai `c::fc` và `b::fb` gọi `a::fa`. Bản một tệp với ba module con cũng trả 0. ADR-017 §6 tính cạnh tới item đã phân giải, ở đây là `c::fc`. Đổi lời gọi thành `b::fb()` thì có vòng trực tiếp và E0204 (1). Tính thêm cạnh tới nơi nhập lại tên sẽ đổi định nghĩa cạnh.
+- **2 — Không xác nhận lỗi E0204.** Mẫu gốc vướng E0201 (1) tại `main::a` do hàm `main` (mục 6). Dùng `a::sub::f()` ở cấp tệp thì `gritc check` trả 0. Đường `a::sub → b → a::other` chưa quay lại cùng module theo ADR-017 §6 và KNOWN_LIMITATIONS mục M3. Tách thành hai tệp trả E0204 (1) đúng phép nâng cạnh riêng cho module-tệp V3-19b, đã có mẫu `E0204_cycle_via_nested_module`.
