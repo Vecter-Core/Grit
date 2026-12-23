@@ -41,6 +41,8 @@
 | `crates/rig/tests/rig.rs::add_backslash_path` | chỉ unix | tên thư mục chứa `\` thật (V4-33); trên Windows `\` là dấu phân cách |
 | `crates/rig/tests/rig.rs::add_control_path` | chỉ unix | tên thư mục chứa ký tự điều khiển (V4-33); Windows không cho tên như vậy |
 | `crates/gt-driver/tests/release_traps.rs::abort_exit_code_does_not_depend_on_a_writable_stderr` | chỉ unix | cần `/dev/full` để ghi `stderr` luôn lỗi (FB-RTX-1); Windows không có thiết bị tương đương |
+| `crates/gt-driver/tests/cli.rs::drvx_bad_arg` | chỉ unix | đối số dòng lệnh không phải UTF-8 (FB-DRVX-2); dựng bằng `OsStrExt` của unix |
+| `crates/gt-driver/tests/cli.rs::drvx_fmt_link` | chỉ unix | `gritc fmt` trên liên kết tượng trưng (FB-DRVX-3); Windows cần quyền riêng để tạo liên kết |
 | `crates/rig/tests/rig.rs::new_quote_path` | chỉ unix | `GRIT_STD` ở đường dẫn chứa dấu `"` (V4-33); Windows không cho `"` trong tên tệp |
 
 (Các `cfg` TRONG thân một test — `argv_e2e.rs`, `leak_check.rs`, `gt-rt` kiểm `NUL` — không tạo test riêng nền nào; cùng một tên test chạy ở cả hai nền với nhánh mã khác nhau.)
