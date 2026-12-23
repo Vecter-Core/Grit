@@ -1285,3 +1285,7 @@ Cả hai Guard nhận IR hợp lệ có linkage hàm ngoài danh sách cho phép
 ### FB-GUARDX4-3 (2026-12-23)
 
 Cả hai Guard nhận IR hợp lệ có comdat và externally_initialized. Test 04423294 đỏ trước sửa (exit 101). Kiểm cả nhóm $ và thuộc tính trên biến hoặc hàm.
+
+### FB-GUARDX4-4 (2026-12-23)
+
+Cả hai Guard nhận IR hợp lệ có thuộc tính thay đổi liên kết hoặc địa chỉ ngoài phạm vi codegen. Test 37e1d1ef đỏ trước sửa (exit 101). Loại dllimport, dllexport, hidden, protected, thread_local, addrspace và local_unnamed_addr. Chỉ giữ unnamed_addr trên hằng str.*.

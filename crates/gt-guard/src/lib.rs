@@ -482,6 +482,23 @@ fn module_text_violations(m: &Module<'_>) -> Vec<String> {
         {
             v.push(format!("GUARDX4-3: thuộc tính `{key}`"));
         }
+        let function = line.starts_with("define ") || line.starts_with("declare ");
+        if (function || line.starts_with('@'))
+            && let Some(key) = keywords(line).into_iter().find(|w| {
+                matches!(
+                    w.as_str(),
+                    "dllimport"
+                        | "dllexport"
+                        | "hidden"
+                        | "protected"
+                        | "thread_local"
+                        | "addrspace"
+                        | "local_unnamed_addr"
+                ) || (function && w == "unnamed_addr")
+            })
+        {
+            v.push(format!("GUARDX4-4: thuộc tính `{key}`"));
+        }
         // LLVM in nút đánh số và metadata có tên ở đầu dòng.
         if let Some(rest) = line.strip_prefix('!') {
             let key = rest.split_ascii_whitespace().next().unwrap_or_default();
@@ -798,6 +815,12 @@ fn global_init_violations(m: &Module<'_>) -> Vec<String> {
     let mut v = Vec::new();
     for g in m.get_globals() {
         let name = g.get_name().to_string_lossy().into_owned();
+        // Chỉ hằng chuỗi str.* được phép bỏ danh tính địa chỉ.
+        if g.get_unnamed_address() == gt_llvm::inkwell::values::UnnamedAddress::Global
+            && !(name.starts_with("str.") && g.is_constant())
+        {
+            v.push(format!("GUARDX4-4: unnamed_addr trên `{name}`"));
+        }
         if name.starts_with("llvm.") {
             continue; // G3
         }
