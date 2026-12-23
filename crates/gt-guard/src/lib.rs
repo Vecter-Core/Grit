@@ -462,6 +462,15 @@ fn module_text_violations(m: &Module<'_>) -> Vec<String> {
     let mut v = Vec::new();
     let text = m.print_to_string().to_string();
     for line in text.lines() {
+        // LLVM in nút đánh số và metadata có tên ở đầu dòng.
+        if let Some(rest) = line.strip_prefix('!') {
+            let key = rest.split_ascii_whitespace().next().unwrap_or_default();
+            if !matches!(key, ATTEST_KEY | INSTANCES_KEY) && key.parse::<u64>().is_err() {
+                v.push(format!(
+                    "GUARDX2-3: metadata cấp module `{key}` không được phép"
+                ));
+            }
+        }
         // G14 (V4-12): lưới văn bản của `section` (dòng mức đỉnh; tiền lọc rẻ trước khi bỏ tên)
         if (line.starts_with("define") || line.starts_with("declare") || line.starts_with('@'))
             && line.contains("section")

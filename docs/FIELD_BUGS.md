@@ -1216,3 +1216,7 @@ chặn global có linkage cho phép thay định nghĩa dù có bộ khởi tạ
 ### FB-GUARDX2-2 (2026-12-23)
 
 kiểm giá trị memory trên khai báo intrinsic. Hồi quy trước và sau tối ưu trong guard.rs (guardx2_2).
+
+### FB-GUARDX2-3 (2026-12-23)
+
+chỉ cho metadata có tên gt.attest và gt.instances ở cấp module. Hồi quy trước và sau tối ưu trong guard.rs (guardx2_3).
