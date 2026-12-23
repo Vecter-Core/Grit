@@ -2357,3 +2357,18 @@ ret void }}
         );
     }
 }
+
+#[test]
+fn guardx_gep_flags() {
+    for body in [
+        "%x = getelementptr nusw i8, ptr %p, i64 %i",
+        "%x = load i8, ptr getelementptr inrange(0, 4) (i8, ptr @str.0, i64 1)",
+    ] {
+        guardx_reject(
+            &format!(
+                "@str.0 = private constant [4 x i8] zeroinitializer\ndefine void @f(ptr %p, i64 %i) {{ {body}\nret void }}"
+            ),
+            "cờ sinh poison/UB",
+        );
+    }
+}
