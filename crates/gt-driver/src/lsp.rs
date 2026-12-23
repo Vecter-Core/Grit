@@ -185,7 +185,7 @@ fn read_regular(path: &Path, remaining: &mut usize) -> Option<String> {
 fn project(path: &Path, remaining: &mut usize) -> Option<(u32, bool)> {
     for d in path.ancestors().skip(1) {
         let toml = d.join("rig.toml");
-        if !toml.try_exists().ok()? {
+        if !toml.try_exists().ok()? || toml.is_dir() {
             continue;
         }
         let text = read_regular(&toml, remaining)?;

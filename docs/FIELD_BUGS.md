@@ -1220,3 +1220,7 @@ Hai tệp hợp lệ bị E9901 vì mảng rỗng bị coi là mất đồng b�
 ## FB-LSPX-8 — mất dấu tài liệu vượt trần (2026-12-23)
 
 Tài liệu thứ 257 bị quên, tệp anh em vẫn được kiểm với đầu vào thiếu hoặc cũ. Giữ riêng URI bị từ chối tới lúc đóng hoặc nhận đủ toàn văn trong trần. Chặn ảnh chụp cùng thư mục lúc thiếu bản mới. Nếu danh sách từ chối cũng vượt 256 URI hoặc 64 MiB thì báo E9901 và dừng phiên để không bỏ sót. Hồi quy `lspx8_refusal_blocks_disk_fallback_until_full_sync`.
+
+## FB-LSPX-9 — thư mục mang tên rig.toml (2026-12-23)
+
+`gritc check` tệp và thư mục đều trả 0, LSP báo E9901. Tiếp tục tìm manifest ở cấp trên khi gặp thư mục. Giữ lỗi đọc mục nguồn `x.gt/` và liên kết gãy vì kiểm cả thư mục trả 3. Hồi quy `lspx9_manifest_directory_is_not_a_project_file`.
