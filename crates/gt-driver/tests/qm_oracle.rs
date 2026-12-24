@@ -2,8 +2,10 @@
 //! trong vòng lặp `⟳` có biến thể, trong khối lồng) xen kẽ khai báo giá trị `Drop` (`D`, mỗi `drop` ghi `log ← log *% 31 +% id`). Một MÔ HÌNH Rust độc lập (không chung mã với compiler)
 //! tính giá trị và THỨ TỰ DROP: thoát sớm tại `?` lỗi phải drop mọi `D` đang sống, từ khối trong ra khối ngoài, ngược thứ tự khai báo, ĐÚNG MỘT LẦN (không rò, không double-drop).
 //! Nửa số chương trình dùng `Option` thay `Result`. Thông dịch MIR VÀ exe LLVM (dev, release, release-o2) phải khớp mô hình.
+#[cfg(feature = "llvm")]
 #[path = "support/test_dir.rs"]
 mod test_dir;
+#[cfg(feature = "llvm")]
 use test_dir::TestDir;
 
 use gt_driver::{Options, RunEnd, check};

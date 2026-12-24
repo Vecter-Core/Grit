@@ -4,8 +4,10 @@
 //! Tính chất bộ nhớ khẳng định tường minh: `capacity()` (số ô từng cấp, không bao giờ giảm) == số phần tử SỐNG TỐI ĐA từng có — ô bị xoá
 //! luôn được tái dùng trước khi cấp ô mới, nên thêm/xoá liên tục suốt đời chương trình không làm bộ nhớ tăng quá đỉnh.
 //! Luôn chạy bằng thông dịch; bản dựng có backend LLVM thì 10 chương trình đầu còn được dựng thành exe THẬT và phải ra cùng số.
+#[cfg(feature = "llvm")]
 #[path = "support/test_dir.rs"]
 mod test_dir;
+#[cfg(feature = "llvm")]
 use test_dir::TestDir;
 
 use gt_driver::runner::run_main;

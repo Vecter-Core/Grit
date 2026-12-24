@@ -2,8 +2,10 @@
 //! ngay cuối câu lệnh, theo thứ tự trường), phân rã từ CHỖ (biến `p`: chỉ phần bị bind bị move, phần còn lại ở lại trong `p` và bị drop khi `p` hết phạm vi), khối lồng.
 //! Mô hình Rust độc lập: mỗi biến giữ danh sách id còn lại; hết phạm vi drop theo thứ tự NGƯỢC khai báo, mỗi biến drop phần còn lại theo thứ tự trường.
 //! Thông dịch MIR VÀ exe LLVM (dev, release, release-o2) phải khớp (`log ← log *% 31 +% id` ở mỗi `drop`).
+#[cfg(feature = "llvm")]
 #[path = "support/test_dir.rs"]
 mod test_dir;
+#[cfg(feature = "llvm")]
 use test_dir::TestDir;
 
 use gt_driver::{Options, RunEnd, check};

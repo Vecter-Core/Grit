@@ -1,8 +1,10 @@
 //! Or-pattern (edition 2, ADR-P2-11) — oracle động. Chương trình ngẫu nhiên: `⌥ (x, e, o)` với `x: u32 ∈ 0..6`, `e` thuộc enum 4 biến thể, `o: Option<u32>` (None hoặc Some(0..4)); mỗi nhánh có pattern
 //! ba thành phần, mỗi thành phần là `_`, literal/biến thể đơn, hoặc `Or` của 2–3 alternative (kể cả lồng trong `Some(…)`); nhánh cuối `_`. Mô hình Rust ĐỘC LẬP chọn nhánh khớp đầu tiên
 //! trên MỌI tổ hợp (6 × 4 × 5 = 120 đầu vào); giá trị trả về hash mọi kết quả nhánh nên sai MỘT lần chọn là lệch. Thông dịch MIR VÀ exe LLVM (dev, release, release-o2) phải khớp.
+#[cfg(feature = "llvm")]
 #[path = "support/test_dir.rs"]
 mod test_dir;
+#[cfg(feature = "llvm")]
 use test_dir::TestDir;
 
 use gt_driver::{Options, RunEnd, check};

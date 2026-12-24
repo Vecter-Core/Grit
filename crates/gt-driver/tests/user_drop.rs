@@ -3,8 +3,10 @@
 //! các trường theo thứ tự khai báo (biến thể đang có của enum, phần tử mảng theo chỉ số).
 //! Mỗi `drop` ghi `log ← log *% 31 +% id` vào một `Cell<u64>` chung ⇒ giá trị `main` trả về mã hoá CẢ dãy và thứ tự drop.
 //! Kỳ vọng tính tay bằng `seq` (dãy id theo thứ tự). Chạy bằng thông dịch MIR; có backend LLVM thì chạy thêm exe thật và phải khớp.
+#[cfg(feature = "llvm")]
 #[path = "support/test_dir.rs"]
 mod test_dir;
+#[cfg(feature = "llvm")]
 use test_dir::TestDir;
 
 use gt_driver::runner::run_main;
