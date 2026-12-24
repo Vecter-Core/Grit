@@ -65,6 +65,7 @@ fn all_library_packages_work_together() {
  ⎇ ¬(strutil::eq_ignore_ascii_case("A","a") == {equal} ∧ ¬strutil::eq_ignore_ascii_case("A","b")) {{ errors_ ← errors_ + 256u64; }} ⇝ {{ }}
  ⎇ numfmt::u64_into(&!out,42u64,16u32,false,numfmt::default_spec()) ∧ out.len() == {total}usize ∧ out.as_slice().starts_with("{formatted}".as_bytes()) {{ }} ⇝ {{ errors_ ← errors_ + 512u64; }}
  ⎇ datetime::days_from_civil(1970i64,2u32,1u32) == Some({january}i64) {{ }} ⇝ {{ errors_ ← errors_ + 1024u64; }}
+ ⎇ intmath::isqrt(81u64) == 9u64 ∧ args::number("7",1usize,1u64,9u64) == Ok(7u64) {{ }} ⇝ {{ errors_ ← errors_ + 2048u64; }}
  errors_
 }}"#,
         january = 31, // Tháng 1 có 31 ngày.
