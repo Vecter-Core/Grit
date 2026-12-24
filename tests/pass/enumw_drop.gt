@@ -1,0 +1,10 @@
+// expect: pass
+// note: Huỷ Owned và xoá Secret với payload căn 16.
+⊔ E { Wide(i128), Heap(Owned<u64>) }
+ƒ main() → u32 ! {mem, div} {
+  a ≔ root_alloc();
+  { s ≔ Secret::new(Heap(Owned::new(&a, 9u64))); };
+  { t ≔ Secret::new(Wide(17i128)); };
+  e ≔ Heap(Owned::new(&a, 8u64));
+  ⌥ &e { Heap(_) ↦ 0u32, Wide(_) ↦ core::abort("drop") }
+}

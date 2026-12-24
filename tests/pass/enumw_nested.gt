@@ -1,0 +1,18 @@
+// expect: pass
+// note: Mượn và ghi trường giữa, truyền enum lồng qua mảng, struct và Vec.
+⊔ E { A(u8), B(u8, i128, u8), C }
+▢ S { xs: [E; 2] }
+⊔ Outer { Wrap(S), Empty }
+ƒ carry(x: Outer) → Outer ! ∅ { x }
+ƒ set(r: &!E) → () ! ∅ { ⌥ r { B(_, x, _) ↦ { *x ← 18446744073709551617i128; }, _ ↦ () } }
+ƒ read(r: &E) → bool ! ∅ { ⌥ r { B(a, x, b) ↦ *a == 3u8 ∧ *b == 5u8 ∧ *x == 18446744073709551617i128, _ ↦ false } }
+ƒ main() → u32 ! {mem, div} {
+  μar ≔ Arena::new();
+  μv: Vec<Outer> ≔ Vec::new(&ar);
+  μe ≔ B(3u8, 4i128, 5u8);
+  set(&!e);
+  v.push(Empty);
+  v.push(carry(Wrap(S { xs: [C, e] })));
+  good ≔ ⌥ &v.as_slice()[1] { Wrap(s) ↦ read(&s.xs[1]), Empty ↦ false };
+  ⎇ good { 0u32 } ⇝ { core::abort("nested") }
+}

@@ -1,6 +1,6 @@
 //! `gt-layout` (ADR-P2-02 bước 1): cỡ/căn lề của kiểu Grit ĐÃ CỤ THỂ, tính bằng Rust thuần theo ĐÚNG quy tắc mà codegen LLVM hiện hạ:
 //! struct/tuple không đóng gói (trường theo thứ tự khai báo, đệm theo căn lề), mảng liền kề, con trỏ thường 8/8, con trỏ béo `{ptr, i64}` 8/16,
-//! `Mutex<T, L>` = `{T, i64}`, enum = `{i64, [k × i64]}` (k = ⌈cỡ lớn nhất của một biến thể / 8⌉; mỗi biến thể căn lề ≤ 8).
+//! `Mutex<T, L>` = `{T, i64}`, enum theo EnumPayload.
 //! TRẠNG THÁI: chỉ để ĐỐI CHIẾU (codegen xác nhận cỡ/căn lề của MỌI kiểu nó hạ bằng `DataLayout` của LLVM; lệch ⇒ ICE) — chưa là nguồn sự thật của bố cục.
 use gt_types::{AdtKind, FloatTy, Lang, Ty, TypeDb};
 use std::collections::HashMap;
@@ -21,6 +21,36 @@ pub type LayoutMemo = HashMap<Ty, Measured<Layout>>;
 pub struct Layout {
     pub size: u64,
     pub align: u64,
+}
+
+/// Cỡ và căn lề cực đại có thể thuộc hai biến thể khác nhau.
+#[derive(Default)]
+pub struct EnumPayload {
+    size: u64,
+    align: u64,
+}
+
+impl EnumPayload {
+    pub fn include(&mut self, variant: Layout) -> Result<(), String> {
+        if variant.align > 16 {
+            return Err("biến thể enum cần căn lề > 16".into());
+        }
+        self.align = self.align.max(variant.align);
+        self.size = self.size.max(variant.size);
+        Ok(())
+    }
+
+    pub fn wide(&self) -> bool {
+        self.align > 8
+    }
+
+    fn stride(&self) -> u64 {
+        if self.wide() { 16 } else { 8 }
+    }
+
+    pub fn count(&self) -> u64 {
+        self.size.div_ceil(self.stride())
+    }
 }
 
 /// Trần cỡ MỘT đối tượng kiểu cố định (V4-38, ADR §21–§22): cỡ byte VÀ số ô (`object_weight`) đều ≤ `2^31 − 1` (mô hình mã nhỏ ±2 GiB của x86-64).
@@ -214,23 +244,20 @@ fn layout_compute(
                     struct_layout(&fs.iter().map(&mut rec).collect::<Result<Vec<_>, _>>()?)?
                 }
                 (AdtKind::Enum(vs), _) => {
-                    let mut max = 0u64;
+                    let mut payload = EnumPayload::default();
                     for v in 0..vs.len() {
                         let fs = fields_of(db, *def, args, v)?;
                         let l = struct_layout(
                             &fs.iter().map(&mut rec).collect::<Result<Vec<_>, _>>()?,
                         )?;
-                        if l.align > 8 {
-                            return Err("biến thể enum cần căn lề > 8".to_string());
-                        }
-                        max = max.max(l.size);
+                        payload.include(l)?;
                     }
-                    let k = max.div_ceil(8);
+                    let stride = payload.stride();
                     struct_layout(&[
                         Layout { size: 8, align: 8 },
                         Layout {
-                            size: k.checked_mul(8).ok_or_else(too_large)?,
-                            align: 8,
+                            size: payload.count().checked_mul(stride).ok_or_else(too_large)?,
+                            align: stride,
                         },
                     ])?
                 }
