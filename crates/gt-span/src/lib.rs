@@ -5,6 +5,9 @@
 //! không theo byte, 1-based. Xuống dòng là `\n`; `\r\n` được coi là một xuống dòng (`\r` không
 //! thuộc nội dung dòng khi lấy `line_text`).
 
+/// Ở crate này vì bản dev của nó bật tối ưu: băm bản kết xuất MIR từng chiếm hơn một phần tư thời gian các test chạy `gritc`.
+pub mod sha256;
+
 /// Đoạn nguồn nửa mở `[start, end)` theo byte.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Span {

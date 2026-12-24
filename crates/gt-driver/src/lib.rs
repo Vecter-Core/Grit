@@ -13,7 +13,7 @@ pub mod pipeline;
 pub mod ranking;
 pub mod render;
 pub mod runner;
-pub mod sha256;
+pub use gt_span::sha256;
 pub mod verdict;
 
 pub use pipeline::{
