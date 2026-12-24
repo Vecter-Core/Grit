@@ -1,0 +1,15 @@
+□ C: u16 ≔ Some(3u16).unwrap();
+■ S: u32 ≔ Some(4u32).unwrap();
+ƒ g<T: Copy>(o: Option<T>) → T ! ∅ { o.unwrap() }
+⊏ Read { ƒ read(&self) → i32 ! ∅; }
+▢ Boxed { o: Option<i32> }
+⊐ Read for Boxed { ƒ read(&self) → i32 ! ∅ { o ≔ self.o; o.unwrap() } }
+ƒ via<T: Read>(x: &T) → i32 ! ∅ { x.read() }
+ƒ main() → u8 ! ∅ {
+  x ≔ Boxed { o: Some(5i32) };
+  a ≔ via(&x);
+  b ≔ g(Some(true));
+  c ≔ g(Some(7u8));
+  d ≔ Some(Some(1u8)).unwrap().unwrap();
+  ⎇ a == 5 ∧ b ∧ C == 3 ∧ S == 4 ∧ d == 1 { c } ⇝ { 0 }
+}

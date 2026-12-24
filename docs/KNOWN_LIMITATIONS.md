@@ -81,6 +81,7 @@
 
 ## gt-types (M4, ADR-018)
 - **Literal ngoài phạm vi kiểu (`x: u8 ≔ 300`) QUA M4** — theo spec đó là E0601 của M7 (ADR-018 mục 6); tới khi M7 xong chưa có gì chặn. Literal vượt `u128` thì E0301.
+- **So khớp kiểu `!`** (2026-12-24): dù kiểu `!` không có giá trị, `⌥ x {}` vẫn bị báo E0305. Cần nhánh `_`, ví dụ `ƒ f(x: !) → i32 ! ∅ { ⌥ x { _ ↦ 0 } }`.
 - **Thiếu đường trả về** (`ƒ f() → i32 { x; }`, `⎇` không `⇝` ở đuôi) QUA M4 — E0307 thuộc M5. Hàm `→ !`: M4 chỉ yêu cầu thân có kiểu `!`; "mọi đường đều phân kỳ" do M5.
 - **Chưa bắt buộc "trait phải thấy được trong phạm vi"** để gọi phương thức: mọi `⊐` đều thấy. **Generics của trait** (`⊏ T<U>`) chưa dùng được; không kiểu liên kết, không `dyn`, không specialization.
 - **Thân hàm trong prelude KHÔNG được kiểm** (tin chữ ký; prelude là mã tin cậy, lib/core thật ở M12). `#lang` chỉ nhận option/copy/range/secret/cap.
@@ -249,7 +250,7 @@ Lập luận từng nhóm (KHÔNG phải chứng minh):
   bảo thủ — `Box<T>: Send` khi `T: Send` là đúng nhưng chưa làm); `Cell`/`Mutex`/`Vec` không chứa được `Owned` (E0318). `Arena::alloc` của kiểu
   CỤ THỂ có Drop/`Owned` bị E0318; qua tham số kiểu generic thì chưa bắt được — hậu quả chỉ là RÒ RỈ (drop không chạy), không mất an toàn bộ nhớ.
 - **`spawn` không có `join`:** chương trình kết thúc khi `main` trả về, luồng còn chạy bị dừng cùng tiến trình; hộp tham số của `spawn` không giải phóng (rò rỉ có chủ đích, nhỏ).
-- **Thứ tự khởi tạo `static`** (FB-C21, đã sửa): theo bao đóng BẮC CẦU qua đồ thị gọi/giá trị hàm của initializer; vòng phụ thuộc ⇒ `Unsupported` (mã 3). Bảo thủ: hàm chỉ NHẮC tới `g` cũng tạo cạnh (có thể từ chối nhầm một vòng giả; không bao giờ bỏ sót). Thông dịch không chạy được `■` nào (ICE "hằng ngoài phạm vi") nên đối chiếu thông dịch≡exe không áp dụng cho static.
+- **Thứ tự khởi tạo `static`** (FB-C21, đã sửa): theo bao đóng BẮC CẦU qua đồ thị gọi/giá trị hàm của initializer; vòng phụ thuộc ⇒ `Unsupported` (mã 3). Bảo thủ: hàm chỉ NHẮC tới `g` cũng tạo cạnh (có thể từ chối nhầm một vòng giả; không bao giờ bỏ sót). Thông dịch chưa hỗ trợ đọc biến tĩnh `■` (ICE, mã 2, gợi ý `--backend=llvm`) nên đối chiếu thông dịch≡exe không áp dụng cho static.
 - **TSan không dùng được** với toolchain MSVC hiện tại: đa luồng được kiểm bằng chạy lặp (4 luồng × 1000 lần, 68/68 vòng đúng) chứ không bằng bộ phát hiện đua dữ liệu. Không thay được chứng minh tuyệt đối.
 - **Chỉ x86_64-pc-windows-msvc**, LLVM 20.1.8 liên kết động (`LLVM-C.dll` trên PATH khi chạy gritc backend llvm; exe sinh ra KHÔNG cần).
 - **M10 "đạt có điều kiện" (duyệt 2026-10-13):** `gt-guard` và `gt-codegen-llvm` CHƯA qua đột biến; chỉ có hồ sơ `dev` (-O0, mọi Assert giữ). Chứng cứ thay thế: test đối chiếu thông dịch ≡ llvm, IR dựng tay cho Guard, golden IR, mẫu đa luồng. Hồ sơ `release` (-O2) KHÔNG có: sau tối ưu IR khác IR Guard đã kiểm ⇒ bộ tối ưu LLVM nằm trong TCB; cần ADR riêng trước khi làm.
@@ -352,8 +353,9 @@ Khi một phiên công cụ bị ngắt đột ngột, `.git/index`, ref `master
 
 - **Gọi qua giá trị hàm ở M6 (ADR-042, 2026-10-18):** kiểu hàm không mang region ⇒ kết quả buộc với MỌI đối số (sound, không complete): `pick2` (kết quả chỉ mượn từ `x`) qua giá trị hàm bị E0404 oan. Region trong `Ty::Fn` là việc Phase 2.
 
-## `⊐ <T: Copy> Copy for W<T>` với trường `Option<T>` bị từ chối oan (2026-10-18; R3, FB-17)
-- `find_impl` kiểm ràng buộc của impl ADT khác (`Option<T>: Copy` cần `T: Copy`) với scope RỖNG ⇒ `T: Copy` do người dùng khai báo không được công nhận qua `Option<_>` (và mọi ADT chung) ⇒ E0311 / E0401 oan. Chỉ mất tính đầy đủ, không mất an toàn (từ chối, không chấp nhận). Khoá bằng `gt-types/tests/copy_impl_bounds.rs::known_incompleteness_…`; cách vượt: tự viết trường bằng kiểu không đi qua ADT chung.
+## Copy có điều kiện và `Option::unwrap` (2026-12-24)
+
+- `find_impl` đã truyền ràng buộc hiện hành. Với impl trong prelude, `T: Copy` đủ để dùng lại `Option<T>` và khai Copy cho `W<T>` chứa trường đó. `Result<T, E>` cần cả hai tham số Copy.
 
 ## Nền tảng và tài nguyên (cập nhật sau kiểm toán ngoài)
 - **Linux x86_64** nay dựng và chạy được (backend LLVM thật + `gt-rt`), giữ nguyên Windows MSVC là nền tảng chính. Khoá `Mutex` ở Linux là khoá quay + nhường luồng (không phải SRWLOCK/futex): đúng hợp đồng ô khoá 8 byte, nhưng chưa được đo hiệu năng/tranh chấp; H7 (không có ThreadSanitizer/loom) vẫn áp dụng. IR sinh trên Linux (libLLVM 20.1.2) giống từng byte golden Windows (20.1.8) trừ hai dòng `target`.
@@ -363,7 +365,7 @@ Khi một phiên công cụ bị ngắt đột ngột, `.git/index`, ref `master
 
 
 ## Seed 1.0 — giới hạn của bề mặt ngôn ngữ/thư viện (nói thẳng; cách né)
-- `Option::is_some` và `Option::unwrap` chỉ là KHAI BÁO hợp đồng của prelude, không có thân MIR: gọi chúng trong chương trình chạy thật ⇒ backend LLVM từ chối (mã 3, "hàm không có thân MIR"). Né: `⌥ x { Some(v) ↦ …, None ↦ … }`, `unwrap_or`, `is_none` (std).
+- (Lịch sử Seed 1.0, đã thay đổi, xem FB-OPTCOPY-1) `Option::is_some` và `Option::unwrap` chỉ là KHAI BÁO hợp đồng của prelude, không có thân MIR: gọi chúng trong chương trình chạy thật ⇒ backend LLVM từ chối (mã 3, "hàm không có thân MIR"). Né: `⌥ x { Some(v) ↦ …, None ↦ … }`, `unwrap_or`, `is_none` (std).
 - `==`/`≠` chỉ cho số nguyên, `bool`, `char`, `&str` (FB-C13). Tuple, `&T`, `Option`, ADT: E0301. Né: so từng trường, `*a == *b`, `cmp(..).is_eq()` cho kiểu `Ord`.
 - Hàm của prelude KHÔNG có thân (bodiless) nên không thể bổ sung bằng Grit trong `lib/core`; hàm mới đặt trong `lib/std` (gói Rig `std`).
 - Mỗi lần sửa mã của gói Rig phải `rig lock` rồi mới `rig build/run` (khoá nội dung gói; rig từ chối khi lệch).
@@ -411,10 +413,11 @@ Khi một phiên công cụ bị ngắt đột ngột, `.git/index`, ref `master
 
 ## Giới hạn ghi nhận 2026-11-24 (sau đọc kiểm chéo Opus/Gemini)
 - **`■` chứa `Secret` không bao giờ bị xoá** (`■ Mutex<Secret<T>, L>`…): static sống bằng tiến trình, không có drop. Quyết định (cố vấn Opus, chưa có ADR): KHÔNG cấm, KHÔNG xoá lúc thoát (thêm móc runtime = TCB lớn hơn, đua với luồng `spawn` không join), sẽ có CẢNH BÁO VÀNG riêng (dự kiến S203 "Secret có thời gian sống tĩnh") vì giá trị khởi tạo của `■` là hằng nằm sẵn trong binary. Hợp đồng B6 hiểu là "xoá khi hết thời gian sống". Đã cài S203 (warn/S203_static_holds_secret).
+  Từ FB-STM-1 (2026-12-24), `KEY.declassify()` với `■ KEY: Secret<T>` là E0407 vì nó move giá trị ra khỏi static. Muốn mở được thì dùng `□ KEY: Secret<T>` (mỗi lần dùng là một giá trị mới, xoá như thường) hoặc hàm trả `Secret<T>`.
 - **`impure_fns` (FB-C39) là danh sách ĐEN**: hàm không có thân MIR (intrinsic) được coi là thuần; chỉ truy cập `■` có mutability bên trong, `Callee::Value` và `Drop` làm hàm không thuần. Đã đo: `□ R: &Atomic ≔ &A` bị E0404 (không lọt); `raw_read` là hàm fixture của prelude (ICE lúc chạy), không phải đường khai thác hiện có. Nếu thêm intrinsic `! ∅` đọc trạng thái ngoài, PHẢI cập nhật `impure_fns` hoặc đảo sang danh sách trắng.
 - **Gọi qua con trỏ hàm (FB-C36)**: kiểu hàm không mang ràng buộc lifetime (kể cả `'static`); bản sửa chỉ bảo đảm đẳng thức vùng ở vị trí bất biến. An toàn VÌ safe-Grit hiện không có chỗ giữ tham chiếu `'static` (tham chiếu không `Send/Sync` ⇒ E0501). Thêm `leak`, thread-local, spawn có phạm vi hay `Atomic<&T>` sẽ mở lại lỗ này.
 - **G-03d**: chưa dựng được mẫu E1001 hợp lệ trong `■`/`⊳` (xem FB-C37).
-- **Payload enum chưa khởi tạo (kiểm Opus 2026-11-25, CHƯA TÁI HIỆN lỗi):** codegen sao chép enum `{i64, [k × i64]}` bằng load/store cả struct; biến thể hẹp để byte payload chưa ghi. `crates/gt-driver/tests/enum_payload_poison.rs` (sinh ngẫu nhiên 300 hạt × 4 backend + ca tay) KHÔNG thấy kết quả sai; IR release-o2 (LLVM 20.1) cho phần chưa ghi là `undef` trong `phi`, không phải `poison`. Rủi ro còn mở: LLVM đổi cách coi bộ nhớ chưa khởi tạo ⇒ có thể poison; phòng ngừa = ghi 0 payload trước khi ghi biến thể (cần quyết định kiến trúc). Chưa kiểm: Windows, enum trong `Vec`, luồng qua `memcpy` của runtime.
+- **Payload enum chưa khởi tạo (kiểm Opus 2026-11-25, CHƯA TÁI HIỆN lỗi):** codegen sao chép enum `{i64, [k × T]}` bằng load/store cả struct (T = i64 trong phép kiểm tháng 11/2026, ENUMW thêm T = i128 cho biến thể cần căn 16 ngày 2026-12-24); biến thể hẹp để byte payload chưa ghi. `crates/gt-driver/tests/enum_payload_poison.rs` (sinh ngẫu nhiên 300 hạt × 4 backend + ca tay) KHÔNG thấy kết quả sai; IR release-o2 (LLVM 20.1) cho phần chưa ghi là `undef` trong `phi`, không phải `poison`. Rủi ro còn mở: LLVM đổi cách coi bộ nhớ chưa khởi tạo ⇒ có thể poison; phòng ngừa = ghi 0 payload trước khi ghi biến thể (cần quyết định kiến trúc). Chưa kiểm: Windows, enum trong `Vec`, luồng qua `memcpy` của runtime.
 
 ## Tên tệp module và biến cục bộ của `std` (FB-G2-05, 2026-11-26)
 - Tên module-tệp của người dùng (`a.gt`, `ok.gt`, `res.gt`, `s.gt`, `v.gt`, `n.gt`, `i.gt`…) bị D7 so với tham số/biến cục bộ cùng tên trong `lib/std` khi `std` cùng đồ thị biên dịch (dự án `rig` có dependency `std`, hoặc LSP nạp `lib/std`) ⇒ E0205 ở `std.gt`. `rig check` báo ĐỎ to tiếng; LSP nay báo E9901 "CÓ THỂ THIẾU" thay vì `[]`. Gốc là ngữ nghĩa D7 (tên module-tệp thấy được ở cấp gốc cho cả mã thư viện); đổi cần quyết định kiến trúc. Cách né: đặt tên tệp dài/không trùng biến phổ biến.

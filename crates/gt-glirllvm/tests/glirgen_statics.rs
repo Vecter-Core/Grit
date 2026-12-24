@@ -110,9 +110,38 @@ fn a_static_used_only_by_a_spawned_worker_is_still_initialised_v4_16() {
     assert_eq!(b.glir.statics.len(), 2, "{:?}", b.glir.statics);
 }
 
+/// `b ≔ A` với `■ A` không Copy bị E0407 ở bộ kiểm mượn (FB-STM-1), nhưng tầng hạ vẫn phải tự chặn: gán ô tạm đọc `■` trong hàm `key` hai lần để
+/// nó không còn là bí danh mà thành một bản sao.
+fn assign_static_temp_twice(mir: &mut gt_mir::MirOutput, key: &str) {
+    let mut n = 0;
+    for b in &mut mir.bodies {
+        if b.key.rsplit("::").next() != Some(key) {
+            continue;
+        }
+        for bb in &mut b.blocks {
+            let at = bb.statements.iter().position(|s| {
+                matches!(
+                    &s.kind,
+                    gt_mir::StatementKind::Assign(
+                        _,
+                        gt_mir::Rvalue::Use(gt_mir::Operand::Const(gt_mir::Const::Item { .. }))
+                    )
+                )
+            });
+            if let Some(i) = at {
+                let s = bb.statements[i].clone();
+                bb.statements.insert(i, s);
+                n += 1;
+            }
+        }
+    }
+    assert_eq!(n, 1, "{key}: phải có đúng một ô tạm đọc static");
+}
+
 #[test]
 fn copying_a_static_with_interior_mutability_is_never_lowered() {
-    let src = "■ A: Atomic<u32> ≔ Atomic::new(1u32);\nƒ cp() → u32 ! ∅ { b ≔ A; b.load(AtomicOrdering::SeqCst) }\nƒ main() → u32 ! ∅ { A.load(AtomicOrdering::SeqCst) }\n";
+    // `b ≔ A` nay bị E0407 ở bộ kiểm mượn (FB-STM-1). Tầng này vẫn phải tự chặn: gán ô tạm của `A` hai lần để nó không còn là bí danh.
+    let src = "■ A: Atomic<u32> ≔ Atomic::new(1u32);\nƒ cp() → u32 ! ∅ { A.load(AtomicOrdering::SeqCst) }\nƒ main() → u32 ! ∅ { A.load(AtomicOrdering::SeqCst) }\n";
     let res = check(
         &[SourceInput {
             name: "main.gt".into(),
@@ -122,7 +151,8 @@ fn copying_a_static_with_interior_mutability_is_never_lowered() {
     )
     .expect("check");
     let art = res.open_gate().expect("cổng");
-    let mir = support::glir_input_mir(art);
+    let mut mir = support::glir_input_mir(art);
+    assign_static_temp_twice(&mut mir, "cp");
     let lo = gt_glirgen::lower_module(&art.types, &mir);
     let bad = lo
         .bad
@@ -153,6 +183,15 @@ fn statics_follow_transitive_dependencies_not_name_order() {
 }
 
 fn lower(src: &str) -> gt_glirgen::Lowered {
+    lower_with(src, |_| {})
+}
+
+/// Như `lower`, nhưng hàm `key` đọc `■` thành một bản sao.
+fn lower_copied(src: &str, key: &str) -> gt_glirgen::Lowered {
+    lower_with(src, |m| assign_static_temp_twice(m, key))
+}
+
+fn lower_with(src: &str, edit: impl Fn(&mut gt_mir::MirOutput)) -> gt_glirgen::Lowered {
     let res = check(
         &[SourceInput {
             name: "main.gt".into(),
@@ -162,7 +201,9 @@ fn lower(src: &str) -> gt_glirgen::Lowered {
     )
     .expect("check");
     let art = res.open_gate().expect("cổng");
-    let lo = gt_glirgen::lower_module(&art.types, &support::glir_input_mir(art));
+    let mut mir = support::glir_input_mir(art);
+    edit(&mut mir);
+    let lo = gt_glirgen::lower_module(&art.types, &mir);
     assert!(
         gt_glir::verify(&lo.module).is_empty(),
         "{:?}",
@@ -188,24 +229,28 @@ fn why<'a>(lo: &'a gt_glirgen::Lowered, name: &str) -> &'a str {
 /// Mutability bên trong KHÔNG sao chép được: qua bí danh (truyền `A` theo giá trị), trong tuple; còn chuyển giá trị cục bộ (không phải static) thì vẫn hạ được.
 #[test]
 fn interior_mutability_copies_are_refused_only_for_statics() {
-    let lo = lower(
-        "■ A: Atomic<u32> ≔ Atomic::new(1u32);\nƒ take(a: Atomic<u32>) → u32 ! ∅ { a.load(AtomicOrdering::SeqCst) }\nƒ main() → u32 ! ∅ { take(A) }\n",
+    let lo = lower_copied(
+        "■ A: Atomic<u32> ≔ Atomic::new(1u32);\nƒ take(a: &Atomic<u32>) → u32 ! ∅ { a.load(AtomicOrdering::SeqCst) }\nƒ main() → u32 ! ∅ { take(&A) }\n",
+        "main",
     );
     assert!(why(&lo, "main").contains("mutability"));
     assert!(lowered(&lo, "take"));
-    let lo = lower(
-        "■ T: (Atomic<u32>, u32) ≔ (Atomic::new(1u32), 2u32);\nƒ cp() → u32 ! ∅ { b ≔ T; b.1 }\nƒ main() → u32 ! ∅ { T.1 }\n",
+    let lo = lower_copied(
+        "■ T: (Atomic<u32>, u32) ≔ (Atomic::new(1u32), 2u32);\nƒ cp() → u32 ! ∅ { T.1 }\nƒ main() → u32 ! ∅ { T.1 }\n",
+        "cp",
     );
     assert!(why(&lo, "cp").contains("mutability"));
     assert!(lowered(&lo, "main"));
     // struct / enum (một biến thể không có, một biến thể có trường mutability lẫn trường thường) — sao chép `■` ⇒ không hạ được
-    let lo = lower(
-        "▢ S { a: Atomic<u32>, b: u32 }\n■ T: S ≔ S { a: Atomic::new(1u32), b: 2u32 };\nƒ cp() → u32 ! ∅ { c ≔ T; c.b }\nƒ main() → u32 ! ∅ { T.b }\n",
+    let lo = lower_copied(
+        "▢ S { a: Atomic<u32>, b: u32 }\n■ T: S ≔ S { a: Atomic::new(1u32), b: 2u32 };\nƒ cp() → u32 ! ∅ { T.b }\nƒ main() → u32 ! ∅ { T.b }\n",
+        "cp",
     );
     assert!(why(&lo, "cp").contains("mutability"));
     assert!(lowered(&lo, "main"));
-    let lo = lower(
-        "⊔ E { A(u32), B(Atomic<u32>, u32), C }\n■ T: E ≔ E::B(Atomic::new(1u32), 2u32);\nƒ cp() → u32 ! ∅ { _c ≔ T; 1u32 }\nƒ main() → u32 ! ∅ { 5u32 }\n",
+    let lo = lower_copied(
+        "⊔ E { A(u32), B(Atomic<u32>, u32), C }\n■ T: E ≔ E::B(Atomic::new(1u32), 2u32);\nƒ cp() → u32 ! ∅ { _c ≔ &T; 1u32 }\nƒ main() → u32 ! ∅ { 5u32 }\n",
+        "cp",
     );
     assert!(why(&lo, "cp").contains("mutability"));
     assert!(lowered(&lo, "main"));
@@ -261,4 +306,25 @@ fn functions_depending_on_unlowerable_code_are_dropped_with_their_root_cause() {
     assert_eq!(root("S"), own);
     assert_eq!(root("h"), own);
     assert_eq!(root("ap"), own);
+}
+
+/// FB-IDXP-1: mượn/ghi một phần của `■` qua `.f`/`[i]` phải tới đúng ô của static (Atomic) và không move phần tử ra ngoài.
+#[test]
+fn parts_of_a_static_are_places_idxp() {
+    let (_, g) = three_ways("glir_static_place_parts.gt");
+    assert_eq!(g.value.as_deref(), Some("0"), "{g:?}");
+}
+
+/// FB-IDXP-1: `&f()[i]` giữ cả ô tạm tới hết câu lệnh/khối; nhật ký Drop tính tay theo quy tắc của Rust.
+#[test]
+fn a_borrowed_part_keeps_the_whole_temporary_alive_idxp() {
+    let (_, g) = three_ways("glir_temporary_part_drop_order.gt");
+    assert_eq!(g.value.as_deref(), Some("7912934956"), "{g:?}");
+}
+
+/// FB-IFTMP-1: điều kiện `⎇` huỷ ô tạm trước khi vào nhánh; nhật ký tính tay.
+#[test]
+fn an_if_condition_drops_its_temporaries_before_the_branch_iftmp() {
+    let (_, g) = three_ways("glir_if_condition_drop_order.gt");
+    assert_eq!(g.value.as_deref(), Some("12934567123462"), "{g:?}");
 }

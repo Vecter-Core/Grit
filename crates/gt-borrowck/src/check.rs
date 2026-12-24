@@ -298,6 +298,8 @@ fn diag_code(code: &str) -> Code {
 pub(crate) struct Checker<'a> {
     pub body: &'a Body,
     pub db: &'a TypeDb,
+    /// Nút của mọi `■` (để phân biệt với `□`: cả hai là `Const::Item` trong MIR).
+    statics: BTreeSet<gt_ast::NodeId>,
     pub file: String,
     pub diags: Vec<Diagnostic>,
     seen: BTreeSet<(String, usize, u32)>,
@@ -310,6 +312,12 @@ impl<'a> Checker<'a> {
         Checker {
             body,
             db: &t.db,
+            statics: t
+                .defs()
+                .iter()
+                .filter(|d| d.kind == gt_resolve::DefKind::Static)
+                .map(|d| d.node)
+                .collect(),
             file: t.file_name(body.node),
             diags: Vec::new(),
             seen: BTreeSet::new(),
@@ -571,6 +579,124 @@ impl<'a> Checker<'a> {
         }
     }
 
+    // ---------------- move ra khỏi `■` (FB-STM-1) ----------------
+
+    /// Toán hạng là giá trị một `■` có kiểu không `Copy`. `■` chỉ có MỘT giá trị nên đọc nó theo giá trị là move; `□` thì mỗi lần dùng một giá trị mới.
+    fn is_affine_static(&self, o: &Operand) -> bool {
+        let Operand::Const(Const::Item { node, ty }) = o else {
+            return false;
+        };
+        self.statics.contains(node) && !self.db.is_copy_resolved(ty, &[])
+    }
+
+    fn push_static_move(&mut self, key: usize, span: Span) {
+        self.push(
+            "E0407",
+            span,
+            "không thể move ra khỏi biến tĩnh `■`: kiểu của nó không `Copy` và nó chỉ có một giá trị (chỉ được mượn, hoặc đọc phần `Copy`)".to_string(),
+            (key, span.start),
+        );
+    }
+
+    /// Bộ hạ bậc đọc `■` vào một ô TẠM rồi mượn/chiếu trên ô đó. Chỉ dạng này (ô tạm, gán đúng một lần, không move gì ra) là "chỗ" của `■`;
+    /// mọi cách dùng theo giá trị khác là move.
+    fn check_static_moves(&mut self) {
+        let body = self.body;
+        let mut writes = vec![0usize; body.locals.len()];
+        let mut alias = vec![false; body.locals.len()];
+        let mut direct: Vec<Span> = Vec::new();
+        for bb in &body.blocks {
+            for s in &bb.statements {
+                let StatementKind::Assign(dst, rv) = &s.kind else {
+                    continue;
+                };
+                writes[dst.local.index()] += 1;
+                let whole_temp = dst.projection.is_empty()
+                    && body.locals[dst.local.index()].kind == LocalKind::Temp;
+                match rv {
+                    Rvalue::Use(o) if whole_temp && self.is_affine_static(o) => {
+                        alias[dst.local.index()] = true;
+                    }
+                    Rvalue::Use(o)
+                    | Rvalue::Repeat(o, _)
+                    | Rvalue::Cast(o, _)
+                    | Rvalue::CastFits(o, _)
+                    | Rvalue::UnaryOp(_, o) => {
+                        if self.is_affine_static(o) {
+                            direct.push(s.source.span);
+                        }
+                    }
+                    Rvalue::BinaryOp(_, x, y) | Rvalue::CheckedBinaryOp(_, x, y) => {
+                        if self.is_affine_static(x) || self.is_affine_static(y) {
+                            direct.push(s.source.span);
+                        }
+                    }
+                    Rvalue::Aggregate(_, ops) => {
+                        if ops.iter().any(|o| self.is_affine_static(o)) {
+                            direct.push(s.source.span);
+                        }
+                    }
+                    Rvalue::Ref(..) | Rvalue::Len(_) | Rvalue::Discriminant(_) => {}
+                }
+            }
+            if let Some(Terminator {
+                kind:
+                    TerminatorKind::Call {
+                        args,
+                        arg_spans,
+                        dest,
+                        ..
+                    },
+                source,
+            }) = &bb.terminator
+            {
+                writes[dest.local.index()] += 1;
+                for (i, o) in args.iter().enumerate() {
+                    if self.is_affine_static(o) {
+                        direct.push(arg_spans.get(i).copied().unwrap_or(source.span));
+                    }
+                }
+            }
+        }
+        for sp in direct {
+            self.push_static_move(0, sp);
+        }
+        for bb in &body.blocks {
+            for s in &bb.statements {
+                if let StatementKind::Assign(dst, Rvalue::Use(o)) = &s.kind
+                    && alias[dst.local.index()]
+                    && writes[dst.local.index()] > 1
+                    && self.is_affine_static(o)
+                {
+                    self.push_static_move(dst.local.index(), s.source.span);
+                }
+            }
+        }
+        // ô tạm gán nhiều lần đã bị báo ở chỗ gán: move nó tiếp theo là cùng một lỗi
+        for (l, w) in writes.iter().enumerate() {
+            alias[l] &= *w == 1;
+        }
+        for bb in &body.blocks {
+            let moved = bb
+                .statements
+                .iter()
+                .map(|s| (stmt_accesses(body, s), s.source.span))
+                .chain(
+                    bb.terminator
+                        .iter()
+                        .map(|t| (term_accesses(t), t.source.span)),
+                );
+            for (accs, span) in moved {
+                for a in accs {
+                    if a.kind == Kind::Move && alias[a.place.local.index()] && !a.place.has_deref()
+                    {
+                        self.push_static_move(a.place.local.index(), span);
+                    }
+                }
+            }
+        }
+    }
+
     // ---------------- xung đột với khoản vay ----------------
 
     fn check_conflicts(&mut self, ls: &BitSet, accs: &[Access], src: SourceInfo) {
@@ -698,6 +824,7 @@ impl<'a> Checker<'a> {
         let body = self.body;
         let loans = LoanScope { body, pts, live };
         let lres = solve(&loans, body)?;
+        self.check_static_moves();
         let mp = MovePaths::build(body);
         let un = MaybeUninit { paths: &mp };
         let ures = solve(&un, body)?;

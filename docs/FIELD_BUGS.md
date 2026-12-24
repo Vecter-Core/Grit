@@ -1539,3 +1539,26 @@ Nguồn: Gemini (n49). (1) Ứng viên đồng dư modulo `m` hỏi kernel `m - 
 ### FB-LOWX-1 (2026-12-23) — `main` trả tổng hợp lớn không dựng được bằng LLVM
 
 Nguồn: Codex (XRC-LOW). `ƒ main() → [i64; 1025]` qua `check` nhưng `build` ra E1101 ở cả ba hồ sơ: điểm vào không truyền ô đích ẩn của quy ước trả gián tiếp (V4-38d). Guard chặn nên không sinh tệp chạy sai.
+
+### FB-IDXP-1 (2026-12-24) — mượn một phần của giá trị không phải biến bị coi là move
+
+Nguồn: kiến trúc sư, khi thử enum có `i128` trong `■`. `&T[0]` (`■ T` có phần tử không Copy), `T[0].v`, `&f()[1]`, `f()[1].v`, `f()[1].m()` bị E0407 oan; `■` là struct chứa `Atomic` qua `check` nhưng `F.a.store(…)` không dựng được. Gốc: bộ hạ MIR move phần tử ra một ô tạm riêng rồi mới mượn. Nay `X[i]`/`X.f` luôn là chỗ trong ô tạm chứa cả `X` (sống hết câu lệnh, hoặc hết khối với `x ≔ &f()[i]`), nên mọi phần được huỷ theo thứ tự khai báo như Rust. Vẫn chặn: move `T[0]` ra khỏi `■` (E0407), `&!T[0]` (E0308), trả `&f()[i]` ra khỏi hàm (E0404). `b ≔ A` với `■ A` không Copy: xem FB-STM-1.
+
+### FB-STM-1 (2026-12-24) — move giá trị không Copy ra khỏi `■` được chấp nhận
+
+Nguồn: kiến trúc sư, khi rà phần còn lại của FB-IDXP-1. BỎ SÓT: với `■ S: Tok` (không Copy), `eat(S); eat(S)`, `d ≔ S`, `eat(P.a)`, mẫu gắn payload theo giá trị và `■` làm giá trị của một nhánh `⎇` đều qua `check`. Một giá trị bị dùng hai lần, `Drop` chạy hai lần, và `Secret` bị nhân đôi. Không thấy đường tới hỏng bộ nhớ: kiểu chứa con trỏ thô không `Sync` nên không đặt được trong `■` (E0501; đã thử `Owned` và struct chứa `Owned`). Gốc: MIR đọc `■` bằng cùng hằng `Const::Item` với `□` (mỗi lần dùng một giá trị mới) nên bộ kiểm mượn không thấy move. Nay `gt-borrowck` báo E0407; chỉ còn dạng ô tạm gán một lần rồi mượn hoặc đọc phần `Copy` là được, như Rust (E0507). Mẫu cũ `glir_static_array.gt` tự nó move `■ PT` nên khai thêm `Copy` cho `P`.
+
+### FB-ENUMW-1 (2026-12-24) — enum có payload `i128`/`u128` qua `check` nhưng LLVM từ chối dựng
+
+Nguồn: Codex (XRC-LOW2). `Option<i128>`, `⊔ E { A(i128), … }` ra E1101 ở cả ba hồ sơ vì mảng ô `i64` chỉ có căn lề 8, đường GLIR cũng vậy; không sinh tệp chạy sai. Nay ba nơi tính bố trí (`gt-layout`, codegen LLVM, `gt-glirgen`) dùng chung `gt_layout::EnumPayload`: biến thể cần căn 16 thì payload là `[k × i128]` ở byte 16, còn lại giữ nguyên `[k × i64]` ở byte 8 nên IR của enum cũ không đổi. Đối chiếu bằng `TargetData` của LLVM, ba mẫu `enumw_*` trên ba hồ sơ và ba đường GLIR, và bộ sinh refgen có enum `i128`.
+## FB-OPTCOPY-1 — Copy có điều kiện và lỗi build khi gọi unwrap (2026-12-24, đã sửa)
+
+- Trước `84b57e71`, prelude thiếu impl Copy cho Option và Result. Mẫu `tests/pass/option_result_copy.gt` ở `4df4fbb4` bị E0311 (trường struct) và E0309 (lặp phần tử mảng). Xem thêm FB-6 về E0902.
+- Sau khi thêm hai impl, `gritc check` nhận mẫu trên. Bảy mẫu âm vẫn có đúng một E0401 mỗi mẫu. Truyền `Option<Secret<T>>` vào hàm đòi Copy vẫn bị E0309 dù `T: Copy`. Không sửa luật Copy.
+- **Nguyên nhân.** Khi đối số trở thành Copy, M7 có thể chèn lời gọi kiểm tiền điều kiện lúc chạy. M4 bỏ qua callee prelude và danh sách symbol kỳ vọng chỉ xét hợp đồng prelude không generic. Vì vậy Guard chặn thân `Option<T0>::unwrap⊳0` đã đơn hình hoá.
+- **Sửa ở `1c3d94b8`.** M4 thu thập riêng các lời gọi hợp đồng prelude generic đã thế kiểu cụ thể, khử trùng và tính chung trần E0317. LLVM chỉ cho phép symbol thân Pre/Post tương ứng. GLIR ánh xạ chữ ký sang node thân hợp đồng. Giữ nguyên Guard và bảng instance hàm của M8.
+- **Hồi quy.** `prelude_lowered` kiểm hàm generic, impl trait, hằng, static, Option lồng và loại symbol thừa. `None` dừng ở tiền điều kiện với mã 70 trên thông dịch và LLVM dev, release, release-o2. Mẫu E0902 dùng struct không Copy để tiếp tục kiểm trường hợp không thể gọi hợp đồng lúc chạy.
+
+### FB-IFTMP-1 (2026-12-24) — ô tạm của điều kiện `⎇` sống qua cả thân nhánh
+
+Nguồn: kiến trúc sư, bộ sinh thứ tự huỷ có mô hình riêng. `⎇ f().x > 0 { … }` huỷ kết quả của `f()` SAU thân nhánh, trong khi điều kiện `⟳` và vế phải của `∧ ∨ ⇒` huỷ trước khi rẽ. Hệ quả: khoản mượn do ô tạm có `Drop` giữ kéo sang thân nhánh, nên chương trình đúng bị E0403/E0406 oan; tài nguyên và `Secret` trong ô tạm sống lâu hơn cần. Không nhận chương trình sai: M6 và hai backend dùng cùng một MIR. Quyết định (kiến trúc sư, 2026-12-24): huỷ trước khi rẽ, như Rust. Điều kiện không có ô tạm cần drop giữ nguyên MIR cũ. Test: `tests/pass/if_condition_temporary_scope.gt`, `glirgen_statics.rs::an_if_condition_drops_its_temporaries_before_the_branch_iftmp`. Bộ sinh: 240 chương trình trước bản sửa chỉ lệch mô hình ở đúng điểm này; sau bản sửa khớp 60/60 chương trình (dev và release-o2).

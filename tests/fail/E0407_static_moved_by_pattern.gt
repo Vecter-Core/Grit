@@ -1,0 +1,7 @@
+// expect: fail E0407
+// note: mẫu gắn payload không Copy theo giá trị là move ra khỏi `■`; `⌥ &S` thì mượn.
+▢ Tok { x: u32 }
+⊔ E { A(Tok), B }
+■ S: E ≔ E::A(Tok { x: 1u32 });
+ƒ spend(t: Tok) → u32 ! ∅ { t.x }
+ƒ main() → u32 ! ∅ { ⌥ S { E::A(t) ↦ spend(t), E::B ↦ 0u32, } }

@@ -1,4 +1,4 @@
-<!-- TOKEN_PROXY: ~8960 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
+<!-- TOKEN_PROXY: ~9176 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
 # AI_GUIDE — viết chương trình Grit (gói ngữ cảnh TỰ CHỨA cho AI)
 Gặp lỗi `E0702`/`E0902`/`E0301`/`E0403` mà logic có vẻ đúng? Xem `docs/AI_PITFALLS.md` (mẫu hay viết sai, xếp theo tần suất, có TRƯỚC/SAU chạy thật).
 
@@ -102,7 +102,7 @@ cannot open
 ```
 - `⌥` phải VÉT CẠN (E0305); số nguyên/chuỗi luôn cần nhánh `_`. Tên trong pattern là biến MỚI (không được trùng tên khác: §10).
 - `⎇` là biểu thức: `x ≔ ⎇ c { 1u32 } ⇝ { 2u32 };`; nối chuỗi `⎇ a { … } ⇝ ⎇ b { … } ⇝ { … }`. Nhánh `⇝` có thể bỏ khi là câu lệnh.
-- Struct/enum chỉ dùng lại sau khi chuyển (move) nếu `⊐ Copy for T { }` (kiểu `Copy`: số, bool, char, `&T`, struct toàn trường Copy đã khai `Copy`); không thì E0401 (dùng sau move). `Option<T>`/`Result` Copy khi `T` Copy.
+- Struct/enum chỉ dùng lại sau khi chuyển (move) nếu `⊐ Copy for T { }` (kiểu `Copy`: số, bool, char, `&T`, struct toàn trường Copy đã khai `Copy`); không thì E0401 (dùng sau move). `Option<T>` là Copy khi `T: Copy`. `Result<T, E>` cần cả `T: Copy` và `E: Copy`. Với `Option<u8>`, nếu chưa chứng minh được `is_some()`, `unwrap()` kiểm tiền điều kiện lúc chạy và dừng với mã 70 khi gặp `None`. Dùng `⌥` để xử lý cả hai trường hợp.
 
 ## 5. Vòng lặp và đệ quy (nơi AI hay đỏ nhất) — mọi vòng lặp phải được CHỨNG MINH dừng
 - `⟳ cond { … }` (while): gritc tự suy ra khi `cond` so một biến với một cận VÀ thân đổi biến đó bằng bước hằng: `⟳ i < n { …; i ← i + 1usize; }`. Có `⊠;` (break) bên trong cũng được.
@@ -226,7 +226,7 @@ cannot open
 | E0404 | tham chiếu sống lâu hơn giá trị | trả giá trị, hoặc tham chiếu tới tham số |
 | E0405 | con trỏ thoát Arena / dùng sau `reset` | không giữ khung nhìn qua `ar.reset()` |
 | E0406 | gán khi đang bị mượn | chờ mượn kết thúc |
-| E0407 | move ra khỏi `*p`/`a[i]` | sao chép (`Copy`) hoặc đọc trường |
+| E0407 | move ra khỏi `*p`/`a[i]`/`■` | sao chép (`Copy`) hoặc đọc trường |
 | E0501 | chia sẻ không `Send` qua luồng | (hiếm) |
 | E0601 | tràn chắc chắn (hằng) | đổi kiểu rộng hơn / `+?` |
 | E0602 | chia 0 chắc chắn | kiểm mẫu số trước |

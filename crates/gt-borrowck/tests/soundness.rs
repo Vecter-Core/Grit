@@ -519,6 +519,69 @@ fn moves_out_of_places_that_cannot_be_moved_from() {
     );
 }
 
+/// FB-STM-1: tích (kiểu × cách dùng). `■` không Copy dùng theo giá trị ⇒ E0407 ở MỌI cách dùng; mượn, `□` và kiểu Copy ⇒ sạch.
+#[test]
+fn a_static_can_be_borrowed_but_never_moved_out_of() {
+    let decl = "▢ Tk { v: u32 }\n▢ Bx<T> { t: T }\n▢ Cp { v: u32 }\n⊐ Copy for Cp { }\nƒ put<T>(t: T) → () ! ∅ { }\nƒ look<T>(t: &T) → () ! ∅ { }";
+    // (kiểu, giá trị đầu, giá trị khác, có Copy không)
+    let types = [
+        ("Tk", "Tk { v: 1u32 }", false),
+        ("(Tk, u32)", "(Tk { v: 1u32 }, 2u32)", false),
+        ("[Tk; 2]", "[Tk { v: 1u32 }, Tk { v: 2u32 }]", false),
+        ("Option<Tk>", "Some(Tk { v: 1u32 })", false),
+        ("Bx<Tk>", "Bx { t: Tk { v: 1u32 } }", false),
+        ("Secret<u32>", "Secret::new(1u32)", false),
+        ("Cp", "Cp { v: 1u32 }", true),
+        ("(u32, bool)", "(1u32, true)", true),
+        ("[Cp; 2]", "[Cp { v: 1u32 }, Cp { v: 2u32 }]", true),
+    ];
+    let by_value = [
+        "ƒ f() → () ! ∅ { put(S); }",
+        "ƒ f() → () ! ∅ { x ≔ S; look(&x); }",
+        "ƒ f() → () ! ∅ { μx ≔ @I; x ← S; look(&x); }",
+        "ƒ f() → @T ! ∅ { S }",
+        "ƒ f() → @T ! ∅ { ⏎ S; }",
+        "ƒ f() → () ! ∅ { x ≔ (S, 1u32); look(&x); }",
+        "ƒ f() → () ! ∅ { x ≔ Bx { t: S }; look(&x); }",
+        "ƒ f() → () ! ∅ { x ≔ [S, @I]; look(&x); }",
+        "ƒ f() → () ! ∅ { x ≔ Some(S); look(&x); }",
+        "ƒ f(c: bool) → () ! ∅ { put(⎇ c { S } ⇝ { @I }); }",
+        "ƒ f(c: bool) → () ! ∅ { look(&(⎇ c { @I } ⇝ { S })); }",
+        "■ U: @T ≔ S;",
+    ];
+    let by_ref = [
+        "ƒ f() → () ! ∅ { look(&S); }",
+        "ƒ f() → () ! ∅ { r ≔ &S; look(r); look(r); }",
+    ];
+    let mut n = [0usize; 2];
+    for (ty, init, copy) in types {
+        for (kind, uses) in [
+            ("■", &by_value[..]),
+            ("■", &by_ref[..]),
+            ("□", &by_value[..]),
+        ] {
+            for u in uses {
+                // `■ U ≔ S` với `S` là `□` thì hợp lệ
+                let u = u.replace("@T", ty).replace("@I", init);
+                let bad = kind == "■" && !copy && uses.len() == by_value.len();
+                let src = format!("{decl}\n{kind} S: {ty} ≔ {init};\n{u}\n");
+                let t = one(&src);
+                assert!(t.report.diagnostics.is_empty(), "{:?}\n{src}", show(&t));
+                let m = gt_mir::lower_program(&t);
+                let codes: Vec<String> = gt_borrowck::check_program(&t, &m)
+                    .diagnostics
+                    .iter()
+                    .map(|d| d.code.as_str().to_string())
+                    .collect();
+                let want: &[&str] = if bad { &["E0407"] } else { &[] };
+                assert_eq!(codes, want, "\n{src}");
+                n[usize::from(bad)] += 1;
+            }
+        }
+    }
+    assert_eq!(n, [162, 72], "số tổ hợp (sạch, phải chặn)");
+}
+
 #[test]
 fn unique_references_cannot_be_duplicated_by_copying_or_moving_around() {
     attack(

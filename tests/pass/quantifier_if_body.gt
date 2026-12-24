@@ -1,0 +1,4 @@
+// expect: pass
+// note: thân lượng từ là `⎇` và không có toán tử nào đứng sau (đối chứng của FB-PARSE-1).
+ƒ f(a: [u8; 3]) → u8 ! ∅ ⊳ ∀ i ∈ 0usize..3usize: ⎇ i < 2usize { a[i] < 10u8 } ⇝ { true } { a[0] }
+ƒ main() → i32 ! ∅ { f([1u8, 2u8, 200u8]) as i32 - 1 }

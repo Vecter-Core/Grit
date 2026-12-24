@@ -195,3 +195,16 @@ fn recursive_types_with_secret_wipe_like_codegen() {
         );
     }
 }
+
+#[test]
+fn enumw_agrees_through_glir() {
+    for (name, edition) in [
+        ("enumw_value.gt", 1),
+        ("enumw_try.gt", 2),
+        ("enumw_nested.gt", 1),
+        ("enumw_drop.gt", 1),
+    ] {
+        let (_, g) = three_ways_in(name, edition);
+        assert_eq!(g.value.as_deref(), Some("0"), "{name}: {g:?}");
+    }
+}

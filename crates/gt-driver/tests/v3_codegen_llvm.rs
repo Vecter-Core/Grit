@@ -77,12 +77,39 @@ fn immutable_static_alias_is_not_dropped_or_wiped_v3_10() {
         "1010",
         false,
     );
-    expect_value_in(
-        "wipe",
-        "■ KEY: Secret<u64> ≔ Secret::new(42u64);\nƒ main() → u64 ! ∅ {\n  a ≔ KEY.declassify();\n  b ≔ KEY.declassify();\n  a * 100u64 + b\n}\n",
-        "4242",
-        false,
+    // Mượn `&KEY` không được sinh thêm lần xoá nào (xoá qua bí danh là xoá chính static). Giá trị bên trong không đọc lại được để so,
+    // vì `declassify(self)` move ra khỏi `■` nay là E0407 (FB-STM-1).
+    let prog = |a: &str| {
+        format!(
+            "■ KEY: Secret<u64> ≔ Secret::new(42u64);\nƒ peek(k: &Secret<u64>) → u64 ! ∅ {{ 3u64 }}\nƒ main() → u64 ! ∅ {{\n  a ≔ {a};\n  b ≔ peek(&KEY);\n  a * 100u64 + b\n}}\n"
+        )
+    };
+    for p in PROFILES {
+        let (_, twice) = run("wipe", &prog("peek(&KEY)"), p, "llvm");
+        let (_, once) = run("wipe", &prog("3u64"), p, "llvm");
+        for out in [&twice, &once] {
+            assert!(out.contains("main trả về 303"), "[{p}]\n{out}");
+        }
+        assert_eq!(wipes(&twice), wipes(&once), "[{p}]\n{twice}\n{once}");
+    }
+    let (code, out) = run(
+        "moved",
+        "■ KEY: Secret<u64> ≔ Secret::new(42u64);\nƒ main() → u64 ! ∅ { KEY.declassify() }\n",
+        "dev",
+        "llvm",
     );
+    assert!(
+        code == Some(1) && out.contains("error[E0407]"),
+        "{code:?}\n{out}"
+    );
+}
+
+/// Số lần xoá `Secret` runtime đã đếm (`GRITRT_SECRET_REPORT`); không có dòng nào nghĩa là 0.
+fn wipes(out: &str) -> u64 {
+    out.lines()
+        .find_map(|l| l.strip_prefix("gritrt_secret_wipes="))
+        .and_then(|n| n.split_whitespace().next()?.parse().ok())
+        .unwrap_or(0)
 }
 
 #[test]
@@ -108,11 +135,7 @@ fn option_unwrap_of_secret_wipes_its_stack_temp_v3_14a() {
     for p in PROFILES {
         let (code, out) = run("unwrap", src, p, "llvm");
         assert!(out.contains("main trả về 1"), "[{p}] {code:?}\n{out}");
-        let w: u64 = out
-            .lines()
-            .find_map(|l| l.strip_prefix("gritrt_secret_wipes="))
-            .and_then(|n| n.split_whitespace().next()?.parse().ok())
-            .unwrap_or(0);
+        let w = wipes(&out);
         assert!(
             w >= 4,
             "[{p}] số lần xoá {w} < 4 (ô opt.tmp không bị xoá)\n{out}"

@@ -1448,6 +1448,16 @@ impl<'a> Interp<'a> {
                         .iter()
                         .find(|x| x.node == *node && x.kind == BodyKind::Const)
                     else {
+                        if let Some(body) = mir
+                            .bodies
+                            .iter()
+                            .find(|x| x.node == *node && x.kind == BodyKind::Static)
+                        {
+                            return Err(Flow::Bug(format!(
+                                "backend thông dịch chưa hỗ trợ biến tĩnh ■ `{}`. Hãy chạy với --backend=llvm",
+                                body.key
+                            )));
+                        }
                         return Err(Flow::Bug("hằng ngoài phạm vi thông dịch".to_string()));
                     };
                     match self.run_env(cb, Vec::new(), (Vec::new(), Vec::new())) {

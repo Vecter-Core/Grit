@@ -1,0 +1,9 @@
+// expect: pass
+// note: Option, Result, hai biên i128, u128 tối đa.
+ƒ opt(x: Option<i128>) → i128 ! ∅ { ⌥ x { Some(n) ↦ n, None ↦ 7i128 } }
+ƒ wide(x: Result<u128, u8>) → u128 ! ∅ { ⌥ x { Ok(n) ↦ n, Err(_) ↦ 0u128 } }
+ƒ main() → u32 ! {div} {
+  lo ≔ -170141183460469231731687303715884105728i128;
+  top ≔ 340282366920938463463374607431768211455u128;
+  ⎇ opt(Some(lo)) == lo ∧ opt(None) == 7i128 ∧ wide(Ok(top)) == top ∧ wide(Err(1u8)) == 0u128 { 0u32 } ⇝ { core::abort("value") }
+}

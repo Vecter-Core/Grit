@@ -1,0 +1,9 @@
+// expect: pass
+// note: Lan truyền Ok và Err với i128 qua ?.
+ƒ pass(x: Result<i128, u8>) → Result<i128, u8> ! ∅ { y ≔ x?; Ok(y) }
+ƒ main() → u32 ! {div} {
+  hi ≔ 170141183460469231731687303715884105727i128;
+  a ≔ ⌥ pass(Ok(hi)) { Ok(n) ↦ n, Err(_) ↦ 0i128 };
+  b ≔ ⌥ pass(Err(9u8)) { Ok(_) ↦ 0u8, Err(n) ↦ n };
+  ⎇ a == hi ∧ b == 9u8 { 0u32 } ⇝ { core::abort("value") }
+}

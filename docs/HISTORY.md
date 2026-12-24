@@ -1062,3 +1062,15 @@ Nguồn: Gemini và Codex đọc chéo, kiến trúc sư tái hiện rồi mới
 - **Đọc chéo CHƯA HẾT:** `gt-glirgen/src/body.rs`, `gt-codegen-llvm/src/lower.rs` mới đọc các đoạn trọng tâm; `gt-oblig/src/analysis.rs` chưa đọc (phiên Codex dừng giữa chừng), chỉ thử 20 mẫu tay so `--checks=all|proven|cross` trên hai backend, cả 20 đều abort đúng.
 - **GLG-1 (ghi nhận, không sửa):** hai `■` độc lập cùng abort khi khởi tạo thì đường LLVM và đường GLIR (chỉ có trong test) có thể báo hai loại abort khác nhau, vì thứ tự giữa các `■` không phụ thuộc nhau chưa được spec quy định. Đường GLIR CHƯA CHẠY với mẫu này.
 - **Kiểm:** cổng nhẹ xanh, `gt-driver` (corpus_e2e, cli, release_guard, v4_38c_memmove), `gt-guard`, bộ LSP, `gt-invcheck`, `gt-borrowck`, `rig` xanh. Bộ `gt-driver` đầy đủ mới chạy 28 tệp test đầu (0 đỏ) rồi dừng; phần còn lại do CI chạy. Đột biến: CHƯA KIỂM.
+
+## Lô 2026-12-24 — IDXP, STM, ENUMW
+
+Chi tiết từng FB: `docs/FIELD_BUGS.md`; mọi mục có test đỏ ở commit trước bản sửa.
+
+- **DIFGEN** (0247b001, 75fce78b, 42a25dbd) — Ba bộ sinh Rust, hạt 621224–621247, hai lượt dev đạt 72/72 mỗi lượt (46,08 s và 51,39 s), cùng độ phủ. Bản trước FB-IFTMP-1 lệch 8/24 chương trình ô tạm. Đột biến tay khi hạ LLVM làm lệch 24/24 chương trình enum (đảo phép bằng 128 bit) và 2/24 XRC-DIF (so sánh nhỏ hơn có dấu thành không dấu). Đã hoàn nguyên.
+- **Một lỗi bỏ sót ở M6:** FB-STM-1 (move giá trị không Copy, kể cả `Secret`, ra khỏi `■`). Test tổ hợp 9 kiểu × cách dùng: 72 chương trình phải bị E0407, 162 phải được nhận; tắt bản sửa thì test này và `corpus_e2e` đỏ. Test tổ hợp còn bắt được chính bản sửa đầu báo một lỗi hai lần.
+- **Từ chối oan:** FB-IDXP-1 (mượn một phần của `■` hoặc của kết quả hàm). FB-ENUMW-1 (enum có payload `i128`).
+- **Năm mẫu** nhắm vào đột biến còn sống của EXPX, PATX và thông dịch GLIR.
+- **CI đỏ ở `56fad0da`** (`cross_checked`, 493/671 dưới mức 452/609): hai mẫu mới có 14 `Assert` tràn số của phép cộng phụ mà `gt-invcheck` không xác nhận, vì `--checks=cross` để trống khoảng trả về ở lời gọi (`KNOWN_LIMITATIONS`, "Phạm vi của `--checks=cross`"; ca tối giản `g(1u8) + g(2u8) - 3`: M7 xoá 2, xác nhận 0). Phép cộng phụ trong hai mẫu đổi sang `+%`; ngưỡng không đổi. Giới hạn này của bộ kiểm chéo vẫn còn.
+- **FB-OPTCOPY-1:** `Option<T>`/`Result<T,E>` Copy khi các tham số Copy (tài liệu đã hứa, prelude thiếu impl). Kéo theo E1101 khi dựng `unwrap`: bảng của M4 thiếu thể hiện hợp đồng của hàm prelude generic, nay ghi riêng (`prelude_contract_instances`); Guard không đổi. Hệ quả: `unwrap` không chứng minh được trên payload Copy nay kiểm lúc chạy thay vì E0902.
+- **CHƯA KIỂM:** `corpus_exe_opt` (release, release-o2) cho lô này trên VPS quá 25 phút mỗi hồ sơ nên bị ngắt trước khi có kết quả; CI chạy phần đó. Đột biến chưa chạy.

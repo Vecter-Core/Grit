@@ -73,13 +73,7 @@ type Binds = Vec<(LocalId, Place, Ty, gt_span::Span, Option<BorrowKind>)>;
 impl Builder<'_> {
     pub(crate) fn match_into(&mut self, dest: &Place, scrut: &Expr, arms: &[Arm]) -> R<()> {
         let sty = self.ty_of(scrut)?;
-        let sp = if self.is_place_expr(scrut) {
-            self.as_place(scrut)?
-        } else {
-            let t = self.temp(sty.clone());
-            self.expr_into(&Place::local(t), scrut)?;
-            Place::local(t)
-        };
+        let sp = self.as_place(scrut)?;
         self.push(StatementKind::FakeRead(
             FakeReadCause::MatchScrutinee,
             sp.clone(),
@@ -306,13 +300,7 @@ impl Builder<'_> {
     /// Vế phải là chỗ ⇒ move/copy từng phần khỏi chỗ đó; ngược lại qua một tạm. Biến của pattern được gán NGAY trong phạm vi hiện tại (sống tới hết khối), không lồng.
     pub(crate) fn let_pat_into(&mut self, pat: &Pattern, init: &Expr) -> R<()> {
         let sty = self.ty_of(init)?;
-        let sp = if self.is_place_expr(init) {
-            self.as_place(init)?
-        } else {
-            let t = self.temp(sty.clone());
-            self.expr_into(&Place::local(t), init)?;
-            Place::local(t)
-        };
+        let sp = self.as_place(init)?;
         self.push(StatementKind::FakeRead(
             FakeReadCause::MatchScrutinee,
             sp.clone(),

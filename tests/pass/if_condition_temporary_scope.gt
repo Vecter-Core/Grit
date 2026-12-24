@@ -1,0 +1,12 @@
+// expect: pass
+// note: ô tạm của điều kiện `⎇` huỷ trước khi vào nhánh (như điều kiện `⟳` và vế phải `∧`), nên khoản mượn nó giữ không kéo sang thân nhánh.
+▢ G<'a> { r: &!'a u32 }
+⊐<'a> Drop for G<'a> { ƒ drop(&!self) ! ∅ { *self.r ← *self.r +% 1u32; } }
+ƒ guard(x: &!u32) → G ! ∅ { G { r: x } }
+ƒ get(g: &G) → u32 ! ∅ { *g.r }
+ƒ main() → u32 ! ∅ {
+  μn ≔ 5u32;
+  ⎇ get(&guard(&!n)) == 5u32 { n ← n +% 10u32; } ⇝ { n ← 100u32; }
+  m ≔ ⎇ ¬(get(&guard(&!n)) == 16u32) { n } ⇝ { n +% 1000u32 };
+  m -% 1017u32
+}

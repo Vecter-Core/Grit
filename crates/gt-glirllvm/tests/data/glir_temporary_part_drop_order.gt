@@ -1,0 +1,14 @@
+// note: ô tạm chứa cả giá trị sống hết câu lệnh (hoặc hết khối khi được `≔ &…` kéo dài) rồi huỷ các phần theo thứ tự khai báo, như Rust.
+▢ D { v: u32 }
+■ LOG: Atomic<u64> ≔ Atomic::new(0u64);
+ƒ log(x: u32) → () ! ∅ { LOG.store(LOG.load(AtomicOrdering::SeqCst) * 10u64 + (x as u64), AtomicOrdering::SeqCst); }
+⊐ Drop for D { ƒ drop(&!self) ! ∅ { log(self.v); } }
+ƒ mk(a: u32) → [D; 2] ! ∅ { [D { v: a }, D { v: a + 1u32 }] }
+ƒ two(a: u32) → (D, D) ! ∅ { (D { v: a }, D { v: a + 1u32 }) }
+ƒ see(d: &D) → () ! ∅ { log(9u32); }
+ƒ main() → u64 ! ∅ {
+  { p ≔ &mk(1u32)[1]; log(7u32); see(p); };
+  see(&two(3u32).1);
+  see(&mk(5u32)[0]);
+  LOG.load(AtomicOrdering::SeqCst)
+}

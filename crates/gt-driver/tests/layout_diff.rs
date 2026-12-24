@@ -9,6 +9,7 @@ const SRC: &str = "\
 ▢ P { a: u8, b: u32, c: u8 }
 ▢ Q { p: P, ch: char, x: f64, big: u128, n: i16 }
 ⊔ E { A, B(u8), C(u64, u8), D(P), F(char, u16) }
+⊔ Wide { Small, Bytes([u8; 33]), Big(i128) }
 ⊔ G<T> { N, S(T), Pair(T, T) }
 #level(\"10\")
 ▢ L1 { }
@@ -18,6 +19,8 @@ const SRC: &str = "\
   e2 ≔ E::F('k', 9u16);
   g1: G<u8> ≔ G::S(4u8);
   g2: G<(u8, char)> ≔ G::Pair((1u8, 'a'), (2u8, 'b'));
+  w ≔ Wide::Big(3i128);
+  nested: G<[Option<u128>; 2]> ≔ G::S([None, Some(1u128)]);
   arr: [(u8, u32); 3] ≔ [(1u8, 2u32), (3u8, 4u32), (5u8, 6u32)];
   sl: &[u32] ≔ &[1u32, 2u32, 3u32];
   s: &str ≔ \"héllo\";
@@ -26,7 +29,7 @@ const SRC: &str = "\
   m: Mutex<u16, L1> ≔ Mutex::new(5u16);
   b ≔ true;
   f: ƒ(u8) → u8 ! ∅ ≔ idu8;
-  _x ≔ (q, e1, e2, g1, g2, arr, sl, s, o, r, b, f);
+  _x ≔ (q, e1, e2, g1, g2, w, nested, arr, sl, s, o, r, b, f);
   0u32
 }
 ƒ idu8(x: u8) → u8 ! ∅ { x }
