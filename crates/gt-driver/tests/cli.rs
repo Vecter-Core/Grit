@@ -1046,3 +1046,21 @@ fn enumw_native_profiles() {
         }
     }
 }
+
+#[test]
+fn msgx_static_names_variable_and_suggests_llvm() {
+    let p = write(
+        &scratch("msgx_static"),
+        "main.gt",
+        "■ LIMIT: u32 ≔ 7u32;\nƒ main() → u32 ! ∅ { LIMIT }\n",
+    );
+    let o = gritc()
+        .args(["run", "--backend=interpreter"])
+        .arg(p)
+        .output()
+        .expect("chạy");
+    assert_eq!(code(&o), 2, "{}", err(&o));
+    for part in ["chưa hỗ trợ biến tĩnh ■", "LIMIT", "--backend=llvm"] {
+        assert!(err(&o).contains(part), "{}", err(&o));
+    }
+}

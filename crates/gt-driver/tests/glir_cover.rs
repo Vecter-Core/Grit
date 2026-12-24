@@ -771,7 +771,7 @@ fn diff_src(
             let m = match m {
                 MO::Value(v) => Ok(v),
                 MO::Abort(k) => Err(k),
-                MO::Bug(msg) if msg.contains("hằng ngoài phạm vi thông dịch") => {
+                MO::Bug(msg) if msg.contains("chưa hỗ trợ biến tĩnh ■") => {
                     STATIC_TRANSITIVE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     continue;
                 }
