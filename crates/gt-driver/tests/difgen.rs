@@ -7,6 +7,8 @@ use std::{env, fs, process::Command};
 mod temps;
 #[path = "difgen/wide.rs"]
 mod wide;
+#[path = "difgen/xrc.rs"]
+mod xrc;
 
 struct Rng(u64);
 impl Rng {
@@ -102,4 +104,9 @@ fn difgen_wide_enums() {
         &["interpreter", "dev", "release", "release-o2"],
         wide::generate,
     );
+}
+
+#[test]
+fn difgen_xrc_backends() {
+    batch("xrc", &["interpreter", "dev", "release-o2"], xrc::generate);
 }
