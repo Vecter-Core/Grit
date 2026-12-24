@@ -18,6 +18,7 @@ use gt_mir::{
 };
 use gt_types::Ty as GTy;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 /// Số biến tối đa được cấp zone mỗi hàm (ADR-025 §12): vượt thì giữ các biến đầu theo thứ tự cố định và phát GHI CHÚ N0605.
 pub const ZONE_MAX_VARS: usize = 24;
@@ -711,6 +712,28 @@ impl Def {
     }
 }
 
+/// Định nghĩa không đổi sau khi ghi, nên các trạng thái dùng chung: chép trạng thái chỉ chép con trỏ, không chép biểu thức dài.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Defs(BTreeMap<usize, Arc<Def>>);
+
+impl Defs {
+    fn get(&self, l: &usize) -> Option<&Def> {
+        self.0.get(l).map(|d| &**d)
+    }
+
+    fn insert(&mut self, l: usize, d: Def) {
+        self.0.insert(l, Arc::new(d));
+    }
+
+    fn remove(&mut self, l: &usize) {
+        self.0.remove(l);
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (&usize, &Def)> {
+        self.0.iter().map(|(l, d)| (l, &**d))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct AState {
     env: Env,
@@ -719,24 +742,26 @@ struct AState {
     /// A2 bước 2 (ADR-P2-05): mệnh đề số học tuyến tính ĐÚNG tại điểm này mà khoảng/zone không giữ được (điều kiện nhánh, assert, hợp đồng).
     /// Chỉ nhắc local nguyên không bị mượn `&!` (và độ dài slice của chúng); bị xoá cùng lúc với `defs` khi một local nó nhắc bị gán lại/hết sống;
     /// điểm hợp/mở rộng = GIAO (đúng ở mọi đường tới).
-    facts: Vec<Prop>,
+    facts: Vec<Arc<Prop>>,
     /// `defs[l]` = biểu thức toán học bằng giá trị HIỆN TẠI của `l`; bị xoá ngay khi một local nó tham chiếu bị gán lại
-    defs: BTreeMap<usize, Def>,
+    defs: Defs,
 }
 
 impl AState {
     fn merge_meta(&self, o: &AState, env: Env, synth: bool) -> AState {
         // một định nghĩa đúng ở CẢ HAI trạng thái thì đúng ở trạng thái hợp
-        let mut defs: BTreeMap<usize, Def> = self
-            .defs
-            .iter()
-            .filter(|(k, d)| o.defs.get(k) == Some(d))
-            .map(|(k, d)| (*k, d.clone()))
-            .collect();
+        let mut defs = Defs(
+            self.defs
+                .0
+                .iter()
+                .filter(|(k, d)| o.defs.0.get(k) == Some(d))
+                .map(|(k, d)| (*k, d.clone()))
+                .collect(),
+        );
         // cờ bool có định nghĩa KHÁC nhau ở hai đường (lối tắt `a ∧ b` / `a ∨ b`) ⇒ thử dựng một định nghĩa đúng ở CẢ HAI;
         // chỉ ở phép HỢP, không ở widening (widening phải bảo đảm dừng: định nghĩa ở đầu vòng chỉ được rụng, không được lớn lên)
         if synth {
-            for (k, d) in &self.defs {
+            for (k, d) in self.defs.iter() {
                 if let (Def::Bool { p: p1 }, Some(Def::Bool { p: p2 })) = (d, o.defs.get(k))
                     && p1 != p2
                     && let Some(pd) = synth_bool_def(self, o, *k, p1, p2)
@@ -803,14 +828,17 @@ fn bool_def_equiv(st: &AState, l: usize, p: &Prop) -> bool {
 
 /// `out` bảo đảm định nghĩa `d` của `l`: bằng hệt, hoặc (định nghĩa bool) tương đương dưới môi trường của `out`.
 fn def_holds(out: &AState, l: usize, d: &Def) -> bool {
-    out.defs.get(&l) == Some(d) || matches!(d, Def::Bool { p } if bool_def_equiv(out, l, p))
+    out.defs
+        .get(&l)
+        .is_some_and(|x| std::ptr::eq(x, d) || x == d)
+        || matches!(d, Def::Bool { p } if bool_def_equiv(out, l, p))
 }
 
 /// Dựng định nghĩa chung cho cờ `l` từ hai định nghĩa khác nhau `p1` (ở `a`) và `p2` (ở `b`), dùng các "lính gác" là định nghĩa bool
 /// GIỐNG HỆT ở cả hai trạng thái (điều kiện lối tắt, vd `_5 = i < n`). Mỗi ứng viên được KIỂM ở cả hai trạng thái (`bool_def_equiv`).
 fn synth_bool_def(a: &AState, b: &AState, l: usize, p1: &Prop, p2: &Prop) -> Option<Prop> {
     let mut guards: Vec<Prop> = Vec::new();
-    for (k, d) in &a.defs {
+    for (k, d) in a.defs.iter() {
         if *k != l
             && let Def::Bool { p: g } = d
             && b.defs.get(k) == Some(d)
@@ -1500,10 +1528,10 @@ impl<'a> Ctx<'a> {
         let p = if val { p.clone() } else { p.clone().not() };
         let ne =
             matches!(p, Prop::Ne(..)) || matches!(&p, Prop::Not(q) if matches!(**q, Prop::Eq(..)));
-        if ls.is_empty() || (ls.len() < 2 && !ne) || st.facts.contains(&p) {
+        if ls.is_empty() || (ls.len() < 2 && !ne) || st.facts.iter().any(|f| **f == p) {
             return;
         }
-        st.facts.push(p);
+        st.facts.push(Arc::new(p));
     }
 
     fn init(&self) -> AState {
@@ -1547,7 +1575,7 @@ impl<'a> Ctx<'a> {
             env,
             pc: Vec::new(),
             facts: Vec::new(),
-            defs: BTreeMap::new(),
+            defs: Defs::default(),
         };
         if self.body.kind == gt_mir::BodyKind::Fn && self.info.assume_pre.contains(&self.body.node)
         {
@@ -2179,7 +2207,7 @@ impl<'a> Ctx<'a> {
                 if fv.iter().any(|v| vars.binary_search(v).is_ok()) {
                     used[i] = true;
                     grew = true;
-                    facts.push(f.clone());
+                    facts.push(Prop::clone(f));
                     for v in fv {
                         if let Err(k) = vars.binary_search(&v) {
                             vars.insert(k, v);
@@ -3880,7 +3908,7 @@ impl<'a> DomainQuery<'a> {
                 }
             }
         }
-        out.extend(s.facts.iter().cloned());
+        out.extend(s.facts.iter().map(|f| Prop::clone(f)));
         out
     }
 
