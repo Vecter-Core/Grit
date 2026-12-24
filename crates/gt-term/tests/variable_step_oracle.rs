@@ -19,8 +19,20 @@ fn generate(rng: &mut progen::Rng) -> (String, (i64, i64), (i64, i64)) {
     };
     let (s, t) = (range(4), range(4));
     let up = rng.below(2) == 0;
-    let atom = |rng: &mut progen::Rng| ["s", "t", "d", "g(i)", "1i32", "0i32"][rng.below(6) as usize];
+    let atom =
+        |rng: &mut progen::Rng| ["s", "t", "d", "g(i)", "1i32", "0i32"][rng.below(6) as usize];
     let mut body = String::new();
+    // `⊡`/`⊠` giữa thân: `⊡` trước bước tiến có thể làm vòng đứng yên
+    if rng.below(4) == 0 {
+        let k = rng.below(8);
+        let jump = ["⊡", "⊠"][rng.below(2) as usize];
+        body.push_str(&format!("⎇ i == {k}i32 {{ {jump}; }} "));
+    }
+    // cận bị sửa trong vòng
+    if rng.below(6) == 0 {
+        let x = atom(rng);
+        body.push_str(&format!("b ← b + {x}; "));
+    }
     // bước đổi trong vòng
     if rng.below(5) == 0 {
         let k = rng.below(8);
@@ -43,15 +55,21 @@ fn generate(rng: &mut progen::Rng) -> (String, (i64, i64), (i64, i64)) {
         body.push(' ');
     }
     let (start, cond, variant) = if up {
-        (0, "i < 20i32", "40i32 - i")
+        (0, "i < b", "b + 40i32 - i")
     } else {
-        (20, "i > 0i32", "i + 40i32")
+        (20, "i > 20i32 - b", "i + b + 20i32")
+    };
+    // hậu điều kiện của `g` có thể yếu (không nói bước dương) hoặc chỉ có một phía
+    let post = match rng.below(4) {
+        0 => format!("⊲ result <= {}i32", s.1),
+        1 => format!("⊲ result >= {}i32", s.0),
+        _ => format!("⊲ result >= {}i32 ⊲ result <= {}i32", s.0, s.1),
     };
     let src = format!(
-        "ƒ g(x: {TY}) → {TY} ! ∅ ⊲ result >= {}i32 ⊲ result <= {}i32 {{ {}i32 }}\n\
+        "ƒ g(x: {TY}) → {TY} ! ∅ {post} {{ {}i32 }}\n\
          ƒ f(s: {TY}, t: {TY}) → {TY} ! ∅ ⊳ s >= {}i32 ⊳ s <= {}i32 ⊳ t >= {}i32 ⊳ t <= {}i32 \
-         {{ μi ≔ {start}i32; μj ≔ 0i32; μd ≔ 1i32; ⟳ {cond} ↓ {variant} {{ {body}}} i }}\n",
-        s.0, s.1, s.0, s.0, s.1, t.0, t.1
+         {{ μi ≔ {start}i32; μj ≔ 0i32; μd ≔ 1i32; μb ≔ 20i32; ⟳ {cond} ↓ {variant} {{ {body}}} i }}\n",
+        s.0, s.0, s.1, t.0, t.1
     );
     (src, s, t)
 }

@@ -1637,3 +1637,15 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 - **E. Phân tích từng vòng ngoài cùng với tập biến riêng** (chiếu thân hàm theo vòng, vẫn đi qua cả CFG nhưng chỉ theo dõi biến vòng đó đọc/ghi và biến của `↓`). Giữ nguyên miền zone, chỉ đổi cách CHỌN biến; chọn thiếu biến chỉ làm mất sự kiện (từ chối), không sinh sự kiện sai, với điều kiện phép gán vào biến không theo dõi vẫn xoá mọi sự kiện liên quan (PHẢI kiểm trước khi làm). Giá: mỗi vòng một lượt phân tích.
 
 **Khuyến nghị.** Chọn A ngay bây giờ. Việc đáng làm trước là ĐO xem thời gian đi đâu (5 s cho 24 vòng tầm thường là chậm ở mức người dùng thấy được). Sau đó xét E; không chọn B hay C khi chưa có số đo mới; không làm D nếu không có lệnh riêng.
+
+## ADR-M8-03 — Bước tiến bằng biến hoặc kết quả hàm: `v ← v + r` giữ quan hệ zone (2026-12-24; lệnh Giang "phát triển tiếp Grit")
+
+**Bối cảnh.** `i ← i + s` hay `i ← i + f(..)` bị E0702 dù `⊳ s >= 1` hoặc `⊲ result >= 1` (`KNOWN_LIMITATIONS`, dogfood JSON (b)). Gán có vế phải chứa chính `v` và một biến khác làm zone quên mọi quan hệ của `v`, gồm quan hệ với biến bóng.
+
+**Quyết định** (mở rộng R9 §3, cùng công tắc `set_sum_rel`). Vế phải tuyến tính `v + r` (`v` hệ số đúng +1; `r` là hằng và `±x` khác `v`): dịch quan hệ zone của `v` trong khoảng của `r`, đọc ở trạng thái TRƯỚC phép gán. Phía không hữu hạn hoặc ngoài `i128` thì bỏ cận phía đó.
+
+**Vì sao đúng.** Hạng tuyến tính chỉ tới đây khi giá trị là số học toán học (đường tràn đã abort; `+%`/`+|` không vừa kiểu chỉ cho khoảng). Khi đó `v_mới − v_cũ = r ∈ khoảng(r)`, đúng phép `Zone::shift_range` đã dùng cho `v ← k·v + c`.
+
+**Phạm vi.** Không thêm nguồn sự kiện nào: bước dương phải tới từ khoảng sẵn có (hằng, `⊳`, nhánh, `⊲` của hàm gọi). Vì là luật của M7 nên nghĩa vụ số học cũng có thể được chứng minh thêm; phán quyết trên corpus hiện có không đổi.
+
+**Kiểm chứng.** `gt-term/tests/variable_step.rs` (đỏ trước khi sửa: 3 ca nhận); `variable_step_oracle.rs` (3000 chương trình mặc định, chạy thêm 40.000: mọi chương trình được nhận đều dừng trong thông dịch MIR với mọi tham số trong `⊳`, gồm `⊡`, `⊠`, cận bị sửa trong vòng, hậu điều kiện yếu, `+%`); corpus 1.701 tệp và gói trùng từng byte chẩn đoán. Đột biến phần mới (`tools/mut.py`, 100% tự động): xem `docs/MUT_M8_03.jsonl`; đột biến sống duy nhất trong phần mới (`*s > 0` → `>=`) tương đương vì hệ số là ±1.

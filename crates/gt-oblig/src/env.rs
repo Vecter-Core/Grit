@@ -827,10 +827,7 @@ impl Env {
             let ix = self.interval(*x);
             rest = rest.add(if *s > 0 { ix } else { ix.neg() });
         }
-        let edge = |b: B| match b {
-            B::Fin(x) => i128_of(x),
-            _ => None,
-        };
+        let edge = |b: B| if let B::Fin(x) = b { i128_of(x) } else { None };
         Some((edge(rest.lo), edge(rest.hi)))
     }
 

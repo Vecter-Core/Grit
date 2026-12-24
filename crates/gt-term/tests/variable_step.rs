@@ -79,10 +79,7 @@ fn a_step_that_may_wrap_is_rejected() {
 
 #[test]
 fn a_step_variable_changed_inside_the_loop_is_rejected() {
-    rejected(&up(
-        "",
-        "μd ≔ 1u64; ⎇ i == 7u64 { d ← 0u64; } i ← i + d;",
-    ));
+    rejected(&up("", "μd ≔ 1u64; ⎇ i == 7u64 { d ← 0u64; } i ← i + d;"));
 }
 
 #[test]

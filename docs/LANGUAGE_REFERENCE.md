@@ -435,7 +435,7 @@ Phần tử for-in: range cho giá trị (`i: u32`); `&[T]` cho `&T`; `&![T]` ch
 <a id="s4-3"></a>
 ### 4.3 Nhiên liệu (`fuel`)
 
-Khi biến thể không chứng minh được bằng quan hệ chỉ số (bước tiến `x ← x * x`, `i ← i + f(..)`, đệ quy tương hỗ; nhân đôi `w ← w + w`/`x ← 3 * x + 1` thì ĐƯỢC từ 2026-11-30), dùng một bộ đếm `fuel` giảm 1 mỗi vòng cùng điều kiện `fuel > 0` và `↓ fuel`, rồi gọi `core::fuel_left(fuel)` **ngay sau vòng**: vòng thoát vì cạn nhiên liệu (`fuel == 0`) ⇒ abort `fuel_exhausted`. Đó là check lúc chạy (GHI CHÚ `N0905`); nếu bộ giải biết nhiên liệu **luôn** cạn khi thoát thì là `E0901`. Chương trình tự lo nhiên liệu đủ lớn.
+Khi biến thể không chứng minh được bằng quan hệ chỉ số (bước tiến `x ← x * x`, đệ quy tương hỗ; `i ← i + s`/`i ← i + f(..)` ĐƯỢC khi `⊳`/`⊲` cho bước ≥ 1, ADR-M8-03; nhân đôi `w ← w + w`/`x ← 3 * x + 1` thì ĐƯỢC từ 2026-11-30), dùng một bộ đếm `fuel` giảm 1 mỗi vòng cùng điều kiện `fuel > 0` và `↓ fuel`, rồi gọi `core::fuel_left(fuel)` **ngay sau vòng**: vòng thoát vì cạn nhiên liệu (`fuel == 0`) ⇒ abort `fuel_exhausted`. Đó là check lúc chạy (GHI CHÚ `N0905`); nếu bộ giải biết nhiên liệu **luôn** cạn khi thoát thì là `E0901`. Chương trình tự lo nhiên liệu đủ lớn.
 
 ```grit value=1024
 ƒ main() → u64 ! ∅ {
