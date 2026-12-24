@@ -1625,6 +1625,20 @@ P5 (sound, không complete: từ chối `e?` trong hàm không trả `Option`/`R
 **Hạ (M5):** chỉ đặt cờ khả biến của biến cục bộ; không đổi MIR, M6, M7, M8, LLVM.
 **KHÔNG làm:** `ref`, `μ` trước pattern phá cấu trúc.
 
+## ADR-P2-18 — Edition 2, lô 7: hằng làm pattern (2026-12-24; Giang duyệt "Làm cả hai")
+
+**Bối cảnh:** `⌥ x { MAX ↦ … }` với `□ MAX` hiện bị E0205 (tên biến che tên module). Người viết phải chép lại giá trị hoặc dùng guard, và khi hằng đổi thì pattern không đổi theo.
+
+**Cú pháp (CHỈ edition ≥ 2, KHÔNG thêm ký hiệu):** tên trần phân giải tới một `□`, hoặc đường dẫn `m::MAX`, ở mọi chỗ pattern đứng được. Edition 1 giữ E0205. `■` (static) và hàm vẫn như cũ. Viết tắt trường `P { MAX }` vẫn là bind biến (E0205). Không chương trình nào đang được nhận đổi nghĩa, vì trước đây mọi ca này đều bị từ chối.
+
+**Ngữ nghĩa:** pattern hằng ĐÚNG BẰNG pattern literal mang giá trị của hằng. Vì vậy giá trị tham gia kiểm vét cạn (E0305) và thứ tự nhánh (nhánh khớp đầu tiên thắng). Grit hiện KHÔNG có chẩn đoán nhánh thừa, kể cả với literal (`1 ↦ …, 1 ↦ …` vẫn xanh); thêm chẩn đoán đó là quyết định riêng. Kiểu hằng phải trùng kiểu vị trí (E0301). Không bind biến; `μ` trước hằng là lỗi (E0301).
+
+**Hằng dùng được (E0324 cho phần còn lại):** kiểu số nguyên, `bool`, `char`; giá trị là literal, hằng khác, `-` một ngôi, hoặc `+ - *` giữa hai giá trị như vậy, không tràn kiểu đã khai (tính tĩnh ở M4, sâu tối đa 32). Số thực (D4), chuỗi, hằng cấu trúc/enum: chưa.
+
+**Hạ (M5):** như pattern literal (`Eq` với hằng số). Không đổi M6, M7, M8, LLVM.
+
+**KHÔNG làm:** hằng làm cận khoảng (`MIN..=MAX`), hằng kết hợp của `⊐`.
+
 ## ADR-M8-01 — Đệ quy tương hỗ: cạnh giữ nguyên độ đo được phép nếu mọi chu trình có một cạnh giảm (2026-12-24; lệnh Giang "phát triển tiếp Grit")
 
 **Bối cảnh.** ADR-026 §1(c) đòi MỌI lời gọi trong một SCC đệ quy làm biến thể giảm nghiêm ngặt. Chương trình đúng như bộ phân tích đệ quy xuống (`expr → term → factor` giữ nguyên vị trí, chỉ `factor → expr` tiêu đầu vào) bị E0702 oan (`KNOWN_LIMITATIONS`, dogfood JSON (b); `DOGFOOD` #12).
