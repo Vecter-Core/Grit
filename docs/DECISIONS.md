@@ -1596,3 +1596,14 @@ P5 (sound, không complete: từ chối `e?` trong hàm không trả `Option`/`R
 **Kiểu:** mọi alternative kiểm với CÙNG kiểu của vị trí. **Vét cạn (M4):** hàng có `Or` ở đầu cột được KHAI TRIỂN thành mỗi alternative một hàng trước khi xét ctor (Maranget) — alternative lồng sâu được khai triển khi lên đầu cột; không đổi thuật toán lõi. **Hạ (M5):** thử lần lượt từng alternative, alternative i hỏng ⇒ thử i+1, alternative cuối hỏng ⇒ `fail` của pattern bao ngoài; bất kỳ alternative khớp ⇒ đi tiếp tại khối chung. Không đổi MIR (chỉ `Discriminant`/`SwitchInt`/so sánh có sẵn).
 **Điều kiện:** mã lỗi mới E0322 vào `error_codes.md` + `docs/errors/E0322.md` (≥ 3 fail, ≥ 3 pass); spec cùng commit; mẫu `tests/ed2`; fmt round-trip; oracle ngẫu nhiên (mô hình độc lập tính nhánh nào được chọn; thông dịch + LLVM 3 hồ sơ); đột biến tự động (≥ nửa); đặc biệt kiểm vét cạn có `Or` bằng oracle vét cạn trên miền nhỏ (so với bản khai triển tay); `FREEZE.md` ghi giờ fuzz lexer/parser tính lại.
 **KHÔNG làm (lô sau):** bind trong or-pattern; guard `if`; `|` ở đầu nhánh (`| a | b`); `|` trong `let` không phân rã.
+
+## ADR-P2-15 — Edition 2, lô 4: guard của nhánh `⌥` `pattern ⎇ điều_kiện ↦ thân` (2026-12-24; Giang giao làm tiếp ngôn ngữ; mục "guard" của `KNOWN_LIMITATIONS.md`)
+**Bối cảnh:** không có guard thì điều kiện phụ phải lồng `⎇` trong thân nhánh và lặp lại phần "còn lại" ở nhiều chỗ.
+**Cú pháp (CHỈ edition ≥ 2, KHÔNG thêm ký hiệu):** `arm ::= pattern [ "⎇" expr_ns ] "↦" body`. Dùng lại `⎇` (ASCII `\if`). `expr_ns` như mọi biểu thức đứng trước một mốc khối (Q15a). Ở edition 1 giữ nguyên chẩn đoán cũ.
+**Ngữ nghĩa:** các nhánh xét từ trên xuống. Nhánh có guard: khớp pattern, gán biến, tính guard (`bool`, ngược lại E0301); `false` ⇒ xét nhánh kế.
+**Vét cạn (M4):** nhánh có guard KHÔNG được tính là phủ. Chỉ các nhánh không guard phải phủ hết (E0305).
+**Guard không sửa, không move giá trị đang khớp:** M5 giữ một mượn CHUNG trên chỗ đang khớp suốt lúc tính guard (mượn tạm + `FakeRead` sau guard). Vì vậy M6 hiện có từ chối gán, `&!` và move trên chỗ đó; KHÔNG thêm luật mới vào M6.
+**Biến của nhánh có guard (v1, hẹp có chủ ý):** chỉ được bind (a) giá trị kiểu `Copy`, hoặc (b) tham chiếu CHUNG (khớp qua `&U`, ADR-040). Bind giá trị không `Copy` (guard sai thì giá trị đã bị move mà nhánh sau còn cần) và bind `&!` (guard sửa được qua nó) ⇒ **E0323**.
+**Hạ (M5):** chỉ dùng câu lệnh và terminator MIR sẵn có (`Ref`, `FakeRead`, `SwitchInt`, `Goto`). Không đổi M6, M7, M8, Guard, runtime, GLIR, LLVM. Hiệu ứng và dừng của guard được kiểm như mọi biểu thức trong thân hàm.
+**Điều kiện:** mã E0323 vào `error_codes.md` và `docs/errors/` (≥ 3 fail, ≥ 3 pass); spec cùng commit; mẫu `tests/ed2`; fmt round-trip; mẫu chạy được để đối chiếu thông dịch ≡ exe.
+**KHÔNG làm:** `μ` trong pattern; bind trong or-pattern; guard trên `let` phân rã; move giá trị không `Copy` vào thân nhánh có guard.

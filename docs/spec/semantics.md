@@ -272,3 +272,6 @@ phần không được bind (`_`, `..`) bị drop NGAY cuối câu lệnh theo t
 `p | q | …` ở mọi vị trí pattern (nhánh `⌥`, trong biến thể/tuple/struct, trong `let` phân rã). Khớp nếu BẤT KỲ alternative nào khớp, thử theo thứ tự. Mọi alternative kiểm với CÙNG kiểu của vị trí. v1: alternative chỉ kiểm khớp, KHÔNG bind biến (**E0322**).
 Vét cạn (E0305) khai triển `Or` thành mỗi alternative một hàng. Pattern phá cấu trúc trên tham chiếu (ADR-040) áp cho cả `Or` khi có alternative phá cấu trúc. Ở edition 1, `|` đứng riêng là E0101 như cũ.
 
+## 31. Guard của nhánh `⌥` (edition 2, ADR-P2-15)
+`pattern ⎇ điều_kiện ↦ thân`. Các nhánh xét từ trên xuống: khớp pattern, gán biến, tính guard (kiểu `bool`, sai kiểu ⇒ E0301); guard sai thì xét nhánh kế. Nhánh có guard KHÔNG được tính vào vét cạn (E0305), kể cả `⎇ true`.
+Trong lúc tính guard, chỗ đang khớp bị mượn chung: gán vào nó (E0406), mượn `&!` (E0403) hay move nó (E0406) đều bị từ chối. Biến của nhánh có guard phải có kiểu `Copy` hoặc là tham chiếu chung (khớp qua `&U`); nếu không ⇒ **E0323**. Giá trị tạm sinh ra trong guard bị drop ngay sau guard, trên cả hai đường. Ở edition 1: E0101 như cũ.

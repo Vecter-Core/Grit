@@ -1,0 +1,5 @@
+// expect: fail E0323
+// note: ADR-P2-15 — bind &! trong nhánh có guard: guard sửa được qua nó
+▢ P { a: u64 }
+ƒ bump(n: &!u64) → bool ! ∅ { *n ← *n +% 1u64; true }
+ƒ f(p: &!P) ! ∅ { ⌥ p { P { a } ⎇ bump(a) ↦ { }, _ ↦ { } } }

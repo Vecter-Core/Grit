@@ -1,0 +1,11 @@
+// expect: pass
+// note: ADR-P2-15 — guard sai thì xét nhánh kế; kết quả 1 + 20 + 300 + 4000
+ƒ pick(o: Option<u64>, lim: u64) → u64 ! ∅ {
+  ⌥ o {
+    Some(x) ⎇ x < lim ↦ 1u64,
+    Some(x) ⎇ x == lim ↦ 20u64,
+    Some(_) ↦ 300u64,
+    None ↦ 4000u64,
+  }
+}
+ƒ main() → u64 ! ∅ { pick(Some(1u64), 5u64) + pick(Some(5u64), 5u64) + pick(Some(9u64), 5u64) + pick(None, 5u64) }

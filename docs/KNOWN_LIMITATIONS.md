@@ -22,7 +22,7 @@
   raw string, macro, `dyn`/trait object. Chưa cần từ khoá dành riêng thêm: các cú pháp này hiện không đụng token nào (`|` chưa dùng; `#cfg` đi qua cú pháp thuộc tính).
 - **Con trỏ thô `*□ T` / `*μ T`** chỉ hợp lệ trong khối `⚠`; ngoài `⚠` → E1001 (trừ intrinsic trusted trong `lib/core`). Phase 1 gần như mọi `⚠` của người dùng bị ĐỎ (D21).
 - **Range mở trong biểu thức độc lập (không phải index/pattern) chưa có ngữ nghĩa — chờ iterator Phase 2.** `a..`, `..b`, `..` chỉ dùng được làm chỉ số slice và trong pattern; đứng độc lập bị từ chối (E0301). Range đóng `a..b`/`a..=b` làm giá trị độc lập chỉ dùng làm đối tượng của `⟳ x in …`.
-- **Pattern** chưa có (edition 1): or-pattern, guard, `μ` trong pattern, destructure ở `let` — edition 2 có `let` phân rã (ADR-P2-10) và or-pattern KHÔNG bind biến (ADR-P2-11); còn thiếu: guard, `μ` trong pattern, bind trong or-pattern. Literal struct chưa có `..base` và viết tắt `{ x, y }`.
+- **Pattern** chưa có (edition 1): or-pattern, guard, `μ` trong pattern, destructure ở `let` — edition 2 có `let` phân rã (ADR-P2-10) và or-pattern KHÔNG bind biến (ADR-P2-11); guard `⎇ cond` (ADR-P2-15; nhánh có guard chỉ bind `Copy` hoặc tham chiếu chung, E0323; fact của guard dạng `∧`/`∨` chưa vào bộ chứng minh nên check được giữ lúc chạy); còn thiếu: `μ` trong pattern, bind trong or-pattern. Literal struct chưa có `..base` và viết tắt `{ x, y }`.
 - **Iterator tổng quát chưa có:** `⟳ x in …` chỉ nhận range đóng và slice/array (qua `&`); iterable khác → E0701 cho tới M12/Phase 2.
 
 ## Lexer (M1)

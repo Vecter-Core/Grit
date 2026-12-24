@@ -89,7 +89,7 @@ expr       = if_expr | match_expr | loop_expr | unsafe_expr | range ;
 expr_ns    = expr, nhưng KHÔNG cho struct_lit ở mức ngoài cùng (phải bọc "(…)") ;   (* dùng cho điều kiện/đối tượng match; tránh "⎇ p { … }" mơ hồ *)
 if_expr    = "⎇" expr_ns block [ "⇝" ( block | if_expr ) ] ;
 match_expr = "⌥" expr_ns "{" arm { "," arm } [ "," ] "}" ;   (* phải đầy đủ (D6) *)
-arm        = pattern "↦" ( expr | block ) ;
+arm        = pattern [ "⎇" expr_ns ] "↦" ( expr | block ) ;   (* guard "⎇ cond": CHỈ edition >= 2 (ADR-P2-15); nhánh có guard không tính vào vét cạn *)
 loop_expr  = "⟳" [ expr_ns ] [ "↓" expr_ns ] { "⋈" expr_ns } block                  (* không cond = vô hạn (cần div, D12); có cond = while (Q11) *)
            | "⟳" ident "in" expr_ns [ "↓" expr_ns ] { "⋈" expr_ns } block ;        (* for-in (Q10). Phân biệt với while bằng nhìn trước 2 token: ident rồi "in" *)
 unsafe_expr= "⚠" { "⊢" expr_ns } block ;                   (* expr_ns cho MỌI biểu thức đứng ngay trước một khối: ⊳ ⊲ ↓ ⋈ ⊢ ⎇ ⟳ ⌥ (Q15a) *)

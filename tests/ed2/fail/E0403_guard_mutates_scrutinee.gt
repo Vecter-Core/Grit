@@ -1,0 +1,4 @@
+// expect: fail E0403
+// note: ADR-P2-15 — guard mượn độc quyền chỗ đang khớp
+ƒ bump(n: &!u64) → bool ! ∅ { *n ← *n +% 1u64; false }
+ƒ f() → u64 ! ∅ { μx ≔ 1u64; ⌥ x { 1 ⎇ bump(&!x) ↦ 1u64, _ ↦ 0u64 } }

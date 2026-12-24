@@ -855,7 +855,10 @@ impl Fmt {
                     .iter()
                     .map(|a| {
                         let body = self.expr(&a.body, 0, false, indent + 1);
-                        (a.span, format!("{} ↦ {body},", self.pat(&a.pattern)))
+                        let guard = a.guard.as_ref().map_or_else(String::new, |g| {
+                            format!(" ⎇ {}", self.expr(g, 0, true, indent + 1))
+                        });
+                        (a.span, format!("{}{guard} ↦ {body},", self.pat(&a.pattern)))
                     })
                     .collect();
                 format!("{head}{}", Self::braced_list(indent, &entries, false))

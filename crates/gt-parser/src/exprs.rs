@@ -629,6 +629,12 @@ impl Parser {
     fn parse_arm(&mut self) -> PResult<Arm> {
         let start = self.start();
         let pattern = self.parse_pattern()?;
+        // ADR-P2-15: guard chỉ ở edition ≥ 2; edition 1 giữ chẩn đoán "cần `↦`"
+        let guard = if self.edition >= 2 && self.eat(&TokenKind::KwIf) {
+            Some(Box::new(self.parse_expr_ns()?))
+        } else {
+            None
+        };
         self.expect(&TokenKind::FatArrow, "`↦`")?;
         let body = self.parse_expr()?;
         let id = self.id();
@@ -636,6 +642,7 @@ impl Parser {
             id,
             span: self.span_from(start),
             pattern,
+            guard,
             body,
         })
     }

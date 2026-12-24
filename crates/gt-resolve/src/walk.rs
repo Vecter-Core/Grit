@@ -680,6 +680,9 @@ impl<'t> Walker<'t> {
                     self.push_scope();
                     let mut seen = Vec::new();
                     self.pat(&a.pattern, &mut seen);
+                    if let Some(g) = &a.guard {
+                        self.expr(g);
+                    }
                     self.expr(&a.body);
                     self.pop_scope();
                 }

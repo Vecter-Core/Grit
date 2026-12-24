@@ -1,6 +1,6 @@
 //! Hạ `⌥`: kiểm từng nhánh tuần tự; biến của pattern chỉ được gán SAU khi cả pattern khớp (không move trước khi biết khớp).
 //! Vét cạn đã được M4 chứng minh (E0305) nên lối "không nhánh nào khớp" là `Unreachable` (M10 hạ thành abort).
-use super::{Builder, R, ice};
+use super::{Builder, FrameKind, R, ice};
 use crate::mir::*;
 use crate::types::variant_fields;
 use gt_ast::{Arm, Expr, Pattern, PatternKind};
@@ -115,6 +115,9 @@ impl Builder<'_> {
                         }
                     }
                 }
+                if let Some(g) = &arm.guard {
+                    b.guard_into(g, &sp, fail)?;
+                }
                 b.in_stmt(|b| b.expr_into(dest, &arm.body))
             })?;
             self.terminate(TerminatorKind::Goto(join))?;
@@ -123,6 +126,37 @@ impl Builder<'_> {
         self.terminate(TerminatorKind::Unreachable)?;
         self.cur = join;
         Ok(())
+    }
+
+    /// Guard `⎇ cond` (ADR-P2-15): sai thì nhảy `fail`, đúng thì đi tiếp ở `self.cur`.
+    /// Suốt lúc tính guard giữ một mượn CHUNG trên chỗ đang khớp (`FakeRead` sau guard giữ khoản mượn sống)
+    /// để M6 từ chối gán, `&!` và move trên chỗ đó. Tạm của guard drop ngay trong frame riêng; biến của nhánh đều `Copy` (E0323).
+    fn guard_into(&mut self, guard: &Expr, scrut: &Place, fail: BasicBlock) -> R<()> {
+        let sty = self.place_ty_of(scrut)?;
+        // frame riêng cho tạm của guard: phải chết trên CẢ hai đường (đường sai không đi tiếp trong nhánh)
+        self.push_frame(FrameKind::Stmt);
+        let hold = self.temp(Ty::Ref(false, Box::new(sty)));
+        let rv = self.new_borrow(BorrowKind::Shared, scrut.clone());
+        self.assign(Place::local(hold), rv);
+        let cond = self.temp(Ty::Bool);
+        self.in_stmt(|b| b.expr_into(&Place::local(cond), guard))?;
+        self.push(StatementKind::FakeRead(
+            FakeReadCause::MatchScrutinee,
+            Place::local(hold),
+        ));
+        let pass = self.new_block();
+        let no = self.new_block();
+        self.terminate(TerminatorKind::SwitchInt {
+            discr: Operand::Copy(Place::local(cond)),
+            targets: vec![(0, no)],
+            otherwise: pass,
+        })?;
+        // đường sai: đóng frame tạm và frame của nhánh (StorageDead) rồi xét nhánh kế
+        self.cur = no;
+        self.exit_to(self.frames.len() - 2)?;
+        self.terminate(TerminatorKind::Goto(fail))?;
+        self.cur = pass;
+        self.pop_frame()
     }
 
     /// `pattern ≔ init;` (ADR-P2-10): pattern đã được M4 chứng minh KHÔNG thể bị từ chối (vét cạn, E0305) ⇒ nhánh "không khớp" là `Unreachable` như nhánh cuối của `⌥`.

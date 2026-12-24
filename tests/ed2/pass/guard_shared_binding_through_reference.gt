@@ -1,0 +1,11 @@
+// expect: pass
+// note: ADR-P2-15 + ADR-040 — biến tham chiếu chung dùng được trong guard và thân
+▢ P { a: u64, b: u64 }
+ƒ big(n: &u64) → bool ! ∅ { *n > 10u64 }
+ƒ f(p: &P) → u64 ! ∅ {
+  ⌥ p {
+    P { a, b } ⎇ big(a) ↦ *b,
+    P { a, b: _ } ↦ *a,
+  }
+}
+ƒ main() → u64 ! ∅ { p ≔ P { a: 11u64, b: 7u64 }; q ≔ P { a: 3u64, b: 7u64 }; f(&p) + f(&q) }

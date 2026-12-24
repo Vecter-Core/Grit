@@ -1,0 +1,13 @@
+// expect: pass
+// note: ADR-P2-15 — nhánh có guard không bind gì; nhánh sau vẫn move được giá trị
+▢ Box1 { v: u64 }
+⊔ E { Full(Box1, bool), Empty }
+ƒ open(b: Box1) → u64 ! ∅ { b.v }
+ƒ f(e: E) → u64 ! ∅ {
+  ⌥ e {
+    E::Full(_, flag) ⎇ flag ↦ 1u64,
+    E::Full(b, _) ↦ open(b),
+    E::Empty ↦ 0u64,
+  }
+}
+ƒ main() → u64 ! ∅ { f(E::Full(Box1 { v: 40u64 }, false)) + f(E::Full(Box1 { v: 5u64 }, true)) }

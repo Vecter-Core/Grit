@@ -133,6 +133,10 @@ pub(crate) struct Checker<'e, 'a> {
     pub unsize: Vec<(NodeId, bool)>,
     /// đang bind biến của pattern đã lỗi: biến nhận kiểu `Err` (chặn lỗi dây chuyền)
     pub pat_poison: bool,
+    /// đang kiểm pattern của nhánh có guard (ADR-P2-15): gom biến được bind
+    pub guard_collect: bool,
+    /// biến bind trong nhánh có guard: phải `Copy`, kiểm ở `finish` khi kiểu đã giải
+    pub guard_deferred: Vec<(NodeId, Span, Ty)>,
     pub unresolved_reported: bool,
 }
 
@@ -177,6 +181,8 @@ impl<'e, 'a> Checker<'e, 'a> {
             pat_modes: Vec::new(),
             unsize: Vec::new(),
             pat_poison: false,
+            guard_collect: false,
+            guard_deferred: Vec::new(),
             unresolved_reported: false,
         }
     }
@@ -704,6 +710,20 @@ impl<'e, 'a> Checker<'e, 'a> {
                     node,
                     span,
                     format!("`[v; N]` với `N ≠ 1` đòi phần tử `Copy`: `{shown}` không `Copy` (nhân bản bit ⇒ double-free/`&!` chồng lấn/nhân bản `Cap`; `N = 0` vứt giá trị không drop); đường thoát: liệt kê phần tử `[a, b, c]` (mỗi phần tử một giá trị riêng) hoặc dùng `Vec` + vòng `push`"),
+                );
+            }
+        }
+        for (node, span, t) in std::mem::take(&mut self.guard_deferred) {
+            let r = self.infer.resolve(&t);
+            let scope = self.scope.clone();
+            if !r.has_infer() && !matches!(r, Ty::Err) && !self.env.db.is_copy_resolved(&r, &scope)
+            {
+                let shown = self.show(&r);
+                self.err(
+                    "E0323",
+                    node,
+                    span,
+                    format!("nhánh có guard chỉ được bind giá trị `Copy` hoặc tham chiếu chung: biến này có kiểu `{shown}` (guard sai thì giá trị đã move, hoặc guard sửa được qua `&!`); bỏ biến (`_`) hoặc đưa điều kiện vào thân nhánh"),
                 );
             }
         }

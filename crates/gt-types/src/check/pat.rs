@@ -27,6 +27,9 @@ impl<'e, 'a> Checker<'e, 'a> {
             Some(m) => Ty::Ref(m, Box::new(ty)),
             None => ty,
         };
+        if self.guard_collect {
+            self.guard_deferred.push((ident.id, ident.span, ty.clone()));
+        }
         self.declare_local(ident, ty, false);
     }
 
