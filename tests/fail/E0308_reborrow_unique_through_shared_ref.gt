@@ -1,0 +1,15 @@
+// expect: fail E0308
+// note: FB-REBOR-1: tái mượn `&!` NGẦM qua `&` chia sẻ từng được nhận ⇒ hai `&!` cùng sống trên `a`
+ƒ w(x: &!u64, y: &!u64) → u64 ! ∅ {
+  *x ← 1u64;
+  *y ← 2u64;
+  *x
+}
+ƒ h(s: &&!u64, k: &&!u64) → u64 ! ∅ {
+  w(*s, *k)
+}
+ƒ main() → u64 ! ∅ {
+  μa ≔ 0u64;
+  d ≔ &!a;
+  h(&d, &d)
+}
