@@ -1020,3 +1020,29 @@ fn lowx_main_returning_a_large_aggregate_builds_and_runs() {
         }
     }
 }
+
+#[cfg(feature = "llvm")]
+#[test]
+fn enumw_native_profiles() {
+    let d = scratch("enumw");
+    for (name, edition) in [("value", 1), ("nested", 1), ("drop", 1), ("try", 2)] {
+        let dir = if edition == 2 { "ed2/pass" } else { "pass" };
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../tests/{dir}/enumw_{name}.gt"));
+        for profile in ["dev", "release", "release-o2"] {
+            let exe = d.join(format!("{name}-{profile}.exe"));
+            let o = gritc()
+                .args(["build", "--backend=llvm"])
+                .arg(format!("--edition={edition}"))
+                .arg(format!("--profile={profile}"))
+                .arg("-o")
+                .arg(&exe)
+                .arg(&p)
+                .output()
+                .expect("chạy gritc");
+            assert_eq!(code(&o), 0, "{name} {profile}: {}", err(&o));
+            let o = Command::new(&exe).output().expect("chạy exe");
+            assert_eq!(code(&o), 0, "{name} {profile}: {}", err(&o));
+        }
+    }
+}
