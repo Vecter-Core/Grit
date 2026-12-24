@@ -1,24 +1,27 @@
 # file	line	mẫu	phân loại	tham chiếu sửa	lý do	dòng mã (chuẩn hoá)
-crates/gt-borrowck/src/check.rs	74	_ =>	AN TOÀN		câu lệnh khác (StorageLive/FakeRead/Nop) không đổi tập khoản mượn đang sống	_ => {}
-crates/gt-borrowck/src/check.rs	248	_ =>	AN TOÀN		hai nấc khác loại sau khi bỏ Subslice ⇒ coi là cùng chỗ (có xung đột), bảo thủ (FB-SLICE-1)	_ => return Rel::Equal,
-crates/gt-borrowck/src/check.rs	368	_ =>	AN TOÀN		kiểu không phải ADT không có Drop riêng; ADT thiếu trong db đã xử lý riêng (fault ⇒ ICE)	_ => false,
-crates/gt-borrowck/src/check.rs	386	_ =>	AN TOÀN		`has_own_drop`: kiểu không phải ADT/Param (số, tham chiếu…) không có Drop riêng; ADT thiếu trong db đã được xử lý bảo thủ ở trên (V3-06).	_ => false,
-crates/gt-borrowck/src/check.rs	506	_ =>	AN TOÀN		projection khác Field/Downcast khác nhau ⇒ coi là chồng lấn (có xung đột) — bảo thủ	_ => {}
-crates/gt-borrowck/src/check.rs	523	unwrap_or	AN TOÀN		chỉ chọn span cho nhãn thông báo	return Some(arg_spans.get(i).copied().unwrap_or(source.span));
+crates/gt-borrowck/src/check.rs	75	_ =>	AN TOÀN		câu lệnh khác (StorageLive/FakeRead/Nop) không đổi tập khoản mượn đang sống	_ => {}
+crates/gt-borrowck/src/check.rs	249	_ =>	AN TOÀN		hai nấc khác loại sau khi bỏ Subslice ⇒ coi là cùng chỗ (có xung đột), bảo thủ (FB-SLICE-1)	_ => return Rel::Equal,
+crates/gt-borrowck/src/check.rs	369	_ =>	AN TOÀN		kiểu không phải ADT không có Drop riêng; ADT thiếu trong db đã xử lý riêng (fault ⇒ ICE)	_ => false,
+crates/gt-borrowck/src/check.rs	387	_ =>	AN TOÀN		`has_own_drop`: kiểu không phải ADT/Param (số, tham chiếu…) không có Drop riêng; ADT thiếu trong db đã được xử lý bảo thủ ở trên (V3-06).	_ => false,
+crates/gt-borrowck/src/check.rs	507	_ =>	AN TOÀN		projection khác Field/Downcast khác nhau ⇒ coi là chồng lấn (có xung đột) — bảo thủ	_ => {}
+crates/gt-borrowck/src/check.rs	524	unwrap_or	AN TOÀN		chỉ chọn span cho nhãn thông báo	return Some(arg_spans.get(i).copied().unwrap_or(source.span));
 crates/gt-borrowck/src/lib.rs	85	let _ =	AN TOÀN		`let _ = polo_on;` chỉ tránh cảnh báo biến không dùng khi tắt tính năng research-polonius.	let _ = polo_on;
 crates/gt-borrowck/src/lib.rs	125	unwrap_or	AN TOÀN		chỉ chọn span cho nhãn E0404 (như mục cùng loại ở dòng 99 của main); chẩn đoán vẫn phát.	let span = cause_span(g, g.univ[k].0, g.univ[j].0).unwrap_or(body.span);
 crates/gt-borrowck/src/polonius.rs	102	unwrap_or_default	AN TOÀN		R2 (nghiên cứu): biến môi trường đột biến GT_POLO_BREAK; vắng = mã thật, không làm hỏng gì.	let brk = std::env::var("GT_POLO_BREAK").unwrap_or_default();
-crates/gt-borrowck/src/polonius.rs	224	_ =>	AN TOÀN		R2 Polonius: câu lệnh khác Assign/StorageDead không cấp hay giết khoản mượn (giống check.rs:80).	_ => {}
-crates/gt-borrowck/src/regions.rs	298	_ =>	AN TOÀN		field_slots gọi defend khi thiếu trường hoặc sai biến thể, dẫn đến ICE E9901	_ => None,
-crates/gt-borrowck/src/regions.rs	392	_ =>	AN TOÀN		ty_fn_fields: kiểu không có trường (nguyên thuỷ, Param, Fn) nên không chứa ADT nào để nối vùng (FB-FNFIELD-1)	_ => {}
-crates/gt-borrowck/src/regions.rs	457	_ =>	AN TOÀN		ty_links: kiểu không có trường (nguyên thuỷ, Param, Fn đã thế) không chứa ADT nào; trường kiểu hàm trực tiếp đã xét ở adt_links (FB-FNFIELD-1)	_ => false,
-crates/gt-borrowck/src/regions.rs	579	is_some_and	AN TOÀN		ADT không có `lang` ⇒ không phải interior_mutable ⇒ đi tiếp tính bất biến theo trường (đúng); ADT thiếu trong db ⇒ defend + trả true (bất biến, bảo thủ).	.is_some_and(gt_types::Lang::interior_mutable)
-crates/gt-borrowck/src/regions.rs	614	_ =>	AN TOÀN		ty_invariant: kiểu không chứa region (int/bool/char/str/never/param) ⇒ false vì không có vị trí region (region_slots cũng cho 0); Adt xét qua đối số kiểu.	_ => false,
-crates/gt-borrowck/src/regions.rs	672	_ =>	AN TOÀN		relate: kiểu không có vị trí region (region_slots `_ => 0`) nên không có gì để ràng buộc; nhất quán với region_slots.	_ => {}
-crates/gt-borrowck/src/regions.rs	740	let _ =	AN TOÀN		`let _ = pty;` chỉ tránh cảnh báo biến không dùng.	let _ = pty;
-crates/gt-borrowck/src/regions.rs	1120	_ =>	AN TOÀN		sink_types: kiểu còn lại không có vị trí vùng thì không cần gom; nếu có vị trí vùng mà chưa được duyệt thì defend (ICE, từ chối).	_ => {
-crates/gt-borrowck/src/regions.rs	1204	_ =>	AN TOÀN		small_ty: kiểu lá (nguyên thuỷ, Param) đã được trừ một nút; `true` = còn trong hạn mức, vượt hạn mức mới là "coi là có nối" (bảo thủ)	_ => true,
-crates/gt-borrowck/src/regions.rs	1221	_ =>	AN TOÀN		fn_types: kiểu không chứa kiểu hàm KHAI BÁO (nguyên thuỷ, Param) nên không có quan hệ để áp; tham số kiểu thế bằng kiểu hàm có chữ ký đã được kiểm tại toán hạng.	_ => {}
+crates/gt-borrowck/src/polonius.rs	231	_ =>	AN TOÀN		R2 Polonius: câu lệnh khác Assign/StorageDead không cấp hay giết khoản mượn (giống check.rs:80).	_ => {}
+crates/gt-borrowck/src/regions.rs	344	_ =>	AN TOÀN		field_slots gọi defend khi thiếu trường hoặc sai biến thể, dẫn đến ICE E9901	_ => None,
+crates/gt-borrowck/src/regions.rs	438	_ =>	AN TOÀN		ty_fn_fields: kiểu không có trường (nguyên thuỷ, Param, Fn) nên không chứa ADT nào để nối vùng (FB-FNFIELD-1)	_ => {}
+crates/gt-borrowck/src/regions.rs	503	_ =>	AN TOÀN		ty_links: kiểu không có trường (nguyên thuỷ, Param, Fn đã thế) không chứa ADT nào; trường kiểu hàm trực tiếp đã xét ở adt_links (FB-FNFIELD-1)	_ => false,
+crates/gt-borrowck/src/regions.rs	625	is_some_and	AN TOÀN		ADT không có `lang` ⇒ không phải interior_mutable ⇒ đi tiếp tính bất biến theo trường (đúng); ADT thiếu trong db ⇒ defend + trả true (bất biến, bảo thủ).	.is_some_and(gt_types::Lang::interior_mutable)
+crates/gt-borrowck/src/regions.rs	660	_ =>	AN TOÀN		ty_invariant: kiểu không chứa region (int/bool/char/str/never/param) ⇒ false vì không có vị trí region (region_slots cũng cho 0); Adt xét qua đối số kiểu.	_ => false,
+crates/gt-borrowck/src/regions.rs	718	_ =>	AN TOÀN		relate: kiểu không có vị trí region (region_slots `_ => 0`) nên không có gì để ràng buộc; nhất quán với region_slots.	_ => {}
+crates/gt-borrowck/src/regions.rs	786	let _ =	AN TOÀN		`let _ = pty;` chỉ tránh cảnh báo biến không dùng.	let _ = pty;
+crates/gt-borrowck/src/regions.rs	874	is_some_and	AN TOÀN		impl vốn (không trait) không đáp ứng ràng buộc nào ⇒ bỏ qua đúng	.filter(|i| i.trait_ref.as_ref().is_some_and(|r| r.trait_def == td))
+crates/gt-borrowck/src/regions.rs	880	is_some_and	AN TOÀN		tham số không có trong đầu đề impl bị E0311 từ M4 ⇒ không tới đây	b.get(&g.id).is_some_and(|(x, _)| {
+crates/gt-borrowck/src/regions.rs	1220	_ =>	AN TOÀN		sink_types: kiểu còn lại không có vị trí vùng thì không cần gom; nếu có vị trí vùng mà chưa được duyệt thì defend (ICE, từ chối).	_ => {
+crates/gt-borrowck/src/regions.rs	1304	_ =>	AN TOÀN		small_ty: kiểu lá (nguyên thuỷ, Param) đã được trừ một nút; `true` = còn trong hạn mức, vượt hạn mức mới là "coi là có nối" (bảo thủ)	_ => true,
+crates/gt-borrowck/src/regions.rs	1321	_ =>	AN TOÀN		fn_types: kiểu không chứa kiểu hàm KHAI BÁO (nguyên thuỷ, Param) nên không có quan hệ để áp; tham số kiểu thế bằng kiểu hàm có chữ ký đã được kiểm tại toán hạng.	_ => {}
+crates/gt-borrowck/src/regions.rs	1355	_ =>	AN TOÀN		khác dạng ⇒ impl không khớp kiểu; M4 đã chọn được một impl khớp nên vẫn còn ứng viên đúng	_ => h == t,
 crates/gt-codegen-llvm/src/lower.rs	226	_ =>	AN TOÀN		find_main: không có hoặc nhiều hơn một `main` đều trả internal (ICE), không chọn bừa.	_ => internal("có nhiều hàm `main`"),
 crates/gt-codegen-llvm/src/lower.rs	644	is_some_and	AN TOÀN		Chỉ trong inject_post (chèn lỗi test GRITC_FAULT làm IR XẤU hơn); không thấy lời gọi thì trả internal, không im lặng.	.is_some_and(|c| c.get_name().to_bytes() == b"gritrt_abort")
 crates/gt-codegen-llvm/src/lower.rs	690	let _ =	AN TOÀN		Chèn lỗi test: bỏ qua kết quả đặt cờ fast-math chỉ làm lỗi chèn mất tác dụng (test sẽ đỏ), không làm IR thật bớt an toàn; Guard-post vẫn chạy sau.	let _ = i.set_fast_math_flags(
@@ -69,7 +72,7 @@ crates/gt-driver/src/cli.rs	248	_ =>	AN TOÀN		GRITC_FAULT sai dạng ⇒ không
 crates/gt-driver/src/cli.rs	367	let _ =	AN TOÀN		Dọn thư mục tạm sau khi chạy; không ảnh hưởng phán quyết.	let _ = std::fs::remove_dir_all(&dir);
 crates/gt-driver/src/cli.rs	484	unwrap_or	AN TOÀN		Chỉ in giá trị trả về khi chạy xong; không ảnh hưởng phán quyết/mã thoát.	rr.value.as_deref().unwrap_or("()")
 crates/gt-driver/src/cli.rs	537	ok()?	AN TOÀN	FB-V4-21	`check` trả Err chỉ với đầu vào không hợp lệ (trùng tên, quá cỡ); `None` ở cả hai phía = không có thông tin, so bằng nhau; chỉ MỘT phía `None` vẫn bị `fmt_preserves_check` từ chối (không ghi)	let res = check(&inputs, &opts).ok()?;
-crates/gt-driver/src/cli.rs	694	let _ =	AN TOÀN		dọn thư mục tạm của `gritc doctor`; xoá không được chỉ để lại rác, không ảnh hưởng phán quyết	let _ = std::fs::remove_dir_all(probe);
+crates/gt-driver/src/cli.rs	695	let _ =	AN TOÀN		dọn thư mục tạm của `gritc doctor`; xoá không được chỉ để lại rác, không ảnh hưởng phán quyết	let _ = std::fs::remove_dir_all(probe);
 crates/gt-driver/src/crosscheck.rs	37	unwrap_or_default	AN TOÀN		R1: bộ xác nhận chéo bị ngắt/ICE ⇒ tập rỗng ⇒ GIỮ mọi Assert (fail-closed; chỉ thêm kiểm, không bao giờ bớt)	gt_stack::run_with_big_stack(run).unwrap_or_default()
 crates/gt-driver/src/lsp.rs	85	is_some_and	AN TOÀN		`Content-Length` lặp với giá trị khác ⇒ trả lỗi khung; lần đầu hoặc trùng giá trị thì hợp lệ	if len.replace(value).is_some_and(|old| old != value) {
 crates/gt-driver/src/lsp.rs	120	unwrap_or	AN TOÀN		LSP bước 1 (2026-12-15), ngoài TCB, chỉ hiển thị: cắt chuỗi/ép kiểu an toàn; thông báo sai dạng bị bỏ (không có id); truy vấn hover/định nghĩa/ký hiệu lỗi hoặc quá hạn ⇒ null/[] (KHÔNG phải chẩn đoán); chẩn đoán lỗi/quá hạn ⇒ E9901 (tests/lsp_serve.rs)	let before = text.get(..off).unwrap_or("");
@@ -122,9 +125,9 @@ crates/gt-driver/src/native.rs	190	ok()?	AN TOÀN		GRITC_FAULT chỉ để chèn
 crates/gt-driver/src/native.rs	204	_ =>	AN TOÀN		Giá trị post: lạ ⇒ không chèn lỗi nào; harness test, không ảnh hưởng an toàn của build thường.	_ => None,
 crates/gt-driver/src/native.rs	222	_ =>	AN TOÀN		Giá trị ir: lạ ⇒ không chèn lỗi; như trên.	_ => None,
 crates/gt-driver/src/native.rs	295	let _ =	AN TOÀN		GRITC_DUMP_IR chỉ ghi IR chẩn đoán; lỗi ghi bị bỏ qua, không đổi kết quả.	let _ = std::fs::write(p, &compiled.ir);
-crates/gt-driver/src/native.rs	421	is_some_and	AN TOÀN		limit=None ⇒ không giới hạn thời gian (đúng nghĩa); chỉ cho chạy exe, không phải phán quyết.	if limit.is_some_and(|l| start.elapsed() > l) {
-crates/gt-driver/src/native.rs	422	let _ =	AN TOÀN		Bỏ qua kết quả kill khi quá hạn; vẫn trả TimedOut ⇒ RunEnd::Limit (không báo thành công).	let _ = child.kill();
-crates/gt-driver/src/native.rs	423	let _ =	AN TOÀN		Bỏ qua kết quả wait sau kill; vẫn trả TimedOut.	let _ = child.wait();
+crates/gt-driver/src/native.rs	424	is_some_and	AN TOÀN		limit=None ⇒ không giới hạn thời gian (đúng nghĩa); chỉ cho chạy exe, không phải phán quyết.	if limit.is_some_and(|l| start.elapsed() > l) {
+crates/gt-driver/src/native.rs	425	let _ =	AN TOÀN		Bỏ qua kết quả kill khi quá hạn; vẫn trả TimedOut ⇒ RunEnd::Limit (không báo thành công).	let _ = child.kill();
+crates/gt-driver/src/native.rs	426	let _ =	AN TOÀN		Bỏ qua kết quả wait sau kill; vẫn trả TimedOut.	let _ = child.wait();
 crates/gt-driver/src/pipeline.rs	245	_ =>	AN TOÀN		alias chỉ gọi SAU khi pass cha đã chạy xong (Done) và chỉ ghi Done khi không có Fault chèn; để kiểm cổng.	_ => self.record(name, PassStatus::Done),
 crates/gt-driver/src/ranking.rs	48	unwrap_or_default	AN TOÀN		R8: bộ đoán/kiểm hạng bị ngắt/ICE ⇒ không có đầu vòng nào được chứng nhận ⇒ GIỮ E0701 (fail-closed; `--term=ranking` chỉ bớt lỗi khi có chứng nhận kernel)	gt_stack::run_with_big_stack(run).unwrap_or_default()
 crates/gt-driver/src/render.rs	139	let _ =	AN TOÀN		write! vào String không thể lỗi; chỉ định dạng đầu ra.	let _ = write!(
@@ -168,15 +171,16 @@ crates/gt-guard/src/lib.rs	197	_ =>	AN TOÀN		toán hạng không phải hằng 
 crates/gt-guard/src/lib.rs	234	_ =>	AN TOÀN		người dùng không phải lệnh call ⇒ direct=false ⇒ vi phạm (đóng)	_ => false,
 crates/gt-guard/src/lib.rs	272	unwrap_or_default	AN TOÀN		thiếu metadata !gt.instances ⇒ tập rỗng ⇒ lệch tập hàm đã định nghĩa ⇒ vi phạm	.flat_map(|md| md.get_node_values().unwrap_or_default())
 crates/gt-guard/src/lib.rs	275	unwrap_or	AN TOÀN		split().next() không bao giờ None; chuỗi rỗng ⇒ lệch tập ⇒ vi phạm	t.split('=').next().unwrap_or("").to_string()
-crates/gt-guard/src/lib.rs	504	unwrap_or_default	AN TOÀN		khoá rỗng không thuộc hai khoá được phép và không phải số ⇒ bị từ chối (đóng)	let key = rest.split_ascii_whitespace().next().unwrap_or_default();
-crates/gt-guard/src/lib.rs	640	_ =>	AN TOÀN		intrinsic ngoài memcpy/memmove phải có memory(none); giá trị khác 0 ⇒ bị từ chối (đóng)	_ => 0,
-crates/gt-guard/src/lib.rs	972	_ =>	AN TOÀN		Guard-post: toán hạng không phải hằng nguyên ⇒ None ⇒ KHÔNG coi là hằng ⇒ chốt bị coi là không chứng minh được (từ chối, fail-closed) (V3-22).	_ => None,
-crates/gt-guard/src/lib.rs	1019	unwrap_or	AN TOÀN		thiếu mục sau tối ưu ⇒ 0 < n ⇒ vi phạm (đóng)	let now = post.get(&(f.clone(), k.clone())).copied().unwrap_or(0);
-crates/gt-guard/src/lib.rs	1031	is_some_and	GHI NHẬN		cấm FMA theo tiền tố tên llvm.fmuladd/llvm.fma nên sót biến thể như llvm.experimental.constrained.fma hay llvm.vp.fma, và 3b cho phép mọi llvm.*; chỉ ảnh hưởng bit số thực, codegen không phát	if callee_name(&inst).is_some_and(|c| fused_intrinsic(&c)) {
-crates/gt-guard/src/lib.rs	1120	unwrap_or_default	AN TOÀN		thiếu !gt.attest ⇒ got rỗng ⇒ vi phạm 'thiếu metadata'	.flat_map(|md| md.get_node_values().unwrap_or_default())
-crates/gt-guard/src/lib.rs	1175	is_some_and	AN TOÀN		không thấy hàm hoặc không có thân ⇒ defined=false ⇒ từ chối trừ llvm.*	.is_some_and(|c| c.count_basic_blocks() > 0);
-crates/gt-guard/src/lib.rs	1222	is_some_and	AN TOÀN		unreachable không có lệnh liền trước ⇒ ok=false ⇒ vi phạm	&& prev.as_ref().is_some_and(|p| {
-crates/gt-guard/src/lib.rs	1224	is_some_and	AN TOÀN		không có gritrt_abort hoặc thiếu noreturn ⇒ ok=false ⇒ vi phạm	&& m.get_function("gritrt_abort").is_some_and(|a| {
+crates/gt-guard/src/lib.rs	530	unwrap_or_default	AN TOÀN		khoá rỗng không thuộc hai khoá được phép và không phải số ⇒ bị từ chối (đóng)	let key = rest.split_ascii_whitespace().next().unwrap_or_default();
+crates/gt-guard/src/lib.rs	669	_ =>	AN TOÀN		intrinsic ngoài memcpy/memmove phải có memory(none); giá trị khác 0 ⇒ bị từ chối (đóng)	_ => 0,
+crates/gt-guard/src/lib.rs	1001	_ =>	AN TOÀN		Guard-post: toán hạng không phải hằng nguyên ⇒ None ⇒ KHÔNG coi là hằng ⇒ chốt bị coi là không chứng minh được (từ chối, fail-closed) (V3-22).	_ => None,
+crates/gt-guard/src/lib.rs	1048	unwrap_or	AN TOÀN		thiếu mục sau tối ưu ⇒ 0 < n ⇒ vi phạm (đóng)	let now = post.get(&(f.clone(), k.clone())).copied().unwrap_or(0);
+crates/gt-guard/src/lib.rs	1060	is_some_and	GHI NHẬN		cấm FMA theo tiền tố tên llvm.fmuladd/llvm.fma nên sót biến thể như llvm.experimental.constrained.fma hay llvm.vp.fma, và 3b cho phép mọi llvm.*; chỉ ảnh hưởng bit số thực, codegen không phát	if callee_name(&inst).is_some_and(|c| fused_intrinsic(&c)) {
+crates/gt-guard/src/lib.rs	1149	unwrap_or_default	AN TOÀN		thiếu !gt.attest ⇒ got rỗng ⇒ vi phạm 'thiếu metadata'	.flat_map(|md| md.get_node_values().unwrap_or_default())
+crates/gt-guard/src/lib.rs	1204	is_some_and	AN TOÀN		không thấy hàm hoặc không có thân ⇒ defined=false ⇒ từ chối trừ llvm.*	.is_some_and(|c| c.count_basic_blocks() > 0);
+crates/gt-guard/src/lib.rs	1224	is_some_and	AN TOÀN		không phải hằng ⇒ luật 3b' ngay dưới kiểm loại giá trị	&& constant_callee(&inst).is_some_and(|n| m.get_function(&n).is_none())
+crates/gt-guard/src/lib.rs	1260	is_some_and	AN TOÀN		unreachable không có lệnh liền trước ⇒ ok=false ⇒ vi phạm	&& prev.as_ref().is_some_and(|p| {
+crates/gt-guard/src/lib.rs	1262	is_some_and	AN TOÀN		không có gritrt_abort hoặc thiếu noreturn ⇒ ok=false ⇒ vi phạm	&& m.get_function("gritrt_abort").is_some_and(|a| {
 crates/gt-kernel/src/lib.rs	114	_ =>	AN TOÀN		require_kernel: không có chứng chỉ được kernel chấp nhận ⇒ Unknown (fail-closed: giữ kiểm/từ chối)	_ => {
 crates/gt-kernel/src/lib.rs	122	is_some_and	AN TOÀN		chỉ đếm độ phủ (measure), không ảnh hưởng phán quyết	if find_cert(ob, &mut steps).is_some_and(|c| check(ob, &c).is_ok()) {
 crates/gt-kernel/src/lib.rs	132	let _ =	AN TOÀN		trừ ngân sách bước đã dùng; bộ tìm đã bị giới hạn bởi min(search_steps, budget.steps)	let _ = budget.spend(before - steps);
@@ -619,9 +623,9 @@ crates/gt-types/src/collect.rs	1036	_ =>	AN TOÀN		Chỉ cắt vòng ở tham ch
 crates/gt-types/src/collect.rs	1069	is_some_and	AN TOÀN		không phải bí danh ⇒ không có gì để lệch; bí danh quá sâu ⇒ `keeps_order` sai ⇒ E0315 (đóng)	(!sl.is_empty() && self.alias_of(path).is_some_and(|a| !self.keeps_order(a, 0)))
 crates/gt-types/src/collect.rs	1088	_ =>	AN TOÀN		eval_usize trả None ⇒ cả hai nơi gọi (kiểu mảng, ArrayRepeat) báo E0301 'độ dài phải là hằng xác định'; tràn/chia/đệ quy sâu cũng ⇒ None ⇒ từ chối.	_ => None,
 crates/gt-types/src/collect.rs	1132	is_none_or	AN TOÀN		không phải bí danh ⇒ lifetime ở chỗ dùng đã đúng thứ tự; bí danh con được kiểm đệ quy	.is_none_or(|a| self.keeps_order(a, depth + 1))
-crates/gt-types/src/collect.rs	1487	_ =>	AN TOÀN		Trait path không phải trait ⇒ E0311 (Res::Err/None đã có lỗi phân giải).	_ => {
-crates/gt-types/src/collect.rs	1498	is_some_and	AN TOÀN		Thiếu tên vùng làm general sai, báo E0311 và dừng duyệt đầu đề.	let general = slot.is_some_and(|name| {
-crates/gt-types/src/collect.rs	1599	ok()?	AN TOÀN		Literal sai/quá lớn ⇒ None ⇒ expr.rs báo E0301; trong pattern ⇒ XPat::Opaque (không phủ gì, bảo thủ).	let v = u128::from_str_radix(digits, radix).ok()?;
+crates/gt-types/src/collect.rs	1491	_ =>	AN TOÀN		Trait path không phải trait ⇒ E0311 (Res::Err/None đã có lỗi phân giải).	_ => {
+crates/gt-types/src/collect.rs	1502	is_some_and	AN TOÀN		Thiếu tên vùng làm general sai, báo E0311 và dừng duyệt đầu đề.	let general = slot.is_some_and(|name| {
+crates/gt-types/src/collect.rs	1603	ok()?	AN TOÀN		Literal sai/quá lớn ⇒ None ⇒ expr.rs báo E0301; trong pattern ⇒ XPat::Opaque (không phủ gì, bảo thủ).	let v = u128::from_str_radix(digits, radix).ok()?;
 crates/gt-types/src/db.rs	23	_ =>	GHI NHẬN		region_slots đếm 0 cho Ty::Fn/Param/Infer/Err (Fn 'không đi vào kiểu hàm' theo thiết kế ADR-019/021); an toàn chỉ chừng nào kiểu hàm không mang tham chiếu có region trong chữ ký đã được ADR bảo đảm — chưa kiểm chứng được ở đây.	_ => 0,
 crates/gt-types/src/db.rs	118	is_some_and	AN TOÀN		params=None chỉ khi duyệt trường ADT mà tham số ADT đã được xét qua đối số; ở gốc luôn Some	Ty::Param(p) => params.is_some_and(|gs| {
 crates/gt-types/src/db.rs	121	is_none_or	AN TOÀN		tham số không tìm thấy trong generics ⇒ is_none_or ⇒ true (có thể có biến đổi bên trong, bảo thủ)	.is_none_or(|g| !g.bounds.is_empty())

@@ -226,3 +226,112 @@ fn symlinked_source_files_are_read_like_gritc_check() {
     assert_eq!(last["params"]["diagnostics"], json!([]), "{last}");
     assert_eq!(code, Some(0));
 }
+
+/// Mở `docs` (tên, văn bản) trong thư mục mới có sẵn `disk`; trả (khung ra, uri từng tài liệu).
+fn session(
+    tag: &str,
+    disk: &[(&str, &str)],
+    docs: &[(&str, &str)],
+    more: impl Fn(&[String]) -> Vec<u8>,
+) -> (Vec<Value>, Vec<String>) {
+    let (dir, _) = tmp_uri(tag);
+    for (n, t) in disk {
+        std::fs::write(dir.join(n), t).expect("ghi tệp");
+    }
+    let uris: Vec<String> = docs
+        .iter()
+        .map(|(n, _)| format!("file://{}/{n}", dir.display()))
+        .collect();
+    let mut input = init();
+    for ((_, t), uri) in docs.iter().zip(&uris) {
+        input.extend(msg(&json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"grit","version":1,"text":t}}})));
+    }
+    input.extend(more(&uris));
+    input.extend(shutdown(9));
+    let (out, _) = run_lsp(&input);
+    let _ = std::fs::remove_dir_all(&dir);
+    (out, uris)
+}
+
+fn last_codes(out: &[Value], uri: &str) -> Vec<String> {
+    let last = out
+        .iter()
+        .rfind(|m| m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == uri)
+        .unwrap_or_else(|| panic!("không có chẩn đoán: {out:?}"));
+    last["params"]["diagnostics"]
+        .as_array()
+        .expect("mảng")
+        .iter()
+        .map(|d| d["code"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+const HELPER: &str = "◈ ƒ two() → u32 ! ∅ { 2u32 }\n";
+const CALLER: &str = "⇲ my_util::two;\nƒ main() → u32 ! ∅ { two() }\n";
+
+/// FB-LSPZ-1: hai tệp cùng tên module ⇒ `gritc check` từ chối; LSP không được bỏ một tệp rồi báo sạch.
+#[cfg(unix)]
+#[test]
+fn lspz_two_files_of_one_module_are_not_reported_clean() {
+    let (out, uris) = session(
+        "dup",
+        &[("my-util.gt", HELPER), ("my_util.gt", HELPER)],
+        &[("main.gt", CALLER)],
+        |_| Vec::new(),
+    );
+    assert_eq!(last_codes(&out, &uris[0]), ["E9901"]);
+    let (out, uris) = session(
+        "dup-open",
+        &[("my_util.gt", HELPER)],
+        &[("main.gt", CALLER), ("my-util.gt", HELPER)],
+        |_| Vec::new(),
+    );
+    assert_eq!(last_codes(&out, &uris[0]), ["E9901"]);
+}
+
+/// FB-LSPZ-2: tài liệu mở không phải `.gt` không phải là mã nguồn của thư mục.
+#[cfg(unix)]
+#[test]
+fn lspz_open_documents_that_are_not_sources_are_ignored() {
+    let (out, uris) = session(
+        "toml",
+        &[],
+        &[
+            ("main.gt", "ƒ main() → u32 ! ∅ { 2u32 }\n"),
+            ("rig.toml", "edition = 1\n"),
+        ],
+        |_| Vec::new(),
+    );
+    assert_eq!(last_codes(&out, &uris[0]), Vec::<String>::new());
+}
+
+/// FB-LSPZ-3: tới định nghĩa trong tệp có tên khác tên module, và trong tệp chưa lưu.
+#[cfg(unix)]
+#[test]
+fn lspz_definition_uses_the_real_file_of_the_module() {
+    let ask = |u: &[String]| {
+        msg(
+            &json!({"jsonrpc":"2.0","id":5,"method":"textDocument/definition","params":{"textDocument":{"uri":u[0]},"position":{"line":1,"character":22}}}),
+        )
+    };
+    for (tag, disk, docs) in [
+        (
+            "def-disk",
+            vec![("my-util.gt", HELPER)],
+            vec![("main.gt", CALLER)],
+        ),
+        (
+            "def-open",
+            vec![],
+            vec![("main.gt", CALLER), ("my-util.gt", HELPER)],
+        ),
+    ] {
+        let (out, uris) = session(tag, &disk, &docs, ask);
+        let r = out.iter().find(|m| m["id"] == 5).expect("trả lời");
+        assert_eq!(
+            r["result"][0]["uri"],
+            uris[0].replace("main.gt", "my-util.gt"),
+            "{r}"
+        );
+    }
+}
