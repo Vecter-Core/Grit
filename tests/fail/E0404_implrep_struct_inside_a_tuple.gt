@@ -1,0 +1,7 @@
+// expect: fail E0404
+// note: tham số lặp nằm trong struct ở đầu đề impl
+▢ One<A> { a: A }
+⊏ Sw { ƒ sw(self) → Self ! ∅; }
+⊐<T> Sw for (One<T>, T) { ƒ sw(self) → Self ! ∅ { (One { a: self.1 }, self.0.a) } }
+ƒ go<U: Sw>(u: U) → U ! ∅ { u.sw() }
+ƒ main() → i32 ! ∅ { z ≔ 1i32; μk ≔ &z; { y ≔ 42i32; r ≔ go((One { a: &z }, &y)); k ← r.0.a; }; *k }

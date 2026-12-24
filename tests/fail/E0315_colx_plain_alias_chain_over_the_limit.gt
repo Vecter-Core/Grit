@@ -1,0 +1,38 @@
+// expect: fail E0315
+// note: chuỗi bí danh không lifetime vượt trần 32 bên trong một bí danh có lifetime: từ chối thay vì đoán
+≡ A0 ≔ u8;
+≡ A1 ≔ A0;
+≡ A2 ≔ A1;
+≡ A3 ≔ A2;
+≡ A4 ≔ A3;
+≡ A5 ≔ A4;
+≡ A6 ≔ A5;
+≡ A7 ≔ A6;
+≡ A8 ≔ A7;
+≡ A9 ≔ A8;
+≡ A10 ≔ A9;
+≡ A11 ≔ A10;
+≡ A12 ≔ A11;
+≡ A13 ≔ A12;
+≡ A14 ≔ A13;
+≡ A15 ≔ A14;
+≡ A16 ≔ A15;
+≡ A17 ≔ A16;
+≡ A18 ≔ A17;
+≡ A19 ≔ A18;
+≡ A20 ≔ A19;
+≡ A21 ≔ A20;
+≡ A22 ≔ A21;
+≡ A23 ≔ A22;
+≡ A24 ≔ A23;
+≡ A25 ≔ A24;
+≡ A26 ≔ A25;
+≡ A27 ≔ A26;
+≡ A28 ≔ A27;
+≡ A29 ≔ A28;
+≡ A30 ≔ A29;
+≡ A31 ≔ A30;
+≡ A32 ≔ A31;
+≡ W<'a> ≔ (&'a u32, A32);
+▢ H<'a> { w: W<'a> }
+ƒ main() → u32 ! ∅ { 0u32 }

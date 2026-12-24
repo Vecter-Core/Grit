@@ -1109,3 +1109,9 @@ Chín mẫu fail chỉ báo E0902 ở cả ba chế độ checks. Đột biến 
 ### RUNARGS (2026-12-24) — `gritc run tệp -- …`, `rig run -- …`
 
 Nguồn: FREJ2, phải tự tìm rồi gọi tệp exe để truyền đối số. Mọi thứ sau `--` tới chương trình nguyên vẹn (rỗng, có dấu cách, `--`, trông như cờ). Lệnh khác `run` vẫn coi `--` là đối số lạ; thông dịch không có I/O nên từ chối, mã 3.
+
+### SURV (2026-12-24) — đột biến còn sống ở `collect.rs`, `db.rs`, `regions.rs`
+
+Gài từng đột biến vào một bản `gritc` riêng (chọn bằng biến môi trường, không commit) rồi chạy cả kho mẫu với từng cái. 18 mẫu mới giết các đột biến còn sống có thể quan sát (nguồn: `tay`): tham số lặp của impl nằm trong struct, mảng, cạnh kiểu hàm; impl của tuple/hàm/kiểu lá khác không được áp; tham số lặp ở impl của trait khác, hoặc cùng trait ở kiểu bên trong; chuỗi bí danh 32/33, kể cả bí danh không lifetime; `==` ở độ sâu 64/65 (bỏ trần thì 65 thành ICE E9901).
+Không giết được bằng mẫu: `polonius.rs:216–218`, vì tệp này chỉ biên dịch khi bật feature nghiên cứu `research-polonius`, không nằm trong `gritc`.
+Lập luận tương đương cho hai đột biến ở `regions.rs:867` (`condition → false`, `|| → &&`): `nslots(t) == 0` chỉ là lối tắt, vì kiểu không có vùng không gộp vùng nào; `seen` chỉ đổi kết quả khi ràng buộc impl đi vòng, mà M4 đã từ chối vòng đó (E0309, đã thử). Giữ cả hai làm lớp chặn đệ quy.
