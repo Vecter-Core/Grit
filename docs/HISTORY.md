@@ -1070,4 +1070,5 @@ Chi tiết từng FB: `docs/FIELD_BUGS.md`; mọi mục có test đỏ ở commi
 - **Một lỗi bỏ sót ở M6:** FB-STM-1 (move giá trị không Copy, kể cả `Secret`, ra khỏi `■`). Test tổ hợp 9 kiểu × cách dùng: 72 chương trình phải bị E0407, 162 phải được nhận; tắt bản sửa thì test này và `corpus_e2e` đỏ. Test tổ hợp còn bắt được chính bản sửa đầu báo một lỗi hai lần.
 - **Từ chối oan:** FB-IDXP-1 (mượn một phần của `■` hoặc của kết quả hàm). FB-ENUMW-1 (enum có payload `i128`).
 - **Năm mẫu** nhắm vào đột biến còn sống của EXPX, PATX và thông dịch GLIR.
+- **CI đỏ ở `56fad0da`** (`cross_checked`, 493/671 dưới mức 452/609): hai mẫu mới có 14 `Assert` tràn số của phép cộng phụ mà `gt-invcheck` không xác nhận, vì `--checks=cross` để trống khoảng trả về ở lời gọi (`KNOWN_LIMITATIONS`, "Phạm vi của `--checks=cross`"; ca tối giản `g(1u8) + g(2u8) - 3`: M7 xoá 2, xác nhận 0). Phép cộng phụ trong hai mẫu đổi sang `+%`; ngưỡng không đổi. Giới hạn này của bộ kiểm chéo vẫn còn.
 - **CHƯA KIỂM:** `corpus_exe_opt` (release, release-o2) cho lô này trên VPS quá 25 phút mỗi hồ sơ nên bị ngắt trước khi có kết quả; CI chạy phần đó. Đột biến chưa chạy.

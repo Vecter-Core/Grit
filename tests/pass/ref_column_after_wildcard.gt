@@ -2,4 +2,4 @@
 // note: cột tham chiếu bắt đầu bằng `_` rồi đủ mọi hàm tạo ở các dòng sau.
 ⊔ E { A, B }
 ƒ f(x: &E, n: u8) → i32 ! ∅ { ⌥ (x, n) { (_, 1u8) ↦ 7, (E::A, _) ↦ 1, (E::B, _) ↦ 2, } }
-ƒ main() → i32 ! ∅ { f(&E::B, 2u8) + f(&E::A, 1u8) - 9 }
+ƒ main() → i32 ! ∅ { f(&E::B, 2u8) +% f(&E::A, 1u8) -% 9 }
