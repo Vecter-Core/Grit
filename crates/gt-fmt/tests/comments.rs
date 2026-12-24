@@ -171,13 +171,21 @@ fn pass_files() -> Vec<std::path::PathBuf> {
 /// Kiểm một nguồn đã chèn comment: định dạng được (không từ chối), comment giữ nguyên số lượng/nội dung/thứ tự,
 /// fmt idempotent, và AST của đầu ra == AST của nguồn.
 fn check_comment_source(label: &str, s: &str) {
+    check_parsed(label, s, gt_parser::parse("t.gt", s));
+}
+
+fn check_parsed(label: &str, s: &str, source: gt_parser::ParseOutput) {
     let out = match gt_fmt::format("t.gt", s) {
         Ok(o) => o,
         Err(e) => panic!("{label}: BỊ TỪ CHỐI {:?}\n{s}", e.codes()),
     };
+    // parse giữ nguyên trivia của lexer. Dùng lại hai lần parse cho cả comment và AST.
+    let output = gt_parser::parse("t.gt", &out);
+    assert!(source.report.diagnostics.is_empty(), "{label}: {s}");
+    assert!(output.report.diagnostics.is_empty(), "{label}: {out}");
     assert_eq!(
-        comment_texts(&out),
-        comment_texts(s),
+        output.trivia.iter().map(|t| &t.text).collect::<Vec<_>>(),
+        source.trivia.iter().map(|t| &t.text).collect::<Vec<_>>(),
         "{label}: comment đổi/mất\n{out}"
     );
     assert_eq!(
@@ -185,13 +193,18 @@ fn check_comment_source(label: &str, s: &str) {
         out,
         "{label}: không idempotent\n{out}"
     );
-    assert_eq!(ast_of(&out), ast_of(s), "{label}: AST đổi\n{out}");
+    assert_eq!(
+        mask_spans(&format!("{:?}", output.program)),
+        mask_spans(&format!("{:?}", source.program)),
+        "{label}: AST đổi\n{out}"
+    );
 }
 
 /// NGHIỆM THU Q16b (test thường trực): chèn comment sau MỖI token của mọi file pass → 0 ca bị từ chối.
 /// Hai dạng: cuối dòng (`tok // zz⏎`) và dòng riêng (`tok⏎// zz⏎`).
-#[test]
-fn a_comment_inserted_after_any_token_is_never_refused_and_never_lost() {
+fn check_insertions(part: usize) {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static SKIPPED: AtomicU32 = AtomicU32::new(0);
     let (mut n, mut skipped) = (0u32, 0u32);
     for p in pass_files() {
         let src = std::fs::read_to_string(&p).unwrap().replace("\r\n", "\n");
@@ -207,25 +220,72 @@ fn a_comment_inserted_after_any_token_is_never_refused_and_never_lost() {
             .map(|t| t.span.end as usize)
             .collect();
         ends.dedup();
-        for end in ends {
+        // Chia theo vị trí token để các tệp lớn cũng được chia đều.
+        let mut s = String::with_capacity(src.len() + 8);
+        for end in ends.into_iter().skip(part).step_by(8) {
             for ins in [" // zz\n", "\n// zz\n"] {
-                let mut s = src.clone();
-                s.insert_str(end, ins);
+                s.clear();
+                s.push_str(&src[..end]);
+                s.push_str(ins);
+                s.push_str(&src[end..]);
                 // chèn xuống dòng có thể đổi chính cú pháp nguồn (vd `t.` + xuống dòng + `0.1` thành số thực): không phải ca của fmt
-                if !gt_parser::parse("t.gt", &s).report.diagnostics.is_empty() {
+                let parsed = gt_parser::parse("t.gt", &s);
+                if !parsed.report.diagnostics.is_empty() {
                     skipped += 1;
                     continue;
                 }
-                check_comment_source(&format!("{} @{end} {ins:?}", p.display()), &s);
+                check_parsed(&format!("{} @{end} {ins:?}", p.display()), &s, parsed);
                 n += 1;
             }
         }
     }
+    eprintln!("Q16b {part}: {n} ca, bỏ qua {skipped}");
+    let skipped = SKIPPED.fetch_add(skipped, Ordering::Relaxed) + skipped;
     assert!(n > 3000, "chỉ kiểm {n} ca");
     assert!(
         skipped < 100,
         "bỏ qua quá nhiều ca nguồn không hợp lệ: {skipped}"
     );
+}
+
+#[test]
+fn a_comment_inserted_after_any_token_is_never_refused_and_never_lost() {
+    check_insertions(0);
+}
+
+#[test]
+fn a_comment_inserted_after_any_token_is_never_refused_and_never_lost_part_2() {
+    check_insertions(1);
+}
+
+#[test]
+fn a_comment_inserted_after_any_token_is_never_refused_and_never_lost_part_3() {
+    check_insertions(2);
+}
+
+#[test]
+fn a_comment_inserted_after_any_token_is_never_refused_and_never_lost_part_4() {
+    check_insertions(3);
+}
+
+#[test]
+fn a_comment_inserted_after_any_token_is_never_refused_and_never_lost_part_5() {
+    check_insertions(4);
+}
+
+#[test]
+fn a_comment_inserted_after_any_token_is_never_refused_and_never_lost_part_6() {
+    check_insertions(5);
+}
+
+#[test]
+fn a_comment_inserted_after_any_token_is_never_refused_and_never_lost_part_7() {
+    check_insertions(6);
+}
+
+#[test]
+fn a_comment_inserted_after_any_token_is_never_refused_and_never_lost_part_8() {
+    check_insertions(7);
 }
 
 /// Comment ở nhiều vị trí cùng lúc (mỗi token một comment) vẫn đặt được, giữ thứ tự, idempotent.
@@ -251,10 +311,11 @@ fn a_comment_after_every_token_at_once_is_kept_in_order() {
             s.push_str(&format!(" // c{k}\n"));
         }
         s.push_str(&src[pos..]);
-        if !gt_parser::parse("t.gt", &s).report.diagnostics.is_empty() {
+        let parsed = gt_parser::parse("t.gt", &s);
+        if !parsed.report.diagnostics.is_empty() {
             continue;
         }
-        check_comment_source(&p.display().to_string(), &s);
+        check_parsed(&p.display().to_string(), &s, parsed);
     }
 }
 
@@ -314,8 +375,13 @@ fn mixed_comments_around_every_closing_paren() {
             let mut s = src.clone();
             s.insert_str(token.span.end as usize, " // c2\n");
             s.insert_str(token.span.start as usize, "\n// c1\n");
-            if gt_parser::parse("t.gt", &s).report.diagnostics.is_empty() {
-                check_comment_source(&format!("{} @{}", path.display(), token.span.start), &s);
+            let parsed = gt_parser::parse("t.gt", &s);
+            if parsed.report.diagnostics.is_empty() {
+                check_parsed(
+                    &format!("{} @{}", path.display(), token.span.start),
+                    &s,
+                    parsed,
+                );
                 checked += 1;
             }
         }
