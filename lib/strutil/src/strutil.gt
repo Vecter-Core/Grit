@@ -180,3 +180,77 @@
   }
   Some((cp, n))
 }
+
+// Byte đầu của ký tự kế tiếp sau vị trí i (i < b.len()).
+ƒ next_char_(b: &[u8], i: usize) → usize ! ∅ ⊲ result >= i {
+  μj ≔ i + 1usize;
+  ⟳ j < b.len() ∧ ¬lead_(b[j]) ↓ b.len() - j { j ← j + 1usize; }
+  j
+}
+
+// Khớp toàn chuỗi với mẫu glob: `*` khớp mọi dãy kể cả rỗng, `?` khớp đúng một ký tự,
+// còn lại khớp nguyên văn (không có ký tự thoát). ∅, không abort.
+◈ ƒ glob_match(s: &str, p: &str) → bool ! ∅ {
+  t ≔ s.as_bytes();
+  q ≔ p.as_bytes();
+  μi ≔ 0usize;
+  μj ≔ 0usize;
+  μstarred ≔ false;
+  μback_p ≔ 0usize;
+  μback_s ≔ 0usize;
+  // Mỗi lần quay lui tăng back_s, giữa hai lần quay lui có tối đa |t| + |q| bước.
+  μfuel ≔ (t.len() +^ 2usize) *^ (t.len() +^ q.len() +^ 2usize);
+  ⟳ i < t.len() ∧ fuel > 0usize ↓ fuel {
+    fuel ← fuel - 1usize;
+    ⎇ j < q.len() ∧ q[j] == 42u8 {
+      starred ← true;
+      j ← j + 1usize;
+      back_p ← j;
+      back_s ← i;
+    } ⇝ { ⎇ j < q.len() ∧ q[j] == 63u8 {
+      i ← next_char_(t, i);
+      j ← j + 1usize;
+    } ⇝ { ⎇ j < q.len() ∧ q[j] == t[i] {
+      i ← i + 1usize;
+      j ← j + 1usize;
+    } ⇝ { ⎇ starred ∧ back_s < t.len() {
+      back_s ← next_char_(t, back_s);
+      i ← back_s;
+      j ← back_p;
+    } ⇝ { ⏎ false; } } } }
+  }
+  ⟳ j < q.len() ∧ q[j] == 42u8 ↓ q.len() - j { j ← j + 1usize; }
+  i >= t.len() ∧ j >= q.len()
+}
+
+// Đếm mã điểm của một lát byte UTF-8 (đếm byte không phải byte nối). ∅, không abort.
+◈ ƒ byte_char_count(b: &[u8]) → usize ! ∅ {
+  μn ≔ 0usize;
+  μi ≔ 0usize;
+  ⟳ i < b.len() ↓ b.len() - i {
+    ⎇ lead_(b[i]) { n ← n + 1usize; } ⇝ { }
+    i ← i + 1usize;
+  }
+  n
+}
+
+ƒ padding_bytes_<'a>(out: &!Vec<'a, u8>, b: &[u8], width: usize, fill: u8) ! {mem} {
+  x ≔ ⎇ fill < 128u8 { fill } ⇝ { 32u8 };
+  μi ≔ byte_char_count(b);
+  ⟳ i < width ↓ width - i {
+    out.push(x);
+    i ← i + 1usize;
+  }
+}
+
+// Như pad_left_into nhưng nhận lát byte, dùng khi dữ liệu chưa là &str. {mem}.
+◈ ƒ pad_left_bytes_into<'a>(out: &!Vec<'a, u8>, b: &[u8], width: usize, fill: u8) ! {mem} {
+  padding_bytes_(out, b, width, fill);
+  out.extend_from_slice(b);
+}
+
+// Như pad_right_into nhưng nhận lát byte. {mem}.
+◈ ƒ pad_right_bytes_into<'a>(out: &!Vec<'a, u8>, b: &[u8], width: usize, fill: u8) ! {mem} {
+  out.extend_from_slice(b);
+  padding_bytes_(out, b, width, fill);
+}

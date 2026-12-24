@@ -1,0 +1,130 @@
+// Dựng bảng kết quả thành ô chữ rồi in theo ba dạng.
+▢ Cells<'a> { text: Vec<'a, u8>, spans: Vec<'a, logload::Span> }
+
+ƒ heading(c: usize) → &'static str ! ∅ {
+  ⌥ c {
+    0usize ↦ "group", 1usize ↦ "count", 2usize ↦ "sum", 3usize ↦ "min",
+    4usize ↦ "max", 5usize ↦ "avg", 6usize ↦ "p50", _ ↦ "p95",
+  }
+}
+
+ƒ close<'a>(t: &!Cells<'a>, lo: usize) ! {mem} {
+  t.spans.push(logload::Span { lo: lo, hi: t.text.len() });
+}
+
+// Ô số; nhóm không có giá trị số nào thì để trống.
+ƒ number<'a>(t: &!Cells<'a>, n: u64, present: bool) ! {mem} {
+  lo ≔ t.text.len();
+  ⎇ present { t.text.push_u64(n); } ⇝ { }
+  close(t, lo);
+}
+
+ƒ lay_out<'a, 'g>(a: &'a Arena, groups: &[logagg::Group<'g>]) → Cells<'a> ! {mem} {
+  μt ≔ Cells { text: Vec::new(a), spans: Vec::new(a) };
+  μc ≔ 0usize;
+  ⟳ c < 8usize ↓ 8usize - c {
+    lo ≔ t.text.len();
+    t.text.push_str(heading(c));
+    close(&!t, lo);
+    c ← c + 1usize;
+  }
+  μi ≔ 0usize;
+  ⟳ i < groups.len() ↓ groups.len() - i {
+    gr ≔ groups[i];
+    lo ≔ t.text.len();
+    t.text.extend_from_slice(gr.key);
+    close(&!t, lo);
+    present ≔ gr.n_values > 0u64;
+    number(&!t, gr.count, true);
+    number(&!t, gr.sum, present);
+    number(&!t, gr.min, present);
+    number(&!t, gr.max, present);
+    at ≔ t.text.len();
+    ⎇ present { numfmt::ratio_into(&!t.text, gr.sum, gr.n_values, 2u32, numfmt::default_spec()); } ⇝ { }
+    close(&!t, at);
+    number(&!t, gr.p50, present);
+    number(&!t, gr.p95, present);
+    i ← i + 1usize;
+  }
+  t
+}
+
+ƒ piece<'t>(text: &'t [u8], spans: &[logload::Span], i: usize) → &'t [u8] ! ∅ {
+  sp ≔ spans[i];
+  &text[sp.lo..sp.hi]
+}
+
+ƒ table<'a>(text: &[u8], spans: &[logload::Span], out: &!Vec<'a, u8>) ! {mem} {
+  n ≔ spans.len();
+  μwidths ≔ [0usize; 8];
+  μi ≔ 0usize;
+  ⟳ i < n ↓ n - i {
+    w ≔ strutil::byte_char_count(piece(text, spans, i));
+    c ≔ i % 8usize;
+    ⎇ w > widths[c] { widths[c] ← w; } ⇝ { }
+    i ← i + 1usize;
+  }
+  μk ≔ 0usize;
+  ⟳ k < n ↓ n - k {
+    c ≔ k % 8usize;
+    s ≔ piece(text, spans, k);
+    ⎇ c == 0usize { strutil::pad_right_bytes_into(out, s, widths[c], 32u8); } ⇝ {
+      out.push_str("  ");
+      strutil::pad_left_bytes_into(out, s, widths[c], 32u8);
+    }
+    ⎇ c == 7usize { out.push(10u8); } ⇝ { }
+    k ← k + 1usize;
+  }
+}
+
+ƒ comma<'a>(text: &[u8], spans: &[logload::Span], out: &!Vec<'a, u8>) ! {mem} {
+  n ≔ spans.len();
+  μk ≔ 0usize;
+  ⟳ k < n ↓ n - k {
+    c ≔ k % 8usize;
+    ⎇ c > 0usize { out.push(44u8); } ⇝ { }
+    csv::write_field_into(out, piece(text, spans, k), 44u8);
+    ⎇ c == 7usize { out.push(13u8); out.push(10u8); } ⇝ { }
+    k ← k + 1usize;
+  }
+}
+
+// Chuỗi JSON từ byte; khoá không phải UTF-8 thành "?".
+ƒ quoted<'a>(a: &'a Arena, b: &[u8], out: &!Vec<'a, u8>) ! {mem} {
+  ⌥ Text::from_utf8(a, b) {
+    Some(t) ↦ { json::write_string_into(out, t.as_str()); },
+    None ↦ { json::write_string_into(out, "?"); },
+  }
+}
+
+ƒ objects<'a>(a: &'a Arena, text: &[u8], spans: &[logload::Span], out: &!Vec<'a, u8>) ! {mem} {
+  n ≔ spans.len();
+  out.push(91u8);
+  μk ≔ 8usize;
+  ⟳ k < n ↓ n - k {
+    c ≔ k % 8usize;
+    ⎇ c == 0usize {
+      ⎇ k > 8usize { out.push(44u8); } ⇝ { }
+      out.push(123u8);
+    } ⇝ { out.push(44u8); }
+    json::write_string_into(out, heading(c));
+    out.push(58u8);
+    v ≔ piece(text, spans, k);
+    ⎇ c == 0usize { quoted(a, v, out); } ⇝
+    ⎇ v.len() == 0usize { out.push_str("null"); } ⇝ { out.extend_from_slice(v); }
+    ⎇ c == 7usize { out.push(125u8); } ⇝ { }
+    k ← k + 1usize;
+  }
+  out.push_str("]\n");
+}
+
+◈ ƒ render<'a, 'g>(a: &'a Arena, groups: &[logagg::Group<'g>], kind_: logargs::OutKind, out: &!Vec<'a, u8>) ! {mem} {
+  t ≔ lay_out(a, groups);
+  text ≔ t.text.as_slice();
+  spans ≔ t.spans.as_slice();
+  ⌥ kind_ {
+    logargs::OutKind::Table ↦ { table(text, spans, out); },
+    logargs::OutKind::Csv ↦ { comma(text, spans, out); },
+    logargs::OutKind::Json ↦ { objects(a, text, spans, out); },
+  }
+}

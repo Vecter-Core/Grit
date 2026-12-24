@@ -235,3 +235,15 @@
   // Xoá hết, giữ bộ nhớ.
   ƒ clear(&!self) ! ∅ { self.data.clear(); }
 }
+
+// Phân vị theo hạng gần nhất trên lát ĐÃ sắp tăng: phần tử ở hạng ceil(pct·n/100),
+// pct = 0 lấy phần tử nhỏ nhất. Lát rỗng hoặc pct > 100 trả None. Thuần, không abort.
+◈ ƒ percentile(sorted: &[u64], pct: u32) → Option<u64> ! ∅ {
+  n ≔ sorted.len();
+  ⎇ n == 0usize ∨ pct > 100u32 { ⏎ None; } ⇝ { }
+  p ≔ pct as usize;
+  // Tách n theo 100 để không tràn khi nhân.
+  rank ≔ (n / 100usize) * p + ((n % 100usize) * p + 99usize) / 100usize;
+  k ≔ ⎇ rank > 0usize { rank - 1usize } ⇝ { 0usize };
+  ⎇ k < n { Some(sorted[k]) } ⇝ { None }
+}

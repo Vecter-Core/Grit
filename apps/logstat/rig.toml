@@ -1,0 +1,16 @@
+[package]
+name = "logstat"
+version = "0.1.0"
+
+[dependencies]
+std = { path = "../../lib/std" }
+bitops = { path = "../../lib/bitops" }
+checksum = { path = "../../lib/checksum" }
+collections = { path = "../../lib/collections" }
+csv = { path = "../../lib/csv" }
+datetime = { path = "../../lib/datetime" }
+encoding = { path = "../../lib/encoding" }
+hashes = { path = "../../lib/hashes" }
+json = { path = "../../lib/json" }
+numfmt = { path = "../../lib/numfmt" }
+strutil = { path = "../../lib/strutil" }

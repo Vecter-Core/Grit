@@ -1,0 +1,129 @@
+// Nạp CSV hoặc JSON Lines vào một lưới chỉ gồm các cột cần dùng.
+◈ ▢ Span { ◈ lo: usize, ◈ hi: usize }
+⊐ Copy for Span { }
+// Ô thứ c của hàng r là cells[r * width + c], trỏ vào text.
+// times[r] là giây Unix của cột thời gian, stamped[r] sai nếu không đọc được.
+◈ ▢ Grid<'a> {
+  ◈ text: Vec<'a, u8>,
+  ◈ cells: Vec<'a, Span>,
+  ◈ times: Vec<'a, i64>,
+  ◈ stamped: Vec<'a, bool>,
+  ◈ width: usize,
+}
+◈ ⊔ LoadError { BadCsv(usize), BadJson(usize), BadShape(usize) }
+
+◈ ƒ new_grid<'a>(a: &'a Arena, width: usize) → Grid<'a> ! {mem} {
+  Grid { text: Vec::new(a), cells: Vec::new(a), times: Vec::new(a), stamped: Vec::new(a), width: width }
+}
+
+// Khung chỉ đọc của lưới sau khi nạp xong. Các lát có cùng một vùng đời nên
+// khoá nhóm mượn thẳng từ text (xem LB-4).
+◈ ▢ View<'t> {
+  ◈ text: &'t [u8],
+  ◈ cells: &'t [Span],
+  ◈ times: &'t [i64],
+  ◈ stamped: &'t [bool],
+  ◈ width: usize,
+}
+⊐ <'t> Copy for View<'t> { }
+
+◈ ƒ cell<'t>(v: View<'t>, r: usize, c: usize) → &'t [u8] ! ∅ {
+  sp ≔ v.cells[r * v.width + c];
+  &v.text[sp.lo..sp.hi]
+}
+
+// Đọc mốc thời gian của ô vừa nạp; thành công thì thay ô bằng dạng chuẩn UTC
+// để --group day|hour chỉ cần lấy tiền tố.
+ƒ stamp<'a>(a: &'a Arena, g: &!Grid<'a>, time_col: usize) ! {mem} {
+  at ≔ g.cells.len() - g.width + time_col;
+  sp ≔ g.cells.as_slice()[at];
+  μsecs ≔ 0i64;
+  μok ≔ false;
+  ⌥ Text::from_utf8(a, &g.text.as_slice()[sp.lo..sp.hi]) {
+    None ↦ { },
+    Some(t) ↦ {
+      ⌥ datetime::parse_rfc3339(t.as_str()) {
+        None ↦ { },
+        Some(dt) ↦ {
+          ⌥ datetime::to_unix(dt) { Some(x) ↦ { secs ← x; ok ← true; }, None ↦ { } }
+          lo ≔ g.text.len();
+          ⎇ datetime::format_iso_into(&!g.text, dt) {
+            μs ≔ g.cells.as_mut_slice();
+            s[at] ← Span { lo: lo, hi: g.text.len() };
+          } ⇝ { }
+        },
+      }
+    },
+  }
+  g.times.push(secs);
+  g.stamped.push(ok);
+}
+
+◈ ƒ load_csv<'a>(a: &'a Arena, g: &!Grid<'a>, data: &'a [u8], cols: &[&str], time_col: usize) → Result<(), LoadError> ! {mem} {
+  table ≔ ⌥ csv::parse(a, data, 44u8) {
+    Ok(t) ↦ t,
+    Err(e) ↦ { ⏎ Err(LoadError::BadCsv(e.pos)); },
+  };
+  // Cột vắng trong tệp này được ghi là ô rỗng (chỉ số ngoài biên).
+  absent ≔ csv::fields(&table, 0usize);
+  μsource ≔ Vec::new(a);
+  μc ≔ 0usize;
+  ⟳ c < cols.len() ↓ cols.len() - c {
+    source.push(csv::column_index(&table, cols[c]).unwrap_or(absent));
+    c ← c + 1usize;
+  }
+  n ≔ csv::records(&table);
+  μr ≔ 1usize;
+  ⟳ r < n ↓ n - r {
+    ⎇ csv::fields(&table, r) != absent { ⏎ Err(LoadError::BadShape(r + 1usize)); } ⇝ { }
+    μk ≔ 0usize;
+    ⟳ k < cols.len() ↓ cols.len() - k {
+      lo ≔ g.text.len();
+      csv::field_into(&table, r, source.as_slice()[k], &!g.text);
+      g.cells.push(Span { lo: lo, hi: g.text.len() });
+      k ← k + 1usize;
+    }
+    stamp(a, g, time_col);
+    r ← r + 1usize;
+  }
+  Ok(())
+}
+
+ƒ json_row<'a>(a: &'a Arena, g: &!Grid<'a>, line: &'a [u8], cols: &[&str], lineno: usize) → Result<(), LoadError> ! {mem} {
+  doc ≔ ⌥ json::parse(a, line) {
+    Ok(d) ↦ d,
+    Err(_) ↦ { ⏎ Err(LoadError::BadJson(lineno)); },
+  };
+  root ≔ doc.root();
+  ⌥ doc.kind(root) { Some(json::Kind::Object) ↦ { }, _ ↦ { ⏎ Err(LoadError::BadShape(lineno)); } }
+  μk ≔ 0usize;
+  ⟳ k < cols.len() ↓ cols.len() - k {
+    lo ≔ g.text.len();
+    ⌥ doc.object_get(root, cols[k]) {
+      None ↦ { },
+      Some(v) ↦ {
+        ⎇ doc.string_into(v, &!g.text) { } ⇝ { json::write_doc_into(&!g.text, &doc, v); }
+      },
+    }
+    g.cells.push(Span { lo: lo, hi: g.text.len() });
+    k ← k + 1usize;
+  }
+  Ok(())
+}
+
+◈ ƒ load_jsonl<'a>(a: &'a Arena, g: &!Grid<'a>, data: &'a [u8], cols: &[&str], time_col: usize) → Result<(), LoadError> ! {mem} {
+  n ≔ data.len();
+  μpos ≔ 0usize;
+  μlineno ≔ 0usize;
+  ⟳ pos < n ↓ n - pos {
+    end ≔ data.find_byte_or_end(pos, 10u8);
+    lineno ← lineno + 1usize;
+    line ≔ &data[pos..end];
+    ⎇ line.trim_ascii().len() > 0usize {
+      ⌥ json_row(a, g, line, cols, lineno) { Ok(_) ↦ { }, Err(e) ↦ { ⏎ Err(e); } }
+      stamp(a, g, time_col);
+    } ⇝ { }
+    pos ← end + 1usize;
+  }
+  Ok(())
+}
