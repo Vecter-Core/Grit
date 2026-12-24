@@ -1658,3 +1658,13 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 - **E. Phân tích từng vòng ngoài cùng với tập biến riêng** (chiếu thân hàm theo vòng, vẫn đi qua cả CFG nhưng chỉ theo dõi biến vòng đó đọc/ghi và biến của `↓`). Giữ nguyên miền zone, chỉ đổi cách CHỌN biến; chọn thiếu biến chỉ làm mất sự kiện (từ chối), không sinh sự kiện sai, với điều kiện phép gán vào biến không theo dõi vẫn xoá mọi sự kiện liên quan (PHẢI kiểm trước khi làm). Giá: mỗi vòng một lượt phân tích.
 
 **Khuyến nghị.** Chọn A ngay bây giờ. Việc đáng làm trước là ĐO xem thời gian đi đâu (5 s cho 24 vòng tầm thường là chậm ở mức người dùng thấy được). Sau đó xét E; không chọn B hay C khi chưa có số đo mới; không làm D nếu không có lệnh riêng.
+
+## ADR-C21 — Thứ tự khởi tạo giữa các `■` không phụ thuộc nhau (2026-12-24; Giang giao kiến trúc sư phân tích và chọn)
+
+**Bối cảnh.** §16 chỉ nói phụ thuộc khởi tạo trước. Phần còn lại LLVM theo chỗ nhắc đầu tiên khi hạ mã, GLIR theo tên. Khác biệt quan sát được: hai khởi tạo cùng abort báo hai lý do khác nhau; hai khởi tạo cùng sửa một `Atomic` nhận giá trị khác nhau.
+
+**Quyết định.** Mỗi lần khởi tạo static khai báo sớm nhất trong số các static đã đủ phụ thuộc. Trong tệp theo văn bản, giữa các tệp theo tên module. Một hàm dùng chung `gt_mir::static_order::static_init_order`; mỗi backend và thông dịch vẫn tự tính quan hệ phụ thuộc.
+
+**Vì sao.** Đổi tên không đổi hành vi (theo tên thì có). Thêm hay bớt một chỗ nhắc trong `main` không đảo thứ tự (theo chỗ nhắc thì có). Người đọc thấy thứ tự từ trên xuống; Go dùng cùng luật. Luật chỉ dựa vào quan hệ "cần", nên cạnh trực tiếp và bao đóng bắc cầu cho cùng kết quả, khác với duyệt sâu.
+
+**Đánh đổi.** Chuyển chỗ một dòng khai báo có thể đổi lý do abort. Đổi tên tệp cũng vậy.

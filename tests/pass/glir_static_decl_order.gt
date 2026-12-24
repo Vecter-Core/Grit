@@ -1,0 +1,10 @@
+// expect: pass
+// note: §16: mỗi lần khởi tạo `■` khai báo SỚM NHẤT trong số đã đủ phụ thuộc, bất kể tên và thứ tự nhắc trong `main`: COUNT, Z, A, NEED, LATE ⇒ 2317
+■ COUNT: Atomic<u32> ≔ Atomic::new(1u32);
+ƒ tick() → u32 ! ∅ { COUNT.fetch_add(1u32, AtomicOrdering::SeqCst) }
+ƒ late() → u32 ! ∅ { NEED +% tick() }
+■ LATE: u32 ≔ late();
+■ Z: u32 ≔ tick();
+■ A: u32 ≔ tick();
+■ NEED: u32 ≔ tick();
+ƒ main() → u32 ! ∅ { A *% 1000u32 +% NEED *% 100u32 +% Z *% 10u32 +% LATE }
