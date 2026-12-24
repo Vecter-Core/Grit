@@ -1093,3 +1093,9 @@ Chi tiết từng FB: `docs/FIELD_BUGS.md`; mọi mục có test đỏ ở commi
 - `53bb6205` tái hiện GLG-1, chờ quyết định trong OPEN_QUESTIONS. `cdbcafc2` đỏ seed 1, `2b1c4ae7` thêm static vào thông dịch MIR, `aa260712` bổ sung đúng hai dòng golden. `static_gen` đạt 120 seed trên bốn đường. Seed 1 bắt đảo thứ tự (tay), khởi tạo hai lần (tay), drop cuối main (tay) và mượn bản sao (tay). `glir_cover` đạt 26/26, 24 thân trực tiếp, loại 45 lượt spawn với static và hai module abort khởi tạo.
 - Dọn thư mục test ở `4bf9e698`, `db90065e`, `b85be0e3`. Ba lượt đo riêng 52, 28 và 11 test đều không để lại thư mục gt-/rig- mới. Đã sửa lỗi dọn exe quá sớm của threads_repeat, hai mẫu chạy 300 lần mỗi mẫu đều đạt.
 - Tổng hợp nhiều lô (debug và bản test tối ưu mức 1), 744 đạt, 1 trượt trong 156 tệp thực thi. Sau gián đoạn chạy từng tệp với `ulimit -v 6000000`. LSP và V4-38e/f đạt khi chạy riêng. `struct_eq_oracle.rs:486` vẫn đòi đỏ với `Some(2u8)` dù prelude đã cho `Option<u8>` Copy (FB-OPTCOPY-1). Có cập nhật oracle và thêm ca âm `Some(NoCopy { x: 1 })` trong gói riêng không? Chưa đổi ngoài STATINT. Fmt, Clippy, docs_lock và sổ fail-open đạt. CHƯA KIỂM hashmap_collide (điều phối xử lý), các bộ loại theo gói và gate đầy đủ.
+
+### PURX (2026-12-24) — D25, FB-PURX-1
+
+M7 kiểm khả năng ghi qua tham chiếu chung trước khi dùng bộ chứng minh. Đồ thị MIR tính cả hằng, impl trait, hàm huỷ và giá trị hàm. Bất biến nằm trong CFG của hàm, được nhận diện từ biến tạm của Assert. Vị từ chỉ đọc biến tĩnh vẫn phải được kiểm lại sau khi trạng thái thay đổi.
+
+Chín mẫu fail chỉ báo E0902 ở cả ba chế độ checks. Đột biến tay bỏ phát chẩn đoán khiến cả chín được nhận. Không có từ chối mới khi so sánh 712 đầu vào gritc và 23 gói rig. `gt-oblig` qua 153 test, bốn bộ test driver qua 9 test. Không chạy cổng đầy đủ.

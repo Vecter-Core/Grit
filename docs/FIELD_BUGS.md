@@ -1570,3 +1570,7 @@ Nguồn: kiến trúc sư, bộ sinh thứ tự huỷ có mô hình riêng. `⎇
 ### FB-SREF-1 (2026-12-24) — `&A` với `■ A` bị E0404 khi sống lâu hơn câu lệnh hoặc hàm
 
 Nguồn: Codex soát lô `46af930c` (REVX-01). `■ A: u32 ≔ 7u32; ƒ get() → &'static u32 ! ∅ { &A }` bị từ chối, dù `docs/spec/semantics.md` §16 và `regions.md` cho phép. MIR đọc `■` vào một ô tạm rồi mượn ô đó; thông dịch, LLVM và GLIR đều coi ô tạm này là chính vùng nhớ của `■`, riêng bộ kiểm mượn thì không. Đây là từ chối oan, không nhận chương trình sai. Sửa: `static_places` (`gt-borrowck/src/check.rs`) bỏ qua khoản mượn trên ô tạm gán đúng một lần từ `■`, không bị ghi hay mượn `&!`; điều kiện này không rộng hơn `prescan` và `scan_alias`. Mẫu: `pass/static_ref_outlives_its_function`, và ba mẫu phải tiếp tục bị E0404: `const_ref_…`, `static_copy_ref_…`, `choice_of_statics_ref_…`.
+
+### FB-PURX-1 (2026-12-24) — hợp đồng tự thay đổi trạng thái
+
+Trước sửa, `⊲ A.fetch_add(1u32, AtomicOrdering::SeqCst) == 0u32` qua kiểm tra và có thể tăng A khi chạy hậu điều kiện. Hiệu ứng `∅` không loại trừ ghi qua tham chiếu chung. M7 cần xét cả lời gọi gián tiếp, hằng và hàm huỷ trước khi xoá hoặc chèn kiểm tra. Hồi quy trong `tests/fail/E0902_purx_*.gt`, đối chứng đọc và gọi thuần trong `tests/pass/purx_*.gt`.
