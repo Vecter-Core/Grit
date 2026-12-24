@@ -7,7 +7,12 @@ let client;
 function activate(context) {
   const gritc = workspace.getConfiguration("grit").get("gritcPath") || "gritc";
   const serverOptions = { command: gritc, args: ["lsp"] };
-  const clientOptions = { documentSelector: [{ scheme: "file", language: "grit" }] };
+  const watcher = workspace.createFileSystemWatcher("**/{rig.toml,*.gt}");
+  context.subscriptions.push(watcher);
+  const clientOptions = {
+    documentSelector: [{ scheme: "file", language: "grit" }],
+    synchronize: { fileEvents: watcher },
+  };
   client = new LanguageClient("grit", "Grit", serverOptions, clientOptions);
   client.start();
   context.subscriptions.push({ dispose: () => client && client.stop() });
