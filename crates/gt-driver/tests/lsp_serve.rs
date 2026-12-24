@@ -336,6 +336,45 @@ fn did_save_rechecks_an_open_document_only() {
     assert_eq!(code, 0);
 }
 
+/// Tệp đổi trên đĩa ngoài trình soạn thảo: `rig.toml` kiểm lại mọi tài liệu bên dưới nó, `.gt` kiểm lại tài liệu cùng thư mục; tệp khác và tệp đang mở thì không.
+#[test]
+fn watched_file_changes_recheck_the_documents_they_affect() {
+    let root = "file:///tmp/gt-watch";
+    let (a, b) = (format!("{root}/p/src/a.gt"), format!("{root}/q/src/b.gt"));
+    let counts = |changes: &[&str]| {
+        let host = Host::new(|me, _, _| marker(me, "x"), Duration::from_secs(10));
+        let list: Vec<Value> = changes
+            .iter()
+            .map(|c| json!({"uri": format!("{root}/{c}"), "type": 2}))
+            .collect();
+        let watched = frame(
+            &json!({"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{"changes":list}}),
+        );
+        let (out, code) = run_delayed(
+            vec![
+                (0, cat(vec![init(), open(&a, "v"), open(&b, "v")])),
+                (300, watched),
+                (300, shutdown()),
+            ],
+            &host,
+        );
+        assert_eq!(code, 0);
+        (publishes(&out, &a).len(), publishes(&out, &b).len())
+    };
+    assert_eq!(counts(&["p/rig.toml"]), (2, 1));
+    assert_eq!(counts(&["rig.toml"]), (2, 2));
+    assert_eq!(counts(&["q/src/other.gt"]), (1, 2));
+    assert_eq!(
+        counts(&["p/src/deep/x.gt", "p/src/rig.toml.bak", "p/notes.txt"]),
+        (1, 1)
+    );
+    assert_eq!(
+        counts(&["p/src/a.gt"]),
+        (1, 1),
+        "tệp đang mở: bộ đệm quyết định"
+    );
+}
+
 /// Yêu cầu có id trước `initialize` ⇒ `-32002`; thông báo/yêu cầu sau `initialize` bình thường.
 #[test]
 fn requests_before_initialize_get_32002() {

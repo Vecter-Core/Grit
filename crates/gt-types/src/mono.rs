@@ -120,12 +120,20 @@ impl Env<'_> {
                             .iter()
                             .find(|b| b.node == callee)
                             .map_or("?".to_string(), |b| b.key.clone());
-                        self.err(
+                        let idx = self.err(
                             "E0312",
                             callee,
                             bodies.iter().find(|b| b.node == callee).map_or(gt_span::Span::new(0, 0), |b| b.sig.span),
                             format!("đệ quy đa hình: `{name}` sinh instance lồng sâu hơn {MAX_INSTANCE_DEPTH} mức (vô hạn instance)"),
                         );
+                        if let Some(i) = idx
+                            && callee == inst.node
+                            && args.iter().zip(&inst.args).any(
+                                |(a, prev)| matches!(a, Ty::Array(inner, _) if inner.as_ref() == prev),
+                            )
+                        {
+                            self.diags[i].notes.push(format!("Lời gọi đệ quy `{name}` bọc thêm một lớp mảng. Giữ nguyên kiểu đối số và bảo đảm có điểm dừng."));
+                        }
                     }
                     continue;
                 }
@@ -142,12 +150,30 @@ impl Env<'_> {
                         .iter()
                         .find(|b| b.node == callee)
                         .map_or(gt_span::Span::new(0, 0), |b| b.sig.span);
-                    self.err(
+                    let idx = self.err(
                         "E0317",
                         callee,
                         at,
                         format!("chương trình sinh quá {MAX_PROGRAM_INSTANCES} instance sau đơn hình hoá (bùng nổ tổ hợp kiểu)"),
                     );
+                    if let Some(i) = idx
+                        && let Some(calls) = by_caller.get(&inst.node)
+                    {
+                        let siblings = calls
+                            .iter()
+                            .filter(|c| c.callee == Some(callee))
+                            .collect::<Vec<_>>();
+                        if let [a, b] = siblings.as_slice()
+                            && let ([Ty::Tuple(x)], [Ty::Tuple(y)]) =
+                                (a.args.as_slice(), b.args.as_slice())
+                            && let ([p, Ty::Int(m)], [q, Ty::Int(n)]) = (x.as_slice(), y.as_slice())
+                            && p == q
+                            && p.has_param()
+                            && m != n
+                        {
+                            self.diags[i].notes.push(format!("Hai lời gọi cùng tầng tạo hai kiểu bộ với `{}` và `{}`. Dùng chung kiểu nếu có thể hoặc giảm số tầng generic.", m.name(), n.name()));
+                        }
+                    }
                     capped = true;
                     break;
                 }

@@ -2,7 +2,9 @@
 //! đối chiếu với `sort_by_key` ổn định của Rust (tham chiếu độc lập). Mỗi chương trình sinh ra là một thư mục `msort.gt` + `main.gt`.
 //! Cần `LLVM-C.dll` trên PATH.
 #![cfg(feature = "llvm")]
-use std::path::PathBuf;
+#[path = "support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
 
 /// hồ sơ do bộ chạy chọn (`GT_PROFILE=release` ⇒ chạy lại cả bộ ở hồ sơ release, ADR-036 Q77); mặc định dev
 fn profile_arg() -> String {
@@ -20,13 +22,8 @@ fn gritc() -> Command {
     Command::new(env!("CARGO_BIN_EXE_gritc"))
 }
 
-fn scratch(name: &str) -> PathBuf {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let d = std::env::temp_dir().join(format!("gt-sort-test-{}-{n}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("tạo thư mục tạm");
-    d
+fn scratch(name: &str) -> TestDir {
+    TestDir::new(&format!("gt-sort-test-{name}"))
 }
 
 fn lcg(seed: &mut u64) -> u64 {
@@ -100,7 +97,7 @@ fn run(keys: &[u64], backend: &str) -> Out {
     let o = gritc()
         .args(["run", "--json", &format!("--backend={backend}")])
         .arg(profile_arg())
-        .arg(&d)
+        .arg(d.as_os_str())
         .output()
         .expect("chạy gritc");
     let text = String::from_utf8_lossy(&o.stdout).into_owned();
@@ -120,7 +117,6 @@ fn run(keys: &[u64], backend: &str) -> Out {
         .strip_prefix("Int(")
         .and_then(|s| s.split(',').next())
         .map_or(raw.clone(), str::to_string);
-    let _ = std::fs::remove_dir_all(&d);
     Out {
         exit: o.status.code().unwrap_or(-1),
         value,
@@ -267,7 +263,7 @@ fn cmp_bytes_is_lexicographic_on_bytes() {
         let o = gritc()
             .args(["run", "--json", &format!("--backend={backend}")])
             .arg(profile_arg())
-            .arg(&d)
+            .arg(d.as_os_str())
             .output()
             .expect("chạy");
         let text = String::from_utf8_lossy(&o.stdout).into_owned();
@@ -332,7 +328,7 @@ fn one_million_elements_never_exhaust_fuel() {
     let o = gritc()
         .args(["run", "--json", "--backend=llvm"])
         .arg(profile_arg())
-        .arg(&d)
+        .arg(d.as_os_str())
         .output()
         .expect("chạy gritc");
     let dt = t.elapsed();
@@ -364,7 +360,6 @@ fn one_million_elements_never_exhaust_fuel() {
         "{text}"
     );
     println!("10^6 phần tử (gồm biên dịch): {:.1} s", dt.as_secs_f64());
-    let _ = std::fs::remove_dir_all(&d);
 }
 
 /// Phần tử RỘNG (24 và 32 byte, căn lề hỗn hợp) cỡ lớn trên exe, đối chiếu `sort_by_key` ổn định của Rust (lệnh 2026-10-14, 1d):
@@ -504,7 +499,7 @@ fn wide_elements_24_and_32_bytes_match_stable_sort_at_scale() {
         let o = gritc()
             .args(["run", "--json", "--backend=llvm"])
             .arg(profile_arg())
-            .arg(&d)
+            .arg(d.as_os_str())
             .output()
             .expect("chạy gritc");
         let text = String::from_utf8_lossy(&o.stdout).into_owned();
@@ -524,6 +519,5 @@ fn wide_elements_24_and_32_bytes_match_stable_sort_at_scale() {
             r.to_string(),
             "{name}: {text}"
         );
-        let _ = std::fs::remove_dir_all(&d);
     }
 }

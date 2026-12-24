@@ -30,21 +30,14 @@ def find_gritc():
     if env:
         return env
     exe = "gritc.exe" if os.name == "nt" else "gritc"
-    cands = []
-    td = os.environ.get("CARGO_TARGET_DIR")
-    if td:
-        cands += [os.path.join(td, "release", exe), os.path.join(td, "debug", exe)]
-    cands += [os.path.join(ROOT, "target", "release", exe), os.path.join(ROOT, "target", "debug", exe)]
-    for c in cands:
-        if os.path.isfile(c):
-            return c
-    r = subprocess.run(["cargo", "build", "-q", "-p", "gt-driver", "--bin", "gritc"], cwd=ROOT)
-    if r.returncode != 0:
+    td = os.path.join(ROOT, os.environ.get("CARGO_TARGET_DIR") or "target")
+    # LUÔN nhờ cargo dựng lại bản sẽ dùng: tệp chạy cũ trong target/ chấm tài liệu theo mã CŨ (đỏ oan, hoặc xanh giả). Mã không đổi thì cargo không làm gì.
+    release = os.path.isfile(os.path.join(td, "release", exe))
+    cmd = ["cargo", "build", "-q", "-p", "gt-driver", "--bin", "gritc"] + (["--release"] if release else [])
+    if subprocess.run(cmd, cwd=ROOT).returncode != 0:
         return None
-    for c in cands:
-        if os.path.isfile(c):
-            return c
-    return None
+    path = os.path.join(td, "release" if release else "debug", exe)
+    return path if os.path.isfile(path) else None
 
 
 def parse_blocks(path):

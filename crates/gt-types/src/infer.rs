@@ -19,6 +19,9 @@ struct Slot {
 #[derive(Clone, Debug, Default)]
 pub struct InferCtx {
     slots: Vec<Slot>,
+    /// Ô đã bị ghi khi đang trong `probe`, kèm giá trị cũ. Chép cả `slots` mỗi lần dò làm hàm dài chậm theo bậc hai (105 s cho 57 KB).
+    undo: Vec<(usize, Slot)>,
+    probing: u32,
 }
 
 impl InferCtx {
@@ -100,9 +103,7 @@ impl InferCtx {
                 (a, b) if a == b => a,
                 _ => return false,
             };
-            if let Some(s) = self.slots.get_mut(j as usize) {
-                s.kind = merged;
-            }
+            self.set(j as usize, |s| s.kind = merged);
         } else {
             let ok = matches!(
                 (self.kind_of(id), &ty),
@@ -112,10 +113,18 @@ impl InferCtx {
                 return false;
             }
         }
-        if let Some(s) = self.slots.get_mut(id as usize) {
-            s.binding = Some(ty);
-        }
+        self.set(id as usize, |s| s.binding = Some(ty));
         true
+    }
+
+    /// Mọi lần ghi vào ô có sẵn phải qua đây để `probe` hoàn tác được.
+    fn set(&mut self, i: usize, f: impl FnOnce(&mut Slot)) {
+        if let Some(s) = self.slots.get_mut(i) {
+            if self.probing > 0 {
+                self.undo.push((i, s.clone()));
+            }
+            f(s);
+        }
     }
 
     /// Hợp nhất hai kiểu. `Never` chỉ hợp nhất với `Never` (ép kiểu `!` xử lý ở nơi gọi, ADR-018 §3).
@@ -156,9 +165,14 @@ impl InferCtx {
 
     /// Thử `f` rồi hoàn tác mọi ràng buộc đã thêm (dò ứng viên phương thức/impl).
     pub fn probe<R>(&mut self, f: impl FnOnce(&mut InferCtx) -> R) -> R {
-        let saved = self.slots.clone();
+        let (len, mark) = (self.slots.len(), self.undo.len());
+        self.probing += 1;
         let r = f(self);
-        self.slots = saved;
+        self.probing -= 1;
+        for (i, old) in self.undo.drain(mark..).rev() {
+            self.slots[i] = old;
+        }
+        self.slots.truncate(len);
         r
     }
 
@@ -167,8 +181,8 @@ impl InferCtx {
         for i in 0..self.slots.len() {
             if self.slots[i].binding.is_none() {
                 match self.slots[i].kind {
-                    VarKind::Int => self.slots[i].binding = Some(Ty::Int(IntTy::I32)),
-                    VarKind::Float => self.slots[i].binding = Some(Ty::Float(FloatTy::F64)),
+                    VarKind::Int => self.set(i, |s| s.binding = Some(Ty::Int(IntTy::I32))),
+                    VarKind::Float => self.set(i, |s| s.binding = Some(Ty::Float(FloatTy::F64))),
                     VarKind::General => {}
                 }
             }

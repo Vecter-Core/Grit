@@ -1,0 +1,5 @@
+// expect: fail E0902
+// note: `⊳` chưa chứng minh mà đối số là `&!T`: không sao chép được `&!` để gọi hợp đồng lúc chạy ⇒ từ chối
+ƒ inc(x: &!u8) → () ! ∅ ⊳ *x < 200u8 { *x ← *x + 1u8; }
+ƒ f(x: &!u8) → () ! ∅ { inc(x); }
+ƒ main() → u8 ! ∅ { μa ≔ 3u8; f(&!a); a }

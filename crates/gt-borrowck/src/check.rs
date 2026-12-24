@@ -786,6 +786,32 @@ impl<'a> Checker<'a> {
             (bi, src.span.start)
         };
         let idx = self.push(code, src.span, msg, key);
+        if let Some(i) = idx {
+            let decl = &self.body.locals[loan.place.local.index()];
+            if matches!(decl.ty, Ty::Array(..))
+                && loan.place.local == a.place.local
+                && matches!(loan.place.projection.as_slice(), [PlaceElem::Index(_)])
+                && a.kind == Kind::UniqueBorrow
+            {
+                if matches!(a.place.projection.as_slice(), [PlaceElem::Index(_)]) {
+                    self.diags[i].notes.push(format!("Các chỉ số cùng mảng {lname} được coi là có thể chồng nhau. Dùng xong khoản mượn trước rồi mới mượn tiếp."));
+                } else if a.place.projection.is_empty() {
+                    self.diags[i].notes.push(format!(
+                        "Dùng xong tham chiếu phần tử trước khi mượn duy nhất cả mảng {lname}."
+                    ));
+                }
+            }
+            if arena
+                && matches!(a.kind, Kind::StorageDead | Kind::Drop)
+                && self
+                    .body
+                    .loops
+                    .iter()
+                    .any(|l| l.span.start <= decl.span.start && decl.span.end <= l.span.end)
+            {
+                self.diags[i].notes.push(format!("Arena {lname} hết phạm vi cuối lượt. Đưa Arena ra ngoài vòng nếu cần giữ tham chiếu."));
+            }
+        }
         self.label(idx, loan_span, "khoản mượn bắt đầu ở đây");
     }
 

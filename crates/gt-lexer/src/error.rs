@@ -34,5 +34,6 @@ impl ErrorCode {
 pub struct LexError {
     pub code: ErrorCode,
     pub message: String,
+    pub note: Option<String>,
     pub span: Span,
 }

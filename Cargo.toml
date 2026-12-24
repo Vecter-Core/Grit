@@ -42,3 +42,38 @@ opt-level = 2
 opt-level = 2
 [profile.dev.package.gt-mir]
 opt-level = 2
+
+# Các crate còn lại trên đường `gritc check/build` (đo 2026-12-24, 60 mẫu corpus: check 4,4 → 2,9 s CPU, build 7,5 → 6,1 s; đổi lại mỗi lần dựng sạch +16 s).
+# Như trên: giữ kiểm tràn số và debug-assertions của dev.
+[profile.dev.package.gt-types]
+opt-level = 2
+[profile.dev.package.gt-borrowck]
+opt-level = 2
+[profile.dev.package.gt-term]
+opt-level = 2
+[profile.dev.package.gt-resolve]
+opt-level = 2
+[profile.dev.package.gt-dataflow]
+opt-level = 2
+[profile.dev.package.gt-kernel]
+opt-level = 2
+[profile.dev.package.gt-secrets]
+opt-level = 2
+[profile.dev.package.gt-effects]
+opt-level = 2
+[profile.dev.package.gt-conc]
+opt-level = 2
+[profile.dev.package.gt-guard]
+opt-level = 2
+[profile.dev.package.gt-codegen-llvm]
+opt-level = 2
+[profile.dev.package.gt-llvm]
+opt-level = 2
+[profile.dev.package.gt-layout]
+opt-level = 2
+[profile.dev.package.gt-glir]
+opt-level = 2
+[profile.dev.package.gt-glirgen]
+opt-level = 2
+[profile.dev.package.gt-glirllvm]
+opt-level = 2

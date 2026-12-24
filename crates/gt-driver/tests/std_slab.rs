@@ -4,6 +4,12 @@
 //! Tính chất bộ nhớ khẳng định tường minh: `capacity()` (số ô từng cấp, không bao giờ giảm) == số phần tử SỐNG TỐI ĐA từng có — ô bị xoá
 //! luôn được tái dùng trước khi cấp ô mới, nên thêm/xoá liên tục suốt đời chương trình không làm bộ nhớ tăng quá đỉnh.
 //! Luôn chạy bằng thông dịch; bản dựng có backend LLVM thì 10 chương trình đầu còn được dựng thành exe THẬT và phải ra cùng số.
+#[cfg(feature = "llvm")]
+#[path = "support/test_dir.rs"]
+mod test_dir;
+#[cfg(feature = "llvm")]
+use test_dir::TestDir;
+
 use gt_driver::runner::run_main;
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
@@ -147,8 +153,7 @@ fn slab_matches_an_independent_model_and_never_grows_past_peak_live() {
                 let art = res.open_gate().expect("cổng mở");
                 attestation(&res, &mir_dump(art))
             };
-            let dir = std::env::temp_dir().join(format!("gt-std-slab-{}", std::process::id()));
-            std::fs::create_dir_all(&dir).expect("tạo thư mục");
+            let dir = TestDir::new("gt-std-slab");
             let exe = dir.join(format!("slab{seed}.exe"));
             gt_driver::native::build_exe_profile(
                 res.open_gate().expect("cổng"),

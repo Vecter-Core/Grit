@@ -1,0 +1,6 @@
+▢ S { a: Option<u8>, b: Option<u8> }
+ƒ lay(s: &S) → u8 ! ∅ { s.a.unwrap() +% s.b.unwrap() }
+ƒ main() → u8 ! ∅ {
+  s ≔ S { a: Some(1u8), b: None };
+  lay(&s)
+}

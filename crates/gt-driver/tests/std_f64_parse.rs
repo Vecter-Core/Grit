@@ -6,6 +6,10 @@
 //! `parse_f64_long_mantissa_with_large_exponent_is_exact_fb_v4_11` (mô hình đúng toán độc lập), và bộ sinh 100k bị khẳng định KHÔNG sinh chuỗi trong vùng đó.
 //! (3) ca nhỏ so BA NGUỒN: mô hình Rust ≡ thông dịch MIR ≡ exe LLVM.
 #![cfg(feature = "llvm")]
+#[path = "support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 #[path = "../../gt-mir/tests/support/progen.rs"]
 mod progen;
 
@@ -46,14 +50,11 @@ fn norm(v: &Option<String>) -> Option<String> {
     Some(s.to_string())
 }
 
-fn tmp_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("gt-stdf64p-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("tạo thư mục");
-    dir
-}
-
-/// biên dịch `main` cùng `std` qua cổng gritc → exe (dev). Trả `(exe, thân MIR sau cổng để thông dịch nếu cần)`.
-fn build(main: &str, tag: &str) -> Result<(PathBuf, gt_driver::pipeline::Artifacts), String> {
+/// biên dịch `main` cùng `std` qua cổng gritc → exe (dev). Trả `(thư mục, exe, thân MIR sau cổng để thông dịch nếu cần)`.
+fn build(
+    main: &str,
+    tag: &str,
+) -> Result<(TestDir, PathBuf, gt_driver::pipeline::Artifacts), String> {
     let mut res = check(&inputs(main), &Options::default()).map_err(|e| e.to_string())?;
     if !res.verdict.allows_output() {
         let d: Vec<String> = res
@@ -70,11 +71,12 @@ fn build(main: &str, tag: &str) -> Result<(PathBuf, gt_driver::pipeline::Artifac
         let art = res.open_gate().expect("cổng mở");
         attestation(&res, &mir_dump(art))
     };
-    let exe = tmp_dir().join(format!("{tag}.exe"));
+    let dir = TestDir::new("gt-stdf64p");
+    let exe = dir.join(format!("{tag}.exe"));
     let art = res.take_gated().expect("cổng");
     build_exe_profile(&art, &exe, true, &att, gt_codegen_llvm::Opt::Dev)
         .map_err(|e| format!("backend lỗi (mã {}): {e}", e.exit_code()))?;
-    Ok((exe, art))
+    Ok((dir, exe, art))
 }
 
 // ------------------------------------------------------------------ mô hình Rust
@@ -473,7 +475,7 @@ fn parse_f64_matches_rust_bitwise_on_100k_strings() {
             );
         }
     }
-    let (exe, _art) = build(STDIN_PROG, "stdin").unwrap_or_else(|e| panic!("dựng exe: {e}"));
+    let (_dir, exe, _art) = build(STDIN_PROG, "stdin").unwrap_or_else(|e| panic!("dựng exe: {e}"));
     let mut input = Vec::new();
     for s in &strs {
         input.extend_from_slice(s.as_bytes());
@@ -639,7 +641,7 @@ fn fmt_f64_then_parse_f64_is_identity() {
         "ƒ main() ! {{io}} {{\n  o ≔ root_out();\n  vals ≔ [{}];\n  μbad ≔ 0u64;\n  μi ≔ 0usize;\n  ⟳ i < {n}usize ↓ {n}usize - i {{\n    μb ≔ [0u8; 32];\n    x ≔ core::f64_from_bits(vals[i]);\n    len_ ≔ std::fmt_f64(&!b, x);\n    ok ≔ ⌥ (&b[0usize..len_]).parse_f64() {{\n      Ok(y) ↦ ⎇ x.is_nan() ∧ y.is_nan() {{ true }} ⇝ {{ y.to_bits() == x.to_bits() }},\n      Err(er) ↦ false\n    }};\n    ⎇ ok {{ }} ⇝ {{ bad ← bad + 1u64; o.write_u64(vals[i]); o.write_str(\"\\n\"); }}\n    i ← i + 1usize;\n  }}\n  o.write_str(\"bad \");\n  o.write_u64(bad);\n  o.write_str(\"\\n\");\n}}\n",
         lits.join(", ")
     );
-    let (exe, _art) = build(&src, "roundtrip").unwrap_or_else(|e| panic!("dựng exe: {e}"));
+    let (_dir, exe, _art) = build(&src, "roundtrip").unwrap_or_else(|e| panic!("dựng exe: {e}"));
     let out = Command::new(&exe).output().expect("chạy exe");
     let _ = std::fs::remove_file(&exe);
     assert!(out.status.success(), "exe lỗi: {:?}", out.status);
@@ -682,7 +684,7 @@ fn parse_f64_interpreter_equals_llvm_equals_model() {
             want = fold(fold(want, c), b);
         }
         let src = small_program(chunk);
-        let (exe, art) =
+        let (_dir, exe, art) =
             build(&src, &format!("tri{ci}")).unwrap_or_else(|e| panic!("khối {ci}: {e}"));
         let result_file = exe.with_extension("result");
         let _ = std::fs::remove_file(&result_file);
@@ -779,7 +781,7 @@ fn parse_f64_long_mantissa_with_large_exponent_is_exact_fb_v4_11() {
             1u64 << 63,
         ));
     }
-    let (exe, _art) = build(STDIN_PROG, "long").unwrap_or_else(|e| panic!("dựng exe: {e}"));
+    let (_dir, exe, _art) = build(STDIN_PROG, "long").unwrap_or_else(|e| panic!("dựng exe: {e}"));
     let mut input = Vec::new();
     for (s, _) in &cases {
         input.extend_from_slice(s.as_bytes());

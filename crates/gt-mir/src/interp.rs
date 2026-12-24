@@ -1,6 +1,7 @@
 //! Thông dịch MIR cỡ nhỏ — BỘ CHẠY THAM CHIẾU, không thuộc TCB (ADR-020 §9a; ADR-028: backend `interpreter` của `gritc run` ở M9, M10 thay bằng binary LLVM). Phạm vi (§9c): số nguyên, bool, rẽ nhánh, vòng lặp,
 //! gọi hàm, struct/tuple/enum, tham chiếu tới chỗ. `Assert` sai ⇒ abort với loại nghĩa vụ (§9d). Đọc chỗ đã `StorageDead`
 //! hoặc chưa gán ⇒ lỗi của MIR (`Bug`), tới `Unreachable` ⇒ `Bug`.
+mod statics;
 use crate::*;
 use gt_ast::NodeId;
 use gt_types::{IntTy, ParamId, Ty, TypesOutput};
@@ -86,6 +87,9 @@ fn from_bits(bits: u128, t: IntTy) -> i128 {
 }
 
 struct Frame {
+    id: usize,
+    // Local tạm mượn static trỏ vào ô sống suốt tiến trình ở khung 0.
+    aliases: BTreeMap<usize, usize>,
     locals: Vec<V>,
     /// môi trường kiểu của instance đang chạy (tham số, đối số) — chỉ cần để phân giải gọi qua trait (ADR-032 §2)
     env: (Vec<ParamId>, Vec<Ty>),
@@ -94,6 +98,8 @@ struct Frame {
 pub struct Interp<'a> {
     pub mir: &'a MirOutput,
     frames: Vec<Frame>,
+    next_id: usize,
+    statics: BTreeMap<NodeId, usize>,
     fuel: u64,
     /// bảng kiểu (impl) — cần để chạy gọi qua trait; không có thì gọi qua trait là `Bug`
     types: Option<&'a TypesOutput>,
@@ -132,7 +138,11 @@ impl<'a> Interp<'a> {
     pub fn new(mir: &'a MirOutput, fuel: u64) -> Self {
         Interp {
             mir,
+            next_id: 1,
+            statics: BTreeMap::new(),
             frames: vec![Frame {
+                id: 0,
+                aliases: BTreeMap::new(),
                 locals: Vec::new(),
                 env: (Vec::new(), Vec::new()),
             }],
@@ -161,7 +171,7 @@ impl<'a> Interp<'a> {
         let Some(b) = self.mir.body(key) else {
             return Outcome::Bug(format!("không có thân {key}"));
         };
-        self.run(b, args)
+        self.start(b, args, (vec![], vec![]))
     }
 
     /// Công cụ ĐỐI CHIẾU (test, oracle GLIR theo instance): chạy instance `key<generics>` — môi trường kiểu của khung là tham số của thân
@@ -178,7 +188,7 @@ impl<'a> Interp<'a> {
         if env.0.len() != env.1.len() {
             return Outcome::Bug(format!("{key}: số đối số kiểu không khớp"));
         }
-        self.run_env(b, args, env)
+        self.start(b, args, env)
     }
 
     fn run(&mut self, b: &'a Body, args: Vec<V>) -> Outcome {
@@ -194,7 +204,17 @@ impl<'a> Interp<'a> {
         for (i, a) in args.into_iter().enumerate() {
             locals[i + 1] = a;
         }
-        self.frames.push(Frame { locals, env });
+        let id = self.next_id;
+        let Some(next) = id.checked_add(1) else {
+            return Outcome::Bug("hết định danh khung".into());
+        };
+        self.next_id = next;
+        self.frames.push(Frame {
+            id,
+            aliases: BTreeMap::new(),
+            locals,
+            env,
+        });
         let r = self.exec(b);
         let fr = self.frames.pop();
         match r {
@@ -562,7 +582,7 @@ impl<'a> Interp<'a> {
         let Some(t) = self.types else {
             return Ok(());
         };
-        if !t.db.glue_possible() {
+        if self.alias(place.local).is_some() || !t.db.glue_possible() {
             return Ok(());
         }
         let ty = crate::types::place_ty(b, place)
@@ -685,7 +705,7 @@ impl<'a> Interp<'a> {
         let Some(t) = self.types else {
             return false;
         };
-        if !t.db.secret_used {
+        if self.alias(p.local).is_some() || !t.db.secret_used {
             return false;
         }
         crate::types::place_ty(b, p).is_some_and(|ty| t.db.contains_secret(&self.sub_env(&ty)))
@@ -720,11 +740,23 @@ impl<'a> Interp<'a> {
                 Ok(())
             }
             StatementKind::Assign(p, rv) => {
+                if p.projection.is_empty() {
+                    let t = self.top();
+                    self.frames[t].aliases.remove(&p.local.index());
+                    if matches!(b.local(p.local).kind, LocalKind::Temp)
+                        && let Rvalue::Use(Operand::Const(Const::Item { node, .. })) = rv
+                        && let Some(&slot) = self.statics.get(node)
+                    {
+                        self.frames[t].aliases.insert(p.local.index(), slot);
+                        return Ok(());
+                    }
+                }
                 let v = self.rvalue(rv)?;
                 self.write(p, v)
             }
             StatementKind::StorageLive(l) | StatementKind::StorageDead(l) => {
                 let t = self.top();
+                self.frames[t].aliases.remove(&l.index());
                 self.frames[t].locals[l.index()] = V::Uninit;
                 Ok(())
             }
@@ -732,10 +764,23 @@ impl<'a> Interp<'a> {
         }
     }
 
+    fn alias(&self, l: Local) -> Option<usize> {
+        self.frames[self.top()].aliases.get(&l.index()).copied()
+    }
+
+    // Độ sâu có thể dùng lại sau return, định danh khung thì không.
+    fn frame_index(&self, id: usize) -> Result<usize, Flow> {
+        self.frames
+            .binary_search_by_key(&id, |f| f.id)
+            .map_err(|_| Flow::Bug(format!("tham chiếu tới khung {id} đã trả về")))
+    }
+
     /// Phân giải một chỗ thành (khung, local, đường đi).
     fn resolve(&self, p: &Place) -> Result<(usize, usize, Vec<Step>), Flow> {
-        let mut fr = self.top();
-        let mut local = p.local.index();
+        let (mut fr, mut local) = match self.alias(p.local) {
+            Some(slot) => (0, slot),
+            None => (self.frames[self.top()].id, p.local.index()),
+        };
         let mut path: Vec<Step> = Vec::new();
         for e in &p.projection {
             match e {
@@ -775,14 +820,19 @@ impl<'a> Interp<'a> {
     }
 
     fn local_usize(&self, l: Local) -> Result<usize, Flow> {
-        match &self.frames[self.top()].locals[l.index()] {
+        let (fr, i, path) = self.resolve(&Place::local(l))?;
+        match &self.get(fr, i, &path)? {
             V::Int(i, _) => usize::try_from(*i).map_err(|_| Flow::Bug("chỉ số âm".to_string())),
             other => Err(Flow::Bug(format!("chỉ số {other:?}"))),
         }
     }
 
     fn get(&self, fr: usize, local: usize, path: &[Step]) -> Result<V, Flow> {
-        let mut v = self.frames[fr].locals[local].clone();
+        let mut v = self.frames[self.frame_index(fr)?]
+            .locals
+            .get(local)
+            .ok_or_else(|| Flow::Bug("tham chiếu ngoài khung".into()))?
+            .clone();
         for st in path {
             v = match (st, v) {
                 (Step::Field(i), V::Tuple(x) | V::Adt(_, x)) => x
@@ -849,7 +899,12 @@ impl<'a> Interp<'a> {
                 },
             }
         }
-        set(&mut self.frames[fr].locals[local], path, val).map_err(Flow::Bug)
+        let index = self.frame_index(fr)?;
+        let slot = self.frames[index]
+            .locals
+            .get_mut(local)
+            .ok_or_else(|| Flow::Bug("tham chiếu ngoài khung".into()))?;
+        set(slot, path, val).map_err(Flow::Bug)
     }
 
     /// `V::Ref` trỏ tới `V::Str` ⇒ chính `V::Str` đó (FB-S17a); giá trị khác giữ nguyên
@@ -1440,25 +1495,20 @@ impl<'a> Interp<'a> {
                         Err(_) => return Err(Flow::Bug(format!("literal số thực lạ `{text}`"))),
                     }
                 }
-                // `□`: chạy thân hằng (thuần, không generic) mỗi lần dùng; `■` (trạng thái chung) ngoài phạm vi thông dịch
+                // □ tính lại mỗi lần, ■ chỉ đọc sau khi khởi tạo thành công.
                 Const::Item { node, .. } => {
-                    let mir = self.mir;
-                    let Some(cb) = mir
+                    if let Some(&slot) = self.statics.get(node) {
+                        return self.get(0, slot, &[]);
+                    }
+                    let Some(cb) = self
+                        .mir
                         .bodies
                         .iter()
                         .find(|x| x.node == *node && x.kind == BodyKind::Const)
                     else {
-                        if let Some(body) = mir
-                            .bodies
-                            .iter()
-                            .find(|x| x.node == *node && x.kind == BodyKind::Static)
-                        {
-                            return Err(Flow::Bug(format!(
-                                "backend thông dịch chưa hỗ trợ biến tĩnh ■ `{}`. Hãy chạy với --backend=llvm",
-                                body.key
-                            )));
-                        }
-                        return Err(Flow::Bug("hằng ngoài phạm vi thông dịch".to_string()));
+                        return Err(Flow::Bug(format!(
+                            "hằng thiếu thân hoặc biến tĩnh chưa khởi tạo: {node:?}"
+                        )));
                     };
                     match self.run_env(cb, Vec::new(), (Vec::new(), Vec::new())) {
                         Outcome::Value(v) => v,

@@ -1,7 +1,10 @@
 //! Đơn hình hoá + gọi qua trait + tên symbol (ADR-032 phụ lục A, bước (i)). Chạy NHỊ PHÂN THẬT và đối chiếu với thông dịch.
 //! Cần `LLVM-C.dll` trên PATH (t.sh / gate.sh đặt sẵn).
 #![cfg(feature = "llvm")]
+#[path = "support/test_dir.rs"]
+mod test_dir;
 use std::path::PathBuf;
+use test_dir::TestDir;
 
 /// hồ sơ do bộ chạy chọn (`GT_PROFILE=release` ⇒ chạy lại cả bộ ở hồ sơ release, ADR-036 Q77); mặc định dev
 fn profile_arg() -> String {
@@ -17,13 +20,8 @@ fn gritc() -> Command {
     Command::new(env!("CARGO_BIN_EXE_gritc"))
 }
 
-fn scratch(name: &str) -> PathBuf {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let d = std::env::temp_dir().join(format!("gt-gen-test-{}-{n}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("tạo thư mục tạm");
-    d
+fn scratch(name: &str) -> TestDir {
+    TestDir::new(&format!("gt-gen-test-{name}"))
 }
 
 /// (mã thoát, giá trị chuẩn hoá của `main`) theo backend
@@ -54,7 +52,6 @@ fn run(src: &str, backend: &str) -> (i32, String) {
         .strip_prefix("Int(")
         .and_then(|s| s.split(',').next())
         .map_or(val.clone(), str::to_string);
-    let _ = std::fs::remove_dir_all(&d);
     (o.status.code().unwrap_or(-1), val)
 }
 
@@ -105,7 +102,7 @@ fn one_generic_fn_two_impls_gives_distinct_results() {
     both(src, "61");
 }
 
-fn dump_ir(src: &str) -> (String, PathBuf) {
+fn dump_ir(src: &str) -> (String, PathBuf, TestDir) {
     let d = scratch("ir");
     let f = d.join("prog.gt");
     std::fs::write(&f, src).expect("ghi");
@@ -124,7 +121,7 @@ fn dump_ir(src: &str) -> (String, PathBuf) {
         "{}",
         String::from_utf8_lossy(&o.stderr)
     );
-    (std::fs::read_to_string(&ir).expect("IR"), exe)
+    (std::fs::read_to_string(&ir).expect("IR"), exe, d)
 }
 
 fn function_names(ir: &str) -> Vec<String> {
@@ -156,7 +153,7 @@ const GEN_PROG: &str = "▢ Điểm<T> { x: T }
 /// `nhân<u32>`) có symbol KHÁC nhau; bảng ánh xạ ngược `!gt.instances` giữ dạng đọc được (Unicode).
 #[test]
 fn symbols_are_ascii_distinct_and_mapped_back_to_readable_names() {
-    let (ir, _exe) = dump_ir(GEN_PROG);
+    let (ir, _exe, _dir) = dump_ir(GEN_PROG);
     let names = function_names(&ir);
     assert!(!names.is_empty(), "{ir}");
     for n in &names {
@@ -190,8 +187,8 @@ fn symbols_are_ascii_distinct_and_mapped_back_to_readable_names() {
 /// Hai lần build cùng nguồn ⇒ cùng nhị phân (thứ tự và tên instance tất định; `/Brepro`).
 #[test]
 fn building_twice_gives_identical_binaries_and_ir() {
-    let (ir1, exe1) = dump_ir(TRAIT_PROG);
-    let (ir2, exe2) = dump_ir(TRAIT_PROG);
+    let (ir1, exe1, _dir1) = dump_ir(TRAIT_PROG);
+    let (ir2, exe2, _dir2) = dump_ir(TRAIT_PROG);
     assert_eq!(ir1, ir2, "IR khác nhau giữa hai lần build");
     let a = std::fs::read(&exe1).expect("exe1");
     let b = std::fs::read(&exe2).expect("exe2");
@@ -268,11 +265,13 @@ fn build_with_fault(src: &str, fault: &str, backend_run: bool) -> (Option<i32>, 
         Fault {
             exe,
             obj: d.join("f.exe.obj"),
+            _dir: d,
         },
     )
 }
 
 struct Fault {
+    _dir: TestDir,
     exe: PathBuf,
     obj: PathBuf,
 }

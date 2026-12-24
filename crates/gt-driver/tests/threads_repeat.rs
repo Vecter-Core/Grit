@@ -3,6 +3,10 @@
 //! Kết quả từng lô ghi nối vào `STD_OUT`-kiểu: biến `THREADS_OUT=<đường dẫn tuyệt đối .jsonl>`.
 //! Đây là bằng chứng THỰC NGHIỆM (không có ThreadSanitizer/loom): KHÔNG chứng minh vắng đua dữ liệu.
 #![cfg(feature = "llvm")]
+#[path = "support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 use gt_driver::native::{build_exe_profile, run_exe_timeout};
 use gt_driver::pipeline::{attestation, mir_dump};
 use gt_driver::{Options, RunEnd, check};
@@ -21,7 +25,7 @@ fn expect_of(src: &str) -> String {
         .to_string()
 }
 
-fn build(src: &str, opt: gt_codegen_llvm::Opt, tag: &str) -> std::path::PathBuf {
+fn build(src: &str, opt: gt_codegen_llvm::Opt, tag: &str) -> (TestDir, std::path::PathBuf) {
     let inputs = [SourceInput {
         name: "main.gt".to_string(),
         text: src.to_string(),
@@ -41,15 +45,14 @@ fn build(src: &str, opt: gt_codegen_llvm::Opt, tag: &str) -> std::path::PathBuf 
         attestation(&res, &mir_dump(art))
     };
     let art = res.take_gated().expect("cổng");
-    let dir = std::env::temp_dir().join(format!("gt-thr-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("tạo");
+    let dir = TestDir::new("gt-thr");
     let exe = dir.join(format!("{tag}.exe"));
     build_exe_profile(&art, &exe, true, &att, opt).expect("dựng");
-    exe
+    (dir, exe)
 }
 
 fn repeat(name: &str, src: &str, profile: &str, opt: gt_codegen_llvm::Opt, runs: usize) {
-    let exe = build(src, opt, &format!("{name}_{}", profile.replace('-', "_")));
+    let (_dir, exe) = build(src, opt, &format!("{name}_{}", profile.replace('-', "_")));
     let want = expect_of(src);
     let mut bad: Vec<String> = Vec::new();
     let (mut min, mut max) = (Duration::MAX, Duration::ZERO);

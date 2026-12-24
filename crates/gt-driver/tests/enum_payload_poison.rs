@@ -7,6 +7,12 @@
 //! gán đè tại chỗ bằng biến thể khác theo điều kiện runtime), rồi đọc lại MỌI trường bằng `⌥` và băm. Mô hình Rust ĐỘC LẬP tính băm;
 //! thông dịch MIR VÀ exe LLVM (dev, release, release-o2) phải khớp.
 //! Xanh KHÔNG chứng minh vắng lỗi: chỉ là bằng chứng thực nghiệm trên LLVM đang liên kết (20.x) cho các dạng đã sinh.
+#[cfg(feature = "llvm")]
+#[path = "support/test_dir.rs"]
+mod test_dir;
+#[cfg(feature = "llvm")]
+use test_dir::TestDir;
+
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
 
@@ -368,8 +374,7 @@ fn run(src: &str, tag: &str) -> Vec<(String, Option<u64>)> {
             let art = res.open_gate().expect("cổng mở");
             attestation(&res, &mir_dump(art))
         };
-        let dir = std::env::temp_dir().join(format!("gt-enumpay-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("tạo thư mục");
+        let dir = TestDir::new("gt-enumpay");
         for (pname, prof) in [
             ("dev", gt_codegen_llvm::Opt::Dev),
             ("release", gt_codegen_llvm::Opt::Release),

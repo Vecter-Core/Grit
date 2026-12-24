@@ -1238,54 +1238,25 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
         deps
     }
 
-    /// Thứ tự khởi tạo static: phụ thuộc BẮC CẦU trước (DFS hậu thứ tự, ổn định theo thứ tự phát hiện). Vòng ⇒ từ chối.
+    /// Thứ tự khởi tạo static (§16, `gt_mir::static_order`). Vòng ⇒ từ chối.
     fn static_init_order(&self) -> R<Vec<NodeId>> {
-        fn visit(
-            n: NodeId,
-            deps: &BTreeMap<NodeId, BTreeSet<NodeId>>,
-            state: &mut BTreeMap<NodeId, bool>,
-            out: &mut Vec<NodeId>,
-            names: &dyn Fn(NodeId) -> String,
-        ) -> Result<(), String> {
-            match state.get(&n) {
-                Some(true) => return Ok(()),
-                Some(false) => {
-                    return Err(format!(
-                        "vòng phụ thuộc khởi tạo giữa các static (qua lời gọi hàm trong initializer): `{}`",
-                        names(n)
-                    ));
-                }
-                None => {}
-            }
-            state.insert(n, false);
-            if let Some(ds) = deps.get(&n) {
-                for d in ds {
-                    visit(*d, deps, state, out, names)?;
-                }
-            }
-            state.insert(n, true);
-            out.push(n);
-            Ok(())
-        }
         let deps: BTreeMap<NodeId, BTreeSet<NodeId>> = self
             .static_order
             .iter()
             .map(|n| (*n, self.static_deps(*n)))
             .collect();
-        let names = |n: NodeId| {
-            self.keys
-                .get(&n)
-                .cloned()
-                .unwrap_or_else(|| format!("{n:?}"))
-        };
-        let mut state = BTreeMap::new();
-        let mut out = Vec::new();
-        for n in &self.static_order {
-            if let Err(e) = visit(*n, &deps, &mut state, &mut out, &names) {
-                return unsupported(e);
-            }
-        }
-        Ok(out)
+        gt_mir::static_order::static_init_order(&deps, |n| self.keys.get(&n).cloned()).or_else(
+            |cycle| {
+                let names: Vec<_> = cycle
+                    .iter()
+                    .map(|n| self.keys.get(n).cloned().unwrap_or_else(|| format!("{n:?}")))
+                    .collect();
+                unsupported(format!(
+                    "vòng phụ thuộc khởi tạo giữa các static (qua lời gọi hàm trong initializer): `{}`",
+                    names.join("`, `")
+                ))
+            },
+        )
     }
 
     /// `!gt.attest` (module) + hằng chuỗi `gt.attestation` trong exe (để đối chiếu sau này).

@@ -118,6 +118,7 @@ pub struct Uncheckable {
     pub node: NodeId,
     pub span: Span,
     pub why: String,
+    pub domain_name: Option<String>,
 }
 
 /// Một literal nguyên không vừa kiểu.

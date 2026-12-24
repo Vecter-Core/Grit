@@ -114,3 +114,5 @@ Giữ công khai các hàm có người gọi ngoài std hay cho phép chuyển 
 ## DRVX 8(e) — Duyệt mảng/đối tượng json (2026-12-23, ĐANG MỞ)
 
 `json::Doc::child`, `key_at`, `value_at` đi lại danh sách liên kết từ đầu ở mỗi chỉ số, nên duyệt k phần tử tốn k² bước. Thêm API bước sang nút kế (ví dụ `first_child(n)` và `next_sibling(n)`, trả `Option<usize>`) không? Đề xuất: có, giữ nguyên ba hàm cũ.
+
+- **STATINT / GLG-1 (2026-12-24) — ĐÃ CHỐT (ADR-C21):** thứ tự khai báo. Giang giao kiến trúc sư phân tích và chọn. Khoá bằng `independent_statics_are_initialised_in_declaration_order` và `static_gen`.

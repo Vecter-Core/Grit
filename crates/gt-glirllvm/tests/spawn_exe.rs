@@ -1,5 +1,9 @@
 //! ADR-P2-13 §5 S11: exe của `spawn_counter.glir` (GLIR→LLVM, worker là luồng HĐH thật qua `gritrt_spawn(@gt.tramp.0, hộp)`, KHÔNG `join`) cho CÙNG kết quả
 //! với thông dịch GLIR (worker chạy háo hức). `go` quay `atomicload` tới khi bộ đếm đủ 1 + 2 + 4 = 7 (tính tay) rồi trả 7.
+#[path = "../../gt-driver/tests/support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 mod support;
 use gt_glir::interp::{Outcome, run_module};
 use gt_llvm::inkwell::context::Context;
@@ -11,8 +15,7 @@ fn spawn_counter_exe_agrees_with_the_eager_interpreter() {
     let m = gt_glir::parse(&std::fs::read_to_string(p).expect("đọc")).expect("parse");
     assert!(gt_glir::verify(&m).is_empty(), "{:?}", gt_glir::verify(&m));
     assert_eq!(run_module(&m, "go", &[], 10_000), Outcome::Value(Some(7)));
-    let dir = std::env::temp_dir().join(format!("gt-glirllvm-spawn-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("thư mục tạm");
+    let dir = TestDir::new("gt-glirllvm-spawn");
     let tm = gt_glirllvm::target_machine().expect("tm");
     let ctx = Context::create();
     let opts = gt_glirllvm::Opts {

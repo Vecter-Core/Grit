@@ -3,6 +3,9 @@
 //! Oracle: chương trình sinh ngẫu nhiên (khai báo `Secret::new`, `declassify` — có hoặc không điều kiện —, khối lồng) với MÔ HÌNH độc lập tính
 //! số lần xoá = số `declassify` thực sự chạy + số Secret còn sống lúc hết phạm vi; so với số đếm của thông dịch VÀ exe LLVM (`GRITRT_SECRET_REPORT=1`)
 //! ở hồ sơ dev, release, release-o2 (O2 không được loại bỏ thao tác xoá). Giá trị `main` trả về (tổng các giá trị đã declassify) cũng phải khớp.
+#[cfg(feature = "llvm")]
+#[path = "support/test_dir.rs"]
+mod test_dir;
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
 
@@ -229,8 +232,7 @@ fn run_bytes(src: &str, tag: &str) -> Vec<(String, Option<u64>, u64, Option<u64>
             let art = res.open_gate().expect("cổng mở");
             attestation(&res, &mir_dump(art))
         };
-        let dir = std::env::temp_dir().join(format!("gt-secret-wipe-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("tạo thư mục");
+        let dir = test_dir::TestDir::new("gt-secret-wipe");
         for (pname, prof) in [
             ("dev", gt_codegen_llvm::Opt::Dev),
             ("release", gt_codegen_llvm::Opt::Release),

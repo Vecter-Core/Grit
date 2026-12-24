@@ -2627,6 +2627,15 @@ impl Builder<'_> {
                 self.body.uncheckable.push(Uncheckable {
                     node: domain.id,
                     span: domain.span,
+                    domain_name: if let ExprKind::Path(p) = &domain.kind
+                        && matches!(self.res_of(p.id), Some(Res::Local(_)))
+                        && let [segment] = p.segments.as_slice()
+                        && let gt_ast::SegmentKind::Name(n) = &segment.kind
+                    {
+                        Some(n.clone())
+                    } else {
+                        None
+                    },
                     why: "lượng từ không có biên số nguyên `a..b`".to_string(),
                 });
                 self.assign(

@@ -3,13 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn tmp(name: &str) -> PathBuf {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let d = std::env::temp_dir().join(format!("rig-dogfood-{}-{n}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("tạo thư mục tạm");
-    d
+#[path = "../../gt-driver/tests/support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
+fn tmp(name: &str) -> TestDir {
+    TestDir::new(&format!("rig-dogfood-{name}"))
 }
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -44,7 +43,7 @@ fn reference(b: &[u8]) -> (u64, u64, u64) {
     (lines, words, b.len() as u64)
 }
 
-fn build_wc() -> PathBuf {
+fn build_wc() -> (TestDir, PathBuf) {
     let d = tmp("build");
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/wc");
     copy_dir(&src, &d);
@@ -59,7 +58,8 @@ fn build_wc() -> PathBuf {
         "rig build: {}",
         String::from_utf8_lossy(&o.stderr)
     );
-    d.join("target/wc.exe")
+    let exe = d.join("target/wc.exe");
+    (d, exe)
 }
 
 fn lcg(seed: &mut u64) -> u8 {
@@ -71,7 +71,7 @@ fn lcg(seed: &mut u64) -> u8 {
 
 #[test]
 fn wc_written_in_grit_matches_the_reference_on_many_files() {
-    let exe = build_wc();
+    let (_build, exe) = build_wc();
     let d = tmp("files");
     let mut seed = 7u64;
     let words = ["alpha", "b", "gamma_delta", "é", "日本語", "x1"];
@@ -111,7 +111,7 @@ fn wc_written_in_grit_matches_the_reference_on_many_files() {
 
 #[test]
 fn wc_handles_a_large_file_and_reports_throughput() {
-    let exe = build_wc();
+    let (_build, exe) = build_wc();
     let d = tmp("big");
     let mut seed = 99u64;
     let big: Vec<u8> = (0..32 * 1024 * 1024)
@@ -147,7 +147,7 @@ fn wc_handles_a_large_file_and_reports_throughput() {
 
 #[test]
 fn wc_error_paths_are_controlled() {
-    let exe = build_wc();
+    let (_build, exe) = build_wc();
     let d = tmp("err");
     // không có tệp ⇒ Result::Err(NotFound): lý do ra STDERR, STDOUT rỗng, thoát mã 2 (KHÔNG abort)
     let o = Command::new(&exe)
@@ -166,7 +166,10 @@ fn wc_error_paths_are_controlled() {
     );
     assert!(o.stdout.is_empty(), "lỗi không được in ra stdout");
     // đường dẫn là THƯ MỤC ⇒ lỗi hệ điều hành khác NotFound: vẫn lỗi có kiểm soát mã 2, ra stderr
-    let o = Command::new(&exe).arg(&d).output().expect("chạy");
+    let o = Command::new(&exe)
+        .arg(d.as_os_str())
+        .output()
+        .expect("chạy");
     assert_eq!(
         o.status.code(),
         Some(2),

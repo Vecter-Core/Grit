@@ -54,6 +54,15 @@ fn three_ways(name: &str) -> (support::Both, gt_driver::runner::RunReport) {
     if let Some(i) = glir_interp(&b, signed) {
         assert!(same(&i, &g), "{name}: thông dịch GLIR {i:?} ≠ exe {g:?}");
     }
+    if name.starts_with("glir_static_") && name != "glir_static_spawn_worker.gt" {
+        match support::mir_obs(art, 2_000_000) {
+            support::MirRef::Run(m) => {
+                let end = m.abort.map_or(RunEnd::Normal, RunEnd::Aborted);
+                assert_eq!((end, m.value), (g.end.clone(), g.value.clone()), "{name}");
+            }
+            support::MirRef::Skip(e) => panic!("{name}: MIR {e}"),
+        }
+    }
     let _ = std::fs::remove_dir_all(&dir);
     (b, g)
 }
@@ -75,6 +84,16 @@ fn statics_are_initialised_in_dependency_order() {
         names[0].starts_with("st.main__A") && names[1].starts_with("st.main__B"),
         "{names:?}"
     );
+}
+
+/// §16: `■` không phụ thuộc nhau khởi tạo theo thứ tự KHAI BÁO (không theo tên, không theo chỗ nhắc đầu tiên). Giá trị do `Atomic` đếm nên lộ thứ tự.
+#[test]
+fn independent_statics_are_initialised_in_declaration_order() {
+    let (_, g) = three_ways("glir_static_decl_order.gt");
+    assert_eq!(g.value.as_deref(), Some("2317"), "{g:?}");
+    // hai `■` cùng abort: `Z` khai trước nên tràn số được báo, không phải chia cho 0 của `A`
+    let (_, g) = three_ways("glir_static_two_aborts.gt");
+    assert_eq!(g.end, RunEnd::Aborted("overflow".into()), "{g:?}");
 }
 
 #[test]
