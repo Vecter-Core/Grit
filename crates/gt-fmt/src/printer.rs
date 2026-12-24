@@ -231,6 +231,10 @@ impl Fmt {
 
     fn trait_member(&mut self, m: &TraitMember, indent: usize) -> String {
         let mut lines = Self::docs(&m.docs);
+        if let Some(f) = &m.default {
+            lines.push(self.fn_decl("", &m.sig, Some(&f.body), indent));
+            return Self::join_lines(lines, indent);
+        }
         let head = self.fn_header(&m.sig, indent);
         let mut s = head;
         for c in &m.sig.contracts {

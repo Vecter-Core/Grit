@@ -1712,3 +1712,18 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Vì sao.** Đổi tên không đổi hành vi (theo tên thì có). Thêm hay bớt một chỗ nhắc trong `main` không đảo thứ tự (theo chỗ nhắc thì có). Người đọc thấy thứ tự từ trên xuống; Go dùng cùng luật. Luật chỉ dựa vào quan hệ "cần", nên cạnh trực tiếp và bao đóng bắc cầu cho cùng kết quả, khác với duyệt sâu.
 
 **Đánh đổi.** Chuyển chỗ một dòng khai báo có thể đổi lý do abort. Đổi tên tệp cũng vậy.
+## ADR-P2-19 — Edition 2, lô 7: phương thức mặc định trong trait (2026-12-24; win chọn "Làm cả hai" trên thẻ quyết định)
+
+**Bối cảnh.** `⊏ T { ƒ m(self: &Self) → u64 ! ∅ { … } }` bị E0101; mỗi `⊐` phải viết lại cùng một thân.
+
+**Cú pháp (CHỈ edition ≥ 2, không thêm ký hiệu).** Thành viên trait là `chữ_ký ;` (như cũ) hoặc `chữ_ký { thân }`. Edition 1 giữ lỗi cũ.
+
+**Ngữ nghĩa.** `⊐ T for X` không viết `m` thì `x.m()` chạy thân mặc định với `Self = X`; impl viết `m` thì bản của impl thắng, kể cả khi chính bản mặc định khác gọi `self.m()`. Thiếu hàm KHÔNG có thân vẫn E0311.
+
+**Cách hạ (khác đề xuất "chép vào mỗi impl").** Thân mặc định là MỘT hàm generic theo `Self` với ràng buộc `Self: T`; `resolve_trait_method` trả (nút thành viên trait, `[X] ++ đối số của phương thức`) khi impl được chọn không có `m`. Lý do bỏ cách chép: (1) thân chép vào impl sẽ phân giải tên theo module của impl, không phải của trait; (2) thân không impl nào dùng sẽ không được kiểm; (3) mỗi bản chép cần một bộ `NodeId` riêng vì bảng kiểu khoá theo nút. Với cách này thân được kiểm đúng một lần (kiểu, mượn, hiệu ứng) như hàm generic, và đơn hình hoá sinh bản cho từng kiểu.
+
+**Kiểm dừng.** Đồ thị instance đi qua `resolve_trait_method` nên cạnh tới bản mặc định và từ bản mặc định tới bản ghi đè được thấy. Đồ thị nút bảo thủ (khi không dựng được đồ thị instance) phải thêm thân mặc định vào tập đích của lời gọi trait. Đệ quy đi qua bản mặc định bị đối xử như đệ quy qua impl viết tay: phải bị bác trừ khi khai `div`.
+
+**Giới hạn bản đầu (fail-closed).** Thành viên trait có thân không được mang hợp đồng `⊳ ⊲ ⋈` (E0311): hàm gọi qua trait không có điểm gọi để kiểm `⊳`. Trait trong lib/core và prelude không dùng.
+
+**KHÔNG làm:** gọi tường minh bản mặc định từ bản ghi đè, supertrait, generics của trait.

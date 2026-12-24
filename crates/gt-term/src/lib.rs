@@ -90,6 +90,13 @@ fn index_items<'a>(
                     out.insert(m.id, &m.func);
                 }
             }
+            ItemKind::Trait(t) => {
+                for m in &t.members {
+                    if let Some(f) = &m.default {
+                        out.insert(m.id, f);
+                    }
+                }
+            }
             ItemKind::Const(c) => {
                 constants.insert(it.id, &c.value);
             }
@@ -687,12 +694,37 @@ fn instance_graph(
             add((i.node, i.args.clone()), &mut idx, &mut list)?;
         }
     }
+    // ADR-P2-19: thân mặc định của trait là một phương thức THẬT của mỗi impl không tự viết nó. Gieo instance cho impl cụ thể để được kiểm
+    // như phương thức viết tay (kể cả khi chưa ai gọi).
+    let mut seeded: BTreeSet<NodeId> = BTreeSet::new();
+    for imp in &t.db.impls {
+        let Some(td) = imp
+            .trait_ref
+            .as_ref()
+            .and_then(|r| t.db.traits.get(&r.trait_def))
+        else {
+            continue;
+        };
+        if imp.self_ty.has_param() {
+            continue;
+        }
+        for m in &td.members {
+            if td.defaults.contains(&m.node)
+                && m.generics.is_empty()
+                && by_node.contains_key(&m.node)
+                && !imp.members.iter().any(|x| x.name == m.name)
+            {
+                add((m.node, vec![imp.self_ty.clone()]), &mut idx, &mut list)?;
+                seeded.insert(m.node);
+            }
+        }
+    }
     // V3-35: hàm generic KHÔNG có instance nào (chưa được gọi) vẫn phải vào đồ thị, với đối số = chính các tham số kiểu ("mẫu"):
     // đệ quy vô hạn trong hàm generic chưa gọi không được lọt E0703/E0702.
     let with_inst: BTreeSet<NodeId> = t.instances.iter().map(|i| i.node).collect();
     for b in bodies {
         let ps = t.db.fn_params(b.node);
-        if !ps.is_empty() && !with_inst.contains(&b.node) {
+        if !ps.is_empty() && !with_inst.contains(&b.node) && !seeded.contains(&b.node) {
             add(
                 (b.node, ps.into_iter().map(Ty::Param).collect()),
                 &mut idx,
@@ -984,6 +1016,7 @@ fn takes_fn_param(t: &TypesOutput, node: NodeId) -> bool {
             .values()
             .map(|(sig, _)| sig)
             .chain(t.db.impls.iter().flat_map(|imp| imp.members.iter()))
+            .chain(t.db.traits.values().flat_map(|td| td.members.iter()))
             .find(|sig| sig.node == node);
     match sig {
         Some(sig) => sig.params.iter().any(may_hold_fn),
@@ -1009,6 +1042,13 @@ fn conservative_graph(
                     .is_some_and(|tr| tr.trait_def == trait_def)
             })
             .flat_map(|i| i.members.iter().map(|mm| mm.node))
+            // ADR-P2-19: cả thân mặc định của trait
+            .chain(
+                t.db.traits
+                    .get(&trait_def)
+                    .into_iter()
+                    .flat_map(|td| td.defaults.iter().copied()),
+            )
             .collect()
     };
     let mut adj: Vec<Vec<usize>> = vec![Vec::new(); bodies.len()];

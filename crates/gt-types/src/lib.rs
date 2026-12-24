@@ -287,6 +287,30 @@ struct Outputs {
     prelude_contracts: Vec<BodyRef>,
 }
 
+impl collect::Env<'_> {
+    /// Tham số kiểu "bên ngoài" và `Self` của một thân: của impl, của thân mặc định (`Self: Trait`), hoặc không có.
+    pub(crate) fn body_header(
+        &self,
+        f: &collect::FnBody<'_>,
+    ) -> (Vec<collect::GParam>, Option<Ty>) {
+        if let Some((node, trait_def)) = f.default_of {
+            let id = ParamId {
+                owner: node,
+                index: SELF_INDEX,
+            };
+            let bounds = vec![collect::TraitRef { trait_def }];
+            return (vec![collect::GParam { id, bounds }], Some(Ty::Param(id)));
+        }
+        match f.impl_idx {
+            Some(i) => (
+                self.db.impls[i].generics.clone(),
+                Some(self.db.impls[i].self_ty.clone()),
+            ),
+            None => (Vec::new(), None),
+        }
+    }
+}
+
 fn run(resolve: &ResolveOutput, names: Vec<String>, edition: u32) -> Outputs {
     let mut env = Env::new(resolve, names);
     env.edition = edition;
@@ -303,13 +327,7 @@ fn run(resolve: &ResolveOutput, names: Vec<String>, edition: u32) -> Outputs {
                 .iter()
                 .any(|c| c.kind != gt_ast::ContractKind::Variant)
         {
-            let (impl_gens, self_ty) = match f.impl_idx {
-                Some(i) => (
-                    env.db.impls[i].generics.clone(),
-                    Some(env.db.impls[i].self_ty.clone()),
-                ),
-                None => (Vec::new(), None),
-            };
+            let (impl_gens, self_ty) = env.body_header(f);
             check::Checker::check_fn_contracts(&mut env, f, &impl_gens, self_ty);
             prelude_contracts.push(BodyRef {
                 node: f.node,
@@ -321,13 +339,7 @@ fn run(resolve: &ResolveOutput, names: Vec<String>, edition: u32) -> Outputs {
         if env.is_prelude(f.node.file()) || f.body.is_none() {
             continue;
         }
-        let (impl_gens, self_ty) = match f.impl_idx {
-            Some(i) => (
-                env.db.impls[i].generics.clone(),
-                Some(env.db.impls[i].self_ty.clone()),
-            ),
-            None => (Vec::new(), None),
-        };
+        let (impl_gens, self_ty) = env.body_header(f);
         check::Checker::check_fn(&mut env, f, &impl_gens, self_ty);
     }
     env.validate_contracts();

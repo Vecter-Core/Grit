@@ -38,9 +38,7 @@ impl Env<'_> {
                 continue;
             }
             let mut ps: Vec<ParamId> = Vec::new();
-            if let Some(i) = f.impl_idx {
-                ps.extend(self.db.impls[i].generics.iter().map(|g| g.id));
-            }
+            ps.extend(self.body_header(f).0.iter().map(|g| g.id));
             ps.extend(f.sig.generics.iter().map(|g| g.id));
             if ps.is_empty() {
                 roots.push(f.node);

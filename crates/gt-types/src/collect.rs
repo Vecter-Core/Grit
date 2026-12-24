@@ -157,6 +157,8 @@ pub struct FnSigInfo {
 pub struct TraitDef {
     pub node: NodeId,
     pub members: Vec<FnSigInfo>,
+    /// Nút của các thành viên có thân mặc định (ADR-P2-19).
+    pub defaults: std::collections::BTreeSet<NodeId>,
     pub lang: Option<Lang>,
 }
 
@@ -228,6 +230,8 @@ pub(crate) struct FnBody<'a> {
     pub module: DefId,
     /// Chỉ số trong `impls` nếu là thành viên impl.
     pub impl_idx: Option<usize>,
+    /// Thân mặc định của trait (ADR-P2-19): (nút của `⊏`, trait). Hàm generic theo `Self: Trait`.
+    pub default_of: Option<(NodeId, DefId)>,
     /// Lifetime trong phạm vi của thân (của impl/trait chứa và của chính hàm).
     pub lts: Vec<String>,
     pub key: String,
@@ -929,6 +933,7 @@ impl<'a> Env<'a> {
                             TraitDef {
                                 node: item.id,
                                 members: Vec::new(),
+                                defaults: Default::default(),
                                 lang,
                             },
                         );
@@ -1417,6 +1422,7 @@ impl<'a> Env<'a> {
             ast_sig: &f.sig,
             module,
             impl_idx: None,
+            default_of: None,
             lts,
             key,
         });
@@ -1450,15 +1456,22 @@ impl<'a> Env<'a> {
             self.fn_items.push(FnBody {
                 sig: info,
                 node: m.id,
-                body: None,
+                body: m.default.as_ref().map(|f| &f.body),
                 ast_sig: &m.sig,
                 module,
                 impl_idx: None,
+                default_of: m.default.is_some().then_some((item.id, d)),
                 lts,
                 key: format!("{tkey}::{}", m.sig.name.name),
             });
         }
         if let Some(td) = self.db.traits.get_mut(&d) {
+            td.defaults = t
+                .members
+                .iter()
+                .filter(|m| m.default.is_some())
+                .map(|m| m.id)
+                .collect();
             td.members = members;
         }
     }
@@ -1556,6 +1569,7 @@ impl<'a> Env<'a> {
                 ast_sig: &m.func.sig,
                 module,
                 impl_idx: Some(idx),
+                default_of: None,
                 lts,
                 key: format!("{ikey}::{}", m.func.sig.name.name),
             });

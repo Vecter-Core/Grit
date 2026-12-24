@@ -227,11 +227,20 @@ impl TypeDb {
         self_ty: &Ty,
         method_args: &[Ty],
     ) -> Option<(NodeId, Vec<Ty>)> {
-        let name = &self.traits.get(&trait_def)?.members.get(member)?.name;
+        let td = self.traits.get(&trait_def)?;
+        let decl = td.members.get(member)?;
         let (ii, mut all) = self.select_impl(trait_def, self_ty)?;
-        let m = self.impls[ii].members.iter().find(|m| &m.name == name)?;
+        let node = match self.impls[ii].members.iter().find(|m| m.name == decl.name) {
+            Some(m) => m.node,
+            // ADR-P2-19: impl không viết ⇒ thân mặc định, instance theo `[Self] ++ đối số phương thức`
+            None if td.defaults.contains(&decl.node) => {
+                all = vec![self_ty.clone()];
+                decl.node
+            }
+            None => return None,
+        };
         all.extend(method_args.iter().cloned());
-        Some((m.node, all))
+        Some((node, all))
     }
 
     /// Thứ tự tham số kiểu của instance của hàm/thành viên `node`: generics của impl (nếu có) rồi của hàm.
@@ -247,6 +256,21 @@ impl TypeDb {
                         .map(|g| g.id)
                         .collect();
                 }
+            }
+        }
+        for td in self.traits.values() {
+            if let Some(m) = td
+                .members
+                .iter()
+                .find(|m| m.node == node && td.defaults.contains(&node))
+            {
+                let this = crate::ty::ParamId {
+                    owner: td.node,
+                    index: crate::ty::SELF_INDEX,
+                };
+                return std::iter::once(this)
+                    .chain(m.generics.iter().map(|g| g.id))
+                    .collect();
             }
         }
         for (sig, _) in self.fns.values() {

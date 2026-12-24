@@ -89,6 +89,7 @@ impl Env<'_> {
         }
         for t in &td.members {
             match imp.members.iter().find(|m| m.name == t.name) {
+                None if td.defaults.contains(&t.node) => {}
                 None => {
                     self.err(
                         "E0311",
@@ -582,6 +583,26 @@ impl Env<'_> {
 
 impl Env<'_> {
     pub(crate) fn validate_contracts(&mut self) {
+        // ADR-P2-19: thân mặc định chưa được mang `⊳`/`⊲` (gọi qua trait không có điểm gọi để kiểm)
+        let bad: Vec<_> = self
+            .db
+            .traits
+            .values()
+            .flat_map(|td| {
+                td.members
+                    .iter()
+                    .filter(|m| m.has_contracts && td.defaults.contains(&m.node))
+                    .map(|m| (m.node, m.span, m.name.clone()))
+            })
+            .collect();
+        for (node, span, name) in bad {
+            self.err(
+                "E0311",
+                node,
+                span,
+                format!("hàm mặc định `{name}` của trait chưa được có hợp đồng `⊳`/`⊲`"),
+            );
+        }
         for idx in 0..self.db.impls.len() {
             let imp = &self.db.impls[idx];
             let Some(tr) = &imp.trait_ref else { continue };

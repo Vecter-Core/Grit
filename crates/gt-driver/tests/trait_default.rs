@@ -1,0 +1,215 @@
+//! Phương thức mặc định trong trait (edition 2, ADR-P2-19).
+#[cfg(feature = "llvm")]
+#[path = "support/test_dir.rs"]
+mod test_dir;
+#[cfg(feature = "llvm")]
+use test_dir::TestDir;
+
+use gt_driver::{CheckResult, Options, RunEnd, check};
+use gt_resolve::SourceInput;
+
+fn checked(src: &str, edition: u32) -> CheckResult {
+    let opts = Options {
+        edition,
+        ..Options::default()
+    };
+    check(
+        &[SourceInput {
+            name: "main.gt".to_string(),
+            text: src.to_string(),
+        }],
+        &opts,
+    )
+    .expect("đầu vào hợp lệ")
+}
+
+fn errors(src: &str, edition: u32) -> Vec<String> {
+    let mut v: Vec<String> = checked(src, edition)
+        .report
+        .diagnostics
+        .iter()
+        .map(|d| d.code.as_str().to_string())
+        .filter(|c| c.starts_with('E'))
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// giá trị `main` trả về, trên thông dịch MIR và (khi có) exe LLVM
+fn run(src: &str, want: u64) {
+    let mut res = checked(src, 2);
+    let errs: Vec<String> = res
+        .report
+        .diagnostics
+        .iter()
+        .filter(|d| d.code.as_str().starts_with('E'))
+        .map(|d| format!("{}: {}", d.code.as_str(), d.message))
+        .collect();
+    assert!(errs.is_empty(), "gritc từ chối: {errs:?}\n{src}");
+    let want = want.to_string();
+    // thông dịch in `Int(n, U64)`, exe in `n`
+    let number = |v: Option<String>| {
+        let v = v.unwrap_or_default();
+        let v = v.strip_prefix("Int(").unwrap_or(&v);
+        v.split(',').next().unwrap_or_default().to_string()
+    };
+    #[cfg(feature = "llvm")]
+    {
+        use gt_driver::pipeline::{attestation, mir_dump};
+        let att = {
+            let art = res.open_gate().expect("cổng mở");
+            attestation(&res, &mir_dump(art))
+        };
+        let dir = TestDir::new("gt-traitdef");
+        for prof in [gt_codegen_llvm::Opt::Dev, gt_codegen_llvm::Opt::ReleaseO2] {
+            let exe = dir.join("t.exe");
+            gt_driver::native::build_exe_profile(
+                res.open_gate().expect("cổng"),
+                &exe,
+                true,
+                &att,
+                prof,
+            )
+            .unwrap_or_else(|e| panic!("backend lỗi: {e}\n{src}"));
+            let r =
+                gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(30)));
+            let _ = std::fs::remove_file(&exe);
+            assert_eq!(r.end, RunEnd::Normal, "exe {:?}\n{src}", r.end);
+            assert_eq!(number(r.value), want, "exe\n{src}");
+        }
+    }
+    let art = res.take_gated().expect("cổng mở");
+    let r = gt_driver::runner::run_main(art);
+    assert_eq!(r.end, RunEnd::Normal, "thông dịch {:?}\n{src}", r.end);
+    assert_eq!(number(r.value), want, "thông dịch\n{src}");
+}
+
+const SHAPE: &str = "⊏ Shape {
+  ƒ area(&self) → u64 ! ∅;
+  ƒ twice(&self) → u64 ! ∅ { self.area() *% 2u64 }
+  ƒ four(&self) → u64 ! ∅ { self.twice() *% 2u64 }
+}
+▢ Sq { a: u64 }
+▢ Odd { a: u64 }
+⊐ Shape for Sq { ƒ area(&self) → u64 ! ∅ { self.a *% self.a } }
+⊐ Shape for Odd {
+  ƒ area(&self) → u64 ! ∅ { self.a }
+  ƒ twice(&self) → u64 ! ∅ { self.a +% 100u64 }
+}
+";
+
+#[test]
+fn an_impl_without_the_method_runs_the_default_and_an_override_wins() {
+    // Sq(3): area 9, twice 18 (mặc định), four 36. Odd(5): twice 105 (ghi đè), four 210 (mặc định gọi bản ghi đè)
+    let src = format!(
+        "{SHAPE}ƒ main() → u64 ! ∅ {{ s ≔ Sq {{ a: 3u64 }}; o ≔ Odd {{ a: 5u64 }}; s.twice() +% s.four() *% 1000u64 +% o.four() *% 1000000u64 }}\n"
+    );
+    run(&src, 18 + 36 * 1000 + 210 * 1_000_000);
+}
+
+#[test]
+fn a_default_method_is_reached_through_a_generic_bound() {
+    let src = format!(
+        "{SHAPE}ƒ g<T: Shape>(x: &T) → u64 ! ∅ {{ x.four() }}
+ƒ main() → u64 ! ∅ {{ s ≔ Sq {{ a: 2u64 }}; o ≔ Odd {{ a: 1u64 }}; g(&s) *% 1000u64 +% g(&o) }}\n"
+    );
+    run(&src, 16 * 1000 + 202);
+}
+
+#[test]
+fn a_default_method_may_have_its_own_type_parameters_and_arguments() {
+    let src = "⊏ Tag {
+  ƒ id(&self) → u64 ! ∅;
+  ƒ pick<U: Tag>(&self, o: &U, n: u64) → u64 ! ∅ { self.id() *% 100u64 +% o.id() *% 10u64 +% n }
+}
+▢ A { }
+▢ B { }
+⊐ Tag for A { ƒ id(&self) → u64 ! ∅ { 1u64 } }
+⊐ Tag for B { ƒ id(&self) → u64 ! ∅ { 2u64 } }
+ƒ main() → u64 ! ∅ { a ≔ A { }; b ≔ B { }; a.pick(&b, 3u64) *% 1000u64 +% b.pick(&a, 4u64) }
+";
+    run(src, 123 * 1000 + 214);
+}
+
+#[test]
+fn edition_1_keeps_rejecting_a_body_in_a_trait() {
+    assert_eq!(errors(SHAPE, 1), ["E0101"]);
+}
+
+#[test]
+fn a_method_without_a_default_is_still_required() {
+    let src = "⊏ T { ƒ a(&self) → u64 ! ∅; ƒ b(&self) → u64 ! ∅ { 1u64 } }
+▢ X { }
+⊐ T for X { }
+ƒ main() ! ∅ { }
+";
+    assert_eq!(errors(src, 2), ["E0311"]);
+}
+
+#[test]
+fn a_default_body_is_checked_even_when_nothing_uses_it() {
+    for (body, code) in [
+        ("{ true }", "E0302"),
+        ("{ self.missing() }", "E0303"),
+        ("{ 7u64 }", ""),
+    ] {
+        let src = format!("⊏ T {{ ƒ b(&self) → u64 ! ∅ {body} }}\nƒ main() ! ∅ {{ }}\n");
+        let got = errors(&src, 2);
+        assert_eq!(got.is_empty(), code.is_empty(), "{src}{got:?}");
+    }
+}
+
+#[test]
+fn recursion_through_a_default_method_is_rejected() {
+    // mặc định → bản của impl → mặc định
+    let cycle = "⊏ T {
+  ƒ a(&self) → u64 ! ∅ { self.b() }
+  ƒ b(&self) → u64 ! ∅;
+}
+▢ X { }
+⊐ T for X { ƒ b(&self) → u64 ! ∅ { self.a() } }
+ƒ main() ! ∅ { }
+";
+    // mặc định tự gọi mình
+    let own = "⊏ T { ƒ a(&self) → u64 ! ∅ { self.a() } }
+▢ X { }
+⊐ T for X { }
+ƒ main() ! ∅ { }
+";
+    // hai mặc định gọi nhau, qua ràng buộc generic
+    let pair = "⊏ T {
+  ƒ a(&self) → u64 ! ∅ { g(self) }
+  ƒ b(&self) → u64 ! ∅ { self.a() }
+}
+ƒ g<U: T>(x: &U) → u64 ! ∅ { x.b() }
+▢ X { }
+⊐ T for X { }
+ƒ main() ! ∅ { }
+";
+    for src in [cycle, own, pair] {
+        let got = errors(src, 2);
+        assert!(
+            got.iter().any(|c| c.starts_with("E07")),
+            "phải bị bộ kiểm dừng bác: {got:?}\n{src}"
+        );
+    }
+}
+
+#[test]
+fn a_default_method_may_not_carry_contracts() {
+    let src = "⊏ T { ƒ a(&self, n: u64) → u64 ! ∅ ⊳ n < 10u64 { n +% 1u64 } }
+ƒ main() ! ∅ { }
+";
+    assert_eq!(errors(src, 2), ["E0311"]);
+}
+
+#[test]
+fn a_default_body_may_not_exceed_its_declared_effects() {
+    let src = "■ N: u64 ≔ 0u64;
+ƒ spin() ! {div} { ⟳ true { } }
+⊏ T { ƒ a(&self) → u64 ! ∅ { spin(); 0u64 } }
+ƒ main() ! ∅ { }
+";
+    assert!(!errors(src, 2).is_empty(), "{:?}", errors(src, 2));
+}
