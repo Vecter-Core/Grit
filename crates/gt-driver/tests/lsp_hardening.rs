@@ -228,6 +228,7 @@ fn symlinked_source_files_are_read_like_gritc_check() {
 }
 
 /// Mở `docs` (tên, văn bản) trong thư mục mới có sẵn `disk`; trả (khung ra, uri từng tài liệu).
+#[cfg(unix)]
 fn session(
     tag: &str,
     disk: &[(&str, &str)],
@@ -253,6 +254,7 @@ fn session(
     (out, uris)
 }
 
+#[cfg(unix)]
 fn last_codes(out: &[Value], uri: &str) -> Vec<String> {
     let last = out
         .iter()
@@ -266,7 +268,9 @@ fn last_codes(out: &[Value], uri: &str) -> Vec<String> {
         .collect()
 }
 
+#[cfg(unix)]
 const HELPER: &str = "◈ ƒ two() → u32 ! ∅ { 2u32 }\n";
+#[cfg(unix)]
 const CALLER: &str = "⇲ my_util::two;\nƒ main() → u32 ! ∅ { two() }\n";
 
 /// FB-LSPZ-1: hai tệp cùng tên module ⇒ `gritc check` từ chối; LSP không được bỏ một tệp rồi báo sạch.
