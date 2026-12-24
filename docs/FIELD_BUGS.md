@@ -1539,3 +1539,7 @@ Nguồn: Gemini (n49). (1) Ứng viên đồng dư modulo `m` hỏi kernel `m - 
 ### FB-LOWX-1 (2026-12-23) — `main` trả tổng hợp lớn không dựng được bằng LLVM
 
 Nguồn: Codex (XRC-LOW). `ƒ main() → [i64; 1025]` qua `check` nhưng `build` ra E1101 ở cả ba hồ sơ: điểm vào không truyền ô đích ẩn của quy ước trả gián tiếp (V4-38d). Guard chặn nên không sinh tệp chạy sai.
+
+### FB-IDXP-1 (2026-12-24) — mượn một phần của giá trị không phải biến bị coi là move
+
+Nguồn: kiến trúc sư, khi thử enum có `i128` trong `■`. `&T[0]` (`■ T` có phần tử không Copy), `T[0].v`, `&f()[1]`, `f()[1].v`, `f()[1].m()` bị E0407 oan; `■` là struct chứa `Atomic` qua `check` nhưng `F.a.store(…)` không dựng được. Gốc: bộ hạ MIR move phần tử ra một ô tạm riêng rồi mới mượn. Nay `X[i]`/`X.f` luôn là chỗ trong ô tạm chứa cả `X` (sống hết câu lệnh, hoặc hết khối với `x ≔ &f()[i]`), nên mọi phần được huỷ theo thứ tự khai báo như Rust. Vẫn chặn: move `T[0]` ra khỏi `■` (E0407), `&!T[0]` (E0308), trả `&f()[i]` ra khỏi hàm (E0404). Còn lại: `b ≔ A` với `■ A` không Copy vẫn được đọc như một bản sao, và LLVM từ chối (mã 3) khi `A` chứa `Atomic`/`Mutex`/`Cell`; Rust từ chối cả hai lúc kiểm.

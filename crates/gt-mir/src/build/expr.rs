@@ -321,15 +321,13 @@ impl Builder<'_> {
                         op: op @ (UnaryOp::Borrow | UnaryOp::BorrowMut),
                         operand,
                     } if !b.is_place_expr(operand) => b.with_at(init, |b| {
-                        let ty = b.ty_of(operand)?;
-                        let t = b.extended_temp(ty);
-                        b.expr_into(&Place::local(t), operand)?;
+                        let p = b.place_of(operand, true)?;
                         let k = if *op == UnaryOp::Borrow {
                             BorrowKind::Shared
                         } else {
                             BorrowKind::Unique
                         };
-                        let rv = b.new_borrow(k, Place::local(t));
+                        let rv = b.new_borrow(k, p);
                         // F-unsize (phát hiện khi viết test layout, 2026-11-24): `sl: &[u32] ≔ &[1, 2, 3]` — nhánh kéo dài tạm này đi trước phép ép unsize ⇒ MIR sai kiểu (ICE)
                         match b.unsize_target(init) {
                             Some(unique) => {
@@ -414,6 +412,11 @@ impl Builder<'_> {
     }
 
     pub(crate) fn as_place(&mut self, e: &Expr) -> R<Place> {
+        self.place_of(e, false)
+    }
+
+    /// Chỗ của `e`. Gốc không phải chỗ ⇒ ô tạm chứa CẢ gốc, sống hết câu lệnh, hoặc hết khối khi `extend` (`x ≔ &f()[i]`).
+    fn place_of(&mut self, e: &Expr, extend: bool) -> R<Place> {
         self.with_at(e, |b| match &e.kind {
             ExprKind::Path(p) => match b.res_of(p.id) {
                 Some(Res::Local(id)) => match b.vars.get(&id) {
@@ -421,39 +424,36 @@ impl Builder<'_> {
                     None => ice(format!("biến {id:?} chưa được khai báo trong MIR")),
                 },
                 Some(Res::SelfValue) => Ok(Place::local(Local(1))),
-                _ => b.temp_place(e),
+                _ => b.temp_place(e, extend),
             },
-            ExprKind::Field { base, name } => b.field_place(base, name),
-            ExprKind::Index { base, index } => b.index_place(base, index),
+            ExprKind::Field { base, name } => b.field_place(base, name, extend),
+            ExprKind::Index { base, index } => b.index_place(base, index, extend),
             ExprKind::Unary {
                 op: UnaryOp::Deref,
                 operand,
             } => {
-                let p = if b.is_place_expr(operand) {
-                    b.as_place(operand)?
-                } else {
-                    b.temp_place(operand)?
-                };
+                let p = b.place_of(operand, extend)?;
                 Ok(p.project(PlaceElem::Deref))
             }
-            _ => b.temp_place(e),
+            _ => b.temp_place(e, extend),
         })
     }
 
-    fn temp_place(&mut self, e: &Expr) -> R<Place> {
+    fn temp_place(&mut self, e: &Expr, extend: bool) -> R<Place> {
         let ty = self.ty_of(e)?;
-        let t = self.temp(ty);
+        let t = if extend {
+            self.extended_temp(ty)
+        } else {
+            self.temp(ty)
+        };
         self.expr_into(&Place::local(t), e)?;
         Ok(Place::local(t))
     }
 
     /// Chỗ của `base` sau khi bỏ mọi lớp tham chiếu (autoderef), cùng kiểu cuối.
-    fn autoderef_place(&mut self, base: &Expr) -> R<(Place, Ty)> {
-        let mut p = if self.is_place_expr(base) {
-            self.as_place(base)?
-        } else {
-            self.temp_place(base)?
-        };
+    fn autoderef_place(&mut self, base: &Expr, extend: bool) -> R<(Place, Ty)> {
+        // `X[i]`, `X.f` với `X` không phải chỗ: chỗ nằm trong ô tạm chứa CẢ `X`, không move phần đó ra ô riêng (FB-IDXP-1)
+        let mut p = self.place_of(base, extend)?;
         let mut ty = self.ty_of(base)?;
         while let Ty::Ref(_, inner) = ty {
             p = p.project(PlaceElem::Deref);
@@ -462,8 +462,8 @@ impl Builder<'_> {
         Ok((p, ty))
     }
 
-    fn field_place(&mut self, base: &Expr, name: &FieldName) -> R<Place> {
-        let (p, ty) = self.autoderef_place(base)?;
+    fn field_place(&mut self, base: &Expr, name: &FieldName, extend: bool) -> R<Place> {
+        let (p, ty) = self.autoderef_place(base, extend)?;
         match (&ty, name) {
             (Ty::Tuple(v), FieldName::Index(i)) => {
                 let k = i.value as usize;
@@ -572,8 +572,8 @@ impl Builder<'_> {
         )
     }
 
-    fn index_place(&mut self, base: &Expr, index: &Expr) -> R<Place> {
-        let (p, ty) = self.autoderef_place(base)?;
+    fn index_place(&mut self, base: &Expr, index: &Expr, extend: bool) -> R<Place> {
+        let (p, ty) = self.autoderef_place(base, extend)?;
         if !matches!(ty, Ty::Array(..) | Ty::Slice(_)) {
             return ice(format!("đánh chỉ số kiểu {ty:?}"));
         }
@@ -1261,11 +1261,7 @@ impl Builder<'_> {
                 Ok(Rvalue::Use(self.operand_of(p, ty)))
             }
             UnaryOp::Borrow | UnaryOp::BorrowMut => {
-                let p = if self.is_place_expr(operand) {
-                    self.as_place(operand)?
-                } else {
-                    self.temp_place(operand)?
-                };
+                let p = self.as_place(operand)?;
                 let k = if op == UnaryOp::Borrow {
                     BorrowKind::Shared
                 } else {
@@ -1424,11 +1420,7 @@ impl Builder<'_> {
         }
         let mut refs = Vec::with_capacity(2);
         for side in [lhs, rhs] {
-            let p = if self.is_place_expr(side) {
-                self.as_place(side)?
-            } else {
-                self.temp_place(side)?
-            };
+            let p = self.as_place(side)?;
             let r = self.temp(Ty::Ref(false, Box::new(ty.clone())));
             let rv = self.new_borrow(BorrowKind::Shared, p);
             self.assign(Place::local(r), rv);
@@ -1514,11 +1506,7 @@ impl Builder<'_> {
         };
         let mut refs = Vec::with_capacity(2);
         for side in [lhs, rhs] {
-            let mut p = if self.is_place_expr(side) {
-                self.as_place(side)?
-            } else {
-                self.temp_place(side)?
-            };
+            let mut p = self.as_place(side)?;
             for _ in 0..derefs {
                 p = p.project(PlaceElem::Deref);
             }
@@ -1740,11 +1728,7 @@ impl Builder<'_> {
                 let incl = self.db.lang.get(&Lang::RangeInclusive) == Some(d);
                 let order = self.range_field_order(*d)?;
                 let (si, ei) = if order { (0, 1) } else { (1, 0) };
-                let p = if self.is_place_expr(rhs) {
-                    self.as_place(rhs)?
-                } else {
-                    self.temp_place(rhs)?
-                };
+                let p = self.as_place(rhs)?;
                 (
                     Operand::Copy(p.project(PlaceElem::Field(si, el.clone()))),
                     Operand::Copy(p.project(PlaceElem::Field(ei, el))),
@@ -1981,11 +1965,7 @@ impl Builder<'_> {
             && let Some(site) = self.t.sites.get(&e.id).cloned()
             && site.method_syntax
         {
-            let mut recv = if self.is_place_expr(base) {
-                self.as_place(base)?
-            } else {
-                self.temp_place(base)?
-            };
+            let mut recv = self.as_place(base)?;
             for _ in 0..site.derefs {
                 recv = recv.project(PlaceElem::Deref);
             }
@@ -2292,7 +2272,7 @@ impl Builder<'_> {
                     }
                     Place::local(t)
                 } else {
-                    self.temp_place(iter)?
+                    self.temp_place(iter, false)?
                 };
                 self.pending_loop = saved_loop;
                 let base = s.project(PlaceElem::Deref);
@@ -2369,11 +2349,7 @@ impl Builder<'_> {
                     _ => {
                         let order = self.range_field_order(*d)?;
                         let (si, ei) = if order { (0, 1) } else { (1, 0) };
-                        let p = if self.is_place_expr(iter) {
-                            self.as_place(iter)?
-                        } else {
-                            self.temp_place(iter)?
-                        };
+                        let p = self.as_place(iter)?;
                         (
                             Operand::Copy(p.project(PlaceElem::Field(si, el.clone()))),
                             Operand::Copy(p.project(PlaceElem::Field(ei, el.clone()))),
