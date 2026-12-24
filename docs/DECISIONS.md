@@ -1596,3 +1596,19 @@ P5 (sound, không complete: từ chối `e?` trong hàm không trả `Option`/`R
 **Kiểu:** mọi alternative kiểm với CÙNG kiểu của vị trí. **Vét cạn (M4):** hàng có `Or` ở đầu cột được KHAI TRIỂN thành mỗi alternative một hàng trước khi xét ctor (Maranget) — alternative lồng sâu được khai triển khi lên đầu cột; không đổi thuật toán lõi. **Hạ (M5):** thử lần lượt từng alternative, alternative i hỏng ⇒ thử i+1, alternative cuối hỏng ⇒ `fail` của pattern bao ngoài; bất kỳ alternative khớp ⇒ đi tiếp tại khối chung. Không đổi MIR (chỉ `Discriminant`/`SwitchInt`/so sánh có sẵn).
 **Điều kiện:** mã lỗi mới E0322 vào `error_codes.md` + `docs/errors/E0322.md` (≥ 3 fail, ≥ 3 pass); spec cùng commit; mẫu `tests/ed2`; fmt round-trip; oracle ngẫu nhiên (mô hình độc lập tính nhánh nào được chọn; thông dịch + LLVM 3 hồ sơ); đột biến tự động (≥ nửa); đặc biệt kiểm vét cạn có `Or` bằng oracle vét cạn trên miền nhỏ (so với bản khai triển tay); `FREEZE.md` ghi giờ fuzz lexer/parser tính lại.
 **KHÔNG làm (lô sau):** bind trong or-pattern; guard `if`; `|` ở đầu nhánh (`| a | b`); `|` trong `let` không phân rã.
+
+## ADR-M8-01 — Đệ quy tương hỗ: cạnh giữ nguyên độ đo được phép nếu mọi chu trình có một cạnh giảm (2026-12-24; lệnh Giang "phát triển tiếp Grit")
+
+**Bối cảnh.** ADR-026 §1(c) đòi MỌI lời gọi trong một SCC đệ quy làm biến thể giảm nghiêm ngặt. Chương trình đúng như bộ phân tích đệ quy xuống (`expr → term → factor` giữ nguyên vị trí, chỉ `factor → expr` tiêu đầu vào) bị E0702 oan (`KNOWN_LIMITATIONS`, dogfood JSON (b); `DOGFOOD` #12).
+
+**Quyết định.** D12 không đổi: mọi hàm trong SCC vẫn cần `↓` (hoặc `div`). Đổi nghĩa vụ ở lời gọi trong SCC. Gọi `m_f` là biến thể của `f` tính tại giá trị lúc vào:
+1. Lời gọi `f → g` là **giảm** nếu chứng minh được `m_g(đối số) < m_f` và `0 ≤ m_g(đối số)` (như cũ).
+2. Nếu không, nó là **giữ** nếu chứng minh được `m_g(đối số) ≤ m_f` và `0 ≤ m_g(đối số)`.
+3. Không giảm cũng không giữ ⇒ E0702 (như cũ).
+4. Đồ thị gồm các hàm và riêng các cạnh giữ phải KHÔNG có chu trình. Cạnh giữ nào nằm trên một chu trình cạnh giữ (kể cả tự gọi) ⇒ E0702 tại lời gọi đó.
+
+**Vì sao đúng.** Giả sử có chuỗi lời gọi vô hạn trong SCC. Độ đo là số nguyên, không âm sau lời gọi đầu, không tăng qua mọi cạnh, nên chỉ giảm được hữu hạn lần. Từ một lúc nào đó chuỗi chỉ đi trên cạnh giữ; đồ thị hữu hạn nên phải lặp đỉnh, tức có chu trình cạnh giữ, trái với (4).
+
+**Phạm vi.** Đồ thị ở mức hàm, không theo instance generic (bảo thủ). Đệ quy qua giá trị hàm, phương thức trait, `Drop`, `spawn` và thân hợp đồng không đổi (E0703). Không có trọng số hay thứ tự ngầm giữa các hàm: một cạnh tăng vẫn bị từ chối dù cả vòng giảm. Không chứng minh cận ngăn xếp (như trước).
+
+**Hệ quả.** Chỉ chương trình trước đây bị E0702 ở lời gọi đệ quy mới được phân tích thêm một lượt; chương trình đã được chấp nhận không đổi phán quyết. Cài đặt: `ProgInfo::variant_weak` (gt-oblig) đổi mục tiêu `<` thành `≤`; `gt-term` dựng đồ thị cạnh giữ.
