@@ -1,0 +1,5 @@
+// expect: pass
+// note: D25 — pure
+ƒ pred(x: u32) → bool ! ∅ { x == 0u32 }
+ƒ apply(p: ƒ(u32) → bool ! ∅, x: u32) → u32 ! ∅ ⊳ p(x) { x }
+ƒ main() → u32 ! ∅ { apply(pred, 0u32) }

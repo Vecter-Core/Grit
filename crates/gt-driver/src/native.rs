@@ -378,11 +378,12 @@ pub fn run_exe(exe: &Path) -> RunReport {
 /// Như [`run_exe`] nhưng quá hạn ⇒ giết tiến trình và trả [`RunEnd::Limit`] (dùng cho kiểm thử ngẫu nhiên: không để treo).
 #[must_use]
 pub fn run_exe_timeout(exe: &Path, limit: Option<std::time::Duration>) -> RunReport {
-    run_with_output(exe, limit, false)
+    run_with_output(exe, &[], limit, false)
 }
 
 pub(crate) fn run_with_output(
     exe: &Path,
+    args: &[String],
     limit: Option<std::time::Duration>,
     json: bool,
 ) -> RunReport {
@@ -409,6 +410,7 @@ pub(crate) fn run_with_output(
             .ok()
             .and_then(|v| v.strip_prefix("rt:").map(|x| x.replace('-', "_")));
         let mut cmd = Command::new(exe);
+        cmd.args(args);
         if let Some(f) = &rt_fault {
             cmd.env("GRITRT_FAULT", f);
         }
