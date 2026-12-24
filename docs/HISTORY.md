@@ -1119,3 +1119,8 @@ Lập luận tương đương cho hai đột biến ở `regions.rs:867` (`condi
 ### HELP (2026-12-24) — `gritc run --help`, `rig new -h`, `help`
 
 Trước đây chỉ `--help`/`-h` đứng đầu mới in cách dùng, còn lại báo đối số lạ, mã 3/12. Nay nhận sau mọi lệnh, trước `--`.
+
+### MSGX3 (2026-12-24) — thông báo cú pháp cho người quen Rust
+
+64 đoạn viết kiểu Rust, mỗi đoạn một lỗi: 50 thông báo tốt hơn, không còn lỗi dây chuyền trong bộ khảo sát. Thông báo in ký hiệu kèm bí danh (`⊠` (`\break`)) thay cho tên token nội bộ; `let`, `pub fn`, `&&`, `||`, `!a`, `+=`, `&mut`, `::<T>`, `where`, `|x| …`, `◈ ƒ` trong impl và `↦ ⊠` có gợi ý viết lại. Tập chương trình được nhận và mã lỗi không đổi. Bảng hồi quy 48 dòng `msgx3_rust_syntax` đỏ hết trên mã cũ.
+Còn lại: `break;`, `else` viết bằng chữ là định danh nên lỗi đến từ bước phân giải tên.

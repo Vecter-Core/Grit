@@ -140,6 +140,15 @@ pub enum TokenKind {
 }
 
 impl TokenKind {
+    /// Hai cách viết của ký hiệu trong mã nguồn.
+    #[must_use]
+    pub fn spellings(&self) -> Option<(char, &'static str)> {
+        SYMBOLS
+            .iter()
+            .find(|(_, _, k)| k == self)
+            .map(|(c, a, _)| (*c, *a))
+    }
+
     /// Tên token chính thức, ổn định, dùng trong `tests/lexer/*.tokens`.
     #[must_use]
     pub fn name(&self) -> &'static str {

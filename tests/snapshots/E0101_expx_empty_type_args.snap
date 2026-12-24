@@ -1,10 +1,10 @@
 # tests/fail/E0101_expx_empty_type_args.gt: 1 chẩn đoán
 
 ## [1] human
-error[E0101]: mong đợi đối số kiểu (danh sách `<>` không được rỗng), gặp token GT
+error[E0101]: mong đợi đối số kiểu (danh sách `<>` không được rỗng), gặp `>`
  --> tests/fail/E0101_expx_empty_type_args.gt:4:10
   |
 4 | ƒ f(a: S<>) → () ! ∅ { }
   |          ^
 ## [1] json
-{"code":"E0101","level":"error","message":"mong đợi đối số kiểu (danh sách `<>` không được rỗng), gặp token GT","file":"tests/fail/E0101_expx_empty_type_args.gt","span":{"start":{"offset":122,"line":4,"col":10},"end":{"offset":123,"line":4,"col":11}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
+{"code":"E0101","level":"error","message":"mong đợi đối số kiểu (danh sách `<>` không được rỗng), gặp `>`","file":"tests/fail/E0101_expx_empty_type_args.gt","span":{"start":{"offset":122,"line":4,"col":10},"end":{"offset":123,"line":4,"col":11}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
