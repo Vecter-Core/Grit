@@ -163,6 +163,8 @@ E0404_cell_cycle_ab_dangling | E0404 | `{⏎    b: [N; 1] ≔ [N { v: 7, next: C
 E0404_cell_generic_param_ref_dangling | E0404 | `{⏎    y ≔ 2u64;⏎    w.c.set(&y);⏎  }` | [khoản mượn bắt đầu ở đây @ `&y`] | `y` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_cell_nested_outer_inner_dangling | E0404 | `{ x ≔ 7; i ≔ &o.i; i.c.set(&x); }` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_cell_ref_in_struct_dangling | E0404 | `{⏎    y ≔ 2u64;⏎    h.c.set(&y);⏎  }` | [khoản mượn bắt đầu ở đây @ `&y`] | `y` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
+E0404_choice_of_statics_ref_outlives_its_function | E0404 | `{ &(⎇ c { A } ⇝ { B }) }` | [khoản mượn bắt đầu ở đây @ `&(⎇ c { A } ⇝ { B })`] | một giá trị tạm không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
+E0404_const_ref_outlives_its_function | E0404 | `{ &C }` | [khoản mượn bắt đầu ở đây @ `&C`] | một giá trị tạm không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_drop_impl_frees_owned_behind_live_ref | E0404 | `g ≔ FreeOnDrop { o: &!opt };` | [khoản mượn bắt đầu ở đây @ `&(*g.o)`] | `g` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_drop_impl_overwrites_behind_live_ref | E0404 | `m ≔ M { r: &!n };` | [khoản mượn bắt đầu ở đây @ `&(*m.r)`] | `m` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_fn_field_nested_struct | E0404 | `x ≔ 42;` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
@@ -241,6 +243,7 @@ E0404_returns_param_as_static | E0404 | `x` | [] | tham chiếu có region (vị
 E0404_returns_unnamed_second_param | E0404 | `y` | [] | tham chiếu có region (vị trí tham chiếu ẩn #0) bị dùng ở nơi cần 'a: chữ ký không hứa (vị trí tham chiếu ẩn #0) sống lâu hơn 'a (thêm `'r` tường minh hoặc đổi dữ liệu trả về)
 E0404_returns_wrong_param_region | E0404 | `y` | [] | tham chiếu có region 'b bị dùng ở nơi cần 'a: chữ ký không hứa 'b sống lâu hơn 'a (thêm `'r` tường minh hoặc đổi dữ liệu trả về)
 E0404_sa_vec_holds_ref_to_dead_local | E0404 | `{⏎    x ≔ 5u64;⏎    v.push(&x);⏎  }` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
+E0404_static_copy_ref_outlives_its_function | E0404 | `x ≔ A;` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_static_return_of_local | E0404 | `x ≔ 1;` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_store_param_ref_into_wrong_holder | E0404 | `h.r ← x;` | [] | tham chiếu có region 'b bị dùng ở nơi cần 'a: chữ ký không hứa 'b sống lâu hơn 'a (thêm `'r` tường minh hoặc đổi dữ liệu trả về)
 E0404_unsize_tail_outlives_param | E0404 | `{ a }` | [] | tham chiếu có region 'a bị dùng ở nơi cần 'b: chữ ký không hứa 'a sống lâu hơn 'b (thêm `'r` tường minh hoặc đổi dữ liệu trả về)
