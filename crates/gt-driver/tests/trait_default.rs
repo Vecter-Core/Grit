@@ -265,11 +265,14 @@ fn a_default_method_works_on_a_generic_impl_and_two_traits_are_ambiguous() {
 
 #[test]
 fn a_contract_may_not_reach_spawn_through_a_default_method() {
+    // một impl ghi đè không tạo luồng không che được thân mặc định có tạo luồng
     let src = "#level(\"1\")
 ƒ worker(n: u32) ! ∅ { }
 ⊏ S { ƒ go(&self) → bool ! ∅ { spawn(worker, 1u32); true } }
 ▢ H { }
 ⊐ S for H { }
+▢ Q { }
+⊐ S for Q { ƒ go(&self) → bool ! ∅ { true } }
 ƒ f(z: &H) → u64 ! ∅ ⊳ z.go() { 0u64 }
 ƒ main() ! ∅ { }
 ";
@@ -296,4 +299,52 @@ fn a_default_body_survives_formatting() {
     let twice = gt_fmt::format_with_edition("main.gt", &once, 2)
         .unwrap_or_else(|_| panic!("fmt từ chối lần hai"));
     assert_eq!(once, twice);
+}
+
+#[test]
+fn a_default_is_offered_only_where_the_impl_header_and_its_bounds_hold() {
+    let src = "⊏ Mark { ƒ mark(&self) → u64 ! ∅; }
+⊏ N { ƒ one(&self) → u64 ! ∅ { 1u64 } }
+▢ W<T> { t: T }
+▢ Yes { }
+▢ No { }
+⊐ Mark for Yes { ƒ mark(&self) → u64 ! ∅ { 0u64 } }
+⊐<T: Mark> N for W<T> { }
+ƒ main() → u64 ! ∅ { w ≔ W { t: Yes { } }; w.one() }
+";
+    run(src, 1);
+    let no = src.replace("t: Yes { } }", "t: No { } }");
+    assert_eq!(errors(&no, 2), ["E0309"]);
+}
+
+#[test]
+fn defaults_are_found_past_inherent_impls_and_traits_without_the_method() {
+    let src = "⊏ Other { ƒ other(&self) → u64 ! ∅ { 9u64 } }
+⊏ N { ƒ one(&self) → u64 ! ∅ { 1u64 } }
+▢ H { }
+⊐ H { ƒ own(&self) → u64 ! ∅ { 5u64 } }
+⊐ Other for H { }
+⊐ N for H { }
+ƒ main() → u64 ! ∅ { z ≔ H { }; z.one() *% 100u64 +% z.own() *% 10u64 +% z.other() }
+";
+    run(src, 159);
+}
+
+#[test]
+fn a_default_method_on_an_array_receiver_keeps_the_array() {
+    let src = "⊏ N { ƒ one(&self) → u64 ! ∅ { 1u64 } }
+⊐ N for [u64; 2] { }
+ƒ main() → u64 ! ∅ { a ≔ [3u64; 2]; a.one() }
+";
+    run(src, 1);
+}
+
+#[test]
+fn a_loop_with_a_variant_inside_a_default_body_is_accepted() {
+    let src = "⊏ N { ƒ down(&self) → u64 ! ∅ { μi ≔ 3u64; ⟳ i > 0u64 ↓ i { i ← i - 1u64; } i } }
+▢ H { }
+⊐ N for H { }
+ƒ main() → u64 ! ∅ { z ≔ H { }; z.down() }
+";
+    run(src, 0);
 }
