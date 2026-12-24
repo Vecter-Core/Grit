@@ -148,7 +148,7 @@ fn a_checked_result_written_through_a_reference_is_forgotten() {
         ty: gt_types::Ty::Ref(true, Box::new(ts[0].clone())),
         ..b.locals[pair.index()].clone()
     });
-    let source = b.blocks[bb].statements[i].source.clone();
+    let source = b.blocks[bb].statements[i].source;
     let at = |local, projection| Place { local, projection };
     let new = [
         StatementKind::Assign(
@@ -165,13 +165,9 @@ fn a_checked_result_written_through_a_reference_is_forgotten() {
         ),
     ];
     for (k, kind) in new.into_iter().enumerate() {
-        b.blocks[bb].statements.insert(
-            i + 1 + k,
-            Statement {
-                kind,
-                source: source.clone(),
-            },
-        );
+        b.blocks[bb]
+            .statements
+            .insert(i + 1 + k, Statement { kind, source });
     }
     assert_eq!(check_body(&b, &cands, &opts).ret_ok, Some(false));
 }
