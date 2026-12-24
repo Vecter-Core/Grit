@@ -66,6 +66,8 @@ pub(crate) struct Builder<'t> {
     pub(crate) vars: BTreeMap<LocalId, Local>,
     /// Chỉ số của `v[i] ← x` đã đánh giá sẵn: (nút biểu thức chỉ số, ô) (ADR-C20).
     pub(crate) pre_index: Option<(gt_ast::NodeId, Local)>,
+    /// Ô lát của `v.as_slice()`/`as_mut_slice()` → chỗ của `v` (ADR-C20). Chỗ `(*s)[i]` che mất gốc, nên `root_unchanged` kiểm cả `v`.
+    pub(crate) vec_roots: BTreeMap<Local, Place>,
     /// Alternative được chọn cho từng or-pattern có bind đang hạ (ADR-P2-16); rỗng = thử lần lượt.
     pub(crate) or_pick: std::collections::HashMap<gt_ast::NodeId, usize>,
     bounds: Vec<Bound>,
@@ -119,6 +121,7 @@ impl<'t> Builder<'t> {
             loops: Vec::new(),
             vars: BTreeMap::new(),
             pre_index: None,
+            vec_roots: BTreeMap::new(),
             or_pick: std::collections::HashMap::new(),
             bounds: t.scope_of(node),
             bad_lits: std::cell::RefCell::new(Vec::new()),
@@ -173,6 +176,9 @@ impl<'t> Builder<'t> {
     /// gán lại hay mượn `&!` con trỏ nào `p` đi qua; nếu có thì chỗ ghi/đọc khác chỗ đã tính ⇒ E0403. Không theo dõi bí danh
     /// (`pp ≔ &!p` tạo TRƯỚC mốc rồi `*pp ← …`): an toàn bộ nhớ vẫn do `recheck_place` giữ.
     pub(crate) fn root_unchanged(&self, p: &Place, since: &Mark) -> R<()> {
+        if let Some(vec) = self.vec_roots.get(&p.local) {
+            self.root_unchanged(vec, since)?;
+        }
         // chỗ của từng con trỏ mà `p` giải tham chiếu
         let ptrs: Vec<&[PlaceElem]> = p
             .projection

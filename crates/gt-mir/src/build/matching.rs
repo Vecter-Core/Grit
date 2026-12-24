@@ -283,6 +283,21 @@ impl Builder<'_> {
             pre = pre.project(e.clone());
         }
         held.push(pre);
+        // ADR-C20: chỗ `(*s)[i]` của `Vec` che mất gốc; giữ cả các con trỏ trên đường tới `Vec` (không giữ chính `Vec`: có thể đang mượn `&!`)
+        let mut at = scrut.local;
+        while let Some(vec) = self.vec_roots.get(&at) {
+            let mut pre = Place::local(vec.local);
+            for e in &vec.projection {
+                if matches!(
+                    e,
+                    PlaceElem::Deref | PlaceElem::Index(_) | PlaceElem::Subslice { .. }
+                ) {
+                    held.push(pre.clone());
+                }
+                pre = pre.project(e.clone());
+            }
+            at = vec.local;
+        }
         let mut holds = Vec::new();
         for place in held {
             let ty = self.place_ty_of(&place)?;

@@ -450,12 +450,17 @@ impl Builder<'_> {
         index: &Expr,
         value: &Expr,
     ) -> R<()> {
+        let (root, _) = self.autoderef_place(base, true)?;
+        let m = self.mark();
         let o = self.as_operand(index)?;
         let i = self.usize_temp(o);
+        if !self.is_read_only(index) {
+            // `r[{ r ← w; 0 }] ← x`: chỗ trước, chỉ số sau (semantics §3a)
+            self.root_unchanged(&root, &m)?;
+        }
         let saved = self.pre_index.replace((index.id, i));
         let first = self.as_place(target)?;
         let ty = self.place_ty_of(&first)?;
-        let (root, _) = self.autoderef_place(base, true)?;
         let m = self.mark();
         let rv = self.as_rvalue(value)?;
         if !self.is_read_only(value) {
@@ -678,21 +683,25 @@ impl Builder<'_> {
             } else {
                 (false, BorrowKind::Shared)
             };
-            // mượn `&!` chỉ bắt đầu SAU khi có chỉ số, để `&!v[v.len() - 1]` hợp lệ (như mảng)
-            if uniq && !matches!(index.kind, ExprKind::Range { .. }) && self.pre_index.is_none() {
-                let m = self.mark();
+            // mượn chỉ bắt đầu SAU khi có chỉ số, để `&!v[v.len() - 1]` hợp lệ (như mảng)
+            let m = self.mark();
+            let ready = self.pre_index.is_some_and(|(id, _)| id == index.id);
+            if !ready && !matches!(index.kind, ExprKind::Range { .. }) {
                 let o = self.as_operand(index)?;
                 evaluated = Some(self.usize_temp(o));
                 if !self.is_read_only(index) {
                     self.root_unchanged(&p, &m)?;
+                    self.recheck_place(&p)?;
                 }
             }
+            let vec = p.clone();
             let rt = Ty::Ref(uniq, Box::new(ty.clone()));
             let r = self.temp(rt.clone());
             let rv = self.new_borrow(kind, p);
             self.assign(Place::local(r), rv);
             let st = Ty::Ref(uniq, Box::new(Ty::Slice(Box::new(elem.clone()))));
             let s = self.temp(st.clone());
+            self.vec_roots.insert(s, vec);
             let op = self.operand_of(Place::local(r), &rt);
             let c = Self::callee_of(&site);
             self.emit_call(&Place::local(s), c, vec![op], vec![base.span], &st)?;
