@@ -1,0 +1,10 @@
+// expect: fail E0702
+// note: đọc Atomic qua `■ R: &'static Atomic` cũng là đọc trạng thái đổi được: `is_ok` không được làm nguyên tử vị từ (FB-C39, FB-SREF-1)
+■ A: Atomic<u32> ≔ Atomic::new(0u32);
+■ R: &'static Atomic<u32> ≔ &A;
+ƒ is_ok(x: u32) → bool ! ∅ { R.fetch_add(1u32, AtomicOrdering::SeqCst) == 0u32 }
+ƒ main() → u32 ! ∅ {
+  x: u32 ≔ 1u32;
+  ⎇ is_ok(x) { ⎇ ¬is_ok(x) { ⟳ true ↓ x { } } };
+  0u32
+}

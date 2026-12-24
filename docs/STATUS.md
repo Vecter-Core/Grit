@@ -1,7 +1,7 @@
 # STATUS — trạng thái hiện tại của Grit (ĐỌC TỆP NÀY ĐẦU TIÊN)
 
 **HIỆN TẠI (2026-12-23)** — các mục ghi "CHỜ cổng sạch" bên dưới là ảnh chụp theo ngày ghi ở từng mục.
-- `main` = `60a98140`: CI đầy đủ xanh (run 51269223478: `linux-gate`, `linux-nollvm`, `windows-core`, `determinism`, `deny`, `tsan`).
+- `main` = `3710c191` = `77d2cdb4` (CI đầy đủ xanh, run 51571111320) và PR 53, 54, 55 (run 51603343130, `linux-gate` còn chạy lúc ghi dòng này). Trước đó `60a98140` (run 51269223478: `linux-gate`, `linux-nollvm`, `windows-core`, `determinism`, `deny`, `tsan`).
 - Lô đang chờ CI trên `fix/borrowck-xr`: canh IR (GUARDX4), `gritc`/`rig` (DRVX, RIGX), kiểm mượn (OLDX: `n.next ← &n` từng được nhận sai, FB-OLDX-1), runtime (RTX-1), công cụ kiểm (TOOLX-1). Từng gói: `docs/HISTORY.md`, `docs/FIELD_BUGS.md`.
 - Nhãn giữ `1.0.0-rc7`. TCB/READINESS không đổi. Cổng sạch liền mạch gần nhất ghi trong tệp này: `35da7c39` (2026-12-20, Linux). Cổng đầy đủ Windows trên mã hiện tại: CHƯA KIỂM.
 - `--checks=cross` (R1), `--term=ranking` (R8) và đường GLIR vẫn TẮT theo mặc định.
@@ -55,8 +55,8 @@ Nhãn hiện hành: **`1.0.0-rc7`** (ứng viên, **CHƯA** phải `1.0.0-seed`)
 |---|---|
 | Cổng đầy đủ Windows rc7 | **GREEN** — `GATE_TREE=c0d7b267…`, 1054 test / 0 lỗi / 215 bộ (HISTORY GÓI 11, 2026-11-20) |
 | Cổng đầy đủ Linux rc7 | **CHƯA chạy** (rc6 GREEN ở WSL2 trên `16c37f0`, `GATE_TREE` khớp Windows; 2026-11-20) |
-| CI GitHub | Chạy được trên `Vecter-Core/Grit`. Run xanh đầy đủ gần nhất: 51269223478 trên `60a98140` (2026-12-23) |
-| Nhánh (2026-12-23) | `origin` = `Vecter-Core/Grit`, `main` = `60a98140`. Quy tắc `main`: chỉ fast-forward tới commit có CI xanh (`tools/main_check.sh`) |
+| CI GitHub | Chạy được trên `Vecter-Core/Grit`. Run xanh đầy đủ gần nhất: 51571111320 trên `77d2cdb4` (2026-12-24) |
+| Nhánh (2026-12-24) | `origin` = `Vecter-Core/Grit`, `main` = `3710c191`. Quy tắc `main`: chỉ fast-forward tới commit có CI xanh (`tools/main_check.sh`) |
 | Máy này (đo 2026-11-21) | Linux, `cargo 1.98.1` (đúng bản ghim): dựng `gritc` **không-LLVM** được; thiếu LLVM 20 (có 17/18) ⇒ backend `llvm` và test chạy nhị phân thật **CHƯA dựng được ở đây** |
 | Test không-LLVM (ĐO 2026-11-21) | trước dọn: 181 bộ/863 test đạt/0 lỗi (≈ 2.263 s; 5 bộ chiếm 89,7% thời gian); sau dọn: 931 ⇒ 821 test; 781 đạt, 37 lỗi (tất cả ở 7 bộ `rig`, cần LLVM), `comments.rs` 1.337 s ⇒ 695 s. Chi tiết, cách đo và việc còn dở: `docs/HISTORY.md` mục 7. Cổng đầy đủ và test LLVM **CHƯA chạy** |
 

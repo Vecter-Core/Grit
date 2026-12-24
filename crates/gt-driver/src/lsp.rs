@@ -1619,11 +1619,13 @@ impl<W: Write> Ctx<'_, W> {
         }
     }
 
-    /// `didChangeWatchedFiles`: tệp đổi trên đĩa. `rig.toml` ảnh hưởng mọi tài liệu bên dưới, `.gt` chỉ tài liệu cùng thư mục.
-    /// Tệp đang mở thì bỏ qua: bộ đệm của trình soạn thảo mới là văn bản được kiểm.
+    /// `didChangeWatchedFiles`: tệp đổi trên đĩa. `rig.toml` ảnh hưởng mọi tài liệu bên dưới, `.gt` của gói std ảnh hưởng mọi tài liệu,
+    /// `.gt` khác chỉ tài liệu cùng thư mục. Tệp đang mở thì bỏ qua (bộ đệm của trình soạn thảo mới là văn bản được kiểm), trừ gói std:
+    /// `build_inputs` luôn đọc nó từ đĩa.
     fn files_changed(&self, params: &Value) {
         let mut st = lock(&self.sh.state);
-        let (mut projects, mut dirs) = (BTreeSet::new(), BTreeSet::new());
+        let (mut projects, mut dirs, mut std_changed) = (BTreeSet::new(), BTreeSet::new(), false);
+        let std_dir = find_std().and_then(|d| d.canonicalize().ok());
         let changes = params.get("changes").and_then(Value::as_array);
         for c in changes.into_iter().flatten() {
             let Some(uri) = c.get("uri").and_then(Value::as_str) else {
@@ -1637,13 +1639,17 @@ impl<W: Write> Ctx<'_, W> {
             };
             if path.file_name().is_some_and(|n| n == "rig.toml") {
                 projects.insert(dir);
-            } else if path.extension().is_some_and(|e| e == "gt") && !st.docs.contains_key(uri) {
-                dirs.insert(dir);
+            } else if path.extension().is_some_and(|e| e == "gt") {
+                std_changed |= std_dir.is_some() && dir.canonicalize().ok() == std_dir;
+                if !st.docs.contains_key(uri) {
+                    dirs.insert(dir);
+                }
             }
         }
-        if !projects.is_empty() || !dirs.is_empty() {
+        if std_changed || !projects.is_empty() || !dirs.is_empty() {
             self.invalidate(&mut st, |p| {
-                p.parent().is_some_and(|d| dirs.contains(d))
+                std_changed
+                    || p.parent().is_some_and(|d| dirs.contains(d))
                     || p.ancestors().skip(1).any(|d| projects.contains(d))
             });
         }

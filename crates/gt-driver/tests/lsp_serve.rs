@@ -341,11 +341,11 @@ fn did_save_rechecks_an_open_document_only() {
 fn watched_file_changes_recheck_the_documents_they_affect() {
     let root = "file:///tmp/gt-watch";
     let (a, b) = (format!("{root}/p/src/a.gt"), format!("{root}/q/src/b.gt"));
-    let counts = |changes: &[&str]| {
+    let counts_of = |changes: &[String]| {
         let host = Host::new(|me, _, _| marker(me, "x"), Duration::from_secs(10));
         let list: Vec<Value> = changes
             .iter()
-            .map(|c| json!({"uri": format!("{root}/{c}"), "type": 2}))
+            .map(|uri| json!({"uri": uri, "type": 2}))
             .collect();
         let watched = frame(
             &json!({"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{"changes":list}}),
@@ -361,6 +361,14 @@ fn watched_file_changes_recheck_the_documents_they_affect() {
         assert_eq!(code, 0);
         (publishes(&out, &a).len(), publishes(&out, &b).len())
     };
+    let counts = |changes: &[&str]| {
+        counts_of(
+            &changes
+                .iter()
+                .map(|c| format!("{root}/{c}"))
+                .collect::<Vec<_>>(),
+        )
+    };
     assert_eq!(counts(&["p/rig.toml"]), (2, 1));
     assert_eq!(counts(&["rig.toml"]), (2, 2));
     assert_eq!(counts(&["q/src/other.gt"]), (1, 2));
@@ -372,6 +380,17 @@ fn watched_file_changes_recheck_the_documents_they_affect() {
         counts(&["p/src/a.gt"]),
         (1, 1),
         "tệp đang mở: bộ đệm quyết định"
+    );
+    let std = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../lib/std/src/std.gt")
+        .canonicalize()
+        .expect("nguồn std");
+    let std = std.to_string_lossy().replace('\\', "/");
+    let std = std.trim_start_matches("//?/").trim_start_matches('/');
+    assert_eq!(
+        counts_of(&[format!("file:///{std}")]),
+        (2, 2),
+        "nguồn std là đầu vào của mọi dự án"
     );
 }
 

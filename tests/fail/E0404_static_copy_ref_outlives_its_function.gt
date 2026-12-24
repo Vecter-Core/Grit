@@ -1,0 +1,5 @@
+// expect: fail E0404
+// note: `x` là bản sao trong khung hàm, không phải vùng nhớ của `■`
+■ A: u32 ≔ 7u32;
+ƒ get() → &'static u32 ! ∅ { x ≔ A; &x }
+ƒ main() → u32 ! ∅ { *get() }

@@ -1,0 +1,6 @@
+// expect: fail E0404
+// note: giá trị của `⎇` nằm trong ô tạm của khung hàm, dù mỗi nhánh đọc một `■`
+■ A: u32 ≔ 7u32;
+■ B: u32 ≔ 8u32;
+ƒ get(c: bool) → &'static u32 ! ∅ { &(⎇ c { A } ⇝ { B }) }
+ƒ main() → u32 ! ∅ { *get(true) }

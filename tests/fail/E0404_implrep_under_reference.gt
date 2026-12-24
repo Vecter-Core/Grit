@@ -1,0 +1,10 @@
+// expect: fail E0404
+// note: FB-IMPLREP-1 — tham số lặp nằm sau `&` trong đầu đề impl: `T` là một kiểu nên hai vùng bên trong phải là một
+⊏ Sw { ƒ sw(self) → Self ! ∅; }
+⊐<'a, T> Sw for (&'a T, T) { ƒ sw(self) → Self ! ∅ { self } }
+ƒ go<U: Sw>(u: U) → U ! ∅ { u.sw() }
+ƒ main() → i32 ! ∅ {
+  z ≔ 1i32; a ≔ &z; μk ≔ &a;
+  { y ≔ 42i32; r ≔ go((&a, &y)); k ← r.0; };
+  **k
+}
