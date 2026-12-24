@@ -1539,3 +1539,9 @@ Nguồn: Gemini (n49). (1) Ứng viên đồng dư modulo `m` hỏi kernel `m - 
 ### FB-LOWX-1 (2026-12-23) — `main` trả tổng hợp lớn không dựng được bằng LLVM
 
 Nguồn: Codex (XRC-LOW). `ƒ main() → [i64; 1025]` qua `check` nhưng `build` ra E1101 ở cả ba hồ sơ: điểm vào không truyền ô đích ẩn của quy ước trả gián tiếp (V4-38d). Guard chặn nên không sinh tệp chạy sai.
+
+## FB-OPTCOPY-1 — Copy có điều kiện và lỗi build khi gọi unwrap (2026-12-24, còn mở)
+
+- Trước `84b57e71`, prelude thiếu impl Copy cho Option và Result. Mẫu `tests/pass/option_result_copy.gt` ở `4df4fbb4` bị E0311 (trường struct) và E0309 (lặp phần tử mảng). Xem thêm FB-6 về E0902.
+- Sau khi thêm hai impl, `gritc check` nhận mẫu trên. Bảy mẫu âm vẫn có đúng một E0401 mỗi mẫu. Truyền `Option<Secret<T>>` vào hàm đòi Copy vẫn bị E0309 dù `T: Copy`. Không sửa luật Copy.
+- **Hồi quy fail-closed.** `gritc build tests/pass/option_result_copy.gt --backend=llvm` bị E1101. Hàm `unwrap` cho `u8` xuất hiện ngoài bảng instance M4. Các mẫu cũ `glir_option_is_some_unwrap.gt`, `glir_option_unwrap_plain_in_secret_module.gt` và `run_option_is_some_unwrap.gt` cũng bị chặn. Golden GLIR ghi nhận thêm hàm, không chứng minh build được. Giữ nguyên Guard và kỳ vọng cũ, chờ quyết định trong `OPEN_QUESTIONS.md`.
