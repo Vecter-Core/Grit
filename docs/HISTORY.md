@@ -1124,3 +1124,7 @@ Trước đây chỉ `--help`/`-h` đứng đầu mới in cách dùng, còn l�
 
 FB-PURX-1 chỉ xét ghi qua mutability bên trong. `outside_write` xét thêm phép gán, mượn `&!`, di chuyển (`⋈`) trong khoảng MIR của hợp đồng. Bộ sinh `contract_write_oracle.rs` tạo hợp đồng có ghi: ghi `v` phải E0902; ghi biến riêng của hợp đồng thì `proven` và `all` phải cho cùng kết quả thông dịch. Trên gritc TRƯỚC sửa, bản nháp Python của bộ sinh gặp ca lệch thật: `all` abort tiền điều kiện, `proven` chạy tiếp và trả 6 (1 trong 1200). Trên bản đã sửa: 2000 chương trình, 0 lệch.
 Chọn bảo thủ (REVC-02): lời gọi giá trị hàm trong hợp đồng coi mọi hàm được lấy làm giá trị là đích có thể gọi, không lọc theo chữ ký; xem KNOWN_LIMITATIONS.
+### SURV2 (2026-12-24) — đột biến còn sống ở `mono.rs`, `lower.rs`, `gt-invcheck`
+
+12 đột biến gài tay, mỗi cái chạy cả kho mẫu. 8 chết: ba nhờ test mới (`e0317_tripling_just_under_cap` nay đúng cận 10.000 instance; `E0301_mono_unresolved_contract`; `unfinished_congruence_on_back_edge_is_not_an_invariant` cho `gt-invcheck/src/lib.rs:768`, chỉ quan sát được khi bật `int_cuts`, mặc định tắt), năm nhờ mẫu sẵn có.
+4 tương đương trên mã hiện tại: `mono.rs:107` (`||`→`&&`, `select_impl` kiểm lại), `mono.rs:142` (`any`→`all`, mọi hợp đồng generic có một tham số kiểu; XÉT LẠI khi thêm hợp đồng nhiều tham số), `lower.rs:5134` và `5135` (thân prelude chỉ có `Pre`/`Post`).

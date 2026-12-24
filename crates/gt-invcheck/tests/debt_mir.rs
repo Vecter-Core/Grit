@@ -336,3 +336,28 @@ fn a_rejected_rank_candidate_is_not_rechecked_on_other_back_edges() {
     // `i` tăng nên không phải hàm xếp hạng: một truy vấn "giảm" + một truy vấn "cạnh không khả thi", ở MỘT cạnh
     assert_eq!(queries(vec![Term::Var(1)]), queries(Vec::new()) + 2);
 }
+
+#[test]
+fn unfinished_congruence_on_back_edge_is_not_an_invariant() {
+    use gt_invcheck::cong;
+    use gt_oblig::{I256, ir::Prop};
+
+    // x = 0 lúc vào. Cạnh quay lại đặt x = 2, bác bỏ x ≡ 0 (mod 3).
+    // Hai truy vấn đầu chứng minh lúc vào. Trên cạnh quay lại chỉ kịp
+    // loại số dư 1 trước khi hết ngân sách, chưa kiểm số dư 2.
+    let mut b = body("ƒ f(x: u8) → u8 ! ∅ { x }");
+    prepend(
+        &mut b,
+        StatementKind::Assign(place(1), int_const(2, IntTy::U8)),
+    );
+    b.blocks[0].terminator.as_mut().unwrap().kind = TerminatorKind::Goto(gt_mir::ENTRY);
+    let opts = Options {
+        int_cuts: true,
+        max_queries: 2,
+        entry_assumptions: vec![Prop::Eq(Term::Var(1), Term::Int(I256::ZERO))],
+        ..Options::default()
+    };
+    let out = check_body(&b, &[vec![cong(Term::Var(1), 3, 0)]], &opts);
+    assert!(out.queries > opts.max_queries);
+    assert_eq!(out.kept, 0);
+}
