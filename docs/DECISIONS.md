@@ -1617,3 +1617,44 @@ P5 (sound, không complete: từ chối `e?` trong hàm không trả `Option`/`R
 **Hạ (M5):** thân nhánh chỉ hạ MỘT lần; mỗi tổ hợp có khối kiểm khớp và gán biến riêng rồi nhảy vào thân chung. Không thêm statement/terminator MIR; M6, M7, M8, GLIR, LLVM không đổi.
 **Điều kiện:** spec cùng commit; mẫu `tests/ed2` pass/fail; mẫu chạy đối chiếu thông dịch ≡ exe, gồm cả giá trị có `Drop`.
 **KHÔNG làm:** `μ` trong pattern (lô sau).
+
+## ADR-M8-01 — Đệ quy tương hỗ: cạnh giữ nguyên độ đo được phép nếu mọi chu trình có một cạnh giảm (2026-12-24; lệnh Giang "phát triển tiếp Grit")
+
+**Bối cảnh.** ADR-026 §1(c) đòi MỌI lời gọi trong một SCC đệ quy làm biến thể giảm nghiêm ngặt. Chương trình đúng như bộ phân tích đệ quy xuống (`expr → term → factor` giữ nguyên vị trí, chỉ `factor → expr` tiêu đầu vào) bị E0702 oan (`KNOWN_LIMITATIONS`, dogfood JSON (b); `DOGFOOD` #12).
+
+**Quyết định.** D12 không đổi: mọi hàm trong SCC vẫn cần `↓` (hoặc `div`). Đổi nghĩa vụ ở lời gọi trong SCC. Gọi `m_f` là biến thể của `f` tính tại giá trị lúc vào:
+1. Lời gọi `f → g` là **giảm** nếu chứng minh được `m_g(đối số) < m_f` và `0 ≤ m_g(đối số)` (như cũ).
+2. Nếu không, nó là **giữ** nếu chứng minh được `m_g(đối số) ≤ m_f` và `0 ≤ m_g(đối số)`.
+3. Không giảm cũng không giữ ⇒ E0702 (như cũ).
+4. Đồ thị gồm các hàm và riêng các cạnh giữ phải KHÔNG có chu trình. Cạnh giữ nào nằm trên một chu trình cạnh giữ (kể cả tự gọi) ⇒ E0702 tại lời gọi đó.
+
+**Vì sao đúng.** Giả sử có chuỗi lời gọi vô hạn trong SCC. Độ đo là số nguyên, không âm sau lời gọi đầu, không tăng qua mọi cạnh, nên chỉ giảm được hữu hạn lần. Từ một lúc nào đó chuỗi chỉ đi trên cạnh giữ; đồ thị hữu hạn nên phải lặp đỉnh, tức có chu trình cạnh giữ, trái với (4).
+
+**Phạm vi.** Đồ thị ở mức hàm, không theo instance generic (bảo thủ). Đệ quy qua giá trị hàm, phương thức trait, `Drop`, `spawn` và thân hợp đồng không đổi (E0703). Không có trọng số hay thứ tự ngầm giữa các hàm: một cạnh tăng vẫn bị từ chối dù cả vòng giảm. Không chứng minh cận ngăn xếp (như trước).
+
+**Hệ quả.** Chỉ chương trình trước đây bị E0702 ở lời gọi đệ quy mới được phân tích thêm một lượt; chương trình đã được chấp nhận không đổi phán quyết. Cài đặt: `ProgInfo::variant_weak` (gt-oblig) đổi mục tiêu `<` thành `≤`; `gt-term` dựng đồ thị cạnh giữ.
+
+**Kiểm chứng ADR-M8-01 (2026-12-24).** `tests/mutual_recursion.rs`; `tests/mutual_oracle.rs` (1500 nhóm 2–4 hàm: phán quyết khớp mô hình trên cả 1500, 475 được nhận đều chạy xong trong thông dịch MIR, 339 trong đó có cạnh giữ); corpus `E0702_ok_mutual_recursion_parser`, `E0702_mutual_all_kept`. Đột biến phần mới (`tools/mut.py`, `docs/MUT_M8_01.jsonl`, 100% tự động): 27, bị giết 23, sống 4, đều tương đương theo đọc mã: (a) `open.is_empty()` → `false` chỉ chạy thừa lượt hai; (b) không tắt `variant_weak` sau lượt hai: `info` không được đọc cho phán quyết `<` nào nữa; (c) `&&` → `||` ở lọc đích: cạnh sang SCC khác không thể khép chu trình; (d) `any` → `all` trên đích: mỗi nút lời gọi có đúng một đích.
+
+## ADR-M8-02 — ĐỀ XUẤT (CHƯA DUYỆT, CHƯA VIẾT MÃ): giới hạn 24 biến theo dõi mỗi hàm (2026-12-24)
+
+**Vấn đề.** `ZONE_MAX_VARS` = `GHOST_MAX_VARS` = 24. Hàm có nhiều vòng đúng hoặc nhiều biến bị E0702 oan (fail-closed, có lời nhắc tách hàm). `ROADMAP` Q-A5 đã DỪNG việc cấp chỗ zone theo điểm chương trình vì rủi ro soundness.
+
+**Số đo** (`gritc` release, container đám mây Linux; chương trình `main` gồm `n` vòng `⟳ i_k < 3 ↓ 3 - i_k` nối tiếp; đổi HAI hằng trong bản sao; một lần đo mỗi ô, gồm cả chi phí khởi động):
+
+| giới hạn | 12 vòng | 24 vòng | 48 vòng | 96 vòng |
+|---|---|---|---|---|
+| 24 (hiện tại) | 0,5 s xanh | 5,2 s xanh | 22 s đỏ | 69 s đỏ |
+| 48 | 0,3 s xanh | 5,7 s xanh | > 120 s | > 120 s |
+| 96 | 0,4 s xanh | 7,0 s xanh | > 120 s | CHƯA ĐO |
+
+Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 120 s; (2) ngay ở giới hạn hiện tại, thời gian tăng rất nhanh theo số vòng. Chưa đo phần nào tốn (điểm cố định zone, bóng, hay bộ chứng minh): CHƯA BIẾT.
+
+**Các cách.**
+- **A. Giữ nguyên** (lời nhắc tách hàm). Rủi ro: không. Giá: từ chối oan.
+- **B. Nâng hằng toàn cục.** Đổi ít mã, nhưng mọi chương trình đi đường chưa từng chạy, và số đo cho thấy không dùng được quá khoảng 24 vòng.
+- **C. Lượt hai với giới hạn cao, chỉ cho thân có biến thể trượt** (như ADR-M8-01). Chương trình đang được nhận không đổi. Cùng vấn đề thời gian như B ở chính các ca cần nó.
+- **D. Cấp lại chỗ zone theo độ sống** (hai vòng không chồng nhau dùng chung chỗ). Giải đúng gốc nhưng là thiết kế lại miền trừu tượng của M7: đúng điều Q-A5 đã DỪNG.
+- **E. Phân tích từng vòng ngoài cùng với tập biến riêng** (chiếu thân hàm theo vòng, vẫn đi qua cả CFG nhưng chỉ theo dõi biến vòng đó đọc/ghi và biến của `↓`). Giữ nguyên miền zone, chỉ đổi cách CHỌN biến; chọn thiếu biến chỉ làm mất sự kiện (từ chối), không sinh sự kiện sai, với điều kiện phép gán vào biến không theo dõi vẫn xoá mọi sự kiện liên quan (PHẢI kiểm trước khi làm). Giá: mỗi vòng một lượt phân tích.
+
+**Khuyến nghị.** Chọn A ngay bây giờ. Việc đáng làm trước là ĐO xem thời gian đi đâu (5 s cho 24 vòng tầm thường là chậm ở mức người dùng thấy được). Sau đó xét E; không chọn B hay C khi chưa có số đo mới; không làm D nếu không có lệnh riêng.

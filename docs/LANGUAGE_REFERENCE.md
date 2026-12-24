@@ -625,11 +625,17 @@ Chưa chứng minh được tại điểm gọi thì `⊳` thành kiểm tra lú
 
 ### 6.4 Đệ quy và dừng (D12)
 
-Hàm nằm trong chu trình của đồ thị gọi (đệ quy trực tiếp hoặc tương hỗ, theo thành phần liên thông mạnh) phải có `↓ m` ở **mọi** hàm của chu trình, hoặc khai hiệu ứng `div`; thiếu là `E0703`. Mỗi lời gọi đệ quy phải làm `m` giảm nghiêm ngặt và `m ≥ 0` (`E0702` nếu không chứng minh được). Đệ quy qua giá trị hàm hoặc phương thức trait tính bảo thủ (cần `div`).
+Hàm nằm trong chu trình của đồ thị gọi (đệ quy trực tiếp hoặc tương hỗ, theo thành phần liên thông mạnh) phải có `↓ m` ở **mọi** hàm của chu trình, hoặc khai hiệu ứng `div`; thiếu là `E0703`. Mỗi lời gọi đệ quy phải làm `m` giảm nghiêm ngặt và `m ≥ 0` (`E0702` nếu không chứng minh được). Riêng đệ quy tương hỗ, một lời gọi được phép chỉ GIỮ `m` (`≤`, vẫn `m ≥ 0`) nếu các lời gọi giữ như vậy không tạo thành chu trình: mọi vòng gọi đều phải có ít nhất một lời gọi giảm (ADR-M8-01). Đệ quy qua giá trị hàm hoặc phương thức trait tính bảo thủ (cần `div`).
 
 ```grit value=120
 ƒ fact(n: u32) → u64 ! ∅ ↓ n { ⎇ n == 0u32 { 1u64 } ⇝ { (n as u64) * fact(n - 1u32) } }
 ƒ main() → u64 ! ∅ { fact(5u32) }
+```
+
+```grit value=2
+ƒ a(n: u32) → u32 ! ∅ ↓ n { b(n) }
+ƒ b(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0u32 { 2u32 } ⇝ { a(n - 1u32) } }
+ƒ main() → u32 ! ∅ { a(3u32) }
 ```
 
 ```grit value=1

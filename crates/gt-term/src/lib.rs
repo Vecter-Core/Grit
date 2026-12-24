@@ -14,7 +14,7 @@ use gt_ast::{
 };
 use gt_diag::{Code, Diagnostic, Diagnostics, Report};
 use gt_mir::{Body, BodyKind, Callee, Local, LocalKind, LoopShape, MirOutput, TerminatorKind};
-use gt_oblig::analysis::{BodyReport, LEN_BASE, LoopSpec, ProgInfo, Status, analyze_body};
+use gt_oblig::analysis::{BodyReport, Judged, LEN_BASE, LoopSpec, ProgInfo, Status, analyze_body};
 use gt_oblig::ir::{ObKind, Prover, Term, VarId};
 use gt_resolve::Res;
 use gt_span::Span;
@@ -1123,6 +1123,87 @@ fn has_back_edge(b: &Body, head: gt_mir::BasicBlock) -> bool {
     false
 }
 
+fn is_recursive_call(j: &Judged) -> bool {
+    j.tag.is_none() && j.ob.kind == ObKind::Variant
+}
+
+/// ADR-M8-01: mỗi lời gọi đệ quy phải GIẢM biến thể, hoặc GIỮ (`≤`) mà không nằm trên chu trình nào chỉ gồm lời gọi giữ. Trả các lời gọi
+/// vi phạm (nút, span). Đồ thị cạnh giữ ở mức HÀM (gộp mọi instance ⇒ bảo thủ). Phán quyết `≤` được ghi đè vào `per_body` cho lời gọi được nhận.
+fn check_recursive_calls(
+    bodies: &[&Body],
+    info: &mut ProgInfo,
+    per_body: &mut [BodyReport],
+    prover: &mut (dyn Prover + Send),
+) -> Vec<(NodeId, (u32, u32))> {
+    let index: BTreeMap<NodeId, usize> = bodies
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (b.node, i))
+        .collect();
+    let mut failed: Vec<(NodeId, (u32, u32))> = Vec::new();
+    // (thân gọi, vị trí trong `judged`, phán quyết `≤`, các đích)
+    let mut kept: Vec<(usize, usize, Judged, Vec<usize>)> = Vec::new();
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); bodies.len()];
+    for (i, b) in bodies.iter().enumerate() {
+        let open: Vec<usize> = per_body[i]
+            .judged
+            .iter()
+            .enumerate()
+            .filter(|(_, j)| is_recursive_call(j) && !matches!(j.status, Status::Discharged { .. }))
+            .map(|(k, _)| k)
+            .collect();
+        if open.is_empty() {
+            continue;
+        }
+        info.variant_weak = true;
+        let weak = analyze_body(b, info, prover);
+        info.variant_weak = false;
+        for k in open {
+            let strict = &per_body[i].judged[k];
+            let targets: Vec<usize> = b
+                .blocks
+                .iter()
+                .filter_map(|bb| bb.terminator.as_ref())
+                .filter(|term| term.source.node == strict.node)
+                .filter_map(|term| match &term.kind {
+                    TerminatorKind::Call {
+                        callee: Callee::Fn { node, .. },
+                        ..
+                    } if info.scc.contains_key(node)
+                        && info.scc.get(node) == info.scc.get(&b.node) =>
+                    {
+                        index.get(node).copied()
+                    }
+                    _ => None,
+                })
+                .collect();
+            // lượt hai sinh cùng dãy nghĩa vụ (chỉ khác mục tiêu); lệch hoặc không tìm ra đích ⇒ từ chối
+            match weak.judged.get(k) {
+                Some(w)
+                    if w.node == strict.node
+                        && is_recursive_call(w)
+                        && matches!(w.status, Status::Discharged { .. })
+                        && !targets.is_empty() =>
+                {
+                    adj[i].extend(targets.iter().copied());
+                    kept.push((i, k, w.clone(), targets));
+                }
+                _ => failed.push((strict.node, strict.ob.span)),
+            }
+        }
+    }
+    let comp = sccs(bodies.len(), &adj);
+    for (i, k, weak, targets) in kept {
+        // cạnh i → j nằm trên chu trình cạnh giữ ⇔ i, j cùng thành phần liên thông mạnh của đồ thị cạnh giữ (gồm i = j)
+        if targets.iter().any(|&j| comp[i] == comp[j]) {
+            failed.push((weak.node, weak.ob.span));
+        } else {
+            per_body[i].judged[k] = weak;
+        }
+    }
+    failed
+}
+
 /// Kiểm điều kiện dừng toàn chương trình. `base` từ `driver::build_prog_info` (hợp đồng, vị từ…).
 pub fn check_termination(
     t: &TypesOutput,
@@ -1535,21 +1616,14 @@ pub fn check_termination(
         }
     }
     // lời gọi đệ quy
-    for r in &per_body {
-        for j in &r.judged {
-            if j.tag.is_none()
-                && j.ob.kind == ObKind::Variant
-                && !matches!(j.status, Status::Discharged { .. })
-            {
-                bag.push(mk(
-                    t,
-                    "E0702",
-                    j.node,
-                    Span::new(j.ob.span.0, j.ob.span.1.max(j.ob.span.0)),
-                    "lời gọi đệ quy không làm biến thể `↓` giảm nghiêm ngặt (hoặc không bị chặn dưới ≥ 0)".to_string(),
-                ));
-            }
-        }
+    for (node, span) in check_recursive_calls(&bodies, &mut info, &mut per_body, prover) {
+        bag.push(mk(
+            t,
+            "E0702",
+            node,
+            Span::new(span.0, span.1.max(span.0)),
+            "lời gọi đệ quy không làm biến thể `↓` giảm nghiêm ngặt (hoặc không bị chặn dưới ≥ 0); trong đệ quy tương hỗ, lời gọi giữ nguyên biến thể chỉ được khi không tạo thành chu trình toàn lời gọi giữ nguyên".to_string(),
+        ));
     }
     TermOutput {
         report: bag.finish(),
