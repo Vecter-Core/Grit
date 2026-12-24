@@ -12,6 +12,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from doc_test import find_gritc  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXPECT = re.compile(r"^//\s*expect:\s*(?:(pass)|(fail)\s+(E\d{4}))\s*$", re.M)
 
@@ -46,12 +49,8 @@ def judge(want, code, verdict, codes):
 
 
 def _default_gritc():
-    """bản dựng debug (cổng `cargo test` dựng gritc debug) nếu có; không thì release."""
-    for rel in (("debug", "gritc.exe"), ("debug", "gritc"), ("release", "gritc.exe"), ("release", "gritc")):
-        p = os.path.join(ROOT, "target", *rel)
-        if os.path.isfile(p):
-            return p
-    return os.path.join(ROOT, "target", "debug", "gritc.exe")
+    """Bản cargo vừa dựng lại (không dùng tệp cũ trong target/, FB-TOOLX-4); dựng hỏng thì chuỗi rỗng ⇒ mọi mẫu đỏ."""
+    return find_gritc() or ""
 
 
 def main(argv):

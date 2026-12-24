@@ -44,7 +44,7 @@ class Parse(unittest.TestCase):
 
 
 class FindGritc(unittest.TestCase):
-    """FB-TOOLX-3: tệp `gritc` cũ còn nằm trong target/ không được dùng khi cargo không dựng được bản mới."""
+    """FB-TOOLX-4: tệp `gritc` cũ còn nằm trong target/ không được dùng khi cargo không dựng được bản mới."""
 
     def test_a_stale_binary_is_not_used(self):
         exe = "gritc.exe" if os.name == "nt" else "gritc"
