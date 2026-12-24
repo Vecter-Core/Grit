@@ -1617,3 +1617,10 @@ P5 (sound, không complete: từ chối `e?` trong hàm không trả `Option`/`R
 **Hạ (M5):** thân nhánh chỉ hạ MỘT lần; mỗi tổ hợp có khối kiểm khớp và gán biến riêng rồi nhảy vào thân chung. Không thêm statement/terminator MIR; M6, M7, M8, GLIR, LLVM không đổi.
 **Điều kiện:** spec cùng commit; mẫu `tests/ed2` pass/fail; mẫu chạy đối chiếu thông dịch ≡ exe, gồm cả giá trị có `Drop`.
 **KHÔNG làm:** `μ` trong pattern (lô sau).
+
+## ADR-P2-17 — Edition 2, lô 6: `μ` trong pattern (2026-12-24; Giang giao làm tiếp ngôn ngữ; mục "`μ` trong pattern" của `KNOWN_LIMITATIONS.md`)
+**Bối cảnh:** muốn sửa biến lấy ra từ pattern phải gán lại sang một biến `μ` khác.
+**Cú pháp (CHỈ edition ≥ 2, KHÔNG thêm ký hiệu):** `μ tên` ở mọi chỗ pattern bind được một tên, gồm viết tắt trường `P { μ x }`. Edition 1 giữ E0101.
+**Ngữ nghĩa:** biến bind là biến khả biến, như `μx ≔ …`. Sửa nó KHÔNG sửa giá trị đang khớp (biến là bản sao hoặc giá trị đã move ra). Khớp qua `&U` (ADR-040): biến có kiểu `&V`/`&!V` và `μ` cho phép trỏ nó sang chỗ khác. `μ` trước tên biến thể không trường là lỗi (E0301). Or-pattern: mọi alternative phải cùng có hoặc cùng không `μ` cho một tên (E0322).
+**Hạ (M5):** chỉ đặt cờ khả biến của biến cục bộ; không đổi MIR, M6, M7, M8, LLVM.
+**KHÔNG làm:** `ref`, `μ` trước pattern phá cấu trúc.

@@ -1,0 +1,3 @@
+// expect: fail E0308
+// note: ADR-P2-17 — không `μ` thì biến của pattern vẫn bất biến
+ƒ f(o: Option<u64>) → u64 ! ∅ { ⌥ o { Some(v) ↦ { v ← 1u64; v }, None ↦ 0u64 } }

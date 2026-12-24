@@ -21,7 +21,7 @@ impl<'e, 'a> Checker<'e, 'a> {
     }
 
     /// Khai báo biến của pattern: ở chế độ tham chiếu (ADR-040) biến có kiểu `&V`/`&!V`.
-    fn declare_pat(&mut self, ident: &Ident, ty: Ty) {
+    fn declare_pat(&mut self, ident: &Ident, ty: Ty, mutable: bool) {
         let ty = match self.pat_ref {
             _ if self.pat_poison => Ty::Err,
             Some(m) => Ty::Ref(m, Box::new(ty)),
@@ -34,8 +34,19 @@ impl<'e, 'a> Checker<'e, 'a> {
             .decls
             .get(&ident.id)
             .and_then(|l| self.locals.get(l))
-            .map(|i| i.ty.clone());
-        if let Some(first) = seen {
+            .map(|i| (i.ty.clone(), i.mutable));
+        if let Some((first, first_mutable)) = seen {
+            if first_mutable != mutable {
+                self.err(
+                    "E0322",
+                    ident.id,
+                    ident.span,
+                    format!(
+                        "`{}` phải cùng có (hoặc cùng không) `μ` ở mọi alternative",
+                        ident.name
+                    ),
+                );
+            }
             if !self.infer.unify(&first, &ty) {
                 let (want, got) = (self.show(&first), self.show(&ty));
                 self.err(
@@ -53,7 +64,7 @@ impl<'e, 'a> Checker<'e, 'a> {
         if self.guard_collect {
             self.guard_deferred.push((ident.id, ident.span, ty.clone()));
         }
-        self.declare_local(ident, ty, false);
+        self.declare_local(ident, ty, mutable);
     }
 
     /// Kiểm pattern `p` với kiểu `ty`; khai báo biến; trả IR vét cạn. ADR-040 (Q87): pattern phá cấu trúc khớp giá trị `&U`/`&!U` thì khớp `U` qua tham chiếu,
@@ -90,10 +101,18 @@ impl<'e, 'a> Checker<'e, 'a> {
             PatternKind::Wildcard | PatternKind::Rest => XPat::Wild,
             PatternKind::Binding(ident) => match self.env.res.uses.get(&ident.id).cloned() {
                 Some(Res::Def(vd)) if self.env.defs()[vd.index()].kind == DefKind::Variant => {
+                    if p.mutable {
+                        self.err(
+                            "E0301",
+                            p.id,
+                            p.span,
+                            format!("`μ` chỉ đặt trước tên biến, `{}` là biến thể", ident.name),
+                        );
+                    }
                     self.variant_pat(p, vd, &[], ty)
                 }
                 _ => {
-                    self.declare_pat(ident, ty.clone());
+                    self.declare_pat(ident, ty.clone(), p.mutable);
                     XPat::Wild
                 }
             },

@@ -1,0 +1,2 @@
+// expect: fail E0101
+ƒ f(o: Option<u32>) → u32 ! ∅ { ⌥ o { Some(μ v) ↦ v, None ↦ 0u32 } }

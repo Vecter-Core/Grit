@@ -97,8 +97,9 @@ impl Builder<'_> {
                     swap_same_typed_binds(&mut binds);
                 }
                 self.in_block(|b| {
+                    let mutables = b.mutable_vars(&arm.pattern);
                     for (id, place, ty, span, mode) in binds {
-                        let l = b.user_var(id, false, span)?;
+                        let l = b.user_var(id, mutables.contains(&id), span)?;
                         b.bind_pat_var(l, place, &ty, mode);
                     }
                     if let Some(g) = &arm.guard {
@@ -151,8 +152,9 @@ impl Builder<'_> {
         self.in_block(|b| {
             let mut vars = Vec::new();
             b.pattern_vars(&arm.pattern, &mut vars);
+            let mutables = b.mutable_vars(&arm.pattern);
             for (id, span) in vars {
-                b.user_var(id, false, span)?;
+                b.user_var(id, mutables.contains(&id), span)?;
             }
             let body = b.new_block();
             let miss = b.new_block();
@@ -245,6 +247,22 @@ impl Builder<'_> {
         }
     }
 
+    /// Biến được khai báo `μ` trong pattern (ADR-P2-17).
+    fn mutable_vars(&self, p: &Pattern) -> Vec<LocalId> {
+        let mut out = Vec::new();
+        let mut todo = vec![p];
+        while let Some(p) = todo.pop() {
+            if let PatternKind::Binding(ident) = &p.kind
+                && p.mutable
+                && let Some(&id) = self.t.resolve.decls.get(&ident.id)
+            {
+                out.push(id);
+            }
+            todo.extend(p.children());
+        }
+        out
+    }
+
     /// Guard `⎇ cond` (ADR-P2-15): sai thì nhảy `fail`, đúng thì đi tiếp ở `self.cur`.
     /// Suốt lúc tính guard giữ một mượn CHUNG trên chỗ đang khớp (`FakeRead` sau guard giữ khoản mượn sống)
     /// (và trên từng tham chiếu mà chỗ đó đi qua) để M6 từ chối gán, `&!` và move trên chúng. Tạm của guard drop ngay trong frame riêng; biến của nhánh đều `Copy` (E0323).
@@ -325,8 +343,9 @@ impl Builder<'_> {
         self.cur = fail;
         self.terminate(TerminatorKind::Unreachable)?;
         self.cur = ok;
+        let mutables = self.mutable_vars(pat);
         for (id, place, ty, span, mode) in binds {
-            let l = self.user_var(id, false, span)?;
+            let l = self.user_var(id, mutables.contains(&id), span)?;
             match mode {
                 Some(k) => {
                     let rv = self.new_borrow(k, place);
