@@ -1399,6 +1399,10 @@ Nhiều tiến trình chạy cùng exe ghi đè tệp phụ của nhau. Mỗi l�
 ### FB-RUNX-5 (2026-12-23) — `rig test --auto` thoát 0 khi gói có sẵn lỗi
 Gói có E0901 trong hàm khác: mọi ứng viên bị coi là ngoài miền, báo "BỎ QUA" và thoát 0. Nay gói phải qua `gritc check` trước, và chỉ E0901 nằm trong tệp thử mới là ngoài miền. Test `runx_5_package_error_is_not_out_of_domain`. Mẫu của một test edition 2 cũ (gọi `checked_add` không tồn tại) phải sửa vì nó dựa vào lỗi này.
 
+### FB-TOOLX-3 (2026-12-24) — `doc_test.py` chấm tài liệu bằng `gritc` cũ
+
+`find_gritc` lấy ngay tệp có sẵn trong `target/release` hoặc `target/debug`, dù mã nguồn đã đổi. Gặp thật khi gộp PR 55: khối ví dụ của ADR-M8-01 bị báo E0702 vì `gritc` dựng trước lúc gộp; chiều ngược lại (tài liệu sai được báo đạt) cũng xảy ra được. Nay luôn gọi `cargo build` cho đúng hồ sơ sẽ dùng, dựng hỏng thì đỏ. CI dựng từ đầu nên không bị. Test: `tools/test_doc_test.py::FindGritc`.
+
 ### FB-TOOLX-2 (2026-12-23) — công cụ kiểm báo xanh khi chưa kiểm gì (lượt hai)
 
 Nguồn: Gemini soát CI và công cụ (n17), kiến trúc sư tái hiện. Test đỏ `ae671a09`.
