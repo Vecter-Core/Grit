@@ -151,6 +151,8 @@ pub struct Arm {
     pub id: NodeId,
     pub span: Span,
     pub pattern: Pattern,
+    /// `pattern ⎇ cond ↦ body` (CHỈ edition ≥ 2, ADR-P2-15).
+    pub guard: Option<Box<Expr>>,
     pub body: Expr,
 }
 

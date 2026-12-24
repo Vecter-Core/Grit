@@ -1,0 +1,10 @@
+# tests/fail/E0101_guard_needs_edition_2.gt: 1 chẩn đoán
+
+## [1] human
+error[E0101]: mong đợi `↦`, gặp token KW_IF
+ --> tests/fail/E0101_guard_needs_edition_2.gt:3:33
+  |
+3 | ƒ f(x: u32) → u32 ! ∅ { ⌥ x { y ⎇ y > 0u32 ↦ 1u32, _ ↦ 0u32 } }
+  |                                 ^
+## [1] json
+{"code":"E0101","level":"error","message":"mong đợi `↦`, gặp token KW_IF","file":"tests/fail/E0101_guard_needs_edition_2.gt","span":{"start":{"offset":114,"line":3,"col":33},"end":{"offset":117,"line":3,"col":34}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}

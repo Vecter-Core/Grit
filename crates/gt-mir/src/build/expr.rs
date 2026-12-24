@@ -316,7 +316,7 @@ impl Builder<'_> {
         self.switch_rv(rv, Ty::Bool, vec![(0, f)], t)
     }
 
-    fn place_ty_of(&self, p: &Place) -> R<Ty> {
+    pub(crate) fn place_ty_of(&self, p: &Place) -> R<Ty> {
         place_ty(&self.body, p).map_or_else(|| ice("kiểu của chỗ không xác định"), Ok)
     }
 

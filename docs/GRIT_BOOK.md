@@ -376,7 +376,7 @@ Quên `↓` là E0703:
 ƒ main() → u64 ! ∅ { fact(5) }
 ```
 
-Đệ quy tương hỗ cần `↓` ở *mọi* hàm trong chu trình.
+Đệ quy tương hỗ cần `↓` ở *mọi* hàm trong chu trình. Không phải lời gọi nào cũng phải giảm: một lời gọi được giữ nguyên biến thể, miễn mọi vòng gọi có ít nhất một lời gọi giảm.
 
 ### Khi bộ kiểm chưa chứng minh được
 

@@ -1,0 +1,4 @@
+// expect: fail E0323
+// note: ADR-P2-15 — bind giá trị không Copy trong nhánh có guard
+▢ B { v: u64 }
+ƒ f(o: Option<B>, on: bool) → u64 ! ∅ { ⌥ o { Some(b) ⎇ on ↦ b.v, _ ↦ 0u64 } }

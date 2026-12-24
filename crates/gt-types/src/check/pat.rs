@@ -27,6 +27,32 @@ impl<'e, 'a> Checker<'e, 'a> {
             Some(m) => Ty::Ref(m, Box::new(ty)),
             None => ty,
         };
+        // ADR-P2-16: alternative sau của or-pattern dùng lại biến đã khai báo — kiểu phải trùng
+        let seen = self
+            .env
+            .res
+            .decls
+            .get(&ident.id)
+            .and_then(|l| self.locals.get(l))
+            .map(|i| i.ty.clone());
+        if let Some(first) = seen {
+            if !self.infer.unify(&first, &ty) {
+                let (want, got) = (self.show(&first), self.show(&ty));
+                self.err(
+                    "E0301",
+                    ident.id,
+                    ident.span,
+                    format!(
+                        "`{}` có kiểu `{got}` ở alternative này nhưng `{want}` ở alternative trước",
+                        ident.name
+                    ),
+                );
+            }
+            return;
+        }
+        if self.guard_collect {
+            self.guard_deferred.push((ident.id, ident.span, ty.clone()));
+        }
         self.declare_local(ident, ty, false);
     }
 
@@ -100,20 +126,35 @@ impl<'e, 'a> Checker<'e, 'a> {
                 self.struct_pat(p, path, fields, *rest, ty)
             }
             PatternKind::Tuple(v) => self.tuple_pat(p, v, ty),
-            // ADR-P2-11 (v1): alternative KHÔNG được bind biến — mỗi alternative chỉ kiểm khớp; kiểm cùng kiểu của vị trí, vét cạn khai triển hàng (exhaust.rs)
+            // ADR-P2-11: mỗi alternative kiểm cùng kiểu của vị trí, vét cạn khai triển hàng (exhaust.rs)
             PatternKind::Or(alts) => {
-                if alts.iter().any(|a| self.pat_binds(a)) {
+                // ADR-P2-16: bind được ở nhánh `⌥` (gt-resolve đã kiểm cùng tập tên), chưa được ở `let`
+                if self.let_pattern && self.pat_binds(p) {
                     self.err(
                         "E0322",
                         p.id,
                         p.span,
-                        "alternative của or-pattern `p | q` chưa được bind biến (chỉ kiểm khớp): dùng `_` hoặc tách thành các nhánh `⌥`".to_string(),
+                        "or-pattern có bind biến chưa dùng được ở `let`: dùng `⌥`".to_string(),
                     );
-                    // vẫn kiểm các alternative bình thường (biến khai báo đúng kiểu) để không sinh lỗi dây chuyền
                 }
                 XPat::Or(alts.iter().map(|a| self.pat_inner(a, ty)).collect())
             }
         }
+    }
+
+    /// Số tổ hợp alternative mà M5 phải hạ riêng (or có bind: tổng các vế; pattern khác: tích các pattern con; ADR-P2-16).
+    pub(crate) fn or_combinations(&self, p: &Pattern) -> usize {
+        if let PatternKind::Or(alts) = &p.kind {
+            if !self.pat_binds(p) {
+                return 1;
+            }
+            return alts
+                .iter()
+                .fold(0usize, |n, a| n.saturating_add(self.or_combinations(a)));
+        }
+        p.children()
+            .into_iter()
+            .fold(1usize, |n, s| n.saturating_mul(self.or_combinations(s)))
     }
 
     /// Pattern có bind biến không? (biến thể/hằng không tính; `P { x }` viết tắt có bind)

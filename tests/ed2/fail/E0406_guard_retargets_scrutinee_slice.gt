@@ -1,0 +1,14 @@
+// expect: fail E0406
+// note: ADR-P2-15 — guard đổi lát sau khi đã kiểm biên ⇒ nhánh sau đọc ngoài biên
+⊔ E { A, B }
+ƒ f() → u64 ! ∅ {
+  xs ≔ [E::A, E::B];
+  ys ≔ [E::A];
+  μs ≔ &xs[0usize..2usize];
+  ⌥ s[1usize] {
+    E::B ⎇ { s ← &ys[0usize..1usize]; false } ↦ 2u64,
+    E::B ↦ 3u64,
+    E::A ↦ 1u64,
+  }
+}
+ƒ main() → u64 ! ∅ { f() }

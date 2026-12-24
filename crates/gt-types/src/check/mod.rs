@@ -133,6 +133,12 @@ pub(crate) struct Checker<'e, 'a> {
     pub unsize: Vec<(NodeId, bool)>,
     /// đang bind biến của pattern đã lỗi: biến nhận kiểu `Err` (chặn lỗi dây chuyền)
     pub pat_poison: bool,
+    /// đang kiểm pattern của nhánh có guard (ADR-P2-15): gom biến được bind
+    pub guard_collect: bool,
+    /// Đang kiểm pattern của `let` phân rã (or-pattern có bind chưa dùng được ở đó, ADR-P2-16).
+    pub let_pattern: bool,
+    /// biến bind trong nhánh có guard: phải `Copy`, kiểm ở `finish` khi kiểu đã giải
+    pub guard_deferred: Vec<(NodeId, Span, Ty)>,
     pub unresolved_reported: bool,
 }
 
@@ -177,6 +183,9 @@ impl<'e, 'a> Checker<'e, 'a> {
             pat_modes: Vec::new(),
             unsize: Vec::new(),
             pat_poison: false,
+            guard_collect: false,
+            let_pattern: false,
+            guard_deferred: Vec::new(),
             unresolved_reported: false,
         }
     }
@@ -707,6 +716,20 @@ impl<'e, 'a> Checker<'e, 'a> {
                 );
             }
         }
+        for (node, span, t) in std::mem::take(&mut self.guard_deferred) {
+            let r = self.infer.resolve(&t);
+            let scope = self.scope.clone();
+            if !r.has_infer() && !matches!(r, Ty::Err) && !self.env.db.is_copy_resolved(&r, &scope)
+            {
+                let shown = self.show(&r);
+                self.err(
+                    "E0323",
+                    node,
+                    span,
+                    format!("nhánh có guard chỉ được bind giá trị `Copy` hoặc tham chiếu chung: biến này có kiểu `{shown}` (guard sai thì giá trị đã move, hoặc guard sửa được qua `&!`); bỏ biến (`_`) hoặc đưa điều kiện vào thân nhánh"),
+                );
+            }
+        }
         let obligs = std::mem::take(&mut self.oblig);
         for o in obligs {
             let ty = self.infer.resolve(&o.ty);
@@ -1093,7 +1116,9 @@ impl<'e, 'a> Checker<'e, 'a> {
                     None => self.expr(init, None),
                 };
                 self.sized(&it, init.id, init.span);
+                self.let_pattern = true;
                 let ir = self.pat(pat, &it);
+                self.let_pattern = false;
                 let scrut = match self.infer.shallow(&it) {
                     Ty::Ref(_, inner) if self.destructures(pat) => *inner,
                     _ => it,

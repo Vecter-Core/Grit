@@ -1,0 +1,7 @@
+// expect: pass
+// note: ADR-P2-16 — một tên, nhiều alternative; lồng trong tuple và biến thể
+⊔ E { X(u64), Y(u64), Z }
+ƒ f(e: E) → u64 ! ∅ { ⌥ e { E::X(v) | E::Y(v) ↦ v, E::Z ↦ 0u64 } }
+ƒ g(a: u64, b: u64) → u64 ! ∅ { ⌥ (a, b) { (0u64, v) | (v, 0u64) ↦ v, _ ↦ 99u64 } }
+ƒ h(a: (E, E)) → u64 ! ∅ { ⌥ a { (E::X(p) | E::Y(p), E::X(q) | E::Y(q)) ↦ p * 10u64 + q, _ ↦ 5u64 } }
+ƒ main() → u64 ! ∅ { f(E::X(1u64)) + f(E::Y(2u64)) * 10u64 + g(0u64, 3u64) * 100u64 + g(4u64, 0u64) * 1000u64 + h((E::Y(6u64), E::X(7u64))) * 10000u64 }

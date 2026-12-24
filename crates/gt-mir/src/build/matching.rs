@@ -1,11 +1,12 @@
 //! Hạ `⌥`: kiểm từng nhánh tuần tự; biến của pattern chỉ được gán SAU khi cả pattern khớp (không move trước khi biết khớp).
 //! Vét cạn đã được M4 chứng minh (E0305) nên lối "không nhánh nào khớp" là `Unreachable` (M10 hạ thành abort).
-use super::{Builder, R, ice};
+use super::{Builder, FrameKind, R, ice};
 use crate::mir::*;
 use crate::types::variant_fields;
-use gt_ast::{Arm, Expr, Pattern, PatternKind};
+use gt_ast::{Arm, Expr, NodeId, Pattern, PatternKind};
 use gt_resolve::{DefKind, LocalId, Res};
 use gt_types::{AdtKind, IntTy, Lang, Ty};
+use std::collections::HashMap;
 
 static PAT_MODE_FAULT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -81,42 +82,218 @@ impl Builder<'_> {
         for arm in arms {
             self.at = (arm.span, arm.id);
             let fail = self.new_block();
-            let mut binds: Binds = Vec::new();
-            self.test_pat(&arm.pattern, &sp, &sty, None, fail, &mut binds)?;
-            if PAT_SWAP_FAULT.load(std::sync::atomic::Ordering::SeqCst) {
-                swap_same_typed_binds(&mut binds);
-            }
-            self.in_block(|b| {
-                for (id, place, ty, span, mode) in binds {
-                    let l = b.user_var(id, false, span)?;
-                    match mode {
-                        Some(k) => {
-                            let mut place = place;
-                            if PAT_FIELD_FAULT.load(std::sync::atomic::Ordering::SeqCst)
-                                && let Some(PlaceElem::Field(i, t)) =
-                                    place.projection.last().cloned()
-                                && i >= 1
-                            {
-                                place.projection.pop();
-                                place.projection.push(PlaceElem::Field(i - 1, t));
-                            }
-                            let rv = b.new_borrow(k, place);
-                            b.assign(Place::local(l), rv);
-                        }
-                        None => {
-                            let o = b.operand_of(place, &ty);
-                            b.assign(Place::local(l), Rvalue::Use(o));
-                        }
-                    }
+            let choices = self.binding_choices(&arm.pattern);
+            if choices.len() == 1 {
+                let mut binds: Binds = Vec::new();
+                self.test_pat(&arm.pattern, &sp, &sty, None, fail, &mut binds)?;
+                if PAT_SWAP_FAULT.load(std::sync::atomic::Ordering::SeqCst) {
+                    swap_same_typed_binds(&mut binds);
                 }
-                b.in_stmt(|b| b.expr_into(dest, &arm.body))
-            })?;
+                self.in_block(|b| {
+                    for (id, place, ty, span, mode) in binds {
+                        let l = b.user_var(id, false, span)?;
+                        b.bind_pat_var(l, place, &ty, mode);
+                    }
+                    if let Some(g) = &arm.guard {
+                        b.guard_into(g, &sp, fail, true)?;
+                    }
+                    b.in_stmt(|b| b.expr_into(dest, &arm.body))
+                })?;
+            } else {
+                self.or_arm_into(dest, &sp, &sty, arm, &choices, fail)?;
+            }
             self.terminate(TerminatorKind::Goto(join))?;
             self.cur = fail;
         }
         self.terminate(TerminatorKind::Unreachable)?;
         self.cur = join;
         Ok(())
+    }
+
+    fn bind_pat_var(&mut self, l: Local, mut place: Place, ty: &Ty, mode: Option<BorrowKind>) {
+        match mode {
+            Some(k) => {
+                if PAT_FIELD_FAULT.load(std::sync::atomic::Ordering::SeqCst)
+                    && let Some(PlaceElem::Field(i, t)) = place.projection.last().cloned()
+                    && i >= 1
+                {
+                    place.projection.pop();
+                    place.projection.push(PlaceElem::Field(i - 1, t));
+                }
+                let rv = self.new_borrow(k, place);
+                self.assign(Place::local(l), rv);
+            }
+            None => {
+                let o = self.operand_of(place, ty);
+                self.assign(Place::local(l), Rvalue::Use(o));
+            }
+        }
+    }
+
+    /// Nhánh có or-pattern BIND biến (ADR-P2-16): mỗi tổ hợp alternative kiểm và gán riêng rồi nhảy vào MỘT thân chung;
+    /// hỏng (hoặc guard sai) thì thử tổ hợp kế, hết tổ hợp thì sang `fail` của nhánh.
+    fn or_arm_into(
+        &mut self,
+        dest: &Place,
+        sp: &Place,
+        sty: &Ty,
+        arm: &Arm,
+        choices: &[HashMap<NodeId, usize>],
+        fail: BasicBlock,
+    ) -> R<()> {
+        self.in_block(|b| {
+            let mut vars = Vec::new();
+            b.pattern_vars(&arm.pattern, &mut vars);
+            for (id, span) in vars {
+                b.user_var(id, false, span)?;
+            }
+            let body = b.new_block();
+            let miss = b.new_block();
+            for (i, choice) in choices.iter().enumerate() {
+                let next = if i + 1 == choices.len() {
+                    miss
+                } else {
+                    b.new_block()
+                };
+                b.or_pick = choice.clone();
+                let mut binds: Binds = Vec::new();
+                let tested = b.test_pat(&arm.pattern, sp, sty, None, next, &mut binds);
+                b.or_pick.clear();
+                tested?;
+                for (id, place, ty, _, mode) in binds {
+                    let Some(&l) = b.vars.get(&id) else {
+                        return ice("biến của or-pattern chưa được khai báo");
+                    };
+                    b.bind_pat_var(l, place, &ty, mode);
+                }
+                if let Some(g) = &arm.guard {
+                    b.guard_into(g, sp, next, false)?;
+                }
+                b.terminate(TerminatorKind::Goto(body))?;
+                b.cur = next;
+            }
+            // mọi tổ hợp hỏng: đóng frame của nhánh rồi xét nhánh kế
+            b.exit_to(b.frames.len() - 1)?;
+            b.terminate(TerminatorKind::Goto(fail))?;
+            b.cur = body;
+            b.in_stmt(|b| b.expr_into(dest, &arm.body))
+        })
+    }
+
+    /// Mọi tổ hợp chọn alternative cho các or-pattern CÓ BIND trong `p` (một tổ hợp rỗng nếu không có). Liệt kê theo cây: or là HỢP các vế
+    /// (or lồng trong vế không được chọn không sinh thêm tổ hợp, nếu không guard chạy thừa), pattern khác là TÍCH các pattern con.
+    /// M4 đã chặn quá 64 tổ hợp.
+    fn binding_choices(&self, p: &Pattern) -> Vec<HashMap<NodeId, usize>> {
+        if let PatternKind::Or(alts) = &p.kind {
+            let mut vars = Vec::new();
+            self.pattern_vars(p, &mut vars);
+            if vars.is_empty() {
+                return vec![HashMap::new()];
+            }
+            return alts
+                .iter()
+                .enumerate()
+                .flat_map(|(k, a)| {
+                    self.binding_choices(a).into_iter().map(move |mut c| {
+                        c.insert(p.id, k);
+                        c
+                    })
+                })
+                .collect();
+        }
+        p.children()
+            .into_iter()
+            .fold(vec![HashMap::new()], |acc, sub| {
+                let next = self.binding_choices(sub);
+                acc.iter()
+                    .flat_map(|c| {
+                        next.iter().map(move |n| {
+                            let mut c = c.clone();
+                            c.extend(n.iter().map(|(&k, &v)| (k, v)));
+                            c
+                        })
+                    })
+                    .collect()
+            })
+    }
+
+    /// Biến mà pattern bind (mỗi biến một lần, theo thứ tự xuất hiện).
+    fn pattern_vars(&self, p: &Pattern, out: &mut Vec<(LocalId, gt_span::Span)>) {
+        let mut add = |ident: &gt_ast::Ident| {
+            if let Some(&id) = self.t.resolve.decls.get(&ident.id)
+                && !out.iter().any(|(v, _)| *v == id)
+            {
+                out.push((id, ident.span));
+            }
+        };
+        if let PatternKind::Binding(ident) = &p.kind {
+            add(ident);
+        }
+        if let PatternKind::Struct { fields, .. } = &p.kind {
+            for f in fields.iter().filter(|f| f.pattern.is_none()) {
+                add(&f.name);
+            }
+        }
+        for sub in p.children() {
+            self.pattern_vars(sub, out);
+        }
+    }
+
+    /// Guard `⎇ cond` (ADR-P2-15): sai thì nhảy `fail`, đúng thì đi tiếp ở `self.cur`.
+    /// Suốt lúc tính guard giữ một mượn CHUNG trên chỗ đang khớp (`FakeRead` sau guard giữ khoản mượn sống)
+    /// (và trên từng tham chiếu mà chỗ đó đi qua) để M6 từ chối gán, `&!` và move trên chúng. Tạm của guard drop ngay trong frame riêng; biến của nhánh đều `Copy` (E0323).
+    fn guard_into(
+        &mut self,
+        guard: &Expr,
+        scrut: &Place,
+        fail: BasicBlock,
+        drop_arm: bool,
+    ) -> R<()> {
+        // frame riêng cho tạm của guard: phải chết trên CẢ hai đường (đường sai không đi tiếp trong nhánh)
+        self.push_frame(FrameKind::Stmt);
+        // Giữ chỗ đang khớp VÀ mọi tham chiếu/lát mà chỗ đó đi qua: NLL cho gán lại `r` khi `*r` đang bị mượn chung, nên chỉ mượn chỗ đích thì
+        // guard đổi được `r` và các nhánh sau đọc giá trị khác (hoặc ngoài biên, vì biên của `s[i]` đã kiểm trước đó).
+        let mut held: Vec<Place> = Vec::new();
+        let mut pre = Place::local(scrut.local);
+        for e in &scrut.projection {
+            if matches!(
+                e,
+                PlaceElem::Deref | PlaceElem::Index(_) | PlaceElem::Subslice { .. }
+            ) {
+                held.push(pre.clone());
+            }
+            pre = pre.project(e.clone());
+        }
+        held.push(pre);
+        let mut holds = Vec::new();
+        for place in held {
+            let ty = self.place_ty_of(&place)?;
+            let hold = self.temp(Ty::Ref(false, Box::new(ty)));
+            let rv = self.new_borrow(BorrowKind::Shared, place);
+            self.assign(Place::local(hold), rv);
+            holds.push(hold);
+        }
+        let cond = self.temp(Ty::Bool);
+        self.in_stmt(|b| b.expr_into(&Place::local(cond), guard))?;
+        for hold in holds {
+            self.push(StatementKind::FakeRead(
+                FakeReadCause::MatchScrutinee,
+                Place::local(hold),
+            ));
+        }
+        let pass = self.new_block();
+        let no = self.new_block();
+        self.terminate(TerminatorKind::SwitchInt {
+            discr: Operand::Copy(Place::local(cond)),
+            targets: vec![(0, no)],
+            otherwise: pass,
+        })?;
+        // đường sai: đóng frame tạm và frame của nhánh (StorageDead) rồi xét nhánh kế
+        self.cur = no;
+        self.exit_to(self.frames.len() - if drop_arm { 2 } else { 1 })?;
+        self.terminate(TerminatorKind::Goto(fail))?;
+        self.cur = pass;
+        self.pop_frame()
     }
 
     /// `pattern ≔ init;` (ADR-P2-10): pattern đã được M4 chứng minh KHÔNG thể bị từ chối (vét cạn, E0305) ⇒ nhánh "không khớp" là `Unreachable` như nhánh cuối của `⌥`.
@@ -311,6 +488,10 @@ impl Builder<'_> {
             // ADR-P2-11 (v1: alternative không bind biến — M4 đã chặn bằng E0322): thử lần lượt; alternative i hỏng ⇒ thử i+1; alternative cuối hỏng ⇒ `fail` bao ngoài;
             // alternative nào khớp cũng đi tiếp ở khối chung. `binds` không bị chạm.
             PatternKind::Or(alts) => {
+                // ADR-P2-16: or-pattern có bind được thử từng tổ hợp ở `or_arm_into`
+                if let Some(a) = self.or_pick.get(&p.id).and_then(|&k| alts.get(k)) {
+                    return self.test_pat_in(a, place, ty, mode, fail, binds);
+                }
                 let ok = self.new_block();
                 let (last, init) = alts.split_last().expect("Or có ≥ 2 alternative");
                 for a in init {

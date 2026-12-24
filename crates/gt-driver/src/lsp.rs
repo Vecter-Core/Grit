@@ -1242,6 +1242,9 @@ impl AstSpans {
                 self.expr(scrutinee);
                 for a in arms {
                     self.pat(&a.pattern);
+                    if let Some(g) = &a.guard {
+                        self.expr(g);
+                    }
                     self.expr(&a.body);
                 }
             }

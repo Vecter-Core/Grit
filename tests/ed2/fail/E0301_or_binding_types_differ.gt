@@ -1,0 +1,4 @@
+// expect: fail E0301
+// note: ADR-P2-16 — cùng tên, khác kiểu
+⊔ E { X(u64), Y(u32) }
+ƒ f(e: E) → u64 ! ∅ { ⌥ e { E::X(v) | E::Y(v) ↦ 1u64 } }

@@ -1,0 +1,5 @@
+// expect: fail E0406
+// note: ADR-P2-15 — guard move giá trị đang khớp
+▢ B { v: u64 }
+ƒ eat(b: B) → bool ! ∅ { b.v > 0u64 }
+ƒ f(b: B) → u64 ! ∅ { ⌥ b { B { v: 0 } ⎇ eat(b) ↦ 1u64, _ ↦ 0u64 } }

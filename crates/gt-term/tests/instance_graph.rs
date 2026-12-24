@@ -37,18 +37,22 @@ fn only(src: &str, code: &str) {
     );
 }
 
-/// Hàm đệ quy tương hỗ cùng một SCC dùng CHUNG số hiệu: biến thể phải giảm nghiêm ngặt trên MỌI cạnh của SCC (nếu số hiệu bị tách thì M7
-/// không còn kiểm cạnh nào ⇒ chấp nhận đệ quy tương hỗ không giảm = FAIL-OPEN).
+/// Hàm đệ quy tương hỗ cùng một SCC dùng CHUNG số hiệu (nếu số hiệu bị tách thì M7 không còn kiểm cạnh nào ⇒ chấp nhận đệ quy tương hỗ
+/// không giảm = FAIL-OPEN). ADR-M8-01: chu trình phải có ít nhất một cạnh giảm; cạnh còn lại được giữ nguyên biến thể.
 #[test]
 fn mutual_recursion_variants_are_checked_across_the_whole_scc() {
     only(
-        "ƒ ping(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { pong(n) } }\nƒ pong(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { ping(n - 1) } }",
+        "ƒ ping(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { pong(n) } }\nƒ pong(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { ping(n) } }",
         "E0702",
     );
-    // ba hàm, chỉ cạnh cuối không giảm
+    // ba hàm, không cạnh nào giảm
     only(
-        "ƒ a(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { b(n - 1) } }\nƒ b(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { c(n - 1) } }\nƒ c(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { a(n) } }",
+        "ƒ a(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { b(n) } }\nƒ b(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { c(n) } }\nƒ c(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { a(n) } }",
         "E0702",
+    );
+    // ba hàm, chỉ cạnh cuối giữ nguyên: dừng (trước ADR-M8-01 là E0702)
+    ok(
+        "ƒ a(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { b(n - 1) } }\nƒ b(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { c(n - 1) } }\nƒ c(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { a(n) } }",
     );
     // giảm trên mọi cạnh: sạch
     ok(

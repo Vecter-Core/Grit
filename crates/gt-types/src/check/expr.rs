@@ -954,8 +954,22 @@ impl<'e, 'a> Checker<'e, 'a> {
         let mut tys = Vec::new();
         let mut irs = Vec::new();
         for a in arms {
+            self.guard_collect = a.guard.is_some();
             let ir = self.pat(&a.pattern, &st);
-            irs.push(ir);
+            if self.or_combinations(&a.pattern) > 64 {
+                self.err(
+                    "E0322",
+                    a.pattern.id,
+                    a.pattern.span,
+                    "or-pattern có bind sinh quá 64 tổ hợp: tách thành nhiều nhánh".to_string(),
+                );
+            }
+            self.guard_collect = false;
+            match &a.guard {
+                // ADR-P2-15: nhánh có guard không được tính là phủ
+                Some(g) => self.expr_expect(g, &Ty::Bool),
+                None => irs.push(ir),
+            }
             let bt = self.expr(&a.body, expect);
             tys.push((bt, a.body.id, a.body.span));
         }

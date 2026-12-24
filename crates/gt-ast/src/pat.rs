@@ -45,8 +45,27 @@ pub enum PatternKind {
         rest: bool,
     },
     Tuple(Vec<Pattern>),
-    /// `p | q | …` (CHỈ edition ≥ 2, ADR-P2-11; v1: alternative KHÔNG được bind biến — E0322); luôn có ≥ 2 alternative
+    /// `p | q | …` (CHỈ edition ≥ 2, ADR-P2-11; mọi alternative bind cùng tập tên, ADR-P2-16); luôn có ≥ 2 alternative
     Or(Vec<Pattern>),
+}
+
+impl Pattern {
+    /// Pattern con trực tiếp, theo thứ tự nguồn.
+    pub fn children(&self) -> Vec<&Pattern> {
+        match &self.kind {
+            PatternKind::Variant { args: v, .. } | PatternKind::Tuple(v) | PatternKind::Or(v) => {
+                v.iter().collect()
+            }
+            PatternKind::Struct { fields, .. } => {
+                fields.iter().filter_map(|f| f.pattern.as_ref()).collect()
+            }
+            PatternKind::Wildcard
+            | PatternKind::Rest
+            | PatternKind::Binding(_)
+            | PatternKind::Lit(_)
+            | PatternKind::Range { .. } => Vec::new(),
+        }
+    }
 }
 
 impl_node!(Pattern, FieldPat);

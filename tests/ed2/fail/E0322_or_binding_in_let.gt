@@ -1,0 +1,3 @@
+// expect: fail E0322
+// note: ADR-P2-16 — or-pattern có bind chưa dùng được ở `let`
+ƒ f(p: (u64, u64)) → u64 ! ∅ { (v, _) | (_, v) ≔ p; v }

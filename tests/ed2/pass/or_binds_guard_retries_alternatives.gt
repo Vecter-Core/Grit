@@ -1,0 +1,4 @@
+// expect: pass
+// note: ADR-P2-16 — guard sai thì thử alternative kế của cùng nhánh
+ƒ pick(a: u64, b: u64) → u64 ! ∅ { ⌥ (a, b) { (v, _) | (_, v) ⎇ v > 5u64 ↦ v, _ ↦ 0u64 } }
+ƒ main() → u64 ! ∅ { pick(9u64, 1u64) + pick(1u64, 8u64) * 100u64 + pick(1u64, 2u64) * 10000u64 }

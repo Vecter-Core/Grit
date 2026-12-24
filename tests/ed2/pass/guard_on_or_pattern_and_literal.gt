@@ -1,0 +1,11 @@
+// expect: pass
+// note: ADR-P2-15 — guard đi cùng or-pattern, khoảng và literal
+ƒ f(x: u32, on: bool) → u32 ! ∅ {
+  ⌥ x {
+    1 | 2 ⎇ on ↦ 10u32,
+    3..=9 ⎇ ¬on ↦ 20u32,
+    1 ↦ 30u32,
+    _ ↦ 0u32,
+  }
+}
+ƒ main() → u32 ! ∅ { f(1u32, true) + f(1u32, false) + f(5u32, false) + f(5u32, true) }
