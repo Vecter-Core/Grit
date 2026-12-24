@@ -1,0 +1,118 @@
+▢ Cell {
+  start: usize,
+  end: usize,
+  width: usize,
+}
+
+⊐ Copy for Cell { }
+
+◈ ▢ Table<'a> {
+  right: Vec<'a, bool>,
+  widths: Vec<'a, usize>,
+  bytes: Vec<'a, u8>,
+  cells: Vec<'a, Cell>,
+}
+
+◈ ƒ new<'a>(a: &'a Arena, right: &[bool]) → Table<'a> ! {mem} {
+  μr ≔ Vec::new(a);
+  r.extend_from_slice(right);
+  μw ≔ Vec::new(a);
+  μi ≔ right.len();
+  ⟳ i > 0usize ↓ i {
+    w.push(0usize);
+    i ← i - 1usize;
+  }
+  Table { right: r, widths: w, bytes: Vec::new(a), cells: Vec::new(a) }
+}
+
+ƒ single(b: &[u8]) → bool ! ∅ {
+  μi ≔ 0usize;
+  ⟳ i < b.len() ↓ b.len() - i {
+    ⎇ b[i] == 10u8 ∨ b[i] == 13u8 {
+      ⏎ false;
+    } ⇝ { }
+    i ← i + 1usize;
+  }
+  true
+}
+
+ƒ append<'a>(t: &!Table<'a>, b: &[u8]) → bool ! {mem} {
+  n ≔ t.right.len();
+  ⎇ n == 0usize ∨ ¬single(b) {
+    ⏎ false;
+  } ⇝ { }
+  μi ≔ 0usize;
+  μw ≔ 0usize;
+  ⟳ i < b.len() ↓ b.len() - i {
+    ⎇ b[i] < 128u8 ∨ b[i] ≥ 192u8 {
+      w ← w + 1usize;
+    } ⇝ { }
+    i ← i + 1usize;
+  }
+  col ≔ t.cells.len() % n;
+  start ≔ t.bytes.len();
+  t.bytes.extend_from_slice(b);
+  end ≔ t.bytes.len();
+  t.cells.push(Cell { start: start, end: end, width: w });
+  μs ≔ t.widths.as_mut_slice();
+  ⎇ s[col] < w {
+    s[col] ← w;
+  } ⇝ { }
+  true
+}
+
+◈ ƒ text<'a>(t: &!Table<'a>, s: &str) → bool ! {mem} { append(t, s.as_bytes()) }
+
+◈ ƒ integer<'a>(t: &!Table<'a>, v: i64) → bool ! {mem} {
+  μbuf_ ≔ [0u8; 24];
+  k ≔ std::fmt_i64(&!buf_, v);
+  append(t, &buf_[k..24usize])
+}
+
+ƒ spaces<'a>(out: &!Vec<'a, u8>, n: usize) ! {mem} {
+  μi ≔ n;
+  ⟳ i > 0usize ↓ i {
+    out.push(32u8);
+    i ← i - 1usize;
+  }
+}
+
+◈ ƒ render_into<'a>(t: &Table<'a>, sep: &str, out: &!Vec<'a, u8>) → bool ! {mem} {
+  n ≔ t.right.len();
+  count ≔ t.cells.len();
+  ⎇ n == 0usize ∨ ¬single(sep.as_bytes()) {
+    ⏎ false;
+  } ⇝ { }
+  ⎇ count % n ≠ 0usize {
+    ⏎ false;
+  } ⇝ { }
+  μi ≔ 0usize;
+  μstart ≔ out.len();
+  data ≔ t.bytes.as_slice();
+  ⟳ i < count ↓ count - i {
+    c ≔ t.cells.as_slice()[i];
+    col ≔ i % n;
+    pad ≔ t.widths.as_slice()[col] - c.width;
+    right ≔ t.right.as_slice()[col];
+    ⎇ right {
+      spaces(&!*out, pad);
+    } ⇝ { }
+    out.extend_from_slice(&data[c.start..c.end]);
+    ⎇ ¬right {
+      spaces(&!*out, pad);
+    } ⇝ { }
+    ⎇ col + 1usize == n {
+      μk ≔ out.len();
+      ⟳ k > start ∧ (out.as_slice()[k - 1usize] == 32u8 ∨ out.as_slice()[k - 1usize] == 9u8) ↓ k {
+        k ← k - 1usize;
+      }
+      out.truncate(k);
+      out.push(10u8);
+      start ← out.len();
+    } ⇝ {
+      out.extend_from_slice(sep.as_bytes());
+    }
+    i ← i + 1usize;
+  }
+  true
+}

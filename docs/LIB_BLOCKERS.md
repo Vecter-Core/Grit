@@ -91,3 +91,26 @@ error[E0404]: `t` không sống đủ lâu
 - `as_str` buộc kết quả vào `&self` của Text cục bộ dù byte nằm trong arena `'a`. Hệ quả: hàm strutil nhận `&str` khó dùng với dữ liệu đọc vào dạng byte.
 - Cách vòng: dùng `t.as_str()` ngay trong nhánh, hoặc thêm bản nhận byte (`strutil::byte_char_count`, `pad_left_bytes_into`, `pad_right_bytes_into`).
 - Đề xuất: `Text::into_str(self) → &'a str`. Phân loại THIẾU TÍNH NĂNG.
+
+## LIBO 2026-12-24 — độ dài của trường trong biểu thức giảm
+
+`gritc check minlibo.gt` trả 1 với mẫu sau.
+
+```grit
+▢ S<'a> { d:Vec<'a,u32> }
+ƒ f<'a>(x:&S<'a>) ! ∅ {
+ μi ≔ 0usize;
+ ⟳ i < x.d.len() ↓ x.d.len() - i { i ← i + 1usize; }
+}
+```
+
+> error[E0702]: biểu thức `↓` không thuộc dạng tuyến tính theo biến nguyên (và `xs.len()`) mà bộ kiểm hỗ trợ
+
+Thông báo nhắc `xs.len()` nhưng chưa chỉ rõ trường lồng nhau. Trong `bigint::mul`, lưu `nx ≔ x.d.len();` trước vòng rồi dùng `⟳ i < nx ↓ nx - i`. Bản này qua `rig test`.
+
+Hai lưu ý khi viết với edition mặc định của các gói này.
+
+- E0101 với `ƒ f(x:Result<u32,usize>) → Result<u32,usize> ! ∅ { Ok(x?) }`. Thông báo cho biết `?` thuộc edition 2. Gói glob dùng `⌥` và trả sớm khi Err.
+- E0301 với `ƒ read(x:&u32) → u32 ! ∅ { *x } ƒ f(x:&!u32) → u32 ! ∅ { read(x) }`. Dùng `read(&*x)` để mượn lại như trong bigint.
+
+Khi kiểm riêng tệp nguồn, `ƒ f<'a>(v:&!Vec<'a,u32>,s:&[u32]) ! {mem} { v.extend_from_slice(s); }` báo E0309 «không có phương thức `extend_from_slice` cho kiểu này». `gritc check minvec.gt` trả 1, kiểm thư mục gồm cùng tệp và `lib/std/src/*.gt` trả 0. Phương thức do std cung cấp. Dùng `rig test` với phụ thuộc std để nạp đủ nguồn.

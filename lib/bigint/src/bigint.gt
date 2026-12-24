@@ -1,0 +1,268 @@
+// Limb thấp trước. Không lưu các limb 0 ở đầu cao.
+◈ ▢ Nat<'a> {
+  d: Vec<'a, u32>,
+}
+
+◈ ▢ Division<'a> {
+  ◈ quotient: Nat<'a>,
+  ◈ remainder: Nat<'a>,
+}
+
+ƒ put<'a>(x: &!Nat<'a>, i: usize, v: u64) ! ∅ {
+  μs ≔ x.d.as_mut_slice();
+  s[i] ← (v % 4294967296u64) as u32;
+}
+
+ƒ digit<'a>(x: &Nat<'a>, i: usize) → u64 ! ∅ { ⎇ i < x.d.len() { x.d.as_slice()[i] as u64 } ⇝ { 0u64 } }
+
+ƒ trim<'a>(x: &!Nat<'a>) ! ∅ {
+  μn ≔ x.d.len();
+  ⟳ n > 0usize ∧ digit(&*x, n - 1usize) == 0u64 ↓ n {
+    n ← n - 1usize;
+  }
+  x.d.truncate(n);
+}
+
+◈ ƒ from_u64<'a>(a: &'a Arena, v: u64) → Nat<'a> ! {mem} {
+  μd ≔ Vec::new(a);
+  ⎇ v > 0u64 {
+    d.push((v % 4294967296u64) as u32);
+  } ⇝ { }
+  ⎇ v ≥ 4294967296u64 {
+    d.push((v / 4294967296u64) as u32);
+  } ⇝ { }
+  Nat { d: d }
+}
+
+◈ ƒ to_u64<'a>(x: &Nat<'a>) → Option<u64> ! ∅ {
+  ⎇ x.d.len() > 2usize { None } ⇝ { Some(digit(x, 0usize) + digit(x, 1usize) * 4294967296u64) }
+}
+
+ƒ scale<'a>(x: &!Nat<'a>, m: u64, c: u64) ! {mem} {
+  μcarry ≔ c;
+  μi ≔ 0usize;
+  n ≔ x.d.len();
+  ⟳ i < n ↓ n - i {
+    t ≔ digit(&*x, i) * m + carry;
+    put(&!*x, i, t);
+    carry ← t / 4294967296u64;
+    i ← i + 1usize;
+  }
+  ⎇ carry > 0u64 {
+    x.d.push(carry as u32);
+  } ⇝ { }
+}
+
+◈ ƒ parse<'a>(a: &'a Arena, s: &str) → Result<Nat<'a>, usize> ! {mem} {
+  b ≔ s.as_bytes();
+  μx ≔ from_u64(a, 0u64);
+  μi ≔ 0usize;
+  ⎇ b.len() == 0usize {
+    ⏎ Err(0usize);
+  } ⇝ { }
+  ⟳ i < b.len() ↓ b.len() - i {
+    ⎇ b[i] < 48u8 ∨ b[i] > 57u8 {
+      ⏎ Err(i);
+    } ⇝ { }
+    scale(&!x, 10u64, (b[i] - 48u8) as u64);
+    i ← i + 1usize;
+  }
+  Ok(x)
+}
+
+ƒ copy_nat<'a>(a: &'a Arena, x: &Nat<'a>) → Nat<'a> ! {mem} {
+  μz ≔ from_u64(a, 0u64);
+  z.d.extend_from_slice(x.d.as_slice());
+  z
+}
+
+◈ ƒ decimal_into<'a>(a: &'a Arena, out: &!Vec<'a, u8>, x: &Nat<'a>) ! {mem} {
+  μz ≔ copy_nat(a, x);
+  μrev ≔ Vec::new(a);
+  μleft ≔ z.d.len() * 10usize;
+  ⎇ left == 0usize {
+    out.push(48u8);
+  } ⇝ { }
+  ⟳ left > 0usize ∧ z.d.len() > 0usize ↓ left {
+    μr ≔ 0u64;
+    μi ≔ z.d.len();
+    ⟳ i > 0usize ↓ i {
+      i ← i - 1usize;
+      t ≔ r * 4294967296u64 + digit(&z, i);
+      put(&!z, i, t / 10u64);
+      r ← t % 10u64;
+    }
+    rev.push(48u8 + r as u8);
+    trim(&!z);
+    left ← left - 1usize;
+  }
+  μk ≔ rev.len();
+  ⟳ k > 0usize ↓ k {
+    k ← k - 1usize;
+    out.push(rev.as_slice()[k]);
+  }
+}
+
+◈ ƒ compare<'a>(x: &Nat<'a>, y: &Nat<'a>) → i32 ! ∅
+  ⊲ result ≤ 1i32
+{
+  ⎇ x.d.len() < y.d.len() {
+    ⏎ 0i32 - 1i32;
+  } ⇝ { }
+  ⎇ x.d.len() > y.d.len() {
+    ⏎ 1i32;
+  } ⇝ { }
+  μi ≔ x.d.len();
+  ⟳ i > 0usize ↓ i {
+    i ← i - 1usize;
+    ⎇ digit(x, i) ≠ digit(y, i) {
+      ⏎ ⎇ digit(x, i) > digit(y, i) { 1i32 } ⇝ { 0i32 - 1i32 };
+    } ⇝ { }
+  }
+  0i32
+}
+
+◈ ƒ add<'a>(a: &'a Arena, x: &Nat<'a>, y: &Nat<'a>) → Nat<'a> ! {mem} {
+  μz ≔ from_u64(a, 0u64);
+  μi ≔ 0usize;
+  μc ≔ 0u64;
+  n ≔ ⎇ x.d.len() > y.d.len() { x.d.len() } ⇝ { y.d.len() };
+  ⟳ i < n ↓ n - i {
+    t ≔ digit(x, i) + digit(y, i) + c;
+    z.d.push((t % 4294967296u64) as u32);
+    c ← t / 4294967296u64;
+    i ← i + 1usize;
+  }
+  ⎇ c > 0u64 {
+    z.d.push(1u32);
+  } ⇝ { }
+  z
+}
+
+ƒ subtract<'a>(z: &!Nat<'a>, y: &Nat<'a>) ! ∅ {
+  μi ≔ 0usize;
+  μc ≔ 0u64;
+  n ≔ z.d.len();
+  ⟳ i < n ↓ n - i {
+    t ≔ 4294967296u64 + digit(&*z, i) - digit(y, i) - c;
+    put(&!*z, i, t);
+    c ← 1u64 - t / 4294967296u64;
+    i ← i + 1usize;
+  }
+  trim(z);
+}
+
+◈ ƒ sub<'a>(a: &'a Arena, x: &Nat<'a>, y: &Nat<'a>) → Option<Nat<'a>> ! {mem} {
+  ⎇ compare(x, y) < 0i32 { None } ⇝ {
+    μz ≔ copy_nat(a, x);
+    subtract(&!z, y);
+    Some(z)
+  }
+}
+
+◈ ƒ mul<'a>(a: &'a Arena, x: &Nat<'a>, y: &Nat<'a>) → Nat<'a> ! {mem} {
+  μz ≔ from_u64(a, 0u64);
+  μk ≔ x.d.len() + y.d.len();
+  ⟳ k > 0usize ↓ k {
+    z.d.push(0u32);
+    k ← k - 1usize;
+  }
+  μi ≔ 0usize;
+  nx ≔ x.d.len();
+  ny ≔ y.d.len();
+  ⟳ i < nx ↓ nx - i {
+    μj ≔ 0usize;
+    μc ≔ 0u64;
+    ⟳ j < ny ↓ ny - j {
+      t ≔ digit(x, i) * digit(y, j) + digit(&z, i + j) + c;
+      put(&!z, i + j, t);
+      c ← t / 4294967296u64;
+      j ← j + 1usize;
+    }
+    put(&!z, i + j, c);
+    i ← i + 1usize;
+  }
+  trim(&!z);
+  z
+}
+
+// Trước mỗi bit r < y, sau dịch r < 2y nên chỉ trừ một lần.
+◈ ƒ div_rem<'a>(a: &'a Arena, x: &Nat<'a>, y: &Nat<'a>) → Option<Division<'a>> ! {mem} {
+  ⎇ y.d.len() == 0usize {
+    ⏎ None;
+  } ⇝ { }
+  μq ≔ copy_nat(a, x);
+  μr ≔ from_u64(a, 0u64);
+  μi ≔ x.d.len();
+  ⟳ i > 0usize ↓ i {
+    i ← i - 1usize;
+    μmask ≔ 2147483648u64;
+    μv ≔ 0u64;
+    ⟳ mask > 0u64 ↓ mask {
+      scale(&!r, 2u64, digit(x, i) / mask % 2u64);
+      ⎇ compare(&r, y) ≥ 0i32 {
+        subtract(&!r, y);
+        v ← v + mask;
+      } ⇝ { }
+      mask ← mask / 2u64;
+    }
+    put(&!q, i, v);
+  }
+  trim(&!q);
+  Some(Division { quotient: q, remainder: r })
+}
+
+◈ ƒ pow<'a>(a: &'a Arena, x: &Nat<'a>, e: u32) → Nat<'a> ! {mem} {
+  μv ≔ from_u64(a, 1u64);
+  μn ≔ e;
+  μb ≔ copy_nat(a, x);
+  ⟳ n > 0u32 ↓ n {
+    ⎇ n % 2u32 == 1u32 {
+      v ← mul(a, &v, &b);
+    } ⇝ { }
+    n ← n / 2u32;
+    ⎇ n > 0u32 {
+      b ← mul(a, &b, &b);
+    } ⇝ { }
+  }
+  v
+}
+
+◈ ƒ mod_pow<'a>(a: &'a Arena, x: &Nat<'a>, e: u32, m: &Nat<'a>) → Option<Nat<'a>> ! {mem} {
+  one ≔ from_u64(a, 1u64);
+  μv ≔ ⌥ div_rem(a, &one, m) {
+    Some(d) ↦ d.remainder,
+    None ↦ {
+      ⏎ None;
+    },
+  };
+  μb ≔ ⌥ div_rem(a, x, m) {
+    Some(d) ↦ d.remainder,
+    None ↦ {
+      ⏎ None;
+    },
+  };
+  μn ≔ e;
+  ⟳ n > 0u32 ↓ n {
+    ⎇ n % 2u32 == 1u32 {
+      p ≔ mul(a, &v, &b);
+      v ← ⌥ div_rem(a, &p, m) {
+        Some(d) ↦ d.remainder,
+        None ↦ {
+          ⏎ None;
+        },
+      };
+    } ⇝ { }
+    n ← n / 2u32;
+    ⎇ n > 0u32 {
+      sq ≔ mul(a, &b, &b);
+      b ← ⌥ div_rem(a, &sq, m) {
+        Some(d) ↦ d.remainder,
+        None ↦ {
+          ⏎ None;
+        },
+      };
+    } ⇝ { }
+  }
+  Some(v)
+}

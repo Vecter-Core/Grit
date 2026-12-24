@@ -45,6 +45,10 @@ fn all_library_packages_work_together() {
     let src = format!(
         r#"ƒ main() → u64 ! {{mem}} {{
  ar ≔ Arena::new();
+ big_libo ≔ bigint::from_u64(&ar,1u64);
+ cols_libo ≔ [true,false];
+ tab_libo ≔ table::new(&ar,&cols_libo);
+ ⌥ glob::matches("*","a") {{ Ok(true) ↦ {{}}, _ ↦ {{ ⏎ 1u64; }} }}
  μq ≔ collections::Deque::new(&ar);
  q.push_back(7u64); q.push_back(9u64);
  μout ≔ Vec::new(&ar);
