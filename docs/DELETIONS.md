@@ -615,3 +615,5 @@ Tệp này biến mất khỏi cây làm việc (không qua commit) ngày 2026-1
 | tests/fail/E0318_secret_of_owned_text.gt | commit này (2026-12-22) | như trên (`Secret<Owned<Text>>`) |
 | tests/fail/E0318_secret_of_struct_holding_vec.gt | commit này (2026-12-22) | như trên (Vec trong struct và Option) |
 | tests/pass/fntrait_consume_own_field.gt | a4537d47 (2026-12-23) | mẫu mới thêm ở c6d800b6 trái quyết định V4-22: `x.consume(x.n)` là E0401, đã khoá bởi `tests/fail/E0401_method_by_value_self_then_field.gt` |
+
+- STATINT (2026-12-24, commit `test(STATINT): đối chiếu static với thông dịch MIR`, gốc `53bb6205`) chuyển nguyên văn `crates/gt-glirllvm/tests/data/glir_static_discarded.gt` và `crates/gt-glirllvm/tests/data/glir_static_place_parts.gt` vào `tests/pass/` để dùng trong corpus chung.

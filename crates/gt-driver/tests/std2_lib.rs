@@ -3,6 +3,10 @@
 //! 32 chương trình ngẫu nhiên + 3 chương trình chéo biên (`edge`) cho mỗi nhóm; mỗi hàm phải xuất hiện trong ≥ 30 chương trình.
 //! Hồ sơ: `GT_PROFILE=dev|release|release-o2`. Kết quả: `STD2_OUT=<đường dẫn tuyệt đối .jsonl>` ghi nối một dòng bảng.
 #![cfg(feature = "llvm")]
+#[path = "support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 #[path = "../../gt-mir/tests/support/progen.rs"]
 mod progen;
 
@@ -74,8 +78,7 @@ fn run3(
         let art = res.open_gate().expect("cổng mở");
         attestation(&res, &mir_dump(art))
     };
-    let dir = std::env::temp_dir().join(format!("gt-std2lib-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("tạo thư mục");
+    let dir = TestDir::new("gt-std2lib");
     let exe = dir.join(format!("{tag}.exe"));
     let art = res.take_gated().expect("cổng");
     build_exe_profile(&art, &exe, true, &att, profile().0)

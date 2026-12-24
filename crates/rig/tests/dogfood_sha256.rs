@@ -3,13 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn tmp(name: &str) -> PathBuf {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let d = std::env::temp_dir().join(format!("rig-sha-{}-{n}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("tạo thư mục tạm");
-    d
+#[path = "../../gt-driver/tests/support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
+fn tmp(name: &str) -> TestDir {
+    TestDir::new(&format!("rig-sha-{name}"))
 }
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -27,7 +26,7 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-fn build_sha() -> PathBuf {
+fn build_sha() -> (TestDir, PathBuf) {
     let d = tmp("build");
     copy_dir(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/sha256"),
@@ -44,7 +43,8 @@ fn build_sha() -> PathBuf {
         "rig build: {}",
         String::from_utf8_lossy(&o.stderr)
     );
-    d.join("target/sha256.exe")
+    let exe = d.join("target/sha256.exe");
+    (d, exe)
 }
 
 fn lcg(seed: &mut u64) -> u8 {
@@ -124,7 +124,7 @@ fn check_all(exe: &Path, files: &[(String, Vec<u8>)], dir: &Path) {
 
 #[test]
 fn nist_vectors_hard_coded() {
-    let exe = build_sha();
+    let (_build, exe) = build_sha();
     let d = tmp("nist");
     for (name, data, hex) in [
         ("empty", b"".to_vec(), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
@@ -149,7 +149,7 @@ fn nist_vectors_hard_coded() {
 
 #[test]
 fn padding_boundaries_match_hashlib() {
-    let exe = build_sha();
+    let (_build, exe) = build_sha();
     let d = tmp("pad");
     let mut seed = 5u64;
     let files: Vec<(String, Vec<u8>)> = [
@@ -168,7 +168,7 @@ fn padding_boundaries_match_hashlib() {
 
 #[test]
 fn random_content_200_files_match_hashlib() {
-    let exe = build_sha();
+    let (_build, exe) = build_sha();
     let d = tmp("rand");
     let mut seed = 20261013u64;
     let files: Vec<(String, Vec<u8>)> = (0..200)
@@ -190,7 +190,7 @@ fn random_content_200_files_match_hashlib() {
 
 #[test]
 fn large_files_match_hashlib_and_report_throughput() {
-    let exe = build_sha();
+    let (_build, exe) = build_sha();
     let d = tmp("big");
     let mut seed = 77u64;
     for (name, mib) in [("1MiB", 1usize), ("32MiB", 32)] {
@@ -212,7 +212,7 @@ fn large_files_match_hashlib_and_report_throughput() {
 
 #[test]
 fn sha256_error_paths() {
-    let exe = build_sha();
+    let (_build, exe) = build_sha();
     let d = tmp("err");
     let o = Command::new(&exe)
         .arg(d.join("khong_co.bin"))

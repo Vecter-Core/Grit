@@ -135,6 +135,7 @@ pub struct AdtDef {
     pub module: DefId,
     /// cấp khoá từ thuộc tính `#level("n")` (kiểu đánh dấu cho `Mutex<T, L>`; ADR-027 §3)
     pub level: Option<u64>,
+    pub extra_level_args: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -880,6 +881,10 @@ impl<'a> Env<'a> {
                                 lang,
                                 module,
                                 level: Self::level_of(item),
+                                extra_level_args: item
+                                    .attrs
+                                    .iter()
+                                    .any(|a| a.name.name == "level" && a.args.len() > 1),
                             },
                         );
                         if let Some(l) = lang {
@@ -901,6 +906,10 @@ impl<'a> Env<'a> {
                                 lang,
                                 module,
                                 level: Self::level_of(item),
+                                extra_level_args: item
+                                    .attrs
+                                    .iter()
+                                    .any(|a| a.name.name == "level" && a.args.len() > 1),
                             },
                         );
                         if let Some(l) = lang {

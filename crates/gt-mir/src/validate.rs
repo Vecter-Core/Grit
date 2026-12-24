@@ -57,7 +57,7 @@ fn operand_locals(o: &Operand, out: &mut Vec<Local>) {
     }
 }
 
-fn rvalue_operands(rv: &Rvalue) -> (Vec<&Operand>, Vec<&Place>) {
+pub(crate) fn rvalue_operands(rv: &Rvalue) -> (Vec<&Operand>, Vec<&Place>) {
     match rv {
         Rvalue::Use(o) | Rvalue::Repeat(o, _) | Rvalue::Cast(o, _) | Rvalue::CastFits(o, _) => {
             (vec![o], vec![])

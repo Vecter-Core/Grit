@@ -90,6 +90,34 @@ fn definite_code(k: &ObKind) -> &'static str {
     }
 }
 
+fn cast_note(b: &Body, block: u32) -> Option<String> {
+    let term = b.blocks.get(block as usize)?.terminator.as_ref()?;
+    let TerminatorKind::Assert {
+        kind:
+            AssertKind::CastLossy {
+                value: Operand::Const(Const::Int { bits, ty }),
+                to: gt_types::Ty::Int(to),
+            },
+        ..
+    } = &term.kind
+    else {
+        return None;
+    };
+    let shift = 128 - ty.bits();
+    let signed = ((*bits << shift) as i128) >> shift;
+    let detail = if ty.signed() && signed < to.min_val() {
+        format!("{signed} nhỏ hơn giới hạn dưới {}", to.min_val())
+    } else if (!ty.signed() || signed >= 0) && *bits > to.max_val() {
+        format!("{bits} vượt giới hạn {}", to.max_val())
+    } else {
+        return None;
+    };
+    Some(format!(
+        "{detail} của `{}`. Chọn giá trị vừa kiểu hoặc dùng kiểu rộng hơn.",
+        to.name()
+    ))
+}
+
 fn definite_msg(k: &ObKind) -> &'static str {
     match k {
         ObKind::Overflow => "phép toán tràn kiểu trên mọi đường tới được điểm này",
@@ -281,7 +309,7 @@ pub fn analyze_program_cross(
         }
         for u in &b.uncheckable {
             stats.rejected += 1;
-            bag.push(mk(
+            let mut d = mk(
                 t,
                 "E0902",
                 u.node,
@@ -290,7 +318,11 @@ pub fn analyze_program_cross(
                     "nghĩa vụ không kiểm được lúc chạy mà chưa chứng minh được: {}",
                     u.why
                 ),
-            ));
+            );
+            if let Some(n) = &u.domain_name {
+                d.notes.push(format!("Viết trực tiếp khoảng `a..b` với hai biên nguyên trong lượng từ thay cho `{n}`."));
+            }
+            bag.push(d);
         }
         if let Some(e) = &rep.ice {
             bag.push(mk(
@@ -336,13 +368,19 @@ pub fn analyze_program_cross(
                 Status::DefinitelyFalse => {
                     stats.definitely_false += 1;
                     let k = &j.ob.kind;
-                    bag.push(mk(
+                    let mut d = mk(
                         t,
                         definite_code(k),
                         j.node,
                         span,
                         definite_msg(k).to_string(),
-                    ));
+                    );
+                    if matches!(k, ObKind::CastLossy)
+                        && let Some(note) = cast_note(b, j.ob.block)
+                    {
+                        d.notes.push(note);
+                    }
+                    bag.push(d);
                 }
                 Status::Lowered { note } => {
                     stats.lowered += 1;

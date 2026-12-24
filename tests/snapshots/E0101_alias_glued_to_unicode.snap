@@ -6,5 +6,6 @@ error[E0101]: bí danh ASCII '\…' không tồn tại (bảng: docs/spec/symbol
   |
 3 | ƒ main() → i32 ! ∅ { đúng ≔ true; \ifđúng { 1 } ⇝ { 0 } }
   |                                   ^^^^^^^
+  = note: Tách bí danh khỏi tên bằng khoảng trắng: `\if đúng`.
 ## [1] json
-{"code":"E0101","level":"error","message":"bí danh ASCII '\\…' không tồn tại (bảng: docs/spec/symbols.md)","file":"tests/fail/E0101_alias_glued_to_unicode.gt","span":{"start":{"offset":209,"line":3,"col":35},"end":{"offset":218,"line":3,"col":42}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
+{"code":"E0101","level":"error","message":"bí danh ASCII '\\…' không tồn tại (bảng: docs/spec/symbols.md)","file":"tests/fail/E0101_alias_glued_to_unicode.gt","span":{"start":{"offset":209,"line":3,"col":35},"end":{"offset":218,"line":3,"col":42}},"span_label":null,"labels":[],"notes":["Tách bí danh khỏi tên bằng khoảng trắng: `\\if đúng`."],"suggestions":[]}

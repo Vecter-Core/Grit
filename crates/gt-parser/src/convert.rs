@@ -5,7 +5,9 @@ use gt_lexer::{LexError, TokenKind};
 /// Chuyển lỗi lexer thành `Diagnostic` (mã E0101/E12xx đã nằm trong bảng mã).
 pub fn lex_error(file: &str, e: &LexError) -> Option<Diagnostic> {
     let code = Code::parse_or_internal(e.code.as_str());
-    Some(Diagnostic::new(code, file, e.span, e.message.clone()))
+    let mut d = Diagnostic::new(code, file, e.span, e.message.clone());
+    d.notes.extend(e.note.clone());
+    Some(d)
 }
 
 /// Mô tả token cho thông điệp "mong đợi …, gặp …".

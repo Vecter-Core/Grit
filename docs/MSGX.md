@@ -4,7 +4,11 @@ Trong `tests/fail/*.gt`, nhóm theo mã đầu tiên khớp `// expect: fail (E\
 
 ## Các thông báo cần gợi ý cụ thể hơn
 
-Cột giữa trích trường `message`. Các đề xuất dưới đây chỉ áp dụng cho mẫu tương ứng, chưa sửa trong compiler.
+Cột giữa trích trường `message`. Cột cuối giữ đề xuất ban đầu cho từng mẫu.
+
+**MSGX2 · 2026-12-24** đã thêm ghi chú cho E0101, E0201, E0307, E0312, E0317, E0402, E0403, E0405, E0502, E0604, E0902 và E1203. E0703 nằm ngoài phạm vi gói này.
+
+`gritc check --json` trả gợi ý trong `notes`. LSP hiển thị ghi chú sau thông báo chính. Khi thiếu dữ kiện, trình biên dịch giữ nguyên thông báo cũ. Chẳng hạn, E0604 nêu giới hạn khi toán hạng MIR là hằng nguyên. E1203 chỉ gợi ý cho các chữ Cyrillic có đối ứng Latin đã liệt kê trong lexer. Mỗi mã có một mẫu nhận gợi ý và một mẫu đối chứng trong `crates/gt-driver/tests/msgx2.rs`.
 
 | Mẫu | Thông báo hiện tại | Đề xuất |
 |---|---|---|

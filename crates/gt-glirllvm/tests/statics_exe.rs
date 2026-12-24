@@ -1,6 +1,10 @@
 //! ADR-P2-02 Q8 — static ghi được qua GLIR→LLVM: mỗi `static @S = T init @f` là MỘT `global` LLVM ghi được (`zeroinitializer`, căn lề theo
 //! bố cục GLIR, liên kết `private`, tên `glir.s.<S>`); `gt_entry` gọi các hàm khởi tạo THEO THỨ TỰ của module và ghi kết quả vào global
 //! TRƯỚC `main` (như `emit_entry` của codegen). Đối chiếu exe ≡ thông dịch GLIR (cùng giá trị/loại abort).
+#[path = "../../gt-driver/tests/support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 mod support;
 use gt_glir::interp::{Outcome, run_module};
 use gt_llvm::inkwell::context::Context;
@@ -31,8 +35,7 @@ fn build_run(
     main: &str,
     stem: &str,
 ) -> (String, gt_driver::runner::RunReport) {
-    let dir = std::env::temp_dir().join(format!("gt-glirllvm-statics-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("thư mục tạm");
+    let dir = TestDir::new("gt-glirllvm-statics");
     let tm = gt_glirllvm::target_machine().expect("tm");
     let ctx = Context::create();
     let lm = gt_glirllvm::lower(&ctx, &tm, m, &opts(main)).expect("hạ");

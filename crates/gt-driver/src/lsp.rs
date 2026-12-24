@@ -386,7 +386,11 @@ fn raw_diagnostics(me: &str, inputs: &[SourceInput], edition: u32) -> Vec<RawDia
                         d.span.end as usize,
                         d.level,
                         d.code.as_str().to_string(),
-                        d.message.clone(),
+                        std::iter::once(&d.message)
+                            .chain(&d.notes)
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join("\n"),
                     )
                 })
                 .collect();

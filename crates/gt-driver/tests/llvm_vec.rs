@@ -1,7 +1,9 @@
 //! `Vec<'a, T>` trên Arena (ADR-032 phụ lục A, bước (ii)): chạy NHỊ PHÂN THẬT và đối chiếu với thông dịch; abort `arena_exhausted` chỉ
 //! kiểm trên exe (thông dịch không mô phỏng bộ nhớ). Cần `LLVM-C.dll` trên PATH.
 #![cfg(feature = "llvm")]
-use std::path::PathBuf;
+#[path = "support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
 
 /// hồ sơ do bộ chạy chọn (`GT_PROFILE=release` ⇒ chạy lại cả bộ ở hồ sơ release, ADR-036 Q77); mặc định dev
 fn profile_arg() -> String {
@@ -17,13 +19,8 @@ fn gritc() -> Command {
     Command::new(env!("CARGO_BIN_EXE_gritc"))
 }
 
-fn scratch(name: &str) -> PathBuf {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let d = std::env::temp_dir().join(format!("gt-vec-test-{}-{n}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("tạo thư mục tạm");
-    d
+fn scratch(name: &str) -> TestDir {
+    TestDir::new(&format!("gt-vec-test-{name}"))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -63,7 +60,6 @@ fn run_env(src: &str, backend: &str, env: &[(&str, &str)]) -> Out {
         .strip_prefix("Int(")
         .and_then(|s| s.split(',').next())
         .map_or(raw.clone(), str::to_string);
-    let _ = std::fs::remove_dir_all(&d);
     Out {
         exit: o.status.code().unwrap_or(-1),
         aborted: v["run"]["aborted"].as_bool().unwrap_or(false),

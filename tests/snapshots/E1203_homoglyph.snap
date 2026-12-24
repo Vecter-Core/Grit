@@ -6,5 +6,6 @@ error[E1203]: định danh trộn nhiều bảng chữ hoặc dùng chữ biến
   |
 3 | ƒ f() → i32 ! ∅ { xа ≔ 1; xa }
   |                   ^^
+  = note: Nếu định viết chữ Latin, thay chữ Cyrillic U+0430 bằng `a` (U+0061).
 ## [1] json
-{"code":"E1203","level":"error","message":"định danh trộn nhiều bảng chữ hoặc dùng chữ biến thể (nghi homoglyph)","file":"tests/fail/E1203_homoglyph.gt","span":{"start":{"offset":98,"line":3,"col":19},"end":{"offset":101,"line":3,"col":21}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
+{"code":"E1203","level":"error","message":"định danh trộn nhiều bảng chữ hoặc dùng chữ biến thể (nghi homoglyph)","file":"tests/fail/E1203_homoglyph.gt","span":{"start":{"offset":98,"line":3,"col":19},"end":{"offset":101,"line":3,"col":21}},"span_label":null,"labels":[],"notes":["Nếu định viết chữ Latin, thay chữ Cyrillic U+0430 bằng `a` (U+0061)."],"suggestions":[]}

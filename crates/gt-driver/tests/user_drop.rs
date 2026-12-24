@@ -3,6 +3,10 @@
 //! các trường theo thứ tự khai báo (biến thể đang có của enum, phần tử mảng theo chỉ số).
 //! Mỗi `drop` ghi `log ← log *% 31 +% id` vào một `Cell<u64>` chung ⇒ giá trị `main` trả về mã hoá CẢ dãy và thứ tự drop.
 //! Kỳ vọng tính tay bằng `seq` (dãy id theo thứ tự). Chạy bằng thông dịch MIR; có backend LLVM thì chạy thêm exe thật và phải khớp.
+#[path = "support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 use gt_driver::runner::run_main;
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
@@ -53,8 +57,7 @@ fn run(src: &str, tag: &str) -> Vec<(&'static str, Option<u64>)> {
             let art = res.open_gate().expect("cổng mở");
             attestation(&res, &mir_dump(art))
         };
-        let dir = std::env::temp_dir().join(format!("gt-user-drop-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("tạo thư mục");
+        let dir = TestDir::new("gt-user-drop");
         let exe = dir.join(format!("{tag}.exe"));
         let art = res.open_gate().expect("cổng");
         gt_driver::native::build_exe_profile(art, &exe, true, &att, gt_codegen_llvm::Opt::Dev)
@@ -660,8 +663,7 @@ fn run_heap(src: &str, tag: &str) -> Vec<(&'static str, Option<u64>, usize)> {
             let art = res.open_gate().expect("cổng mở");
             attestation(&res, &mir_dump(art))
         };
-        let dir = std::env::temp_dir().join(format!("gt-owned-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("tạo thư mục");
+        let dir = TestDir::new("gt-owned");
         let exe = dir.join(format!("{tag}.exe"));
         let result = dir.join(format!("{tag}.result"));
         gt_driver::native::build_exe_profile(
@@ -775,8 +777,7 @@ fn heap_dev_check_catches_an_injected_double_free() {
     let res = check(&inputs(src), &Options::default()).expect("đầu vào hợp lệ");
     let art = res.open_gate().expect("cổng mở");
     let att = attestation(&res, &mir_dump(art));
-    let dir = std::env::temp_dir().join(format!("gt-heap-fault-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("tạo thư mục");
+    let dir = TestDir::new("gt-heap-fault");
     let exe = dir.join("hf.exe");
     gt_driver::native::build_exe_profile(art, &exe, true, &att, gt_codegen_llvm::Opt::Dev)
         .expect("dựng exe");

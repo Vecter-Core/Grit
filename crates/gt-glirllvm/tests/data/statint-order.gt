@@ -1,0 +1,5 @@
+ƒ inc(n: u8) → u8 ! ∅ { n + 1u8 }
+ƒ divi(n: u8) → u8 ! ∅ { 1u8 / n }
+■ Z: u8 ≔ inc(255u8);
+■ A: u8 ≔ divi(0u8);
+ƒ main() → u8 ! ∅ { Z + A }

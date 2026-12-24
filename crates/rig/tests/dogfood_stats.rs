@@ -4,13 +4,12 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn tmp(name: &str) -> PathBuf {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let d = std::env::temp_dir().join(format!("rig-st-{}-{n}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("tạo thư mục tạm");
-    d
+#[path = "../../gt-driver/tests/support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
+fn tmp(name: &str) -> TestDir {
+    TestDir::new(&format!("rig-st-{name}"))
 }
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -28,7 +27,7 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-fn build_tool() -> PathBuf {
+fn build_tool() -> (TestDir, PathBuf) {
     let d = tmp("build");
     copy_dir(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/stats"),
@@ -45,7 +44,8 @@ fn build_tool() -> PathBuf {
         "rig build: {}",
         String::from_utf8_lossy(&o.stderr)
     );
-    d.join("target/stats.exe")
+    let exe = d.join("target/stats.exe");
+    (d, exe)
 }
 
 fn is_space(c: u8) -> bool {
@@ -132,7 +132,7 @@ fn check(exe: &Path, dir: &Path, name: &str, data: &[u8]) {
 
 #[test]
 fn small_cases_match_the_reference_byte_for_byte() {
-    let exe = build_tool();
+    let (_build, exe) = build_tool();
     let d = tmp("small");
     let cases: Vec<(&str, Vec<u8>)> = vec![
         ("empty", b"".to_vec()),
@@ -163,7 +163,7 @@ fn small_cases_match_the_reference_byte_for_byte() {
 
 #[test]
 fn bad_tokens_and_too_large_values_are_controlled_errors() {
-    let exe = build_tool();
+    let (_build, exe) = build_tool();
     let d = tmp("bad");
     let cases: Vec<(&str, Vec<u8>)> = vec![
         ("letter", b"1 2 x 4".to_vec()),
@@ -192,7 +192,7 @@ fn bad_tokens_and_too_large_values_are_controlled_errors() {
 
 #[test]
 fn random_and_large_inputs_match_the_reference() {
-    let exe = build_tool();
+    let (_build, exe) = build_tool();
     let d = tmp("big");
     let mut seed = 20261014u64;
     // 200 tệp ngẫu nhiên nhỏ (độ dài và độ lớn đa dạng; một số gần 2^53)
@@ -234,7 +234,7 @@ fn random_and_large_inputs_match_the_reference() {
 #[test]
 #[ignore = "đo hiệu năng: chạy bằng --ignored --nocapture"]
 fn perf_report_against_rust() {
-    let exe = build_tool();
+    let (_build, exe) = build_tool();
     let d = tmp("perf");
     let mut seed = 424242u64;
     let mut million = Vec::new();

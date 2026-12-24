@@ -2,6 +2,10 @@
 //! lệch ⇒ ICE "gt-layout lệch…"). Test này dựng một chương trình dùng NHIỀU hình dạng kiểu để cả kiểm đó lẫn gt-layout bị thử thật (đột biến: đổi căn lề `char`
 //! làm test này ĐỎ, trong khi bộ `llvm` cũ không có `char` nên sống).
 #![cfg(feature = "llvm")]
+#[path = "support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 use gt_driver::{Options, check};
 use gt_resolve::SourceInput;
 
@@ -57,8 +61,7 @@ fn gt_layout_agrees_with_llvm_datalayout_on_a_zoo_of_types() {
         let art = res.open_gate().expect("cổng");
         gt_driver::pipeline::attestation(&res, &gt_driver::pipeline::mir_dump(art))
     };
-    let dir = std::env::temp_dir().join(format!("gt-layout-diff-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("tạo");
+    let dir = TestDir::new("gt-layout-diff");
     let exe = dir.join("zoo.exe");
     gt_driver::native::build_exe_profile(
         res.open_gate().expect("cổng"),

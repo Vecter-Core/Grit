@@ -3,6 +3,10 @@
 //! Mỗi chương trình gọi MỌI hàm std (mỗi ca = một hàm Grit, nhiều lần gọi); mặc định 32 chương trình ngẫu nhiên + 3 chương trình chéo biên (`edge`).
 //! Hồ sơ: `GT_PROFILE=dev|release|release-o2` (mặc định dev). Kết quả: `STD_OUT=<đường dẫn tuyệt đối .jsonl>` ghi nối một dòng bảng bộ kiểm.
 #![cfg(feature = "llvm")]
+#[path = "support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 #[path = "support/stdgen.rs"]
 mod stdgen;
 
@@ -71,8 +75,7 @@ fn run3(
         let art = res.open_gate().expect("cổng mở");
         attestation(&res, &mir_dump(art))
     };
-    let dir = std::env::temp_dir().join(format!("gt-stdlib-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("tạo thư mục");
+    let dir = TestDir::new("gt-stdlib");
     let exe = dir.join(format!("{tag}.exe"));
     let art = res.take_gated().expect("cổng");
     build_exe_profile(&art, &exe, true, &att, profile().0)

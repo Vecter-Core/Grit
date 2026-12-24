@@ -2,6 +2,10 @@
 //! Trước sửa: kernel coi `is_ok(x)` là sự kiện ổn định ⇒ `--checks=proven` xoá nhầm `⊳ is_ok(x)` (chạy exit 0 dù `⊳` thực tế sai).
 //! Test động: dưới `--checks=proven` chương trình PHẢI vẫn abort ở `⊳` (lần gọi thứ hai `is_ok` trả `false`).
 #![cfg(feature = "llvm")]
+#[path = "support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 use gt_driver::native::{build_exe_profile, run_exe_timeout};
 use gt_driver::pipeline::{attestation, mir_dump};
 use gt_driver::{Options, RunEnd, check};
@@ -31,8 +35,7 @@ fn a_predicate_that_touches_an_atomic_static_is_not_removed_under_checks_proven(
         )
         .expect("check");
         assert!(res.verdict.allows_output(), "{checks:?}: phải xanh/vàng");
-        let dir = std::env::temp_dir().join(format!("gt-impure-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("tạo");
+        let dir = TestDir::new("gt-impure");
         let exe = dir.join(format!("p{checks:?}.exe"));
         {
             let art = res.open_gate().expect("cổng");
