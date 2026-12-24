@@ -598,6 +598,34 @@ fn touches_static(mir: &gt_mir::MirOutput, b: &gt_mir::Body) -> bool {
         .any(|x| text.contains(&format!("Item {{ node: {:?}", x.node)))
 }
 
+/// `m` như khi `root` là điểm vào của chương trình: chỉ còn các `■` mà nó với tới, giữ nguyên thứ tự. Khởi tạo có hiệu ứng phụ
+/// (`■ A ≔ tick()`) nên khởi tạo cả `■` của hàm khác sẽ cho trạng thái mà thông dịch MIR, chỉ khởi tạo phần `root` dùng, không có.
+fn rooted_at<'m>(m: &'m gt_glir::Module, root: &str) -> std::borrow::Cow<'m, gt_glir::Module> {
+    if m.statics.is_empty() {
+        return std::borrow::Cow::Borrowed(m);
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut todo = vec![root.to_string()];
+    while let Some(n) = todo.pop() {
+        if !seen.insert(n.clone()) {
+            continue;
+        }
+        todo.extend(
+            m.statics
+                .iter()
+                .filter(|s| s.name == n)
+                .map(|s| s.init.clone()),
+        );
+        for f in m.funcs.iter().filter(|f| f.name == n) {
+            // mọi tên trong thân: hàm được gọi, giá trị hàm, bước đệm, `■`; tên không thuộc module thì không dẫn tới đâu
+            todo.extend(format!("{:?}", f.blocks).split('"').map(str::to_string));
+        }
+    }
+    let mut out = m.clone();
+    out.statics.retain(|s| seen.contains(&s.name));
+    std::borrow::Cow::Owned(out)
+}
+
 /// Số liệu của một lượt oracle: (instance chạy, lượt so, lượt abort khớp, instance GENERIC (args ≠ []) chạy)
 type DiffStats = (usize, usize, usize, usize);
 
@@ -681,6 +709,7 @@ fn diff_src(
             generic += 1;
         }
         bodies += 1;
+        let module = &*rooted_at(module, gname);
         // không tham số ⇒ tất định: một lượt là đủ
         let iters = if ptys.is_empty() { 1 } else { iters };
         let mut io_bug = false;
