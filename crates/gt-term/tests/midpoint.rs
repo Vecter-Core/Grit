@@ -65,10 +65,15 @@ fn closed_binary_search_is_accepted() {
 
 #[test]
 fn recursive_binary_search_is_accepted() {
-    let src = "ƒ f(lo: u64, hi: u64, k: u64) → u64 ! ∅ ⊳ lo <= hi ↓ hi - lo { \
-               ⎇ lo == hi { lo } ⇝ { m ≔ lo + (hi - lo) / 2u64; ⎇ m < k { f(m + 1u64, hi, k) } ⇝ { f(lo, m, k) } } }\n\
-               ƒ main() ! ∅ { }\n";
-    assert_eq!(codes(src), Vec::<String>::new());
+    // cả hai chiều viết của `≠`
+    for test in ["lo == hi", "hi == lo"] {
+        let src = format!(
+            "ƒ f(lo: u64, hi: u64, k: u64) → u64 ! ∅ ⊳ lo <= hi ↓ hi - lo {{ \
+             ⎇ {test} {{ lo }} ⇝ {{ m ≔ lo + (hi - lo) / 2u64; ⎇ m < k {{ f(m + 1u64, hi, k) }} ⇝ {{ f(lo, m, k) }} }} }}\n\
+             ƒ main() ! ∅ {{ }}\n"
+        );
+        assert_eq!(codes(&src), Vec::<String>::new(), "{src}");
+    }
 }
 
 #[test]
