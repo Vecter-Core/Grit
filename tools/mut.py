@@ -163,6 +163,9 @@ def verdict(code, out):
         return "killed"
     if code < 0 or code in (137, 143) or re.search(r"(?m)^error\[|could not compile", out):
         return "invalid"
+    # `cargo test --no-fail-fast` kết thúc bằng `error: 4 targets failed:`: test đã chạy và đỏ, không phải lỗi biên dịch
+    if re.search(r"(?m)^error: (\d+ targets? failed|test failed)", out):
+        return "killed"
     if re.search(r"(?m)^error:", out) and "panicked" not in out:
         return "invalid"
     return "killed"

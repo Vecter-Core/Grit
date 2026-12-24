@@ -1,0 +1,10 @@
+// expect: pass
+// note: `⊐<T: A> B for T` cho `U: B` khi hàm khai `U: A`, như lời gọi phương thức đã nhận (FB-TRTX-3)
+⊏ A { ƒ a(&self) → u32 ! ∅; }
+⊏ B { ƒ b(&self) → u32 ! ∅; }
+⊐<T: A> B for T { ƒ b(&self) → u32 ! ∅ { self.a() + 1u32 } }
+▢ S { v: u32 }
+⊐ A for S { ƒ a(&self) → u32 ! ∅ { self.v } }
+ƒ need<X: B>(x: &X) → u32 ! ∅ { x.b() }
+ƒ via<U: A>(u: &U) → u32 ! ∅ { need(u) + u.b() }
+ƒ main() → u32 ! ∅ { via(&S { v: 4u32 }) }

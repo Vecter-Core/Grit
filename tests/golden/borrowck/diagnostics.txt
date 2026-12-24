@@ -50,6 +50,7 @@ E0401_same_stmt_unique_ref_duplicated | E0401 | `(a, a)` | [giá trị bị move
 E0401_same_stmt_use_after_move_in_args | E0401 | `g(b, b.v)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_structlit_move_then_deref_reordered | E0401 | `P { b: r, a: *r }` | [giá trị bị move ở đây @ `P { b: r, a: *r }`] | dùng `r` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_structlit_move_then_read_field_reordered | E0401 | `Pair { b: s, a: s.x }` | [giá trị bị move ở đây @ `Pair { b: s, a: s.x }`] | dùng `s` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
+E0401_trtx_contract_without_copy_bound | E0401 | `two(x, x)` | [giá trị bị move ở đây @ `x`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_tuple_field_moved_then_whole | E0401 | `pair(t)` | [giá trị bị move ở đây @ `t.0`] | dùng `t` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_use_after_move | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_use_owned_after_into_inner | E0401 | `o.get()` | [giá trị bị move ở đây @ `o`] | dùng `o` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
@@ -189,7 +190,14 @@ E0404_fngen_struct_field | E0404 | `b ≔ B { f: id };` | [khoản mượn bắt
 E0404_fngen_swap_pair | E0404 | `{ x: i32 ≔ 41; r ≔ ap((&z, &x), sw); k ← r.0; }` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_fnptr_invariant_cell_heap_uaf | E0404 | `{⏎    o ≔ Owned::new(&a, 999u32);⏎    c2 ≔ fp(&c);⏎    c2.set(o.get())…` | [khoản mượn bắt đầu ở đây @ `o.get()`] | `o` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_fnptr_invariant_cell_stack_uaf | E0404 | `{⏎    local: u32 ≔ 999u32;⏎    c2 ≔ fp(&c);⏎    c2.set(&local);⏎  }` | [khoản mượn bắt đầu ở đây @ `&local`] | `local` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
+E0404_fntrait_out_param | E0404 | `put` | [hàm được dùng làm giá trị ở đây, làm mất ràng buộc vùng @ `put`] | kiểu hàm trong chữ ký trait nhắc tới `Self`, mà `Self` ở impl này mang tham chiếu: gọi qua tham số kiểu sẽ mất ràng buộc vùng
+E0404_fntrait_return | E0404 | `produce` | [hàm được dùng làm giá trị ở đây, làm mất ràng buộc vùng @ `produce`] | kiểu hàm trong chữ ký trait nhắc tới `Self`, mà `Self` ở impl này mang tham chiếu: gọi qua tham số kiểu sẽ mất ràng buộc vùng
+E0404_fntrait_swapped_lifetimes | E0404 | `sw` | [hàm được dùng làm giá trị ở đây, làm mất ràng buộc vùng @ `sw`] | kiểu hàm trong chữ ký trait nhắc tới `Self`, mà `Self` ở impl này mang tham chiếu: gọi qua tham số kiểu sẽ mất ràng buộc vùng
 E0404_holder_region_mismatch | E0404 | `k` | [] | tham chiếu có region 'b bị dùng ở nơi cần 'a: chữ ký không hứa 'b sống lâu hơn 'a (thêm `'r` tường minh hoặc đổi dữ liệu trả về)
+E0404_implrep_function_from_trait | E0404 | `{ y ≔ 42i32; s ≔ (&z, &z); r ≔ go(&s, (&z, &y)); k ← r.0; }` | [khoản mượn bắt đầu ở đây @ `&y`] | `y` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
+E0404_implrep_generic_call | E0404 | `{ y ≔ 42i32; r ≔ go((&z, &y)); k ← r.0; }` | [khoản mượn bắt đầu ở đây @ `&y`] | `y` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
+E0404_implrep_nested_bound | E0404 | `{ y ≔ 42i32; t ≔ ((&z, &y), 0i32); r ≔ t.run(); k ← r.0.0; }` | [khoản mượn bắt đầu ở đây @ `&y`] | `y` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
+E0404_implrep_write_through | E0404 | `{ y ≔ 42i32; μt ≔ (k, &y); go(&!t); k ← t.0; }` | [khoản mượn bắt đầu ở đây @ `&y`] | `y` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_outer_option_holds_inner_ref | E0404 | `{ y ≔ 5; o ← Some(&y); }` | [khoản mượn bắt đầu ở đây @ `&y`] | `y` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_outer_ref_to_inner_scope | E0404 | `{ y ≔ 5; p ← &y; }` | [khoản mượn bắt đầu ở đây @ `&y`] | `y` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_outer_ref_to_loop_local | E0404 | `{ y ≔ i; p ← &y; }` | [khoản mượn bắt đầu ở đây @ `&y`] | `y` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau

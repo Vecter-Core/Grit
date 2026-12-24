@@ -1,0 +1,10 @@
+# tests/fail/E0101_alias_glued_to_unicode.gt: 1 chẩn đoán
+
+## [1] human
+error[E0101]: bí danh ASCII '\…' không tồn tại (bảng: docs/spec/symbols.md)
+ --> tests/fail/E0101_alias_glued_to_unicode.gt:3:35
+  |
+3 | ƒ main() → i32 ! ∅ { đúng ≔ true; \ifđúng { 1 } ⇝ { 0 } }
+  |                                   ^^^^^^^
+## [1] json
+{"code":"E0101","level":"error","message":"bí danh ASCII '\\…' không tồn tại (bảng: docs/spec/symbols.md)","file":"tests/fail/E0101_alias_glued_to_unicode.gt","span":{"start":{"offset":209,"line":3,"col":35},"end":{"offset":218,"line":3,"col":42}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}

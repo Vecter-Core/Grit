@@ -123,7 +123,11 @@ fn diff_kind(d: &str, g: &str) -> &'static str {
 
 #[test]
 fn corpus_programs_behave_the_same_through_glir_and_directly() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/pass");
+    // chẩn đoán: GT_GLIRLLVM_DIR=<thư mục mẫu khác> (ngưỡng độ phủ khi đó không áp)
+    let root = std::env::var_os("GT_GLIRLLVM_DIR").map_or_else(
+        || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/pass"),
+        std::path::PathBuf::from,
+    );
     let mut files: Vec<_> = std::fs::read_dir(&root)
         .expect("tests/pass")
         .map(|e| e.expect("mục").path())
@@ -383,7 +387,9 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
     );
     // độ phủ chỉ được tăng (ngưỡng = số đo: 67 chương trình 2026-11-30; 2026-12-02 sau ADR-P2-02 Q8 S2 (□/■ hạ được): 94 đo được, gồm 4 mẫu
     // `glir_*` mới + mẫu `□`/`■` sẵn có, 0 lệch ba đường; đặt 93 vì một mẫu (`div128_glir_exe`) của lô khác có thể chưa vào cây sạch)
-    if std::env::var_os("GT_GLIRLLVM_ONLY").is_none() {
+    if std::env::var_os("GT_GLIRLLVM_ONLY").is_none()
+        && std::env::var_os("GT_GLIRLLVM_DIR").is_none()
+    {
         // (i′) vế 4: mẫu số công khai theo lớp, ngưỡng CHỈ-ĐƯỢC-GIẢM; mọi lớp phải nằm trong bảng (lý do mới ⇒ lớp "khác", không im lặng)
         for (class, n) in &unlowered {
             let max = UNLOWERED_CLASSES

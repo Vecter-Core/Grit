@@ -1,0 +1,7 @@
+// expect: pass
+// note: `T: Copy` của hàm phải có hiệu lực trong `⊳`/`⊲` (FB-TRTX-1)
+ƒ two<T>(a: T, b: T) → bool ! ∅ { true }
+ƒ first<T: Copy>(x: T, y: T) → T ! ∅ ⊳ two(x, x) ⊲ two(result, result) { x }
+▢ B<T> { v: T }
+⊐<T: Copy> B<T> { ƒ get(&self) → T ! ∅ ⊳ two(self.v, self.v) { self.v } }
+ƒ main() → u32 ! ∅ { first(3u32, 4u32) + (B { v: 5u32 }).get() }

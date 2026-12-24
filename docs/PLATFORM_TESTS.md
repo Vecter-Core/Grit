@@ -22,7 +22,11 @@
 | `crates/gt-driver/tests/dos_limits.rs::polymorphic_recursion_in_uncalled_generic_does_not_blow_up_fb_v4_08` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ/đồng hồ bằng `ulimit -v` (V4-08) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
 | `crates/rig/tests/rig.rs::rigx_fmt_follows_source_link` | chỉ unix | tạo liên kết bằng std::os::unix::fs::symlink |
 | `crates/rig/tests/rig.rs::rigx_clean_removes_dangling_link` | chỉ unix | tạo liên kết bằng std::os::unix::fs::symlink |
+| `crates/rig/tests/rig.rs::rigz_test_in_a_linked_directory_is_not_silently_skipped` | chỉ unix | tạo liên kết bằng std::os::unix::fs::symlink |
 | `crates/gt-driver/tests/lsp_hardening.rs::symlinked_source_files_are_read_like_gritc_check` | chỉ unix | tạo liên kết tượng trưng bằng `std::os::unix::fs::symlink` (Windows đòi quyền riêng để tạo) |
+| `crates/gt-driver/tests/lsp_hardening.rs::lspz_two_files_of_one_module_are_not_reported_clean` | chỉ unix | dựng URI `file://` từ đường dẫn kiểu Unix |
+| `crates/gt-driver/tests/lsp_hardening.rs::lspz_open_documents_that_are_not_sources_are_ignored` | chỉ unix | dựng URI `file://` từ đường dẫn kiểu Unix |
+| `crates/gt-driver/tests/lsp_hardening.rs::lspz_definition_uses_the_real_file_of_the_module` | chỉ unix | dựng URI `file://` từ đường dẫn kiểu Unix |
 | `crates/gt-driver/tests/v4_38_ssa_cap.rs::compound_type_weights_are_summed_not_maxed_v4_38` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ `ulimit -v 4194304` (V4-38) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
 | `crates/gt-driver/tests/v4_38_ssa_cap.rs::huge_in_place_object_still_builds_v4_38` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ `ulimit -v 4194304` (V4-38) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |
 | `crates/gt-driver/tests/v4_38_ssa_cap.rs::in_place_one_mib_object_builds_and_runs_v4_38` | chỉ unix | chạy `gritc` ở tiến trình con có trần bộ nhớ `ulimit -v 4194304` (V4-38) qua `sh` (`ulimit` không có ở Windows); CHƯA KIỂM ở Windows |

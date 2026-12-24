@@ -439,9 +439,17 @@ fn indirect_callee_ok(f: FunctionValue<'_>, inst: &InstructionValue<'_>) -> bool
     let Some(Operand::Value(cv)) = n.checked_sub(1).and_then(|k| inst.get_operand(k)) else {
         return false;
     };
-    cv.as_instruction_value().is_some()
-        || cv.is_const()
-        || f.get_param_iter().any(|p: BasicValueEnum<'_>| p == cv)
+    cv.as_instruction_value().is_some() || f.get_param_iter().any(|p: BasicValueEnum<'_>| p == cv)
+}
+
+/// Tên của đích gọi khi nó là hằng: dữ liệu, `null`, `poison` và biểu thức hằng cũng là hằng, và chỉ hàm mới gọi được.
+fn constant_callee(inst: &InstructionValue<'_>) -> Option<String> {
+    let n = inst.get_num_operands();
+    let Some(Operand::Value(cv)) = n.checked_sub(1).and_then(|k| inst.get_operand(k)) else {
+        return None;
+    };
+    (cv.as_instruction_value().is_none() && cv.is_const())
+        .then(|| cv.get_name().to_string_lossy().into_owned())
 }
 
 // Cả hai hồ sơ tối ưu chỉ giữ noreturn của runtime và các thuộc tính mà
@@ -498,6 +506,24 @@ fn module_text_violations(m: &Module<'_>) -> Vec<String> {
             })
         {
             v.push(format!("GUARDX4-4: thuộc tính `{key}`"));
+        }
+        // Metadata gắn trên hàm và biến toàn cục (`!prof`, `!absolute_symbol`…): codegen không sinh, bộ tối ưu lại tin.
+        if (function || line.starts_with('@'))
+            && line.split('"').step_by(2).any(|part| part.contains(" !"))
+        {
+            v.push("GUARDX5-2: metadata gắn trên hàm hoặc biến toàn cục".into());
+        }
+        // Không gian địa chỉ khác 0 là truy cập qua thanh ghi phân đoạn trên x86_64.
+        if line.starts_with(' ')
+            && line.contains("addrspace")
+            && keywords(line)
+                .iter()
+                .any(|w| w == "addrspace" || w == "addrspacecast")
+        {
+            v.push(format!(
+                "GUARDX5-3: không gian địa chỉ trong thân hàm: {}",
+                line.trim()
+            ));
         }
         // LLVM in nút đánh số và metadata có tên ở đầu dòng.
         if let Some(rest) = line.strip_prefix('!') {
@@ -572,6 +598,9 @@ fn fn_attr_violations(m: &Module<'_>, pre: bool) -> Vec<String> {
         }
         if f.get_call_conventions() != 0 {
             v.push(format!("GUARDX2-4: quy ước gọi khác C trên `{fname}`"));
+        }
+        if f.get_type().is_var_arg() {
+            v.push(format!("GUARDX5-4: hàm nhận số đối số tuỳ ý `{fname}`"));
         }
         let mut probe_ok = false;
         // G13 (V4-38d, `docs/TCB_INTRINSICS.md` mục G): TRƯỚC tối ưu, hàm KHÔNG tên `llvm.*` (có thân hoặc chỉ khai báo) không mang thuộc tính nào ở trả về/tham số
@@ -1192,6 +1221,15 @@ fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
                 // 3b'. (V3-22 G1) lời gọi không trực tiếp: đích phải là kết quả lệnh / tham số / hằng — không inline asm
                 if inst.get_opcode() == InstructionOpcode::Call
                     && callee_name(&inst).is_none()
+                    && constant_callee(&inst).is_some_and(|n| m.get_function(&n).is_none())
+                {
+                    v.push(format!(
+                        "GUARDX5-1: {fname}/{bname}: đích gọi là hằng không phải hàm: {}",
+                        inst.print_to_string().to_string().trim()
+                    ));
+                } else if inst.get_opcode() == InstructionOpcode::Call
+                    && callee_name(&inst).is_none()
+                    && constant_callee(&inst).is_none()
                     && !indirect_callee_ok(f, &inst)
                 {
                     v.push(format!(

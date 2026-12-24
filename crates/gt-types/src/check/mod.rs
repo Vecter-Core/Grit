@@ -831,6 +831,11 @@ impl<'e, 'a> Checker<'e, 'a> {
             if let CallTarget::TraitMethod { self_ty, .. } = &mut s.target {
                 *self_ty = self.infer.resolve(self_ty);
             }
+            // đã có lỗi khác thì MIR không chạy: không báo dây chuyền
+            if self.env.diags.is_empty() && s.generics.iter().any(Ty::has_infer) {
+                let span = self.expr_spans.get(&n).copied().unwrap_or(_sig.span);
+                self.unresolved(n, span);
+            }
             self.env.out_sites.insert(n, s);
         }
         let calls = std::mem::take(&mut self.calls);
@@ -1044,10 +1049,12 @@ impl<'e, 'a> Checker<'e, 'a> {
                     let cx = self.cx.clone();
                     self.env.lower_ty(t, &cx)
                 });
+                let mut diverged = false;
                 let it = match &annot {
                     Some(a) => {
                         let a2 = a.clone();
                         let t = self.expr(init, Some(&a2));
+                        diverged = self.infer.shallow(&t) == Ty::Never;
                         if !self.try_unsize(&t, a, init.id) {
                             self.coerce(&t, a, init.id, init.span, init.span.end);
                         }
@@ -1056,7 +1063,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                     None => self.expr(init, None),
                 };
                 self.sized(&it, init.id, init.span);
-                let diverged = self.infer.shallow(&it) == Ty::Never;
+                diverged |= self.infer.shallow(&it) == Ty::Never;
                 self.declare_binding(name, it, *mutable, true);
                 diverged
             }
@@ -1110,7 +1117,9 @@ impl<'e, 'a> Checker<'e, 'a> {
                         format!("gán vào `{n}` bất biến (D5): khai báo bằng `μ` (hoặc dùng tham chiếu `&!`) nếu cần thay đổi"),
                     );
                 }
-                false
+                self.types
+                    .get(&value.id)
+                    .is_some_and(|t| self.infer.shallow(t) == Ty::Never)
             }
             StmtKind::Expr { expr, semi } => {
                 let t = self.expr(expr, None);

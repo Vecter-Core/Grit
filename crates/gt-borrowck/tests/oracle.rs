@@ -4,6 +4,7 @@
 mod common;
 mod support;
 use common::*;
+use gt_mir::interp::Interp;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use support::oracle::{Oracle, Outcome, V, VKind};
@@ -723,4 +724,108 @@ fn static_escape_oracle() {
             assert!(common::bc_codes(&r).iter().any(|c| c == "E0404"), "{src}");
         }
     }
+}
+
+/// FB-IMPLREP-1, FB-FNTRAIT-1: impl đồng nhất hoặc tráo hai vùng của `Self`, gọi qua hàm tổng quát. Đủ tổ hợp (đầu đề impl × thân × đường gọi
+/// × phần tử lấy ra × phần tử mượn biến trong khối), bộ chạy tham chiếu (oracle
+/// ở trên không theo lời gọi qua trait) báo đọc ô đã chết, nên không cần kỳ vọng viết tay.
+#[test]
+fn trait_impls_reached_through_generic_functions_agree_with_the_oracle() {
+    const TRAITS: &str = "\
+⊏ Sw { ƒ sw(self) → Self ! ∅; ƒ ov(&!self) → () ! ∅; }
+⊏ Do { ƒ run(self) → Self ! ∅; }
+⊏ Pr { ƒ fun(&self) → ƒ(Self) → Self ! ∅ ! ∅; }
+ƒ go<U: Sw>(u: U) → U ! ∅ { u.sw() }
+ƒ go2<U: Sw>(u: U) → U ! ∅ { go(u) }
+ƒ go3<U: Sw>(u: &!U) → () ! ∅ { u.ov() }
+ƒ go4<U: Do>(u: U) → U ! ∅ { u.run() }
+ƒ go5<U: Pr>(s: &U, u: U) → U ! ∅ { f ≔ s.fun(); f(u) }
+⊐<A: Sw> Do for (A, bool) { ƒ run(self) → (A, bool) ! ∅ { (self.0.sw(), self.1) } }
+ƒ swf<T>(w: (T, T)) → (T, T) ! ∅ { (w.1, w.0) }
+ƒ idf<T>(w: T) → T ! ∅ { w }
+ƒ swl<'x, 'y>(w: (&'x i32, &'y i32)) → (&'y i32, &'x i32) ! ∅ { (w.1, w.0) }
+";
+    let swap = "(self.1, self.0)";
+    // (đầu đề, `Self`, thân sw, thân ov)
+    let sw_impls = [
+        ("<T: Copy>", "(T, T)", swap, "self.0 ← self.1;"),
+        ("<T: Copy>", "(T, T)", swap, "self.1 ← self.0;"),
+        ("<T: Copy>", "(T, T)", "self", ""),
+        ("<A, B>", "(A, B)", "self", ""),
+        ("<'a, 'b>", "(&'a i32, &'b i32)", "self", ""),
+        ("<'a, 'b>", "(&'a i32, &'b i32)", swap, ""),
+    ];
+    let pr_impls = [
+        ("<T>", "(T, T)", "swf"),
+        ("<T>", "(T, T)", "idf"),
+        ("<A, B>", "(A, B)", "idf"),
+        ("<'a, 'b>", "(&'a i32, &'b i32)", "swl"),
+    ];
+    let flows = [
+        "r ≔ go(t);",
+        "r ≔ go2(t);",
+        "r ≔ t.sw();",
+        "f ≔ go; r ≔ f(t);",
+        "μr ≔ t; go3(&!r);",
+        "μr ≔ t; r.ov();",
+        "q ≔ go4((t, true)); r ≔ q.0;",
+        "q ≔ (t, true).run(); r ≔ q.0;",
+        "s ≔ (&x, &x); r ≔ go5(&s, t);",
+    ];
+    let (mut clean, mut caught, mut rejected_clean, mut m4) = (0, 0, 0, 0);
+    for (g, slf, sw, ov) in sw_impls {
+        for (pg, pslf, pf) in pr_impls {
+            for (fi, flow) in flows.iter().enumerate() {
+                // `Pr` chỉ tham gia đường cuối: mỗi lần chỉ thay một trong hai impl
+                let last = fi + 1 == flows.len();
+                let skip = if last {
+                    slf != "(A, B)"
+                } else {
+                    (pslf, pf) != ("(T, T)", "idf")
+                };
+                if skip {
+                    continue;
+                }
+                for (i, pair) in [(0, "(&x, &y)"), (1, "(&x, &y)"), (0, "(&y, &x)")] {
+                    let src = format!(
+                        "{TRAITS}⊐{g} Sw for {slf} {{ ƒ sw(self) → Self ! ∅ {{ {sw} }} ƒ ov(&!self) → () ! ∅ {{ {ov} }} }}\n\
+                         ⊐{pg} Pr for {pslf} {{ ƒ fun(&self) → ƒ(Self) → Self ! ∅ ! ∅ {{ {pf} }} }}\n\
+                         ƒ entry() → i32 ! ∅ {{ x ≔ 1i32; μk ≔ &x; {{ y ≔ 2i32; t ≔ {pair}; {flow} k ← r.{i}; }}; *k }}\n"
+                    );
+                    let types = one(&src);
+                    // `swl` làm giá trị hàm cho hai lifetime riêng không hợp chữ ký: M4 chặn, không có gì để chạy
+                    if !types.report.diagnostics.is_empty() {
+                        m4 += 1;
+                        continue;
+                    }
+                    let mir = gt_mir::lower_program(&types);
+                    assert!(mir.report.diagnostics.is_empty(), "M5 báo lỗi\n{src}");
+                    let accepted = gt_borrowck::check_program(&types, &mir)
+                        .diagnostics
+                        .is_empty();
+                    let dead = match Interp::new(&mir, FUEL)
+                        .with_types(&types)
+                        .call_key("main::entry", Vec::new())
+                    {
+                        gt_mir::interp::Outcome::Value(_) => false,
+                        gt_mir::interp::Outcome::Bug(w) if w.contains("đã chết") => true,
+                        o => panic!("bộ chạy: {o:?}\n{src}"),
+                    };
+                    match (accepted, dead) {
+                        (true, true) => panic!("NHẬN chương trình đọc ô đã chết\n{src}"),
+                        (true, false) => clean += 1,
+                        (false, true) => caught += 1,
+                        (false, false) => rejected_clean += 1,
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "nhận sạch {clean}, bắt đúng {caught}, từ chối bảo thủ {rejected_clean}, M4 chặn {m4}"
+    );
+    assert!(
+        clean >= 12 && caught >= 50,
+        "{clean} {caught} {rejected_clean}"
+    );
 }

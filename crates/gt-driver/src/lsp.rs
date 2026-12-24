@@ -234,11 +234,11 @@ fn file_name(path: &Path) -> String {
     ))
 }
 
-/// Thêm mọi tệp `.gt` (theo tên, chưa có) của `dir` vào đầu vào.
+/// Thêm mọi tệp `.gt` của `dir` chưa có trong `paths`. Trùng TÊN MODULE với tệp khác thì vẫn thêm: `check` từ chối như `gritc check` (FB-LSPZ-1).
 fn add_dir(
     dir: &Path,
     inputs: &mut Vec<SourceInput>,
-    seen: &mut std::collections::BTreeSet<String>,
+    paths: &mut Vec<PathBuf>,
     remaining: &mut usize,
 ) -> Option<()> {
     let rd = match std::fs::read_dir(dir) {
@@ -256,12 +256,13 @@ fn add_dir(
     }
     names.sort();
     for p in names {
-        let name = file_name(&p);
-        if seen.insert(name.clone()) {
+        let full = dir.join(&p);
+        if !paths.contains(&full) {
             inputs.push(SourceInput {
-                name,
-                text: read_regular(&dir.join(p), remaining)?,
+                name: file_name(&p),
+                text: read_regular(&full, remaining)?,
             });
+            paths.push(full);
         }
     }
     Some(())
@@ -272,6 +273,8 @@ struct Snap {
     me: String,
     text: String,
     inputs: Vec<SourceInput>,
+    /// tệp thật của từng phần tử `inputs`
+    paths: Vec<PathBuf>,
     edition: u32,
 }
 
@@ -296,35 +299,37 @@ fn build_inputs(uri: &str, docs: &BTreeMap<String, Doc>) -> Option<Snap> {
     let (edition, std) = project(&path, &mut remaining)?;
     let me = file_name(&path);
     let mut inputs: Vec<SourceInput> = Vec::new();
-    let mut seen = BTreeSet::new();
     let text = docs.get(uri)?.text.as_deref()?.to_owned();
     inputs.push(SourceInput {
         name: me.clone(),
         text: text.clone(),
     });
-    seen.insert(me.clone());
+    let mut paths = vec![path.clone()];
     // bộ đệm đang mở khác cùng thư mục, rồi tệp trên đĩa, rồi gói std
     if let Some(dir) = path.parent() {
         for (u, d) in docs {
             if let Some(p) = uri_to_path(u)
                 && p.parent() == Some(dir)
-                && seen.insert(file_name(&p))
+                && p.extension().is_some_and(|x| x == "gt")
+                && !paths.contains(&p)
             {
                 inputs.push(SourceInput {
                     name: file_name(&p),
                     text: d.text.as_deref()?.to_owned(),
                 });
+                paths.push(p);
             }
         }
-        add_dir(dir, &mut inputs, &mut seen, &mut remaining)?;
+        add_dir(dir, &mut inputs, &mut paths, &mut remaining)?;
     }
     if std && let Some(std_dir) = find_std() {
-        add_dir(&std_dir, &mut inputs, &mut seen, &mut remaining)?;
+        add_dir(&std_dir, &mut inputs, &mut paths, &mut remaining)?;
     }
     Some(Snap {
         me,
         text,
         inputs,
+        paths,
         edition,
     })
 }
@@ -855,6 +860,7 @@ fn definition_core(uri: &str, snap: &Snap, line: usize, col: usize) -> Value {
         me,
         text,
         inputs,
+        paths,
         edition,
     } = snap;
     let Some(off) = offset_of(text, line, col) else {
@@ -871,28 +877,18 @@ fn definition_core(uri: &str, snap: &Snap, line: usize, col: usize) -> Value {
     };
     let mut targets = definition_targets(&t, &sp, my_mod, off);
     targets.dedup();
-    let dir = uri_to_path(uri).and_then(|p| p.parent().map(Path::to_path_buf));
-    let std_dir = find_std();
     let mut locs = Vec::new();
     for l in &targets {
         let Some(k) = mods.iter().position(|m| *m == l.module) else {
             continue;
         };
-        let Some(inp) = inputs.get(k) else {
+        let (Some(inp), Some(p)) = (inputs.get(k), paths.get(k)) else {
             continue;
         };
         let duri = if inp.name == *me {
             uri.to_string()
         } else {
-            let found = [dir.as_ref(), std_dir.as_ref()]
-                .into_iter()
-                .flatten()
-                .map(|d| d.join(&inp.name))
-                .find(|p| p.is_file());
-            match found {
-                Some(p) => path_to_uri(&p),
-                None => continue,
-            }
+            path_to_uri(p)
         };
         locs.push(json!({"uri": duri, "range": range_json(&inp.text, l.start, l.end)}));
     }
@@ -1861,6 +1857,7 @@ fn worker<W: Write>(cx: &Ctx<'_, W>) {
             text,
             inputs,
             edition,
+            ..
         } = snap;
         let check = Arc::clone(&cx.host.check);
         let secs = cx.host.t_check.as_secs_f64();

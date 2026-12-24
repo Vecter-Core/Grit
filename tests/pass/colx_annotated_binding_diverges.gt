@@ -1,0 +1,9 @@
+// expect: pass
+// note: `x: T ≔ e` và `x ← e` với `e` phân kỳ làm khối phân kỳ, như `x ≔ e` (FB-COLX-4)
+ƒ f(c: u32) → u32 ! ∅ {
+  μk ≔ 0u32;
+  v ≔ ⎇ c == 0u32 { x: u32 ≔ { ⏎ 7u32; }; } ⇝ { 1u32 };
+  w ≔ ⎇ c == 1u32 { k ← { ⏎ 9u32; }; } ⇝ { 2u32 };
+  v + w + k
+}
+ƒ main() → u32 ! ∅ { f(0u32) * 100u32 + f(1u32) * 10u32 + f(2u32) }

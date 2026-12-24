@@ -329,15 +329,18 @@ impl<'a> Env<'a> {
 
     /// Cấp khoá từ `#level("n")` (n: số nguyên không âm viết trong chuỗi).
     fn level_of(item: &Item) -> Option<u64> {
-        item.attrs.iter().find_map(|a| {
-            if a.name.name != "level" {
-                return None;
-            }
-            match a.args.first().map(|x| &x.kind) {
-                Some(AttrArgKind::Str(t)) => t.trim().parse().ok(),
-                _ => None,
-            }
-        })
+        // đúng một `#level` với đúng một số; viết lặp hay thừa đối số ⇒ không có cấp ⇒ E0502 khi dùng (FB-COLX-5)
+        let mut levels = item.attrs.iter().filter(|a| a.name.name == "level");
+        let (Some(a), None) = (levels.next(), levels.next()) else {
+            return None;
+        };
+        let [arg] = a.args.as_slice() else {
+            return None;
+        };
+        match &arg.kind {
+            AttrArgKind::Str(t) => t.trim().parse().ok(),
+            AttrArgKind::Ident(_) => None,
+        }
     }
 
     fn lang_of(&mut self, item: &Item) -> Option<Lang> {
@@ -1051,6 +1054,90 @@ impl<'a> Env<'a> {
     fn check_alias_slots(&mut self, src: &Type, ty: &Ty, slots: usize, code: &str) {
         if crate::region_slots(&self.db, ty) > slots {
             self.err(code, src.id, src.span, "chưa hỗ trợ bí danh che lifetime ở vị trí này; hãy viết kiểu đầy đủ với lifetime tường minh".to_string());
+        } else if self.alias_reorders(src) {
+            self.err(code, src.id, src.span, "chưa hỗ trợ bí danh đảo, lặp hoặc bỏ lifetime ở vị trí này; hãy viết kiểu đầy đủ với lifetime tường minh".to_string());
+        }
+    }
+
+    /// FB-COLX-1: `region::slots` đọc lifetime ở CHỖ DÙNG bí danh theo thứ tự khai báo. Chỉ đúng khi thân bí danh nhắc các tham số đúng thứ tự đó,
+    /// mỗi tham số một lần. Bí danh không mang lifetime ở chỗ dùng thì không có gì để lệch.
+    fn alias_reorders(&self, t: &Type) -> bool {
+        match &t.kind {
+            TypeKind::Path { path, args, .. } => {
+                let mut sl = Vec::new();
+                region::slots(t, &mut sl, &|p| self.lt_count_of(p), &[]);
+                (!sl.is_empty() && self.alias_of(path).is_some_and(|a| !self.keeps_order(a, 0)))
+                    || args.iter().any(|a| self.alias_reorders(a))
+            }
+            TypeKind::Ref { inner, .. }
+            | TypeKind::RawPtr { inner, .. }
+            | TypeKind::Slice(inner)
+            | TypeKind::Array { elem: inner, .. } => self.alias_reorders(inner),
+            TypeKind::Tuple(v) => v.iter().any(|a| self.alias_reorders(a)),
+            TypeKind::Fn { .. } | TypeKind::Never | TypeKind::Prim(_) | TypeKind::SelfType => false,
+        }
+    }
+
+    fn alias_of(&self, path: &Path) -> Option<&'a gt_ast::TypeAliasItem> {
+        let Some(Res::Def(d)) = self.res.uses.get(&path.id) else {
+            return None;
+        };
+        let node = self.defs()[d.index()].node;
+        match self.items.get(&node).map(|i| &i.item.kind) {
+            Some(ItemKind::TypeAlias(a)) => Some(a),
+            _ => None,
+        }
+    }
+
+    fn keeps_order(&self, a: &gt_ast::TypeAliasItem, depth: u32) -> bool {
+        let params = a.generics.as_ref().map_or(&[][..], |g| &g.params[..]);
+        let want: Vec<String> = params
+            .iter()
+            .map(|p| match &p.kind {
+                GenericParamKind::Lifetime(l) => format!("'{}", l.name),
+                GenericParamKind::Type { name, .. } => name.name.clone(),
+            })
+            .collect();
+        let mut got = Vec::new();
+        self.param_mentions(&a.ty, &mut got, depth) && got == want
+    }
+
+    /// Các lifetime và tham số kiểu của bí danh theo thứ tự `region_slots` duyệt; `false` nếu có bí danh con không giữ thứ tự.
+    fn param_mentions(&self, t: &Type, out: &mut Vec<String>, depth: u32) -> bool {
+        if depth > 32 {
+            return false;
+        }
+        match &t.kind {
+            TypeKind::Ref {
+                lifetime, inner, ..
+            } => {
+                out.extend(lifetime.iter().map(|l| format!("'{}", l.name)));
+                self.param_mentions(inner, out, depth)
+            }
+            TypeKind::Path {
+                path,
+                lifetimes,
+                args,
+            } => {
+                if let Some(Res::Generic(..)) = self.res.uses.get(&path.id) {
+                    if let Some(gt_ast::SegmentKind::Name(n)) =
+                        path.segments.first().map(|s| &s.kind)
+                    {
+                        out.push(n.clone());
+                    }
+                    return true;
+                }
+                out.extend(lifetimes.iter().map(|l| format!("'{}", l.name)));
+                self.alias_of(path)
+                    .is_none_or(|a| self.keeps_order(a, depth + 1))
+                    && args.iter().all(|a| self.param_mentions(a, out, depth))
+            }
+            TypeKind::RawPtr { inner, .. }
+            | TypeKind::Slice(inner)
+            | TypeKind::Array { elem: inner, .. } => self.param_mentions(inner, out, depth),
+            TypeKind::Tuple(v) => v.iter().all(|a| self.param_mentions(a, out, depth)),
+            // vị trí trong kiểu hàm không được đếm, nên tham số chỉ nhắc ở đó coi như bị bỏ
+            TypeKind::Fn { .. } | TypeKind::Never | TypeKind::Prim(_) | TypeKind::SelfType => true,
         }
     }
 
@@ -1078,11 +1165,16 @@ impl<'a> Env<'a> {
         let fields: Vec<FieldInfo> = s
             .fields
             .iter()
-            .map(|f| FieldInfo {
-                regions: self.field_regions(&f.ty),
-                name: f.name.name.clone(),
-                ty: self.elem_ty(&f.ty, &cx, "trường"),
-                public: f.vis == Visibility::Public,
+            .map(|f| {
+                let ty = self.elem_ty(&f.ty, &cx, "trường");
+                let regions = self.field_regions(&f.ty);
+                self.check_alias_slots(&f.ty, &ty, regions.len(), "E0315");
+                FieldInfo {
+                    regions,
+                    name: f.name.name.clone(),
+                    ty,
+                    public: f.vis == Visibility::Public,
+                }
             })
             .collect();
         if let Some(a) = self.db.adts.get_mut(&d) {
@@ -1109,7 +1201,12 @@ impl<'a> Env<'a> {
             let fields: Vec<Ty> = v
                 .fields
                 .iter()
-                .map(|t| self.elem_ty(t, &cx, "trường của biến thể"))
+                .map(|t| {
+                    let ty = self.elem_ty(t, &cx, "trường của biến thể");
+                    let slots = self.field_regions(t).len();
+                    self.check_alias_slots(t, &ty, slots, "E0315");
+                    ty
+                })
                 .collect();
             vs.push(VariantInfo {
                 regions: v.fields.iter().map(|t| self.field_regions(t)).collect(),
@@ -1206,6 +1303,10 @@ impl<'a> Env<'a> {
         let mut output = Vec::new();
         let mut output_self: Vec<bool> = Vec::new();
         let mut output_inv: Vec<bool> = Vec::new();
+        if sig.ret.is_none() {
+            // `ƒ f()` và `ƒ f() → ()` là cùng chữ ký (FB-FNTRAIT-2)
+            self_at.push(Vec::new());
+        }
         if let Some(rt) = &sig.ret {
             self_at.push(region::self_positions(rt, &|p| self.lt_count_of(p)));
             let mut sl = Vec::new();

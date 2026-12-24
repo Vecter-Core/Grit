@@ -614,3 +614,4 @@ Tệp này biến mất khỏi cây làm việc (không qua commit) ngày 2026-1
 | tests/fail/E0318_secret_of_text.gt | commit này (2026-12-22) | B6 bước 2 (ADR §30.6): `Secret<Text>` nay được nhận vì bộ đệm bị xoá; nội dung chuyển vào `tests/pass/secret_text_and_vec_wiped.gt` |
 | tests/fail/E0318_secret_of_owned_text.gt | commit này (2026-12-22) | như trên (`Secret<Owned<Text>>`) |
 | tests/fail/E0318_secret_of_struct_holding_vec.gt | commit này (2026-12-22) | như trên (Vec trong struct và Option) |
+| tests/pass/fntrait_consume_own_field.gt | a4537d47 (2026-12-23) | mẫu mới thêm ở c6d800b6 trái quyết định V4-22: `x.consume(x.n)` là E0401, đã khoá bởi `tests/fail/E0401_method_by_value_self_then_field.gt` |
