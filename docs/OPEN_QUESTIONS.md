@@ -114,3 +114,8 @@ Giữ công khai các hàm có người gọi ngoài std hay cho phép chuyển 
 ## DRVX 8(e) — Duyệt mảng/đối tượng json (2026-12-23, ĐANG MỞ)
 
 `json::Doc::child`, `key_at`, `value_at` đi lại danh sách liên kết từ đầu ở mỗi chỉ số, nên duyệt k phần tử tốn k² bước. Thêm API bước sang nút kế (ví dụ `first_child(n)` và `next_sibling(n)`, trả `Option<usize>`) không? Đề xuất: có, giữ nguyên ba hàm cũ.
+
+## OPTCOPY — mẫu cũ và hợp đồng unwrap (2026-12-24, ĐANG MỞ)
+
+- Có chuyển `E0902_unwrap_noncopy_option.gt` sang payload struct không Copy để giữ E0902, và dùng payload tương tự trong `lang_types.rs` cho ca `dup((1, Some(2)))` để giữ E0309? Có đổi ca `W<T: Copy>` trong `copy_impl_bounds.rs` sang kiểm chấp nhận và giữ đối chứng thiếu bound?
+- Khi `Option<T>: Copy`, backend sinh thêm hàm cho hợp đồng `unwrap` ngoài bảng instance M4 (E1101, FB-OPTCOPY-1). Có giao gói riêng để thống nhất cách hạ hợp đồng intrinsic với M4 và kiểm lại cả hai backend? Giữ nguyên Guard.
