@@ -1895,6 +1895,10 @@ impl<'a> Ctx<'a> {
                         (BinOp::Div, ..) | (BinOp::Rem, ..) => {
                             let (ia, ib) =
                                 (self.eval_operand(st, a, ty), self.eval_operand(st, b, ty));
+                            // ADR-M8-06: khoảng của số bị chia đọc cả qua quan hệ zone (`lo < hi` ⇒ `hi − lo ≥ 1`)
+                            let ia = self
+                                .term_of(st, a)
+                                .map_or(ia, |t| st.env.eval_term_zone(&t));
                             let r = if *op == BinOp::Div {
                                 ia.div_trunc_nz(ib)
                             } else {
@@ -2106,6 +2110,13 @@ impl<'a> Ctx<'a> {
         }
         for p in &lin_facts {
             self.add_fact(st, p, true);
+        }
+        // ADR-M8-06: sự kiện thương/dư ba biến (vd. `q < hi − lo`) zone không giữ được; lưu lại để `mid := lo + q` thế ra `mid < hi` (R9 §3b).
+        // Thêm SAU `purge` vì chúng nói về giá trị MỚI của `dst` và đã bị lọc "không nhắc `dst`" ở vế phải.
+        if tracked && let Val::IntervalRel(_, facts, _) = &val {
+            for p in facts {
+                self.add_fact(st, p, true);
+            }
         }
     }
 

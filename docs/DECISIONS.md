@@ -1715,3 +1715,18 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Kiểm chứng.** `gt-oblig/tests/analysis.rs::nested_branch_loop_converges_within_the_step_budget` (đỏ khi tắt); ca ~13 s còn dưới 1 s; `branch_variant_oracle` 3000 chương trình.
 
+## ADR-M8-06 — Chia đôi giữ `lo ≤ mid < hi` (2026-12-24; lệnh coordinator: nhóm tìm nhị phân)
+
+**Bối cảnh.** `bsearch`, `bsearch_incl`, `rec_bsearch` bị E0702 dù đúng.
+
+**Quyết định** (ba chỗ, đều ở M7):
+1. Số bị chia của `/`, `%` đọc khoảng cả qua quan hệ zone (`eval_term_zone`): `lo < hi` ⇒ `hi − lo ≥ 1`.
+2. Sự kiện thương/dư (`q < hi − lo`) được giữ trong `facts`, không chỉ đưa vào zone (zone không giữ được ba biến): `mid := lo + q` thế ra `mid < hi` (R9 §3b).
+3. `a ≠ b` khi đã biết `a ≤ b` ⇒ `a < b` (và đối xứng).
+
+**Vì sao đúng.** (1) zone là biên ngoài đúng. (2) sự kiện nói về giá trị hiện tại, bị `purge` khi biến nó nhắc bị gán. (3) số nguyên: `a ≠ b ∧ a ≤ b ⇔ a < b`.
+
+**Phạm vi.** Chỉ thêm sự thật; chẩn đoán trên 1 776 tệp và gói trùng từng byte.
+
+**Kiểm chứng.** `gt-term/tests/midpoint.rs` (3 ca đỏ trước khi sửa; ca âm: `lo ← mid`, `hi ← mid + 1`, chia làm tròn lên, `≠` không kèm `≤`); `midpoint_oracle.rs` (chạy thêm 30 000 chương trình: nhận 5 166, mọi chương trình được nhận đều dừng).
+
