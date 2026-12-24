@@ -458,7 +458,10 @@ fn repeat_array_copy_requirement_is_rechecked_after_inference_and_for_const_leng
         ("Secret::new(1u8)", false),
         ("NoCopy { x: 1 }", false),
         ("&!z", false),
-        ("Some(2u8)", false),
+        // OPTCOPY: `Option<T>` là Copy đúng khi `T` là Copy
+        ("Some(2u8)", true),
+        ("Some(NoCopy { x: 1 })", false),
+        ("Some(Secret::new(1u8))", false),
     ];
     let d = std::env::temp_dir().join(format!("gt-srep-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -495,7 +498,7 @@ fn repeat_array_copy_requirement_is_rechecked_after_inference_and_for_const_leng
         }
     }
     let _ = std::fs::remove_dir_all(&d);
-    assert_eq!(n, 7 * 9 * 2);
+    assert_eq!(n, 7 * 11 * 2);
     assert!(greens > 0 && reds > 0, "phủ hai phía: {greens}/{reds}");
 }
 
