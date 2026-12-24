@@ -1,0 +1,7 @@
+// expect: pass
+// note: ADR-P2-17 — `μ` cùng or-pattern, guard sửa bản sao, khớp qua tham chiếu (trỏ lại biến tham chiếu), sửa giá trị gốc không đổi
+⊔ E { X(u64), Y(u64) }
+ƒ pick(e: E) → u64 ! ∅ { ⌥ e { E::X(μ v) | E::Y(μ v) ⎇ { v ← v + 10u64; v > 12u64 } ↦ v, E::X(v) | E::Y(v) ↦ v * 100u64 } }
+ƒ through(e: &E, other: &u64) → u64 ! ∅ { ⌥ e { E::X(μ r) | E::Y(μ r) ↦ { first ≔ *r; r ← other; first * 10u64 + *r } } }
+ƒ keep(p: (u64, u64)) → u64 ! ∅ { μsum ≔ 0u64; ⌥ p { (μ a, b) ↦ { a ← a + b; sum ← a; } } sum * 100u64 + p.0 }
+ƒ main() → u64 ! ∅ { z ≔ 7u64; e ≔ E::Y(3u64); pick(E::X(5u64)) + pick(E::Y(1u64)) * 100u64 + through(&e, &z) * 10000u64 + keep((2u64, 4u64)) * 1000000u64 }
