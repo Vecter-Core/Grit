@@ -110,12 +110,8 @@ fn loop_constants_are_folded_exactly() {
     accepted(
         "□ N: u32 ≔ 10u32 - 7u32;\nƒ f() ! ∅ { μi ≔ 0u32; ⟳ i < 3u32 ↓ N - i { i ← i + 1; } }",
     );
-    accepted(
-        "□ N: u32 ≔ 1u32 + 2u32;\nƒ f() ! ∅ { μi ≔ 0u32; ⟳ i < 3u32 ↓ N - i { i ← i + 1; } }",
-    );
-    accepted(
-        "□ N: u32 ≔ 2u32 * 3u32;\nƒ f() ! ∅ { μi ≔ 0u32; ⟳ i < 6u32 ↓ N - i { i ← i + 1; } }",
-    );
+    accepted("□ N: u32 ≔ 1u32 + 2u32;\nƒ f() ! ∅ { μi ≔ 0u32; ⟳ i < 3u32 ↓ N - i { i ← i + 1; } }");
+    accepted("□ N: u32 ≔ 2u32 * 3u32;\nƒ f() ! ∅ { μi ≔ 0u32; ⟳ i < 6u32 ↓ N - i { i ← i + 1; } }");
     // giá trị đúng bằng cận dưới của kiểu vẫn dùng được
     accepted("□ Z: u32 ≔ 0u32;\nƒ f() ! ∅ { μi ≔ 5u32; ⟳ i > Z ↓ i - Z { i ← i - 1; } }");
     // tràn kiểu: KHÔNG được coi là số 300
@@ -128,9 +124,7 @@ fn loop_constants_are_folded_exactly() {
 /// Chỉ `xs.len()` được coi là độ dài; phương thức khác của `&[T]` không được mượn sự kiện của `len`.
 #[test]
 fn only_len_is_read_as_the_slice_length() {
-    accepted(
-        "ƒ f(xs: &[u8]) ! ∅ { μi ≔ 0; ⟳ i < xs.len() ↓ xs.len() - i { i ← i + 1; } }",
-    );
+    accepted("ƒ f(xs: &[u8]) ! ∅ { μi ≔ 0; ⟳ i < xs.len() ↓ xs.len() - i { i ← i + 1; } }");
 }
 
 /// Cờ bool: ứng viên suy từ phép so sánh gán vào cờ, kể cả qua phủ định.
@@ -195,22 +189,24 @@ fn acyclic_constants_calls_variants_and_method_loops_are_accepted() {
 /// R8 chỉ được gỡ E0701 của vòng `⟳ cond` không có `↓`: `rankable` và thân/khối của từng vị trí phải đúng.
 #[test]
 fn e0701_sites_mark_only_conditional_loops_as_rankable() {
-    let sites = |src: &str| -> Vec<bool> {
-        run(src)
-            .e0701_sites
-            .iter()
-            .map(|s| s.rankable)
-            .collect()
-    };
+    let sites =
+        |src: &str| -> Vec<bool> { run(src).e0701_sites.iter().map(|s| s.rankable).collect() };
     assert_eq!(sites("ƒ f() ! ∅ { ⟳ { } }"), vec![false]);
     assert_eq!(sites("ƒ f() ! ∅ { ⟳ ↓ 1 { } }"), vec![false]);
-    assert_eq!(sites("ƒ g() → bool ! ∅ { true }\nƒ f() ! ∅ { ⟳ g() { } }"), vec![true]);
+    assert_eq!(
+        sites("ƒ g() → bool ! ∅ { true }\nƒ f() ! ∅ { ⟳ g() { } }"),
+        vec![true]
+    );
     let src = "ƒ a(n: u32) ! ∅ { μi ≔ 0u32; ⟳ i < n { i ← i + 1; } }\nƒ b(n: u32) ! ∅ { μi ≔ 0u32; ⟳ i < n { } }";
     let (t, m) = common::mir(src);
     let out = run(src);
     assert_eq!(out.e0701_sites.len(), 1);
     assert!(out.e0701_sites[0].rankable);
-    let b = m.bodies.iter().find(|b| b.key == "main::b").expect("thân b");
+    let b = m
+        .bodies
+        .iter()
+        .find(|b| b.key == "main::b")
+        .expect("thân b");
     assert_eq!(out.e0701_sites[0].body, b.node, "{}", t.file_name(b.node));
     assert_eq!((out.loops_checked, out.loops_proved), (2, 1));
 }
@@ -226,12 +222,139 @@ fn hints_appear_only_when_they_apply() {
             .map(|d| d.message.clone())
             .collect()
     };
-    let with_const = msg(
-        "□ N: u32 ≔ 3u32;\nƒ f() ! ∅ { μi ≔ 0u32; ⟳ i != N { i ← i + 1; } }",
-    );
+    let with_const = msg("□ N: u32 ≔ 3u32;\nƒ f() ! ∅ { μi ≔ 0u32; ⟳ i != N { i ← i + 1; } }");
     assert!(with_const.contains("hằng □"), "{with_const}");
     let without = msg("ƒ f() ! ∅ { μi ≔ 0u32; ⟳ i != 3u32 { i ← i + 1; } }");
     assert!(!without.contains("hằng □"), "{without}");
     let plain = msg("ƒ f() ! ∅ { μi ≔ 0u32; ⟳ i < 3u32 ↓ i { i ← i + 1; } }");
     assert!(!plain.contains("giới hạn của bộ chứng minh"), "{plain}");
+}
+
+/// `div` miễn nghĩa vụ biến thể cho lời gọi trong thân hàm, KHÔNG miễn cho đệ quy qua hợp đồng của chính nó (M8 tự đỏ, không dựa vào kiểm hiệu ứng).
+#[test]
+fn recursion_through_own_contract_is_rejected_even_with_div() {
+    rejected(
+        "ƒ app(h: ƒ(u32) → u32 ! {div}) → bool ! {div} { h(1u32) > 0u32 }\nƒ f(n: u32) → u32 ! {div} ⊳ app(f) { n }\nƒ main() → u32 ! {div} { f(1u32) }\n",
+        "E0703",
+    );
+    rejected(
+        "⊏ T { ƒ t(&self) → bool ! {div}; }\n▢ S { }\nƒ f(n: u32) → u32 ! {div} ⊳ (S { }).t() { n }\n⊐ T for S { ƒ t(&self) → bool ! {div} { f(1u32) > 0u32 } }\nƒ main() → u32 ! {div} { f(1u32) }\n",
+        "E0703",
+    );
+    rejected(
+        "⊏ T { ƒ t(&self) → bool ! {div}; }\n▢ S { }\nƒ f<U: T>(u: &U, n: u32) → u32 ! {div} ⊳ u.t() { n }\n⊐ T for S { ƒ t(&self) → bool ! {div} { s ≔ S { }; f(&s, 1u32) > 0u32 } }\nƒ main() → u32 ! {div} { s ≔ S { }; f(&s, 1u32) }\n",
+        "E0703",
+    );
+}
+
+/// `div` đệ quy qua giá trị hàm hay phương thức trait trong THÂN (không phải hợp đồng) vẫn được chấp nhận.
+#[test]
+fn div_recursion_in_the_body_is_accepted_through_indirect_edges() {
+    accepted("ƒ f(n: u32) → u32 ! {div} { g ≔ f; g(n) }\nƒ main() → u32 ! {div} { f(1u32) }\n");
+    accepted(
+        "⊏ T { ƒ t(&self) → u32 ! {div}; }\n▢ S { }\n⊐ T for S { ƒ t(&self) → u32 ! {div} { x ≔ S { }; x.t() } }\nƒ main() → u32 ! {div} { x ≔ S { }; x.t() }\n",
+    );
+}
+
+/// Hợp đồng gọi `u.t()` chưa cụ thể chỉ nối tới thành viên `t`, không tới thành viên khác của cùng impl.
+#[test]
+fn unresolved_trait_call_in_a_contract_links_only_the_named_member() {
+    accepted(
+        "⊏ T { ƒ t(&self) → bool ! ∅; ƒ r(&self) → bool ! ∅; }\n▢ S { }\nƒ f<U: T>(u: &U, n: u32) → u32 ! ∅ ⊳ u.t() { n }\n⊐ T for S { ƒ t(&self) → bool ! ∅ { true } ƒ r(&self) → bool ! ∅ { s ≔ S { }; f(&s, 1u32) > 0u32 } }\nƒ main() → u32 ! ∅ { s ≔ S { }; f(&s, 1u32) }\n",
+    );
+}
+
+/// Chu trình hằng qua `drop` ngầm trong thân `□` phải đỏ; `drop`/impl KHÔNG được gọi thì không tạo cạnh.
+#[test]
+fn constant_cycles_follow_exactly_the_implicit_drop_and_trait_calls() {
+    rejected(
+        "▢ D { v: u32 }\n⊐ Drop for D { ƒ drop(&!self) ! ∅ { x ≔ K; } }\nƒ mk() → u32 ! ∅ { d ≔ D { v: 1u32 }; 1u32 }\n□ K: u32 ≔ { d ≔ D { v: 1u32 }; 1u32 };\nƒ main() → u32 ! ∅ { K }\n",
+        "E0703",
+    );
+    accepted(
+        "▢ A { v: u32 }\n▢ B { v: u32 }\n⊐ Drop for A { ƒ drop(&!self) ! ∅ { } }\n⊐ Drop for B { ƒ drop(&!self) ! ∅ { x ≔ K; } }\n□ K: u32 ≔ { a ≔ A { v: 1u32 }; 1u32 };\nƒ main() → u32 ! ∅ { K }\n",
+    );
+    accepted(
+        "⊏ T { ƒ t(&self) → u32 ! ∅; }\n▢ A { }\n▢ B { }\n⊐ T for A { ƒ t(&self) → u32 ! ∅ { 1u32 } }\n⊐ T for B { ƒ t(&self) → u32 ! ∅ { K } }\n□ K: u32 ≔ (A { }).t();\nƒ main() → u32 ! ∅ { K }\n",
+    );
+}
+
+/// Một vòng for-in đứng trước KHÔNG được làm bộ kiểm bỏ qua vòng sau (thân hàm và thân `□`).
+#[test]
+fn a_for_in_loop_does_not_hide_the_loops_after_it() {
+    rejected(
+        "ƒ f() ! ∅ { ⟳ i in 0u32..3u32 { } μj ≔ 0u32; ⟳ j < 3u32 { } }",
+        "E0701",
+    );
+    rejected(
+        "□ K: u32 ≔ { ⟳ i in 0u32..3u32 { } μj ≔ 0u32; ⟳ j < 3u32 { } j };\nƒ main() → u32 ! ∅ { K }",
+        "E0701",
+    );
+}
+
+/// Đệ quy trong hàm generic CHƯA gọi vẫn bị đỏ khi trước đó có `drop` của kiểu còn tham số.
+#[test]
+fn uncalled_generic_recursion_after_a_generic_drop_is_rejected() {
+    rejected(
+        "▢ D { v: u32 }\n⊐ Drop for D { ƒ drop(&!self) ! ∅ { } }\nƒ g<T>(x: T) ! ∅ { { o ≔ Some(x); }; g(1u32); }\nƒ main() ! ∅ { }\n",
+        "E0703",
+    );
+}
+
+/// Hàm không đệ quy đứng sau một hàm đã được thăm không bị gộp nhầm thành một chu trình.
+#[test]
+fn functions_after_an_already_visited_one_are_not_merged_into_a_cycle() {
+    accepted("ƒ a() ! ∅ { b(); }\nƒ b() ! ∅ { }\nƒ c() ! ∅ { }\nƒ d() ! ∅ { }");
+}
+
+/// Ứng viên biến thể: vế không phải so sánh đứng trước, hằng `□` trong điều kiện.
+#[test]
+fn candidates_come_from_any_conjunct_constant_and_scaled_term() {
+    accepted("ƒ f(n: u32, go: bool) ! ∅ { μi ≔ 0u32; ⟳ go ∧ i < n { i ← i + 1; } }");
+    accepted(
+        "ƒ g(i: u32) → bool ! ∅ { i < 3u32 }\nƒ f(n: u32) ! ∅ { μi ≔ 0u32; ⟳ g(i) == true ∧ i < n { i ← i + 1; } }",
+    );
+    accepted("□ N: u32 ≔ 5u32;\nƒ f() ! ∅ { μi ≔ 0u32; ⟳ i < N { i ← i + 1; } }");
+    accepted("□ N: u32 ≔ 5u32;\nƒ f() ! ∅ { m ≔ N; μi ≔ 0u32; ⟳ i < m { i ← i + 1; } }");
+}
+
+/// Cờ: gán qua biến trung gian, hằng `i64::MAX`, và các phép so sánh không liên quan không được đẩy ứng viên đúng ra ngoài.
+#[test]
+fn flag_candidates_follow_copies_and_ignore_unrelated_comparisons() {
+    accepted(
+        "ƒ f(n: u32) ! ∅ { μi ≔ 0u32; t ≔ i < n; μgo ≔ t; ⟳ go { i ← i + 1; u ≔ i < n; go ← u; } }",
+    );
+    accepted(
+        "ƒ f() ! ∅ { μi ≔ 0i64; μgo ≔ i < 9223372036854775807i64; ⟳ go { i ← i + 1; go ← i < 9223372036854775807i64; } }",
+    );
+    accepted(
+        "ƒ f(n: u32, a: u32, b: u32) ! ∅ { μi ≔ 0u32; μgo ≔ i < n; ⟳ go { i ← i + 1; go ← i < n; x ≔ a < b; y ≔ a > b; z ≔ a <= b; w ≔ a >= b; } }",
+    );
+}
+
+/// Chỉ `len` là độ dài: phương thức khác của lát không được coi như `xs.len()`.
+#[test]
+fn another_slice_method_is_not_read_as_len() {
+    rejected(
+        "⊏ Big { ƒ big(&self) → usize ! ∅; }\n⊐ Big for [u8] { ƒ big(&self) → usize ! ∅ { 1000 } }\nƒ f(xs: &[u8]) ! ∅ { μi ≔ 0; ⟳ i < xs.len() ↓ xs.big() - i { i ← i + 1; } }",
+        "E0702",
+    );
+}
+
+/// Thân có vòng lặp mà không có chữ ký hàm ⇒ ICE, không bỏ qua im lặng (chèn lỗi: đổi `node` của thân MIR).
+#[test]
+fn a_body_with_loops_but_no_signature_is_an_internal_error() {
+    let src = "ƒ f() ! ∅ { μi ≔ 0u32; ⟳ i < 3u32 { } }\nƒ g() ! ∅ { }";
+    let (t, mut m) = common::mir(src);
+    let info = build_prog_info(&t, &m);
+    let b = m.bodies.iter_mut().find(|b| b.key == "main::f").expect("f");
+    b.node = gt_ast::NodeId::new(b.node.file(), u32::MAX - 3);
+    let out = check_termination(&t, &m, &info, &mut ZoneProver::new(24));
+    let c: Vec<_> = out
+        .report
+        .diagnostics
+        .iter()
+        .map(|d| d.code.as_str())
+        .collect();
+    assert_eq!(c, ["E9901"]);
 }
