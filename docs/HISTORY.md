@@ -1119,3 +1119,8 @@ Lập luận tương đương cho hai đột biến ở `regions.rs:867` (`condi
 ### HELP (2026-12-24) — `gritc run --help`, `rig new -h`, `help`
 
 Trước đây chỉ `--help`/`-h` đứng đầu mới in cách dùng, còn lại báo đối số lạ, mã 3/12. Nay nhận sau mọi lệnh, trước `--`.
+
+### SURV2 (2026-12-24) — đột biến còn sống ở `mono.rs`, `lower.rs`, `gt-invcheck`
+
+12 đột biến gài tay, mỗi cái chạy cả kho mẫu. 8 chết: ba nhờ test mới (`e0317_tripling_just_under_cap` nay đúng cận 10.000 instance; `E0301_mono_unresolved_contract`; `unfinished_congruence_on_back_edge_is_not_an_invariant` cho `gt-invcheck/src/lib.rs:768`, chỉ quan sát được khi bật `int_cuts`, mặc định tắt), năm nhờ mẫu sẵn có.
+4 tương đương trên mã hiện tại: `mono.rs:107` (`||`→`&&`, `select_impl` kiểm lại), `mono.rs:142` (`any`→`all`, mọi hợp đồng generic có một tham số kiểu; XÉT LẠI khi thêm hợp đồng nhiều tham số), `lower.rs:5134` và `5135` (thân prelude chỉ có `Pre`/`Post`).
