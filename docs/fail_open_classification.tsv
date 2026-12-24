@@ -351,85 +351,87 @@ crates/gt-mir/src/validate.rs	257	_ =>	AN TOÀN		rvalue không chứa kiểu Err
 crates/gt-mir/src/validate.rs	331	is_some_and	AN TOÀN		phạm vi gốc không có cha là hợp lệ; có cha thì cha phải đứng trước, sai ⇒ lỗi (đóng)	if s.parent.is_some_and(|p| p.index() >= i) {
 crates/gt-mir/src/validate.rs	468	_ =>	AN TOÀN		terminator khác không cần kiểm thêm	_ => {}
 crates/gt-mir/src/validate.rs	513	_ =>	AN TOÀN		câu lệnh còn lại kiểm 'dùng ngoài storage' đúng chỗ	_ => {
-crates/gt-oblig/src/analysis.rs	418	_ =>	AN TOÀN		kiểu không phải số nguyên ⇒ None ⇒ local không được theo dõi (khoảng top)	_ => None,
-crates/gt-oblig/src/analysis.rs	433	_ =>	AN TOÀN		rvalue khác không tạo liên kết tái mượn ⇒ nguyên tử độ dài riêng của local đó, chỉ mất chính xác	_ => {}
-crates/gt-oblig/src/analysis.rs	494	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => None,
-crates/gt-oblig/src/analysis.rs	660	_ =>	AN TOÀN		projection khác Field(0) của Chk ⇒ None ⇒ Unknown	_ => None,
-crates/gt-oblig/src/analysis.rs	833	is_some_and	AN TOÀN		thiếu định nghĩa ⇒ không giữ ⇒ bác (đóng); cùng con trỏ là cùng nội dung	.is_some_and(|x| std::ptr::eq(x, d) || x == d)
-crates/gt-oblig/src/analysis.rs	883	_ =>	AN TOÀN		`prop_size`: mệnh đề lá có cỡ 1; chỉ là thước đo cỡ cho trần SYNTH_MAX_NODES, không quyết định phán quyết	_ => 1,
-crates/gt-oblig/src/analysis.rs	891	_ =>	AN TOÀN		`syn_and`: trường hợp chung dựng ĐÚNG hội `x ∧ y` (không xấp xỉ); hai nhánh trên chỉ rút gọn đúng	_ => Prop::and(vec![x, y]),
-crates/gt-oblig/src/analysis.rs	997	_ =>	AN TOÀN		kiểu khác không có array_len ⇒ len_term None ⇒ Unknown	_ => {}
-crates/gt-oblig/src/analysis.rs	1033	_ =>	AN TOÀN		ngắt chuỗi tái mượn ⇒ root_of lùi về chính local (nguyên tử riêng), không gộp nhầm	_ => break,
-crates/gt-oblig/src/analysis.rs	1065	_ =>	AN TOÀN		chỉ chọn ngưỡng widening (độ chính xác); kết quả vẫn qua check_post_fixpoint độc lập	_ => {}
-crates/gt-oblig/src/analysis.rs	1084	let _ =	AN TOÀN		`let _ = l;` chỉ nuốt cảnh báo biến không dùng, không ảnh hưởng phán quyết	let _ = l;
-crates/gt-oblig/src/analysis.rs	1204	_ =>	AN TOÀN		check_descending: khối/cạnh không có siêu dữ liệu cần kiểm; bỏ qua chỉ khi trạng thái không đổi (FB-G2-03).	_ => {}
-crates/gt-oblig/src/analysis.rs	1265	unwrap_or	AN TOÀN		local ngoài bảng ⇒ coi như bị mượn `&!` ⇒ KHÔNG cấp biến trường (không theo dõi = không chứng minh; fail-closed).	if aliased.get(l).copied().unwrap_or(true) {
-crates/gt-oblig/src/analysis.rs	1275	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => None,
-crates/gt-oblig/src/analysis.rs	1326	unwrap_or	AN TOÀN		local ngoài bảng ⇒ coi như bị mượn ⇒ không khai báo biến trường (fail-closed).	&& !aliased.get(l).copied().unwrap_or(true)
-crates/gt-oblig/src/analysis.rs	1361	_ =>	AN TOÀN		collect_fields: terminator khác không đọc toán hạng nào cần biến trường ⇒ không khai báo (thiếu biến = không chứng minh)	_ => {}
-crates/gt-oblig/src/analysis.rs	1376	unwrap_or	AN TOÀN		local ngoài bảng ⇒ coi như bị mượn ⇒ không khai báo biến trường (fail-closed).	&& !aliased.get(l).copied().unwrap_or(true)
-crates/gt-oblig/src/analysis.rs	1517	unwrap_or_default	AN TOÀN		A2 bước 2: purge xoá sự kiện theo local nó nhắc; None = sự kiện nhắc thứ không theo dõi — loại sự kiện đó không bao giờ được thêm (add_fact thoát sớm bằng cùng hàm), nên rỗng là đúng	self.fact_locals_opt(p).unwrap_or_default()
-crates/gt-oblig/src/analysis.rs	1596	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => None,
-crates/gt-oblig/src/analysis.rs	1631	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => None,
-crates/gt-oblig/src/analysis.rs	1635	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => {
-crates/gt-oblig/src/analysis.rs	1663	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => None,
+crates/gt-oblig/src/analysis.rs	420	_ =>	AN TOÀN		kiểu không phải số nguyên ⇒ None ⇒ local không được theo dõi (khoảng top)	_ => None,
+crates/gt-oblig/src/analysis.rs	435	_ =>	AN TOÀN		rvalue khác không tạo liên kết tái mượn ⇒ nguyên tử độ dài riêng của local đó, chỉ mất chính xác	_ => {}
+crates/gt-oblig/src/analysis.rs	496	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => None,
+crates/gt-oblig/src/analysis.rs	662	_ =>	AN TOÀN		projection khác Field(0) của Chk ⇒ None ⇒ Unknown	_ => None,
+crates/gt-oblig/src/analysis.rs	835	is_some_and	AN TOÀN		thiếu định nghĩa ⇒ không giữ ⇒ bác (đóng); cùng con trỏ là cùng nội dung	.is_some_and(|x| std::ptr::eq(x, d) || x == d)
+crates/gt-oblig/src/analysis.rs	885	_ =>	AN TOÀN		`prop_size`: mệnh đề lá có cỡ 1; chỉ là thước đo cỡ cho trần SYNTH_MAX_NODES, không quyết định phán quyết	_ => 1,
+crates/gt-oblig/src/analysis.rs	893	_ =>	AN TOÀN		`syn_and`: trường hợp chung dựng ĐÚNG hội `x ∧ y` (không xấp xỉ); hai nhánh trên chỉ rút gọn đúng	_ => Prop::and(vec![x, y]),
+crates/gt-oblig/src/analysis.rs	999	_ =>	AN TOÀN		kiểu khác không có array_len ⇒ len_term None ⇒ Unknown	_ => {}
+crates/gt-oblig/src/analysis.rs	1035	_ =>	AN TOÀN		ngắt chuỗi tái mượn ⇒ root_of lùi về chính local (nguyên tử riêng), không gộp nhầm	_ => break,
+crates/gt-oblig/src/analysis.rs	1067	_ =>	AN TOÀN		chỉ chọn ngưỡng widening (độ chính xác); kết quả vẫn qua check_post_fixpoint độc lập	_ => {}
+crates/gt-oblig/src/analysis.rs	1086	let _ =	AN TOÀN		`let _ = l;` chỉ nuốt cảnh báo biến không dùng, không ảnh hưởng phán quyết	let _ = l;
+crates/gt-oblig/src/analysis.rs	1206	_ =>	AN TOÀN		check_descending: khối/cạnh không có siêu dữ liệu cần kiểm; bỏ qua chỉ khi trạng thái không đổi (FB-G2-03).	_ => {}
+crates/gt-oblig/src/analysis.rs	1267	unwrap_or	AN TOÀN		local ngoài bảng ⇒ coi như bị mượn `&!` ⇒ KHÔNG cấp biến trường (không theo dõi = không chứng minh; fail-closed).	if aliased.get(l).copied().unwrap_or(true) {
+crates/gt-oblig/src/analysis.rs	1277	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => None,
+crates/gt-oblig/src/analysis.rs	1328	unwrap_or	AN TOÀN		local ngoài bảng ⇒ coi như bị mượn ⇒ không khai báo biến trường (fail-closed).	&& !aliased.get(l).copied().unwrap_or(true)
+crates/gt-oblig/src/analysis.rs	1363	_ =>	AN TOÀN		collect_fields: terminator khác không đọc toán hạng nào cần biến trường ⇒ không khai báo (thiếu biến = không chứng minh)	_ => {}
+crates/gt-oblig/src/analysis.rs	1378	unwrap_or	AN TOÀN		local ngoài bảng ⇒ coi như bị mượn ⇒ không khai báo biến trường (fail-closed).	&& !aliased.get(l).copied().unwrap_or(true)
+crates/gt-oblig/src/analysis.rs	1519	unwrap_or_default	AN TOÀN		A2 bước 2: purge xoá sự kiện theo local nó nhắc; None = sự kiện nhắc thứ không theo dõi — loại sự kiện đó không bao giờ được thêm (add_fact thoát sớm bằng cùng hàm), nên rỗng là đúng	self.fact_locals_opt(p).unwrap_or_default()
+crates/gt-oblig/src/analysis.rs	1598	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => None,
+crates/gt-oblig/src/analysis.rs	1633	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => None,
+crates/gt-oblig/src/analysis.rs	1637	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => {
 crates/gt-oblig/src/analysis.rs	1665	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => None,
-crates/gt-oblig/src/analysis.rs	1673	let _ =	AN TOÀN		`let _ = st;` no-op	let _ = st;
-crates/gt-oblig/src/analysis.rs	1688	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => None,
-crates/gt-oblig/src/analysis.rs	1726	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => None,
-crates/gt-oblig/src/analysis.rs	1754	_ =>	AN TOÀN		GÓI 12 (ADR-C16) `div_rem_facts`: toán hạng không phải chính `dst` ⇒ KHÔNG có sự thật dịch `dst_mới ≤ dst_cũ + c` (ít thông tin hơn, chỉ có thể từ chối thêm)	_ => None,
-crates/gt-oblig/src/analysis.rs	1786	_ =>	AN TOÀN		R9 §3b: mệnh đề không phải ≤/< (hay phủ định của chúng) ⇒ không thế ⇒ không thêm sự kiện (fail-closed).	_ => return None,
-crates/gt-oblig/src/analysis.rs	1788	_ =>	AN TOÀN		R9 §3b: như dòng 1731 — dạng khác ⇒ không thế ⇒ không thêm sự kiện.	_ => return None,
-crates/gt-oblig/src/analysis.rs	1858	ok()?	AN TOÀN		chỉ số trường quá u32 ⇒ không gán biến trường (đã bị quên) ⇒ thiếu thông tin, không chứng minh.	let v = field_var(dst, false, u32::try_from(i).ok()?)?;
-crates/gt-oblig/src/analysis.rs	1870	_ =>	AN TOÀN		rvalue không phải struct/tuple dựng tại chỗ ⇒ không gán trường; trường cũ của dst bị quên (forget_fields) ⇒ bảo thủ.	_ => Vec::new(),
-crates/gt-oblig/src/analysis.rs	1874	_ =>	AN TOÀN		biến đích không phải bộ đôi (nguyên, bool) của CheckedBinaryOp ⇒ không theo dõi như kết quả có cờ (không thêm sự kiện).	_ => None,
-crates/gt-oblig/src/analysis.rs	1895	_ =>	AN TOÀN		nhánh cuối chỉ là Ge: is_comparison chỉ gồm Eq/Ne/Lt/Le/Gt/Ge nên không có phép khác lọt vào	_ => Prop::Le(tb, ta),
-crates/gt-oblig/src/analysis.rs	1898	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => Val::Unknown,
-crates/gt-oblig/src/analysis.rs	1903	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => Val::Unknown,
-crates/gt-oblig/src/analysis.rs	1961	_ =>	AN TOÀN		kết quả không vừa kiểu ⇒ khoảng được quấn (wrap) về cả kiểu: sound; vừa kiểu mới giữ Term	_ => Val::Interval(iv.wrap(ty)),
-crates/gt-oblig/src/analysis.rs	1967	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => Val::Unknown,
-crates/gt-oblig/src/analysis.rs	1986	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => Val::Unknown,
-crates/gt-oblig/src/analysis.rs	1998	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => Val::Unknown,
-crates/gt-oblig/src/analysis.rs	2009	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => Val::Unknown,
-crates/gt-oblig/src/analysis.rs	2020	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => Val::Unknown,
-crates/gt-oblig/src/analysis.rs	2032	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => Val::Unknown,
-crates/gt-oblig/src/analysis.rs	2040	_ =>	AN TOÀN		không Copy mặc định ⇒ NotCheckable ⇒ Rejected (đúng chiều an toàn)	_ => false,
-crates/gt-oblig/src/analysis.rs	2051	_ =>	AN TOÀN		giá trị khác (không phải Int/Bool/Chk/RefOf) ⇒ không có định nghĩa ⇒ không thêm sự kiện (fail-closed).	_ => None,
-crates/gt-oblig/src/analysis.rs	2079	_ =>	AN TOÀN		check_post_fixpoint: cạnh không thoả ⇒ Err ⇒ bỏ narrowing hoặc ICE	_ => {
-crates/gt-oblig/src/analysis.rs	2154	_ =>	AN TOÀN		ghi trường bằng rvalue không phải Use ⇒ QUÊN biến trường đó (bảo thủ).	_ => st.env.forget(v),
-crates/gt-oblig/src/analysis.rs	2159	_ =>	AN TOÀN		phép chiếu ghi khác một tầng trường ⇒ QUÊN MỌI biến trường của local (bảo thủ).	_ => self.forget_fields(st, l),
-crates/gt-oblig/src/analysis.rs	2286	_ =>	AN TOÀN		chỉ gán nhãn loại nghĩa vụ (Overflow cho phép còn lại); mục tiêu vẫn lấy từ điều kiện Assert	_ => ObKind::Overflow,
-crates/gt-oblig/src/analysis.rs	2314	_ =>	AN TOÀN		không phải RefOf thì khoá là chính local; nguyên tử vị từ bị xoá khi local gán lại (forget_local/retain_atoms)	_ => l,
-crates/gt-oblig/src/analysis.rs	2459	_ =>	AN TOÀN		đối số không phải tạm RefOf ⇒ dùng trường của chính local đối số; chỉ ánh xạ khi biến trường đó được theo dõi (fvars), thiếu ⇒ thế thất bại ⇒ không biểu diễn được.	_ => field_var(l, d, f),
-crates/gt-oblig/src/analysis.rs	2498	unwrap_or	SỬA	FB-C26	nguyên tử `unrep_atom` = UNREP_BASE + bb*1024 + idx tràn sang dải PRED_BASE khi bb ≥ 1024 (6<<20 + 1024*1024 = 7<<20): nghĩa vụ hợp đồng không biểu diễn được ở khối bb=1024+B có thể trùng nguyên tử vị từ thuần (pi=B, local=idx) đã được giả định đúng ⇒ bị 'chứng minh' sai; kịch bản: hàm >1024 khối có `⎇ p(x)` rồi gọi f có ⊳ thứ hai không biểu diễn được và đối số không Copy (đúng ra E0902)	let g = goal.clone().unwrap_or(Prop::Atom(self.unrep_atom(bb, idx)));
-crates/gt-oblig/src/analysis.rs	2612	_ =>	AN TOÀN		`ty_is_copy`: kiểu không nhận ra ⇒ không Copy ⇒ bảo thủ (coi là move, mất sự kiện thay vì giữ nhầm).	_ => false,
-crates/gt-oblig/src/analysis.rs	2618	unwrap_or	AN TOÀN		thiếu bảng local_copy ⇒ coi không Copy ⇒ từ chối, an toàn	Some(v) => v.get(l).copied().unwrap_or(false),
-crates/gt-oblig/src/analysis.rs	2701	unwrap_or	SỬA	FB-C26	nguyên tử `unrep_atom` = UNREP_BASE + bb*1024 + idx tràn sang dải PRED_BASE khi bb ≥ 1024 (6<<20 + 1024*1024 = 7<<20): nghĩa vụ hợp đồng không biểu diễn được ở khối bb=1024+B có thể trùng nguyên tử vị từ thuần (pi=B, local=idx) đã được giả định đúng ⇒ bị 'chứng minh' sai; kịch bản: hàm >1024 khối có `⎇ p(x)` rồi gọi f có ⊳ thứ hai không biểu diễn được và đối số không Copy (đúng ra E0902)	let g = goal.unwrap_or(Prop::Atom(self.unrep_atom(bb, idx)));
-crates/gt-oblig/src/analysis.rs	2852	_ =>	SỬA	FB-C26	nguyên tử `unrep_atom` = UNREP_BASE + bb*1024 + idx tràn sang dải PRED_BASE khi bb ≥ 1024 (6<<20 + 1024*1024 = 7<<20): nghĩa vụ hợp đồng không biểu diễn được ở khối bb=1024+B có thể trùng nguyên tử vị từ thuần (pi=B, local=idx) đã được giả định đúng ⇒ bị 'chứng minh' sai; kịch bản: hàm >1024 khối có `⎇ p(x)` rồi gọi f có ⊳ thứ hai không biểu diễn được và đối số không Copy (đúng ra E0902)	_ => Prop::Atom(self.unrep_atom(bb, UNREP_SLOTS - 1)),
-crates/gt-oblig/src/analysis.rs	3075	_ =>	AN TOÀN		R9 §6: đối số đầu không phải local trần trỏ tới Vec theo dõi ⇒ không đổi độ dài; `vec_len_scan` đã bảo đảm Vec theo dõi CHỈ xuất hiện trong mẫu đóng, nên không có phép Vec nào trên Vec theo dõi bị bỏ qua.	_ => return,
-crates/gt-oblig/src/analysis.rs	3277	_ =>	AN TOÀN		không chứng minh được ⇒ Lowered (giữ Assert) hoặc Rejected (không kiểm được lúc chạy)	_ => match &ob.runtime {
-crates/gt-oblig/src/analysis.rs	3287	_ =>	AN TOÀN		chỉ chọn mã ghi chú N0604 cho loại còn lại	_ => "N0604",
-crates/gt-oblig/src/analysis.rs	3420	let _ =	AN TOÀN		bỏ giá trị trả về vì chỉ chạy để Judge ghi nghĩa vụ; khối không tới được không có nghĩa vụ ⇒ Assert giữ nguyên	let _ = cx.block_out(s, bb, Some(&mut judge));
-crates/gt-oblig/src/analysis.rs	3449	let _ =	AN TOÀN		collect_unknown dùng NoProver ⇒ mọi nghĩa vụ Unknown ⇒ giữ check/Rejected	let _ = cx.block_out(&init, bb, Some(judge));
-crates/gt-oblig/src/analysis.rs	3565	_ =>	AN TOÀN		check_descending: khối không đổi trạng thái (hoặc cùng không tới được) thì không có gì để kiểm; mọi khối ĐỔI đều qua nhánh kiểm ở trên.	_ => {}
-crates/gt-oblig/src/analysis.rs	3624	_ =>	AN TOÀN		vòng lặp/không biểu diễn được ⇒ walk_paths false ⇒ extract_contract None ⇒ nghĩa vụ không biểu diễn được	_ => {
-crates/gt-oblig/src/analysis.rs	3685	unwrap_or	AN TOÀN		giá trị trả về của thân hợp đồng không diễn giải ⇒ nguyên tử BOOL_BASE, canon_prop đổi thành nguyên tử mờ riêng của hợp đồng (không bao giờ chứng minh được)	let v = cx.prop_of(&s, &ret).unwrap_or(Prop::Atom(BOOL_BASE));
-crates/gt-oblig/src/analysis.rs	3692	_ =>	AN TOÀN		term_of: phép chiếu không phải Chk ⇒ biến trường CHỈ khi được theo dõi (fvars, local không bị mượn &!), ngược lại None ⇒ Unknown (như cũ)	_ => {
-crates/gt-oblig/src/analysis.rs	3714	is_some_and	AN TOÀN		biến không phải trường của tham số 1..=argc ⇒ false ⇒ mệnh đề hợp đồng không biểu diễn được (fail-closed).	|| field_of(*v).is_some_and(|(l, _, _)| (1..=argc as usize).contains(&l));
-crates/gt-oblig/src/analysis.rs	3788	_ =>	AN TOÀN		chỉ cách dựng Or các đường (0 đường ⇒ False, 1 ⇒ chính nó), không mặc định đúng	_ => Prop::Or(paths),
-crates/gt-oblig/src/analysis.rs	3821	ok()?	AN TOÀN		settle lỗi ⇒ DomainQuery::new trả None = không có truy vấn miền (không suy ra khẳng định), không phải chấp nhận.	let (states, _) = settle(&cx, states).ok()?;
-crates/gt-oblig/src/analysis.rs	3895	is_some_and	AN TOÀN		R9 §6b: tính hi(x)−lo(y) tràn i128 ⇒ không coi là suy ra được ⇒ GIỮ ứng viên (bảo thủ, chỉ ảnh hưởng số ứng viên Houdini).	if h.to_i128().zip(l.to_i128()).and_then(|(h, l)| h.checked_sub(l)).is_some_and(|d| d <= c)
+crates/gt-oblig/src/analysis.rs	1667	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => None,
+crates/gt-oblig/src/analysis.rs	1675	let _ =	AN TOÀN		`let _ = st;` no-op	let _ = st;
+crates/gt-oblig/src/analysis.rs	1690	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => None,
+crates/gt-oblig/src/analysis.rs	1728	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => None,
+crates/gt-oblig/src/analysis.rs	1756	_ =>	AN TOÀN		GÓI 12 (ADR-C16) `div_rem_facts`: toán hạng không phải chính `dst` ⇒ KHÔNG có sự thật dịch `dst_mới ≤ dst_cũ + c` (ít thông tin hơn, chỉ có thể từ chối thêm)	_ => None,
+crates/gt-oblig/src/analysis.rs	1788	_ =>	AN TOÀN		R9 §3b: mệnh đề không phải ≤/< (hay phủ định của chúng) ⇒ không thế ⇒ không thêm sự kiện (fail-closed).	_ => return None,
+crates/gt-oblig/src/analysis.rs	1790	_ =>	AN TOÀN		R9 §3b: như dòng 1731 — dạng khác ⇒ không thế ⇒ không thêm sự kiện.	_ => return None,
+crates/gt-oblig/src/analysis.rs	1860	ok()?	AN TOÀN		chỉ số trường quá u32 ⇒ không gán biến trường (đã bị quên) ⇒ thiếu thông tin, không chứng minh.	let v = field_var(dst, false, u32::try_from(i).ok()?)?;
+crates/gt-oblig/src/analysis.rs	1872	_ =>	AN TOÀN		rvalue không phải struct/tuple dựng tại chỗ ⇒ không gán trường; trường cũ của dst bị quên (forget_fields) ⇒ bảo thủ.	_ => Vec::new(),
+crates/gt-oblig/src/analysis.rs	1876	_ =>	AN TOÀN		biến đích không phải bộ đôi (nguyên, bool) của CheckedBinaryOp ⇒ không theo dõi như kết quả có cờ (không thêm sự kiện).	_ => None,
+crates/gt-oblig/src/analysis.rs	1897	_ =>	AN TOÀN		nhánh cuối chỉ là Ge: is_comparison chỉ gồm Eq/Ne/Lt/Le/Gt/Ge nên không có phép khác lọt vào	_ => Prop::Le(tb, ta),
+crates/gt-oblig/src/analysis.rs	1900	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => Val::Unknown,
+crates/gt-oblig/src/analysis.rs	1905	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => Val::Unknown,
+crates/gt-oblig/src/analysis.rs	1963	_ =>	AN TOÀN		kết quả không vừa kiểu ⇒ khoảng được quấn (wrap) về cả kiểu: sound; vừa kiểu mới giữ Term	_ => Val::Interval(iv.wrap(ty)),
+crates/gt-oblig/src/analysis.rs	1969	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => Val::Unknown,
+crates/gt-oblig/src/analysis.rs	1988	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => Val::Unknown,
+crates/gt-oblig/src/analysis.rs	2000	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => Val::Unknown,
+crates/gt-oblig/src/analysis.rs	2011	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => Val::Unknown,
+crates/gt-oblig/src/analysis.rs	2022	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => Val::Unknown,
+crates/gt-oblig/src/analysis.rs	2034	_ =>	AN TOÀN		thiếu/không diễn giải được ⇒ trả None/Val::Unknown ⇒ quên quan hệ (mất chính xác, không khẳng định gì)	_ => Val::Unknown,
+crates/gt-oblig/src/analysis.rs	2042	_ =>	AN TOÀN		không Copy mặc định ⇒ NotCheckable ⇒ Rejected (đúng chiều an toàn)	_ => false,
+crates/gt-oblig/src/analysis.rs	2053	_ =>	AN TOÀN		giá trị khác (không phải Int/Bool/Chk/RefOf) ⇒ không có định nghĩa ⇒ không thêm sự kiện (fail-closed).	_ => None,
+crates/gt-oblig/src/analysis.rs	2081	_ =>	AN TOÀN		check_post_fixpoint: cạnh không thoả ⇒ Err ⇒ bỏ narrowing hoặc ICE	_ => {
+crates/gt-oblig/src/analysis.rs	2156	_ =>	AN TOÀN		ghi trường bằng rvalue không phải Use ⇒ QUÊN biến trường đó (bảo thủ).	_ => st.env.forget(v),
+crates/gt-oblig/src/analysis.rs	2161	_ =>	AN TOÀN		phép chiếu ghi khác một tầng trường ⇒ QUÊN MỌI biến trường của local (bảo thủ).	_ => self.forget_fields(st, l),
+crates/gt-oblig/src/analysis.rs	2288	_ =>	AN TOÀN		chỉ gán nhãn loại nghĩa vụ (Overflow cho phép còn lại); mục tiêu vẫn lấy từ điều kiện Assert	_ => ObKind::Overflow,
+crates/gt-oblig/src/analysis.rs	2316	_ =>	AN TOÀN		không phải RefOf thì khoá là chính local; nguyên tử vị từ bị xoá khi local gán lại (forget_local/retain_atoms)	_ => l,
+crates/gt-oblig/src/analysis.rs	2461	_ =>	AN TOÀN		đối số không phải tạm RefOf ⇒ dùng trường của chính local đối số; chỉ ánh xạ khi biến trường đó được theo dõi (fvars), thiếu ⇒ thế thất bại ⇒ không biểu diễn được.	_ => field_var(l, d, f),
+crates/gt-oblig/src/analysis.rs	2500	unwrap_or	SỬA	FB-C26	nguyên tử `unrep_atom` = UNREP_BASE + bb*1024 + idx tràn sang dải PRED_BASE khi bb ≥ 1024 (6<<20 + 1024*1024 = 7<<20): nghĩa vụ hợp đồng không biểu diễn được ở khối bb=1024+B có thể trùng nguyên tử vị từ thuần (pi=B, local=idx) đã được giả định đúng ⇒ bị 'chứng minh' sai; kịch bản: hàm >1024 khối có `⎇ p(x)` rồi gọi f có ⊳ thứ hai không biểu diễn được và đối số không Copy (đúng ra E0902)	let g = goal.clone().unwrap_or(Prop::Atom(self.unrep_atom(bb, idx)));
+crates/gt-oblig/src/analysis.rs	2614	_ =>	AN TOÀN		`ty_is_copy`: kiểu không nhận ra ⇒ không Copy ⇒ bảo thủ (coi là move, mất sự kiện thay vì giữ nhầm).	_ => false,
+crates/gt-oblig/src/analysis.rs	2620	unwrap_or	AN TOÀN		thiếu bảng local_copy ⇒ coi không Copy ⇒ từ chối, an toàn	Some(v) => v.get(l).copied().unwrap_or(false),
+crates/gt-oblig/src/analysis.rs	2647	is_some_and	AN TOÀN		không có trong bảng ⇒ coi là không Copy ⇒ E0902 (đóng)	.is_some_and(|s| s.contains(&(bb, i))),
+crates/gt-oblig/src/analysis.rs	2709	unwrap_or	SỬA	FB-C26	nguyên tử `unrep_atom` = UNREP_BASE + bb*1024 + idx tràn sang dải PRED_BASE khi bb ≥ 1024 (6<<20 + 1024*1024 = 7<<20): nghĩa vụ hợp đồng không biểu diễn được ở khối bb=1024+B có thể trùng nguyên tử vị từ thuần (pi=B, local=idx) đã được giả định đúng ⇒ bị 'chứng minh' sai; kịch bản: hàm >1024 khối có `⎇ p(x)` rồi gọi f có ⊳ thứ hai không biểu diễn được và đối số không Copy (đúng ra E0902)	let g = goal.unwrap_or(Prop::Atom(self.unrep_atom(bb, idx)));
+crates/gt-oblig/src/analysis.rs	2860	_ =>	SỬA	FB-C26	nguyên tử `unrep_atom` = UNREP_BASE + bb*1024 + idx tràn sang dải PRED_BASE khi bb ≥ 1024 (6<<20 + 1024*1024 = 7<<20): nghĩa vụ hợp đồng không biểu diễn được ở khối bb=1024+B có thể trùng nguyên tử vị từ thuần (pi=B, local=idx) đã được giả định đúng ⇒ bị 'chứng minh' sai; kịch bản: hàm >1024 khối có `⎇ p(x)` rồi gọi f có ⊳ thứ hai không biểu diễn được và đối số không Copy (đúng ra E0902)	_ => Prop::Atom(self.unrep_atom(bb, UNREP_SLOTS - 1)),
+crates/gt-oblig/src/analysis.rs	3083	_ =>	AN TOÀN		R9 §6: đối số đầu không phải local trần trỏ tới Vec theo dõi ⇒ không đổi độ dài; `vec_len_scan` đã bảo đảm Vec theo dõi CHỈ xuất hiện trong mẫu đóng, nên không có phép Vec nào trên Vec theo dõi bị bỏ qua.	_ => return,
+crates/gt-oblig/src/analysis.rs	3285	_ =>	AN TOÀN		không chứng minh được ⇒ Lowered (giữ Assert) hoặc Rejected (không kiểm được lúc chạy)	_ => match &ob.runtime {
+crates/gt-oblig/src/analysis.rs	3295	_ =>	AN TOÀN		chỉ chọn mã ghi chú N0604 cho loại còn lại	_ => "N0604",
+crates/gt-oblig/src/analysis.rs	3428	let _ =	AN TOÀN		bỏ giá trị trả về vì chỉ chạy để Judge ghi nghĩa vụ; khối không tới được không có nghĩa vụ ⇒ Assert giữ nguyên	let _ = cx.block_out(s, bb, Some(&mut judge));
+crates/gt-oblig/src/analysis.rs	3457	let _ =	AN TOÀN		collect_unknown dùng NoProver ⇒ mọi nghĩa vụ Unknown ⇒ giữ check/Rejected	let _ = cx.block_out(&init, bb, Some(judge));
+crates/gt-oblig/src/analysis.rs	3573	_ =>	AN TOÀN		check_descending: khối không đổi trạng thái (hoặc cùng không tới được) thì không có gì để kiểm; mọi khối ĐỔI đều qua nhánh kiểm ở trên.	_ => {}
+crates/gt-oblig/src/analysis.rs	3632	_ =>	AN TOÀN		vòng lặp/không biểu diễn được ⇒ walk_paths false ⇒ extract_contract None ⇒ nghĩa vụ không biểu diễn được	_ => {
+crates/gt-oblig/src/analysis.rs	3693	unwrap_or	AN TOÀN		giá trị trả về của thân hợp đồng không diễn giải ⇒ nguyên tử BOOL_BASE, canon_prop đổi thành nguyên tử mờ riêng của hợp đồng (không bao giờ chứng minh được)	let v = cx.prop_of(&s, &ret).unwrap_or(Prop::Atom(BOOL_BASE));
+crates/gt-oblig/src/analysis.rs	3700	_ =>	AN TOÀN		term_of: phép chiếu không phải Chk ⇒ biến trường CHỈ khi được theo dõi (fvars, local không bị mượn &!), ngược lại None ⇒ Unknown (như cũ)	_ => {
+crates/gt-oblig/src/analysis.rs	3722	is_some_and	AN TOÀN		biến không phải trường của tham số 1..=argc ⇒ false ⇒ mệnh đề hợp đồng không biểu diễn được (fail-closed).	|| field_of(*v).is_some_and(|(l, _, _)| (1..=argc as usize).contains(&l));
+crates/gt-oblig/src/analysis.rs	3796	_ =>	AN TOÀN		chỉ cách dựng Or các đường (0 đường ⇒ False, 1 ⇒ chính nó), không mặc định đúng	_ => Prop::Or(paths),
+crates/gt-oblig/src/analysis.rs	3829	ok()?	AN TOÀN		settle lỗi ⇒ DomainQuery::new trả None = không có truy vấn miền (không suy ra khẳng định), không phải chấp nhận.	let (states, _) = settle(&cx, states).ok()?;
+crates/gt-oblig/src/analysis.rs	3903	is_some_and	AN TOÀN		R9 §6b: tính hi(x)−lo(y) tràn i128 ⇒ không coi là suy ra được ⇒ GIỮ ứng viên (bảo thủ, chỉ ảnh hưởng số ứng viên Houdini).	if h.to_i128().zip(l.to_i128()).and_then(|(h, l)| h.checked_sub(l)).is_some_and(|d| d <= c)
 crates/gt-oblig/src/driver.rs	89	_ =>	AN TOÀN		definite_code: kind lạ ⇒ E0901 là mã LỖI (ĐỎ); fail-closed (chỉ chọn mã chẩn đoán).	_ => "E0901",
 crates/gt-oblig/src/driver.rs	156	_ =>	AN TOÀN		note_msg: chỉ thông điệp; mã lạ vẫn là ghi chú 'giữ kiểm tra lúc chạy'.	_ => "kiểm tra giữ lại lúc chạy",
 crates/gt-oblig/src/driver.rs	660	is_some_and	AN TOÀN		impure_fns: thiếu trait_ref ⇒ không phải impl của trait; impure chỉ THU HẸP pure_preds (fail-closed)	.is_some_and(|r| r.trait_def == *trait_def)
 crates/gt-oblig/src/driver.rs	741	is_some_and	AN TOÀN		imp=None chỉ với hàm tự do/khai báo trait (trait chưa có thân mặc định: thử `ƒ ok(&self){..}` trong ⊏ ⇒ E0101); hàm thành viên impl luôn tìm thấy impl nên self_ty được kiểm; thử `⊐ H{ƒ ok(&self)}` với Cell ⇒ N0901 giữ kiểm tra (/tmp/fo/t/a1.gt: abort precondition lúc chạy).	|| imp.is_some_and(|i| t.db.may_have_interior_mut(&i.self_ty, &gens));
 crates/gt-oblig/src/driver.rs	755	unwrap_or	AN TOÀN		Chỉ fallback khi khoá hợp đồng không tìm thấy hàm chủ — không xảy ra (khoá hợp đồng = khoá hàm + ⊳/⊲); chỉ chọn phạm vi cho is_copy_resolved (sai phạm vi ⇒ kiểu tham số bị coi KHÔNG Copy, bảo thủ).	Some((owner, _)) => fn_by_key.get(owner).copied().unwrap_or(b.node),
-crates/gt-oblig/src/driver.rs	804	is_some_and	AN TOÀN		local_copy được điền cho mọi thân trước đó ⇒ luôn có; thiếu ⇒ false = không Copy ⇒ E0902 (từ chối), bảo thủ.	.map(|i| info.local_copy.get(&b.key).is_some_and(|v| v[i]))
-crates/gt-oblig/src/driver.rs	823	is_some_and	SỬA	FB-C25	trait_member đúng ở mức này (thử /tmp/fo/t/a3.gt: ⊳ của thành viên impl KHÔNG làm giả thiết, giữ kiểm div_by_zero). NHƯNG cơ chế quanh nó lỗ: ⊳ chỉ được kiểm/chứng minh ở `Callee::Fn` (analysis.rs:1626 judge_pres), còn `Callee::TraitMethod` (gọi qua tham số kiểu `T: Tr`) KHÔNG bị kiểm ⊳ — cả ⊳ trên khai báo trait lẫn trên thành viên impl — trái tài liệu 'mỗi lời gọi trực tiếp vẫn bị kiểm' (LANGUAGE_REFERENCE:578, KNOWN_LIMITATIONS:141).	br.impl_node.is_some_and(|n| {
-crates/gt-oblig/src/driver.rs	874	_ =>	AN TOÀN		R9 §8: đồ thị gọi chỉ gồm `Callee::Fn`; tóm tắt cũng CHỈ dùng ở `Callee::Fn` nên lời gọi qua giá trị hàm/trait không thể tạo vòng lập luận (chúng không bao giờ được giả định tóm tắt).	_ => None,
-crates/gt-oblig/src/driver.rs	978	unwrap_or_default	AN TOÀN		sig_by_node None ⇒ generics rỗng cho lời gọi kiểm ⊲ tự chèn ⇒ lỗi kiểu/ICE ở hạ tầng sau, không bỏ qua kiểm; hàm luôn có sig.	.unwrap_or_default()
-crates/gt-oblig/src/driver.rs	1013	unwrap_or	GHI NHẬN		tails.get(..).unwrap_or(block) là mặc định đúng (chưa chèn lần nào). Giới hạn ngay sau đó: `let Some(orig)=terminator.take() else { return }` im lặng BỎ chèn kiểm khi khối không có terminator (không xảy ra với MIR đã validate; nên ICE).	let cur = *tails.get(&block).unwrap_or(&(block as usize));
-crates/gt-oblig/src/driver.rs	1101	_ =>	AN TOÀN		has_cycle: `_` = đã thăm xong (state 2) ⇒ bỏ qua, đúng DFS.	_ => {}
+crates/gt-oblig/src/driver.rs	777	is_some_and	AN TOÀN		không tính được kiểu của chỗ ⇒ không vào bảng ⇒ coi là không Copy ⇒ E0902 (đóng)	.is_some_and(|ty| t.db.is_copy_resolved(&ty, &scope))
+crates/gt-oblig/src/driver.rs	822	is_some_and	AN TOÀN		local_copy được điền cho mọi thân trước đó ⇒ luôn có; thiếu ⇒ false = không Copy ⇒ E0902 (từ chối), bảo thủ.	.map(|i| info.local_copy.get(&b.key).is_some_and(|v| v[i]))
+crates/gt-oblig/src/driver.rs	841	is_some_and	SỬA	FB-C25	trait_member đúng ở mức này (thử /tmp/fo/t/a3.gt: ⊳ của thành viên impl KHÔNG làm giả thiết, giữ kiểm div_by_zero). NHƯNG cơ chế quanh nó lỗ: ⊳ chỉ được kiểm/chứng minh ở `Callee::Fn` (analysis.rs:1626 judge_pres), còn `Callee::TraitMethod` (gọi qua tham số kiểu `T: Tr`) KHÔNG bị kiểm ⊳ — cả ⊳ trên khai báo trait lẫn trên thành viên impl — trái tài liệu 'mỗi lời gọi trực tiếp vẫn bị kiểm' (LANGUAGE_REFERENCE:578, KNOWN_LIMITATIONS:141).	br.impl_node.is_some_and(|n| {
+crates/gt-oblig/src/driver.rs	892	_ =>	AN TOÀN		R9 §8: đồ thị gọi chỉ gồm `Callee::Fn`; tóm tắt cũng CHỈ dùng ở `Callee::Fn` nên lời gọi qua giá trị hàm/trait không thể tạo vòng lập luận (chúng không bao giờ được giả định tóm tắt).	_ => None,
+crates/gt-oblig/src/driver.rs	996	unwrap_or_default	AN TOÀN		sig_by_node None ⇒ generics rỗng cho lời gọi kiểm ⊲ tự chèn ⇒ lỗi kiểu/ICE ở hạ tầng sau, không bỏ qua kiểm; hàm luôn có sig.	.unwrap_or_default()
+crates/gt-oblig/src/driver.rs	1031	unwrap_or	GHI NHẬN		tails.get(..).unwrap_or(block) là mặc định đúng (chưa chèn lần nào). Giới hạn ngay sau đó: `let Some(orig)=terminator.take() else { return }` im lặng BỎ chèn kiểm khi khối không có terminator (không xảy ra với MIR đã validate; nên ICE).	let cur = *tails.get(&block).unwrap_or(&(block as usize));
+crates/gt-oblig/src/driver.rs	1119	_ =>	AN TOÀN		has_cycle: `_` = đã thăm xong (state 2) ⇒ bỏ qua, đúng DFS.	_ => {}
 crates/gt-oblig/src/env.rs	115	_ =>	AN TOÀN		thiếu cận cho một cặp ⇒ không có cận (None) ⇒ không kết luận	_ => None,
 crates/gt-oblig/src/env.rs	173	is_some_and	AN TOÀN		chỉ là lối tắt: mảnh dùng chung cho kết quả hợp/mở rộng bằng chính nó; thiếu mảnh ⇒ đi đường đầy đủ, biến về khoảng của kiểu	if other.is_some_and(|x| Arc::ptr_eq(x, chunk)) {
 crates/gt-oblig/src/env.rs	190	is_none_or	AN TOÀN		biến thiếu ở `o` = không biết gì (đỉnh) ⇒ mọi khoảng đều nằm trong; như bản `BTreeMap` trước	o.0.get(c).is_none_or(|x| {

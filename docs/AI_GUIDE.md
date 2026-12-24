@@ -187,7 +187,7 @@ cannot open
 ```
   API: `new insert get remove(&k) → bool contains_key len`; duyệt: `entry_count()` rồi `entry_at(i)` → `Option<(K, V)>` (thứ tự KHÔNG xác định; muốn thứ tự thì đưa vào Vec rồi `sort()` — cần struct có `⊐ Ord`).
 - Số ⇄ chữ (std): `s.parse_u64()` / `s.parse_i64()` → `Result<_, std::ParseError>` (`Empty | Invalid | Overflow`; `[u8]` cũng có); in: `out.write_u64/write_i64/write_hex/write_byte`, hoặc dựng `Vec<u8>` bằng `push_u64`…; `fmt_u64(&!buf, n)` với `buf: [u8; 24]` trả chỉ số bắt đầu. Tìm kiếm byte: `find_byte(from, b)`, `find(pat)`, `starts_with`, `ends_with`, `trim_ascii`, `equals`. Số học không abort: `abs_i64`, `pow_u64` trả `Option`.
-- `Option`/`Result` có `unwrap_or map and_then ok_or is_none is_ok is_err …` (nhận HÀM, không có closure). **`unwrap()` và `is_some()` KHÔNG dùng được** (chỉ là khai báo hợp đồng): dùng `⌥ x { Some(v) ↦ …, None ↦ … }`, `unwrap_or(d)`, `is_none()`.
+- `Option`/`Result` có `unwrap_or map and_then ok_or is_none is_ok is_err …` (nhận HÀM, không có closure). `Option` còn có `is_some()` và `unwrap()`: `unwrap` đòi `is_some`; chưa chứng minh được thì kiểm lúc chạy, gặp `None` là abort (mã 70). Kiểm lúc chạy cần payload `Copy` (biến, trường `s.b`, `xs[i]` đều được); payload không `Copy` thì viết `⎇ o.is_some() { o.unwrap() } ⇝ { … }` với `o` là cả một biến (trường thì chuyển ra biến trước), hoặc `⌥ x { Some(v) ↦ …, None ↦ … }`, không thì E0902.
 
 ## 7. Mượn (M6) tóm tắt
 - `&x` mượn chung (nhiều cái), `&!x` mượn độc quyền (một cái, và không cùng lúc với `&x`); gán/di chuyển khi đang bị mượn: E0402/E0403/E0406. Biến muốn sửa phải khai `μ`: `μx ≔ 0u64;` (E0308 nếu sửa biến bất biến). Tham số `&!T` cho phép hàm sửa nơi gọi: gọi `f(&!x)`.
@@ -241,7 +241,7 @@ cannot open
 | E1001 | `⚠`/con trỏ thô | không dùng |
 | E1101 | IR Guard từ chối | lỗi compiler: báo, đừng lách |
 | E9901 | lỗi nội bộ (ICE) | ghi lại tệp tối thiểu gây lỗi và báo |
-| backend mã 3 "chưa hỗ trợ …" | phần chương trình compiler chưa cài | viết lại cách khác (vd `⌥` thay `unwrap`, so từng trường thay `==` tuple) |
+| backend mã 3 "chưa hỗ trợ …" | phần chương trình compiler chưa cài | viết lại cách khác (vd so từng trường thay `==`) |
 
 ## 10. Bẫy thường gặp
 1. **Không shadowing**: dùng lại tên biến/tham số/binding trong phạm vi lồng, hoặc trùng **tên tệp module** của bất kỳ gói nào (kể cả `std`) ⇒ E0205 (nếu lỗi chỉ vào `std.gt`: đổi tên tệp của bạn, ví dụ `base.gt` → `base_util.gt`).

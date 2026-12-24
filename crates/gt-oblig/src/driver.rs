@@ -763,6 +763,24 @@ pub fn build_prog_info(t: &TypesOutput, m: &MirOutput) -> ProgInfo {
                 .map(|d| t.db.is_copy_resolved(&d.ty, &scope))
                 .collect(),
         );
+        let mut copy_args = BTreeSet::new();
+        for (bb, block) in b.blocks.iter().enumerate() {
+            let Some(TerminatorKind::Call { args, .. }) =
+                block.terminator.as_ref().map(|t| &t.kind)
+            else {
+                continue;
+            };
+            for (i, a) in args.iter().enumerate() {
+                if let Operand::Copy(p) | Operand::Move(p) = a
+                    && !p.projection.is_empty()
+                    && gt_mir::types::place_ty(b, p)
+                        .is_some_and(|ty| t.db.is_copy_resolved(&ty, &scope))
+                {
+                    copy_args.insert((bb, i));
+                }
+            }
+        }
+        info.copy_args.insert(b.key.clone(), copy_args);
     }
     let mut counter = 0u32;
     let base = ProgInfo {

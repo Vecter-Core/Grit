@@ -356,6 +356,7 @@ Khi một phiên công cụ bị ngắt đột ngột, `.git/index`, ref `master
 ## Copy có điều kiện và `Option::unwrap` (2026-12-24)
 
 - `find_impl` đã truyền ràng buộc hiện hành. Với impl trong prelude, `T: Copy` đủ để dùng lại `Option<T>` và khai Copy cho `W<T>` chứa trường đó. `Result<T, E>` cần cả hai tham số Copy.
+- `⊳` chưa chứng minh được kiểm lúc chạy khi mọi đối số là chỗ kiểu `Copy`, kể cả trường, phần tử tuple/mảng và chỗ sau `&`. Đối số không `Copy` vẫn là E0902, trừ khi chứng minh được; `⎇ x.is_some()` hiện chỉ chứng minh cho `x` là cả một biến, chưa cho trường `s.b`.
 
 ## Nền tảng và tài nguyên (cập nhật sau kiểm toán ngoài)
 - **Linux x86_64** nay dựng và chạy được (backend LLVM thật + `gt-rt`), giữ nguyên Windows MSVC là nền tảng chính. Khoá `Mutex` ở Linux là khoá quay + nhường luồng (không phải SRWLOCK/futex): đúng hợp đồng ô khoá 8 byte, nhưng chưa được đo hiệu năng/tranh chấp; H7 (không có ThreadSanitizer/loom) vẫn áp dụng. IR sinh trên Linux (libLLVM 20.1.2) giống từng byte golden Windows (20.1.8) trừ hai dòng `target`.

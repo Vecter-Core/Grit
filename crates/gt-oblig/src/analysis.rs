@@ -211,6 +211,8 @@ pub struct ProgInfo {
     pub pure_preds: BTreeMap<gt_ast::NodeId, u32>,
     /// theo khoá thân: từng local có kiểu Copy (theo ràng buộc đa hình của hàm)
     pub local_copy: BTreeMap<String, Vec<bool>>,
+    /// (khối, thứ tự đối số) của các lời gọi mà đối số là một chỗ có phép chiếu (`s.b`, `*r`, `xs[i]`) kiểu `Copy`
+    pub copy_args: BTreeMap<String, BTreeSet<(usize, usize)>>,
     /// theo khoá thân: ứng viên biến thể của từng vòng lặp (M8)
     pub loops: BTreeMap<String, Vec<LoopSpec>>,
     /// biến thể `↓` của hàm (theo NodeId hàm): biểu thức theo `Var(chỉ số tham số)` (M8, đệ quy)
@@ -2498,8 +2500,8 @@ impl<'a> Ctx<'a> {
                 let g = goal.clone().unwrap_or(Prop::Atom(self.unrep_atom(bb, idx)));
                 let why = if let Some(u) = &cp.unchecked {
                     Some(format!("hợp đồng chứa phần không kiểm được lúc chạy: {u}"))
-                } else if !args.iter().all(|a| {
-                    self.operand_is_copy(a) || (unique_pre_on() && self.operand_is_unique_ref(a))
+                } else if !args.iter().enumerate().all(|(i, a)| {
+                    self.arg_is_copy(bb, i, a) || (unique_pre_on() && self.operand_is_unique_ref(a))
                 }) {
                     Some(
                         "đối số không sao chép được (không Copy) nên không gọi được hợp đồng lúc chạy"
@@ -2631,12 +2633,18 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    fn operand_is_copy(&self, op: &Operand) -> bool {
+    /// Đối số thứ `i` của lời gọi ở cuối khối `bb` sao chép được, nên gọi được thân hợp đồng trước lời gọi mà không tiêu thụ nó.
+    fn arg_is_copy(&self, bb: usize, i: usize, op: &Operand) -> bool {
         match op {
             Operand::Const(_) => true,
-            Operand::Copy(p) | Operand::Move(p) => {
-                p.projection.is_empty() && self.local_is_copy(p.local.index())
+            Operand::Copy(p) | Operand::Move(p) if p.projection.is_empty() => {
+                self.local_is_copy(p.local.index())
             }
+            Operand::Copy(_) | Operand::Move(_) => self
+                .info
+                .copy_args
+                .get(&self.body.key)
+                .is_some_and(|s| s.contains(&(bb, i))),
         }
     }
 
