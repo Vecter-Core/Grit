@@ -959,7 +959,7 @@ fn cmd_clean() -> i32 {
 
 #[must_use]
 pub fn main(args: Vec<String>) -> i32 {
-    if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
+    if gt_driver::cli::asks_for_help(&args) {
         print!("{USAGE}");
         return 0;
     }

@@ -77,6 +77,16 @@ const fn default_backend() -> Backend {
     }
 }
 
+/// `help`, hoặc `--help`/`-h` ở bất kỳ đâu trước `--` (sau đó là đối số của chương trình).
+#[must_use]
+pub fn asks_for_help(args: &[String]) -> bool {
+    matches!(args.first().map(String::as_str), Some("help"))
+        || args
+            .iter()
+            .take_while(|a| *a != "--")
+            .any(|a| a == "--help" || a == "-h")
+}
+
 fn usage_err(msg: &str) -> i32 {
     eprintln!("gritc: {msg}\n{USAGE}");
     3
@@ -753,7 +763,7 @@ pub fn main(args: Vec<String>) -> i32 {
         );
         return 0;
     }
-    if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
+    if asks_for_help(&args) {
         print!("{USAGE}");
         return 0;
     }
