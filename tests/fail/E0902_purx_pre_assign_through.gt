@@ -1,0 +1,4 @@
+// expect: fail E0902
+// note: FB-PURX-2 — tiền điều kiện ghi qua tham số
+ƒ f(v: &!u32) → u32 ! ∅ ⊳ { *v ← 1u32; true } { *v }
+ƒ main() → u32 ! ∅ { μx ≔ 0u32; f(&!x) }

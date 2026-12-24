@@ -1,0 +1,5 @@
+// expect: pass
+// note: FB-PURX-2 — biến khai trong chính hợp đồng thì ghi được
+ƒ p(v: &!u32) → bool ! ∅ { *v ← 1u32; true }
+ƒ f(v: u32) → u32 ! ∅ ⊳ { μt ≔ v; p(&!t) } ⊲ { μt ≔ v; t ← t +% 1u32; t == result } { v +% 1u32 }
+ƒ main() → u32 ! ∅ { μi ≔ 0u32; ⟳ i < 2u32 ↓ 2u32 - i ⋈ { μt ≔ i; t ← t +% 1u32; p(&!t) ∧ t < 9u32 } { i ← i + 1u32; }; f(i) }

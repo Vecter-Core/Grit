@@ -1,0 +1,4 @@
+// expect: fail E0902
+// note: FB-PURX-2 — tiền điều kiện gán lại tham số: tại nơi gọi nó là bản sao, trong thân hàm thì không
+ƒ f(μv: u32) → u32 ! ∅ ⊳ { v ← 5u32; v > 3u32 } { v }
+ƒ main() → u32 ! ∅ { f(9u32) }

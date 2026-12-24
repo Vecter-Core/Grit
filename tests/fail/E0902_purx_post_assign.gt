@@ -1,0 +1,5 @@
+// expect: fail E0902
+// note: FB-PURX-2 — hậu điều kiện gán lại tham số: trước sửa nơi gọi tin `result < v` với v CŨ
+ƒ f(μv: u32) → u32 ! ∅ ⊲ { v ← 5u32; result < v } { 4u32 }
+ƒ g(v: u32) → u32 ! ∅ { r ≔ f(v); v - r - 1u32 }
+ƒ main() → u32 ! ∅ { g(0u32) }

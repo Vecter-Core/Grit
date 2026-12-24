@@ -1,0 +1,7 @@
+// expect: pass
+// note: FB-PURX-2 — đọc qua tham chiếu duy nhất trong bất biến
+ƒ q(v: &u32) → bool ! ∅ { *v < 9u32 }
+▢ B { n: u32 }
+⊐ B { ƒ ok(&self) → bool ! ∅ { self.n < 9u32 } }
+ƒ f(v: &!u32, b: &!B, s: &![u32]) ! ∅ { μi ≔ 0u32; ⟳ i < 2u32 ↓ 2u32 - i ⋈ *v < 9u32 ∧ q(v) ∧ q(&b.n) ∧ b.ok() ∧ s.len() == 2usize { i ← i + 1u32; *v ← i; b.n ← i; } }
+ƒ main() → u32 ! ∅ { μx ≔ 0u32; μb ≔ B { n: 0u32 }; μs ≔ [0u32; 2]; f(&!x, &!b, &!s); x +% b.n }

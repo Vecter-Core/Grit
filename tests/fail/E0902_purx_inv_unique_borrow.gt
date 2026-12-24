@@ -1,0 +1,4 @@
+// expect: fail E0902
+// note: FB-PURX-2 — bất biến mượn `&!` một biến của hàm
+ƒ p(v: &!u32) → bool ! ∅ { *v ← 1u32; true }
+ƒ main() → u32 ! ∅ { μx ≔ 0u32; ⟳ x < 1u32 ↓ 1u32 - x ⋈ p(&!x) { ⊠; }; x }
