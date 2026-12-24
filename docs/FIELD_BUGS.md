@@ -1574,3 +1574,9 @@ Nguồn: Codex soát lô `46af930c` (REVX-01). `■ A: u32 ≔ 7u32; ƒ get() �
 ### FB-PURX-1 (2026-12-24) — hợp đồng tự thay đổi trạng thái
 
 Trước sửa, `⊲ A.fetch_add(1u32, AtomicOrdering::SeqCst) == 0u32` qua kiểm tra và có thể tăng A khi chạy hậu điều kiện. Hiệu ứng `∅` không loại trừ ghi qua tham chiếu chung. M7 cần xét cả lời gọi gián tiếp, hằng và hàm huỷ trước khi xoá hoặc chèn kiểm tra. Hồi quy trong `tests/fail/E0902_purx_*.gt`, đối chứng đọc và gọi thuần trong `tests/pass/purx_*.gt`.
+
+### FB-PURX-2 (2026-12-24) — hợp đồng ghi biến của hàm bằng `←` hoặc `&!`
+
+Nguồn: Codex rà độc lập (REVC-01) thấy `⋈ p(&!x)` được nhận dù `p` ghi vào `x`; mở rộng khi tái hiện. FB-PURX-1 chỉ xét ghi qua mutability bên trong. **Bảo đảm bị vi phạm:** ngoài việc đổi hành vi chương trình, `⊲ { v ← 5u32; result < v }` làm bộ chứng minh tin `result < v` với `v` là đối số CŨ: `f(v)` trả 4, nơi gọi tính `v - r - 1u32` với `v = 0`, `--checks=proven` xoá kiểm tra tràn và trả 4294967291, trong khi `--checks=all` (mặc định, và mọi hồ sơ release) abort đúng.
+
+**Sửa:** `outside_write` (`gt-oblig/src/driver.rs`) báo E0902 khi hợp đồng gán hoặc mượn `&!` một biến không khai trong chính nó, hoặc khi `⋈` di chuyển biến đó. Biến khai trong hợp đồng vẫn ghi được. Hồi quy: mười mẫu `E0902_purx_{inv,pre,post}_*` (cả mười được nhận trước sửa), hai đối chứng `purx_local_writes`, `purx_reads_through_unique_reference`.

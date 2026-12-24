@@ -523,3 +523,5 @@ Thứ tự giữa các `■` độc lập theo §16 (ADR-C21): khai báo sớm n
 ### Hợp đồng chỉ được đọc trạng thái (D25, FB-PURX-1, 2026-12-24)
 
 `⊳`, `⊲`, `⋈` gọi tới phép ghi qua mutability bên trong là E0902. Phân tích đi theo hàm, không theo ô nhớ, nên vị từ tự tạo rồi ghi một `Cell` cục bộ cũng bị từ chối dù không ai thấy phép ghi đó; hãy dùng biến `μ`. Lời gọi qua giá trị hàm có tham số chứa mutability bên trong, hoặc có kiểu tổng quát chưa biết, cũng bị coi là ghi.
+
+Hợp đồng gọi một giá trị hàm (`⊲ g()`) bị E0902 nếu trong chương trình có BẤT KỲ hàm nào ghi `■` được lấy làm giá trị, kể cả khi chữ ký của nó không khớp với `g` (REVC-02). Chặt hơn cần thiết, không sai. Cách né: gọi hàm trực tiếp trong hợp đồng.

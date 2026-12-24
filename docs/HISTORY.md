@@ -1119,3 +1119,8 @@ Lập luận tương đương cho hai đột biến ở `regions.rs:867` (`condi
 ### HELP (2026-12-24) — `gritc run --help`, `rig new -h`, `help`
 
 Trước đây chỉ `--help`/`-h` đứng đầu mới in cách dùng, còn lại báo đối số lạ, mã 3/12. Nay nhận sau mọi lệnh, trước `--`.
+
+### PURX2 (2026-12-24) — FB-PURX-2, hợp đồng ghi biến của hàm
+
+FB-PURX-1 chỉ xét ghi qua mutability bên trong. `outside_write` xét thêm phép gán, mượn `&!`, di chuyển (`⋈`) trong khoảng MIR của hợp đồng. Bộ sinh `contract_write_oracle.rs` tạo hợp đồng có ghi: ghi `v` phải E0902; ghi biến riêng của hợp đồng thì `proven` và `all` phải cho cùng kết quả thông dịch. Trên gritc TRƯỚC sửa, bản nháp Python của bộ sinh gặp ca lệch thật: `all` abort tiền điều kiện, `proven` chạy tiếp và trả 6 (1 trong 1200). Trên bản đã sửa: 2000 chương trình, 0 lệch.
+Chọn bảo thủ (REVC-02): lời gọi giá trị hàm trong hợp đồng coi mọi hàm được lấy làm giá trị là đích có thể gọi, không lọc theo chữ ký; xem KNOWN_LIMITATIONS.
