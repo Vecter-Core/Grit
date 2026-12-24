@@ -1,0 +1,2 @@
+ƒ get(o: Option<u8>) → u8 ! ∅ { o.unwrap() }
+ƒ main() → u8 ! ∅ { get(None) }
