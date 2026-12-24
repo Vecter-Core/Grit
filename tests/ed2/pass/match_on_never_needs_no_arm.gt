@@ -1,0 +1,6 @@
+// expect: pass
+// note: `!` không có giá trị nên `⌥ x { }` là vét cạn và có kiểu `!`
+ƒ f(x: !) → u64 ! ∅ { ⌥ x { } }
+ƒ g(x: !) → u64 ! ∅ { y ≔ ⌥ x { }; y }
+ƒ h(x: !, c: bool) → u64 ! ∅ { ⎇ c { 1u64 } ⇝ { ⌥ x { } } }
+ƒ main() → u64 ! ∅ { 3u64 }

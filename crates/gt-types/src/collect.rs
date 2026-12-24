@@ -193,6 +193,8 @@ pub struct LowerCx {
 
 pub(crate) struct Env<'a> {
     pub res: &'a ResolveOutput,
+    /// Edition của chương trình (ADR-P2-01); 1 trừ khi gọi `check_program_with_edition`.
+    pub edition: u32,
     pub names: Vec<String>,
     pub diags: Vec<Diagnostic>,
     pub items: BTreeMap<NodeId, ItemInfo<'a>>,
@@ -234,6 +236,7 @@ impl<'a> Env<'a> {
     pub fn new(res: &'a ResolveOutput, names: Vec<String>) -> Env<'a> {
         Env {
             res,
+            edition: 1,
             names,
             diags: Vec::new(),
             items: BTreeMap::new(),

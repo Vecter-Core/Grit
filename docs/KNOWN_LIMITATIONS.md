@@ -22,7 +22,7 @@
   raw string, macro, `dyn`/trait object. Chưa cần từ khoá dành riêng thêm: các cú pháp này hiện không đụng token nào (`|` chưa dùng; `#cfg` đi qua cú pháp thuộc tính).
 - **Con trỏ thô `*□ T` / `*μ T`** chỉ hợp lệ trong khối `⚠`; ngoài `⚠` → E1001 (trừ intrinsic trusted trong `lib/core`). Phase 1 gần như mọi `⚠` của người dùng bị ĐỎ (D21).
 - **Range mở trong biểu thức độc lập (không phải index/pattern) chưa có ngữ nghĩa — chờ iterator Phase 2.** `a..`, `..b`, `..` chỉ dùng được làm chỉ số slice và trong pattern; đứng độc lập bị từ chối (E0301). Range đóng `a..b`/`a..=b` làm giá trị độc lập chỉ dùng làm đối tượng của `⟳ x in …`.
-- **Pattern** chưa có (edition 1): or-pattern, guard, `μ` trong pattern, destructure ở `let` — edition 2 có `let` phân rã (ADR-P2-10) và or-pattern (ADR-P2-11; bind biến ở nhánh `⌥`, ADR-P2-16); guard `⎇ cond` (ADR-P2-15; nhánh có guard chỉ bind `Copy` hoặc tham chiếu chung, E0323; fact của guard dạng `∧`/`∨` chưa vào bộ chứng minh nên check được giữ lúc chạy); `μ x` trong pattern (ADR-P2-17); còn thiếu: or-pattern có bind ở `let`. Literal struct chưa có `..base` và viết tắt `{ x, y }`.
+- **Pattern** chưa có (edition 1): or-pattern, guard, `μ` trong pattern, destructure ở `let` — edition 2 có `let` phân rã (ADR-P2-10) và or-pattern (ADR-P2-11; bind biến ở nhánh `⌥`, ADR-P2-16); guard `⎇ cond` (ADR-P2-15; nhánh có guard chỉ bind `Copy` hoặc tham chiếu chung, E0323); `μ x` trong pattern (ADR-P2-17); còn thiếu: or-pattern có bind ở `let`. Literal struct chưa có `..base` và viết tắt `{ x, y }`.
 - **Iterator tổng quát chưa có:** `⟳ x in …` chỉ nhận range đóng và slice/array (qua `&`); iterable khác → E0701 cho tới M12/Phase 2.
 
 ## Lexer (M1)
@@ -81,7 +81,7 @@
 
 ## gt-types (M4, ADR-018)
 - **Literal ngoài phạm vi kiểu (`x: u8 ≔ 300`) QUA M4** — theo spec đó là E0601 của M7 (ADR-018 mục 6); tới khi M7 xong chưa có gì chặn. Literal vượt `u128` thì E0301.
-- **So khớp kiểu `!`** (2026-12-24): dù kiểu `!` không có giá trị, `⌥ x {}` vẫn bị báo E0305. Cần nhánh `_`, ví dụ `ƒ f(x: !) → i32 ! ∅ { ⌥ x { _ ↦ 0 } }`.
+- **So khớp kiểu `!`**: ở edition 1, `⌥ x {}` với `x: !` vẫn bị báo E0305 (cần nhánh `_`); edition 2 nhận `⌥ x { }` và cả biểu thức có kiểu `!`. Chỉ khi chính giá trị đang khớp có kiểu `!` (`Result<T, !>` vẫn phải phủ `Err`).
 - **Thiếu đường trả về** (`ƒ f() → i32 { x; }`, `⎇` không `⇝` ở đuôi) QUA M4 — E0307 thuộc M5. Hàm `→ !`: M4 chỉ yêu cầu thân có kiểu `!`; "mọi đường đều phân kỳ" do M5.
 - **Chưa bắt buộc "trait phải thấy được trong phạm vi"** để gọi phương thức: mọi `⊐` đều thấy. **Generics của trait** (`⊏ T<U>`) chưa dùng được; không kiểu liên kết, không `dyn`, không specialization.
 - **Thân hàm trong prelude KHÔNG được kiểm** (tin chữ ký; prelude là mã tin cậy, lib/core thật ở M12). `#lang` chỉ nhận option/copy/range/secret/cap.

@@ -791,6 +791,10 @@ impl<'e, 'a> Checker<'e, 'a> {
                 self.unresolved(m.node, m.span);
                 continue;
             }
+            // edition 2: `!` không có giá trị nên `⌥ x { }` đã vét cạn
+            if self.env.edition >= 2 && st == Ty::Never {
+                continue;
+            }
             if let Some(w) = self.env.match_missing(&st, &m.arms) {
                 let s = self.show(&st);
                 let at = m.insert_at;

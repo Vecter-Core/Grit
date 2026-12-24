@@ -973,6 +973,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             let bt = self.expr(&a.body, expect);
             tys.push((bt, a.body.id, a.body.span));
         }
+        let never_scrut = self.infer.shallow(&st) == Ty::Never;
         // ADR-040: pattern phá cấu trúc trên `&U`/`&!U` khớp `U` ⇒ vét cạn xét trên `U` (nhánh `_`/tên trần phủ mọi giá trị nên không phụ thuộc kiểu)
         let st = match self.infer.shallow(&st) {
             Ty::Ref(_, inner) if arms.iter().any(|a| self.destructures(&a.pattern)) => *inner,
@@ -987,6 +988,10 @@ impl<'e, 'a> Checker<'e, 'a> {
                 .last()
                 .map_or(e.span.end.saturating_sub(1), |a| a.span.end),
         });
+        // `⌥ x { }` trên `!` không có nhánh nào: cả biểu thức có kiểu `!`
+        if self.env.edition >= 2 && tys.is_empty() && never_scrut {
+            return Ty::Never;
+        }
         self.join(&tys, expect)
     }
 
