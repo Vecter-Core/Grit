@@ -1139,3 +1139,23 @@ fn run_passes_everything_after_the_double_dash_to_the_program() {
         assert!(out(&o).starts_with('\n'), "{}", out(&o));
     }
 }
+
+/// `help`, và `--help`/`-h` sau bất kỳ lệnh nào: in cách dùng, thoát 0; sau `--` thì thuộc về chương trình.
+#[test]
+fn help_is_accepted_after_any_command() {
+    for args in [
+        &["help"][..],
+        &["run", "--help"],
+        &["check", "không-có.gt", "-h"],
+        &["explain", "--help"],
+    ] {
+        let o = gritc().args(args).output().expect("chạy");
+        assert_eq!(code(&o), 0, "{args:?}: {}", err(&o));
+        assert!(out(&o).starts_with("dùng: gritc"), "{args:?}");
+    }
+    let o = gritc()
+        .args(["run", "không-có.gt", "--", "--help"])
+        .output()
+        .expect("chạy");
+    assert_eq!(code(&o), 3);
+}

@@ -1322,3 +1322,18 @@ fn run_passes_everything_after_the_double_dash_to_the_program() {
     assert_eq!(code(&rig(&d, &["check", "--"])), 12);
     assert_eq!(code(&rig(&d, &["run", "x"])), 12);
 }
+
+#[test]
+fn help_is_accepted_after_any_command() {
+    let d = tmp("help");
+    for args in [&["help"][..], &["run", "--help"], &["new", "-h"]] {
+        let o = rig(&d, args);
+        assert_eq!(code(&o), 0, "{args:?}: {}", err(&o));
+        assert!(out(&o).starts_with("dùng: rig"), "{args:?}");
+    }
+    assert_ne!(
+        code(&rig(&d, &["run", "--", "--help"])),
+        0,
+        "không có dự án"
+    );
+}
