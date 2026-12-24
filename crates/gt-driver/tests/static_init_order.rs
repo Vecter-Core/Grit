@@ -72,3 +72,36 @@ fn a_dependency_cycle_between_initialisers_is_rejected_not_run_fb_c21() {
         );
     }
 }
+
+/// §16: giữa các tệp thì theo tên module, KHÔNG theo chỗ nhắc trong `main`.
+#[test]
+fn statics_in_different_files_follow_module_names() {
+    let d = std::env::temp_dir().join(format!("gt-sinit-files-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).expect("tạo thư mục tạm");
+    let files = [
+        (
+            "main.gt",
+            "⇲ zed;\n⇲ abc;\nƒ main() → u32 ! ∅ { zed::Z *% 100u32 +% abc::A *% 10u32 +% M }\n■ M: u32 ≔ abc::tick();\n",
+        ),
+        ("zed.gt", "⇲ abc;\n◈ ■ Z: u32 ≔ abc::tick();\n"),
+        (
+            "abc.gt",
+            "■ N: Atomic<u32> ≔ Atomic::new(1u32);\n◈ ƒ tick() → u32 ! ∅ { N.fetch_add(1u32, AtomicOrdering::SeqCst) }\n◈ ■ A: u32 ≔ tick();\n",
+        ),
+    ];
+    for (n, t) in files {
+        std::fs::write(d.join(n), t).expect("ghi");
+    }
+    for backend in ["llvm", "interpreter"] {
+        let o = Command::new(env!("CARGO_BIN_EXE_gritc"))
+            .args(["run", &format!("--backend={backend}")])
+            .arg(&d)
+            .output()
+            .expect("chạy gritc");
+        let out =
+            String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr);
+        assert!(out.contains("main trả về 312"), "[{backend}]\n{out}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}

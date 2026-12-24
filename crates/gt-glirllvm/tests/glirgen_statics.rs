@@ -86,6 +86,16 @@ fn statics_are_initialised_in_dependency_order() {
     );
 }
 
+/// §16: `■` không phụ thuộc nhau khởi tạo theo thứ tự KHAI BÁO (không theo tên, không theo chỗ nhắc đầu tiên). Giá trị do `Atomic` đếm nên lộ thứ tự.
+#[test]
+fn independent_statics_are_initialised_in_declaration_order() {
+    let (_, g) = three_ways("glir_static_decl_order.gt");
+    assert_eq!(g.value.as_deref(), Some("2317"), "{g:?}");
+    // hai `■` cùng abort: `Z` khai trước nên tràn số được báo, không phải chia cho 0 của `A`
+    let (_, g) = three_ways("glir_static_two_aborts.gt");
+    assert_eq!(g.end, RunEnd::Aborted("overflow".into()), "{g:?}");
+}
+
 #[test]
 fn statics_through_aliases() {
     let (_, g) = three_ways("glir_static_array.gt");
