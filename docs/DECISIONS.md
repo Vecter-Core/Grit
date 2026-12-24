@@ -1678,3 +1678,27 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Quyết định:** `v[i]` ≡ `(*v.as_slice())[i]` (cả `v[a..b]`). Khi chỗ đó bị ghi, mượn `&!` hay làm người nhận `&!self` thì ≡ `(*v.as_mut_slice())[i]`, và đòi chính `v` ghi được. M4 ghi lời gọi ở nút chỉ số, M5 mượn `v` theo đúng kiểu người nhận; kiểm biên, mượn: y hệt dạng viết tay, không luật mới ở M6/M7.
 **Thứ tự khi ghi** (`v` là đường `biến.trường…`): chỉ số (tính một lần), kiểm biên, giá trị, rồi mượn `&!` lại, kiểm biên lại và ghi. Vì vậy `v[i] ← v[j] +% 1` hợp lệ; giá trị làm `Vec` ngắn đi thì abort `index_out_of_bounds`; giá trị gán lại con trỏ mà `v` đi qua là E0403. Gốc khác (có chỉ số, lời gọi: `a[k].v[i]`, `v[i][j]`) đi đường thường: mượn `&!` trước khi tính giá trị, nên giá trị không đọc được `v` (E0403, tính ra biến trước).
 **Bằng chứng:** `tests/pass/{vec_index_reads,vec_index_writes}.gt`; `tests/fail/{E0308_write_through_vec_index,E0308_unique_borrow_of_vec_element,E0403_push_while_vec_element_borrowed,E0403_write_vec_while_element_borrowed,E0403_vec_write_value_rebinds_root}.gt`. Đối chiếu một lần (không commit) với dạng viết tay `as_slice`/`as_mut_slice`: xem thân commit. Đột biến tay: mượn BẢN SAO của `Vec` ⇒ mẫu E0403 được nhận.
+
+## ADR-M8-03 — Bước tiến bằng biến hoặc kết quả hàm: `v ← v + r` giữ quan hệ zone (2026-12-24; lệnh Giang "phát triển tiếp Grit")
+
+**Bối cảnh.** `i ← i + s` hay `i ← i + f(..)` bị E0702 dù `⊳ s >= 1` hoặc `⊲ result >= 1` (`KNOWN_LIMITATIONS`, dogfood JSON (b)). Gán có vế phải chứa chính `v` và một biến khác làm zone quên mọi quan hệ của `v`, gồm quan hệ với biến bóng.
+
+**Quyết định** (mở rộng R9 §3, cùng công tắc `set_sum_rel`). Vế phải tuyến tính `v + r` (`v` hệ số đúng +1; `r` là hằng và `±x` khác `v`): dịch quan hệ zone của `v` trong khoảng của `r`, đọc ở trạng thái TRƯỚC phép gán. Phía không hữu hạn hoặc ngoài `i128` thì bỏ cận phía đó.
+
+**Vì sao đúng.** Hạng tuyến tính chỉ tới đây khi giá trị là số học toán học (đường tràn đã abort; `+%`/`+|` không vừa kiểu chỉ cho khoảng). Khi đó `v_mới − v_cũ = r ∈ khoảng(r)`, đúng phép `Zone::shift_range` đã dùng cho `v ← k·v + c`.
+
+**Phạm vi.** Không thêm nguồn sự kiện nào: bước dương phải tới từ khoảng sẵn có (hằng, `⊳`, nhánh, `⊲` của hàm gọi). Vì là luật của M7 nên nghĩa vụ số học cũng có thể được chứng minh thêm; phán quyết trên corpus hiện có không đổi.
+
+**Kiểm chứng.** `gt-term/tests/variable_step.rs` (đỏ trước khi sửa: 3 ca nhận); `variable_step_oracle.rs` (3000 chương trình mặc định, chạy thêm 40.000: mọi chương trình được nhận đều dừng trong thông dịch MIR với mọi tham số trong `⊳`, gồm `⊡`, `⊠`, cận bị sửa trong vòng, hậu điều kiện yếu, `+%`); corpus 1.701 tệp và gói trùng từng byte chẩn đoán. Đột biến phần mới (`tools/mut.py`, 100% tự động): xem `docs/MUT_M8_03.jsonl`; đột biến sống duy nhất trong phần mới (`*s > 0` → `>=`) tương đương vì hệ số là ±1.
+
+## ADR-M8-04 — Nghĩa vụ biến thể được thử lại trên từng đường vào cạnh lùi (2026-12-24)
+
+**Bối cảnh.** Vòng `⎇ c { i ← i + 1 } ⇝ { j ← j − 1 }` với `↓ j − i` bị E0702 dù mỗi nhánh đều giảm: hợp zone ở điểm nối làm mất quan hệ giữa `j − i` và biến bóng (hợp khoảng từng cặp, không giữ được "một trong hai vế giảm"). Khảo sát 65 chương trình: trộn mảng, hai con trỏ, zigzag đều trượt vì vậy.
+
+**Quyết định.** Chỉ cho nghĩa vụ biến thể KHÔNG chứng minh được trên trạng thái đã hợp: tính lại trạng thái vào khối theo từng đường đi ngược (tối đa 4 khối, 16 đường; dừng ở đầu vòng lặp), giải lại nghĩa vụ trên mỗi đường. Mọi đường đều chứng minh được thì thay nghĩa vụ cũ bằng các nghĩa vụ theo đường; một đường trượt thì giữ nguyên lỗi.
+
+**Vì sao đúng.** Hợp các trạng thái theo đường vẫn phủ mọi trạng thái thật ở khối (mỗi lần thực thi đi qua đúng một đường), và trạng thái ở điểm cắt là bất biến đã hội tụ. Biến thể giảm và bị chặn dưới trên mọi đường thì giảm và bị chặn dưới ở mọi vòng. Mỗi nghĩa vụ theo đường vẫn qua bộ chứng minh như cũ (zone tìm, kernel quyết định).
+
+**Phạm vi.** Không tách nghĩa vụ số học hay chỉ số mảng, không đổi bất biến của vòng lặp. Chỉ có thể đổi đỏ thành xanh.
+
+**Kiểm chứng.** `gt-term/tests/branch_variant.rs` (2 ca đỏ khi tắt tách đường; ca âm: một nhánh đứng yên, đi ngược, đổi cùng chiều); `branch_variant_oracle.rs` (rẽ nhánh lồng nhau, `⊡`/`⊠`; 3000 chương trình: nhận 1354, bác 1646, mọi chương trình được nhận đều dừng với mọi tham số). Đột biến (`tools/mut.py`, 100% tự động, `docs/MUT_M8_04.jsonl`): 42, bắt 24, không biên dịch 2, sống 16. Ba đột biến ở điều kiện `proved` (`&&`→`||`, `all`→`any`, `true`) không đổi phán quyết vì nghĩa vụ theo đường bị trượt vẫn nằm lại và làm vòng bị bác; `>`→`>=` chỉ khác khi không đường nào tới cạnh lùi (cạnh chết). Còn lại chỉ đổi giới hạn tách, độ chính xác hoặc chi phí: trạng thái thu được vẫn phủ mọi trạng thái thật.
