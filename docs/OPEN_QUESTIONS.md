@@ -115,7 +115,8 @@ Giữ công khai các hàm có người gọi ngoài std hay cho phép chuyển 
 
 `json::Doc::child`, `key_at`, `value_at` đi lại danh sách liên kết từ đầu ở mỗi chỉ số, nên duyệt k phần tử tốn k² bước. Thêm API bước sang nút kế (ví dụ `first_child(n)` và `next_sibling(n)`, trả `Option<usize>`) không? Đề xuất: có, giữ nguyên ba hàm cũ.
 
-## OPTCOPY — mẫu cũ và hợp đồng unwrap (2026-12-24, ĐANG MỞ)
+## OPTCOPY2 — đối chứng vị từ M7 (2026-12-24)
 
-- Có chuyển `E0902_unwrap_noncopy_option.gt` sang payload struct không Copy để giữ E0902, và dùng payload tương tự trong `lang_types.rs` cho ca `dup((1, Some(2)))` để giữ E0309? Có đổi ca `W<T: Copy>` trong `copy_impl_bounds.rs` sang kiểm chấp nhận và giữ đối chứng thiếu bound?
-- Khi `Option<T>: Copy`, backend sinh thêm hàm cho hợp đồng `unwrap` ngoài bảng instance M4 (E1101, FB-OPTCOPY-1). Có giao gói riêng để thống nhất cách hạ hợp đồng intrinsic với M4 và kiểm lại cả hai backend? Giữ nguyên Guard.
+Sau khi Option có Copy có điều kiện, ba test ở `gt-oblig` còn dựa vào việc payload số nguyên khiến Option không Copy. `pred_key_decisions` (sau mượn độc quyền), `locals_from_1024_have_no_predicate_key` (pad 1023) trong `danger_decisions.rs` và `predicate_atoms_die_when_their_argument_is_reassigned` trong `decisions2.rs` nhận `pre:g` (giữ kiểm lúc chạy) thay cho `pre:r` (E0902). Không có kết quả `pre:x` (xoá kiểm) ở các điểm sai khác này.
+
+Có cho đổi payload sang struct không Copy để giữ nguyên đối chứng E0902 và ngưỡng local 1024, hay giữ payload số nguyên và kiểm chính xác `pre:g` ở các nhánh này? OPTCOPY2 chưa duyệt thay đổi ba test giết đột biến này.

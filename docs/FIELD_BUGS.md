@@ -1540,8 +1540,10 @@ Nguồn: Gemini (n49). (1) Ứng viên đồng dư modulo `m` hỏi kernel `m - 
 
 Nguồn: Codex (XRC-LOW). `ƒ main() → [i64; 1025]` qua `check` nhưng `build` ra E1101 ở cả ba hồ sơ: điểm vào không truyền ô đích ẩn của quy ước trả gián tiếp (V4-38d). Guard chặn nên không sinh tệp chạy sai.
 
-## FB-OPTCOPY-1 — Copy có điều kiện và lỗi build khi gọi unwrap (2026-12-24, còn mở)
+## FB-OPTCOPY-1 — Copy có điều kiện và lỗi build khi gọi unwrap (2026-12-24, đã sửa)
 
 - Trước `84b57e71`, prelude thiếu impl Copy cho Option và Result. Mẫu `tests/pass/option_result_copy.gt` ở `4df4fbb4` bị E0311 (trường struct) và E0309 (lặp phần tử mảng). Xem thêm FB-6 về E0902.
 - Sau khi thêm hai impl, `gritc check` nhận mẫu trên. Bảy mẫu âm vẫn có đúng một E0401 mỗi mẫu. Truyền `Option<Secret<T>>` vào hàm đòi Copy vẫn bị E0309 dù `T: Copy`. Không sửa luật Copy.
-- **Hồi quy fail-closed.** `gritc build tests/pass/option_result_copy.gt --backend=llvm` bị E1101. Hàm `unwrap` cho `u8` xuất hiện ngoài bảng instance M4. Các mẫu cũ `glir_option_is_some_unwrap.gt`, `glir_option_unwrap_plain_in_secret_module.gt` và `run_option_is_some_unwrap.gt` cũng bị chặn. Golden GLIR ghi nhận thêm hàm, không chứng minh build được. Giữ nguyên Guard và kỳ vọng cũ, chờ quyết định trong `OPEN_QUESTIONS.md`.
+- **Nguyên nhân.** Khi đối số trở thành Copy, M7 có thể chèn lời gọi kiểm tiền điều kiện lúc chạy. M4 bỏ qua callee prelude và danh sách symbol kỳ vọng chỉ xét hợp đồng prelude không generic. Vì vậy Guard chặn thân `Option<T0>::unwrap⊳0` đã đơn hình hoá.
+- **Sửa ở `1c3d94b8`.** M4 thu thập riêng các lời gọi hợp đồng prelude generic đã thế kiểu cụ thể, khử trùng và tính chung trần E0317. LLVM chỉ cho phép symbol thân Pre/Post tương ứng. GLIR ánh xạ chữ ký sang node thân hợp đồng. Giữ nguyên Guard và bảng instance hàm của M8.
+- **Hồi quy.** `prelude_lowered` kiểm hàm generic, impl trait, hằng, static, Option lồng và loại symbol thừa. `None` dừng ở tiền điều kiện với mã 70 trên thông dịch và LLVM dev, release, release-o2. Mẫu E0902 dùng struct không Copy để tiếp tục kiểm trường hợp không thể gọi hợp đồng lúc chạy.
