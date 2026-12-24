@@ -1547,3 +1547,7 @@ Nguồn: kiến trúc sư, khi thử enum có `i128` trong `■`. `&T[0]` (`■ 
 ### FB-STM-1 (2026-12-24) — move giá trị không Copy ra khỏi `■` được chấp nhận
 
 Nguồn: kiến trúc sư, khi rà phần còn lại của FB-IDXP-1. BỎ SÓT: với `■ S: Tok` (không Copy), `eat(S); eat(S)`, `d ≔ S`, `eat(P.a)`, mẫu gắn payload theo giá trị và `■` làm giá trị của một nhánh `⎇` đều qua `check`. Một giá trị bị dùng hai lần, `Drop` chạy hai lần, và `Secret` bị nhân đôi. Không thấy đường tới hỏng bộ nhớ: kiểu chứa con trỏ thô không `Sync` nên không đặt được trong `■` (E0501; đã thử `Owned` và struct chứa `Owned`). Gốc: MIR đọc `■` bằng cùng hằng `Const::Item` với `□` (mỗi lần dùng một giá trị mới) nên bộ kiểm mượn không thấy move. Nay `gt-borrowck` báo E0407; chỉ còn dạng ô tạm gán một lần rồi mượn hoặc đọc phần `Copy` là được, như Rust (E0507). Mẫu cũ `glir_static_array.gt` tự nó move `■ PT` nên khai thêm `Copy` cho `P`.
+
+### FB-ENUMW-1 (2026-12-24) — enum có payload `i128`/`u128` qua `check` nhưng LLVM từ chối dựng
+
+Nguồn: Codex (XRC-LOW2). `Option<i128>`, `⊔ E { A(i128), … }` ra E1101 ở cả ba hồ sơ vì mảng ô `i64` chỉ có căn lề 8, đường GLIR cũng vậy; không sinh tệp chạy sai. Nay ba nơi tính bố trí (`gt-layout`, codegen LLVM, `gt-glirgen`) dùng chung `gt_layout::EnumPayload`: biến thể cần căn 16 thì payload là `[k × i128]` ở byte 16, còn lại giữ nguyên `[k × i64]` ở byte 8 nên IR của enum cũ không đổi. Đối chiếu bằng `TargetData` của LLVM, ba mẫu `enumw_*` trên ba hồ sơ và ba đường GLIR, và bộ sinh refgen có enum `i128`.

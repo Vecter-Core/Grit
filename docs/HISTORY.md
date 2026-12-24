@@ -1062,3 +1062,12 @@ Nguồn: Gemini và Codex đọc chéo, kiến trúc sư tái hiện rồi mới
 - **Đọc chéo CHƯA HẾT:** `gt-glirgen/src/body.rs`, `gt-codegen-llvm/src/lower.rs` mới đọc các đoạn trọng tâm; `gt-oblig/src/analysis.rs` chưa đọc (phiên Codex dừng giữa chừng), chỉ thử 20 mẫu tay so `--checks=all|proven|cross` trên hai backend, cả 20 đều abort đúng.
 - **GLG-1 (ghi nhận, không sửa):** hai `■` độc lập cùng abort khi khởi tạo thì đường LLVM và đường GLIR (chỉ có trong test) có thể báo hai loại abort khác nhau, vì thứ tự giữa các `■` không phụ thuộc nhau chưa được spec quy định. Đường GLIR CHƯA CHẠY với mẫu này.
 - **Kiểm:** cổng nhẹ xanh, `gt-driver` (corpus_e2e, cli, release_guard, v4_38c_memmove), `gt-guard`, bộ LSP, `gt-invcheck`, `gt-borrowck`, `rig` xanh. Bộ `gt-driver` đầy đủ mới chạy 28 tệp test đầu (0 đỏ) rồi dừng; phần còn lại do CI chạy. Đột biến: CHƯA KIỂM.
+
+## Lô 2026-12-24 — IDXP, STM, ENUMW
+
+Chi tiết từng FB: `docs/FIELD_BUGS.md`; mọi mục có test đỏ ở commit trước bản sửa.
+
+- **Một lỗi bỏ sót ở M6:** FB-STM-1 (move giá trị không Copy, kể cả `Secret`, ra khỏi `■`). Test tổ hợp 9 kiểu × cách dùng: 72 chương trình phải bị E0407, 162 phải được nhận; tắt bản sửa thì test này và `corpus_e2e` đỏ. Test tổ hợp còn bắt được chính bản sửa đầu báo một lỗi hai lần.
+- **Từ chối oan:** FB-IDXP-1 (mượn một phần của `■` hoặc của kết quả hàm). FB-ENUMW-1 (enum có payload `i128`).
+- **Năm mẫu** nhắm vào đột biến còn sống của EXPX, PATX và thông dịch GLIR.
+- **CHƯA KIỂM:** `corpus_exe_opt` (release, release-o2) cho lô này trên VPS quá 25 phút mỗi hồ sơ nên bị ngắt trước khi có kết quả; CI chạy phần đó. Đột biến chưa chạy.
