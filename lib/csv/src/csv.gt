@@ -151,3 +151,13 @@
   out.push(13u8);
   out.push(10u8);
 }
+// Chỉ số cột đầu tiên ở hàng 0 (tiêu đề) có nội dung đã giải đúng bằng name. Thuần, không abort.
+◈ ƒ column_index<'a>(t: &Table<'a>, name: &str) → Option<usize> ! ∅ {
+  n ≔ fields(t, 0usize);
+  μf ≔ 0usize;
+  ⟳ f < n ↓ n - f {
+    ⎇ field_eq(t, 0usize, f, name) { ⏎ Some(f); } ⇝ { }
+    f ← f + 1usize;
+  }
+  None
+}

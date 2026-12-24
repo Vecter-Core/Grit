@@ -1,0 +1,154 @@
+// Lọc, gom nhóm và tính thống kê.
+◈ ▢ Group<'g> {
+  ◈ key: &'g [u8],
+  ◈ count: u64,
+  ◈ n_values: u64,
+  ◈ sum: u64,
+  ◈ min: u64,
+  ◈ max: u64,
+  ◈ p50: u64,
+  ◈ p95: u64,
+}
+⊐ <'g> Copy for Group<'g> { }
+// Cặp (nhóm, giá trị). Sắp xong thì mỗi nhóm là một dải liền, tăng theo giá trị.
+▢ Sample { g: usize, v: u64 }
+⊐ Copy for Sample { }
+⊐ Ord for Sample {
+  ƒ cmp(&self, o: &Self) → Ordering ! ∅ { self.g.cmp(&o.g).then(self.v.cmp(&o.v)) }
+}
+// Thứ hạng trong đống cực đại: số lớn trước, hoà thì khoá nhỏ trước.
+▢ Ranked<'g> { score: u64, key: &'g [u8], at: usize }
+⊐ <'g> Copy for Ranked<'g> { }
+⊐ <'g> Ord for Ranked<'g> {
+  ƒ cmp(&self, o: &Self) → Ordering ! ∅ { self.score.cmp(&o.score).then(o.key.cmp(self.key)) }
+}
+◈ ▢ Summary<'a> { ◈ groups: Vec<'a, Group<'a>>, ◈ matched: u64, ◈ saturated: bool }
+
+ƒ holds(cell: &[u8], f: logargs::Filter, a: &Arena) → bool ! {mem} {
+  ⌥ f.op {
+    logargs::Op::Eq ↦ cell.equals(f.text.as_bytes()),
+    logargs::Op::Ne ↦ ¬cell.equals(f.text.as_bytes()),
+    logargs::Op::Glob ↦ ⌥ Text::from_utf8(a, cell) { Some(t) ↦ strutil::glob_match(t.as_str(), f.text), None ↦ false },
+    logargs::Op::Gt ↦ ⌥ cell.parse_u64() { Ok(v) ↦ v > f.num, Err(_) ↦ false },
+    logargs::Op::Lt ↦ ⌥ cell.parse_u64() { Ok(v) ↦ v < f.num, Err(_) ↦ false },
+  }
+}
+
+ƒ keep<'x, 't>(g: logload::View<'t>, r: usize, opt: &logargs::Options<'x>, a: &Arena) → bool ! {mem} {
+  // Có --since/--until thì hàng không có mốc thời gian bị loại.
+  stamped ≔ g.stamped[r];
+  at ≔ g.times[r];
+  ⌥ opt.since { Some(t) ↦ { ⎇ ¬stamped ∨ at < t { ⏎ false; } ⇝ { } }, None ↦ { } }
+  ⌥ opt.until { Some(t) ↦ { ⎇ ¬stamped ∨ at >= t { ⏎ false; } ⇝ { } }, None ↦ { } }
+  n ≔ opt.wheres.len();
+  μi ≔ 0usize;
+  ⟳ i < n ↓ n - i {
+    f ≔ opt.wheres.as_slice()[i];
+    ⎇ ¬holds(logload::cell(g, r, f.col), f, a) { ⏎ false; } ⇝ { }
+    i ← i + 1usize;
+  }
+  true
+}
+
+ƒ fold(grp: &!logagg::Group, x: u64) → bool ! ∅ {
+  grp.min ← ⎇ grp.n_values == 0u64 ∨ x < grp.min { x } ⇝ { grp.min };
+  grp.max ← ⎇ x > grp.max { x } ⇝ { grp.max };
+  grp.n_values ← grp.n_values +^ 1u64;
+  over ≔ (grp.sum +? x).is_none();
+  grp.sum ← grp.sum +^ x;
+  over
+}
+
+// Gán p50 và p95 từ dải giá trị đã sắp của từng nhóm.
+ƒ ranks<'a>(a: &'a Arena, groups: &!Vec<'a, Group<'a>>, samples: &[Sample]) ! {mem} {
+  μrun ≔ Vec::new(a);
+  n ≔ samples.len();
+  μi ≔ 0usize;
+  ⟳ i < n ↓ n - i {
+    s ≔ samples[i];
+    run.push(s.v);
+    last ≔ ⎇ i + 1usize < n { samples[i + 1usize].g != s.g } ⇝ { true };
+    ⎇ last {
+      μgs ≔ groups.as_mut_slice();
+      gs[s.g].p50 ← collections::percentile(run.as_slice(), 50u32).unwrap_or(0u64);
+      gs[s.g].p95 ← collections::percentile(run.as_slice(), 95u32).unwrap_or(0u64);
+      run.clear();
+    } ⇝ { }
+    i ← i + 1usize;
+  }
+}
+
+◈ ƒ summarize<'a, 'x>(a: &'a Arena, g: logload::View<'a>, opt: &logargs::Options<'x>) → Summary<'a> ! {mem} {
+  μindex ≔ collections::SortedMap::new(a);
+  μgroups ≔ Vec::new(a);
+  μsamples ≔ Vec::new(a);
+  μmatched ≔ 0u64;
+  μsaturated ≔ false;
+  n ≔ g.times.len();
+  μr ≔ 0usize;
+  ⟳ r < n ↓ n - r {
+    ⎇ keep(g, r, opt, a) {
+      matched ← matched + 1u64;
+      μkey ≔ logload::cell(g, r, opt.group_col);
+      ⎇ opt.group_cut > 0usize ∧ key.len() > opt.group_cut { key ← &key[0usize..opt.group_cut]; } ⇝ { }
+      name ≔ std::Bytes { b: key };
+      at ≔ ⌥ index.get(&name) {
+        Some(j) ↦ j,
+        None ↦ {
+          j ≔ groups.len();
+          groups.push(Group { key: key, count: 0u64, n_values: 0u64, sum: 0u64, min: 0u64, max: 0u64, p50: 0u64, p95: 0u64 });
+          index.insert(name, j);
+          j
+        },
+      };
+      μgs ≔ groups.as_mut_slice();
+      gs[at].count ← gs[at].count + 1u64;
+      ⌥ logload::cell(g, r, opt.value_col).parse_u64() {
+        Ok(x) ↦ {
+          ⎇ fold(&!gs[at], x) { saturated ← true; } ⇝ { }
+          samples.push(Sample { g: at, v: x });
+        },
+        Err(_) ↦ { },
+      }
+    } ⇝ { }
+    r ← r + 1usize;
+  }
+  μsl ≔ samples.as_mut_slice();
+  sl.sort();
+  ranks(a, &!groups, samples.as_slice());
+  // Xuất theo thứ tự khoá, hoặc qua đống cực đại khi xếp theo số.
+  μsorted ≔ Vec::new(a);
+  total ≔ index.len();
+  limit ≔ ⎇ opt.top > 0usize ∧ opt.top < total { opt.top } ⇝ { total };
+  ⌥ opt.sort {
+    logargs::SortBy::Key ↦ {
+      μi ≔ 0usize;
+      ⟳ i < limit ↓ limit - i {
+        ⌥ index.entry_at(i) { Some(e) ↦ { sorted.push(groups.as_slice()[e.1]); }, None ↦ { } }
+        i ← i + 1usize;
+      }
+    },
+    _ ↦ {
+      μheap ≔ collections::Heap::new(a);
+      μi ≔ 0usize;
+      ⟳ i < total ↓ total - i {
+        gr ≔ groups.as_slice()[i];
+        score ≔ ⌥ opt.sort {
+          logargs::SortBy::Count ↦ gr.count,
+          logargs::SortBy::Sum ↦ gr.sum,
+          logargs::SortBy::Max ↦ gr.max,
+          logargs::SortBy::P95 ↦ gr.p95,
+          logargs::SortBy::Key ↦ 0u64,
+        };
+        heap.push(Ranked { score: score, key: gr.key, at: i });
+        i ← i + 1usize;
+      }
+      μk ≔ 0usize;
+      ⟳ k < limit ↓ limit - k {
+        ⌥ heap.pop() { Some(top) ↦ { sorted.push(groups.as_slice()[top.at]); }, None ↦ { } }
+        k ← k + 1usize;
+      }
+    },
+  }
+  Summary { groups: sorted, matched: matched, saturated: saturated }
+}

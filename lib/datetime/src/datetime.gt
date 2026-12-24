@@ -169,3 +169,66 @@
   out.push(90u8);
   true
 }
+
+// Bỏ dãy chữ số từ i, trả vị trí đầu tiên không phải chữ số.
+ƒ skip_digits(b: &[u8], i: usize) → usize ! ∅ ⊲ result >= i {
+  μj ≔ i;
+  ⟳ j < b.len() ∧ b[j] >= 48u8 ∧ b[j] <= 57u8 ↓ b.len() - j { j ← j + 1usize; }
+  j
+}
+
+// Độ lệch múi giờ tính bằng giây tại cuối chuỗi: "", "Z", "+HH:MM" hoặc "-HH:MM".
+ƒ zone_offset(b: &[u8], i: usize) → Option<i64> ! ∅ {
+  ⎇ i >= b.len() { ⏎ Some(0i64); } ⇝ { }
+  c ≔ b[i];
+  ⎇ c == 90u8 ∨ c == 122u8 { ⏎ ⎇ b.len() - i == 1usize { Some(0i64) } ⇝ { None }; } ⇝ { }
+  ⎇ b.len() - i != 6usize ∨ (c != 43u8 ∧ c != 45u8) ∨ b[i + 3usize] != 58u8 { ⏎ None; } ⇝ { }
+  h ≔ pair(b, i + 1usize);
+  m ≔ pair(b, i + 4usize);
+  ⎇ h >= 24u32 ∨ m >= 60u32 { ⏎ None; } ⇝ { }
+  off ≔ (h as i64) * 3600i64 + (m as i64) * 60i64;
+  Some(⎇ c == 45u8 { 0i64 - off } ⇝ { off })
+}
+
+// Mốc thời gian kiểu RFC 3339 nới lỏng, quy về UTC: YYYY-MM-DD, tuỳ chọn thêm
+// 'T', 't' hoặc dấu cách rồi HH:MM, tuỳ chọn :SS và phần thập phân (bị cắt), rồi múi giờ
+// (Z hoặc ±HH:MM, thiếu coi là UTC). Loại giờ 24 và giây 60. Thuần, không abort.
+◈ ƒ parse_rfc3339(s: &str) → Option<DateTime> ! ∅ {
+  b ≔ s.as_bytes();
+  n ≔ b.len();
+  ⎇ n < 10usize ∨ b[4usize] != 45u8 ∨ b[7usize] != 45u8 { ⏎ None; } ⇝ { }
+  x ≔ pair(b, 0usize);
+  y ≔ pair(b, 2usize);
+  ⎇ x == 100u32 ∨ y == 100u32 { ⏎ None; } ⇝ { }
+  ⌥ Date::new((x * 100u32 + y) as i64, pair(b, 5usize), pair(b, 8usize)) {
+    None ↦ None,
+    Some(a) ↦ {
+      ⎇ n == 10usize { ⏎ DateTime::new(a, 0u32, 0u32, 0u32); } ⇝ { }
+      sep ≔ b[10usize];
+      ⎇ (sep != 84u8 ∧ sep != 116u8 ∧ sep != 32u8) ∨ n < 16usize ∨ b[13usize] != 58u8 { ⏎ None; } ⇝ { }
+      h ≔ pair(b, 11usize);
+      mi ≔ pair(b, 14usize);
+      μsec ≔ 0u32;
+      μi ≔ 16usize;
+      ⎇ n >= 19usize ∧ b[16usize] == 58u8 {
+        sec ← pair(b, 17usize);
+        i ← 19usize;
+        ⎇ n > 19usize ∧ b[19usize] == 46u8 {
+          e ≔ skip_digits(b, 20usize);
+          ⎇ e == 20usize { ⏎ None; } ⇝ { }
+          i ← e;
+        } ⇝ { }
+      } ⇝ { }
+      ⌥ zone_offset(b, i) {
+        None ↦ None,
+        Some(off) ↦ ⌥ DateTime::new(a, h, mi, sec) {
+          None ↦ None,
+          Some(local) ↦ ⌥ to_unix(local) {
+            None ↦ None,
+            Some(t) ↦ from_unix(t - off)
+          }
+        }
+      }
+    }
+  }
+}
