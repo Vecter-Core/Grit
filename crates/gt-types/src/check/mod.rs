@@ -140,6 +140,8 @@ pub(crate) struct Checker<'e, 'a> {
     /// Đang kiểm pattern của `let` phân rã (or-pattern có bind chưa dùng được ở đó, ADR-P2-16).
     pub let_pattern: bool,
     /// biến bind trong nhánh có guard: phải `Copy`, kiểm ở `finish` khi kiểu đã giải
+    /// ADR-C20: nút `v[i]` của `Vec` cần `as_mut_slice` (ghi, `&!`, `&!self`).
+    pub(crate) vec_mut: std::collections::BTreeSet<NodeId>,
     pub guard_deferred: Vec<(NodeId, Span, Ty)>,
     pub unresolved_reported: bool,
 }
@@ -187,6 +189,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             pat_poison: false,
             guard_collect: false,
             let_pattern: false,
+            vec_mut: Default::default(),
             guard_deferred: Vec::new(),
             unresolved_reported: false,
         }
@@ -1145,6 +1148,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             StmtKind::Assign { target, value } => {
                 let tt = self.expr(target, None);
                 self.expr_expect(value, &tt);
+                self.vec_index_for_write(target);
                 if !self.place_mutable(target) {
                     let n = self.place_name(target);
                     self.immutable_err(
@@ -1273,7 +1277,11 @@ impl<'e, 'a> Checker<'e, 'a> {
                 Some(Res::SelfValue) => false,
                 _ => false,
             },
-            ExprKind::Index { base, .. } if self.indexes_vec(base) => false,
+            ExprKind::Index { base, .. }
+                if self.indexes_vec(base) && !self.vec_mut.contains(&e.id) =>
+            {
+                false
+            }
             ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => {
                 match self.types.get(&base.id).map(|t| self.infer.resolve(t)) {
                     // V3-07: autoderef bóc MỌI lớp `Ref` ⇒ mọi lớp phải là `&!`; V4-02: và `base` không nằm sau `&` chia sẻ
@@ -1304,7 +1312,7 @@ impl<'e, 'a> Checker<'e, 'a> {
     }
 
     /// `base` (sau mọi lớp tham chiếu) là `Vec`: `base[i]` chỉ đọc được (ADR-C20).
-    fn indexes_vec(&self, base: &Expr) -> bool {
+    pub(crate) fn indexes_vec(&self, base: &Expr) -> bool {
         let Some(mut t) = self.types.get(&base.id).map(|t| self.infer.resolve(t)) else {
             return false;
         };
@@ -1316,7 +1324,11 @@ impl<'e, 'a> Checker<'e, 'a> {
 
     pub(crate) fn unique_path(&self, e: &Expr) -> bool {
         match &e.kind {
-            ExprKind::Index { base, .. } if self.indexes_vec(base) => false,
+            ExprKind::Index { base, .. }
+                if self.indexes_vec(base) && !self.vec_mut.contains(&e.id) =>
+            {
+                false
+            }
             ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => {
                 match self.types.get(&base.id).map(|t| self.infer.resolve(t)) {
                     Some(t @ Ty::Ref(..)) => Self::ref_chain_mut(&t) && self.unique_path(base),

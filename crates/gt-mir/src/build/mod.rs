@@ -65,6 +65,8 @@ pub(crate) struct Builder<'t> {
     loops: Vec<LoopCx>,
     pub(crate) vars: BTreeMap<LocalId, Local>,
     /// Alternative được chọn cho từng or-pattern có bind đang hạ (ADR-P2-16); rỗng = thử lần lượt.
+    /// Chỉ số của `v[i] ← x` đã đánh giá sẵn: (nút biểu thức chỉ số, ô) (ADR-C20).
+    pub(crate) pre_index: Option<(gt_ast::NodeId, Local)>,
     pub(crate) or_pick: std::collections::HashMap<gt_ast::NodeId, usize>,
     bounds: Vec<Bound>,
     /// literal nguyên ngoài phạm vi kiểu gặp khi hạ (ghi qua `&self`)
@@ -116,6 +118,7 @@ impl<'t> Builder<'t> {
             frames: Vec::new(),
             loops: Vec::new(),
             vars: BTreeMap::new(),
+            pre_index: None,
             or_pick: std::collections::HashMap::new(),
             bounds: t.scope_of(node),
             bad_lits: std::cell::RefCell::new(Vec::new()),

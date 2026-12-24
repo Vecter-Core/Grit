@@ -455,6 +455,35 @@ impl<'e, 'a> Checker<'e, 'a> {
         Some(Ty::Err)
     }
 
+    /// ADR-C20: chỗ `e` sắp bị ghi/mượn `&!` ⇒ mọi `v[i]` của `Vec` trên đường tới gốc đi qua `as_mut_slice` (đòi chính `Vec` ghi
+    /// được, `place_mutable` kiểm). Bỏ sót một điểm gọi không mở lỗ: M6 từ chối mượn `&!`/ghi qua lát chia sẻ (FB-REBOR-1).
+    pub(crate) fn vec_index_for_write(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Index { base, .. } => {
+                if self.indexes_vec(base)
+                    && let Some(bt) = self.types.get(&base.id).cloned()
+                {
+                    let scope = self.scope.clone();
+                    if let Ok(pick) =
+                        self.env
+                            .lookup_method(&mut self.infer, &bt, "as_mut_slice", &scope)
+                    {
+                        self.record_pick(e.id, e.span, &pick);
+                        self.record_pick_site(e.id, &pick, false);
+                        self.vec_mut.insert(e.id);
+                    }
+                }
+                self.vec_index_for_write(base);
+            }
+            ExprKind::Field { base, .. } => self.vec_index_for_write(base),
+            ExprKind::Unary {
+                op: UnaryOp::Deref,
+                operand,
+            } => self.vec_index_for_write(operand),
+            _ => {}
+        }
+    }
+
     pub(crate) fn record_pick_site(&mut self, node: NodeId, pick: &Pick, method_syntax: bool) {
         let (target, generics) = match &pick.res {
             MethodRes::Impl {
@@ -662,6 +691,7 @@ impl<'e, 'a> Checker<'e, 'a> {
         };
         // phương thức `&!self` cần người nhận có thể thay đổi (D5)
         if pick.self_kind == Some(SelfKind::RefMut) {
+            self.vec_index_for_write(base);
             let recv = self.infer.resolve(&bt);
             let ok = match recv {
                 // V4-02. FB-TYXR-1: `derefs == 0` thì chỗ bị mượn là chính `base` (`Self` là kiểu tham chiếu), không phải chỗ nó trỏ tới.

@@ -383,6 +383,9 @@ impl Builder<'_> {
             }),
             StmtKind::LetPat { pat, init, .. } => self.in_stmt(|b| b.let_pat_into(pat, init)),
             StmtKind::Assign { target, value } => self.in_stmt(|b| {
+                if let Some(index) = b.vec_write_index(target) {
+                    return b.assign_through_vec_index(target, index, value);
+                }
                 // chỗ trước (kể cả kiểm chỉ số), rồi giá trị, rồi drop giá trị cũ, rồi ghi (semantics §3a)
                 let p = b.as_place(target)?;
                 let m = b.mark();
@@ -414,6 +417,46 @@ impl Builder<'_> {
             StmtKind::Break => self.break_or_continue(true),
             StmtKind::Continue => self.break_or_continue(false),
         }
+    }
+
+    /// `v[i]` hoặc `v[i].f…` với `v` là `Vec` và phần gốc không có tác dụng phụ: trả biểu thức chỉ số (ADR-C20).
+    fn vec_write_index<'e>(&self, target: &'e Expr) -> Option<&'e Expr> {
+        match &target.kind {
+            ExprKind::Field { base, .. } => self.vec_write_index(base),
+            ExprKind::Index { base, index }
+                if self.t.sites.contains_key(&target.id)
+                    && !matches!(index.kind, ExprKind::Range { .. })
+                    && self.is_read_only(base) =>
+            {
+                Some(index)
+            }
+            _ => None,
+        }
+    }
+
+    /// `v[i] ← x`: chỉ số, KIỂM BIÊN, giá trị, rồi mượn `&!` lại và ghi (đúng thứ tự "chỗ trước, giá trị sau"). Khoản mượn `&!`
+    /// dùng để kiểm biên chết ngay, nên `x` đọc được `v` (`v[i] ← v[j]`).
+    fn assign_through_vec_index(&mut self, target: &Expr, index: &Expr, value: &Expr) -> R<()> {
+        let o = self.as_operand(index)?;
+        let i = self.usize_temp(o);
+        let saved = self.pre_index.replace((index.id, i));
+        let first = self.as_place(target)?;
+        let ty = self.place_ty_of(&first)?;
+        let rv = self.as_rvalue(value)?;
+        let t = self.temp(ty.clone());
+        self.assign(Place::local(t), rv);
+        let p = self.as_place(target)?;
+        self.pre_index = saved;
+        if self.needs_drop(&ty) {
+            let next = self.new_block();
+            self.terminate(TerminatorKind::Drop {
+                place: p.clone(),
+                target: next,
+            })?;
+            self.cur = next;
+        }
+        self.assign(p, Rvalue::Use(Operand::Move(Place::local(t))));
+        Ok(())
     }
 
     /// Đánh giá để lấy tác dụng phụ; giá trị nằm trong một tạm của câu lệnh.
@@ -693,7 +736,10 @@ impl Builder<'_> {
             return Ok(p.project(PlaceElem::Subslice { from, to }));
         }
         let m = self.mark();
-        let o = self.as_operand(index)?;
+        let o = match self.pre_index {
+            Some((id, l)) if id == index.id => Operand::Copy(Place::local(l)),
+            _ => self.as_operand(index)?,
+        };
         let i = self.usize_temp(o);
         if !self.is_read_only(index) {
             self.root_unchanged(&p, &m)?;
