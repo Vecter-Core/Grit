@@ -1,0 +1,4 @@
+// expect: fail E0301
+// note: ADR-P2-18 — `μ` chỉ đặt trước tên biến
+□ N: u8 ≔ 7u8;
+ƒ f(x: u8) → u8 ! ∅ { ⌥ x { μ N ↦ 1u8, _ ↦ 2u8 } }
