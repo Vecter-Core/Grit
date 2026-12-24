@@ -1060,6 +1060,10 @@ mod tests {
             .flat_map(|e| e.iv.0.values().map(Arc::as_ptr))
             .collect();
         assert!(distinct.len() <= 100 + 300, "{} mảnh", distinct.len());
+        // ghi lại đúng giá trị cũ không tách mảnh
+        let mut same = states[0].clone();
+        same.forget(9);
+        assert!(Arc::ptr_eq(&same.iv.0[&0], &states[0].iv.0[&0]));
         // ghi vào bản chép không lọt sang bản gốc
         assert_eq!(states[0].interval(0), u(64).range());
         assert_eq!(states[3].interval(0), Interval::point(I256::from_i128(5)));
