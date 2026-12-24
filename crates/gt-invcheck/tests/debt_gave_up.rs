@@ -110,15 +110,19 @@ fn a_checked_result_written_through_a_reference_is_forgotten() {
         Statement, StatementKind,
     };
     let mut b = body("ƒ f(a: i64) → i64 ! ∅ { a + 1i64 }");
+    // giả thiết cạnh vào chỉ có hiệu lực qua ứng viên ở khối vào
+    let small = vec![
+        gt_oblig::ir::Prop::Le(Term::int(0), Term::Var(1)),
+        gt_oblig::ir::Prop::Le(Term::Var(1), Term::int(10)),
+    ];
+    let mut cands = vec![Vec::new(); b.blocks.len()];
+    cands[0] = small.clone();
     let opts = Options {
-        entry_assumptions: vec![
-            gt_oblig::ir::Prop::Le(Term::int(0), Term::Var(1)),
-            gt_oblig::ir::Prop::Le(Term::Var(1), Term::int(10)),
-        ],
+        entry_assumptions: small,
         ret_goal: Some((Term::int(1), Term::int(11))),
         ..Options::default()
     };
-    assert_eq!(check_body(&b, &[], &opts).ret_ok, Some(true));
+    assert_eq!(check_body(&b, &cands, &opts).ret_ok, Some(true));
     let (bb, i, pair) = b
         .blocks
         .iter()
@@ -169,5 +173,5 @@ fn a_checked_result_written_through_a_reference_is_forgotten() {
             },
         );
     }
-    assert_eq!(check_body(&b, &[], &opts).ret_ok, Some(false));
+    assert_eq!(check_body(&b, &cands, &opts).ret_ok, Some(false));
 }
