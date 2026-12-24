@@ -1,0 +1,140 @@
+// Đọc dòng lệnh của logstat.
+◈ ⊔ OutKind { Table, Csv, Json }
+⊐ Copy for OutKind { }
+◈ ⊔ SortBy { Key, Count, Sum, Max, P95 }
+⊐ Copy for SortBy { }
+◈ ⊔ Op { Eq, Ne, Glob, Gt, Lt }
+⊐ Copy for Op { }
+// Một điều kiện --where. `col` là chỉ số cột trong lưới, `num` dùng cho Gt/Lt.
+◈ ▢ Filter<'a> { ◈ col: usize, ◈ op: Op, ◈ text: &'a str, ◈ num: u64 }
+⊐ <'a> Copy for Filter<'a> { }
+◈ ▢ Options<'a> {
+  ◈ files: Vec<'a, &'a str>,
+  ◈ cols: Vec<'a, &'a str>,
+  ◈ wheres: Vec<'a, Filter<'a>>,
+  ◈ group_col: usize,
+  ◈ group_cut: usize,
+  ◈ value_col: usize,
+  ◈ time_col: usize,
+  ◈ since: Option<i64>,
+  ◈ until: Option<i64>,
+  ◈ sort: SortBy,
+  ◈ top: usize,
+  ◈ out_kind: OutKind,
+  ◈ fingerprint: bool,
+}
+
+ƒ usage(err: &Cap<ErrOut>, what: &str) → ! ! {io, div} {
+  err.write_str("logstat: ");
+  err.write_str(what);
+  err.write_str("\nusage: logstat [--group COL|day|hour] [--value COL] [--time COL] [--where COL{=,!=,~,>,<}VALUE]...\n               [--since TS] [--until TS] [--sort key|count|sum|max|p95] [--top N] [-o table|csv|json] [--fingerprint] FILE...\n");
+  core::exit(2u32)
+}
+
+// Chỉ số của cột trong danh sách cần nạp, thêm mới nếu chưa có.
+ƒ column<'a>(cols: &!Vec<'a, &'a str>, name: &'a str) → usize ! {mem} {
+  s ≔ cols.as_slice();
+  μi ≔ 0usize;
+  ⟳ i < s.len() ↓ s.len() - i {
+    ⎇ s[i] == name { ⏎ i; } ⇝ { }
+    i ← i + 1usize;
+  }
+  n ≔ cols.len();
+  cols.push(name);
+  n
+}
+
+ƒ filter_of<'a>(cols: &!Vec<'a, &'a str>, expr: &'a str, err: &Cap<ErrOut>) → Filter<'a> ! {io, div, mem} {
+  b ≔ expr.as_bytes();
+  n ≔ b.len();
+  μi ≔ 0usize;
+  ⟳ i < n ↓ n - i {
+    c ≔ b[i];
+    ⎇ c == 61u8 ∨ c == 33u8 ∨ c == 126u8 ∨ c == 62u8 ∨ c == 60u8 { ⊠; } ⇝ { }
+    i ← i + 1usize;
+  }
+  ⎇ i == 0usize ∨ i >= n { usage(err, "bad --where") } ⇝ { }
+  c ≔ b[i];
+  μstart ≔ i + 1usize;
+  μop ≔ Op::Eq;
+  ⎇ c == 126u8 { op ← Op::Glob; } ⇝ { }
+  ⎇ c == 62u8 { op ← Op::Gt; } ⇝ { }
+  ⎇ c == 60u8 { op ← Op::Lt; } ⇝ { }
+  ⎇ c == 33u8 {
+    ⎇ start >= n ∨ b[start] != 61u8 { usage(err, "bad --where") } ⇝ { }
+    op ← Op::Ne;
+    start ← start + 1usize;
+  } ⇝ { }
+  text ≔ expr.slice(start, n);
+  μnum ≔ 0u64;
+  ⌥ op {
+    Op::Gt ↦ { ⌥ text.parse_u64() { Ok(v) ↦ { num ← v; }, Err(_) ↦ { usage(err, "--where > needs a number") } } },
+    Op::Lt ↦ { ⌥ text.parse_u64() { Ok(v) ↦ { num ← v; }, Err(_) ↦ { usage(err, "--where < needs a number") } } },
+    _ ↦ { },
+  }
+  Filter { col: column(cols, expr.slice(0usize, i)), op: op, text: text, num: num }
+}
+
+ƒ instant(s: &str, err: &Cap<ErrOut>) → i64 ! {io, div} {
+  ⌥ datetime::parse_rfc3339(s) {
+    Some(dt) ↦ ⌥ datetime::to_unix(dt) { Some(t) ↦ t, None ↦ usage(err, "time out of range") },
+    None ↦ usage(err, "bad timestamp"),
+  }
+}
+
+◈ ƒ read_args<'a>(a: &'a Arena, env: &'a Cap<Env>, err: &Cap<ErrOut>) → Options<'a> ! {io, div, mem} {
+  μfiles ≔ Vec::new(a);
+  μcols ≔ Vec::new(a);
+  μwheres ≔ Vec::new(a);
+  μgroup_name ≔ "level";
+  μvalue_name ≔ "latency_ms";
+  μtime_name ≔ "ts";
+  μsince ≔ None;
+  μuntil ≔ None;
+  μsort ≔ SortBy::Key;
+  μtop ≔ 0usize;
+  μout_kind ≔ OutKind::Table;
+  μfingerprint ≔ false;
+  argc ≔ env.arg_count();
+  μk ≔ 1usize;
+  ⟳ k < argc ↓ argc - k {
+    arg ≔ env.arg(k);
+    k ← k + 1usize;
+    ⎇ arg == "--fingerprint" { fingerprint ← true; ⊡; } ⇝ { }
+    ⎇ arg.len() < 2usize ∨ ¬arg.starts_with("-") { files.push(arg); ⊡; } ⇝ { }
+    ⎇ k >= argc { usage(err, "missing option value") } ⇝ { }
+    v ≔ env.arg(k);
+    k ← k + 1usize;
+    ⎇ arg == "--group" { group_name ← v; } ⇝
+    ⎇ arg == "--value" { value_name ← v; } ⇝
+    ⎇ arg == "--time" { time_name ← v; } ⇝
+    ⎇ arg == "--where" { wheres.push(filter_of(&!cols, v, err)); } ⇝
+    ⎇ arg == "--since" { since ← Some(instant(v, err)); } ⇝
+    ⎇ arg == "--until" { until ← Some(instant(v, err)); } ⇝
+    ⎇ arg == "--top" {
+      ⌥ v.parse_u64() { Ok(x) ↦ { top ← x as usize; }, Err(_) ↦ { usage(err, "bad --top") } }
+    } ⇝
+    ⎇ arg == "--sort" {
+      ⎇ v == "key" { sort ← SortBy::Key; } ⇝
+      ⎇ v == "count" { sort ← SortBy::Count; } ⇝
+      ⎇ v == "sum" { sort ← SortBy::Sum; } ⇝
+      ⎇ v == "max" { sort ← SortBy::Max; } ⇝
+      ⎇ v == "p95" { sort ← SortBy::P95; } ⇝ { usage(err, "bad --sort") }
+    } ⇝
+    ⎇ arg == "-o" {
+      ⎇ v == "table" { out_kind ← OutKind::Table; } ⇝
+      ⎇ v == "csv" { out_kind ← OutKind::Csv; } ⇝
+      ⎇ v == "json" { out_kind ← OutKind::Json; } ⇝ { usage(err, "bad -o") }
+    } ⇝ { usage(err, "unknown option") }
+  }
+  ⎇ files.is_empty() { usage(err, "no input files") } ⇝ { }
+  // "day" và "hour" là tiền tố của mốc thời gian đã chuẩn hoá.
+  μgroup_cut ≔ 0usize;
+  ⎇ group_name == "day" { group_cut ← 10usize; } ⇝ { }
+  ⎇ group_name == "hour" { group_cut ← 13usize; } ⇝ { }
+  time_col ≔ column(&!cols, time_name);
+  group_col ≔ ⎇ group_cut > 0usize { time_col } ⇝ { column(&!cols, group_name) };
+  value_col ≔ column(&!cols, value_name);
+  Options { files: files, cols: cols, wheres: wheres, group_col: group_col, group_cut: group_cut, value_col: value_col,
+    time_col: time_col, since: since, until: until, sort: sort, top: top, out_kind: out_kind, fingerprint: fingerprint }
+}

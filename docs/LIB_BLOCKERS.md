@@ -42,3 +42,52 @@ error[E0201]: tên `char` chưa được định nghĩa
 ```
 - Đề xuất bổ sung phép chuyển u32 sang Option<char> kiểm miền Unicode scalar.
 - Phân loại THIẾU TÍNH NĂNG.
+
+## LB-3 Cap<ErrOut> không có write_bytes
+- Ngày 2026-12-24, commit nền 2499cbaf. Gặp khi viết apps/logstat (`--fingerprint` ghi một dòng dựng trong Vec ra stderr).
+- `Cap<Out>` có `write_bytes`, `Cap<ErrOut>` chỉ có `write_u64` và `write_str` (lib/core/prelude.gt).
+```gt
+ƒ main() ! {io} { e ≔ root_err(); e.write_bytes("x".as_bytes()); }
+```
+```text
+error[E0309]: không có phương thức `write_bytes` cho kiểu này
+```
+- Cách vòng: `Text::from_utf8` rồi `write_str` (cần Arena, và byte không phải UTF-8 thì không ghi được).
+- Đề xuất thêm `write_bytes` cho `Cap<ErrOut>` (cần hạ xuống ở hai backend và hợp đồng TCB). Phân loại THIẾU TÍNH NĂNG.
+
+## LB-4 Không suy `'a: 'g` từ `&'g G<'a>`
+- Ngày 2026-12-24, commit nền 2499cbaf. Muốn trả lát mượn từ Vec nằm trong struct đang được mượn. Rust nhận bản tương đương.
+```gt
+▢ G<'a> { v: Vec<'a, u8> }
+ƒ view<'a, 'g>(g: &'g G<'a>) → &'g [u8] ! ∅ { g.v.as_slice() }
+```
+```text
+error[E0404]: tham chiếu có region 'a bị dùng ở nơi cần 'g: chữ ký không hứa 'a sống lâu hơn 'g
+```
+- Cùng gốc: `Vec<'a, Item<'g>>` làm trường của `Out<'a, 'g>` bị E0404 theo cả hai chiều. Tái hiện:
+```gt
+▢ Item<'g> { key: &'g [u8] }
+⊐ <'g> Copy for Item<'g> { }
+▢ Out<'a, 'g> { items: Vec<'a, Item<'g>> }
+ƒ build<'a, 'g>(a: &'a Arena, k: &'g [u8]) → Out<'a, 'g> ! {mem} {
+  μitems ≔ Vec::new(a);
+  items.push(Item { key: k });
+  Out { items: items }
+}
+```
+- Cách vòng: nơi gọi lấy `as_slice()` một lần, truyền các lát chung một vùng đời (`logload::View<'t>`), và dùng một vùng đời `'a` cho cả arena lẫn dữ liệu.
+- Phân loại TỪ CHỐI OAN hoặc giới hạn thiết kế (chủ dự án phân loại), mức "có cách né". Fail-closed.
+
+## LB-5 Không lấy được `&'a str` từ byte qua Text
+- Ngày 2026-12-24, commit nền 2499cbaf.
+```gt
+ƒ word<'a>(a: &'a Arena, b: &[u8]) → &'a str ! {mem} {
+  ⌥ Text::from_utf8(a, b) { Some(t) ↦ t.as_str(), None ↦ "?" }
+}
+```
+```text
+error[E0404]: `t` không sống đủ lâu
+```
+- `as_str` buộc kết quả vào `&self` của Text cục bộ dù byte nằm trong arena `'a`. Hệ quả: hàm strutil nhận `&str` khó dùng với dữ liệu đọc vào dạng byte.
+- Cách vòng: dùng `t.as_str()` ngay trong nhánh, hoặc thêm bản nhận byte (`strutil::byte_char_count`, `pad_left_bytes_into`, `pad_right_bytes_into`).
+- Đề xuất: `Text::into_str(self) → &'a str`. Phân loại THIẾU TÍNH NĂNG.
