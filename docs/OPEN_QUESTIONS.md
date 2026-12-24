@@ -114,3 +114,5 @@ Giữ công khai các hàm có người gọi ngoài std hay cho phép chuyển 
 ## DRVX 8(e) — Duyệt mảng/đối tượng json (2026-12-23, ĐANG MỞ)
 
 `json::Doc::child`, `key_at`, `value_at` đi lại danh sách liên kết từ đầu ở mỗi chỉ số, nên duyệt k phần tử tốn k² bước. Thêm API bước sang nút kế (ví dụ `first_child(n)` và `next_sibling(n)`, trả `Option<usize>`) không? Đề xuất: có, giữ nguyên ba hàm cũ.
+
+- **STATINT / GLG-1 (2026-12-24)** — Khi các `■` độc lập có thể cùng abort, ưu tiên thứ tự phát hiện của LLVM trực tiếp hay thứ tự tên của GLIR? §16 và FB-C21 chưa phân xử. Tái hiện bằng cách gọi `three_ways("statint-order.gt")` trong `gt-glirllvm/tests/glirgen_statics.rs` với mẫu ở `tests/data` cùng crate. LLVM trực tiếp khởi tạo Z trước (overflow), GLIR khởi tạo A trước (div_by_zero). Chờ quyết định trước khi thống nhất hai backend.
