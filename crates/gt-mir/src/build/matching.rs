@@ -82,9 +82,8 @@ impl Builder<'_> {
         for arm in arms {
             self.at = (arm.span, arm.id);
             let fail = self.new_block();
-            let mut choices = Vec::new();
-            self.binding_choices(&arm.pattern, &mut choices);
-            if choices.is_empty() {
+            let choices = self.binding_choices(&arm.pattern);
+            if choices.len() == 1 {
                 let mut binds: Binds = Vec::new();
                 self.test_pat(&arm.pattern, &sp, &sty, None, fail, &mut binds)?;
                 if PAT_SWAP_FAULT.load(std::sync::atomic::Ordering::SeqCst) {
@@ -181,40 +180,41 @@ impl Builder<'_> {
         })
     }
 
-    /// Mọi tổ hợp chọn alternative cho các or-pattern CÓ BIND trong `p`; rỗng nếu không có or-pattern nào bind.
-    fn binding_choices(&self, p: &Pattern, out: &mut Vec<HashMap<NodeId, usize>>) {
-        let mut ors = Vec::new();
-        self.binding_ors(p, &mut ors);
-        if ors.is_empty() {
-            return;
-        }
-        out.push(HashMap::new());
-        for (id, n) in ors {
-            *out = out
+    /// Mọi tổ hợp chọn alternative cho các or-pattern CÓ BIND trong `p` (một tổ hợp rỗng nếu không có). Liệt kê theo cây: or là HỢP các vế
+    /// (or lồng trong vế không được chọn không sinh thêm tổ hợp, nếu không guard chạy thừa), pattern khác là TÍCH các pattern con.
+    /// M4 đã chặn quá 64 tổ hợp.
+    fn binding_choices(&self, p: &Pattern) -> Vec<HashMap<NodeId, usize>> {
+        if let PatternKind::Or(alts) = &p.kind {
+            let mut vars = Vec::new();
+            self.pattern_vars(p, &mut vars);
+            if vars.is_empty() {
+                return vec![HashMap::new()];
+            }
+            return alts
                 .iter()
-                .flat_map(|c| {
-                    (0..n).map(move |k| {
-                        let mut c = c.clone();
-                        c.insert(id, k);
+                .enumerate()
+                .flat_map(|(k, a)| {
+                    self.binding_choices(a).into_iter().map(move |mut c| {
+                        c.insert(p.id, k);
                         c
                     })
                 })
                 .collect();
         }
-    }
-
-    /// Or-pattern ngoài cùng có bind (M4 đã chặn quá 64 tổ hợp); or lồng trong alternative của nó cũng được liệt kê.
-    fn binding_ors(&self, p: &Pattern, out: &mut Vec<(NodeId, usize)>) {
-        if let PatternKind::Or(alts) = &p.kind {
-            let mut vars = Vec::new();
-            self.pattern_vars(p, &mut vars);
-            if !vars.is_empty() {
-                out.push((p.id, alts.len()));
-            }
-        }
-        for sub in p.children() {
-            self.binding_ors(sub, out);
-        }
+        p.children()
+            .into_iter()
+            .fold(vec![HashMap::new()], |acc, sub| {
+                let next = self.binding_choices(sub);
+                acc.iter()
+                    .flat_map(|c| {
+                        next.iter().map(move |n| {
+                            let mut c = c.clone();
+                            c.extend(n.iter().map(|(&k, &v)| (k, v)));
+                            c
+                        })
+                    })
+                    .collect()
+            })
     }
 
     /// Biến mà pattern bind (mỗi biến một lần, theo thứ tự xuất hiện).

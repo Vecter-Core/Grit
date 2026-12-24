@@ -1,0 +1,10 @@
+// expect: pass
+// note: ADR-P2-16 — or lồng nhau: tổ hợp chỉ chọn or con của vế ĐƯỢC CHỌN, nên guard không chạy thừa
+⊔ I { A(u64), B(u64) }
+⊔ O { W(I), S(u64) }
+ƒ main() → u64 ! ∅ {
+  o ≔ O::S(1u64);
+  μn ≔ 0u64;
+  r ≔ ⌥ o { O::W(I::A(v) | I::B(v)) | O::S(v) ⎇ { n ← n +% 1u64; v > 5u64 } ↦ v, _ ↦ 0u64 };
+  r * 100u64 + n
+}

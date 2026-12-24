@@ -142,18 +142,19 @@ impl<'e, 'a> Checker<'e, 'a> {
         }
     }
 
-    /// Số tổ hợp alternative mà M5 phải hạ riêng (tích số alternative của các or-pattern có bind, ADR-P2-16).
+    /// Số tổ hợp alternative mà M5 phải hạ riêng (or có bind: tổng các vế; pattern khác: tích các pattern con; ADR-P2-16).
     pub(crate) fn or_combinations(&self, p: &Pattern) -> usize {
-        let own = if let PatternKind::Or(alts) = &p.kind
-            && self.pat_binds(p)
-        {
-            alts.len()
-        } else {
-            1
-        };
+        if let PatternKind::Or(alts) = &p.kind {
+            if !self.pat_binds(p) {
+                return 1;
+            }
+            return alts
+                .iter()
+                .fold(0usize, |n, a| n.saturating_add(self.or_combinations(a)));
+        }
         p.children()
             .into_iter()
-            .fold(own, |n, s| n.saturating_mul(self.or_combinations(s)))
+            .fold(1usize, |n, s| n.saturating_mul(self.or_combinations(s)))
     }
 
     /// Pattern có bind biến không? (biến thể/hằng không tính; `P { x }` viết tắt có bind)
