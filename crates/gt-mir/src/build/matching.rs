@@ -70,22 +70,6 @@ fn pat_mode_fault() -> bool {
 /// `Some(loại)` = bind ở CHẾ ĐỘ THAM CHIẾU (ADR-040): biến là tham chiếu tới chỗ nguồn (khoản vay mới), không phải giá trị của nó.
 type Binds = Vec<(LocalId, Place, Ty, gt_span::Span, Option<BorrowKind>)>;
 
-fn sub_pats(p: &Pattern) -> Vec<&Pattern> {
-    match &p.kind {
-        PatternKind::Variant { args: v, .. } | PatternKind::Tuple(v) | PatternKind::Or(v) => {
-            v.iter().collect()
-        }
-        PatternKind::Struct { fields, .. } => {
-            fields.iter().filter_map(|f| f.pattern.as_ref()).collect()
-        }
-        PatternKind::Wildcard
-        | PatternKind::Rest
-        | PatternKind::Binding(_)
-        | PatternKind::Lit(_)
-        | PatternKind::Range { .. } => Vec::new(),
-    }
-}
-
 impl Builder<'_> {
     pub(crate) fn match_into(&mut self, dest: &Place, scrut: &Expr, arms: &[Arm]) -> R<()> {
         let sty = self.ty_of(scrut)?;
@@ -234,7 +218,7 @@ impl Builder<'_> {
                 out.push((p.id, alts.len()));
             }
         }
-        for sub in sub_pats(p) {
+        for sub in p.children() {
             self.binding_ors(sub, out);
         }
     }
@@ -248,16 +232,15 @@ impl Builder<'_> {
                 out.push((id, ident.span));
             }
         };
-        match &p.kind {
-            PatternKind::Binding(ident) => add(ident),
-            PatternKind::Struct { fields, .. } => {
-                for f in fields.iter().filter(|f| f.pattern.is_none()) {
-                    add(&f.name);
-                }
-            }
-            _ => {}
+        if let PatternKind::Binding(ident) = &p.kind {
+            add(ident);
         }
-        for sub in sub_pats(p) {
+        if let PatternKind::Struct { fields, .. } = &p.kind {
+            for f in fields.iter().filter(|f| f.pattern.is_none()) {
+                add(&f.name);
+            }
+        }
+        for sub in p.children() {
             self.pattern_vars(sub, out);
         }
     }

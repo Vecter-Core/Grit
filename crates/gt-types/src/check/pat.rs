@@ -144,20 +144,15 @@ impl<'e, 'a> Checker<'e, 'a> {
 
     /// Số tổ hợp alternative mà M5 phải hạ riêng (tích số alternative của các or-pattern có bind, ADR-P2-16).
     pub(crate) fn or_combinations(&self, p: &Pattern) -> usize {
-        let own = match &p.kind {
-            PatternKind::Or(alts) if self.pat_binds(p) => alts.len(),
-            _ => 1,
+        let own = if let PatternKind::Or(alts) = &p.kind
+            && self.pat_binds(p)
+        {
+            alts.len()
+        } else {
+            1
         };
-        let subs: Vec<&Pattern> = match &p.kind {
-            PatternKind::Variant { args: v, .. } | PatternKind::Tuple(v) | PatternKind::Or(v) => {
-                v.iter().collect()
-            }
-            PatternKind::Struct { fields, .. } => {
-                fields.iter().filter_map(|f| f.pattern.as_ref()).collect()
-            }
-            _ => Vec::new(),
-        };
-        subs.iter()
+        p.children()
+            .into_iter()
             .fold(own, |n, s| n.saturating_mul(self.or_combinations(s)))
     }
 

@@ -49,4 +49,23 @@ pub enum PatternKind {
     Or(Vec<Pattern>),
 }
 
+impl Pattern {
+    /// Pattern con trực tiếp, theo thứ tự nguồn.
+    pub fn children(&self) -> Vec<&Pattern> {
+        match &self.kind {
+            PatternKind::Variant { args: v, .. } | PatternKind::Tuple(v) | PatternKind::Or(v) => {
+                v.iter().collect()
+            }
+            PatternKind::Struct { fields, .. } => {
+                fields.iter().filter_map(|f| f.pattern.as_ref()).collect()
+            }
+            PatternKind::Wildcard
+            | PatternKind::Rest
+            | PatternKind::Binding(_)
+            | PatternKind::Lit(_)
+            | PatternKind::Range { .. } => Vec::new(),
+        }
+    }
+}
+
 impl_node!(Pattern, FieldPat);
