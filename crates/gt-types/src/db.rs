@@ -218,6 +218,33 @@ impl TypeDb {
         Some((i, args.iter().map(|a| inf.resolve(a)).collect()))
     }
 
+    /// Mọi thân CÓ THỂ chạy khi gọi phương thức của `trait_def` (tên `name`, hoặc mọi tên): thành viên của mọi impl và thân mặc định
+    /// (ADR-P2-19). Cho các tầng xấp xỉ trên khi chưa biết impl; thiếu thân mặc định ở đây là bỏ sót.
+    #[must_use]
+    pub fn trait_method_nodes(&self, trait_def: DefId, name: Option<&str>) -> Vec<NodeId> {
+        let mut out: Vec<NodeId> = self
+            .impls
+            .iter()
+            .filter(|i| {
+                i.trait_ref
+                    .as_ref()
+                    .is_some_and(|r| r.trait_def == trait_def)
+            })
+            .flat_map(|i| &i.members)
+            .filter(|m| name.is_none_or(|n| m.name == n))
+            .map(|m| m.node)
+            .collect();
+        if let Some(td) = self.traits.get(&trait_def) {
+            out.extend(
+                td.members
+                    .iter()
+                    .filter(|m| td.defaults.contains(&m.node) && name.is_none_or(|n| m.name == n))
+                    .map(|m| m.node),
+            );
+        }
+        out
+    }
+
     /// Phân giải `trait_def::member` trên `self_ty` cụ thể thành (NodeId thành viên của impl, đối số instance = đối số impl ++ `method_args`).
     #[must_use]
     pub fn resolve_trait_method(

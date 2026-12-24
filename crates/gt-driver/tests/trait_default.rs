@@ -213,3 +213,87 @@ fn a_default_body_may_not_exceed_its_declared_effects() {
 ";
     assert!(!errors(src, 2).is_empty(), "{:?}", errors(src, 2));
 }
+
+#[test]
+fn a_default_body_is_resolved_in_the_module_of_the_trait() {
+    let src = "▦ m {
+  □ K: u64 ≔ 41u64;
+  ƒ helper() → u64 ! ∅ { K }
+  ◈ ⊏ N { ƒ one(&self) → u64 ! ∅ { helper() +% 1u64 } }
+}
+▢ H { }
+ƒ helper() → u64 ! ∅ { 0u64 }
+⊐ m::N for H { }
+ƒ main() → u64 ! ∅ { z ≔ H { }; z.one() }
+";
+    run(src, 42);
+}
+
+#[test]
+fn a_default_method_is_borrow_checked() {
+    let src = "⊏ Get { ƒ raw(&self) → &u64 ! ∅; ƒ again(&self) → &u64 ! ∅ { self.raw() } }
+▢ H { x: u64 }
+⊐ Get for H { ƒ raw(&self) → &u64 ! ∅ { &self.x } }
+ƒ main() → u64 ! ∅ { μz ≔ H { x: 1u64 }; r ≔ z.again(); z.x ← 2u64; *r }
+";
+    assert_eq!(errors(src, 2), ["E0406"]);
+    let ok = "⊏ Bump { ƒ slot(&!self) → &!u64 ! ∅; ƒ bump(&!self) ! ∅ { p ≔ self.slot(); *p ← *p +% 1u64; } }
+▢ H { x: u64 }
+⊐ Bump for H { ƒ slot(&!self) → &!u64 ! ∅ { &!self.x } }
+ƒ main() → u64 ! ∅ { μz ≔ H { x: 1u64 }; z.bump(); z.bump(); z.x }
+";
+    run(ok, 3);
+}
+
+#[test]
+fn a_default_method_works_on_a_generic_impl_and_two_traits_are_ambiguous() {
+    let src = "⊏ N { ƒ val(&self) → u64 ! ∅; ƒ get(&self, i: usize) → u64 ! ∅ { a ≔ [self.val(); 2]; a[i] } }
+▢ W<T> { t: T }
+⊐<T> N for W<T> { ƒ val(&self) → u64 ! ∅ { 7u64 } }
+ƒ main() → u64 ! ∅ { w ≔ W { t: 3u64 }; v ≔ W { t: true }; w.get(1usize) *% 10u64 +% v.get(0usize) }
+";
+    run(src, 77);
+    let two = "⊏ A { ƒ v(&self) → u64 ! ∅ { 1u64 } }
+⊏ B { ƒ v(&self) → u64 ! ∅ { 2u64 } }
+▢ H { }
+⊐ A for H { }
+⊐ B for H { }
+ƒ main() → u64 ! ∅ { z ≔ H { }; z.v() }
+";
+    assert_eq!(errors(two, 2), ["E0309"]);
+}
+
+#[test]
+fn a_contract_may_not_reach_spawn_through_a_default_method() {
+    let src = "#level(\"1\")
+ƒ worker(n: u32) ! ∅ { }
+⊏ S { ƒ go(&self) → bool ! ∅ { spawn(worker, 1u32); true } }
+▢ H { }
+⊐ S for H { }
+ƒ f(z: &H) → u64 ! ∅ ⊳ z.go() { 0u64 }
+ƒ main() ! ∅ { }
+";
+    assert!(
+        errors(src, 2).contains(&"E0801".to_string()),
+        "{:?}",
+        errors(src, 2)
+    );
+}
+
+#[test]
+fn a_default_body_survives_formatting() {
+    let src = "⊏ N {
+    ƒ a(&self) → u64 ! ∅;
+    // chú thích
+    ƒ b(&self) → u64 ! ∅ {
+        self.a()
+    }
+}
+";
+    let once =
+        gt_fmt::format_with_edition("main.gt", src, 2).unwrap_or_else(|_| panic!("fmt từ chối"));
+    assert!(once.contains("self.a()"), "{once}");
+    let twice = gt_fmt::format_with_edition("main.gt", &once, 2)
+        .unwrap_or_else(|_| panic!("fmt từ chối lần hai"));
+    assert_eq!(once, twice);
+}

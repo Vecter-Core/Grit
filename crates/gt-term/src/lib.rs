@@ -1033,24 +1033,8 @@ fn conservative_graph(
     escaped: &BTreeSet<NodeId>,
     contracts: &BTreeMap<NodeId, Vec<&Body>>,
 ) -> NodeGraph {
-    let trait_impl_members = |trait_def: gt_resolve::DefId| -> Vec<NodeId> {
-        t.db.impls
-            .iter()
-            .filter(|i| {
-                i.trait_ref
-                    .as_ref()
-                    .is_some_and(|tr| tr.trait_def == trait_def)
-            })
-            .flat_map(|i| i.members.iter().map(|mm| mm.node))
-            // ADR-P2-19: cả thân mặc định của trait
-            .chain(
-                t.db.traits
-                    .get(&trait_def)
-                    .into_iter()
-                    .flat_map(|td| td.defaults.iter().copied()),
-            )
-            .collect()
-    };
+    let trait_impl_members =
+        |trait_def: gt_resolve::DefId| t.db.trait_method_nodes(trait_def, None);
     let mut adj: Vec<Vec<usize>> = vec![Vec::new(); bodies.len()];
     let mut indirect: Vec<Vec<usize>> = vec![Vec::new(); bodies.len()];
     for (i, b) in bodies.iter().enumerate() {

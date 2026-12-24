@@ -80,23 +80,23 @@ fn index_items<'a>(items: &'a [Item], out: &mut BTreeMap<NodeId, Src<'a>>) {
 /// Kiểu `Self` của một thân: của impl, hoặc tham số `Self` của thân mặc định trong trait (ADR-P2-19).
 fn self_ty_of(t: &TypesOutput, br: &gt_types::BodyRef) -> Option<Ty> {
     match br.impl_node {
-        Some(n) => t
-            .db
-            .impls
-            .iter()
-            .find(|i| i.node == n)
-            .map(|i| i.self_ty.clone()),
-        None => t
-            .db
-            .traits
-            .values()
-            .find(|td| td.defaults.contains(&br.node))
-            .map(|td| {
-                Ty::Param(gt_types::ParamId {
-                    owner: td.node,
-                    index: gt_types::SELF_INDEX,
+        Some(n) => {
+            t.db.impls
+                .iter()
+                .find(|i| i.node == n)
+                .map(|i| i.self_ty.clone())
+        }
+        None => {
+            t.db.traits
+                .values()
+                .find(|td| td.defaults.contains(&br.node))
+                .map(|td| {
+                    Ty::Param(gt_types::ParamId {
+                        owner: td.node,
+                        index: gt_types::SELF_INDEX,
+                    })
                 })
-            }),
+        }
     }
 }
 
