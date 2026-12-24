@@ -1,0 +1,4 @@
+// expect: fail E0902
+// note: D25: phép ghi nằm sau `∧`, ở khối khác khối của `Assert`
+■ A: Atomic<u32> ≔ Atomic::new(0u32);
+ƒ f(n: u32) → u32 ! ∅ { μi ≔ 0u32; ⟳ i < n ↓ n - i ⋈ i ≤ n ∧ A.fetch_add(1u32, AtomicOrdering::SeqCst) < 100u32 { i ← i +% 1u32; } i }

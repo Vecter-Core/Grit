@@ -1,0 +1,7 @@
+// expect: fail E0309
+// note: ràng buộc của `U` không cho `T`
+⊏ Size { ƒ size(&self) → u32 ! ∅; }
+⊏ Show { ƒ show(&self) → u32 ! ∅; }
+ƒ need<T: Size>(x: &T) → u32 ! ∅ { x.size() }
+ƒ f<T, U: Size>(x: &T, y: &U) → u32 ! ∅ { need(x) +% need(y) }
+ƒ main() → u32 ! ∅ { 0u32 }

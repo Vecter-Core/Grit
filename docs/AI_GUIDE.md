@@ -10,7 +10,7 @@ rig new tên_gói        # tạo tên_gói/ (rig.toml, src/main.gt, rig.lock; Đ
 cd tên_gói             # sửa src/main.gt; mỗi tệp src/x.gt là một module `x` (tên tệp = tên module)
 rig lock               # BẮT BUỘC sau MỌI lần sửa mã (rig từ chối nếu rig.lock lệch, mã 10)
 rig check              # kiểm, không dựng      →  gritc: phán quyết green|red
-rig run                # dựng + chạy           →  target/tên_gói.exe (đối số chương trình: chạy tệp .exe trực tiếp)
+rig run                # dựng + chạy           →  target/tên_gói.exe (đối số chương trình: rig run -- a b)
 ```
 - Thử nhanh một tệp đơn (KHÔNG có `std`): `gritc check f.gt`, `gritc run f.gt` (in giá trị `main` trả về). Máy đọc: thêm `--json`.
 - Đọc kết quả: dòng `gritc: phán quyết green|red; N lỗi, …`. Chỉ `error[E…]` là lỗi phải sửa. `note[N06xx/N09xx]` (kiểm tra hạ thành lúc chạy) và `S…` (vàng) là BÌNH THƯỜNG, bỏ qua. Mã thoát: 0 xanh · 1 đỏ (lỗi mã của bạn) · 2 lỗi nội bộ · 3 backend/công cụ; chương trình chạy: 70 = abort có kiểm soát.

@@ -1,0 +1,7 @@
+// expect: fail E0902
+// note: D25 — trait
+■ A: Atomic<u32> ≔ Atomic::new(0u32);
+⊏ Test { ƒ test(&self) → bool ! ∅; }
+▢ S { x: u32 }
+⊐ Test for S { ƒ test(&self) → bool ! ∅ { A.fetch_add(1u32, AtomicOrdering::SeqCst) == 0u32 } }
+ƒ f<T: Test>(t: &T) → u32 ! ∅ ⊲ t.test() { 1u32 }
