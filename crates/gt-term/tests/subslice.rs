@@ -90,6 +90,10 @@ fn a_subslice_that_may_not_be_shorter_is_rejected() {
         let src = guarded(low, call);
         assert_eq!(codes(&src), ["E0702"], "{src}");
     }
+    // phần tử đọc từ một lát của các lát: độ dài của nó KHÔNG phải độ dài lát ngoài (3)
+    let src = "ƒ f(s: &[u32], v: &[&[u32]]) → u64 ! ∅ ↓ s.len() { ⎇ s.len() < 4usize { 0u64 } ⇝ { \
+               ⎇ v.len() == 3usize { t ≔ v[0usize]; f(t, v) } ⇝ { 0u64 } } }\nƒ main() ! ∅ { }\n";
+    assert_eq!(codes(src), ["E0702"], "{src}");
     let src = rec("μt ≔ &s[0usize..]; ⟳ t.len() > 0usize ↓ t.len() { t ← &t[0usize..]; } 0u64");
     assert_eq!(codes(&src), ["E0702"], "{src}");
 }

@@ -1742,3 +1742,4 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Phạm vi.** Chạm cả M7: trên 1 776 tệp và gói, 12 tệp bớt ghi chú giữ kiểm (N0602, N0604, N0901), không tệp nào thêm chẩn đoán hay đổi phán quyết. Đây là đầu ra ĐỔI, khác ADR-M8-06.
 
 **Kiểm chứng.** `gt-term/tests/subslice.rs` (3 ca đỏ trước khi sửa; ca âm: `&s[0..]`, `&s[..len]`, `&*s`, `&s[k..]`, chia đôi khi độ dài có thể là 1, gán lại bằng lát gốc). So `--checks=all` với `--checks=proven` trên chương trình ngẫu nhiên có lát con, gán lại và đọc chỉ số: 6 000 chương trình sinh ra, không lệch.
+Đột biến (`tools/mut.py`, `docs/MUT_M8_07.jsonl`, 100% tự động): 11, bắt 7, sống 4 lúc đo. Ba cái nằm trên dòng `retain_atoms` cũ (không phải mã mới). Cái còn lại (`!q.projection.is_empty()` → `false`, không đúng đắn: lấy độ dài lát ngoài cho phần tử) đã được thêm ca giết (`t ≔ v[0]`).
