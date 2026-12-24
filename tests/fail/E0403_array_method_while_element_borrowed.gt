@@ -1,0 +1,14 @@
+// expect: fail E0403
+⊐ <T: Copy> [T] {
+  ƒ fill_first(&!self, v: T) ! ∅ {
+    ⎇ self.len() > 0usize {
+      self[0usize] ← v;
+    }
+  }
+}
+ƒ main() → u64 ! ∅ {
+  μd ≔ [2u64, 1u64];
+  r ≔ &d[0usize];
+  d.fill_first(9u64);
+  *r
+}

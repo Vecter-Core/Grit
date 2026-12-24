@@ -1,0 +1,8 @@
+// expect: fail E0309
+ƒ main() → u64 ! ∅ {
+  d ≔ [1u64];
+  ⌥ d.nothing() {
+    Some(x) ↦ x,
+    None ↦ 0u64,
+  }
+}

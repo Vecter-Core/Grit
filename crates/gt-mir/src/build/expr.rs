@@ -2027,11 +2027,17 @@ impl Builder<'_> {
                     } else {
                         BorrowKind::Shared
                     };
-                    let rt = Ty::Ref(k == BorrowKind::Unique, Box::new(rty));
+                    let unique = k == BorrowKind::Unique;
+                    let rt = Ty::Ref(unique, Box::new(rty));
                     let t = self.temp(rt.clone());
                     let rv = self.new_borrow(k, recv);
                     self.assign(Place::local(t), rv);
-                    self.operand_of(Place::local(t), &rt)
+                    if site.unsize_recv {
+                        // ADR-C19: `a.len()` với `a: [T; N]` = `(&a[..]).len()`
+                        self.unsize_place(Place::local(t), rt, unique)?
+                    } else {
+                        self.operand_of(Place::local(t), &rt)
+                    }
                 }
                 _ => self.operand_of(recv, &rty),
             };

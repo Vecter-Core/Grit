@@ -1,0 +1,13 @@
+// expect: fail E0404
+⊐ <T> [T] {
+  ƒ head(&self) → &T ! ∅ ⊳ self.len() > 0usize {
+    &self[0usize]
+  }
+}
+ƒ f(x: &u64) → &u64 ! ∅ {
+  d ≔ [*x];
+  d.head()
+}
+ƒ main() → u64 ! ∅ {
+  0u64
+}

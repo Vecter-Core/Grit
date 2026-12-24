@@ -36,6 +36,8 @@ pub struct Pick {
     pub self_kind: Option<SelfKind>,
     /// Số lần deref người nhận trước khi khớp (autoderef).
     pub derefs: usize,
+    /// Người nhận là mảng `[T; N]` nhưng phương thức là của lát `[T]`: mượn mảng rồi ép unsize (ADR-C19).
+    pub unsize: bool,
     /// Kiểu `Self` tại bước deref đó (đã hợp nhất với đầu đề impl).
     pub recv_self: Ty,
     pub params: Vec<Ty>,
@@ -90,6 +92,11 @@ impl Env<'_> {
             if out.len() > 8 {
                 break;
             }
+        }
+        // ADR-C19: mảng nhận thêm phương thức của lát, SAU mọi phương thức của chính mảng.
+        if let Some(Ty::Array(elem, _)) = out.last() {
+            let slice = Ty::Slice(elem.clone());
+            out.push(slice);
         }
         out
     }
@@ -183,6 +190,7 @@ impl Env<'_> {
                             },
                             self_kind: m.self_kind,
                             derefs: 0,
+                            unsize: false,
                             recv_self: u.clone(),
                             params: m.params.iter().map(&sub).collect(),
                             ret: sub(&m.ret),
@@ -224,7 +232,11 @@ impl Env<'_> {
                     ));
                 }
             };
-            pick.derefs = derefs;
+            // lát ở cuối chuỗi sau một mảng là bước ép unsize, không phải một lần deref
+            pick.unsize = derefs > 0
+                && matches!(u, Ty::Slice(_))
+                && matches!(chain[derefs - 1], Ty::Array(..));
+            pick.derefs = derefs - usize::from(pick.unsize);
             return Ok(pick);
         }
         Err(format!("không có phương thức `{name}` cho kiểu này"))
@@ -259,6 +271,7 @@ impl Env<'_> {
             },
             self_kind: m.self_kind,
             derefs: 0,
+            unsize: false,
             recv_self: u.clone(),
             params,
             ret,

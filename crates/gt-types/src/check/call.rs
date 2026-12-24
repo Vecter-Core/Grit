@@ -96,6 +96,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                         self_kind: sig.self_kind,
                         derefs: 0,
                         method_syntax: false,
+                        unsize_recv: false,
                     },
                 ));
                 let ps: Vec<Ty> = sig.params.iter().map(sub).collect();
@@ -235,6 +236,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                         self_kind: m.self_kind,
                         derefs: 0,
                         method_syntax: false,
+                        unsize_recv: false,
                     },
                 ));
                 let rt = sub(&m.ret);
@@ -458,6 +460,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             self_kind: pick.self_kind,
             derefs: pick.derefs,
             method_syntax,
+            unsize_recv: pick.unsize,
         };
         if let Some(slot) = self.sites.iter_mut().find(|(n, _)| *n == node) {
             slot.1 = site;
@@ -573,7 +576,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                 .and_then(|i| i.trait_ref.as_ref())
                 .is_some_and(|tr| tr.trait_def == ord),
         };
-        if !is_ord || pick.derefs != 0 || pick.self_kind != Some(SelfKind::Ref) {
+        if !is_ord || pick.derefs != 0 || pick.unsize || pick.self_kind != Some(SelfKind::Ref) {
             return false;
         }
         for (t, tr) in &pick.bounds {

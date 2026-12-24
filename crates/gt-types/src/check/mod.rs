@@ -73,6 +73,8 @@ pub struct CallSite {
     pub derefs: usize,
     /// Có phải dạng `x.m(…)` (người nhận ngầm là đối số đầu)?
     pub method_syntax: bool,
+    /// Sau `derefs` lần deref, mượn mảng rồi ép thành lát trước khi truyền làm người nhận (ADR-C19).
+    pub unsize_recv: bool,
 }
 
 /// Một lời gọi trong thân hàm (cho bộ thu thập instance, ADR-018 §1).
@@ -789,6 +791,10 @@ impl<'e, 'a> Checker<'e, 'a> {
             let st = self.infer.resolve(&m.scrut);
             if st.has_infer() {
                 self.unresolved(m.node, m.span);
+                continue;
+            }
+            // đối tượng đã lỗi (vd phương thức không có): đừng chồng thêm E0305 lên trước lỗi gốc. Chỉ bỏ qua khi ĐÃ có lỗi.
+            if st == Ty::Err && !self.env.diags.is_empty() {
                 continue;
             }
             // edition 2: `!` không có giá trị nên `⌥ x { }` đã vét cạn

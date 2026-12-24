@@ -1,0 +1,13 @@
+// expect: pass
+// note: ADR-C19: phương thức của lát `[T]` gọi được thẳng trên mảng `[T; N]` (biến, trường, qua `&`/`&!`, literal)
+▢ S { a: [u64; 3] }
+ƒ len_of(a: &[u64; 3]) → usize ! ∅ { a.len() }
+ƒ len_uniq(a: &![u64; 3]) → usize ! ∅ { a.len() }
+ƒ main() → u64 ! ∅ {
+  μd ≔ [3u64, 1u64, 2u64];
+  s ≔ S { a: [5u64, 6u64, 7u64] };
+  μx ≔ 0u64;
+  μi ≔ 0usize;
+  ⟳ i < d.len() { x ← x *% 10u64 +% d[i]; i ← i + 1usize; }
+  x *% 10000u64 +% len_of(&d) as u64 *% 1000u64 +% len_uniq(&!d) as u64 *% 100u64 +% s.a.len() as u64 *% 10u64 +% [1u64, 2u64].len() as u64
+}
