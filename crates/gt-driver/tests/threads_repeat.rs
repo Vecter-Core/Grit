@@ -25,7 +25,7 @@ fn expect_of(src: &str) -> String {
         .to_string()
 }
 
-fn build(src: &str, opt: gt_codegen_llvm::Opt, tag: &str) -> std::path::PathBuf {
+fn build(src: &str, opt: gt_codegen_llvm::Opt, tag: &str) -> (TestDir, std::path::PathBuf) {
     let inputs = [SourceInput {
         name: "main.gt".to_string(),
         text: src.to_string(),
@@ -48,11 +48,11 @@ fn build(src: &str, opt: gt_codegen_llvm::Opt, tag: &str) -> std::path::PathBuf 
     let dir = TestDir::new("gt-thr");
     let exe = dir.join(format!("{tag}.exe"));
     build_exe_profile(&art, &exe, true, &att, opt).expect("dựng");
-    exe
+    (dir, exe)
 }
 
 fn repeat(name: &str, src: &str, profile: &str, opt: gt_codegen_llvm::Opt, runs: usize) {
-    let exe = build(src, opt, &format!("{name}_{}", profile.replace('-', "_")));
+    let (_dir, exe) = build(src, opt, &format!("{name}_{}", profile.replace('-', "_")));
     let want = expect_of(src);
     let mut bad: Vec<String> = Vec::new();
     let (mut min, mut max) = (Duration::MAX, Duration::ZERO);

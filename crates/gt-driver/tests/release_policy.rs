@@ -8,13 +8,11 @@ fn gritc() -> Command {
     Command::new(env!("CARGO_BIN_EXE_gritc"))
 }
 
-fn scratch(name: &str) -> PathBuf {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let d = std::env::temp_dir().join(format!("gt-pol-{}-{n}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("tạo");
-    d
+#[path = "support/test_dir.rs"]
+mod test_dir;
+
+fn scratch(name: &str) -> test_dir::TestDir {
+    test_dir::TestDir::new(&format!("gt-pol-{name}"))
 }
 
 const PROG: &str = "ƒ f(n: u64) → u64 ! ∅ { μs ≔ 0u64; μi ≔ 0u64; ⟳ i < n ↓ n - i { s ← s + i; i ← i + 1; } s }\nƒ main() → u64 ! ∅ { f(100u64) }\n";
@@ -214,7 +212,7 @@ fn builds_are_reproducible_for_every_profile() {
     for profile in ["dev", "release", "release-o2"] {
         let d1 = scratch("rep1");
         let single = prog(&d1);
-        for (label, src) in [("đơn", single.clone()), ("nhiều tệp", multi.clone())] {
+        for (label, src) in [("đơn", single.clone()), ("nhiều tệp", multi.to_path_buf())] {
             let a = d1.join("a.exe");
             build_to(profile, &src, &a);
             let h1 = sha(&a);
@@ -236,9 +234,7 @@ fn builds_are_reproducible_for_every_profile() {
             let c = d2.join("c.exe");
             build_to(profile, &src, &c);
             assert_eq!(h1, sha(&c), "{profile}/{label}: sau clean ⇒ băm khác");
-            let _ = std::fs::remove_dir_all(&d2);
         }
-        let _ = std::fs::remove_dir_all(&d1);
     }
 }
 
