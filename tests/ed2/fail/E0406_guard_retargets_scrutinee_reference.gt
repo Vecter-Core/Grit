@@ -1,0 +1,14 @@
+// expect: fail E0406
+// note: ADR-P2-15 — guard đổi tham chiếu mà chỗ đang khớp đi qua ⇒ các nhánh sau đọc giá trị khác
+⊔ E { A, B }
+ƒ f() → u64 ! ∅ {
+  x ≔ E::B;
+  y ≔ E::A;
+  μr ≔ &x;
+  ⌥ *r {
+    E::A ↦ 1u64,
+    E::B ⎇ { r ← &y; false } ↦ 2u64,
+    E::B ↦ 3u64,
+  }
+}
+ƒ main() → u64 ! ∅ { f() }

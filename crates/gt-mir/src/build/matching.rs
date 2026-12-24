@@ -130,20 +130,40 @@ impl Builder<'_> {
 
     /// Guard `⎇ cond` (ADR-P2-15): sai thì nhảy `fail`, đúng thì đi tiếp ở `self.cur`.
     /// Suốt lúc tính guard giữ một mượn CHUNG trên chỗ đang khớp (`FakeRead` sau guard giữ khoản mượn sống)
-    /// để M6 từ chối gán, `&!` và move trên chỗ đó. Tạm của guard drop ngay trong frame riêng; biến của nhánh đều `Copy` (E0323).
+    /// (và trên từng tham chiếu mà chỗ đó đi qua) để M6 từ chối gán, `&!` và move trên chúng. Tạm của guard drop ngay trong frame riêng; biến của nhánh đều `Copy` (E0323).
     fn guard_into(&mut self, guard: &Expr, scrut: &Place, fail: BasicBlock) -> R<()> {
-        let sty = self.place_ty_of(scrut)?;
         // frame riêng cho tạm của guard: phải chết trên CẢ hai đường (đường sai không đi tiếp trong nhánh)
         self.push_frame(FrameKind::Stmt);
-        let hold = self.temp(Ty::Ref(false, Box::new(sty)));
-        let rv = self.new_borrow(BorrowKind::Shared, scrut.clone());
-        self.assign(Place::local(hold), rv);
+        // Giữ chỗ đang khớp VÀ mọi tham chiếu/lát mà chỗ đó đi qua: NLL cho gán lại `r` khi `*r` đang bị mượn chung, nên chỉ mượn chỗ đích thì
+        // guard đổi được `r` và các nhánh sau đọc giá trị khác (hoặc ngoài biên, vì biên của `s[i]` đã kiểm trước đó).
+        let mut held: Vec<Place> = Vec::new();
+        let mut pre = Place::local(scrut.local);
+        for e in &scrut.projection {
+            if matches!(
+                e,
+                PlaceElem::Deref | PlaceElem::Index(_) | PlaceElem::Subslice { .. }
+            ) {
+                held.push(pre.clone());
+            }
+            pre = pre.project(e.clone());
+        }
+        held.push(pre);
+        let mut holds = Vec::new();
+        for place in held {
+            let ty = self.place_ty_of(&place)?;
+            let hold = self.temp(Ty::Ref(false, Box::new(ty)));
+            let rv = self.new_borrow(BorrowKind::Shared, place);
+            self.assign(Place::local(hold), rv);
+            holds.push(hold);
+        }
         let cond = self.temp(Ty::Bool);
         self.in_stmt(|b| b.expr_into(&Place::local(cond), guard))?;
-        self.push(StatementKind::FakeRead(
-            FakeReadCause::MatchScrutinee,
-            Place::local(hold),
-        ));
+        for hold in holds {
+            self.push(StatementKind::FakeRead(
+                FakeReadCause::MatchScrutinee,
+                Place::local(hold),
+            ));
+        }
         let pass = self.new_block();
         let no = self.new_block();
         self.terminate(TerminatorKind::SwitchInt {
