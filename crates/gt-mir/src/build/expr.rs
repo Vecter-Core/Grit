@@ -685,7 +685,7 @@ impl Builder<'_> {
             };
             // mượn chỉ bắt đầu SAU khi có chỉ số, để `&!v[v.len() - 1]` hợp lệ (như mảng)
             let m = self.mark();
-            let ready = self.pre_index.is_some_and(|(id, _)| id == index.id);
+            let ready = matches!(self.pre_index, Some((id, _)) if id == index.id);
             if !ready && !matches!(index.kind, ExprKind::Range { .. }) {
                 let o = self.as_operand(index)?;
                 evaluated = Some(self.usize_temp(o));
