@@ -68,7 +68,8 @@ Chỗ nào plan chưa nói và agent phải chọn → đánh dấu **[ĐỀ XU�
 ## 5a. Drop người dùng (ADR-C18 bước 1, 2026-11-22)
 - `⊐ Drop for T { ƒ drop(&!self) ! ∅ { … } }` viết được ở mã người dùng khi: `T` là struct/enum khai trong CÙNG tệp, KHÔNG có tham số
   KIỂU (tham số vùng `'a` được), không `Copy`; `drop` là `! ∅` và không có hợp đồng. Sai ⇒ E0313.
-- **Khi nào drop chạy:** khi một chỗ còn khởi tạo hết đời — cuối khối (biến theo thứ tự NGƯỢC khai báo), cuối câu lệnh (biến tạm), khi
+- **Khi nào drop chạy:** khi một chỗ còn khởi tạo hết đời — cuối khối (biến theo thứ tự NGƯỢC khai báo), cuối câu lệnh (biến tạm; biến tạm
+  của điều kiện `⎇`/`⟳` và của vế phải `∧ ∨ ⇒` chết ngay sau khi tính xong, TRƯỚC khi vào nhánh hay thân vòng; của `⌥ e` sống hết `⌥`), khi
   gán đè (`x ← v`: giá trị cũ, sau khi tính `v`), khi hàm trả về (tham số còn giữ). Giá trị đã move KHÔNG drop; move có điều kiện ⇒ cờ
   drop lúc chạy; move một phần ⇒ chỉ drop phần còn lại. Abort (D3) không chạy drop. Giá trị trả về do người gọi drop.
 - **Glue:** `drop` của chính kiểu chạy TRƯỚC, rồi từng trường theo thứ tự khai báo (enum: trường của biến thể đang có; mảng: phần tử theo

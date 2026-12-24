@@ -1551,3 +1551,7 @@ Nguồn: kiến trúc sư, khi rà phần còn lại của FB-IDXP-1. BỎ SÓT:
 ### FB-ENUMW-1 (2026-12-24) — enum có payload `i128`/`u128` qua `check` nhưng LLVM từ chối dựng
 
 Nguồn: Codex (XRC-LOW2). `Option<i128>`, `⊔ E { A(i128), … }` ra E1101 ở cả ba hồ sơ vì mảng ô `i64` chỉ có căn lề 8, đường GLIR cũng vậy; không sinh tệp chạy sai. Nay ba nơi tính bố trí (`gt-layout`, codegen LLVM, `gt-glirgen`) dùng chung `gt_layout::EnumPayload`: biến thể cần căn 16 thì payload là `[k × i128]` ở byte 16, còn lại giữ nguyên `[k × i64]` ở byte 8 nên IR của enum cũ không đổi. Đối chiếu bằng `TargetData` của LLVM, ba mẫu `enumw_*` trên ba hồ sơ và ba đường GLIR, và bộ sinh refgen có enum `i128`.
+
+### FB-IFTMP-1 (2026-12-24) — ô tạm của điều kiện `⎇` sống qua cả thân nhánh
+
+Nguồn: kiến trúc sư, bộ sinh thứ tự huỷ có mô hình riêng. `⎇ f().x > 0 { … }` huỷ kết quả của `f()` SAU thân nhánh, trong khi điều kiện `⟳` và vế phải của `∧ ∨ ⇒` huỷ trước khi rẽ. Hệ quả: khoản mượn do ô tạm có `Drop` giữ kéo sang thân nhánh, nên chương trình đúng bị E0403/E0406 oan; tài nguyên và `Secret` trong ô tạm sống lâu hơn cần. Không nhận chương trình sai: M6 và hai backend dùng cùng một MIR. Quyết định (kiến trúc sư, 2026-12-24): huỷ trước khi rẽ, như Rust. Điều kiện không có ô tạm cần drop giữ nguyên MIR cũ. Test: `tests/pass/if_condition_temporary_scope.gt`, `glirgen_statics.rs::an_if_condition_drops_its_temporaries_before_the_branch_iftmp`. Bộ sinh: 240 chương trình trước bản sửa chỉ lệch mô hình ở đúng điểm này; sau bản sửa khớp 60/60 chương trình (dev và release-o2).
