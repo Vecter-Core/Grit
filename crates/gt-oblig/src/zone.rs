@@ -441,6 +441,16 @@ mod tests {
                 negative += 1;
             }
         }
+        // quá 64 biến: đường hẹp từ chối, `close` vẫn đóng bao đúng
+        let mut big = Zone::new(70);
+        for i in 0..69 {
+            big.m[i * 70 + i + 1] = Some(1);
+        }
+        let mut untouched = big.clone();
+        assert!(!untouched.close_narrow() && untouched == big);
+        big.close();
+        assert_eq!(big.get(0, 69), Some(69));
+
         assert!(
             narrow > 500 && wide > 500 && negative > 100,
             "thiếu ca: {narrow} {wide} {negative}"
