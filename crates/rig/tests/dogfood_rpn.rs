@@ -3,13 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn tmp(name: &str) -> PathBuf {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let d = std::env::temp_dir().join(format!("rig-rpn-{}-{n}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("tạo thư mục tạm");
-    d
+#[path = "../../gt-driver/tests/support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
+fn tmp(name: &str) -> TestDir {
+    TestDir::new(&format!("rig-rpn-{name}"))
 }
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -27,7 +26,7 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-fn build_tool() -> (PathBuf, PathBuf) {
+fn build_tool() -> (TestDir, PathBuf) {
     let d = tmp("build");
     copy_dir(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rpn"),
@@ -44,7 +43,8 @@ fn build_tool() -> (PathBuf, PathBuf) {
         "rig build: {}",
         String::from_utf8_lossy(&o.stderr)
     );
-    (d.clone(), d.join("target/rpn.exe"))
+    let exe = d.join("target/rpn.exe");
+    (d, exe)
 }
 
 /// tham chiếu độc lập: `Ok(giá trị)` hoặc `Err(thông báo)`

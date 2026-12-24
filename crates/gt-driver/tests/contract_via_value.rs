@@ -3,6 +3,10 @@
 //! còn nguyên và chương trình abort ĐÚNG loại cả ở thông dịch lẫn exe LLVM, kể cả khi hàm VỪA được gọi trực tiếp VỪA bị lấy làm giá trị. Gọi TRỰC TIẾP với đối số vi phạm: E0901 tĩnh.
 //! Test khoá hành vi để mọi thay đổi bộ giải làm ⊳ "rò" sang đường gián tiếp bị bắt.
 #![cfg(feature = "llvm")]
+#[path = "support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 use gt_driver::native::{build_exe_profile, run_exe_timeout};
 use gt_driver::pipeline::{attestation, mir_dump};
 use gt_driver::runner::run_main;
@@ -50,8 +54,7 @@ fn run_both(
     if !res.verdict.allows_output() {
         return (None, RunEnd::Normal, None, RunEnd::Normal, codes);
     }
-    let dir = std::env::temp_dir().join(format!("gt-cvv-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("tạo");
+    let dir = TestDir::new("gt-cvv");
     let exe = dir.join(format!("p{}.exe", src.len()));
     {
         let art = res.open_gate().expect("cổng");

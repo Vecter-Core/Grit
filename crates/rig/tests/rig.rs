@@ -1,15 +1,14 @@
 //! Rig v0 (M11) ở mức tiến trình. Cần `LLVM-C.dll` trên PATH và `gt_rt.lib` đã dựng (xem docs/ENVIRONMENT.md) cho các test dựng exe.
 use gt_driver::sha256::sha256_hex;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
-fn tmp(name: &str) -> PathBuf {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let d = std::env::temp_dir().join(format!("rig-test-{}-{n}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("tạo thư mục tạm");
-    d
+#[path = "../../gt-driver/tests/support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
+fn tmp(name: &str) -> TestDir {
+    TestDir::new(&format!("rig-test-{name}"))
 }
 
 fn rig(dir: &Path, args: &[&str]) -> Output {
@@ -715,7 +714,7 @@ fn ancestor_and_descendant_with_same_package_name_are_rejected() {
     assert!(!d.join("root").join("rig.lock").exists());
 }
 
-fn diamond(shared: &str, declared: &str, reverse: bool) -> PathBuf {
+fn diamond(shared: &str, declared: &str, reverse: bool) -> TestDir {
     let root = tmp("diamond");
     let mut deps = [(shared, shared), ("b", "b")];
     if reverse {
@@ -769,7 +768,7 @@ fn diamond_loads_shared_package_once() {
     assert_eq!(project.pkgs.iter().filter(|p| p.name == "a").count(), 1);
 }
 
-fn add_fixture(path: &str, header: &str) -> PathBuf {
+fn add_fixture(path: &str, header: &str) -> TestDir {
     let d = tmp("add");
     write(
         &d,
@@ -1149,7 +1148,7 @@ fn new_cleanup() {
     assert_eq!(std::fs::read(d.join("app/keep")).unwrap(), b"ok");
 }
 
-fn rigx_project() -> PathBuf {
+fn rigx_project() -> TestDir {
     let d = tmp("rigx");
     write(&d, "rig.toml", &manifest("app", &[]));
     write(&d, "src/lib.gt", "◈ ƒ f(x:i32)→i32 ! ∅ {x}\n");

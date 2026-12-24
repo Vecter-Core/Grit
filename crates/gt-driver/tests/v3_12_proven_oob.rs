@@ -2,6 +2,10 @@
 //! nên chốt biên của `s[0]` không được chứng minh/xoá; trước sửa (`b696d7a`/`e34de76`) `--checks=proven` xoá chốt ⇒ đọc OOB, thoát 0.
 //! Test động: cả `--checks=all` lẫn `--checks=proven` phải xanh và chương trình PHẢI abort (không đọc ngoài biên).
 #![cfg(feature = "llvm")]
+#[path = "support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 use gt_driver::native::{build_exe_profile, run_exe_timeout};
 use gt_driver::pipeline::{attestation, mir_dump};
 use gt_driver::{Options, RunEnd, check};
@@ -40,8 +44,7 @@ fn slice_length_fact_is_dropped_after_write_through_unique_borrow_under_proven()
         )
         .expect("check");
         assert!(res.verdict.allows_output(), "{checks:?}: phải xanh/vàng");
-        let dir = std::env::temp_dir().join(format!("gt-f07c-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("tạo");
+        let dir = TestDir::new("gt-f07c");
         let exe = dir.join(format!("p{checks:?}.exe"));
         {
             let art = res.open_gate().expect("cổng");

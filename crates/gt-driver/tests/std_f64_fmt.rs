@@ -3,6 +3,10 @@
 //! trên biên (±0, ±inf, NaN, 2^53, 1e22, 5e-324, MAX, MIN_POSITIVE, ngưỡng 1e-4/1e16), MỌI luỹ thừa 2 (trường hợp khoảng không đối xứng) và ngẫu nhiên.
 //! Chương trình thử đi qua cùng cổng gritc như mã người dùng; ca nhỏ so BA NGUỒN: mô hình Rust ≡ thông dịch MIR ≡ exe LLVM; ca lớn so từng byte stdout của exe.
 #![cfg(feature = "llvm")]
+#[path = "support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 #[path = "../../gt-mir/tests/support/progen.rs"]
 mod progen;
 
@@ -42,12 +46,6 @@ fn norm(v: &Option<String>) -> Option<String> {
     Some(s.to_string())
 }
 
-fn tmp_dir() -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("gt-stdf64-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("tạo thư mục");
-    dir
-}
-
 /// (giá trị thông dịch, giá trị llvm, stdout của exe). `interp_too = false` ⇒ bỏ thông dịch (ca lớn vượt nhiên liệu).
 type RunOut = (Option<String>, Option<String>, Vec<u8>);
 
@@ -68,7 +66,8 @@ fn run3(main: &str, tag: &str, interp_too: bool) -> Result<RunOut, String> {
         let art = res.open_gate().expect("cổng mở");
         attestation(&res, &mir_dump(art))
     };
-    let exe = tmp_dir().join(format!("{tag}.exe"));
+    let dir = TestDir::new("gt-stdf64");
+    let exe = dir.join(format!("{tag}.exe"));
     let art = res.take_gated().expect("cổng");
     build_exe_profile(&art, &exe, true, &att, gt_codegen_llvm::Opt::Dev)
         .map_err(|e| format!("backend lỗi (mã {}): {e}", e.exit_code()))?;

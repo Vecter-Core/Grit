@@ -1,16 +1,15 @@
 //! C1 Giai đoạn 2 (ADR-P2-06): `rig test --auto` sinh test từ hợp đồng `⊳ ⊲` của hàm CÔNG KHAI. NGOÀI TCB: chỉ TÌM lỗi, không cấp phép; phán quyết `gritc` không đổi.
 //! E2E qua tiến trình `rig`: dự án có hàm đúng (phải qua), hàm có `⊲` sai, hàm tràn số, hàm vi phạm `⊳` của hàm khác; kỳ vọng ĐÚNG hàm/loại abort bị báo,
 //! hàm đúng KHÔNG bị báo, và lỗi chỉ xảy ra ở đầu vào THOẢ `⊳` (đầu vào vi phạm `⊳` phải bị loại, không bị báo như lỗi của hàm).
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
-fn tmp(name: &str) -> PathBuf {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let d = std::env::temp_dir().join(format!("rig-auto-{}-{n}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("tạo thư mục tạm");
-    d
+#[path = "../../gt-driver/tests/support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
+fn tmp(name: &str) -> TestDir {
+    TestDir::new(&format!("rig-auto-{name}"))
 }
 
 fn write(dir: &Path, rel: &str, text: &str) {
@@ -19,7 +18,7 @@ fn write(dir: &Path, rel: &str, text: &str) {
     std::fs::write(p, text).expect("ghi");
 }
 
-fn project(name: &str, lib: &str) -> PathBuf {
+fn project(name: &str, lib: &str) -> TestDir {
     let d = tmp(name);
     write(
         &d,

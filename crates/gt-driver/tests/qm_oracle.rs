@@ -2,6 +2,10 @@
 //! trong vòng lặp `⟳` có biến thể, trong khối lồng) xen kẽ khai báo giá trị `Drop` (`D`, mỗi `drop` ghi `log ← log *% 31 +% id`). Một MÔ HÌNH Rust độc lập (không chung mã với compiler)
 //! tính giá trị và THỨ TỰ DROP: thoát sớm tại `?` lỗi phải drop mọi `D` đang sống, từ khối trong ra khối ngoài, ngược thứ tự khai báo, ĐÚNG MỘT LẦN (không rò, không double-drop).
 //! Nửa số chương trình dùng `Option` thay `Result`. Thông dịch MIR VÀ exe LLVM (dev, release, release-o2) phải khớp mô hình.
+#[path = "support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
 
@@ -284,8 +288,7 @@ fn run(src: &str, tag: &str) -> Vec<(String, Option<u64>)> {
             let art = res.open_gate().expect("cổng mở");
             attestation(&res, &mir_dump(art))
         };
-        let dir = std::env::temp_dir().join(format!("gt-qm-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("tạo thư mục");
+        let dir = TestDir::new("gt-qm");
         for (pname, prof) in [
             ("dev", gt_codegen_llvm::Opt::Dev),
             ("release", gt_codegen_llvm::Opt::Release),

@@ -6,6 +6,10 @@
 //! (`GRITRT_SECRET_REPORT`) đều phải khớp CẢ giá trị lẫn số lần xoá (đơn vị đếm không phụ thuộc cỡ).
 //! Chương trình bị `check` từ chối (bộ sinh có thể sai luật tĩnh) bị bỏ qua; đòi ≥ 75 % hạt giống được nhận và ngưỡng phủ từng dạng.
 #![cfg(feature = "llvm")]
+#[path = "support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
 
@@ -216,8 +220,7 @@ fn run(src: &str, tag: &str, exes: bool) -> Option<Vec<(String, Option<u64>, u64
             let art = res.open_gate().expect("cổng mở");
             attestation(&res, &mir_dump(art))
         };
-        let dir = std::env::temp_dir().join(format!("gt-v4-38c-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("tạo thư mục");
+        let dir = TestDir::new("gt-v4-38c");
         for (pname, prof) in [
             ("dev", gt_codegen_llvm::Opt::Dev),
             ("release", gt_codegen_llvm::Opt::Release),

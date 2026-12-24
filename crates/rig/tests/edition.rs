@@ -1,16 +1,15 @@
 //! C3 bước 1 Giai đoạn 2 (ADR-P2-01, duyệt 2026-11-23): khoá `edition` ở `[package]` của `rig.toml`.
 //! Luật: vắng ⇒ edition 1; `edition = 1` ⇒ như vắng (không đổi cú pháp/ngữ nghĩa edition 1); mọi giá trị khác (số chưa hỗ trợ, chuỗi, thập phân, âm, số 0 đầu,
 //! thừa ký tự) ⇒ TỪ CHỐI mã 11 (fail-closed: không đoán nghĩa của edition lạ); áp cho CẢ gói phụ thuộc; khoá lạ khác vẫn bị từ chối như trước.
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
-fn tmp(name: &str) -> PathBuf {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let d = std::env::temp_dir().join(format!("rig-edition-{}-{n}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("tạo thư mục tạm");
-    d
+#[path = "../../gt-driver/tests/support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
+fn tmp(name: &str) -> TestDir {
+    TestDir::new(&format!("rig-edition-{name}"))
 }
 
 fn write(dir: &Path, rel: &str, text: &str) {

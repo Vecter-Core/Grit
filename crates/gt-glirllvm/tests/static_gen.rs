@@ -2,6 +2,10 @@
 //! khởi tạo phụ thuộc nhau qua hàm (có khi bắc cầu, có khi tới static khai SAU), `main` cập nhật/đọc; thỉnh thoảng một static có khởi tạo tràn số
 //! (abort TRƯỚC `main`). Mỗi seed so BỐN đường: exe trực tiếp (MIR→LLVM) ≡ exe qua GLIR ≡ thông dịch GLIR ≡ thông dịch MIR; module GLIR qua verifier + IR Guard.
 //! Chỉ có MỘT static có thể abort ⇒ thứ tự khởi tạo giữa hai abort khác loại không được so (giới hạn công khai).
+#[path = "../../gt-driver/tests/support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 mod support;
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
@@ -202,8 +206,7 @@ fn static_programs_agree_on_four_paths() {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(120);
-    let dir = std::env::temp_dir().join(format!("gt-static-gen-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("thư mục");
+    let dir = TestDir::new("gt-static-gen");
     let (mut compared, mut aborted, mut fwd, mut trans) = (0usize, 0usize, 0usize, 0usize);
     let mut with_kind = [0usize; 5];
     let mut statics_total = 0usize;
@@ -296,7 +299,6 @@ fn static_programs_agree_on_four_paths() {
             with_kind[*k as usize] += 1;
         }
     }
-    let _ = std::fs::remove_dir_all(&dir);
     println!(
         "static_gen: {compared}/{seeds} seed so được; abort khởi tạo {aborted}; đọc static khai SAU {fwd}; phụ thuộc bắc cầu {trans}; số static trong module GLIR {statics_total}; theo loại [Int,Arr,Pt,Atom,Mtx] {with_kind:?}"
     );
