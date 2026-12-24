@@ -1,0 +1,4 @@
+// expect: fail E0702
+// note: bước có thể bằng 0
+ƒ f(m: u64, d: u64) ! ∅ { μn ≔ m; ⟳ n > d ↓ n { n ← n - d; } }
+ƒ main() ! ∅ { f(9u64, 1u64); }

@@ -1,0 +1,4 @@
+// expect: fail E0702
+// note: bước trừ quấn vòng
+ƒ f(m: u64, d: u64) ! ∅ ⊳ d > 0u64 { μn ≔ m; ⟳ n > 0u64 ↓ n { n ← n -% d; } }
+ƒ main() ! ∅ { f(9u64, 1u64); }

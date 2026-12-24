@@ -1,0 +1,4 @@
+// expect: fail E0702
+// note: cận của bước đo trước khi bước bị gán lại
+ƒ f(m: u64, z: u64) ! ∅ { μn ≔ m; μd ≔ 1u64; ⟳ n > 0u64 ↓ n { ⎇ d ≤ n { n ← n - d; } ⇝ { n ← 0u64; }; d ← z; } }
+ƒ main() ! ∅ { f(9u64, 1u64); }
