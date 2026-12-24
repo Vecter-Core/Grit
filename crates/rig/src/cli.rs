@@ -8,7 +8,9 @@ use crate::lock;
 use crate::project::{self, Project};
 use gt_driver::pipeline::{CheckResult, DEFAULT_CHECKS, Options};
 use gt_driver::render::human_report;
-use gt_driver::verdict::{RunEnd, check_exit_code, run_exit_code};
+#[cfg(feature = "llvm")]
+use gt_driver::verdict::RunEnd;
+use gt_driver::verdict::{check_exit_code, run_exit_code};
 use gt_resolve::SourceInput;
 use std::path::{Path, PathBuf};
 
