@@ -1,0 +1,86 @@
+# rig.lock — tạo bởi `rig lock`; KHÔNG sửa tay. Băm nội dung từng gói; lệch ⇒ rig từ chối build.
+version = 1
+
+[[package]]
+name = "bitops"
+version = "0.1.0"
+source = "path"
+deps = []
+hash = "sha256:0aef1bc3cdcc67a4fd709e456268f450c341ba2e744cc3d73671e9a1ad0b7872"
+
+[[package]]
+name = "checksum"
+version = "0.1.0"
+source = "path"
+deps = []
+hash = "sha256:de6074171af7c16ced65f1bb36f5c8102b4a8e332f6dd662b22d88ca31121d83"
+
+[[package]]
+name = "collections"
+version = "0.1.0"
+source = "path"
+deps = ["std"]
+hash = "sha256:527bba989edf2d32a7f1bccd678d5fd0474020b7be4cadad5a9102e9ab069d35"
+
+[[package]]
+name = "csv"
+version = "0.1.0"
+source = "path"
+deps = ["std"]
+hash = "sha256:bf83f3c6cab554f27af96a236ddb4d73831903b486ecc57df0a9be522945b351"
+
+[[package]]
+name = "datetime"
+version = "0.1.0"
+source = "path"
+deps = []
+hash = "sha256:a6181d0a15efc4c7e716613336f1aa8db7946f63a0f1ff9fd231c8a2cfc25bfe"
+
+[[package]]
+name = "encoding"
+version = "0.1.0"
+source = "path"
+deps = []
+hash = "sha256:d77e50e82c6c0aaf309c05fb12603e3b9a2e61eff2691291f86850d7e855a998"
+
+[[package]]
+name = "hashes"
+version = "0.1.0"
+source = "path"
+deps = ["bitops"]
+hash = "sha256:77addabd6b62bcd28ab12995ec9b8694fe8616051e451f67932c1f5598136530"
+
+[[package]]
+name = "json"
+version = "0.1.0"
+source = "path"
+deps = ["std"]
+hash = "sha256:5e19117f71f2dd6ad5718340b21df811cf8bac2cf3d680690b352d61a99fc3a6"
+
+[[package]]
+name = "logstat"
+version = "0.1.0"
+source = "root"
+deps = ["bitops", "checksum", "collections", "csv", "datetime", "encoding", "hashes", "json", "numfmt", "std", "strutil"]
+hash = "sha256:86c8712d1c21af88742277d2de4d3caa27dccc826b32b751b4b88a95f5853299"
+
+[[package]]
+name = "numfmt"
+version = "0.1.0"
+source = "path"
+deps = ["std"]
+hash = "sha256:a74ed7c057698447e99925ae6586e2b1315e7057c907367c8f0dd43050c42c2c"
+
+[[package]]
+name = "std"
+version = "0.1.0"
+source = "path"
+deps = []
+hash = "sha256:aeecb9eb88490e5b9fe02f10d36f6c74c25c969fdf9dd9ecac57c31c85d1005e"
+
+[[package]]
+name = "strutil"
+version = "0.1.0"
+source = "path"
+deps = ["std"]
+hash = "sha256:0f2886ac2388849cf1d7bd55845be3f7fc5fedd6b2cdb6246b13dfc62f498199"
