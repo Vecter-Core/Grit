@@ -1067,6 +1067,7 @@ Nguồn: Gemini và Codex đọc chéo, kiến trúc sư tái hiện rồi mới
 
 Chi tiết từng FB: `docs/FIELD_BUGS.md`; mọi mục có test đỏ ở commit trước bản sửa.
 
+- **DIFGEN** (0247b001, 75fce78b, 42a25dbd) — Ba bộ sinh Rust, hạt 621224–621247, hai lượt dev đạt 72/72 mỗi lượt (46,08 s và 51,39 s), cùng độ phủ. Bản trước FB-IFTMP-1 lệch 8/24 chương trình ô tạm. Đột biến tay khi hạ LLVM làm lệch 24/24 chương trình enum (đảo phép bằng 128 bit) và 2/24 XRC-DIF (so sánh nhỏ hơn có dấu thành không dấu). Đã hoàn nguyên.
 - **Một lỗi bỏ sót ở M6:** FB-STM-1 (move giá trị không Copy, kể cả `Secret`, ra khỏi `■`). Test tổ hợp 9 kiểu × cách dùng: 72 chương trình phải bị E0407, 162 phải được nhận; tắt bản sửa thì test này và `corpus_e2e` đỏ. Test tổ hợp còn bắt được chính bản sửa đầu báo một lỗi hai lần.
 - **Từ chối oan:** FB-IDXP-1 (mượn một phần của `■` hoặc của kết quả hàm). FB-ENUMW-1 (enum có payload `i128`).
 - **Năm mẫu** nhắm vào đột biến còn sống của EXPX, PATX và thông dịch GLIR.
