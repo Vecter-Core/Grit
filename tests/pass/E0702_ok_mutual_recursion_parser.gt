@@ -1,0 +1,6 @@
+// expect: pass
+// note: ADR-M8-01: expr → term → factor giữ nguyên `i`, factor → expr tiêu một byte; chu trình nào cũng có cạnh giảm
+ƒ expr(s: &[u8], i: usize) → usize ! ∅ ↓ s.len() - i { ⎇ i < s.len() { term(s, i) } ⇝ { i } }
+ƒ term(s: &[u8], i: usize) → usize ! ∅ ↓ s.len() - i { ⎇ i < s.len() { factor(s, i) } ⇝ { i } }
+ƒ factor(s: &[u8], i: usize) → usize ! ∅ ↓ s.len() - i { ⎇ i < s.len() ∧ s[i] == 40u8 { expr(s, i + 1usize) } ⇝ { i } }
+ƒ main() → usize ! ∅ { expr(&[40u8, 40u8, 49u8], 0usize) }

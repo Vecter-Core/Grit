@@ -76,9 +76,7 @@ fn an_increasing_or_unbounded_edge_stays_rejected_despite_other_strict_edges() {
         "ƒ a(n: u32) ! ∅ ↓ n { ⎇ n < 100u32 { b(n + 1u32); } }\nƒ b(n: u32) ! ∅ ↓ n { ⎇ n >= 2u32 { a(n - 2u32); } }",
     );
     // cạnh giữ nguyên nhưng độ đo có thể âm
-    rejected(
-        "ƒ a(n: i32) ! ∅ ↓ n { b(n); }\nƒ b(n: i32) ! ∅ ↓ n { ⎇ n > 0i32 { a(n - 1i32); } }",
-    );
+    rejected("ƒ a(n: i32) ! ∅ ↓ n { b(n); }\nƒ b(n: i32) ! ∅ ↓ n { ⎇ n > 0i32 { a(n - 1i32); } }");
 }
 
 /// Hai hàm đo theo tham số khác nhau, và hàm thứ ba ngoài chu trình không bị ảnh hưởng.

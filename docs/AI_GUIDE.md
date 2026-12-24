@@ -1,4 +1,4 @@
-<!-- TOKEN_PROXY: ~8960 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
+<!-- TOKEN_PROXY: ~9173 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
 # AI_GUIDE — viết chương trình Grit (gói ngữ cảnh TỰ CHỨA cho AI)
 Gặp lỗi `E0702`/`E0902`/`E0301`/`E0403` mà logic có vẻ đúng? Xem `docs/AI_PITFALLS.md` (mẫu hay viết sai, xếp theo tần suất, có TRƯỚC/SAU chạy thật).
 
@@ -132,7 +132,7 @@ cannot open
 }
 ƒ main() → u64 ! ∅ { fact(5u64, 100u32) }
 ```
-  Đệ quy tương hỗ (`expr→term→primary→expr`): mỗi hàm có `↓ budget` và mỗi lời gọi truyền `budget - 1`. `main` chạy trên ngăn xếp 256 MiB.
+  Đệ quy tương hỗ (`expr→term→primary→expr`): mỗi hàm có `↓` và mọi vòng gọi có ít nhất một lời gọi làm nó giảm (vd chỉ lời gọi tiêu đầu vào, hoặc chỉ lời gọi truyền `budget - 1`); các lời gọi còn lại được giữ nguyên. `main` chạy trên ngăn xếp 256 MiB.
 
 ## 6. Arena, Vec, HashMap, sắp xếp (bộ nhớ động)
 - `μar ≔ Arena::new();` (hiệu ứng `{mem}`). `Vec<'a, T>`/`Text<'a>`/`HashMap` đều trỏ vào Arena (CHIA SẺ: một Arena cho nhiều Vec). KHÔNG có free từng phần; Arena sống tới hết hàm. Dọn tài nguyên khi hết phạm vi: `⊐ Drop for T { ƒ drop(&!self) ! ∅ { … } }` (T cùng tệp, không tham số kiểu, không Copy; chạy theo thứ tự ngược khai báo, không chạy với giá trị đã move). **Phần tử Vec/HashMap không được cần drop** (E0318); các hàm của std (`get`, `pop`, `contains`, HashMap…) đòi thêm `T: Copy`: dùng số, bool, char, `&T`, struct có `⊐ Copy for T { }`, `std::Bytes`.
@@ -306,7 +306,7 @@ cannot open
 - **`core::exit` ở vị trí biểu thức**: kiểu `!` khớp mọi kiểu nên được dùng làm một nhánh: `data ≔ ⌥ inp.read_all() { Ok(f) ↦ f.bytes(), Err(_) ↦ { err.write_str("lỗi\n"); core::exit(2u32) } };`.
 - **Byte → `&str` (tên tệp đọc từ dữ liệu)**: `⌥ Text::from_utf8(&ar, bytes) { Some(t) ↦ { fs.open(t.as_str()) … }, None ↦ … }` (cần Arena; trả `None` nếu không phải UTF-8 hợp lệ).
 - **Sắp xếp struct**: `⊐ Ord for P { ƒ cmp(&self, o: &Self) → Ordering ! ∅ { self.k.cmp(&o.k) } }` (kèm `⊐ Copy for P { }`) rồi `sl.sort()`; `std::Bytes` đã là `Copy + Ord + Hash` (so theo byte).
-- **Đệ quy tương hỗ (parser)**: mọi hàm trong chu trình có `↓ budget` và mỗi lời gọi truyền `budget - 1`; nhánh `budget == 0` xử lý riêng (báo lỗi). Ngân sách vài nghìn đủ cho đề bài; ngăn xếp 256 MiB.
+- **Đệ quy tương hỗ (parser)**: mọi hàm trong chu trình có `↓`, mỗi vòng gọi có ít nhất một lời gọi giảm (lời gọi khác được giữ nguyên, không được tăng); với `↓ budget` thì nhánh `budget == 0` xử lý riêng (báo lỗi). Ngân sách vài nghìn đủ cho đề bài; ngăn xếp 256 MiB.
 - **Vòng lặp mà điều kiện dừng đổi qua hàm con** (`↓ n - pos` không chứng minh được): dùng nhiên liệu `μfuel ≔ len + 2usize; ⟳ fuel > 0usize ↓ fuel { …; fuel ← fuel - 1usize; }` rồi `core::fuel_left(fuel)`… hoặc thoát bằng `⊠;`.
 - **Đầu ra nhiều dòng**: mỗi `write_*` là một lời gọi hệ thống (stdout không đệm). Với đầu ra lớn hãy dựng vào `Vec<u8>` (`push_str/push_u64/push_i64/extend_from_slice`) rồi `out.write_bytes(v.as_slice())` MỘT lần. `Cap<ErrOut>` (stderr) chỉ có `write_str` và `write_u64`.
 - **`main` quá lớn** ⇒ ghi chú N0605 ("quá 24 biến cho miền quan hệ") và nhiều kiểm tra biên giữ lại lúc chạy (đúng nhưng chậm hơn): tách thành các hàm nhỏ. Dòng `backend: interpreter` của `check`/`rig build` chỉ là nhãn của giai đoạn kiểm; exe luôn là mã máy (llvm).
