@@ -352,8 +352,9 @@ Khi một phiên công cụ bị ngắt đột ngột, `.git/index`, ref `master
 
 - **Gọi qua giá trị hàm ở M6 (ADR-042, 2026-10-18):** kiểu hàm không mang region ⇒ kết quả buộc với MỌI đối số (sound, không complete): `pick2` (kết quả chỉ mượn từ `x`) qua giá trị hàm bị E0404 oan. Region trong `Ty::Fn` là việc Phase 2.
 
-## `⊐ <T: Copy> Copy for W<T>` với trường `Option<T>` bị từ chối oan (2026-10-18; R3, FB-17)
-- `find_impl` kiểm ràng buộc của impl ADT khác (`Option<T>: Copy` cần `T: Copy`) với scope RỖNG ⇒ `T: Copy` do người dùng khai báo không được công nhận qua `Option<_>` (và mọi ADT chung) ⇒ E0311 / E0401 oan. Chỉ mất tính đầy đủ, không mất an toàn (từ chối, không chấp nhận). Khoá bằng `gt-types/tests/copy_impl_bounds.rs::known_incompleteness_…`; cách vượt: tự viết trường bằng kiểu không đi qua ADT chung.
+## Copy có điều kiện và `Option::unwrap` (2026-12-24)
+
+- `find_impl` đã truyền ràng buộc hiện hành. Với impl trong prelude, `T: Copy` đủ để dùng lại `Option<T>` và khai Copy cho `W<T>` chứa trường đó. `Result<T, E>` cần cả hai tham số Copy.
 
 ## Nền tảng và tài nguyên (cập nhật sau kiểm toán ngoài)
 - **Linux x86_64** nay dựng và chạy được (backend LLVM thật + `gt-rt`), giữ nguyên Windows MSVC là nền tảng chính. Khoá `Mutex` ở Linux là khoá quay + nhường luồng (không phải SRWLOCK/futex): đúng hợp đồng ô khoá 8 byte, nhưng chưa được đo hiệu năng/tranh chấp; H7 (không có ThreadSanitizer/loom) vẫn áp dụng. IR sinh trên Linux (libLLVM 20.1.2) giống từng byte golden Windows (20.1.8) trừ hai dòng `target`.
@@ -363,7 +364,7 @@ Khi một phiên công cụ bị ngắt đột ngột, `.git/index`, ref `master
 
 
 ## Seed 1.0 — giới hạn của bề mặt ngôn ngữ/thư viện (nói thẳng; cách né)
-- `Option::is_some` và `Option::unwrap` chỉ là KHAI BÁO hợp đồng của prelude, không có thân MIR: gọi chúng trong chương trình chạy thật ⇒ backend LLVM từ chối (mã 3, "hàm không có thân MIR"). Né: `⌥ x { Some(v) ↦ …, None ↦ … }`, `unwrap_or`, `is_none` (std).
+- (Lịch sử Seed 1.0, đã thay đổi, xem FB-OPTCOPY-1) `Option::is_some` và `Option::unwrap` chỉ là KHAI BÁO hợp đồng của prelude, không có thân MIR: gọi chúng trong chương trình chạy thật ⇒ backend LLVM từ chối (mã 3, "hàm không có thân MIR"). Né: `⌥ x { Some(v) ↦ …, None ↦ … }`, `unwrap_or`, `is_none` (std).
 - `==`/`≠` chỉ cho số nguyên, `bool`, `char`, `&str` (FB-C13). Tuple, `&T`, `Option`, ADT: E0301. Né: so từng trường, `*a == *b`, `cmp(..).is_eq()` cho kiểu `Ord`.
 - Hàm của prelude KHÔNG có thân (bodiless) nên không thể bổ sung bằng Grit trong `lib/core`; hàm mới đặt trong `lib/std` (gói Rig `std`).
 - Mỗi lần sửa mã của gói Rig phải `rig lock` rồi mới `rig build/run` (khoá nội dung gói; rig từ chối khi lệch).

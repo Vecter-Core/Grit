@@ -102,7 +102,7 @@ cannot open
 ```
 - `⌥` phải VÉT CẠN (E0305); số nguyên/chuỗi luôn cần nhánh `_`. Tên trong pattern là biến MỚI (không được trùng tên khác: §10).
 - `⎇` là biểu thức: `x ≔ ⎇ c { 1u32 } ⇝ { 2u32 };`; nối chuỗi `⎇ a { … } ⇝ ⎇ b { … } ⇝ { … }`. Nhánh `⇝` có thể bỏ khi là câu lệnh.
-- Struct/enum chỉ dùng lại sau khi chuyển (move) nếu `⊐ Copy for T { }` (kiểu `Copy`: số, bool, char, `&T`, struct toàn trường Copy đã khai `Copy`); không thì E0401 (dùng sau move). `Option<T>`/`Result` Copy khi `T` Copy.
+- Struct/enum chỉ dùng lại sau khi chuyển (move) nếu `⊐ Copy for T { }` (kiểu `Copy`: số, bool, char, `&T`, struct toàn trường Copy đã khai `Copy`); không thì E0401 (dùng sau move). `Option<T>` là Copy khi `T: Copy`. `Result<T, E>` cần cả `T: Copy` và `E: Copy`. Với `Option<u8>`, nếu chưa chứng minh được `is_some()`, `unwrap()` kiểm tiền điều kiện lúc chạy và dừng với mã 70 khi gặp `None`. Dùng `⌥` để xử lý cả hai trường hợp.
 
 ## 5. Vòng lặp và đệ quy (nơi AI hay đỏ nhất) — mọi vòng lặp phải được CHỨNG MINH dừng
 - `⟳ cond { … }` (while): gritc tự suy ra khi `cond` so một biến với một cận VÀ thân đổi biến đó bằng bước hằng: `⟳ i < n { …; i ← i + 1usize; }`. Có `⊠;` (break) bên trong cũng được.

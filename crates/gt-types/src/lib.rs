@@ -69,6 +69,8 @@ pub struct TypesOutput {
     pub unsize: BTreeMap<NodeId, bool>,
     /// Bảng instance đã sắp xếp (lazy mono).
     pub instances: Vec<Instance>,
+    /// Chỉ cho thân Pre/Post của prelude generic, tách khỏi đồ thị hàm M8.
+    pub prelude_contract_instances: Vec<Instance>,
     /// Key of every fn with a body by NodeId (to read the instance table).
     pub fn_keys: BTreeMap<NodeId, String>,
     /// Bảng region của từng chữ ký hàm/thành viên (M4.5; M6 dùng lại).
@@ -211,6 +213,7 @@ fn empty_output(report: Report, resolve: ResolveOutput) -> TypesOutput {
         pat_modes: BTreeMap::new(),
         unsize: BTreeMap::new(),
         instances: Vec::new(),
+        prelude_contract_instances: Vec::new(),
         fn_keys: BTreeMap::new(),
         regions: BTreeMap::new(),
         db: TypeDb::default(),
@@ -252,6 +255,7 @@ pub fn check_program_with_edition(
             pat_modes: o.pat_modes,
             unsize: o.unsize,
             instances: o.instances,
+            prelude_contract_instances: o.prelude_contract_instances,
             fn_keys: o.fn_keys,
             regions: o.regions,
             db: o.db,
@@ -273,6 +277,7 @@ struct Outputs {
     pat_modes: BTreeMap<NodeId, bool>,
     unsize: BTreeMap<NodeId, bool>,
     instances: Vec<Instance>,
+    prelude_contract_instances: Vec<Instance>,
     fn_keys: BTreeMap<NodeId, String>,
     regions: BTreeMap<NodeId, RegionSig>,
     db: TypeDb,
@@ -368,7 +373,8 @@ fn run(resolve: &ResolveOutput, names: Vec<String>) -> Outputs {
             );
         }
     }
-    let instances = env.collect_instances(&bodies);
+    let (instances, prelude_contract_instances) =
+        env.collect_instances(&bodies, &prelude_contracts);
     let fn_keys: BTreeMap<NodeId, String> = bodies
         .iter()
         .filter(|b| b.body.is_some())
@@ -428,6 +434,7 @@ fn run(resolve: &ResolveOutput, names: Vec<String>) -> Outputs {
         pat_modes: env.out_pat_modes,
         unsize: env.out_unsize,
         instances,
+        prelude_contract_instances,
         fn_keys,
         regions: env.region_sigs,
         db: env.db,

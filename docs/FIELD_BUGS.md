@@ -1551,3 +1551,10 @@ Nguồn: kiến trúc sư, khi rà phần còn lại của FB-IDXP-1. BỎ SÓT:
 ### FB-ENUMW-1 (2026-12-24) — enum có payload `i128`/`u128` qua `check` nhưng LLVM từ chối dựng
 
 Nguồn: Codex (XRC-LOW2). `Option<i128>`, `⊔ E { A(i128), … }` ra E1101 ở cả ba hồ sơ vì mảng ô `i64` chỉ có căn lề 8, đường GLIR cũng vậy; không sinh tệp chạy sai. Nay ba nơi tính bố trí (`gt-layout`, codegen LLVM, `gt-glirgen`) dùng chung `gt_layout::EnumPayload`: biến thể cần căn 16 thì payload là `[k × i128]` ở byte 16, còn lại giữ nguyên `[k × i64]` ở byte 8 nên IR của enum cũ không đổi. Đối chiếu bằng `TargetData` của LLVM, ba mẫu `enumw_*` trên ba hồ sơ và ba đường GLIR, và bộ sinh refgen có enum `i128`.
+## FB-OPTCOPY-1 — Copy có điều kiện và lỗi build khi gọi unwrap (2026-12-24, đã sửa)
+
+- Trước `84b57e71`, prelude thiếu impl Copy cho Option và Result. Mẫu `tests/pass/option_result_copy.gt` ở `4df4fbb4` bị E0311 (trường struct) và E0309 (lặp phần tử mảng). Xem thêm FB-6 về E0902.
+- Sau khi thêm hai impl, `gritc check` nhận mẫu trên. Bảy mẫu âm vẫn có đúng một E0401 mỗi mẫu. Truyền `Option<Secret<T>>` vào hàm đòi Copy vẫn bị E0309 dù `T: Copy`. Không sửa luật Copy.
+- **Nguyên nhân.** Khi đối số trở thành Copy, M7 có thể chèn lời gọi kiểm tiền điều kiện lúc chạy. M4 bỏ qua callee prelude và danh sách symbol kỳ vọng chỉ xét hợp đồng prelude không generic. Vì vậy Guard chặn thân `Option<T0>::unwrap⊳0` đã đơn hình hoá.
+- **Sửa ở `1c3d94b8`.** M4 thu thập riêng các lời gọi hợp đồng prelude generic đã thế kiểu cụ thể, khử trùng và tính chung trần E0317. LLVM chỉ cho phép symbol thân Pre/Post tương ứng. GLIR ánh xạ chữ ký sang node thân hợp đồng. Giữ nguyên Guard và bảng instance hàm của M8.
+- **Hồi quy.** `prelude_lowered` kiểm hàm generic, impl trait, hằng, static, Option lồng và loại symbol thừa. `None` dừng ở tiền điều kiện với mã 70 trên thông dịch và LLVM dev, release, release-o2. Mẫu E0902 dùng struct không Copy để tiếp tục kiểm trường hợp không thể gọi hợp đồng lúc chạy.

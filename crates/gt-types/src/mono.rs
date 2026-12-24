@@ -19,7 +19,17 @@ pub struct Instance {
 }
 
 impl Env<'_> {
-    pub(crate) fn collect_instances(&mut self, bodies: &[FnBody<'_>]) -> Vec<Instance> {
+    pub(crate) fn collect_instances(
+        &mut self,
+        bodies: &[FnBody<'_>],
+        contracts: &[crate::BodyRef],
+    ) -> (Vec<Instance>, Vec<Instance>) {
+        let mut prelude = BTreeSet::new();
+        let generic_contracts: BTreeMap<_, _> = contracts
+            .iter()
+            .map(|b| (b.node, self.db.fn_params(b.node).len()))
+            .filter(|(_, arity)| *arity > 0)
+            .collect();
         // thứ tự tham số của mỗi hàm
         let mut params: BTreeMap<NodeId, Vec<ParamId>> = BTreeMap::new();
         let mut roots: Vec<NodeId> = Vec::new();
@@ -104,20 +114,6 @@ impl Env<'_> {
                     }
                     _ => continue,
                 };
-                if seen.len() > MAX_PROGRAM_INSTANCES {
-                    let at = bodies
-                        .iter()
-                        .find(|b| b.node == callee)
-                        .map_or(gt_span::Span::new(0, 0), |b| b.sig.span);
-                    self.err(
-                        "E0317",
-                        callee,
-                        at,
-                        format!("chương trình sinh quá {MAX_PROGRAM_INSTANCES} instance sau đơn hình hoá (bùng nổ tổ hợp kiểu)"),
-                    );
-                    capped = true;
-                    break;
-                }
                 if args.iter().any(|a| a.depth() > MAX_INSTANCE_DEPTH) {
                     if reported.insert(callee) {
                         let name = bodies
@@ -134,8 +130,26 @@ impl Env<'_> {
                     continue;
                 }
                 let ni = Instance { node: callee, args };
-                if params.contains_key(&callee) && seen.insert(ni.clone()) {
+                if generic_contracts.get(&callee) == Some(&ni.args.len())
+                    && !ni.args.iter().any(|a| a.has_param() || a.has_infer())
+                {
+                    prelude.insert(ni);
+                } else if params.contains_key(&callee) && seen.insert(ni.clone()) {
                     queue.push(ni);
+                }
+                if seen.len() + prelude.len() > MAX_PROGRAM_INSTANCES {
+                    let at = bodies
+                        .iter()
+                        .find(|b| b.node == callee)
+                        .map_or(gt_span::Span::new(0, 0), |b| b.sig.span);
+                    self.err(
+                        "E0317",
+                        callee,
+                        at,
+                        format!("chương trình sinh quá {MAX_PROGRAM_INSTANCES} instance sau đơn hình hoá (bùng nổ tổ hợp kiểu)"),
+                    );
+                    capped = true;
+                    break;
                 }
             }
             if capped {
@@ -143,7 +157,7 @@ impl Env<'_> {
             }
         }
         self.out_calls = calls;
-        seen.into_iter().collect()
+        (seen.into_iter().collect(), prelude.into_iter().collect())
     }
 }
 

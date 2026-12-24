@@ -3,8 +3,10 @@
 // (gt-driver có test khoá hai bản bằng nhau).
 #lang(option)
 ⊔ Option<T> { None, Some(T) }
+⊐ <T: Copy> Copy for Option<T> { }
 #lang(result)
 ⊔ Result<T, E> { Ok(T), Err(E) }
+⊐ <T: Copy, E: Copy> Copy for Result<T, E> { }
 #lang(range)
 ▢ Range<T> { start: T, end: T }
 #lang(range_inclusive)

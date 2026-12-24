@@ -5158,15 +5158,20 @@ pub fn expected_instances(t: &TypesOutput, bodies: &[Body]) -> Vec<String> {
             out.insert(gt_types::instance_name(&b.key, &[], &t.resolve.defs).0);
             continue;
         }
-        if matches!(b.kind, BodyKind::Pre | BodyKind::Post)
-            && t.file_name(b.sig_node) == "<prelude>"
-            && t.db.fn_params(b.sig_node).is_empty()
-        {
-            // hợp đồng của hàm PRELUDE không generic (vd `shl`: `⊳ n < 32`): prelude không có trong bảng instance
-            out.insert(gt_types::instance_name(&b.key, &[], &t.resolve.defs).0);
-            continue;
-        }
-        for i in t.instances.iter().filter(|i| i.node == b.sig_node) {
+        let instances = if t.file_name(b.sig_node) == "<prelude>" {
+            // Intrinsic không có symbol hàm. Chỉ thân hợp đồng được phép.
+            if !matches!(b.kind, BodyKind::Pre | BodyKind::Post) {
+                continue;
+            }
+            if t.db.fn_params(b.sig_node).is_empty() {
+                out.insert(gt_types::instance_name(&b.key, &[], &t.resolve.defs).0);
+                continue;
+            }
+            &t.prelude_contract_instances
+        } else {
+            &t.instances
+        };
+        for i in instances.iter().filter(|i| i.node == b.sig_node) {
             out.insert(gt_types::instance_name(&b.key, &i.args, &t.resolve.defs).0);
         }
     }

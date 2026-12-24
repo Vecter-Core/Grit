@@ -91,26 +91,31 @@ fn pred_key_decisions() {
             ),
             // local bị `&!` không có khoá vị từ (có thể bị đổi qua tham chiếu)
             (
-                "ƒ clear(x: &!Option<i32>) ! ∅ { *x ← None; }\nƒ f(μo: Option<i32>) → i32 ! ∅ { clear(&!o); ⎇ o.is_some() { clear(&!o); o.unwrap() } ⇝ { 0 } }",
+                "▢ N { v: i32 }\nƒ clear(x: &!Option<N>) ! ∅ { *x ← None; }\nƒ f(μo: Option<N>) → i32 ! ∅ { clear(&!o); ⎇ o.is_some() { clear(&!o); o.unwrap().v } ⇝ { 0 } }",
                 "pre:r",
+            ),
+            // như trên, payload Copy: giữ kiểm lúc chạy, không được coi là đã chứng minh
+            (
+                "ƒ clear(x: &!Option<i32>) ! ∅ { *x ← None; }\nƒ f(μo: Option<i32>) → i32 ! ∅ { clear(&!o); ⎇ o.is_some() { clear(&!o); o.unwrap() } ⇝ { 0 } }",
+                "pre:g",
             ),
         ],
     );
 }
 
 /// `key < 1024`: local thứ 1024 trở đi KHÔNG có khoá vị từ (id nguyên tử mã hoá `pi*1024 + key` sẽ trùng ô của vị từ kế). Quét số biến đệm quanh 1024:
-/// `o` ở local `pad + 1` (hiện tại; tạm cho `Some(1)` nằm SAU `o`), nên 1000..=1022 ⇒ chứng minh được (23 ca), 1023..=1029 (local 1024..=1030) ⇒ bị bác (7 ca).
+/// `o` ở local `pad + 1` (hiện tại; tạm cho `Some(N { v: 1 })` nằm SAU `o`; payload không Copy để ca bị bác là E0902), nên 1000..=1022 ⇒ chứng minh được (23 ca), 1023..=1029 (local 1024..=1030) ⇒ bị bác (7 ca).
 /// Biên chính xác ở local 1024: đột biến `<` → `<=` làm ca pad = 1023 thành "chứng minh" ⇒ 6 bác / 24 chứng minh. (Nếu cách hạ MIR đổi số hiệu local
 /// thì ĐẾM sẽ lệch: chỉnh lại hằng 23/7 cùng bài toán, KHÔNG nới.)
 #[test]
 fn locals_from_1024_have_no_predicate_key() {
     let (mut rejected, mut proven) = (Vec::new(), Vec::new());
     for pad in 1000..1030 {
-        let mut src = String::from("ƒ f() → i32 ! ∅ {\n");
+        let mut src = String::from("▢ N { v: i32 }\nƒ f() → i32 ! ∅ {\n");
         for k in 0..pad {
             src.push_str(&format!("  v{k} ≔ 0u8;\n"));
         }
-        src.push_str("  o ≔ Some(1);\n  ⎇ o.is_some() { o.unwrap() } ⇝ { 0 }\n}\n");
+        src.push_str("  o ≔ Some(N { v: 1 });\n  ⎇ o.is_some() { o.unwrap().v } ⇝ { 0 }\n}\n");
         match run_key(&src, "main::f").as_str() {
             "pre:r" => rejected.push(pad),
             "pre:x" => proven.push(pad),
