@@ -205,7 +205,7 @@ Quy tắc nền:
 ƒ main() → i32 ! ∅ { x ≔ 1.5f64; ⎇ x { 1 } ⇝ { 0 } }
 ```
 
-Mảng và lát: ở điểm ép kiểu (đối số, `≔` có kiểu, `⏎`, đuôi thân hàm (2026-11-30), đuôi từng nhánh `⎇`/`⌥`, trường struct, phần tử) `&a` (kiểu `&[T; N]`) tự ép thành `&[T]`, và `&!a` thành `&![T]` hoặc `&[T]` (ADR-C15, GÓI 12; như Rust). Ép KHÔNG thêm quyền ghi: `&a` không thành `&![T]`. Cắt `&a[1..]` vẫn dùng như cũ. Mảng không có phương thức `len`; lát có. Mảng gọi được thẳng phương thức của lát (`a.len()`, `a.sort()` với `μa`; ADR-C19).
+Mảng và lát: ở điểm ép kiểu (đối số, `≔` có kiểu, `⏎`, đuôi thân hàm (2026-11-30), đuôi từng nhánh `⎇`/`⌥`, trường struct, phần tử) `&a` (kiểu `&[T; N]`) tự ép thành `&[T]`, và `&!a` thành `&![T]` hoặc `&[T]` (ADR-C15, GÓI 12; như Rust). Ép KHÔNG thêm quyền ghi: `&a` không thành `&![T]`. Cắt `&a[1..]` vẫn dùng như cũ. Mảng không có phương thức `len`; lát có. Mảng gọi được thẳng phương thức của lát (`a.len()`, `a.sort()` với `μa`; ADR-C19). `Vec`: `v[i]`, `&v[i]`, `v[a..b]` đọc qua `as_slice()`; ghi vẫn dùng `as_mut_slice()` (ADR-C20).
 
 ```grit value=3
 ƒ len_of(xs: &[i32]) → usize ! ∅ { xs.len() }

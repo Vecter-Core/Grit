@@ -1672,3 +1672,9 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Chỉ nới:** chương trình trước đây đỏ E0309 nay được kiểm như dạng viết tay; không chương trình đang xanh nào đổi nghĩa (trước đó không có phương thức nào để chọn). Cả hai edition.
 **Kèm theo:** `⌥` trên đối tượng đã lỗi không còn chồng E0305 `{lỗi}` lên trước lỗi gốc (chỉ khi đã có lỗi).
 **Bằng chứng:** `tests/pass/slice_methods_on_arrays.gt`; `tests/fail/{E0308_sort_on_immutable_array,E0403_array_method_while_element_borrowed,E0404_array_method_returns_reference_to_local,E0701_array_len_loop_stands_still,E0309_match_on_missing_method_reports_only_the_method}.gt`. Đối chiếu một lần (không commit): 1 500 chương trình ngẫu nhiên so dạng `a.m()` với `(&[!]a[0..N]).m()`: cùng mã lỗi, cùng kết quả. Đột biến tay: mượn BẢN SAO của mảng ⇒ mẫu E0403 được nhận và 63/100 chương trình lệch.
+
+## ADR-C20 — Đánh chỉ số ĐỌC trên `Vec` (2026-12-24; lệnh coordinator: sửa từ chối oan không cần cú pháp mới)
+**Bối cảnh:** `v[i]` với `v: Vec<T>` bị E0301; phải viết `v.as_slice()[i]` hoặc `v.get(i)`.
+**Quyết định:** `v[i]` ≡ `(*v.as_slice())[i]` (cả `v[a..b]`): M4 ghi lời gọi `as_slice` ở nút chỉ số, M5 mượn CHUNG `v` rồi đánh chỉ số lát. Kiểm biên, mượn, move ra khỏi chỗ: y hệt dạng viết tay, không luật mới ở M6/M7. CHỈ đọc và mượn chung: ghi `v[i] ← x`, `&!v[i]`, phương thức `&!self` trên phần tử ⇒ E0308 như qua `&[T]`.
+**Để dành (cần quyết định riêng):** ghi qua `v[i]` (tương đương `as_mut_slice`, phải chọn mượn theo ngữ cảnh).
+**Bằng chứng:** `tests/pass/vec_index_reads.gt`; `tests/fail/{E0308_write_through_vec_index,E0308_unique_borrow_of_vec_element,E0403_push_while_vec_element_borrowed}.gt`. Đối chiếu một lần (không commit): 900 chương trình ngẫu nhiên `v[i]` ≡ `(*v.as_slice())[i]` cùng mã lỗi/kết quả/abort. Đột biến tay: mượn BẢN SAO của `Vec` ⇒ mẫu E0403 được nhận.

@@ -419,7 +419,43 @@ impl<'e, 'a> Checker<'e, 'a> {
         }
     }
 
-    fn record_pick_site(&mut self, node: NodeId, pick: &Pick, method_syntax: bool) {
+    /// ADR-C20: `base` là `Vec<T>` ⇒ ghi lời gọi `as_slice` ở nút chỉ số (M5 hạ thành lời gọi rồi đánh chỉ số lát) và trả `T`.
+    pub(crate) fn vec_index_elem(&mut self, e: &Expr, bt: &Ty, cur: &Ty) -> Option<Ty> {
+        if !self.is_vec(cur) {
+            return None;
+        }
+        let scope = self.scope.clone();
+        let pick = match self
+            .env
+            .lookup_method(&mut self.infer, bt, "as_slice", &scope)
+        {
+            Ok(p) => p,
+            Err(msg) => {
+                // `Vec` của prelude luôn có `as_slice`: thiếu là lỗi nội bộ, không được bỏ qua
+                self.err("E9901", e.id, e.span, msg);
+                return Some(Ty::Err);
+            }
+        };
+        for (t, tr) in &pick.bounds {
+            self.push_oblig(t.clone(), *tr, e.id, e.span);
+        }
+        self.record_pick(e.id, e.span, &pick);
+        self.record_pick_site(e.id, &pick, false);
+        if let Ty::Ref(_, inner) = &pick.ret
+            && let Ty::Slice(t) = &**inner
+        {
+            return Some((**t).clone());
+        }
+        self.err(
+            "E9901",
+            e.id,
+            e.span,
+            "lỗi nội bộ: `Vec::as_slice` không trả lát".to_string(),
+        );
+        Some(Ty::Err)
+    }
+
+    pub(crate) fn record_pick_site(&mut self, node: NodeId, pick: &Pick, method_syntax: bool) {
         let (target, generics) = match &pick.res {
             MethodRes::Impl {
                 impl_node,

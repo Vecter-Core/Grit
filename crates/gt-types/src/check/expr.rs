@@ -662,22 +662,28 @@ impl<'e, 'a> Checker<'e, 'a> {
         while let Ty::Ref(_, inner) = cur.clone() {
             cur = self.infer.shallow(&inner);
         }
-        let elem = match &cur {
-            Ty::Array(t, _) | Ty::Slice(t) => (**t).clone(),
-            Ty::Err => {
-                let _ = self.expr(index, None);
-                return Ty::Err;
-            }
-            other => {
-                let s = self.show(other);
-                self.err(
-                    "E0301",
-                    e.id,
-                    e.span,
-                    format!("không thể đánh chỉ số kiểu `{s}`"),
-                );
-                let _ = self.expr(index, None);
-                return Ty::Err;
+        // ADR-C20: `v[i]` trên `Vec` là `(*v.as_slice())[i]`: chỉ ĐỌC/mượn chung
+        let vec_elem = self.vec_index_elem(e, &bt, &cur);
+        let elem = if let Some(t) = vec_elem {
+            t
+        } else {
+            match &cur {
+                Ty::Array(t, _) | Ty::Slice(t) => (**t).clone(),
+                Ty::Err => {
+                    let _ = self.expr(index, None);
+                    return Ty::Err;
+                }
+                other => {
+                    let s = self.show(other);
+                    self.err(
+                        "E0301",
+                        e.id,
+                        e.span,
+                        format!("không thể đánh chỉ số kiểu `{s}`"),
+                    );
+                    let _ = self.expr(index, None);
+                    return Ty::Err;
+                }
             }
         };
         // chỉ số khoảng: `a..b`, `a..=b`, `a..`, `..b`, `..` cho phần tử kiểu slice

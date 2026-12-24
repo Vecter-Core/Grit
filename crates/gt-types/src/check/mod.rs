@@ -1273,6 +1273,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                 Some(Res::SelfValue) => false,
                 _ => false,
             },
+            ExprKind::Index { base, .. } if self.indexes_vec(base) => false,
             ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => {
                 match self.types.get(&base.id).map(|t| self.infer.resolve(t)) {
                     // V3-07: autoderef bóc MỌI lớp `Ref` ⇒ mọi lớp phải là `&!`; V4-02: và `base` không nằm sau `&` chia sẻ
@@ -1298,8 +1299,24 @@ impl<'e, 'a> Checker<'e, 'a> {
     /// V4-02 (D5): đường từ gốc tới chỗ `e` là DUY NHẤT — không có lớp deref nào đi qua tham chiếu `&` chia sẻ (kể cả `&` bọc ngoài một
     /// `&!`: `&&!T`, hay trường `&!T` của struct đứng sau `&`). Chỉ xét lớp con trỏ; độ bất biến của gốc `μ` do `place_mutable` xét. Con trỏ thô
     /// là điểm cắt (chỗ trỏ tới không thuộc đường). Biểu thức không phải chỗ (kết quả lời gọi…) sở hữu giá trị của nó ⇒ duy nhất.
+    pub(crate) fn is_vec(&self, t: &Ty) -> bool {
+        matches!(t, Ty::Adt(d, _) if self.env.db.adts.get(d).and_then(|a| a.lang) == Some(Lang::Vec))
+    }
+
+    /// `base` (sau mọi lớp tham chiếu) là `Vec`: `base[i]` chỉ đọc được (ADR-C20).
+    fn indexes_vec(&self, base: &Expr) -> bool {
+        let Some(mut t) = self.types.get(&base.id).map(|t| self.infer.resolve(t)) else {
+            return false;
+        };
+        while let Ty::Ref(_, inner) = t {
+            t = self.infer.resolve(&inner);
+        }
+        self.is_vec(&t)
+    }
+
     pub(crate) fn unique_path(&self, e: &Expr) -> bool {
         match &e.kind {
+            ExprKind::Index { base, .. } if self.indexes_vec(base) => false,
             ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => {
                 match self.types.get(&base.id).map(|t| self.infer.resolve(t)) {
                     Some(t @ Ty::Ref(..)) => Self::ref_chain_mut(&t) && self.unique_path(base),

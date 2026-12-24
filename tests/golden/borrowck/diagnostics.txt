@@ -125,6 +125,7 @@ E0403_place_root_reassigned_range | E0403 | `p ← &b;` | [] | con trỏ/lát c�
 E0403_place_root_reassigned_receiver | E0403 | `s ← &b;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
 E0403_place_root_reassigned_value | E0403 | `p ← &!b;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
 E0403_place_root_reassigned_via_subslice | E0403 | `arr[0usize..1usize][0usize] ← &z;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
+E0403_push_while_vec_element_borrowed | E0403 | `v.push(2u64)` | [khoản mượn bắt đầu ở đây @ `v[0usize]`] | mượn duy nhất `&!` `v` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_q87_bind_shared_then_unique_root | E0403 | `&!v` | [khoản mượn bắt đầu ở đây @ `&v`] | mượn duy nhất `&!` `v` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_q87_bind_unique_then_read_root | E0403 | `(*p).x` | [khoản mượn bắt đầu ở đây @ `P { x, y } ↦ { r ≔ (*p).x; *x ← 1; r }`] | dùng/mượn chung `p` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
 E0403_read_through_origin_while_reborrowed | E0403 | `*p` | [khoản mượn bắt đầu ở đây @ `&!*p`] | dùng/mượn chung `p` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau

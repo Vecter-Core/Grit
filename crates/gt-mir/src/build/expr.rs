@@ -456,7 +456,7 @@ impl Builder<'_> {
                 _ => b.temp_place(e, extend),
             },
             ExprKind::Field { base, name } => b.field_place(base, name, extend),
-            ExprKind::Index { base, index } => b.index_place(base, index, extend),
+            ExprKind::Index { base, index } => b.index_place(e, base, index, extend),
             ExprKind::Unary {
                 op: UnaryOp::Deref,
                 operand,
@@ -601,8 +601,27 @@ impl Builder<'_> {
         )
     }
 
-    fn index_place(&mut self, base: &Expr, index: &Expr, extend: bool) -> R<Place> {
-        let (p, ty) = self.autoderef_place(base, extend)?;
+    fn index_place(&mut self, e: &Expr, base: &Expr, index: &Expr, extend: bool) -> R<Place> {
+        let (mut p, mut ty) = self.autoderef_place(base, extend)?;
+        // ADR-C20: `v[i]` trên `Vec` = `(*v.as_slice())[i]`
+        if let Ty::Adt(_, args) = &ty
+            && let Some(site) = self.t.sites.get(&e.id).cloned()
+        {
+            let Some(elem) = args.last().cloned() else {
+                return ice("`Vec` thiếu đối số kiểu");
+            };
+            let rt = Ty::Ref(false, Box::new(ty.clone()));
+            let r = self.temp(rt.clone());
+            let rv = self.new_borrow(BorrowKind::Shared, p);
+            self.assign(Place::local(r), rv);
+            let st = Ty::Ref(false, Box::new(Ty::Slice(Box::new(elem.clone()))));
+            let s = self.temp(st.clone());
+            let op = self.operand_of(Place::local(r), &rt);
+            let c = Self::callee_of(&site);
+            self.emit_call(&Place::local(s), c, vec![op], vec![base.span], &st)?;
+            p = Place::local(s).project(PlaceElem::Deref);
+            ty = Ty::Slice(Box::new(elem));
+        }
         if !matches!(ty, Ty::Array(..) | Ty::Slice(_)) {
             return ice(format!("đánh chỉ số kiểu {ty:?}"));
         }
