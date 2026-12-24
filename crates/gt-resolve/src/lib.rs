@@ -181,6 +181,7 @@ fn resolve_inner(
     let file_names: Vec<String> = map.iter().map(|(_, f)| f.name().to_string()).collect();
     let texts: Vec<String> = map.iter().map(|(_, f)| f.text().to_string()).collect();
     let mut t = Tables::new(file_names, texts);
+    t.edition = edition;
     t.collect_prelude(prelude);
     for ((id, _), (m, p)) in map.iter().zip(mods.iter().zip(&parsed)) {
         t.collect_file(id, m, p);
