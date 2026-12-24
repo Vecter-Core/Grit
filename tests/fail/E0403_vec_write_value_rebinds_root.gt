@@ -1,0 +1,9 @@
+// expect: fail E0403
+// note: ADR-C20: giá trị không được đổi con trỏ mà chỗ đích đi qua
+ƒ set<'a, 'b>(r: &!Vec<'a, u64>, w: &!Vec<'a, u64>) ! ∅ {
+  μx: &!Vec<'a, u64> ≔ r;
+  x[0usize] ← { x ← w; 1u64 };
+}
+ƒ main() → u64 ! ∅ {
+  0u64
+}

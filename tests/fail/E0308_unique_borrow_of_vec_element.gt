@@ -4,8 +4,7 @@
 }
 ƒ main() → u64 ! {mem} {
   μar ≔ Arena::new();
-  μv ≔ Vec::new(&ar);
-  v.push(1u64);
+  v ≔ Vec::new(&ar);
   bump(&!v[0usize]);
-  v[0usize]
+  v.len() as u64
 }

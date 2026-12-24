@@ -458,29 +458,29 @@ impl<'e, 'a> Checker<'e, 'a> {
     /// ADR-C20: chỗ `e` sắp bị ghi/mượn `&!` ⇒ mọi `v[i]` của `Vec` trên đường tới gốc đi qua `as_mut_slice` (đòi chính `Vec` ghi
     /// được, `place_mutable` kiểm). Bỏ sót một điểm gọi không mở lỗ: M6 từ chối mượn `&!`/ghi qua lát chia sẻ (FB-REBOR-1).
     pub(crate) fn vec_index_for_write(&mut self, e: &Expr) {
-        match &e.kind {
-            ExprKind::Index { base, .. } => {
-                if self.indexes_vec(base)
-                    && let Some(bt) = self.types.get(&base.id).cloned()
+        if let ExprKind::Index { base, .. } = &e.kind {
+            if self.indexes_vec(base)
+                && let Some(bt) = self.types.get(&base.id).cloned()
+            {
+                let scope = self.scope.clone();
+                if let Ok(pick) =
+                    self.env
+                        .lookup_method(&mut self.infer, &bt, "as_mut_slice", &scope)
                 {
-                    let scope = self.scope.clone();
-                    if let Ok(pick) =
-                        self.env
-                            .lookup_method(&mut self.infer, &bt, "as_mut_slice", &scope)
-                    {
-                        self.record_pick(e.id, e.span, &pick);
-                        self.record_pick_site(e.id, &pick, false);
-                        self.vec_mut.insert(e.id);
-                    }
+                    self.record_pick(e.id, e.span, &pick);
+                    self.record_pick_site(e.id, &pick, false);
+                    self.vec_mut.insert(e.id);
                 }
-                self.vec_index_for_write(base);
             }
-            ExprKind::Field { base, .. } => self.vec_index_for_write(base),
-            ExprKind::Unary {
-                op: UnaryOp::Deref,
-                operand,
-            } => self.vec_index_for_write(operand),
-            _ => {}
+            self.vec_index_for_write(base);
+        }
+        if let ExprKind::Field { base, .. }
+        | ExprKind::Unary {
+            op: UnaryOp::Deref,
+            operand: base,
+        } = &e.kind
+        {
+            self.vec_index_for_write(base);
         }
     }
 

@@ -1,0 +1,34 @@
+// expect: pass
+// note: ADR-C20: `v[i] ← x`, `v[i].f ← x`, `&!v[i]` trên `Vec` = ghi qua `as_mut_slice()`; `x` đọc được `v`
+▢ P { a: u64, b: u64 }
+⊐ Copy for P { }
+▢ H<'a> { v: Vec<'a, u64> }
+ƒ bump(x: &!u64) ! ∅ {
+  *x ← *x +% 100u64;
+}
+ƒ first(v: &!Vec<u64>) ! ∅ {
+  v[0usize] ← v[0usize] +% 1u64;
+}
+ƒ main() → u64 ! {mem} {
+  μar ≔ Arena::new();
+  μv ≔ Vec::new(&ar);
+  v.push(3u64);
+  v.push(1u64);
+  v.push(2u64);
+  v[0usize] ← 7u64;
+  v[1usize] ← v[0usize] +% v[2usize];
+  v[v.len() - 1usize] ← v[1usize] *% 2u64;
+  bump(&!v[0usize]);
+  first(&!v);
+  μp ≔ Vec::new(&ar);
+  p.push(P { a: 1u64, b: 2u64 });
+  p[0usize].b ← p[0usize].a +% 40u64;
+  p[0usize] ← P { a: p[0usize].b, b: 5u64 };
+  μq ≔ Vec::new(&ar);
+  q.push([9u64, 8u64]);
+  q[0usize][1usize] ← 4u64;
+  μh ≔ H { v: Vec::new(&ar) };
+  h.v.push(6u64);
+  h.v[0usize] ← h.v[0usize] *% 3u64;
+  v[0usize] *% 1000000u64 +% v[1usize] *% 10000u64 +% v[2usize] *% 100u64 +% p[0usize].a +% q[0usize][1usize] +% h.v[0usize]
+}

@@ -143,6 +143,8 @@ E0403_tuple_read_while_unique | E0403 | `t.0` | [khoản mượn bắt đầu �
 E0403_unique_live_then_shared | E0403 | `&x` | [khoản mượn bắt đầu ở đây @ `&!x`] | dùng/mượn chung `x` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
 E0403_unique_vs_shared | E0403 | `&!x` | [khoản mượn bắt đầu ở đây @ `&x`] | mượn duy nhất `&!` `x` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_vec_slice_alive_across_push | E0403 | `v.push(2u64)` | [khoản mượn bắt đầu ở đây @ `v.as_slice()`] | mượn duy nhất `&!` `v` trong khi còn khoản mượn chung `&` đang được dùng về sau
+E0403_vec_write_value_rebinds_root | E0403 | `x ← w;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
+E0403_write_vec_while_element_borrowed | E0403 | `v[1usize]` | [khoản mượn bắt đầu ở đây @ `v[0usize]`] | mượn duy nhất `&!` `v` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0404_array_method_returns_reference_to_local | E0404 | `d ≔ [*x];` | [khoản mượn bắt đầu ở đây @ `d.head()`] | `d` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_bckstatic_a3 | E0404 | `s.r ← Option::Some(&x);` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_bckstatic_a3b | E0404 | `put(&!s.r, &x);` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
