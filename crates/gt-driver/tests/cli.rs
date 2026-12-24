@@ -1048,11 +1048,11 @@ fn enumw_native_profiles() {
 }
 
 #[test]
-fn msgx_static_names_variable_and_suggests_llvm() {
+fn msgx_static_spawn_suggests_llvm() {
     let p = write(
         &scratch("msgx_static"),
         "main.gt",
-        "■ LIMIT: u32 ≔ 7u32;\nƒ main() → u32 ! ∅ { LIMIT }\n",
+        "■ LIMIT: u32 ≔ 7u32;\nƒ worker(n: u32) ! ∅ { LIMIT; }\nƒ main() ! ∅ { spawn(worker, 1u32); }\n",
     );
     let o = gritc()
         .args(["run", "--backend=interpreter"])
@@ -1060,7 +1060,7 @@ fn msgx_static_names_variable_and_suggests_llvm() {
         .output()
         .expect("chạy");
     assert_eq!(code(&o), 2, "{}", err(&o));
-    for part in ["chưa hỗ trợ biến tĩnh ■", "LIMIT", "--backend=llvm"] {
+    for part in ["spawn", "--backend=llvm"] {
         assert!(err(&o).contains(part), "{}", err(&o));
     }
 }

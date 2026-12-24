@@ -520,14 +520,8 @@ fn decode_eq(
     }
 }
 
-/// ADR-P2-02 Q8 (S2d): thông dịch MIR KHÔNG có `■` (`Const::Item` của static ⇒ `Flow::Bug`), nên oracle GLIR≡MIR không có tham chiếu cho thân dùng
-/// static. Các thân đó bị LOẠI TƯỜNG MINH và ĐẾM (không im lặng coi là khớp; tham chiếu của chúng là exe MIR→LLVM, `corpus_exe`/`static_gen`).
-/// `STATIC_EXCLUDED`: instance có `Const::Item` của static NGAY TRONG thân; `STATIC_TRANSITIVE`: chạy thông dịch MIR trả đúng `Bug` "ngoài phạm vi"
-/// vì GỌI (bắc cầu) tới thân dùng static; mọi `Bug` khác vẫn bị bỏ qua như trước (không đếm vào khớp).
-static STATIC_EXCLUDED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-static STATIC_TRANSITIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-/// module có `■` mà khởi tạo ABORT: thông dịch GLIR chạy MỌI khởi tạo trước hàm được gọi (như exe abort trước `main`), nên mọi hàm của module đó
-/// abort; thông dịch MIR không có `■` ⇒ không so được — module bị loại tường minh và đếm.
+// Đếm instance dùng trực tiếp static trong tập ứng viên đối chiếu.
+static STATIC_DIRECT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static STATIC_INIT_ABORT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// ADR-P2-13 §3.4: thông dịch MIR KHÔNG có I/O (`Bug` "không có thân MIR cho $prelude::Cap<…>/File::…/Host::fs/root_*"), nên oracle không có tham chiếu cho thân
@@ -675,8 +669,7 @@ fn diff_src(
             continue;
         }
         if touches_static(&mir, b) {
-            STATIC_EXCLUDED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            continue;
+            STATIC_DIRECT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         if !inst.args.is_empty() {
             let c = per_body.entry(inst.node).or_default();
@@ -771,10 +764,7 @@ fn diff_src(
             let m = match m {
                 MO::Value(v) => Ok(v),
                 MO::Abort(k) => Err(k),
-                MO::Bug(msg) if msg.contains("chưa hỗ trợ biến tĩnh ■") => {
-                    STATIC_TRANSITIVE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    continue;
-                }
+                MO::Bug(msg) if msg.contains("biến tĩnh") => panic!("{msg}\n{src}"),
                 MO::Bug(msg) if is_io_bug(&msg) => {
                     io_bug = true;
                     continue;
@@ -912,13 +902,12 @@ fn glir_interpreter_agrees_with_the_mir_interpreter_on_boundary_inputs() {
     }
     eprintln!("GLIR_DIFF instances={bodies} generic={generic} runs={runs} aborts={aborts}");
     eprintln!(
-        "GLIR_DIFF static: thân loại tường minh (có `Const::Item` static trong thân)={} ; lượt MIR Bug do gọi bắc cầu tới thân dùng static={} ; module có khởi tạo static abort (loại)={}",
-        STATIC_EXCLUDED.load(std::sync::atomic::Ordering::Relaxed),
-        STATIC_TRANSITIVE.load(std::sync::atomic::Ordering::Relaxed),
+        "GLIR_DIFF static: thân xét (có `Const::Item` static trong thân)={} ; module có khởi tạo static abort (loại)={}",
+        STATIC_DIRECT.load(std::sync::atomic::Ordering::Relaxed),
         STATIC_INIT_ABORT.load(std::sync::atomic::Ordering::Relaxed)
     );
     assert!(
-        STATIC_EXCLUDED.load(std::sync::atomic::Ordering::Relaxed) >= 4
+        STATIC_DIRECT.load(std::sync::atomic::Ordering::Relaxed) >= 4
             && STATIC_INIT_ABORT.load(std::sync::atomic::Ordering::Relaxed) >= 1,
         "oracle không thấy thân dùng static / module khởi tạo abort: các mẫu glir_static_* bị bỏ?"
     );

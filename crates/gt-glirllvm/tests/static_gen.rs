@@ -1,6 +1,6 @@
-//! ADR-P2-02 Q8 bước S4 — bộ sinh `static_gen`: chương trình MỘT luồng có 1–4 `■` (số nguyên, mảng, struct, `Atomic<u32>`, `Mutex<u32, L>` + `with` hằng),
+//! ADR-P2-02 Q8 bước S4 — bộ sinh `static_gen`: chương trình MỘT luồng có 3 static kiểm tra và 1–4 `■` (số nguyên, mảng, struct, `Atomic<u32>`, `Mutex<u32, L>` + `with` hằng),
 //! khởi tạo phụ thuộc nhau qua hàm (có khi bắc cầu, có khi tới static khai SAU), `main` cập nhật/đọc; thỉnh thoảng một static có khởi tạo tràn số
-//! (abort TRƯỚC `main`). Mỗi seed so BA đường: exe trực tiếp (MIR→LLVM) ≡ exe qua GLIR ≡ thông dịch GLIR; module GLIR qua verifier + IR Guard.
+//! (abort TRƯỚC `main`). Mỗi seed so BỐN đường: exe trực tiếp (MIR→LLVM) ≡ exe qua GLIR ≡ thông dịch GLIR ≡ thông dịch MIR; module GLIR qua verifier + IR Guard.
 //! Chỉ có MỘT static có thể abort ⇒ thứ tự khởi tạo giữa hai abort khác loại không được so (giới hạn công khai).
 mod support;
 use gt_driver::{Options, RunEnd, check};
@@ -137,8 +137,18 @@ fn make(seed: u64) -> Prog {
         );
         src = lines.join("\n") + "\n";
     }
+    // Khởi tạo hai lần làm tăng COUNT. Drop nhầm cuối main gây tràn.
+    src.push_str(
+        "▢ Watch { n: u8 }
+⊐ Drop for Watch { ƒ drop(&!self) ! ∅ { self.n ← big(self.n); } }
+■ WATCH: Watch ≔ Watch { n: 200u8 };
+■ COUNT: Atomic<u32> ≔ Atomic::new(0u32);
+ƒ tick() → u32 ! ∅ { COUNT.fetch_add(1u32, AtomicOrdering::SeqCst) }
+■ ONCE: u32 ≔ tick();
+",
+    );
     // main: chuỗi biểu thức (không cần local mutable): a{k+1} = a{k} +% (…) với số học bao quanh u64
-    src.push_str("ƒ main() → u64 ! {lock(Lo)} {\n  a0 ≔ 0u64;\n");
+    src.push_str("ƒ main() → u64 ! {lock(Lo)} {\n  a0 ≔ WATCH.n as u64 +% ONCE as u64 +% COUNT.load(AtomicOrdering::SeqCst) as u64;\n");
     let mut k = 0;
     let mut step = |src: &mut String, e: String| {
         src.push_str(&format!("  a{} ≔ a{k} +% ({e});\n", k + 1));
@@ -187,7 +197,7 @@ fn make(seed: u64) -> Prog {
 }
 
 #[test]
-fn static_programs_agree_on_three_paths() {
+fn static_programs_agree_on_four_paths() {
     let seeds: u64 = std::env::var("GT_STATIC_GEN_SEEDS")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -254,6 +264,20 @@ fn static_programs_agree_on_three_paths() {
                 p.src
             ));
             continue;
+        }
+        match support::mir_obs(art, 2_000_000) {
+            support::MirRef::Run(m) => {
+                let end = m.abort.map_or(RunEnd::Normal, RunEnd::Aborted);
+                assert!(
+                    m.status == Ok(if p.aborts { 70 } else { 0 })
+                        && end == g.end
+                        && m.value == g.value,
+                    "seed {seed}: MIR {end:?} {:?} ≠ exe {g:?}\n{}",
+                    m.value,
+                    p.src
+                );
+            }
+            support::MirRef::Skip(e) => panic!("seed {seed}: MIR {e}\n{}", p.src),
         }
         let expect_abort = p.aborts;
         if matches!(g.end, RunEnd::Aborted(_)) != expect_abort {

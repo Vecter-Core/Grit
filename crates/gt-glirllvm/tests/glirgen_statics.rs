@@ -54,6 +54,15 @@ fn three_ways(name: &str) -> (support::Both, gt_driver::runner::RunReport) {
     if let Some(i) = glir_interp(&b, signed) {
         assert!(same(&i, &g), "{name}: thông dịch GLIR {i:?} ≠ exe {g:?}");
     }
+    if name.starts_with("glir_static_") && name != "glir_static_spawn_worker.gt" {
+        match support::mir_obs(art, 2_000_000) {
+            support::MirRef::Run(m) => {
+                let end = m.abort.map_or(RunEnd::Normal, RunEnd::Aborted);
+                assert_eq!((end, m.value), (g.end.clone(), g.value.clone()), "{name}");
+            }
+            support::MirRef::Skip(e) => panic!("{name}: MIR {e}"),
+        }
+    }
     let _ = std::fs::remove_dir_all(&dir);
     (b, g)
 }
