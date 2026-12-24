@@ -81,6 +81,7 @@
 
 ## gt-types (M4, ADR-018)
 - **Literal ngoài phạm vi kiểu (`x: u8 ≔ 300`) QUA M4** — theo spec đó là E0601 của M7 (ADR-018 mục 6); tới khi M7 xong chưa có gì chặn. Literal vượt `u128` thì E0301.
+- **So khớp kiểu `!`** (2026-12-24): dù kiểu `!` không có giá trị, `⌥ x {}` vẫn bị báo E0305. Cần nhánh `_`, ví dụ `ƒ f(x: !) → i32 ! ∅ { ⌥ x { _ ↦ 0 } }`.
 - **Thiếu đường trả về** (`ƒ f() → i32 { x; }`, `⎇` không `⇝` ở đuôi) QUA M4 — E0307 thuộc M5. Hàm `→ !`: M4 chỉ yêu cầu thân có kiểu `!`; "mọi đường đều phân kỳ" do M5.
 - **Chưa bắt buộc "trait phải thấy được trong phạm vi"** để gọi phương thức: mọi `⊐` đều thấy. **Generics của trait** (`⊏ T<U>`) chưa dùng được; không kiểu liên kết, không `dyn`, không specialization.
 - **Thân hàm trong prelude KHÔNG được kiểm** (tin chữ ký; prelude là mã tin cậy, lib/core thật ở M12). `#lang` chỉ nhận option/copy/range/secret/cap.
@@ -249,7 +250,7 @@ Lập luận từng nhóm (KHÔNG phải chứng minh):
   bảo thủ — `Box<T>: Send` khi `T: Send` là đúng nhưng chưa làm); `Cell`/`Mutex`/`Vec` không chứa được `Owned` (E0318). `Arena::alloc` của kiểu
   CỤ THỂ có Drop/`Owned` bị E0318; qua tham số kiểu generic thì chưa bắt được — hậu quả chỉ là RÒ RỈ (drop không chạy), không mất an toàn bộ nhớ.
 - **`spawn` không có `join`:** chương trình kết thúc khi `main` trả về, luồng còn chạy bị dừng cùng tiến trình; hộp tham số của `spawn` không giải phóng (rò rỉ có chủ đích, nhỏ).
-- **Thứ tự khởi tạo `static`** (FB-C21, đã sửa): theo bao đóng BẮC CẦU qua đồ thị gọi/giá trị hàm của initializer; vòng phụ thuộc ⇒ `Unsupported` (mã 3). Bảo thủ: hàm chỉ NHẮC tới `g` cũng tạo cạnh (có thể từ chối nhầm một vòng giả; không bao giờ bỏ sót). Thông dịch không chạy được `■` nào (ICE "hằng ngoài phạm vi") nên đối chiếu thông dịch≡exe không áp dụng cho static.
+- **Thứ tự khởi tạo `static`** (FB-C21, đã sửa): theo bao đóng BẮC CẦU qua đồ thị gọi/giá trị hàm của initializer; vòng phụ thuộc ⇒ `Unsupported` (mã 3). Bảo thủ: hàm chỉ NHẮC tới `g` cũng tạo cạnh (có thể từ chối nhầm một vòng giả; không bao giờ bỏ sót). Thông dịch chưa hỗ trợ đọc biến tĩnh `■` (ICE, mã 2, gợi ý `--backend=llvm`) nên đối chiếu thông dịch≡exe không áp dụng cho static.
 - **TSan không dùng được** với toolchain MSVC hiện tại: đa luồng được kiểm bằng chạy lặp (4 luồng × 1000 lần, 68/68 vòng đúng) chứ không bằng bộ phát hiện đua dữ liệu. Không thay được chứng minh tuyệt đối.
 - **Chỉ x86_64-pc-windows-msvc**, LLVM 20.1.8 liên kết động (`LLVM-C.dll` trên PATH khi chạy gritc backend llvm; exe sinh ra KHÔNG cần).
 - **M10 "đạt có điều kiện" (duyệt 2026-10-13):** `gt-guard` và `gt-codegen-llvm` CHƯA qua đột biến; chỉ có hồ sơ `dev` (-O0, mọi Assert giữ). Chứng cứ thay thế: test đối chiếu thông dịch ≡ llvm, IR dựng tay cho Guard, golden IR, mẫu đa luồng. Hồ sơ `release` (-O2) KHÔNG có: sau tối ưu IR khác IR Guard đã kiểm ⇒ bộ tối ưu LLVM nằm trong TCB; cần ADR riêng trước khi làm.
