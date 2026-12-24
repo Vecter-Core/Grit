@@ -760,6 +760,10 @@ impl Env {
         } else {
             None
         };
+        let self_step = match relation {
+            None => l.as_ref().and_then(|l| self.self_step(v, l)),
+            Some(_) => None,
+        };
         // tính zone TRƯỚC khi ghi khoảng mới (cần khoảng cũ của y khi y == v)
         let zi = self.zv.get(&v).copied();
         if let (Some(i), Some((k, c))) = (zi, scaled) {
@@ -779,6 +783,12 @@ impl Env {
                 None => self.zone.forget(i),
             },
             (Some(_), None) if scaled.is_some() => {}
+            (Some(i), None) if crate::analysis::sum_rel_on() && self_step.is_some() => {
+                // ADR-M8-03: `v := v + r` ⇒ mọi quan hệ zone của `v` dịch trong khoảng của `r` (đọc TRƯỚC khi ghi khoảng mới).
+                if let Some((lo, hi)) = self_step {
+                    self.zone.shift_range(i, lo, hi);
+                }
+            }
             (Some(i), None) => {
                 self.zone.forget(i);
                 if crate::analysis::sum_rel_on()
@@ -801,6 +811,27 @@ impl Env {
             }
         }
         self.reduce();
+    }
+
+    /// ADR-M8-03: vế phải là `v + r` (`v` hệ số đúng +1, `r` = hằng và `±x` khác `v`) thì trả khoảng của `r`; phía không hữu hạn hoặc
+    /// ngoài `i128` là `None` (bỏ cận phía đó). `None` ngoài cùng: không phải dạng này.
+    fn self_step(&self, v: VarId, l: &Lin) -> Option<(Option<i128>, Option<i128>)> {
+        if !l.vars.contains(&(1, v)) {
+            return None;
+        }
+        let mut rest = Interval::point(l.c);
+        for (s, x) in &l.vars {
+            if *x == v {
+                continue;
+            }
+            let ix = self.interval(*x);
+            rest = rest.add(if *s > 0 { ix } else { ix.neg() });
+        }
+        let edge = |b: B| match b {
+            B::Fin(x) => i128_of(x),
+            _ => None,
+        };
+        Some((edge(rest.lo), edge(rest.hi)))
     }
 
     /// R9 §3: sau `v := c + Σ ±x` (zone của `v` đã quên), với mỗi `y` hệ số +1 thêm `v − y ∈ c + Σ_{x≠y} ±khoảng(x)`.
