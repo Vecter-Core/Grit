@@ -283,7 +283,7 @@ impl<'t> Builder<'t> {
         l
     }
 
-    fn register(&mut self, l: Local, nd: bool, want: FrameKind) {
+    pub(super) fn register(&mut self, l: Local, nd: bool, want: FrameKind) {
         // frame gần nhất có loại `want`; không có (vd tạm ở mức hàm) thì frame trên cùng
         let idx = self
             .frames
@@ -354,7 +354,7 @@ impl<'t> Builder<'t> {
         Ok(())
     }
 
-    fn pop_frame(&mut self) -> R<()> {
+    pub(super) fn pop_frame(&mut self) -> R<()> {
         let d = self.frames.len().saturating_sub(1);
         self.exit_to(d)?;
         self.frames.pop();
