@@ -1105,3 +1105,7 @@ Nguồn: FREJ2 (Codex viết 4 dự án nhiều tệp, 24/34 chẩn đoán gây 
 M7 kiểm khả năng ghi qua tham chiếu chung trước khi dùng bộ chứng minh. Đồ thị MIR tính cả hằng, impl trait, hàm huỷ và giá trị hàm. Bất biến nằm trong CFG của hàm, được nhận diện từ biến tạm của Assert. Vị từ chỉ đọc biến tĩnh vẫn phải được kiểm lại sau khi trạng thái thay đổi.
 
 Chín mẫu fail chỉ báo E0902 ở cả ba chế độ checks. Đột biến tay bỏ phát chẩn đoán khiến cả chín được nhận. Không có từ chối mới khi so sánh 712 đầu vào gritc và 23 gói rig. `gt-oblig` qua 153 test, bốn bộ test driver qua 9 test. Không chạy cổng đầy đủ.
+
+### RUNARGS (2026-12-24) — `gritc run tệp -- …`, `rig run -- …`
+
+Nguồn: FREJ2, phải tự tìm rồi gọi tệp exe để truyền đối số. Mọi thứ sau `--` tới chương trình nguyên vẹn (rỗng, có dấu cách, `--`, trông như cờ). Lệnh khác `run` vẫn coi `--` là đối số lạ; thông dịch không có I/O nên từ chối, mã 3.

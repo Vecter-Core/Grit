@@ -41,7 +41,7 @@ mod gt_codegen_llvm {
     }
 }
 
-const USAGE: &str = "dùng: gritc <lệnh> …\n  gritc check <tệp|thư mục> [--json] [--deny-yellow] [--checks=all|proven (mặc định: all; proven là THỬ NGHIỆM: xoá check đã chứng minh, in ghi chú N0606, không dùng với release)] [--term=ranking (THỬ NGHIỆM R8: gỡ E0701 khi kernel chứng nhận hàm xếp hạng, ghi chú N0607, không dùng với release; --verbose in hàm xếp hạng)]\n  gritc build <tệp|thư mục> [-o ra.exe|ra.gtmir] [--backend=llvm|interpreter (mặc định: llvm nếu bản dựng có)] [--profile=dev|release|release-o2 (mặc định: dev; release và release-o2 đã có bằng chứng thực nghiệm dev≡release, KHÔNG phải chứng minh: ADR-036 §9)] [--json] [--deny-yellow] [--checks=all|proven (mặc định: all; proven là THỬ NGHIỆM: xoá check đã chứng minh, in ghi chú N0606, không dùng với release)] [--term=ranking (THỬ NGHIỆM R8: gỡ E0701 khi kernel chứng nhận hàm xếp hạng, ghi chú N0607, không dùng với release; --verbose in hàm xếp hạng)]\n  gritc run   <tệp|thư mục> [--backend=llvm|interpreter (mặc định: llvm nếu bản dựng có)] [--profile=dev|release|release-o2 (mặc định: dev; release và release-o2 đã có bằng chứng thực nghiệm dev≡release, KHÔNG phải chứng minh: ADR-036 §9)] [--json] [--deny-yellow] [--checks=all|proven (mặc định: all; proven là THỬ NGHIỆM: xoá check đã chứng minh, in ghi chú N0606, không dùng với release)] [--term=ranking (THỬ NGHIỆM R8: gỡ E0701 khi kernel chứng nhận hàm xếp hạng, ghi chú N0607, không dùng với release; --verbose in hàm xếp hạng)]\n  gritc explain <mã>\n  gritc fmt <tệp> [--check]\n  gritc lsp      (máy chủ LSP qua stdio: chẩn đoán + định dạng; xem editors/vscode)\n  gritc doctor   (kiểm môi trường: LLVM, runtime, trình liên kết, thư mục tạm; dựng và chạy thử một chương trình)\n  gritc --version\nMã thoát: 0 qua | 1 ĐỎ (hoặc VÀNG khi --deny-yellow) | 2 ICE | 3 lỗi dùng/IO | run: 70 abort, 71 hết giới hạn bộ chạy, 100+s trạng thái chương trình\n";
+const USAGE: &str = "dùng: gritc <lệnh> …\n  gritc check <tệp|thư mục> [--json] [--deny-yellow] [--checks=all|proven (mặc định: all; proven là THỬ NGHIỆM: xoá check đã chứng minh, in ghi chú N0606, không dùng với release)] [--term=ranking (THỬ NGHIỆM R8: gỡ E0701 khi kernel chứng nhận hàm xếp hạng, ghi chú N0607, không dùng với release; --verbose in hàm xếp hạng)]\n  gritc build <tệp|thư mục> [-o ra.exe|ra.gtmir] [--backend=llvm|interpreter (mặc định: llvm nếu bản dựng có)] [--profile=dev|release|release-o2 (mặc định: dev; release và release-o2 đã có bằng chứng thực nghiệm dev≡release, KHÔNG phải chứng minh: ADR-036 §9)] [--json] [--deny-yellow] [--checks=all|proven (mặc định: all; proven là THỬ NGHIỆM: xoá check đã chứng minh, in ghi chú N0606, không dùng với release)] [--term=ranking (THỬ NGHIỆM R8: gỡ E0701 khi kernel chứng nhận hàm xếp hạng, ghi chú N0607, không dùng với release; --verbose in hàm xếp hạng)]\n  gritc run   <tệp|thư mục> [--backend=llvm|interpreter (mặc định: llvm nếu bản dựng có)] [--profile=dev|release|release-o2 (mặc định: dev; release và release-o2 đã có bằng chứng thực nghiệm dev≡release, KHÔNG phải chứng minh: ADR-036 §9)] [--json] [--deny-yellow] [--checks=all|proven (mặc định: all; proven là THỬ NGHIỆM: xoá check đã chứng minh, in ghi chú N0606, không dùng với release)] [--term=ranking (THỬ NGHIỆM R8: gỡ E0701 khi kernel chứng nhận hàm xếp hạng, ghi chú N0607, không dùng với release; --verbose in hàm xếp hạng)] [-- đối số của chương trình]\n  gritc explain <mã>\n  gritc fmt <tệp> [--check]\n  gritc lsp      (máy chủ LSP qua stdio: chẩn đoán + định dạng; xem editors/vscode)\n  gritc doctor   (kiểm môi trường: LLVM, runtime, trình liên kết, thư mục tạm; dựng và chạy thử một chương trình)\n  gritc --version\nMã thoát: 0 qua | 1 ĐỎ (hoặc VÀNG khi --deny-yellow) | 2 ICE | 3 lỗi dùng/IO | run: 70 abort, 71 hết giới hạn bộ chạy, 100+s trạng thái chương trình\n";
 
 #[derive(Debug)]
 struct Cli {
@@ -58,6 +58,8 @@ struct Cli {
     profile: gt_codegen_llvm::Opt,
     /// edition của ngôn ngữ (`--edition=N`, mặc định 1; ADR-P2-01/09)
     edition: u32,
+    /// đối số của chương trình (`gritc run … -- đối số`)
+    run_args: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +98,7 @@ fn parse(args: &[String]) -> Result<Cli, String> {
         backend: default_backend(),
         profile: gt_codegen_llvm::Opt::Dev,
         edition: 1,
+        run_args: Vec::new(),
     };
     while let Some(a) = it.next() {
         let applicable = match a.split('=').next().unwrap_or_default() {
@@ -110,6 +113,9 @@ fn parse(args: &[String]) -> Result<Cli, String> {
             return Err(format!("lệnh {} không nhận {a}", cli.cmd));
         }
         match a.as_str() {
+            "--" if cli.cmd == "run" => {
+                cli.run_args = it.by_ref().cloned().collect();
+            }
             "--json" => cli.json = true,
             "--deny-yellow" => cli.deny_yellow = true,
             "--check" => cli.fmt_check = true,
@@ -361,7 +367,12 @@ fn run_llvm(
     let exe = dir.join("prog.exe");
     let att = crate::pipeline::attestation(res, &crate::pipeline::mir_dump(art));
     let r = match crate::native::build_exe_profile(art, &exe, true, &att, cli.profile) {
-        Ok(_) => Ok(crate::native::run_with_output(&exe, None, cli.json)),
+        Ok(_) => Ok(crate::native::run_with_output(
+            &exe,
+            &cli.run_args,
+            None,
+            cli.json,
+        )),
         Err(e) => Err(native_failure(res, cli, &e)),
     };
     let _ = std::fs::remove_dir_all(&dir);
@@ -429,6 +440,11 @@ fn cmd_run(cli: &Cli) -> i32 {
     let Some(path) = &cli.path else {
         return usage_err("thiếu đường dẫn");
     };
+    if cli.backend == Backend::Interpreter && !cli.run_args.is_empty() {
+        return usage_err(
+            "bộ thông dịch không có I/O nên không nhận đối số chương trình; dùng --backend=llvm",
+        );
+    }
     let inputs = match load(path) {
         Ok(i) => i,
         Err(e) => return usage_err(&e),
