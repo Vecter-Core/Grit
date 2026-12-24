@@ -1686,9 +1686,14 @@ impl<'a> Ctx<'a> {
     /// ADR-M8-07: độ dài của tham chiếu lát mà `rv` tạo ra: tái mượn `&*x`, lát con `&x[a..b]` (biên đã được `Assert` ⇒ `b − a`), sao chép
     /// hay ép `&[T; N]` thành `&[T]`. `None`: không biết.
     fn ref_len(&self, st: &AState, rv: &Rvalue) -> Option<Term> {
+        // tái mượn/chép THẲNG một tham số lát: để nguyên như cũ (chung nguyên tử qua `root_of`, hoặc cờ nghiên cứu R9 §2)
+        let slice_param = |l: gt_mir::Local| {
+            self.slice_atom.contains_key(&l.index())
+                && matches!(self.body.local(l).kind, LocalKind::Arg(_))
+        };
         let whole = |q: &gt_mir::Place| {
             let l = q.local.index();
-            if !q.projection.is_empty() {
+            if !q.projection.is_empty() || slice_param(q.local) {
                 return None;
             }
             self.len_term(
@@ -1706,7 +1711,10 @@ impl<'a> Ctx<'a> {
             Rvalue::Ref(_, _, p) => {
                 let Some((PlaceElem::Subslice { from, to }, rest)) = p.projection.split_last()
                 else {
-                    return self.len_term(st, p);
+                    let direct = p.projection.as_slice() == [PlaceElem::Deref];
+                    return self
+                        .len_term(st, p)
+                        .filter(|_| !(direct && slice_param(p.local)));
                 };
                 let base = gt_mir::Place {
                     local: p.local,
