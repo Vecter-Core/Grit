@@ -5,6 +5,8 @@ use std::{env, fs, process::Command};
 
 #[path = "difgen/temps.rs"]
 mod temps;
+#[path = "difgen/wide.rs"]
+mod wide;
 
 struct Rng(u64);
 impl Rng {
@@ -91,4 +93,13 @@ fn batch<const K: usize>(name: &str, profiles: &[&str], generate: Generator<K>) 
 #[test]
 fn difgen_temporary_drops() {
     batch("temps", &["dev", "release-o2"], temps::generate);
+}
+
+#[test]
+fn difgen_wide_enums() {
+    batch(
+        "wide",
+        &["interpreter", "dev", "release", "release-o2"],
+        wide::generate,
+    );
 }
