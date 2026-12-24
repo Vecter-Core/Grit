@@ -473,8 +473,8 @@ Do chọn impl bằng kiểu đã xoá vùng, E0311 từ chối cả impl trait 
 ### DIAG2 (2026-12-22)
 
 - M4 từ chối lấy phương thức qua tên trait làm giá trị (E0309). Có thể gọi trực tiếp hoặc truyền hàm bọc. Chốt ICE ở MIR vẫn giữ theo ADR-022 §8.
-- Khi bung bí danh làm tăng số vị trí lifetime so với cú pháp, M4 từ chối đầu đề impl (E0311), tham số, kết quả và thao tác đọc hoặc khởi tạo trường struct (E0315). Hãy ghi kiểu đầy đủ. Chỉ khai báo trường chưa dùng vẫn được phép. So sánh số vị trí không kiểm chứng thứ tự hoặc tính tương đương của các lifetime khi số lượng bằng nhau.
-- Q90: hai phần tử khác nhau của một mảng con trỏ được coi là một (`ps[0][{ ps[1] ← &z; 1 }]` ⇒ E0403); mượn `&!self` trong lúc tính `self.p[i]` cũng ⇒ E0403. Tính giá trị vào một biến trước.
+- Khi bung bí danh làm tăng số vị trí lifetime so với cú pháp, M4 từ chối đầu đề impl (E0311), tham số, kết quả và thao tác đọc hoặc khởi tạo trường struct (E0315). Hãy ghi kiểu đầy đủ. Từ FB-COLX-1 luật này áp cả lúc khai báo trường struct, enum, và cho bí danh đảo, lặp hoặc bỏ tham số khi chỗ dùng mang lifetime (kể cả tham số chỉ xuất hiện trong kiểu hàm).
+- Q90: hai phần tử khác nhau của một mảng con trỏ được coi là một (`ps[0][{ ps[1] ← &z; 1 }]` ⇒ E0403); mượn `&!self` trong lúc tính `self.p[i]` cũng ⇒ E0403. Tính giá trị vào một biến trước. Nhánh đã thoát hẳn (`⏎`, `⊠`, `⊡`) vẫn bị tính: `*r ← { ⎇ c { r ← khác; ⏎; } 42 }` ⇒ E0403 oan, cách viết lại như trên.
 - Q91: hợp đồng chạm `Drop` bị E0801 nếu một impl `Drop` bất kỳ trong chương trình tạo luồng, kể cả của kiểu khác.
 
 ## CONSTVAR — hằng nguyên trong vòng lặp (2026-12-22)
@@ -485,7 +485,7 @@ Mỗi lần đọc `□` có thể chạy mã. M8 không suy giá trị từ l�
 
 ### TRAITSEL (2026-12-22)
 
-Khi một ràng buộc impl còn chứa biến suy luận, M4 giữ ứng viên để kiểm nghĩa vụ sau. Nhiều ứng viên cùng ưu tiên có thể gây E0309 trước khi mặc định hoá literal. Chú thích kiểu người nhận để phân biệt. Khi kiểm kiểu suy ra theo giá trị, M4 từ chối bảo thủ bằng E0301 nếu cần mở ADT có đối số ở độ sâu từ 32, hoặc thiếu định nghĩa hay sai số đối số.
+Khi một ràng buộc impl còn chứa biến suy luận, M4 giữ ứng viên để kiểm nghĩa vụ sau. Nhiều ứng viên cùng ưu tiên có thể gây E0309 trước khi mặc định hoá literal. Chú thích kiểu người nhận để phân biệt. Khi kiểm kiểu suy ra theo giá trị, M4 từ chối bảo thủ bằng E0301 nếu cần mở ADT có đối số ở độ sâu từ 32, hoặc thiếu định nghĩa hay sai số đối số. Ràng buộc của impl không giúp suy ra kiểu của literal: với `⊐ B for I<u8>` và `⊐<T: B> A for O<T>`, `O { y: I { x: 1 } }` vẫn mặc định `1: i32` rồi E0309; viết `1u8`.
 
 ## `Secret` chỉ nhận kiểu xoá hết được (B6 §30, 2026-12-22)
 - `Secret<Owned<T>>` xoá khối heap trước khi trả; `Secret<Text>`, `Secret<Vec<T>>` xoá cả bộ đệm trong Arena.
@@ -505,3 +505,7 @@ Trong hàm khởi tạo static, G0112 xét mọi thân hàm nếu đích icall k
 
 - GUARDX2-5 (2026-12-23) — Guard đã chặn `instrument-function-entry-inlined`, `instrument-function-exit-inlined` và `split-stack` cả sau tối ưu. G7 vẫn cho phép các khoá chuỗi khác ngoài những khoá bị cấm riêng.
 - **json: duyệt theo chỉ số là O(k²) (2026-12-23).** `Doc::child`/`key_at`/`value_at` đi từ phần tử đầu tới chỉ số mỗi lần gọi. Mảng lớn duyệt bằng chỉ số sẽ chậm; hướng sửa ở `docs/OPEN_QUESTIONS.md` mục DRVX 8(e).
+- **Phép toán chắc chắn tràn trong nhánh chết vẫn bị E0601 (2026-12-23).** Khi bộ giải không thấy điều kiện vô nghiệm (vd `x * x == 2u8`), `200u8 + 200u8` trong nhánh đó bị từ chối. Đây là từ chối bảo thủ, không ảnh hưởng an toàn.
+- **Vòng phụ thuộc giữa hai module trong cùng tệp đi qua module con không bị E0204 (2026-12-23).** `m1::sub` gọi `m2`, `m2` gọi `m1`: qua kiểm, trong khi cùng cấu trúc tách thành hai tệp thì đỏ (V3-19b chỉ nâng cạnh lên mức tệp).
+- **`+% -% *%` trên `u128`/`i128` làm mất khoảng (2026-12-23).** `Interval::wrap` trả cả miền của kiểu ngay cả với hằng, nên phép chia sau đó giữ kiểm tra lúc chạy.
+- **Vòng phụ thuộc module đi qua tên tái xuất không bị E0204 (2026-12-23).** `a` có `◈ ⇲ b::f;`, `b` gọi `a::f()`: qua kiểm, vì ADR-017 §6 tính cạnh tới module chứa item gốc (`b::f`), không tính module trung gian `a`. Muốn cấm phải đổi ADR; không ảnh hưởng an toàn.

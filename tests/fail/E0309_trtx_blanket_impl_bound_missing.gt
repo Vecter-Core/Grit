@@ -1,0 +1,8 @@
+// expect: fail E0309
+// note: impl phủ đòi `T: A` nên tham số không khai `A` vẫn không thoả `B` (đối chứng FB-TRTX-3)
+⊏ A { ƒ a(&self) → u32 ! ∅; }
+⊏ B { ƒ b(&self) → u32 ! ∅; }
+⊐<T: A> B for T { ƒ b(&self) → u32 ! ∅ { self.a() } }
+ƒ need<X: B>(x: &X) → u32 ! ∅ { x.b() }
+ƒ via<U>(u: &U) → u32 ! ∅ { need(u) }
+ƒ main() → u32 ! ∅ { 0u32 }

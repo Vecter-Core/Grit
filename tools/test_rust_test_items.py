@@ -88,6 +88,8 @@ class MutVerdict(unittest.TestCase):
             (-9, "", "invalid"),
             (137, "", "invalid"),
             (101, "thread 'a' panicked at x\ntest result: FAILED. 0 passed; 1 failed\nerror: test failed", "killed"),
+            (101, "test a ... ok\nerror: 4 targets failed:\n    `-p a --lib`", "killed"),
+            (101, "error[E0308]: x\nerror: 1 target failed:\n    `-p a --lib`", "invalid"),
             (0, "test result: ok", "survived"),
             (1, "", "killed"),
         ]:

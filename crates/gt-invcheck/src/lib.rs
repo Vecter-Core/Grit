@@ -274,6 +274,8 @@ fn kind_name(k: &gt_mir::AssertKind) -> &'static str {
 
 /// Phân loại local: chỉ local KHÔNG bao giờ bị lấy địa chỉ (ref lên chính chỗ của nó) mới được theo dõi giá trị.
 struct Shape {
+    /// có `&`/`&!` tới local hoặc trường của nó ⇒ có thể đổi mà không qua tên
+    borrowed: Vec<bool>,
     int: Vec<Option<ITy>>,
     boolean: Vec<bool>,
     /// tham chiếu lát (`&[T]`/`&![T]`) không bị mượn: theo dõi độ dài lát nó trỏ tới
@@ -485,6 +487,7 @@ fn shape(body: &Body, fns: &BTreeMap<gt_ast::NodeId, VecFn>) -> Shape {
         }
     }
     let mut sh = Shape {
+        borrowed: Vec::new(),
         int: vec![None; n],
         boolean: vec![false; n],
         slice: vec![false; n],
@@ -509,6 +512,7 @@ fn shape(body: &Body, fns: &BTreeMap<gt_ast::NodeId, VecFn>) -> Shape {
             sh.boolean[i] = d.ty == GTy::Bool;
         }
     }
+    sh.borrowed = borrowed;
     sh
 }
 
@@ -759,6 +763,9 @@ impl Ck<'_> {
             }
             if s == r {
                 continue;
+            }
+            if self.out.queries > self.opts.max_queries {
+                return false;
             }
             let q = self.fresh(qty);
             let mut c2 = cons.to_vec();
@@ -1295,6 +1302,7 @@ impl Ck<'_> {
             st.noovf.remove(&l);
             st.pend.remove(&l);
             if let Rvalue::CheckedBinaryOp(bo, a, b) = rv
+                && !self.sh.borrowed[l]
                 && let GTy::Tuple(ts) = &self.body.locals[l].ty
                 && let Some(ty) = ts.first().and_then(ity)
                 && let (Some(ta), Some(tb)) = (self.term_of(st, a), self.term_of(st, b))

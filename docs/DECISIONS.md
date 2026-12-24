@@ -478,6 +478,10 @@ Bổ sung cùng ngày (đọc chéo bằng họ mô hình khác):
 - Hàm generic nhận kiểu hàm nhắc tham số kiểu mà lấy làm GIÁ TRỊ (`g ≔ call_it`, `m ≔ mk`) bị E0404 khi tham số kiểu mang tham chiếu: kiểu của giá trị không còn ghi ràng buộc phải áp lúc gọi. Gọi trực tiếp vẫn được.
 - Nới: tham chiếu riêng của kiểu hàm ở đầu vào chỉ bị từ chối khi kết quả mang vùng, hoặc khi có chỗ nhận CÙNG kiểu (đã xoá vùng) trong tham số kiểu. Lý do đúng: §12 đòi mọi vùng khai ở đầu vào của giá trị hàm độc lập, nên giá trị hàm chỉ buộc được hai vùng với nhau qua tham số kiểu của chính nó, và khi đó hai chỗ có cùng kiểu.
 
+Bổ sung 2026-12-23 (FB-FNTRAIT-1, FB-IMPLREP-1; kiến trúc sư, Giang có thể đảo):
+- Luật trên áp cả cho kiểu hàm trong chữ ký TRAIT, tại mỗi hàm của impl với `Self` là kiểu đầu đề. Vì nơi gọi qua tham số kiểu không biết impl đồng nhất vùng nào, kiểu hàm mà `Self` mang từ hai vùng trở lên ở đó bị E0404.
+- Impl trait có tham số kiểu lặp trong đầu đề (`⊐<T> Sw for (T, T)`) vẫn được khai. Khi một ràng buộc `U: Sw` được đáp ứng bằng impl như vậy, kể cả sau ràng buộc của impl khác, mọi vùng trong kiểu thế cho `U` được đồng nhất tại nơi gọi. Bảo thủ: đồng nhất cả những vùng không nằm ở chỗ lặp.
+
 ## ADR-024 — M6: oracle động, độ phủ bộ sinh, tấn công hai phía (theo lệnh của Giang 2026-10-06; ADR-023 §10b)
 **Phạm vi:** công cụ TEST ngoài TCB, trong `crates/gt-borrowck/tests/` (`support/oracle.rs`, `support/progen.rs`, `oracle.rs`). Độc lập với mã phân tích của borrowck: không dùng `gt-borrowck`, `gt-dataflow`, liveness/tập khoản vay tĩnh; chỉ đọc cấu trúc MIR của `gt-mir`.
 

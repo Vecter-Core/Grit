@@ -1,0 +1,6 @@
+// expect: fail E0315
+// note: bí danh che lifetime trong trường của enum: trước sửa là ICE E9901 (FB-COLX-2)
+≡ Ref ≔ &'static u32;
+⊔ E { A(Ref), B }
+ƒ make() → E ! ∅ { v ≔ 5u32; E::A(&v) }
+ƒ main() → u32 ! ∅ { 0u32 }

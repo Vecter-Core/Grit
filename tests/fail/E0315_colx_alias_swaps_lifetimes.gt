@@ -1,0 +1,5 @@
+// expect: fail E0315
+// note: bí danh đảo thứ tự lifetime: chưa hỗ trợ ở chữ ký, trước sửa bị đọc theo thứ tự khai báo nên `x.0` thành `&'a` (FB-COLX-1)
+≡ Sw<'a, 'b> ≔ (&'b u32, &'a u32);
+ƒ pick<'a, 'b>(x: Sw<'a, 'b>) → &'a u32 ! ∅ { x.0 }
+ƒ main() → u32 ! ∅ { 0u32 }

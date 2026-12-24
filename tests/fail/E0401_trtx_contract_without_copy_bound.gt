@@ -1,0 +1,5 @@
+// expect: fail E0401
+// note: không có `T: Copy` thì hợp đồng vẫn không được dùng một giá trị hai lần (đối chứng FB-TRTX-1)
+ƒ two<T>(a: T, b: T) → bool ! ∅ { true }
+ƒ first<T>(x: T, y: T) → T ! ∅ ⊳ two(x, x) { x }
+ƒ main() → u32 ! ∅ { first(3u32, 4u32) }

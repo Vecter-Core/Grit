@@ -1,0 +1,9 @@
+// expect: fail E0309
+// note: hai impl phủ đòi lẫn nhau không chứng minh được gì (đối chứng FB-TRTX-3)
+⊏ A { }
+⊏ B { }
+⊐<T: A> B for T { }
+⊐<T: B> A for T { }
+ƒ need<X: B>(x: &X) → u32 ! ∅ { 1u32 }
+ƒ via<U>(u: &U) → u32 ! ∅ { need(u) }
+ƒ main() → u32 ! ∅ { 0u32 }

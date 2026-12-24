@@ -1051,3 +1051,14 @@ RESX-5 đóng, giữ nguyên. gritc check trả 1 với E0301 (độ dài), E030
 - Preflight, dựng runtime release, `cargo test --no-run` theo đích và chạy trực tiếp với `--test-threads=2` đều trả 0 cho bộ mặc định. rig 109 đạt, gt-diag 41, gt-span 0 test, gt-driver/cli 23. Chạy riêng ba bài đo `--ignored` của sortlines, stats và wordfreq đều trả 101 do thiếu powershell. Hiệu năng, Windows và cổng đầy đủ CHƯA KIỂM.
 - `cargo fmt --all -- --check` và Clippy với `--all-targets -- -D warnings` cho gt-driver, rig rồi rig, gt-diag, gt-span trả 0.
 - `tools/mut.py run` trên dòng mới của rig/src/cli.rs và gt-driver/src/runner.rs, một worker, nguồn tự động. Ngoài test RIGX, kiểm cả clean khi thiếu target, quyền khoá mới với umask 022 và quyền tệp tạm khi giới hạn kích thước ghi bằng 0 (SIGXFSZ). Lượt đầu 17 bị bắt, 1 sống, 1 không biên dịch. Thêm vào lệnh kiểm ca dùng tests/warn/S101_github_token.gt làm src/lib.gt, đòi `rig test --auto` trả 0, báo S101 và 0 hàm. Chạy lại toàn lô trả 0, bắt 18, sống 0, 1 không biên dịch (đổi && thành || trong chuỗi let). Sổ cuối `docs/MUT_RIGX.jsonl`.
+
+## Lô 2026-12-23/24 — FNTRAIT, IMPLREP, RIGZ, GUARDX5, DRVY, LSPZ, INVX, LOWX
+
+Nguồn: Gemini và Codex đọc chéo, kiến trúc sư tái hiện rồi mới sửa; mọi mục có test đỏ ở commit trước bản sửa. Chi tiết từng FB: `docs/FIELD_BUGS.md`.
+
+- **Hai lỗ soundness ở M6:** FB-FNTRAIT-1 (hàm nhận từ trait bỏ giới hạn của kiểu hàm khai trong trait) và FB-IMPLREP-1 (impl lặp tham số kiểu, vd `(T, T)`, gọi qua hàm tổng quát). Quyết định: ADR-023 §14. Oracle ngẫu nhiên của gt-borrowck: 24 000 chương trình, 0 nhận sai, 966 từ chối thừa. Ma trận trait mới (`trait_impls_reached_through_generic_functions_agree_with_the_oracle`): tắt từng bản sửa thì đỏ, bật lại thì xanh.
+- **Ngoài soundness:** rig (RIGZ), Guard (GUARDX5), mã thoát và fmt của gritc (DRVY), LSP (LSPZ), gt-invcheck (INVX), điểm vào LLVM khi `main` trả tổng hợp lớn (LOWX).
+- **Đối chiếu backend (Codex, XRC-DIF, hạt giống 621224):** 1 632 chương trình được nhận, interpreter, LLVM dev và LLVM release-o2 đều khớp mô hình Python độc lập, 0 khác biệt. Bộ sinh nằm ngoài kho.
+- **Đọc chéo CHƯA HẾT:** `gt-glirgen/src/body.rs`, `gt-codegen-llvm/src/lower.rs` mới đọc các đoạn trọng tâm; `gt-oblig/src/analysis.rs` chưa đọc (phiên Codex dừng giữa chừng), chỉ thử 20 mẫu tay so `--checks=all|proven|cross` trên hai backend, cả 20 đều abort đúng.
+- **GLG-1 (ghi nhận, không sửa):** hai `■` độc lập cùng abort khi khởi tạo thì đường LLVM và đường GLIR (chỉ có trong test) có thể báo hai loại abort khác nhau, vì thứ tự giữa các `■` không phụ thuộc nhau chưa được spec quy định. Đường GLIR CHƯA CHẠY với mẫu này.
+- **Kiểm:** cổng nhẹ xanh, `gt-driver` (corpus_e2e, cli, release_guard, v4_38c_memmove), `gt-guard`, bộ LSP, `gt-invcheck`, `gt-borrowck`, `rig` xanh. Bộ `gt-driver` đầy đủ mới chạy 28 tệp test đầu (0 đỏ) rồi dừng; phần còn lại do CI chạy. Đột biến: CHƯA KIỂM.

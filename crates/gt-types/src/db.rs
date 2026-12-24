@@ -270,9 +270,6 @@ impl TypeDb {
         match &ty {
             Ty::Err => true,
             Ty::Infer(_) => true, // chưa biết: hoãn (bộ giải nghĩa vụ chạy lại sau khi mặc định hoá)
-            Ty::Param(_) => scope
-                .iter()
-                .any(|b| b.trait_def == trait_def && infer.resolve(&b.ty) == ty),
             _ => {
                 if self.lang.get(&Lang::Copy) == Some(&trait_def) {
                     return self.is_copy(infer, &ty, scope, depth);
@@ -280,6 +277,14 @@ impl TypeDb {
                 if self.lang.get(&Lang::Eq) == Some(&trait_def) {
                     return self.eq_able(infer, &ty, scope, depth);
                 }
+                if matches!(ty, Ty::Param(_))
+                    && scope
+                        .iter()
+                        .any(|b| b.trait_def == trait_def && infer.resolve(&b.ty) == ty)
+                {
+                    return true;
+                }
+                // tham số kiểu còn có thể thoả qua impl phủ `⊐<T: A> B for T`
                 self.find_impl(infer, trait_def, &ty, scope, depth)
                     .is_some()
             }
@@ -307,8 +312,9 @@ impl TypeDb {
             | Ty::RawPtr(..) => true,
             Ty::Ref(false, _) => true,
             Ty::Ref(true, _) | Ty::Str | Ty::Slice(_) => false,
-            Ty::Tuple(v) => v.iter().all(|t| self.is_copy(infer, t, scope, depth + 1)),
-            Ty::Array(t, _) => self.is_copy(infer, t, scope, depth + 1),
+            // `depth` là hạn mức của `find_impl` (chuỗi impl), không phải độ lồng kiểu
+            Ty::Tuple(v) => v.iter().all(|t| self.is_copy(infer, t, scope, depth)),
+            Ty::Array(t, _) => self.is_copy(infer, t, scope, depth),
             Ty::Infer(_) => true,
             Ty::Param(_) => {
                 let Some(&copy) = self.lang.get(&Lang::Copy) else {
@@ -328,7 +334,7 @@ impl TypeDb {
                 let Some(&copy) = self.lang.get(&Lang::Copy) else {
                     return false;
                 };
-                self.find_impl(infer, copy, &ty, scope, depth + 1).is_some()
+                self.find_impl(infer, copy, &ty, scope, depth).is_some()
             }
         }
     }
@@ -343,14 +349,14 @@ impl TypeDb {
         scope: &[Bound],
         depth: u32,
     ) -> bool {
-        if depth > 64 {
+        let ty = infer.resolve(ty);
+        if ty.depth() > 64 {
             return false;
         }
-        let ty = infer.resolve(ty);
         match &ty {
             Ty::Int(_) | Ty::Bool | Ty::Char | Ty::Err | Ty::Infer(_) => true,
             Ty::Ref(false, inner) => matches!(**inner, Ty::Str),
-            Ty::Tuple(v) => v.iter().all(|t| self.eq_able(infer, t, scope, depth + 1)),
+            Ty::Tuple(v) => v.iter().all(|t| self.eq_able(infer, t, scope, depth)),
             Ty::Param(_) => {
                 let Some(&eq) = self.lang.get(&Lang::Eq) else {
                     return false;
@@ -381,7 +387,7 @@ impl TypeDb {
                 let Some(&eq) = self.lang.get(&Lang::Eq) else {
                     return false;
                 };
-                self.find_impl(infer, eq, &ty, scope, depth + 1).is_some()
+                self.find_impl(infer, eq, &ty, scope, depth).is_some()
             }
             _ => false,
         }

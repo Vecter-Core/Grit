@@ -1,0 +1,4 @@
+// expect: fail E0301
+// note: đối số kiểu của lời gọi không suy ra được: trước sửa là ICE E9901 (FB-COLX-3)
+ƒ ph<T>() → () ! ∅ { }
+ƒ main() → u32 ! ∅ { ph(); 0u32 }

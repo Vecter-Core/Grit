@@ -1,0 +1,15 @@
+// expect: pass
+// note: bọc nhiều tầng vẫn là `Copy` và so bằng được: mỗi tầng chỉ tính một lần vào hạn mức tìm impl (FB-TRTX-2)
+▢ P { x: u32 }
+⊐ Copy for P { }
+⊐ Eq for P { }
+▢ W<T> { v: T }
+⊐<T: Copy> Copy for W<T> { }
+⊐<T: Eq> Eq for W<T> { }
+ƒ six(a: W<W<W<W<W<W<P>>>>>>) → u32 ! ∅ { b ≔ a; ⎇ a == b { b.v.v.v.v.v.v.x } ⇝ { 0u32 } }
+ƒ tup(a: ((((((((((P,),),),),),),),),),)) → bool ! ∅ { b ≔ a; a == b }
+ƒ main() → u32 ! ∅ {
+  p ≔ P { x: 7u32 };
+  w ≔ W { v: W { v: W { v: W { v: W { v: W { v: p } } } } } };
+  ⎇ tup(((((((((((p,),),),),),),),),),)) { six(w) } ⇝ { 0u32 }
+}

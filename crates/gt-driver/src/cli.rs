@@ -542,7 +542,8 @@ fn check_codes(name: &str, text: &str, edition: u32) -> Option<Vec<String>> {
         .map(|d| d.code.as_str().to_string())
         .collect();
     v.sort();
-    Some(v)
+    // ICE: bộ kiểm chưa nói gì về chương trình, hai ICE giống nhau không phải là tương đương (FB-DRVY-2)
+    (!v.iter().any(|c| c == "E9901")).then_some(v)
 }
 
 /// V4-21: `check(fmt(x))` phải cho CÙNG tập mã chẩn đoán với `check(x)`; khác ⇒ `Err` (fmt từ chối ghi, không bao giờ ghi mã đã bị đổi nghĩa).
@@ -578,7 +579,7 @@ fn cmd_fmt(cli: &Cli) -> i32 {
             // V4-21: bất biến vòng khứ-hồi — định dạng không được đổi kết quả `check` (cùng tập mã chẩn đoán); vi phạm ⇒ KHÔNG ghi, thoát 1
             if let Err(why) = fmt_preserves_check(&name, &text, &out, cli.edition) {
                 eprintln!("gritc fmt: từ chối {path}: {why}");
-                return 1;
+                return 2;
             }
             if cli.fmt_check {
                 if out == text {

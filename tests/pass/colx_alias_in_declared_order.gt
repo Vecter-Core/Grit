@@ -1,0 +1,14 @@
+// expect: pass
+// note: bí danh giữ đúng thứ tự lifetime và tham số kiểu vẫn dùng được; bí danh đảo tham số không mang lifetime cũng vậy (đối chứng FB-COLX-1)
+≡ Pa<'a, 'b, T> ≔ (&'a u32, &'b T);
+≡ In<'a, 'b> ≔ Pa<'a, 'b, u32>;
+≡ Fl<A, B> ≔ (B, A);
+▢ W<'a> { p: In<'a, 'a> }
+ƒ first<'a, 'b>(x: In<'a, 'b>) → &'a u32 ! ∅ { x.0 }
+ƒ second<'a>(w: W<'a>) → &'a u32 ! ∅ { w.p.1 }
+ƒ mix<'a>(x: Fl<u32, bool>, y: &'a u32) → &'a u32 ! ∅ { y }
+ƒ main() → u32 ! ∅ {
+  a ≔ 3u32;
+  b ≔ 4u32;
+  *first((&a, &b)) + *second(W { p: (&a, &b) }) + *mix((true, 1u32), &b)
+}

@@ -1135,7 +1135,12 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             };
             llvm(self.builder.build_store(g.as_pointer_value(), v))?;
         }
-        let r = llvm(self.builder.build_call(main_fn, &[], "main"))?;
+        // `main` trả tổng hợp lớn cũng theo quy ước `fn_type`: ô đích là tham số đầu (FB-LOWX-1)
+        let args = match self.indirect(main.return_ty())? {
+            Some(t) => vec![llvm(self.builder.build_alloca(t, "main_ret"))?.into()],
+            None => Vec::new(),
+        };
+        let r = llvm(self.builder.build_call(main_fn, &args, "main"))?;
         if opts.report_result {
             let value = r.try_as_basic_value().basic();
             let rep_ty = self

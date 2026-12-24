@@ -1,0 +1,5 @@
+// expect: fail E0315
+// note: bí danh có tham số lifetime mà thân lại là `'static` (FB-COLX-1)
+≡ St<'a> ≔ &'static u32;
+ƒ get<'a>(x: St<'a>) → u32 ! ∅ { *x }
+ƒ main() → u32 ! ∅ { v ≔ 3u32; get(&v) }
