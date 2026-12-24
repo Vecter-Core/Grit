@@ -12,11 +12,7 @@ fn expected(x: u64, y: u64) -> String {
     while b != 0 {
         (a, b) = (b, a % b);
     }
-    let lcm = if a == 0 {
-        Some(0)
-    } else {
-        (x / a).checked_mul(y)
-    };
+    let lcm = x.checked_div(a).map_or(Some(0), |q| q.checked_mul(y));
     let ceil = (y != 0).then(|| x.div_ceil(y));
     let opt = |v: Option<u64>| v.map_or_else(|| "-".to_string(), |n| n.to_string());
     format!(
