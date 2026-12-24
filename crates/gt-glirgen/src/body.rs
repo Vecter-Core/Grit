@@ -514,7 +514,7 @@ impl Lw<'_> {
             match e {
                 PlaceElem::Field(i, fty) => {
                     let gt = if let Some(v) = downcast.take() {
-                        // trường của biến thể `v`: nhìn vùng payload `[k × i64]` như struct của biến thể (đúng cách codegen LLVM làm)
+                        // trường của biến thể `v`: nhìn vùng payload `[k × i64 hoặc i128]` như struct của biến thể (đúng cách codegen LLVM làm)
                         let Ty::Adt(def, args) = &cur_ty else {
                             return un("Downcast+Field trên kiểu không phải enum");
                         };

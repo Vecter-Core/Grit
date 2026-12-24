@@ -1,5 +1,5 @@
 //! Hạ kiểu Grit → kiểu GLIR (C2). Quy tắc ĐÚNG bằng `lower_ty` của codegen LLVM: `bool` = i1, `char` = i32, `()`/`!` = struct rỗng, con trỏ thường `ptr`,
-//! con trỏ béo `{ptr, i64}`, `Mutex<T, L>` = `{T, i64}`, enum = `{i64, [k × i64]}`. Bố cục (cỡ/căn lề) của kiểu GLIR được `gt_layout::glir_layout`
+//! con trỏ béo `{ptr, i64}`, `Mutex<T, L>` = `{T, i64}`, enum = `{i64, [k × i64 hoặc i128]}`. Bố cục (cỡ/căn lề) của kiểu GLIR được `gt_layout::glir_layout`
 //! tính độc lập và PHẢI bằng `gt_layout::layout_of` trên kiểu Grit gốc (test vi sai ở gt-driver).
 use gt_glir::Ty as G;
 use gt_types::{AdtKind, FloatTy, Lang, Ty, TypeDb};
@@ -101,7 +101,7 @@ fn lower_inner(db: &TypeDb, ty: &Ty, depth: u32) -> Result<G, String> {
                         .collect::<Result<_, _>>()?,
                 ),
                 (AdtKind::Enum(vs), _) => {
-                    let mut max = 0u64;
+                    let mut payload = gt_layout::EnumPayload::default();
                     for v in 0..vs.len() {
                         let st = G::Struct(
                             variant_fields(db, *def, args, v)?
@@ -110,12 +110,10 @@ fn lower_inner(db: &TypeDb, ty: &Ty, depth: u32) -> Result<G, String> {
                                 .collect::<Result<_, _>>()?,
                         );
                         let l = gt_layout::glir_layout(&st);
-                        if l.align > 8 {
-                            return Err("biến thể enum cần căn lề > 8".into());
-                        }
-                        max = max.max(l.size);
+                        payload.include(l)?;
                     }
-                    G::Struct(vec![G::I64, G::Array(Box::new(G::I64), max.div_ceil(8))])
+                    let cell = if payload.wide() { G::I128 } else { G::I64 };
+                    G::Struct(vec![G::I64, G::Array(Box::new(cell), payload.count())])
                 }
             }
         }
