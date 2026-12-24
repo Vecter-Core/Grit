@@ -40,7 +40,7 @@ pub fn lex(source: &str) -> LexOutput {
     lex_with_edition(source, 1)
 }
 
-/// Lex theo `edition` (ADR-P2-01/09). Edition ≥ 2 thêm token `?` đứng riêng (`Question`); edition 1 giữ nguyên: `?` đứng riêng là `E0101`.
+/// Lex theo `edition` (ADR-P2-01/09). Edition ≥ 2 thêm `?` và `|` đứng riêng; edition 1 báo `E0101`.
 /// `+?` `-?` `*?` luôn là một token (khớp dài nhất) ở mọi edition.
 #[must_use]
 pub fn lex_with_edition(source: &str, edition: u32) -> LexOutput {
@@ -225,7 +225,7 @@ fn keyword_kind(text: &str) -> TokenKind {
 // ---------- lexer ----------
 
 struct Lexer<'a> {
-    /// edition của ngôn ngữ (ADR-P2-01): quyết định tập token (hiện chỉ `?` đứng riêng ở edition ≥ 2)
+    /// edition của ngôn ngữ (ADR-P2-01): quyết định tập token (`?` và `|` đứng riêng ở edition ≥ 2)
     edition: u32,
     src: &'a str,
     pos: usize,
@@ -384,10 +384,13 @@ impl Lexer<'_> {
                             | '%'
                     ) {
                         self.op(c, start);
-                    } else if c == '?' && self.edition >= 2 {
-                        self.single(TokenKind::Question, start);
-                    } else if c == '|' && self.edition >= 2 {
-                        self.single(TokenKind::Pipe, start);
+                    } else if let Some(kind) = edition_two_symbol(c) {
+                        if self.edition >= 2 {
+                            self.single(kind, start);
+                        } else {
+                            self.bump();
+                            self.bad(ErrorCode::E0101, &format!("ký hiệu `{c}` thuộc edition 2; dùng `--edition=2` hoặc đặt `edition = 2` trong `rig.toml`"), start);
+                        }
                     } else {
                         self.bump();
                         self.bad(ErrorCode::E0101, "ký tự không thuộc ngôn ngữ Grit", start);
@@ -920,5 +923,13 @@ impl Lexer<'_> {
                 }
             }
         }
+    }
+}
+
+fn edition_two_symbol(c: char) -> Option<TokenKind> {
+    match c {
+        '?' => Some(TokenKind::Question),
+        '|' => Some(TokenKind::Pipe),
+        _ => None,
     }
 }
