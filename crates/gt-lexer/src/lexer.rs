@@ -247,6 +247,7 @@ impl Lexer<'_> {
         self.errors.push(LexError {
             code,
             message: message.to_string(),
+            note: None,
             span,
         });
     }
@@ -573,6 +574,29 @@ impl Lexer<'_> {
                 start,
                 self.pos,
             );
+            if let Some(e) = self.errors.last_mut()
+                && let Some((c, a)) = text.chars().find_map(|c| {
+                    Some((
+                        c,
+                        match c {
+                            'а' => 'a',
+                            'е' => 'e',
+                            'о' => 'o',
+                            'р' => 'p',
+                            'с' => 'c',
+                            'х' => 'x',
+                            'у' => 'y',
+                            'і' => 'i',
+                            _ => return None,
+                        },
+                    ))
+                })
+            {
+                e.note = Some(format!(
+                    "Nếu định viết chữ Latin, thay chữ Cyrillic U+{:04X} bằng `{a}` (U+{:04X}).",
+                    c as u32, a as u32
+                ));
+            }
         }
         let kind = keyword_kind(text);
         self.push(kind, start);
@@ -591,11 +615,24 @@ impl Lexer<'_> {
         let word = &self.src[word_start..self.pos];
         match alias_kind(word) {
             Some(kind) => self.push(kind, start),
-            None => self.bad(
-                ErrorCode::E0101,
-                "bí danh ASCII '\\…' không tồn tại (bảng: docs/spec/symbols.md)",
-                start,
-            ),
+            None => {
+                self.bad(
+                    ErrorCode::E0101,
+                    "bí danh ASCII '\\…' không tồn tại (bảng: docs/spec/symbols.md)",
+                    start,
+                );
+                if let Some((i, c)) = word.char_indices().find(|(_, c)| !c.is_ascii())
+                    && is_ident_start(c)
+                    && alias_kind(&word[..i]).is_some()
+                    && let Some(e) = self.errors.last_mut()
+                {
+                    e.note = Some(format!(
+                        "Tách bí danh khỏi tên bằng khoảng trắng: `\\{} {}`.",
+                        &word[..i],
+                        &word[i..]
+                    ));
+                }
+            }
         }
     }
 

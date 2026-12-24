@@ -32,6 +32,7 @@ pub(crate) struct Walker<'t> {
     generics: Vec<Gen>,
     in_impl: bool,
     has_self: bool,
+    invariant_vars: Vec<String>,
 }
 
 /// Duyệt mọi item của một module (đệ quy vào `▦`).
@@ -88,6 +89,7 @@ impl<'t> Walker<'t> {
             generics: Vec::new(),
             in_impl: false,
             has_self: false,
+            invariant_vars: Vec::new(),
         }
     }
 
@@ -347,7 +349,14 @@ impl<'t> Walker<'t> {
                     Found::Silent => return Res::Err,
                     Found::Hidden { .. } | Found::Missing => {
                         let site = self.site.clone();
+                        let before = self.t.diags.len();
                         self.t.err_first_missing(self.file, spans[0], n, &site);
+                        if segs.len() == 1
+                            && self.invariant_vars.iter().any(|v| v == n)
+                            && let Some(d) = self.t.diags.get_mut(before)
+                        {
+                            d.diag.notes.push(format!("Biến lặp `{n}` chỉ có trong thân vòng. Trong `⋈`, dùng biến đã khai báo trước vòng."));
+                        }
                         return Res::Err;
                     }
                 };
@@ -714,10 +723,14 @@ impl<'t> Walker<'t> {
         if let Some(v) = &l.variant {
             self.expr(v);
         }
+        if let LoopKind::ForIn { var, .. } = &l.kind {
+            self.invariant_vars.push(var.name.clone());
+        }
         for i in &l.invariants {
             self.expr(i);
         }
         if let LoopKind::ForIn { var, .. } = &l.kind {
+            self.invariant_vars.pop();
             self.introduce(var, "biến vòng lặp");
         }
         self.block(&l.body);

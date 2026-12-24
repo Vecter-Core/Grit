@@ -14,7 +14,7 @@ fn check(sample: &str, hint: &str, expected: bool) {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|d| d["code"] == &sample[..5])
+        .filter(|d| d["code"] == sample[..5])
         .collect();
     assert!(!ds.is_empty(), "{sample}");
     assert_eq!(
