@@ -2686,6 +2686,7 @@ fn guardx5_2_metadata_attached_to_functions_and_globals() {
     for ir in [
         "@static.x = global i64 0, !absolute_symbol !0\ndefine void @f() { ret void }\n!0 = !{i64 0, i64 16}",
         "define void @f() !prof !0 { ret void }\n!0 = !{!\"function_entry_count\", i64 1000}",
+        "define void @\"m::f\"() !prof !0 { ret void }\n!0 = !{!\"function_entry_count\", i64 1000}",
     ] {
         guardx_reject(ir, "GUARDX5-2");
     }
