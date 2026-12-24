@@ -4,8 +4,10 @@
 ƒ take(o: Option<u8>, r: Result<u8, u8>) ! ∅ { }
 ƒ read(s: &[Option<u8>], i: usize) → Option<u8> ! ∅ { s[i] }
 ƒ twice(o: Option<u8>) → u8 ! ∅ { a ≔ o.unwrap(); o.unwrap() }
+ƒ reuse<T: Copy>(x: Option<T>) ! ∅ { a ≔ x; b ≔ x; }
 ƒ main() ! ∅ {
   o ≔ Some(1u8);
+  reuse(o);
   r: Result<u8, u8> ≔ Ok(2u8);
   p ≔ Pair { o: o, r: r };
   q ≔ p;
