@@ -1,0 +1,9 @@
+// expect: fail E0407
+// note: `d ≔ S` với kiểu không Copy là move ra khỏi biến tĩnh; mượn `&S` thì được.
+▢ Tok { x: u32 }
+■ S: Tok ≔ Tok { x: 1u32 };
+ƒ main() → u32 ! ∅ {
+  r ≔ &S;
+  d ≔ S;
+  r.x + d.x
+}

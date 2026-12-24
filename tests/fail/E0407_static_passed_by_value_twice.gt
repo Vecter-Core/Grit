@@ -1,0 +1,6 @@
+// expect: fail E0407
+// note: `■ S` chỉ có một giá trị: truyền nó theo giá trị là move ra khỏi biến tĩnh, làm một giá trị không Copy bị dùng và huỷ nhiều lần.
+▢ Tok { x: u32 }
+■ S: Tok ≔ Tok { x: 1u32 };
+ƒ spend(t: Tok) → u32 ! ∅ { t.x }
+ƒ main() → u32 ! ∅ { spend(S) }
