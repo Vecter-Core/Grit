@@ -4,6 +4,10 @@
 //! không có I/O (§1.3) nên không phải đường thứ tư ở đây. Bảng in (`--nocapture`): dự án × {hạ được? lý do gốc đầu tiên; số ca ≡}. Ngưỡng số dự án hạ được và
 //! số dự án mà MỌI ca ≡ CHỈ-ĐƯỢC-TĂNG; MỌI lệch là lỗi (⇒ FB), không bao giờ được nới. Nhiên liệu thông dịch GLIR do `support::glir_obs` đặt (hết ⇒ Unmodeled, ĐẾM và
 //! không phải khớp — ngưỡng 0).
+#[path = "../../gt-driver/tests/support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 mod support;
 use gt_driver::{Options, check};
 use gt_resolve::SourceInput;
@@ -185,8 +189,7 @@ const ALL_EQUAL_MIN: usize = 10;
 #[test]
 fn apps_and_examples_behave_the_same_through_glir_and_directly() {
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let dir = std::env::temp_dir().join(format!("gt-glirllvm-apps-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("thư mục tạm");
+    let dir = TestDir::new("gt-glirllvm-apps");
     let mut rows: Vec<String> = Vec::new();
     let (mut lowerable, mut all_equal, mut cases_equal, mut cases_total) =
         (0usize, 0usize, 0usize, 0usize);

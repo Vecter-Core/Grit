@@ -386,7 +386,11 @@ fn raw_diagnostics(me: &str, inputs: &[SourceInput], edition: u32) -> Vec<RawDia
                         d.span.end as usize,
                         d.level,
                         d.code.as_str().to_string(),
-                        d.message.clone(),
+                        std::iter::once(&d.message)
+                            .chain(&d.notes)
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join("\n"),
                     )
                 })
                 .collect();
@@ -1521,9 +1525,13 @@ impl<W: Write> Ctx<'_, W> {
     // Cùng phạm vi bộ đệm với build_inputs. Chỉ sự kiện từ máy khách mới xếp lại hàng.
     fn invalidate_dir(&self, st: &mut State, uri: &str) {
         let Some(path) = uri_to_path(uri) else { return };
+        self.invalidate(st, |p| p.parent() == path.parent());
+    }
+
+    fn invalidate(&self, st: &mut State, affected: impl Fn(&Path) -> bool) {
         st.gen_no += 1;
         for (u, doc) in &mut st.docs {
-            if uri_to_path(u).is_some_and(|p| p.parent() == path.parent()) {
+            if uri_to_path(u).is_some_and(|p| affected(&p)) {
                 doc.gen_no = st.gen_no;
                 st.pending.insert(u.clone());
             }
@@ -1608,6 +1616,42 @@ impl<W: Write> Ctx<'_, W> {
         let mut st = lock(&self.sh.state);
         if st.docs.contains_key(uri) {
             self.invalidate_dir(&mut st, uri);
+        }
+    }
+
+    /// `didChangeWatchedFiles`: tệp đổi trên đĩa. `rig.toml` ảnh hưởng mọi tài liệu bên dưới, `.gt` của gói std ảnh hưởng mọi tài liệu,
+    /// `.gt` khác chỉ tài liệu cùng thư mục. Tệp đang mở thì bỏ qua (bộ đệm của trình soạn thảo mới là văn bản được kiểm), trừ gói std:
+    /// `build_inputs` luôn đọc nó từ đĩa.
+    fn files_changed(&self, params: &Value) {
+        let mut st = lock(&self.sh.state);
+        let (mut projects, mut dirs, mut std_changed) = (BTreeSet::new(), BTreeSet::new(), false);
+        let std_dir = find_std().and_then(|d| d.canonicalize().ok());
+        let changes = params.get("changes").and_then(Value::as_array);
+        for c in changes.into_iter().flatten() {
+            let Some(uri) = c.get("uri").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(path) = uri_to_path(uri) else {
+                continue;
+            };
+            let Some(dir) = path.parent().map(Path::to_path_buf) else {
+                continue;
+            };
+            if path.file_name().is_some_and(|n| n == "rig.toml") {
+                projects.insert(dir);
+            } else if path.extension().is_some_and(|e| e == "gt") {
+                std_changed |= std_dir.is_some() && dir.canonicalize().ok() == std_dir;
+                if !st.docs.contains_key(uri) {
+                    dirs.insert(dir);
+                }
+            }
+        }
+        if std_changed || !projects.is_empty() || !dirs.is_empty() {
+            self.invalidate(&mut st, |p| {
+                std_changed
+                    || p.parent().is_some_and(|d| dirs.contains(d))
+                    || p.ancestors().skip(1).any(|d| projects.contains(d))
+            });
         }
     }
 
@@ -1789,6 +1833,10 @@ impl<W: Write> Ctx<'_, W> {
                     if let Some(u) = params.pointer("/textDocument/uri").and_then(Value::as_str) {
                         self.resave(u);
                     }
+                    true
+                }
+                "workspace/didChangeWatchedFiles" => {
+                    self.files_changed(&params);
                     true
                 }
                 "textDocument/didClose" => match params

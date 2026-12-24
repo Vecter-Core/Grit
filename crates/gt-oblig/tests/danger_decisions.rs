@@ -68,6 +68,11 @@ fn assign_local_decisions() {
             // `&s.b` (có phép chiếu) KHÔNG phải tham chiếu tới cả `s` ⇒ vị từ của `s.a` không suy ra cho `s.b`
             (
                 "▢ S { a: Option<i32>, b: Option<i32> }\nƒ f(s: S) → i32 ! ∅ { ⎇ s.a.is_some() { s.b.unwrap() } ⇝ { 0 } }",
+                "pre:g",
+            ),
+            // cùng ca với trường không Copy: không kiểm được lúc chạy ⇒ từ chối
+            (
+                "▢ N { v: i32 }\n▢ S { a: Option<N>, b: Option<N> }\nƒ f(s: S) → i32 ! ∅ { ⎇ s.a.is_some() { s.b.unwrap().v } ⇝ { 0 } }",
                 "pre:r",
             ),
             // gán lại lát `s` ⇒ quên độ dài cũ của chính `s`
@@ -87,7 +92,7 @@ fn pred_key_decisions() {
             // toán hạng có phép chiếu (`s.x`) không có khoá vị từ; `pos(s.x)` đúng KHÔNG suy ra `pos(s.y)`
             (
                 "▢ S { x: i32, y: i32 }\nƒ pos(n: i32) → bool ! ∅ { n > 0 }\nƒ chk(n: i32) → i32 ! ∅ ⊳ pos(n) { n }\nƒ f(s: S) → i32 ! ∅ { ⎇ pos(s.x) { chk(s.y) } ⇝ { 0 } }",
-                "pre:r",
+                "pre:g",
             ),
             // local bị `&!` không có khoá vị từ (có thể bị đổi qua tham chiếu)
             (

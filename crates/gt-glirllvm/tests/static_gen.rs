@@ -1,7 +1,11 @@
-//! ADR-P2-02 Q8 bước S4 — bộ sinh `static_gen`: chương trình MỘT luồng có 1–4 `■` (số nguyên, mảng, struct, `Atomic<u32>`, `Mutex<u32, L>` + `with` hằng),
+//! ADR-P2-02 Q8 bước S4 — bộ sinh `static_gen`: chương trình MỘT luồng có 3 static kiểm tra và 1–4 `■` (số nguyên, mảng, struct, `Atomic<u32>`, `Mutex<u32, L>` + `with` hằng),
 //! khởi tạo phụ thuộc nhau qua hàm (có khi bắc cầu, có khi tới static khai SAU), `main` cập nhật/đọc; thỉnh thoảng một static có khởi tạo tràn số
-//! (abort TRƯỚC `main`). Mỗi seed so BA đường: exe trực tiếp (MIR→LLVM) ≡ exe qua GLIR ≡ thông dịch GLIR; module GLIR qua verifier + IR Guard.
-//! Chỉ có MỘT static có thể abort ⇒ thứ tự khởi tạo giữa hai abort khác loại không được so (giới hạn công khai).
+//! (abort TRƯỚC `main`). Mỗi seed so BỐN đường: exe trực tiếp (MIR→LLVM) ≡ exe qua GLIR ≡ thông dịch GLIR ≡ thông dịch MIR; module GLIR qua verifier + IR Guard.
+//! Seed abort có hai static abort KHÁC loại (`BAD` chờ `WAIT`, `ABAD` độc lập) ở vị trí ngẫu nhiên; loại abort dự kiến tính bằng luật §16 viết lại ở đây.
+#[path = "../../gt-driver/tests/support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 mod support;
 use gt_driver::{Options, RunEnd, check};
 use gt_resolve::SourceInput;
@@ -31,7 +35,8 @@ enum Kind {
 
 struct Prog {
     src: String,
-    aborts: bool,
+    /// loại abort dự kiến khi khởi tạo
+    aborts: Option<&'static str>,
     kinds: Vec<Kind>,
     /// có static đọc một static khai SAU nó trong văn bản
     forward_dep: bool,
@@ -117,28 +122,65 @@ fn make(seed: u64) -> Prog {
     }
     let aborts = r.below(8) == 0;
     let mut src = String::from(
-        "// expect: pass\n#level(\"1\")\n▢ Lo { }\n▢ P { a: u32, b: u64 }\n⊐ Copy for P { }\nƒ addm(v: &!u32, n: u32) → u32 ! ∅ { *v ← *v +% n; *v }\nƒ big(x: u8) → u8 ! ∅ { x + x }\n",
+        "// expect: pass\n#level(\"1\")\n▢ Lo { }\n▢ P { a: u32, b: u64 }\n⊐ Copy for P { }\nƒ addm(v: &!u32, n: u32) → u32 ! ∅ { *v ← *v +% n; *v }\nƒ big(x: u8) → u8 ! ∅ { x + x }\nƒ divi(x: u8) → u8 ! ∅ { 1u8 / x }\n",
     );
     src.push_str(&funcs);
     for &i in &text_order {
         src.push_str(&decl[i]);
     }
-    if aborts {
-        // textual position random: before/after others
-        let at = r.below(n as u64 + 1) as usize;
+    let aborts = if aborts {
         let mut lines: Vec<String> = src.lines().map(str::to_string).collect();
         let first = lines
             .iter()
             .position(|l| l.starts_with('■'))
             .unwrap_or(lines.len());
-        lines.insert(
-            (first + at).min(lines.len()),
-            "■ BAD: u8 ≔ big(200u8);".into(),
-        );
+        for l in [
+            "■ BAD: u8 ≔ big(WAIT);",
+            "■ ABAD: u8 ≔ divi(0u8);",
+            "■ WAIT: u8 ≔ big(100u8);",
+        ] {
+            let at = r.below((lines.len() - first + 1) as u64) as usize;
+            lines.insert(first + at, l.into());
+        }
         src = lines.join("\n") + "\n";
-    }
+        // §16: chọn dòng khai SỚM NHẤT đã đủ phụ thuộc, lặp tới khi gặp dòng abort
+        let mut waiting: Vec<&String> = lines
+            .iter()
+            .filter(|l| {
+                ["■ BAD", "■ ABAD", "■ WAIT"]
+                    .iter()
+                    .any(|p| l.starts_with(p))
+            })
+            .collect();
+        loop {
+            let waits = waiting.iter().any(|l| l.starts_with("■ WAIT"));
+            let k = waiting
+                .iter()
+                .position(|l| !(waits && l.starts_with("■ BAD")))
+                .expect("luôn còn dòng sẵn sàng");
+            let l = waiting.remove(k);
+            if l.starts_with("■ BAD") {
+                break Some("overflow");
+            }
+            if l.starts_with("■ ABAD") {
+                break Some("div_by_zero");
+            }
+        }
+    } else {
+        None
+    };
+    // Khởi tạo hai lần làm tăng COUNT. Drop nhầm cuối main gây tràn.
+    src.push_str(
+        "▢ Watch { n: u8 }
+⊐ Drop for Watch { ƒ drop(&!self) ! ∅ { self.n ← big(self.n); } }
+■ WATCH: Watch ≔ Watch { n: 200u8 };
+■ COUNT: Atomic<u32> ≔ Atomic::new(0u32);
+ƒ tick() → u32 ! ∅ { COUNT.fetch_add(1u32, AtomicOrdering::SeqCst) }
+■ ONCE: u32 ≔ tick();
+",
+    );
     // main: chuỗi biểu thức (không cần local mutable): a{k+1} = a{k} +% (…) với số học bao quanh u64
-    src.push_str("ƒ main() → u64 ! {lock(Lo)} {\n  a0 ≔ 0u64;\n");
+    src.push_str("ƒ main() → u64 ! {lock(Lo)} {\n  a0 ≔ WATCH.n as u64 +% ONCE as u64 +% COUNT.load(AtomicOrdering::SeqCst) as u64;\n");
     let mut k = 0;
     let mut step = |src: &mut String, e: String| {
         src.push_str(&format!("  a{} ≔ a{k} +% ({e});\n", k + 1));
@@ -173,7 +215,9 @@ fn make(seed: u64) -> Prog {
             }
         }
     }
-    if aborts {
+    if aborts.is_some() {
+        // nhắc `ABAD` trước: thứ tự nhắc không được quyết định thứ tự khởi tạo
+        step(&mut src, "ABAD as u64".into());
         step(&mut src, "BAD as u64".into());
     }
     src.push_str(&format!("  a{k}\n}}\n"));
@@ -187,14 +231,14 @@ fn make(seed: u64) -> Prog {
 }
 
 #[test]
-fn static_programs_agree_on_three_paths() {
+fn static_programs_agree_on_four_paths() {
     let seeds: u64 = std::env::var("GT_STATIC_GEN_SEEDS")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(120);
-    let dir = std::env::temp_dir().join(format!("gt-static-gen-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("thư mục");
+    let dir = TestDir::new("gt-static-gen");
     let (mut compared, mut aborted, mut fwd, mut trans) = (0usize, 0usize, 0usize, 0usize);
+    let mut overflow = 0usize;
     let mut with_kind = [0usize; 5];
     let mut statics_total = 0usize;
     let mut bad: Vec<String> = Vec::new();
@@ -255,16 +299,33 @@ fn static_programs_agree_on_three_paths() {
             ));
             continue;
         }
-        let expect_abort = p.aborts;
-        if matches!(g.end, RunEnd::Aborted(_)) != expect_abort {
+        match support::mir_obs(art, 2_000_000) {
+            support::MirRef::Run(m) => {
+                let end = m.abort.map_or(RunEnd::Normal, RunEnd::Aborted);
+                assert!(
+                    m.status == Ok(if p.aborts.is_some() { 70 } else { 0 })
+                        && end == g.end
+                        && m.value == g.value,
+                    "seed {seed}: MIR {end:?} {:?} ≠ exe {g:?}\n{}",
+                    m.value,
+                    p.src
+                );
+            }
+            support::MirRef::Skip(e) => panic!("seed {seed}: MIR {e}\n{}", p.src),
+        }
+        let expect = p
+            .aborts
+            .map_or(RunEnd::Normal, |k| RunEnd::Aborted(k.into()));
+        if g.end != expect {
             bad.push(format!(
-                "seed {seed}: kết thúc {:?}, dự kiến abort={expect_abort}\n{}",
+                "seed {seed}: kết thúc {:?}, dự kiến {expect:?}\n{}",
                 g.end, p.src
             ));
             continue;
         }
         compared += 1;
-        aborted += usize::from(expect_abort);
+        aborted += usize::from(p.aborts.is_some());
+        overflow += usize::from(p.aborts == Some("overflow"));
         fwd += usize::from(p.forward_dep);
         trans += usize::from(p.transitive);
         statics_total += b.glir.statics.len();
@@ -272,9 +333,8 @@ fn static_programs_agree_on_three_paths() {
             with_kind[*k as usize] += 1;
         }
     }
-    let _ = std::fs::remove_dir_all(&dir);
     println!(
-        "static_gen: {compared}/{seeds} seed so được; abort khởi tạo {aborted}; đọc static khai SAU {fwd}; phụ thuộc bắc cầu {trans}; số static trong module GLIR {statics_total}; theo loại [Int,Arr,Pt,Atom,Mtx] {with_kind:?}"
+        "static_gen: {compared}/{seeds} seed so được; abort khởi tạo {aborted} ({overflow} tràn số); đọc static khai SAU {fwd}; phụ thuộc bắc cầu {trans}; số static trong module GLIR {statics_total}; theo loại [Int,Arr,Pt,Atom,Mtx] {with_kind:?}"
     );
     assert!(
         bad.is_empty(),
@@ -288,7 +348,11 @@ fn static_programs_agree_on_three_paths() {
     );
     if seeds >= 100 {
         assert!(
-            aborted >= 3 && fwd >= 5 && trans >= 3 && with_kind.iter().all(|c| *c >= 5),
+            aborted >= 3
+                && (1..aborted).contains(&overflow)
+                && fwd >= 5
+                && trans >= 3
+                && with_kind.iter().all(|c| *c >= 5),
             "bộ sinh thiếu đa dạng"
         );
     }

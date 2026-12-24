@@ -42,4 +42,4 @@ hợp đồng M6 phải hiện thực, chưa có mã.
 
 ## 5. Điểm mở cho M6 (không quyết ở M4.5)
 - Có "static promotion" cho `&1`/`&"x"` (hằng) không? M4.5 chấp nhận `ƒ f() → &i32 { &1 }` ở mức chữ ký; M6 quyết thân hàm.
-- **Bắt buộc (Giang, Q24d):** chữ ký không có tham chiếu vào có đầu ra `Static`; M6 PHẢI kiểm thân hàm thật sự chỉ trả dữ liệu `'static` (literal, `□`/`■`); trả tham chiếu tới biến cục bộ hay tạm vẫn bị chặn (E0404).
+- **Bắt buộc (Giang, Q24d):** chữ ký không có tham chiếu vào có đầu ra `Static`; M6 PHẢI kiểm thân hàm thật sự chỉ trả dữ liệu `'static` (literal chuỗi, `■`; `&□` là mượn một giá trị mới trong khung hàm nên bị E0404); trả tham chiếu tới biến cục bộ hay tạm vẫn bị chặn (E0404).

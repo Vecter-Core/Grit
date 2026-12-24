@@ -38,7 +38,6 @@ fn expect_value(name: &str, src: &str, want: &str) {
     expect_value_in(name, src, want, true);
 }
 
-/// `interp = false`: thông dịch MIR chưa hỗ trợ `■` (hằng ngoài phạm vi) ⇒ chỉ LLVM
 fn expect_value_in(name: &str, src: &str, want: &str, interp: bool) {
     for p in PROFILES {
         let (code, out) = run(name, src, p, "llvm");
@@ -59,13 +58,13 @@ fn static_as_index_and_subslice_bound_v3_09() {
         "idx",
         "■ IDX: usize ≔ 1usize;\nƒ main() → i64 ! ∅ {\n  a: [i64; 3] ≔ [10i64, 20i64, 30i64];\n  a[IDX]\n}\n",
         "20",
-        false,
+        true,
     );
     expect_value_in(
         "sub",
         "■ IDX: usize ≔ 2usize;\nƒ main() → i64 ! ∅ {\n  a: [i64; 3] ≔ [10i64, 20i64, 30i64];\n  s ≔ &a[0usize..IDX];\n  s[0usize] + s[1usize]\n}\n",
         "30",
-        false,
+        true,
     );
 }
 
@@ -75,7 +74,7 @@ fn immutable_static_alias_is_not_dropped_or_wiped_v3_10() {
         "drop",
         "▢ Counter { n: i64 }\n⊐ Drop for Counter {\n  ƒ drop(&!self) ! ∅ { self.n ← self.n + 1i64; }\n}\n■ GLOBAL: Counter ≔ Counter { n: 10i64 };\nƒ peek(c: &Counter) → i64 ! ∅ { c.n }\nƒ main() → i64 ! ∅ {\n  a ≔ peek(&GLOBAL);\n  b ≔ peek(&GLOBAL);\n  a * 100i64 + b\n}\n",
         "1010",
-        false,
+        true,
     );
     // Mượn `&KEY` không được sinh thêm lần xoá nào (xoá qua bí danh là xoá chính static). Giá trị bên trong không đọc lại được để so,
     // vì `declassify(self)` move ra khỏi `■` nay là E0407 (FB-STM-1).

@@ -241,13 +241,23 @@ fn bad_callee_assert_operand_and_scope_parent_are_detected() {
             _ => false,
         }));
     }
-    assert!(edit(&|k| match k {
-        TerminatorKind::Assert { kind, .. } => {
-            *kind = AssertKind::OverflowNeg(deref());
-            true
-        }
-        _ => false,
-    }));
+    let ok = Operand::Copy(Place::local(Local(2)));
+    for (k2, refused) in [
+        (AssertKind::OverflowNeg(deref()), true),
+        // chỉ MỘT toán hạng hỏng cũng phải bị bác
+        (AssertKind::Overflow(BinOp::Add, ok.clone(), deref()), true),
+        (AssertKind::Overflow(BinOp::Add, deref(), ok.clone()), true),
+        (AssertKind::Overflow(BinOp::Add, ok.clone(), ok), false),
+    ] {
+        let got = edit(&|k| match k {
+            TerminatorKind::Assert { kind, .. } => {
+                *kind = k2.clone();
+                true
+            }
+            _ => false,
+        });
+        assert_eq!(got, refused, "{k2:?}");
+    }
     for parent in [0, 99] {
         let mut bad = b.clone();
         bad.scopes[0].parent = Some(ScopeId(parent));

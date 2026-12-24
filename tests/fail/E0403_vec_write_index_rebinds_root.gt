@@ -1,0 +1,10 @@
+// expect: fail E0403
+// note: ADR-C20: chỉ số (write) không được đổi con trỏ mà `x` đi qua, như mảng
+ƒ f<'a, 'b>(r: &!Vec<'a, u64>, v: &!Vec<'a, u64>) → u64 ! ∅ {
+  μx: &!Vec<'a, u64> ≔ r;
+  x[{ x ← v; 0usize }] ← 5u64;
+  0u64
+}
+ƒ main() → u64 ! ∅ {
+  0u64
+}

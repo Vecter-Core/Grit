@@ -464,13 +464,25 @@ fn call_effects(cx: &CallCx<'_>, cs: &gt_types::FnSigInfo, bag: &mut Diagnostics
                             check_lock_order(cx, &short, bag);
                         }
                     }
-                    None => bag.push(mk(
-                        t,
-                        "E0502",
-                        cx.b.node,
-                        cx.span,
-                        "cấp khoá của `Mutex` phải là một kiểu cụ thể có thuộc tính `#level(\"n\")` (không phải tham số kiểu)".to_string(),
-                    )),
+                    None => {
+                        let mut d = mk(
+                            t,
+                            "E0502",
+                            cx.b.node,
+                            cx.span,
+                            "cấp khoá của `Mutex` phải là một kiểu cụ thể có thuộc tính `#level(\"n\")` (không phải tham số kiểu)".to_string(),
+                        );
+                        if let Some(Ty::Adt(id, _)) = &mutex_lock
+                            && let Some(adt) = t.db.adts.get(id)
+                            && adt.extra_level_args
+                        {
+                            let name = &t.defs()[id.index()].path;
+                            d.notes.push(format!(
+                                "`#level` chỉ nhận một đối số. Chọn một cấp duy nhất cho `{name}`."
+                            ));
+                        }
+                        bag.push(d);
+                    }
                 }
             }
             x => out.push(x.to_string()),

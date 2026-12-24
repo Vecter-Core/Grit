@@ -5,13 +5,12 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn tmp(name: &str) -> PathBuf {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let d = std::env::temp_dir().join(format!("rig-wf-{}-{n}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("tạo thư mục tạm");
-    d
+#[path = "../../gt-driver/tests/support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
+fn tmp(name: &str) -> TestDir {
+    TestDir::new(&format!("rig-wf-{name}"))
 }
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -29,7 +28,7 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-fn build_tool() -> PathBuf {
+fn build_tool() -> (TestDir, PathBuf) {
     let d = tmp("build");
     copy_dir(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/wordfreq"),
@@ -46,7 +45,8 @@ fn build_tool() -> PathBuf {
         "rig build: {}",
         String::from_utf8_lossy(&o.stderr)
     );
-    d.join("target/wordfreq.exe")
+    let exe = d.join("target/wordfreq.exe");
+    (d, exe)
 }
 
 fn is_word_byte(c: u8) -> bool {
@@ -138,7 +138,7 @@ fn msort_is_the_same_source_as_sortlines() {
 
 #[test]
 fn small_cases_match_the_reference_byte_for_byte() {
-    let exe = build_tool();
+    let (_build, exe) = build_tool();
     let d = tmp("small");
     let cases: Vec<(&str, Vec<u8>)> = vec![
         ("empty", b"".to_vec()),
@@ -174,7 +174,7 @@ fn small_cases_match_the_reference_byte_for_byte() {
 
 #[test]
 fn invalid_utf8_is_a_controlled_error_not_an_abort() {
-    let exe = build_tool();
+    let (_build, exe) = build_tool();
     let d = tmp("bad");
     let cases: Vec<(&str, Vec<u8>)> = vec![
         ("lone_ff", vec![b'o', b'k', b' ', 0xff, b' ', b'x']),
@@ -226,7 +226,7 @@ fn random_words(seed: &mut u64, bytes: usize, vocab: u64) -> Vec<u8> {
 
 #[test]
 fn large_files_match_the_reference() {
-    let exe = build_tool();
+    let (_build, exe) = build_tool();
     let d = tmp("big");
     let mut seed = 20261014u64;
     check(&exe, &d, "1MiB", &random_words(&mut seed, 1 << 20, 300));
@@ -245,7 +245,7 @@ fn large_files_match_the_reference() {
 
 #[test]
 fn many_distinct_words() {
-    let exe = build_tool();
+    let (_build, exe) = build_tool();
     let d = tmp("distinct");
     // 200 000 từ phân biệt (số thập phân), mỗi từ một lần ⇒ hạng chỉ theo byte; cộng vài từ lặp để có đầu bảng
     let mut data = Vec::new();
@@ -260,7 +260,7 @@ fn many_distinct_words() {
 #[test]
 #[ignore = "đo hiệu năng: chạy bằng --ignored --nocapture"]
 fn perf_report_against_rust() {
-    let exe = build_tool();
+    let (_build, exe) = build_tool();
     let d = tmp("perf");
     let mut seed = 424242u64;
     let cases: Vec<(&str, Vec<u8>)> = vec![

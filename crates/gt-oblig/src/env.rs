@@ -7,6 +7,7 @@ use crate::interval::{B, Interval, Tri, Ty};
 use crate::ir::{Prop, Term, VarId};
 use crate::zone::Zone;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// Dạng tuyến tính đơn vị: `Σ s_k · x_k + c` (tối đa 2 biến, hệ số ±1).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,10 +122,87 @@ fn i128_of(v: I256) -> Option<i128> {
     v.to_i128()
 }
 
+const CHUNK: usize = 32;
+type Chunk = [Option<(Ty, Interval)>; CHUNK];
+
+/// Khoảng của mỗi biến, chia mảnh theo id. Bộ phân tích giữ một `Env` cho mỗi khối, mà hai khối kề nhau chỉ khác vài biến: các bản chép dùng
+/// chung mảnh không đổi và chỉ chép mảnh nào bị GHI KHÁC giá trị cũ (thân dài từng tốn 3,7 GB). Thứ tự duyệt = id tăng dần.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct IvMap(BTreeMap<u32, Arc<Chunk>>);
+
+fn split(v: VarId) -> (u32, usize) {
+    let n = CHUNK as u32;
+    (v / n, (v % n) as usize)
+}
+
+impl IvMap {
+    fn get(&self, v: VarId) -> Option<(Ty, Interval)> {
+        let (c, i) = split(v);
+        self.0.get(&c)?[i]
+    }
+
+    fn insert(&mut self, v: VarId, x: (Ty, Interval)) {
+        let (c, i) = split(v);
+        let chunk = self.0.entry(c).or_insert_with(|| Arc::new([None; CHUNK]));
+        if chunk[i] != Some(x) {
+            Arc::make_mut(chunk)[i] = Some(x);
+        }
+    }
+
+    /// Đặt khoảng của biến ĐÃ khai báo; biến lạ ⇒ không làm gì.
+    fn set(&mut self, v: VarId, iv: Interval) {
+        if let Some((ty, _)) = self.get(v) {
+            self.insert(v, (ty, iv));
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (VarId, Ty, Interval)> + '_ {
+        self.0.iter().flat_map(|(c, chunk)| {
+            let base = *c * CHUNK as u32;
+            (base..)
+                .zip(chunk.iter())
+                .filter_map(|(v, x)| x.map(|(ty, iv)| (v, ty, iv)))
+        })
+    }
+
+    /// `f(kiểu, khoảng ở đây, khoảng ở `o`)` cho mọi biến ở đây. Mảnh dùng chung được bỏ qua, nên `f(_, x, Some(x))` phải bằng `x`.
+    fn merge(&self, o: &IvMap, f: impl Fn(Ty, Interval, Option<Interval>) -> Interval) -> IvMap {
+        let mut r = self.clone();
+        for (c, chunk) in &mut r.0 {
+            let other = o.0.get(c);
+            if other.is_some_and(|x| Arc::ptr_eq(x, chunk)) {
+                continue;
+            }
+            for i in 0..CHUNK {
+                let Some((ty, iv)) = chunk[i] else { continue };
+                let new = f(ty, iv, other.and_then(|x| x[i]).map(|x| x.1));
+                if new != iv {
+                    Arc::make_mut(chunk)[i] = Some((ty, new));
+                }
+            }
+        }
+        r
+    }
+
+    /// Mọi biến có ở cả hai bên: khoảng ở đây ⊆ khoảng ở `o`.
+    fn subset_of(&self, o: &IvMap) -> bool {
+        self.0.iter().all(|(c, chunk)| {
+            o.0.get(c).is_none_or(|x| {
+                Arc::ptr_eq(x, chunk)
+                    || chunk.iter().zip(x.iter()).all(|(a, b)| match (a, b) {
+                        (Some((_, a)), Some((_, b))) => a.subset_of(*b),
+                        _ => true,
+                    })
+            })
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Env {
-    iv: BTreeMap<VarId, (Ty, Interval)>,
-    zv: BTreeMap<VarId, usize>,
+    iv: IvMap,
+    /// không đổi sau `new`: mọi bản chép dùng chung
+    zv: Arc<BTreeMap<VarId, usize>>,
     zone: Zone,
     atoms: BTreeMap<VarId, bool>,
     dead: bool,
@@ -141,9 +219,9 @@ impl Env {
             .map(|(i, v)| (v, i))
             .collect();
         Env {
-            iv: BTreeMap::new(),
+            iv: IvMap::default(),
             zone: Zone::new(zv.len()),
-            zv,
+            zv: Arc::new(zv),
             atoms: BTreeMap::new(),
             dead: false,
         }
@@ -164,12 +242,12 @@ impl Env {
 
     #[must_use]
     pub fn ty(&self, v: VarId) -> Option<Ty> {
-        self.iv.get(&v).map(|x| x.0)
+        self.iv.get(v).map(|x| x.0)
     }
 
     #[must_use]
     pub fn interval(&self, v: VarId) -> Interval {
-        self.iv.get(&v).map_or_else(Interval::top, |x| x.1)
+        self.iv.get(v).map_or_else(Interval::top, |x| x.1)
     }
 
     #[must_use]
@@ -202,7 +280,7 @@ impl Env {
     }
 
     pub fn vars(&self) -> impl Iterator<Item = VarId> + '_ {
-        self.iv.keys().copied()
+        self.iv.iter().map(|(v, _, _)| v)
     }
 
     pub fn atom_ids(&self) -> impl Iterator<Item = (VarId, bool)> + '_ {
@@ -211,8 +289,8 @@ impl Env {
 
     /// Quên mọi thứ về `v` (gán đè không biết): về khoảng của kiểu, xoá quan hệ zone.
     pub fn forget(&mut self, v: VarId) {
-        if let Some((ty, iv)) = self.iv.get_mut(&v) {
-            *iv = ty.range();
+        if let Some(ty) = self.ty(v) {
+            self.iv.set(v, ty.range());
         }
         if let Some(i) = self.zv.get(&v).copied() {
             self.zone.forget(i);
@@ -437,21 +515,21 @@ impl Env {
     // ------------------------------------------------------------ thu hẹp
 
     fn refine_hi(&mut self, v: VarId, hi: B) {
-        if let Some((_, iv)) = self.iv.get_mut(&v) {
+        if let Some((_, iv)) = self.iv.get(v) {
             if hi < iv.lo {
                 self.dead = true;
             } else if hi < iv.hi {
-                iv.hi = hi;
+                self.iv.set(v, Interval { hi, ..iv });
             }
         }
     }
 
     fn refine_lo(&mut self, v: VarId, lo: B) {
-        if let Some((_, iv)) = self.iv.get_mut(&v) {
+        if let Some((_, iv)) = self.iv.get(v) {
             if lo > iv.hi {
                 self.dead = true;
             } else if lo > iv.lo {
-                iv.lo = lo;
+                self.iv.set(v, Interval { lo, ..iv });
             }
         }
     }
@@ -806,11 +884,7 @@ impl Env {
             _ => {}
         }
         match val.meet(ty.range()) {
-            Some(iv) => {
-                if let Some(e) = self.iv.get_mut(&v) {
-                    e.1 = iv;
-                }
-            }
+            Some(iv) => self.iv.set(v, iv),
             None => {
                 self.dead = true;
                 return;
@@ -878,11 +952,7 @@ impl Env {
             self.zone.shift_upper(i, c);
         }
         match iv.meet(ty.range()) {
-            Some(x) => {
-                if let Some(e) = self.iv.get_mut(&v) {
-                    e.1 = x;
-                }
-            }
+            Some(x) => self.iv.set(v, x),
             None => {
                 self.dead = true;
                 return;
@@ -898,11 +968,7 @@ impl Env {
             self.zone.forget(i);
         }
         match iv.meet(ty.range()) {
-            Some(x) => {
-                if let Some(e) = self.iv.get_mut(&v) {
-                    e.1 = x;
-                }
-            }
+            Some(x) => self.iv.set(v, x),
             None => self.dead = true,
         }
     }
@@ -918,13 +984,10 @@ impl Env {
             return self.clone();
         }
         let mut r = self.clone();
-        for (v, (ty, iv)) in &mut r.iv {
-            match o.iv.get(v) {
-                Some((_, oi)) => *iv = iv.join(*oi),
-                // biến thiếu ở phía kia = KHÔNG BIẾT (như `leq` coi `None` là đỉnh): khoảng đủ của kiểu, không giữ khoảng hẹp của một phía
-                None => *iv = ty.range(),
-            }
-        }
+        // biến thiếu ở phía kia = KHÔNG BIẾT (như `leq` coi `None` là đỉnh): khoảng đủ của kiểu, không giữ khoảng hẹp của một phía
+        r.iv = self
+            .iv
+            .merge(&o.iv, |ty, a, b| b.map_or(ty.range(), |b| a.join(b)));
         r.zone = if crate::analysis::join_iv_on() {
             // R9 §6b: hai biến cùng bằng 0 (khoảng) ở một phía và cùng bằng 1 ở phía kia KHÔNG có quan hệ zone nào, nên phép hợp mất `x = y`.
             // Đưa cận suy từ khoảng của MỖI phía vào zone của phía đó trước khi hợp: chỉ thêm sự thật đúng ⇒ hợp vẫn là xấp xỉ trên đúng.
@@ -945,7 +1008,7 @@ impl Env {
         let n = self.zone.len();
         let mut lo = vec![None; n];
         let mut hi = vec![None; n];
-        for (v, i) in &self.zv {
+        for (v, i) in self.zv.iter() {
             let iv = self.interval(*v);
             if let B::Fin(x) = iv.lo {
                 lo[*i] = i128_of(x);
@@ -968,15 +1031,11 @@ impl Env {
             return self.clone();
         }
         let mut r = self.clone();
-        for (v, (ty, iv)) in &mut r.iv {
-            match new.iv.get(v) {
-                Some((_, ni)) => {
-                    // không vượt kiểu
-                    *iv = iv.widen(*ni, thresholds).meet(ty.range()).unwrap_or(*iv);
-                }
-                None => *iv = ty.range(), // thiếu ở phía mới = không biết
-            }
-        }
+        r.iv = self.iv.merge(&new.iv, |ty, a, b| match b {
+            // không vượt kiểu
+            Some(b) => a.widen(b, thresholds).meet(ty.range()).unwrap_or(a),
+            None => ty.range(), // thiếu ở phía mới = không biết
+        });
         r.zone = if crate::analysis::join_iv_on() {
             // R9 §6b: trạng thái đầu vòng lần đầu (chưa qua phép hợp) chưa có cận suy từ khoảng; không làm chặt thì widening bỏ quan hệ mà
             // phép hợp vừa giữ. Hằng của cận lấy từ khoảng ĐÃ widening theo ngưỡng (tập hữu hạn) + ngân sách `MAX_BLOCK_STEPS` ⇒ vẫn dừng.
@@ -1012,9 +1071,7 @@ impl Env {
         if o.dead {
             return false;
         }
-        self.iv
-            .iter()
-            .all(|(v, (_, iv))| o.iv.get(v).is_none_or(|(_, oi)| iv.subset_of(*oi)))
+        self.iv.subset_of(&o.iv)
             && (self.zone.leq(&o.zone)
                 // R9 §6b: phép hợp đã đưa cận suy từ khoảng vào zone; so sánh với zone của `self` được làm chặt CÙNG CÁCH (cùng tập trạng thái cụ thể)
                 || crate::analysis::join_iv_on() && self.tightened_zone().leq(&o.zone))
@@ -1028,6 +1085,36 @@ mod tests {
 
     fn u(bits: u32) -> Ty {
         Ty::new(bits, false)
+    }
+
+    /// Bộ nhớ của thân dài: mỗi khối giữ một `Env`. 300 trạng thái nối tiếp, mỗi cái gán MỘT trong 3200 biến ⇒ chỉ thêm một mảnh mỗi trạng thái,
+    /// và hợp/mở rộng hai trạng thái kề nhau không chép mảnh không đổi.
+    #[test]
+    fn consecutive_states_share_unchanged_intervals() {
+        let mut e = Env::new(&[]);
+        for v in 0..3200 {
+            e.declare(v, u(64));
+        }
+        let mut states = vec![e];
+        for k in 0..300u32 {
+            let last = states.last().unwrap();
+            let mut e = last.clone();
+            e.assign(k * 7, &Term::int(5));
+            let (j, w) = (last.join(&e), last.widen(&e, &[]));
+            states.extend([j, w, e]);
+        }
+        let distinct: std::collections::BTreeSet<_> = states
+            .iter()
+            .flat_map(|e| e.iv.0.values().map(Arc::as_ptr))
+            .collect();
+        assert!(distinct.len() <= 100 + 300, "{} mảnh", distinct.len());
+        // ghi lại đúng giá trị cũ không tách mảnh
+        let mut same = states[0].clone();
+        same.forget(9);
+        assert!(Arc::ptr_eq(&same.iv.0[&0], &states[0].iv.0[&0]));
+        // ghi vào bản chép không lọt sang bản gốc
+        assert_eq!(states[0].interval(0), u(64).range());
+        assert_eq!(states[3].interval(0), Interval::point(I256::from_i128(5)));
     }
 
     /// Kiểm kê GĐ1 (2026-11-30): `x := k·x + c` (k ≥ 2) dịch quan hệ zone của `x` so với bản chụp `g = x_cũ` ĐÚNG bằng

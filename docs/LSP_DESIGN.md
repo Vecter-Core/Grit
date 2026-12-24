@@ -7,7 +7,8 @@ JSON chẩn đoán đóng băng"; STATUS ghi #8 **Chưa** (schema đã khoá; LS
 ## 0. Hiện trạng (đọc mã, không chạy)
 - `gritc lsp` ĐÃ CÓ: `crates/gt-driver/src/lsp.rs` (900 dòng), test E2E `crates/gt-driver/tests/lsp.rs` (429 dòng, 6 `#[test]`) và 2 test
   khung trong `tests/dos_limits.rs` (V4-32). Tự viết JSON-RPC bằng `serde_json` (đã là phụ thuộc của gt-driver), không crate LSP ngoài.
-- Có: `initialize`/`shutdown`/`exit`, `didOpen`/`didChange` (toàn văn, `textDocumentSync: 1`)/`didSave`/`didClose`, `publishDiagnostics`,
+- Có: `initialize`/`shutdown`/`exit`, `didOpen`/`didChange` (toàn văn, `textDocumentSync: 1`)/`didSave`/`didClose`, `workspace/didChangeWatchedFiles`
+  (`rig.toml` đổi thì kiểm lại mọi tài liệu bên dưới, `.gt` đổi thì kiểm lại tài liệu cùng thư mục), `publishDiagnostics`,
   `hover` (chẩn đoán + `explain_text`; kiểu M4 cho biểu thức ĐƯỜNG DẪN và chỗ khai báo biến cục bộ), `definition` (biến cục bộ qua
   `uses`/`decls`; item theo TÊN), `documentSymbol`, `formatting`. Trần: thông điệp 64 MiB, dòng tiêu đề 8 KiB, 64 dòng tiêu đề.
 - Khoảng trống so với "hoàn thành" (đọc mã; hành vi lúc chạy CHƯA KIỂM):

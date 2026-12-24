@@ -153,7 +153,10 @@ Chỗ nào plan chưa nói và agent phải chọn → đánh dấu **[ĐỀ XU�
 - `≡ Tên<…> ≔ Kiểu;` — bí danh kiểu, không tạo kiểu mới (không phải newtype).
 - `□ TÊN: Kiểu ≔ biểu_thức;` — hằng, biểu thức phải tính được lúc biên dịch (M4 kiểm; không hằng được → lỗi kiểu E03xx).
 - `■ TÊN: Kiểu ≔ biểu_thức;` — static **bất biến**, một vùng nhớ duy nhất. **[Đã xác nhận — Giang]** Phase 1 không có `■ μ`
-  (D11 cấm biến toàn cục khả biến, trừ kiểu đồng bộ/hiệu ứng `st` thuộc M8); static chứa atomic/mutex để M8 quyết định.
+  (D11 cấm biến toàn cục khả biến, trừ kiểu đồng bộ/hiệu ứng `st` thuộc M8). Static có thể chứa `Atomic` và `Mutex`.
+  Mỗi static tới được từ điểm vào được khởi tạo một lần trước `main`, sau các static mà nó phụ thuộc, kể cả qua hàm hoặc giá trị hàm (FB-C21).
+  Thứ tự: mỗi lần khởi tạo static khai báo SỚM NHẤT trong số các static đã đủ phụ thuộc. Trong một tệp là thứ tự văn bản, giữa các tệp là thứ tự tên module (ADR-C21).
+  Nếu khởi tạo abort thì chương trình dừng ngay (§17). Ô static sống suốt tiến trình, không chạy `Drop` khi thoát. `Secret` trong ô này không được xoá (S203).
 - Cả ba có thể đứng sau `◈` (pub). Mẫu: `tests/pass/20_const_static_type.gt`.
 
 ## 17. Dừng chương trình tường minh (`abort`)

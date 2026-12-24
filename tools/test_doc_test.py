@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -40,6 +41,25 @@ class Parse(unittest.TestCase):
             self.assertEqual(out, "hello\n")
         finally:
             shutil.rmtree(d, ignore_errors=True)
+
+
+class FindGritc(unittest.TestCase):
+    """FB-TOOLX-4: tệp `gritc` cũ còn nằm trong target/ không được dùng khi cargo không dựng được bản mới."""
+
+    def test_a_stale_binary_is_not_used(self):
+        exe = "gritc.exe" if os.name == "nt" else "gritc"
+        for profile in ("debug", "release"):
+            d = tempfile.mkdtemp()
+            try:
+                os.makedirs(os.path.join(d, profile))
+                open(os.path.join(d, profile, exe), "w").close()
+                env = {k: v for k, v in os.environ.items() if k != "GRITC"}
+                failed = subprocess.CompletedProcess([], 101)
+                with mock.patch.dict(os.environ, dict(env, CARGO_TARGET_DIR=d), clear=True), mock.patch.object(doc_test, "ROOT", d), mock.patch.object(doc_test.subprocess, "run", return_value=failed) as run:
+                    self.assertIsNone(doc_test.find_gritc(), profile)
+                self.assertEqual("--release" in run.call_args[0][0], profile == "release")
+            finally:
+                shutil.rmtree(d, ignore_errors=True)
 
 
 class EndToEnd(unittest.TestCase):

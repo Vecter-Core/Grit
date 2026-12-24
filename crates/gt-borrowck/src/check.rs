@@ -300,6 +300,8 @@ pub(crate) struct Checker<'a> {
     pub db: &'a TypeDb,
     /// Nút của mọi `■` (để phân biệt với `□`: cả hai là `Const::Item` trong MIR).
     statics: BTreeSet<gt_ast::NodeId>,
+    /// Ô tạm LÀ vùng nhớ của một `■` (`static_places`): sống suốt tiến trình.
+    static_places: BTreeSet<Local>,
     pub file: String,
     pub diags: Vec<Diagnostic>,
     seen: BTreeSet<(String, usize, u32)>,
@@ -307,17 +309,46 @@ pub(crate) struct Checker<'a> {
     fault: std::cell::RefCell<Option<String>>,
 }
 
+/// Ô tạm mà cả ba đường chạy coi là chính vùng nhớ của một `■` chứ không phải bản sao: gán đúng một lần, từ `■`, không bị ghi hay mượn `&!`.
+/// Phải không rộng hơn `prescan` (`gt-codegen-llvm`) và `scan_alias` (`gt-glirgen`): rộng hơn là tham chiếu treo.
+fn static_places(body: &Body, statics: &BTreeSet<gt_ast::NodeId>) -> BTreeSet<Local> {
+    let (mut once, mut other) = (BTreeSet::new(), BTreeSet::new());
+    for bb in &body.blocks {
+        for s in &bb.statements {
+            let StatementKind::Assign(dst, rv) = &s.kind else {
+                continue;
+            };
+            if let Rvalue::Ref(_, BorrowKind::Unique, p) = rv {
+                other.insert(p.local);
+            }
+            let is_static = matches!(rv, Rvalue::Use(Operand::Const(Const::Item { node, .. })) if statics.contains(node));
+            let temp = body.locals[dst.local.index()].kind == LocalKind::Temp;
+            if !(is_static && temp && dst.projection.is_empty() && once.insert(dst.local)) {
+                other.insert(dst.local);
+            }
+        }
+        if let Some(t) = &bb.terminator
+            && let TerminatorKind::Call { dest, .. } = &t.kind
+        {
+            other.insert(dest.local);
+        }
+    }
+    &once - &other
+}
+
 impl<'a> Checker<'a> {
     pub fn new(t: &'a TypesOutput, body: &'a Body) -> Self {
+        let statics = t
+            .defs()
+            .iter()
+            .filter(|d| d.kind == gt_resolve::DefKind::Static)
+            .map(|d| d.node)
+            .collect();
         Checker {
             body,
             db: &t.db,
-            statics: t
-                .defs()
-                .iter()
-                .filter(|d| d.kind == gt_resolve::DefKind::Static)
-                .map(|d| d.node)
-                .collect(),
+            static_places: static_places(body, &statics),
+            statics,
             file: t.file_name(body.node),
             diags: Vec::new(),
             seen: BTreeSet::new(),
@@ -703,7 +734,7 @@ impl<'a> Checker<'a> {
         for a in accs {
             for bi in ls.iter() {
                 let loan = &self.body.borrows[bi];
-                if !conflicts(a, loan) {
+                if self.static_places.contains(&loan.place.local) || !conflicts(a, loan) {
                     continue;
                 }
                 self.report_conflict(a, bi, src);
@@ -786,6 +817,32 @@ impl<'a> Checker<'a> {
             (bi, src.span.start)
         };
         let idx = self.push(code, src.span, msg, key);
+        if let Some(i) = idx {
+            let decl = &self.body.locals[loan.place.local.index()];
+            if matches!(decl.ty, Ty::Array(..))
+                && loan.place.local == a.place.local
+                && matches!(loan.place.projection.as_slice(), [PlaceElem::Index(_)])
+                && a.kind == Kind::UniqueBorrow
+            {
+                if matches!(a.place.projection.as_slice(), [PlaceElem::Index(_)]) {
+                    self.diags[i].notes.push(format!("Các chỉ số cùng mảng {lname} được coi là có thể chồng nhau. Dùng xong khoản mượn trước rồi mới mượn tiếp."));
+                } else if a.place.projection.is_empty() {
+                    self.diags[i].notes.push(format!(
+                        "Dùng xong tham chiếu phần tử trước khi mượn duy nhất cả mảng {lname}."
+                    ));
+                }
+            }
+            if arena
+                && matches!(a.kind, Kind::StorageDead | Kind::Drop)
+                && self
+                    .body
+                    .loops
+                    .iter()
+                    .any(|l| l.span.start <= decl.span.start && decl.span.end <= l.span.end)
+            {
+                self.diags[i].notes.push(format!("Arena {lname} hết phạm vi cuối lượt. Đưa Arena ra ngoài vòng nếu cần giữ tham chiếu."));
+            }
+        }
         self.label(idx, loan_span, "khoản mượn bắt đầu ở đây");
     }
 
@@ -793,7 +850,10 @@ impl<'a> Checker<'a> {
     fn check_return(&mut self, ls: &BitSet, src: SourceInfo) {
         for bi in ls.iter() {
             let loan = self.body.borrows[bi].clone();
-            if loan.place.has_deref() || loan.place.local == RETURN_PLACE {
+            if loan.place.has_deref()
+                || loan.place.local == RETURN_PLACE
+                || self.static_places.contains(&loan.place.local)
+            {
                 continue;
             }
             let arena = self.is_arena(&loan.place);

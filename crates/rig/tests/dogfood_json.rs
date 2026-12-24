@@ -4,13 +4,12 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn tmp(name: &str) -> PathBuf {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let d = std::env::temp_dir().join(format!("rig-json-{}-{n}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("tạo thư mục tạm");
-    d
+#[path = "../../gt-driver/tests/support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
+fn tmp(name: &str) -> TestDir {
+    TestDir::new(&format!("rig-json-{name}"))
 }
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -28,7 +27,7 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-fn build_json() -> PathBuf {
+fn build_json() -> (TestDir, PathBuf) {
     let d = tmp("build");
     copy_dir(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/json"),
@@ -45,7 +44,8 @@ fn build_json() -> PathBuf {
         "rig build: {}",
         String::from_utf8_lossy(&o.stderr)
     );
-    d.join("target/json.exe")
+    let exe = d.join("target/json.exe");
+    (d, exe)
 }
 
 // ---------------------------------------------------------------- tham chiếu Rust (phản chiếu examples/json/src/main.gt)
@@ -559,7 +559,7 @@ const INVALID: &[&str] = &[
 
 #[test]
 fn json_tool_matches_reference_and_serde_on_hand_written_documents() {
-    let exe = build_json();
+    let (_build, exe) = build_json();
     let d = tmp("hand");
     for (i, s) in VALID.iter().enumerate() {
         check_doc(&exe, &d, &format!("v{i}"), s.as_bytes());
@@ -602,7 +602,7 @@ fn json_tool_matches_reference_and_serde_on_hand_written_documents() {
 /// Đo cụ thể số liệu của vài tài liệu để chống "cùng sai": đối chiếu với con số tính tay.
 #[test]
 fn json_tool_counts_and_depth_hand_checked() {
-    let exe = build_json();
+    let (_build, exe) = build_json();
     let d = tmp("counts");
     for (doc, elements, depth) in [
         ("null", 1, 1),
@@ -627,7 +627,7 @@ fn json_tool_counts_and_depth_hand_checked() {
 /// Lồng sâu: quanh ngân sách, rồi RẤT sâu (1 triệu tầng): phải là lỗi có kiểm soát ("nesting too deep"), thoát 0, KHÔNG tràn stack.
 #[test]
 fn deep_nesting_is_a_controlled_error_not_a_stack_overflow() {
-    let exe = build_json();
+    let (_build, exe) = build_json();
     let d = tmp("deep");
     for &levels in &[
         1usize, 50, 98, 99, 100, 101, 102, 150, 1000, 100_000, 1_000_000,
@@ -660,7 +660,7 @@ fn deep_nesting_is_a_controlled_error_not_a_stack_overflow() {
 
 #[test]
 fn json_tool_on_large_files_reports_throughput() {
-    let exe = build_json();
+    let (_build, exe) = build_json();
     let d = tmp("big");
     // mảng 1.5 triệu số/chuỗi/boolean (~25 MB)
     let mut s = String::from("[");
@@ -716,7 +716,7 @@ fn lcg(seed: &mut u64) -> u64 {
 /// Fuzz đột biến: lấy tài liệu hợp lệ, xoá/chèn/lật/cắt byte ngẫu nhiên; tool phải KHỚP tham chiếu từng ký tự đầu ra và khớp serde về hợp lệ.
 #[test]
 fn mutation_fuzz_against_reference_and_serde() {
-    let exe = build_json();
+    let (_build, exe) = build_json();
     let d = tmp("fuzz");
     let mut seed = 20261013u64;
     let base: Vec<Vec<u8>> = VALID
@@ -768,7 +768,7 @@ fn mutation_fuzz_against_reference_and_serde() {
 
 #[test]
 fn json_tool_error_paths_and_missing_args() {
-    let exe = build_json();
+    let (_build, exe) = build_json();
     let d = tmp("err");
     let o = Command::new(&exe)
         .arg(d.join("khong_co.json"))

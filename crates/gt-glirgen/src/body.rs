@@ -4272,7 +4272,7 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
     }
     // Điểm cố định: hàm bị loại nếu gọi hàm không hạ được HOẶC nhắc static không dùng được (hàm khởi tạo không hạ được, hoặc nằm trong vòng
     // khởi tạo). Thứ tự khởi tạo (ADR-P2-02 Q8): phụ thuộc BẮC CẦU trước — tính độc lập với codegen, trên GLIR đã hạ (mọi chỗ nhắc ⇒ phụ
-    // thuộc, đúng hợp đồng G0112); duyệt theo tên static ⇒ tất định. Vòng ⇒ mọi static trên vòng bị loại (fail-closed).
+    // thuộc, đúng hợp đồng G0112); static độc lập theo thứ tự khai báo (§16). Vòng ⇒ mọi static trên vòng bị loại (fail-closed).
     let init_of = |n: &gt_ast::NodeId| {
         cx.bodies
             .get(n)
@@ -4392,16 +4392,14 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
             continue;
         }
         // static được dùng bởi ít nhất một hàm còn lại
-        let key_of =
-            |n: &gt_ast::NodeId| cx.bodies.get(n).map(|b| static_name(b)).unwrap_or_default();
-        let used: std::collections::BTreeSet<(String, gt_ast::NodeId)> = ok
+        let used: std::collections::BTreeSet<gt_ast::NodeId> = ok
             .keys()
             .filter_map(|f| fn_uses.get(f))
             .flatten()
-            .map(|n| (key_of(n), *n))
+            .copied()
             .collect();
         // phụ thuộc của từng static: static nhắc bởi mọi hàm tới được từ hàm khởi tạo của nó
-        let deps = |s: &gt_ast::NodeId| -> std::collections::BTreeSet<(String, gt_ast::NodeId)> {
+        let deps = |s: &gt_ast::NodeId| -> std::collections::BTreeSet<gt_ast::NodeId> {
             let mut out = std::collections::BTreeSet::new();
             let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
             let mut stack: Vec<String> = init_of(s).into_iter().collect();
@@ -4411,9 +4409,7 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
                 }
                 let Some((_, f)) = ok.get(&n) else { continue };
                 stack.extend(refs.get(&n).into_iter().flatten().cloned());
-                for d in fn_uses.get(&n).into_iter().flatten() {
-                    out.insert((key_of(d), *d));
-                }
+                out.extend(fn_uses.get(&n).into_iter().flatten().copied());
                 for i in f.blocks.iter().flat_map(|b| &b.insts) {
                     if let Inst::Call { callee, .. } = i {
                         stack.push(callee.clone());
@@ -4426,44 +4422,13 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
             }
             out
         };
-        fn visit(
-            n: &(String, gt_ast::NodeId),
-            deps: &dyn Fn(&gt_ast::NodeId) -> std::collections::BTreeSet<(String, gt_ast::NodeId)>,
-            state: &mut BTreeMap<gt_ast::NodeId, bool>,
-            path: &mut Vec<gt_ast::NodeId>,
-            out: &mut Vec<gt_ast::NodeId>,
-        ) -> Result<(), Vec<gt_ast::NodeId>> {
-            match state.get(&n.1) {
-                Some(true) => return Ok(()),
-                Some(false) => {
-                    let at = path.iter().position(|x| *x == n.1).unwrap_or(0);
-                    return Err(path[at..].to_vec());
-                }
-                None => {}
-            }
-            state.insert(n.1, false);
-            path.push(n.1);
-            for d in deps(&n.1) {
-                visit(&d, deps, state, path, out)?;
-            }
-            path.pop();
-            state.insert(n.1, true);
-            out.push(n.1);
-            Ok(())
+        let deps = used.iter().map(|n| (*n, deps(n))).collect();
+        match gt_mir::static_order::static_init_order(&deps, |n| {
+            cx.bodies.get(&n).map(|b| b.key.clone())
+        }) {
+            Ok(order) => break order,
+            Err(cycle) => unavail.extend(cycle),
         }
-        let mut state = BTreeMap::new();
-        let mut out = Vec::new();
-        let mut cyc = Vec::new();
-        for n in &used {
-            if let Err(c) = visit(n, &deps, &mut state, &mut Vec::new(), &mut out) {
-                cyc = c;
-                break;
-            }
-        }
-        if cyc.is_empty() {
-            break out;
-        }
-        unavail.extend(cyc);
     };
     // Bước đệm `spawn` (ADR-P2-13 §4.2): đánh số `gt.tramp.<k>` (k dày từ 0) theo thứ tự gặp đầu tiên — hàm theo tên GLIR, lệnh theo thứ tự — chỉ trong các
     // hàm CÒN SỐNG sau điểm cố định (hàm bị loại không để lại bước đệm mồ côi). Một bước đệm mỗi instance worker.

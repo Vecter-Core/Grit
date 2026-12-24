@@ -5,13 +5,12 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn tmp(name: &str) -> PathBuf {
-    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let d = std::env::temp_dir().join(format!("rig-sl-{}-{n}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).expect("tạo thư mục tạm");
-    d
+#[path = "../../gt-driver/tests/support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
+fn tmp(name: &str) -> TestDir {
+    TestDir::new(&format!("rig-sl-{name}"))
 }
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -29,7 +28,7 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-fn build_tool() -> PathBuf {
+fn build_tool() -> (TestDir, PathBuf) {
     // bố cục `examples/sortlines` + `lib/std` (rig.toml trỏ `../../lib/std`)
     let root = tmp("build");
     let d = root.join("examples/sortlines");
@@ -52,7 +51,8 @@ fn build_tool() -> PathBuf {
         "rig build: {}",
         String::from_utf8_lossy(&o.stderr)
     );
-    d.join("target/sortlines.exe")
+    let exe = d.join("target/sortlines.exe");
+    (root, exe)
 }
 
 /// tham chiếu độc lập
@@ -111,7 +111,7 @@ fn check_bytes(exe: &Path, dir: &Path, name: &str, data: &[u8]) {
 
 #[test]
 fn small_cases_match_the_reference_byte_for_byte() {
-    let exe = build_tool();
+    let (_build, exe) = build_tool();
     let d = tmp("small");
     let cases: Vec<(&str, Vec<u8>)> = vec![
         ("empty", b"".to_vec()),
@@ -143,7 +143,7 @@ fn small_cases_match_the_reference_byte_for_byte() {
 
 #[test]
 fn error_paths_use_stderr_and_exit_code_2() {
-    let exe = build_tool();
+    let (_build, exe) = build_tool();
     let d = tmp("err");
     let (code, out, err) = run_tool(&exe, &d.join("khong_co.txt"), &[]);
     assert_eq!(code, Some(2));
@@ -161,7 +161,7 @@ fn error_paths_use_stderr_and_exit_code_2() {
 
 #[test]
 fn one_very_long_line_of_1_mib() {
-    let exe = build_tool();
+    let (_build, exe) = build_tool();
     let d = tmp("long");
     let mut seed = 3u64;
     let line: Vec<u8> = (0..1024 * 1024)
@@ -207,7 +207,7 @@ fn random_text(seed: &mut u64, bytes: usize) -> Vec<u8> {
 
 #[test]
 fn random_text_1_mib_and_32_mib() {
-    let exe = build_tool();
+    let (_build, exe) = build_tool();
     let d = tmp("big");
     let mut seed = 20261014u64;
     for (name, mib) in [("1MiB", 1usize), ("32MiB", 32)] {
@@ -218,7 +218,7 @@ fn random_text_1_mib_and_32_mib() {
 
 #[test]
 fn one_million_short_lines() {
-    let exe = build_tool();
+    let (_build, exe) = build_tool();
     let d = tmp("million");
     let mut seed = 77u64;
     let mut data = Vec::new();
@@ -236,7 +236,7 @@ fn one_million_short_lines() {
 /// 32 MiB toàn dòng rỗng (≈ 33,5 triệu dòng, ≈ 1 GiB) — xem KNOWN_LIMITATIONS.
 #[test]
 fn four_mib_of_empty_lines() {
-    let exe = build_tool();
+    let (_build, exe) = build_tool();
     let d = tmp("empty");
     check_bytes(&exe, &d, "empties", &vec![b'\n'; 4 * 1024 * 1024]);
     // toàn dòng rỗng cỡ vừa và tệp không có xuống dòng cuối
@@ -247,7 +247,7 @@ fn four_mib_of_empty_lines() {
 /// vào hợp lệ (arena_exhausted KHÔNG xảy ra); nhỏ hơn 1 byte (khi khối > 1 MiB) thì abort có loại `arena_exhausted`, không hỏng.
 #[test]
 fn arena_formula_is_exact_and_exhaustion_is_controlled() {
-    let exe = build_tool();
+    let (_build, exe) = build_tool();
     let d = tmp("arena");
     // tệp toàn dòng rỗng 200 000 dòng và tệp 100 000 dòng ngắn: số dòng lớn hơn 65 536 ⇒ khối > 1 MiB
     let mut seed = 5u64;
@@ -289,7 +289,7 @@ fn arena_formula_is_exact_and_exhaustion_is_controlled() {
 #[test]
 #[ignore = "đo hiệu năng: chạy bằng --ignored --nocapture"]
 fn perf_report_against_rust_sort_by() {
-    let exe = build_tool();
+    let (_build, exe) = build_tool();
     let d = tmp("perf");
     let mut seed = 424242u64;
     let mut million = Vec::new();

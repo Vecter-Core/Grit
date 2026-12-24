@@ -1,6 +1,10 @@
 //! Mục 2d (lệnh Giang 2026-10-17): M4 nay từ chối intrinsic dùng làm giá trị (E0313), nhưng nếu một `Const::FnItem` trỏ tới intrinsic (thân prelude KHÔNG có MIR) vẫn lọt xuống tới
 //! codegen thì backend LLVM phải TỪ CHỐI (không sinh IR/exe) — không bao giờ để lại IR thoát Guard. Dựng trong bộ nhớ: đổi `node` của một `FnItem` hợp lệ thành node của `shl`.
 #![cfg(feature = "llvm")]
+#[path = "support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 use gt_driver::native::build_exe_profile;
 use gt_driver::pipeline::{attestation, mir_dump};
 use gt_driver::{Options, check};
@@ -53,8 +57,7 @@ fn an_intrinsic_fn_item_that_reaches_codegen_is_refused_without_producing_an_exe
             }
         }
         assert_eq!(changed, 1, "không tìm thấy FnItem để đổi");
-        let dir = std::env::temp_dir().join(format!("gt-ivc-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("tạo");
+        let dir = TestDir::new("gt-ivc");
         let exe = dir.join(format!("ivc_{opt:?}.exe"));
         let _ = std::fs::remove_file(&exe);
         let r = build_exe_profile(&art, &exe, true, &att, opt);

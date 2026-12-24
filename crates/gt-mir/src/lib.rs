@@ -10,6 +10,7 @@ pub use build::{
 pub mod mir;
 pub mod print;
 pub mod secret;
+pub mod static_order;
 pub mod types;
 pub mod validate;
 
@@ -188,7 +189,26 @@ fn lower_all(t: &TypesOutput) -> (Vec<Body>, Vec<Diagnostic>) {
                         ),
                     ));
                 }
-                diags.extend(completeness(t, &b));
+                let mut errors = completeness(t, &b);
+                if let Some(Src::Fn(f)) = srcs.get(&br.node)
+                    && matches!(
+                        f.body.tail.as_deref().map(|e| &e.kind),
+                        Some(gt_ast::ExprKind::If {
+                            else_branch: None,
+                            ..
+                        })
+                    )
+                {
+                    for d in &mut errors {
+                        if d.code.as_str() == "E0307" && b.fall_off.is_some() {
+                            d.notes.push(format!(
+                                "Thêm `⇝` cho `⎇` cuối để trả về `{}` khi điều kiện sai.",
+                                b.return_ty().render(t.defs())
+                            ));
+                        }
+                    }
+                }
+                diags.extend(errors);
                 bodies.push(b);
                 if let (Some(Src::Fn(f)), TBodyKind::Fn) = (srcs.get(&br.node), br.kind) {
                     lower_contracts(t, br, f, &mut bodies, &mut diags);

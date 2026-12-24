@@ -1399,6 +1399,10 @@ Nhiều tiến trình chạy cùng exe ghi đè tệp phụ của nhau. Mỗi l�
 ### FB-RUNX-5 (2026-12-23) — `rig test --auto` thoát 0 khi gói có sẵn lỗi
 Gói có E0901 trong hàm khác: mọi ứng viên bị coi là ngoài miền, báo "BỎ QUA" và thoát 0. Nay gói phải qua `gritc check` trước, và chỉ E0901 nằm trong tệp thử mới là ngoài miền. Test `runx_5_package_error_is_not_out_of_domain`. Mẫu của một test edition 2 cũ (gọi `checked_add` không tồn tại) phải sửa vì nó dựa vào lỗi này.
 
+### FB-TOOLX-4 (2026-12-24) — `doc_test.py` và `adversarial_check.py` chấm bằng `gritc` cũ
+
+Cả hai công cụ lấy ngay tệp có sẵn trong `target/release` hoặc `target/debug`, dù mã nguồn đã đổi. Gặp thật khi gộp PR 55: khối ví dụ của ADR-M8-01 bị báo E0702 vì `gritc` dựng trước lúc gộp; chiều ngược lại (tài liệu sai được báo đạt) cũng xảy ra được. Nay luôn gọi `cargo build` cho đúng hồ sơ sẽ dùng, dựng hỏng thì đỏ. CI dựng từ đầu nên không bị. Test: `tools/test_doc_test.py::FindGritc`.
+
 ### FB-TOOLX-2 (2026-12-23) — công cụ kiểm báo xanh khi chưa kiểm gì (lượt hai)
 
 Nguồn: Gemini soát CI và công cụ (n17), kiến trúc sư tái hiện. Test đỏ `ae671a09`.
@@ -1570,3 +1574,7 @@ Nguồn: kiến trúc sư, bộ sinh thứ tự huỷ có mô hình riêng. `⎇
 - **Sửa (M6, `check_unique_through_shared`):** mọi `Ref(Unique)` và mọi phép ghi trong MIR có chỗ đi qua `Deref` của `&T` ⇒ E0308. Con trỏ thô cắt đường.
 - **Đã nới bộ sinh:** hai thao tác mới (đối số, `≔` có kiểu); tắt bản sửa thì oracle ĐỎ.
 - Không mã nào trong corpus, `lib`, `apps`, `examples` dựa vào lỗ này.
+
+### FB-SREF-1 (2026-12-24) — `&A` với `■ A` bị E0404 khi sống lâu hơn câu lệnh hoặc hàm
+
+Nguồn: Codex soát lô `46af930c` (REVX-01). `■ A: u32 ≔ 7u32; ƒ get() → &'static u32 ! ∅ { &A }` bị từ chối, dù `docs/spec/semantics.md` §16 và `regions.md` cho phép. MIR đọc `■` vào một ô tạm rồi mượn ô đó; thông dịch, LLVM và GLIR đều coi ô tạm này là chính vùng nhớ của `■`, riêng bộ kiểm mượn thì không. Đây là từ chối oan, không nhận chương trình sai. Sửa: `static_places` (`gt-borrowck/src/check.rs`) bỏ qua khoản mượn trên ô tạm gán đúng một lần từ `■`, không bị ghi hay mượn `&!`; điều kiện này không rộng hơn `prescan` và `scan_alias`. Mẫu: `pass/static_ref_outlives_its_function`, và ba mẫu phải tiếp tục bị E0404: `const_ref_…`, `static_copy_ref_…`, `choice_of_statics_ref_…`.

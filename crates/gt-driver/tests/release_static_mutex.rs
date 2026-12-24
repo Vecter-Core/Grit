@@ -1,6 +1,10 @@
 //! FB-9: hồ sơ release/release-o2 từng từ chối MỌI chương trình có `static Mutex` (Guard-post thấy `nuw` trên biểu thức hằng GEP). Test hồi quy RẺ
 //! (chỉ dựng, không chạy lặp): hai mẫu có Mutex tĩnh phải DỰNG ĐƯỢC ở cả hai hồ sơ release; gt-guard vẫn từ chối `nuw` trên số học (test ở gt-guard).
 #![cfg(feature = "llvm")]
+#[path = "support/test_dir.rs"]
+mod test_dir;
+use test_dir::TestDir;
+
 use gt_driver::native::build_exe_profile;
 use gt_driver::pipeline::{attestation, mir_dump};
 use gt_driver::{Options, check};
@@ -21,8 +25,7 @@ fn build(src: &str, opt: gt_codegen_llvm::Opt, tag: &str) -> Result<(), String> 
         attestation(&res, &mir_dump(art))
     };
     let art = res.take_gated().expect("cổng");
-    let dir = std::env::temp_dir().join(format!("gt-fb9-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("tạo");
+    let dir = TestDir::new("gt-fb9");
     let exe = dir.join(format!("{tag}.exe"));
     build_exe_profile(&art, &exe, true, &att, opt)
         .map(|_| ())

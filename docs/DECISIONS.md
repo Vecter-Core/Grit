@@ -1676,7 +1676,7 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 ## ADR-C20 — Đánh chỉ số trên `Vec` (2026-12-24; lệnh coordinator: sửa từ chối oan không cần cú pháp mới)
 **Bối cảnh:** `v[i]` với `v: Vec<T>` bị E0301; phải viết `v.as_slice()[i]`, `v.get(i)` hoặc lấy `as_mut_slice()` ra biến để ghi.
 **Quyết định:** `v[i]` ≡ `(*v.as_slice())[i]` (cả `v[a..b]`). Khi chỗ đó bị ghi, mượn `&!` hay làm người nhận `&!self` thì ≡ `(*v.as_mut_slice())[i]`, và đòi chính `v` ghi được. M4 ghi lời gọi ở nút chỉ số, M5 mượn `v` theo đúng kiểu người nhận; kiểm biên, mượn: y hệt dạng viết tay, không luật mới ở M6/M7.
-**Thứ tự khi ghi** (`v` là đường `biến.trường…`): chỉ số (tính một lần), kiểm biên, giá trị, rồi mượn `&!` lại, kiểm biên lại và ghi. Vì vậy `v[i] ← v[j] +% 1` hợp lệ; giá trị làm `Vec` ngắn đi thì abort `index_out_of_bounds`; giá trị gán lại con trỏ mà `v` đi qua là E0403. Gốc khác (có chỉ số, lời gọi: `a[k].v[i]`, `v[i][j]`) đi đường thường: mượn `&!` trước khi tính giá trị, nên giá trị không đọc được `v` (E0403, tính ra biến trước).
+**Thứ tự khi ghi** (`v` là đường `biến.trường…`): chỉ số (tính một lần), kiểm biên, giá trị, rồi mượn `&!` lại, kiểm biên lại và ghi. Vì vậy `v[i] ← v[j] +% 1` hợp lệ; giá trị làm `Vec` ngắn đi thì abort `index_out_of_bounds`; giá trị gán lại con trỏ mà `v` đi qua là E0403. Chỉ số, giá trị và guard không được gán lại con trỏ mà `v` đi qua (E0403/E0406), như mảng: M5 nhớ ô lát → chỗ của `v` và kiểm cả `v`. Gốc khác (có chỉ số, lời gọi: `a[k].v[i]`, `v[i][j]`) đi đường thường: mượn `&!` trước khi tính giá trị, nên giá trị không đọc được `v` (E0403, tính ra biến trước).
 **Bằng chứng:** `tests/pass/{vec_index_reads,vec_index_writes}.gt`; `tests/fail/{E0308_write_through_vec_index,E0308_unique_borrow_of_vec_element,E0403_push_while_vec_element_borrowed,E0403_write_vec_while_element_borrowed,E0403_vec_write_value_rebinds_root}.gt`. Đối chiếu một lần (không commit) với dạng viết tay `as_slice`/`as_mut_slice`: xem thân commit. Đột biến tay: mượn BẢN SAO của `Vec` ⇒ mẫu E0403 được nhận.
 
 ## ADR-M8-03 — Bước tiến bằng biến hoặc kết quả hàm: `v ← v + r` giữ quan hệ zone (2026-12-24; lệnh Giang "phát triển tiếp Grit")
@@ -1702,6 +1702,16 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Phạm vi.** Không tách nghĩa vụ số học hay chỉ số mảng, không đổi bất biến của vòng lặp. Chỉ có thể đổi đỏ thành xanh.
 
 **Kiểm chứng.** `gt-term/tests/branch_variant.rs` (2 ca đỏ khi tắt tách đường; ca âm: một nhánh đứng yên, đi ngược, đổi cùng chiều); `branch_variant_oracle.rs` (rẽ nhánh lồng nhau, `⊡`/`⊠`; 3000 chương trình: nhận 1354, bác 1646, mọi chương trình được nhận đều dừng với mọi tham số). Đột biến (`tools/mut.py`, 100% tự động, `docs/MUT_M8_04.jsonl`): 42, bắt 24, không biên dịch 2, sống 16. Ba đột biến ở điều kiện `proved` (`&&`→`||`, `all`→`any`, `true`) không đổi phán quyết vì nghĩa vụ theo đường bị trượt vẫn nằm lại và làm vòng bị bác; `>`→`>=` chỉ khác khi không đường nào tới cạnh lùi (cạnh chết). Còn lại chỉ đổi giới hạn tách, độ chính xác hoặc chi phí: trạng thái thu được vẫn phủ mọi trạng thái thật.
+
+## ADR-C21 — Thứ tự khởi tạo giữa các `■` không phụ thuộc nhau (2026-12-24; Giang giao kiến trúc sư phân tích và chọn)
+
+**Bối cảnh.** §16 chỉ nói phụ thuộc khởi tạo trước. Phần còn lại LLVM theo chỗ nhắc đầu tiên khi hạ mã, GLIR theo tên. Khác biệt quan sát được: hai khởi tạo cùng abort báo hai lý do khác nhau; hai khởi tạo cùng sửa một `Atomic` nhận giá trị khác nhau.
+
+**Quyết định.** Mỗi lần khởi tạo static khai báo sớm nhất trong số các static đã đủ phụ thuộc. Trong tệp theo văn bản, giữa các tệp theo tên module. Một hàm dùng chung `gt_mir::static_order::static_init_order`; mỗi backend và thông dịch vẫn tự tính quan hệ phụ thuộc.
+
+**Vì sao.** Đổi tên không đổi hành vi (theo tên thì có). Thêm hay bớt một chỗ nhắc trong `main` không đảo thứ tự (theo chỗ nhắc thì có). Người đọc thấy thứ tự từ trên xuống; Go dùng cùng luật. Luật chỉ dựa vào quan hệ "cần", nên cạnh trực tiếp và bao đóng bắc cầu cho cùng kết quả, khác với duyệt sâu.
+
+**Đánh đổi.** Chuyển chỗ một dòng khai báo có thể đổi lý do abort. Đổi tên tệp cũng vậy.
 
 ## ADR-M8-05 — Chặn phân tích vòng lặp không hội tụ (2026-12-24; lệnh coordinator: ca kiểm 13 giây)
 

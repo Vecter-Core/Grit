@@ -213,26 +213,28 @@ fn unwrap_contract_runs_for_concrete_generic_trait_and_initializer_calls() {
 
 #[test]
 fn unwrap_none_aborts_on_precondition() {
-    for (backend, profile) in [
-        ("interpreter", "dev"),
-        ("llvm", "dev"),
-        ("llvm", "release"),
-        ("llvm", "release-o2"),
-    ] {
-        let o = Command::new(env!("CARGO_BIN_EXE_gritc"))
-            .args([
-                "run",
-                "--json",
-                &format!("--backend={backend}"),
-                &format!("--profile={profile}"),
-            ])
-            .arg(root().join("crates/gt-driver/tests/optcopy/ocnone.gt"))
-            .output()
-            .expect("gritc run");
-        let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("JSON");
-        assert_eq!(o.status.code(), Some(70), "{backend}/{profile}: {v}");
-        assert_eq!(v["run"]["exit_status"], 70);
-        assert_eq!(v["run"]["abort_kind"], "precondition");
+    for file in ["ocnone.gt", "fieldnone.gt"] {
+        for (backend, profile) in [
+            ("interpreter", "dev"),
+            ("llvm", "dev"),
+            ("llvm", "release"),
+            ("llvm", "release-o2"),
+        ] {
+            let o = Command::new(env!("CARGO_BIN_EXE_gritc"))
+                .args([
+                    "run",
+                    "--json",
+                    &format!("--backend={backend}"),
+                    &format!("--profile={profile}"),
+                ])
+                .arg(root().join("crates/gt-driver/tests/optcopy").join(file))
+                .output()
+                .expect("gritc run");
+            let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("JSON");
+            assert_eq!(o.status.code(), Some(70), "{file} {backend}/{profile}: {v}");
+            assert_eq!(v["run"]["exit_status"], 70);
+            assert_eq!(v["run"]["abort_kind"], "precondition");
+        }
     }
 }
 
