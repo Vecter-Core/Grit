@@ -1,0 +1,22 @@
+// expect: pass
+▢ Pair { o: Option<u8>, r: Result<u8, u8> }
+⊐ Copy for Pair { }
+ƒ take(o: Option<u8>, r: Result<u8, u8>) ! ∅ { }
+ƒ read(s: &[Option<u8>], i: usize) → Option<u8> ! ∅ { s[i] }
+ƒ twice(o: Option<u8>) → u8 ! ∅ { a ≔ o.unwrap(); o.unwrap() }
+ƒ main() ! ∅ {
+  o ≔ Some(1u8);
+  r: Result<u8, u8> ≔ Ok(2u8);
+  p ≔ Pair { o: o, r: r };
+  q ≔ p;
+  take(p.o, p.r);
+  take(o, r);
+  take(o, r);
+  ⟳ i in 0..3 { take(o, r); }
+  a ≔ [Some(1u8); 4];
+  b ≔ read(&a[0usize..4usize], 1usize);
+  c ≔ twice(b);
+  nested ≔ Some(o);
+  x ≔ nested;
+  y ≔ nested;
+}

@@ -1,0 +1,4 @@
+// expect: fail E0401
+▢ S { v: u8 }
+ƒ reuse(x: Option<S>) ! ∅ { a ≔ x; b ≔ x; }
+ƒ main() ! ∅ { }
