@@ -987,6 +987,16 @@ impl Env {
         r
     }
 
+    /// ADR-M8-05: như [`Env::widen`] nhưng KHÔNG làm chặt zone trước: ô quan hệ đã mất không bao giờ có lại, nên chuỗi trạng thái hữu hạn.
+    #[must_use]
+    pub fn widen_strict(&self, new: &Env, thresholds: &[I256]) -> Env {
+        let mut r = self.widen(new, thresholds);
+        if !self.dead && !new.dead {
+            r.zone = self.zone.widen(&new.zone);
+        }
+        r
+    }
+
     /// `self ⊑ o` (self mạnh hơn hoặc bằng).
     #[must_use]
     pub fn leq(&self, o: &Env) -> bool {

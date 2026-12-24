@@ -1702,3 +1702,16 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Phạm vi.** Không tách nghĩa vụ số học hay chỉ số mảng, không đổi bất biến của vòng lặp. Chỉ có thể đổi đỏ thành xanh.
 
 **Kiểm chứng.** `gt-term/tests/branch_variant.rs` (2 ca đỏ khi tắt tách đường; ca âm: một nhánh đứng yên, đi ngược, đổi cùng chiều); `branch_variant_oracle.rs` (rẽ nhánh lồng nhau, `⊡`/`⊠`; 3000 chương trình: nhận 1354, bác 1646, mọi chương trình được nhận đều dừng với mọi tham số). Đột biến (`tools/mut.py`, 100% tự động, `docs/MUT_M8_04.jsonl`): 42, bắt 24, không biên dịch 2, sống 16. Ba đột biến ở điều kiện `proved` (`&&`→`||`, `all`→`any`, `true`) không đổi phán quyết vì nghĩa vụ theo đường bị trượt vẫn nằm lại và làm vòng bị bác; `>`→`>=` chỉ khác khi không đường nào tới cạnh lùi (cạnh chết). Còn lại chỉ đổi giới hạn tách, độ chính xác hoặc chi phí: trạng thái thu được vẫn phủ mọi trạng thái thật.
+
+## ADR-M8-05 — Chặn phân tích vòng lặp không hội tụ (2026-12-24; lệnh coordinator: ca kiểm 13 giây)
+
+**Bối cảnh.** Một vòng rẽ nhánh lồng nhau dài vài dòng mất ~13 giây: `fixpoint` chạy hết `MAX_BLOCK_STEPS` = 400 000 rồi bỏ mọi quan hệ (`N0605`). Cận `j − n ≤ c` mất ở cạnh lùi được đóng bao (`close`) dựng lại qua biến thứ ba ở phép hợp của cạnh vào, lớn thêm vài đơn vị mỗi vòng; `tightened_zone` (R9 §6b) cũng dựng lại cận từ khoảng.
+
+**Quyết định.** Quá `STALL_STEPS` = 20 000 bước thì đầu vòng lặp dùng widening chặt (không làm chặt zone trước) trên MỌI cạnh vào: ô quan hệ đã mất không có lại, nên chuỗi trạng thái ở đầu vòng hữu hạn.
+
+**Vì sao đúng.** Widening chỉ làm trạng thái yếu đi; trạng thái cuối vẫn qua `check_post_fixpoint` độc lập như cũ.
+
+**Phạm vi.** Hàm hội tụ trong 20 000 bước không đổi gì (ca lớn nhất trong corpus: 4 799 bước; chẩn đoán 1 776 tệp và gói trùng từng byte). Hàm không hội tụ: trước đây hết ngân sách và mất MỌI quan hệ, nay hội tụ và giữ phần còn lại, nên chẩn đoán có thể đổi theo hướng chứng minh được nhiều hơn (mất `N0605`). Hàm hội tụ thật giữa 20 000 và 400 000 bước (không có trong corpus) có thể kém chính xác hơn.
+
+**Kiểm chứng.** `gt-oblig/tests/analysis.rs::nested_branch_loop_converges_within_the_step_budget` (đỏ khi tắt); ca ~13 s còn dưới 1 s; `branch_variant_oracle` 3000 chương trình.
+

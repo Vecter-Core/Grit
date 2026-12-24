@@ -89,6 +89,8 @@ fn term_nodes(t: &Term) -> usize {
 }
 
 pub const MAX_BLOCK_STEPS: u64 = 400_000;
+/// ADR-M8-05: quá số bước này mà chưa hội tụ thì đầu vòng lặp chuyển sang widening chặt trên MỌI cạnh vào.
+const STALL_STEPS: u64 = 20_000;
 
 /// số ô nguyên tử "nghĩa vụ không biểu diễn được" cho mỗi khối (ô cuối dành cho nghĩa vụ không gắn hợp đồng)
 pub const UNREP_SLOTS: usize = 32;
@@ -769,6 +771,17 @@ impl AState {
             return self.clone();
         }
         self.merge_meta(o, self.env.join(&o.env), true)
+    }
+
+    /// ADR-M8-05.
+    fn widen_strict(&self, new: &AState, th: &[I256]) -> AState {
+        if self.env.is_dead() {
+            return new.clone();
+        }
+        if new.env.is_dead() {
+            return self.clone();
+        }
+        self.merge_meta(new, self.env.widen_strict(&new.env, th), false)
     }
 
     fn widen(&self, new: &AState, th: &[I256]) -> AState {
@@ -3529,6 +3542,19 @@ fn fixpoint(cx: &Ctx<'_>, steps: &mut u64) -> Option<Vec<Option<AState>>> {
     let mut states: Vec<Option<AState>> = vec![None; n];
     states[0] = Some(cx.init());
     let mut visits = vec![0u32; n];
+    let mut heads = vec![false; n];
+    for b in &cx.rpo {
+        let bb = b.index();
+        for x in cx.body.blocks[bb]
+            .terminator
+            .iter()
+            .flat_map(|t| t.kind.successors())
+        {
+            if cx.rpo_pos[x.index()] <= cx.rpo_pos[bb] {
+                heads[x.index()] = true;
+            }
+        }
+    }
     loop {
         let mut changed = false;
         for b in &cx.rpo {
@@ -3547,7 +3573,9 @@ fn fixpoint(cx: &Ctx<'_>, steps: &mut u64) -> Option<Vec<Option<AState>>> {
                     None => out,
                     Some(old) => {
                         let joined = old.join(&out);
-                        if back_edge && visits[t] >= 1 {
+                        if *steps > STALL_STEPS && heads[t] {
+                            old.widen_strict(&joined, &cx.thresholds)
+                        } else if back_edge && visits[t] >= 1 {
                             old.widen(&joined, &cx.thresholds)
                         } else {
                             joined
