@@ -377,6 +377,7 @@
 "crates/gt-term/src/lib.rs|_ =>|_ => None,",
 "crates/gt-term/src/lib.rs|_ =>|_ => Term::add(Term::sub(a, b), Term::int(1)),",
 "crates/gt-term/src/lib.rs|_ =>|_ => continue,",
+"crates/gt-term/src/lib.rs|_ =>|_ => failed.push((strict.node, strict.ob.span)),",
 "crates/gt-term/src/lib.rs|_ =>|_ => return None,",
 "crates/gt-term/src/lib.rs|_ =>|_ => {",
 "crates/gt-term/src/lib.rs|_ =>|_ => {}",
