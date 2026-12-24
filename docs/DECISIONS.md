@@ -1730,3 +1730,15 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Kiểm chứng.** `gt-term/tests/midpoint.rs` (3 ca đỏ trước khi sửa; ca âm: `lo ← mid`, `hi ← mid + 1`, chia làm tròn lên, `≠` không kèm `≤`); `midpoint_oracle.rs` (chạy thêm 30 000 chương trình: nhận 5 166, mọi chương trình được nhận đều dừng). Đột biến (`tools/mut.py`, `docs/MUT_M8_06.jsonl`): 20, bắt 14, không biên dịch 4, sống 2 lúc đo; một (`else if true`, không đúng đắn) đã được thêm ca giết, một (`dead = true` → `false`) tương đương vì `a < b` ngay sau đó làm trạng thái chết.
 
+
+## ADR-M8-07 — Độ dài lát con (2026-12-24; lệnh coordinator: `rec_slice`, `rec_slice_half`)
+
+**Bối cảnh.** `f(&s[1..])`, `f(&s[..m])` bị E0702 dù đúng: tạm chứa lát con không mang quan hệ nào với `s.len()`.
+
+**Quyết định** (M7, `assign_local`): khi đích là tham chiếu lát có nguyên tử độ dài riêng, gán độ dài từ vế phải thay vì chỉ quên: `&x[a..b]` dài `b − a` (`b` vắng = `x.len()`); tái mượn, sao chép, ép mảng thành lát giữ độ dài. Không đọc được thì quên như cũ. Nguyên tử dùng chung với bản tái mượn khác (chỉ khi `VEC_LEN`) vẫn chỉ quên.
+
+**Vì sao đúng.** `Assert` biên đứng trước lát con nên khi câu lệnh chạy, `0 ≤ a ≤ b ≤ x.len()`. Độ dài mới tính trên trạng thái trước phép gán (kể cả `t ← &t[1..]`). Local bị mượn `&!` không có nguyên tử.
+
+**Phạm vi.** Chạm cả M7: trên 1 776 tệp và gói, 12 tệp bớt ghi chú giữ kiểm (N0602, N0604, N0901), không tệp nào thêm chẩn đoán hay đổi phán quyết. Đây là đầu ra ĐỔI, khác ADR-M8-06.
+
+**Kiểm chứng.** `gt-term/tests/subslice.rs` (3 ca đỏ trước khi sửa; ca âm: `&s[0..]`, `&s[..len]`, `&*s`, `&s[k..]`, chia đôi khi độ dài có thể là 1, gán lại bằng lát gốc). So `--checks=all` với `--checks=proven` trên chương trình ngẫu nhiên có lát con, gán lại và đọc chỉ số: 6 000 chương trình sinh ra, không lệch.

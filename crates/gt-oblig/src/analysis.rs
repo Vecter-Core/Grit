@@ -1676,6 +1676,71 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    fn own_len_atom(&self, l: usize) -> Option<VarId> {
+        self.slice_atom
+            .get(&l)
+            .copied()
+            .filter(|a| *a == LEN_BASE + l as VarId)
+    }
+
+    /// ADR-M8-07: độ dài của tham chiếu lát mà `rv` tạo ra: tái mượn `&*x`, lát con `&x[a..b]` (biên đã được `Assert` ⇒ `b − a`), sao chép
+    /// hay ép `&[T; N]` thành `&[T]`. `None`: không biết.
+    fn ref_len(&self, st: &AState, rv: &Rvalue) -> Option<Term> {
+        let whole = |q: &gt_mir::Place| {
+            let l = q.local.index();
+            if !q.projection.is_empty() {
+                return None;
+            }
+            self.len_term(
+                st,
+                &gt_mir::Place {
+                    local: q.local,
+                    projection: vec![PlaceElem::Deref],
+                },
+            )
+            .filter(|_| self.slice_atom.contains_key(&l) || self.array_len.contains_key(&l))
+        };
+        match rv {
+            Rvalue::Use(Operand::Copy(q) | Operand::Move(q))
+            | Rvalue::Cast(Operand::Copy(q) | Operand::Move(q), _) => whole(q),
+            Rvalue::Ref(_, _, p) => {
+                let Some((PlaceElem::Subslice { from, to }, rest)) = p.projection.split_last()
+                else {
+                    return self.len_term(st, p);
+                };
+                let base = gt_mir::Place {
+                    local: p.local,
+                    projection: rest.to_vec(),
+                };
+                let int = |l: gt_mir::Local| {
+                    self.term_of(
+                        st,
+                        &Operand::Copy(gt_mir::Place {
+                            local: l,
+                            projection: Vec::new(),
+                        }),
+                    )
+                };
+                let end = match to {
+                    Some(t) => int(*t)?,
+                    None => self.len_term(st, &base)?,
+                };
+                Some(compact_term(Term::sub(end, int(*from)?)))
+            }
+            // hằng, và mọi vế phải không tạo ra tham chiếu lát đọc được
+            Rvalue::Use(Operand::Const(_))
+            | Rvalue::Cast(Operand::Const(_), _)
+            | Rvalue::Repeat(..)
+            | Rvalue::Len(_)
+            | Rvalue::CastFits(..)
+            | Rvalue::BinaryOp(..)
+            | Rvalue::CheckedBinaryOp(..)
+            | Rvalue::UnaryOp(..)
+            | Rvalue::Discriminant(_)
+            | Rvalue::Aggregate(..) => None,
+        }
+    }
+
     fn range_prop(ty: Ty, t: &Term) -> Prop {
         Prop::And(vec![
             Prop::Le(Term::Int(ty.min()), t.clone()),
@@ -2091,6 +2156,12 @@ impl<'a> Ctx<'a> {
                 st.env.assume(p, true);
             }
         }
+        // ADR-M8-07: `dst` là tham chiếu lát có nguyên tử độ dài RIÊNG: độ dài mới đọc từ vế phải (tính trên trạng thái cũ)
+        // Nguyên tử dùng chung với bản tái mượn khác (chỉ khi `VEC_LEN`): bản đó vẫn trỏ lát cũ ⇒ chỉ quên, không gán
+        let new_len = self.own_len_atom(dst).map(|a| {
+            let alone = self.slice_atom.values().filter(|v| **v == a).count() == 1;
+            (a, self.ref_len(st, rv).filter(|_| alone))
+        });
         self.forget_fields(st, dst);
         for (v, t) in &agg {
             st.env.assign(*v, t);
@@ -2100,10 +2171,10 @@ impl<'a> Ctx<'a> {
         st.env.forget_atom(self.bool_atom(dst));
         st.env
             .retain_atoms(|a| !(a >= PRED_BASE && ((a - PRED_BASE) % 1024) as usize == dst));
-        if let Some(a) = self.slice_atom.get(&dst)
-            && *a == LEN_BASE + dst as VarId
-        {
-            st.env.forget(*a);
+        match &new_len {
+            Some((a, Some(t))) => st.env.assign(*a, t),
+            Some((a, None)) => st.env.forget(*a),
+            None => {}
         }
         if let Some(d) = new_def {
             st.defs.insert(dst, d);
