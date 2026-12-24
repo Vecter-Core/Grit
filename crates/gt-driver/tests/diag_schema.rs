@@ -191,3 +191,53 @@ fn the_validator_rejects_malformed_reports() {
     validate(&sc, &sc, &bad, "", &mut errs);
     assert!(!errs.is_empty(), "schema_version 2 mà vẫn hợp lệ");
 }
+
+#[test]
+fn diagx_keeps_the_first_error_and_explains_the_fix() {
+    let mut failures = Vec::new();
+    for (tag, src, hints) in [
+        (
+            "question",
+            "?",
+            &["edition 2", "--edition=2", "edition = 2", "rig.toml"][..],
+        ),
+        (
+            "pipe",
+            "|",
+            &["edition 2", "--edition=2", "edition = 2", "rig.toml"],
+        ),
+        (
+            "struct",
+            "▢ Options { count: bool; more: bool; last: bool, }",
+            &["dùng `,`"],
+        ),
+        (
+            "enum",
+            "⊔ Choice { One(bool; bool); Two(bool), }",
+            &["dùng `,`"],
+        ),
+        ("params", "ƒ f(x: bool; y: bool) ! ∅ {}", &["dùng `,`"]),
+        (
+            "effect",
+            "ƒ f() ! {lock(pool::Level)} {}",
+            &["⇲ pool::Level", "lock(Level)"],
+        ),
+        (
+            "match",
+            "ƒ f(x: bool) → bool ! ∅ { ⌥ x.bad {} }",
+            &["không có trường này"],
+        ),
+    ] {
+        let v = gritc_json(&["check"], src, tag);
+        let d = &v["diagnostics"][0];
+        let msg = d["message"].as_str().unwrap_or_default();
+        if v["summary"]["errors"] != 1
+            || v["summary"]["exit_code"] != 1
+            || d["code"] != if tag == "match" { "E0304" } else { "E0101" }
+            || !hints.iter().all(|h| msg.contains(h))
+        {
+            failures.push(format!("{tag}: {}", v["diagnostics"]));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
