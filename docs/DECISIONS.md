@@ -1728,5 +1728,5 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Phạm vi.** Chỉ thêm sự thật; chẩn đoán trên 1 776 tệp và gói trùng từng byte.
 
-**Kiểm chứng.** `gt-term/tests/midpoint.rs` (3 ca đỏ trước khi sửa; ca âm: `lo ← mid`, `hi ← mid + 1`, chia làm tròn lên, `≠` không kèm `≤`); `midpoint_oracle.rs` (chạy thêm 30 000 chương trình: nhận 5 166, mọi chương trình được nhận đều dừng).
+**Kiểm chứng.** `gt-term/tests/midpoint.rs` (3 ca đỏ trước khi sửa; ca âm: `lo ← mid`, `hi ← mid + 1`, chia làm tròn lên, `≠` không kèm `≤`); `midpoint_oracle.rs` (chạy thêm 30 000 chương trình: nhận 5 166, mọi chương trình được nhận đều dừng). Đột biến (`tools/mut.py`, `docs/MUT_M8_06.jsonl`): 20, bắt 14, không biên dịch 4, sống 2 lúc đo; một (`else if true`, không đúng đắn) đã được thêm ca giết, một (`dead = true` → `false`) tương đương vì `a < b` ngay sau đó làm trạng thái chết.
 

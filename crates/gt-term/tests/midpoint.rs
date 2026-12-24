@@ -106,4 +106,6 @@ fn not_equal_alone_does_not_order_the_bounds() {
     // `lo ≠ hi` mà không biết `lo ≤ hi` thì không được suy `lo < hi`
     let src = "ƒ f(lo: i64, hi: i64) → i64 ! ∅ ↓ hi - lo { ⎇ lo == hi { lo } ⇝ { f(lo + 1i64, hi) } }\nƒ main() ! ∅ { }\n";
     assert_eq!(codes(src), vec!["E0702".to_string()]);
+    let down = "ƒ f(lo: i64, hi: i64) → i64 ! ∅ ↓ lo - hi { ⎇ lo == hi { lo } ⇝ { f(lo - 1i64, hi) } }\nƒ main() ! ∅ { }\n";
+    assert_eq!(codes(down), vec!["E0702".to_string()]);
 }
