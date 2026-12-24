@@ -1,0 +1,8 @@
+// expect: pass
+// note: impl cho kiểu hàm khác kiểu tham số không được áp
+⊏ Sw { ƒ sw(self) → Self ! ∅; }
+⊐<T> Sw for (ƒ(u8, u16) → bool ! ∅, T, T) { ƒ sw(self) → Self ! ∅ { (self.0, self.2, self.1) } }
+⊐<A, B> Sw for (ƒ(u8, u8) → bool ! ∅, A, B) { ƒ sw(self) → Self ! ∅ { self } }
+ƒ p(x: u8, y: u8) → bool ! ∅ { x > y }
+ƒ go<U: Sw>(u: U) → U ! ∅ { u.sw() }
+ƒ main() → i32 ! ∅ { z ≔ 1i32; μk ≔ &z; { y ≔ 42i32; r ≔ go((p, &z, &y)); k ← r.1; }; *k }

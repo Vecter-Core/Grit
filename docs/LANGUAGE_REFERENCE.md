@@ -1187,6 +1187,8 @@ Nguyên tắc **fail-closed**: "không biết" ≠ "an toàn". Pass hỏng ⇒ I
 | `2` | ICE |
 | `3` | lỗi dùng / I/O / môi trường / chưa hỗ trợ (ví dụ backend llvm chưa hạ được `f64 as`, `i128 *`, `Cap<Fs>::sub`) |
 
+`gritc run tệp -- a b` và `rig run -- a b` chuyển mọi thứ sau `--` cho chương trình (chỉ backend `llvm`; bộ thông dịch không có I/O nên từ chối, mã 3).
+
 Riêng `gritc run` (chương trình **đã chạy**): `0` xong bình thường; `70` abort (D3: check lúc chạy hỏng, `core::abort`, chỉ số ngoài biên…); `71` bộ chạy tham chiếu hết giới hạn (thông dịch: 200 khung đệ quy); `100 + s` chương trình tự thoát bằng `core::exit(s)`. Vùng của gritc (≤ 3) và vùng chương trình (≥ 70) không chồng nhau. Mọi đầu ra ghi `backend`. `gritc run` trên chương trình không có `ƒ main()` cấp tệp trả `2` (báo là lỗi codegen), không phải `3` ([18.3](#s18-3)).
 
 | `rig` | Ý nghĩa |

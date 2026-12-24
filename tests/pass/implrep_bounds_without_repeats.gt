@@ -1,0 +1,7 @@
+// expect: pass
+// note: ràng buộc lồng nhau, không tham số nào lặp: hai vùng độc lập
+⊏ In { ƒ i(self) → Self ! ∅; }
+⊐<'a> In for &'a i32 { ƒ i(self) → Self ! ∅ { self } }
+⊐<A: In, B: In> In for (A, B) { ƒ i(self) → Self ! ∅ { self } }
+ƒ go<U: In>(u: U) → U ! ∅ { u.i() }
+ƒ main() → i32 ! ∅ { z ≔ 1i32; μk ≔ &z; { y ≔ 42i32; r ≔ go((&z, (&y, &z))); k ← r.0; }; *k }

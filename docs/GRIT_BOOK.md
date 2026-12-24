@@ -1156,7 +1156,7 @@ cd demo
 # sửa/thêm tệp trong src/
 rig lock            ghi lại rig.lock (BẮT BUỘC sau mỗi lần sửa mã)
 rig check           lock + gritc check cả đồ thị gói
-rig run             build rồi chạy
+rig run             build rồi chạy; `rig run -- a b` chuyển đối số cho chương trình
 rig build           dựng target/<tên>.exe
 rig test            mỗi tests/*.gt là một chương trình có main; thoát 0 là qua
 rig test --auto     sinh test từ hợp đồng ⊳ ⊲ của hàm công khai (đối số biên); thoát 1 nếu tìm thấy phản ví dụ

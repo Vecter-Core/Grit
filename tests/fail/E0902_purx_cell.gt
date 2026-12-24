@@ -1,0 +1,4 @@
+// expect: fail E0902
+// note: D25 — cell
+ƒ bump(c: &Cell<u32>) → bool ! ∅ { c.set(c.get() +% 1u32); true }
+ƒ f(c: &Cell<u32>) → u32 ! ∅ ⊲ bump(c) { 1u32 }

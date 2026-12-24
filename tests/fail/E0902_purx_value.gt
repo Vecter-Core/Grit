@@ -1,0 +1,6 @@
+// expect: fail E0902
+// note: D25 — value
+■ A: Atomic<u32> ≔ Atomic::new(0u32);
+ƒ pred(x: u32) → bool ! ∅ { A.fetch_add(1u32, AtomicOrdering::SeqCst) == 0u32 }
+ƒ apply(p: ƒ(u32) → bool ! ∅, x: u32) → u32 ! ∅ ⊳ p(x) { x }
+ƒ main() → u32 ! ∅ { apply(pred, 0u32) }

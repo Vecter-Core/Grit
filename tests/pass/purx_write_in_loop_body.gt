@@ -1,0 +1,13 @@
+// expect: pass
+// note: D25 chỉ xét biểu thức `⋈`, không xét thân vòng, kể cả khi `⋈` là một biến
+■ A: Atomic<u32> ≔ Atomic::new(0u32);
+ƒ main() → u32 ! ∅ {
+  μi ≔ 0u32;
+  μok ≔ true;
+  ⟳ i < 3u32
+    ↓ 3u32 - i
+    ⋈ ok
+    ⋈ A.load(AtomicOrdering::SeqCst) < 100u32
+  { ok ← A.fetch_add(1u32, AtomicOrdering::SeqCst) < 100u32; i ← i +% 1u32; }
+  A.load(AtomicOrdering::SeqCst)
+}

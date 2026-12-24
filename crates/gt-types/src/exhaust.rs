@@ -304,6 +304,10 @@ impl Env<'_> {
 
     /// `None` nếu vét cạn; `Some(mô tả)` của một giá trị chưa được phủ.
     pub(crate) fn match_missing(&self, scrut: &Ty, arms: &[Pat]) -> Option<String> {
+        if matches!(scrut, Ty::Err) && self.diags.iter().any(|d| d.level == gt_diag::Level::Error) {
+            // kiểu của biểu thức đã có lỗi đỏ: E0305 chỉ là lỗi dây chuyền
+            return None;
+        }
         let rows: Vec<Vec<Pat>> = arms.iter().map(|p| vec![p.clone()]).collect();
         let mut budget = 50_000usize;
         self.missing(&rows, std::slice::from_ref(scrut), &mut budget, 0)
