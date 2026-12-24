@@ -105,7 +105,7 @@ const NEVER_ENTERED: &str =
 const COUNT_UP: &str = "ƒ f(a0: u8) → u8 ! ∅ { μi ≔ a0; ⟳ i < 10u8 { i ← i + 1u8; } i }\nƒ main() → u8 ! ∅ { f(3u8) }\n";
 // M8 bác (điều kiện `!=` không cho biến thể tự suy); đếm lên tới cận kiểu u8 (chạm cận = abort = dừng)
 const NE_COUNT_UP: &str = "ƒ f(a0: u8) → u8 ! ∅ { μi ≔ a0; ⟳ i != 14u8 { i ← i + 1u8; } i }\nƒ main() → u8 ! ∅ { f(3u8) }\n";
-// M8 bác (bước tăng `j` thay đổi); i tăng ≥ 1 mỗi vòng
+// bước tăng `j` thay đổi, i tăng ≥ 1 mỗi vòng: từ ADR-M8-03 M8 tự nhận (trước đó E0701, chỉ ranking nhận)
 const GROWING_STEP: &str = "ƒ f(a0: u8) → u8 ! ∅ { μi ≔ a0; μj ≔ 0u8; ⟳ i < 10u8 { j ← j + 1u8; i ← i + j; } i }\nƒ main() → u8 ! ∅ { f(3u8) }\n";
 // vòng vô hạn thật khi vào được
 const SPIN: &str = "ƒ f(a0: u8) → u8 ! ∅ { μi ≔ a0; ⟳ i < 10u8 { i ← i + 0u8; } i }\nƒ main() → u8 ! ∅ { f(3u8) }\n";
@@ -125,11 +125,18 @@ fn ranking_accepts_never_entered_and_counting_up_loops() {
 
 #[test]
 fn ranking_accepts_loops_m8_rejects() {
-    for (name, src) in [("ne_up", NE_COUNT_UP), ("growing_step", GROWING_STEP)] {
-        let base = codes(src, false);
-        assert!(has(&base, "E0701"), "{name}: M8 phải bác trước: {base:?}");
-        let rk = codes(src, true);
-        assert!(!has(&rk, "E"), "{name}: ranking phải nhận: {rk:?}");
+    let (name, src) = ("ne_up", NE_COUNT_UP);
+    let base = codes(src, false);
+    assert!(has(&base, "E0701"), "{name}: M8 phải bác trước: {base:?}");
+    let rk = codes(src, true);
+    assert!(!has(&rk, "E"), "{name}: ranking phải nhận: {rk:?}");
+}
+
+#[test]
+fn a_loop_with_a_growing_step_is_accepted_without_ranking() {
+    for ranking in [false, true] {
+        let got = codes(GROWING_STEP, ranking);
+        assert!(!has(&got, "E"), "ranking={ranking}: {got:?}");
     }
 }
 
