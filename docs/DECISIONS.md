@@ -1607,3 +1607,13 @@ P5 (sound, không complete: từ chối `e?` trong hàm không trả `Option`/`R
 **Hạ (M5):** chỉ dùng câu lệnh và terminator MIR sẵn có (`Ref`, `FakeRead`, `SwitchInt`, `Goto`). Không đổi M6, M7, M8, Guard, runtime, GLIR, LLVM. Hiệu ứng và dừng của guard được kiểm như mọi biểu thức trong thân hàm.
 **Điều kiện:** mã E0323 vào `error_codes.md` và `docs/errors/` (≥ 3 fail, ≥ 3 pass); spec cùng commit; mẫu `tests/ed2`; fmt round-trip; mẫu chạy được để đối chiếu thông dịch ≡ exe.
 **KHÔNG làm:** `μ` trong pattern; bind trong or-pattern; guard trên `let` phân rã; move giá trị không `Copy` vào thân nhánh có guard.
+
+## ADR-P2-16 — Edition 2, lô 5: bind biến trong or-pattern của nhánh `⌥` (2026-12-24; Giang giao làm tiếp ngôn ngữ; nới ADR-P2-11)
+**Bối cảnh:** `E::X(v) | E::Y(v) ↦ …` hiện phải viết thành hai nhánh lặp lại thân.
+**Cú pháp:** không đổi (CHỈ edition ≥ 2).
+**Tên và kiểu:** mọi alternative phải bind CÙNG tập tên (khác tập ⇒ E0322); mỗi tên có CÙNG kiểu, kể cả chế độ tham chiếu (khác ⇒ E0301). Một tên là MỘT biến cục bộ dùng chung cho mọi alternative.
+**Ngữ nghĩa:** các alternative thử từ trái sang phải; alternative đầu tiên khớp gán biến rồi vào thân. Có guard (ADR-P2-15): guard sai thì thử alternative kế rồi mới sang nhánh kế, nên guard có thể chạy nhiều lần cho một nhánh (như Rust). Or-pattern không bind giữ nguyên: guard chạy một lần.
+**Phạm vi:** chỉ nhánh `⌥`. `let` phân rã với or-pattern có bind vẫn E0322. Số tổ hợp alternative của một nhánh tối đa 64 (quá ⇒ E0322).
+**Hạ (M5):** thân nhánh chỉ hạ MỘT lần; mỗi tổ hợp có khối kiểm khớp và gán biến riêng rồi nhảy vào thân chung. Không thêm statement/terminator MIR; M6, M7, M8, GLIR, LLVM không đổi.
+**Điều kiện:** spec cùng commit; mẫu `tests/ed2` pass/fail; mẫu chạy đối chiếu thông dịch ≡ exe, gồm cả giá trị có `Drop`.
+**KHÔNG làm:** `μ` trong pattern (lô sau).

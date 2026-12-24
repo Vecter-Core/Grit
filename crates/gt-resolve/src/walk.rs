@@ -28,6 +28,8 @@ pub(crate) struct Walker<'t> {
     owner: NodeId,
     locals: Vec<Vec<Local>>,
     next_local: u32,
+    /// Tên → biến đã khai báo ở alternative đầu của or-pattern đang phân giải (ADR-P2-16).
+    or_reuse: std::collections::HashMap<String, LocalId>,
     implicit_result: bool,
     generics: Vec<Gen>,
     in_impl: bool,
@@ -84,6 +86,7 @@ impl<'t> Walker<'t> {
             owner: item.id,
             locals: vec![Vec::new()],
             next_local: 0,
+            or_reuse: std::collections::HashMap::new(),
             implicit_result: false,
             generics: Vec::new(),
             in_impl: false,
@@ -753,7 +756,55 @@ impl<'t> Walker<'t> {
             return;
         }
         seen.push((ident.name.clone(), ident.span));
-        self.introduce(ident, "binding");
+        // ADR-P2-16: ở alternative sau của or-pattern, cùng tên là CÙNG một biến
+        match self.or_reuse.get(&ident.name) {
+            Some(&id) => {
+                self.t.decls.insert(ident.id, id);
+            }
+            None => {
+                self.introduce(ident, "binding");
+            }
+        }
+    }
+
+    fn or_pat(&mut self, span: Span, alts: &[Pattern], seen: &mut Vec<(String, Span)>) {
+        let base = seen.len();
+        let mut first = seen.clone();
+        if let Some(a) = alts.first() {
+            self.pat(a, &mut first);
+        }
+        let outer = self.or_reuse.clone();
+        for (name, _) in &first[base..] {
+            let id = self
+                .locals
+                .last()
+                .and_then(|s| s.iter().rev().find(|l| l.name == *name))
+                .map(|l| l.id);
+            if let Some(id) = id {
+                self.or_reuse.insert(name.clone(), id);
+            }
+        }
+        let names = |v: &[(String, Span)]| {
+            let mut n: Vec<String> = v[base..].iter().map(|(n, _)| n.clone()).collect();
+            n.sort_unstable();
+            n
+        };
+        let want = names(&first);
+        let mut differ = false;
+        for a in alts.iter().skip(1) {
+            let mut local = seen.clone();
+            self.pat(a, &mut local);
+            differ |= names(&local) != want;
+        }
+        self.or_reuse = outer;
+        if differ {
+            self.err(
+                "E0322",
+                span,
+                "mọi alternative của or-pattern `p | q` phải bind cùng một tập tên".to_string(),
+            );
+        }
+        seen.extend(first.drain(base..));
     }
 
     fn pat(&mut self, p: &Pattern, seen: &mut Vec<(String, Span)>) {
@@ -783,13 +834,8 @@ impl<'t> Walker<'t> {
                     self.pat(x, seen);
                 }
             }
-            // v1 (ADR-P2-11): alternative không bind biến (M4 báo E0322 nếu có); phân giải tên (biến thể, hằng) của từng alternative với `seen` RIÊNG
-            PatternKind::Or(alts) => {
-                for a in alts {
-                    let mut local = seen.clone();
-                    self.pat(a, &mut local);
-                }
-            }
+            // ADR-P2-16: mọi alternative bind cùng tập tên; alternative đầu khai báo, các alternative sau dùng lại
+            PatternKind::Or(alts) => self.or_pat(p.span, alts, seen),
         }
     }
 }

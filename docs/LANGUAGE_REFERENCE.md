@@ -467,9 +467,9 @@ Khi biến thể không chứng minh được bằng quan hệ chỉ số (bư�
 
 **Khớp qua tham chiếu (ADR-040):** pattern phá cấu trúc (biến thể/struct/tuple) trên giá trị `&U`/`&!U` khớp `U` qua tham chiếu và biến bind có kiểu `&V`/`&!V` (không move, không copy). Chỉ **một tầng** (tham chiếu lồng là `E0301`); pattern hằng/khoảng trên `&U` là `E0301`; `_` và tên trần không đổi.
 
-**Edition 2:** or-pattern `a | b` (chưa bind biến, ADR-P2-11) và guard `mẫu ⎇ điều_kiện ↦ thân` (ADR-P2-15): guard sai thì xét nhánh kế; nhánh có guard không tính là phủ (`E0305`); guard không được gán, `&!` hay move giá trị đang khớp; biến của nhánh đó phải `Copy` hoặc là tham chiếu chung (`E0323`).
+**Edition 2:** or-pattern `a | b` (bind biến được ở nhánh `⌥` khi mọi alternative bind cùng tên, cùng kiểu: ADR-P2-16; có guard thì guard sai sẽ thử alternative kế) và guard `mẫu ⎇ điều_kiện ↦ thân` (ADR-P2-15): guard sai thì xét nhánh kế; nhánh có guard không tính là phủ (`E0305`); guard không được gán, `&!` hay move giá trị đang khớp; biến của nhánh đó phải `Copy` hoặc là tham chiếu chung (`E0323`).
 
-**Chưa có:** `μ x` trong pattern, bind biến trong or-pattern, `ref`. Nhánh dư thừa (nhánh sau nhánh bắt-tất-cả) **không** bị báo (`N0301` chỉ là đề xuất, chưa có).
+**Chưa có:** `μ x` trong pattern, or-pattern có bind ở `let`, `ref`. Nhánh dư thừa (nhánh sau nhánh bắt-tất-cả) **không** bị báo (`N0301` chỉ là đề xuất, chưa có).
 
 ```grit value=12
 ⊔ Shape { Circle(i32), Rect(i32, i32), Dot }

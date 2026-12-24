@@ -1,0 +1,5 @@
+// expect: pass
+// note: ADR-P2-16 + ADR-040 — biến tham chiếu chung qua hai alternative
+⊔ E { X(u64), Y(u64, u64) }
+ƒ f(e: &E) → u64 ! ∅ { ⌥ e { E::X(v) | E::Y(_, v) ↦ *v } }
+ƒ main() → u64 ! ∅ { a ≔ E::X(3u64); b ≔ E::Y(1u64, 4u64); f(&a) * 10u64 + f(&b) }

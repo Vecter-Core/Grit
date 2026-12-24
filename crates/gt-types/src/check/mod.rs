@@ -135,6 +135,8 @@ pub(crate) struct Checker<'e, 'a> {
     pub pat_poison: bool,
     /// đang kiểm pattern của nhánh có guard (ADR-P2-15): gom biến được bind
     pub guard_collect: bool,
+    /// Đang kiểm pattern của `let` phân rã (or-pattern có bind chưa dùng được ở đó, ADR-P2-16).
+    pub let_pattern: bool,
     /// biến bind trong nhánh có guard: phải `Copy`, kiểm ở `finish` khi kiểu đã giải
     pub guard_deferred: Vec<(NodeId, Span, Ty)>,
     pub unresolved_reported: bool,
@@ -182,6 +184,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             unsize: Vec::new(),
             pat_poison: false,
             guard_collect: false,
+            let_pattern: false,
             guard_deferred: Vec::new(),
             unresolved_reported: false,
         }
@@ -1113,7 +1116,9 @@ impl<'e, 'a> Checker<'e, 'a> {
                     None => self.expr(init, None),
                 };
                 self.sized(&it, init.id, init.span);
+                self.let_pattern = true;
                 let ir = self.pat(pat, &it);
+                self.let_pattern = false;
                 let scrut = match self.infer.shallow(&it) {
                     Ty::Ref(_, inner) if self.destructures(pat) => *inner,
                     _ => it,

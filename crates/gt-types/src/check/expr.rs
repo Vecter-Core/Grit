@@ -956,6 +956,14 @@ impl<'e, 'a> Checker<'e, 'a> {
         for a in arms {
             self.guard_collect = a.guard.is_some();
             let ir = self.pat(&a.pattern, &st);
+            if self.or_combinations(&a.pattern) > 64 {
+                self.err(
+                    "E0322",
+                    a.pattern.id,
+                    a.pattern.span,
+                    "or-pattern có bind sinh quá 64 tổ hợp: tách thành nhiều nhánh".to_string(),
+                );
+            }
             self.guard_collect = false;
             match &a.guard {
                 // ADR-P2-15: nhánh có guard không được tính là phủ
