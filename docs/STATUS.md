@@ -1,7 +1,7 @@
 # STATUS — trạng thái hiện tại của Grit (ĐỌC TỆP NÀY ĐẦU TIÊN)
 
 **HIỆN TẠI (2026-12-23)** — các mục ghi "CHỜ cổng sạch" bên dưới là ảnh chụp theo ngày ghi ở từng mục.
-- `main` = `3710c191` = `77d2cdb4` (CI đầy đủ xanh, run 51571111320) và PR 53, 54, 55 (run 51603343130, `linux-gate` còn chạy lúc ghi dòng này). Trước đó `60a98140` (run 51269223478: `linux-gate`, `linux-nollvm`, `windows-core`, `determinism`, `deny`, `tsan`).
+- `main` = `3710c191` = `77d2cdb4` và PR 53, 54, 55; CI đầy đủ xanh, run 51603343130. Trước đó `60a98140` (run 51269223478: `linux-gate`, `linux-nollvm`, `windows-core`, `determinism`, `deny`, `tsan`).
 - Lô đang chờ CI trên `fix/borrowck-xr`: canh IR (GUARDX4), `gritc`/`rig` (DRVX, RIGX), kiểm mượn (OLDX: `n.next ← &n` từng được nhận sai, FB-OLDX-1), runtime (RTX-1), công cụ kiểm (TOOLX-1). Từng gói: `docs/HISTORY.md`, `docs/FIELD_BUGS.md`.
 - Nhãn giữ `1.0.0-rc7`. TCB/READINESS không đổi. Cổng sạch liền mạch gần nhất ghi trong tệp này: `35da7c39` (2026-12-20, Linux). Cổng đầy đủ Windows trên mã hiện tại: CHƯA KIỂM.
 - `--checks=cross` (R1), `--term=ranking` (R8) và đường GLIR vẫn TẮT theo mặc định.
