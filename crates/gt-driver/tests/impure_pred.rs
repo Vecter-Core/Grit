@@ -20,13 +20,46 @@ const SRC: &str = "\
 ƒ main() → u32 ! ∅ { x: u32 ≔ 1u32; ⎇ is_ok(x) { need_ok(x) } ⇝ { 0u32 } }
 ";
 
+// FB-PURX-1: giữ ca gốc, kể cả khi bộ chứng minh có thể loại điều kiện.
+#[test]
+fn writing_predicate_is_rejected_before_lowering() {
+    for checks in [Checks::All, Checks::Proven, Checks::CrossChecked] {
+        for predicate in ["is_ok(x)", "is_ok(x) ∨ true"] {
+            let res = check(
+                &[SourceInput {
+                    name: "main.gt".to_string(),
+                    text: SRC.replace("⊳ is_ok(x)", &format!("⊳ {predicate}")),
+                }],
+                &Options {
+                    checks,
+                    ..Options::default()
+                },
+            )
+            .expect("check");
+            assert!(!res.verdict.allows_output());
+            assert!(
+                res.report
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.code.as_str() == "E0902" && d.message.contains("fetch_add")),
+                "{checks:?}: {:?}",
+                res.report
+            );
+        }
+    }
+}
+
 #[test]
 fn a_predicate_that_touches_an_atomic_static_is_not_removed_under_checks_proven() {
     for checks in [Checks::All, Checks::Proven] {
         let res = check(
             &[SourceInput {
                 name: "main.gt".to_string(),
-                text: SRC.to_string(),
+                // D25: hai lần đọc phải thấy phép ghi ở giữa.
+                text: SRC.replace("fetch_add(1u32, ", "load(").replace(
+                    "{ need_ok(x) }",
+                    "{ A.store(1u32, AtomicOrdering::SeqCst); need_ok(x) }",
+                ),
             }],
             &Options {
                 checks,

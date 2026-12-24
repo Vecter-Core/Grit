@@ -1099,3 +1099,9 @@ Chi tiết từng FB: `docs/FIELD_BUGS.md`; mọi mục có test đỏ ở commi
 ### DIAGX (2026-12-24) — bốn thông báo lỗi khó sửa theo
 
 Nguồn: FREJ2 (Codex viết 4 dự án nhiều tệp, 24/34 chẩn đoán gây hiểu nhầm). `?` và `|` ở edition 1 nay chỉ cách bật edition 2; `;` thay `,` trong trường struct, trường enum và tham số còn đúng một lỗi, có gợi ý; `lock(a::B)` gợi ý `⇲ a::B`; không báo thêm E0305 khi biểu thức của `⌥` đã có lỗi. Mã lỗi và tập chương trình được nhận không đổi.
+
+### PURX (2026-12-24) — D25, FB-PURX-1
+
+M7 kiểm khả năng ghi qua tham chiếu chung trước khi dùng bộ chứng minh. Đồ thị MIR tính cả hằng, impl trait, hàm huỷ và giá trị hàm. Bất biến nằm trong CFG của hàm, được nhận diện từ biến tạm của Assert. Vị từ chỉ đọc biến tĩnh vẫn phải được kiểm lại sau khi trạng thái thay đổi.
+
+Chín mẫu fail chỉ báo E0902 ở cả ba chế độ checks. Đột biến tay bỏ phát chẩn đoán khiến cả chín được nhận. Không có từ chối mới khi so sánh 712 đầu vào gritc và 23 gói rig. `gt-oblig` qua 153 test, bốn bộ test driver qua 9 test. Không chạy cổng đầy đủ.
