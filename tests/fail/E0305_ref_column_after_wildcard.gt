@@ -1,0 +1,5 @@
+// expect: fail E0305
+// note: cột tham chiếu bắt đầu bằng `_` rồi mới có hàm tạo; thiếu `E::C` vẫn phải bị bắt.
+⊔ E { A, B, C }
+ƒ f(x: &E, n: u8) → i32 ! ∅ { ⌥ (x, n) { (_, 1u8) ↦ 0, (E::A, _) ↦ 1, (E::B, _) ↦ 2, } }
+ƒ main() → i32 ! ∅ { f(&E::C, 2u8) }
