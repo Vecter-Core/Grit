@@ -3098,8 +3098,9 @@ impl<'a> Ctx<'a> {
             .filter(|p| {
                 self.body.blocks[*p]
                     .terminator
-                    .as_ref()
-                    .is_some_and(|t| t.kind.successors().iter().any(|x| x.index() == bb))
+                    .iter()
+                    .flat_map(|t| t.kind.successors())
+                    .any(|x| x.index() == bb)
             })
             .collect();
         let loop_head = preds.iter().any(|p| self.rpo_pos[bb] <= self.rpo_pos[*p]);
