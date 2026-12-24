@@ -779,6 +779,7 @@ inline_asm_call_is_rejected_v3_22
 instance_graph_verdicts
 instances_are_collected_lazily_from_non_generic_roots
 instances_follow_calls_transitively_and_through_trait_methods
+intmath_matches_rust
 int::tests::decimal_printing_is_exact
 int::tests::matches_i128_on_edge_values
 int::tests::products_of_128_bit_values_are_exact_and_overflow_is_detected

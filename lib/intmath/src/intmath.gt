@@ -1,0 +1,97 @@
+// Thử từng bit từ cao xuống thấp. Cả 32 bit cùng bật vẫn bình phương vừa u64.
+◈ ƒ isqrt(x: u64) → u64 ! ∅
+  ⊲ result ≤ 4294967295u64
+{
+  μr ≔ 0u64;
+  μbit ≔ 2147483648u64;
+  ⟳ bit > 0u64 ↓ bit {
+    t ≔ r + bit;
+    ⎇ t * t ≤ x {
+      r ← t;
+    } ⇝ { }
+    bit ← bit / 2u64;
+  }
+  r
+}
+
+◈ ƒ gcd(x: u64, y: u64) → u64 ! ∅ {
+  μa ≔ x;
+  μb ≔ y;
+  ⟳ b > 0u64 ↓ b {
+    rest ≔ a % b;
+    a ← b;
+    b ← rest;
+  }
+  a
+}
+
+◈ ƒ lcm(x: u64, y: u64) → Option<u64> ! ∅ {
+  ⎇ y == 0u64 {
+    ⏎ Some(0u64);
+  } ⇝ { }
+  q ≔ x / gcd(x, y);
+  ⎇ q > 18446744073709551615u64 / y { None } ⇝ { Some(q * y) }
+}
+
+◈ ƒ div_ceil(x: u64, y: u64) → Option<u64> ! ∅ {
+  ⎇ y == 0u64 { None } ⇝ { ⎇ x == 0u64 { Some(0u64) } ⇝ { Some((x - 1u64) / y + 1u64) } }
+}
+
+◈ ƒ next_multiple_of(x: u64, y: u64) → Option<u64> ! ∅ {
+  ⌥ div_ceil(x, y) {
+    None ↦ None,
+    Some(q) ↦ ⎇ q > 18446744073709551615u64 / y { None } ⇝ { Some(q * y) },
+  }
+}
+
+◈ ƒ abs_diff(x: u64, y: u64) → u64 ! ∅ { ⎇ x ≥ y { x - y } ⇝ { y - x } }
+
+◈ ƒ is_power_of_two(x: u64) → bool ! ∅ {
+  μn ≔ x;
+  ⟳ n > 1u64 ↓ n {
+    ⎇ n % 2u64 ≠ 0u64 {
+      ⏎ false;
+    } ⇝ { }
+    n ← n / 2u64;
+  }
+  n == 1u64
+}
+
+◈ ƒ ilog2(x: u64) → Option<u64> ! ∅ {
+  ⎇ x == 0u64 {
+    ⏎ None;
+  } ⇝ { }
+  μn ≔ x;
+  μk ≔ 0u64;
+  ⟳ n ≥ 2u64 ↓ n {
+    n ← n / 2u64;
+    k ← k + 1u64;
+  }
+  Some(k)
+}
+
+◈ ƒ ilog10(x: u64) → Option<u64> ! ∅ {
+  ⎇ x == 0u64 {
+    ⏎ None;
+  } ⇝ { }
+  μn ≔ x;
+  μk ≔ 0u64;
+  ⟳ n ≥ 10u64 ↓ n {
+    n ← n / 10u64;
+    k ← k + 1u64;
+  }
+  Some(k)
+}
+
+// Tịnh tiến cả miền i64 để giữ khoảng cách và tránh đổi dấu MIN.
+ƒ offset(x: i64) → u64 ! ∅ {
+  ⎇ x < 0i64 { (x + 9223372036854775807i64 + 1i64) as u64 } ⇝ { x as u64 + 9223372036854775808u64 }
+}
+
+◈ ƒ abs_diff_i64(x: i64, y: i64) → u64 ! ∅ { abs_diff(offset(x), offset(y)) }
+
+◈ ƒ div_ceil_usize(x: usize, y: usize) → Option<usize> ! ∅ {
+  ⎇ y == 0usize { None } ⇝ {
+    ⎇ x == 0usize { Some(0usize) } ⇝ { Some((x - 1usize) / y + 1usize) }
+  }
+}

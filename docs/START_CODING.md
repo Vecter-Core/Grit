@@ -20,6 +20,7 @@ Dành cho Giang. Tự chứa, ≤ 2 trang. Trạng thái: `1.0.0-rc3` (chưa ph�
 Luật cho phiên viết ứng dụng ở `AGENTS.md`: chỉ sửa trong `apps/` (và ghi `docs/USER_BUGS.md`); không sửa `crates/`, `runtime/`, `tests/`, `docs/spec/`.
 
 ## 3. Ba chương trình đầu nên thử (dễ → khó) — ĐÃ có bản mẫu trong `apps/`
+Thư viện sẵn có: [`lib/`](../lib/README.md), gồm [args](../lib/args/README.md) để đọc dòng lệnh và [intmath](../lib/intmath/README.md) để tính số nguyên.
 Đếm từ và máy tính đã nằm trong bốn capstone nên ba chương trình mẫu có hình dạng khác. Mỗi cái đã được viết, so từng byte với bản tham chiếu Python ở `dev` và `release-o2` (`docs/APPS_LOG.md`: số lần biên dịch, thông báo khó hiểu, khoảng trống). Viết bởi phiên KHÔNG sạch: dùng làm hồi quy và ví dụ, không thay capstone.
 | # | chương trình | đối chiếu |
 |---|---|---|
