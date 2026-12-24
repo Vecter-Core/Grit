@@ -1,0 +1,116 @@
+◈ ⊔ Reason {
+  Missing,
+  Unexpected,
+  Invalid,
+  Outside,
+}
+
+⊐ Copy for Reason { }
+
+⊐ Eq for Reason { }
+
+◈ ▢ Error {
+  ◈ index: usize,
+  ◈ reason: Reason,
+}
+
+⊐ Copy for Error { }
+
+⊐ Eq for Error { }
+
+◈ ƒ number(s: &str, index: usize, low: u64, high: u64) → Result<u64, Error> ! ∅ {
+  ⌥ s.parse_u64() {
+    Ok(n) ↦ ⎇ n ≥ low ∧ n ≤ high { Ok(n) } ⇝ { Err(Error { index: index, reason: Reason::Outside }) },
+    Err(_) ↦ Err(Error { index: index, reason: Reason::Invalid }),
+  }
+}
+
+◈ ⊔ Kind {
+  Positional,
+  Flag,
+}
+
+⊐ Copy for Kind { }
+
+⊐ Eq for Kind { }
+
+// Flag: `text` là tên cờ kể cả hai dấu gạch, không kèm `=…`.
+◈ ▢ Item<'a> {
+  ◈ kind: Kind,
+  ◈ text: &'a str,
+  ◈ index: usize,
+}
+
+◈ ▢ Cursor<'a> {
+  words: &'a [&'a str],
+  at: usize,
+  flags: bool,
+  attached: Option<&'a str>,
+}
+
+◈ ƒ cursor<'a>(words: &'a [&'a str]) → Cursor<'a> ! ∅ {
+  Cursor { words: words, at: 0usize, flags: true, attached: None }
+}
+
+⊐<'a> Cursor<'a> {
+  // None khi hết. Giá trị gắn bằng `=` mà chưa ai lấy là lỗi: cờ đó không nhận giá trị.
+  ƒ next_item(&!self) → Option<Result<Item<'a>, Error>> ! ∅ {
+    ⎇ self.attached.is_some() {
+      self.attached ← None;
+      ⏎ Some(Err(Error { index: self.at, reason: Reason::Unexpected }));
+    } ⇝ { }
+    words ≔ self.words;
+    ⎇ self.flags ∧ self.at < words.len() {
+      ⎇ words[self.at] == "--" {
+        self.flags ← false;
+        self.at ← self.at + 1usize;
+      } ⇝ { }
+    } ⇝ { }
+    at ≔ self.at;
+    ⎇ at ≥ words.len() {
+      ⏎ None;
+    } ⇝ { }
+    s ≔ words[at];
+    self.at ← at + 1usize;
+    ⎇ ¬self.flags ∨ ¬s.starts_with("--") {
+      ⏎ Some(Ok(Item { kind: Kind::Positional, text: s, index: at + 1usize }));
+    } ⇝ { }
+    e ≔ s.field_end(0usize, 61u8);
+    ⎇ e < s.len() {
+      self.attached ← Some(s.slice(e + 1usize, s.len()));
+    } ⇝ { }
+    Some(Ok(Item { kind: Kind::Flag, text: s.slice(0usize, e), index: at + 1usize }))
+  }
+
+  // Giá trị của cờ vừa đọc: phần sau `=`, hoặc từ kế tiếp nếu nó không bắt đầu bằng `--`.
+  ƒ value(&!self) → Result<Item<'a>, Error> ! ∅ {
+    ⌥ self.attached {
+      Some(v) ↦ {
+        self.attached ← None;
+        ⏎ Ok(Item { kind: Kind::Positional, text: v, index: self.at });
+      },
+      None ↦ { },
+    }
+    at ≔ self.at;
+    words ≔ self.words;
+    ⎇ at ≥ words.len() {
+      ⏎ Err(Error { index: at, reason: Reason::Missing });
+    } ⇝ { }
+    s ≔ words[at];
+    ⎇ s.starts_with("--") {
+      ⏎ Err(Error { index: at, reason: Reason::Missing });
+    } ⇝ { }
+    self.at ← at + 1usize;
+    Ok(Item { kind: Kind::Positional, text: s, index: at + 1usize })
+  }
+}
+
+// Nối các đối số sau tên chương trình vào `out`.
+◈ ƒ collect<'a, 'b>(env: &'a Cap<Env>, out: &!Vec<'b, &'a str>) ! {io, mem} {
+  n ≔ env.arg_count();
+  μi ≔ 1usize;
+  ⟳ i < n ↓ n - i {
+    out.push(env.arg(i));
+    i ← i + 1usize;
+  }
+}

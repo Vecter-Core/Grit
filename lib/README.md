@@ -4,6 +4,7 @@ Bảng liệt kê các thư mục có `rig.toml`. Compiler nạp riêng prelude 
 
 | Gói | Chức năng | Phụ thuộc trực tiếp | Test Rust | Hàm công khai |
 |---|---|---|---|---:|
+| args | Đọc cờ và đối số dòng lệnh | std | lib_all_packages.rs | 5 |
 | bitops | Ghép, tách và thao tác bit | — | lib_bitops.rs | 19 |
 | checksum | CRC32, CRC32C và Adler-32 | — | lib_checksum.rs | 6 |
 | collections | Deque, heap và bảng ánh xạ có thứ tự | std | lib_collections.rs, lib_sortedmap.rs, lib_logstat.rs | 34 |
@@ -11,6 +12,7 @@ Bảng liệt kê các thư mục có `rig.toml`. Compiler nạp riêng prelude 
 | datetime | Lịch Gregory, giây Unix và đọc ISO UTC | — | lib_datetime.rs, lib_logstat.rs | 21 |
 | encoding | Mã hóa và giải mã hex, Base64 | — | lib_encoding.rs | 8 |
 | hashes | SHA-256 và FNV-1a | bitops | lib_hashes.rs | 7 |
+| intmath | Căn, logarit, ƯCLN, BCNN và chia làm tròn lên trên số nguyên | std | lib_intmath.rs | 11 |
 | json | Đọc, truy vấn và ghi JSON | std | lib_json.rs | 14 |
 | numfmt | Định dạng số nguyên và số thực thập phân cố định | std | lib_numfmt.rs, lib_logstat.rs | 5 |
 | random | SplitMix64, PCG32 và xáo trộn | bitops | lib_random.rs | 8 |

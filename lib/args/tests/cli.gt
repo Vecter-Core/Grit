@@ -1,0 +1,71 @@
+⇲ args;
+
+ƒ require(ok: bool) ! {div} { ⎇ ¬ok { core::exit(1u32) } ⇝ { } }
+
+// Dựng một dòng mô tả để so với kết quả mong đợi: P chữ thường, F cờ, V giá trị, E lỗi kèm vị trí.
+ƒ note<'a>(out: &!Vec<'a, u8>, tag: &str, text: &str, index: usize) ! {mem} {
+  out.push_str(tag);
+  out.push_str(text);
+  out.push_str("@");
+  out.push_u64(index as u64);
+  out.push_str(" ");
+}
+
+ƒ trace<'a>(words: &[&str], out: &!Vec<'a, u8>) ! {mem, div} {
+  μc ≔ args::cursor(words);
+  ⟳ {
+    ⌥ c.next_item() {
+      None ↦ {
+        ⊠;
+      },
+      Some(Err(e)) ↦ {
+        note(out, ⎇ e.reason == args::Reason::Unexpected { "E=" } ⇝ { "E?" }, "", e.index);
+      },
+      Some(Ok(t)) ↦ {
+        ⎇ t.kind == args::Kind::Positional {
+          note(out, "P", t.text, t.index);
+        } ⇝ {
+          note(out, "F", t.text, t.index);
+          ⎇ t.text == "--size" ∨ t.text == "--name" {
+            ⌥ c.value() {
+              Ok(v) ↦ note(out, "V", v.text, v.index),
+              Err(e) ↦ note(out, ⎇ e.reason == args::Reason::Missing { "E!" } ⇝ { "E?" }, "", e.index),
+            }
+          } ⇝ { }
+        }
+      },
+    }
+  }
+}
+
+ƒ expect(words: &[&str], want: &str) ! {mem, div} {
+  a ≔ Arena::new();
+  μt ≔ Vec::new(&a);
+  trace(words, &!t);
+  require(t.len() == want.len() ∧ t.as_slice().starts_with(want.as_bytes()));
+}
+
+ƒ main() ! {mem, div} {
+  expect(&[], "");
+  expect(&["in", "-", "-x", ""], "Pin@1 P-@2 P-x@3 P@4 ");
+  expect(&["--brief", "--size", "7", "out"], "F--brief@1 F--size@2 V7@3 Pout@4 ");
+  expect(&["--size=7", "--name=", "--name=a=b"], "F--size@1 V7@1 F--name@2 V@2 F--name@3 Va=b@3 ");
+  expect(&["--size"], "F--size@1 E!@1 ");
+  expect(&["--size", "--brief"], "F--size@1 E!@1 F--brief@2 ");
+  expect(&["--size", "--"], "F--size@1 E!@1 ");
+  expect(&["--brief=yes", "x"], "F--brief@1 E=@1 Px@2 ");
+  expect(&["a", "--", "--size", "--", "b"], "Pa@1 P--size@3 P--@4 Pb@5 ");
+  expect(&["--"], "");
+  ⌥ args::number("7", 1usize, 1u64, 9u64) {
+    Ok(n) ↦ require(n == 7u64),
+    Err(_) ↦ require(false),
+  }
+  ⌥ args::number("10", 2usize, 1u64, 9u64) {
+    Ok(_) ↦ require(false),
+    Err(e) ↦ require(e == args::Error { index: 2usize, reason: args::Reason::Outside }),
+  }
+  ⌥ args::number("18446744073709551616", 3usize, 0u64, 9u64) {
+    Ok(_) ↦ require(false),
+    Err(e) ↦ require(e == args::Error { index: 3usize, reason: args::Reason::Invalid }),
+  }
+}
