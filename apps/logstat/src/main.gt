@@ -1,0 +1,71 @@
+// logstat: lọc và tổng hợp log CSV hoặc JSON Lines.
+// n = 0 nghĩa là thông báo không kèm vị trí.
+ƒ complain(err: &Cap<ErrOut>, path: &str, what: &str, n: usize) → ! ! {io, div} {
+  err.write_str("logstat: ");
+  err.write_str(path);
+  err.write_str(": ");
+  err.write_str(what);
+  ⎇ n > 0usize { err.write_u64(n as u64); } ⇝ { }
+  err.write_str("\n");
+  core::exit(1u32)
+}
+
+// Một dòng "sha256  crc32  đường_dẫn" cho mỗi đầu vào, ghi ra stderr.
+ƒ fingerprint<'a>(a: &'a Arena, err: &Cap<ErrOut>, path: &str, data: &[u8]) ! {io, mem} {
+  μdigest ≔ [0u8; 32];
+  hashes::sha256(data, &!digest);
+  μline ≔ Vec::new(a);
+  encoding::hex_encode_into(&!line, &digest);
+  line.push_str("  ");
+  numfmt::u64_into(&!line, checksum::crc32(data) as u64, 16u32, false,
+    numfmt::Spec { width: 8usize, fill: 48u8, align: numfmt::Align::Right, sign_plus: false, zero_pad: true, group: 0u8 });
+  line.push_str("  ");
+  line.push_str(path);
+  line.push_str("\n");
+  // Cap<ErrOut> chưa có write_bytes (LB-3) nên đi qua Text.
+  ⌥ Text::from_utf8(a, line.as_slice()) { Some(t) ↦ { err.write_str(t.as_str()); }, None ↦ { } }
+}
+
+ƒ main() ! {io, div, mem} {
+  out ≔ root_out();
+  err ≔ root_err();
+  env ≔ root_env();
+  fs ≔ root_fs();
+  inp ≔ root_in();
+  μar ≔ Arena::new();
+  opt ≔ logargs::read_args(&ar, &env, &err);
+  μgrid ≔ logload::new_grid(&ar, opt.cols.len());
+  nfiles ≔ opt.files.len();
+  μi ≔ 0usize;
+  ⟳ i < nfiles ↓ nfiles - i {
+    path ≔ opt.files.as_slice()[i];
+    data ≔ ⎇ path == "-" {
+      ⌥ inp.read_all() { Ok(f) ↦ f.bytes(), Err(_) ↦ complain(&err, path, "cannot read", 0usize) }
+    } ⇝ {
+      ⌥ fs.open(path) { Ok(f) ↦ f.bytes(), Err(_) ↦ complain(&err, path, "cannot open", 0usize) }
+    };
+    ⎇ opt.fingerprint { fingerprint(&ar, &err, path, data); } ⇝ { }
+    lines ≔ path.ends_with(".jsonl") ∨ path.ends_with(".ndjson") ∨ (path == "-" ∧ data.len() > 0usize ∧ data[0usize] == 123u8);
+    loaded ≔ ⎇ lines { logload::load_jsonl(&ar, &!grid, data, opt.cols.as_slice(), opt.time_col) }
+      ⇝ { logload::load_csv(&ar, &!grid, data, opt.cols.as_slice(), opt.time_col) };
+    ⌥ loaded {
+      Ok(_) ↦ { },
+      Err(e) ↦ {
+        ⌥ e {
+          logload::LoadError::BadCsv(p) ↦ { complain(&err, path, "bad CSV at byte ", p) },
+          logload::LoadError::BadJson(l) ↦ { complain(&err, path, "bad JSON on line ", l) },
+          logload::LoadError::BadShape(l) ↦ { complain(&err, path, "wrong record shape at record ", l) },
+        }
+      },
+    }
+    i ← i + 1usize;
+  }
+  view ≔ logload::View { text: grid.text.as_slice(), cells: grid.cells.as_slice(), times: grid.times.as_slice(),
+    stamped: grid.stamped.as_slice(), width: grid.width };
+  summary ≔ logagg::summarize(&ar, view, &opt);
+  μtext ≔ Vec::new(&ar);
+  logshow::render(&ar, summary.groups.as_slice(), opt.out_kind, &!text);
+  out.write_bytes(text.as_slice());
+  ⎇ summary.saturated { err.write_str("logstat: warning: a sum exceeded u64 and was capped\n"); } ⇝ { }
+  ⎇ summary.matched == 0u64 { core::exit(1u32) } ⇝ { }
+}

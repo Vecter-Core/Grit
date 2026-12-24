@@ -9,14 +9,33 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def package_sources(app):
+    """Thư mục src của app và của mọi phụ thuộc trong rig.toml (bắc cầu), luôn gồm std."""
+    seen = [os.path.join(ROOT, "lib", "std")]
+    todo = [os.path.join(ROOT, "apps", app)]
+    while todo:
+        pkg = todo.pop()
+        if pkg not in seen:
+            seen.append(pkg)
+        manifest = os.path.join(pkg, "rig.toml")
+        with open(manifest, "rb") as f:
+            deps = tomllib.load(f).get("dependencies", {})
+        for dep in deps.values():
+            path = os.path.normpath(os.path.join(pkg, dep["path"]))
+            if path not in seen:
+                todo.append(path)
+    return [os.path.join(p, "src") for p in seen]
 
 
 def build(app, profile, out, gritc):
     d = tempfile.mkdtemp(prefix="appbuild-")
     try:
-        for srcdir in (os.path.join(ROOT, "lib", "std", "src"), os.path.join(ROOT, "apps", app, "src")):
+        for srcdir in package_sources(app):
             for f in os.listdir(srcdir):
                 if f.endswith(".gt"):
                     shutil.copy(os.path.join(srcdir, f), os.path.join(d, f))

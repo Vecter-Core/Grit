@@ -151,3 +151,29 @@
     true
   }
 }
+
+// Ghi num/den với `digits` chữ số thập phân, làm tròn hoà về chẵn, chỉ dùng số nguyên
+// nên đúng tuyệt đối. den = 0 hoặc digits > 18 trả false, không ghi. {mem}, chỉ abort khi hết bộ nhớ.
+◈ ƒ ratio_into<'a>(out: &!Vec<'a,u8>, num: u64, den: u64, digits: u32, spec: Spec) → bool ! {mem} {
+  ⎇ den == 0u64 ∨ digits > 18u32 { false } ⇝ {
+    μscale ≔ 1u64;
+    μk ≔ 0u32;
+    ⟳ k < digits ↓ digits - k { scale ← scale * 10u64; k ← k + 1u32; }
+    d ≔ den as u128;
+    t ≔ (num as u128) * (scale as u128);
+    twice ≔ (t % d) * 2u128;
+    μv ≔ t / d;
+    ⎇ twice > d ∨ (twice == d ∧ v % 2u128 == 1u128) { v ← v + 1u128; } ⇝ { }
+    places ≔ digits as usize;
+    μbuf_ ≔ [0u8; 328];
+    μi ≔ 0usize;
+    // num × 10^18 < 2^124 có tối đa 38 chữ số.
+    ⟳ i < 40usize ∧ (i <= places ∨ v > 0u128) ↓ 40usize - i {
+      buf_[i] ← 48u8 + ((v % 10u128) as u8);
+      v ← v / 10u128;
+      i ← i + 1usize;
+    }
+    render(out, &buf_, i, places, false, spec);
+    true
+  }
+}
