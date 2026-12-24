@@ -465,10 +465,12 @@ impl Env {
             return;
         }
         let zvars: Vec<(VarId, usize)> = self.zv.iter().map(|(v, i)| (*v, *i)).collect();
+        // bản chép khoảng theo thứ tự `zvars` (đọc lại sau mỗi lần siết): khỏi tra bảng hai lần cho MỖI cặp biến.
+        let mut ivs: Vec<Interval> = zvars.iter().map(|&(v, _)| self.interval(v)).collect();
         for _ in 0..=zvars.len() {
             let mut changed = false;
-            for &(x, i) in &zvars {
-                for &(y, j) in &zvars {
+            for (a, &(x, i)) in zvars.iter().enumerate() {
+                for (b, &(y, j)) in zvars.iter().enumerate() {
                     if x == y {
                         continue;
                     }
@@ -476,13 +478,14 @@ impl Env {
                         continue;
                     };
                     let cc = I256::from_i128(c);
-                    let (ix, iy) = (self.interval(x), self.interval(y));
+                    let (ix, iy) = (ivs[a], ivs[b]);
                     // x ≤ y + c ⇒ hi(x) ≤ hi(y) + c ; lo(y) ≥ lo(x) − c
                     if let B::Fin(hy) = iy.hi
                         && let Some(h) = hy.checked_add(cc)
                         && B::Fin(h) < ix.hi
                     {
                         self.refine_hi(x, B::Fin(h));
+                        ivs[a] = self.interval(x);
                         changed = true;
                     }
                     if let B::Fin(lx) = ix.lo
@@ -490,6 +493,7 @@ impl Env {
                         && B::Fin(l) > iy.lo
                     {
                         self.refine_lo(y, B::Fin(l));
+                        ivs[b] = self.interval(y);
                         changed = true;
                     }
                 }

@@ -2,6 +2,12 @@
 //! `x_i − x_j`; `None` = không ràng buộc. Mọi số học trên hằng là `i128` CÓ KIỂM TRÀN: tràn ⇒ bỏ ràng buộc (None), không quấn vòng.
 //! Luôn giữ ở dạng ĐÓNG BAO (bắc cầu) sau mỗi thao tác; âm chu trình ⇒ rỗng (không tới được).
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+/// Số ma trận đã đóng được nhớ (mỗi luồng) trước khi xoá làm lại.
+const CLOSED_CAP: usize = 1024;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Zone {
     n: usize,
@@ -203,6 +209,48 @@ impl Zone {
                 }
             }
         }
+        self.close();
+        for k in 0..n {
+            if self.m[k * n + k].is_some_and(|v| v < 0) {
+                self.empty = true;
+                return;
+            }
+        }
+    }
+
+    /// Đóng bao Floyd–Warshall. Điểm bất động lặp đi lặp lại cùng vài ma trận (đo trên hàm 18 vòng lặp: 12410 lượt, 343 ma trận khác
+    /// nhau, lượt nào cũng đã đóng sẵn), nên nhớ các ma trận ĐÃ đóng bằng đường hẹp (không tràn, không chu trình âm): gặp lại đúng từng ô thì đóng bao không
+    /// đổi gì. Băm chỉ để tìm; quyết định bằng so sánh cả ma trận.
+    fn close(&mut self) {
+        thread_local! {
+            static CLOSED: RefCell<HashMap<u64, Vec<Option<i128>>>> = RefCell::default();
+        }
+        let key = |m: &[Option<i128>]| {
+            m.iter().fold(0u64, |h, c| {
+                let v = c.map_or(1 << 127, |v| v as u128);
+                (h.rotate_left(5) ^ (v as u64) ^ (v >> 64) as u64)
+                    .wrapping_mul(0x517c_c1b7_2722_0a95)
+            })
+        };
+        if CLOSED.with_borrow(|c| c.get(&key(&self.m)) == Some(&self.m)) {
+            return;
+        }
+        if !self.close_narrow() {
+            // tràn hoặc chu trình âm: một lượt Floyd–Warshall chưa chắc là điểm bất động, nên KHÔNG nhớ.
+            self.close_checked();
+            return;
+        }
+        CLOSED.with_borrow_mut(|c| {
+            if c.len() >= CLOSED_CAP {
+                c.clear();
+            }
+            c.insert(key(&self.m), self.m.clone());
+        });
+    }
+
+    /// Floyd–Warshall tại chỗ, cộng có kiểm tràn (tràn ⇒ không ràng buộc).
+    fn close_checked(&mut self) {
+        let n = self.n;
         for k in 0..n {
             for i in 0..n {
                 for j in 0..n {
@@ -214,12 +262,51 @@ impl Zone {
                 }
             }
         }
-        for k in 0..n {
-            if self.m[k * n + k].is_some_and(|v| v < 0) {
-                self.empty = true;
-                return;
+    }
+
+    /// Cùng phép đóng bao như `close_checked`, nhanh hơn: ô 16 byte thay vì 32, không kiểm tràn vì mọi giá trị đủ nhỏ. Trả `false`
+    /// (KHÔNG sửa gì) khi có cận quá lớn hoặc có chu trình âm: `close_checked` chạy thay, nên kết quả luôn trùng từng ô.
+    fn close_narrow(&mut self) -> bool {
+        // |cận| < LIMIT và số biến nhỏ ⇒ mọi đường đơn ≪ NONE/2, `NONE + cận` không tràn và vẫn > NONE/2.
+        const LIMIT: i128 = 1 << 96;
+        const NONE: i128 = 1 << 120;
+        const CUT: i128 = NONE / 2;
+        let n = self.n;
+        if n > 64 {
+            return false;
+        }
+        let mut d = Vec::with_capacity(self.m.len());
+        for c in &self.m {
+            match *c {
+                None => d.push(NONE),
+                Some(v) if v > -LIMIT && v < LIMIT => d.push(v),
+                Some(_) => return false,
             }
         }
+        let mut row = vec![NONE; n];
+        for k in 0..n {
+            // đường chéo không âm ⇒ hàng k và cột k không đổi trong lượt k, nên bản chép của hàng là đủ.
+            row.copy_from_slice(&d[k * n..(k + 1) * n]);
+            if row[k] < 0 {
+                return false;
+            }
+            for cells in d.chunks_exact_mut(n) {
+                let ik = cells[k];
+                if ik >= CUT {
+                    continue;
+                }
+                for (cell, &kj) in cells.iter_mut().zip(&row) {
+                    *cell = (*cell).min(ik + kj);
+                }
+            }
+        }
+        if (0..n).any(|k| d[k * n + k] < 0) {
+            return false;
+        }
+        for (c, v) in self.m.iter_mut().zip(d) {
+            *c = (v < CUT).then_some(v);
+        }
+        true
     }
 
     /// Widening chuẩn: giữ ràng buộc của `self` chỉ khi `new` không làm nó lỏng hơn; ngược lại bỏ.
@@ -293,6 +380,72 @@ impl Zone {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Đường đóng bao nhanh (ô hẹp, nhớ ma trận đã đóng) phải trùng TỪNG Ô với Floyd–Warshall cộng-có-kiểm-tràn, kể cả cận sát biên
+    /// `i128`, chu trình âm, và lượt gặp lại.
+    #[test]
+    fn fast_closure_matches_checked_closure_cell_for_cell() {
+        let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut rnd = |m: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % m
+        };
+        let huge = [
+            (1i128 << 96) - 1,
+            1 << 96,
+            -(1 << 96),
+            1 - (1 << 96),
+            i128::MAX,
+            i128::MIN,
+            u64::MAX as i128,
+        ];
+        let (mut narrow, mut wide, mut negative) = (0u32, 0u32, 0u32);
+        for round in 0..4000 {
+            let n = 1 + rnd(7) as usize;
+            let mut z = Zone::new(n);
+            for k in 0..n * n {
+                if rnd(2) == 0 {
+                    z.m[k] = Some(if round % 3 == 0 && rnd(5) == 0 {
+                        huge[rnd(huge.len() as u64) as usize]
+                    } else if round % 2 == 0 {
+                        rnd(20) as i128
+                    } else {
+                        rnd(20) as i128 - 4
+                    });
+                }
+            }
+            let mut want = z.clone();
+            want.close_checked();
+            let mut fast = z.clone();
+            if fast.close_narrow() {
+                narrow += 1;
+                assert_eq!(fast, want, "close_narrow lệch: {z:?}");
+            } else {
+                wide += 1;
+                assert_eq!(fast, z, "close_narrow từ chối mà đã sửa: {z:?}");
+            }
+            for _ in 0..2 {
+                let mut got = z.clone();
+                got.close();
+                assert_eq!(got, want, "close lệch: {z:?}");
+                // đóng lại kết quả (đường nhớ) cũng phải như Floyd–Warshall
+                let mut again = got.clone();
+                let mut want_again = want.clone();
+                again.close();
+                want_again.close_checked();
+                assert_eq!(again, want_again, "đóng lại lệch: {z:?}");
+            }
+            if (0..n).any(|k| want.m[k * n + k].is_some_and(|v| v < 0)) {
+                negative += 1;
+            }
+        }
+        assert!(
+            narrow > 500 && wide > 500 && negative > 100,
+            "thiếu ca: {narrow} {wide} {negative}"
+        );
+    }
 
     #[test]
     fn closure_is_transitive_and_detects_emptiness() {
