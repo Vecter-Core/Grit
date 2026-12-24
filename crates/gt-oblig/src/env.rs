@@ -1052,9 +1052,8 @@ mod tests {
             let last = states.last().unwrap();
             let mut e = last.clone();
             e.assign(k * 7, &Term::int(5));
-            states.push(last.join(&e));
-            states.push(last.widen(&e, &[]));
-            states.push(e);
+            let (j, w) = (last.join(&e), last.widen(&e, &[]));
+            states.extend([j, w, e]);
         }
         let distinct: std::collections::BTreeSet<_> = states
             .iter()
