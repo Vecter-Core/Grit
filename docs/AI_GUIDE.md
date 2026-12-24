@@ -226,7 +226,7 @@ cannot open
 | E0404 | tham chiếu sống lâu hơn giá trị | trả giá trị, hoặc tham chiếu tới tham số |
 | E0405 | con trỏ thoát Arena / dùng sau `reset` | không giữ khung nhìn qua `ar.reset()` |
 | E0406 | gán khi đang bị mượn | chờ mượn kết thúc |
-| E0407 | move ra khỏi `*p`/`a[i]` | sao chép (`Copy`) hoặc đọc trường |
+| E0407 | move ra khỏi `*p`/`a[i]`/`■` | sao chép (`Copy`) hoặc đọc trường |
 | E0501 | chia sẻ không `Send` qua luồng | (hiếm) |
 | E0601 | tràn chắc chắn (hằng) | đổi kiểu rộng hơn / `+?` |
 | E0602 | chia 0 chắc chắn | kiểm mẫu số trước |
