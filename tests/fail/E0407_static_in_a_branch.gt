@@ -1,0 +1,7 @@
+// expect: fail E0407
+// note: `■` là giá trị của một nhánh `⎇`: vẫn là move, dù kết quả chỉ được mượn.
+▢ Tok { x: u32 }
+■ S: Tok ≔ Tok { x: 1u32 };
+ƒ see(t: &Tok) → u32 ! ∅ { t.x }
+ƒ pick(c: bool) → u32 ! ∅ { see(&(⎇ c { S } ⇝ { Tok { x: 2u32 } })) }
+ƒ main() → u32 ! ∅ { pick(true) }

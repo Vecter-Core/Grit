@@ -179,6 +179,7 @@ impl Drop for Neighbor {
         }
     }
 }
+#[cfg(feature = "llvm")]
 pub(crate) fn neighbor(
     path: &std::path::Path,
     bytes: &[u8],

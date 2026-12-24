@@ -194,3 +194,70 @@ fn clock_now_is_a_plausible_wall_clock() {
         assert!(value_is(&v, "0"), "{profile}: main trả {v}, kỳ vọng 0");
     }
 }
+
+#[test]
+fn unwrap_contract_runs_for_concrete_generic_trait_and_initializer_calls() {
+    for profile in ["dev", "release", "release-o2"] {
+        for (file, want) in [
+            ("tests/pass/option_result_copy.gt", None),
+            ("crates/gt-driver/tests/optcopy/ocmany.gt", Some("7")),
+        ] {
+            let (status, value) = run(&root().join(file), "llvm", profile, &[]);
+            assert_eq!(status, Some(0), "{file} {profile}");
+            if let Some(want) = want {
+                assert!(value_is(&value, want), "{profile}: {value}");
+            }
+        }
+    }
+}
+
+#[test]
+fn unwrap_none_aborts_on_precondition() {
+    for (backend, profile) in [
+        ("interpreter", "dev"),
+        ("llvm", "dev"),
+        ("llvm", "release"),
+        ("llvm", "release-o2"),
+    ] {
+        let o = Command::new(env!("CARGO_BIN_EXE_gritc"))
+            .args([
+                "run",
+                "--json",
+                &format!("--backend={backend}"),
+                &format!("--profile={profile}"),
+            ])
+            .arg(root().join("crates/gt-driver/tests/optcopy/ocnone.gt"))
+            .output()
+            .expect("gritc run");
+        let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("JSON");
+        assert_eq!(o.status.code(), Some(70), "{backend}/{profile}: {v}");
+        assert_eq!(v["run"]["exit_status"], 70);
+        assert_eq!(v["run"]["abort_kind"], "precondition");
+    }
+}
+
+#[test]
+fn expected_unwrap_symbols_only_include_called_contracts() {
+    use gt_types::{IntTy, Ty, instance_name};
+    let res = check(
+        &[SourceInput {
+            name: "main.gt".into(),
+            text: include_str!("optcopy/ocnone.gt").into(),
+        }],
+        &Options::default(),
+    )
+    .expect("check");
+    let art = res.open_gate().expect("cổng");
+    let names = gt_codegen_llvm::expected_instances(&art.types, &art.mir.bodies);
+    let contract = art
+        .mir
+        .bodies
+        .iter()
+        .find(|b| b.key.ends_with("::unwrap⊳0"))
+        .expect("unwrap⊳0");
+    let key = &art.mir.keys[&contract.sig_node];
+    let symbol = |k: &str, ty| instance_name(k, &[Ty::Int(ty)], &art.types.resolve.defs).0;
+    assert!(names.contains(&symbol(&contract.key, IntTy::U8)));
+    assert!(!names.contains(&symbol(key, IntTy::U8)));
+    assert!(!names.contains(&symbol(&contract.key, IntTy::U16)));
+}

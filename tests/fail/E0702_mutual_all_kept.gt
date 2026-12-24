@@ -1,0 +1,4 @@
+// expect: fail E0702
+// note: ADR-M8-01: chu trình chỉ gồm lời gọi giữ nguyên biến thể không dừng
+ƒ a(n: u32) → () ! ∅ ↓ n { b(n) }
+ƒ b(n: u32) → () ! ∅ ↓ n { a(n) }

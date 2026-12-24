@@ -108,11 +108,16 @@ fn nested_loops_each_need_their_own_proof() {
 }
 
 #[test]
-fn mutual_recursion_with_one_decreasing_edge_is_rejected() {
-    // chỉ một cạnh của chu trình giảm biến thể
+fn mutual_recursion_needs_a_decreasing_edge_on_every_cycle() {
+    // ADR-M8-01 đổi phán quyết của ca này: một cạnh giảm, cạnh kia giữ nguyên ⇒ dừng
     exactly(
         "ƒ a(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { b(n - 1) } }\nƒ b(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { a(n) } }",
-        &["E0702"],
+        &[],
+    );
+    // không cạnh nào giảm ⇒ vẫn đỏ ở cả hai lời gọi
+    exactly(
+        "ƒ a(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { b(n) } }\nƒ b(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { a(n) } }",
+        &["E0702", "E0702"],
     );
 }
 

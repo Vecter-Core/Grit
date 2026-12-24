@@ -214,6 +214,8 @@ pub struct ProgInfo {
     pub loops: BTreeMap<String, Vec<LoopSpec>>,
     /// biến thể `↓` của hàm (theo NodeId hàm): biểu thức theo `Var(chỉ số tham số)` (M8, đệ quy)
     pub fn_variant: BTreeMap<gt_ast::NodeId, Term>,
+    /// ADR-M8-01: ở lời gọi đệ quy đòi `≤` thay vì `<`. Chỉ M8 bật, cho lượt phân tích thứ hai của thân có lời gọi không chứng minh được `<`.
+    pub variant_weak: bool,
     /// hàm → số hiệu thành phần liên thông mạnh đệ quy (chỉ hàm đệ quy)
     pub scc: BTreeMap<gt_ast::NodeId, usize>,
     /// R9 §8 (nghiên cứu, rỗng trừ khi bật `set_ret_summary`): khoảng giá trị trả về của hàm nguyên không đệ quy, theo NodeId hàm.
@@ -2818,7 +2820,11 @@ impl<'a> Ctx<'a> {
         });
         let goal = match (own_ok, Self::subst_term(theirs, &ints)) {
             (true, Some(now)) => Prop::And(vec![
-                Prop::Lt(now.clone(), own.clone()),
+                if self.info.variant_weak {
+                    Prop::Le(now.clone(), own.clone())
+                } else {
+                    Prop::Lt(now.clone(), own.clone())
+                },
                 Prop::Le(Term::int(0), now),
             ]),
             _ => Prop::Atom(self.unrep_atom(bb, UNREP_SLOTS - 1)),

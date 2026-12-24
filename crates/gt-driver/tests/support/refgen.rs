@@ -134,6 +134,17 @@ pub fn program(seed: u64) -> RefProg {
         );
     }
     forms.push("variant-shorthand");
+    // Đặt dữ liệu ngẫu nhiên ở cả hai nửa để phát hiện mất phần cao khi đọc qua &.
+    let wide = (i128::from(value) << 80) | i128::from(value.wrapping_add(1));
+    src.push_str(&format!(
+        "⊔ Wide {{ Missing, Present(i128, u32) }}\nƒ wide(r: &Wide) → u32 ! ∅ {{ ⌥ r {{ Present(x, n) ↦ ⎇ *x == {wide}i128 {{ *n }} ⇝ {{ 0u32 }}, Missing ↦ 0u32 }} }}\n"
+    ));
+    add(
+        &mut main,
+        format!("wide(&Present({wide}i128, {value}u32))"),
+        value,
+    );
+    forms.push("variant-i128");
     // ---- enum 0..3 trường, &E và &!E
     src.push_str("⊔ E { V0, V1(u32), V2(u32, u32), V3(u32, u32, u32) }\n");
     for unique in [false, true] {

@@ -570,7 +570,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                 if let Some(sub) = &f.pattern {
                     let _ = self.pat(sub, &Ty::Err);
                 } else {
-                    self.declare_pat(&f.name, Ty::Err);
+                    self.declare_pat(&f.name, Ty::Err, false);
                 }
                 continue;
             };
@@ -596,7 +596,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             out[i] = match &f.pattern {
                 Some(sub) => self.pat(sub, &ft),
                 None => {
-                    self.declare_pat(&f.name, ft);
+                    self.declare_pat(&f.name, ft, false);
                     XPat::Wild
                 }
             };
@@ -628,7 +628,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                 Some(sub) => {
                     let _ = self.pat(sub, &Ty::Err);
                 }
-                None => self.declare_pat(&f.name, Ty::Err),
+                None => self.declare_pat(&f.name, Ty::Err, false),
             }
         }
     }

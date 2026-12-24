@@ -1,0 +1,6 @@
+// expect: pass
+// note: độ dài mảng là hằng có kiểu `usize` viết qua bí danh hai tầng.
+≡ M ≔ usize;
+≡ N ≔ M;
+□ K: N ≔ 3usize;
+ƒ main() → i32 ! ∅ { a: [i32; K] ≔ [1, 2, 3]; a[2] - 3 }

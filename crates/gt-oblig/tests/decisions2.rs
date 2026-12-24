@@ -129,23 +129,35 @@ fn bool_to_integer_cast_and_wrapping_results_with_relations() {
 
 #[test]
 fn predicate_atoms_die_when_their_argument_is_reassigned() {
-    let pre = "ƒ f(μo: Option<i32>, p: Option<i32>) → i32 ! ∅";
-    check(&[
-        // is_some(o) đúng, rồi o bị gán lại ⇒ phải bác (Option không Copy ⇒ E0902), không được coi là đã chứng minh
+    // is_some(o) đúng, rồi o bị gán lại ⇒ không được coi là đã chứng minh; vị từ của biến KHÁC không suy ra cho o.
+    // Payload không Copy: phải bác (E0902). Payload Copy (OPTCOPY): giữ kiểm lúc chạy.
+    for (head, get, kept) in [
         (
-            &format!("{pre} {{ ⎇ o.is_some() {{ o ← p; o.unwrap() }} ⇝ {{ 0 }} }}"),
+            "▢ N { v: i32 }\nƒ f(μo: Option<N>, p: Option<N>) → i32 ! ∅",
+            "o.unwrap().v",
             "pre:r",
         ),
         (
-            &format!("{pre} {{ ⎇ o.is_some() {{ o.unwrap() }} ⇝ {{ 0 }} }}"),
-            "pre:x",
+            "ƒ f(μo: Option<i32>, p: Option<i32>) → i32 ! ∅",
+            "o.unwrap()",
+            "pre:g",
         ),
-        // vị từ của biến KHÁC không suy ra cho o
-        (
-            &format!("{pre} {{ ⎇ p.is_some() {{ o.unwrap() }} ⇝ {{ 0 }} }}"),
-            "pre:r",
-        ),
-    ]);
+    ] {
+        check(&[
+            (
+                &format!("{head} {{ ⎇ o.is_some() {{ o ← p; {get} }} ⇝ {{ 0 }} }}"),
+                kept,
+            ),
+            (
+                &format!("{head} {{ ⎇ o.is_some() {{ {get} }} ⇝ {{ 0 }} }}"),
+                "pre:x",
+            ),
+            (
+                &format!("{head} {{ ⎇ p.is_some() {{ {get} }} ⇝ {{ 0 }} }}"),
+                kept,
+            ),
+        ]);
+    }
 }
 
 #[test]

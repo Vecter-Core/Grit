@@ -117,7 +117,7 @@ fn make(seed: u64) -> Prog {
     }
     let aborts = r.below(8) == 0;
     let mut src = String::from(
-        "// expect: pass\n#level(\"1\")\n▢ Lo { }\n▢ P { a: u32, b: u64 }\nƒ addm(v: &!u32, n: u32) → u32 ! ∅ { *v ← *v +% n; *v }\nƒ big(x: u8) → u8 ! ∅ { x + x }\n",
+        "// expect: pass\n#level(\"1\")\n▢ Lo { }\n▢ P { a: u32, b: u64 }\n⊐ Copy for P { }\nƒ addm(v: &!u32, n: u32) → u32 ! ∅ { *v ← *v +% n; *v }\nƒ big(x: u8) → u8 ! ∅ { x + x }\n",
     );
     src.push_str(&funcs);
     for &i in &text_order {

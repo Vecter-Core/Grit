@@ -1,7 +1,7 @@
 //! Hạ MIR → LLVM IR. Mọi local là một `alloca` (dev profile, không tối ưu): đơn giản, đúng, dễ đối chiếu với thông dịch.
 //!
 //! Đơn hình hoá: mỗi (hàm, đối số kiểu cụ thể) là một hàm LLVM; mọi kiểu trong thân được thế tham số trước khi hạ.
-//! Con trỏ béo (`&[T]`, `&str`) = `{ ptr, i64 }`. Enum = `{ i64 tag, [k x i64] payload }`. `Mutex<T,L>` = `{ T, i64 khoá }`.
+//! Con trỏ béo (`&[T]`, `&str`) = `{ ptr, i64 }`. Enum = `{ i64 tag, [k x i64 hoặc i128] payload }`. `Mutex<T,L>` = `{ T, i64 khoá }`.
 use crate::{CodegenError, abort_kind};
 use gt_ast::NodeId;
 use gt_llvm::inkwell;
@@ -959,21 +959,25 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                     }
                     (AdtKind::Struct(_), _) => self.variant_struct(*def, args, 0)?.into(),
                     (AdtKind::Enum(vs), _) => {
-                        let mut max = 0u64;
+                        let mut payload = gt_layout::EnumPayload::default();
                         for v in 0..vs.len() {
                             let st = self.variant_struct(*def, args, v as u32)?;
-                            if self.td.get_abi_alignment(&st) > 8 {
-                                return unsupported("biến thể enum cần căn lề > 8");
-                            }
-                            max = max.max(self.td.get_abi_size(&st));
+                            payload
+                                .include(gt_layout::Layout {
+                                    size: self.td.get_abi_size(&st),
+                                    align: u64::from(self.td.get_abi_alignment(&st)),
+                                })
+                                .map_err(CodegenError::Unsupported)?;
                         }
-                        let k = u32::try_from(max.div_ceil(8))
+                        let cell = if payload.wide() {
+                            self.ctx.i128_type()
+                        } else {
+                            self.i64t()
+                        };
+                        let k = u32::try_from(payload.count())
                             .or_else(|_| unsupported("enum quá lớn"))?;
                         self.ctx
-                            .struct_type(
-                                &[self.i64t().into(), self.i64t().array_type(k).into()],
-                                false,
-                            )
+                            .struct_type(&[self.i64t().into(), cell.array_type(k).into()], false)
                             .into()
                     }
                 }
@@ -5154,15 +5158,20 @@ pub fn expected_instances(t: &TypesOutput, bodies: &[Body]) -> Vec<String> {
             out.insert(gt_types::instance_name(&b.key, &[], &t.resolve.defs).0);
             continue;
         }
-        if matches!(b.kind, BodyKind::Pre | BodyKind::Post)
-            && t.file_name(b.sig_node) == "<prelude>"
-            && t.db.fn_params(b.sig_node).is_empty()
-        {
-            // hợp đồng của hàm PRELUDE không generic (vd `shl`: `⊳ n < 32`): prelude không có trong bảng instance
-            out.insert(gt_types::instance_name(&b.key, &[], &t.resolve.defs).0);
-            continue;
-        }
-        for i in t.instances.iter().filter(|i| i.node == b.sig_node) {
+        let instances = if t.file_name(b.sig_node) == "<prelude>" {
+            // Intrinsic không có symbol hàm. Chỉ thân hợp đồng được phép.
+            if !matches!(b.kind, BodyKind::Pre | BodyKind::Post) {
+                continue;
+            }
+            if t.db.fn_params(b.sig_node).is_empty() {
+                out.insert(gt_types::instance_name(&b.key, &[], &t.resolve.defs).0);
+                continue;
+            }
+            &t.prelude_contract_instances
+        } else {
+            &t.instances
+        };
+        for i in instances.iter().filter(|i| i.node == b.sig_node) {
             out.insert(gt_types::instance_name(&b.key, &i.args, &t.resolve.defs).0);
         }
     }

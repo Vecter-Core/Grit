@@ -54,11 +54,10 @@ fn unused_parameter_needs_no_bound_and_concrete_arguments_are_checked() {
 }
 
 #[test]
-fn known_incompleteness_bound_is_not_propagated_through_another_adts_copy_impl() {
-    // KHÔNG hoàn chỉnh (không phải mất an toàn): `find_impl` kiểm ràng buộc của impl ADT khác với scope RỖNG ⇒ `Option<T>` với `T: Copy` của impl
-    // vẫn bị coi là không Copy ⇒ bị từ chối oan. Ghi trong KNOWN_LIMITATIONS; đổi thành `ok` khi `find_impl` nhận scope.
+fn copy_bound_propagates_through_option_in_struct_impl() {
+    ok("▢ W<T> { v: Option<T> } ⊐ <T: Copy> Copy for W<T> { } ƒ main() ! ∅ { }");
     err(
-        "▢ W<T> { v: Option<T> } ⊐ <T: Copy> Copy for W<T> { } ƒ main() ! ∅ { }",
+        "▢ W<T> { v: Option<T> } ⊐ <T> Copy for W<T> { } ƒ main() ! ∅ { }",
         "E0311",
         1,
     );

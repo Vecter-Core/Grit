@@ -23,7 +23,7 @@ fn unique_references_and_unsized_and_non_copy_adts_are_not_copy_e0309() {
         "ƒ f(x: &!i32) ! ∅ { dup(x); }",
         "▢ P { x: i32 } ƒ f(p: P) ! ∅ { dup(p); }",
         "⊔ E { A } ƒ f(e: E) ! ∅ { dup(e); }",
-        "ƒ f() ! ∅ { dup((1, Some(2))); }",
+        "▢ P { x: i32 } ƒ f(p: P) ! ∅ { dup((1, Some(p))); }",
         "▢ Q { x: i32 } ƒ f(q: Q) ! ∅ { dup((1, q)); }",
     ] {
         err(&format!("{DUP}{bad}"), "E0309", 1);

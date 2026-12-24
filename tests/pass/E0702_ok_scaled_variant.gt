@@ -1,0 +1,5 @@
+// expect: pass
+// note: `↓` nhân với hằng được chứng minh (hệ số trên biến và trên hiệu); khoá hành vi có từ ADR-P2-05
+ƒ walk(n: u32) → () ! ∅ { μi ≔ 0u32; ⟳ i < n ↓ 3u32 * (n - i) { i ← i + 1u32; } }
+ƒ down(n: u32) → u32 ! ∅ ↓ 2u32 * n { ⎇ n == 0u32 { 0u32 } ⇝ { down(n - 1u32) } }
+ƒ main() → u32 ! ∅ { walk(3u32); down(3u32) }

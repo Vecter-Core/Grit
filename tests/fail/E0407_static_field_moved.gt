@@ -1,0 +1,7 @@
+// expect: fail E0407
+// note: move một trường không Copy ra khỏi `■`; đọc trường Copy `P.n` thì được.
+▢ Tok { x: u32 }
+▢ Pair { a: Tok, n: u32 }
+■ P: Pair ≔ Pair { a: Tok { x: 1u32 }, n: 2u32 };
+ƒ spend(t: Tok) → u32 ! ∅ { t.x }
+ƒ main() → u32 ! ∅ { P.n + spend(P.a) }

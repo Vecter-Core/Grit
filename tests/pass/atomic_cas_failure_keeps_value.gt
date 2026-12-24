@@ -1,0 +1,11 @@
+// expect: pass
+// note: `compare_exchange` thất bại giữ nguyên giá trị cũ và trả giá trị cũ.
+ƒ main() → i32 ! ∅ {
+  c ≔ Atomic::new(5usize);
+  r ≔ c.compare_exchange(4usize, 9usize, AtomicOrdering::AcqRel, AtomicOrdering::Acquire);
+  k ≔ ⌥ r { Ok(_) ↦ 100usize, Err(v) ↦ v, };
+  m ≔ c.load(AtomicOrdering::Acquire);
+  s ≔ c.compare_exchange(5usize, 8usize, AtomicOrdering::AcqRel, AtomicOrdering::Acquire);
+  j ≔ ⌥ s { Ok(v) ↦ v, Err(_) ↦ 100usize, };
+  (k * 1000usize + m * 100usize + c.load(AtomicOrdering::Acquire) * 10usize + j) as i32 - 5585
+}

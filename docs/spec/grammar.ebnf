@@ -97,6 +97,7 @@ unsafe_expr= "⚠" { "⊢" expr_ns } block ;                   (* expr_ns cho M�
 pattern    = pattern_alt { "|" pattern_alt } ;                   (* or-pattern: CHỈ edition >= 2, mọi alternative bind cùng tập tên (ADR-P2-16, E0322) *)
 pattern_alt = "_"                                                 (* wildcard *)
            | ident                                               (* gán tên (hoặc variant không đối số — M3 phân giải) *)
+           | "μ" ident                                           (* biến khả biến: CHỈ edition >= 2 (ADR-P2-17) *)
            | pat_lit | str_lit | char_lit | "true" | "false"
            | pat_lit ".." pat_lit | pat_lit "..=" pat_lit        (* range pattern đóng: 0..10 (không gồm 10), 0..=9 *)
            | pat_lit ".." | ".." pat_lit                         (* range mở (Q14): 10.. = từ 10 trở lên; ..0 = dưới 0 (không gồm 0) *)
@@ -106,7 +107,7 @@ pattern_alt = "_"                                                 (* wildcard *)
 pat_lit    = [ "-" ] ( int_lit | float_lit ) | char_lit ;
 pat_list   = pat_elem { "," pat_elem } [ "," ] ;
 pat_elem   = pattern | ".." ;                                    (* ".." đơn lẻ = rest, bỏ qua phần còn lại; tối đa một lần mỗi danh sách (Q14) *)
-field_pat  = ident [ ":" pattern ] | ".." ;                      (* "x" = "x: x"; ".." = rest, phải đứng cuối *)
+field_pat  = ident [ ":" pattern ] | "μ" ident | ".." ;                      (* "x" = "x: x"; ".." = rest, phải đứng cuối *)
 
 (* độ ưu tiên giảm dần: postfix > unary > as > (* / % *% *^ *?) > (+ - +% -% +^ -^ +? -?) > so sánh (== ≠ < > ≤ ≥ ∈, KHÔNG kết hợp)
    > ∧ > ∨ > ⇒ (KẾT HỢP PHẢI: a ⇒ b ⇒ c = a ⇒ (b ⇒ c); chỉ hợp đồng) > range (.. ..=). Các toán tử khác kết hợp trái.

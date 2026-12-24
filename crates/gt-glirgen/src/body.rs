@@ -514,7 +514,7 @@ impl Lw<'_> {
             match e {
                 PlaceElem::Field(i, fty) => {
                     let gt = if let Some(v) = downcast.take() {
-                        // trường của biến thể `v`: nhìn vùng payload `[k × i64]` như struct của biến thể (đúng cách codegen LLVM làm)
+                        // trường của biến thể `v`: nhìn vùng payload `[k × i64 hoặc i128]` như struct của biến thể (đúng cách codegen LLVM làm)
                         let Ty::Adt(def, args) = &cur_ty else {
                             return un("Downcast+Field trên kiểu không phải enum");
                         };
@@ -4188,6 +4188,22 @@ pub fn lower_module(t: &gt_types::TypesOutput, mir: &gt_mir::MirOutput) -> Lower
             .filter(|i| !i.args.is_empty() && cx.bodies.contains_key(&i.node))
             .cloned(),
     );
+    // M4 ghi node chữ ký, GLIR cần node của chính thân hợp đồng.
+    for b in mir
+        .bodies
+        .iter()
+        .filter(|b| matches!(b.kind, BodyKind::Pre | BodyKind::Post))
+    {
+        queue.extend(
+            t.prelude_contract_instances
+                .iter()
+                .filter(|i| i.node == b.sig_node)
+                .map(|i| Instance {
+                    node: b.node,
+                    args: i.args.clone(),
+                }),
+        );
+    }
     while let Some(inst) = queue.pop_front() {
         if !seen.insert(inst.clone()) {
             continue;
