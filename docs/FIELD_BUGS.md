@@ -1562,3 +1562,11 @@ Nguồn: Codex (XRC-LOW2). `Option<i128>`, `⊔ E { A(i128), … }` ra E1101 ở
 ### FB-IFTMP-1 (2026-12-24) — ô tạm của điều kiện `⎇` sống qua cả thân nhánh
 
 Nguồn: kiến trúc sư, bộ sinh thứ tự huỷ có mô hình riêng. `⎇ f().x > 0 { … }` huỷ kết quả của `f()` SAU thân nhánh, trong khi điều kiện `⟳` và vế phải của `∧ ∨ ⇒` huỷ trước khi rẽ. Hệ quả: khoản mượn do ô tạm có `Drop` giữ kéo sang thân nhánh, nên chương trình đúng bị E0403/E0406 oan; tài nguyên và `Secret` trong ô tạm sống lâu hơn cần. Không nhận chương trình sai: M6 và hai backend dùng cùng một MIR. Quyết định (kiến trúc sư, 2026-12-24): huỷ trước khi rẽ, như Rust. Điều kiện không có ô tạm cần drop giữ nguyên MIR cũ. Test: `tests/pass/if_condition_temporary_scope.gt`, `glirgen_statics.rs::an_if_condition_drops_its_temporaries_before_the_branch_iftmp`. Bộ sinh: 240 chương trình trước bản sửa chỉ lệch mô hình ở đúng điểm này; sau bản sửa khớp 60/60 chương trình (dev và release-o2).
+
+## FB-REBOR-1 — `&!` tái mượn NGẦM qua `&` chia sẻ được nhận (2026-12-24, đã sửa)
+- **Mức:** soundness. `check` xanh, hai `&!` cùng sống trỏ một biến; quan sát được lúc chạy (`*x` vừa ghi 1 đọc ra 2).
+- **Tái hiện:** `ƒ h(s: &&!u64, k: &&!u64) { w(*s, *k) }` với `w(x: &!u64, y: &!u64)`, gọi `h(&d, &d)`. Cũng lọt qua lát `s[0]`, trường struct/tuple sau `&`, binding của `⌥` trên `&E`, ép `&![T; N]` → `&![T]`, hàm generic, con trỏ hàm, `v[0]`/`v.as_slice()[0]`.
+- **Nguyên nhân:** quyền ghi chỉ được M4 kiểm ở ba chỗ viết tường minh (gán, `&!`, người nhận `&!self`). Tái mượn ngầm do M5 chèn (ADR-023 §0.1) không qua chỗ nào, M6 không kiểm quyền ghi. Bộ sinh `unique_path_oracle` chỉ sinh dạng tường minh.
+- **Sửa (M6, `check_unique_through_shared`):** mọi `Ref(Unique)` và mọi phép ghi trong MIR có chỗ đi qua `Deref` của `&T` ⇒ E0308. Con trỏ thô cắt đường.
+- **Đã nới bộ sinh:** hai thao tác mới (đối số, `≔` có kiểu); tắt bản sửa thì oracle ĐỎ.
+- Không mã nào trong corpus, `lib`, `apps`, `examples` dựa vào lỗ này.
