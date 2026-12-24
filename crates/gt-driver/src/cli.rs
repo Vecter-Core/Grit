@@ -745,6 +745,11 @@ pub fn main(args: Vec<String>) -> i32 {
         Ok(c) => c,
         Err(e) => return usage_err(&e),
     };
+    if cli.backend == Backend::Interpreter && cli.profile.is_release() {
+        eprintln!(
+            "gritc: cảnh báo: hồ sơ tối ưu hoá --profile=release hoặc --profile=release-o2 chỉ có tác dụng với LLVM"
+        );
+    }
     match cli.cmd.as_str() {
         "check" => cmd_check(&cli),
         "build" => cmd_build(&cli),

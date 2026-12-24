@@ -1064,3 +1064,30 @@ fn msgx_static_names_variable_and_suggests_llvm() {
         assert!(err(&o).contains(part), "{}", err(&o));
     }
 }
+
+#[test]
+fn msgx_release_warns_only_on_stderr_for_interpreter() {
+    let d = scratch("msgx_profile");
+    let p = write(&d, "main.gt", GOOD);
+    for cmd in ["run", "build"] {
+        let invoke = |profile: &str| {
+            let mut c = gritc();
+            c.args([cmd, "--backend=interpreter", "--json", profile])
+                .arg(&p);
+            if cmd == "build" {
+                c.arg("-o").arg(d.join("main.gtmir"));
+            }
+            c.output().expect("chạy")
+        };
+        let dev = invoke("--profile=dev");
+        assert_eq!(code(&dev), 0, "{}", err(&dev));
+        assert!(err(&dev).is_empty(), "{}", err(&dev));
+        for profile in ["--profile=release", "--profile=release-o2"] {
+            let o = invoke(profile);
+            assert_eq!(code(&o), 0, "{}", err(&o));
+            assert_eq!(out(&o), out(&dev));
+            assert_eq!(err(&o).lines().count(), 1);
+            assert!(err(&o).contains("chỉ có tác dụng với LLVM"), "{}", err(&o));
+        }
+    }
+}

@@ -1704,3 +1704,4 @@ difgen_temporary_drops
 difgen_wide_enums
 difgen_xrc_backends
 msgx_static_names_variable_and_suggests_llvm
+msgx_release_warns_only_on_stderr_for_interpreter
