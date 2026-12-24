@@ -64,6 +64,7 @@
 "crates/gt-driver/src/lsp.rs|_ =>|_ => true,",
 "crates/gt-driver/src/lsp.rs|_ =>|_ => {",
 "crates/gt-driver/src/lsp.rs|is_some_and|&& items.iter().all(|c| c.get(\"range\").is_none() && c.get(\"text\").is_some_and(Value::is_string))",
+"crates/gt-driver/src/lsp.rs|is_some_and|&& p.extension().is_some_and(|x| x == \"gt\")",
 "crates/gt-driver/src/lsp.rs|is_some_and|.any(|u| uri_to_path(u).is_some_and(|p| p.parent() == path.parent()))",
 "crates/gt-driver/src/lsp.rs|is_some_and|.is_some_and(|r| r.trim_start().starts_with('='))",
 "crates/gt-driver/src/lsp.rs|is_some_and|if changes.is_some_and(Vec::is_empty) { continue; }",
