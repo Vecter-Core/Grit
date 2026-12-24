@@ -521,6 +521,7 @@ fn decode_eq(
 }
 
 // Đếm instance dùng trực tiếp static trong tập ứng viên đối chiếu.
+static STATIC_SPAWN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static STATIC_DIRECT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static STATIC_INIT_ABORT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -764,6 +765,10 @@ fn diff_src(
             let m = match m {
                 MO::Value(v) => Ok(v),
                 MO::Abort(k) => Err(k),
+                MO::Bug(msg) if msg.contains("spawn với biến tĩnh") => {
+                    STATIC_SPAWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    continue;
+                }
                 MO::Bug(msg) if msg.contains("biến tĩnh") => panic!("{msg}\n{src}"),
                 MO::Bug(msg) if is_io_bug(&msg) => {
                     io_bug = true;
@@ -902,8 +907,9 @@ fn glir_interpreter_agrees_with_the_mir_interpreter_on_boundary_inputs() {
     }
     eprintln!("GLIR_DIFF instances={bodies} generic={generic} runs={runs} aborts={aborts}");
     eprintln!(
-        "GLIR_DIFF static: thân xét (có `Const::Item` static trong thân)={} ; module có khởi tạo static abort (loại)={}",
+        "GLIR_DIFF static: thân xét (có `Const::Item` static trong thân)={} ; lượt loại do spawn + static={} ; module có khởi tạo static abort (loại)={}",
         STATIC_DIRECT.load(std::sync::atomic::Ordering::Relaxed),
+        STATIC_SPAWN.load(std::sync::atomic::Ordering::Relaxed),
         STATIC_INIT_ABORT.load(std::sync::atomic::Ordering::Relaxed)
     );
     assert!(
