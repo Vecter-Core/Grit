@@ -1,0 +1,3 @@
+// expect: fail E0702
+// note: hệ số hằng không làm một biến thể đứng yên thành giảm
+ƒ f(n: u32) → () ! ∅ { μi ≔ 0u32; ⟳ i < n ↓ 2u32 * i - 2u32 * i + n { i ← i + 1u32; } }
