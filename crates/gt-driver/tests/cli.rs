@@ -1091,3 +1091,51 @@ fn msgx_release_warns_only_on_stderr_for_interpreter() {
         }
     }
 }
+
+/// `gritc run tệp -- …`: mọi thứ sau `--` thuộc về chương trình, kể cả thứ trông như cờ của gritc, rỗng, có dấu cách hoặc là `--`.
+#[test]
+fn run_passes_everything_after_the_double_dash_to_the_program() {
+    let d = scratch("run_args");
+    let src = "ƒ main() ! {io} {
+  env ≔ root_env();
+  out ≔ root_out();
+  μi ≔ 1usize;
+  n ≔ env.arg_count();
+  ⟳ i < n ↓ n - i { out.write_str(\"[\"); out.write_str(env.arg(i)); out.write_str(\"]\"); i ← i + 1usize; }
+  out.write_str(\"\\n\");
+}
+";
+    let p = write(&d, "args.gt", src);
+    let run = |before: &[&str], after: &[&str]| {
+        gritc()
+            .arg("run")
+            .args(before)
+            .arg(&p)
+            .arg("--")
+            .args(after)
+            .output()
+            .expect("chạy")
+    };
+    let o = run(&["--backend=interpreter"], &["x"]);
+    assert_eq!(code(&o), 3, "{}", err(&o));
+    assert!(err(&o).contains("--backend=llvm"), "{}", err(&o));
+    let o = gritc()
+        .arg("check")
+        .arg(&p)
+        .arg("--")
+        .output()
+        .expect("chạy");
+    assert_eq!(code(&o), 3, "chỉ `run` nhận `--`");
+    if cfg!(feature = "llvm") {
+        let o = run(&[], &["a b", "", "--json", "--", "é"]);
+        assert_eq!(code(&o), 0, "{}", err(&o));
+        assert!(
+            out(&o).starts_with("[a b][][--json][--][é]\n"),
+            "{}",
+            out(&o)
+        );
+        let o = run(&[], &[]);
+        assert_eq!(code(&o), 0, "{}", err(&o));
+        assert!(out(&o).starts_with('\n'), "{}", out(&o));
+    }
+}

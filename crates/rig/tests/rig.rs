@@ -1294,3 +1294,31 @@ fn rigz_unused_flags_and_arguments_are_usage_errors() {
     }
     assert!(d.join("target/keep.txt").is_file());
 }
+
+/// `rig run -- …`: như `gritc run`; cờ của rig chỉ được đọc trước `--`.
+#[test]
+fn run_passes_everything_after_the_double_dash_to_the_program() {
+    let d = tmp("run-args");
+    write(&d, "rig.toml", &manifest("args", &[]));
+    write(
+        &d,
+        "src/main.gt",
+        "ƒ main() ! {io} {
+  env ≔ root_env();
+  out ≔ root_out();
+  μi ≔ 1usize;
+  n ≔ env.arg_count();
+  ⟳ i < n ↓ n - i { out.write_str(\"[\"); out.write_str(env.arg(i)); out.write_str(\"]\"); i ← i + 1usize; }
+  out.write_str(\"\\n\");
+}
+",
+    );
+    let o = rig(
+        &d,
+        &["run", "--deny-yellow", "--", "a b", "--locked", "--", ""],
+    );
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert_eq!(out(&o), "[a b][--locked][--][]\n");
+    assert_eq!(code(&rig(&d, &["check", "--"])), 12);
+    assert_eq!(code(&rig(&d, &["run", "x"])), 12);
+}
