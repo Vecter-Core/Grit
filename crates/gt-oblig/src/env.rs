@@ -1111,7 +1111,6 @@ mod tests {
             Term::Mul(Box::new(Term::int(0)), Box::new(Term::var(1))),
             Term::Neg(Box::new(Term::var(1))),
             Term::Mul(Box::new(Term::var(1)), Box::new(Term::var(1))),
-            Term::add(Term::var(1), Term::var(2)),
         ] {
             let mut e = Env::new(&[1, 2]);
             e.declare(1, s64);
@@ -1126,6 +1125,26 @@ mod tests {
                 "{t:?}"
             );
         }
+    }
+
+    /// ADR-M8-03: `x := x + y` dịch quan hệ zone của `x` trong khoảng của `y` (trước đây quên hết).
+    #[test]
+    fn self_step_assignment_shifts_the_zone_by_the_range_of_the_rest() {
+        let s64 = Ty {
+            signed: true,
+            bits: 64,
+        };
+        let mut e = Env::new(&[1, 2]);
+        e.declare(1, s64);
+        e.declare(2, s64);
+        e.assume(&Prop::Le(Term::int(1), Term::var(1)), true);
+        e.assume(&Prop::Le(Term::var(1), Term::int(5)), true);
+        e.assign(2, &Term::var(1));
+        e.assign(1, &Term::add(Term::var(1), Term::var(2)));
+        assert_eq!(
+            (e.zone_bound(1, 2), e.zone_bound(2, 1)),
+            (Some(5), Some(-1))
+        );
     }
 
     #[test]

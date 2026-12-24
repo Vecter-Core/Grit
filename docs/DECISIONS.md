@@ -1649,3 +1649,15 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Phạm vi.** Không thêm nguồn sự kiện nào: bước dương phải tới từ khoảng sẵn có (hằng, `⊳`, nhánh, `⊲` của hàm gọi). Vì là luật của M7 nên nghĩa vụ số học cũng có thể được chứng minh thêm; phán quyết trên corpus hiện có không đổi.
 
 **Kiểm chứng.** `gt-term/tests/variable_step.rs` (đỏ trước khi sửa: 3 ca nhận); `variable_step_oracle.rs` (3000 chương trình mặc định, chạy thêm 40.000: mọi chương trình được nhận đều dừng trong thông dịch MIR với mọi tham số trong `⊳`, gồm `⊡`, `⊠`, cận bị sửa trong vòng, hậu điều kiện yếu, `+%`); corpus 1.701 tệp và gói trùng từng byte chẩn đoán. Đột biến phần mới (`tools/mut.py`, 100% tự động): xem `docs/MUT_M8_03.jsonl`; đột biến sống duy nhất trong phần mới (`*s > 0` → `>=`) tương đương vì hệ số là ±1.
+
+## ADR-M8-04 — Nghĩa vụ biến thể được thử lại trên từng đường vào cạnh lùi (2026-12-24)
+
+**Bối cảnh.** Vòng `⎇ c { i ← i + 1 } ⇝ { j ← j − 1 }` với `↓ j − i` bị E0702 dù mỗi nhánh đều giảm: hợp zone ở điểm nối làm mất quan hệ giữa `j − i` và biến bóng (hợp khoảng từng cặp, không giữ được "một trong hai vế giảm"). Khảo sát 65 chương trình: trộn mảng, hai con trỏ, zigzag đều trượt vì vậy.
+
+**Quyết định.** Chỉ cho nghĩa vụ biến thể KHÔNG chứng minh được trên trạng thái đã hợp: tính lại trạng thái vào khối theo từng đường đi ngược (tối đa 4 khối, 16 đường; dừng ở đầu vòng lặp), giải lại nghĩa vụ trên mỗi đường. Mọi đường đều chứng minh được thì thay nghĩa vụ cũ bằng các nghĩa vụ theo đường; một đường trượt thì giữ nguyên lỗi.
+
+**Vì sao đúng.** Hợp các trạng thái theo đường vẫn phủ mọi trạng thái thật ở khối (mỗi lần thực thi đi qua đúng một đường), và trạng thái ở điểm cắt là bất biến đã hội tụ. Biến thể giảm và bị chặn dưới trên mọi đường thì giảm và bị chặn dưới ở mọi vòng. Mỗi nghĩa vụ theo đường vẫn qua bộ chứng minh như cũ (zone tìm, kernel quyết định).
+
+**Phạm vi.** Không tách nghĩa vụ số học hay chỉ số mảng, không đổi bất biến của vòng lặp. Chỉ có thể đổi đỏ thành xanh.
+
+**Kiểm chứng.** `gt-term/tests/branch_variant.rs` (2 ca đỏ khi tắt tách đường; ca âm: một nhánh đứng yên, đi ngược, đổi cùng chiều); `branch_variant_oracle.rs` (rẽ nhánh lồng nhau, `⊡`/`⊠`; 3000 chương trình: nhận 1354, bác 1646, mọi chương trình được nhận đều dừng với mọi tham số). Đột biến: `docs/MUT_M8_04.jsonl`.

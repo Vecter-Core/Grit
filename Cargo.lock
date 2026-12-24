@@ -339,6 +339,7 @@ dependencies = [
  "gt-conc",
  "gt-diag",
  "gt-effects",
+ "gt-kernel",
  "gt-mir",
  "gt-oblig",
  "gt-parser",

@@ -20,6 +20,7 @@ gt-parser = { path = "../gt-parser" }
 gt-diag = { path = "../gt-diag" }
 gt-effects = { path = "../gt-effects" }
 gt-conc = { path = "../gt-conc" }
+gt-kernel = { path = "../gt-kernel" }
 
 [lints]
 workspace = true

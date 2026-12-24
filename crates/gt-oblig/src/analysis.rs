@@ -3087,6 +3087,90 @@ impl<'a> Ctx<'a> {
     }
 
     /// Hiệu ứng của cả khối lên trạng thái đầu, rồi các cạnh ra.
+    /// ADR-M8-04: các trạng thái VÀO khối `bb`, một cho mỗi đường đi ngược (không hợp ở điểm nối). Dừng ở đầu vòng lặp, khi hết độ sâu, hoặc
+    /// khi quá nhiều đường: khi đó dùng trạng thái đã hợp. Hợp của các trạng thái trả về vẫn phủ mọi trạng thái thật ở `bb`.
+    fn paths_into(&self, states: &[Option<AState>], bb: usize, depth: u32) -> Vec<AState> {
+        let joined = || states[bb].iter().cloned().collect();
+        let preds: Vec<usize> = self
+            .rpo
+            .iter()
+            .map(|b| b.index())
+            .filter(|p| {
+                self.body.blocks[*p]
+                    .terminator
+                    .as_ref()
+                    .is_some_and(|t| t.kind.successors().iter().any(|x| x.index() == bb))
+            })
+            .collect();
+        let loop_head = preds.iter().any(|p| self.rpo_pos[bb] <= self.rpo_pos[*p]);
+        if depth == 0 || preds.is_empty() || loop_head {
+            return joined();
+        }
+        let mut out = Vec::new();
+        for p in preds {
+            for before in self.paths_into(states, p, depth - 1) {
+                for (t, s) in self.block_out(&before, p, None) {
+                    if t.index() == bb {
+                        out.push(s);
+                    }
+                }
+                if out.len() > SPLIT_PATHS {
+                    return joined();
+                }
+            }
+        }
+        out
+    }
+
+    /// ADR-M8-04: nghĩa vụ biến thể không chứng minh được trên trạng thái đã hợp được thử lại trên TỪNG đường vào cạnh lùi. Chỉ khi MỌI đường
+    /// đều chứng minh được thì thay nghĩa vụ cũ bằng các nghĩa vụ theo đường (mỗi cái tự kiểm được); ngược lại giữ nguyên.
+    fn split_variants(
+        &self,
+        states: &[Option<AState>],
+        bb: usize,
+        start: usize,
+        j: &mut Judge<'_>,
+    ) {
+        let failed: Vec<(usize, (u32, u32))> = (start..j.out.len())
+            .filter(|i| !matches!(j.out[*i].status, Status::Discharged { .. }))
+            .filter_map(|i| j.out[i].tag.map(|t| (i, t)))
+            .collect();
+        if failed.is_empty() {
+            return;
+        }
+        let paths = self.paths_into(states, bb, SPLIT_DEPTH);
+        if paths.len() < 2 {
+            return;
+        }
+        // duyệt ngược để chỉ số còn lại không đổi khi thay một mục
+        for (i, (head, cand)) in failed.into_iter().rev() {
+            let Some(sp) = self
+                .specs
+                .get(&(head as usize))
+                .and_then(|v| v.iter().find(|s| s.cand == cand))
+            else {
+                continue;
+            };
+            let mark = j.out.len();
+            for before in &paths {
+                for (t, s) in self.block_out(before, bb, None) {
+                    if t.index() == head as usize {
+                        self.judge_variant_edge(&s, bb, sp, j);
+                    }
+                }
+            }
+            let proved = j.out.len() > mark
+                && j.out[mark..]
+                    .iter()
+                    .all(|x| matches!(x.status, Status::Discharged { .. }));
+            if proved {
+                j.out.remove(i);
+            } else {
+                j.out.truncate(mark);
+            }
+        }
+    }
+
     fn block_out(
         &self,
         st: &AState,
@@ -3112,6 +3196,10 @@ impl<'a> Ctx<'a> {
         }
     }
 }
+
+/// ADR-M8-04: giới hạn tách đường (số khối đi ngược và số đường).
+const SPLIT_DEPTH: u32 = 4;
+const SPLIT_PATHS: usize = 16;
 
 /// Bộ gom/giải nghĩa vụ.
 pub struct Judge<'p> {
@@ -3395,7 +3483,9 @@ pub fn analyze_body(body: &Body, info: &ProgInfo, prover: &mut dyn Prover) -> Bo
     for b in &cx.rpo {
         let bb = b.index();
         if let Some(s) = &states[bb] {
+            let start = judge.out.len();
             let _ = cx.block_out(s, bb, Some(&mut judge));
+            cx.split_variants(&states, bb, start, &mut judge);
         }
     }
     rep.judged = judge.out;
