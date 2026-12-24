@@ -90,47 +90,81 @@ fn cross_mode_gives_the_same_verdict_as_default_on_pass_and_warn_corpus() {
 }
 
 /// (M7 xoá, xác nhận) = số khối `Assert` nằm trong `discharged_blocks` ở `Proven` và ở `CrossChecked` (đúng định nghĩa của invbench); (số thêm) không đo ở đây (không xoá thêm trong R1).
-fn measure(cross: Option<gt_oblig::driver::Confirm<'_>>) -> (usize, usize) {
-    let (mut m7, mut conf) = (0usize, 0usize);
-    for f in corpus("pass") {
+type Totals = [(usize, usize); 3];
+
+fn measure(first: usize) -> Totals {
+    // Hai test bắt đầu ở hai nửa khác nhau. Chạy riêng một test vẫn đo đủ corpus.
+    static HALVES: [std::sync::OnceLock<Totals>; 2] = [const { std::sync::OnceLock::new() }; 2];
+    let mut totals = [(0, 0); 3];
+    for half in [first, 1 - first] {
+        let part = HALVES[half].get_or_init(|| measure_half(half));
+        for ((m7, conf), (p, c)) in totals.iter_mut().zip(part) {
+            *m7 += p;
+            *conf += c;
+        }
+    }
+    totals
+}
+
+fn measure_half(half: usize) -> Totals {
+    let always_false = |b: &gt_mir::Body,
+                        info: &gt_oblig::analysis::ProgInfo,
+                        m7: &std::collections::BTreeSet<u32>| {
+        gt_driver::crosscheck::confirm_with(b, info, m7, |b, c, o| {
+            let mut out = gt_invcheck::check_body(b, c, o);
+            for a in &mut out.asserts {
+                a.2 = false;
+            }
+            out
+        })
+    };
+    let modes: [Option<gt_oblig::driver::Confirm<'_>>; 3] = [
+        Some(&gt_driver::crosscheck::confirm),
+        Some(&always_false),
+        None,
+    ];
+    let mut totals = [(0usize, 0usize); 3];
+    for f in corpus("pass").into_iter().skip(half).step_by(2) {
         let res = gt_driver::check(&[input_of(&f)], &gt_driver::Options::default()).expect("check");
         let Some(art) = res.open_gate() else { continue };
         let p = analyze_program_with(&art.types, &art.mir, &mut kernel_prover(), Checks::Proven);
-        let c = analyze_program_cross(
-            &art.types,
-            &art.mir,
-            &mut kernel_prover(),
-            Checks::CrossChecked,
-            cross,
-        );
-        assert_eq!(p.per_body.len(), c.per_body.len());
-        for (i, body) in art.mir.bodies.iter().enumerate() {
-            let is_assert = |bb: &u32| {
-                matches!(
-                    body.blocks[*bb as usize]
-                        .terminator
-                        .as_ref()
-                        .map(|t| &t.kind),
-                    Some(gt_mir::TerminatorKind::Assert { .. })
-                )
-            };
-            let (pd, cd) = (
-                &p.per_body[i].discharged_blocks,
-                &c.per_body[i].discharged_blocks,
+        for (cross, (m7, conf)) in modes.into_iter().zip(&mut totals) {
+            let c = analyze_program_cross(
+                &art.types,
+                &art.mir,
+                &mut kernel_prover(),
+                Checks::CrossChecked,
+                cross,
             );
-            assert!(cd.is_subset(pd), "{}: cross xoá khối M7 giữ", f.display());
-            m7 += pd.iter().filter(|x| is_assert(x)).count();
-            conf += cd.iter().filter(|x| is_assert(x)).count();
+            assert_eq!(p.per_body.len(), c.per_body.len());
+            for (i, body) in art.mir.bodies.iter().enumerate() {
+                let is_assert = |bb: &u32| {
+                    matches!(
+                        body.blocks[*bb as usize]
+                            .terminator
+                            .as_ref()
+                            .map(|t| &t.kind),
+                        Some(gt_mir::TerminatorKind::Assert { .. })
+                    )
+                };
+                let (pd, cd) = (
+                    &p.per_body[i].discharged_blocks,
+                    &c.per_body[i].discharged_blocks,
+                );
+                assert!(cd.is_subset(pd), "{}: cross xoá khối M7 giữ", f.display());
+                *m7 += pd.iter().filter(|x| is_assert(x)).count();
+                *conf += cd.iter().filter(|x| is_assert(x)).count();
+            }
         }
     }
-    (m7, conf)
+    totals
 }
 
 /// Số đo từ 2026-12-20, khi sáu cờ R9 bật mặc định: M7 xoá 609, invcheck xác nhận 452 (cờ R9 §2 và §6 vẫn tắt). Phần chênh gần hết nằm ở tệp kiểm sức chịu
 /// `V3_long_add_chain_250.gt` (R9 §7: M7 xoá 249/249, kernel chỉ dịch được ~102 vì `gt_kernel::search::MAX_ROWS`).
 #[test]
 fn cross_mode_confirms_at_least_452_of_609_m7_removals_on_pass_corpus() {
-    let (m7, conf) = measure(Some(&gt_driver::crosscheck::confirm));
+    let (m7, conf) = measure(0)[0];
     eprintln!("R1: M7 xoá {m7}, xác nhận {conf}");
     assert!(conf >= 452, "xác nhận {conf} < 452 (M7 xoá {m7})");
     assert!(
@@ -143,21 +177,9 @@ fn cross_mode_confirms_at_least_452_of_609_m7_removals_on_pass_corpus() {
 /// Đột biến "check_body luôn false": bộ kiểm bị lật mọi kết luận ⇒ không `Assert` nào bị xoá; đối chứng M7 vẫn xoá > 0.
 #[test]
 fn cross_mode_deletes_nothing_when_check_body_always_says_false() {
-    let always_false = |b: &gt_mir::Body,
-                        info: &gt_oblig::analysis::ProgInfo,
-                        m7: &std::collections::BTreeSet<u32>| {
-        gt_driver::crosscheck::confirm_with(b, info, m7, |b, c, o| {
-            let mut out = gt_invcheck::check_body(b, c, o);
-            for a in &mut out.asserts {
-                a.2 = false;
-            }
-            out
-        })
-    };
-    let (m7, conf) = measure(Some(&always_false));
+    let [_, (m7, conf), (_, none)] = measure(1);
     assert!(m7 > 0, "đối chứng: M7 không xoá gì nên test vô nghĩa");
     assert_eq!(conf, 0, "check_body luôn false mà vẫn xoá {conf} Assert");
     // không có bộ xác nhận (None) cũng phải giữ hết
-    let (_, none) = measure(None);
     assert_eq!(none, 0);
 }
