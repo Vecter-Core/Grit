@@ -321,3 +321,10 @@ fn a_borrowed_part_keeps_the_whole_temporary_alive_idxp() {
     let (_, g) = three_ways("glir_temporary_part_drop_order.gt");
     assert_eq!(g.value.as_deref(), Some("7912934956"), "{g:?}");
 }
+
+/// FB-IFTMP-1: điều kiện `⎇` huỷ ô tạm trước khi vào nhánh; nhật ký tính tay.
+#[test]
+fn an_if_condition_drops_its_temporaries_before_the_branch_iftmp() {
+    let (_, g) = three_ways("glir_if_condition_drop_order.gt");
+    assert_eq!(g.value.as_deref(), Some("12934567123462"), "{g:?}");
+}
