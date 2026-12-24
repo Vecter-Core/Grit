@@ -196,7 +196,7 @@ impl Builder<'_> {
 
     /// Hạ điều kiện bool THẲNG thành nhánh điều khiển (lệnh Giang 2026-10-08, M5-fix): đúng → `t`, sai → `f`, KHÔNG cụ thể hoá
     /// `∧ ∨ ⇒ ¬` thành biến tạm bool rồi mới rẽ. Thứ tự đánh giá và ngắn mạch như semantics §3a: vế trái trước, vế phải chỉ khi cần.
-    /// `scoped`: đang ở khối chỉ một đường tới (vế phải, hoặc đầu mỗi vòng lặp) nên biến tạm của lá phải chết TRƯỚC khi rẽ.
+    /// `scoped`: đang ở khối chỉ một đường tới (vế phải, hoặc đầu mỗi vòng lặp) nên MỌI biến tạm của lá phải chết TRƯỚC khi rẽ.
     pub(crate) fn cond_branch(
         &mut self,
         e: &Expr,
@@ -271,15 +271,44 @@ impl Builder<'_> {
                     b.frames.pop();
                     b.switch_local(cv, vec![(0, f)], t)
                 } else {
-                    let c = b.as_operand(e)?;
-                    b.terminate(TerminatorKind::SwitchInt {
-                        discr: c,
-                        targets: vec![(0, f)],
-                        otherwise: t,
-                    })
+                    let c = b.cond_operand(e)?;
+                    b.cond_switch(c, t, f)
                 }
             }),
         }
+    }
+
+    /// Lá điều kiện của `⎇`, trong một frame lệnh riêng (`cond_switch` đóng frame này).
+    fn cond_operand(&mut self, e: &Expr) -> R<Operand> {
+        self.frames.push(Frame {
+            kind: FrameKind::Stmt,
+            locals: Vec::new(),
+        });
+        self.as_operand(e)
+    }
+
+    /// Rẽ theo kết quả của `cond_operand`. Ô tạm cần drop chết TRƯỚC khi rẽ (FB-IFTMP-1; như điều kiện `⟳` và vế phải `∧ ∨ ⇒`).
+    /// Không có ô nào cần drop thì chuyển cả nhóm cho frame ngoài: thời điểm chết không quan sát được.
+    fn cond_switch(&mut self, c: Operand, t: BasicBlock, f: BasicBlock) -> R<()> {
+        let needs_drop = self
+            .frames
+            .last()
+            .is_some_and(|fr| fr.locals.iter().any(|(_, nd)| *nd));
+        if needs_drop {
+            let cv = self.decl_temp_unregistered(Ty::Bool);
+            self.push(StatementKind::StorageLive(cv));
+            self.assign(Place::local(cv), Rvalue::Use(c));
+            self.pop_frame()?;
+            return self.switch_local(cv, vec![(0, f)], t);
+        }
+        for (l, nd) in self.frames.pop().map(|fr| fr.locals).unwrap_or_default() {
+            self.register(l, nd, FrameKind::Stmt);
+        }
+        self.terminate(TerminatorKind::SwitchInt {
+            discr: c,
+            targets: vec![(0, f)],
+            otherwise: t,
+        })
     }
 
     /// Nhảy theo bool: `false` → `f`, khác → `t`.
@@ -1821,15 +1850,11 @@ impl Builder<'_> {
             self.cond_branch(cond, then_bb, else_bb, false)?;
             return self.if_arms(dest, then_b, els, then_bb, else_bb, join);
         }
-        let c = self.as_operand(cond)?;
+        let c = self.cond_operand(cond)?;
         let then_bb = self.new_block();
         let else_bb = self.new_block();
         let join = self.new_block();
-        self.terminate(TerminatorKind::SwitchInt {
-            discr: c,
-            targets: vec![(0, else_bb)],
-            otherwise: then_bb,
-        })?;
+        self.cond_switch(c, then_bb, else_bb)?;
         self.if_arms(dest, then_b, els, then_bb, else_bb, join)
     }
 
