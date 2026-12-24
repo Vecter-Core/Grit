@@ -1,0 +1,21 @@
+// expect: pass
+// note: mượn/đọc một phần của kết quả hàm khi phần tử không Copy: chỗ nằm trong ô tạm chứa cả giá trị; `x ≔ &f()[i]` kéo dài ô tạm.
+▢ D { v: u8 }
+⊔ E { A(D), C }
+⊐ D { ƒ get(&self) → i32 ! ∅ { self.v as i32 } ƒ take(self) → i32 ! ∅ { self.v as i32 } }
+ƒ mk() → [D; 2] ! ∅ { [D { v: 10u8 }, D { v: 20u8 }] }
+ƒ nest() → ([D; 2], D) ! ∅ { (mk(), D { v: 3u8 }) }
+ƒ es() → [E; 2] ! ∅ { [E::A(D { v: 7u8 }), E::C] }
+ƒ d(x: &D) → i32 ! ∅ { x.v as i32 }
+ƒ main() → i32 ! ∅ {
+  p ≔ &mk()[1];
+  q ≔ &mk()[0..1];
+  a ≔ d(p) + d(&q[0]);
+  b ≔ d(&mk()[1]) + mk()[0].v as i32 + d(&nest().0[1]) + nest().0[0].v as i32;
+  c ≔ mk()[1].get() + nest().1.get() + nest().1.take();
+  w ≔ &!mk()[0];
+  w.v ← 9u8;
+  e ≔ ⌥ &es()[0] { E::A(x) ↦ x.v as i32, E::C ↦ 100, };
+  f ≔ ⌥ es()[1] { E::A(_) ↦ 100, E::C ↦ 1, };
+  a + b + c + w.v as i32 + e + f - 133
+}

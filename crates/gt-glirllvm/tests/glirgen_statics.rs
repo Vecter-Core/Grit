@@ -262,3 +262,17 @@ fn functions_depending_on_unlowerable_code_are_dropped_with_their_root_cause() {
     assert_eq!(root("h"), own);
     assert_eq!(root("ap"), own);
 }
+
+/// FB-IDXP-1: mượn/ghi một phần của `■` qua `.f`/`[i]` phải tới đúng ô của static (Atomic) và không move phần tử ra ngoài.
+#[test]
+fn parts_of_a_static_are_places_idxp() {
+    let (_, g) = three_ways("glir_static_place_parts.gt");
+    assert_eq!(g.value.as_deref(), Some("0"), "{g:?}");
+}
+
+/// FB-IDXP-1: `&f()[i]` giữ cả ô tạm tới hết câu lệnh/khối; nhật ký Drop tính tay theo quy tắc của Rust.
+#[test]
+fn a_borrowed_part_keeps_the_whole_temporary_alive_idxp() {
+    let (_, g) = three_ways("glir_temporary_part_drop_order.gt");
+    assert_eq!(g.value.as_deref(), Some("7912934956"), "{g:?}");
+}
