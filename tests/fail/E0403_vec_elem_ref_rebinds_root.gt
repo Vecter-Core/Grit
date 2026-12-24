@@ -1,0 +1,10 @@
+// expect: fail E0403
+// note: ADR-C20: chỗ đích đi qua `Vec` rồi đánh chỉ số/trường tiếp: chỉ số và giá trị không được đổi con trỏ `x`, như mảng
+ƒ f<'a>(r: &!'a Vec<'a, &!'a [u64; 2]>, v: &!'a Vec<'a, &!'a [u64; 2]>) → u64 ! ∅ {
+  μx: &!Vec<'a, &!'a [u64; 2]> ≔ r;
+  (*x[0usize])[1usize] ← { x ← v; 5u64 };
+  0u64
+}
+ƒ main() → u64 ! ∅ {
+  0u64
+}
