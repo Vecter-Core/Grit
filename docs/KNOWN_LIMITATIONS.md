@@ -512,3 +512,9 @@ Trong hàm khởi tạo static, G0112 xét mọi thân hàm nếu đích icall k
 - **Vòng phụ thuộc giữa hai module trong cùng tệp đi qua module con không bị E0204 (2026-12-23).** `m1::sub` gọi `m2`, `m2` gọi `m1`: qua kiểm, trong khi cùng cấu trúc tách thành hai tệp thì đỏ (V3-19b chỉ nâng cạnh lên mức tệp).
 - **`+% -% *%` trên `u128`/`i128` làm mất khoảng (2026-12-23).** `Interval::wrap` trả cả miền của kiểu ngay cả với hằng, nên phép chia sau đó giữ kiểm tra lúc chạy.
 - **Vòng phụ thuộc module đi qua tên tái xuất không bị E0204 (2026-12-23).** `a` có `◈ ⇲ b::f;`, `b` gọi `a::f()`: qua kiểm, vì ADR-017 §6 tính cạnh tới module chứa item gốc (`b::f`), không tính module trung gian `a`. Muốn cấm phải đổi ADR; không ảnh hưởng an toàn.
+
+### Thông dịch MIR và biến tĩnh (STATINT, 2026-12-24)
+
+`■` chạy được trên một luồng. Thông dịch tìm các static mà điểm vào có thể nhắc đến, kể cả qua hàm và giá trị hàm, rồi khởi tạo phụ thuộc trước. Nhánh không chạy vẫn có thể kéo theo khởi tạo. Nếu có cả `spawn` và static trong bao đóng này, hãy dùng `--backend=llvm`. Mô hình tuần tự của `spawn` trong công cụ thử không kiểm tra lịch luồng. Ô static không bị drop hay xoá Secret lúc thoát (S203).
+
+GLG-1 còn mở. Hai khởi tạo độc lập cùng abort có thể báo lý do khác nhau giữa hai đường native. Xem `OPEN_QUESTIONS.md` mục STATINT. Bộ sinh đối chiếu chỉ tạo tối đa một khởi tạo abort.
