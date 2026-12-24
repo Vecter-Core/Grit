@@ -1,0 +1,4 @@
+// expect: pass
+// note: D25 — read
+■ A: Atomic<u32> ≔ Atomic::new(0u32);
+ƒ f(c: &Cell<u32>) → u32 ! ∅ ⊲ c.get() == A.load(AtomicOrdering::SeqCst) { 1u32 }

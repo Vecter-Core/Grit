@@ -1,0 +1,8 @@
+// expect: fail E0902
+// note: D25 — Drop ghi biến tĩnh khi huỷ giá trị tạm
+■ A: Atomic<u32> ≔ Atomic::new(0u32);
+▢ E { v: u32 }
+⊐ Drop for E { ƒ drop(&!self) ! ∅ { A.store(1u32, AtomicOrdering::SeqCst); } }
+ƒ mk0() → E ! ∅ { E { v: 1u32 } }
+ƒ h(n: u64) ! ∅ ⊳ (mk0(), n).1 > 0u64 { }
+ƒ main() ! ∅ { h(1u64); }
