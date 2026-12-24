@@ -518,4 +518,4 @@ Trong hàm khởi tạo static, G0112 xét mọi thân hàm nếu đích icall k
 
 `■` chạy được trên một luồng. Thông dịch tìm các static mà điểm vào có thể nhắc đến, kể cả qua hàm và giá trị hàm, rồi khởi tạo phụ thuộc trước. Nhánh không chạy vẫn có thể kéo theo khởi tạo. Nếu có cả `spawn` và static trong bao đóng này, hãy dùng `--backend=llvm`. Mô hình tuần tự của `spawn` trong công cụ thử không kiểm tra lịch luồng. Ô static không bị drop hay xoá Secret lúc thoát (S203).
 
-GLG-1 còn mở. Hai khởi tạo độc lập cùng abort có thể báo lý do khác nhau giữa hai đường native. Xem `OPEN_QUESTIONS.md` mục STATINT. Bộ sinh đối chiếu chỉ tạo tối đa một khởi tạo abort.
+Thứ tự giữa các `■` độc lập theo §16 (ADR-C21): khai báo sớm nhất trong số đã đủ phụ thuộc, như nhau ở LLVM, GLIR và thông dịch.

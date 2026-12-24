@@ -30,35 +30,55 @@ impl<'a> Interp<'a> {
         self.run_env(b, args, env)
     }
 
-    // DFS hậu thứ tự như LLVM trực tiếp. Duyệt cả FnItem, không chạy thử nhánh.
     fn static_order(&self, root: &'a Body, args: Vec<Ty>) -> Result<Vec<&'a Body>, String> {
         let bodies: BTreeMap<_, _> = self.mir.bodies.iter().map(|b| (b.node, b)).collect();
-        let mut order = Vec::new();
-        let mut active = Vec::new();
-        let mut stack = vec![(root, args, false)];
-        let mut spawn = false;
-        // Mỗi initializer có bao đóng riêng, kể cả khi dùng chung hàm với main.
+        let (mut spawn, mut steps) = (false, 0);
+        let mut deps = BTreeMap::new();
+        let mut todo = self.static_uses(&bodies, root, args, &mut spawn, &mut steps)?;
+        while let Some(n) = todo.pop_first() {
+            if deps.contains_key(&n) {
+                continue;
+            }
+            let b = bodies.get(&n).ok_or("thiếu thân biến tĩnh")?;
+            let uses = self.static_uses(&bodies, b, vec![], &mut spawn, &mut steps)?;
+            todo.extend(uses.iter().copied());
+            deps.insert(n, uses);
+        }
+        if spawn && !deps.is_empty() {
+            return Err(
+                "backend thông dịch chưa hỗ trợ spawn với biến tĩnh ■. Hãy chạy với --backend=llvm"
+                    .into(),
+            );
+        }
+        let key = |n| bodies.get(&n).map(|b: &&Body| b.key.clone());
+        let order = crate::static_order::static_init_order(&deps, key).map_err(|cycle| {
+            let names: Vec<_> = cycle.into_iter().filter_map(key).collect();
+            format!("vòng khởi tạo biến tĩnh {}", names.join(", "))
+        })?;
+        Ok(order
+            .iter()
+            .filter_map(|n| bodies.get(n).copied())
+            .collect())
+    }
+
+    /// Static được nhắc bởi `root` và mọi hàm nó gọi hoặc dùng làm giá trị (không đi vào hàm khởi tạo của static khác). Không chạy thử nhánh.
+    fn static_uses(
+        &self,
+        bodies: &BTreeMap<NodeId, &'a Body>,
+        root: &'a Body,
+        args: Vec<Ty>,
+        spawn: &mut bool,
+        steps: &mut usize,
+    ) -> Result<BTreeSet<NodeId>, String> {
+        let mut out = BTreeSet::new();
         let mut seen = BTreeSet::new();
-        while let Some((b, args, finish)) = stack.pop() {
-            if finish {
-                active.pop();
-                order.push(b);
+        let mut stack = vec![(root, args)];
+        while let Some((b, args)) = stack.pop() {
+            if !seen.insert((b.node, args.clone())) {
                 continue;
             }
-            if b.kind == BodyKind::Static {
-                if order.iter().any(|x: &&Body| x.node == b.node) {
-                    continue;
-                }
-                if active.contains(&b.node) {
-                    return Err(format!("vòng khởi tạo biến tĩnh {}", b.key));
-                }
-                active.push(b.node);
-                stack.push((b, vec![], true));
-            }
-            if !seen.insert((active.last().copied(), b.node, args.clone())) {
-                continue;
-            }
-            if seen.len() > 65536 {
+            *steps += 1;
+            if *steps > 65536 {
                 return Err("quá nhiều instance khi tìm biến tĩnh".into());
             }
             let (ps, _) = self.fn_env(b.sig_node, vec![]);
@@ -139,25 +159,23 @@ impl<'a> Interp<'a> {
                     }
                 }
             }
-            for (n, a) in edges.into_iter().rev() {
+            for (n, a) in edges {
                 if let Some(&body) = bodies.get(&n) {
-                    stack.push((body, a, false));
+                    if body.kind == BodyKind::Static {
+                        out.insert(n);
+                    } else {
+                        stack.push((body, a));
+                    }
                 } else {
                     let key = self
                         .mir
                         .keys
                         .get(&n)
                         .ok_or("thiếu khoá của hàm ngoài MIR")?;
-                    spawn |= key == "$prelude::spawn";
+                    *spawn |= key == "$prelude::spawn";
                 }
             }
         }
-        if spawn && !order.is_empty() {
-            return Err(
-                "backend thông dịch chưa hỗ trợ spawn với biến tĩnh ■. Hãy chạy với --backend=llvm"
-                    .into(),
-            );
-        }
-        Ok(order)
+        Ok(out)
     }
 }

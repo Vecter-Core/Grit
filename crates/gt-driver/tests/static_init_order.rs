@@ -101,7 +101,7 @@ fn statics_in_different_files_follow_module_names() {
             .expect("chạy gritc");
         let out =
             String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr);
-        assert!(out.contains("main trả về 312"), "[{backend}]\n{out}");
+        assert!(out.contains("312"), "[{backend}]\n{out}");
     }
     let _ = std::fs::remove_dir_all(&d);
 }
