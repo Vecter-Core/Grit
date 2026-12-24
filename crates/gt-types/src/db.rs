@@ -222,25 +222,24 @@ impl TypeDb {
     /// (ADR-P2-19). Cho các tầng xấp xỉ trên khi chưa biết impl; thiếu thân mặc định ở đây là bỏ sót.
     #[must_use]
     pub fn trait_method_nodes(&self, trait_def: DefId, name: Option<&str>) -> Vec<NodeId> {
-        let mut out: Vec<NodeId> = self
-            .impls
-            .iter()
-            .filter(|i| {
-                i.trait_ref
-                    .as_ref()
-                    .is_some_and(|r| r.trait_def == trait_def)
-            })
-            .flat_map(|i| &i.members)
-            .filter(|m| name.is_none_or(|n| m.name == n))
-            .map(|m| m.node)
-            .collect();
+        let wanted = |m: &FnSigInfo| match name {
+            Some(n) => m.name == n,
+            None => true,
+        };
+        let mut out: Vec<NodeId> = Vec::new();
+        for i in &self.impls {
+            if let Some(r) = &i.trait_ref
+                && r.trait_def == trait_def
+            {
+                out.extend(i.members.iter().filter(|m| wanted(m)).map(|m| m.node));
+            }
+        }
         if let Some(td) = self.traits.get(&trait_def) {
-            out.extend(
-                td.members
-                    .iter()
-                    .filter(|m| td.defaults.contains(&m.node) && name.is_none_or(|n| m.name == n))
-                    .map(|m| m.node),
-            );
+            for m in &td.members {
+                if td.defaults.contains(&m.node) && wanted(m) {
+                    out.push(m.node);
+                }
+            }
         }
         out
     }
