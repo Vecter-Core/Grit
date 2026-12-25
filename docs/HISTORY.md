@@ -1257,3 +1257,4 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - Đột biến tự động (`tools/mut.py`, dòng của commit sửa): 69 cái, 51 bị bắt, 17 sống, 1 không hợp lệ (một cái bị bắt nhờ SIGKILL: vòng khám phá không dừng). 3 cái sống là thiếu chốt (dòng 840, 142, 855) đã thêm mẫu, chạy lại cái sống: cả 3 bị bắt, 14 cái còn lại ở nhánh phòng thủ, tương đương hoặc chỉ tác dụng khi bật đối chứng 238.
 - Fuzz đích `check` trên VPS (mã trước §15.4, bỏ 51 seed chậm hơn 0,15 s): các phiên 15 phút không crash. Hai đầu vào quá 30 s khi có ASan là mẫu corpus nguyên văn (0,3 s ở bản thường).
 - CI đầy đủ xanh trên `4152b7d1`, đã lên `main`. CHƯA KIỂM: Windows/COFF.
+- Oracle động trên mã §15.4 (`4152b7d1`, VPS, `GT_ORACLE_PROGRAMS=600000`): 8/8 test qua; 600 000 chương trình, 21 319 975 khoản vay theo dõi; chấp nhận và sạch 269 365; **âm tính giả 0**; từ chối và có vi phạm 306 936; từ chối nhưng sạch 23 699 (8,09% số sạch).
