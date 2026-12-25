@@ -1543,6 +1543,16 @@ impl<'a> Ctx<'a> {
         false
     }
 
+    /// ADR-M8-11: `t` chỉ nhắc biến trường ĐANG ở trong zone (hoặc là hằng). Định nghĩa `Def::Len` thay biến của `n ≔ x.d.len()` bằng `t`;
+    /// thay bằng một biến ngoài zone (vd `len(data)` của hàm đã hết ngân sách) làm mất mọi quan hệ của `n` (capstone `csvstat`, `kvstore`).
+    fn only_zone_fields(&self, t: &Term) -> bool {
+        let mut vs = Vec::new();
+        t.vars(&mut vs);
+        // không dùng zone (`zvars` rỗng: trích hợp đồng, hết ngân sách) thì không có quan hệ nào để mất
+        vs.iter()
+            .all(|v| field_of(*v).is_some() && (self.zvars.is_empty() || self.zvars.contains(v)))
+    }
+
     fn lname(body: &Body, i: usize) -> String {
         match &body.locals[i].kind {
             LocalKind::User { name, .. } => name.clone(),
@@ -2364,6 +2374,7 @@ impl<'a> Ctx<'a> {
         } else if let Some((_, Some(t))) = new_len
             && matches!(self.body.locals[dst].kind, LocalKind::Temp)
             && term_nodes(&t) <= MAX_DEF_NODES
+            && self.only_zone_fields(&t)
         {
             let d = Def::Len { t };
             if !d.locals(self).contains(&dst) {

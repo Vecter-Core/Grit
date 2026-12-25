@@ -1227,3 +1227,8 @@ CI của `2adaf740` đỏ ở `test:rig`: `lib/std` và `lib/csv` đã đổi n�
 ### E0205 (2026-12-25) — tên trùng tên tệp
 
 Tệp `lexer.gt` có tham số `lexer` bị E0205 với nhãn chỉ vào dòng 1 mà không nói vì sao. Nay thông báo nói tên đó là tên module lấy từ tên tệp.
+
+### FLEN, sửa (2026-12-25) — `n ≔ data.len()` trong hàm lớn
+
+CI của `8e7eb66a` đỏ ở bước capstone: `csvstat` và `kvstore` bị E0702. `n ≔ data.len()` nhận định nghĩa bằng `len(data)`, một biến đã bị loại khỏi ngân sách zone, nên mất quan hệ giữa `n` và chỉ số vòng. Nay `Def::Len` chỉ dùng khi độ dài là hằng hoặc biến trường đang ở trong zone (hoặc khi phân tích không dùng zone, như lúc trích hợp đồng). Mẫu hồi quy `tests/pass/variant_len_local_over_zone_budget.gt`.
+Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng gói nào cùng `lib/std`. Trước khi đẩy thay đổi M7/M8: chạy `python3 capstone/verify.py`, và so phán quyết trên từng gói `rig` (gộp `src` của gói và phụ thuộc).
