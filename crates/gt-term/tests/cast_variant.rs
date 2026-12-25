@@ -60,3 +60,15 @@ fn a_narrowing_cast_in_a_variant_is_not_read() {
         assert!(!codes(&program(f)).is_empty(), "nhận nhầm: {f}");
     }
 }
+
+#[test]
+fn a_candidate_through_a_cast_does_not_use_up_the_budget_of_an_old_one() {
+    let mut f = String::from("ƒ f(k: u64, m: u32) → u64 ! ∅ { μs ≔ 0u64; ");
+    for j in 0..11 {
+        f += &format!(
+            "μi{j} ≔ 0u64; k{j} ≔ k; m{j} ≔ m; ⟳ i{j} < k{j} ∧ i{j} < m{j} as u64 {{ i{j} ← i{j} + 1u64; }} "
+        );
+    }
+    f += "s }";
+    assert_eq!(codes(&program(&f)), Vec::<String>::new(), "{f}");
+}
