@@ -1810,3 +1810,6 @@ rigc_remove
 rigc_remove_interrupted
 rigc_tree
 rigc_library_shadowing
+abs_diff_proves_progress
+numeric_extrema_match_rust
+numeric_extrema_prove_progress
