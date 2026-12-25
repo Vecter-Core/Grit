@@ -161,3 +161,22 @@ fn candidates_sharing_variables_do_not_block_the_split() {
     f += "⟳ i < n ∨ j < m { ⎇ i < n { i ← i + 1u64; } ⇝ { j ← j + 1u64; } } }";
     assert_eq!(codes(&f), Vec::<String>::new(), "{f}");
 }
+
+// quá trần ở một vòng SAU (vòng đó vẫn qua nhờ ứng viên đủ biến bóng) không được làm vòng `∨` đứng trước mất lượt tách
+#[test]
+fn a_later_loop_over_the_ghost_cap_does_not_block_the_split() {
+    let and_loop = |x: u32| {
+        format!(
+            "μa{x} ≔ 0u64; μb{x} ≔ 0u64; ⟳ a{x} < n ∧ b{x} < m {{ a{x} ← a{x} + 1u64; b{x} ← b{x} + 1u64; }} "
+        )
+    };
+    let mut f = DECLS.to_string();
+    f += "⟳ i < n ∨ j < m { ⎇ i < n { i ← i + 1u64; } ⇝ { j ← j + 1u64; } } ";
+    for x in 0..4 {
+        f += &and_loop(x);
+    }
+    f += "μc ≔ 0u64; ⟳ c < n { c ← c + 1u64; } ";
+    f += &and_loop(4);
+    f += "}";
+    assert_eq!(codes(&f), Vec::<String>::new(), "{f}");
+}
