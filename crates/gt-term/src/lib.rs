@@ -1069,7 +1069,8 @@ fn instance_graph(
                                 && by_node.contains_key(&n2)
                             {
                                 let j = add((n2, a2), &mut idx, &mut list)?;
-                                edges[k].push((j, false));
+                                // lời gọi qua trait không sinh nghĩa vụ giảm biến thể (M7 chỉ kiểm `Callee::Fn`): nằm trên chu trình ⇒ E0703
+                                edges[k].push((j, true));
                             }
                             continue;
                         }
@@ -1170,6 +1171,50 @@ fn instance_graph(
         recursive,
         bad_indirect: bad,
     })
+}
+
+/// ADR-M8-15: trong thân mặc định của `m`, `x.m()` với `x: Self` luôn chạy lại chính thân đó (thân này chỉ được dùng cho kiểu KHÔNG viết
+/// `m`). Đổi lời gọi đó thành lời gọi thẳng để đồ thị và M7 kiểm `↓` như đệ quy thường. Lời gọi khác (phương thức khác, kiểu khác `Self`)
+/// giữ nguyên, vẫn bị E0703 nếu nằm trên chu trình. Chỉ bản sao dùng cho M8; MIR đem sinh mã không đổi.
+fn direct_self_calls(t: &gt_types::TypesOutput, b: &Body) -> Option<Body> {
+    let (trait_def, member, own_self) = t.db.traits.iter().find_map(|(id, td)| {
+        if !td.defaults.contains(&b.node) {
+            return None;
+        }
+        let member = td.members.iter().position(|m| m.node == b.node)?;
+        let own_self = gt_types::Ty::Param(gt_types::ParamId {
+            owner: td.node,
+            index: gt_types::SELF_INDEX,
+        });
+        Some((*id, member, own_self))
+    })?;
+    let mut body = b.clone();
+    let mut changed = false;
+    for bb in &mut body.blocks {
+        let Some(TerminatorKind::Call { callee, .. }) = bb.terminator.as_mut().map(|x| &mut x.kind)
+        else {
+            continue;
+        };
+        if let Callee::TraitMethod {
+            trait_def: d,
+            member: i,
+            self_ty,
+            generics,
+        } = callee
+            && *d == trait_def
+            && *i == member
+            && *self_ty == own_self
+        {
+            let mut args = vec![own_self.clone()];
+            args.append(generics);
+            *callee = Callee::Fn {
+                node: b.node,
+                generics: args,
+            };
+            changed = true;
+        }
+    }
+    changed.then_some(body)
 }
 
 /// nếu `o` là hàm dùng như giá trị thì phát hiện instance của nó (đối số đã thế)
@@ -1455,7 +1500,18 @@ pub fn check_termination(
     for p in &t.resolve.programs {
         index_items(&p.items, &mut fns, &mut constants);
     }
-    let bodies: Vec<&Body> = m.bodies.iter().filter(|b| b.kind == BodyKind::Fn).collect();
+    let direct: BTreeMap<NodeId, Body> = m
+        .bodies
+        .iter()
+        .filter(|b| b.kind == BodyKind::Fn)
+        .filter_map(|b| Some((b.node, direct_self_calls(t, b)?)))
+        .collect();
+    let bodies: Vec<&Body> = m
+        .bodies
+        .iter()
+        .filter(|b| b.kind == BodyKind::Fn)
+        .map(|b| direct.get(&b.node).map_or(b, |d| d))
+        .collect();
     let by_node: BTreeMap<NodeId, usize> = bodies
         .iter()
         .enumerate()
