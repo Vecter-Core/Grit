@@ -1159,3 +1159,9 @@ Bốn lệnh người quen Cargo tìm đầu tiên. `rig remove` giữ chú thí
 ### HINTX (2026-12-25) — tên và thói quen Rust được chỉ cách viết Grit
 
 Chỉ thông báo và ghi chú đổi; mã lỗi và phán quyết giữ nguyên. E0301 khi đưa `&!T` vào chỗ cần `&T` nhắc `&*x`. E0201 nhắc cách viết cho `print`/`println`, `String`, `Box`, `HashMap`, `return`, `break`, `continue`, `else` và `⟳ i ∈ a..b` (phải là `in`). E0309 nói rõ phương thức nào của `Vec`/`Option` nằm ở gói `std` khi chương trình chưa nạp `std`, và cách thay `iter`, `to_string`. Bảng `hintx_rust_names` gồm các chương trình phải có gợi ý và các chương trình không được có gợi ý lạc đề.
+
+### LOOPDEF (2026-12-25) — giảm bộ đếm rồi rẽ nhánh; `s.len()` của `&str` trong `↓`
+
+Nguồn: DOGF. `μleft ≔ b.len(); ⟳ left > 0 ↓ left { left ← left - 1; ⌥ f(i) { … } }` bị E0702 dù đúng. Lượt phân tích đầu biết `left == b.len()` nên ghi định nghĩa của biến tạm là `len(b) - 1`; lượt sau ghi `left - 1`. Hai dạng khác chữ nên phép hợp bỏ định nghĩa, và `left` thành "không biết".
+Nay phép hợp giữ một dạng khi `Env` của phía kia chứng minh dạng đó bằng dạng nó có (`value_def_equiv`: cùng giá trị, và cờ tràn chắc chắn giống nhau). Hàng rào `check_post_fixpoint`/`check_descending` kiểm lại bằng cùng quan hệ đó trên trạng thái RA của từng cạnh. Widening không dựng định nghĩa mới, như cũ.
+`&str` có nguyên tử độ dài như lát, nên `↓ s.len() - i` dùng được. Gán lại `s` thì độ dài bị quên.

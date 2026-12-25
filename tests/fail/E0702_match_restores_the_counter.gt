@@ -1,0 +1,13 @@
+// expect: fail E0702
+// note: lượt đầu `left == b.len()` nên `b.len() - 1` trông như một bước giảm; từ lượt hai trở đi `left` đứng ở đó mãi
+ƒ opt(i: usize) → Option<usize> ! ∅ { ⎇ i > 5usize { None } ⇝ { Some(i) } }
+ƒ scan(b: &[u8]) → usize ! ∅ {
+  n ≔ b.len();
+  μleft ≔ n;
+  ⟳ left > 0usize ↓ left {
+    ⎇ n > 1usize { left ← n - 1usize; } ⇝ { left ← 0usize; }
+    ⌥ opt(3usize) { Some(_) ↦ { }, None ↦ { } }
+  }
+  left
+}
+ƒ main() ! ∅ { }

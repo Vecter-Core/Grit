@@ -187,7 +187,7 @@ impl Tx<'_> {
                     _ => None,
                 }
             }
-            // `xs.len()` với `xs` là tham chiếu lát, mảng hoặc tham chiếu mảng
+            // `xs.len()` với `xs` là tham chiếu lát, `&str`, mảng hoặc tham chiếu mảng
             ExprKind::Call { callee, args } if args.is_empty() => {
                 let ExprKind::Field {
                     base,
@@ -210,8 +210,9 @@ impl Tx<'_> {
                 if let gt_types::Ty::Array(_, n) = inner {
                     return Some(Term::int(i128::from(*n)));
                 }
-                (matches!(ty, gt_types::Ty::Ref(..)) && matches!(inner, gt_types::Ty::Slice(_)))
-                    .then(|| Term::var(LEN_BASE + l.index() as VarId))
+                (matches!(ty, gt_types::Ty::Ref(..))
+                    && matches!(inner, gt_types::Ty::Slice(_) | gt_types::Ty::Str))
+                .then(|| Term::var(LEN_BASE + l.index() as VarId))
             }
             _ => None,
         }

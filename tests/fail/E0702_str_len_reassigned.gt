@@ -1,0 +1,8 @@
+// expect: fail E0702
+// note: `x` trỏ sang chuỗi khác trong thân nên `x.len()` không còn là cận cố định
+ƒ scan(s: &str, t: &str) ! ∅ {
+  μx ≔ s;
+  μi ≔ 0usize;
+  ⟳ i < x.len() ↓ x.len() - i { i ← i + 1usize; x ← t; }
+}
+ƒ main() ! ∅ { }

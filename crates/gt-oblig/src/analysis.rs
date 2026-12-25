@@ -774,6 +774,17 @@ impl AState {
                 {
                     defs.insert(*k, Def::Bool { p: pd });
                 }
+                // vòng lặp: lượt đầu biết `x = n` nên ghi `n - 1`, lượt sau ghi `x - 1`. Giữ dạng đúng ở CẢ HAI phía (dạng cũ trước, để ổn định)
+                if let Some(e) = o.defs.get(k)
+                    && e != d
+                    && !defs.0.contains_key(k)
+                {
+                    if value_def_equiv(&o.env, e, d) {
+                        defs.insert(*k, d.clone());
+                    } else if value_def_equiv(&self.env, d, e) {
+                        defs.insert(*k, e.clone());
+                    }
+                }
             }
         }
         let facts = self
@@ -836,12 +847,30 @@ fn bool_def_equiv(st: &AState, l: usize, p: &Prop) -> bool {
     true
 }
 
+/// Dưới `env`, một giá trị có định nghĩa `have` (`Int`/`Chk`) cũng có định nghĩa `want`: cùng giá trị, và cờ tràn chắc chắn giống nhau.
+fn value_def_equiv(env: &Env, have: &Def, want: &Def) -> bool {
+    let same =
+        |a: &Term, b: &Term| a == b || env.eval_prop(&Prop::Eq(a.clone(), b.clone())) == Tri::Yes;
+    match (have, want) {
+        (Def::Int { t: a }, Def::Int { t: b }) => same(a, b),
+        (Def::Chk { res: a, flag: p }, Def::Chk { res: b, flag: q }) => {
+            let known = env.eval_prop(p);
+            same(a, b) && (p == q || known != Tri::Maybe && known == env.eval_prop(q))
+        }
+        _ => false,
+    }
+}
+
 /// `out` bảo đảm định nghĩa `d` của `l`: bằng hệt, hoặc (định nghĩa bool) tương đương dưới môi trường của `out`.
 fn def_holds(out: &AState, l: usize, d: &Def) -> bool {
     out.defs
         .get(&l)
         .is_some_and(|x| std::ptr::eq(x, d) || x == d)
         || matches!(d, Def::Bool { p } if bool_def_equiv(out, l, p))
+        || out
+            .defs
+            .get(&l)
+            .is_some_and(|x| value_def_equiv(&out.env, x, d))
 }
 
 /// Dựng định nghĩa chung cho cờ `l` từ hai định nghĩa khác nhau `p1` (ở `a`) và `p2` (ở `b`), dùng các "lính gác" là định nghĩa bool
@@ -1023,7 +1052,7 @@ impl<'a> Ctx<'a> {
         } else {
             &assigns
         };
-        let is_slice_ref = |i: usize| matches!(&body.locals[i].ty, GTy::Ref(_, inner) if matches!(**inner, GTy::Slice(_)));
+        let is_slice_ref = |i: usize| matches!(&body.locals[i].ty, GTy::Ref(_, inner) if matches!(**inner, GTy::Slice(_) | GTy::Str));
         let is_arg = |i: usize| matches!(body.locals[i].kind, LocalKind::Arg(_));
         // gốc của một tham chiếu lát: đi theo chuỗi tái mượn chỉ khi mỗi mắt xích được gán đúng một lần và gốc là tham số KHÔNG BAO GIỜ bị gán lại
         let root_of = |i: usize| -> usize {
@@ -1057,7 +1086,7 @@ impl<'a> Ctx<'a> {
         };
         for (i, d) in body.locals.iter().enumerate() {
             match &d.ty {
-                GTy::Ref(_, inner) if matches!(**inner, GTy::Slice(_)) => {
+                GTy::Ref(_, inner) if matches!(**inner, GTy::Slice(_) | GTy::Str) => {
                     // V3-12e: local (hoặc gốc) bị mượn `&!` có thể bị ghi qua con trỏ ⇒ độ dài không được theo dõi (fail-closed)
                     let root = root_of(i);
                     if !self_borrowed[i] && !self_borrowed[root] {
@@ -1253,7 +1282,7 @@ impl<'a> Ctx<'a> {
             rpo_pos,
             len_callee: keys
                 .iter()
-                .filter(|(_, k)| k.as_str() == "$prelude::[T0]::len")
+                .filter(|(_, k)| matches!(k.as_str(), "$prelude::[T0]::len" | "$prelude::str::len"))
                 .map(|(n, _)| *n)
                 .collect(),
             vec_ops,
