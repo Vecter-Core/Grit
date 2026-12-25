@@ -1133,12 +1133,18 @@ mod tests {
             (add(x.clone(), y.clone()), |x, y, _| x + y),
             (sub(x.clone(), y.clone()), |x, y, _| x - y),
             (add(y.clone(), x.clone()), |x, y, _| y + x),
-            (sub(add(x.clone(), y.clone()), z.clone()), |x, y, z| x + y - z),
-            (sub(sub(x.clone(), y.clone()), z.clone()), |x, y, z| x - y - z),
+            (sub(add(x.clone(), y.clone()), z.clone()), |x, y, z| {
+                x + y - z
+            }),
+            (sub(sub(x.clone(), y.clone()), z.clone()), |x, y, z| {
+                x - y - z
+            }),
             (sub(y.clone(), x.clone()), |x, y, _| y - x),
             (add(x.clone(), g.clone()), |x, _, _| x + x),
             (sub(x.clone(), g.clone()), |_, _, _| 0),
-            (add(add(x.clone(), x.clone()), y.clone()), |x, y, _| x + x + y),
+            (add(add(x.clone(), x.clone()), y.clone()), |x, y, _| {
+                x + x + y
+            }),
         ];
         for (lx, hx) in ranges {
             for (ly, hy) in ranges {
@@ -1163,8 +1169,14 @@ mod tests {
                         let (dmin, dmax) = (*ds.iter().min().unwrap(), *ds.iter().max().unwrap());
                         let (up, down) = (e.zone_bound(1, 2), e.zone_bound(2, 1));
                         let at = format!("ca {i}: x∈[{lx},{hx}] y∈[{ly},{hy}] z∈[{lz},{hz}]");
-                        assert!(up.is_none_or(|b| b >= dmax), "{at}: x−g ≤ {up:?}, thật {dmax}");
-                        assert!(down.is_none_or(|b| b >= -dmin), "{at}: g−x ≤ {down:?}, thật {dmin}");
+                        assert!(
+                            up.is_none_or(|b| b >= dmax),
+                            "{at}: x−g ≤ {up:?}, thật {dmax}"
+                        );
+                        assert!(
+                            down.is_none_or(|b| b >= -dmin),
+                            "{at}: g−x ≤ {down:?}, thật {dmin}"
+                        );
                         if i < 5 {
                             assert_eq!((up, down), (Some(dmax), Some(-dmin)), "{at}");
                         }
