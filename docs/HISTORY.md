@@ -1236,3 +1236,10 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 ### ADR-M8-13 (2026-12-25) — hậu điều kiện theo từng đường
 
 `pick`, `clamp`, "tìm chỉ số" nay được chứng minh. Oracle `post_paths_oracle` (1.500 hàm): 549 chứng minh, không âm tính giả; không tách đường còn 397. Đột biến tay 5: 3 bị bắt, 2 tương đương về an toàn (mọi kết quả theo đường vẫn được giữ lại nên N0902 vẫn phát). Lần đầu oracle chạy ở chế độ `Proven` nên không thể thấy lỗi (kiểm tra đã bị xoá); đã chuyển sang `Checks::All`.
+
+### Đột biến REGFIELD, REBORROW, FIELDBOUND (2026-12-25, tự động, `tools/mut.py` trên VPS)
+
+- REGFIELD (`regions.rs`, `lib.rs`): 52 bị bắt, 9 sống. Cả 9 tương đương, chỉ làm trình kiểm chặt hơn, hoặc nằm ở nhánh phòng thủ (đọc tay).
+- REBORROW (`check.rs`, `expr.rs`): 26 bị bắt, 5 sống. `check.rs:271` (`Index` ⇒ `true`) là lỗ thật của bộ test: trình kiểm nhận hai `&!` chồng nhau. Mẫu chặn `tests/fail/E0402_index_write_keeps_element_loans.gt` (đột biến tay: đỏ). 4 cái còn lại tương đương hoặc chặt hơn.
+- FIELDBOUND (`gt-term`): 12 bị bắt, 3 sống. Một là chữ trong thông báo; hai cái mở biến trường cho `↓` của hàm đệ quy: thử tay chưa tìm được chương trình sai nào được nhận, CHƯA CHỨNG MINH tương đương.
+- `srf`, `imp2`, `lspz`, `rigz`, `flen`: đang chạy.
