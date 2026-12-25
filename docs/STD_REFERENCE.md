@@ -339,6 +339,22 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: không
 - `ƒ max<T: Ord + Copy>(a: T, b: T) → T ! ∅`
   - hiệu ứng: `∅`; abort: không
+- `ƒ min_i64(a: i64, b: i64) → i64 ! ∅ ⊲ result <= a ∧ result <= b ∧ (result == a ∨ result == b)` — Giá trị nhỏ hơn của hai số i64. Trả ngay ở mỗi nhánh để giữ sự kiện so sánh khi chứng minh.
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ max_i64(a: i64, b: i64) → i64 ! ∅ ⊲ result >= a ∧ result >= b ∧ (result == a ∨ result == b)`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ min_u64(a: u64, b: u64) → u64 ! ∅ ⊲ result <= a ∧ result <= b ∧ (result == a ∨ result == b)`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ max_u64(a: u64, b: u64) → u64 ! ∅ ⊲ result >= a ∧ result >= b ∧ (result == a ∨ result == b)`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ min_usize(a: usize, b: usize) → usize ! ∅ ⊲ result <= a ∧ result <= b ∧ (result == a ∨ result == b)`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ max_usize(a: usize, b: usize) → usize ! ∅ ⊲ result >= a ∧ result >= b ∧ (result == a ∨ result == b)`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ min_i32(a: i32, b: i32) → i32 ! ∅ ⊲ result <= a ∧ result <= b ∧ (result == a ∨ result == b)`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ max_i32(a: i32, b: i32) → i32 ! ∅ ⊲ result >= a ∧ result >= b ∧ (result == a ∨ result == b)`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ is_ascii_ws(c: u8) → bool ! ∅` — ký tự khoảng trắng ASCII: ` `, `\t`, `\n`, `\r`
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ fmt_u64(buf_: &![u8; 24], n: u64) → usize ! ∅` — các chữ số thập phân của `n` căn PHẢI trong `buf_` (24 byte); trả chỉ số bắt đầu (0 ở đầu không in; n = 0 ⇒ một chữ số `0`)

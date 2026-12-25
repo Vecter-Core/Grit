@@ -1159,3 +1159,9 @@ Bốn lệnh người quen Cargo tìm đầu tiên. `rig remove` giữ chú thí
 ### HINTX (2026-12-25) — tên và thói quen Rust được chỉ cách viết Grit
 
 Chỉ thông báo và ghi chú đổi; mã lỗi và phán quyết giữ nguyên. E0301 khi đưa `&!T` vào chỗ cần `&T` nhắc `&*x`. E0201 nhắc cách viết cho `print`/`println`, `String`, `Box`, `HashMap`, `return`, `break`, `continue`, `else` và `⟳ i ∈ a..b` (phải là `in`). E0309 nói rõ phương thức nào của `Vec`/`Option` nằm ở gói `std` khi chương trình chưa nạp `std`, và cách thay `iter`, `to_string`. Bảng `hintx_rust_names` gồm các chương trình phải có gợi ý và các chương trình không được có gợi ý lạc đề.
+
+### STDC (2026-12-25)
+
+Thêm `std::min_*` và `std::max_*` cho `i32`, `i64`, `u64`, `usize`. Kết quả bằng một trong hai đối số và có cận theo cả hai. Giữ nguyên hai hàm generic. Với `intmath::abs_diff(x, y)`, kết quả không vượt quá ít nhất một trong hai đối số. Trả trực tiếp ở từng nhánh giữ được giả thiết so sánh cho bộ chứng minh. Chế độ `--checks=proven` không giữ kiểm tra hậu điều kiện của chín hàm này. Chế độ mặc định `all` vẫn chèn kiểm tra ở mỗi điểm trả về.
+
+`std_lib` và `lib_intmath` kiểm tra vòng lặp giảm, phản ví dụ E0702 và đối chiếu với Rust. Với `n > 0`, thay `std::min(n, 30)` bằng bản theo kiểu số giúp chứng minh bước giảm dương.
