@@ -618,7 +618,7 @@ fn proved_by_split(b: &Body, head: u32, info: &ProgInfo, prover: &mut dyn Prover
     let mut judged = rep
         .judged
         .iter()
-        .filter(|j| j.tag.is_some_and(|(h, _)| h == head))
+        .filter(|j| matches!(j.tag, Some((h, _)) if h == head))
         .peekable();
     judged.peek().is_some() && judged.all(|j| matches!(j.status, Status::Discharged { .. }))
 }
