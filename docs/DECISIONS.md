@@ -1680,6 +1680,8 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Khuyến nghị.** Chọn A ngay bây giờ. Việc đáng làm trước là ĐO xem thời gian đi đâu (5 s cho 24 vòng tầm thường là chậm ở mức người dùng thấy được). Sau đó xét E; không chọn B hay C khi chưa có số đo mới; không làm D nếu không có lệnh riêng.
 
+**Đo thêm (2026-12-25, mã trong kho).** `gritc check` từng tệp trong 1851 tệp `.gt`, bản dụng cụ in số biến của mỗi thân hàm (20464 cặp tệp/hàm): chỉ 6 hàm chạm giới hạn zone 24, cả 6 nằm trong `tests/` và được viết ra để kiểm giới hạn; 1 hàm vượt 24 biến bóng (`E0702_ghost_limit_stale_ghost`). Không tệp nào ngoài `tests/` chạm giới hạn. CHƯA KIỂM: kiểm cả gói bằng `rig` (nhiều mô-đun, edition 2). Kết luận: chưa có lý do nâng giới hạn.
+
 ## ADR-C19 — Phương thức của lát gọi được trên mảng (2026-12-24; lệnh coordinator: sửa từ chối oan không cần cú pháp mới)
 **Bối cảnh (khảo sát ~120 chương trình):** nhóm bị từ chối oan lớn nhất là `a.len()`, `a.sort()`… với `a: [T; N]` (E0309): 5 ca; Rust nhận. Người viết phải gõ `(&!a[0usize..N]).sort()`.
 **Quyết định:** chuỗi autoderef của người nhận phương thức thêm `[T]` SAU `[T; N]` (mọi phương thức của chính kiểu mảng vẫn thắng). Chọn được phương thức của lát ⇒ M5 mượn mảng (`&`/`&!` theo `self`) rồi ép unsize như ADR-C15, mượn hai pha như cũ; M6/M7 không đổi. `&!self` cần chỗ `μ` (E0308). `Tx::term` (M8): `a.len()` của mảng là hằng `N`, nên `⟳ i < a.len()` tự suy được biến thể.
