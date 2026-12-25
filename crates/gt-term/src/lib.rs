@@ -290,6 +290,31 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
     if out.is_empty() { fallback } else { out }
 }
 
+/// Vòng không có điều kiện thì không có lời nhắc.
+fn cond_hint_of(cond: Option<&Expr>) -> &'static str {
+    let Some(c) = cond else {
+        return "";
+    };
+    cond_hint(c)
+}
+
+/// Lời nhắc thêm vào E0701/E0702 khi dạng điều kiện là nguyên nhân hay gặp. CHỈ đổi thông báo, không đổi nhận hay bác.
+fn cond_hint(cond: &Expr) -> &'static str {
+    let mut cs = Vec::new();
+    conjuncts(cond, &mut cs);
+    let has = |want: BinaryOp| {
+        cs.iter()
+            .any(|c| matches!(&c.kind, ExprKind::Binary { op, .. } if *op == want))
+    };
+    if has(BinaryOp::Or) {
+        "; điều kiện dùng `∨`, bộ kiểm không lập luận theo từng trường hợp: tách thành hai vòng nối tiếp (`⟳ i < n { … } ⟳ j < m { … }`), hoặc viết `↓ (n - i) + (m - j)` và cho thân rẽ `⎇ i < n { … } ⇝ ⎇ j < m { … } ⇝ { ⊠; }`"
+    } else if has(BinaryOp::Ne) {
+        "; `≠` không cho cận: đổi `i ≠ n` thành `i < n`, hoặc thêm `↓ n - i`"
+    } else {
+        ""
+    }
+}
+
 /// ADR-M8-08: `a < x / c`, `a <= x / c` ⇒ ứng viên `x − a` (thương không lớn hơn số bị chia không âm).
 /// Chỉ là ứng viên: M7 phải chứng minh giảm và không âm, nên không cần kiểm toán tử hay số chia ở đây.
 fn quotient_candidate(tx: &mut Tx<'_>, lhs: &Expr, rhs: &Expr) -> Option<Term> {
@@ -1438,7 +1463,7 @@ pub fn check_termination(
                 b.node,
                 b.span,
                 format!(
-                    "`{}` thuộc một chu trình đệ quy mà thiếu biến thể `↓` (hoặc hiệu ứng `div`)",
+                    "`{}` thuộc một chu trình đệ quy mà thiếu biến thể `↓` (hoặc hiệu ứng `div`): viết `↓` ngay sau hiệu ứng, ví dụ `ƒ f(n: u64) ! ∅ ↓ n {{ … }}`",
                     b.key
                 ),
             ));
@@ -1477,6 +1502,7 @@ pub fn check_termination(
 
     // ---- vòng lặp ----
     let mut loop_nodes: Vec<(String, u32, NodeId, Span, bool)> = Vec::new(); // (thân, đầu, nút, span, tự suy)
+    let mut or_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng có `↓` mà điều kiện dùng `∨`
     let mut e0701_sites: Vec<E0701Site> = Vec::new();
     for b in &bodies {
         if !fns.contains_key(&b.node) {
@@ -1542,6 +1568,11 @@ pub fn check_termination(
                     Some(term) => {
                         push(term, 0, true);
                         loop_nodes.push((b.key.clone(), head, li.node, li.span, false));
+                        if let Some(c) = li.cond.as_ref()
+                            && cond_hint(c).contains('∨')
+                        {
+                            or_loops.insert((b.key.clone(), head));
+                        }
                     }
                     None => bag.push(mk(
                         t,
@@ -1589,7 +1620,9 @@ pub fn check_termination(
                             "E0701",
                             li.node,
                             li.span,
-                            "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string() + tx.const_hint(),
+                            "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string()
+                                + cond_hint_of(li.cond.as_ref())
+                                + tx.const_hint(),
                         ));
                     } else {
                         for (k, c) in cands.into_iter().enumerate() {
@@ -1692,7 +1725,7 @@ pub fn check_termination(
                 "E0701",
                 *node,
                 Span::new(span.start, span.end),
-                "không chứng minh được biến thể tự suy từ điều kiện giảm nghiêm ngặt qua mỗi vòng (thêm `↓` hoặc đổi thân vòng lặp)".to_string(),
+                "không chứng minh được biến thể tự suy từ điều kiện giảm nghiêm ngặt qua mỗi vòng (thêm `↓` hoặc đổi thân vòng lặp: mọi đường đi qua thân, kể cả đường `⊡`, phải làm hai vế của điều kiện tiến lại gần nhau)".to_string(),
             ));
         } else {
             // GÓI 6 S2/S3: hàm vượt giới hạn của bộ chứng minh (biến biến-thể-vòng-lặp hoặc biến theo dõi > 24) bỏ quan hệ giữa các biến nên vòng ĐÚNG cũng bị từ chối (fail-closed):
@@ -1709,6 +1742,9 @@ pub fn check_termination(
             let mut msg =
                 "biến thể `↓` không giảm nghiêm ngặt qua mỗi vòng hoặc không bị chặn dưới (≥ 0)"
                     .to_string();
+            if or_loops.contains(&(key.clone(), *head)) {
+                msg.push_str("; điều kiện dùng `∨`, bộ kiểm không lập luận theo từng trường hợp: cho thân rẽ `⎇ i < n { … } ⇝ ⎇ j < m { … } ⇝ { ⊠; }`, hoặc tách thành hai vòng nối tiếp");
+            }
             if need > gt_oblig::analysis::GHOST_MAX_VARS || dropped {
                 msg.push_str(&format!(
                     "; lưu ý: hàm này vượt giới hạn của bộ chứng minh (tối đa {} biến theo dõi và {} biến biến-thể vòng lặp mỗi hàm) nên quan hệ giữa các biến bị bỏ và vòng đúng cũng có thể bị từ chối — tách các vòng lặp/phần thân thành hàm nhỏ hơn (docs/LIMITS_AUDIT.md)",
