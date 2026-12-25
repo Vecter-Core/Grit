@@ -1,0 +1,15 @@
+// expect: pass
+// note: cận hoặc bộ đếm của vòng là một trường nguyên (`s.n`), qua `&`, `&!`, theo giá trị hoặc tuple (DOGG)
+▢ S { n: u32, i: u32 }
+ƒ peek(s: &S) → u32 ! ∅ { s.n }
+ƒ by_ref(s: &S) → u32 ! ∅ { μi ≔ 0u32; μk ≔ 0u32; ⟳ i < s.n { k ← k +% peek(s); i ← i + 1u32; } k }
+ƒ both(s: &!S) ! ∅ { ⟳ s.i < s.n { s.i ← s.i + 1u32; } }
+ƒ down(μs: S) → u32 ! ∅ { ⟳ s.n > 0u32 ↓ s.n { s.n ← s.n - 1u32; s.i ← s.i +% 2u32; } s.i }
+ƒ pair(t: (u8, u8)) → u8 ! ∅ { μi ≔ 0u8; ⟳ i < t.1 ↓ t.1 - i { i ← i + 1u8; } i }
+ƒ main() → u32 ! ∅ {
+  μs ≔ S { n: 4u32, i: 1u32 };
+  a ≔ by_ref(&s);
+  both(&!s);
+  b ≔ s.i;
+  a +% b *% 100u32 +% down(s) *% 1000u32 +% (pair((1u8, 7u8)) as u32) *% 100000u32
+}

@@ -1166,3 +1166,9 @@ Nguồn: DOGF. `μleft ≔ b.len(); ⟳ left > 0 ↓ left { left ← left - 1; �
 Nay phép hợp giữ một dạng khi `Env` của phía kia chứng minh dạng đó bằng dạng nó có (`value_def_equiv`: cùng giá trị, và cờ tràn chắc chắn giống nhau). Hàng rào `check_post_fixpoint`/`check_descending` kiểm lại bằng cùng quan hệ đó trên trạng thái RA của từng cạnh. Widening không dựng định nghĩa mới, như cũ.
 `&str` có nguyên tử độ dài như lát, nên `↓ s.len() - i` dùng được. Gán lại `s` thì độ dài bị quên.
 Kiểm: `counter_len_oracle` (1.500 vòng đếm theo độ dài lát/`&str`): 825 được chấp nhận và đều dừng khi chạy, 548 vòng chạy mãi đều bị bác. Tắt bản sửa: chỉ còn 717. Nới phép so thành "không chắc cũng nhận": 570. Cho nó luôn đúng: ba test của `gt-oblig` đỏ (`oracle`, `field_facts`). `check --json` của 1.872 tệp trước và sau: chỉ hai mẫu mới khác.
+
+### FIELDBOUND (2026-12-25) — cận và bộ đếm của vòng là trường `s.n`
+
+Nguồn: DOGG. `⟳ i < s.n { i ← i + 1; }` bị E0701, phải chép `s.n` ra biến. M7 đã theo dõi trường nguyên một tầng (`field_var`); nay biến thể của VÒNG LẶP dùng được chúng. Biến bóng của trường lấy kiểu thật của trường, và trường không được theo dõi (gốc bị mượn `&!`, thân không đọc nó) không bao giờ được chứng minh. Biến thể của hàm đệ quy không nhận trường: chúng đánh số theo tham số.
+`i < n * n` vẫn E0701, thông báo nay chỉ cách đặt cận vào một biến.
+Kiểm: `accepted_field_counters_never_run_forever` (1.500 chương trình ghi trường, ghi cả cấu trúc, gọi hàm sửa trường): không chương trình nào được chấp nhận mà chạy mãi. Cho `forget_fields` không làm gì: đỏ ở hạt 14. `check --json` của 1.876 tệp: chỉ bốn mẫu mới khác.

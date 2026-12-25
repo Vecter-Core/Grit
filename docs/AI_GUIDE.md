@@ -124,7 +124,7 @@ cannot open
 }
 ```
   **Tách dòng/từ**: dùng `b.find_byte_or_end(pos, byte)` (có `⊲ result >= pos` nên M8 chứng minh `pos ← end + 1usize` luôn tăng). Hàm TỰ VIẾT trả chỉ số cũng cần hậu điều kiện: `ƒ next(b: &[u8], from: usize) → usize ! ∅ ⊲ result >= from { … }` — KHÔNG có nó thì `pos ← f(pos) + 1` bị E0702 vì gritc không biết `f(pos) ≥ pos`.
-  Quy tắc của biến thể: biểu thức tuyến tính theo biến số nguyên (và `xs.len()`); phải giảm NGHIÊM NGẶT mỗi vòng trên MỌI đường (E0702 nếu có đường không giảm, kể cả `i ← 0`/gán hằng); không dùng gán hằng để "thoát sớm" (dùng `⊠;` hoặc đẩy chỉ số tới `n` bằng phép CỘNG/BIẾN: `i ← n`là gán BIẾN nên được nếu có thể chứng minh giảm); cận dẫn xuất kiểu `n - m + 1` thường KHÔNG được: dùng `¬ ∧ ∨` trong điều kiện thay vì cận phức.
+  Quy tắc của biến thể: biểu thức tuyến tính theo biến số nguyên (và `xs.len()`, trường nguyên `s.n`); phải giảm NGHIÊM NGẶT mỗi vòng trên MỌI đường (E0702 nếu có đường không giảm, kể cả `i ← 0`/gán hằng); không dùng gán hằng để "thoát sớm" (dùng `⊠;` hoặc đẩy chỉ số tới `n` bằng phép CỘNG/BIẾN: `i ← n`là gán BIẾN nên được nếu có thể chứng minh giảm); cận dẫn xuất kiểu `n - m + 1` thường KHÔNG được: dùng `¬ ∧ ∨` trong điều kiện thay vì cận phức.
 - Vòng lặp không có điều kiện `⟳ { … }` cần hiệu ứng `div`. Vòng không chứng minh được dừng → dùng nhiên liệu: `μfuel ≔ 100000u64; ⟳ fuel > 0u64 ↓ fuel { …; fuel ← fuel - 1u64; } core::fuel_left(fuel);` (cạn ⇒ abort `fuel_exhausted`).
 - `⟳ i in 0..n { }` (biến lặp bất biến). 
 - **Đệ quy** cần biến thể trên một tham số đếm (ngân sách) giảm ở MỌI cạnh của chu trình (E0703 nếu thiếu):

@@ -14,7 +14,9 @@ use gt_ast::{
 };
 use gt_diag::{Code, Diagnostic, Diagnostics, Report};
 use gt_mir::{Body, BodyKind, Callee, Local, LocalKind, LoopShape, MirOutput, TerminatorKind};
-use gt_oblig::analysis::{BodyReport, Judged, LEN_BASE, LoopSpec, ProgInfo, Status, analyze_body};
+use gt_oblig::analysis::{
+    BodyReport, Judged, LEN_BASE, LoopSpec, ProgInfo, Status, analyze_body, field_var,
+};
 use gt_oblig::ir::{ObKind, Prover, Term, VarId};
 use gt_resolve::Res;
 use gt_span::Span;
@@ -107,9 +109,39 @@ struct Tx<'a> {
     body: &'a Body,
     /// tên tham số → local (cho biến thể của hàm, nơi tên không qua `LocalId` của thân)
     params: BTreeMap<String, Local>,
+    /// `s.n` là biến trường (chỉ biến thể VÒNG LẶP: biến thể của hàm đánh số theo tham số, không có chỗ cho trường)
+    fields: bool,
 }
 
 impl Tx<'_> {
+    /// `s.n` / `t.0` với gốc là một local (hay tham chiếu một tầng tới nó) và trường kiểu nguyên. Bộ kiểm quên giá trị này ở mọi lần ghi vào gốc.
+    fn field_term(&self, base: &Expr, name: &FieldName) -> Option<Term> {
+        if !self.fields {
+            return None;
+        }
+        let l = self.local_of(base)?;
+        let ty = &self.body.locals[l.index()].ty;
+        let (deref, inner) = match ty {
+            gt_types::Ty::Ref(_, inner) => (true, &**inner),
+            _ => (false, ty),
+        };
+        let (k, fty) = match (inner, name) {
+            (gt_types::Ty::Tuple(v), FieldName::Index(i)) => {
+                (i.value, v.get(i.value as usize)?.clone())
+            }
+            (gt_types::Ty::Adt(d, _), FieldName::Named(n)) => {
+                let gt_types::AdtKind::Struct(fs) = &self.t.db.adts.get(d)?.kind else {
+                    return None;
+                };
+                let k = fs.iter().position(|f| f.name == n.name)?;
+                (u32::try_from(k).ok()?, fs[k].ty.clone())
+            }
+            _ => return None,
+        };
+        matches!(fty, gt_types::Ty::Int(_)).then_some(())?;
+        field_var(l.index(), deref, k).map(Term::var)
+    }
+
     fn const_hint(&self) -> &'static str {
         if self.saw_const {
             ". Với hằng □, thử đặt `m ≔ N` trước vòng rồi dùng `m`"
@@ -187,6 +219,7 @@ impl Tx<'_> {
                     _ => None,
                 }
             }
+            ExprKind::Field { base, name } => self.field_term(base, name),
             // `xs.len()` với `xs` là tham chiếu lát, `&str`, mảng hoặc tham chiếu mảng
             ExprKind::Call { callee, args } if args.is_empty() => {
                 let ExprKind::Field {
@@ -255,6 +288,31 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
         out.push(m);
     }
     out
+}
+
+/// Một vế so sánh đọc được, vế kia không (tích hai biến, lời gọi, trường của trường…): chỉ cách đặt cận vào một biến.
+fn bound_hint(tx: &mut Tx<'_>, cond: Option<&Expr>) -> &'static str {
+    let const_hint = tx.const_hint();
+    if !const_hint.is_empty() {
+        return const_hint;
+    }
+    let mut cs = Vec::new();
+    if let Some(c) = cond {
+        conjuncts(c, &mut cs);
+    }
+    let one_side = cs.iter().any(|c| match &c.kind {
+        ExprKind::Binary {
+            op: BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge,
+            lhs,
+            rhs,
+        } => tx.term(lhs).is_some() != tx.term(rhs).is_some(),
+        _ => false,
+    });
+    if one_side {
+        ". Một vế của phép so sánh quá phức tạp để theo dõi; nếu nó không đổi trong thân, đặt `m ≔ <vế đó>;` trước vòng rồi so với `m`"
+    } else {
+        ""
+    }
 }
 
 /// Điều kiện `while` là MỘT cờ bool (`⟳ go`, `⟳ ¬done`) ⇒ suy ứng viên từ các
@@ -1264,6 +1322,7 @@ pub fn check_termination(
             t,
             body: b,
             params,
+            fields: false,
             used: BTreeMap::new(),
             saw_const: false,
             constants: &BTreeMap::new(),
@@ -1412,6 +1471,7 @@ pub fn check_termination(
             t,
             body: b,
             params,
+            fields: true,
             used: BTreeMap::new(),
             saw_const: false,
             constants: &constants,
@@ -1495,7 +1555,7 @@ pub fn check_termination(
                             "E0701",
                             li.node,
                             li.span,
-                            "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string() + tx.const_hint(),
+                            "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string() + bound_hint(&mut tx, li.cond.as_ref()),
                         ));
                     } else {
                         for (k, c) in cands.into_iter().enumerate() {

@@ -186,7 +186,7 @@ pub struct LoopSpec {
     pub head: u32,
     /// chỉ số ứng viên (một vòng `while` có thể có nhiều ứng viên từ các vế `∧`; chỉ cần MỘT ứng viên qua)
     pub cand: u32,
-    /// biến thể: biểu thức tuyến tính theo `Var(local)` / `Var(LEN_BASE + local)`
+    /// biến thể: biểu thức tuyến tính theo `Var(local)` / `Var(LEN_BASE + local)` / biến trường (`field_var`)
     pub term: Term,
     /// các biến của `term` (cần biến bóng)
     pub vars: Vec<VarId>,
@@ -1214,6 +1214,10 @@ impl<'a> Ctx<'a> {
                     let gv = GHOST_BASE + ghost_count as VarId;
                     ghost_count += 1;
                     g.push((*v, gv));
+                    // trường không nằm trong ngân sách zone chung; biến thể cần quan hệ `s.n - i`
+                    if use_zone && field_of(*v).is_some() && !zvars.contains(v) {
+                        zvars.push(*v);
+                    }
                     // mỗi biến bóng chỉ MỘT lần trong zone (hai vòng có thể dùng chung biến gốc)
                     if use_zone && !zvars.contains(&gv) {
                         zvars.push(gv);
@@ -1590,7 +1594,9 @@ impl<'a> Ctx<'a> {
             env.declare(*v, *t);
         }
         for (v, g) in self.ghosts.values().flatten() {
-            let ty = if *v >= LEN_BASE {
+            let ty = if field_of(*v).is_some() {
+                self.fvars.get(v).copied()
+            } else if *v >= LEN_BASE {
                 Some(Ty::new(64, false))
             } else {
                 self.itys.get(*v as usize).copied().flatten()
@@ -2915,7 +2921,11 @@ impl<'a> Ctx<'a> {
         // CŨ (chụp ở vòng trước, còn nằm trong trạng thái) ⇒ có thể "chứng minh" một vòng không dừng. Thiếu bóng riêng ⇒ KHÔNG ĐƯỢC chứng minh (Unknown ⇒ E0702).
         let own_ghosts = self.ghosts.get(&(sp.head as usize));
         let all_ghosted = match own_ghosts {
-            Some(g) => sp.vars.iter().all(|v| g.iter().any(|(o, _)| o == v)),
+            // trường không được theo dõi (gốc bị mượn `&!`, hay thân không đọc nó) cũng vậy: không có gì cập nhật biến đó
+            Some(g) => sp.vars.iter().all(|v| {
+                g.iter().any(|(o, _)| o == v)
+                    && (field_of(*v).is_none() || self.fvars.contains_key(v))
+            }),
             None => false,
         };
         let goal = match Self::subst_term(&sp.term, &map).filter(|_| all_ghosted) {

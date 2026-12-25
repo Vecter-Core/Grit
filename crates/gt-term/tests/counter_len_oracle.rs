@@ -76,7 +76,7 @@ impl Gen {
         }
         o
     }
-    fn program(seed: u64) -> String {
+    fn program(seed: u64, fields: bool) -> String {
         let mut g = Gen {
             r: Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1),
             text: seed.is_multiple_of(2),
@@ -100,21 +100,97 @@ impl Gen {
             };
         }
         let from = g.pick(&[l, l, "n", "a0"]);
+        let entry = |setup: &str, args: &str| {
+            format!(
+                "ƒ entry(k: usize, a0: usize, a1: usize) → usize ! ∅ {{ s ≔ ⎇ k == 0usize {{ \"\" }} ⇝ {{ ⎇ k == 1usize {{ \"a\" }} ⇝ {{ ⎇ k == 2usize {{ \"xyz\" }} ⇝ {{ \"abcdefgh\" }} }} }}; \
+                 {setup}scan({args}s.as_bytes(), s, a0, a1) }}\n"
+            )
+        };
+        let opt = "ƒ opt(i: usize) → Option<usize> ! ∅ { ⎇ i % 3usize == 1usize { None } ⇝ { Some(i) } }\n";
+        let rest = "b: &[u8], s: &str, a0: usize, a1: usize) → usize ! ∅ {";
+        if !fields {
+            return format!(
+                "{opt}ƒ scan({rest} n ≔ {l}; μi ≔ 0usize; μleft ≔ {from}; μt ≔ a1; ⟳ {head} {{ {body}}}; left +% i +% t +% n }}\n{}",
+                entry("", "")
+            );
+        }
+        // bộ đếm và cận là TRƯỜNG: qua `&!`, theo giá trị, hoặc cận qua `&` (khi đó chỉ `n` là trường)
+        let shape = g.r.below(3);
+        if shape < 2 && g.r.chance(30) {
+            let call = if shape == 0 {
+                "bump(c); "
+            } else {
+                "bump(&!c); "
+            };
+            body = if g.r.chance(50) {
+                call.to_string() + &body
+            } else {
+                body + call
+            };
+        }
+        if shape < 2 && g.r.chance(20) {
+            body += &format!("n ← {}; ", g.pick(&["a1", "i", "left", "n", "n +% 1usize"]));
+        }
+        // ghi cả cấu trúc, và ghi trường bằng kết quả một lời gọi: giá trị trường đã biết phải bị quên
+        if shape < 2 && g.r.chance(25) {
+            let whole = if shape == 0 { "*c" } else { "c" };
+            let v = g.pick(&["left", "a0", "1usize", "n"]);
+            body += &format!("{whole} ← C {{ left: {v}, n: n }}; ");
+        }
+        if shape < 2 && g.r.chance(25) {
+            let v = g.pick(&["left", "n"]);
+            body += &format!("{v} ← same({v}); ");
+        }
+        let head = if g.r.chance(50) {
+            head.split(" ↓").next().unwrap_or("").to_string()
+        } else {
+            head
+        }
+        .replace(l, "n");
+        let sub = |x: &str| {
+            let mut o = String::new();
+            let mut w = String::new();
+            for ch in x.chars().chain([' ']) {
+                if ch.is_ascii_alphanumeric() {
+                    w.push(ch);
+                    continue;
+                }
+                match w.as_str() {
+                    // tên trường trong `C { left: …, n: … }` giữ nguyên
+                    "left" if shape < 2 && ch != ':' => o.push_str("c.left"),
+                    "n" if ch != ':' => o.push_str("c.n"),
+                    _ => o.push_str(&w),
+                }
+                w.clear();
+                o.push(ch);
+            }
+            o
+        };
+        let (param, arg) =
+            [("c: &!C", "&!c, "), ("μc: C", "c, "), ("c: &C", "&c, ")][shape as usize];
+        let own = if shape == 2 {
+            "μleft ≔ c.left; "
+        } else {
+            ""
+        };
         format!(
-            "ƒ opt(i: usize) → Option<usize> ! ∅ {{ ⎇ i % 3usize == 1usize {{ None }} ⇝ {{ Some(i) }} }}\n\
-             ƒ scan(b: &[u8], s: &str, a0: usize, a1: usize) → usize ! ∅ {{ n ≔ {l}; μi ≔ 0usize; μleft ≔ {from}; μt ≔ a1; \
-             ⟳ {head} {{ {body}}}; left +% i +% t +% n }}\n\
-             ƒ entry(k: usize, a0: usize, a1: usize) → usize ! ∅ {{ s ≔ ⎇ k == 0usize {{ \"\" }} ⇝ {{ ⎇ k == 1usize {{ \"a\" }} ⇝ {{ ⎇ k == 2usize {{ \"xyz\" }} ⇝ {{ \"abcdefgh\" }} }} }}; \
-             scan(s.as_bytes(), s, a0, a1) }}\n"
+            "▢ C {{ left: usize, n: usize }}\n{opt}ƒ same(x: usize) → usize ! ∅ {{ x }}\nƒ bump(c: &!C) ! ∅ {{ c.left ← c.left +% 1usize; c.n ← c.n +% 1usize; }}\n\
+             ƒ scan({param}, {rest} μi ≔ 0usize; μt ≔ a1; {own}⟳ {} {{ {}}}; {} }}\n{}",
+            sub(&head),
+            sub(&body),
+            sub("left +% i +% t +% n"),
+            entry(
+                &format!("b ≔ s.as_bytes(); n ≔ {l}; μc ≔ C {{ left: {from}, n: n }}; "),
+                arg
+            )
         )
     }
 }
 
-#[test]
-fn accepted_length_counters_never_run_forever() {
+fn run(fields: bool) -> (u32, u32, u32) {
     let (mut ok, mut bad, mut lost, mut branchy) = (0u32, 0u32, 0u32, 0u32);
     for seed in 1..=1500u64 {
-        let src = Gen::program(seed);
+        let src = Gen::program(seed, fields);
         let t = common::run(&[("main.gt", src.as_str())]);
         assert!(
             t.report.diagnostics.is_empty(),
@@ -128,7 +204,7 @@ fn accepted_length_counters_never_run_forever() {
             o.report
                 .diagnostics
                 .iter()
-                .all(|d| d.code.as_str() == "E0702"),
+                .all(|d| matches!(d.code.as_str(), "E0701" | "E0702")),
             "#{seed}: {:?}\n{src}",
             o.report.diagnostics
         );
@@ -159,9 +235,24 @@ fn accepted_length_counters_never_run_forever() {
         }
     }
     eprintln!("chấp nhận {ok} (có `⌥`: {branchy}), bác và chạy mãi {bad}, bác nhưng dừng {lost}");
+    (ok, branchy, bad)
+}
+
+#[test]
+fn accepted_length_counters_never_run_forever() {
+    let (ok, branchy, bad) = run(false);
     // tắt phép hợp định nghĩa tương đương: 717; nới nó thành "không chắc cũng nhận": 570
     assert!(
         ok >= 780 && branchy >= 260 && bad >= 500,
+        "chấp nhận {ok}, có `⌥` {branchy}, bác {bad}"
+    );
+}
+
+#[test]
+fn accepted_field_counters_never_run_forever() {
+    let (ok, branchy, bad) = run(true);
+    assert!(
+        ok >= 480 && branchy >= 160 && bad >= 680,
         "chấp nhận {ok}, có `⌥` {branchy}, bác {bad}"
     );
 }
