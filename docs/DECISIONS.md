@@ -1727,3 +1727,5 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Giới hạn bản đầu (fail-closed).** Thành viên trait có thân không được mang hợp đồng `⊳ ⊲ ⋈` (E0311): hàm gọi qua trait không có điểm gọi để kiểm `⊳`. Trait trong lib/core và prelude không dùng.
 
 **KHÔNG làm:** gọi tường minh bản mặc định từ bản ghi đè, supertrait, generics của trait.
+
+**Đột biến (tools/mut.py, mọi ca tự động; `docs/MUT_P2_19.jsonl`).** 44 đột biến trên các dòng mới: 29 bị giết, 14 còn sống, 1 không hợp lệ. Còn sống: `traits.rs:165` (`unsize` bị ghi đè ngay sau đó); `traits.rs:202` (impl của trait không tồn tại đã bị bác trước); `gt-term/lib.rs:706,708,709,715` (không gieo instance cụ thể thì vòng "mẫu generic" bên dưới vẫn đưa thân vào đồ thị; lập luận, chưa chứng minh tương đương); tám ca ở `gt-term/lib.rs:727` (điều kiện có từ trước, chỉ thêm `seeded`) mới chạy với bộ `trait_default`, CHƯA KIỂM với bộ gt-term.
