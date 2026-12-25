@@ -61,3 +61,17 @@ fn dump() {
         );
     }
 }
+
+/// ADR-M8-05: vòng rẽ nhánh lồng nhau từng không hội tụ (cận quan hệ mất ở cạnh lùi được đóng bao dựng lại qua biến khác, lớn thêm mỗi vòng)
+/// tới khi hết `MAX_BLOCK_STEPS` và bỏ mọi quan hệ.
+#[test]
+fn nested_branch_loop_converges_within_the_step_budget() {
+    let r = report(
+        "ƒ f(n: i32, k: i32) → i32 ! ∅ ⊳ n >= 0i32 ⊳ n <= 7i32 ⊳ k >= 0i32 ⊳ k <= 3i32 { μi ≔ 0i32; μj ≔ n; ⟳ i < j ↓ j - i { \
+         ⎇ k < 1i32 - 2i32 { ⎇ j - i > 1i32 { i ← i + 1i32; } ⇝ { ⎇ j > 1i32 { j ← i; } ⇝ { j ← j - k; } } i ← i + 2i32; } \
+         ⇝ { ⎇ j - i > 5i32 { j ← i; } ⇝ { ⎇ j - i > 3i32 { i ← i + 1i32; j ← j + 1i32; } } } } i }\n",
+        "main::f",
+    );
+    assert!(r.ice.is_none(), "{:?}", r.ice);
+    assert!(!r.budget_exhausted, "hết ngân sách bước");
+}

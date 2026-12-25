@@ -1,0 +1,5 @@
+// expect: fail E0324
+// note: ADR-P2-18 — hằng cấu trúc chưa dùng làm pattern được
+▢ P { x: u8 }
+□ ORIGIN: P ≔ P { x: 0u8 };
+ƒ f(p: P) → u8 ! ∅ { ⌥ p { ORIGIN ↦ 1u8, _ ↦ 2u8 } }

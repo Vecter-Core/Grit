@@ -1,0 +1,4 @@
+// expect: fail E0205
+// note: ADR-P2-18 — edition 1 không có hằng làm pattern
+□ N: u8 ≔ 7u8;
+ƒ f(x: u8) → u8 ! ∅ { ⌥ x { N ↦ 1u8, _ ↦ 2u8 } }

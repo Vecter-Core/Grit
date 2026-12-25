@@ -1,0 +1,5 @@
+// expect: fail E0205
+// note: ADR-P2-18 — viết tắt trường vẫn là bind biến, nên vẫn che tên hằng
+▢ P { N: u8 }
+□ N: u8 ≔ 7u8;
+ƒ f(p: P) → u8 ! ∅ { ⌥ p { P { N } ↦ 1u8 } }

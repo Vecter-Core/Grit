@@ -131,6 +131,8 @@ pub(crate) struct Checker<'e, 'a> {
     /// chế độ tham chiếu của pattern đang kiểm (ADR-040): `Some(duy nhất?)`
     pub pat_ref: Option<bool>,
     pub pat_modes: Vec<(NodeId, bool)>,
+    /// ADR-P2-18: pattern hằng của thân này.
+    pub const_pats: Vec<(NodeId, gt_ast::Lit)>,
     /// ép unsize ghi nhận trong thân này (GÓI 12)
     pub unsize: Vec<(NodeId, bool)>,
     /// đang bind biến của pattern đã lỗi: biến nhận kiểu `Err` (chặn lỗi dây chuyền)
@@ -185,6 +187,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             in_const: false,
             pat_ref: None,
             pat_modes: Vec::new(),
+            const_pats: Vec::new(),
             unsize: Vec::new(),
             pat_poison: false,
             guard_collect: false,
@@ -853,6 +856,9 @@ impl<'e, 'a> Checker<'e, 'a> {
         }
         for (n, m) in std::mem::take(&mut self.pat_modes) {
             self.env.out_pat_modes.insert(n, m);
+        }
+        for (n, l) in std::mem::take(&mut self.const_pats) {
+            self.env.out_const_pats.insert(n, l);
         }
         for (n, m) in std::mem::take(&mut self.unsize) {
             self.env.out_unsize.insert(n, m);

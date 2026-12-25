@@ -1,0 +1,4 @@
+// expect: fail E0301
+// note: ADR-P2-18 — kiểu hằng phải trùng kiểu vị trí
+□ BIG: u64 ≔ 7u64;
+ƒ f(x: u8) → u8 ! ∅ { ⌥ x { BIG ↦ 1u8, _ ↦ 2u8 } }

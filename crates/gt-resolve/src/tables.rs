@@ -46,6 +46,8 @@ pub(crate) struct Logical {
 }
 
 pub(crate) struct Tables {
+    /// edition của chương trình (ADR-P2-18: hằng làm pattern từ edition 2).
+    pub edition: u32,
     pub defs: Vec<Def>,
     /// Bảng tên của mỗi định nghĩa (module và enum có nội dung; còn lại rỗng), chỉ mục theo `DefId`.
     pub tables: Vec<BTreeMap<String, Vec<Entry>>>,
@@ -124,6 +126,7 @@ pub(crate) fn seg_name(k: &SegmentKind) -> String {
 impl Tables {
     pub fn new(file_names: Vec<String>, texts: Vec<String>) -> Tables {
         let mut t = Tables {
+            edition: 1,
             defs: Vec::new(),
             tables: Vec::new(),
             uses: Vec::new(),

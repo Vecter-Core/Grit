@@ -784,6 +784,12 @@ impl Env {
             self.dead = true;
             return;
         }
+        // ADR-M8-06: `a ≠ b` và đã biết `a ≤ b` ⇒ `a < b` (đối xứng cho `b ≤ a`)
+        if self.tri_le(a, b, false) == Tri::Yes {
+            self.assume(&Prop::Lt(a.clone(), b.clone()), true);
+        } else if self.tri_le(b, a, false) == Tri::Yes {
+            self.assume(&Prop::Lt(b.clone(), a.clone()), true);
+        }
         let one = I256::from_i128(1);
         let (Some(la), Some(lb)) = (lin(a), lin(b)) else {
             return;
