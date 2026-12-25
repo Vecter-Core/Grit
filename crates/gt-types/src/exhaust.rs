@@ -159,16 +159,18 @@ impl Env<'_> {
         }
     }
 
-    fn describe(&self, ty: &Ty, c: &Ctor) -> String {
+    /// `args`: phản ví dụ của các ô con của hàm tạo `c`.
+    fn describe(&self, ty: &Ty, c: &Ctor, args: &[String]) -> String {
         match (ty, c) {
             (_, Ctor::Bool(b)) => b.to_string(),
+            (Ty::Tuple(_), Ctor::Single) => format!("({})", args.join(", ")),
             (Ty::Adt(d, _), Ctor::Variant(i)) => match self.db.adts.get(d).map(|a| &a.kind) {
                 Some(AdtKind::Enum(vs)) => {
                     let v = &vs[*i];
                     if v.fields.is_empty() {
                         v.name.clone()
                     } else {
-                        format!("{}({})", v.name, vec!["_"; v.fields.len()].join(", "))
+                        format!("{}({})", v.name, args.join(", "))
                     }
                 }
                 _ => "_".to_string(),
@@ -299,7 +301,11 @@ impl Env<'_> {
                             return Some(w);
                         }
                         let rest_w = w.split_off(sub.len());
-                        let head = self.describe(t0, &c);
+                        // không nhánh nào nhắc tới hàm tạo này: mọi giá trị của nó đều thiếu, đừng bịa một giá trị cụ thể
+                        if spec.is_empty() {
+                            w.fill("_".to_string());
+                        }
+                        let head = self.describe(t0, &c, &w);
                         let mut out = vec![head];
                         out.extend(rest_w);
                         return Some(out);
