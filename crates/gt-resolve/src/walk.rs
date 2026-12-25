@@ -4,6 +4,9 @@ use crate::tables::{Found, Tables, Walked, seg_name};
 use gt_ast::*;
 use gt_span::{FileId, Span};
 
+/// Loại tên cũ trong thông báo E0205 khi nó là module-tệp.
+const FILE_MODULE: &str = "tên module (lấy từ tên tệp)";
+
 struct Local {
     name: String,
     id: LocalId,
@@ -207,6 +210,16 @@ impl<'t> Walker<'t> {
         self.generics.iter().rev().find(|g| g.name == n)
     }
 
+    /// Tên `n` ở cấp module là module-tệp: tên lấy từ tên tệp nên không có chỗ nào trong mã viết ra nó.
+    fn is_file_module(&self, n: &str) -> bool {
+        let first = self
+            .scope_containers()
+            .into_iter()
+            .find_map(|c| Some((c, self.t.tables[c.index()].get(n)?.first()?)));
+        matches!(first, Some((c, crate::tables::Entry::Def(d)))
+            if c == self.t.root && self.t.defs[d.index()].kind == DefKind::Module)
+    }
+
     /// Kiểm luật D7 cho một tên mới; báo E0205 nếu che khuất. Trả về `true` nếu hợp lệ.
     fn check_shadow(&mut self, name: &str, span: Span, what: &str) -> bool {
         let prior: Option<(FileId, Span, &str)> = if let Some(l) = self.find_local(name) {
@@ -214,14 +227,23 @@ impl<'t> Walker<'t> {
         } else if let Some(g) = self.find_generic(name) {
             Some((g.file, g.span, "tham số generics"))
         } else {
-            self.module_scope_site(name)
-                .map(|(f, s)| (f, s, "tên cấp module (item, nhập hoặc prelude)"))
+            let kind = if self.is_file_module(name) {
+                FILE_MODULE
+            } else {
+                "tên cấp module (item, nhập hoặc prelude)"
+            };
+            self.module_scope_site(name).map(|(f, s)| (f, s, kind))
         };
         match prior {
             None => true,
             Some((f, s, kind)) => {
                 let msg = format!("{what} `{name}` che khuất {kind} cùng tên (D7: cấm shadowing)");
-                self.err_with("E0205", span, msg, "tên mới", (f, s), "bị che khuất ở đây");
+                let mut prior_label = "bị che khuất ở đây".to_string();
+                if kind == FILE_MODULE {
+                    let file = self.t.fname(f);
+                    prior_label = format!("đầu tệp `{file}`: tên tệp là tên module `{name}`");
+                }
+                self.err_with("E0205", span, msg, "tên mới", (f, s), &prior_label);
                 false
             }
         }

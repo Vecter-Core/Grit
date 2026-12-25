@@ -1223,3 +1223,7 @@ E0407 trên một chỗ kiểu `&!T` nay chỉ cách viết `&!*<chỗ đó>`.
 
 CI của `2adaf740` đỏ ở `test:rig`: `lib/std` và `lib/csv` đã đổi nội dung mà `rig.lock` của 9 dự án chưa cập nhật, và 8 ứng dụng mới chưa có `rig.lock`. Đã chạy `rig lock` cho cả 17. Mọi nhóm test khác của lượt đó xanh.
 Đổi tệp trong `lib/` thì chạy `cargo test -p rig --test rig in_repo` trước khi đẩy.
+
+### E0205 (2026-12-25) — tên trùng tên tệp
+
+Tệp `lexer.gt` có tham số `lexer` bị E0205 với nhãn chỉ vào dòng 1 mà không nói vì sao. Nay thông báo nói tên đó là tên module lấy từ tên tệp.

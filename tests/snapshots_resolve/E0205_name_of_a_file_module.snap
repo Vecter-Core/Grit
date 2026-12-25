@@ -1,0 +1,14 @@
+# E0205_name_of_a_file_module: 1 chẩn đoán
+
+## [1] human
+error[E0205]: tham số `lexer` che khuất tên module (lấy từ tên tệp) cùng tên (D7: cấm shadowing)
+ --> app.gt:1:5
+  |
+1 | ƒ g(lexer: u32) → u32 ! ∅ { lexer }
+  |     ^^^^^ tên mới
+ ::: lexer.gt:1:1
+  |
+1 | ◈ ƒ next(x: u32) → u32 ! ∅ { x +% 1 }
+  | - đầu tệp `lexer.gt`: tên tệp là tên module `lexer`
+## [1] json
+{"code":"E0205","level":"error","message":"tham số `lexer` che khuất tên module (lấy từ tên tệp) cùng tên (D7: cấm shadowing)","file":"app.gt","span":{"start":{"offset":5,"line":1,"col":5},"end":{"offset":10,"line":1,"col":10}},"span_label":"tên mới","labels":[{"file":"lexer.gt","span":{"start":{"offset":0,"line":1,"col":1},"end":{"offset":0,"line":1,"col":1}},"message":"đầu tệp `lexer.gt`: tên tệp là tên module `lexer`"}],"notes":[],"suggestions":[]}
