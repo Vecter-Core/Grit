@@ -1829,3 +1829,14 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Vì sao đúng.** Ép nới rộng giữ nguyên giá trị toán học, mà biến thể được chứng minh trên giá trị toán học.
 
 **Kiểm chứng.** `gt-term/tests/cast_variant.rs` (đỏ trước khi sửa; ca âm: thu hẹp, đổi dấu cùng số bit, vòng không tiến). Chẩn đoán JSON trên 1 835 tệp `.gt` trùng từng byte. Đột biến (`tools/mut.py`, `docs/MUT_M8_10.jsonl`, 100% tự động): 11, bị giết 10, còn sống 1 (`>=` → `>`, tức từ chối ép sang chính kiểu đó); đã thêm ca thử và chạy lại đột biến đó: bị giết.
+
+## ADR-M8-11 — Biến `μ` lấy từ `len()` giữ tên của chính nó (2026-12-25; tìm nhị phân, do luồng pattern báo)
+
+**Bối cảnh.** `μhi ≔ a.len(); ⟳ lo < hi { mid ≔ …; một nhánh bất kỳ; … hi ← mid }` bị E0701/E0702, còn `n ≔ a.len(); μhi ≔ n` thì xanh.
+
+**Nguyên nhân.** M7 gắn cho đích của lời gọi `len()` định nghĩa "bằng nguyên tử độ dài" kể cả khi đích là biến `μ`. Lượt đầu, `lo < hi` được ghi thành `lo < len(a)`; sau `hi ← mid` là `lo < hi`; điểm hợp lấy giao nên mất cả hai.
+
+**Quyết định.** Chỉ đích gán đúng một lần (tạm, giá trị trả về, biến bất biến) mang định nghĩa đó, như mọi phép gán khác. Quan hệ `hi = len(a)` vẫn nằm trong zone.
+
+**Kiểm chứng.** `gt-term/tests/length_bound.rs` (đỏ trước khi sửa; ca âm: `lo ← mid` đứng yên, `hi` bị đặt lại). Chẩn đoán JSON trên 1 851 tệp `.gt` trùng từng byte.
+

@@ -39,9 +39,15 @@ fn a_bound_initialised_from_a_length_keeps_facts_about_itself() {
     let step = "⎇ a[mid] < k { lo ← mid + 1usize; } ⇝ { hi ← mid; }";
     for f in [
         // tìm nhị phân có trả sớm
-        format!("ƒ f(a: &[u64], k: u64) → Option<usize> ! ∅ {{ μlo ≔ 0usize; μhi ≔ a.len(); ⟳ lo < hi {{ {body} ⎇ a[mid] == k {{ ⏎ Some(mid); }} {step} }} None }}"),
-        format!("ƒ f(a: &[u64], k: u64) → u64 ! ∅ {{ μlo ≔ 0usize; μhi ≔ a.len(); ⟳ lo < hi ↓ hi - lo {{ {body} ⎇ k == 0u64 {{ }} {step} }} 0u64 }}"),
-        format!("ƒ f(a: &[u64], k: u64) → u64 ! ∅ {{ μlo ≔ 0usize; μhi ≔ a.len(); ⟳ lo < hi {{ {body} {step} ⎇ k == 0u64 {{ ⊠; }} }} 0u64 }}"),
+        format!(
+            "ƒ f(a: &[u64], k: u64) → Option<usize> ! ∅ {{ μlo ≔ 0usize; μhi ≔ a.len(); ⟳ lo < hi {{ {body} ⎇ a[mid] == k {{ ⏎ Some(mid); }} {step} }} None }}"
+        ),
+        format!(
+            "ƒ f(a: &[u64], k: u64) → u64 ! ∅ {{ μlo ≔ 0usize; μhi ≔ a.len(); ⟳ lo < hi ↓ hi - lo {{ {body} ⎇ k == 0u64 {{ }} {step} }} 0u64 }}"
+        ),
+        format!(
+            "ƒ f(a: &[u64], k: u64) → u64 ! ∅ {{ μlo ≔ 0usize; μhi ≔ a.len(); ⟳ lo < hi {{ {body} {step} ⎇ k == 0u64 {{ ⊠; }} }} 0u64 }}"
+        ),
     ] {
         assert_eq!(codes(&program(&f)), Vec::<String>::new(), "{f}");
     }
