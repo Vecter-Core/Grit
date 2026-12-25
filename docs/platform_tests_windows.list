@@ -1812,3 +1812,4 @@ rigc_tree
 rigc_library_shadowing
 hintx_other_mistakes_get_no_unrelated_hint
 hintx_rust_habits_get_the_grit_spelling
+accepted_length_counters_never_run_forever
