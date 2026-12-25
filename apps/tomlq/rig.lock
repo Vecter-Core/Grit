@@ -1,0 +1,30 @@
+# rig.lock — tạo bởi `rig lock`; KHÔNG sửa tay. Băm nội dung từng gói; lệch ⇒ rig từ chối build.
+version = 1
+
+[[package]]
+name = "json"
+version = "0.1.0"
+source = "path"
+deps = ["std"]
+hash = "sha256:5e19117f71f2dd6ad5718340b21df811cf8bac2cf3d680690b352d61a99fc3a6"
+
+[[package]]
+name = "std"
+version = "0.1.0"
+source = "path"
+deps = []
+hash = "sha256:d9e833dcecfe6c99a7b64c2e85a246eafa487a32750f7867c4a21dbfa85f898e"
+
+[[package]]
+name = "toml"
+version = "0.1.0"
+source = "path"
+deps = ["json", "std"]
+hash = "sha256:1f818f9bf9b395b82d87f91ff04209a666d8dbd4ae312ad423850e01149288fe"
+
+[[package]]
+name = "tomlq"
+version = "0.1.0"
+source = "root"
+deps = ["std", "toml"]
+hash = "sha256:086784bbdd89a1d25d16dd063b26401952fbf0bdd6666589b8e94b041367d977"

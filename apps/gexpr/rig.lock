@@ -1,0 +1,23 @@
+# rig.lock — tạo bởi `rig lock`; KHÔNG sửa tay. Băm nội dung từng gói; lệch ⇒ rig từ chối build.
+version = 1
+
+[[package]]
+name = "gexpr"
+version = "0.1.0"
+source = "root"
+deps = ["gritlex", "std"]
+hash = "sha256:bfdc68f7c44008a4fd5bef984a42bd964f22131e6f72a623327eac90cc39c0f4"
+
+[[package]]
+name = "gritlex"
+version = "0.1.0"
+source = "path"
+deps = ["std"]
+hash = "sha256:f794f5ce87d6f3a45f00e586e173efe0d5a1a7b8e63de3d7297716bdaa0d4e9f"
+
+[[package]]
+name = "std"
+version = "0.1.0"
+source = "path"
+deps = []
+hash = "sha256:d9e833dcecfe6c99a7b64c2e85a246eafa487a32750f7867c4a21dbfa85f898e"

@@ -1,0 +1,16 @@
+# rig.lock — tạo bởi `rig lock`; KHÔNG sửa tay. Băm nội dung từng gói; lệch ⇒ rig từ chối build.
+version = 1
+
+[[package]]
+name = "sheet"
+version = "0.1.0"
+source = "root"
+deps = ["std"]
+hash = "sha256:dc0193e8b7421edcc511c42d9ebbf285f720f60609220c57edc487a74af3befa"
+
+[[package]]
+name = "std"
+version = "0.1.0"
+source = "path"
+deps = []
+hash = "sha256:d9e833dcecfe6c99a7b64c2e85a246eafa487a32750f7867c4a21dbfa85f898e"

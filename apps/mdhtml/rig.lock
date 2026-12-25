@@ -1,0 +1,16 @@
+# rig.lock — tạo bởi `rig lock`; KHÔNG sửa tay. Băm nội dung từng gói; lệch ⇒ rig từ chối build.
+version = 1
+
+[[package]]
+name = "mdhtml"
+version = "0.1.0"
+source = "root"
+deps = ["std"]
+hash = "sha256:b9ff8d0e66d275260a61d6887af491c4e6f259610be80f6bd3007ab252e06ca7"
+
+[[package]]
+name = "std"
+version = "0.1.0"
+source = "path"
+deps = []
+hash = "sha256:d9e833dcecfe6c99a7b64c2e85a246eafa487a32750f7867c4a21dbfa85f898e"

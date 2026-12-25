@@ -1217,3 +1217,9 @@ E0407 trên một chỗ kiểu `&!T` nay chỉ cách viết `&!*<chỗ đó>`.
 - 19 chương trình đọc chỉ số trong trường (17 cái đổi trường trước khi đọc) cho cùng kết quả ở `--checks=all` và `--checks=proven`: 16 abort, 2 chạy đúng, 1 bị E0403.
 - 1.926 tệp: không tệp cũ nào đổi phán quyết, 16 tệp bớt ghi chú giữ kiểm. `x.a[k]` với `x.a` là mảng nay được chứng minh vì độ dài nằm ở kiểu.
 - Tắt từng phần (tay): bỏ quên khi ghi trường, hoặc trộn `l.f` với `(*l).f`, thì oracle/hồi quy đỏ. Bỏ `purge` của `Def::Len` hoặc coi mọi `Def::Len` là bằng nhau thì vẫn xanh: MIR luôn đọc độ dài ngay trong khối vừa mượn, nên hai chỗ này chỉ là phòng xa.
+- `gt-invcheck` cũng biết độ dài mảng trong trường, nên chế độ `cross` xác nhận 578/763 kiểm tra M7 xoá (trước khi dạy: 566/763, dưới ngưỡng 452/609).
+
+### LOCK (2026-12-25) — khoá gói của ứng dụng
+
+CI của `2adaf740` đỏ ở `test:rig`: `lib/std` và `lib/csv` đã đổi nội dung mà `rig.lock` của 9 dự án chưa cập nhật, và 8 ứng dụng mới chưa có `rig.lock`. Đã chạy `rig lock` cho cả 17. Mọi nhóm test khác của lượt đó xanh.
+Đổi tệp trong `lib/` thì chạy `cargo test -p rig --test rig in_repo` trước khi đẩy.
