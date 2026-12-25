@@ -7,9 +7,12 @@ impl<'e, 'a> Checker<'e, 'a> {
     /// Pattern PHÁ CẤU TRÚC (biến thể, struct, tuple; kể cả tên trần phân giải thành biến thể không trường).
     pub(crate) fn destructures(&self, p: &Pattern) -> bool {
         match &p.kind {
-            PatternKind::Variant { .. } | PatternKind::Struct { .. } | PatternKind::Tuple(_) => {
-                true
-            }
+            // ADR-P2-18: `m::MAX` có dạng biến thể nhưng là pattern hằng, khớp như literal (không phá cấu trúc)
+            PatternKind::Variant { path, .. } => !matches!(
+                self.env.res.uses.get(&path.id),
+                Some(Res::Def(vd)) if self.env.defs()[vd.index()].kind == DefKind::Const
+            ),
+            PatternKind::Struct { .. } | PatternKind::Tuple(_) => true,
             // Or phá cấu trúc nếu BẤT KỲ alternative nào phá (khớp qua tham chiếu theo ADR-040 áp cho cả Or)
             PatternKind::Or(alts) => alts.iter().any(|a| self.destructures(a)),
             PatternKind::Binding(ident) => matches!(
@@ -111,6 +114,17 @@ impl<'e, 'a> Checker<'e, 'a> {
                     }
                     self.variant_pat(p, vd, &[], ty)
                 }
+                Some(Res::Def(vd)) if self.env.defs()[vd.index()].kind == DefKind::Const => {
+                    if p.mutable {
+                        self.err(
+                            "E0301",
+                            p.id,
+                            p.span,
+                            format!("`μ` chỉ đặt trước tên biến, `{}` là hằng", ident.name),
+                        );
+                    }
+                    self.const_pat(p, vd, ty)
+                }
                 _ => {
                     self.declare_pat(ident, ty.clone(), p.mutable);
                     XPat::Wild
@@ -125,6 +139,14 @@ impl<'e, 'a> Checker<'e, 'a> {
             PatternKind::Variant { path, args } => match self.env.res.uses.get(&path.id).cloned() {
                 Some(Res::Def(vd)) if self.env.defs()[vd.index()].kind == DefKind::Variant => {
                     self.variant_pat(p, vd, args, ty)
+                }
+                // ADR-P2-18: `m::MAX` (đường dẫn không đối số) tới hằng
+                Some(Res::Def(vd))
+                    if self.env.edition >= 2
+                        && args.is_empty()
+                        && self.env.defs()[vd.index()].kind == DefKind::Const =>
+                {
+                    self.const_pat(p, vd, ty)
                 }
                 Some(Res::Err) | None => {
                     self.bind_all(args);
@@ -185,7 +207,8 @@ impl<'e, 'a> Checker<'e, 'a> {
             | PatternKind::Range { .. } => false,
             PatternKind::Binding(ident) => !matches!(
                 self.env.res.uses.get(&ident.id),
-                Some(Res::Def(vd)) if self.env.defs()[vd.index()].kind == DefKind::Variant
+                Some(Res::Def(vd))
+                    if matches!(self.env.defs()[vd.index()].kind, DefKind::Variant | DefKind::Const)
             ),
             PatternKind::Variant { args, .. } => args.iter().any(|a| self.pat_binds(a)),
             PatternKind::Struct { fields, .. } => fields
@@ -257,6 +280,40 @@ impl<'e, 'a> Checker<'e, 'a> {
             ),
         );
         true
+    }
+
+    /// ADR-P2-18: pattern hằng ≡ pattern literal mang giá trị của hằng (tính tĩnh); ghi literal đó cho M5.
+    fn const_pat(&mut self, p: &Pattern, d: DefId, ty: &Ty) -> XPat {
+        let Some(declared) = self.env.db.consts.get(&d).cloned() else {
+            self.err(
+                "E0324",
+                p.id,
+                p.span,
+                "hằng này không dùng làm pattern được".to_string(),
+            );
+            return XPat::Wild;
+        };
+        if !self.infer.unify(&declared, ty) {
+            self.pat_mismatch(p, ty, &declared);
+            return XPat::Wild;
+        }
+        let Some((negative, kind)) = self.env.const_pattern_value(d) else {
+            self.err(
+                "E0324",
+                p.id,
+                p.span,
+                "hằng này không dùng làm pattern được: cần kiểu số nguyên, `bool` hoặc `char`, giá trị là literal, hằng khác, `-` một ngôi hoặc `+ - *`, không tràn kiểu (đường thoát: bind một tên rồi so trong guard `⎇ x == HẰNG`)".to_string(),
+            );
+            return XPat::Wild;
+        };
+        let l = Lit {
+            id: p.id,
+            span: p.span,
+            negative,
+            kind,
+        };
+        self.const_pats.push((p.id, l.clone()));
+        self.lit_pat(p, &l, ty)
     }
 
     fn lit_pat(&mut self, p: &Pattern, l: &Lit, ty: &Ty) -> XPat {

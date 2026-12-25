@@ -1,0 +1,4 @@
+// expect: fail E0322
+// note: ADR-P2-16 — 65 tổ hợp alternative có bind vượt giới hạn 64
+⊔ E { X(u64), Y(u64) }
+ƒ f(t: (E,E,E,E,E,E)) → u64 ! ∅ { ⌥ t { (E::X(a0) | E::Y(a0),E::X(a1) | E::Y(a1),E::X(a2) | E::Y(a2),E::X(a3) | E::Y(a3),E::X(a4) | E::Y(a4),E::X(a5) | E::Y(a5)) | (E::X(a0),E::X(a1),E::X(a2),E::X(a3),E::X(a4),E::X(a5)) ↦ a0 } }

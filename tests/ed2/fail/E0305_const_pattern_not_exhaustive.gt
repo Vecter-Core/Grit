@@ -1,0 +1,5 @@
+// expect: fail E0305
+// note: ADR-P2-18 — hằng tham gia vét cạn đúng theo giá trị: còn thiếu 2..=255
+□ ZERO: u8 ≔ 0u8;
+□ ONE: u8 ≔ 1u8;
+ƒ f(x: u8) → u8 ! ∅ { ⌥ x { ZERO ↦ 1u8, ONE ↦ 2u8 } }

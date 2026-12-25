@@ -257,6 +257,28 @@ impl Builder<'_> {
         out
     }
 
+    /// Pattern literal: nhảy `fail` nếu giá trị ở `place` khác literal.
+    fn lit_test(&mut self, l: &gt_ast::Lit, place: &Place, ty: &Ty, fail: BasicBlock) -> R<()> {
+        let c = self.lit_const(l, ty)?;
+        let next = self.new_block();
+        self.switch_rv(
+            Rvalue::BinaryOp(BinOp::Eq, Operand::Copy(place.clone()), Operand::Const(c)),
+            Ty::Bool,
+            vec![(0, fail)],
+            next,
+        )?;
+        self.cur = next;
+        Ok(())
+    }
+
+    /// Pattern hằng (ADR-P2-18): M4 đã tính giá trị thành literal.
+    fn const_test(&mut self, id: NodeId, place: &Place, ty: &Ty, fail: BasicBlock) -> R<()> {
+        let Some(l) = self.t.const_pats.get(&id).cloned() else {
+            return ice("pattern hằng thiếu giá trị sau M4");
+        };
+        self.lit_test(&l, place, ty, fail)
+    }
+
     /// Guard `⎇ cond` (ADR-P2-15): sai thì nhảy `fail`, đúng thì đi tiếp ở `self.cur`.
     /// Suốt lúc tính guard giữ một mượn CHUNG trên chỗ đang khớp (`FakeRead` sau guard giữ khoản mượn sống)
     /// (và trên từng tham chiếu mà chỗ đó đi qua) để M6 từ chối gán, `&!` và move trên chúng. Tạm của guard drop ngay trong frame riêng; biến của nhánh đều `Copy` (E0323).
@@ -446,9 +468,11 @@ impl Builder<'_> {
     /// Pattern phá cấu trúc (khớp luật của gt-types `destructures`).
     fn destructures(&self, p: &Pattern) -> bool {
         match &p.kind {
-            PatternKind::Variant { .. } | PatternKind::Struct { .. } | PatternKind::Tuple(_) => {
-                true
-            }
+            PatternKind::Variant { path, .. } => !matches!(
+                self.res_of(path.id),
+                Some(Res::Def(vd)) if self.t.defs()[vd.index()].kind == DefKind::Const
+            ),
+            PatternKind::Struct { .. } | PatternKind::Tuple(_) => true,
             // khớp luật của gt-types `destructures`: Or phá cấu trúc nếu bất kỳ alternative nào phá
             PatternKind::Or(alts) => alts.iter().any(|a| self.destructures(a)),
             PatternKind::Binding(ident) => matches!(
@@ -543,6 +567,9 @@ impl Builder<'_> {
                 Some(Res::Def(vd)) if self.t.defs()[vd.index()].kind == DefKind::Variant => {
                     self.variant_test(vd, &[], place, ty, mode, fail, binds)
                 }
+                _ if self.t.const_pats.contains_key(&p.id) => {
+                    self.const_test(p.id, place, ty, fail)
+                }
                 _ => {
                     let Some(&id) = self.t.resolve.decls.get(&ident.id) else {
                         return ice(format!("binding `{}` không có định danh", ident.name));
@@ -557,18 +584,7 @@ impl Builder<'_> {
                     Ok(())
                 }
             },
-            PatternKind::Lit(l) => {
-                let c = self.lit_const(l, ty)?;
-                let next = self.new_block();
-                self.switch_rv(
-                    Rvalue::BinaryOp(BinOp::Eq, Operand::Copy(place.clone()), Operand::Const(c)),
-                    Ty::Bool,
-                    vec![(0, fail)],
-                    next,
-                )?;
-                self.cur = next;
-                Ok(())
-            }
+            PatternKind::Lit(l) => self.lit_test(l, place, ty, fail),
             PatternKind::Range {
                 start,
                 end,
@@ -602,6 +618,9 @@ impl Builder<'_> {
                     self.cur = next;
                 }
                 Ok(())
+            }
+            PatternKind::Variant { .. } if self.t.const_pats.contains_key(&p.id) => {
+                self.const_test(p.id, place, ty, fail)
             }
             PatternKind::Variant { path, args } => match self.res_of(path.id) {
                 Some(Res::Def(vd)) if self.t.defs()[vd.index()].kind == DefKind::Variant => {

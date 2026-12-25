@@ -19,6 +19,8 @@
   v[1usize] ← v[0usize] +% v[2usize];
   v[v.len() - 1usize] ← v[1usize] *% 2u64;
   bump(&!v[0usize]);
+  // chỉ số được tính TRƯỚC khi mượn `&!`, nên đọc được `v` (cả đường không ghi trực tiếp)
+  bump(&!v[v.len() - 1usize]);
   first(&!v);
   μp ≔ Vec::new(&ar);
   p.push(P { a: 1u64, b: 2u64 });

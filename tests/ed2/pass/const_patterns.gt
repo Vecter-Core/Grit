@@ -1,0 +1,28 @@
+// expect: pass
+// note: ADR-P2-18 — hằng làm pattern: trần, qua module, hằng tính từ hằng, số âm, bool, char, lồng trong biến thể/tuple/or
+▦ lim {
+  ◈ □ TOP: u8 ≔ 255u8;
+}
+□ ZERO: u8 ≔ 0u8;
+□ ONE: u8 ≔ ZERO + 1u8;
+□ NEG: i8 ≔ -128i8;
+□ ON: bool ≔ true;
+□ OFF: bool ≔ false;
+□ A: char ≔ 'a';
+ƒ byte(x: u8) → u64 ! ∅ { ⌥ x { ZERO ↦ 1u64, ONE ↦ 2u64, 2..=254 ↦ 3u64, lim::TOP ↦ 4u64 } }
+ƒ flag(b: bool) → u64 ! ∅ { ⌥ b { ON ↦ 1u64, OFF ↦ 2u64 } }
+ƒ rest(x: i8, c: char, o: Option<u8>) → u64 ! ∅ {
+  ⌥ (x, c, o) {
+    (NEG, A, Some(ONE | lim::TOP)) ↦ 1u64,
+    (NEG, _, _) ↦ 2u64,
+    (_, A, _) ↦ 3u64,
+    _ ↦ 4u64,
+  }
+}
+▢ P { k: u8 }
+ƒ field(p: P) → u64 ! ∅ { ⌥ p { P { k: ONE } ↦ 1u64, P { k } ↦ k as u64 } }
+ƒ main() → u64 ! ∅ {
+  byte(0u8) + byte(1u8) * 10u64 + byte(9u8) * 100u64 + byte(255u8) * 1000u64 + flag(false) * 10000u64
+    + rest(-128i8, 'a', Some(255u8)) * 100000u64 + rest(0i8, 'a', None) * 1000000u64
+    + field(P { k: 1u8 }) * 10000000u64 + field(P { k: 7u8 }) * 100000000u64
+}

@@ -826,7 +826,17 @@ impl<'t> Walker<'t> {
             | PatternKind::Rest
             | PatternKind::Lit(_)
             | PatternKind::Range { .. } => {}
-            PatternKind::Binding(ident) => self.bind(ident, seen),
+            // ADR-P2-18 (edition 2): tên trần phân giải tới `□` là pattern hằng, không bind. Viết tắt trường `P { x }` không đi qua đây.
+            PatternKind::Binding(ident) => {
+                if self.t.edition >= 2
+                    && let Found::Def(d) = self.module_scope_lookup(&ident.name)
+                    && self.t.defs[d.index()].kind == DefKind::Const
+                {
+                    self.record(ident.id, &ident.name, Res::Def(d));
+                } else {
+                    self.bind(ident, seen);
+                }
+            }
             PatternKind::Variant { path, args } => {
                 self.resolve_path(path);
                 for a in args {
@@ -837,6 +847,12 @@ impl<'t> Walker<'t> {
                 self.resolve_path(path);
                 for f in fields {
                     match &f.pattern {
+                        // viết tắt `P { x }` được parser hạ thành `x: x` cùng span (RESX-3): luôn là bind, không phải pattern hằng
+                        Some(Pattern {
+                            kind: PatternKind::Binding(ident),
+                            span,
+                            ..
+                        }) if *span == f.name.span => self.bind(ident, seen),
                         Some(sub) => self.pat(sub, seen),
                         None => self.bind(&f.name, seen),
                     }

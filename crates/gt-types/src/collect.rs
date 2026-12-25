@@ -1,11 +1,14 @@
 //! Nạp định nghĩa kiểu: ADT, trait, alias, hàm, hằng, impl; hạ kiểu AST → `Ty`; lang item (`#lang`).
 use crate::region::{self, RegionRef, RegionSig};
-use crate::ty::{ParamId, SELF_INDEX, Ty};
+use crate::ty::{IntTy, ParamId, SELF_INDEX, Ty};
 use gt_ast::*;
 use gt_diag::{Applicability, Code, Diagnostic, Suggestion};
 use gt_resolve::{Def, DefId, DefKind, Res, ResolveOutput};
 use gt_span::{FileId, Span};
 use std::collections::BTreeMap;
+
+/// Số nút biểu thức được thăm khi tính giá trị một hằng dùng làm pattern (ADR-P2-18).
+const CONST_PATTERN_FUEL: u32 = 4096;
 
 pub(crate) const PRELUDE_FILE: u32 = u32::MAX;
 
@@ -212,6 +215,8 @@ pub(crate) struct Env<'a> {
     pub out_methods: BTreeMap<NodeId, crate::traits::MethodRes>,
     /// Chế độ tham chiếu (ADR-040) tại mỗi pattern phá cấu trúc nơi chế độ BẬT: `NodeId` → `duy nhất?`.
     pub out_pat_modes: BTreeMap<NodeId, bool>,
+    /// ADR-P2-18: pattern hằng → literal mang giá trị của hằng (M5 hạ như pattern literal).
+    pub out_const_pats: BTreeMap<NodeId, gt_ast::Lit>,
     /// Ép unsize `&[T; N]` → `&[T]` tại nút (GÓI 12): `NodeId` → đích `&!`?
     pub out_unsize: BTreeMap<NodeId, bool>,
     /// Bảng region của từng chữ ký (M4.5).
@@ -255,6 +260,7 @@ impl<'a> Env<'a> {
             out_locals: BTreeMap::new(),
             out_methods: BTreeMap::new(),
             out_pat_modes: BTreeMap::new(),
+            out_const_pats: BTreeMap::new(),
             out_unsize: BTreeMap::new(),
             signatures: BTreeMap::new(),
             region_sigs: BTreeMap::new(),
@@ -841,6 +847,113 @@ impl<'a> Env<'a> {
             }
             _ => None,
         }
+    }
+
+    /// ADR-P2-18: giá trị tĩnh của `■` dùng làm pattern, dưới dạng (âm?, literal). `None` = không dùng được (kiểu khác số nguyên/`bool`/`char`,
+    /// biểu thức ngoài tập cho phép, tràn kiểu đã khai, hoặc chuỗi hằng sâu quá 32). KHÔNG BAO GIỜ đoán giá trị.
+    pub(crate) fn const_pattern_value(&mut self, d: DefId) -> Option<(bool, LitKind)> {
+        let ty = self.db.consts.get(&d)?.clone();
+        let node = self.defs()[d.index()].node;
+        let item: &'a Item = self.items.get(&node)?.item;
+        let ItemKind::Const(c) = &item.kind else {
+            return None;
+        };
+        if let Ty::Int(it) = ty {
+            let mut fuel = CONST_PATTERN_FUEL;
+            match self.const_int(&c.value, it, 0, &mut fuel) {
+                Some(v) => Some((v < 0, LitKind::Int(v.unsigned_abs().to_string()))),
+                // `const_int` tính trong `i128`: literal `u128` lớn hơn thế đi theo đường chép nguyên (chỉ literal hoặc hằng khác)
+                None => self.const_scalar(&c.value, &ty, 0),
+            }
+        } else if matches!(ty, Ty::Bool | Ty::Char) {
+            self.const_scalar(&c.value, &ty, 0)
+        } else {
+            None
+        }
+    }
+
+    /// Hằng được trỏ tới bởi một đường dẫn, chỉ khi cùng kiểu `ty`.
+    fn const_target(&self, p: &gt_ast::Path, ty: &Ty) -> Option<&'a Expr> {
+        let Some(Res::Def(d)) = self.res.uses.get(&p.id) else {
+            return None;
+        };
+        if self.db.consts.get(d) != Some(ty) {
+            return None;
+        }
+        let item: &'a Item = self.items.get(&self.defs()[d.index()].node)?.item;
+        let ItemKind::Const(c) = &item.kind else {
+            return None;
+        };
+        Some(&c.value)
+    }
+
+    fn const_scalar(&self, e: &'a Expr, ty: &Ty, depth: u32) -> Option<(bool, LitKind)> {
+        if let ExprKind::Path(p) = &e.kind {
+            return if depth < 32 {
+                self.const_scalar(self.const_target(p, ty)?, ty, depth + 1)
+            } else {
+                None
+            };
+        }
+        let ExprKind::Lit(l) = &e.kind else {
+            return None;
+        };
+        let same = (matches!(l.kind, LitKind::Bool(_)) && *ty == Ty::Bool)
+            || (matches!(l.kind, LitKind::Char(_)) && *ty == Ty::Char)
+            || (matches!(l.kind, LitKind::Int(_)) && *ty == Ty::Int(IntTy::U128) && !l.negative);
+        same.then(|| (false, l.kind.clone()))
+    }
+
+    /// Giá trị của biểu thức hằng kiểu `it`; mỗi bước phải nằm trong phạm vi của `it` (và của `i128`).
+    /// `fuel`: số nút còn được thăm (độ sâu 32 không chặn bề rộng: mỗi hằng có thể nhắc hằng kế nhiều lần).
+    fn const_int(&self, e: &'a Expr, it: IntTy, depth: u32, fuel: &mut u32) -> Option<i128> {
+        if depth >= 32 {
+            return None;
+        }
+        *fuel = fuel.checked_sub(1)?;
+        let v = if let ExprKind::Lit(l) = &e.kind {
+            let LitKind::Int(s) = &l.kind else {
+                return None;
+            };
+            let (mag, _) = parse_int_literal(s)?;
+            if l.negative {
+                0i128.checked_sub_unsigned(mag)?
+            } else if mag <= i128::MAX.unsigned_abs() {
+                mag as i128
+            } else {
+                return None;
+            }
+        } else if let ExprKind::Path(p) = &e.kind {
+            self.const_int(self.const_target(p, &Ty::Int(it))?, it, depth + 1, fuel)?
+        } else if let ExprKind::Unary {
+            op: UnaryOp::Neg,
+            operand,
+        } = &e.kind
+        {
+            self.const_int(operand, it, depth + 1, fuel)?
+                .checked_neg()?
+        } else if let ExprKind::Binary { op, lhs, rhs } = &e.kind {
+            let a = self.const_int(lhs, it, depth + 1, fuel)?;
+            let b = self.const_int(rhs, it, depth + 1, fuel)?;
+            if matches!(op, BinaryOp::Add) {
+                a.checked_add(b)?
+            } else if matches!(op, BinaryOp::Sub) {
+                a.checked_sub(b)?
+            } else if matches!(op, BinaryOp::Mul) {
+                a.checked_mul(b)?
+            } else {
+                return None;
+            }
+        } else {
+            return None;
+        };
+        let bits = it.bits();
+        let fits = if it.signed() {
+            bits >= 128 || (-(1i128 << (bits - 1)) <= v && v < (1i128 << (bits - 1)))
+        } else {
+            v >= 0 && (bits >= 127 || v < (1i128 << bits))
+        };
+        fits.then_some(v)
     }
 
     /// `usize` viết thẳng hoặc qua bí danh `≡`.
