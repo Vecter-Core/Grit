@@ -1128,3 +1128,8 @@ Chọn bảo thủ (REVC-02): lời gọi giá trị hàm trong hợp đồng co
 
 12 đột biến gài tay, mỗi cái chạy cả kho mẫu. 8 chết: ba nhờ test mới (`e0317_tripling_just_under_cap` nay đúng cận 10.000 instance; `E0301_mono_unresolved_contract`; `unfinished_congruence_on_back_edge_is_not_an_invariant` cho `gt-invcheck/src/lib.rs:768`, chỉ quan sát được khi bật `int_cuts`, mặc định tắt), năm nhờ mẫu sẵn có.
 4 tương đương trên mã hiện tại: `mono.rs:107` (`||`→`&&`, `select_impl` kiểm lại), `mono.rs:142` (`any`→`all`, mọi hợp đồng generic có một tham số kiểu; XÉT LẠI khi thêm hợp đồng nhiều tham số), `lower.rs:5134` và `5135` (thân prelude chỉ có `Pre`/`Post`).
+
+### VARSTEP, WIDEN (2026-12-24) — vòng lặp có bước là biến; FB-WIDEN-1
+
+Nguồn: GAPX3 (`n ← n - min(n, 30)` bị E0702). Mở rộng R9 §3: `v := v + r` với `r` nhiều biến khác `v` dịch quan hệ zone của `v` đi một lượng trong khoảng của `r` trước phép gán (`step_range`, `gt-oblig/src/env.rs`). Nhận thêm `n ← n - d` khi `d ≥ 1` đến từ `⊳`, `⊲`, nhánh, phép chia. Mẫu: `varstep_loops`; năm mẫu fail `E0702_varstep_*` (bước 0, bước âm, bước bị gán lại, lùi rồi tiến, trừ quấn vòng). `std::min` vẫn bị từ chối vì không hứa kết quả > 0.
+Thông báo E0702 nay nói "không chứng minh được" và nêu dạng cận dưới mà bộ chứng minh hiểu.

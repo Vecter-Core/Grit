@@ -403,7 +403,7 @@ Từ 2026-11-30 (Kiểm kê GĐ1) bộ giải cũng biết `x ← k·x + c` vớ
 ```
 
 ```text
-error[E0702]: biến thể `↓` không giảm nghiêm ngặt qua mỗi vòng hoặc không bị chặn dưới (≥ 0)
+error[E0702]: không chứng minh được biến thể `↓` luôn ≥ 0 và giảm ít nhất 1 qua mỗi vòng; …
 ```
 
 Chương trình hợp lệ nhưng chưa chứng minh được: dùng mẫu **nhiên liệu** (fuel). Bạn cấp một ngân sách số vòng, đưa nó vào điều kiện và vào `↓`; nó giảm đúng 1 mỗi vòng nên *luôn* chứng minh được. Sau vòng lặp gọi `core::fuel_left(fuel)`: nếu nhiên liệu cạn (bằng 0) thì chương trình abort với `fuel_exhausted` thay vì chạy mãi hay trả kết quả cụt.

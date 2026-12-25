@@ -1603,7 +1603,7 @@ pub fn check_termination(
                 None => false,
             };
             let mut msg =
-                "biến thể `↓` không giảm nghiêm ngặt qua mỗi vòng hoặc không bị chặn dưới (≥ 0)"
+                "không chứng minh được biến thể `↓` luôn ≥ 0 và giảm ít nhất 1 qua mỗi vòng; bước giảm cần cận dưới ≥ 1 thấy được ở đây: hằng, `⊳ d > 0`, `⊲ result > 0` của hàm được gọi, hoặc nhánh `⎇ d > 0`"
                     .to_string();
             if need > gt_oblig::analysis::GHOST_MAX_VARS || dropped {
                 msg.push_str(&format!(
@@ -1622,7 +1622,7 @@ pub fn check_termination(
             "E0702",
             node,
             Span::new(span.0, span.1.max(span.0)),
-            "lời gọi đệ quy không làm biến thể `↓` giảm nghiêm ngặt (hoặc không bị chặn dưới ≥ 0); trong đệ quy tương hỗ, lời gọi giữ nguyên biến thể chỉ được khi không tạo thành chu trình toàn lời gọi giữ nguyên".to_string(),
+            "không chứng minh được lời gọi đệ quy làm biến thể `↓` giảm nghiêm ngặt và vẫn ≥ 0; trong đệ quy tương hỗ, lời gọi giữ nguyên biến thể chỉ được khi không tạo thành chu trình toàn lời gọi giữ nguyên".to_string(),
         ));
     }
     TermOutput {
