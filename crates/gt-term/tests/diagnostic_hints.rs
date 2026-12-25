@@ -88,3 +88,24 @@ fn a_missing_recursion_variant_shows_where_to_write_it() {
     rejected_with("ƒ f(n: u64) ! ∅ { f(n); }", "E0703", "! ∅ ↓ n");
     accepted("ƒ f(n: u64) ! ∅ ↓ n { ⎇ n > 0u64 { f(n - 1u64); } }");
 }
+
+// chỉ được nói "đã thử tách đường vào" khi đã thật sự thử
+#[test]
+fn the_disjunction_hint_does_not_claim_an_attempt_that_never_ran() {
+    let merge = "⎇ i < n { i ← i + 1u64; } ⇝ { j ← j + 1u64; }";
+    rejected_with(
+        &format!("{DECLS} ⟳ i < n ∨ j < m ↓ n - i {{ {merge} }} }}"),
+        "E0702",
+        "đã thử chứng minh riêng",
+    );
+    // vòng lồng trong thân: không tách
+    let nested = format!(
+        "{DECLS} ⟳ i < n ∨ j < m ↓ (n - i) + (m - j) {{ {merge} μt ≔ 0u64; ⟳ t < n {{ t ← t + 1u64; }} }} }}"
+    );
+    let d = diags(&nested);
+    assert!(
+        d.iter()
+            .any(|(c, m)| c == "E0702" && m.contains("`∨`") && !m.contains("đã thử")),
+        "{d:?}"
+    );
+}
