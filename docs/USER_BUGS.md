@@ -31,3 +31,17 @@ Ghi mục mới ở CUỐI tệp theo mẫu. `python tools/triage_user_bugs.py` 
 - Loại: cảnh báo Python trong bộ ca, ngoài hai loại lỗi gritc
 - Tệp tái hiện tối thiểu: apps/todo/cases.py, dòng 35
 - Trạng thái: mở
+
+## GLEX 2026-12-25 — hai điểm cần chốt ở đặc tả từ vựng
+
+- Mẫu `'é` (hai điểm mã, không có dấu đóng). `grammar.ebnf` mục region ghi
+  “CHỈ ASCII”, nhưng thuật toán §15 của `semantics.md` đọc XID_Start và XID_Continue.
+  Rust và GLEX cùng in `LIFETIME(é)`. Nếu ASCII áp dụng cho cả tên thì Rust nhận
+  sai. Nếu chỉ áp dụng cho dấu nháy thì cần nói rõ phạm vi trong đặc tả.
+- Mẫu `. 1.2`. Theo §19 và ghi chú trong `grammar.ebnf`, sau token DOT chỉ đọc
+  chữ số thập phân. Rust và GLEX in DOT rồi FLOAT_LIT(1.2), còn `.1.2` in
+  DOT INT_LIT(1) DOT INT_LIT(2). Chưa rõ “sau token” có bắt buộc liền byte không.
+  Đề nghị ghi rõ ảnh hưởng của trivia lên quy tắc chỉ số tuple.
+
+Đối chiếu bằng `dump file.gt` trong examples của gt-lexer và `glex file.gt`.
+Đang mở. Không thay đổi compiler hoặc đặc tả.

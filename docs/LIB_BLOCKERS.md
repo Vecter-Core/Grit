@@ -502,3 +502,42 @@ E0404 tại literal Item, đòi 'a sống lâu hơn 'static. Dùng
 }
 ƒ main() ! ∅ { }
 ```
+
+## GLEX 2026-12-25
+
+1. Thiếu API XID, script, NFC/NFKC trong các gói đã dùng. Chỉ với `xа` (chữ thứ hai U+0430)
+đã phải biết script để trả E1203. `e` và U+0301 liền nhau phải trả E1204, nhưng không thể
+cấm mọi dấu kết hợp. Gói gritlex mang theo bảng sinh từ ICU/Python và tra cứu bằng Grit.
+Hai rủi ro là lệch phiên bản Unicode và kiểm NFC chưa đầy đủ cho chuỗi dấu phức tạp.
+
+2. Đi theo con trỏ byte do hàm trả về. Mẫu rút gọn dưới đây chạy
+`/tmp/gritc-lo7 check /tmp/gxmini.gt` trả E0702, exit 1. Trình kiểm tra không suy ra
+bước tăng qua lời gọi. Trong bộ quét dùng vòng với điều kiện thoát tường minh và hiệu ứng div.
+
+```gt
+ƒ step(i: usize) → usize ! ∅ { i + 1 }
+ƒ walk(n: usize) ! {div} {
+  μi ≔ 0usize;
+  ⟳ i < n ↓ n-i { i ← step(i); }
+}
+```
+
+3. Kiểu phần tử của ngăn xếp phải có trước lần đọc trường. Mẫu sau đặt cùng std,
+`gritc check` trả E0301 tại `v[0].x`, exit 1. Thay `μv` bằng `μv: Vec<Item>` thì exit 0.
+
+```gt
+▢ Item { x: usize }
+⊐ Copy for Item { }
+ƒ main() ! {mem} {
+  a ≔ Arena::new();
+  μv ≔ Vec::new(&a);
+  ⎇ ¬v.is_empty() { x ≔ v[0].x; } ⇝ { }
+  v.push(Item { x: 1usize });
+}
+```
+
+Đo cả CLI trên 1.888 tệp ngày 2026-12-25 bằng `apps/glex/compare.py`, Grit release-o2,
+Rust release, cùng máy, mỗi tệp một tiến trình. Edition 1 mất 5,078 s so với 3,349 s
+(1,52 lần), edition 2 mất 5,992 s so với 3,280 s (1,83 lần). Mỗi edition đo một lượt,
+gồm khởi động, đọc tệp và thu stdout. Chưa tách riêng chi phí lexer.
+GLEX gom đầu ra vào Vec rồi gọi write_bytes một lần.

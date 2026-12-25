@@ -48,6 +48,7 @@ fn all_library_packages_work_together() {
  docq ≔ ⌥ toml::parse(&ar,"[a.b]\nx=[1.25,true,]") {{ Ok(d) ↦ d, Err(_) ↦ {{ ⏎ 11u64; }} }};
  valq ≔ ⌥ toml::get(&docq,"a.b.x[1]") {{ Some(v) ↦ v, None ↦ {{ ⏎ 12u64; }} }};
  ⎇ valq.tree.as_bool(valq.node) ≠ Some(true) {{ ⏎ 13u64; }} ⇝ {{ }}
+ ⎇ ¬gritlex::is_literal(87usize) {{ ⏎ 14u64; }} ⇝ {{ }}
  big_libo ≔ bigint::from_u64(&ar,1u64);
  cols_libo ≔ [true,false];
  tab_libo ≔ table::new(&ar,&cols_libo);

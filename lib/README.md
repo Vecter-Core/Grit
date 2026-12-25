@@ -13,6 +13,7 @@ Bảng liệt kê các thư mục có `rig.toml`. Compiler nạp riêng prelude 
 | datetime | Lịch Gregory, giây Unix và đọc ISO UTC | — | lib_datetime.rs, lib_logstat.rs | 21 |
 | encoding | Mã hóa và giải mã hex, Base64 | — | lib_encoding.rs | 8 |
 | glob | So tên theo mẫu Unicode | std | lib_glob.rs | 1 |
+| gritlex | Tách token Grit và kiểm UTF-8 | std | lib_all_packages.rs | 9 |
 | hashes | SHA-256 và FNV-1a | bitops | lib_hashes.rs | 7 |
 | intmath | Căn, logarit, ƯCLN, BCNN và chia làm tròn lên trên số nguyên | std | lib_intmath.rs | 15 |
 | json | Đọc, truy vấn và ghi JSON | std | lib_json.rs | 14 |

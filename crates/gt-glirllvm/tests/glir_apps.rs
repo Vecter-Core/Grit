@@ -63,6 +63,22 @@ const PROJECTS: &[(&str, &[Case])] = &[
         ],
     ),
     (
+        "apps/glex",
+        &[
+            case("alias", &["x"], &[("x", br"n f")]),
+            case("edition", &["x", "2"], &[("x", b"? |")]),
+            case("comment", &["x"], &[("x", b"/* /* */ */")]),
+        ],
+    ),
+    (
+        "apps/gexpr",
+        &[
+            case("mul", &["x"], &[("x", b"a+b*c")]),
+            case("call", &["x"], &[("x", b"f(x)[i]")]),
+            case("group", &["x"], &[("x", b"-(a+b)")]),
+        ],
+    ),
+    (
         "apps/graphq",
         &[
             case("dist", &["g", "dist"], &[("g", b"3 0 1 2")]),
