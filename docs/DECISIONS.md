@@ -1878,3 +1878,15 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 Cùng loại: `(a ∨ b) ∧ h < k ∧ g < k` (vế `∨` đứng trước HAI vế so sánh) có thể không qua vì chỉ tách điểm hợp đầu tiên; đổi thứ tự vế thì qua. Chỉ là độ chính xác.
 
 **Đột biến** (`docs/MUT_M8_13.jsonl`): 25 chết, 2 sống, 1 không biên dịch. Hai con sống ở `all_discharged` tương đương: `↓` người viết chỉ có một ứng viên.
+
+## ADR-M8-14 — ĐỀ XUẤT (CHƯA DUYỆT, CHƯA VIẾT MÃ): vun đống `root < a.len() / 2` và `2*root + 1 < a.len()` (2026-12-25)
+
+**Đo được** (`gritc check`, thân chỉ đọc):
+- `μchild ≔ 2*root + 1; ⎇ … { child ← child + 1 } root ← child` dưới `root < a.len() / 2`: E0701, kể cả với `↓ a.len() - root`.
+- Cùng vòng, viết `child ≔ 2*root + 1; root ← ⎇ … { child + 1 } ⇝ { child };` (biến bất biến): QUA.
+- Điều kiện chỉ `2*root + 1 < a.len()`: E0701 cả khi viết lại; thêm `∧ root < a.len()` thì qua.
+
+**Nguyên nhân (suy từ các phép thử, chưa soi trong bộ phân tích).** (1) biến `μ` nhận `2*root + 1` rồi gán lại mất quan hệ `child > root` ở điểm hợp; (2) từ `2*root + 1 < len` không suy ra `root < len`. Cả hai nằm ở sự kiện của `gt-oblig/src/analysis.rs`, `gt-term` không thêm sự kiện được.
+
+**Đề xuất.** (1) giữ cận dưới `child ≥ root + 1` khi gán `c*x + d` (c ≥ 1, d ≥ 1, x không dấu) vào biến `μ`; (2) thêm sự kiện `x < y` từ điều kiện `c*x + d < y` cùng dạng, chỉ khi phép nhân và cộng là phép có kiểm tràn. Phải đo ngân sách 24 biến và thời gian check trước khi nhận.
+
