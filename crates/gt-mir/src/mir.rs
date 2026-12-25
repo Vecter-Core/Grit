@@ -87,6 +87,8 @@ pub struct Body {
     /// Đã qua elaboration drop (ADR-C18: bỏ drop của chỗ chắc chắn đã move, cờ drop cho chỗ có thể đã move, drop mở theo trường khi move
     /// một phần). Backend CHỈ chạy drop glue có `drop` người dùng trên thân đã elaboration — thân chưa elaboration thì lỗi nội bộ, không đoán.
     pub drops_elaborated: bool,
+    /// Khối do elaboration drop dựng để đọc thẻ enum dưới cờ drop (drop mở). M6 không coi lần đọc đó là dùng giá trị: cờ đã che đường đã move cả.
+    pub drop_switches: Vec<BasicBlock>,
 }
 
 /// Hình dạng vòng lặp.

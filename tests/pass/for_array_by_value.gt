@@ -1,0 +1,29 @@
+// expect: pass
+// note: ADR-C23: `⟳ x in mảng` lặp theo giá trị trên BẢN CHÉP lấy trước vòng; thân ghi mảng gốc không đổi dãy đang lặp
+▢ P { x: u64, y: u64 }
+⊐ Copy for P { }
+▢ H { a: [u64; 3] }
+
+ƒ total(h: &H) → u64 ! ∅ {
+  μs ≔ 0u64;
+  ⟳ v in h.a { s ← s +% v; }
+  s
+}
+
+ƒ gen<T: Copy>(a: [T; 2], d: T) → T ! ∅ {
+  μlast ≔ d;
+  ⟳ v in a { last ← v; }
+  last
+}
+
+ƒ main() → u64 ! ∅ {
+  μa ≔ [1u64, 2u64, 3u64];
+  μseen ≔ 0u64;
+  ⟳ x in a { a[2] ← 100u64; seen ← seen *% 10u64 +% x; }
+  μp ≔ 0u64;
+  ⟳ q in [P { x: 1u64, y: 2u64 }, P { x: 3u64, y: 4u64 }] { p ← p +% q.x *% q.y; }
+  μn ≔ 0u64;
+  ⟳ i in [0u64; 4] { n ← n +% i +% 1u64; }
+  h ≔ H { a: a };
+  seen *% 100000u64 +% p *% 1000u64 +% n *% 100u64 +% total(&h) +% gen([7u64, 9u64], 0u64)
+}

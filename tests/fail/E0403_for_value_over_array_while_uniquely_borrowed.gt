@@ -1,0 +1,9 @@
+// expect: fail E0403
+ƒ main() → u64 ! ∅ {
+  μa ≔ [1u64, 2u64];
+  r ≔ &!a;
+  μs ≔ 0u64;
+  ⟳ x in a { s ← s +% x; }
+  r[0] ← s;
+  s
+}

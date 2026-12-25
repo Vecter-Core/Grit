@@ -112,6 +112,7 @@ impl<'t> Builder<'t> {
             loops: Vec::new(),
             var_map: Vec::new(),
             drops_elaborated: false,
+            drop_switches: Vec::new(),
         };
         Builder {
             t,

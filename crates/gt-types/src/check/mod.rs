@@ -111,6 +111,8 @@ pub(crate) struct Checker<'e, 'a> {
     pub eq_deferred: Vec<(NodeId, Span, Ty)>,
     /// `[v; N]` với `N ≠ 1`: kiểu phần tử phải `Copy` (V3-03), kiểm ở `finish` khi kiểu đã giải
     pub repeat_deferred: Vec<(NodeId, Span, Ty)>,
+    /// `⟳ x in mảng` theo giá trị: kiểu phần tử phải `Copy` (ADR-C23)
+    pub for_value_deferred: Vec<(NodeId, Span, Ty)>,
     /// `-e` mà kiểu của `e` còn là biến suy diễn lúc gặp: kiểm lại ở `finish` xem có thành số nguyên KHÔNG DẤU không (V3-21b)
     pub neg_deferred: Vec<(NodeId, Span, Ty)>,
     pub oblig: Vec<Oblig>,
@@ -172,6 +174,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             callee_pos: None,
             eq_deferred: Vec::new(),
             repeat_deferred: Vec::new(),
+            for_value_deferred: Vec::new(),
             neg_deferred: Vec::new(),
             oblig: Vec::new(),
             types: BTreeMap::new(),
@@ -716,6 +719,19 @@ impl<'e, 'a> Checker<'e, 'a> {
                     node,
                     span,
                     format!("không thể lấy số âm của kiểu không dấu `{}`", it.name()),
+                );
+            }
+        }
+        for (node, span, t) in std::mem::take(&mut self.for_value_deferred) {
+            let r = self.infer.resolve(&t);
+            let scope = self.scope.clone();
+            if !matches!(r, Ty::Err) && !self.env.db.is_copy_resolved(&r, &scope) {
+                let shown = self.show(&r);
+                self.err(
+                    "E0309",
+                    node,
+                    span,
+                    format!("`⟳ x in mảng` lặp theo giá trị đòi phần tử `Copy`: `{shown}` không `Copy`; lặp qua tham chiếu: `⟳ x in &mảng`"),
                 );
             }
         }

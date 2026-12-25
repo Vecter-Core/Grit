@@ -372,7 +372,7 @@ Biểu thức cuối khối **không** `;` là giá trị khối; có `;` là c�
 |---|---|---|
 | vô hạn | `⟳ { … }` | cần hiệu ứng `div` của hàm, không cần `↓` (thiếu `div`: `E0701`) |
 | while | `⟳ cond [↓ m] [⋈ inv] { … }` | **tự suy** biến thể từ `cond` khi có dạng mẫu; không suy được và không có `↓`: `E0701` |
-| for-in | `⟳ x in xs [↓ m] [⋈ inv] { … }` | `xs` hữu hạn (range đóng, `&[T]`, `&![T]`, `&[T; N]`) tự suy; iterator tổng quát chưa có |
+| for-in | `⟳ x in xs [↓ m] [⋈ inv] { … }` | `xs` hữu hạn (range đóng, `&[T]`, `&![T]`, `&[T; N]`, `[T; N]` với `T: Copy`) tự suy; lặp trên `[T; N]` đi trên bản chép lấy trước vòng, biến lặp là `T` (ADR-C23); iterator tổng quát chưa có |
 
 Phần tử for-in: range cho giá trị (`i: u32`); `&[T]` cho `&T`; `&![T]` cho `&!T`. Biến lặp bất biến. `⊠` (break) và `⊡` (continue) dùng được trong cả ba dạng.
 
