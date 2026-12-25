@@ -1874,3 +1874,5 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Chi phí.** (1) dùng đúng biến của hai hiệu nên không thêm biến bóng. (2) và (3) chỉ đoán cho vòng trước đây chắc chắn bị E0701, nên hàm đang qua không đổi; ngoại lệ là chế độ thử nghiệm `--term=ranking`, nơi vòng ấy nay có thể lấy biến bóng của vòng đứng sau.
 
 **Còn thiếu (đo được, chưa sửa).** `⟳ i < a.len() ∨ j < b.len()` mà thân KHÔNG đọc hay ghi phần tử nào vẫn bị bác kể cả khi viết `↓` (đã vậy từ ADR-M8-12); lưu `a.len()`, `b.len()` vào biến trước vòng thì qua.
+
+Cùng loại: `(a ∨ b) ∧ h < k ∧ g < k` (vế `∨` đứng trước HAI vế so sánh) có thể không qua vì chỉ tách điểm hợp đầu tiên; đổi thứ tự vế thì qua. Chỉ là độ chính xác.

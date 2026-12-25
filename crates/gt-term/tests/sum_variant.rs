@@ -93,6 +93,6 @@ fn an_inequality_does_not_hide_a_later_comparison() {
 // nhiều ứng viên trên thân đã tách: chỉ cần MỘT ứng viên qua
 #[test]
 fn one_good_candidate_is_enough_after_splitting() {
-    let f = "ƒ f(n: u64, m: u64, k: u64) ! ∅ { μi ≔ 0u64; μj ≔ 0u64; μh ≔ 0u64; μg ≔ 0u64; ⟳ (i < n ∨ j < m) ∧ h < k ∧ g < k { ⎇ i < n { h ← h + 1u64; } ⇝ ⎇ j < m { h ← h + 1u64; } ⇝ { } } }";
+    let f = "ƒ f(n: u64, m: u64, k: u64) ! ∅ { μi ≔ 0u64; μj ≔ 0u64; μh ≔ 0u64; μg ≔ 0u64; ⟳ (i < n ∨ j < m) ∧ g < k ∧ h < k { ⎇ i < n { h ← h + 1u64; } ⇝ ⎇ j < m { h ← h + 1u64; } ⇝ { } } }";
     assert_eq!(codes(f), Vec::<String>::new(), "{f}");
 }
