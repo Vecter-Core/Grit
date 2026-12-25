@@ -1,0 +1,35 @@
+// expect: pass
+// note: một nhánh move CẢ enum, nhánh kia move một trường ra khỏi biến thể. Drop mở ở điểm hội tụ đọc thẻ dưới cờ drop; M6 không được coi lần
+// note: đọc do compiler chèn đó là dùng-sau-move (từng báo E0401 oan).
+⊔ E { One(Owned<u64>), Two(Owned<u64>, Owned<u64>), Zero }
+ƒ eat(b: Owned<u64>) → u64 ! ∅ { *b.get() }
+ƒ eate(e: E) → u64 ! ∅ { ⌥ e { E::One(v) ↦ eat(v), E::Two(_, w) ↦ eat(w), E::Zero ↦ 1u64 } }
+ƒ mk(a: &Cap<Alloc>, n: u64) → E ! {mem} {
+  ⌥ n % 3u64 { 0u64 ↦ E::One(Owned::new(a, n)), 1u64 ↦ E::Two(Owned::new(a, n), Owned::new(a, n +% 1u64)), _ ↦ E::Zero }
+}
+ƒ step(a: &Cap<Alloc>, n: u64, whole: bool) → u64 ! {mem} {
+  μe ≔ mk(a, n);
+  μacc ≔ 0u64;
+  ⎇ whole { acc ← eate(e); } ⇝ { ⌥ e { E::Two(v, _) ↦ { acc ← eat(v); }, E::One(v) ↦ { acc ← eat(v); }, E::Zero ↦ {} } }
+  e ← mk(a, n +% 1u64);
+  acc +% eate(e)
+}
+ƒ scope_end(a: &Cap<Alloc>, n: u64, whole: bool) → u64 ! {mem} {
+  e ≔ mk(a, n);
+  μacc ≔ 0u64;
+  ⎇ whole { acc ← eate(e); } ⇝ { ⌥ e { E::Two(_, w) ↦ { acc ← eat(w); }, _ ↦ {} } }
+  acc
+}
+ƒ main() → u64 ! {mem} {
+  a ≔ root_alloc();
+  μacc ≔ 0u64;
+  μk ≔ 0u64;
+  ⟳ k < 6u64 ↓ 6u64 - k {
+    acc ← acc *% 31u64 +% step(&a, k, k % 2u64 == 0u64);
+    acc ← acc *% 31u64 +% step(&a, k, k % 2u64 == 1u64);
+    acc ← acc *% 31u64 +% scope_end(&a, k, k % 2u64 == 0u64);
+    acc ← acc *% 31u64 +% scope_end(&a, k, k % 2u64 == 1u64);
+    k ← k + 1u64;
+  }
+  acc
+}
