@@ -58,6 +58,13 @@ fn index_items<'a>(items: &'a [Item], out: &mut BTreeMap<NodeId, Src<'a>>) {
                     out.insert(m.id, Src::Fn(&m.func));
                 }
             }
+            ItemKind::Trait(t) => {
+                for m in &t.members {
+                    if let Some(f) = &m.default {
+                        out.insert(m.id, Src::Fn(f));
+                    }
+                }
+            }
             ItemKind::Const(c) => {
                 out.insert(it.id, Src::Const(&c.value));
             }
@@ -66,6 +73,29 @@ fn index_items<'a>(items: &'a [Item], out: &mut BTreeMap<NodeId, Src<'a>>) {
             }
             ItemKind::Mod(m) => index_items(&m.items, out),
             _ => {}
+        }
+    }
+}
+
+/// Kiểu `Self` của một thân: của impl, hoặc tham số `Self` của thân mặc định trong trait (ADR-P2-19).
+fn self_ty_of(t: &TypesOutput, br: &gt_types::BodyRef) -> Option<Ty> {
+    match br.impl_node {
+        Some(n) => {
+            t.db.impls
+                .iter()
+                .find(|i| i.node == n)
+                .map(|i| i.self_ty.clone())
+        }
+        None => {
+            t.db.traits
+                .values()
+                .find(|td| td.defaults.contains(&br.node))
+                .map(|td| {
+                    Ty::Param(gt_types::ParamId {
+                        owner: td.node,
+                        index: gt_types::SELF_INDEX,
+                    })
+                })
         }
     }
 }
@@ -147,12 +177,7 @@ fn lower_all(t: &TypesOutput) -> (Vec<Body>, Vec<Diagnostic>) {
     for br in &t.bodies {
         let built = match (srcs.get(&br.node), br.kind) {
             (Some(Src::Fn(f)), TBodyKind::Fn) => {
-                let self_ty = br.impl_node.and_then(|n| {
-                    t.db.impls
-                        .iter()
-                        .find(|i| i.node == n)
-                        .map(|i| i.self_ty.clone())
-                });
+                let self_ty = self_ty_of(t, br);
                 build::build_fn(t, &br.key, br.node, f, self_ty)
             }
             (Some(Src::Const(v)), k @ (TBodyKind::Const | TBodyKind::Static)) => {
@@ -239,12 +264,7 @@ fn lower_contracts(
     bodies: &mut Vec<Body>,
     diags: &mut Vec<Diagnostic>,
 ) {
-    let self_ty = br.impl_node.and_then(|n| {
-        t.db.impls
-            .iter()
-            .find(|i| i.node == n)
-            .map(|i| i.self_ty.clone())
-    });
+    let self_ty = self_ty_of(t, br);
     for (i, c) in f.sig.contracts.iter().enumerate() {
         let mark = match c.kind {
             gt_ast::ContractKind::Pre => "⊳",

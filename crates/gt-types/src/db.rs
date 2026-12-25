@@ -218,6 +218,32 @@ impl TypeDb {
         Some((i, args.iter().map(|a| inf.resolve(a)).collect()))
     }
 
+    /// Mọi thân CÓ THỂ chạy khi gọi phương thức của `trait_def` (tên `name`, hoặc mọi tên): thành viên của mọi impl và thân mặc định
+    /// (ADR-P2-19). Cho các tầng xấp xỉ trên khi chưa biết impl; thiếu thân mặc định ở đây là bỏ sót.
+    #[must_use]
+    pub fn trait_method_nodes(&self, trait_def: DefId, name: Option<&str>) -> Vec<NodeId> {
+        let wanted = |m: &FnSigInfo| match name {
+            Some(n) => m.name == n,
+            None => true,
+        };
+        let mut out: Vec<NodeId> = Vec::new();
+        for i in &self.impls {
+            if let Some(r) = &i.trait_ref
+                && r.trait_def == trait_def
+            {
+                out.extend(i.members.iter().filter(|m| wanted(m)).map(|m| m.node));
+            }
+        }
+        if let Some(td) = self.traits.get(&trait_def) {
+            for m in &td.members {
+                if td.defaults.contains(&m.node) && wanted(m) {
+                    out.push(m.node);
+                }
+            }
+        }
+        out
+    }
+
     /// Phân giải `trait_def::member` trên `self_ty` cụ thể thành (NodeId thành viên của impl, đối số instance = đối số impl ++ `method_args`).
     #[must_use]
     pub fn resolve_trait_method(
@@ -227,11 +253,20 @@ impl TypeDb {
         self_ty: &Ty,
         method_args: &[Ty],
     ) -> Option<(NodeId, Vec<Ty>)> {
-        let name = &self.traits.get(&trait_def)?.members.get(member)?.name;
+        let td = self.traits.get(&trait_def)?;
+        let decl = td.members.get(member)?;
         let (ii, mut all) = self.select_impl(trait_def, self_ty)?;
-        let m = self.impls[ii].members.iter().find(|m| &m.name == name)?;
+        let node = match self.impls[ii].members.iter().find(|m| m.name == decl.name) {
+            Some(m) => m.node,
+            // ADR-P2-19: impl không viết ⇒ thân mặc định, instance theo `[Self] ++ đối số phương thức`
+            None if td.defaults.contains(&decl.node) => {
+                all = vec![self_ty.clone()];
+                decl.node
+            }
+            None => return None,
+        };
         all.extend(method_args.iter().cloned());
-        Some((m.node, all))
+        Some((node, all))
     }
 
     /// Thứ tự tham số kiểu của instance của hàm/thành viên `node`: generics của impl (nếu có) rồi của hàm.
@@ -247,6 +282,21 @@ impl TypeDb {
                         .map(|g| g.id)
                         .collect();
                 }
+            }
+        }
+        for td in self.traits.values() {
+            if let Some(m) = td
+                .members
+                .iter()
+                .find(|m| m.node == node && td.defaults.contains(&node))
+            {
+                let this = crate::ty::ParamId {
+                    owner: td.node,
+                    index: crate::ty::SELF_INDEX,
+                };
+                return std::iter::once(this)
+                    .chain(m.generics.iter().map(|g| g.id))
+                    .collect();
             }
         }
         for (sig, _) in self.fns.values() {

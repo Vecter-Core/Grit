@@ -356,11 +356,9 @@ impl Spawners {
     /// hàm ⇒ mọi hàm được lấy làm giá trị; `Drop` ⇒ mọi impl `Drop`.
     fn site(&self, t: &TypesOutput, b: &gt_mir::Body) -> Option<Span> {
         let impl_spawns = |tr: gt_resolve::DefId, name: Option<&str>| {
-            t.db.impls
+            t.db.trait_method_nodes(tr, name)
                 .iter()
-                .filter(|i| i.trait_ref.as_ref().is_some_and(|r| r.trait_def == tr))
-                .flat_map(|i| &i.members)
-                .any(|x| name.is_none_or(|n| x.name == n) && self.nodes.contains(&x.node))
+                .any(|n| self.nodes.contains(n))
         };
         b.blocks.iter().find_map(|bb| {
             let term = bb.terminator.as_ref()?;
