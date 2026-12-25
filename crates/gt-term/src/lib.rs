@@ -242,6 +242,7 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
             continue;
         };
         let (Some(a), Some(b)) = (tx.term(lhs), tx.term(rhs)) else {
+            out.extend(quotient_candidate(tx, *op, lhs, rhs));
             continue;
         };
         let m = match op {
@@ -254,6 +255,32 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
         out.push(m);
     }
     out
+}
+
+/// ADR-M8-08: `a < x / c`, `a <= x / c` (`c` literal ≥ 1) ⇒ ứng viên `x − a` (thương không lớn hơn số bị chia không âm).
+/// Chỉ là ứng viên: M7 phải chứng minh giảm và không âm.
+fn quotient_candidate(tx: &mut Tx<'_>, op: BinaryOp, lhs: &Expr, rhs: &Expr) -> Option<Term> {
+    let extra = match op {
+        BinaryOp::Lt => 0,
+        BinaryOp::Le => 1,
+        _ => return None,
+    };
+    let ExprKind::Binary {
+        op: BinaryOp::Div,
+        lhs: dividend,
+        rhs: divisor,
+    } = &rhs.kind
+    else {
+        return None;
+    };
+    let Term::Int(c) = tx.term(divisor)? else {
+        return None;
+    };
+    if !matches!(c.to_i128(), Some(1..)) {
+        return None;
+    }
+    let (a, x) = (tx.term(lhs)?, tx.term(dividend)?);
+    Some(Term::add(Term::sub(x, a), Term::int(extra)))
 }
 
 /// Điều kiện `while` là MỘT cờ bool (`⟳ go`, `⟳ ¬done`) ⇒ suy ứng viên từ các

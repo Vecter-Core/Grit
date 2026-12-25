@@ -947,6 +947,8 @@ struct Ctx<'a> {
     vec_ops: BTreeMap<gt_ast::NodeId, VecOp>,
     vec_len: BTreeSet<usize>,
     vec_ref: BTreeMap<usize, usize>,
+    /// đích TẠM của `/`, `%` số nguyên (ADR-M8-08)
+    quotients: BTreeSet<usize>,
     info: &'a ProgInfo,
     record_pc: bool,
     /// đầu vòng → [(biến gốc, biến bóng)] (M8)
@@ -1115,6 +1117,20 @@ impl<'a> Ctx<'a> {
             .flat_map(|sp| sp.vars.iter().copied())
             .collect();
         cand.sort_by_key(|(v, _)| !prio.contains(v));
+        let quotients: BTreeSet<usize> = body
+            .blocks
+            .iter()
+            .flat_map(|bb| &bb.statements)
+            .filter_map(|st| match &st.kind {
+                StatementKind::Assign(p, Rvalue::BinaryOp(BinOp::Div | BinOp::Rem, ..))
+                    if p.projection.is_empty()
+                        && matches!(body.locals[p.local.index()].kind, LocalKind::Temp) =>
+                {
+                    Some(p.local.index())
+                }
+                _ => None,
+            })
+            .collect();
         let mut zvars = Vec::new();
         let mut zone_dropped = Vec::new();
         for (v, n) in cand {
@@ -1265,6 +1281,7 @@ impl<'a> Ctx<'a> {
                 .collect(),
             vec_ops,
             vec_len,
+            quotients,
             vec_ref,
             info,
             record_pc: false,
@@ -2274,8 +2291,25 @@ impl<'a> Ctx<'a> {
                     self.purge(st, l);
                 }
             }
-            StatementKind::StorageLive(l) | StatementKind::StorageDead(l) => {
-                self.forget_local(st, l.index(), loc)
+            StatementKind::StorageLive(l) => self.forget_local(st, l.index(), loc),
+            // ADR-M8-08: tạm `/`, `%` chết trước phép rẽ nhánh đọc nó (`i < n / 2`): giữ sự kiện về giá trị cuối tới lần `StorageLive`/gán kế
+            StatementKind::StorageDead(l) => {
+                let i = l.index();
+                let read_later = self.quotients.contains(&i)
+                    && st.defs.iter().any(|(k, d)| {
+                        // chỉ phép so THỨ TỰ (`a < t`, `a ≤ t`): giữ cả cho `==`/số học làm yếu phép chứng minh khác (đo trên corpus)
+                        *k != i
+                            && matches!(
+                                d,
+                                Def::Bool {
+                                    p: Prop::Lt(..) | Prop::Le(..)
+                                }
+                            )
+                            && d.locals(self).contains(&i)
+                    });
+                if !read_later {
+                    self.forget_local(st, i, loc);
+                }
             }
             // Wipe: ghi 0 vào chỗ đã chết (ADR-P2-03) — không mang sự kiện nào M7 dùng; biến trường của chỗ đó bị quên (phòng thủ)
             StatementKind::Wipe(p) => self.forget_fields(st, p.local.index()),

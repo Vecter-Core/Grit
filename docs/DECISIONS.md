@@ -1763,3 +1763,5 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 2. (M8) Vòng không có `↓`: điều kiện `a < x / c` hoặc `a <= x / c` (`c` là literal ≥ 1) thêm ứng viên `x − a` (`+1` cho `<=`). Chỉ là ứng viên, M7 vẫn phải chứng minh.
 
 **Vì sao đúng.** (1) sự kiện về giá trị cuối của tạm vẫn đúng cho tới khi nó được gán lại. (2) ứng viên không mang thẩm quyền chứng minh.
+
+**Thu hẹp (đo được).** Giữ tạm cho MỌI định nghĩa nhắc nó làm yếu phép chứng minh khác (hai ca `danger_decisions`, `lib/datetime` thêm ghi chú): chỉ giữ khi định nghĩa là phép so thứ tự. Sau đó chẩn đoán trên 1 835 tệp trùng từng byte.
