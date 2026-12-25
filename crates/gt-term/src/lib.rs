@@ -661,7 +661,10 @@ fn own_head_target(
     let (node, mut args) = match imp.members.iter().find(|m| m.name == decl.name) {
         Some(m) => (
             m.node,
-            imp.generics.iter().map(|g| gt_types::Ty::Param(g.id)).collect(),
+            imp.generics
+                .iter()
+                .map(|g| gt_types::Ty::Param(g.id))
+                .collect(),
         ),
         None if td.defaults.contains(&decl.node) => (decl.node, vec![self_ty.clone()]),
         None => return None,

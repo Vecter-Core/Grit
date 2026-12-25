@@ -484,7 +484,7 @@ fn a_default_predicate_over_an_atomic_keeps_the_precondition_check() {
 ƒ need(h: &H) → u64 ! ∅ ⊳ h.zero() { 1u64 }
 ƒ main() → u64 ! ∅ { h ≔ H { a: Atomic::new(0u32) }; ⎇ h.zero() { h.a.store(1u32, AtomicOrdering::SeqCst); need(&h) } ⇝ { 0u64 } }
 ";
-    let mut res = check(
+    let res = check(
         &[SourceInput {
             name: "main.gt".to_string(),
             text: src.to_string(),
