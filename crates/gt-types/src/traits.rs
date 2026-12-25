@@ -150,11 +150,9 @@ impl Env<'_> {
             "; phương thức này ở gói `std`: thêm `std` vào `[dependencies]` của `rig.toml`";
         for t in chain {
             let Ty::Adt(d, _) = t else { continue };
-            let in_std = match self.db.adts.get(d).and_then(|a| a.lang) {
-                Some(Lang::Vec) => VEC.contains(&name),
-                Some(Lang::Option) => OPTION.contains(&name),
-                _ => false,
-            };
+            let lang = self.db.adts.get(d).and_then(|a| a.lang);
+            let in_std = lang == Some(Lang::Vec) && VEC.contains(&name)
+                || lang == Some(Lang::Option) && OPTION.contains(&name);
             // đã có `std` (hoặc impl khác) mà vẫn không hợp ⇒ lý do khác, ví dụ phần tử không `Copy`
             let present = self.db.impls.iter().any(|i| {
                 matches!(&i.self_ty, Ty::Adt(x, _) if x == d)
@@ -164,12 +162,12 @@ impl Env<'_> {
                 return STD;
             }
         }
-        match name {
-            "iter" | "iter_mut" | "into_iter" => "; duyệt bằng `⟳ x in xs { … }`",
-            "to_string" | "to_owned" => {
-                "; số in thẳng bằng `out.write_u64(n)`/`write_i64`, hoặc ghép vào `Vec<'a, u8>` bằng `push_u64`/`push_str` của gói `std`"
-            }
-            _ => "",
+        if ["iter", "iter_mut", "into_iter"].contains(&name) {
+            "; duyệt bằng `⟳ x in xs { … }`"
+        } else if ["to_string", "to_owned"].contains(&name) {
+            "; số in thẳng bằng `out.write_u64(n)`/`write_i64`, hoặc ghép vào `Vec<'a, u8>` bằng `push_u64`/`push_str` của gói `std`"
+        } else {
+            ""
         }
     }
 
