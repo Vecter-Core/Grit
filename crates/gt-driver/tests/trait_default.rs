@@ -539,3 +539,30 @@ fn a_default_method_may_not_take_a_function_type_that_mentions_self() {
         assert_eq!(errors(&src, 2), ["E0311"], "{src}");
     }
 }
+
+#[test]
+fn a_recursive_default_is_rejected_even_without_an_impl() {
+    for t in [
+        "⊏ T { ƒ a(&self) → u64 ! ∅ { self.a() } }",
+        "⊏ T { ƒ a(&self) → u64 ! ∅ { self.b() } ƒ b(&self) → u64 ! ∅ { self.a() } }",
+        "⊏ T { ƒ a(&self) → u64 ! ∅ { g(self) } }\nƒ g<S: T>(s: &S) → u64 ! ∅ { s.a() }",
+        "⊏ T { ƒ a<U>(&self, u: &U) → u64 ! ∅ { self.a(u) } }",
+    ] {
+        let src = format!("{t}\nƒ main() ! ∅ {{ }}\n");
+        assert_eq!(errors(&src, 2), ["E0703"], "{src}");
+    }
+}
+
+#[test]
+fn defaults_without_an_impl_that_do_not_recurse_are_accepted() {
+    for t in [
+        "⊏ T { ƒ a(&self) → u64 ! ∅ { self.b() } ƒ b(&self) → u64 ! ∅ { 1u64 } }",
+        "⊏ T { ƒ a(&self) → u64 ! ∅ { self.b() } ƒ b(&self) → u64 ! ∅; }",
+        "⊏ T { ƒ a(&self) → u64 ! ∅ { g(self) } ƒ b(&self) → u64 ! ∅ { 1u64 } }\nƒ g<S: T>(s: &S) → u64 ! ∅ { s.b() }",
+        // mọi impl ghi đè một trong hai: bản mặc định của cặp đệ quy không bao giờ chạy cùng nhau
+        "⊏ T { ƒ a(&self) → u64 ! ∅ { self.b() } ƒ b(&self) → u64 ! ∅ { self.a() } }\n▢ H { }\n⊐ T for H { ƒ b(&self) → u64 ! ∅ { 1u64 } }",
+    ] {
+        let src = format!("{t}\nƒ main() ! ∅ {{ }}\n");
+        assert_eq!(errors(&src, 2), Vec::<String>::new(), "{src}");
+    }
+}

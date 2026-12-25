@@ -8,6 +8,8 @@
 //! tại MỖI cạnh lùi phải chứng minh `v(x) < v(g)` và `0 ≤ v(g)` bằng chính bộ giải của M7 (`Prover`, cùng bộ vét cạn kiểm chứng).
 //! `⟳ x in a..b` / `⟳ x in &xs` hữu hạn và tự giảm nên không cần biến thể. Đệ quy: SCC của đồ thị gọi; mỗi hàm trong SCC đệ quy cần
 //! `↓` (hoặc `div`) và mỗi lời gọi trong SCC phải thoả `v_callee(đối số) < v_caller(tham số)` và `0 ≤ v_callee(đối số)`.
+mod split;
+
 use gt_ast::{
     BinaryOp, ContractKind, Expr, ExprKind, FieldName, FnItem, Item, ItemKind, LitKind, NodeId,
     UnaryOp,
@@ -288,6 +290,31 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
         }
     }
     if out.is_empty() { fallback } else { out }
+}
+
+/// Vòng không có điều kiện thì không có lời nhắc.
+fn cond_hint_of(cond: Option<&Expr>) -> &'static str {
+    let Some(c) = cond else {
+        return "";
+    };
+    cond_hint(c)
+}
+
+/// Lời nhắc thêm vào E0701/E0702 khi dạng điều kiện là nguyên nhân hay gặp. CHỈ đổi thông báo, không đổi nhận hay bác.
+fn cond_hint(cond: &Expr) -> &'static str {
+    let mut cs = Vec::new();
+    conjuncts(cond, &mut cs);
+    let has = |want: BinaryOp| {
+        cs.iter()
+            .any(|c| matches!(&c.kind, ExprKind::Binary { op, .. } if *op == want))
+    };
+    if has(BinaryOp::Or) {
+        "; điều kiện dùng `∨`, bộ kiểm không tự đoán biến thể cho `∨`: viết `↓ (n - i) + (m - j)`, hoặc tách thành hai vòng nối tiếp (`⟳ i < n { … } ⟳ j < m { … }`)"
+    } else if has(BinaryOp::Ne) {
+        "; `≠` không cho cận: đổi `i ≠ n` thành `i < n`, hoặc thêm `↓ n - i`"
+    } else {
+        ""
+    }
 }
 
 /// ADR-M8-08: `a < x / c`, `a <= x / c` ⇒ ứng viên `x − a` (thương không lớn hơn số bị chia không âm).
@@ -581,6 +608,45 @@ fn const_cycles(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
     }
 }
 
+/// ADR-M8-12: phân tích lại thân với mọi vòng `∨` của nó đã tách. `None` khi không tách được vòng nào, hoặc thân cần quá
+/// `GHOST_MAX_VARS` biến bóng (lượt chạy lại không thể cứu được hàm đó, chỉ tốn thời gian).
+fn split_report(
+    b: &Body,
+    or_loops: &BTreeSet<(String, u32)>,
+    info: &ProgInfo,
+    prover: &mut dyn Prover,
+) -> Option<BodyReport> {
+    let need: usize = info
+        .loops
+        .get(&b.key)
+        .map_or(0, |v| v.iter().map(|sp| sp.vars.len()).sum());
+    if need > gt_oblig::analysis::GHOST_MAX_VARS {
+        return None;
+    }
+    let mut body = b.clone();
+    let mut changed = false;
+    for (_, head) in or_loops.iter().filter(|(k, _)| k == &b.key) {
+        if let Some(next) = split::split_at_entry(&body, gt_mir::BasicBlock(*head)) {
+            body = next;
+            changed = true;
+        }
+    }
+    if !changed {
+        return None;
+    }
+    Some(analyze_body(&body, info, prover))
+}
+
+/// Chỉ đọc phán quyết biến thể của vòng `head`. Tập nghĩa vụ rỗng KHÔNG phải bằng chứng.
+fn all_discharged(rep: &BodyReport, head: u32) -> bool {
+    let mut judged = rep
+        .judged
+        .iter()
+        .filter(|j| matches!(j.tag, Some((h, _)) if h == head))
+        .peekable();
+    judged.peek().is_some() && judged.all(|j| matches!(j.status, Status::Discharged { .. }))
+}
+
 /// Tarjan lặp: trả về số hiệu thành phần liên thông mạnh của từng đỉnh.
 fn sccs(n: usize, adj: &[Vec<usize>]) -> Vec<usize> {
     let mut index = vec![usize::MAX; n];
@@ -686,7 +752,7 @@ fn graph_limit() -> usize {
     }
 }
 
-/// Đích của lời gọi trait khi `self_ty` (còn tham số) đúng bằng đầu đề của một impl của trait đó.
+/// Đích của lời gọi trait khi `self_ty` (còn tham số) đúng bằng đầu đề của một impl của trait đó, hoặc là `Self` của trait chưa có impl.
 fn own_head_target(
     t: &gt_types::TypesOutput,
     trait_def: gt_resolve::DefId,
@@ -696,6 +762,21 @@ fn own_head_target(
 ) -> Option<(NodeId, Vec<gt_types::Ty>)> {
     let td = t.db.traits.get(&trait_def)?;
     let decl = td.members.get(member)?;
+    // trait CHƯA có impl nào: thân mặc định chỉ được kiểm ở dạng mẫu, nên `self.m()` trong đó phải thành cạnh (như hàm generic chưa gọi)
+    let own_self = gt_types::Ty::Param(gt_types::ParamId {
+        owner: td.node,
+        index: gt_types::SELF_INDEX,
+    });
+    let no_impl = !t
+        .db
+        .impls
+        .iter()
+        .any(|i| matches!(&i.trait_ref, Some(r) if r.trait_def == trait_def));
+    if no_impl && *self_ty == own_self && td.defaults.contains(&decl.node) {
+        let mut args = vec![own_self];
+        args.extend(method_args);
+        return Some((decl.node, args));
+    }
     let imp = t.db.impls.iter().find(|i| {
         matches!(&i.trait_ref, Some(r) if r.trait_def == trait_def) && i.self_ty == *self_ty
     })?;
@@ -729,13 +810,16 @@ fn instance_graph(
     }
     let mut idx: BTreeMap<Inst, usize> = BTreeMap::new();
     let mut list: Vec<Inst> = Vec::new();
+    // instance gieo từ thân mặc định (impl × thân) không tính vào cận: chúng không phải instance do chương trình sinh (`mono` đã chặn
+    // số đó), có chặn trên riêng để không phình vô hạn
+    let seeds = std::cell::Cell::new(0usize);
     let add = |i: Inst, idx: &mut BTreeMap<Inst, usize>, list: &mut Vec<Inst>| -> Option<usize> {
         if let Some(&k) = idx.get(&i) {
             return Some(k);
         }
         // V4-08: đệ quy đa hình (`f<T>` gọi `f<Option<T>>`) nở kiểu lồng vô hạn; `mono` cắt ở `MAX_INSTANCE_DEPTH`, đồ thị này cũng phải cắt
         // (lùi về đồ thị bảo thủ, KHÔNG bỏ cạnh) trước khi tới `graph_limit()` nút với kiểu cỡ O(độ sâu).
-        if list.len() >= graph_limit()
+        if list.len() >= graph_limit() + seeds.get().min(10 * graph_limit())
             || i.1.iter().any(|a| a.depth() > gt_types::MAX_INSTANCE_DEPTH)
         {
             return None;
@@ -774,6 +858,7 @@ fn instance_graph(
             {
                 let mut args = vec![imp.self_ty.clone()];
                 args.extend(m.generics.iter().map(|g| Ty::Param(g.id)));
+                seeds.set(seeds.get() + 1);
                 add((m.node, args), &mut idx, &mut list)?;
                 seeded.insert(m.node);
             }
@@ -1438,7 +1523,7 @@ pub fn check_termination(
                 b.node,
                 b.span,
                 format!(
-                    "`{}` thuộc một chu trình đệ quy mà thiếu biến thể `↓` (hoặc hiệu ứng `div`)",
+                    "`{}` thuộc một chu trình đệ quy mà thiếu biến thể `↓` (hoặc hiệu ứng `div`): viết `↓` ngay sau hiệu ứng, ví dụ `ƒ f(n: u64) ! ∅ ↓ n {{ … }}`",
                     b.key
                 ),
             ));
@@ -1477,6 +1562,7 @@ pub fn check_termination(
 
     // ---- vòng lặp ----
     let mut loop_nodes: Vec<(String, u32, NodeId, Span, bool)> = Vec::new(); // (thân, đầu, nút, span, tự suy)
+    let mut or_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng có `↓` mà điều kiện dùng `∨`
     let mut e0701_sites: Vec<E0701Site> = Vec::new();
     for b in &bodies {
         if !fns.contains_key(&b.node) {
@@ -1542,6 +1628,11 @@ pub fn check_termination(
                     Some(term) => {
                         push(term, 0, true);
                         loop_nodes.push((b.key.clone(), head, li.node, li.span, false));
+                        if let Some(c) = li.cond.as_ref()
+                            && cond_hint(c).contains('∨')
+                        {
+                            or_loops.insert((b.key.clone(), head));
+                        }
                     }
                     None => bag.push(mk(
                         t,
@@ -1589,7 +1680,9 @@ pub fn check_termination(
                             "E0701",
                             li.node,
                             li.span,
-                            "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string() + tx.const_hint(),
+                            "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string()
+                                + cond_hint_of(li.cond.as_ref())
+                                + tx.const_hint(),
                         ));
                     } else {
                         for (k, c) in cands.into_iter().enumerate() {
@@ -1648,6 +1741,7 @@ pub fn check_termination(
         per_body.push(analyze_body(b, &info, prover));
     }
     let mut proved = 0usize;
+    let mut split_reports: BTreeMap<String, Option<BodyReport>> = BTreeMap::new();
     for (key, head, node, span, inferred) in &loop_nodes {
         let rep = per_body.iter().find(|r| &r.key == key);
         let judged: Vec<_> = rep
@@ -1660,7 +1754,7 @@ pub fn check_termination(
             .unwrap_or_default();
         // Tập nghĩa vụ RỖNG KHÔNG tự nó là bằng chứng dừng (lệnh Giang 2026-10-15, B.3). Chỉ chấp nhận khi M7 KHẲNG ĐỊNH TƯỜNG MINH rằng KHÔNG có cạnh lùi khả thi
         // tới đầu vòng (`BodyReport::no_back_edge_heads`: vòng lặp chạy tối đa một lượt, ví dụ thân không bao giờ vào được); nghĩa vụ bị mất/cắt/không sinh ⇒ từ chối.
-        let ok = if judged.is_empty() {
+        let mut ok = if judged.is_empty() {
             rep.is_some_and(|r| r.no_back_edge_heads.contains(head))
         } else if *inferred {
             let mut cands: BTreeMap<u32, bool> = BTreeMap::new();
@@ -1675,6 +1769,17 @@ pub fn check_termination(
                 .iter()
                 .all(|j| matches!(j.status, Status::Discharged { .. }))
         };
+        // ADR-M8-12: CHỈ khi cách thường thất bại và điều kiện dùng `∨`: chứng minh lại với thân tách theo đường vào
+        // Một lượt cho cả thân (tách mọi vòng `∨` cùng lúc): chi phí không nhân theo số vòng.
+        if !ok
+            && or_loops.contains(&(key.clone(), *head))
+            && let Some(b) = bodies.iter().find(|b| &b.key == key)
+        {
+            let rep = split_reports
+                .entry(key.clone())
+                .or_insert_with(|| split_report(b, &or_loops, &info, prover));
+            ok = matches!(rep, Some(r) if all_discharged(r, *head));
+        }
         if ok {
             proved += 1;
         } else if *inferred {
@@ -1692,7 +1797,7 @@ pub fn check_termination(
                 "E0701",
                 *node,
                 Span::new(span.start, span.end),
-                "không chứng minh được biến thể tự suy từ điều kiện giảm nghiêm ngặt qua mỗi vòng (thêm `↓` hoặc đổi thân vòng lặp)".to_string(),
+                "không chứng minh được biến thể tự suy từ điều kiện giảm nghiêm ngặt qua mỗi vòng (thêm `↓` hoặc đổi thân vòng lặp: mọi đường đi qua thân, kể cả đường `⊡`, phải làm hai vế của điều kiện tiến lại gần nhau)".to_string(),
             ));
         } else {
             // GÓI 6 S2/S3: hàm vượt giới hạn của bộ chứng minh (biến biến-thể-vòng-lặp hoặc biến theo dõi > 24) bỏ quan hệ giữa các biến nên vòng ĐÚNG cũng bị từ chối (fail-closed):
@@ -1709,6 +1814,9 @@ pub fn check_termination(
             let mut msg =
                 "biến thể `↓` không giảm nghiêm ngặt qua mỗi vòng hoặc không bị chặn dưới (≥ 0)"
                     .to_string();
+            if or_loops.contains(&(key.clone(), *head)) {
+                msg.push_str("; điều kiện dùng `∨`, đã thử chứng minh riêng cho từng đường vào thân: mọi đường đều phải làm `↓` giảm, hoặc tách thành hai vòng nối tiếp");
+            }
             if need > gt_oblig::analysis::GHOST_MAX_VARS || dropped {
                 msg.push_str(&format!(
                     "; lưu ý: hàm này vượt giới hạn của bộ chứng minh (tối đa {} biến theo dõi và {} biến biến-thể vòng lặp mỗi hàm) nên quan hệ giữa các biến bị bỏ và vòng đúng cũng có thể bị từ chối — tách các vòng lặp/phần thân thành hàm nhỏ hơn (docs/LIMITS_AUDIT.md)",

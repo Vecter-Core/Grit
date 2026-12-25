@@ -1,0 +1,90 @@
+//! Thông báo E0701/E0702/E0703 nêu đúng nguyên nhân và một cách viết lại ĐÃ KIỂM là qua. Không đổi việc nhận hay bác.
+#[path = "../../gt-mir/tests/common/mod.rs"]
+mod common;
+use gt_kernel::CertifiedProver;
+use gt_oblig::driver::build_prog_info;
+use gt_oblig::prover::ZoneProver;
+use gt_term::check_termination;
+
+fn diags(f: &str) -> Vec<(String, String)> {
+    let src = format!("{f}\nƒ main() ! ∅ {{ }}\n");
+    let (t, m) = common::mir(&src);
+    assert!(
+        m.report.diagnostics.is_empty(),
+        "{:?}\n{src}",
+        common::mir_codes(&m)
+    );
+    let info = build_prog_info(&t, &m);
+    let mut prover = CertifiedProver::new(ZoneProver::new(24));
+    prover.require_kernel = true;
+    check_termination(&t, &m, &info, &mut prover)
+        .report
+        .diagnostics
+        .iter()
+        .map(|d| (d.code.as_str().to_string(), d.message.clone()))
+        .collect()
+}
+
+fn rejected_with(f: &str, code: &str, hint: &str) {
+    let d = diags(f);
+    assert!(
+        d.iter().any(|(c, m)| c == code && m.contains(hint)),
+        "thiếu `{hint}`: {d:?}\n{f}"
+    );
+}
+
+fn accepted(f: &str) {
+    assert_eq!(diags(f), Vec::new(), "{f}");
+}
+
+const DECLS: &str = "ƒ f(n: u64, m: u64) ! ∅ { μi ≔ 0u64; μj ≔ 0u64;";
+
+#[test]
+fn a_disjunction_is_named_and_both_rewrites_pass() {
+    let merge = "⎇ i < n { i ← i + 1u64; } ⇝ { j ← j + 1u64; }";
+    rejected_with(
+        &format!("{DECLS} ⟳ i < n ∨ j < m {{ {merge} }} }}"),
+        "E0701",
+        "`∨`",
+    );
+    rejected_with(
+        &format!(
+            "{DECLS} ⟳ i < n ∨ j < m ↓ (n - i) + (m - j) {{ ⎇ i < n {{ i ← i + 1u64; }} }} }}"
+        ),
+        "E0702",
+        "`∨`",
+    );
+    accepted(&format!(
+        "{DECLS} ⟳ i < n ∨ j < m ↓ (n - i) + (m - j) {{ {merge} }} }}"
+    ));
+    accepted(&format!(
+        "{DECLS} ⟳ i < n {{ i ← i + 1u64; }} ⟳ j < m {{ j ← j + 1u64; }} }}"
+    ));
+}
+
+#[test]
+fn an_inequality_is_named_and_both_rewrites_pass() {
+    let head = "ƒ f(n: u64) ! ∅ { μi ≔ 0u64;";
+    rejected_with(
+        &format!("{head} ⟳ i ≠ n {{ i ← i + 1u64; }} }}"),
+        "E0701",
+        "`≠`",
+    );
+    accepted(&format!("{head} ⟳ i < n {{ i ← i + 1u64; }} }}"));
+    accepted(&format!("{head} ⟳ i ≠ n ↓ n - i {{ i ← i + 1u64; }} }}"));
+}
+
+#[test]
+fn an_unproved_inferred_variant_says_what_every_path_must_do() {
+    rejected_with(
+        "ƒ f(n: u64) ! ∅ { μi ≔ 0u64; ⟳ i < n { ⎇ i > 3u64 { i ← i + 1u64; } } }",
+        "E0701",
+        "`⊡`",
+    );
+}
+
+#[test]
+fn a_missing_recursion_variant_shows_where_to_write_it() {
+    rejected_with("ƒ f(n: u64) ! ∅ { f(n); }", "E0703", "! ∅ ↓ n");
+    accepted("ƒ f(n: u64) ! ∅ ↓ n { ⎇ n > 0u64 { f(n - 1u64); } }");
+}
