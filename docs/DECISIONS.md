@@ -1830,3 +1830,17 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Sửa sau (M8-08, M8-10, 2026-12-25; do bot xét PR 60 gợi ý tệp).** Ứng viên mới chiếm thêm biến bóng (ngân sách 24 của cả hàm): hàm 9 vòng `i < k ∧ i < n / 2` (hoặc `… < m as u64`) đang qua trên main thành E0701. Nay ứng viên có được nhờ thương hoặc ép kiểu chỉ dùng khi điều kiện không cho ứng viên nào khác, nên vòng trước đây có ứng viên giữ nguyên chi phí. Đánh đổi: vòng mà chỉ ứng viên mới chứng được nhưng có vế khác cho ứng viên cũ thì vẫn E0701 (như trên main), viết `↓` là qua.
 
+## ADR-M8-12 — Vòng `⟳ a ∨ b` chứng minh `↓` theo từng đường vào thân (2026-12-25; lệnh coordinator: vòng trộn hai dãy)
+
+**Vấn đề.** `⟳ i < n ∨ j < m ↓ (n - i) + (m - j) { ⎇ i < n { i ← i + 1 } ⇝ { j ← j + 1 } }` bị E0702. Lối vào thân là điểm hợp của hai đường (`a` đúng; `a` sai và `b` đúng); zone hợp hai trạng thái nên trong nhánh `⇝` không còn biết `j < m`.
+
+**Quyết định.** Chỉ khi cách thường thất bại, vòng có `↓` của người viết và điều kiện có vế `∨`: chép phần thân sau điểm hợp đầu tiên thành một bản cho mỗi đường vào (`gt-term/src/split.rs`), chạy lại phân tích trên thân đó và CHỈ đọc phán quyết biến thể của vòng này. Mọi nghĩa vụ khác vẫn lấy từ thân gốc; MIR đem dịch không đổi.
+
+**Đúng đắn.** Khối chép nguyên văn, cạnh chỉ đổi đích sang bản chép của chính đích cũ, nên mỗi lượt chạy của thân gốc ứng với một lượt chạy của thân mới. Bất biến của thân mới vì thế đúng cho thân gốc. Chọn điểm tách sai chỉ mất độ chính xác. Tập nghĩa vụ rỗng không được coi là chứng minh.
+
+**Chi phí và trần.** Thêm một lượt phân tích cho mỗi vòng thuộc diện này, chỉ khi trước đó đã bị bác. Tối đa 4 đường vào, 200 khối chép thêm, không tách khi phần chép chứa vòng lồng. Không thêm biến bóng, nên vòng đang qua không đổi chi phí (tránh lỗi ngân sách của PR 60).
+
+**Không làm.** Không tự đoán biến thể cho `∨` (vẫn cần `↓`). Tổng BA hiệu `(n - i) + (m - j) + (k - h)` zone không chứng được, kể cả vòng không có `∨`.
+
+**Đo.** 1851 tệp `.gt`: không phán quyết nào đổi, một thông báo đổi. Test `gt-term/tests/or_split.rs` (5 ca qua, 6 ca bị bác). Săn ngẫu nhiên: xem báo cáo của luồng; chỉ là kiểm thử, KHÔNG phải chứng minh.
+
