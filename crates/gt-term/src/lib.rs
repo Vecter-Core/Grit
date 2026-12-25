@@ -260,11 +260,10 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
 /// ADR-M8-08: `a < x / c`, `a <= x / c` (`c` literal ≥ 1) ⇒ ứng viên `x − a` (thương không lớn hơn số bị chia không âm).
 /// Chỉ là ứng viên: M7 phải chứng minh giảm và không âm.
 fn quotient_candidate(tx: &mut Tx<'_>, op: BinaryOp, lhs: &Expr, rhs: &Expr) -> Option<Term> {
-    let extra = match op {
-        BinaryOp::Lt => 0,
-        BinaryOp::Le => 1,
-        _ => return None,
-    };
+    if !matches!(op, BinaryOp::Lt | BinaryOp::Le) {
+        return None;
+    }
+    let extra = i128::from(op == BinaryOp::Le);
     let ExprKind::Binary {
         op: BinaryOp::Div,
         lhs: dividend,

@@ -1117,20 +1117,16 @@ impl<'a> Ctx<'a> {
             .flat_map(|sp| sp.vars.iter().copied())
             .collect();
         cand.sort_by_key(|(v, _)| !prio.contains(v));
-        let quotients: BTreeSet<usize> = body
-            .blocks
-            .iter()
-            .flat_map(|bb| &bb.statements)
-            .filter_map(|st| match &st.kind {
-                StatementKind::Assign(p, Rvalue::BinaryOp(BinOp::Div | BinOp::Rem, ..))
-                    if p.projection.is_empty()
-                        && matches!(body.locals[p.local.index()].kind, LocalKind::Temp) =>
-                {
-                    Some(p.local.index())
-                }
-                _ => None,
-            })
-            .collect();
+        let mut quotients: BTreeSet<usize> = BTreeSet::new();
+        for st in body.blocks.iter().flat_map(|bb| &bb.statements) {
+            if let StatementKind::Assign(p, Rvalue::BinaryOp(BinOp::Div | BinOp::Rem, ..)) =
+                &st.kind
+                && p.projection.is_empty()
+                && matches!(body.locals[p.local.index()].kind, LocalKind::Temp)
+            {
+                quotients.insert(p.local.index());
+            }
+        }
         let mut zvars = Vec::new();
         let mut zone_dropped = Vec::new();
         for (v, n) in cand {
