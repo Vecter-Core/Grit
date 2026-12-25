@@ -291,6 +291,9 @@ def grit_verdicts(gritc, path, env):
         [gritc, "check", path, "--edition=2", "--json"], capture_output=True, text=True, timeout=300, env=env
     )
     out = collections.defaultdict(set)
+    # mã 2 (ICE), 3, 101 (panic) hay tín hiệu không phải phán quyết: dừng hẳn, không được tính là nhận
+    if p.returncode not in (0, 1):
+        sys.exit(f"gritc lỗi (mã {p.returncode}): {path}\n{p.stderr[-800:]}{p.stdout[-800:]}")
     try:
         data = json.loads(p.stdout)
     except json.JSONDecodeError:
@@ -301,6 +304,8 @@ def grit_verdicts(gritc, path, env):
         span = d.get("span") or d["spans"][0]
         line = span["start"]["line"]
         out[line].add(d["code"])
+    if (p.returncode == 1) != bool(out):
+        sys.exit(f"gritc: mã thoát {p.returncode} không khớp số lỗi: {path}")
     return out
 
 
@@ -310,18 +315,24 @@ def rust_verdicts(path, outdir):
         capture_output=True, text=True, timeout=300,
     )
     errs, unreachable = collections.defaultdict(set), collections.Counter()
+    if p.returncode not in (0, 1):
+        sys.exit(f"rustc lỗi (mã {p.returncode}): {path}\n{p.stderr[-800:]}")
     for line in p.stderr.splitlines():
         if not line.startswith("{"):
             continue
         d = json.loads(line)
         code = (d.get("code") or {}).get("code")
         spans = [s for s in d.get("spans", []) if s["is_primary"]]
-        if not spans or code is None:
-            continue
         if d["level"] == "error":
-            errs[spans[0]["line_start"]].add(code)
+            # lỗi cú pháp không có mã: vẫn phải thấy (dòng 0 nếu không có chỗ), trừ dòng tổng kết
+            if spans or not d["message"].startswith("aborting due to"):
+                errs[spans[0]["line_start"] if spans else 0].add(code or "không mã")
+        elif not spans:
+            continue
         elif code == "unreachable_patterns":
             unreachable[spans[0]["line_start"]] += 1
+    if (p.returncode == 1) != bool(errs):
+        sys.exit(f"rustc: mã thoát {p.returncode} không khớp số lỗi: {path}")
     return errs, unreachable
 
 
@@ -332,7 +343,11 @@ def main():
     ap.add_argument("--files", type=int, default=100)
     ap.add_argument("--per-file", type=int, default=20)
     ap.add_argument("--keep")
+    # `u128_needs_wildcard` là từ chối oan được tha: chạy không có `u128` để chắc việc tha không che lỗi khác
+    ap.add_argument("--no-u128", action="store_true")
     a = ap.parse_args()
+    if a.no_u128:
+        del INTS["u128"]
     d = a.keep or tempfile.mkdtemp(prefix="match_vs_rustc_")
     os.makedirs(d, exist_ok=True)
     env = dict(os.environ)
@@ -362,30 +377,22 @@ def main():
         open(rp, "w", encoding="utf-8").write("\n".join(rl) + "\n")
         ge = grit_verdicts(a.gritc, gp, env)
         re_, unreach = rust_verdicts(rp, d)
-        stray_g = set(ge) - set(owner)
-        stray_r = set(re_) - set(owner)
-        if stray_g or stray_r:
-            bad.append(("STRAY", gp, {k: ge[k] for k in stray_g}, {k: re_[k] for k in stray_r}))
-        # lỗi cú pháp/giải tên chặn cả tệp trước khi kiểm vét cạn: "không có E0305" khi đó KHÔNG phải là nhận
-        broken = any(c.startswith(("E01", "E02", "E12")) for cs in ge.values() for c in cs)
-        if broken:
+        # Một lỗi KHÁC E0305/E0004 ở bất kỳ đâu có thể chặn việc kiểm các hàm còn lại: "không có lỗi" khi đó KHÔNG phải là nhận,
+        # nên bỏ phán quyết của CẢ tệp và đếm là hỏng.
+        other_g = {c for cs in ge.values() for c in cs} - {"E0305"}
+        other_r = {c for cs in re_.values() for c in cs} - {"E0004"}
+        stray = (set(ge) | set(re_)) - set(owner)
+        if other_g or other_r or stray:
+            key = "GENERATOR" if other_r else "OTHER"
             total["cases"] += len(owner)
-            total["OTHER"] += len(owner)
-            bad.append(("OTHER", gp, "tệp lỗi cú pháp/giải tên", sorted(set().union(*ge.values()))))
+            total[key] += len(owner)
+            bad.append((key, gp, sorted(other_g), sorted(other_r), sorted(stray)))
             continue
         for line, (idx, u128) in owner.items():
             g, r_ = ge.get(line, set()), re_.get(line, set())
             total["cases"] += 1
             if unreach.get(line):
                 total["rustc_unreachable"] += 1
-            if r_ - {"E0004"}:
-                total["GENERATOR"] += 1
-                bad.append(("GENERATOR", gp, line, sorted(r_)))
-                continue
-            if g - {"E0305"}:
-                total["OTHER"] += 1
-                bad.append(("OTHER", gp, line, sorted(g)))
-                continue
             key = {(False, False): "both_accept", (True, True): "both_reject",
                    (False, True): "WRONG_ACCEPT", (True, False): "FALSE_REJECT"}[("E0305" in g, "E0004" in r_)]
             # ADR-041: miền `u128` không mô hình hoá, chỉ `_`/tên mới vét cạn
