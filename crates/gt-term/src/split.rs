@@ -1,4 +1,4 @@
-//! ADR-M8-12: nhân đôi phần thân vòng lặp theo từng đường vào, để phân tích không trộn mất phép `∨` ở điểm hợp.
+//! ADR-M8-14: nhân đôi phần thân vòng lặp theo từng đường vào, để phân tích không trộn mất phép `∨` ở điểm hợp.
 //!
 //! Đúng đắn do cấu tạo: khối được CHÉP nguyên văn và cạnh chỉ đổi đích sang bản chép của chính đích cũ, nên mọi lượt chạy của thân gốc
 //! tương ứng một lượt chạy của thân mới với cùng câu lệnh. Chọn điểm tách sai chỉ làm mất độ chính xác, không nhận sai.

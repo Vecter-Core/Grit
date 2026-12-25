@@ -313,7 +313,7 @@ fn ranking_never_removes_e0701_of_non_function_bodies() {
 const HALVING_NE: &str = "ƒ f(a0: u8) → u8 ! ∅ { μi ≔ a0; ⟳ ¬(i == 0u8) { i ← i / 2u8; } i }\nƒ main() → u8 ! ∅ { f(3u8) }\n";
 const SPIN_REM: &str = "ƒ f(a0: u8) → u8 ! ∅ { μi ≔ a0; ⟳ i != 0u8 { i ← i % 3u8; } i }\nƒ main() → u8 ! ∅ { f(5u8) }\n";
 const SPIN_DIV1: &str = "ƒ f(a0: u8) → u8 ! ∅ { μi ≔ a0; ⟳ i != 0u8 { i ← i / 1u8; } i }\nƒ main() → u8 ! ∅ { f(5u8) }\n";
-// `¬(i == 0)` thay cho `i != 0`: từ ADR-M8-13 M8 tự nhận `x != 0` nên dạng đó không còn thử được đường ranking
+// `¬(i == 0)` thay cho `i != 0`: từ ADR-M8-15 M8 tự nhận `x != 0` nên dạng đó không còn thử được đường ranking
 // độ dài lát (`xs.len()`): đếm lên tới độ dài (M8 bác vì `!=`), và đứng yên
 const SLICE_COUNT_UP: &str = "ƒ f(xs: &[u8]) → usize ! ∅ { μi ≔ 0usize; ⟳ i != xs.len() { i ← i + 1usize; } i }\nƒ main() → usize ! ∅ { f(&[1u8, 2u8]) }\n";
 const SLICE_SPIN: &str = "ƒ f(xs: &[u8]) → usize ! ∅ { μi ≔ 0usize; ⟳ i != xs.len() { i ← i + 0usize; } i }\nƒ main() → usize ! ∅ { f(&[1u8, 2u8]) }\n";

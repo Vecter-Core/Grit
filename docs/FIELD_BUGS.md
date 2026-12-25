@@ -1586,7 +1586,7 @@ Trước sửa, `⊲ A.fetch_add(1u32, AtomicOrdering::SeqCst) == 0u32` qua ki�
 ## FB-DEFREC-1 — thân mặc định đệ quy chưa ai gọi được nhận dù `↓` không giảm (2026-12-25, đã sửa)
 - **Mức:** kiểm thiếu trên mã chết. `⊐<X> T for W<X> { }` với thân mặc định `ƒ down(&self, n) ↓ n { … self.down(n + 1) … }` và `main` rỗng qua `check` (đo trên main `c03e8636`); trait chưa có impl cũng vậy. Gọi cụ thể thì bị E0703, nên theo mã không có đường chạy nào tới được vòng không dừng (suy luận, không vét cạn).
 - **Nguyên nhân:** cạnh "mẫu" của `own_head_target` được coi là gọi trực tiếp, nhưng M7 chỉ sinh nghĩa vụ giảm biến thể cho `Callee::Fn`.
-- **Sửa:** cạnh đó là gián tiếp (E0703); tự đệ quy `self.m()` đổi thành gọi thẳng nên được kiểm `↓` (ADR-M8-15). Test: `gt-driver/tests/trait_default.rs`.
+- **Sửa:** cạnh đó là gián tiếp (E0703); tự đệ quy `self.m()` đổi thành gọi thẳng nên được kiểm `↓` (ADR-M8-17). Test: `gt-driver/tests/trait_default.rs`.
 
 ## FB-DEPTH32-1 — chuỗi struct sâu hơn 32 bị báo "chứa chính nó" (2026-12-25, chưa sửa, phần lõi)
 - **Mức:** từ chối oan kèm thông báo sai. Không nhận chương trình sai.

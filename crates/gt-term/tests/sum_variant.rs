@@ -1,4 +1,4 @@
-//! ADR-M8-13: biến thể tự suy cho vòng trộn (`a ∧ b`, `a ∨ b`: tổng hai hiệu) và cho `x ≠ 0` (chính `x`). Chỉ là ứng viên: M7 vẫn phải chứng minh.
+//! ADR-M8-15: biến thể tự suy cho vòng trộn (`a ∧ b`, `a ∨ b`: tổng hai hiệu) và cho `x ≠ 0` (chính `x`). Chỉ là ứng viên: M7 vẫn phải chứng minh.
 #[path = "../../gt-mir/tests/common/mod.rs"]
 mod common;
 use gt_kernel::CertifiedProver;

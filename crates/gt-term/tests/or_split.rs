@@ -1,4 +1,4 @@
-//! ADR-M8-12: `↓` của vòng `⟳ a ∨ b` được chứng minh riêng cho từng đường vào thân. Chỉ thử khi cách thường thất bại.
+//! ADR-M8-14: `↓` của vòng `⟳ a ∨ b` được chứng minh riêng cho từng đường vào thân. Chỉ thử khi cách thường thất bại.
 #[path = "../../gt-mir/tests/common/mod.rs"]
 mod common;
 use gt_kernel::CertifiedProver;

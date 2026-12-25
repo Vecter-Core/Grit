@@ -277,7 +277,7 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
             continue;
         };
         let m = match op {
-            // ADR-M8-13: `x ≠ 0` ⇒ ứng viên `x`, chỉ khi điều kiện không cho ứng viên nào khác
+            // ADR-M8-15: `x ≠ 0` ⇒ ứng viên `x`, chỉ khi điều kiện không cho ứng viên nào khác
             BinaryOp::Ne if a == Term::int(0) || b == Term::int(0) => {
                 fallback.push(if b == Term::int(0) { a } else { b });
                 continue;
@@ -294,7 +294,7 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
             out.push(m);
         }
     }
-    // ADR-M8-13: vòng trộn. Tổng dùng đúng các biến của hai hiệu nên không tốn thêm biến bóng.
+    // ADR-M8-15: vòng trộn. Tổng dùng đúng các biến của hai hiệu nên không tốn thêm biến bóng.
     if let [x, y, ..] = out.as_slice() {
         out.push(Term::add(x.clone(), y.clone()));
     }
@@ -303,7 +303,7 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
     if out.is_empty() { fallback } else { out }
 }
 
-/// ADR-M8-13: `a < n ∨ b < m` ⇒ ứng viên `(n − a) + (m − b)`. Mọi vế phải là phép so sánh, thiếu một vế thì không đoán. Chỉ hai vế: zone không
+/// ADR-M8-15: `a < n ∨ b < m` ⇒ ứng viên `(n − a) + (m − b)`. Mọi vế phải là phép so sánh, thiếu một vế thì không đoán. Chỉ hai vế: zone không
 /// chứng được tổng ba hiệu.
 fn disjunction_sum(tx: &mut Tx<'_>, cond: &Expr) -> Option<Term> {
     let ExprKind::Binary {
@@ -650,7 +650,7 @@ fn const_cycles(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
     }
 }
 
-/// ADR-M8-12: phân tích lại thân với mọi vòng `∨` của nó đã tách. `None` khi không tách được vòng nào, hoặc thân cần quá
+/// ADR-M8-14: phân tích lại thân với mọi vòng `∨` của nó đã tách. `None` khi không tách được vòng nào, hoặc thân cần quá
 /// `GHOST_MAX_VARS` biến bóng (lượt chạy lại không thể cứu được hàm đó, chỉ tốn thời gian).
 fn split_report(
     b: &Body,
@@ -1173,7 +1173,7 @@ fn instance_graph(
     })
 }
 
-/// ADR-M8-15: trong thân mặc định của `m`, `x.m()` với `x: Self` luôn chạy lại chính thân đó (thân này chỉ được dùng cho kiểu KHÔNG viết
+/// ADR-M8-17: trong thân mặc định của `m`, `x.m()` với `x: Self` luôn chạy lại chính thân đó (thân này chỉ được dùng cho kiểu KHÔNG viết
 /// `m`). Đổi lời gọi đó thành lời gọi thẳng để đồ thị và M7 kiểm `↓` như đệ quy thường. Lời gọi khác (phương thức khác, kiểu khác `Self`)
 /// giữ nguyên, vẫn bị E0703 nếu nằm trên chu trình. Chỉ bản sao dùng cho M8; MIR đem sinh mã không đổi.
 fn direct_self_calls(t: &gt_types::TypesOutput, b: &Body) -> Option<Body> {
@@ -1881,7 +1881,7 @@ pub fn check_termination(
                 .iter()
                 .all(|j| matches!(j.status, Status::Discharged { .. }))
         };
-        // ADR-M8-12: CHỈ khi cách thường thất bại và điều kiện dùng `∨`: chứng minh lại với thân tách theo đường vào
+        // ADR-M8-14: CHỈ khi cách thường thất bại và điều kiện dùng `∨`: chứng minh lại với thân tách theo đường vào
         // Một lượt cho cả thân (tách mọi vòng `∨` cùng lúc): chi phí không nhân theo số vòng.
         if !ok
             && or_loops.contains(&(key.clone(), *head))

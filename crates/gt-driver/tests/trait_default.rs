@@ -567,7 +567,7 @@ fn defaults_without_an_impl_that_do_not_recurse_are_accepted() {
     }
 }
 
-/// ADR-M8-15: `self.m()` trong thân mặc định của chính `m` là đệ quy trực tiếp, `↓` được kiểm như hàm thường.
+/// ADR-M8-17: `self.m()` trong thân mặc định của chính `m` là đệ quy trực tiếp, `↓` được kiểm như hàm thường.
 #[test]
 fn self_recursion_of_a_default_method_is_checked_against_its_variant() {
     let prog = |step: &str| {
@@ -585,7 +585,7 @@ fn self_recursion_of_a_default_method_is_checked_against_its_variant() {
     }
 }
 
-/// ADR-M8-15: thân chưa ai gọi (trait chưa có impl, hoặc impl generic) vẫn phải kiểm `↓`.
+/// ADR-M8-17: thân chưa ai gọi (trait chưa có impl, hoặc impl generic) vẫn phải kiểm `↓`.
 #[test]
 fn an_uncalled_recursive_default_is_still_checked() {
     let tr = "⊏ N { ƒ down(&self, n: u64) → u64 ! ∅ ↓ n { ⎇ n == 0u64 { 0u64 } ⇝ { self.down(n +% 1u64) } } }
@@ -596,7 +596,7 @@ fn an_uncalled_recursive_default_is_still_checked() {
     }
 }
 
-/// ADR-M8-15: chỉ tự đệ quy được kiểm; vòng qua phương thức KHÁC hoặc kiểu khác `Self` vẫn E0703, kể cả khi chưa ai gọi.
+/// ADR-M8-17: chỉ tự đệ quy được kiểm; vòng qua phương thức KHÁC hoặc kiểu khác `Self` vẫn E0703, kể cả khi chưa ai gọi.
 #[test]
 fn other_recursion_through_a_default_stays_rejected() {
     let mutual = "⊏ N {
@@ -620,7 +620,7 @@ fn other_recursion_through_a_default_stays_rejected() {
     assert_eq!(errors(other_type, 2), ["E0703"]);
 }
 
-/// ADR-M8-15: impl ghi đè và impl dùng bản mặc định đệ quy sống cạnh nhau.
+/// ADR-M8-17: impl ghi đè và impl dùng bản mặc định đệ quy sống cạnh nhau.
 #[test]
 fn an_override_next_to_a_recursive_default() {
     let src = "⊏ N { ƒ down(&self, n: u64) → u64 ! ∅ ↓ n { ⎇ n == 0u64 { 1u64 } ⇝ { self.down(n - 1u64) } } }
