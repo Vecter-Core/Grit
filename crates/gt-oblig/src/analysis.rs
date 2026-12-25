@@ -857,20 +857,20 @@ fn value_def_equiv(env: &Env, have: &Def, want: &Def) -> bool {
             let known = env.eval_prop(p);
             same(a, b) && (p == q || known != Tri::Maybe && known == env.eval_prop(q))
         }
-        _ => false,
+        // `Bool` có phép so riêng (`bool_def_equiv`); hai loại khác nhau không bao giờ là một định nghĩa
+        (Def::Int { .. } | Def::Chk { .. } | Def::Bool { .. } | Def::RefOf(_), _) => false,
     }
 }
 
 /// `out` bảo đảm định nghĩa `d` của `l`: bằng hệt, hoặc (định nghĩa bool) tương đương dưới môi trường của `out`.
 fn def_holds(out: &AState, l: usize, d: &Def) -> bool {
-    out.defs
-        .get(&l)
-        .is_some_and(|x| std::ptr::eq(x, d) || x == d)
+    let Some(x) = out.defs.get(&l) else {
+        return false;
+    };
+    std::ptr::eq(x, d)
+        || x == d
         || matches!(d, Def::Bool { p } if bool_def_equiv(out, l, p))
-        || out
-            .defs
-            .get(&l)
-            .is_some_and(|x| value_def_equiv(&out.env, x, d))
+        || value_def_equiv(&out.env, x, d)
 }
 
 /// Dựng định nghĩa chung cho cờ `l` từ hai định nghĩa khác nhau `p1` (ở `a`) và `p2` (ở `b`), dùng các "lính gác" là định nghĩa bool

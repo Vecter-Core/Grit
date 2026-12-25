@@ -305,7 +305,6 @@
 "crates/gt-oblig/src/analysis.rs|_ =>|_ => {",
 "crates/gt-oblig/src/analysis.rs|_ =>|_ => {}",
 "crates/gt-oblig/src/analysis.rs|is_some_and|.is_some_and(|s| s.contains(&(bb, i))),",
-"crates/gt-oblig/src/analysis.rs|is_some_and|.is_some_and(|x| std::ptr::eq(x, d) || x == d)",
 "crates/gt-oblig/src/analysis.rs|is_some_and|if h.to_i128().zip(l.to_i128()).and_then(|(h, l)| h.checked_sub(l)).is_some_and(|d| d <= c)",
 "crates/gt-oblig/src/analysis.rs|is_some_and||| field_of(*v).is_some_and(|(l, _, _)| (1..=argc as usize).contains(&l));",
 "crates/gt-oblig/src/analysis.rs|let _ =|let _ = cx.block_out(&init, bb, Some(judge));",
