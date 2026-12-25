@@ -648,7 +648,29 @@ impl Parser {
                 let estart = self.start();
                 let name = self.parse_ident("tên hiệu ứng")?;
                 let arg = if self.eat(&TokenKind::LParen) {
-                    let a = self.parse_ident("tham số hiệu ứng")?;
+                    let mut a = self.parse_ident("tham số hiệu ứng")?;
+                    if self.at(&TokenKind::ColonColon)
+                        && matches!(self.peek_kind(1), TokenKind::Ident(_))
+                    {
+                        let span = self.span_here();
+                        let mut path = a.name.clone();
+                        while self.at(&TokenKind::ColonColon)
+                            && matches!(self.peek_kind(1), TokenKind::Ident(_))
+                        {
+                            self.bump();
+                            a = self.parse_ident("tên")?;
+                            path.push_str("::");
+                            path.push_str(&a.name);
+                        }
+                        self.push_diag(
+                            "E0101",
+                            span,
+                            format!(
+                                "tham số hiệu ứng phải là tên đơn; dùng `⇲ {path}` rồi `{}({})`",
+                                name.name, a.name
+                            ),
+                        );
+                    }
                     self.expect(&TokenKind::RParen, "`)`")?;
                     Some(a)
                 } else {
@@ -713,12 +735,29 @@ impl Parser {
         })
     }
 
+    // Phục hồi trong danh sách, giữ lỗi đầu tiên kể cả khi mọi dấu phân cách đều sai.
+    fn list_separator(&mut self, reported: &mut bool) -> bool {
+        if !self.at(&TokenKind::Semi) {
+            return self.eat(&TokenKind::Comma);
+        }
+        if !*reported {
+            self.error_at(
+                self.span_here(),
+                "gặp `;`: dùng `,` để phân cách các phần tử".into(),
+            );
+            *reported = true;
+        }
+        self.bump();
+        true
+    }
+
     /// `ƒ tên<…>(tham số) → kiểu ! hiệu_ứng ⊳ … ⊲ …` (không gồm thân hay `;`).
     fn parse_fn_sig(&mut self) -> PResult<FnSig> {
         self.expect(&TokenKind::KwFn, "`ƒ`")?;
         let name = self.parse_ident("tên hàm")?;
         let generics = self.parse_generics_opt()?;
         self.expect(&TokenKind::LParen, "`(`")?;
+        let mut reported = false;
         let mut params = Vec::new();
         loop {
             if self.at(&TokenKind::RParen) {
@@ -726,7 +765,7 @@ impl Parser {
             }
             let first = params.is_empty();
             params.push(self.parse_param(first)?);
-            if !self.eat(&TokenKind::Comma) {
+            if !self.list_separator(&mut reported) {
                 break;
             }
         }
@@ -773,6 +812,7 @@ impl Parser {
         let name = self.parse_ident("tên struct")?;
         let generics = self.parse_generics_opt()?;
         self.expect(&TokenKind::LBrace, "`{`")?;
+        let mut reported = false;
         let mut fields = Vec::new();
         loop {
             if self.at(&TokenKind::RBrace) {
@@ -797,7 +837,7 @@ impl Parser {
                 name: fname,
                 ty,
             });
-            if !self.eat(&TokenKind::Comma) {
+            if !self.list_separator(&mut reported) {
                 break;
             }
         }
@@ -814,6 +854,7 @@ impl Parser {
         let name = self.parse_ident("tên enum")?;
         let generics = self.parse_generics_opt()?;
         self.expect(&TokenKind::LBrace, "`{`")?;
+        let mut reported = false;
         let mut variants = Vec::new();
         loop {
             if self.at(&TokenKind::RBrace) {
@@ -829,7 +870,7 @@ impl Parser {
                         break;
                     }
                     fields.push(self.parse_type()?);
-                    if !self.eat(&TokenKind::Comma) {
+                    if !self.list_separator(&mut reported) {
                         break;
                     }
                 }
@@ -843,7 +884,7 @@ impl Parser {
                 name: vname,
                 fields,
             });
-            if !self.eat(&TokenKind::Comma) {
+            if !self.list_separator(&mut reported) {
                 break;
             }
         }

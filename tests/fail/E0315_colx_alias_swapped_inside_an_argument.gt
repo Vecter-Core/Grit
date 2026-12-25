@@ -1,0 +1,7 @@
+// expect: fail E0315
+// note: bí danh đảo lifetime nằm trong đối số kiểu của bí danh khác
+▢ Pair<A, B> { a: A, b: B }
+≡ Swap<'a, 'b> ≔ (&'b u32, &'a u32);
+≡ W<'a, 'b> ≔ Pair<Swap<'a, 'b>, u32>;
+▢ H<'a, 'b> { w: W<'a, 'b> }
+ƒ main() → u32 ! ∅ { 0u32 }

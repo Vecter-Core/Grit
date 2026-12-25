@@ -520,3 +520,7 @@ Trong hàm khởi tạo static, G0112 xét mọi thân hàm nếu đích icall k
 `■` chạy được trên một luồng. Thông dịch tìm các static mà điểm vào có thể nhắc đến, kể cả qua hàm và giá trị hàm, rồi khởi tạo phụ thuộc trước. Nhánh không chạy vẫn có thể kéo theo khởi tạo. Nếu có cả `spawn` và static trong bao đóng này, hãy dùng `--backend=llvm`. Mô hình tuần tự của `spawn` trong công cụ thử không kiểm tra lịch luồng. Ô static không bị drop hay xoá Secret lúc thoát (S203).
 
 Thứ tự giữa các `■` độc lập theo §16 (ADR-C21): khai báo sớm nhất trong số đã đủ phụ thuộc, như nhau ở LLVM, GLIR và thông dịch.
+
+### Hợp đồng chỉ được đọc trạng thái (D25, FB-PURX-1, 2026-12-24)
+
+`⊳`, `⊲`, `⋈` gọi tới phép ghi qua mutability bên trong là E0902. Phân tích đi theo hàm, không theo ô nhớ, nên vị từ tự tạo rồi ghi một `Cell` cục bộ cũng bị từ chối dù không ai thấy phép ghi đó; hãy dùng biến `μ`. Lời gọi qua giá trị hàm có tham số chứa mutability bên trong, hoặc có kiểu tổng quát chưa biết, cũng bị coi là ghi.

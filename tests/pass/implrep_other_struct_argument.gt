@@ -1,0 +1,8 @@
+// expect: pass
+// note: impl cho struct có một đối số kiểu khác không được áp
+▢ Tag<A, B> { a: A, b: B }
+⊏ Sw { ƒ sw(self) → Self ! ∅; }
+⊐<T> Sw for (Tag<u8, u16>, T, T) { ƒ sw(self) → Self ! ∅ { (self.0, self.2, self.1) } }
+⊐<A, B> Sw for (Tag<u8, u8>, A, B) { ƒ sw(self) → Self ! ∅ { self } }
+ƒ go<U: Sw>(u: U) → U ! ∅ { u.sw() }
+ƒ main() → i32 ! ∅ { z ≔ 1i32; μk ≔ &z; { y ≔ 42i32; r ≔ go((Tag { a: 1u8, b: 2u8 }, &z, &y)); k ← r.1; }; *k }

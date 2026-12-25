@@ -7,6 +7,7 @@ use crate::analysis::{
     BodyReport, ContractProp, Insert, ProgInfo, Status, analyze_body, extract_contract_fields,
 };
 use crate::ir::{ObKind, Prover, esc};
+use gt_ast::NodeId;
 use gt_diag::{Code, Diagnostic, Diagnostics, Report};
 use gt_mir::{
     AssertKind, BasicBlock, BlockData, Body, BodyKind, Callee, Const, Local, LocalDecl, LocalKind,
@@ -201,7 +202,8 @@ pub fn analyze_program_cross(
         stats.unsafe_errors += 1;
         bag.push(d);
     }
-    let info = build_prog_info(t, m);
+    let impure = impure_fns(t, m, &mut bag, &mut stats);
+    let info = prog_info(t, m, &impure);
     // FB-C6: hàm có `⊳` dùng làm GIÁ TRỊ ⇒ lời gọi qua giá trị không có điểm gọi để chứng minh/kiểm `⊳` (intrinsic: UB native) ⇒ từ chối
     for (f, src) in escaped_sites(m) {
         if info.pre.contains_key(&f) {
@@ -566,133 +568,347 @@ fn escaped_fns(m: &MirOutput) -> BTreeSet<gt_ast::NodeId> {
     escaped_sites(m).into_iter().map(|(n, _)| n).collect()
 }
 
-/// FB-C39 (Gemini G-02): hàm KHÔNG thuần theo nghĩa vị từ — đọc/ghi trạng thái toàn cục khả biến qua `■` có mutability bên trong (`Atomic`, `Mutex`, `Cell`…),
-/// gọi qua giá trị hàm (không biết đích), có `Drop` (có thể chạy mã người dùng), hoặc gọi (kể cả qua trait) hàm không thuần. `⊢ f(x) == f(x)` chỉ đúng cho hàm thuần,
-/// nên hàm không thuần KHÔNG được làm nguyên tử vị từ (`pure_preds`) cho kernel/M7/M8.
-fn impure_fns(t: &TypesOutput, m: &MirOutput) -> BTreeSet<gt_ast::NodeId> {
-    // `■` có mutability bên trong
-    let mut hot: BTreeSet<gt_ast::NodeId> = BTreeSet::new();
-    for d in t.defs() {
-        if d.kind == gt_resolve::DefKind::Static
-            && m.bodies
-                .iter()
-                .any(|b| b.node == d.node && b.kind == gt_mir::BodyKind::Static)
-        {
-            let ty = m
-                .bodies
-                .iter()
-                .find(|b| b.node == d.node && b.kind == gt_mir::BodyKind::Static)
-                .map(|b| b.locals[0].ty.clone());
-            if let Some(ty) = ty
-                && t.db.may_have_interior_mut(&ty, &[])
-            {
-                hot.insert(d.node);
+#[derive(Default)]
+struct Calls {
+    edges: BTreeSet<NodeId>,
+    has_drop: bool,
+    reads_static: bool,
+    indirect: bool,
+    writer: Option<String>,
+}
+
+/// Lời gọi và cách chạm trạng thái của một dãy khối MIR; dùng chung cho tính ổn định của vị từ (FB-C39) và tính thuần D25.
+/// FB-G2-02 (Gemini R2): thân `□` cũng CHẠY mã mỗi lần đọc ⇒ đọc `□` là cạnh gọi tới thân của nó.
+fn calls<'a>(
+    t: &TypesOutput,
+    b: &Body,
+    blocks: impl Iterator<Item = (&'a BlockData, usize)>,
+    hot: &BTreeSet<NodeId>,
+    const_nodes: &BTreeSet<NodeId>,
+) -> Calls {
+    let mut writer = None;
+    let mut direct = false;
+    let mut callees: BTreeSet<gt_ast::NodeId> = BTreeSet::new();
+    let mut const_reads: Vec<gt_ast::NodeId> = Vec::new();
+    let mut visit = |o: &Operand| {
+        if let Operand::Const(Const::Item { node, .. }) = o {
+            if hot.contains(node) {
+                direct = true;
+            }
+            if const_nodes.contains(node) {
+                const_reads.push(*node);
+            }
+        }
+    };
+    let mut calls_value = false;
+    let mut has_drop = false;
+    for (bb, start) in blocks {
+        for st in &bb.statements[start..] {
+            if let StatementKind::Assign(_, rv) = &st.kind {
+                match rv {
+                    Rvalue::Use(o)
+                    | Rvalue::Repeat(o, _)
+                    | Rvalue::Cast(o, _)
+                    | Rvalue::CastFits(o, _)
+                    | Rvalue::UnaryOp(_, o) => visit(o),
+                    Rvalue::BinaryOp(_, a, c) | Rvalue::CheckedBinaryOp(_, a, c) => {
+                        visit(a);
+                        visit(c);
+                    }
+                    Rvalue::Aggregate(_, v) => v.iter().for_each(&mut visit),
+                    Rvalue::Ref(..) | Rvalue::Len(_) | Rvalue::Discriminant(_) => {}
+                }
+            }
+        }
+        if let Some(tm) = &bb.terminator {
+            match &tm.kind {
+                TerminatorKind::Call { callee, args, .. } => {
+                    args.iter().for_each(&mut visit);
+                    match callee {
+                        Callee::Fn { node, .. } => {
+                            callees.insert(*node);
+                        }
+                        Callee::TraitMethod {
+                            trait_def, member, ..
+                        } => {
+                            let name =
+                                t.db.traits
+                                    .get(trait_def)
+                                    .and_then(|td| td.members.get(*member))
+                                    .map(|mm| mm.name.clone());
+                            if let Some(name) = &name {
+                                callees.extend(t.db.trait_method_nodes(*trait_def, Some(name)));
+                            }
+                        }
+                        Callee::Value(o) => {
+                            calls_value = true;
+                            if !matches!(gt_mir::types::operand_ty(b,o),Some(gt_types::Ty::Fn(ps,_,_)) if !ps.iter().any(|p| t.db.may_have_interior_mut(p,&[])))
+                            {
+                                writer = Some("lời gọi qua giá trị hàm".to_owned());
+                            }
+                        }
+                    }
+                }
+                TerminatorKind::SwitchInt { discr, .. } => visit(discr),
+                TerminatorKind::Assert { cond, .. } => visit(cond),
+                TerminatorKind::Drop { place, .. } => {
+                    has_drop = true;
+                    if !t.db.user_drops.is_empty() {
+                        let mut targets = Vec::new();
+                        match gt_mir::types::place_ty(b, place)
+                            .filter(|ty| !ty.has_param() && !ty.has_infer())
+                            .and_then(|ty| t.db.drop_glue(&ty).ok())
+                        {
+                            Some(g) => g.calls(&mut targets),
+                            None => targets.extend(t.db.user_drops.values().copied()),
+                        }
+                        callees.extend(targets);
+                    }
+                }
+                TerminatorKind::Goto(_) | TerminatorKind::Return | TerminatorKind::Unreachable => {}
             }
         }
     }
-    let mut impure: BTreeSet<gt_ast::NodeId> = BTreeSet::new();
-    let mut edges: BTreeMap<gt_ast::NodeId, BTreeSet<gt_ast::NodeId>> = BTreeMap::new();
-    // FB-G2-02 (Gemini R2): thân `□` cũng CHẠY mã mỗi lần đọc (được hạ thành lời gọi) ⇒ là nút của đồ thị; đọc `□` là cạnh gọi tới thân của nó.
-    let const_nodes: BTreeSet<gt_ast::NodeId> = m
+
+    callees.extend(const_reads);
+
+    Calls {
+        has_drop,
+        edges: callees,
+        reads_static: direct,
+        indirect: calls_value,
+        writer,
+    }
+}
+
+// M5 hạ ⋈ ngay trong CFG. Biến tạm bool riêng sống từ StorageLive
+// trước biểu thức đến Assert(Invariant), kể cả khi có nhánh ngắn mạch.
+fn invariant_ranges(b: &Body) -> BTreeMap<usize, usize> {
+    let mut starts = BTreeMap::new();
+    let mut pending = Vec::new();
+    let mut pred = vec![Vec::new(); b.blocks.len()];
+    for (i, bb) in b.blocks.iter().enumerate() {
+        if let Some(tm) = &bb.terminator {
+            for next in tm.kind.successors() {
+                pred[next.index()].push(i);
+            }
+            if let TerminatorKind::Assert {
+                kind: AssertKind::Invariant,
+                cond: Operand::Copy(p),
+                ..
+            } = &tm.kind
+            {
+                pending.push((i, p.local));
+            }
+        }
+    }
+    let mut seen = BTreeSet::new();
+    while let Some((i, temp)) = pending.pop() {
+        if !seen.insert((i, temp)) {
+            continue;
+        }
+        let live = b.blocks[i]
+            .statements
+            .iter()
+            .position(|st| matches!(st.kind,StatementKind::StorageLive(l) if l==temp));
+        let start = live.map_or(0, |j| j + 1);
+        starts
+            .entry(i)
+            .and_modify(|v: &mut usize| *v = (*v).min(start))
+            .or_insert(start);
+        if live.is_none() {
+            pending.extend(pred[i].iter().map(|&j| (j, temp)));
+        }
+    }
+    starts
+}
+
+fn intrinsic_writer(t: &TypesOutput, node: NodeId) -> Option<String> {
+    use gt_types::{Lang, Ty};
+    let sig = t.db.sig_by_node(node)?;
+    let receiver =
+        t.db.impls
+            .iter()
+            .find(|i| i.members.iter().any(|m| m.node == node))
+            .filter(|_| {
+                matches!(
+                    sig.self_kind,
+                    Some(gt_ast::SelfKind::Ref | gt_ast::SelfKind::RefMut)
+                )
+            })
+            .map(|i| &i.self_ty);
+    let lang = match receiver {
+        Some(Ty::Adt(d, _)) => t.db.adts.get(d).and_then(|a| a.lang),
+        _ => None,
+    };
+    // Danh sách đóng theo cả kiểu nhận và tên, không tin phương thức trùng tên.
+    if matches!(
+        (lang, sig.name.as_str()),
+        (Some(Lang::Atomic), "load")
+            | (Some(Lang::Cell | Lang::Owned), "get")
+            | (Some(Lang::Option), "is_some")
+            | (Some(Lang::Vec), "len" | "as_slice")
+    ) || matches!(receiver,Some(Ty::Slice(_)) if sig.name=="len")
+    {
+        return None;
+    }
+    (receiver
+        .into_iter()
+        .chain(sig.params.iter().filter(|p| matches!(p, Ty::Ref(..))))
+        .any(|p| t.db.may_have_interior_mut(p, &[])))
+    .then(|| sig.name.clone())
+}
+
+fn propagate(graph: &BTreeMap<NodeId, Calls>, mut marked: BTreeSet<NodeId>) -> BTreeSet<NodeId> {
+    loop {
+        let before = marked.len();
+        for (n, c) in graph {
+            if !c.edges.is_disjoint(&marked) {
+                marked.insert(*n);
+            }
+        }
+        if before == marked.len() {
+            return marked;
+        }
+    }
+}
+
+/// FB-C39 (Gemini G-02): trả về hàm KHÔNG được làm nguyên tử vị từ (`pure_preds`), vì `⊢ f(x) == f(x)` chỉ đúng cho hàm thuần: đọc hoặc ghi
+/// `■` có mutability bên trong, gọi qua giá trị hàm, có `Drop`, hoặc gọi (kể cả qua trait) hàm như vậy.
+/// D25 (FB-PURX-1): báo E0902 cho hợp đồng có thể GHI trạng thái; luật này hẹp hơn, chỉ đọc thì được.
+fn impure_fns(
+    t: &TypesOutput,
+    m: &MirOutput,
+    bag: &mut Diagnostics,
+    stats: &mut Stats,
+) -> BTreeSet<NodeId> {
+    let hot = m
         .bodies
         .iter()
-        .filter(|b| b.kind == gt_mir::BodyKind::Const)
+        .filter(|b| b.kind == BodyKind::Static && t.db.may_have_interior_mut(&b.locals[0].ty, &[]))
         .map(|b| b.node)
         .collect();
-    for b in m
+    let constants = m
         .bodies
         .iter()
-        .filter(|b| matches!(b.kind, gt_mir::BodyKind::Fn | gt_mir::BodyKind::Const))
-    {
-        let mut direct = false;
-        let mut callees: BTreeSet<gt_ast::NodeId> = BTreeSet::new();
-        let mut const_reads: Vec<gt_ast::NodeId> = Vec::new();
-        let mut visit = |o: &Operand| {
-            if let Operand::Const(Const::Item { node, .. }) = o {
-                if hot.contains(node) {
-                    direct = true;
-                }
-                if const_nodes.contains(node) {
-                    const_reads.push(*node);
-                }
-            }
-        };
-        let mut calls_value = false;
-        let mut has_drop = false;
-        for bb in &b.blocks {
-            for st in &bb.statements {
-                if let StatementKind::Assign(_, rv) = &st.kind {
-                    match rv {
-                        Rvalue::Use(o)
-                        | Rvalue::Repeat(o, _)
-                        | Rvalue::Cast(o, _)
-                        | Rvalue::CastFits(o, _)
-                        | Rvalue::UnaryOp(_, o) => visit(o),
-                        Rvalue::BinaryOp(_, a, c) | Rvalue::CheckedBinaryOp(_, a, c) => {
-                            visit(a);
-                            visit(c);
-                        }
-                        Rvalue::Aggregate(_, v) => v.iter().for_each(&mut visit),
-                        Rvalue::Ref(..) | Rvalue::Len(_) | Rvalue::Discriminant(_) => {}
-                    }
-                }
-            }
-            if let Some(tm) = &bb.terminator {
-                match &tm.kind {
-                    TerminatorKind::Call { callee, args, .. } => {
-                        args.iter().for_each(&mut visit);
-                        match callee {
-                            Callee::Fn { node, .. } => {
-                                callees.insert(*node);
-                            }
-                            Callee::TraitMethod {
-                                trait_def, member, ..
-                            } => {
-                                let name =
-                                    t.db.traits
-                                        .get(trait_def)
-                                        .and_then(|td| td.members.get(*member))
-                                        .map(|mm| mm.name.clone());
-                                if let Some(name) = &name {
-                                    callees.extend(t.db.trait_method_nodes(*trait_def, Some(name)));
-                                }
-                            }
-                            Callee::Value(_) => calls_value = true,
-                        }
-                    }
-                    TerminatorKind::SwitchInt { discr, .. } => visit(discr),
-                    TerminatorKind::Assert { cond, .. } => visit(cond),
-                    TerminatorKind::Drop { .. } => has_drop = true,
-                    TerminatorKind::Goto(_)
-                    | TerminatorKind::Return
-                    | TerminatorKind::Unreachable => {}
-                }
+        .filter(|b| b.kind == BodyKind::Const)
+        .map(|b| b.node)
+        .collect();
+    let mut graph = BTreeMap::new();
+    let mut contracts = Vec::new();
+    for b in &m.bodies {
+        let c = calls(t, b, b.blocks.iter().map(|bb| (bb, 0)), &hot, &constants);
+        if matches!(b.kind, BodyKind::Pre | BodyKind::Post) {
+            contracts.push((b, c));
+            continue;
+        }
+        if !b.loops.is_empty() {
+            let ranges = invariant_ranges(b);
+            if !ranges.is_empty() {
+                contracts.push((
+                    b,
+                    calls(
+                        t,
+                        b,
+                        ranges.into_iter().map(|(i, start)| (&b.blocks[i], start)),
+                        &hot,
+                        &constants,
+                    ),
+                ));
             }
         }
-        callees.extend(const_reads);
-        if direct || calls_value || has_drop {
-            impure.insert(b.node);
-        }
-        edges.insert(b.node, callees);
+        graph.insert(b.node, c);
     }
-    // bao đóng theo đồ thị gọi
-    loop {
-        let before = impure.len();
-        for (n, cs) in &edges {
-            if !impure.contains(n) && cs.iter().any(|c| impure.contains(c)) {
-                impure.insert(*n);
+    // FB-C39: đọc ■ cũng làm vị từ mất ổn định, dù D25 cho phép đọc.
+    let impure = propagate(
+        &graph,
+        graph
+            .iter()
+            .filter(|(_, c)| c.reads_static || c.indirect || c.has_drop)
+            .map(|(&n, _)| n)
+            .collect(),
+    );
+    if contracts.is_empty() {
+        return impure;
+    }
+    let escaped = escaped_fns(m);
+    let reaches_static = propagate(
+        &graph,
+        graph
+            .iter()
+            .filter(|(_, c)| c.reads_static)
+            .map(|(&n, _)| n)
+            .collect(),
+    );
+    let mut writers = BTreeMap::new();
+    for c in graph.values().chain(contracts.iter().map(|(_, c)| c)) {
+        for &n in &c.edges {
+            if !graph.contains_key(&n)
+                && let Some(name) = intrinsic_writer(t, n)
+            {
+                writers.insert(n, name);
             }
         }
-        if impure.len() == before {
+    }
+    let mut indirect = None;
+    loop {
+        let before = writers.len();
+        for (&n, c) in &graph {
+            if !writers.contains_key(&n)
+                && let Some(name) = c.write(&writers, &indirect)
+            {
+                writers.insert(n, name);
+            }
+        }
+        if indirect.is_none()
+            && let Some(name) = escaped
+                .intersection(&reaches_static)
+                .find_map(|n| writers.get(n))
+        {
+            indirect = Some(name.clone());
+            continue;
+        }
+        if writers.len() == before {
             break;
         }
     }
+    for (b, c) in contracts {
+        if let Some(name) = c.write(&writers, &indirect) {
+            stats.rejected += 1;
+            bag.push(mk(
+                t,
+                "E0902",
+                b.node,
+                b.span,
+                format!(
+                    "hợp đồng có thể ghi trạng thái qua `{name}`; hãy đưa phép ghi ra khỏi hợp đồng"
+                ),
+            ));
+        }
+    }
     impure
+}
+impl Calls {
+    fn write(
+        &self,
+        writers: &BTreeMap<NodeId, String>,
+        indirect: &Option<String>,
+    ) -> Option<String> {
+        self.writer
+            .as_ref()
+            .or_else(|| self.edges.iter().find_map(|n| writers.get(n)))
+            .or_else(|| indirect.as_ref().filter(|_| self.indirect))
+            .cloned()
+    }
 }
 
 /// Gom hợp đồng: trích mệnh đề từng thân `⊳`/`⊲`, chọn hàm có `⊳` được phép làm giả thiết (ADR-025 §6 + §12).
 #[must_use]
 pub fn build_prog_info(t: &TypesOutput, m: &MirOutput) -> ProgInfo {
+    let impure = impure_fns(t, m, &mut Diagnostics::new(LIMIT), &mut Stats::default());
+    prog_info(t, m, &impure)
+}
+fn prog_info(t: &TypesOutput, m: &MirOutput, impure: &BTreeSet<NodeId>) -> ProgInfo {
     let mut info = ProgInfo {
         keys: m.keys.clone(),
         ..ProgInfo::default()
@@ -700,7 +916,6 @@ pub fn build_prog_info(t: &TypesOutput, m: &MirOutput) -> ProgInfo {
     // khoá → NodeId của MỌI hàm (kể cả prelude, vốn chỉ có hợp đồng được hạ)
     let fn_by_key: BTreeMap<&str, gt_ast::NodeId> =
         m.keys.iter().map(|(n, k)| (k.as_str(), *n)).collect();
-    let impure = impure_fns(t, m);
     // vị từ thuần một đối số trả `bool`, hiệu ứng `∅`, không nhận `&!`: mô hình hoá như nguyên tử không diễn giải
     for node in m.keys.keys() {
         if impure.contains(node) {

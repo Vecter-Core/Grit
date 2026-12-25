@@ -14,7 +14,7 @@ use gt_driver::verdict::{check_exit_code, run_exit_code};
 use gt_resolve::SourceInput;
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "dùng: rig <lệnh> …\n  rig new <tên>            tạo gói mới (rig.toml, src/main.gt, rig.lock)\n  rig check [[--locked] [--deny-yellow]  khoá + gritc check toàn bộ đồ thị gói\n  rig build [--locked] [--deny-yellow]  check rồi dựng target/<tên>.exe (hai lần dựng ⇒ nhị phân giống hệt)\n  rig run                  build rồi chạy\n  rig test                 mỗi tests/*.gt là một chương trình có `main`; qua = thoát 0\n  rig test --auto          sinh test từ hợp đồng ⊳ ⊲ của hàm công khai (đối số biên; tìm phản ví dụ abort); thoát 1 nếu có\n  rig add <đường-dẫn>      thêm phụ thuộc cục bộ vào rig.toml rồi khoá lại\n  rig lock                 ghi rig.lock (băm nội dung từng gói)\n  rig fmt [--check]        định dạng src/ và tests/ của gói gốc\n  rig clean                xoá target/\nMã thoát: mã gritc chuyển nguyên (0 qua | 1 ĐỎ/test hỏng | 2 ICE | 3 lỗi của gritc | run: 70 abort, 100+s) | mã riêng của rig: 10 rig.lock thiếu/lệch | 11 dự án/manifest sai | 12 dùng sai | 13 IO/môi trường\n";
+const USAGE: &str = "dùng: rig <lệnh> …\n  rig new <tên>            tạo gói mới (rig.toml, src/main.gt, rig.lock)\n  rig check [--locked] [--deny-yellow]  khoá + gritc check toàn bộ đồ thị gói\n  rig build [--locked] [--deny-yellow]  check rồi dựng target/<tên>.exe (hai lần dựng ⇒ nhị phân giống hệt)\n  rig run [-- đối số]      build rồi chạy, chuyển đối số cho chương trình\n  rig test                 mỗi tests/*.gt là một chương trình có `main`; qua = thoát 0\n  rig test --auto          sinh test từ hợp đồng ⊳ ⊲ của hàm công khai (đối số biên; tìm phản ví dụ abort); thoát 1 nếu có\n  rig add <đường-dẫn>      thêm phụ thuộc cục bộ vào rig.toml rồi khoá lại\n  rig lock                 ghi rig.lock (băm nội dung từng gói)\n  rig fmt [--check]        định dạng src/ và tests/ của gói gốc\n  rig clean                xoá target/\nMã thoát: mã gritc chuyển nguyên (0 qua | 1 ĐỎ/test hỏng | 2 ICE | 3 lỗi của gritc | run: 70 abort, 100+s) | mã riêng của rig: 10 rig.lock thiếu/lệch | 11 dự án/manifest sai | 12 dùng sai | 13 IO/môi trường\n";
 
 /// Mã thoát của lỗi do CHÍNH rig (không lẫn với mã gritc 0–3/70/71/100+).
 pub const E_LOCK: i32 = 10;
@@ -59,9 +59,16 @@ struct Args {
     locked: bool,
     no_std: bool,
     auto: bool,
+    /// đối số của chương trình (`rig run -- đối số`)
+    run_args: Vec<String>,
 }
 
 fn parse(args: &[String]) -> Result<Args, String> {
+    // sau `--` là đối số của chương trình; lệnh khác `run` thì `--` là đối số lạ
+    let (args, run_args) = match args.iter().position(|a| a == "--") {
+        Some(i) if args[0] == "run" => (&args[..i], args[i + 1..].to_vec()),
+        _ => (args, Vec::new()),
+    };
     let mut it = args.iter();
     let cmd = it.next().ok_or_else(|| "thiếu lệnh".to_string())?.clone();
     let mut a = Args {
@@ -72,6 +79,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         locked: false,
         no_std: false,
         auto: false,
+        run_args,
     };
     for s in it {
         match s.as_str() {
@@ -252,7 +260,7 @@ fn cmd_run(a: &Args) -> i32 {
         Ok((_, o)) => o,
         Err(c) => return c,
     };
-    match std::process::Command::new(&out).status() {
+    match std::process::Command::new(&out).args(&a.run_args).status() {
         // V3-38: mã âm (NTSTATUS Windows) là sập ⇒ ICE (2), không phải ProgramExit(1)
         Ok(st) => run_exit_code(&gt_driver::verdict::run_end_from_exit(st.code(), "")),
         Err(e) => fail(&format!("không chạy được {}: {e}", out.display())),
@@ -951,7 +959,7 @@ fn cmd_clean() -> i32 {
 
 #[must_use]
 pub fn main(args: Vec<String>) -> i32 {
-    if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
+    if gt_driver::cli::asks_for_help(&args) {
         print!("{USAGE}");
         return 0;
     }
