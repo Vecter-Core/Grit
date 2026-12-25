@@ -830,12 +830,13 @@ impl<'a> Gen<'a> {
                         self.defend("số trường khi dựng ADT không khớp");
                         return;
                     }
-                    let invariant = self.adt_invariant(*d) || self.ty_invariant(&dty);
                     self.adt_fn_fields(*d, *v as usize, args, &dslots);
                     for (i, (op, ty)) in ops.iter().zip(fields).enumerate() {
                         let src = self.operand_slots(op);
                         let dst = self.field_slots(*d, *v as usize, i, &ty, &dslots);
-                        self.relate(&ty, &src, &dst, invariant);
+                        // giá trị mới dựng chưa có bí danh: từng trường là một phép gán, chỗ bất biến BÊN TRONG kiểu của trường vẫn do `relate` đòi hai chiều.
+                        // Kiểu của cả ADT bất biến không làm trường `&'a str` bất biến (`I { v: Vec::new(a), key: "" }`)
+                        self.relate(&ty, &src, &dst, false);
                     }
                 }
             },
