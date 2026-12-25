@@ -956,7 +956,10 @@ impl<'a> Checker<'a> {
                     ls.remove(x);
                 }
                 let accs = stmt_accesses(body, s);
-                self.check_uses(&mp, &us, &accs, s.source);
+                // drop mở: lần đọc thẻ nằm sau phép thử cờ drop, mà MaybeUninit không thấy cờ ⇒ không tính là dùng-sau-move
+                if !body.drop_switches.contains(&b) {
+                    self.check_uses(&mp, &us, &accs, s.source);
+                }
                 self.check_moves_out(&accs, s.source);
                 self.check_conflicts(&ls, &accs, s.source);
                 self.check_unique_through_shared(s, (bi, si as u32));
