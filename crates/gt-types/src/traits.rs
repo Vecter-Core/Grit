@@ -196,6 +196,8 @@ impl Env<'_> {
                 }
             }
             // C': thân mặc định của trait mà impl khớp không tự viết (ADR-P2-19): phân giải như gọi qua trait
+            // impl đứng sau từng ứng viên của C' (cùng chỉ số trong `picks`, C' chạy trước C)
+            let mut default_impls = Vec::new();
             for imp in &self.db.impls {
                 let Some(tr) = &imp.trait_ref else { continue };
                 let Some(td) = self.db.traits.get(&tr.trait_def) else {
@@ -209,17 +211,15 @@ impl Env<'_> {
                     continue;
                 };
                 if imp.members.iter().any(|m| m.name == name)
-                    || picks.iter().any(|p| {
-                        matches!(p.res, MethodRes::TraitMethod { trait_def, .. } if trait_def == tr.trait_def)
-                    })
-                    || scope.iter().any(|b| {
-                        b.trait_def == tr.trait_def && infer.resolve(&b.ty) == *u
-                    })
+                    || scope
+                        .iter()
+                        .any(|b| b.trait_def == tr.trait_def && infer.resolve(&b.ty) == *u)
                     || !infer.probe(|inf| self.header_holds(inf, imp, u, scope))
                 {
                     continue;
                 }
                 picks.push(self.trait_pick(infer, tr.trait_def, mi, td, u));
+                default_impls.push(imp);
             }
             // C: ràng buộc trên tham số kiểu
             if let Ty::Param(_) = u {
@@ -261,7 +261,17 @@ impl Env<'_> {
             }
             let mut pick = match (candidates.as_slice(), picks.len()) {
                 ([], 0) => continue,
-                ([], 1) => picks.remove(0),
+                ([], 1) => {
+                    let mut pick = picks.remove(0);
+                    // như phương thức viết tay: chọn rồi thì ép đầu đề impl (giải biến suy luận) và ghi ràng buộc của impl
+                    if let Some(imp) = default_impls.first() {
+                        let args = self
+                            .match_header(infer, imp, u)
+                            .ok_or_else(|| format!("không thể xác nhận impl cho `{name}`"))?;
+                        pick.bounds.extend(bounds_of(&imp.generics, &args));
+                    }
+                    pick
+                }
                 ([(imp, mi)], 0) => self
                     .try_impl_member(infer, imp, *mi, u)
                     .ok_or_else(|| format!("không thể xác nhận impl cho `{name}`"))?,

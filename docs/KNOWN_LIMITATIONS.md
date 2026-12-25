@@ -84,6 +84,7 @@
 - **So khớp kiểu `!`**: ở edition 1, `⌥ x {}` với `x: !` vẫn bị báo E0305 (cần nhánh `_`); edition 2 nhận `⌥ x { }` và cả biểu thức có kiểu `!`. Chỉ khi chính giá trị đang khớp có kiểu `!` (`Result<T, !>` vẫn phải phủ `Err`).
 - **Thiếu đường trả về** (`ƒ f() → i32 { x; }`, `⎇` không `⇝` ở đuôi) QUA M4 — E0307 thuộc M5. Hàm `→ !`: M4 chỉ yêu cầu thân có kiểu `!`; "mọi đường đều phân kỳ" do M5.
 - **Phương thức mặc định trong trait (ADR-P2-19), hạn chế bản đầu (đều từ chối, không bỏ qua):** (1) đệ quy trong thân mặc định bị E0703 kể cả khi có `↓` (gọi qua `self` là gọi qua trait); viết thân trong impl hoặc khai `div`; (2) không lấy bản mặc định làm giá trị (`H::m`, E0309); (3) không hợp đồng `⊳`/`⊲` (E0311); (4) bản ghi đè không gọi lại được bản mặc định; (5) `gritc fmt` chạy ở edition 1 nên không định dạng tệp có thân trong trait.
+- Phương thức mặc định không được nhận kiểu hàm nhắc tới `Self` (E0311): luật vùng FB-FNTRAIT-1 kiểm trên thân của impl, impl thừa kế không có thân để kiểm.
 - **Chưa bắt buộc "trait phải thấy được trong phạm vi"** để gọi phương thức: mọi `⊐` đều thấy. **Generics của trait** (`⊏ T<U>`) chưa dùng được; không kiểu liên kết, không `dyn`, không specialization.
 - **Thân hàm trong prelude KHÔNG được kiểm** (tin chữ ký; prelude là mã tin cậy, lib/core thật ở M12). `#lang` chỉ nhận option/copy/range/secret/cap.
 - **Hiệu ứng:** M4 ghi hiệu ứng vào chữ ký (kiểu hàm so sánh cả tập hiệu ứng) nhưng KHÔNG kiểm gọi hàm có hiệu ứng trong hàm thuần — việc của M5.

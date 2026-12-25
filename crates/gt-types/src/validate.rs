@@ -2,7 +2,7 @@
 use crate::collect::{AdtKind, Env, FnSigInfo, ImplDef, Lang};
 use crate::infer::InferCtx;
 use crate::traits::{fresh_args, subst_with};
-use crate::ty::Ty;
+use crate::ty::{ParamId, SELF_INDEX, Ty};
 
 impl Env<'_> {
     pub(crate) fn validate_impls(&mut self) {
@@ -601,6 +601,34 @@ impl Env<'_> {
                 node,
                 span,
                 format!("hàm mặc định `{name}` của trait chưa được có hợp đồng `⊳`/`⊲`"),
+            );
+        }
+        // FB-FNTRAIT-1 được kiểm trên thân của IMPL; impl thừa kế thân mặc định không có thân để kiểm ⇒ cấm từ phía trait (fail-closed)
+        let fn_self: Vec<_> = self
+            .db
+            .traits
+            .values()
+            .flat_map(|td| {
+                let me = ParamId {
+                    owner: td.node,
+                    index: SELF_INDEX,
+                };
+                td.members
+                    .iter()
+                    .filter(move |m| {
+                        td.defaults.contains(&m.node)
+                            && (m.params.iter().any(|t| t.fn_type_mentions(me))
+                                || m.ret.fn_type_mentions(me))
+                    })
+                    .map(|m| (m.node, m.span, m.name.clone()))
+            })
+            .collect();
+        for (node, span, name) in fn_self {
+            self.err(
+                "E0311",
+                node,
+                span,
+                format!("hàm mặc định `{name}` chưa được nhận kiểu hàm nhắc tới `Self` (bỏ thân mặc định, viết trong từng `⊐`)"),
             );
         }
         for idx in 0..self.db.impls.len() {
