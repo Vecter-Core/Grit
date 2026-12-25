@@ -1839,4 +1839,4 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Quyết định.** Chỉ đích gán đúng một lần (tạm, giá trị trả về, biến bất biến) mang định nghĩa đó, như mọi phép gán khác. Quan hệ `hi = len(a)` vẫn nằm trong zone.
 
 **Kiểm chứng.** `gt-term/tests/length_bound.rs` (đỏ trước khi sửa; ca âm: `lo ← mid` đứng yên, `hi` bị đặt lại). Chẩn đoán JSON trên 1 851 tệp `.gt` trùng từng byte.
-
+ Đột biến (`tools/mut.py`, `docs/MUT_M8_11.jsonl`, 100% tự động): 4, bị giết 2, còn sống 2 (`true` và `&&`→`||`: cả hai là "biến bất biến cũng không mang định nghĩa"; chưa dựng được chương trình thấy khác biệt, CHƯA KIỂM; chiều này chỉ làm mất chính xác, không thêm sự kiện).
