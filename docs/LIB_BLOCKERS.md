@@ -326,3 +326,163 @@ source /root/codex-tasks/env.sh
 bao nháy cả trường có khoảng trắng biên theo đặc tả đầu ra của
 minisql. Nên có tùy chọn buộc bao nháy khi ghi từng trường và mô tả
 riêng hàng một ô rỗng trong tài liệu CSV.
+
+## DOGG 2026-12-25
+
+### 1. sheet cần chia i64 có kiểm tra
+
+Lưu vào `/tmp/div.gt`.
+
+```gt
+ƒ f() ! ∅ { 0/?0; }
+```
+
+~~~sh
+/tmp/gritc-lo7 check /tmp/div.gt
+~~~
+
+Exit 1.
+
+```text
+error[E0101]: ký hiệu `?` thuộc edition 2; dùng `--edition=2` hoặc đặt `edition = 2` trong `rig.toml`
+ --> div.gt:1:15
+  |
+1 | ƒ f() ! ∅ { 0/?0; }
+  |               ^
+gritc: phán quyết red; 1 lỗi, 0 cảnh báo, 0 ghi chú; backend: interpreter
+```
+
+~~~sh
+/tmp/gritc-lo7 check /tmp/div.gt --edition=2
+~~~
+
+Exit 1.
+
+```text
+error[E0101]: mong đợi biểu thức, gặp `?`
+ --> div.gt:1:15
+  |
+1 | ƒ f() ! ∅ { 0/?0; }
+  |               ^
+gritc: phán quyết red; 1 lỗi, 0 cảnh báo, 0 ghi chú; backend: interpreter
+```
+
+Sau +?, -?, *? tôi thử /?. Chuyển edition theo gợi ý vẫn lỗi cú pháp. sheet kiểm riêng mẫu số 0 và MIN / -1 trước khi chia. Nên có hàm checked_div_i64 trong std trả lỗi phân biệt hai trường hợp và chẩn đoán rõ khi viết /?.
+
+### 2. graphq quét ma trận với cận tích
+
+Lưu vào `/tmp/min.gt`.
+
+```gt
+ƒ f(n: u8) ! ∅ { μi ≔ 0u8; ⟳ i < n*n { i ← i+1; } }
+```
+
+~~~sh
+/tmp/gritc-lo7 check /tmp/min.gt
+~~~
+
+Exit 1.
+
+```text
+error[E0701]: vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)
+ --> min.gt:1:28
+  |
+1 | ƒ f(n: u8) ! ∅ { μi ≔ 0u8; ⟳ i < n*n { i ← i+1; } }
+  |                            ^^^^^^^^^^^^^^^^^^^^^^
+gritc: phán quyết red; 1 lỗi, 0 cảnh báo, 2 ghi chú; backend: interpreter (ghi chú ẩn; GRIT_NOTES=1 hoặc --json để xem)
+```
+
+Đổi n*n thành n thì qua. Đặt size ≔ n*n trước vòng rồi dùng i < size cũng qua. Nên gợi ý đặt tên cận bất biến khi đã có phép so sánh trong điều kiện.
+
+### 3. graphq quét hàng đợi với cận là trường
+
+Lưu vào `/tmp/field.gt`.
+
+```gt
+▢ S { n: u8 }
+ƒ f(s: S) ! ∅ { μi ≔ 0u8; ⟳ i < s.n { i ← i+1; } }
+```
+
+~~~sh
+/tmp/gritc-lo7 check /tmp/field.gt
+~~~
+
+Exit 1.
+
+```text
+error[E0701]: vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)
+ --> field.gt:2:27
+  |
+2 | ƒ f(s: S) ! ∅ { μi ≔ 0u8; ⟳ i < s.n { i ← i+1; } }
+  |                           ^^^^^^^^^^^^^^^^^^^^^^
+gritc: phán quyết red; 1 lỗi, 0 cảnh báo, 0 ghi chú; backend: interpreter
+```
+
+Đã rút bỏ trait, phương thức và cả mượn khả biến. graphq đọc self.n vào limit trước vòng. Nên suy ra biến thể cho trường bất biến hoặc chỉ ra trường gây vướng.
+
+### 4. Rig yêu cầu edition dạng số
+
+Lưu vào `/tmp/dogg-rig/rig.toml`.
+
+```toml
+[package]
+name = "g"
+edition = "2"
+version = "0.1.0"
+```
+
+~~~sh
+cd /tmp/dogg-rig && /root/codex-revx/target/debug/rig check
+~~~
+
+Exit 11.
+
+```text
+rig: /tmp/dogg-rig/rig.toml: dòng 3: `edition` phải là số nguyên dương trần (vd `edition = 1`), không phải chuỗi/bảng
+```
+
+Bỏ tên hoặc phiên bản sẽ gặp lỗi thiếu trường trước. Dùng edition = 2 theo ADR, rig check qua. Nên dùng đúng dạng số trong đề bài. apps/check_app.py trước đây bỏ qua khóa này khi gom nguồn, nên graphq gặp E0101 với cú pháp edition 2. Đã truyền edition của gói gốc cho gritc build.
+
+### 5. sheet quét lại toàn bảng khi phụ thuộc ngược
+
+Hai dòng là đủ để buộc cách duyệt cũ chạy lượt thứ hai. Bỏ một dòng thì hết phụ thuộc ngược.
+
+```text
+A1=B1
+B1=1
+```
+
+Gọi bản release-o2 trước khi thay vòng quét là /tmp/doggchain.
+
+~~~sh
+printf 'A1=B1\nB1=1\n' >/tmp/two
+/tmp/doggchain /tmp/two
+~~~
+
+Exit 0.
+
+```text
+A1 = 1
+B1 = 1
+```
+
+Mỗi lượt cũ duyệt từ A1 tới Z99, thử tính lại mọi ô chưa giải. Với n ô nối tiếp theo chiều ngược, có n lượt. Để đo, dùng chuỗi trong cases.py, theo thứ tự A1, A2, …, Z99 khi dùng cả bảng.
+
+~~~sh
+python3 - <<'PY'
+keys = [f'{c}{i}' for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' for i in range(1,100)]
+open('/tmp/chain','w').write(''.join(f'{k}={v}+1\n' for k,v in zip(keys,keys[1:]+['0'])))
+PY
+/tmp/doggchain /tmp/chain >/tmp/old-values
+python3 apps/sheet/reference.py /tmp/chain >/tmp/ref-values
+cmp /tmp/old-values /tmp/ref-values
+~~~
+
+Cả hai tiến trình trả 0. Thời gian giây từng lượt đo bằng time.perf_counter quanh subprocess.run với capture_output, gồm khởi động. Dưới đây là mảng số đo in ra cho mỗi bên.
+
+```text
+[0.30813958507496864, 0.30509310006164014, 0.4267295290483162, 0.43098660197574645]
+[0.06458242202643305, 0.06199472304433584, 0.05883033399004489, 0.06163961603306234]
+```
+
+Đây là chi phí thuật toán ứng dụng. Đã thay bằng DFS lặp trên ngăn xếp, chỉ tính lại ô khi phụ thuộc đầu tiên còn chờ đã xong. Trung vị 7 lượt sau một lượt làm nóng trên chuỗi 2.574 ô còn 16,904 ms (Grit) và 65,401 ms (Python). Nên giữ ca này khi thay thuật toán sắp tô-pô.

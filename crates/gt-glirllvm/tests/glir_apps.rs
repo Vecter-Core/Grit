@@ -47,6 +47,31 @@ const PROJECTS: &[(&str, &[Case])] = &[
         ],
     ),
     (
+        "apps/sheet",
+        &[
+            case("formula", &["s"], &[("s", b"A1=B1+2\nB1=3")]),
+            case("cycle", &["s"], &[("s", b"A1=A1")]),
+            case("invalid", &["s"], &[("s", b"A0=4")]),
+        ],
+    ),
+    (
+        "apps/huff",
+        &[
+            case("compress", &["c", "x", "y"], &[("x", b"ababa")]),
+            case("empty", &["c", "x", "y"], &[("x", b"")]),
+            case("cut", &["d", "x", "y"], &[("x", b"x")]),
+        ],
+    ),
+    (
+        "apps/graphq",
+        &[
+            case("dist", &["g", "dist"], &[("g", b"3 0 1 2")]),
+            case("mst", &["g", "mst"], &[("g", b"2 1 0 3")]),
+            case("scc", &["g", "scc"], &[("g", b"2 0 1 1 1 0 2")]),
+            case("cycle", &["g", "topo"], &[("g", b"1 0 0 1")]),
+        ],
+    ),
+    (
         "apps/tomlq",
         &[
             case("normal", &["t"], &[("t", b"x=true # ok")]),
