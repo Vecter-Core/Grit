@@ -96,7 +96,7 @@ error[E0404]: `t` không sống đủ lâu
 
 `gritc check minlibo.gt` trả 1 với mẫu sau.
 
-```grit
+```gt
 ▢ S<'a> { d:Vec<'a,u32> }
 ƒ f<'a>(x:&S<'a>) ! ∅ {
  μi ≔ 0usize;
