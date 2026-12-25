@@ -3,7 +3,7 @@ source_filename = "grit"
 target datalayout = "e-m:w-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-pc-windows-msvc"
 
-@gt.attestation = constant [65 x i8] c"a398d567144b5a57b05c880cc509c9378396e4ebc809ea98a18a46959444229a\00"
+@gt.attestation = constant [65 x i8] c"c81eb113e540d1555fc75557740be429276d3a95b5823baaabe416d883a5f40f\00"
 
 ; Function Attrs: noreturn
 declare void @gritrt_abort(i32) #0
@@ -213,5 +213,5 @@ attributes #2 = { nocallback nofree nosync nounwind speculatable willreturn memo
 !gt.attest = !{!0}
 !gt.instances = !{!1}
 
-!0 = !{!"a398d567144b5a57b05c880cc509c9378396e4ebc809ea98a18a46959444229a"}
+!0 = !{!"c81eb113e540d1555fc75557740be429276d3a95b5823baaabe416d883a5f40f"}
 !1 = !{!"prog__main.06e433423c68530e=prog::main", !"prog__sum.f4efe6fc43b0edbe=prog::sum"}
