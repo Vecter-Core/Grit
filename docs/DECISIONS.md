@@ -1768,6 +1768,32 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Kiểm chứng.** `gt-term/tests/subslice.rs` (3 ca đỏ trước khi sửa; ca âm: `&s[0..]`, `&s[..len]`, `&*s`, `&s[k..]`, chia đôi khi độ dài có thể là 1, gán lại bằng lát gốc). So `--checks=all` với `--checks=proven` trên chương trình ngẫu nhiên có lát con, gán lại và đọc chỉ số: 6 000 chương trình sinh ra, không lệch.
 Đột biến (`tools/mut.py`, `docs/MUT_M8_07.jsonl`, 100% tự động): 11, bắt 7, sống 4 lúc đo. Ba cái nằm trên dòng `retain_atoms` cũ (không phải mã mới). Cái còn lại (`!q.projection.is_empty()` → `false`, không đúng đắn: lấy độ dài lát ngoài cho phần tử) đã được thêm ca giết (`t ≔ v[0]`).
 
+## ADR-M8-08 — Cận vòng lặp là một thương (2026-12-25; lệnh coordinator: mục tiếp theo trong khảo sát từ chối oan)
+
+**Bối cảnh.** `⟳ i < n / 2 { … i ← i + 1 }` (vòng đảo mảng) bị E0701, ghi `↓ n - i` thì E0702. Tạm chứa `n / 2` chết (`StorageDead`) trước khi rẽ nhánh, nên định nghĩa của điều kiện `i < t` bị xoá cùng nó.
+
+**Quyết định.**
+1. (M7) `StorageDead` của tạm là đích của `/`, `%` mà còn được một định nghĩa khác nhắc tới thì không quên. `StorageLive`/phép gán kế tiếp vẫn quên như cũ.
+2. (M8) Vòng không có `↓`: điều kiện mà vế phải là `x / c` thêm ứng viên `x − a`. Chỉ là ứng viên, M7 vẫn phải chứng minh giảm và không âm.
+
+**Vì sao đúng.** (1) sự kiện về giá trị cuối của tạm vẫn đúng cho tới khi nó được gán lại. (2) ứng viên không mang thẩm quyền chứng minh.
+
+**Thu hẹp (đo được).** Giữ tạm cho MỌI định nghĩa nhắc nó làm yếu phép chứng minh khác (hai ca `danger_decisions`, `lib/datetime` thêm ghi chú): chỉ giữ khi định nghĩa là phép so thứ tự. Sau đó chẩn đoán trên 1 835 tệp trùng từng byte.
+
+**Kiểm chứng.** `gt-term/tests/division_bound.rs` (đỏ trước khi sửa; ca âm: không tiến, lùi, cận đuổi theo bộ đếm). Đột biến (`tools/mut.py`, `docs/MUT_M8_08.jsonl`, 100% tự động): 12, bị giết 9, không hợp lệ 2, còn sống 1 (`any` → `all` trên các định nghĩa đang sống: chỉ khác khi có thêm định nghĩa khác lúc tạm chết; chưa dựng được ca như vậy, CHƯA KIỂM; đổi thành `all` chỉ làm mất phép giữ, không thêm sự kiện).
+
+## ADR-M8-09 — Phép gán đọc quan hệ zone của hiệu (2026-12-25; lệnh coordinator: mục tiếp theo trong khảo sát từ chối oan)
+
+**Bối cảnh.** `⎇ b > a { b ← b - a }` làm mất `b ≥ 1`: `ZoneEnv::assign` lấy khoảng của vế phải từ khoảng RIÊNG của `a`, `b` (`b.lo − a.hi`) dù zone đang biết `a − b ≤ −1`. Thuật toán trừ Euclid vì vậy bị E0702.
+
+**Quyết định.** `assign` dùng `eval_term_zone` (khoảng riêng giao với cận zone của chính biểu thức) thay cho `eval_term`.
+
+**Vì sao đúng.** Hai cận đều là biên ngoài đúng của cùng một giá trị toán học nên giao cũng đúng; giao rỗng (trạng thái chết) trả khoảng thuần. Phép bọc/bão hoà không đi qua đường này (M7 đưa khoảng, không đưa biểu thức).
+
+**Kiểm chứng.** `gt-term/tests/difference_bound.rs` (đỏ trước khi sửa; ca âm: `a ≥ b` rồi `a − b` có thể bằng 0, bước `d` có thể bằng 0). Chẩn đoán JSON trên 1 835 tệp `.gt` trùng từng byte. Đột biến: thay đổi là đúng một tên hàm, đổi ngược lại thì hai ca dương đỏ; không chạy `tools/mut.py`.
+
+**Còn lại.** Bản `⟳ a ≠ b` với `⇝ { b ← b - a }` vẫn bị E0702: zone không giữ `≠` nên ở nhánh sau chỉ biết `a ≤ b`. Cách viết được: `⇝ { ⎇ b > a { … } }` hoặc ghi `a > 0 ∧ b > 0` trong điều kiện vòng.
+
 ## ADR-P2-19 — Edition 2, lô 7: phương thức mặc định trong trait (2026-12-24; win chọn "Làm cả hai" trên thẻ quyết định)
 
 **Bối cảnh.** `⊏ T { ƒ m(self: &Self) → u64 ! ∅ { … } }` bị E0101; mỗi `⊐` phải viết lại cùng một thân.
@@ -1791,3 +1817,13 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Quyết định:** khi `T: Copy`, `⟳ x in e` với `e: [T; N]` chép `e` vào một tạm TRƯỚC vòng lặp, rồi mỗi vòng chép `tạm[i]` vào `x: T`. Thân vòng ghi vào `e` không đổi dãy đang lặp (như Rust). `T` không `Copy`: E0309, lặp qua `&e` (lặp theo giá trị có move cần luật drop cho mảng dùng dở, chưa làm). Cả hai edition.
 **Chỉ nới:** chương trình trước đây đỏ E0301 nay được nhận; không chương trình đang xanh nào đổi nghĩa. Không thêm nguyên thủy MIR: dùng `Len`/`Index` như vòng trên lát, backend không đổi.
 **Bằng chứng:** `tests/pass/for_array_by_value.gt`; `tests/fail/{E0309_for_value_over_array_of_non_copy,E0403_for_value_over_array_while_uniquely_borrowed}.gt`.
+
+## ADR-M8-10 — Ép kiểu nới rộng trong `↓` và điều kiện vòng (2026-12-25; mục tiếp theo trong khảo sát từ chối oan)
+
+**Bối cảnh.** `⟳ w < n as u64 ↓ n as u64 - w` bị E0702: bộ đọc biểu thức của M8 không nhận `as`.
+
+**Quyết định.** `e as T` được đọc là `e` khi cả hai là số nguyên và ép NỚI RỘNG (cùng dấu và không hẹp đi, hoặc không dấu sang có dấu rộng hơn). Mọi ép khác vẫn không đọc được.
+
+**Vì sao đúng.** Ép nới rộng giữ nguyên giá trị toán học, mà biến thể được chứng minh trên giá trị toán học.
+
+**Kiểm chứng.** `gt-term/tests/cast_variant.rs` (đỏ trước khi sửa; ca âm: thu hẹp, đổi dấu cùng số bit, vòng không tiến). Chẩn đoán JSON trên 1 835 tệp `.gt` trùng từng byte. Đột biến (`tools/mut.py`, `docs/MUT_M8_10.jsonl`, 100% tự động): 11, bị giết 10, còn sống 1 (`>=` → `>`, tức từ chối ép sang chính kiểu đó); đã thêm ca thử và chạy lại đột biến đó: bị giết.

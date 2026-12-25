@@ -829,7 +829,7 @@ impl Env {
     /// `v := t` (kết quả TOÁN HỌC của `t`; đường tràn đã abort nên giá trị tiếp tục nằm trong kiểu của `v`).
     pub fn assign(&mut self, v: VarId, t: &Term) {
         let Some(ty) = self.ty(v) else { return };
-        let val = self.eval_term(t);
+        let val = self.eval_term_zone(t);
         let l = lin(t);
         // quan hệ zone chỉ khi tuyến tính đơn vị MỘT biến (+ hằng) — điều kiện (a): đã chứng minh/bảo đảm không tràn
         let relation = match l.as_ref().map(|l| l.vars.as_slice()) {

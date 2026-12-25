@@ -183,6 +183,21 @@ impl Tx<'_> {
                 op: UnaryOp::Neg,
                 operand,
             } => Some(Term::Neg(Box::new(self.term(operand)?))),
+            // ADR-M8-10: chỉ ép NỚI RỘNG giữ giá trị (cùng dấu và không hẹp đi, hoặc không dấu sang có dấu rộng hơn)
+            ExprKind::Cast { expr, .. } => {
+                let gt_types::Ty::Int(from) = self.t.types.get(&expr.id)? else {
+                    return None;
+                };
+                let gt_types::Ty::Int(to) = self.t.types.get(&e.id)? else {
+                    return None;
+                };
+                let same_sign = from.signed() == to.signed() && to.bits() >= from.bits();
+                let to_wider_signed = !from.signed() && to.signed() && to.bits() > from.bits();
+                if !(same_sign || to_wider_signed) {
+                    return None;
+                }
+                self.term(expr)
+            }
             ExprKind::Binary { op, lhs, rhs } => {
                 let (a, b) = (self.term(lhs)?, self.term(rhs)?);
                 match op {
@@ -249,6 +264,7 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
             continue;
         };
         let (Some(a), Some(b)) = (tx.term(lhs), tx.term(rhs)) else {
+            out.extend(quotient_candidate(tx, lhs, rhs));
             continue;
         };
         let m = match op {
@@ -261,6 +277,20 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
         out.push(m);
     }
     out
+}
+
+/// ADR-M8-08: `a < x / c`, `a <= x / c` ⇒ ứng viên `x − a` (thương không lớn hơn số bị chia không âm).
+/// Chỉ là ứng viên: M7 phải chứng minh giảm và không âm, nên không cần kiểm toán tử hay số chia ở đây.
+fn quotient_candidate(tx: &mut Tx<'_>, lhs: &Expr, rhs: &Expr) -> Option<Term> {
+    let ExprKind::Binary {
+        op: BinaryOp::Div,
+        lhs: dividend,
+        ..
+    } = &rhs.kind
+    else {
+        return None;
+    };
+    Some(Term::sub(tx.term(dividend)?, tx.term(lhs)?))
 }
 
 /// Điều kiện `while` là MỘT cờ bool (`⟳ go`, `⟳ ¬done`) ⇒ suy ứng viên từ các
