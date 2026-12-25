@@ -93,6 +93,13 @@ pub(crate) fn cast_may_lose(from: &Ty, to: &Ty) -> bool {
     }
 }
 
+/// Cách biến lặp nhận phần tử.
+#[derive(Clone, Copy)]
+enum ElemBind {
+    Borrow(BorrowKind),
+    Copy,
+}
+
 impl Builder<'_> {
     // ---------------- tiện ích ----------------
 
@@ -2380,6 +2387,70 @@ impl Builder<'_> {
         Ok(())
     }
 
+    /// Vòng lặp theo chỉ số trên mảng/lát ở chỗ `base`; biến lặp nhận bản chép hoặc khoản mượn của phần tử.
+    #[allow(clippy::too_many_arguments)]
+    fn for_indexed(
+        &mut self,
+        vid: gt_resolve::LocalId,
+        var_span: gt_span::Span,
+        base: Place,
+        bind: ElemBind,
+        body: &Block,
+        scr: &Place,
+        invs: &[Expr],
+    ) -> R<()> {
+        let usz = Ty::Int(IntTy::Usize);
+        let len = self.temp(usz.clone());
+        self.assign(Place::local(len), Rvalue::Len(base.clone()));
+        let i = self.temp(usz.clone());
+        self.assign(
+            Place::local(i),
+            Rvalue::Use(Operand::Const(int_const(0, IntTy::Usize))),
+        );
+        let head = self.new_block();
+        let body_bb = self.new_block();
+        let step = self.new_block();
+        let exit = self.new_block();
+        self.goto(head)?;
+        self.register_head(head, LoopShape::ForSlice);
+        self.invariants_at_head(invs)?;
+        self.branch_bool(
+            Rvalue::BinaryOp(
+                BinOp::Lt,
+                Operand::Copy(Place::local(i)),
+                Operand::Copy(Place::local(len)),
+            ),
+            body_bb,
+            exit,
+        )?;
+        self.cur = body_bb;
+        self.enter_loop(exit, step);
+        self.in_block(|b| {
+            let x = b.user_var(vid, false, var_span)?;
+            let elem = base.project(PlaceElem::Index(i));
+            let rv = match bind {
+                ElemBind::Borrow(k) => b.new_borrow(k, elem),
+                ElemBind::Copy => Rvalue::Use(Operand::Copy(elem)),
+            };
+            b.assign(Place::local(x), rv);
+            b.lower_block(scr, body)
+        })?;
+        self.terminate(TerminatorKind::Goto(step))?;
+        self.leave_loop();
+        self.cur = step;
+        self.assign(
+            Place::local(i),
+            Rvalue::BinaryOp(
+                BinOp::AddWrap,
+                Operand::Copy(Place::local(i)),
+                Operand::Const(int_const(1, IntTy::Usize)),
+            ),
+        );
+        self.terminate(TerminatorKind::Goto(head))?;
+        self.cur = exit;
+        Ok(())
+    }
+
     fn for_in(
         &mut self,
         var: &gt_ast::Ident,
@@ -2397,10 +2468,6 @@ impl Builder<'_> {
         match &ity {
             Ty::Ref(m, inner) if matches!(**inner, Ty::Slice(_) | Ty::Array(..)) => {
                 let m = *m;
-                let el = match &**inner {
-                    Ty::Slice(t) | Ty::Array(t, _) => (**t).clone(),
-                    _ => Ty::Err,
-                };
                 // V3-02: chụp tham chiếu lát vào biến tạm bất biến suốt vòng lặp; nếu lặp
                 // trực tiếp trên chỗ `s` thì `s ← &khác` trong thân đổi `*s` dưới chân
                 // `len` đã chụp ⇒ OOB. Chung: `&T` Copy; `&!T` tái mượn `&!*s`.
@@ -2418,59 +2485,34 @@ impl Builder<'_> {
                     self.temp_place(iter, false)?
                 };
                 self.pending_loop = saved_loop;
-                let base = s.project(PlaceElem::Deref);
-                let usz = Ty::Int(IntTy::Usize);
-                let len = self.temp(usz.clone());
-                self.assign(Place::local(len), Rvalue::Len(base.clone()));
-                let i = self.temp(usz.clone());
-                self.assign(
-                    Place::local(i),
-                    Rvalue::Use(Operand::Const(int_const(0, IntTy::Usize))),
-                );
-                let head = self.new_block();
-                let body_bb = self.new_block();
-                let step = self.new_block();
-                let exit = self.new_block();
-                self.goto(head)?;
-                self.register_head(head, LoopShape::ForSlice);
-                self.invariants_at_head(invs)?;
-                self.branch_bool(
-                    Rvalue::BinaryOp(
-                        BinOp::Lt,
-                        Operand::Copy(Place::local(i)),
-                        Operand::Copy(Place::local(len)),
-                    ),
-                    body_bb,
-                    exit,
-                )?;
-                self.cur = body_bb;
-                self.enter_loop(exit, step);
-                self.in_block(|b| {
-                    let x = b.user_var(vid, false, var.span)?;
-                    let k = if m {
-                        BorrowKind::Unique
-                    } else {
-                        BorrowKind::Shared
-                    };
-                    let rv = b.new_borrow(k, base.project(PlaceElem::Index(i)));
-                    b.assign(Place::local(x), rv);
-                    b.lower_block(scr, body)
-                })?;
-                self.terminate(TerminatorKind::Goto(step))?;
-                self.leave_loop();
-                self.cur = step;
-                self.assign(
-                    Place::local(i),
-                    Rvalue::BinaryOp(
-                        BinOp::AddWrap,
-                        Operand::Copy(Place::local(i)),
-                        Operand::Const(int_const(1, IntTy::Usize)),
-                    ),
-                );
-                self.terminate(TerminatorKind::Goto(head))?;
-                self.cur = exit;
-                let _ = el;
-                Ok(())
+                let bind = ElemBind::Borrow(if m {
+                    BorrowKind::Unique
+                } else {
+                    BorrowKind::Shared
+                });
+                self.for_indexed(
+                    vid,
+                    var.span,
+                    s.project(PlaceElem::Deref),
+                    bind,
+                    body,
+                    scr,
+                    invs,
+                )
+            }
+            // ADR-C23: lặp theo GIÁ TRỊ trên mảng phần tử `Copy` — chép cả mảng vào biến tạm TRƯỚC vòng (thân ghi mảng gốc không đổi dãy
+            // đang lặp), rồi mỗi vòng chép `tạm[i]` vào biến lặp
+            Ty::Array(..) => {
+                let a = if self.is_place_expr(iter) {
+                    let src = self.as_place(iter)?;
+                    let t = self.temp(ity.clone());
+                    self.assign(Place::local(t), Rvalue::Use(Operand::Copy(src)));
+                    Place::local(t)
+                } else {
+                    self.temp_place(iter, false)?
+                };
+                self.pending_loop = saved_loop;
+                self.for_indexed(vid, var.span, a, ElemBind::Copy, body, scr, invs)
             }
             Ty::Adt(d, args) => {
                 let el = args.first().cloned().unwrap_or(Ty::Err);

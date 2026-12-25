@@ -1767,3 +1767,9 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Kiểm chứng.** `gt-term/tests/subslice.rs` (3 ca đỏ trước khi sửa; ca âm: `&s[0..]`, `&s[..len]`, `&*s`, `&s[k..]`, chia đôi khi độ dài có thể là 1, gán lại bằng lát gốc). So `--checks=all` với `--checks=proven` trên chương trình ngẫu nhiên có lát con, gán lại và đọc chỉ số: 6 000 chương trình sinh ra, không lệch.
 Đột biến (`tools/mut.py`, `docs/MUT_M8_07.jsonl`, 100% tự động): 11, bắt 7, sống 4 lúc đo. Ba cái nằm trên dòng `retain_atoms` cũ (không phải mã mới). Cái còn lại (`!q.projection.is_empty()` → `false`, không đúng đắn: lấy độ dài lát ngoài cho phần tử) đã được thêm ca giết (`t ≔ v[0]`).
+
+## ADR-C23 — `⟳ x in mảng` lặp theo giá trị (2026-12-25; lệnh coordinator: sửa từ chối oan không cần cú pháp mới)
+**Bối cảnh:** `⟳ x in a` với `a: [T; N]` bị E0301; phải viết `⟳ r in &a` rồi `x ≔ *r`.
+**Quyết định:** khi `T: Copy`, `⟳ x in e` với `e: [T; N]` chép `e` vào một tạm TRƯỚC vòng lặp, rồi mỗi vòng chép `tạm[i]` vào `x: T`. Thân vòng ghi vào `e` không đổi dãy đang lặp (như Rust). `T` không `Copy`: E0309, lặp qua `&e` (lặp theo giá trị có move cần luật drop cho mảng dùng dở, chưa làm). Cả hai edition.
+**Chỉ nới:** chương trình trước đây đỏ E0301 nay được nhận; không chương trình đang xanh nào đổi nghĩa. Không thêm nguyên thủy MIR: dùng `Len`/`Index` như vòng trên lát, backend không đổi.
+**Bằng chứng:** `tests/pass/for_array_by_value.gt`; `tests/fail/{E0309_for_value_over_array_of_non_copy,E0403_for_value_over_array_while_uniquely_borrowed}.gt`.

@@ -1044,7 +1044,7 @@ impl<'e, 'a> Checker<'e, 'a> {
         }
     }
 
-    /// Phần tử khi lặp: `Range<T>` → `T`; `&[T]`/`&[T; N]` → `&T` (`semantics.md` §21).
+    /// Phần tử khi lặp: `Range<T>` → `T`; `&[T]`/`&[T; N]` → `&T` (`semantics.md` §21); `[T; N]` với `T: Copy` → `T` (ADR-C23).
     fn iter_elem(&mut self, t: &Ty, iter: &Expr) -> Ty {
         match self.infer.shallow(t) {
             Ty::Adt(d, args) if self.is_range_def(d) => args.first().cloned().unwrap_or(Ty::Err),
@@ -1052,6 +1052,12 @@ impl<'e, 'a> Checker<'e, 'a> {
                 Ty::Slice(e) | Ty::Array(e, _) => Ty::Ref(m, e),
                 _ => self.not_iterable(t, iter),
             },
+            // `Copy` kiểm sau khi suy diễn xong (kiểu phần tử có thể còn là biến suy diễn)
+            Ty::Array(e, _) => {
+                self.for_value_deferred
+                    .push((iter.id, iter.span, (*e).clone()));
+                *e
+            }
             Ty::Err => Ty::Err,
             _ => self.not_iterable(t, iter),
         }
@@ -1068,7 +1074,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             "E0301",
             iter.id,
             iter.span,
-            format!("`⟳ x in …` cần range hoặc tham chiếu tới slice/mảng, gặp `{s}`"),
+            format!("`⟳ x in …` cần range, mảng phần tử `Copy`, hoặc tham chiếu tới slice/mảng, gặp `{s}`"),
         );
         Ty::Err
     }
