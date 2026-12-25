@@ -3354,7 +3354,7 @@ impl<'a> Ctx<'a> {
                                 t = known.clone();
                             }
                             s.env.assign(d as VarId, &t);
-                            s.defs.insert(d, Def::Int { t });
+                            self.len_def(&mut s, d, t);
                         }
                         if let (gt_mir::Callee::Fn { node, .. }, [a]) = (callee, args.as_slice())
                             && let Some(pi) = self.info.pure_preds.get(node)
@@ -3377,6 +3377,21 @@ impl<'a> Ctx<'a> {
             }
         }
         out
+    }
+
+    /// ADR-M8-11: đích của `len()` chỉ mang định nghĩa "bằng độ dài" khi nó được gán đúng một lần (như `assign_local`). Biến `μ` còn
+    /// được gán lại: sự kiện viết theo độ dài sẽ không gặp sự kiện viết theo chính nó ở điểm hợp; quan hệ bằng nhau đã nằm trong `env`.
+    fn len_def(&self, s: &mut AState, d: usize, t: Term) {
+        let decl = &self.body.locals[d];
+        // `env` chỉ giữ được `d = len` khi CẢ `d` lẫn nguyên tử độ dài nằm trong zone; thiếu một bên thì định nghĩa là chỗ duy nhất
+        // nhớ quan hệ đó, giữ như cũ
+        let mut vs = Vec::new();
+        t.vars(&mut vs);
+        let in_env = s.env.in_zone(d as VarId) && vs.iter().all(|v| s.env.in_zone(*v));
+        if matches!(decl.kind, LocalKind::User { .. }) && decl.mutable && in_env {
+            return;
+        }
+        s.defs.insert(d, Def::Int { t });
     }
 
     /// R9 §6: hiệu ứng của một phép `Vec` lên độ dài `LEN_BASE + v` của `Vec` theo dõi được (`vec_len_scan` đã bảo đảm mọi thay đổi của
@@ -3426,7 +3441,7 @@ impl<'a> Ctx<'a> {
                 if self.tracked(d) {
                     let t = Term::Var(len);
                     s.env.assign(d as VarId, &t);
-                    s.defs.insert(d, Def::Int { t });
+                    self.len_def(s, d, t);
                 }
             }
             VecOp::AsSlice => {

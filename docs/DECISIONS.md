@@ -1707,6 +1707,8 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Khuyến nghị.** Chọn A ngay bây giờ. Việc đáng làm trước là ĐO xem thời gian đi đâu (5 s cho 24 vòng tầm thường là chậm ở mức người dùng thấy được). Sau đó xét E; không chọn B hay C khi chưa có số đo mới; không làm D nếu không có lệnh riêng.
 
+**Đo thêm (2026-12-25, mã trong kho).** `gritc check` từng tệp trong 1851 tệp `.gt`, bản dụng cụ in số biến của mỗi thân hàm (20464 cặp tệp/hàm): chỉ 6 hàm chạm giới hạn zone 24, cả 6 nằm trong `tests/` và được viết ra để kiểm giới hạn; 1 hàm vượt 24 biến bóng (`E0702_ghost_limit_stale_ghost`). Không tệp nào ngoài `tests/` chạm giới hạn. CHƯA KIỂM: kiểm cả gói bằng `rig` (nhiều mô-đun, edition 2). Kết luận: chưa có lý do nâng giới hạn.
+
 ## ADR-C19 — Phương thức của lát gọi được trên mảng (2026-12-24; lệnh coordinator: sửa từ chối oan không cần cú pháp mới)
 **Bối cảnh (khảo sát ~120 chương trình):** nhóm bị từ chối oan lớn nhất là `a.len()`, `a.sort()`… với `a: [T; N]` (E0309): 5 ca; Rust nhận. Người viết phải gõ `(&!a[0usize..N]).sort()`.
 **Quyết định:** chuỗi autoderef của người nhận phương thức thêm `[T]` SAU `[T; N]` (mọi phương thức của chính kiểu mảng vẫn thắng). Chọn được phương thức của lát ⇒ M5 mượn mảng (`&`/`&!` theo `self`) rồi ép unsize như ADR-C15, mượn hai pha như cũ; M6/M7 không đổi. `&!self` cần chỗ `μ` (E0308). `Tx::term` (M8): `a.len()` của mảng là hằng `N`, nên `⟳ i < a.len()` tự suy được biến thể.
@@ -1835,6 +1837,8 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Kiểm dừng.** Mỗi impl cụ thể không viết `m` được gieo một instance của thân mặc định (kiểm như viết tay, kể cả khi chưa ai gọi). Các tầng xấp xỉ "mọi impl" (đồ thị bảo thủ, `spawn` trong hợp đồng, hàm thuần của hợp đồng) dùng chung `TypeDb::trait_method_nodes`, gồm cả thân mặc định. Đồ thị instance đi qua `resolve_trait_method` nên cạnh tới bản mặc định và từ bản mặc định tới bản ghi đè được thấy. Đồ thị nút bảo thủ (khi không dựng được đồ thị instance) phải thêm thân mặc định vào tập đích của lời gọi trait. Đệ quy đi qua bản mặc định bị đối xử như đệ quy qua impl viết tay: phải bị bác trừ khi khai `div`.
 
+**Bổ sung (2026-12-25, sau PR 59).** (1) Trait chưa có impl nào: `self.m()` trong thân mặc định là cạnh của đồ thị instance, nên đệ quy ở đó bị E0703 như trong hàm generic chưa gọi. Trait đã có impl mà mọi impl đều ghi đè thì thân mặc định là mã chết, không thêm cạnh (thêm sẽ bác oan cặp `a`/`b` mà mỗi impl viết một nửa). (2) Instance gieo từ thân mặc định không tính vào cận số nút của đồ thị instance (chặn trên riêng: 10 lần cận), để chương trình nhiều impl không bị lùi về đồ thị bảo thủ rồi bác oan đệ quy theo cấu trúc kiểu; quá cả chặn đó thì vẫn lùi (fail-closed). Đột biến (`tools/mut.py`, `docs/MUT_P2_19_SEEDS.jsonl`, 100% tự động): 11, bị giết 10, còn sống 1 (số đếm gieo trừ thay vì cộng); đã thêm ca thử, áp lại đột biến đó bằng tay: bị giết.
+
 **Giới hạn bản đầu (fail-closed).** Thành viên trait có thân không được mang hợp đồng `⊳ ⊲ ⋈` (E0311): hàm gọi qua trait không có điểm gọi để kiểm `⊳`. Trait trong lib/core và prelude không dùng.
 
 **KHÔNG làm:** gọi tường minh bản mặc định từ bản ghi đè, supertrait, generics của trait.
@@ -1856,6 +1860,17 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Vì sao đúng.** Ép nới rộng giữ nguyên giá trị toán học, mà biến thể được chứng minh trên giá trị toán học.
 
 **Kiểm chứng.** `gt-term/tests/cast_variant.rs` (đỏ trước khi sửa; ca âm: thu hẹp, đổi dấu cùng số bit, vòng không tiến). Chẩn đoán JSON trên 1 835 tệp `.gt` trùng từng byte. Đột biến (`tools/mut.py`, `docs/MUT_M8_10.jsonl`, 100% tự động): 11, bị giết 10, còn sống 1 (`>=` → `>`, tức từ chối ép sang chính kiểu đó); đã thêm ca thử và chạy lại đột biến đó: bị giết.
+
+## ADR-M8-11 — Biến `μ` lấy từ `len()` giữ tên của chính nó (2026-12-25; tìm nhị phân, do luồng pattern báo)
+
+**Bối cảnh.** `μhi ≔ a.len(); ⟳ lo < hi { mid ≔ …; một nhánh bất kỳ; … hi ← mid }` bị E0701/E0702, còn `n ≔ a.len(); μhi ≔ n` thì xanh.
+
+**Nguyên nhân.** M7 gắn cho đích của lời gọi `len()` định nghĩa "bằng nguyên tử độ dài" kể cả khi đích là biến `μ`. Lượt đầu, `lo < hi` được ghi thành `lo < len(a)`; sau `hi ← mid` là `lo < hi`; điểm hợp lấy giao nên mất cả hai.
+
+**Quyết định.** Chỉ đích gán đúng một lần (tạm, giá trị trả về, biến bất biến) mang định nghĩa đó, như mọi phép gán khác. Quan hệ `hi = len(a)` vẫn nằm trong zone. Biến NGOÀI zone, hoặc nguyên tử độ dài ngoài zone (hàm gần hay quá 24 biến), thì biến vẫn mang định nghĩa như cũ, nếu không thì mất quan hệ và phép kiểm biên đã chứng minh quay lại (đo được ở 22 biến).
+
+**Kiểm chứng.** `gt-term/tests/length_bound.rs` (đỏ trước khi sửa; ca âm: `lo ← mid` đứng yên, `hi` bị đặt lại). Chẩn đoán JSON trên 1 851 tệp `.gt` trùng từng byte.
+ Đột biến (`tools/mut.py`, `docs/MUT_M8_11.jsonl`, 100% tự động): 4, bị giết 2, còn sống 2 (`true` và `&&`→`||`: cả hai là "biến bất biến cũng không mang định nghĩa"; chưa dựng được chương trình thấy khác biệt, CHƯA KIỂM; chiều này chỉ làm mất chính xác, không thêm sự kiện).
 
 **Sửa sau (M8-08, M8-10, 2026-12-25; do bot xét PR 60 gợi ý tệp).** Ứng viên mới chiếm thêm biến bóng (ngân sách 24 của cả hàm): hàm 9 vòng `i < k ∧ i < n / 2` (hoặc `… < m as u64`) đang qua trên main thành E0701. Nay ứng viên có được nhờ thương hoặc ép kiểu chỉ dùng khi điều kiện không cho ứng viên nào khác, nên vòng trước đây có ứng viên giữ nguyên chi phí. Đánh đổi: vòng mà chỉ ứng viên mới chứng được nhưng có vế khác cho ứng viên cũ thì vẫn E0701 (như trên main), viết `↓` là qua.
 

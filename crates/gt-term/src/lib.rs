@@ -785,7 +785,7 @@ fn graph_limit() -> usize {
     }
 }
 
-/// Đích của lời gọi trait khi `self_ty` (còn tham số) đúng bằng đầu đề của một impl của trait đó.
+/// Đích của lời gọi trait khi `self_ty` (còn tham số) đúng bằng đầu đề của một impl của trait đó, hoặc là `Self` của trait chưa có impl.
 fn own_head_target(
     t: &gt_types::TypesOutput,
     trait_def: gt_resolve::DefId,
@@ -795,6 +795,21 @@ fn own_head_target(
 ) -> Option<(NodeId, Vec<gt_types::Ty>)> {
     let td = t.db.traits.get(&trait_def)?;
     let decl = td.members.get(member)?;
+    // trait CHƯA có impl nào: thân mặc định chỉ được kiểm ở dạng mẫu, nên `self.m()` trong đó phải thành cạnh (như hàm generic chưa gọi)
+    let own_self = gt_types::Ty::Param(gt_types::ParamId {
+        owner: td.node,
+        index: gt_types::SELF_INDEX,
+    });
+    let no_impl = !t
+        .db
+        .impls
+        .iter()
+        .any(|i| matches!(&i.trait_ref, Some(r) if r.trait_def == trait_def));
+    if no_impl && *self_ty == own_self && td.defaults.contains(&decl.node) {
+        let mut args = vec![own_self];
+        args.extend(method_args);
+        return Some((decl.node, args));
+    }
     let imp = t.db.impls.iter().find(|i| {
         matches!(&i.trait_ref, Some(r) if r.trait_def == trait_def) && i.self_ty == *self_ty
     })?;
@@ -828,13 +843,16 @@ fn instance_graph(
     }
     let mut idx: BTreeMap<Inst, usize> = BTreeMap::new();
     let mut list: Vec<Inst> = Vec::new();
+    // instance gieo từ thân mặc định (impl × thân) không tính vào cận: chúng không phải instance do chương trình sinh (`mono` đã chặn
+    // số đó), có chặn trên riêng để không phình vô hạn
+    let seeds = std::cell::Cell::new(0usize);
     let add = |i: Inst, idx: &mut BTreeMap<Inst, usize>, list: &mut Vec<Inst>| -> Option<usize> {
         if let Some(&k) = idx.get(&i) {
             return Some(k);
         }
         // V4-08: đệ quy đa hình (`f<T>` gọi `f<Option<T>>`) nở kiểu lồng vô hạn; `mono` cắt ở `MAX_INSTANCE_DEPTH`, đồ thị này cũng phải cắt
         // (lùi về đồ thị bảo thủ, KHÔNG bỏ cạnh) trước khi tới `graph_limit()` nút với kiểu cỡ O(độ sâu).
-        if list.len() >= graph_limit()
+        if list.len() >= graph_limit() + seeds.get().min(10 * graph_limit())
             || i.1.iter().any(|a| a.depth() > gt_types::MAX_INSTANCE_DEPTH)
         {
             return None;
@@ -873,6 +891,7 @@ fn instance_graph(
             {
                 let mut args = vec![imp.self_ty.clone()];
                 args.extend(m.generics.iter().map(|g| Ty::Param(g.id)));
+                seeds.set(seeds.get() + 1);
                 add((m.node, args), &mut idx, &mut list)?;
                 seeded.insert(m.node);
             }
