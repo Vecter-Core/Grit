@@ -62,3 +62,18 @@ fn a_merge_loop_that_can_stall_or_run_past_is_rejected() {
         assert_eq!(codes(&format!("{DECLS} {f} }}")), vec!["E0702"], "{f}");
     }
 }
+
+// một hàm nhiều vòng `∨`: tách cùng một lượt, mỗi vòng vẫn được xét riêng
+#[test]
+fn several_disjunction_loops_are_judged_one_by_one() {
+    let good =
+        "⟳ i < n ∨ j < m ↓ (n - i) + (m - j) { ⎇ i < n { i ← i + 1u64; } ⇝ { j ← j + 1u64; } }";
+    let bad = "⟳ h < k ∨ h < n ↓ (k - h) + (n - h) { }";
+    assert_eq!(
+        codes(&format!("{DECLS} {good} {good} }}")),
+        Vec::<String>::new()
+    );
+    for f in [format!("{good} {bad}"), format!("{bad} {good}")] {
+        assert_eq!(codes(&format!("{DECLS} {f} }}")), vec!["E0702"], "{f}");
+    }
+}

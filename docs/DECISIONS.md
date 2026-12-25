@@ -1838,9 +1838,11 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Đúng đắn.** Khối chép nguyên văn, cạnh chỉ đổi đích sang bản chép của chính đích cũ, nên mỗi lượt chạy của thân gốc ứng với một lượt chạy của thân mới. Bất biến của thân mới vì thế đúng cho thân gốc. Chọn điểm tách sai chỉ mất độ chính xác. Tập nghĩa vụ rỗng không được coi là chứng minh.
 
-**Chi phí và trần.** Thêm một lượt phân tích cho mỗi vòng thuộc diện này, chỉ khi trước đó đã bị bác. Tối đa 4 đường vào, 200 khối chép thêm, không tách khi phần chép chứa vòng lồng. Không thêm biến bóng, nên vòng đang qua không đổi chi phí (tránh lỗi ngân sách của PR 60).
+**Chi phí và trần.** Thêm nhiều nhất MỘT lượt phân tích cho mỗi hàm (tách mọi vòng `∨` cùng lúc), chỉ khi có vòng bị bác; không chạy lại khi hàm cần quá 24 biến bóng. Tối đa 4 đường vào, 200 khối chép thêm, không tách khi phần chép chứa vòng lồng (vì thế vòng `∨` NẰM TRONG vòng khác, hoặc chứa vòng khác, vẫn bị bác như cũ). Không thêm biến bóng, nên vòng đang qua không đổi chi phí (tránh lỗi ngân sách của PR 60).
 
 **Không làm.** Không tự đoán biến thể cho `∨` (vẫn cần `↓`). Tổng BA hiệu `(n - i) + (m - j) + (k - h)` zone không chứng được, kể cả vòng không có `∨`.
+
+**Thời gian check** (release, container 4 nhân đang tải, một lần đo): 6 vòng 0,5 → 0,8 s; 6 vòng mỗi vòng 20 rẽ nhánh 2,5 → 5,7 s; 1 vòng 60 rẽ nhánh 0,23 → 0,48 s; hàm quá 24 biến bóng không đổi. Bản đầu (mỗi vòng một lượt) tốn 70 s thay vì 3 s ở 32 vòng.
 
 **Đo.** 1851 tệp `.gt`: không phán quyết nào đổi, một thông báo đổi. Test `gt-term/tests/or_split.rs` (5 ca qua, 6 ca bị bác). Săn ngẫu nhiên: xem báo cáo của luồng; chỉ là kiểm thử, KHÔNG phải chứng minh.
 

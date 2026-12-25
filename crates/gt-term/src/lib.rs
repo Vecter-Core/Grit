@@ -608,13 +608,37 @@ fn const_cycles(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
     }
 }
 
-/// ADR-M8-12: mọi nghĩa vụ biến thể của vòng `head` trên thân đã tách đều được giải. Tập rỗng KHÔNG phải bằng chứng.
-/// Chỉ đọc phán quyết của vòng này; mọi kết quả khác của lượt phân tích này bị bỏ.
-fn proved_by_split(b: &Body, head: u32, info: &ProgInfo, prover: &mut dyn Prover) -> bool {
-    let Some(split) = split::split_at_entry(b, gt_mir::BasicBlock(head)) else {
-        return false;
-    };
-    let rep = analyze_body(&split, info, prover);
+/// ADR-M8-12: phân tích lại thân với mọi vòng `∨` của nó đã tách. `None` khi không tách được vòng nào, hoặc thân cần quá
+/// `GHOST_MAX_VARS` biến bóng (lượt chạy lại không thể cứu được hàm đó, chỉ tốn thời gian).
+fn split_report(
+    b: &Body,
+    or_loops: &BTreeSet<(String, u32)>,
+    info: &ProgInfo,
+    prover: &mut dyn Prover,
+) -> Option<BodyReport> {
+    let need: usize = info
+        .loops
+        .get(&b.key)
+        .map_or(0, |v| v.iter().map(|sp| sp.vars.len()).sum());
+    if need > gt_oblig::analysis::GHOST_MAX_VARS {
+        return None;
+    }
+    let mut body = b.clone();
+    let mut changed = false;
+    for (_, head) in or_loops.iter().filter(|(k, _)| k == &b.key) {
+        if let Some(next) = split::split_at_entry(&body, gt_mir::BasicBlock(*head)) {
+            body = next;
+            changed = true;
+        }
+    }
+    if !changed {
+        return None;
+    }
+    Some(analyze_body(&body, info, prover))
+}
+
+/// Chỉ đọc phán quyết biến thể của vòng `head`. Tập nghĩa vụ rỗng KHÔNG phải bằng chứng.
+fn all_discharged(rep: &BodyReport, head: u32) -> bool {
     let mut judged = rep
         .judged
         .iter()
@@ -1698,6 +1722,7 @@ pub fn check_termination(
         per_body.push(analyze_body(b, &info, prover));
     }
     let mut proved = 0usize;
+    let mut split_reports: BTreeMap<String, Option<BodyReport>> = BTreeMap::new();
     for (key, head, node, span, inferred) in &loop_nodes {
         let rep = per_body.iter().find(|r| &r.key == key);
         let judged: Vec<_> = rep
@@ -1726,11 +1751,15 @@ pub fn check_termination(
                 .all(|j| matches!(j.status, Status::Discharged { .. }))
         };
         // ADR-M8-12: CHỈ khi cách thường thất bại và điều kiện dùng `∨`: chứng minh lại với thân tách theo đường vào
+        // Một lượt cho cả thân (tách mọi vòng `∨` cùng lúc): chi phí không nhân theo số vòng.
         if !ok
             && or_loops.contains(&(key.clone(), *head))
             && let Some(b) = bodies.iter().find(|b| &b.key == key)
         {
-            ok = proved_by_split(b, *head, &info, prover);
+            let rep = split_reports
+                .entry(key.clone())
+                .or_insert_with(|| split_report(b, &or_loops, &info, prover));
+            ok = matches!(rep, Some(r) if all_discharged(r, *head));
         }
         if ok {
             proved += 1;
