@@ -43,6 +43,17 @@ fn clamp_u128(v: u128) -> i128 {
 /// V4-39c: trần độ sâu đệ quy của `Env::missing` (đo 2026-12-08: corpus/apps/examples/capstone/lib/std sâu nhất 14; E0305 mẫu rộng 30).
 const MAX_MATRIX_DEPTH: u32 = 1_000;
 
+/// Giá trị ngân sách đánh dấu đã hết ngân sách hoặc quá độ sâu: kết quả KHÔNG phải một phản ví dụ.
+const OVER_LIMIT: usize = usize::MAX;
+
+/// Vì sao `⌥` không được nhận là vét cạn.
+pub(crate) enum Gap {
+    /// một giá trị chưa được nhánh nào phủ
+    Value(String),
+    /// chưa kiểm xong trong giới hạn: có thể các nhánh vẫn đủ
+    OverLimit,
+}
+
 impl Env<'_> {
     /// Danh sách ctor đầy đủ của miền hữu hạn; `None` nếu miền vô hạn (chỉ nhánh bắt-mọi-thứ mới phủ).
     fn all_ctors(&self, ty: &Ty, col: &[&Pat]) -> Option<Vec<Ctor>> {
@@ -210,16 +221,14 @@ impl Env<'_> {
         // V4-39c: ngân sách (50 000 nút) KHÔNG đủ chặn tràn ngăn xếp (mỗi khung debug > 1 KB, luồng `gt-big-stack` 64 MiB): vượt trần độ sâu đệ quy ⇒ CÙNG phản ví dụ
         // của nhánh hết ngân sách ⇒ E0305 sẵn có (fail-closed; chỉ có thể đổi xanh → E0305, không bao giờ ngược lại).
         if depth > MAX_MATRIX_DEPTH {
-            let mut w = vec!["_".to_string(); tys.len()];
-            w[0] = "(mẫu quá lớn: vượt giới hạn khai triển)".to_string();
-            return Some(w);
+            *budget = OVER_LIMIT;
+            return Some(Vec::new());
         }
         // V3-28: ngân sách tính cả SỐ NÚT khám phá (không chỉ khai triển or-pattern): tuple nhiều cột với nhánh bắt-mọi-thứ cũng nổ 2^k nút.
         // Hết ngân sách ⇒ coi là CHƯA chứng minh vét cạn (fail-closed E0305), không treo trình biên dịch.
         if *budget == 0 {
-            let mut w = vec!["_".to_string(); tys.len()];
-            w[0] = "(mẫu quá lớn: vượt giới hạn khai triển)".to_string();
-            return Some(w);
+            *budget = OVER_LIMIT;
+            return Some(Vec::new());
         }
         *budget -= 1;
         // or-pattern ở đầu cột ⇒ mỗi alternative một hàng (Maranget); alternative lồng sâu được khai triển khi lên đầu cột ở lượt đệ quy sau
@@ -234,9 +243,8 @@ impl Env<'_> {
                 })
                 .fold(0usize, |a, n| a.saturating_add(n));
             if count > *budget {
-                let mut w = vec!["_".to_string(); tys.len()];
-                w[0] = "(or-pattern quá lớn: vượt giới hạn khai triển)".to_string();
-                return Some(w);
+                *budget = OVER_LIMIT;
+                return Some(Vec::new());
             }
             let expanded: Vec<Vec<Pat>> = rows
                 .iter()
@@ -255,9 +263,8 @@ impl Env<'_> {
             // FB-C45 (Gemini G-07c): khai triển or-pattern có thể nổ mũ (`(_|_, _|_, …)` 20 cột ⇒ 2^20 hàng); vượt ngân sách ⇒ coi là CHƯA chứng minh
             // vét cạn (fail-closed: E0305 với ghi chú giới hạn), không treo trình biên dịch.
             if expanded.len() > *budget {
-                let mut w = vec!["_".to_string(); tys.len()];
-                w[0] = "(or-pattern quá lớn: vượt giới hạn khai triển)".to_string();
-                return Some(w);
+                *budget = OVER_LIMIT;
+                return Some(Vec::new());
             }
             *budget -= expanded.len();
             return self.missing(&expanded, tys, budget, depth + 1);
@@ -277,6 +284,9 @@ impl Env<'_> {
                     let mut next_tys = sub.clone();
                     next_tys.extend(rest_tys.iter().cloned());
                     if let Some(mut w) = self.missing(&spec, &next_tys, budget, depth + 1) {
+                        if *budget == OVER_LIMIT {
+                            return Some(w);
+                        }
                         let rest_w = w.split_off(sub.len());
                         let head = self.describe(t0, &c);
                         let mut out = vec![head];
@@ -295,6 +305,9 @@ impl Env<'_> {
                     .collect();
                 self.missing(&default, rest_tys, budget, depth + 1)
                     .map(|mut w| {
+                        if *budget == OVER_LIMIT {
+                            return w;
+                        }
                         w.insert(0, "_".to_string());
                         w
                     })
@@ -302,16 +315,20 @@ impl Env<'_> {
         }
     }
 
-    /// `None` nếu vét cạn; `Some(mô tả)` của một giá trị chưa được phủ.
-    pub(crate) fn match_missing(&self, scrut: &Ty, arms: &[Pat]) -> Option<String> {
+    /// `None` nếu vét cạn.
+    pub(crate) fn match_missing(&self, scrut: &Ty, arms: &[Pat]) -> Option<Gap> {
         if matches!(scrut, Ty::Err) && self.diags.iter().any(|d| d.level == gt_diag::Level::Error) {
             // kiểu của biểu thức đã có lỗi đỏ: E0305 chỉ là lỗi dây chuyền
             return None;
         }
         let rows: Vec<Vec<Pat>> = arms.iter().map(|p| vec![p.clone()]).collect();
         let mut budget = 50_000usize;
-        self.missing(&rows, std::slice::from_ref(scrut), &mut budget, 0)
-            .map(|w| w.join(", "))
+        let found = self.missing(&rows, std::slice::from_ref(scrut), &mut budget, 0)?;
+        Some(if budget == OVER_LIMIT {
+            Gap::OverLimit
+        } else {
+            Gap::Value(found.join(", "))
+        })
     }
 }
 

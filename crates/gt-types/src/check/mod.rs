@@ -5,6 +5,7 @@ mod pat;
 pub(crate) use pat::decode_char;
 
 use crate::collect::{Env, FnBody, FnSigInfo, GParam, Lang, LowerCx};
+use crate::exhaust::Gap;
 use crate::exhaust::Pat as XPat;
 use crate::infer::InferCtx;
 use crate::traits::{Bound, MethodRes, scope_bounds};
@@ -823,7 +824,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             if self.env.edition >= 2 && st == Ty::Never {
                 continue;
             }
-            if let Some(w) = self.env.match_missing(&st, &m.arms) {
+            if let Some(gap) = self.env.match_missing(&st, &m.arms) {
                 let s = self.show(&st);
                 let at = m.insert_at;
                 let sugg = Suggestion::new(
@@ -835,13 +836,15 @@ impl<'e, 'a> Checker<'e, 'a> {
                         replacement: ", _ ↦ …".to_string(),
                     }],
                 );
-                self.err_sugg(
-                    "E0305",
-                    m.node,
-                    m.span,
-                    format!("`⌥` không đầy đủ (D6) trên kiểu `{s}`: chưa phủ `{w}`; thêm nhánh `_` hoặc nhánh phủ phần còn lại"),
-                    sugg,
-                );
+                let msg = match gap {
+                    Gap::Value(w) => format!(
+                        "`⌥` không đầy đủ (D6) trên kiểu `{s}`: chưa phủ `{w}`; thêm nhánh `_` hoặc nhánh phủ phần còn lại"
+                    ),
+                    Gap::OverLimit => format!(
+                        "chưa chứng minh được `⌥` phủ đủ (D6) trên kiểu `{s}`: mẫu quá lớn, vượt giới hạn khai triển; thêm nhánh `_` hoặc tách thành các `⌥` lồng nhau"
+                    ),
+                };
+                self.err_sugg("E0305", m.node, m.span, msg, sugg);
             }
         }
         // ghi kết quả
