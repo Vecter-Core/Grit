@@ -675,7 +675,7 @@ fn graph_limit() -> usize {
     }
 }
 
-/// Đích của lời gọi trait khi `self_ty` (còn tham số) đúng bằng đầu đề của một impl của trait đó.
+/// Đích của lời gọi trait khi `self_ty` (còn tham số) đúng bằng đầu đề của một impl của trait đó, hoặc là `Self` của trait chưa có impl.
 fn own_head_target(
     t: &gt_types::TypesOutput,
     trait_def: gt_resolve::DefId,
@@ -685,6 +685,21 @@ fn own_head_target(
 ) -> Option<(NodeId, Vec<gt_types::Ty>)> {
     let td = t.db.traits.get(&trait_def)?;
     let decl = td.members.get(member)?;
+    // trait CHƯA có impl nào: thân mặc định chỉ được kiểm ở dạng mẫu, nên `self.m()` trong đó phải thành cạnh (như hàm generic chưa gọi)
+    let own_self = gt_types::Ty::Param(gt_types::ParamId {
+        owner: td.node,
+        index: gt_types::SELF_INDEX,
+    });
+    let no_impl = !t
+        .db
+        .impls
+        .iter()
+        .any(|i| matches!(&i.trait_ref, Some(r) if r.trait_def == trait_def));
+    if no_impl && *self_ty == own_self && td.defaults.contains(&decl.node) {
+        let mut args = vec![own_self];
+        args.extend(method_args);
+        return Some((decl.node, args));
+    }
     let imp = t.db.impls.iter().find(|i| {
         matches!(&i.trait_ref, Some(r) if r.trait_def == trait_def) && i.self_ty == *self_ty
     })?;
