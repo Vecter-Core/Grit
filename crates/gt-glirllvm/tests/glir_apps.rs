@@ -39,6 +39,30 @@ const fn case(
 /// (đường dẫn dự án tính từ gốc kho, các ca)
 const PROJECTS: &[(&str, &[Case])] = &[
     (
+        "apps/mdhtml",
+        &[
+            case("title", &["m"], &[("m", b"# **a**\n")]),
+            case("nested", &["m"], &[("m", b"- a\n  - b")]),
+            case("unclosed", &["m"], &[("m", b"```\nx")]),
+        ],
+    ),
+    (
+        "apps/tomlq",
+        &[
+            case("normal", &["t"], &[("t", b"x=true # ok")]),
+            case("path", &["t", "a.b[1]"], &[("t", b"[a]\nb=[1,2]")]),
+            case("syntax", &["t"], &[("t", b"x=]")]),
+        ],
+    ),
+    (
+        "apps/minisql",
+        &[
+            case("filter", &["f", "SELECT n WHERE n>1"], &[("f", b"n\n2")]),
+            case("sum", &["f", "SELECT SUM(n)"], &[("f", b"n\n2\n3")]),
+            case("unknown", &["f", "SELECT x"], &[("f", b"n\n2")]),
+        ],
+    ),
+    (
         "apps/todo",
         &[
             case("list_khong_co_tep", &["t.txt", "list"], &[]),

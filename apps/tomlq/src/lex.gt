@@ -1,0 +1,69 @@
+// Dấu # trong chuỗi không bắt đầu chú thích.
+◈ ƒ strip<'a>(s: &'a str) → &'a str ! ∅ {
+  b ≔ s.as_bytes();
+  μi ≔ 0usize;
+  μquoted ≔ false;
+  μescaped ≔ false;
+  ⟳ i < b.len() ↓ b.len() - i {
+    c ≔ b[i];
+    ⎇ ¬quoted ∧ c == 35u8 {
+      ⏎ s.slice(0usize, i).trim();
+    } ⇝ { }
+    ⎇ ¬escaped ∧ c == 34u8 {
+      quoted ← ¬quoted;
+    } ⇝ { }
+    escaped ← ¬escaped ∧ c == 92u8;
+    i ← i + 1;
+  }
+  s.trim()
+}
+
+◈ ƒ name(s: &str, dotted: bool) → bool ! ∅ {
+  b ≔ s.as_bytes();
+  μi ≔ 0usize;
+  μempty ≔ true;
+  ⟳ i < b.len() ↓ b.len() - i {
+    c ≔ b[i];
+    ⎇ dotted ∧ ¬empty ∧ c == 46u8 {
+      empty ← true;
+    } ⇝ {
+      ⎇ ¬(c ≥ 65u8 ∧ c ≤ 90u8 ∨ c ≥ 97u8 ∧ c ≤ 122u8 ∨ c ≥ 48u8 ∧ c ≤ 57u8 ∨ c == 95u8 ∨ c == 45u8) {
+        ⏎ false;
+      } ⇝ { }
+      empty ← false;
+    }
+    i ← i + 1;
+  }
+  ¬empty
+}
+
+◈ ƒ select<'a>(d: &json::Doc<'a>, tail: &str) → Option<usize> ! ∅ {
+  b ≔ tail.as_bytes();
+  μi ≔ 0usize;
+  μnode ≔ d.root();
+  ⟳ i < b.len() ↓ b.len() - i {
+    ⎇ b[i] ≠ 91u8 {
+      ⏎ None;
+    } ⇝ { }
+    j ≔ b.find_byte_or_end(i + 1, 93u8);
+    ⎇ j == b.len() {
+      ⏎ None;
+    } ⇝ { }
+    k ≔ ⌥ (&b[i + 1..j]).parse_u64() {
+      Ok(x) ↦ x,
+      Err(_) ↦ {
+        ⏎ None;
+      },
+    };
+    ⌥ d.child(node, k as usize) {
+      Some(x) ↦ {
+        node ← x;
+      },
+      None ↦ {
+        ⏎ None;
+      },
+    }
+    i ← j + 1;
+  }
+  Some(node)
+}

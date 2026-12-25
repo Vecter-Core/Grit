@@ -1,0 +1,97 @@
+// Một mục vẫn mở khi gặp danh sách con. Vì thế </li> của cha
+// được ghi sau khi đóng toàn bộ danh sách con.
+◈ ▢ Lists {
+  outer: usize,
+  inner: usize,
+}
+
+⊐ Copy for Lists { }
+
+◈ ƒ empty() → Lists ! ∅ { Lists { outer: 0usize, inner: 0usize } }
+
+◈ ƒ active(stack: Lists) → bool ! ∅ { stack.outer ≠ 0usize }
+
+▢ Marker {
+  kind: usize,
+  offset: usize,
+}
+
+ƒ marker(b: &[u8]) → Option<Marker> ! ∅ {
+  ⎇ b.starts_with("- ".as_bytes()) ∨ b.starts_with("+ ".as_bytes()) ∨ b.starts_with("* ".as_bytes()) {
+    ⏎ Some(Marker { kind: 1usize, offset: 2usize });
+  } ⇝ { }
+  // Số thứ tự chỉ đánh dấu loại danh sách. HTML tự đánh số từ 1.
+  μi ≔ 0usize;
+  ⟳ i < b.len() ∧ b[i] ≥ 48u8 ∧ b[i] ≤ 57u8 ↓ b.len() - i {
+    i ← i + 1;
+  }
+  ⎇ i == 0usize ∨ i > 9usize ∨ i + 1 ≥ b.len() {
+    ⏎ None;
+  } ⇝ { }
+  ⎇ b[i] ≠ 46u8 ∨ b[i + 1] ≠ 32u8 {
+    ⏎ None;
+  } ⇝ { }
+  Some(Marker { kind: 2usize, offset: i + 2 })
+}
+
+ƒ start<'a>(v: &!Vec<'a, u8>, kind: usize) ! {mem} {
+  ⎇ kind == 1usize {
+    v.push_str("<ul>");
+  } ⇝ {
+    v.push_str("<ol>");
+  }
+}
+
+ƒ finish<'a>(v: &!Vec<'a, u8>, kind: usize) ! {mem} {
+  ⎇ kind == 1usize {
+    v.push_str("</li></ul>");
+  } ⇝ { }
+  ⎇ kind == 2usize {
+    v.push_str("</li></ol>");
+  } ⇝ { }
+}
+
+◈ ƒ close<'a>(v: &!Vec<'a, u8>, stack: Lists) ! {mem} {
+  finish(v, stack.inner);
+  finish(v, stack.outer);
+  ⎇ active(stack) {
+    v.push_str("\n");
+  } ⇝ { }
+}
+
+ƒ advance<'a>(v: &!Vec<'a, u8>, old: usize, kind: usize, outer: bool) ! {mem} {
+  ⎇ old == kind {
+    v.push_str("</li>");
+  } ⇝ {
+    finish(v, old);
+    ⎇ outer ∧ old ≠ 0usize {
+      v.push_str("\n");
+    } ⇝ { }
+    start(v, kind);
+  }
+  v.push_str("<li>");
+}
+
+◈ ƒ item<'a>(v: &!Vec<'a, u8>, b: &[u8], stack: Lists, paragraph: bool) → Option<Lists> ! {mem} {
+  nested ≔ active(stack) ∧ b.starts_with("  ".as_bytes());
+  indent ≔ ⎇ nested { 2usize } ⇝ { 0usize };
+  m ≔ ⌥ marker(&b[indent..b.len()]) {
+    Some(x) ↦ x,
+    None ↦ {
+      ⏎ None;
+    },
+  };
+  ⎇ paragraph {
+    v.push_str("</p>\n");
+  } ⇝ { }
+  next ≔ ⎇ nested {
+    advance(v, stack.inner, m.kind, false);
+    Lists { outer: stack.outer, inner: m.kind }
+  } ⇝ {
+    finish(v, stack.inner);
+    advance(v, stack.outer, m.kind, true);
+    Lists { outer: m.kind, inner: 0usize }
+  };
+  inline::render(v, &b[indent + m.offset..b.len()]);
+  Some(next)
+}
