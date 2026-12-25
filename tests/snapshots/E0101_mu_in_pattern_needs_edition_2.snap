@@ -1,10 +1,10 @@
 # tests/fail/E0101_mu_in_pattern_needs_edition_2.gt: 1 chẩn đoán
 
 ## [1] human
-error[E0101]: mong đợi pattern, gặp `μ`
+error[E0101]: mong đợi pattern, gặp `μ` (`\mut`)
  --> tests/fail/E0101_mu_in_pattern_needs_edition_2.gt:2:44
   |
 2 | ƒ f(o: Option<u32>) → u32 ! ∅ { ⌥ o { Some(μ v) ↦ v, None ↦ 0u32 } }
   |                                            ^
 ## [1] json
-{"code":"E0101","level":"error","message":"mong đợi pattern, gặp `μ`","file":"tests/fail/E0101_mu_in_pattern_needs_edition_2.gt","span":{"start":{"offset":72,"line":2,"col":44},"end":{"offset":74,"line":2,"col":45}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
+{"code":"E0101","level":"error","message":"mong đợi pattern, gặp `μ` (`\\mut`)","file":"tests/fail/E0101_mu_in_pattern_needs_edition_2.gt","span":{"start":{"offset":72,"line":2,"col":44},"end":{"offset":74,"line":2,"col":45}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
