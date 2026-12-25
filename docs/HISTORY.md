@@ -1128,3 +1128,7 @@ Chọn bảo thủ (REVC-02): lời gọi giá trị hàm trong hợp đồng co
 
 12 đột biến gài tay, mỗi cái chạy cả kho mẫu. 8 chết: ba nhờ test mới (`e0317_tripling_just_under_cap` nay đúng cận 10.000 instance; `E0301_mono_unresolved_contract`; `unfinished_congruence_on_back_edge_is_not_an_invariant` cho `gt-invcheck/src/lib.rs:768`, chỉ quan sát được khi bật `int_cuts`, mặc định tắt), năm nhờ mẫu sẵn có.
 4 tương đương trên mã hiện tại: `mono.rs:107` (`||`→`&&`, `select_impl` kiểm lại), `mono.rs:142` (`any`→`all`, mọi hợp đồng generic có một tham số kiểu; XÉT LẠI khi thêm hợp đồng nhiều tham số), `lower.rs:5134` và `5135` (thân prelude chỉ có `Pre`/`Post`).
+### MSGX3 (2026-12-24) — thông báo cú pháp cho người quen Rust
+
+64 đoạn viết kiểu Rust, mỗi đoạn một lỗi: 50 thông báo tốt hơn, không còn lỗi dây chuyền trong bộ khảo sát. Thông báo in ký hiệu kèm bí danh (`⊠` (`\break`)) thay cho tên token nội bộ; `let`, `pub fn`, `&&`, `||`, `!a`, `+=`, `&mut`, `::<T>`, `where`, `|x| …`, `◈ ƒ` trong impl và `↦ ⊠` có gợi ý viết lại. Tập chương trình được nhận và mã lỗi không đổi. Bảng hồi quy 48 dòng `msgx3_rust_syntax` đỏ hết trên mã cũ.
+Còn lại: `break;`, `else` viết bằng chữ là định danh nên lỗi đến từ bước phân giải tên.

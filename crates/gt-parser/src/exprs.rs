@@ -636,6 +636,26 @@ impl Parser {
             None
         };
         self.expect(&TokenKind::FatArrow, "`↦`")?;
+        let block = match self.tok() {
+            TokenKind::KwBreak => Some("{ ⊠; }"),
+            TokenKind::KwCont => Some("{ ⊡; }"),
+            TokenKind::KwRet
+                if matches!(self.peek_kind(1), TokenKind::Comma | TokenKind::RBrace) =>
+            {
+                Some("{ ⏎; }")
+            }
+            TokenKind::KwRet => Some("{ ⏎ e; }"),
+            _ => None,
+        };
+        if let Some(block) = block {
+            return Err(self.error_at(
+                self.span_here(),
+                format!(
+                    "{} là câu lệnh, viết `↦ {block},`",
+                    crate::convert::describe(self.tok())
+                ),
+            ));
+        }
         let body = self.parse_expr()?;
         let id = self.id();
         Ok(Arm {
@@ -850,7 +870,7 @@ impl Parser {
                 } else if self.at(&TokenKind::RBrace) {
                     Ok(StmtOrTail::Tail(Box::new(e)))
                 } else {
-                    Err(self.expected("`;` hoặc `}`"))
+                    Err(self.expected_stmt_end(start))
                 }
             }
         }

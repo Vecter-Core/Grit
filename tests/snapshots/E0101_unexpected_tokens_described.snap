@@ -1,40 +1,40 @@
 # tests/fail/E0101_unexpected_tokens_described.gt: 16 chẩn đoán
 
 ## [1] human
-error[E0101]: mong đợi biểu thức, gặp `←`
+error[E0101]: mong đợi biểu thức, gặp `←` (`<-`)
  --> tests/fail/E0101_unexpected_tokens_described.gt:4:7
   |
 4 |   a ≔ ← 1;
   |       ^
 ## [1] json
-{"code":"E0101","level":"error","message":"mong đợi biểu thức, gặp `←`","file":"tests/fail/E0101_unexpected_tokens_described.gt","span":{"start":{"offset":203,"line":4,"col":7},"end":{"offset":206,"line":4,"col":8}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
+{"code":"E0101","level":"error","message":"mong đợi biểu thức, gặp `←` (`<-`)","file":"tests/fail/E0101_unexpected_tokens_described.gt","span":{"start":{"offset":203,"line":4,"col":7},"end":{"offset":206,"line":4,"col":8}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
 
 ## [2] human
-error[E0101]: mong đợi biểu thức, gặp `→`
+error[E0101]: mong đợi biểu thức, gặp `→` (`->`)
  --> tests/fail/E0101_unexpected_tokens_described.gt:5:7
   |
 5 |   b ≔ → 1;
   |       ^
 ## [2] json
-{"code":"E0101","level":"error","message":"mong đợi biểu thức, gặp `→`","file":"tests/fail/E0101_unexpected_tokens_described.gt","span":{"start":{"offset":218,"line":5,"col":7},"end":{"offset":221,"line":5,"col":8}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
+{"code":"E0101","level":"error","message":"mong đợi biểu thức, gặp `→` (`->`)","file":"tests/fail/E0101_unexpected_tokens_described.gt","span":{"start":{"offset":218,"line":5,"col":7},"end":{"offset":221,"line":5,"col":8}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
 
 ## [3] human
-error[E0101]: mong đợi biểu thức, gặp `↦`
+error[E0101]: mong đợi biểu thức, gặp `↦` (`=>`)
  --> tests/fail/E0101_unexpected_tokens_described.gt:6:7
   |
 6 |   c ≔ ↦ 1;
   |       ^
 ## [3] json
-{"code":"E0101","level":"error","message":"mong đợi biểu thức, gặp `↦`","file":"tests/fail/E0101_unexpected_tokens_described.gt","span":{"start":{"offset":233,"line":6,"col":7},"end":{"offset":236,"line":6,"col":8}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
+{"code":"E0101","level":"error","message":"mong đợi biểu thức, gặp `↦` (`=>`)","file":"tests/fail/E0101_unexpected_tokens_described.gt","span":{"start":{"offset":233,"line":6,"col":7},"end":{"offset":236,"line":6,"col":8}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
 
 ## [4] human
-error[E0101]: mong đợi biểu thức, gặp `!`
+error[E0101]: gặp `!`: phủ định bằng `¬a` (`\neg a`)
  --> tests/fail/E0101_unexpected_tokens_described.gt:7:7
   |
 7 |   d ≔ ! 1;
   |       ^
 ## [4] json
-{"code":"E0101","level":"error","message":"mong đợi biểu thức, gặp `!`","file":"tests/fail/E0101_unexpected_tokens_described.gt","span":{"start":{"offset":248,"line":7,"col":7},"end":{"offset":249,"line":7,"col":8}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
+{"code":"E0101","level":"error","message":"gặp `!`: phủ định bằng `¬a` (`\\neg a`)","file":"tests/fail/E0101_unexpected_tokens_described.gt","span":{"start":{"offset":248,"line":7,"col":7},"end":{"offset":249,"line":7,"col":8}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
 
 ## [5] human
 error[E0101]: mong đợi biểu thức, gặp `.`
@@ -55,13 +55,13 @@ error[E0101]: mong đợi biểu thức (`..=` cần có cận đầu), gặp `.
 {"code":"E0101","level":"error","message":"mong đợi biểu thức (`..=` cần có cận đầu), gặp `..=`","file":"tests/fail/E0101_unexpected_tokens_described.gt","span":{"start":{"offset":274,"line":9,"col":7},"end":{"offset":277,"line":9,"col":10}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
 
 ## [7] human
-error[E0101]: mong đợi biểu thức, gặp `μ`
+error[E0101]: mong đợi biểu thức, gặp `μ` (`\mut`)
   --> tests/fail/E0101_unexpected_tokens_described.gt:10:7
    |
 10 |   g ≔ μ 1;
    |       ^
 ## [7] json
-{"code":"E0101","level":"error","message":"mong đợi biểu thức, gặp `μ`","file":"tests/fail/E0101_unexpected_tokens_described.gt","span":{"start":{"offset":289,"line":10,"col":7},"end":{"offset":291,"line":10,"col":8}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
+{"code":"E0101","level":"error","message":"mong đợi biểu thức, gặp `μ` (`\\mut`)","file":"tests/fail/E0101_unexpected_tokens_described.gt","span":{"start":{"offset":289,"line":10,"col":7},"end":{"offset":291,"line":10,"col":8}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
 
 ## [8] human
 error[E0101]: mong đợi biểu thức, gặp `as` (từ khoá cứng)
@@ -73,13 +73,13 @@ error[E0101]: mong đợi biểu thức, gặp `as` (từ khoá cứng)
 {"code":"E0101","level":"error","message":"mong đợi biểu thức, gặp `as` (từ khoá cứng)","file":"tests/fail/E0101_unexpected_tokens_described.gt","span":{"start":{"offset":303,"line":11,"col":7},"end":{"offset":305,"line":11,"col":9}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
 
 ## [9] human
-error[E0101]: mong đợi biểu thức, gặp `for` (từ khoá cứng)
+error[E0101]: gặp `for` (từ khoá cứng): dùng `⟳ x in xs { … }` (`\loop`)
   --> tests/fail/E0101_unexpected_tokens_described.gt:12:7
    |
 12 |   i ≔ for 1;
    |       ^^^
 ## [9] json
-{"code":"E0101","level":"error","message":"mong đợi biểu thức, gặp `for` (từ khoá cứng)","file":"tests/fail/E0101_unexpected_tokens_described.gt","span":{"start":{"offset":317,"line":12,"col":7},"end":{"offset":320,"line":12,"col":10}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
+{"code":"E0101","level":"error","message":"gặp `for` (từ khoá cứng): dùng `⟳ x in xs { … }` (`\\loop`)","file":"tests/fail/E0101_unexpected_tokens_described.gt","span":{"start":{"offset":317,"line":12,"col":7},"end":{"offset":320,"line":12,"col":10}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
 
 ## [10] human
 error[E0101]: mong đợi `;`, gặp chuỗi

@@ -347,7 +347,7 @@ impl Lexer<'_> {
                     self.bump();
                     self.bad(
                         ErrorCode::E1203,
-                        "'µ' (U+00B5) trông giống 'μ' (ký hiệu dành riêng KW_MUT)",
+                        "'µ' (U+00B5) trông giống 'μ' (bí danh `\\mut`)",
                         start,
                     );
                 }
@@ -387,6 +387,27 @@ impl Lexer<'_> {
                     } else if let Some(kind) = edition_two_symbol(c) {
                         if self.edition >= 2 {
                             self.single(kind, start);
+                        } else if self.rest().starts_with("||") {
+                            self.bump();
+                            self.bump();
+                            self.bad(
+                                ErrorCode::E0101,
+                                r"dùng `a ∨ b` (`a \lor b`) thay cho `a || b`",
+                                start,
+                            );
+                        } else if c == '|'
+                            && let Some(name) = self.rest()[1..]
+                                .split(|c: char| !is_ident_continue(c))
+                                .next()
+                            && name.is_ascii()
+                            && name.starts_with(is_ident_start)
+                            && self.rest()[1 + name.len()..].starts_with('|')
+                        {
+                            let end = start + name.len() + 2;
+                            while self.pos < end {
+                                self.bump();
+                            }
+                            self.bad(ErrorCode::E0101,r"Grit không có closure `|x| …`, viết hàm riêng `ƒ f(x: i32) → i32 ! ∅ { x + 1i32 }`",start);
                         } else {
                             self.bump();
                             self.bad(ErrorCode::E0101, &format!("ký hiệu `{c}` thuộc edition 2; dùng `--edition=2` hoặc đặt `edition = 2` trong `rig.toml`"), start);
@@ -487,11 +508,20 @@ impl Lexer<'_> {
                 Some('>') => self.double(FatArrow, start),
                 _ => {
                     self.bump();
-                    self.bad(
-                        ErrorCode::E0101,
-                        "'=' đứng riêng không hợp lệ: gán là '←', so sánh bằng là '=='",
-                        start,
-                    );
+                    let message = match self.tokens.as_slice() {
+                        [
+                            ..,
+                            Token { kind: Ident(w), .. },
+                            Token { kind: Ident(_), .. },
+                        ] if w == "let" => "bỏ `let`, viết `x ≔ e;` (`x := e;`)",
+                        [.., Token { kind: Plus, span }] if span.end as usize == start => {
+                            "thay `x += e` bằng `x ← x + e` (`x <- x + e`)"
+                        }
+                        _ => {
+                            "'=' đứng riêng không hợp lệ: khai báo `x ≔ e` (`:=`), gán là '←' (`<-`), so sánh bằng là '=='"
+                        }
+                    };
+                    self.bad(ErrorCode::E0101, message, start);
                 }
             },
             '!' => match n1 {
@@ -891,7 +921,7 @@ impl Lexer<'_> {
                     self.bump();
                     self.bad(
                         ErrorCode::E1203,
-                        "'µ (U+00B5) trông giống 'μ' (ký hiệu dành riêng KW_MUT)",
+                        "'µ (U+00B5) trông giống 'μ' (bí danh `\\mut`)",
                         start,
                     );
                 } else if is_ident_start(c) {

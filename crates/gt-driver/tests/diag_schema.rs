@@ -241,3 +241,71 @@ fn diagx_keeps_the_first_error_and_explains_the_fix() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[test]
+fn msgx3_rust_syntax() {
+    let mut failures = Vec::new();
+    for (src, count, hint) in [
+        ("fn f() ! ∅ {}", 1, r"dùng `ƒ`"),
+        ("pub fn f() ! ∅ {}", 1, r"◈ ƒ"),
+        ("struct S {}", 1, r"dùng `▢`"),
+        ("enum E { A }", 1, r"dùng `⊔`"),
+        ("impl S {}", 1, r"dùng `⊐`"),
+        ("trait T {}", 1, r"dùng `⊏`"),
+        ("use a;", 1, r"dùng `⇲`"),
+        ("mod a;", 1, r"dùng `▦`"),
+        ("const A: i32 ≔ 1i32;", 1, r"dùng `□`"),
+        ("static A: i32 ≔ 1i32;", 1, r"dùng `■`"),
+        ("type T ≔ bool;", 1, r"dùng `≡`"),
+        ("⊐ S { ◈ ƒ f(&self) ! ∅ {} }", 1, r"bỏ"),
+        ("⊏ S { ◈ ƒ f(&self) ! ∅; }", 1, r"bỏ"),
+        ("ƒ f() {}", 1, r"! ∅"),
+        ("ƒ f(x: &mut i32) ! ∅ {}", 1, r"&!"),
+        ("ƒ f<T>() where T: A ! ∅ {}", 1, r"<T: A>"),
+        ("#[derive(Clone)] ▢ S {}", 1, r"derive"),
+        ("ƒ f(a: bool b: bool) ! ∅ {}", 1, r"dùng `,`"),
+        ("▢ S { x: bool y: bool }", 1, r"dùng `,`"),
+        ("ƒ f() ! ∅ {};", 1, r"bỏ"),
+        ("ƒ f() ! ∅ { let x ≔ 1i32; }", 1, r"x ≔"),
+        ("ƒ f() ! ∅ { let x = 1i32; }", 1, r"x ≔"),
+        ("ƒ f() ! ∅ { mut x ≔ 1i32; }", 1, r"μ"),
+        ("ƒ f() ! ∅ { match true { _ ↦ {} } }", 1, r"⌥"),
+        ("ƒ f() ! ∅ { return true; }", 1, r"⏎"),
+        ("ƒ f() ! ∅ { while true {} }", 1, r"⟳"),
+        ("ƒ f() ! ∅ { for x in xs {} }", 1, r"⟳"),
+        ("ƒ f() ! ∅ { x += 1i32; }", 1, r"x ← x +"),
+        ("ƒ f() ! ∅ { a && b }", 1, r"∧"),
+        ("ƒ f() ! ∅ { a || b }", 1, r"∨"),
+        ("ƒ f() ! ∅ { |x| x + 1i32 }", 1, r"hàm riêng"),
+        ("ƒ f() ! ∅ { !a }", 1, r"¬"),
+        ("ƒ f() ! ∅ { if true {} else {} }", 1, r"⎇"),
+        ("ƒ f() ! ∅ { f::<i32>() }", 1, r"::<T>"),
+        ("ƒ f() ! ∅ { vec![] }", 1, r"[a, b]"),
+        ("ƒ f() ! ∅ { println!(\"x\") }", 1, r"out.write_str"),
+        ("ƒ f() ! ∅ { x ≔ true;; }", 1, r"bỏ"),
+        ("ƒ f() ! ∅ { f(true false) }", 1, r"dùng `,`"),
+        ("ƒ f() ! ∅ { ⌥ true { _ ↦ ⊠, } }", 1, r"{ ⊠; }"),
+        ("ƒ f() ! ∅ { ⌥ true { _ ↦ ⊡, } }", 1, r"{ ⊡; }"),
+        ("ƒ f() ! ∅ { ⌥ true { _ ↦ ⏎ true, } }", 1, r"{ ⏎ e; }"),
+        ("ƒ f() ! ∅ { ⌥ true { _ ↦ ⏎, } }", 1, r"{ ⏎; }"),
+        ("ƒ f() ! ∅ { &mut x }", 1, r"&!"),
+        ("ƒ f() ! ∅ { x ≔ ⊠; }", 1, r"⊠"),
+        ("ƒ f() ! ∅ { x ≔ ◈; }", 1, r"\pub"),
+        ("ƒ f() ! ∅ { x ≔ ∅; }", 1, r"\nil"),
+        ("ƒ f() ! ∅ { x ≔ ∧; }", 1, r"\land"),
+        ("ƒ f() ! ∅ { x ≔ ⏎ true; }", 1, r"\ret"),
+    ] {
+        let v = gritc_json(&["check"], src, "msgx3");
+        let d = &v["diagnostics"][0];
+        let msg = d["message"].as_str().unwrap_or_default();
+        if v["summary"]["errors"] != count
+            || v["summary"]["exit_code"] != 1
+            || d["code"] != "E0101"
+            || !msg.contains(hint)
+            || msg.contains("token ")
+        {
+            failures.push(format!("{src} {:?}", v["diagnostics"]));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
