@@ -400,3 +400,17 @@ fn lsp_header_exactly_at_the_line_cap_is_accepted_fb_v4_32() {
         "64 dòng tiêu đề (đúng trần) phải được nhận; đầu ra: {out:?}"
     );
 }
+
+/// Hết ngân sách ở TẦNG TRONG: thông báo phải nói chưa kiểm được, không khẳng định thiếu một giá trị (các nhánh này thật ra phủ đủ).
+#[cfg(unix)]
+#[test]
+fn an_exploration_limit_below_the_top_level_is_not_reported_as_a_missing_value() {
+    let alt = vec!["()"; 300].join("|");
+    let src = format!(
+        "ƒ main() → u32 ! ∅ {{\n  x ≔ Option::Some(((), (), ()));\n  ⌥ x {{ Option::Some(({alt}, {alt}, {alt})) ↦ 0u32, Option::None ↦ 1u32 }}\n}}\n"
+    );
+    let r = gritc_check("limit_msg", &src, 2, 1_572_864, 60);
+    assert_red_with(&r, "E0305", "trần dưới tầng ngoài");
+    assert!(r.out.contains("vượt giới hạn"), "{}", r.out);
+    assert!(!r.out.contains("chưa phủ"), "{}", r.out);
+}
