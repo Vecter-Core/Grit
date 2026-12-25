@@ -135,6 +135,14 @@ pub fn parse(text: &str) -> Result<Doc, String> {
             return Err(format!("dòng {line}: cần `khoá = giá trị`"));
         };
         let k = k.trim();
+        let k = if sec == "dependencies" {
+            k.strip_prefix('"')
+                .and_then(|v| v.strip_suffix('"'))
+                .or_else(|| k.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))
+                .unwrap_or(k)
+        } else {
+            k
+        };
         if !is_key(k) {
             return Err(format!("dòng {line}: khoá `{k}` không hợp lệ"));
         }

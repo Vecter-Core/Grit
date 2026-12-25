@@ -508,7 +508,7 @@ Spec (`docs/spec/regions.md` §ràng buộc; `error_codes.md` E0404) KHÔNG đ�
 - Không USER_BUG: phát hiện khi viết mẫu C1 (không phải phiên `docs/START_CODING.md`).
 - **Giới hạn đã biết (fail-closed)**; cách né: tách Secret và Cell vào hai kiểu (như `glir_recursive_ref_secret_cell.gt`), hoặc nút có Cell đặt trong Arena (không có glue). Ghi ở `KNOWN_LIMITATIONS.md` (mục GLIR §14.7 C2) — nay trỏ về mục này.
 
-#### 15.4 Hướng nới (DỰ THẢO ADR, CHƯA DUYỆT — không ai được cài trước khi duyệt)
+#### 15.4 Hướng nới (GIANG DUYỆT 2026-12-25, nhắn "Duyệt mục 15.4"; thay quyết định 16.3(c) HOÃN; cài đặt: ADR-023 §18)
 Chỉ nới (A), KHÔNG nới (B) (dropck kiểu `may_dangle` là nguồn lỗ soundness kinh điển; Grit có `⊐ Drop` người dùng, ADR-C18) và KHÔNG nới `Vec`/`RawPtr`.
 - Phương sai THEO TỪNG tham số (region và kiểu), điểm bất động: mặc định hiệp biến; bất biến khi tham số xuất hiện dưới `&!`, `*`, `Ty::Fn`, trong đối số kiểu của lang `interior_mutable`, hoặc ở vị trí bất biến của ADT khác (đệ quy, chu trình kiểu V3-43 lặp tới điểm bất động, không ghi nhớ kết quả tạm). Tham số không xuất hiện ở đâu ⇒ BẤT BIẾN (khác Rust bivariant; fail-closed). ADT không có trong db ⇒ bất biến (B3 giữ).
 - Không đổi `gt-types/src/db.rs` `imut` (dùng cho Send/Sync/E0501) và nhánh FB-C36 (callee không rõ ⇒ đẳng thức).

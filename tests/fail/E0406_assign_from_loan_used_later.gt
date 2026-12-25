@@ -1,0 +1,3 @@
+// expect: fail E0406
+// note: `r` còn được dùng sau phép gán, nên đọc xong vế phải thì khoản mượn vẫn sống.
+ƒ main() → u32 ! ∅ { μx ≔ 1u32; r ≔ &x; x ← *r +% 1u32; *r }

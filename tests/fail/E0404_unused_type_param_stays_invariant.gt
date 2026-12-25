@@ -1,0 +1,17 @@
+// expect: fail E0404
+// note: ADR-023 §18: tham số kiểu không trường nào nhắc tới thì BẤT BIẾN (khác Rust). same() ép hai giá trị cùng vùng nên y bị đòi sống tới lúc dùng u1
+▢ U<T> { n: u64 }
+ƒ same<'a>(p: &U<&'a u64>, q: &U<&'a u64>) ! ∅ { }
+ƒ tie<'a>(p: &U<&'a u64>, r: &'a u64) ! ∅ { }
+ƒ main() → u64 ! ∅ {
+  x ≔ 1u64;
+  u1: U<&u64> ≔ U { n: 1u64 };
+  tie(&u1, &x);
+  {
+    y ≔ 2u64;
+    u2: U<&u64> ≔ U { n: 2u64 };
+    tie(&u2, &y);
+    same(&u1, &u2);
+  };
+  u1.n
+}

@@ -1,0 +1,5 @@
+// expect: fail E0702
+// note: `self.i` là biến thật trong `↓`: vòng không đổi nó thì phải bị bác.
+▢ X<'a> { d: &'a [u8], i: usize, j: usize }
+⊐<'a> X<'a> { ƒ a(&!self) ! ∅ { ⟳ self.i < self.d.len() ↓ self.d.len() - self.i { self.j ← self.j +% 1; } } }
+ƒ main() ! ∅ { }

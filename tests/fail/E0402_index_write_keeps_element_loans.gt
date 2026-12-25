@@ -1,0 +1,13 @@
+// expect: fail E0402
+// note: ghi `xs[1]` KHÔNG làm khoản vay qua `*xs[0]` hết hiệu lực (chỉ số không chắc cùng chỗ); `r` và `s` cùng trỏ vào `a`.
+ƒ main() ! ∅ {
+  μa ≔ 1i32;
+  μb ≔ 2i32;
+  μc ≔ 3i32;
+  μxs ≔ [&!a, &!b];
+  r ≔ &!*xs[0];
+  xs[1] ← &!c;
+  s ≔ &!*xs[0];
+  *r ← 5i32;
+  *s ← 6i32;
+}

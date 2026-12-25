@@ -1,0 +1,5 @@
+// expect: fail E0403
+// note: AGGCOV: struct vừa dựng giữ khoản mượn `&!s`; ghi qua nó một tham chiếu ngắn hơn vẫn bị bắt.
+▢ Hold<'a> { r: &!'a &'a str }
+ƒ set<'a>(h: Hold<'a>, t: &'a str) ! ∅ { *h.r ← t; }
+ƒ main() → i32 ! {mem} { μs ≔ "lau"; { b ≔ Arena::new(); t ≔ b.alloc("ngan"); h ≔ Hold { r: &!s }; set(h, *t); }; ⎇ s.len() == 0usize { 1 } ⇝ { 0 } }

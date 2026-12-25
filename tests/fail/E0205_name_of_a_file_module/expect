@@ -1,0 +1,2 @@
+expect: fail E0205
+note: tệp `lexer.gt` là module `lexer`; tham số trùng tên đó thì thông báo phải nói tên lấy từ tên tệp.

@@ -1,0 +1,5 @@
+// expect: fail E0902
+// note: FB-PURX-2 — bất biến gọi phương thức `&!self`
+▢ B { n: u32 }
+⊐ B { ƒ bump(&!self) → bool ! ∅ { self.n ← 1u32; true } }
+ƒ main() → u32 ! ∅ { μb ≔ B { n: 0u32 }; μi ≔ 0u32; ⟳ i < 1u32 ↓ 1u32 - i ⋈ i <= 1u32 ∧ b.bump() { i ← i + 1u32; }; b.n }

@@ -1259,6 +1259,23 @@ fn rigz_test_in_a_linked_directory_is_not_silently_skipped() {
     std::fs::remove_file(more.join("fail.gt")).unwrap();
     std::os::unix::fs::symlink(&more, more.join("again")).unwrap();
     assert_eq!(code(&rig(&d, &["fmt", "--check"])), 11);
+    std::fs::remove_file(d.join("tests/sub")).unwrap();
+    // liên kết gãy không phải thư mục; liên kết tự trỏ (lỗi khác NotFound) phải được báo
+    std::os::unix::fs::symlink("absent", d.join("tests/gone")).unwrap();
+    assert_eq!(code(&rig(&d, &["fmt"])), 0);
+    let o = rig(&d, &["fmt", "--check"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    std::os::unix::fs::symlink("loop", d.join("tests/loop")).unwrap();
+    assert_eq!(code(&rig(&d, &["fmt", "--check"])), 11);
+    std::fs::remove_file(d.join("tests/loop")).unwrap();
+    // thư mục dữ liệu lồng 33 tầng còn được, 34 tầng thì báo quá sâu
+    let deep = d.join("tests").join(["d"; 33].join("/"));
+    std::fs::create_dir_all(&deep).unwrap();
+    let o = rig(&d, &["fmt", "--check"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    std::fs::create_dir(deep.join("d")).unwrap();
+    let o = rig(&d, &["fmt", "--check"]);
+    assert_eq!(code(&o), 11, "{}{}", out(&o), err(&o));
 }
 
 #[test]
@@ -1286,6 +1303,7 @@ fn rigz_unused_flags_and_arguments_are_usage_errors() {
         &["fmt", "--locked"],
         &["check", "src"],
         &["check", "--auto"],
+        &["fmt", "src"],
         &["test", "one.gt"],
         &["build", "--no-std"],
     ] {
@@ -1336,4 +1354,182 @@ fn help_is_accepted_after_any_command() {
         0,
         "không có dự án"
     );
+}
+
+#[test]
+fn rigc_library() {
+    let d = tmp("library");
+    for name in ["a b", "..", "main"] {
+        assert_eq!(code(&rig(&d, &["new", "--lib", name])), 11);
+    }
+    write(&d, "taken", "keep");
+    assert_eq!(code(&rig(&d, &["new", "--lib", "taken"])), 13);
+    assert_eq!(std::fs::read(d.join("taken")).unwrap(), b"keep");
+    let o = rig(&d, &["new", "--lib", "demo"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let p = d.join("demo");
+    assert!(!p.join("src/main.gt").exists());
+    assert!(p.join("tests/demo.gt").is_file());
+    assert!(
+        std::fs::read_to_string(p.join("src/demo.gt"))
+            .unwrap()
+            .contains('⊲')
+    );
+    let o = rig(&p, &["test", "--locked"]);
+    assert_eq!(code(&o), 0, "{}{}", err(&o), out(&o));
+}
+
+#[test]
+fn rigc_filter() {
+    let d = tmp("filter");
+    three_packages(&d, 5);
+    let p = d.join("app");
+    write(&p, "tests/broken.gt", "!!");
+    assert_eq!(code(&rig(&p, &["lock"])), 0);
+    let o = rig(&p, &["test", "--locked", "chec"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(out(&o).contains("1 bỏ qua"));
+    for flags in [
+        &["test", "none"][..],
+        &["test", "--auto", "none"],
+        &["test", "a", "b"],
+    ] {
+        let o = rig(&p, flags);
+        assert_eq!(code(&o), 12);
+        assert!(!out(&o).contains("0 qua"));
+    }
+    let o = rig(&d.join("base"), &["test", "add", "--auto"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(out(&o).contains("base::add"));
+}
+
+#[test]
+fn rigc_tree() {
+    let d = tmp("tree");
+    three_packages(&d, 5);
+    let o = rig(&d.join("app"), &["tree"]);
+    assert_eq!(code(&o), 0);
+    assert_eq!(out(&o), "app\n  base\n  mid\n    base (*)\n");
+}
+
+#[test]
+fn rigc_remove() {
+    let d = tmp("remove");
+    three_packages(&d, 5);
+    let p = d.join("app");
+    let src = manifest("app", &[("base", "../base")]).replace('\n', "\r\n");
+    write(
+        &p,
+        "rig.toml",
+        &format!("{src}# keep\r\n\"mid\" = {{ path = \"../mid\" }} # note\r\n"),
+    );
+    for name in ["..", "a b", "missing"] {
+        let o = rig(&p, &["remove", name]);
+        assert_eq!(code(&o), 11);
+        assert!(err(&o).contains("base, mid"));
+    }
+    let o = rig(&p, &["remove", "mid"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert_eq!(
+        std::fs::read_to_string(p.join("rig.toml")).unwrap(),
+        format!("{src}# keep\r\n# note\r\n")
+    );
+    assert_eq!(code(&rig(&p, &["tree"])), 0);
+    assert!(
+        !std::fs::read_to_string(p.join("rig.lock"))
+            .unwrap()
+            .contains("mid")
+    );
+}
+
+#[test]
+fn rigc_remove_interrupted() {
+    let d = tmp("rollback");
+    three_packages(&d, 5);
+    let p = d.join("app");
+    let old = std::fs::read(p.join("rig.toml")).unwrap();
+    std::fs::create_dir(p.join("rig.lock")).unwrap();
+    assert_eq!(code(&rig(&p, &["remove", "mid"])), 13);
+    assert_eq!(std::fs::read(p.join("rig.toml")).unwrap(), old);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::remove_dir(p.join("rig.lock")).unwrap();
+        assert_eq!(code(&rig(&p, &["lock"])), 0);
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o555)).unwrap();
+        // root ghi được mọi nơi nên ca này chỉ có nghĩa với người dùng thường (CI)
+        let unprivileged = std::fs::File::create(p.join("probe")).is_err();
+        let o = rig(&p, &["remove", "mid"]);
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if unprivileged {
+            assert_eq!(code(&o), 13);
+            assert_eq!(std::fs::read(p.join("rig.toml")).unwrap(), old);
+        }
+    }
+}
+
+#[test]
+fn rigc_doc() {
+    let d = tmp("doc");
+    three_packages(&d, 5);
+    write(
+        &d,
+        "base/src/base.gt",
+        "// detached\n\n// Point API\n◈ ▢ Point { ◈ coord: u32, private_field: u32 }\nƒ hidden() ! ∅ {}\n// Compute\n◈ ƒ f(x: u32) → u32 ! {io}\n ⊳ x > 0u32\n ⊲ result == x\n ↓ x { secret_body() }\n",
+    );
+    for (dir, args) in [("app", &["doc", "base"][..]), ("base", &["doc"])] {
+        let o = rig(&d.join(dir), args);
+        assert_eq!(code(&o), 0, "{}", err(&o));
+        for s in [
+            "Point API",
+            "coord: u32",
+            "x: u32",
+            "Compute",
+            "! {io}",
+            "⊳",
+            "⊲",
+            "↓ x",
+        ] {
+            assert!(out(&o).contains(s), "{}", out(&o));
+        }
+        for s in ["detached", "private_field", "hidden", "secret_body"] {
+            assert!(!out(&o).contains(s));
+        }
+    }
+    assert_eq!(code(&rig(&d.join("app"), &["doc", ".."])), 11);
+}
+
+#[test]
+fn rigc_help() {
+    let d = tmp("help");
+    for (cmd, hint) in [
+        ("new", "--lib"),
+        ("test", "<lọc>"),
+        ("tree", "rig tree"),
+        ("remove", "rig remove"),
+        ("doc", "rig doc"),
+    ] {
+        let o = rig(&d, &[cmd, "--help"]);
+        assert_eq!(code(&o), 0);
+        assert!(out(&o).contains(hint));
+    }
+}
+
+#[test]
+fn rigc_library_shadowing() {
+    let d = tmp("lib-names");
+    for name in ["value", "x"] {
+        let o = Command::new(env!("CARGO_BIN_EXE_rig"))
+            .current_dir(&d)
+            .env(
+                "GRIT_STD",
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/std"),
+            )
+            .args(["new", "--lib", name])
+            .output()
+            .unwrap();
+        assert_eq!(code(&o), 0, "{}", err(&o));
+        let o = rig(&d.join(name), &["test", "--locked"]);
+        assert_eq!(code(&o), 0, "{}", err(&o));
+    }
 }

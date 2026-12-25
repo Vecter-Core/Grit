@@ -1,0 +1,6 @@
+// expect: fail E0311
+// note: ADR-023 §16: impl không được đổi vùng của kết quả để tự cho mình một lời hứa mà nơi gọi qua trait không giữ.
+⊏ Tk { ƒ tk<'x, 'y, 'z>(&self, v: &'y i32, u: &'x i32, c: &Cell<&'x i32>, k: &'static &'static i32) → &'z &'y i32 ! ∅; }
+▢ Z { }
+⊐ Tk for Z { ƒ tk<'x, 'y, 'z>(&self, v: &'y i32, u: &'x i32, c: &Cell<&'x i32>, k: &'static &'static i32) → &'x &'y i32 ! ∅ { c.set(v); k } }
+ƒ main() ! ∅ { }

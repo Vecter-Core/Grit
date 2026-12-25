@@ -339,6 +339,22 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: không
 - `ƒ max<T: Ord + Copy>(a: T, b: T) → T ! ∅`
   - hiệu ứng: `∅`; abort: không
+- `ƒ min_i64(a: i64, b: i64) → i64 ! ∅ ⊲ result <= a ∧ result <= b ∧ (result == a ∨ result == b)` — Giá trị nhỏ hơn của hai số i64. Trả ngay ở mỗi nhánh để giữ sự kiện so sánh khi chứng minh.
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ max_i64(a: i64, b: i64) → i64 ! ∅ ⊲ result >= a ∧ result >= b ∧ (result == a ∨ result == b)`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ min_u64(a: u64, b: u64) → u64 ! ∅ ⊲ result <= a ∧ result <= b ∧ (result == a ∨ result == b)`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ max_u64(a: u64, b: u64) → u64 ! ∅ ⊲ result >= a ∧ result >= b ∧ (result == a ∨ result == b)`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ min_usize(a: usize, b: usize) → usize ! ∅ ⊲ result <= a ∧ result <= b ∧ (result == a ∨ result == b)`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ max_usize(a: usize, b: usize) → usize ! ∅ ⊲ result >= a ∧ result >= b ∧ (result == a ∨ result == b)`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ min_i32(a: i32, b: i32) → i32 ! ∅ ⊲ result <= a ∧ result <= b ∧ (result == a ∨ result == b)`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ max_i32(a: i32, b: i32) → i32 ! ∅ ⊲ result >= a ∧ result >= b ∧ (result == a ∨ result == b)`
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ is_ascii_ws(c: u8) → bool ! ∅` — ký tự khoảng trắng ASCII: ` `, `\t`, `\n`, `\r`
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ fmt_u64(buf_: &![u8; 24], n: u64) → usize ! ∅` — các chữ số thập phân của `n` căn PHẢI trong `buf_` (24 byte); trả chỉ số bắt đầu (0 ở đầu không in; n = 0 ⇒ một chữ số `0`)
@@ -503,6 +519,10 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: không
 - `ƒ equals(&self, o: &[u8]) → bool ! ∅` — bằng nhau từng byte (`==` KHÔNG có cho lát; dùng hàm này)
   - hiệu ứng: `∅`; abort: không
+- `ƒ contains_byte(&self, b: u8) → bool ! ∅` — Có ít nhất một byte b.
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
+- `ƒ contains(&self, p: &[u8]) → bool ! ∅` — Lát rỗng luôn khớp.
+  - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ find_byte(&self, from_: usize, b: u8) → Option<usize> ! ∅` — vị trí byte đầu tiên bằng `b` tại hoặc sau `from_`
   - hiệu ứng: `∅`; abort: không (trả `None` nếu không có)
 - `ƒ find_byte_or_end(&self, from_: usize, b: u8) → usize ! ∅ ⊲ result >= from_` — vị trí byte `b` đầu tiên tại hoặc sau `from`, hoặc `max(len, from)` nếu không có. Hậu điều kiện `result >= from` cho phép vòng lặp tách dòng `⟳ pos < n ↓ n - pos { end ≔ b.find_byte_or_end(pos, 10u8); …; pos ← end + 1usize; }` được M8 chứng minh dừng

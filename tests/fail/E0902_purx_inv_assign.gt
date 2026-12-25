@@ -1,0 +1,3 @@
+// expect: fail E0902
+// note: FB-PURX-2 — bất biến gán một biến của hàm
+ƒ main() → u32 ! ∅ { μx ≔ 0u32; μi ≔ 0u32; ⟳ i < 3u32 ↓ 3u32 - i ⋈ { x ← x +% 1u32; i <= 3u32 } { i ← i + 1u32; }; x }

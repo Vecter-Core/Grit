@@ -1,0 +1,128 @@
+// Chỉ một trong ba loại khối có thể đang mở.
+▢ State {
+  paragraph: bool,
+  code: bool,
+  items: lists::Lists,
+}
+
+⊐ Copy for State { }
+
+ƒ idle() → State ! ∅ {
+  State { paragraph: false, code: false, items: lists::empty() }
+}
+
+ƒ close<'a>(v: &!Vec<'a, u8>, state: State) ! {mem} {
+  lists::close(v, state.items);
+  ⎇ state.paragraph {
+    v.push_str("</p>\n");
+  } ⇝ { }
+}
+
+// Nhãn ngôn ngữ chỉ cho phép ký tự an toàn trong tên lớp.
+ƒ fence(b: &[u8]) → bool ! ∅ {
+  ⎇ ¬b.starts_with("```".as_bytes()) {
+    ⏎ false;
+  } ⇝ { }
+  μi ≔ 3usize;
+  ⟳ i < b.len() ↓ b.len() - i {
+    c ≔ b[i];
+    letter ≔ c ≥ 65u8 ∧ c ≤ 90u8 ∨ c ≥ 97u8 ∧ c ≤ 122u8;
+    digit ≔ c ≥ 48u8 ∧ c ≤ 57u8;
+    ⎇ ¬letter ∧ ¬digit ∧ c ≠ 95u8 ∧ c ≠ 45u8 {
+      ⏎ false;
+    } ⇝ { }
+    i ← i + 1;
+  }
+  true
+}
+
+ƒ open_code<'a>(v: &!Vec<'a, u8>, b: &[u8]) ! {mem} {
+  v.push_str("<pre><code");
+  ⎇ b.len() > 3usize {
+    v.push_str(" class=\"language-");
+    v.extend_from_slice(&b[3usize..b.len()]);
+    v.push_str("\"");
+  } ⇝ { }
+  v.push_str(">");
+}
+
+ƒ heading<'a>(v: &!Vec<'a, u8>, b: &[u8], state: State) → bool ! {mem} {
+  μh ≔ 0usize;
+  ⟳ h < b.len() ∧ b[h] == 35u8 ↓ b.len() - h {
+    h ← h + 1;
+  }
+  ⎇ h == 0usize ∨ h > 6usize ∨ h == b.len() ∨ b[h] ≠ 32u8 {
+    ⏎ false;
+  } ⇝ { }
+  close(v, state);
+  v.push_str("<h");
+  v.push_u64(h as u64);
+  v.push_str(">");
+  inline::render(v, &b[h + 1..b.len()]);
+  v.push_str("</h");
+  v.push_u64(h as u64);
+  v.push_str(">\n");
+  true
+}
+
+ƒ line<'a>(v: &!Vec<'a, u8>, b: &[u8], state: State) → State ! {mem} {
+  ⎇ state.code {
+    ⎇ b.equals("```".as_bytes()) {
+      v.push_str("</code></pre>\n");
+      ⏎ idle();
+    } ⇝ { }
+    inline::plain(v, b);
+    v.push_str("\n");
+    ⏎ state;
+  } ⇝ { }
+  ⎇ fence(b) {
+    close(v, state);
+    open_code(v, b);
+    ⏎ State { paragraph: false, code: true, items: lists::empty() };
+  } ⇝ { }
+  ⎇ b.len() == 0usize {
+    close(v, state);
+    ⏎ idle();
+  } ⇝ { }
+  ⎇ heading(v, b, state) {
+    ⏎ idle();
+  } ⇝ { }
+  ⌥ lists::item(v, b, state.items, state.paragraph) {
+    Some(next) ↦ {
+      ⏎ State { paragraph: false, code: false, items: next };
+    },
+    None ↦ { },
+  }
+  ⎇ state.paragraph {
+    v.push_str(" ");
+  } ⇝ {
+    close(v, state);
+    v.push_str("<p>");
+  }
+  inline::render(v, b);
+  State { paragraph: true, code: false, items: lists::empty() }
+}
+
+ƒ main() ! {io, mem, div} {
+  env ≔ root_env();
+  fs ≔ root_fs();
+  out ≔ root_out();
+  μa ≔ Arena::new();
+  μv ≔ Vec::new(&a);
+  ⎇ env.arg_count() ≠ 2usize { core::exit(2u32) } ⇝ { }
+  b ≔ ⌥ fs.open(env.arg(1usize)) {
+    Ok(f) ↦ f.bytes(),
+    Err(_) ↦ core::exit(2u32),
+  };
+  μstate ≔ idle();
+  μi ≔ 0usize;
+  ⟳ i < b.len() ↓ b.len() - i {
+    j ≔ b.find_byte_or_end(i, 10u8);
+    end ≔ ⎇ j > i ∧ b[j - 1] == 13u8 { j - 1 } ⇝ { j };
+    state ← line(&!v, &b[i..end], state);
+    i ← j + 1;
+  }
+  ⎇ state.code { core::exit(2u32) } ⇝ { }
+  close(&!v, state);
+  out.write_bytes(v.as_slice());
+}

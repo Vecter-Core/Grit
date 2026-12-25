@@ -1,0 +1,5 @@
+// expect: fail E0404
+// note: ADR-023 §16: gọi `steal` qua giá trị hàm vẫn giữ lời hứa của `&'a &'b T`.
+ƒ steal<'a, 'b>(w: &'a &'b i32, v: &'b i32) → &'a i32 ! ∅ { v }
+ƒ run<A, B, C>(a: A, b: B, h: ƒ(A, B) → C ! ∅) → C ! ∅ { h(a, b) }
+ƒ main() → i32 ! ∅ { s ≔ 1; μr ≔ &s; { n ≔ 5; q ≔ &s; r ← run(&q, &n, steal); }; *r }

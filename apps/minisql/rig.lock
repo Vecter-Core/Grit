@@ -1,0 +1,23 @@
+# rig.lock — tạo bởi `rig lock`; KHÔNG sửa tay. Băm nội dung từng gói; lệch ⇒ rig từ chối build.
+version = 1
+
+[[package]]
+name = "csv"
+version = "0.1.0"
+source = "path"
+deps = ["std"]
+hash = "sha256:faf77ddd0787ae5572fdd9311919d1dff954c1c4226ed267555ddc954b11eb33"
+
+[[package]]
+name = "minisql"
+version = "0.1.0"
+source = "root"
+deps = ["csv", "std"]
+hash = "sha256:db2e20bc3ae53ba647a8948cea93d3da2653f88ed78f74b13967ca1bd8948768"
+
+[[package]]
+name = "std"
+version = "0.1.0"
+source = "path"
+deps = []
+hash = "sha256:d9e833dcecfe6c99a7b64c2e85a246eafa487a32750f7867c4a21dbfa85f898e"

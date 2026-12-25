@@ -1,0 +1,172 @@
+◈ ▢ Entry<'a> {
+  ◈ section: &'a str,
+  ◈ value: Option<&'a json::Doc<'a>>,
+  ◈ key: &'a str,
+}
+
+⊐<'a> Copy for Entry<'a> { }
+
+// Một giá trị không thể đồng thời là bảng hoặc tiền tố của bảng.
+ƒ blocks(parent: &str, key: &str, section: &str) → bool ! ∅ {
+  ⎇ key.len() == 0usize {
+    ⏎ false;
+  } ⇝ { }
+  μi ≔ 0usize;
+  n ≔ section.len();
+  ⟳ i < n ↓ n - i {
+    ⎇ section.as_bytes()[i] == 46u8 ∧ matches(section.slice(0usize, i), parent, key) {
+      ⏎ true;
+    } ⇝ { }
+    i ← i + 1;
+  }
+  matches(section, parent, key)
+}
+
+ƒ conflict<'a>(seen: &[Entry<'a>], section: &str, key: &str) → bool ! ∅ {
+  μi ≔ 0usize;
+  ⟳ i < seen.len() ↓ seen.len() - i {
+    item ≔ seen[i];
+    ⎇ item.section == section ∧ item.key == key {
+      ⏎ true;
+    } ⇝ { }
+    ⎇ blocks(item.section, item.key, section) ∨ blocks(section, key, item.section) {
+      ⏎ true;
+    } ⇝ { }
+    i ← i + 1;
+  }
+  false
+}
+
+ƒ matches(path: &str, section: &str, key: &str) → bool ! ∅ {
+  ⎇ section.len() == 0usize {
+    ⏎ path == key;
+  } ⇝ { }
+  n ≔ section.len();
+  path.starts_with(section) ∧ path.len() > n ∧ path.as_bytes()[n] == 46u8 ∧ path.slice(n + 1, path.len()) == key
+}
+
+
+◈ ▢ Error { ◈ row: usize, ◈ col: usize }
+◈ ▢ Doc<'a> { ◈ entries: Vec<'a, Entry<'a>> }
+◈ ▢ Value<'a> { ◈ tree: &'a json::Doc<'a>, ◈ node: usize }
+
+// Đọc tập con TOML có số thực hữu hạn dạng thập phân.
+◈ ƒ parse<'a>(a: &'a Arena, s: &'a str) → Result<Doc<'a>, Error> ! {mem} {
+  read(a, s, true)
+}
+
+// Chọn floats = false để giữ tập cú pháp ban đầu của tomlq.
+◈ ƒ read<'a>(a: &'a Arena, s: &'a str, floats: bool) → Result<Doc<'a>, Error> ! {mem} {
+  b ≔ s.as_bytes();
+  μseen ≔ Vec::new(a);
+  μsection ≔ s.slice(0usize, 0usize);
+  μrow ≔ 0usize;
+  μi ≔ 0usize;
+  μfuel ≔ b.len();
+  ⟳ i < b.len() ∧ fuel > 0usize ↓ fuel {
+    fuel ← fuel - 1;
+    row ← row + 1;
+    j ≔ b.find_byte_or_end(i, 10u8);
+    μk ≔ i;
+    ⟳ k < j ↓ j - k {
+      c ≔ b[k];
+      ⎇ c == 127u8 ∨ c < 32u8 ∧ c ≠ 9u8 ∧ ¬(c == 13u8 ∧ k + 1 == j ∧ j < b.len()) {
+        ⏎ Err(Error { row: row, col: k - i + 1 });
+      } ⇝ { }
+      k ← k + 1;
+    }
+    raw ≔ s.slice(i, j);
+    line ≔ toml_lex::strip(raw);
+    col ≔ raw.len() - raw.trim_start().len() + 1;
+    i ← j + 1;
+    ⎇ line.len() == 0usize {
+      ⊡;
+    } ⇝ { }
+    ⎇ line.starts_with("[") {
+      ⎇ ¬line.ends_with("]") { ⏎ Err(Error { row: row, col: col }); } ⇝ { }
+      section ← line.slice(1usize, line.len() - 1).trim();
+      ⎇ ¬toml_lex::name(section, true) ∨ conflict(seen.as_slice(), section, "") { ⏎ Err(Error { row: row, col: col }); } ⇝ { }
+      seen.push(Entry { section: section, key: s.slice(0usize, 0usize), value: None });
+    } ⇝ {
+      eq ≔ line.as_bytes().find_byte_or_end(0usize, 61u8);
+      key ≔ line.slice(0usize, eq).trim();
+      ⎇ eq == line.len() ∨ ¬toml_lex::name(key, false) ∨ conflict(seen.as_slice(), section, key) { ⏎ Err(Error { row: row, col: col }); } ⇝ { }
+      value ≔ line.slice(eq + 1, line.len()).trim();
+      start ≔ col + line.len() - value.len();
+
+      src ≔ ⌥ toml_number::normalize(a, value.as_bytes(), floats) {
+        Ok(x) ↦ a.alloc(x),
+        Err(pos) ↦ { ⏎ Err(Error { row: row, col: start + pos }); },
+      };
+      tree ≔ ⌥ json::parse(a, src.bytes.as_slice()) {
+        Ok(x) ↦ a.alloc(x),
+        Err(e) ↦ { ⏎ Err(Error { row: row, col: start + src.positions.as_slice()[e.pos] }); },
+      };
+      seen.push(Entry { section: section, key: key, value: Some(tree) });
+    }
+  }
+  Ok(Doc { entries: seen })
+}
+
+// Tìm giá trị theo bảng.khóa và các chỉ số mảng từ 0.
+◈ ƒ get<'a>(d: &Doc<'a>, q: &str) → Option<Value<'a>> ! ∅ {
+  cut ≔ q.as_bytes().find_byte_or_end(0usize, 91u8);
+  path ≔ q.slice(0usize, cut);
+  items ≔ d.entries.as_slice();
+  μi ≔ 0usize;
+  ⟳ i < items.len() ↓ items.len() - i {
+    item ≔ items[i];
+    ⎇ matches(path, item.section, item.key) {
+      ⌥ item.value {
+        Some(tree) ↦ {
+          ⌥ toml_lex::select(tree, q.slice(cut, q.len())) {
+            Some(n) ↦ { ⏎ Some(Value { tree: tree, node: n }); },
+            None ↦ { ⏎ None; },
+          }
+        },
+        None ↦ { },
+      }
+    } ⇝ { }
+    i ← i + 1;
+  }
+  None
+}
+
+// Ghi một giá trị chuẩn hóa, không thêm LF.
+◈ ƒ write_value_into<'a,'b>(v: &!Vec<'b,u8>, x: Value<'a>) ! {mem} {
+  json::write_doc_into(v, x.tree, x.node);
+}
+
+// Ghi lần lượt các tiêu đề bảng và phép gán theo thứ tự nguồn.
+◈ ƒ write_into<'a,'b>(v: &!Vec<'b,u8>, d: &Doc<'a>) ! {mem} {
+  items ≔ d.entries.as_slice();
+  μi ≔ 0usize;
+  ⟳ i < items.len() ↓ items.len() - i {
+    item ≔ items[i];
+    ⌥ item.value {
+      None ↦ { v.push_str("["); v.push_str(item.section); v.push_str("]"); },
+      Some(tree) ↦ {
+        v.push_str(item.key);
+        v.push_str(" = ");
+        json::write_doc_into(v, tree, tree.root());
+      },
+    }
+    v.push_str("\n");
+    i ← i + 1;
+  }
+}
+
+// Tên bảng gốc là chuỗi rỗng. Trả cả bảng cha ngầm của [a.b].
+◈ ƒ get_table<'a>(d: &Doc<'a>, path: &str) → Option<&'a str> ! ∅ {
+  items ≔ d.entries.as_slice();
+  n ≔ path.len();
+  μi ≔ 0usize;
+  ⟳ i < items.len() ↓ items.len() - i {
+    name_ ≔ items[i].section;
+    ⎇ name_ == path ∨ (name_.len() > n ∧ name_.starts_with(path) ∧ name_.as_bytes()[n] == 46u8) {
+      ⏎ Some(name_.slice(0usize,n));
+    } ⇝ { }
+    i ← i + 1;
+  }
+  ⎇ n == 0usize { Some("") } ⇝ { None }
+}

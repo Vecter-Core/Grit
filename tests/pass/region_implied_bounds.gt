@@ -1,0 +1,23 @@
+// expect: pass
+// note: ADR-023 §16: `&'b S<'a>` hứa `'a` sống lâu hơn `'b`, nên trả trường của `&self` không cần ghi `'a`.
+▢ Cursor<'a> { src: &'a str, words: &'a [&'a str], pos: usize }
+⊐<'a> Cursor<'a> {
+  ƒ text(&self) → &str ! ∅ { self.src }
+  ƒ word(&self, i: usize) → &str ! ∅ ⊳ i < self.words.len() { self.words[i] }
+}
+ƒ peel<'c, 'a>(x: &'c &'a i32) → &'c i32 ! ∅ { *x }
+ƒ stash<'p, 'q>(ar: &'p Arena, b: &'q i32) → &'p &'q i32 ! {mem} { ar.alloc(b) }
+ƒ main() → i32 ! {mem} {
+  ar ≔ Arena::new();
+  n ≔ 7;
+  ws ≔ ["a", "bc"];
+  c ≔ Cursor { src: "xyz", words: &ws, pos: 0usize };
+  w ≔ c.word(1usize);
+  z ≔ peel(stash(&ar, &n));
+  l ≔ Lexer { p: &c };
+  ⎇ l.name().len() == 3usize ∧ **c.mk(&ar, &n) == 7 ∧ c.text().len() == 3usize ∧ w.len() == 2usize ∧ *z == 7 ∧ c.pos == 0usize { 0 } ⇝ { 1 }
+}
+▢ Lexer<'s, 'a> { p: &'s Cursor<'a> }
+⊐<'s, 'a> Lexer<'s, 'a> { ƒ name(&self) → &'s str ! ∅ { self.p.src } }
+⊏ Make { ƒ mk<'p, 'q>(&self, ar: &'p Arena, b: &'q i32) → &'p &'q i32 ! {mem}; }
+⊐<'x> Make for Cursor<'x> { ƒ mk<'p, 'q>(&self, ar: &'p Arena, b: &'q i32) → &'p &'q i32 ! {mem} { ar.alloc(b) } }

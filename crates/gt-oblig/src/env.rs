@@ -893,22 +893,26 @@ impl Env {
         self.reduce();
     }
 
-    /// ADR-M8-03: vế phải là `v + r` (`v` hệ số đúng +1, `r` = hằng và `±x` khác `v`) thì trả khoảng của `r`; phía không hữu hạn hoặc
-    /// ngoài `i128` là `None` (bỏ cận phía đó). `None` ngoài cùng: không phải dạng này.
+    /// ADR-M8-03: vế phải là `v + r` (`v` hệ số đúng +1, `r` = hằng và `±x` khác `v`) thì trả cận của `r`: giao của khoảng và quan hệ zone
+    /// (`i ← i + b - a` khi biết `a < b`). Phía không hữu hạn hoặc ngoài `i128` là `None` (bỏ cận phía đó). `None` ngoài cùng: không phải dạng này.
     fn self_step(&self, v: VarId, l: &Lin) -> Option<(Option<i128>, Option<i128>)> {
         if !l.vars.contains(&(1, v)) {
             return None;
         }
-        let mut rest = Interval::point(l.c);
-        for (s, x) in &l.vars {
-            if *x == v {
-                continue;
-            }
+        let rest = Lin {
+            vars: l.vars.iter().copied().filter(|(_, x)| *x != v).collect(),
+            c: l.c,
+        };
+        let mut iv = Interval::point(l.c);
+        for (s, x) in &rest.vars {
             let ix = self.interval(*x);
-            rest = rest.add(if *s > 0 { ix } else { ix.neg() });
+            iv = iv.add(if *s > 0 { ix } else { ix.neg() });
         }
-        let edge = |b: B| if let B::Fin(x) = b { i128_of(x) } else { None };
-        Some((edge(rest.lo), edge(rest.hi)))
+        let fin = |b: B| if let B::Fin(x) = b { Some(x) } else { None };
+        let (up, lo) = self.zone_diff(&rest);
+        let hi = fin(iv.hi).into_iter().chain(up).min();
+        let lo = fin(iv.lo).into_iter().chain(lo).max();
+        Some((lo.and_then(i128_of), hi.and_then(i128_of)))
     }
 
     /// R9 §3: sau `v := c + Σ ±x` (zone của `v` đã quên), với mỗi `y` hệ số +1 thêm `v − y ∈ c + Σ_{x≠y} ±khoảng(x)`.
@@ -977,6 +981,12 @@ impl Env {
 
     #[must_use]
     pub fn join(&self, o: &Env) -> Env {
+        self.join_with(o, true)
+    }
+
+    /// Như `join`; `tighten = false` giữ nguyên zone của `self` nên kết quả luôn ⊒ `self` theo TỪNG ô (chuỗi trong điểm cố định đơn điệu).
+    #[must_use]
+    pub fn join_with(&self, o: &Env, tighten: bool) -> Env {
         if self.dead {
             return o.clone();
         }
@@ -991,7 +1001,12 @@ impl Env {
         r.zone = if crate::analysis::join_iv_on() {
             // R9 §6b: hai biến cùng bằng 0 (khoảng) ở một phía và cùng bằng 1 ở phía kia KHÔNG có quan hệ zone nào, nên phép hợp mất `x = y`.
             // Đưa cận suy từ khoảng của MỖI phía vào zone của phía đó trước khi hợp: chỉ thêm sự thật đúng ⇒ hợp vẫn là xấp xỉ trên đúng.
-            self.tightened_zone().join(&o.tightened_zone())
+            let own = if tighten {
+                self.tightened_zone()
+            } else {
+                self.zone.clone()
+            };
+            own.join(&o.tightened_zone())
         } else {
             self.zone.join(&o.zone)
         };
@@ -1024,6 +1039,12 @@ impl Env {
 
     #[must_use]
     pub fn widen(&self, new: &Env, thresholds: &[I256]) -> Env {
+        self.widen_with(new, thresholds, true)
+    }
+
+    /// Như `widen`; `tighten = false` là widening thuần: mỗi ràng buộc zone giữ nguyên hoặc rụng hẳn nên chuỗi chắc chắn dừng.
+    #[must_use]
+    pub fn widen_with(&self, new: &Env, thresholds: &[I256], tighten: bool) -> Env {
         if self.dead {
             return new.clone();
         }
@@ -1036,9 +1057,9 @@ impl Env {
             Some(b) => a.widen(b, thresholds).meet(ty.range()).unwrap_or(a),
             None => ty.range(), // thiếu ở phía mới = không biết
         });
-        r.zone = if crate::analysis::join_iv_on() {
+        r.zone = if tighten && crate::analysis::join_iv_on() {
             // R9 §6b: trạng thái đầu vòng lần đầu (chưa qua phép hợp) chưa có cận suy từ khoảng; không làm chặt thì widening bỏ quan hệ mà
-            // phép hợp vừa giữ. Hằng của cận lấy từ khoảng ĐÃ widening theo ngưỡng (tập hữu hạn) + ngân sách `MAX_BLOCK_STEPS` ⇒ vẫn dừng.
+            // phép hợp vừa giữ. Làm chặt vế trái ở MỌI lượt thì chuỗi KHÔNG chắc dừng (FB-WIDEN-1), nên nơi gọi tắt `tighten` sau vài lượt.
             self.tightened_zone().widen(&new.zone)
         } else {
             self.zone.widen(&new.zone)
@@ -1049,16 +1070,6 @@ impl Env {
             .filter(|(k, v)| new.atoms.get(k) == Some(v))
             .map(|(k, v)| (*k, *v))
             .collect();
-        r
-    }
-
-    /// ADR-M8-05: như [`Env::widen`] nhưng KHÔNG làm chặt zone trước: ô quan hệ đã mất không bao giờ có lại, nên chuỗi trạng thái hữu hạn.
-    #[must_use]
-    pub fn widen_strict(&self, new: &Env, thresholds: &[I256]) -> Env {
-        let mut r = self.widen(new, thresholds);
-        if !self.dead && !new.dead {
-            r.zone = self.zone.widen(&new.zone);
-        }
         r
     }
 
@@ -1115,6 +1126,73 @@ mod tests {
         // ghi vào bản chép không lọt sang bản gốc
         assert_eq!(states[0].interval(0), u(64).range());
         assert_eq!(states[3].interval(0), Interval::point(I256::from_i128(5)));
+    }
+
+    /// `x ← x ± y ± z`: cận của `x − g` phải chứa mọi giá trị thật (vét cạn), kể cả khi bước là chính `g`, và chính xác khi các biến độc lập.
+    #[test]
+    fn variable_step_shifts_the_zone_soundly() {
+        let s64 = Ty::new(64, true);
+        let ranges = [(1i128, 4i128), (-3, 2), (0, 0), (-5, -2)];
+        let add = |a: Term, b: Term| Term::Add(Box::new(a), Box::new(b));
+        let sub = |a: Term, b: Term| Term::Sub(Box::new(a), Box::new(b));
+        // (biểu thức gán cho x, giá trị theo (x, y, z))
+        type Case = (Term, fn(i128, i128, i128) -> i128);
+        let (x, y, z, g) = (Term::var(1), Term::var(3), Term::var(4), Term::var(2));
+        let cases: Vec<Case> = vec![
+            (add(x.clone(), y.clone()), |x, y, _| x + y),
+            (sub(x.clone(), y.clone()), |x, y, _| x - y),
+            (add(y.clone(), x.clone()), |x, y, _| y + x),
+            (sub(add(x.clone(), y.clone()), z.clone()), |x, y, z| {
+                x + y - z
+            }),
+            (sub(sub(x.clone(), y.clone()), z.clone()), |x, y, z| {
+                x - y - z
+            }),
+            (sub(y.clone(), x.clone()), |x, y, _| y - x),
+            (add(x.clone(), g.clone()), |x, _, _| x + x),
+            (sub(x.clone(), g.clone()), |_, _, _| 0),
+            (add(add(x.clone(), x.clone()), y.clone()), |x, y, _| {
+                x + x + y
+            }),
+        ];
+        for (lx, hx) in ranges {
+            for (ly, hy) in ranges {
+                for (lz, hz) in ranges {
+                    for (i, (t, f)) in cases.iter().enumerate() {
+                        let mut e = Env::new(&[1, 2, 3, 4]);
+                        for v in 1..=4 {
+                            e.declare(v, s64);
+                        }
+                        for (v, lo, hi) in [(1, lx, hx), (3, ly, hy), (4, lz, hz)] {
+                            e.assume(&Prop::Le(Term::int(lo), Term::var(v)), true);
+                            e.assume(&Prop::Le(Term::var(v), Term::int(hi)), true);
+                        }
+                        e.assign(2, &Term::var(1)); // g := x
+                        e.assign(1, t);
+                        let mut ds = vec![];
+                        for x in lx..=hx {
+                            for y in ly..=hy {
+                                ds.extend((lz..=hz).map(|z| f(x, y, z) - x));
+                            }
+                        }
+                        let (dmin, dmax) = (*ds.iter().min().unwrap(), *ds.iter().max().unwrap());
+                        let (up, down) = (e.zone_bound(1, 2), e.zone_bound(2, 1));
+                        let at = format!("ca {i}: x∈[{lx},{hx}] y∈[{ly},{hy}] z∈[{lz},{hz}]");
+                        assert!(
+                            up.is_none_or(|b| b >= dmax),
+                            "{at}: x−g ≤ {up:?}, thật {dmax}"
+                        );
+                        assert!(
+                            down.is_none_or(|b| b >= -dmin),
+                            "{at}: g−x ≤ {down:?}, thật {dmin}"
+                        );
+                        if i < 5 {
+                            assert_eq!((up, down), (Some(dmax), Some(-dmin)), "{at}");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// Kiểm kê GĐ1 (2026-11-30): `x := k·x + c` (k ≥ 2) dịch quan hệ zone của `x` so với bản chụp `g = x_cũ` ĐÚNG bằng

@@ -1,0 +1,6 @@
+// expect: fail E0407
+// note: trường khai kiểu tham số `T` nhận giá trị bằng move, như rustc; muốn mượn lại thì viết `&!*w.out`.
+▢ W<'a> { out: &!'a u32 }
+▢ Box1<T> { v: T }
+ƒ gg(w: &!W) ! ∅ { b ≔ Box1 { v: w.out }; *b.v ← 1u32; }
+ƒ main() ! ∅ { }

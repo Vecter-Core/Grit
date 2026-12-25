@@ -1,0 +1,5 @@
+// expect: fail E0404
+// note: ADR-023 §15: trường `b` mang `'b`, không phải `'a`.
+▢ Two<'a, 'b> { a: &'a i32, b: &'b i32 }
+ƒ pick<'a, 'b>(t: Two<'a, 'b>) → &'a i32 ! ∅ { t.b }
+ƒ main() ! ∅ { }

@@ -1,0 +1,4 @@
+// expect: fail E0404
+// note: ADR-023 §16: `&'a &'b T` hứa `'b` sống lâu hơn `'a`, không hứa chiều ngược lại.
+ƒ bad<'a, 'b>(w: &'a &'b i32, v: &'a i32) → &'b i32 ! ∅ { v }
+ƒ main() ! ∅ { }

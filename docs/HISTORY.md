@@ -464,6 +464,7 @@ Thứ tự: A (bảo đảm) → B (độc lập backend) → C (dùng cho AI) �
 - **Đã chạy:** `fmt --check`; `clippy --workspace --all-targets -D warnings` sạch; `fail_open_scan` 592 mục / 0 mới + `fail_open_sync` OK; `unsafe_inventory` OK 114 chỗ/4 tệp; `platform_tests` OK; `check_expectations` OK; `gt-guard` 60; `gt-driver`: `corpus_e2e` 1, `glir_cover` 26 (285 s), `v4_38c_oracle` 1, `v4_38_ssa_cap` 8, `release_guard` 5, `v4_38e_const_static` 5 (68 s), `v4_38c_memmove` 6, `v3_guard_llvm` 2, `v4_38b_stack_probe` 4, `v4_38e_check_time` 2, `v3_codegen_llvm` 7 — mọi bộ xanh. Không thêm mẫu corpus `.gt` (mẫu 65 536 phần tử ~430 KB; hành vi phủ bằng test sinh nguồn) ⇒ manifest golden GLIR không đổi (`golden_glir` KHÔNG chạy: CHƯA KIỂM). `docs/platform_tests_windows.list` +12 tên (3 mới + 9 của V4-38b/c còn thiếu từ trước).
 - **Chưa kiểm:** cổng liền mạch trong clone sạch (`tools/gate_clean.sh`; Giang/gói lệnh); Windows/COFF (global `.data` 64 KiB liên kết + chạy trên MSVC — bắt buộc trước khi đẩy `main`); bản release của `gritc` (số đo dùng bản debug); `golden_glir`, `gt-glirllvm`. TCB/READINESS/nhãn KHÔNG đổi; G12 CHỜ DUYỆT.
 - **Rủi ro:** G12 từ chối MỌI global ngoài ba họ có bộ khởi tạo khác 0 (hôm nay codegen chỉ phát hai họ đó + `static.*`); thêm họ global mới ở codegen sau này phải cập nhật G12. Bộ khởi tạo chỉ đúng khi `static` bất biến (semantics.md 150) — static có mutability bên trong không bao giờ có kiểu mảng nguyên nên không vào đường này. `global` KHÔNG `constant`: 64 KiB nằm `.data` (ghi được ở mức OS) — đánh dấu `.rodata` là ADR sau (§25.7(c)). Bước 3 chỉ đóng phần static nguyên; f64/tuple/struct/literal trong `const`/cục bộ giữ giới hạn mở (KNOWN_LIMITATIONS).
+
 ### V4-38e4 — G12 mở rộng họ `glir.g.*` (cổng sạch ĐỎ ở `test:gt-glirllvm`): **ĐÃ SỬA, CHỜ DUYỆT** (2026-12-10, Claude Sonnet 5.5)
 - **Nguyên nhân:** G12 (V4-38e bước 3) không được chạy với `gt-glirllvm` (đã ghi CHƯA KIỂM) và từ chối chuỗi `glir.g.s.<hash>` (`private constant [N x i8]`) của đường GLIR→LLVM: 16 test đỏ (`/tmp/gate37.log`). Từ chối quá tay (fail-closed), không phải lỗ hổng. Họ khác khác 0 do GLIR→LLVM sinh: không có (`glir.s.*` là `zeroinitializer`).
 - **Commit:** `72dae7a` docs hợp đồng G12 (`docs/TCB_INTRINSICS.md`, ghi rõ mở rộng vì cổng đỏ, CHỜ DUYỆT, vẫn dữ liệu nguyên thuần + phải `constant`); `f871ea6` test ĐỎ (`g12_accepts_glir_string_family_with_integer_data_v4_38e4` ĐỎ trước sửa); `5421711` fix (`needs_const` thêm `glir.g.`); commit sau: test từ chối thêm `glir.s.*`/`glir.x.*` hằng + sổ `docs/MUT_V4_38E4.jsonl` + mục này.
@@ -819,6 +820,7 @@ diff /tmp/433expected /tmp/433linux && echo "PLATFORM_DIFF_OK: Linux = Windows t
 - Oracle mainpre_generated_bounds đạt (0). Tắt sửa bằng git show HEAD^:crates/gt-oblig/src/driver.rs > crates/gt-oblig/src/driver.rs rồi chạy lại lệnh oracle trên (101, thiếu E0603). Khôi phục từ HEAD. cargo test -p gt-driver --test corpus_e2e -- --test-threads=2 (0), cargo test -p gt-oblig -p gt-term -- --test-threads=2 (0, 213 test đạt).
 
 - FB-MAINPRE-1 — 67aa1b22. Sáu đột biến trong docs/MUT_V4_L17D.jsonl bị test phát hiện (exit 101 từng lần), ba tự động qua tools/mut.py gen_file và ba tay. Khôi phục driver.rs sau mỗi lần thử bằng cách dựng lại từ bản gốc. Mẫu mainpre_true.gt chạy bằng gritc run --backend=interpreter (0, trả 0u32). Mẫu mainpre_loop.gt qua gritc check --term=ranking vẫn nhận E0701 (1). Windows, cổng sạch và LLVM release CHƯA KIỂM.
+
 ### R8PORT — ghép R8FIX và R8TRUNC lên 1888a002 (2026-12-22, Linux)
 
 Nhánh `fix/r8-hardening-main`. Mỗi test chạy trước sửa, sau sửa và khi tắt riêng bản sửa (tay), lần lượt exit 101, 0, 101. Khôi phục trước commit. Không mục nào đã xử lý trên main. Sáu test **chờ winlist**.
@@ -877,6 +879,7 @@ Cổng đầy đủ trong clone sạch, Windows, CI và benchmark đầy đủ C
 - Sau sửa, d4–d6 qua (exit 0), d7–d8 và bốn mẫu hồi quy đều E0311 (exit 1). `rig lock && rig check` trên bản sao lib/std, 3 apps và 7 examples đều thoát 0. examples/json có 22 cảnh báo, kết quả `gritc check --json` trên src/main.gt giống từng byte trước và sau sửa.
 - Preflight đạt. Cargo qua flock /tmp/cargo.lock, hai job và hai luồng test. Exit 0 cho `cargo fmt --all`, `cargo test -p gt-types` (192 qua), `cargo build -p gt-driver --bin gritc`, `cargo build -p rig`, `cargo clippy -p gt-types --all-targets -- -D warnings`, `cargo test -p gt-driver --test corpus_e2e`. `python tools/check_expectations.py` ban đầu thoát 1 do thiếu bốn mục E0311, sau cập nhật thoát 0 (1388 tệp). Không thêm mẫu pass. Cổng đầy đủ CHƯA KIỂM.
 - fmt --all --check thoát 0. Đột biến tự động qua tools/mut.py run với GRIT_MUT_LINES=validate.rs:280 và corpus_e2e (exit 0). Bản gốc trong worker qua, corpus bắt 1/1 đột biến false → true. Xem docs/MUT_REGHARD.jsonl.
+
 ### GLVER — 2026-12-22 — kiểm tra chéo verifier GLIR
 
 - C1 đúng. Test 336e92a7, sửa lần đầu 6565b308, xem FB-GLVER-C1. Dùng rustc --test với verify_v4, trước/sau/tắt sửa có exit 101/0/101. tools/mut.py gen_file sinh 4 đột biến điều kiện trả sớm, bắt 4/4 (docs/MUT_GLVER.jsonl). 71ba4323 sửa chú thích object_weight.
@@ -899,6 +902,7 @@ Cổng đầy đủ trong clone sạch, Windows, CI và benchmark đầy đủ C
 ### TRAITLT2 (2026-12-22)
 
 Bản sửa TRAITLT từ chối nhầm khi trait và impl cùng ghi `'static` ở cùng vị trí. Oracle `tools/traitlt_oracle.py` mở rộng lên 109 ca: trước sửa 13 ca sai, sau sửa 0. Mẫu `trait_impl_static_param_ok.gt`, `E0311_traitlt_static_swapped.gt`. ADR-023 §13 bổ sung, Q89 đóng. Đột biến của riêng dòng này: CHƯA KIỂM bằng `tools/mut.py`; bản trước sửa chính là ca `=> false`.
+
 ### MUTR8 — chạy lại 31 mục sống của R8 (2026-12-22, Linux)
 
 - 4f6ecd34, c21e2506, 603d173f, 88ef2da0 thêm đối chiếu Assert theo khối với thông dịch giữ mọi check, sinh bốn lượt bắt buộc đủ các họ (48 hàm), thử va chạm vị trí sau M8. Nguồn chặn ép mất mát và đổi dấu MIN trước phép toán nên còn tiêm Cast/Neg trực tiếp vào vế phải MIR, giữ Assert phép trừ. Không thấy xác nhận sai trên mã gốc, không mở FB. Một số test bắt mất độ chính xác hoặc thông báo sai, không phải mọi đột biến bị giết đều gây âm tính giả.
@@ -917,6 +921,7 @@ Sửa hai âm tính giả của M6 có UAF stack thực chạy trên LLVM (trả
 - Đột biến `tools/mut.py gen_file`, từng điều kiện thành false. Tự động `821540c0c4de` (trait, 2 ICE), tự động `41591050c1b3` (chữ ký và impl, 4 ICE), tự động `6f1dc820dec7` (đọc trường, 1 ICE), tự động `9fc6316aaa37` (literal, 1 ICE). Cả 4 lần bộ so mã thoát 1, hoàn nguyên thoát 0.
 - Preflight, dựng runtime release, test gt-types, gt-mir, gt-borrowck và corpus_e2e (296 qua, 0 bỏ qua), fmt và clippy hai crate đã sửa đều thoát 0. Chuyển phân loại `_ => 0` cùng hàm đếm vùng, giữ GHI NHẬN. Không thêm mẫu pass hay test Rust. Cổng đầy đủ và golden_glir CHƯA KIỂM.
 - Cổng giới hạn `gtrt fmt clippy expect doc deletions failopen track` trên Linux trước khi thêm dòng kết quả này, `GATE_RESULT=GREEN` (exit 0), cây `ec73995f8723865cc168f7664237e153cc07b8945f2d14b28964170396e12291`, 645 mục fail-open, 0 mới.
+
 ### FNGEN (2026-12-22)
 
 FB-BCK-STATIC-3, test đỏ 25d2ed77, sửa a2ef33e7, ADR-023 §14. `rig check` lib/std, 3 app, 7 ví dụ giữ xanh sau sửa. Đột biến BCKSTATIC: 48 tự động, 40 bị giết, 8 sống (6 ở chốt ICE phòng thủ, 2 ở bước tìm impl theo thành viên), sổ `docs/MUT_BCKSTATIC.jsonl`. Đột biến FNGEN và cổng đầy đủ clone sạch: CHƯA KIỂM khi viết mục này.
@@ -969,6 +974,7 @@ FB-BCK-STATIC-3, test đỏ 25d2ed77, sửa a2ef33e7, ADR-023 §14. `rig check` 
   - Tương đương trên đầu vào đã qua kiểm: L166 và L199, E0503 loại phép chiếu và nhiều định nghĩa (gt-conc/src/lib.rs:26–77), bản sao qua Use không có v nên vẫn bị ord_const từ chối. L1645/1658/1694 bỏ kiểm thứ tự không hợp lệ cho load/store/nhánh thất bại compare_exchange đã bị E0503 chặn. L1621/1636 và L1820/1853 bỏ kiểm đích new và người nhận phương thức đã cố định bởi chữ ký tương ứng Atomic và Mutex. L1715 hai nhánh Result<T,T> mỗi nhánh một T, L1941 Some của Option<i64> có đúng một i64 theo chữ ký. L3219 cả hai đột biến không tới được nhánh ≤32 vì gt-mir/src/build/expr.rs:76,1085 chỉ sinh CastFits sang f64 khi nguồn nguyên rộng hơn 53 bit.
   - Sống, phòng thủ, CHƯA KIỂM: L1611 bỏ chặn Atomic 128 bit (còn giới hạn kiểu ở L367), L3216 bỏ chặn CastFits 128 bit (phép Cast vẫn giới hạn 64 bit, L3157). L1864 bỏ xếp hàng callback Mutex::with tương đương với thân không generic và instance M4 vì đã xếp hàng ở L4053–4070, kể cả keep của mẫu mới (đã thử). Ngoài hai tập gốc này, sống, phòng thủ, CHƯA KIỂM.
   - Lượt ba (0) `GRIT_MUT_TEST='bash /tmp/l16mt gt-glirllvm golden_glir' GRIT_MUT_LINES=body.rs:1824` với cùng sổ lọc. Golden xanh trên mã gốc, giết cả hai đột biến. L1824 true làm GLIR của mẫu mới dài 2081 thay vì 2025 byte do thêm ghi trường rỗng. Tổng 110 bản ghi, 103 id, 81 giết, 16 sống, 6 không biên dịch.
+
 ### GLVER — 2026-12-22 — kiểm tra chéo verifier GLIR
 
 - C1 đúng. Test c7646715, sửa lần đầu d47c0740, xem FB-GLVER-C1. Dùng rustc --test với verify_v4, trước/sau/tắt sửa có exit 101/0/101. tools/mut.py gen_file sinh 4 đột biến điều kiện trả sớm, bắt 4/4 (docs/MUT_GLVER.jsonl). f642fd11 sửa chú thích object_weight.
@@ -1012,6 +1018,7 @@ Hoàn tất 2026-12-22 (kiến trúc sư duyệt Q93; điều kiện L16-4 khôn
 - **FB-FMT-C1/C2:** chú thích quanh ngoặc bị bỏ. **FB-LSPX-1…5:** LSP báo kết quả cũ, mất đồng bộ, đọc tệp dưới khoá, khung bị cắt, cột UTF-16.
 - **FB-VERX-1, 2, 4, 5, 6:** bộ kiểm GLIR và `gt-layout`. VERX-3 (cấm hàm trùng tên dữ liệu) bị hoàn tác vì trái ADR §28.8.
 - Hai PR R1 (#31), R8 (#32): mã đã ở `main` từ trước.
+
 ### 2026-12-23 — trả nợ kiểm chứng gt-invcheck (nhánh `fix/invcheck-xr`)
 
 - FB-INVCHECK-1: sáu nghi vấn A1–A6 đều tái hiện được, sửa sau test đỏ.
@@ -1119,3 +1126,134 @@ Lập luận tương đương cho hai đột biến ở `regions.rs:867` (`condi
 ### HELP (2026-12-24) — `gritc run --help`, `rig new -h`, `help`
 
 Trước đây chỉ `--help`/`-h` đứng đầu mới in cách dùng, còn lại báo đối số lạ, mã 3/12. Nay nhận sau mọi lệnh, trước `--`.
+
+### PURX2 (2026-12-24) — FB-PURX-2, hợp đồng ghi biến của hàm
+
+FB-PURX-1 chỉ xét ghi qua mutability bên trong. `outside_write` xét thêm phép gán, mượn `&!`, di chuyển (`⋈`) trong khoảng MIR của hợp đồng. Bộ sinh `contract_write_oracle.rs` tạo hợp đồng có ghi: ghi `v` phải E0902; ghi biến riêng của hợp đồng thì `proven` và `all` phải cho cùng kết quả thông dịch. Trên gritc TRƯỚC sửa, bản nháp Python của bộ sinh gặp ca lệch thật: `all` abort tiền điều kiện, `proven` chạy tiếp và trả 6 (1 trong 1200). Trên bản đã sửa: 2000 chương trình, 0 lệch.
+Chọn bảo thủ (REVC-02): lời gọi giá trị hàm trong hợp đồng coi mọi hàm được lấy làm giá trị là đích có thể gọi, không lọc theo chữ ký; xem KNOWN_LIMITATIONS.
+
+### SURV2 (2026-12-24) — đột biến còn sống ở `mono.rs`, `lower.rs`, `gt-invcheck`
+
+12 đột biến gài tay, mỗi cái chạy cả kho mẫu. 8 chết: ba nhờ test mới (`e0317_tripling_just_under_cap` nay đúng cận 10.000 instance; `E0301_mono_unresolved_contract`; `unfinished_congruence_on_back_edge_is_not_an_invariant` cho `gt-invcheck/src/lib.rs:768`, chỉ quan sát được khi bật `int_cuts`, mặc định tắt), năm nhờ mẫu sẵn có.
+4 tương đương trên mã hiện tại: `mono.rs:107` (`||`→`&&`, `select_impl` kiểm lại), `mono.rs:142` (`any`→`all`, mọi hợp đồng generic có một tham số kiểu; XÉT LẠI khi thêm hợp đồng nhiều tham số), `lower.rs:5134` và `5135` (thân prelude chỉ có `Pre`/`Post`).
+
+### MSGX3 (2026-12-24) — thông báo cú pháp cho người quen Rust
+
+64 đoạn viết kiểu Rust, mỗi đoạn một lỗi: 50 thông báo tốt hơn, không còn lỗi dây chuyền trong bộ khảo sát. Thông báo in ký hiệu kèm bí danh (`⊠` (`\break`)) thay cho tên token nội bộ; `let`, `pub fn`, `&&`, `||`, `!a`, `+=`, `&mut`, `::<T>`, `where`, `|x| …`, `◈ ƒ` trong impl và `↦ ⊠` có gợi ý viết lại. Tập chương trình được nhận và mã lỗi không đổi. Bảng hồi quy 48 dòng `msgx3_rust_syntax` đỏ hết trên mã cũ.
+Còn lại: `break;`, `else` viết bằng chữ là định danh nên lỗi đến từ bước phân giải tên.
+
+### LIBO (2026-12-24) — thư viện `bigint`, `table`, `glob`
+
+`bigint`: số tự nhiên lớn, cơ số 2³² (cộng, trừ, nhân, chia, luỹ thừa có và không lấy dư, đọc, in); `table`: in bảng căn cột; `glob`: khớp `*`, `?`, `[…]`. Test đối chiếu từng dòng với Python 3; người thực thi báo 19 144 phép so khớp.
+Hạn chế: `bigint` chia theo từng bit; `table` đếm độ rộng theo điểm mã nên dấu kết hợp và chữ rộng làm lệch cột.
+
+### VARSTEP, WIDEN (2026-12-24) — vòng lặp có bước là biến; FB-WIDEN-1
+
+Bước biến trùng với ADR-M8-03 (PR 56, làm song song). Giữ mã của ADR-M8-03 và thêm: cận của bước đọc cả qua zone (`i ← i + b - a` khi biết `a < b`), test vét cạn `variable_step_shifts_the_zone_soundly`, mẫu `varstep_loops` và năm mẫu fail `E0702_varstep_*` (bước 0, bước âm, bước bị gán lại, lùi rồi tiến, trừ quấn vòng). `std::min` vẫn bị từ chối vì không hứa kết quả > 0.
+So `--checks=all` với `proven` trên 4 000 chương trình ngẫu nhiên có bước biến (bản trước khi gộp): 6 264 lần chạy, 0 lệch, 0 vòng không dừng được nhận.
+Thông báo E0702 nay nói "không chứng minh được" và nêu dạng cận dưới mà bộ chứng minh hiểu.
+### RIGC (2026-12-25) — `rig new --lib`, `rig test <lọc>`, `rig remove`, `rig tree`, `rig doc`
+
+Bốn lệnh người quen Cargo tìm đầu tiên. `rig remove` giữ chú thích và kiểu xuống dòng của `rig.toml`, hoàn nguyên khi khoá lại hỏng. `rig doc` in Markdown API công khai chọn từ AST. Bộ lọc không khớp test nào trả mã 12 chứ không báo "0 qua".
+
+### HINTX (2026-12-25) — tên và thói quen Rust được chỉ cách viết Grit
+
+Chỉ thông báo và ghi chú đổi; mã lỗi và phán quyết giữ nguyên. E0301 khi đưa `&!T` vào chỗ cần `&T` nhắc `&*x`. E0201 nhắc cách viết cho `print`/`println`, `String`, `Box`, `HashMap`, `return`, `break`, `continue`, `else` và `⟳ i ∈ a..b` (phải là `in`). E0309 nói rõ phương thức nào của `Vec`/`Option` nằm ở gói `std` khi chương trình chưa nạp `std`, và cách thay `iter`, `to_string`. Bảng `hintx_rust_names` gồm các chương trình phải có gợi ý và các chương trình không được có gợi ý lạc đề.
+
+### LOOPDEF (2026-12-25) — giảm bộ đếm rồi rẽ nhánh; `s.len()` của `&str` trong `↓`
+
+Nguồn: DOGF. `μleft ≔ b.len(); ⟳ left > 0 ↓ left { left ← left - 1; ⌥ f(i) { … } }` bị E0702 dù đúng. Lượt phân tích đầu biết `left == b.len()` nên ghi định nghĩa của biến tạm là `len(b) - 1`; lượt sau ghi `left - 1`. Hai dạng khác chữ nên phép hợp bỏ định nghĩa, và `left` thành "không biết".
+Nay phép hợp giữ một dạng khi `Env` của phía kia chứng minh dạng đó bằng dạng nó có (`value_def_equiv`: cùng giá trị, và cờ tràn chắc chắn giống nhau). Hàng rào `check_post_fixpoint`/`check_descending` kiểm lại bằng cùng quan hệ đó trên trạng thái RA của từng cạnh. Widening không dựng định nghĩa mới, như cũ.
+`&str` có nguyên tử độ dài như lát, nên `↓ s.len() - i` dùng được. Gán lại `s` thì độ dài bị quên.
+Kiểm: `counter_len_oracle` (1.500 vòng đếm theo độ dài lát/`&str`): 825 được chấp nhận và đều dừng khi chạy, 548 vòng chạy mãi đều bị bác. Tắt bản sửa: chỉ còn 717. Nới phép so thành "không chắc cũng nhận": 570. Cho nó luôn đúng: ba test của `gt-oblig` đỏ (`oracle`, `field_facts`). `check --json` của 1.872 tệp trước và sau: chỉ hai mẫu mới khác.
+
+### FIELDBOUND (2026-12-25) — cận và bộ đếm của vòng là trường `s.n`
+
+Nguồn: DOGG. `⟳ i < s.n { i ← i + 1; }` bị E0701, phải chép `s.n` ra biến. M7 đã theo dõi trường nguyên một tầng (`field_var`); nay biến thể của VÒNG LẶP dùng được chúng. Biến bóng của trường lấy kiểu thật của trường, và trường không được theo dõi (gốc bị mượn `&!`, thân không đọc nó) không bao giờ được chứng minh. Biến thể của hàm đệ quy không nhận trường: chúng đánh số theo tham số.
+`i < n * n` vẫn E0701, thông báo nay chỉ cách đặt cận vào một biến.
+Kiểm: `accepted_field_counters_never_run_forever` (1.500 chương trình ghi trường, ghi cả cấu trúc, gọi hàm sửa trường): không chương trình nào được chấp nhận mà chạy mãi. Cho `forget_fields` không làm gì: đỏ ở hạt 14. `check --json` của 1.876 tệp: chỉ bốn mẫu mới khác.
+
+### REGFIELD (2026-12-25) — vùng của từng trường, lời hứa ngầm của kiểu, đối chiếu với rustc
+
+Nguồn: viết `lib/toml` và bộ phân tích biểu thức bằng Grit bị E0404 ở mã đúng: `Item { v: Vec::new(a), key: "" }`, `ƒ rest(&self) → &str { self.src }`, `self.out.push(self.src)` với hai lifetime. ADR-023 §15 và §16 thay hai điều chặt của §11.
+`tools/borrow_rustc_diff.py <gritc> <số ca> <hạt>` sinh cùng một chương trình bằng Grit và Rust (tham chiếu lồng, struct hai lifetime, struct tổng quát, Arena, hàm có lifetime), so phán quyết với rustc và thoát 1 khi Grit nhận mà rustc bác.
+Trước: khoảng 8% chương trình rustc nhận bị Grit bác (12.000 chương trình, hạt 5). Sau: 39 trên 2.814 (1,4%, hạt 1–4, 6.000 chương trình), 0 nghi sót. Phần còn lại chủ yếu là E0406 khi vế phải dùng khoản vay lần cuối (`x ← *r`).
+Trong lúc làm, bộ sinh bắt một ca Grit nhận mà rustc bác: kiểu biến cục bộ không giữ lời hứa của trường. Nay kiểu của mọi biến cục bộ phải giữ nó, như rustc.
+Tắt từng phần (tay): bỏ mọi yêu cầu ở nơi gọi và biến cục bộ, 8 ca nghi sót trên 1.000; mọi lifetime coi như cái đầu, nhận `E0404_field_of_other_lifetime`; cho dùng cặp `'static` của kiểu trả về, nhận hai mẫu `E0404_implied_static_result*`.
+`check --json` của 1.888 tệp: ba mẫu pass mới từ đỏ thành xanh, không mẫu cũ nào đổi phán quyết.
+
+### STDC (2026-12-25)
+
+Thêm `std::min_*` và `std::max_*` cho `i32`, `i64`, `u64`, `usize`. Kết quả bằng một trong hai đối số và có cận theo cả hai. Giữ nguyên hai hàm generic. Với `intmath::abs_diff(x, y)`, kết quả không vượt quá ít nhất một trong hai đối số. Trả trực tiếp ở từng nhánh giữ được giả thiết so sánh cho bộ chứng minh. Chế độ `--checks=proven` không giữ kiểm tra hậu điều kiện của chín hàm này. Chế độ mặc định `all` vẫn chèn kiểm tra ở mỗi điểm trả về.
+
+`std_lib` và `lib_intmath` kiểm tra vòng lặp giảm, phản ví dụ E0702 và đối chiếu với Rust. Với `n > 0`, thay `std::min(n, 30)` bằng bản theo kiểu số giúp chứng minh bước giảm dương.
+
+### DOGF, DOGG, GLEX (2026-12-25) — tám chương trình viết bằng Grit và `lib/toml`
+
+Người thực thi (họ mô hình khác) viết `tomlq`, `mdhtml`, `minisql`, `sheet`, `huff`, `graphq`, `glex`, `gexpr` để tìm chỗ khó dùng. Mỗi chương trình có bản tham chiếu Python hoặc Rust độc lập.
+`glex` tách từ mã Grit giống hệt `gt-lexer` trên 1.888 tệp của kho và 2.000 biến dạng, ở cả hai edition (kiểm lại độc lập). `sheet`, `huff`, `graphq`: 1.129 ca khớp Python ở hai hồ sơ.
+Từ đó sinh ra LOOPDEF, FIELDBOUND, REGFIELD và LIBQ (`lib/toml`, chia có kiểm, `contains` cho lát). Các chỗ còn khó ghi ở `docs/LIB_BLOCKERS.md`.
+
+### REBORROW (2026-12-25) — mượn lại ngầm ở mọi điểm ép kiểu; gán đè con trỏ gỡ khoản vay
+
+Nguồn: các ca bác nhầm còn lại của `borrow_rustc_diff.py`. `ƒ slot(&!self) → &!u32 { self.to }` bị E0407 trong khi `⏎ self.to;` thì qua; `self.rest ← &self.rest[1..]; self.step();` bị E0403. Hai mẫu này có trong gần như mọi bộ phân tích. Luật ở ADR-023 §17.
+Đo bằng cùng bốn hạt (1, 3, 61, 62; 4.800 chương trình): rustc nhận 2.255, Grit bác nhầm 9 (0,4%), 0 nghi sót. Chỉ có mượn lại mà chưa có gỡ khoản vay thì bác nhầm 23. `check --json` của 1.908 tệp có sẵn: không tệp nào đổi phán quyết.
+E0407 trên một chỗ kiểu `&!T` nay chỉ cách viết `&!*<chỗ đó>`.
+`E0401_structlit_move_then_deref_reordered` đổi trường sang kiểu tham số `T` để vẫn canh thứ tự move; ca trường `&!'a u32` nay là E0403, có mẫu riêng. GLIR của 7 mẫu cũ đổi (đuôi hàm thêm một lần mượn lại).
+`tools/mut.py` chép thêm `tools/` vào bản sao, để test gọi công cụ chạy được.
+
+### REBORROW2 (2026-12-25) — hai luật mượn còn thiếu so với rustc
+
+- `x ← *r` với `r` mượn từ `x`, và khoản `&` đi qua `*` của một `&T`. Luật ở ADR-023 §17.
+- Hạt 71–74 (4.000 chương trình; rustc nhận 1.957): bác nhầm 18 trước lô này, 5 sau; 0 nghi sót. Hạt mới 101–103 (6.000 chương trình; rustc nhận 2.885): bác nhầm 4, 0 nghi sót. 1.920 tệp có sẵn: không tệp cũ nào đổi phán quyết.
+- Ba trong 5 ca còn lại (E0404) là phương sai theo tham số của ADT, PHASE2_ADR_DRAFTS §15.4: CHƯA DUYỆT nên không làm ở đây.
+- Sự kiện cũ của M7: ba chương trình mà `*r == x` cũ sẽ "chứng minh" được hợp đồng sai đều bị abort lúc chạy, cả `--checks=all` lẫn `--checks=proven`.
+
+### FLEN (2026-12-25) — `x.d.len()` và `self.i` trong `↓`
+
+- Độ dài của lát/`&str` trong trường là một biến của M7 và M8 (ADR-M8-12). `self.` dùng được trong `↓` và trong điều kiện tự suy biến thể.
+- Oracle mới trong `gt-oblig/tests/field_facts.rs` sinh chương trình ghi trường theo 20 kiểu, cộng nhánh và vòng lặp, rồi chạy trong bộ thông dịch. 6.000 chương trình: 2.246 được chứng minh, 1.544 bị bác, 21.940 lượt chạy hết, 0 âm tính giả.
+- Bắt được khi đọc lại trước lúc đẩy: trường nguyên thứ 65 trở đi của struct trùng số với biến độ dài, khiến `len < 256` được chứng minh sai. Đã tách hàm cấp số; `field_facts_never_leak_to_the_wrong_value` đỏ khi dùng lại cách cũ.
+- 19 chương trình đọc chỉ số trong trường (17 cái đổi trường trước khi đọc) cho cùng kết quả ở `--checks=all` và `--checks=proven`: 16 abort, 2 chạy đúng, 1 bị E0403.
+- 1.926 tệp: không tệp cũ nào đổi phán quyết, 16 tệp bớt ghi chú giữ kiểm. `x.a[k]` với `x.a` là mảng nay được chứng minh vì độ dài nằm ở kiểu.
+- Tắt từng phần (tay): bỏ quên khi ghi trường, hoặc trộn `l.f` với `(*l).f`, thì oracle/hồi quy đỏ. Bỏ `purge` của `Def::Len` hoặc coi mọi `Def::Len` là bằng nhau thì vẫn xanh: MIR luôn đọc độ dài ngay trong khối vừa mượn, nên hai chỗ này chỉ là phòng xa.
+- `gt-invcheck` cũng biết độ dài mảng trong trường, nên chế độ `cross` xác nhận 578/763 kiểm tra M7 xoá (trước khi dạy: 566/763, dưới ngưỡng 452/609).
+
+### LOCK (2026-12-25) — khoá gói của ứng dụng
+
+CI của `2adaf740` đỏ ở `test:rig`: `lib/std` và `lib/csv` đã đổi nội dung mà `rig.lock` của 9 dự án chưa cập nhật, và 8 ứng dụng mới chưa có `rig.lock`. Đã chạy `rig lock` cho cả 17. Mọi nhóm test khác của lượt đó xanh.
+Đổi tệp trong `lib/` thì chạy `cargo test -p rig --test rig in_repo` trước khi đẩy.
+
+### E0205 (2026-12-25) — tên trùng tên tệp
+
+Tệp `lexer.gt` có tham số `lexer` bị E0205 với nhãn chỉ vào dòng 1 mà không nói vì sao. Nay thông báo nói tên đó là tên module lấy từ tên tệp.
+
+### FLEN, sửa (2026-12-25) — `n ≔ data.len()` trong hàm lớn
+
+CI của `8e7eb66a` đỏ ở bước capstone: `csvstat` và `kvstore` bị E0702. `n ≔ data.len()` nhận định nghĩa bằng `len(data)`, một biến đã bị loại khỏi ngân sách zone, nên mất quan hệ giữa `n` và chỉ số vòng. Nay `Def::Len` chỉ dùng khi độ dài là hằng hoặc biến trường đang ở trong zone (hoặc khi phân tích không dùng zone, như lúc trích hợp đồng). Mẫu hồi quy `tests/pass/variant_len_local_over_zone_budget.gt`.
+Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng gói nào cùng `lib/std`. Trước khi đẩy thay đổi M7/M8: chạy `python3 capstone/verify.py`, và so phán quyết trên từng gói `rig` (gộp `src` của gói và phụ thuộc).
+
+### ADR-M8-13 (2026-12-25) — hậu điều kiện theo từng đường
+
+`pick`, `clamp`, "tìm chỉ số" nay được chứng minh. Oracle `post_paths_oracle` (1.500 hàm): 549 chứng minh, không âm tính giả; không tách đường còn 397. Đột biến tay 5: 3 bị bắt, 2 tương đương về an toàn (mọi kết quả theo đường vẫn được giữ lại nên N0902 vẫn phát). Lần đầu oracle chạy ở chế độ `Proven` nên không thể thấy lỗi (kiểm tra đã bị xoá); đã chuyển sang `Checks::All`.
+
+### Đột biến REGFIELD, REBORROW, FIELDBOUND (2026-12-25, tự động, `tools/mut.py` trên VPS)
+
+- REGFIELD (`regions.rs`, `lib.rs`): 52 bị bắt, 9 sống. Cả 9 tương đương, chỉ làm trình kiểm chặt hơn, hoặc nằm ở nhánh phòng thủ (đọc tay).
+- REBORROW (`check.rs`, `expr.rs`): 26 bị bắt, 5 sống. `check.rs:271` (`Index` ⇒ `true`) là lỗ thật của bộ test: trình kiểm nhận hai `&!` chồng nhau. Mẫu chặn `tests/fail/E0402_index_write_keeps_element_loans.gt` (đột biến tay: đỏ). 4 cái còn lại tương đương hoặc chặt hơn.
+- FIELDBOUND (`gt-term`): 12 bị bắt, 3 sống. Một là chữ trong thông báo; hai cái mở biến trường cho `↓` của hàm đệ quy: thử tay chưa tìm được chương trình sai nào được nhận, CHƯA CHỨNG MINH tương đương.
+- FLEN (`analysis.rs`, `gt-term`): 30 bị bắt, 20 sống, 3 không hợp lệ. Đọc tay 20 cái: không cái nào làm chứng minh sai (chỉ đổi độ chính xác, tên trong thông báo, hoặc tương đương vì `place_field` đã loại local bị mượn `&!`); đây là đọc tay, CHƯA có test cho từng cái.
+- SREF (`check.rs`): 18 bị bắt, 1 sống, 1 không hợp lệ. Cái sống là `check_return` (`||` ⇒ `&&`, bỏ ngoại lệ cho ô `■`): thử trả `&■` và mẫu `pass/static_ref_outlives_its_function` vẫn xanh, nên CHƯA tìm được chương trình phân biệt và CHƯA CHỨNG MINH tương đương. Đột biến này chỉ làm trình kiểm chặt hơn.
+- FNTRAIT/IMPLREP (`regions.rs`): 49 bị bắt, 6 sống, 1 không hợp lệ. Đọc tay: cả 6 chỉ làm trình kiểm chặt hơn hoặc tương đương.
+- `lspz`: 6 bị bắt, 0 sống, 2 không hợp lệ. `rigz`: 11 bị bắt, 5 sống (thiếu test: `rig fmt <đối số>`, liên kết gãy/vòng trong thư mục con, trần lồng 32 tầng; đã thêm vào hai test `rigz_*`, cài tay lại cả 5 đột biến: đều bị bắt). Trước đó cả hai lô báo baseline đỏ vì `tools/mut.py` không chép `apps/`, `capstone/`, `editors/`; đã sửa.
+
+## §15.4 — phương sai theo từng tham số ADT (2026-12-25; Giang duyệt "mục 15.4")
+
+- Commit: mẫu đỏ `efd7a00d`, sửa `51af92bf` (ADR-023 §18), chốt `4152b7d1`, `ce45a5f2`. `relate` dùng `adt_variance`; `sink_types`/`fn_use` (FB-C36) và drop giữ nguyên.
+- Nhận thêm (trước E0404 oan): 4 mẫu `tests/pass/borrow_cell_*`. So phán quyết `check` cũ/mới trên 1 911 tệp `.gt` và 42 gói: chỉ 4 mẫu đó đổi; capstone xanh.
+- SIẾT thêm: tham số (kiểu hay lifetime) không trường nào nhắc tới nay bất biến, đúng câu chữ §15.4 (mẫu `E0404_unused_type_param_stays_invariant`, trước được nhận).
+- Điều kiện cứng 2026-10-07 mở lại trên mã mới (`probe_diff`, `GT_PROBE_N=20000`, 268 074 chương trình): đột biến 361/591/554 nhận thừa 0; đối chứng 238 bị bắt 151 lần.
+- Đột biến tay (cả ba bị bắt): Cell hiệp biến; không lan truyền qua ADT lồng; điểm bất động một vòng.
+- Đột biến tự động (`tools/mut.py`, dòng của commit sửa): 69 cái, 51 bị bắt, 17 sống, 1 không hợp lệ (một cái bị bắt nhờ SIGKILL: vòng khám phá không dừng). 3 cái sống là thiếu chốt (dòng 840, 142, 855) đã thêm mẫu, chạy lại cái sống: cả 3 bị bắt, 14 cái còn lại ở nhánh phòng thủ, tương đương hoặc chỉ tác dụng khi bật đối chứng 238.
+- Fuzz đích `check` trên VPS (mã trước §15.4, bỏ 51 seed chậm hơn 0,15 s): các phiên 15 phút không crash. Hai đầu vào quá 30 s khi có ASan là mẫu corpus nguyên văn (0,3 s ở bản thường).
+- CI đầy đủ xanh trên `4152b7d1`, đã lên `main`. CHƯA KIỂM: Windows/COFF.

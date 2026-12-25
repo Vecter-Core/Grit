@@ -1,0 +1,6 @@
+// expect: fail E0701
+// note: `s` bị mượn `&!` nên lời gọi có thể đổi `s.n`; cận không còn được theo dõi
+▢ S { n: u32 }
+ƒ bump(s: &!S) ! ∅ { s.n ← s.n +% 1u32; }
+ƒ f(μs: S) ! ∅ { μi ≔ 0u32; ⟳ i < s.n { i ← i +% 1u32; bump(&!s); } }
+ƒ main() ! ∅ { }

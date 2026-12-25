@@ -1,0 +1,33 @@
+// expect: pass
+// note: giảm bộ đếm rồi mới rẽ nhánh theo kết quả một lời gọi; độ dài `&str` dùng được trong `↓` (DOGF)
+ƒ step(i: usize) → Result<usize, usize> ! ∅ { ⎇ i > 1000usize { Err(i) } ⇝ { Ok(i + 1usize) } }
+ƒ scan(b: &[u8]) → Result<usize, usize> ! ∅ {
+  μi ≔ 0usize;
+  μleft ≔ b.len();
+  ⟳ left > 0usize ↓ left {
+    left ← left - 1usize;
+    next ≔ ⌥ step(i) { Ok(x) ↦ x, Err(at) ↦ { ⏎ Err(at); } };
+    i ← next;
+  }
+  Ok(i)
+}
+ƒ halves(b: &[u8]) → u32 ! ∅ {
+  μk ≔ 0u32;
+  μleft ≔ b.len();
+  ⟳ left > 0usize ↓ left {
+    left ← left - 1usize;
+    ⌥ step(left) { Ok(_) ↦ { k ← k +% 1u32; }, Err(_) ↦ { } }
+    ⎇ left > 3usize { left ← left - 2usize; } ⇝ { }
+  }
+  k
+}
+ƒ chars(s: &str) → u32 ! ∅ {
+  μi ≔ 0usize;
+  μk ≔ 0u32;
+  ⟳ i < s.len() ↓ s.len() - i { k ← k +% 1u32; i ← i + 1usize; }
+  k
+}
+ƒ main() → u32 ! ∅ {
+  n ≔ ⌥ scan("abc".as_bytes()) { Ok(x) ↦ x, Err(x) ↦ x + 100usize };
+  halves("abcdefgh".as_bytes()) +% chars("xin") *% 10u32 +% (n as u32) *% 100u32
+}

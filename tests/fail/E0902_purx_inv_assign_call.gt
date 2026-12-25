@@ -1,0 +1,4 @@
+// expect: fail E0902
+// note: FB-PURX-2 — bất biến gán kết quả một lời gọi
+ƒ k() → u32 ! ∅ { 1u32 }
+ƒ main() → u32 ! ∅ { μx ≔ 0u32; μi ≔ 0u32; ⟳ i < 1u32 ↓ 1u32 - i ⋈ { x ← k(); true } { i ← i + 1u32; }; x }

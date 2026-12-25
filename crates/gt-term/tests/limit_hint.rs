@@ -65,3 +65,18 @@ fn a_genuinely_bad_loop_in_a_small_function_gets_no_limit_hint() {
         m[0].1
     );
 }
+
+/// DOGG: `i < n*n` bị bác vì cận là tích; làm theo gợi ý thì qua. Vòng không có phép so sánh nào thì không kèm gợi ý này.
+#[test]
+fn a_bound_that_is_too_complex_says_to_name_it() {
+    let m = messages("ƒ f(n: u8) ! ∅ { μi ≔ 0u8; ⟳ i < n * n { i ← i + 1u8; } }\n");
+    assert!(
+        m.len() == 1 && m[0].0 == "E0701" && m[0].1.contains("đặt `m ≔ <vế đó>;` trước vòng"),
+        "{m:?}"
+    );
+    assert!(
+        messages("ƒ f(n: u8) ! ∅ { μi ≔ 0u8; m ≔ n * n; ⟳ i < m { i ← i + 1u8; } }\n").is_empty()
+    );
+    let m = messages("ƒ f(b: bool) ! ∅ { ⟳ b { } }\n");
+    assert!(m.len() == 1 && !m[0].1.contains("đặt `m"), "{m:?}");
+}

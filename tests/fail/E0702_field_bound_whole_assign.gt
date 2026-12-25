@@ -1,0 +1,5 @@
+// expect: fail E0702
+// note: gán cả `*s` thay luôn trường làm cận
+▢ S { n: u32 }
+ƒ f(s: &!S) ! ∅ { μi ≔ 0u32; ⟳ i < s.n ↓ s.n - i { i ← i +% 1u32; *s ← S { n: i +% 5u32 }; } }
+ƒ main() ! ∅ { }

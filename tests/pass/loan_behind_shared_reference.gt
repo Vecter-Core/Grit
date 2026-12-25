@@ -1,0 +1,19 @@
+// expect: pass
+// note: khoản mượn đi qua `*` của một `&T` không cản move hay gán đè biến dẫn tới nó: dữ liệu sau `&` không ai ghi được.
+▢ View<'a> { bytes: &'a [u8], line: u32 }
+ƒ eat(v: View) → u32 ! ∅ { v.line }
+ƒ rest<'a>(v: View<'a>) → &'a [u8] ! ∅ {
+  tail ≔ ⎇ v.bytes.len() > 0usize { &v.bytes[1..] } ⇝ { &v.bytes[..] };
+  n ≔ eat(v);
+  ⎇ n == 7u32 { tail } ⇝ { &tail[..] }
+}
+▢ Two<'a> { r: &'a &!'a u32 }
+ƒ keep<'a>(t: Two<'a>) → Two<'a> ! ∅ { n ≔ &**t.r; u ≔ t; ⎇ *n == **u.r { u } ⇝ { u } }
+ƒ main() → i32 ! ∅ {
+  data ≔ [4u8, 5u8, 6u8];
+  t ≔ rest(View { bytes: &data, line: 7u32 });
+  μn ≔ 3u32;
+  p ≔ &!n;
+  k ≔ keep(Two { r: &p });
+  ⎇ t.len() == 2usize ∧ t[0] == 5u8 ∧ **k.r == 3u32 { 0 } ⇝ { 1 }
+}

@@ -1,0 +1,123 @@
+// Đóng gói byte UTF-8 theo thứ tự từ điển, giữ thứ tự điểm mã.
+ƒ scalar(s: &[u8], i: usize) → (u32, usize) ! ∅ {
+  μv ≔ s[i] as u32;
+  μj ≔ i + 1usize;
+  ⟳ j < s.len() ∧ s[j] ≥ 128u8 ∧ s[j] < 192u8 ↓ s.len() - j {
+    v ← v * 256u32 + s[j] as u32;
+    j ← j + 1usize;
+  }
+  (v, j)
+}
+
+ƒ literal(p: &[u8], i: usize) → Result<(u32, usize), usize> ! ∅ {
+  ⎇ p[i] == 92u8 {
+    ⎇ i + 1usize == p.len() { Err(i) } ⇝ { Ok(scalar(p, i + 1usize)) }
+  } ⇝ { Ok(scalar(p, i)) }
+}
+
+ƒ token(p: &[u8], i: usize, c: u32) → Result<(bool, usize), usize> ! ∅ {
+  ⎇ p[i] == 63u8 {
+    ⏎ Ok((true, i + 1usize));
+  } ⇝ { }
+  ⎇ p[i] ≠ 91u8 {
+    t ≔ ⌥ literal(p, i) {
+      Ok(v) ↦ v,
+      Err(e) ↦ {
+        ⏎ Err(e);
+      },
+    };
+    ⏎ Ok((t.0 == c, t.1));
+  } ⇝ { }
+  neg ≔ i + 1usize < p.len() ∧ p[i + 1usize] == 33u8;
+  start ≔ i + (⎇ neg { 2usize } ⇝ { 1usize });
+  μj ≔ start;
+  μhit ≔ false;
+  μleft ≔ p.len() - i;
+  ⟳ left > 0usize ∧ j < p.len() ∧ p[j] ≠ 93u8 ↓ left {
+    lo ≔ ⌥ literal(p, j) {
+      Ok(v) ↦ v,
+      Err(e) ↦ {
+        ⏎ Err(e);
+      },
+    };
+    j ← lo.1;
+    ⎇ j + 1usize < p.len() ∧ p[j] == 45u8 ∧ p[j + 1usize] ≠ 93u8 {
+      hi ≔ ⌥ literal(p, j + 1usize) {
+        Ok(v) ↦ v,
+        Err(e) ↦ {
+          ⏎ Err(e);
+        },
+      };
+      ⎇ hi.0 < lo.0 {
+        ⏎ Err(j);
+      } ⇝ { }
+      hit ← hit ∨ lo.0 ≤ c ∧ c ≤ hi.0;
+      j ← hi.1;
+    } ⇝ {
+      hit ← hit ∨ c == lo.0;
+    }
+    left ← left - 1usize;
+  }
+  ⎇ j == start ∨ j == p.len() { Err(i) } ⇝ { Ok((hit ≠ neg, j + 1usize)) }
+}
+
+// Kiểm toàn mẫu trước. Chỉ thử lại từ sao cuối, mỗi lần nuốt thêm một điểm mã.
+◈ ƒ matches(pattern: &str, name: &str) → Result<bool, usize> ! ∅ {
+  p ≔ pattern.as_bytes();
+  s ≔ name.as_bytes();
+  μi ≔ 0usize;
+  μleft ≔ p.len();
+  ⟳ left > 0usize ∧ i < p.len() ↓ left {
+    t ≔ ⌥ token(p, i, 0u32) {
+      Ok(v) ↦ v,
+      Err(e) ↦ {
+        ⏎ Err(e);
+      },
+    };
+    i ← t.1;
+    left ← left - 1usize;
+  }
+  i ← 0usize;
+  μj ≔ 0usize;
+  μretry ≔ 0usize;
+  μafter ≔ 0usize;
+  μtries ≔ s.len() + 1usize;
+  ⟳ tries > 0usize ↓ tries {
+    μok ≔ true;
+    μbudget ≔ p.len();
+    ⟳ ok ∧ i < p.len() ∧ budget > 0usize ↓ budget {
+      ⎇ p[i] == 42u8 {
+        i ← i + 1usize;
+        after ← i;
+        retry ← j;
+      } ⇝ {
+        ⎇ j == s.len() {
+          ok ← false;
+        } ⇝ {
+          ch ≔ scalar(s, j);
+          t ≔ ⌥ token(p, i, ch.0) {
+            Ok(v) ↦ v,
+            Err(e) ↦ {
+              ⏎ Err(e);
+            },
+          };
+          ok ← t.0;
+          i ← t.1;
+          j ← ch.1;
+        }
+      }
+      budget ← budget - 1usize;
+    }
+    ⎇ ok ∧ j == s.len() {
+      ⏎ Ok(true);
+    } ⇝ { }
+    ⎇ after == 0usize ∨ retry == s.len() {
+      ⏎ Ok(false);
+    } ⇝ { }
+    retry ← scalar(s, retry).1;
+    j ← retry;
+    i ← after;
+    tries ← tries - 1usize;
+  }
+  Ok(false)
+}

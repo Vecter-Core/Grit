@@ -1,13 +1,13 @@
 //! Biến region và ràng buộc outlives của một thân MIR (ADR-023 §1, §4, §10–11).
 //!
 //! `a : b` nghĩa là `a` outlives `b`: giá trị(`b`) ⊆ giá trị(`a`). Mỗi vị trí region của một place là một "bó" (`Vec<usize>`)
-//! — thường chỉ một biến; trường của ADT là bó chứa MỌI region của ADT (Ty không có ánh xạ trường → tham số lifetime), nên
-//! khi đọc trường mọi region của ADT outlive giá trị đọc, khi ghi giá trị outlive mọi region của ADT (chặt hơn, sound).
+//! — thường chỉ một biến; vùng của một trường ADT là đúng các vị trí của ADT mà khai báo trường nhắc tới (ADR-023 §15).
 use gt_mir::types::{const_ty, region_slots};
 use gt_mir::*;
 use gt_span::Span;
-use gt_types::{AdtKind, GParam, ParamId, RegionRef, SELF_INDEX, Ty, TypeDb, TypesOutput};
-use std::collections::BTreeMap;
+use gt_types::{AdtDef, AdtKind, GParam, ParamId, RegionRef, SELF_INDEX, Ty, TypeDb, TypesOutput};
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// BỘ ĐẾM ĐO ĐẠC cho test (không ảnh hưởng kết quả): số lần đường "bảo thủ" dự phòng được dùng cho lời gọi `Fn`/`TraitMethod`
@@ -26,6 +26,12 @@ pub fn defensive_counters() -> (usize, usize) {
         RELATE_MISMATCHES.load(Ordering::Relaxed),
     )
 }
+
+/// Số nút kiểu tối đa mà `wf_index` duyệt cho một kiểu (trường của ADT lồng nhau có thể nở theo cấp số nhân).
+const WF_MAX_NODES: u32 = 4096;
+
+/// Cặp chỉ số vị trí vùng `(sống lâu hơn, ngắn hơn)` mà một kiểu hứa; `None` khi kiểu quá lớn.
+type WfPairs = Option<Rc<[(usize, usize)]>>;
 
 pub(crate) type Slots = Vec<Vec<usize>>;
 
@@ -46,11 +52,16 @@ pub(crate) struct Gen<'a> {
     /// Region phổ quát (chữ ký của chính hàm này): biến → tên. Phần tử 0 là `'static`.
     pub univ: Vec<(usize, RegionRef)>,
     univ_map: BTreeMap<RegionRef, usize>,
+    /// ADR-023 §16: `(a, b)` nghĩa là `a : b` được hứa bởi kiểu tham số (`&'b S<'a>`); đã đóng bắc cầu sau `setup_universals`.
+    pub implied: BTreeSet<(usize, usize)>,
+    wf_cache: BTreeMap<Ty, WfPairs>,
     pub cons: Vec<Cons>,
     adt_inv: BTreeMap<gt_resolve::DefId, bool>,
     /// ADT đang tính `adt_invariant` (chặn vòng) và chỉ số thấp nhất của nút ngăn xếp bị cạnh lùi chạm tới (V3-43)
     adt_stack: Vec<gt_resolve::DefId>,
     adt_low: usize,
+    /// Kết quả của `adt_variance`.
+    adt_var: BTreeMap<gt_resolve::DefId, Rc<[bool]>>,
     /// Lần đầu một chốt chặn phòng thủ bị chạm tới ⇒ ICE (fail-closed, nguyên tắc P3): `check_body` báo E9901 thay vì kết luận.
     pub ice: Option<String>,
     pub restricted_fn: Option<(Span, &'static str)>,
@@ -58,6 +69,110 @@ pub(crate) struct Gen<'a> {
     /// đột biến đang chọn (chỉ có khi bật feature `mutant-probe`)
     #[cfg(feature = "mutant-probe")]
     pub mutant: Mutant,
+}
+
+/// Một lượt duyệt các trường của `adt` cho `Gen::adt_variance`.
+struct VarianceWalk<'x> {
+    db: &'x TypeDb,
+    adt: &'x AdtDef,
+    /// tham số `k` đứng ở một vị trí bất biến
+    inv: Vec<bool>,
+    /// tham số `k` có được nhắc tới
+    seen: Vec<bool>,
+    /// các ADT gặp trong trường
+    adts: Vec<gt_resolve::DefId>,
+    known: &'x BTreeMap<gt_resolve::DefId, Vec<bool>>,
+    solved: &'x BTreeMap<gt_resolve::DefId, Rc<[bool]>>,
+    /// đột biến M238: không ghi nhận gì ở dưới `&`
+    loose_ref: bool,
+    muted: bool,
+}
+
+impl VarianceWalk<'_> {
+    /// `false`: số vùng ghi ở trường không khớp kiểu của nó.
+    fn fields(&mut self) -> bool {
+        let adt = self.adt;
+        let fields: Vec<(&Ty, &[RegionRef])> = match &adt.kind {
+            AdtKind::Struct(fs) => fs.iter().map(|f| (&f.ty, &f.regions[..])).collect(),
+            AdtKind::Enum(vs) => {
+                if vs.iter().any(|v| v.fields.len() != v.regions.len()) {
+                    return false;
+                }
+                let pairs = vs.iter().flat_map(|v| v.fields.iter().zip(&v.regions));
+                pairs.map(|(t, r)| (t, &r[..])).collect()
+            }
+        };
+        fields.into_iter().all(|(t, regions)| {
+            let mut at = regions.iter();
+            self.ty(t, &mut at, false) && at.next().is_none()
+        })
+    }
+
+    fn mark(&mut self, k: Option<usize>, inv: bool) {
+        if let Some(k) = k {
+            self.seen[k] = true;
+            self.inv[k] |= inv && !self.muted;
+        }
+    }
+
+    fn region(&mut self, r: Option<&RegionRef>, inv: bool) -> bool {
+        match r {
+            Some(RegionRef::Named(n)) => {
+                let k = self.adt.lt_names.iter().position(|x| x == n);
+                self.mark(k, inv);
+                k.is_some()
+            }
+            Some(RegionRef::Static) => true,
+            Some(RegionRef::Anon(_)) | None => false,
+        }
+    }
+
+    fn ty(&mut self, t: &Ty, at: &mut std::slice::Iter<'_, RegionRef>, inv: bool) -> bool {
+        match t {
+            Ty::Ref(m, i) => {
+                let ok = self.region(at.next(), inv);
+                let muted = self.muted;
+                self.muted |= self.loose_ref && !*m;
+                let ok = ok && self.ty(i, at, inv || *m);
+                self.muted = muted;
+                ok
+            }
+            // con trỏ thô và kiểu hàm: cả ADT bất biến
+            Ty::RawPtr(_, i) => {
+                self.inv.fill(true);
+                self.ty(i, at, true)
+            }
+            Ty::Fn(..) => {
+                self.inv.fill(true);
+                true
+            }
+            Ty::Array(i, _) | Ty::Slice(i) => self.ty(i, at, inv),
+            Ty::Tuple(v) => v.iter().all(|x| self.ty(x, at, inv)),
+            Ty::Adt(d, args) => {
+                self.adts.push(*d);
+                let Some(lts) = self.db.adts.get(d).map(|a| a.lt_names.len()) else {
+                    return false;
+                };
+                // chưa có bảng (lượt đầu) = chưa biết bất biến: điểm bất động đi lên từ đó
+                let table = match (self.solved.get(d), self.known.get(d)) {
+                    (Some(v), _) => v.to_vec(),
+                    (None, Some(v)) => v.clone(),
+                    (None, None) => vec![false; lts + args.len()],
+                };
+                table.len() == lts + args.len()
+                    && (0..lts).all(|k| self.region(at.next(), inv || table[k]))
+                    && (args.iter().zip(&table[lts..])).all(|(a, i)| self.ty(a, at, inv || *i))
+            }
+            Ty::Param(p) => {
+                let k = self.adt.generics.iter().position(|g| g.id == *p);
+                self.mark(k.map(|k| self.adt.lt_names.len() + k), inv);
+                k.is_some()
+            }
+            // không có vùng, tham số hay kiểu con; liệt kê hết để biến thể mới buộc phải được xử lý ở đây
+            Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Str => true,
+            Ty::Never | Ty::Infer(_) | Ty::Err => true,
+        }
+    }
 }
 
 fn flat(s: &Slots) -> Vec<usize> {
@@ -74,7 +189,7 @@ pub enum Mutant {
     /// bản gốc
     #[default]
     None,
-    /// 238: `ty_invariant` coi `&T` là hiệp biến (LỎNG hơn: đối chứng dương, phải bị bắt)
+    /// 238: `ty_invariant` và `adt_variance` coi `&T` là hiệp biến (LỎNG hơn: đối chứng dương, phải bị bắt)
     M238,
     /// 361: `Rvalue::Repeat` quan hệ hai chiều (CHẶT hơn)
     M361,
@@ -110,10 +225,13 @@ impl<'a> Gen<'a> {
             static_r: n,
             univ: vec![(n, RegionRef::Static)],
             univ_map: BTreeMap::new(),
+            implied: BTreeSet::new(),
+            wf_cache: BTreeMap::new(),
             cons: Vec::new(),
             adt_inv: BTreeMap::new(),
             adt_stack: Vec::new(),
             adt_low: usize::MAX,
+            adt_var: BTreeMap::new(),
             ice: None,
             restricted_fn: None,
             cur: (None, body.span),
@@ -123,6 +241,12 @@ impl<'a> Gen<'a> {
         g.univ_map.insert(RegionRef::Static, n);
         g.setup_universals();
         g.trait_fn_types();
+        for l in &body.locals {
+            let slots: Vec<usize> = l.regions.iter().map(|r| r.0 as usize).collect();
+            g.cur = (None, l.span);
+            g.require_wf(&l.ty, &slots);
+        }
+        g.cur = (None, body.span);
         g
     }
 
@@ -179,8 +303,10 @@ impl<'a> Gen<'a> {
     fn setup_universals(&mut self) {
         let rsig = self.t.regions.get(&self.body.sig_node).cloned();
         let body = self.body;
+        let mut implied = Vec::new();
         for i in 1..=body.arg_count {
             let regs = &body.locals[i].regions;
+            let mut us = Vec::new();
             let refs: &[RegionRef] = rsig
                 .as_ref()
                 .and_then(|s| s.inputs.get(i - 1))
@@ -197,9 +323,12 @@ impl<'a> Gen<'a> {
                     }
                 };
                 self.alias(r.0 as usize, u);
+                us.push(u);
             }
+            implied.extend(self.assume_wf(&body.locals[i].ty, &us));
         }
         let outs: Vec<RegionRef> = rsig.map_or_else(Vec::new, |s| s.output.clone());
+        let mut ret = Vec::new();
         for (k, r) in body.locals[0].regions.iter().enumerate() {
             let u = if body.kind == BodyKind::Fn {
                 match outs.get(k) {
@@ -215,6 +344,30 @@ impl<'a> Gen<'a> {
                 self.static_r
             };
             self.alias(r.0 as usize, u);
+            ret.push(u);
+        }
+        // Lời hứa của kiểu trả về dùng được vì nơi gọi giữ nó; trừ cặp đòi `'static`: gọi qua giá trị hàm hay qua trait (impl được trả `'static`
+        // chỗ trait không ghi) thì nơi gọi không thấy. Mọi khác biệt khác giữa impl và trait đã bị E0311.
+        if body.kind == BodyKind::Fn {
+            let out = self.assume_wf(&body.locals[0].ty, &ret);
+            implied.extend(out.into_iter().filter(|(_, b)| *b != self.static_r));
+        }
+        self.implied = implied.into_iter().filter(|(a, b)| a != b).collect();
+        loop {
+            let more: Vec<(usize, usize)> = self
+                .implied
+                .iter()
+                .flat_map(|(a, b)| {
+                    self.implied
+                        .range((*b, 0)..=(*b, usize::MAX))
+                        .map(move |(_, c)| (*a, *c))
+                })
+                .filter(|p| p.0 != p.1 && !self.implied.contains(p))
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            self.implied.extend(more);
         }
     }
 
@@ -302,8 +455,8 @@ impl<'a> Gen<'a> {
                     slots = slots.into_iter().skip(off).take(n).collect();
                     ty = fty.clone();
                 }
-                (PlaceElem::Field(i, fty), Ty::Adt(d, _)) => {
-                    slots = self.field_slots(d, variant, *i as usize, fty, &slots);
+                (PlaceElem::Field(i, fty), Ty::Adt(d, args)) => {
+                    slots = self.field_slots(d, &args, variant, *i as usize, fty, &slots);
                     variant = 0;
                     ty = fty.clone();
                 }
@@ -327,54 +480,65 @@ impl<'a> Gen<'a> {
         (slots, ty, derefs)
     }
 
-    // ADR-023 §12. walk mở rộng T theo kiểu đã thế, không tiêu thụ slot khai báo cho T.
+    /// ADR-023 §15. Vùng của một trường: mỗi vị trí vùng trong kiểu KHAI BÁO của trường là một lifetime của ADT, `'static`, hay nằm trong một tham số
+    /// kiểu; lấy đúng vị trí tương ứng của `parent`. `walk` đi trên biến giả rồi tra ngược, nên cách đếm vị trí chỉ có một nơi.
     fn field_slots(
         &mut self,
         d: gt_resolve::DefId,
+        args: &[Ty],
         variant: usize,
         index: usize,
         inst: &Ty,
         parent: &Slots,
     ) -> Slots {
-        let field = self.db.adts.get(&d).and_then(|a| match &a.kind {
+        let db = self.db;
+        let Some(adt) = db.adts.get(&d) else {
+            self.defend("thiếu khai báo ADT");
+            return Vec::new();
+        };
+        let field = match &adt.kind {
             AdtKind::Struct(fs) if variant == 0 => fs.get(index).map(|f| (&f.ty, &f.regions)),
             AdtKind::Enum(vs) => vs
                 .get(variant)
                 .and_then(|v| v.fields.get(index).zip(v.regions.get(index))),
-            _ => None,
-        });
+            AdtKind::Struct(_) => None,
+        };
         let Some((decl, regions)) = field else {
             self.defend("thiếu khai báo trường ADT");
             return Vec::new();
         };
+        let mut at = parent.iter();
+        let mut back: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        let mut names = BTreeMap::new();
+        for l in &adt.lt_names {
+            let v = self.fresh();
+            names.insert(RegionRef::Named(l.clone()), v);
+            back.extend(at.next().map(|s| (v, s.clone())));
+        }
+        let mut pvars: BTreeMap<ParamId, Vec<usize>> = BTreeMap::new();
+        for (g, a) in adt.generics.iter().zip(args) {
+            let vs: Vec<usize> = (0..self.nslots(a)).map(|_| self.fresh()).collect();
+            for v in &vs {
+                back.extend(at.next().map(|s| (*v, s.clone())));
+            }
+            pvars.insert(g.id, vs);
+        }
+        back.insert(self.static_r, vec![self.static_r]);
         let mut pos = regions.iter();
         let mut vars = Vec::new();
-        if !self.walk(
-            decl,
-            inst,
-            &mut pos,
-            &mut BTreeMap::new(),
-            &mut BTreeMap::new(),
-            &mut vars,
-        ) || pos.next().is_some()
+        if at.next().is_some()
+            || !self.walk(decl, inst, &mut pos, &mut names, &mut pvars, &mut vars)
+            || pos.next().is_some()
             || vars.len() != self.nslots(inst)
         {
             self.defend("vùng trường ADT không khớp");
             return Vec::new();
         }
-        let bundle = flat(parent);
-        vars.into_iter()
-            .map(|r| {
-                if r == self.static_r {
-                    vec![self.static_r]
-                } else {
-                    if bundle.is_empty() {
-                        self.defend("bó vùng trống cho trường không static");
-                    }
-                    bundle.clone()
-                }
-            })
-            .collect()
+        let out: Option<Slots> = vars.iter().map(|v| back.get(v).cloned()).collect();
+        out.unwrap_or_else(|| {
+            self.defend("trường nhắc vùng không phải của ADT");
+            Vec::new()
+        })
     }
 
     /// ADR-023 §14 khi DỰNG ADT: trường kiểu hàm nhắc tham số kiểu buộc bó vùng của ADT thành một (ADT có trường hàm là bất biến).
@@ -606,6 +770,7 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// ADT có vị trí có thể NHẬN tham chiếu không (`sink_types`/`fn_use`, FB-C36). Cố ý thô theo cấp ADT; quan hệ kiểu dùng `adt_variance`.
     fn adt_invariant(&mut self, d: gt_resolve::DefId) -> bool {
         // V3-43: cạnh lùi của chu trình ADT coi là `false` (điểm bất động nhỏ nhất) nhưng kết quả của nút nằm TRONG chu trình
         // (phụ thuộc nút ngoài đang tính) KHÔNG được ghi nhớ — nếu không, `B` trong `A → B → A` bị đóng băng `false` dù `A` bất biến.
@@ -661,6 +826,212 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// ADR-023 §18. Tham số nào của ADT bất biến: các lifetime rồi các tham số kiểu, theo thứ tự khai báo. `&!'a T` hiệp biến theo `'a` và bất
+    /// biến theo mọi vùng trong `T`. Điểm bất động nhỏ nhất trên MỌI ADT chạm tới được từ `d`, nên chu trình không cần xử lý riêng (V3-43).
+    fn adt_variance(&mut self, d: gt_resolve::DefId) -> Rc<[bool]> {
+        if let Some(v) = self.adt_var.get(&d) {
+            return v.clone();
+        }
+        let db = self.db;
+        let mut table: BTreeMap<gt_resolve::DefId, Vec<bool>> = BTreeMap::new();
+        let mut todo = vec![d];
+        while let Some(x) = todo.pop() {
+            if table.contains_key(&x) || self.adt_var.contains_key(&x) {
+                continue;
+            }
+            let Some(adt) = db.adts.get(&x) else {
+                // ADT không có định nghĩa ⇒ KHÔNG được coi là hiệp biến (nới) — FAIL_OPEN_AUDIT B3
+                self.defend("adt_variance: ADT không có trong cơ sở kiểu");
+                return Rc::from([true]);
+            };
+            // mutability bên trong: ghi được qua `&` nên MỌI vị trí region bên trong bất biến, kể cả khi chỉ có `&` tới nó (điều kiện cứng Giang 2026-10-07)
+            let mut v = VarianceWalk {
+                db,
+                adt,
+                inv: vec![
+                    adt.lang.is_some_and(gt_types::Lang::interior_mutable);
+                    adt.lt_names.len() + adt.generics.len()
+                ],
+                seen: vec![false; adt.lt_names.len() + adt.generics.len()],
+                adts: Vec::new(),
+                known: &BTreeMap::new(),
+                solved: &self.adt_var,
+                loose_ref: probe!(self, M238),
+                muted: false,
+            };
+            let ok = v.fields();
+            // tham số không trường nào nhắc tới: không suy ra được gì ⇒ bất biến
+            let inv = v.inv.iter().zip(&v.seen).map(|(i, s)| *i || !*s);
+            let inv: Vec<bool> = inv.collect();
+            todo.extend(v.adts);
+            if !ok {
+                self.defend("adt_variance: vùng của trường không khớp kiểu khai báo");
+                return Rc::from([true]);
+            }
+            table.insert(x, inv);
+        }
+        loop {
+            let mut next = table.clone();
+            for (x, inv) in &mut next {
+                let mut v = VarianceWalk {
+                    db,
+                    adt: &db.adts[x],
+                    inv: std::mem::take(inv),
+                    seen: vec![false; table[x].len()],
+                    adts: Vec::new(),
+                    known: &table,
+                    solved: &self.adt_var,
+                    loose_ref: probe!(self, M238),
+                    muted: false,
+                };
+                v.fields();
+                *inv = v.inv;
+            }
+            if next == table {
+                break;
+            }
+            table = next;
+        }
+        let solved = table.into_iter().map(|(x, v)| (x, Rc::from(v)));
+        self.adt_var.extend(solved);
+        self.adt_var[&d].clone()
+    }
+
+    /// ADR-023 §16. `&'b T` chỉ tồn tại khi mọi vùng trong `T` sống ít nhất bằng `'b`: các cặp `(vùng trong, 'b)` của một kiểu, kể cả trong
+    /// trường của ADT, theo chỉ số vị trí vùng. Con trỏ thô, kiểu hàm và trường đòi `'static` không hứa gì. `None`: kiểu quá lớn để duyệt hết.
+    fn wf_index(&mut self, ty: &Ty) -> WfPairs {
+        if let Some(p) = self.wf_cache.get(ty) {
+            return p.clone();
+        }
+        // chỉ số vị trí được dời lên cao để không lẫn với biến region thật (`'static`) mà `field_slots` trả về
+        const ID: usize = usize::MAX / 2;
+        let slots: Slots = (0..self.nslots(ty)).map(|k| vec![ID + k]).collect();
+        let (n, cons, restricted) = (self.n, self.cons.len(), self.restricted_fn);
+        let mut out = BTreeSet::new();
+        let mut left = WF_MAX_NODES;
+        self.wf_walk(ty, &slots, &mut Vec::new(), &mut left, &mut out);
+        // `field_slots` chỉ được dùng để tra vị trí: biến tạm và ràng buộc của kiểu hàm trong trường không thuộc chỗ này
+        self.n = n;
+        self.cons.truncate(cons);
+        self.restricted_fn = restricted;
+        let pairs = (left > 0).then(|| {
+            out.into_iter()
+                .filter(|(a, b)| a != b && *a >= ID && *b >= ID)
+                .map(|(a, b)| (a - ID, b - ID))
+                .collect()
+        });
+        self.wf_cache.insert(ty.clone(), pairs.clone());
+        pairs
+    }
+
+    fn wf_walk(
+        &mut self,
+        ty: &Ty,
+        slots: &[Vec<usize>],
+        open: &mut Vec<gt_resolve::DefId>,
+        left: &mut u32,
+        out: &mut BTreeSet<(usize, usize)>,
+    ) {
+        // dưới hai vị trí thì không có cặp nào
+        if slots.len() < 2 || *left == 0 {
+            return;
+        }
+        *left -= 1;
+        match ty {
+            Ty::Ref(_, inner) => {
+                for s in slots[1..].iter().flatten() {
+                    out.extend(slots[0].iter().map(|r| (*s, *r)));
+                }
+                self.wf_walk(inner, &slots[1..], open, left, out);
+            }
+            Ty::Tuple(ts) => self.wf_each(ts, slots, open, left, out),
+            Ty::Array(t, _) | Ty::Slice(t) => self.wf_walk(t, slots, open, left, out),
+            Ty::Adt(d, args) => {
+                let own = slots.len() - args.iter().map(|a| self.nslots(a)).sum::<usize>();
+                self.wf_each(args, &slots[own..], open, left, out);
+                if open.contains(d) {
+                    return;
+                }
+                open.push(*d);
+                let parent = slots.to_vec();
+                let variants = match self.db.adts.get(d).map(|a| &a.kind) {
+                    Some(AdtKind::Enum(vs)) => vs.len(),
+                    Some(AdtKind::Struct(_)) => 1,
+                    None => {
+                        self.defend("wf_walk: ADT không có trong cơ sở kiểu");
+                        return;
+                    }
+                };
+                for v in 0..variants {
+                    let fields = gt_mir::types::variant_fields(self.db, *d, v as u32, args);
+                    for (i, f) in fields.iter().enumerate() {
+                        if self.nslots(f) >= 2 {
+                            let fs = self.field_slots(*d, args, v, i, f, &parent);
+                            self.wf_walk(f, &fs, open, left, out);
+                        }
+                    }
+                }
+                open.pop();
+            }
+            // không hứa gì về vùng bên trong
+            Ty::RawPtr(..) | Ty::Fn(..) => {}
+            Ty::Int(_)
+            | Ty::Float(_)
+            | Ty::Bool
+            | Ty::Char
+            | Ty::Str
+            | Ty::Never
+            | Ty::Param(_)
+            | Ty::Infer(_)
+            | Ty::Err => {
+                self.defend("wf_walk: kiểu không có vùng mà có vị trí vùng");
+            }
+        }
+    }
+
+    fn wf_each(
+        &mut self,
+        ts: &[Ty],
+        slots: &[Vec<usize>],
+        open: &mut Vec<gt_resolve::DefId>,
+        left: &mut u32,
+        out: &mut BTreeSet<(usize, usize)>,
+    ) {
+        let mut o = 0;
+        for t in ts {
+            let n = self.nslots(t);
+            self.wf_walk(t, &slots[o..o + n], open, left, out);
+            o += n;
+        }
+    }
+
+    /// Lời hứa của một kiểu trong chữ ký của chính hàm này. Kiểu quá lớn: không dùng lời hứa nào.
+    fn assume_wf(&mut self, ty: &Ty, slots: &[usize]) -> Vec<(usize, usize)> {
+        self.wf_index(ty).map_or_else(Vec::new, |p| {
+            p.iter().map(|(a, b)| (slots[*a], slots[*b])).collect()
+        })
+    }
+
+    /// Đòi kiểu của một giá trị giữ mọi lời hứa của nó. Kiểu quá lớn: đồng nhất mọi vùng, tức là chặt hơn mọi lời hứa.
+    fn require_wf(&mut self, ty: &Ty, slots: &[usize]) {
+        if slots.len() != self.nslots(ty) {
+            self.defend("require_wf: số vị trí vùng không khớp kiểu");
+            return;
+        }
+        match self.wf_index(ty) {
+            Some(p) => {
+                for (a, b) in p.iter() {
+                    self.add(slots[*a], slots[*b]);
+                }
+            }
+            None => {
+                for w in slots.windows(2) {
+                    self.alias(w[0], w[1]);
+                }
+            }
+        }
+    }
+
     /// `src` → `dst` (src outlives dst ở vị trí hiệp biến; hai chiều ở vị trí bất biến).
     fn relate(&mut self, ty: &Ty, src: &[Vec<usize>], dst: &[Vec<usize>], inv: bool) {
         if src.len() != dst.len() {
@@ -697,18 +1068,20 @@ impl<'a> Gen<'a> {
                     self.defend("relate: ADT không có trong cơ sở kiểu");
                     return;
                 };
-                let invariant = inv || self.adt_invariant(*d);
+                let variance = self.adt_variance(*d);
+                // thiếu mục (ADT hỏng, đã báo lỗi nội bộ) ⇒ bất biến
+                let invariant = |k: usize| inv || variance.get(k) != Some(&false);
                 for i in 0..lt.min(src.len()) {
                     self.outl(&src[i], &dst[i]);
-                    if invariant {
+                    if invariant(i) {
                         self.outl(&dst[i], &src[i]);
                     }
                 }
                 let mut o = lt;
-                for a in args {
+                for (k, a) in args.iter().enumerate() {
                     let n = self.nslots(a);
                     if o + n <= src.len() {
-                        self.relate(a, &src[o..o + n], &dst[o..o + n], invariant);
+                        self.relate(a, &src[o..o + n], &dst[o..o + n], invariant(lt + k));
                     } else {
                         self.defend("relate: đối số kiểu vượt số vị trí region");
                     }
@@ -830,12 +1203,13 @@ impl<'a> Gen<'a> {
                         self.defend("số trường khi dựng ADT không khớp");
                         return;
                     }
-                    let invariant = self.adt_invariant(*d) || self.ty_invariant(&dty);
                     self.adt_fn_fields(*d, *v as usize, args, &dslots);
                     for (i, (op, ty)) in ops.iter().zip(fields).enumerate() {
                         let src = self.operand_slots(op);
-                        let dst = self.field_slots(*d, *v as usize, i, &ty, &dslots);
-                        self.relate(&ty, &src, &dst, invariant);
+                        let dst = self.field_slots(*d, args, *v as usize, i, &ty, &dslots);
+                        // giá trị mới dựng chưa có bí danh: từng trường là một phép gán, chỗ bất biến BÊN TRONG kiểu của trường vẫn do `relate` đòi hai chiều.
+                        // Kiểu của cả ADT bất biến không làm trường `&'a str` bất biến (`I { v: Vec::new(a), key: "" }`)
+                        self.relate(&ty, &src, &dst, false);
                     }
                 }
             },
@@ -1016,7 +1390,7 @@ impl<'a> Gen<'a> {
         let mut names: BTreeMap<RegionRef, usize> = BTreeMap::new();
         let mut pvars: BTreeMap<ParamId, Vec<usize>> = BTreeMap::new();
         let mut inst_params: Vec<Ty> = Vec::new();
-        let mut lists: Vec<Slots> = Vec::new();
+        let mut lists: Vec<Vec<usize>> = Vec::new();
         for (d, pos) in declared.iter().zip(&rsig.inputs) {
             let it = sub(d);
             let mut iter = pos.iter();
@@ -1027,7 +1401,7 @@ impl<'a> Gen<'a> {
                 return self.defend("call_sig/walk: chữ ký không ánh xạ được");
             }
             inst_params.push(it);
-            lists.push(out.into_iter().map(|v| vec![v]).collect());
+            lists.push(out);
         }
         let ret_inst = sub(&sig.ret);
         let mut iter = rsig.output.iter();
@@ -1060,9 +1434,13 @@ impl<'a> Gen<'a> {
                 }
             }
         }
+        // ADR-023 §16: thân được dùng lời hứa ngầm của kiểu tham số, nên nơi gọi phải giữ nó, cả với kiểu trả về
         for ((it, l), a) in inst_params.iter().zip(&lists).zip(arg_slots) {
-            self.relate(it, a, l, false);
+            let ls: Slots = l.iter().map(|v| vec![*v]).collect();
+            self.relate(it, a, &ls, false);
+            self.require_wf(it, l);
         }
+        self.require_wf(&ret_inst, &rout);
         let rl: Slots = rout.into_iter().map(|v| vec![v]).collect();
         self.relate(&ret_inst, &rl, dslots, probe!(self, M591));
         true

@@ -81,6 +81,8 @@ pub(crate) struct Builder<'t> {
     pub(crate) at: (Span, NodeId),
     /// nút đang được ép unsize (chặn đệ quy: phần hạ bên trong của chính nút đó không ép lại)
     pub(crate) unsize_busy: std::collections::BTreeSet<NodeId>,
+    /// Biến đích mà mọi giá trị ghi vào nó đứng ở điểm ép kiểu: chỗ trả về và `x: T ≔ …` có chú thích.
+    pub(crate) coerced_dest: std::collections::BTreeSet<Local>,
 }
 
 impl<'t> Builder<'t> {
@@ -130,6 +132,7 @@ impl<'t> Builder<'t> {
             pending_loop: None,
             at: (span, node),
             unsize_busy: std::collections::BTreeSet::new(),
+            coerced_dest: std::collections::BTreeSet::from([RETURN_PLACE]),
         }
     }
 
@@ -431,10 +434,6 @@ impl<'t> Builder<'t> {
     /// `⏎ e`: ghi `_0`, thoát MỌI frame (kể cả drop tham số), `return`.
     pub(crate) fn ret(&mut self, e: Option<&Expr>) -> R<()> {
         match e {
-            Some(e) if self.is_unique_ref_place(e)? => {
-                let op = self.as_coerced_operand(e)?;
-                self.assign(Place::local(RETURN_PLACE), Rvalue::Use(op));
-            }
             Some(e) => self.expr_into(&Place::local(RETURN_PLACE), e)?,
             None => self.assign(
                 Place::local(RETURN_PLACE),

@@ -239,3 +239,70 @@ fn every_std_function_matches_the_independent_rust_model_in_three_sources() {
         assert!(*pr >= 30, "{n}: chỉ {pr} chương trình (< 30)");
     }
 }
+
+#[test]
+fn numeric_extrema_prove_progress() {
+    let mut good = String::new();
+    let mut bad = String::new();
+    for ty in ["i32", "i64", "u64", "usize"] {
+        for op in ["min", "max"] {
+            let caller = |a: &str, b: u32| {
+                format!(
+                    "ƒ step_{op}_{ty}(start: {ty}) ! ∅ {{ μn ≔ start; ⟳ n > 0{ty} ↓ n {{ n ← n - std::{op}_{ty}({a}, {b}{ty}); }} }}\n"
+                )
+            };
+            good += &caller("n", 30);
+            let zero = format!("0{ty}");
+            bad += &caller(if op == "min" { "n" } else { &zero }, 0);
+        }
+    }
+    let res = check(&inputs(&good), &Options::default()).unwrap();
+    assert!(res.verdict.allows_output());
+    if res.verdict.allows_output() {
+        let report = res.checks_report.as_ref().unwrap();
+        assert!(!report.kept.iter().any(|c| c.kind == "post"
+            && c.status == "kept_not_proven"
+            && (c.func.starts_with("std::min_") || c.func.starts_with("std::max_"))));
+    }
+    let res = check(&inputs(&bad), &Options::default()).unwrap();
+    assert!(!res.verdict.allows_output());
+    assert_eq!(
+        res.report
+            .diagnostics
+            .iter()
+            .filter(|d| d.code.as_str() == "E0702")
+            .count(),
+        8
+    );
+}
+
+#[test]
+fn numeric_extrema_match_rust() {
+    let mut seed = 42u64;
+    let mut next = || {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+        seed
+    };
+    let mut src = String::from("ƒ main() → u64 ! ∅ { μerrors_ ≔ 0u64;\n");
+    macro_rules! compare {
+        ($ty:ty) => {{
+            let (lo,hi)=(<$ty>::MIN,<$ty>::MAX);
+            let lit=|x:$ty| {
+                let t=stringify!($ty);
+                if (x as i128)<0 { format!("(0{t} - {}{t} - 1{t})",-(x as i128+1)) } else {format!("{x}{t}")}
+            };
+            for (x,y) in [(lo,hi),(hi,lo),(lo,lo),(hi,hi),(0,0)].into_iter().chain((0..16).map(|_|(next() as $ty,next() as $ty))) {
+                for (op,want) in [("min",x.min(y)),("max",x.max(y))] {
+                    src+=&format!("⎇ std::{op}_{}({}, {}) != {} {{ errors_ ← errors_ + 1u64; }} ⇝ {{ }}\n",stringify!($ty),lit(x),lit(y),lit(want));
+                }
+            }
+        }};
+    }
+    compare!(i32);
+    compare!(i64);
+    compare!(u64);
+    compare!(usize);
+    src += "errors_ }";
+    let (mir, llvm) = run3(&src, "extrema", true).unwrap();
+    assert_eq!((mir.as_deref(), llvm.as_deref()), (Some("0"), Some("0")));
+}

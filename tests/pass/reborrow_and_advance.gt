@@ -1,0 +1,44 @@
+// expect: pass
+// note: gán đè con trỏ gỡ khoản vay đi qua nó; đuôi hàm, trường, phép gán và nhánh có chú thích tự mượn lại `&!T`.
+▢ Cur<'a> { rest: &'a [u8], seen: u32 }
+⊐<'a> Cur<'a> {
+  ƒ step(&!self) ! ∅ { ⎇ self.rest.len() > 0usize { self.rest ← &self.rest[1..]; self.seen ← self.seen +% 1; } ⇝ { } }
+  ƒ two(&!self) ! ∅ { ⎇ self.rest.len() > 0usize { self.rest ← &self.rest[1..]; } ⇝ { } self.step(); self.step(); }
+  ƒ count(&!self) → &!u32 ! ∅ { &!self.seen }
+}
+▢ Out<'a> { to: &!'a u32, n: u32 }
+⊐<'a> Out<'a> {
+  ƒ slot(&!self) → &!u32 ! ∅ { self.to }
+  ƒ pick(&!self, c: bool) → &!u32 ! ∅ { ⎇ c { self.to } ⇝ { &!self.n } }
+  ƒ sub(&!self) ! ∅ { o ≔ Out { to: self.to, n: 0u32 }; *o.to ← *o.to +% 1; *self.to ← *self.to +% 1; }
+}
+▢ Node<'a> { v: u32, next: Option<&!'a Node<'a>> }
+ƒ mark_last<'a>(n: &!'a Node<'a>) ! {div} {
+  μc ≔ n;
+  ⟳ { ⌥ &!c.next { Option::Some(x) ↦ { c ← &!**x; }, Option::None ↦ { ⊠; }, } }
+  c.v ← 9u32;
+}
+ƒ main() → i32 ! {div} {
+  data ≔ [1u8, 2u8, 3u8, 4u8];
+  μcur ≔ Cur { rest: &data, seen: 0u32 };
+  cur.two();
+  seen ≔ cur.count();
+  *seen ← *seen +% 1;
+  μtotal ≔ 0u32;
+  {
+    μo ≔ Out { to: &!total, n: 0u32 };
+    slot ≔ o.slot();
+    *slot ← 5u32;
+    o.sub();
+    yes ≔ o.pick(true);
+    *yes ← *yes +% 1;
+    no ≔ o.pick(false);
+    *no ← 1u32;
+    x: &!u32 ≔ ⎇ o.n == 1u32 { o.to } ⇝ { o.to };
+    *x ← *x +% 1;
+  };
+  μtail ≔ Node { v: 1u32, next: Option::None };
+  μhead ≔ Node { v: 2u32, next: Option::Some(&!tail) };
+  mark_last(&!head);
+  ⎇ cur.rest.len() == 1usize ∧ cur.seen == 3u32 ∧ total == 9u32 { 0 } ⇝ { 1 }
+}

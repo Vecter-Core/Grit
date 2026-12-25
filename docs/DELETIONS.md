@@ -618,3 +618,4 @@ Tệp này biến mất khỏi cây làm việc (không qua commit) ngày 2026-1
 
 - STATINT (2026-12-24, commit `test(STATINT): đối chiếu static với thông dịch MIR`, gốc `53bb6205`) chuyển nguyên văn `crates/gt-glirllvm/tests/data/glir_static_discarded.gt` và `crates/gt-glirllvm/tests/data/glir_static_place_parts.gt` vào `tests/pass/` để dùng trong corpus chung.
 - `crates/gt-driver/src/sha256.rs` (2026-12-24, gốc `2431e9b6`) chuyển nguyên văn sang `crates/gt-span/src/sha256.rs` để bản dev được tối ưu; `gt_driver::sha256` vẫn trỏ tới nó.
+| tests/fail/E0404_cell_adt_invariant_known_imprecision.gt | commit này (2026-12-25) | chuyển sang `tests/pass/borrow_cell_no_region_covariant_single.gt` (cùng chương trình, đổi kỳ vọng): Giang duyệt §15.4, ca này không còn là giới hạn |

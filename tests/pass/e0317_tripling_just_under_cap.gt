@@ -1,5 +1,5 @@
 // expect: pass
-// note: chuỗi 8 tầng, 3 kiểu mỗi tầng: sát dưới cận (9841 instance của f0..f8, không đệ quy; cận 10000)
+// note: chuỗi 8 tầng, 3 kiểu mỗi tầng: 9841 instance của f0..f8; cùng 158 của g, h và `main` là ĐÚNG cận 10000. `shl` có hợp đồng không generic nên không tính
 ƒ f0<T: Copy>(x: T) ! ∅ { f1((x, 1u8)); f1((x, 1u16)); f1((x, 1u32)); }
 ƒ f1<T: Copy>(x: T) ! ∅ { f2((x, 1u8)); f2((x, 1u16)); f2((x, 1u32)); }
 ƒ f2<T: Copy>(x: T) ! ∅ { f3((x, 1u8)); f3((x, 1u16)); f3((x, 1u32)); }
@@ -9,4 +9,16 @@
 ƒ f6<T: Copy>(x: T) ! ∅ { f7((x, 1u8)); f7((x, 1u16)); f7((x, 1u32)); }
 ƒ f7<T: Copy>(x: T) ! ∅ { f8((x, 1u8)); f8((x, 1u16)); f8((x, 1u32)); }
 ƒ f8<T: Copy>(x: T) ! ∅ { }
-ƒ main() ! ∅ { f0(1u8); }
+ƒ g0<T: Copy>(x: T) ! ∅ { g1((x, 1u8)); g1((x, 1u16)); }
+ƒ g1<T: Copy>(x: T) ! ∅ { g2((x, 1u8)); g2((x, 1u16)); }
+ƒ g2<T: Copy>(x: T) ! ∅ { g3((x, 1u8)); g3((x, 1u16)); }
+ƒ g3<T: Copy>(x: T) ! ∅ { g4((x, 1u8)); g4((x, 1u16)); }
+ƒ g4<T: Copy>(x: T) ! ∅ { g5((x, 1u8)); g5((x, 1u16)); }
+ƒ g5<T: Copy>(x: T) ! ∅ { g6((x, 1u8)); g6((x, 1u16)); }
+ƒ g6<T: Copy>(x: T) ! ∅ { }
+ƒ h0<T: Copy>(x: T) ! ∅ { h1((x, 1u8)); h1((x, 1u16)); }
+ƒ h1<T: Copy>(x: T) ! ∅ { h2((x, 1u8)); h2((x, 1u16)); }
+ƒ h2<T: Copy>(x: T) ! ∅ { h3((x, 1u8)); h3((x, 1u16)); }
+ƒ h3<T: Copy>(x: T) ! ∅ { h4((x, 1u8)); h4((x, 1u16)); }
+ƒ h4<T: Copy>(x: T) ! ∅ { }
+ƒ main() ! ∅ { shl(1u32, 1u32); f0(1u8); g0(1u8); h0(1u8); }

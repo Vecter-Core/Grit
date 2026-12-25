@@ -1583,6 +1583,18 @@ Nguồn: Codex soát lô `46af930c` (REVX-01). `■ A: u32 ≔ 7u32; ƒ get() �
 
 Trước sửa, `⊲ A.fetch_add(1u32, AtomicOrdering::SeqCst) == 0u32` qua kiểm tra và có thể tăng A khi chạy hậu điều kiện. Hiệu ứng `∅` không loại trừ ghi qua tham chiếu chung. M7 cần xét cả lời gọi gián tiếp, hằng và hàm huỷ trước khi xoá hoặc chèn kiểm tra. Hồi quy trong `tests/fail/E0902_purx_*.gt`, đối chứng đọc và gọi thuần trong `tests/pass/purx_*.gt`.
 
+### FB-PURX-2 (2026-12-24) — hợp đồng ghi biến của hàm bằng `←` hoặc `&!`
+
+Nguồn: Codex rà độc lập (REVC-01) thấy `⋈ p(&!x)` được nhận dù `p` ghi vào `x`; mở rộng khi tái hiện. FB-PURX-1 chỉ xét ghi qua mutability bên trong. **Bảo đảm bị vi phạm:** ngoài việc đổi hành vi chương trình, `⊲ { v ← 5u32; result < v }` làm bộ chứng minh tin `result < v` với `v` là đối số CŨ: `f(v)` trả 4, nơi gọi tính `v - r - 1u32` với `v = 0`, `--checks=proven` xoá kiểm tra tràn và trả 4294967291, trong khi `--checks=all` (mặc định, và mọi hồ sơ release) abort đúng.
+
+**Sửa:** `outside_write` (`gt-oblig/src/driver.rs`) báo E0902 khi hợp đồng gán hoặc mượn `&!` một biến không khai trong chính nó, hoặc khi `⋈` di chuyển biến đó. Biến khai trong hợp đồng vẫn ghi được. Hồi quy: mười mẫu `E0902_purx_{inv,pre,post}_*` (cả mười được nhận trước sửa), hai đối chứng `purx_local_writes`, `purx_reads_through_unique_reference`.
+
+### FB-WIDEN-1 (2026-12-24) — bộ phân tích M7 không hội tụ, từ chối oan sau 7–17 giây
+
+Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc check` chạy hơn hai phút. Rút gọn: `⟳ i < n ↓ n - i { e ≔ u as u8; i ← i + 1usize; }` với `u: i32`. **Không phải lỗi soundness** (fail-closed), nhưng chương trình đúng bị E0702 và cả thân hàm mất mọi chứng minh M7.
+
+**Nguyên nhân:** từ R9 §6b, phép hợp và widening làm chặt zone CŨ bằng khoảng. Widening ở đầu vòng bỏ một ràng buộc, lượt sau cạnh VÀO vòng lặp thêm lại nó với hằng lớn hơn, nên cận tăng mãi tới `MAX_BLOCK_STEPS`. **Sửa:** sau `TIGHT_VISITS` lần đổi của một khối, trạng thái cũ được giữ nguyên, chỉ trạng thái mới tới được làm chặt; mỗi ô zone chỉ nới ra. Hồi quy: `tests/pass/fixpoint_cast_in_loop.gt` (0,07 giây).
+
 ## FB-DEFREC-1 — thân mặc định đệ quy chưa ai gọi được nhận dù `↓` không giảm (2026-12-25, đã sửa)
 - **Mức:** kiểm thiếu trên mã chết. `⊐<X> T for W<X> { }` với thân mặc định `ƒ down(&self, n) ↓ n { … self.down(n + 1) … }` và `main` rỗng qua `check` (đo trên main `c03e8636`); trait chưa có impl cũng vậy. Gọi cụ thể thì bị E0703, nên theo mã không có đường chạy nào tới được vòng không dừng (suy luận, không vét cạn).
 - **Nguyên nhân:** cạnh "mẫu" của `own_head_target` được coi là gọi trực tiếp, nhưng M7 chỉ sinh nghĩa vụ giảm biến thể cho `Callee::Fn`.

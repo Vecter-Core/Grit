@@ -1,0 +1,13 @@
+// expect: fail E0404
+// note: ADR §15.4: A hiệp biến không được kéo theo B nằm trong Cell<B>
+▢ P<A, B> { a: A, c: Cell<B> }
+ƒ main() → u64 ! ∅ {
+  x ≔ 1u64;
+  z ≔ 3u64;
+  p ≔ P { a: &x, c: Cell::new(&z) };
+  {
+    y ≔ 2u64;
+    p.c.set(&y);
+  };
+  *p.c.get() + *p.a
+}

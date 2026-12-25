@@ -1,0 +1,4 @@
+// expect: fail E0406
+// note: gán `t4.1` không gỡ khoản vay đi qua `*t4.0`.
+ƒ gg(u: (&!u32, u32)) ! ∅ { μt4 ≔ u; r ≔ &!*t4.0; t4.1 ← 3u32; *t4.0 ← 1u32; *r ← 2u32; }
+ƒ main() ! ∅ { }

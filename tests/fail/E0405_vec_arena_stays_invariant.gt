@@ -1,0 +1,13 @@
+// expect: fail E0405
+// note: ADR §15.4 "KHÔNG nới Vec/RawPtr": Vec<'a, T> (có con trỏ thô) vẫn bất biến theo 'a, nên same() ép hai arena cùng vùng và arena trong chết khi v1 còn dùng
+ƒ same<'a>(p: &Vec<'a, u64>, q: &Vec<'a, u64>) ! ∅ { }
+ƒ main() → usize ! {mem} {
+  a1 ≔ Arena::new();
+  v1: Vec<u64> ≔ Vec::new(&a1);
+  {
+    a2 ≔ Arena::new();
+    v2: Vec<u64> ≔ Vec::new(&a2);
+    same(&v1, &v2);
+  };
+  v1.len()
+}

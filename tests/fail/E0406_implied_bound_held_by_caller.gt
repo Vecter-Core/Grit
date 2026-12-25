@@ -1,0 +1,5 @@
+// expect: fail E0406
+// note: ADR-023 §16: thân `peel` dùng lời hứa `'a` lâu hơn `'c`, nên nơi gọi giữ khoản vay `n` suốt `'c`.
+ƒ stash<'p, 'q>(ar: &'p Arena, b: &'q i32) → &'p &'q i32 ! {mem} { ar.alloc(b) }
+ƒ peel<'c, 'a>(x: &'c &'a i32) → &'c i32 ! ∅ { *x }
+ƒ main() → i32 ! {mem} { ar ≔ Arena::new(); μn ≔ 1; y ≔ stash(&ar, &n); z ≔ peel(y); n ← 2; *z }

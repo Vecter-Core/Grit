@@ -1,0 +1,6 @@
+// expect: fail E0404
+// note: ADR-023 §16: impl được trả `'static` chỗ trait ghi `'x`, nhưng thân không được suy ra `'y` sống mãi từ đó.
+⊏ Tk { ƒ tk<'x, 'y>(&self, v: &'y i32, c: &'static Cell<&'static i32>, k: &'static &'static i32) → &'x &'y i32 ! ∅; }
+▢ Z { }
+⊐ Tk for Z { ƒ tk<'x, 'y>(&self, v: &'y i32, c: &'static Cell<&'static i32>, k: &'static &'static i32) → &'static &'y i32 ! ∅ { c.set(v); k } }
+ƒ main() ! ∅ { }

@@ -1,0 +1,38 @@
+ƒ fail(err: &Cap<ErrOut>, row: usize, col: usize) → ! ! {io, div} {
+  err.write_u64(row as u64);
+  err.write_str(":");
+  err.write_u64(col as u64);
+  err.write_str("\n");
+  core::exit(2u32)
+}
+
+ƒ main() ! {io, mem, div} {
+  env ≔ root_env();
+  fs ≔ root_fs();
+  out ≔ root_out();
+  err ≔ root_err();
+  μa ≔ Arena::new();
+  μv ≔ Vec::new(&a);
+  query ≔ env.arg_count() == 3usize;
+  ⎇ ¬query ∧ env.arg_count() ≠ 2usize { core::exit(2u32) } ⇝ { }
+  q ≔ ⎇ query { env.arg(2usize) } ⇝ { "" };
+  b ≔ ⌥ fs.open(env.arg(1usize)) {
+    Ok(f) ↦ f.bytes(),
+    Err(_) ↦ core::exit(2u32),
+  };
+  text ≔ ⌥ Text::from_utf8(&a, b) {
+    Some(t) ↦ t,
+    None ↦ fail(&err, 1usize, 1usize),
+  };
+  doc ≔ ⌥ toml::read(&a, text.as_str(), false) {
+    Ok(x) ↦ x,
+    Err(e) ↦ fail(&err, e.row, e.col),
+  };
+  ⎇ query {
+    ⌥ toml::get(&doc, q) {
+      Some(x) ↦ { toml::write_value_into(&!v, x); v.push_str("\n"); },
+      None ↦ core::exit(1u32),
+    }
+  } ⇝ { toml::write_into(&!v, &doc); }
+  out.write_bytes(v.as_slice());
+}

@@ -1,0 +1,4 @@
+// expect: fail E0406
+// note: gán `**s` ghi vào chính dữ liệu đang bị mượn, không phải con trỏ dẫn tới nó.
+ƒ gg<'a>(s: &!'a &!'a u32) ! ∅ { r ≔ &!**s; **s ← 1u32; *r ← 2u32; }
+ƒ main() ! ∅ { }

@@ -1,0 +1,63 @@
+// expect: pass
+// note: bước của vòng lặp là biến có cận dưới 1 (`n ← n - d`, `i ← i + d`), không phải hằng
+ƒ step(a: u64, b: u64) → u64 ! ∅ ⊳ a > 0u64 ∧ b > 0u64 ⊲ result > 0u64 ⊲ result ≤ a ⊲ result ≤ b { ⎇ a < b { a } ⇝ { b } }
+ƒ by_param(m: u64, d: u64) → u64 ! ∅ ⊳ d > 0u64 {
+  μn ≔ m;
+  μk ≔ 0u64;
+  ⟳ n > d ↓ n {
+    n ← n - d;
+    k ← k +% 1u64;
+  }
+  k
+}
+ƒ by_branch(m: u64) → u64 ! ∅ {
+  μn ≔ m;
+  μk ≔ 0u64;
+  ⟳ n > 0u64 ↓ n {
+    d ≔ ⎇ n < 30u64 { n } ⇝ { 30u64 };
+    n ← n - d;
+    k ← k +% 1u64;
+  }
+  k
+}
+ƒ by_call(m: u64) → u64 ! ∅ {
+  μn ≔ m;
+  μk ≔ 0u64;
+  ⟳ n > 0u64 ↓ n {
+    n ← n - step(n, 30u64);
+    k ← k +% 1u64;
+  }
+  k
+}
+ƒ by_quotient(m: u64) → u64 ! ∅ {
+  μn ≔ m;
+  μk ≔ 0u64;
+  ⟳ n > 0u64 ↓ n {
+    d ≔ n / 2u64 + 1u64;
+    ⎇ d ≤ n { n ← n - d; } ⇝ { n ← 0u64; }
+    k ← k +% 1u64;
+  }
+  k
+}
+ƒ upward(m: u64) → u64 ! ∅ {
+  μi ≔ 0u64;
+  μk ≔ 0u64;
+  ⟳ i < m ↓ m - i {
+    left ≔ m - i;
+    d ≔ ⎇ left < 30u64 { left } ⇝ { 30u64 };
+    i ← i + d;
+    k ← k +% 1u64;
+  }
+  k
+}
+ƒ signed(m: i64) → i64 ! ∅ {
+  μn ≔ m;
+  ⟳ n > 0i64 ↓ n {
+    d ≔ ⎇ n < 7i64 { -1i64 } ⇝ { -7i64 };
+    n ← n + d;
+  }
+  n
+}
+ƒ main() → u64 ! ∅ {
+  ⎇ signed(20i64) == 0i64 { by_param(100u64, 7u64) + by_branch(100u64) + by_call(100u64) + by_quotient(100u64) + upward(100u64) } ⇝ { 0u64 }
+}

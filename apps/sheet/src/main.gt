@@ -1,0 +1,279 @@
+□ SYNTAX: u8 ≔ 5u8;
+
+□ CYCLE: u8 ≔ 6u8;
+
+□ PENDING: u8 ≔ 4u8;
+
+□ OVERFLOW: u8 ≔ 3u8;
+
+□ DIVZERO: u8 ≔ 2u8;
+
+□ EMPTY: u8 ≔ 1u8;
+
+▢ Value {
+  x: i64,
+  err: u8,
+}
+
+⊐ Copy for Value { }
+
+ƒ num(x: i64) → Value ! ∅ { Value { x: x, err: 0u8 } }
+
+ƒ bad(e: u8) → Value ! ∅ { Value { x: 0i64, err: e } }
+
+ƒ cell(b: &[u8]) → usize ! ∅ {
+  ⎇ b.len() < 2usize ∨ b[0] < 65u8 ∨ b[0] > 90u8 ∨ b[1] == 48u8 {
+    ⏎ 2600usize;
+  } ⇝ { }
+  row ≔ ⌥ (&b[1usize..b.len()]).parse_u64() {
+    Ok(r) ↦ r,
+    Err(_) ↦ 0u64,
+  };
+  ⎇ row == 0u64 ∨ row > 99u64 { 2600usize } ⇝ { (b[0] - 65u8) as usize * 100usize + row as usize }
+}
+
+ƒ calc(a: Value, op: u8, b: Value) → Value ! ∅ {
+  ⎇ a.err ≠ 0u8 {
+    ⏎ a;
+  } ⇝ { }
+  ⎇ b.err ≠ 0u8 {
+    ⏎ b;
+  } ⇝ { }
+  x ≔ a.x;
+  y ≔ b.x;
+  ⎇ op == 47u8 ∧ y == 0i64 {
+    ⏎ bad(DIVZERO);
+  } ⇝ { }
+  z ≔ ⌥ op {
+    43 ↦ x +? y,
+    45 ↦ x -? y,
+    42 ↦ x *? y,
+    47 ↦ {
+      ⎇ x == 0i64 - 9223372036854775807i64 - 1i64 ∧ y == -1i64 { None } ⇝ { Some(x / y) }
+    },
+    60 ↦ Some(⎇ x < y { 1i64 } ⇝ { 0i64 }),
+    62 ↦ Some(⎇ x > y { 1i64 } ⇝ { 0i64 }),
+    _ ↦ Some(⎇ x == y { 1i64 } ⇝ { 0i64 }),
+  };
+  ⌥ z {
+    Some(v) ↦ num(v),
+    None ↦ bad(OVERFLOW),
+  }
+}
+
+ƒ aggregate(f: &[u8], b: &[u8], vals: &[Value]) → Value ! ∅ {
+  p ≔ b.find_byte_or_end(0usize, 58u8);
+  ⎇ p == b.len() {
+    ⏎ bad(SYNTAX);
+  } ⇝ { }
+  lo ≔ cell((&b[0usize..p]).trim_ascii());
+  hi ≔ cell((&b[p + 1..b.len()]).trim_ascii());
+  ⎇ hi ≥ 2600usize ∨ lo > hi ∨ lo % 100usize > hi % 100usize {
+    ⏎ bad(SYNTAX);
+  } ⇝ { }
+  μacc ≔ vals[lo];
+  μi ≔ lo + 1;
+  ⟳ i ≤ hi {
+    ⎇ i % 100usize ≥ lo % 100usize ∧ i % 100usize ≤ hi % 100usize {
+      v ≔ vals[i];
+      ⎇ acc.err ≠ 0u8 {
+        ⏎ acc;
+      } ⇝ { }
+      ⎇ v.err ≠ 0u8 {
+        ⏎ v;
+      } ⇝ { }
+      ⎇ f[0] == 83u8 {
+        acc ← calc(acc, 43u8, v);
+      } ⇝ {
+        ⎇ f[1] == 73u8 ∧ v.x < acc.x ∨ f[1] == 65u8 ∧ v.x > acc.x {
+          acc ← v;
+        } ⇝ { }
+      }
+    } ⇝ { }
+    i ← i + 1;
+  }
+  acc
+}
+
+ƒ eval(raw: &[u8], vals: &[Value], fuel: usize) → Value ! ∅
+  ↓ fuel
+{
+  b ≔ raw.trim_ascii();
+  n ≔ b.len();
+  ⎇ fuel == 0usize ∨ n == 0usize {
+    ⏎ bad(SYNTAX);
+  } ⇝ { }
+  μdepth ≔ 0usize;
+  μcut ≔ n;
+  μrank ≔ 9usize;
+  μleft ≔ n;
+  μright ≔ n;
+  μprev ≔ false;
+  μi ≔ 0usize;
+  ⟳ i < n {
+    c ≔ b[i];
+    ⎇ c == 41u8 {
+      ⎇ depth == 0usize {
+        ⏎ bad(SYNTAX);
+      } ⇝ { }
+      depth ← depth - 1;
+    } ⇝ { }
+    ⎇ c == 44u8 ∧ depth == 1usize {
+      ⎇ left == n {
+        left ← i;
+      } ⇝ {
+        right ← i;
+      }
+    } ⇝ { }
+    r ≔ ⎇ c == 60u8 ∨ c == 62u8 ∨ c == 61u8 { 1usize } ⇝ {
+      ⎇ c == 43u8 ∨ c == 45u8 { 2usize } ⇝ { ⎇ c == 42u8 ∨ c == 47u8 { 3usize } ⇝ { 10usize } }
+    };
+    ⎇ depth == 0usize ∧ prev ∧ r ≤ rank {
+      cut ← i;
+      rank ← r;
+    } ⇝ { }
+    ⎇ c == 40u8 {
+      depth ← depth + 1;
+    } ⇝ { }
+    ⎇ c > 32u8 {
+      prev ← c == 41u8 ∨ c ≥ 48u8 ∧ c ≤ 57u8;
+    } ⇝ { }
+    i ← i + 1;
+  }
+  ⎇ depth ≠ 0usize {
+    ⏎ bad(SYNTAX);
+  } ⇝ { }
+  ⎇ cut < n {
+    lhs ≔ eval(&b[0usize..cut], vals, fuel - 1);
+    ⎇ lhs.err ≠ 0u8 {
+      ⏎ lhs;
+    } ⇝ { }
+    ⏎ calc(lhs, b[cut], eval(&b[cut + 1..n], vals, fuel - 1));
+  } ⇝ { }
+  ⎇ b[n - 1] == 41u8 {
+    ⎇ b[0] == 40u8 {
+      ⏎ eval(&b[1usize..n - 1], vals, fuel - 1);
+    } ⇝ { }
+    ⎇ b.starts_with("IF(".as_bytes()) ∧ right < n {
+      cond ≔ eval(&b[3usize..left], vals, fuel - 1);
+      ⎇ cond.err ≠ 0u8 {
+        ⏎ cond;
+      } ⇝ { }
+      ⎇ cond.x ≠ 0i64 {
+        ⏎ eval(&b[left + 1..right], vals, fuel - 1);
+      } ⇝ { }
+      ⏎ eval(&b[right + 1..n - 1], vals, fuel - 1);
+    } ⇝ { }
+    ⎇ b.starts_with("SUM(".as_bytes()) ∨ b.starts_with("MIN(".as_bytes()) ∨ b.starts_with("MAX(".as_bytes()) {
+      ⏎ aggregate(b, &b[4usize..n - 1], vals);
+    } ⇝ { }
+  } ⇝ { }
+  id ≔ cell(b);
+  ⎇ id < 2600usize {
+    ⏎ vals[id];
+  } ⇝ { }
+  ⌥ b.parse_i64() {
+    Ok(x) ↦ num(x),
+    Err(std::ParseError::Overflow) ↦ bad(OVERFLOW),
+    Err(_) ↦ {
+      ⎇ b[0] == 45u8 { calc(num(0i64), 45u8, eval(&b[1usize..n], vals, fuel - 1)) } ⇝ { bad(SYNTAX) }
+    },
+  }
+}
+
+ƒ main() ! {io, mem, div} {
+  env ≔ root_env();
+  fs ≔ root_fs();
+  out ≔ root_out();
+  μa ≔ Arena::new();
+  μv ≔ Vec::new(&a);
+  ⎇ env.arg_count() ≠ 2usize { core::exit(2u32) } ⇝ { }
+  b ≔ ⌥ fs.open(env.arg(1usize)) {
+    Ok(f) ↦ f.bytes(),
+    Err(_) ↦ core::exit(2u32),
+  };
+  μexpr ≔ Vec::new(&a);
+  μj ≔ 0usize;
+  ⟳ j < 2600usize {
+    v.push(bad(EMPTY));
+    expr.push(&b[0usize..0usize]);
+    j ← j + 1;
+  }
+  μpos ≔ 0usize;
+  μremain ≔ 0usize;
+  μfuel ≔ b.len();
+  ⟳ fuel > 0usize {
+    ⎇ pos ≥ b.len() {
+      ⊠;
+    } ⇝ { }
+    end ≔ b.find_byte_or_end(pos, 10u8);
+    line ≔ (&b[pos..end]).trim_ascii();
+    pos ← end + 1;
+    ⎇ line.len() > 0usize {
+      eq ≔ line.find_byte_or_end(0usize, 61u8);
+      id ≔ cell((&line[0usize..eq]).trim_ascii());
+      ⎇ eq == line.len() ∨ id ≥ 2600usize ∨ v[id].err ≠ EMPTY { core::exit(2u32) } ⇝ { }
+      expr[id] ← &line[eq + 1..line.len()];
+      // Khi chờ, x chứa chỉ số ô để eval trả về phụ thuộc đầu tiên.
+      v[id] ← Value { x: id as i64, err: PENDING };
+      remain ← remain + 1;
+    } ⇝ { }
+    fuel ← fuel - 1;
+  }
+  // DFS lặp. Khi quay lại một ô, phụ thuộc vừa tính đã có giá trị.
+  // Mỗi ô lên và xuống ngăn xếp đúng một lần, kể cả khi có chu trình.
+  μstack ≔ [0usize; 2600];
+  μactive ≔ [false; 2600];
+  μroot ≔ 0usize;
+  ⟳ root < 2600usize {
+    ⎇ v[root].err == PENDING {
+      stack[0] ← root;
+      active[root] ← true;
+      μheight ≔ 1usize;
+      μsteps ≔ remain * 2usize;
+      ⟳ steps > 0usize {
+        ⎇ height == 0usize {
+          ⊠;
+        } ⇝ { }
+        steps ← steps - 1;
+        head ≔ stack[height - 1];
+        value ≔ eval(expr[head], v.as_slice(), 128usize);
+        ⎇ value.err == PENDING ∧ ¬active[value.x as usize] {
+          child ≔ value.x as usize;
+          active[child] ← true;
+          stack[height] ← child;
+          height ← height + 1;
+        } ⇝ {
+          v[head] ← ⎇ value.err == PENDING { bad(CYCLE) } ⇝ { value };
+          active[head] ← false;
+          height ← height - 1;
+        }
+      }
+    } ⇝ { }
+    root ← root + 1;
+  }
+  μi ≔ 0usize;
+  ⟳ i < 2600usize {
+    val ≔ v[i];
+    ⎇ val.err ≠ EMPTY ∨ expr[i].len() > 0usize {
+      out.write_byte(65u8 + (i / 100usize) as u8);
+      out.write_u64((i % 100usize) as u64);
+      out.write_str(" = ");
+      ⎇ val.err == 0u8 {
+        out.write_i64(val.x);
+      } ⇝ {
+        out.write_str(⌥ val.err {
+          0 ↦ "",
+          1 ↦ "#EMPTY",
+          2 ↦ "#DIV0",
+          3 ↦ "#OVERFLOW",
+          6 ↦ "#CYCLE",
+          5 ↦ "#SYNTAX",
+          _ ↦ "?",
+        });
+      }
+      out.write_str("\n");
+    } ⇝ { }
+    i ← i + 1;
+  }
+}

@@ -7,6 +7,10 @@
 mod support;
 use gt_driver::{Options, check};
 use gt_resolve::SourceInput;
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use support::{
     Built, MAIN_UNLOWERED, MIR_IO_SKIP, MirRef, Repeat, SPAWN_RUNS, UNMODELED, build_both,
     default_sandbox, glir_obs, irnorm, mir_obs, normalized_functions, obs_eq, run_obs,
@@ -92,7 +96,7 @@ const SPAWN_PROGRAMS_MIN: usize = 10;
 const MIR_IO_SKIP_MAX: usize = 23;
 
 /// chương trình có `main` mà bộ đo bỏ qua vì lý do KHÔNG phải hạ GLIR (không tính tệp không có `main`)
-fn harness_skip_of(skipped: &std::collections::BTreeMap<String, usize>) -> usize {
+fn harness_skip_of(skipped: &BTreeMap<String, usize>) -> usize {
     skipped
         .iter()
         .filter(|(k, _)| k.as_str() != "không có main")
@@ -121,6 +125,289 @@ fn diff_kind(d: &str, g: &str) -> &'static str {
     }
 }
 
+/// Số đo của một phần corpus; các luồng đo riêng rồi cộng lại.
+struct Tally {
+    compared: usize,
+    aborts: usize,
+    interp_eq: usize,
+    fns_both: usize,
+    fns_equal: usize,
+    tier1: Vec<usize>,
+    rest_kinds: BTreeMap<&'static str, usize>,
+    progs_ir: usize,
+    progs_ir_equal: usize,
+    small: (usize, usize),
+    skipped: BTreeMap<String, usize>,
+    /// (i′) vế 4: chương trình có `main` KHÔNG hạ được qua GLIR, theo lớp nguyên nhân gốc (và lý do thô để soi)
+    unlowered: BTreeMap<&'static str, usize>,
+    unlowered_raw: BTreeMap<String, usize>,
+    bad: Vec<String>,
+    /// đường thứ TƯ (ADR-P2-13 §1.3): thông dịch MIR; không so được ⇒ ĐẾM theo lý do (không bao giờ coi là khớp)
+    mir_eq: usize,
+    glir_fuel: BTreeMap<&'static str, usize>,
+    mir_skip: BTreeMap<String, usize>,
+    unmodeled: BTreeMap<String, usize>,
+    /// S13: chương trình có `spawn` (chạy R lần) và lớp "phụ thuộc lịch" (kết quả khác giữa các lần chạy; KHÔNG khớp, KHÔNG so ba đường)
+    spawn_programs: usize,
+    sched_dependent: BTreeMap<String, String>,
+}
+
+impl Tally {
+    fn new() -> Tally {
+        Tally {
+            compared: 0,
+            aborts: 0,
+            interp_eq: 0,
+            fns_both: 0,
+            fns_equal: 0,
+            tier1: vec![0; irnorm::RULES.len() + 1],
+            rest_kinds: BTreeMap::new(),
+            progs_ir: 0,
+            progs_ir_equal: 0,
+            small: (0, 0),
+            skipped: BTreeMap::new(),
+            unlowered: BTreeMap::new(),
+            unlowered_raw: BTreeMap::new(),
+            bad: vec![],
+            mir_eq: 0,
+            glir_fuel: BTreeMap::new(),
+            mir_skip: BTreeMap::new(),
+            unmodeled: BTreeMap::new(),
+            spawn_programs: 0,
+            sched_dependent: BTreeMap::new(),
+        }
+    }
+
+    /// Tách `o` ra từng trường: thêm trường mà quên cộng ⇒ lỗi biên dịch.
+    fn add(&mut self, o: Tally) {
+        fn sum<K: Ord>(a: &mut BTreeMap<K, usize>, b: BTreeMap<K, usize>) {
+            for (k, n) in b {
+                *a.entry(k).or_default() += n;
+            }
+        }
+        let Tally {
+            compared,
+            aborts,
+            interp_eq,
+            fns_both,
+            fns_equal,
+            tier1,
+            rest_kinds,
+            progs_ir,
+            progs_ir_equal,
+            small,
+            skipped,
+            unlowered,
+            unlowered_raw,
+            bad,
+            mir_eq,
+            glir_fuel,
+            mir_skip,
+            unmodeled,
+            spawn_programs,
+            sched_dependent,
+        } = o;
+        self.compared += compared;
+        self.aborts += aborts;
+        self.interp_eq += interp_eq;
+        self.fns_both += fns_both;
+        self.fns_equal += fns_equal;
+        for (a, b) in self.tier1.iter_mut().zip(tier1) {
+            *a += b;
+        }
+        sum(&mut self.rest_kinds, rest_kinds);
+        self.progs_ir += progs_ir;
+        self.progs_ir_equal += progs_ir_equal;
+        self.small.0 += small.0;
+        self.small.1 += small.1;
+        sum(&mut self.skipped, skipped);
+        sum(&mut self.unlowered, unlowered);
+        sum(&mut self.unlowered_raw, unlowered_raw);
+        self.bad.extend(bad);
+        self.mir_eq += mir_eq;
+        sum(&mut self.glir_fuel, glir_fuel);
+        sum(&mut self.mir_skip, mir_skip);
+        sum(&mut self.unmodeled, unmodeled);
+        self.spawn_programs += spawn_programs;
+        self.sched_dependent.extend(sched_dependent);
+    }
+}
+
+fn compare_program(k: usize, p: &Path, dir: &Path, t: &mut Tally) {
+    if std::env::var_os("GT_GLIRLLVM_TRACE").is_some() {
+        eprintln!("[{k}] {}", p.display());
+    }
+    let src = std::fs::read_to_string(p).expect("đọc");
+    let Ok(res) = check(
+        &[SourceInput {
+            name: "main.gt".to_string(),
+            text: src,
+        }],
+        &Options::default(),
+    ) else {
+        *t.skipped.entry("check lỗi".into()).or_default() += 1;
+        return;
+    };
+    let Some(art) = res.open_gate() else {
+        *t.skipped.entry("cổng đóng".into()).or_default() += 1;
+        return;
+    };
+    let stem = format!("c{k}");
+    let both = match build_both(&res, art, dir, &stem) {
+        Built::Ok(b) => b,
+        Built::Skip(why) => {
+            if let Some(root) = why.strip_prefix(MAIN_UNLOWERED) {
+                *t.unlowered.entry(unlowered_class(root)).or_default() += 1;
+                *t.unlowered_raw.entry(root.to_string()).or_default() += 1;
+            } else {
+                let key: String = why.chars().take(60).collect();
+                *t.skipped.entry(key).or_default() += 1;
+            }
+            return;
+        }
+        Built::Bad(e) => {
+            t.bad.push(format!("{}: {e}", p.display()));
+            return;
+        }
+    };
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned());
+    if !both.guard.is_empty() {
+        t.bad.push(format!(
+            "{name:?}: Guard/chốt (d) từ chối IR GLIR→LLVM: {:?}",
+            both.guard
+        ));
+    }
+    // ADR-P2-13 S3: so `Obs` (trạng thái, byte stdout/stderr, giá trị báo, tệp) — exe trực tiếp là THAM CHIẾU của hai đường còn lại
+    // bộ cố định MẶC ĐỊNH (ADR-P2-13 §3.2): cùng hộp cát/đường dẫn cho exe trực tiếp, exe qua GLIR và mô hình thông dịch GLIR
+    let sbx = default_sandbox(dir, &stem);
+    // ADR-P2-13 §5 S13: chương trình có `spawn` (bước đệm `gt.tramp.k` trong GLIR) chạy luồng HĐH thật ⇒ MỖI exe chạy R = SPAWN_RUNS lần;
+    // kết quả khác giữa các lần chạy ⇒ lớp "phụ thuộc lịch" (ĐẾM, ngưỡng chỉ-được-giảm, không bao giờ khớp), lần chạy hỏng ⇒ LỖI,
+    // ổn định mà lệch ⇒ LỖI như mọi chương trình khác. Chương trình không có `spawn` chạy MỘT lần như trước.
+    let has_spawn = both
+        .glir
+        .funcs
+        .iter()
+        .any(|f| gt_glir::is_tramp_name(&f.name));
+    let pair = if has_spawn {
+        t.spawn_programs += 1;
+        let dr = run_obs_repeated(dir, &stem, "d", &sbx, SPAWN_RUNS);
+        let gr = run_obs_repeated(dir, &stem, "g", &sbx, SPAWN_RUNS);
+        match (stable_obs(&dr), stable_obs(&gr)) {
+            (Repeat::Stable(d), Repeat::Stable(g)) => Some((d, g)),
+            (Repeat::Failed(e), _) => {
+                t.bad
+                    .push(format!("{name:?}: exe trực tiếp (R = {SPAWN_RUNS}): {e}"));
+                None
+            }
+            (_, Repeat::Failed(e)) => {
+                t.bad
+                    .push(format!("{name:?}: exe qua GLIR (R = {SPAWN_RUNS}): {e}"));
+                None
+            }
+            (d, g) => {
+                t.sched_dependent.insert(
+                    format!("{name:?}"),
+                    format!("trực tiếp {d:?}; qua GLIR {g:?}"),
+                );
+                None
+            }
+        }
+    } else {
+        let d = run_obs(dir, &stem, "d", &sbx);
+        let g = run_obs(dir, &stem, "g", &sbx);
+        Some((d, g))
+    };
+    if let Some((d, g)) = pair {
+        if let Err(e) = obs_eq(&d, &g) {
+            t.bad
+                .push(format!("{name:?}: trực tiếp {d:?} ≠ qua GLIR {g:?}: {e}"));
+            return;
+        }
+        t.compared += 1;
+        if d.status == Ok(70) {
+            t.aborts += 1;
+        }
+        let signed = gt_driver::runner::find_main(&art.obl.bodies)
+            .ok()
+            .and_then(|b| match b.return_ty() {
+                gt_types::Ty::Int(it) => Some(it.signed()),
+                gt_types::Ty::Bool => Some(false),
+                _ => None,
+            });
+        match glir_obs(&both, signed, &sbx.fix) {
+            // ADR-P2-13 §1.4: `Unmodeled` ĐƯỢC ĐẾM (ngưỡng 0 trên corpus), không bao giờ là khớp
+            Some(i) if i.status.as_ref().is_err_and(|e| e.starts_with(UNMODELED)) => {
+                *t.unmodeled
+                    .entry(format!("{name:?}: {:?}", i.status))
+                    .or_default() += 1;
+            }
+            Some(i) => match obs_eq(&i, &g) {
+                Ok(()) => t.interp_eq += 1,
+                Err(e) => t.bad.push(format!(
+                    "{name:?}: thông dịch GLIR {i:?} ≠ exe qua GLIR {g:?}: {e}"
+                )),
+            },
+            None => *t.glir_fuel.entry("hết nhiên liệu").or_default() += 1,
+        }
+        match mir_obs(art, 5_000_000) {
+            MirRef::Run(m) => match obs_eq(&m, &d) {
+                Ok(()) => t.mir_eq += 1,
+                Err(e) => t.bad.push(format!(
+                    "{name:?}: thông dịch MIR {m:?} ≠ exe trực tiếp {d:?}: {e}"
+                )),
+            },
+            MirRef::Skip(why) => {
+                // tên chương trình theo lý do (S15: chứng minh chương trình nào vào lớp "I/O: không có tham chiếu MIR")
+                println!("MIR_SKIP {why}: {name:?}");
+                *t.mir_skip.entry(why).or_default() += 1
+            }
+        }
+    }
+    let a = normalized_functions(&both.direct_ir);
+    let b = normalized_functions(&both.glir_ir);
+    let (mut here, mut here_eq) = (0usize, 0usize);
+    for s in both.syms.values() {
+        if let (Some(x), Some(y)) = (a.get(s), b.get(s)) {
+            t.fns_both += 1;
+            here += 1;
+            if x == y {
+                t.fns_equal += 1;
+            }
+            // bậc 1 (support/irnorm.rs): đếm cộng dồn theo từng luật
+            let (nx, ny) = (irnorm::normalize_all(x), irnorm::normalize_all(y));
+            for (j, (p, q)) in nx.iter().zip(ny.iter()).enumerate() {
+                if p == q {
+                    t.tier1[j] += 1;
+                }
+            }
+            let last = irnorm::RULES.len();
+            if nx[last] == ny[last] {
+                here_eq += 1;
+            } else {
+                *t.rest_kinds
+                    .entry(diff_kind(&nx[last], &ny[last]))
+                    .or_default() += 1;
+                if std::env::var("GT_GLIRLLVM_SHOW").is_ok_and(|v| v == *s || v == "*") {
+                    eprintln!(
+                        "== trực tiếp {s} ({name:?})\n{}\n== qua GLIR {s}\n{}",
+                        nx[last], ny[last]
+                    );
+                }
+            }
+        }
+    }
+    if here > 0 {
+        t.progs_ir += 1;
+        if here == here_eq {
+            t.progs_ir_equal += 1;
+        }
+        if here <= 1000 {
+            t.small.0 += here;
+            t.small.1 += here_eq;
+        }
+    }
+}
+
 #[test]
 fn corpus_programs_behave_the_same_through_glir_and_directly() {
     // chẩn đoán: GT_GLIRLLVM_DIR=<thư mục mẫu khác> (ngưỡng độ phủ khi đó không áp)
@@ -141,195 +428,47 @@ fn corpus_programs_behave_the_same_through_glir_and_directly() {
     files.sort();
     let dir = std::env::temp_dir().join(format!("gt-glirllvm-corpus-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("thư mục tạm");
-    let (mut compared, mut aborts, mut interp_eq) = (0usize, 0usize, 0usize);
-    let (mut fns_both, mut fns_equal) = (0usize, 0usize);
-    let mut tier1 = vec![0usize; irnorm::RULES.len() + 1];
-    let mut rest_kinds: std::collections::BTreeMap<&'static str, usize> = Default::default();
-    let (mut progs_ir, mut progs_ir_equal, mut small) = (0usize, 0usize, (0usize, 0usize));
-    let mut skipped: std::collections::BTreeMap<String, usize> = Default::default();
-    // (i′) vế 4: chương trình có `main` KHÔNG hạ được qua GLIR, theo lớp nguyên nhân gốc (và lý do thô để soi)
-    let mut unlowered: std::collections::BTreeMap<&'static str, usize> = Default::default();
-    let mut unlowered_raw: std::collections::BTreeMap<String, usize> = Default::default();
-    let mut bad: Vec<String> = Vec::new();
-    // đường thứ TƯ (ADR-P2-13 §1.3): thông dịch MIR; không so được ⇒ ĐẾM theo lý do (không bao giờ coi là khớp)
-    let mut mir_eq = 0usize;
-    let mut glir_fuel: std::collections::BTreeMap<&'static str, usize> = Default::default();
-    let mut mir_skip: std::collections::BTreeMap<String, usize> = Default::default();
-    let mut unmodeled: std::collections::BTreeMap<String, usize> = Default::default();
-    // S13: chương trình có `spawn` (chạy R lần) và lớp "phụ thuộc lịch" (kết quả khác giữa các lần chạy; KHÔNG khớp, KHÔNG so ba đường)
-    let mut spawn_programs = 0usize;
-    let mut sched_dependent: std::collections::BTreeMap<String, String> = Default::default();
-    for (k, p) in files.iter().enumerate() {
-        if std::env::var_os("GT_GLIRLLVM_TRACE").is_some() {
-            eprintln!("[{k}] {}", p.display());
+    // mỗi luồng lấy chương trình kế tiếp; một luồng hoảng loạn ⇒ `scope` hoảng loạn ⇒ test đỏ
+    let next = AtomicUsize::new(0);
+    let total = Mutex::new(Tally::new());
+    let jobs = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+    std::thread::scope(|s| {
+        for _ in 0..jobs {
+            s.spawn(|| {
+                let mut t = Tally::new();
+                while let Some((k, p)) = {
+                    let k = next.fetch_add(1, Ordering::Relaxed);
+                    files.get(k).map(|p| (k, p))
+                } {
+                    compare_program(k, p, &dir, &mut t);
+                }
+                total.lock().expect("một luồng đã hoảng loạn").add(t);
+            });
         }
-        let src = std::fs::read_to_string(p).expect("đọc");
-        let Ok(res) = check(
-            &[SourceInput {
-                name: "main.gt".to_string(),
-                text: src,
-            }],
-            &Options::default(),
-        ) else {
-            *skipped.entry("check lỗi".into()).or_default() += 1;
-            continue;
-        };
-        let Some(art) = res.open_gate() else {
-            *skipped.entry("cổng đóng".into()).or_default() += 1;
-            continue;
-        };
-        let stem = format!("c{k}");
-        let both = match build_both(&res, art, &dir, &stem) {
-            Built::Ok(b) => b,
-            Built::Skip(why) => {
-                if let Some(root) = why.strip_prefix(MAIN_UNLOWERED) {
-                    *unlowered.entry(unlowered_class(root)).or_default() += 1;
-                    *unlowered_raw.entry(root.to_string()).or_default() += 1;
-                } else {
-                    let key: String = why.chars().take(60).collect();
-                    *skipped.entry(key).or_default() += 1;
-                }
-                continue;
-            }
-            Built::Bad(e) => {
-                bad.push(format!("{}: {e}", p.display()));
-                continue;
-            }
-        };
-        let name = p.file_name().map(|n| n.to_string_lossy().into_owned());
-        if !both.guard.is_empty() {
-            bad.push(format!(
-                "{name:?}: Guard/chốt (d) từ chối IR GLIR→LLVM: {:?}",
-                both.guard
-            ));
-        }
-        // ADR-P2-13 S3: so `Obs` (trạng thái, byte stdout/stderr, giá trị báo, tệp) — exe trực tiếp là THAM CHIẾU của hai đường còn lại
-        // bộ cố định MẶC ĐỊNH (ADR-P2-13 §3.2): cùng hộp cát/đường dẫn cho exe trực tiếp, exe qua GLIR và mô hình thông dịch GLIR
-        let sbx = default_sandbox(&dir, &stem);
-        // ADR-P2-13 §5 S13: chương trình có `spawn` (bước đệm `gt.tramp.k` trong GLIR) chạy luồng HĐH thật ⇒ MỖI exe chạy R = SPAWN_RUNS lần;
-        // kết quả khác giữa các lần chạy ⇒ lớp "phụ thuộc lịch" (ĐẾM, ngưỡng chỉ-được-giảm, không bao giờ khớp), lần chạy hỏng ⇒ LỖI,
-        // ổn định mà lệch ⇒ LỖI như mọi chương trình khác. Chương trình không có `spawn` chạy MỘT lần như trước.
-        let has_spawn = both
-            .glir
-            .funcs
-            .iter()
-            .any(|f| gt_glir::is_tramp_name(&f.name));
-        let pair = if has_spawn {
-            spawn_programs += 1;
-            let dr = run_obs_repeated(&dir, &stem, "d", &sbx, SPAWN_RUNS);
-            let gr = run_obs_repeated(&dir, &stem, "g", &sbx, SPAWN_RUNS);
-            match (stable_obs(&dr), stable_obs(&gr)) {
-                (Repeat::Stable(d), Repeat::Stable(g)) => Some((d, g)),
-                (Repeat::Failed(e), _) => {
-                    bad.push(format!("{name:?}: exe trực tiếp (R = {SPAWN_RUNS}): {e}"));
-                    None
-                }
-                (_, Repeat::Failed(e)) => {
-                    bad.push(format!("{name:?}: exe qua GLIR (R = {SPAWN_RUNS}): {e}"));
-                    None
-                }
-                (d, g) => {
-                    sched_dependent.insert(
-                        format!("{name:?}"),
-                        format!("trực tiếp {d:?}; qua GLIR {g:?}"),
-                    );
-                    None
-                }
-            }
-        } else {
-            let d = run_obs(&dir, &stem, "d", &sbx);
-            let g = run_obs(&dir, &stem, "g", &sbx);
-            Some((d, g))
-        };
-        if let Some((d, g)) = pair {
-            if let Err(e) = obs_eq(&d, &g) {
-                bad.push(format!("{name:?}: trực tiếp {d:?} ≠ qua GLIR {g:?}: {e}"));
-                continue;
-            }
-            compared += 1;
-            if d.status == Ok(70) {
-                aborts += 1;
-            }
-            let signed = gt_driver::runner::find_main(&art.obl.bodies)
-                .ok()
-                .and_then(|b| match b.return_ty() {
-                    gt_types::Ty::Int(it) => Some(it.signed()),
-                    gt_types::Ty::Bool => Some(false),
-                    _ => None,
-                });
-            match glir_obs(&both, signed, &sbx.fix) {
-                // ADR-P2-13 §1.4: `Unmodeled` ĐƯỢC ĐẾM (ngưỡng 0 trên corpus), không bao giờ là khớp
-                Some(i) if i.status.as_ref().is_err_and(|e| e.starts_with(UNMODELED)) => {
-                    *unmodeled
-                        .entry(format!("{name:?}: {:?}", i.status))
-                        .or_default() += 1;
-                }
-                Some(i) => match obs_eq(&i, &g) {
-                    Ok(()) => interp_eq += 1,
-                    Err(e) => bad.push(format!(
-                        "{name:?}: thông dịch GLIR {i:?} ≠ exe qua GLIR {g:?}: {e}"
-                    )),
-                },
-                None => *glir_fuel.entry("hết nhiên liệu").or_default() += 1,
-            }
-            match mir_obs(art, 5_000_000) {
-                MirRef::Run(m) => match obs_eq(&m, &d) {
-                    Ok(()) => mir_eq += 1,
-                    Err(e) => bad.push(format!(
-                        "{name:?}: thông dịch MIR {m:?} ≠ exe trực tiếp {d:?}: {e}"
-                    )),
-                },
-                MirRef::Skip(why) => {
-                    // tên chương trình theo lý do (S15: chứng minh chương trình nào vào lớp "I/O: không có tham chiếu MIR")
-                    println!("MIR_SKIP {why}: {name:?}");
-                    *mir_skip.entry(why).or_default() += 1
-                }
-            }
-        }
-        let a = normalized_functions(&both.direct_ir);
-        let b = normalized_functions(&both.glir_ir);
-        let (mut here, mut here_eq) = (0usize, 0usize);
-        for s in both.syms.values() {
-            if let (Some(x), Some(y)) = (a.get(s), b.get(s)) {
-                fns_both += 1;
-                here += 1;
-                if x == y {
-                    fns_equal += 1;
-                }
-                // bậc 1 (support/irnorm.rs): đếm cộng dồn theo từng luật
-                let (nx, ny) = (irnorm::normalize_all(x), irnorm::normalize_all(y));
-                for (j, (p, q)) in nx.iter().zip(ny.iter()).enumerate() {
-                    if p == q {
-                        tier1[j] += 1;
-                    }
-                }
-                let last = irnorm::RULES.len();
-                if nx[last] == ny[last] {
-                    here_eq += 1;
-                } else {
-                    *rest_kinds
-                        .entry(diff_kind(&nx[last], &ny[last]))
-                        .or_default() += 1;
-                    if std::env::var("GT_GLIRLLVM_SHOW").is_ok_and(|v| v == *s || v == "*") {
-                        eprintln!(
-                            "== trực tiếp {s} ({name:?})\n{}\n== qua GLIR {s}\n{}",
-                            nx[last], ny[last]
-                        );
-                    }
-                }
-            }
-        }
-        if here > 0 {
-            progs_ir += 1;
-            if here == here_eq {
-                progs_ir_equal += 1;
-            }
-            if here <= 1000 {
-                small.0 += here;
-                small.1 += here_eq;
-            }
-        }
-    }
+    });
+    let Tally {
+        compared,
+        aborts,
+        interp_eq,
+        fns_both,
+        fns_equal,
+        tier1,
+        rest_kinds,
+        progs_ir,
+        progs_ir_equal,
+        small,
+        skipped,
+        unlowered,
+        unlowered_raw,
+        mut bad,
+        mir_eq,
+        glir_fuel,
+        mir_skip,
+        unmodeled,
+        spawn_programs,
+        sched_dependent,
+    } = total.into_inner().expect("một luồng đã hoảng loạn");
+    bad.sort();
     let _ = std::fs::remove_dir_all(&dir);
     let unlowered_total: usize = unlowered.values().sum();
     println!(

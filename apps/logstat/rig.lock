@@ -27,7 +27,7 @@ name = "csv"
 version = "0.1.0"
 source = "path"
 deps = ["std"]
-hash = "sha256:bf83f3c6cab554f27af96a236ddb4d73831903b486ecc57df0a9be522945b351"
+hash = "sha256:faf77ddd0787ae5572fdd9311919d1dff954c1c4226ed267555ddc954b11eb33"
 
 [[package]]
 name = "datetime"
@@ -76,7 +76,7 @@ name = "std"
 version = "0.1.0"
 source = "path"
 deps = []
-hash = "sha256:aeecb9eb88490e5b9fe02f10d36f6c74c25c969fdf9dd9ecac57c31c85d1005e"
+hash = "sha256:d9e833dcecfe6c99a7b64c2e85a246eafa487a32750f7867c4a21dbfa85f898e"
 
 [[package]]
 name = "strutil"

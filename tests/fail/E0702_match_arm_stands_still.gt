@@ -1,0 +1,12 @@
+// expect: fail E0702
+// note: chỉ một nhánh của `⌥` ghi giá trị đã giảm; nhánh kia đứng yên
+ƒ opt(i: usize) → Option<usize> ! ∅ { ⎇ i > 5usize { None } ⇝ { Some(i) } }
+ƒ scan(b: &[u8]) → usize ! ∅ {
+  μleft ≔ b.len();
+  ⟳ left > 0usize ↓ left {
+    t ≔ left - 1usize;
+    ⌥ opt(3usize) { Some(_) ↦ { left ← t; }, None ↦ { } }
+  }
+  left
+}
+ƒ main() ! ∅ { }

@@ -445,8 +445,8 @@ Làm thêm (Giang):
 
 ### 11. Chi tiết thiết kế bổ sung khi cài (cần ghi để review)
 - **Phạm vi oracle động (nói thẳng giới hạn):** nó chỉ thấy vi phạm trên các ĐƯỜNG ĐÃ CHẠY (bộ sinh dùng tham số `c: bool` và chạy cả hai giá trị để phủ cả hai nhánh; vòng lặp có cận cố định) nên "oracle sạch" là bằng chứng KIỂM THỬ, không phải chứng minh. Vi phạm được định nghĩa bằng PHÂN TÍCH VẾT sau khi chạy (một khoản vay bị truy cập xung đột rồi còn được DÙNG về sau), không bằng liveness tĩnh.
-- **Region trong ADT:** không có ánh xạ trường → tham số lifetime (Ty không chứa region). Đọc/ghi trường của ADT dùng "bó" (mọi region của ADT outlive/được outlive bởi giá trị trường — chặt hơn, sound); gán nguyên giá trị ADT so khớp theo từng vị trí; biến thiên của ADT: hiệp biến nếu ADT không chứa `&!`/con trỏ thô/kiểu hàm (kể cả lồng), ngược lại bất biến. Hệ quả: một số chương trình hợp lệ có ADT giữ `&!` bị từ chối (KNOWN_LIMITATIONS).
-- **Bound ngầm (implied bounds) KHÔNG dùng:** `ƒ f<'a,'b>(x: &'a &'b T)` không ngầm có `'b: 'a`. Chặt hơn Rust.
+- **Region trong ADT (THAY bởi §15):** không có ánh xạ trường → tham số lifetime (Ty không chứa region). Đọc/ghi trường của ADT dùng "bó" (mọi region của ADT outlive/được outlive bởi giá trị trường — chặt hơn, sound); gán nguyên giá trị ADT so khớp theo từng vị trí; biến thiên của ADT: hiệp biến nếu ADT không chứa `&!`/con trỏ thô/kiểu hàm (kể cả lồng), ngược lại bất biến. Hệ quả: một số chương trình hợp lệ có ADT giữ `&!` bị từ chối (KNOWN_LIMITATIONS).
+- **Bound ngầm (implied bounds) KHÔNG dùng (THAY bởi §16):** `ƒ f<'a,'b>(x: &'a &'b T)` không ngầm có `'b: 'a`. Chặt hơn Rust.
 - **Không "static promotion":** `&1`, `&CONST` trong thân hàm không tự thành `'static`; `ƒ f() → &i32 { &1 }` là E0404. (Chốt điểm mở của `regions.md` §5.) Literal chuỗi là `&'static str`.
 - **Lỗi vi phạm region phổ quát** (vd `ƒ f<'a,'b>(x: &'a T, y: &'b T) → &'a T { y }`) báo **E0404** (tham chiếu không sống đủ lâu theo chữ ký).
 - **Phép gán `chỗ ← v` qua `*p` không xung đột với khoản vay `p` đang giữ** (truy cập đi QUA chính khoản vay đó); thứ tự đánh giá theo MIR.
@@ -481,6 +481,39 @@ Bổ sung cùng ngày (đọc chéo bằng họ mô hình khác):
 Bổ sung 2026-12-23 (FB-FNTRAIT-1, FB-IMPLREP-1; kiến trúc sư, Giang có thể đảo):
 - Luật trên áp cả cho kiểu hàm trong chữ ký TRAIT, tại mỗi hàm của impl với `Self` là kiểu đầu đề. Vì nơi gọi qua tham số kiểu không biết impl đồng nhất vùng nào, kiểu hàm mà `Self` mang từ hai vùng trở lên ở đó bị E0404.
 - Impl trait có tham số kiểu lặp trong đầu đề (`⊐<T> Sw for (T, T)`) vẫn được khai. Khi một ràng buộc `U: Sw` được đáp ứng bằng impl như vậy, kể cả sau ràng buộc của impl khác, mọi vùng trong kiểu thế cho `U` được đồng nhất tại nơi gọi. Bảo thủ: đồng nhất cả những vùng không nằm ở chỗ lặp.
+
+### 15. Vùng của từng trường (AGGCOV, 2026-12-25, kiến trúc sư, Giang có thể đảo)
+
+Thay "bó" của §11 và câu "không ánh xạ trường sang tham số lifetime" của §12. Bảng vùng của khai báo trường có từ §12, nên đọc, ghi, mượn hay khớp mẫu một trường chỉ dính đúng các vị trí vùng của ADT mà trường đó nhắc tới. `field_slots` duyệt khai báo bằng cùng hàm `walk` mà lời gọi dùng, nên thứ tự vị trí có một nơi định nghĩa. Trường nhắc vùng không phải của ADT, hoặc lệch số vị trí, là ICE.
+
+Phương sai không đổi: `adt_invariant` vẫn tính cho cả ADT. Riêng phép DỰNG ADT thì mỗi trường là một phép gán bình thường theo phương sai của kiểu trường: giá trị vừa dựng chưa có bí danh, nên trường `key: &'a str` nhận khoản vay dài hơn dù ADT bất biến.
+
+### 16. Lời hứa ngầm của kiểu (2026-12-25, kiến trúc sư, Giang có thể đảo)
+
+Thay "implied bounds KHÔNG dùng" của §11. Kiểu `&'b T` chỉ có nghĩa khi mọi vùng trong `T` sống ít nhất bằng `'b`. `wf_index` gom các cặp đó từ một kiểu, kể cả trong tuple, mảng, đối số kiểu và trường của ADT (`▢ L<'s, 'a> { p: &'s C<'a> }` hứa `'a` lâu hơn `'s`). Con trỏ thô, kiểu hàm và trường đòi `'static` không hứa gì.
+
+1. **Thân hàm** được dùng cặp của kiểu tham số và của kiểu trả về, đóng bắc cầu. Cặp của kiểu trả về mà đòi `'static` thì không: gọi qua giá trị hàm (§12) hay qua trait có impl trả `'static` thì nơi gọi không thấy nó.
+2. **Nơi gọi** (hàm và phương thức trait) phải thoả cặp của mọi kiểu tham số và kiểu trả về đã thế; kiểu của mọi biến cục bộ cũng vậy, như rustc. Mọi phía dùng chung `wf_index`.
+3. Gọi gián tiếp qua giá trị hàm đồng nhất mọi vùng vào và ra (§12, §14) nên thoả mọi cặp không có `'static`; đầu vào `'static` đã bị §12 từ chối.
+4. ADT đệ quy: gặp lại cùng ADT trên đường duyệt thì dừng. Kiểu quá 4.096 nút: thân không được dùng lời hứa nào, nơi gọi phải đồng nhất mọi vùng.
+
+Lỗ đã biết của Rust (rust-lang/rust#25860, nghịch biến của kiểu hàm làm mất lời hứa) không áp được ở đây vì điểm 3.
+
+### 17. Mượn lại ngầm và gỡ khoản vay khi gán đè (2026-12-25, kiến trúc sư, Giang có thể đảo)
+
+**Mượn lại ngầm** (mở rộng §0.1): một chỗ kiểu `&!T` được mượn lại `&!*chỗ` thay vì move ở mọi điểm mà rustc cũng ép kiểu: đối số, `⏎ e;` và đuôi hàm, vế phải của `←`, `x: &!T ≔ …`, trường khai kiểu `&!T` khi dựng struct hay biến thể; kể cả ở đuôi của nhánh `⎇`/`⌥`/khối. Trường khai kiểu tham số `T`, tuple, mảng và `x ≔ r;` không chú thích vẫn move (E0401/E0407 như cũ).
+
+**Gỡ khoản vay:** gán đè một chỗ (không chỉ biến trần) làm mọi khoản vay đi qua một `*` nằm SAU chỗ đó hết hiệu lực, vì con trỏ cũ không còn ở đó: `self.rest ← &self.rest[1..]; self.step();`. Chỉ khi mọi nấc của chỗ đích chắc chắn trùng (trường, biến thể, `*`); có chỉ số hay lát thì không gỡ. Khoản vay của chính dữ liệu bị ghi (`r ≔ &!**s; **s ← 1;`) vẫn là E0406.
+
+**Khoản vay chung sau `&`:** khoản `&` đi qua `*` của một `&T` không xung đột với truy cập nào vào biến dẫn tới nó (`tail ≔ &v.bytes[1..]; eat(v);`): không ai ghi được dữ liệu sau `&` (E0308), và vùng của `&T` đó đã giữ chủ thật bị mượn. Con trỏ thô cắt chuỗi như ở E0308. Giống `ignore_borrow` của rustc.
+
+**`x ← vế phải`:** khi vế phải đọc qua `*` của một biến khác và `x` đã từng bị mượn, MIR chép vế phải ra biến tạm rồi mới ghi `x`, nên `r ≔ &x; x ← *r +% 1;` hợp lệ. Không nới bộ kiểm mượn: chương trình bằng đúng `t ≔ *r +% 1; x ← t;`, dạng mà M7 đã xử lý.
+
+### 18. Phương sai theo TỪNG tham số (2026-12-25, Giang duyệt "mục 15.4" của PHASE2_ADR_DRAFTS)
+
+Trước: một ADT chứa bất kỳ `&!`, con trỏ thô, kiểu hàm hay `Cell`/`Mutex`/`Atomic` thì MỌI tham số của nó bất biến, nên `L<'a> { Cons(Secret<u64>, Cell<u64>, &'a L<'a>) }` trên ngăn xếp bị E0404 oan. Nay `relate` hỏi `adt_variance`: từng tham số (lifetime rồi kiểu) bất biến khi nó đứng dưới `&!`, là đối số của kiểu lang `interior_mutable`, đứng ở vị trí bất biến của ADT khác, hoặc không trường nào nhắc tới; ADT có con trỏ thô hay kiểu hàm ⇒ cả ADT bất biến (`Vec` không đổi). Điểm bất động nhỏ nhất trên mọi ADT chạm tới được.
+
+KHÔNG đổi: drop vẫn dùng mọi vùng trong kiểu (không có `may_dangle`); `sink_types`/`fn_use` (FB-C36, vị trí có thể NHẬN tham chiếu khi gọi hàm không rõ) vẫn dùng `adt_invariant` thô theo cấp ADT; `gt-types` `imut` (Send/Sync).
 
 ## ADR-024 — M6: oracle động, độ phủ bộ sinh, tấn công hai phía (theo lệnh của Giang 2026-10-06; ADR-023 §10b)
 **Phạm vi:** công cụ TEST ngoài TCB, trong `crates/gt-borrowck/tests/` (`support/oracle.rs`, `support/progen.rs`, `oracle.rs`). Độc lập với mã phân tích của borrowck: không dùng `gt-borrowck`, `gt-dataflow`, liveness/tập khoản vay tĩnh; chỉ đọc cấu trúc MIR của `gt-mir`.
@@ -1737,6 +1770,8 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Vì sao đúng.** Widening chỉ làm trạng thái yếu đi; trạng thái cuối vẫn qua `check_post_fixpoint` độc lập như cũ.
 
+**Bổ sung 2026-12-25 (FB-WIDEN-1).** Nay mỗi đích chỉ được làm chặt zone trong 8 lượt đầu (`TIGHT_VISITS`), ở cả phép hợp lẫn widening, nên chuỗi thường đã hữu hạn trước ngưỡng này. `STALL_STEPS` giữ làm lưới cuối vì nó còn mở rộng ở cạnh KHÔNG lùi vào đầu vòng.
+
 **Phạm vi.** Hàm hội tụ trong 20 000 bước không đổi gì (ca lớn nhất trong corpus: 4 799 bước; chẩn đoán 1 776 tệp và gói trùng từng byte). Hàm không hội tụ: trước đây hết ngân sách và mất MỌI quan hệ, nay hội tụ và giữ phần còn lại, nên chẩn đoán có thể đổi theo hướng chứng minh được nhiều hơn (mất `N0605`). Hàm hội tụ thật giữa 20 000 và 400 000 bước (không có trong corpus) có thể kém chính xác hơn.
 
 **Kiểm chứng.** `gt-oblig/tests/analysis.rs::nested_branch_loop_converges_within_the_step_budget` (đỏ khi tắt); ca ~13 s còn dưới 1 s; `branch_variant_oracle` 3000 chương trình.
@@ -1844,6 +1879,33 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
  Đột biến (`tools/mut.py`, `docs/MUT_M8_11.jsonl`, 100% tự động): 4, bị giết 2, còn sống 2 (`true` và `&&`→`||`: cả hai là "biến bất biến cũng không mang định nghĩa"; chưa dựng được chương trình thấy khác biệt, CHƯA KIỂM; chiều này chỉ làm mất chính xác, không thêm sự kiện).
 
 **Sửa sau (M8-08, M8-10, 2026-12-25; do bot xét PR 60 gợi ý tệp).** Ứng viên mới chiếm thêm biến bóng (ngân sách 24 của cả hàm): hàm 9 vòng `i < k ∧ i < n / 2` (hoặc `… < m as u64`) đang qua trên main thành E0701. Nay ứng viên có được nhờ thương hoặc ép kiểu chỉ dùng khi điều kiện không cho ứng viên nào khác, nên vòng trước đây có ứng viên giữ nguyên chi phí. Đánh đổi: vòng mà chỉ ứng viên mới chứng được nhưng có vế khác cho ứng viên cũ thì vẫn E0701 (như trên main), viết `↓` là qua.
+
+## ADR-M8-12 — Độ dài của lát nằm trong trường (2026-12-25; ủy quyền "làm theo bạn thấy tốt nhất")
+
+(Số M8-08 đến M8-10 thuộc PR 60, M8-11 thuộc PR 62. Commit đầu của việc này còn ghi số cũ M8-11.)
+
+**Bối cảnh.** `⟳ x.i < x.d.len() ↓ x.d.len() - x.i` bị E0702, và `self.i`, `self.d` không dùng được trong `↓`. Gần như mọi bộ phân tích viết bằng struct đều cần cả hai.
+
+**Quyết định.** Mỗi trường kiểu `&[T]`/`&str` có thêm một biến: độ dài của lát nó trỏ tới (`f + FIELD_LEN` trong họ biến trường có sẵn). Biến này theo đúng luật của biến trường nguyên: local bị mượn `&!` thì không có biến; ghi cả local, ghi qua phép chiếu khác, lời gọi hay hết sống thì quên; ghi đúng trường đó thì gán độ dài mới nếu biết (`&x.d[1..]`), không thì quên. Biến tạm giữ tham chiếu lát mang luôn độ dài đó (`Def::Len`) để `x.d.len()` đọc lại được sau khi tạm mượn đã chết. Trường mảng dùng hằng của kiểu.
+Tối đa `FIELD_EXTRA_MAX` = 8 biến loại này, gồm cả trường nguyên của cùng chỗ, được vào zone ngoài ngân sách. Nhờ vậy `x.i < x.d.len()` bỏ được kiểm tra của `x.d[x.i]`.
+
+**Ghi sâu hơn một trường.** Trước đây `x.d[i] ← e` quên mọi trường của `x`. Nay `x.d[i]`, `x.d.g` chỉ quên trường `d`; khi `d` là tham chiếu thì lần ghi rơi vào chỗ nó trỏ tới nên không trường nào của `x` đổi. Con trỏ thô, `Deref` thứ hai, biến thể enum vẫn quên tất cả.
+
+**Vì sao đúng.** Độ dài của lát là một phần của con trỏ béo nằm trong trường, nên nó chỉ đổi khi chính trường bị ghi. Đó là điều kiện mà biến trường nguyên đang dựa vào.
+
+**Không làm.** Trường `Vec` (theo dõi độ dài `Vec` đang ở sau cờ R9, mặc định tắt); trường lồng `x.a.d`; `↓` ở chữ ký hàm.
+
+## ADR-M8-13 — Hậu điều kiện được thử lại trên từng đường vào `Return` (2026-12-25; ủy quyền "làm theo bạn thấy tốt nhất")
+
+**Bối cảnh.** `⎇ c { a } ⇝ { b }` với `⊲ result == a ∨ result == b` đúng trên từng đường nhưng không trên trạng thái đã hợp, nên bị giữ kiểm lúc chạy (N0902). `clamp` và hàm tìm chỉ số (`⊲ result <= s.len()`, trả sớm trong vòng lặp) cũng vậy.
+
+**Quyết định.** Như ADR-M8-04 làm cho biến thể: khi một hậu điều kiện không chứng minh được ở khối `Return`, M7 đánh giá lại nó trên từng đường đi ngược (cùng giới hạn `SPLIT_DEPTH`, `SPLIT_PATHS`). Chỉ khi MỌI đường đều chứng minh được thì nghĩa vụ cũ được thay bằng các nghĩa vụ theo đường; chỉ nghĩa vụ đầu giữ chỗ chèn kiểm tra của chế độ `--checks=all`. Giá trị trả về của hàm có `⊲` được vào zone ngoài ngân sách, để `result ≤ s.len()` sống qua lúc biến cục bộ được trả về hết sống.
+
+**Vì sao đúng.** Hợp các trạng thái theo đường vẫn phủ mọi trạng thái thật ở khối (cùng lý lẽ ADR-M8-04); mỗi nghĩa vụ theo đường đi qua kernel như mọi nghĩa vụ khác.
+
+**Không đổi.** Chương trình không bị từ chối thêm. Hậu điều kiện sai trên một đường vẫn là N0902. Đo trên kho: không tệp nào đổi phán quyết, 27/42 gói bớt ghi chú giữ kiểm.
+
+**Kiểm.** `crates/gt-driver/tests/post_paths_oracle.rs` (hàm ngẫu nhiên, đúng bộ chứng minh của `gritc`, `Checks::All` rồi thông dịch mọi đầu vào nhỏ). Đột biến tay: chỉ xét một đường ⇒ oracle báo âm tính giả; bỏ tách đường hoặc bỏ `_0` khỏi zone ⇒ danh sách phải-chứng-minh đỏ.
 
 ## ADR-M8-14 — Vòng `⟳ a ∨ b` chứng minh `↓` theo từng đường vào thân (2026-12-25; lệnh coordinator: vòng trộn hai dãy)
 

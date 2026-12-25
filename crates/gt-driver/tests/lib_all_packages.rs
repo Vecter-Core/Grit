@@ -45,6 +45,14 @@ fn all_library_packages_work_together() {
     let src = format!(
         r#"ƒ main() → u64 ! {{mem}} {{
  ar ≔ Arena::new();
+ docq ≔ ⌥ toml::parse(&ar,"[a.b]\nx=[1.25,true,]") {{ Ok(d) ↦ d, Err(_) ↦ {{ ⏎ 11u64; }} }};
+ valq ≔ ⌥ toml::get(&docq,"a.b.x[1]") {{ Some(v) ↦ v, None ↦ {{ ⏎ 12u64; }} }};
+ ⎇ valq.tree.as_bool(valq.node) ≠ Some(true) {{ ⏎ 13u64; }} ⇝ {{ }}
+ ⎇ ¬gritlex::is_literal(87usize) {{ ⏎ 14u64; }} ⇝ {{ }}
+ big_libo ≔ bigint::from_u64(&ar,1u64);
+ cols_libo ≔ [true,false];
+ tab_libo ≔ table::new(&ar,&cols_libo);
+ ⌥ glob::matches("*","a") {{ Ok(true) ↦ {{}}, _ ↦ {{ ⏎ 1u64; }} }}
  μq ≔ collections::Deque::new(&ar);
  q.push_back(7u64); q.push_back(9u64);
  μout ≔ Vec::new(&ar);
@@ -65,6 +73,7 @@ fn all_library_packages_work_together() {
  ⎇ ¬(strutil::eq_ignore_ascii_case("A","a") == {equal} ∧ ¬strutil::eq_ignore_ascii_case("A","b")) {{ errors_ ← errors_ + 256u64; }} ⇝ {{ }}
  ⎇ numfmt::u64_into(&!out,42u64,16u32,false,numfmt::default_spec()) ∧ out.len() == {total}usize ∧ out.as_slice().starts_with("{formatted}".as_bytes()) {{ }} ⇝ {{ errors_ ← errors_ + 512u64; }}
  ⎇ datetime::days_from_civil(1970i64,2u32,1u32) == Some({january}i64) {{ }} ⇝ {{ errors_ ← errors_ + 1024u64; }}
+ ⎇ intmath::isqrt(81u64) == 9u64 ∧ args::number("7",1usize,1u64,9u64) == Ok(7u64) {{ }} ⇝ {{ errors_ ← errors_ + 2048u64; }}
  errors_
 }}"#,
         january = 31, // Tháng 1 có 31 ngày.
@@ -80,6 +89,10 @@ fn all_library_packages_work_together() {
         name: "main.gt".into(),
         text: src.clone(),
     });
+    run_library_sample(inputs, packages, src);
+}
+
+fn run_library_sample(inputs: Vec<SourceInput>, packages: Vec<String>, src: String) {
     let mut res = check(&inputs, &Options::default()).unwrap();
     for d in &res.report.diagnostics {
         assert!(
@@ -126,4 +139,44 @@ fn all_library_packages_work_together() {
         "{:?}",
         run.value
     );
+}
+
+#[test]
+fn libq_byte_search_checked_arithmetic_and_toml() {
+    let mut inputs = Vec::new();
+    let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib");
+    for package in ["std", "intmath", "json", "toml", "csv"] {
+        collect(&lib.join(package).join("src"), &mut inputs);
+    }
+    let src = r#"ƒ main() → u64 ! {mem} {
+ ar ≔ Arena::new();
+ bq ≔ "abc".as_bytes();
+ ⎇ ¬bq.contains_byte(98u8) ∨ bq.contains_byte(0u8) ∨ ¬bq.contains("".as_bytes()) ∨ ¬bq.contains("bc".as_bytes()) ∨ bq.contains("ac".as_bytes()) { ⏎ 10u64; } ⇝ { }
+ docq ≔ ⌥ toml::parse(&ar,"[a.b]\nx=[1.25,true,]") { Ok(d) ↦ d, Err(_) ↦ { ⏎ 11u64; } };
+ ⎇ toml::get_table(&docq,"a").is_none() ∨ ¬toml::get_table(&docq,"a.b.x").is_none() { ⏎ 17u64; } ⇝ { }
+ ⌥ toml::parse(&ar,"[a]\nx=1__2") { Err(e) ↦ { ⎇ e.row ≠ 2usize ∨ e.col ≠ 4usize { ⏎ 14u64; } ⇝ { } }, Ok(_) ↦ { ⏎ 15u64; } }
+ ⌥ intmath::checked_div_i32(-7i32,3i32) { Ok(-2i32) ↦ {}, _ ↦ { ⏎ 16u64; } }
+ ⌥ intmath::checked_div_i32(1i32,0i32) { Err(intmath::DivError::Zero) ↦ {}, _ ↦ { ⏎ 16u64; } }
+ ⌥ intmath::checked_div_i32(0i32-2147483647i32-1i32,-1i32) { Err(intmath::DivError::Overflow) ↦ {}, _ ↦ { ⏎ 16u64; } }
+ ⌥ intmath::checked_rem_i32(-7i32,3i32) { Ok(-1i32) ↦ {}, _ ↦ { ⏎ 16u64; } }
+ ⌥ intmath::checked_rem_i32(1i32,0i32) { Err(intmath::DivError::Zero) ↦ {}, _ ↦ { ⏎ 16u64; } }
+ ⌥ intmath::checked_rem_i32(0i32-2147483647i32-1i32,-1i32) { Err(intmath::DivError::Overflow) ↦ {}, _ ↦ { ⏎ 16u64; } }
+ ⌥ intmath::checked_div_i64(-7i64,3i64) { Ok(-2i64) ↦ {}, _ ↦ { ⏎ 16u64; } }
+ ⌥ intmath::checked_div_i64(1i64,0i64) { Err(intmath::DivError::Zero) ↦ {}, _ ↦ { ⏎ 16u64; } }
+ ⌥ intmath::checked_div_i64(0i64-9223372036854775807i64-1i64,-1i64) { Err(intmath::DivError::Overflow) ↦ {}, _ ↦ { ⏎ 16u64; } }
+ ⌥ intmath::checked_rem_i64(-7i64,3i64) { Ok(-1i64) ↦ {}, _ ↦ { ⏎ 16u64; } }
+ ⌥ intmath::checked_rem_i64(1i64,0i64) { Err(intmath::DivError::Zero) ↦ {}, _ ↦ { ⏎ 16u64; } }
+ ⌥ intmath::checked_rem_i64(0i64-9223372036854775807i64-1i64,-1i64) { Err(intmath::DivError::Overflow) ↦ {}, _ ↦ { ⏎ 16u64; } }
+
+ μv ≔ Vec::new(&ar);
+ parts ≔ ["".as_bytes()];
+ csv::write_record_into(&!v,&parts,44u8);
+ ⎇ ¬v.as_slice().equals("\"\"\r\n".as_bytes()) { ⏎ 18u64; } ⇝ { }
+ 0u64
+}"#;
+    inputs.push(SourceInput {
+        name: "main.gt".into(),
+        text: src.into(),
+    });
+    run_library_sample(inputs, vec![], src.into());
 }

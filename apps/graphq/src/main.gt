@@ -1,0 +1,288 @@
+□ INF: u64 ≔ 1000000000000u64;
+
+⊏ Queue {
+  ƒ put(&!self, i: usize, k: u64) ! ∅;
+  ƒ take(&!self) → usize ! ∅;
+}
+
+▢ Scan {
+  keys: [u64; 32],
+}
+
+⊐ Queue for Scan {
+  ƒ put(&!self, i: usize, k: u64) ! ∅ {
+    self.keys[i] ← k;
+  }
+
+  ƒ take(&!self) → usize ! ∅ {
+    μp ≔ 0usize;
+    μi ≔ 1usize;
+    ⟳ i < 32usize {
+      ⎇ self.keys[i] < self.keys[p] {
+        p ← i;
+      } ⇝ { }
+      i ← i + 1;
+    }
+    self.keys[p] ← INF;
+    p
+  }
+}
+
+▢ Sorted {
+  ids: [usize; 32],
+  keys: [u64; 32],
+  n: usize,
+}
+
+⊐ Queue for Sorted {
+  ƒ put(&!self, i: usize, k: u64) ! ∅ {
+    μj ≔ 0usize;
+    limit ≔ self.n;
+    ⟳ j < limit {
+      ⎇ self.ids[j] == i {
+        ⊠;
+      } ⇝ { }
+      j ← j + 1;
+    }
+    ⎇ j == self.n {
+      self.n ← self.n + 1;
+    } ⇝ {
+      // Bỏ vị trí cũ trước khi chèn lại.
+      last ≔ limit - 1;
+      ⟳ j < last {
+        self.ids[j] ← self.ids[j + 1];
+        j ← j + 1;
+      }
+    }
+    self.keys[i] ← k;
+    ⟳ j > 0usize ↓ j {
+      x ≔ self.ids[j - 1];
+      ⎇ self.keys[x] > k ∨ self.keys[x] == k ∧ x > i {
+        ⊠;
+      } ⇝ { }
+      self.ids[j] ← x;
+      j ← j - 1;
+    }
+    self.ids[j] ← i;
+  }
+
+  ƒ take(&!self) → usize ! ∅ {
+    self.n ← self.n - 1;
+    self.ids[self.n]
+  }
+}
+
+ƒ solve<Q: Queue>(q: &!Q, w: &[u64], n: usize, mst: bool, src: usize, dst: usize, out: &Cap<Out>) ! {io} {
+  μd ≔ [INF; 32];
+  μdone ≔ [false; 32];
+  μtotal ≔ 0u64;
+  μpred ≔ [0usize; 32];
+  d[src] ← 0u64;
+  q.put(src, 0u64);
+  μcount ≔ 1usize;
+  μr ≔ 0usize;
+  ⟳ r < n {
+    ⎇ count == 0usize {
+      ⊠;
+    } ⇝ { }
+    u ≔ q.take();
+    count ← count - 1;
+    done[u] ← true;
+    total ← total + d[u];
+    μv ≔ 0usize;
+    ⟳ v < n {
+      μcost ≔ w[u * n + v];
+      ⎇ mst {
+        ⎇ w[v * n + u] < cost {
+          cost ← w[v * n + u];
+        } ⇝ { }
+      } ⇝ {
+        cost ← cost + d[u];
+      }
+      ⎇ ¬done[v] ∧ cost < d[v] {
+        ⎇ d[v] == INF {
+          count ← count + 1;
+        } ⇝ { }
+        pred[v] ← u;
+        d[v] ← cost;
+        q.put(v, cost);
+      } ⇝ { }
+      v ← v + 1;
+    }
+    r ← r + 1;
+  }
+  ⎇ dst < n {
+    ⎇ d[dst] == INF {
+      out.write_str("-\n");
+      ⏎;
+    } ⇝ { }
+    μpath ≔ [0usize; 32];
+    μlen ≔ 0usize;
+    μnode ≔ dst;
+    ⟳ len < n {
+      path[len] ← node;
+      len ← len + 1;
+      ⎇ node == src {
+        ⊠;
+      } ⇝ { }
+      node ← pred[node];
+    }
+    ⟳ len > 0usize {
+      len ← len - 1;
+      out.write_u64(path[len] as u64);
+      out.write_str("\n");
+    }
+    ⏎;
+  } ⇝ { }
+  ⎇ mst {
+    ⎇ r == n {
+      out.write_u64(total);
+    } ⇝ {
+      out.write_str("-");
+    }
+    out.write_str("\n");
+  } ⇝ {
+    μi ≔ 0usize;
+    ⟳ i < n {
+      ⌥ d[i] {
+        INF ↦ out.write_str("-"),
+        x ↦ out.write_u64(x),
+      }
+      out.write_str("\n");
+      i ← i + 1;
+    }
+  }
+}
+
+□ SPACE: u8 ≔ 32u8;
+
+ƒ nums(b: &[u8], v: &!Vec<u64>) → Option<usize> ! {mem} {
+  μi ≔ 0usize;
+  μval: Option<u64> ≔ None;
+  ⟳ i < b.len() {
+    ⌥ b[i] {
+      SPACE | 10 | 13 | 9 ↦ {
+        ⌥ val {
+          Some(x) ↦ v.push(x),
+          None ↦ { },
+        }
+        val ← None;
+      },
+      μ c ⎇ c ≥ 48u8 ∧ c ≤ 57u8 ↦ {
+        c ← c - 48;
+        t ≔ (val.unwrap_or(0u64) *? 10u64)?;
+        val ← Some((t +? c as u64)?);
+      },
+      _ ↦ {
+        ⏎ None;
+      },
+    }
+    i ← i + 1;
+  }
+  ⌥ val {
+    Some(x) ↦ v.push(x),
+    None ↦ { },
+  }
+  Some(v.len())
+}
+
+ƒ main() ! {io, mem, div} {
+  env ≔ root_env();
+  fs ≔ root_fs();
+  out ≔ root_out();
+  μa ≔ Arena::new();
+  μv ≔ Vec::new(&a);
+  ⎇ env.arg_count() ≠ 3usize ∧ env.arg_count() ≠ 5usize { core::exit(2u32) } ⇝ { }
+  b ≔ ⌥ fs.open(env.arg(1usize)) {
+    Ok(f) ↦ f.bytes(),
+    Err(_) ↦ core::exit(2u32),
+  };
+  len ≔ nums(b, &!v).unwrap_or(0usize);
+  ⎇ len % 3usize ≠ 1usize ∨ v[0] < 1u64 ∨ v[0] > 32u64 { core::exit(2u32) } ⇝ { }
+  n ≔ v[0] as usize;
+  μw ≔ [INF; 1024];
+  μi ≔ 1usize;
+  ⟳ i < len {
+    ⎇ v[i] ≥ v[0] ∨ v[i + 1] ≥ v[0] ∨ v[i + 2] > 1000000000u64 { core::exit(2u32) } ⇝ { }
+    p ≔ v[i] as usize * n + v[i + 1] as usize;
+    ⎇ w[p] > v[i + 2] {
+      w[p] ← v[i + 2];
+    } ⇝ { }
+    i ← i + 3;
+  }
+  op ≔ env.arg(2usize);
+  ⎇ (op == "path") ≠ (env.arg_count() == 5usize) { core::exit(2u32) } ⇝ { }
+  ⎇ op == "dist" ∨ op == "path" {
+    μsrc ≔ 0usize;
+    μdst ≔ n;
+    ⎇ op == "path" {
+      src ← ⌥ env.arg(3usize).parse_u64() {
+        Ok(x) ↦ x as usize,
+        Err(_) ↦ n,
+      };
+      dst ← ⌥ env.arg(4usize).parse_u64() {
+        Ok(x) ↦ x as usize,
+        Err(_) ↦ n,
+      };
+      ⎇ src ≥ n ∨ dst ≥ n { core::exit(2u32) } ⇝ { }
+    } ⇝ { }
+    μq ≔ Scan { keys: [INF; 32] };
+    solve(&!q, &w, n, false, src, dst, &out);
+  } ⇝ {
+    ⎇ op == "mst" {
+      μs ≔ Sorted { ids: [0usize; 32], keys: [INF; 32], n: 0usize };
+      solve(&!s, &w, n, true, 0usize, n, &out);
+    } ⇝ {
+      ⎇ op ≠ "scc" ∧ op ≠ "topo" { core::exit(2u32) } ⇝ { }
+      // Bao đóng bắc cầu, giữ đường chéo để phát hiện chu trình.
+      μk ≔ 0usize;
+      ⟳ k < n {
+        μx ≔ 0usize;
+        size ≔ n * n;
+        ⟳ x < size {
+          ⎇ w[x / n * n + k] < INF ∧ w[k * n + x % n] < INF {
+            w[x] ← 0u64;
+          } ⇝ { }
+          x ← x + 1;
+        }
+        k ← k + 1;
+      }
+      μused ≔ [false; 32];
+      μr ≔ 0usize;
+      ⟳ r < n {
+        μbest ≔ n;
+        μj ≔ 0usize;
+        ⟳ j < n {
+          ⎇ op == "scc" {
+            ⎇ j == r ∨ w[r * n + j] < INF ∧ w[j * n + r] < INF {
+              best ← j;
+              ⊠;
+            } ⇝ { }
+          } ⇝ {
+            μok ≔ ¬used[j];
+            μh ≔ 0usize;
+            ⟳ h < n {
+              ⎇ ¬used[h] ∧ w[h * n + j] < INF {
+                ok ← false;
+              } ⇝ { }
+              h ← h + 1;
+            }
+            ⎇ ok {
+              best ← j;
+              ⊠;
+            } ⇝ { }
+          }
+          j ← j + 1;
+        }
+        ⎇ best == n {
+          out.write_str("cycle\n");
+          ⊠;
+        } ⇝ { }
+        used[best] ← true;
+        out.write_u64(best as u64);
+        out.write_str("\n");
+        r ← r + 1;
+      }
+    }
+  }
+}

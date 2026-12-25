@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 // ======================= khoản vay trong phạm vi =======================
 
 /// Tập khoản vay còn hiệu lực (tiến, hợp): sinh ở `Ref`; chết khi điểm hiện tại ngoài region của nó, khi gán đè local gốc
-/// (các khoản vay đi QUA `*` của local đó), hoặc `StorageDead` của local gốc.
+/// (các khoản vay đi QUA `*` của chỗ đó), hoặc `StorageDead` của local gốc.
 pub(crate) struct LoanScope<'a> {
     pub body: &'a Body,
     pub pts: &'a Points,
@@ -28,13 +28,10 @@ impl LoanScope<'_> {
         }
     }
 
-    fn kill_through_deref(&self, s: &mut BitSet, l: Local) {
+    fn kill_overwritten(&self, s: &mut BitSet, dst: &Place) {
         let dead: Vec<usize> = s
             .iter()
-            .filter(|b| {
-                let bp = &self.body.borrows[*b].place;
-                bp.local == l && bp.has_deref()
-            })
+            .filter(|b| overwritten(&self.body.borrows[*b].place, dst))
             .collect();
         for b in dead {
             s.remove(b);
@@ -67,9 +64,7 @@ impl Analysis for LoanScope<'_> {
                 if let Rvalue::Ref(b, ..) = rv {
                     s.insert(b.index());
                 }
-                if dst.projection.is_empty() {
-                    self.kill_through_deref(s, dst.local);
-                }
+                self.kill_overwritten(s, dst);
             }
             StatementKind::StorageDead(l) => self.kill_all(s, *l),
             _ => {}
@@ -79,9 +74,7 @@ impl Analysis for LoanScope<'_> {
         self.filter(s, loc);
     }
     fn call_return_effect(&self, s: &mut BitSet, dest: &Place) {
-        if dest.projection.is_empty() {
-            self.kill_through_deref(s, dest.local);
-        }
+        self.kill_overwritten(s, dest);
     }
 }
 
@@ -263,6 +256,21 @@ fn steps(p: &Place) -> Vec<&PlaceElem> {
         .iter()
         .filter(|e| !matches!(e, PlaceElem::Subslice { .. }))
         .collect()
+}
+
+/// Ghi đè `dst` làm khoản vay ở `loan` hết hiệu lực: `loan` đi qua một `*` nằm SAU đúng chỗ `dst`, nên con trỏ mà nó đi qua không còn ở đó nữa
+/// (`self.rest ← &self.rest[1..]`). Chỉ khi mọi nấc của `dst` chắc chắn cùng chỗ: có chỉ số hay lát thì không.
+pub(crate) fn overwritten(loan: &Place, dst: &Place) -> bool {
+    let (l, d) = (&loan.projection, &dst.projection);
+    loan.local == dst.local
+        && l.len() > d.len()
+        && d.iter().zip(l).all(|(x, y)| match x {
+            PlaceElem::Deref => matches!(y, PlaceElem::Deref),
+            PlaceElem::Field(i, _) => matches!(y, PlaceElem::Field(j, _) if i == j),
+            PlaceElem::Downcast(i) => matches!(y, PlaceElem::Downcast(j) if i == j),
+            PlaceElem::Index(_) | PlaceElem::Subslice { .. } => false,
+        })
+        && l[d.len()..].contains(&PlaceElem::Deref)
 }
 
 fn conflicts(acc: &Access, loan: &BorrowData) -> bool {
@@ -581,10 +589,15 @@ impl<'a> Checker<'a> {
                     PlaceElem::Deref | PlaceElem::Index(_) | PlaceElem::Subslice { .. }
                 )
             }) {
+                let how = if matches!(place_ty(self.body, &a.place), Some(Ty::Ref(true, _))) {
+                    "; muốn mượn lại thì viết `&!*<chỗ đó>`"
+                } else {
+                    ""
+                };
                 self.push(
                     "E0407",
                     src.span,
-                    format!("không thể move ra khỏi {name}: chỗ này nằm sau một tham chiếu/chỉ số/lát (chỉ được copy hoặc mượn)"),
+                    format!("không thể move ra khỏi {name}: chỗ này nằm sau một tham chiếu/chỉ số/lát (chỉ được copy hoặc mượn){how}"),
                     (a.place.local.index(), src.span.start),
                 );
                 continue;
@@ -736,6 +749,18 @@ impl<'a> Checker<'a> {
                 let loan = &self.body.borrows[bi];
                 if self.static_places.contains(&loan.place.local) || !conflicts(a, loan) {
                     continue;
+                }
+                // ADR-023 §17: dữ liệu sau `*` của một `&T` không ai ghi được, và khoản vay đã bị buộc theo vùng của `&T` đó (`regions.rs`,
+                // reborrow dừng ở tham chiếu chung đầu tiên), nên move hay gán đè biến dẫn tới nó không đụng tới nó.
+                if loan.kind == BorrowKind::Shared {
+                    match self.through_shared(&loan.place) {
+                        Some(true) => continue,
+                        Some(false) => {}
+                        None => {
+                            *self.fault.borrow_mut() =
+                                Some("kiểm xung đột: không suy được kiểu của chỗ".to_string());
+                        }
+                    }
                 }
                 self.report_conflict(a, bi, src);
             }

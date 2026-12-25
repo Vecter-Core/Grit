@@ -4,6 +4,9 @@ use crate::tables::{Found, Tables, Walked, seg_name};
 use gt_ast::*;
 use gt_span::{FileId, Span};
 
+/// Loại tên cũ trong thông báo E0205 khi nó là module-tệp.
+const FILE_MODULE: &str = "tên module (lấy từ tên tệp)";
+
 struct Local {
     name: String,
     id: LocalId,
@@ -207,6 +210,16 @@ impl<'t> Walker<'t> {
         self.generics.iter().rev().find(|g| g.name == n)
     }
 
+    /// Tên `n` ở cấp module là module-tệp: tên lấy từ tên tệp nên không có chỗ nào trong mã viết ra nó.
+    fn is_file_module(&self, n: &str) -> bool {
+        let first = self
+            .scope_containers()
+            .into_iter()
+            .find_map(|c| Some((c, self.t.tables[c.index()].get(n)?.first()?)));
+        matches!(first, Some((c, crate::tables::Entry::Def(d)))
+            if c == self.t.root && self.t.defs[d.index()].kind == DefKind::Module)
+    }
+
     /// Kiểm luật D7 cho một tên mới; báo E0205 nếu che khuất. Trả về `true` nếu hợp lệ.
     fn check_shadow(&mut self, name: &str, span: Span, what: &str) -> bool {
         let prior: Option<(FileId, Span, &str)> = if let Some(l) = self.find_local(name) {
@@ -214,14 +227,23 @@ impl<'t> Walker<'t> {
         } else if let Some(g) = self.find_generic(name) {
             Some((g.file, g.span, "tham số generics"))
         } else {
-            self.module_scope_site(name)
-                .map(|(f, s)| (f, s, "tên cấp module (item, nhập hoặc prelude)"))
+            let kind = if self.is_file_module(name) {
+                FILE_MODULE
+            } else {
+                "tên cấp module (item, nhập hoặc prelude)"
+            };
+            self.module_scope_site(name).map(|(f, s)| (f, s, kind))
         };
         match prior {
             None => true,
             Some((f, s, kind)) => {
                 let msg = format!("{what} `{name}` che khuất {kind} cùng tên (D7: cấm shadowing)");
-                self.err_with("E0205", span, msg, "tên mới", (f, s), "bị che khuất ở đây");
+                let mut prior_label = "bị che khuất ở đây".to_string();
+                if kind == FILE_MODULE {
+                    let file = self.t.fname(f);
+                    prior_label = format!("đầu tệp `{file}`: tên tệp là tên module `{name}`");
+                }
+                self.err_with("E0205", span, msg, "tên mới", (f, s), &prior_label);
                 false
             }
         }
@@ -359,6 +381,12 @@ impl<'t> Walker<'t> {
                             && let Some(d) = self.t.diags.get_mut(before)
                         {
                             d.diag.notes.push(format!("Biến lặp `{n}` chỉ có trong thân vòng. Trong `⋈`, dùng biến đã khai báo trước vòng."));
+                        }
+                        if segs.len() == 1
+                            && let Some(h) = rust_name_hint(n)
+                            && let Some(d) = self.t.diags.get_mut(before)
+                        {
+                            d.diag.notes.push(h.to_string());
                         }
                         return Res::Err;
                     }
@@ -722,7 +750,25 @@ impl<'t> Walker<'t> {
         self.push_scope();
         match &l.kind {
             LoopKind::Infinite => {}
-            LoopKind::While(c) => self.expr(c),
+            LoopKind::While(c) => {
+                let before = self.t.diags.len();
+                self.expr(c);
+                // `⟳ i ∈ 0..n`: `∈` là phép thử thuộc nên `i` chưa có; vòng duyệt viết `in`
+                if let ExprKind::Binary {
+                    op: BinaryOp::InSet,
+                    lhs,
+                    ..
+                } = &c.kind
+                    && let Some(d) = self.t.diags.get_mut(before)
+                    && d.diag.code.as_str() == "E0201"
+                    && matches!(&lhs.kind, ExprKind::Path(p) if p.segments.len() == 1)
+                {
+                    d.diag.notes.push(
+                        "Vòng duyệt viết `⟳ i in a..b { … }`. `∈` chỉ thử một giá trị đã có."
+                            .to_string(),
+                    );
+                }
+            }
             LoopKind::ForIn { iter, .. } => self.expr(iter),
         }
         // Q-V3-33-exit (Opus 2026-12-01): biến lặp của for-in KHÔNG nằm trong phạm vi `↓`/`⋈` của chính vòng đó (⇒ E0201)
@@ -902,4 +948,25 @@ fn item_key(t: &Tables, module: DefId, file: FileId, item: &Item) -> String {
         head,
         members.join(",")
     )
+}
+
+/// Tên quen của Rust không có trong Grit: cách viết thay thế.
+fn rust_name_hint(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "print" | "println" | "eprint" | "eprintln" | "printf" => {
+            r#"In bằng quyền `Cap<Out>`: trong `main` viết `out ≔ root_out();` rồi `out.write_str("…\n");`, hiệu ứng `io`."#
+        }
+        "String" => {
+            "Chuỗi chỉ đọc là `&str`. Chuỗi dựng dần là `Vec<'a, u8>` với `push_str` của gói `std`."
+        }
+        "Box" => "Ô nhớ sở hữu là `Owned<T>`.",
+        "HashMap" => {
+            "`HashMap` ở gói `std`: thêm `std` vào `[dependencies]` của `rig.toml` rồi viết `⇲ std::HashMap;`."
+        }
+        "return" => r"Trả về viết `⏎ e;` hoặc `⏎;` (`\ret`).",
+        "break" => r"Thoát vòng viết `⊠;` (`\break`).",
+        "continue" => r"Sang lượt sau viết `⊡;` (`\continue`).",
+        "else" => r"Nhánh còn lại viết `⇝ { … }` (`\else`).",
+        _ => return None,
+    })
 }

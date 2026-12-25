@@ -1,4 +1,4 @@
-<!-- TOKEN_PROXY: ~9262 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
+<!-- TOKEN_PROXY: ~9501 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
 # AI_GUIDE — viết chương trình Grit (gói ngữ cảnh TỰ CHỨA cho AI)
 Gặp lỗi `E0702`/`E0902`/`E0301`/`E0403` mà logic có vẻ đúng? Xem `docs/AI_PITFALLS.md` (mẫu hay viết sai, xếp theo tần suất, có TRƯỚC/SAU chạy thật).
 
@@ -12,6 +12,8 @@ rig lock               # BẮT BUỘC sau MỌI lần sửa mã (rig từ chối
 rig check              # kiểm, không dựng      →  gritc: phán quyết green|red
 rig run                # dựng + chạy           →  target/tên_gói.exe (đối số chương trình: rig run -- a b)
 ```
+- Thư viện không phụ thuộc dùng `rig new --lib demo`, rồi `cd demo`. `rig test --locked demo` lọc theo tên tệp bỏ đuôi .gt, `rig test --auto identity` lọc theo tên hàm. Không khớp trả mã 12.
+- `rig tree` in cây phụ thuộc (`(*)` là gói đã in). `rig doc` hoặc `rig doc std` in Markdown API công khai của gói hiện tại hoặc phụ thuộc. `rig remove std` bỏ phụ thuộc trực tiếp và khoá lại.
 - Thử nhanh một tệp đơn (KHÔNG có `std`): `gritc check f.gt`, `gritc run f.gt` (in giá trị `main` trả về). Máy đọc: thêm `--json`.
 - Đọc kết quả: dòng `gritc: phán quyết green|red; N lỗi, …`. Chỉ `error[E…]` là lỗi phải sửa. `note[N06xx/N09xx]` (kiểm tra hạ thành lúc chạy) và `S…` (vàng) là BÌNH THƯỜNG, bỏ qua. Mã thoát: 0 xanh · 1 đỏ (lỗi mã của bạn) · 2 lỗi nội bộ · 3 backend/công cụ; chương trình chạy: 70 = abort có kiểm soát.
 - Mã thoát của CHƯƠNG TRÌNH của bạn chỉ đặt được bằng `core::exit(code)`. Giá trị `main` trả về KHÔNG thành mã thoát.
@@ -122,7 +124,7 @@ cannot open
 }
 ```
   **Tách dòng/từ**: dùng `b.find_byte_or_end(pos, byte)` (có `⊲ result >= pos` nên M8 chứng minh `pos ← end + 1usize` luôn tăng). Hàm TỰ VIẾT trả chỉ số cũng cần hậu điều kiện: `ƒ next(b: &[u8], from: usize) → usize ! ∅ ⊲ result >= from { … }` — KHÔNG có nó thì `pos ← f(pos) + 1` bị E0702 vì gritc không biết `f(pos) ≥ pos`.
-  Quy tắc của biến thể: biểu thức tuyến tính theo biến số nguyên (và `xs.len()`); phải giảm NGHIÊM NGẶT mỗi vòng trên MỌI đường (E0702 nếu có đường không giảm, kể cả `i ← 0`/gán hằng); không dùng gán hằng để "thoát sớm" (dùng `⊠;` hoặc đẩy chỉ số tới `n` bằng phép CỘNG/BIẾN: `i ← n`là gán BIẾN nên được nếu có thể chứng minh giảm); cận dẫn xuất kiểu `n - m + 1` thường KHÔNG được: dùng `¬ ∧ ∨` trong điều kiện thay vì cận phức.
+  Quy tắc của biến thể: biểu thức tuyến tính theo biến số nguyên (và `xs.len()`, trường nguyên `s.n`); phải giảm NGHIÊM NGẶT mỗi vòng trên MỌI đường (E0702 nếu có đường không giảm, kể cả `i ← 0`/gán hằng); không dùng gán hằng để "thoát sớm" (dùng `⊠;` hoặc đẩy chỉ số tới `n` bằng phép CỘNG/BIẾN: `i ← n`là gán BIẾN nên được nếu có thể chứng minh giảm); cận dẫn xuất kiểu `n - m + 1` thường KHÔNG được: dùng `¬ ∧ ∨` trong điều kiện thay vì cận phức.
 - Vòng lặp không có điều kiện `⟳ { … }` cần hiệu ứng `div`. Vòng không chứng minh được dừng → dùng nhiên liệu: `μfuel ≔ 100000u64; ⟳ fuel > 0u64 ↓ fuel { …; fuel ← fuel - 1u64; } core::fuel_left(fuel);` (cạn ⇒ abort `fuel_exhausted`).
 - `⟳ i in 0..n { }` (biến lặp bất biến). 
 - **Đệ quy** cần biến thể trên một tham số đếm (ngân sách) giảm ở MỌI cạnh của chu trình (E0703 nếu thiếu):
@@ -307,6 +309,7 @@ cannot open
 - **Byte → `&str` (tên tệp đọc từ dữ liệu)**: `⌥ Text::from_utf8(&ar, bytes) { Some(t) ↦ { fs.open(t.as_str()) … }, None ↦ … }` (cần Arena; trả `None` nếu không phải UTF-8 hợp lệ).
 - **Sắp xếp struct**: `⊐ Ord for P { ƒ cmp(&self, o: &Self) → Ordering ! ∅ { self.k.cmp(&o.k) } }` (kèm `⊐ Copy for P { }`) rồi `sl.sort()`; `std::Bytes` đã là `Copy + Ord + Hash` (so theo byte).
 - **Đệ quy tương hỗ (parser)**: mọi hàm trong chu trình có `↓`, mỗi vòng gọi có ít nhất một lời gọi giảm (lời gọi khác được giữ nguyên, không được tăng); với `↓ budget` thì nhánh `budget == 0` xử lý riêng (báo lỗi). Ngân sách vài nghìn đủ cho đề bài; ngăn xếp 256 MiB.
+- **Giảm theo lô** với `n: i64` dùng `⟳ n > 0i64 ↓ n { n ← n - std::min_i64(n, 30i64); }`. Hậu điều kiện cho biết bước giảm là một trong hai số dương và không vượt quá `n`. Các bản `min_*`, `max_*` cho `i32`, `i64`, `u64`, `usize` cung cấp cận số học này. Với kiểu `Ord` khác, dùng `std::min` và `std::max`.
 - **Vòng lặp mà điều kiện dừng đổi qua hàm con** (`↓ n - pos` không chứng minh được): dùng nhiên liệu `μfuel ≔ len + 2usize; ⟳ fuel > 0usize ↓ fuel { …; fuel ← fuel - 1usize; }` rồi `core::fuel_left(fuel)`… hoặc thoát bằng `⊠;`.
 - **Đầu ra nhiều dòng**: mỗi `write_*` là một lời gọi hệ thống (stdout không đệm). Với đầu ra lớn hãy dựng vào `Vec<u8>` (`push_str/push_u64/push_i64/extend_from_slice`) rồi `out.write_bytes(v.as_slice())` MỘT lần. `Cap<ErrOut>` (stderr) chỉ có `write_str` và `write_u64`.
 - **`main` quá lớn** ⇒ ghi chú N0605 ("quá 24 biến cho miền quan hệ") và nhiều kiểm tra biên giữ lại lúc chạy (đúng nhưng chậm hơn): tách thành các hàm nhỏ. Dòng `backend: interpreter` của `check`/`rig build` chỉ là nhãn của giai đoạn kiểm; exe luôn là mã máy (llvm).

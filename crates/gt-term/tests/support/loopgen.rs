@@ -10,6 +10,8 @@ pub struct Prog {
     pub entry_params: usize,
     pub has_loop: bool,
     pub has_rec: bool,
+    /// Có bước là biến (`LGen::var_steps`).
+    pub var_step: bool,
 }
 
 pub struct LGen {
@@ -17,6 +19,9 @@ pub struct LGen {
     n: usize,
     constants: String,
     use_constants: bool,
+    /// Bước của vòng là BIẾN (`d ≔ …; i ← i ± d`). Dùng luồng ngẫu nhiên riêng nên chương trình cũ của mỗi seed không đổi.
+    var_steps: Option<Rng>,
+    var_step_used: bool,
     ty: &'static str,
     signed: bool,
 }
@@ -36,6 +41,8 @@ impl LGen {
             n: 0,
             constants: String::new(),
             use_constants: false,
+            var_steps: None,
+            var_step_used: false,
             ty,
             signed,
         }
@@ -87,6 +94,36 @@ impl LGen {
         (format!("{i} {op} {b}"), up)
     }
 
+    /// `d ≔ e; ` rồi trả tên `d`; `e` có khi chắc chắn ≥ 1, có khi chỉ thường ≥ 1, có khi bằng 0 hoặc âm.
+    fn var_step(&mut self, i: &str, vars: &[String], c: i128) -> Option<(String, String)> {
+        let mut rng = self.var_steps.take()?;
+        let v = vars
+            .get(rng.below(vars.len().max(1) as u64) as usize)
+            .map_or_else(|| self.lit(2), Clone::clone);
+        let (k, one) = (self.lit(c), self.lit(1));
+        let e = match rng.below(9) {
+            0 => v,
+            1 => format!("⎇ {v} > {} {{ {v} }} ⇝ {{ {k} }}", self.lit(0)),
+            2 => format!("⎇ {i} < {k} {{ {i} }} ⇝ {{ {k} }}"),
+            3 => format!("⎇ {v} < {i} {{ {i} - {v} }} ⇝ {{ {one} }}"),
+            4 => format!("{v} % {} + {one}", self.lit(3)),
+            5 => format!("{v} / {}", self.lit(2)),
+            6 => format!("{v} % {}", self.lit(3)),
+            7 => format!("{i} / {} + {one}", self.lit(2)),
+            _ => format!("⎇ {i} == {v} {{ {} }} ⇝ {{ {one} }}", self.lit(0)),
+        };
+        // bước đôi khi có thêm hằng, hoặc hai biến
+        let d = self.fresh("d");
+        let step = match rng.below(6) {
+            0 => format!("{d} + {one}"),
+            1 => format!("{d} - {one}"),
+            _ => d.clone(),
+        };
+        self.var_steps = Some(rng);
+        self.var_step_used = true;
+        Some((format!("{d} ≔ {e}; "), step))
+    }
+
     /// một vòng lặp hoàn chỉnh (chuỗi câu lệnh), `depth` = số vòng lồng còn lại
     fn lp(&mut self, vars: &mut Vec<String>, depth: u32) -> String {
         let i = self.fresh("i");
@@ -123,7 +160,27 @@ impl LGen {
         } else {
             step_kind
         };
+        let varied = if step_kind < 63 {
+            self.var_step(&i, vars, c)
+        } else {
+            None
+        };
         let step = match step_kind {
+            _ if varied.is_some() => {
+                let (decl, d) = varied.unwrap();
+                let sign = if (35..=54).contains(&step_kind) {
+                    "-"
+                } else {
+                    "+"
+                };
+                // `i + d - 1` và `i - (d - 1)` là hai cách viết khác nhau của cùng dạng
+                let d = if sign == "-" && d.contains(' ') {
+                    format!("({d})")
+                } else {
+                    d
+                };
+                format!("{decl}{i} ← {i} {sign} {d};")
+            }
             0..=34 => format!("{i} ← {i} + {};", self.lit(c)),
             35..=54 => format!("{i} ← {i} - {};", self.lit(c)),
             55..=62 => format!("{i} ← {i} +% {};", self.lit(c)),
@@ -174,13 +231,21 @@ impl LGen {
     }
 
     /// Giữ nguyên chương trình cũ cho từng seed và thêm bản □ khi có
-    /// cận thay được. Hai bản dùng cùng đối số và cùng ngân sách nhiên liệu.
+    /// cận thay được. Hai bản dùng cùng đối số và cùng ngân sách nhiên liệu. Cứ ba seed có thêm một bản với bước là biến (VARSTEP).
     pub fn programs(seed: u64) -> impl Iterator<Item = Prog> {
         let mut generator = Self::new(seed);
         generator.use_constants = true;
         let named = generator.program();
         let extra = (!generator.constants.is_empty()).then_some(named);
-        std::iter::once(Self::new(seed).program()).chain(extra)
+        let varied = seed.is_multiple_of(3).then(|| {
+            let mut g = Self::new(seed);
+            g.var_steps = Some(Rng(seed.wrapping_mul(0xD1B5_4A32_D192_ED03) | 1));
+            let p = g.program();
+            p.var_step.then_some(p)
+        });
+        std::iter::once(Self::new(seed).program())
+            .chain(extra)
+            .chain(varied.flatten())
     }
 
     pub fn program(&mut self) -> Prog {
@@ -241,6 +306,7 @@ impl LGen {
             entry_params: np,
             has_loop,
             has_rec,
+            var_step: self.var_step_used,
         }
     }
 }

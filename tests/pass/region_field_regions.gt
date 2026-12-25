@@ -1,0 +1,25 @@
+// expect: pass
+// note: ADR-023 §15: đọc và ghi một trường chỉ dính các lifetime mà trường đó khai.
+▢ Split<'s, 'a> { src: &'s str, out: Vec<'a, &'s str> }
+⊐<'s, 'a> Split<'s, 'a> {
+  ƒ keep(&!self) ! {mem} { self.out.push(self.src); }
+  ƒ text(&self) → &'s str ! ∅ { self.src }
+}
+▢ Two<'a, 'b> { a: &'a i32, b: &'b i32 }
+ƒ first<'a, 'b>(t: Two<'a, 'b>) → &'a i32 ! ∅ { t.a }
+▢ Out<'a, 'b> { r: &!'a &'b i32 }
+ƒ main() → i32 ! {mem} {
+  ar ≔ Arena::new();
+  μs ≔ Split { src: "abc", out: Vec::new(&ar) };
+  s.keep();
+  s.keep();
+  x ≔ 4;
+  y ≔ 5;
+  μk ≔ first(Two { a: &x, b: &x });
+  {
+    short ≔ 9;
+    k ← first(Two { a: &y, b: &short });
+  };
+  { o ≔ Out { r: &!k }; *o.r ← &x; };
+  ⎇ s.out.len() == 2usize ∧ s.text().len() == 3usize ∧ *k == 4 { 0 } ⇝ { 1 }
+}

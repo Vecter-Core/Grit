@@ -262,8 +262,103 @@ impl Parser {
         true
     }
 
+    pub fn expected_stmt_end(&mut self, start: u32) -> Abort {
+        use TokenKind::*;
+        if let Some(Token {
+            kind: Ident(w),
+            span,
+        }) = self.pos.checked_sub(1).and_then(|i| self.tokens.get(i))
+            && span.start == start
+        {
+            // `let x = …` : lexer đã báo lỗi tại token không hợp lệ.
+            if w == "let" && matches!(self.tok(), Ident(_)) && self.peek_is(1, &Unknown) {
+                self.bump();
+                return Abort;
+            }
+            let hint = match w.as_str() {
+                "let" => "bỏ `let`, viết `x ≔ e;` (`x := e;`)",
+                "mut" => r"dùng `μ x ≔ e;` (`\mut x := e;`)",
+                "match" => r"dùng `⌥ x { _ ↦ e, }` (`\match`)",
+                "return" => r"dùng `⏎ e;` (`\ret`)",
+                "while" => r"dùng `⟳ điều_kiện { … }` (`\loop`)",
+                "if" => r"dùng `⎇ a { … } ⇝ { … }` (`\if`, `\else`)",
+                "vec" if self.at(&Bang) => "dùng mảng `[a, b]` nếu độ dài cố định",
+                "println" if self.at(&Bang) => {
+                    r#"thay `println!` bằng `out.write_str("x\n");` với quyền Out và hiệu ứng io"#
+                }
+                _ => return self.expected("`;` hoặc `}`"),
+            };
+            return self.error_at(*span, format!("gặp `{w}`: {hint}"));
+        }
+        self.expected("`;` hoặc `}`")
+    }
+
     pub fn expected(&mut self, what: &str) -> Abort {
+        use TokenKind::*;
         let found = describe(self.tok());
+        let previous = self.tokens.get(..self.pos).unwrap_or_default();
+        if let [
+            ..,
+            Token { kind: Borrow, span },
+            Token {
+                kind: Ident(word), ..
+            },
+        ] = previous
+            && word == "mut"
+            && matches!(self.tok(), Ident(_) | KwSelfKw | KwSelfTy | LBracket)
+        {
+            return self.error_at(
+                self.span_from(span.start),
+                "thay `&mut` bằng `&!`, ví dụ `&!T` hoặc `&!x`".into(),
+            );
+        }
+        let hint = match self.tok() {
+            Ident(word) if what.starts_with("item") => match word.as_str() {
+                "pub" if matches!(self.peek_kind(1),Ident(n) if n=="fn") => {
+                    r"dùng `◈ ƒ` (`\pub \fn`)"
+                }
+                "pub" => r"dùng `◈` (`\pub`)",
+                "fn" => r"dùng `ƒ` (`\fn`)",
+                "struct" => r"dùng `▢` (`\struct`)",
+                "enum" => r"dùng `⊔` (`\enum`)",
+                "trait" => r"dùng `⊏` (`\trait`)",
+                "impl" => r"dùng `⊐` (`\impl`)",
+                "mod" => r"dùng `▦` (`\mod`)",
+                "use" => r"dùng `⇲` (`\use`)",
+                "type" => r"dùng `≡` (`\type`)",
+                "const" => r"dùng `□` (`\const`)",
+                "static" => r"dùng `■` (`\static`)",
+                _ => "",
+            },
+            Semi if what.starts_with("item") || what == "biểu thức" => "bỏ `;` thừa",
+            LBracket if matches!(previous.last().map(|t| &t.kind), Some(Hash)) => {
+                "bỏ `#[derive(...)]`, viết phương thức trong `⊐ T { … }`"
+            }
+            Ident(w) if w == "where" && what.starts_with("`!`") => {
+                "đặt ràng buộc ngay trên tham số kiểu `<T: A>`"
+            }
+            LBrace if what.starts_with("`!`") => {
+                "thêm `! ∅` nếu hàm thuần hoặc khai báo `! {io}` nếu dùng I/O"
+            }
+            Bang if what == "biểu thức" => r"phủ định bằng `¬a` (`\neg a`)",
+            KwFor if what == "biểu thức" => r"dùng `⟳ x in xs { … }` (`\loop`)",
+            Pipe if self.peek_is(1, &Pipe) => r"dùng `a ∨ b` (`\lor`)",
+            Pipe if matches!(self.peek_kind(1), Ident(_)) && self.peek_is(2, &Pipe) => {
+                "viết hàm riêng `ƒ f(x: i32) → i32 ! ∅ { x + 1i32 }`"
+            }
+            Borrow if self.peek_is(1, &Borrow) => r"dùng `a ∧ b` (`\land`)",
+            ColonColon if self.peek_is(1, &Lt) => {
+                "bỏ `::<T>`, chú thích kiểu kết quả để suy luận kiểu"
+            }
+            Ident(_) if matches!(what, "`)`" | "`}`") && self.peek_is(1, &Colon) => {
+                "dùng `,` giữa các phần tử"
+            }
+            KwTrue | KwFalse if what == "`)`" => "dùng `,` giữa các đối số",
+            _ => "",
+        };
+        if !hint.is_empty() {
+            return self.error_at(self.span_here(), format!("gặp {found}: {hint}"));
+        }
         let span = self.span_here();
         self.error_at(span, format!("mong đợi {what}, gặp {found}"))
     }
@@ -753,6 +848,16 @@ impl Parser {
 
     /// `ƒ tên<…>(tham số) → kiểu ! hiệu_ứng ⊳ … ⊲ …` (không gồm thân hay `;`).
     fn parse_fn_sig(&mut self) -> PResult<FnSig> {
+        if self.in_assoc && self.at(&TokenKind::KwPub) && self.peek_is(1, &TokenKind::KwFn) {
+            self.error_at(
+                self.span_here(),
+                format!(
+                    "bỏ {} trước phương thức, viết `ƒ f(&self) ! ∅`",
+                    describe(self.tok())
+                ),
+            );
+            self.bump();
+        }
         self.expect(&TokenKind::KwFn, "`ƒ`")?;
         let name = self.parse_ident("tên hàm")?;
         let generics = self.parse_generics_opt()?;

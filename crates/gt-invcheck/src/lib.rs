@@ -1007,6 +1007,10 @@ impl Ck<'_> {
         let l = p.local.index();
         let (base, rest): (Option<Term>, &[PlaceElem]) = match p.projection.as_slice() {
             [] => return self.sh.arr_own[l].map(|k| Term::Int(I256::from_u128(u128::from(k)))),
+            // trường là mảng: độ dài là hằng của kiểu, như `arr_own`
+            [.., PlaceElem::Field(_, GTy::Array(_, k))] => {
+                return Some(Term::Int(I256::from_u128(u128::from(*k))));
+            }
             [PlaceElem::Deref, rest @ ..] => {
                 let b = if self.sh.slice[l] {
                     st.lenv.get(&l).map(|v| Term::Var(*v))

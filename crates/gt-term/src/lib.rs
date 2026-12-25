@@ -16,7 +16,10 @@ use gt_ast::{
 };
 use gt_diag::{Code, Diagnostic, Diagnostics, Report};
 use gt_mir::{Body, BodyKind, Callee, Local, LocalKind, LoopShape, MirOutput, TerminatorKind};
-use gt_oblig::analysis::{BodyReport, Judged, LEN_BASE, LoopSpec, ProgInfo, Status, analyze_body};
+use gt_oblig::analysis::{
+    BodyReport, Judged, LEN_BASE, LoopSpec, ProgInfo, Status, analyze_body, field_len_var,
+    field_var,
+};
 use gt_oblig::ir::{ObKind, Prover, Term, VarId};
 use gt_resolve::Res;
 use gt_span::Span;
@@ -118,9 +121,70 @@ struct Tx<'a> {
     body: &'a Body,
     /// tên tham số → local (cho biến thể của hàm, nơi tên không qua `LocalId` của thân)
     params: BTreeMap<String, Local>,
+    /// `s.n` là biến trường (chỉ biến thể VÒNG LẶP: biến thể của hàm đánh số theo tham số, không có chỗ cho trường)
+    fields: bool,
 }
 
 impl Tx<'_> {
+    /// `s.n` / `t.0` với gốc là một local (hay tham chiếu một tầng tới nó) và trường kiểu nguyên. Bộ kiểm quên giá trị này ở mọi lần ghi vào gốc.
+    fn field_term(&self, base: &Expr, name: &FieldName) -> Option<Term> {
+        let (l, deref, k, ty) = self.field_place(base, name)?;
+        matches!(ty, gt_types::Ty::Int(_)).then_some(())?;
+        field_var(l, deref, k).map(Term::var)
+    }
+
+    /// ADR-M8-12. `s.d.len()`: trường là lát/`str` sau `&` (biến độ dài của trường) hoặc mảng (hằng của kiểu).
+    fn field_len_term(&self, base: &Expr, name: &FieldName) -> Option<Term> {
+        let (l, deref, k, ty) = self.field_place(base, name)?;
+        let inner = if let gt_types::Ty::Ref(_, inner) = ty {
+            &**inner
+        } else {
+            ty
+        };
+        if let gt_types::Ty::Array(_, n) = inner {
+            return Some(Term::int(i128::from(*n)));
+        }
+        matches!(inner, gt_types::Ty::Slice(_) | gt_types::Ty::Str).then_some(())?;
+        field_len_var(l, deref, k).map(Term::var)
+    }
+
+    /// `(local, qua tham chiếu, chỉ số trường, kiểu trường)` của `base.name`.
+    fn field_place(
+        &self,
+        base: &Expr,
+        name: &FieldName,
+    ) -> Option<(usize, bool, u32, &gt_types::Ty)> {
+        if !self.fields {
+            return None;
+        }
+        let l = self.local_of(base)?;
+        let ty = &self.body.locals[l.index()].ty;
+        let (deref, inner) = if let gt_types::Ty::Ref(_, inner) = ty {
+            (true, &**inner)
+        } else {
+            (false, ty)
+        };
+        let (k, fty) = match name {
+            FieldName::Index(i) => {
+                let gt_types::Ty::Tuple(v) = inner else {
+                    return None;
+                };
+                (i.value, v.get(i.value as usize)?)
+            }
+            FieldName::Named(n) => {
+                let gt_types::Ty::Adt(d, _) = inner else {
+                    return None;
+                };
+                let gt_types::AdtKind::Struct(fs) = &self.t.db.adts.get(d)?.kind else {
+                    return None;
+                };
+                let k = fs.iter().position(|f| f.name == n.name)?;
+                (k as u32, &fs[k].ty)
+            }
+        };
+        Some((l.index(), deref, k, fty))
+    }
+
     fn const_hint(&self) -> &'static str {
         if self.saw_const {
             ". Với hằng □, thử đặt `m ≔ N` trước vòng rồi dùng `m`"
@@ -142,12 +206,18 @@ impl Tx<'_> {
                 .map(|(_, l)| *l),
             _ => {
                 // tham số của hàm (biến thể ở chữ ký): theo tên đoạn cuối của đường dẫn
-                if let [seg] = p.segments.as_slice()
-                    && let gt_ast::SegmentKind::Name(name) = &seg.kind
-                {
-                    return self.params.get(name).copied();
+                let [seg] = p.segments.as_slice() else {
+                    return None;
+                };
+                match &seg.kind {
+                    gt_ast::SegmentKind::Name(name) => self.params.get(name).copied(),
+                    gt_ast::SegmentKind::SelfValue => {
+                        let this = Local(1);
+                        let decl = self.body.locals.get(this.index())?;
+                        matches!(decl.kind, LocalKind::Arg(None)).then_some(this)
+                    }
+                    gt_ast::SegmentKind::SelfType => None,
                 }
-                None
             }
         }
     }
@@ -214,7 +284,8 @@ impl Tx<'_> {
                     _ => None,
                 }
             }
-            // `xs.len()` với `xs` là tham chiếu lát, mảng hoặc tham chiếu mảng
+            ExprKind::Field { base, name } => self.field_term(base, name),
+            // `xs.len()` với `xs` là tham chiếu lát, `&str`, mảng hoặc tham chiếu mảng
             ExprKind::Call { callee, args } if args.is_empty() => {
                 let ExprKind::Field {
                     base,
@@ -225,6 +296,9 @@ impl Tx<'_> {
                 };
                 if n.name != "len" {
                     return None;
+                }
+                if let ExprKind::Field { base, name } = &base.kind {
+                    return self.field_len_term(base, name);
                 }
                 let l = self.local_of(base)?;
                 let ty = &self.body.locals[l.index()].ty;
@@ -237,8 +311,9 @@ impl Tx<'_> {
                 if let gt_types::Ty::Array(_, n) = inner {
                     return Some(Term::int(i128::from(*n)));
                 }
-                (matches!(ty, gt_types::Ty::Ref(..)) && matches!(inner, gt_types::Ty::Slice(_)))
-                    .then(|| Term::var(LEN_BASE + l.index() as VarId))
+                (matches!(ty, gt_types::Ty::Ref(..))
+                    && matches!(inner, gt_types::Ty::Slice(_) | gt_types::Ty::Str))
+                .then(|| Term::var(LEN_BASE + l.index() as VarId))
             }
             _ => None,
         }
@@ -371,6 +446,30 @@ fn quotient_candidate(tx: &mut Tx<'_>, lhs: &Expr, rhs: &Expr) -> Option<Term> {
         return None;
     };
     Some(Term::sub(tx.term(dividend)?, tx.term(lhs)?))
+}
+
+/// Một vế so sánh đọc được, vế kia không (tích hai biến, lời gọi, trường của trường…): chỉ cách đặt cận vào một biến.
+fn bound_hint(tx: &mut Tx<'_>, cond: Option<&Expr>) -> &'static str {
+    let const_hint = tx.const_hint();
+    if !const_hint.is_empty() {
+        return const_hint;
+    }
+    let mut cs = Vec::new();
+    if let Some(c) = cond {
+        conjuncts(c, &mut cs);
+    }
+    let one_side = cs.iter().any(|c| {
+        matches!(&c.kind, ExprKind::Binary {
+            op: BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge,
+            lhs,
+            rhs,
+        } if tx.term(lhs).is_some() != tx.term(rhs).is_some())
+    });
+    if one_side {
+        ". Một vế của phép so sánh quá phức tạp để theo dõi; nếu nó không đổi trong thân, đặt `m ≔ <vế đó>;` trước vòng rồi so với `m`"
+    } else {
+        ""
+    }
 }
 
 /// Điều kiện `while` là MỘT cờ bool (`⟳ go`, `⟳ ¬done`) ⇒ suy ứng viên từ các
@@ -1548,6 +1647,7 @@ pub fn check_termination(
             t,
             body: b,
             params,
+            fields: false,
             used: BTreeMap::new(),
             saw_const: false,
             saw_cast: false,
@@ -1698,6 +1798,7 @@ pub fn check_termination(
             t,
             body: b,
             params,
+            fields: true,
             used: BTreeMap::new(),
             saw_const: false,
             saw_cast: false,
@@ -1789,7 +1890,7 @@ pub fn check_termination(
                             li.span,
                             "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string()
                                 + cond_hint_of(li.cond.as_ref())
-                                + tx.const_hint(),
+                                + bound_hint(&mut tx, li.cond.as_ref()),
                         ));
                     } else {
                         for (k, c) in cands.into_iter().enumerate() {
@@ -1924,7 +2025,7 @@ pub fn check_termination(
                 None => false,
             };
             let mut msg =
-                "biến thể `↓` không giảm nghiêm ngặt qua mỗi vòng hoặc không bị chặn dưới (≥ 0)"
+                "không chứng minh được biến thể `↓` luôn ≥ 0 và giảm ít nhất 1 qua mỗi vòng; bước giảm cần cận dưới ≥ 1 thấy được ở đây: hằng, `⊳ d > 0`, `⊲ result > 0` của hàm được gọi, hoặc nhánh `⎇ d > 0`"
                     .to_string();
             if or_loops.contains(&(key.clone(), *head)) {
                 if matches!(split_reports.get(key), Some(Some((_, heads))) if heads.contains(head))
@@ -1951,7 +2052,7 @@ pub fn check_termination(
             "E0702",
             node,
             Span::new(span.0, span.1.max(span.0)),
-            "lời gọi đệ quy không làm biến thể `↓` giảm nghiêm ngặt (hoặc không bị chặn dưới ≥ 0); trong đệ quy tương hỗ, lời gọi giữ nguyên biến thể chỉ được khi không tạo thành chu trình toàn lời gọi giữ nguyên".to_string(),
+            "không chứng minh được lời gọi đệ quy làm biến thể `↓` giảm nghiêm ngặt và vẫn ≥ 0; trong đệ quy tương hỗ, lời gọi giữ nguyên biến thể chỉ được khi không tạo thành chu trình toàn lời gọi giữ nguyên".to_string(),
         ));
     }
     TermOutput {

@@ -138,7 +138,7 @@ Chỗ nào plan chưa nói và agent phải chọn → đánh dấu **[ĐỀ XU�
 - Mẫu: `tests/pass/19_deref_vs_mul.gt`, `tests/lexer/star_ctx.gt`, `tests/fail/E0101_star_dangling.gt`.
 
 ## 15. Lifetime `'a` vs literal ký tự `'x'` (lexer)
-- Lifetime/region: `'` + định danh (ASCII, không có canonical). Ví dụ `'a`, `'r`.
+- Lifetime/region: `'` + định danh. Dấu `'` là ASCII và không có dạng canonical; tên theo XID như mọi định danh (`'a`, `'r`, `'é`).
 - Quy tắc lexer (như Rust): gặp `'`. Nếu ngay sau là **đúng một ký tự** (hoặc một escape) rồi `'` đóng ⇒ literal ký tự (`'a'`, `'\n'`).
   Ngược lại, nếu sau `'` là XID_Start ⇒ lifetime (`'a`, `'abc`). Còn lại ⇒ E0101.
 - **Thuật toán (quyết định bằng nhìn trước, không quay lui):** sau `'` đọc một codepoint `c` (hoặc một escape trọn vẹn `\n`, `\'`, `\u{…}`).
@@ -182,7 +182,7 @@ Chỗ nào plan chưa nói và agent phải chọn → đánh dấu **[ĐỀ XU�
 - **Literal ngoài phạm vi kiểu:** `128i8` → lỗi biên chắc chắn (E0601, M7). Dấu `-` là toán tử prefix, nhưng `-` áp trực tiếp lên một literal số
   được gấp trước khi kiểm phạm vi, nên `-128i8` hợp lệ (Q14).
 - **Range:** `1..2` lex thành `INT DOTDOT INT` (không phải float). `..=` là `DOTDOTEQ`.
-- **Chỉ số tuple:** sau token `.`, lexer đọc **chỉ chữ số thập phân** thành `INT_LIT` (không bao giờ float) ⇒ `t.0.1` = `t . 0 . 1`. Test: `tests/lexer/tuple_index.*`.
+- **Chỉ số tuple:** ngay sau token `.` (không có trivia ở giữa), lexer đọc **chỉ chữ số thập phân** thành `INT_LIT` (không bao giờ float) ⇒ `t.0.1` = `t . 0 . 1`. Test: `tests/lexer/tuple_index.*`.
 - **Chuỗi:** UTF-8, không xuống dòng thô (không có chuỗi nhiều dòng — Phase 2/chưa có), không nội suy; escape `\n \r \t \0 \\ \' \" \u{hex}`; escape lạ → E0101.
 - **Comment:** `//` → **không vào luồng token và không vào AST, nhưng được giữ trong bảng trivia `LexOutput.trivia`** (văn bản nguyên văn + span + `own_line`) để `gt-fmt` gắn lại, không xoá comment của người dùng (ADR-012); `///` → `DOC_COMMENT` giữ lại, gắn vào node kế tiếp; `/*`/`*/` → **E0101** (Phase 1). `///` ngay trước `}` hoặc hết file
   (không có node để gắn) → E0101. `////…` (≥4 dấu `/`) là `//` thường. Văn bản `DOC_COMMENT` bỏ đúng một khoảng trắng đầu (nếu có).

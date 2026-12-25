@@ -10,8 +10,9 @@ use crate::ir::{ObKind, Prover, esc};
 use gt_ast::NodeId;
 use gt_diag::{Code, Diagnostic, Diagnostics, Report};
 use gt_mir::{
-    AssertKind, BasicBlock, BlockData, Body, BodyKind, Callee, Const, Local, LocalDecl, LocalKind,
-    MirOutput, Operand, Place, Rvalue, Statement, StatementKind, Terminator, TerminatorKind,
+    AssertKind, BasicBlock, BlockData, Body, BodyKind, BorrowKind, Callee, Const, Local, LocalDecl,
+    LocalKind, MirOutput, Operand, Place, Rvalue, Statement, StatementKind, Terminator,
+    TerminatorKind,
 };
 use gt_span::Span;
 use gt_types::TypesOutput;
@@ -681,6 +682,70 @@ fn calls<'a>(
     }
 }
 
+/// FB-PURX-2: hợp đồng gán, mượn `&!` hoặc (chỉ `⋈`) di chuyển một biến KHÔNG khai trong chính nó (`⊳ ⊲`: tham số và `result`; `⋈`: biến của hàm).
+/// Bộ chứng minh đọc `v` trong hợp đồng là giá trị lúc vào, nên gán lại `v` còn làm nơi gọi tin điều sai.
+fn outside_write<'a>(
+    b: &Body,
+    blocks: impl Iterator<Item = (&'a BlockData, usize)> + Clone,
+) -> Option<String> {
+    let mut own = BTreeSet::new();
+    for (bb, start) in blocks.clone() {
+        for st in &bb.statements[start..] {
+            if let StatementKind::StorageLive(l) = st.kind {
+                own.insert(l);
+            }
+        }
+    }
+    let contract = matches!(b.kind, BodyKind::Pre | BodyKind::Post);
+    let name = |p: &Place| {
+        let i = p.local.index();
+        let outside = match b.locals[i].kind {
+            LocalKind::Arg(_) => true,
+            LocalKind::Return => !contract,
+            LocalKind::User { .. } | LocalKind::Temp => !contract && !own.contains(&p.local),
+        };
+        outside.then(|| match &b.locals[i].kind {
+            LocalKind::Arg(Some(n)) | LocalKind::User { name: n, .. } => n.clone(),
+            _ => "biến ngoài hợp đồng".to_owned(),
+        })
+    };
+    // `⊳ ⊲` di chuyển tham số thì không gọi được lúc chạy (đã E0902 khi chưa chứng minh); `⋈` thì chạy ngay trong hàm
+    let moved = |o: &Operand| match o {
+        Operand::Move(p) if !contract => name(p),
+        _ => None,
+    };
+    for (bb, start) in blocks {
+        for st in &bb.statements[start..] {
+            let StatementKind::Assign(dest, rv) = &st.kind else {
+                continue;
+            };
+            let read = match rv {
+                Rvalue::Ref(_, BorrowKind::Unique, p) => name(p),
+                Rvalue::Use(o)
+                | Rvalue::Repeat(o, _)
+                | Rvalue::Cast(o, _)
+                | Rvalue::CastFits(o, _)
+                | Rvalue::UnaryOp(_, o) => moved(o),
+                Rvalue::BinaryOp(_, x, y) | Rvalue::CheckedBinaryOp(_, x, y) => {
+                    moved(x).or_else(|| moved(y))
+                }
+                Rvalue::Aggregate(_, v) => v.iter().find_map(moved),
+                Rvalue::Ref(..) | Rvalue::Len(_) | Rvalue::Discriminant(_) => None,
+            };
+            if let Some(n) = name(dest).or(read) {
+                return Some(n);
+            }
+        }
+        if let Some(TerminatorKind::Call { args, dest, .. }) =
+            bb.terminator.as_ref().map(|t| &t.kind)
+            && let Some(n) = name(dest).or_else(|| args.iter().find_map(moved))
+        {
+            return Some(n);
+        }
+    }
+    None
+}
+
 // M5 hạ ⋈ ngay trong CFG. Biến tạm bool riêng sống từ StorageLive
 // trước biểu thức đến Assert(Invariant), kể cả khi có nhánh ngắn mạch.
 fn invariant_ranges(b: &Body) -> BTreeMap<usize, usize> {
@@ -711,7 +776,8 @@ fn invariant_ranges(b: &Body) -> BTreeMap<usize, usize> {
             .statements
             .iter()
             .position(|st| matches!(st.kind,StatementKind::StorageLive(l) if l==temp));
-        let start = live.map_or(0, |j| j + 1);
+        // kể cả StorageLive của biến tạm: nó thuộc về bất biến
+        let start = live.unwrap_or(0);
         starts
             .entry(i)
             .and_modify(|v: &mut usize| *v = (*v).min(start))
@@ -797,24 +863,20 @@ fn impure_fns(
     let mut graph = BTreeMap::new();
     let mut contracts = Vec::new();
     for b in &m.bodies {
-        let c = calls(t, b, b.blocks.iter().map(|bb| (bb, 0)), &hot, &constants);
+        let whole = b.blocks.iter().map(|bb| (bb, 0));
+        let mut c = calls(t, b, whole.clone(), &hot, &constants);
         if matches!(b.kind, BodyKind::Pre | BodyKind::Post) {
+            c.writer = outside_write(b, whole).or(c.writer);
             contracts.push((b, c));
             continue;
         }
         if !b.loops.is_empty() {
             let ranges = invariant_ranges(b);
             if !ranges.is_empty() {
-                contracts.push((
-                    b,
-                    calls(
-                        t,
-                        b,
-                        ranges.into_iter().map(|(i, start)| (&b.blocks[i], start)),
-                        &hot,
-                        &constants,
-                    ),
-                ));
+                let part = ranges.iter().map(|(&i, &start)| (&b.blocks[i], start));
+                let mut c = calls(t, b, part.clone(), &hot, &constants);
+                c.writer = outside_write(b, part).or(c.writer);
+                contracts.push((b, c));
             }
         }
         graph.insert(b.node, c);

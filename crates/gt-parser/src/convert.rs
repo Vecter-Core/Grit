@@ -12,6 +12,9 @@ pub fn lex_error(file: &str, e: &LexError) -> Option<Diagnostic> {
 
 /// Mô tả token cho thông điệp "mong đợi …, gặp …".
 pub fn describe(k: &TokenKind) -> String {
+    if let Some((symbol, alias)) = k.spellings() {
+        return format!("`{symbol}` (`{alias}`)");
+    }
     let sym = match k {
         TokenKind::Eof => return "hết tệp".to_string(),
         TokenKind::Unknown => return "ký tự không hợp lệ".to_string(),
@@ -34,13 +37,7 @@ pub fn describe(k: &TokenKind) -> String {
         TokenKind::Dot => ".",
         TokenKind::DotDot => "..",
         TokenKind::DotDotEq => "..=",
-        TokenKind::Walrus => "≔",
-        TokenKind::Assign => "←",
-        TokenKind::Arrow => "→",
-        TokenKind::FatArrow => "↦",
         TokenKind::Bang => "!",
-        TokenKind::KwFn => "ƒ",
-        TokenKind::KwMut => "μ",
         TokenKind::KwExtern => return "`\\extern` (từ khoá dành riêng cho Phase 2)".to_string(),
         TokenKind::KwWhere => return "`\\where` (từ khoá dành riêng cho Phase 2)".to_string(),
         TokenKind::KwSelfKw => return "`self` (từ khoá cứng)".to_string(),
@@ -48,7 +45,32 @@ pub fn describe(k: &TokenKind) -> String {
         TokenKind::KwIn => return "`in` (từ khoá cứng)".to_string(),
         TokenKind::KwAs => return "`as` (từ khoá cứng)".to_string(),
         TokenKind::KwFor => return "`for` (từ khoá cứng)".to_string(),
-        other => return format!("token {}", other.name()),
+        TokenKind::Hash => "#",
+        TokenKind::Plus => "+",
+        TokenKind::Minus => "-",
+        TokenKind::Star => "*",
+        TokenKind::Slash => "/",
+        TokenKind::Percent => "%",
+        TokenKind::PlusWrap => "+%",
+        TokenKind::MinusWrap => "-%",
+        TokenKind::StarWrap => "*%",
+        TokenKind::PlusSat => "+^",
+        TokenKind::MinusSat => "-^",
+        TokenKind::StarSat => "*^",
+        TokenKind::PlusChk => "+?",
+        TokenKind::MinusChk => "-?",
+        TokenKind::StarChk => "*?",
+        TokenKind::Question => "?",
+        TokenKind::Pipe => "|",
+        TokenKind::EqEq => "==",
+        TokenKind::Lt => "<",
+        TokenKind::Gt => ">",
+        TokenKind::Borrow => "&",
+        TokenKind::BorrowMut => "&!",
+        TokenKind::KwTrue => "true",
+        TokenKind::KwFalse => "false",
+        TokenKind::Underscore => "_",
+        _ => return "ký hiệu không hợp lệ".into(),
     };
     format!("`{sym}`")
 }

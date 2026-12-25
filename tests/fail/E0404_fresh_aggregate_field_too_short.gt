@@ -1,0 +1,5 @@
+// expect: fail E0404
+// note: AGGCOV: trường của giá trị vừa dựng vẫn phải sống đủ lâu theo chữ ký.
+▢ Item<'a> { v: Vec<'a, u8>, key: &'a str }
+ƒ mk<'a, 'b>(a: &'a Arena, s: &'b str) → Item<'a> ! {mem} { Item { v: Vec::new(a), key: s } }
+ƒ main() ! ∅ { }

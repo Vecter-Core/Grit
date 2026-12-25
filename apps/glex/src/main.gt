@@ -1,0 +1,53 @@
+ƒ main() ! {io, mem, div} {
+  env ≔ root_env();
+  fs ≔ root_fs();
+  out ≔ root_out();
+  ⎇ env.arg_count() < 2usize { core::exit(2u32) } ⇝ { }
+  two ≔ env.arg_count() > 2usize ∧ env.arg(2usize) == "2";
+  b ≔ ⌥ fs.open(env.arg(1usize)) {
+    Ok(f) ↦ f.bytes(),
+    Err(_) ↦ core::exit(2u32),
+  };
+  check ≔ gritlex::validate(b);
+  ⎇ check.0 == 101 { gritlex::report(b,101,check.1,&out); ⏎; } ⇝ { }
+  μarena ≔ Arena::new();
+  μtokens ≔ Vec::new(&arena);
+  μi ≔ 0usize;
+  μdot ≔ false;
+  ⟳ {
+    ⎇ i ≥ check.1 { ⊠; } ⇝ { }
+    t ≔ gritlex::scan(b,i,dot,two);
+    ⎇ t.0 ≥ 100 {
+      ⎇ t.1 < check.1 { gritlex::report(b,t.0,t.1,&out); ⏎; } ⇝ { }
+      ⊠;
+    } ⇝ { }
+    dot ← t.0 == gritlex_kind::DOT;
+    ⎇ t.0 ≠ 0 { tokens.push((t.0,i,t.1)); } ⇝ { }
+    i ← t.1;
+  }
+  ⎇ check.0 ≠ 0 { gritlex::report(b,check.0,check.1,&out); ⏎; } ⇝ { }
+  i ← 0;
+  μbuf ≔ Vec::new(&arena);
+  limit ≔ tokens.len();
+  ⟳ i < limit {
+    t ≔ tokens[i];
+    k ≔ t.0;
+    gritlex::label(k,&!buf);
+    ⎇ k ≥ gritlex_kind::IDENT ∧ k ≤ gritlex_kind::DOC_COMMENT {
+      μlo ≔ t.1;
+      μhi ≔ t.2;
+      ⎇ k == gritlex_kind::LIFETIME ∨ k == gritlex_kind::STR_LIT ∨ k == gritlex_kind::CHAR_LIT { lo ← lo+1; } ⇝ { }
+      ⎇ k == gritlex_kind::STR_LIT ∨ k == gritlex_kind::CHAR_LIT { hi ← hi-1; } ⇝ { }
+      ⎇ k == gritlex_kind::DOC_COMMENT {
+        lo ← lo+3;
+        ⎇ lo < hi ∧ b[lo] == 32u8 { lo ← lo+1; } ⇝ { }
+      } ⇝ { }
+      buf.push_str("(");
+      buf.extend_from_slice(&b[lo..hi]);
+      buf.push_str(")");
+    } ⇝ { }
+    buf.push_str("\n");
+    i ← i+1;
+  }
+  out.write_bytes(buf.as_slice());
+}

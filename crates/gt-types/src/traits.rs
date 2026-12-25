@@ -1,5 +1,5 @@
 //! Impl, ràng buộc trait, `is_copy`, phân giải phương thức (ADR-018 §2).
-use crate::collect::{Env, FnSigInfo, GParam, ImplDef, TraitDef};
+use crate::collect::{Env, FnSigInfo, GParam, ImplDef, Lang, TraitDef};
 use crate::infer::InferCtx;
 use crate::ty::{ParamId, SELF_INDEX, Ty};
 use gt_ast::SelfKind;
@@ -125,6 +125,50 @@ impl Env<'_> {
     ) -> Result<Pick, String> {
         let chain = vec![infer.resolve(base)];
         self.lookup_chain(infer, &chain, name, scope, expect)
+    }
+
+    /// Phương thức quen của Rust: nằm ở gói `std`, hoặc có cách viết khác.
+    fn missing_method_hint(&self, chain: &[Ty], name: &str) -> &'static str {
+        const VEC: &[&str] = &[
+            "is_empty",
+            "get",
+            "first",
+            "last",
+            "pop",
+            "clear",
+            "extend_from_slice",
+            "insert",
+            "remove",
+            "contains",
+            "push_str",
+            "push_u64",
+            "push_i64",
+            "push_f64",
+        ];
+        const OPTION: &[&str] = &["is_none", "unwrap_or", "map", "and_then", "or", "ok_or"];
+        const STD: &str =
+            "; phương thức này ở gói `std`: thêm `std` vào `[dependencies]` của `rig.toml`";
+        for t in chain {
+            let Ty::Adt(d, _) = t else { continue };
+            let lang = self.db.adts.get(d).and_then(|a| a.lang);
+            let in_std = lang == Some(Lang::Vec) && VEC.contains(&name)
+                || lang == Some(Lang::Option) && OPTION.contains(&name);
+            // đã có `std` (hoặc impl khác) mà vẫn không hợp ⇒ lý do khác, ví dụ phần tử không `Copy`
+            let present = self.db.impls.iter().any(|i| {
+                matches!(&i.self_ty, Ty::Adt(x, _) if x == d)
+                    && i.members.iter().any(|m| m.name == name)
+            });
+            if in_std && !present {
+                return STD;
+            }
+        }
+        if ["iter", "iter_mut", "into_iter"].contains(&name) {
+            "; duyệt bằng `⟳ x in xs { … }`"
+        } else if ["to_string", "to_owned"].contains(&name) {
+            "; số in thẳng bằng `out.write_u64(n)`/`write_i64`, hoặc ghép vào `Vec<'a, u8>` bằng `push_u64`/`push_str` của gói `std`"
+        } else {
+            ""
+        }
     }
 
     /// Đầu đề của `imp` khớp `u` và ràng buộc của nó thoả (chạy trong `probe`).
@@ -288,7 +332,8 @@ impl Env<'_> {
             pick.derefs = derefs - usize::from(pick.unsize);
             return Ok(pick);
         }
-        Err(format!("không có phương thức `{name}` cho kiểu này"))
+        let hint = self.missing_method_hint(chain, name);
+        Err(format!("không có phương thức `{name}` cho kiểu này{hint}"))
     }
 
     fn match_header(&self, infer: &mut InferCtx, imp: &ImplDef, u: &Ty) -> Option<Vec<Ty>> {

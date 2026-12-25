@@ -1,0 +1,5 @@
+// expect: fail E0402
+// note: trường mượn lại từ cùng một chỗ hai lần thì hai khoản `&!` chồng nhau.
+▢ W<'a> { a: &!'a u32, b: &!'a u32 }
+ƒ gg(o: &!u32) ! ∅ { w ≔ W { a: o, b: o }; *w.a ← 1u32; *w.b ← 2u32; }
+ƒ main() ! ∅ { }

@@ -14,7 +14,7 @@ use gt_driver::verdict::{check_exit_code, run_exit_code};
 use gt_resolve::SourceInput;
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "dùng: rig <lệnh> …\n  rig new <tên>            tạo gói mới (rig.toml, src/main.gt, rig.lock)\n  rig check [--locked] [--deny-yellow]  khoá + gritc check toàn bộ đồ thị gói\n  rig build [--locked] [--deny-yellow]  check rồi dựng target/<tên>.exe (hai lần dựng ⇒ nhị phân giống hệt)\n  rig run [-- đối số]      build rồi chạy, chuyển đối số cho chương trình\n  rig test                 mỗi tests/*.gt là một chương trình có `main`; qua = thoát 0\n  rig test --auto          sinh test từ hợp đồng ⊳ ⊲ của hàm công khai (đối số biên; tìm phản ví dụ abort); thoát 1 nếu có\n  rig add <đường-dẫn>      thêm phụ thuộc cục bộ vào rig.toml rồi khoá lại\n  rig lock                 ghi rig.lock (băm nội dung từng gói)\n  rig fmt [--check]        định dạng src/ và tests/ của gói gốc\n  rig clean                xoá target/\nMã thoát: mã gritc chuyển nguyên (0 qua | 1 ĐỎ/test hỏng | 2 ICE | 3 lỗi của gritc | run: 70 abort, 100+s) | mã riêng của rig: 10 rig.lock thiếu/lệch | 11 dự án/manifest sai | 12 dùng sai | 13 IO/môi trường\n";
+const USAGE: &str = "dùng: rig <lệnh> …\n  rig new <tên> [--no-std] tạo gói mới (rig.toml, src/main.gt, rig.lock)\n  rig new --lib <tên>      tạo thư viện và test mẫu không phụ thuộc std\n  rig check [--locked] [--deny-yellow]  khoá + gritc check toàn bộ đồ thị gói\n  rig build [--locked] [--deny-yellow]  check rồi dựng target/<tên>.exe (hai lần dựng ⇒ nhị phân giống hệt)\n  rig run [-- đối số]      build rồi chạy, chuyển đối số cho chương trình\n  rig test [<lọc>] [--locked] [--deny-yellow]  lọc tên tests/*.gt (bỏ đuôi), không khớp trả 12\n  rig test --auto [<lọc>]  lọc tên hàm, sinh test từ hợp đồng ⊳ ⊲ của hàm công khai (đối số biên; tìm phản ví dụ abort); thoát 1 nếu có\n  rig add <đường-dẫn>      thêm phụ thuộc cục bộ vào rig.toml rồi khoá lại\n  rig remove <tên>         bỏ phụ thuộc trực tiếp rồi khoá lại\n  rig tree                 cây phụ thuộc, (*) đánh dấu gói lặp\n  rig doc [gói]            Markdown API công khai của gói gốc hoặc phụ thuộc\n  rig lock                 ghi rig.lock (băm nội dung từng gói)\n  rig fmt [--check]        định dạng src/ và tests/ của gói gốc\n  rig clean                xoá target/\nMã thoát: mã gritc chuyển nguyên (0 qua | 1 ĐỎ/test hỏng | 2 ICE | 3 lỗi của gritc | run: 70 abort, 100+s) | mã riêng của rig: 10 rig.lock thiếu/lệch | 11 dự án/manifest sai | 12 dùng sai | 13 IO/môi trường\n";
 
 /// Mã thoát của lỗi do CHÍNH rig (không lẫn với mã gritc 0–3/70/71/100+).
 pub const E_LOCK: i32 = 10;
@@ -58,6 +58,7 @@ struct Args {
     check: bool,
     locked: bool,
     no_std: bool,
+    lib: bool,
     auto: bool,
     /// đối số của chương trình (`rig run -- đối số`)
     run_args: Vec<String>,
@@ -78,6 +79,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         check: false,
         locked: false,
         no_std: false,
+        lib: false,
         auto: false,
         run_args,
     };
@@ -87,6 +89,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--check" => a.check = true,
             "--locked" => a.locked = true,
             "--no-std" => a.no_std = true,
+            "--lib" => a.lib = true,
             "--auto" => a.auto = true,
             x if x.starts_with('-') => return Err(format!("đối số lạ `{x}`")),
             x => a.pos.push(x.to_string()),
@@ -94,12 +97,12 @@ fn parse(args: &[String]) -> Result<Args, String> {
     }
     // cờ và đối số mà lệnh không dùng là dùng sai, không lặng lẽ bỏ qua (FB-RIGZ-4)
     let (flags, takes_pos): (&[&str], bool) = match a.cmd.as_str() {
-        "new" => (&["--no-std"], true),
-        "add" => (&[], true),
+        "new" => (&["--no-std", "--lib"], true),
+        "add" | "remove" | "doc" => (&[], true),
         "check" | "build" | "run" => (&["--locked", "--deny-yellow"], false),
-        "test" => (&["--locked", "--deny-yellow", "--auto"], false),
+        "test" => (&["--locked", "--deny-yellow", "--auto"], true),
         "fmt" => (&["--check"], false),
-        "lock" | "clean" => (&[], false),
+        "lock" | "clean" | "tree" => (&[], false),
         _ => return Ok(a),
     };
     if let Some(x) = args[1..]
@@ -110,6 +113,11 @@ fn parse(args: &[String]) -> Result<Args, String> {
     }
     if let (false, Some(x)) = (takes_pos, a.pos.first()) {
         return Err(format!("`rig {}` không nhận đối số `{x}`", a.cmd));
+    }
+    if matches!(a.cmd.as_str(), "test" | "doc")
+        && (a.pos.len() > 1 || a.pos.first().is_some_and(String::is_empty))
+    {
+        return Err(format!("rig {} nhận tối đa một đối số không rỗng", a.cmd));
     }
     Ok(a)
 }
@@ -314,6 +322,7 @@ fn cmd_test(a: &Args) -> i32 {
         Err(c) => return c,
     };
     let tdir = dir.join("tests");
+    let mut skipped = 0;
     let mut tests: Vec<(String, String)> = Vec::new();
     // thư mục tests/ KHÔNG có thì thôi, nhưng có mà đọc lỗi/mục lỗi thì phải báo — không được âm thầm chạy ít test hơn (FAIL_OPEN_AUDIT R3)
     let rd = match std::fs::read_dir(&tdir) {
@@ -331,7 +340,11 @@ fn cmd_test(a: &Args) -> i32 {
                 return fail_with(E_PROJECT, &e);
             }
             let name = e.file_name().to_string_lossy().into_owned();
-            if name.ends_with(".gt") {
+            if let Some(stem) = name.strip_suffix(".gt") {
+                if a.pos.first().is_some_and(|f| !stem.contains(f)) {
+                    skipped += 1;
+                    continue;
+                }
                 match std::fs::read_to_string(e.path()) {
                     Ok(t) => tests.push((name, t.replace("\r\n", "\n"))),
                     Err(err) => return fail(&format!("không đọc được tests/{name}: {err}")),
@@ -341,6 +354,9 @@ fn cmd_test(a: &Args) -> i32 {
     }
     tests.sort();
     if tests.is_empty() {
+        if !a.pos.is_empty() {
+            return usage_err(&format!("không khớp test nào, {skipped} bỏ qua"));
+        }
         println!("0 test (thư mục tests/ trống hoặc không có)");
         return 0;
     }
@@ -348,13 +364,19 @@ fn cmd_test(a: &Args) -> i32 {
     for (name, text) in &tests {
         let stem = name.trim_end_matches(".gt");
         let mut srcs = p.sources(true);
-        if srcs.iter().any(|(n, _)| n == name) {
+        // Test cùng tên thư viện dùng module main riêng, vẫn báo tên tệp gốc.
+        let input_name = if stem == p.root().name && p.root().files.iter().any(|(n, _)| n == name) {
+            "main.gt"
+        } else {
+            name
+        };
+        if srcs.iter().any(|(n, _)| n == input_name) {
             return fail_with(
                 E_PROJECT,
                 &format!("tests/{name} trùng tên module với một tệp src/"),
             );
         }
-        srcs.push((name.clone(), text.clone()));
+        srcs.push((input_name.to_owned(), text.clone()));
         srcs.sort();
         let res = {
             let inputs: Vec<SourceInput> = srcs
@@ -417,7 +439,7 @@ fn cmd_test(a: &Args) -> i32 {
             }
         }
     }
-    println!("kết quả: {pass} qua, {failed} hỏng");
+    println!("kết quả: {pass} qua, {failed} hỏng, {skipped} bỏ qua");
     if ice { 2 } else { i32::from(failed > 0) }
 }
 
@@ -534,16 +556,23 @@ fn cmd_test_auto(a: &Args) -> i32 {
         edition: p.root().edition,
         ranking: false,
     };
-    let ts = autotest::targets(&root_files, p.root().edition);
+    let mut ts = autotest::targets(&root_files, p.root().edition);
     // Gói phải xanh trước khi thử, kể cả main.gt (bị loại khỏi chương trình thử): lỗi sẵn có không được lẫn với kết quả thử.
     if let Err(c) = gate(&p.sources(false), a.deny_yellow, p.root().edition) {
         return c;
+    }
+    let total = ts.len();
+    if let Some(filter) = a.pos.first() {
+        ts.retain(|(t, _, _)| t.name.contains(filter));
+        if ts.is_empty() {
+            return usage_err(&format!("không khớp hàm nào, {total} bỏ qua"));
+        }
     }
     if ts.is_empty() {
         println!("0 hàm công khai để sinh test (cần `◈ ƒ` trong src/ ngoài main.gt)");
         return 0;
     }
-    let (mut ok, mut failed, mut skipped) = (0, 0, 0);
+    let (mut ok, mut failed, mut skipped) = (0, 0, total - ts.len());
     for (t, skip, prims) in &ts {
         let label = format!("auto {}::{}", t.module, t.name);
         let outcome = match skip {
@@ -618,7 +647,11 @@ fn cmd_new(a: &Args) -> i32 {
     let [name] = a.pos.as_slice() else {
         return usage_err("`rig new` cần đúng một tên gói");
     };
-    if !project::valid_name(name) {
+    if !project::valid_name(name)
+        || (a.lib
+            && (name == "main"
+                || gt_resolve::module_file_name_for(&format!("{name}.gt")) != format!("{name}.gt")))
+    {
         return fail_with(
             E_PROJECT,
             &format!("tên gói `{name}` không hợp lệ (chữ thường/số/`_`, bắt đầu bằng chữ cái)"),
@@ -632,7 +665,9 @@ fn cmd_new(a: &Args) -> i32 {
     if dir.exists() {
         return fail(&format!("{} đã tồn tại", dir.display()));
     }
-    let std_dir = if a.no_std { None } else { find_std() };
+    // D7 cấm cả tên module trùng tham số của std (ví dụ x). Mẫu thư viện
+    // độc lập, tên tham số bắt đầu bằng _ nên không thể trùng tên gói.
+    let std_dir = if a.no_std || a.lib { None } else { find_std() };
     let std_dep = match &std_dir {
         Some(p) => match p
             .to_str()
@@ -644,7 +679,7 @@ fn cmd_new(a: &Args) -> i32 {
         },
         None => String::new(),
     };
-    if std_dir.is_none() && !a.no_std {
+    if std_dir.is_none() && !a.no_std && !a.lib {
         eprintln!(
             "rig: không tìm thấy lib/std (đặt GRIT_STD hoặc chạy `rig add <đường-dẫn lib/std>`); gói mới không có `std`"
         );
@@ -669,10 +704,19 @@ fn cmd_new(a: &Args) -> i32 {
             )
             .as_bytes(),
         )?;
-        std::fs::write(
-            dir.join("src").join("main.gt"),
-            format!("// {name}: gói Grit mới (rig new)\nƒ main() → i32 ! ∅ {{ 0 }}\n"),
-        )?;
+        if a.lib {
+            std::fs::create_dir(dir.join("tests"))?;
+            write_file(&dir.join(format!("src/{name}.gt")), "// Trả lại giá trị đầu vào.\n◈ ƒ identity(_value: u32) → u32 ! ∅\n  ⊲ result == _value\n{ _value }\n".as_bytes())?;
+            write_file(
+                &dir.join(format!("tests/{name}.gt")),
+                format!("ƒ main() ! ∅ {{ {name}::identity(42u32); }}\n").as_bytes(),
+            )?;
+        } else {
+            std::fs::write(
+                dir.join("src").join("main.gt"),
+                format!("// {name}: gói Grit mới (rig new)\nƒ main() → i32 ! ∅ {{ 0 }}\n"),
+            )?;
+        }
         std::fs::write(dir.join(".gitignore"), "target/\n")?;
         Ok(())
     };
@@ -741,7 +785,7 @@ fn write_manifest_or_restore(
     })
 }
 
-fn write_add_lock(
+fn write_dep_lock(
     path: &Path,
     contents: String,
     write: &mut impl FnMut(&Path, &[u8]) -> std::io::Result<()>,
@@ -832,38 +876,135 @@ fn cmd_add(a: &Args) -> i32 {
         }
     }
     let edited = format!("{}{newline}", lines.join(newline));
-    if let Err(e) = write_manifest_or_restore(&manifest, &edited, &original, &mut write_file) {
+    update_dep(&dir, &original, &edited, &dep_name, Some(&normalized))
+}
+
+fn update_dep(
+    dir: &Path,
+    original: &[u8],
+    edited: &str,
+    dep_name: &str,
+    expected: Option<&str>,
+) -> i32 {
+    let manifest = dir.join("rig.toml");
+    if let Err(e) = write_manifest_or_restore(&manifest, edited, original, &mut write_file) {
         return fail(&e);
     }
-    let loaded = match project::load(&dir) {
-        Ok(p)
-            if !p
-                .root()
-                .deps
-                .iter()
-                .any(|(n, v)| n == &dep_name && v == &normalized) =>
-        {
-            Err(format!(
-                "đường dẫn của `{dep_name}` không khớp sau khi đọc lại"
-            ))
+    let loaded = project::load(dir).and_then(|p| {
+        let actual = p
+            .root()
+            .deps
+            .iter()
+            .find(|(n, _)| n == dep_name)
+            .map(|(_, v)| v.as_str());
+        if actual != expected {
+            return Err(format!("phụ thuộc `{dep_name}` không khớp sau khi đọc lại"));
         }
-        result => result,
-    };
+        Ok(p)
+    });
     let (code, reason) = match loaded {
-        Ok(p) => match write_add_lock(&dir.join("rig.lock"), lock::render(&p), &mut write_file) {
+        Ok(p) => match write_dep_lock(&dir.join("rig.lock"), lock::render(&p), &mut write_file) {
             Ok(()) => {
-                eprintln!("rig: đã thêm phụ thuộc `{dep_name}` ({path}) và khoá lại");
+                match expected {
+                    Some(path) => {
+                        eprintln!("rig: đã thêm phụ thuộc `{dep_name}` ({path}) và khoá lại")
+                    }
+                    None => eprintln!("rig: đã bỏ phụ thuộc `{dep_name}` và khoá lại"),
+                }
                 return 0;
             }
             Err(e) => (E_IO, e),
         },
         Err(e) => (E_PROJECT, e),
     };
-    let rollback = restore(&manifest, Some(&original), &mut write_file);
+    let rollback = restore(&manifest, Some(original), &mut write_file);
     fail_with(
         code,
-        &format!("không thêm được `{dep_name}`: {reason} ({rollback})"),
+        &format!("không cập nhật được `{dep_name}`: {reason} ({rollback})"),
     )
+}
+
+fn cmd_remove(a: &Args) -> i32 {
+    let [name] = a.pos.as_slice() else {
+        return usage_err("rig remove cần đúng một tên phụ thuộc");
+    };
+    let dir = match cwd() {
+        Ok(d) => d,
+        Err(c) => return c,
+    };
+    let original = match std::fs::read_to_string(dir.join("rig.toml")) {
+        Ok(s) => s,
+        Err(e) => return fail(&format!("không đọc được rig.toml: {e}")),
+    };
+    if let Err(e) = project::parse_manifest(&dir) {
+        return fail_with(E_PROJECT, &e);
+    }
+    let doc = match crate::toml::parse(&original) {
+        Ok(d) => d,
+        Err(e) => return fail_with(E_PROJECT, &e),
+    };
+    let deps = doc.get("dependencies");
+    let Some((_, line)) = deps.and_then(|ds| ds.get(name)) else {
+        let names = deps
+            .into_iter()
+            .flat_map(|ds| ds.keys().map(String::as_str))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return fail_with(
+            E_PROJECT,
+            &format!("không có phụ thuộc `{name}`, hiện có: [{names}]"),
+        );
+    };
+    let mut edited = String::new();
+    for (i, raw) in original.split_inclusive('\n').enumerate() {
+        if i + 1 == *line {
+            // Giữ cả chú thích cuối dòng, kể cả khi đường dẫn chứa '#'.
+            let comment = &raw[crate::toml::strip_comment(raw).len()..];
+            edited.push_str(comment);
+        } else {
+            edited.push_str(raw);
+        }
+    }
+    update_dep(&dir, original.as_bytes(), &edited, name, None)
+}
+
+fn cmd_inspect(a: &Args) -> i32 {
+    let project = match project::load(Path::new(".")) {
+        Ok(p) => p,
+        Err(e) => return fail_with(E_PROJECT, &e),
+    };
+    if a.cmd == "tree" {
+        let by_name: std::collections::BTreeMap<_, _> =
+            project.pkgs.iter().map(|p| (&p.name, p)).collect();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut stack = vec![(project.root(), 0)];
+        while let Some((pkg, depth)) = stack.pop() {
+            let first = seen.insert(&pkg.name);
+            println!(
+                "{}{}{}",
+                "  ".repeat(depth),
+                pkg.name,
+                if first { "" } else { " (*)" }
+            );
+            if first {
+                for (dep, _) in pkg.deps.iter().rev() {
+                    stack.push((by_name[dep], depth + 1));
+                }
+            }
+        }
+        return 0;
+    }
+    let name = a.pos.first().unwrap_or(&project.root().name);
+    let Some(pkg) = project.pkgs.iter().find(|p| &p.name == name) else {
+        return fail_with(E_PROJECT, &format!("không có gói `{name}` trong đồ thị"));
+    };
+    match crate::doc::render(pkg) {
+        Ok(text) => {
+            print!("{text}");
+            0
+        }
+        Err(e) => fail_with(E_PROJECT, &e),
+    }
 }
 
 fn cmd_fmt(a: &Args) -> i32 {
@@ -975,6 +1116,8 @@ pub fn main(args: Vec<String>) -> i32 {
         "test" if a.auto => cmd_test_auto(&a),
         "test" => cmd_test(&a),
         "add" => cmd_add(&a),
+        "remove" => cmd_remove(&a),
+        "tree" | "doc" => cmd_inspect(&a),
         "lock" => cmd_lock(),
         "fmt" => cmd_fmt(&a),
         "clean" => cmd_clean(),
@@ -1006,7 +1149,7 @@ mod add_tests {
         let msg = if name == "rig.toml" {
             write_manifest_or_restore(&path, "edited", original, &mut write)
         } else {
-            write_add_lock(&path, "edited".into(), &mut write)
+            write_dep_lock(&path, "edited".into(), &mut write)
         }
         .unwrap_err();
         assert!(
@@ -1076,7 +1219,7 @@ mod add_tests {
             .join(format!("rig-missing-{}", std::process::id()))
             .join("rig.lock");
         assert!(!path.parent().unwrap().try_exists().unwrap());
-        let msg = write_add_lock(&path, "lock".into(), &mut write_file).unwrap_err();
+        let msg = write_dep_lock(&path, "lock".into(), &mut write_file).unwrap_err();
         assert!(
             msg.starts_with("không ghi được rig.lock")
                 && msg.contains(&format!("đã hoàn nguyên {}", path.display())),

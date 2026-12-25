@@ -1,0 +1,5 @@
+// expect: fail E0701
+// note: thân đẩy cận `s.n` lên cùng `i`: vòng không bao giờ hết
+▢ S { n: u32 }
+ƒ f(s: &!S) ! ∅ { μi ≔ 0u32; ⟳ i < s.n { i ← i +% 1u32; s.n ← s.n +% 1u32; } }
+ƒ main() ! ∅ { }
