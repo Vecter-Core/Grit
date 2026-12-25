@@ -1767,3 +1767,15 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Thu hẹp (đo được).** Giữ tạm cho MỌI định nghĩa nhắc nó làm yếu phép chứng minh khác (hai ca `danger_decisions`, `lib/datetime` thêm ghi chú): chỉ giữ khi định nghĩa là phép so thứ tự. Sau đó chẩn đoán trên 1 835 tệp trùng từng byte.
 
 **Kiểm chứng.** `gt-term/tests/division_bound.rs` (đỏ trước khi sửa; ca âm: không tiến, lùi, cận đuổi theo bộ đếm). Đột biến (`tools/mut.py`, `docs/MUT_M8_08.jsonl`, 100% tự động): 12, bị giết 9, không hợp lệ 2, còn sống 1 (`any` → `all` trên các định nghĩa đang sống: chỉ khác khi có thêm định nghĩa khác lúc tạm chết; chưa dựng được ca như vậy, CHƯA KIỂM; đổi thành `all` chỉ làm mất phép giữ, không thêm sự kiện).
+
+## ADR-M8-09 — Phép gán đọc quan hệ zone của hiệu (2026-12-25; lệnh coordinator: mục tiếp theo trong khảo sát từ chối oan)
+
+**Bối cảnh.** `⎇ b > a { b ← b - a }` làm mất `b ≥ 1`: `ZoneEnv::assign` lấy khoảng của vế phải từ khoảng RIÊNG của `a`, `b` (`b.lo − a.hi`) dù zone đang biết `a − b ≤ −1`. Thuật toán trừ Euclid vì vậy bị E0702.
+
+**Quyết định.** `assign` dùng `eval_term_zone` (khoảng riêng giao với cận zone của chính biểu thức) thay cho `eval_term`.
+
+**Vì sao đúng.** Hai cận đều là biên ngoài đúng của cùng một giá trị toán học nên giao cũng đúng; giao rỗng (trạng thái chết) trả khoảng thuần. Phép bọc/bão hoà không đi qua đường này (M7 đưa khoảng, không đưa biểu thức).
+
+**Kiểm chứng.** `gt-term/tests/difference_bound.rs` (đỏ trước khi sửa; ca âm: `a ≥ b` rồi `a − b` có thể bằng 0, bước `d` có thể bằng 0). Chẩn đoán JSON trên 1 835 tệp `.gt` trùng từng byte. Đột biến: thay đổi là đúng một tên hàm, đổi ngược lại thì hai ca dương đỏ; không chạy `tools/mut.py`.
+
+**Còn lại.** Bản `⟳ a ≠ b` với `⇝ { b ← b - a }` vẫn bị E0702: zone không giữ `≠` nên ở nhánh sau chỉ biết `a ≤ b`. Cách viết được: `⇝ { ⎇ b > a { … } }` hoặc ghi `a > 0 ∧ b > 0` trong điều kiện vòng.
