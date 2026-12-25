@@ -1258,3 +1258,4 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - Fuzz đích `check` trên VPS (mã trước §15.4, bỏ 51 seed chậm hơn 0,15 s): các phiên 15 phút không crash. Hai đầu vào quá 30 s khi có ASan là mẫu corpus nguyên văn (0,3 s ở bản thường).
 - CI đầy đủ xanh trên `4152b7d1`, đã lên `main`. CHƯA KIỂM: Windows/COFF.
 - Oracle động trên mã §15.4 (`4152b7d1`, VPS, `GT_ORACLE_PROGRAMS=600000`): 8/8 test qua; 600 000 chương trình, 21 319 975 khoản vay theo dõi; chấp nhận và sạch 269 365; **âm tính giả 0**; từ chối và có vi phạm 306 936; từ chối nhưng sạch 23 699 (8,09% số sạch).
+- So vi sai NLL/Polonius trên mã §15.4 (feature `research-polonius`, VPS, `GT_POLO_PROGRAMS=100000`): 8/8 test qua. 100 000 chương trình ngẫu nhiên giống hệt (NLL từ chối mà oracle sạch: 3 926); 100 000 chương trình nhắm mục tiêu: Polonius nhận thêm 5 729, vi phạm 0, báo thêm lỗi 0; NLL nhận mà oracle thấy vi phạm: 0.
