@@ -1259,6 +1259,23 @@ fn rigz_test_in_a_linked_directory_is_not_silently_skipped() {
     std::fs::remove_file(more.join("fail.gt")).unwrap();
     std::os::unix::fs::symlink(&more, more.join("again")).unwrap();
     assert_eq!(code(&rig(&d, &["fmt", "--check"])), 11);
+    std::fs::remove_file(d.join("tests/sub")).unwrap();
+    // liên kết gãy không phải thư mục; liên kết tự trỏ (lỗi khác NotFound) phải được báo
+    std::os::unix::fs::symlink("absent", d.join("tests/gone")).unwrap();
+    assert_eq!(code(&rig(&d, &["fmt"])), 0);
+    let o = rig(&d, &["fmt", "--check"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    std::os::unix::fs::symlink("loop", d.join("tests/loop")).unwrap();
+    assert_eq!(code(&rig(&d, &["fmt", "--check"])), 11);
+    std::fs::remove_file(d.join("tests/loop")).unwrap();
+    // thư mục dữ liệu lồng 33 tầng còn được, 34 tầng thì báo quá sâu
+    let deep = d.join("tests").join(["d"; 33].join("/"));
+    std::fs::create_dir_all(&deep).unwrap();
+    let o = rig(&d, &["fmt", "--check"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    std::fs::create_dir(deep.join("d")).unwrap();
+    let o = rig(&d, &["fmt", "--check"]);
+    assert_eq!(code(&o), 11, "{}{}", out(&o), err(&o));
 }
 
 #[test]
@@ -1286,6 +1303,7 @@ fn rigz_unused_flags_and_arguments_are_usage_errors() {
         &["fmt", "--locked"],
         &["check", "src"],
         &["check", "--auto"],
+        &["fmt", "src"],
         &["test", "one.gt"],
         &["build", "--no-std"],
     ] {

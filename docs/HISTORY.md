@@ -1245,4 +1245,15 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - FLEN (`analysis.rs`, `gt-term`): 30 bị bắt, 20 sống, 3 không hợp lệ. Đọc tay 20 cái: không cái nào làm chứng minh sai (chỉ đổi độ chính xác, tên trong thông báo, hoặc tương đương vì `place_field` đã loại local bị mượn `&!`); đây là đọc tay, CHƯA có test cho từng cái.
 - SREF (`check.rs`): 18 bị bắt, 1 sống, 1 không hợp lệ. Cái sống là `check_return` (`||` ⇒ `&&`, bỏ ngoại lệ cho ô `■`): thử trả `&■` và mẫu `pass/static_ref_outlives_its_function` vẫn xanh, nên CHƯA tìm được chương trình phân biệt và CHƯA CHỨNG MINH tương đương. Đột biến này chỉ làm trình kiểm chặt hơn.
 - FNTRAIT/IMPLREP (`regions.rs`): 49 bị bắt, 6 sống, 1 không hợp lệ. Đọc tay: cả 6 chỉ làm trình kiểm chặt hơn hoặc tương đương.
-- `lspz`, `rigz`: đang chạy.
+- `lspz`: 6 bị bắt, 0 sống, 2 không hợp lệ. `rigz`: 11 bị bắt, 5 sống (thiếu test: `rig fmt <đối số>`, liên kết gãy/vòng trong thư mục con, trần lồng 32 tầng; đã thêm vào hai test `rigz_*`, cài tay lại cả 5 đột biến: đều bị bắt). Trước đó cả hai lô báo baseline đỏ vì `tools/mut.py` không chép `apps/`, `capstone/`, `editors/`; đã sửa.
+
+## §15.4 — phương sai theo từng tham số ADT (2026-12-25; Giang duyệt "mục 15.4")
+
+- Commit: mẫu đỏ `efd7a00d`, sửa `51af92bf` (ADR-023 §18), chốt `4152b7d1`, `ce45a5f2`. `relate` dùng `adt_variance`; `sink_types`/`fn_use` (FB-C36) và drop giữ nguyên.
+- Nhận thêm (trước E0404 oan): 4 mẫu `tests/pass/borrow_cell_*`. So phán quyết `check` cũ/mới trên 1 911 tệp `.gt` và 42 gói: chỉ 4 mẫu đó đổi; capstone xanh.
+- SIẾT thêm: tham số (kiểu hay lifetime) không trường nào nhắc tới nay bất biến, đúng câu chữ §15.4 (mẫu `E0404_unused_type_param_stays_invariant`, trước được nhận).
+- Điều kiện cứng 2026-10-07 mở lại trên mã mới (`probe_diff`, `GT_PROBE_N=20000`, 268 074 chương trình): đột biến 361/591/554 nhận thừa 0; đối chứng 238 bị bắt 151 lần.
+- Đột biến tay (cả ba bị bắt): Cell hiệp biến; không lan truyền qua ADT lồng; điểm bất động một vòng.
+- Đột biến tự động (`tools/mut.py`, dòng của commit sửa): 69 cái, 51 bị bắt, 17 sống, 1 không hợp lệ (một cái bị bắt nhờ SIGKILL: vòng khám phá không dừng). 3 cái sống là thiếu chốt (dòng 840, 142, 855) đã thêm mẫu, chạy lại cái sống: cả 3 bị bắt, 14 cái còn lại ở nhánh phòng thủ, tương đương hoặc chỉ tác dụng khi bật đối chứng 238.
+- Fuzz đích `check` trên VPS (mã trước §15.4, bỏ 51 seed chậm hơn 0,15 s): các phiên 15 phút không crash. Hai đầu vào quá 30 s khi có ASan là mẫu corpus nguyên văn (0,3 s ở bản thường).
+- CI đầy đủ xanh trên `4152b7d1`, đã lên `main`. CHƯA KIỂM: Windows/COFF.
