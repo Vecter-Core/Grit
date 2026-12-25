@@ -38,6 +38,8 @@ fn a_widening_cast_keeps_the_value_in_a_variant() {
     for f in [
         "ƒ f(n: u32) → u64 ! ∅ { μw ≔ 1u64; ⟳ w < n as u64 ↓ n as u64 - w { w ← w * 2u64; } w }",
         "ƒ f(n: u32) → u64 ! ∅ { μw ≔ 1u64; ⟳ w < n as u64 { w ← w + 1u64; } w }",
+        // ép sang chính kiểu đó
+        "ƒ f(n: u32) → u32 ! ∅ { μi ≔ 0u32; ⟳ i < n ↓ n as u32 - i { i ← i + 1u32; } i }",
         "ƒ f(n: u8) → u8 ! ∅ { μi ≔ 0u8; ⟳ i < n ↓ n as i32 - i as i32 { i ← i + 1u8; } i }",
         "ƒ f(n: u16) → u32 ! ∅ ↓ n as u32 { ⎇ n == 0u16 { 0u32 } ⇝ { f(n - 1u16) } }",
     ] {
