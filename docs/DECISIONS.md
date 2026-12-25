@@ -1821,3 +1821,6 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Vì sao đúng.** Ép nới rộng giữ nguyên giá trị toán học, mà biến thể được chứng minh trên giá trị toán học.
 
 **Kiểm chứng.** `gt-term/tests/cast_variant.rs` (đỏ trước khi sửa; ca âm: thu hẹp, đổi dấu cùng số bit, vòng không tiến). Chẩn đoán JSON trên 1 835 tệp `.gt` trùng từng byte. Đột biến (`tools/mut.py`, `docs/MUT_M8_10.jsonl`, 100% tự động): 11, bị giết 10, còn sống 1 (`>=` → `>`, tức từ chối ép sang chính kiểu đó); đã thêm ca thử và chạy lại đột biến đó: bị giết.
+
+**Sửa sau (M8-08, M8-10, 2026-12-25; do bot xét PR 60 gợi ý tệp).** Ứng viên mới chiếm thêm biến bóng (ngân sách 24 của cả hàm): hàm 9 vòng `i < k ∧ i < n / 2` (hoặc `… < m as u64`) đang qua trên main thành E0701. Nay ứng viên có được nhờ thương hoặc ép kiểu chỉ dùng khi điều kiện không cho ứng viên nào khác, nên vòng trước đây có ứng viên giữ nguyên chi phí. Đánh đổi: vòng mà chỉ ứng viên mới chứng được nhưng có vế khác cho ứng viên cũ thì vẫn E0701 (như trên main), viết `↓` là qua.
+
