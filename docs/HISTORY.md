@@ -1211,7 +1211,7 @@ E0407 trên một chỗ kiểu `&!T` nay chỉ cách viết `&!*<chỗ đó>`.
 
 ### FLEN (2026-12-25) — `x.d.len()` và `self.i` trong `↓`
 
-- Độ dài của lát/`&str` trong trường là một biến của M7 và M8 (ADR-M8-11). `self.` dùng được trong `↓` và trong điều kiện tự suy biến thể.
+- Độ dài của lát/`&str` trong trường là một biến của M7 và M8 (ADR-M8-12). `self.` dùng được trong `↓` và trong điều kiện tự suy biến thể.
 - Oracle mới trong `gt-oblig/tests/field_facts.rs` sinh chương trình ghi trường theo 20 kiểu, cộng nhánh và vòng lặp, rồi chạy trong bộ thông dịch. 6.000 chương trình: 2.246 được chứng minh, 1.544 bị bác, 21.940 lượt chạy hết, 0 âm tính giả.
 - Bắt được khi đọc lại trước lúc đẩy: trường nguyên thứ 65 trở đi của struct trùng số với biến độ dài, khiến `len < 256` được chứng minh sai. Đã tách hàm cấp số; `field_facts_never_leak_to_the_wrong_value` đỏ khi dùng lại cách cũ.
 - 19 chương trình đọc chỉ số trong trường (17 cái đổi trường trước khi đọc) cho cùng kết quả ở `--checks=all` và `--checks=proven`: 16 abort, 2 chạy đúng, 1 bị E0403.
@@ -1232,3 +1232,7 @@ Tệp `lexer.gt` có tham số `lexer` bị E0205 với nhãn chỉ vào dòng 1
 
 CI của `8e7eb66a` đỏ ở bước capstone: `csvstat` và `kvstore` bị E0702. `n ≔ data.len()` nhận định nghĩa bằng `len(data)`, một biến đã bị loại khỏi ngân sách zone, nên mất quan hệ giữa `n` và chỉ số vòng. Nay `Def::Len` chỉ dùng khi độ dài là hằng hoặc biến trường đang ở trong zone (hoặc khi phân tích không dùng zone, như lúc trích hợp đồng). Mẫu hồi quy `tests/pass/variant_len_local_over_zone_budget.gt`.
 Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng gói nào cùng `lib/std`. Trước khi đẩy thay đổi M7/M8: chạy `python3 capstone/verify.py`, và so phán quyết trên từng gói `rig` (gộp `src` của gói và phụ thuộc).
+
+### ADR-M8-13 (2026-12-25) — hậu điều kiện theo từng đường
+
+`pick`, `clamp`, "tìm chỉ số" nay được chứng minh. Oracle `post_paths_oracle` (1.500 hàm): 549 chứng minh, không âm tính giả; không tách đường còn 397. Đột biến tay 5: 3 bị bắt, 2 tương đương về an toàn (mọi kết quả theo đường vẫn được giữ lại nên N0902 vẫn phát). Lần đầu oracle chạy ở chế độ `Proven` nên không thể thấy lỗi (kiểm tra đã bị xoá); đã chuyển sang `Checks::All`.

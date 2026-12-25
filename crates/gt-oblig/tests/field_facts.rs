@@ -65,7 +65,7 @@ fn stmts(r: &mut Rng, depth: u32, id: &mut u32, out: &mut String) {
     }
 }
 
-/// ADR-M8-11: như `stmts`, cho ĐỘ DÀI của lát trong trường (`w.d.len()`).
+/// ADR-M8-12: như `stmts`, cho ĐỘ DÀI của lát trong trường (`w.d.len()`).
 fn len_stmts(r: &mut Rng, depth: u32, id: &mut u32, out: &mut String) {
     for _ in 0..1 + r.below(3) {
         let c = r.below(6);

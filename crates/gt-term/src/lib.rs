@@ -129,7 +129,7 @@ impl Tx<'_> {
         field_var(l, deref, k).map(Term::var)
     }
 
-    /// ADR-M8-11. `s.d.len()`: trường là lát/`str` sau `&` (biến độ dài của trường) hoặc mảng (hằng của kiểu).
+    /// ADR-M8-12. `s.d.len()`: trường là lát/`str` sau `&` (biến độ dài của trường) hoặc mảng (hằng của kiểu).
     fn field_len_term(&self, base: &Expr, name: &FieldName) -> Option<Term> {
         let (l, deref, k, ty) = self.field_place(base, name)?;
         let inner = if let gt_types::Ty::Ref(_, inner) = ty {

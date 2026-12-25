@@ -24,7 +24,7 @@ use std::sync::Arc;
 pub const ZONE_MAX_VARS: usize = 24;
 /// R9 §6: số chỗ zone thêm (ngoài ngân sách) cho độ dài `Vec` theo dõi được và độ dài lát nối với chúng.
 const VEC_EXTRA_MAX: usize = 8;
-/// ADR-M8-11: số chỗ zone thêm (ngoài ngân sách) cho độ dài của lát nằm trong trường và các trường số nguyên cùng chỗ.
+/// ADR-M8-12: số chỗ zone thêm (ngoài ngân sách) cho độ dài của lát nằm trong trường và các trường số nguyên cùng chỗ.
 const FIELD_EXTRA_MAX: usize = 8;
 /// Trần số lần xử lý khối (D20, đo bằng BƯỚC): vượt ⇒ bỏ mọi quan hệ và chạy lại; vẫn vượt ⇒ mọi nghĩa vụ là `Unknown`.
 /// Miền id biến độc lập với số local của thân (để mệnh đề hợp đồng dùng chung giữa hàm và thân hợp đồng của nó):
@@ -50,7 +50,7 @@ pub const PRED_BASE: u32 = 7 << 20;
 /// theo giá trị), `deref = 1`: `(*l).f` (`l` là tham chiếu `&`/`&!`, KHÔNG con trỏ thô). Chỉ một tầng trường, `f < 64`. Chỉ cho local KHÔNG bị
 /// mượn `&!` (`aliased`): khi đó trường chỉ đổi qua câu lệnh ghi vào CHÍNH local đó (gán cả local, gán qua phép chiếu, đích lời gọi,
 /// StorageLive/Dead, Wipe) — mọi chỗ đó QUÊN mọi biến trường của local (`forget_fields`). Trường kiểu nguyên không có mutability bên trong.
-/// ADR-M8-11: `f + FIELD_LEN` là độ dài của lát/`str` mà trường `f` (kiểu `&[T]`/`&str`) trỏ tới; nó cũng chỉ đổi khi trường bị ghi.
+/// ADR-M8-12: `f + FIELD_LEN` là độ dài của lát/`str` mà trường `f` (kiểu `&[T]`/`&str`) trỏ tới; nó cũng chỉ đổi khi trường bị ghi.
 /// Dải nằm trên dải biến bóng (`GHOST_BASE + id < FIELD_BASE`) và xa mọi dải nguyên tử.
 pub const FIELD_BASE: u32 = 1 << 29;
 /// số trường tối đa có biến; `f + FIELD_LEN` với `f < FIELD_LEN` là biến độ dài của trường `f`
@@ -64,7 +64,7 @@ pub fn field_var(l: usize, deref: bool, f: u32) -> Option<VarId> {
     (f < FIELD_LEN).then(|| field_slot(l, deref, f))?
 }
 
-/// Biến độ dài của lát mà trường `f` trỏ tới (ADR-M8-11).
+/// Biến độ dài của lát mà trường `f` trỏ tới (ADR-M8-12).
 #[must_use]
 pub fn field_len_var(l: usize, deref: bool, f: u32) -> Option<VarId> {
     (f < FIELD_LEN).then(|| field_slot(l, deref, f + FIELD_LEN))?
@@ -711,7 +711,7 @@ enum Def {
     },
     /// biến tạm là `&x` (tham chiếu chia sẻ tới local trần `x`)
     RefOf(usize),
-    /// biến TẠM là tham chiếu lát dài `t` (ADR-M8-11): `x.d.len()` mượn `x.d` vào một tạm chết ngay sau lời gọi, nguyên tử độ dài của tạm chết theo
+    /// biến TẠM là tham chiếu lát dài `t` (ADR-M8-12): `x.d.len()` mượn `x.d` vào một tạm chết ngay sau lời gọi, nguyên tử độ dài của tạm chết theo
     Len {
         t: Term,
     },
@@ -1225,7 +1225,11 @@ impl<'a> Ctx<'a> {
             }
         }
         let (fvars, fvars_of) = Self::collect_fields(body, info, &aliased);
-        // ADR-M8-11: độ dài lát trong trường, rồi trường số nguyên của cùng chỗ (`x.i < x.d.len()` ⇒ `x.d[x.i]` trong biên); cũng ngoài ngân sách.
+        // ADR-M8-13: giá trị trả về của hàm có `⊲`, ngoài ngân sách: `result ≤ s.len()` phải sống qua lúc biến cục bộ được trả về hết sống.
+        if use_zone && itys[0].is_some() && !aliased[0] && info.post.contains_key(&body.node) {
+            zvars.push(0);
+        }
+        // ADR-M8-12: độ dài lát trong trường, rồi trường số nguyên của cùng chỗ (`x.i < x.d.len()` ⇒ `x.d[x.i]` trong biên); cũng ngoài ngân sách.
         if use_zone {
             let (mut lens, mut ints): (Vec<VarId>, Vec<(VarId, usize, bool)>) = Default::default();
             let mut of_len: BTreeSet<(usize, bool)> = BTreeSet::new();
@@ -1344,7 +1348,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// Biến trường của một chỗ: `l.f` / `(*l).f` (`l` là tham chiếu, không con trỏ thô) có kiểu nguyên, `l` không bị mượn `&!`. Trường kiểu
-    /// `&[T]`/`&str` cho biến ĐỘ DÀI của nó (ADR-M8-11).
+    /// `&[T]`/`&str` cho biến ĐỘ DÀI của nó (ADR-M8-12).
     fn place_field(body: &Body, aliased: &[bool], p: &gt_mir::Place) -> Option<(VarId, Ty)> {
         let l = p.local.index();
         if aliased.get(l).copied().unwrap_or(true) {
@@ -1365,7 +1369,7 @@ impl<'a> Ctx<'a> {
         Some((field_var(l, deref, f)?, ity(t)?))
     }
 
-    /// ADR-M8-11: biến độ dài của lát mà trường `p` trỏ tới, khi nó được theo dõi.
+    /// ADR-M8-12: biến độ dài của lát mà trường `p` trỏ tới, khi nó được theo dõi.
     fn field_len(&self, p: &gt_mir::Place) -> Option<Term> {
         let (v, _) = Self::place_field(self.body, &self.aliased, p)?;
         let (_, _, f) = field_of(v)?;
@@ -1510,7 +1514,7 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// Quên biến trường mà lần ghi `p` (sâu hơn một trường) có thể đổi. ADR-M8-11: `l.f[i]`, `l.f.g` chỉ đổi `f`; `(*l.f)[i]` với `f` là tham
+    /// Quên biến trường mà lần ghi `p` (sâu hơn một trường) có thể đổi. ADR-M8-12: `l.f[i]`, `l.f.g` chỉ đổi `f`; `(*l.f)[i]` với `f` là tham
     /// chiếu ghi vào chỗ `f` trỏ tới, không phải ô nhớ của `l`. Phép chiếu khác (con trỏ thô, `Deref` thứ hai, biến thể enum) ⇒ `false`:
     /// nơi gọi quên tất cả.
     fn forget_written(&self, st: &mut AState, p: &gt_mir::Place) -> bool {
@@ -1543,7 +1547,7 @@ impl<'a> Ctx<'a> {
         false
     }
 
-    /// ADR-M8-11: `t` chỉ nhắc biến trường ĐANG ở trong zone (hoặc là hằng). Định nghĩa `Def::Len` thay biến của `n ≔ x.d.len()` bằng `t`;
+    /// ADR-M8-12: `t` chỉ nhắc biến trường ĐANG ở trong zone (hoặc là hằng). Định nghĩa `Def::Len` thay biến của `n ≔ x.d.len()` bằng `t`;
     /// thay bằng một biến ngoài zone (vd `len(data)` của hàm đã hết ngân sách) làm mất mọi quan hệ của `n` (capstone `csvstat`, `kvstore`).
     fn only_zone_fields(&self, t: &Term) -> bool {
         let mut vs = Vec::new();
@@ -3489,6 +3493,56 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// ADR-M8-13: như `split_variants`, cho hậu điều kiện ở khối `Return`. `⎇ c { a } ⇝ { b }` với `⊲ result == a ∨ result == b` đúng trên từng
+    /// đường nhưng không trên trạng thái đã hợp.
+    fn split_posts(&self, states: &[Option<AState>], bb: usize, start: usize, j: &mut Judge<'_>) {
+        let block = &self.body.blocks[bb];
+        let Some(
+            term @ Terminator {
+                kind: TerminatorKind::Return,
+                ..
+            },
+        ) = &block.terminator
+        else {
+            return;
+        };
+        let proved = |x: &Judged| matches!(x.status, Status::Discharged { .. });
+        // `judge_posts` sinh đúng một nghĩa vụ cho mỗi hậu điều kiện, theo cùng thứ tự ở mọi lần gọi
+        let posts = j.out.len() - start;
+        if j.out[start..].iter().all(proved) {
+            return;
+        }
+        let paths = self.paths_into(states, bb, SPLIT_DEPTH);
+        if paths.len() < 2 {
+            return;
+        }
+        let mark = j.out.len();
+        for before in paths {
+            let mut s = before;
+            for (i, stmt) in block.statements.iter().enumerate() {
+                self.step_stmt(&mut s, stmt, loc_id(bb, i));
+            }
+            self.judge_posts(&s, bb, term, j);
+        }
+        let mut split = j.out.split_off(mark);
+        for k in (0..posts).rev() {
+            if proved(&j.out[start + k]) || !split.iter().skip(k).step_by(posts).all(proved) {
+                continue;
+            }
+            // chỗ chèn kiểm tra chỉ có một, dù nghĩa vụ được chứng minh trên nhiều đường
+            let mut mine: Vec<Judged> = split
+                .iter_mut()
+                .skip(k)
+                .step_by(posts)
+                .map(|x| x.clone())
+                .collect();
+            for x in mine.iter_mut().skip(1) {
+                x.proven_insert = None;
+            }
+            j.out.splice(start + k..=start + k, mine);
+        }
+    }
+
     fn block_out(
         &self,
         st: &AState,
@@ -3804,6 +3858,7 @@ pub fn analyze_body(body: &Body, info: &ProgInfo, prover: &mut dyn Prover) -> Bo
             let start = judge.out.len();
             let _ = cx.block_out(s, bb, Some(&mut judge));
             cx.split_variants(&states, bb, start, &mut judge);
+            cx.split_posts(&states, bb, start, &mut judge);
         }
     }
     rep.judged = judge.out;

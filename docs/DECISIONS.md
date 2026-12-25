@@ -1815,9 +1815,9 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Đột biến (tools/mut.py, mọi ca tự động; `docs/MUT_P2_19.jsonl`).** 44 đột biến trên các dòng mới: 29 bị giết, 14 còn sống, 1 không hợp lệ. Còn sống: `traits.rs:165` (`unsize` bị ghi đè ngay sau đó); `traits.rs:202` (impl của trait không tồn tại đã bị bác trước); `gt-term/lib.rs:706,708,709,715` (không gieo instance cụ thể thì vòng "mẫu generic" bên dưới vẫn đưa thân vào đồ thị; lập luận, chưa chứng minh tương đương); tám ca ở `gt-term/lib.rs:727` (điều kiện có từ trước, chỉ thêm `seeded`) mới chạy với bộ `trait_default`, CHƯA KIỂM với bộ gt-term.
 
-## ADR-M8-11 — Độ dài của lát nằm trong trường (2026-12-25; ủy quyền "làm theo bạn thấy tốt nhất")
+## ADR-M8-12 — Độ dài của lát nằm trong trường (2026-12-25; ủy quyền "làm theo bạn thấy tốt nhất")
 
-(Số M8-08 đến M8-10 thuộc PR 60.)
+(Số M8-08 đến M8-10 thuộc PR 60, M8-11 thuộc PR 62. Commit đầu của việc này còn ghi số cũ M8-11.)
 
 **Bối cảnh.** `⟳ x.i < x.d.len() ↓ x.d.len() - x.i` bị E0702, và `self.i`, `self.d` không dùng được trong `↓`. Gần như mọi bộ phân tích viết bằng struct đều cần cả hai.
 
@@ -1829,3 +1829,15 @@ Tối đa `FIELD_EXTRA_MAX` = 8 biến loại này, gồm cả trường nguyên
 **Vì sao đúng.** Độ dài của lát là một phần của con trỏ béo nằm trong trường, nên nó chỉ đổi khi chính trường bị ghi. Đó là điều kiện mà biến trường nguyên đang dựa vào.
 
 **Không làm.** Trường `Vec` (theo dõi độ dài `Vec` đang ở sau cờ R9, mặc định tắt); trường lồng `x.a.d`; `↓` ở chữ ký hàm.
+
+## ADR-M8-13 — Hậu điều kiện được thử lại trên từng đường vào `Return` (2026-12-25; ủy quyền "làm theo bạn thấy tốt nhất")
+
+**Bối cảnh.** `⎇ c { a } ⇝ { b }` với `⊲ result == a ∨ result == b` đúng trên từng đường nhưng không trên trạng thái đã hợp, nên bị giữ kiểm lúc chạy (N0902). `clamp` và hàm tìm chỉ số (`⊲ result <= s.len()`, trả sớm trong vòng lặp) cũng vậy.
+
+**Quyết định.** Như ADR-M8-04 làm cho biến thể: khi một hậu điều kiện không chứng minh được ở khối `Return`, M7 đánh giá lại nó trên từng đường đi ngược (cùng giới hạn `SPLIT_DEPTH`, `SPLIT_PATHS`). Chỉ khi MỌI đường đều chứng minh được thì nghĩa vụ cũ được thay bằng các nghĩa vụ theo đường; chỉ nghĩa vụ đầu giữ chỗ chèn kiểm tra của chế độ `--checks=all`. Giá trị trả về của hàm có `⊲` được vào zone ngoài ngân sách, để `result ≤ s.len()` sống qua lúc biến cục bộ được trả về hết sống.
+
+**Vì sao đúng.** Hợp các trạng thái theo đường vẫn phủ mọi trạng thái thật ở khối (cùng lý lẽ ADR-M8-04); mỗi nghĩa vụ theo đường đi qua kernel như mọi nghĩa vụ khác.
+
+**Không đổi.** Chương trình không bị từ chối thêm. Hậu điều kiện sai trên một đường vẫn là N0902. Đo trên kho: không tệp nào đổi phán quyết, 27/42 gói bớt ghi chú giữ kiểm.
+
+**Kiểm.** `crates/gt-driver/tests/post_paths_oracle.rs` (hàm ngẫu nhiên, đúng bộ chứng minh của `gritc`, `Checks::All` rồi thông dịch mọi đầu vào nhỏ). Đột biến tay: chỉ xét một đường ⇒ oracle báo âm tính giả; bỏ tách đường hoặc bỏ `_0` khỏi zone ⇒ danh sách phải-chứng-minh đỏ.
