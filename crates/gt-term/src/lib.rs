@@ -298,9 +298,8 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
     if let [x, y, ..] = out.as_slice() {
         out.push(Term::add(x.clone(), y.clone()));
     }
-    if out.is_empty() && fallback.is_empty() {
-        fallback.extend(disjunction_sum(tx, cond));
-    }
+    // điều kiện mà gốc là `∨` thì hai danh sách trên chắc chắn rỗng
+    fallback.extend(disjunction_sum(tx, cond));
     if out.is_empty() { fallback } else { out }
 }
 
