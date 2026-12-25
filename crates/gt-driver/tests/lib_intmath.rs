@@ -63,26 +63,7 @@ fn intmath_matches_rust() {
  }
 }
 "#;
-    let inputs = [
-        ("std.gt", include_str!("../../../lib/std/src/std.gt")),
-        (
-            "std_ord.gt",
-            include_str!("../../../lib/std/src/std_ord.gt"),
-        ),
-        (
-            "std_ord_int.gt",
-            include_str!("../../../lib/std/src/std_ord_int.gt"),
-        ),
-        (
-            "intmath.gt",
-            include_str!("../../../lib/intmath/src/intmath.gt"),
-        ),
-        ("main.gt", src),
-    ]
-    .map(|(name, text)| SourceInput {
-        name: name.into(),
-        text: text.into(),
-    });
+    let inputs = inputs(src);
     let res = check(&inputs, &Options::default()).unwrap();
     for d in &res.report.diagnostics {
         assert!(
@@ -147,5 +128,52 @@ fn intmath_matches_rust() {
         for (&(x, y), line) in batch.iter().zip(output.lines()) {
             assert_eq!(line, expected(x, y), "x={x}, y={y}");
         }
+    }
+}
+
+fn inputs(src: &str) -> [SourceInput; 5] {
+    [
+        ("std.gt", include_str!("../../../lib/std/src/std.gt")),
+        (
+            "std_ord.gt",
+            include_str!("../../../lib/std/src/std_ord.gt"),
+        ),
+        (
+            "std_ord_int.gt",
+            include_str!("../../../lib/std/src/std_ord_int.gt"),
+        ),
+        (
+            "intmath.gt",
+            include_str!("../../../lib/intmath/src/intmath.gt"),
+        ),
+        ("main.gt", src),
+    ]
+    .map(|(name, text)| SourceInput {
+        name: name.into(),
+        text: text.into(),
+    })
+}
+
+#[test]
+fn abs_diff_proves_progress() {
+    for bound in [30, 29] {
+        let src = format!(
+            "ƒ step(x: u64, start: u64) ! ∅ ⊳ x <= 30u64 {{ μn ≔ start; ⟳ n > {bound}u64 ↓ n {{ n ← intmath::abs_diff(x, 30u64); }} }}"
+        );
+        let res = check(&inputs(&src), &Options::default()).unwrap();
+        assert_eq!(res.verdict.allows_output(), bound == 30);
+        if res.verdict.allows_output() {
+            let report = res.checks_report.as_ref().unwrap();
+            assert!(!report.kept.iter().any(|c| c.kind == "post"
+                && c.status == "kept_not_proven"
+                && (c.func == "intmath::abs_diff")));
+        }
+        assert_eq!(
+            res.report
+                .diagnostics
+                .iter()
+                .any(|d| d.code.as_str() == "E0702"),
+            bound == 29
+        );
     }
 }

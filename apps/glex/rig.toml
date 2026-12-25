@@ -1,0 +1,8 @@
+[package]
+name = "glex"
+edition = 2
+version = "0.1.0"
+
+[dependencies]
+std = { path = "../../lib/std" }
+gritlex = { path = "../../lib/gritlex" }

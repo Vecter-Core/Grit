@@ -1181,3 +1181,15 @@ Trước: khoảng 8% chương trình rustc nhận bị Grit bác (12.000 chươ
 Trong lúc làm, bộ sinh bắt một ca Grit nhận mà rustc bác: kiểu biến cục bộ không giữ lời hứa của trường. Nay kiểu của mọi biến cục bộ phải giữ nó, như rustc.
 Tắt từng phần (tay): bỏ mọi yêu cầu ở nơi gọi và biến cục bộ, 8 ca nghi sót trên 1.000; mọi lifetime coi như cái đầu, nhận `E0404_field_of_other_lifetime`; cho dùng cặp `'static` của kiểu trả về, nhận hai mẫu `E0404_implied_static_result*`.
 `check --json` của 1.888 tệp: ba mẫu pass mới từ đỏ thành xanh, không mẫu cũ nào đổi phán quyết.
+
+### STDC (2026-12-25)
+
+Thêm `std::min_*` và `std::max_*` cho `i32`, `i64`, `u64`, `usize`. Kết quả bằng một trong hai đối số và có cận theo cả hai. Giữ nguyên hai hàm generic. Với `intmath::abs_diff(x, y)`, kết quả không vượt quá ít nhất một trong hai đối số. Trả trực tiếp ở từng nhánh giữ được giả thiết so sánh cho bộ chứng minh. Chế độ `--checks=proven` không giữ kiểm tra hậu điều kiện của chín hàm này. Chế độ mặc định `all` vẫn chèn kiểm tra ở mỗi điểm trả về.
+
+`std_lib` và `lib_intmath` kiểm tra vòng lặp giảm, phản ví dụ E0702 và đối chiếu với Rust. Với `n > 0`, thay `std::min(n, 30)` bằng bản theo kiểu số giúp chứng minh bước giảm dương.
+
+### DOGF, DOGG, GLEX (2026-12-25) — tám chương trình viết bằng Grit và `lib/toml`
+
+Người thực thi (họ mô hình khác) viết `tomlq`, `mdhtml`, `minisql`, `sheet`, `huff`, `graphq`, `glex`, `gexpr` để tìm chỗ khó dùng. Mỗi chương trình có bản tham chiếu Python hoặc Rust độc lập.
+`glex` tách từ mã Grit giống hệt `gt-lexer` trên 1.888 tệp của kho và 2.000 biến dạng, ở cả hai edition (kiểm lại độc lập). `sheet`, `huff`, `graphq`: 1.129 ca khớp Python ở hai hồ sơ.
+Từ đó sinh ra LOOPDEF, FIELDBOUND, REGFIELD và LIBQ (`lib/toml`, chia có kiểm, `contains` cho lát). Các chỗ còn khó ghi ở `docs/LIB_BLOCKERS.md`.

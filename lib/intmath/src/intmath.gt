@@ -44,7 +44,7 @@
   }
 }
 
-◈ ƒ abs_diff(x: u64, y: u64) → u64 ! ∅ { ⎇ x ≥ y { x - y } ⇝ { y - x } }
+◈ ƒ abs_diff(x: u64, y: u64) → u64 ! ∅ ⊲ result <= x ∨ result <= y { ⎇ x ≥ y { ⏎ x - y; } ⇝ { ⏎ y - x; } }
 
 ◈ ƒ is_power_of_two(x: u64) → bool ! ∅ {
   μn ≔ x;
@@ -94,4 +94,35 @@
   ⎇ y == 0usize { None } ⇝ {
     ⎇ x == 0usize { Some(0usize) } ⇝ { Some((x - 1usize) / y + 1usize) }
   }
+}
+
+// Lỗi chung cho cả thương và dư.
+◈ ⊔ DivError { Zero, Overflow }
+
+// Thương cắt về 0. Báo riêng chia 0 và MIN / -1.
+◈ ƒ checked_div_i32(x: i32, y: i32) → Result<i32, DivError> ! ∅ {
+  ⎇ y == 0i32 { ⏎ Err(DivError::Zero); } ⇝ { }
+  ⎇ x == 0i32 - 2147483647i32 - 1i32 ∧ y == -1i32 { ⏎ Err(DivError::Overflow); } ⇝ { }
+  Ok(x / y)
+}
+
+// Dư cùng dấu với số bị chia hoặc bằng 0. Báo riêng chia 0 và MIN / -1.
+◈ ƒ checked_rem_i32(x: i32, y: i32) → Result<i32, DivError> ! ∅ {
+  ⎇ y == 0i32 { ⏎ Err(DivError::Zero); } ⇝ { }
+  ⎇ x == 0i32 - 2147483647i32 - 1i32 ∧ y == -1i32 { ⏎ Err(DivError::Overflow); } ⇝ { }
+  Ok(x % y)
+}
+
+// Thương cắt về 0. Báo riêng chia 0 và MIN / -1.
+◈ ƒ checked_div_i64(x: i64, y: i64) → Result<i64, DivError> ! ∅ {
+  ⎇ y == 0i64 { ⏎ Err(DivError::Zero); } ⇝ { }
+  ⎇ x == 0i64 - 9223372036854775807i64 - 1i64 ∧ y == -1i64 { ⏎ Err(DivError::Overflow); } ⇝ { }
+  Ok(x / y)
+}
+
+// Dư cùng dấu với số bị chia hoặc bằng 0. Báo riêng chia 0 và MIN / -1.
+◈ ƒ checked_rem_i64(x: i64, y: i64) → Result<i64, DivError> ! ∅ {
+  ⎇ y == 0i64 { ⏎ Err(DivError::Zero); } ⇝ { }
+  ⎇ x == 0i64 - 9223372036854775807i64 - 1i64 ∧ y == -1i64 { ⏎ Err(DivError::Overflow); } ⇝ { }
+  Ok(x % y)
 }

@@ -39,7 +39,10 @@ def build(app, profile, out, gritc):
             for f in os.listdir(srcdir):
                 if f.endswith(".gt"):
                     shutil.copy(os.path.join(srcdir, f), os.path.join(d, f))
-        r = subprocess.run([gritc, "build", d, f"--profile={profile}", "-o", out], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        with open(os.path.join(ROOT, "apps", app, "rig.toml"), "rb") as manifest:
+            edition = tomllib.load(manifest)["package"].get("edition")
+        flags = [f"--edition={edition}"] if edition else []
+        r = subprocess.run([gritc, "build", d, *flags, f"--profile={profile}", "-o", out], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode != 0:
             raise SystemExit("dựng thất bại: " + (r.stdout + r.stderr)[-1500:])
     finally:

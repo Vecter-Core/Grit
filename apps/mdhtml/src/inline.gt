@@ -1,0 +1,83 @@
+ƒ escape<'a>(v: &!Vec<'a, u8>, c: u8) ! {mem} {
+  ⌥ c {
+    38u8 ↦ {
+      v.push_str("&amp;");
+    },
+    60u8 ↦ {
+      v.push_str("&lt;");
+    },
+    62u8 ↦ {
+      v.push_str("&gt;");
+    },
+    34u8 ↦ {
+      v.push_str("&quot;");
+    },
+    _ ↦ {
+      v.push(c);
+    },
+  }
+}
+
+◈ ƒ plain<'a>(v: &!Vec<'a, u8>, b: &[u8]) ! {mem} {
+  μi ≔ 0usize;
+  ⟳ i < b.len() ↓ b.len() - i {
+    escape(v, b[i]);
+    i ← i + 1;
+  }
+}
+
+// Trả số byte đã tiêu thụ. Khi thiếu dấu đóng, trả 0 trước khi
+// ghi bất cứ byte nào để vòng ngoài có thể giữ nguyên dấu mở.
+ƒ link<'a>(v: &!Vec<'a, u8>, b: &[u8]) → usize ! {mem} {
+  j ≔ b.find_byte_or_end(1usize, 93u8);
+  ⎇ j + 1 ≥ b.len() ∨ b[j + 1] ≠ 40u8 {
+    ⏎ 0usize;
+  } ⇝ { }
+  k ≔ b.find_byte_or_end(j + 2, 41u8);
+  ⎇ k == b.len() {
+    ⏎ 0usize;
+  } ⇝ { }
+  v.push_str("<a href=\"");
+  plain(v, &b[j + 2..k]);
+  v.push_str("\">");
+  plain(v, &b[1usize..j]);
+  v.push_str("</a>");
+  k + 1
+}
+
+// Nội dung giữa hai dấu được thoát một lần, kể cả trong code.
+ƒ span<'a>(v: &!Vec<'a, u8>, b: &[u8], mark: &str, tag: &str) → usize ! {mem} {
+  n ≔ mark.len();
+  ⌥ (&b[n..b.len()]).find(mark.as_bytes()) {
+    None ↦ 0usize,
+    Some(j) ↦ {
+      v.push_str("<");
+      v.push_str(tag);
+      v.push_str(">");
+      plain(v, &b[n..n + j]);
+      v.push_str("</");
+      v.push_str(tag);
+      v.push_str(">");
+      n + j + n
+    },
+  }
+}
+
+◈ ƒ render<'a>(v: &!Vec<'a, u8>, b: &[u8]) ! {mem} {
+  μi ≔ 0usize;
+  ⟳ i < b.len() ↓ b.len() - i {
+    rest ≔ &b[i..b.len()];
+    step ≔ ⌥ b[i] {
+      91u8 ↦ link(v, rest),
+      96u8 ↦ span(v, rest, "`", "code"),
+      42u8 ↦ ⎇ rest.starts_with("**".as_bytes()) { span(v, rest, "**", "strong") } ⇝ { span(v, rest, "*", "em") },
+      _ ↦ 0usize,
+    };
+    ⎇ step == 0usize {
+      escape(v, b[i]);
+      i ← i + 1;
+    } ⇝ {
+      i ← i + step;
+    }
+  }
+}

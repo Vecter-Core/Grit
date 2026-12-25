@@ -1,0 +1,221 @@
+// Trọng số bằng nhau ưu tiên nút có số nhỏ hơn.
+ƒ extract(w: &![usize; 512], end: usize) → usize ! ∅ {
+  μbest ≔ 511usize;
+  μi ≔ 0usize;
+  ⟳ i < end {
+    ⎇ w[i] > 0usize ∧ w[i] < w[best] {
+      best ← i;
+    } ⇝ { }
+    i ← i + 1;
+  }
+  best
+}
+
+ƒ lengths(b: &[u8], lens: &![u8; 256]) ! ∅ {
+  μw ≔ [0usize; 512];
+  w[511] ← 20000000usize;
+  μparent ≔ [0usize; 512];
+  μi ≔ 0usize;
+  ⟳ i < b.len() {
+    x ≔ b[i] as usize;
+    w[x] ← w[x] + 1;
+    i ← i + 1;
+  }
+  μend ≔ 256usize;
+  ⟳ end < 511usize {
+    x ≔ extract(&!w, end);
+    weight ≔ w[x];
+    w[x] ← 0usize;
+    y ≔ extract(&!w, end);
+    ⎇ y == 511usize {
+      ⎇ x < 256usize {
+        lens[x] ← 1u8;
+      } ⇝ { }
+      ⊠;
+    } ⇝ { }
+    w[end] ← weight + w[y];
+    w[y] ← 0usize;
+    parent[x] ← end;
+    parent[y] ← end;
+    end ← end + 1;
+  }
+  μs ≔ 0usize;
+  ⟳ s < 256usize {
+    μnode ≔ s;
+    μfuel ≔ 255usize;
+    ⟳ fuel > 0usize {
+      ⎇ parent[node] == 0usize {
+        ⊠;
+      } ⇝ { }
+      lens[s] ← lens[s] + 1;
+      node ← parent[node];
+      fuel ← fuel - 1;
+    }
+    s ← s + 1;
+  }
+}
+
+ƒ word(v: &!Vec<u8>, x: u64) ! {mem} {
+  μz ≔ x;
+  μi ≔ 0usize;
+  ⟳ i < 4usize {
+    v.push((z % 256u64) as u8);
+    z ← z / 256u64;
+    i ← i + 1;
+  }
+}
+
+ƒ read32(b: &[u8], p: usize) → u64 ! ∅ {
+  μz ≔ 0u64;
+  μi ≔ 4usize;
+  ⟳ i > 0usize {
+    i ← i - 1;
+    z ← z * 256u64 + b[p + i] as u64;
+  }
+  z
+}
+
+ƒ checksum(b: &[u8], n: usize) → u64 ! ∅ {
+  μx ≔ 1u64;
+  μy ≔ 0u64;
+  μi ≔ 0usize;
+  ⟳ i < n {
+    x ← (x + b[i] as u64) % 65521u64;
+    y ← (y + x) % 65521u64;
+    i ← i + 1;
+  }
+  y * 65536u64 + x
+}
+
+ƒ codec(b: &[u8], v: &!Vec<u8>, enc: bool) → bool ! {mem} {
+  μlens ≔ [0u8; 256];
+  μn ≔ b.len();
+  ⎇ enc {
+    ⎇ n > 16777216usize {
+      ⏎ false;
+    } ⇝ { }
+    lengths(b, &!lens);
+    word(v, n as u64);
+    μj ≔ 0usize;
+    ⟳ j < 256usize {
+      v.push(lens[j]);
+      j ← j + 1;
+    }
+  } ⇝ {
+    ⎇ n < 264usize ∨ read32(b, n - 4) ≠ checksum(b, n - 4) ∨ read32(b, 0usize) > 16777216u64 {
+      ⏎ false;
+    } ⇝ { }
+    n ← read32(b, 0usize) as usize;
+    μj ≔ 0usize;
+    ⟳ j < 256usize {
+      lens[j] ← b[4usize + j];
+      ⎇ lens[j] > 40u8 {
+        ⏎ false;
+      } ⇝ { }
+      j ← j + 1;
+    }
+  }
+  μcodes ≔ [0u64; 256];
+  μfirst ≔ [0u64; 41];
+  μoffset ≔ [0usize; 42];
+  μsymbols ≔ [0u8; 256];
+  μnext ≔ 0u64;
+  μsize ≔ 0usize;
+  μpower ≔ [1u64; 41];
+  μl ≔ 1usize;
+  ⟳ l ≤ 40usize {
+    power[l] ← power[l - 1] * 2u64;
+    next ← next * 2u64;
+    first[l] ← next;
+    offset[l] ← size;
+    μj ≔ 0usize;
+    ⟳ j < 256usize {
+      ⎇ lens[j] as usize == l {
+        symbols[size] ← j as u8;
+        size ← size + 1;
+        codes[j] ← next;
+        next ← next + 1;
+      } ⇝ { }
+      j ← j + 1;
+    }
+    ⎇ next > power[l] {
+      ⏎ false;
+    } ⇝ { }
+    l ← l + 1;
+  }
+  offset[41] ← size;
+  ⎇ (n == 0usize) ≠ (size == 0usize) ∨ size == 1usize ∧ offset[2] ≠ 1usize ∨ size > 1usize ∧ next ≠ power[40] {
+    ⏎ false;
+  } ⇝ { }
+  μi ≔ 0usize;
+  μbyte ≔ 0u8;
+  μbits ≔ 0usize;
+  μpos ≔ 260usize;
+  ⟳ i < n {
+    ⎇ enc {
+      s ≔ b[i] as usize;
+      μk ≔ lens[s] as usize;
+      ⟳ k > 0usize {
+        k ← k - 1;
+        byte ← byte * 2u8 + (codes[s] / power[k] % 2u64) as u8;
+        bits ← bits + 1;
+        ⎇ bits == 8usize {
+          v.push(byte);
+          bits ← 0usize;
+          byte ← 0u8;
+        } ⇝ { }
+      }
+    } ⇝ {
+      μcode ≔ 0u64;
+      μk ≔ 1usize;
+      ⟳ k ≤ 40usize {
+        ⎇ bits == 0usize {
+          ⎇ pos ≥ b.len() - 4 {
+            ⏎ false;
+          } ⇝ { }
+          byte ← b[pos];
+          pos ← pos + 1;
+          bits ← 8usize;
+        } ⇝ { }
+        bits ← bits - 1;
+        code ← code * 2u64 + byte as u64 / power[bits];
+        byte ← (byte as u64 % power[bits]) as u8;
+        ⎇ code ≥ first[k] ∧ code - first[k] < (offset[k + 1] - offset[k]) as u64 {
+          v.push(symbols[offset[k] + (code - first[k]) as usize]);
+          ⊠;
+        } ⇝ { }
+        k ← k + 1;
+      }
+      ⎇ k > 40usize {
+        ⏎ false;
+      } ⇝ { }
+    }
+    i ← i + 1;
+  }
+  ⎇ enc {
+    ⎇ bits > 0usize {
+      v.push((byte as u64 * power[8usize - bits]) as u8);
+    } ⇝ { }
+    sum ≔ checksum(v.as_slice(), v.len());
+    word(v, sum);
+    true
+  } ⇝ { pos == b.len() - 4 ∧ byte == 0u8 }
+}
+
+ƒ main() ! {io, mem, div} {
+  env ≔ root_env();
+  fs ≔ root_fs();
+  μa ≔ Arena::new();
+  μv ≔ Vec::new(&a);
+  ⎇ env.arg_count() ≠ 4usize { core::exit(2u32) } ⇝ { }
+  b ≔ ⌥ fs.open(env.arg(2usize)) {
+    Ok(f) ↦ f.bytes(),
+    Err(_) ↦ core::exit(2u32),
+  };
+  op ≔ env.arg(1usize);
+  ⎇ op ≠ "c" ∧ op ≠ "d" ∨ ¬codec(b, &!v, op == "c") { core::exit(2u32) } ⇝ { }
+  ⌥ fs.write(env.arg(3usize), v.as_slice()) {
+    Ok(_) ↦ { },
+    Err(_) ↦ core::exit(2u32),
+  }
+}

@@ -39,6 +39,71 @@ const fn case(
 /// (đường dẫn dự án tính từ gốc kho, các ca)
 const PROJECTS: &[(&str, &[Case])] = &[
     (
+        "apps/mdhtml",
+        &[
+            case("title", &["m"], &[("m", b"# **a**\n")]),
+            case("nested", &["m"], &[("m", b"- a\n  - b")]),
+            case("unclosed", &["m"], &[("m", b"```\nx")]),
+        ],
+    ),
+    (
+        "apps/sheet",
+        &[
+            case("formula", &["s"], &[("s", b"A1=B1+2\nB1=3")]),
+            case("cycle", &["s"], &[("s", b"A1=A1")]),
+            case("invalid", &["s"], &[("s", b"A0=4")]),
+        ],
+    ),
+    (
+        "apps/huff",
+        &[
+            case("compress", &["c", "x", "y"], &[("x", b"ababa")]),
+            case("empty", &["c", "x", "y"], &[("x", b"")]),
+            case("cut", &["d", "x", "y"], &[("x", b"x")]),
+        ],
+    ),
+    (
+        "apps/glex",
+        &[
+            case("alias", &["x"], &[("x", br"n f")]),
+            case("edition", &["x", "2"], &[("x", b"? |")]),
+            case("comment", &["x"], &[("x", b"/* /* */ */")]),
+        ],
+    ),
+    (
+        "apps/gexpr",
+        &[
+            case("mul", &["x"], &[("x", b"a+b*c")]),
+            case("call", &["x"], &[("x", b"f(x)[i]")]),
+            case("group", &["x"], &[("x", b"-(a+b)")]),
+        ],
+    ),
+    (
+        "apps/graphq",
+        &[
+            case("dist", &["g", "dist"], &[("g", b"3 0 1 2")]),
+            case("mst", &["g", "mst"], &[("g", b"2 1 0 3")]),
+            case("scc", &["g", "scc"], &[("g", b"2 0 1 1 1 0 2")]),
+            case("cycle", &["g", "topo"], &[("g", b"1 0 0 1")]),
+        ],
+    ),
+    (
+        "apps/tomlq",
+        &[
+            case("normal", &["t"], &[("t", b"x=true # ok")]),
+            case("path", &["t", "a.b[1]"], &[("t", b"[a]\nb=[1,2]")]),
+            case("syntax", &["t"], &[("t", b"x=]")]),
+        ],
+    ),
+    (
+        "apps/minisql",
+        &[
+            case("filter", &["f", "SELECT n WHERE n>1"], &[("f", b"n\n2")]),
+            case("sum", &["f", "SELECT SUM(n)"], &[("f", b"n\n2\n3")]),
+            case("unknown", &["f", "SELECT x"], &[("f", b"n\n2")]),
+        ],
+    ),
+    (
         "apps/todo",
         &[
             case("list_khong_co_tep", &["t.txt", "list"], &[]),

@@ -1,0 +1,219 @@
+// Chỉ số 0 là tiêu đề và đại diện nhóm toàn cục rỗng.
+ƒ same<'b>(t: &csv::Table<'b>, r: usize, s: usize, group: usize) → bool ! {mem} {
+  ⎇ group == csv::fields(t, 0usize) {
+    ⏎ true;
+  } ⇝ { }
+  μscratch ≔ Arena::new();
+  x ≔ expr::field(&scratch, t, r, group);
+  y ≔ expr::field(&scratch, t, s, group);
+  x.as_slice().equals(y.as_slice())
+}
+
+ƒ earlier<'b, 'c>(t: &csv::Table<'b>, p: &plan::Plan<'c>, r: usize, s: usize) → bool ! {mem} {
+  ⎇ p.order == csv::fields(t, 0usize) {
+    ⏎ false;
+  } ⇝ { }
+  μscratch ≔ Arena::new();
+  x ≔ expr::field(&scratch, t, r, p.order);
+  y ≔ expr::field(&scratch, t, s, p.order);
+  cmp ≔ ⌥ x.as_slice().parse_i64() {
+    Ok(m) ↦ ⌥ y.as_slice().parse_i64() {
+      Ok(n) ↦ m.cmp(&n),
+      Err(_) ↦ Ordering::Less,
+    },
+    Err(_) ↦ ⌥ y.as_slice().parse_i64() {
+      Ok(_) ↦ Ordering::Greater,
+      Err(_) ↦ x.as_slice().cmp(y.as_slice()),
+    },
+  };
+  ⎇ p.desc { cmp.is_gt() } ⇝ { cmp.is_lt() }
+}
+
+ƒ place<'a, 'b, 'c>(t: &csv::Table<'b>, p: &plan::Plan<'c>, rows: &!Vec<'a, usize>, r: usize) ! {mem} {
+  ⎇ ¬p.aggregate ∧ p.order == csv::fields(t, 0usize) {
+    rows.push(r);
+    ⏎;
+  } ⇝ { }
+  n ≔ rows.len();
+  μi ≔ 0usize;
+  ⟳ i < n ↓ n - i {
+    s ≔ rows.as_slice()[i];
+    ⎇ p.aggregate ∧ same(t, r, s, p.group) {
+      ⏎;
+    } ⇝ { }
+    ⎇ earlier(t, p, r, s) {
+      ⊠;
+    } ⇝ { }
+    i ← i + 1;
+  }
+  rows.insert(i, r);
+}
+
+ƒ write<'a, 'b>(a: &'a Arena, t: &csv::Table<'b>, v: &!Vec<'a, u8>, r: usize, col: usize, single: bool) ! {mem} {
+  f ≔ expr::field(a, t, r, col);
+  // Một ô rỗng duy nhất phải phân biệt được với dòng trống.
+  ⎇ single ∧ f.len() == 0usize {
+    v.push_str("\"\"");
+  } ⇝ {
+    csv::write_field_into(v, f.as_slice(), 44u8);
+  }
+}
+
+ƒ aggregate<'a, 'b>(a: &'a Arena, t: &csv::Table<'b>, v: &!Vec<'a, u8>, r: usize, group: usize, c: plan::Column, hits: &[usize]) → bool ! {mem} {
+  μsum ≔ 0i64;
+  μi ≔ 0usize;
+  ⟳ i < hits.len() ↓ hits.len() - i {
+    s ≔ hits[i];
+    ⎇ same(t, r, s, group) {
+      μval ≔ 1i64;
+      ⎇ c.kind == 2usize {
+        cell ≔ expr::field(a, t, s, c.col);
+        val ← ⌥ cell.as_slice().parse_i64() {
+          Ok(x) ↦ x,
+          Err(_) ↦ {
+            ⏎ false;
+          },
+        };
+      } ⇝ { }
+      sum ← ⌥ sum +? val {
+        Some(x) ↦ x,
+        None ↦ {
+          ⏎ false;
+        },
+      };
+    } ⇝ { }
+    i ← i + 1;
+  }
+  v.push_i64(sum);
+  true
+}
+
+ƒ render<'a, 'b, 'c>(a: &'a Arena, t: &csv::Table<'b>, p: &plan::Plan<'c>, v: &!Vec<'a, u8>, r: usize, header: bool, hits: &[usize]) → bool ! {mem} {
+  cols ≔ p.columns.as_slice();
+  μi ≔ 0usize;
+  ⟳ i < cols.len() ↓ cols.len() - i {
+    c ≔ cols[i];
+    ⎇ i > 0usize {
+      v.push_str(",");
+    } ⇝ { }
+    ⎇ c.kind == 0usize {
+      write(a, t, v, r, c.col, cols.len() == 1usize);
+    } ⇝ {
+      ⎇ header {
+        ⎇ c.kind == 1usize {
+          v.push_str("COUNT(*)");
+        } ⇝ {
+          v.push_str("SUM(");
+          write(a, t, v, 0usize, c.col, false);
+          v.push_str(")");
+        }
+      } ⇝ {
+        ⎇ ¬aggregate(a, t, v, r, p.group, c, hits) {
+          ⏎ false;
+        } ⇝ { }
+      }
+    }
+    i ← i + 1;
+  }
+  v.push_str("\n");
+  true
+}
+
+ƒ headers<'a, 'b>(a: &'a Arena, t: &csv::Table<'b>) → bool ! {mem} {
+  w ≔ csv::fields(t, 0usize);
+  μi ≔ 0usize;
+  ⟳ i < w ↓ w - i {
+    raw ≔ expr::field(a, t, 0usize, i);
+    name ≔ ⌥ Text::from_utf8(a, raw.as_slice()) {
+      Some(x) ↦ x,
+      None ↦ {
+        ⏎ false;
+      },
+    };
+    ⎇ ¬plan::identifier(raw.as_slice()) {
+      ⏎ false;
+    } ⇝ { }
+    ⌥ csv::column_index(t, name.as_str()) {
+      Some(first) ↦ {
+        ⎇ first ≠ i {
+          ⏎ false;
+        } ⇝ { }
+      },
+      None ↦ {
+        ⏎ false;
+      },
+    }
+    i ← i + 1;
+  }
+  w > 0usize
+}
+
+ƒ run<'a, 'b>(a: &'a Arena, t: &csv::Table<'b>, x: &[&str], v: &!Vec<'a, u8>) → bool ! {mem} {
+  n ≔ csv::records(t);
+  ⎇ n == 0usize ∨ ¬headers(a, t) {
+    ⏎ false;
+  } ⇝ { }
+  p ≔ ⌥ plan::parse(a, t, x) {
+    Some(q) ↦ q,
+    None ↦ {
+      ⏎ false;
+    },
+  };
+  μhits ≔ Vec::new(a);
+  μrows ≔ Vec::new(a);
+  w ≔ csv::fields(t, 0usize);
+  μi ≔ 0usize;
+  ⟳ i < n ↓ n - i {
+    ⎇ csv::fields(t, i) ≠ w {
+      ⏎ false;
+    } ⇝ { }
+    test ≔ ⎇ p.start == p.end { true } ⇝ {
+      ⌥ expr::eval(a, t, i, &x[p.start..p.end], 128usize) {
+        Some(b) ↦ b,
+        None ↦ {
+          ⏎ false;
+        },
+      }
+    };
+    ⎇ i > 0usize ∧ test {
+      hits.push(i);
+      place(t, &p, &!rows, i);
+    } ⇝ { }
+    i ← i + 1;
+  }
+  ⎇ p.aggregate ∧ p.group == w ∧ rows.len() == 0usize {
+    rows.push(0usize);
+  } ⇝ { }
+  ⎇ ¬render(a, t, &p, v, 0usize, true, hits.as_slice()) {
+    ⏎ false;
+  } ⇝ { }
+  count ≔ rows.len();
+  μj ≔ 0usize;
+  ⟳ j < count ∧ (j as u64) < p.limit ↓ count - j {
+    ⎇ ¬render(a, t, &p, v, rows.as_slice()[j], false, hits.as_slice()) {
+      ⏎ false;
+    } ⇝ { }
+    j ← j + 1;
+  }
+  true
+}
+
+ƒ main() ! {io, div, mem} {
+  env ≔ root_env();
+  fs ≔ root_fs();
+  out ≔ root_out();
+  μa ≔ Arena::new();
+  μtokens ≔ Vec::new(&a);
+  μv ≔ Vec::new(&a);
+  ⎇ env.arg_count() ≠ 3usize { core::exit(2u32) } ⇝ { }
+  b ≔ ⌥ fs.open(env.arg(1usize)) {
+    Ok(f) ↦ f.bytes(),
+    Err(_) ↦ core::exit(2u32),
+  };
+  t ≔ ⌥ csv::parse(&a, b, 44u8) {
+    Ok(x) ↦ x,
+    Err(_) ↦ core::exit(2u32),
+  };
+  ⎇ ¬expr::tokenize(env.arg(2usize), &!tokens) ∨ ¬run(&a, &t, tokens.as_slice(), &!v) { core::exit(2u32) } ⇝ { }
+  out.write_bytes(v.as_slice());
+}

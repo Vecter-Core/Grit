@@ -1,0 +1,516 @@
+ƒ word(s: &[u8]) → usize ! ∅ {
+  ⎇ s.equals("\\fn".as_bytes()) { ⏎ gritlex_kind::KW_FN; } ⇝ { }
+  ⎇ s.equals("\\mut".as_bytes()) { ⏎ gritlex_kind::KW_MUT; } ⇝ { }
+  ⎇ s.equals("\\if".as_bytes()) { ⏎ gritlex_kind::KW_IF; } ⇝ { }
+  ⎇ s.equals("\\else".as_bytes()) { ⏎ gritlex_kind::KW_ELSE; } ⇝ { }
+  ⎇ s.equals("\\match".as_bytes()) { ⏎ gritlex_kind::KW_MATCH; } ⇝ { }
+  ⎇ s.equals("\\ret".as_bytes()) { ⏎ gritlex_kind::KW_RET; } ⇝ { }
+  ⎇ s.equals("\\struct".as_bytes()) { ⏎ gritlex_kind::KW_STRUCT; } ⇝ { }
+  ⎇ s.equals("\\enum".as_bytes()) { ⏎ gritlex_kind::KW_ENUM; } ⇝ { }
+  ⎇ s.equals("\\mod".as_bytes()) { ⏎ gritlex_kind::KW_MOD; } ⇝ { }
+  ⎇ s.equals("\\use".as_bytes()) { ⏎ gritlex_kind::KW_USE; } ⇝ { }
+  ⎇ s.equals("\\pub".as_bytes()) { ⏎ gritlex_kind::KW_PUB; } ⇝ { }
+  ⎇ s.equals("\\trait".as_bytes()) { ⏎ gritlex_kind::KW_TRAIT; } ⇝ { }
+  ⎇ s.equals("\\impl".as_bytes()) { ⏎ gritlex_kind::KW_IMPL; } ⇝ { }
+  ⎇ s.equals("\\break".as_bytes()) { ⏎ gritlex_kind::KW_BREAK; } ⇝ { }
+  ⎇ s.equals("\\cont".as_bytes()) { ⏎ gritlex_kind::KW_CONT; } ⇝ { }
+  ⎇ s.equals("\\type".as_bytes()) { ⏎ gritlex_kind::KW_TYPE; } ⇝ { }
+  ⎇ s.equals("\\const".as_bytes()) { ⏎ gritlex_kind::KW_CONST; } ⇝ { }
+  ⎇ s.equals("\\static".as_bytes()) { ⏎ gritlex_kind::KW_STATIC; } ⇝ { }
+  ⎇ s.equals("\\unsafe".as_bytes()) { ⏎ gritlex_kind::KW_UNSAFE; } ⇝ { }
+  ⎇ s.equals("\\extern".as_bytes()) { ⏎ gritlex_kind::KW_EXTERN; } ⇝ { }
+  ⎇ s.equals("\\where".as_bytes()) { ⏎ gritlex_kind::KW_WHERE; } ⇝ { }
+  ⎇ s.equals("self".as_bytes()) { ⏎ gritlex_kind::KW_SELF_KW; } ⇝ { }
+  ⎇ s.equals("Self".as_bytes()) { ⏎ gritlex_kind::KW_SELF_TY; } ⇝ { }
+  ⎇ s.equals("as".as_bytes()) { ⏎ gritlex_kind::KW_AS; } ⇝ { }
+  ⎇ s.equals("for".as_bytes()) { ⏎ gritlex_kind::KW_FOR; } ⇝ { }
+  ⎇ s.equals("in".as_bytes()) { ⏎ gritlex_kind::KW_IN; } ⇝ { }
+  ⎇ s.equals("true".as_bytes()) { ⏎ gritlex_kind::KW_TRUE; } ⇝ { }
+  ⎇ s.equals("false".as_bytes()) { ⏎ gritlex_kind::KW_FALSE; } ⇝ { }
+  ⎇ s.equals("_".as_bytes()) { ⏎ gritlex_kind::UNDERSCORE; } ⇝ { }
+  ⎇ s.equals("\\loop".as_bytes()) { ⏎ gritlex_kind::LOOP_SYM; } ⇝ { }
+  ⎇ s.equals("\\dec".as_bytes()) { ⏎ gritlex_kind::DEC; } ⇝ { }
+  ⎇ s.equals("\\pre".as_bytes()) { ⏎ gritlex_kind::PRE; } ⇝ { }
+  ⎇ s.equals("\\post".as_bytes()) { ⏎ gritlex_kind::POST; } ⇝ { }
+  ⎇ s.equals("\\inv".as_bytes()) { ⏎ gritlex_kind::INV; } ⇝ { }
+  ⎇ s.equals("\\proof".as_bytes()) { ⏎ gritlex_kind::PROOF_SYM; } ⇝ { }
+  ⎇ s.equals("\\nil".as_bytes()) { ⏎ gritlex_kind::EMPTY_SET; } ⇝ { }
+  ⎇ s.equals("\\implies".as_bytes()) { ⏎ gritlex_kind::IMPLIES; } ⇝ { }
+  ⎇ s.equals("\\in".as_bytes()) { ⏎ gritlex_kind::IN_SET; } ⇝ { }
+  ⎇ s.equals("\\forall".as_bytes()) { ⏎ gritlex_kind::FORALL; } ⇝ { }
+  ⎇ s.equals("\\exists".as_bytes()) { ⏎ gritlex_kind::EXISTS; } ⇝ { }
+  ⎇ s.equals("\\land".as_bytes()) { ⏎ gritlex_kind::LAND; } ⇝ { }
+  ⎇ s.equals("\\lor".as_bytes()) { ⏎ gritlex_kind::LOR; } ⇝ { }
+  ⎇ s.equals("\\neg".as_bytes()) { ⏎ gritlex_kind::LNOT; } ⇝ { }
+  0usize
+}
+ƒ symbol(c: usize, n: usize, third: usize, two: bool) → (usize, usize) ! ∅ {
+  ⎇ c == 46 ∧ n == 46 ∧ third == 61 { ⏎ (gritlex_kind::DOTDOTEQ, 3usize); } ⇝ { }
+  ⎇ c == 58usize ∧ n == 61usize { ⏎ (gritlex_kind::WALRUS, 2usize); } ⇝ { }
+  ⎇ c == 60usize ∧ n == 45usize { ⏎ (gritlex_kind::ASSIGN, 2usize); } ⇝ { }
+  ⎇ c == 45usize ∧ n == 62usize { ⏎ (gritlex_kind::ARROW, 2usize); } ⇝ { }
+  ⎇ c == 61usize ∧ n == 62usize { ⏎ (gritlex_kind::FAT_ARROW, 2usize); } ⇝ { }
+  ⎇ c == 60usize ∧ n == 61usize { ⏎ (gritlex_kind::LEQ, 2usize); } ⇝ { }
+  ⎇ c == 62usize ∧ n == 61usize { ⏎ (gritlex_kind::GEQ, 2usize); } ⇝ { }
+  ⎇ c == 33usize ∧ n == 61usize { ⏎ (gritlex_kind::NEQ, 2usize); } ⇝ { }
+  ⎇ c == 38usize ∧ n == 33usize { ⏎ (gritlex_kind::BORROW_MUT, 2usize); } ⇝ { }
+  ⎇ c == 61usize ∧ n == 61usize { ⏎ (gritlex_kind::EQ_EQ, 2usize); } ⇝ { }
+  ⎇ c == 43usize ∧ n == 37usize { ⏎ (gritlex_kind::PLUS_WRAP, 2usize); } ⇝ { }
+  ⎇ c == 45usize ∧ n == 37usize { ⏎ (gritlex_kind::MINUS_WRAP, 2usize); } ⇝ { }
+  ⎇ c == 42usize ∧ n == 37usize { ⏎ (gritlex_kind::STAR_WRAP, 2usize); } ⇝ { }
+  ⎇ c == 43usize ∧ n == 94usize { ⏎ (gritlex_kind::PLUS_SAT, 2usize); } ⇝ { }
+  ⎇ c == 45usize ∧ n == 94usize { ⏎ (gritlex_kind::MINUS_SAT, 2usize); } ⇝ { }
+  ⎇ c == 42usize ∧ n == 94usize { ⏎ (gritlex_kind::STAR_SAT, 2usize); } ⇝ { }
+  ⎇ c == 43usize ∧ n == 63usize { ⏎ (gritlex_kind::PLUS_CHK, 2usize); } ⇝ { }
+  ⎇ c == 45usize ∧ n == 63usize { ⏎ (gritlex_kind::MINUS_CHK, 2usize); } ⇝ { }
+  ⎇ c == 42usize ∧ n == 63usize { ⏎ (gritlex_kind::STAR_CHK, 2usize); } ⇝ { }
+  ⎇ c == 46usize ∧ n == 46usize { ⏎ (gritlex_kind::DOTDOT, 2usize); } ⇝ { }
+  ⎇ c == 58usize ∧ n == 58usize { ⏎ (gritlex_kind::COLONCOLON, 2usize); } ⇝ { }
+  ⎇ c == 38usize { ⏎ (gritlex_kind::BORROW, 1usize); } ⇝ { }
+  ⎇ c == 60usize { ⏎ (gritlex_kind::LT, 1usize); } ⇝ { }
+  ⎇ c == 62usize { ⏎ (gritlex_kind::GT, 1usize); } ⇝ { }
+  ⎇ c == 43usize { ⏎ (gritlex_kind::PLUS, 1usize); } ⇝ { }
+  ⎇ c == 45usize { ⏎ (gritlex_kind::MINUS, 1usize); } ⇝ { }
+  ⎇ c == 42usize { ⏎ (gritlex_kind::STAR, 1usize); } ⇝ { }
+  ⎇ c == 47usize { ⏎ (gritlex_kind::SLASH, 1usize); } ⇝ { }
+  ⎇ c == 37usize { ⏎ (gritlex_kind::PERCENT, 1usize); } ⇝ { }
+  ⎇ c == 59usize { ⏎ (gritlex_kind::SEMI, 1usize); } ⇝ { }
+  ⎇ c == 58usize { ⏎ (gritlex_kind::COLON, 1usize); } ⇝ { }
+  ⎇ c == 44usize { ⏎ (gritlex_kind::COMMA, 1usize); } ⇝ { }
+  ⎇ c == 46usize { ⏎ (gritlex_kind::DOT, 1usize); } ⇝ { }
+  ⎇ c == 123usize { ⏎ (gritlex_kind::LBRACE, 1usize); } ⇝ { }
+  ⎇ c == 125usize { ⏎ (gritlex_kind::RBRACE, 1usize); } ⇝ { }
+  ⎇ c == 40usize { ⏎ (gritlex_kind::LPAREN, 1usize); } ⇝ { }
+  ⎇ c == 41usize { ⏎ (gritlex_kind::RPAREN, 1usize); } ⇝ { }
+  ⎇ c == 91usize { ⏎ (gritlex_kind::LBRACKET, 1usize); } ⇝ { }
+  ⎇ c == 93usize { ⏎ (gritlex_kind::RBRACKET, 1usize); } ⇝ { }
+  ⎇ c == 35usize { ⏎ (gritlex_kind::HASH, 1usize); } ⇝ { }
+  ⎇ c == 33usize { ⏎ (gritlex_kind::BANG, 1usize); } ⇝ { }
+  ⎇ c == 63usize ∧ two { ⏎ (gritlex_kind::QUESTION, 1usize); } ⇝ { }
+  ⎇ c == 124usize ∧ two { ⏎ (gritlex_kind::PIPE, 1usize); } ⇝ { }
+  ⎇ c == 402usize { ⏎ (gritlex_kind::KW_FN, 2usize); } ⇝ { }
+  ⎇ c == 956usize { ⏎ (gritlex_kind::KW_MUT, 2usize); } ⇝ { }
+  ⎇ c == 9095usize { ⏎ (gritlex_kind::KW_IF, 3usize); } ⇝ { }
+  ⎇ c == 8669usize { ⏎ (gritlex_kind::KW_ELSE, 3usize); } ⇝ { }
+  ⎇ c == 8997usize { ⏎ (gritlex_kind::KW_MATCH, 3usize); } ⇝ { }
+  ⎇ c == 9166usize { ⏎ (gritlex_kind::KW_RET, 3usize); } ⇝ { }
+  ⎇ c == 9634usize { ⏎ (gritlex_kind::KW_STRUCT, 3usize); } ⇝ { }
+  ⎇ c == 8852usize { ⏎ (gritlex_kind::KW_ENUM, 3usize); } ⇝ { }
+  ⎇ c == 9638usize { ⏎ (gritlex_kind::KW_MOD, 3usize); } ⇝ { }
+  ⎇ c == 8690usize { ⏎ (gritlex_kind::KW_USE, 3usize); } ⇝ { }
+  ⎇ c == 9672usize { ⏎ (gritlex_kind::KW_PUB, 3usize); } ⇝ { }
+  ⎇ c == 8847usize { ⏎ (gritlex_kind::KW_TRAIT, 3usize); } ⇝ { }
+  ⎇ c == 8848usize { ⏎ (gritlex_kind::KW_IMPL, 3usize); } ⇝ { }
+  ⎇ c == 8864usize { ⏎ (gritlex_kind::KW_BREAK, 3usize); } ⇝ { }
+  ⎇ c == 8865usize { ⏎ (gritlex_kind::KW_CONT, 3usize); } ⇝ { }
+  ⎇ c == 8801usize { ⏎ (gritlex_kind::KW_TYPE, 3usize); } ⇝ { }
+  ⎇ c == 9633usize { ⏎ (gritlex_kind::KW_CONST, 3usize); } ⇝ { }
+  ⎇ c == 9632usize { ⏎ (gritlex_kind::KW_STATIC, 3usize); } ⇝ { }
+  ⎇ c == 9888usize { ⏎ (gritlex_kind::KW_UNSAFE, 3usize); } ⇝ { }
+  ⎇ c == 8788usize { ⏎ (gritlex_kind::WALRUS, 3usize); } ⇝ { }
+  ⎇ c == 8592usize { ⏎ (gritlex_kind::ASSIGN, 3usize); } ⇝ { }
+  ⎇ c == 8594usize { ⏎ (gritlex_kind::ARROW, 3usize); } ⇝ { }
+  ⎇ c == 8614usize { ⏎ (gritlex_kind::FAT_ARROW, 3usize); } ⇝ { }
+  ⎇ c == 10227usize { ⏎ (gritlex_kind::LOOP_SYM, 3usize); } ⇝ { }
+  ⎇ c == 8595usize { ⏎ (gritlex_kind::DEC, 3usize); } ⇝ { }
+  ⎇ c == 8883usize { ⏎ (gritlex_kind::PRE, 3usize); } ⇝ { }
+  ⎇ c == 8882usize { ⏎ (gritlex_kind::POST, 3usize); } ⇝ { }
+  ⎇ c == 8904usize { ⏎ (gritlex_kind::INV, 3usize); } ⇝ { }
+  ⎇ c == 8866usize { ⏎ (gritlex_kind::PROOF_SYM, 3usize); } ⇝ { }
+  ⎇ c == 8709usize { ⏎ (gritlex_kind::EMPTY_SET, 3usize); } ⇝ { }
+  ⎇ c == 8658usize { ⏎ (gritlex_kind::IMPLIES, 3usize); } ⇝ { }
+  ⎇ c == 8712usize { ⏎ (gritlex_kind::IN_SET, 3usize); } ⇝ { }
+  ⎇ c == 8704usize { ⏎ (gritlex_kind::FORALL, 3usize); } ⇝ { }
+  ⎇ c == 8707usize { ⏎ (gritlex_kind::EXISTS, 3usize); } ⇝ { }
+  ⎇ c == 8804usize { ⏎ (gritlex_kind::LEQ, 3usize); } ⇝ { }
+  ⎇ c == 8805usize { ⏎ (gritlex_kind::GEQ, 3usize); } ⇝ { }
+  ⎇ c == 8800usize { ⏎ (gritlex_kind::NEQ, 3usize); } ⇝ { }
+  ⎇ c == 8743usize { ⏎ (gritlex_kind::LAND, 3usize); } ⇝ { }
+  ⎇ c == 8744usize { ⏎ (gritlex_kind::LOR, 3usize); } ⇝ { }
+  ⎇ c == 172usize { ⏎ (gritlex_kind::LNOT, 2usize); } ⇝ { }
+  (101usize, 0usize)
+}
+◈ ƒ label<'a>(k: usize, out: &!Vec<'a,u8>) ! {mem} {
+  ⌥ k {
+    1usize ↦ out.push_str("KW_FN"),
+    2usize ↦ out.push_str("KW_MUT"),
+    3usize ↦ out.push_str("KW_IF"),
+    4usize ↦ out.push_str("KW_ELSE"),
+    5usize ↦ out.push_str("KW_MATCH"),
+    6usize ↦ out.push_str("KW_RET"),
+    7usize ↦ out.push_str("KW_STRUCT"),
+    8usize ↦ out.push_str("KW_ENUM"),
+    9usize ↦ out.push_str("KW_MOD"),
+    10usize ↦ out.push_str("KW_USE"),
+    11usize ↦ out.push_str("KW_PUB"),
+    12usize ↦ out.push_str("KW_TRAIT"),
+    13usize ↦ out.push_str("KW_IMPL"),
+    14usize ↦ out.push_str("KW_BREAK"),
+    15usize ↦ out.push_str("KW_CONT"),
+    16usize ↦ out.push_str("KW_TYPE"),
+    17usize ↦ out.push_str("KW_CONST"),
+    18usize ↦ out.push_str("KW_STATIC"),
+    19usize ↦ out.push_str("KW_UNSAFE"),
+    20usize ↦ out.push_str("KW_EXTERN"),
+    21usize ↦ out.push_str("KW_WHERE"),
+    22usize ↦ out.push_str("KW_SELF_KW"),
+    23usize ↦ out.push_str("KW_SELF_TY"),
+    24usize ↦ out.push_str("KW_AS"),
+    25usize ↦ out.push_str("KW_FOR"),
+    26usize ↦ out.push_str("KW_IN"),
+    27usize ↦ out.push_str("KW_TRUE"),
+    28usize ↦ out.push_str("KW_FALSE"),
+    29usize ↦ out.push_str("UNDERSCORE"),
+    30usize ↦ out.push_str("WALRUS"),
+    31usize ↦ out.push_str("ASSIGN"),
+    32usize ↦ out.push_str("ARROW"),
+    33usize ↦ out.push_str("FAT_ARROW"),
+    34usize ↦ out.push_str("LOOP_SYM"),
+    35usize ↦ out.push_str("DEC"),
+    36usize ↦ out.push_str("PRE"),
+    37usize ↦ out.push_str("POST"),
+    38usize ↦ out.push_str("INV"),
+    39usize ↦ out.push_str("PROOF_SYM"),
+    40usize ↦ out.push_str("EMPTY_SET"),
+    41usize ↦ out.push_str("IMPLIES"),
+    42usize ↦ out.push_str("IN_SET"),
+    43usize ↦ out.push_str("FORALL"),
+    44usize ↦ out.push_str("EXISTS"),
+    45usize ↦ out.push_str("LEQ"),
+    46usize ↦ out.push_str("GEQ"),
+    47usize ↦ out.push_str("NEQ"),
+    48usize ↦ out.push_str("LAND"),
+    49usize ↦ out.push_str("LOR"),
+    50usize ↦ out.push_str("LNOT"),
+    51usize ↦ out.push_str("BORROW"),
+    52usize ↦ out.push_str("BORROW_MUT"),
+    53usize ↦ out.push_str("EQ_EQ"),
+    54usize ↦ out.push_str("LT"),
+    55usize ↦ out.push_str("GT"),
+    56usize ↦ out.push_str("PLUS"),
+    57usize ↦ out.push_str("MINUS"),
+    58usize ↦ out.push_str("STAR"),
+    59usize ↦ out.push_str("SLASH"),
+    60usize ↦ out.push_str("PERCENT"),
+    61usize ↦ out.push_str("PLUS_WRAP"),
+    62usize ↦ out.push_str("MINUS_WRAP"),
+    63usize ↦ out.push_str("STAR_WRAP"),
+    64usize ↦ out.push_str("PLUS_SAT"),
+    65usize ↦ out.push_str("MINUS_SAT"),
+    66usize ↦ out.push_str("STAR_SAT"),
+    67usize ↦ out.push_str("PLUS_CHK"),
+    68usize ↦ out.push_str("MINUS_CHK"),
+    69usize ↦ out.push_str("STAR_CHK"),
+    70usize ↦ out.push_str("SEMI"),
+    71usize ↦ out.push_str("COLON"),
+    72usize ↦ out.push_str("COMMA"),
+    73usize ↦ out.push_str("DOT"),
+    74usize ↦ out.push_str("DOTDOT"),
+    75usize ↦ out.push_str("DOTDOTEQ"),
+    76usize ↦ out.push_str("LBRACE"),
+    77usize ↦ out.push_str("RBRACE"),
+    78usize ↦ out.push_str("LPAREN"),
+    79usize ↦ out.push_str("RPAREN"),
+    80usize ↦ out.push_str("LBRACKET"),
+    81usize ↦ out.push_str("RBRACKET"),
+    82usize ↦ out.push_str("COLONCOLON"),
+    83usize ↦ out.push_str("HASH"),
+    84usize ↦ out.push_str("BANG"),
+    85usize ↦ out.push_str("IDENT"),
+    86usize ↦ out.push_str("LIFETIME"),
+    87usize ↦ out.push_str("INT_LIT"),
+    88usize ↦ out.push_str("FLOAT_LIT"),
+    89usize ↦ out.push_str("STR_LIT"),
+    90usize ↦ out.push_str("CHAR_LIT"),
+    91usize ↦ out.push_str("DOC_COMMENT"),
+    92usize ↦ out.push_str("QUESTION"),
+    93usize ↦ out.push_str("PIPE"),
+    _ ↦ out.push_str("UNKNOWN"),
+  }
+}
+ƒ suffix(s: &[u8]) → bool ! ∅ {
+  s.equals("i8".as_bytes()) ∨
+  s.equals("i16".as_bytes()) ∨
+  s.equals("i32".as_bytes()) ∨
+  s.equals("i64".as_bytes()) ∨
+  s.equals("i128".as_bytes()) ∨
+  s.equals("isize".as_bytes()) ∨
+  s.equals("u8".as_bytes()) ∨
+  s.equals("u16".as_bytes()) ∨
+  s.equals("u32".as_bytes()) ∨
+  s.equals("u64".as_bytes()) ∨
+  s.equals("u128".as_bytes()) ∨
+  s.equals("usize".as_bytes())
+}
+
+ƒ at(b: &[u8], i: usize) → usize ! ∅ {
+  ⎇ i < b.len() { b[i] as usize } ⇝ { 256usize }
+}
+
+// (điểm mã, byte tiếp theo), 0 độ dài báo UTF-8 hỏng.
+ƒ scalar(b: &[u8], i: usize) → (usize, usize) ! {div} {
+  a ≔ at(b,i);
+  ⎇ a < 128 { ⏎ (a,i+1); } ⇝ { }
+  ⎇ a < 194 ∨ a > 244 { ⏎ (0usize,i); } ⇝ { }
+  n ≔ ⎇ a < 224 { 2usize } ⇝ { ⎇ a < 240 { 3usize } ⇝ { 4usize } };
+  μc ≔ a % (⎇ n == 2 { 32usize } ⇝ { ⎇ n == 3 { 16usize } ⇝ { 8usize } });
+  μj ≔ i+1;
+  ⟳ { ⎇ ¬(j < i+n) { ⊠; } ⇝ { }
+    x ≔ at(b,j);
+    ⎇ x < 128 ∨ x > 191 { ⏎ (0usize,i); } ⇝ { }
+    c ← c*64 + (x-128);
+    j ← j+1;
+  }
+  ⎇ n == 3 ∧ c < 2048 ∨ n == 4 ∧ c < 65536 ∨ c ≥ 55296 ∧ c ≤ 57343 ∨ c > 1114111 { ⏎ (0usize,i); } ⇝ { }
+  (c,j)
+}
+
+ƒ forbidden(c: usize) → usize ! ∅ {
+  ⎇ c ≥ 8234 ∧ c ≤ 8238 ∨ c ≥ 8294 ∧ c ≤ 8297 ∨ c == 8206 ∨ c == 8207 ∨ c == 1564 { ⏎ 1201usize; } ⇝ { }
+  ⎇ c < 32 ∧ c ≠ 9 ∧ c ≠ 10 ∧ c ≠ 13 ∨ c ≥ 127 ∧ c ≤ 160 ∨ c == 173 ∨ c == 847 ∨ c ≥ 8192 ∧ c ≤ 8205 ∨ c ≥ 8287 ∧ c ≤ 8303 ∨ c == 65279 ∨ c ≥ 65024 ∧ c ≤ 65039 ∨ c == 8232 ∨ c == 8233 ∨ c == 12288
+    ∨ c == 5760 ∨ c == 8239 ∨ c == 4447 ∨ c == 4448 ∨ c == 6068 ∨ c == 6069
+    ∨ c ≥ 6155 ∧ c ≤ 6159 ∨ c ≥ 65529 ∧ c ≤ 65531 ∨ c ≥ 113824 ∧ c ≤ 113827
+    ∨ c ≥ 119155 ∧ c ≤ 119162 ∨ c == 12644 ∨ c == 65440 ∨ c == 917505
+    ∨ c ≥ 917536 ∧ c ≤ 917631 ∨ c ≥ 917760 ∧ c ≤ 917999 { ⏎ 1202usize; } ⇝ { }
+  0usize
+}
+
+ƒ decimal(row: usize, offset: usize, size: usize, pairs: bool) → usize ! ∅ {
+  μv ≔ 0usize;
+  μj ≔ 0usize;
+  ⟳ j < size {
+    i ≔ row * 13 + offset + j;
+    d ≔ ⎇ pairs { gritlex_data::pairs(i) } ⇝ { gritlex_data::properties(i) };
+    v ← v * 10 + d;
+    j ← j + 1;
+  }
+  v
+}
+
+ƒ property(c: usize) → usize ! {div} {
+  ⎇ c < 128 { ⏎ 0usize; } ⇝ { }
+  μlo ≔ 0usize;
+  μhi ≔ gritlex_data::properties_count();
+  ⟳ {
+    ⎇ hi ≤ lo+1 { ⊠; } ⇝ { }
+    m ≔ (lo+hi)/2;
+    ⎇ decimal(m,0,7,false) ≤ c { lo ← m; } ⇝ { hi ← m; }
+  }
+  decimal(lo,7,6,false)
+}
+
+ƒ combines(starter: usize, c: usize) → bool ! {div} {
+  ⎇ c < 768 { ⏎ false; } ⇝ { }
+  ⎇ starter ≥ 4352 ∧ starter ≤ 4370 ∧ c ≥ 4449 ∧ c ≤ 4469 { ⏎ true; } ⇝ { }
+  ⎇ starter ≥ 44032 ∧ starter ≤ 55203 ∧ (starter-44032)%28 == 0 ∧ c ≥ 4520 ∧ c ≤ 4546 { ⏎ true; } ⇝ { }
+  key ≔ starter*1114112+c;
+  μlo ≔ 0usize;
+  μhi ≔ gritlex_data::pairs_count();
+  ⟳ {
+    ⎇ hi ≤ lo { ⊠; } ⇝ { }
+    m ≔ (lo+hi)/2;
+    v ≔ decimal(m,0,13,true);
+    ⎇ key == v { ⏎ true; } ⇝ { }
+    ⎇ v < key { lo ← m+1; } ⇝ { hi ← m; }
+  }
+  false
+}
+
+◈ ƒ validate(b: &[u8]) → (usize,usize) ! {div} {
+  μi ≔ 0usize;
+  μerr ≔ (0usize,b.len());
+  μprev ≔ 0usize;
+  μstarter ≔ 0usize;
+  μbase ≔ 0usize;
+  μlast ≔ 0usize;
+  ⟳ { ⎇ ¬(i < b.len()) { ⊠; } ⇝ { }
+    t ≔ scalar(b,i);
+    ⎇ t.1 == i { ⏎ (101usize,i); } ⇝ { }
+    code ≔ forbidden(t.0);
+    ⎇ err.0 == 0 {
+      ⎇ code ≠ 0 { err ← (code,i); } ⇝ { }
+      ⎇ t.0 == 13 ∧ at(b,i+1) ≠ 10 { err ← (1202usize,i); } ⇝ { }
+      prop ≔ property(t.0);
+      rank ≔ prop/1024%256;
+      ⎇ prop ≥ 262144 { err ← (1204usize,i); } ⇝ { }
+      ⎇ rank ≠ 0 ∧ rank < last { err ← (1204usize,prev); } ⇝ { }
+      ⎇ (last == 0 ∨ last < rank) ∧ combines(starter,t.0) { err ← (1204usize,base); } ⇝ { }
+      ⎇ rank == 0 { starter ← t.0; base ← i; } ⇝ { }
+      last ← rank;
+    } ⇝ { }
+    prev ← i;
+    i ← t.1;
+  }
+  err
+}
+
+◈ ƒ report(b: &[u8], code: usize, pos: usize, out: &Cap<Out>) ! {io,div} {
+  μline ≔ 1u64;
+  μcol ≔ 1u64;
+  μi ≔ 0usize;
+  ⟳ { ⎇ ¬(i < pos) { ⊠; } ⇝ { }
+    ⎇ b[i] == 10u8 { line ← line+1; col ← 1; } ⇝ {
+      ⎇ b[i] < 128u8 ∨ b[i] ≥ 192u8 { col ← col+1; } ⇝ { }
+    }
+    i ← i+1;
+  }
+  ⎇ code == 101 { out.write_str("E0"); } ⇝ { out.write_str("E"); }
+  out.write_u64(code as u64);
+  out.write_str(" ");
+  out.write_u64(line);
+  out.write_str(" ");
+  out.write_u64(col);
+  out.write_str("\n");
+}
+
+ƒ digit(c: usize) → usize ! ∅ {
+  ⎇ c ≥ 48 ∧ c ≤ 57 { ⏎ c-48; } ⇝ { }
+  ⎇ c ≥ 65 ∧ c ≤ 70 { ⏎ c-55; } ⇝ { }
+  ⎇ c ≥ 97 ∧ c ≤ 102 { ⏎ c-87; } ⇝ { }
+  99usize
+}
+ƒ ascii(c: usize) → bool ! ∅ {
+  c ≥ 65 ∧ c ≤ 90 ∨ c ≥ 97 ∧ c ≤ 122 ∨ c == 95
+}
+ƒ digits(b: &[u8], start: usize, base: usize) → usize ! {div} {
+  μi ≔ start;
+  ⟳ { ⎇ ¬(digit(at(b,i)) < base) { ⊠; } ⇝ { }
+    i ← i+1;
+    ⎇ at(b,i) == 95 ∧ digit(at(b,i+1)) < base { i ← i+1; } ⇝ { }
+  }
+  i
+}
+ƒ number(b: &[u8], start: usize, tuple: bool) → (usize,usize) ! {div} {
+  μi ≔ start;
+  ⎇ tuple {
+    ⟳ { ⎇ ¬(digit(at(b,i)) < 10) { ⊠; } ⇝ { } i ← i+1; }
+    ⏎ (gritlex_kind::INT_LIT,i);
+  } ⇝ { }
+  μbase ≔ 10usize;
+  ⎇ at(b,i) == 48 {
+    base ← ⌥ at(b,i+1) { 120usize ↦ 16usize, 111usize ↦ 8usize, 98usize ↦ 2usize, _ ↦ 10usize };
+  } ⇝ { }
+  ⎇ base ≠ 10 { i ← i+2; } ⇝ { }
+  end ≔ digits(b,i,base);
+  ⎇ end == i { ⏎ (101usize,start); } ⇝ { }
+  i ← end;
+  μkind ≔ gritlex_kind::INT_LIT;
+  ⎇ base == 10 {
+    ⎇ at(b,i) == 46 ∧ digit(at(b,i+1)) < 10 {
+      i ← digits(b,i+1,10);
+      kind ← gritlex_kind::FLOAT_LIT;
+    } ⇝ { }
+    ⎇ at(b,i) == 69 ∨ at(b,i) == 101 {
+      i ← i+1;
+      ⎇ at(b,i) == 43 ∨ at(b,i) == 45 { i ← i+1; } ⇝ { }
+      ⎇ digit(at(b,i)) ≥ 10 { ⏎ (101usize,start); } ⇝ { }
+      i ← digits(b,i,10);
+      kind ← gritlex_kind::FLOAT_LIT;
+    } ⇝ { }
+  } ⇝ { }
+  j ≔ i;
+  ⟳ { ⎇ ¬(ascii(at(b,i)) ∨ digit(at(b,i)) < 10) { ⊠; } ⇝ { } i ← i+1; }
+  s ≔ &b[j..i];
+  ⎇ base == 10 ∧ (s.equals("f32".as_bytes()) ∨ s.equals("f64".as_bytes())) { ⏎ (gritlex_kind::FLOAT_LIT,i); } ⇝ { }
+  ⎇ i == j ∨ kind == gritlex_kind::INT_LIT ∧ suffix(s) { ⏎ (kind,i); } ⇝ { }
+  (101usize,start)
+}
+
+ƒ escape(b: &[u8], i: usize) → usize ! {div} {
+  c ≔ at(b,i+1);
+  ⎇ c == 110 ∨ c == 114 ∨ c == 116 ∨ c == 48 ∨ c == 92 ∨ c == 39 ∨ c == 34 { ⏎ i+2; } ⇝ { }
+  ⎇ c ≠ 117 ∨ at(b,i+2) ≠ 123 { ⏎ i; } ⇝ { }
+  μj ≔ i+3;
+  μv ≔ 0usize;
+  ⟳ {
+    d ≔ digit(at(b,j));
+    ⎇ d ≥ 16 ∨ j == i+9 { ⊠; } ⇝ { }
+    v ← v*16+d;
+    j ← j+1;
+  }
+  ⎇ j > i+3 ∧ at(b,j) == 125 ∧ v ≤ 1114111 ∧ (v < 55296 ∨ v > 57343) { ⏎ j+1; } ⇝ { }
+  i
+}
+
+ƒ quoted(b: &[u8], start: usize) → (usize,usize) ! {div} {
+  μi ≔ start+1;
+  μbad ≔ b.len();
+  ⟳ { ⎇ i ≥ b.len() { ⊠; } ⇝ { }
+    c ≔ at(b,i);
+    ⎇ c == 10 ∨ c == 13 ∧ at(b,i+1) == 10 { ⊠; } ⇝ { }
+    ⎇ c == 34 {
+      ⎇ bad < b.len() { ⏎ (101usize,bad); } ⇝ { }
+      ⏎ (gritlex_kind::STR_LIT,i+1);
+    } ⇝ { }
+    ⎇ c == 92 {
+      end ≔ escape(b,i);
+      ⎇ end > i { i ← end; } ⇝ {
+        ⎇ bad == b.len() { bad ← i; } ⇝ { }
+        i ← i+1;
+      }
+    } ⇝ { i ← i+1; }
+  }
+  (101usize,start)
+}
+
+ƒ script(c: usize) → usize ! {div} {
+  ⎇ c < 128 { ⏎ ⎇ ascii(c) ∧ c ≠ 95 { 25usize } ⇝ { 0usize }; } ⇝ { }
+  ⎇ c == 181 ∨ c == 956 ∨ c == 402 ∨ forbidden(c) ≠ 0 { ⏎ 0usize; } ⇝ { }
+  property(c)%1024
+}
+
+// Kết quả (loại, cuối loại trừ) hoặc (mã lỗi, byte lỗi). 0 bỏ qua trivia.
+◈ ƒ scan(b: &[u8], start: usize, tuple: bool, two: bool) → (usize,usize) ! {div} {
+  t ≔ scalar(b,start);
+  c ≔ t.0;
+  n ≔ at(b,start+1);
+  z ≔ at(b,start+2);
+  ⎇ c == 32 ∨ c == 9 ∨ c == 10 ∨ c == 13 { ⏎ (0usize,start+1); } ⇝ { }
+  ⎇ c == 47 ∧ n == 47 {
+    μj ≔ start+2;
+    ⟳ j < b.len() ∧ b[j] ≠ 10u8 ∧ b[j] ≠ 13u8 ↓ b.len()-j { j ← j+1; }
+    ⎇ z == 47 ∧ at(b,start+3) ≠ 47 { ⏎ (gritlex_kind::DOC_COMMENT,j); } ⇝ { }
+    ⏎ (0usize,j);
+  } ⇝ { }
+  ⎇ c == 47 ∧ n == 42 ∨ c == 42 ∧ n == 47 { ⏎ (101usize,start); } ⇝ { }
+  ⎇ digit(c) < 10 { ⏎ number(b,start,tuple); } ⇝ { }
+  ⎇ c == 34 { ⏎ quoted(b,start); } ⇝ { }
+  ⎇ c == 181 { ⏎ (1203usize,start); } ⇝ { }
+  μi ≔ start;
+  ⎇ c == 39 {
+    a ≔ scalar(b,start+1);
+    ⎇ n == 39 ∨ n == 10 ∨ n == 13 ∨ n == 256 { ⏎ (101usize,start); } ⇝ { }
+    μend ≔ a.1;
+    ⎇ n == 92 {
+      end ← escape(b,start+1);
+      ⎇ end == start+1 { ⏎ (101usize,start+1); } ⇝ { }
+    } ⇝ { }
+    ⎇ at(b,end) == 39 { ⏎ (gritlex_kind::CHAR_LIT,end+1); } ⇝ { }
+    ⎇ a.0 == 181 { ⏎ (1203usize,start); } ⇝ { }
+    ⎇ (script(a.0) == 0 ∨ script(a.0) ≥ 512) ∧ a.0 ≠ 95 { ⏎ (101usize,start); } ⇝ { }
+    i ← start+1;
+  } ⇝ { }
+  ⎇ c == 92 { i ← start+1; } ⇝ { }
+  ⎇ i > start ∨ script(c) ≠ 0 ∧ script(c) < 512 ∨ c == 95 {
+    μseen ≔ 0usize;
+    ⟳ {
+      ⎇ i ≥ b.len() { ⊠; } ⇝ { }
+      a ≔ scalar(b,i);
+      s ≔ script(a.0)%512;
+      ⎇ s == 0 ∧ a.0 ≠ 95 ∧ digit(a.0) ≥ 10 { ⊠; } ⇝ { }
+      ⎇ s > 1 ∧ c ≠ 92 {
+        ⎇ s == 256 ∨ seen ≠ 0 ∧ s ≠ seen { ⏎ (1203usize,start); } ⇝ { }
+        seen ← s;
+      } ⇝ { }
+      i ← a.1;
+    }
+    ⎇ c == 39 { ⏎ (gritlex_kind::LIFETIME,i); } ⇝ { }
+    k ≔ word(&b[start..i]);
+    ⎇ k ≠ 0 { ⏎ (k,i); } ⇝ { }
+    ⎇ c == 92 { ⏎ (101usize,start); } ⇝ { }
+    ⏎ (85usize,i);
+  } ⇝ { }
+  op ≔ symbol(c,n,z,two);
+  (op.0,start+op.1)
+}
+◈ ƒ is_literal(k: usize) → bool ! ∅ { k ≥ gritlex_kind::INT_LIT ∧ k ≤ gritlex_kind::CHAR_LIT ∨ k == gritlex_kind::KW_TRUE ∨ k == gritlex_kind::KW_FALSE }

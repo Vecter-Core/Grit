@@ -1,0 +1,7 @@
+[package]
+name = "minisql"
+version = "0.1.0"
+
+[dependencies]
+std = { path = "../../lib/std" }
+csv = { path = "../../lib/csv" }

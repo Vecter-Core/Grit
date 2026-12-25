@@ -1,0 +1,199 @@
+// Mức tăng theo độ ưu tiên trong grammar.ebnf. 9 dành cho tiền tố.
+ƒ power(k: usize) → usize ! ∅ {
+  ⎇ k == gritlex_kind::DOTDOT ∨ k == gritlex_kind::DOTDOTEQ { ⏎ 1usize; } ⇝ { }
+  ⎇ k == gritlex_kind::IMPLIES { ⏎ 2usize; } ⇝ { }
+  ⎇ k == gritlex_kind::LOR { ⏎ 3usize; } ⇝ { }
+  ⎇ k == gritlex_kind::LAND { ⏎ 4usize; } ⇝ { }
+  ⎇ k == gritlex_kind::IN_SET ∨ k ≥ gritlex_kind::LEQ ∧ k ≤ gritlex_kind::NEQ ∨ k ≥ gritlex_kind::EQ_EQ ∧ k ≤ gritlex_kind::GT { ⏎ 5usize; } ⇝ { }
+  ⎇ k == gritlex_kind::KW_AS { ⏎ 8usize; } ⇝ { }
+  ⎇ k ≥ gritlex_kind::PLUS ∧ k ≤ gritlex_kind::STAR_CHK {
+    ⎇ k ≥ gritlex_kind::STAR ∧ k ≤ gritlex_kind::PERCENT ∨ k == gritlex_kind::STAR_WRAP ∨ k == gritlex_kind::STAR_SAT ∨ k == gritlex_kind::STAR_CHK { ⏎ 7usize; } ⇝ { }
+    ⏎ 6usize;
+  } ⇝ { }
+  0usize
+}
+
+// prec 0 lá hoặc mốc mở trên ngăn xếp; 10 hậu tố, 11 gọi,
+// 12 chỉ số, 13 danh sách đối số, 14 gọi rỗng. Khi còn là mốc,
+// right giữ loại nút sẽ tạo lúc gặp dấu đóng.
+▢ Node {
+  lo: usize, hi: usize, prec: usize, left: usize, right: usize,
+}
+⊐ Copy for Node { }
+
+ƒ take_id(stack: &!Vec<usize>) → usize ! {mem,div} {
+  ⌥ stack.pop() { Some(x) ↦ x, None ↦ core::exit(2u32) }
+}
+
+// In theo thứ tự giữa, tránh đệ quy trên chuỗi cộng dài.
+ƒ render(tree: &[Node], root: usize, b: &[u8], out: &Cap<Out>) ! {io,mem,div} {
+  μar ≔ Arena::new();
+  μjobs ≔ Vec::new(&ar);
+  jobs.push(root*3);
+  ⟳ {
+    ⎇ jobs.is_empty() { ⊠; } ⇝ { }
+    job ≔ take_id(&!jobs);
+    id ≔ job/3;
+    t ≔ tree[id];
+    ⎇ job%3 == 2 {
+      ⎇ t.prec == 11 ∨ t.prec == 14 { out.write_str(")"); } ⇝ { }
+      ⎇ t.prec == 12 { out.write_str("]"); } ⇝ { }
+      ⎇ t.prec ≠ 13 { out.write_str(")"); } ⇝ { } ⊡; } ⇝ { }
+    ⎇ job%3 == 1 ∨ t.prec == 0 {
+      ⎇ t.prec > 0 ∧ t.prec < 9 ∧ tree[t.left].lo ≠ tree[t.left].hi { out.write_str(" "); } ⇝ { }
+      out.write_bytes(&b[t.lo..t.hi]);
+      ⎇ t.prec > 0 ∧ t.prec < 9 ∧ tree[t.right].lo ≠ tree[t.right].hi { out.write_str(" "); } ⇝ { }
+      ⊡;
+    } ⇝ { }
+    ⎇ t.prec ≠ 13 { out.write_str("("); } ⇝ { }
+    jobs.push(job+2);
+    ⎇ t.prec ≠ 10 ∧ t.prec ≠ 14 { jobs.push(t.right*3); } ⇝ { }
+    jobs.push(job+1);
+    ⎇ t.prec ≠ 9 { jobs.push(t.left*3); } ⇝ { }
+  }
+  out.write_str("\n");
+}
+
+ƒ main() ! {io,mem,div} {
+  env ≔ root_env();
+  fs ≔ root_fs();
+  out ≔ root_out();
+  ⎇ env.arg_count() ≠ 2usize { core::exit(2u32) } ⇝ { }
+  b ≔ ⌥ fs.open(env.arg(1usize)) { Ok(f) ↦ f.bytes(), Err(_) ↦ core::exit(2u32) };
+  check ≔ gritlex::validate(b);
+  ⎇ check.0 ≠ 0 { core::exit(2u32) } ⇝ { }
+  μar ≔ Arena::new();
+  μnodes ≔ Vec::new(&ar);
+  μops: Vec<Node> ≔ Vec::new(&ar);
+  μvals ≔ Vec::new(&ar);
+  μneed ≔ true;
+  μi ≔ 0usize;
+  ⟳ {
+    lo ≔ i;
+    token ≔ ⎇ i < b.len() { gritlex::scan(b,i,false,true) } ⇝ { (0usize,i) };
+    k ≔ token.0;
+    i ← token.1;
+    ⎇ k == 0 ∧ lo < b.len() { ⊡; } ⇝ { }
+    p ≔ power(k);
+    μnode ≔ Node { lo: lo, hi: i, prec: p, left: 0, right: 0 };
+    // Hai đầu trống của .. được biểu diễn bằng lá có span rỗng.
+    ⎇ need ∧ ¬ops.is_empty() {
+      pending ≔ ops[ops.len()-1];
+      ⎇ pending.prec == 8 ∧ k ≠ gritlex_kind::IDENT ∧ k ≠ gritlex_kind::KW_SELF_TY { core::exit(2u32) } ⇝ { }
+      ⎇ pending.prec == 1 ∧ pending.hi-pending.lo == 2 ∧ (k == gritlex_kind::RBRACKET ∨ k == gritlex_kind::RPAREN ∨ k == gritlex_kind::COMMA ∨ k == 0) {
+        vals.push(nodes.len());
+        nodes.push(Node { lo: lo, hi: lo, prec: 0, left: 0, right: 0 });
+        need ← false;
+      } ⇝ { }
+    } ⇝ { }
+    ⎇ need ∧ k == gritlex_kind::DOTDOT {
+      ⎇ ¬ops.is_empty() {
+        prior ≔ ops[ops.len()-1];
+        ⎇ prior.prec ≠ 0 ∧ prior.prec ≠ 13 { core::exit(2u32) } ⇝ { }
+      } ⇝ { }
+      vals.push(nodes.len());
+      nodes.push(Node { lo: lo, hi: lo, prec: 0, left: 0, right: 0 });
+      need ← false;
+    } ⇝ { }
+    ⎇ need ∧ k == gritlex_kind::RPAREN ∧ ¬ops.is_empty() {
+      frame ≔ ops[ops.len()-1];
+      ⎇ frame.prec == 0 ∧ frame.right == 11 {
+        μempty ≔ frame;
+        empty.prec ← 14;
+        ops.truncate(ops.len()-1);
+        vals.push(nodes.len());
+        nodes.push(empty);
+        need ← false;
+        ⊡;
+      } ⇝ { }
+    } ⇝ { }
+    ⎇ need {
+      ⎇ k == gritlex_kind::IDENT ∨ gritlex::is_literal(k) ∨ k == gritlex_kind::KW_SELF_KW ∨ k == gritlex_kind::KW_SELF_TY {
+        vals.push(nodes.len());
+        nodes.push(node);
+        need ← false;
+        ⊡;
+      } ⇝ { }
+      ⎇ k == gritlex_kind::MINUS ∨ k == gritlex_kind::STAR ∨ k ≥ gritlex_kind::LNOT ∧ k ≤ gritlex_kind::BORROW_MUT { node.prec ← 9; } ⇝ {
+        ⎇ k ≠ gritlex_kind::LPAREN { core::exit(2u32) } ⇝ { }
+      }
+      ops.push(node);
+      ⊡;
+    } ⇝ { }
+    ⎇ k == gritlex_kind::LPAREN ∨ k == gritlex_kind::LBRACKET {
+      node.left ← take_id(&!vals);
+      node.right ← ⎇ k == gritlex_kind::LPAREN { 11usize } ⇝ { 12usize };
+      ops.push(node);
+      need ← true;
+      ⊡;
+    } ⇝ { }
+    ⎇ k == gritlex_kind::DOT {
+      ⟳ {
+        ⎇ i ≥ b.len() { core::exit(2u32) } ⇝ { }
+        field ≔ gritlex::scan(b,i,i == node.hi,true);
+        i ← field.1;
+        ⎇ field.0 == 0 { ⊡; } ⇝ { }
+        ⎇ field.0 ≠ gritlex_kind::IDENT ∧ field.0 ≠ gritlex_kind::INT_LIT { core::exit(2u32) } ⇝ { }
+        node.hi ← i;
+        ⊠;
+      }
+    } ⇝ { }
+    ⎇ k == gritlex_kind::QUESTION ∨ k == gritlex_kind::DOT {
+      node.prec ← 10;
+      node.left ← take_id(&!vals);
+      vals.push(nodes.len());
+      nodes.push(node);
+      ⊡;
+    } ⇝ { }
+    ⎇ p == 0 ∧ k ≠ gritlex_kind::RPAREN ∧ k ≠ gritlex_kind::RBRACKET ∧ k ≠ gritlex_kind::COMMA ∧ k ≠ 0 { core::exit(2u32) } ⇝ { }
+    μclosed ≔ false;
+    ⟳ {
+      ⎇ ops.is_empty() { ⊠; } ⇝ { }
+      top ≔ ops[ops.len()-1];
+      ⎇ top.prec == 0 {
+        ⎇ k == gritlex_kind::COMMA ∧ top.right == 11 {
+          node.prec ← 13;
+          node.left ← take_id(&!vals);
+          ops.push(node);
+          closed ← true;
+        } ⇝ { }
+        ⎇ k == gritlex_kind::RPAREN ∧ top.right ≠ 12 ∨ k == gritlex_kind::RBRACKET ∧ top.right == 12 {
+          ops.truncate(ops.len()-1);
+          closed ← true;
+          ⎇ top.right ≠ 0 {
+            μcall ≔ top;
+            call.prec ← top.right;
+            call.right ← take_id(&!vals);
+            vals.push(nodes.len());
+            nodes.push(call);
+          } ⇝ { }
+        } ⇝ { }
+        ⊠;
+      } ⇝ { }
+      ⎇ top.prec == 13 {
+        ⎇ p > 0 { ⊠; } ⇝ { }
+        μpair ≔ top;
+        pair.right ← take_id(&!vals);
+        ops.truncate(ops.len()-1);
+        vals.push(nodes.len());
+        nodes.push(pair);
+        ⊡;
+      } ⇝ { }
+      ⎇ top.prec < p ∨ top.prec == p ∧ p == 2 { ⊠; } ⇝ { }
+      ⎇ top.prec == p ∧ (p == 5 ∨ p == 1) { core::exit(2u32) } ⇝ { }
+      ops.truncate(ops.len()-1);
+      μparent ≔ top;
+      parent.right ← take_id(&!vals);
+      ⎇ top.prec ≠ 9 { parent.left ← take_id(&!vals); } ⇝ { }
+      vals.push(nodes.len());
+      nodes.push(parent);
+    }
+    ⎇ k == 0 { ⊠; } ⇝ { }
+    ⎇ k == gritlex_kind::RPAREN ∨ k == gritlex_kind::RBRACKET ∨ k == gritlex_kind::COMMA {
+      need ← k == gritlex_kind::COMMA;
+      ⎇ ¬closed { core::exit(2u32) } ⇝ { }
+    } ⇝ { ops.push(node); need ← true; }
+  }
+  ⎇ ¬ops.is_empty() ∨ vals.len() ≠ 1usize { core::exit(2u32) } ⇝ { }
+  render(nodes.as_slice(),vals[0],b,&out);
+}

@@ -1,0 +1,157 @@
+// Đổi cú pháp số và dấu phẩy cuối của TOML sang JSON.
+// Mỗi byte đầu ra có một vị trí gốc để lỗi json::parse vẫn trỏ
+// vào tệp đầu vào khi đã bỏ '+', '_' hoặc dấu phẩy cuối.
+◈ ▢ Source<'a> {
+  ◈ bytes: Vec<'a, u8>,
+  ◈ positions: Vec<'a, usize>,
+}
+
+ƒ digit(c: u8) → bool ! ∅ { c ≥ 48u8 ∧ c ≤ 57u8 }
+
+ƒ space(c: u8) → bool ! ∅ { c == 32u8 ∨ c == 9u8 }
+
+ƒ skip(b: &[u8], start: usize) → usize ! ∅ {
+  μi ≔ start;
+  ⟳ i < b.len() ∧ space(b[i]) ↓ b.len() - i {
+    i ← i + 1;
+  }
+  i
+}
+
+ƒ put<'a>(dst: &!Source<'a>, b: &[u8], i: usize) ! {mem} {
+  dst.bytes.push(b[i]);
+  dst.positions.push(i);
+}
+
+// JSON chấp nhận cặp surrogate và escape slash, TOML không cho phép.
+ƒ surrogate(b: &[u8], i: usize) → bool ! ∅ {
+  ⎇ i + 2 ≥ b.len() ∨ b[i] ≠ 117u8 {
+    ⏎ false;
+  } ⇝ { }
+  high ≔ b[i + 1];
+  low ≔ b[i + 2];
+  (high == 68u8 ∨ high == 100u8) ∧ (low ≥ 56u8 ∧ low ≤ 57u8 ∨ low ≥ 65u8 ∧ low ≤ 70u8 ∨ low ≥ 97u8 ∧ low ≤ 102u8)
+}
+
+ƒ copy_string<'a>(dst: &!Source<'a>, b: &[u8], start: usize) → Result<usize, usize> ! {mem} {
+  put(dst, b, start);
+  μi ≔ start + 1;
+  μescaped ≔ false;
+  ⟳ i < b.len() ↓ b.len() - i {
+    c ≔ b[i];
+    ⎇ c == 127u8 ∨ escaped ∧ (c == 47u8 ∨ surrogate(b, i)) {
+      ⏎ Err(i);
+    } ⇝ { }
+    put(dst, b, i);
+    ⎇ ¬escaped ∧ c == 34u8 {
+      ⏎ Ok(i + 1);
+    } ⇝ { }
+    escaped ← ¬escaped ∧ c == 92u8;
+    i ← i + 1;
+  }
+  Err(i)
+}
+
+ƒ copy_number<'a>(dst: &!Source<'a>, b: &[u8], start: usize, floats: bool) → Result<usize, usize> ! {mem} {
+  μi ≔ start;
+  ⎇ b[i] == 43u8 ∨ b[i] == 45u8 {
+    ⎇ b[i] == 45u8 {
+      put(dst, b, i);
+    } ⇝ { }
+    i ← i + 1;
+  } ⇝ { }
+  ⎇ i ≥ b.len() ∨ ¬digit(b[i]) {
+    ⏎ Err(i);
+  } ⇝ { }
+  ⟳ i < b.len() ↓ b.len() - i {
+    c ≔ b[i];
+    ⎇ ¬digit(c) ∧ ¬(floats ∧ (c == 46u8 ∨ c == 101u8 ∨ c == 69u8 ∨ c == 43u8 ∨ c == 45u8)) {
+      ⊠;
+    } ⇝ { }
+    put(dst, b, i);
+    i ← i + 1;
+    ⎇ i < b.len() ∧ b[i] == 95u8 {
+      ⎇ ¬digit(c) ∨ i + 1 ≥ b.len() ∨ ¬digit(b[i + 1]) {
+        ⏎ Err(i);
+      } ⇝ { }
+      i ← i + 1;
+    } ⇝ { }
+  }
+  Ok(i)
+}
+
+ƒ allowed(b: &[u8], i: usize) → bool ! ∅ {
+  c ≔ b[i];
+  // Phân biệt chữ e cuối true/false với số mũ.
+  ⎇ c == 101u8 {
+    ⏎ i > 0usize ∧ (b[i - 1] == 117u8 ∨ b[i - 1] == 115u8);
+  } ⇝ { }
+  ¬"[]trufals".as_bytes().find_byte(0usize, c).is_none()
+}
+
+▢ Step {
+  end: usize,
+  need_value: bool,
+}
+
+ƒ step<'a>(dst: &!Source<'a>, b: &[u8], i: usize, need_value: bool, floats: bool) → Result<Step, usize> ! {mem} {
+  c ≔ b[i];
+  ⎇ space(c) {
+    put(dst, b, i);
+    ⏎ Ok(Step { end: i + 1, need_value: need_value });
+  } ⇝ { }
+  ⎇ c == 34u8 {
+    ⏎ ⌥ copy_string(dst, b, i) {
+      Ok(end) ↦ Ok(Step { end: end, need_value: false }),
+      Err(pos) ↦ Err(pos),
+    };
+  } ⇝ { }
+  ⎇ digit(c) ∨ c == 43u8 ∨ c == 45u8 {
+    ⎇ ¬need_value {
+      ⏎ Err(i);
+    } ⇝ { }
+    ⏎ ⌥ copy_number(dst, b, i, floats) {
+      Ok(end) ↦ Ok(Step { end: end, need_value: false }),
+      Err(pos) ↦ Err(pos),
+    };
+  } ⇝ { }
+  ⎇ c == 44u8 {
+    j ≔ skip(b, i + 1);
+    ⎇ need_value {
+      ⏎ Err(i);
+    } ⇝ { }
+    ⎇ j == b.len() ∨ b[j] ≠ 93u8 {
+      put(dst, b, i);
+    } ⇝ { }
+    ⏎ Ok(Step { end: i + 1, need_value: true });
+  } ⇝ { }
+  ⎇ ¬allowed(b, i) {
+    ⏎ Err(i);
+  } ⇝ { }
+  put(dst, b, i);
+  Ok(Step { end: i + 1, need_value: c == 91u8 })
+}
+
+// Chuẩn hóa một giá trị và lưu ánh xạ vị trí byte.
+◈ ƒ normalize<'a>(a: &'a Arena, b: &[u8], floats: bool) → Result<Source<'a>, usize> ! {mem} {
+  μdst ≔ Source { bytes: Vec::new(a), positions: Vec::new(a) };
+  μi ≔ 0usize;
+  μneed_value ≔ true;
+  μleft ≔ b.len();
+  ⟳ left > 0usize ↓ left {
+    ⎇ i ≥ b.len() {
+      ⊠;
+    } ⇝ { }
+    next ≔ ⌥ step(&!dst, b, i, need_value, floats) {
+      Ok(x) ↦ x,
+      Err(pos) ↦ {
+        ⏎ Err(pos);
+      },
+    };
+    i ← next.end;
+    need_value ← next.need_value;
+    left ← left - 1;
+  }
+  dst.positions.push(b.len());
+  Ok(dst)
+}

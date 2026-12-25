@@ -238,7 +238,11 @@ fn csv_roundtrip_and_errors() {
             }
             let width = row.len();
             let raw: Vec<_> = row.iter().map(|s| encode(s, sep)).collect();
-            let line = raw.join(&sep.to_string());
+            let line = if width == 1 && row[0].is_empty() {
+                String::from("\"\"")
+            } else {
+                raw.join(&sep.to_string())
+            };
             expected += &format!("{line}\r\n");
             first += &format!("{}\n", raw[0]);
             singles.push(vec![row[0].clone()]);

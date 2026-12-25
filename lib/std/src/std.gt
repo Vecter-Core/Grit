@@ -44,6 +44,16 @@
 ◈ ƒ min<T: Ord + Copy>(a: T, b: T) → T ! ∅ { ⌥ b.cmp(&a) { Ordering::Less ↦ b, _ ↦ a } }
 ◈ ƒ max<T: Ord + Copy>(a: T, b: T) → T ! ∅ { ⌥ b.cmp(&a) { Ordering::Less ↦ a, _ ↦ b } }
 
+// Giá trị nhỏ hơn của hai số i64. Trả ngay ở mỗi nhánh để giữ sự kiện so sánh khi chứng minh.
+◈ ƒ min_i64(a: i64, b: i64) → i64 ! ∅ ⊲ result <= a ∧ result <= b ∧ (result == a ∨ result == b) { ⎇ a < b { ⏎ a; } ⇝ { ⏎ b; } }
+◈ ƒ max_i64(a: i64, b: i64) → i64 ! ∅ ⊲ result >= a ∧ result >= b ∧ (result == a ∨ result == b) { ⎇ a > b { ⏎ a; } ⇝ { ⏎ b; } }
+◈ ƒ min_u64(a: u64, b: u64) → u64 ! ∅ ⊲ result <= a ∧ result <= b ∧ (result == a ∨ result == b) { ⎇ a < b { ⏎ a; } ⇝ { ⏎ b; } }
+◈ ƒ max_u64(a: u64, b: u64) → u64 ! ∅ ⊲ result >= a ∧ result >= b ∧ (result == a ∨ result == b) { ⎇ a > b { ⏎ a; } ⇝ { ⏎ b; } }
+◈ ƒ min_usize(a: usize, b: usize) → usize ! ∅ ⊲ result <= a ∧ result <= b ∧ (result == a ∨ result == b) { ⎇ a < b { ⏎ a; } ⇝ { ⏎ b; } }
+◈ ƒ max_usize(a: usize, b: usize) → usize ! ∅ ⊲ result >= a ∧ result >= b ∧ (result == a ∨ result == b) { ⎇ a > b { ⏎ a; } ⇝ { ⏎ b; } }
+◈ ƒ min_i32(a: i32, b: i32) → i32 ! ∅ ⊲ result <= a ∧ result <= b ∧ (result == a ∨ result == b) { ⎇ a < b { ⏎ a; } ⇝ { ⏎ b; } }
+◈ ƒ max_i32(a: i32, b: i32) → i32 ! ∅ ⊲ result >= a ∧ result >= b ∧ (result == a ∨ result == b) { ⎇ a > b { ⏎ a; } ⇝ { ⏎ b; } }
+
 // ================================================================ Seed 1.0 S2: Vec, byte, số (hợp nhất vào module `std` để người dùng gọi `std::…`)
 // std_vec (Seed 1.0 S2, G3): API của `Vec<'a, T>` viết bằng Grit THƯỜNG trên intrinsic `new/push/reserve/len/as_slice/as_mut_slice/truncate` của prelude.
 // Mọi phần tử phải `Copy` (Vec trên Arena không chạy destructor, E0318). Hàm đòi điều kiện dùng `⊳` (kiểm lúc chạy nếu không chứng minh được: abort
@@ -256,6 +266,10 @@
   }
   // bằng nhau từng byte (`==` KHÔNG có cho lát; dùng hàm này)
   ƒ equals(&self, o: &[u8]) → bool ! ∅ { self.len() == o.len() ∧ self.starts_with(o) }
+  // Có ít nhất một byte b.
+  ƒ contains_byte(&self, b: u8) → bool ! ∅ { ¬self.find_byte(0usize,b).is_none() }
+  // Lát rỗng luôn khớp.
+  ƒ contains(&self, p: &[u8]) → bool ! ∅ { ¬self.find(p).is_none() }
   // vị trí byte đầu tiên bằng `b` tại hoặc sau `from_`
   ƒ find_byte(&self, from_: usize, b: u8) → Option<usize> ! ∅ {
     n ≔ self.len();

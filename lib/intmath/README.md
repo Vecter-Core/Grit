@@ -8,3 +8,9 @@ Thêm phụ thuộc đường dẫn tới `lib/intmath` trong `rig.toml`. Các h
 - `next_multiple_of(x,y)` trả trong `Some` bội nhỏ nhất của y ≥ x, kể cả x. Trả `None` nếu y = 0 hoặc tràn.
 - `abs_diff(x,y)` và `abs_diff_i64(x,y)` trả khoảng cách `u64`. Bản có dấu nhận hai `i64`, kể cả MIN và MAX.
 - `ilog2(x)` và `ilog10(x)` trả phần nguyên logarit trong `Some`, `None` tại 0. `is_power_of_two(x)` trả `bool`, sai tại 0 và đúng tại 1.
+
+`checked_div_i32`, `checked_div_i64` chia cắt về 0. `checked_rem_i32`,
+`checked_rem_i64` trả phần dư cùng dấu số bị chia hoặc bằng 0.
+Cả bốn trả `Result<T, DivError>` với T là kiểu đầu vào. Cần phân biệt
+`Zero` (mẫu bằng 0) và `Overflow` (MIN và -1, kể cả khi lấy dư),
+nên một giá trị None không đủ biểu diễn hai lỗi.

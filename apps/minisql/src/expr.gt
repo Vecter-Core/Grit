@@ -1,0 +1,163 @@
+ƒ op(c: u8) → bool ! ∅ { c == 60u8 ∨ c == 62u8 ∨ c == 61u8 ∨ c == 33u8 }
+
+ƒ single(c: u8) → bool ! ∅ { c == 40u8 ∨ c == 41u8 ∨ c == 44u8 ∨ c == 42u8 }
+
+◈ ƒ tokenize<'a>(s: &'a str, tokens: &!Vec<'a, &'a str>) → bool ! {mem} {
+  b ≔ s.as_bytes();
+  μi ≔ 0usize;
+  ⟳ i < b.len() ↓ b.len() - i {
+    start ≔ i;
+    c ≔ b[i];
+    i ← i + 1;
+    ⎇ c ≤ 32u8 {
+      ⊡;
+    } ⇝ { }
+    ⎇ c == 39u8 {
+      end ≔ b.find_byte_or_end(i, 39u8);
+      ⎇ end == b.len() {
+        ⏎ false;
+      } ⇝ { }
+      i ← end + 1;
+    } ⇝ {
+      ⎇ op(c) {
+        ⎇ i < b.len() ∧ b[i] == 61u8 {
+          i ← i + 1;
+        } ⇝ { }
+      } ⇝ {
+        ⎇ ¬single(c) {
+          ⟳ i < b.len() ∧ b[i] > 32u8 ∧ ¬single(b[i]) ∧ ¬op(b[i]) ∧ b[i] ≠ 39u8 ↓ b.len() - i {
+            i ← i + 1;
+          }
+        } ⇝ { }
+      }
+    }
+    tokens.push(s.slice(start, i));
+  }
+  true
+}
+
+◈ ƒ field<'a, 'b>(a: &'a Arena, t: &csv::Table<'b>, r: usize, col: usize) → Vec<'a, u8> ! {mem} {
+  μv ≔ Vec::new(a);
+  ok ≔ csv::field_into(t, r, col, &!v);
+  v
+}
+
+ƒ compare<'a, 'b>(a: &'a Arena, t: &csv::Table<'b>, r: usize, x: &[&str]) → Option<bool> ! {mem} {
+  ⎇ x.len() ≠ 3usize {
+    ⏎ None;
+  } ⇝ { }
+  col ≔ ⌥ csv::column_index(t, x[0usize]) {
+    Some(k) ↦ k,
+    None ↦ {
+      ⏎ None;
+    },
+  };
+  v ≔ field(a, t, r, col);
+  rhs ≔ x[2usize];
+  order ≔ ⎇ rhs.starts_with("'") ∧ rhs.len() ≥ 2usize {
+    v.as_slice().cmp(rhs.slice(1usize, rhs.len() - 1).as_bytes())
+  } ⇝ {
+    num ≔ ⌥ rhs.parse_i64() {
+      Ok(n) ↦ n,
+      Err(_) ↦ {
+        ⏎ None;
+      },
+    };
+    val ≔ ⌥ v.as_slice().parse_i64() {
+      Ok(n) ↦ n,
+      Err(_) ↦ {
+        ⎇ r == 0usize {
+          ⏎ valid(x[1usize], false, false);
+        } ⇝ {
+          ⏎ None;
+        }
+      },
+    };
+    val.cmp(&num)
+  };
+  ⌥ order {
+    Ordering::Less ↦ valid(x[1usize], true, false),
+    Ordering::Greater ↦ valid(x[1usize], false, true),
+    Ordering::Equal ↦ valid(x[1usize], false, false),
+  }
+}
+
+ƒ valid(sign: &str, lt: bool, gt: bool) → Option<bool> ! ∅ {
+  ⎇ sign == "=" {
+    ⏎ Some(¬lt ∧ ¬gt);
+  } ⇝ { }
+  ⎇ sign == "!=" {
+    ⏎ Some(lt ∨ gt);
+  } ⇝ { }
+  ⎇ sign == "<" {
+    ⏎ Some(lt);
+  } ⇝ { }
+  ⎇ sign == ">" {
+    ⏎ Some(gt);
+  } ⇝ { }
+  ⎇ sign == "<=" {
+    ⏎ Some(¬gt);
+  } ⇝ { }
+  ⎇ sign == ">=" {
+    ⏎ Some(¬lt);
+  } ⇝ { }
+  None
+}
+
+// Tách tại toán tử yếu nhất ngoài ngoặc. None là lỗi kể cả ở nhánh
+// không cần tính để biết kết quả logic.
+◈ ƒ eval<'a, 'b>(a: &'a Arena, t: &csv::Table<'b>, r: usize, x: &[&str], depth: usize) → Option<bool> ! {mem}
+  ↓ depth
+{
+  n ≔ x.len();
+  ⎇ depth == 0usize ∨ n == 0usize {
+    ⏎ None;
+  } ⇝ { }
+  μi ≔ 0usize;
+  μlevel ≔ 0usize;
+  μsplit ≔ n;
+  ⟳ i < n ↓ n - i {
+    tok ≔ x[i];
+    ⎇ tok == "(" {
+      level ← level + 1;
+    } ⇝ { }
+    ⎇ tok == ")" {
+      ⎇ level == 0usize {
+        ⏎ None;
+      } ⇝ { }
+      level ← level - 1;
+    } ⇝ { }
+    ⎇ level == 0usize ∧ (tok == "OR" ∨ tok == "AND" ∧ split == n) {
+      split ← i;
+    } ⇝ { }
+    i ← i + 1;
+  }
+  ⎇ level ≠ 0usize {
+    ⏎ None;
+  } ⇝ { }
+  ⎇ split < n {
+    left ≔ ⌥ eval(a, t, r, &x[0usize..split], depth - 1) {
+      Some(v) ↦ v,
+      None ↦ {
+        ⏎ None;
+      },
+    };
+    right ≔ ⌥ eval(a, t, r, &x[split + 1..n], depth - 1) {
+      Some(v) ↦ v,
+      None ↦ {
+        ⏎ None;
+      },
+    };
+    ⏎ Some(⎇ x[split] == "OR" { left ∨ right } ⇝ { left ∧ right });
+  } ⇝ { }
+  ⎇ x[0usize] == "NOT" {
+    ⏎ ⌥ eval(a, t, r, &x[1usize..n], depth - 1) {
+      Some(v) ↦ Some(¬v),
+      None ↦ None,
+    };
+  } ⇝ { }
+  ⎇ x[0usize] == "(" ∧ x[n - 1] == ")" {
+    ⏎ eval(a, t, r, &x[1usize..n - 1], depth - 1);
+  } ⇝ { }
+  compare(a, t, r, x)
+}
