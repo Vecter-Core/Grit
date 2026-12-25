@@ -42,7 +42,23 @@ fn inherited_defaults_do_not_push_the_program_over_the_graph_limit() {
     // cận vẫn còn tác dụng với instance không gieo
     gt_term::set_graph_limit_for_test(2);
     let below = errors(&src);
+    // một instance gieo nới cận đúng MỘT: cận nhỏ nhất dựng được đồ thị không đổi khi thêm một thân mặc định được thừa kế
+    let templates = format!(
+        "{generic}ƒ u1<X>(x: &X) → u64 ! ∅ {{ 1u64 }}\nƒ u2<X>(x: &X) → u64 ! ∅ {{ 1u64 }}\n"
+    );
+    let smallest = |src: &str| {
+        (1..40).find(|n| {
+            gt_term::set_graph_limit_for_test(*n);
+            errors(src).is_empty()
+        })
+    };
+    let plain = smallest(&templates);
+    let one_seed = smallest(&format!(
+        "{templates}⊏ D {{ ƒ m(&self) → u64 ! ∅ {{ 1u64 }} }}\n▢ H {{ }}\n⊐ D for H {{ }}\n"
+    ));
     gt_term::set_graph_limit_for_test(0);
     assert_eq!(got, Vec::<String>::new());
     assert_eq!(below, ["E0703"]);
+    assert!(plain.is_some());
+    assert_eq!(one_seed, plain);
 }
