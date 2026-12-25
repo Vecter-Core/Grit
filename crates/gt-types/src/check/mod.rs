@@ -402,11 +402,19 @@ impl<'e, 'a> Checker<'e, 'a> {
                 sugg,
             );
         } else {
+            // `&!T` ở chỗ cần `&T`: chỉ khác quyền ghi thì chỉ cần mượn lại chỉ đọc
+            let reborrow = matches!((&a, &b), (Ty::Ref(true, x), Ty::Ref(false, y))
+                if x == y || matches!(**y, Ty::Infer(_)));
+            let hint = if reborrow {
+                "; mượn lại chỉ đọc bằng `&*`, ví dụ `&*x`"
+            } else {
+                ""
+            };
             self.err(
                 "E0301",
                 node,
                 span,
-                format!("sai kiểu: cần `{sb}`, gặp `{sa}`"),
+                format!("sai kiểu: cần `{sb}`, gặp `{sa}`{hint}"),
             );
         }
     }

@@ -360,6 +360,12 @@ impl<'t> Walker<'t> {
                         {
                             d.diag.notes.push(format!("Biến lặp `{n}` chỉ có trong thân vòng. Trong `⋈`, dùng biến đã khai báo trước vòng."));
                         }
+                        if segs.len() == 1
+                            && let Some(h) = rust_name_hint(n)
+                            && let Some(d) = self.t.diags.get_mut(before)
+                        {
+                            d.diag.notes.push(h.to_string());
+                        }
                         return Res::Err;
                     }
                 };
@@ -722,7 +728,25 @@ impl<'t> Walker<'t> {
         self.push_scope();
         match &l.kind {
             LoopKind::Infinite => {}
-            LoopKind::While(c) => self.expr(c),
+            LoopKind::While(c) => {
+                let before = self.t.diags.len();
+                self.expr(c);
+                // `⟳ i ∈ 0..n`: `∈` là phép thử thuộc nên `i` chưa có; vòng duyệt viết `in`
+                if let ExprKind::Binary {
+                    op: BinaryOp::InSet,
+                    lhs,
+                    ..
+                } = &c.kind
+                    && let Some(d) = self.t.diags.get_mut(before)
+                    && d.diag.code.as_str() == "E0201"
+                    && matches!(&lhs.kind, ExprKind::Path(p) if p.segments.len() == 1)
+                {
+                    d.diag.notes.push(
+                        "Vòng duyệt viết `⟳ i in a..b { … }`. `∈` chỉ thử một giá trị đã có."
+                            .to_string(),
+                    );
+                }
+            }
             LoopKind::ForIn { iter, .. } => self.expr(iter),
         }
         // Q-V3-33-exit (Opus 2026-12-01): biến lặp của for-in KHÔNG nằm trong phạm vi `↓`/`⋈` của chính vòng đó (⇒ E0201)
@@ -902,4 +926,25 @@ fn item_key(t: &Tables, module: DefId, file: FileId, item: &Item) -> String {
         head,
         members.join(",")
     )
+}
+
+/// Tên quen của Rust không có trong Grit: cách viết thay thế.
+fn rust_name_hint(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "print" | "println" | "eprint" | "eprintln" | "printf" => {
+            r#"In bằng quyền `Cap<Out>`: trong `main` viết `out ≔ root_out();` rồi `out.write_str("…\n");`, hiệu ứng `io`."#
+        }
+        "String" => {
+            "Chuỗi chỉ đọc là `&str`. Chuỗi dựng dần là `Vec<'a, u8>` với `push_str` của gói `std`."
+        }
+        "Box" => "Ô nhớ sở hữu là `Owned<T>`.",
+        "HashMap" => {
+            "`HashMap` ở gói `std`: thêm `std` vào `[dependencies]` của `rig.toml` rồi viết `⇲ std::HashMap;`."
+        }
+        "return" => r"Trả về viết `⏎ e;` hoặc `⏎;` (`\ret`).",
+        "break" => r"Thoát vòng viết `⊠;` (`\break`).",
+        "continue" => r"Sang lượt sau viết `⊡;` (`\continue`).",
+        "else" => r"Nhánh còn lại viết `⇝ { … }` (`\else`).",
+        _ => return None,
+    })
 }

@@ -1155,3 +1155,7 @@ Thông báo E0702 nay nói "không chứng minh được" và nêu dạng cận 
 ### RIGC (2026-12-25) — `rig new --lib`, `rig test <lọc>`, `rig remove`, `rig tree`, `rig doc`
 
 Bốn lệnh người quen Cargo tìm đầu tiên. `rig remove` giữ chú thích và kiểu xuống dòng của `rig.toml`, hoàn nguyên khi khoá lại hỏng. `rig doc` in Markdown API công khai chọn từ AST. Bộ lọc không khớp test nào trả mã 12 chứ không báo "0 qua".
+
+### HINTX (2026-12-25) — tên và thói quen Rust được chỉ cách viết Grit
+
+Chỉ thông báo và ghi chú đổi; mã lỗi và phán quyết giữ nguyên. E0301 khi đưa `&!T` vào chỗ cần `&T` nhắc `&*x`. E0201 nhắc cách viết cho `print`/`println`, `String`, `Box`, `HashMap`, `return`, `break`, `continue`, `else` và `⟳ i ∈ a..b` (phải là `in`). E0309 nói rõ phương thức nào của `Vec`/`Option` nằm ở gói `std` khi chương trình chưa nạp `std`, và cách thay `iter`, `to_string`. Bảng `hintx_rust_names` gồm các chương trình phải có gợi ý và các chương trình không được có gợi ý lạc đề.
