@@ -7,6 +7,9 @@ use gt_resolve::{Def, DefId, DefKind, Res, ResolveOutput};
 use gt_span::{FileId, Span};
 use std::collections::BTreeMap;
 
+/// Số nút biểu thức được thăm khi tính giá trị một hằng dùng làm pattern (ADR-P2-18).
+const CONST_PATTERN_FUEL: u32 = 4096;
+
 pub(crate) const PRELUDE_FILE: u32 = u32::MAX;
 
 /// Lang item: kiểu/trait mà bộ kiểm kiểu biết đặc biệt (ADR-018, Q21).
@@ -852,7 +855,8 @@ impl<'a> Env<'a> {
             return None;
         };
         if let Ty::Int(it) = ty {
-            let v = self.const_int(&c.value, it, 0)?;
+            let mut fuel = CONST_PATTERN_FUEL;
+            let v = self.const_int(&c.value, it, 0, &mut fuel)?;
             Some((v < 0, LitKind::Int(v.unsigned_abs().to_string())))
         } else if matches!(ty, Ty::Bool | Ty::Char) {
             self.const_scalar(&c.value, &ty, 0)
@@ -893,10 +897,12 @@ impl<'a> Env<'a> {
     }
 
     /// Giá trị của biểu thức hằng kiểu `it`; mỗi bước phải nằm trong phạm vi của `it` (và của `i128`).
-    fn const_int(&self, e: &'a Expr, it: IntTy, depth: u32) -> Option<i128> {
+    /// `fuel`: số nút còn được thăm (độ sâu 32 không chặn bề rộng: mỗi hằng có thể nhắc hằng kế nhiều lần).
+    fn const_int(&self, e: &'a Expr, it: IntTy, depth: u32, fuel: &mut u32) -> Option<i128> {
         if depth >= 32 {
             return None;
         }
+        *fuel = fuel.checked_sub(1)?;
         let v = if let ExprKind::Lit(l) = &e.kind {
             let LitKind::Int(s) = &l.kind else {
                 return None;
@@ -910,16 +916,17 @@ impl<'a> Env<'a> {
                 return None;
             }
         } else if let ExprKind::Path(p) = &e.kind {
-            self.const_int(self.const_target(p, &Ty::Int(it))?, it, depth + 1)?
+            self.const_int(self.const_target(p, &Ty::Int(it))?, it, depth + 1, fuel)?
         } else if let ExprKind::Unary {
             op: UnaryOp::Neg,
             operand,
         } = &e.kind
         {
-            self.const_int(operand, it, depth + 1)?.checked_neg()?
+            self.const_int(operand, it, depth + 1, fuel)?
+                .checked_neg()?
         } else if let ExprKind::Binary { op, lhs, rhs } = &e.kind {
-            let a = self.const_int(lhs, it, depth + 1)?;
-            let b = self.const_int(rhs, it, depth + 1)?;
+            let a = self.const_int(lhs, it, depth + 1, fuel)?;
+            let b = self.const_int(rhs, it, depth + 1, fuel)?;
             if matches!(op, BinaryOp::Add) {
                 a.checked_add(b)?
             } else if matches!(op, BinaryOp::Sub) {

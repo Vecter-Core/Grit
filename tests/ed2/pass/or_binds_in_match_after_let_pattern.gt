@@ -1,0 +1,8 @@
+// expect: pass
+// note: `≔` phá tuple rồi mới tới `⌥` có or-pattern bind: luật riêng của `≔` không được dính sang `⌥` phía sau.
+ƒ f(o: Option<u32>) → u32 ! ∅ {
+  (a, b) ≔ (1u32, 2u32);
+  n ≔ ⌥ (o, a) { (Some(x), 0u32) | (Some(x), _) ↦ x, (None, y) ↦ y };
+  n +% b
+}
+ƒ main() → u32 ! ∅ { f(Some(40u32)) }

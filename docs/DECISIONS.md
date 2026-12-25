@@ -1633,7 +1633,7 @@ P5 (sound, không complete: từ chối `e?` trong hàm không trả `Option`/`R
 
 **Ngữ nghĩa:** pattern hằng ĐÚNG BẰNG pattern literal mang giá trị của hằng. Vì vậy giá trị tham gia kiểm vét cạn (E0305) và thứ tự nhánh (nhánh khớp đầu tiên thắng). Grit hiện KHÔNG có chẩn đoán nhánh thừa, kể cả với literal (`1 ↦ …, 1 ↦ …` vẫn xanh); thêm chẩn đoán đó là quyết định riêng. Kiểu hằng phải trùng kiểu vị trí (E0301). Không bind biến; `μ` trước hằng là lỗi (E0301).
 
-**Hằng dùng được (E0324 cho phần còn lại):** kiểu số nguyên, `bool`, `char`; giá trị là literal, hằng khác, `-` một ngôi, hoặc `+ - *` giữa hai giá trị như vậy, không tràn kiểu đã khai (tính tĩnh ở M4, sâu tối đa 32). Số thực (D4), chuỗi, hằng cấu trúc/enum: chưa.
+**Hằng dùng được (E0324 cho phần còn lại):** kiểu số nguyên, `bool`, `char`; giá trị là literal, hằng khác, `-` một ngôi, hoặc `+ - *` giữa hai giá trị như vậy, không tràn kiểu đã khai (tính tĩnh ở M4, sâu tối đa 32, tối đa 4096 bước tính cho một mẫu). Số thực (D4), chuỗi, hằng cấu trúc/enum: chưa.
 
 **Hạ (M5):** như pattern literal (`Eq` với hằng số). Không đổi M6, M7, M8, LLVM.
 
