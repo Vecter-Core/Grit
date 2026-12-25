@@ -106,6 +106,9 @@ fn an_impl_without_the_method_runs_the_default_and_an_override_wins() {
         "{SHAPE}ƒ main() → u64 ! ∅ {{ s ≔ Sq {{ a: 3u64 }}; o ≔ Odd {{ a: 5u64 }}; s.twice() +% s.four() *% 1000u64 +% o.four() *% 1000000u64 }}\n"
     );
     run(&src, 18 + 36 * 1000 + 210 * 1_000_000);
+    // gọi THẲNG bản ghi đè trên kiểu cụ thể: thân mặc định không được thành ứng viên thứ hai
+    let direct = format!("{SHAPE}ƒ main() → u64 ! ∅ {{ o ≔ Odd {{ a: 5u64 }}; o.twice() }}\n");
+    run(&direct, 105);
 }
 
 #[test]
@@ -347,4 +350,60 @@ fn a_loop_with_a_variant_inside_a_default_body_is_accepted() {
 ƒ main() → u64 ! ∅ { z ≔ H { }; z.down() }
 ";
     run(src, 0);
+}
+
+#[test]
+fn a_bound_in_scope_does_not_hide_a_default_on_a_concrete_type() {
+    let src = "⊏ Other { ƒ other(&self) → u64 ! ∅; }
+⊏ N { ƒ one(&self) → u64 ! ∅ { 1u64 } }
+▢ H { }
+⊐ Other for H { ƒ other(&self) → u64 ! ∅ { 2u64 } }
+⊐ N for H { }
+ƒ g<X: Other, Y: N>(x: &X, y: &Y, h: &H) → u64 ! ∅ { x.other() *% 100u64 +% y.one() *% 10u64 +% h.one() }
+ƒ main() → u64 ! ∅ { h ≔ H { }; g(&h, &h, &h) }
+";
+    run(src, 211);
+}
+
+#[test]
+fn a_blanket_impl_and_a_bound_give_one_candidate() {
+    let src = "⊏ N { ƒ one(&self) → u64 ! ∅ { 1u64 } }
+⊐<T> N for T { }
+ƒ g<X: N>(x: &X) → u64 ! ∅ { x.one() }
+ƒ main() → u64 ! ∅ { n ≔ 3u64; g(&n) }
+";
+    run(src, 1);
+}
+
+#[test]
+fn a_contract_looks_only_at_methods_of_the_called_trait() {
+    // bản ghi đè có tạo luồng: phải bị thấy dù thân mặc định thuần
+    let bad = "#level(\"1\")
+ƒ worker(n: u32) ! ∅ { }
+⊏ S { ƒ go(&self) → bool ! ∅ { true } }
+▢ H { }
+⊐ S for H { ƒ go(&self) → bool ! ∅ { spawn(worker, 1u32); true } }
+▢ Q { }
+⊐ S for Q { }
+ƒ f(z: &Q) → u64 ! ∅ ⊳ z.go() { 0u64 }
+ƒ main() ! ∅ { }
+";
+    assert!(
+        errors(bad, 2).contains(&"E0801".to_string()),
+        "{:?}",
+        errors(bad, 2)
+    );
+    // trait khác và phương thức khác có tạo luồng không được làm hỏng hợp đồng gọi `S::go`
+    let good = "#level(\"1\")
+ƒ worker(n: u32) ! ∅ { }
+⊏ S { ƒ go(&self) → bool ! ∅ { true }  ƒ other(&self) → bool ! ∅ { spawn(worker, 1u32); true } }
+⊏ T { ƒ go(&self) → bool ! ∅ { spawn(worker, 1u32); true } }
+▢ H { }
+⊐ S for H { }
+▢ U { }
+⊐ T for U { ƒ go(&self) → bool ! ∅ { spawn(worker, 2u32); true } }
+ƒ f(z: &H) → u64 ! ∅ ⊳ z.go() { 0u64 }
+ƒ main() ! ∅ { }
+";
+    assert_eq!(errors(good, 2), Vec::<String>::new());
 }
