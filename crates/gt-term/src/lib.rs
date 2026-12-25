@@ -110,6 +110,8 @@ struct Tx<'a> {
     constants: &'a BTreeMap<NodeId, &'a Expr>,
     used: BTreeMap<NodeId, i128>,
     saw_const: bool,
+    /// ADR-M8-10: biểu thức vừa đọc có ép kiểu (dạng bản trước không đọc được).
+    saw_cast: bool,
     t: &'a TypesOutput,
     body: &'a Body,
     /// tên tham số → local (cho biến thể của hàm, nơi tên không qua `LocalId` của thân)
@@ -196,6 +198,7 @@ impl Tx<'_> {
                 if !(same_sign || to_wider_signed) {
                     return None;
                 }
+                self.saw_cast = true;
                 self.term(expr)
             }
             ExprKind::Binary { op, lhs, rhs } => {
@@ -259,12 +262,16 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
     let mut cs = Vec::new();
     conjuncts(cond, &mut cs);
     let mut out = Vec::new();
+    // ADR-M8-08/10: ứng viên chỉ có được nhờ thương hoặc ép kiểu. Mỗi ứng viên chiếm biến bóng (ngân sách `GHOST_MAX_VARS` của cả hàm),
+    // nên chỉ dùng khi điều kiện không cho ứng viên nào khác: vòng trước đây đã có ứng viên giữ nguyên chi phí.
+    let mut fallback = Vec::new();
     for c in cs {
         let ExprKind::Binary { op, lhs, rhs } = &c.kind else {
             continue;
         };
+        tx.saw_cast = false;
         let (Some(a), Some(b)) = (tx.term(lhs), tx.term(rhs)) else {
-            out.extend(quotient_candidate(tx, lhs, rhs));
+            fallback.extend(quotient_candidate(tx, lhs, rhs));
             continue;
         };
         let m = match op {
@@ -274,9 +281,13 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
             BinaryOp::Ge => Term::add(Term::sub(a, b), Term::int(1)),
             _ => continue,
         };
-        out.push(m);
+        if tx.saw_cast {
+            fallback.push(m);
+        } else {
+            out.push(m);
+        }
     }
-    out
+    if out.is_empty() { fallback } else { out }
 }
 
 /// ADR-M8-08: `a < x / c`, `a <= x / c` ⇒ ứng viên `x − a` (thương không lớn hơn số bị chia không âm).
@@ -1366,6 +1377,7 @@ pub fn check_termination(
             params,
             used: BTreeMap::new(),
             saw_const: false,
+            saw_cast: false,
             constants: &BTreeMap::new(),
         };
         match tx.term(&c.expr) {
@@ -1514,6 +1526,7 @@ pub fn check_termination(
             params,
             used: BTreeMap::new(),
             saw_const: false,
+            saw_cast: false,
             constants: &constants,
         };
         let mut specs: Vec<LoopSpec> = Vec::new();
