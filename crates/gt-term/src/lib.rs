@@ -476,19 +476,11 @@ fn const_cycles(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
                                     .get(trait_def)
                                     .and_then(|td| td.members.get(*member))
                                     .map(|mm| mm.name.clone());
-                            for imp in &t.db.impls {
-                                if imp
-                                    .trait_ref
-                                    .as_ref()
-                                    .is_some_and(|r| r.trait_def == *trait_def)
-                                {
-                                    for mm in &imp.members {
-                                        if Some(&mm.name) == name.as_ref() {
-                                            targets.insert(mm.node);
-                                            if si > 0 {
-                                                contract_targets[i].insert(mm.node);
-                                            }
-                                        }
+                            if let Some(name) = &name {
+                                for n2 in t.db.trait_method_nodes(*trait_def, Some(name)) {
+                                    targets.insert(n2);
+                                    if si > 0 {
+                                        contract_targets[i].insert(n2);
                                     }
                                 }
                             }
@@ -653,6 +645,31 @@ fn graph_limit() -> usize {
     }
 }
 
+/// Đích của lời gọi trait khi `self_ty` (còn tham số) đúng bằng đầu đề của một impl của trait đó.
+fn own_head_target(
+    t: &gt_types::TypesOutput,
+    trait_def: gt_resolve::DefId,
+    member: usize,
+    self_ty: &gt_types::Ty,
+    method_args: Vec<gt_types::Ty>,
+) -> Option<(NodeId, Vec<gt_types::Ty>)> {
+    let td = t.db.traits.get(&trait_def)?;
+    let decl = td.members.get(member)?;
+    let imp = t.db.impls.iter().find(|i| {
+        matches!(&i.trait_ref, Some(r) if r.trait_def == trait_def) && i.self_ty == *self_ty
+    })?;
+    let (node, mut args) = match imp.members.iter().find(|m| m.name == decl.name) {
+        Some(m) => (
+            m.node,
+            imp.generics.iter().map(|g| gt_types::Ty::Param(g.id)).collect(),
+        ),
+        None if td.defaults.contains(&decl.node) => (decl.node, vec![self_ty.clone()]),
+        None => return None,
+    };
+    args.extend(method_args);
+    Some((node, args))
+}
+
 /// Đồ thị gọi theo INSTANCE. `None` ⇒ không dựng được trọn vẹn (kiểu chưa cụ thể, không tìm được impl, quá lớn): người gọi dùng đồ thị
 /// bảo thủ. KHÔNG BAO GIỜ bỏ cạnh vì thiếu thông tin.
 fn instance_graph(
@@ -705,16 +722,15 @@ fn instance_graph(
         else {
             continue;
         };
-        if imp.self_ty.has_param() {
-            continue;
-        }
+        // impl generic cũng được gieo (tham số của nó đứng làm đối số, như "mẫu" V3-35): bản cụ thể của impl khác không che được nó
         for m in &td.members {
             if td.defaults.contains(&m.node)
-                && m.generics.is_empty()
                 && by_node.contains_key(&m.node)
                 && !imp.members.iter().any(|x| x.name == m.name)
             {
-                add((m.node, vec![imp.self_ty.clone()]), &mut idx, &mut list)?;
+                let mut args = vec![imp.self_ty.clone()];
+                args.extend(m.generics.iter().map(|g| Ty::Param(g.id)));
+                add((m.node, args), &mut idx, &mut list)?;
                 seeded.insert(m.node);
             }
         }
@@ -866,6 +882,15 @@ fn instance_graph(
                     } => {
                         let st = sub(self_ty);
                         if (st.has_param() || st.has_infer()) && template {
+                            // ADR-P2-19: thân mặc định trên impl generic gọi `self.m()` với `Self` đúng bằng đầu đề của impl đó: đích đã biết,
+                            // bản viết tay của cùng lời gọi là lời gọi thẳng nên cạnh này không được thiếu
+                            let ga: Vec<Ty> = generics.iter().map(&sub).collect();
+                            if let Some((n2, a2)) = own_head_target(t, *trait_def, *member, &st, ga)
+                                && by_node.contains_key(&n2)
+                            {
+                                let j = add((n2, a2), &mut idx, &mut list)?;
+                                edges[k].push((j, false));
+                            }
                             continue;
                         }
                         if st.has_param() || st.has_infer() {

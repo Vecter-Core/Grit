@@ -459,22 +459,17 @@ fn a_constant_cycle_through_a_default_method_is_rejected() {
 /// V3-35: đệ quy vô hạn trong impl generic chưa ai gọi vẫn phải bị bác, kể cả khi thân mặc định đã có bản cụ thể.
 #[test]
 fn an_unused_generic_impl_recursing_through_defaults_is_rejected() {
-    for gens in ["", "<U>"] {
+    // ca hai: phương thức mặc định có tham số kiểu riêng
+    for (sig, call) in [("a(&self)", "a()"), ("a<U: Copy>(&self, u: U)", "a(0u8)")] {
         let src = format!(
-            "⊏ Tr {{ ƒ a{gens}(&self) → u64 ! ∅ {{ self.b() }}  ƒ b(&self) → u64 ! ∅ {{ 1u64 }} }}
+            "⊏ Tr {{ ƒ {sig} → u64 ! ∅ {{ self.b() }}  ƒ b(&self) → u64 ! ∅ {{ 1u64 }} }}
 ▢ X {{ }}
 ▢ W<V> {{ v: V }}
 ⊐ Tr for X {{ }}
-⊐<V> Tr for W<V> {{ ƒ b(&self) → u64 ! ∅ {{ self.a() }} }}
-ƒ main() → u64 ! ∅ {{ x ≔ X {{ }}; x.a() }}
+⊐<V> Tr for W<V> {{ ƒ b(&self) → u64 ! ∅ {{ self.{call} }} }}
+ƒ main() → u64 ! ∅ {{ x ≔ X {{ }}; x.{call} }}
 "
         );
-        let src = if gens.is_empty() {
-            src
-        } else {
-            src.replace("self.a()", "self.a::<u8>()")
-                .replace("x.a()", "x.a::<u8>()")
-        };
         assert_eq!(errors(&src, 2), ["E0703"], "{src}");
     }
 }
