@@ -1,0 +1,5 @@
+// expect: fail E0324
+// note: ADR-P2-18 — giá trị tràn kiểu đã khai thì không có pattern tương ứng
+□ A: u8 ≔ 200u8;
+□ B: u8 ≔ A + 100u8;
+ƒ f(x: u8) → u8 ! ∅ { ⌥ x { B ↦ 1u8, _ ↦ 2u8 } }

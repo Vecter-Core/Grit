@@ -230,6 +230,26 @@ impl Ty {
         }
     }
 
+    /// Có một kiểu hàm (ở bất kỳ độ sâu nào) nhắc tới tham số `id`?
+    pub(crate) fn fn_type_mentions(&self, id: ParamId) -> bool {
+        match self {
+            Ty::Fn(ps, r, _) => ps.iter().any(|t| t.mentions_param(id)) || r.mentions_param(id),
+            Ty::Tuple(v) | Ty::Adt(_, v) => v.iter().any(|t| t.fn_type_mentions(id)),
+            Ty::Array(t, _) | Ty::Slice(t) | Ty::Ref(_, t) | Ty::RawPtr(_, t) => {
+                t.fn_type_mentions(id)
+            }
+            Ty::Int(_)
+            | Ty::Float(_)
+            | Ty::Bool
+            | Ty::Char
+            | Ty::Str
+            | Ty::Never
+            | Ty::Param(_)
+            | Ty::Infer(_)
+            | Ty::Err => false,
+        }
+    }
+
     /// Có nhắc tới ADT `d` (ở bất kỳ độ sâu nào của cú pháp kiểu)?
     #[must_use]
     pub fn mentions_adt(&self, d: gt_resolve::DefId) -> bool {

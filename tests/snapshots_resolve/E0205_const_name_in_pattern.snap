@@ -1,0 +1,12 @@
+# E0205_const_name_in_pattern: 1 chẩn đoán
+
+## [1] human
+error[E0205]: binding `N` che khuất tên cấp module (item, nhập hoặc prelude) cùng tên (D7: cấm shadowing)
+ --> main.gt:4:29
+  |
+3 | □ N: u8 ≔ 7u8;
+  |   - bị che khuất ở đây
+4 | ƒ f(x: u8) → u8 ! ∅ { ⌥ x { N ↦ 1u8, _ ↦ 2u8 } }
+  |                             ^ tên mới
+## [1] json
+{"code":"E0205","level":"error","message":"binding `N` che khuất tên cấp module (item, nhập hoặc prelude) cùng tên (D7: cấm shadowing)","file":"main.gt","span":{"start":{"offset":140,"line":4,"col":29},"end":{"offset":141,"line":4,"col":30}},"span_label":"tên mới","labels":[{"file":"main.gt","span":{"start":{"offset":90,"line":3,"col":3},"end":{"offset":91,"line":3,"col":4}},"message":"bị che khuất ở đây"}],"notes":[],"suggestions":[]}

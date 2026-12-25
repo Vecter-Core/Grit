@@ -1,0 +1,13 @@
+// expect: pass
+// note: `x: pat` và trường viết tắt `μ y` trong pattern struct (formatter phải giữ cả hai dạng)
+▢ P { x: u64, y: u64 }
+ƒ main() → u64 ! ∅ {
+  p ≔ P { x: 0u64, y: 4u64 };
+  ⌥ p {
+    P { x: 0u64, μ y } ↦ {
+      y ← y +% 1u64;
+      y
+    },
+    P { x: a, y: b } ↦ a +% b,
+  }
+}

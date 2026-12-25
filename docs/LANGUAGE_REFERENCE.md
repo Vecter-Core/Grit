@@ -467,7 +467,7 @@ Khi biến thể không chứng minh được bằng quan hệ chỉ số (bư�
 
 **Khớp qua tham chiếu (ADR-040):** pattern phá cấu trúc (biến thể/struct/tuple) trên giá trị `&U`/`&!U` khớp `U` qua tham chiếu và biến bind có kiểu `&V`/`&!V` (không move, không copy). Chỉ **một tầng** (tham chiếu lồng là `E0301`); pattern hằng/khoảng trên `&U` là `E0301`; `_` và tên trần không đổi.
 
-**Edition 2:** `μ x` trong pattern (biến khả biến, gồm `P { μ x }`; sửa nó không sửa giá trị đang khớp, ADR-P2-17); or-pattern `a | b` (bind biến được ở nhánh `⌥` khi mọi alternative bind cùng tên, cùng kiểu: ADR-P2-16; có guard thì guard sai sẽ thử alternative kế) và guard `mẫu ⎇ điều_kiện ↦ thân` (ADR-P2-15): guard sai thì xét nhánh kế; nhánh có guard không tính là phủ (`E0305`); guard không được gán, `&!` hay move giá trị đang khớp; biến của nhánh đó phải `Copy` hoặc là tham chiếu chung (`E0323`).
+**Edition 2:** tên một hằng `□` (trần hoặc `m::MAX`) làm pattern, bằng pattern literal mang giá trị đó (số nguyên, `bool`, `char`; ADR-P2-18); `μ x` trong pattern (biến khả biến, gồm `P { μ x }`; sửa nó không sửa giá trị đang khớp, ADR-P2-17); or-pattern `a | b` (bind biến được ở nhánh `⌥` khi mọi alternative bind cùng tên, cùng kiểu: ADR-P2-16; có guard thì guard sai sẽ thử alternative kế) và guard `mẫu ⎇ điều_kiện ↦ thân` (ADR-P2-15): guard sai thì xét nhánh kế; nhánh có guard không tính là phủ (`E0305`); guard không được gán, `&!` hay move giá trị đang khớp; biến của nhánh đó phải `Copy` hoặc là tham chiếu chung (`E0323`).
 
 **Chưa có:** or-pattern có bind ở `let`, `ref`. Nhánh dư thừa (nhánh sau nhánh bắt-tất-cả) **không** bị báo (`N0301` chỉ là đề xuất, chưa có).
 
@@ -691,6 +691,7 @@ Không có macro `panic!`: dùng **hàm** `core::abort(msg: &str) → ! ! {div}`
 
 - `⊏ Tên { ƒ m(&self, …) → T ! E ⊳ … ⊲ …; }` — trait **tĩnh** (không `dyn`). Trait generics (`⊏ T<U>`) chưa dùng được.
 - `⊐ Trait for Kiểu { … }` cài trait; `⊐ Kiểu { … }` là impl kế thừa (inherent). Phương thức kế thừa được ưu tiên trước phương thức trait.
+- Edition 2 (ADR-P2-19): thành viên trait được viết thân mặc định `ƒ m(&self) → T ! E { … }`; impl không viết `m` thì dùng thân đó, impl viết `m` thì bản của impl thắng. Thân mặc định không được mang `⊳`/`⊲`.
 - `Self` là kiểu đang cài; `self` / `&self` / `&!self` là người nhận (theo giá trị / mượn chung / mượn duy nhất). Gọi `x.m(…)` tự mượn theo chữ ký.
 - Impl phải khớp trait: thiếu hàm, thừa hàm, chữ ký khác, hai impl chồng lấn, hoặc `⊐ Copy for` kiểu có trường không `Copy` là `E0311`. Phương thức không tồn tại hoặc mơ hồ là `E0309`.
 - Marker có sẵn: `Copy` (khai tường minh `⊐ Copy for P { }`), `Send`/`Sync` (tự suy theo cấu trúc, không được viết `⊐ Send for`), `Drop` (chỉ prelude), `Ord` (người dùng tự cài; `lib/std` cài sẵn cho các kiểu thường dùng, [mục 19](#s19)).

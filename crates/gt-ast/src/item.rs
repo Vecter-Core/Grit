@@ -253,13 +253,15 @@ pub struct EnumItem {
     pub variants: Vec<Variant>,
 }
 
-/// Chữ ký trong trait (không có thân).
+/// Thành viên trait: chữ ký, kèm thân mặc định nếu có (ADR-P2-19, edition ≥ 2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TraitMember {
     pub id: NodeId,
     pub span: Span,
     pub docs: Vec<DocComment>,
     pub sig: FnSig,
+    /// Thân mặc định, kèm bản sao chữ ký (cùng `NodeId`) để các tầng sau dùng như một `FnItem`.
+    pub default: Option<Box<FnItem>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

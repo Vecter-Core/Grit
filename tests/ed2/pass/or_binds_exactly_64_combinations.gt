@@ -1,0 +1,5 @@
+// expect: pass
+// note: ADR-P2-16 — đúng 64 tổ hợp alternative có bind là còn trong giới hạn
+⊔ E { X(u64), Y(u64) }
+ƒ f(t: (E,E,E,E,E,E)) → u64 ! ∅ { ⌥ t { (E::X(a0) | E::Y(a0),E::X(a1) | E::Y(a1),E::X(a2) | E::Y(a2),E::X(a3) | E::Y(a3),E::X(a4) | E::Y(a4),E::X(a5) | E::Y(a5)) ↦ a0 *% 1u64 +% a1 *% 10u64 +% a2 *% 100u64 +% a3 *% 1000u64 +% a4 *% 10000u64 +% a5 *% 100000u64 } }
+ƒ main() → u64 ! ∅ { f((E::X(1u64), E::Y(2u64), E::X(3u64), E::Y(4u64), E::X(5u64), E::Y(6u64))) }

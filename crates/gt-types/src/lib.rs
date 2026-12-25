@@ -65,6 +65,8 @@ pub struct TypesOutput {
     pub methods: BTreeMap<NodeId, MethodRes>,
     /// Chế độ khớp qua tham chiếu (ADR-040) tại pattern gốc của mỗi chuỗi tham chiếu: `true` = `&!`. MIR PHẢI suy ra cùng chế độ, lệch ⇒ ICE.
     pub pat_modes: BTreeMap<NodeId, bool>,
+    /// ADR-P2-18: pattern hằng → literal mang giá trị của hằng.
+    pub const_pats: BTreeMap<NodeId, gt_ast::Lit>,
     /// Ép `&[T; N]`/`&![T; N]` → `&[T]`/`&![T]` (unsize, như Rust) tại nút biểu thức này: `NodeId` → đích là `&!`? (GÓI 12).
     pub unsize: BTreeMap<NodeId, bool>,
     /// Bảng instance đã sắp xếp (lazy mono).
@@ -211,6 +213,7 @@ fn empty_output(report: Report, resolve: ResolveOutput) -> TypesOutput {
         locals: BTreeMap::new(),
         methods: BTreeMap::new(),
         pat_modes: BTreeMap::new(),
+        const_pats: BTreeMap::new(),
         unsize: BTreeMap::new(),
         instances: Vec::new(),
         prelude_contract_instances: Vec::new(),
@@ -253,6 +256,7 @@ pub fn check_program_with_edition(
             locals: o.locals,
             methods: o.methods,
             pat_modes: o.pat_modes,
+            const_pats: o.const_pats,
             unsize: o.unsize,
             instances: o.instances,
             prelude_contract_instances: o.prelude_contract_instances,
@@ -275,6 +279,7 @@ struct Outputs {
     locals: BTreeMap<LocalId, (String, String, Ty)>,
     methods: BTreeMap<NodeId, MethodRes>,
     pat_modes: BTreeMap<NodeId, bool>,
+    const_pats: BTreeMap<NodeId, gt_ast::Lit>,
     unsize: BTreeMap<NodeId, bool>,
     instances: Vec<Instance>,
     prelude_contract_instances: Vec<Instance>,
@@ -285,6 +290,30 @@ struct Outputs {
     def_by_node: BTreeMap<NodeId, DefId>,
     bodies: Vec<BodyRef>,
     prelude_contracts: Vec<BodyRef>,
+}
+
+impl collect::Env<'_> {
+    /// Tham số kiểu "bên ngoài" và `Self` của một thân: của impl, của thân mặc định (`Self: Trait`), hoặc không có.
+    pub(crate) fn body_header(
+        &self,
+        f: &collect::FnBody<'_>,
+    ) -> (Vec<collect::GParam>, Option<Ty>) {
+        if let Some((node, trait_def)) = f.default_of {
+            let id = ParamId {
+                owner: node,
+                index: SELF_INDEX,
+            };
+            let bounds = vec![collect::TraitRef { trait_def }];
+            return (vec![collect::GParam { id, bounds }], Some(Ty::Param(id)));
+        }
+        match f.impl_idx {
+            Some(i) => (
+                self.db.impls[i].generics.clone(),
+                Some(self.db.impls[i].self_ty.clone()),
+            ),
+            None => (Vec::new(), None),
+        }
+    }
 }
 
 fn run(resolve: &ResolveOutput, names: Vec<String>, edition: u32) -> Outputs {
@@ -303,13 +332,7 @@ fn run(resolve: &ResolveOutput, names: Vec<String>, edition: u32) -> Outputs {
                 .iter()
                 .any(|c| c.kind != gt_ast::ContractKind::Variant)
         {
-            let (impl_gens, self_ty) = match f.impl_idx {
-                Some(i) => (
-                    env.db.impls[i].generics.clone(),
-                    Some(env.db.impls[i].self_ty.clone()),
-                ),
-                None => (Vec::new(), None),
-            };
+            let (impl_gens, self_ty) = env.body_header(f);
             check::Checker::check_fn_contracts(&mut env, f, &impl_gens, self_ty);
             prelude_contracts.push(BodyRef {
                 node: f.node,
@@ -321,13 +344,7 @@ fn run(resolve: &ResolveOutput, names: Vec<String>, edition: u32) -> Outputs {
         if env.is_prelude(f.node.file()) || f.body.is_none() {
             continue;
         }
-        let (impl_gens, self_ty) = match f.impl_idx {
-            Some(i) => (
-                env.db.impls[i].generics.clone(),
-                Some(env.db.impls[i].self_ty.clone()),
-            ),
-            None => (Vec::new(), None),
-        };
+        let (impl_gens, self_ty) = env.body_header(f);
         check::Checker::check_fn(&mut env, f, &impl_gens, self_ty);
     }
     env.validate_contracts();
@@ -433,6 +450,7 @@ fn run(resolve: &ResolveOutput, names: Vec<String>, edition: u32) -> Outputs {
         locals: env.out_locals,
         methods: env.out_methods,
         pat_modes: env.out_pat_modes,
+        const_pats: env.out_const_pats,
         unsize: env.out_unsize,
         instances,
         prelude_contract_instances,

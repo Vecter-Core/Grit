@@ -1625,6 +1625,20 @@ P5 (sound, không complete: từ chối `e?` trong hàm không trả `Option`/`R
 **Hạ (M5):** chỉ đặt cờ khả biến của biến cục bộ; không đổi MIR, M6, M7, M8, LLVM.
 **KHÔNG làm:** `ref`, `μ` trước pattern phá cấu trúc.
 
+## ADR-P2-18 — Edition 2, lô 7: hằng làm pattern (2026-12-24; Giang duyệt "Làm cả hai")
+
+**Bối cảnh:** `⌥ x { MAX ↦ … }` với `□ MAX` hiện bị E0205 (tên biến che tên module). Người viết phải chép lại giá trị hoặc dùng guard, và khi hằng đổi thì pattern không đổi theo.
+
+**Cú pháp (CHỈ edition ≥ 2, KHÔNG thêm ký hiệu):** tên trần phân giải tới một `□`, hoặc đường dẫn `m::MAX`, ở mọi chỗ pattern đứng được. Edition 1 giữ E0205. `■` (static) và hàm vẫn như cũ. Viết tắt trường `P { MAX }` vẫn là bind biến (E0205). Không chương trình nào đang được nhận đổi nghĩa, vì trước đây mọi ca này đều bị từ chối.
+
+**Ngữ nghĩa:** pattern hằng ĐÚNG BẰNG pattern literal mang giá trị của hằng. Vì vậy giá trị tham gia kiểm vét cạn (E0305) và thứ tự nhánh (nhánh khớp đầu tiên thắng). Grit hiện KHÔNG có chẩn đoán nhánh thừa, kể cả với literal (`1 ↦ …, 1 ↦ …` vẫn xanh); thêm chẩn đoán đó là quyết định riêng. Kiểu hằng phải trùng kiểu vị trí (E0301). Không bind biến; `μ` trước hằng là lỗi (E0301).
+
+**Hằng dùng được (E0324 cho phần còn lại):** kiểu số nguyên, `bool`, `char`; giá trị là literal, hằng khác, `-` một ngôi, hoặc `+ - *` giữa hai giá trị như vậy, không tràn kiểu đã khai (tính tĩnh ở M4, sâu tối đa 32, tối đa 4096 bước tính cho một mẫu). Số thực (D4), chuỗi, hằng cấu trúc/enum: chưa.
+
+**Hạ (M5):** như pattern literal (`Eq` với hằng số). Không đổi M6, M7, M8, LLVM.
+
+**KHÔNG làm:** hằng làm cận khoảng (`MIN..=MAX`), hằng kết hợp của `⊐`.
+
 ## ADR-M8-01 — Đệ quy tương hỗ: cạnh giữ nguyên độ đo được phép nếu mọi chu trình có một cạnh giảm (2026-12-24; lệnh Giang "phát triển tiếp Grit")
 
 **Bối cảnh.** ADR-026 §1(c) đòi MỌI lời gọi trong một SCC đệ quy làm biến thể giảm nghiêm ngặt. Chương trình đúng như bộ phân tích đệ quy xuống (`expr → term → factor` giữ nguyên vị trí, chỉ `factor → expr` tiêu đầu vào) bị E0702 oan (`KNOWN_LIMITATIONS`, dogfood JSON (b); `DOGFOOD` #12).
@@ -1779,3 +1793,31 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Kiểm chứng.** `gt-term/tests/difference_bound.rs` (đỏ trước khi sửa; ca âm: `a ≥ b` rồi `a − b` có thể bằng 0, bước `d` có thể bằng 0). Chẩn đoán JSON trên 1 835 tệp `.gt` trùng từng byte. Đột biến: thay đổi là đúng một tên hàm, đổi ngược lại thì hai ca dương đỏ; không chạy `tools/mut.py`.
 
 **Còn lại.** Bản `⟳ a ≠ b` với `⇝ { b ← b - a }` vẫn bị E0702: zone không giữ `≠` nên ở nhánh sau chỉ biết `a ≤ b`. Cách viết được: `⇝ { ⎇ b > a { … } }` hoặc ghi `a > 0 ∧ b > 0` trong điều kiện vòng.
+
+## ADR-P2-19 — Edition 2, lô 7: phương thức mặc định trong trait (2026-12-24; win chọn "Làm cả hai" trên thẻ quyết định)
+
+**Bối cảnh.** `⊏ T { ƒ m(self: &Self) → u64 ! ∅ { … } }` bị E0101; mỗi `⊐` phải viết lại cùng một thân.
+
+**Cú pháp (CHỈ edition ≥ 2, không thêm ký hiệu).** Thành viên trait là `chữ_ký ;` (như cũ) hoặc `chữ_ký { thân }`. Edition 1 giữ lỗi cũ.
+
+**Ngữ nghĩa.** `⊐ T for X` không viết `m` thì `x.m()` chạy thân mặc định với `Self = X`; impl viết `m` thì bản của impl thắng, kể cả khi chính bản mặc định khác gọi `self.m()`. Thiếu hàm KHÔNG có thân vẫn E0311.
+
+**Cách hạ (khác đề xuất "chép vào mỗi impl").** Thân mặc định là MỘT hàm generic theo `Self` với ràng buộc `Self: T`; `resolve_trait_method` trả (nút thành viên trait, `[X] ++ đối số của phương thức`) khi impl được chọn không có `m`. Lý do bỏ cách chép: (1) thân chép vào impl sẽ phân giải tên theo module của impl, không phải của trait; (2) thân không impl nào dùng sẽ không được kiểm; (3) mỗi bản chép cần một bộ `NodeId` riêng vì bảng kiểu khoá theo nút. Với cách này thân được kiểm đúng một lần (kiểu, mượn, hiệu ứng) như hàm generic, và đơn hình hoá sinh bản cho từng kiểu.
+
+**Kiểm dừng.** Mỗi impl cụ thể không viết `m` được gieo một instance của thân mặc định (kiểm như viết tay, kể cả khi chưa ai gọi). Các tầng xấp xỉ "mọi impl" (đồ thị bảo thủ, `spawn` trong hợp đồng, hàm thuần của hợp đồng) dùng chung `TypeDb::trait_method_nodes`, gồm cả thân mặc định. Đồ thị instance đi qua `resolve_trait_method` nên cạnh tới bản mặc định và từ bản mặc định tới bản ghi đè được thấy. Đồ thị nút bảo thủ (khi không dựng được đồ thị instance) phải thêm thân mặc định vào tập đích của lời gọi trait. Đệ quy đi qua bản mặc định bị đối xử như đệ quy qua impl viết tay: phải bị bác trừ khi khai `div`.
+
+**Giới hạn bản đầu (fail-closed).** Thành viên trait có thân không được mang hợp đồng `⊳ ⊲ ⋈` (E0311): hàm gọi qua trait không có điểm gọi để kiểm `⊳`. Trait trong lib/core và prelude không dùng.
+
+**KHÔNG làm:** gọi tường minh bản mặc định từ bản ghi đè, supertrait, generics của trait.
+
+**Đột biến (tools/mut.py, mọi ca tự động; `docs/MUT_P2_19.jsonl`).** 44 đột biến trên các dòng mới: 29 bị giết, 14 còn sống, 1 không hợp lệ. Còn sống: `traits.rs:165` (`unsize` bị ghi đè ngay sau đó); `traits.rs:202` (impl của trait không tồn tại đã bị bác trước); `gt-term/lib.rs:706,708,709,715` (không gieo instance cụ thể thì vòng "mẫu generic" bên dưới vẫn đưa thân vào đồ thị; lập luận, chưa chứng minh tương đương); tám ca ở `gt-term/lib.rs:727` (điều kiện có từ trước, chỉ thêm `seeded`) mới chạy với bộ `trait_default`, CHƯA KIỂM với bộ gt-term.
+
+## ADR-M8-10 — Ép kiểu nới rộng trong `↓` và điều kiện vòng (2026-12-25; mục tiếp theo trong khảo sát từ chối oan)
+
+**Bối cảnh.** `⟳ w < n as u64 ↓ n as u64 - w` bị E0702: bộ đọc biểu thức của M8 không nhận `as`.
+
+**Quyết định.** `e as T` được đọc là `e` khi cả hai là số nguyên và ép NỚI RỘNG (cùng dấu và không hẹp đi, hoặc không dấu sang có dấu rộng hơn). Mọi ép khác vẫn không đọc được.
+
+**Vì sao đúng.** Ép nới rộng giữ nguyên giá trị toán học, mà biến thể được chứng minh trên giá trị toán học.
+
+**Kiểm chứng.** `gt-term/tests/cast_variant.rs` (đỏ trước khi sửa; ca âm: thu hẹp, đổi dấu cùng số bit, vòng không tiến). Chẩn đoán JSON trên 1 835 tệp `.gt` trùng từng byte.

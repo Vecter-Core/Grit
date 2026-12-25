@@ -283,3 +283,8 @@ Trong lúc tính guard, chỗ đang khớp và mọi tham chiếu/lát mà chỗ
 
 ## 32. `μ` trong pattern (edition 2, ADR-P2-17)
 `μ tên` ở mọi chỗ pattern bind được một tên, gồm `P { μ x }`. Biến là khả biến; sửa nó không sửa giá trị đang khớp. Khớp qua `&U`: biến có kiểu `&V`/`&!V`, `μ` cho phép trỏ nó sang chỗ khác. `μ` trước biến thể không trường ⇒ E0301; các alternative của or-pattern không thống nhất `μ` ⇒ E0322.
+
+## 33. Hằng làm pattern (edition 2, ADR-P2-18)
+
+Trong pattern, tên trần phân giải tới một `□` cấp module, hoặc đường dẫn không đối số tới nó, khớp ĐÚNG khi giá trị bằng giá trị của hằng; không bind biến.
+Giá trị tính lúc biên dịch và tham gia vét cạn như literal. `■` (static) và viết tắt trường `P { x }` không phải pattern hằng.
