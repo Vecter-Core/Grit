@@ -414,3 +414,31 @@ fn an_exploration_limit_below_the_top_level_is_not_reported_as_a_missing_value()
     assert!(r.out.contains("vượt giới hạn"), "{}", r.out);
     assert!(!r.out.contains("chưa phủ"), "{}", r.out);
 }
+
+/// Ngân sách chỉ đếm NÚT: ma trận rộng và nhiều hàng được nhân bản ở mỗi tầng ⇒ hàng GiB trước khi hết nút (6 000 nhánh × 200 cột abort dưới 1,5 GB).
+#[cfg(unix)]
+#[test]
+fn a_wide_match_matrix_is_bounded_in_memory() {
+    let (cols, arms) = (200usize, 6000usize);
+    let mut seed = 2u64;
+    let mut next = |m: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) % m
+    };
+    let rows: Vec<String> = (0..arms)
+        .map(|_| {
+            let mut row = vec!["_"; cols];
+            for _ in 0..3 {
+                row[next(cols as u64) as usize] = if next(2) == 0 { "true" } else { "false" };
+            }
+            format!("({}) ↦ 0u32", row.join(","))
+        })
+        .collect();
+    let src = format!(
+        "ƒ f(v: ({})) → u32 ! ∅ {{ ⌥ v {{ {} }} }}\nƒ main() ! ∅ {{ }}\n",
+        vec!["bool"; cols].join(","),
+        rows.join(",")
+    );
+    let r = gritc_check("wide_matrix", &src, 2, 1_572_864, 60);
+    assert_red_with(&r, "E0305", "ma trận rộng");
+}
