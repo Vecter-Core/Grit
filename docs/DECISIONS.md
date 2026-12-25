@@ -1853,7 +1853,7 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Đúng đắn.** Khối chép nguyên văn, cạnh chỉ đổi đích sang bản chép của chính đích cũ, nên mỗi lượt chạy của thân gốc ứng với một lượt chạy của thân mới. Bất biến của thân mới vì thế đúng cho thân gốc. Chọn điểm tách sai chỉ mất độ chính xác. Tập nghĩa vụ rỗng không được coi là chứng minh.
 
-**Chi phí và trần.** Thêm nhiều nhất MỘT lượt phân tích cho mỗi hàm (tách mọi vòng `∨` cùng lúc), chỉ khi có vòng bị bác; không chạy lại khi hàm cần quá 24 biến bóng. Tối đa 4 đường vào, 200 khối chép thêm, không tách khi phần chép chứa vòng lồng (vì thế vòng `∨` NẰM TRONG vòng khác, hoặc chứa vòng khác, vẫn bị bác như cũ). Không thêm biến bóng, nên vòng đang qua không đổi chi phí (tránh lỗi ngân sách của PR 60).
+**Chi phí và trần.** Thêm nhiều nhất MỘT lượt phân tích cho mỗi hàm (tách mọi vòng `∨` cùng lúc), chỉ khi có vòng bị bác; không chạy lại khi hàm cần quá 24 biến bóng. Tối đa 4 đường vào, 200 khối chép thêm, không tách khi phần chép chứa vòng lồng (vì thế vòng `∨` CHỨA vòng khác vẫn bị bác như cũ). Đính chính 2026-12-25: bản đầu của câu này nói cả vòng `∨` NẰM TRONG vòng khác bị bác; đo lại thì được nhận (`or_split.rs`). Vòng chứa vòng khác chưa làm: phải chép cả sự kiện của vòng trong và chi phí nhân lên theo độ lồng. Không thêm biến bóng, nên vòng đang qua không đổi chi phí (tránh lỗi ngân sách của PR 60).
 
 **Không làm.** Không tự đoán biến thể cho `∨` (vẫn cần `↓`). Tổng BA hiệu `(n - i) + (m - j) + (k - h)` zone không chứng được, kể cả vòng không có `∨`.
 
@@ -1889,4 +1889,14 @@ Cùng loại: `(a ∨ b) ∧ h < k ∧ g < k` (vế `∨` đứng trước HAI v
 **Nguyên nhân (suy từ các phép thử, chưa soi trong bộ phân tích).** (1) biến `μ` nhận `2*root + 1` rồi gán lại mất quan hệ `child > root` ở điểm hợp; (2) từ `2*root + 1 < len` không suy ra `root < len`. Cả hai nằm ở sự kiện của `gt-oblig/src/analysis.rs`, `gt-term` không thêm sự kiện được.
 
 **Đề xuất.** (1) giữ cận dưới `child ≥ root + 1` khi gán `c*x + d` (c ≥ 1, d ≥ 1, x không dấu) vào biến `μ`; (2) thêm sự kiện `x < y` từ điều kiện `c*x + d < y` cùng dạng, chỉ khi phép nhân và cộng là phép có kiểm tràn. Phải đo ngân sách 24 biến và thời gian check trước khi nhận.
+
+## ADR-M8-15 — `↓` cho phương thức mặc định tự đệ quy (2026-12-25; lệnh coordinator: hạn chế của ADR-P2-19)
+
+**Vấn đề.** Trong thân mặc định `self.m()` là `Callee::TraitMethod`; M7 chỉ sinh nghĩa vụ giảm biến thể cho `Callee::Fn` nên đồ thị coi là cạnh gián tiếp: E0703 dù có `↓`. Riêng cạnh của thân chưa ai gọi (impl generic, trait chưa có impl) lại coi là trực tiếp mà không có nghĩa vụ nào: nhận cả `↓` không giảm (FB-DEFREC-1).
+
+**Quyết định.** Chỉ trong M8, trên bản sao thân mặc định của `m`: lời gọi `m` của chính trait đó với người nhận đúng kiểu `Self` đổi thành gọi thẳng chính thân này. Đúng đắn: thân này chỉ được dùng cho kiểu KHÔNG viết `m`, nên tại kiểu đó `x.m()` chạy lại chính nó. Mọi cạnh qua trait khác là gián tiếp (E0703 nếu trên chu trình).
+
+**Không làm.** Hai phương thức mặc định gọi lẫn nhau, gọi `m` trên kiểu khác `Self`: đích tuỳ impl, vẫn E0703. MIR đem sinh mã không đổi.
+
+**Đột biến** (tools/mut.py, tự động, các dòng mới, bộ `trait_default`): 10 chết, 3 không biên dịch, 2 sống tương đương (bộ lọc `defaults` thừa vì chỉ thành viên có thân mới tới đây; `changed` chỉ tránh chép thừa).
 
