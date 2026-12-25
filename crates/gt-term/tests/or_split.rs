@@ -84,7 +84,10 @@ fn the_split_limits_are_pinned() {
     let body = "↓ (n - i) + (m - j) { ⎇ i < n { i ← i + 1u64; } ⇝ { j ← j + 1u64; } }";
     let four = "i < n ∨ j < m ∨ (i < n ∧ h < k) ∨ (j < m ∧ h < k)";
     let five = format!("{four} ∨ (i < n ∧ j < m)");
-    assert_eq!(codes(&format!("{DECLS} ⟳ {four} {body} }}")), Vec::<String>::new());
+    assert_eq!(
+        codes(&format!("{DECLS} ⟳ {four} {body} }}")),
+        Vec::<String>::new()
+    );
     assert_eq!(codes(&format!("{DECLS} ⟳ {five} {body} }}")), vec!["E0702"]);
     // vòng lồng trong thân: không tách
     let nested = "⟳ i < n ∨ j < m ↓ (n - i) + (m - j) { ⎇ i < n { i ← i + 1u64; } ⇝ { j ← j + 1u64; } μt ≔ 0u64; ⟳ t < k { t ← t + 1u64; } }";
