@@ -15,7 +15,8 @@ use gt_ast::{
 use gt_diag::{Code, Diagnostic, Diagnostics, Report};
 use gt_mir::{Body, BodyKind, Callee, Local, LocalKind, LoopShape, MirOutput, TerminatorKind};
 use gt_oblig::analysis::{
-    BodyReport, Judged, LEN_BASE, LoopSpec, ProgInfo, Status, analyze_body, field_var,
+    BodyReport, Judged, LEN_BASE, LoopSpec, ProgInfo, Status, analyze_body, field_len_var,
+    field_var,
 };
 use gt_oblig::ir::{ObKind, Prover, Term, VarId};
 use gt_resolve::Res;
@@ -123,6 +124,32 @@ struct Tx<'a> {
 impl Tx<'_> {
     /// `s.n` / `t.0` với gốc là một local (hay tham chiếu một tầng tới nó) và trường kiểu nguyên. Bộ kiểm quên giá trị này ở mọi lần ghi vào gốc.
     fn field_term(&self, base: &Expr, name: &FieldName) -> Option<Term> {
+        let (l, deref, k, ty) = self.field_place(base, name)?;
+        matches!(ty, gt_types::Ty::Int(_)).then_some(())?;
+        field_var(l, deref, k).map(Term::var)
+    }
+
+    /// ADR-M8-11. `s.d.len()`: trường là lát/`str` sau `&` (biến độ dài của trường) hoặc mảng (hằng của kiểu).
+    fn field_len_term(&self, base: &Expr, name: &FieldName) -> Option<Term> {
+        let (l, deref, k, ty) = self.field_place(base, name)?;
+        let inner = if let gt_types::Ty::Ref(_, inner) = ty {
+            &**inner
+        } else {
+            ty
+        };
+        if let gt_types::Ty::Array(_, n) = inner {
+            return Some(Term::int(i128::from(*n)));
+        }
+        matches!(inner, gt_types::Ty::Slice(_) | gt_types::Ty::Str).then_some(())?;
+        field_len_var(l, deref, k).map(Term::var)
+    }
+
+    /// `(local, qua tham chiếu, chỉ số trường, kiểu trường)` của `base.name`.
+    fn field_place(
+        &self,
+        base: &Expr,
+        name: &FieldName,
+    ) -> Option<(usize, bool, u32, &gt_types::Ty)> {
         if !self.fields {
             return None;
         }
@@ -151,8 +178,7 @@ impl Tx<'_> {
                 (k as u32, &fs[k].ty)
             }
         };
-        matches!(fty, gt_types::Ty::Int(_)).then_some(())?;
-        field_var(l.index(), deref, k).map(Term::var)
+        Some((l.index(), deref, k, fty))
     }
 
     fn const_hint(&self) -> &'static str {
@@ -176,12 +202,18 @@ impl Tx<'_> {
                 .map(|(_, l)| *l),
             _ => {
                 // tham số của hàm (biến thể ở chữ ký): theo tên đoạn cuối của đường dẫn
-                if let [seg] = p.segments.as_slice()
-                    && let gt_ast::SegmentKind::Name(name) = &seg.kind
-                {
-                    return self.params.get(name).copied();
+                let [seg] = p.segments.as_slice() else {
+                    return None;
+                };
+                match &seg.kind {
+                    gt_ast::SegmentKind::Name(name) => self.params.get(name).copied(),
+                    gt_ast::SegmentKind::SelfValue => {
+                        let this = Local(1);
+                        let decl = self.body.locals.get(this.index())?;
+                        matches!(decl.kind, LocalKind::Arg(None)).then_some(this)
+                    }
+                    gt_ast::SegmentKind::SelfType => None,
                 }
-                None
             }
         }
     }
@@ -244,6 +276,9 @@ impl Tx<'_> {
                 };
                 if n.name != "len" {
                     return None;
+                }
+                if let ExprKind::Field { base, name } = &base.kind {
+                    return self.field_len_term(base, name);
                 }
                 let l = self.local_of(base)?;
                 let ty = &self.body.locals[l.index()].ty;

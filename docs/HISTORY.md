@@ -1208,3 +1208,12 @@ E0407 trên một chỗ kiểu `&!T` nay chỉ cách viết `&!*<chỗ đó>`.
 - Hạt 71–74 (4.000 chương trình; rustc nhận 1.957): bác nhầm 18 trước lô này, 5 sau; 0 nghi sót. Hạt mới 101–103 (6.000 chương trình; rustc nhận 2.885): bác nhầm 4, 0 nghi sót. 1.920 tệp có sẵn: không tệp cũ nào đổi phán quyết.
 - Ba trong 5 ca còn lại (E0404) là phương sai theo tham số của ADT, PHASE2_ADR_DRAFTS §15.4: CHƯA DUYỆT nên không làm ở đây.
 - Sự kiện cũ của M7: ba chương trình mà `*r == x` cũ sẽ "chứng minh" được hợp đồng sai đều bị abort lúc chạy, cả `--checks=all` lẫn `--checks=proven`.
+
+### FLEN (2026-12-25) — `x.d.len()` và `self.i` trong `↓`
+
+- Độ dài của lát/`&str` trong trường là một biến của M7 và M8 (ADR-M8-11). `self.` dùng được trong `↓` và trong điều kiện tự suy biến thể.
+- Oracle mới trong `gt-oblig/tests/field_facts.rs` sinh chương trình ghi trường theo 20 kiểu, cộng nhánh và vòng lặp, rồi chạy trong bộ thông dịch. 6.000 chương trình: 2.246 được chứng minh, 1.544 bị bác, 21.940 lượt chạy hết, 0 âm tính giả.
+- Bắt được khi đọc lại trước lúc đẩy: trường nguyên thứ 65 trở đi của struct trùng số với biến độ dài, khiến `len < 256` được chứng minh sai. Đã tách hàm cấp số; `field_facts_never_leak_to_the_wrong_value` đỏ khi dùng lại cách cũ.
+- 19 chương trình đọc chỉ số trong trường (17 cái đổi trường trước khi đọc) cho cùng kết quả ở `--checks=all` và `--checks=proven`: 16 abort, 2 chạy đúng, 1 bị E0403.
+- 1.926 tệp: không tệp cũ nào đổi phán quyết, 16 tệp bớt ghi chú giữ kiểm. `x.a[k]` với `x.a` là mảng nay được chứng minh vì độ dài nằm ở kiểu.
+- Tắt từng phần (tay): bỏ quên khi ghi trường, hoặc trộn `l.f` với `(*l).f`, thì oracle/hồi quy đỏ. Bỏ `purge` của `Def::Len` hoặc coi mọi `Def::Len` là bằng nhau thì vẫn xanh: MIR luôn đọc độ dài ngay trong khối vừa mượn, nên hai chỗ này chỉ là phòng xa.

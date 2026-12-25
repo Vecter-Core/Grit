@@ -108,6 +108,8 @@ error[E0404]: `t` không sống đủ lâu
 
 Thông báo nhắc `xs.len()` nhưng chưa chỉ rõ trường lồng nhau. Trong `bigint::mul`, lưu `nx ≔ x.d.len();` trước vòng rồi dùng `⟳ i < nx ↓ nx - i`. Bản này qua `rig test`.
 
+Từ FLEN (2026-12-25, ADR-M8-11), `x.d.len()` dùng thẳng được khi `d` là `&[T]`, `&str` hoặc mảng. Trường `Vec` như mẫu trên vẫn phải lưu ra biến: M7 chưa theo dõi độ dài `Vec`.
+
 Hai lưu ý khi viết với edition mặc định của các gói này.
 
 - E0101 với `ƒ f(x:Result<u32,usize>) → Result<u32,usize> ! ∅ { Ok(x?) }`. Thông báo cho biết `?` thuộc edition 2. Gói glob dùng `⌥` và trả sớm khi Err.

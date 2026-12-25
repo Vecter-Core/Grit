@@ -1814,3 +1814,18 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **KHÔNG làm:** gọi tường minh bản mặc định từ bản ghi đè, supertrait, generics của trait.
 
 **Đột biến (tools/mut.py, mọi ca tự động; `docs/MUT_P2_19.jsonl`).** 44 đột biến trên các dòng mới: 29 bị giết, 14 còn sống, 1 không hợp lệ. Còn sống: `traits.rs:165` (`unsize` bị ghi đè ngay sau đó); `traits.rs:202` (impl của trait không tồn tại đã bị bác trước); `gt-term/lib.rs:706,708,709,715` (không gieo instance cụ thể thì vòng "mẫu generic" bên dưới vẫn đưa thân vào đồ thị; lập luận, chưa chứng minh tương đương); tám ca ở `gt-term/lib.rs:727` (điều kiện có từ trước, chỉ thêm `seeded`) mới chạy với bộ `trait_default`, CHƯA KIỂM với bộ gt-term.
+
+## ADR-M8-11 — Độ dài của lát nằm trong trường (2026-12-25; ủy quyền "làm theo bạn thấy tốt nhất")
+
+(Số M8-08 đến M8-10 thuộc PR 60.)
+
+**Bối cảnh.** `⟳ x.i < x.d.len() ↓ x.d.len() - x.i` bị E0702, và `self.i`, `self.d` không dùng được trong `↓`. Gần như mọi bộ phân tích viết bằng struct đều cần cả hai.
+
+**Quyết định.** Mỗi trường kiểu `&[T]`/`&str` có thêm một biến: độ dài của lát nó trỏ tới (`f + FIELD_LEN` trong họ biến trường có sẵn). Biến này theo đúng luật của biến trường nguyên: local bị mượn `&!` thì không có biến; ghi cả local, ghi qua phép chiếu khác, lời gọi hay hết sống thì quên; ghi đúng trường đó thì gán độ dài mới nếu biết (`&x.d[1..]`), không thì quên. Biến tạm giữ tham chiếu lát mang luôn độ dài đó (`Def::Len`) để `x.d.len()` đọc lại được sau khi tạm mượn đã chết. Trường mảng dùng hằng của kiểu.
+Tối đa `FIELD_EXTRA_MAX` = 8 biến loại này, gồm cả trường nguyên của cùng chỗ, được vào zone ngoài ngân sách. Nhờ vậy `x.i < x.d.len()` bỏ được kiểm tra của `x.d[x.i]`.
+
+**Ghi sâu hơn một trường.** Trước đây `x.d[i] ← e` quên mọi trường của `x`. Nay `x.d[i]`, `x.d.g` chỉ quên trường `d`; khi `d` là tham chiếu thì lần ghi rơi vào chỗ nó trỏ tới nên không trường nào của `x` đổi. Con trỏ thô, `Deref` thứ hai, biến thể enum vẫn quên tất cả.
+
+**Vì sao đúng.** Độ dài của lát là một phần của con trỏ béo nằm trong trường, nên nó chỉ đổi khi chính trường bị ghi. Đó là điều kiện mà biến trường nguyên đang dựa vào.
+
+**Không làm.** Trường `Vec` (theo dõi độ dài `Vec` đang ở sau cờ R9, mặc định tắt); trường lồng `x.a.d`; `↓` ở chữ ký hàm.

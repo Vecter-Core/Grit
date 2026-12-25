@@ -24,6 +24,8 @@ use std::sync::Arc;
 pub const ZONE_MAX_VARS: usize = 24;
 /// R9 §6: số chỗ zone thêm (ngoài ngân sách) cho độ dài `Vec` theo dõi được và độ dài lát nối với chúng.
 const VEC_EXTRA_MAX: usize = 8;
+/// ADR-M8-11: số chỗ zone thêm (ngoài ngân sách) cho độ dài của lát nằm trong trường và các trường số nguyên cùng chỗ.
+const FIELD_EXTRA_MAX: usize = 8;
 /// Trần số lần xử lý khối (D20, đo bằng BƯỚC): vượt ⇒ bỏ mọi quan hệ và chạy lại; vẫn vượt ⇒ mọi nghĩa vụ là `Unknown`.
 /// Miền id biến độc lập với số local của thân (để mệnh đề hợp đồng dùng chung giữa hàm và thân hợp đồng của nó):
 /// `[0, LEN_BASE)` giá trị nguyên của local; `LEN_BASE + l` độ dài lát của gốc `l`; `BOOL_BASE + l` nguyên tử bool của local `l`;
@@ -44,32 +46,44 @@ pub const GHOST_BASE: u32 = 1 << 28;
 pub const GHOST_MAX_VARS: usize = 24;
 /// vị từ thuần một đối số trên một local (vd `is_some(&x)`): `PRED_BASE + chỉ_số_vị_từ·1024 + local`
 pub const PRED_BASE: u32 = 7 << 20;
-/// Kiểm kê GĐ1 (2026-11-30): giá trị NGUYÊN của một TRƯỜNG của local `l`: `FIELD_BASE + l·128 + deref·64 + f` — `deref = 0`: `l.f` (local
+/// Kiểm kê GĐ1 (2026-11-30): giá trị NGUYÊN của một TRƯỜNG của local `l`: `FIELD_BASE + l·256 + deref·128 + f` — `deref = 0`: `l.f` (local
 /// theo giá trị), `deref = 1`: `(*l).f` (`l` là tham chiếu `&`/`&!`, KHÔNG con trỏ thô). Chỉ một tầng trường, `f < 64`. Chỉ cho local KHÔNG bị
 /// mượn `&!` (`aliased`): khi đó trường chỉ đổi qua câu lệnh ghi vào CHÍNH local đó (gán cả local, gán qua phép chiếu, đích lời gọi,
 /// StorageLive/Dead, Wipe) — mọi chỗ đó QUÊN mọi biến trường của local (`forget_fields`). Trường kiểu nguyên không có mutability bên trong.
+/// ADR-M8-11: `f + FIELD_LEN` là độ dài của lát/`str` mà trường `f` (kiểu `&[T]`/`&str`) trỏ tới; nó cũng chỉ đổi khi trường bị ghi.
 /// Dải nằm trên dải biến bóng (`GHOST_BASE + id < FIELD_BASE`) và xa mọi dải nguyên tử.
 pub const FIELD_BASE: u32 = 1 << 29;
-/// số local tối đa có biến trường (giữ `FIELD_BASE + l·128 + 127 < 2^30`)
-const FIELD_MAX_LOCAL: usize = 1 << 22;
+/// số trường tối đa có biến; `f + FIELD_LEN` với `f < FIELD_LEN` là biến độ dài của trường `f`
+const FIELD_LEN: u32 = 64;
+/// số local tối đa có biến trường (giữ `FIELD_BASE + l·256 + 255 < 2^30`)
+const FIELD_MAX_LOCAL: usize = 1 << 21;
 
-/// Biến trường của (local, qua deref?, chỉ số trường); `None` ngoài miền (không theo dõi — fail-closed: thiếu thông tin, không sai).
+/// Biến giá trị nguyên của (local, qua deref?, chỉ số trường); `None` ngoài miền (không theo dõi — fail-closed: thiếu thông tin, không sai).
 #[must_use]
 pub fn field_var(l: usize, deref: bool, f: u32) -> Option<VarId> {
-    if l >= FIELD_MAX_LOCAL || f >= 64 {
-        return None;
-    }
-    Some(FIELD_BASE + ((l as u32) << 7) + (u32::from(deref) << 6) + f)
+    (f < FIELD_LEN).then(|| field_slot(l, deref, f))?
+}
+
+/// Biến độ dài của lát mà trường `f` trỏ tới (ADR-M8-11).
+#[must_use]
+pub fn field_len_var(l: usize, deref: bool, f: u32) -> Option<VarId> {
+    (f < FIELD_LEN).then(|| field_slot(l, deref, f + FIELD_LEN))?
+}
+
+/// `slot` là số cuối mà `field_of` trả về.
+fn field_slot(l: usize, deref: bool, slot: u32) -> Option<VarId> {
+    (l < FIELD_MAX_LOCAL && slot < 2 * FIELD_LEN)
+        .then(|| FIELD_BASE + ((l as u32) << 8) + (u32::from(deref) << 7) + slot)
 }
 
 /// Giải mã biến trường: `(local, deref, trường)`.
 #[must_use]
 pub fn field_of(v: VarId) -> Option<(usize, bool, u32)> {
-    if !(FIELD_BASE..FIELD_BASE + ((FIELD_MAX_LOCAL as u32) << 7)).contains(&v) {
+    if !(FIELD_BASE..FIELD_BASE + ((FIELD_MAX_LOCAL as u32) << 8)).contains(&v) {
         return None;
     }
     let o = v - FIELD_BASE;
-    Some(((o >> 7) as usize, (o >> 6) & 1 == 1, o & 63))
+    Some(((o >> 8) as usize, (o >> 7) & 1 == 1, o & 127))
 }
 /// A2 bước 2: số sự kiện tuyến tính tối đa giữ ở một điểm chương trình (vượt ⇒ bỏ sự kiện MỚI; chỉ mất độ chính xác)
 pub const MAX_FACTS: usize = 16;
@@ -697,6 +711,10 @@ enum Def {
     },
     /// biến tạm là `&x` (tham chiếu chia sẻ tới local trần `x`)
     RefOf(usize),
+    /// biến TẠM là tham chiếu lát dài `t` (ADR-M8-11): `x.d.len()` mượn `x.d` vào một tạm chết ngay sau lời gọi, nguyên tử độ dài của tạm chết theo
+    Len {
+        t: Term,
+    },
 }
 
 impl Def {
@@ -705,7 +723,7 @@ impl Def {
         let mut vs = Vec::new();
         let mut at = Vec::new();
         match self {
-            Def::Int { t } => t.vars(&mut vs),
+            Def::Int { t } | Def::Len { t } => t.vars(&mut vs),
             Def::Bool { p } => p.vars(&mut vs, &mut at),
             Def::Chk { res, flag } => {
                 res.vars(&mut vs);
@@ -852,13 +870,18 @@ fn value_def_equiv(env: &Env, have: &Def, want: &Def) -> bool {
     let same =
         |a: &Term, b: &Term| a == b || env.eval_prop(&Prop::Eq(a.clone(), b.clone())) == Tri::Yes;
     match (have, want) {
-        (Def::Int { t: a }, Def::Int { t: b }) => same(a, b),
+        (Def::Int { t: a }, Def::Int { t: b }) | (Def::Len { t: a }, Def::Len { t: b }) => {
+            same(a, b)
+        }
         (Def::Chk { res: a, flag: p }, Def::Chk { res: b, flag: q }) => {
             let known = env.eval_prop(p);
             same(a, b) && (p == q || known != Tri::Maybe && known == env.eval_prop(q))
         }
         // `Bool` có phép so riêng (`bool_def_equiv`); hai loại khác nhau không bao giờ là một định nghĩa
-        (Def::Int { .. } | Def::Chk { .. } | Def::Bool { .. } | Def::RefOf(_), _) => false,
+        (
+            Def::Int { .. } | Def::Chk { .. } | Def::Bool { .. } | Def::RefOf(_) | Def::Len { .. },
+            _,
+        ) => false,
     }
 }
 
@@ -1201,6 +1224,25 @@ impl<'a> Ctx<'a> {
                 }
             }
         }
+        let (fvars, fvars_of) = Self::collect_fields(body, info, &aliased);
+        // ADR-M8-11: độ dài lát trong trường, rồi trường số nguyên của cùng chỗ (`x.i < x.d.len()` ⇒ `x.d[x.i]` trong biên); cũng ngoài ngân sách.
+        if use_zone {
+            let (mut lens, mut ints): (Vec<VarId>, Vec<(VarId, usize, bool)>) = Default::default();
+            let mut of_len: BTreeSet<(usize, bool)> = BTreeSet::new();
+            for v in fvars.keys() {
+                if let Some((l, d, f)) = field_of(*v) {
+                    if f >= FIELD_LEN {
+                        lens.push(*v);
+                        of_len.insert((l, d));
+                    } else {
+                        ints.push((*v, l, d));
+                    }
+                }
+            }
+            ints.retain(|(_, l, d)| of_len.contains(&(*l, *d)));
+            let ints = ints.into_iter().map(|(v, _, _)| v);
+            zvars.extend(lens.into_iter().chain(ints).take(FIELD_EXTRA_MAX));
+        }
         // biến bóng cho biến thể của vòng lặp (M8): thêm vào zone ngoài ZONE_MAX_VARS
         let mut ghosts: BTreeMap<usize, Vec<(VarId, VarId)>> = BTreeMap::new();
         let mut specs: BTreeMap<usize, Vec<LoopSpec>> = BTreeMap::new();
@@ -1261,7 +1303,6 @@ impl<'a> Ctx<'a> {
                 }
             }
         }
-        let (fvars, fvars_of) = Self::collect_fields(body, info, &aliased);
         for t in fvars.values().copied() {
             th.insert(Ty::min(t));
             th.insert(Ty::max(t));
@@ -1302,21 +1343,33 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// Biến trường của một chỗ: `l.f` / `(*l).f` (`l` là tham chiếu, không con trỏ thô) có kiểu nguyên, `l` không bị mượn `&!`.
+    /// Biến trường của một chỗ: `l.f` / `(*l).f` (`l` là tham chiếu, không con trỏ thô) có kiểu nguyên, `l` không bị mượn `&!`. Trường kiểu
+    /// `&[T]`/`&str` cho biến ĐỘ DÀI của nó (ADR-M8-11).
     fn place_field(body: &Body, aliased: &[bool], p: &gt_mir::Place) -> Option<(VarId, Ty)> {
         let l = p.local.index();
         if aliased.get(l).copied().unwrap_or(true) {
             return None;
         }
-        match p.projection.as_slice() {
-            [PlaceElem::Field(f, t)] => Some((field_var(l, false, *f)?, ity(t)?)),
+        let (deref, f, t) = match p.projection.as_slice() {
+            [PlaceElem::Field(f, t)] => Some((false, *f, t)),
             [PlaceElem::Deref, PlaceElem::Field(f, t)]
                 if matches!(body.locals[l].ty, GTy::Ref(..)) =>
             {
-                Some((field_var(l, true, *f)?, ity(t)?))
+                Some((true, *f, t))
             }
             _ => None,
+        }?;
+        if matches!(t, GTy::Ref(_, i) if matches!(**i, GTy::Slice(_) | GTy::Str)) {
+            return Some((field_len_var(l, deref, f)?, Ty::new(64, false)));
         }
+        Some((field_var(l, deref, f)?, ity(t)?))
+    }
+
+    /// ADR-M8-11: biến độ dài của lát mà trường `p` trỏ tới, khi nó được theo dõi.
+    fn field_len(&self, p: &gt_mir::Place) -> Option<Term> {
+        let (v, _) = Self::place_field(self.body, &self.aliased, p)?;
+        let (_, _, f) = field_of(v)?;
+        (f >= FIELD_LEN && self.fvars.contains_key(&v)).then_some(Term::Var(v))
     }
 
     /// Kiểm kê GĐ1: biến trường cần khai báo — mọi chỗ trường nguyên ĐƯỢC ĐỌC trong thân, trường của đích một `Aggregate` (struct/tuple dựng
@@ -1345,12 +1398,27 @@ impl<'a> Ctx<'a> {
                 out.insert(v, t);
             }
         };
+        // `len(x.d)`, `&*x.d`, `&x.d[a..b]`: đọc độ dài của lát trong trường
+        let visit_len = |p: &gt_mir::Place, out: &mut BTreeMap<VarId, Ty>| {
+            let mut whole = &p.projection[..];
+            if let Some((PlaceElem::Subslice { .. }, rest)) = whole.split_last() {
+                whole = rest;
+            }
+            if let Some((PlaceElem::Deref, field)) = whole.split_last() {
+                let field = gt_mir::Place {
+                    local: p.local,
+                    projection: field.to_vec(),
+                };
+                out.extend(Self::place_field(body, aliased, &field));
+            }
+        };
         for bb in &body.blocks {
             for st in &bb.statements {
                 let StatementKind::Assign(dst, rv) = &st.kind else {
                     continue;
                 };
                 match rv {
+                    Rvalue::Ref(_, _, p) | Rvalue::Len(p) => visit_len(p, &mut out),
                     Rvalue::Use(o)
                     | Rvalue::Repeat(o, _)
                     | Rvalue::Cast(o, _)
@@ -1389,7 +1457,7 @@ impl<'a> Ctx<'a> {
                             }
                         }
                     }
-                    Rvalue::Ref(..) | Rvalue::Len(_) | Rvalue::Discriminant(_) => {}
+                    Rvalue::Discriminant(_) => {}
                 }
             }
             if let Some(t) = &bb.terminator {
@@ -1442,6 +1510,39 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    /// Quên biến trường mà lần ghi `p` (sâu hơn một trường) có thể đổi. ADR-M8-11: `l.f[i]`, `l.f.g` chỉ đổi `f`; `(*l.f)[i]` với `f` là tham
+    /// chiếu ghi vào chỗ `f` trỏ tới, không phải ô nhớ của `l`. Phép chiếu khác (con trỏ thô, `Deref` thứ hai, biến thể enum) ⇒ `false`:
+    /// nơi gọi quên tất cả.
+    fn forget_written(&self, st: &mut AState, p: &gt_mir::Place) -> bool {
+        let l = p.local.index();
+        let mut proj = &p.projection[..];
+        if let ([PlaceElem::Deref, rest @ ..], GTy::Ref(..)) = (proj, &self.body.locals[l].ty) {
+            proj = rest;
+        }
+        let deref = proj.len() < p.projection.len();
+        if let [PlaceElem::Field(f, t), rest @ ..] = proj {
+            let inside = |r: &[PlaceElem]| {
+                r.iter()
+                    .all(|e| matches!(e, PlaceElem::Field(..) | PlaceElem::Index(_)))
+            };
+            if inside(rest) {
+                let mine = [field_var(l, deref, *f), field_len_var(l, deref, *f)];
+                for v in mine.into_iter().flatten() {
+                    st.env.forget(v);
+                }
+                self.purge(st, l);
+                return true;
+            }
+            if let ([PlaceElem::Deref, rest @ ..], GTy::Ref(..)) = (rest, t)
+                && inside(rest)
+            {
+                self.purge(st, l);
+                return true;
+            }
+        }
+        false
+    }
+
     fn lname(body: &Body, i: usize) -> String {
         match &body.locals[i].kind {
             LocalKind::User { name, .. } => name.clone(),
@@ -1455,10 +1556,10 @@ impl<'a> Ctx<'a> {
     fn var_name(&self, v: VarId) -> String {
         if let Some((l, d, f)) = field_of(v) {
             let base = Self::lname(self.body, l.min(self.nl.saturating_sub(1)));
-            return if d {
-                format!("(*{base}).{f}")
-            } else {
-                format!("{base}.{f}")
+            let base = if d { format!("(*{base})") } else { base };
+            return match f.checked_sub(FIELD_LEN) {
+                Some(f) => format!("len({base}.{f})"),
+                None => format!("{base}.{f}"),
             };
         }
         if v < LEN_BASE {
@@ -1679,7 +1780,8 @@ impl<'a> Ctx<'a> {
                     // Kiểm kê GĐ1: trường nguyên của local không bị mượn `&!` (biến trường; bị quên ở mọi lần ghi vào local)
                     _ => {
                         let (v, _) = Self::place_field(self.body, &self.aliased, p)?;
-                        self.fvars.contains_key(&v).then_some(Term::Var(v))
+                        let (_, _, f) = field_of(v)?;
+                        (f < FIELD_LEN && self.fvars.contains_key(&v)).then_some(Term::Var(v))
                     }
                 }
             }
@@ -1730,6 +1832,15 @@ impl<'a> Ctx<'a> {
                 .array_len
                 .get(&l)
                 .map(|n| Term::Int(I256::from_u128(u128::from(*n)))),
+            // `x.a` là mảng: độ dài nằm ở kiểu
+            [.., PlaceElem::Field(_, GTy::Array(_, n))] => {
+                Some(Term::Int(I256::from_u128(u128::from(*n))))
+            }
+            // `*x.d`
+            [field @ .., PlaceElem::Deref] => self.field_len(&gt_mir::Place {
+                local: place.local,
+                projection: field.to_vec(),
+            }),
             _ => None,
         }
     }
@@ -1765,7 +1876,9 @@ impl<'a> Ctx<'a> {
         };
         match rv {
             Rvalue::Use(Operand::Copy(q) | Operand::Move(q))
-            | Rvalue::Cast(Operand::Copy(q) | Operand::Move(q), _) => whole(q),
+            | Rvalue::Cast(Operand::Copy(q) | Operand::Move(q), _) => {
+                whole(q).or_else(|| self.field_len(q))
+            }
             Rvalue::Ref(_, _, p) => {
                 let Some((PlaceElem::Subslice { from, to }, rest)) = p.projection.split_last()
                 else {
@@ -1974,10 +2087,14 @@ impl<'a> Ctx<'a> {
                 .enumerate()
                 .filter_map(|(i, o)| {
                     let v = field_var(dst, false, u32::try_from(i).ok()?)?;
-                    if !self.fvars.contains_key(&v) {
+                    let len = field_len_var(dst, false, i as u32)?;
+                    let (v, t) = if self.fvars.contains_key(&v) {
+                        (v, self.term_of(st, o)?)
+                    } else if self.fvars.contains_key(&len) {
+                        (len, self.ref_len(st, &Rvalue::Use(o.clone()))?)
+                    } else {
                         return None;
-                    }
-                    let t = self.term_of(st, o)?;
+                    };
                     let mut vs = Vec::new();
                     t.vars(&mut vs);
                     vs.iter()
@@ -2244,6 +2361,14 @@ impl<'a> Ctx<'a> {
         }
         if let Some(d) = new_def {
             st.defs.insert(dst, d);
+        } else if let Some((_, Some(t))) = new_len
+            && matches!(self.body.locals[dst].kind, LocalKind::Temp)
+            && term_nodes(&t) <= MAX_DEF_NODES
+        {
+            let d = Def::Len { t };
+            if !d.locals(self).contains(&dst) {
+                st.defs.insert(dst, d);
+            }
         }
         for p in &lin_facts {
             self.add_fact(st, p, true);
@@ -2275,22 +2400,29 @@ impl<'a> Ctx<'a> {
                 } else {
                     // ghi qua trường/deref: các local nguyên được theo dõi KHÔNG bị mượn `&!` nên không bị ảnh hưởng; biến TRƯỜNG của chính
                     // local này thì đổi (Kiểm kê GĐ1). Ghi ĐÚNG MỘT trường `l.f ← e` / `(*l).f ← e`: chỉ ô đó đổi (các trường khác là ô nhớ
-                    // rời) ⇒ gán chính xác `e` (tính theo giá trị CŨ, như `x ← x - 1`) hoặc quên riêng biến đó; mọi phép chiếu khác ⇒ quên
-                    // MỌI biến trường của `l`. Định nghĩa/sự kiện nhắc tới trường của `l` luôn bị xoá (`purge`).
+                    // rời) ⇒ gán chính xác `e` (tính theo giá trị CŨ, như `x ← x - 1`) hoặc quên riêng biến đó; phép chiếu khác ⇒ xem
+                    // `forget_written`. Định nghĩa/sự kiện nhắc tới trường của `l` luôn bị xoá (`purge`).
                     let l = p.local.index();
                     match Self::place_field(self.body, &self.aliased, p) {
                         Some((v, _)) => {
                             if self.fvars.contains_key(&v) {
-                                match rv {
-                                    Rvalue::Use(o) => match self.term_of(st, o) {
-                                        Some(t) => st.env.assign(v, &t),
-                                        None => st.env.forget(v),
-                                    },
-                                    _ => st.env.forget(v),
+                                let is_len =
+                                    matches!(field_of(v), Some((_, _, f)) if f >= FIELD_LEN);
+                                let t = if is_len {
+                                    self.ref_len(st, rv)
+                                } else if let Rvalue::Use(o) = rv {
+                                    self.term_of(st, o)
+                                } else {
+                                    None
+                                };
+                                match t {
+                                    Some(t) => st.env.assign(v, &t),
+                                    None => st.env.forget(v),
                                 }
                             }
                             self.purge(st, l);
                         }
+                        None if self.forget_written(st, p) => {}
                         _ => self.forget_fields(st, l),
                     }
                     // V3-12d: ghi qua phép chiếu đổi giá trị của `l` ⇒ nguyên tử vị từ thuần trên `l` (và nguyên tử bool của `l`) cũ phải bị xoá
@@ -2589,10 +2721,10 @@ impl<'a> Ctx<'a> {
                 continue;
             }
             let l = p.local.index();
-            let mine = match (d, st.defs.get(&l)) {
-                (true, Some(Def::RefOf(x))) => field_var(*x, false, f),
-                _ => field_var(l, d, f),
-            };
+            let mut mine = field_slot(l, d, f);
+            if let (true, Some(Def::RefOf(x))) = (d, st.defs.get(&l)) {
+                mine = field_slot(*x, false, f);
+            }
             if let Some(m) = mine
                 && self.fvars.contains_key(&m)
             {
@@ -3172,7 +3304,10 @@ impl<'a> Ctx<'a> {
                             && let Some(atom) = self.slice_atom.get(&a.local.index())
                             && self.tracked(d)
                         {
-                            let t = Term::Var(*atom);
+                            let mut t = Term::Var(*atom);
+                            if let Some(Def::Len { t: known }) = s.defs.get(&a.local.index()) {
+                                t = known.clone();
+                            }
                             s.env.assign(d as VarId, &t);
                             s.defs.insert(d, Def::Int { t });
                         }
