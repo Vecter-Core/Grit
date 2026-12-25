@@ -110,6 +110,14 @@ fn accepted_programs_never_run_out_of_fuel() {
             (true, true, _) => unreachable!(),
         };
         *tally.entry(key).or_default() += 1;
+        if p.var_step {
+            let k = if accepted {
+                "bước biến: chấp nhận"
+            } else {
+                "bước biến: bác"
+            };
+            *tally.entry(k).or_default() += 1;
+        }
         if p.src.contains("□ BOUND") {
             let k = if accepted {
                 "□: chấp nhận"
@@ -151,6 +159,10 @@ fn accepted_programs_never_run_out_of_fuel() {
     assert!(
         get("□: chấp nhận") >= 50 && get("□: bác") >= 100,
         "thiếu chương trình có cận □ được chấp nhận hoặc bị bác"
+    );
+    assert!(
+        get("bước biến: chấp nhận") >= 40 && get("bước biến: bác") >= 100,
+        "thiếu vòng có bước là biến được chấp nhận hoặc bị bác"
     );
     for c in ["E0701", "E0702", "E0703"] {
         assert!(
