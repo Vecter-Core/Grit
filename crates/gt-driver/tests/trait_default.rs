@@ -514,3 +514,28 @@ fn a_default_predicate_over_an_atomic_keeps_the_precondition_check() {
     let r = gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(30)));
     assert_ne!(r.end, RunEnd::Normal, "⊳ sai mà chạy bình thường");
 }
+
+/// Bot review PR 59: chọn thân mặc định phải ép đầu đề impl như chọn phương thức viết tay (trước đây xanh rồi ICE E9901 ở codegen).
+#[test]
+fn choosing_a_default_method_commits_the_impl_header() {
+    let head = "⊏ N { ƒ one(&self) → u64 ! ∅ { 1u64 } }\n▢ W<T> { t: T }\n";
+    let main = "ƒ main() → u64 ! ∅ { w ≔ W { t: 3 }; w.one() }\n";
+    run(&format!("{head}⊐ N for W<u8> {{ }}\n{main}"), 1);
+    let two = format!("{head}⊐ N for W<u8> {{ }}\n⊐ N for W<u16> {{ }}\n{main}");
+    assert_eq!(errors(&two, 2), ["E0309"]);
+    let bound = format!(
+        "⊏ Mark {{ ƒ m(&self) → u64 ! ∅; }}\n{head}⊐ Mark for u8 {{ ƒ m(&self) → u64 ! ∅ {{ 0u64 }} }}\n⊐<T: Mark> N for W<T> {{ }}\n{main}"
+    );
+    assert!(!errors(&bound, 2).is_empty(), "{bound}");
+}
+
+/// FB-FNTRAIT-1 áp cho impl viết tay; impl thừa kế thân mặc định không có thân để kiểm ⇒ thân mặc định không được mang kiểu hàm nhắc `Self`.
+#[test]
+fn a_default_method_may_not_take_a_function_type_that_mentions_self() {
+    for sig in ["f: ƒ(&i32) → Self ! ∅", "f: Option<ƒ(&i32) → Self ! ∅>"] {
+        let src = format!(
+            "⊏ Tr {{ ƒ mk(&self, {sig}) → u64 ! ∅ {{ 1u64 }} }}\nƒ main() → u64 ! ∅ {{ 1u64 }}\n"
+        );
+        assert_eq!(errors(&src, 2), ["E0311"], "{src}");
+    }
+}
