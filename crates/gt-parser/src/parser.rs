@@ -1016,13 +1016,25 @@ impl Parser {
                 let mstart = self.start();
                 let docs = self.parse_docs();
                 let sig = self.parse_fn_sig()?;
-                self.expect(&TokenKind::Semi, "`;` sau chữ ký trong trait")?;
+                let body = if self.edition >= 2 && self.at(&TokenKind::LBrace) {
+                    Some(self.parse_block()?)
+                } else {
+                    self.expect(&TokenKind::Semi, "`;` sau chữ ký trong trait")?;
+                    None
+                };
+                let default = body.map(|body| {
+                    Box::new(FnItem {
+                        sig: sig.clone(),
+                        body,
+                    })
+                });
                 let id = self.id();
                 members.push(TraitMember {
                     id,
                     span: self.span_from(mstart),
                     docs,
                     sig,
+                    default,
                 });
             }
             Ok(())

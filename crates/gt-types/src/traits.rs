@@ -1,5 +1,5 @@
 //! Impl, ràng buộc trait, `is_copy`, phân giải phương thức (ADR-018 §2).
-use crate::collect::{Env, FnSigInfo, GParam, ImplDef, Lang};
+use crate::collect::{Env, FnSigInfo, GParam, ImplDef, Lang, TraitDef};
 use crate::infer::InferCtx;
 use crate::ty::{ParamId, SELF_INDEX, Ty};
 use gt_ast::SelfKind;
@@ -171,6 +171,51 @@ impl Env<'_> {
         }
     }
 
+    /// Đầu đề của `imp` khớp `u` và ràng buộc của nó thoả (chạy trong `probe`).
+    fn header_holds(&self, inf: &mut InferCtx, imp: &ImplDef, u: &Ty, scope: &[Bound]) -> bool {
+        let Some(args) = self.match_header(inf, imp, u) else {
+            return false;
+        };
+        for (ty, tr) in bounds_of(&imp.generics, &args) {
+            let ty = inf.resolve(&ty);
+            // Nghĩa vụ chưa rõ vẫn được kiểm lại trong finish.
+            if !ty.has_infer() && !self.db.satisfies_bound(inf, &ty, tr, scope, 0) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Ứng viên "gọi qua trait": chọn impl (hoặc thân mặc định) hoãn tới lúc thu thập instance.
+    fn trait_pick(
+        &self,
+        infer: &mut InferCtx,
+        trait_def: DefId,
+        member: usize,
+        td: &TraitDef,
+        u: &Ty,
+    ) -> Pick {
+        let m = &td.members[member];
+        let targs = fresh_args(infer, &m.generics);
+        let sub = |t: &Ty| subst_with(&Self::subst_self(t, td.node, u), &m.generics, &targs);
+        Pick {
+            res: MethodRes::TraitMethod {
+                trait_def,
+                member,
+                self_ty: u.clone(),
+            },
+            self_kind: m.self_kind,
+            derefs: 0,
+            unsize: false,
+            recv_self: u.clone(),
+            params: m.params.iter().map(&sub).collect(),
+            ret: sub(&m.ret),
+            effects: m.effects.clone(),
+            bounds: bounds_of(&m.generics, &targs),
+            generics: targs,
+        }
+    }
+
     fn lookup_chain(
         &self,
         infer: &mut InferCtx,
@@ -190,21 +235,35 @@ impl Env<'_> {
                 let Some(mi) = imp.members.iter().position(|m| m.name == name) else {
                     continue;
                 };
-                if infer.probe(|inf| {
-                    let Some(args) = self.match_header(inf, imp, u) else {
-                        return false;
-                    };
-                    for (ty, tr) in bounds_of(&imp.generics, &args) {
-                        let ty = inf.resolve(&ty);
-                        // Nghĩa vụ chưa rõ vẫn được kiểm lại trong finish.
-                        if !ty.has_infer() && !self.db.satisfies_bound(inf, &ty, tr, scope, 0) {
-                            return false;
-                        }
-                    }
-                    true
-                }) {
+                if infer.probe(|inf| self.header_holds(inf, imp, u, scope)) {
                     candidates.push((imp, mi));
                 }
+            }
+            // C': thân mặc định của trait mà impl khớp không tự viết (ADR-P2-19): phân giải như gọi qua trait
+            // impl đứng sau từng ứng viên của C' (cùng chỉ số trong `picks`, C' chạy trước C)
+            let mut default_impls = Vec::new();
+            for imp in &self.db.impls {
+                let Some(tr) = &imp.trait_ref else { continue };
+                let Some(td) = self.db.traits.get(&tr.trait_def) else {
+                    continue;
+                };
+                let Some(mi) = td
+                    .members
+                    .iter()
+                    .position(|m| m.name == name && td.defaults.contains(&m.node))
+                else {
+                    continue;
+                };
+                if imp.members.iter().any(|m| m.name == name)
+                    || scope
+                        .iter()
+                        .any(|b| b.trait_def == tr.trait_def && infer.resolve(&b.ty) == *u)
+                    || !infer.probe(|inf| self.header_holds(inf, imp, u, scope))
+                {
+                    continue;
+                }
+                picks.push(self.trait_pick(infer, tr.trait_def, mi, td, u));
+                default_impls.push(imp);
             }
             // C: ràng buộc trên tham số kiểu
             if let Ty::Param(_) = u {
@@ -215,33 +274,13 @@ impl Env<'_> {
                     if let Some(td) = self.db.traits.get(&b.trait_def)
                         && let Some(mi) = td.members.iter().position(|m| m.name == name)
                     {
-                        let m = &td.members[mi];
-                        let targs = fresh_args(infer, &m.generics);
-                        let sub = |t: &Ty| {
-                            subst_with(&Self::subst_self(t, td.node, u), &m.generics, &targs)
-                        };
                         // Cả hai đường đã chọn cùng tên thành viên. Thứ tự trong impl có thể khác trait.
                         candidates.retain(|(imp, _)| {
                             imp.trait_ref
                                 .as_ref()
                                 .is_none_or(|tr| tr.trait_def != b.trait_def)
                         });
-                        picks.push(Pick {
-                            res: MethodRes::TraitMethod {
-                                trait_def: b.trait_def,
-                                member: mi,
-                                self_ty: u.clone(),
-                            },
-                            self_kind: m.self_kind,
-                            derefs: 0,
-                            unsize: false,
-                            recv_self: u.clone(),
-                            params: m.params.iter().map(&sub).collect(),
-                            ret: sub(&m.ret),
-                            effects: m.effects.clone(),
-                            bounds: bounds_of(&m.generics, &targs),
-                            generics: targs,
-                        });
+                        picks.push(self.trait_pick(infer, b.trait_def, mi, td, u));
                     }
                 }
             }
@@ -266,7 +305,17 @@ impl Env<'_> {
             }
             let mut pick = match (candidates.as_slice(), picks.len()) {
                 ([], 0) => continue,
-                ([], 1) => picks.remove(0),
+                ([], 1) => {
+                    let mut pick = picks.remove(0);
+                    // như phương thức viết tay: chọn rồi thì ép đầu đề impl (giải biến suy luận) và ghi ràng buộc của impl
+                    if let Some(imp) = default_impls.first() {
+                        let args = self
+                            .match_header(infer, imp, u)
+                            .ok_or_else(|| format!("không thể xác nhận impl cho `{name}`"))?;
+                        pick.bounds.extend(bounds_of(&imp.generics, &args));
+                    }
+                    pick
+                }
                 ([(imp, mi)], 0) => self
                     .try_impl_member(infer, imp, *mi, u)
                     .ok_or_else(|| format!("không thể xác nhận impl cho `{name}`"))?,

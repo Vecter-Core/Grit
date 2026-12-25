@@ -433,7 +433,7 @@ impl<'t> Walker<'t> {
                     self.site = format!("{base}::{}", m.sig.name.name);
                     self.ordinal = 0;
                     let keep = self.generics.len();
-                    self.fn_like(&m.sig, None, m.id, true);
+                    self.fn_like(&m.sig, m.default.as_ref().map(|f| &f.body), m.id, true);
                     self.generics.truncate(keep);
                 }
             }

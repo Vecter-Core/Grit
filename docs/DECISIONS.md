@@ -1792,3 +1792,21 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Kiểm chứng.** `gt-term/tests/subslice.rs` (3 ca đỏ trước khi sửa; ca âm: `&s[0..]`, `&s[..len]`, `&*s`, `&s[k..]`, chia đôi khi độ dài có thể là 1, gán lại bằng lát gốc). So `--checks=all` với `--checks=proven` trên chương trình ngẫu nhiên có lát con, gán lại và đọc chỉ số: 6 000 chương trình sinh ra, không lệch.
 Đột biến (`tools/mut.py`, `docs/MUT_M8_07.jsonl`, 100% tự động): 11, bắt 7, sống 4 lúc đo. Ba cái nằm trên dòng `retain_atoms` cũ (không phải mã mới). Cái còn lại (`!q.projection.is_empty()` → `false`, không đúng đắn: lấy độ dài lát ngoài cho phần tử) đã được thêm ca giết (`t ≔ v[0]`).
+
+## ADR-P2-19 — Edition 2, lô 7: phương thức mặc định trong trait (2026-12-24; win chọn "Làm cả hai" trên thẻ quyết định)
+
+**Bối cảnh.** `⊏ T { ƒ m(self: &Self) → u64 ! ∅ { … } }` bị E0101; mỗi `⊐` phải viết lại cùng một thân.
+
+**Cú pháp (CHỈ edition ≥ 2, không thêm ký hiệu).** Thành viên trait là `chữ_ký ;` (như cũ) hoặc `chữ_ký { thân }`. Edition 1 giữ lỗi cũ.
+
+**Ngữ nghĩa.** `⊐ T for X` không viết `m` thì `x.m()` chạy thân mặc định với `Self = X`; impl viết `m` thì bản của impl thắng, kể cả khi chính bản mặc định khác gọi `self.m()`. Thiếu hàm KHÔNG có thân vẫn E0311.
+
+**Cách hạ (khác đề xuất "chép vào mỗi impl").** Thân mặc định là MỘT hàm generic theo `Self` với ràng buộc `Self: T`; `resolve_trait_method` trả (nút thành viên trait, `[X] ++ đối số của phương thức`) khi impl được chọn không có `m`. Lý do bỏ cách chép: (1) thân chép vào impl sẽ phân giải tên theo module của impl, không phải của trait; (2) thân không impl nào dùng sẽ không được kiểm; (3) mỗi bản chép cần một bộ `NodeId` riêng vì bảng kiểu khoá theo nút. Với cách này thân được kiểm đúng một lần (kiểu, mượn, hiệu ứng) như hàm generic, và đơn hình hoá sinh bản cho từng kiểu.
+
+**Kiểm dừng.** Mỗi impl cụ thể không viết `m` được gieo một instance của thân mặc định (kiểm như viết tay, kể cả khi chưa ai gọi). Các tầng xấp xỉ "mọi impl" (đồ thị bảo thủ, `spawn` trong hợp đồng, hàm thuần của hợp đồng) dùng chung `TypeDb::trait_method_nodes`, gồm cả thân mặc định. Đồ thị instance đi qua `resolve_trait_method` nên cạnh tới bản mặc định và từ bản mặc định tới bản ghi đè được thấy. Đồ thị nút bảo thủ (khi không dựng được đồ thị instance) phải thêm thân mặc định vào tập đích của lời gọi trait. Đệ quy đi qua bản mặc định bị đối xử như đệ quy qua impl viết tay: phải bị bác trừ khi khai `div`.
+
+**Giới hạn bản đầu (fail-closed).** Thành viên trait có thân không được mang hợp đồng `⊳ ⊲ ⋈` (E0311): hàm gọi qua trait không có điểm gọi để kiểm `⊳`. Trait trong lib/core và prelude không dùng.
+
+**KHÔNG làm:** gọi tường minh bản mặc định từ bản ghi đè, supertrait, generics của trait.
+
+**Đột biến (tools/mut.py, mọi ca tự động; `docs/MUT_P2_19.jsonl`).** 44 đột biến trên các dòng mới: 29 bị giết, 14 còn sống, 1 không hợp lệ. Còn sống: `traits.rs:165` (`unsize` bị ghi đè ngay sau đó); `traits.rs:202` (impl của trait không tồn tại đã bị bác trước); `gt-term/lib.rs:706,708,709,715` (không gieo instance cụ thể thì vòng "mẫu generic" bên dưới vẫn đưa thân vào đồ thị; lập luận, chưa chứng minh tương đương); tám ca ở `gt-term/lib.rs:727` (điều kiện có từ trước, chỉ thêm `seeded`) mới chạy với bộ `trait_default`, CHƯA KIỂM với bộ gt-term.
