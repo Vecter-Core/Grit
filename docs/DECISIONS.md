@@ -1753,3 +1753,13 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Kiểm chứng.** `gt-term/tests/subslice.rs` (3 ca đỏ trước khi sửa; ca âm: `&s[0..]`, `&s[..len]`, `&*s`, `&s[k..]`, chia đôi khi độ dài có thể là 1, gán lại bằng lát gốc). So `--checks=all` với `--checks=proven` trên chương trình ngẫu nhiên có lát con, gán lại và đọc chỉ số: 6 000 chương trình sinh ra, không lệch.
 Đột biến (`tools/mut.py`, `docs/MUT_M8_07.jsonl`, 100% tự động): 11, bắt 7, sống 4 lúc đo. Ba cái nằm trên dòng `retain_atoms` cũ (không phải mã mới). Cái còn lại (`!q.projection.is_empty()` → `false`, không đúng đắn: lấy độ dài lát ngoài cho phần tử) đã được thêm ca giết (`t ≔ v[0]`).
+
+## ADR-M8-08 — Cận vòng lặp là một thương (2026-12-25; lệnh coordinator: mục tiếp theo trong khảo sát từ chối oan)
+
+**Bối cảnh.** `⟳ i < n / 2 { … i ← i + 1 }` (vòng đảo mảng) bị E0701, ghi `↓ n - i` thì E0702. Tạm chứa `n / 2` chết (`StorageDead`) trước khi rẽ nhánh, nên định nghĩa của điều kiện `i < t` bị xoá cùng nó.
+
+**Quyết định.**
+1. (M7) `StorageDead` của tạm là đích của `/`, `%` mà còn được một định nghĩa khác nhắc tới thì không quên. `StorageLive`/phép gán kế tiếp vẫn quên như cũ.
+2. (M8) Vòng không có `↓`: điều kiện `a < x / c` hoặc `a <= x / c` (`c` là literal ≥ 1) thêm ứng viên `x − a` (`+1` cho `<=`). Chỉ là ứng viên, M7 vẫn phải chứng minh.
+
+**Vì sao đúng.** (1) sự kiện về giá trị cuối của tạm vẫn đúng cho tới khi nó được gán lại. (2) ứng viên không mang thẩm quyền chứng minh.
