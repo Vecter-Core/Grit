@@ -1,0 +1,5 @@
+// expect: fail E0702
+// note: lát trong trường bị thay trong thân: `x.d.len()` không còn là số cũ.
+▢ X<'a> { d: &'a [u8], i: usize }
+ƒ a<'a>(x: &!X<'a>, big: &'a [u8]) ! ∅ { ⟳ x.i < x.d.len() ↓ x.d.len() - x.i { x.d ← big; x.i ← x.i + 1; } }
+ƒ main() ! ∅ { }

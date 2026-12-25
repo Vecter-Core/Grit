@@ -1,0 +1,41 @@
+// expect: pass
+// note: `x.d.len()` với `d` là lát hoặc `&str` là một biến như `x.n`: dùng được trong `↓`, trong điều kiện vòng, và chứng minh được chỉ số `x.d[x.i]`.
+▢ Cur<'a> { d: &'a [u8], i: usize }
+ƒ sum(x: Cur) → u32 ! ∅ {
+  μi ≔ 0usize;
+  μs ≔ 0u32;
+  ⟳ i < x.d.len() ↓ x.d.len() - i { s ← s +% (x.d[i] as u32); i ← i + 1; }
+  s
+}
+⊐<'a> Cur<'a> {
+  ƒ count(&!self, b: u8) → u32 ! ∅ {
+    μn ≔ 0u32;
+    ⟳ self.i < self.d.len() ↓ self.d.len() - self.i { ⎇ self.d[self.i] == b { n ← n +% 1; } ⇝ { } self.i ← self.i + 1; }
+    n
+  }
+  ƒ skip(&!self, b: u8) ! ∅ { ⟳ self.i < self.d.len() ∧ self.d[self.i] == b { self.i ← self.i + 1; } }
+}
+▢ Rest<'a> { d: &'a [u8], seen: u32 }
+ƒ drain(r: &!Rest) ! ∅ { ⟳ r.d.len() > 0usize ↓ r.d.len() { r.d ← &r.d[1..]; r.seen ← r.seen +% 1; } }
+▢ Text<'a> { s: &'a str }
+ƒ chars(t: &Text) → usize ! ∅ { μi ≔ 0usize; ⟳ i < t.s.len() ↓ t.s.len() - i { i ← i + 1; } i }
+▢ Buf { d: [u8; 4], i: usize }
+ƒ fill(x: &!Buf) ! ∅ { ⟳ x.i < x.d.len() ↓ x.d.len() - x.i { x.d[x.i] ← 7u8; x.i ← x.i + 1; } }
+▢ Out<'a> { d: &!'a [u8], i: usize }
+ƒ put(x: &!Out) ! ∅ { ⟳ x.i < x.d.len() ↓ x.d.len() - x.i { x.d[x.i] ← 9u8; x.i ← x.i + 1; } }
+ƒ main() → i32 ! ∅ {
+  data ≔ [1u8, 1u8, 2u8, 1u8];
+  a ≔ sum(Cur { d: &data, i: 0usize });
+  μc ≔ Cur { d: &data, i: 0usize };
+  c.skip(1u8);
+  at ≔ c.i;
+  b ≔ c.count(1u8);
+  μr ≔ Rest { d: &data, seen: 0u32 };
+  drain(&!r);
+  μbuf ≔ Buf { d: [0u8; 4], i: 1usize };
+  fill(&!buf);
+  μo ≔ [0u8; 3];
+  put(&!Out { d: &!o, i: 1usize });
+  written ≔ buf.d[0] == 0u8 ∧ buf.d[3] == 7u8 ∧ o[0] == 0u8 ∧ o[2] == 9u8;
+  ⎇ written ∧ a == 5u32 ∧ at == 2usize ∧ b == 1u32 ∧ r.seen == 4u32 ∧ chars(&Text { s: "abc" }) == 3usize { 0 } ⇝ { 1 }
+}

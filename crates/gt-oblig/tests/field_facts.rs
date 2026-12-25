@@ -65,6 +65,154 @@ fn stmts(r: &mut Rng, depth: u32, id: &mut u32, out: &mut String) {
     }
 }
 
+/// ADR-M8-11: như `stmts`, cho ĐỘ DÀI của lát trong trường (`w.d.len()`).
+fn len_stmts(r: &mut Rng, depth: u32, id: &mut u32, out: &mut String) {
+    for _ in 0..1 + r.below(3) {
+        let c = r.below(6);
+        let s = match r.below(if depth < 2 { 23 } else { 20 }) {
+            0 => "w.d ← s;".to_string(),
+            1 => "w.e ← s;".to_string(),
+            2 => "w.d ← w.e;".to_string(),
+            3 => "w.e ← w.d;".to_string(),
+            4 => "w.d ← &w.d[1..];".to_string(),
+            5 => format!("w.d ← &w.d[..{}];", r.below(4)),
+            6 => format!("w ← Ln {{ d: w.e, e: w.d, b: [0u8; 3], i: {c}usize }};"),
+            7 => "set(&!w, s);".to_string(),
+            8 => {
+                *id += 1;
+                format!("q{id} ≔ &!w.d; *q{id} ← s;")
+            }
+            9 => format!("⎇ w.d.len() <= {c}usize {{ ⏎ 0i32; }}"),
+            10 => "w.d ← same(w.e);".to_string(),
+            11 => {
+                *id += 1;
+                format!("t{id} ≔ w.d; w.d ← s; w.e ← &t{id}[..];")
+            }
+            12 => {
+                *id += 1;
+                format!("n{id} ≔ w.d.len(); w.d ← w.e; ⎇ n{id} <= {c}usize {{ ⏎ 0i32; }}")
+            }
+            13 => ["w.i ← w.d.len();", "w.i ← w.i / 2;", "w.i ← w.e.len() / 2;"]
+                [r.below(3) as usize]
+                .to_string(),
+            14 => {
+                *id += 1;
+                format!("q{id} ≔ &!w; q{id}.d ← q{id}.e;")
+            }
+            15 => {
+                format!("w.i ← (⎇ s.len() > {c}usize {{ w.d }} ⇝ {{ w.e }}).len();")
+            }
+            16 => "w.i ← ({ w.d ← w.e; w.d }).len();".to_string(),
+            17 => {
+                *id += 1;
+                format!("w.i ← ({{ t{id} ≔ w.d; w.d ← s; t{id} }}).len() / 2;")
+            }
+            18 => "w.b[w.i % 3] ← 7u8;".to_string(),
+            19 => format!("w.b[{}] ← 1u8; w.i ← w.b.len();", c % 3),
+            20 | 21 => {
+                let (mut t, mut e) = (String::new(), String::new());
+                len_stmts(r, depth + 1, id, &mut t);
+                len_stmts(r, depth + 1, id, &mut e);
+                let f = ["w.d.len()", "w.e.len()", "w.i"][r.below(3) as usize];
+                format!("⎇ {f} > {c}usize {{ {t} }} ⇝ {{ {e} }}")
+            }
+            _ => {
+                let mut t = String::new();
+                *id += 1;
+                let i = *id;
+                len_stmts(r, depth + 1, id, &mut t);
+                format!("⟳ i{i} in 0..2 {{ {t} }}")
+            }
+        };
+        out.push_str(&s);
+        out.push(' ');
+    }
+}
+
+fn len_program(r: &mut Rng) -> String {
+    let k = r.below(4);
+    let mut body = String::new();
+    len_stmts(r, 0, &mut 0, &mut body);
+    let call = ["needr(&w)", "need(w)", "needi(&w)"][r.below(3) as usize];
+    let tail = if call == "needi(&w)" && r.below(4) > 0 {
+        let c = r.below(4);
+        format!("w.i ← {c}usize; ⎇ w.i < w.d.len() {{ {call} }} ⇝ {{ 0i32 }}")
+    } else if r.below(2) == 0 {
+        format!(
+            "⎇ w.d.len() > {}usize {{ {call} }} ⇝ {{ 0i32 }}",
+            (k + r.below(3)).saturating_sub(1)
+        )
+    } else {
+        call.to_string()
+    };
+    let guard = format!("⎇ v.d.len() > {k}usize {{ 1i32 }} ⇝ {{ 1000i32 }}");
+    format!(
+        "▢ Ln<'a> {{ d: &'a [u8], e: &'a [u8], b: [u8; 3], i: usize }}\n\
+         ƒ need(v: Ln) → i32 ! ∅ ⊳ v.d.len() > {k}usize {{ {guard} }}\n\
+         ƒ needr(v: &Ln) → i32 ! ∅ ⊳ v.d.len() > {k}usize {{ {guard} }}\n\
+         ƒ needi(v: &Ln) → i32 ! ∅ ⊳ v.i < v.d.len() {{ ⎇ v.i < v.d.len() {{ 1i32 }} ⇝ {{ 1000i32 }} }}\n\
+         ƒ set<'a>(v: &!Ln<'a>, s: &'a [u8]) ! ∅ {{ v.d ← s; }}\n\
+         ƒ same<'a>(s: &'a [u8]) → &'a [u8] ! ∅ {{ s }}\n\
+         ƒ go<'a>(d: &'a [u8], s: &'a [u8]) → i32 ! ∅ {{ μw ≔ Ln {{ d: d, e: s, b: [0u8; 3], i: 0usize }}; {body}{tail} }}\n\
+         ƒ run(a: usize, b: usize) → i32 ! ∅ {{ all ≔ [0u8; 9]; go(&all[..a], &all[..b]) }}\n"
+    )
+}
+
+#[test]
+fn proved_field_length_preconditions_never_fail_in_the_interpreter() {
+    let mut r = Rng(0x1E46_7D11);
+    let n: u64 = std::env::var("GT_FIELD_PROGRAMS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(400);
+    let (mut red, mut proved, mut ran) = (0u64, 0u64, 0u64);
+    for case in 0..n {
+        let src = len_program(&mut r);
+        let (t, m) = common::mir(&src);
+        assert!(
+            m.report.diagnostics.is_empty(),
+            "ca {case}: M5 {:?}\n{src}",
+            common::mir_codes(&m)
+        );
+        let o = analyze_program(&t, &m, &mut ZoneProver::new(24));
+        let codes: Vec<&str> = o
+            .report
+            .diagnostics
+            .iter()
+            .map(|d| d.code.as_str())
+            .collect();
+        if codes.iter().any(|c| c.starts_with('E')) {
+            red += 1;
+            continue;
+        }
+        proved += u64::from(!codes.contains(&"N0901"));
+        let after = MirOutput {
+            report: gt_diag::Diagnostics::new(1).finish(),
+            bodies: o.bodies.clone(),
+            keys: m.keys.clone(),
+        };
+        for (a, b) in [(0i128, 0i128), (0, 5), (1, 9), (3, 3), (5, 1), (9, 0)] {
+            let arg = |x| V::Int(x, gt_types::IntTy::Usize);
+            let out = Interp::new(&after, 1_000_000).call_key("main::run", vec![arg(a), arg(b)]);
+            match out {
+                Outcome::Value(V::Int(v, _)) => {
+                    ran += 1;
+                    assert!(
+                        v < 1000,
+                        "ÂM TÍNH GIẢ ca {case} (a={a}, b={b}): M7 chứng minh `⊳` sai\n{src}"
+                    );
+                }
+                Outcome::Abort(k) if k == "precondition" || k == "slice_range" => {}
+                other => panic!("ca {case} (a={a}, b={b}): {other:?}\n{src}"),
+            }
+        }
+    }
+    eprintln!("field_len: {n} ct — đỏ {red}, chứng minh {proved}, lượt chạy hết {ran}");
+    assert!(proved * 10 >= n, "quá ít ca chứng minh: {proved}/{n}");
+    assert!(red * 10 >= n, "quá ít ca đỏ: {red}/{n}");
+    assert!(ran >= n, "quá ít lượt chạy hết: {ran}");
+}
+
 fn program(r: &mut Rng, copy: bool) -> String {
     let k = r.below(5) as i64;
     let mut body = String::new();
@@ -255,4 +403,11 @@ fn field_facts_never_leak_to_the_wrong_value() {
         "{BX}▢ Big {{ {fields}}}\nƒ f(a: Big, b: Bx) → i32 ! ∅ {{ ⎇ a.f128 > 5 ∧ a.f64 > 5 ∧ a.f65 > 5 {{ need(b) }} ⇝ {{ 0i32 }} }}\n"
     );
     assert_eq!(verdict(&big), vec!["E0902"], "struct 130 trường");
+    // trường nguyên thứ 65 không được đặt kiểu cho biến độ dài của trường 0 (cùng số `0 + FIELD_LEN`)
+    let ints: String = (1..=64).map(|i| format!("f{i}: u8, ")).collect();
+    let init: String = (1..=64).map(|i| format!("f{i}: 0u8, ")).collect();
+    let wide = format!(
+        "▢ W<'a> {{ d: &'a [u8], {ints}}}\nƒ need(n: usize) → usize ! ∅ ⊳ n < 256 {{ n }}\nƒ f<'a>(v: W<'a>, d: &'a [u8]) → usize ! ∅ {{ μw ≔ v; n ≔ need(w.d.len()); w ← W {{ d: d, {init}}}; n +% (w.f1 as usize) }}\n"
+    );
+    assert_eq!(verdict(&wide), vec!["N0901"], "{wide}");
 }

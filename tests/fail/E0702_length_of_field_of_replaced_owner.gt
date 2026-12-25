@@ -1,0 +1,5 @@
+// expect: fail E0702
+// note: gán lại cả `x` đổi luôn độ dài của trường.
+▢ X<'a> { d: &'a [u8], i: usize }
+ƒ a<'a>(p: X<'a>, q: &'a [u8]) ! ∅ { μx ≔ p; μi ≔ 0usize; ⟳ i < x.d.len() ↓ x.d.len() - i { i ← i + 1; x ← X { d: q, i: 0usize }; } }
+ƒ main() ! ∅ { }

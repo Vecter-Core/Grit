@@ -1,0 +1,6 @@
+// expect: fail E0702
+// note: hàm nhận `&!x` có thể thay lát trong trường.
+▢ X<'a> { d: &'a [u8], i: usize }
+ƒ any(x: &!X) ! ∅ { }
+ƒ a(x: &!X) ! ∅ { ⟳ x.i < x.d.len() ↓ x.d.len() - x.i { any(x); x.i ← x.i + 1; } }
+ƒ main() ! ∅ { }
