@@ -304,7 +304,8 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
     if out.is_empty() { fallback } else { out }
 }
 
-/// ADR-M8-13: `a < n ∨ b < m` ⇒ ứng viên `(n − a) + (m − b)`. Mọi vế phải là phép so sánh, thiếu một vế thì không đoán.
+/// ADR-M8-13: `a < n ∨ b < m` ⇒ ứng viên `(n − a) + (m − b)`. Mọi vế phải là phép so sánh, thiếu một vế thì không đoán. Chỉ hai vế: zone không
+/// chứng được tổng ba hiệu.
 fn disjunction_sum(tx: &mut Tx<'_>, cond: &Expr) -> Option<Term> {
     let ExprKind::Binary {
         op: BinaryOp::Or,
@@ -318,9 +319,6 @@ fn disjunction_sum(tx: &mut Tx<'_>, cond: &Expr) -> Option<Term> {
         let ExprKind::Binary { op, lhs, rhs } = &e.kind else {
             return None;
         };
-        if *op == BinaryOp::Or {
-            return disjunction_sum(tx, e);
-        }
         let (a, b) = (tx.term(lhs)?, tx.term(rhs)?);
         if *op == BinaryOp::Lt {
             return Some(Term::sub(b, a));

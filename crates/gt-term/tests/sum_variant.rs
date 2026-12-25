@@ -69,3 +69,23 @@ fn the_new_candidates_do_not_accept_a_loop_that_can_stall() {
         assert_eq!(codes(f), vec!["E0701"], "{f}");
     }
 }
+
+// mỗi dạng so sánh trong `∨`
+#[test]
+fn every_comparison_form_joins_the_disjunction_sum() {
+    let head = "ƒ f(n: u64, m: u64) ! ∅ { μi ≔ 0u64; μj ≔ 0u64; μx ≔ n; μy ≔ m;";
+    for f in [
+        "⟳ i <= n ∨ j < m { ⎇ i <= n ∧ n < 9u64 { i ← i + 1u64; } ⇝ ⎇ j < m { j ← j + 1u64; } ⇝ { ⊠; } } }",
+        "⟳ x > 0u64 ∨ y > 0u64 { ⎇ x > 0u64 { x ← x - 1u64; } ⇝ { y ← y - 1u64; } } }",
+        "⟳ x >= 1u64 ∨ y >= 1u64 { ⎇ x >= 1u64 { x ← x - 1u64; } ⇝ { y ← y - 1u64; } } }",
+    ] {
+        assert_eq!(codes(&format!("{head} {f}")), Vec::<String>::new(), "{f}");
+    }
+}
+
+// `≠ 0` đứng trước vế khác không được làm mất ứng viên của vế sau
+#[test]
+fn an_inequality_does_not_hide_a_later_comparison() {
+    let f = "ƒ f(n: u64) ! ∅ { μi ≔ 0u64; μg ≔ 1u64; ⟳ g ≠ 0u64 ∧ i < n { i ← i + 1u64; } }";
+    assert_eq!(codes(f), Vec::<String>::new(), "{f}");
+}

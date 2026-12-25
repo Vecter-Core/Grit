@@ -1867,7 +1867,7 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Vấn đề.** Trộn hai dãy (`⟳ i < a.len() ∧ j < b.len()` hoặc `∨`) và `⟳ y ≠ 0` (gcd) bị E0701 dù chỉ cần viết `↓` là qua.
 
-**Quyết định.** Thêm ứng viên, M7 vẫn chứng minh như mọi ứng viên: (1) điều kiện `∧` cho từ hai hiệu trở lên thì thêm tổng hai hiệu đầu; (2) điều kiện là chuỗi `∨` toàn phép so sánh thì ứng viên là tổng các hiệu, chứng theo đường vào (ADR-M8-12); (3) `x ≠ 0` thì ứng viên `x`, chỉ khi không có ứng viên nào khác. ADR-M8-12 viết "không tự đoán biến thể cho `∨`"; nay (2) thay câu đó.
+**Quyết định.** Thêm ứng viên, M7 vẫn chứng minh như mọi ứng viên: (1) điều kiện `∧` cho từ hai hiệu trở lên thì thêm tổng hai hiệu đầu; (2) điều kiện là `∨` của đúng hai phép so sánh (tổng ba hiệu zone không chứng được) thì ứng viên là tổng các hiệu, chứng theo đường vào (ADR-M8-12); (3) `x ≠ 0` thì ứng viên `x`, chỉ khi không có ứng viên nào khác. ADR-M8-12 viết "không tự đoán biến thể cho `∨`"; nay (2) thay câu đó.
 
 **Đúng đắn.** Ứng viên chỉ được nhận khi M7 chứng được nó giảm nghiêm ngặt và không âm trên mọi cạnh lùi; đoán sai chỉ bị bác.
 
