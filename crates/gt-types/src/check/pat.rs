@@ -7,9 +7,12 @@ impl<'e, 'a> Checker<'e, 'a> {
     /// Pattern PHÁ CẤU TRÚC (biến thể, struct, tuple; kể cả tên trần phân giải thành biến thể không trường).
     pub(crate) fn destructures(&self, p: &Pattern) -> bool {
         match &p.kind {
-            PatternKind::Variant { .. } | PatternKind::Struct { .. } | PatternKind::Tuple(_) => {
-                true
-            }
+            // ADR-P2-18: `m::MAX` có dạng biến thể nhưng là pattern hằng, khớp như literal (không phá cấu trúc)
+            PatternKind::Variant { path, .. } => !matches!(
+                self.env.res.uses.get(&path.id),
+                Some(Res::Def(vd)) if self.env.defs()[vd.index()].kind == DefKind::Const
+            ),
+            PatternKind::Struct { .. } | PatternKind::Tuple(_) => true,
             // Or phá cấu trúc nếu BẤT KỲ alternative nào phá (khớp qua tham chiếu theo ADR-040 áp cho cả Or)
             PatternKind::Or(alts) => alts.iter().any(|a| self.destructures(a)),
             PatternKind::Binding(ident) => matches!(

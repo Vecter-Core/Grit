@@ -468,9 +468,11 @@ impl Builder<'_> {
     /// Pattern phá cấu trúc (khớp luật của gt-types `destructures`).
     fn destructures(&self, p: &Pattern) -> bool {
         match &p.kind {
-            PatternKind::Variant { .. } | PatternKind::Struct { .. } | PatternKind::Tuple(_) => {
-                true
-            }
+            PatternKind::Variant { path, .. } => !matches!(
+                self.res_of(path.id),
+                Some(Res::Def(vd)) if self.t.defs()[vd.index()].kind == DefKind::Const
+            ),
+            PatternKind::Struct { .. } | PatternKind::Tuple(_) => true,
             // khớp luật của gt-types `destructures`: Or phá cấu trúc nếu bất kỳ alternative nào phá
             PatternKind::Or(alts) => alts.iter().any(|a| self.destructures(a)),
             PatternKind::Binding(ident) => matches!(

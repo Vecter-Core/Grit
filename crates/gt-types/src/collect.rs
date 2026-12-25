@@ -856,8 +856,11 @@ impl<'a> Env<'a> {
         };
         if let Ty::Int(it) = ty {
             let mut fuel = CONST_PATTERN_FUEL;
-            let v = self.const_int(&c.value, it, 0, &mut fuel)?;
-            Some((v < 0, LitKind::Int(v.unsigned_abs().to_string())))
+            match self.const_int(&c.value, it, 0, &mut fuel) {
+                Some(v) => Some((v < 0, LitKind::Int(v.unsigned_abs().to_string()))),
+                // `const_int` tính trong `i128`: literal `u128` lớn hơn thế đi theo đường chép nguyên (chỉ literal hoặc hằng khác)
+                None => self.const_scalar(&c.value, &ty, 0),
+            }
         } else if matches!(ty, Ty::Bool | Ty::Char) {
             self.const_scalar(&c.value, &ty, 0)
         } else {
@@ -892,7 +895,8 @@ impl<'a> Env<'a> {
             return None;
         };
         let same = (matches!(l.kind, LitKind::Bool(_)) && *ty == Ty::Bool)
-            || (matches!(l.kind, LitKind::Char(_)) && *ty == Ty::Char);
+            || (matches!(l.kind, LitKind::Char(_)) && *ty == Ty::Char)
+            || (matches!(l.kind, LitKind::Int(_)) && *ty == Ty::Int(IntTy::U128) && !l.negative);
         same.then(|| (false, l.kind.clone()))
     }
 
