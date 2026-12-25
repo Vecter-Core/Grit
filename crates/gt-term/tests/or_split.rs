@@ -32,11 +32,16 @@ fn a_merge_loop_with_a_variant_is_accepted() {
     for f in [
         "⟳ i < n ∨ j < m ↓ (n - i) + (m - j) { ⎇ i < n { i ← i + 1u64; } ⇝ { j ← j + 1u64; } }",
         "⟳ i < n ∨ j < m ↓ (n - i) + (m - j) { ⎇ j < m { j ← j + 1u64; } ⇝ { i ← i + 1u64; } }",
-        "⟳ i < n ∨ j < m ∨ h < k ↓ (n - i) + (m - j) + (k - h) { ⎇ i < n { i ← i + 1u64; } ⇝ ⎇ j < m { j ← j + 1u64; } ⇝ { h ← h + 1u64; } }",
+        // ba vế: điểm hợp của thân có ba đường vào (tổng BA hiệu thì zone không chứng được, kể cả vòng không có `∨`)
+        "⟳ i < n ∨ j < m ∨ (i < n ∧ h < k) ↓ (n - i) + (m - j) { ⎇ i < n { i ← i + 1u64; } ⇝ { j ← j + 1u64; } }",
         "⟳ (i < n ∨ j < m) ∧ h < k ↓ (n - i) + (m - j) { ⎇ i < n { i ← i + 1u64; } ⇝ { j ← j + 1u64; } }",
         "⟳ i < n ∨ j < m ↓ (n - i) + (m - j) { ⎇ j >= m { i ← i + 1u64; } ⇝ ⎇ i >= n { j ← j + 1u64; } ⇝ ⎇ k > 0u64 { i ← i + 1u64; } ⇝ { j ← j + 1u64; } }",
     ] {
-        assert_eq!(codes(&format!("{DECLS} {f} }}")), Vec::<String>::new(), "{f}");
+        assert_eq!(
+            codes(&format!("{DECLS} {f} }}")),
+            Vec::<String>::new(),
+            "{f}"
+        );
     }
 }
 

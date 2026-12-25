@@ -8,6 +8,8 @@
 //! tại MỖI cạnh lùi phải chứng minh `v(x) < v(g)` và `0 ≤ v(g)` bằng chính bộ giải của M7 (`Prover`, cùng bộ vét cạn kiểm chứng).
 //! `⟳ x in a..b` / `⟳ x in &xs` hữu hạn và tự giảm nên không cần biến thể. Đệ quy: SCC của đồ thị gọi; mỗi hàm trong SCC đệ quy cần
 //! `↓` (hoặc `div`) và mỗi lời gọi trong SCC phải thoả `v_callee(đối số) < v_caller(tham số)` và `0 ≤ v_callee(đối số)`.
+mod split;
+
 use gt_ast::{
     BinaryOp, ContractKind, Expr, ExprKind, FieldName, FnItem, Item, ItemKind, LitKind, NodeId,
     UnaryOp,
@@ -307,7 +309,7 @@ fn cond_hint(cond: &Expr) -> &'static str {
             .any(|c| matches!(&c.kind, ExprKind::Binary { op, .. } if *op == want))
     };
     if has(BinaryOp::Or) {
-        "; điều kiện dùng `∨`, bộ kiểm không lập luận theo từng trường hợp: tách thành hai vòng nối tiếp (`⟳ i < n { … } ⟳ j < m { … }`), hoặc viết `↓ (n - i) + (m - j)` và cho thân rẽ `⎇ i < n { … } ⇝ ⎇ j < m { … } ⇝ { ⊠; }`"
+        "; điều kiện dùng `∨`, bộ kiểm không tự đoán biến thể cho `∨`: viết `↓ (n - i) + (m - j)`, hoặc tách thành hai vòng nối tiếp (`⟳ i < n { … } ⟳ j < m { … }`)"
     } else if has(BinaryOp::Ne) {
         "; `≠` không cho cận: đổi `i ≠ n` thành `i < n`, hoặc thêm `↓ n - i`"
     } else {
@@ -604,6 +606,21 @@ fn const_cycles(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
             ));
         }
     }
+}
+
+/// ADR-M8-12: mọi nghĩa vụ biến thể của vòng `head` trên thân đã tách đều được giải. Tập rỗng KHÔNG phải bằng chứng.
+/// Chỉ đọc phán quyết của vòng này; mọi kết quả khác của lượt phân tích này bị bỏ.
+fn proved_by_split(b: &Body, head: u32, info: &ProgInfo, prover: &mut dyn Prover) -> bool {
+    let Some(split) = split::split_at_entry(b, gt_mir::BasicBlock(head)) else {
+        return false;
+    };
+    let rep = analyze_body(&split, info, prover);
+    let mut judged = rep
+        .judged
+        .iter()
+        .filter(|j| j.tag.is_some_and(|(h, _)| h == head))
+        .peekable();
+    judged.peek().is_some() && judged.all(|j| matches!(j.status, Status::Discharged { .. }))
 }
 
 /// Tarjan lặp: trả về số hiệu thành phần liên thông mạnh của từng đỉnh.
@@ -1693,7 +1710,7 @@ pub fn check_termination(
             .unwrap_or_default();
         // Tập nghĩa vụ RỖNG KHÔNG tự nó là bằng chứng dừng (lệnh Giang 2026-10-15, B.3). Chỉ chấp nhận khi M7 KHẲNG ĐỊNH TƯỜNG MINH rằng KHÔNG có cạnh lùi khả thi
         // tới đầu vòng (`BodyReport::no_back_edge_heads`: vòng lặp chạy tối đa một lượt, ví dụ thân không bao giờ vào được); nghĩa vụ bị mất/cắt/không sinh ⇒ từ chối.
-        let ok = if judged.is_empty() {
+        let mut ok = if judged.is_empty() {
             rep.is_some_and(|r| r.no_back_edge_heads.contains(head))
         } else if *inferred {
             let mut cands: BTreeMap<u32, bool> = BTreeMap::new();
@@ -1708,6 +1725,13 @@ pub fn check_termination(
                 .iter()
                 .all(|j| matches!(j.status, Status::Discharged { .. }))
         };
+        // ADR-M8-12: CHỈ khi cách thường thất bại và điều kiện dùng `∨`: chứng minh lại với thân tách theo đường vào
+        if !ok
+            && or_loops.contains(&(key.clone(), *head))
+            && let Some(b) = bodies.iter().find(|b| &b.key == key)
+        {
+            ok = proved_by_split(b, *head, &info, prover);
+        }
         if ok {
             proved += 1;
         } else if *inferred {
@@ -1743,7 +1767,7 @@ pub fn check_termination(
                 "biến thể `↓` không giảm nghiêm ngặt qua mỗi vòng hoặc không bị chặn dưới (≥ 0)"
                     .to_string();
             if or_loops.contains(&(key.clone(), *head)) {
-                msg.push_str("; điều kiện dùng `∨`, bộ kiểm không lập luận theo từng trường hợp: cho thân rẽ `⎇ i < n { … } ⇝ ⎇ j < m { … } ⇝ { ⊠; }`, hoặc tách thành hai vòng nối tiếp");
+                msg.push_str("; điều kiện dùng `∨`, đã thử chứng minh riêng cho từng đường vào thân: mọi đường đều phải làm `↓` giảm, hoặc tách thành hai vòng nối tiếp");
             }
             if need > gt_oblig::analysis::GHOST_MAX_VARS || dropped {
                 msg.push_str(&format!(

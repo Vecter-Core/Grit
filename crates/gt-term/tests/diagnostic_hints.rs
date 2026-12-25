@@ -48,15 +48,17 @@ fn a_disjunction_is_named_and_both_rewrites_pass() {
         "`∨`",
     );
     rejected_with(
-        &format!("{DECLS} ⟳ i < n ∨ j < m ↓ (n - i) + (m - j) {{ {merge} }} }}"),
+        &format!(
+            "{DECLS} ⟳ i < n ∨ j < m ↓ (n - i) + (m - j) {{ ⎇ i < n {{ i ← i + 1u64; }} }} }}"
+        ),
         "E0702",
         "`∨`",
     );
     accepted(&format!(
-        "{DECLS} ⟳ i < n {{ i ← i + 1u64; }} ⟳ j < m {{ j ← j + 1u64; }} }}"
+        "{DECLS} ⟳ i < n ∨ j < m ↓ (n - i) + (m - j) {{ {merge} }} }}"
     ));
     accepted(&format!(
-        "{DECLS} ⟳ i < n ∨ j < m ↓ (n - i) + (m - j) {{ ⎇ i < n {{ i ← i + 1u64; }} ⇝ ⎇ j < m {{ j ← j + 1u64; }} ⇝ {{ ⊠; }} }} }}"
+        "{DECLS} ⟳ i < n {{ i ← i + 1u64; }} ⟳ j < m {{ j ← j + 1u64; }} }}"
     ));
 }
 
