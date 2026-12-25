@@ -733,13 +733,16 @@ fn instance_graph(
     }
     let mut idx: BTreeMap<Inst, usize> = BTreeMap::new();
     let mut list: Vec<Inst> = Vec::new();
+    // instance gieo từ thân mặc định (impl × thân) không tính vào cận: chúng không phải instance do chương trình sinh (`mono` đã chặn
+    // số đó), có chặn trên riêng để không phình vô hạn
+    let seeds = std::cell::Cell::new(0usize);
     let add = |i: Inst, idx: &mut BTreeMap<Inst, usize>, list: &mut Vec<Inst>| -> Option<usize> {
         if let Some(&k) = idx.get(&i) {
             return Some(k);
         }
         // V4-08: đệ quy đa hình (`f<T>` gọi `f<Option<T>>`) nở kiểu lồng vô hạn; `mono` cắt ở `MAX_INSTANCE_DEPTH`, đồ thị này cũng phải cắt
         // (lùi về đồ thị bảo thủ, KHÔNG bỏ cạnh) trước khi tới `graph_limit()` nút với kiểu cỡ O(độ sâu).
-        if list.len() >= graph_limit()
+        if list.len() >= graph_limit() + seeds.get().min(10 * graph_limit())
             || i.1.iter().any(|a| a.depth() > gt_types::MAX_INSTANCE_DEPTH)
         {
             return None;
@@ -778,6 +781,7 @@ fn instance_graph(
             {
                 let mut args = vec![imp.self_ty.clone()];
                 args.extend(m.generics.iter().map(|g| Ty::Param(g.id)));
+                seeds.set(seeds.get() + 1);
                 add((m.node, args), &mut idx, &mut list)?;
                 seeded.insert(m.node);
             }
