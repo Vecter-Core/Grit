@@ -784,6 +784,12 @@ impl Env {
             self.dead = true;
             return;
         }
+        // ADR-M8-06: `a ≠ b` và đã biết `a ≤ b` ⇒ `a < b` (đối xứng cho `b ≤ a`)
+        if self.tri_le(a, b, false) == Tri::Yes {
+            self.assume(&Prop::Lt(a.clone(), b.clone()), true);
+        } else if self.tri_le(b, a, false) == Tri::Yes {
+            self.assume(&Prop::Lt(b.clone(), a.clone()), true);
+        }
         let one = I256::from_i128(1);
         let (Some(la), Some(lb)) = (lin(a), lin(b)) else {
             return;
@@ -1043,6 +1049,16 @@ impl Env {
             .filter(|(k, v)| new.atoms.get(k) == Some(v))
             .map(|(k, v)| (*k, *v))
             .collect();
+        r
+    }
+
+    /// ADR-M8-05: như [`Env::widen`] nhưng KHÔNG làm chặt zone trước: ô quan hệ đã mất không bao giờ có lại, nên chuỗi trạng thái hữu hạn.
+    #[must_use]
+    pub fn widen_strict(&self, new: &Env, thresholds: &[I256]) -> Env {
+        let mut r = self.widen(new, thresholds);
+        if !self.dead && !new.dead {
+            r.zone = self.zone.widen(&new.zone);
+        }
         r
     }
 

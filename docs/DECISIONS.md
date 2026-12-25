@@ -1726,3 +1726,44 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Vì sao.** Đổi tên không đổi hành vi (theo tên thì có). Thêm hay bớt một chỗ nhắc trong `main` không đảo thứ tự (theo chỗ nhắc thì có). Người đọc thấy thứ tự từ trên xuống; Go dùng cùng luật. Luật chỉ dựa vào quan hệ "cần", nên cạnh trực tiếp và bao đóng bắc cầu cho cùng kết quả, khác với duyệt sâu.
 
 **Đánh đổi.** Chuyển chỗ một dòng khai báo có thể đổi lý do abort. Đổi tên tệp cũng vậy.
+
+## ADR-M8-05 — Chặn phân tích vòng lặp không hội tụ (2026-12-24; lệnh coordinator: ca kiểm 13 giây)
+
+**Bối cảnh.** Một vòng rẽ nhánh lồng nhau dài vài dòng mất ~13 giây: `fixpoint` chạy hết `MAX_BLOCK_STEPS` = 400 000 rồi bỏ mọi quan hệ (`N0605`). Cận `j − n ≤ c` mất ở cạnh lùi được đóng bao (`close`) dựng lại qua biến thứ ba ở phép hợp của cạnh vào, lớn thêm vài đơn vị mỗi vòng; `tightened_zone` (R9 §6b) cũng dựng lại cận từ khoảng.
+
+**Quyết định.** Quá `STALL_STEPS` = 20 000 bước thì đầu vòng lặp dùng widening chặt (không làm chặt zone trước) trên MỌI cạnh vào: ô quan hệ đã mất không có lại, nên chuỗi trạng thái ở đầu vòng hữu hạn.
+
+**Vì sao đúng.** Widening chỉ làm trạng thái yếu đi; trạng thái cuối vẫn qua `check_post_fixpoint` độc lập như cũ.
+
+**Phạm vi.** Hàm hội tụ trong 20 000 bước không đổi gì (ca lớn nhất trong corpus: 4 799 bước; chẩn đoán 1 776 tệp và gói trùng từng byte). Hàm không hội tụ: trước đây hết ngân sách và mất MỌI quan hệ, nay hội tụ và giữ phần còn lại, nên chẩn đoán có thể đổi theo hướng chứng minh được nhiều hơn (mất `N0605`). Hàm hội tụ thật giữa 20 000 và 400 000 bước (không có trong corpus) có thể kém chính xác hơn.
+
+**Kiểm chứng.** `gt-oblig/tests/analysis.rs::nested_branch_loop_converges_within_the_step_budget` (đỏ khi tắt); ca ~13 s còn dưới 1 s; `branch_variant_oracle` 3000 chương trình.
+
+## ADR-M8-06 — Chia đôi giữ `lo ≤ mid < hi` (2026-12-24; lệnh coordinator: nhóm tìm nhị phân)
+
+**Bối cảnh.** `bsearch`, `bsearch_incl`, `rec_bsearch` bị E0702 dù đúng.
+
+**Quyết định** (ba chỗ, đều ở M7):
+1. Số bị chia của `/`, `%` đọc khoảng cả qua quan hệ zone (`eval_term_zone`): `lo < hi` ⇒ `hi − lo ≥ 1`.
+2. Sự kiện thương/dư (`q < hi − lo`) được giữ trong `facts`, không chỉ đưa vào zone (zone không giữ được ba biến): `mid := lo + q` thế ra `mid < hi` (R9 §3b).
+3. `a ≠ b` khi đã biết `a ≤ b` ⇒ `a < b` (và đối xứng).
+
+**Vì sao đúng.** (1) zone là biên ngoài đúng. (2) sự kiện nói về giá trị hiện tại, bị `purge` khi biến nó nhắc bị gán. (3) số nguyên: `a ≠ b ∧ a ≤ b ⇔ a < b`.
+
+**Phạm vi.** Chỉ thêm sự thật; chẩn đoán trên 1 776 tệp và gói trùng từng byte.
+
+**Kiểm chứng.** `gt-term/tests/midpoint.rs` (3 ca đỏ trước khi sửa; ca âm: `lo ← mid`, `hi ← mid + 1`, chia làm tròn lên, `≠` không kèm `≤`); `midpoint_oracle.rs` (chạy thêm 30 000 chương trình: nhận 5 166, mọi chương trình được nhận đều dừng). Đột biến (`tools/mut.py`, `docs/MUT_M8_06.jsonl`): 20, bắt 14, không biên dịch 4, sống 2 lúc đo; một (`else if true`, không đúng đắn) đã được thêm ca giết, một (`dead = true` → `false`) tương đương vì `a < b` ngay sau đó làm trạng thái chết.
+
+
+## ADR-M8-07 — Độ dài lát con (2026-12-24; lệnh coordinator: `rec_slice`, `rec_slice_half`)
+
+**Bối cảnh.** `f(&s[1..])`, `f(&s[..m])` bị E0702 dù đúng: tạm chứa lát con không mang quan hệ nào với `s.len()`.
+
+**Quyết định** (M7, `assign_local`): khi đích là tham chiếu lát có nguyên tử độ dài riêng, gán độ dài từ vế phải thay vì chỉ quên: `&x[a..b]` dài `b − a` (`b` vắng = `x.len()`); tái mượn, sao chép, ép mảng thành lát giữ độ dài. Tái mượn hay chép THẲNG một tham số lát thì không gán: đó là chỗ của cờ nghiên cứu R9 §2 (`set_deref_write_len`, mặc định tắt), giữ nguyên hành vi (`r9_deref_write_len.rs` đỏ khi bỏ điều kiện này). Không đọc được thì quên như cũ. Nguyên tử dùng chung với bản tái mượn khác (chỉ khi `VEC_LEN`) vẫn chỉ quên.
+
+**Vì sao đúng.** `Assert` biên đứng trước lát con nên khi câu lệnh chạy, `0 ≤ a ≤ b ≤ x.len()`. Độ dài mới tính trên trạng thái trước phép gán (kể cả `t ← &t[1..]`). Local bị mượn `&!` không có nguyên tử.
+
+**Phạm vi.** Chạm cả M7: trên 1 776 tệp và gói, 8 tệp bớt ghi chú giữ kiểm (N0602, N0604, N0901), không tệp nào thêm chẩn đoán hay đổi phán quyết. Đây là đầu ra ĐỔI, khác ADR-M8-06.
+
+**Kiểm chứng.** `gt-term/tests/subslice.rs` (3 ca đỏ trước khi sửa; ca âm: `&s[0..]`, `&s[..len]`, `&*s`, `&s[k..]`, chia đôi khi độ dài có thể là 1, gán lại bằng lát gốc). So `--checks=all` với `--checks=proven` trên chương trình ngẫu nhiên có lát con, gán lại và đọc chỉ số: 6 000 chương trình sinh ra, không lệch.
+Đột biến (`tools/mut.py`, `docs/MUT_M8_07.jsonl`, 100% tự động): 11, bắt 7, sống 4 lúc đo. Ba cái nằm trên dòng `retain_atoms` cũ (không phải mã mới). Cái còn lại (`!q.projection.is_empty()` → `false`, không đúng đắn: lấy độ dài lát ngoài cho phần tử) đã được thêm ca giết (`t ≔ v[0]`).
