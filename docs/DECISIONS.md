@@ -1863,3 +1863,14 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Đo.** 1851 tệp `.gt`: không phán quyết nào đổi, một thông báo đổi. Test `gt-term/tests/or_split.rs` (5 ca qua, 6 ca bị bác). Săn ngẫu nhiên: xem báo cáo của luồng; chỉ là kiểm thử, KHÔNG phải chứng minh.
 
+## ADR-M8-13 — Ứng viên tự suy cho vòng trộn và `x ≠ 0` (2026-12-25; lệnh coordinator: khảo sát thuật toán viết tự nhiên)
+
+**Vấn đề.** Trộn hai dãy (`⟳ i < a.len() ∧ j < b.len()` hoặc `∨`) và `⟳ y ≠ 0` (gcd) bị E0701 dù chỉ cần viết `↓` là qua.
+
+**Quyết định.** Thêm ứng viên, M7 vẫn chứng minh như mọi ứng viên: (1) điều kiện `∧` cho từ hai hiệu trở lên thì thêm tổng hai hiệu đầu; (2) điều kiện là chuỗi `∨` toàn phép so sánh thì ứng viên là tổng các hiệu, chứng theo đường vào (ADR-M8-12); (3) `x ≠ 0` thì ứng viên `x`, chỉ khi không có ứng viên nào khác. ADR-M8-12 viết "không tự đoán biến thể cho `∨`"; nay (2) thay câu đó.
+
+**Đúng đắn.** Ứng viên chỉ được nhận khi M7 chứng được nó giảm nghiêm ngặt và không âm trên mọi cạnh lùi; đoán sai chỉ bị bác.
+
+**Chi phí.** (1) dùng đúng biến của hai hiệu nên không thêm biến bóng. (2) và (3) chỉ đoán cho vòng trước đây chắc chắn bị E0701, nên hàm đang qua không đổi; ngoại lệ là chế độ thử nghiệm `--term=ranking`, nơi vòng ấy nay có thể lấy biến bóng của vòng đứng sau.
+
+**Còn thiếu (đo được, chưa sửa).** `⟳ i < a.len() ∨ j < b.len()` mà thân KHÔNG đọc hay ghi phần tử nào vẫn bị bác kể cả khi viết `↓` (đã vậy từ ADR-M8-12); lưu `a.len()`, `b.len()` vào biến trước vòng thì qua.

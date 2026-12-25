@@ -25,13 +25,15 @@ fn codes(f: &str) -> Vec<String> {
         .collect()
 }
 
-const HEAD: &str = "ƒ f(a: &[u64], b: &[u64], n: u64) → usize ! ∅ { μi ≔ 0usize; μj ≔ 0usize; μk ≔ 0usize;";
+const HEAD: &str =
+    "ƒ f(a: &[u64], b: &[u64], out: &![u64]) → usize ! ∅ { μi ≔ 0usize; μj ≔ 0usize; μk ≔ 0usize;";
 
 #[test]
 fn a_merge_loop_needs_no_written_variant() {
     for f in [
         "⟳ i < a.len() ∧ j < b.len() { ⎇ a[i] <= b[j] { i ← i + 1usize; } ⇝ { j ← j + 1usize; } } k }",
-        "⟳ i < a.len() ∨ j < b.len() { ⎇ j >= b.len() ∨ (i < a.len() ∧ a[i] <= b[j]) { i ← i + 1usize; } ⇝ { j ← j + 1usize; } } k }",
+        // trộn thật: đọc và GHI ra `out`, hàng nào cạn thì lấy hàng kia
+        "⟳ i < a.len() ∨ j < b.len() { ⎇ j >= b.len() ∨ (i < a.len() ∧ a[i] <= b[j]) { out[k] ← a[i]; i ← i + 1usize; } ⇝ { out[k] ← b[j]; j ← j + 1usize; } k ← k +% 1usize; } k }",
         "⟳ i < a.len() ∧ j < b.len() { ⎇ a[i] < b[j] { i ← i + 1usize; } ⇝ ⎇ a[i] > b[j] { j ← j + 1usize; } ⇝ { k ← k +% 1usize; i ← i + 1usize; j ← j + 1usize; } } k }",
     ] {
         assert_eq!(codes(&format!("{HEAD} {f}")), Vec::<String>::new(), "{f}");

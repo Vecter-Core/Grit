@@ -277,6 +277,11 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
             continue;
         };
         let m = match op {
+            // ADR-M8-13: `x ≠ 0` ⇒ ứng viên `x`, chỉ khi điều kiện không cho ứng viên nào khác
+            BinaryOp::Ne if a == Term::int(0) || b == Term::int(0) => {
+                fallback.push(if b == Term::int(0) { a } else { b });
+                continue;
+            }
             BinaryOp::Lt => Term::sub(b, a),
             BinaryOp::Le => Term::add(Term::sub(b, a), Term::int(1)),
             BinaryOp::Gt => Term::sub(a, b),
@@ -289,7 +294,47 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
             out.push(m);
         }
     }
+    // ADR-M8-13: vòng trộn. Tổng dùng đúng các biến của hai hiệu nên không tốn thêm biến bóng.
+    if let [x, y, ..] = out.as_slice() {
+        out.push(Term::add(x.clone(), y.clone()));
+    }
+    if out.is_empty() && fallback.is_empty() {
+        fallback.extend(disjunction_sum(tx, cond));
+    }
     if out.is_empty() { fallback } else { out }
+}
+
+/// ADR-M8-13: `a < n ∨ b < m` ⇒ ứng viên `(n − a) + (m − b)`. Mọi vế phải là phép so sánh, thiếu một vế thì không đoán.
+fn disjunction_sum(tx: &mut Tx<'_>, cond: &Expr) -> Option<Term> {
+    let ExprKind::Binary {
+        op: BinaryOp::Or,
+        lhs,
+        rhs,
+    } = &cond.kind
+    else {
+        return None;
+    };
+    let mut side = |e: &Expr| -> Option<Term> {
+        let ExprKind::Binary { op, lhs, rhs } = &e.kind else {
+            return None;
+        };
+        if *op == BinaryOp::Or {
+            return disjunction_sum(tx, e);
+        }
+        let (a, b) = (tx.term(lhs)?, tx.term(rhs)?);
+        if *op == BinaryOp::Lt {
+            return Some(Term::sub(b, a));
+        }
+        if *op == BinaryOp::Le {
+            return Some(Term::add(Term::sub(b, a), Term::int(1)));
+        }
+        if *op == BinaryOp::Gt {
+            return Some(Term::sub(a, b));
+        }
+        (*op == BinaryOp::Ge).then(|| Term::add(Term::sub(a, b), Term::int(1)))
+    };
+    let (x, y) = (side(lhs)?, side(rhs)?);
+    Some(Term::add(x, y))
 }
 
 /// Vòng không có điều kiện thì không có lời nhắc.
@@ -637,14 +682,23 @@ fn split_report(
     Some(analyze_body(&body, info, prover))
 }
 
-/// Chỉ đọc phán quyết biến thể của vòng `head`. Tập nghĩa vụ rỗng KHÔNG phải bằng chứng.
-fn all_discharged(rep: &BodyReport, head: u32) -> bool {
-    let mut judged = rep
-        .judged
-        .iter()
-        .filter(|j| matches!(j.tag, Some((h, _)) if h == head))
-        .peekable();
-    judged.peek().is_some() && judged.all(|j| matches!(j.status, Status::Discharged { .. }))
+/// Chỉ đọc phán quyết biến thể của vòng `head`. Tập nghĩa vụ rỗng KHÔNG phải bằng chứng. Ứng viên tự suy: chỉ cần MỘT ứng viên
+/// được giải trên mọi cạnh lùi; `↓` người viết: mọi nghĩa vụ.
+fn all_discharged(rep: &BodyReport, head: u32, inferred: bool) -> bool {
+    let mut cands: BTreeMap<u32, bool> = BTreeMap::new();
+    for j in &rep.judged {
+        if let Some((h, c)) = j.tag
+            && h == head
+        {
+            let e = cands.entry(c).or_insert(true);
+            *e &= matches!(j.status, Status::Discharged { .. });
+        }
+    }
+    if inferred {
+        cands.values().any(|v| *v)
+    } else {
+        !cands.is_empty() && cands.values().all(|v| *v)
+    }
 }
 
 /// Tarjan lặp: trả về số hiệu thành phần liên thông mạnh của từng đỉnh.
@@ -1562,7 +1616,7 @@ pub fn check_termination(
 
     // ---- vòng lặp ----
     let mut loop_nodes: Vec<(String, u32, NodeId, Span, bool)> = Vec::new(); // (thân, đầu, nút, span, tự suy)
-    let mut or_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng có `↓` mà điều kiện dùng `∨`
+    let mut or_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng mà điều kiện dùng `∨`
     let mut e0701_sites: Vec<E0701Site> = Vec::new();
     for b in &bodies {
         if !fns.contains_key(&b.node) {
@@ -1689,6 +1743,11 @@ pub fn check_termination(
                             push(c, k as u32, false);
                         }
                         loop_nodes.push((b.key.clone(), head, li.node, li.span, true));
+                        if let Some(c) = li.cond.as_ref()
+                            && cond_hint(c).contains('∨')
+                        {
+                            or_loops.insert((b.key.clone(), head));
+                        }
                     }
                 }
             }
@@ -1778,7 +1837,7 @@ pub fn check_termination(
             let rep = split_reports
                 .entry(key.clone())
                 .or_insert_with(|| split_report(b, &or_loops, &info, prover));
-            ok = matches!(rep, Some(r) if all_discharged(r, *head));
+            ok = matches!(rep, Some(r) if all_discharged(r, *head, *inferred));
         }
         if ok {
             proved += 1;

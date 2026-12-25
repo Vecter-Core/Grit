@@ -43,7 +43,7 @@ const DECLS: &str = "ƒ f(n: u64, m: u64) ! ∅ { μi ≔ 0u64; μj ≔ 0u64;";
 fn a_disjunction_is_named_and_both_rewrites_pass() {
     let merge = "⎇ i < n { i ← i + 1u64; } ⇝ { j ← j + 1u64; }";
     rejected_with(
-        &format!("{DECLS} ⟳ i < n ∨ j < m {{ {merge} }} }}"),
+        &format!("{DECLS} ⟳ i < n ∨ j ≠ m {{ {merge} }} }}"),
         "E0701",
         "`∨`",
     );
