@@ -426,7 +426,7 @@ fn cond_hint(cond: &Expr) -> &'static str {
             .any(|c| matches!(&c.kind, ExprKind::Binary { op, .. } if *op == want))
     };
     if has(BinaryOp::Or) {
-        "; điều kiện dùng `∨`, bộ kiểm không tự đoán biến thể cho `∨`: viết `↓ (n - i) + (m - j)`, hoặc tách thành hai vòng nối tiếp (`⟳ i < n { … } ⟳ j < m { … }`)"
+        "; điều kiện dùng `∨`, bộ kiểm chỉ tự suy cho `∨` của đúng hai phép so sánh: viết `↓ (n - i) + (m - j)`, hoặc tách thành hai vòng nối tiếp (`⟳ i < n { … } ⟳ j < m { … }`)"
     } else if has(BinaryOp::Ne) {
         "; `≠` không cho cận: đổi `i ≠ n` thành `i < n`, hoặc thêm `↓ n - i`"
     } else {
@@ -749,6 +749,17 @@ fn const_cycles(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
     }
 }
 
+/// Số biến bóng thân `key` cần: M7 cấp MỘT biến cho mỗi (đầu vòng, biến), các ứng viên của cùng vòng dùng chung.
+fn ghost_need(info: &ProgInfo, key: &str) -> usize {
+    info.loops
+        .get(key)
+        .into_iter()
+        .flatten()
+        .flat_map(|sp| sp.vars.iter().map(|v| (sp.head, *v)))
+        .collect::<BTreeSet<_>>()
+        .len()
+}
+
 /// ADR-M8-14: phân tích lại thân với mọi vòng `∨` của nó đã tách. `None` khi không tách được vòng nào, hoặc thân cần quá
 /// `GHOST_MAX_VARS` biến bóng (lượt chạy lại không thể cứu được hàm đó, chỉ tốn thời gian).
 fn split_report(
@@ -757,11 +768,7 @@ fn split_report(
     info: &ProgInfo,
     prover: &mut dyn Prover,
 ) -> Option<(BodyReport, BTreeSet<u32>)> {
-    let need: usize = info
-        .loops
-        .get(&b.key)
-        .map_or(0, |v| v.iter().map(|sp| sp.vars.len()).sum());
-    if need > gt_oblig::analysis::GHOST_MAX_VARS {
+    if ghost_need(info, &b.key) > gt_oblig::analysis::GHOST_MAX_VARS {
         return None;
     }
     let mut body = b.clone();
@@ -2015,10 +2022,7 @@ pub fn check_termination(
         } else {
             // GÓI 6 S2/S3: hàm vượt giới hạn của bộ chứng minh (biến biến-thể-vòng-lặp hoặc biến theo dõi > 24) bỏ quan hệ giữa các biến nên vòng ĐÚNG cũng bị từ chối (fail-closed):
             // nói rõ nguyên nhân thay vì để người dùng tưởng chương trình sai.
-            let need: usize = info
-                .loops
-                .get(key)
-                .map_or(0, |v| v.iter().map(|sp| sp.vars.len()).sum());
+            let need = ghost_need(&info, key);
             // chỉ để quyết định lời nhắc (không ảnh hưởng phán quyết): thiếu báo cáo thân ⇒ không nhắc
             let dropped = match rep {
                 Some(r) => !r.zone_dropped.is_empty(),
