@@ -1,4 +1,4 @@
-<!-- TOKEN_PROXY: ~9262 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
+<!-- TOKEN_PROXY: ~9501 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
 # AI_GUIDE — viết chương trình Grit (gói ngữ cảnh TỰ CHỨA cho AI)
 Gặp lỗi `E0702`/`E0902`/`E0301`/`E0403` mà logic có vẻ đúng? Xem `docs/AI_PITFALLS.md` (mẫu hay viết sai, xếp theo tần suất, có TRƯỚC/SAU chạy thật).
 
@@ -12,6 +12,8 @@ rig lock               # BẮT BUỘC sau MỌI lần sửa mã (rig từ chối
 rig check              # kiểm, không dựng      →  gritc: phán quyết green|red
 rig run                # dựng + chạy           →  target/tên_gói.exe (đối số chương trình: rig run -- a b)
 ```
+- Thư viện không phụ thuộc dùng `rig new --lib demo`, rồi `cd demo`. `rig test --locked demo` lọc theo tên tệp bỏ đuôi .gt, `rig test --auto identity` lọc theo tên hàm. Không khớp trả mã 12.
+- `rig tree` in cây phụ thuộc (`(*)` là gói đã in). `rig doc` hoặc `rig doc std` in Markdown API công khai của gói hiện tại hoặc phụ thuộc. `rig remove std` bỏ phụ thuộc trực tiếp và khoá lại.
 - Thử nhanh một tệp đơn (KHÔNG có `std`): `gritc check f.gt`, `gritc run f.gt` (in giá trị `main` trả về). Máy đọc: thêm `--json`.
 - Đọc kết quả: dòng `gritc: phán quyết green|red; N lỗi, …`. Chỉ `error[E…]` là lỗi phải sửa. `note[N06xx/N09xx]` (kiểm tra hạ thành lúc chạy) và `S…` (vàng) là BÌNH THƯỜNG, bỏ qua. Mã thoát: 0 xanh · 1 đỏ (lỗi mã của bạn) · 2 lỗi nội bộ · 3 backend/công cụ; chương trình chạy: 70 = abort có kiểm soát.
 - Mã thoát của CHƯƠNG TRÌNH của bạn chỉ đặt được bằng `core::exit(code)`. Giá trị `main` trả về KHÔNG thành mã thoát.

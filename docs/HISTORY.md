@@ -1124,3 +1124,7 @@ Trước đây chỉ `--help`/`-h` đứng đầu mới in cách dùng, còn l�
 
 12 đột biến gài tay, mỗi cái chạy cả kho mẫu. 8 chết: ba nhờ test mới (`e0317_tripling_just_under_cap` nay đúng cận 10.000 instance; `E0301_mono_unresolved_contract`; `unfinished_congruence_on_back_edge_is_not_an_invariant` cho `gt-invcheck/src/lib.rs:768`, chỉ quan sát được khi bật `int_cuts`, mặc định tắt), năm nhờ mẫu sẵn có.
 4 tương đương trên mã hiện tại: `mono.rs:107` (`||`→`&&`, `select_impl` kiểm lại), `mono.rs:142` (`any`→`all`, mọi hợp đồng generic có một tham số kiểu; XÉT LẠI khi thêm hợp đồng nhiều tham số), `lower.rs:5134` và `5135` (thân prelude chỉ có `Pre`/`Post`).
+
+### RIGC (2026-12-25) — `rig new --lib`, `rig test <lọc>`, `rig remove`, `rig tree`, `rig doc`
+
+Bốn lệnh người quen Cargo tìm đầu tiên. `rig remove` giữ chú thích và kiểu xuống dòng của `rig.toml`, hoàn nguyên khi khoá lại hỏng. `rig doc` in Markdown API công khai chọn từ AST. Bộ lọc không khớp test nào trả mã 12 chứ không báo "0 qua".

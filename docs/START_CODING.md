@@ -14,6 +14,8 @@ Dành cho Giang. Tự chứa, ≤ 2 trang. Trạng thái: `1.0.0-rc3` (chưa ph�
      ```
 3. Tạo gói trong `apps/` (xem `apps/README.md`): `cd apps && ../target/release/rig new ten_goi` (hoặc `rig` trên PATH).
 
+Thử thư viện không phụ thuộc với `rig new --lib demo && cd demo && rig test demo`. Dùng `rig tree` xem phụ thuộc, `rig doc` xem API gói hiện tại, `rig doc std` xem API của std khi đã thêm gói này. `rig remove std` bỏ phụ thuộc trực tiếp và khoá lại.
+
 ## 2. Câu lệnh mẫu bảo Claude viết Grit
 > Đọc `docs/AI_GUIDE.md` và `docs/STD_REFERENCE.md`. Viết bằng Grit chương trình **<mô tả: đầu vào, đầu ra, mã thoát>** trong `apps/<tên>/`. Chạy `gritc check` và `gritc run`, sửa theo chẩn đoán tới khi đúng. **KHÔNG sửa compiler, KHÔNG tắt hay nới kiểm tra.** Nếu `gritc` từ chối chương trình mà bạn tin là đúng, hoặc chấp nhận chương trình bạn tin là sai: **DỪNG** và ghi vào `docs/USER_BUGS.md` (mẫu trong tệp đó). Cuối cùng so kết quả với bản Rust hoặc Python tương đương trên cùng đầu vào và báo số lần biên dịch và các lỗi gặp.
 
