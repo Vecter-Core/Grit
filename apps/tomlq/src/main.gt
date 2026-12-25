@@ -1,82 +1,9 @@
-▢ Entry<'a> {
-  table: &'a str,
-  key: &'a str,
-}
-
-⊐<'a> Copy for Entry<'a> { }
-
-// Một giá trị không thể đồng thời là bảng hoặc tiền tố của bảng.
-ƒ blocks(parent: &str, key: &str, table: &str) → bool ! ∅ {
-  ⎇ key.len() == 0usize {
-    ⏎ false;
-  } ⇝ { }
-  μi ≔ 0usize;
-  n ≔ table.len();
-  ⟳ i < n ↓ n - i {
-    ⎇ table.as_bytes()[i] == 46u8 ∧ matches(table.slice(0usize, i), parent, key) {
-      ⏎ true;
-    } ⇝ { }
-    i ← i + 1;
-  }
-  matches(table, parent, key)
-}
-
-ƒ conflict<'a>(seen: &[Entry<'a>], table: &str, key: &str) → bool ! ∅ {
-  μi ≔ 0usize;
-  ⟳ i < seen.len() ↓ seen.len() - i {
-    item ≔ seen[i];
-    ⎇ item.table == table ∧ item.key == key {
-      ⏎ true;
-    } ⇝ { }
-    ⎇ blocks(item.table, item.key, table) ∨ blocks(table, key, item.table) {
-      ⏎ true;
-    } ⇝ { }
-    i ← i + 1;
-  }
-  false
-}
-
-ƒ matches(path: &str, table: &str, key: &str) → bool ! ∅ {
-  ⎇ table.len() == 0usize {
-    ⏎ path == key;
-  } ⇝ { }
-  n ≔ table.len();
-  path.starts_with(table) ∧ path.len() > n ∧ path.as_bytes()[n] == 46u8 ∧ path.slice(n + 1, path.len()) == key
-}
-
 ƒ fail(err: &Cap<ErrOut>, row: usize, col: usize) → ! ! {io, div} {
   err.write_u64(row as u64);
   err.write_str(":");
   err.write_u64(col as u64);
   err.write_str("\n");
   core::exit(2u32)
-}
-
-ƒ emit<'a>(a: &'a Arena, v: &!Vec<'a, u8>, err: &Cap<ErrOut>, value: &str, row: usize, start: usize, key: &str, query: bool, hit: bool, tail: &str) ! {io, mem, div} {
-  src ≔ ⌥ decimal::normalize(a, value.as_bytes()) {
-    Ok(x) ↦ x,
-    Err(pos) ↦ fail(err, row, start + pos),
-  };
-  d ≔ ⌥ json::parse(a, src.bytes.as_slice()) {
-    Ok(x) ↦ x,
-    Err(e) ↦ fail(err, row, start + src.positions.as_slice()[e.pos]),
-  };
-  ⎇ ¬query {
-    v.push_str(key);
-    v.push_str(" = ");
-    json::write_doc_into(v, &d, d.root());
-    v.push_str("\n");
-  } ⇝ {
-    ⎇ hit {
-      ⌥ lex::select(&d, tail) {
-        Some(node) ↦ {
-          json::write_doc_into(v, &d, node);
-          v.push_str("\n");
-        },
-        None ↦ { },
-      }
-    } ⇝ { }
-  }
 }
 
 ƒ main() ! {io, mem, div} {
@@ -86,12 +13,9 @@
   err ≔ root_err();
   μa ≔ Arena::new();
   μv ≔ Vec::new(&a);
-  μseen ≔ Vec::new(&a);
   query ≔ env.arg_count() == 3usize;
   ⎇ ¬query ∧ env.arg_count() ≠ 2usize { core::exit(2u32) } ⇝ { }
   q ≔ ⎇ query { env.arg(2usize) } ⇝ { "" };
-  cut ≔ q.as_bytes().find_byte_or_end(0usize, 91u8);
-  path ≔ q.slice(0usize, cut);
   b ≔ ⌥ fs.open(env.arg(1usize)) {
     Ok(f) ↦ f.bytes(),
     Err(_) ↦ core::exit(2u32),
@@ -100,42 +24,15 @@
     Some(t) ↦ t,
     None ↦ fail(&err, 1usize, 1usize),
   };
-  s ≔ text.as_str();
-  μtable ≔ "";
-  μrow ≔ 0usize;
-  μi ≔ 0usize;
-  μfuel ≔ b.len();
-  ⟳ i < b.len() ∧ fuel > 0usize ↓ fuel {
-    fuel ← fuel - 1;
-    row ← row + 1;
-    j ≔ b.find_byte_or_end(i, 10u8);
-    raw ≔ s.slice(i, j);
-    line ≔ lex::strip(raw);
-    col ≔ raw.len() - raw.trim_start().len() + 1;
-    i ← j + 1;
-    ⎇ line.len() == 0usize {
-      ⊡;
-    } ⇝ { }
-    ⎇ line.starts_with("[") {
-      ⎇ ¬line.ends_with("]") { fail(&err, row, col) } ⇝ { }
-      table ← line.slice(1usize, line.len() - 1).trim();
-      ⎇ ¬lex::name(table, true) ∨ conflict(seen.as_slice(), table, "") { fail(&err, row, col) } ⇝ { }
-      seen.push(Entry { table: table, key: "" });
-      ⎇ ¬query {
-        v.push_str("[");
-        v.push_str(table);
-        v.push_str("]\n");
-      } ⇝ { }
-    } ⇝ {
-      eq ≔ line.as_bytes().find_byte_or_end(0usize, 61u8);
-      key ≔ line.slice(0usize, eq).trim();
-      ⎇ eq == line.len() ∨ ¬lex::name(key, false) ∨ conflict(seen.as_slice(), table, key) { fail(&err, row, col) } ⇝ { }
-      seen.push(Entry { table: table, key: key });
-      value ≔ line.slice(eq + 1, line.len()).trim();
-      start ≔ col + line.len() - value.len();
-      emit(&a, &!v, &err, value, row, start, key, query, matches(path, table, key), q.slice(cut, q.len()));
+  doc ≔ ⌥ toml::read(&a, text.as_str(), false) {
+    Ok(x) ↦ x,
+    Err(e) ↦ fail(&err, e.row, e.col),
+  };
+  ⎇ query {
+    ⌥ toml::get(&doc, q) {
+      Some(x) ↦ { toml::write_value_into(&!v, x); v.push_str("\n"); },
+      None ↦ core::exit(1u32),
     }
-  }
-  ⎇ query ∧ v.len() == 0usize { core::exit(1u32) } ⇝ { }
+  } ⇝ { toml::write_into(&!v, &doc); }
   out.write_bytes(v.as_slice());
 }

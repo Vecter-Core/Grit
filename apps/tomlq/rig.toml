@@ -4,4 +4,4 @@ version = "0.1.0"
 
 [dependencies]
 std = { path = "../../lib/std" }
-json = { path = "../../lib/json" }
+toml = { path = "../../lib/toml" }

@@ -256,6 +256,10 @@
   }
   // bằng nhau từng byte (`==` KHÔNG có cho lát; dùng hàm này)
   ƒ equals(&self, o: &[u8]) → bool ! ∅ { self.len() == o.len() ∧ self.starts_with(o) }
+  // Có ít nhất một byte b.
+  ƒ contains_byte(&self, b: u8) → bool ! ∅ { ¬self.find_byte(0usize,b).is_none() }
+  // Lát rỗng luôn khớp.
+  ƒ contains(&self, p: &[u8]) → bool ! ∅ { ¬self.find(p).is_none() }
   // vị trí byte đầu tiên bằng `b` tại hoặc sau `from_`
   ƒ find_byte(&self, from_: usize, b: u8) → Option<usize> ! ∅ {
     n ≔ self.len();

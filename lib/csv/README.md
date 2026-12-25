@@ -6,7 +6,7 @@ Khai báo `csv = { path = "../csv" }` trong mục `[dependencies]` của gói c�
 
 `records` và `fields` đếm hàng và ô. Tệp rỗng có 0 hàng. Dòng trắng có một ô rỗng. Hàng có thể dài khác nhau. Chỉ số tính từ 0. Hàng thiếu có 0 ô. `field_raw` giữ cả ngoặc ngoài. `field_into` nối byte đã giải vào Vec và `field_eq` so với str. Ô thiếu trả None hoặc false.
 
-`write_field_into` và `write_record_into` nối byte, không kiểm tra UTF-8 hoặc dấu phân cách. Để đọc lại, dùng UTF-8 và dấu phân cách hợp lệ. Ô chứa dấu phân cách, CR, LF, ngoặc kép hoặc có dấu cách hay tab ở hai đầu được bọc ngoặc. Mỗi ngoặc trong ô được ghi hai lần. Mỗi hàng kết thúc bằng CRLF, nên ghi hàng không ô rồi đọc lại sẽ có một ô rỗng.
+`write_field_into` và `write_record_into` nối byte, không kiểm tra UTF-8 hoặc dấu phân cách. Để đọc lại, dùng UTF-8 và dấu phân cách hợp lệ. Ô chứa dấu phân cách, CR, LF, ngoặc kép hoặc có dấu cách hay tab ở hai đầu được bọc ngoặc. Mỗi ngoặc trong ô được ghi hai lần. Chỉ write_record_into biết số ô và ghi hàng một ô rỗng thành `""`. Mỗi hàng kết thúc bằng CRLF, nên ghi hàng không ô rồi đọc lại sẽ có một ô rỗng.
 
 Đọc một lượt, lưu khoảng byte và cờ ngoặc cho từng ô cùng chỉ số đầu mỗi hàng. Tra ô thô mất thời gian hằng số. Giải và so sánh duyệt tối đa chiều dài ô.
 
@@ -62,3 +62,7 @@ Sáu đột biến đều bị bắt ở chương trình 0, Cargo trả 101, exe
 | tay | Đảo so sánh độ dài trong field_eq | 7 | bị giết |
 | tay | Ghi LF thay CR | 2 | bị giết |
 | tay | Thay kiểm khoảng trắng bằng kiểm byte 0 | 2 | bị giết |
+
+`python3 lib/csv/tests/compare.py /tmp/gritc-lo7` sinh 600 hàng,
+đọc lại trong Grit và so byte lẫn dữ liệu với csv của Python. Bộ sinh
+không dùng khoảng trắng biên vì Grit chủ động bọc nháy cho trường hợp đó.

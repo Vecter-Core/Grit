@@ -14,13 +14,14 @@ Bảng liệt kê các thư mục có `rig.toml`. Compiler nạp riêng prelude 
 | encoding | Mã hóa và giải mã hex, Base64 | — | lib_encoding.rs | 8 |
 | glob | So tên theo mẫu Unicode | std | lib_glob.rs | 1 |
 | hashes | SHA-256 và FNV-1a | bitops | lib_hashes.rs | 7 |
-| intmath | Căn, logarit, ƯCLN, BCNN và chia làm tròn lên trên số nguyên | std | lib_intmath.rs | 11 |
+| intmath | Căn, logarit, ƯCLN, BCNN và chia làm tròn lên trên số nguyên | std | lib_intmath.rs | 15 |
 | json | Đọc, truy vấn và ghi JSON | std | lib_json.rs | 14 |
 | numfmt | Định dạng số nguyên và số thực thập phân cố định | std | lib_numfmt.rs, lib_logstat.rs | 5 |
 | random | SplitMix64, PCG32 và xáo trộn | bitops | lib_random.rs | 8 |
-| std | So sánh, chuyển đổi số, chuỗi và cấu trúc dữ liệu | — | std_lib.rs, std2_lib.rs, std_slab.rs, std_bufout.rs, std_f64_fmt.rs, std_f64_parse.rs | 150 |
+| std | So sánh, chuyển đổi số, chuỗi và cấu trúc dữ liệu | — | std_lib.rs, std2_lib.rs, std_slab.rs, std_bufout.rs, std_f64_fmt.rs, std_f64_parse.rs | 152 |
 | strutil | Tìm, tách, ghép chuỗi và đọc UTF-8 | std | lib_strutil.rs, lib_logstat.rs | 17 |
 | table | Căn cột văn bản Unicode | std | lib_table.rs | 4 |
+| toml | Đọc bảng TOML và tra giá trị theo đường dẫn | std, json | lib_all_packages.rs | 10 |
 
 ## Dùng gói
 

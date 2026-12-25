@@ -486,3 +486,19 @@ Cả hai tiến trình trả 0. Thời gian giây từng lượt đo bằng time
 ```
 
 Đây là chi phí thuật toán ứng dụng. Đã thay bằng DFS lặp trên ngăn xếp, chỉ tính lại ô khi phụ thuộc đầu tiên còn chờ đã xong. Trung vị 7 lượt sau một lượt làm nóng trên chuỗi 2.574 ô còn 16,904 ms (Grit) và 65,401 ms (Python). Nên giữ ca này khi thay thuật toán sắp tô-pô.
+
+## LIBQ 2026-12-25
+
+Khi lưu tiêu đề bảng TOML, `/tmp/gritc-lo7 check /tmp/lqmin.gt` trả 1,
+E0404 tại literal Item, đòi 'a sống lâu hơn 'static. Dùng
+`key: s.slice(0usize, 0usize)` để hai chuỗi cùng mượn nguồn.
+
+```gt
+▢ Item<'a> { section: &'a str, value: Option<&'a Vec<'a,u8>>, key: &'a str }
+ƒ read<'a>(a: &'a Arena, s: &'a str) → Vec<'a, Item<'a>> ! {mem} {
+  μseen ≔ Vec::new(a);
+  seen.push(Item { section: s, key: "", value: None });
+  seen
+}
+ƒ main() ! ∅ { }
+```
