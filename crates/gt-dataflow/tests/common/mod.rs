@@ -92,6 +92,7 @@ pub fn body(locals: Vec<Ty>, args: usize, blocks: Vec<(Vec<Statement>, Terminato
         loops: Vec::new(),
         var_map: Vec::new(),
         drops_elaborated: false,
+        drop_switches: Vec::new(),
         span: Span::new(0, 0),
     }
 }

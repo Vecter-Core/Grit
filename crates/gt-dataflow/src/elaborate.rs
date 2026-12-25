@@ -484,6 +484,16 @@ pub fn elaborate_drops(body: &mut Body, db: &TypeDb) -> Result<Vec<DropDiag>, St
             t.kind = TerminatorKind::Goto(entry);
         }
     }
+    for (i, bd) in new_blocks.iter().enumerate() {
+        let reads_tag = bd
+            .statements
+            .iter()
+            .any(|s| matches!(&s.kind, StatementKind::Assign(_, Rvalue::Discriminant(_))));
+        if reads_tag {
+            let id = u32::try_from(base + i).map_err(|_| "quá nhiều khối")?;
+            body.drop_switches.push(BasicBlock(id));
+        }
+    }
     body.blocks.extend(new_blocks);
     body.drops_elaborated = true;
     Ok(diags)
