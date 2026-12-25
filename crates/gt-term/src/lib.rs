@@ -760,17 +760,14 @@ fn ghost_need(info: &ProgInfo, key: &str) -> usize {
         .len()
 }
 
-/// ADR-M8-14: phân tích lại thân với mọi vòng `∨` của nó đã tách. `None` khi không tách được vòng nào, hoặc thân cần quá
-/// `GHOST_MAX_VARS` biến bóng (lượt chạy lại không thể cứu được hàm đó, chỉ tốn thời gian).
+/// ADR-M8-14: phân tích lại thân với mọi vòng `∨` của nó đã tách. `None` khi không tách được vòng nào. Không bỏ lượt này theo tổng số biến
+/// bóng của thân: vòng đứng trước vẫn đủ biến khi vòng đứng sau thiếu, và vòng thiếu biến vẫn có thể qua bằng ứng viên khác.
 fn split_report(
     b: &Body,
     or_loops: &BTreeSet<(String, u32)>,
     info: &ProgInfo,
     prover: &mut dyn Prover,
 ) -> Option<(BodyReport, BTreeSet<u32>)> {
-    if ghost_need(info, &b.key) > gt_oblig::analysis::GHOST_MAX_VARS {
-        return None;
-    }
     let mut body = b.clone();
     let mut heads = BTreeSet::new();
     for (_, head) in or_loops.iter().filter(|(k, _)| k == &b.key) {
