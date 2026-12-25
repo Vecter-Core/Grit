@@ -1,0 +1,19 @@
+// expect: pass
+// note: ADR-M8-13: hậu điều kiện đúng trên TỪNG đường nhưng không trên trạng thái đã hợp (`∨` theo nhánh, trả sớm trong vòng lặp).
+ƒ pick(c: bool, a: u32, b: u32) → u32 ! ∅ ⊲ result == a ∨ result == b { ⎇ c { a } ⇝ { b } }
+ƒ early(c: bool, a: u32, b: u32) → u32 ! ∅ ⊲ result == a ∨ result == b { ⎇ c { ⏎ a; } b }
+ƒ clamp(x: u32, lo: u32, hi: u32) → u32 ! ∅ ⊳ lo <= hi ⊲ result >= lo ∧ result <= hi { ⎇ x < lo { lo } ⇝ ⎇ x > hi { hi } ⇝ { x } }
+ƒ find(s: &[u8], byte: u8) → usize ! ∅ ⊲ result <= s.len() {
+  μi ≔ 0usize;
+  ⟳ i < s.len() ↓ s.len() - i {
+    ⎇ s[i] == byte { ⏎ i; }
+    i ← i + 1;
+  }
+  i
+}
+ƒ main() → i32 ! ∅ {
+  data ≔ [1u8, 2u8, 3u8];
+  at ≔ find(&data, 2u8);
+  v ≔ clamp(pick(true, 7u32, early(false, 1u32, 9u32)), 2u32, 5u32);
+  ⎇ at == 1usize ∧ v == 5u32 { 0 } ⇝ { 1 }
+}
