@@ -54,11 +54,33 @@ fn a_quotient_bound_does_not_accept_loops_that_may_not_stop() {
         "ƒ f(n: u64) → u64 ! ∅ { μi ≔ 0u64; ⟳ i < n / 2u64 { } i }",
         // lùi
         "ƒ f(n: u64) → u64 ! ∅ ⊳ n > 4u64 { μi ≔ 1u64; ⟳ i < n / 2u64 { i ← i - 1u64; } i }",
-        // cận đuổi theo bộ đếm
-        "ƒ f(a: u64) → u64 ! ∅ { μn ≔ a; μi ≔ 0u64; ⟳ i < n / 2u64 { i ← i + 1u64; n ← n +% 2u64; } i }",
-        // chia cho 1 rồi tăng cận
-        "ƒ f(a: u64) → u64 ! ∅ { μn ≔ a; μi ≔ 0u64; ⟳ i < n / 1u64 { i ← i +% 1u64; n ← n +% 1u64; } i }",
+        // cận đuổi theo bộ đếm: `n - i` không đổi, `n / 2 - i` cũng không giảm hẳn
+        "ƒ f(a: u64) → u64 ! ∅ { μn ≔ a; μi ≔ 0u64; ⟳ i < n / 1u64 { i ← i + 1u64; n ← n + 1u64; } i }",
+        "ƒ f(a: u64) → u64 ! ∅ { μn ≔ a; μi ≔ 0u64; ⟳ i < n / 2u64 { i ← i + 1u64; n ← n + 2u64; } i }",
+        // số bị chia được đặt lại theo bộ đếm
+        "ƒ f(a: u64) → u64 ! ∅ ⊳ a < 100u64 { μn ≔ a; μi ≔ 0u64; ⟳ i < n / 2u64 { i ← i + 1u64; n ← 4u64 * i + 4u64; } i }",
+        // đi xa khỏi cận
+        "ƒ f(n: u64) → u64 ! ∅ { μi ≔ n; ⟳ i > n / 2u64 { i ← i + 1u64; } i }",
     ] {
         assert!(!codes(&program(f)).is_empty(), "nhận nhầm: {f}");
     }
+}
+
+/// `loops` vòng nối tiếp, mỗi vòng có một điều kiện đọc được từ trước (`i < k`) và một điều kiện `extra` (cast/thương) mà bản trước bỏ qua.
+fn many_loops(loops: usize, extra: &str) -> String {
+    let mut f = String::from("ƒ f(k: u64, n: u64, m: u32) → u64 ! ∅ { μs ≔ 0u64; ");
+    for j in 0..loops {
+        let extra = extra.replace('#', &j.to_string());
+        f += &format!(
+            "μi{j} ≔ 0u64; k{j} ≔ k; n{j} ≔ n; m{j} ≔ m; ⟳ i{j} < k{j} ∧ {extra} {{ i{j} ← i{j} + 1u64; }} "
+        );
+    }
+    f + "s }"
+}
+
+/// Ứng viên mới không được lấy mất biến bóng của ứng viên đã có: chương trình nhiều vòng trước đây qua thì nay vẫn qua.
+#[test]
+fn a_new_candidate_does_not_use_up_the_budget_of_an_old_one() {
+    let f = many_loops(11, "i# < n# / 2u64");
+    assert_eq!(codes(&program(&f)), Vec::<String>::new(), "{f}");
 }
