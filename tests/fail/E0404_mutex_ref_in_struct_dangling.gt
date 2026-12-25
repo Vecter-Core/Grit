@@ -1,0 +1,17 @@
+// expect: fail E0404
+// note: ADR §15.4 điều kiện 2: Mutex<&'a u64> trong struct vẫn bất biến. Grit hiện không cho ghi tham chiếu vào Mutex (with đòi Send, E0501), nên chốt bằng cách ép hai struct cùng vùng qua same()
+#level("1")
+▢ Lo { }
+▢ H<'a> { m: Mutex<&'a u64, Lo> }
+ƒ same<'a>(p: &H<'a>, q: &H<'a>) ! ∅ { }
+ƒ get<'a>(v: &!&'a u64, n: u64) → u64 ! ∅ { **v }
+ƒ main() → u64 ! {lock(Lo)} {
+  x ≔ 1u64;
+  h1 ≔ H { m: Mutex::new(&x) };
+  {
+    y ≔ 2u64;
+    h2 ≔ H { m: Mutex::new(&y) };
+    same(&h1, &h2);
+  };
+  h1.m.with(get, 0u64)
+}

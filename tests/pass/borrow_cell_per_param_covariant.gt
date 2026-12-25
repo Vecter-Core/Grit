@@ -1,0 +1,25 @@
+// expect: pass
+// note: ADR §15.4: phương sai theo TỪNG tham số. 'a (dưới &) và A (trường thường) hiệp biến dù cùng struct có Cell ở tham số kia: giá trị giữ &y ngắn dùng chung hàm với giá trị giữ &x dài, sau khi y chết vẫn đọc được giá trị dài. Tính tay: 6 + 1 = 7 và 6 + 1 = 7 ⇒ main trả 0
+▢ S<'a, 'b> { r: &'a u64, c: Cell<&'b u64> }
+▢ P<A, B> { a: A, c: Cell<B> }
+ƒ same<'a, 'b>(p: &S<'a, 'b>, q: &S<'a, 'b>) → u64 ! ∅ { *p.r + *q.r + *p.c.get() }
+ƒ both<'a, 'b>(p: &P<&'a u64, &'b u64>, q: &P<&'a u64, &'b u64>) → u64 ! ∅ { *p.a + *q.a + *p.c.get() }
+ƒ main() → u64 ! ∅ {
+  x ≔ 1u64;
+  z ≔ 3u64;
+  s1 ≔ S { r: &x, c: Cell::new(&z) };
+  p1 ≔ P { a: &x, c: Cell::new(&z) };
+  μt ≔ 0u64;
+  μu ≔ 0u64;
+  {
+    y ≔ 2u64;
+    s2 ≔ S { r: &y, c: Cell::new(&z) };
+    p2 ≔ P { a: &y, c: Cell::new(&z) };
+    t ← same(&s1, &s2);
+    u ← both(&p1, &p2);
+  };
+  μbad ≔ 0u64;
+  ⎇ t + *s1.r != 7u64 { bad ← bad + 1u64; }
+  ⎇ u + *p1.a != 7u64 { bad ← bad + 2u64; }
+  bad
+}

@@ -1,0 +1,13 @@
+// expect: fail E0404
+// note: ADR §15.4: 'a hiệp biến không được kéo theo 'b. set(&y) vào Cell<&'b u64> rồi đọc sau khi y chết ⇒ tham chiếu treo
+▢ S<'a, 'b> { r: &'a u64, c: Cell<&'b u64> }
+ƒ main() → u64 ! ∅ {
+  x ≔ 1u64;
+  z ≔ 3u64;
+  s ≔ S { r: &x, c: Cell::new(&z) };
+  {
+    y ≔ 2u64;
+    s.c.set(&y);
+  };
+  *s.c.get() + *s.r
+}

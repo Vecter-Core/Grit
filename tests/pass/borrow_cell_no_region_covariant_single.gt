@@ -1,0 +1,8 @@
+// expect: pass
+// note: ADR §15.4 (duyệt 2026-12-25), ca e: nút tự tham chiếu L<'a> có Secret<u64> VÀ Cell<u64>. Cell<u64> không nhắc vùng nào nên 'a hiệp biến, drop glue của Secret ở n0 không còn giữ khoản mượn &n0 sống. Trước đây E0404 oan (phương sai tính theo cả ADT). main trả 0
+⊔ L<'a> { Nil, Cons(Secret<u64>, Cell<u64>, &'a L<'a>) }
+ƒ main() → u64 ! ∅ {
+  n0 ≔ L::Nil;
+  n1 ≔ L::Cons(Secret::new(10u64), Cell::new(1u64), &n0);
+  0u64
+}
