@@ -148,3 +148,16 @@ fn a_merge_loop_that_contains_a_loop_is_rejected() {
     let f = "⟳ i < n ∨ j < m ↓ (n - i) + (m - j) { ⎇ i < n { μc ≔ 0u64; ⟳ c < k { c ← c + 1u64; } i ← i + 1u64; } ⇝ { j ← j + 1u64; } }";
     assert_eq!(codes(&format!("{DECLS} {f} }}")), vec!["E0702"]);
 }
+
+// trần biến bóng đếm mỗi (đầu vòng, biến) MỘT lần như M7 cấp: vòng `∧` có ba ứng viên dùng chung biến không được làm vòng `∨` mất lượt tách
+#[test]
+fn candidates_sharing_variables_do_not_block_the_split() {
+    let mut f = DECLS.to_string();
+    for x in 0..3 {
+        f += &format!(
+            "μa{x} ≔ 0u64; μb{x} ≔ 0u64; ⟳ a{x} < n ∧ b{x} < m {{ a{x} ← a{x} + 1u64; b{x} ← b{x} + 1u64; }} "
+        );
+    }
+    f += "⟳ i < n ∨ j < m { ⎇ i < n { i ← i + 1u64; } ⇝ { j ← j + 1u64; } } }";
+    assert_eq!(codes(&f), Vec::<String>::new(), "{f}");
+}
