@@ -1,0 +1,6 @@
+// expect: fail E0406
+// note: khoản mượn đi qua `*` của `&!T`: ai nhận `v` thì ghi được dữ liệu đó, nên vẫn cản move.
+▢ W<'a> { s: &!'a u32 }
+ƒ put(v: W) ! ∅ { *v.s ← 2u32; }
+ƒ gg(v: W) → u32 ! ∅ { r ≔ &*v.s; put(v); *r }
+ƒ main() ! ∅ { }

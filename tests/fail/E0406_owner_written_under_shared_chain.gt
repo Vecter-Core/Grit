@@ -1,0 +1,5 @@
+// expect: fail E0406
+// note: `r` đi qua `&` trong `w.s`, nhưng vùng của `&` đó giữ `q` bị mượn, nên ghi qua `q` vẫn bị bác.
+▢ W<'a> { s: &'a &!'a u32 }
+ƒ gg<'a>(p: &!'a u32) → u32 ! ∅ { μq ≔ p; w ≔ W { s: &q }; r ≔ &**w.s; *q ← 2u32; *r }
+ƒ main() ! ∅ { }

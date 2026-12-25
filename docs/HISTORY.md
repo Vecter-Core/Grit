@@ -1201,3 +1201,10 @@ Nguồn: các ca bác nhầm còn lại của `borrow_rustc_diff.py`. `ƒ slot(&
 E0407 trên một chỗ kiểu `&!T` nay chỉ cách viết `&!*<chỗ đó>`.
 `E0401_structlit_move_then_deref_reordered` đổi trường sang kiểu tham số `T` để vẫn canh thứ tự move; ca trường `&!'a u32` nay là E0403, có mẫu riêng. GLIR của 7 mẫu cũ đổi (đuôi hàm thêm một lần mượn lại).
 `tools/mut.py` chép thêm `tools/` vào bản sao, để test gọi công cụ chạy được.
+
+### REBORROW2 (2026-12-25) — hai luật mượn còn thiếu so với rustc
+
+- `x ← *r` với `r` mượn từ `x`, và khoản `&` đi qua `*` của một `&T`. Luật ở ADR-023 §17.
+- Hạt 71–74 (4.000 chương trình; rustc nhận 1.957): bác nhầm 18 trước lô này, 5 sau; 0 nghi sót. Hạt mới 101–103 (6.000 chương trình; rustc nhận 2.885): bác nhầm 4, 0 nghi sót. 1.920 tệp có sẵn: không tệp cũ nào đổi phán quyết.
+- Ba trong 5 ca còn lại (E0404) là phương sai theo tham số của ADT, PHASE2_ADR_DRAFTS §15.4: CHƯA DUYỆT nên không làm ở đây.
+- Sự kiện cũ của M7: ba chương trình mà `*r == x` cũ sẽ "chứng minh" được hợp đồng sai đều bị abort lúc chạy, cả `--checks=all` lẫn `--checks=proven`.

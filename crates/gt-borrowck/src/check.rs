@@ -750,6 +750,18 @@ impl<'a> Checker<'a> {
                 if self.static_places.contains(&loan.place.local) || !conflicts(a, loan) {
                     continue;
                 }
+                // ADR-023 §17: dữ liệu sau `*` của một `&T` không ai ghi được, và khoản vay đã bị buộc theo vùng của `&T` đó (`regions.rs`,
+                // reborrow dừng ở tham chiếu chung đầu tiên), nên move hay gán đè biến dẫn tới nó không đụng tới nó.
+                if loan.kind == BorrowKind::Shared {
+                    match self.through_shared(&loan.place) {
+                        Some(true) => continue,
+                        Some(false) => {}
+                        None => {
+                            *self.fault.borrow_mut() =
+                                Some("kiểm xung đột: không suy được kiểu của chỗ".to_string());
+                        }
+                    }
+                }
                 self.report_conflict(a, bi, src);
             }
         }

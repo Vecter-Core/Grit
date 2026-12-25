@@ -505,6 +505,10 @@ Lỗ đã biết của Rust (rust-lang/rust#25860, nghịch biến của kiểu 
 
 **Gỡ khoản vay:** gán đè một chỗ (không chỉ biến trần) làm mọi khoản vay đi qua một `*` nằm SAU chỗ đó hết hiệu lực, vì con trỏ cũ không còn ở đó: `self.rest ← &self.rest[1..]; self.step();`. Chỉ khi mọi nấc của chỗ đích chắc chắn trùng (trường, biến thể, `*`); có chỉ số hay lát thì không gỡ. Khoản vay của chính dữ liệu bị ghi (`r ≔ &!**s; **s ← 1;`) vẫn là E0406.
 
+**Khoản vay chung sau `&`:** khoản `&` đi qua `*` của một `&T` không xung đột với truy cập nào vào biến dẫn tới nó (`tail ≔ &v.bytes[1..]; eat(v);`): không ai ghi được dữ liệu sau `&` (E0308), và vùng của `&T` đó đã giữ chủ thật bị mượn. Con trỏ thô cắt chuỗi như ở E0308. Giống `ignore_borrow` của rustc.
+
+**`x ← vế phải`:** khi vế phải đọc qua `*` của một biến khác và `x` đã từng bị mượn, MIR chép vế phải ra biến tạm rồi mới ghi `x`, nên `r ≔ &x; x ← *r +% 1;` hợp lệ. Không nới bộ kiểm mượn: chương trình bằng đúng `t ≔ *r +% 1; x ← t;`, dạng mà M7 đã xử lý.
+
 ## ADR-024 — M6: oracle động, độ phủ bộ sinh, tấn công hai phía (theo lệnh của Giang 2026-10-06; ADR-023 §10b)
 **Phạm vi:** công cụ TEST ngoài TCB, trong `crates/gt-borrowck/tests/` (`support/oracle.rs`, `support/progen.rs`, `oracle.rs`). Độc lập với mã phân tích của borrowck: không dùng `gt-borrowck`, `gt-dataflow`, liveness/tập khoản vay tĩnh; chỉ đọc cấu trúc MIR của `gt-mir`.
 

@@ -327,6 +327,25 @@ impl Builder<'_> {
         self.switch_rv(rv, Ty::Bool, vec![(0, f)], t)
     }
 
+    /// `rv` đọc qua `*` của một biến khác, trong khi gốc của `dst` đã từng bị mượn.
+    fn reads_other_reference(&self, rv: &Rvalue, dst: &Place) -> bool {
+        let ops: Vec<&Operand> = match rv {
+            Rvalue::Use(o)
+            | Rvalue::Repeat(o, _)
+            | Rvalue::Cast(o, _)
+            | Rvalue::CastFits(o, _)
+            | Rvalue::UnaryOp(_, o) => vec![o],
+            Rvalue::BinaryOp(_, a, b) | Rvalue::CheckedBinaryOp(_, a, b) => vec![a, b],
+            Rvalue::Aggregate(_, ops) => ops.iter().collect(),
+            Rvalue::Ref(..) | Rvalue::Len(_) | Rvalue::Discriminant(_) => return false,
+        };
+        let through = |o: &Operand| match o {
+            Operand::Copy(p) | Operand::Move(p) => p.local != dst.local && p.has_deref(),
+            Operand::Const(_) => false,
+        };
+        ops.into_iter().any(through) && self.body.borrows.iter().any(|b| b.place.local == dst.local)
+    }
+
     pub(crate) fn place_ty_of(&self, p: &Place) -> R<Ty> {
         place_ty(&self.body, p).map_or_else(|| ice("kiểu của chỗ không xác định"), Ok)
     }
@@ -410,6 +429,14 @@ impl Builder<'_> {
                     b.recheck_place(&p)?;
                 }
                 let ty = b.place_ty_of(&p)?;
+                // `x ← *r` với `r` mượn từ `x`: đọc xong mới ghi, nên khoản mượn dùng lần cuối ở vế phải không cản phép gán (như rustc)
+                let rv = if b.reads_other_reference(&rv, &p) {
+                    let t = b.temp(ty.clone());
+                    b.assign(Place::local(t), rv);
+                    Rvalue::Use(b.operand_of(Place::local(t), &ty))
+                } else {
+                    rv
+                };
                 if b.needs_drop(&ty) {
                     // giữ giá trị mới trong một tạm trong lúc drop giá trị cũ
                     let t = b.temp(ty);

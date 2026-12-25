@@ -213,56 +213,56 @@ crates/gt-mir/src/build/expr.rs	191	unwrap_or	AN TOÀN		chỉ số local vượt
 crates/gt-mir/src/build/expr.rs	267	_ =>	AN TOÀN		nhánh mặc định của cond_branch là biểu thức bool thường, hạ thành SwitchInt; đúng ngữ nghĩa	_ => self.with_at(e, |b| {
 crates/gt-mir/src/build/expr.rs	307	is_some_and	AN TOÀN		frame vừa được `cond_operand` đẩy nên luôn có; thiếu frame thì đi nhánh không có ô cần drop: chỉ là thời điểm huỷ, MIR vẫn qua bộ kiểm hợp lệ	.is_some_and(|fr| fr.locals.iter().any(|(_, nd)| *nd));
 crates/gt-mir/src/build/expr.rs	315	unwrap_or_default	AN TOÀN		như trên: frame luôn có; nhóm rỗng nghĩa là không có ô tạm nào để chuyển ra frame ngoài	for (l, nd) in self.frames.pop().map(|fr| fr.locals).unwrap_or_default() {
-crates/gt-mir/src/build/expr.rs	389	_ =>	AN TOÀN		nhánh mặc định của let là hạ biểu thức vào đích; không có dữ liệu thiếu bị đọc thành đúng	_ => b.expr_into(&dest, init)?,
-crates/gt-mir/src/build/expr.rs	520	_ =>	AN TOÀN		is_place_expr false ⇒ coi là giá trị (tạo biến tạm); static/const là bất biến (D5: ghi/&! vào static bị E0308) và chạy thử static Atomic qua llvm cho kết quả đúng (3)	_ => false,
-crates/gt-mir/src/build/expr.rs	537	_ =>	AN TOÀN		biểu thức không phải chỗ có tên: đặt vào ô tạm mang đúng kiểu; bộ kiểm mượn thấy ô tạm đó như mọi local khác	_ => b.temp_place(e, extend),
-crates/gt-mir/src/build/expr.rs	548	_ =>	AN TOÀN		biểu thức không phải chỗ có tên: đặt vào ô tạm mang đúng kiểu; bộ kiểm mượn thấy ô tạm đó như mọi local khác	_ => b.temp_place(e, extend),
-crates/gt-mir/src/build/expr.rs	598	_ =>	AN TOÀN		ICE: truy cập trường trên kiểu lạ bị từ chối	_ => ice(format!("truy cập trường trên kiểu {ty:?}")),
-crates/gt-mir/src/build/expr.rs	646	_ =>	AN TOÀN	FB-C20	recheck_place: các phép chiếu khác Index/Subslice (Deref/Field/Downcast) không có biên để kiểm lại	_ => {}
-crates/gt-mir/src/build/expr.rs	752	is_some_and	AN TOÀN	FB-C20	may_mutate: chỉ BỎ recheck khi cả hai đầu mút `is_read_only` (hàm bảo thủ có sẵn: mặc định false, nay có kiểu: chỗ non-Copy = move ⇒ không chỉ-đọc); không rõ ⇒ recheck	let may_mutate = start.as_ref().is_some_and(|s| !self.is_read_only(s))
-crates/gt-mir/src/build/expr.rs	753	is_some_and	AN TOÀN	FB-C20	may_mutate: như dòng trên (đầu mút `end`)	|| end.as_ref().is_some_and(|e| !self.is_read_only(e));
-crates/gt-mir/src/build/expr.rs	882	_ =>	AN TOÀN		ICE: literal với kiểu không khớp bị từ chối	_ => return ice(format!("literal với kiểu {ty:?}")),
-crates/gt-mir/src/build/expr.rs	916	_ =>	AN TOÀN		is_read_only mặc định false = coi là có thể ghi ⇒ chụp lại toán hạng (bảo thủ)	_ => false,
-crates/gt-mir/src/build/expr.rs	937	_ =>	AN TOÀN	FB-V4-05	place_read_only: biểu thức KHÔNG phải chỗ (lời gọi, khối…) ⇒ giao cho `is_read_only`, mặc định false (coi là có thể ghi/move ⇒ chụp lại toán hạng; bảo thủ)	_ => self.is_read_only(e),
-crates/gt-mir/src/build/expr.rs	1112	_ =>	AN TOÀN		ICE (GÓI 12, ADR-C15): nút được M4 đánh dấu ép unsize nhưng kiểu nguồn không phải `&[T; N]` ⇒ lỗi nội bộ, không bao giờ chấp nhận	_ => return ice(format!("ép unsize từ kiểu không phải mảng {src:?}")),
-crates/gt-mir/src/build/expr.rs	1114	_ =>	AN TOÀN		ICE (GÓI 12, ADR-C15): kiểu nguồn của phép ép unsize không phải tham chiếu ⇒ lỗi nội bộ, không bao giờ chấp nhận	_ => return ice(format!("ép unsize từ kiểu không phải tham chiếu {src:?}")),
-crates/gt-mir/src/build/expr.rs	1153	_ =>	AN TOÀN		Path rơi xuống đây (không phải biến/hàm/hằng/assoc) bị ICE ở khối kiểm ngay sau; chỉ biến thể được đi tiếp	_ => {}
-crates/gt-mir/src/build/expr.rs	1159	_ =>	AN TOÀN		nhánh không phải đường dẫn: rơi xuống tạo temp và expr_into; không có giả định an toàn	_ => {}
-crates/gt-mir/src/build/expr.rs	1197	_ =>	AN TOÀN		def_const None = không phải hằng (biến thể); đường dẫn khác bị ICE ở as_operand	_ => None,
-crates/gt-mir/src/build/expr.rs	1221	_ =>	GHI NHẬN		adt_args trả Vec rỗng nếu kiểu kết quả của lời gọi biến thể không phải Adt, trong khi nhánh as_rvalue tương ứng thì ICE; M4 luôn cho Adt nên không với tới, nên đổi thành ICE cho đồng nhất	_ => Vec::new(),
-crates/gt-mir/src/build/expr.rs	1244	_ =>	AN TOÀN		Path không phải biến thể đi qua as_operand (có ICE cho đường dẫn không hạ được)	_ => Ok(Rvalue::Use(b.as_operand(e)?)),
-crates/gt-mir/src/build/expr.rs	1388	_ =>	AN TOÀN		biểu thức còn lại đi qua temp+expr_into; duy nhất khả năng đệ quy vô hạn là Range thiếu đầu mút, nhưng M4 từ chối trước (E0301; thử 1.. / ..5 / ∈ 1.. đều ĐỎ)	_ => b.via_temp(e, &ty),
-crates/gt-mir/src/build/expr.rs	1401	_ =>	AN TOÀN		ICE nếu lang item range không đúng hai trường	_ => ice("lang item range cần đúng hai trường `start`, `end`"),
-crates/gt-mir/src/build/expr.rs	1404	_ =>	AN TOÀN		ICE nếu lang item range không phải struct	_ => ice("lang item range phải là struct"),
-crates/gt-mir/src/build/expr.rs	1460	_ =>	AN TOÀN		None = không phải toán tử so sánh; đi tiếp các nhánh khác	_ => None,
-crates/gt-mir/src/build/expr.rs	1488	_ =>	AN TOÀN		nhánh mặc định chỉ nhận MulSat vì match ngoài đã giới hạn sáu toán tử wrap/sat	_ => BinOp::MulSat,
-crates/gt-mir/src/build/expr.rs	1501	_ =>	AN TOÀN		nhánh mặc định chỉ nhận Rem vì match ngoài giới hạn Add/Sub/Mul/Div/Rem; Mul/Div/Rem đều có Assert tràn/chia 0	_ => BinOp::Rem,
-crates/gt-mir/src/build/expr.rs	1526	_ =>	AN TOÀN		nhánh Div/Rem: Assert chia 0 và MIN/-1 được phát; số thực không có nghĩa vụ (đã trả sớm)	_ => {
-crates/gt-mir/src/build/expr.rs	1581	_ =>	AN TOÀN		ICE: toán tử nhị phân lạ bị từ chối	_ => ice("toán tử nhị phân lạ"),
-crates/gt-mir/src/build/expr.rs	1710	unwrap_or	AN TOÀN		vi là chỉ số biến thể (usize) ⇒ luôn vừa u128; u128::MAX không bao giờ xảy ra (và nếu xảy ra thì không khớp thẻ nào ⇒ phép so cho kết quả cố định, không đọc bộ nhớ).	bits: u128::try_from(vi).unwrap_or(u128::MAX),
-crates/gt-mir/src/build/expr.rs	1756	unwrap_or	AN TOÀN		struct_eq: chỉ số trường/biến thể ≤ số trường thật (nhỏ); u32::MAX nếu tràn ⇒ phép chiếu sai ⇒ validate MIR/ICE, không chấp nhận	.map(|(i, t)| (u32::try_from(i).unwrap_or(u32::MAX), t.clone()))
-crates/gt-mir/src/build/expr.rs	1769	unwrap_or	AN TOÀN		struct_eq: chỉ số trường/biến thể ≤ số trường thật (nhỏ); u32::MAX nếu tràn ⇒ phép chiếu sai ⇒ validate MIR/ICE, không chấp nhận	.map(|(i, t)| (u32::try_from(i).unwrap_or(u32::MAX), t))
-crates/gt-mir/src/build/expr.rs	1790	unwrap_or	AN TOÀN		struct_eq: chỉ số trường/biến thể ≤ số trường thật (nhỏ); u32::MAX nếu tràn ⇒ phép chiếu sai ⇒ validate MIR/ICE, không chấp nhận	.map(|i| u32::try_from(i).unwrap_or(u32::MAX))
-crates/gt-mir/src/build/expr.rs	1823	unwrap_or	AN TOÀN		struct_eq: chỉ số trường/biến thể ≤ số trường thật (nhỏ); u32::MAX nếu tràn ⇒ phép chiếu sai ⇒ validate MIR/ICE, không chấp nhận	.map(|(i, t)| (u32::try_from(i).unwrap_or(u32::MAX), t))
-crates/gt-mir/src/build/expr.rs	1893	_ =>	AN TOÀN		∈ trên vế phải không phải Range literal: ICE nếu không phải Adt/range hai trường; M4 báo E0301 trước (thử ∈ struct start/end ⇒ E0301)	_ => {
-crates/gt-mir/src/build/expr.rs	1903	unwrap_or	AN TOÀN		Ty::Err làm kiểu trường bị validate.rs ('kiểu chưa giải quyết') bắt thành ICE E9901; thực tế Range luôn có đối số	let el = args.first().cloned().unwrap_or(Ty::Err);
-crates/gt-mir/src/build/expr.rs	1984	_ =>	AN TOÀN		nhánh mặc định expr_into hạ qua as_rvalue; không đọc thiếu thành đúng	_ => {
-crates/gt-mir/src/build/expr.rs	2048	_ =>	AN TOÀN		nhánh Implies của short_circuit (a sai ⇒ true); caller chỉ truyền And/Or/Implies	_ => (vec![(0, short_bb)], rhs_bb, true),
-crates/gt-mir/src/build/expr.rs	2085	unwrap_or	AN TOÀN		Ty::Err đi vào kiểu local/trường ⇒ validate.rs ICE; thực tế Option luôn có đối số	let el = args.first().cloned().unwrap_or(Ty::Err);
-crates/gt-mir/src/build/expr.rs	2089	_ =>	AN TOÀN		nhánh mặc định chỉ nhận MulChecked (caller giới hạn ba toán tử +? -? *?)	_ => BinOp::Mul,
-crates/gt-mir/src/build/expr.rs	2133	_ =>	AN TOÀN		ICE nếu lang item option thiếu None/Some	_ => ice("lang item option cần biến thể `None` và `Some`"),
-crates/gt-mir/src/build/expr.rs	2136	_ =>	AN TOÀN		ICE nếu lang item option không phải enum	_ => ice("lang item option phải là enum"),
-crates/gt-mir/src/build/expr.rs	2198	_ =>	GHI NHẬN		phương thức gọi dạng x.m() mà không có self_kind (hàm không có self) bị hạ như nhận theo giá trị, không có khoản mượn; typeck vẫn chấp nhận nhưng downstream từ chối bằng ICE E9901 ở borrowck (đã chạy, exit 2), nên fail-closed; nên báo lỗi rõ ở M4	_ => self.operand_of(recv, &rty),
-crates/gt-mir/src/build/expr.rs	2240	_ =>	AN TOÀN		callee không phải Path có site ⇒ gọi qua giá trị (Callee::Value) có stabilize; Path thiếu site thì fn_item_const ICE	_ => {
-crates/gt-mir/src/build/expr.rs	2324	_ =>	AN TOÀN		None = vòng lặp không phải while nên không có cond; chỉ là siêu dữ liệu vòng	_ => None,
-crates/gt-mir/src/build/expr.rs	2446	_ =>	AN TOÀN		nhánh không với tới (inner đã khớp Slice|Array ở guard) và biến el không được dùng	_ => Ty::Err,
-crates/gt-mir/src/build/expr.rs	2516	let _ =	AN TOÀN		let _ = el chỉ để tắt cảnh báo biến không dùng	let _ = el;
-crates/gt-mir/src/build/expr.rs	2520	unwrap_or	AN TOÀN		Ty::Err không phải Ty::Int ⇒ ICE 'lặp trên range không phải số nguyên'	let el = args.first().cloned().unwrap_or(Ty::Err);
-crates/gt-mir/src/build/expr.rs	2536	_ =>	AN TOÀN		nhánh mặc định lấy range từ place (kể cả không phải literal); range_field_order ICE nếu không đúng hai trường	_ => {
-crates/gt-mir/src/build/expr.rs	2634	_ =>	AN TOÀN		ICE: ⟳ trên kiểu không hỗ trợ	_ => ice(format!("⟳ in trên kiểu {ity:?}")),
-crates/gt-mir/src/build/expr.rs	2670	_ =>	AN TOÀN		miền không phải a..b ⇒ ghi Body.uncheckable và dùng hằng thay thế, nhưng gt-oblig driver.rs:215 đổi mỗi uncheckable thành E0902 (ĐỎ); đã chạy ∀/∃ trên Range<i32> ở ⊳ và ⋈ đều ĐỎ	_ => {
-crates/gt-mir/src/build/expr.rs	2733	let _ =	AN TOÀN		let _ = to_step chỉ để tắt cảnh báo	let _ = to_step;
-crates/gt-mir/src/build/expr.rs	2747	let _ =	AN TOÀN		let _ = to_decided chỉ để tắt cảnh báo	let _ = to_decided;
+crates/gt-mir/src/build/expr.rs	408	_ =>	AN TOÀN		nhánh mặc định của let là hạ biểu thức vào đích; không có dữ liệu thiếu bị đọc thành đúng	_ => b.expr_into(&dest, init)?,
+crates/gt-mir/src/build/expr.rs	547	_ =>	AN TOÀN		is_place_expr false ⇒ coi là giá trị (tạo biến tạm); static/const là bất biến (D5: ghi/&! vào static bị E0308) và chạy thử static Atomic qua llvm cho kết quả đúng (3)	_ => false,
+crates/gt-mir/src/build/expr.rs	564	_ =>	AN TOÀN		biểu thức không phải chỗ có tên: đặt vào ô tạm mang đúng kiểu; bộ kiểm mượn thấy ô tạm đó như mọi local khác	_ => b.temp_place(e, extend),
+crates/gt-mir/src/build/expr.rs	575	_ =>	AN TOÀN		biểu thức không phải chỗ có tên: đặt vào ô tạm mang đúng kiểu; bộ kiểm mượn thấy ô tạm đó như mọi local khác	_ => b.temp_place(e, extend),
+crates/gt-mir/src/build/expr.rs	625	_ =>	AN TOÀN		ICE: truy cập trường trên kiểu lạ bị từ chối	_ => ice(format!("truy cập trường trên kiểu {ty:?}")),
+crates/gt-mir/src/build/expr.rs	673	_ =>	AN TOÀN	FB-C20	recheck_place: các phép chiếu khác Index/Subslice (Deref/Field/Downcast) không có biên để kiểm lại	_ => {}
+crates/gt-mir/src/build/expr.rs	779	is_some_and	AN TOÀN	FB-C20	may_mutate: chỉ BỎ recheck khi cả hai đầu mút `is_read_only` (hàm bảo thủ có sẵn: mặc định false, nay có kiểu: chỗ non-Copy = move ⇒ không chỉ-đọc); không rõ ⇒ recheck	let may_mutate = start.as_ref().is_some_and(|s| !self.is_read_only(s))
+crates/gt-mir/src/build/expr.rs	780	is_some_and	AN TOÀN	FB-C20	may_mutate: như dòng trên (đầu mút `end`)	|| end.as_ref().is_some_and(|e| !self.is_read_only(e));
+crates/gt-mir/src/build/expr.rs	909	_ =>	AN TOÀN		ICE: literal với kiểu không khớp bị từ chối	_ => return ice(format!("literal với kiểu {ty:?}")),
+crates/gt-mir/src/build/expr.rs	943	_ =>	AN TOÀN		is_read_only mặc định false = coi là có thể ghi ⇒ chụp lại toán hạng (bảo thủ)	_ => false,
+crates/gt-mir/src/build/expr.rs	964	_ =>	AN TOÀN	FB-V4-05	place_read_only: biểu thức KHÔNG phải chỗ (lời gọi, khối…) ⇒ giao cho `is_read_only`, mặc định false (coi là có thể ghi/move ⇒ chụp lại toán hạng; bảo thủ)	_ => self.is_read_only(e),
+crates/gt-mir/src/build/expr.rs	1139	_ =>	AN TOÀN		ICE (GÓI 12, ADR-C15): nút được M4 đánh dấu ép unsize nhưng kiểu nguồn không phải `&[T; N]` ⇒ lỗi nội bộ, không bao giờ chấp nhận	_ => return ice(format!("ép unsize từ kiểu không phải mảng {src:?}")),
+crates/gt-mir/src/build/expr.rs	1141	_ =>	AN TOÀN		ICE (GÓI 12, ADR-C15): kiểu nguồn của phép ép unsize không phải tham chiếu ⇒ lỗi nội bộ, không bao giờ chấp nhận	_ => return ice(format!("ép unsize từ kiểu không phải tham chiếu {src:?}")),
+crates/gt-mir/src/build/expr.rs	1180	_ =>	AN TOÀN		Path rơi xuống đây (không phải biến/hàm/hằng/assoc) bị ICE ở khối kiểm ngay sau; chỉ biến thể được đi tiếp	_ => {}
+crates/gt-mir/src/build/expr.rs	1186	_ =>	AN TOÀN		nhánh không phải đường dẫn: rơi xuống tạo temp và expr_into; không có giả định an toàn	_ => {}
+crates/gt-mir/src/build/expr.rs	1224	_ =>	AN TOÀN		def_const None = không phải hằng (biến thể); đường dẫn khác bị ICE ở as_operand	_ => None,
+crates/gt-mir/src/build/expr.rs	1248	_ =>	GHI NHẬN		adt_args trả Vec rỗng nếu kiểu kết quả của lời gọi biến thể không phải Adt, trong khi nhánh as_rvalue tương ứng thì ICE; M4 luôn cho Adt nên không với tới, nên đổi thành ICE cho đồng nhất	_ => Vec::new(),
+crates/gt-mir/src/build/expr.rs	1271	_ =>	AN TOÀN		Path không phải biến thể đi qua as_operand (có ICE cho đường dẫn không hạ được)	_ => Ok(Rvalue::Use(b.as_operand(e)?)),
+crates/gt-mir/src/build/expr.rs	1415	_ =>	AN TOÀN		biểu thức còn lại đi qua temp+expr_into; duy nhất khả năng đệ quy vô hạn là Range thiếu đầu mút, nhưng M4 từ chối trước (E0301; thử 1.. / ..5 / ∈ 1.. đều ĐỎ)	_ => b.via_temp(e, &ty),
+crates/gt-mir/src/build/expr.rs	1428	_ =>	AN TOÀN		ICE nếu lang item range không đúng hai trường	_ => ice("lang item range cần đúng hai trường `start`, `end`"),
+crates/gt-mir/src/build/expr.rs	1431	_ =>	AN TOÀN		ICE nếu lang item range không phải struct	_ => ice("lang item range phải là struct"),
+crates/gt-mir/src/build/expr.rs	1487	_ =>	AN TOÀN		None = không phải toán tử so sánh; đi tiếp các nhánh khác	_ => None,
+crates/gt-mir/src/build/expr.rs	1515	_ =>	AN TOÀN		nhánh mặc định chỉ nhận MulSat vì match ngoài đã giới hạn sáu toán tử wrap/sat	_ => BinOp::MulSat,
+crates/gt-mir/src/build/expr.rs	1528	_ =>	AN TOÀN		nhánh mặc định chỉ nhận Rem vì match ngoài giới hạn Add/Sub/Mul/Div/Rem; Mul/Div/Rem đều có Assert tràn/chia 0	_ => BinOp::Rem,
+crates/gt-mir/src/build/expr.rs	1553	_ =>	AN TOÀN		nhánh Div/Rem: Assert chia 0 và MIN/-1 được phát; số thực không có nghĩa vụ (đã trả sớm)	_ => {
+crates/gt-mir/src/build/expr.rs	1608	_ =>	AN TOÀN		ICE: toán tử nhị phân lạ bị từ chối	_ => ice("toán tử nhị phân lạ"),
+crates/gt-mir/src/build/expr.rs	1737	unwrap_or	AN TOÀN		vi là chỉ số biến thể (usize) ⇒ luôn vừa u128; u128::MAX không bao giờ xảy ra (và nếu xảy ra thì không khớp thẻ nào ⇒ phép so cho kết quả cố định, không đọc bộ nhớ).	bits: u128::try_from(vi).unwrap_or(u128::MAX),
+crates/gt-mir/src/build/expr.rs	1783	unwrap_or	AN TOÀN		struct_eq: chỉ số trường/biến thể ≤ số trường thật (nhỏ); u32::MAX nếu tràn ⇒ phép chiếu sai ⇒ validate MIR/ICE, không chấp nhận	.map(|(i, t)| (u32::try_from(i).unwrap_or(u32::MAX), t.clone()))
+crates/gt-mir/src/build/expr.rs	1796	unwrap_or	AN TOÀN		struct_eq: chỉ số trường/biến thể ≤ số trường thật (nhỏ); u32::MAX nếu tràn ⇒ phép chiếu sai ⇒ validate MIR/ICE, không chấp nhận	.map(|(i, t)| (u32::try_from(i).unwrap_or(u32::MAX), t))
+crates/gt-mir/src/build/expr.rs	1817	unwrap_or	AN TOÀN		struct_eq: chỉ số trường/biến thể ≤ số trường thật (nhỏ); u32::MAX nếu tràn ⇒ phép chiếu sai ⇒ validate MIR/ICE, không chấp nhận	.map(|i| u32::try_from(i).unwrap_or(u32::MAX))
+crates/gt-mir/src/build/expr.rs	1850	unwrap_or	AN TOÀN		struct_eq: chỉ số trường/biến thể ≤ số trường thật (nhỏ); u32::MAX nếu tràn ⇒ phép chiếu sai ⇒ validate MIR/ICE, không chấp nhận	.map(|(i, t)| (u32::try_from(i).unwrap_or(u32::MAX), t))
+crates/gt-mir/src/build/expr.rs	1920	_ =>	AN TOÀN		∈ trên vế phải không phải Range literal: ICE nếu không phải Adt/range hai trường; M4 báo E0301 trước (thử ∈ struct start/end ⇒ E0301)	_ => {
+crates/gt-mir/src/build/expr.rs	1930	unwrap_or	AN TOÀN		Ty::Err làm kiểu trường bị validate.rs ('kiểu chưa giải quyết') bắt thành ICE E9901; thực tế Range luôn có đối số	let el = args.first().cloned().unwrap_or(Ty::Err);
+crates/gt-mir/src/build/expr.rs	2011	_ =>	AN TOÀN		nhánh mặc định expr_into hạ qua as_rvalue; không đọc thiếu thành đúng	_ => {
+crates/gt-mir/src/build/expr.rs	2075	_ =>	AN TOÀN		nhánh Implies của short_circuit (a sai ⇒ true); caller chỉ truyền And/Or/Implies	_ => (vec![(0, short_bb)], rhs_bb, true),
+crates/gt-mir/src/build/expr.rs	2112	unwrap_or	AN TOÀN		Ty::Err đi vào kiểu local/trường ⇒ validate.rs ICE; thực tế Option luôn có đối số	let el = args.first().cloned().unwrap_or(Ty::Err);
+crates/gt-mir/src/build/expr.rs	2116	_ =>	AN TOÀN		nhánh mặc định chỉ nhận MulChecked (caller giới hạn ba toán tử +? -? *?)	_ => BinOp::Mul,
+crates/gt-mir/src/build/expr.rs	2160	_ =>	AN TOÀN		ICE nếu lang item option thiếu None/Some	_ => ice("lang item option cần biến thể `None` và `Some`"),
+crates/gt-mir/src/build/expr.rs	2163	_ =>	AN TOÀN		ICE nếu lang item option không phải enum	_ => ice("lang item option phải là enum"),
+crates/gt-mir/src/build/expr.rs	2225	_ =>	GHI NHẬN		phương thức gọi dạng x.m() mà không có self_kind (hàm không có self) bị hạ như nhận theo giá trị, không có khoản mượn; typeck vẫn chấp nhận nhưng downstream từ chối bằng ICE E9901 ở borrowck (đã chạy, exit 2), nên fail-closed; nên báo lỗi rõ ở M4	_ => self.operand_of(recv, &rty),
+crates/gt-mir/src/build/expr.rs	2267	_ =>	AN TOÀN		callee không phải Path có site ⇒ gọi qua giá trị (Callee::Value) có stabilize; Path thiếu site thì fn_item_const ICE	_ => {
+crates/gt-mir/src/build/expr.rs	2351	_ =>	AN TOÀN		None = vòng lặp không phải while nên không có cond; chỉ là siêu dữ liệu vòng	_ => None,
+crates/gt-mir/src/build/expr.rs	2473	_ =>	AN TOÀN		nhánh không với tới (inner đã khớp Slice|Array ở guard) và biến el không được dùng	_ => Ty::Err,
+crates/gt-mir/src/build/expr.rs	2543	let _ =	AN TOÀN		let _ = el chỉ để tắt cảnh báo biến không dùng	let _ = el;
+crates/gt-mir/src/build/expr.rs	2547	unwrap_or	AN TOÀN		Ty::Err không phải Ty::Int ⇒ ICE 'lặp trên range không phải số nguyên'	let el = args.first().cloned().unwrap_or(Ty::Err);
+crates/gt-mir/src/build/expr.rs	2563	_ =>	AN TOÀN		nhánh mặc định lấy range từ place (kể cả không phải literal); range_field_order ICE nếu không đúng hai trường	_ => {
+crates/gt-mir/src/build/expr.rs	2661	_ =>	AN TOÀN		ICE: ⟳ trên kiểu không hỗ trợ	_ => ice(format!("⟳ in trên kiểu {ity:?}")),
+crates/gt-mir/src/build/expr.rs	2697	_ =>	AN TOÀN		miền không phải a..b ⇒ ghi Body.uncheckable và dùng hằng thay thế, nhưng gt-oblig driver.rs:215 đổi mỗi uncheckable thành E0902 (ĐỎ); đã chạy ∀/∃ trên Range<i32> ở ⊳ và ⋈ đều ĐỎ	_ => {
+crates/gt-mir/src/build/expr.rs	2760	let _ =	AN TOÀN		let _ = to_step chỉ để tắt cảnh báo	let _ = to_step;
+crates/gt-mir/src/build/expr.rs	2774	let _ =	AN TOÀN		let _ = to_decided chỉ để tắt cảnh báo	let _ = to_decided;
 crates/gt-mir/src/build/matching.rs	411	_ =>	AN TOÀN		ADR-P2-09 try_into: Option/Result không phải enum ⇒ ICE E9901 (đóng-khi-lỗi)	_ => ice("Option/Result không phải enum"),
 crates/gt-mir/src/build/matching.rs	482	_ =>	AN TOÀN		`destructures` khớp từng chữ với gt-types/check/pat.rs; lệch chế độ tham chiếu ⇒ ICE (hai kiểm chéo trong test_pat).	_ => false,
 crates/gt-mir/src/build/matching.rs	573	_ =>	AN TOÀN		Binding không phải biến thể: bắt buộc có định danh trong resolve.decls, không thì ICE (không tạo binding tuỳ tiện).	_ => {

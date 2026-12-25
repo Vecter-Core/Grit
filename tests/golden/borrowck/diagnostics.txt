@@ -329,6 +329,7 @@ E0406_assign_after_call_result_kept | E0406 | `a[0] ← 9;` | [khoản mượn b
 E0406_assign_after_idr_kept | E0406 | `x ← 2;` | [khoản mượn bắt đầu ở đây @ `&x`] | gán vào `x` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_assign_element_while_other_borrowed | E0406 | `a[1] ← 5;` | [khoản mượn bắt đầu ở đây @ `&a[0]`] | gán vào `a` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_assign_field_while_whole_borrowed | E0406 | `w.n ← 2;` | [khoản mượn bắt đầu ở đây @ `&w`] | gán vào `w` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
+E0406_assign_from_loan_used_later | E0406 | `x ← *r +% 1u32;` | [khoản mượn bắt đầu ở đây @ `&x`] | gán vào `x` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_assign_in_branch | E0406 | `x ← 2;` | [khoản mượn bắt đầu ở đây @ `&x`] | gán vào `x` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_assign_in_loop_while_borrowed | E0406 | `x ← i;` | [khoản mượn bắt đầu ở đây @ `&x`] | gán vào `x` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_assign_in_match_arm_while_borrowed | E0406 | `x ← 2;` | [khoản mượn bắt đầu ở đây @ `&x`] | gán vào `x` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
@@ -348,6 +349,7 @@ E0406_dead_not_true_branch_borrow | E0406 | `x ← 2u32;` | [khoản mượn b�
 E0406_dead_true_or_else_borrow | E0406 | `x ← 2u32;` | [khoản mượn bắt đầu ở đây @ `&!x`] | gán vào `x` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
 E0406_implied_bound_held_by_caller | E0406 | `n ← 2;` | [khoản mượn bắt đầu ở đây @ `&n`] | gán vào `n` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_increment_while_borrowed | E0406 | `x ← x +% 1;` | [khoản mượn bắt đầu ở đây @ `&x`] | gán vào `x` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
+E0406_loan_behind_unique_reference | E0406 | `put(v)` | [khoản mượn bắt đầu ở đây @ `&*v.s`] | move `v` ra trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_move_arg_while_unique_live | E0406 | `eat(b)` | [khoản mượn bắt đầu ở đây @ `&!b`] | move `b` ra trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
 E0406_move_field_while_borrowed | E0406 | `w.b` | [khoản mượn bắt đầu ở đây @ `&w.b`] | move `w` ra trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_move_in_branch_while_borrowed | E0406 | `eat(b)` | [khoản mượn bắt đầu ở đây @ `&b`] | move `b` ra trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
@@ -357,6 +359,7 @@ E0406_move_while_borrowed | E0406 | `eat(b)` | [khoản mượn bắt đầu ở
 E0406_overwrite_enclosing_value_keeps_loan | E0406 | `t4.0 ← (1u32, 2u32);` | [khoản mượn bắt đầu ở đây @ `&!t4.0.1`] | gán vào `t4` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
 E0406_overwrite_other_field_keeps_loan | E0406 | `*t4.0 ← 1u32;` | [khoản mượn bắt đầu ở đây @ `&!*t4.0`] | gán vào `t4` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
 E0406_overwrite_pointee_keeps_loan | E0406 | `**s ← 1u32;` | [khoản mượn bắt đầu ở đây @ `&!**s`] | gán vào `s` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
+E0406_owner_written_under_shared_chain | E0406 | `*q ← 2u32;` | [khoản mượn bắt đầu ở đây @ `&q`] | gán vào `q` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_q87_bind_shared_then_overwrite_root | E0406 | `v ← E::C;` | [khoản mượn bắt đầu ở đây @ `&v`] | gán vào `v` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_q87_bind_unique_then_overwrite_root | E0406 | `(*p).x ← 5;` | [khoản mượn bắt đầu ở đây @ `P { x, y } ↦ { (*p).x ← 5; *x }`] | gán vào `p` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
 E0406_self_field | E0406 | `n.next ← &n;` | [khoản mượn bắt đầu ở đây @ `&n`] | gán vào `n` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
