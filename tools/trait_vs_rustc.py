@@ -183,7 +183,8 @@ def make(seed, idx):
         if ntr == 2 and r.random() < 0.35:
             u = 1 - t
             bounds.append(f"Tr{u}")
-            if not ambiguous:
+            # đôi khi ràng buộc thứ hai KHÔNG được thân dùng: chỉ việc kiểm tại chỗ gọi mới bác được kiểu thiếu nó
+            if not ambiguous and r.random() < 0.6:
                 calls_g.append(f"x.{mname(u)}()")
                 calls_r.append(f"x.{mname(u)}()")
         if "drop_bound" in muts and i == 0:
@@ -359,7 +360,15 @@ def main():
         open(gp, "w", encoding="utf-8").write(g)
         open(rp, "w", encoding="utf-8").write(rs)
         gc = subprocess.run([a.gritc, "check", gp, "--edition=2", "--json"], capture_output=True, text=True, timeout=300)
+        # ICE, panic hay tín hiệu không phải phán quyết "bác"
+        if gc.returncode not in (0, 1):
+            total["cases"] += 1
+            total["GRIT_CRASH"] += 1
+            groups[("GRIT_CRASH", gc.returncode)].append(gp)
+            continue
         codes = sorted({x["code"] for x in json.loads(gc.stdout)["diagnostics"] if x["code"].startswith("E")})
+        if (gc.returncode == 1) != bool(codes):
+            sys.exit(f"gritc: mã thoát {gc.returncode} không khớp mã lỗi {codes}: {gp}")
         rc = subprocess.run(["rustc", "--edition=2021", "--error-format=json", "-o", exe, rp], capture_output=True, text=True, timeout=300)
         rcodes = set()
         for line in rc.stderr.splitlines():
@@ -369,11 +378,16 @@ def main():
                     rcodes.add(m["code"]["code"])
         rok, gok = rc.returncode == 0, not codes
         total["cases"] += 1
+        # rustc bác mà không có mã lỗi = bộ sinh viết sai cú pháp; rustc crash cũng vậy. Grit bác vì cú pháp = chưa hề kiểm kiểu.
+        if rc.returncode not in (0, 1) or (not rok and not rcodes) or any(c.startswith(("E01", "E12")) for c in codes):
+            total["GENERATOR"] += 1
+            groups[("GENERATOR", tuple(codes), tuple(sorted(rcodes)))].append(gp)
+            continue
         if rok and gok:
             rv = subprocess.run([exe], capture_output=True, text=True, timeout=60)
             gv = subprocess.run([a.gritc, "run", gp, "--edition=2", "--backend=interpreter"], capture_output=True, text=True, timeout=300)
             m = re.search(r"main trả về (?:Int\()?(\d+)", gv.stdout + gv.stderr)
-            if m and m.group(1) == rv.stdout.strip():
+            if m and rv.returncode == 0 and gv.returncode == 0 and m.group(1) == rv.stdout.strip():
                 total["both_accept"] += 1
             else:
                 total["DIFF_RUN"] += 1
@@ -397,7 +411,8 @@ def main():
     for k, v in pairs.most_common(20):
         print("bác", v, k, example[k])
     print("thư mục:", d)
-    sys.exit(1 if total["WRONG_ACCEPT"] or total["FALSE_REJECT"] or total["DIFF_RUN"] else 0)
+    failed = ("WRONG_ACCEPT", "FALSE_REJECT", "DIFF_RUN", "GRIT_CRASH", "GENERATOR")
+    sys.exit(1 if any(total[k] for k in failed) else 0)
 
 
 if __name__ == "__main__":

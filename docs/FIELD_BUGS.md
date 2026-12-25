@@ -1587,3 +1587,16 @@ Trước sửa, `⊲ A.fetch_add(1u32, AtomicOrdering::SeqCst) == 0u32` qua ki�
 - **Mức:** kiểm thiếu trên mã chết. `⊐<X> T for W<X> { }` với thân mặc định `ƒ down(&self, n) ↓ n { … self.down(n + 1) … }` và `main` rỗng qua `check` (đo trên main `c03e8636`); trait chưa có impl cũng vậy. Gọi cụ thể thì bị E0703, nên theo mã không có đường chạy nào tới được vòng không dừng (suy luận, không vét cạn).
 - **Nguyên nhân:** cạnh "mẫu" của `own_head_target` được coi là gọi trực tiếp, nhưng M7 chỉ sinh nghĩa vụ giảm biến thể cho `Callee::Fn`.
 - **Sửa:** cạnh đó là gián tiếp (E0703); tự đệ quy `self.m()` đổi thành gọi thẳng nên được kiểm `↓` (ADR-M8-15). Test: `gt-driver/tests/trait_default.rs`.
+
+## FB-DEPTH32-1 — chuỗi struct sâu hơn 32 bị báo "chứa chính nó" (2026-12-25, chưa sửa, phần lõi)
+- **Mức:** từ chối oan kèm thông báo sai. Không nhận chương trình sai.
+- **Tái hiện:** 34 struct, `S0` chứa `S1`, …, `S32` chứa `S33`, không có đệ quy. Sinh bằng `python3 -c "print(''.join(f'▢ S{i} {{ a: S{i+1} }}\n' for i in range(33)) + '▢ S33 { v: u64 }\nƒ main() ! ∅ { }')"`.
+- **Số đo:** `gritc check --edition=2`: chuỗi 32 `▢` (tính cả `▢` lá) và 33 `▢` xanh; 34 `▢` đỏ 1 lỗi E0301; 41 `▢` đỏ 8 lỗi E0301 ("kiểu `…::S0` chứa chính nó theo giá trị nên có kích thước vô hạn").
+- **Vị trí nghi ngờ:** `gt-types/src/collect.rs::contains_itself_by_value`, `const DEPTH: usize = 32`: chạm trần được coi là vòng. Trần này đang chặn đệ quy đa hình (`▢ A<T> { x: A<Option<T>> }`), nên bản sửa phải giữ được ca đó (ví dụ chỉ coi là vòng khi cùng một ADT lặp lại trên đường đi, hoặc báo lỗi riêng "lồng quá sâu").
+
+## FB-QUAD-1 — `check` chậm bậc hai theo số câu trong một hàm (2026-12-25, chưa sửa, phần lõi)
+- **Mức:** hiệu năng. Phán quyết đúng.
+- **Tái hiện:** `python3 -c "print('ƒ f(x: u64) ! ∅ { ' + ' '.join(f'a{i} ≔ x;' for i in range(4000)) + ' }\nƒ main() ! ∅ { }')"`.
+- **Số đo (release, `gritc check --edition=2`):** 1000 câu 1,4 s; 2000 câu 4,4 s; 4000 câu 18,4 s; 8000 câu quá 60 s. Bộ nhớ dưới 110 MB.
+- **Vị trí nghi ngờ:** `gt-oblig/src/analysis.rs::Ctx::purge` (gọi từ `forget_local` và `assign_local`): mỗi lần gán duyệt toàn bộ `st.defs` và `st.facts`, mỗi phần tử lại dựng một `Vec` local. Lấy mẫu bằng `gdb` hai lần đều rơi vào đây.
+
