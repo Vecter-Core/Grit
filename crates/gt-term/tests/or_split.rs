@@ -77,3 +77,29 @@ fn several_disjunction_loops_are_judged_one_by_one() {
         assert_eq!(codes(&format!("{DECLS} {f} }}")), vec!["E0702"], "{f}");
     }
 }
+
+// các trần của phần tách: đổi trần là đổi tập chương trình được nhận
+#[test]
+fn the_split_limits_are_pinned() {
+    let body = "↓ (n - i) + (m - j) { ⎇ i < n { i ← i + 1u64; } ⇝ { j ← j + 1u64; } }";
+    let four = "i < n ∨ j < m ∨ (i < n ∧ h < k) ∨ (j < m ∧ h < k)";
+    let five = format!("{four} ∨ (i < n ∧ j < m)");
+    assert_eq!(codes(&format!("{DECLS} ⟳ {four} {body} }}")), Vec::<String>::new());
+    assert_eq!(codes(&format!("{DECLS} ⟳ {five} {body} }}")), vec!["E0702"]);
+    // vòng lồng trong thân: không tách
+    let nested = "⟳ i < n ∨ j < m ↓ (n - i) + (m - j) { ⎇ i < n { i ← i + 1u64; } ⇝ { j ← j + 1u64; } μt ≔ 0u64; ⟳ t < k { t ← t + 1u64; } }";
+    assert_eq!(codes(&format!("{DECLS} {nested} }}")), vec!["E0702"]);
+}
+
+// sáu vòng dùng đúng 24 biến bóng: vẫn được chạy lại
+#[test]
+fn six_disjunction_loops_still_fit_the_ghost_budget() {
+    let mut f = String::from("ƒ f(n: u64, m: u64) ! ∅ { ");
+    for x in 0..6 {
+        f += &format!(
+            "μi{x} ≔ 0u64; μj{x} ≔ 0u64; ⟳ i{x} < n ∨ j{x} < m ↓ (n - i{x}) + (m - j{x}) {{ ⎇ i{x} < n {{ i{x} ← i{x} + 1u64; }} ⇝ {{ j{x} ← j{x} + 1u64; }} }} "
+        );
+    }
+    f += "}";
+    assert_eq!(codes(&f), Vec::<String>::new(), "{f}");
+}
