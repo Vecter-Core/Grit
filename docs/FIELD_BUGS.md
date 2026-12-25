@@ -1582,3 +1582,8 @@ Nguồn: Codex soát lô `46af930c` (REVX-01). `■ A: u32 ≔ 7u32; ƒ get() �
 ### FB-PURX-1 (2026-12-24) — hợp đồng tự thay đổi trạng thái
 
 Trước sửa, `⊲ A.fetch_add(1u32, AtomicOrdering::SeqCst) == 0u32` qua kiểm tra và có thể tăng A khi chạy hậu điều kiện. Hiệu ứng `∅` không loại trừ ghi qua tham chiếu chung. M7 cần xét cả lời gọi gián tiếp, hằng và hàm huỷ trước khi xoá hoặc chèn kiểm tra. Hồi quy trong `tests/fail/E0902_purx_*.gt`, đối chứng đọc và gọi thuần trong `tests/pass/purx_*.gt`.
+
+## FB-DEFREC-1 — thân mặc định đệ quy chưa ai gọi được nhận dù `↓` không giảm (2026-12-25, đã sửa)
+- **Mức:** kiểm thiếu trên mã chết. `⊐<X> T for W<X> { }` với thân mặc định `ƒ down(&self, n) ↓ n { … self.down(n + 1) … }` và `main` rỗng qua `check` (đo trên main `c03e8636`); trait chưa có impl cũng vậy. Gọi cụ thể thì bị E0703, nên theo mã không có đường chạy nào tới được vòng không dừng (suy luận, không vét cạn).
+- **Nguyên nhân:** cạnh "mẫu" của `own_head_target` được coi là gọi trực tiếp, nhưng M7 chỉ sinh nghĩa vụ giảm biến thể cho `Callee::Fn`.
+- **Sửa:** cạnh đó là gián tiếp (E0703); tự đệ quy `self.m()` đổi thành gọi thẳng nên được kiểm `↓` (ADR-M8-15). Test: `gt-driver/tests/trait_default.rs`.

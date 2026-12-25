@@ -130,3 +130,21 @@ fn a_continue_that_skips_progress_is_rejected() {
         assert_eq!(codes(&format!("{DECLS} {f} }}")), vec!["E0702"], "{f}");
     }
 }
+
+// vòng `∨` nằm TRONG vòng khác vẫn được tách (kiểu trộn từng đoạn của sắp xếp trộn); CHỨA một vòng thì không
+#[test]
+fn a_merge_loop_nested_in_another_loop_is_accepted() {
+    let merge =
+        "μx ≔ 0u64; μy ≔ 0u64; ⟳ x < p ∨ y < p { ⎇ x < p { x ← x + 1u64; } ⇝ { y ← y + 1u64; } }";
+    let outer = format!("{DECLS} μp ≔ 0u64; ⟳ p < n {{ {merge} p ← p + 1u64; }} }}");
+    assert_eq!(codes(&outer), Vec::<String>::new());
+    let stalls = merge.replace("y ← y + 1u64;", "");
+    let outer = format!("{DECLS} μp ≔ 0u64; ⟳ p < n {{ {stalls} p ← p + 1u64; }} }}");
+    assert_eq!(codes(&outer), vec!["E0701"]);
+}
+
+#[test]
+fn a_merge_loop_that_contains_a_loop_is_rejected() {
+    let f = "⟳ i < n ∨ j < m ↓ (n - i) + (m - j) { ⎇ i < n { μc ≔ 0u64; ⟳ c < k { c ← c + 1u64; } i ← i + 1u64; } ⇝ { j ← j + 1u64; } }";
+    assert_eq!(codes(&format!("{DECLS} {f} }}")), vec!["E0702"]);
+}
