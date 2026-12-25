@@ -3201,7 +3201,9 @@ impl<'a> Ctx<'a> {
     /// được gán lại: sự kiện viết theo độ dài sẽ không gặp sự kiện viết theo chính nó ở điểm hợp; quan hệ bằng nhau đã nằm trong `env`.
     fn len_def(&self, s: &mut AState, d: usize, t: Term) {
         let decl = &self.body.locals[d];
-        if matches!(decl.kind, LocalKind::User { .. }) && decl.mutable {
+        // ngoài zone thì `env` không giữ được quan hệ: định nghĩa là chỗ duy nhất nhớ `d = len`, giữ như cũ
+        if matches!(decl.kind, LocalKind::User { .. }) && decl.mutable && s.env.in_zone(d as VarId)
+        {
             return;
         }
         s.defs.insert(d, Def::Int { t });
