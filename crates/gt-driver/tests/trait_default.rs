@@ -441,3 +441,81 @@ fn a_generic_contract_sees_default_bodies_of_the_called_method_only() {
 ";
     assert_eq!(errors(good, 2), Vec::<String>::new());
 }
+
+/// Đọc chéo (phiên khớp mẫu): đệ quy qua `□` → hàm generic → thân mặc định phải bị bác, không được xanh rồi chạy không dừng.
+#[test]
+fn a_constant_cycle_through_a_default_method_is_rejected() {
+    let src = "▢ X { n: u64 }
+⊐ Copy for X { }
+⊏ Tr { ƒ m(&self) → u64 ! ∅ { K } }
+⊐ Tr for X { }
+ƒ g<T: Tr>(x: &T) → u64 ! ∅ { x.m() }
+□ K: u64 ≔ g(&X { n: 0u64 });
+ƒ main() → u64 ! ∅ { K }
+";
+    assert_eq!(errors(src, 2), ["E0703"]);
+}
+
+/// V3-35: đệ quy vô hạn trong impl generic chưa ai gọi vẫn phải bị bác, kể cả khi thân mặc định đã có bản cụ thể.
+#[test]
+fn an_unused_generic_impl_recursing_through_defaults_is_rejected() {
+    for gens in ["", "<U>"] {
+        let src = format!(
+            "⊏ Tr {{ ƒ a{gens}(&self) → u64 ! ∅ {{ self.b() }}  ƒ b(&self) → u64 ! ∅ {{ 1u64 }} }}
+▢ X {{ }}
+▢ W<V> {{ v: V }}
+⊐ Tr for X {{ }}
+⊐<V> Tr for W<V> {{ ƒ b(&self) → u64 ! ∅ {{ self.a() }} }}
+ƒ main() → u64 ! ∅ {{ x ≔ X {{ }}; x.a() }}
+"
+        );
+        let src = if gens.is_empty() {
+            src
+        } else {
+            src.replace("self.a()", "self.a::<u8>()")
+                .replace("x.a()", "x.a::<u8>()")
+        };
+        assert_eq!(errors(&src, 2), ["E0703"], "{src}");
+    }
+}
+
+/// Vị từ là thân mặc định đọc ô ghi được trong `self` không phải sự kiện ổn định: `⊳` phải còn được kiểm sau phép ghi.
+#[cfg(feature = "llvm")]
+#[test]
+fn a_default_predicate_over_an_atomic_keeps_the_precondition_check() {
+    let src = "▢ H { a: Atomic<u32> }
+⊏ Z { ƒ raw(&self) → u32 ! ∅;  ƒ zero(&self) → bool ! ∅ { self.raw() == 0u32 } }
+⊐ Z for H { ƒ raw(&self) → u32 ! ∅ { self.a.load(AtomicOrdering::SeqCst) } }
+ƒ need(h: &H) → u64 ! ∅ ⊳ h.zero() { 1u64 }
+ƒ main() → u64 ! ∅ { h ≔ H { a: Atomic::new(0u32) }; ⎇ h.zero() { h.a.store(1u32, AtomicOrdering::SeqCst); need(&h) } ⇝ { 0u64 } }
+";
+    let mut res = check(
+        &[SourceInput {
+            name: "main.gt".to_string(),
+            text: src.to_string(),
+        }],
+        &Options {
+            edition: 2,
+            checks: gt_oblig::driver::Checks::Proven,
+            ..Options::default()
+        },
+    )
+    .expect("check");
+    assert!(res.verdict.allows_output(), "{:?}", res.report);
+    let att = {
+        let art = res.open_gate().expect("cổng");
+        gt_driver::pipeline::attestation(&res, &gt_driver::pipeline::mir_dump(art))
+    };
+    let dir = TestDir::new("gt-traitdef-pred");
+    let exe = dir.join("p.exe");
+    gt_driver::native::build_exe_profile(
+        res.open_gate().expect("cổng"),
+        &exe,
+        true,
+        &att,
+        gt_codegen_llvm::Opt::Dev,
+    )
+    .unwrap_or_else(|e| panic!("backend lỗi: {e}"));
+    let r = gt_driver::native::run_exe_timeout(&exe, Some(std::time::Duration::from_secs(30)));
+    assert_ne!(r.end, RunEnd::Normal, "⊳ sai mà chạy bình thường");
+}
