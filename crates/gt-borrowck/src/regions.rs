@@ -30,6 +30,9 @@ pub fn defensive_counters() -> (usize, usize) {
 /// Số nút kiểu tối đa mà `wf_index` duyệt cho một kiểu (trường của ADT lồng nhau có thể nở theo cấp số nhân).
 const WF_MAX_NODES: u32 = 4096;
 
+/// Cặp chỉ số vị trí vùng `(sống lâu hơn, ngắn hơn)` mà một kiểu hứa; `None` khi kiểu quá lớn.
+type WfPairs = Option<Rc<[(usize, usize)]>>;
+
 pub(crate) type Slots = Vec<Vec<usize>>;
 
 #[derive(Clone, Debug)]
@@ -51,7 +54,7 @@ pub(crate) struct Gen<'a> {
     univ_map: BTreeMap<RegionRef, usize>,
     /// ADR-023 §16: `(a, b)` nghĩa là `a : b` được hứa bởi kiểu tham số (`&'b S<'a>`); đã đóng bắc cầu sau `setup_universals`.
     pub implied: BTreeSet<(usize, usize)>,
-    wf_cache: BTreeMap<Ty, Option<Rc<[(usize, usize)]>>>,
+    wf_cache: BTreeMap<Ty, WfPairs>,
     pub cons: Vec<Cons>,
     adt_inv: BTreeMap<gt_resolve::DefId, bool>,
     /// ADT đang tính `adt_invariant` (chặn vòng) và chỉ số thấp nhất của nút ngăn xếp bị cạnh lùi chạm tới (V3-43)
@@ -717,7 +720,7 @@ impl<'a> Gen<'a> {
 
     /// ADR-023 §16. `&'b T` chỉ tồn tại khi mọi vùng trong `T` sống ít nhất bằng `'b`: các cặp `(vùng trong, 'b)` của một kiểu, kể cả trong
     /// trường của ADT, theo chỉ số vị trí vùng. Con trỏ thô, kiểu hàm và trường đòi `'static` không hứa gì. `None`: kiểu quá lớn để duyệt hết.
-    fn wf_index(&mut self, ty: &Ty) -> Option<Rc<[(usize, usize)]>> {
+    fn wf_index(&mut self, ty: &Ty) -> WfPairs {
         if let Some(p) = self.wf_cache.get(ty) {
             return p.clone();
         }
@@ -774,7 +777,11 @@ impl<'a> Gen<'a> {
                 let parent = slots.to_vec();
                 let variants = match self.db.adts.get(d).map(|a| &a.kind) {
                     Some(AdtKind::Enum(vs)) => vs.len(),
-                    _ => 1,
+                    Some(AdtKind::Struct(_)) => 1,
+                    None => {
+                        self.defend("wf_walk: ADT không có trong cơ sở kiểu");
+                        return;
+                    }
                 };
                 for v in 0..variants {
                     let fields = gt_mir::types::variant_fields(self.db, *d, v as u32, args);
@@ -787,7 +794,19 @@ impl<'a> Gen<'a> {
                 }
                 open.pop();
             }
-            _ => {}
+            // không hứa gì về vùng bên trong
+            Ty::RawPtr(..) | Ty::Fn(..) => {}
+            Ty::Int(_)
+            | Ty::Float(_)
+            | Ty::Bool
+            | Ty::Char
+            | Ty::Str
+            | Ty::Never
+            | Ty::Param(_)
+            | Ty::Infer(_)
+            | Ty::Err => {
+                self.defend("wf_walk: kiểu không có vùng mà có vị trí vùng");
+            }
         }
     }
 

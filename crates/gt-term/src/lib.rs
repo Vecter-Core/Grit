@@ -121,22 +121,28 @@ impl Tx<'_> {
         }
         let l = self.local_of(base)?;
         let ty = &self.body.locals[l.index()].ty;
-        let (deref, inner) = match ty {
-            gt_types::Ty::Ref(_, inner) => (true, &**inner),
-            _ => (false, ty),
+        let (deref, inner) = if let gt_types::Ty::Ref(_, inner) = ty {
+            (true, &**inner)
+        } else {
+            (false, ty)
         };
-        let (k, fty) = match (inner, name) {
-            (gt_types::Ty::Tuple(v), FieldName::Index(i)) => {
-                (i.value, v.get(i.value as usize)?.clone())
+        let (k, fty) = match name {
+            FieldName::Index(i) => {
+                let gt_types::Ty::Tuple(v) = inner else {
+                    return None;
+                };
+                (i.value, v.get(i.value as usize)?)
             }
-            (gt_types::Ty::Adt(d, _), FieldName::Named(n)) => {
+            FieldName::Named(n) => {
+                let gt_types::Ty::Adt(d, _) = inner else {
+                    return None;
+                };
                 let gt_types::AdtKind::Struct(fs) = &self.t.db.adts.get(d)?.kind else {
                     return None;
                 };
                 let k = fs.iter().position(|f| f.name == n.name)?;
-                (u32::try_from(k).ok()?, fs[k].ty.clone())
+                (k as u32, &fs[k].ty)
             }
-            _ => return None,
         };
         matches!(fty, gt_types::Ty::Int(_)).then_some(())?;
         field_var(l.index(), deref, k).map(Term::var)
@@ -300,13 +306,12 @@ fn bound_hint(tx: &mut Tx<'_>, cond: Option<&Expr>) -> &'static str {
     if let Some(c) = cond {
         conjuncts(c, &mut cs);
     }
-    let one_side = cs.iter().any(|c| match &c.kind {
-        ExprKind::Binary {
+    let one_side = cs.iter().any(|c| {
+        matches!(&c.kind, ExprKind::Binary {
             op: BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge,
             lhs,
             rhs,
-        } => tx.term(lhs).is_some() != tx.term(rhs).is_some(),
-        _ => false,
+        } if tx.term(lhs).is_some() != tx.term(rhs).is_some())
     });
     if one_side {
         ". Một vế của phép so sánh quá phức tạp để theo dõi; nếu nó không đổi trong thân, đặt `m ≔ <vế đó>;` trước vòng rồi so với `m`"
