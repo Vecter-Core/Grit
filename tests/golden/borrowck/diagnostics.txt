@@ -73,6 +73,7 @@ E0402_element_after_whole_in_loop | E0402 | `&!a[0]` | [khoản mượn bắt đ
 E0402_field_unique_held_across_call | E0402 | `&!w` | [khoản mượn bắt đầu ở đây @ `&!w.n`] | hai khoản mượn duy nhất `&!` chồng nhau trên `w`: khoản mượn trước còn được dùng về sau
 E0402_in_branch | E0402 | `&!x` | [khoản mượn bắt đầu ở đây @ `&!x`] | hai khoản mượn duy nhất `&!` chồng nhau trên `x`: khoản mượn trước còn được dùng về sau
 E0402_in_nested_block | E0402 | `&!x` | [khoản mượn bắt đầu ở đây @ `&!x`] | hai khoản mượn duy nhất `&!` chồng nhau trên `x`: khoản mượn trước còn được dùng về sau
+E0402_index_write_keeps_element_loans | E0402 | `&!*xs[0]` | [khoản mượn bắt đầu ở đây @ `&!*xs[0]`] | hai khoản mượn duy nhất `&!` chồng nhau trên `xs`: khoản mượn trước còn được dùng về sau
 E0402_loop_carried_unique | E0402 | `&!x` | [khoản mượn bắt đầu ở đây @ `&!x`] | hai khoản mượn duy nhất `&!` chồng nhau trên `x`: khoản mượn trước còn được dùng về sau
 E0402_loop_inner_vs_outer | E0402 | `&!x` | [khoản mượn bắt đầu ở đây @ `&!x`] | hai khoản mượn duy nhất `&!` chồng nhau trên `x`: khoản mượn trước còn được dùng về sau
 E0402_method_and_arg_unique | E0402 | `&!b` | [khoản mượn bắt đầu ở đây @ `&!b`] | hai khoản mượn duy nhất `&!` chồng nhau trên `b`: khoản mượn trước còn được dùng về sau
