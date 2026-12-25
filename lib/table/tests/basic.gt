@@ -1,0 +1,12 @@
+ƒ main() ! {mem, div} {
+  a ≔ Arena::new();
+  cols ≔ [false, true];
+  μt ≔ table::new(&a, &cols);
+  μout ≔ Vec::new(&a);
+  ⎇ ¬table::text(&!t, "Hà") ∨ ¬table::integer(&!t, 12i64) { core::abort("cell") } ⇝ { }
+  ⎇ ¬table::render_into(&t, "|", &!out) ∨ out.len() ≠ 7usize { core::abort("row") } ⇝ { }
+  ⎇ table::text(&!t, "x\n") ∨ ¬table::integer(&!t, 1i64) { core::abort("newline") } ⇝ { }
+  ⎇ table::render_into(&t, "", &!out) ∨ out.len() ≠ 7usize { core::abort("partial") } ⇝ { }
+  ⎇ ¬table::text(&!t, "  ") ∨ ¬table::render_into(&t, "|", &!out) { core::abort("spaces") } ⇝ { }
+  ⎇ out.len() ≠ 18usize ∨ out.as_slice()[16usize] ≠ 124u8 { core::abort("trim") } ⇝ { }
+}

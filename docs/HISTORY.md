@@ -1124,11 +1124,18 @@ Trước đây chỉ `--help`/`-h` đứng đầu mới in cách dùng, còn l�
 
 FB-PURX-1 chỉ xét ghi qua mutability bên trong. `outside_write` xét thêm phép gán, mượn `&!`, di chuyển (`⋈`) trong khoảng MIR của hợp đồng. Bộ sinh `contract_write_oracle.rs` tạo hợp đồng có ghi: ghi `v` phải E0902; ghi biến riêng của hợp đồng thì `proven` và `all` phải cho cùng kết quả thông dịch. Trên gritc TRƯỚC sửa, bản nháp Python của bộ sinh gặp ca lệch thật: `all` abort tiền điều kiện, `proven` chạy tiếp và trả 6 (1 trong 1200). Trên bản đã sửa: 2000 chương trình, 0 lệch.
 Chọn bảo thủ (REVC-02): lời gọi giá trị hàm trong hợp đồng coi mọi hàm được lấy làm giá trị là đích có thể gọi, không lọc theo chữ ký; xem KNOWN_LIMITATIONS.
+
 ### SURV2 (2026-12-24) — đột biến còn sống ở `mono.rs`, `lower.rs`, `gt-invcheck`
 
 12 đột biến gài tay, mỗi cái chạy cả kho mẫu. 8 chết: ba nhờ test mới (`e0317_tripling_just_under_cap` nay đúng cận 10.000 instance; `E0301_mono_unresolved_contract`; `unfinished_congruence_on_back_edge_is_not_an_invariant` cho `gt-invcheck/src/lib.rs:768`, chỉ quan sát được khi bật `int_cuts`, mặc định tắt), năm nhờ mẫu sẵn có.
 4 tương đương trên mã hiện tại: `mono.rs:107` (`||`→`&&`, `select_impl` kiểm lại), `mono.rs:142` (`any`→`all`, mọi hợp đồng generic có một tham số kiểu; XÉT LẠI khi thêm hợp đồng nhiều tham số), `lower.rs:5134` và `5135` (thân prelude chỉ có `Pre`/`Post`).
+
 ### MSGX3 (2026-12-24) — thông báo cú pháp cho người quen Rust
 
 64 đoạn viết kiểu Rust, mỗi đoạn một lỗi: 50 thông báo tốt hơn, không còn lỗi dây chuyền trong bộ khảo sát. Thông báo in ký hiệu kèm bí danh (`⊠` (`\break`)) thay cho tên token nội bộ; `let`, `pub fn`, `&&`, `||`, `!a`, `+=`, `&mut`, `::<T>`, `where`, `|x| …`, `◈ ƒ` trong impl và `↦ ⊠` có gợi ý viết lại. Tập chương trình được nhận và mã lỗi không đổi. Bảng hồi quy 48 dòng `msgx3_rust_syntax` đỏ hết trên mã cũ.
 Còn lại: `break;`, `else` viết bằng chữ là định danh nên lỗi đến từ bước phân giải tên.
+
+### LIBO (2026-12-24) — thư viện `bigint`, `table`, `glob`
+
+`bigint`: số tự nhiên lớn, cơ số 2³² (cộng, trừ, nhân, chia, luỹ thừa có và không lấy dư, đọc, in); `table`: in bảng căn cột; `glob`: khớp `*`, `?`, `[…]`. Test đối chiếu từng dòng với Python 3; người thực thi báo 19 144 phép so khớp.
+Hạn chế: `bigint` chia theo từng bit; `table` đếm độ rộng theo điểm mã nên dấu kết hợp và chữ rộng làm lệch cột.

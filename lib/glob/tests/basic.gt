@@ -1,0 +1,30 @@
+ƒ main() ! {div} {
+  ⌥ glob::matches("*a*a*a*b", "aaaaab") {
+    Ok(true) ↦ { },
+    _ ↦ core::abort("star"),
+  }
+  ⌥ glob::matches("[!a-z]?", "đ🙂") {
+    Ok(true) ↦ { },
+    _ ↦ core::abort("utf8"),
+  }
+  ⌥ glob::matches("x[z-a]", "") {
+    Err(3usize) ↦ { },
+    _ ↦ core::abort("pos"),
+  }
+  ⌥ glob::matches("a\\", "a") {
+    Err(1usize) ↦ { },
+    _ ↦ core::abort("escape"),
+  }
+  ⌥ glob::matches("[]", "a") {
+    Err(0usize) ↦ { },
+    _ ↦ core::abort("empty"),
+  }
+  ⌥ glob::matches("é[!", "x") {
+    Err(2usize) ↦ { },
+    _ ↦ core::abort("class"),
+  }
+  ⌥ glob::matches("*a*a*a*b", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
+    Ok(false) ↦ { },
+    _ ↦ core::abort("miss"),
+  }
+}
