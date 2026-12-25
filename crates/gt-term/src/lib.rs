@@ -176,6 +176,21 @@ impl Tx<'_> {
                 op: UnaryOp::Neg,
                 operand,
             } => Some(Term::Neg(Box::new(self.term(operand)?))),
+            // ADR-M8-10: chỉ ép NỚI RỘNG giữ giá trị (cùng dấu và không hẹp đi, hoặc không dấu sang có dấu rộng hơn)
+            ExprKind::Cast { expr, .. } => {
+                let gt_types::Ty::Int(from) = self.t.types.get(&expr.id)? else {
+                    return None;
+                };
+                let gt_types::Ty::Int(to) = self.t.types.get(&e.id)? else {
+                    return None;
+                };
+                let same_sign = from.signed() == to.signed() && to.bits() >= from.bits();
+                let to_wider_signed = !from.signed() && to.signed() && to.bits() > from.bits();
+                if !(same_sign || to_wider_signed) {
+                    return None;
+                }
+                self.term(expr)
+            }
             ExprKind::Binary { op, lhs, rhs } => {
                 let (a, b) = (self.term(lhs)?, self.term(rhs)?);
                 match op {
