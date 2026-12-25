@@ -1790,3 +1790,11 @@ bigint_matches_python
 glob_matches_recursive
 table_matches_rust
 unfinished_congruence_on_back_edge_is_not_an_invariant
+rigc_doc
+rigc_filter
+rigc_help
+rigc_library
+rigc_remove
+rigc_remove_interrupted
+rigc_tree
+rigc_library_shadowing

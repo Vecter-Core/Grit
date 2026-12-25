@@ -1152,3 +1152,6 @@ Hạn chế: `bigint` chia theo từng bit; `table` đếm độ rộng theo đi
 Bước biến trùng với ADR-M8-03 (PR 56, làm song song). Giữ mã của ADR-M8-03 và thêm: cận của bước đọc cả qua zone (`i ← i + b - a` khi biết `a < b`), test vét cạn `variable_step_shifts_the_zone_soundly`, mẫu `varstep_loops` và năm mẫu fail `E0702_varstep_*` (bước 0, bước âm, bước bị gán lại, lùi rồi tiến, trừ quấn vòng). `std::min` vẫn bị từ chối vì không hứa kết quả > 0.
 So `--checks=all` với `proven` trên 4 000 chương trình ngẫu nhiên có bước biến (bản trước khi gộp): 6 264 lần chạy, 0 lệch, 0 vòng không dừng được nhận.
 Thông báo E0702 nay nói "không chứng minh được" và nêu dạng cận dưới mà bộ chứng minh hiểu.
+### RIGC (2026-12-25) — `rig new --lib`, `rig test <lọc>`, `rig remove`, `rig tree`, `rig doc`
+
+Bốn lệnh người quen Cargo tìm đầu tiên. `rig remove` giữ chú thích và kiểu xuống dòng của `rig.toml`, hoàn nguyên khi khoá lại hỏng. `rig doc` in Markdown API công khai chọn từ AST. Bộ lọc không khớp test nào trả mã 12 chứ không báo "0 qua".
