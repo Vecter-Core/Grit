@@ -1,0 +1,13 @@
+// expect: pass
+// note: ép kiểu có dấu sang hẹp trong vòng lặp; bộ phân tích từng không hội tụ và từ chối oan E0702 (FB-WIDEN-1)
+ƒ f(u: i32, n: usize) → u64 ! ∅ {
+  μi ≔ 0usize;
+  μs ≔ 0u64;
+  ⟳ i < n ↓ n - i {
+    e ≔ u as u8;
+    s ← s +% e as u64;
+    i ← i + 1usize;
+  }
+  s
+}
+ƒ main() → u64 ! ∅ { f(3i32, 4usize) }

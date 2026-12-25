@@ -464,6 +464,7 @@ Thứ tự: A (bảo đảm) → B (độc lập backend) → C (dùng cho AI) �
 - **Đã chạy:** `fmt --check`; `clippy --workspace --all-targets -D warnings` sạch; `fail_open_scan` 592 mục / 0 mới + `fail_open_sync` OK; `unsafe_inventory` OK 114 chỗ/4 tệp; `platform_tests` OK; `check_expectations` OK; `gt-guard` 60; `gt-driver`: `corpus_e2e` 1, `glir_cover` 26 (285 s), `v4_38c_oracle` 1, `v4_38_ssa_cap` 8, `release_guard` 5, `v4_38e_const_static` 5 (68 s), `v4_38c_memmove` 6, `v3_guard_llvm` 2, `v4_38b_stack_probe` 4, `v4_38e_check_time` 2, `v3_codegen_llvm` 7 — mọi bộ xanh. Không thêm mẫu corpus `.gt` (mẫu 65 536 phần tử ~430 KB; hành vi phủ bằng test sinh nguồn) ⇒ manifest golden GLIR không đổi (`golden_glir` KHÔNG chạy: CHƯA KIỂM). `docs/platform_tests_windows.list` +12 tên (3 mới + 9 của V4-38b/c còn thiếu từ trước).
 - **Chưa kiểm:** cổng liền mạch trong clone sạch (`tools/gate_clean.sh`; Giang/gói lệnh); Windows/COFF (global `.data` 64 KiB liên kết + chạy trên MSVC — bắt buộc trước khi đẩy `main`); bản release của `gritc` (số đo dùng bản debug); `golden_glir`, `gt-glirllvm`. TCB/READINESS/nhãn KHÔNG đổi; G12 CHỜ DUYỆT.
 - **Rủi ro:** G12 từ chối MỌI global ngoài ba họ có bộ khởi tạo khác 0 (hôm nay codegen chỉ phát hai họ đó + `static.*`); thêm họ global mới ở codegen sau này phải cập nhật G12. Bộ khởi tạo chỉ đúng khi `static` bất biến (semantics.md 150) — static có mutability bên trong không bao giờ có kiểu mảng nguyên nên không vào đường này. `global` KHÔNG `constant`: 64 KiB nằm `.data` (ghi được ở mức OS) — đánh dấu `.rodata` là ADR sau (§25.7(c)). Bước 3 chỉ đóng phần static nguyên; f64/tuple/struct/literal trong `const`/cục bộ giữ giới hạn mở (KNOWN_LIMITATIONS).
+
 ### V4-38e4 — G12 mở rộng họ `glir.g.*` (cổng sạch ĐỎ ở `test:gt-glirllvm`): **ĐÃ SỬA, CHỜ DUYỆT** (2026-12-10, Claude Sonnet 5.5)
 - **Nguyên nhân:** G12 (V4-38e bước 3) không được chạy với `gt-glirllvm` (đã ghi CHƯA KIỂM) và từ chối chuỗi `glir.g.s.<hash>` (`private constant [N x i8]`) của đường GLIR→LLVM: 16 test đỏ (`/tmp/gate37.log`). Từ chối quá tay (fail-closed), không phải lỗ hổng. Họ khác khác 0 do GLIR→LLVM sinh: không có (`glir.s.*` là `zeroinitializer`).
 - **Commit:** `72dae7a` docs hợp đồng G12 (`docs/TCB_INTRINSICS.md`, ghi rõ mở rộng vì cổng đỏ, CHỜ DUYỆT, vẫn dữ liệu nguyên thuần + phải `constant`); `f871ea6` test ĐỎ (`g12_accepts_glir_string_family_with_integer_data_v4_38e4` ĐỎ trước sửa); `5421711` fix (`needs_const` thêm `glir.g.`); commit sau: test từ chối thêm `glir.s.*`/`glir.x.*` hằng + sổ `docs/MUT_V4_38E4.jsonl` + mục này.
@@ -819,6 +820,7 @@ diff /tmp/433expected /tmp/433linux && echo "PLATFORM_DIFF_OK: Linux = Windows t
 - Oracle mainpre_generated_bounds đạt (0). Tắt sửa bằng git show HEAD^:crates/gt-oblig/src/driver.rs > crates/gt-oblig/src/driver.rs rồi chạy lại lệnh oracle trên (101, thiếu E0603). Khôi phục từ HEAD. cargo test -p gt-driver --test corpus_e2e -- --test-threads=2 (0), cargo test -p gt-oblig -p gt-term -- --test-threads=2 (0, 213 test đạt).
 
 - FB-MAINPRE-1 — 67aa1b22. Sáu đột biến trong docs/MUT_V4_L17D.jsonl bị test phát hiện (exit 101 từng lần), ba tự động qua tools/mut.py gen_file và ba tay. Khôi phục driver.rs sau mỗi lần thử bằng cách dựng lại từ bản gốc. Mẫu mainpre_true.gt chạy bằng gritc run --backend=interpreter (0, trả 0u32). Mẫu mainpre_loop.gt qua gritc check --term=ranking vẫn nhận E0701 (1). Windows, cổng sạch và LLVM release CHƯA KIỂM.
+
 ### R8PORT — ghép R8FIX và R8TRUNC lên 1888a002 (2026-12-22, Linux)
 
 Nhánh `fix/r8-hardening-main`. Mỗi test chạy trước sửa, sau sửa và khi tắt riêng bản sửa (tay), lần lượt exit 101, 0, 101. Khôi phục trước commit. Không mục nào đã xử lý trên main. Sáu test **chờ winlist**.
@@ -877,6 +879,7 @@ Cổng đầy đủ trong clone sạch, Windows, CI và benchmark đầy đủ C
 - Sau sửa, d4–d6 qua (exit 0), d7–d8 và bốn mẫu hồi quy đều E0311 (exit 1). `rig lock && rig check` trên bản sao lib/std, 3 apps và 7 examples đều thoát 0. examples/json có 22 cảnh báo, kết quả `gritc check --json` trên src/main.gt giống từng byte trước và sau sửa.
 - Preflight đạt. Cargo qua flock /tmp/cargo.lock, hai job và hai luồng test. Exit 0 cho `cargo fmt --all`, `cargo test -p gt-types` (192 qua), `cargo build -p gt-driver --bin gritc`, `cargo build -p rig`, `cargo clippy -p gt-types --all-targets -- -D warnings`, `cargo test -p gt-driver --test corpus_e2e`. `python tools/check_expectations.py` ban đầu thoát 1 do thiếu bốn mục E0311, sau cập nhật thoát 0 (1388 tệp). Không thêm mẫu pass. Cổng đầy đủ CHƯA KIỂM.
 - fmt --all --check thoát 0. Đột biến tự động qua tools/mut.py run với GRIT_MUT_LINES=validate.rs:280 và corpus_e2e (exit 0). Bản gốc trong worker qua, corpus bắt 1/1 đột biến false → true. Xem docs/MUT_REGHARD.jsonl.
+
 ### GLVER — 2026-12-22 — kiểm tra chéo verifier GLIR
 
 - C1 đúng. Test 336e92a7, sửa lần đầu 6565b308, xem FB-GLVER-C1. Dùng rustc --test với verify_v4, trước/sau/tắt sửa có exit 101/0/101. tools/mut.py gen_file sinh 4 đột biến điều kiện trả sớm, bắt 4/4 (docs/MUT_GLVER.jsonl). 71ba4323 sửa chú thích object_weight.
@@ -899,6 +902,7 @@ Cổng đầy đủ trong clone sạch, Windows, CI và benchmark đầy đủ C
 ### TRAITLT2 (2026-12-22)
 
 Bản sửa TRAITLT từ chối nhầm khi trait và impl cùng ghi `'static` ở cùng vị trí. Oracle `tools/traitlt_oracle.py` mở rộng lên 109 ca: trước sửa 13 ca sai, sau sửa 0. Mẫu `trait_impl_static_param_ok.gt`, `E0311_traitlt_static_swapped.gt`. ADR-023 §13 bổ sung, Q89 đóng. Đột biến của riêng dòng này: CHƯA KIỂM bằng `tools/mut.py`; bản trước sửa chính là ca `=> false`.
+
 ### MUTR8 — chạy lại 31 mục sống của R8 (2026-12-22, Linux)
 
 - 4f6ecd34, c21e2506, 603d173f, 88ef2da0 thêm đối chiếu Assert theo khối với thông dịch giữ mọi check, sinh bốn lượt bắt buộc đủ các họ (48 hàm), thử va chạm vị trí sau M8. Nguồn chặn ép mất mát và đổi dấu MIN trước phép toán nên còn tiêm Cast/Neg trực tiếp vào vế phải MIR, giữ Assert phép trừ. Không thấy xác nhận sai trên mã gốc, không mở FB. Một số test bắt mất độ chính xác hoặc thông báo sai, không phải mọi đột biến bị giết đều gây âm tính giả.
@@ -917,6 +921,7 @@ Sửa hai âm tính giả của M6 có UAF stack thực chạy trên LLVM (trả
 - Đột biến `tools/mut.py gen_file`, từng điều kiện thành false. Tự động `821540c0c4de` (trait, 2 ICE), tự động `41591050c1b3` (chữ ký và impl, 4 ICE), tự động `6f1dc820dec7` (đọc trường, 1 ICE), tự động `9fc6316aaa37` (literal, 1 ICE). Cả 4 lần bộ so mã thoát 1, hoàn nguyên thoát 0.
 - Preflight, dựng runtime release, test gt-types, gt-mir, gt-borrowck và corpus_e2e (296 qua, 0 bỏ qua), fmt và clippy hai crate đã sửa đều thoát 0. Chuyển phân loại `_ => 0` cùng hàm đếm vùng, giữ GHI NHẬN. Không thêm mẫu pass hay test Rust. Cổng đầy đủ và golden_glir CHƯA KIỂM.
 - Cổng giới hạn `gtrt fmt clippy expect doc deletions failopen track` trên Linux trước khi thêm dòng kết quả này, `GATE_RESULT=GREEN` (exit 0), cây `ec73995f8723865cc168f7664237e153cc07b8945f2d14b28964170396e12291`, 645 mục fail-open, 0 mới.
+
 ### FNGEN (2026-12-22)
 
 FB-BCK-STATIC-3, test đỏ 25d2ed77, sửa a2ef33e7, ADR-023 §14. `rig check` lib/std, 3 app, 7 ví dụ giữ xanh sau sửa. Đột biến BCKSTATIC: 48 tự động, 40 bị giết, 8 sống (6 ở chốt ICE phòng thủ, 2 ở bước tìm impl theo thành viên), sổ `docs/MUT_BCKSTATIC.jsonl`. Đột biến FNGEN và cổng đầy đủ clone sạch: CHƯA KIỂM khi viết mục này.
@@ -969,6 +974,7 @@ FB-BCK-STATIC-3, test đỏ 25d2ed77, sửa a2ef33e7, ADR-023 §14. `rig check` 
   - Tương đương trên đầu vào đã qua kiểm: L166 và L199, E0503 loại phép chiếu và nhiều định nghĩa (gt-conc/src/lib.rs:26–77), bản sao qua Use không có v nên vẫn bị ord_const từ chối. L1645/1658/1694 bỏ kiểm thứ tự không hợp lệ cho load/store/nhánh thất bại compare_exchange đã bị E0503 chặn. L1621/1636 và L1820/1853 bỏ kiểm đích new và người nhận phương thức đã cố định bởi chữ ký tương ứng Atomic và Mutex. L1715 hai nhánh Result<T,T> mỗi nhánh một T, L1941 Some của Option<i64> có đúng một i64 theo chữ ký. L3219 cả hai đột biến không tới được nhánh ≤32 vì gt-mir/src/build/expr.rs:76,1085 chỉ sinh CastFits sang f64 khi nguồn nguyên rộng hơn 53 bit.
   - Sống, phòng thủ, CHƯA KIỂM: L1611 bỏ chặn Atomic 128 bit (còn giới hạn kiểu ở L367), L3216 bỏ chặn CastFits 128 bit (phép Cast vẫn giới hạn 64 bit, L3157). L1864 bỏ xếp hàng callback Mutex::with tương đương với thân không generic và instance M4 vì đã xếp hàng ở L4053–4070, kể cả keep của mẫu mới (đã thử). Ngoài hai tập gốc này, sống, phòng thủ, CHƯA KIỂM.
   - Lượt ba (0) `GRIT_MUT_TEST='bash /tmp/l16mt gt-glirllvm golden_glir' GRIT_MUT_LINES=body.rs:1824` với cùng sổ lọc. Golden xanh trên mã gốc, giết cả hai đột biến. L1824 true làm GLIR của mẫu mới dài 2081 thay vì 2025 byte do thêm ghi trường rỗng. Tổng 110 bản ghi, 103 id, 81 giết, 16 sống, 6 không biên dịch.
+
 ### GLVER — 2026-12-22 — kiểm tra chéo verifier GLIR
 
 - C1 đúng. Test c7646715, sửa lần đầu d47c0740, xem FB-GLVER-C1. Dùng rustc --test với verify_v4, trước/sau/tắt sửa có exit 101/0/101. tools/mut.py gen_file sinh 4 đột biến điều kiện trả sớm, bắt 4/4 (docs/MUT_GLVER.jsonl). f642fd11 sửa chú thích object_weight.
@@ -1012,6 +1018,7 @@ Hoàn tất 2026-12-22 (kiến trúc sư duyệt Q93; điều kiện L16-4 khôn
 - **FB-FMT-C1/C2:** chú thích quanh ngoặc bị bỏ. **FB-LSPX-1…5:** LSP báo kết quả cũ, mất đồng bộ, đọc tệp dưới khoá, khung bị cắt, cột UTF-16.
 - **FB-VERX-1, 2, 4, 5, 6:** bộ kiểm GLIR và `gt-layout`. VERX-3 (cấm hàm trùng tên dữ liệu) bị hoàn tác vì trái ADR §28.8.
 - Hai PR R1 (#31), R8 (#32): mã đã ở `main` từ trước.
+
 ### 2026-12-23 — trả nợ kiểm chứng gt-invcheck (nhánh `fix/invcheck-xr`)
 
 - FB-INVCHECK-1: sáu nghi vấn A1–A6 đều tái hiện được, sửa sau test đỏ.
@@ -1139,3 +1146,8 @@ Còn lại: `break;`, `else` viết bằng chữ là định danh nên lỗi đ�
 
 `bigint`: số tự nhiên lớn, cơ số 2³² (cộng, trừ, nhân, chia, luỹ thừa có và không lấy dư, đọc, in); `table`: in bảng căn cột; `glob`: khớp `*`, `?`, `[…]`. Test đối chiếu từng dòng với Python 3; người thực thi báo 19 144 phép so khớp.
 Hạn chế: `bigint` chia theo từng bit; `table` đếm độ rộng theo điểm mã nên dấu kết hợp và chữ rộng làm lệch cột.
+
+### VARSTEP, WIDEN (2026-12-24) — vòng lặp có bước là biến; FB-WIDEN-1
+
+Nguồn: GAPX3 (`n ← n - min(n, 30)` bị E0702). Mở rộng R9 §3: `v := v + r` với `r` nhiều biến khác `v` dịch quan hệ zone của `v` đi một lượng trong khoảng của `r` trước phép gán (`step_range`, `gt-oblig/src/env.rs`). Nhận thêm `n ← n - d` khi `d ≥ 1` đến từ `⊳`, `⊲`, nhánh, phép chia. Mẫu: `varstep_loops`; năm mẫu fail `E0702_varstep_*` (bước 0, bước âm, bước bị gán lại, lùi rồi tiến, trừ quấn vòng). `std::min` vẫn bị từ chối vì không hứa kết quả > 0.
+Thông báo E0702 nay nói "không chứng minh được" và nêu dạng cận dưới mà bộ chứng minh hiểu.
