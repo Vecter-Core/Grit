@@ -42,3 +42,30 @@ fn a_deeply_nested_generic_type_is_checked_quickly() {
         Some(0)
     );
 }
+
+/// `P<P<…<leaf>…>>`: 40 kiểu phân biệt nhưng 2^40 đường đi qua trường. Kèm một `Drop` để drop glue được dựng.
+fn doubled(leaf: &str) -> String {
+    let n = 40;
+    format!(
+        "▢ P<T> {{ a: T, b: T }}\n▢ D {{ v: u64 }}\n⊐ Drop for D {{ ƒ drop(&!self) ! ∅ {{ }} }}\n\
+         ƒ f(x: {}{leaf}{}) ! ∅ {{ }}\nƒ main() ! ∅ {{ }}\n",
+        "P<".repeat(n),
+        ">".repeat(n)
+    )
+}
+
+#[test]
+fn a_type_with_exponentially_many_plain_fields_is_checked_quickly() {
+    assert_eq!(
+        check_within("plain_fields", &doubled("u64"), Duration::from_secs(5)),
+        Some(0)
+    );
+}
+
+#[test]
+fn drop_glue_too_large_to_build_is_rejected_instead_of_exhausting_memory() {
+    assert_eq!(
+        check_within("huge_glue", &doubled("D"), Duration::from_secs(5)),
+        Some(1)
+    );
+}
