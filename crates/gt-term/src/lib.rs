@@ -660,7 +660,7 @@ fn split_report(
     or_loops: &BTreeSet<(String, u32)>,
     info: &ProgInfo,
     prover: &mut dyn Prover,
-) -> Option<BodyReport> {
+) -> Option<(BodyReport, BTreeSet<u32>)> {
     let need: usize = info
         .loops
         .get(&b.key)
@@ -669,17 +669,17 @@ fn split_report(
         return None;
     }
     let mut body = b.clone();
-    let mut changed = false;
+    let mut heads = BTreeSet::new();
     for (_, head) in or_loops.iter().filter(|(k, _)| k == &b.key) {
         if let Some(next) = split::split_at_entry(&body, gt_mir::BasicBlock(*head)) {
             body = next;
-            changed = true;
+            heads.insert(*head);
         }
     }
-    if !changed {
+    if heads.is_empty() {
         return None;
     }
-    Some(analyze_body(&body, info, prover))
+    Some((analyze_body(&body, info, prover), heads))
 }
 
 /// Chỉ đọc phán quyết biến thể của vòng `head`. Tập nghĩa vụ rỗng KHÔNG phải bằng chứng. Ứng viên tự suy: chỉ cần MỘT ứng viên
@@ -1800,7 +1800,7 @@ pub fn check_termination(
         per_body.push(analyze_body(b, &info, prover));
     }
     let mut proved = 0usize;
-    let mut split_reports: BTreeMap<String, Option<BodyReport>> = BTreeMap::new();
+    let mut split_reports: BTreeMap<String, Option<(BodyReport, BTreeSet<u32>)>> = BTreeMap::new();
     for (key, head, node, span, inferred) in &loop_nodes {
         let rep = per_body.iter().find(|r| &r.key == key);
         let judged: Vec<_> = rep
@@ -1837,7 +1837,7 @@ pub fn check_termination(
             let rep = split_reports
                 .entry(key.clone())
                 .or_insert_with(|| split_report(b, &or_loops, &info, prover));
-            ok = matches!(rep, Some(r) if all_discharged(r, *head, *inferred));
+            ok = matches!(rep, Some((r, _)) if all_discharged(r, *head, *inferred));
         }
         if ok {
             proved += 1;
@@ -1874,7 +1874,12 @@ pub fn check_termination(
                 "biến thể `↓` không giảm nghiêm ngặt qua mỗi vòng hoặc không bị chặn dưới (≥ 0)"
                     .to_string();
             if or_loops.contains(&(key.clone(), *head)) {
-                msg.push_str("; điều kiện dùng `∨`, đã thử chứng minh riêng cho từng đường vào thân: mọi đường đều phải làm `↓` giảm, hoặc tách thành hai vòng nối tiếp");
+                if matches!(split_reports.get(key), Some(Some((_, heads))) if heads.contains(head))
+                {
+                    msg.push_str("; điều kiện dùng `∨`, đã thử chứng minh riêng cho từng đường vào thân: mọi đường đều phải làm `↓` giảm, hoặc tách thành hai vòng nối tiếp");
+                } else {
+                    msg.push_str("; điều kiện dùng `∨` mà vòng này không tách được theo đường vào (vòng lồng, thân quá lớn hoặc quá nhiều biến): tách thành hai vòng nối tiếp, hoặc viết hàm riêng cho vòng");
+                }
             }
             if need > gt_oblig::analysis::GHOST_MAX_VARS || dropped {
                 msg.push_str(&format!(
