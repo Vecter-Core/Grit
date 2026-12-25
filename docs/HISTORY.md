@@ -1243,4 +1243,6 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - REBORROW (`check.rs`, `expr.rs`): 26 bị bắt, 5 sống. `check.rs:271` (`Index` ⇒ `true`) là lỗ thật của bộ test: trình kiểm nhận hai `&!` chồng nhau. Mẫu chặn `tests/fail/E0402_index_write_keeps_element_loans.gt` (đột biến tay: đỏ). 4 cái còn lại tương đương hoặc chặt hơn.
 - FIELDBOUND (`gt-term`): 12 bị bắt, 3 sống. Một là chữ trong thông báo; hai cái mở biến trường cho `↓` của hàm đệ quy: thử tay chưa tìm được chương trình sai nào được nhận, CHƯA CHỨNG MINH tương đương.
 - FLEN (`analysis.rs`, `gt-term`): 30 bị bắt, 20 sống, 3 không hợp lệ. Đọc tay 20 cái: không cái nào làm chứng minh sai (chỉ đổi độ chính xác, tên trong thông báo, hoặc tương đương vì `place_field` đã loại local bị mượn `&!`); đây là đọc tay, CHƯA có test cho từng cái.
-- `srf`, `imp2`, `lspz`, `rigz`: đang chạy.
+- SREF (`check.rs`): 18 bị bắt, 1 sống, 1 không hợp lệ. Cái sống là `check_return` (`||` ⇒ `&&`, bỏ ngoại lệ cho ô `■`): thử trả `&■` và mẫu `pass/static_ref_outlives_its_function` vẫn xanh, nên CHƯA tìm được chương trình phân biệt và CHƯA CHỨNG MINH tương đương. Đột biến này chỉ làm trình kiểm chặt hơn.
+- FNTRAIT/IMPLREP (`regions.rs`): 49 bị bắt, 6 sống, 1 không hợp lệ. Đọc tay: cả 6 chỉ làm trình kiểm chặt hơn hoặc tương đương.
+- `lspz`, `rigz`: đang chạy.
