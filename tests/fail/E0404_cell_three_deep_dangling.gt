@@ -1,14 +1,16 @@
 // expect: fail E0404
-// note: ADR-023 §18: Cell<&'a u64> nằm ba tầng dưới; bất biến của 'a chỉ tới O sau khi điểm bất động lặp đủ
+// note: ADR-023 §18: Cell<&'a u64> nằm ba tầng dưới; bất biến của 'a chỉ tới O sau khi điểm bất động lặp đủ; main nhận O từ make nên hỏi phương sai của O trước I, M. Nếu O hiệp biến: put nhận &O<'a ngắn> và ghi &y vào ô sống lâu
 ▢ O<'a> { m: M<'a> }
 ▢ M<'a> { i: I<'a> }
 ▢ I<'a> { c: Cell<&'a u64> }
+ƒ put<'r, 'a>(o: &'r O<'a>, v: &'a u64) ! ∅ { o.m.i.c.set(v); }
+ƒ make<'a>(x: &'a u64) → O<'a> ! ∅ { O { m: M { i: I { c: Cell::new(x) } } } }
 ƒ main() → u64 ! ∅ {
   x ≔ 1u64;
-  o ≔ O { m: M { i: I { c: Cell::new(&x) } } };
+  o ≔ make(&x);
   {
     y ≔ 2u64;
-    o.m.i.c.set(&y);
+    put(&o, &y);
   };
   *o.m.i.c.get()
 }
