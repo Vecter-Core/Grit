@@ -5,7 +5,7 @@
 use gt_mir::types::{const_ty, region_slots};
 use gt_mir::*;
 use gt_span::Span;
-use gt_types::{AdtKind, GParam, ParamId, RegionRef, SELF_INDEX, Ty, TypeDb, TypesOutput};
+use gt_types::{AdtDef, AdtKind, GParam, ParamId, RegionRef, SELF_INDEX, Ty, TypeDb, TypesOutput};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -60,6 +60,8 @@ pub(crate) struct Gen<'a> {
     /// ADT đang tính `adt_invariant` (chặn vòng) và chỉ số thấp nhất của nút ngăn xếp bị cạnh lùi chạm tới (V3-43)
     adt_stack: Vec<gt_resolve::DefId>,
     adt_low: usize,
+    /// Kết quả của `adt_variance`.
+    adt_var: BTreeMap<gt_resolve::DefId, Rc<[bool]>>,
     /// Lần đầu một chốt chặn phòng thủ bị chạm tới ⇒ ICE (fail-closed, nguyên tắc P3): `check_body` báo E9901 thay vì kết luận.
     pub ice: Option<String>,
     pub restricted_fn: Option<(Span, &'static str)>,
@@ -67,6 +69,110 @@ pub(crate) struct Gen<'a> {
     /// đột biến đang chọn (chỉ có khi bật feature `mutant-probe`)
     #[cfg(feature = "mutant-probe")]
     pub mutant: Mutant,
+}
+
+/// Một lượt duyệt các trường của `adt` cho `Gen::adt_variance`.
+struct VarianceWalk<'x> {
+    db: &'x TypeDb,
+    adt: &'x AdtDef,
+    /// tham số `k` đứng ở một vị trí bất biến
+    inv: Vec<bool>,
+    /// tham số `k` có được nhắc tới
+    seen: Vec<bool>,
+    /// các ADT gặp trong trường
+    adts: Vec<gt_resolve::DefId>,
+    known: &'x BTreeMap<gt_resolve::DefId, Vec<bool>>,
+    solved: &'x BTreeMap<gt_resolve::DefId, Rc<[bool]>>,
+    /// đột biến M238: không ghi nhận gì ở dưới `&`
+    loose_ref: bool,
+    muted: bool,
+}
+
+impl VarianceWalk<'_> {
+    /// `false`: số vùng ghi ở trường không khớp kiểu của nó.
+    fn fields(&mut self) -> bool {
+        let adt = self.adt;
+        let fields: Vec<(&Ty, &[RegionRef])> = match &adt.kind {
+            AdtKind::Struct(fs) => fs.iter().map(|f| (&f.ty, &f.regions[..])).collect(),
+            AdtKind::Enum(vs) => {
+                if vs.iter().any(|v| v.fields.len() != v.regions.len()) {
+                    return false;
+                }
+                let pairs = vs.iter().flat_map(|v| v.fields.iter().zip(&v.regions));
+                pairs.map(|(t, r)| (t, &r[..])).collect()
+            }
+        };
+        fields.into_iter().all(|(t, regions)| {
+            let mut at = regions.iter();
+            self.ty(t, &mut at, false) && at.next().is_none()
+        })
+    }
+
+    fn mark(&mut self, k: Option<usize>, inv: bool) {
+        if let Some(k) = k {
+            self.seen[k] = true;
+            self.inv[k] |= inv && !self.muted;
+        }
+    }
+
+    fn region(&mut self, r: Option<&RegionRef>, inv: bool) -> bool {
+        match r {
+            Some(RegionRef::Named(n)) => {
+                let k = self.adt.lt_names.iter().position(|x| x == n);
+                self.mark(k, inv);
+                k.is_some()
+            }
+            Some(RegionRef::Static) => true,
+            Some(RegionRef::Anon(_)) | None => false,
+        }
+    }
+
+    fn ty(&mut self, t: &Ty, at: &mut std::slice::Iter<'_, RegionRef>, inv: bool) -> bool {
+        match t {
+            Ty::Ref(m, i) => {
+                let ok = self.region(at.next(), inv);
+                let muted = self.muted;
+                self.muted |= self.loose_ref && !*m;
+                let ok = ok && self.ty(i, at, inv || *m);
+                self.muted = muted;
+                ok
+            }
+            // con trỏ thô và kiểu hàm: cả ADT bất biến
+            Ty::RawPtr(_, i) => {
+                self.inv.fill(true);
+                self.ty(i, at, true)
+            }
+            Ty::Fn(..) => {
+                self.inv.fill(true);
+                true
+            }
+            Ty::Array(i, _) | Ty::Slice(i) => self.ty(i, at, inv),
+            Ty::Tuple(v) => v.iter().all(|x| self.ty(x, at, inv)),
+            Ty::Adt(d, args) => {
+                self.adts.push(*d);
+                let Some(lts) = self.db.adts.get(d).map(|a| a.lt_names.len()) else {
+                    return false;
+                };
+                // chưa có bảng (lượt đầu) = chưa biết bất biến: điểm bất động đi lên từ đó
+                let table = match (self.solved.get(d), self.known.get(d)) {
+                    (Some(v), _) => v.to_vec(),
+                    (None, Some(v)) => v.clone(),
+                    (None, None) => vec![false; lts + args.len()],
+                };
+                table.len() == lts + args.len()
+                    && (0..lts).all(|k| self.region(at.next(), inv || table[k]))
+                    && (args.iter().zip(&table[lts..])).all(|(a, i)| self.ty(a, at, inv || *i))
+            }
+            Ty::Param(p) => {
+                let k = self.adt.generics.iter().position(|g| g.id == *p);
+                self.mark(k.map(|k| self.adt.lt_names.len() + k), inv);
+                k.is_some()
+            }
+            // không có vùng, tham số hay kiểu con; liệt kê hết để biến thể mới buộc phải được xử lý ở đây
+            Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Str => true,
+            Ty::Never | Ty::Infer(_) | Ty::Err => true,
+        }
+    }
 }
 
 fn flat(s: &Slots) -> Vec<usize> {
@@ -83,7 +189,7 @@ pub enum Mutant {
     /// bản gốc
     #[default]
     None,
-    /// 238: `ty_invariant` coi `&T` là hiệp biến (LỎNG hơn: đối chứng dương, phải bị bắt)
+    /// 238: `ty_invariant` và `adt_variance` coi `&T` là hiệp biến (LỎNG hơn: đối chứng dương, phải bị bắt)
     M238,
     /// 361: `Rvalue::Repeat` quan hệ hai chiều (CHẶT hơn)
     M361,
@@ -125,6 +231,7 @@ impl<'a> Gen<'a> {
             adt_inv: BTreeMap::new(),
             adt_stack: Vec::new(),
             adt_low: usize::MAX,
+            adt_var: BTreeMap::new(),
             ice: None,
             restricted_fn: None,
             cur: (None, body.span),
@@ -663,6 +770,7 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// ADT có vị trí có thể NHẬN tham chiếu không (`sink_types`/`fn_use`, FB-C36). Cố ý thô theo cấp ADT; quan hệ kiểu dùng `adt_variance`.
     fn adt_invariant(&mut self, d: gt_resolve::DefId) -> bool {
         // V3-43: cạnh lùi của chu trình ADT coi là `false` (điểm bất động nhỏ nhất) nhưng kết quả của nút nằm TRONG chu trình
         // (phụ thuộc nút ngoài đang tính) KHÔNG được ghi nhớ — nếu không, `B` trong `A → B → A` bị đóng băng `false` dù `A` bất biến.
@@ -716,6 +824,77 @@ impl<'a> Gen<'a> {
             Ty::Adt(d, args) => self.adt_invariant(*d) || args.iter().any(|x| self.ty_invariant(x)),
             _ => false,
         }
+    }
+
+    /// ADR-023 §18. Tham số nào của ADT bất biến: các lifetime rồi các tham số kiểu, theo thứ tự khai báo. `&!'a T` hiệp biến theo `'a` và bất
+    /// biến theo mọi vùng trong `T`. Điểm bất động nhỏ nhất trên MỌI ADT chạm tới được từ `d`, nên chu trình không cần xử lý riêng (V3-43).
+    fn adt_variance(&mut self, d: gt_resolve::DefId) -> Rc<[bool]> {
+        if let Some(v) = self.adt_var.get(&d) {
+            return v.clone();
+        }
+        let db = self.db;
+        let mut table: BTreeMap<gt_resolve::DefId, Vec<bool>> = BTreeMap::new();
+        let mut todo = vec![d];
+        while let Some(x) = todo.pop() {
+            if table.contains_key(&x) || self.adt_var.contains_key(&x) {
+                continue;
+            }
+            let Some(adt) = db.adts.get(&x) else {
+                // ADT không có định nghĩa ⇒ KHÔNG được coi là hiệp biến (nới) — FAIL_OPEN_AUDIT B3
+                self.defend("adt_variance: ADT không có trong cơ sở kiểu");
+                return Rc::from([true]);
+            };
+            // mutability bên trong: ghi được qua `&` nên MỌI vị trí region bên trong bất biến, kể cả khi chỉ có `&` tới nó (điều kiện cứng Giang 2026-10-07)
+            let mut v = VarianceWalk {
+                db,
+                adt,
+                inv: vec![
+                    adt.lang.is_some_and(gt_types::Lang::interior_mutable);
+                    adt.lt_names.len() + adt.generics.len()
+                ],
+                seen: vec![false; adt.lt_names.len() + adt.generics.len()],
+                adts: Vec::new(),
+                known: &BTreeMap::new(),
+                solved: &self.adt_var,
+                loose_ref: probe!(self, M238),
+                muted: false,
+            };
+            let ok = v.fields();
+            // tham số không trường nào nhắc tới: không suy ra được gì ⇒ bất biến
+            let inv = v.inv.iter().zip(&v.seen).map(|(i, s)| *i || !*s);
+            let inv: Vec<bool> = inv.collect();
+            todo.extend(v.adts);
+            if !ok {
+                self.defend("adt_variance: vùng của trường không khớp kiểu khai báo");
+                return Rc::from([true]);
+            }
+            table.insert(x, inv);
+        }
+        loop {
+            let mut next = table.clone();
+            for (x, inv) in &mut next {
+                let mut v = VarianceWalk {
+                    db,
+                    adt: &db.adts[x],
+                    inv: std::mem::take(inv),
+                    seen: vec![false; table[x].len()],
+                    adts: Vec::new(),
+                    known: &table,
+                    solved: &self.adt_var,
+                    loose_ref: probe!(self, M238),
+                    muted: false,
+                };
+                v.fields();
+                *inv = v.inv;
+            }
+            if next == table {
+                break;
+            }
+            table = next;
+        }
+        let solved = table.into_iter().map(|(x, v)| (x, Rc::from(v)));
+        self.adt_var.extend(solved);
+        self.adt_var[&d].clone()
     }
 
     /// ADR-023 §16. `&'b T` chỉ tồn tại khi mọi vùng trong `T` sống ít nhất bằng `'b`: các cặp `(vùng trong, 'b)` của một kiểu, kể cả trong
@@ -889,18 +1068,20 @@ impl<'a> Gen<'a> {
                     self.defend("relate: ADT không có trong cơ sở kiểu");
                     return;
                 };
-                let invariant = inv || self.adt_invariant(*d);
+                let variance = self.adt_variance(*d);
+                // thiếu mục (ADT hỏng, đã báo lỗi nội bộ) ⇒ bất biến
+                let invariant = |k: usize| inv || variance.get(k) != Some(&false);
                 for i in 0..lt.min(src.len()) {
                     self.outl(&src[i], &dst[i]);
-                    if invariant {
+                    if invariant(i) {
                         self.outl(&dst[i], &src[i]);
                     }
                 }
                 let mut o = lt;
-                for a in args {
+                for (k, a) in args.iter().enumerate() {
                     let n = self.nslots(a);
                     if o + n <= src.len() {
-                        self.relate(a, &src[o..o + n], &dst[o..o + n], invariant);
+                        self.relate(a, &src[o..o + n], &dst[o..o + n], invariant(lt + k));
                     } else {
                         self.defend("relate: đối số kiểu vượt số vị trí region");
                     }

@@ -10,18 +10,19 @@ crates/gt-borrowck/src/lib.rs	85	let _ =	AN TOÀN		`let _ = polo_on;` chỉ trá
 crates/gt-borrowck/src/lib.rs	131	unwrap_or	AN TOÀN		chỉ chọn span cho nhãn E0404 (như mục cùng loại ở dòng 99 của main); chẩn đoán vẫn phát.	let span = cause_span(g, g.univ[k].0, g.univ[j].0).unwrap_or(body.span);
 crates/gt-borrowck/src/polonius.rs	102	unwrap_or_default	AN TOÀN		R2 (nghiên cứu): biến môi trường đột biến GT_POLO_BREAK; vắng = mã thật, không làm hỏng gì.	let brk = std::env::var("GT_POLO_BREAK").unwrap_or_default();
 crates/gt-borrowck/src/polonius.rs	230	_ =>	AN TOÀN		R2 Polonius: câu lệnh khác Assign/StorageDead không cấp hay giết khoản mượn (giống check.rs:80).	_ => {}
-crates/gt-borrowck/src/regions.rs	495	_ =>	AN TOÀN		ty_fn_fields: kiểu không có trường (nguyên thuỷ, Param, Fn) nên không chứa ADT nào để nối vùng (FB-FNFIELD-1)	_ => {}
-crates/gt-borrowck/src/regions.rs	560	_ =>	AN TOÀN		ty_links: kiểu không có trường (nguyên thuỷ, Param, Fn đã thế) không chứa ADT nào; trường kiểu hàm trực tiếp đã xét ở adt_links (FB-FNFIELD-1)	_ => false,
-crates/gt-borrowck/src/regions.rs	682	is_some_and	AN TOÀN		ADT không có `lang` ⇒ không phải interior_mutable ⇒ đi tiếp tính bất biến theo trường (đúng); ADT thiếu trong db ⇒ defend + trả true (bất biến, bảo thủ).	.is_some_and(gt_types::Lang::interior_mutable)
-crates/gt-borrowck/src/regions.rs	717	_ =>	AN TOÀN		ty_invariant: kiểu không chứa region (int/bool/char/str/never/param) ⇒ false vì không có vị trí region (region_slots cũng cho 0); Adt xét qua đối số kiểu.	_ => false,
-crates/gt-borrowck/src/regions.rs	910	_ =>	AN TOÀN		relate: kiểu không có vị trí region (region_slots `_ => 0`) nên không có gì để ràng buộc; nhất quán với region_slots.	_ => {}
-crates/gt-borrowck/src/regions.rs	978	let _ =	AN TOÀN		`let _ = pty;` chỉ tránh cảnh báo biến không dùng.	let _ = pty;
-crates/gt-borrowck/src/regions.rs	1067	is_some_and	AN TOÀN		impl vốn (không trait) không đáp ứng ràng buộc nào ⇒ bỏ qua đúng	.filter(|i| i.trait_ref.as_ref().is_some_and(|r| r.trait_def == td))
-crates/gt-borrowck/src/regions.rs	1073	is_some_and	AN TOÀN		tham số không có trong đầu đề impl bị E0311 từ M4 ⇒ không tới đây	b.get(&g.id).is_some_and(|(x, _)| {
-crates/gt-borrowck/src/regions.rs	1417	_ =>	AN TOÀN		sink_types: kiểu còn lại không có vị trí vùng thì không cần gom; nếu có vị trí vùng mà chưa được duyệt thì defend (ICE, từ chối).	_ => {
-crates/gt-borrowck/src/regions.rs	1501	_ =>	AN TOÀN		small_ty: kiểu lá (nguyên thuỷ, Param) đã được trừ một nút; `true` = còn trong hạn mức, vượt hạn mức mới là "coi là có nối" (bảo thủ)	_ => true,
-crates/gt-borrowck/src/regions.rs	1518	_ =>	AN TOÀN		fn_types: kiểu không chứa kiểu hàm KHAI BÁO (nguyên thuỷ, Param) nên không có quan hệ để áp; tham số kiểu thế bằng kiểu hàm có chữ ký đã được kiểm tại toán hạng.	_ => {}
-crates/gt-borrowck/src/regions.rs	1552	_ =>	AN TOÀN		khác dạng ⇒ impl không khớp kiểu; M4 đã chọn được một impl khớp nên vẫn còn ứng viên đúng	_ => h == t,
+crates/gt-borrowck/src/regions.rs	602	_ =>	AN TOÀN		ty_fn_fields: kiểu không có trường (nguyên thuỷ, Param, Fn) nên không chứa ADT nào để nối vùng (FB-FNFIELD-1)	_ => {}
+crates/gt-borrowck/src/regions.rs	667	_ =>	AN TOÀN		ty_links: kiểu không có trường (nguyên thuỷ, Param, Fn đã thế) không chứa ADT nào; trường kiểu hàm trực tiếp đã xét ở adt_links (FB-FNFIELD-1)	_ => false,
+crates/gt-borrowck/src/regions.rs	790	is_some_and	AN TOÀN		ADT không có `lang` ⇒ không phải interior_mutable ⇒ đi tiếp tính bất biến theo trường (đúng); ADT thiếu trong db ⇒ defend + trả true (bất biến, bảo thủ).	.is_some_and(gt_types::Lang::interior_mutable)
+crates/gt-borrowck/src/regions.rs	825	_ =>	AN TOÀN		ty_invariant: kiểu không chứa region (int/bool/char/str/never/param) ⇒ false vì không có vị trí region (region_slots cũng cho 0); Adt xét qua đối số kiểu.	_ => false,
+crates/gt-borrowck/src/regions.rs	852	is_some_and	AN TOÀN		adt_variance: ADT không có `lang` ⇒ không ép bất biến, phương sai tính theo từng trường (đúng); ADT thiếu trong db đã bị bắt trước đó (defend + bất biến).	adt.lang.is_some_and(gt_types::Lang::interior_mutable);
+crates/gt-borrowck/src/regions.rs	1091	_ =>	AN TOÀN		relate: kiểu không có vị trí region (region_slots `_ => 0`) nên không có gì để ràng buộc; nhất quán với region_slots.	_ => {}
+crates/gt-borrowck/src/regions.rs	1159	let _ =	AN TOÀN		`let _ = pty;` chỉ tránh cảnh báo biến không dùng.	let _ = pty;
+crates/gt-borrowck/src/regions.rs	1248	is_some_and	AN TOÀN		impl vốn (không trait) không đáp ứng ràng buộc nào ⇒ bỏ qua đúng	.filter(|i| i.trait_ref.as_ref().is_some_and(|r| r.trait_def == td))
+crates/gt-borrowck/src/regions.rs	1254	is_some_and	AN TOÀN		tham số không có trong đầu đề impl bị E0311 từ M4 ⇒ không tới đây	b.get(&g.id).is_some_and(|(x, _)| {
+crates/gt-borrowck/src/regions.rs	1598	_ =>	AN TOÀN		sink_types: kiểu còn lại không có vị trí vùng thì không cần gom; nếu có vị trí vùng mà chưa được duyệt thì defend (ICE, từ chối).	_ => {
+crates/gt-borrowck/src/regions.rs	1682	_ =>	AN TOÀN		small_ty: kiểu lá (nguyên thuỷ, Param) đã được trừ một nút; `true` = còn trong hạn mức, vượt hạn mức mới là "coi là có nối" (bảo thủ)	_ => true,
+crates/gt-borrowck/src/regions.rs	1699	_ =>	AN TOÀN		fn_types: kiểu không chứa kiểu hàm KHAI BÁO (nguyên thuỷ, Param) nên không có quan hệ để áp; tham số kiểu thế bằng kiểu hàm có chữ ký đã được kiểm tại toán hạng.	_ => {}
+crates/gt-borrowck/src/regions.rs	1733	_ =>	AN TOÀN		khác dạng ⇒ impl không khớp kiểu; M4 đã chọn được một impl khớp nên vẫn còn ứng viên đúng	_ => h == t,
 crates/gt-codegen-llvm/src/lower.rs	226	_ =>	AN TOÀN		find_main: không có hoặc nhiều hơn một `main` đều trả internal (ICE), không chọn bừa.	_ => internal("có nhiều hàm `main`"),
 crates/gt-codegen-llvm/src/lower.rs	644	is_some_and	AN TOÀN		Chỉ trong inject_post (chèn lỗi test GRITC_FAULT làm IR XẤU hơn); không thấy lời gọi thì trả internal, không im lặng.	.is_some_and(|c| c.get_name().to_bytes() == b"gritrt_abort")
 crates/gt-codegen-llvm/src/lower.rs	690	let _ =	AN TOÀN		Chèn lỗi test: bỏ qua kết quả đặt cờ fast-math chỉ làm lỗi chèn mất tác dụng (test sẽ đỏ), không làm IR thật bớt an toàn; Guard-post vẫn chạy sau.	let _ = i.set_fast_math_flags(
@@ -402,19 +403,19 @@ crates/gt-oblig/src/analysis.rs	2930	unwrap_or	AN TOÀN		thiếu bảng local_co
 crates/gt-oblig/src/analysis.rs	2957	is_some_and	AN TOÀN		không có trong bảng ⇒ coi là không Copy ⇒ E0902 (đóng)	.is_some_and(|s| s.contains(&(bb, i))),
 crates/gt-oblig/src/analysis.rs	3019	unwrap_or	SỬA	FB-C26	nguyên tử `unrep_atom` = UNREP_BASE + bb*1024 + idx tràn sang dải PRED_BASE khi bb ≥ 1024 (6<<20 + 1024*1024 = 7<<20): nghĩa vụ hợp đồng không biểu diễn được ở khối bb=1024+B có thể trùng nguyên tử vị từ thuần (pi=B, local=idx) đã được giả định đúng ⇒ bị 'chứng minh' sai; kịch bản: hàm >1024 khối có `⎇ p(x)` rồi gọi f có ⊳ thứ hai không biểu diễn được và đối số không Copy (đúng ra E0902)	let g = goal.unwrap_or(Prop::Atom(self.unrep_atom(bb, idx)));
 crates/gt-oblig/src/analysis.rs	3178	_ =>	SỬA	FB-C26	nguyên tử `unrep_atom` = UNREP_BASE + bb*1024 + idx tràn sang dải PRED_BASE khi bb ≥ 1024 (6<<20 + 1024*1024 = 7<<20): nghĩa vụ hợp đồng không biểu diễn được ở khối bb=1024+B có thể trùng nguyên tử vị từ thuần (pi=B, local=idx) đã được giả định đúng ⇒ bị 'chứng minh' sai; kịch bản: hàm >1024 khối có `⎇ p(x)` rồi gọi f có ⊳ thứ hai không biểu diễn được và đối số không Copy (đúng ra E0902)	_ => Prop::Atom(self.unrep_atom(bb, UNREP_SLOTS - 1)),
-crates/gt-oblig/src/analysis.rs	3404	_ =>	AN TOÀN		R9 §6: đối số đầu không phải local trần trỏ tới Vec theo dõi ⇒ không đổi độ dài; `vec_len_scan` đã bảo đảm Vec theo dõi CHỈ xuất hiện trong mẫu đóng, nên không có phép Vec nào trên Vec theo dõi bị bỏ qua.	_ => return,
-crates/gt-oblig/src/analysis.rs	3745	_ =>	AN TOÀN		không chứng minh được ⇒ Lowered (giữ Assert) hoặc Rejected (không kiểm được lúc chạy)	_ => match &ob.runtime {
-crates/gt-oblig/src/analysis.rs	3755	_ =>	AN TOÀN		chỉ chọn mã ghi chú N0604 cho loại còn lại	_ => "N0604",
-crates/gt-oblig/src/analysis.rs	3889	let _ =	AN TOÀN		bỏ giá trị trả về vì chỉ chạy để Judge ghi nghĩa vụ; khối không tới được không có nghĩa vụ ⇒ Assert giữ nguyên	let _ = cx.block_out(s, bb, Some(&mut judge));
-crates/gt-oblig/src/analysis.rs	3920	let _ =	AN TOÀN		collect_unknown dùng NoProver ⇒ mọi nghĩa vụ Unknown ⇒ giữ check/Rejected	let _ = cx.block_out(&init, bb, Some(judge));
-crates/gt-oblig/src/analysis.rs	4058	_ =>	AN TOÀN		check_descending: khối không đổi trạng thái (hoặc cùng không tới được) thì không có gì để kiểm; mọi khối ĐỔI đều qua nhánh kiểm ở trên.	_ => {}
-crates/gt-oblig/src/analysis.rs	4117	_ =>	AN TOÀN		vòng lặp/không biểu diễn được ⇒ walk_paths false ⇒ extract_contract None ⇒ nghĩa vụ không biểu diễn được	_ => {
-crates/gt-oblig/src/analysis.rs	4178	unwrap_or	AN TOÀN		giá trị trả về của thân hợp đồng không diễn giải ⇒ nguyên tử BOOL_BASE, canon_prop đổi thành nguyên tử mờ riêng của hợp đồng (không bao giờ chứng minh được)	let v = cx.prop_of(&s, &ret).unwrap_or(Prop::Atom(BOOL_BASE));
-crates/gt-oblig/src/analysis.rs	4185	_ =>	AN TOÀN		term_of: phép chiếu không phải Chk ⇒ biến trường CHỈ khi được theo dõi (fvars, local không bị mượn &!), ngược lại None ⇒ Unknown (như cũ)	_ => {
-crates/gt-oblig/src/analysis.rs	4207	is_some_and	AN TOÀN		biến không phải trường của tham số 1..=argc ⇒ false ⇒ mệnh đề hợp đồng không biểu diễn được (fail-closed).	|| field_of(*v).is_some_and(|(l, _, _)| (1..=argc as usize).contains(&l));
-crates/gt-oblig/src/analysis.rs	4281	_ =>	AN TOÀN		chỉ cách dựng Or các đường (0 đường ⇒ False, 1 ⇒ chính nó), không mặc định đúng	_ => Prop::Or(paths),
-crates/gt-oblig/src/analysis.rs	4314	ok()?	AN TOÀN		settle lỗi ⇒ DomainQuery::new trả None = không có truy vấn miền (không suy ra khẳng định), không phải chấp nhận.	let (states, _) = settle(&cx, states).ok()?;
-crates/gt-oblig/src/analysis.rs	4388	is_some_and	AN TOÀN		R9 §6b: tính hi(x)−lo(y) tràn i128 ⇒ không coi là suy ra được ⇒ GIỮ ứng viên (bảo thủ, chỉ ảnh hưởng số ứng viên Houdini).	if h.to_i128().zip(l.to_i128()).and_then(|(h, l)| h.checked_sub(l)).is_some_and(|d| d <= c)
+crates/gt-oblig/src/analysis.rs	3419	_ =>	AN TOÀN		R9 §6: đối số đầu không phải local trần trỏ tới Vec theo dõi ⇒ không đổi độ dài; `vec_len_scan` đã bảo đảm Vec theo dõi CHỈ xuất hiện trong mẫu đóng, nên không có phép Vec nào trên Vec theo dõi bị bỏ qua.	_ => return,
+crates/gt-oblig/src/analysis.rs	3760	_ =>	AN TOÀN		không chứng minh được ⇒ Lowered (giữ Assert) hoặc Rejected (không kiểm được lúc chạy)	_ => match &ob.runtime {
+crates/gt-oblig/src/analysis.rs	3770	_ =>	AN TOÀN		chỉ chọn mã ghi chú N0604 cho loại còn lại	_ => "N0604",
+crates/gt-oblig/src/analysis.rs	3904	let _ =	AN TOÀN		bỏ giá trị trả về vì chỉ chạy để Judge ghi nghĩa vụ; khối không tới được không có nghĩa vụ ⇒ Assert giữ nguyên	let _ = cx.block_out(s, bb, Some(&mut judge));
+crates/gt-oblig/src/analysis.rs	3935	let _ =	AN TOÀN		collect_unknown dùng NoProver ⇒ mọi nghĩa vụ Unknown ⇒ giữ check/Rejected	let _ = cx.block_out(&init, bb, Some(judge));
+crates/gt-oblig/src/analysis.rs	4073	_ =>	AN TOÀN		check_descending: khối không đổi trạng thái (hoặc cùng không tới được) thì không có gì để kiểm; mọi khối ĐỔI đều qua nhánh kiểm ở trên.	_ => {}
+crates/gt-oblig/src/analysis.rs	4132	_ =>	AN TOÀN		vòng lặp/không biểu diễn được ⇒ walk_paths false ⇒ extract_contract None ⇒ nghĩa vụ không biểu diễn được	_ => {
+crates/gt-oblig/src/analysis.rs	4193	unwrap_or	AN TOÀN		giá trị trả về của thân hợp đồng không diễn giải ⇒ nguyên tử BOOL_BASE, canon_prop đổi thành nguyên tử mờ riêng của hợp đồng (không bao giờ chứng minh được)	let v = cx.prop_of(&s, &ret).unwrap_or(Prop::Atom(BOOL_BASE));
+crates/gt-oblig/src/analysis.rs	4200	_ =>	AN TOÀN		term_of: phép chiếu không phải Chk ⇒ biến trường CHỈ khi được theo dõi (fvars, local không bị mượn &!), ngược lại None ⇒ Unknown (như cũ)	_ => {
+crates/gt-oblig/src/analysis.rs	4222	is_some_and	AN TOÀN		biến không phải trường của tham số 1..=argc ⇒ false ⇒ mệnh đề hợp đồng không biểu diễn được (fail-closed).	|| field_of(*v).is_some_and(|(l, _, _)| (1..=argc as usize).contains(&l));
+crates/gt-oblig/src/analysis.rs	4296	_ =>	AN TOÀN		chỉ cách dựng Or các đường (0 đường ⇒ False, 1 ⇒ chính nó), không mặc định đúng	_ => Prop::Or(paths),
+crates/gt-oblig/src/analysis.rs	4329	ok()?	AN TOÀN		settle lỗi ⇒ DomainQuery::new trả None = không có truy vấn miền (không suy ra khẳng định), không phải chấp nhận.	let (states, _) = settle(&cx, states).ok()?;
+crates/gt-oblig/src/analysis.rs	4403	is_some_and	AN TOÀN		R9 §6b: tính hi(x)−lo(y) tràn i128 ⇒ không coi là suy ra được ⇒ GIỮ ứng viên (bảo thủ, chỉ ảnh hưởng số ứng viên Houdini).	if h.to_i128().zip(l.to_i128()).and_then(|(h, l)| h.checked_sub(l)).is_some_and(|d| d <= c)
 crates/gt-oblig/src/driver.rs	91	_ =>	AN TOÀN		definite_code: kind lạ ⇒ E0901 là mã LỖI (ĐỎ); fail-closed (chỉ chọn mã chẩn đoán).	_ => "E0901",
 crates/gt-oblig/src/driver.rs	158	_ =>	AN TOÀN		note_msg: chỉ thông điệp; mã lạ vẫn là ghi chú 'giữ kiểm tra lúc chạy'.	_ => "kiểm tra giữ lại lúc chạy",
 crates/gt-oblig/src/driver.rs	709	_ =>	AN TOÀN		outside_write (D25): chỉ là tên in trong E0902; đã quyết là ghi trước đó.	_ => "biến ngoài hợp đồng".to_owned(),
@@ -513,18 +514,18 @@ crates/gt-term/src/lib.rs	475	_ =>	AN TOÀN		`flag_candidates`: nhánh còn lạ
 crates/gt-term/src/lib.rs	481	_ =>	SỬA	FB-C15	instance_graph chỉ thu operand hàm-như-giá-trị từ Rvalue::Use/Cast/Aggregate, bỏ Rvalue::Repeat(op, n) nên `[f; 2]` không ghi nhận f bị thoát và lời gọi qua giá trị không có cạnh tới f ⇒ vòng đệ quy qua mảng-lặp bị bỏ sót, thiếu ↓/div vẫn qua.	_ => {}
 crates/gt-term/src/lib.rs	537	_ =>	SỬA	FB-C15	Tập `escaped` (hàm bị dùng như giá trị) cũng chỉ duyệt Use/Cast/Aggregate, bỏ Repeat ⇒ cùng lỗ hổng: gọi giá trị không nối cạnh tới hàm trong `[f; n]` (cả đồ thị bảo thủ).	_ => {}
 crates/gt-term/src/lib.rs	579	_ =>	AN TOÀN		const_cycles: Rvalue::Ref/Len/Discriminant không chứa Operand hằng cần theo dõi cạnh.	_ => {}
-crates/gt-term/src/lib.rs	939	_ =>	AN TOÀN		Rvalue còn lại không chứa Operand hằng cần theo dõi cạnh.	_ => {}
-crates/gt-term/src/lib.rs	965	ok()?	AN TOÀN		glue lỗi ⇒ None ⇒ lùi về đồ thị BẢO THỦ (cạnh tới mọi drop), không bỏ cạnh (ADR-C18)	t.db.drop_glue(&ty).ok()?.calls(&mut calls);
-crates/gt-term/src/lib.rs	1219	is_none_or	AN TOÀN		kiểu chỗ không xác định ⇒ coi là CÓ glue: thêm cạnh (bảo thủ, ADR-C18)	&& gt_mir::types::place_ty(b, place).is_none_or(|ty| t.db.may_have_glue(&ty))
-crates/gt-term/src/lib.rs	1378	_ =>	AN TOÀN		ADR-M8-01: lời gọi không phải `Callee::Fn` trong cùng SCC ⇒ không có đích ⇒ `targets` rỗng ⇒ nhánh dưới TỪ CHỐI lời gọi.	_ => None,
-crates/gt-term/src/lib.rs	1392	_ =>	AN TOÀN		ADR-M8-01: không chứng minh được `≤`, lệch nghĩa vụ giữa hai lượt hoặc không tìm ra đích ⇒ đẩy vào `failed` (E0702).	_ => failed.push((strict.node, strict.ob.span)),
-crates/gt-term/src/lib.rs	1429	is_some_and	AN TOÀN		Không có chữ ký ⇒ coi là không có `div` ⇒ áp quy tắc nghiêm (cần ↓).	.is_some_and(|s| s.effects.iter().any(|e| e == "div"))
-crates/gt-term/src/lib.rs	1493	_ =>	AN TOÀN		`flag_candidates`: câu gán vào cờ có dạng khác (gọi hàm, đọc trường…) ⇒ không suy ứng viên ⇒ ít ứng viên hơn ⇒ E0702 (đóng)	_ => {}
-crates/gt-term/src/lib.rs	1674	unwrap_or_default	AN TOÀN		Thiếu điều kiện ⇒ danh sách ứng viên rỗng ⇒ (thử cờ, rồi) E0701.	let mut cands = li.cond.as_ref().map(|c| inferred_candidates(&mut tx, c)).unwrap_or_default();
-crates/gt-term/src/lib.rs	1758	is_some_and	AN TOÀN		Chỉ chọn nghĩa vụ gắn với đầu vòng này; nghĩa vụ không có tag thuộc lời gọi đệ quy được xét riêng ở vòng dưới.	.filter(|j| j.tag.is_some_and(|(h, _)| h == *head))
-crates/gt-term/src/lib.rs	1761	unwrap_or_default	AN TOÀN		Không có báo cáo ⇒ judged rỗng ⇒ ok chỉ khi M7 khẳng định no_back_edge_heads ⇒ rep None ⇒ từ chối.	.unwrap_or_default();
-crates/gt-term/src/lib.rs	1765	is_some_and	AN TOÀN		Chấp nhận tập rỗng CHỈ khi có khẳng định tường minh no_back_edge_heads (đúng luật dự án).	rep.is_some_and(|r| r.no_back_edge_heads.contains(head))
-crates/gt-term/src/lib.rs	1769	unwrap_or	AN TOÀN		judged đã lọc tag Some nên unwrap_or((0,0)) không đạt tới.	let (_, c) = j.tag.unwrap_or((0, 0));
+crates/gt-term/src/lib.rs	958	_ =>	AN TOÀN		Rvalue còn lại không chứa Operand hằng cần theo dõi cạnh.	_ => {}
+crates/gt-term/src/lib.rs	984	ok()?	AN TOÀN		glue lỗi ⇒ None ⇒ lùi về đồ thị BẢO THỦ (cạnh tới mọi drop), không bỏ cạnh (ADR-C18)	t.db.drop_glue(&ty).ok()?.calls(&mut calls);
+crates/gt-term/src/lib.rs	1238	is_none_or	AN TOÀN		kiểu chỗ không xác định ⇒ coi là CÓ glue: thêm cạnh (bảo thủ, ADR-C18)	&& gt_mir::types::place_ty(b, place).is_none_or(|ty| t.db.may_have_glue(&ty))
+crates/gt-term/src/lib.rs	1397	_ =>	AN TOÀN		ADR-M8-01: lời gọi không phải `Callee::Fn` trong cùng SCC ⇒ không có đích ⇒ `targets` rỗng ⇒ nhánh dưới TỪ CHỐI lời gọi.	_ => None,
+crates/gt-term/src/lib.rs	1411	_ =>	AN TOÀN		ADR-M8-01: không chứng minh được `≤`, lệch nghĩa vụ giữa hai lượt hoặc không tìm ra đích ⇒ đẩy vào `failed` (E0702).	_ => failed.push((strict.node, strict.ob.span)),
+crates/gt-term/src/lib.rs	1448	is_some_and	AN TOÀN		Không có chữ ký ⇒ coi là không có `div` ⇒ áp quy tắc nghiêm (cần ↓).	.is_some_and(|s| s.effects.iter().any(|e| e == "div"))
+crates/gt-term/src/lib.rs	1512	_ =>	AN TOÀN		`flag_candidates`: câu gán vào cờ có dạng khác (gọi hàm, đọc trường…) ⇒ không suy ứng viên ⇒ ít ứng viên hơn ⇒ E0702 (đóng)	_ => {}
+crates/gt-term/src/lib.rs	1693	unwrap_or_default	AN TOÀN		Thiếu điều kiện ⇒ danh sách ứng viên rỗng ⇒ (thử cờ, rồi) E0701.	let mut cands = li.cond.as_ref().map(|c| inferred_candidates(&mut tx, c)).unwrap_or_default();
+crates/gt-term/src/lib.rs	1777	is_some_and	AN TOÀN		Chỉ chọn nghĩa vụ gắn với đầu vòng này; nghĩa vụ không có tag thuộc lời gọi đệ quy được xét riêng ở vòng dưới.	.filter(|j| j.tag.is_some_and(|(h, _)| h == *head))
+crates/gt-term/src/lib.rs	1780	unwrap_or_default	AN TOÀN		Không có báo cáo ⇒ judged rỗng ⇒ ok chỉ khi M7 khẳng định no_back_edge_heads ⇒ rep None ⇒ từ chối.	.unwrap_or_default();
+crates/gt-term/src/lib.rs	1784	is_some_and	AN TOÀN		Chấp nhận tập rỗng CHỈ khi có khẳng định tường minh no_back_edge_heads (đúng luật dự án).	rep.is_some_and(|r| r.no_back_edge_heads.contains(head))
+crates/gt-term/src/lib.rs	1788	unwrap_or	AN TOÀN		judged đã lọc tag Some nên unwrap_or((0,0)) không đạt tới.	let (_, c) = j.tag.unwrap_or((0, 0));
 crates/gt-types/src/check/call.rs	20	_ =>	GHI NHẬN		đối số không phải Path tới hàm/local ⇒ không thay marker `poly`; hiệu ứng thật do gt-effects tính từ kiểu đối số; chưa thử đối số là biểu thức khác path (chưa hiểu hết tương tác unify marker)	_ => None,
 crates/gt-types/src/check/call.rs	23	_ =>	GHI NHẬN		như dòng 20: nhánh còn lại không có hiệu ứng để thay marker; chưa kiểm chứng tương tác với unify	_ => None,
 crates/gt-types/src/check/call.rs	113	unwrap_or	GHI NHẬN		const/static thiếu trong db.consts ⇒ Ty::Err không kèm chẩn đoán tại đây; chặn cuối là gt-mir validate (unresolved_types ⇒ ICE) nhưng chưa tái hiện nhánh này	self.env.db.consts.get(&d).cloned().unwrap_or(Ty::Err)

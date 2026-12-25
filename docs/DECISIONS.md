@@ -509,6 +509,12 @@ Lỗ đã biết của Rust (rust-lang/rust#25860, nghịch biến của kiểu 
 
 **`x ← vế phải`:** khi vế phải đọc qua `*` của một biến khác và `x` đã từng bị mượn, MIR chép vế phải ra biến tạm rồi mới ghi `x`, nên `r ≔ &x; x ← *r +% 1;` hợp lệ. Không nới bộ kiểm mượn: chương trình bằng đúng `t ≔ *r +% 1; x ← t;`, dạng mà M7 đã xử lý.
 
+### 18. Phương sai theo TỪNG tham số (2026-12-25, Giang duyệt "mục 15.4" của PHASE2_ADR_DRAFTS)
+
+Trước: một ADT chứa bất kỳ `&!`, con trỏ thô, kiểu hàm hay `Cell`/`Mutex`/`Atomic` thì MỌI tham số của nó bất biến, nên `L<'a> { Cons(Secret<u64>, Cell<u64>, &'a L<'a>) }` trên ngăn xếp bị E0404 oan. Nay `relate` hỏi `adt_variance`: từng tham số (lifetime rồi kiểu) bất biến khi nó đứng dưới `&!`, là đối số của kiểu lang `interior_mutable`, đứng ở vị trí bất biến của ADT khác, hoặc không trường nào nhắc tới; ADT có con trỏ thô hay kiểu hàm ⇒ cả ADT bất biến (`Vec` không đổi). Điểm bất động nhỏ nhất trên mọi ADT chạm tới được.
+
+KHÔNG đổi: drop vẫn dùng mọi vùng trong kiểu (không có `may_dangle`); `sink_types`/`fn_use` (FB-C36, vị trí có thể NHẬN tham chiếu khi gọi hàm không rõ) vẫn dùng `adt_invariant` thô theo cấp ADT; `gt-types` `imut` (Send/Sync).
+
 ## ADR-024 — M6: oracle động, độ phủ bộ sinh, tấn công hai phía (theo lệnh của Giang 2026-10-06; ADR-023 §10b)
 **Phạm vi:** công cụ TEST ngoài TCB, trong `crates/gt-borrowck/tests/` (`support/oracle.rs`, `support/progen.rs`, `oracle.rs`). Độc lập với mã phân tích của borrowck: không dùng `gt-borrowck`, `gt-dataflow`, liveness/tập khoản vay tĩnh; chỉ đọc cấu trúc MIR của `gt-mir`.
 

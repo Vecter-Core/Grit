@@ -16,6 +16,7 @@
 "crates/gt-borrowck/src/regions.rs|_ =>|_ => {}",
 "crates/gt-borrowck/src/regions.rs|is_some_and|.filter(|i| i.trait_ref.as_ref().is_some_and(|r| r.trait_def == td))",
 "crates/gt-borrowck/src/regions.rs|is_some_and|.is_some_and(gt_types::Lang::interior_mutable)",
+"crates/gt-borrowck/src/regions.rs|is_some_and|adt.lang.is_some_and(gt_types::Lang::interior_mutable);",
 "crates/gt-borrowck/src/regions.rs|is_some_and|b.get(&g.id).is_some_and(|(x, _)| {",
 "crates/gt-borrowck/src/regions.rs|let _ =|let _ = pty;",
 "crates/gt-codegen-llvm/src/lower.rs|_ =>|_ => AtomicRMWBinOp::Sub,",
