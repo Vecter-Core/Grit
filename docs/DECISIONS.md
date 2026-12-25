@@ -1765,3 +1765,5 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Vì sao đúng.** (1) sự kiện về giá trị cuối của tạm vẫn đúng cho tới khi nó được gán lại. (2) ứng viên không mang thẩm quyền chứng minh.
 
 **Thu hẹp (đo được).** Giữ tạm cho MỌI định nghĩa nhắc nó làm yếu phép chứng minh khác (hai ca `danger_decisions`, `lib/datetime` thêm ghi chú): chỉ giữ khi định nghĩa là phép so thứ tự. Sau đó chẩn đoán trên 1 835 tệp trùng từng byte.
+
+**Kiểm chứng.** `gt-term/tests/division_bound.rs` (đỏ trước khi sửa; ca âm: không tiến, lùi, cận đuổi theo bộ đếm). Đột biến (`tools/mut.py`, `docs/MUT_M8_08.jsonl`, 100% tự động): 12, bị giết 9, không hợp lệ 2, còn sống 1 (`any` → `all` trên các định nghĩa đang sống: chỉ khác khi có thêm định nghĩa khác lúc tạm chết; chưa dựng được ca như vậy, CHƯA KIỂM; đổi thành `all` chỉ làm mất phép giữ, không thêm sự kiện).
