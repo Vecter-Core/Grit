@@ -23,6 +23,8 @@ def gt(t, lts):
         return "u32"
     if t[0] == "s":
         return t[1] + "<" + ", ".join(next(lts) for _ in range(t[2])) + ">"
+    if t[0] == "g":
+        return "G<%s, %s>" % (next(lts), gt(t[1], lts))
     return ("&!" if t[0] == "m" else "&") + next(lts) + " " + gt(t[1], lts)
 
 
@@ -31,11 +33,32 @@ def rs(t, lts):
         return "u32"
     if t[0] == "s":
         return t[1] + "<" + ", ".join(next(lts) for _ in range(t[2])) + ">"
+    if t[0] == "g":
+        return "G<%s, %s>" % (next(lts), rs(t[1], lts))
     return "&" + next(lts) + (" mut " if t[0] == "m" else " ") + rs(t[1], lts)
 
 
 def slots(t):
-    return 0 if t == INT else t[2] if t[0] == "s" else 1 + slots(t[1])
+    return 0 if t in (INT, ("A",)) else t[2] if t[0] == "s" else 1 + slots(t[1])
+
+
+GT_PRELUDE = """ƒ eat(x: u32) ! ∅ { }
+▢ G<'a, T> { g0: &'a T, g1: T }
+▢ D<'a, 'b> { d0: &'a u32, d1: &'b u32 }
+ƒ same<T>(x: T, y: T) → T ! ∅ { x }
+ƒ idr<'r, T>(x: &'r T) → &'r T ! ∅ { x }
+ƒ peel<'c, 'a>(x: &'c &'a u32) → &'c u32 ! ∅ { *x }
+ƒ mk<'p, 'q>(ar: &'p Arena, b: &'q u32) → &'p &'q u32 ! {mem} { ar.alloc(b) }"""
+RS_PRELUDE = """fn eat(_x: u32) { }
+struct G<'a, T> { g0: &'a T, g1: T }
+struct D<'a, 'b> { d0: &'a u32, d1: &'b u32 }
+fn same<T>(x: T, _y: T) -> T { x }
+fn idr<'r, T>(x: &'r T) -> &'r T { x }
+fn peel<'c, 'a>(x: &'c &'a u32) -> &'c u32 { *x }
+fn mk<'p, 'q>(ar: &'p Arena, b: &'q u32) -> &'p &'q u32 { ar.alloc(b) }
+struct Arena;
+impl Arena { fn new() -> Arena { Arena } fn alloc<T>(&self, _x: T) -> &T { loop { } } }
+impl Drop for Arena { fn drop(&mut self) { } }"""
 
 
 class Gen:
@@ -52,6 +75,8 @@ class Gen:
         if names and x < 0.2:
             n = r.choice(names)
             return ("s", n, self.structs[n][0])
+        if depth > 0 and x < 0.27:
+            return ("g", self.ty(depth - 1, []))
         if depth == 0 or x < 0.6:
             return (r.choice("rm"), INT)
         return (r.choice("rrm"), self.ty(depth - 1, names))
@@ -85,7 +110,7 @@ class Gen:
             eg, es = self.expr(ret, env, 2)
             sig = "%s<%s>" % ("fn%d" % i, ", ".join(seen))
             self.g.append(
-                "ƒ %s(%s) → %s ! ∅ { %s%s }"
+                "ƒ %s(%s) → %s ! {mem} { %s%s }"
                 % (sig, ", ".join("%sp%d: %s" % ("μ" if env[j][2] else "", j, gt(t, iter(pl[j]))) for j, t in enumerate(params)), gt(ret, iter(rl)), gb, eg)
             )
             self.s.append(
@@ -103,11 +128,14 @@ class Gen:
                 out.append(txt)
             if d == 0:
                 return
-            if t[0] in "rm" and t != INT:
+            if t[0] in "rm":
                 go("(*%s)" % txt, t[1], d - 1, t[0] == "m" or not mut)
             elif t[0] == "s":
                 for j, f in enumerate(self.structs[t[1]][1]):
                     go("%s.f%d" % (txt, j), f, d - 1, ok)
+            elif t[0] == "g":
+                go(txt + ".g0", ("r", t[1]), d - 1, ok)
+                go(txt + ".g1", t[1], d - 1, ok)
 
         for n, t, m in env:
             go(n, t, depth, m or not mut)
@@ -127,6 +155,26 @@ class Gen:
             if tgt:
                 pre = ("&!", "&mut ") if t[0] == "m" else ("&", "&")
                 opts += [lambda: (lambda p: (pre[0] + p, pre[1] + p))(r.choice(tgt))] * 5
+            if t[0] == "r" and d > 0:
+
+                def lib():
+                    has = any(v[0] == "ar" for v in env)
+                    how = r.choice(["idr", "peel"] + ["ar.alloc", "mk"] * has)
+                    inner = {"ar.alloc": t[1], "idr": t, "peel": ("r", t), "mk": t[1]}[how]
+                    if how == "peel" and t[1] != INT or how == "mk" and t[1] != ("r", INT):
+                        return None
+                    e = self.expr(inner, env, d - 1)
+                    call = "mk(&ar, %s)" if how == "mk" else how + "(%s)"
+                    return e and tuple(call % x for x in e)
+
+                opts += [lib] * 3
+        elif t[0] == "g" and d > 0:
+
+            def pair():
+                a, b = self.expr(("r", t[1]), env, d - 1), self.expr(t[1], env, d - 1)
+                return tuple("G { g0: %s, g1: %s }" % (a[k], b[k]) for k in (0, 1))
+
+            opts += [pair] * 4
         elif d > 0:
 
             def build():
@@ -136,6 +184,13 @@ class Gen:
                 return tuple("%s { %s }" % (t[1], ", ".join("f%d: %s" % (j, f[k]) for j, f in enumerate(fs))) for k in (0, 1))
 
             opts += [build] * 4
+        if d > 0 and t != INT:
+
+            def same():
+                a, b = self.expr(t, env, d - 1), self.expr(t, env, d - 1)
+                return tuple("same(%s, %s)" % (a[k], b[k]) for k in (0, 1))
+
+            opts.append(same)
         if d > 0:
             for n, ps, ret in self.fns:
                 if ret == t:
@@ -155,13 +210,36 @@ class Gen:
         # không dựng được: biểu thức luôn đúng kiểu ở cả hai ngôn ngữ, không trả về
         return ("never()", "never()") if t != INT else ("1u32", "1u32")
 
+    def chain(self, env):
+        """Mượn một biến, chuyển khoản vay qua vài hàm, rồi có thể ghi biến và đọc lại khoản vay: đúng dạng một quan hệ vùng bị bỏ sót gây hại."""
+        r = self.r
+        vs = [v[0] for v in env if v[1] == INT and v[2]]
+        if not vs:
+            return "", ""
+        v = r.choice(vs)
+        e = "&" + v
+        ops = ["idr(%s)", "same(%s, %s)", "same(%s, &{o})", "G { g0: %s, g1: 1u32 }.g0", "D { d0: %s, d1: &{o} }.d0", "D { d0: &{o}, d1: %s }.d1"]
+        if any(x[0] == "ar" for x in env):
+            ops += ["peel(mk(&ar, %s))", "*mk(&ar, %s)", "peel(ar.alloc(%s))"] * 2
+        for _ in range(r.randint(1, 3)):
+            op = r.choice(ops).replace("{o}", r.choice(vs))
+            e = op.replace("%s", e)
+        z = "x%d" % self.k
+        self.k += 1
+        tail = ("%s ← 1u32; " % v) * (r.random() < 0.6) + ("eat(*%s); " % z) * (r.random() < 0.6)
+        return "%s ≔ %s; %s" % (z, e, tail), "let %s = %s; %s" % (z, e, tail.replace("←", "="))
+
     def block(self, env, n, depth):
         r = self.r
         env = list(env)
         g, s = "", ""
         for _ in range(n):
             x = r.random()
-            if x < 0.15:
+            if x < 0.05 and not any(v[0] == "ar" for v in env):
+                g += "ar ≔ Arena::new(); "
+                s += "let ar = Arena::new(); "
+                env.append(["ar", ("A",), False])
+            elif x < 0.15:
                 v = "x%d" % self.k
                 self.k += 1
                 m = r.random() < 0.7
@@ -169,7 +247,7 @@ class Gen:
                 s += "let %s%s = %du32; " % ("mut " if m else "", v, self.k)
                 env.append([v, INT, m])
             elif x < 0.5:
-                t = r.choice([self.ty(1, list(self.structs)), ("s", *r.choice([(n, v[0]) for n, v in self.structs.items()]))])
+                t = r.choice([self.ty(1, list(self.structs)), ("s", *r.choice([(n, v[0]) for n, v in self.structs.items()])), ("g", self.ty(0, []))])
                 e = self.expr(t, env, 2)
                 if "never" in e[0]:
                     continue
@@ -179,7 +257,10 @@ class Gen:
                 g += "%s%s ≔ %s; " % ("μ" if m else "", v, e[0])
                 s += "let %s%s = %s; " % ("mut " if m else "", v, e[1])
                 env.append([v, t, m])
-            elif x < 0.72:
+            elif x < 0.6:
+                a = self.chain(env)
+                g, s = g + a[0], s + a[1]
+            elif x < 0.76:
                 cands = [t for t in [INT, ("r", INT), ("m", INT), ("r", ("r", INT)), *[("s", n, v[0]) for n, v in self.structs.items()]]]
                 r.shuffle(cands)
                 for t in cands:
@@ -211,11 +292,11 @@ class Gen:
         return g, s
 
     def program(self):
-        self.g.append("ƒ eat(x: u32) ! ∅ { }")
-        self.s.append("fn eat(_x: u32) { }")
+        self.g.append(GT_PRELUDE)
+        self.s.append(RS_PRELUDE)
         self.decls()
         g, s = self.block([], self.r.randint(5, 11), 2)
-        self.g.append("ƒ top() ! ∅ { %s}\nƒ main() ! ∅ { }" % g)
+        self.g.append("ƒ top() ! {mem} { %s}\nƒ main() ! ∅ { }" % g)
         self.s.append("fn top() { %s}" % s)
         return "\n".join(self.g) + "\n", "\n".join(self.s) + "\n"
 

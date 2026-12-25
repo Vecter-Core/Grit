@@ -114,9 +114,15 @@ fn finish_universal(
 ) -> Vec<Diagnostic> {
     // vi phạm region phổ quát: region `U` phải outlive `V` mà chữ ký không hứa
     let mut seen = BTreeSet::new();
+    let promised = |a: usize, b: usize| g.implied.contains(&(g.univ[a].0, g.univ[b].0));
+    let broken = |j: usize, k: usize| {
+        j != k && values.has_end(g.univ[j].0, k) && !promised(j, k) && !promised(j, 0)
+    };
     for j in 1..g.univ.len() {
         for k in 0..g.univ.len() {
-            if j == k || !values.has_end(g.univ[j].0, k) {
+            // `'j` thiếu `'m`, mà `'m` được hứa sống lâu hơn `'k`: chỉ báo `'m`. Đòi quan hệ một chiều để luôn còn ít nhất một lỗi
+            let follows = |m: usize| broken(j, m) && promised(m, k) && !promised(k, m);
+            if !broken(j, k) || (1..g.univ.len()).any(follows) {
                 continue;
             }
             if !seen.insert((j, k)) {

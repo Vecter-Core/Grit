@@ -132,6 +132,8 @@ pub struct AdtDef {
     pub def: DefId,
     /// Số tham số lifetime (`▢ Holder<'a>` → 1): số vị trí region của kiểu này ngoài các đối số kiểu (ADR-021).
     pub lt_params: usize,
+    /// Tên các tham số lifetime theo thứ tự khai báo (vị trí vùng `k` của kiểu ứng với tên thứ `k`).
+    pub lt_names: Vec<String>,
     pub generics: Vec<GParam>,
     pub kind: AdtKind,
     pub lang: Option<Lang>,
@@ -992,6 +994,7 @@ impl<'a> Env<'a> {
                             AdtDef {
                                 def: d,
                                 lt_params,
+                                lt_names: lifetime_names(&s.generics),
                                 generics: g,
                                 kind: AdtKind::Struct(Vec::new()),
                                 lang,
@@ -1017,6 +1020,7 @@ impl<'a> Env<'a> {
                             AdtDef {
                                 def: d,
                                 lt_params,
+                                lt_names: lifetime_names(&e.generics),
                                 generics: g,
                                 kind: AdtKind::Enum(Vec::new()),
                                 lang,
@@ -1743,6 +1747,16 @@ pub(crate) fn as_suggestion(file_name: &str, end: u32, ty: &str) -> Suggestion {
 }
 
 /// Số tham số lifetime trong một danh sách generics.
+fn lifetime_names(g: &Option<Generics>) -> Vec<String> {
+    g.iter()
+        .flat_map(|g| &g.params)
+        .filter_map(|p| match &p.kind {
+            GenericParamKind::Lifetime(l) => Some(l.name.clone()),
+            GenericParamKind::Type { .. } => None,
+        })
+        .collect()
+}
+
 pub(crate) fn count_lifetimes(g: &Option<Generics>) -> usize {
     g.as_ref().map_or(0, |g| {
         g.params

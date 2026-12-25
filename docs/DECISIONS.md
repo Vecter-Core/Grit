@@ -445,8 +445,8 @@ Làm thêm (Giang):
 
 ### 11. Chi tiết thiết kế bổ sung khi cài (cần ghi để review)
 - **Phạm vi oracle động (nói thẳng giới hạn):** nó chỉ thấy vi phạm trên các ĐƯỜNG ĐÃ CHẠY (bộ sinh dùng tham số `c: bool` và chạy cả hai giá trị để phủ cả hai nhánh; vòng lặp có cận cố định) nên "oracle sạch" là bằng chứng KIỂM THỬ, không phải chứng minh. Vi phạm được định nghĩa bằng PHÂN TÍCH VẾT sau khi chạy (một khoản vay bị truy cập xung đột rồi còn được DÙNG về sau), không bằng liveness tĩnh.
-- **Region trong ADT:** không có ánh xạ trường → tham số lifetime (Ty không chứa region). Đọc/ghi trường của ADT dùng "bó" (mọi region của ADT outlive/được outlive bởi giá trị trường — chặt hơn, sound); gán nguyên giá trị ADT so khớp theo từng vị trí; biến thiên của ADT: hiệp biến nếu ADT không chứa `&!`/con trỏ thô/kiểu hàm (kể cả lồng), ngược lại bất biến. Hệ quả: một số chương trình hợp lệ có ADT giữ `&!` bị từ chối (KNOWN_LIMITATIONS).
-- **Bound ngầm (implied bounds) KHÔNG dùng:** `ƒ f<'a,'b>(x: &'a &'b T)` không ngầm có `'b: 'a`. Chặt hơn Rust.
+- **Region trong ADT (THAY bởi §15):** không có ánh xạ trường → tham số lifetime (Ty không chứa region). Đọc/ghi trường của ADT dùng "bó" (mọi region của ADT outlive/được outlive bởi giá trị trường — chặt hơn, sound); gán nguyên giá trị ADT so khớp theo từng vị trí; biến thiên của ADT: hiệp biến nếu ADT không chứa `&!`/con trỏ thô/kiểu hàm (kể cả lồng), ngược lại bất biến. Hệ quả: một số chương trình hợp lệ có ADT giữ `&!` bị từ chối (KNOWN_LIMITATIONS).
+- **Bound ngầm (implied bounds) KHÔNG dùng (THAY bởi §16):** `ƒ f<'a,'b>(x: &'a &'b T)` không ngầm có `'b: 'a`. Chặt hơn Rust.
 - **Không "static promotion":** `&1`, `&CONST` trong thân hàm không tự thành `'static`; `ƒ f() → &i32 { &1 }` là E0404. (Chốt điểm mở của `regions.md` §5.) Literal chuỗi là `&'static str`.
 - **Lỗi vi phạm region phổ quát** (vd `ƒ f<'a,'b>(x: &'a T, y: &'b T) → &'a T { y }`) báo **E0404** (tham chiếu không sống đủ lâu theo chữ ký).
 - **Phép gán `chỗ ← v` qua `*p` không xung đột với khoản vay `p` đang giữ** (truy cập đi QUA chính khoản vay đó); thứ tự đánh giá theo MIR.
@@ -481,6 +481,23 @@ Bổ sung cùng ngày (đọc chéo bằng họ mô hình khác):
 Bổ sung 2026-12-23 (FB-FNTRAIT-1, FB-IMPLREP-1; kiến trúc sư, Giang có thể đảo):
 - Luật trên áp cả cho kiểu hàm trong chữ ký TRAIT, tại mỗi hàm của impl với `Self` là kiểu đầu đề. Vì nơi gọi qua tham số kiểu không biết impl đồng nhất vùng nào, kiểu hàm mà `Self` mang từ hai vùng trở lên ở đó bị E0404.
 - Impl trait có tham số kiểu lặp trong đầu đề (`⊐<T> Sw for (T, T)`) vẫn được khai. Khi một ràng buộc `U: Sw` được đáp ứng bằng impl như vậy, kể cả sau ràng buộc của impl khác, mọi vùng trong kiểu thế cho `U` được đồng nhất tại nơi gọi. Bảo thủ: đồng nhất cả những vùng không nằm ở chỗ lặp.
+
+### 15. Vùng của từng trường (AGGCOV, 2026-12-25, kiến trúc sư, Giang có thể đảo)
+
+Thay "bó" của §11 và câu "không ánh xạ trường sang tham số lifetime" của §12. Bảng vùng của khai báo trường có từ §12, nên đọc, ghi, mượn hay khớp mẫu một trường chỉ dính đúng các vị trí vùng của ADT mà trường đó nhắc tới. `field_slots` duyệt khai báo bằng cùng hàm `walk` mà lời gọi dùng, nên thứ tự vị trí có một nơi định nghĩa. Trường nhắc vùng không phải của ADT, hoặc lệch số vị trí, là ICE.
+
+Phương sai không đổi: `adt_invariant` vẫn tính cho cả ADT. Riêng phép DỰNG ADT thì mỗi trường là một phép gán bình thường theo phương sai của kiểu trường: giá trị vừa dựng chưa có bí danh, nên trường `key: &'a str` nhận khoản vay dài hơn dù ADT bất biến.
+
+### 16. Lời hứa ngầm của kiểu (2026-12-25, kiến trúc sư, Giang có thể đảo)
+
+Thay "implied bounds KHÔNG dùng" của §11. Kiểu `&'b T` chỉ có nghĩa khi mọi vùng trong `T` sống ít nhất bằng `'b`. `wf_index` gom các cặp đó từ một kiểu, kể cả trong tuple, mảng, đối số kiểu và trường của ADT (`▢ L<'s, 'a> { p: &'s C<'a> }` hứa `'a` lâu hơn `'s`). Con trỏ thô, kiểu hàm và trường đòi `'static` không hứa gì.
+
+1. **Thân hàm** được dùng cặp của kiểu tham số và của kiểu trả về, đóng bắc cầu. Cặp của kiểu trả về mà đòi `'static` thì không: gọi qua giá trị hàm (§12) hay qua trait có impl trả `'static` thì nơi gọi không thấy nó.
+2. **Nơi gọi** (hàm và phương thức trait) phải thoả cặp của mọi kiểu tham số và kiểu trả về đã thế; kiểu của mọi biến cục bộ cũng vậy, như rustc. Mọi phía dùng chung `wf_index`.
+3. Gọi gián tiếp qua giá trị hàm đồng nhất mọi vùng vào và ra (§12, §14) nên thoả mọi cặp không có `'static`; đầu vào `'static` đã bị §12 từ chối.
+4. ADT đệ quy: gặp lại cùng ADT trên đường duyệt thì dừng. Kiểu quá 4.096 nút: thân không được dùng lời hứa nào, nơi gọi phải đồng nhất mọi vùng.
+
+Lỗ đã biết của Rust (rust-lang/rust#25860, nghịch biến của kiểu hàm làm mất lời hứa) không áp được ở đây vì điểm 3.
 
 ## ADR-024 — M6: oracle động, độ phủ bộ sinh, tấn công hai phía (theo lệnh của Giang 2026-10-06; ADR-023 §10b)
 **Phạm vi:** công cụ TEST ngoài TCB, trong `crates/gt-borrowck/tests/` (`support/oracle.rs`, `support/progen.rs`, `oracle.rs`). Độc lập với mã phân tích của borrowck: không dùng `gt-borrowck`, `gt-dataflow`, liveness/tập khoản vay tĩnh; chỉ đọc cấu trúc MIR của `gt-mir`.

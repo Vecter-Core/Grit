@@ -1,0 +1,4 @@
+// expect: fail E0404
+// note: ADR-023 §16: kết quả `&'static &'b T` không cho thân dùng `'b` như `'static`, vì gọi qua giá trị hàm không kiểm điều đó.
+ƒ far<'b>(v: &'b i32, c: &'static Cell<&'static i32>, k: &'static &'static i32) → &'static &'b i32 ! ∅ { c.set(v); k }
+ƒ main() ! ∅ { }

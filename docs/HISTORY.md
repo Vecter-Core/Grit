@@ -1172,3 +1172,12 @@ Kiểm: `counter_len_oracle` (1.500 vòng đếm theo độ dài lát/`&str`): 8
 Nguồn: DOGG. `⟳ i < s.n { i ← i + 1; }` bị E0701, phải chép `s.n` ra biến. M7 đã theo dõi trường nguyên một tầng (`field_var`); nay biến thể của VÒNG LẶP dùng được chúng. Biến bóng của trường lấy kiểu thật của trường, và trường không được theo dõi (gốc bị mượn `&!`, thân không đọc nó) không bao giờ được chứng minh. Biến thể của hàm đệ quy không nhận trường: chúng đánh số theo tham số.
 `i < n * n` vẫn E0701, thông báo nay chỉ cách đặt cận vào một biến.
 Kiểm: `accepted_field_counters_never_run_forever` (1.500 chương trình ghi trường, ghi cả cấu trúc, gọi hàm sửa trường): không chương trình nào được chấp nhận mà chạy mãi. Cho `forget_fields` không làm gì: đỏ ở hạt 14. `check --json` của 1.876 tệp: chỉ bốn mẫu mới khác.
+
+### REGFIELD (2026-12-25) — vùng của từng trường, lời hứa ngầm của kiểu, đối chiếu với rustc
+
+Nguồn: viết `lib/toml` và bộ phân tích biểu thức bằng Grit bị E0404 ở mã đúng: `Item { v: Vec::new(a), key: "" }`, `ƒ rest(&self) → &str { self.src }`, `self.out.push(self.src)` với hai lifetime. ADR-023 §15 và §16 thay hai điều chặt của §11.
+`tools/borrow_rustc_diff.py <gritc> <số ca> <hạt>` sinh cùng một chương trình bằng Grit và Rust (tham chiếu lồng, struct hai lifetime, struct tổng quát, Arena, hàm có lifetime), so phán quyết với rustc và thoát 1 khi Grit nhận mà rustc bác.
+Trước: khoảng 8% chương trình rustc nhận bị Grit bác (12.000 chương trình, hạt 5). Sau: 39 trên 2.814 (1,4%, hạt 1–4, 6.000 chương trình), 0 nghi sót. Phần còn lại chủ yếu là E0406 khi vế phải dùng khoản vay lần cuối (`x ← *r`).
+Trong lúc làm, bộ sinh bắt một ca Grit nhận mà rustc bác: kiểu biến cục bộ không giữ lời hứa của trường. Nay kiểu của mọi biến cục bộ phải giữ nó, như rustc.
+Tắt từng phần (tay): bỏ mọi yêu cầu ở nơi gọi và biến cục bộ, 8 ca nghi sót trên 1.000; mọi lifetime coi như cái đầu, nhận `E0404_field_of_other_lifetime`; cho dùng cặp `'static` của kiểu trả về, nhận hai mẫu `E0404_implied_static_result*`.
+`check --json` của 1.888 tệp: ba mẫu pass mới từ đỏ thành xanh, không mẫu cũ nào đổi phán quyết.

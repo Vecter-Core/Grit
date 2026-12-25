@@ -1,0 +1,13 @@
+// expect: pass
+// note: AGGCOV: giá trị vừa dựng chưa ai mượn, nên trường nhận khoản vay dài hơn được dù kiểu là bất biến.
+▢ Item<'a> { v: Vec<'a, u8>, key: &'a str }
+ƒ empty<'a>(a: &'a Arena) → Item<'a> ! {mem} { Item { v: Vec::new(a), key: "" } }
+⊔ Slot<'a> { Full(&'a str, &!'a i32), Free }
+ƒ named<'a>(n: &!'a i32) → Slot<'a> ! ∅ { Slot::Full("k", n) }
+ƒ main() → i32 ! {mem} {
+  a ≔ Arena::new();
+  i ≔ empty(&a);
+  μn ≔ 3;
+  ⌥ named(&!n) { Slot::Full(k, p) ↦ { ⎇ k.len() == 1usize { *p ← 0; } ⇝ { } }, Slot::Free ↦ { } }
+  ⎇ i.key.len() == 0usize ∧ i.v.len() == 0usize { n } ⇝ { 2 }
+}
