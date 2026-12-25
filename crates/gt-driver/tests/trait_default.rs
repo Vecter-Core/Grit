@@ -373,6 +373,16 @@ fn a_blanket_impl_and_a_bound_give_one_candidate() {
 ƒ main() → u64 ! ∅ { n ≔ 3u64; g(&n) }
 ";
     run(src, 1);
+    // người nhận đúng kiểu tham số (chuỗi bắt đầu ở `X`): ràng buộc và impl phủ không được thành hai ứng viên
+    let by_value = "⊏ N { ƒ one(self) → u64 ! ∅ { 1u64 } }
+⊏ Other { ƒ other(&self) → u64 ! ∅ { 2u64 } }
+⊐<T> N for T { }
+⊐<T> Other for T { }
+ƒ g<X: N>(x: X) → u64 ! ∅ { x.one() }
+ƒ h<X: Other>(x: X) → u64 ! ∅ { x.one() }
+ƒ main() → u64 ! ∅ { g(3u64) *% 10u64 +% h(4u64) }
+";
+    run(by_value, 11);
 }
 
 #[test]
@@ -403,6 +413,30 @@ fn a_contract_looks_only_at_methods_of_the_called_trait() {
 ▢ U { }
 ⊐ T for U { ƒ go(&self) → bool ! ∅ { spawn(worker, 2u32); true } }
 ƒ f(z: &H) → u64 ! ∅ ⊳ z.go() { 0u64 }
+ƒ main() ! ∅ { }
+";
+    assert_eq!(errors(good, 2), Vec::<String>::new());
+}
+
+#[test]
+fn a_generic_contract_sees_default_bodies_of_the_called_method_only() {
+    // lời gọi qua ràng buộc chưa biết impl: thân mặc định có tạo luồng phải bị thấy
+    let bad = "#level(\"1\")
+ƒ worker(n: u32) ! ∅ { }
+⊏ S { ƒ go(&self) → bool ! ∅ { spawn(worker, 1u32); true } }
+ƒ f<T: S>(z: &T) → u64 ! ∅ ⊳ z.go() { 0u64 }
+ƒ main() ! ∅ { }
+";
+    assert!(
+        errors(bad, 2).contains(&"E0801".to_string()),
+        "{:?}",
+        errors(bad, 2)
+    );
+    // thân mặc định của phương thức KHÁC có tạo luồng không làm hỏng hợp đồng gọi `go`
+    let good = "#level(\"1\")
+ƒ worker(n: u32) ! ∅ { }
+⊏ S { ƒ go(&self) → bool ! ∅ { true }  ƒ other(&self) → bool ! ∅ { spawn(worker, 1u32); true } }
+ƒ f<T: S>(z: &T) → u64 ! ∅ ⊳ z.go() { 0u64 }
 ƒ main() ! ∅ { }
 ";
     assert_eq!(errors(good, 2), Vec::<String>::new());
