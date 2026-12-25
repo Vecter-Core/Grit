@@ -789,23 +789,27 @@ impl AState {
     }
 
     fn join(&self, o: &AState) -> AState {
+        self.join_with(o, true)
+    }
+
+    fn join_with(&self, o: &AState, tighten: bool) -> AState {
         if self.env.is_dead() {
             return o.clone();
         }
         if o.env.is_dead() {
             return self.clone();
         }
-        self.merge_meta(o, self.env.join(&o.env), true)
+        self.merge_meta(o, self.env.join_with(&o.env, tighten), true)
     }
 
-    fn widen(&self, new: &AState, th: &[I256]) -> AState {
+    fn widen(&self, new: &AState, th: &[I256], tighten: bool) -> AState {
         if self.env.is_dead() {
             return new.clone();
         }
         if new.env.is_dead() {
             return self.clone();
         }
-        self.merge_meta(new, self.env.widen(&new.env, th), false)
+        self.merge_meta(new, self.env.widen_with(&new.env, th, tighten), false)
     }
 }
 
@@ -3464,6 +3468,11 @@ fn collect_unknown(cx: &Ctx<'_>, judge: &mut Judge<'_>) {
     }
 }
 
+/// Số lần đổi đầu tiên của một khối mà hợp/widening còn làm chặt zone CŨ bằng khoảng. Làm chặt mãi thì cạnh vào vòng lặp thêm lại ràng buộc
+/// widening vừa bỏ và chuỗi không dừng (FB-WIDEN-1: `e ≔ u as u8` trong vòng lặp chạy hết 400 000 bước rồi mất mọi chứng minh của thân
+/// hàm). Sau số lần này trạng thái cũ giữ nguyên: mỗi ô zone chỉ nới ra, và ở đầu vòng thì rụng hẳn.
+const TIGHT_VISITS: u32 = 8;
+
 /// Lặp tới điểm cố định (RPO) với widening tại đầu vòng lặp; `None` nếu vượt ngân sách bước.
 fn fixpoint(cx: &Ctx<'_>, steps: &mut u64) -> Option<Vec<Option<AState>>> {
     let n = cx.body.blocks.len();
@@ -3491,9 +3500,10 @@ fn fixpoint(cx: &Ctx<'_>, steps: &mut u64) -> Option<Vec<Option<AState>>> {
                 let new = match &states[t] {
                     None => out,
                     Some(old) => {
-                        let joined = old.join(&out);
+                        let tighten = visits[t] < TIGHT_VISITS;
+                        let joined = old.join_with(&out, tighten);
                         if back_edge && visits[t] >= 1 {
-                            old.widen(&joined, &cx.thresholds)
+                            old.widen(&joined, &cx.thresholds, tighten)
                         } else {
                             joined
                         }

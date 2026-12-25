@@ -939,6 +939,12 @@ impl Env {
 
     #[must_use]
     pub fn join(&self, o: &Env) -> Env {
+        self.join_with(o, true)
+    }
+
+    /// Như `join`; `tighten = false` giữ nguyên zone của `self` nên kết quả luôn ⊒ `self` theo TỪNG ô (chuỗi trong điểm cố định đơn điệu).
+    #[must_use]
+    pub fn join_with(&self, o: &Env, tighten: bool) -> Env {
         if self.dead {
             return o.clone();
         }
@@ -953,7 +959,12 @@ impl Env {
         r.zone = if crate::analysis::join_iv_on() {
             // R9 §6b: hai biến cùng bằng 0 (khoảng) ở một phía và cùng bằng 1 ở phía kia KHÔNG có quan hệ zone nào, nên phép hợp mất `x = y`.
             // Đưa cận suy từ khoảng của MỖI phía vào zone của phía đó trước khi hợp: chỉ thêm sự thật đúng ⇒ hợp vẫn là xấp xỉ trên đúng.
-            self.tightened_zone().join(&o.tightened_zone())
+            let own = if tighten {
+                self.tightened_zone()
+            } else {
+                self.zone.clone()
+            };
+            own.join(&o.tightened_zone())
         } else {
             self.zone.join(&o.zone)
         };
@@ -986,6 +997,12 @@ impl Env {
 
     #[must_use]
     pub fn widen(&self, new: &Env, thresholds: &[I256]) -> Env {
+        self.widen_with(new, thresholds, true)
+    }
+
+    /// Như `widen`; `tighten = false` là widening thuần: mỗi ràng buộc zone giữ nguyên hoặc rụng hẳn nên chuỗi chắc chắn dừng.
+    #[must_use]
+    pub fn widen_with(&self, new: &Env, thresholds: &[I256], tighten: bool) -> Env {
         if self.dead {
             return new.clone();
         }
@@ -998,9 +1015,9 @@ impl Env {
             Some(b) => a.widen(b, thresholds).meet(ty.range()).unwrap_or(a),
             None => ty.range(), // thiếu ở phía mới = không biết
         });
-        r.zone = if crate::analysis::join_iv_on() {
+        r.zone = if tighten && crate::analysis::join_iv_on() {
             // R9 §6b: trạng thái đầu vòng lần đầu (chưa qua phép hợp) chưa có cận suy từ khoảng; không làm chặt thì widening bỏ quan hệ mà
-            // phép hợp vừa giữ. Hằng của cận lấy từ khoảng ĐÃ widening theo ngưỡng (tập hữu hạn) + ngân sách `MAX_BLOCK_STEPS` ⇒ vẫn dừng.
+            // phép hợp vừa giữ. Làm chặt vế trái ở MỌI lượt thì chuỗi KHÔNG chắc dừng (FB-WIDEN-1), nên nơi gọi tắt `tighten` sau vài lượt.
             self.tightened_zone().widen(&new.zone)
         } else {
             self.zone.widen(&new.zone)
