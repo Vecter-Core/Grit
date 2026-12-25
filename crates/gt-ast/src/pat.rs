@@ -9,6 +9,8 @@ pub struct Pattern {
     pub id: NodeId,
     pub span: Span,
     pub kind: PatternKind,
+    /// `μ tên` (CHỈ edition ≥ 2, ADR-P2-17); chỉ đặt cho `Binding`.
+    pub mutable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

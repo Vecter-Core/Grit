@@ -10,6 +10,7 @@ impl Parser {
             id,
             span: self.span_from(start),
             kind,
+            mutable: false,
         }
     }
 
@@ -77,6 +78,14 @@ impl Parser {
     fn parse_pattern_inner(&mut self, allow_rest: bool) -> PResult<Pattern> {
         let start = self.start();
         match self.tok() {
+            // ADR-P2-17: `μ tên`
+            TokenKind::KwMut if self.edition >= 2 => {
+                self.bump();
+                let ident = self.parse_ident("tên biến sau `μ`")?;
+                let mut p = self.mk_pat(start, PatternKind::Binding(ident));
+                p.mutable = true;
+                Ok(p)
+            }
             TokenKind::Underscore => {
                 self.bump();
                 Ok(self.mk_pat(start, PatternKind::Wildcard))
@@ -238,8 +247,10 @@ impl Parser {
                 break;
             }
             let fstart = self.start();
+            let mutable = self.edition >= 2 && self.eat(&TokenKind::KwMut);
+            let nstart = self.start();
             let name = self.parse_ident("tên trường")?;
-            let pattern = if self.eat(&TokenKind::Colon) {
+            let pattern = if !mutable && self.eat(&TokenKind::Colon) {
                 Some(self.parse_pattern()?)
             } else {
                 // RESX-3: x = x: x. Span trùng tên trường lưu cách viết cho fmt.
@@ -247,7 +258,9 @@ impl Parser {
                     id: self.id(),
                     ..name.clone()
                 };
-                Some(self.mk_pat(fstart, PatternKind::Binding(binding)))
+                let mut p = self.mk_pat(nstart, PatternKind::Binding(binding));
+                p.mutable = mutable;
+                Some(p)
             };
             let id = self.id();
             fields.push(FieldPat {

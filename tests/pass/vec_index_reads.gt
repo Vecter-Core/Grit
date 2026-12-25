@@ -1,0 +1,16 @@
+// expect: pass
+// note: ADR-C20: `v[i]`, `&v[i]`, `v[a..b]` trên `Vec` = đọc qua `as_slice()`
+▢ P { k: u64 }
+⊐ Copy for P { }
+ƒ main() → u64 ! {mem} {
+  μar ≔ Arena::new();
+  μv ≔ Vec::new(&ar);
+  v.push(P { k: 10u64 });
+  v.push(P { k: 20u64 });
+  last ≔ v[v.len() - 1usize].k;
+  first ≔ v[0usize];
+  v.push(P { k: 30u64 });
+  r ≔ &v[2usize];
+  part ≔ &v[1usize..3usize];
+  last *% 10000u64 +% first.k *% 100u64 +% r.k +% part.len() as u64
+}

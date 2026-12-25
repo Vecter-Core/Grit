@@ -383,6 +383,9 @@ impl Builder<'_> {
             }),
             StmtKind::LetPat { pat, init, .. } => self.in_stmt(|b| b.let_pat_into(pat, init)),
             StmtKind::Assign { target, value } => self.in_stmt(|b| {
+                if let Some((base, index)) = b.vec_write_index(target) {
+                    return b.assign_through_vec_index(target, base, index, value);
+                }
                 // chỗ trước (kể cả kiểm chỉ số), rồi giá trị, rồi drop giá trị cũ, rồi ghi (semantics §3a)
                 let p = b.as_place(target)?;
                 let m = b.mark();
@@ -414,6 +417,70 @@ impl Builder<'_> {
             StmtKind::Break => self.break_or_continue(true),
             StmtKind::Continue => self.break_or_continue(false),
         }
+    }
+
+    /// `v[i]` hoặc `v[i].f…` với `v` là `Vec` đứng ở một đường `biến.trường…`: trả (`v`, `i`) (ADR-C20). Gốc có chỉ số hay lời gọi
+    /// đi đường thường (chặt hơn: giá trị không đọc được `v`), vì đường này tìm lại gốc sau khi tính giá trị.
+    fn vec_write_index<'e>(&self, target: &'e Expr) -> Option<(&'e Expr, &'e Expr)> {
+        if let ExprKind::Field { base, .. } = &target.kind {
+            return self.vec_write_index(base);
+        }
+        if let ExprKind::Index { base, index } = &target.kind
+            && self.t.sites.contains_key(&target.id)
+            && !matches!(index.kind, ExprKind::Range { .. })
+            && Self::is_field_path(base)
+        {
+            return Some((base, index));
+        }
+        None
+    }
+
+    fn is_field_path(e: &Expr) -> bool {
+        matches!(e.kind, ExprKind::Path(_))
+            || matches!(&e.kind, ExprKind::Field { base, .. }
+                | ExprKind::Unary { op: UnaryOp::Deref, operand: base } if Self::is_field_path(base))
+    }
+
+    /// `v[i] ← x`: chỉ số, KIỂM BIÊN, giá trị, rồi mượn `&!` lại và ghi (đúng thứ tự "chỗ trước, giá trị sau"). Khoản mượn `&!`
+    /// dùng để kiểm biên chết ngay, nên `x` đọc được `v` (`v[i] ← v[j]`).
+    fn assign_through_vec_index(
+        &mut self,
+        target: &Expr,
+        base: &Expr,
+        index: &Expr,
+        value: &Expr,
+    ) -> R<()> {
+        let (root, _) = self.autoderef_place(base, true)?;
+        let m = self.mark();
+        let o = self.as_operand(index)?;
+        let i = self.usize_temp(o);
+        if !self.is_read_only(index) {
+            // `r[{ r ← w; 0 }] ← x`: chỗ trước, chỉ số sau (semantics §3a)
+            self.root_unchanged(&root, &m)?;
+        }
+        let saved = self.pre_index.replace((index.id, i));
+        let first = self.as_place(target)?;
+        let ty = self.place_ty_of(&first)?;
+        let m = self.mark();
+        let rv = self.as_rvalue(value)?;
+        if !self.is_read_only(value) {
+            // Q90: giá trị không được đổi con trỏ mà gốc đi qua (`r[0] ← { r ← &!w; x }`)
+            self.root_unchanged(&root, &m)?;
+        }
+        let t = self.temp(ty.clone());
+        self.assign(Place::local(t), rv);
+        let p = self.as_place(target)?;
+        self.pre_index = saved;
+        if self.needs_drop(&ty) {
+            let next = self.new_block();
+            self.terminate(TerminatorKind::Drop {
+                place: p.clone(),
+                target: next,
+            })?;
+            self.cur = next;
+        }
+        self.assign(p, Rvalue::Use(Operand::Move(Place::local(t))));
+        Ok(())
     }
 
     /// Đánh giá để lấy tác dụng phụ; giá trị nằm trong một tạm của câu lệnh.
@@ -456,7 +523,7 @@ impl Builder<'_> {
                 _ => b.temp_place(e, extend),
             },
             ExprKind::Field { base, name } => b.field_place(base, name, extend),
-            ExprKind::Index { base, index } => b.index_place(base, index, extend),
+            ExprKind::Index { base, index } => b.index_place(e, base, index, extend),
             ExprKind::Unary {
                 op: UnaryOp::Deref,
                 operand,
@@ -601,8 +668,46 @@ impl Builder<'_> {
         )
     }
 
-    fn index_place(&mut self, base: &Expr, index: &Expr, extend: bool) -> R<Place> {
-        let (p, ty) = self.autoderef_place(base, extend)?;
+    fn index_place(&mut self, e: &Expr, base: &Expr, index: &Expr, extend: bool) -> R<Place> {
+        let (mut p, mut ty) = self.autoderef_place(base, extend)?;
+        let mut evaluated = None;
+        // ADR-C20: `v[i]` trên `Vec` = `(*v.as_slice())[i]`; chỗ bị ghi/mượn `&!` thì M4 chọn `as_mut_slice` (`&!self`)
+        if let Ty::Adt(_, args) = &ty
+            && let Some(site) = self.t.sites.get(&e.id).cloned()
+        {
+            let Some(elem) = args.last().cloned() else {
+                return ice("`Vec` thiếu đối số kiểu");
+            };
+            let (uniq, kind) = if site.self_kind == Some(gt_ast::SelfKind::RefMut) {
+                (true, BorrowKind::Unique)
+            } else {
+                (false, BorrowKind::Shared)
+            };
+            // mượn chỉ bắt đầu SAU khi có chỉ số, để `&!v[v.len() - 1]` hợp lệ (như mảng)
+            let m = self.mark();
+            let ready = matches!(self.pre_index, Some((id, _)) if id == index.id);
+            if !ready && !matches!(index.kind, ExprKind::Range { .. }) {
+                let o = self.as_operand(index)?;
+                evaluated = Some(self.usize_temp(o));
+                if !self.is_read_only(index) {
+                    self.root_unchanged(&p, &m)?;
+                    self.recheck_place(&p)?;
+                }
+            }
+            let vec = p.clone();
+            let rt = Ty::Ref(uniq, Box::new(ty.clone()));
+            let r = self.temp(rt.clone());
+            let rv = self.new_borrow(kind, p);
+            self.assign(Place::local(r), rv);
+            let st = Ty::Ref(uniq, Box::new(Ty::Slice(Box::new(elem.clone()))));
+            let s = self.temp(st.clone());
+            self.vec_roots.insert(s, vec);
+            let op = self.operand_of(Place::local(r), &rt);
+            let c = Self::callee_of(&site);
+            self.emit_call(&Place::local(s), c, vec![op], vec![base.span], &st)?;
+            p = Place::local(s).project(PlaceElem::Deref);
+            ty = Ty::Slice(Box::new(elem));
+        }
         if !matches!(ty, Ty::Array(..) | Ty::Slice(_)) {
             return ice(format!("đánh chỉ số kiểu {ty:?}"));
         }
@@ -674,9 +779,16 @@ impl Builder<'_> {
             return Ok(p.project(PlaceElem::Subslice { from, to }));
         }
         let m = self.mark();
-        let o = self.as_operand(index)?;
+        let ready = evaluated.or(self
+            .pre_index
+            .filter(|(id, _)| *id == index.id)
+            .map(|(_, l)| l));
+        let o = match ready {
+            Some(l) => Operand::Copy(Place::local(l)),
+            None => self.as_operand(index)?,
+        };
         let i = self.usize_temp(o);
-        if !self.is_read_only(index) {
+        if evaluated.is_none() && !self.is_read_only(index) {
             self.root_unchanged(&p, &m)?;
             self.recheck_place(&p)?;
         }
@@ -2027,11 +2139,17 @@ impl Builder<'_> {
                     } else {
                         BorrowKind::Shared
                     };
-                    let rt = Ty::Ref(k == BorrowKind::Unique, Box::new(rty));
+                    let unique = k == BorrowKind::Unique;
+                    let rt = Ty::Ref(unique, Box::new(rty));
                     let t = self.temp(rt.clone());
                     let rv = self.new_borrow(k, recv);
                     self.assign(Place::local(t), rv);
-                    self.operand_of(Place::local(t), &rt)
+                    if site.unsize_recv {
+                        // ADR-C19: `a.len()` với `a: [T; N]` = `(&a[..]).len()`
+                        self.unsize_place(Place::local(t), rt, unique)?
+                    } else {
+                        self.operand_of(Place::local(t), &rt)
+                    }
                 }
                 _ => self.operand_of(recv, &rty),
             };

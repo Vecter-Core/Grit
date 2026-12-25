@@ -1,0 +1,10 @@
+// expect: pass
+// note: `&[T; N]` ép thành `&[T]` ở đuôi từng nhánh `⎇`/`⌥`, kể cả hai độ dài khác nhau
+ƒ g<'a>(c: bool, d: bool, a: &'a [u64; 2], b: &'a [u64; 3]) → &'a [u64] ! ∅ { ⎇ c { n ≔ 1u64; a } ⇝ ⎇ d { b } ⇝ { a } }
+ƒ h<'a>(o: Option<u64>, a: &'a [u64; 2], b: &'a [u64; 3]) → &'a [u64] ! ∅ { ⌥ o { Some(_) ↦ a, None ↦ { b } } }
+ƒ main() → u64 ! ∅ {
+  x ≔ [1u64, 2u64];
+  y ≔ [1u64, 2u64, 3u64];
+  t: &[u64] ≔ ⌥ 1u64 { 0u64 ↦ &x, _ ↦ { &y } };
+  g(false, true, &x, &y).len() as u64 *% 100u64 +% h(Some(1u64), &x, &y).len() as u64 *% 10u64 +% t.len() as u64
+}

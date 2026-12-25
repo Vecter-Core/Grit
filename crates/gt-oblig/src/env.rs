@@ -543,10 +543,12 @@ impl Env {
             return;
         }
         let zvars: Vec<(VarId, usize)> = self.zv.iter().map(|(v, i)| (*v, *i)).collect();
+        // bản chép khoảng theo thứ tự `zvars` (đọc lại sau mỗi lần siết): khỏi tra bảng hai lần cho MỖI cặp biến.
+        let mut ivs: Vec<Interval> = zvars.iter().map(|&(v, _)| self.interval(v)).collect();
         for _ in 0..=zvars.len() {
             let mut changed = false;
-            for &(x, i) in &zvars {
-                for &(y, j) in &zvars {
+            for (a, &(x, i)) in zvars.iter().enumerate() {
+                for (b, &(y, j)) in zvars.iter().enumerate() {
                     if x == y {
                         continue;
                     }
@@ -554,13 +556,14 @@ impl Env {
                         continue;
                     };
                     let cc = I256::from_i128(c);
-                    let (ix, iy) = (self.interval(x), self.interval(y));
+                    let (ix, iy) = (ivs[a], ivs[b]);
                     // x ≤ y + c ⇒ hi(x) ≤ hi(y) + c ; lo(y) ≥ lo(x) − c
                     if let B::Fin(hy) = iy.hi
                         && let Some(h) = hy.checked_add(cc)
                         && B::Fin(h) < ix.hi
                     {
                         self.refine_hi(x, B::Fin(h));
+                        ivs[a] = self.interval(x);
                         changed = true;
                     }
                     if let B::Fin(lx) = ix.lo
@@ -568,6 +571,7 @@ impl Env {
                         && B::Fin(l) > iy.lo
                     {
                         self.refine_lo(y, B::Fin(l));
+                        ivs[b] = self.interval(y);
                         changed = true;
                     }
                 }
@@ -834,16 +838,12 @@ impl Env {
         } else {
             None
         };
+        let self_step = match relation {
+            None => l.as_ref().and_then(|l| self.self_step(v, l)),
+            Some(_) => None,
+        };
         // tính zone TRƯỚC khi ghi khoảng mới (cần khoảng cũ của y khi y == v)
         let zi = self.zv.get(&v).copied();
-        // `v := v + r`, r nhiều biến khác `v` (`n ← n - d`): quan hệ của `v` dịch đi một lượng nằm trong khoảng của `r` TRƯỚC phép gán
-        let step = l
-            .as_ref()
-            .filter(|_| relation.is_none() && scaled.is_none() && crate::analysis::sum_rel_on())
-            .and_then(|l| self.step_range(v, l));
-        if let (Some(i), Some((lo, hi))) = (zi, step) {
-            self.zone.shift_range(i, lo, hi);
-        }
         if let (Some(i), Some((k, c))) = (zi, scaled) {
             let old = self.interval(v);
             let edge = |b: B| -> Option<i128> {
@@ -860,7 +860,13 @@ impl Env {
                 Some(j) => self.zone.assign_copy(i, j, c),
                 None => self.zone.forget(i),
             },
-            (Some(_), None) if scaled.is_some() || step.is_some() => {}
+            (Some(_), None) if scaled.is_some() => {}
+            (Some(i), None) if crate::analysis::sum_rel_on() && self_step.is_some() => {
+                // ADR-M8-03: `v := v + r` ⇒ mọi quan hệ zone của `v` dịch trong khoảng của `r` (đọc TRƯỚC khi ghi khoảng mới).
+                if let Some((lo, hi)) = self_step {
+                    self.zone.shift_range(i, lo, hi);
+                }
+            }
             (Some(i), None) => {
                 self.zone.forget(i);
                 if crate::analysis::sum_rel_on()
@@ -881,26 +887,23 @@ impl Env {
         self.reduce();
     }
 
-    /// `l = v + r` (hệ số của `v` đúng 1, `r` không nhắc `v`): cận của `r`, giao của khoảng và quan hệ zone (`i ← i + b - a` khi biết `a < b`).
-    fn step_range(&self, v: VarId, l: &Lin) -> Option<(Option<i128>, Option<i128>)> {
-        let (own, rest): (Vec<_>, Vec<_>) = l.vars.iter().copied().partition(|(_, x)| *x == v);
-        if !matches!(own.as_slice(), [(1, _)]) {
+    /// ADR-M8-03: vế phải là `v + r` (`v` hệ số đúng +1, `r` = hằng và `±x` khác `v`) thì trả cận của `r`: giao của khoảng và quan hệ zone
+    /// (`i ← i + b - a` khi biết `a < b`). Phía không hữu hạn hoặc ngoài `i128` là `None` (bỏ cận phía đó). `None` ngoài cùng: không phải dạng này.
+    fn self_step(&self, v: VarId, l: &Lin) -> Option<(Option<i128>, Option<i128>)> {
+        if !l.vars.contains(&(1, v)) {
             return None;
         }
-        let mut iv = Interval::point(l.c);
-        for (s, x) in &rest {
-            let ix = self.interval(*x);
-            iv = iv.add(match s {
-                1 => ix,
-                -1 => ix.neg(),
-                _ => return None,
-            });
-        }
-        let (up, lo) = self.zone_diff(&Lin { vars: rest, c: l.c });
-        let fin = |b: B| match b {
-            B::Fin(x) => Some(x),
-            _ => None,
+        let rest = Lin {
+            vars: l.vars.iter().copied().filter(|(_, x)| *x != v).collect(),
+            c: l.c,
         };
+        let mut iv = Interval::point(l.c);
+        for (s, x) in &rest.vars {
+            let ix = self.interval(*x);
+            iv = iv.add(if *s > 0 { ix } else { ix.neg() });
+        }
+        let fin = |b: B| if let B::Fin(x) = b { Some(x) } else { None };
+        let (up, lo) = self.zone_diff(&rest);
         let hi = fin(iv.hi).into_iter().chain(up).min();
         let lo = fin(iv.lo).into_iter().chain(lo).max();
         Some((lo.and_then(i128_of), hi.and_then(i128_of)))
@@ -1297,6 +1300,26 @@ mod tests {
                 "{t:?}"
             );
         }
+    }
+
+    /// ADR-M8-03: `x := x + y` dịch quan hệ zone của `x` trong khoảng của `y` (trước đây quên hết).
+    #[test]
+    fn self_step_assignment_shifts_the_zone_by_the_range_of_the_rest() {
+        let s64 = Ty {
+            signed: true,
+            bits: 64,
+        };
+        let mut e = Env::new(&[1, 2]);
+        e.declare(1, s64);
+        e.declare(2, s64);
+        e.assume(&Prop::Le(Term::int(1), Term::var(1)), true);
+        e.assume(&Prop::Le(Term::var(1), Term::int(5)), true);
+        e.assign(2, &Term::var(1));
+        e.assign(1, &Term::add(Term::var(1), Term::var(2)));
+        assert_eq!(
+            (e.zone_bound(1, 2), e.zone_bound(2, 1)),
+            (Some(5), Some(-1))
+        );
     }
 
     #[test]

@@ -301,7 +301,7 @@ cannot open
 }
 ```
 - **Trạng thái dùng chung qua `&!Struct`**: `▢ St<'a> { b: &'a [u8], pos: usize }`; hàm nhận `st: &!St` ghi `st.pos ← st.pos + 1usize;` và truyền tiếp `st` cho hàm con (tự mượn lại, KHÔNG viết `&!st`). Mượn hai pha (GÓI 12, như Rust): `f(st, st.pos)` và `st.m(st.pos)` HỢP LỆ (đối số sau chỉ đọc); `f(st, g(st))` (đối số sau lại mượn `&!`) vẫn là E0402.
-- **Ghi vào lát khả biến**: `μsl ≔ v.as_mut_slice(); sl[i] ← x;` (lấy `as_mut_slice` SAU lần `push` cuối).
+- **Ghi vào lát khả biến**: `v[i] ← x` (cả mảng lẫn `Vec`); muốn lát để `sort` thì `μsl ≔ v.as_mut_slice();` (lấy SAU lần `push` cuối).
 - **`i64::MIN`**: `-9223372036854775807i64 - 1i64`. Số học kiểm tràn không abort trả Option, dùng trực tiếp làm đối tượng `⌥`: `⌥ a *? b { Some(x) ↦ …, None ↦ { …overflow… } }`.
 - **`core::exit` ở vị trí biểu thức**: kiểu `!` khớp mọi kiểu nên được dùng làm một nhánh: `data ≔ ⌥ inp.read_all() { Ok(f) ↦ f.bytes(), Err(_) ↦ { err.write_str("lỗi\n"); core::exit(2u32) } };`.
 - **Byte → `&str` (tên tệp đọc từ dữ liệu)**: `⌥ Text::from_utf8(&ar, bytes) { Some(t) ↦ { fs.open(t.as_str()) … }, None ↦ … }` (cần Arena; trả `None` nếu không phải UTF-8 hợp lệ).

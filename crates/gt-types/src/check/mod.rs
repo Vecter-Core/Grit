@@ -73,6 +73,8 @@ pub struct CallSite {
     pub derefs: usize,
     /// Có phải dạng `x.m(…)` (người nhận ngầm là đối số đầu)?
     pub method_syntax: bool,
+    /// Sau `derefs` lần deref, mượn mảng rồi ép thành lát trước khi truyền làm người nhận (ADR-C19).
+    pub unsize_recv: bool,
 }
 
 /// Một lời gọi trong thân hàm (cho bộ thu thập instance, ADR-018 §1).
@@ -138,6 +140,8 @@ pub(crate) struct Checker<'e, 'a> {
     /// Đang kiểm pattern của `let` phân rã (or-pattern có bind chưa dùng được ở đó, ADR-P2-16).
     pub let_pattern: bool,
     /// biến bind trong nhánh có guard: phải `Copy`, kiểm ở `finish` khi kiểu đã giải
+    /// ADR-C20: nút `v[i]` của `Vec` cần `as_mut_slice` (ghi, `&!`, `&!self`).
+    pub(crate) vec_mut: std::collections::BTreeSet<NodeId>,
     pub guard_deferred: Vec<(NodeId, Span, Ty)>,
     pub unresolved_reported: bool,
 }
@@ -185,6 +189,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             pat_poison: false,
             guard_collect: false,
             let_pattern: false,
+            vec_mut: Default::default(),
             guard_deferred: Vec::new(),
             unresolved_reported: false,
         }
@@ -791,6 +796,14 @@ impl<'e, 'a> Checker<'e, 'a> {
                 self.unresolved(m.node, m.span);
                 continue;
             }
+            // đối tượng đã lỗi (vd phương thức không có): đừng chồng thêm E0305 lên trước lỗi gốc. Chỉ bỏ qua khi ĐÃ có lỗi.
+            if st == Ty::Err && !self.env.diags.is_empty() {
+                continue;
+            }
+            // edition 2: `!` không có giá trị nên `⌥ x { }` đã vét cạn
+            if self.env.edition >= 2 && st == Ty::Never {
+                continue;
+            }
             if let Some(w) = self.env.match_missing(&st, &m.arms) {
                 let s = self.show(&st);
                 let at = m.insert_at;
@@ -1135,6 +1148,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             StmtKind::Assign { target, value } => {
                 let tt = self.expr(target, None);
                 self.expr_expect(value, &tt);
+                self.vec_index_for_write(target);
                 if !self.place_mutable(target) {
                     let n = self.place_name(target);
                     self.immutable_err(
@@ -1263,6 +1277,11 @@ impl<'e, 'a> Checker<'e, 'a> {
                 Some(Res::SelfValue) => false,
                 _ => false,
             },
+            ExprKind::Index { base, .. }
+                if self.indexes_vec(base) && !self.vec_mut.contains(&e.id) =>
+            {
+                false
+            }
             ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => {
                 match self.types.get(&base.id).map(|t| self.infer.resolve(t)) {
                     // V3-07: autoderef bóc MỌI lớp `Ref` ⇒ mọi lớp phải là `&!`; V4-02: và `base` không nằm sau `&` chia sẻ
@@ -1288,8 +1307,28 @@ impl<'e, 'a> Checker<'e, 'a> {
     /// V4-02 (D5): đường từ gốc tới chỗ `e` là DUY NHẤT — không có lớp deref nào đi qua tham chiếu `&` chia sẻ (kể cả `&` bọc ngoài một
     /// `&!`: `&&!T`, hay trường `&!T` của struct đứng sau `&`). Chỉ xét lớp con trỏ; độ bất biến của gốc `μ` do `place_mutable` xét. Con trỏ thô
     /// là điểm cắt (chỗ trỏ tới không thuộc đường). Biểu thức không phải chỗ (kết quả lời gọi…) sở hữu giá trị của nó ⇒ duy nhất.
+    pub(crate) fn is_vec(&self, t: &Ty) -> bool {
+        matches!(t, Ty::Adt(d, _) if self.env.db.adts.get(d).and_then(|a| a.lang) == Some(Lang::Vec))
+    }
+
+    /// `base` (sau mọi lớp tham chiếu) là `Vec`: `base[i]` chỉ đọc được (ADR-C20).
+    pub(crate) fn indexes_vec(&self, base: &Expr) -> bool {
+        let Some(mut t) = self.types.get(&base.id).map(|t| self.infer.resolve(t)) else {
+            return false;
+        };
+        while let Ty::Ref(_, inner) = t {
+            t = self.infer.resolve(&inner);
+        }
+        self.is_vec(&t)
+    }
+
     pub(crate) fn unique_path(&self, e: &Expr) -> bool {
         match &e.kind {
+            ExprKind::Index { base, .. }
+                if self.indexes_vec(base) && !self.vec_mut.contains(&e.id) =>
+            {
+                false
+            }
             ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => {
                 match self.types.get(&base.id).map(|t| self.infer.resolve(t)) {
                     Some(t @ Ty::Ref(..)) => Self::ref_chain_mut(&t) && self.unique_path(base),

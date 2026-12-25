@@ -96,6 +96,7 @@ E0402_unique_then_unique_via_method | E0402 | `&!b` | [khoản mượn bắt đ�
 E0402_whole_then_element | E0402 | `&!a[0]` | [khoản mượn bắt đầu ở đây @ `&!a`] | hai khoản mượn duy nhất `&!` chồng nhau trên `a`: khoản mượn trước còn được dùng về sau
 E0403_array_element_shared_whole_unique | E0403 | `&!a` | [khoản mượn bắt đầu ở đây @ `&a[0]`] | mượn duy nhất `&!` `a` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_array_index_read_while_unique | E0403 | `a[0]` | [khoản mượn bắt đầu ở đây @ `&!a`] | dùng/mượn chung `a` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
+E0403_array_method_while_element_borrowed | E0403 | `d.fill_first(9u64)` | [khoản mượn bắt đầu ở đây @ `&d[0usize]`] | mượn duy nhất `&!` `d` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_branch_shared_unique | E0403 | `&!x` | [khoản mượn bắt đầu ở đây @ `&x`] | mượn duy nhất `&!` `x` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_compare_while_unique | E0403 | `x == 1` | [khoản mượn bắt đầu ở đây @ `&!x`] | dùng/mượn chung `x` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
 E0403_copy_arg_while_unique | E0403 | `use_i(x)` | [khoản mượn bắt đầu ở đây @ `&!x`] | dùng/mượn chung `x` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
@@ -124,6 +125,7 @@ E0403_place_root_reassigned_range | E0403 | `p ← &b;` | [] | con trỏ/lát c�
 E0403_place_root_reassigned_receiver | E0403 | `s ← &b;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
 E0403_place_root_reassigned_value | E0403 | `p ← &!b;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
 E0403_place_root_reassigned_via_subslice | E0403 | `arr[0usize..1usize][0usize] ← &z;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
+E0403_push_while_vec_element_borrowed | E0403 | `v.push(2u64)` | [khoản mượn bắt đầu ở đây @ `v[0usize]`] | mượn duy nhất `&!` `v` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_q87_bind_shared_then_unique_root | E0403 | `&!v` | [khoản mượn bắt đầu ở đây @ `&v`] | mượn duy nhất `&!` `v` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_q87_bind_unique_then_read_root | E0403 | `(*p).x` | [khoản mượn bắt đầu ở đây @ `P { x, y } ↦ { r ≔ (*p).x; *x ← 1; r }`] | dùng/mượn chung `p` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
 E0403_read_through_origin_while_reborrowed | E0403 | `*p` | [khoản mượn bắt đầu ở đây @ `&!*p`] | dùng/mượn chung `p` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
@@ -140,7 +142,16 @@ E0403_text_view_alive_across_push_utf8 | E0403 | `t.push_utf8(&b[..])` | [khoả
 E0403_tuple_read_while_unique | E0403 | `t.0` | [khoản mượn bắt đầu ở đây @ `&!t`] | dùng/mượn chung `t` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
 E0403_unique_live_then_shared | E0403 | `&x` | [khoản mượn bắt đầu ở đây @ `&!x`] | dùng/mượn chung `x` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
 E0403_unique_vs_shared | E0403 | `&!x` | [khoản mượn bắt đầu ở đây @ `&x`] | mượn duy nhất `&!` `x` trong khi còn khoản mượn chung `&` đang được dùng về sau
+E0403_vec_elem_ref_rebinds_root | E0403 | `x ← v;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
+E0403_vec_field_index_rebinds_root | E0403 | `x ← v;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
+E0403_vec_nested_write_rebinds_root | E0403 | `x ← v;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
+E0403_vec_range_index_rebinds_root | E0403 | `x ← v;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
+E0403_vec_read_index_rebinds_root | E0403 | `x ← v;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
 E0403_vec_slice_alive_across_push | E0403 | `v.push(2u64)` | [khoản mượn bắt đầu ở đây @ `v.as_slice()`] | mượn duy nhất `&!` `v` trong khi còn khoản mượn chung `&` đang được dùng về sau
+E0403_vec_write_index_rebinds_root | E0403 | `x ← v;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
+E0403_vec_write_value_rebinds_root | E0403 | `x ← w;` | [] | con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó
+E0403_write_vec_while_element_borrowed | E0403 | `v[1usize]` | [khoản mượn bắt đầu ở đây @ `v[0usize]`] | mượn duy nhất `&!` `v` trong khi còn khoản mượn chung `&` đang được dùng về sau
+E0404_array_method_returns_reference_to_local | E0404 | `d ≔ [*x];` | [khoản mượn bắt đầu ở đây @ `d.head()`] | `d` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_bckstatic_a3 | E0404 | `s.r ← Option::Some(&x);` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_bckstatic_a3b | E0404 | `put(&!s.r, &x);` | [khoản mượn bắt đầu ở đây @ `&x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_bckstatic_fn_value_static_invariant | E0404 | `ap(mk)` | [hàm được dùng làm giá trị ở đây, làm mất ràng buộc vùng @ `ap(mk)`] | kiểu giá trị hàm không biểu diễn được ràng buộc vùng của chữ ký, hãy gọi trực tiếp

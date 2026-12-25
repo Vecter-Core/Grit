@@ -1149,5 +1149,6 @@ Hạn chế: `bigint` chia theo từng bit; `table` đếm độ rộng theo đi
 
 ### VARSTEP, WIDEN (2026-12-24) — vòng lặp có bước là biến; FB-WIDEN-1
 
-Nguồn: GAPX3 (`n ← n - min(n, 30)` bị E0702). Mở rộng R9 §3: `v := v + r` với `r` nhiều biến khác `v` dịch quan hệ zone của `v` đi một lượng trong khoảng của `r` trước phép gán (`step_range`, `gt-oblig/src/env.rs`). Nhận thêm `n ← n - d` khi `d ≥ 1` đến từ `⊳`, `⊲`, nhánh, phép chia. Mẫu: `varstep_loops`; năm mẫu fail `E0702_varstep_*` (bước 0, bước âm, bước bị gán lại, lùi rồi tiến, trừ quấn vòng). `std::min` vẫn bị từ chối vì không hứa kết quả > 0.
+Bước biến trùng với ADR-M8-03 (PR 56, làm song song). Giữ mã của ADR-M8-03 và thêm: cận của bước đọc cả qua zone (`i ← i + b - a` khi biết `a < b`), test vét cạn `variable_step_shifts_the_zone_soundly`, mẫu `varstep_loops` và năm mẫu fail `E0702_varstep_*` (bước 0, bước âm, bước bị gán lại, lùi rồi tiến, trừ quấn vòng). `std::min` vẫn bị từ chối vì không hứa kết quả > 0.
+So `--checks=all` với `proven` trên 4 000 chương trình ngẫu nhiên có bước biến (bản trước khi gộp): 6 264 lần chạy, 0 lệch, 0 vòng không dừng được nhận.
 Thông báo E0702 nay nói "không chứng minh được" và nêu dạng cận dưới mà bộ chứng minh hiểu.

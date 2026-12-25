@@ -1,7 +1,7 @@
 //! V4-02 (FB-V4-02, 2026-12-07): D5 — một chỗ chỉ thay đổi được (gán `←`, `&!`, receiver `&!self`) khi KHÔNG có lớp tham chiếu `&`
 //! chia sẻ nào trên đường từ gốc tới chỗ đó (kể cả `&` bọc ngoài một `&!`: `&&!T`, hay trường `&!` của struct sau `&`).
 //! Bộ sinh: tham số `x` có kiểu là chuỗi lớp ngẫu nhiên (độ dài 1–5) trong {`&`, `&!`, struct-bọc `Si { f: … }`}, lớp ngoài cùng LUÔN là tham chiếu;
-//! lá là `u64` (hoặc `Cnt` cho receiver). Biểu thức chỗ dựng bằng `*` tường minh hoặc auto-deref qua `.f`. Mô hình ĐỘC LẬP: chỗ ghi được ⇔ MỌI
+//! lá là `u64` (hoặc `Cnt` cho receiver). Biểu thức chỗ dựng bằng `*` tường minh hoặc auto-deref qua `.f`. Hai thao tác 3, 4 (FB-REBOR-1) đưa CHỖ kiểu `&!u64` vào đối số / `≔` có kiểu, tức tái mượn NGẦM. Mô hình ĐỘC LẬP: chỗ ghi được ⇔ MỌI
 //! lớp tham chiếu trên đường là `&!` ⇔ `gritc check` xanh; ngược lại ĐỎ chỉ E0308. Ba thao tác: ghi `←`, mượn `&!`, gọi `&!self`.
 //! Trước sửa: nhánh `Deref`/autoderef của `place_mutable` chỉ xét lớp NGOÀI CÙNG (exe SIGSEGV 139 với `&!(**s1)`).
 use std::process::Command;
@@ -29,11 +29,11 @@ enum Layer {
 #[test]
 fn place_mutability_through_ref_layers_matches_an_independent_model() {
     let mut r = Rng(0xD_50A1_1CE5);
-    let (mut red, mut green, mut by_op) = (0usize, 0usize, [0usize; 3]);
+    let (mut red, mut green, mut by_op) = (0usize, 0usize, [0usize; 5]);
     let dir = std::env::temp_dir().join(format!("gt-unique-path-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("thư mục tạm");
-    for case in 0..240 {
-        let op = case % 3; // 0 = ghi, 1 = mượn `&!`, 2 = `&!self`
+    for case in 0..400 {
+        let op = case % 5; // 0 = ghi, 1 = mượn `&!`, 2 = `&!self`, 3 = đối số, 4 = `≔` có kiểu
         let n = 1 + r.below(5) as usize;
         let mut layers = vec![if r.below(2) == 0 {
             Layer::Shared
@@ -50,6 +50,10 @@ fn place_mutability_through_ref_layers_matches_an_independent_model() {
         // lớp `Wrap` cuối cùng không có gì để bọc ngoài lá: thêm lá là tham chiếu `&!` để mọi đường kết thúc ở `u64`/`Cnt` sau một deref
         if *layers.last().expect("lớp") == Layer::Wrap {
             layers.push(Layer::Unique);
+        }
+        // tái mượn ngầm cần CHỖ kiểu `&!u64`: lớp ref trong cùng phải là `&!`
+        if op >= 3 {
+            *layers.last_mut().expect("lớp") = Layer::Unique;
         }
         let leaf = if op == 2 { "Cnt" } else { "u64" };
         // kiểu lồng từ trong ra ngoài; mỗi `Wrap` là struct riêng `Si<'a> { f: <phần còn lại> }`
@@ -92,10 +96,18 @@ fn place_mutability_through_ref_layers_matches_an_independent_model() {
         let body = match op {
             0 => format!("{e} ← 7u64;"),
             1 => format!("q ≔ &!{e}; *q ← 7u64;"),
-            _ => format!("{e}.set(7u64);"),
+            2 => format!("{e}.set(7u64);"),
+            // `inner` là chỗ kiểu `&!u64` mà `e` deref
+            3 => format!("take({});", inner.as_deref().expect("lá là ref")),
+            _ => format!(
+                "q: &!u64 ≔ {}; *q ← 7u64;",
+                inner.as_deref().expect("lá là ref")
+            ),
         };
         let cnt = if op == 2 {
             "▢ Cnt { n: u64 }\n⊐ Cnt { ƒ set(&!self, v: u64) ! ∅ { self.n ← v; } }\n"
+        } else if op == 3 {
+            "ƒ take(v: &!u64) ! ∅ { *v ← 7u64; }\n"
         } else {
             ""
         };
@@ -142,7 +154,7 @@ fn place_mutability_through_ref_layers_matches_an_independent_model() {
     }
     let _ = std::fs::remove_dir_all(&dir);
     assert!(
-        red >= 60 && green >= 40 && by_op.iter().all(|c| *c >= 15),
+        red >= 120 && green >= 60 && by_op.iter().all(|c| *c >= 15),
         "red {red} green {green} theo thao tác {by_op:?}"
     );
 }

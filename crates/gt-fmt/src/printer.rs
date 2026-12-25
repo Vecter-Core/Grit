@@ -476,6 +476,7 @@ impl Fmt {
                 .collect::<Vec<_>>()
                 .join(" | "),
             PatternKind::Rest => "..".to_string(),
+            PatternKind::Binding(i) if p.mutable => format!("μ {}", i.name),
             PatternKind::Binding(i) => i.name.clone(),
             PatternKind::Lit(l) => Self::lit(l),
             PatternKind::Range {
@@ -506,7 +507,7 @@ impl Fmt {
                 let mut f: Vec<String> = fields
                     .iter()
                     .map(|x| match &x.pattern {
-                        Some(sub) if sub.span == x.name.span => x.name.name.clone(),
+                        Some(sub) if sub.span == x.name.span => self.pat(sub),
                         Some(sub) => format!("{}: {}", x.name.name, self.pat(sub)),
                         None => x.name.name.clone(),
                     })

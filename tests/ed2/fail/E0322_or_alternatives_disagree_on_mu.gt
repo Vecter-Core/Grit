@@ -1,0 +1,4 @@
+// expect: fail E0322
+// note: ADR-P2-17 — `v` chỉ `μ` ở một alternative
+⊔ E { X(u64), Y(u64) }
+ƒ f(e: E) → u64 ! ∅ { ⌥ e { E::X(μ v) | E::Y(v) ↦ v } }

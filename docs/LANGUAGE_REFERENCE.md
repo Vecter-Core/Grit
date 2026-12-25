@@ -205,7 +205,7 @@ Quy tắc nền:
 ƒ main() → i32 ! ∅ { x ≔ 1.5f64; ⎇ x { 1 } ⇝ { 0 } }
 ```
 
-Mảng và lát: ở điểm ép kiểu (đối số, `≔` có kiểu, `⏎`, đuôi thân hàm (2026-11-30), trường struct, phần tử; CHƯA ở đuôi từng nhánh `⎇`/`⌥` — viết `⏎` hoặc `≔` có kiểu) `&a` (kiểu `&[T; N]`) tự ép thành `&[T]`, và `&!a` thành `&![T]` hoặc `&[T]` (ADR-C15, GÓI 12; như Rust). Ép KHÔNG thêm quyền ghi: `&a` không thành `&![T]`. Cắt `&a[1..]` vẫn dùng như cũ. Mảng không có phương thức `len`; lát có.
+Mảng và lát: ở điểm ép kiểu (đối số, `≔` có kiểu, `⏎`, đuôi thân hàm (2026-11-30), đuôi từng nhánh `⎇`/`⌥`, trường struct, phần tử) `&a` (kiểu `&[T; N]`) tự ép thành `&[T]`, và `&!a` thành `&![T]` hoặc `&[T]` (ADR-C15, GÓI 12; như Rust). Ép KHÔNG thêm quyền ghi: `&a` không thành `&![T]`. Cắt `&a[1..]` vẫn dùng như cũ. Mảng không có phương thức `len`; lát có. Mảng gọi được thẳng phương thức của lát (`a.len()`, `a.sort()` với `μa`; ADR-C19). `Vec`: `v[i]`, `&v[i]`, `v[a..b]` đọc qua `as_slice()`; `v[i] ← x`, `v[i].f ← x`, `&!v[i]`, phương thức `&!self` trên `v[i]` đi qua `as_mut_slice()` (ADR-C20).
 
 ```grit value=3
 ƒ len_of(xs: &[i32]) → usize ! ∅ { xs.len() }
@@ -376,7 +376,7 @@ Biểu thức cuối khối **không** `;` là giá trị khối; có `;` là c�
 
 Phần tử for-in: range cho giá trị (`i: u32`); `&[T]` cho `&T`; `&![T]` cho `&!T`. Biến lặp bất biến. `⊠` (break) và `⊡` (continue) dùng được trong cả ba dạng.
 
-**Tự suy biến thể (while):** điều kiện có một vế `a < b`, `a ≤ b`, `a > b` hoặc `a ≥ b` (các vế nối bằng `∧`), và thân đưa biến về phía cận bằng bước hằng (`i ← i + c`, `i ← i - c`). `∨` và `≠` không suy được.
+**Tự suy biến thể (while):** điều kiện có một vế `a < b`, `a ≤ b`, `a > b` hoặc `a ≥ b` (các vế nối bằng `∧`), và thân đưa biến về phía cận bằng bước hằng (`i ← i + c`, `i ← i - c`) hoặc bước là biến/kết quả hàm mà bộ giải biết luôn ≥ 1 (ADR-M8-03). `∨` và `≠` không suy được.
 
 **`↓ m`** (biến thể): `m` phải **giảm nghiêm ngặt** mỗi vòng và **bị chặn dưới** (`0 ≤ m`) trên kiểu well-founded; sai là `E0702`. Biểu thức `↓` phải tuyến tính theo biến/tham số nguyên và `xs.len()` (hệ số ±1; phép nhân luôn `E0702`). Tối đa 24 biến biến thể mỗi thân hàm.
 
@@ -435,7 +435,7 @@ Phần tử for-in: range cho giá trị (`i: u32`); `&[T]` cho `&T`; `&![T]` ch
 <a id="s4-3"></a>
 ### 4.3 Nhiên liệu (`fuel`)
 
-Khi biến thể không chứng minh được bằng quan hệ chỉ số (bước tiến `x ← x * x`, `i ← i + f(..)`, đệ quy tương hỗ; nhân đôi `w ← w + w`/`x ← 3 * x + 1` thì ĐƯỢC từ 2026-11-30), dùng một bộ đếm `fuel` giảm 1 mỗi vòng cùng điều kiện `fuel > 0` và `↓ fuel`, rồi gọi `core::fuel_left(fuel)` **ngay sau vòng**: vòng thoát vì cạn nhiên liệu (`fuel == 0`) ⇒ abort `fuel_exhausted`. Đó là check lúc chạy (GHI CHÚ `N0905`); nếu bộ giải biết nhiên liệu **luôn** cạn khi thoát thì là `E0901`. Chương trình tự lo nhiên liệu đủ lớn.
+Khi biến thể không chứng minh được bằng quan hệ chỉ số (bước tiến `x ← x * x`, đệ quy tương hỗ; `i ← i + s`/`i ← i + f(..)` ĐƯỢC khi `⊳`/`⊲` cho bước ≥ 1, ADR-M8-03; nhân đôi `w ← w + w`/`x ← 3 * x + 1` thì ĐƯỢC từ 2026-11-30), dùng một bộ đếm `fuel` giảm 1 mỗi vòng cùng điều kiện `fuel > 0` và `↓ fuel`, rồi gọi `core::fuel_left(fuel)` **ngay sau vòng**: vòng thoát vì cạn nhiên liệu (`fuel == 0`) ⇒ abort `fuel_exhausted`. Đó là check lúc chạy (GHI CHÚ `N0905`); nếu bộ giải biết nhiên liệu **luôn** cạn khi thoát thì là `E0901`. Chương trình tự lo nhiên liệu đủ lớn.
 
 ```grit value=1024
 ƒ main() → u64 ! ∅ {
@@ -452,7 +452,7 @@ Khi biến thể không chứng minh được bằng quan hệ chỉ số (bư�
 <a id="s5"></a>
 ## 5. Khớp mẫu `⌥`
 
-`⌥ e { mẫu ↦ biểu_thức_hoặc_khối, … }` phải **đầy đủ** (D6): thiếu nhánh là `E0305`. Các nhánh cùng kiểu; nhánh kiểu `!` hợp nhất với kiểu của nhánh khác. Đối tượng `e` không được là struct literal trần (bọc ngoặc).
+`⌥ e { mẫu ↦ biểu_thức_hoặc_khối, … }` phải **đầy đủ** (D6): thiếu nhánh là `E0305`. Các nhánh cùng kiểu; nhánh kiểu `!` hợp nhất với kiểu của nhánh khác. Đối tượng `e` không được là struct literal trần (bọc ngoặc). Edition 2: `e: !` không có giá trị nên `⌥ e { }` là đầy đủ và có kiểu `!`.
 
 | Mẫu | Ví dụ | Ghi chú |
 |---|---|---|
@@ -467,9 +467,9 @@ Khi biến thể không chứng minh được bằng quan hệ chỉ số (bư�
 
 **Khớp qua tham chiếu (ADR-040):** pattern phá cấu trúc (biến thể/struct/tuple) trên giá trị `&U`/`&!U` khớp `U` qua tham chiếu và biến bind có kiểu `&V`/`&!V` (không move, không copy). Chỉ **một tầng** (tham chiếu lồng là `E0301`); pattern hằng/khoảng trên `&U` là `E0301`; `_` và tên trần không đổi.
 
-**Edition 2:** or-pattern `a | b` (bind biến được ở nhánh `⌥` khi mọi alternative bind cùng tên, cùng kiểu: ADR-P2-16; có guard thì guard sai sẽ thử alternative kế) và guard `mẫu ⎇ điều_kiện ↦ thân` (ADR-P2-15): guard sai thì xét nhánh kế; nhánh có guard không tính là phủ (`E0305`); guard không được gán, `&!` hay move giá trị đang khớp; biến của nhánh đó phải `Copy` hoặc là tham chiếu chung (`E0323`).
+**Edition 2:** `μ x` trong pattern (biến khả biến, gồm `P { μ x }`; sửa nó không sửa giá trị đang khớp, ADR-P2-17); or-pattern `a | b` (bind biến được ở nhánh `⌥` khi mọi alternative bind cùng tên, cùng kiểu: ADR-P2-16; có guard thì guard sai sẽ thử alternative kế) và guard `mẫu ⎇ điều_kiện ↦ thân` (ADR-P2-15): guard sai thì xét nhánh kế; nhánh có guard không tính là phủ (`E0305`); guard không được gán, `&!` hay move giá trị đang khớp; biến của nhánh đó phải `Copy` hoặc là tham chiếu chung (`E0323`).
 
-**Chưa có:** `μ x` trong pattern, or-pattern có bind ở `let`, `ref`. Nhánh dư thừa (nhánh sau nhánh bắt-tất-cả) **không** bị báo (`N0301` chỉ là đề xuất, chưa có).
+**Chưa có:** or-pattern có bind ở `let`, `ref`. Nhánh dư thừa (nhánh sau nhánh bắt-tất-cả) **không** bị báo (`N0301` chỉ là đề xuất, chưa có).
 
 ```grit value=12
 ⊔ Shape { Circle(i32), Rect(i32, i32), Dot }

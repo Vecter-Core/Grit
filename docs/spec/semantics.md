@@ -280,3 +280,6 @@ Vét cạn (E0305) khai triển `Or` thành mỗi alternative một hàng. Patte
 ## 31. Guard của nhánh `⌥` (edition 2, ADR-P2-15)
 `pattern ⎇ điều_kiện ↦ thân`. Các nhánh xét từ trên xuống: khớp pattern, gán biến, tính guard (kiểu `bool`, sai kiểu ⇒ E0301); guard sai thì xét nhánh kế. Nhánh có guard KHÔNG được tính vào vét cạn (E0305), kể cả `⎇ true`.
 Trong lúc tính guard, chỗ đang khớp và mọi tham chiếu/lát mà chỗ đó đi qua (`*r`, `s[i]`) bị mượn chung: gán lại `r`/`s` cũng là E0406; gán vào nó (E0406), mượn `&!` (E0403) hay move nó (E0406) đều bị từ chối. Biến của nhánh có guard phải có kiểu `Copy` hoặc là tham chiếu chung (khớp qua `&U`); nếu không ⇒ **E0323**. Giá trị tạm sinh ra trong guard bị drop ngay sau guard, trên cả hai đường. Ở edition 1: E0101 như cũ.
+
+## 32. `μ` trong pattern (edition 2, ADR-P2-17)
+`μ tên` ở mọi chỗ pattern bind được một tên, gồm `P { μ x }`. Biến là khả biến; sửa nó không sửa giá trị đang khớp. Khớp qua `&U`: biến có kiểu `&V`/`&!V`, `μ` cho phép trỏ nó sang chỗ khác. `μ` trước biến thể không trường ⇒ E0301; các alternative của or-pattern không thống nhất `μ` ⇒ E0322.

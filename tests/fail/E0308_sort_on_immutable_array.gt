@@ -1,0 +1,14 @@
+// expect: fail E0308
+ƒ f(a: &[u64; 2]) ! ∅ {
+  a.grow(1u64);
+}
+⊐ <T: Copy> [T] {
+  ƒ grow(&!self, v: T) ! ∅ {
+    ⎇ self.len() > 0usize {
+      self[0usize] ← v;
+    }
+  }
+}
+ƒ main() → u64 ! ∅ {
+  0u64
+}

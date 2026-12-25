@@ -1,0 +1,8 @@
+// expect: fail E0702
+// note: ADR-M8-03 — `⊲` không loại bước 0: vòng có thể đứng yên
+ƒ step(x: u64) → u64 ! ∅ ⊲ result <= 3u64 { x % 3u64 }
+ƒ main() → u64 ! ∅ {
+  μi ≔ 0u64;
+  ⟳ i < 100u64 ↓ 100u64 - i { i ← i + step(i); }
+  i
+}

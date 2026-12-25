@@ -1,0 +1,14 @@
+// expect: fail E0406
+// note: ADR-C20: guard không được đổi con trỏ mà chỗ đang khớp `x[i]` đi qua, như mảng
+⊔ E { A(u64), B }
+⊐ Copy for E { }
+ƒ f<'a>(r: &!'a Vec<'a, E>, v: &!'a Vec<'a, E>) → u64 ! ∅ {
+  μx: &!Vec<'a, E> ≔ r;
+  ⌥ x[0usize] {
+    E::A(n) ⎇ { x ← v; false } ↦ n,
+    _ ↦ 0u64,
+  }
+}
+ƒ main() → u64 ! ∅ {
+  0u64
+}

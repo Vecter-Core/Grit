@@ -1618,6 +1618,13 @@ P5 (sound, không complete: từ chối `e?` trong hàm không trả `Option`/`R
 **Điều kiện:** spec cùng commit; mẫu `tests/ed2` pass/fail; mẫu chạy đối chiếu thông dịch ≡ exe, gồm cả giá trị có `Drop`.
 **KHÔNG làm:** `μ` trong pattern (lô sau).
 
+## ADR-P2-17 — Edition 2, lô 6: `μ` trong pattern (2026-12-24; Giang giao làm tiếp ngôn ngữ; mục "`μ` trong pattern" của `KNOWN_LIMITATIONS.md`)
+**Bối cảnh:** muốn sửa biến lấy ra từ pattern phải gán lại sang một biến `μ` khác.
+**Cú pháp (CHỈ edition ≥ 2, KHÔNG thêm ký hiệu):** `μ tên` ở mọi chỗ pattern bind được một tên, gồm viết tắt trường `P { μ x }`. Edition 1 giữ E0101.
+**Ngữ nghĩa:** biến bind là biến khả biến, như `μx ≔ …`. Sửa nó KHÔNG sửa giá trị đang khớp (biến là bản sao hoặc giá trị đã move ra). Khớp qua `&U` (ADR-040): biến có kiểu `&V`/`&!V` và `μ` cho phép trỏ nó sang chỗ khác. `μ` trước tên biến thể không trường là lỗi (E0301). Or-pattern: mọi alternative phải cùng có hoặc cùng không `μ` cho một tên (E0322).
+**Hạ (M5):** chỉ đặt cờ khả biến của biến cục bộ; không đổi MIR, M6, M7, M8, LLVM.
+**KHÔNG làm:** `ref`, `μ` trước pattern phá cấu trúc.
+
 ## ADR-M8-01 — Đệ quy tương hỗ: cạnh giữ nguyên độ đo được phép nếu mọi chu trình có một cạnh giảm (2026-12-24; lệnh Giang "phát triển tiếp Grit")
 
 **Bối cảnh.** ADR-026 §1(c) đòi MỌI lời gọi trong một SCC đệ quy làm biến thể giảm nghiêm ngặt. Chương trình đúng như bộ phân tích đệ quy xuống (`expr → term → factor` giữ nguyên vị trí, chỉ `factor → expr` tiêu đầu vào) bị E0702 oan (`KNOWN_LIMITATIONS`, dogfood JSON (b); `DOGFOOD` #12).
@@ -1658,6 +1665,43 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 - **E. Phân tích từng vòng ngoài cùng với tập biến riêng** (chiếu thân hàm theo vòng, vẫn đi qua cả CFG nhưng chỉ theo dõi biến vòng đó đọc/ghi và biến của `↓`). Giữ nguyên miền zone, chỉ đổi cách CHỌN biến; chọn thiếu biến chỉ làm mất sự kiện (từ chối), không sinh sự kiện sai, với điều kiện phép gán vào biến không theo dõi vẫn xoá mọi sự kiện liên quan (PHẢI kiểm trước khi làm). Giá: mỗi vòng một lượt phân tích.
 
 **Khuyến nghị.** Chọn A ngay bây giờ. Việc đáng làm trước là ĐO xem thời gian đi đâu (5 s cho 24 vòng tầm thường là chậm ở mức người dùng thấy được). Sau đó xét E; không chọn B hay C khi chưa có số đo mới; không làm D nếu không có lệnh riêng.
+
+## ADR-C19 — Phương thức của lát gọi được trên mảng (2026-12-24; lệnh coordinator: sửa từ chối oan không cần cú pháp mới)
+**Bối cảnh (khảo sát ~120 chương trình):** nhóm bị từ chối oan lớn nhất là `a.len()`, `a.sort()`… với `a: [T; N]` (E0309): 5 ca; Rust nhận. Người viết phải gõ `(&!a[0usize..N]).sort()`.
+**Quyết định:** chuỗi autoderef của người nhận phương thức thêm `[T]` SAU `[T; N]` (mọi phương thức của chính kiểu mảng vẫn thắng). Chọn được phương thức của lát ⇒ M5 mượn mảng (`&`/`&!` theo `self`) rồi ép unsize như ADR-C15, mượn hai pha như cũ; M6/M7 không đổi. `&!self` cần chỗ `μ` (E0308). `Tx::term` (M8): `a.len()` của mảng là hằng `N`, nên `⟳ i < a.len()` tự suy được biến thể.
+**Chỉ nới:** chương trình trước đây đỏ E0309 nay được kiểm như dạng viết tay; không chương trình đang xanh nào đổi nghĩa (trước đó không có phương thức nào để chọn). Cả hai edition.
+**Kèm theo:** `⌥` trên đối tượng đã lỗi không còn chồng E0305 `{lỗi}` lên trước lỗi gốc (chỉ khi đã có lỗi).
+**Bằng chứng:** `tests/pass/slice_methods_on_arrays.gt`; `tests/fail/{E0308_sort_on_immutable_array,E0403_array_method_while_element_borrowed,E0404_array_method_returns_reference_to_local,E0701_array_len_loop_stands_still,E0309_match_on_missing_method_reports_only_the_method}.gt`. Đối chiếu một lần (không commit): 1 500 chương trình ngẫu nhiên so dạng `a.m()` với `(&[!]a[0..N]).m()`: cùng mã lỗi, cùng kết quả. Đột biến tay: mượn BẢN SAO của mảng ⇒ mẫu E0403 được nhận và 63/100 chương trình lệch.
+
+## ADR-C20 — Đánh chỉ số trên `Vec` (2026-12-24; lệnh coordinator: sửa từ chối oan không cần cú pháp mới)
+**Bối cảnh:** `v[i]` với `v: Vec<T>` bị E0301; phải viết `v.as_slice()[i]`, `v.get(i)` hoặc lấy `as_mut_slice()` ra biến để ghi.
+**Quyết định:** `v[i]` ≡ `(*v.as_slice())[i]` (cả `v[a..b]`). Khi chỗ đó bị ghi, mượn `&!` hay làm người nhận `&!self` thì ≡ `(*v.as_mut_slice())[i]`, và đòi chính `v` ghi được. M4 ghi lời gọi ở nút chỉ số, M5 mượn `v` theo đúng kiểu người nhận; kiểm biên, mượn: y hệt dạng viết tay, không luật mới ở M6/M7.
+**Thứ tự khi ghi** (`v` là đường `biến.trường…`): chỉ số (tính một lần), kiểm biên, giá trị, rồi mượn `&!` lại, kiểm biên lại và ghi. Vì vậy `v[i] ← v[j] +% 1` hợp lệ; giá trị làm `Vec` ngắn đi thì abort `index_out_of_bounds`; giá trị gán lại con trỏ mà `v` đi qua là E0403. Chỉ số, giá trị và guard không được gán lại con trỏ mà `v` đi qua (E0403/E0406), như mảng: M5 nhớ ô lát → chỗ của `v` và kiểm cả `v`. Gốc khác (có chỉ số, lời gọi: `a[k].v[i]`, `v[i][j]`) đi đường thường: mượn `&!` trước khi tính giá trị, nên giá trị không đọc được `v` (E0403, tính ra biến trước).
+**Bằng chứng:** `tests/pass/{vec_index_reads,vec_index_writes}.gt`; `tests/fail/{E0308_write_through_vec_index,E0308_unique_borrow_of_vec_element,E0403_push_while_vec_element_borrowed,E0403_write_vec_while_element_borrowed,E0403_vec_write_value_rebinds_root}.gt`. Đối chiếu một lần (không commit) với dạng viết tay `as_slice`/`as_mut_slice`: xem thân commit. Đột biến tay: mượn BẢN SAO của `Vec` ⇒ mẫu E0403 được nhận.
+
+## ADR-M8-03 — Bước tiến bằng biến hoặc kết quả hàm: `v ← v + r` giữ quan hệ zone (2026-12-24; lệnh Giang "phát triển tiếp Grit")
+
+**Bối cảnh.** `i ← i + s` hay `i ← i + f(..)` bị E0702 dù `⊳ s >= 1` hoặc `⊲ result >= 1` (`KNOWN_LIMITATIONS`, dogfood JSON (b)). Gán có vế phải chứa chính `v` và một biến khác làm zone quên mọi quan hệ của `v`, gồm quan hệ với biến bóng.
+
+**Quyết định** (mở rộng R9 §3, cùng công tắc `set_sum_rel`). Vế phải tuyến tính `v + r` (`v` hệ số đúng +1; `r` là hằng và `±x` khác `v`): dịch quan hệ zone của `v` trong khoảng của `r`, đọc ở trạng thái TRƯỚC phép gán. Phía không hữu hạn hoặc ngoài `i128` thì bỏ cận phía đó.
+
+**Vì sao đúng.** Hạng tuyến tính chỉ tới đây khi giá trị là số học toán học (đường tràn đã abort; `+%`/`+|` không vừa kiểu chỉ cho khoảng). Khi đó `v_mới − v_cũ = r ∈ khoảng(r)`, đúng phép `Zone::shift_range` đã dùng cho `v ← k·v + c`.
+
+**Phạm vi.** Không thêm nguồn sự kiện nào: bước dương phải tới từ khoảng sẵn có (hằng, `⊳`, nhánh, `⊲` của hàm gọi). Vì là luật của M7 nên nghĩa vụ số học cũng có thể được chứng minh thêm; phán quyết trên corpus hiện có không đổi.
+
+**Kiểm chứng.** `gt-term/tests/variable_step.rs` (đỏ trước khi sửa: 3 ca nhận); `variable_step_oracle.rs` (3000 chương trình mặc định, chạy thêm 40.000: mọi chương trình được nhận đều dừng trong thông dịch MIR với mọi tham số trong `⊳`, gồm `⊡`, `⊠`, cận bị sửa trong vòng, hậu điều kiện yếu, `+%`); corpus 1.701 tệp và gói trùng từng byte chẩn đoán. Đột biến phần mới (`tools/mut.py`, 100% tự động): xem `docs/MUT_M8_03.jsonl`; đột biến sống duy nhất trong phần mới (`*s > 0` → `>=`) tương đương vì hệ số là ±1.
+
+## ADR-M8-04 — Nghĩa vụ biến thể được thử lại trên từng đường vào cạnh lùi (2026-12-24)
+
+**Bối cảnh.** Vòng `⎇ c { i ← i + 1 } ⇝ { j ← j − 1 }` với `↓ j − i` bị E0702 dù mỗi nhánh đều giảm: hợp zone ở điểm nối làm mất quan hệ giữa `j − i` và biến bóng (hợp khoảng từng cặp, không giữ được "một trong hai vế giảm"). Khảo sát 65 chương trình: trộn mảng, hai con trỏ, zigzag đều trượt vì vậy.
+
+**Quyết định.** Chỉ cho nghĩa vụ biến thể KHÔNG chứng minh được trên trạng thái đã hợp: tính lại trạng thái vào khối theo từng đường đi ngược (tối đa 4 khối, 16 đường; dừng ở đầu vòng lặp), giải lại nghĩa vụ trên mỗi đường. Mọi đường đều chứng minh được thì thay nghĩa vụ cũ bằng các nghĩa vụ theo đường; một đường trượt thì giữ nguyên lỗi.
+
+**Vì sao đúng.** Hợp các trạng thái theo đường vẫn phủ mọi trạng thái thật ở khối (mỗi lần thực thi đi qua đúng một đường), và trạng thái ở điểm cắt là bất biến đã hội tụ. Biến thể giảm và bị chặn dưới trên mọi đường thì giảm và bị chặn dưới ở mọi vòng. Mỗi nghĩa vụ theo đường vẫn qua bộ chứng minh như cũ (zone tìm, kernel quyết định).
+
+**Phạm vi.** Không tách nghĩa vụ số học hay chỉ số mảng, không đổi bất biến của vòng lặp. Chỉ có thể đổi đỏ thành xanh.
+
+**Kiểm chứng.** `gt-term/tests/branch_variant.rs` (2 ca đỏ khi tắt tách đường; ca âm: một nhánh đứng yên, đi ngược, đổi cùng chiều); `branch_variant_oracle.rs` (rẽ nhánh lồng nhau, `⊡`/`⊠`; 3000 chương trình: nhận 1354, bác 1646, mọi chương trình được nhận đều dừng với mọi tham số). Đột biến (`tools/mut.py`, 100% tự động, `docs/MUT_M8_04.jsonl`): 42, bắt 24, không biên dịch 2, sống 16. Ba đột biến ở điều kiện `proved` (`&&`→`||`, `all`→`any`, `true`) không đổi phán quyết vì nghĩa vụ theo đường bị trượt vẫn nằm lại và làm vòng bị bác; `>`→`>=` chỉ khác khi không đường nào tới cạnh lùi (cạnh chết). Còn lại chỉ đổi giới hạn tách, độ chính xác hoặc chi phí: trạng thái thu được vẫn phủ mọi trạng thái thật.
 
 ## ADR-C21 — Thứ tự khởi tạo giữa các `■` không phụ thuộc nhau (2026-12-24; Giang giao kiến trúc sư phân tích và chọn)
 

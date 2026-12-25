@@ -265,6 +265,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             }
             UnaryOp::BorrowMut => {
                 let t = self.expr(operand, None);
+                self.vec_index_for_write(operand);
                 if self.is_place(operand) && !self.place_mutable(operand) {
                     let n = self.place_name(operand);
                     self.immutable_err(
@@ -662,22 +663,28 @@ impl<'e, 'a> Checker<'e, 'a> {
         while let Ty::Ref(_, inner) = cur.clone() {
             cur = self.infer.shallow(&inner);
         }
-        let elem = match &cur {
-            Ty::Array(t, _) | Ty::Slice(t) => (**t).clone(),
-            Ty::Err => {
-                let _ = self.expr(index, None);
-                return Ty::Err;
-            }
-            other => {
-                let s = self.show(other);
-                self.err(
-                    "E0301",
-                    e.id,
-                    e.span,
-                    format!("không thể đánh chỉ số kiểu `{s}`"),
-                );
-                let _ = self.expr(index, None);
-                return Ty::Err;
+        // ADR-C20: `v[i]` trên `Vec` là `(*v.as_slice())[i]`: chỉ ĐỌC/mượn chung
+        let vec_elem = self.vec_index_elem(e, &bt, &cur);
+        let elem = if let Some(t) = vec_elem {
+            t
+        } else {
+            match &cur {
+                Ty::Array(t, _) | Ty::Slice(t) => (**t).clone(),
+                Ty::Err => {
+                    let _ = self.expr(index, None);
+                    return Ty::Err;
+                }
+                other => {
+                    let s = self.show(other);
+                    self.err(
+                        "E0301",
+                        e.id,
+                        e.span,
+                        format!("không thể đánh chỉ số kiểu `{s}`"),
+                    );
+                    let _ = self.expr(index, None);
+                    return Ty::Err;
+                }
             }
         };
         // chỉ số khoảng: `a..b`, `a..=b`, `a..`, `..b`, `..` cho phần tử kiểu slice
@@ -973,6 +980,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             let bt = self.expr(&a.body, expect);
             tys.push((bt, a.body.id, a.body.span));
         }
+        let never_scrut = self.infer.shallow(&st) == Ty::Never;
         // ADR-040: pattern phá cấu trúc trên `&U`/`&!U` khớp `U` ⇒ vét cạn xét trên `U` (nhánh `_`/tên trần phủ mọi giá trị nên không phụ thuộc kiểu)
         let st = match self.infer.shallow(&st) {
             Ty::Ref(_, inner) if arms.iter().any(|a| self.destructures(&a.pattern)) => *inner,
@@ -987,6 +995,10 @@ impl<'e, 'a> Checker<'e, 'a> {
                 .last()
                 .map_or(e.span.end.saturating_sub(1), |a| a.span.end),
         });
+        // `⌥ x { }` trên `!` không có nhánh nào: cả biểu thức có kiểu `!`
+        if self.env.edition >= 2 && tys.is_empty() && never_scrut {
+            return Ty::Never;
+        }
         self.join(&tys, expect)
     }
 

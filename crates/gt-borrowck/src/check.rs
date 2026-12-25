@@ -878,6 +878,58 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Chỗ đi qua một tham chiếu CHIA SẺ (con trỏ thô cắt đường: chỗ sau nó không thuộc chuỗi mượn). `None`: không suy được kiểu.
+    fn through_shared(&self, place: &Place) -> Option<bool> {
+        let mut prefix = Place::local(place.local);
+        let mut shared = false;
+        for elem in &place.projection {
+            if *elem == PlaceElem::Deref {
+                let ty = place_ty(self.body, &prefix)?;
+                if matches!(ty, Ty::Ref(false, _)) {
+                    shared = true;
+                } else if matches!(ty, Ty::RawPtr(..)) {
+                    shared = false;
+                }
+            }
+            prefix = prefix.project(elem.clone());
+        }
+        Some(shared)
+    }
+
+    /// FB-REBOR-1: không `&!` và không ghi qua `&`, kể cả ở phép tái mượn NGẦM mà M4 không thấy (ép kiểu ở đối số, `⏎`, trường…).
+    /// Kiểm trên MIR nên mọi đường hạ đều đi qua đây.
+    fn check_unique_through_shared(&mut self, s: &Statement, at: (usize, u32)) {
+        let StatementKind::Assign(dst, rv) = &s.kind else {
+            return;
+        };
+        let borrowed = if let Rvalue::Ref(_, BorrowKind::Unique, p) = rv {
+            Some(p)
+        } else {
+            None
+        };
+        for (p, what) in borrowed
+            .map(|p| (p, "mượn duy nhất `&!`"))
+            .into_iter()
+            .chain(std::iter::once((dst, "ghi")))
+        {
+            match self.through_shared(p) {
+                Some(false) => {}
+                Some(true) => {
+                    self.push(
+                        "E0308",
+                        s.source.span,
+                        format!("không thể {what} qua một tham chiếu chia sẻ `&` (D5): `&!T` sau `&` chỉ đọc hoặc mượn chung được"),
+                        at,
+                    );
+                }
+                None => {
+                    *self.fault.borrow_mut() =
+                        Some("kiểm quyền ghi: không suy được kiểu của chỗ".to_string());
+                }
+            }
+        }
+    }
+
     // ---------------- vòng chính ----------------
 
     pub fn run(&mut self, pts: &Points, live: &dyn Fn(usize, usize) -> bool) -> Result<(), String> {
@@ -907,6 +959,7 @@ impl<'a> Checker<'a> {
                 self.check_uses(&mp, &us, &accs, s.source);
                 self.check_moves_out(&accs, s.source);
                 self.check_conflicts(&ls, &accs, s.source);
+                self.check_unique_through_shared(s, (bi, si as u32));
                 // RHS tạo khoản vay trước khi LHS ghi, kể cả trong cùng Assign.
                 if let StatementKind::Assign(dst, Rvalue::Ref(id, ..)) = &s.kind {
                     let write = Access {

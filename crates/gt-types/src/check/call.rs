@@ -96,6 +96,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                         self_kind: sig.self_kind,
                         derefs: 0,
                         method_syntax: false,
+                        unsize_recv: false,
                     },
                 ));
                 let ps: Vec<Ty> = sig.params.iter().map(sub).collect();
@@ -235,6 +236,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                         self_kind: m.self_kind,
                         derefs: 0,
                         method_syntax: false,
+                        unsize_recv: false,
                     },
                 ));
                 let rt = sub(&m.ret);
@@ -417,7 +419,72 @@ impl<'e, 'a> Checker<'e, 'a> {
         }
     }
 
-    fn record_pick_site(&mut self, node: NodeId, pick: &Pick, method_syntax: bool) {
+    /// ADR-C20: `base` là `Vec<T>` ⇒ ghi lời gọi `as_slice` ở nút chỉ số (M5 hạ thành lời gọi rồi đánh chỉ số lát) và trả `T`.
+    pub(crate) fn vec_index_elem(&mut self, e: &Expr, bt: &Ty, cur: &Ty) -> Option<Ty> {
+        if !self.is_vec(cur) {
+            return None;
+        }
+        let scope = self.scope.clone();
+        let pick = match self
+            .env
+            .lookup_method(&mut self.infer, bt, "as_slice", &scope)
+        {
+            Ok(p) => p,
+            Err(msg) => {
+                // `Vec` của prelude luôn có `as_slice`: thiếu là lỗi nội bộ, không được bỏ qua
+                self.err("E9901", e.id, e.span, msg);
+                return Some(Ty::Err);
+            }
+        };
+        for (t, tr) in &pick.bounds {
+            self.push_oblig(t.clone(), *tr, e.id, e.span);
+        }
+        self.record_pick(e.id, e.span, &pick);
+        self.record_pick_site(e.id, &pick, false);
+        if let Ty::Ref(_, inner) = &pick.ret
+            && let Ty::Slice(t) = &**inner
+        {
+            return Some((**t).clone());
+        }
+        self.err(
+            "E9901",
+            e.id,
+            e.span,
+            "lỗi nội bộ: `Vec::as_slice` không trả lát".to_string(),
+        );
+        Some(Ty::Err)
+    }
+
+    /// ADR-C20: chỗ `e` sắp bị ghi/mượn `&!` ⇒ mọi `v[i]` của `Vec` trên đường tới gốc đi qua `as_mut_slice` (đòi chính `Vec` ghi
+    /// được, `place_mutable` kiểm). Bỏ sót một điểm gọi không mở lỗ: M6 từ chối mượn `&!`/ghi qua lát chia sẻ (FB-REBOR-1).
+    pub(crate) fn vec_index_for_write(&mut self, e: &Expr) {
+        if let ExprKind::Index { base, .. } = &e.kind {
+            if self.indexes_vec(base)
+                && let Some(bt) = self.types.get(&base.id).cloned()
+            {
+                let scope = self.scope.clone();
+                if let Ok(pick) =
+                    self.env
+                        .lookup_method(&mut self.infer, &bt, "as_mut_slice", &scope)
+                {
+                    self.record_pick(e.id, e.span, &pick);
+                    self.record_pick_site(e.id, &pick, false);
+                    self.vec_mut.insert(e.id);
+                }
+            }
+            self.vec_index_for_write(base);
+        }
+        if let ExprKind::Field { base, .. }
+        | ExprKind::Unary {
+            op: UnaryOp::Deref,
+            operand: base,
+        } = &e.kind
+        {
+            self.vec_index_for_write(base);
+        }
+    }
+
+    pub(crate) fn record_pick_site(&mut self, node: NodeId, pick: &Pick, method_syntax: bool) {
         let (target, generics) = match &pick.res {
             MethodRes::Impl {
                 impl_node,
@@ -458,6 +525,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             self_kind: pick.self_kind,
             derefs: pick.derefs,
             method_syntax,
+            unsize_recv: pick.unsize,
         };
         if let Some(slot) = self.sites.iter_mut().find(|(n, _)| *n == node) {
             slot.1 = site;
@@ -573,7 +641,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                 .and_then(|i| i.trait_ref.as_ref())
                 .is_some_and(|tr| tr.trait_def == ord),
         };
-        if !is_ord || pick.derefs != 0 || pick.self_kind != Some(SelfKind::Ref) {
+        if !is_ord || pick.derefs != 0 || pick.unsize || pick.self_kind != Some(SelfKind::Ref) {
             return false;
         }
         for (t, tr) in &pick.bounds {
@@ -623,6 +691,7 @@ impl<'e, 'a> Checker<'e, 'a> {
         };
         // phương thức `&!self` cần người nhận có thể thay đổi (D5)
         if pick.self_kind == Some(SelfKind::RefMut) {
+            self.vec_index_for_write(base);
             let recv = self.infer.resolve(&bt);
             let ok = match recv {
                 // V4-02. FB-TYXR-1: `derefs == 0` thì chỗ bị mượn là chính `base` (`Self` là kiểu tham chiếu), không phải chỗ nó trỏ tới.

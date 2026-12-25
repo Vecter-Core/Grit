@@ -244,7 +244,7 @@ pub fn check_program_with_edition(
     let mut names: Vec<String> = inputs.iter().map(|i| i.name.clone()).collect();
     names.sort();
     let file_names = names.clone();
-    let result = gt_stack::run_with_big_stack(|| run(&resolve, names));
+    let result = gt_stack::run_with_big_stack(|| run(&resolve, names, edition));
     match result {
         Ok(o) => Ok(TypesOutput {
             report: o.report,
@@ -287,8 +287,9 @@ struct Outputs {
     prelude_contracts: Vec<BodyRef>,
 }
 
-fn run(resolve: &ResolveOutput, names: Vec<String>) -> Outputs {
+fn run(resolve: &ResolveOutput, names: Vec<String>, edition: u32) -> Outputs {
     let mut env = Env::new(resolve, names);
+    env.edition = edition;
     env.index();
     env.collect();
     env.validate_impls();
