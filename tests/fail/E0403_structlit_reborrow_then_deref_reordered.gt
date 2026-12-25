@@ -1,0 +1,7 @@
+// expect: fail E0403
+// note: V3-15 với trường khai `&!'a u32`: `b: r` mượn lại `*r` trước, rồi `a: *r` đọc khi khoản mượn còn sống.
+▢ P<'a> { a: u32, b: &!'a u32 }
+ƒ bypass<'a>(r: &!'a u32) → P<'a> ! ∅ {
+  P { b: r, a: *r }
+}
+ƒ main() → u32 ! ∅ { 0u32 }

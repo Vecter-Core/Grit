@@ -93,6 +93,17 @@ pub(crate) fn cast_may_lose(from: &Ty, to: &Ty) -> bool {
     }
 }
 
+/// Các toán hạng của một biểu thức đứng ở điểm ép kiểu nào (quyết định chỗ kiểu `&!T` được mượn lại hay bị move).
+#[derive(Clone, Copy)]
+pub(crate) enum Operands<'x> {
+    /// đối số lời gọi: mượn lại, hai pha (ADR-C14)
+    Args,
+    /// trường khi dựng struct/biến thể: mượn lại ngay tại chỗ viết, chỉ ở trường KHAI kiểu `&!T` (như rustc: trường kiểu tham số `T` thì move)
+    Fields(&'x [bool]),
+    /// tuple, mảng, toán tử: move/copy
+    Plain,
+}
+
 impl Builder<'_> {
     // ---------------- tiện ích ----------------
 
@@ -344,6 +355,10 @@ impl Builder<'_> {
                 };
                 let l = b.user_var(id, *mutable, name.span)?;
                 let dest = Place::local(l);
+                if ty_ann.is_some() {
+                    // `y: &!T ≔ r;` với `r` là CHỖ kiểu `&!T`: mượn lại ngầm (ADR-023 §0.1)
+                    b.coerced_dest.insert(l);
+                }
                 // luật kéo dài tạm (ADR-020 §9): `x ≔ &V` / `&!V`, V không phải chỗ ⇒ tạm sống tới cuối khối
                 match &init.kind {
                     ExprKind::Unary {
@@ -371,11 +386,6 @@ impl Builder<'_> {
                         }
                         Ok(())
                     })?,
-                    // reborrow ngầm (ADR-023 §0.1): `y: &!T ≔ r;` với `r` là CHỖ kiểu `&!T`
-                    _ if ty_ann.is_some() && b.is_unique_ref_place(init)? => {
-                        let op = b.as_coerced_operand(init)?;
-                        b.assign(dest.clone(), Rvalue::Use(op));
-                    }
                     _ => b.expr_into(&dest, init)?,
                 }
                 b.push(StatementKind::FakeRead(FakeReadCause::LetInit, dest));
@@ -389,7 +399,11 @@ impl Builder<'_> {
                 // chỗ trước (kể cả kiểm chỉ số), rồi giá trị, rồi drop giá trị cũ, rồi ghi (semantics §3a)
                 let p = b.as_place(target)?;
                 let m = b.mark();
-                let rv = b.as_rvalue(value)?;
+                let rv = if b.is_unique_ref_place(value)? {
+                    Rvalue::Use(b.as_coerced_operand(value)?)
+                } else {
+                    b.as_rvalue(value)?
+                };
                 if !b.is_read_only(value) {
                     b.root_unchanged(&p, &m)?;
                     // giá trị có thể làm đổi gốc của chỗ đích (`s[i] ← { s ← …; x }`): kiểm biên lại theo trạng thái lúc GHI (FB-C20)
@@ -974,7 +988,8 @@ impl Builder<'_> {
     /// MƯỢN HAI PHA (như rustc, GÓI 12): ở điểm ép kiểu, reborrow ngầm `&!*r` của một BIẾN CỤC BỘ TRẦN `r: &!T` được tạo SAU các
     /// đối số đứng sau nó nếu chúng đều CHỈ ĐỌC (`step(st, st.pos + 1)`). Đúng §3a về giá trị: đối số sau không ghi được `r` nên
     /// con trỏ thu được y hệt; mọi khoản mượn vẫn cùng sống ở lời gọi nên xung đột thật (`f(st, st)`, `f(st, g(st))`) vẫn bị M6 bắt.
-    pub(crate) fn seq_operands(&mut self, es: &[&Expr], coerced: bool) -> R<Vec<Operand>> {
+    pub(crate) fn seq_operands(&mut self, es: &[&Expr], kind: Operands<'_>) -> R<Vec<Operand>> {
+        let call = matches!(kind, Operands::Args);
         let mut out: Vec<Option<Operand>> = Vec::with_capacity(es.len());
         let mut deferred = Vec::new();
         // V4-38e: hậu tố O(n) thay cho quét lại `later` ở mỗi toán hạng (n²/2 lời gọi `is_read_only`). `ro_suffix[i]` = mọi `es[j]`, j ≥ i, chỉ-đọc (`ro_suffix[n]` = đúng);
@@ -988,20 +1003,25 @@ impl Builder<'_> {
         }
         for (i, e) in es.iter().enumerate() {
             let (later_ro, later_nonlit) = (ro_suffix[i + 1], nonlit_suffix[i + 1]);
-            if coerced && i + 1 < n && later_ro && self.is_bare_local_unique_ref(e)? {
+            if call && i + 1 < n && later_ro && self.is_bare_local_unique_ref(e)? {
                 deferred.push(i);
                 out.push(None);
                 continue;
             }
+            let coerced = match kind {
+                Operands::Args => true,
+                Operands::Fields(unique) => unique[i],
+                Operands::Plain => false,
+            };
             let o = if coerced {
                 self.as_coerced_operand(e)?
             } else {
                 self.as_operand(e)?
             };
             let ty = self.ty_of(e)?;
-            // lời gọi (`coerced`): vị trí của tạm chụp là CHÍNH đối số (nhãn "giá trị bị move ở đây" vẫn trỏ vào `b` như trước khi có tạm); biểu thức dựng giá trị (tuple/mảng/struct):
+            // lời gọi: vị trí của tạm chụp là CHÍNH đối số (nhãn "giá trị bị move ở đây" vẫn trỏ vào `b` như trước khi có tạm); biểu thức dựng giá trị (tuple/mảng/struct):
             // giữ vị trí của cả biểu thức như trước (snapshot chẩn đoán không đổi)
-            out.push(Some(if coerced {
+            out.push(Some(if call {
                 self.with_at(e, |b| Ok(b.stabilize_with(o, &ty, later_ro, later_nonlit)))?
             } else {
                 self.stabilize_with(o, &ty, later_ro, later_nonlit)
@@ -1033,7 +1053,7 @@ impl Builder<'_> {
         )
     }
 
-    /// Toán hạng tại điểm ÉP KIỂU (đối số, `≔` có chú thích, `⏎`): một chỗ kiểu `&!T` được reborrow ngầm
+    /// Toán hạng tại điểm ÉP KIỂU (đối số, trường của struct literal, `≔` có chú thích, giá trị trả về): một chỗ kiểu `&!T` được reborrow ngầm
     /// (`&!*r`) thay vì move, như Rust — nếu không, `f(r); f(r)` là dùng-sau-move (ADR-023 §0.1, Q30).
     pub(crate) fn as_coerced_operand(&mut self, e: &Expr) -> R<Operand> {
         if let Some(unique) = self.unsize_target(e) {
@@ -1248,7 +1268,7 @@ impl Builder<'_> {
                 }
                 ExprKind::Tuple(v) => {
                     let es: Vec<&Expr> = v.iter().collect();
-                    let ops = b.seq_operands(&es, false)?;
+                    let ops = b.seq_operands(&es, Operands::Plain)?;
                     Ok(Rvalue::Aggregate(AggregateKind::Tuple, ops))
                 }
                 ExprKind::Array(v) => {
@@ -1256,7 +1276,7 @@ impl Builder<'_> {
                         return ice("literal mảng không có kiểu mảng");
                     };
                     let es: Vec<&Expr> = v.iter().collect();
-                    let ops = b.seq_operands(&es, false)?;
+                    let ops = b.seq_operands(&es, Operands::Plain)?;
                     Ok(Rvalue::Aggregate(AggregateKind::Array((**el).clone()), ops))
                 }
                 ExprKind::ArrayRepeat { value, .. } => {
@@ -1276,7 +1296,14 @@ impl Builder<'_> {
                     };
                     // đánh giá theo thứ tự VIẾT, rồi xếp theo thứ tự khai báo
                     let es: Vec<&Expr> = fields.iter().map(|f| &f.value).collect();
-                    let mut os = b.seq_operands(&es, false)?;
+                    let unique: Vec<bool> = fields
+                        .iter()
+                        .map(|f| {
+                            defs.iter()
+                                .any(|d| d.name == f.name.name && matches!(d.ty, Ty::Ref(true, _)))
+                        })
+                        .collect();
+                    let mut os = b.seq_operands(&es, Operands::Fields(&unique))?;
                     // V3-15: nếu thứ tự VIẾT khác thứ tự KHAI BÁO thì `Aggregate` đọc/move toán hạng theo thứ tự khai báo ⇒
                     // đảo thứ tự dùng (`Pair { b: s, a: s.x }` che E0401; `Pair { a: s.x, b: s }` bị E0401 oan). Chụp từng toán hạng
                     // vào tạm THEO THỨ TỰ VIẾT trước khi xếp lại.
@@ -1325,7 +1352,7 @@ impl Builder<'_> {
                     let Ty::Adt(d, args) = &ty else {
                         return ice("range không có kiểu Range");
                     };
-                    let mut ac = b.seq_operands(&[&**s, &**en], false)?;
+                    let mut ac = b.seq_operands(&[&**s, &**en], Operands::Plain)?;
                     let c = ac.remove(1);
                     let a = ac.remove(0);
                     let order = b.range_field_order(*d)?;
@@ -1342,7 +1369,15 @@ impl Builder<'_> {
                     {
                         let (ed, vi) = b.variant_of(d)?;
                         let es: Vec<&Expr> = args.iter().collect();
-                        let ops = b.seq_operands(&es, false)?;
+                        let Some(AdtKind::Enum(vs)) = b.db.adts.get(&ed).map(|a| &a.kind) else {
+                            return ice("biến thể của kiểu không phải enum");
+                        };
+                        let unique: Vec<bool> = vs[vi as usize]
+                            .fields
+                            .iter()
+                            .map(|t| matches!(t, Ty::Ref(true, _)))
+                            .collect();
+                        let ops = b.seq_operands(&es, Operands::Fields(&unique))?;
                         return Ok(Rvalue::Aggregate(
                             AggregateKind::Adt(ed, vi, Self::adt_args(&ty)),
                             ops,
@@ -1433,7 +1468,7 @@ impl Builder<'_> {
             return self.ord_cmp(op, &site, lhs, rhs);
         }
         if let Some(c) = cmp(op) {
-            let mut ab = self.seq_operands(&[lhs, rhs], false)?;
+            let mut ab = self.seq_operands(&[lhs, rhs], Operands::Plain)?;
             let b2 = ab.remove(1);
             let a = ab.remove(0);
             return Ok(Rvalue::BinaryOp(c, a, b2));
@@ -1452,7 +1487,7 @@ impl Builder<'_> {
                     B::SubSat => BinOp::SubSat,
                     _ => BinOp::MulSat,
                 };
-                let mut ac = self.seq_operands(&[lhs, rhs], false)?;
+                let mut ac = self.seq_operands(&[lhs, rhs], Operands::Plain)?;
                 let c = ac.remove(1);
                 let a = ac.remove(0);
                 Ok(Rvalue::BinaryOp(bo, a, c))
@@ -1465,7 +1500,7 @@ impl Builder<'_> {
                     B::Div => BinOp::Div,
                     _ => BinOp::Rem,
                 };
-                let mut ac = self.seq_operands(&[lhs, rhs], false)?;
+                let mut ac = self.seq_operands(&[lhs, rhs], Operands::Plain)?;
                 let c = ac.remove(1);
                 let a = ac.remove(0);
                 let Ty::Int(it) = ty else {
@@ -1850,7 +1885,7 @@ impl Builder<'_> {
                 end: Some(e),
                 inclusive,
             } => {
-                let mut v = self.seq_operands(&[lhs, &**s, &**e], false)?;
+                let mut v = self.seq_operands(&[lhs, &**s, &**e], Operands::Plain)?;
                 let hi = v.remove(2);
                 let lo = v.remove(1);
                 (lo, hi, *inclusive, v.remove(0))
@@ -1895,6 +1930,15 @@ impl Builder<'_> {
     pub(crate) fn expr_into(&mut self, dest: &Place, e: &Expr) -> R<()> {
         if self.unsize_target(e).is_some() {
             let o = self.as_operand(e)?;
+            self.assign(dest.clone(), Rvalue::Use(o));
+            return Ok(());
+        }
+        // đuôi hàm và `x: &!T ≔ …`, kể cả đuôi của nhánh: điểm ép kiểu như `⏎ self.out;`
+        if dest.projection.is_empty()
+            && self.coerced_dest.contains(&dest.local)
+            && self.is_unique_ref_place(e)?
+        {
+            let o = self.as_coerced_operand(e)?;
             self.assign(dest.clone(), Rvalue::Use(o));
             return Ok(());
         }
@@ -2045,7 +2089,7 @@ impl Builder<'_> {
             _ => BinOp::Mul,
         };
         let (none_i, some_i) = self.option_variants(*opt)?;
-        let mut ac = self.seq_operands(&[lhs, rhs], false)?;
+        let mut ac = self.seq_operands(&[lhs, rhs], Operands::Plain)?;
         let c = ac.remove(1);
         let a = ac.remove(0);
         let t = self.temp(Ty::Tuple(vec![el.clone(), Ty::Bool]));
@@ -2110,7 +2154,7 @@ impl Builder<'_> {
             // (ADR-022 §5: `x.consume(x.len())` hợp lệ — đối số đánh giá trước khi người nhận bị tiêu thụ)
             let es: Vec<&Expr> = args.iter().collect();
             let m = self.mark();
-            let mut ops = self.seq_operands(&es, true)?;
+            let mut ops = self.seq_operands(&es, Operands::Args)?;
             // MƯỢN HAI PHA (GÓI 12): autoref `&self`/`&!self` tạo SAU đối số (§3a) ⇒ đối số dạng CHỖ chép (`x.m(x.pos)`) phải được ĐỌC
             // trước autoref, không phải ở lệnh gọi (lúc `&!x` đã sống). Chụp vào tạm: giá trị y hệt, và M6 thấy đúng thứ tự.
             if matches!(
@@ -2173,7 +2217,7 @@ impl Builder<'_> {
             && args.len() == 1
         {
             let es: Vec<&Expr> = args.iter().collect();
-            let ops = self.seq_operands(&es, true)?;
+            let ops = self.seq_operands(&es, Operands::Args)?;
             let t = self.temp(Ty::Bool);
             self.assign(
                 Place::local(t),
@@ -2201,7 +2245,7 @@ impl Builder<'_> {
             }
         };
         let es: Vec<&Expr> = args.iter().collect();
-        let ops = self.seq_operands(&es, true)?;
+        let ops = self.seq_operands(&es, Operands::Args)?;
         let spans = args.iter().map(|a| a.span).collect();
         self.emit_call(dest, c, ops, spans, &ret_ty)
     }
@@ -2485,7 +2529,7 @@ impl Builder<'_> {
                         ..
                     } => {
                         // V3-31: thứ tự §3a — cận đầu phải được chụp nếu cận cuối có thể ghi/move nó
-                        let mut ac = self.seq_operands(&[&**s, &**e], false)?;
+                        let mut ac = self.seq_operands(&[&**s, &**e], Operands::Plain)?;
                         let h = ac.remove(1);
                         (ac.remove(0), h)
                     }
@@ -2646,7 +2690,7 @@ impl Builder<'_> {
             }
         };
         let el = Ty::Int(eit);
-        let mut ac = self.seq_operands(&[&**lo_e, &**hi_e], false)?;
+        let mut ac = self.seq_operands(&[&**lo_e, &**hi_e], Operands::Plain)?;
         let hi = ac.remove(1);
         let lo = ac.remove(0);
         self.assign(

@@ -80,6 +80,7 @@ E0402_param_two_unique_same_ref | E0402 | `&!*r` | [khoản mượn bắt đầu
 E0402_pass_two_live_refs | E0402 | `&!x` | [khoản mượn bắt đầu ở đây @ `&!x`] | hai khoản mượn duy nhất `&!` chồng nhau trên `x`: khoản mượn trước còn được dùng về sau
 E0402_q87_bind_unique_then_reborrow_unique | E0402 | `&!*p` | [khoản mượn bắt đầu ở đây @ `P { x, y } ↦ { q ≔ &!*p; *x ← 1; q.y }`] | hai khoản mượn duy nhất `&!` chồng nhau trên `p`: khoản mượn trước còn được dùng về sau
 E0402_reborrow_twice_through_ref | E0402 | `&!*r` | [khoản mượn bắt đầu ở đây @ `&!*r`] | hai khoản mượn duy nhất `&!` chồng nhau trên `r`: khoản mượn trước còn được dùng về sau
+E0402_reborrowed_field_twice | E0402 | `o` | [khoản mượn bắt đầu ở đây @ `o`] | hai khoản mượn duy nhất `&!` chồng nhau trên `o`: khoản mượn trước còn được dùng về sau
 E0402_same_call_two_unique | E0402 | `&!x` | [khoản mượn bắt đầu ở đây @ `&!x`] | hai khoản mượn duy nhất `&!` chồng nhau trên `x`: khoản mượn trước còn được dùng về sau
 E0402_same_field_twice | E0402 | `&!w.n` | [khoản mượn bắt đầu ở đây @ `&!w.n`] | hai khoản mượn duy nhất `&!` chồng nhau trên `w`: khoản mượn trước còn được dùng về sau
 E0402_struct_holding_unique_then_borrow | E0402 | `&!x` | [khoản mượn bắt đầu ở đây @ `&!x`] | hai khoản mượn duy nhất `&!` chồng nhau trên `x`: khoản mượn trước còn được dùng về sau
@@ -137,6 +138,7 @@ E0403_shared_held_over_loop_unique_inside | E0403 | `&!x` | [khoản mượn b�
 E0403_shared_live_then_unique | E0403 | `&!x` | [khoản mượn bắt đầu ở đây @ `&x`] | mượn duy nhất `&!` `x` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_struct_field_read_while_unique | E0403 | `w.n` | [khoản mượn bắt đầu ở đây @ `&!w`] | dùng/mượn chung `w` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
 E0403_struct_holding_shared_then_unique | E0403 | `&!x` | [khoản mượn bắt đầu ở đây @ `&x`] | mượn duy nhất `&!` `x` trong khi còn khoản mượn chung `&` đang được dùng về sau
+E0403_structlit_reborrow_then_deref_reordered | E0403 | `P { b: r, a: *r }` | [khoản mượn bắt đầu ở đây @ `r`] | dùng/mượn chung `r` trong khi còn khoản mượn duy nhất `&!` đang được dùng về sau
 E0403_text_bytes_alive_across_push_char | E0403 | `t.push_char('é')` | [khoản mượn bắt đầu ở đây @ `t.as_bytes()`] | mượn duy nhất `&!` `t` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_text_view_alive_across_push_str | E0403 | `t.push_str("def")` | [khoản mượn bắt đầu ở đây @ `t.as_str()`] | mượn duy nhất `&!` `t` trong khi còn khoản mượn chung `&` đang được dùng về sau
 E0403_text_view_alive_across_push_utf8 | E0403 | `t.push_utf8(&b[..])` | [khoản mượn bắt đầu ở đây @ `t.as_str()`] | mượn duy nhất `&!` `t` trong khi còn khoản mượn chung `&` đang được dùng về sau
@@ -352,6 +354,9 @@ E0406_move_in_branch_while_borrowed | E0406 | `eat(b)` | [khoản mượn bắt 
 E0406_move_payload_while_borrowed | E0406 | `Some(b) ↦ { eat(b); *Owned::get(a) }` | [khoản mượn bắt đầu ở đây @ `&o`] | move `o` ra trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_move_via_method_self_while_borrowed | E0406 | `b.take()` | [khoản mượn bắt đầu ở đây @ `&b`] | move `b` ra trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_move_while_borrowed | E0406 | `eat(b)` | [khoản mượn bắt đầu ở đây @ `&b`] | move `b` ra trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
+E0406_overwrite_enclosing_value_keeps_loan | E0406 | `t4.0 ← (1u32, 2u32);` | [khoản mượn bắt đầu ở đây @ `&!t4.0.1`] | gán vào `t4` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
+E0406_overwrite_other_field_keeps_loan | E0406 | `*t4.0 ← 1u32;` | [khoản mượn bắt đầu ở đây @ `&!*t4.0`] | gán vào `t4` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
+E0406_overwrite_pointee_keeps_loan | E0406 | `**s ← 1u32;` | [khoản mượn bắt đầu ở đây @ `&!**s`] | gán vào `s` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
 E0406_q87_bind_shared_then_overwrite_root | E0406 | `v ← E::C;` | [khoản mượn bắt đầu ở đây @ `&v`] | gán vào `v` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
 E0406_q87_bind_unique_then_overwrite_root | E0406 | `(*p).x ← 5;` | [khoản mượn bắt đầu ở đây @ `P { x, y } ↦ { (*p).x ← 5; *x }`] | gán vào `p` trong khi nó đang bị mượn (mượn duy nhất `&!`) và khoản mượn còn được dùng về sau
 E0406_self_field | E0406 | `n.next ← &n;` | [khoản mượn bắt đầu ở đây @ `&n`] | gán vào `n` trong khi nó đang bị mượn (mượn chung `&`) và khoản mượn còn được dùng về sau
@@ -382,3 +387,4 @@ E0407_static_moved_by_pattern | E0407 | `E::A(t) ↦ spend(t)` | [] | không th�
 E0407_static_passed_by_value_twice | E0407 | `S` | [] | không thể move ra khỏi biến tĩnh `■`: kiểu của nó không `Copy` và nó chỉ có một giá trị (chỉ được mượn, hoặc đọc phần `Copy`)
 E0407_static_secret_moved | E0407 | `K` | [] | không thể move ra khỏi biến tĩnh `■`: kiểu của nó không `Copy` và nó chỉ có một giá trị (chỉ được mượn, hoặc đọc phần `Copy`)
 E0407_tuple_field_via_ref | E0407 | `t.0` | [] | không thể move ra khỏi `t`: chỗ này nằm sau một tham chiếu/chỉ số/lát (chỉ được copy hoặc mượn)
+E0407_unique_ref_into_generic_field | E0407 | `Box1 { v: w.out }` | [] | không thể move ra khỏi `w`: chỗ này nằm sau một tham chiếu/chỉ số/lát (chỉ được copy hoặc mượn); muốn mượn lại thì viết `&!*<chỗ đó>`

@@ -1193,3 +1193,11 @@ Thêm `std::min_*` và `std::max_*` cho `i32`, `i64`, `u64`, `usize`. Kết qu�
 Người thực thi (họ mô hình khác) viết `tomlq`, `mdhtml`, `minisql`, `sheet`, `huff`, `graphq`, `glex`, `gexpr` để tìm chỗ khó dùng. Mỗi chương trình có bản tham chiếu Python hoặc Rust độc lập.
 `glex` tách từ mã Grit giống hệt `gt-lexer` trên 1.888 tệp của kho và 2.000 biến dạng, ở cả hai edition (kiểm lại độc lập). `sheet`, `huff`, `graphq`: 1.129 ca khớp Python ở hai hồ sơ.
 Từ đó sinh ra LOOPDEF, FIELDBOUND, REGFIELD và LIBQ (`lib/toml`, chia có kiểm, `contains` cho lát). Các chỗ còn khó ghi ở `docs/LIB_BLOCKERS.md`.
+
+### REBORROW (2026-12-25) — mượn lại ngầm ở mọi điểm ép kiểu; gán đè con trỏ gỡ khoản vay
+
+Nguồn: các ca bác nhầm còn lại của `borrow_rustc_diff.py`. `ƒ slot(&!self) → &!u32 { self.to }` bị E0407 trong khi `⏎ self.to;` thì qua; `self.rest ← &self.rest[1..]; self.step();` bị E0403. Hai mẫu này có trong gần như mọi bộ phân tích. Luật ở ADR-023 §17.
+Đo bằng cùng bốn hạt (1, 3, 61, 62; 4.800 chương trình): rustc nhận 2.255, Grit bác nhầm 9 (0,4%), 0 nghi sót. Chỉ có mượn lại mà chưa có gỡ khoản vay thì bác nhầm 23. `check --json` của 1.908 tệp có sẵn: không tệp nào đổi phán quyết.
+E0407 trên một chỗ kiểu `&!T` nay chỉ cách viết `&!*<chỗ đó>`.
+`E0401_structlit_move_then_deref_reordered` đổi trường sang kiểu tham số `T` để vẫn canh thứ tự move; ca trường `&!'a u32` nay là E0403, có mẫu riêng. GLIR của 7 mẫu cũ đổi (đuôi hàm thêm một lần mượn lại).
+`tools/mut.py` chép thêm `tools/` vào bản sao, để test gọi công cụ chạy được.

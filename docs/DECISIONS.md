@@ -499,6 +499,12 @@ Thay "implied bounds KHÔNG dùng" của §11. Kiểu `&'b T` chỉ có nghĩa k
 
 Lỗ đã biết của Rust (rust-lang/rust#25860, nghịch biến của kiểu hàm làm mất lời hứa) không áp được ở đây vì điểm 3.
 
+### 17. Mượn lại ngầm và gỡ khoản vay khi gán đè (2026-12-25, kiến trúc sư, Giang có thể đảo)
+
+**Mượn lại ngầm** (mở rộng §0.1): một chỗ kiểu `&!T` được mượn lại `&!*chỗ` thay vì move ở mọi điểm mà rustc cũng ép kiểu: đối số, `⏎ e;` và đuôi hàm, vế phải của `←`, `x: &!T ≔ …`, trường khai kiểu `&!T` khi dựng struct hay biến thể; kể cả ở đuôi của nhánh `⎇`/`⌥`/khối. Trường khai kiểu tham số `T`, tuple, mảng và `x ≔ r;` không chú thích vẫn move (E0401/E0407 như cũ).
+
+**Gỡ khoản vay:** gán đè một chỗ (không chỉ biến trần) làm mọi khoản vay đi qua một `*` nằm SAU chỗ đó hết hiệu lực, vì con trỏ cũ không còn ở đó: `self.rest ← &self.rest[1..]; self.step();`. Chỉ khi mọi nấc của chỗ đích chắc chắn trùng (trường, biến thể, `*`); có chỉ số hay lát thì không gỡ. Khoản vay của chính dữ liệu bị ghi (`r ≔ &!**s; **s ← 1;`) vẫn là E0406.
+
 ## ADR-024 — M6: oracle động, độ phủ bộ sinh, tấn công hai phía (theo lệnh của Giang 2026-10-06; ADR-023 §10b)
 **Phạm vi:** công cụ TEST ngoài TCB, trong `crates/gt-borrowck/tests/` (`support/oracle.rs`, `support/progen.rs`, `oracle.rs`). Độc lập với mã phân tích của borrowck: không dùng `gt-borrowck`, `gt-dataflow`, liveness/tập khoản vay tĩnh; chỉ đọc cấu trúc MIR của `gt-mir`.
 

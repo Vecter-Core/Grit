@@ -81,6 +81,7 @@ fn main::early(_1: &!P, _2: bool) -> &!P {
     let _2: bool; // arg `c`
     let mut _3: (); // temp
     let mut _4: &!P; // temp; regions '#2
+    let mut _5: &!P; // temp; regions '#4
     bb0: {
         StorageLive(_3);
         switchInt(copy _2) -> [0: bb2, otherwise: bb1];
@@ -99,7 +100,10 @@ fn main::early(_1: &!P, _2: bool) -> &!P {
     }
     bb3: {
         StorageDead(_3);
-        _0 = move _1;
+        StorageLive(_5);
+        _5 = &!(*_1) /*b1*/;
+        _0 = move _5;
+        StorageDead(_5);
         return;
     }
 }

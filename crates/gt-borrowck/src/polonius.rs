@@ -184,9 +184,9 @@ pub(crate) fn loan_live(g: &Gen<'_>, pts: &Points, live: &[BitSet]) -> LoanLive 
     // vay và giết theo điểm
     let mut issued: Vec<Vec<(usize, usize)>> = vec![Vec::new(); n];
     let mut killed: Vec<BitSet> = (0..n).map(|_| BitSet::empty(nloans)).collect();
-    let kill_deref = |k: &mut BitSet, l: Local| {
+    let kill = |k: &mut BitSet, dst: &Place| {
         for (i, b) in body.borrows.iter().enumerate() {
-            if b.place.local == l && b.place.has_deref() {
+            if crate::check::overwritten(&b.place, dst) {
                 k.insert(i);
             }
         }
@@ -206,17 +206,16 @@ pub(crate) fn loan_live(g: &Gen<'_>, pts: &Points, live: &[BitSet]) -> LoanLive 
                                 killed[p].insert(i);
                             }
                         }
-                    } else if dst.projection.is_empty() || mutant("kill_proj") {
-                        kill_deref(&mut killed[p], dst.local);
+                    } else if mutant("kill_proj") {
+                        kill(&mut killed[p], &Place::local(dst.local));
+                    } else {
+                        kill(&mut killed[p], dst);
                     }
                     if let Rvalue::Ref(bid, ..) = rv {
                         let i = bid.index();
                         let bd = &body.borrows[i];
                         // `r ← &!*r`: ghi đè `r` diệt luôn khoản vừa tạo (cùng thứ tự với LoanScope)
-                        if !(dst.projection.is_empty()
-                            && bd.place.local == dst.local
-                            && bd.place.has_deref())
-                        {
+                        if !crate::check::overwritten(&bd.place, dst) {
                             issued[p].push((bd.region.0 as usize, i));
                         }
                     }
@@ -233,14 +232,13 @@ pub(crate) fn loan_live(g: &Gen<'_>, pts: &Points, live: &[BitSet]) -> LoanLive 
         }
         if let Some(t) = &bb.terminator
             && let TerminatorKind::Call { dest, .. } = &t.kind
-            && dest.projection.is_empty()
             && !mutant("nocallkill")
         {
             let p = pts.idx(Location {
                 block: b,
                 statement: bb.statements.len(),
             });
-            kill_deref(&mut killed[p], dest.local);
+            kill(&mut killed[p], dest);
         }
     }
     // khoản vay theo origin: điểm cố định
