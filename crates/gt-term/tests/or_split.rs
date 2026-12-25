@@ -106,3 +106,27 @@ fn six_disjunction_loops_still_fit_the_ghost_budget() {
     f += "}";
     assert_eq!(codes(&f), Vec::<String>::new(), "{f}");
 }
+
+// trần 200 khối chép thêm: thân nhỏ hơn thì được tách, lớn hơn thì không
+#[test]
+fn the_copied_body_size_is_capped() {
+    let loop_with = |ifs: usize| {
+        let pad = "⎇ k > 0u64 { } ⇝ { } ".repeat(ifs);
+        format!(
+            "{DECLS} ⟳ i < n ∨ j < m ↓ (n - i) + (m - j) {{ {pad}⎇ i < n {{ i ← i + 1u64; }} ⇝ {{ j ← j + 1u64; }} }} }}"
+        )
+    };
+    assert_eq!(codes(&loop_with(30)), Vec::<String>::new());
+    assert_eq!(codes(&loop_with(120)), vec!["E0702"]);
+}
+
+// đường đi tắt bằng `⊡` trong thân đã tách vẫn là cạnh lùi phải giảm
+#[test]
+fn a_continue_that_skips_progress_is_rejected() {
+    for f in [
+        "⟳ i < n ∨ j < m ↓ (n - i) + (m - j) { ⎇ i < n { i ← i + 1u64; ⊡; } ⊡; }",
+        "⟳ i < n ∨ j < m ↓ (n - i) + (m - j) { ⎇ k > 0u64 { ⊡; } ⎇ i < n { i ← i + 1u64; } ⇝ { j ← j + 1u64; } }",
+    ] {
+        assert_eq!(codes(&format!("{DECLS} {f} }}")), vec!["E0702"], "{f}");
+    }
+}
