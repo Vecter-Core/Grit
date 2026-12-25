@@ -1760,7 +1760,7 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Quyết định.**
 1. (M7) `StorageDead` của tạm là đích của `/`, `%` mà còn được một định nghĩa khác nhắc tới thì không quên. `StorageLive`/phép gán kế tiếp vẫn quên như cũ.
-2. (M8) Vòng không có `↓`: điều kiện `a < x / c` hoặc `a <= x / c` (`c` là literal ≥ 1) thêm ứng viên `x − a` (`+1` cho `<=`). Chỉ là ứng viên, M7 vẫn phải chứng minh.
+2. (M8) Vòng không có `↓`: điều kiện mà vế phải là `x / c` thêm ứng viên `x − a`. Chỉ là ứng viên, M7 vẫn phải chứng minh giảm và không âm.
 
 **Vì sao đúng.** (1) sự kiện về giá trị cuối của tạm vẫn đúng cho tới khi nó được gán lại. (2) ứng viên không mang thẩm quyền chứng minh.
 

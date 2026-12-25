@@ -40,6 +40,8 @@ fn a_quotient_in_the_condition_bounds_the_counter() {
         "ƒ f(n: u64) → u64 ! ∅ { μi ≔ 0u64; ⟳ i < n / 2u64 { i ← i + 1u64; } i }",
         "ƒ f(n: u64) → u64 ! ∅ ⊳ n < 100u64 { μi ≔ 0u64; ⟳ i <= n / 3u64 ↓ n + 1u64 - i { i ← i + 1u64; } i }",
         "ƒ f(xs: &![u32]) ! ∅ { n ≔ xs.len(); μi ≔ 0usize; ⟳ i < n / 2usize { t ≔ xs[i]; xs[i] ← xs[n - 1usize - i]; xs[n - 1usize - i] ← t; i ← i + 1usize; } }",
+        // có định nghĩa khác (phép so không nhắc thương) cùng sống lúc tạm chết
+        "ƒ f(n: u64, k: u64) → u64 ! ∅ { μi ≔ 0u64; ⟳ i < k ∧ i < n / 2u64 ↓ n - i { i ← i + 1u64; } i }",
     ] {
         assert_eq!(codes(&program(f)), Vec::<String>::new(), "{f}");
     }
