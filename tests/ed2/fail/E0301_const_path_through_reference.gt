@@ -1,0 +1,5 @@
+// expect: fail E0301
+// note: ADR-P2-18. Hằng viết qua đường dẫn cũng như hằng trần và literal: không khớp xuyên `&` (ADR-040).
+▦ lim { ◈ □ TOP: u8 ≔ 255u8; }
+ƒ f(x: &u8) → u64 ! ∅ { ⌥ x { lim::TOP ↦ 1u64, _ ↦ 0u64 } }
+ƒ main() → u64 ! ∅ { f(&255u8) }
