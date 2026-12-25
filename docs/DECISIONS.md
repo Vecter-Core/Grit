@@ -1876,3 +1876,5 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 **Còn thiếu (đo được, chưa sửa).** `⟳ i < a.len() ∨ j < b.len()` mà thân KHÔNG đọc hay ghi phần tử nào vẫn bị bác kể cả khi viết `↓` (đã vậy từ ADR-M8-12); lưu `a.len()`, `b.len()` vào biến trước vòng thì qua.
 
 Cùng loại: `(a ∨ b) ∧ h < k ∧ g < k` (vế `∨` đứng trước HAI vế so sánh) có thể không qua vì chỉ tách điểm hợp đầu tiên; đổi thứ tự vế thì qua. Chỉ là độ chính xác.
+
+**Đột biến** (`docs/MUT_M8_13.jsonl`): 25 chết, 2 sống, 1 không biên dịch. Hai con sống ở `all_discharged` tương đương: `↓` người viết chỉ có một ứng viên.
