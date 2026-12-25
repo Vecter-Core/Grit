@@ -69,3 +69,18 @@ fn drop_glue_too_large_to_build_is_rejected_instead_of_exhausting_memory() {
         Some(1)
     );
 }
+
+#[test]
+fn a_secret_of_an_exponentially_wide_type_is_checked_quickly() {
+    let n = 40;
+    let src = format!(
+        "▢ P<T> {{ a: T, b: T }}\n▢ D {{ v: u64 }}\n⊐ Drop for D {{ ƒ drop(&!self) ! ∅ {{ }} }}\n\
+         ƒ f(s: Secret<{}u64{}>) ! ∅ {{ }}\nƒ main() ! ∅ {{ }}\n",
+        "P<".repeat(n),
+        ">".repeat(n)
+    );
+    assert_eq!(
+        check_within("secret_wide", &src, Duration::from_secs(5)),
+        Some(0)
+    );
+}
