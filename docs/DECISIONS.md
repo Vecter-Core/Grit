@@ -1844,5 +1844,7 @@ Nhận xét: (1) nâng giới hạn không làm ca 48 vòng qua được trong 1
 
 **Thời gian check** (release, container 4 nhân đang tải, một lần đo): 6 vòng 0,5 → 0,8 s; 6 vòng mỗi vòng 20 rẽ nhánh 2,5 → 5,7 s; 1 vòng 60 rẽ nhánh 0,23 → 0,48 s; hàm quá 24 biến bóng không đổi. Bản đầu (mỗi vòng một lượt) tốn 70 s thay vì 3 s ở 32 vòng.
 
+**Đột biến** (`docs/MUT_M8_12.jsonl`): 42 chết, 8 sống, 7 không biên dịch. Tám con sống không đổi tính đúng: hai ở bộ lọc điểm hợp (chỉ độ chính xác), hai ở biên trần 200 khối (CHƯA KIỂM bằng test), một ở phép phòng thủ `ways` nằm trong phần chép, ba chỉ đổi chi phí (chạy lại thừa).
+
 **Đo.** 1851 tệp `.gt`: không phán quyết nào đổi, một thông báo đổi. Test `gt-term/tests/or_split.rs` (5 ca qua, 6 ca bị bác). Săn ngẫu nhiên: xem báo cáo của luồng; chỉ là kiểm thử, KHÔNG phải chứng minh.
 
