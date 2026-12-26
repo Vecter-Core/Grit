@@ -116,3 +116,28 @@ fn contracts_inside_nested_generic_calls_and_generic_impls_see_the_right_impl() 
         expect(&format!("{f}{}", main_call(&call)), passes);
     }
 }
+
+#[test]
+fn a_contract_declared_on_a_trait_method_may_use_the_impl_type_parameter() {
+    // thành viên có hợp đồng chỉ gọi được trên kiểu cụ thể (qua tham số kiểu bị E0901)
+    let f = "⊏ Tr { ƒ f(&self) → u32 ! ∅ ⊳ self.ready(); ƒ g(&self) → u32 ! ∅ ⊲ self.ready(); ƒ ready(&self) → bool ! ∅; }\n\
+             ▢ H<T> { x: T }\n\
+             ⊐<T: S> Tr for H<T> { ƒ f(&self) → u32 ! ∅ ⊳ self.ready() { 1u32 } ƒ g(&self) → u32 ! ∅ ⊲ self.ready() { 1u32 } ƒ ready(&self) → bool ! ∅ { self.x.ok() } }\n";
+    for (v, passes) in [(0u32, true), (7u32, false)] {
+        for use_it in ["h.f()", "h.g()"] {
+            let call = format!("h ≔ H {{ x: W {{ v: {v}u32 }} }}; {use_it}");
+            expect(&format!("{f}{}", main_call(&call)), passes);
+        }
+    }
+}
+
+#[test]
+fn a_postcondition_on_a_method_of_a_generic_impl_builds_and_is_checked() {
+    let f = "▢ H<T> { x: T }\n⊐<T> H<T> { ƒ k(&self, n: u32) → u32 ! ∅ ⊲ result < 3u32 { n } ƒ m<U>(&self, n: u32, u: U) → u32 ! ∅ ⊲ result < 3u32 { n } }\n";
+    for (n, passes) in [(1u32, true), (7u32, false)] {
+        for use_it in [format!("h.k({n}u32)"), format!("h.m({n}u32, true)")] {
+            let call = format!("h ≔ H {{ x: 0u32 }}; {use_it}");
+            expect(&format!("{f}{}", main_call(&call)), passes);
+        }
+    }
+}
