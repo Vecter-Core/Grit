@@ -490,3 +490,19 @@ fn a_wide_match_matrix_is_bounded_in_memory() {
     let r = gritc_check("wide_matrix", &src, 2, 1_572_864, 60);
     assert_red_with(&r, "E0305", "ma trận rộng");
 }
+
+/// FB-QUAD-1: mỗi phép gán duyệt lại mọi định nghĩa làm `check` bậc hai theo số câu (8.000 câu mất hơn 60 s ở release).
+#[cfg(unix)]
+#[test]
+fn a_function_with_thousands_of_statements_is_checked_quickly_fb_quad_1() {
+    let stmts: String = (0..8000).map(|i| format!("a{i} ≔ x;\n")).collect();
+    let src = format!("ƒ f(x: u64) ! ∅ {{\n{stmts}}}\nƒ main() ! ∅ {{ }}\n");
+    let r = gritc_check("quad1", &src, 2, 4_194_304, 30);
+    assert!(!r.timed_out, "quá đồng hồ");
+    assert_eq!(
+        r.code,
+        Some(0),
+        "{}",
+        r.out.chars().take(300).collect::<String>()
+    );
+}
