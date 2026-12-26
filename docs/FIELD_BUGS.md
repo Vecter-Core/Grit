@@ -1618,3 +1618,10 @@ Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc c
 - **Tái hiện:** thêm một ghi chú ở tầng kiểu (bản thử `N0301`) thì chương trình dùng-sau-khi-move được báo `green`.
 - **Gốc:** các cổng hỏi "có chẩn đoán nào không" thay vì "có lỗi ĐỎ không" (`gt-mir`, `gt-borrowck`, `gt-oblig/driver.rs`, `gt-types` lib.rs và check/mod.rs).
 - **Test:** `gt-borrowck/tests/diag_gate.rs`, `gt-oblig/tests/diag_gate.rs`. Ba cổng trong `gt-types` chưa có test riêng (không chèn được từ ngoài).
+
+## FB-GLUE-1 — `check` xanh nhưng `run`/`build` lỗi nội bộ khi instance generic vượt trần drop glue (2026-12-26, đã sửa)
+- **Mức:** chẩn đoán sai chỗ (mã 2). Không nhận sai.
+- **Tái hiện:** `tests/fail/E0318_generic_instance_glue.gt`.
+- **Gốc:** trần `MAX_GLUE_NODES` (gt-types/db.rs) áp trên kiểu cụ thể, nhưng `check` chỉ dựng glue cho thân đa hình.
+- **Sửa:** `gt-dataflow` kiểm thêm từng instance; trần nâng 100.000 → 150.000 để giữ kiểu cần 131.000 nút mà bản chưa có trần vẫn chạy.
+- **Còn lại:** kiểu cần 262.000 nút trở lên trước đây dựng được (46 s, 1,3 GB) nay bị từ chối E0318. Chủ ý: chi phí LLVM tăng quá tuyến tính.

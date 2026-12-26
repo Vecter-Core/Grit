@@ -96,8 +96,9 @@ impl Glue {
     }
 }
 
-/// Trần số nút kiểu hợp phải đi qua để dựng một drop glue.
-const MAX_GLUE_NODES: u32 = 100_000;
+/// Trần số nút kiểu hợp phải đi qua để dựng một drop glue. Đặt theo chi phí đo được của backend LLVM (release): 131 nghìn nút (`P^16<D>`)
+/// dựng 5 s, 370 MB; 262 nghìn nút dựng 46 s, 1,3 GB. Bản chưa có trần nhận cả hai.
+const MAX_GLUE_NODES: u32 = 150_000;
 
 /// Trạng thái một lần dựng glue: kiểu đã biết là không có glue, và số nút đã đi.
 #[derive(Default)]
