@@ -228,6 +228,9 @@ fn find_main(bodies: &[Body]) -> R<&Body> {
 }
 
 /// Một instance đơn hình hoá.
+/// Struct nhiều ô lá hơn ngưỡng này được đặt tên trong IR (xem `struct_of`).
+const NAMED_STRUCT_WEIGHT: u64 = 64;
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Inst {
     node: NodeId,
@@ -359,6 +362,8 @@ struct Cg<'ctx, 'a> {
     layout_memo: std::cell::RefCell<gt_layout::LayoutMemo>,
     /// V4-38: trọng số ô theo kiểu (trần đối tượng `gt_layout::MAX_OBJECT`)
     weight_memo: std::cell::RefCell<gt_layout::WeightMemo>,
+    /// struct lớn đã đặt tên, khoá theo kiểu vô danh cùng trường (LLVM đã hợp nhất kiểu vô danh).
+    named_structs: std::cell::RefCell<std::collections::HashMap<usize, StructType<'ctx>>>,
     /// V4-38c: trọng số ô của KIỂU LLVM (cùng hàm với bộ quét `ssa_agg`; khoá = con trỏ kiểu) — quyết định đường `memmove` cho giá trị `w > MAX_SSA_AGGREGATE_WEIGHT`
     llvm_weight_memo: std::cell::RefCell<std::collections::HashMap<usize, Option<u64>>>,
 }
@@ -427,6 +432,7 @@ pub fn compile(
         ty_memo: std::cell::RefCell::new(BTreeMap::new()),
         layout_memo: std::cell::RefCell::new(gt_layout::LayoutMemo::new()),
         weight_memo: std::cell::RefCell::new(gt_layout::WeightMemo::new()),
+        named_structs: std::cell::RefCell::new(std::collections::HashMap::new()),
         llvm_weight_memo: std::cell::RefCell::new(std::collections::HashMap::new()),
     };
 
@@ -875,7 +881,27 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             .iter()
             .map(|t| self.lower_ty(t))
             .collect::<R<Vec<_>>>()?;
-        Ok(self.ctx.struct_type(&fs, false))
+        Ok(self.struct_of(&fs))
+    }
+
+    /// Kiểu struct của các trường `fs`. Struct LỚN được đặt tên (mỗi danh sách trường một lần): kiểu vô danh in lặp lại toàn bộ cấu trúc ở mọi
+    /// chỗ, nên `P<P<…>>` hai trường sinh IR văn bản cỡ 2^tầng (IR Guard và băm chứng thực đọc IR văn bản) và `build` treo (FB-BIGTY-1).
+    fn struct_of(&self, fs: &[BasicTypeEnum<'ctx>]) -> StructType<'ctx> {
+        let anon = self.ctx.struct_type(fs, false);
+        // Lớn, hoặc không đếm được số lá (`None`): đặt tên.
+        let w = crate::ssa_agg::weight(anon.into(), &mut self.llvm_weight_memo.borrow_mut());
+        if matches!(w, Some(w) if w <= NAMED_STRUCT_WEIGHT) {
+            return anon;
+        }
+        let key = gt_llvm::inkwell::types::AsTypeRef::as_type_ref(&anon) as usize;
+        if let Some(t) = self.named_structs.borrow().get(&key) {
+            return *t;
+        }
+        let n = self.named_structs.borrow().len();
+        let t = self.ctx.opaque_struct_type(&format!("gt.big.{n}"));
+        t.set_body(fs, false);
+        self.named_structs.borrow_mut().insert(key, t);
+        t
     }
 
     /// Kiểu LLVM của một kiểu Grit ĐÃ CỤ THỂ. Gặp thứ chưa hỗ trợ ⇒ `Unsupported`.
@@ -928,7 +954,7 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             Ty::Never => self.unit_type(),
             Ty::Tuple(v) => {
                 let fs = v.iter().map(|t| self.lower_ty(t)).collect::<R<Vec<_>>>()?;
-                self.ctx.struct_type(&fs, false).into()
+                self.struct_of(&fs).into()
             }
             Ty::Array(e, n) => {
                 let n = u32::try_from(*n).or_else(|_| unsupported("mảng quá lớn"))?;

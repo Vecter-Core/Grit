@@ -908,16 +908,24 @@ impl TypeDb {
         if !self.secret_used {
             return false;
         }
-        self.contains_lang(ty, Lang::Secret, true, 0)
+        self.contains_lang(ty, Lang::Secret, true, 0, &mut HashSet::new())
     }
 
     /// `ty` (đã CỤ THỂ) có chứa `Secret` không — để backend quyết định xoá theo kiểu đã thế.
     #[must_use]
     pub fn contains_secret(&self, ty: &Ty) -> bool {
-        self.contains_lang(ty, Lang::Secret, false, 0)
+        self.contains_lang(ty, Lang::Secret, false, 0, &mut HashSet::new())
     }
 
-    fn contains_lang(&self, ty: &Ty, l: Lang, params: bool, depth: u32) -> bool {
+    /// `clean`: các `(ADT, độ sâu)` đã xét xong và không chứa `l`. Không nhớ thì `P<P<…>>` với hai trường `T` tốn 2^n.
+    fn contains_lang(
+        &self,
+        ty: &Ty,
+        l: Lang,
+        params: bool,
+        depth: u32,
+        clean: &mut HashSet<(Ty, u32)>,
+    ) -> bool {
         if depth > 64 {
             return true;
         }
@@ -925,9 +933,12 @@ impl TypeDb {
             Ty::Param(_) | Ty::Infer(_) => params,
             Ty::Tuple(v) => v
                 .iter()
-                .any(|t| self.contains_lang(t, l, params, depth + 1)),
-            Ty::Array(t, n) => *n > 0 && self.contains_lang(t, l, params, depth + 1),
+                .any(|t| self.contains_lang(t, l, params, depth + 1, clean)),
+            Ty::Array(t, n) => *n > 0 && self.contains_lang(t, l, params, depth + 1, clean),
             Ty::Adt(d, args) => {
+                if clean.contains(&(ty.clone(), depth)) {
+                    return false;
+                }
                 let Some(adt) = self.adts.get(d) else {
                     return true;
                 };
@@ -948,9 +959,13 @@ impl TypeDb {
                         .flat_map(|v| v.fields.iter().map(|f| subst_with(f, &adt.generics, args)))
                         .collect(),
                 };
-                fields
+                let found = fields
                     .iter()
-                    .any(|t| self.contains_lang(t, l, params, depth + 1))
+                    .any(|t| self.contains_lang(t, l, params, depth + 1, clean));
+                if !found {
+                    clean.insert((ty.clone(), depth));
+                }
+                found
             }
             _ => false,
         }

@@ -1684,3 +1684,9 @@ Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc c
 - **Bằng chứng:** diff không đụng `tools/`; test chỉ chạy trên kho git tạm; windows-core của 896c9cf2 xanh. Chạy lại job đỏ một lần thì xanh (cùng mã).
 - **Sửa một phần:** `gate.sh` in đủ đầu ra của unittest đỏ. Đỏ lần sau thì đọc lỗi và sửa gốc.
 
+## FB-BIGTY-1 — `check` xanh nhưng `build` treo với struct generic nhân đôi (2026-12-26, đã sửa)
+- **Mức:** treo compiler. Không nhận sai.
+- **Tái hiện:** `▢ P<T> { a: T, b: T }`, chuỗi `f0 → f1 → … → f31` không đệ quy, mỗi tầng gọi tầng sau với `P { a: x, b: x }`. Tầng 22: 44 giây, 1,4 GB; tầng 31: không kết thúc.
+- **Gốc:** (1) `TypeDb::contains_lang` bung mọi trường, không nhớ (2^tầng); (2) codegen hạ struct vô danh, IR văn bản in lặp toàn bộ cấu trúc và IR Guard cùng băm chứng thực đọc văn bản đó.
+- **Sửa:** nhớ kết quả theo `(ADT, độ sâu)`; struct hơn 64 ô lá được đặt tên (`%gt.big.N`). Quá trần đối tượng thì vẫn là lỗi sẵn có "kiểu quá lớn" ở `build` (V4-38, `check` vẫn xanh). Test: `gt-driver/tests/nested_generic_struct.rs`.
+- **Còn lại:** đối tượng dưới trần nhưng rất lớn (ví dụ 256 MB) vẫn dựng được rồi hết ngăn xếp lúc chạy (LLVM) hoặc hết bộ nhớ (thông dịch).
