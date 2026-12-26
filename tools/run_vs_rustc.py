@@ -423,7 +423,13 @@ def run(gritc, out, suite, seed, risky):
     q = subprocess.run(["rustc", "--edition", "2021", "-A", "warnings", "-o", exe, rs], capture_output=True, text=True)
     if q.returncode:
         return "rustc-reject", q.stderr[:900]
-    q = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+    try:
+        q = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return "timeout-rustc", ""
+    # chỉ mã 70 (hàm `ab`) là abort chủ đích; panic hay tín hiệu của bản Rust là lỗi bộ sinh, không được tính là khớp
+    if q.returncode not in (0, 70):
+        return "rust-crash", q.stderr[:900]
     want = "abort" if q.returncode else q.stdout.strip()
     got = []
     for backend in ("interpreter", "llvm"):
@@ -454,13 +460,15 @@ def main():
     ap.add_argument("--risky", action="store_true")
     ap.add_argument("--keep")
     a = ap.parse_args()
+    if a.count < 1:
+        ap.error("--count phải ≥ 1: không chạy ca nào thì không được tính là đạt")
     out = a.keep or tempfile.mkdtemp(prefix="run_vs_rustc_")
     os.makedirs(out, exist_ok=True)
     count, seen, found = collections.Counter(), collections.Counter(), 0
     for seed in range(a.start, a.start + a.count):
         kind, detail = run(a.gritc, out, a.suite, seed, a.risky)
         count[kind] += 1
-        static = kind.startswith("grit-E06") and a.suite == "num"
+        static = kind in ("grit-E0601", "grit-E0602", "grit-E0604") and a.suite == "num"
         if not kind.startswith("ok") and not static:
             found += 1
             if seen[kind] < 2:
@@ -468,6 +476,9 @@ def main():
                 print("== seed", seed, kind, detail, flush=True)
     print(dict(count))
     print("thư mục:", out)
+    # gritc bác tĩnh mọi ca thì chẳng so được gì
+    if not count["ok"] and not count["ok-abort"]:
+        found += 1
     sys.exit(1 if found else 0)
 
 
