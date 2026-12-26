@@ -994,7 +994,9 @@ impl Parser {
             let docs = self.parse_docs();
             let vname = self.parse_ident("tên biến thể")?;
             let mut fields = Vec::new();
-            if self.eat(&TokenKind::LParen) {
+            if self.at(&TokenKind::LBrace) {
+                self.named_variant_fields();
+            } else if self.eat(&TokenKind::LParen) {
                 loop {
                     if self.at(&TokenKind::RParen) {
                         break;
@@ -1024,6 +1026,28 @@ impl Parser {
             generics,
             variants,
         }))
+    }
+
+    /// `V { a: T }`: chưa có trong ngôn ngữ. Báo MỘT lỗi kèm cách viết, rồi bỏ qua cả nhóm ngoặc để không sinh lỗi dây chuyền.
+    fn named_variant_fields(&mut self) {
+        let span = self.span_here();
+        self.error_at(
+            span,
+            "biến thể có trường đặt tên chưa có: viết `V(T1, T2)`, hoặc khai `▢ S { … }` rồi `V(S)`"
+                .into(),
+        );
+        let mut depth = 0usize;
+        loop {
+            if self.at(&TokenKind::LBrace) {
+                depth += 1;
+            } else if self.at(&TokenKind::RBrace) {
+                depth = depth.saturating_sub(1);
+            }
+            self.bump();
+            if depth == 0 || self.at(&TokenKind::Eof) {
+                break;
+            }
+        }
     }
 
     fn parse_trait(&mut self) -> PResult<ItemKind> {

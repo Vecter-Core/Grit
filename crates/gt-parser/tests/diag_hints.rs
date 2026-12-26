@@ -66,3 +66,14 @@ fn compound_assignment_and_increment_show_the_assignment_to_write() {
     let m = first("ƒ f() ! ∅ { μx ≔ 5u32; x++; }");
     assert!(m.contains("x ← x + 1"), "{m}");
 }
+
+#[test]
+fn a_variant_with_named_fields_says_what_to_write_and_reports_once() {
+    let out = gt_parser::parse(
+        "t.gt",
+        "⊔ E { A, B { need: u64, have: u64 }, C(u32) }\n⊔ F { D }",
+    );
+    let ds = out.report.diagnostics;
+    assert_eq!(ds.len(), 1, "{ds:?}");
+    assert!(ds[0].message.contains("V(T1, T2)"), "{}", ds[0].message);
+}
