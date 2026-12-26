@@ -1,0 +1,4 @@
+// expect: fail E1001
+// note: con trỏ thô là đối số kiểu
+ƒ f(x: Option<*□ u32>) ! ∅ { }
+ƒ main() ! ∅ { }

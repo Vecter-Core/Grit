@@ -1,0 +1,4 @@
+// expect: fail E1001
+// note: kết quả lời gọi chứa con trỏ thô nhận ngoài `⚠`
+ƒ n<T>() → Option<T> ! ∅ { None }
+ƒ main() ! ∅ { x: Option<*□ u32> ≔ n(); }

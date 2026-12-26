@@ -1,0 +1,3 @@
+// expect: fail E1001
+// note: biến cục bộ kiểu chứa con trỏ thô gán ngoài `⚠`
+ƒ main() ! ∅ { x: Option<*□ u32> ≔ None; }
