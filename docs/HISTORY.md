@@ -1278,3 +1278,10 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 
 - Trên `b7a11502` (VPS; trước khi gộp ADR-M8-19 và FB-QUAD-1): `field_facts_oracle` 100 000 chương trình qua (61 747 xanh, 38 253 đỏ, 26 969 xanh-không-kiểm, 8 827 s); `post_paths_oracle` 500 000 qua (179 908 chứng minh, 291 421 giữ kiểm, 5 468 s); fuzz đích `check` 8 phiên × 15 phút (1 697 hạt, bỏ 11 hạt chậm): 19 694 lượt, không crash, không artifact mới.
 - `e68a100b` CI đầy đủ xanh, đã lên `main`. CHƯA KIỂM: cổng đầy đủ trong clone sạch, Windows/COFF, oracle và fuzz trên đúng `e68a100b`.
+
+## 2026-12-26 — lô so sánh chain-32/33 trên `9a407a85`
+
+- `diff_fuzz` mỗi chế độ 3 000 ca, không phát hiện: `edge` (ok 390, ok-abort 1 455, red 1 111, fuel 44); `mutref` (ok 788, ok-abort 2 212; 6 khúc × 500, cần khoảng 90 phút nên lần chạy một khối bị giới hạn 60 phút cắt, rc 124); `recursion` (ok 597, red 2 403); `slice` (ok 227, ok-abort 980, red 1 793); `trait` (ok 288, ok-abort 1 598, red 1 113, timeout 1 — công cụ đếm riêng, không coi là phát hiện).
+- `run_vs_rustc`: `agg` 1 500 ok, `drop` 1 500 ok, `num` 1 488 ok + 12 bị Grit từ chối khi biên dịch (E0602 1, E0604 11).
+- `match_vs_rustc`: 6 000 ca không lệch; `--big --seed 7` 2 000 ca có 11 `FALSE_REJECT`, cả 11 là E0305 "mẫu quá lớn, vượt giới hạn khai triển" (từ chối an toàn theo giới hạn). `trait_vs_rustc` 3 000 ca rc 0.
+- So `check --json` của `9a407a85` và `0335ed45` (sau PR 68) trên 10 362 lượt: khác 2, cả hai là `tests/pass/for_char_range.gt` (bản cũ mã thoát 2, bản mới 0, đúng bản sửa FB-CHARLOOP-1). CHƯA KIỂM: các bộ sinh ở trên chạy lại trên mã sau PR 68.
