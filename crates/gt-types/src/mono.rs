@@ -102,32 +102,64 @@ impl Env<'_> {
                         .and_then(|i| inst.args.get(i).cloned())
                 })
             };
-            for c in by_caller.get(&inst.node).cloned().unwrap_or_default() {
-                let args: Vec<Ty> = c.args.iter().map(sub).collect();
-                let (callee, args) = match (&c.callee, &c.trait_method) {
-                    (Some(n), _) => (*n, args),
-                    (None, Some((td, mi, st))) => {
-                        let st = sub(st);
-                        if st.has_param() || st.has_infer() {
-                            continue;
-                        }
-                        let Some(r) = self.db.resolve_trait_method(*td, *mi, &st, &args) else {
-                            continue;
-                        };
-                        r
+            // Đối số của instance đã qua trần nên luôn đếm được.
+            let sizes: Vec<Option<u32>> =
+                inst.args.iter().map(|a| a.nodes_within(u32::MAX)).collect();
+            let size_of = |p: ParamId| {
+                for (q, n) in ps.iter().zip(&sizes) {
+                    if *q == p
+                        && let Some(n) = n
+                    {
+                        return *n;
                     }
-                    _ => continue,
+                }
+                1
+            };
+            for c in by_caller.get(&inst.node).cloned().unwrap_or_default() {
+                // Đo TRƯỚC khi dựng: `(x, x, …, x)` nhân số phần tử với cỡ kiểu của `x`.
+                let fits = c
+                    .args
+                    .iter()
+                    .chain(c.trait_method.as_ref().map(|t| &t.2))
+                    .try_fold(0u64, |sum, t| {
+                        t.subst_nodes_within(&size_of, MAX_INSTANCE_NODES)
+                            .map(|n| sum + u64::from(n))
+                            .filter(|s| *s <= MAX_PROGRAM_TYPE_NODES)
+                    })
+                    .is_some();
+                let (callee, args) = if fits {
+                    let args: Vec<Ty> = c.args.iter().map(sub).collect();
+                    match (&c.callee, &c.trait_method) {
+                        (Some(n), _) => (*n, args),
+                        (None, Some((td, mi, st))) => {
+                            let st = sub(st);
+                            if st.has_param() || st.has_infer() {
+                                continue;
+                            }
+                            let Some(r) = self.db.resolve_trait_method(*td, *mi, &st, &args) else {
+                                continue;
+                            };
+                            r
+                        }
+                        _ => continue,
+                    }
+                } else {
+                    match c.callee {
+                        Some(n) => (n, Vec::new()),
+                        None => (inst.node, Vec::new()),
+                    }
                 };
                 let mut nodes = 0u64;
-                let too_big = args
-                    .iter()
-                    .any(|a| match a.nodes_within(MAX_INSTANCE_NODES) {
-                        Some(n) => {
-                            nodes += u64::from(n);
-                            a.depth() > MAX_INSTANCE_DEPTH
-                        }
-                        None => true,
-                    });
+                let too_big = !fits
+                    || args
+                        .iter()
+                        .any(|a| match a.nodes_within(MAX_INSTANCE_NODES) {
+                            Some(n) => {
+                                nodes += u64::from(n);
+                                a.depth() > MAX_INSTANCE_DEPTH
+                            }
+                            None => true,
+                        });
                 if too_big {
                     if reported.insert(callee) {
                         let name = bodies

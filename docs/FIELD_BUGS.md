@@ -1664,6 +1664,6 @@ Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc c
 ## FB-MONO-SIZE-1 — đệ quy đa hình nhân đôi kiểu làm compiler cạn bộ nhớ (2026-12-26, đã sửa)
 - **Triệu chứng:** `ƒ f<T>(x: &T) ! {div} { f(&(x, x)); }` làm `gritc check` cạn bộ nhớ (hơn 8 GB) thay vì E0312. Ngưỡng E0312 chỉ đo độ lồng (64), mà cỡ kiểu là 2^độ-lồng.
 - **Sửa:** trần 100 000 nút kiểu cho mỗi đối số instance (`gt-types/mono.rs`), cùng mã E0312; trần 2 000 000 nút cho TỔNG mọi instance, mã E0317 (mỗi đối số dưới trần nhưng hàng nghìn instance cộng lại từng cạn 5,7 GB). Chương trình xanh lớn nhất trong kho: 25 nút mỗi đối số, 188 419 nút tổng.
-- **Test:** `tests/fail/E0312_type_doubling.gt`, `tests/fail/E0317_large_types_many_instances.gt`.
+- **Test:** `tests/fail/E0312_type_doubling.gt`, `tests/fail/E0317_large_types_many_instances.gt`, `tests/fail/E0312_wide_tuple_of_large.gt` (đọc chéo tìm ra: phải đo cỡ TRƯỚC khi thế).
 - **Còn lại (chưa sửa):** không cần generic: `a1 ≔ (a0, a0); … a22 ≔ (a21, a21);` trong MỘT hàm vẫn làm bộ kiểm kiểu cạn bộ nhớ (kiểu lưu dạng cây, không chia sẻ nút). Chỉ là từ chối dịch vụ với đầu vào ác ý; cần quyết định trần và mã lỗi ở tầng kiểm kiểu.
 

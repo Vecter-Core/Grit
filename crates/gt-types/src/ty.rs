@@ -283,15 +283,43 @@ impl Ty {
     /// Số nút của kiểu (dạng cây) nếu không quá `limit`, ngược lại `None`. Dừng ngay khi vượt, không duyệt hết cây.
     #[must_use]
     pub fn nodes_within(&self, limit: u32) -> Option<u32> {
-        fn walk(t: &Ty, left: &mut u32) -> bool {
-            let Some(rest) = left.checked_sub(1) else {
+        self.subst_nodes_within(&|_| 1, limit)
+    }
+
+    /// Như [`Ty::nodes_within`] cho kiểu SAU khi thế `Param`, tính trước mà không dựng: `size_of` cho số nút của kiểu thế vào.
+    #[must_use]
+    pub fn subst_nodes_within(&self, size_of: &dyn Fn(ParamId) -> u32, limit: u32) -> Option<u32> {
+        fn walk(t: &Ty, left: &mut u32, size_of: &dyn Fn(ParamId) -> u32) -> bool {
+            let own = match t {
+                Ty::Param(p) => size_of(*p),
+                Ty::Int(_)
+                | Ty::Float(_)
+                | Ty::Bool
+                | Ty::Char
+                | Ty::Str
+                | Ty::Never
+                | Ty::Tuple(_)
+                | Ty::Array(..)
+                | Ty::Slice(_)
+                | Ty::Ref(..)
+                | Ty::RawPtr(..)
+                | Ty::Adt(..)
+                | Ty::Fn(..)
+                | Ty::Infer(_)
+                | Ty::Err => 1,
+            };
+            let Some(rest) = left.checked_sub(own) else {
                 return false;
             };
             *left = rest;
             match t {
-                Ty::Tuple(v) | Ty::Adt(_, v) => v.iter().all(|x| walk(x, left)),
-                Ty::Array(x, _) | Ty::Slice(x) | Ty::Ref(_, x) | Ty::RawPtr(_, x) => walk(x, left),
-                Ty::Fn(p, r, _) => p.iter().all(|x| walk(x, left)) && walk(r, left),
+                Ty::Tuple(v) | Ty::Adt(_, v) => v.iter().all(|x| walk(x, left, size_of)),
+                Ty::Array(x, _) | Ty::Slice(x) | Ty::Ref(_, x) | Ty::RawPtr(_, x) => {
+                    walk(x, left, size_of)
+                }
+                Ty::Fn(p, r, _) => {
+                    p.iter().all(|x| walk(x, left, size_of)) && walk(r, left, size_of)
+                }
                 Ty::Int(_)
                 | Ty::Float(_)
                 | Ty::Bool
@@ -304,7 +332,7 @@ impl Ty {
             }
         }
         let mut left = limit;
-        walk(self, &mut left).then(|| limit - left)
+        walk(self, &mut left, size_of).then(|| limit - left)
     }
 
     /// Thay `Param` theo `map` (tra theo ParamId).
