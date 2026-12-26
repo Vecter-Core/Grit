@@ -1430,3 +1430,124 @@ mod tests {
         panic!("luồng spawn không chạy");
     }
 }
+
+#[cfg(test)]
+mod heap_and_wipe_tests {
+    //! Các đường DỪNG của heap/xoá Secret (hợp đồng B5, D13): mỗi ca chạy ở tiến trình con vì runtime thoát tiến trình.
+    const CASE: &str = "GRITRT_TEST_HEAP_CASE";
+
+    /// Thân chạy trong tiến trình con; in `done` khi KHÔNG bị dừng.
+    fn run_case(case: &str) {
+        // SAFETY: các ca vi phạm hợp đồng đều phải bị runtime chặn TRƯỚC khi chạm bộ nhớ.
+        unsafe {
+            match case {
+                "wipe_null" => super::gritrt_secret_wipe(std::ptr::null_mut(), 8),
+                "free_null" => super::gritrt_heap_free(std::ptr::null_mut(), 8, 8),
+                "alloc_bad_align" => {
+                    super::gritrt_heap_alloc(8, 3);
+                }
+                // bộ cấp phát trả null ⇒ dừng, không trả con trỏ null cho mã Grit
+                "alloc_huge" => {
+                    super::gritrt_heap_alloc(1 << 62, 8);
+                }
+                "alloc_free" => {
+                    let p = super::gritrt_heap_alloc(64, 8);
+                    let q = super::gritrt_heap_alloc(64, 8);
+                    assert!(!p.is_null() && p != q);
+                    std::ptr::write_bytes(p, 0x5A, 64);
+                    super::gritrt_heap_free(p, 64, 8);
+                    super::gritrt_heap_free(q, 64, 8);
+                    assert_eq!(super::heap_live_count(), 0);
+                }
+                "wrong_size" => {
+                    let p = super::gritrt_heap_alloc(64, 8);
+                    super::gritrt_heap_free(p, 32, 8);
+                }
+                "wrong_align" => {
+                    let p = super::gritrt_heap_alloc(64, 8);
+                    super::gritrt_heap_free(p, 64, 4);
+                }
+                "live_count" => {
+                    let p = super::gritrt_heap_alloc(16, 8);
+                    assert_eq!(super::heap_live_count(), 1);
+                    super::gritrt_heap_free(p, 16, 8);
+                }
+                other => panic!("ca lạ {other}"),
+            }
+        }
+        println!("done");
+    }
+
+    /// `(mã thoát, stdout, stderr)` của ca chạy ở tiến trình con với đúng các biến môi trường `env`.
+    fn child(case: &str, env: &[(&str, &str)]) -> (Option<i32>, String, String) {
+        let o = std::process::Command::new(std::env::current_exe().expect("test exe"))
+            .args([
+                "--exact",
+                "heap_and_wipe_tests::heap_and_wipe_child",
+                "--nocapture",
+            ])
+            .env_remove("GRITRT_HEAP_CHECK")
+            .env_remove("GRITRT_FAULT")
+            .env(CASE, case)
+            .envs(env.iter().copied())
+            .output()
+            .expect("tiến trình con");
+        (
+            o.status.code(),
+            String::from_utf8_lossy(&o.stdout).into_owned(),
+            String::from_utf8_lossy(&o.stderr).into_owned(),
+        )
+    }
+
+    fn passes(case: &str, env: &[(&str, &str)]) {
+        let (code, out, err) = child(case, env);
+        assert_eq!(code, Some(0), "{case} {env:?}: {err}");
+        assert!(out.contains("done"), "{case} {env:?}: {out}");
+    }
+
+    fn aborts(case: &str, env: &[(&str, &str)], name: &str) {
+        let (code, out, err) = child(case, env);
+        assert_eq!(code, Some(super::ABORT_EXIT_CODE), "{case} {env:?}: {err}");
+        assert!(
+            err.contains(&format!("abort: {name}")),
+            "{case} {env:?}: {err}"
+        );
+        assert!(!out.contains("done"), "{case} {env:?}: {out}");
+    }
+
+    #[test]
+    fn heap_and_wipe_child() {
+        if let Ok(case) = std::env::var(CASE) {
+            run_case(&case);
+        }
+    }
+
+    #[test]
+    fn heap_and_wipe_contract_violations_abort_by_name() {
+        const CHECK: (&str, &str) = ("GRITRT_HEAP_CHECK", "1");
+        let (code, _, err) = child("wipe_null", &[]);
+        assert_eq!(code, Some(super::ABORT_EXIT_CODE), "{err}");
+        aborts("free_null", &[], "heap_invalid_free");
+        aborts("alloc_bad_align", &[], "heap_exhausted");
+        aborts("alloc_huge", &[], "heap_exhausted");
+        passes("alloc_free", &[]);
+        passes("alloc_free", &[CHECK]);
+        passes("live_count", &[CHECK]);
+        aborts("wrong_size", &[CHECK], "heap_invalid_free");
+        aborts("wrong_align", &[CHECK], "heap_invalid_free");
+        // chèn lỗi double-free: chỉ có tác dụng khi kiểm động bật
+        const FAULT: (&str, &str) = ("GRITRT_FAULT", "heap_double_free");
+        aborts("alloc_free", &[CHECK, FAULT], "heap_invalid_free");
+        passes("alloc_free", &[FAULT]);
+        passes("alloc_free", &[CHECK, ("GRITRT_FAULT", "khac")]);
+    }
+
+    #[test]
+    fn heap_layout_keeps_size_and_align_and_raises_zero_to_one() {
+        let shape = |s, a| super::heap_layout(s, a).map(|l| (l.size(), l.align()));
+        assert_eq!(shape(64, 8), Some((64, 8)));
+        assert_eq!(shape(0, 0), Some((1, 1)));
+        assert_eq!(shape(8, 3), None);
+        assert_eq!(shape(u64::MAX, 8), None);
+    }
+}
