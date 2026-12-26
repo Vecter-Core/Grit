@@ -528,3 +528,4 @@ Thứ tự giữa các `■` độc lập theo §16 (ADR-C21): khai báo sớm n
 
 Hợp đồng gọi một giá trị hàm (`⊲ g()`) bị E0902 nếu trong chương trình có BẤT KỲ hàm nào ghi `■` được lấy làm giá trị, kể cả khi chữ ký của nó không khớp với `g` (REVC-02). Chặt hơn cần thiết, không sai. Cách né: gọi hàm trực tiếp trong hợp đồng.
 - **Hậu điều kiện nhiều vế `∨` (đo 2026-12-25):** thân hợp đồng hợp hai nhánh của lối tắt giữa chừng, nên từ 4 vế (`result == a ∨ result == b ∨ result == 1 ∨ result == 2`) M7 thường không chứng minh được dù đúng trên từng đường: giữ kiểm lúc chạy (N0902), không sai về an toàn. 2–3 vế chứng minh được (ADR-M8-13).
+- **Trần drop glue áp cả cho mã không ai gọi (2026-12-26).** Một instance generic cần hơn 150.000 nút drop glue là E0318 ngay ở `check`, kể cả khi chỉ một hàm không ai gọi sinh ra nó (trước đó `build` không dựng tới nên vẫn qua). Cùng cách xử như hàm cụ thể.

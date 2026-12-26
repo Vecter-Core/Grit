@@ -21,7 +21,7 @@ use gt_mir::types::place_ty;
 use gt_mir::{MirOutput, TerminatorKind};
 use gt_types::Ty;
 use gt_types::TypesOutput;
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 /// Kiểm bất biến dataflow của mọi thân MIR; vi phạm là ICE (E9901).
 #[must_use]
@@ -89,7 +89,8 @@ fn check_instance_glue(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
     if !t.db.glue_possible() {
         return;
     }
-    let mut fine: HashSet<Ty> = HashSet::new();
+    // kết quả theo kiểu, nhớ CẢ lỗi: nhiều thân cùng drop một kiểu quá trần không dựng lại glue
+    let mut checked: HashMap<Ty, Option<String>> = HashMap::new();
     for b in &m.bodies {
         let params = t.db.fn_params(b.sig_node);
         if params.is_empty() {
@@ -116,22 +117,30 @@ fn check_instance_glue(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
                         .position(|q| *q == p)
                         .and_then(|i| inst.args.get(i).cloned())
                 });
-                if ty.has_param() || ty.has_infer() || fine.contains(&ty) {
+                if ty.has_param() || ty.has_infer() {
                     continue;
                 }
-                if let Err(why) = t.db.drop_glue(&ty) {
+                let failed = checked
+                    .entry(ty)
+                    .or_insert_with_key(|ty| t.db.drop_glue(ty).err());
+                if let Some(why) = failed {
+                    // chỉ khuyên thu nhỏ kiểu khi lỗi là do kích thước
+                    let hint = if why.contains("quá nhiều chỗ") || why.contains("quá sâu") {
+                        "; dùng kiểu nhỏ hơn làm đối số kiểu"
+                    } else {
+                        ""
+                    };
                     bag.push(Diagnostic::new(
                         code.clone(),
                         &t.file_name(b.node),
                         term.source.span,
                         format!(
-                            "giá trị này không drop được ở một instance của `{}`: {why}; dùng kiểu nhỏ hơn làm đối số kiểu",
+                            "giá trị này không drop được ở một instance của `{}`: {why}{hint}",
                             b.key
                         ),
                     ));
                     break 'body;
                 }
-                fine.insert(ty);
             }
         }
     }
