@@ -41,6 +41,14 @@ pub struct TypeDb {
     pub owned_used: bool,
     /// Chương trình có biểu thức mang kiểu nhắc tới `Secret` (ADR-P2-03): bật glue xoá + xoá-sau-move.
     pub secret_used: bool,
+    /// NodeId của hàm/thành viên → chỗ của nó (`index_nodes`). Chỉ để tra nhanh: kết quả luôn được đối chiếu lại, hụt thì duyệt như cũ.
+    node_index: BTreeMap<NodeId, NodeSlot>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum NodeSlot {
+    Fn(DefId),
+    Impl(usize, usize),
 }
 
 /// Các trường cần glue của một struct/tuple/biến thể: (chỉ số trường, kiểu trường, glue), theo thứ tự khai báo.
@@ -283,17 +291,19 @@ impl TypeDb {
     /// Thứ tự tham số kiểu của instance của hàm/thành viên `node`: generics của impl (nếu có) rồi của hàm.
     #[must_use]
     pub fn fn_params(&self, node: NodeId) -> Vec<crate::ty::ParamId> {
-        for imp in &self.impls {
-            for m in &imp.members {
-                if m.node == node {
-                    return imp
-                        .generics
-                        .iter()
-                        .chain(m.generics.iter())
-                        .map(|g| g.id)
-                        .collect();
-                }
-            }
+        if let Some(NodeSlot::Fn(d)) = self.node_index.get(&node)
+            && let Some((sig, _)) = self.fns.get(d)
+            && sig.node == node
+        {
+            return sig.generics.iter().map(|g| g.id).collect();
+        }
+        if let Some((imp, m)) = self.impl_member(node) {
+            return imp
+                .generics
+                .iter()
+                .chain(m.generics.iter())
+                .map(|g| g.id)
+                .collect();
         }
         for td in self.traits.values() {
             if let Some(m) = td
@@ -588,6 +598,7 @@ impl TypeDb {
             // glue chỉ làm việc khi có `drop` người dùng hoặc `Owned`: không có cả hai ⇒ mọi glue rỗng (chương trình cũ không đổi gì)
             return Ok(Glue::Nothing);
         }
+        GLUE_BUILDS.with(|c| c.set(c.get() + 1));
         self.glue_inner(ty, 0, false, &mut GlueWalk::default())
     }
 
@@ -1018,16 +1029,59 @@ impl TypeDb {
         self.is_copy(&mut inf, ty, scope, 0)
     }
 
+    /// Lập bảng tra theo NodeId; gọi một lần sau khi đã thu hết hàm và impl (FB-QUAD-2: mỗi lần tra duyệt cả bảng là bậc hai theo số hàm).
+    pub(crate) fn index_nodes(&mut self) {
+        self.node_index = self
+            .fns
+            .iter()
+            .map(|(d, (s, _))| (s.node, NodeSlot::Fn(*d)))
+            .chain(self.impls.iter().enumerate().flat_map(|(i, imp)| {
+                imp.members
+                    .iter()
+                    .enumerate()
+                    .map(move |(j, m)| (m.node, NodeSlot::Impl(i, j)))
+            }))
+            .collect();
+    }
+
+    /// Impl chứa thành viên `node`, kèm chữ ký thành viên đó.
+    #[must_use]
+    pub fn impl_member(&self, node: NodeId) -> Option<(&ImplDef, &FnSigInfo)> {
+        let slot = self.node_index.get(&node);
+        if let Some(NodeSlot::Impl(i, j)) = slot
+            && let Some(imp) = self.impls.get(*i)
+            && let Some(m) = imp.members.get(*j)
+            && m.node == node
+        {
+            return Some((imp, m));
+        }
+        // hàm tự do đã lập bảng: chắc chắn không phải thành viên impl
+        if let Some(NodeSlot::Fn(d)) = slot
+            && let Some((s, _)) = self.fns.get(d)
+            && s.node == node
+        {
+            return None;
+        }
+        NODE_SCANS.with(|c| c.set(c.get() + 1));
+        self.impls
+            .iter()
+            .find_map(|imp| Some((imp, imp.members.iter().find(|m| m.node == node)?)))
+    }
+
     /// Chữ ký của hàm/thành viên theo NodeId (hàm tự do, thành viên impl, thành viên trait).
     #[must_use]
     pub fn sig_by_node(&self, node: NodeId) -> Option<&FnSigInfo> {
-        if let Some((s, _)) = self.fns.values().find(|(s, _)| s.node == node) {
+        if let Some(NodeSlot::Fn(d)) = self.node_index.get(&node)
+            && let Some((s, _)) = self.fns.get(d)
+            && s.node == node
+        {
             return Some(s);
         }
-        for imp in &self.impls {
-            if let Some(m) = imp.members.iter().find(|m| m.node == node) {
-                return Some(m);
-            }
+        if let Some((_, m)) = self.impl_member(node) {
+            return Some(m);
+        }
+        if let Some((s, _)) = self.fns.values().find(|(s, _)| s.node == node) {
+            return Some(s);
         }
         for t in self.traits.values() {
             if let Some(m) = t.members.iter().find(|m| m.node == node) {
@@ -1039,8 +1093,22 @@ impl TypeDb {
 }
 
 thread_local! {
+    static GLUE_BUILDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static NODE_SCANS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static SELECT_FAULT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static SELECT_FIRST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Cho test chống lùi (FB-QUAD-2): số lần `drop_glue` dựng cây trên luồng hiện tại.
+#[must_use]
+pub fn glue_builds_for_test() -> u64 {
+    GLUE_BUILDS.with(std::cell::Cell::get)
+}
+
+/// Cho test chống lùi (FB-QUAD-2): số lần tra theo NodeId phải duyệt cả bảng trên luồng hiện tại.
+#[must_use]
+pub fn node_scans_for_test() -> u64 {
+    NODE_SCANS.with(std::cell::Cell::get)
 }
 
 /// Chốt kiểm thử độ nhạy (ADR-034): `select_impl` luôn chọn impl ĐẦU của trait trên luồng hiện tại. KHÔNG dùng ngoài test.

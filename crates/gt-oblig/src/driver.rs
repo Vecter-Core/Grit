@@ -991,10 +991,7 @@ fn prog_info(t: &TypesOutput, m: &MirOutput, impure: &BTreeSet<NodeId>) -> ProgI
                     .iter()
                     .any(|p| matches!(p, gt_types::Ty::Ref(true, _)));
             // kiểu của `self` (thành viên impl) không nằm trong `sig.params`: lấy từ impl chứa thành viên
-            let imp =
-                t.db.impls
-                    .iter()
-                    .find(|i| i.members.iter().any(|m| m.node == *node));
+            let imp = t.db.impl_member(*node).map(|(i, _)| i);
             let gens: Vec<&gt_types::GParam> = sig
                 .generics
                 .iter()

@@ -527,8 +527,8 @@ impl Env<'_> {
 
     /// Hai impl chồng lấn: cùng trait mà đầu đề hợp nhất được; hoặc cùng kiểu (inherent) và trùng tên thành viên.
     fn check_overlap(&mut self, i: usize, j: usize) {
-        let (a, b) = (self.db.impls[i].clone(), self.db.impls[j].clone());
-        let same_trait = match (&a.trait_ref, &b.trait_ref) {
+        // so trait TRƯỚC khi chép: hàm này chạy cho mọi cặp impl
+        let same_trait = match (&self.db.impls[i].trait_ref, &self.db.impls[j].trait_ref) {
             (Some(x), Some(y)) => x.trait_def == y.trait_def,
             (None, None) => true,
             _ => false,
@@ -536,6 +536,14 @@ impl Env<'_> {
         if !same_trait {
             return;
         }
+        // hai ADT khác nhau không bao giờ khớp: khỏi chép và hợp nhất (mọi cặp impl đều đi qua đây)
+        if let (Ty::Adt(x, _), Ty::Adt(y, _)) =
+            (&self.db.impls[i].self_ty, &self.db.impls[j].self_ty)
+            && x != y
+        {
+            return;
+        }
+        let (a, b) = (self.db.impls[i].clone(), self.db.impls[j].clone());
         let mut infer = InferCtx::new();
         let (ga, gb) = (
             fresh_args(&mut infer, &a.generics),
