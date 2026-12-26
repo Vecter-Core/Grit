@@ -620,3 +620,29 @@ Rust release, cùng máy, mỗi tệp một tiến trình. Edition 1 mất 5,078
 (1,52 lần), edition 2 mất 5,992 s so với 3,280 s (1,83 lần). Mỗi edition đo một lượt,
 gồm khởi động, đọc tệp và thu stdout. Chưa tách riêng chi phí lexer.
 GLEX gom đầu ra vào Vec rồi gọi write_bytes một lần.
+
+## DOGH 2026-12-26
+
+1. Duyệt Vec chỉ đọc vẫn cần tách độ dài ra biến riêng. Mẫu độc lập
+   dưới đây chạy `gritc check` trả E0701, exit 1. Thay điều kiện bằng
+   `n ≔ v.len(); ⟳ i < n` thì exit 0. Gặp ở hai lượt sửa địa chỉ trong
+   gvm. Rust cho viết trực tiếp `while i < v.len()` hoặc `for x in v`.
+
+```gt
+ƒ walk(v: &Vec<i64>) ! ∅ {
+  μi ≔ 0usize;
+  ⟳ i < v.len() { i ← i+1; }
+}
+ƒ main() ! ∅ { }
+```
+
+2. Tách lệnh và toán hạng theo khoảng trắng. Gvm phải tìm riêng tab và
+   dấu cách bằng hai lần `find_byte_or_end`, lấy min rồi trim. Rust có
+   `str::split_ascii_whitespace()`, với byte có thể dùng
+   `b.split(u8::is_ascii_whitespace).filter(|s| !s.is_empty())`.
+   Mẫu sau đặt cạnh std và strutil, `gritc check` trả E0309, exit 1.
+
+```gt
+ƒ words(b: &str) ! ∅ { b.split_ascii_whitespace(); }
+ƒ main() ! ∅ { }
+```

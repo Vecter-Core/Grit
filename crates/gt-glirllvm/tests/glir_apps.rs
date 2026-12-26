@@ -63,6 +63,18 @@ const PROJECTS: &[(&str, &[Case])] = &[
         ],
     ),
     (
+        "apps/gvm",
+        &[
+            case("fold", &["x"], &[("x", b"push 1\npop\njmp end\nret\nend:")]),
+            case(
+                "call",
+                &["x", "--raw"],
+                &[("x", b"call f\nprint\njmp e\nf:\npush 4\nret\ne:")],
+            ),
+            case("zero", &["x"], &[("x", b"push 2\npush 0\ndiv")]),
+        ],
+    ),
+    (
         "apps/glex",
         &[
             case("alias", &["x"], &[("x", br"n f")]),
