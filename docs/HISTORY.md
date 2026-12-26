@@ -1273,3 +1273,8 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 
 - WORDS: `strutil::split_ascii_whitespace_into`, đối chiếu `str::split_ascii_whitespace` của Rust trên 2 052 chuỗi.
 - LENV: `⟳ i < v.len()` không cần `↓` khi `v` là `Vec` không sửa được. 12 mẫu đỏ, 1 mẫu nhận; 8 mẫu thử phá ngoài bộ test đều bị E0701. Đã gộp `origin/main` (M8-12..17, FB-GLUE-1) và chạy lại: `gt-term`/`gt-oblig` 306, `rig` 129, `corpus_e2e`, golden GLIR, 13 app, cổng nhẹ Linux GREEN. CHƯA KIỂM: cổng đầy đủ, Windows.
+
+## 2026-12-26 — lô kiểm trên nhánh gộp DOGH/WORDS/LENV
+
+- Trên `b7a11502` (VPS; trước khi gộp ADR-M8-19 và FB-QUAD-1): `field_facts_oracle` 100 000 chương trình qua (61 747 xanh, 38 253 đỏ, 26 969 xanh-không-kiểm, 8 827 s); `post_paths_oracle` 500 000 qua (179 908 chứng minh, 291 421 giữ kiểm, 5 468 s); fuzz đích `check` 8 phiên × 15 phút (1 697 hạt, bỏ 11 hạt chậm): 19 694 lượt, không crash, không artifact mới.
+- `e68a100b` CI đầy đủ xanh, đã lên `main`. CHƯA KIỂM: cổng đầy đủ trong clone sạch, Windows/COFF, oracle và fuzz trên đúng `e68a100b`.
