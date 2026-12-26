@@ -1,0 +1,7 @@
+// expect: fail E0801
+// note: Q91: hàm tạo luồng nằm trong mảng lặp `[f; n]` mà hợp đồng gọi.
+ƒ work(n: u32) ! ∅ { }
+ƒ mk(n: u32) → bool ! ∅ { spawn(work, n); true }
+ƒ go(n: u32) → bool ! ∅ { a ≔ [mk; 2]; a[0](n) }
+ƒ f(n: u32) → u32 ! ∅ ⊳ go(n) { n }
+ƒ main() ! ∅ { }
