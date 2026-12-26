@@ -1696,3 +1696,27 @@ Còn lại: chuỗi hơn 200 hằng phụ thuộc nối tiếp vẫn chạm gi�
 `perf`: phần lớn thời gian là sao chép, so và huỷ `Env` (`BTreeMap` các khúc khoảng) cho mỗi khối; biến đã chết không được bỏ khỏi `Env`, nên chi phí ≈ số khối × số biến.
 - 200/400/800/1600 lời gọi `s ← s +% g(S_i { .. })` trong một hàm (kèm n struct): `check` 0,21/0,54/1,95/8,8 s (bậc hai).
 - 200/400/800 biến có `Drop` tự viết, mỗi biến kèm một `⏎` sớm: `check` 1,34/10,3/>60 s, bộ nhớ 174/589 MB (bậc ba: MIR đã là bậc hai vì mỗi lối thoát huỷ mọi biến còn sống, nhân với cỡ `Env`). Chương trình nhân tạo; chưa thấy trong `tests/`, `examples/`.
+
+## FB-SCALEVAR-1 — bước `2·i + 1` đi qua một biến thì vòng lặp bị từ chối oan (2026-12-26, CHƯA sửa)
+
+Gặp khi viết `sift_down` của một heap. `i ← 2usize * i + 1usize;` và `c ≔ i + i + 1usize; i ← c;` qua; hai dạng sau bị E0702 (`⟳ i < n ↓ n - i`):
+
+```
+ƒ g(n: usize) ! ∅ {
+  μi ≔ 0usize;
+  ⟳ i < n ↓ n - i {
+    μc ≔ 2usize * i + 1usize;
+    i ← c;
+  }
+}
+```
+
+Thông báo nói về "cận dưới của bước giảm", không chỉ ra rằng quan hệ `c − i` bị mất vì hệ số 2. Gốc CHƯA XÁC ĐỊNH: thử cho `env::lin` nhận nhân hằng thì ví dụ trên vẫn đỏ, nên nhiều khả năng ở `gt-oblig/analysis.rs`.
+
+## FB-E0404SPAN-1 — E0404 đặt dấu chính ở chỗ giá trị chết, không ở chỗ trả tham chiếu (2026-12-26, CHƯA sửa; `gt-borrowck/regions.rs`)
+
+`t ≔ …Text::from_utf8(ar, raw)…; Some(U { name: t.as_str() })` trong hàm trả `U<'a>`: từ chối ĐÚNG, nhưng dấu `^` nằm ở dòng khai báo hoặc ở một vòng lặp `⟳` đứng giữa; với tham số `&'a` thì nằm ở dấu `{` đầu hàm. Người đọc không biết phải sửa chỗ nào.
+
+## FB-E0902SELF-1 — E0902 "đối số không sao chép được" không nói đối số nào (2026-12-26, CHƯA sửa; `gt-oblig`)
+
+Phương thức `ƒ next(&!self, n: u64) … ⊳ n > 0u64`, gọi `rng.next(x)` khi chưa chứng minh được `x > 0`: E0902 gạch cả lời gọi; đối số gây ra là `self` (`&!`), không được nêu.
