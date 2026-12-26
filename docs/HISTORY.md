@@ -1263,7 +1263,8 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 ## 2026-12-26 — DOGH, LIBT và lô kiểm sau §15.4
 
 - DOGH (Codex viết, Claude kiểm): `apps/gvm`, máy ảo ngăn xếp viết bằng Grit; đối chiếu 2 000 chương trình ngẫu nhiên với Python ở dev và release-o2, khớp hết. Không thấy trình biên dịch nhận sai.
-- LIBT (Codex viết, Claude kiểm): rà `docs/LIB_BLOCKERS.md`; thêm `strutil::from_utf8`, `csv::write_quoted_field_into`, XID/Script/NFC/NFKC trong `gritlex`. So `is_nfc`/`is_nfkc` với `unicodedata` 15.1 trên 29 000 chuỗi sinh ngẫu nhiên: 0 lệch.
+- LIBT (Codex viết, Claude kiểm): rà `docs/LIB_BLOCKERS.md`; thêm `strutil::from_utf8`, `csv::write_quoted_field_into`, XID/Script/NFC/NFKC trong `gritlex`. So `is_nfc`/`is_nfkc` với `unicodedata` 15.1 trên 32 000 chuỗi sinh ngẫu nhiên: 0 lệch.
 - Hai phiên không chạy test app: `std` đổi băm làm 18 `rig.lock` lệch và `platform_tests.py` đỏ; đã sinh lại khoá và bổ sung danh sách. Sau đó: 13 app khớp, `rig` 129 đạt/3 bỏ qua, capstone XANH, cổng nhẹ Linux GREEN. CHƯA KIỂM: cổng đầy đủ, Windows.
 - Đọc chéo §15.4 (Codex bị bộ lọc của OpenAI từ chối nên Claude tự làm): bộ sinh `Cell` lồng trong struct, enum, generic, 4 cách ghi; 11 807 ca cố ghi tham chiếu chết đều E0404, 11 807 ca đối chứng đều được nhận. Chưa gồm `Mutex`, `Vec`, kiểu đệ quy, trait.
 - Trên `8f3bef75` (VPS): `field_facts_oracle` 100 000 chương trình (61 747 xanh, 38 253 đỏ, 26 969 xanh-không-kiểm, 8 835 s) và `post_paths_oracle` 500 000 (179 908 chứng minh, 291 421 giữ kiểm, 5 405 s): test qua.
+- Fuzz đích `check` trên `8f3bef75` (VPS, ASan, 8 phiên × 15 phút, 1 672 hạt, bỏ 22 hạt chậm hơn 0,15 s): 26 954 lượt, không crash, không artifact mới.
