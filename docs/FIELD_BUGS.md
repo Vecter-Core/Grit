@@ -1715,9 +1715,11 @@ Gốc: `Env::assign` (`gt-oblig/src/env.rs`) chỉ ghi quan hệ zone cho `v := 
 
 Còn lại: điều kiện chỉ `2*i + 1 < n` (không có `i < n`) vẫn từ chối, và `root < a.len() / 2` viết thẳng cũng vậy (đặt `n ≔ a.len()` thì qua). Cả hai thuộc ADR-M8-16 phần (2).
 
-## FB-E0404SPAN-1 — E0404 đặt dấu chính ở chỗ giá trị chết, không ở chỗ trả tham chiếu (2026-12-26, CHƯA sửa; `gt-borrowck/regions.rs`)
+## FB-E0404SPAN-1 — E0404 đặt dấu chính ở chỗ giá trị chết, không ở chỗ trả tham chiếu (2026-12-26, ĐÃ sửa trong `gt-borrowck/check.rs`)
 
 `t ≔ …Text::from_utf8(ar, raw)…; Some(U { name: t.as_str() })` trong hàm trả `U<'a>`: từ chối ĐÚNG, nhưng dấu `^` nằm ở dòng khai báo hoặc ở một vòng lặp `⟳` đứng giữa; với tham số `&'a` thì nằm ở dấu `{` đầu hàm. Người đọc không biết phải sửa chỗ nào.
+
+Sửa: khi biến cục bộ chết sớm, E0404 gạch chân chỗ mượn và nhãn phụ chỉ vào khai báo của biến. Test: `gt-borrowck/tests/e0404_span.rs`, snapshot. CHƯA KIỂM: ca tham số `&'a` mà dấu gạch nằm ở `{` đầu hàm chưa dựng lại được ví dụ, chưa sửa.
 
 ## FB-E0902SELF-1 — E0902 "đối số không sao chép được" không nói đối số nào (2026-12-26, CHƯA sửa; `gt-oblig`)
 

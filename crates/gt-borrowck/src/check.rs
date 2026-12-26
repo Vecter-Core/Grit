@@ -841,7 +841,10 @@ impl<'a> Checker<'a> {
         } else {
             (bi, src.span.start)
         };
-        let idx = self.push(code, src.span, msg, key);
+        // FB-E0404SPAN-1: biến chết sớm thì chỗ cần sửa là chỗ MƯỢN; `src.span` là lệnh mà tại đó biến bị huỷ (có khi là vòng lặp đứng giữa)
+        let dies = code == "E0404" && matches!(a.kind, Kind::StorageDead | Kind::Drop);
+        let at = if dies { loan_span } else { src.span };
+        let idx = self.push(code, at, msg, key);
         if let Some(i) = idx {
             let decl = &self.body.locals[loan.place.local.index()];
             if matches!(decl.ty, Ty::Array(..))
@@ -868,7 +871,16 @@ impl<'a> Checker<'a> {
                 self.diags[i].notes.push(format!("Arena {lname} hết phạm vi cuối lượt. Đưa Arena ra ngoài vòng nếu cần giữ tham chiếu."));
             }
         }
-        self.label(idx, loan_span, "khoản mượn bắt đầu ở đây");
+        if dies {
+            let decl = self.body.locals[loan.place.local.index()].span;
+            self.label(
+                idx,
+                decl,
+                "biến bị mượn khai báo ở đây và hết sống khi khoản mượn còn được dùng",
+            );
+        } else {
+            self.label(idx, loan_span, "khoản mượn bắt đầu ở đây");
+        }
     }
 
     /// `Return`: khoản vay còn hiệu lực trên một chỗ THUỘC KHUNG (không qua `*`) sống lâu hơn khung.
