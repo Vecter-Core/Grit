@@ -85,3 +85,13 @@ fn messages_about_type_parameters_use_the_written_name() {
 fn an_if_without_else_that_has_a_value_says_so() {
     says("ƒ f() ! ∅ { ⎇ true { 1u64 } }", "E0301", &["không có `⇝`"]);
 }
+
+#[test]
+fn a_for_loop_over_a_double_reference_or_a_vec_says_what_to_write() {
+    says("ƒ f(s: &[u8]) ! ∅ { ⟳ c in &s { } }", "E0301", &["bỏ `&`"]);
+    says(
+        "ƒ f<'a>(v: &Vec<'a, u32>) ! ∅ { ⟳ x in v { } }",
+        "E0301",
+        &["theo chỉ số"],
+    );
+}

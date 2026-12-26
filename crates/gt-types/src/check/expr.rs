@@ -1108,11 +1108,18 @@ impl<'e, 'a> Checker<'e, 'a> {
 
     fn not_iterable(&mut self, t: &Ty, iter: &Expr) -> Ty {
         let s = self.show(t);
+        let hint = if s.starts_with("&&") {
+            " (giá trị sau `&` đã là tham chiếu: bỏ `&`)"
+        } else if s.trim_start_matches(['&', '!']).starts_with("Vec<") {
+            " (duyệt `Vec` theo chỉ số: `⟳ i in 0usize..v.len() { … v[i] … }`)"
+        } else {
+            ""
+        };
         self.err(
             "E0301",
             iter.id,
             iter.span,
-            format!("`⟳ x in …` cần range, mảng phần tử `Copy`, hoặc tham chiếu tới slice/mảng, gặp `{s}`"),
+            format!("`⟳ x in …` cần range, mảng phần tử `Copy`, hoặc tham chiếu tới slice/mảng, gặp `{s}`{hint}"),
         );
         Ty::Err
     }
