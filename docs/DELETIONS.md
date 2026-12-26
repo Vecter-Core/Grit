@@ -621,3 +621,5 @@ Tệp này biến mất khỏi cây làm việc (không qua commit) ngày 2026-1
 | tests/fail/E0404_cell_adt_invariant_known_imprecision.gt | commit này (2026-12-25) | chuyển sang `tests/pass/borrow_cell_no_region_covariant_single.gt` (cùng chương trình, đổi kỳ vọng): Giang duyệt §15.4, ca này không còn là giới hạn |
 | docs/MUT_M8_12.jsonl | commit đánh lại số ADR (2026-12-25) | đổi tên thành `docs/MUT_M8_14.jsonl` (ADR-M8-12 đổi số vì main đã dùng), nội dung giữ nguyên |
 | docs/MUT_M8_13.jsonl | commit đánh lại số ADR (2026-12-25) | đổi tên thành `docs/MUT_M8_15.jsonl` (ADR-M8-13 đổi số vì main đã dùng), nội dung giữ nguyên |
+| tests/fail/E0305_ctor_expansion_depth_v4_39c.gt | FB-WILD-1 | chuyển sang tests/limits/wildcard_arm_over_deep_type_v4_39c.gt: chương trình vét cạn thật, kỳ vọng đổi từ đỏ sang xanh |
+| tests/fail/E0305_exhaust_wide_tuple_budget.gt | FB-WILD-1 | chuyển sang tests/limits/wide_bool_tuple_with_catch_all_v3_28.gt: chương trình vét cạn thật, kỳ vọng đổi từ đỏ sang xanh |

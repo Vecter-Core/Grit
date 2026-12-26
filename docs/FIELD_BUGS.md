@@ -1625,3 +1625,11 @@ Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc c
 - **Gốc:** trần `MAX_GLUE_NODES` (gt-types/db.rs) áp trên kiểu cụ thể, nhưng `check` chỉ dựng glue cho thân đa hình.
 - **Sửa:** `gt-dataflow` kiểm thêm từng instance; trần nâng 100.000 → 150.000 để giữ kiểu cần 131.000 nút mà bản chưa có trần vẫn chạy.
 - **Còn lại:** kiểu cần 262.000 nút trở lên trước đây dựng được (46 s, 1,3 GB) nay bị từ chối E0318. Chủ ý: chi phí LLVM tăng quá tuyến tính.
+
+## FB-WILD-1 — `⌥` chỉ toàn biến trên biến thể tải lớn bị bác oan E0305 "mẫu quá lớn" (2026-12-26, đã sửa)
+- **Mức:** bác oan.
+- **Tái hiện:** `⊔ E { A(S, S), C }` với `S` gồm nhiều tuple `bool` lồng nhau; `⌥ e { E::A(x, y) ↦ {}, E::C ↦ {}, }`.
+- **Gốc:** `gt-types/src/exhaust.rs` tách cả những cột toàn `_` theo hàm tạo, nổ theo cấp số nhân tới trần ngân sách.
+- **Sửa:** có một hàng toàn `_` thì dừng ngay. Test: `gt-types/tests/match_exhaustive.rs`, `gt-driver/tests/dos_limits.rs`.
+- **Hai kỳ vọng đổi:** chương trình V4-39c và V3-28 có nhánh bắt-mọi-thứ nên thật sự vét cạn; nay phải xanh (chuyển sang `tests/limits/`). Trần giữ nguyên, được canh bằng `tests/fail/E0305_exhaust_{node_budget,depth_cap}.gt` và hai test `dos_limits` viết lại.
+- **Còn lại:** cột toàn `_` khi không hàng nào toàn `_` vẫn được tách (ví dụ nhánh `(true, _, …)`), vẫn có thể chạm trần.

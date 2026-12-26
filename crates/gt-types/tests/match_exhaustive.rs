@@ -184,3 +184,19 @@ fn struct_pattern_on_a_non_struct_self_is_a_type_error_not_a_silent_wildcard() {
         1,
     );
 }
+
+#[test]
+fn a_row_of_wildcards_covers_large_payloads_without_splitting_them() {
+    let b = "(bool, bool, bool, bool)";
+    let e = format!("▢ S {{ a: {b}, b: {b}, c: {b}, d: {b}, e: {b} }}\n⊔ E {{ A(S, S), C }}\n");
+    ok(&format!(
+        "{e}ƒ f(e: E) ! ∅ {{ ⌥ e {{ E::A(x, y) ↦ {{}}, E::C ↦ {{}}, }} }}"
+    ));
+    let out = err(
+        &format!("{e}ƒ f(e: E) ! ∅ {{ ⌥ e {{ E::A(x, y) ↦ {{}}, }} }}"),
+        "E0305",
+        1,
+    );
+    let msg = &out.report.diagnostics[0].message;
+    assert!(msg.contains("chưa phủ `C`"), "{msg}");
+}
