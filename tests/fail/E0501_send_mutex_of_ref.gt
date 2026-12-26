@@ -1,0 +1,6 @@
+// expect: fail E0501
+// note: `Mutex<T>` là Send chỉ khi `T` là Send (đột biến bỏ điều kiện này sống qua kho test: tham chiếu lọt sang luồng khác)
+▢ L { }
+ƒ send<T: Send>(x: T) ! ∅ { }
+ƒ f<'a>(m: Mutex<&'a u32, L>) ! ∅ { send(m); }
+ƒ main() ! ∅ { }

@@ -8,7 +8,7 @@ pub mod framework;
 pub use analyses::{
     DefinitelyAssigned, Liveness, MaybeInit, MaybeUninit, MovePaths, check_definitely_assigned,
 };
-pub use elaborate::{DropDiag, elaborate_drops};
+pub use elaborate::{DropDiag, GlueMemo, elaborate_drops};
 pub use framework::{
     Analysis, BitSet, Direction, Dual, JoinSemiLattice, Results, predecessors, reverse_postorder,
     solve, state_at,
@@ -50,8 +50,9 @@ pub fn check_invariants(t: &TypesOutput, m: &MirOutput) -> Report {
 #[must_use]
 pub fn elaborate_program(t: &TypesOutput, m: &mut MirOutput) -> Report {
     let mut bag = Diagnostics::new(200);
+    let memo = GlueMemo::default();
     for b in &mut m.bodies {
-        match elaborate_drops(b, &t.db)
+        match elaborate_drops(b, &t.db, &memo)
             .and_then(|ds| elaborate::insert_secret_wipes(b, &t.db).map(|()| ds))
         {
             Ok(ds) => {
@@ -91,12 +92,17 @@ fn check_instance_glue(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
     }
     // kết quả theo kiểu, nhớ CẢ lỗi: nhiều thân cùng drop một kiểu quá trần không dựng lại glue
     let mut checked: HashMap<Ty, Option<String>> = HashMap::new();
+    // gom instance theo hàm một lần: lọc cả danh sách cho mỗi thân generic là bậc hai theo số hàm
+    let mut by_node = std::collections::BTreeMap::new();
+    for inst in &t.instances {
+        by_node.entry(inst.node).or_insert_with(Vec::new).push(inst);
+    }
     for b in &m.bodies {
         let params = t.db.fn_params(b.sig_node);
         if params.is_empty() {
             continue;
         }
-        'body: for inst in t.instances.iter().filter(|i| i.node == b.sig_node) {
+        'body: for inst in by_node.get(&b.sig_node).into_iter().flatten() {
             for bd in &b.blocks {
                 let Some(term) = &bd.terminator else {
                     continue;

@@ -20,6 +20,8 @@ use gt_mir::types::{place_ty, variant_fields};
 use gt_mir::*;
 use gt_span::Span;
 use gt_types::{AdtKind, IntTy, Ty, TypeDb};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Chẩn đoán NGƯỜI DÙNG của elaboration (mã, vị trí, thông báo). Lỗi nội bộ đi qua `Err` (ICE).
@@ -44,6 +46,7 @@ enum Action {
 }
 
 struct Cx<'a> {
+    memo: &'a GlueMemo,
     db: &'a TypeDb,
     mp: &'a MovePaths,
     init: BitSet,
@@ -133,7 +136,7 @@ impl Cx<'_> {
         out: &mut Vec<Action>,
     ) -> Result<(), String> {
         for (i, fty) in fs.iter().enumerate() {
-            if !self.db.may_have_glue(fty) {
+            if !self.memo.may_have_glue(self.db, fty) {
                 continue;
             }
             let i = u32::try_from(i).map_err(|_| "quá nhiều trường".to_string())?;
@@ -204,12 +207,41 @@ fn assign_flag(l: Local, on: bool, source: SourceInfo) -> Statement {
     }
 }
 
+/// Nhớ kết quả drop glue theo kiểu cụ thể cho cả chương trình: `drop_glue` dựng nguyên cây (tới `MAX_GLUE_NODES` nút) mỗi lần hỏi, nên hỏi lại ở
+/// mỗi chỗ drop là bậc hai (số chỗ drop × cỡ kiểu). Chỉ giữ "không có glue" / "có" / lỗi, không giữ cây.
+#[derive(Default)]
+pub struct GlueMemo(RefCell<HashMap<Ty, Result<bool, String>>>);
+
+impl GlueMemo {
+    /// `Ok(true)` = không có gì để drop; `Err` = `drop_glue` từ chối.
+    pub(crate) fn nothing(&self, db: &TypeDb, ty: &Ty) -> Result<bool, String> {
+        if let Some(r) = self.0.borrow().get(ty) {
+            return r.clone();
+        }
+        let r = db.drop_glue(ty).map(|g| g.is_nothing());
+        self.0.borrow_mut().insert(ty.clone(), r.clone());
+        r
+    }
+
+    /// Như `TypeDb::may_have_glue`, có nhớ.
+    fn may_have_glue(&self, db: &TypeDb, ty: &Ty) -> bool {
+        if ty.has_param() || ty.has_infer() || !db.glue_possible() {
+            return db.may_have_glue(ty);
+        }
+        self.nothing(db, ty) != Ok(true)
+    }
+}
+
 /// Elaboration drop của một thân. Trả các chẩn đoán người dùng; `Err` = lỗi nội bộ (ICE).
-pub fn elaborate_drops(body: &mut Body, db: &TypeDb) -> Result<Vec<DropDiag>, String> {
+pub fn elaborate_drops(
+    body: &mut Body,
+    db: &TypeDb,
+    memo: &GlueMemo,
+) -> Result<Vec<DropDiag>, String> {
     let mut diags = Vec::new();
     let glue_ty = |b: &Body, p: &Place| -> Result<bool, String> {
         let ty = place_ty(b, p).ok_or_else(|| format!("kiểu của chỗ drop {p:?} không xác định"))?;
-        Ok(db.may_have_glue(&ty))
+        Ok(memo.may_have_glue(db, &ty))
     };
     // ---- thân hợp đồng: tham số là bản sao bit — không drop, không move ra
     if matches!(body.kind, BodyKind::Pre | BodyKind::Post) {
@@ -299,7 +331,7 @@ pub fn elaborate_drops(body: &mut Body, db: &TypeDb) -> Result<Vec<DropDiag>, St
         if let Some(ty) = place_ty(body, place)
             && !ty.has_param()
             && !ty.has_infer()
-            && let Err(why) = db.drop_glue(&ty)
+            && let Err(why) = memo.nothing(db, &ty)
         {
             // kiểu cụ thể mà glue không đi vào được (kiểu lang đục chứa Drop người dùng): từ chối, không âm thầm bỏ drop
             diags.push(DropDiag {
@@ -312,6 +344,7 @@ pub fn elaborate_drops(body: &mut Body, db: &TypeDb) -> Result<Vec<DropDiag>, St
             let ty = place_ty(body, place).ok_or("kiểu chỗ drop")?;
             let mut cx = Cx {
                 db,
+                memo,
                 mp: &mp,
                 init: state_at(&mi_a, body, &mi, loc),
                 uninit: state_at(&mu_a, body, &mu, loc),

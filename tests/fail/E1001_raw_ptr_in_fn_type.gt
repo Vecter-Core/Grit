@@ -1,0 +1,4 @@
+// expect: fail E1001
+// note: con trỏ thô trong kiểu hàm
+ƒ f(x: ƒ(*□ u32) → u32 ! ∅) ! ∅ { }
+ƒ main() ! ∅ { }

@@ -24,7 +24,8 @@ pub use collect::{
     AdtDef, AdtKind, FieldInfo, FnSigInfo, GParam, ImplDef, Lang, TraitDef, VariantInfo,
 };
 pub use db::{
-    Glue, TypeDb, region_slots, set_select_impl_fault_for_test, set_select_impl_first_for_test,
+    Glue, TypeDb, glue_builds_for_test, node_scans_for_test, region_slots,
+    set_select_impl_fault_for_test, set_select_impl_first_for_test,
 };
 pub use mono::{Instance, MAX_INSTANCE_DEPTH, MAX_PROGRAM_INSTANCES, fnv1a64, instance_name};
 pub use region::{RegionRef, RegionSig};
@@ -165,12 +166,7 @@ impl TypesOutput {
     #[must_use]
     pub fn scope_of(&self, node: NodeId) -> Vec<Bound> {
         let mut gens: Vec<&GParam> = Vec::new();
-        if let Some(imp) = self
-            .db
-            .impls
-            .iter()
-            .find(|i| i.members.iter().any(|m| m.node == node))
-        {
+        if let Some((imp, _)) = self.db.impl_member(node) {
             gens.extend(imp.generics.iter());
         }
         if let Some(sig) = self.db.sig_by_node(node) {
@@ -328,6 +324,7 @@ fn run(resolve: &ResolveOutput, names: Vec<String>, edition: u32) -> Outputs {
     env.index();
     env.collect();
     env.validate_impls();
+    env.db.index_nodes();
     let bodies = std::mem::take(&mut env.fn_items);
     let mut prelude_contracts: Vec<BodyRef> = Vec::new();
     for f in &bodies {

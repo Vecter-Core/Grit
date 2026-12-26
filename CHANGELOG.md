@@ -3,6 +3,7 @@
 Định dạng: mới nhất ở trên. Số phiên bản ở `gritc --version` / `Cargo.toml` (gt-driver, rig). Nền đã kiểm: Linux x86_64 (dòng Seed) và Windows x86_64 (cổng 2026-11-18, xem `docs/HISTORY.md`).
 
 ## Chưa phát hành — L17 (Gemini V4, nhánh `claude/cool-cray-hqha6n`)
+- **Sửa (FB-CHARLOOP-1)** — `⟳ c in 'a'..='z'` (range `char`) không còn làm compiler ICE; vòng cho từng `char`, bỏ khoảng surrogate.
 - **Sửa (MAINPRE)** — Compiler bỏ giả thiết tiền điều kiện chưa kiểm khi phân tích thân `main`, tránh bỏ sót vòng lặp không dừng và truy cập vượt biên.
 - **Sửa (RIGAUTO)** — `rig test --auto` giữ phản ví dụ và báo lý do nếu không thể thử tiếp. Khi có ứng viên hết nhiên liệu và không lần nào chạy xong, hàm được tính vào nhóm bỏ qua với nhãn CHƯA KẾT LUẬN.
 - **Thêm (thư viện, phiên Hỗ trợ)** — chín gói Grit trong `lib/` dùng qua `rig` cạnh `std`: `checksum`, `encoding`, `collections` (Deque, Heap, SortedMap), `bitops`, `random`, `strutil`, `hashes`, `json` (bảng ở `lib/README.md`). Không đổi compiler, runtime hay `std`. Chỗ vướng ngôn ngữ ghi ở `docs/LIB_BLOCKERS.md` (LB-1 E0205 toàn đồ thị, LB-2 thiếu chuyển `u32` → `char`).

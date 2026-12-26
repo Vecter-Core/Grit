@@ -1187,9 +1187,24 @@ impl<'a> Ctx<'a> {
             }
             let _ = l;
         }
-        let vec_ops: BTreeMap<gt_ast::NodeId, VecOp> = keys
+        // chỉ các hàm mà THÂN NÀY gọi: duyệt cả bảng `keys` ở mỗi thân là bậc hai theo số hàm (FB-QUAD-2)
+        let mut callees: BTreeSet<gt_ast::NodeId> = BTreeSet::new();
+        for bb in &body.blocks {
+            if let Some(Terminator {
+                kind:
+                    TerminatorKind::Call {
+                        callee: gt_mir::Callee::Fn { node, .. },
+                        ..
+                    },
+                ..
+            }) = &bb.terminator
+            {
+                callees.insert(*node);
+            }
+        }
+        let vec_ops: BTreeMap<gt_ast::NodeId, VecOp> = callees
             .iter()
-            .filter_map(|(n, k)| Some((*n, vec_op_of(k)?)))
+            .filter_map(|n| Some((*n, vec_op_of(keys.get(n)?)?)))
             .collect();
         let (vec_len, vec_ref) = vec_len_scan(body, &vec_ops);
 
@@ -1381,10 +1396,14 @@ impl<'a> Ctx<'a> {
             thresholds: th.into_iter().collect(),
             rpo,
             rpo_pos,
-            len_callee: keys
-                .iter()
-                .filter(|(_, k)| matches!(k.as_str(), "$prelude::[T0]::len" | "$prelude::str::len"))
-                .map(|(n, _)| *n)
+            len_callee: callees
+                .into_iter()
+                .filter(|n| {
+                    matches!(
+                        keys.get(n).map(String::as_str),
+                        Some("$prelude::[T0]::len" | "$prelude::str::len")
+                    )
+                })
                 .collect(),
             vec_ops,
             vec_len,

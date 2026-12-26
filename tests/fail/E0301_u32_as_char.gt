@@ -1,0 +1,4 @@
+// expect: fail E0301
+// note: ép `u32 → char` của MIR (FB-CHARLOOP-1) chỉ M5 sinh; mã người dùng vẫn bị từ chối (LB-2 chờ chủ dự án)
+ƒ f(x: u32) → char ! ∅ { x as char }
+ƒ main() ! ∅ { f(65u32); }

@@ -374,7 +374,7 @@ Biểu thức cuối khối **không** `;` là giá trị khối; có `;` là c�
 | while | `⟳ cond [↓ m] [⋈ inv] { … }` | **tự suy** biến thể từ `cond` khi có dạng mẫu; không suy được và không có `↓`: `E0701` |
 | for-in | `⟳ x in xs [↓ m] [⋈ inv] { … }` | `xs` hữu hạn (range đóng, `&[T]`, `&![T]`, `&[T; N]`, `[T; N]` với `T: Copy`) tự suy; lặp trên `[T; N]` đi trên bản chép lấy trước vòng, biến lặp là `T` (ADR-C23); iterator tổng quát chưa có |
 
-Phần tử for-in: range cho giá trị (`i: u32`); `&[T]` cho `&T`; `&![T]` cho `&!T`. Biến lặp bất biến. `⊠` (break) và `⊡` (continue) dùng được trong cả ba dạng.
+Phần tử for-in: range cho giá trị (`i: u32`; range `char` như `'a'..='z'` cho từng `char`, bỏ khoảng surrogate); `&[T]` cho `&T`; `&![T]` cho `&!T`. Biến lặp bất biến. `⊠` (break) và `⊡` (continue) dùng được trong cả ba dạng.
 
 **Tự suy biến thể (while):** điều kiện có một vế `a < b`, `a ≤ b`, `a > b` hoặc `a ≥ b` (các vế nối bằng `∧`), và thân đưa biến về phía cận bằng bước hằng (`i ← i + c`, `i ← i - c`) hoặc bước là biến/kết quả hàm mà bộ giải biết luôn ≥ 1 (ADR-M8-03). Điều kiện `∨` của đúng hai phép so sánh và `x ≠ 0` cũng suy được (ADR-M8-14, ADR-M8-15); `≠` với giá trị khác thì không. Ví dụ và cách viết lại các dạng bị bác: [TERMINATION.md](TERMINATION.md).
 

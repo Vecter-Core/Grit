@@ -440,3 +440,22 @@ fn deeply_nested_secret_type_still_taints_and_is_reported() {
         assert_eq!(codes(&src), vec!["S202"], "độ sâu {n}");
     }
 }
+
+#[test]
+fn taint_reaches_arrays_slices_operators_and_generic_trait_sinks() {
+    // Secret nằm trong mảng và lát
+    for src in [
+        "ƒ sa(a: [Secret<u32>; 2]) ! {io} { }\nƒ f(a: [Secret<u32>; 2]) ! {io} { sa(a); }",
+        "ƒ sa(a: &[Secret<u32>]) ! {io} { }\nƒ f(a: &[Secret<u32>]) ! {io} { sa(a); }",
+    ] {
+        assert_eq!(codes(src), vec!["S202"], "{src}");
+    }
+    // phép so sánh, phép phủ định, và sink là phương thức trait trên tham số kiểu
+    for src in [
+        "ƒ sink(x: bool) ! {io} { }\nƒ f(s: Secret<u32>) ! {io} { x ≔ s.declassify(); y ≔ x == 7u32; sink(y); }",
+        "ƒ sink(x: bool) ! {io} { }\nƒ f(s: Secret<bool>) ! {io} { x ≔ s.declassify(); y ≔ ¬x; sink(y); }",
+        "⊏ L { ƒ log(&self, x: u32) → () ! {io}; }\nƒ f<T: L>(l: &T, s: Secret<u32>) ! {io} { l.log(s.declassify()); }",
+    ] {
+        assert_eq!(codes(src), vec!["S201", "S202"], "{src}");
+    }
+}

@@ -1643,6 +1643,24 @@ Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc c
 - **Hệ quả cho tính dừng:** `↓ n - i` với `l ≔ d.l; ⎇ l > i ∧ l <= n { i ← l; }` bị E0702, cả trong vòng lẫn đệ quy. Có ở `a5053bd7`.
 - **Vị trí nghi ngờ:** `gt-oblig/src/analysis.rs`, chỗ định nghĩa `l = biến trường` (chưa soi mã).
 
+## FB-QUAD-2 — `check` chậm bậc hai theo số hàm, số impl và cỡ drop glue (2026-12-26, đã sửa một phần)
+- **Mức:** hiệu năng. Phán quyết đúng.
+- **Đã sửa** (release, `gritc check --edition=2`, chương trình sinh; trước → sau):
+  - Drop glue dựng lại nguyên cây ở mỗi chỗ drop: 500 hàm nhận một struct lồng 16 tầng 5–6 s → 0,2 s; 2.000 hàm 25 s → 0,2 s.
+  - Duyệt cả bảng ở mỗi hàm (`Ctx::new` lập `vec_ops`/`len_callee`, `sig_by_node`, `fn_params`, `scope_of`, instance theo hàm): 8.000 hàm 2,4 s → 1,0 s; 8.000 hàm gọi nối 3,7 s → 1,2 s.
+  - Kiểm chồng lấn chép hai impl cho MỌI cặp: 8.000 impl 8,8 s → 1,4 s.
+  - Test chống lùi (đếm số lần làm, không đo đồng hồ): `gt-dataflow/tests/scaling.rs`, `gt-types/tests/node_index.rs`.
+- **Còn mở** (một hàm rất lớn; gói thật trong kho chậm nhất 2 s nên chưa gặp):
+  - Trạng thái dataflow chép ở mỗi khối (`Env`, `Defs`, tập local): 2.000 khoản `drop` trong một hàm 13 s, 2.000 cặp `&` 6 s, 8.000 lời gọi phương thức 12 s. Muốn hết cần cấu trúc chia sẻ (persistent) hoặc bỏ local đã chết.
+  - `⌥` trên enum rất nhiều biến thể có tải: 2.000 biến thể 5,6 s, 8.000 52 s (`Env::reduce`, chép `Env`).
+  - Kiểm chồng lấn vẫn so mọi cặp impl (rẻ); tra phương thức duyệt mọi impl ở mỗi lời gọi.
+  - Gói thật tốn nhất ở hằng số: `apps/logstat` 2 s, phần lớn trong `gt-oblig/src/env.rs::Env::reduce`.
+
+## FB-CHARLOOP-1 — `⟳ c in 'a'..='z'` làm compiler ICE (2026-12-26, đã sửa)
+- **Phát hiện:** rà việc đã duyệt mà chưa làm. M4 nhận range `char` làm đối tượng for-in (`semantics.md` §20-§21), M5 báo E9901 "lặp trên range không phải số nguyên chưa hỗ trợ ở M5". Fail-closed, không chấp nhận sai.
+- **Sửa:** M5 đếm bằng `u32` rồi ép lại `char`, bước đếm nhảy 0xD7FF → 0xE000. Ép MIR `u32 → char` mới (codegen LLVM, glirgen) chỉ M5 sinh; `u32 as char` trong mã người dùng vẫn E0301. Vòng vẫn dừng theo cấu trúc: biến đếm tăng ngặt và không vượt cận trên.
+- **Test:** `gt-driver/tests/for_char_range.rs` (đỏ E9901 trước sửa; mô hình là range `char` của Rust, gồm hai phía khoảng surrogate và 60 range ngẫu nhiên; thông dịch và exe ba hồ sơ), `tests/pass/for_char_range.gt`.
+
 ## FB-INTERPGEN-1 — thông dịch ICE E9901 khi hợp đồng của hàm generic gọi phương thức trait (2026-12-26, đã sửa)
 - **Mức:** fail-closed (ICE, mã thoát 2). `check` xanh, `run --backend=llvm` đúng. Không nhận sai.
 - **Tái hiện:** `ƒ need<T: S>(e: &T) → u32 ! ∅ ⊳ e.ok() { 1u32 }` rồi `need(&w)`, chạy `--backend=interpreter`.

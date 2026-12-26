@@ -2587,8 +2587,13 @@ impl Builder<'_> {
             }
             Ty::Adt(d, args) => {
                 let el = args.first().cloned().unwrap_or(Ty::Err);
-                let Ty::Int(eit) = el else {
-                    return ice("lặp trên range không phải số nguyên chưa hỗ trợ ở M5");
+                // `char`: đếm bằng `u32` rồi ép lại; bước đếm nhảy qua khoảng surrogate (không phải giá trị `char`)
+                let (eit, chars) = if let Ty::Int(it) = el {
+                    (it, false)
+                } else if el == Ty::Char {
+                    (IntTy::U32, true)
+                } else {
+                    return ice("lặp trên range không phải số nguyên hay `char`");
                 };
                 let incl = self.db.lang.get(&Lang::RangeInclusive) == Some(d);
                 let (lo, hi) = match &iter.kind {
@@ -2613,10 +2618,18 @@ impl Builder<'_> {
                     }
                 };
                 self.pending_loop = saved_loop;
-                let hi_t = self.temp(el.clone());
-                self.assign(Place::local(hi_t), Rvalue::Use(hi));
-                let i = self.temp(el.clone());
-                self.assign(Place::local(i), Rvalue::Use(lo));
+                let count = Ty::Int(eit);
+                let bound = |o| {
+                    if chars {
+                        Rvalue::Cast(o, count.clone())
+                    } else {
+                        Rvalue::Use(o)
+                    }
+                };
+                let hi_t = self.temp(count.clone());
+                self.assign(Place::local(hi_t), bound(hi));
+                let i = self.temp(count.clone());
+                self.assign(Place::local(i), bound(lo));
                 let head = self.new_block();
                 let body_bb = self.new_block();
                 let step = self.new_block();
@@ -2664,7 +2677,13 @@ impl Builder<'_> {
                 self.enter_loop(exit, step);
                 self.in_block(|b| {
                     let x = b.user_var(vid, false, var.span)?;
-                    b.assign(Place::local(x), Rvalue::Use(Operand::Copy(Place::local(i))));
+                    let at = Operand::Copy(Place::local(i));
+                    let value = if chars {
+                        Rvalue::Cast(at, Ty::Char)
+                    } else {
+                        Rvalue::Use(at)
+                    };
+                    b.assign(Place::local(x), value);
                     b.lower_block(scr, body)
                 })?;
                 self.terminate(TerminatorKind::Goto(step))?;
@@ -2696,6 +2715,26 @@ impl Builder<'_> {
                         Operand::Const(int_const(1, eit)),
                     ),
                 );
+                if chars {
+                    // 0xD7FF → 0xE000. `i < hi` trước khi tăng và `hi` là một `char` ⇒ nhảy không vượt `hi`
+                    let gap = self.new_block();
+                    let join = self.new_block();
+                    self.branch_bool(
+                        Rvalue::BinaryOp(
+                            BinOp::Eq,
+                            Operand::Copy(Place::local(i)),
+                            Operand::Const(int_const(0xD800, eit)),
+                        ),
+                        gap,
+                        join,
+                    )?;
+                    self.cur = gap;
+                    self.assign(
+                        Place::local(i),
+                        Rvalue::Use(Operand::Const(int_const(0xE000, eit))),
+                    );
+                    self.goto(join)?;
+                }
                 self.terminate(TerminatorKind::Goto(head))?;
                 self.cur = exit;
                 Ok(())

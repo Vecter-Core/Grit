@@ -596,3 +596,71 @@ fn unique_references_cannot_be_duplicated_by_copying_or_moving_around() {
         "μx ≔ 1; a ≔ &!x; takes2(a); takes2(a); *a ← 2;",
     );
 }
+
+#[test]
+fn unique_reference_behind_a_shared_one_cannot_be_taken_out() {
+    attack(
+        "`*p` qua `& &!` cho ra hai `&!` cùng một ô",
+        "ƒ dup<'a>(p: &'a &!'a i32) → &!'a i32 ! ∅ { *p }",
+        "μx ≔ 1; μa ≔ &!x; r ≔ &a; m ≔ dup(r); n ≔ dup(r); *m ← 1; *n ← 2; *m ← 3;",
+        "E0308",
+    );
+}
+
+#[test]
+fn a_call_must_keep_the_implied_bounds_of_its_parameter_types() {
+    // thân `g` được dùng `'b: 'a` và `'a: 'c` (suy từ kiểu tham số) nên nơi gọi phải giữ cả hai; bỏ ở nơi gọi thì `h` trả ô cục bộ
+    attack(
+        "nơi gọi bỏ lời hứa ngầm của kiểu tham số",
+        "ƒ g<'a, 'b, 'c>(p0: &'b i32, p1: &'a &'b i32, p2: &'c &'a i32) → &'c i32 ! ∅ { p0 }\n\
+         ƒ h<'z>(x: &'z &'z i32) → &'z i32 ! ∅ { μl ≔ 1; g(&l, x, x) }",
+        "μv ≔ 1; a ≔ &v; o ≔ h(&a); μz ≔ *o;",
+        "E0404",
+    );
+}
+
+#[test]
+fn a_call_must_keep_the_implied_bounds_of_its_return_type() {
+    // `'a: 'c` chỉ suy từ kiểu TRẢ VỀ của `g`; bỏ ở nơi gọi thì `h` trả ô cục bộ
+    attack(
+        "nơi gọi bỏ lời hứa ngầm của kiểu trả về",
+        "ƒ g<'a, 'b, 'c>(p0: &'b i32, p1: &'a &'b i32) → (&'c i32, Option<&'c &'a i32>) ! ∅ { (p0, None) }\n\
+         ƒ h<'z>(x: &'z &'z i32) → &'z i32 ! ∅ { μl ≔ 1; g(&l, x).0 }",
+        "μv ≔ 1; a ≔ &v; o ≔ h(&a); μz ≔ *o;",
+        "E0404",
+    );
+}
+
+#[test]
+fn implied_bounds_are_closed_transitively() {
+    // `'c: 'a` chỉ có qua `'c: 'b` (từ `y`) rồi `'b: 'a` (từ `x`)
+    fine(
+        "bao đóng bắc cầu của implied bound",
+        "ƒ far<'a, 'b, 'c>(x: &'a &'b i32, y: &'b &'c i32) → &'a i32 ! ∅ { *y }",
+        "μv ≔ 1;",
+    );
+}
+
+#[test]
+fn an_impl_that_repeats_a_type_parameter_links_both_directions() {
+    // các ca sẵn có đủ bị chặn chỉ bằng một chiều ràng buộc; ca này cần chiều còn lại (tham chiếu sống ngắn ở vị trí thứ nhất)
+    attack_static(
+        "impl `(T, T)` tráo hai phần tử, gọi qua hàm tổng quát",
+        "⊏ Sw { ƒ sw(self) → Self ! ∅; }\n\
+         ⊐<T> Sw for (T, T) { ƒ sw(self) → (T, T) ! ∅ { (self.1, self.0) } }\n\
+         ƒ go<U: Sw>(u: U) → U ! ∅ { u.sw() }",
+        "ƒ g() → i32 ! ∅ { z ≔ 1; r: &i32 ≔ { y ≔ 2; t ≔ go((&y, &z)); t.1 }; *r }",
+        "E0404",
+    );
+}
+
+#[test]
+fn a_struct_holding_a_function_field_is_invariant() {
+    // tham số của hàm là phản biến: thu `H<'static>` thành `H<'s>` sẽ cho đưa tham chiếu ngắn vào hàm đòi `'static` (rustc cũng bác)
+    attack_sig(
+        "thu vùng của struct có trường hàm và trường tham chiếu",
+        "▢ H<'a> { f: ƒ(&'a i32) → i32 ! ∅, r: &'a i32 }\nƒ g<'s>(h: H<'static>) → H<'s> ! ∅ { h }",
+        "μw ≔ 0;",
+        "E0404",
+    );
+}
