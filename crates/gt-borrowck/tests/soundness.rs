@@ -640,3 +640,27 @@ fn implied_bounds_are_closed_transitively() {
         "μv ≔ 1;",
     );
 }
+
+#[test]
+fn an_impl_that_repeats_a_type_parameter_links_both_directions() {
+    // các ca sẵn có đủ bị chặn chỉ bằng một chiều ràng buộc; ca này cần chiều còn lại (tham chiếu sống ngắn ở vị trí thứ nhất)
+    attack_static(
+        "impl `(T, T)` tráo hai phần tử, gọi qua hàm tổng quát",
+        "⊏ Sw { ƒ sw(self) → Self ! ∅; }\n\
+         ⊐<T> Sw for (T, T) { ƒ sw(self) → (T, T) ! ∅ { (self.1, self.0) } }\n\
+         ƒ go<U: Sw>(u: U) → U ! ∅ { u.sw() }",
+        "ƒ g() → i32 ! ∅ { z ≔ 1; r: &i32 ≔ { y ≔ 2; t ≔ go((&y, &z)); t.1 }; *r }",
+        "E0404",
+    );
+}
+
+#[test]
+fn a_struct_holding_a_function_field_is_invariant() {
+    // tham số của hàm là phản biến: thu `H<'static>` thành `H<'s>` sẽ cho đưa tham chiếu ngắn vào hàm đòi `'static` (rustc cũng bác)
+    attack_sig(
+        "thu vùng của struct có trường hàm và trường tham chiếu",
+        "▢ H<'a> { f: ƒ(&'a i32) → i32 ! ∅, r: &'a i32 }\nƒ g<'s>(h: H<'static>) → H<'s> ! ∅ { h }",
+        "μw ≔ 0;",
+        "E0404",
+    );
+}
