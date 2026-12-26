@@ -2766,6 +2766,10 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
             ))?
             .into());
         }
+        // `u32 → char`: CHỈ M5 sinh (biến đếm của `⟳ c in` trên `char`, luôn là giá trị vô hướng); mã người dùng là E0301. Cùng là i32
+        if matches!((from, to), (Ty::Int(IntTy::U32), Ty::Char)) {
+            return Ok(v);
+        }
         let (Some((fb, fs)), Ty::Int(ti)) = (Self::int_bits_signed(from), to) else {
             return unsupported(format!("ép kiểu {from:?} → {to:?}"));
         };
@@ -2827,6 +2831,10 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                 ))?
             };
             return Ok(ok.into());
+        }
+        // `u32 → char`: CHỈ M5 sinh (biến đếm của `⟳ c in` trên `char`, luôn là giá trị vô hướng); mã người dùng là E0301. Cùng là i32
+        if matches!((from, to), (Ty::Int(IntTy::U32), Ty::Char)) {
+            return Ok(v);
         }
         let (Some((fb, fs)), Ty::Int(ti)) = (Self::int_bits_signed(from), to) else {
             return unsupported(format!("kiểm ép kiểu {from:?} → {to:?}"));

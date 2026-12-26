@@ -412,7 +412,7 @@ Khi một phiên công cụ bị ngắt đột ngột, `.git/index`, ref `master
 ## `e?` (edition 2, ADR-P2-09)
 - Lỗi kiểu dây chuyền: toán hạng nhị phân sai kiểu (vd `(a + true)?`) báo lỗi gốc rồi CÒN báo E0321 vì biểu thức lỗi vẫn trả kiểu cụ thể thay vì `Err`; chỉ ảnh hưởng số lượng chẩn đoán, không ảnh hưởng soundness.
 - Kiểu của toán hạng phải ĐÃ BIẾT tại điểm `?` (biến suy luận chưa giải ⇒ E0321); `?` chỉ trong thân `ƒ` (chưa có closure); không chuyển đổi lỗi (muốn đổi họ/kiểu lỗi dùng `ok_or`/`map_err` tường minh).
-- `std` và LSP chưa biết edition; `gritc fix` chưa có.
+- `std` chưa biết edition (LSP đọc `edition` từ `rig.toml`); `gritc fix` chưa có.
 
 ## Giới hạn ghi nhận 2026-11-24 (sau đọc kiểm chéo Opus/Gemini)
 - **`■` chứa `Secret` không bao giờ bị xoá** (`■ Mutex<Secret<T>, L>`…): static sống bằng tiến trình, không có drop. Quyết định (cố vấn Opus, chưa có ADR): KHÔNG cấm, KHÔNG xoá lúc thoát (thêm móc runtime = TCB lớn hơn, đua với luồng `spawn` không join), sẽ có CẢNH BÁO VÀNG riêng (dự kiến S203 "Secret có thời gian sống tĩnh") vì giá trị khởi tạo của `■` là hằng nằm sẵn trong binary. Hợp đồng B6 hiểu là "xoá khi hết thời gian sống". Đã cài S203 (warn/S203_static_holds_secret).

@@ -3294,7 +3294,9 @@ impl Lw<'_> {
                 // `u8 as char` (như `cast` của codegen): mọi u8 là giá trị vô hướng hợp lệ ⇒ nới không dấu lên i32
                 if !matches!(
                     (&from, to),
-                    (Ty::Int(_) | Ty::Bool | Ty::Char, Ty::Int(_)) | (Ty::Int(IntTy::U8), Ty::Char)
+                    (Ty::Int(_) | Ty::Bool | Ty::Char, Ty::Int(_))
+                        // `u32 → char`: chỉ M5 sinh (biến đếm của `⟳ c in` trên `char`)
+                        | (Ty::Int(IntTy::U8 | IntTy::U32), Ty::Char)
                 ) {
                     return un("Cast ngoài int/bool→int, u8→char");
                 }

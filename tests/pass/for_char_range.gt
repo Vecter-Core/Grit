@@ -1,0 +1,13 @@
+// expect: pass
+// note: `⟳ c in` trên range `char` (FB-CHARLOOP-1): mỗi giá trị `char` đúng một lần, bỏ khoảng surrogate
+ƒ count(lo: char, hi: char) → u64 ! ∅ {
+  μn ≔ 0u64;
+  ⟳ c in lo..=hi { n ← n +% 1u64; }
+  n
+}
+
+ƒ main() → u64 ! ∅ {
+  μsum ≔ 0u64;
+  ⟳ c in 'a'..='z' { sum ← sum +% (c as u64); }
+  sum +% count('\u{D7FF}', '\u{E000}')
+}
