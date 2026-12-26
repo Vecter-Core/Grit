@@ -1690,3 +1690,19 @@ Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc c
 - **Gốc:** (1) `TypeDb::contains_lang` bung mọi trường, không nhớ (2^tầng); (2) codegen hạ struct vô danh, IR văn bản in lặp toàn bộ cấu trúc và IR Guard cùng băm chứng thực đọc văn bản đó.
 - **Sửa:** nhớ kết quả theo `(ADT, độ sâu)`; struct hơn 64 ô lá được đặt tên (`%gt.big.N`). Quá trần đối tượng thì vẫn là lỗi sẵn có "kiểu quá lớn" ở `build` (V4-38, `check` vẫn xanh). Test: `gt-driver/tests/nested_generic_struct.rs`.
 - **Còn lại:** đối tượng dưới trần nhưng rất lớn (ví dụ 256 MB) vẫn dựng được rồi hết ngăn xếp lúc chạy (LLVM) hoặc hết bộ nhớ (thông dịch).
+
+## FB-CONSTFUEL-1 — thông dịch hết nhiên liệu vì tính lại `□` ở mỗi lần dùng (2026-12-26, đã sửa)
+
+Tìm thấy khi đo cỡ n, 2n: `□ C(i+1) ≔ C(i) +% C(i)` 28 tầng, `check` xanh, LLVM chạy xong, `run --backend=interpreter` thoát 71 (đo: 24 tầng 2,05 s; 28 tầng hết nhiên liệu). Gốc: `Const::Item` trong `gt-mir/src/interp.rs` chạy lại thân hằng mỗi lần. Sửa: nhớ giá trị theo nút hằng (chỉ khi tính xong). Test: `crates/gt-driver/tests/interp_const_reuse.rs`.
+
+Còn lại: chuỗi hơn 200 hằng phụ thuộc nối tiếp vẫn chạm giới hạn 200 khung đệ quy của thông dịch (mã 71), LLVM chạy được.
+
+## FB-GUARDPRINT-1 — `build` tăng bậc hai theo số hàm vì IR Guard in từng lệnh (2026-12-26, đã sửa)
+
+Đo cỡ n, 2n: chuỗi 200/400/800/1600 hàm có hợp đồng `build` 0,63/1,47/4,00/20,35 s; `perf` cho thấy đa phần là `print_to_string` từng lệnh, mỗi lần LLVM dựng bảng số ô cho cả module. Guard nay in module một lần rồi cắt theo lệnh (lệch số thì in từng lệnh như cũ). Sau sửa: 0,52/0,92/2,31/3,92 s. Đối chiếu trên 291 chương trình `tests/pass`: khác nhau duy nhất ở số ô metadata, không lần nào phải quay về in từng lệnh. Test: `instruction_texts_match_printing_each_instruction`.
+
+## FB-OBLIGENV-1 — `check` tăng nhanh theo độ dài MỘT hàm (2026-12-26, CHƯA sửa; thuộc `gt-oblig`)
+
+`perf`: phần lớn thời gian là sao chép, so và huỷ `Env` (`BTreeMap` các khúc khoảng) cho mỗi khối; biến đã chết không được bỏ khỏi `Env`, nên chi phí ≈ số khối × số biến.
+- 200/400/800/1600 lời gọi `s ← s +% g(S_i { .. })` trong một hàm (kèm n struct): `check` 0,21/0,54/1,95/8,8 s (bậc hai).
+- 200/400/800 biến có `Drop` tự viết, mỗi biến kèm một `⏎` sớm: `check` 1,34/10,3/>60 s, bộ nhớ 174/589 MB (bậc ba: MIR đã là bậc hai vì mỗi lối thoát huỷ mọi biến còn sống, nhân với cỡ `Env`). Chương trình nhân tạo; chưa thấy trong `tests/`, `examples/`.

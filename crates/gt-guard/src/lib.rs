@@ -946,6 +946,64 @@ fn section_violations(m: &Module<'_>) -> Vec<String> {
     v
 }
 
+/// Văn bản từng lệnh của mọi hàm CÓ THÂN, cắt từ MỘT lần in cả module. `print_to_string` trên một lệnh dựng lại bảng số ô của CẢ module
+/// (LLVM `SlotTracker`), nên in từng lệnh tốn O(số lệnh × số hàm): 1 600 hàm ⇒ `build` 20 s, phần lớn là in (FB-GUARDPRINT-1).
+/// Chỉ số ô metadata (`!N`) trong bản in cả module có thể khác bản in từng lệnh; không luật nào đọc con số đó. Dòng lệnh thụt hai dấu cách; dòng nối của `switch` thụt bốn hoặc là `  ]`. Tên và chuỗi đã được LLVM thoát nên không chứa xuống dòng trần.
+fn module_bodies(text: &str) -> Vec<Vec<String>> {
+    let mut bodies: Vec<Vec<String>> = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if line.starts_with("define ") {
+            bodies.push(Vec::new());
+            inside = true;
+        } else if line == "}" {
+            inside = false;
+        } else if inside && line.starts_with("  ") {
+            let Some(body) = bodies.last_mut() else {
+                continue;
+            };
+            match body.last_mut() {
+                Some(prev) if line.starts_with("    ") || line.starts_with("  ]") => {
+                    prev.push('\n');
+                    prev.push_str(line);
+                }
+                Some(_) | None => body.push(line.to_string()),
+            }
+        }
+    }
+    bodies
+}
+
+/// `(hàm, văn bản từng lệnh theo thứ tự)`. Số đoạn cắt không khớp số lệnh ⇒ in từng lệnh như trước (chậm, cùng kết quả).
+fn instruction_texts<'ctx>(m: &Module<'ctx>) -> Vec<(FunctionValue<'ctx>, Vec<String>)> {
+    let mut bodies = module_bodies(&m.print_to_string().to_string()).into_iter();
+    m.get_functions()
+        .map(|f| {
+            let insts: Vec<_> = f
+                .get_basic_blocks()
+                .into_iter()
+                .flat_map(|bb| {
+                    std::iter::successors(bb.get_first_instruction(), |i| i.get_next_instruction())
+                })
+                .collect();
+            let cut = if f.count_basic_blocks() > 0 {
+                bodies.next()
+            } else {
+                None
+            };
+            let texts = match cut {
+                Some(cut) if cut.len() == insts.len() => cut,
+                // khai báo (không lệnh), hoặc bản cắt lệch số ⇒ in từng lệnh
+                Some(_) | None => insts
+                    .iter()
+                    .map(|i| i.print_to_string().to_string())
+                    .collect(),
+            };
+            (f, texts)
+        })
+        .collect()
+}
+
 /// V3-22 G5 (chỉ trước tối ưu): `inttoptr` — lệnh, biểu thức hằng trong toán hạng, bộ khởi tạo biến toàn cục.
 fn inttoptr_violations(m: &Module<'_>) -> Vec<String> {
     let mut v = Vec::new();
@@ -955,12 +1013,16 @@ fn inttoptr_violations(m: &Module<'_>) -> Vec<String> {
             v.push(format!("`inttoptr` bị cấm trước tối ưu: {}", text.trim()));
         }
     }
-    for f in m.get_functions() {
+    for (f, texts) in instruction_texts(m) {
+        let mut texts = texts.into_iter();
         let fname = f.get_name().to_string_lossy().into_owned();
         for bb in f.get_basic_blocks() {
             let mut cur = bb.get_first_instruction();
             while let Some(inst) = cur {
-                let text = inst.print_to_string().to_string();
+                let text = match texts.next() {
+                    Some(t) => t,
+                    None => inst.print_to_string().to_string(),
+                };
                 if inst.get_opcode() == InstructionOpcode::IntToPtr
                     || keywords(&text).iter().any(|w| w == "inttoptr")
                 {
@@ -1099,7 +1161,8 @@ fn g16_violations(m: &Module<'_>) -> Vec<String> {
             .find(|w| w == "metadata" || w == "token")
     };
     let mut v = Vec::new();
-    for f in m.get_functions() {
+    for (f, texts) in instruction_texts(m) {
+        let mut texts = texts.into_iter();
         let fname = f.get_name().to_string_lossy().into_owned();
         // tiêu đề `define`/`declare` = kiểu hàm (trả về + tham số) và tên; chỉ in KIỂU hàm (rẻ), không in cả thân
         let header = f.get_type().print_to_string().to_string();
@@ -1111,7 +1174,10 @@ fn g16_violations(m: &Module<'_>) -> Vec<String> {
         for bb in f.get_basic_blocks() {
             let mut cur = bb.get_first_instruction();
             while let Some(inst) = cur {
-                let text = inst.print_to_string().to_string();
+                let text = match texts.next() {
+                    Some(t) => t,
+                    None => inst.print_to_string().to_string(),
+                };
                 if let Some(w) = bad(&text) {
                     v.push(format!(
                         "G16 toán hạng metadata/token: {fname}: lệnh có `{w}`: {}",
@@ -1177,7 +1243,8 @@ fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
     v.extend(section_violations(m)); // G14
 
     let noreturn_kind = Attribute::get_named_enum_kind_id("noreturn");
-    for f in m.get_functions() {
+    for (f, texts) in instruction_texts(m) {
+        let mut texts = texts.into_iter();
         for bb in f.get_basic_blocks() {
             let bname = bb.get_name().to_string_lossy().into_owned();
             let mut prev: Option<InstructionValue<'_>> = None;
@@ -1274,7 +1341,10 @@ fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
                 // `samesign`, `uitofp nneg`; cờ trong biểu thức hằng). BIỂU THỨC HẰNG `getelementptr inbounds nuw (...)` mang cờ GEP hợp lệ
                 // như LỆNH GEP: FB-9. CHỈ bỏ cụm từ GEP (`text_poison_flag`); `add nuw`/`mul nsw`... vẫn bị từ chối. G8′ (V4-13a, L17-D3): lệnh GEP
                 // KHÔNG còn được miễn lưới chữ — cờ của biểu thức hằng trong CHỈ SỐ GEP (API `api_poison_flag` không thấy) cũng bị bắt.
-                let text = inst.print_to_string().to_string();
+                let text = match texts.next() {
+                    Some(t) => t,
+                    None => inst.print_to_string().to_string(),
+                };
                 // LLVM verifier kiểm các tổ hợp thứ tự hợp lệ. Grit chỉ có
                 // năm thứ tự từ monotonic trở lên và phạm vi hệ thống.
                 if is_atomic(&inst) {
@@ -1338,4 +1408,73 @@ fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
         }
     }
     v
+}
+
+#[cfg(test)]
+mod instruction_text_tests {
+    use super::*;
+    use gt_llvm::inkwell::context::Context;
+    use gt_llvm::inkwell::memory_buffer::MemoryBuffer;
+
+    /// Văn bản cắt từ một lần in module phải trùng `print_to_string` của từng lệnh (trừ số ô metadata), kể cả `switch` nhiều dòng,
+    /// khối có nhãn, khai báo xen giữa và metadata gắn trên lệnh. Số đoạn lệch thì hàm quay về in từng lệnh, nên ở đây đòi KHỚP số.
+    #[test]
+    fn instruction_texts_match_printing_each_instruction() {
+        const IR: &str = r#"
+declare void @g(i64)
+
+define i64 @"a b"(i64 %x) {
+entry:
+  call void @g(i64 %x), !gt.obl !0
+  switch i64 %x, label %d [
+    i64 0, label %z
+    i64 1, label %z
+  ]
+
+z:
+  ret i64 0
+
+d:
+  %y = add i64 %x, 1, !gt.obl !1
+  ret i64 %y
+}
+
+declare void @h()
+
+define void @k() {
+  call void @h()
+  ret void
+}
+
+!0 = !{!"a"}
+!1 = !{!"b"}
+"#;
+        let ctx = Context::create();
+        let m = ctx
+            .create_module_from_ir(MemoryBuffer::create_from_memory_range_copy(
+                IR.as_bytes(),
+                "t",
+            ))
+            .expect("IR");
+        let cut = module_bodies(&m.print_to_string().to_string());
+        let slot_free = |s: &str| -> String { s.chars().filter(|c| !c.is_ascii_digit()).collect() };
+        let mut bodies = cut.iter();
+        for (f, texts) in instruction_texts(&m) {
+            let insts: Vec<_> = f
+                .get_basic_blocks()
+                .into_iter()
+                .flat_map(|bb| {
+                    std::iter::successors(bb.get_first_instruction(), |i| i.get_next_instruction())
+                })
+                .collect();
+            assert_eq!(texts.len(), insts.len());
+            if f.count_basic_blocks() > 0 {
+                assert_eq!(bodies.next().map(Vec::len), Some(insts.len()));
+            }
+            for (i, t) in insts.iter().zip(&texts) {
+                assert_eq!(slot_free(&i.print_to_string().to_string()), slot_free(t));
+            }
+        }
+        assert!(bodies.next().is_none());
+    }
 }
