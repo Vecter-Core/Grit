@@ -30,7 +30,7 @@ fn build(n: u32) -> Result<(), String> {
         name: "main.gt".to_string(),
         text: chain(n),
     }];
-    let mut res = check(&inputs, &Options::default()).expect("check");
+    let res = check(&inputs, &Options::default()).expect("check");
     assert!(res.verdict.allows_output(), "{:?}", res.report);
     let dir = TestDir::new("gt-ngs");
     let exe = dir.join("p.exe");
