@@ -133,7 +133,7 @@ fn a_contract_declared_on_a_trait_method_may_use_the_impl_type_parameter() {
 
 #[test]
 fn a_postcondition_on_a_method_of_a_generic_impl_builds_and_is_checked() {
-    let f = "▢ H<T> { x: T }\n⊐<T> H<T> { ƒ k(&self, n: u32) → u32 ! ∅ ⊲ result < 3u32 { n } ƒ m<U>(&self, n: u32, u: U) → u32 ! ∅ ⊲ result < 3u32 { n } }\n";
+    let f = "▢ H<T> { x: T }\n⊐<T> H<T> { ƒ k(&self, n: u32) → u32 ! ∅ ⊲ result < 3u32 { n } ƒ m<U: Copy>(&self, n: u32, u: U) → u32 ! ∅ ⊲ result < 3u32 { n } }\n";
     for (n, passes) in [(1u32, true), (7u32, false)] {
         for use_it in [format!("h.k({n}u32)"), format!("h.m({n}u32, true)")] {
             let call = format!("h ≔ H {{ x: 0u32 }}; {use_it}");
