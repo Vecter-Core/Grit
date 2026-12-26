@@ -1724,3 +1724,5 @@ Sửa: khi biến cục bộ chết sớm, E0404 gạch chân chỗ mượn và 
 ## FB-E0902SELF-1 — E0902 "đối số không sao chép được" không nói đối số nào (2026-12-26, CHƯA sửa; `gt-oblig`)
 
 Phương thức `ƒ next(&!self, n: u64) … ⊳ n > 0u64`, gọi `rng.next(x)` khi chưa chứng minh được `x > 0`: E0902 gạch cả lời gọi; đối số gây ra là `self` (`&!`), không được nêu.
+
+Gốc: thông điệp được dựng ở `gt-oblig/src/analysis.rs` (hai chỗ "không sao chép được (không Copy)", quanh dòng 2870 và 3080), tệp của phiên cũ nên chưa sửa ở đây.
