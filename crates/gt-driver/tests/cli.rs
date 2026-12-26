@@ -1159,3 +1159,39 @@ fn help_is_accepted_after_any_command() {
         .expect("chạy");
     assert_eq!(code(&o), 3);
 }
+
+#[test]
+fn the_interpreter_says_it_has_no_io_and_is_not_an_internal_error() {
+    let d = scratch("interp_lacks");
+    let o = gritc()
+        .args(["run", "--backend=interpreter"])
+        .arg(write(
+            &d,
+            "main.gt",
+            r#"ƒ main() ! {io} { out ≔ root_out(); out.write_str("hi\n"); }"#,
+        ))
+        .output()
+        .expect("chạy");
+    assert_eq!(code(&o), 3, "{}", err(&o));
+    assert!(err(&o).contains("--backend=llvm"), "{}", err(&o));
+    assert!(!err(&o).contains("lỗi nội bộ"), "{}", err(&o));
+}
+
+#[test]
+fn a_missing_core_function_is_named_without_internal_names() {
+    let d = scratch("core_sqrt");
+    let o = gritc()
+        .arg("check")
+        .arg(write(
+            &d,
+            "main.gt",
+            "ƒ main() → f64 ! ∅ { core::sqrt(2.0f64) }\n",
+        ))
+        .output()
+        .expect("chạy");
+    let text = out(&o) + &err(&o);
+    assert_eq!(code(&o), 1, "{text}");
+    assert!(text.contains("`core` không có thành viên `sqrt`"), "{text}");
+    assert!(text.contains("x.sqrt()"), "{text}");
+    assert!(!text.contains("$prelude"), "{text}");
+}

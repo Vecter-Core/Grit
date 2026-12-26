@@ -496,12 +496,26 @@ fn cmd_run(cli: &Cli) -> i32 {
     } else {
         run_main(art)
     };
-    let exit = run_exit_code(&rr.end);
+    // thông dịch không có I/O (ADR-P2-13 §3.4): đó là thiếu tính năng (mã 3), không phải lỗi nội bộ
+    let lacking = if let RunEnd::Internal(m) = &rr.end
+        && cli.backend != Backend::Llvm
+    {
+        interpreter_lacks(m)
+    } else {
+        None
+    };
+    let exit = if lacking.is_some() {
+        3
+    } else {
+        run_exit_code(&rr.end)
+    };
     if cli.json {
         println!(
             "{}",
             json_report(&res, cli.deny_yellow, Phase::Run, Some(&rr), None)
         );
+    } else if let Some(what) = lacking {
+        eprintln!("gritc: backend thông dịch chưa hỗ trợ I/O (`{what}`); chạy với --backend=llvm");
     } else {
         match &rr.end {
             RunEnd::Normal | RunEnd::ProgramExit(0) => println!(
@@ -523,6 +537,13 @@ fn cmd_run(cli: &Cli) -> i32 {
         }
     }
     exit
+}
+
+/// Thông báo của thông dịch khi chương trình cần thứ nó không có; `None` nếu là lỗi khác.
+fn interpreter_lacks(message: &str) -> Option<&str> {
+    message
+        .split_once("không có thân MIR cho $prelude::")
+        .map(|(_, name)| name)
 }
 
 /// tài liệu `gritc explain <mã>` (dùng chung với LSP hover)

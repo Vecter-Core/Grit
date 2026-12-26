@@ -501,9 +501,8 @@ impl<'a> Interp<'a> {
                             && let [V::Ref(fr, l, path)] = vals.as_slice()
                         {
                             // `<[T]>::len(&s)` của prelude (thân prelude không có MIR)
-                            let n = match self.get(*fr, *l, path) {
-                                Ok(V::Array(x)) => x.len() as i128,
-                                Ok(other) => return Flow::Bug(format!("len trên {other:?}")),
+                            let n = match self.array_len(*fr, *l, path) {
+                                Ok(n) => n as i128,
                                 Err(e) => return e,
                             };
                             if let Err(e) = self.write(dest, V::Int(n, IntTy::Usize)) {
@@ -817,10 +816,7 @@ impl<'a> Interp<'a> {
                     let a = self.local_usize(*from)?;
                     let b = match to {
                         Some(t) => self.local_usize(*t)?,
-                        None => match self.get(fr, local, &path)? {
-                            V::Array(v) => v.len(),
-                            other => return Err(Flow::Bug(format!("subslice {other:?}"))),
-                        },
+                        None => self.array_len(fr, local, &path)?,
                     };
                     path.push(Step::Sub(a, b));
                 }
@@ -837,37 +833,51 @@ impl<'a> Interp<'a> {
         }
     }
 
+    /// Đọc một chỗ. Đi theo THAM CHIẾU và chỉ sao chép giá trị cuối: sao cả local rồi mới đi từng bước thì đọc một phần tử của `Vec` n phần
+    /// tử tốn O(n), và vòng lặp đọc hết Vec thành bậc hai.
     fn get(&self, fr: usize, local: usize, path: &[Step]) -> Result<V, Flow> {
-        let mut v = self.frames[self.frame_index(fr)?]
+        let v = self.frames[self.frame_index(fr)?]
             .locals
             .get(local)
-            .ok_or_else(|| Flow::Bug("tham chiếu ngoài khung".into()))?
-            .clone();
-        for st in path {
-            v = match (st, v) {
-                (Step::Field(i), V::Tuple(x) | V::Adt(_, x)) => x
-                    .get(*i)
-                    .cloned()
-                    .ok_or_else(|| Flow::Bug("trường".to_string()))?,
-                (Step::Index(i), V::Array(x)) => x
-                    .get(*i)
-                    .cloned()
-                    .ok_or_else(|| Flow::Bug("chỉ số ngoài biên KHÔNG có assert".to_string()))?,
-                (Step::Sub(a, b), V::Array(x)) => V::Array(
-                    x.get(*a..*b)
-                        .ok_or_else(|| Flow::Bug("lát ngoài biên".to_string()))?
-                        .to_vec(),
-                ),
-                (_, V::Uninit) => {
-                    return Err(Flow::Bug(format!("đọc _{local} chưa gán / đã chết")));
-                }
-                (s, o) => return Err(Flow::Bug(format!("bước {s:?} trên {o:?}"))),
+            .ok_or_else(|| Flow::Bug("tham chiếu ngoài khung".into()))?;
+        Self::walk(v, path, local)
+    }
+
+    fn walk(v: &V, path: &[Step], local: usize) -> Result<V, Flow> {
+        let dead = || Flow::Bug(format!("đọc _{local} chưa gán / đã chết"));
+        let outside = || Flow::Bug("chỉ số ngoài biên KHÔNG có assert".to_string());
+        let Some((st, rest)) = path.split_first() else {
+            return if *v == V::Uninit {
+                Err(dead())
+            } else {
+                Ok(v.clone())
             };
+        };
+        match (st, v) {
+            (Step::Field(i), V::Tuple(x) | V::Adt(_, x)) => Self::walk(
+                x.get(*i).ok_or_else(|| Flow::Bug("trường".to_string()))?,
+                rest,
+                local,
+            ),
+            (Step::Index(i), V::Array(x)) => {
+                Self::walk(x.get(*i).ok_or_else(outside)?, rest, local)
+            }
+            (Step::Sub(a, b), V::Array(x)) => {
+                let part = x
+                    .get(*a..*b)
+                    .ok_or_else(|| Flow::Bug("lát ngoài biên".to_string()))?;
+                match rest.split_first() {
+                    // phần tử của lát: khỏi dựng lại cả lát
+                    Some((Step::Index(i), after)) => {
+                        Self::walk(part.get(*i).ok_or_else(outside)?, after, local)
+                    }
+                    Some(_) => Self::walk(&V::Array(part.to_vec()), rest, local),
+                    None => Ok(V::Array(part.to_vec())),
+                }
+            }
+            (_, V::Uninit) => Err(dead()),
+            (s, o) => Err(Flow::Bug(format!("bước {s:?} trên {o:?}"))),
         }
-        if v == V::Uninit {
-            return Err(Flow::Bug(format!("đọc _{local} chưa gán / đã chết")));
-        }
-        Ok(v)
     }
 
     fn write(&mut self, p: &Place, val: V) -> Result<(), Flow> {
@@ -915,6 +925,73 @@ impl<'a> Interp<'a> {
             .get_mut(local)
             .ok_or_else(|| Flow::Bug("tham chiếu ngoài khung".into()))?;
         set(slot, path, val).map_err(Flow::Bug)
+    }
+
+    /// Độ dài mảng tại (khung, local, đường đi), không sao chép phần tử nào trên đường thường gặp.
+    fn array_len(&self, fr: usize, local: usize, path: &[Step]) -> Result<usize, Flow> {
+        fn go(v: &V, path: &[Step]) -> Option<usize> {
+            let Some((st, rest)) = path.split_first() else {
+                let V::Array(x) = v else {
+                    return None;
+                };
+                return Some(x.len());
+            };
+            match (st, v) {
+                (Step::Field(i), V::Tuple(x) | V::Adt(_, x)) => go(x.get(*i)?, rest),
+                (Step::Index(i), V::Array(x)) => go(x.get(*i)?, rest),
+                (Step::Sub(a, b), V::Array(x)) => {
+                    let part = x.get(*a..*b)?;
+                    let Some((next, after)) = rest.split_first() else {
+                        return Some(part.len());
+                    };
+                    let Step::Index(i) = next else {
+                        return None;
+                    };
+                    go(part.get(*i)?, after)
+                }
+                (Step::Field(_) | Step::Index(_) | Step::Sub(..), _) => None,
+            }
+        }
+        let slot = self.frames[self.frame_index(fr)?].locals.get(local);
+        if let Some(n) = slot.and_then(|v| go(v, path)) {
+            return Ok(n);
+        }
+        // đường hiếm hoặc đường lỗi: đọc đầy đủ để lỗi nói đúng nguyên nhân
+        match self.get(fr, local, path)? {
+            V::Array(x) => Ok(x.len()),
+            other => Err(Flow::Bug(format!("độ dài của {other:?}"))),
+        }
+    }
+
+    /// Mảng tại (khung, local, đường đi), để sửa tại chỗ.
+    fn array_mut(&mut self, fr: usize, local: usize, path: &[Step]) -> Result<&mut Vec<V>, Flow> {
+        fn go<'v>(slot: &'v mut V, path: &[Step]) -> Option<&'v mut Vec<V>> {
+            let Some((st, rest)) = path.split_first() else {
+                let V::Array(x) = slot else {
+                    return None;
+                };
+                return Some(x);
+            };
+            match (st, slot) {
+                (Step::Field(i), V::Tuple(x) | V::Adt(_, x)) => go(x.get_mut(*i)?, rest),
+                (Step::Index(i), V::Array(x)) => go(x.get_mut(*i)?, rest),
+                // phần tử của một lát: chỉ số tính theo cửa sổ
+                (Step::Sub(a, b), V::Array(x)) => {
+                    let (next, after) = rest.split_first()?;
+                    let Step::Index(i) = next else {
+                        return None;
+                    };
+                    go(x.get_mut(*a..*b)?.get_mut(*i)?, after)
+                }
+                (Step::Field(_) | Step::Index(_) | Step::Sub(..), _) => None,
+            }
+        }
+        let index = self.frame_index(fr)?;
+        let slot = self.frames[index]
+            .locals
+            .get_mut(local)
+            .ok_or_else(|| Flow::Bug("tham chiếu ngoài khung".into()))?;
+        go(slot, path).ok_or_else(|| Flow::Bug("chỗ cần sửa không phải mảng".to_string()))
     }
 
     /// `V::Ref` trỏ tới `V::Str` ⇒ chính `V::Str` đó (FB-S17a); giá trị khác giữ nguyên
@@ -1215,12 +1292,10 @@ impl<'a> Interp<'a> {
             ("push", [V::Ref(fr, l, path), x]) => {
                 let mut items = path.clone();
                 items.push(Step::Field(1));
-                let V::Array(mut a) = self.get(*fr, *l, &items)? else {
-                    return Err(bug("trường phần tử không phải mảng"));
-                };
+                // đẩy TẠI CHỖ: chép cả mảng ra rồi ghi lại làm n lần `push` thành bậc hai
+                let a = self.array_mut(*fr, *l, &items)?;
                 a.push(x.clone());
                 let n = a.len() as i128;
-                self.set_at(*fr, *l, &items, V::Array(a))?;
                 let mut lp = path.clone();
                 lp.push(Step::Field(2));
                 self.set_at(*fr, *l, &lp, V::Int(n, IntTy::Usize))?;
@@ -1558,10 +1633,7 @@ impl<'a> Interp<'a> {
             }
             Rvalue::Len(p) => {
                 let (fr, l, path) = self.resolve(p)?;
-                match self.get(fr, l, &path)? {
-                    V::Array(x) => V::Int(x.len() as i128, IntTy::Usize),
-                    other => return Err(Flow::Bug(format!("Len {other:?}"))),
-                }
+                V::Int(self.array_len(fr, l, &path)? as i128, IntTy::Usize)
             }
             Rvalue::Discriminant(p) => {
                 let (fr, l, path) = self.resolve(p)?;

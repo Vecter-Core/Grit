@@ -298,6 +298,14 @@ impl Parser {
         self.expected("`;` hoặc `}`")
     }
 
+    /// Token hiện tại lặp lại token liền trước, không có khoảng trắng giữa (`>>`, `<<`, `++`).
+    fn repeats_previous(&self, previous: &[Token]) -> bool {
+        match previous.last() {
+            Some(last) => last.kind == *self.tok() && last.span.end == self.span_here().start,
+            None => false,
+        }
+    }
+
     pub fn expected(&mut self, what: &str) -> Abort {
         use TokenKind::*;
         let found = describe(self.tok());
@@ -346,12 +354,24 @@ impl Parser {
                 "thêm `! ∅` nếu hàm thuần hoặc khai báo `! {io}` nếu dùng I/O"
             }
             Bang if what == "biểu thức" => r"phủ định bằng `¬a` (`\neg a`)",
+            Gt if what == "biểu thức" && self.repeats_previous(previous) => {
+                "không có toán tử `>>`: dịch bit bằng `shr(a, n)` (u32)"
+            }
+            Lt if what == "biểu thức" && self.repeats_previous(previous) => {
+                "không có toán tử `<<`: dịch bit bằng `shl(a, n)` (u32)"
+            }
+            Plus if what == "biểu thức" && self.repeats_previous(previous) => {
+                "không có `++`: viết `x ← x + 1`"
+            }
             KwFor if what == "biểu thức" => r"dùng `⟳ x in xs { … }` (`\loop`)",
             Pipe if self.peek_is(1, &Pipe) => r"dùng `a ∨ b` (`\lor`)",
             Pipe if matches!(self.peek_kind(1), Ident(_)) && self.peek_is(2, &Pipe) => {
                 "viết hàm riêng `ƒ f(x: i32) → i32 ! ∅ { x + 1i32 }`"
             }
             Borrow if self.peek_is(1, &Borrow) => r"dùng `a ∧ b` (`\land`)",
+            // tới đây `&`/`|` đứng ở chỗ cần dấu kết thúc: hai dạng `&&`, `||` đã xét ở trên
+            Borrow if what.starts_with('`') => "không có toán tử bit `&`: viết `band(a, b)` (u32)",
+            Pipe if what.starts_with('`') => "không có toán tử bit `|`: viết `bor(a, b)` (u32)",
             ColonColon if self.peek_is(1, &Lt) => {
                 "bỏ `::<T>`, chú thích kiểu kết quả để suy luận kiểu"
             }
@@ -974,7 +994,9 @@ impl Parser {
             let docs = self.parse_docs();
             let vname = self.parse_ident("tên biến thể")?;
             let mut fields = Vec::new();
-            if self.eat(&TokenKind::LParen) {
+            if self.at(&TokenKind::LBrace) {
+                self.named_variant_fields();
+            } else if self.eat(&TokenKind::LParen) {
                 loop {
                     if self.at(&TokenKind::RParen) {
                         break;
@@ -1004,6 +1026,28 @@ impl Parser {
             generics,
             variants,
         }))
+    }
+
+    /// `V { a: T }`: chưa có trong ngôn ngữ. Báo MỘT lỗi kèm cách viết, rồi bỏ qua cả nhóm ngoặc để không sinh lỗi dây chuyền.
+    fn named_variant_fields(&mut self) {
+        let span = self.span_here();
+        self.error_at(
+            span,
+            "biến thể có trường đặt tên chưa có: viết `V(T1, T2)`, hoặc khai `▢ S { … }` rồi `V(S)`"
+                .into(),
+        );
+        let mut depth = 0usize;
+        loop {
+            if self.at(&TokenKind::LBrace) {
+                depth += 1;
+            } else if self.at(&TokenKind::RBrace) {
+                depth = depth.saturating_sub(1);
+            }
+            self.bump();
+            if depth == 0 || self.at(&TokenKind::Eof) {
+                break;
+            }
+        }
     }
 
     fn parse_trait(&mut self) -> PResult<ItemKind> {
