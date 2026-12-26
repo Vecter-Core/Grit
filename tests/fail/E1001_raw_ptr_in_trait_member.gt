@@ -1,0 +1,4 @@
+// expect: fail E1001
+// note: con trỏ thô trong chữ ký của thành viên trait (không có thân MIR để kiểm)
+⊏ T { ƒ m(&self, p: *□ u32) → u32 ! ∅; }
+ƒ main() ! ∅ { }
