@@ -1,0 +1,6 @@
+// expect: fail E0701
+▢ View<'a, 'b> { data: &!'a Vec<'b, i64> }
+ƒ walk(b: View) ! {mem} {
+  μi ≔ 0usize;
+  ⟳ i < b.data.len() { b.data.push(1i64); i ← i+1; }
+}

@@ -1,0 +1,4 @@
+// expect: fail E0701
+▢ Counter { n: Cell<usize> }
+⊐ Counter { ƒ len(&self) → usize ! ∅ { n ≔ self.n.get(); self.n.set(n+1); n } }
+ƒ walk(v: &Counter) ! {mem} { μi ≔ 0usize; ⟳ i < v.len() { i ← i+1; } }

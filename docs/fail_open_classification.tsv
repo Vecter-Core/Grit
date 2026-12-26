@@ -506,26 +506,27 @@ crates/gt-term/src/lib.rs	237	ok()?	AN TOÀN		Số không vừa i128 ⇒ term No
 crates/gt-term/src/lib.rs	240	_ =>	AN TOÀN		Literal không phải số nguyên ⇒ None ⇒ không dịch được ⇒ từ chối.	_ => None,
 crates/gt-term/src/lib.rs	282	_ =>	AN TOÀN		Toán tử khác +,-,* (hoặc nhân hai biến) ⇒ None ⇒ từ chối.	_ => None,
 crates/gt-term/src/lib.rs	316	_ =>	AN TOÀN		Biểu thức không thuộc dạng hỗ trợ ⇒ None ⇒ E0702/E0701.	_ => None,
-crates/gt-term/src/lib.rs	357	_ =>	AN TOÀN		Điều kiện không phải so sánh thứ tự ⇒ không sinh ứng viên; hết ứng viên ⇒ E0701.	_ => continue,
-crates/gt-term/src/lib.rs	415	_ =>	AN TOÀN		`flag_candidates`: điều kiện không có `¬` ngoài cùng ⇒ lấy nguyên điều kiện, không phủ định (chính xác)	_ => (cond, false),
-crates/gt-term/src/lib.rs	432	_ =>	AN TOÀN		`flag_candidates`: toán hạng không phải local nguyên hay hằng ⇒ không có hạng ⇒ không sinh ứng viên ⇒ ít ứng viên hơn ⇒ E0702 (đóng)	_ => None,
-crates/gt-term/src/lib.rs	469	_ =>	AN TOÀN		`flag_candidates`: phép không phải so sánh thứ tự ⇒ bỏ qua, không sinh ứng viên ⇒ ít ứng viên hơn ⇒ E0702 (đóng); ứng viên vẫn phải được M7 chứng minh	_ => continue,
-crates/gt-term/src/lib.rs	475	_ =>	AN TOÀN		`flag_candidates`: nhánh còn lại chỉ có thể là `Ge` (bộ lọc ngay trên đã `continue` mọi phép khác) ⇒ `a − b + 1` đúng cho `a ≥ b`; chỉ là ứng viên, M7 vẫn chứng minh	_ => Term::add(Term::sub(a, b), Term::int(1)),
-crates/gt-term/src/lib.rs	481	_ =>	SỬA	FB-C15	instance_graph chỉ thu operand hàm-như-giá-trị từ Rvalue::Use/Cast/Aggregate, bỏ Rvalue::Repeat(op, n) nên `[f; 2]` không ghi nhận f bị thoát và lời gọi qua giá trị không có cạnh tới f ⇒ vòng đệ quy qua mảng-lặp bị bỏ sót, thiếu ↓/div vẫn qua.	_ => {}
-crates/gt-term/src/lib.rs	537	_ =>	SỬA	FB-C15	Tập `escaped` (hàm bị dùng như giá trị) cũng chỉ duyệt Use/Cast/Aggregate, bỏ Repeat ⇒ cùng lỗ hổng: gọi giá trị không nối cạnh tới hàm trong `[f; n]` (cả đồ thị bảo thủ).	_ => {}
-crates/gt-term/src/lib.rs	579	_ =>	AN TOÀN		const_cycles: Rvalue::Ref/Len/Discriminant không chứa Operand hằng cần theo dõi cạnh.	_ => {}
-crates/gt-term/src/lib.rs	958	_ =>	AN TOÀN		Rvalue còn lại không chứa Operand hằng cần theo dõi cạnh.	_ => {}
-crates/gt-term/src/lib.rs	984	ok()?	AN TOÀN		glue lỗi ⇒ None ⇒ lùi về đồ thị BẢO THỦ (cạnh tới mọi drop), không bỏ cạnh (ADR-C18)	t.db.drop_glue(&ty).ok()?.calls(&mut calls);
-crates/gt-term/src/lib.rs	1238	is_none_or	AN TOÀN		kiểu chỗ không xác định ⇒ coi là CÓ glue: thêm cạnh (bảo thủ, ADR-C18)	&& gt_mir::types::place_ty(b, place).is_none_or(|ty| t.db.may_have_glue(&ty))
-crates/gt-term/src/lib.rs	1397	_ =>	AN TOÀN		ADR-M8-01: lời gọi không phải `Callee::Fn` trong cùng SCC ⇒ không có đích ⇒ `targets` rỗng ⇒ nhánh dưới TỪ CHỐI lời gọi.	_ => None,
-crates/gt-term/src/lib.rs	1411	_ =>	AN TOÀN		ADR-M8-01: không chứng minh được `≤`, lệch nghĩa vụ giữa hai lượt hoặc không tìm ra đích ⇒ đẩy vào `failed` (E0702).	_ => failed.push((strict.node, strict.ob.span)),
-crates/gt-term/src/lib.rs	1448	is_some_and	AN TOÀN		Không có chữ ký ⇒ coi là không có `div` ⇒ áp quy tắc nghiêm (cần ↓).	.is_some_and(|s| s.effects.iter().any(|e| e == "div"))
-crates/gt-term/src/lib.rs	1512	_ =>	AN TOÀN		`flag_candidates`: câu gán vào cờ có dạng khác (gọi hàm, đọc trường…) ⇒ không suy ứng viên ⇒ ít ứng viên hơn ⇒ E0702 (đóng)	_ => {}
-crates/gt-term/src/lib.rs	1693	unwrap_or_default	AN TOÀN		Thiếu điều kiện ⇒ danh sách ứng viên rỗng ⇒ (thử cờ, rồi) E0701.	let mut cands = li.cond.as_ref().map(|c| inferred_candidates(&mut tx, c)).unwrap_or_default();
-crates/gt-term/src/lib.rs	1777	is_some_and	AN TOÀN		Chỉ chọn nghĩa vụ gắn với đầu vòng này; nghĩa vụ không có tag thuộc lời gọi đệ quy được xét riêng ở vòng dưới.	.filter(|j| j.tag.is_some_and(|(h, _)| h == *head))
-crates/gt-term/src/lib.rs	1780	unwrap_or_default	AN TOÀN		Không có báo cáo ⇒ judged rỗng ⇒ ok chỉ khi M7 khẳng định no_back_edge_heads ⇒ rep None ⇒ từ chối.	.unwrap_or_default();
-crates/gt-term/src/lib.rs	1784	is_some_and	AN TOÀN		Chấp nhận tập rỗng CHỈ khi có khẳng định tường minh no_back_edge_heads (đúng luật dự án).	rep.is_some_and(|r| r.no_back_edge_heads.contains(head))
-crates/gt-term/src/lib.rs	1788	unwrap_or	AN TOÀN		judged đã lọc tag Some nên unwrap_or((0,0)) không đạt tới.	let (_, c) = j.tag.unwrap_or((0, 0));
+crates/gt-term/src/lib.rs	363	_ =>	AN TOÀN		Gốc không phải trường thì phải là biến cục bộ; `local_of` trả None cho mọi dạng khác ⇒ không thêm ứng viên biến thể (vòng vẫn E0701).	_ => tx.local_of(base)?.index(),
+crates/gt-term/src/lib.rs	402	_ =>	AN TOÀN		Điều kiện không phải so sánh thứ tự ⇒ không sinh ứng viên; hết ứng viên ⇒ E0701.	_ => continue,
+crates/gt-term/src/lib.rs	460	_ =>	AN TOÀN		`flag_candidates`: điều kiện không có `¬` ngoài cùng ⇒ lấy nguyên điều kiện, không phủ định (chính xác)	_ => (cond, false),
+crates/gt-term/src/lib.rs	477	_ =>	AN TOÀN		`flag_candidates`: toán hạng không phải local nguyên hay hằng ⇒ không có hạng ⇒ không sinh ứng viên ⇒ ít ứng viên hơn ⇒ E0702 (đóng)	_ => None,
+crates/gt-term/src/lib.rs	514	_ =>	AN TOÀN		`flag_candidates`: phép không phải so sánh thứ tự ⇒ bỏ qua, không sinh ứng viên ⇒ ít ứng viên hơn ⇒ E0702 (đóng); ứng viên vẫn phải được M7 chứng minh	_ => continue,
+crates/gt-term/src/lib.rs	520	_ =>	AN TOÀN		`flag_candidates`: nhánh còn lại chỉ có thể là `Ge` (bộ lọc ngay trên đã `continue` mọi phép khác) ⇒ `a − b + 1` đúng cho `a ≥ b`; chỉ là ứng viên, M7 vẫn chứng minh	_ => Term::add(Term::sub(a, b), Term::int(1)),
+crates/gt-term/src/lib.rs	526	_ =>	SỬA	FB-C15	instance_graph chỉ thu operand hàm-như-giá-trị từ Rvalue::Use/Cast/Aggregate, bỏ Rvalue::Repeat(op, n) nên `[f; 2]` không ghi nhận f bị thoát và lời gọi qua giá trị không có cạnh tới f ⇒ vòng đệ quy qua mảng-lặp bị bỏ sót, thiếu ↓/div vẫn qua.	_ => {}
+crates/gt-term/src/lib.rs	582	_ =>	SỬA	FB-C15	Tập `escaped` (hàm bị dùng như giá trị) cũng chỉ duyệt Use/Cast/Aggregate, bỏ Repeat ⇒ cùng lỗ hổng: gọi giá trị không nối cạnh tới hàm trong `[f; n]` (cả đồ thị bảo thủ).	_ => {}
+crates/gt-term/src/lib.rs	624	_ =>	AN TOÀN		const_cycles: Rvalue::Ref/Len/Discriminant không chứa Operand hằng cần theo dõi cạnh.	_ => {}
+crates/gt-term/src/lib.rs	1003	_ =>	AN TOÀN		Rvalue còn lại không chứa Operand hằng cần theo dõi cạnh.	_ => {}
+crates/gt-term/src/lib.rs	1029	ok()?	AN TOÀN		glue lỗi ⇒ None ⇒ lùi về đồ thị BẢO THỦ (cạnh tới mọi drop), không bỏ cạnh (ADR-C18)	t.db.drop_glue(&ty).ok()?.calls(&mut calls);
+crates/gt-term/src/lib.rs	1283	is_none_or	AN TOÀN		kiểu chỗ không xác định ⇒ coi là CÓ glue: thêm cạnh (bảo thủ, ADR-C18)	&& gt_mir::types::place_ty(b, place).is_none_or(|ty| t.db.may_have_glue(&ty))
+crates/gt-term/src/lib.rs	1442	_ =>	AN TOÀN		ADR-M8-01: lời gọi không phải `Callee::Fn` trong cùng SCC ⇒ không có đích ⇒ `targets` rỗng ⇒ nhánh dưới TỪ CHỐI lời gọi.	_ => None,
+crates/gt-term/src/lib.rs	1456	_ =>	AN TOÀN		ADR-M8-01: không chứng minh được `≤`, lệch nghĩa vụ giữa hai lượt hoặc không tìm ra đích ⇒ đẩy vào `failed` (E0702).	_ => failed.push((strict.node, strict.ob.span)),
+crates/gt-term/src/lib.rs	1493	is_some_and	AN TOÀN		Không có chữ ký ⇒ coi là không có `div` ⇒ áp quy tắc nghiêm (cần ↓).	.is_some_and(|s| s.effects.iter().any(|e| e == "div"))
+crates/gt-term/src/lib.rs	1557	_ =>	AN TOÀN		`flag_candidates`: câu gán vào cờ có dạng khác (gọi hàm, đọc trường…) ⇒ không suy ứng viên ⇒ ít ứng viên hơn ⇒ E0702 (đóng)	_ => {}
+crates/gt-term/src/lib.rs	1738	unwrap_or_default	AN TOÀN		Thiếu điều kiện ⇒ danh sách ứng viên rỗng ⇒ (thử cờ, rồi) E0701.	let mut cands = li.cond.as_ref().map(|c| inferred_candidates(&mut tx, c)).unwrap_or_default();
+crates/gt-term/src/lib.rs	1822	is_some_and	AN TOÀN		Chỉ chọn nghĩa vụ gắn với đầu vòng này; nghĩa vụ không có tag thuộc lời gọi đệ quy được xét riêng ở vòng dưới.	.filter(|j| j.tag.is_some_and(|(h, _)| h == *head))
+crates/gt-term/src/lib.rs	1825	unwrap_or_default	AN TOÀN		Không có báo cáo ⇒ judged rỗng ⇒ ok chỉ khi M7 khẳng định no_back_edge_heads ⇒ rep None ⇒ từ chối.	.unwrap_or_default();
+crates/gt-term/src/lib.rs	1829	is_some_and	AN TOÀN		Chấp nhận tập rỗng CHỈ khi có khẳng định tường minh no_back_edge_heads (đúng luật dự án).	rep.is_some_and(|r| r.no_back_edge_heads.contains(head))
+crates/gt-term/src/lib.rs	1833	unwrap_or	AN TOÀN		judged đã lọc tag Some nên unwrap_or((0,0)) không đạt tới.	let (_, c) = j.tag.unwrap_or((0, 0));
 crates/gt-types/src/check/call.rs	20	_ =>	GHI NHẬN		đối số không phải Path tới hàm/local ⇒ không thay marker `poly`; hiệu ứng thật do gt-effects tính từ kiểu đối số; chưa thử đối số là biểu thức khác path (chưa hiểu hết tương tác unify marker)	_ => None,
 crates/gt-types/src/check/call.rs	23	_ =>	GHI NHẬN		như dòng 20: nhánh còn lại không có hiệu ứng để thay marker; chưa kiểm chứng tương tác với unify	_ => None,
 crates/gt-types/src/check/call.rs	113	unwrap_or	GHI NHẬN		const/static thiếu trong db.consts ⇒ Ty::Err không kèm chẩn đoán tại đây; chặn cuối là gt-mir validate (unresolved_types ⇒ ICE) nhưng chưa tái hiện nhánh này	self.env.db.consts.get(&d).cloned().unwrap_or(Ty::Err)

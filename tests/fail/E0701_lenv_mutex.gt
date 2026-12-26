@@ -1,0 +1,8 @@
+// expect: fail E0701
+#level("1")
+▢ Lo { }
+ƒ size(v: &!Vec<i64>, x: usize) → usize ! ∅ { v.len() }
+ƒ walk(v: &Mutex<Vec<i64>, Lo>) ! {lock(Lo)} {
+  μi ≔ 0usize;
+  ⟳ i < v.with(size, 0usize) { i ← i+1; }
+}
