@@ -53,11 +53,17 @@ fn expect(body: &str, passes: bool) {
     if passes {
         assert_eq!(interp.end, RunEnd::Normal, "{body}");
         assert!(
-            interp.value.as_deref().is_some_and(|v| v.starts_with("Int(1,")),
+            interp
+                .value
+                .as_deref()
+                .is_some_and(|v| v.starts_with("Int(1,")),
             "{body}: {interp:?}"
         );
     } else {
-        assert!(matches!(interp.end, RunEnd::Aborted(_)), "{body}: {interp:?}");
+        assert!(
+            matches!(interp.end, RunEnd::Aborted(_)),
+            "{body}: {interp:?}"
+        );
     }
 }
 
@@ -76,7 +82,10 @@ fn a_precondition_may_call_a_trait_method_on_a_type_parameter() {
         ("B { x: W { v: 0u32 } }", true),
         ("B { x: B { x: V { v: 0u32 } } }", false),
     ] {
-        expect(&format!("{f}{}", main_call(&format!("a ≔ {arg}; need(&a)"))), passes);
+        expect(
+            &format!("{f}{}", main_call(&format!("a ≔ {arg}; need(&a)"))),
+            passes,
+        );
     }
 }
 
@@ -90,7 +99,10 @@ fn a_postcondition_may_call_a_trait_method_on_a_type_parameter() {
         ("V { v: 7u32 }", true),
         ("V { v: 9u32 }", false),
     ] {
-        expect(&format!("{f}{}", main_call(&format!("a ≔ {arg}; pick(&a)"))), passes);
+        expect(
+            &format!("{f}{}", main_call(&format!("a ≔ {arg}; pick(&a)"))),
+            passes,
+        );
     }
 }
 
@@ -107,7 +119,13 @@ fn contracts_inside_nested_generic_calls_and_generic_impls_see_the_right_impl() 
     let f = "ƒ good<T: S>(e: &T) → bool ! ∅ { e.ok() }\n\
              ƒ need<U: S>(e: &U) → u32 ! ∅ ⊳ good(e) { 1u32 }\n";
     for (v, passes) in [(0u32, true), (7u32, false)] {
-        expect(&format!("{f}{}", main_call(&format!("a ≔ W {{ v: {v}u32 }}; need(&a)"))), passes);
+        expect(
+            &format!(
+                "{f}{}",
+                main_call(&format!("a ≔ W {{ v: {v}u32 }}; need(&a)"))
+            ),
+            passes,
+        );
     }
     // hợp đồng trên phương thức của impl generic
     let f = "▢ H<T> { x: T }\n⊐<T: S> H<T> { ƒ get(&self) → u32 ! ∅ ⊳ self.x.ok() { 1u32 } }\n";
