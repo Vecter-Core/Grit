@@ -4,6 +4,7 @@
 Chỉ các hàng rào có ngôn ngữ `grit` được kiểm (hàng rào trần ``` hoặc `text`/`sh` thì KHÔNG: dùng cho đoạn trích không phải chương trình đầy đủ).
 Cú pháp dòng mở: ```grit [thuộc-tính ...]
   (không thuộc tính)   chương trình đầy đủ (tệp `main.gt`): `gritc check` phải XANH (VÀNG/ghi chú chấp nhận được; ĐỎ/ICE thì ĐỎ)
+  ed2                  check và run với `--edition=2`
   std                  thêm gói `std` (lib/std/src/*.gt) vào đầu vào
   fail=E0xxx[,E0yyy]   chương trình PHẢI bị từ chối với (mọi) mã đó (ví dụ minh hoạ lỗi)
   run                  sau khi check, `gritc run` phải thoát 0; nếu ngay sau khối là hàng rào ```output thì stdout phải KHỚP đúng từng byte
@@ -118,7 +119,8 @@ def check_program(gritc, files, attrs, expect_out):
         for name, text in files.items():
             with open(os.path.join(d, name), "w", encoding="utf-8", newline="\n") as f:
                 f.write(text)
-        r = run_gritc(gritc, ["check", "--json", d], d)
+        edition = ["--edition=2"] if attrs.get("ed2") else []
+        r = run_gritc(gritc, ["check", "--json", *edition, d], d)
         doc, codes = diag_codes(r.stdout)
         want_fail = attrs.get("fail")
         if want_fail:
@@ -134,7 +136,7 @@ def check_program(gritc, files, attrs, expect_out):
             errs.append(f"gritc check thoát {r.returncode}: {shown or (r.stderr or r.stdout)[-300:]}")
             return errs
         if "run" in attrs or "value" in attrs or "exit" in attrs or expect_out is not None:
-            r2 = run_gritc(gritc, ["run", "--json", d], d)
+            r2 = run_gritc(gritc, ["run", "--json", *edition, d], d)
             want_rc = 0 if str(attrs.get("exit", "0")) == "0" else 100 + int(attrs["exit"])
             if r2.returncode != want_rc:
                 errs.append(f"gritc run thoát {r2.returncode} (mong đợi {want_rc}): {(r2.stderr or r2.stdout)[-300:]}")
