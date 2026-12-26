@@ -380,6 +380,8 @@ Quên `↓` là E0703:
 
 ### Khi bộ kiểm chưa chứng minh được
 
+Danh sách các dạng được nhận, các dạng còn bị bác và cách viết lại nằm ở [TERMINATION.md](TERMINATION.md).
+
 Bộ giải biết các bất đẳng thức của phép chia và phép dư (GÓI 12, ADR-C16): với `a ≥ 0`, `b ≥ 1` thì `a % b < b` và `a / b ≤ a`, thêm `a ≥ 1`, `b ≥ 2` thì `a / b < a`. Nên thuật toán Euclid được chấp nhận:
 
 ```grit value=6

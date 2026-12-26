@@ -376,7 +376,7 @@ Biểu thức cuối khối **không** `;` là giá trị khối; có `;` là c�
 
 Phần tử for-in: range cho giá trị (`i: u32`); `&[T]` cho `&T`; `&![T]` cho `&!T`. Biến lặp bất biến. `⊠` (break) và `⊡` (continue) dùng được trong cả ba dạng.
 
-**Tự suy biến thể (while):** điều kiện có một vế `a < b`, `a ≤ b`, `a > b` hoặc `a ≥ b` (các vế nối bằng `∧`), và thân đưa biến về phía cận bằng bước hằng (`i ← i + c`, `i ← i - c`) hoặc bước là biến/kết quả hàm mà bộ giải biết luôn ≥ 1 (ADR-M8-03). `∨` và `≠` không suy được.
+**Tự suy biến thể (while):** điều kiện có một vế `a < b`, `a ≤ b`, `a > b` hoặc `a ≥ b` (các vế nối bằng `∧`), và thân đưa biến về phía cận bằng bước hằng (`i ← i + c`, `i ← i - c`) hoặc bước là biến/kết quả hàm mà bộ giải biết luôn ≥ 1 (ADR-M8-03). Điều kiện `∨` của đúng hai phép so sánh và `x ≠ 0` cũng suy được (ADR-M8-14, ADR-M8-15); `≠` với giá trị khác thì không. Ví dụ và cách viết lại các dạng bị bác: [TERMINATION.md](TERMINATION.md).
 
 **`↓ m`** (biến thể): `m` phải **giảm nghiêm ngặt** mỗi vòng và **bị chặn dưới** (`0 ≤ m`) trên kiểu well-founded; sai là `E0702`. Biểu thức `↓` phải tuyến tính theo biến/tham số nguyên và `xs.len()` (hệ số ±1; phép nhân luôn `E0702`). Tối đa 24 biến biến thể mỗi thân hàm.
 
