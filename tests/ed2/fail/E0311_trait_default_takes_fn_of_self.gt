@@ -1,0 +1,6 @@
+// expect: fail E0311
+// note: ADR-P2-19: bản mặc định chưa được nhận kiểu hàm nhắc tới `Self` (luật vùng FB-FNTRAIT-1 chỉ kiểm trên thân của impl); đột biến bỏ chỗ báo này sống qua kho test
+⊏ T { ƒ run(&self, f: ƒ(Self) → u32 ! ∅, x: Self) → u32 ! ∅ { f(x) } }
+▢ S { v: u32 }
+⊐ T for S { }
+ƒ main() ! ∅ { }

@@ -1,0 +1,4 @@
+// expect: fail E0501
+// note: `&T` là Sync chỉ khi `T` là Sync (đột biến coi mọi `&T` là Sync sống qua kho test: hai luồng cùng ghi một `Cell`)
+ƒ share<T: Sync>(x: &T) ! ∅ { }
+ƒ main() ! ∅ { c ≔ Cell::new(1u32); r ≔ &c; share(&r); }
