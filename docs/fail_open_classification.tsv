@@ -509,6 +509,7 @@ crates/gt-term/src/lib.rs	316	_ =>	AN TOÀN		Biểu thức không thuộc dạng
 crates/gt-term/src/lib.rs	357	_ =>	AN TOÀN		Điều kiện không phải so sánh thứ tự ⇒ không sinh ứng viên; hết ứng viên ⇒ E0701.	_ => continue,
 crates/gt-term/src/lib.rs	415	_ =>	AN TOÀN		`flag_candidates`: điều kiện không có `¬` ngoài cùng ⇒ lấy nguyên điều kiện, không phủ định (chính xác)	_ => (cond, false),
 crates/gt-term/src/lib.rs	432	_ =>	AN TOÀN		`flag_candidates`: toán hạng không phải local nguyên hay hằng ⇒ không có hạng ⇒ không sinh ứng viên ⇒ ít ứng viên hơn ⇒ E0702 (đóng)	_ => None,
+crates/gt-term/src/lib.rs	450	_ =>	AN TOÀN		ADR-M8-19: vế không phải < hay > ⇒ không thêm ứng viên biến thể; vòng bị xét như trước (bảo thủ).	_ => return None,
 crates/gt-term/src/lib.rs	469	_ =>	AN TOÀN		`flag_candidates`: phép không phải so sánh thứ tự ⇒ bỏ qua, không sinh ứng viên ⇒ ít ứng viên hơn ⇒ E0702 (đóng); ứng viên vẫn phải được M7 chứng minh	_ => continue,
 crates/gt-term/src/lib.rs	475	_ =>	AN TOÀN		`flag_candidates`: nhánh còn lại chỉ có thể là `Ge` (bộ lọc ngay trên đã `continue` mọi phép khác) ⇒ `a − b + 1` đúng cho `a ≥ b`; chỉ là ứng viên, M7 vẫn chứng minh	_ => Term::add(Term::sub(a, b), Term::int(1)),
 crates/gt-term/src/lib.rs	481	_ =>	SỬA	FB-C15	instance_graph chỉ thu operand hàm-như-giá-trị từ Rvalue::Use/Cast/Aggregate, bỏ Rvalue::Repeat(op, n) nên `[f; 2]` không ghi nhận f bị thoát và lời gọi qua giá trị không có cạnh tới f ⇒ vòng đệ quy qua mảng-lặp bị bỏ sót, thiếu ↓/div vẫn qua.	_ => {}
