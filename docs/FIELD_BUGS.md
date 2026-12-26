@@ -1679,3 +1679,8 @@ Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc c
 - **Gốc:** `gt-oblig/src/driver.rs` (`identity_generics`) chỉ lấy tham số kiểu của chữ ký hàm tự do, bỏ tham số của impl.
 - **Sửa:** dùng `TypeDb::fn_params`. Test: `gt-driver/tests/interp_contract_generics.rs`.
 
+## FB-WIN-PREFLIGHT-1 — windows-core đỏ một lần ở tools/test_preflight.py (2026-12-26, CHƯA RÕ NGUYÊN NHÂN)
+- **Triệu chứng:** PR 69 (head 0335ed45, chỉ thêm test và tài liệu), 1 trong 14 test của `tools/test_preflight.py` đỏ trên Windows. Không còn thông báo lỗi vì `gate.sh` chỉ in 3 dòng cuối.
+- **Bằng chứng:** diff không đụng `tools/`; test chỉ chạy trên kho git tạm; windows-core của 896c9cf2 xanh. Chạy lại job đỏ một lần thì xanh (cùng mã).
+- **Sửa một phần:** `gate.sh` in đủ đầu ra của unittest đỏ. Đỏ lần sau thì đọc lỗi và sửa gốc.
+

@@ -102,7 +102,13 @@ stage_expect() {
   $PY tools/check_expectations.py | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || { echo "GATE_RED: check_expectations"; r=1; }
   $PY tools/adversarial_check.py | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || { echo "GATE_RED: adversarial_check"; r=1; }
   for t in tools/test_*.py; do   # quét thư mục: danh sách cứng từng bỏ sót bốn tệp (FB-TOOLX-3)
-    $PY -m unittest "$t" 2>&1 | tail -3; [ "${PIPESTATUS[0]}" = 0 ] || { echo "GATE_RED: unittest $t"; r=1; }
+    # xanh: 3 dòng tóm tắt; đỏ: in ĐỦ tên test và thông báo lỗi (`tail -3` từng nuốt mất lỗi trên CI Windows, FB-WIN-PREFLIGHT-1)
+    local out
+    if out=$($PY -m unittest "$t" 2>&1); then
+      printf '%s\n' "$out" | tail -3
+    else
+      printf '%s\n' "$out"; echo "GATE_RED: unittest $t"; r=1
+    fi
   done
   return $r
 }
