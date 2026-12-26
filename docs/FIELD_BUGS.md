@@ -1611,6 +1611,7 @@ Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc c
 - **Tái hiện:** `python3 -c "print('ƒ f(x: u64) ! ∅ { ' + ' '.join(f'a{i} ≔ x;' for i in range(4000)) + ' }\nƒ main() ! ∅ { }')"`.
 - **Số đo (release, `gritc check --edition=2`):** 1000 câu 1,4 s; 2000 câu 4,4 s; 4000 câu 18,4 s; 8000 câu quá 60 s. Bộ nhớ dưới 110 MB.
 - **Vị trí nghi ngờ:** `gt-oblig/src/analysis.rs::Ctx::purge` (gọi từ `forget_local` và `assign_local`): mỗi lần gán duyệt toàn bộ `st.defs` và `st.facts`, mỗi phần tử lại dựng một `Vec` local. Lấy mẫu bằng `gdb` hai lần đều rơi vào đây.
+- **Thêm (2026-12-26):** nhiều vòng nối tiếp trong một hàm cũng chậm hơn tuyến tính, kể cả `for` (không qua phần tính dừng): `⟳ i in 0u64..n { s ← s +% i; }` lặp 40 lần 0,6 s, 80 lần 1,8 s, 160 lần 7,1 s. `callgrind` ở 80 vòng: `memcpy` 35%, `gt_oblig::env::Env::reduce` 29%. Nhóm 800 hàm gọi vòng tròn chỉ 0,65 s (tuyến tính).
 
 
 ## FB-GATE-1 — một ghi chú/cảnh báo ở tầng trước làm MIR, mượn và nghĩa vụ bị bỏ qua (2026-12-26, đã sửa, tiềm ẩn)
@@ -1625,3 +1626,10 @@ Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc c
 - **Gốc:** trần `MAX_GLUE_NODES` (gt-types/db.rs) áp trên kiểu cụ thể, nhưng `check` chỉ dựng glue cho thân đa hình.
 - **Sửa:** `gt-dataflow` kiểm thêm từng instance; trần nâng 100.000 → 150.000 để giữ kiểu cần 131.000 nút mà bản chưa có trần vẫn chạy.
 - **Còn lại:** kiểu cần 262.000 nút trở lên trước đây dựng được (46 s, 1,3 GB) nay bị từ chối E0318. Chủ ý: chi phí LLVM tăng quá tuyến tính.
+
+## FB-COPYFIELD-1 — chép trường struct vào biến rồi so sánh thì mất sự kiện (2026-12-26, chưa sửa, phần lõi)
+- **Mức:** thiếu đầy đủ (giữ kiểm lúc chạy, hoặc E0702 oan). Không nhận sai.
+- **Tái hiện:** `▢ Nd { l: u64 }`, `⊐ Copy for Nd { }`, `ƒ h(d: Nd, i: u64) → u64 ! ∅ { l ≔ d.l; ⎇ l > i { l - i - 1u64 } ⇝ { 0u64 } }`: hai ghi chú N0601 (không chứng minh được không tràn).
+- **So sánh:** thay `d: Nd` bằng `a: u64` (`l ≔ a`) thì không còn ghi chú. So thẳng `d.l > i`, hoặc lấy từ phần tử lát `t[i].l`, cũng chứng minh được.
+- **Hệ quả cho tính dừng:** `↓ n - i` với `l ≔ d.l; ⎇ l > i ∧ l <= n { i ← l; }` bị E0702, cả trong vòng lẫn đệ quy. Có ở `a5053bd7`.
+- **Vị trí nghi ngờ:** `gt-oblig/src/analysis.rs`, chỗ định nghĩa `l = biến trường` (chưa soi mã).
