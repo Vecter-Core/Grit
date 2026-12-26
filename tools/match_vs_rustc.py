@@ -10,7 +10,7 @@ Mỗi ca là MỘT hàm, viết hai lần (Grit và Rust) từ cùng một cây 
 Chỗ cú pháp Grit hẹp hơn Rust nên bộ sinh tránh: hằng ở đầu khoảng, `..=b` không có đầu, literal/khoảng qua `&T`.
 Số ca rustc báo có mẫu không tới được (Grit chưa cảnh báo) cũng được đếm.
 
-Dùng: python3 tools/match_vs_rustc.py --gritc <đường dẫn> [--seed 1] [--files 100] [--keep <thư mục>]
+Dùng: python3 tools/match_vs_rustc.py --gritc <đường dẫn> [--seed 1] [--files 100] [--big] [--keep <thư mục>]
 """
 import argparse
 import collections
@@ -26,6 +26,10 @@ for bits in (8, 16, 32, 64, 128):
     INTS[f"u{bits}"] = (0, 2**bits - 1)
     INTS[f"i{bits}"] = (-(2 ** (bits - 1)), 2 ** (bits - 1) - 1)
 MAX_ARMS = 40
+
+
+# `--big`: biến thể tải lớn, lồng nhau, nhiều `_` (đường "hàng toàn `_`" và trần ngân sách của `⌥`, FB-WILD-1).
+BIG = False
 
 
 class Case:
@@ -55,7 +59,7 @@ class Case:
         if k == 5:
             return ("tup", [self.ty(depth + 1) for _ in range(r.randint(2, 3))])
         if k in (6, 7, 8):
-            vs = [[self.ty(depth + 1) for _ in range(r.choice([0, 0, 1, 1, 2]))] for _ in range(r.randint(1, 4))]
+            vs = [[self.ty(depth + 1) for _ in range(r.choice([0, 0, 1, 1, 2] + ([3, 5, 6] if BIG else [])))] for _ in range(r.randint(1, 4))]
             name = self.name("E")
             g = ", ".join(
                 f"{name}v{i}" + (f"({', '.join(self.tg(t) for t in a)})" if a else "") for i, a in enumerate(vs)
@@ -65,7 +69,7 @@ class Case:
             )
             self.decls.append((f"⊔ {name} {{ {g} }}", f"#[allow(dead_code)] enum {name} {{ {rs} }}"))
             return ("enum", name, vs)
-        fs = [self.ty(depth + 1) for _ in range(r.randint(1, 3))]
+        fs = [self.ty(depth + 1) for _ in range(r.randint(1, 6 if BIG else 3))]
         name = self.name("S")
         body = ", ".join(f"f{i}: {self.tg(t)}" for i, t in enumerate(fs))
         self.decls.append((f"▢ {name} {{ {body} }}", f"#[allow(dead_code)] struct {name} {{ {body} }}"))
@@ -87,7 +91,7 @@ class Case:
     def cover(self, t):
         """Danh sách mẫu (cây) phủ HẾT kiểu `t`."""
         r = self.r
-        if r.random() < 0.12:
+        if r.random() < (0.45 if BIG else 0.12):
             return [("wild",)]
         k = t[0]
         if k == "bool":
@@ -343,9 +347,12 @@ def main():
     ap.add_argument("--files", type=int, default=100)
     ap.add_argument("--per-file", type=int, default=20)
     ap.add_argument("--keep")
+    ap.add_argument("--big", action="store_true", help="biến thể và struct nhiều trường, nhiều `_`")
     # `u128_needs_wildcard` là từ chối oan được tha: chạy không có `u128` để chắc việc tha không che lỗi khác
     ap.add_argument("--no-u128", action="store_true")
     a = ap.parse_args()
+    global BIG
+    BIG = a.big
     if a.no_u128:
         del INTS["u128"]
     d = a.keep or tempfile.mkdtemp(prefix="match_vs_rustc_")

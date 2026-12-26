@@ -1,0 +1,422 @@
+#!/usr/bin/env python3
+"""Săn lỗi độ đúng bằng so sánh: sinh chương trình Grit theo hạt giống rồi chạy chúng theo nhiều cách, kết quả phải như nhau.
+
+Dùng:  python3 tools/diff_fuzz.py BỘ [--from N] [--count N] [--gritc ĐƯỜNG_DẪN] [--llvm-every N] [--baseline ĐƯỜNG_DẪN] [--keep THƯ_MỤC]
+
+Bộ sinh:
+  slice      trường struct kiểu lát, mượn lại, chỉ số, `⊲` theo từng đường
+  edge       số nguyên sát biên các kiểu và `⊲` có `∨`
+  trait      hai tệp: phương thức mặc định, generic, `Vec`, `&str`
+  mutref     struct đổi qua `&!self`, `Text`, `HashMap` của std
+  recursion  đệ quy theo độ dài lát (`↓ a.len()`): chương trình được nhận thì không được cạn nhiên liệu
+
+Phát hiện (thoát 1):
+  DIFF     `--checks=proven` cho kết quả khác `--checks=all` (một kiểm tra bị bỏ sai)
+  BACKEND  LLVM và thông dịch thoát khác nhau
+  ICE      lỗi nội bộ (thoát 2, 3, 101 hoặc chết vì tín hiệu)
+  FUEL     (chỉ bộ recursion) chương trình được nhận mà cạn nhiên liệu: xem tay, đệ quy luỹ thừa cũng ra mã này
+Cạn nhiên liệu hoặc quá giờ ở lần chạy `--checks=all` được đếm riêng (`fuel`, `timeout`), không coi là phát hiện; chỉ `proven`
+(hoặc LLVM) không kết thúc trong khi bên kia kết thúc thì là phát hiện.
+`--baseline` (bộ recursion): bỏ qua chương trình bản cũ đã nhận, chỉ soi phần mới được nhận.
+LLVM cần `GRIT_LLVM_LIB_DIR` và `GRIT_RT_LIB` như khi chạy `gritc run`; tắt bằng `--llvm-every 0`.
+"""
+import argparse, collections, glob, os, random, shutil, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FUEL, ABORT, RED, TIMEOUT = 71, 70, 1, "timeout"
+FINDINGS = ("DIFF", "BACKEND", "ICE", "FUEL")
+
+
+# ---------------------------------------------------------------- bộ slice
+def _s_idx(R): return R.choice(['0usize','1usize','i','i + 1usize','s.i','s.i + 1usize','s.d.len()','s.d.len() - 1usize','n','n - 1usize','s.d.len() / 2usize','j','k'])
+def _s_cond(R):
+    c=lambda: R.choice(['i < s.d.len()','s.i < s.d.len()','i < n','s.i < n','n <= s.d.len()','n == s.d.len()','i + 1usize < s.d.len()','s.d.len() > 0usize','x < 10u64','x > 250u64','i == 0usize','s.i <= s.d.len()','i <= s.i','j < s.d.len()','k < n','b < 200u8','b > 0u8','i > 0usize','s.d.len() > i'])
+    return c() if R.random()<0.7 else f'{c()} ∧ {c()}'
+def _s_stmt(R,d):
+    r=R.random()
+    if r<0.07: return R.choice([f's.d ← &s.d[{_s_idx(R)}..];',f's.d ← &s.d[..{_s_idx(R)}];','s.d ← &s.d[..0usize];','s.d ← e;'])
+    if r<0.14: return f's.i ← {_s_idx(R)};'
+    if r<0.18: return R.choice(['shrink(s);','bump(s);','touch(s);'])
+    if r<0.30: return f'r ← r / 2u64 + s.d[{_s_idx(R)}];'
+    if r<0.34: return f'r ← r / 2u64 + e[{_s_idx(R)}];'
+    if r<0.38: return f'i ← {_s_idx(R)};'
+    if r<0.42: return f'n ← {R.choice(["s.d.len()","s.i","i","0usize","n + 1usize","n - 1usize"])};'
+    if r<0.47: return R.choice(['b ← b + 1u8;','b ← b - 1u8;','b ← b + 100u8;','b ← x as u8;','b ← b / 2u8;','b ← b * 2u8;','x ← x + 1u64;','x ← x - 1u64;','r ← r + b as u64;','r ← r + x;','i ← i - 1usize;'])
+    if r<0.62 and d<2: return f'⎇ {_s_cond(R)} {{ {_s_stmt(R,d+1)} {_s_stmt(R,d+1)} }} ⇝ {{ {_s_stmt(R,d+1)} }}'
+    if r<0.67 and d<2: return f'⟳ j{d} in 0usize..{R.choice(["s.d.len()","n","e.len()","s.i"])} {{ j ← j{d}; {_s_stmt(R,d+1)} {_s_stmt(R,d+1)} }}'
+    if r<0.71 and d<2: return f'⟳ k < {R.choice(["s.d.len()","n","s.i"])} {{ {_s_stmt(R,d+1)} k ← k + 1usize; }}'
+    if r<0.75 and d>0: return f'⏎ {_s_ret(R)};'
+    if r<0.80: return f'⎇ {_s_cond(R)} {{ r ← r / 2u64 + s.d[{_s_idx(R)}]; }}'
+    if r<0.83: return f'm ← {R.choice(["s.i","x as usize","i","n"])};'
+    return f'⎇ {_s_cond(R)} {{ {_s_stmt(R,2)} }}'
+def _s_ret(R): return R.choice(['r','x','i as u64','n as u64','b as u64','s.d.len() as u64','s.i as u64','0u64','3u64','r % 4u64','x % 6u64'])
+def _s_post(R):
+    if R.random()<0.45: return ''
+    return '⊲ '+R.choice(['result <= 5u64','result <= x','result == x ∨ result <= 3u64','result < 256u64','result <= i0 as u64','result <= x ∨ result == 0u64','result < 1000u64','result <= s.d.len() as u64','result >= x','result == 0u64 ∨ result <= i0 as u64'])
+def _s_prog(seed):
+    R=random.Random(seed)
+    body=' '.join(_s_stmt(R,0) for _ in range(R.randint(2,6)))
+    tail=_s_ret(R) if R.random()<0.7 else f'⎇ {_s_cond(R)} {{ {_s_ret(R)} }} ⇝ {{ {_s_ret(R)} }}'
+    return ("▢ S<'a> { d: &'a [u64], i: usize }\n"
+      "ƒ shrink<'a>(s: &!S<'a>) ! ∅ { s.d ← &s.d[..0usize]; }\n"
+      "ƒ bump<'a>(s: &!S<'a>) ! ∅ { s.i ← 9usize; }\n"
+      "ƒ touch<'a>(s: &!S<'a>) ! ∅ { ⎇ s.d.len() > 1usize { s.d ← &s.d[1usize..]; } }\n"
+      f"ƒ f<'a>(s: &!S<'a>, e: &'a [u64], i0: usize, x0: u64) → u64 ! ∅ {_s_post(R)} {{\n"
+      "μi ≔ i0; μx ≔ x0; μr ≔ 0u64; μn ≔ s.d.len(); μb ≔ x0 as u8; μj ≔ 0usize; μk ≔ 0usize; μm ≔ 0usize;\n"
+      f"{body}\n{tail}\n}}\n")
+def _s_mains(R,p):
+    for _ in range(6):
+        a=', '.join(f'{R.choice([0,1,2,3,7,200,255])}u64' for _ in range(R.randint(1,5)))
+        e=', '.join(f'{R.randint(0,9)}u64' for _ in range(R.randint(1,5)))
+        yield p+f"ƒ main() → u64 ! ∅ {{ a ≔ [{a}]; c ≔ [{e}]; μs ≔ S {{ d: &a[..], i: {R.randint(0,4)}usize }}; f(&!s, &c[..], {R.choice([0,1,2,3,5])}usize, {R.choice([0,1,3,5,9,199,255,256])}u64) }}\n"
+def gen_slice(seed):
+    return {}, list(_s_mains(random.Random(seed + 1), _s_prog(seed)))
+
+# ---------------------------------------------------------------- bộ edge
+def _e_type(R): return R.choice(['u8','i8','u32','i32','u64'])
+def _e_lit(R,t):
+    v={'u8':[0,1,2,3,100,127,128,254,255],'i8':[0,1,2,100,126,127],'u32':[0,1,2,100,4294967295,4294967294],'i32':[0,1,2,100,2147483647],'u64':[0,1,2,100,18446744073709551615]}[t]
+    return f'{R.choice(v)}{t}'
+def _e_atom(R,t): return R.choice(['a','b','x','y',_e_lit(R,t),_e_lit(R,t)])
+def _e_expr(R,t):
+    r=R.random()
+    if r<0.45: return _e_atom(R,t)
+    if r<0.9: return f'{_e_atom(R,t)} {R.choice(["+","-","*","/","%","+","-"])} {_e_atom(R,t)}'
+    return f'({_e_atom(R,t)} - {_e_atom(R,t)}) / 2{t}'
+def _e_cond(R,t): 
+    c=lambda: f'{_e_atom(R,t)} {R.choice(["<","<=",">",">=","==","≠"])} {_e_expr(R,t) if R.random()<0.3 else _e_atom(R,t)}'
+    return c() if R.random()<0.7 else f'{c()} {R.choice(["∧","∨"])} {c()}'
+def _e_stmt(R,t,d,ret):
+    r=R.random()
+    if r<0.35: return f'{R.choice("xy")} ← {_e_expr(R,t)};'
+    if r<0.55 and d<2: return f'⎇ {_e_cond(R,t)} {{ {_e_stmt(R,t,d+1,ret)} {_e_stmt(R,t,d+1,ret)} }} ⇝ {{ {_e_stmt(R,t,d+1,ret)} }}'
+    if r<0.65 and d<2: return f'⎇ {_e_cond(R,t)} {{ {_e_stmt(R,t,d+1,ret)} }}'
+    if r<0.75 and d>0: return f'⏎ {_e_atom(R,t)};'
+    if r<0.83 and d<2: return f'⟳ x < {_e_atom(R,t)} {{ x ← x + {R.choice(["1"+t,"2"+t,"b"])}; {_e_stmt(R,t,2,ret)} }}'
+    if r<0.89 and d<2: return f'⟳ y > {_e_atom(R,t)} {{ y ← y {R.choice(["- 1"+t,"/ 2"+t,"- b"])}; }}'
+    if r<0.93 and d<2: return f'⟳ i{d} in 0usize..3usize {{ {_e_stmt(R,t,d+1,ret)} }}'
+    return f'x ← {_e_expr(R,t)};'
+def _e_clause(R,t):
+    c=lambda: f'result {R.choice(["<","<=",">",">=","==","≠"])} {R.choice(["a","b",_e_lit(R,t),"a + b" if R.random()<0.5 else "a","a - b" if R.random()<0.5 else "b"])}'
+    r=R.random()
+    if r<0.5: return c()
+    if r<0.85: return f'{c()} ∨ {c()}'
+    return f'{c()} ∨ {c()} ∨ {c()}'
+def _e_prog(seed):
+    R=random.Random(seed); t=_e_type(R)
+    pre=f'⊳ a <= {_e_lit(R,t)} ' if R.random()<0.25 else ''
+    posts=' '.join(f'⊲ {_e_clause(R,t)}' for _ in range(R.choice([1,1,1,2])))
+    body=' '.join(_e_stmt(R,t,0,None) for _ in range(R.randint(0,4)))
+    tail=_e_atom(R,t) if R.random()<0.4 else f'⎇ {_e_cond(R,t)} {{ {_e_atom(R,t)} }} ⇝ {{ {_e_atom(R,t)} }}'
+    return t,(f"ƒ f(a: {t}, b: {t}) → {t} ! {{div}} {pre}{posts} {{\n μx ≔ a; μy ≔ b;\n {body}\n {tail}\n}}\n")
+def _e_mains(R,tp):
+    t,p=tp
+    for _ in range(8):
+        yield p+f"ƒ main() → {t} ! {{div}} {{ f({_e_lit(R,t)}, {_e_lit(R,t)}) }}\n"
+def gen_edge(seed):
+    return {}, list(_e_mains(random.Random(seed + 1), _e_prog(seed)))
+
+# ---------------------------------------------------------------- bộ trait
+def _t_idx(R,sl='a'): return R.choice(['0usize','1usize','i','i + 1usize','n','n - 1usize',f'{sl}.len()',f'{sl}.len() - 1usize',f'{sl}.len() / 2usize','j','i - 1usize','k'])
+def _t_cmp(R,sl='a'):
+    return R.choice([f'i < {sl}.len()',f'i + 1usize < {sl}.len()',f'n <= {sl}.len()',f'n < {sl}.len()',f'j < {sl}.len()',f'{sl}.len() > 0usize','i > 0usize','x < 100u64','i < n','k < n',f'i <= {sl}.len()','n > 0usize'])
+def _t_cond(R,sl='a'): return _t_cmp(R,sl) if R.random()<0.7 else f'{_t_cmp(R,sl)} {R.choice(["∧","∨"])} {_t_cmp(R,sl)}'
+def _t_bound(R): return R.choice(['result <= 1000u64','result < 300u64','result <= x','result == x ∨ result < 256u64','result >= x','result != 7u64'.replace('!=','≠'),'result <= x + 10u64','result <= i as u64 ∨ result < 300u64'])
+def _t_post(R): return f'⊲ {_t_bound(R)}' if R.random()<0.45 else ''
+def _t_stmt(R,d,kind):
+    sl='v.as_slice()' if kind=='vec' else 'a'
+    r=R.random()
+    acc=lambda e: R.choice([f'r ← r / 2u64 + {e};',f'r ← {e};',f'r ← r + {e};'])
+    if r<0.20:
+        return acc(f'v.as_slice()[{_t_idx(R,"v")}]' if kind=='vec' else f'a[{_t_idx(R)}]')
+    if r<0.30:
+        if kind=='vec': return R.choice(['v.push(x);','v.push(i as u64);',f'v.truncate({_t_idx(R,"v")});','n ← v.len();'])
+        return R.choice([acc(f'b[{_t_idx(R,"b")}] as u64'),f'mm ← s.slice({_t_idx(R,"s")}, {_t_idx(R,"s")}).len();',acc('s.len() as u64'),f't ← s.slice(0usize, {_t_idx(R,"s")}).as_bytes().len();'])
+    if r<0.36 and kind!='vec': return acc(R.choice([f'q.get({_t_idx(R)})',f'q.two({_t_idx(R)})',f'q.sum({_t_idx(R)})',f'use_two(&q, {_t_idx(R)})',f'pick(a, {_t_idx(R)})']))
+    if r<0.46: return R.choice([f'i ← {_t_idx(R,"v" if kind=="vec" else "a")};',f'n ← {_t_idx(R,"v" if kind=="vec" else "a")};',f'k ← {R.choice(["i","n","0usize","k + 1usize"])};','x ← x + 1u64;','i ← i + 1usize;','n ← n - 1usize;'])
+    L='v' if kind=='vec' else R.choice(['a','a','b'] if kind!='vec' else ['v'])
+    if r<0.62 and d<2: return f'⎇ {_t_cond(R,L)} {{ {_t_stmt(R,d+1,kind)} {_t_stmt(R,d+1,kind)} }} ⇝ {{ {_t_stmt(R,d+1,kind)} }}'
+    if r<0.70 and d<2: return f'⟳ j{d} in 0usize..{R.choice([f"{L}.len()","n","3usize"])} {{ j ← j{d}; {_t_stmt(R,d+1,kind)} {_t_stmt(R,d+1,kind)} }}'
+    if r<0.76 and d<2: return f'⟳ k < {R.choice([f"{L}.len()","n"])} ∧ k < 20usize {{ {_t_stmt(R,d+1,kind)} k ← k + 1usize; }}'
+    if r<0.81 and d>0: return f'⏎ {R.choice(["r","x","i as u64","n as u64"])};'
+    return f'⎇ {_t_cond(R,L)} {{ {_t_stmt(R,2,kind)} }}'
+def _t_body(R,kind): return ' '.join(_t_stmt(R,0,kind) for _ in range(R.randint(2,5)))
+def _t_prog(seed):
+    R=random.Random(seed)
+    two=R.choice(['self.get(i) / 2u64 + self.get(i + 1usize) / 2u64','⎇ i + 1usize < self.len() { self.at(i + 1usize) } ⇝ { 0u64 }','⎇ i < self.len() { self.at(i) } ⇝ { 0u64 }','self.at(i)'])
+    get=R.choice(['⎇ i < self.d.len() { self.d[i] } ⇝ { 0u64 }','self.d[i]','⎇ i <= self.d.len() { self.d[i] } ⇝ { 0u64 }','⎇ i < self.d.len() { self.d[i] } ⇝ { self.d[0usize] }'])
+    m=("◈ ▢ R<'a> { ◈ d: &'a [u64] }\n"
+       "◈ ⊏ Sh {\n ƒ get(&self, i: usize) → u64 ! ∅;\n ƒ len(&self) → usize ! ∅;\n ƒ at(&self, i: usize) → u64 ! ∅;\n"
+       f" ƒ two(&self, i: usize) → u64 ! ∅ {{ {two} }}\n"
+       " ƒ sum(&self, i: usize) → u64 ! ∅ { μt ≔ 0u64; ⟳ j in i..self.len() { t ← t / 2u64 + self.at(j); } t }\n}\n"
+       f"◈ ⊐<'a> Sh for R<'a> {{ ƒ get(&self, i: usize) → u64 ! ∅ {{ {get} }} ƒ len(&self) → usize ! ∅ {{ self.d.len() }} ƒ at(&self, i: usize) → u64 ! ∅ {{ self.d[i] }} }}\n"
+       f"◈ ƒ use_two<X: Sh>(x: &X, i: usize) → u64 ! ∅ {R.choice(['','⊲ result < 300u64','⊲ result <= 100u64'])} {{ ⎇ i < x.len() {{ x.two(i) }} ⇝ {{ x.sum(i) }} }}\n"
+       f"◈ ƒ pick<T: Copy>(a: &[T], i: usize) → T ! ∅ {{ ⎇ i < a.len() {{ a[i] }} ⇝ {{ a[{R.choice(['0usize','a.len() - 1usize','i % 3usize'])}] }} }}\n")
+    main=("⇲ m::R;\n⇲ m::Sh;\n⇲ m::use_two;\n⇲ m::pick;\n"
+      f"ƒ sf(a: &[u64], s: &str, i0: usize, x0: u64) → u64 ! ∅ {_t_post(R).replace(' x',' x0').replace(' i ',' i0 ')} {{\n μi ≔ i0; μx ≔ x0; μr ≔ 0u64; μn ≔ a.len(); μj ≔ 0usize; μk ≔ 0usize; μmm ≔ 0usize; μt ≔ 0usize;\n"
+      f" b ≔ s.as_bytes(); q ≔ R {{ d: a }};\n {_t_body(R,'str')}\n {R.choice(['r','x','r % 300u64','mm as u64 + t as u64'])}\n}}\n"
+      f"ƒ vf(ar: &Arena, i0: usize, x0: u64, c: usize) → u64 ! {{mem}} {{\n μv ≔ Vec::new(ar);\n ⟳ z in 0usize..c {{ v.push(z as u64); }}\n μi ≔ i0; μx ≔ x0; μr ≔ 0u64; μn ≔ v.len(); μj ≔ 0usize; μk ≔ 0usize;\n {_t_body(R,'vec')}\n ⎇ v.len() > 1usize {{ w ≔ v.as_mut_slice(); w[{R.choice(['0usize','1usize','i0','v_len - 1usize','n - 1usize'])}] ← x0; }}\n r\n}}\n")
+    main=main.replace('v_len','c')
+    return R,m,main
+def _t_mains(R,main):
+    for _ in range(5):
+        a=', '.join(f'{R.choice([0,1,2,3,7,200,255])}u64' for _ in range(R.randint(1,5)))
+        s=R.choice(['abc','é','héllo','a','xyzzy','日本'])
+        i=R.choice([0,1,2,3,5,8]); x=R.choice([0,1,5,9,99,255,400])
+        yield main+f'ƒ main() → u64 ! {{mem}} {{ a ≔ [{a}]; μar ≔ Arena::new(); p ≔ sf(&a[..], "{s}", {i}usize, {x}u64); p / 2u64 + vf(&ar, {i}usize, {x}u64, {R.randint(0,5)}usize) / 2u64 }}\n'
+
+def gen_trait(seed):
+    R, mod, main = _t_prog(seed)
+    return {"m.gt": mod}, list(_t_mains(R, main))
+
+# ---------------------------------------------------------------- bộ mutref
+def _o_idx(R,hm): return R.choice(['0usize','1usize','i','i + 1usize','n','n - 1usize','c.d.len()','c.d.len() - 1usize','c.i','c.v.len()','c.v.len() - 1usize','c.t.len()','c.t.len() - 1usize','j']+(['m.len()'] if hm else []))
+def _o_cmp(R,hm): return R.choice(['i < c.d.len()','c.i < c.d.len()','i < c.v.len()','c.i < c.v.len()','n <= c.d.len()','n <= c.v.len()','n == c.v.len()','i + 1usize < c.v.len()','c.v.len() > 0usize','i < c.t.len()','c.i < c.t.len()','i < n','c.i <= i','i > 0usize','x < 100u64'])
+def _o_cond(R,hm): return _o_cmp(R,hm) if R.random()<0.7 else f'{_o_cmp(R,hm)} ∧ {_o_cmp(R,hm)}'
+_O_MUT=['c.cut();','c.drop1();','c.bump();','c.grow(x);','c.say();','c.clear();','c.step();','c.outer();','mut_free(&!c);','c.reset_d();']
+def _o_stmt(R,hm,d):
+    r=R.random()
+    if not hm and 0.51<=r<0.62: r=0.3
+    if r<0.16: return R.choice(_O_MUT)
+    if r<0.40:
+        e=R.choice([f'c.d[{_o_idx(R,hm)}]',f'c.v.as_slice()[{_o_idx(R,hm)}]',f'c.t.as_bytes()[{_o_idx(R,hm)}] as u64',f'c.get({_o_idx(R,hm)})',f'c.at({_o_idx(R,hm)})',f'c.t.as_str().slice(0usize, {_o_idx(R,hm)}).len() as u64'])
+        return R.choice([f'r ← r / 2u64 + {e};',f'r ← {e};'])
+    if r<0.46: return f'i ← {_o_idx(R,hm)};'
+    if r<0.51: return f'n ← {R.choice(["c.d.len()","c.v.len()","c.t.len()","c.i","i","n + 1usize","n - 1usize"])};'
+    if r<0.56: return R.choice(['m.insert(x, r);','x ← x + 1u64;','m.insert(i as u64, x);','m.remove(&x);',f'⌥ m.get(&x) {{ Some(g) ↦ {{ r ← r / 2u64 + g / 2u64; }}, None ↦ {{ }} }}',f'⌥ m.entry_at({R.choice(["0usize","i","m.len()","m.entry_count() - 1usize"])}) {{ Some(_) ↦ {{ r ← r + 1u64; }}, None ↦ {{ }} }}'])
+    if r<0.66 and d<2: return f'⎇ {_o_cond(R,hm)} {{ {_o_stmt(R,hm,d+1)} {_o_stmt(R,hm,d+1)} }} ⇝ {{ {_o_stmt(R,hm,d+1)} }}'
+    if r<0.72 and d<2: return f'⟳ j{d} in 0usize..{R.choice(["c.d.len()","c.v.len()","n","3usize","c.t.len()"])} {{ j ← j{d}; {_o_stmt(R,hm,d+1)} {_o_stmt(R,hm,d+1)} }}'
+    if r<0.90: return f'⎇ {_o_cond(R,hm)} {{ {R.choice(_O_MUT)} r ← r / 2u64 + {R.choice(["c.d[i]","c.v.as_slice()[i]","c.d[c.i]","c.v.as_slice()[c.i]","c.t.as_bytes()[i] as u64","c.d[n - 1usize]","c.v.as_slice()[n - 1usize]"])}; }}'
+    return f'⎇ {_o_cond(R,hm)} {{ {_o_stmt(R,hm,2)} }}'
+def _o_prog(seed):
+    R=random.Random(seed); hm=seed%5==0
+    methods=(" ƒ cut(&!self) ! ∅ { self.d ← &self.d[..0usize]; }\n"
+      " ƒ reset_d(&!self) ! ∅ { ⎇ self.d.len() > 1usize { self.d ← &self.d[1usize..]; } }\n"
+      f" ƒ drop1(&!self) ! ∅ {{ ⎇ self.v.len() > 0usize {{ self.v.truncate({R.choice(['0usize','self.v.len() - 1usize','self.v.len() / 2usize'])}); }} }}\n"
+      " ƒ clear(&!self) ! ∅ { self.v.truncate(0usize); }\n"
+      f" ƒ bump(&!self) ! ∅ {{ self.i ← {R.choice(['9usize','self.i + 1usize','self.v.len()','0usize'])}; }}\n"
+      " ƒ grow(&!self, x: u64) ! {mem} { self.v.push(x); }\n"
+      " ƒ say(&!self) ! {mem} { self.t.push_str(\"é\"); }\n"
+      " ƒ step(&!self) ! ∅ { ⎇ self.i < self.d.len() { self.i ← self.i + 1usize; } }\n"
+      " ƒ outer(&!self) ! ∅ { self.drop1(); self.bump(); }\n"
+      f" ƒ get(&self, i: usize) → u64 ! ∅ {{ {R.choice(['⎇ i < self.v.len() { self.v.as_slice()[i] } ⇝ { 0u64 }','⎇ i < self.d.len() { self.v.as_slice()[i] } ⇝ { 0u64 }','self.v.as_slice()[i]'])} }}\n"
+      f" ƒ at(&self, i: usize) → u64 ! ∅ ⊲ result <= {R.choice(['255u64','5u64','1000u64'])} {{ ⎇ i < self.d.len() {{ self.d[i] }} ⇝ {{ {R.choice(['0u64','self.i as u64','self.d[0usize]'])} }} }}\n")
+    body=' '.join(_o_stmt(R,hm,0) for _ in range(R.randint(2,6)))
+    main=(("⇲ std::HashMap;\n" if hm else "")+
+    
+      "▢ C<'a> { d: &'a [u64], v: Vec<'a, u64>, t: Text<'a>, i: usize }\n"
+      "⊐<'a> C<'a> {\n"+methods+"}\n"
+      "ƒ mut_free<'a>(c: &!C<'a>) ! ∅ { c.cut(); c.clear(); }\n"
+      "ƒ f(a: &[u64], ar: &Arena, i0: usize, x0: u64) → u64 ! {mem} {\n"
+      " μc ≔ C { d: a, v: Vec::new(ar), t: Text::new(ar), i: 0usize };\n"
+      " ⟳ z in 0usize..a.len() { c.v.push(a[z]); }\n c.t.push_str(\"ab\");\n"
+      +(" μm ≔ HashMap::new(ar); m.insert(1u64, 2u64);\n" if hm else "")+
+      " μi ≔ i0; μx ≔ x0; μr ≔ 0u64; μn ≔ a.len(); μj ≔ 0usize;\n"
+      f" {body}\n r\n}}\n")
+    return R,main
+def _o_mains(R,main):
+    for _ in range(4):
+        a=', '.join(f'{R.choice([0,1,2,3,7,200,255])}u64' for _ in range(R.randint(1,5)))
+        yield main+f'ƒ main() → u64 ! {{mem}} {{ a ≔ [{a}]; μar ≔ Arena::new(); f(&a[..], &ar, {R.choice([0,1,2,3,5])}usize, {R.choice([0,1,5,99,400])}u64) }}\n'
+
+def std_files():
+    return {os.path.basename(f): open(f, encoding="utf-8").read() for f in glob.glob(os.path.join(ROOT, "lib", "std", "src", "*.gt"))}
+
+def gen_mutref(seed):
+    R, main = _o_prog(seed)
+    return (std_files() if seed % 5 == 0 else {}), list(_o_mains(R, main))
+
+# ---------------------------------------------------------------- bộ recursion
+def _r_idx(R): return R.choice(['0usize','1usize','s','s + 1usize','a.len()','a.len() - 1usize','k','k + 1usize','a.len() / 2usize'])
+def _r_cond(R): return R.choice(['a.len() > 0usize','a.len() > 1usize','s < a.len()','s <= a.len()','k < a.len()','a.len() > s','true','a.len() >= 1usize','s > 0usize'])
+def _r_sub(R):
+    return R.choice([f'&!a[{_r_idx(R)}..]',f'&!a[..{_r_idx(R)}]',f'&!a[{_r_idx(R)}..{_r_idx(R)}]','&!*a','a','&!a[1usize..]','&!a[s + 1usize..]','&!a[..s]'])
+def _r_stmt(R,d,names):
+    r=R.random()
+    if r<0.18: return f'a[{_r_idx(R)}] ← {R.choice(["1u64","a[0usize]","7u64"])};'
+    if r<0.24: return R.choice(['s ← s + 1usize;','s ← 0usize;','s ← a.len();','k ← k + 1usize;','μw ≔ a.len(); w ← 0usize;'])
+    if r<0.28: return f'a ← {_r_sub(R)};'
+    if r<0.31: return 'g(&!a);'
+    if r<0.38 and d<2: return f'⟳ i{d} in 0usize..a.len() {{ {_r_stmt(R,d+1,names)} }}'
+    if r<0.52 and d<2: return f'⎇ {_r_cond(R)} {{ {_r_stmt(R,d+1,names)} {_r_stmt(R,d+1,names)} }}'
+    return f'{R.choice(names)}({_r_sub(R)}, {R.choice(["s","s + 1usize","0usize","k"])}, {R.choice(["k","0usize","s"])});'
+def _r_prog(seed):
+    R=random.Random(seed)
+    names=['q'] if R.random()<0.6 else ['q','r']
+    out="ƒ g(x: &! &![u64]) ! ∅ { }\n"
+    for n in names:
+        body=' '.join(_r_stmt(R,0,names) for _ in range(R.randint(1,3)))
+        out+=f'ƒ {n}(μa: &![u64], μs: usize, μk: usize) ! ∅ ↓ a.len() {{ ⎇ {_r_cond(R)} {{ {body} }} }}\n'
+    return out
+def _r_mains(p):
+    for n,s,k in [(0,0,0),(1,0,0),(3,0,1),(5,2,1),(6,5,3),(4,4,0),(7,1,6)]:
+        arr=', '.join(f'{(i*5+3)%11}u64' for i in range(n))
+        a=f'μx ≔ [{arr}]; q(&!x, {s}usize, {k}usize);' if n else f'q(&![], {s}usize, {k}usize);'
+        yield p+f'ƒ main() ! ∅ {{ {a} }}\n'
+def _r_stmt2(R,d,names):
+    r=R.random()
+    if r<0.12: return 'a ← b;'
+    if r<0.18: return 'g(&!a, b);'
+    if r<0.34: return f'a[{_r_idx(R)}] ← 1u64;'
+    if r<0.40: return R.choice(['s ← s + 1usize;','s ← 0usize;','s ← a.len();'])
+    if r<0.44: return f'a ← {_r_sub(R)};'
+    if r<0.55 and d<2: return f'⎇ {_r_cond(R)} {{ {_r_stmt2(R,d+1,names)} {_r_stmt2(R,d+1,names)} }}'
+    return f'{R.choice(names)}({_r_sub(R)}, {R.choice(["b","&![]","&![]"])}, {R.choice(["s","s + 1usize","0usize"])}, {R.choice(["k","0usize"])});'
+def _r_prog2(seed):
+    R=random.Random(seed); names=['q']
+    out="ƒ g<'x>(x: &! &!'x [u64], y: &!'x [u64]) ! ∅ { *x ← y; }\n"
+    body=' '.join(_r_stmt2(R,0,names) for _ in range(R.randint(1,3)))
+    return out+f"ƒ q<'x>(μa: &!'x [u64], b: &!'x [u64], μs: usize, μk: usize) ! ∅ ↓ a.len() {{ ⎇ {_r_cond(R)} {{ {body} }} }}\n"
+def _r_mains2(p):
+    for n,m,s in [(1,4,0),(2,6,1),(3,3,0),(1,1,0),(4,7,2)]:
+        x=', '.join(f'{(i*5+3)%11}u64' for i in range(n)); y=', '.join(f'{i}u64' for i in range(m))
+        yield p+f'ƒ main() ! ∅ {{ μx ≔ [{x}]; μy ≔ [{y}]; q(&!x, &!y, {s}usize, 0usize); }}\n'
+def _r_prog3(seed):
+    R=random.Random(seed)
+    def sub3(v): return R.choice([f'&{v}[1usize..]',f'&{v}[s..]',f'&{v}[..s]',f'&{v}[..{v}.len() - 1usize]',v])
+    def st(d):
+        r=R.random()
+        if r<0.2: return R.choice(['a ← b;',f'a ← {sub3("a")};',f'a ← {sub3("b")};'])
+        if r<0.3: return R.choice(['s ← s + 1usize;','s ← 0usize;','s ← a.len();'])
+        if r<0.45 and d<2: return f'⎇ {_r_cond(R)} {{ {st(d+1)} {st(d+1)} }}'
+        return f'q({sub3(R.choice("aaab"))}, b, {R.choice(["s","s + 1usize","1usize"])});'
+    body=' '.join(st(0) for _ in range(R.randint(1,3)))
+    return f"ƒ q<'x>(μa: &'x [u64], b: &'x [u64], μs: usize) ! ∅ ↓ a.len() {{ ⎇ {_r_cond(R)} {{ {body} }} }}\n"
+def _r_mains3(p):
+    for n,m,s in [(1,4,0),(2,6,1),(3,3,1),(5,5,0),(4,7,2)]:
+        x=', '.join(f'{i}u64' for i in range(n)); y=', '.join(f'{i}u64' for i in range(m))
+        yield p+f'ƒ main() ! ∅ {{ x ≔ [{x}]; y ≔ [{y}]; q(&x, &y, {s}usize); }}\n'
+
+def gen_recursion(seed):
+    kind = seed % 3
+    prog, mains = [(_r_prog, _r_mains), (_r_prog2, _r_mains2), (_r_prog3, _r_mains3)][kind]
+    return {}, list(mains(prog(seed)))
+
+GENERATORS = {"slice": gen_slice, "edge": gen_edge, "trait": gen_trait, "mutref": gen_mutref, "recursion": gen_recursion}
+
+# ---------------------------------------------------------------- chạy và phân loại
+def run_gritc(gritc, args, cwd, timeout=60):
+    try:
+        r = subprocess.run([gritc, *args, "--edition=2", "."], capture_output=True, text=True, timeout=timeout, cwd=cwd)
+    except subprocess.TimeoutExpired:
+        return TIMEOUT, ""
+    return r.returncode, r.stdout
+
+def is_ice(code):
+    return code != TIMEOUT and (code in (2, 3, 101) or code < 0)
+
+def same(a, b):
+    """Hai lần chạy giống nhau: cùng mã thoát, và cùng stdout khi thoát 0."""
+    return a[0] == b[0] and (a[0] != 0 or a[1] == b[1])
+
+def classify(check, run, mains, llvm):
+    """`check(main)` trả mã thoát; `run(main, backend, checks)` trả (mã, stdout). Trả (nhãn, chi tiết)."""
+    code = check(mains[0])
+    if is_ice(code):
+        return "ICE", f"check {code}"
+    if code != 0:
+        return "red" if code == 1 else "timeout" if code == TIMEOUT else f"check{code}", ""
+    seen = set()
+    for i, main in enumerate(mains):
+        every = run(main, "interpreter", "all")
+        proven = run(main, "interpreter", "proven")
+        if is_ice(every[0]) or is_ice(proven[0]):
+            return "ICE", f"main {i} interp {every[0]} {proven[0]}"
+        if every[0] == proven[0] == RED:
+            continue  # main này bị bác: không chạy gì, không tính là đã so
+        stuck = (FUEL, TIMEOUT)
+        if every[0] not in stuck and proven[0] in stuck:
+            return "DIFF", f"main {i} interp all {every[0]} proven {proven[0]}"
+        seen |= {every[0], proven[0]}
+        if every[0] in stuck:
+            continue
+        if not same(every, proven):
+            return "DIFF", f"main {i} interp all {every[0]} proven {proven[0]}"
+        if llvm and i < 2:
+            for checks in ("all", "proven"):
+                native = run(main, "llvm", checks)
+                if is_ice(native[0]):
+                    return "ICE", f"main {i} llvm {checks} {native[0]}"
+                if native[0] != every[0]:  # thông dịch đã chạy xong, nên bản máy quá giờ cũng là lệch
+                    return "BACKEND", f"main {i} llvm {checks} {native[0]} interp {every[0]}"
+    if TIMEOUT in seen:
+        return "timeout", ""
+    if FUEL in seen:
+        return "fuel", ""
+    if not seen:
+        return "red", ""
+    return "ok-abort" if ABORT in seen else "ok", ""
+
+def classify_recursion(check, run, mains, baseline):
+    code = check(mains[1])
+    if is_ice(code):
+        return "ICE", f"check {code}"
+    if code != 0:
+        return "red" if code == 1 else "timeout" if code == TIMEOUT else f"check{code}", ""
+    if baseline is not None and baseline(mains[1]) == 0:
+        return "old", ""
+    for i, main in enumerate(mains):
+        got = run(main, "interpreter", "all")[0]
+        if is_ice(got):
+            return "ICE", f"main {i} interp {got}"
+        if got in (FUEL, TIMEOUT):
+            return "FUEL", f"main {i} {got}"
+    return "ok", ""
+
+def one(opts, seed):
+    extra, mains = GENERATORS[opts.generator](seed)
+    d = tempfile.mkdtemp(prefix=f"diff-fuzz-{seed}-")
+    for name, text in extra.items():
+        with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def call(gritc, args, main):
+        with open(os.path.join(d, "main.gt"), "w", encoding="utf-8") as f:
+            f.write(main)
+        return run_gritc(gritc, args, d)
+
+    check = lambda main: call(opts.gritc, ["check"], main)[0]
+    run = lambda main, backend, checks: call(opts.gritc, ["run", f"--backend={backend}", f"--checks={checks}"], main)
+    if opts.generator == "recursion":
+        base = (lambda main: call(opts.baseline, ["check"], main)[0]) if opts.baseline else None
+        tag, info = classify_recursion(check, run, mains, base)
+    else:
+        llvm = opts.llvm_every > 0 and seed % opts.llvm_every == 0
+        tag, info = classify(check, run, mains, llvm)
+    if tag in FINDINGS and opts.keep:
+        shutil.copytree(d, os.path.join(opts.keep, f"{opts.generator}-{seed}"), dirs_exist_ok=True)
+    shutil.rmtree(d)
+    return tag, seed, info
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("generator", choices=sorted(GENERATORS))
+    ap.add_argument("--from", dest="start", type=int, default=0)
+    ap.add_argument("--count", type=int, default=200)
+    ap.add_argument("--gritc", default=os.path.join(ROOT, "target", "release", "gritc"))
+    ap.add_argument("--llvm-every", type=int, default=10, help="so với LLVM ở mỗi hạt thứ N (0 = tắt)")
+    ap.add_argument("--baseline")
+    ap.add_argument("--keep", help="thư mục giữ lại chương trình có phát hiện")
+    ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    opts = ap.parse_args(argv)
+    opts.gritc = os.path.abspath(opts.gritc)
+    opts.baseline = opts.baseline and os.path.abspath(opts.baseline)
+    if not os.path.isfile(opts.gritc):
+        print(f"không thấy gritc: {opts.gritc}", file=sys.stderr)
+        return 2
+    counts = collections.Counter()
+    with ThreadPoolExecutor(opts.jobs) as pool:
+        for tag, seed, info in pool.map(lambda s: one(opts, s), range(opts.start, opts.start + opts.count)):
+            counts[tag] += 1
+            if tag in FINDINGS:
+                print(f"{tag} seed={seed} {info}", flush=True)
+    print(f"DIFF_FUZZ {opts.generator} {opts.start}..{opts.start + opts.count}: {dict(sorted(counts.items()))}")
+    ran = counts["ok"] + counts["ok-abort"]
+    if ran == 0 and not any(counts[t] for t in FINDINGS):
+        print("không chương trình nào chạy được tới cuối: bộ sinh hoặc gritc hỏng", file=sys.stderr)
+        return 2
+    return 1 if any(counts[t] for t in FINDINGS) else 0
+
+if __name__ == "__main__":
+    sys.exit(main())

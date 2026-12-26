@@ -1968,3 +1968,10 @@ Cùng loại: `(a ∨ b) ∧ h < k ∧ g < k` (vế `∨` đứng trước HAI v
 
 **Đột biến** (tools/mut.py, tự động, các dòng mới, bộ `trait_default`): 10 chết, 3 không biên dịch, 2 sống tương đương (bộ lọc `defaults` thừa vì chỉ thành viên có thân mới tới đây; `changed` chỉ tránh chép thừa).
 
+
+## ADR-M8-19 — Ứng viên tự suy `x` cho `⟳ y < x { x ← y; … }` (2026-12-26; lệnh coordinator: khảo sát từ chối oan)
+**Bối cảnh:** lặp kiểu Newton (căn bậc hai nguyên, chia đôi cho tới khi không đổi) viết `⟳ y < x { x ← y; y ← …; }`. Điều kiện cho ứng viên `x − y`, hiệu này không giảm vì `y` được tính lại; đại lượng giảm là `x`. Người viết phải thêm `↓ x`.
+**Quyết định:** với một vế điều kiện `y < x` hoặc `x > y` (hai biến nguyên) mà trong hàm có lệnh `x ← y`, thêm ứng viên `x` bên cạnh các ứng viên cũ.
+**Đúng đắn:** chỉ là ứng viên. M7 (kernel duyệt) vẫn phải chứng minh `x` giảm nghiêm ngặt qua mọi đường của một vòng và `x ≥ 0`; không có luật chứng minh mới. Lọc theo `x ← y` chỉ để khỏi tốn biến bóng ở hàm khác.
+**Không nhận:** `y ≤ x`; đường không thay `x`; `x` tăng lại; số có dấu không có cận dưới (`tests/next_value.rs`).
+**Hệ quả:** hàm có mẫu này dùng thêm một biến bóng cho mỗi vòng như vậy.

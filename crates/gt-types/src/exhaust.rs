@@ -249,6 +249,13 @@ impl Env<'_> {
         }
         limit.nodes -= 1;
         limit.cells -= cells;
+        // Một hàng toàn `_` phủ mọi giá trị: đừng tách các cột của nó theo hàm tạo (tải lớn, lồng nhau sẽ cạn ngân sách và bị bác oan).
+        if rows
+            .iter()
+            .any(|r| r.iter().all(|p| matches!(p, Pat::Wild)))
+        {
+            return None;
+        }
         // or-pattern ở đầu cột ⇒ mỗi alternative một hàng (Maranget); alternative lồng sâu được khai triển khi lên đầu cột ở lượt đệ quy sau
         if rows.iter().any(|r| matches!(r[0], Pat::Or(_))) {
             // V4-09: ĐẾM trước khi cấp phát — mỗi hàng khai triển nhân bản cả phần còn lại của hàng (kể cả or-pattern cột sau), nên gom rồi mới so ngân sách

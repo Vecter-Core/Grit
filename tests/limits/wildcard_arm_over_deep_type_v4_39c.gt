@@ -1,5 +1,5 @@
-// expect: fail E0305
-// note: V4-39c — kiểu cây L16 (2^16 lá u8) trong Option: `Some(_)` đặc hoá ctor đơn thành nhiều cột ký tự đại diện ⇒ `missing` đệ quy rất sâu (trước sửa: tràn ngăn xếp, SIGABRT rc 134). Sau sửa: trần độ sâu ⇒ E0305 (vượt giới hạn khai triển).
+// expect: pass
+// note: V4-39c: `Some(_)` trên cây 2^16 lá. Trước FB-WILD-1 bị bác E0305 (trần độ sâu); nhánh toàn `_` thật ra phủ hết, nay PHẢI xanh và nhanh (dos_limits).
 ▢ L1 { a: u8, b: u8 }
 ▢ L2 { a: L1, b: L1 }
 ▢ L3 { a: L2, b: L2 }

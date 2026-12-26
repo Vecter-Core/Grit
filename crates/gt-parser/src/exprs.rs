@@ -609,9 +609,14 @@ impl Parser {
             let before = self.pos;
             match self.parse_arm() {
                 Ok(a) => {
+                    let braced = matches!(a.body.kind, ExprKind::Block(_));
                     arms.push(a);
                     if !self.eat(&TokenKind::Comma) && !self.at(&TokenKind::RBrace) {
-                        let _ = self.expected("`,` hoặc `}` sau nhánh match");
+                        let _ = self.expected(if braced {
+                            "`,` hoặc `}` sau nhánh match (nhánh `↦ { … }` cũng cần `,`)"
+                        } else {
+                            "`,` hoặc `}` sau nhánh match"
+                        });
                         self.recover_arm();
                     }
                 }
@@ -808,17 +813,17 @@ impl Parser {
                 } else {
                     Some(self.parse_expr()?)
                 };
-                self.expect(&TokenKind::Semi, "`;`")?;
+                self.expect(&TokenKind::Semi, "`;` sau câu lệnh `⏎`")?;
                 Ok(self.mk_stmt(start, StmtKind::Return(value)))
             }
             TokenKind::KwBreak => {
                 self.bump();
-                self.expect(&TokenKind::Semi, "`;`")?;
+                self.expect(&TokenKind::Semi, "`;` sau câu lệnh `⊠`")?;
                 Ok(self.mk_stmt(start, StmtKind::Break))
             }
             TokenKind::KwCont => {
                 self.bump();
-                self.expect(&TokenKind::Semi, "`;`")?;
+                self.expect(&TokenKind::Semi, "`;` sau câu lệnh `⊡`")?;
                 Ok(self.mk_stmt(start, StmtKind::Continue))
             }
             TokenKind::KwIf | TokenKind::KwMatch | TokenKind::LoopSym | TokenKind::KwUnsafe => {

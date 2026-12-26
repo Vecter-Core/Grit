@@ -479,6 +479,33 @@ fn cond_hint(cond: &Expr) -> &'static str {
     }
 }
 
+/// ADR-M8-19: điều kiện `y < x` (hay `x > y`) và trong hàm có `x ← y` (lặp kiểu Newton) ⇒ thêm ứng viên `x`: phía lớn nhận phía nhỏ hơn hẳn.
+/// Chỉ là ứng viên: M7 vẫn phải chứng minh `x` giảm nghiêm ngặt qua mỗi vòng và không âm. Lọc theo `x ← y` để hàm khác không tốn thêm biến bóng.
+fn next_value_candidate(tx: &Tx<'_>, cond: &Expr) -> Option<Term> {
+    use gt_mir::{Operand, Rvalue, StatementKind};
+    let mut cs = Vec::new();
+    conjuncts(cond, &mut cs);
+    cs.into_iter().find_map(|c| {
+        let ExprKind::Binary { op, lhs, rhs } = &c.kind else {
+            return None;
+        };
+        let (small, big) = match op {
+            BinaryOp::Lt => (lhs, rhs),
+            BinaryOp::Gt => (rhs, lhs),
+            _ => return None,
+        };
+        let (small, big) = (tx.local_of(small)?, tx.local_of(big)?);
+        if !tx.is_int_local(small) || !tx.is_int_local(big) {
+            return None;
+        }
+        let takes = tx.body.blocks.iter().flat_map(|bb| &bb.statements).any(|st| {
+            matches!(&st.kind, StatementKind::Assign(p, Rvalue::Use(Operand::Copy(o) | Operand::Move(o)))
+                if p.local == big && p.projection.is_empty() && o.local == small && o.projection.is_empty())
+        });
+        takes.then(|| Term::var(big.index() as VarId))
+    })
+}
+
 /// ADR-M8-08: `a < x / c`, `a <= x / c` ⇒ ứng viên `x − a` (thương không lớn hơn số bị chia không âm).
 /// Chỉ là ứng viên: M7 phải chứng minh giảm và không âm, nên không cần kiểm toán tử hay số chia ở đây.
 fn quotient_candidate(tx: &mut Tx<'_>, lhs: &Expr, rhs: &Expr) -> Option<Term> {
@@ -1923,6 +1950,12 @@ pub fn check_termination(
                         && let Some(c) = li.cond.as_ref()
                     {
                         cands = flag_candidates(&tx, c);
+                    }
+                    if let Some(c) = li.cond.as_ref()
+                        && let Some(x) = next_value_candidate(&tx, c)
+                        && !cands.contains(&x)
+                    {
+                        cands.push(x);
                     }
                     if cands.is_empty() {
                         e0701_sites.push(E0701Site {

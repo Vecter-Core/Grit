@@ -190,35 +190,83 @@ fn deep_ctor_expansion_is_bounded_v4_39c() {
     for i in 2..=n {
         defs.push_str(&format!("▢ L{i} {{ a: L{}, b: L{} }}\n", i - 1, i - 1));
     }
+    // Mẫu lồng tới đúng lá cuối: không hàng nào toàn `_` nên vẫn phải tách mọi cột đứng trước, sâu ~2^16.
+    let pat = |last: &str| {
+        let mut p = format!("L1 {{ a: _, b: {last} }}");
+        for i in 2..=n {
+            p = format!("L{i} {{ a: _, b: {p} }}");
+        }
+        p
+    };
     let src = format!(
-        "{defs}ƒ main() → u32 ! ∅ {{\n  x: Option<L{n}> ≔ Option::None;\n  ⌥ x {{\n    Option::Some(_) ↦ 1u32,\n    Option::None ↦ 0u32,\n  }}\n}}\n"
+        "{defs}ƒ main() → u32 ! ∅ {{\n  x: Option<L{n}> ≔ Option::None;\n  ⌥ x {{\n    Option::Some({}) ↦ 1u32,\n    Option::Some({}) ↦ 2u32,\n    Option::None ↦ 0u32,\n  }}\n}}\n",
+        pat("0u8..=127u8"),
+        pat("128u8..=255u8"),
     );
     let r = gritc_check("v439c", &src, 1, 4_194_304, 30);
     assert_red_with(&r, "E0305", "V4-39c");
 }
 
-/// `Option<S>` với `S` phẳng có `m` trường kiểu `ty` và nhánh `Some(_)`: độ sâu (tham số `depth`) của lời gọi `missing` KHÔNG rỗng sâu nhất = `m + 1`; trần `depth > 1000`
-/// (đo 2026-12-08). `ty = u8` đi qua nhánh ĐẶC HOÁ ctor (miền hữu hạn theo khoảng), `ty = u128` đi qua nhánh `default` (miền vô hạn).
+/// FB-WILD-1: hai chương trình từng chạm trần nhưng có hàng toàn `_` nên phủ hết: phải XANH, không tách cột.
+#[cfg(unix)]
+#[test]
+fn a_catch_all_over_huge_types_is_accepted_quickly() {
+    for (tag, src) in [
+        (
+            "v439c_wild",
+            include_str!("../../../tests/limits/wildcard_arm_over_deep_type_v4_39c.gt"),
+        ),
+        (
+            "v328_wild",
+            include_str!("../../../tests/limits/wide_bool_tuple_with_catch_all_v3_28.gt"),
+        ),
+    ] {
+        let r = gritc_check(tag, src, 1, 4_194_304, 30);
+        assert!(!r.timed_out, "{tag}: quá đồng hồ");
+        assert_eq!(
+            r.code,
+            Some(0),
+            "{tag}: phải xanh: {}",
+            r.out.chars().take(300).collect::<String>()
+        );
+    }
+}
+
+/// `Option<S>` với `S` phẳng có `m` trường (m − 1 trường kiểu `ty` rồi một `bool`), hai nhánh `Some` chỉ khác ở trường `bool` nên mọi cột trước đó phải được xét: độ sâu (tham số `depth`)
+/// sâu nhất = `m + 1`; trần `depth > 1000`. `ty = u8` đi qua nhánh ĐẶC HOÁ ctor (miền hữu hạn theo khoảng), `ty = u128` đi qua nhánh `default` (miền vô hạn).
 #[cfg(unix)]
 fn flat_struct_match_src(m: usize, ty: &str) -> String {
-    let fields: Vec<String> = (0..m).map(|i| format!("f{i}: {ty}")).collect();
+    let n = m - 1;
+    let fields: Vec<String> = (0..n).map(|i| format!("f{i}: {ty}")).collect();
+    let wild: Vec<String> = (0..n).map(|i| format!("f{i}: _")).collect();
+    let wild = wild.join(", ");
     format!(
-        "▢ S {{ {} }}\nƒ main() → u32 ! ∅ {{\n  x: Option<S> ≔ Option::None;\n  ⌥ x {{\n    Option::Some(_) ↦ 1u32,\n    Option::None ↦ 0u32,\n  }}\n}}\n",
+        "▢ S {{ {}, last: bool }}\nƒ main() → u32 ! ∅ {{\n  x: Option<S> ≔ Option::None;\n  ⌥ x {{\n    Option::Some(S {{ {wild}, last: true }}) ↦ 1u32,\n    Option::Some(S {{ {wild}, last: false }}) ↦ 2u32,\n    Option::None ↦ 0u32,\n  }}\n}}\n",
         fields.join(", ")
     )
 }
 
-/// Tuple `m` cột `u8`, hàng đầu có or-pattern ở cột 0: khai triển or thêm đúng MỘT mức ⇒ độ sâu sâu nhất vẫn `m + 1` (Edition 2: or-pattern).
+/// Tuple `m` cột (`u8`, cột cuối `bool`), hàng đầu có or-pattern ở cột 0: khai triển or thêm đúng MỘT mức ⇒ độ sâu sâu nhất vẫn `m + 1` (Edition 2: or-pattern).
 #[cfg(unix)]
 fn or_tuple_match_src(m: usize) -> String {
-    let ty = vec!["u8"; m].join(", ");
-    let val = vec!["0u8"; m].join(", ");
+    let mut ty = vec!["u8"; m - 1];
+    ty.push("bool");
+    let mut val = vec!["0u8"; m - 1];
+    val.push("false");
     let mut first = vec!["_"; m];
     first[0] = "0u8 | 1u8";
-    let all = vec!["_"; m].join(", ");
+    first[m - 1] = "true";
+    let mut yes = vec!["_"; m];
+    yes[m - 1] = "true";
+    let mut no = vec!["_"; m];
+    no[m - 1] = "false";
     format!(
-        "ƒ main() → u32 ! ∅ {{\n  x: ({ty}) ≔ ({val});\n  ⌥ x {{\n    ({}) ↦ 1u32,\n    ({all}) ↦ 0u32,\n  }}\n}}\n",
-        first.join(", ")
+        "ƒ main() → u32 ! ∅ {{\n  x: ({}) ≔ ({});\n  ⌥ x {{\n    ({}) ↦ 1u32,\n    ({}) ↦ 2u32,\n    ({}) ↦ 0u32,\n  }}\n}}\n",
+        ty.join(", "),
+        val.join(", "),
+        first.join(", "),
+        yes.join(", "),
+        no.join(", ")
     )
 }
 

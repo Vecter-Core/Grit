@@ -290,6 +290,11 @@ impl Parser {
             };
             return self.error_at(*span, format!("gặp `{w}`: {hint}"));
         }
+        // token xếp theo vị trí: tìm nhị phân, không quét cả tệp cho mỗi lỗi
+        let first = self.tokens.partition_point(|t| t.span.start < start);
+        if self.tokens.get(first).is_some_and(|t| t.kind == LBrace) {
+            return self.expected("`;` hoặc `}` (khối `{ … }` đứng riêng cũng cần `;` sau `}`)");
+        }
         self.expected("`;` hoặc `}`")
     }
 
@@ -1061,11 +1066,14 @@ impl Parser {
                     lifetimes,
                     args,
                 } if args.is_empty() && lifetimes.is_empty() => path,
-                _ => {
+                kind => {
                     let span = self.span_from(first_start);
-                    return Err(
-                        self.error_at(span, "trước `for` phải là đường dẫn trait".to_string())
-                    );
+                    let msg = if matches!(kind, TypeKind::Path { .. }) {
+                        "trước `for` phải là đường dẫn trait không kèm tham số (`⊐ Tr<…> for X` chưa hỗ trợ)"
+                    } else {
+                        "trước `for` phải là đường dẫn trait"
+                    };
+                    return Err(self.error_at(span, msg.to_string()));
                 }
             };
             (Some(trait_path), self.parse_type()?)
