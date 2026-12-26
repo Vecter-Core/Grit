@@ -1665,7 +1665,8 @@ Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc c
 - **Triệu chứng:** `ƒ f<T>(x: &T) ! {div} { f(&(x, x)); }` làm `gritc check` cạn bộ nhớ (hơn 8 GB) thay vì E0312. Ngưỡng E0312 chỉ đo độ lồng (64), mà cỡ kiểu là 2^độ-lồng.
 - **Sửa:** trần 100 000 nút kiểu cho mỗi đối số instance (`gt-types/mono.rs`), cùng mã E0312; trần 2 000 000 nút cho TỔNG mọi instance, mã E0317 (mỗi đối số dưới trần nhưng hàng nghìn instance cộng lại từng cạn 5,7 GB). Chương trình xanh lớn nhất trong kho: 25 nút mỗi đối số, 188 419 nút tổng.
 - **Test:** `tests/fail/E0312_type_doubling.gt`, `tests/fail/E0317_large_types_many_instances.gt`, `tests/fail/E0312_wide_tuple_of_large.gt` (đọc chéo tìm ra: phải đo cỡ TRƯỚC khi thế).
-- **Còn lại (chưa sửa):** không cần generic: `a1 ≔ (a0, a0); … a22 ≔ (a21, a21);` trong MỘT hàm vẫn làm bộ kiểm kiểu cạn bộ nhớ (kiểu lưu dạng cây, không chia sẻ nút). Chỉ là từ chối dịch vụ với đầu vào ác ý; cần quyết định trần và mã lỗi ở tầng kiểm kiểu.
+- **Không cần generic (sửa ở lô sau):** `a1 ≔ (a0, a0); …` trong MỘT hàm cũng làm bộ kiểm kiểu cạn bộ nhớ (kiểu lưu dạng cây, không chia sẻ nút). Sửa: trần 100 000 nút cho kiểu của mỗi biểu thức, mã E0312, đo qua biến suy diễn mà không dựng kiểu (`gt-types/check/expr.rs`, `infer.rs`). Test: `gt-driver/tests/local_type_size.rs`, `tests/fail/E0312_local_type_doubling.gt`.
+- **Còn lại (chưa sửa):** chuỗi bí danh `≡ A(i+1) ≔ (A(i), A(i))` 40 tầng vẫn làm `check` cạn bộ nhớ lúc khai triển bí danh.
 
 ## FB-INTERPGEN-1 — thông dịch ICE E9901 khi hợp đồng của hàm generic gọi phương thức trait (2026-12-26, đã sửa)
 - **Mức:** fail-closed (ICE, mã thoát 2). `check` xanh, `run --backend=llvm` đúng. Không nhận sai.

@@ -3,6 +3,7 @@
 Định dạng: mới nhất ở trên. Số phiên bản ở `gritc --version` / `Cargo.toml` (gt-driver, rig). Nền đã kiểm: Linux x86_64 (dòng Seed) và Windows x86_64 (cổng 2026-11-18, xem `docs/HISTORY.md`).
 
 ## Chưa phát hành — L17 (Gemini V4, nhánh `claude/cool-cray-hqha6n`)
+- **Sửa (FB-MONO-SIZE-1, phần còn lại)** — kiểu nhân đôi trong một hàm (`a1 ≔ (a0, a0)` lặp) không còn làm compiler cạn bộ nhớ: E0312 khi quá 100 000 nút.
 - **Sửa (FB-CHARLOOP-1)** — `⟳ c in 'a'..='z'` (range `char`) không còn làm compiler ICE; vòng cho từng `char`, bỏ khoảng surrogate.
 - **Sửa (MAINPRE)** — Compiler bỏ giả thiết tiền điều kiện chưa kiểm khi phân tích thân `main`, tránh bỏ sót vòng lặp không dừng và truy cập vượt biên.
 - **Sửa (RIGAUTO)** — `rig test --auto` giữ phản ví dụ và báo lý do nếu không thể thử tiếp. Khi có ứng viên hết nhiên liệu và không lần nào chạy xong, hàm được tính vào nhóm bỏ qua với nhãn CHƯA KẾT LUẬN.

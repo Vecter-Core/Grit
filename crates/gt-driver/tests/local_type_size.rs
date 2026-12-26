@@ -38,7 +38,7 @@ fn a_local_type_just_under_the_node_cap_is_accepted_and_just_over_is_rejected() 
 #[test]
 fn every_way_of_doubling_a_local_type_stops_with_one_error() {
     let dup = "ƒ dup<T: Copy>(x: T) → (T, T) ! ∅ { (x, x) }\n";
-    let pair = "⊔ P<A, B> { a: A, b: B }\n";
+    let pair = "▢ P<A, B> { a: A, b: B }\n";
     for text in [
         chain("", 60, |x| format!("({x}, {x})"), ""),
         chain("", 60, |x| format!("(&{x}, &{x})"), ""),

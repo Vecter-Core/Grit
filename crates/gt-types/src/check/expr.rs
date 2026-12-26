@@ -16,7 +16,29 @@ impl<'e, 'a> Checker<'e, 'a> {
     }
 
     pub(crate) fn expr(&mut self, e: &Expr, expect: Option<&Ty>) -> Ty {
-        let t = self.expr_inner(e, expect);
+        let mut t = self.expr_inner(e, expect);
+        // kiểu lưu dạng cây (không chia sẻ nút): `(a, a)` lặp nhiều dòng tăng 2^n và làm compiler cạn bộ nhớ. Chặn ở biểu thức ĐẦU TIÊN
+        // vượt trần; trả `Err` nên các dòng sau không báo lại.
+        if self
+            .infer
+            .resolved_nodes_within(&t, crate::mono::MAX_INSTANCE_NODES, &mut self.size_memo)
+            .is_none()
+        {
+            // kiểu `Err` vẫn lớn dần qua `(x, x)`, nên chỉ báo lần đầu; các lỗi không suy ra được kiểu sau đó chỉ là hệ quả
+            if !std::mem::replace(&mut self.size_reported, true) {
+                self.unresolved_reported = true;
+                self.err(
+                    "E0312",
+                    e.id,
+                    e.span,
+                    format!(
+                        "kiểu của biểu thức này quá {} nút",
+                        crate::mono::MAX_INSTANCE_NODES
+                    ),
+                );
+            }
+            t = Ty::Err;
+        }
         self.types.insert(e.id, t.clone());
         self.expr_spans.insert(e.id, e.span);
         t

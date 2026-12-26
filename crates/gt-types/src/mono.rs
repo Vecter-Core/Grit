@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const MAX_INSTANCE_DEPTH: u32 = 64;
 /// Trần số nút kiểu của MỘT đối số instance: đệ quy đa hình nhân đôi kiểu (`f(&(x, x))`) cạn bộ nhớ rất lâu trước khi chạm
 /// [`MAX_INSTANCE_DEPTH`].
-const MAX_INSTANCE_NODES: u32 = 100_000;
+pub(crate) const MAX_INSTANCE_NODES: u32 = 100_000;
 /// Trần TỔNG số nút kiểu của mọi instance: mỗi instance dưới trần riêng nhưng hàng nghìn instance mang kiểu lớn vẫn cạn bộ nhớ.
 const MAX_PROGRAM_TYPE_NODES: u64 = 2_000_000;
 /// Cận TỔNG số instance của một chương trình (khác ngưỡng độ sâu: chặn cả chương trình KHÔNG đệ quy nhưng lồng tham số kiểu để nổ

@@ -155,6 +155,10 @@ pub(crate) struct Checker<'e, 'a> {
     pub neg_deferred: Vec<(NodeId, Span, Ty)>,
     pub oblig: Vec<Oblig>,
     pub types: BTreeMap<NodeId, Ty>,
+    /// cỡ (số nút) của biến suy diễn đã giải hết, cho trần cỡ kiểu
+    pub(crate) size_memo: std::collections::HashMap<u32, u32>,
+    /// đã báo kiểu quá cỡ trong thân này
+    pub(crate) size_reported: bool,
     expr_spans: BTreeMap<NodeId, Span>,
     pub methods: Vec<(NodeId, MethodRes)>,
     pub matches: Vec<MatchCheck>,
@@ -218,6 +222,8 @@ impl<'e, 'a> Checker<'e, 'a> {
             neg_deferred: Vec::new(),
             oblig: Vec::new(),
             types: BTreeMap::new(),
+            size_memo: std::collections::HashMap::new(),
+            size_reported: false,
             expr_spans: BTreeMap::new(),
             methods: Vec::new(),
             matches: Vec::new(),

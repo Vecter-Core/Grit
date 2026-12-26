@@ -1,5 +1,6 @@
 //! Bảng suy luận cục bộ: biến kiểu (chung / số nguyên / số thực), hợp nhất (unify), mặc định hoá literal.
 use crate::ty::{FloatTy, IntTy, Ty};
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VarKind {
@@ -80,6 +81,69 @@ impl InferCtx {
             ),
             other => other,
         }
+    }
+
+    /// Số nút của `ty` SAU khi giải biến, nếu không quá `limit` (không dựng kiểu). `memo` nhớ cỡ của biến đã giải HẾT (không còn biến trống
+    /// bên trong) nên không bao giờ đổi; vì thế chỉ gọi ngoài `probe`.
+    #[must_use]
+    pub fn resolved_nodes_within(
+        &self,
+        ty: &Ty,
+        limit: u32,
+        memo: &mut HashMap<u32, u32>,
+    ) -> Option<u32> {
+        let mut open = false;
+        self.walk_size(ty, limit, memo, &mut open)
+    }
+
+    fn walk_size(
+        &self,
+        ty: &Ty,
+        limit: u32,
+        memo: &mut HashMap<u32, u32>,
+        open: &mut bool,
+    ) -> Option<u32> {
+        if let Ty::Infer(i) = ty {
+            if let Some(n) = memo.get(i) {
+                return (*n <= limit).then_some(*n);
+            }
+            let Some(bound) = self.slots.get(*i as usize).and_then(|s| s.binding.as_ref()) else {
+                *open = true;
+                return (limit >= 1).then_some(1);
+            };
+            let mut inner_open = false;
+            let n = self.walk_size(bound, limit, memo, &mut inner_open)?;
+            if inner_open {
+                *open = true;
+            } else {
+                memo.insert(*i, n);
+            }
+            return Some(n);
+        }
+        let mut total = 1u32;
+        let mut add = |t: &Ty| -> Option<()> {
+            let n = self.walk_size(t, limit.checked_sub(total)?, memo, open)?;
+            total = total.checked_add(n)?;
+            Some(())
+        };
+        match ty {
+            Ty::Tuple(v) | Ty::Adt(_, v) => v.iter().try_for_each(&mut add)?,
+            Ty::Array(t, _) | Ty::Slice(t) | Ty::Ref(_, t) | Ty::RawPtr(_, t) => add(t)?,
+            Ty::Fn(p, r, _) => {
+                p.iter().try_for_each(&mut add)?;
+                add(r)?;
+            }
+            Ty::Int(_)
+            | Ty::Float(_)
+            | Ty::Bool
+            | Ty::Char
+            | Ty::Str
+            | Ty::Never
+            | Ty::Param(_)
+            | Ty::Infer(_)
+            | Ty::Err => {}
+        }
+        (total <= limit).then_some(total)
     }
 
     fn occurs(&self, id: u32, ty: &Ty) -> bool {
