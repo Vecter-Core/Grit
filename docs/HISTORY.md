@@ -1268,3 +1268,8 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - Đọc chéo §15.4 (Codex bị bộ lọc của OpenAI từ chối nên Claude tự làm): bộ sinh `Cell` lồng trong struct, enum, generic, 4 cách ghi; 11 807 ca cố ghi tham chiếu chết đều E0404, 11 807 ca đối chứng đều được nhận. Chưa gồm `Mutex`, `Vec`, kiểu đệ quy, trait.
 - Trên `8f3bef75` (VPS): `field_facts_oracle` 100 000 chương trình (61 747 xanh, 38 253 đỏ, 26 969 xanh-không-kiểm, 8 835 s) và `post_paths_oracle` 500 000 (179 908 chứng minh, 291 421 giữ kiểm, 5 405 s): test qua.
 - Fuzz đích `check` trên `8f3bef75` (VPS, ASan, 8 phiên × 15 phút, 1 672 hạt, bỏ 22 hạt chậm hơn 0,15 s): 26 954 lượt, không crash, không artifact mới.
+
+## 2026-12-26 — WORDS và LENV
+
+- WORDS: `strutil::split_ascii_whitespace_into`, đối chiếu `str::split_ascii_whitespace` của Rust trên 2 052 chuỗi.
+- LENV: `⟳ i < v.len()` không cần `↓` khi `v` là `Vec` không sửa được. 12 mẫu đỏ, 1 mẫu nhận; 8 mẫu thử phá ngoài bộ test đều bị E0701. Đã gộp `origin/main` (M8-12..17, FB-GLUE-1) và chạy lại: `gt-term`/`gt-oblig` 306, `rig` 129, `corpus_e2e`, golden GLIR, 13 app, cổng nhẹ Linux GREEN. CHƯA KIỂM: cổng đầy đủ, Windows.
