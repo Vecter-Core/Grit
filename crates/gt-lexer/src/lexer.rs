@@ -414,7 +414,12 @@ impl Lexer<'_> {
                         }
                     } else {
                         self.bump();
-                        self.bad(ErrorCode::E0101, "ký tự không thuộc ngôn ngữ Grit", start);
+                        let message = match c {
+                            '^' => "không có toán tử bit `^`: viết `bxor(a, b)` (u32)",
+                            '~' => "không có toán tử bit `~`: viết `bnot(a)` (u32)",
+                            _ => "ký tự không thuộc ngôn ngữ Grit",
+                        };
+                        self.bad(ErrorCode::E0101, message, start);
                     }
                 }
             }
@@ -516,6 +521,24 @@ impl Lexer<'_> {
                         ] if w == "let" => "bỏ `let`, viết `x ≔ e;` (`x := e;`)",
                         [.., Token { kind: Plus, span }] if span.end as usize == start => {
                             "thay `x += e` bằng `x ← x + e` (`x <- x + e`)"
+                        }
+                        [.., Token { kind: Minus, span }] if span.end as usize == start => {
+                            "thay `x -= e` bằng `x ← x - e` (`x <- x - e`)"
+                        }
+                        [.., Token { kind: Star, span }] if span.end as usize == start => {
+                            "thay `x *= e` bằng `x ← x * e` (`x <- x * e`)"
+                        }
+                        [.., Token { kind: Slash, span }] if span.end as usize == start => {
+                            "thay `x /= e` bằng `x ← x / e` (`x <- x / e`)"
+                        }
+                        [
+                            ..,
+                            Token {
+                                kind: Percent,
+                                span,
+                            },
+                        ] if span.end as usize == start => {
+                            "thay `x %= e` bằng `x ← x % e` (`x <- x % e`)"
                         }
                         _ => {
                             "'=' đứng riêng không hợp lệ: khai báo `x ≔ e` (`:=`), gán là '←' (`<-`), so sánh bằng là '=='"
