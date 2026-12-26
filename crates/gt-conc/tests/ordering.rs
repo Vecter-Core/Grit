@@ -212,3 +212,18 @@ fn only_atomic_methods_are_rejected_as_function_values() {
         "E0503",
     );
 }
+
+/// Đột biến: hai chỗ này từng không test nào canh.
+#[test]
+fn a_long_copy_chain_and_an_acqrel_failure_order_are_rejected() {
+    // quá 8 lần sao chép: không truy tiếp, TỪ CHỐI (không đoán là Relaxed)
+    only(
+        "ƒ f(a: &Atomic<u32>) → u32 ! ∅ { b0 ≔ AtomicOrdering::Release; b1 ≔ b0; b2 ≔ b1; b3 ≔ b2; b4 ≔ b3; b5 ≔ b4; b6 ≔ b5; b7 ≔ b6; b8 ≔ b7; b9 ≔ b8; b10 ≔ b9; a.load(b10) }",
+        "E0503",
+    );
+    // thứ tự thất bại `AcqRel` (ca sẵn có chỉ thử `Release`)
+    only(
+        "ƒ f(a: &Atomic<u32>) → Result<u32, u32> ! ∅ { a.compare_exchange(1u32, 2u32, AtomicOrdering::SeqCst, AtomicOrdering::AcqRel) }",
+        "E0503",
+    );
+}
