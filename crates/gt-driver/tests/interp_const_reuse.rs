@@ -19,5 +19,9 @@ fn a_chain_of_constants_that_each_use_the_previous_one_twice_runs() {
     assert!(res.verdict.allows_output(), "{:?}", res.report);
     let out = run_main(res.take_gated().expect("sản phẩm"));
     assert_eq!(out.end, RunEnd::Normal, "{out:?}");
-    assert_eq!(out.value.as_deref(), Some("Int(1099511627776, U64)"), "{out:?}");
+    assert_eq!(
+        out.value.as_deref(),
+        Some("Int(1099511627776, U64)"),
+        "{out:?}"
+    );
 }
