@@ -888,10 +888,10 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
     /// chỗ, nên `P<P<…>>` hai trường sinh IR văn bản cỡ 2^tầng (IR Guard và băm chứng thực đọc IR văn bản) và `build` treo (FB-BIGTY-1).
     fn struct_of(&self, fs: &[BasicTypeEnum<'ctx>]) -> StructType<'ctx> {
         let anon = self.ctx.struct_type(fs, false);
-        match crate::ssa_agg::weight(anon.into(), &mut self.llvm_weight_memo.borrow_mut()) {
-            Some(w) if w <= NAMED_STRUCT_WEIGHT => return anon,
-            // Lớn, hoặc không đếm được số lá: đặt tên.
-            _ => {}
+        // Lớn, hoặc không đếm được số lá (`None`): đặt tên.
+        let w = crate::ssa_agg::weight(anon.into(), &mut self.llvm_weight_memo.borrow_mut());
+        if matches!(w, Some(w) if w <= NAMED_STRUCT_WEIGHT) {
+            return anon;
         }
         let key = gt_llvm::inkwell::types::AsTypeRef::as_type_ref(&anon) as usize;
         if let Some(t) = self.named_structs.borrow().get(&key) {
