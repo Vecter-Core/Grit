@@ -91,7 +91,7 @@
 - **Cú pháp:** `∈` cần miền là range có ngoặc (`x ∈ (0..10)`); không có pattern `..=b` (chỉ `a..=b`, `a..`, `..b`); `⌥` trên `&T` là lỗi kiểu ở Phase 1 (không auto-deref scrutinee).
 - **Mã chết sau nhánh bắt-tất-cả** không phải lỗi M4 (ghi chú N của M5).
 - **Instance:** bảng instance lazy chỉ từ các gốc không generic; hàm generic không được gọi từ gốc nào không có instance (vẫn được kiểm một lần, ở dạng đa hình). Ngưỡng 64 → E0312.
-- **Cỡ kiểu:** kiểu của một biểu thức tối đa 100 000 nút (kiểu lưu dạng cây), quá ⇒ E0312. CHƯA chặn: chuỗi bí danh `≡ A1 ≔ (A0, A0); …` khoảng 40 tầng vẫn làm `check` cạn bộ nhớ.
+- **Cỡ kiểu:** kiểu của một biểu thức tối đa 100 000 nút (kiểu lưu dạng cây), quá ⇒ E0312. CHƯA chặn: chuỗi bí danh `≡ A1 ≔ (A0, A0); …` khoảng 40 tầng, và rất nhiều biểu thức cùng mang một kiểu gần trần (không có trần tổng), vẫn làm `check` cạn bộ nhớ.
 - **Đột biến:** KHÔNG đột biến toàn bộ gt-types (chính sách 2026-10-06); chỉ ~48 đột biến có mục tiêu cho D1/D4/D5/`!` (kết quả ở HISTORY.md).
 
 - **`< ≤ > ≥` trên kiểu `Ord` còn biến suy diễn LỒNG lúc gặp phép so bị TỪ CHỐI bảo thủ (E0301, 2026-12-02; đo bằng lưới `struct_eq_oracle::ordering_on_late_resolved_types_is_never_accepted_for_a_core_without_ord`):** vd `μa ≔ H { v: None }; r ≔ a < H { v: None }; a ← H { v: Some(YesOrd{..}) }` (H có `⊐ <T: Ord> Ord`) ⇒ E0301 nếu phép so ĐẾN TRƯỚC lúc `T` được giải, nhưng xanh nếu gán trước — M4 không hoãn kiểm `Ord` tới `finish` như `==` (FB-P2-05). Hướng AN TOÀN (từ chối chương trình hợp lệ, không bao giờ chấp nhận lõi không `Ord`: 0 ca xanh sai trong 80 ca lõi không `Ord`). Né: gán/chú thích kiểu trước phép so. Cùng lưới khoá `[v; N]` (E0309, 126 ca) và E0318 `Cell`/`Vec`/`Arena` (12 ca): 0 lỗ.
