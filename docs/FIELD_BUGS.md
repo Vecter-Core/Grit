@@ -1697,7 +1697,7 @@ Còn lại: chuỗi hơn 200 hằng phụ thuộc nối tiếp vẫn chạm gi�
 - 200/400/800/1600 lời gọi `s ← s +% g(S_i { .. })` trong một hàm (kèm n struct): `check` 0,21/0,54/1,95/8,8 s (bậc hai).
 - 200/400/800 biến có `Drop` tự viết, mỗi biến kèm một `⏎` sớm: `check` 1,34/10,3/>60 s, bộ nhớ 174/589 MB (bậc ba: MIR đã là bậc hai vì mỗi lối thoát huỷ mọi biến còn sống, nhân với cỡ `Env`). Chương trình nhân tạo; chưa thấy trong `tests/`, `examples/`.
 
-## FB-SCALEVAR-1 — bước `2·i + 1` đi qua một biến thì vòng lặp bị từ chối oan (2026-12-26, CHƯA sửa)
+## FB-SCALEVAR-1 — bước `2·i + 1` đi qua một biến thì vòng lặp bị từ chối oan (2026-12-26, ĐÃ sửa, ADR-M8-20)
 
 Gặp khi viết `sift_down` của một heap. `i ← 2usize * i + 1usize;` và `c ≔ i + i + 1usize; i ← c;` qua; hai dạng sau bị E0702 (`⟳ i < n ↓ n - i`):
 
@@ -1711,7 +1711,9 @@ Gặp khi viết `sift_down` của một heap. `i ← 2usize * i + 1usize;` và 
 }
 ```
 
-Thông báo nói về "cận dưới của bước giảm", không chỉ ra rằng quan hệ `c − i` bị mất vì hệ số 2. Gốc CHƯA XÁC ĐỊNH: thử cho `env::lin` nhận nhân hằng thì ví dụ trên vẫn đỏ, nên nhiều khả năng ở `gt-oblig/analysis.rs`.
+Gốc: `Env::assign` (`gt-oblig/src/env.rs`) chỉ ghi quan hệ zone cho `v := y + c` và `v := k·v + c`; `c := 2·i + 1` mất `c > i`. Sửa: `v := k·y + c` (k ≥ 2) giữ `v − y ∈ (k−1)·y + c` theo khoảng của `y`. Test: `gt-term/tests/scaled_step.rs`, `gt-oblig/tests/env_ref.rs`.
+
+Còn lại: điều kiện chỉ `2*i + 1 < n` (không có `i < n`) vẫn từ chối, và `root < a.len() / 2` viết thẳng cũng vậy (đặt `n ≔ a.len()` thì qua). Cả hai thuộc ADR-M8-16 phần (2).
 
 ## FB-E0404SPAN-1 — E0404 đặt dấu chính ở chỗ giá trị chết, không ở chỗ trả tham chiếu (2026-12-26, CHƯA sửa; `gt-borrowck/regions.rs`)
 

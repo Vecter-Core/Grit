@@ -844,6 +844,12 @@ impl Env {
         } else {
             None
         };
+        // ADR-M8-20: `v := k·y + c`, k ≥ 2, `y ≠ v`: cùng phép biến đổi, `v − y = (k−1)·y + c` trong khoảng hiện tại của `y`.
+        let from_other = if relation.is_none() && scaled.is_none() {
+            self.scaled_other(v, t)
+        } else {
+            None
+        };
         let self_step = match relation {
             None => l.as_ref().and_then(|l| self.self_step(v, l)),
             Some(_) => None,
@@ -867,6 +873,12 @@ impl Env {
                 None => self.zone.forget(i),
             },
             (Some(_), None) if scaled.is_some() => {}
+            (Some(i), None) if from_other.is_some() => {
+                if let Some((j, lo, hi)) = from_other {
+                    self.zone.assign_copy(i, j, 0);
+                    self.zone.shift_range(i, lo, hi);
+                }
+            }
             (Some(i), None) if crate::analysis::sum_rel_on() && self_step.is_some() => {
                 // ADR-M8-03: `v := v + r` ⇒ mọi quan hệ zone của `v` dịch trong khoảng của `r` (đọc TRƯỚC khi ghi khoảng mới).
                 if let Some((lo, hi)) = self_step {
@@ -891,6 +903,33 @@ impl Env {
             }
         }
         self.reduce();
+    }
+
+    /// `t = k·y + c` với đúng một biến `y ≠ v` nằm trong zone và k ≥ 2: trả chỉ số zone của `y` và cận của `t − y`. Phía không tính được
+    /// (không hữu hạn hoặc tràn `i128`) là `None`, tức bỏ cận phía đó.
+    fn scaled_other(&self, v: VarId, t: &Term) -> Option<(usize, Option<i128>, Option<i128>)> {
+        let mut vars = Vec::new();
+        t.vars(&mut vars);
+        vars.sort_unstable();
+        vars.dedup();
+        let [y] = vars.as_slice() else {
+            return None;
+        };
+        let y = *y;
+        let (k, c) = self_affine(t, y).filter(|(k, _)| *k >= 2)?;
+        let j = *self.zv.get(&y)?;
+        if y == v {
+            return None;
+        }
+        let old = self.interval(y);
+        let edge = |b: B| -> Option<i128> {
+            if let B::Fin(x) = b {
+                i128_of(x)?.checked_mul(k - 1)?.checked_add(c)
+            } else {
+                None
+            }
+        };
+        Some((j, edge(old.lo), edge(old.hi)))
     }
 
     /// ADR-M8-03: vế phải là `v + r` (`v` hệ số đúng +1, `r` = hằng và `±x` khác `v`) thì trả cận của `r`: giao của khoảng và quan hệ zone
