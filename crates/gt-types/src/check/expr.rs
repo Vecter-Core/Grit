@@ -321,11 +321,20 @@ impl<'e, 'a> Checker<'e, 'a> {
                     let ok = self.is_numeric(&lt) || matches!(r, Ty::Char | Ty::Err);
                     if !ok && !self.ord_compare(e, &lt) {
                         let s = self.show(&lt);
+                        let hint = if matches!(r, Ty::Param(_)) {
+                            format!(
+                                "; thêm ràng buộc `{s}: Ord` (gọi với kiểu số thì cần gói `std`)"
+                            )
+                        } else if matches!(r, Ty::Ref(..)) {
+                            "; so sánh giá trị bằng `*`, ví dụ `*a < *b`".to_string()
+                        } else {
+                            String::new()
+                        };
                         self.err(
                             "E0301",
                             e.id,
                             e.span,
-                            format!("so sánh thứ tự cần kiểu số hoặc `char`, gặp `{s}`"),
+                            format!("so sánh thứ tự cần kiểu số hoặc `char`, gặp `{s}`{hint}"),
                         );
                     }
                 }
@@ -374,11 +383,19 @@ impl<'e, 'a> Checker<'e, 'a> {
                         } else {
                             "kiểu số"
                         };
+                        let hint = if matches!(&r, Ty::Ref(_, x) if matches!(**x, Ty::Int(_) | Ty::Float(_)))
+                        {
+                            "; đọc giá trị qua tham chiếu bằng `*`, ví dụ `*x`"
+                        } else if matches!(r, Ty::Param(_)) {
+                            "; tham số kiểu không có toán tử số học (không có trait cho `+`): dùng kiểu số cụ thể"
+                        } else {
+                            ""
+                        };
                         self.err(
                             "E0301",
                             e.id,
                             e.span,
-                            format!("toán tử số học cần {need}, gặp `{s}`"),
+                            format!("toán tử số học cần {need}, gặp `{s}`{hint}"),
                         );
                     }
                 }
@@ -403,7 +420,9 @@ impl<'e, 'a> Checker<'e, 'a> {
         }
         if !self.infer.unify(&a, &b) {
             // báo ở vế phải: cần kiểu của vế trái
+            self.no_ref_hint = matches!(a, Ty::Ref(..));
             self.mismatch(&b, &a, rhs.id, rhs.span, rhs.span.end);
+            self.no_ref_hint = false;
         }
     }
 
@@ -419,11 +438,19 @@ impl<'e, 'a> Checker<'e, 'a> {
             );
         } else if !self.eq_ok(lt) && r != Ty::Err {
             let s = self.show(lt);
+            let resolved = self.infer.resolve(lt);
+            let hint = if matches!(resolved, Ty::Ref(..)) {
+                "; so sánh giá trị bằng `*`, ví dụ `*a == *b`".to_string()
+            } else if matches!(resolved, Ty::Adt(..)) {
+                format!("; so theo cấu trúc cần `⊐ Eq for {s} {{ }}` và mọi trường so bằng được")
+            } else {
+                String::new()
+            };
             self.err(
                 "E0301",
                 node,
                 span,
-                format!("`==`/`≠` chưa hỗ trợ cho kiểu `{s}`"),
+                format!("`==`/`≠` chưa hỗ trợ cho kiểu `{s}`{hint}"),
             );
         }
     }
@@ -944,7 +971,16 @@ impl<'e, 'a> Checker<'e, 'a> {
         match els {
             None => {
                 let unit = Ty::unit();
-                self.coerce(&tt, &unit, then_b.id, then_b.span, then_b.span.end);
+                let found = self.infer.shallow(&tt);
+                if found != Ty::Never && !self.infer.unify(&found, &unit) {
+                    let s = self.show(&found);
+                    self.err(
+                        "E0301",
+                        then_b.id,
+                        then_b.span,
+                        format!("sai kiểu: cần `()`, gặp `{s}`; `⎇` không có `⇝` có kiểu `()`: thêm `⇝ {{ … }}`, hoặc kết thúc câu lệnh trong khối bằng `;`"),
+                    );
+                }
                 unit
             }
             Some(x) => {
@@ -960,6 +996,7 @@ impl<'e, 'a> Checker<'e, 'a> {
         let st = self.expr(scrut, None);
         let mut tys = Vec::new();
         let mut irs = Vec::new();
+        let guarded = arms.iter().any(|a| a.guard.is_some());
         for a in arms {
             self.guard_collect = a.guard.is_some();
             let ir = self.pat(&a.pattern, &st);
@@ -991,6 +1028,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             span: e.span,
             scrut: st,
             arms: irs,
+            guarded,
             insert_at: arms
                 .last()
                 .map_or(e.span.end.saturating_sub(1), |a| a.span.end),

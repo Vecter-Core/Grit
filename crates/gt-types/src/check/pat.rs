@@ -153,12 +153,10 @@ impl<'e, 'a> Checker<'e, 'a> {
                     XPat::Wild
                 }
                 _ => {
-                    self.err(
-                        "E0301",
-                        p.id,
-                        p.span,
-                        "pattern `P(…)` cần tên một biến thể của enum".to_string(),
-                    );
+                    let msg = self.no_such_variant(path, ty).unwrap_or_else(|| {
+                        "pattern `P(…)` cần tên một biến thể của enum".to_string()
+                    });
+                    self.err("E0301", p.id, p.span, msg);
                     self.bind_all(args);
                     XPat::Wild
                 }
@@ -422,6 +420,34 @@ impl<'e, 'a> Checker<'e, 'a> {
         self.err("E9901", p.id, p.span, format!("pattern biến thể: {what}"));
         self.bind_all(args);
         XPat::Wild
+    }
+
+    /// Tên trong mẫu không phải biến thể nào của enum đang khớp: kể tên các biến thể.
+    fn no_such_variant(&mut self, path: &Path, ty: &Ty) -> Option<String> {
+        let mut t = self.infer.resolve(ty);
+        while let Ty::Ref(_, inner) = t {
+            t = *inner;
+        }
+        let Ty::Adt(d, _) = t else { return None };
+        let AdtKind::Enum(vs) = &self.env.db.adts.get(&d)?.kind else {
+            return None;
+        };
+        let gt_ast::SegmentKind::Name(wanted) = &path.segments.last()?.kind else {
+            return None;
+        };
+        let names: Vec<&str> = vs.iter().map(|v| v.name.as_str()).collect();
+        if names.contains(&wanted.as_str()) {
+            return None;
+        }
+        let list = names.join(", ");
+        let owner = self.env.defs()[d.index()]
+            .path
+            .rsplit("::")
+            .next()?
+            .to_string();
+        Some(format!(
+            "`{owner}` không có biến thể `{wanted}`; các biến thể: {list}"
+        ))
     }
 
     fn variant_pat(&mut self, p: &Pattern, vd: DefId, args: &[Pattern], ty: &Ty) -> XPat {

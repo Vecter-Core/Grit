@@ -23,6 +23,23 @@ def md(text):
     return d, p
 
 
+class Edition(unittest.TestCase):
+    def test_ed2_blocks_are_checked_and_run_with_edition_2(self):
+        calls = []
+
+        def fake(gritc, args, cwd):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, '{"run":{"value":"Int(7, U64)"}}\n', "")
+
+        with mock.patch.object(doc_test, "run_gritc", fake):
+            self.assertEqual(doc_test.check_program("gritc", {"main.gt": OK}, {"ed2": True, "value": "7"}, None), [])
+            doc_test.check_program("gritc", {"main.gt": OK}, {}, None)
+        self.assertEqual([a[0] for a in calls], ["check", "run", "check"])
+        self.assertIn("--edition=2", calls[0])
+        self.assertIn("--edition=2", calls[1])
+        self.assertNotIn("--edition=2", calls[2])
+
+
 class Parse(unittest.TestCase):
     def test_only_grit_fences_are_blocks_and_attrs_are_parsed(self):
         d, p = md("```\nx\n```\n```text\ny\n```\n```grit run value=7\n" + OK + "```\n```output\n\n```\n```grit fail=E0301,E0302 std\n" + BAD_TYPE + "```\n")

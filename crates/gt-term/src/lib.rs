@@ -8,6 +8,8 @@
 //! tại MỖI cạnh lùi phải chứng minh `v(x) < v(g)` và `0 ≤ v(g)` bằng chính bộ giải của M7 (`Prover`, cùng bộ vét cạn kiểm chứng).
 //! `⟳ x in a..b` / `⟳ x in &xs` hữu hạn và tự giảm nên không cần biến thể. Đệ quy: SCC của đồ thị gọi; mỗi hàm trong SCC đệ quy cần
 //! `↓` (hoặc `div`) và mỗi lời gọi trong SCC phải thoả `v_callee(đối số) < v_caller(tham số)` và `0 ≤ v_callee(đối số)`.
+mod split;
+
 use gt_ast::{
     BinaryOp, ContractKind, Expr, ExprKind, FieldName, FnItem, Item, ItemKind, LitKind, NodeId,
     UnaryOp,
@@ -395,6 +397,11 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
             continue;
         };
         let m = match op {
+            // ADR-M8-15: `x ≠ 0` ⇒ ứng viên `x`, chỉ khi điều kiện không cho ứng viên nào khác
+            BinaryOp::Ne if a == Term::int(0) || b == Term::int(0) => {
+                fallback.push(if b == Term::int(0) { a } else { b });
+                continue;
+            }
             BinaryOp::Lt => Term::sub(b, a),
             BinaryOp::Le => Term::add(Term::sub(b, a), Term::int(1)),
             BinaryOp::Gt => Term::sub(a, b),
@@ -407,7 +414,69 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
             out.push(m);
         }
     }
+    // ADR-M8-15: vòng trộn. Tổng dùng đúng các biến của hai hiệu nên không tốn thêm biến bóng.
+    if let [x, y, ..] = out.as_slice() {
+        out.push(Term::add(x.clone(), y.clone()));
+    }
+    // điều kiện mà gốc là `∨` thì hai danh sách trên chắc chắn rỗng
+    fallback.extend(disjunction_sum(tx, cond));
     if out.is_empty() { fallback } else { out }
+}
+
+/// ADR-M8-15: `a < n ∨ b < m` ⇒ ứng viên `(n − a) + (m − b)`. Mọi vế phải là phép so sánh, thiếu một vế thì không đoán. Chỉ hai vế: zone không
+/// chứng được tổng ba hiệu.
+fn disjunction_sum(tx: &mut Tx<'_>, cond: &Expr) -> Option<Term> {
+    let ExprKind::Binary {
+        op: BinaryOp::Or,
+        lhs,
+        rhs,
+    } = &cond.kind
+    else {
+        return None;
+    };
+    let mut side = |e: &Expr| -> Option<Term> {
+        let ExprKind::Binary { op, lhs, rhs } = &e.kind else {
+            return None;
+        };
+        let (a, b) = (tx.term(lhs)?, tx.term(rhs)?);
+        if *op == BinaryOp::Lt {
+            return Some(Term::sub(b, a));
+        }
+        if *op == BinaryOp::Le {
+            return Some(Term::add(Term::sub(b, a), Term::int(1)));
+        }
+        if *op == BinaryOp::Gt {
+            return Some(Term::sub(a, b));
+        }
+        (*op == BinaryOp::Ge).then(|| Term::add(Term::sub(a, b), Term::int(1)))
+    };
+    let (x, y) = (side(lhs)?, side(rhs)?);
+    Some(Term::add(x, y))
+}
+
+/// Vòng không có điều kiện thì không có lời nhắc.
+fn cond_hint_of(cond: Option<&Expr>) -> &'static str {
+    let Some(c) = cond else {
+        return "";
+    };
+    cond_hint(c)
+}
+
+/// Lời nhắc thêm vào E0701/E0702 khi dạng điều kiện là nguyên nhân hay gặp. CHỈ đổi thông báo, không đổi nhận hay bác.
+fn cond_hint(cond: &Expr) -> &'static str {
+    let mut cs = Vec::new();
+    conjuncts(cond, &mut cs);
+    let has = |want: BinaryOp| {
+        cs.iter()
+            .any(|c| matches!(&c.kind, ExprKind::Binary { op, .. } if *op == want))
+    };
+    if has(BinaryOp::Or) {
+        "; điều kiện dùng `∨`, bộ kiểm chỉ tự suy cho `∨` của đúng hai phép so sánh: viết `↓ (n - i) + (m - j)`, hoặc tách thành hai vòng nối tiếp (`⟳ i < n { … } ⟳ j < m { … }`)"
+    } else if has(BinaryOp::Ne) {
+        "; `≠` không cho cận: đổi `i ≠ n` thành `i < n`, hoặc thêm `↓ n - i`"
+    } else {
+        ""
+    }
 }
 
 /// ADR-M8-08: `a < x / c`, `a <= x / c` ⇒ ứng viên `x − a` (thương không lớn hơn số bị chia không âm).
@@ -722,6 +791,58 @@ fn const_cycles(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
                 ),
             ));
         }
+    }
+}
+
+/// Số biến bóng thân `key` cần: M7 cấp MỘT biến cho mỗi (đầu vòng, biến), các ứng viên của cùng vòng dùng chung.
+fn ghost_need(info: &ProgInfo, key: &str) -> usize {
+    info.loops
+        .get(key)
+        .into_iter()
+        .flatten()
+        .flat_map(|sp| sp.vars.iter().map(|v| (sp.head, *v)))
+        .collect::<BTreeSet<_>>()
+        .len()
+}
+
+/// ADR-M8-14: phân tích lại thân với mọi vòng `∨` của nó đã tách. `None` khi không tách được vòng nào. Không bỏ lượt này theo tổng số biến
+/// bóng của thân: vòng đứng trước vẫn đủ biến khi vòng đứng sau thiếu, và vòng thiếu biến vẫn có thể qua bằng ứng viên khác.
+fn split_report(
+    b: &Body,
+    or_loops: &BTreeSet<(String, u32)>,
+    info: &ProgInfo,
+    prover: &mut dyn Prover,
+) -> Option<(BodyReport, BTreeSet<u32>)> {
+    let mut body = b.clone();
+    let mut heads = BTreeSet::new();
+    for (_, head) in or_loops.iter().filter(|(k, _)| k == &b.key) {
+        if let Some(next) = split::split_at_entry(&body, gt_mir::BasicBlock(*head)) {
+            body = next;
+            heads.insert(*head);
+        }
+    }
+    if heads.is_empty() {
+        return None;
+    }
+    Some((analyze_body(&body, info, prover), heads))
+}
+
+/// Chỉ đọc phán quyết biến thể của vòng `head`. Tập nghĩa vụ rỗng KHÔNG phải bằng chứng. Ứng viên tự suy: chỉ cần MỘT ứng viên
+/// được giải trên mọi cạnh lùi; `↓` người viết: mọi nghĩa vụ.
+fn all_discharged(rep: &BodyReport, head: u32, inferred: bool) -> bool {
+    let mut cands: BTreeMap<u32, bool> = BTreeMap::new();
+    for j in &rep.judged {
+        if let Some((h, c)) = j.tag
+            && h == head
+        {
+            let e = cands.entry(c).or_insert(true);
+            *e &= matches!(j.status, Status::Discharged { .. });
+        }
+    }
+    if inferred {
+        cands.values().any(|v| *v)
+    } else {
+        !cands.is_empty() && cands.values().all(|v| *v)
     }
 }
 
@@ -1096,7 +1217,8 @@ fn instance_graph(
                                 && by_node.contains_key(&n2)
                             {
                                 let j = add((n2, a2), &mut idx, &mut list)?;
-                                edges[k].push((j, false));
+                                // lời gọi qua trait không sinh nghĩa vụ giảm biến thể (M7 chỉ kiểm `Callee::Fn`): nằm trên chu trình ⇒ E0703
+                                edges[k].push((j, true));
                             }
                             continue;
                         }
@@ -1197,6 +1319,50 @@ fn instance_graph(
         recursive,
         bad_indirect: bad,
     })
+}
+
+/// ADR-M8-17: trong thân mặc định của `m`, `x.m()` với `x: Self` luôn chạy lại chính thân đó (thân này chỉ được dùng cho kiểu KHÔNG viết
+/// `m`). Đổi lời gọi đó thành lời gọi thẳng để đồ thị và M7 kiểm `↓` như đệ quy thường. Lời gọi khác (phương thức khác, kiểu khác `Self`)
+/// giữ nguyên, vẫn bị E0703 nếu nằm trên chu trình. Chỉ bản sao dùng cho M8; MIR đem sinh mã không đổi.
+fn direct_self_calls(t: &gt_types::TypesOutput, b: &Body) -> Option<Body> {
+    let (trait_def, member, own_self) = t.db.traits.iter().find_map(|(id, td)| {
+        if !td.defaults.contains(&b.node) {
+            return None;
+        }
+        let member = td.members.iter().position(|m| m.node == b.node)?;
+        let own_self = gt_types::Ty::Param(gt_types::ParamId {
+            owner: td.node,
+            index: gt_types::SELF_INDEX,
+        });
+        Some((*id, member, own_self))
+    })?;
+    let mut body = b.clone();
+    let mut changed = false;
+    for bb in &mut body.blocks {
+        let Some(TerminatorKind::Call { callee, .. }) = bb.terminator.as_mut().map(|x| &mut x.kind)
+        else {
+            continue;
+        };
+        if let Callee::TraitMethod {
+            trait_def: d,
+            member: i,
+            self_ty,
+            generics,
+        } = callee
+            && *d == trait_def
+            && *i == member
+            && *self_ty == own_self
+        {
+            let mut args = vec![own_self.clone()];
+            args.append(generics);
+            *callee = Callee::Fn {
+                node: b.node,
+                generics: args,
+            };
+            changed = true;
+        }
+    }
+    changed.then_some(body)
 }
 
 /// nếu `o` là hàm dùng như giá trị thì phát hiện instance của nó (đối số đã thế)
@@ -1482,7 +1648,18 @@ pub fn check_termination(
     for p in &t.resolve.programs {
         index_items(&p.items, &mut fns, &mut constants);
     }
-    let bodies: Vec<&Body> = m.bodies.iter().filter(|b| b.kind == BodyKind::Fn).collect();
+    let direct: BTreeMap<NodeId, Body> = m
+        .bodies
+        .iter()
+        .filter(|b| b.kind == BodyKind::Fn)
+        .filter_map(|b| Some((b.node, direct_self_calls(t, b)?)))
+        .collect();
+    let bodies: Vec<&Body> = m
+        .bodies
+        .iter()
+        .filter(|b| b.kind == BodyKind::Fn)
+        .map(|b| direct.get(&b.node).map_or(b, |d| d))
+        .collect();
     let by_node: BTreeMap<NodeId, usize> = bodies
         .iter()
         .enumerate()
@@ -1602,7 +1779,7 @@ pub fn check_termination(
                 b.node,
                 b.span,
                 format!(
-                    "`{}` thuộc một chu trình đệ quy mà thiếu biến thể `↓` (hoặc hiệu ứng `div`)",
+                    "`{}` thuộc một chu trình đệ quy mà thiếu biến thể `↓` (hoặc hiệu ứng `div`): viết `↓` ngay sau hiệu ứng, ví dụ `ƒ f(n: u64) ! ∅ ↓ n {{ … }}`",
                     b.key
                 ),
             ));
@@ -1641,6 +1818,7 @@ pub fn check_termination(
 
     // ---- vòng lặp ----
     let mut loop_nodes: Vec<(String, u32, NodeId, Span, bool)> = Vec::new(); // (thân, đầu, nút, span, tự suy)
+    let mut or_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng mà điều kiện dùng `∨`
     let mut e0701_sites: Vec<E0701Site> = Vec::new();
     for b in &bodies {
         if !fns.contains_key(&b.node) {
@@ -1707,6 +1885,11 @@ pub fn check_termination(
                     Some(term) => {
                         push(term, 0, true);
                         loop_nodes.push((b.key.clone(), head, li.node, li.span, false));
+                        if let Some(c) = li.cond.as_ref()
+                            && cond_hint(c).contains('∨')
+                        {
+                            or_loops.insert((b.key.clone(), head));
+                        }
                     }
                     None => bag.push(mk(
                         t,
@@ -1754,13 +1937,20 @@ pub fn check_termination(
                             "E0701",
                             li.node,
                             li.span,
-                            "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string() + bound_hint(&mut tx, li.cond.as_ref()),
+                            "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string()
+                                + cond_hint_of(li.cond.as_ref())
+                                + bound_hint(&mut tx, li.cond.as_ref()),
                         ));
                     } else {
                         for (k, c) in cands.into_iter().enumerate() {
                             push(c, k as u32, false);
                         }
                         loop_nodes.push((b.key.clone(), head, li.node, li.span, true));
+                        if let Some(c) = li.cond.as_ref()
+                            && cond_hint(c).contains('∨')
+                        {
+                            or_loops.insert((b.key.clone(), head));
+                        }
                     }
                 }
             }
@@ -1813,6 +2003,7 @@ pub fn check_termination(
         per_body.push(analyze_body(b, &info, prover));
     }
     let mut proved = 0usize;
+    let mut split_reports: BTreeMap<String, Option<(BodyReport, BTreeSet<u32>)>> = BTreeMap::new();
     for (key, head, node, span, inferred) in &loop_nodes {
         let rep = per_body.iter().find(|r| &r.key == key);
         let judged: Vec<_> = rep
@@ -1825,7 +2016,7 @@ pub fn check_termination(
             .unwrap_or_default();
         // Tập nghĩa vụ RỖNG KHÔNG tự nó là bằng chứng dừng (lệnh Giang 2026-10-15, B.3). Chỉ chấp nhận khi M7 KHẲNG ĐỊNH TƯỜNG MINH rằng KHÔNG có cạnh lùi khả thi
         // tới đầu vòng (`BodyReport::no_back_edge_heads`: vòng lặp chạy tối đa một lượt, ví dụ thân không bao giờ vào được); nghĩa vụ bị mất/cắt/không sinh ⇒ từ chối.
-        let ok = if judged.is_empty() {
+        let mut ok = if judged.is_empty() {
             rep.is_some_and(|r| r.no_back_edge_heads.contains(head))
         } else if *inferred {
             let mut cands: BTreeMap<u32, bool> = BTreeMap::new();
@@ -1840,6 +2031,17 @@ pub fn check_termination(
                 .iter()
                 .all(|j| matches!(j.status, Status::Discharged { .. }))
         };
+        // ADR-M8-14: CHỈ khi cách thường thất bại và điều kiện dùng `∨`: chứng minh lại với thân tách theo đường vào
+        // Một lượt cho cả thân (tách mọi vòng `∨` cùng lúc): chi phí không nhân theo số vòng.
+        if !ok
+            && or_loops.contains(&(key.clone(), *head))
+            && let Some(b) = bodies.iter().find(|b| &b.key == key)
+        {
+            let rep = split_reports
+                .entry(key.clone())
+                .or_insert_with(|| split_report(b, &or_loops, &info, prover));
+            ok = matches!(rep, Some((r, _)) if all_discharged(r, *head, *inferred));
+        }
         if ok {
             proved += 1;
         } else if *inferred {
@@ -1857,15 +2059,12 @@ pub fn check_termination(
                 "E0701",
                 *node,
                 Span::new(span.start, span.end),
-                "không chứng minh được biến thể tự suy từ điều kiện giảm nghiêm ngặt qua mỗi vòng (thêm `↓` hoặc đổi thân vòng lặp)".to_string(),
+                "không chứng minh được biến thể tự suy từ điều kiện giảm nghiêm ngặt qua mỗi vòng (thêm `↓` hoặc đổi thân vòng lặp: mọi đường đi qua thân, kể cả đường `⊡`, phải làm hai vế của điều kiện tiến lại gần nhau)".to_string(),
             ));
         } else {
             // GÓI 6 S2/S3: hàm vượt giới hạn của bộ chứng minh (biến biến-thể-vòng-lặp hoặc biến theo dõi > 24) bỏ quan hệ giữa các biến nên vòng ĐÚNG cũng bị từ chối (fail-closed):
             // nói rõ nguyên nhân thay vì để người dùng tưởng chương trình sai.
-            let need: usize = info
-                .loops
-                .get(key)
-                .map_or(0, |v| v.iter().map(|sp| sp.vars.len()).sum());
+            let need = ghost_need(&info, key);
             // chỉ để quyết định lời nhắc (không ảnh hưởng phán quyết): thiếu báo cáo thân ⇒ không nhắc
             let dropped = match rep {
                 Some(r) => !r.zone_dropped.is_empty(),
@@ -1874,6 +2073,14 @@ pub fn check_termination(
             let mut msg =
                 "không chứng minh được biến thể `↓` luôn ≥ 0 và giảm ít nhất 1 qua mỗi vòng; bước giảm cần cận dưới ≥ 1 thấy được ở đây: hằng, `⊳ d > 0`, `⊲ result > 0` của hàm được gọi, hoặc nhánh `⎇ d > 0`"
                     .to_string();
+            if or_loops.contains(&(key.clone(), *head)) {
+                if matches!(split_reports.get(key), Some(Some((_, heads))) if heads.contains(head))
+                {
+                    msg.push_str("; điều kiện dùng `∨`, đã thử chứng minh riêng cho từng đường vào thân: mọi đường đều phải làm `↓` giảm, hoặc tách thành hai vòng nối tiếp");
+                } else {
+                    msg.push_str("; điều kiện dùng `∨` mà vòng này không tách được theo đường vào (vòng lồng, thân quá lớn hoặc quá nhiều biến): tách thành hai vòng nối tiếp, hoặc viết hàm riêng cho vòng");
+                }
+            }
             if need > gt_oblig::analysis::GHOST_MAX_VARS || dropped {
                 msg.push_str(&format!(
                     "; lưu ý: hàm này vượt giới hạn của bộ chứng minh (tối đa {} biến theo dõi và {} biến biến-thể vòng lặp mỗi hàm) nên quan hệ giữa các biến bị bỏ và vòng đúng cũng có thể bị từ chối — tách các vòng lặp/phần thân thành hàm nhỏ hơn (docs/LIMITS_AUDIT.md)",

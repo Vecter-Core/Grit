@@ -566,3 +566,70 @@ fn defaults_without_an_impl_that_do_not_recurse_are_accepted() {
         assert_eq!(errors(&src, 2), Vec::<String>::new(), "{src}");
     }
 }
+
+/// ADR-M8-17: `self.m()` trong thân mặc định của chính `m` là đệ quy trực tiếp, `↓` được kiểm như hàm thường.
+#[test]
+fn self_recursion_of_a_default_method_is_checked_against_its_variant() {
+    let prog = |step: &str| {
+        format!(
+            "⊏ N {{ ƒ down(&self, n: u64) → u64 ! ∅ ↓ n {{ ⎇ n == 0u64 {{ 7u64 }} ⇝ {{ self.down({step}) }} }} }}
+▢ H {{ }}
+⊐ N for H {{ }}
+ƒ main() → u64 ! ∅ {{ h ≔ H {{ }}; h.down(3u64) }}
+"
+        )
+    };
+    run(&prog("n - 1u64"), 7);
+    for step in ["n", "n +% 1u64"] {
+        assert_eq!(errors(&prog(step), 2), ["E0702"], "{step}");
+    }
+}
+
+/// ADR-M8-17: thân chưa ai gọi (trait chưa có impl, hoặc impl generic) vẫn phải kiểm `↓`.
+#[test]
+fn an_uncalled_recursive_default_is_still_checked() {
+    let tr = "⊏ N { ƒ down(&self, n: u64) → u64 ! ∅ ↓ n { ⎇ n == 0u64 { 0u64 } ⇝ { self.down(n +% 1u64) } } }
+";
+    for tail in ["", "▢ W<X> { x: X }\n⊐<X> N for W<X> { }\n"] {
+        let src = format!("{tr}{tail}ƒ main() ! ∅ {{ }}\n");
+        assert_eq!(errors(&src, 2), ["E0702"], "{src}");
+    }
+}
+
+/// ADR-M8-17: chỉ tự đệ quy được kiểm; vòng qua phương thức KHÁC hoặc kiểu khác `Self` vẫn E0703, kể cả khi chưa ai gọi.
+#[test]
+fn other_recursion_through_a_default_stays_rejected() {
+    let mutual = "⊏ N {
+    ƒ a(&self, n: u64) → u64 ! ∅ ↓ n { ⎇ n == 0u64 { 0u64 } ⇝ { self.b(n) } }
+    ƒ b(&self, n: u64) → u64 ! ∅ ↓ n { ⎇ n == 0u64 { 0u64 } ⇝ { self.a(n) } }
+}
+";
+    for tail in [
+        "▢ H { }\n⊐ N for H { }\nƒ main() → u64 ! ∅ { h ≔ H { }; h.a(3u64) }\n",
+        "▢ W<X> { x: X }\n⊐<X> N for W<X> { }\nƒ main() ! ∅ { }\n",
+    ] {
+        let src = format!("{mutual}{tail}");
+        assert_eq!(errors(&src, 2), ["E0703"], "{src}");
+    }
+    let other_type = "▢ H { }
+▢ W<X> { x: X }
+⊏ N { ƒ down(&self, n: u64) → u64 ! ∅ ↓ n { ⎇ n == 0u64 { 0u64 } ⇝ { h ≔ H { }; h.down(n - 1u64) } } }
+⊐ N for H { }
+ƒ main() → u64 ! ∅ { h ≔ H { }; h.down(3u64) }
+";
+    assert_eq!(errors(other_type, 2), ["E0703"]);
+}
+
+/// ADR-M8-17: impl ghi đè và impl dùng bản mặc định đệ quy sống cạnh nhau.
+#[test]
+fn an_override_next_to_a_recursive_default() {
+    let src = "⊏ N { ƒ down(&self, n: u64) → u64 ! ∅ ↓ n { ⎇ n == 0u64 { 1u64 } ⇝ { self.down(n - 1u64) } } }
+▢ A { }
+▢ B { }
+⊐ N for A { ƒ down(&self, n: u64) → u64 ! ∅ { n } }
+⊐ N for B { }
+ƒ g<X: N>(x: &X) → u64 ! ∅ { x.down(5u64) }
+ƒ main() → u64 ! ∅ { a ≔ A { }; b ≔ B { }; g(&a) *% 10u64 +% g(&b) }
+";
+    run(src, 51);
+}

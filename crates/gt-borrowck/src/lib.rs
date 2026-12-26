@@ -244,7 +244,7 @@ fn check_program_impl(
     polo_on: bool,
 ) -> Report {
     let mut bag = Diagnostics::new(LIMIT);
-    if !t.report.diagnostics.is_empty() || !m.report.diagnostics.is_empty() {
+    if t.report.has_errors() || m.report.has_errors() {
         return bag.finish();
     }
     let result = gt_stack::run_with_big_stack(|| {

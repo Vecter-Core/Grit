@@ -6,7 +6,7 @@ use crate::traits::{Bound, fresh_args, subst_with};
 use crate::ty::Ty;
 use gt_ast::NodeId;
 use gt_resolve::DefId;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// Số vị trí region của `ty` theo thứ tự duyệt trước: mỗi `&`/`&!`, mỗi tham số lifetime của ADT; không đi vào kiểu hàm;
 /// con trỏ thô không có region riêng.
@@ -94,6 +94,17 @@ impl Glue {
             Glue::Array(_, _, g) => g.calls(out),
         }
     }
+}
+
+/// Trần số nút kiểu hợp phải đi qua để dựng một drop glue. Đặt theo chi phí đo được của backend LLVM (release): 131 nghìn nút (`P^16<D>`)
+/// dựng 5 s, 370 MB; 262 nghìn nút dựng 46 s, 1,3 GB. Bản chưa có trần nhận cả hai.
+const MAX_GLUE_NODES: u32 = 150_000;
+
+/// Trạng thái một lần dựng glue: kiểu đã biết là không có glue, và số nút đã đi.
+#[derive(Default)]
+struct GlueWalk {
+    nothing: HashSet<(Ty, bool)>,
+    nodes: u32,
 }
 
 impl TypeDb {
@@ -577,7 +588,7 @@ impl TypeDb {
             // glue chỉ làm việc khi có `drop` người dùng hoặc `Owned`: không có cả hai ⇒ mọi glue rỗng (chương trình cũ không đổi gì)
             return Ok(Glue::Nothing);
         }
-        self.glue_inner(ty, 0, false)
+        self.glue_inner(ty, 0, false, &mut GlueWalk::default())
     }
 
     /// Glue của kiểu có thể CÒN tham số: tham số kiểu coi là "có thể có glue" (`true`). Dùng ở MIR đa hình (M6: drop là một lần dùng).
@@ -597,10 +608,11 @@ impl TypeDb {
         tys: impl Iterator<Item = Ty>,
         depth: u32,
         secret: bool,
+        walk: &mut GlueWalk,
     ) -> Result<GlueFields, String> {
         let mut out = Vec::new();
         for (i, t) in tys.enumerate() {
-            let g = self.glue_inner(&t, depth + 1, secret)?;
+            let g = self.glue_inner(&t, depth + 1, secret, walk)?;
             if !g.is_nothing() {
                 out.push((u32::try_from(i).unwrap_or(u32::MAX), t, g));
             }
@@ -609,7 +621,38 @@ impl TypeDb {
     }
 
     /// `secret`: đang ở trong một `Secret` ⇒ khối heap (`Free`) và bộ đệm (`Buffer`) phải được ghi 0 (B6 §30).
-    fn glue_inner(&self, ty: &Ty, depth: u32, secret: bool) -> Result<Glue, String> {
+    fn glue_inner(
+        &self,
+        ty: &Ty,
+        depth: u32,
+        secret: bool,
+        walk: &mut GlueWalk,
+    ) -> Result<Glue, String> {
+        if !matches!(ty, Ty::Tuple(_) | Ty::Array(..) | Ty::Adt(..)) {
+            return self.glue_walk(ty, depth, secret, walk);
+        }
+        if walk.nothing.contains(&(ty.clone(), secret)) {
+            return Ok(Glue::Nothing);
+        }
+        // glue là CÂY (không chia sẻ nút): `P<P<…>>` với `P<T> { a: T, b: T }` có 2^n nút
+        walk.nodes += 1;
+        if walk.nodes > MAX_GLUE_NODES {
+            return Err("kiểu có quá nhiều chỗ phải drop".to_string());
+        }
+        let g = self.glue_walk(ty, depth, secret, walk)?;
+        if g.is_nothing() {
+            walk.nothing.insert((ty.clone(), secret));
+        }
+        Ok(g)
+    }
+
+    fn glue_walk(
+        &self,
+        ty: &Ty,
+        depth: u32,
+        secret: bool,
+        walk: &mut GlueWalk,
+    ) -> Result<Glue, String> {
         if depth > 1024 {
             // độ sâu bất thường ⇒ lỗi (không bao giờ coi là "không có glue")
             return Err("kiểu lồng quá sâu cho drop glue".to_string());
@@ -628,7 +671,7 @@ impl TypeDb {
             | Ty::Slice(_) => Ok(Glue::Nothing),
             Ty::Param(_) | Ty::Infer(_) => Err(format!("drop glue của kiểu chưa cụ thể `{ty:?}`")),
             Ty::Tuple(v) => {
-                let fs = self.glue_fields(v.iter().cloned(), depth, secret)?;
+                let fs = self.glue_fields(v.iter().cloned(), depth, secret, walk)?;
                 Ok(if fs.is_empty() {
                     Glue::Nothing
                 } else {
@@ -636,7 +679,7 @@ impl TypeDb {
                 })
             }
             Ty::Array(t, n) => {
-                let g = self.glue_inner(t, depth + 1, secret)?;
+                let g = self.glue_inner(t, depth + 1, secret, walk)?;
                 Ok(if g.is_nothing() || *n == 0 {
                     Glue::Nothing
                 } else {
@@ -652,7 +695,7 @@ impl TypeDb {
                     let Some(t) = args.first() else {
                         return Err("`Owned` thiếu đối số kiểu".to_string());
                     };
-                    let inner = self.glue_inner(t, depth + 1, secret)?;
+                    let inner = self.glue_inner(t, depth + 1, secret, walk)?;
                     return Ok(Glue::Free(t.clone(), Box::new(inner), secret));
                 }
                 if adt.lang == Some(Lang::Secret) {
@@ -662,14 +705,14 @@ impl TypeDb {
                     if let Some(why) = self.secret_unproven(t) {
                         return Err(format!("`Secret` chứa {why}: chưa chứng minh xoá hết được"));
                     }
-                    let inner = self.glue_inner(t, depth + 1, true)?;
+                    let inner = self.glue_inner(t, depth + 1, true, walk)?;
                     return Ok(Glue::Wipe(Box::new(inner)));
                 }
                 if secret && adt.lang == Some(Lang::Vec) {
                     let Some(t) = args.first() else {
                         return Err("`Vec` thiếu đối số kiểu".to_string());
                     };
-                    if !self.glue_inner(t, depth + 1, true)?.is_nothing() {
+                    if !self.glue_inner(t, depth + 1, true, walk)?.is_nothing() {
                         return Err("`Vec` trong `Secret` có phần tử giữ bộ nhớ riêng".to_string());
                     }
                     return Ok(Glue::Buffer(t.clone()));
@@ -689,7 +732,7 @@ impl TypeDb {
                     )
                 {
                     for a in args {
-                        if !self.glue_inner(a, depth + 1, secret)?.is_nothing() {
+                        if !self.glue_inner(a, depth + 1, secret, walk)?.is_nothing() {
                             return Err(format!(
                                 "kiểu lang đục `{l:?}` chứa giá trị có Drop người dùng: chưa hỗ trợ (ADR-C18)"
                             ));
@@ -703,6 +746,7 @@ impl TypeDb {
                             fs.iter().map(|f| subst_with(&f.ty, &adt.generics, args)),
                             depth,
                             secret,
+                            walk,
                         )?;
                         if fs.is_empty() {
                             Glue::Nothing
@@ -717,6 +761,7 @@ impl TypeDb {
                                 v.fields.iter().map(|f| subst_with(f, &adt.generics, args)),
                                 depth,
                                 secret,
+                                walk,
                             )?;
                             if !fs.is_empty() {
                                 out.push((u32::try_from(vi).unwrap_or(u32::MAX), fs));
@@ -741,23 +786,45 @@ impl TypeDb {
     /// ngay trong giá trị, trong khối heap của `Owned` (glue ghi 0 trước khi trả), hoặc trong bộ đệm của `Vec`/`Text` (glue `Buffer`). Kiểu không có tên ở đây ⇒ chưa chứng minh.
     #[must_use]
     pub fn secret_unproven(&self, ty: &Ty) -> Option<String> {
-        self.secret_unproven_at(ty, 0)
+        self.secret_unproven_at(ty, 0, &mut HashSet::new())
     }
 
-    fn secret_unproven_at(&self, ty: &Ty, depth: u32) -> Option<String> {
+    /// `proven`: các `(kiểu, độ sâu)` đã chứng minh xong (như `clean` của `holds_glue_inner`).
+    fn secret_unproven_at(
+        &self,
+        ty: &Ty,
+        depth: u32,
+        proven: &mut HashSet<(Ty, u32)>,
+    ) -> Option<String> {
+        if matches!(ty, Ty::Adt(..)) && proven.contains(&(ty.clone(), depth)) {
+            return None;
+        }
+        let why = self.secret_unproven_walk(ty, depth, proven);
+        if why.is_none() && matches!(ty, Ty::Adt(..)) {
+            proven.insert((ty.clone(), depth));
+        }
+        why
+    }
+
+    fn secret_unproven_walk(
+        &self,
+        ty: &Ty,
+        depth: u32,
+        proven: &mut HashSet<(Ty, u32)>,
+    ) -> Option<String> {
         if depth > 64 {
             return Some("kiểu lồng quá sâu".to_string());
         }
-        let all = |ts: &[Ty]| {
+        let mut all = |ts: &[Ty]| {
             ts.iter()
-                .find_map(|t| self.secret_unproven_at(t, depth + 1))
+                .find_map(|t| self.secret_unproven_at(t, depth + 1, proven))
         };
         match ty {
             Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Never | Ty::Fn(..) => None,
             // kiểu lỗi: M4 đã báo lỗi khác cho chính biểu thức này
             Ty::Err => None,
             Ty::Tuple(v) => all(v),
-            Ty::Array(t, _) => self.secret_unproven_at(t, depth + 1),
+            Ty::Array(t, _) => self.secret_unproven_at(t, depth + 1, proven),
             Ty::Ref(..) | Ty::RawPtr(..) | Ty::Str | Ty::Slice(_) => {
                 Some("tham chiếu (dữ liệu thuộc nơi khác, không bị xoá cùng Secret)".to_string())
             }
@@ -780,7 +847,10 @@ impl TypeDb {
                             return Some(why);
                         }
                         let flat = args.iter().all(|t| {
-                            matches!(self.glue_inner(t, depth + 1, true), Ok(Glue::Nothing))
+                            matches!(
+                                self.glue_inner(t, depth + 1, true, &mut GlueWalk::default()),
+                                Ok(Glue::Nothing)
+                            )
                         });
                         return (!flat).then(|| {
                             format!("`{l:?}` của kiểu giữ bộ nhớ riêng (`Vec`/`Text`/`Owned`)")
@@ -879,17 +949,22 @@ impl TypeDb {
     /// Không phụ thuộc `owned_used` (dùng được trong lúc M4 kiểm thân). Tham số kiểu ⇒ `false` (chưa biết; xem KNOWN_LIMITATIONS).
     #[must_use]
     pub fn holds_glue_source(&self, ty: &Ty) -> bool {
-        self.holds_glue_inner(ty, 0)
+        self.holds_glue_inner(ty, 0, &mut HashSet::new())
     }
 
-    fn holds_glue_inner(&self, ty: &Ty, depth: u32) -> bool {
+    /// `clean`: các `(ADT, độ sâu)` đã xét xong và không chứa nguồn nào. Đối số kiểu được duyệt cả trực tiếp lẫn qua
+    /// trường, nên không nhớ thì `Option<Option<…>>` tốn 2^n. Khoá có độ sâu vì ngưỡng 64 phụ thuộc nó.
+    fn holds_glue_inner(&self, ty: &Ty, depth: u32, clean: &mut HashSet<(Ty, u32)>) -> bool {
         if depth > 64 {
             return true;
         }
         match ty {
-            Ty::Tuple(v) => v.iter().any(|t| self.holds_glue_inner(t, depth + 1)),
-            Ty::Array(t, n) => *n > 0 && self.holds_glue_inner(t, depth + 1),
+            Ty::Tuple(v) => v.iter().any(|t| self.holds_glue_inner(t, depth + 1, clean)),
+            Ty::Array(t, n) => *n > 0 && self.holds_glue_inner(t, depth + 1, clean),
             Ty::Adt(d, args) => {
+                if clean.contains(&(ty.clone(), depth)) {
+                    return false;
+                }
                 let Some(adt) = self.adts.get(d) else {
                     return true;
                 };
@@ -898,7 +973,10 @@ impl TypeDb {
                 {
                     return true;
                 }
-                if args.iter().any(|a| self.holds_glue_inner(a, depth + 1)) {
+                if args
+                    .iter()
+                    .any(|a| self.holds_glue_inner(a, depth + 1, clean))
+                {
                     return true;
                 }
                 let fields: Vec<Ty> = match &adt.kind {
@@ -911,7 +989,13 @@ impl TypeDb {
                         .flat_map(|v| v.fields.iter().map(|f| subst_with(f, &adt.generics, args)))
                         .collect(),
                 };
-                fields.iter().any(|t| self.holds_glue_inner(t, depth + 1))
+                let found = fields
+                    .iter()
+                    .any(|t| self.holds_glue_inner(t, depth + 1, clean));
+                if !found {
+                    clean.insert((ty.clone(), depth));
+                }
+                found
             }
             _ => false,
         }

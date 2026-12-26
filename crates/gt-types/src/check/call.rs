@@ -68,6 +68,22 @@ impl<'e, 'a> Checker<'e, 'a> {
         }
     }
 
+    /// Thông báo "không có phương thức": gọi tên kiểu của người nhận, và gợi ý ràng buộc khi nó là tham số kiểu.
+    fn name_receiver(&mut self, msg: String, recv: &Ty) -> String {
+        let mut base = self.infer.resolve(recv);
+        while let Ty::Ref(_, t) = base {
+            base = *t;
+        }
+        let s = self.show(&base);
+        let hint = if matches!(base, Ty::Param(_)) {
+            format!("; phương thức của trait cần ràng buộc, ví dụ `<{s}: Trait>`")
+        } else {
+            String::new()
+        };
+        let named = msg.replace("cho kiểu này", &format!("cho kiểu `{s}`"));
+        format!("{named}{hint}")
+    }
+
     fn def_value(&mut self, e: &Expr, d: DefId) -> Ty {
         let kind = self.env.defs()[d.index()].kind;
         match kind {
@@ -131,6 +147,18 @@ impl<'e, 'a> Checker<'e, 'a> {
                 let aty = Ty::Adt(adt.def, args.clone());
                 if v.fields.is_empty() {
                     aty
+                } else if self.callee_pos != Some(e.id) {
+                    // M5 không hạ được biến thể dùng như giá trị hàm (trước đây là ICE)
+                    let (name, n) = (v.name.clone(), v.fields.len());
+                    let owner = self.show(&Ty::Adt(adt.def, Vec::new()));
+                    let slots = vec!["…"; n].join(", ");
+                    self.err(
+                        "E0301",
+                        e.id,
+                        e.span,
+                        format!("biến thể `{name}` có {n} trường nên phải dựng kèm đối số: `{owner}::{name}({slots})` (chưa dùng được như một giá trị hàm)"),
+                    );
+                    Ty::Err
                 } else {
                     let fs: Vec<Ty> = v
                         .fields
@@ -682,6 +710,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                 } else {
                     "E0309"
                 };
+                let msg = self.name_receiver(msg, &bt);
                 self.err(code, name.id, name.span, msg);
                 for a in args {
                     let _ = self.expr(a, None);

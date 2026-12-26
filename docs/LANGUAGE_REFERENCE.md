@@ -376,7 +376,7 @@ Biểu thức cuối khối **không** `;` là giá trị khối; có `;` là c�
 
 Phần tử for-in: range cho giá trị (`i: u32`); `&[T]` cho `&T`; `&![T]` cho `&!T`. Biến lặp bất biến. `⊠` (break) và `⊡` (continue) dùng được trong cả ba dạng.
 
-**Tự suy biến thể (while):** điều kiện có một vế `a < b`, `a ≤ b`, `a > b` hoặc `a ≥ b` (các vế nối bằng `∧`), và thân đưa biến về phía cận bằng bước hằng (`i ← i + c`, `i ← i - c`) hoặc bước là biến/kết quả hàm mà bộ giải biết luôn ≥ 1 (ADR-M8-03). `∨` và `≠` không suy được.
+**Tự suy biến thể (while):** điều kiện có một vế `a < b`, `a ≤ b`, `a > b` hoặc `a ≥ b` (các vế nối bằng `∧`), và thân đưa biến về phía cận bằng bước hằng (`i ← i + c`, `i ← i - c`) hoặc bước là biến/kết quả hàm mà bộ giải biết luôn ≥ 1 (ADR-M8-03). Điều kiện `∨` của đúng hai phép so sánh và `x ≠ 0` cũng suy được (ADR-M8-14, ADR-M8-15); `≠` với giá trị khác thì không. Ví dụ và cách viết lại các dạng bị bác: [TERMINATION.md](TERMINATION.md).
 
 **`↓ m`** (biến thể): `m` phải **giảm nghiêm ngặt** mỗi vòng và **bị chặn dưới** (`0 ≤ m`) trên kiểu well-founded; sai là `E0702`. Biểu thức `↓` phải tuyến tính theo biến/tham số nguyên và `xs.len()` (hệ số ±1; phép nhân luôn `E0702`). Tối đa 24 biến biến thể mỗi thân hàm.
 
@@ -505,6 +505,28 @@ Khi biến thể không chứng minh được bằng quan hệ chỉ số (bư�
 
 ```grit fail=E0301
 ƒ f(x: &i32) → i32 ! ∅ { ⌥ x { 0 ↦ 0, _ ↦ 1 } }
+```
+
+Ví dụ edition 2 (cổng doc chạy khối `ed2` với `--edition=2`):
+
+```grit ed2 value=6
+□ ZERO: u32 ≔ 0u32;
+□ MAX: u32 ≔ 9u32;
+ƒ class(x: u32) → u32 ! ∅ { ⌥ x { ZERO ↦ 1, MAX ↦ 2, _ ↦ 3 } }
+ƒ main() → u32 ! ∅ { class(0u32) + class(9u32) + class(5u32) }
+```
+
+```grit ed2 value=12
+⊔ E { A(u32), B(u32), C }
+ƒ f(e: E) → u32 ! ∅ { ⌥ e { E::A(n) | E::B(n) ⎇ n > 5u32 ↦ n, E::A(_) | E::B(_) ↦ 1, E::C ↦ 0 } }
+ƒ main() → u32 ! ∅ { f(E::B(11u32)) + f(E::A(2u32)) + f(E::C) }
+```
+
+Nhánh có guard không được tính là phủ:
+
+```grit ed2 fail=E0305
+ƒ f(o: Option<u32>) → u32 ! ∅ { ⌥ o { Some(x) ⎇ x > 0u32 ↦ x, None ↦ 0u32 } }
+ƒ main() ! ∅ { }
 ```
 
 **Bẫy đã biết:** tên biến thể **không đối số viết sai** (`Nonee`) không bị từ chối mà thành một biến mới bắt mọi giá trị; phần lớn bị bắt nhờ kiểm đầy đủ, nhưng khi nó đứng trước nhánh khác thì nhánh đó trở thành mã chết. Ví dụ dưới trả `0` dù đối số là `Some(3)`:
@@ -712,6 +734,24 @@ Không có macro `panic!`: dùng **hàm** `core::abort(msg: &str) → ! ! {div}`
   ƒ set(&!self, v: i32) ! ∅ { self.n ← v; }
 }
 ƒ main() → i32 ! ∅ { μc ≔ C::new(1); c.set(7); c.get() }
+```
+
+Phương thức mặc định (edition 2):
+
+```grit ed2 value=21
+⊏ Shape {
+  ƒ side(&self) → u32 ! ∅;
+  ƒ sides(&self) → u32 ! ∅ { 4u32 }
+}
+▢ Sq { s: u32 }
+▢ Tri { s: u32 }
+⊐ Shape for Sq { ƒ side(&self) → u32 ! ∅ { self.s } }
+⊐ Shape for Tri {
+  ƒ side(&self) → u32 ! ∅ { self.s }
+  ƒ sides(&self) → u32 ! ∅ { 3u32 }
+}
+ƒ around<T: Shape>(x: &T) → u32 ! ∅ { x.side() * x.sides() }
+ƒ main() → u32 ! ∅ { a ≔ Sq { s: 3u32 }; b ≔ Tri { s: 3u32 }; around(&a) + around(&b) }
 ```
 
 ```grit fail=E0309

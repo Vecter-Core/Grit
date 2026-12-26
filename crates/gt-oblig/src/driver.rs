@@ -159,7 +159,7 @@ fn note_msg(code: &str) -> &'static str {
     }
 }
 
-/// Phân tích mọi thân. `m` phải sạch (không chẩn đoán); nếu không trả về rỗng (fail-closed).
+/// Phân tích mọi thân. `m` không được có lỗi ĐỎ; nếu có thì trả về rỗng (fail-closed).
 pub fn analyze_program(
     t: &TypesOutput,
     m: &MirOutput,
@@ -190,7 +190,7 @@ pub fn analyze_program_cross(
 ) -> OblOutput {
     let mut bag = Diagnostics::new(LIMIT);
     let mut stats = Stats::default();
-    if !m.report.diagnostics.is_empty() {
+    if m.report.has_errors() {
         return OblOutput {
             report: bag.finish(),
             bodies: Vec::new(),

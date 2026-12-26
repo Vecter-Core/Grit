@@ -1,0 +1,7 @@
+// expect: fail E0318
+// note: kiểu nguồn nhỏ, nhưng instance `inner<P^9<D>>` đòi glue cho `P^18<D>`, vượt trần: `check` phải đỏ (trước đây xanh rồi `run`/`build` lỗi nội bộ)
+▢ D { v: u32 }
+⊐ Drop for D { ƒ drop(&!self) ! ∅ { } }
+▢ P<T> { a: T, b: T }
+ƒ inner<T>(m: &Option<T>) ! ∅ { y: Option<P<P<P<P<P<P<P<P<P<T>>>>>>>>>> ≔ None; }
+ƒ main() ! ∅ { x: Option<P<P<P<P<P<P<P<P<P<D>>>>>>>>>> ≔ None; inner(&x); }

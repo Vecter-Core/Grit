@@ -237,7 +237,13 @@ impl<'t> Walker<'t> {
         match prior {
             None => true,
             Some((f, s, kind)) => {
-                let msg = format!("{what} `{name}` che khuất {kind} cùng tên (D7: cấm shadowing)");
+                let mut msg =
+                    format!("{what} `{name}` che khuất {kind} cùng tên (D7: cấm shadowing)");
+                if what == "biến" && kind == "biến cục bộ/tham số" {
+                    msg.push_str(&format!(
+                        "; muốn đổi giá trị thì khai `μ{name}` rồi gán bằng `←`"
+                    ));
+                }
                 let mut prior_label = "bị che khuất ở đây".to_string();
                 if kind == FILE_MODULE {
                     let file = self.t.fname(f);
@@ -959,6 +965,10 @@ fn rust_name_hint(name: &str) -> Option<&'static str> {
         "String" => {
             "Chuỗi chỉ đọc là `&str`. Chuỗi dựng dần là `Vec<'a, u8>` với `push_str` của gói `std`."
         }
+        "int" | "uint" | "long" | "short" => {
+            "Số nguyên viết rõ cỡ: `u8 u16 u32 u64 usize` (không dấu) hoặc `i8 i16 i32 i64 isize` (có dấu)."
+        }
+        "float" | "double" => "Số thực là `f64` hoặc `f32`.",
         "Box" => "Ô nhớ sở hữu là `Owned<T>`.",
         "HashMap" => {
             "`HashMap` ở gói `std`: thêm `std` vào `[dependencies]` của `rig.toml` rồi viết `⇲ std::HashMap;`."

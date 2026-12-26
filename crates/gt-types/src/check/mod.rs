@@ -5,9 +5,11 @@ mod pat;
 pub(crate) use pat::decode_char;
 
 use crate::collect::{Env, FnBody, FnSigInfo, GParam, Lang, LowerCx};
+use crate::exhaust::Gap;
 use crate::exhaust::Pat as XPat;
 use crate::infer::InferCtx;
 use crate::traits::{Bound, MethodRes, scope_bounds};
+use crate::ty::ParamId;
 use crate::ty::{IntTy, Ty};
 use gt_ast::*;
 use gt_diag::{Applicability, Suggestion};
@@ -44,8 +46,40 @@ pub(crate) struct MatchCheck {
     pub span: Span,
     pub scrut: Ty,
     pub arms: Vec<XPat>,
+    pub guarded: bool,
     /// Chỗ chèn nhánh `_` gợi ý (ngay sau nhánh cuối).
     pub insert_at: u32,
+}
+
+/// Chỉ lỗi ĐỎ mới làm các kiểm sau được bỏ qua; ghi chú và cảnh báo thì không.
+fn has_error(diags: &[gt_diag::Diagnostic]) -> bool {
+    diags.iter().any(|d| d.level == gt_diag::Level::Error)
+}
+
+/// Kiểu gặp (`found`) và kiểu cần (`want`) chỉ lệch nhau một lớp tham chiếu: cách sửa thường dùng.
+fn reference_hint(found: &Ty, want: &Ty) -> &'static str {
+    const UNIQUE: &str = "; cần tham chiếu ghi được: mượn bằng `&!x` (và khai biến bằng `μx`)";
+    if let Ty::Ref(true, y) = want {
+        let same = found == &**y || matches!(found, Ty::Ref(_, x) if x == y);
+        return if same { UNIQUE } else { "" };
+    }
+    if matches!(want, Ty::Ref(false, y) if found == &**y) {
+        return "; mượn bằng `&`, ví dụ `&x`";
+    }
+    if matches!(found, Ty::Ref(_, x) if &**x == want) {
+        return "; đọc giá trị qua tham chiếu bằng `*`, ví dụ `*x` (hoặc bỏ `&` nếu nó thừa)";
+    }
+    ""
+}
+
+/// Ghép tên tham số kiểu trong chữ ký với `ParamId` theo thứ tự khai báo.
+fn param_names(sig: &gt_ast::FnSig, generics: &[GParam]) -> Vec<(ParamId, String)> {
+    let names = sig.generics.iter().flat_map(|g| &g.params);
+    let names = names.filter_map(|p| match &p.kind {
+        gt_ast::GenericParamKind::Type { name, .. } => Some(name.name.clone()),
+        gt_ast::GenericParamKind::Lifetime(_) => None,
+    });
+    generics.iter().map(|g| g.id).zip(names).collect()
 }
 
 /// Hàm được một chỗ dùng (đường dẫn hàm, `Kiểu::hàm`, lời gọi phương thức) chỉ tới — cho bước hạ MIR (ADR-020 §1).
@@ -107,6 +141,10 @@ pub(crate) struct Checker<'e, 'a> {
     pub vec_drop_reported: bool,
     /// nút của biểu thức đang đứng ở vị trí NGƯỜI ĐƯỢC GỌI (`callee` của `Call`): đường dẫn tới intrinsic chỉ được phép ở đây (gọi trực tiếp)
     pub callee_pos: Option<NodeId>,
+    /// tên người viết của tham số kiểu của hàm đang kiểm (chỉ cho thông báo lỗi)
+    pub param_names: Vec<(ParamId, String)>,
+    /// đang báo hai toán hạng lệch kiểu mà vế trái là tham chiếu: gợi ý `&`/`*` sẽ chỉ sai chỗ
+    pub no_ref_hint: bool,
     /// `==`/`≠` có toán hạng là biến suy diễn CHƯA giải lúc gặp toán tử: kiểm lại ở `finish` (FB-C19)
     pub eq_deferred: Vec<(NodeId, Span, Ty)>,
     /// `[v; N]` với `N ≠ 1`: kiểu phần tử phải `Copy` (V3-03), kiểm ở `finish` khi kiểu đã giải
@@ -172,6 +210,8 @@ impl<'e, 'a> Checker<'e, 'a> {
             vec_drop_reported: false,
             cell_drop_reported: false,
             callee_pos: None,
+            param_names: Vec::new(),
+            no_ref_hint: false,
             eq_deferred: Vec::new(),
             repeat_deferred: Vec::new(),
             for_value_deferred: Vec::new(),
@@ -204,7 +244,9 @@ impl<'e, 'a> Checker<'e, 'a> {
     // ---------------- tiện ích ----------------
 
     pub(crate) fn show(&self, t: &Ty) -> String {
-        self.infer.resolve(t).render(self.env.defs())
+        self.infer
+            .resolve(t)
+            .render_named(self.env.defs(), &self.param_names)
     }
 
     pub(crate) fn err(&mut self, code: &str, node: NodeId, span: Span, msg: String) {
@@ -337,6 +379,31 @@ impl<'e, 'a> Checker<'e, 'a> {
         }
     }
 
+    /// Tham chiếu chỉ đọc đầu tiên mà chỗ `place` đi qua (để thông báo nói đúng chỗ cần đổi).
+    fn shared_ref_on_path(&self, place: &Expr) -> Option<String> {
+        let mut e = place;
+        loop {
+            let base = if let ExprKind::Field { base, .. } | ExprKind::Index { base, .. } = &e.kind
+            {
+                base
+            } else if let ExprKind::Unary {
+                op: UnaryOp::Deref,
+                operand,
+            } = &e.kind
+            {
+                operand
+            } else {
+                return None;
+            };
+            if let Some(t @ Ty::Ref(false, _)) =
+                self.types.get(&base.id).map(|t| self.infer.resolve(t))
+            {
+                return Some(self.show(&t));
+            }
+            e = base;
+        }
+    }
+
     /// Báo E0308 (D5) kèm gợi ý thêm `μ` nếu sửa được.
     pub(crate) fn immutable_err(&mut self, place: &Expr, msg: String) {
         match self.mut_fix_for(place) {
@@ -410,8 +477,10 @@ impl<'e, 'a> Checker<'e, 'a> {
                 if x == y || matches!(**y, Ty::Infer(_)));
             let hint = if reborrow {
                 "; mượn lại chỉ đọc bằng `&*`, ví dụ `&*x`"
-            } else {
+            } else if self.no_ref_hint {
                 ""
+            } else {
+                reference_hint(&a, &b)
             };
             self.err(
                 "E0301",
@@ -448,6 +517,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             && f.key.ends_with("::main");
         let all: Vec<&GParam> = impl_gens.iter().chain(f.sig.generics.iter()).collect();
         c.scope = scope_bounds(&all);
+        c.param_names = param_names(f.ast_sig, &f.sig.generics);
         c.bind_params(f);
         for ct in &f.ast_sig.contracts {
             c.contract(ct);
@@ -824,14 +894,14 @@ impl<'e, 'a> Checker<'e, 'a> {
                 continue;
             }
             // đối tượng đã lỗi (vd phương thức không có): đừng chồng thêm E0305 lên trước lỗi gốc. Chỉ bỏ qua khi ĐÃ có lỗi.
-            if st == Ty::Err && !self.env.diags.is_empty() {
+            if st == Ty::Err && has_error(&self.env.diags) {
                 continue;
             }
             // edition 2: `!` không có giá trị nên `⌥ x { }` đã vét cạn
             if self.env.edition >= 2 && st == Ty::Never {
                 continue;
             }
-            if let Some(w) = self.env.match_missing(&st, &m.arms) {
+            if let Some(gap) = self.env.match_missing(&st, &m.arms) {
                 let s = self.show(&st);
                 let at = m.insert_at;
                 let sugg = Suggestion::new(
@@ -843,13 +913,22 @@ impl<'e, 'a> Checker<'e, 'a> {
                         replacement: ", _ ↦ …".to_string(),
                     }],
                 );
-                self.err_sugg(
-                    "E0305",
-                    m.node,
-                    m.span,
-                    format!("`⌥` không đầy đủ (D6) trên kiểu `{s}`: chưa phủ `{w}`; thêm nhánh `_` hoặc nhánh phủ phần còn lại"),
-                    sugg,
-                );
+                let msg = match gap {
+                    Gap::Value(w) => {
+                        let guard = if m.guarded {
+                            " (nhánh có điều kiện `⎇` không được tính là phủ)"
+                        } else {
+                            ""
+                        };
+                        format!(
+                            "`⌥` không đầy đủ (D6) trên kiểu `{s}`: chưa phủ `{w}`{guard}; thêm nhánh `_` hoặc nhánh phủ phần còn lại"
+                        )
+                    }
+                    Gap::OverLimit => format!(
+                        "chưa chứng minh được `⌥` phủ đủ (D6) trên kiểu `{s}`: mẫu quá lớn, vượt giới hạn khai triển; thêm nhánh `_` hoặc tách thành các `⌥` lồng nhau"
+                    ),
+                };
+                self.err_sugg("E0305", m.node, m.span, msg, sugg);
             }
         }
         // ghi kết quả
@@ -898,7 +977,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                 *self_ty = self.infer.resolve(self_ty);
             }
             // đã có lỗi khác thì MIR không chạy: không báo dây chuyền
-            if self.env.diags.is_empty() && s.generics.iter().any(Ty::has_infer) {
+            if !has_error(&self.env.diags) && s.generics.iter().any(Ty::has_infer) {
                 let span = self.expr_spans.get(&n).copied().unwrap_or(_sig.span);
                 self.unresolved(n, span);
             }
@@ -1171,6 +1250,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                     span: s.span,
                     scrut,
                     arms: vec![ir],
+                    guarded: false,
                     insert_at: s.span.end.saturating_sub(1),
                 });
                 false
@@ -1181,10 +1261,15 @@ impl<'e, 'a> Checker<'e, 'a> {
                 self.vec_index_for_write(target);
                 if !self.place_mutable(target) {
                     let n = self.place_name(target);
-                    self.immutable_err(
-                        target,
-                        format!("gán vào `{n}` bất biến (D5): khai báo bằng `μ` (hoặc dùng tham chiếu `&!`) nếu cần thay đổi"),
-                    );
+                    let msg = match self.shared_ref_on_path(target) {
+                        Some(t) => format!(
+                            "gán vào `{n}` bất biến (D5): đường ghi đi qua tham chiếu chỉ đọc `{t}`, muốn ghi thì tham chiếu đó phải là `&!`"
+                        ),
+                        None => format!(
+                            "gán vào `{n}` bất biến (D5): khai báo bằng `μ` (hoặc dùng tham chiếu `&!`) nếu cần thay đổi"
+                        ),
+                    };
+                    self.immutable_err(target, msg);
                 }
                 self.types
                     .get(&value.id)

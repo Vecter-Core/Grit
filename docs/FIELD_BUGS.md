@@ -1594,3 +1594,34 @@ Nguồn: Codex rà độc lập (REVC-01) thấy `⋈ p(&!x)` được nhận d�
 Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc check` chạy hơn hai phút. Rút gọn: `⟳ i < n ↓ n - i { e ≔ u as u8; i ← i + 1usize; }` với `u: i32`. **Không phải lỗi soundness** (fail-closed), nhưng chương trình đúng bị E0702 và cả thân hàm mất mọi chứng minh M7.
 
 **Nguyên nhân:** từ R9 §6b, phép hợp và widening làm chặt zone CŨ bằng khoảng. Widening ở đầu vòng bỏ một ràng buộc, lượt sau cạnh VÀO vòng lặp thêm lại nó với hằng lớn hơn, nên cận tăng mãi tới `MAX_BLOCK_STEPS`. **Sửa:** sau `TIGHT_VISITS` lần đổi của một khối, trạng thái cũ được giữ nguyên, chỉ trạng thái mới tới được làm chặt; mỗi ô zone chỉ nới ra. Hồi quy: `tests/pass/fixpoint_cast_in_loop.gt` (0,07 giây).
+
+## FB-DEFREC-1 — thân mặc định đệ quy chưa ai gọi được nhận dù `↓` không giảm (2026-12-25, đã sửa)
+- **Mức:** kiểm thiếu trên mã chết. `⊐<X> T for W<X> { }` với thân mặc định `ƒ down(&self, n) ↓ n { … self.down(n + 1) … }` và `main` rỗng qua `check` (đo trên main `c03e8636`); trait chưa có impl cũng vậy. Gọi cụ thể thì bị E0703, nên theo mã không có đường chạy nào tới được vòng không dừng (suy luận, không vét cạn).
+- **Nguyên nhân:** cạnh "mẫu" của `own_head_target` được coi là gọi trực tiếp, nhưng M7 chỉ sinh nghĩa vụ giảm biến thể cho `Callee::Fn`.
+- **Sửa:** cạnh đó là gián tiếp (E0703); tự đệ quy `self.m()` đổi thành gọi thẳng nên được kiểm `↓` (ADR-M8-17). Test: `gt-driver/tests/trait_default.rs`.
+
+## FB-DEPTH32-1 — chuỗi struct sâu hơn 32 bị báo "chứa chính nó" (2026-12-25, chưa sửa, phần lõi)
+- **Mức:** từ chối oan kèm thông báo sai. Không nhận chương trình sai.
+- **Tái hiện:** 34 struct, `S0` chứa `S1`, …, `S32` chứa `S33`, không có đệ quy. Sinh bằng `python3 -c "print(''.join(f'▢ S{i} {{ a: S{i+1} }}\n' for i in range(33)) + '▢ S33 { v: u64 }\nƒ main() ! ∅ { }')"`.
+- **Số đo:** `gritc check --edition=2`: chuỗi 32 `▢` (tính cả `▢` lá) và 33 `▢` xanh; 34 `▢` đỏ 1 lỗi E0301; 41 `▢` đỏ 8 lỗi E0301 ("kiểu `…::S0` chứa chính nó theo giá trị nên có kích thước vô hạn").
+- **Vị trí nghi ngờ:** `gt-types/src/collect.rs::contains_itself_by_value`, `const DEPTH: usize = 32`: chạm trần được coi là vòng. Trần này đang chặn đệ quy đa hình (`▢ A<T> { x: A<Option<T>> }`), nên bản sửa phải giữ được ca đó (ví dụ chỉ coi là vòng khi cùng một ADT lặp lại trên đường đi, hoặc báo lỗi riêng "lồng quá sâu").
+
+## FB-QUAD-1 — `check` chậm bậc hai theo số câu trong một hàm (2026-12-25, chưa sửa, phần lõi)
+- **Mức:** hiệu năng. Phán quyết đúng.
+- **Tái hiện:** `python3 -c "print('ƒ f(x: u64) ! ∅ { ' + ' '.join(f'a{i} ≔ x;' for i in range(4000)) + ' }\nƒ main() ! ∅ { }')"`.
+- **Số đo (release, `gritc check --edition=2`):** 1000 câu 1,4 s; 2000 câu 4,4 s; 4000 câu 18,4 s; 8000 câu quá 60 s. Bộ nhớ dưới 110 MB.
+- **Vị trí nghi ngờ:** `gt-oblig/src/analysis.rs::Ctx::purge` (gọi từ `forget_local` và `assign_local`): mỗi lần gán duyệt toàn bộ `st.defs` và `st.facts`, mỗi phần tử lại dựng một `Vec` local. Lấy mẫu bằng `gdb` hai lần đều rơi vào đây.
+
+
+## FB-GATE-1 — một ghi chú/cảnh báo ở tầng trước làm MIR, mượn và nghĩa vụ bị bỏ qua (2026-12-26, đã sửa, tiềm ẩn)
+- **Mức:** soundness, nhưng CHƯA chạm được trên main: lexer, parser, resolve và kiểm kiểu chưa phát ghi chú hay cảnh báo nào.
+- **Tái hiện:** thêm một ghi chú ở tầng kiểu (bản thử `N0301`) thì chương trình dùng-sau-khi-move được báo `green`.
+- **Gốc:** các cổng hỏi "có chẩn đoán nào không" thay vì "có lỗi ĐỎ không" (`gt-mir`, `gt-borrowck`, `gt-oblig/driver.rs`, `gt-types` lib.rs và check/mod.rs).
+- **Test:** `gt-borrowck/tests/diag_gate.rs`, `gt-oblig/tests/diag_gate.rs`. Ba cổng trong `gt-types` chưa có test riêng (không chèn được từ ngoài).
+
+## FB-GLUE-1 — `check` xanh nhưng `run`/`build` lỗi nội bộ khi instance generic vượt trần drop glue (2026-12-26, đã sửa)
+- **Mức:** chẩn đoán sai chỗ (mã 2). Không nhận sai.
+- **Tái hiện:** `tests/fail/E0318_generic_instance_glue.gt`.
+- **Gốc:** trần `MAX_GLUE_NODES` (gt-types/db.rs) áp trên kiểu cụ thể, nhưng `check` chỉ dựng glue cho thân đa hình.
+- **Sửa:** `gt-dataflow` kiểm thêm từng instance; trần nâng 100.000 → 150.000 để giữ kiểu cần 131.000 nút mà bản chưa có trần vẫn chạy.
+- **Còn lại:** kiểu cần 262.000 nút trở lên trước đây dựng được (46 s, 1,3 GB) nay bị từ chối E0318. Chủ ý: chi phí LLVM tăng quá tuyến tính.

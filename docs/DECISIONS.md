@@ -1912,3 +1912,59 @@ Tối đa `FIELD_EXTRA_MAX` = 8 biến loại này, gồm cả trường nguyên
 Với `i: usize` và `i < v.len()`, M8 chỉ thêm ứng viên khi đích gọi đã giải đúng là `$prelude::Vec<T0>::len`. Gốc phải là biến hoặc tham số bất biến, không qua `&!`. Cho phép Vec sở hữu, `&Vec` và trường một tầng chứa Vec trực tiếp. Theo luật mượn, không thể thay gốc hoặc lấy quyền sửa Vec qua các đường này. Gốc khai báo `μ` vẫn bị loại dù chỉ sửa trước vòng.
 
 Ứng viên là `usize::MAX − i` trong số nguyên toán học. Cận cố định này bao phủ mọi độ dài Vec và không cần giả định mới về bộ nhớ trong M7. Như cũ, M7 phải chứng minh biến thể không âm tại đầu vòng và giảm nghiêm ngặt trên mọi cạnh lùi.
+
+## ADR-M8-14 — Vòng `⟳ a ∨ b` chứng minh `↓` theo từng đường vào thân (2026-12-25; lệnh coordinator: vòng trộn hai dãy)
+
+**Vấn đề.** `⟳ i < n ∨ j < m ↓ (n - i) + (m - j) { ⎇ i < n { i ← i + 1 } ⇝ { j ← j + 1 } }` bị E0702. Lối vào thân là điểm hợp của hai đường (`a` đúng; `a` sai và `b` đúng); zone hợp hai trạng thái nên trong nhánh `⇝` không còn biết `j < m`.
+
+**Quyết định.** Chỉ khi cách thường thất bại, vòng có `↓` của người viết và điều kiện có vế `∨`: chép phần thân sau điểm hợp đầu tiên thành một bản cho mỗi đường vào (`gt-term/src/split.rs`), chạy lại phân tích trên thân đó và CHỈ đọc phán quyết biến thể của vòng này. Mọi nghĩa vụ khác vẫn lấy từ thân gốc; MIR đem dịch không đổi.
+
+**Đúng đắn.** Khối chép nguyên văn, cạnh chỉ đổi đích sang bản chép của chính đích cũ, nên mỗi lượt chạy của thân gốc ứng với một lượt chạy của thân mới. Bất biến của thân mới vì thế đúng cho thân gốc. Chọn điểm tách sai chỉ mất độ chính xác. Tập nghĩa vụ rỗng không được coi là chứng minh.
+
+**Chi phí và trần.** Thêm nhiều nhất MỘT lượt phân tích cho mỗi hàm (tách mọi vòng `∨` cùng lúc), chỉ khi có vòng bị bác. Đính chính 2026-12-25 (rà sau điểm bot nêu trên PR 63): bản đầu bỏ lượt này khi cả hàm cần quá 24 biến bóng, lại đếm trùng theo ứng viên, nên phán quyết của một vòng `∨` phụ thuộc số vòng khác; nay bỏ hẳn điều kiện đó. Tối đa 4 đường vào, 200 khối chép thêm, không tách khi phần chép chứa vòng lồng (vì thế vòng `∨` CHỨA vòng khác vẫn bị bác như cũ). Đính chính 2026-12-25: bản đầu của câu này nói cả vòng `∨` NẰM TRONG vòng khác bị bác; đo lại thì được nhận (`or_split.rs`). Vòng chứa vòng khác chưa làm: phải chép cả sự kiện của vòng trong và chi phí nhân lên theo độ lồng. Không thêm biến bóng, nên vòng đang qua không đổi chi phí (tránh lỗi ngân sách của PR 60).
+
+**Không làm.** Không tự đoán biến thể cho `∨` (vẫn cần `↓`). Tổng BA hiệu `(n - i) + (m - j) + (k - h)` zone không chứng được, kể cả vòng không có `∨`.
+
+**Thời gian check** (release, container 4 nhân đang tải, một lần đo): 6 vòng 0,5 → 0,8 s; 6 vòng mỗi vòng 20 rẽ nhánh 2,5 → 5,7 s; 1 vòng 60 rẽ nhánh 0,23 → 0,48 s; hàm quá 24 biến bóng (đã bị bác) nay chậm gấp đôi, ví dụ 32 vòng 20 rẽ nhánh 11 → 23 s, 64 vòng 16 → 32 s. Bản đầu (mỗi vòng một lượt) tốn 70 s thay vì 3 s ở 32 vòng.
+
+**Đột biến** (`docs/MUT_M8_14.jsonl`): 42 chết, 8 sống, 7 không biên dịch. Tám con sống không đổi tính đúng: hai ở bộ lọc điểm hợp (chỉ độ chính xác), hai ở biên trần 200 khối (CHƯA KIỂM bằng test), một ở phép phòng thủ `ways` nằm trong phần chép, ba chỉ đổi chi phí (chạy lại thừa).
+
+**Đo.** 1851 tệp `.gt`: không phán quyết nào đổi, một thông báo đổi. Test `gt-term/tests/or_split.rs` (5 ca qua, 6 ca bị bác). Săn ngẫu nhiên: xem báo cáo của luồng; chỉ là kiểm thử, KHÔNG phải chứng minh.
+
+## ADR-M8-15 — Ứng viên tự suy cho vòng trộn và `x ≠ 0` (2026-12-25; lệnh coordinator: khảo sát thuật toán viết tự nhiên)
+
+**Vấn đề.** Trộn hai dãy (`⟳ i < a.len() ∧ j < b.len()` hoặc `∨`) và `⟳ y ≠ 0` (gcd) bị E0701 dù chỉ cần viết `↓` là qua.
+
+**Quyết định.** Thêm ứng viên, M7 vẫn chứng minh như mọi ứng viên: (1) điều kiện `∧` cho từ hai hiệu trở lên thì thêm tổng hai hiệu đầu; (2) điều kiện là `∨` của đúng hai phép so sánh (tổng ba hiệu zone không chứng được) thì ứng viên là tổng các hiệu, chứng theo đường vào (ADR-M8-14); (3) `x ≠ 0` thì ứng viên `x`, chỉ khi không có ứng viên nào khác. ADR-M8-14 viết "không tự đoán biến thể cho `∨`"; nay (2) thay câu đó.
+
+**Đúng đắn.** Ứng viên chỉ được nhận khi M7 chứng được nó giảm nghiêm ngặt và không âm trên mọi cạnh lùi; đoán sai chỉ bị bác.
+
+**Chi phí.** (1) dùng đúng biến của hai hiệu nên không thêm biến bóng. (2) và (3) chỉ đoán cho vòng trước đây chắc chắn bị E0701, nên hàm đang qua không đổi; ngoại lệ là chế độ thử nghiệm `--term=ranking`, nơi vòng ấy nay có thể lấy biến bóng của vòng đứng sau.
+
+**Còn thiếu (đo được, chưa sửa).** `⟳ i < a.len() ∨ j < b.len()` mà thân KHÔNG đọc hay ghi phần tử nào vẫn bị bác kể cả khi viết `↓` (đã vậy từ ADR-M8-14); lưu `a.len()`, `b.len()` vào biến trước vòng thì qua.
+
+Cùng loại: `(a ∨ b) ∧ h < k ∧ g < k` (vế `∨` đứng trước HAI vế so sánh) có thể không qua vì chỉ tách điểm hợp đầu tiên; đổi thứ tự vế thì qua. Chỉ là độ chính xác.
+
+**Đột biến** (`docs/MUT_M8_15.jsonl`): 25 chết, 2 sống, 1 không biên dịch. Hai con sống ở `all_discharged` tương đương: `↓` người viết chỉ có một ứng viên.
+
+## ADR-M8-16 — ĐỀ XUẤT (CHƯA DUYỆT, CHƯA VIẾT MÃ): vun đống `root < a.len() / 2` và `2*root + 1 < a.len()` (2026-12-25)
+
+**Đo được** (`gritc check`, thân chỉ đọc):
+- `μchild ≔ 2*root + 1; ⎇ … { child ← child + 1 } root ← child` dưới `root < a.len() / 2`: E0701, kể cả với `↓ a.len() - root`.
+- Cùng vòng, viết `child ≔ 2*root + 1; root ← ⎇ … { child + 1 } ⇝ { child };` (biến bất biến): QUA.
+- Điều kiện chỉ `2*root + 1 < a.len()`: E0701 cả khi viết lại; thêm `∧ root < a.len()` thì qua.
+
+**Nguyên nhân (suy từ các phép thử, chưa soi trong bộ phân tích).** (1) biến `μ` nhận `2*root + 1` rồi gán lại mất quan hệ `child > root` ở điểm hợp; (2) từ `2*root + 1 < len` không suy ra `root < len`. Cả hai nằm ở sự kiện của `gt-oblig/src/analysis.rs`, `gt-term` không thêm sự kiện được.
+
+**Đề xuất.** (1) giữ cận dưới `child ≥ root + 1` khi gán `c*x + d` (c ≥ 1, d ≥ 1, x không dấu) vào biến `μ`; (2) thêm sự kiện `x < y` từ điều kiện `c*x + d < y` cùng dạng, chỉ khi phép nhân và cộng là phép có kiểm tràn. Phải đo ngân sách 24 biến và thời gian check trước khi nhận.
+
+## ADR-M8-17 — `↓` cho phương thức mặc định tự đệ quy (2026-12-25; lệnh coordinator: hạn chế của ADR-P2-19)
+
+**Vấn đề.** Trong thân mặc định `self.m()` là `Callee::TraitMethod`; M7 chỉ sinh nghĩa vụ giảm biến thể cho `Callee::Fn` nên đồ thị coi là cạnh gián tiếp: E0703 dù có `↓`. Riêng cạnh của thân chưa ai gọi (impl generic, trait chưa có impl) lại coi là trực tiếp mà không có nghĩa vụ nào: nhận cả `↓` không giảm (FB-DEFREC-1).
+
+**Quyết định.** Chỉ trong M8, trên bản sao thân mặc định của `m`: lời gọi `m` của chính trait đó với người nhận đúng kiểu `Self` đổi thành gọi thẳng chính thân này. Đúng đắn: thân này chỉ được dùng cho kiểu KHÔNG viết `m`, nên tại kiểu đó `x.m()` chạy lại chính nó. Mọi cạnh qua trait khác là gián tiếp (E0703 nếu trên chu trình).
+
+**Không làm.** Hai phương thức mặc định gọi lẫn nhau, gọi `m` trên kiểu khác `Self`: đích tuỳ impl, vẫn E0703. MIR đem sinh mã không đổi.
+
+**Đột biến** (tools/mut.py, tự động, các dòng mới, bộ `trait_default`): 10 chết, 3 không biên dịch, 2 sống tương đương (bộ lọc `defaults` thừa vì chỉ thành viên có thân mới tới đây; `changed` chỉ tránh chép thừa).
+
