@@ -1642,3 +1642,9 @@ Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc c
 - **So sánh:** thay `d: Nd` bằng `a: u64` (`l ≔ a`) thì không còn ghi chú. So thẳng `d.l > i`, hoặc lấy từ phần tử lát `t[i].l`, cũng chứng minh được.
 - **Hệ quả cho tính dừng:** `↓ n - i` với `l ≔ d.l; ⎇ l > i ∧ l <= n { i ← l; }` bị E0702, cả trong vòng lẫn đệ quy. Có ở `a5053bd7`.
 - **Vị trí nghi ngờ:** `gt-oblig/src/analysis.rs`, chỗ định nghĩa `l = biến trường` (chưa soi mã).
+
+## FB-INTERPGEN-1 — thông dịch ICE E9901 khi hợp đồng của hàm generic gọi phương thức trait (2026-12-26, đã sửa)
+- **Mức:** fail-closed (ICE, mã thoát 2). `check` xanh, `run --backend=llvm` đúng. Không nhận sai.
+- **Tái hiện:** `ƒ need<T: S>(e: &T) → u32 ! ∅ ⊳ e.ok() { 1u32 }` rồi `need(&w)`, chạy `--backend=interpreter`.
+- **Gốc:** kiểm lúc chạy là lời gọi tới thân hợp đồng (nút riêng); `gt-mir/src/interp.rs` tra tham số kiểu theo nút đó nên được danh sách rỗng và không thế được `T`. LLVM tra theo `sig_node`.
+- **Sửa:** thông dịch cũng tra theo `sig_node`. Test: `gt-driver/tests/interp_contract_generics.rs`.

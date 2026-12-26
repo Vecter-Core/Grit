@@ -438,7 +438,14 @@ impl<'a> Interp<'a> {
                     }
                     let (node, env) = match callee {
                         Callee::Fn { node, generics } => {
-                            let env = self.callee_env(*node, generics);
+                            // Thân hợp đồng `⊳`/`⊲` có nút riêng, còn tham số kiểu trong thân thuộc về HÀM (`sig_node`), như codegen LLVM
+                            let owner = self
+                                .mir
+                                .bodies
+                                .iter()
+                                .find(|x| x.node == *node)
+                                .map_or(*node, |x| x.sig_node);
+                            let env = self.callee_env(owner, generics);
                             (*node, env)
                         }
                         Callee::Value(_) => match callee_val {

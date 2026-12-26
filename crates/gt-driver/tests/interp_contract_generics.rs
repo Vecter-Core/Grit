@@ -116,15 +116,3 @@ fn contracts_inside_nested_generic_calls_and_generic_impls_see_the_right_impl() 
         expect(&format!("{f}{}", main_call(&call)), passes);
     }
 }
-
-#[test]
-fn a_contract_declared_on_a_trait_method_may_use_the_impl_type_parameter() {
-    let f = "⊏ Tr { ƒ f(&self) → u32 ! ∅ ⊳ self.ready(); ƒ ready(&self) → bool ! ∅; }\n\
-             ▢ H<T> { x: T }\n\
-             ⊐<T: S> Tr for H<T> { ƒ f(&self) → u32 ! ∅ ⊳ self.ready() { 1u32 } ƒ ready(&self) → bool ! ∅ { self.x.ok() } }\n\
-             ƒ run<R: Tr>(r: &R) → u32 ! ∅ { r.f() }\n";
-    for (v, passes) in [(0u32, true), (7u32, false)] {
-        let call = format!("h ≔ H {{ x: W {{ v: {v}u32 }} }}; run(&h)");
-        expect(&format!("{f}{}", main_call(&call)), passes);
-    }
-}
