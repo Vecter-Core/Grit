@@ -290,11 +290,9 @@ impl Parser {
             };
             return self.error_at(*span, format!("gặp `{w}`: {hint}"));
         }
-        if self
-            .tokens
-            .iter()
-            .any(|t| t.span.start == start && t.kind == LBrace)
-        {
+        // token xếp theo vị trí: tìm nhị phân, không quét cả tệp cho mỗi lỗi
+        let first = self.tokens.partition_point(|t| t.span.start < start);
+        if self.tokens.get(first).is_some_and(|t| t.kind == LBrace) {
             return self.expected("`;` hoặc `}` (khối `{ … }` đứng riêng cũng cần `;` sau `}`)");
         }
         self.expected("`;` hoặc `}`")
