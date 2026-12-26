@@ -1612,3 +1612,9 @@ Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc c
 - **Số đo (release, `gritc check --edition=2`):** 1000 câu 1,4 s; 2000 câu 4,4 s; 4000 câu 18,4 s; 8000 câu quá 60 s. Bộ nhớ dưới 110 MB.
 - **Vị trí nghi ngờ:** `gt-oblig/src/analysis.rs::Ctx::purge` (gọi từ `forget_local` và `assign_local`): mỗi lần gán duyệt toàn bộ `st.defs` và `st.facts`, mỗi phần tử lại dựng một `Vec` local. Lấy mẫu bằng `gdb` hai lần đều rơi vào đây.
 
+
+## FB-GATE-1 — một ghi chú/cảnh báo ở tầng trước làm MIR, mượn và nghĩa vụ bị bỏ qua (2026-12-26, đã sửa, tiềm ẩn)
+- **Mức:** soundness, nhưng CHƯA chạm được trên main: lexer, parser, resolve và kiểm kiểu chưa phát ghi chú hay cảnh báo nào.
+- **Tái hiện:** thêm một ghi chú ở tầng kiểu (bản thử `N0301`) thì chương trình dùng-sau-khi-move được báo `green`.
+- **Gốc:** các cổng hỏi "có chẩn đoán nào không" thay vì "có lỗi ĐỎ không" (`gt-mir`, `gt-borrowck`, `gt-oblig/driver.rs`, `gt-types` lib.rs và check/mod.rs).
+- **Test:** `gt-borrowck/tests/diag_gate.rs`, `gt-oblig/tests/diag_gate.rs`. Ba cổng trong `gt-types` chưa có test riêng (không chèn được từ ngoài).

@@ -119,7 +119,7 @@ pub fn lower_program(t: &TypesOutput) -> MirOutput {
         keys.insert(b.node, b.key.clone());
     }
     let mut bag = Diagnostics::new(LIMIT);
-    if !t.report.diagnostics.is_empty() {
+    if t.report.has_errors() {
         return MirOutput {
             report: bag.finish(),
             bodies: Vec::new(),

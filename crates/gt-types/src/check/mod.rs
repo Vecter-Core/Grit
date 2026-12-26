@@ -51,6 +51,11 @@ pub(crate) struct MatchCheck {
     pub insert_at: u32,
 }
 
+/// Chỉ lỗi ĐỎ mới làm các kiểm sau được bỏ qua; ghi chú và cảnh báo thì không.
+fn has_error(diags: &[gt_diag::Diagnostic]) -> bool {
+    diags.iter().any(|d| d.level == gt_diag::Level::Error)
+}
+
 /// Kiểu gặp (`found`) và kiểu cần (`want`) chỉ lệch nhau một lớp tham chiếu: cách sửa thường dùng.
 fn reference_hint(found: &Ty, want: &Ty) -> &'static str {
     const UNIQUE: &str = "; cần tham chiếu ghi được: mượn bằng `&!x` (và khai biến bằng `μx`)";
@@ -889,7 +894,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                 continue;
             }
             // đối tượng đã lỗi (vd phương thức không có): đừng chồng thêm E0305 lên trước lỗi gốc. Chỉ bỏ qua khi ĐÃ có lỗi.
-            if st == Ty::Err && !self.env.diags.is_empty() {
+            if st == Ty::Err && has_error(&self.env.diags) {
                 continue;
             }
             // edition 2: `!` không có giá trị nên `⌥ x { }` đã vét cạn
@@ -972,7 +977,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                 *self_ty = self.infer.resolve(self_ty);
             }
             // đã có lỗi khác thì MIR không chạy: không báo dây chuyền
-            if self.env.diags.is_empty() && s.generics.iter().any(Ty::has_infer) {
+            if !has_error(&self.env.diags) && s.generics.iter().any(Ty::has_infer) {
                 let span = self.expr_spans.get(&n).copied().unwrap_or(_sig.span);
                 self.unresolved(n, span);
             }

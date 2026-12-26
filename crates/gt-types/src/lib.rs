@@ -240,7 +240,7 @@ pub fn check_program_with_edition(
     edition: u32,
 ) -> Result<TypesOutput, InputError> {
     let mut resolve = gt_resolve::resolve_program_with_edition(inputs, prelude, edition)?;
-    if !resolve.report.diagnostics.is_empty() {
+    if resolve.report.has_errors() {
         let report = std::mem::replace(&mut resolve.report, Diagnostics::new(LIMIT).finish());
         return Ok(empty_output(report, resolve));
     }
@@ -249,8 +249,14 @@ pub fn check_program_with_edition(
     let file_names = names.clone();
     let result = gt_stack::run_with_big_stack(|| run(&resolve, names, edition));
     match result {
-        Ok(o) => Ok(TypesOutput {
-            report: o.report,
+        Ok(mut o) => Ok(TypesOutput {
+            // ghi chú/cảnh báo của giải tên không chặn M4 nhưng vẫn phải tới người dùng
+            report: {
+                let carried =
+                    std::mem::replace(&mut resolve.report, Diagnostics::new(LIMIT).finish());
+                o.report.diagnostics.splice(0..0, carried.diagnostics);
+                o.report
+            },
             resolve,
             types: o.types,
             locals: o.locals,
