@@ -1,0 +1,3 @@
+// expect: fail E0701
+ƒ grow(x: &!Vec<i64>) ! {mem} { x.push(1i64); }
+ƒ walk(μv: Vec<i64>) ! {mem} { μi ≔ 0usize; ⟳ i < v.len() { grow(&!v); i ← i+1; } }

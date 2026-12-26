@@ -332,6 +332,48 @@ fn conjuncts<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
     }
 }
 
+/// LENV: chỉ suy cho `i < v.len()` với Vec bất biến, kể cả trường một tầng.
+fn vec_counter(tx: &Tx<'_>, lhs: &Expr, rhs: &Expr) -> Option<Term> {
+    use gt_types::{CallTarget, IntTy, Ty};
+    let i = tx.local_of(lhs)?;
+    if tx.body.locals[i.index()].ty != Ty::Int(IntTy::Usize) {
+        return None;
+    }
+    let ExprKind::Call { callee, args } = &rhs.kind else {
+        return None;
+    };
+    let ExprKind::Field { base, .. } = &callee.kind else {
+        return None;
+    };
+    let CallTarget::Fn(node) = tx.t.sites.get(&rhs.id)?.target else {
+        return None;
+    };
+    let key = tx.t.fn_keys.get(&node)?;
+    if !args.is_empty() || key != "$prelude::Vec<T0>::len" {
+        return None;
+    }
+    let root = match &base.kind {
+        ExprKind::Field { base, name } => {
+            let (l, _, _, ty) = tx.field_place(base, name)?;
+            if !matches!(ty, Ty::Adt(..)) {
+                return None;
+            }
+            l
+        }
+        _ => tx.local_of(base)?.index(),
+    };
+    let decl = &tx.body.locals[root];
+    // &! vẫn cho phép sửa qua deref dù gốc bất biến.
+    if decl.mutable || matches!(decl.ty, Ty::Ref(true, _)) {
+        return None;
+    }
+    // usize 64 bit: dùng cận trên cố định, không đưa sự kiện Vec vào M7.
+    Some(Term::sub(
+        Term::int(i128::from(u64::MAX)),
+        Term::var(i.index() as VarId),
+    ))
+}
+
 /// Các ứng viên biến thể tự suy từ điều kiện `while`: một vế `a < b`, `a <= b`, `a > b`, `a >= b`.
 fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
     let mut cs = Vec::new();
@@ -346,6 +388,9 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
         };
         tx.saw_cast = false;
         let (Some(a), Some(b)) = (tx.term(lhs), tx.term(rhs)) else {
+            if *op == BinaryOp::Lt {
+                fallback.extend(vec_counter(tx, lhs, rhs));
+            }
             fallback.extend(quotient_candidate(tx, lhs, rhs));
             continue;
         };

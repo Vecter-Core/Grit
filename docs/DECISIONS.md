@@ -1906,3 +1906,9 @@ Tối đa `FIELD_EXTRA_MAX` = 8 biến loại này, gồm cả trường nguyên
 **Không đổi.** Chương trình không bị từ chối thêm. Hậu điều kiện sai trên một đường vẫn là N0902. Đo trên kho: không tệp nào đổi phán quyết, 27/42 gói bớt ghi chú giữ kiểm.
 
 **Kiểm.** `crates/gt-driver/tests/post_paths_oracle.rs` (hàm ngẫu nhiên, đúng bộ chứng minh của `gritc`, `Checks::All` rồi thông dịch mọi đầu vào nhỏ). Đột biến tay: chỉ xét một đường ⇒ oracle báo âm tính giả; bỏ tách đường hoặc bỏ `_0` khỏi zone ⇒ danh sách phải-chứng-minh đỏ.
+
+### LENV (2026-12-26) — cận là độ dài Vec bất biến
+
+Với `i: usize` và `i < v.len()`, M8 chỉ thêm ứng viên khi đích gọi đã giải đúng là `$prelude::Vec<T0>::len`. Gốc phải là biến hoặc tham số bất biến, không qua `&!`. Cho phép Vec sở hữu, `&Vec` và trường một tầng chứa Vec trực tiếp. Theo luật mượn, không thể thay gốc hoặc lấy quyền sửa Vec qua các đường này. Gốc khai báo `μ` vẫn bị loại dù chỉ sửa trước vòng.
+
+Ứng viên là `usize::MAX − i` trong số nguyên toán học. Cận cố định này bao phủ mọi độ dài Vec và không cần giả định mới về bộ nhớ trong M7. Như cũ, M7 phải chứng minh biến thể không âm tại đầu vòng và giảm nghiêm ngặt trên mọi cạnh lùi.

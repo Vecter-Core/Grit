@@ -1,0 +1,6 @@
+// expect: fail E0701
+▢ Bag<'a> { data: Vec<'a, i64> }
+ƒ walk(b: &!Bag) ! {mem} {
+  μi ≔ 0usize;
+  ⟳ i < b.data.len() { b.data.push(1i64); i ← i+1; }
+}
