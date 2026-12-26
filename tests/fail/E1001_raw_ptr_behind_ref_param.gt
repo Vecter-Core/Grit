@@ -1,0 +1,4 @@
+// expect: fail E1001
+// note: con trỏ thô nằm sau `&` ở chữ ký
+ƒ f(x: &*□ u32) ! ∅ { }
+ƒ main() ! ∅ { }
