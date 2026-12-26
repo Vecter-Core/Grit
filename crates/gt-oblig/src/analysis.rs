@@ -719,7 +719,7 @@ enum Def {
 
 impl Def {
     /// local mà định nghĩa tham chiếu (qua biến, nguyên tử độ dài hay nguyên tử bool)
-    fn locals(&self, cx: &Ctx<'_>) -> Vec<usize> {
+    fn locals(&self) -> Vec<usize> {
         let mut vs = Vec::new();
         let mut at = Vec::new();
         match self {
@@ -732,29 +732,71 @@ impl Def {
             Def::RefOf(l) => return vec![*l],
         }
         vs.extend(at);
-        vs.iter().filter_map(|v| cx.stamp_local(*v)).collect()
+        vs.iter().filter_map(|v| Ctx::stamp_local(*v)).collect()
     }
 }
 
 /// Định nghĩa không đổi sau khi ghi, nên các trạng thái dùng chung: chép trạng thái chỉ chép con trỏ, không chép biểu thức dài.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Defs(BTreeMap<usize, Arc<Def>>);
+struct Defs {
+    map: BTreeMap<usize, Arc<DefNode>>,
+    /// local → số định nghĩa đang nhắc nó. `purge` chạy ở MỖI phép gán; local không ai nhắc thì khỏi duyệt cả bảng (FB-QUAD-1: hàm dài chậm bậc hai).
+    uses: BTreeMap<usize, usize>,
+}
+
+/// Một định nghĩa kèm các local nó nhắc (tính một lần lúc ghi).
+#[derive(Debug, PartialEq, Eq)]
+struct DefNode {
+    def: Def,
+    locals: Box<[usize]>,
+}
 
 impl Defs {
     fn get(&self, l: &usize) -> Option<&Def> {
-        self.0.get(l).map(|d| &**d)
+        self.map.get(l).map(|d| &d.def)
     }
 
     fn insert(&mut self, l: usize, d: Def) {
-        self.0.insert(l, Arc::new(d));
+        let locals = d.locals().into_boxed_slice();
+        self.put(l, Arc::new(DefNode { def: d, locals }));
+    }
+
+    fn put(&mut self, l: usize, node: Arc<DefNode>) {
+        self.remove(&l);
+        for x in &node.locals {
+            *self.uses.entry(*x).or_insert(0) += 1;
+        }
+        self.map.insert(l, node);
     }
 
     fn remove(&mut self, l: &usize) {
-        self.0.remove(l);
+        let Some(old) = self.map.remove(l) else {
+            return;
+        };
+        for x in &old.locals {
+            if let Some(n) = self.uses.get_mut(x) {
+                *n -= 1;
+                if *n == 0 {
+                    self.uses.remove(x);
+                }
+            }
+        }
+    }
+
+    /// khoá của các định nghĩa nhắc tới `l`
+    fn mentioning(&self, l: usize) -> Vec<usize> {
+        if !self.uses.contains_key(&l) {
+            return Vec::new();
+        }
+        self.map
+            .iter()
+            .filter(|(_, d)| d.locals.contains(&l))
+            .map(|(k, _)| *k)
+            .collect()
     }
 
     fn iter(&self) -> impl Iterator<Item = (&usize, &Def)> {
-        self.0.iter().map(|(l, d)| (l, &**d))
+        self.map.iter().map(|(l, d)| (l, &d.def))
     }
 }
 
@@ -774,14 +816,12 @@ struct AState {
 impl AState {
     fn merge_meta(&self, o: &AState, env: Env, synth: bool) -> AState {
         // một định nghĩa đúng ở CẢ HAI trạng thái thì đúng ở trạng thái hợp
-        let mut defs = Defs(
-            self.defs
-                .0
-                .iter()
-                .filter(|(k, d)| o.defs.0.get(k) == Some(d))
-                .map(|(k, d)| (*k, d.clone()))
-                .collect(),
-        );
+        let mut defs = Defs::default();
+        for (k, d) in &self.defs.map {
+            if o.defs.map.get(k) == Some(d) {
+                defs.put(*k, d.clone());
+            }
+        }
         // cờ bool có định nghĩa KHÁC nhau ở hai đường (lối tắt `a ∧ b` / `a ∨ b`) ⇒ thử dựng một định nghĩa đúng ở CẢ HAI;
         // chỉ ở phép HỢP, không ở widening (widening phải bảo đảm dừng: định nghĩa ở đầu vòng chỉ được rụng, không được lớn lên)
         if synth {
@@ -795,7 +835,7 @@ impl AState {
                 // vòng lặp: lượt đầu biết `x = n` nên ghi `n - 1`, lượt sau ghi `x - 1`. Giữ dạng đúng ở CẢ HAI phía (dạng cũ trước, để ổn định)
                 if let Some(e) = o.defs.get(k)
                     && e != d
-                    && !defs.0.contains_key(k)
+                    && !defs.map.contains_key(k)
                 {
                     if value_def_equiv(&o.env, e, d) {
                         defs.insert(*k, d.clone());
@@ -1626,7 +1666,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// local mà một biến (hoặc nguyên tử độ dài) phụ thuộc, để đóng dấu phiên bản.
-    fn stamp_local(&self, v: VarId) -> Option<usize> {
+    fn stamp_local(v: VarId) -> Option<usize> {
         if let Some((l, _, _)) = field_of(v) {
             return Some(l);
         }
@@ -1645,13 +1685,7 @@ impl<'a> Ctx<'a> {
 
     /// xoá mọi định nghĩa tham chiếu tới `l` (vừa bị gán lại / hết sống)
     fn purge(&self, st: &mut AState, l: usize) {
-        let dead: Vec<usize> = st
-            .defs
-            .iter()
-            .filter(|(_, d)| d.locals(self).contains(&l))
-            .map(|(k, _)| *k)
-            .collect();
-        for k in dead {
+        for k in st.defs.mentioning(l) {
             st.defs.remove(&k);
         }
         st.facts.retain(|f| !self.fact_locals(f).contains(&l));
@@ -2125,7 +2159,7 @@ impl<'a> Ctx<'a> {
                     let mut vs = Vec::new();
                     t.vars(&mut vs);
                     vs.iter()
-                        .all(|x| self.stamp_local(*x) != Some(dst))
+                        .all(|x| Self::stamp_local(*x) != Some(dst))
                         .then_some((v, t))
                 })
                 .collect(),
@@ -2326,7 +2360,7 @@ impl<'a> Ctx<'a> {
                     && !decl.mutable
                     && !self.is_variant_var(dst))
                 || self.bool_flag_def_ok(dst, d))
-                && !d.locals(self).contains(&dst)
+                && !d.locals().contains(&dst)
         });
         // cập nhật môi trường
         let tracked = self.tracked(dst);
@@ -2394,7 +2428,7 @@ impl<'a> Ctx<'a> {
             && self.only_zone_fields(&t)
         {
             let d = Def::Len { t };
-            if !d.locals(self).contains(&dst) {
+            if !d.locals().contains(&dst) {
                 st.defs.insert(dst, d);
             }
         }
@@ -2476,7 +2510,7 @@ impl<'a> Ctx<'a> {
                                     p: Prop::Lt(..) | Prop::Le(..)
                                 }
                             )
-                            && d.locals(self).contains(&i)
+                            && d.locals().contains(&i)
                     });
                 if !read_later {
                     self.forget_local(st, i, loc);
@@ -2894,7 +2928,7 @@ impl<'a> Ctx<'a> {
         let mentions_dest = ints.values().any(|t| {
             let mut v = Vec::new();
             t.vars(&mut v);
-            v.iter().any(|x| self.stamp_local(*x) == Some(dest))
+            v.iter().any(|x| Self::stamp_local(*x) == Some(dest))
         });
         if mentions_dest {
             return;

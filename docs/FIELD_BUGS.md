@@ -1606,13 +1606,14 @@ Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc c
 - **Số đo:** `gritc check --edition=2`: chuỗi 32 `▢` (tính cả `▢` lá) và 33 `▢` xanh; 34 `▢` đỏ 1 lỗi E0301; 41 `▢` đỏ 8 lỗi E0301 ("kiểu `…::S0` chứa chính nó theo giá trị nên có kích thước vô hạn").
 - **Vị trí nghi ngờ:** `gt-types/src/collect.rs::contains_itself_by_value`, `const DEPTH: usize = 32`: chạm trần được coi là vòng. Trần này đang chặn đệ quy đa hình (`▢ A<T> { x: A<Option<T>> }`), nên bản sửa phải giữ được ca đó (ví dụ chỉ coi là vòng khi cùng một ADT lặp lại trên đường đi, hoặc báo lỗi riêng "lồng quá sâu").
 
-## FB-QUAD-1 — `check` chậm bậc hai theo số câu trong một hàm (2026-12-25, chưa sửa, phần lõi)
+## FB-QUAD-1 — `check` chậm bậc hai theo số câu trong một hàm (2026-12-25, đã sửa phần câu gán nối tiếp 2026-12-26; phần nhiều vòng còn mở)
 - **Mức:** hiệu năng. Phán quyết đúng.
 - **Tái hiện:** `python3 -c "print('ƒ f(x: u64) ! ∅ { ' + ' '.join(f'a{i} ≔ x;' for i in range(4000)) + ' }\nƒ main() ! ∅ { }')"`.
 - **Số đo (release, `gritc check --edition=2`):** 1000 câu 1,4 s; 2000 câu 4,4 s; 4000 câu 18,4 s; 8000 câu quá 60 s. Bộ nhớ dưới 110 MB.
 - **Vị trí nghi ngờ:** `gt-oblig/src/analysis.rs::Ctx::purge` (gọi từ `forget_local` và `assign_local`): mỗi lần gán duyệt toàn bộ `st.defs` và `st.facts`, mỗi phần tử lại dựng một `Vec` local. Lấy mẫu bằng `gdb` hai lần đều rơi vào đây.
 - **Thêm (2026-12-26):** nhiều vòng nối tiếp trong một hàm cũng chậm hơn tuyến tính, kể cả `for` (không qua phần tính dừng): `⟳ i in 0u64..n { s ← s +% i; }` lặp 40 lần 0,6 s, 80 lần 1,8 s, 160 lần 7,1 s. `callgrind` ở 80 vòng: `memcpy` 35%, `gt_oblig::env::Env::reduce` 29%. Nhóm 800 hàm gọi vòng tròn chỉ 0,65 s (tuyến tính).
-
+- **Sửa (câu gán nối tiếp):** `purge` dựng lại danh sách local của MỌI định nghĩa ở MỖI phép gán. Nay mỗi định nghĩa nhớ local nó nhắc, `Defs` đếm local nào đang được nhắc và bỏ qua phép duyệt khi không ai nhắc. Release, `--edition=2`: 4.000 câu 16,5 s → 0,7 s; 8.000 câu 67 s → 1,4 s. Test `gt-driver/tests/dos_limits.rs::a_function_with_thousands_of_statements_is_checked_quickly_fb_quad_1` (đỏ trước).
+- **Còn mở:** (a) biến bị NHIỀU định nghĩa nhắc rồi gán lại vẫn duyệt cả bảng; (b) hàm nhiều vòng nối tiếp (160 vòng 7 s): gộp, chép và thu gọn `Env` ở mỗi khối, cần đổi cách lưu trạng thái.
 
 ## FB-GATE-1 — một ghi chú/cảnh báo ở tầng trước làm MIR, mượn và nghĩa vụ bị bỏ qua (2026-12-26, đã sửa, tiềm ẩn)
 - **Mức:** soundness, nhưng CHƯA chạm được trên main: lexer, parser, resolve và kiểm kiểu chưa phát ghi chú hay cảnh báo nào.
