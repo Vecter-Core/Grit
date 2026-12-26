@@ -606,3 +606,37 @@ fn unique_reference_behind_a_shared_one_cannot_be_taken_out() {
         "E0308",
     );
 }
+
+#[test]
+fn a_call_must_keep_the_implied_bounds_of_its_parameter_types() {
+    // thân `g` được dùng `'b: 'a` và `'a: 'c` (suy từ kiểu tham số) nên nơi gọi phải giữ cả hai; bỏ ở nơi gọi thì `h` trả ô cục bộ
+    attack(
+        "nơi gọi bỏ lời hứa ngầm của kiểu tham số",
+        "ƒ g<'a, 'b, 'c>(p0: &'b i32, p1: &'a &'b i32, p2: &'c &'a i32) → &'c i32 ! ∅ { p0 }\n\
+         ƒ h<'z>(x: &'z &'z i32) → &'z i32 ! ∅ { μl ≔ 1; g(&l, x, x) }",
+        "μv ≔ 1; a ≔ &v; o ≔ h(&a); μz ≔ *o;",
+        "E0404",
+    );
+}
+
+#[test]
+fn a_call_must_keep_the_implied_bounds_of_its_return_type() {
+    // `'a: 'c` chỉ suy từ kiểu TRẢ VỀ của `g`; bỏ ở nơi gọi thì `h` trả ô cục bộ
+    attack(
+        "nơi gọi bỏ lời hứa ngầm của kiểu trả về",
+        "ƒ g<'a, 'b, 'c>(p0: &'b i32, p1: &'a &'b i32) → (&'c i32, Option<&'c &'a i32>) ! ∅ { (p0, None) }\n\
+         ƒ h<'z>(x: &'z &'z i32) → &'z i32 ! ∅ { μl ≔ 1; g(&l, x).0 }",
+        "μv ≔ 1; a ≔ &v; o ≔ h(&a); μz ≔ *o;",
+        "E0404",
+    );
+}
+
+#[test]
+fn implied_bounds_are_closed_transitively() {
+    // `'c: 'a` chỉ có qua `'c: 'b` (từ `y`) rồi `'b: 'a` (từ `x`)
+    fine(
+        "bao đóng bắc cầu của implied bound",
+        "ƒ far<'a, 'b, 'c>(x: &'a &'b i32, y: &'b &'c i32) → &'a i32 ! ∅ { *y }",
+        "μv ≔ 1;",
+    );
+}
