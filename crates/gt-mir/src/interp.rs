@@ -100,6 +100,8 @@ pub struct Interp<'a> {
     frames: Vec<Frame>,
     next_id: usize,
     statics: BTreeMap<NodeId, usize>,
+    /// giá trị các `□` đã tính: hằng là thuần, nên tính lại chỉ tốn nhiên liệu (chuỗi hằng dùng nhau hai lần thì 2^n — FB-CONSTFUEL-1)
+    consts: BTreeMap<NodeId, V>,
     fuel: u64,
     /// bảng kiểu (impl) — cần để chạy gọi qua trait; không có thì gọi qua trait là `Bug`
     types: Option<&'a TypesOutput>,
@@ -146,6 +148,7 @@ impl<'a> Interp<'a> {
                 locals: Vec::new(),
                 env: (Vec::new(), Vec::new()),
             }],
+            consts: BTreeMap::new(),
             fuel,
             types: None,
             asserts: Vec::new(),
@@ -1502,10 +1505,13 @@ impl<'a> Interp<'a> {
                         Err(_) => return Err(Flow::Bug(format!("literal số thực lạ `{text}`"))),
                     }
                 }
-                // □ tính lại mỗi lần, ■ chỉ đọc sau khi khởi tạo thành công.
+                // □ tính một lần rồi sao giá trị, ■ chỉ đọc sau khi khởi tạo thành công.
                 Const::Item { node, .. } => {
                     if let Some(&slot) = self.statics.get(node) {
                         return self.get(0, slot, &[]);
+                    }
+                    if let Some(v) = self.consts.get(node) {
+                        return Ok(v.clone());
                     }
                     let Some(cb) = self
                         .mir
@@ -1518,7 +1524,10 @@ impl<'a> Interp<'a> {
                         )));
                     };
                     match self.run_env(cb, Vec::new(), (Vec::new(), Vec::new())) {
-                        Outcome::Value(v) => v,
+                        Outcome::Value(v) => {
+                            self.consts.insert(*node, v.clone());
+                            v
+                        }
                         Outcome::Abort(k) => return Err(Flow::Abort(k)),
                         Outcome::Exit(c) => return Err(Flow::Exit(c)),
                         Outcome::Bug(b) => return Err(Flow::Bug(b)),

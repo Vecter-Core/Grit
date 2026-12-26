@@ -1680,3 +1680,9 @@ Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc c
 - **Gốc:** (1) `TypeDb::contains_lang` bung mọi trường, không nhớ (2^tầng); (2) codegen hạ struct vô danh, IR văn bản in lặp toàn bộ cấu trúc và IR Guard cùng băm chứng thực đọc văn bản đó.
 - **Sửa:** nhớ kết quả theo `(ADT, độ sâu)`; struct hơn 64 ô lá được đặt tên (`%gt.big.N`). Quá trần đối tượng thì vẫn là lỗi sẵn có "kiểu quá lớn" ở `build` (V4-38, `check` vẫn xanh). Test: `gt-driver/tests/nested_generic_struct.rs`.
 - **Còn lại:** đối tượng dưới trần nhưng rất lớn (ví dụ 256 MB) vẫn dựng được rồi hết ngăn xếp lúc chạy (LLVM) hoặc hết bộ nhớ (thông dịch).
+
+## FB-CONSTFUEL-1 — thông dịch hết nhiên liệu vì tính lại `□` ở mỗi lần dùng (2026-12-26, đã sửa)
+
+Tìm thấy khi đo cỡ n, 2n: `□ C(i+1) ≔ C(i) +% C(i)` 28 tầng, `check` xanh, LLVM chạy xong, `run --backend=interpreter` thoát 71 (đo: 24 tầng 2,05 s; 28 tầng hết nhiên liệu). Gốc: `Const::Item` trong `gt-mir/src/interp.rs` chạy lại thân hằng mỗi lần. Sửa: nhớ giá trị theo nút hằng (chỉ khi tính xong). Test: `crates/gt-driver/tests/interp_const_reuse.rs`.
+
+Còn lại: chuỗi hơn 200 hằng phụ thuộc nối tiếp vẫn chạm giới hạn 200 khung đệ quy của thông dịch (mã 71), LLVM chạy được.
