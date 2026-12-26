@@ -1159,3 +1159,20 @@ fn help_is_accepted_after_any_command() {
         .expect("chạy");
     assert_eq!(code(&o), 3);
 }
+
+#[test]
+fn the_interpreter_says_it_has_no_io_and_is_not_an_internal_error() {
+    let d = scratch("interp_lacks");
+    let o = gritc()
+        .args(["run", "--backend=interpreter"])
+        .arg(write(
+            &d,
+            "main.gt",
+            r#"ƒ main() ! {io} { out ≔ root_out(); out.write_str("hi\n"); }"#,
+        ))
+        .output()
+        .expect("chạy");
+    assert_eq!(code(&o), 3, "{}", err(&o));
+    assert!(err(&o).contains("--backend=llvm"), "{}", err(&o));
+    assert!(!err(&o).contains("lỗi nội bộ"), "{}", err(&o));
+}
