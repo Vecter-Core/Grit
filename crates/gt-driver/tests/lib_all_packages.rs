@@ -117,7 +117,7 @@ fn run_library_sample(inputs: Vec<SourceInput>, packages: Vec<String>, src: Stri
     {
         use gt_driver::pipeline::{attestation, mir_dump};
         let att = attestation(&res, &mir_dump(res.open_gate().unwrap()));
-        let dir = lib_temp::TempDir::new("all");
+        let dir = lib_temp::TempDir::new(std::thread::current().name().unwrap_or("all"));
         let exe = dir.join("all.exe");
         gt_driver::native::build_exe_profile(
             res.open_gate().unwrap(),
@@ -179,4 +179,50 @@ fn libq_byte_search_checked_arithmetic_and_toml() {
         text: src.into(),
     });
     run_library_sample(inputs, vec![], src.into());
+}
+
+#[test]
+fn libt_unicode_and_quoted_fields() {
+    let mut inputs = Vec::new();
+    let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib");
+    for package in ["std", "strutil", "csv", "gritlex", "toml", "json"] {
+        collect(&lib.join(package).join("src"), &mut inputs);
+    }
+    inputs.push(SourceInput {
+        name: "bits.gt".into(),
+        text: "◈ ƒ one() → u64 ! ∅ { 1u64 }".into(),
+    });
+    let src = r##"ƒ main() → u64 ! {mem,div} {
+ ar ≔ Arena::new();
+ μv ≔ Vec::new(&ar);
+ csv::write_quoted_field_into(&!v,"".as_bytes());
+ csv::write_quoted_field_into(&!v,"abc".as_bytes());
+ csv::write_quoted_field_into(&!v,"a\"b".as_bytes());
+ ⎇ ¬v.as_slice().equals("\"\"\"abc\"\"a\"\"b\"".as_bytes()) { ⏎ bits::one(); } ⇝ { }
+ ⌥ toml::parse(&ar,"# header\r\n\n[t]\nx=1\ninvalid") { Err(e) ↦ { ⎇ e.row ≠ 5usize ∨ e.col ≠ 1usize { ⏎ 13u64; } ⇝ { } }, Ok(_) ↦ { ⏎ 14u64; } }
+ ⎇ ¬gritlex::is_xid_start(120u32) ∨ gritlex::is_xid_start(95u32) ∨ ¬gritlex::is_xid_continue(95u32) { ⏎ 2u64; } ⇝ { }
+ ⎇ ¬gritlex::is_xid_start(1072u32) ∨ gritlex::is_xid_start(769u32) ∨ ¬gritlex::is_xid_continue(769u32) { ⏎ 3u64; } ⇝ { }
+ ⎇ gritlex::unicode_script(120u32) ≠ Some(25usize) ∨ gritlex::unicode_script(1072u32) ≠ Some(8usize) { ⏎ 4u64; } ⇝ { }
+ ⎇ gritlex::is_xid_continue(1114112u32) ∨ ¬gritlex::unicode_script(55296u32).is_none() { ⏎ 5u64; } ⇝ { }
+ ⎇ ¬gritlex::is_nfc("é") ∨ ¬gritlex::is_nfkc("Việt") ∨ gritlex::is_nfkc("Ａ") { ⏎ 6u64; } ⇝ { }
+ decomposed ≔ [101u8,204u8,129u8];
+ bad ≔ [255u8];
+ ⎇ ¬strutil::from_utf8(&ar,&bad).is_none() ∨ strutil::from_utf8(&ar,"".as_bytes()) ≠ Some("") { ⏎ 9u64; } ⇝ { }
+ ⎇ strutil::from_utf8(&ar,"Việt".as_bytes()) ≠ Some("Việt") { ⏎ 10u64; } ⇝ { }
+ complex_ ≔ [195u8,170u8,204u8,163u8];
+ ⌥ strutil::from_utf8(&ar,&complex_) {
+   Some(s) ↦ { ⎇ gritlex::is_nfc(s) { ⏎ 11u64; } ⇝ { } },
+   None ↦ { ⏎ 12u64; }
+ }
+ ⌥ strutil::from_utf8(&ar,&decomposed) {
+   Some(t) ↦ { ⎇ gritlex::is_nfc(t) ∨ gritlex::is_nfkc(t) { ⏎ 7u64; } ⇝ { } },
+   None ↦ { ⏎ 8u64; }
+ }
+ 0u64
+}"##;
+    inputs.push(SourceInput {
+        name: "main.gt".into(),
+        text: src.into(),
+    });
+    run_library_sample(inputs, Vec::new(), src.into());
 }

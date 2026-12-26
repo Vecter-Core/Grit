@@ -129,7 +129,13 @@
 // Nối một ô, nhân đôi ngoặc. Với dấu phân cách hợp lệ, chỉ abort khi cấp phát.
 ◈ ƒ write_field_into<'a>(out: &!Vec<'a,u8>, s: &[u8], sep: u8) ! {mem} {
   need_separator(sep);
-  q ≔ needs_quotes(s,sep);
+  emit_field(out,s,needs_quotes(s,sep));
+}
+// Luôn bọc ngoặc kép và nhân đôi ngoặc trong ô, không phụ thuộc dấu phân cách.
+◈ ƒ write_quoted_field_into<'a>(out: &!Vec<'a,u8>, s: &[u8]) ! {mem} {
+  emit_field(out,s,true);
+}
+ƒ emit_field<'a>(out: &!Vec<'a,u8>, s: &[u8], q: bool) ! {mem} {
   ⎇ q { out.push(34u8); } ⇝ { }
   μi ≔ 0usize;
   ⟳ i < s.len() ↓ s.len() - i {
@@ -145,7 +151,7 @@
   μi ≔ 0usize;
   ⟳ i < parts.len() ↓ parts.len() - i {
     ⎇ i != 0usize { out.push(sep); } ⇝ { }
-    ⎇ parts.len() == 1usize ∧ parts[i].len() == 0usize { out.push(34u8); out.push(34u8); } ⇝ {
+    ⎇ parts.len() == 1usize ∧ parts[i].len() == 0usize { write_quoted_field_into(out,parts[i]); } ⇝ {
       write_field_into(out,parts[i],sep);
     }
     i ← i + 1usize;

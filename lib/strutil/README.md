@@ -8,6 +8,7 @@ Các hàm ghi nối tiếp vào `&!Vec<'a, u8>` để tái dùng bộ đệm và
 - `contains`, `count` và `replace_into` tìm từ trái sang phải, không chồng lấn. Mẫu rỗng khớp tại mọi ranh giới ký tự, kể cả cuối chuỗi.
 - `split_into` nối các lát mượn từ chuỗi vào `&!Vec<'a, &'b str>`, giữ phần rỗng. Với dấu tách rỗng, kết quả gồm một phần rỗng đầu, từng ký tự và một phần rỗng cuối. `join_into` đặt dấu phân cách giữa các phần.
 - `repeat_into` nối n bản sao. `pad_left_into` và `pad_right_into` đệm đến độ rộng tối thiểu theo số mã điểm, dùng dấu cách (32) nếu fill ≥ 128.
+- `from_utf8(&ar, b)` sao chép byte UTF-8 hợp lệ và giữ cả Text trong arena, trả `Option<&str>` mượn arena. Byte sai trả `None`. Hàm có hiệu ứng `{mem}`.
 - `char_count` đếm mã điểm. `decode_at` nhận vị trí byte, trả `Some((mã điểm u32, số byte usize))` tại byte đầu, còn lại trả `None`. Chưa có `char_at` do LB-2.
 
 ## Kiểm thử

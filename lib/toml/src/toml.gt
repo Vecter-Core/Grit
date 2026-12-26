@@ -62,9 +62,8 @@
   μsection ≔ s.slice(0usize, 0usize);
   μrow ≔ 0usize;
   μi ≔ 0usize;
-  μfuel ≔ b.len();
-  ⟳ i < b.len() ∧ fuel > 0usize ↓ fuel {
-    fuel ← fuel - 1;
+  n ≔ b.len();
+  ⟳ i < n ↓ n-i {
     row ← row + 1;
     j ≔ b.find_byte_or_end(i, 10u8);
     μk ≔ i;
