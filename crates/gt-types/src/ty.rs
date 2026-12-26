@@ -280,23 +280,31 @@ impl Ty {
         }
     }
 
-    /// Kiểu (dạng cây) có nhiều hơn `limit` nút không. Dừng ngay khi vượt, không duyệt hết cây.
+    /// Số nút của kiểu (dạng cây) nếu không quá `limit`, ngược lại `None`. Dừng ngay khi vượt, không duyệt hết cây.
     #[must_use]
-    pub fn larger_than(&self, limit: u32) -> bool {
+    pub fn nodes_within(&self, limit: u32) -> Option<u32> {
         fn walk(t: &Ty, left: &mut u32) -> bool {
             let Some(rest) = left.checked_sub(1) else {
-                return true;
+                return false;
             };
             *left = rest;
             match t {
-                Ty::Tuple(v) | Ty::Adt(_, v) => v.iter().any(|x| walk(x, left)),
+                Ty::Tuple(v) | Ty::Adt(_, v) => v.iter().all(|x| walk(x, left)),
                 Ty::Array(x, _) | Ty::Slice(x) | Ty::Ref(_, x) | Ty::RawPtr(_, x) => walk(x, left),
-                Ty::Fn(p, r, _) => p.iter().any(|x| walk(x, left)) || walk(r, left),
-                _ => false,
+                Ty::Fn(p, r, _) => p.iter().all(|x| walk(x, left)) && walk(r, left),
+                Ty::Int(_)
+                | Ty::Float(_)
+                | Ty::Bool
+                | Ty::Char
+                | Ty::Str
+                | Ty::Never
+                | Ty::Param(_)
+                | Ty::Infer(_)
+                | Ty::Err => true,
             }
         }
         let mut left = limit;
-        walk(self, &mut left)
+        walk(self, &mut left).then(|| limit - left)
     }
 
     /// Thay `Param` theo `map` (tra theo ParamId).

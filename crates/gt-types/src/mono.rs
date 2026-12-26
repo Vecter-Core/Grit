@@ -10,6 +10,8 @@ pub const MAX_INSTANCE_DEPTH: u32 = 64;
 /// Trần số nút kiểu của MỘT đối số instance: đệ quy đa hình nhân đôi kiểu (`f(&(x, x))`) cạn bộ nhớ rất lâu trước khi chạm
 /// [`MAX_INSTANCE_DEPTH`].
 const MAX_INSTANCE_NODES: u32 = 100_000;
+/// Trần TỔNG số nút kiểu của mọi instance: mỗi instance dưới trần riêng nhưng hàng nghìn instance mang kiểu lớn vẫn cạn bộ nhớ.
+const MAX_PROGRAM_TYPE_NODES: u64 = 2_000_000;
 /// Cận TỔNG số instance của một chương trình (khác ngưỡng độ sâu: chặn cả chương trình KHÔNG đệ quy nhưng lồng tham số kiểu để nổ
 /// số instance). Vượt ⇒ ĐỎ E0317.
 pub const MAX_PROGRAM_INSTANCES: usize = 10_000;
@@ -88,6 +90,7 @@ impl Env<'_> {
         }
         let mut reported: BTreeSet<NodeId> = BTreeSet::new();
         let mut capped = false;
+        let mut type_nodes = 0u64;
         while let Some(inst) = queue.pop() {
             let Some(ps) = params.get(&inst.node).cloned() else {
                 continue;
@@ -115,10 +118,17 @@ impl Env<'_> {
                     }
                     _ => continue,
                 };
-                if args
+                let mut nodes = 0u64;
+                let too_big = args
                     .iter()
-                    .any(|a| a.larger_than(MAX_INSTANCE_NODES) || a.depth() > MAX_INSTANCE_DEPTH)
-                {
+                    .any(|a| match a.nodes_within(MAX_INSTANCE_NODES) {
+                        Some(n) => {
+                            nodes += u64::from(n);
+                            a.depth() > MAX_INSTANCE_DEPTH
+                        }
+                        None => true,
+                    });
+                if too_big {
                     if reported.insert(callee) {
                         let name = bodies
                             .iter()
@@ -145,11 +155,16 @@ impl Env<'_> {
                 if generic_contracts.get(&callee) == Some(&ni.args.len())
                     && !ni.args.iter().any(|a| a.has_param() || a.has_infer())
                 {
-                    prelude.insert(ni);
+                    if prelude.insert(ni) {
+                        type_nodes += nodes;
+                    }
                 } else if params.contains_key(&callee) && seen.insert(ni.clone()) {
+                    type_nodes += nodes;
                     queue.push(ni);
                 }
-                if seen.len() + prelude.len() > MAX_PROGRAM_INSTANCES {
+                if seen.len() + prelude.len() > MAX_PROGRAM_INSTANCES
+                    || type_nodes > MAX_PROGRAM_TYPE_NODES
+                {
                     let at = bodies
                         .iter()
                         .find(|b| b.node == callee)
@@ -158,7 +173,7 @@ impl Env<'_> {
                         "E0317",
                         callee,
                         at,
-                        format!("chương trình sinh quá {MAX_PROGRAM_INSTANCES} instance sau đơn hình hoá (bùng nổ tổ hợp kiểu)"),
+                        format!("chương trình sinh quá {MAX_PROGRAM_INSTANCES} instance sau đơn hình hoá, hoặc kiểu của các instance cộng lại quá {MAX_PROGRAM_TYPE_NODES} nút (bùng nổ tổ hợp kiểu)"),
                     );
                     if let Some(i) = idx
                         && let Some(calls) = by_caller.get(&inst.node)

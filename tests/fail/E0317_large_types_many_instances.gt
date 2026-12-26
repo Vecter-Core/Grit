@@ -1,0 +1,18 @@
+// expect: fail E0317
+// note: mỗi đối số dưới trần nút của E0312 nhưng hàng nghìn instance cùng mang kiểu lớn: chặn theo TỔNG số nút (trước đó cạn bộ nhớ)
+ƒ a0<T>(x: &T) ! {div} { a1(&(x, x)); }
+ƒ a1<T>(x: &T) ! {div} { a2(&(x, x)); }
+ƒ a2<T>(x: &T) ! {div} { a3(&(x, x)); }
+ƒ a3<T>(x: &T) ! {div} { a4(&(x, x)); }
+ƒ a4<T>(x: &T) ! {div} { a5(&(x, x)); }
+ƒ a5<T>(x: &T) ! {div} { a6(&(x, x)); }
+ƒ a6<T>(x: &T) ! {div} { a7(&(x, x)); }
+ƒ a7<T>(x: &T) ! {div} { a8(&(x, x)); }
+ƒ a8<T>(x: &T) ! {div} { a9(&(x, x)); }
+ƒ a9<T>(x: &T) ! {div} { a10(&(x, x)); }
+ƒ a10<T>(x: &T) ! {div} { a11(&(x, x)); }
+ƒ a11<T>(x: &T) ! {div} { a12(&(x, x)); }
+ƒ a12<T>(x: &T) ! {div} { a13(&(x, x)); }
+ƒ a13<T>(x: &T) ! {div} { b(x, &1u64); }
+ƒ b<T, U>(x: &T, u: &U) ! {div} { b(x, &(u, 1u64)); b(x, &(u, 1u32)); }
+ƒ main() ! {div} { a0(&1u64); }
