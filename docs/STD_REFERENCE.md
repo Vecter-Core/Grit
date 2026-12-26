@@ -6,6 +6,7 @@
 ## Cách đọc
 - Chữ ký: `ƒ tên(tham số) → kiểu trả về ! hiệu-ứng [⊳ tiền-điều-kiện]`. Hiệu ứng `∅` = thuần; `{io}` = I/O (cần capability); `{mem}` = cấp phát Arena; `{div}` = có thể không dừng/thoát.
 - **abort**: cách chương trình dừng KHẨN CẤP (mã thoát 70) khi vi phạm — `overflow` (số học tràn), `bounds` (chỉ số/lát ngoài biên), `precondition` (`⊳` bị vi phạm), `slice_range`, `io_error`, `arg_out_of_range`, `fuel_exhausted`, `cast_lossy`. "không" = hàm toàn phần.
+- `{detach}` và `{poly}` là hiệu ứng NỘI BỘ của prelude: mã người dùng viết vào chữ ký bị E1002. Hàm gọi `spawn` chỉ khai hiệu ứng của worker truyền vào (vd `{lock(L)}`, `{io}`); gọi `Mutex::with` khai `lock(L)` và hiệu ứng của hàm truyền vào.
 - Hàm **prelude** có sẵn không cần nhập. Hàm của gói **`std`** là gói Rig `lib/std`: `rig new` tự thêm; tên tự do phải gọi `std::tên` (`std::HashMap::new`, `std::fmt_u64`); phương thức trên kiểu có sẵn (`Vec`, `[u8]`, `str`, `Option`, …) dùng được ngay khi gói std có trong đồ thị.
 - Mọi tham chiếu đến `Arena`: `Vec<'a, T>`/`Text<'a>` giữ `&'a Arena` CHIA SẺ; phần tử `Vec` phải không cần drop (`Copy`): E0318.
 - Mã lỗi giải thích ở `docs/errors/` và `docs/spec/error_codes.md`.
