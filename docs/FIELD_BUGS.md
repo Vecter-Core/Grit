@@ -1647,7 +1647,7 @@ Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc c
 - **Mức:** fail-closed (ICE, mã thoát 2). `check` xanh, `run --backend=llvm` đúng. Không nhận sai.
 - **Tái hiện:** `ƒ need<T: S>(e: &T) → u32 ! ∅ ⊳ e.ok() { 1u32 }` rồi `need(&w)`, chạy `--backend=interpreter`.
 - **Gốc:** kiểm lúc chạy là lời gọi tới thân hợp đồng (nút riêng); `gt-mir/src/interp.rs` tra tham số kiểu theo nút đó nên được danh sách rỗng và không thế được `T`. LLVM tra theo `sig_node`.
-- **Sửa:** thông dịch cũng tra theo `sig_node`. Test: `gt-driver/tests/interp_contract_generics.rs`.
+- **Sửa:** thông dịch cũng tra theo `sig_node`. Cùng gốc: hợp đồng tạo giá trị cần huỷ có chứa `T` báo "drop glue của kiểu chưa cụ thể". Test: `gt-driver/tests/interp_contract_generics.rs`.
 
 ## FB-POSTGEN-1 — `⊲` trên phương thức của impl generic không dựng được bằng LLVM (2026-12-26, đã sửa)
 - **Mức:** fail-closed. `check` xanh, `run`/`build` (LLVM, `--checks=all`) báo "số đối số kiểu (0) không khớp số tham số (1)". `--checks=proven` và thông dịch vẫn chạy. Không nhận sai.

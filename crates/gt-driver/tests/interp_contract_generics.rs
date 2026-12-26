@@ -159,3 +159,17 @@ fn a_postcondition_on_a_method_of_a_generic_impl_builds_and_is_checked() {
         }
     }
 }
+
+#[test]
+fn a_contract_may_drop_a_value_whose_type_holds_a_type_parameter() {
+    // Bộ (D, T, u64) tạo trong hợp đồng phải được huỷ với `T` đã thế
+    let f = "▢ D { v: u64 }\n⊐ Drop for D { ƒ drop(&!self) ! ∅ { } }\n\
+             ƒ pre<T: Copy>(t: T, n: u64) → u32 ! ∅ ⊳ (D { v: 1u64 }, t, n).2 > 0u64 { 1u32 }\n\
+             ƒ post<T: Copy>(t: T, n: u64) → u32 ! ∅ ⊲ (D { v: 1u64 }, t, n).2 > 0u64 { 1u32 }\n";
+    for name in ["pre", "post"] {
+        expect(
+            &format!("{f}{}", main_call(&format!("{name}(true, 2u64)"))),
+            true,
+        );
+    }
+}
