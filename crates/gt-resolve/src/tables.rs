@@ -865,8 +865,15 @@ impl Tables {
                 at,
             } => {
                 let span = seg_spans.get(base + at).copied().unwrap_or(Span::new(0, 0));
-                let path = self.defs[container.index()].path.clone();
-                let msg = format!("`{path}` không có thành viên `{name}`");
+                let full = &self.defs[container.index()].path;
+                // module giả của prelude là chuyện trong: người dùng viết `core::…`
+                let path = full.strip_prefix("$prelude::").unwrap_or(full);
+                let how = if path == "core" && name == "sqrt" {
+                    "; căn bậc hai là phương thức: `x.sqrt()`"
+                } else {
+                    ""
+                };
+                let msg = format!("`{path}` không có thành viên `{name}`{how}");
                 if let Some(d) = self.mk("E0201", file, span, msg) {
                     self.push("E0201", d.with_span_label("không tìm thấy"), site);
                 }
