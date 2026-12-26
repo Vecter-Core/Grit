@@ -1690,3 +1690,9 @@ Còn lại: chuỗi hơn 200 hằng phụ thuộc nối tiếp vẫn chạm gi�
 ## FB-GUARDPRINT-1 — `build` tăng bậc hai theo số hàm vì IR Guard in từng lệnh (2026-12-26, đã sửa)
 
 Đo cỡ n, 2n: chuỗi 200/400/800/1600 hàm có hợp đồng `build` 0,63/1,47/4,00/20,35 s; `perf` cho thấy đa phần là `print_to_string` từng lệnh, mỗi lần LLVM dựng bảng số ô cho cả module. Guard nay in module một lần rồi cắt theo lệnh (lệch số thì in từng lệnh như cũ). Sau sửa: 0,52/0,92/2,31/3,92 s. Đối chiếu trên 291 chương trình `tests/pass`: khác nhau duy nhất ở số ô metadata, không lần nào phải quay về in từng lệnh. Test: `instruction_texts_match_printing_each_instruction`.
+
+## FB-OBLIGENV-1 — `check` tăng nhanh theo độ dài MỘT hàm (2026-12-26, CHƯA sửa; thuộc `gt-oblig`)
+
+`perf`: phần lớn thời gian là sao chép, so và huỷ `Env` (`BTreeMap` các khúc khoảng) cho mỗi khối; biến đã chết không được bỏ khỏi `Env`, nên chi phí ≈ số khối × số biến.
+- 200/400/800/1600 lời gọi `s ← s +% g(S_i { .. })` trong một hàm (kèm n struct): `check` 0,21/0,54/1,95/8,8 s (bậc hai).
+- 200/400/800 biến có `Drop` tự viết, mỗi biến kèm một `⏎` sớm: `check` 1,34/10,3/>60 s, bộ nhớ 174/589 MB (bậc ba: MIR đã là bậc hai vì mỗi lối thoát huỷ mọi biến còn sống, nhân với cỡ `Env`). Chương trình nhân tạo; chưa thấy trong `tests/`, `examples/`.
