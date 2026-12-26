@@ -20,7 +20,7 @@ Bảng liệt kê các thư mục có `rig.toml`. Compiler nạp riêng prelude 
 | numfmt | Định dạng số nguyên và số thực thập phân cố định | std | lib_numfmt.rs, lib_logstat.rs | 5 |
 | random | SplitMix64, PCG32 và xáo trộn | bitops | lib_random.rs | 8 |
 | std | So sánh, chuyển đổi số, chuỗi và cấu trúc dữ liệu | — | std_lib.rs, std2_lib.rs, std_slab.rs, std_bufout.rs, std_f64_fmt.rs, std_f64_parse.rs | 152 |
-| strutil | Tìm, tách, ghép chuỗi và đọc UTF-8 | std | lib_strutil.rs, lib_logstat.rs | 18 |
+| strutil | Tìm, tách từ theo khoảng trắng ASCII, ghép chuỗi và đọc UTF-8 | std | lib_strutil.rs, lib_logstat.rs | 19 |
 | table | Căn cột văn bản Unicode | std | lib_table.rs | 4 |
 | toml | Đọc bảng TOML và tra giá trị theo đường dẫn | std, json | lib_all_packages.rs | 10 |
 

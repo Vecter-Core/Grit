@@ -83,4 +83,4 @@ name = "strutil"
 version = "0.1.0"
 source = "path"
 deps = ["std"]
-hash = "sha256:6c270b6573b7be6f85d3511cba72f34ac854c25463b4bf246be039edd629df56"
+hash = "sha256:42a3e3cfd849ced1b49e06d711a067f6f303297fb4eecf6490064bbc1b7dc44f"

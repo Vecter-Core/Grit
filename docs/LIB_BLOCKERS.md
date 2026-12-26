@@ -646,3 +646,10 @@ GLEX gom đầu ra vào Vec rồi gọi write_bytes một lần.
 ƒ words(b: &str) ! ∅ { b.split_ascii_whitespace(); }
 ƒ main() ! ∅ { }
 ```
+
+**WORDS 2026-12-26 · ĐÃ CÓ API thư viện cho chuỗi.** Gọi
+`strutil::split_ascii_whitespace_into(&!out, s)` để nối các từ mượn từ
+`s` vào Vec. Hàm có hiệu ứng `{mem}`, bỏ các phần rỗng và giữ VT trong từ.
+Mẫu gọi phương thức ở trên vẫn ngoài phạm vi API này. Gvm đọc lát byte,
+chỉ tách ở tab hoặc dấu cách và giữ phần còn lại để kiểm tra toán hạng.
+Dùng trực tiếp hàm mới sẽ tách thêm ở FF và CR bên trong dòng.

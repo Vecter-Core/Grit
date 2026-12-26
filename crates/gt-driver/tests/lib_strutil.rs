@@ -240,3 +240,69 @@ fn run(#[cfg(feature = "llvm")] dir: &lib_temp::TempDir, src: &str, seed: usize,
         .and_then(|v| v.parse::<u64>().ok());
     assert_eq!(got, Some(want), "#{seed}: MIR ≠ mô hình\n{src}");
 }
+
+#[test]
+fn strutil_words_oracle() {
+    #[cfg(feature = "llvm")]
+    let dir = lib_temp::TempDir::new("strutil_words_oracle");
+    let mut rng = Rng(987654321);
+    let alphabet = "abc09界é🙂\t\n\x0b\x0c\r  \u{a0}\u{2003}"
+        .chars()
+        .collect::<Vec<_>>();
+    let mut cases = vec![
+        String::new(),
+        "\t\n\x0c\r ".into(),
+        " a\tb\nc\x0cd\re f\x0bg ".into(),
+        "界\u{a0}🙂\u{2003}é".into(),
+    ];
+    for _ in 0..2048 {
+        cases.push(
+            (0..rng.below(48))
+                .map(|_| alphabet[rng.below(alphabet.len() as u64) as usize])
+                .collect(),
+        );
+    }
+    // | phân cách ca và từ trong dữ liệu đóng gói. # đánh dấu từng lần nối.
+    let mut expected = Vec::new();
+    for s in &cases {
+        expected.push("#");
+        expected.extend(s.split_ascii_whitespace());
+    }
+    let data = cases.join("|");
+    let want = expected.join("|");
+    let src = format!(
+        r##"ƒ main() → u64 ! {{mem}} {{
+  μar ≔ Arena::new();
+  μrows ≔ Vec::new(&ar);
+  μactual ≔ Vec::new(&ar);
+  μexpected ≔ Vec::new(&ar);
+  strutil::split_into(&!rows,{data:?},"|");
+  strutil::split_into(&!expected,{want:?},"|");
+  inputs ≔ rows.as_slice();
+  ⎇ inputs.len() != {n}usize {{ ⏎ 0u64; }} ⇝ {{ }}
+  μi ≔ 0usize;
+  ⟳ i < inputs.len() ↓ inputs.len() - i {{
+    actual.push("#");
+    strutil::split_ascii_whitespace_into(&!actual,inputs[i]);
+    i ← i + 1usize;
+  }}
+  xs ≔ actual.as_slice();
+  ys ≔ expected.as_slice();
+  ⎇ xs.len() != ys.len() {{ ⏎ 0u64; }} ⇝ {{ }}
+  μj ≔ 0usize;
+  ⟳ j < xs.len() ↓ xs.len() - j {{
+    ⎇ xs[j] != ys[j] {{ ⏎ 0u64; }} ⇝ {{ }}
+    j ← j + 1usize;
+  }}
+  1u64
+}}"##,
+        n = cases.len()
+    );
+    run(
+        #[cfg(feature = "llvm")]
+        &dir,
+        &src,
+        987654321,
+        false,
+    );
+}
