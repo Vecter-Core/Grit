@@ -15,7 +15,8 @@ Phát hiện (thoát 1):
   BACKEND  LLVM và thông dịch thoát khác nhau
   ICE      lỗi nội bộ (thoát 2, 3, 101 hoặc chết vì tín hiệu)
   FUEL     (chỉ bộ recursion) chương trình được nhận mà cạn nhiên liệu: xem tay, đệ quy luỹ thừa cũng ra mã này
-Cạn nhiên liệu hoặc quá giờ ở các bộ khác được đếm riêng (`fuel`, `timeout`), không coi là phát hiện.
+Cạn nhiên liệu hoặc quá giờ ở lần chạy `--checks=all` được đếm riêng (`fuel`, `timeout`), không coi là phát hiện; chỉ `proven`
+(hoặc LLVM) không kết thúc trong khi bên kia kết thúc thì là phát hiện.
 `--baseline` (bộ recursion): bỏ qua chương trình bản cũ đã nhận, chỉ soi phần mới được nhận.
 LLVM cần `GRIT_LLVM_LIB_DIR` và `GRIT_RT_LIB` như khi chạy `gritc run`; tắt bằng `--llvm-every 0`.
 """
@@ -23,7 +24,7 @@ import argparse, collections, glob, os, random, shutil, subprocess, sys, tempfil
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FUEL, ABORT, TIMEOUT = 71, 70, "timeout"
+FUEL, ABORT, RED, TIMEOUT = 71, 70, 1, "timeout"
 FINDINGS = ("DIFF", "BACKEND", "ICE", "FUEL")
 
 
@@ -322,8 +323,13 @@ def classify(check, run, mains, llvm):
         proven = run(main, "interpreter", "proven")
         if is_ice(every[0]) or is_ice(proven[0]):
             return "ICE", f"main {i} interp {every[0]} {proven[0]}"
+        if every[0] == proven[0] == RED:
+            continue  # main này bị bác: không chạy gì, không tính là đã so
+        stuck = (FUEL, TIMEOUT)
+        if every[0] not in stuck and proven[0] in stuck:
+            return "DIFF", f"main {i} interp all {every[0]} proven {proven[0]}"
         seen |= {every[0], proven[0]}
-        if FUEL in (every[0], proven[0]) or TIMEOUT in (every[0], proven[0]):
+        if every[0] in stuck:
             continue
         if not same(every, proven):
             return "DIFF", f"main {i} interp all {every[0]} proven {proven[0]}"
@@ -332,12 +338,14 @@ def classify(check, run, mains, llvm):
                 native = run(main, "llvm", checks)
                 if is_ice(native[0]):
                     return "ICE", f"main {i} llvm {checks} {native[0]}"
-                if native[0] != TIMEOUT and native[0] != every[0]:
+                if native[0] != every[0]:  # thông dịch đã chạy xong, nên bản máy quá giờ cũng là lệch
                     return "BACKEND", f"main {i} llvm {checks} {native[0]} interp {every[0]}"
     if TIMEOUT in seen:
         return "timeout", ""
     if FUEL in seen:
         return "fuel", ""
+    if not seen:
+        return "red", ""
     return "ok-abort" if ABORT in seen else "ok", ""
 
 def classify_recursion(check, run, mains, baseline):

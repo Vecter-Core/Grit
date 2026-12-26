@@ -53,6 +53,17 @@ class Classify(unittest.TestCase):
             self.assertEqual(classify({self.ALL: (0, ""), self.PROVEN: (code, "")}), "ICE", code)
             self.assertEqual(classify({self.ALL: (0, ""), ("llvm", "all"): (code, "")}), "ICE", code)
 
+    def test_a_run_that_stops_ending_only_on_one_side_is_reported(self):
+        for stuck in (71, diff_fuzz.TIMEOUT):
+            for done in (0, 70):
+                self.assertEqual(classify({self.ALL: (done, ""), self.PROVEN: (stuck, "")}), "DIFF", (done, stuck))
+                table = {self.ALL: (done, ""), ("llvm", "proven"): (diff_fuzz.TIMEOUT, "")}
+                self.assertEqual(classify(table), "BACKEND", done)
+
+    def test_a_main_rejected_by_gritc_is_not_counted_as_a_clean_run(self):
+        self.assertEqual(classify({self.ALL: (1, "")}), "red")
+        self.assertEqual(classify({self.ALL: (1, ""), self.PROVEN: (0, "v")}), "DIFF")
+
     def test_fuel_and_timeout_are_counted_apart(self):
         self.assertEqual(classify({self.ALL: (71, ""), self.PROVEN: (70, "")}), "fuel")
         self.assertEqual(classify({self.ALL: (diff_fuzz.TIMEOUT, "")}), "timeout")
