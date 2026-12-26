@@ -1259,3 +1259,11 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - CI đầy đủ xanh trên `4152b7d1`, đã lên `main`. CHƯA KIỂM: Windows/COFF.
 - Oracle động trên mã §15.4 (`4152b7d1`, VPS, `GT_ORACLE_PROGRAMS=600000`): 8/8 test qua; 600 000 chương trình, 21 319 975 khoản vay theo dõi; chấp nhận và sạch 269 365; **âm tính giả 0**; từ chối và có vi phạm 306 936; từ chối nhưng sạch 23 699 (8,09% số sạch).
 - So vi sai NLL/Polonius trên mã §15.4 (feature `research-polonius`, VPS, `GT_POLO_PROGRAMS=100000`): 8/8 test qua. 100 000 chương trình ngẫu nhiên giống hệt (NLL từ chối mà oracle sạch: 3 926); 100 000 chương trình nhắm mục tiêu: Polonius nhận thêm 5 729, vi phạm 0, báo thêm lỗi 0; NLL nhận mà oracle thấy vi phạm: 0.
+
+## 2026-12-26 — DOGH, LIBT và lô kiểm sau §15.4
+
+- DOGH (Codex viết, Claude kiểm): `apps/gvm`, máy ảo ngăn xếp viết bằng Grit; đối chiếu 2 000 chương trình ngẫu nhiên với Python ở dev và release-o2, khớp hết. Không thấy trình biên dịch nhận sai.
+- LIBT (Codex viết, Claude kiểm): rà `docs/LIB_BLOCKERS.md`; thêm `strutil::from_utf8`, `csv::write_quoted_field_into`, XID/Script/NFC/NFKC trong `gritlex`. So `is_nfc`/`is_nfkc` với `unicodedata` 15.1 trên 29 000 chuỗi sinh ngẫu nhiên: 0 lệch.
+- Hai phiên không chạy test app: `std` đổi băm làm 18 `rig.lock` lệch và `platform_tests.py` đỏ; đã sinh lại khoá và bổ sung danh sách. Sau đó: 13 app khớp, `rig` 129 đạt/3 bỏ qua, capstone XANH, cổng nhẹ Linux GREEN. CHƯA KIỂM: cổng đầy đủ, Windows.
+- Đọc chéo §15.4 (Codex bị bộ lọc của OpenAI từ chối nên Claude tự làm): bộ sinh `Cell` lồng trong struct, enum, generic, 4 cách ghi; 11 807 ca cố ghi tham chiếu chết đều E0404, 11 807 ca đối chứng đều được nhận. Chưa gồm `Mutex`, `Vec`, kiểu đệ quy, trait.
+- Trên `8f3bef75` (VPS): `field_facts_oracle` 100 000 chương trình (61 747 xanh, 38 253 đỏ, 26 969 xanh-không-kiểm, 8 835 s) và `post_paths_oracle` 500 000 (179 908 chứng minh, 291 421 giữ kiểm, 5 405 s): test qua.
