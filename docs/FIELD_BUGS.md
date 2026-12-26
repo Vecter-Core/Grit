@@ -1731,3 +1731,7 @@ Thông báo nói về "cận dưới của bước giảm", không chỉ ra rằ
 ## FB-E0902SELF-1 — E0902 "đối số không sao chép được" không nói đối số nào (2026-12-26, CHƯA sửa; `gt-oblig`)
 
 Phương thức `ƒ next(&!self, n: u64) … ⊳ n > 0u64`, gọi `rng.next(x)` khi chưa chứng minh được `x > 0`: E0902 gạch cả lời gọi; đối số gây ra là `self` (`&!`), không được nêu.
+
+## FB-CHECKSLOW-1 — `check` chậm khi kiểu lớn đi qua nhiều chỗ gọi hoặc nhiều instance (2026-12-26, CHƯA sửa)
+
+Đo trên `e917d1af`, mọi ca xanh và không cạn bộ nhớ: 3 000 chỗ gọi `g(&x)` với `x` kiểu bộ 65 535 nút: `check` 30 giây; 122 instance, mỗi cái một kiểu 16 384 nút (sát trần tổng 2 000 000): 67 giây. Chưa tìm gốc; nghi do kiểu lưu dạng cây bị sao chép ở mỗi chỗ gọi.
