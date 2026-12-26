@@ -1660,3 +1660,9 @@ Nguồn: bộ sinh ngẫu nhiên so `all` với `proven`; một ca làm `gritc c
 - **Phát hiện:** rà việc đã duyệt mà chưa làm. M4 nhận range `char` làm đối tượng for-in (`semantics.md` §20-§21), M5 báo E9901 "lặp trên range không phải số nguyên chưa hỗ trợ ở M5". Fail-closed, không chấp nhận sai.
 - **Sửa:** M5 đếm bằng `u32` rồi ép lại `char`, bước đếm nhảy 0xD7FF → 0xE000. Ép MIR `u32 → char` mới (codegen LLVM, glirgen) chỉ M5 sinh; `u32 as char` trong mã người dùng vẫn E0301. Vòng vẫn dừng theo cấu trúc: biến đếm tăng ngặt và không vượt cận trên.
 - **Test:** `gt-driver/tests/for_char_range.rs` (đỏ E9901 trước sửa; mô hình là range `char` của Rust, gồm hai phía khoảng surrogate và 60 range ngẫu nhiên; thông dịch và exe ba hồ sơ), `tests/pass/for_char_range.gt`.
+
+## FB-MONO-SIZE-1 — đệ quy đa hình nhân đôi kiểu làm compiler cạn bộ nhớ (2026-12-26, đã sửa)
+- **Triệu chứng:** `ƒ f<T>(x: &T) ! {div} { f(&(x, x)); }` làm `gritc check` cạn bộ nhớ (hơn 8 GB) thay vì E0312. Ngưỡng E0312 chỉ đo độ lồng (64), mà cỡ kiểu là 2^độ-lồng.
+- **Sửa:** trần 100 000 nút kiểu cho mỗi đối số instance (`gt-types/mono.rs`), cùng mã E0312.
+- **Test:** `tests/fail/E0312_type_doubling.gt`.
+

@@ -1,0 +1,4 @@
+// expect: fail E0312
+// note: mỗi tầng đệ quy NHÂN ĐÔI kiểu đối số: ngưỡng độ sâu (64) không đủ, phải chặn theo CỠ kiểu (trước đó compiler cạn bộ nhớ)
+ƒ f<T>(x: &T) ! {div} { f(&(x, x)); }
+ƒ main() ! {div} { f(&1u64); }

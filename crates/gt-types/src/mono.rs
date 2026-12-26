@@ -7,6 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Ngưỡng độ lồng kiểu của tham số instance (đệ quy đa hình → E0312).
 pub const MAX_INSTANCE_DEPTH: u32 = 64;
+/// Trần số nút kiểu của MỘT đối số instance: đệ quy đa hình nhân đôi kiểu (`f(&(x, x))`) cạn bộ nhớ rất lâu trước khi chạm
+/// [`MAX_INSTANCE_DEPTH`].
+const MAX_INSTANCE_NODES: u32 = 100_000;
 /// Cận TỔNG số instance của một chương trình (khác ngưỡng độ sâu: chặn cả chương trình KHÔNG đệ quy nhưng lồng tham số kiểu để nổ
 /// số instance). Vượt ⇒ ĐỎ E0317.
 pub const MAX_PROGRAM_INSTANCES: usize = 10_000;
@@ -112,7 +115,10 @@ impl Env<'_> {
                     }
                     _ => continue,
                 };
-                if args.iter().any(|a| a.depth() > MAX_INSTANCE_DEPTH) {
+                if args
+                    .iter()
+                    .any(|a| a.larger_than(MAX_INSTANCE_NODES) || a.depth() > MAX_INSTANCE_DEPTH)
+                {
                     if reported.insert(callee) {
                         let name = bodies
                             .iter()
@@ -122,7 +128,7 @@ impl Env<'_> {
                             "E0312",
                             callee,
                             bodies.iter().find(|b| b.node == callee).map_or(gt_span::Span::new(0, 0), |b| b.sig.span),
-                            format!("đệ quy đa hình: `{name}` sinh instance lồng sâu hơn {MAX_INSTANCE_DEPTH} mức (vô hạn instance)"),
+                            format!("đệ quy đa hình: `{name}` sinh instance lồng sâu hơn {MAX_INSTANCE_DEPTH} mức hoặc có kiểu quá {MAX_INSTANCE_NODES} nút (vô hạn instance)"),
                         );
                         if let Some(i) = idx
                             && callee == inst.node

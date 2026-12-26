@@ -280,6 +280,25 @@ impl Ty {
         }
     }
 
+    /// Kiểu (dạng cây) có nhiều hơn `limit` nút không. Dừng ngay khi vượt, không duyệt hết cây.
+    #[must_use]
+    pub fn larger_than(&self, limit: u32) -> bool {
+        fn walk(t: &Ty, left: &mut u32) -> bool {
+            let Some(rest) = left.checked_sub(1) else {
+                return true;
+            };
+            *left = rest;
+            match t {
+                Ty::Tuple(v) | Ty::Adt(_, v) => v.iter().any(|x| walk(x, left)),
+                Ty::Array(x, _) | Ty::Slice(x) | Ty::Ref(_, x) | Ty::RawPtr(_, x) => walk(x, left),
+                Ty::Fn(p, r, _) => p.iter().any(|x| walk(x, left)) || walk(r, left),
+                _ => false,
+            }
+        }
+        let mut left = limit;
+        walk(self, &mut left)
+    }
+
     /// Thay `Param` theo `map` (tra theo ParamId).
     #[must_use]
     pub fn subst(&self, map: &dyn Fn(ParamId) -> Option<Ty>) -> Ty {
