@@ -110,6 +110,22 @@
   ⎇ sep.len() == 0usize { out.push(s.slice(s.len(), s.len())); } ⇝ { }
 }
 
+// Nối các từ không rỗng. Chỉ cắt ở byte ASCII nên luôn giữ biên UTF-8.
+◈ ƒ split_ascii_whitespace_into<'a, 'b>(out: &!Vec<'a, &'b str>, s: &'b str) ! {mem} {
+  b ≔ s.as_bytes();
+  μstart ≔ 0usize;
+  μi ≔ 0usize;
+  ⟳ i < b.len() ↓ b.len() - i {
+    x ≔ b[i];
+    ⎇ x == 9u8 ∨ x == 10u8 ∨ x == 12u8 ∨ x == 13u8 ∨ x == 32u8 {
+      ⎇ start < i { out.push(s.slice(start, i)); } ⇝ { }
+      start ← i + 1usize;
+    } ⇝ { }
+    i ← i + 1usize;
+  }
+  ⎇ start < i { out.push(s.slice(start, i)); } ⇝ { }
+}
+
 // Chèn sep giữa các phần. {mem}, chỉ abort khi cấp phát thất bại.
 ◈ ƒ join_into<'a>(out: &!Vec<'a, u8>, parts: &[&str], sep: &str) ! {mem} {
   μi ≔ 0usize;
@@ -253,4 +269,13 @@
 ◈ ƒ pad_right_bytes_into<'a>(out: &!Vec<'a, u8>, b: &[u8], width: usize, fill: u8) ! {mem} {
   out.extend_from_slice(b);
   padding_bytes_(out, b, width, fill);
+}
+
+// Sao chép UTF-8 vào arena và giữ cả Text ở đó để lát sống theo arena.
+// None nếu byte không hợp lệ, chỉ abort khi cấp phát thất bại.
+◈ ƒ from_utf8<'a>(a: &'a Arena, b: &[u8]) → Option<&'a str> ! {mem} {
+  ⌥ Text::from_utf8(a,b) {
+    Some(t) ↦ Some(a.alloc(t).as_str()),
+    None ↦ None
+  }
 }

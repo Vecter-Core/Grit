@@ -1,0 +1,9 @@
+[package]
+name = "gvm"
+edition = 2
+version = "0.1.0"
+
+[dependencies]
+std = { path = "../../lib/std" }
+args = { path = "../../lib/args" }
+intmath = { path = "../../lib/intmath" }

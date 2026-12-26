@@ -1,0 +1,228 @@
+⊔ Op { Push, Pop, Dup, Add, Sub, Mul, Div, Jump, Zero, Call, Ret, Print, Skip }
+⊐ Copy for Op { }
+⊐ Eq for Op { }
+
+⊏ Branch { ƒ targeted(&self) → bool ! ∅; }
+⊐ Branch for Op {
+  ƒ targeted(&self) → bool ! ∅ {
+    *self == Op::Jump ∨ *self == Op::Zero ∨ *self == Op::Call
+  }
+}
+
+▢ Inst { op: Op, line: usize, value: i64, dest: usize }
+⊐ Copy for Inst { }
+
+ƒ fail(out: &Cap<Out>, line: usize, msg: &str) → ! ! {io,div} {
+  out.write_str("line ");
+  out.write_u64(line as u64);
+  out.write_str(": ");
+  out.write_str(msg);
+  out.write_str("\n");
+  core::exit(1u32)
+}
+
+ƒ decode(w: &[u8]) → Option<Op> ! ∅ {
+  ⎇ w.equals("push".as_bytes()) { ⏎ Some(Op::Push); } ⇝ { }
+  ⎇ w.equals("pop".as_bytes()) { ⏎ Some(Op::Pop); } ⇝ { }
+  ⎇ w.equals("dup".as_bytes()) { ⏎ Some(Op::Dup); } ⇝ { }
+  ⎇ w.equals("add".as_bytes()) { ⏎ Some(Op::Add); } ⇝ { }
+  ⎇ w.equals("sub".as_bytes()) { ⏎ Some(Op::Sub); } ⇝ { }
+  ⎇ w.equals("mul".as_bytes()) { ⏎ Some(Op::Mul); } ⇝ { }
+  ⎇ w.equals("div".as_bytes()) { ⏎ Some(Op::Div); } ⇝ { }
+  ⎇ w.equals("jmp".as_bytes()) { ⏎ Some(Op::Jump); } ⇝ { }
+  ⎇ w.equals("jz".as_bytes()) { ⏎ Some(Op::Zero); } ⇝ { }
+  ⎇ w.equals("call".as_bytes()) { ⏎ Some(Op::Call); } ⇝ { }
+  ⎇ w.equals("ret".as_bytes()) { ⏎ Some(Op::Ret); } ⇝ { }
+  ⎇ w.equals("print".as_bytes()) { ⏎ Some(Op::Print); } ⇝ { }
+  None
+}
+
+ƒ valid(w: &[u8]) → bool ! ∅ {
+  μi ≔ 0usize;
+  ⟳ i < w.len() {
+    c ≔ w[i];
+    ⎇ ¬(c ≥ 65u8 ∧ c ≤ 90u8 ∨ c ≥ 97u8 ∧ c ≤ 122u8 ∨ c == 95u8 ∨ i > 0 ∧ c ≥ 48u8 ∧ c ≤ 57u8) {
+      ⏎ false;
+    } ⇝ { }
+    i ← i+1;
+  }
+  w.len() > 0
+}
+
+ƒ assemble(b: &[u8], code: &!Vec<Inst>, out: &Cap<Out>) ! {mem,io,div} {
+  ar ≔ Arena::new();
+  μlabels ≔ std::HashMap::new(&ar);
+  μrefs ≔ Vec::new(&ar);
+  μpos ≔ 0usize;
+  μline ≔ 0usize;
+  ⟳ pos < b.len() ↓ b.len()-pos {
+    line ← line+1;
+    end ≔ b.find_byte_or_end(pos,10u8);
+    raw ≔ &b[pos..end];
+    pos ← end+1;
+    s ≔ (&raw[0usize..raw.find_byte_or_end(0usize,35u8)]).trim_ascii();
+    n ≔ s.len();
+    ⎇ n == 0 { ⊡; } ⇝ { }
+    ⎇ s[n-1] == 58u8 {
+      key ≔ std::Bytes { b: &s[0usize..n-1] };
+      ⎇ ¬valid(key.b) { fail(out,line,"label"); } ⇝ { }
+      ⎇ ¬labels.get(&key).is_none() { fail(out,line,"duplicate"); } ⇝ { }
+      labels.insert(key,code.len());
+      ⊡;
+    } ⇝ { }
+    cut ≔ std::min(s.find_byte_or_end(0usize,32u8),s.find_byte_or_end(0usize,9u8));
+    arg ≔ (&s[cut..n]).trim_ascii();
+    op ≔ ⌥ decode(&s[0usize..cut]) {
+      Some(k) ↦ k, None ↦ { fail(out,line,"opcode") },
+    };
+    μvalue ≔ 0i64;
+    ⎇ op == Op::Push {
+      value ← ⌥ arg.parse_i64() {
+        Ok(x) ↦ x, Err(_) ↦ { fail(out,line,"integer") },
+      };
+    } ⇝ {
+      ⎇ op.targeted() {
+        ⎇ ¬valid(arg) { fail(out,line,"label"); } ⇝ { }
+        refs.push((code.len(),std::Bytes { b: arg }));
+      } ⇝ {
+        ⎇ arg.len() > 0 { fail(out,line,"operand"); } ⇝ { }
+      }
+    }
+    code.push(Inst { op: op, line: line, value: value, dest: 0usize });
+  }
+  μi ≔ 0usize;
+  count ≔ refs.len();
+  ⟳ i < count {
+    r ≔ refs[i];
+    ⌥ labels.get(&r.1) {
+      Some(pc) ↦ { code[r.0].dest ← pc; },
+      None ↦ { fail(out,code[r.0].line,"undefined"); },
+    }
+    i ← i+1;
+  }
+}
+
+// Đánh dấu cả địa chỉ trở về của call. Không gộp qua đích nhảy.
+ƒ optimize(src: &[Inst], dst: &!Vec<Inst>) ! {mem,div} {
+  ar ≔ Arena::new();
+  μlive ≔ Vec::new(&ar);
+  μentry ≔ Vec::new(&ar);
+  μindex ≔ Vec::new(&ar);
+  n ≔ src.len();
+  μi ≔ 0usize;
+  ⟳ i ≤ n {
+    live.push(false);
+    entry.push(false);
+    index.push(0usize);
+    i ← i+1;
+  }
+  μwork ≔ Vec::new(&ar);
+  work.push(0usize);
+  ⟳ {
+    p ≔ ⌥ work.pop() { Some(x) ↦ x, None ↦ { ⊠; } };
+    ⎇ p == n ∨ live[p] { ⊡; } ⇝ { }
+    live[p] ← true;
+    t ≔ src[p];
+    ⎇ t.op.targeted() {
+      entry[t.dest] ← true;
+      work.push(t.dest);
+    } ⇝ { }
+    ⎇ t.op ≠ Op::Jump ∧ t.op ≠ Op::Ret { work.push(p+1); } ⇝ { }
+  }
+  i ← 0;
+  ⟳ i < n ↓ n-i {
+    index[i] ← dst.len();
+    ⎇ live[i] {
+      t ≔ src[i];
+      ⎇ t.op == Op::Push ∧ i+1 < n ∧ ¬entry[i+1] ∧ src[i+1].op == Op::Pop {
+        // Skip giữ số dòng của lệnh thứ hai để báo hết bước chính xác.
+        dst.push(Inst { op: Op::Skip, line: t.line, value: 0i64, dest: src[i+1].line });
+        i ← i+1;
+      } ⇝ { dst.push(t); }
+    } ⇝ { }
+    i ← i+1;
+  }
+  index[n] ← dst.len();
+  i ← 0;
+  size ≔ dst.len();
+  ⟳ i < size {
+    t ≔ dst[i];
+    ⎇ t.op.targeted() { dst[i].dest ← index[t.dest]; } ⇝ { }
+    i ← i+1;
+  }
+}
+
+ƒ take<T: Copy>(stack: &!Vec<T>, line: usize, out: &Cap<Out>) → T ! {io,div} {
+  ⌥ stack.pop() {
+    Some(x) ↦ x,
+    None ↦ fail(out,line,"underflow"),
+  }
+}
+
+ƒ execute(code: &[Inst], out: &Cap<Out>) ! {io,mem,div} {
+  ar ≔ Arena::new();
+  μdata: Vec<i64> ≔ Vec::new(&ar);
+  μcalls: Vec<usize> ≔ Vec::new(&ar);
+  μpc ≔ 0usize;
+  μleft ≔ 10000usize;
+  ⟳ pc < code.len() ↓ left {
+    t ≔ code[pc];
+    l ≔ t.line;
+    ⎇ left == 0 { fail(out,l,"steps") } ⇝ { }
+    left ← left-1;
+    pc ← pc+1;
+    ⌥ t.op {
+      Op::Skip ↦ {
+        ⎇ left == 0 { fail(out,t.dest,"steps") } ⇝ { }
+        left ← left-1;
+      },
+      Op::Push ↦ { data.push(t.value); },
+      Op::Jump ↦ { pc ← t.dest; },
+      Op::Call ↦ { calls.push(pc); pc ← t.dest; },
+      Op::Ret ↦ { pc ← take(&!calls,l,out); },
+      Op::Zero ↦ { ⎇ take(&!data,l,out) == 0 { pc ← t.dest; } ⇝ { } },
+      Op::Print ↦ { out.write_i64(take(&!data,l,out)); out.write_str("\n"); },
+      Op::Pop ↦ { take(&!data,l,out); },
+      Op::Dup ↦ {
+        top ≔ take(&!data,l,out);
+        data.push(top);
+        data.push(top);
+      },
+      _ ↦ {
+        rhs ≔ take(&!data,l,out);
+        lhs ≔ take(&!data,l,out);
+        result_ ≔ ⌥ t.op {
+          Op::Add ↦ lhs +? rhs,
+          Op::Sub ↦ lhs -? rhs,
+          Op::Mul ↦ lhs *? rhs,
+          _ ↦ ⌥ intmath::checked_div_i64(lhs,rhs) {
+            Ok(q) ↦ Some(q),
+            Err(e) ↦ ⌥ e {
+              intmath::DivError::Zero ↦ fail(out,l,"zero"),
+              intmath::DivError::Overflow ↦ None,
+            },
+          },
+        };
+        ⌥ result_ { Some(v) ↦ { data.push(v); }, None ↦ { fail(out,l,"overflow"); } }
+      },
+    }
+  }
+}
+
+ƒ main() ! {io,mem,div} {
+  env ≔ root_env();
+  fs ≔ root_fs();
+  out ≔ root_out();
+  ar ≔ Arena::new();
+  μargv ≔ Vec::new(&ar);
+  args::collect(&env,&!argv);
+  ⎇ argv.len() ≠ 1 ∧ ¬(argv.len() == 2 ∧ argv[1] == "--raw") { core::exit(2u32); } ⇝ { }
+  b ≔ ⌥ fs.open(argv[0]) { Ok(f) ↦ f.bytes(), Err(_) ↦ core::exit(2u32) };
+  μcode ≔ Vec::new(&ar);
+  assemble(b,&!code,&out);
+  ⎇ argv.len() == 2 { execute(code.as_slice(),&out); } ⇝ {
+    μfast ≔ Vec::new(&ar);
+    optimize(code.as_slice(),&!fast);
+    execute(fast.as_slice(),&out);
+  }
+}

@@ -747,11 +747,11 @@
 
 // `x` dạng chữ như `format!("{:?}", x)` của Rust (`NaN`, `inf`, `-inf`, `0.0`, `-0.0`, `1e16`, `0.1`, `1.5e-7`, …) trong `buf_[0..len]`; trả `len` (≤ 24)
 ◈ ƒ fmt_f64(buf_: &![u8; 32], x: f64) → usize ! ∅ {
-  bits ≔ x.to_bits();
-  ef ≔ (bits / 4503599627370496u64) % 2048u64;
-  fr ≔ bits % 4503599627370496u64;
+  bits_ ≔ x.to_bits();
+  ef ≔ (bits_ / 4503599627370496u64) % 2048u64;
+  fr ≔ bits_ % 4503599627370496u64;
   μp ≔ 0usize;
-  ⎇ bits >= 9223372036854775808u64 ∧ ¬(ef == 2047u64 ∧ fr != 0u64) { buf_[0usize] ← 45u8; p ← 1usize; } ⇝ { }
+  ⎇ bits_ >= 9223372036854775808u64 ∧ ¬(ef == 2047u64 ∧ fr != 0u64) { buf_[0usize] ← 45u8; p ← 1usize; } ⇝ { }
   ⎇ ef == 2047u64 {
     ⎇ fr != 0u64 { buf_[0usize] ← 78u8; buf_[1usize] ← 97u8; buf_[2usize] ← 78u8; 3usize } ⇝ {
       buf_[p] ← 105u8; buf_[p + 1usize] ← 110u8; buf_[p + 2usize] ← 102u8; p + 3usize

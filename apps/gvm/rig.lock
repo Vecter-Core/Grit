@@ -1,0 +1,30 @@
+# rig.lock — tạo bởi `rig lock`; KHÔNG sửa tay. Băm nội dung từng gói; lệch ⇒ rig từ chối build.
+version = 1
+
+[[package]]
+name = "args"
+version = "0.1.0"
+source = "path"
+deps = ["std"]
+hash = "sha256:701a76f9b3db983d88b226f1c18f502ff2c3eee486d647e246cbc892396f2fb8"
+
+[[package]]
+name = "gvm"
+version = "0.1.0"
+source = "root"
+deps = ["args", "intmath", "std"]
+hash = "sha256:0cefcabb93f6fee9e6c522c526059ad95894a5c5796a916fcc63eb67134290db"
+
+[[package]]
+name = "intmath"
+version = "0.1.0"
+source = "path"
+deps = ["std"]
+hash = "sha256:db3804a764600c8e6e55d24d43d63034366b55656b43f38cc9474278ab40f33c"
+
+[[package]]
+name = "std"
+version = "0.1.0"
+source = "path"
+deps = []
+hash = "sha256:342b344d4f86732299e406683f45c273ed7237d7b6cc8448557e95453f2bef2c"

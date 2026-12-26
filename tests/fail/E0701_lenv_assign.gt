@@ -1,0 +1,2 @@
+// expect: fail E0701
+ƒ walk<'a>(μv: Vec<'a, i64>, a: &'a Arena) ! {mem} { μi ≔ 0usize; ⟳ i < v.len() { v ← Vec::new(a); i ← i+1; } }

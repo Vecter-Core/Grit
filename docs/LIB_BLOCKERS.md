@@ -1,6 +1,32 @@
 # Vướng mắc thư viện
 
+**LIBT · 2026-12-26 · `8f3bef75`** (cây hiện tại, HEAD tại `origin/main30`). Các khối lỗi cũ bên dưới là lịch sử. Kết quả LIBT phân biệt mẫu gốc với cách gọi thay thế. Số sau lệnh là exit code. Tên tệp quan trọng vì D7. Dùng thư mục mới cho mỗi mẫu, chép các nguồn được ghi kèm vào cùng thư mục. Đường dẫn tương đối trong lệnh kiểm tính từ `/tmp/libt8`.
+
+```sh
+source /root/codex-tasks/env.sh
+export CARGO_TARGET_DIR=/tmp/libt8/build
+export PATH="$CARGO_TARGET_DIR/debug:$PATH" GRIT_RT_LIB="$CARGO_TARGET_DIR/release/libgt_rt.a"
+flock /tmp/cargo.lock cargo build -p gt-driver -p rig --features llvm
+flock /tmp/cargo.lock cargo build --release --manifest-path runtime/gt-rt/Cargo.toml
+```
+
+Cả hai lệnh dựng trả 0. Chạy từ gốc kho sau khi sửa thư viện và tách thư mục tạm theo tên test để hai luồng không xóa object của nhau.
+
+```sh
+flock /tmp/cargo.lock cargo test -p gt-driver --features llvm --test lib_all_packages --test lib_csv --test lib_strutil --test std_f64_fmt -- --test-threads=2
+```
+
+Exit 0, lần lượt 3/3, 2/2, 1/1 và 3/3. Test `libt_unicode_and_quoted_fields` chạy cả MIR và LLVM với module bits, CSV, TOML, chuyển UTF-8 và Unicode.
+
+Thứ tự ảnh hưởng của phần còn phụ thuộc ngôn ngữ, từ cao xuống thấp (đường dẫn mã dưới đây tính từ `crates/`).
+
+1. **Cao**. D7 có thể làm hỏng cả đồ thị khi thêm gói (LB-1, DOGF.5). Chứng minh dừng có thể chặn vòng lặp hợp lệ trong mã xử lý dữ liệu (DOGF.2, GLEX.2, LIBO, DOGG.2). Rust cho phép che tên cục bộ trong các ví dụ này và không yêu cầu chứng minh dừng cho `while`.
+2. **Vừa**. Thiếu phép dựng char và ghi byte tùy ý ra stderr (LB-2, LB-3). Trả lát từ Text cục bộ cần thêm cấp phát để giữ Text (LB-5).
+3. **Thấp**. Suy kiểu, mượn lại, edition và cú pháp chia có kiểm đều có cách viết ngắn hợp lệ (GLEX.3, LIBO, DOGG.1 và DOGG.4).
+
 ## LB-1 Tên gói mới có thể làm gói KHÁC (kể cả std) không biên dịch được nếu gói kia có tên cục bộ trùng
+
+**LIBT · CÒN D7, ĐÃ HẾT với std + bits.** `gritc check bits` trên std gốc trả 1 E0205. Đổi biến trong `fmt_f64` thành `bits_`, `gritc check fixedbits` trả 0 với cùng bits.gt. Quy tắc vẫn ở `gt-resolve/src/walk.rs::check_shadow`, xem DOGF.5.
 
 - Ngày 2026-12-19, commit nền f5f04345.
 - Muốn nạp gói bits cùng std. Tái hiện từ gốc kho trong thư mục mới, exit 1.
@@ -23,6 +49,9 @@ error[E0205]: biến `bits` che khuất tên cấp module (item, nhập hoặc p
 - Phân loại GIỚI HẠN ĐÃ BIẾT (thiết kế D7).
 
 ## LB-2 strutil::char_at — thiếu phép chuyển mã điểm sang char
+
+**LIBT · CÒN.** `gritc check scalar/main.gt` trả 1 E0301, `gritc check convert/main.gt` trả 1 E0201. Rust có `char::from_u32` loại surrogate và giá trị trên U+10FFFF. Grit kiểm ép kiểu tại `gt-types/src/check/expr.rs::cast`, phân giải đường dẫn ở `gt-resolve/src/walk.rs::resolve_path_inner`. `decode_at` chỉ trả số và độ dài.
+
 - Ngày 2026-12-19, commit nền 63e23f9d.
 - Muốn trả Option<char> từ mã điểm hợp lệ của decode_at.
 - Tái hiện bằng `target/debug/gritc check /tmp/scalar.gt` (exit 1)
@@ -44,6 +73,9 @@ error[E0201]: tên `char` chưa được định nghĩa
 - Phân loại THIẾU TÍNH NĂNG.
 
 ## LB-3 Cap<ErrOut> không có write_bytes
+
+**LIBT · CÒN.** `gritc check err/main.gt` trả 1 E0309. Rust có `Write::write_all` trên stderr. `gt-types/src/traits.rs::lookup_method` tra phương thức của kiểu nhận, prelude không khai báo bản này. Đường hạ ghi byte hiện có ở `gt-codegen-llvm/src/lower.rs` và `gt-glirgen/src/body.rs`. Chuyển UTF-8 không bảo toàn mọi dãy byte.
+
 - Ngày 2026-12-24, commit nền 2499cbaf. Gặp khi viết apps/logstat (`--fingerprint` ghi một dòng dựng trong Vec ra stderr).
 - `Cap<Out>` có `write_bytes`, `Cap<ErrOut>` chỉ có `write_u64` và `write_str` (lib/core/prelude.gt).
 ```gt
@@ -56,6 +88,9 @@ error[E0309]: không có phương thức `write_bytes` cho kiểu này
 - Đề xuất thêm `write_bytes` cho `Cap<ErrOut>` (cần hạ xuống ở hai backend và hợp đồng TCB). Phân loại THIẾU TÍNH NĂNG.
 
 ## LB-4 Không suy `'a: 'g` từ `&'g G<'a>`
+
+**LIBT · ĐÃ HẾT.** `gritc check view/main.gt` và `gritc check nested/main.gt` đều trả 0 cho hai mẫu nguyên văn. Không còn E0404 ở hai chiều đã nêu.
+
 - Ngày 2026-12-24, commit nền 2499cbaf. Muốn trả lát mượn từ Vec nằm trong struct đang được mượn. Rust nhận bản tương đương.
 ```gt
 ▢ G<'a> { v: Vec<'a, u8> }
@@ -79,6 +114,9 @@ error[E0404]: tham chiếu có region 'a bị dùng ở nơi cần 'g: chữ ký
 - Phân loại TỪ CHỐI OAN hoặc giới hạn thiết kế (chủ dự án phân loại), mức "có cách né". Fail-closed.
 
 ## LB-5 Không lấy được `&'a str` từ byte qua Text
+
+**LIBT · CÒN với mẫu gốc, ĐÃ HẾT nhu cầu trả lát.** `gritc check word/main.gt` trả 1 E0404. Thay bằng `a.alloc(t).as_str()`, `gritc check alloc/main.gt` trả 0. Dùng `strutil::from_utf8(a,b)` để nhận `Option<&'a str>`. Byte được sao chép và arena giữ thêm Text. Rust cũng không cho trả `String::as_str()` từ biến cục bộ, nhưng có `str::from_utf8` mượn trực tiếp đầu vào. Grit theo dõi khoản mượn tại `gt-borrowck/src/check.rs::report_conflict` và `check_return`.
+
 - Ngày 2026-12-24, commit nền 2499cbaf.
 ```gt
 ƒ word<'a>(a: &'a Arena, b: &[u8]) → &'a str ! {mem} {
@@ -93,6 +131,13 @@ error[E0404]: `t` không sống đủ lâu
 - Đề xuất: `Text::into_str(self) → &'a str`. Phân loại THIẾU TÍNH NĂNG.
 
 ## LIBO 2026-12-24 — độ dài của trường trong biểu thức giảm
+
+**LIBT · CÒN với Vec.** `gritc check vec/main.gt` trả 1 E0702. Lưu độ dài trước vòng (`gritc check cache.gt`) hoặc đổi trường thành lát (`gritc check len.gt`) đều trả 0. Xem `gt-term/src/lib.rs::field_len_term` và `term`.
+
+- **CÒN** theo edition. `gritc check try/main.gt` trả 1 E0101, thêm `--edition=2` trả 0. Rust cho truyền lỗi bằng `?` trên Result. Xem `gt-lexer/src/lexer.rs::lex_with_edition`.
+- **CÒN** khi truyền tham chiếu khả biến. `gritc check ref/main.gt` trả 1 E0301, nay gợi ý đúng `&*x`. `gritc check reborrow.gt` trả 0. Rust tự ép `&mut T` sang `&T` tại đối số, xem `gt-types/src/check/call.rs::call` phía Grit.
+- **CÒN** nếu thiếu std. `gritc check extend/main.gt` trả 1 E0309, nay gợi ý thêm std. `gritc check extended` với std trả 0. Rust có sẵn phương thức trên Vec, Grit cần nạp triển khai ở std (`gt-types/src/traits.rs::lookup_method`).
+
 
 `gritc check minlibo.gt` trả 1 với mẫu sau.
 
@@ -129,6 +174,8 @@ cp lib/std/src/*.gt "$d/"
 ```
 
 ### 1. E0702 ngay cả khi giảm bộ đếm bằng hằng
+
+**LIBT · ĐÃ HẾT.** `gritc check step` và `gritc check moved` đều trả 0 với std, kể cả khi giảm trước lời gọi.
 
 Gặp khi quét các token số và chuỗi trong `tomlq/src/decimal.gt`. Mẫu rút gọn
 vẫn bị từ chối khi dùng Result và gán lại chỉ số.
@@ -175,6 +222,8 @@ trả sớm, hoặc chỉ ra điểm mất thông tin khi không chứng minh đ
 
 ### 2. E0702 trong vòng tách dòng dù find_byte_or_end có hậu điều kiện
 
+**LIBT · CÒN với biểu thức gốc, ĐÃ HẾT nhu cầu dùng fuel.** Vòng đã chuyển sang lib/toml. Trích ba tệp ứng dụng bằng `git show 470a5d10:apps/tomlq/src/<tệp>` (main, lex, decimal), thêm std và json hiện tại rồi áp dụng sed bên dưới. `gritc check old` trả 1 E0702. Với tomlq, std, json và toml của cây nền, áp dụng sed cho toml.gt, `gritc check current` cũng trả 1 E0702. Chẩn đoán báo vượt giới hạn theo dõi 24 biến tại `gt-term/src/lib.rs::check_termination`. Giữ nguyên thân, lưu `n ≔ b.len()` rồi dùng `i < n ↓ n-i` trả 0. Đã áp dụng vào `toml::read`. `python3 apps/check_app.py tomlq --gritc /tmp/libt8/build/debug/gritc` trả 0, khớp 638/638 ca.
+
 Trong `tomlq/src/main.gt` chỉ cần đổi biến thể và bỏ bộ đếm phụ.
 Đoạn chính của vòng bị từ chối như sau.
 
@@ -220,6 +269,8 @@ một byte kể cả LF. Nên chỉ rõ nhánh nào mất cận dưới của j.
 
 ### 3. E0702 khi xs là str
 
+**LIBT · ĐÃ HẾT.** `gritc check str` với std trả 0 khi dùng trực tiếp `s.len()-i`.
+
 Thông báo có nhắc xs.len() nhưng không nói rõ kiểu nào dùng được.
 
 ```gt
@@ -246,6 +297,8 @@ hoặc gợi ý đặt biến cục bộ ngay trong chẩn đoán.
 
 ### 4. Lát byte không có contains như Vec
 
+**LIBT · ĐÃ HẾT nhu cầu tìm byte.** `gritc check contains` trả 1 E0301 vì `contains` nhận lát con. `gritc check byte` với `contains_byte(97u8)` trả 0. Cả hai nạp std. Rust dùng `slice.contains(&97u8)`.
+
 Gặp khi kiểm tra tập byte hợp lệ trong `tomlq/src/decimal.gt`.
 
 ```gt
@@ -266,6 +319,8 @@ Dùng `¬"abc".as_bytes().find_byte(0usize,97u8).is_none()`.
 Nên có contains cho lát byte hoặc gợi ý find_byte.
 
 ### 5. E0205 khi tên tham số trùng tên tệp module
+
+**LIBT · CÒN D7, ĐÃ HẾT lỗi mô tả.** `gritc check lists` trả 1 E0205, nay ghi rõ tên module suy từ lists.gt. Đổi tham số thành stack, cùng lệnh trả 0. Xem LB-1.
 
 Gặp khi tách phần danh sách của mdhtml. Riêng mẫu này lưu vào
 `$d/lists.gt` và ghi `ƒ main() ! ∅ {}` vào `$d/main.gt`.
@@ -290,6 +345,8 @@ khai báo cũ chỉ vào dòng đầu tệp, có thể là chú thích. Nên ghi
 tên module suy từ đường dẫn.
 
 ### 6. Một ô CSV rỗng duy nhất thành dòng trống
+
+**LIBT · ĐÃ HẾT ở API ghi hàng và ghi có ngoặc.** `gritc build csv -o csv.exe` rồi `./csv.exe | od -An -tx1` trả 0, vẫn ra `0a 22 20 61 20 22 0a` với hàm ghi ô mặc định. Dùng `write_record_into` cho hàng một ô hoặc `write_quoted_field_into` mới để buộc bao nháy khi tự ghép hàng.
 
 Trong minisql, Python csv.writer ghi hai nháy cho hàng một ô rỗng,
 còn csv::write_field_into không biết độ rộng hàng. Trường có khoảng
@@ -333,6 +390,8 @@ riêng hàng một ô rỗng trong tài liệu CSV.
 
 ### 1. sheet cần chia i64 có kiểm tra
 
+**LIBT · ĐÃ HẾT ở thư viện, CÒN lỗi cú pháp.** `gritc check div/main.gt` và bản thêm `--edition=2` cùng trả 1 E0101 (lần lượt do edition và thiếu biểu thức). `intmath::checked_div_i64` đã phân biệt Zero và Overflow, kiểm trong `libq_byte_search_checked_arithmetic_and_toml`. Rust dùng `i64::checked_div` trả None cho cả hai. Grit tách token ở `gt-lexer/src/lexer.rs`, phân tích toán hạng ở `gt-parser/src/exprs.rs::parse_primary`.
+
 Lưu vào `/tmp/div.gt`.
 
 ```gt
@@ -373,6 +432,8 @@ Sau +?, -?, *? tôi thử /?. Chuyển edition theo gợi ý vẫn lỗi cú ph�
 
 ### 2. graphq quét ma trận với cận tích
 
+**LIBT · CÒN với tích.** `gritc check prod/main.gt` trả 1 E0701, nay gợi ý đặt tên cận. `gritc check min.gt` với `size ≔ n*n` trả 0. Xem `gt-term/src/lib.rs::inferred_candidates` và `bound_hint`. Tách cận không loại nguy cơ tràn u8.
+
 Lưu vào `/tmp/min.gt`.
 
 ```gt
@@ -397,6 +458,8 @@ gritc: phán quyết red; 1 lỗi, 0 cảnh báo, 2 ghi chú; backend: interpret
 Đổi n*n thành n thì qua. Đặt size ≔ n*n trước vòng rồi dùng i < size cũng qua. Nên gợi ý đặt tên cận bất biến khi đã có phép so sánh trong điều kiện.
 
 ### 3. graphq quét hàng đợi với cận là trường
+
+**LIBT · ĐÃ HẾT.** `gritc check field/main.gt` trả 0 với `i < s.n`.
 
 Lưu vào `/tmp/field.gt`.
 
@@ -424,6 +487,8 @@ gritc: phán quyết red; 1 lỗi, 0 cảnh báo, 0 ghi chú; backend: interpret
 
 ### 4. Rig yêu cầu edition dạng số
 
+**LIBT · CÒN theo thiết kế.** `rig check` trong gói tối thiểu có src/main.gt trả 11 với chuỗi, không có mã E, trả 0 với số 2. Cargo nhận edition dạng chuỗi năm, Rig kiểm số trần tại `rig/src/project.rs`.
+
 Lưu vào `/tmp/dogg-rig/rig.toml`.
 
 ```toml
@@ -446,6 +511,8 @@ rig: /tmp/dogg-rig/rig.toml: dòng 3: `edition` phải là số nguyên dương 
 Bỏ tên hoặc phiên bản sẽ gặp lỗi thiếu trường trước. Dùng edition = 2 theo ADR, rig check qua. Nên dùng đúng dạng số trong đề bài. apps/check_app.py trước đây bỏ qua khóa này khi gom nguồn, nên graphq gặp E0101 với cú pháp edition 2. Đã truyền edition của gói gốc cho gritc build.
 
 ### 5. sheet quét lại toàn bảng khi phụ thuộc ngược
+
+**LIBT · ĐÃ HẾT vòng quét cũ.** Gom std và apps/sheet/src, `gritc build sheet --profile=release-o2 -o sheet.exe`, `./sheet.exe two` đều trả 0 và hai giá trị là 1. `./sheet.exe chain >out`, `python3 apps/sheet/reference.py /tmp/libt8/chain >/tmp/libt8/ref.out` (từ gốc kho) và `cmp out ref.out` trả 0 trên 2.574 ô. Mã hiện tại dùng stack. Không có binary cũ trong phép đo này, CHƯA KIỂM lại thời gian cũ.
 
 Hai dòng là đủ để buộc cách duyệt cũ chạy lượt thứ hai. Bỏ một dòng thì hết phụ thuộc ngược.
 
@@ -491,6 +558,8 @@ Cả hai tiến trình trả 0. Thời gian giây từng lượt đo bằng time
 
 ## LIBQ 2026-12-25
 
+**LIBT · ĐÃ HẾT.** `gritc check item/main.gt` trả 0 với literal chuỗi rỗng nguyên văn.
+
 Khi lưu tiêu đề bảng TOML, `/tmp/gritc-lo7 check /tmp/lqmin.gt` trả 1,
 E0404 tại literal Item, đòi 'a sống lâu hơn 'static. Dùng
 `key: s.slice(0usize, 0usize)` để hai chuỗi cùng mượn nguồn.
@@ -507,10 +576,14 @@ E0404 tại literal Item, đòi 'a sống lâu hơn 'static. Dùng
 
 ## GLEX 2026-12-25
 
+**LIBT · ĐÃ HẾT cho tra cứu và kiểm chuẩn.** Với hai tệp chỉ chứa các byte mô tả bên dưới, `gritc check mix.gt` và `gritc check mark.gt` trả 1, lần lượt E1203 và E1204 kèm E0101 vì token đứng ngoài item. Gom std, gritlex và apps/glex/src, `gritc build glex --edition=2 --profile=release-o2 -o newlex` trả 0. `./newlex mix.gt` và `./newlex mark.gt` trả 0, in E1203 và E1204 ở 1:1. Đã thêm `is_xid_start`, `is_xid_continue`, `unicode_script`, `is_nfc`, `is_nfkc` trong gritlex. Đối chiếu XID_Start, XID_Continue và Script với ICU 74 trên 1.114.112 giá trị từ 0 tới 0x10FFFF (đòi None cho Script của surrogate), 0 sai khác. Đối chiếu hai phép kiểm chuẩn với unicodedata 15.0.0 trên 56.780 chuỗi, 0 sai khác. CHƯA KIỂM toàn bộ tổ hợp Unicode. Xem [dữ liệu và giới hạn](../lib/gritlex/README.md).
+
 1. Thiếu API XID, script, NFC/NFKC trong các gói đã dùng. Chỉ với `xа` (chữ thứ hai U+0430)
 đã phải biết script để trả E1203. `e` và U+0301 liền nhau phải trả E1204, nhưng không thể
 cấm mọi dấu kết hợp. Gói gritlex mang theo bảng sinh từ ICU/Python và tra cứu bằng Grit.
 Hai rủi ro là lệch phiên bản Unicode và kiểm NFC chưa đầy đủ cho chuỗi dấu phức tạp.
+
+**LIBT · CÒN.** `gritc check walk/main.gt` trả 1 E0702. Chỉ thêm `⊲ result > i` vẫn trả 1 E0702. Giữ hậu điều kiện và dùng `j ≔ step(i); i ← j;`, `gritc check contract.gt` trả 0. Xem `gt-term/src/lib.rs::check_termination`.
 
 2. Đi theo con trỏ byte do hàm trả về. Mẫu rút gọn dưới đây chạy
 `/tmp/gritc-lo7 check /tmp/gxmini.gt` trả E0702, exit 1. Trình kiểm tra không suy ra
@@ -523,6 +596,8 @@ bước tăng qua lời gọi. Trong bộ quét dùng vòng với điều kiện
   ⟳ i < n ↓ n-i { i ← step(i); }
 }
 ```
+
+**LIBT · CÒN.** `gritc check stack` với std trả 1 E0301, sau khi ghi `μv: Vec<Item>` trả 0. Rust cũng có thể đòi chú thích khi đọc trường trước khi xác định kiểu. Xem `gt-types/src/check/expr.rs::field`.
 
 3. Kiểu phần tử của ngăn xếp phải có trước lần đọc trường. Mẫu sau đặt cùng std,
 `gritc check` trả E0301 tại `v[0].x`, exit 1. Thay `μv` bằng `μv: Vec<Item>` thì exit 0.
@@ -538,8 +613,43 @@ bước tăng qua lời gọi. Trong bộ quét dùng vòng với điều kiện
 }
 ```
 
+**LIBT · Đối chiếu GLEX.** `python3 apps/glex/compare.py /tmp/libt8/newlex /tmp/libt8/dump 1` và lệnh tương tự với 2 đều trả 0. Mỗi edition khớp 1.945 tệp và 2.000 đột biến. Dựng dump bằng rustc từ `crates/gt-lexer/examples/dump.rs` với thư viện debug của lần dựng này. CHƯA KIỂM lại tỷ lệ thời gian với Rust release.
+
 Đo cả CLI trên 1.888 tệp ngày 2026-12-25 bằng `apps/glex/compare.py`, Grit release-o2,
 Rust release, cùng máy, mỗi tệp một tiến trình. Edition 1 mất 5,078 s so với 3,349 s
 (1,52 lần), edition 2 mất 5,992 s so với 3,280 s (1,83 lần). Mỗi edition đo một lượt,
 gồm khởi động, đọc tệp và thu stdout. Chưa tách riêng chi phí lexer.
 GLEX gom đầu ra vào Vec rồi gọi write_bytes một lần.
+
+## DOGH 2026-12-26
+
+1. Duyệt Vec chỉ đọc vẫn cần tách độ dài ra biến riêng. Mẫu độc lập
+   dưới đây chạy `gritc check` trả E0701, exit 1. Thay điều kiện bằng
+   `n ≔ v.len(); ⟳ i < n` thì exit 0. Gặp ở hai lượt sửa địa chỉ trong
+   gvm. Rust cho viết trực tiếp `while i < v.len()` hoặc `for x in v`.
+
+```gt
+ƒ walk(v: &Vec<i64>) ! ∅ {
+  μi ≔ 0usize;
+  ⟳ i < v.len() { i ← i+1; }
+}
+ƒ main() ! ∅ { }
+```
+
+2. Tách lệnh và toán hạng theo khoảng trắng. Gvm phải tìm riêng tab và
+   dấu cách bằng hai lần `find_byte_or_end`, lấy min rồi trim. Rust có
+   `str::split_ascii_whitespace()`, với byte có thể dùng
+   `b.split(u8::is_ascii_whitespace).filter(|s| !s.is_empty())`.
+   Mẫu sau đặt cạnh std và strutil, `gritc check` trả E0309, exit 1.
+
+```gt
+ƒ words(b: &str) ! ∅ { b.split_ascii_whitespace(); }
+ƒ main() ! ∅ { }
+```
+
+**WORDS 2026-12-26 · ĐÃ CÓ API thư viện cho chuỗi.** Gọi
+`strutil::split_ascii_whitespace_into(&!out, s)` để nối các từ mượn từ
+`s` vào Vec. Hàm có hiệu ứng `{mem}`, bỏ các phần rỗng và giữ VT trong từ.
+Mẫu gọi phương thức ở trên vẫn ngoài phạm vi API này. Gvm đọc lát byte,
+chỉ tách ở tab hoặc dấu cách và giữ phần còn lại để kiểm tra toán hạng.
+Dùng trực tiếp hàm mới sẽ tách thêm ở FF và CR bên trong dòng.

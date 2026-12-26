@@ -1,0 +1,2 @@
+// expect: fail E0701
+ƒ walk(v: &Vec<i64>) ! {mem} { μi ≔ 0usize; ⟳ i < v.len() { i ← 0usize; } }

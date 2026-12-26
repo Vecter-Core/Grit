@@ -13,11 +13,11 @@ name = "gritlex"
 version = "0.1.0"
 source = "path"
 deps = ["std"]
-hash = "sha256:f794f5ce87d6f3a45f00e586e173efe0d5a1a7b8e63de3d7297716bdaa0d4e9f"
+hash = "sha256:5fe7b28cd3d7d738f7a96eb9c36bdff1da97e7846a26ade6941e7ad972dc668d"
 
 [[package]]
 name = "std"
 version = "0.1.0"
 source = "path"
 deps = []
-hash = "sha256:d9e833dcecfe6c99a7b64c2e85a246eafa487a32750f7867c4a21dbfa85f898e"
+hash = "sha256:342b344d4f86732299e406683f45c273ed7237d7b6cc8448557e95453f2bef2c"

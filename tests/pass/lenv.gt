@@ -1,0 +1,5 @@
+// expect: pass
+▢ Bag<'a> { data: Vec<'a, i64> }
+ƒ walk(v: &Vec<i64>) ! ∅ { μi ≔ 0usize; ⟳ i < v.len() { i ← i+1; } }
+ƒ local(a: &Arena) ! {mem} { v: Vec<i64> ≔ Vec::new(a); μi ≔ 0usize; ⟳ i < v.len() { i ← i+1; } }
+ƒ field(b: &Bag) ! ∅ { μi ≔ 0usize; ⟳ i < b.data.len() { i ← i+1; } }

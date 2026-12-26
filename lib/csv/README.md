@@ -6,7 +6,7 @@ Khai báo `csv = { path = "../csv" }` trong mục `[dependencies]` của gói c�
 
 `records` và `fields` đếm hàng và ô. Tệp rỗng có 0 hàng. Dòng trắng có một ô rỗng. Hàng có thể dài khác nhau. Chỉ số tính từ 0. Hàng thiếu có 0 ô. `field_raw` giữ cả ngoặc ngoài. `field_into` nối byte đã giải vào Vec và `field_eq` so với str. Ô thiếu trả None hoặc false.
 
-`write_field_into` và `write_record_into` nối byte, không kiểm tra UTF-8 hoặc dấu phân cách. Để đọc lại, dùng UTF-8 và dấu phân cách hợp lệ. Ô chứa dấu phân cách, CR, LF, ngoặc kép hoặc có dấu cách hay tab ở hai đầu được bọc ngoặc. Mỗi ngoặc trong ô được ghi hai lần. Chỉ write_record_into biết số ô và ghi hàng một ô rỗng thành `""`. Mỗi hàng kết thúc bằng CRLF, nên ghi hàng không ô rồi đọc lại sẽ có một ô rỗng.
+`write_field_into` và `write_record_into` nối byte, kiểm tra dấu phân cách nhưng không kiểm tra UTF-8. Để đọc lại, dùng UTF-8 và dấu phân cách hợp lệ. Ô chứa dấu phân cách, CR, LF, ngoặc kép hoặc có dấu cách hay tab ở hai đầu được bọc ngoặc. Mỗi ngoặc trong ô được ghi hai lần. Khi ghi từng ô, dùng `write_quoted_field_into(&!v, s)` để luôn bọc ngoặc, kể cả với ô rỗng. Hàm này không thêm dấu phân cách hay xuống dòng. `write_record_into` biết số ô và ghi hàng một ô rỗng thành `""`. Mỗi hàng kết thúc bằng CRLF, nên ghi hàng không ô rồi đọc lại sẽ có một ô rỗng.
 
 Đọc một lượt, lưu khoảng byte và cờ ngoặc cho từng ô cùng chỉ số đầu mỗi hàng. Tra ô thô mất thời gian hằng số. Giải và so sánh duyệt tối đa chiều dài ô.
 

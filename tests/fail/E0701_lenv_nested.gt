@@ -1,0 +1,2 @@
+// expect: fail E0701
+ƒ walk(μv: Vec<i64>) ! {mem} { μi ≔ 0usize; ⟳ i < v.len() { μj ≔ 0usize; ⟳ j < 2usize { v.push(1i64); j ← j+1; } i ← i+1; } }
