@@ -1249,15 +1249,12 @@ fn ret_summaries(m: &MirOutput, info: &mut ProgInfo) {
 
 // ====================================================================== chèn kiểm lúc chạy
 
+/// Tham số kiểu của hàm `node` (của impl rồi của phương thức, hay `Self` của thân mặc định), đúng thứ tự backend tra thân hợp đồng.
 fn identity_generics(t: &TypesOutput, node: gt_ast::NodeId) -> Vec<gt_types::Ty> {
-    t.db.sig_by_node(node)
-        .map(|s| {
-            s.generics
-                .iter()
-                .map(|g| gt_types::Ty::Param(g.id))
-                .collect()
-        })
-        .unwrap_or_default()
+    t.db.fn_params(node)
+        .into_iter()
+        .map(gt_types::Ty::Param)
+        .collect()
 }
 
 fn apply_insert(t: &TypesOutput, ob: &mut Body, ins: &Insert, tails: &mut BTreeMap<u32, usize>) {
