@@ -596,3 +596,13 @@ fn unique_references_cannot_be_duplicated_by_copying_or_moving_around() {
         "μx ≔ 1; a ≔ &!x; takes2(a); takes2(a); *a ← 2;",
     );
 }
+
+#[test]
+fn unique_reference_behind_a_shared_one_cannot_be_taken_out() {
+    attack(
+        "`*p` qua `& &!` cho ra hai `&!` cùng một ô",
+        "ƒ dup<'a>(p: &'a &!'a i32) → &!'a i32 ! ∅ { *p }",
+        "μx ≔ 1; μa ≔ &!x; r ≔ &a; m ≔ dup(r); n ≔ dup(r); *m ← 1; *n ← 2; *m ← 3;",
+        "E0308",
+    );
+}
