@@ -1,0 +1,7 @@
+// expect: fail E0312
+// note: đệ quy đa hình đi qua phương thức trait gọi trên tham số có ràng buộc
+⊏ Tr { ƒ go(&self) → () ! {div}; }
+▢ H<T> { x: T }
+⊐<T: Copy> Tr for H<T> { ƒ go(&self) → () ! {div} { h ≔ H { x: (self.x,) }; call(&h) } }
+ƒ call<R: Tr>(r: &R) → () ! {div} { r.go() }
+ƒ main() ! {div} { h ≔ H { x: 1u32 }; call(&h) }

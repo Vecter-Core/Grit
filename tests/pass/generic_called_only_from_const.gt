@@ -1,0 +1,5 @@
+// expect: pass
+// note: hàm generic chỉ được gọi từ hằng vẫn phải có instance cho backend
+ƒ id<T>(x: T) → T ! ∅ { x }
+□ X: u32 ≔ id(7u32);
+ƒ main() → u32 ! ∅ { X }

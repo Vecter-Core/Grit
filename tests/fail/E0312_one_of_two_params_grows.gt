@@ -1,0 +1,4 @@
+// expect: fail E0312
+// note: hai tham số kiểu, chỉ MỘT lớn lên: trần độ sâu phải xét từng đối số
+ƒ f<A, B>(a: A, b: B) → () ! {div} { f((a,), b) }
+ƒ main() ! {div} { f(1u32, 2u32) }
