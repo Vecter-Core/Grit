@@ -12,6 +12,9 @@ Bộ sinh:
 
   secret     Secret trong biến, enum, struct, Option, Result: move, trả về, ghi đè, vòng lặp, `?`, generic, Owned
 
+  flow       `⊠`, `⊡`, `↓`, `⏎`, hằng `□`, `■` tĩnh, `Cell`, `Drop`, mẫu hoặc/khoảng/struct/guard, `+^`/`+?`, `i128`, `?`,
+             `⟳ x in` mảng và `char`, `[v; n]`: những cấu trúc mà bảng phủ 2026-12-27 thấy chưa từng được so khi xoá check
+
 Phát hiện (thoát 1):
   DIFF     `--checks=proven` cho kết quả khác `--checks=all` (một kiểm tra bị bỏ sai)
   BACKEND  LLVM và thông dịch thoát khác nhau
@@ -478,7 +481,133 @@ def _k_drop(env, local, w):
 def gen_secret(seed):
     return {}, [_SecretGen(seed).program()]
 
-GENERATORS = {"slice": gen_slice, "edge": gen_edge, "trait": gen_trait, "mutref": gen_mutref, "secret": gen_secret, "recursion": gen_recursion}
+# ---------------------------------------------------------------- bộ flow
+_W_HEAD = '''□ LIM: u32 ≔ 8u32;
+□ HALF: u32 ≔ LIM / 2u32;
+□ TAB: [u32; 8] ≔ [3u32, 1u32, 4u32, 1u32, 5u32, 9u32, 2u32, 6u32];
+■ BASE: u32 ≔ 2u32;
+■ PT: [u32; 3] ≔ [7u32, 0u32, 1u32];
+▢ P { x: u32, y: u32 }
+▢ D<'a> { log: &!'a u32, v: u32 }
+⊐<'a> Drop for D<'a> { ƒ drop(&!self) ! ∅ { *self.log ← *self.log *% 7u32 +% self.v; } }
+ƒ half(n: u32) → u32 ! ∅ ⊲ result <= n { n / 2u32 }
+ƒ clip(n: u32) → u32 ! ∅ ⊲ result < 8u32 { ⎇ n < 8u32 { n } ⇝ { 7u32 } }
+ƒ kind(p: P) → u32 ! ∅ { ⌥ p { P { x: 0u32, y } ↦ y % 8u32, P { x: 1u32 | 2u32, .. } ↦ 1u32, P { x: 3u32..=6u32, y: 0u32..=3u32 } ↦ 2u32, P { x, y } ⎇ x > y ↦ 3u32, _ ↦ 4u32 } }
+ƒ small(n: u32) → Option<u32> ! ∅ { ⎇ n < 8u32 { Some(n) } ⇝ { None } }
+ƒ both(a: u32, b: u32) → Option<u32> ! ∅ { x ≔ small(a)?; y ≔ small(b)?; Some(TAB[x as usize] + TAB[y as usize]) }
+'''
+
+
+class _FlowGen:
+    def __init__(self, seed):
+        self.r = random.Random(seed)
+        self.n = 0
+
+    def name(self, p='t'):
+        self.n += 1
+        return f'{p}{self.n}'
+
+    def k(self):
+        return self.r.choice(['0u32', '1u32', '2u32', '3u32', '5u32', '7u32', '8u32', '9u32', 'LIM', 'HALF', 'BASE'])
+
+    def var(self):
+        return self.r.choice(['x', 'y', 'a', 'b'])
+
+    def expr(self):
+        r = self.r
+        return r.choice([self.var(), self.k(), f'{self.var()} +% {self.k()}', f'{self.var()} % 8u32', f'half({self.var()})', f'clip({self.var()})',
+                         f'{self.var()} +^ {self.k()}', f'{self.var()} -^ {self.k()}', f'{self.var()} *^ {self.k()}', f'TAB[({self.var()} % 8u32) as usize]',
+                         f'PT[({self.var()} % 3u32) as usize]', f'{self.var()} -% {self.k()}'])
+
+    def cond(self):
+        r = self.r
+        return r.choice([f'{self.var()} < {self.k()}', f'{self.var()} > {self.k()}', f'{self.var()} == {self.k()}', f'{self.var()} % 2u32 == 0u32',
+                         f'{self.var()} <= {self.var()}', f'{self.var()} < 8u32 ∧ {self.var()} > 1u32', f'{self.var()} < 3u32 ∨ {self.var()} > 6u32'])
+
+    def use(self):
+        """phép toán CẦN một kiểm tra mà bộ chứng minh có thể xoá (đúng hay sai tuỳ luồng)"""
+        r = self.r
+        v, w, k = self.var(), self.var(), self.k()
+        return r.choice([f'acc ← acc +% TAB[{v} as usize] as u64;', f'⎇ {v} < 8u32 {{ acc ← acc +% TAB[{v} as usize] as u64; }}',
+                         f'acc ← acc +% ({v} - {k}) as u64;', f'⎇ {v} >= {w} {{ acc ← acc +% ({v} - {w}) as u64; }}',
+                         f'acc ← acc +% ({v} / {w}) as u64;', f'acc ← acc +% ({v} + {w}) as u64;', f'acc ← acc +% ({v} * {w}) as u64;',
+                         f'acc ← acc +% ({v} as u8) as u64;', f'acc ← acc +% TAB[(7u32 - {v}) as usize] as u64;',
+                         f'acc ← acc +% TAB[({v} + {k}) as usize] as u64;'])
+
+    def loop(self, depth):
+        r = self.r
+        i = self.name('i')
+        body = self.block(depth + 1, True)
+        b = r.choice(['8u32', 'LIM', 'x % 9u32', 'HALF', 'y % 5u32'])
+        kind = r.randrange(6)
+        jump = r.choice(['⊠;', '⊡;'])
+        if kind == 0:  # ↓ tường minh, continue đứng sau bước tiến
+            return f'{{ μ{i} ≔ 0u32; {i}n ≔ {b}; ⟳ {i} < {i}n ↓ {i}n - {i} {{ {i} ← {i} + 1u32; ⎇ {self.cond()} {{ {jump} }} {body} }} acc ← acc +% ({i} - {i}n) as u64; }};'
+        if kind == 1:  # break trước bước tiến, dùng i sau vòng
+            return f'{{ μ{i} ≔ 0u32; ⟳ {i} < {b} {{ ⎇ {self.cond()} {{ ⊠; }} {body} {i} ← {i} + 1u32; }} ⎇ {i} < 8u32 {{ acc ← acc +% TAB[{i} as usize] as u64; }} acc ← acc +% TAB[{i} as usize] as u64; }};'
+        if kind == 2:  # đi xuống
+            return f'{{ μ{i} ≔ {b}; ⟳ {i} > 0u32 ↓ {i} {{ {i} ← {i} - 1u32; ⎇ {self.cond()} {{ {jump} }} acc ← acc +% TAB[{i} as usize % 8usize] as u64; {body} }} acc ← acc +% {i} as u64; }};'
+        if kind == 3:
+            return f'⟳ {i} in 0u32..{b} {{ ⎇ {self.cond()} {{ {jump} }} {body} ⎇ {i} < 8u32 {{ acc ← acc +% TAB[{i} as usize] as u64; }} }}'
+        if kind == 4:
+            return f"⟳ {i} in 'a'..='e' {{ ⎇ {self.cond()} {{ {jump} }} acc ← acc +% ({i} as u32) as u64; {body} }}"
+        return f'⟳ {i} in [{self.expr()}, {self.expr()}, {self.expr()}] {{ ⎇ {i} == {self.k()} {{ {jump} }} acc ← acc +% {i} as u64; {body} }}'
+
+    def stmt(self, depth, inloop):
+        r = self.r
+        c = r.randrange(16)
+        v = self.var()
+        if c == 0:
+            return f'{v} ← {self.expr()};'
+        if c in (1, 2, 3):
+            return self.use()
+        if c == 4 and depth < 2:
+            return self.loop(depth)
+        if c == 5 and depth < 3:
+            return f'⎇ {self.cond()} {{ {self.block(depth + 1, inloop)} }} ⇝ {{ {self.block(depth + 1, inloop)} }}'
+        if c == 6 and inloop:
+            return f'⎇ {self.cond()} {{ {v} ← {self.expr()}; {r.choice(["⊠;", "⊡;"])} }}'
+        if c == 7:
+            return f'⎇ {self.cond()} {{ ⏎ acc +% {v} as u64; }}'
+        if c == 8:
+            m = self.name('m')
+            return f'{{ {m} ≔ ⌥ {v} {{ 0u32 ↦ 1u32, 1u32 | 2u32 | 3u32 ↦ {v} - 1u32, 4u32..=7u32 ↦ TAB[{v} as usize], {m}k ⎇ {m}k > {self.k()} ↦ {m}k - {self.k()}, _ ↦ 0u32 }}; acc ← acc +% {m} as u64; }};'
+        if c == 9:
+            return f'acc ← acc +% kind(P {{ x: {self.expr()}, y: {self.expr()} }}) as u64;'
+        if c == 10:
+            m = self.name('c')
+            return f'{{ {m} ≔ Cell::new({self.expr()}); ⎇ {self.cond()} {{ {m}.set({self.expr()}); }} ⎇ {m}.get() < 8u32 {{ {m}.set({self.expr()}); acc ← acc +% TAB[{m}.get() as usize] as u64; }} }};'
+        if c == 11:
+            m = self.name('d')
+            return f'{{ μ{m}l ≔ 1u32; {{ μ{m} ≔ D {{ log: &!{m}l, v: {self.expr()} }}; ⎇ {self.cond()} {{ {m}.v ← {self.expr()}; }} }}; acc ← acc +% {m}l as u64; }};'
+        if c == 12:
+            m = self.name('o')
+            return f'{{ {m} ≔ ⌥ both({self.expr()}, {self.expr()}) {{ Some({m}v) ↦ {m}v, None ↦ 0u32 }}; acc ← acc +% {m} as u64; }};'
+        if c == 13:
+            m = self.name('q')
+            op = r.choice(['+?', '-?', '*?'])
+            return f'{{ {m} ≔ ⌥ {v} {op} {self.k()} {{ Some({m}v) ↦ {m}v % 8u32, None ↦ 0u32 }}; acc ← acc +% TAB[{m} as usize] as u64; }};'
+        if c == 14:
+            m = self.name('w')
+            return f'{{ {m} ≔ ({v} as i128) - ({self.var()} as i128) * ({self.k()} as i128); ⎇ {m} >= 0i128 ∧ {m} < 8i128 {{ acc ← acc +% TAB[{m} as usize] as u64; }} acc ← acc +% (({m} % 251i128 + 251i128) % 251i128) as u64; }};'
+        if c == 15:
+            m = self.name('r')
+            return f'{{ {m} ≔ [{self.expr()}; 4]; acc ← acc +% {m}[({v} % 5u32) as usize] as u64; }};'
+        return f'acc ← acc *% 31u64 +% {v} as u64;'
+
+    def block(self, depth, inloop):
+        return ' '.join(self.stmt(depth, inloop) for _ in range(self.r.randrange(1, 4 if depth else 6)))
+
+    def program(self):
+        body = f'ƒ f(a0: u32, b0: u32) → u64 ! ∅ {{ μa ≔ a0 % 16u32; μb ≔ b0 % 16u32; μx ≔ a0; μy ≔ b0; μacc ≔ 0u64; {self.block(0, False)} acc +% x as u64 +% y as u64 }}\n'
+        calls = ' '.join(f'out ← out *% 1000003u64 +% f({self.r.randrange(12)}u32, {self.r.randrange(12)}u32);' for _ in range(2))
+        return _W_HEAD + body + f'ƒ main() → u64 ! ∅ {{ μout ≔ 0u64; {calls} out % 1000000007u64 }}\n'
+
+
+def gen_flow(seed):
+    return {}, [_FlowGen(seed).program()]
+
+GENERATORS = {"slice": gen_slice, "edge": gen_edge, "trait": gen_trait, "mutref": gen_mutref, "secret": gen_secret, "flow": gen_flow, "recursion": gen_recursion}
 
 # ---------------------------------------------------------------- chạy và phân loại
 def run_gritc(gritc, args, cwd, timeout=60):
