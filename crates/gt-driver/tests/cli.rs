@@ -1175,6 +1175,14 @@ fn the_interpreter_says_it_has_no_io_and_is_not_an_internal_error() {
     assert_eq!(code(&o), 3, "{}", err(&o));
     assert!(err(&o).contains("--backend=llvm"), "{}", err(&o));
     assert!(!err(&o).contains("lỗi nội bộ"), "{}", err(&o));
+    // `--json` phải nói cùng một mã với tiến trình (từng báo 2 trong khi thoát 3)
+    let j = gritc()
+        .args(["run", "--backend=interpreter", "--json"])
+        .arg(d.join("main.gt"))
+        .output()
+        .expect("chạy");
+    assert_eq!(code(&j), 3, "{}", err(&j));
+    assert!(out(&j).contains("\"exit_status\":3,"), "{}", out(&j));
 }
 
 #[test]

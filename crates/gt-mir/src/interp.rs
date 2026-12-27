@@ -818,7 +818,15 @@ impl<'a> Interp<'a> {
                         Some(t) => self.local_usize(*t)?,
                         None => self.array_len(fr, local, &path)?,
                     };
-                    path.push(Step::Sub(a, b));
+                    // lát của lát gộp thành MỘT cửa sổ: hai bước `Sub` liền nhau làm `array_mut` không đi được, và đường đi dài thêm mỗi lần cắt
+                    if let Some(Step::Sub(x, y)) = path.last_mut()
+                        && a <= b
+                        && b <= *y - *x
+                    {
+                        (*x, *y) = (*x + a, *x + b);
+                    } else {
+                        path.push(Step::Sub(a, b));
+                    }
                 }
             }
         }

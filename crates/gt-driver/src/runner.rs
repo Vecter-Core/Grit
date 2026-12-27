@@ -120,7 +120,10 @@ pub fn run_main_stats(art: Artifacts, fuel: u64) -> (RunReport, RunStats) {
             value: None,
         },
         Outcome::Bug(m) => RunReport {
-            end: RunEnd::Internal(format!("bộ chạy phát hiện MIR không hợp lệ: {m}")),
+            end: match m.split_once("không có thân MIR cho $prelude::") {
+                Some((_, name)) => RunEnd::Unsupported(name.to_string()),
+                None => RunEnd::Internal(format!("bộ chạy phát hiện MIR không hợp lệ: {m}")),
+            },
             value: None,
         },
     };

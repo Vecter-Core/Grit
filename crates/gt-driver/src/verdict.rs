@@ -97,6 +97,8 @@ pub enum RunEnd {
     ProgramExit(u8),
     /// bộ chạy phát hiện MIR không hợp lệ: lỗi nội bộ của gritc
     Internal(String),
+    /// backend này chưa có thứ chương trình cần (thông dịch không có I/O, ADR-P2-13 §3.4): thiếu tính năng, không phải lỗi nội bộ
+    Unsupported(String),
 }
 
 /// `gritrt_exit` chỉ trả mã 0..=255. Trên Windows, trạng thái âm (V3-38,
@@ -134,5 +136,6 @@ pub fn run_exit_code(e: &RunEnd) -> i32 {
         RunEnd::Limit => 71,
         RunEnd::ProgramExit(s) => 100 + i32::from((*s).min(100)),
         RunEnd::Internal(_) => 2,
+        RunEnd::Unsupported(_) => 3,
     }
 }
