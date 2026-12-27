@@ -1743,3 +1743,9 @@ Gốc: thông điệp được dựng ở `gt-oblig/src/analysis.rs` (hai chỗ 
 Đo trên `e917d1af`, mọi ca xanh và không cạn bộ nhớ: 3 000 chỗ gọi `g(&x)` với `x` kiểu bộ 65 535 nút: `check` 30 giây; 122 instance, mỗi cái một kiểu 16 384 nút (sát trần tổng 2 000 000): 67 giây. Gốc (đo bằng `perf`, 2026-12-27): kiểu lưu dạng cây (`Ty` không chia sẻ) nên mỗi lần sao chép hay so sánh tốn theo cỡ kiểu.
 - 3 000 chỗ gọi: khoảng 70% thời gian ở `Env::collect_instances` (`gt-types/collect.rs`, tệp của phiên cũ), khoảng 20% ở `gt_term::instance_graph`. CHƯA sửa.
 - 122 instance: `is_copy` giải lại cả cây con ở mỗi tầng (cỡ × độ sâu). Đã sửa phần này (giải một lần khi kiểu không còn biến): 62 giây còn 46 giây trên máy đo. Phần còn lại chủ yếu là `Checker::finish` giải và lưu kiểu của từng biểu thức; muốn giảm cần đổi biểu diễn kiểu sang chia sẻ.
+
+## FB-DIAGHINT-1 (2026-12-27): thông báo lỗi còn thiếu cho người mới
+Rà 89 lỗi thường gặp. Đã sửa: `as _` khi trộn hằng số thực với số nguyên (lời khuyên sai), `mut x` ở edition 2, hợp đồng đặt trước
+`!`, `loop`/`null`/`crate`, `E.A`, `.length()`. CHƯA sửa: (a) gõ nhầm tên hàm/biến (`helpr`) không có gợi ý "ý bạn là";
+(b) `⟳ i ∈ 0u32..3u32` (khoảng không ngoặc) chỉ báo `i` chưa định nghĩa, không chỉ sang `⟳ i in a..b`.
+

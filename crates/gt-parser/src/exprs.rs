@@ -912,6 +912,7 @@ impl Parser {
         } else {
             None
         };
+        self.reject_mut_binding()?;
         self.expect(&TokenKind::Walrus, "`≔`")?;
         let init = self.parse_expr()?;
         self.expect(&TokenKind::Semi, "`;`")?;

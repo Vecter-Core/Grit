@@ -75,8 +75,11 @@ impl<'e, 'a> Checker<'e, 'a> {
             base = *t;
         }
         let s = self.show(&base);
+        let by_length = ["`length`", "`size`"].iter().any(|n| msg.contains(n));
         let hint = if matches!(base, Ty::Param(_)) {
             format!("; phương thức của trait cần ràng buộc, ví dụ `<{s}: Trait>`")
+        } else if by_length && matches!(base, Ty::Array(..) | Ty::Slice(_) | Ty::Str) {
+            "; độ dài là `.len()`".to_string()
         } else {
             String::new()
         };
@@ -170,11 +173,17 @@ impl<'e, 'a> Checker<'e, 'a> {
             }
             _ => {
                 let name = self.env.defs()[d.index()].path.clone();
+                let mut hint = String::new();
+                if kind == DefKind::Enum
+                    && let Some(short) = name.rsplit("::").next()
+                {
+                    hint = format!("; biến thể viết `{short}::Tên` (dấu `::`, không phải `.`)");
+                }
                 self.err(
                     "E0301",
                     e.id,
                     e.span,
-                    format!("`{name}` là {}, không phải giá trị", kind.as_str()),
+                    format!("`{name}` là {}, không phải giá trị{hint}", kind.as_str()),
                 );
                 Ty::Err
             }

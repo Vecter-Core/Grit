@@ -262,6 +262,24 @@ impl Parser {
         true
     }
 
+    /// `mut x ≔ …` (kiểu Rust/Swift): `mut` bị đọc thành mẫu, rồi thiếu `≔` ở tên biến.
+    pub(crate) fn reject_mut_binding(&mut self) -> PResult<()> {
+        if matches!(self.tok(), TokenKind::Ident(_))
+            && let Some(Token {
+                kind: TokenKind::Ident(word),
+                span,
+            }) = self.pos.checked_sub(1).and_then(|i| self.tokens.get(i))
+            && matches!(word.as_str(), "mut" | "var")
+        {
+            let (word, span) = (word.clone(), *span);
+            return Err(self.error_at(
+                span,
+                format!(r"gặp `{word}`: biến đổi được viết `μx ≔ e;` (`\mut x := e;`)"),
+            ));
+        }
+        Ok(())
+    }
+
     pub fn expected_stmt_end(&mut self, start: u32) -> Abort {
         use TokenKind::*;
         if let Some(Token {
@@ -349,6 +367,9 @@ impl Parser {
             }
             Ident(w) if w == "where" && what.starts_with("`!`") => {
                 "đặt ràng buộc ngay trên tham số kiểu `<T: A>`"
+            }
+            Pre | Post if what.starts_with("`!`") => {
+                r"hợp đồng đặt SAU khai báo hiệu ứng: `… ! ∅ ⊳ điều_kiện { … }` (`\pre`, `\post`)"
             }
             LBrace if what.starts_with("`!`") => {
                 "thêm `! ∅` nếu hàm thuần hoặc khai báo `! {io}` nếu dùng I/O"

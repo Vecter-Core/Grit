@@ -388,7 +388,7 @@ impl<'t> Walker<'t> {
                         {
                             d.diag.notes.push(format!("Biến lặp `{n}` chỉ có trong thân vòng. Trong `⋈`, dùng biến đã khai báo trước vòng."));
                         }
-                        if segs.len() == 1
+                        if (segs.len() == 1 || n == "crate")
                             && let Some(h) = rust_name_hint(n)
                             && let Some(d) = self.t.diags.get_mut(before)
                         {
@@ -974,6 +974,11 @@ fn rust_name_hint(name: &str) -> Option<&'static str> {
             "`HashMap` ở gói `std`: thêm `std` vào `[dependencies]` của `rig.toml` rồi viết `⇲ std::HashMap;`."
         }
         "return" => r"Trả về viết `⏎ e;` hoặc `⏎;` (`\ret`).",
+        "loop" => r"Vòng lặp viết `⟳ { … }` hoặc `⟳ điều_kiện { … }` (`\loop`); thoát bằng `⊠;`.",
+        "null" | "nil" | "nullptr" => {
+            "Không có giá trị rỗng: dùng `Option<T>` với `Some(x)` hoặc `None`."
+        }
+        "crate" => "Đường dẫn trong gói bắt đầu bằng tên module: `ten_module::ten_ham`.",
         "break" => r"Thoát vòng viết `⊠;` (`\break`).",
         "continue" => r"Sang lượt sau viết `⊡;` (`\continue`).",
         "else" => r"Nhánh còn lại viết `⇝ { … }` (`\else`).",

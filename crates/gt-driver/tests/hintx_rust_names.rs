@@ -48,6 +48,27 @@ const CASES: &[(&str, &str, &str)] = &[
     ),
     ("ƒ f(v: &[u32]) ! ∅ { v.iter(); }", "E0309", "`⟳ x in"),
     ("ƒ f(v: u32) ! ∅ { v.to_string(); }", "E0309", "write_u64"),
+    ("ƒ f() ! {div} { loop { } }", "E0201", "`⟳ { … }`"),
+    ("ƒ f() ! ∅ { x ≔ null; x; }", "E0201", "`Option<T>`"),
+    ("ƒ f() ! ∅ { crate::h::g(); }", "E0201", "tên module"),
+    ("ƒ f() ! ∅ { mut x ≔ 1u32; x; }", "E0101", "mut x := e;"),
+    (
+        "ƒ f(n: u32) ⊳ n > 0u32 ! ∅ { }",
+        "E0101",
+        "SAU khai báo hiệu ứng",
+    ),
+    (
+        "⊔ E { A, B } ƒ f() ! ∅ { x ≔ E.A; x; }",
+        "E0301",
+        "`E::Tên`",
+    ),
+    ("ƒ f() ! ∅ { v ≔ [1u32]; v.length(); }", "E0309", "`.len()`"),
+    ("ƒ f() ! ∅ { x ≔ 1.5 + 1u32; x; }", "E0302", "hằng số thực"),
+    (
+        "ƒ f(y: u32) ! ∅ { z ≔ y + 1.5; z; }",
+        "E0302",
+        "hằng số thực",
+    ),
 ];
 
 /// Chương trình sai theo cách khác: không được kèm gợi ý lạc đề.
@@ -123,4 +144,20 @@ fn hintx_other_mistakes_get_no_unrelated_hint() {
         assert!(!ms.is_empty(), "{src}: không có {code}");
         assert!(ms.iter().all(|m| !m.contains(never)), "{src}: {ms:?}");
     }
+}
+
+/// Edition 2 (mặc định của `rig`) đọc `mut x ≔ …` thành mẫu: trước đây chỉ báo "mong đợi `≔`, gặp `x`".
+#[test]
+fn hintx_mut_binding_in_edition_2_names_the_mu_spelling() {
+    let dir = std::env::temp_dir().join(format!("gritc-hintx-mut-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("main.gt"), "ƒ main() ! ∅ { mut x ≔ 1u32; x; }\n").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_gritc"))
+        .args(["check", "--edition=2"])
+        .arg(&dir)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let err = String::from_utf8_lossy(&out.stderr) + String::from_utf8_lossy(&out.stdout);
+    assert!(err.contains("`μx ≔ e;`"), "{err}");
 }

@@ -464,8 +464,19 @@ impl<'e, 'a> Checker<'e, 'a> {
             ),
             _ => false,
         };
+        // literal số thực chưa có kiểu gặp số nguyên: `as _` không phải lời khuyên dùng được
+        let loose_float = |t: &Ty, inf: &InferCtx| matches!(t, Ty::Infer(i) if inf.kind_of(*i) == crate::infer::VarKind::Float);
+        let float_vs_int = loose_float(&a, &self.infer) && numeric(&b, &self.infer)
+            || loose_float(&b, &self.infer) && numeric(&a, &self.infer);
         let (sa, sb) = (self.show(&a), self.show(&b));
-        if numeric(&a, &self.infer) && numeric(&b, &self.infer) {
+        if float_vs_int {
+            self.err(
+                "E0302",
+                node,
+                span,
+                "ép kiểu số ngầm bị cấm (D1): hằng số thực và số nguyên không trộn được; viết `as f64` cho vế số nguyên, hoặc bỏ phần thập phân".to_string(),
+            );
+        } else if numeric(&a, &self.infer) && numeric(&b, &self.infer) {
             // D1: không ép kiểu số ngầm
             let target = sb.clone();
             let fname = self.env.fname(node.file());
