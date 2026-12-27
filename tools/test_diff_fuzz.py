@@ -47,6 +47,16 @@ class Classify(unittest.TestCase):
         self.assertEqual(classify({self.ALL: (0, "v"), ("llvm", "proven"): (70, "")}), "BACKEND")
         self.assertEqual(classify({self.ALL: (70, ""), ("llvm", "all"): (0, "v")}), "BACKEND")
 
+    def test_interpreter_and_llvm_are_compared_on_the_value_of_main_not_only_the_exit_code(self):
+        interp = (0, "chạy xong (backend: interpreter); main trả về Int(7, U64)\n")
+        self.assertEqual(classify({self.ALL: interp, ("llvm", "all"): (0, "chạy xong (backend: llvm); main trả về 7\n"),
+                                   ("llvm", "proven"): (0, "chạy xong (backend: llvm); main trả về 7\n")}), "ok")
+        for checks in ("all", "proven"):
+            table = {self.ALL: interp, ("llvm", "all"): (0, "chạy xong (backend: llvm); main trả về 7\n"),
+                     ("llvm", "proven"): (0, "chạy xong (backend: llvm); main trả về 7\n")}
+            table[("llvm", checks)] = (0, "chạy xong (backend: llvm); main trả về 8\n")
+            self.assertEqual(classify(table), "BACKEND", checks)
+
     def test_internal_errors_are_reported_from_check_and_from_run(self):
         for code in (2, 3, 101, -11):
             self.assertEqual(classify({self.ALL: (0, "")}, check=code), "ICE", code)

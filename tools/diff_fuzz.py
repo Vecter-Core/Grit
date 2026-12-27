@@ -588,10 +588,27 @@ class _FlowGen:
             return f"⟳ {i} in 'a'..='e' {{ ⎇ {self.cond()} {{ {jump} }} acc ← acc +% ({i} as u32) as u64; {body} }}"
         return f'⟳ {i} in [{self.expr()}, {self.expr()}, {self.expr()}] {{ ⎇ {i} == {self.k()} {{ {jump} }} acc ← acc +% {i} as u64; {body} }}'
 
+    def jump_state(self, depth):
+        """giá trị chỉ đi theo cạnh `⊡`/`⊠`: nhảy ở MỘT vòng (không phải mọi vòng) rồi đọc nó ở vòng sau / sau vòng. Mất cạnh ngược hay cạnh ra là
+        bộ chứng minh tưởng nó luôn bằng 1 và xoá kiểm tra chỉ số."""
+        r = self.r
+        j, g = self.name('j'), self.name('g')
+        n = r.randrange(2, 5)
+        bad = r.choice(['7u32', '7u32', '8u32', '100u32'])
+        read = f'acc ← acc +% TAB[{g} as usize] as u64;'
+        k = r.randrange(1, n)
+        jump = r.choice(['⊡;', '⊡;', '⊠;'])
+        body = f'{read} {self.block(depth + 1, True)} ⎇ {j} == {k}u32 {{ {g} ← {bad}; {jump} }} {g} ← 1u32;'
+        if r.random() < 0.5:  # `⊡` của `⟳ in` đi tới khối tăng chỉ số; của `⟳ điều_kiện` đi thẳng về đầu vòng: hai cạnh khác nhau
+            return f'{{ μ{g} ≔ 1u32; ⟳ {j} in 0u32..{n + 1}u32 {{ {body} }} {read} }};'
+        return f'{{ μ{g} ≔ 1u32; μ{j} ≔ 0u32; ⟳ {j} < {n}u32 ↓ {n}u32 - {j} {{ {j} ← {j} + 1u32; {body} }} {read} }};'
+
     def stmt(self, depth, inloop):
         r = self.r
         c = r.randrange(16)
         v = self.var()
+        if depth < 2 and r.random() < 0.05:
+            return self.jump_state(depth)
         if inloop and r.random() < 0.08:
             return f'⎇ {self.cond()} {{ p ← 100u32; {r.choice(["⊠;", "⊡;"])} }} acc ← acc +% TAB[p as usize] as u64;'
         if r.random() < 0.02:
@@ -771,6 +788,10 @@ def same(a, b):
     """Hai lần chạy giống nhau: cùng mã thoát, và cùng stdout khi thoát 0."""
     return a[0] == b[0] and (a[0] != 0 or a[1] == b[1])
 
+def shown(out):
+    """stdout của `gritc run` bỏ phần khác nhau giữa hai backend: tên backend, và `Int(7, U64)` của thông dịch so với `7` của LLVM."""
+    return re.sub(r"Int\((-?\d+), \w+\)", r"\1", re.sub(r"\(backend: \w+\)", "", out))
+
 def classify(check, run, mains, llvm):
     """`check(main)` trả mã thoát; `run(main, backend, checks)` trả (mã, stdout). Trả (nhãn, chi tiết)."""
     code = check(mains[0])
@@ -799,7 +820,8 @@ def classify(check, run, mains, llvm):
                 native = run(main, "llvm", checks)
                 if is_ice(native[0]):
                     return "ICE", f"main {i} llvm {checks} {native[0]}"
-                if native[0] != every[0]:  # thông dịch đã chạy xong, nên bản máy quá giờ cũng là lệch
+                # thông dịch đã chạy xong, nên bản máy quá giờ cũng là lệch; `main` trả số thì mã thoát luôn 0, giá trị chỉ nằm ở stdout
+                if not same((native[0], shown(native[1])), (every[0], shown(every[1]))):
                     return "BACKEND", f"main {i} llvm {checks} {native[0]} interp {every[0]}"
     if TIMEOUT in seen:
         return "timeout", ""
