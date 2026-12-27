@@ -422,6 +422,9 @@ impl Lexer<'_> {
                         let message = match c {
                             '^' => "không có toán tử bit `^`: viết `bxor(a, b)` (u32)",
                             '~' => "không có toán tử bit `~`: viết `bnot(a)` (u32)",
+                            '@' => {
+                                "không có `x @ mẫu`: viết điều kiện canh `x ⎇ x >= a ∧ x <= b ↦ …`"
+                            }
                             _ => "ký tự không thuộc ngôn ngữ Grit",
                         };
                         self.bad(ErrorCode::E0101, message, start);

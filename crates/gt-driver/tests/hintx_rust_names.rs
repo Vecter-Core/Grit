@@ -69,6 +69,21 @@ const CASES: &[(&str, &str, &str)] = &[
         "E0302",
         "hằng số thực",
     ),
+    (
+        "ƒ f(o: Option<u32>) ! ∅ { ⎇ let Some(x) = o { x; } }",
+        "E0101",
+        "không có `if let`",
+    ),
+    (
+        "ƒ f(x: u32) → u32 ! ∅ { ⌥ x { d @ 1u32 ↦ d, _ ↦ 0u32 } }",
+        "E0101",
+        "`x @ mẫu`",
+    ),
+    (
+        "ƒ f(x: &[u8], y: &[u8]) → bool ! ∅ { x.equals(y) }",
+        "E0309",
+        "gói `std`",
+    ),
 ];
 
 /// Chương trình sai theo cách khác: không được kèm gợi ý lạc đề.

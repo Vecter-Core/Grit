@@ -343,6 +343,21 @@ impl Parser {
                 "thay `&mut` bằng `&!`, ví dụ `&!T` hoặc `&!x`".into(),
             );
         }
+        if what == "`{`"
+            && let [
+                ..,
+                Token {
+                    kind: Ident(word),
+                    span,
+                },
+            ] = previous
+            && word == "let"
+        {
+            return self.error_at(
+                *span,
+                r"không có `if let`: viết `⌥ x { Some(v) ↦ { … }, _ ↦ { } }` (`\match`)".into(),
+            );
+        }
         let hint = match self.tok() {
             Ident(word) if what.starts_with("item") => match word.as_str() {
                 "pub" if matches!(self.peek_kind(1),Ident(n) if n=="fn") => {
