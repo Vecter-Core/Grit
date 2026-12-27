@@ -1749,11 +1749,20 @@ Rà 89 lỗi thường gặp. Đã sửa: `as _` khi trộn hằng số thực v
 `!`, `loop`/`null`/`crate`, `E.A`, `.length()`. CHƯA sửa: (a) gõ nhầm tên hàm/biến (`helpr`) không có gợi ý "ý bạn là";
 (b) `⟳ i ∈ 0u32..3u32` (khoảng không ngoặc) chỉ báo `i` chưa định nghĩa, không chỉ sang `⟳ i in a..b`.
 
-## FB-BOUNDEXPR-1 — vòng `⟳ i < n + k` bị bác dù chắc chắn dừng (2026-12-27, CHƯA sửa; `gt-oblig/src/analysis.rs`)
+## FB-BOUNDEXPR-1 — vòng `⟳ i < n + k` bị bác dù chắc chắn dừng (2026-12-27, CHƯA sửa; cơ chế ĐÃ TÌM RA)
 
-`⊳ n <= 10000u32 ⊳ k <= 100u32`, `⟳ i < n + k { i ← i + 1u32; }` → E0701; `↓ 100000u32 - i` cũng bị E0702. Cùng loại: `2u32 * n`, `n + n`, `3u32 * k`, `n - k`. `n + 1u32` và `n / 2u32` qua. Đặt `m ≔ n + k` trước vòng thì qua. Ngoài vòng lặp, `⎇ i < n + k` đủ để chứng minh phép cộng trên `i` không tràn.
+Ví dụ nhỏ nhất (E0701; `↓ n + k - i` bị E0702). Cùng loại: `2u32 * n`, `n + n`, `n - k`. `n + 1u32` qua; đặt `m ≔ n + k` trước vòng cũng qua.
 
-Đo: trong vòng, biến tạm giữ `n + k` không có khoảng nào ở cuối khối so sánh, nên nhánh đúng không chặn được `i` và bất biến đầu vòng mất cận trên. Hai thử nghiệm cục bộ (bỏ sau khi đo) KHÔNG đủ để sửa: tăng `NARROW_PASSES` 2 → 8; giữ sự kiện của mọi tạm sau `StorageDead` (nới `read_later` của ADR-M8-08). Cơ chế chính xác CHƯA tìm ra. Chỗ sửa nằm ở `analysis.rs` (tệp của phiên cũ). Đã làm ở đây: thông báo nói cách viết lại, `docs/TERMINATION.md` ghi mẫu.
+```
+ƒ f(n: u32, k: u32) ! ∅ ⊳ n <= 10000u32 ⊳ k <= 100u32 { μi ≔ 0u32; ⟳ i < n + k { i ← i + 1u32; } }
+```
+
+**Cơ chế 1 (gốc của việc bác vòng), `gt-oblig/src/analysis.rs`, hàm gán (`assign_local`, chỗ gọi `self.purge(st, dst)`).** Cận là phép cộng biến nên điều kiện thành sự kiện ba biến `i < n + k`, zone không giữ được, chỉ còn trong `st.facts`. Khi thân gán `i ← i + 1`, `purge` BỎ mọi sự kiện nhắc `i`. Ở cạnh lùi không còn gì nối `i` mới với `n + k`, nên `0 ≤ biến thể cũ` không chứng được. (`i < n` qua vì zone giữ `i − n` và DỊCH nó theo phép cộng.)
+Hướng sửa: khi `dst := dst + c` (c hằng, từ phép cộng CÓ KIỂM nên đẳng thức đúng toán học), viết lại các sự kiện nhắc `dst` bằng cách thế `dst → dst − c` thay vì bỏ. Đo bằng bản nháp (đã bỏ; chỉ c = 1, chỉ `Lt`/`Le`/`Not`): riêng sửa này làm `i < n + k`, `2u32 * n`, `↓ n + k - i`, `↓ 100000u32 - i` qua.
+
+**Cơ chế 2 (riêng, `gt-oblig/src/env.rs`, `Env::assume_le`, nhánh `_ => {}`).** Ràng buộc tuyến tính từ 3 biến trở lên không học gì, kể cả khoảng, nên `i` mất cận số ở đầu vòng (check tràn ở sau vòng bị giữ; `↓ 100000u32 - i` cũng E0702). Hướng sửa: lan truyền khoảng, `s_t·x_t ≤ −c − Σ_{j≠t} min(s_j·x_j)`. Đo bằng bản nháp: `↓ 100000u32 - i` qua; một mình KHÔNG đủ cho E0701. Đây là TCB và làm mạnh cả việc xoá check, cần săn all↔proven riêng.
+
+**Rủi ro nhận vòng vô hạn (cơ chế 1).** Thế sai chiều, thế cho phép QUẤN/bão hoà, hoặc còn giữ bản chưa thế của sự kiện sẽ cho chứng minh sai. Đã thử với bản nháp, tất cả VẪN bị bác: hai phía cùng tăng (`i`, `k` +1); cận tăng bằng `+%`; `i + 1; i - 1`; `i - 1` có điều kiện; đặt lại `i ← 0` có điều kiện; quấn `+%` hai lần; `⊡` trước khi tăng cận; `↓ m + j - i` mà `m` tăng trong thân. Đây mới là 9 ca viết tay, CHƯA phải săn ngẫu nhiên. Test đỏ phải có trước khi sửa: các ca đó giữ đỏ, ví dụ nhỏ nhất thành xanh.
 
 ## FB-ELIDEHINT-1 — E0315 cho `'_` khuyên khai báo `<'_>`, là điều không làm được (2026-12-27, CHƯA sửa; `gt-types/src/collect.rs`)
 
