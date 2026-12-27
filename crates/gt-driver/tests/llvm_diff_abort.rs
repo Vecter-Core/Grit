@@ -295,6 +295,7 @@ fn run_prog(kind: &str, seed: u64, t: &mut Tally, dir: &std::path::Path) {
         }
         if llvm.end == RunEnd::Limit {
             t.timeout += 1;
+            t.mismatch += 1; // thông dịch đã chạy xong: bản máy treo cũng là bất đồng
             t.detail
                 .push(format!("#{kind}{seed} {input:?}: exe quá hạn\n{src}"));
             continue;

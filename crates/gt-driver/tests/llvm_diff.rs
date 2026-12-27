@@ -196,6 +196,7 @@ fn one(seed: u64, t: &mut Tally, dir: &std::path::Path) -> bool {
         }
         if llvm.end == RunEnd::Limit {
             t.llvm_timeout += 1;
+            t.mismatch += 1; // thông dịch đã chạy xong: bản máy treo cũng là bất đồng
             t.detail.push(format!(
                 "#{seed} {input:?}: exe quá hạn 20 s, thông dịch xong: {:?}",
                 interp.end
