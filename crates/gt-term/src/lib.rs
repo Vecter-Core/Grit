@@ -1871,8 +1871,8 @@ pub fn check_termination(
 
     // ---- vòng lặp ----
     let mut loop_nodes: Vec<(String, u32, NodeId, Span, bool)> = Vec::new(); // (thân, đầu, nút, span, tự suy)
-    let mut or_loops: BTreeSet<(String, u32)> = BTreeSet::new();
-    let mut product_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng mà điều kiện dùng `∨`
+    let mut or_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng mà điều kiện dùng `∨`
+    let mut product_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng mà điều kiện so một tích
     let mut e0701_sites: Vec<E0701Site> = Vec::new();
     for b in &bodies {
         if !fns.contains_key(&b.node) {
