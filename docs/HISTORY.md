@@ -1285,3 +1285,9 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - `run_vs_rustc`: `agg` 1 500 ok, `drop` 1 500 ok, `num` 1 488 ok + 12 bị Grit từ chối khi biên dịch (E0602 1, E0604 11).
 - `match_vs_rustc`: 6 000 ca không lệch; `--big --seed 7` 2 000 ca có 11 `FALSE_REJECT`, cả 11 là E0305 "mẫu quá lớn, vượt giới hạn khai triển" (từ chối an toàn theo giới hạn). `trait_vs_rustc` 3 000 ca rc 0.
 - So `check --json` của `9a407a85` và `0335ed45` (sau PR 68) trên 10 362 lượt: khác 2, cả hai là `tests/pass/for_char_range.gt` (bản cũ mã thoát 2, bản mới 0, đúng bản sửa FB-CHARLOOP-1). CHƯA KIỂM: các bộ sinh ở trên chạy lại trên mã sau PR 68.
+
+## 2026-12-27 — lô chain-35 trên `868adc98` (sau PR 68)
+
+- `field_facts_oracle` 100 000 chương trình qua (61 747 xanh, 38 253 đỏ, 26 969 xanh-không-kiểm, 8 353 s); `post_paths_oracle` 500 000 qua (179 908 chứng minh, 291 421 giữ kiểm, abort 6 869 837, 4 872 s). Số trùng lô chain-31.
+- Fuzz đích `check` 8 phiên × 15 phút (1 716 hạt, bỏ 11 hạt chậm): 39 110 lượt, mọi phiên exit 0, không artifact mới.
+- CHƯA KIỂM: oracle và fuzz trên mã sau PR 69 và lô kế (`e917d1af`).
