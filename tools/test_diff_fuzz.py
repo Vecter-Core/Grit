@@ -75,6 +75,17 @@ class Classify(unittest.TestCase):
         self.assertEqual(diff_fuzz.classify_wipes("ok", lambda m, p: None, "m")[0], "WIPE")
         self.assertEqual(diff_fuzz.classify_wipes("red", lambda m, p: None, "m")[0], "red")
 
+    def test_conc_compares_the_threaded_program_with_the_sequential_one(self):
+        def run_of(threaded, sequential):
+            return lambda main, backend, checks: threaded if main == "spawn" else sequential
+
+        check, mains = (lambda main: 0), ["spawn", "seq"]
+        self.assertEqual(diff_fuzz.classify_conc(check, run_of((0, "1"), (0, "1")), mains)[0], "ok")
+        self.assertEqual(diff_fuzz.classify_conc(check, run_of((0, "2"), (0, "1")), mains)[0], "BACKEND")
+        self.assertEqual(diff_fuzz.classify_conc(check, run_of((70, ""), (0, "1")), mains)[0], "BACKEND")
+        self.assertEqual(diff_fuzz.classify_conc(lambda m: int(m == "seq"), run_of((0, ""), (0, "")), mains)[0], "DIFF")
+        self.assertEqual(diff_fuzz.classify_conc(lambda m: 101, run_of((0, ""), (0, "")), mains)[0], "ICE")
+
     def test_recursion_reports_an_accepted_program_that_runs_out_of_fuel(self):
         out = diff_fuzz.classify_recursion(lambda m: 0, fake_run({self.ALL: (71, "")}), ["a", "b"], None)
         self.assertEqual(out[0], "FUEL")

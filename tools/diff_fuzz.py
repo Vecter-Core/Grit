@@ -646,7 +646,115 @@ class _FlowGen:
 def gen_flow(seed):
     return {}, [_FlowGen(seed).program()]
 
-GENERATORS = {"slice": gen_slice, "edge": gen_edge, "trait": gen_trait, "mutref": gen_mutref, "secret": gen_secret, "flow": gen_flow, "recursion": gen_recursion, "loops": gen_loops}
+class _ConcGen:
+    """spawn + Mutex + Atomic + hai tệp module. Không có `join`: main quay vòng chờ bộ đếm DONE, và mọi phép ghi vào ô
+    chung đều giao hoán (cộng, xor, max), nên kết quả không phụ thuộc thứ tự luồng."""
+
+    def __init__(self, seed):
+        self.R = random.Random(seed)
+
+    def helpers(self):
+        R = self.R
+        fs = []
+        for i in range(2):
+            k = R.randint(1, 97)
+            body = R.choice([f"x *% {k}u64 +% y", f"(x % 1000u64) + (y % {k}u64)", f"⎇ x < y {{ y -% x }} ⇝ {{ x -% y +% {k}u64 }}",
+                             f"μr ≔ y; μj ≔ 0u64; ⟳ j < x % 9u64 ↓ 9u64 - j {{ r ← r +% {k}u64; j ← j + 1u64; }} r", f"x + {k}u64"])
+            fs.append(f"◈ ƒ h{i}(x: u64, y: u64) → u64 ! ∅ {{ {body} }}")
+        fs.append("◈ ▢ Job { ◈ a: u64, ◈ b: u64, ◈ xs: [u64; 3] }")
+        return "\n".join(fs) + "\n"
+
+    def value(self):
+        R = self.R
+        base = R.choice(["j.a", "j.b", "j.xs[0usize]", "j.xs[(j.a % 3u64) as usize]", f"{R.randint(0, 50)}u64"])
+        if R.random() < 0.6:
+            return f"h::h{R.randint(0, 1)}({base}, {R.choice(['j.a', 'j.b', 'j.xs[2usize]', '7u64'])})"
+        return base
+
+    def publish(self):
+        R = self.R
+        v = self.value()
+        order = R.choice(["Relaxed", "AcqRel", "SeqCst"])
+        return R.choice([f"SUM.fetch_add({v}, AtomicOrdering::{order});", f"SUB.fetch_sub({v}, AtomicOrdering::{order});",
+                         f"M.with(add, {v});", f"M2.with(mix, {v});", f"raise_max({v});", f"MB.with(both, ({v}, {self.value()}));"])
+
+    def program(self):
+        R = self.R
+        nw = R.randint(1, 3)
+        workers, spawns, total = [], [], 0
+        child = R.random() < 0.4
+        for w in range(nw):
+            body = [self.publish() for _ in range(R.randint(1, 3))]
+            if R.random() < 0.4:
+                body.append(f"⎇ {self.value()} % 2u64 == 0u64 {{ {self.publish()} }} ⇝ {{ {self.publish()} }}")
+            if R.random() < 0.3:
+                body.append(f"μk ≔ 0u64; ⟳ k < {R.randint(1, 50)}u64 ↓ 50u64 - k {{ {self.publish()} k ← k + 1u64; }}")
+            if child and w == 0:
+                body.append("spawn(leaf, h::Job { a: j.b, b: j.a, xs: j.xs });")
+            workers.append(f"ƒ w{w}(j: h::Job) ! {{lock(Lo)}} {{ {' '.join(body)} DONE.fetch_add(1u32, AtomicOrdering::Release); }}")
+            copies = R.randint(1, 4)
+            for c in range(copies):
+                job = f"h::Job {{ a: {R.randint(0, 300)}u64, b: {R.randint(0, 300)}u64, xs: [{R.randint(0, 9)}u64, {R.randint(0, 99)}u64, s +% {c}u64] }}"
+                spawns.append(f"spawn(w{w}, {job});")
+            total += copies * (2 if child and w == 0 else 1)
+        leaf = f"ƒ leaf(j: h::Job) ! {{lock(Lo)}} {{ {self.publish()} DONE.fetch_add(1u32, AtomicOrdering::Release); }}\n" if child else ""
+        loop = R.random() < 0.3
+        launch = " ".join(spawns)
+        if loop:
+            n = R.randint(2, 12)
+            launch += f" μi ≔ 0u64; ⟳ i < {n}u64 ↓ {n}u64 - i {{ spawn(w0, h::Job {{ a: i, b: s, xs: [i, i +% 1u64, i *% i] }}); i ← i + 1u64; }}"
+            total += n * (2 if child else 1)
+        return f"""#level("1")
+▢ Lo {{ }}
+▢ Two {{ a: u64, b: u64 }}
+■ DONE: Atomic<u32> ≔ Atomic::new(0u32);
+■ SUM: Atomic<u64> ≔ Atomic::new(0u64);
+■ SUB: Atomic<u64> ≔ Atomic::new(18446744073709551615u64);
+■ MAX: Atomic<u64> ≔ Atomic::new(0u64);
+■ M: Mutex<u64, Lo> ≔ Mutex::new(0u64);
+■ M2: Mutex<u64, Lo> ≔ Mutex::new(5u64);
+■ MB: Mutex<Two, Lo> ≔ Mutex::new(Two {{ a: 0u64, b: 1u64 }});
+ƒ add(v: &!u64, n: u64) → u64 ! ∅ {{ *v ← *v +% n; *v }}
+ƒ mix(v: &!u64, n: u64) → u64 ! ∅ {{ *v ← *v *% (n *% 2u64 +% 1u64); *v }}
+ƒ both(v: &!Two, n: (u64, u64)) → u64 ! ∅ {{ v.a ← v.a +% n.0; v.b ← v.b *% (n.1 *% 2u64 +% 1u64); v.a }}
+ƒ raise_max(x: u64) ! ∅ {{
+  μtries ≔ 100000u64;
+  μseen ≔ MAX.load(AtomicOrdering::Relaxed);
+  ⟳ seen < x ∧ tries > 0u64 ↓ tries {{
+    tries ← tries - 1u64;
+    ⌥ MAX.compare_exchange(seen, x, AtomicOrdering::SeqCst, AtomicOrdering::Relaxed) {{ Ok(_) ↦ {{ seen ← x; }}, Err(now) ↦ {{ seen ← now; }} }}
+  }}
+}}
+{leaf}{chr(10).join(workers)}
+ƒ get(v: &!u64, n: u64) → u64 ! ∅ {{ *v }}
+ƒ get_a(v: &!Two, n: u64) → u64 ! ∅ {{ v.a }}
+ƒ get_b(v: &!Two, n: u64) → u64 ! ∅ {{ v.b }}
+ƒ start(s: u64) ! {{lock(Lo)}} {{ {launch} }}
+ƒ main() ! {{io, div, mem, lock(Lo)}} {{
+  out ≔ root_out();
+  start({R.randint(0, 20)}u64);
+  μfuel ≔ 4000000000u64;
+  ⟳ DONE.load(AtomicOrdering::Acquire) < {total}u32 ∧ fuel > 0u64 ↓ fuel {{ fuel ← fuel - 1u64; }}
+  ⎇ fuel == 0u64 {{ core::exit(3u32) }} ⇝ {{ }}
+  v0 ≔ SUM.load(AtomicOrdering::SeqCst); out.write_u64(v0); out.write_str(" ");
+  v1 ≔ SUB.load(AtomicOrdering::SeqCst); out.write_u64(v1); out.write_str(" ");
+  v2 ≔ MAX.load(AtomicOrdering::SeqCst); out.write_u64(v2); out.write_str(" ");
+  v3 ≔ M.with(get, 0u64); out.write_u64(v3); out.write_str(" ");
+  v4 ≔ M2.with(get, 0u64); out.write_u64(v4); out.write_str(" ");
+  v5 ≔ MB.with(get_a, 0u64); out.write_u64(v5); out.write_str(" ");
+  v6 ≔ MB.with(get_b, 0u64); out.write_u64(v6); out.write_str(" ");
+}}
+"""
+
+
+def gen_conc(seed):
+    g = _ConcGen(seed)
+    helpers = g.helpers()
+    program = g.program()
+    # bản tuần tự (gọi thẳng thay cho spawn) là tham chiếu
+    return {"h.gt": helpers}, [program, re.sub(r"\bspawn\((\w+), ", r"\1(", program)]
+
+GENERATORS = {"slice": gen_slice, "edge": gen_edge, "trait": gen_trait, "mutref": gen_mutref, "secret": gen_secret, "flow": gen_flow, "recursion": gen_recursion, "loops": gen_loops, "conc": gen_conc}
 
 # ---------------------------------------------------------------- chạy và phân loại
 def run_gritc(gritc, args, cwd, timeout=60):
@@ -711,6 +819,27 @@ def classify_wipes(tag, report, main):
         return "WIPE", f"thiếu báo cáo: dev {dev} release-o2 {opt}"
     return (tag, "") if dev == opt else ("WIPE", f"dev {dev} release-o2 {opt}")
 
+def classify_conc(check, run, mains):
+    """Bộ conc: mains = [bản spawn, bản tuần tự]. Thông dịch không chạy được (`■` + spawn, I/O), nên tham chiếu là exe của
+    bản tuần tự ở `--checks=all`; bản spawn (all và proven) phải trùng nó."""
+    codes = [check(m) for m in mains]
+    if any(is_ice(c) for c in codes):
+        return "ICE", f"check {codes}"
+    if codes != [0, 0]:
+        return ("red", "") if codes == [1, 1] else ("DIFF", f"check spawn/tuần tự {codes}")
+    want = run(mains[1], "llvm", "all")
+    if is_ice(want[0]):
+        return "ICE", f"tuần tự {want[0]}"
+    if want[0] == TIMEOUT:
+        return "timeout", ""
+    for checks in ("all", "proven"):
+        got = run(mains[0], "llvm", checks)
+        if is_ice(got[0]):
+            return "ICE", f"llvm {checks} {got[0]}"
+        if not same(want, got):
+            return "BACKEND", f"llvm {checks} {got[0]} {got[1][:200]!r} tuần tự {want[0]} {want[1][:200]!r}"
+    return "ok-abort" if want[0] == ABORT else "ok", ""
+
 def classify_recursion(check, run, mains, baseline):
     code = check(mains[-1])
     if is_ice(code):
@@ -744,6 +873,8 @@ def one(opts, seed):
     if opts.generator in ("recursion", "loops"):
         base = (lambda main: call(opts.baseline, ["check"], main)[0]) if opts.baseline else None
         tag, info = classify_recursion(check, run, mains, base)
+    elif opts.generator == "conc":
+        tag, info = classify_conc(check, run, mains)
     else:
         llvm = opts.llvm_every > 0 and seed % opts.llvm_every == 0
         tag, info = classify(check, run, mains, llvm)
