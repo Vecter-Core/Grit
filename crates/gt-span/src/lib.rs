@@ -232,3 +232,14 @@ impl SourceMap {
             .map(|(i, f)| (FileId::new(u32::try_from(i).unwrap_or(u32::MAX)), f))
     }
 }
+
+/// Đổi CRLF thành LF cho văn bản nguồn đọc từ đĩa. Tệp có `\r` lẻ đứng trước CRLF thì giữ nguyên:
+/// đổi sẽ ghép nó thành CRLF hợp lệ và che mất E1202 (FB-LONECR-1).
+#[must_use]
+pub fn normalize_newlines(text: String) -> String {
+    if text.contains("\r\r\n") {
+        text
+    } else {
+        text.replace("\r\n", "\n")
+    }
+}

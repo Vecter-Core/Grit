@@ -1767,3 +1767,6 @@ Hướng sửa: khi `dst := dst + c` (c hằng, từ phép cộng CÓ KIỂM nê
 ## FB-ELIDEHINT-1 — E0315 cho `'_` khuyên khai báo `<'_>`, là điều không làm được (2026-12-27, CHƯA sửa; `gt-types/src/collect.rs`)
 
 `ƒ f(a: &'_ u32) → u32 ! ∅ { *a }` → "lifetime `'_` chưa được khai báo; khai báo ở `<'_>`". Grit không có `'_`; cách viết đúng là bỏ lifetime (`&u32`). Sửa ở `check_lifetime`: nếu `l.name == "_"` thì nói "Grit không có `'_`: viết `&T` (chữ ký hàm) hoặc đặt tên `'a`". Tệp của phiên cũ.
+
+## FB-LONECR-1 — `\r\r\n` được `check`/`run`/`fmt` nhận dù có `\r` lẻ (2026-12-27, đã sửa)
+semantics §15 cấm `\r` lẻ (E1202). CLI và `rig` đổi CRLF thành LF trước khi lex nên `\r\r\n` thành `\r\n` và được nhận; `gritc lsp` đưa văn bản gốc cho lexer nên báo E1202, hai bề mặt lệch nhau. Tìm ra khi dò LSP bằng chuỗi sửa ngẫu nhiên. Sửa: `gt_span::normalize_newlines` giữ nguyên tệp có `\r\r\n`. Test: `gt-driver/tests/crlf_lone_cr.rs`.

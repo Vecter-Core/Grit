@@ -346,7 +346,7 @@ fn cmd_test(a: &Args) -> i32 {
                     continue;
                 }
                 match std::fs::read_to_string(e.path()) {
-                    Ok(t) => tests.push((name, t.replace("\r\n", "\n"))),
+                    Ok(t) => tests.push((name, gt_span::normalize_newlines(t))),
                     Err(err) => return fail(&format!("không đọc được tests/{name}: {err}")),
                 }
             }
@@ -1045,7 +1045,7 @@ fn cmd_fmt(a: &Args) -> i32 {
                 .file_name()
                 .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             let text = match std::fs::read_to_string(&f) {
-                Ok(t) => t.replace("\r\n", "\n"),
+                Ok(t) => gt_span::normalize_newlines(t),
                 Err(e) => return fail(&format!("không đọc được {}: {e}", f.display())),
             };
             match gt_fmt::format_with_edition(&name, &text, edition) {
