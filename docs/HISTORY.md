@@ -1297,3 +1297,9 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - So `check --json` của `0335ed45` và `e917d1af` trên 10 374 lượt: khác 22, đúng 11 tệp `tests/fail/E0312_*`/`E0317_*` × 2 edition. 3 tệp (`E0312_type_doubling`, `E0312_wide_tuple_of_large`, `E0317_large_types_many_instances`): bản cũ bị kill (mã -9), bản mới báo lỗi và thoát 1; 8 tệp còn lại cùng mã lỗi và mã thoát, chỉ khác nội dung JSON. Không tệp `pass`/`warn`/`examples`/sinh ngẫu nhiên nào đổi.
 - `diff_fuzz` hạt 3000..6000: `trait` (ok 281, ok-abort 1 543, red 1 176), `slice` (ok 213, ok-abort 903, red 1 884). `run_vs_rustc` hạt 1500..3000: `agg` 1 500 ok, `drop` 1 500 ok. `trait_vs_rustc --seed 2` 3 000 ca rc 0.
 - CHƯA KIỂM: oracle và fuzz đích `check` trên `e917d1af`.
+
+## 2026-12-27 — lô chain-37 trên `e70692b0` (mã `e917d1af`)
+
+- `field_facts_oracle` 100 000 chương trình qua (61 747 xanh, 38 253 đỏ, 26 969 xanh-không-kiểm, 8 482 s); `post_paths_oracle` 500 000 qua (179 908 chứng minh, 291 421 giữ kiểm, abort 6 869 837, 4 987 s).
+- Fuzz đích `check` 8 phiên × 15 phút (1 720 hạt, bỏ 13 hạt chậm): 37 923 lượt, mọi phiên exit 0, không artifact mới.
+- CHƯA KIỂM: oracle và fuzz trên mã sau PR 71 (`537e30a0`).
