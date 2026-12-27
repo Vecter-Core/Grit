@@ -503,24 +503,33 @@ fn has_computed_bound(cond: Option<&Expr>) -> bool {
             };
             let lits = usize::from(matches!(lhs.kind, ExprKind::Lit(_)))
                 + usize::from(matches!(rhs.kind, ExprKind::Lit(_)));
-            match op {
-                BinaryOp::Add | BinaryOp::Sub => lits == 0,
-                BinaryOp::Mul => lits < 2,
-                _ => false,
-            }
+            (matches!(op, BinaryOp::Add | BinaryOp::Sub) && lits == 0)
+                || (matches!(op, BinaryOp::Mul) && lits < 2)
         })
     })
 }
 
-/// Lời nhắc theo hình dạng cận của điều kiện vòng, nếu có.
-fn bound_shape_hint(cond: Option<&Expr>) -> Option<&'static str> {
+/// Lời nhắc theo hình dạng cận của điều kiện vòng; rỗng nếu không có.
+fn bound_shape_hint(cond: Option<&Expr>) -> &'static str {
     if has_product_bound(cond) {
-        Some(PRODUCT_HINT)
+        PRODUCT_HINT
     } else if has_computed_bound(cond) {
-        Some(COMPUTED_HINT)
+        COMPUTED_HINT
     } else {
-        None
+        ""
     }
+}
+
+/// Lời nhắc của một vòng `⟳` tự suy: hình dạng cận, `⊡` quanh vòng con, rồi nhiên liệu (trừ cận tích).
+fn inferred_hint(shape: &'static str, around_inner: bool) -> String {
+    let mut s = shape.to_string();
+    if around_inner {
+        s.push_str(CONTINUE_HINT);
+    }
+    if shape != PRODUCT_HINT {
+        s.push_str(FUEL_HINT);
+    }
+    s
 }
 
 const COMPUTED_HINT: &str = "; một vế của điều kiện là phép tính trên biến (vd `n + k`, `2u32 * n`), bộ kiểm không giữ được cận từ vế đó qua vòng lặp: nếu nó không đổi trong thân, đặt `m ≔ <vế đó>;` trước vòng rồi so với `m`";
@@ -1646,14 +1655,14 @@ fn continues_around_inner_loop(b: &Body, li: &gt_mir::LoopInfo) -> bool {
 
 /// `↓` gọi `.len()` mà bộ dịch không đọc được (thường là `Vec`).
 fn calls_len(e: &Expr) -> bool {
-    match &e.kind {
-        ExprKind::Call { callee, args } => {
-            args.is_empty()
-                && matches!(&callee.kind, ExprKind::Field { name: FieldName::Named(n), .. } if n.name == "len")
-        }
-        ExprKind::Binary { lhs, rhs, .. } => calls_len(lhs) || calls_len(rhs),
-        _ => false,
+    if let ExprKind::Binary { lhs, rhs, .. } = &e.kind {
+        return calls_len(lhs) || calls_len(rhs);
     }
+    let ExprKind::Call { callee, args } = &e.kind else {
+        return false;
+    };
+    args.is_empty()
+        && matches!(&callee.kind, ExprKind::Field { name: FieldName::Named(n), .. } if n.name == "len")
 }
 
 const CONTINUE_HINT: &str = "; vòng này có `⊡` và vòng con: đường nào cũng phải tiến, kể cả khi vòng con chạy 0 lượt (vd tăng chỉ số một bước trước vòng con)";
@@ -2018,9 +2027,7 @@ pub fn check_termination(
                     Some(term) => {
                         push(term, 0, true);
                         loop_nodes.push((b.key.clone(), head, li.node, li.span, false));
-                        if let Some(h) = bound_shape_hint(li.cond.as_ref()) {
-                            shape_hints.insert((b.key.clone(), head), h);
-                        }
+                        shape_hints.insert((b.key.clone(), head), bound_shape_hint(li.cond.as_ref()));
                         if let Some(c) = li.cond.as_ref()
                             && cond_hint(c).contains('∨')
                         {
@@ -2084,17 +2091,14 @@ pub fn check_termination(
                             "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string()
                                 + cond_hint_of(li.cond.as_ref())
                                 + bound_hint(&mut tx, li.cond.as_ref())
-                                + bound_shape_hint(li.cond.as_ref()).unwrap_or("")
-                                + if has_product_bound(li.cond.as_ref()) { "" } else { FUEL_HINT },
+                                + &inferred_hint(bound_shape_hint(li.cond.as_ref()), false),
                         ));
                     } else {
                         for (k, c) in cands.into_iter().enumerate() {
                             push(c, k as u32, false);
                         }
                         loop_nodes.push((b.key.clone(), head, li.node, li.span, true));
-                        if let Some(h) = bound_shape_hint(li.cond.as_ref()) {
-                            shape_hints.insert((b.key.clone(), head), h);
-                        }
+                        shape_hints.insert((b.key.clone(), head), bound_shape_hint(li.cond.as_ref()));
                         if let Some(c) = li.cond.as_ref()
                             && cond_hint(c).contains('∨')
                         {
@@ -2209,9 +2213,13 @@ pub fn check_termination(
                 *node,
                 Span::new(span.start, span.end),
                 "không chứng minh được biến thể tự suy từ điều kiện giảm nghiêm ngặt qua mỗi vòng (thêm `↓` hoặc đổi thân vòng lặp: mọi đường đi qua thân, kể cả đường `⊡`, phải làm hai vế của điều kiện tiến lại gần nhau)".to_string()
-                    + shape_hints.get(&(key.clone(), *head)).copied().unwrap_or("")
-                    + if continue_loops.contains(&(key.clone(), *head)) { CONTINUE_HINT } else { "" }
-                    + if shape_hints.get(&(key.clone(), *head)) == Some(&PRODUCT_HINT) { "" } else { FUEL_HINT },
+                    + &inferred_hint(
+                        match shape_hints.get(&(key.clone(), *head)) {
+                            Some(h) => h,
+                            None => "",
+                        },
+                        continue_loops.contains(&(key.clone(), *head)),
+                    ),
             ));
         } else {
             // GÓI 6 S2/S3: hàm vượt giới hạn của bộ chứng minh (biến biến-thể-vòng-lặp hoặc biến theo dõi > 24) bỏ quan hệ giữa các biến nên vòng ĐÚNG cũng bị từ chối (fail-closed):
@@ -2235,6 +2243,9 @@ pub fn check_termination(
             }
             if let Some(h) = shape_hints.get(&(key.clone(), *head)) {
                 msg.push_str(h);
+            }
+            if continue_loops.contains(&(key.clone(), *head)) {
+                msg.push_str(CONTINUE_HINT);
             }
             if need > gt_oblig::analysis::GHOST_MAX_VARS || dropped {
                 msg.push_str(&format!(
