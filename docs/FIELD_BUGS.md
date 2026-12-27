@@ -1708,7 +1708,7 @@ Còn lại: chuỗi hơn 200 hằng phụ thuộc nối tiếp vẫn chạm gi�
 - 200/400/800/1600 lời gọi `s ← s +% g(S_i { .. })` trong một hàm (kèm n struct): `check` 0,21/0,54/1,95/8,8 s (bậc hai).
 - 200/400/800 biến có `Drop` tự viết, mỗi biến kèm một `⏎` sớm: `check` 1,34/10,3/>60 s, bộ nhớ 174/589 MB (bậc ba: MIR đã là bậc hai vì mỗi lối thoát huỷ mọi biến còn sống, nhân với cỡ `Env`). Chương trình nhân tạo; chưa thấy trong `tests/`, `examples/`.
 
-## FB-SCALEVAR-1 — bước `2·i + 1` đi qua một biến thì vòng lặp bị từ chối oan (2026-12-26, CHƯA sửa)
+## FB-SCALEVAR-1 — bước `2·i + 1` đi qua một biến thì vòng lặp bị từ chối oan (2026-12-26, ĐÃ sửa, ADR-M8-20)
 
 Gặp khi viết `sift_down` của một heap. `i ← 2usize * i + 1usize;` và `c ≔ i + i + 1usize; i ← c;` qua; hai dạng sau bị E0702 (`⟳ i < n ↓ n - i`):
 
@@ -1722,15 +1722,21 @@ Gặp khi viết `sift_down` của một heap. `i ← 2usize * i + 1usize;` và 
 }
 ```
 
-Thông báo nói về "cận dưới của bước giảm", không chỉ ra rằng quan hệ `c − i` bị mất vì hệ số 2. Gốc CHƯA XÁC ĐỊNH: thử cho `env::lin` nhận nhân hằng thì ví dụ trên vẫn đỏ, nên nhiều khả năng ở `gt-oblig/analysis.rs`.
+Gốc: `Env::assign` (`gt-oblig/src/env.rs`) chỉ ghi quan hệ zone cho `v := y + c` và `v := k·v + c`; `c := 2·i + 1` mất `c > i`. Sửa: `v := k·y + c` (k ≥ 2) giữ `v − y ∈ (k−1)·y + c` theo khoảng của `y`. Test: `gt-term/tests/scaled_step.rs`, `gt-oblig/tests/env_ref.rs`.
 
-## FB-E0404SPAN-1 — E0404 đặt dấu chính ở chỗ giá trị chết, không ở chỗ trả tham chiếu (2026-12-26, CHƯA sửa; `gt-borrowck/regions.rs`)
+Còn lại: điều kiện chỉ `2*i + 1 < n` (không có `i < n`) vẫn từ chối, và `root < a.len() / 2` viết thẳng cũng vậy (đặt `n ≔ a.len()` thì qua). Cả hai thuộc ADR-M8-16 phần (2).
+
+## FB-E0404SPAN-1 — E0404 đặt dấu chính ở chỗ giá trị chết, không ở chỗ trả tham chiếu (2026-12-26, ĐÃ sửa trong `gt-borrowck/check.rs`)
 
 `t ≔ …Text::from_utf8(ar, raw)…; Some(U { name: t.as_str() })` trong hàm trả `U<'a>`: từ chối ĐÚNG, nhưng dấu `^` nằm ở dòng khai báo hoặc ở một vòng lặp `⟳` đứng giữa; với tham số `&'a` thì nằm ở dấu `{` đầu hàm. Người đọc không biết phải sửa chỗ nào.
+
+Sửa: khi biến cục bộ chết sớm, E0404 gạch chân chỗ mượn và nhãn phụ chỉ vào khai báo của biến. Test: `gt-borrowck/tests/e0404_span.rs`, snapshot. CHƯA KIỂM: ca tham số `&'a` mà dấu gạch nằm ở `{` đầu hàm chưa dựng lại được ví dụ, chưa sửa.
 
 ## FB-E0902SELF-1 — E0902 "đối số không sao chép được" không nói đối số nào (2026-12-26, CHƯA sửa; `gt-oblig`)
 
 Phương thức `ƒ next(&!self, n: u64) … ⊳ n > 0u64`, gọi `rng.next(x)` khi chưa chứng minh được `x > 0`: E0902 gạch cả lời gọi; đối số gây ra là `self` (`&!`), không được nêu.
+
+Gốc: thông điệp được dựng ở `gt-oblig/src/analysis.rs` (hai chỗ "không sao chép được (không Copy)", quanh dòng 2870 và 3080), tệp của phiên cũ nên chưa sửa ở đây.
 
 ## FB-CHECKSLOW-1 — `check` chậm khi kiểu lớn đi qua nhiều chỗ gọi hoặc nhiều instance (2026-12-26, sửa MỘT PHẦN)
 

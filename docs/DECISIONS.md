@@ -1975,3 +1975,11 @@ Cùng loại: `(a ∨ b) ∧ h < k ∧ g < k` (vế `∨` đứng trước HAI v
 **Đúng đắn:** chỉ là ứng viên. M7 (kernel duyệt) vẫn phải chứng minh `x` giảm nghiêm ngặt qua mọi đường của một vòng và `x ≥ 0`; không có luật chứng minh mới. Lọc theo `x ← y` chỉ để khỏi tốn biến bóng ở hàm khác.
 **Không nhận:** `y ≤ x`; đường không thay `x`; `x` tăng lại; số có dấu không có cận dưới (`tests/next_value.rs`).
 **Hệ quả:** hàm có mẫu này dùng thêm một biến bóng cho mỗi vòng như vậy.
+
+## ADR-M8-20 — `v := k·y + c` (k ≥ 2) giữ quan hệ giữa `v` và `y` (2026-12-27; lệnh coordinator: vòng lặp bị từ chối oan, FB-SCALEVAR-1)
+**Bối cảnh:** `c ≔ 2*i + 1` với `μc`, rồi `i ← c` (vun đống) bị E0702 vì `c` chỉ còn khoảng, mất `c > i`. Viết `i ← 2*i + 1` thì qua.
+**Quyết định:** trong `Env::assign`, khi vế phải chỉ chứa một biến zone `y ≠ v` với dạng `k·y + c`, `k ≥ 2`: ghi `v − y ∈ (k−1)·y + c` theo khoảng hiện tại của `y`. Phép nhân, cộng cận dùng `checked_*`; tràn thì bỏ phía cận đó.
+**Đúng đắn:** `v − y = (k−1)·y + c` là đẳng thức trên giá trị toán học; đường mà phép toán có kiểm tràn đã abort thì không chạy tiếp. Dạng bọc vòng (`*%`) không tới nhánh này. Đây là mã trong TCB của bộ chứng minh, không phải chỉ của `↓`: cận mới cũng được dùng để xoá check lúc chạy, nên cần đọc chéo.
+**Đo:** `env_ref.rs` kiểm vét cạn `u4`, k 2..4, c −3..3, mọi khoảng của `y`. Đột biến riêng trên hàm mới: chỉ `k ≥ 2 → k ≥ 1` sống (k = 1 là quan hệ `y + c` đã ghi trước đó, cận tính ra vẫn đúng).
+**Không nhận:** `v` bắt đầu đứng yên được (`2·i` từ 0), số có dấu âm, `c` bị gán lại, `c` tính từ biến khác (`tests/scaled_step.rs`).
+**CHƯA KIỂM / CHƯA LÀM:** suy `y < n` từ `k·y + c < n` (ADR-M8-16 phần 2, cần `analysis.rs`). ADR-M8-16 phần (1) được ADR này giải quyết.

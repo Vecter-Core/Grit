@@ -499,3 +499,44 @@ fn constants_in_linear_forms_and_offset_disequalities_are_exact() {
     e.assume(&Prop::Ne(Term::sub(x(), k(3)), k(5)), true);
     assert_eq!(e.interval(1), iv(2, 7));
 }
+
+/// ADR-M8-20: `x := k·y + c` (k ≥ 2, `y ≠ x`) giữ `x − y ∈ (k−1)·y + c`. Cận CHÍNH XÁC, và không giá trị chạy được nào nằm ngoài.
+#[test]
+fn a_scaled_copy_of_another_variable_keeps_their_difference() {
+    let scaled = |k_: i128, c: i128| Term::add(Term::mul(k(k_), y()), k(c));
+    let mut e = env2(true);
+    e.assume(&Prop::Le(y(), k(5)), true);
+    e.assign(1, &scaled(2, 1));
+    // x − y = y + 1 ∈ [1, 6]
+    assert_eq!(e.zone_bound(1, 2), Some(6));
+    assert_eq!(e.zone_bound(2, 1), Some(-1));
+    for factor in 2..=4i128 {
+        for shift in -3..=3i128 {
+            for lo in 0..=15i128 {
+                for hi in lo..=15i128 {
+                    let mut e = env2(true);
+                    e.assume(&Prop::Le(k(lo), y()), true);
+                    e.assume(&Prop::Le(y(), k(hi)), true);
+                    e.assign(1, &scaled(factor, shift));
+                    for v in lo..=hi {
+                        let x_ = factor * v + shift;
+                        // đường tràn đã abort: chỉ giá trị nằm trong kiểu mới chạy tiếp
+                        if !(0..=15).contains(&x_) {
+                            continue;
+                        }
+                        assert!(!e.is_dead(), "{factor}·{v}+{shift}");
+                        if let Some(up) = e.zone_bound(1, 2) {
+                            assert!(x_ - v <= up, "{factor}·{v}+{shift} [{lo},{hi}] up={up}");
+                        }
+                        if let Some(down) = e.zone_bound(2, 1) {
+                            assert!(
+                                v - x_ <= down,
+                                "{factor}·{v}+{shift} [{lo},{hi}] down={down}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

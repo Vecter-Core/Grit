@@ -221,7 +221,9 @@ Thêm một cận tuyến tính vào điều kiện:
 
 ### Đi xuống trong đống (heap)
 
-```grit fail=E0701
+Với slice, viết tự nhiên qua được (ADR-M8-20): `child` luôn lớn hơn `root`.
+
+```grit
 ƒ sift(a: &[u64], k: usize) ! ∅ {
   μroot ≔ k;
   ⟳ root < a.len() / 2usize {
@@ -233,18 +235,7 @@ Thêm một cận tuyến tính vào điều kiện:
 ƒ main() ! ∅ { }
 ```
 
-Tính `child` một lần rồi gán thẳng cho `root`:
-
-```grit
-ƒ sift(a: &[u64], k: usize) ! ∅ {
-  μroot ≔ k;
-  ⟳ root < a.len() / 2usize {
-    child ≔ 2usize * root + 1usize;
-    root ← ⎇ child + 1usize < a.len() ∧ a[child] < a[child + 1usize] { child + 1usize } ⇝ { child };
-  }
-}
-ƒ main() ! ∅ { }
-```
+Với `&Vec<T>` thì hãy lấy slice, hoặc đặt `n ≔ a.len()` rồi viết `root < n / 2usize` kèm `↓ n - root`.
 
 ### Không có biểu thức tuyến tính nào giảm
 

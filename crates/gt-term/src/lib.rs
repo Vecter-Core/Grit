@@ -462,6 +462,32 @@ fn cond_hint_of(cond: Option<&Expr>) -> &'static str {
     cond_hint(c)
 }
 
+/// Một vế so sánh là tích hai biểu thức không phải hằng số (`d * d <= n`): bộ kiểm không lấy được cận của `d` từ vế đó.
+fn has_product_bound(cond: Option<&Expr>) -> bool {
+    let mut cs = Vec::new();
+    let Some(cond) = cond else {
+        return false;
+    };
+    conjuncts(cond, &mut cs);
+    cs.iter().any(|c| {
+        let ExprKind::Binary { op, lhs, rhs } = &c.kind else {
+            return false;
+        };
+        matches!(
+            op,
+            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+        ) && [lhs, rhs].into_iter().any(|side| {
+            matches!(&side.kind, ExprKind::Binary { op: BinaryOp::Mul, lhs, rhs }
+                if !matches!(lhs.kind, ExprKind::Lit(_)) && !matches!(rhs.kind, ExprKind::Lit(_)))
+        })
+    })
+}
+
+const PRODUCT_HINT: &str = "; điều kiện so một tích, bộ kiểm không suy được cận từ tích đó: thêm một cận tuyến tính vào điều kiện (vd `d <= n ∧ d * d <= n`)";
+
+/// Vòng không có đại lượng giảm (đi theo liên kết, hàng đợi còn được thêm, chờ bên ngoài) chỉ qua được bằng bộ đếm.
+const FUEL_HINT: &str = ". Nếu không có số nào giảm ở mọi lượt, dùng nhiên liệu: `μfuel ≔ 100000u64; ⟳ (…) ∧ fuel > 0u64 ↓ fuel { …; fuel ← fuel - 1u64; }` rồi `core::fuel_left(fuel);` (cạn thì abort)";
+
 /// Lời nhắc thêm vào E0701/E0702 khi dạng điều kiện là nguyên nhân hay gặp. CHỈ đổi thông báo, không đổi nhận hay bác.
 fn cond_hint(cond: &Expr) -> &'static str {
     let mut cs = Vec::new();
@@ -1846,6 +1872,7 @@ pub fn check_termination(
     // ---- vòng lặp ----
     let mut loop_nodes: Vec<(String, u32, NodeId, Span, bool)> = Vec::new(); // (thân, đầu, nút, span, tự suy)
     let mut or_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng mà điều kiện dùng `∨`
+    let mut product_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng mà điều kiện so một tích
     let mut e0701_sites: Vec<E0701Site> = Vec::new();
     for b in &bodies {
         if !fns.contains_key(&b.node) {
@@ -1912,6 +1939,9 @@ pub fn check_termination(
                     Some(term) => {
                         push(term, 0, true);
                         loop_nodes.push((b.key.clone(), head, li.node, li.span, false));
+                        if has_product_bound(li.cond.as_ref()) {
+                            product_loops.insert((b.key.clone(), head));
+                        }
                         if let Some(c) = li.cond.as_ref()
                             && cond_hint(c).contains('∨')
                         {
@@ -1972,13 +2002,17 @@ pub fn check_termination(
                             li.span,
                             "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string()
                                 + cond_hint_of(li.cond.as_ref())
-                                + bound_hint(&mut tx, li.cond.as_ref()),
+                                + bound_hint(&mut tx, li.cond.as_ref())
+                                + if has_product_bound(li.cond.as_ref()) { PRODUCT_HINT } else { FUEL_HINT },
                         ));
                     } else {
                         for (k, c) in cands.into_iter().enumerate() {
                             push(c, k as u32, false);
                         }
                         loop_nodes.push((b.key.clone(), head, li.node, li.span, true));
+                        if has_product_bound(li.cond.as_ref()) {
+                            product_loops.insert((b.key.clone(), head));
+                        }
                         if let Some(c) = li.cond.as_ref()
                             && cond_hint(c).contains('∨')
                         {
@@ -2092,7 +2126,8 @@ pub fn check_termination(
                 "E0701",
                 *node,
                 Span::new(span.start, span.end),
-                "không chứng minh được biến thể tự suy từ điều kiện giảm nghiêm ngặt qua mỗi vòng (thêm `↓` hoặc đổi thân vòng lặp: mọi đường đi qua thân, kể cả đường `⊡`, phải làm hai vế của điều kiện tiến lại gần nhau)".to_string(),
+                "không chứng minh được biến thể tự suy từ điều kiện giảm nghiêm ngặt qua mỗi vòng (thêm `↓` hoặc đổi thân vòng lặp: mọi đường đi qua thân, kể cả đường `⊡`, phải làm hai vế của điều kiện tiến lại gần nhau)".to_string()
+                    + if product_loops.contains(&(key.clone(), *head)) { PRODUCT_HINT } else { FUEL_HINT },
             ));
         } else {
             // GÓI 6 S2/S3: hàm vượt giới hạn của bộ chứng minh (biến biến-thể-vòng-lặp hoặc biến theo dõi > 24) bỏ quan hệ giữa các biến nên vòng ĐÚNG cũng bị từ chối (fail-closed):
@@ -2113,6 +2148,9 @@ pub fn check_termination(
                 } else {
                     msg.push_str("; điều kiện dùng `∨` mà vòng này không tách được theo đường vào (vòng lồng, thân quá lớn hoặc quá nhiều biến): tách thành hai vòng nối tiếp, hoặc viết hàm riêng cho vòng");
                 }
+            }
+            if product_loops.contains(&(key.clone(), *head)) {
+                msg.push_str(PRODUCT_HINT);
             }
             if need > gt_oblig::analysis::GHOST_MAX_VARS || dropped {
                 msg.push_str(&format!(
