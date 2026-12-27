@@ -385,13 +385,19 @@ def main():
             continue
         if rok and gok:
             rv = subprocess.run([exe], capture_output=True, text=True, timeout=60)
-            gv = subprocess.run([a.gritc, "run", gp, "--edition=2", "--backend=interpreter"], capture_output=True, text=True, timeout=300)
-            m = re.search(r"main trả về (?:Int\()?(\d+)", gv.stdout + gv.stderr)
-            if m and rv.returncode == 0 and gv.returncode == 0 and m.group(1) == rv.stdout.strip():
-                total["both_accept"] += 1
-            else:
+            # bốn cách chạy đều phải ra đúng số của rustc: thông dịch và LLVM, giữ check và xoá check đã chứng minh
+            wrong = []
+            for backend in ("interpreter", "llvm"):
+                for checks in ("all", "proven"):
+                    gv = subprocess.run([a.gritc, "run", gp, "--edition=2", f"--backend={backend}", f"--checks={checks}"], capture_output=True, text=True, timeout=300)
+                    m = re.search(r"main trả về (?:Int\()?(-?\d+)", gv.stdout + gv.stderr)
+                    if not (m and rv.returncode == 0 and gv.returncode == 0 and m.group(1) == rv.stdout.strip()):
+                        wrong.append((backend, checks))
+            if wrong:
                 total["DIFF_RUN"] += 1
-                groups[("DIFF_RUN",)].append(gp)
+                groups[("DIFF_RUN", tuple(wrong))].append(gp)
+            else:
+                total["both_accept"] += 1
         elif not rok and not gok:
             total["both_reject"] += 1
             pairs[(tuple(codes), tuple(sorted(rcodes)))] += 1
@@ -412,6 +418,10 @@ def main():
         print("bác", v, k, example[k])
     print("thư mục:", d)
     failed = ("WRONG_ACCEPT", "FALSE_REJECT", "DIFF_RUN", "GRIT_CRASH", "GENERATOR")
+    # bác gần hết thì gần như không so được giá trị nào (bình thường chừng 30% được nhận)
+    if total["both_accept"] * 10 < total["cases"]:
+        print("quá ít chương trình được cả hai nhận: không tính là đạt")
+        sys.exit(1)
     sys.exit(1 if any(total[k] for k in failed) else 0)
 
 
