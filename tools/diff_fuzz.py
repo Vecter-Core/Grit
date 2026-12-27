@@ -9,6 +9,7 @@ Bộ sinh:
   trait      hai tệp: phương thức mặc định, generic, `Vec`, `&str`
   mutref     struct đổi qua `&!self`, `Text`, `HashMap` của std
   recursion  đệ quy theo độ dài lát (`↓ a.len()`): chương trình được nhận thì không được cạn nhiên liệu
+  loops      vòng `⟳` với `⊠`, `⊡`, `↓` và thân có thể không dừng: cùng luật với recursion
 
   secret     Secret trong biến, enum, struct, Option, Result: move, trả về, ghi đè, vòng lặp, `?`, generic, Owned
 
@@ -19,7 +20,7 @@ Phát hiện (thoát 1):
   DIFF     `--checks=proven` cho kết quả khác `--checks=all` (một kiểm tra bị bỏ sai)
   BACKEND  LLVM và thông dịch thoát khác nhau
   ICE      lỗi nội bộ (thoát 2, 3, 101 hoặc chết vì tín hiệu)
-  FUEL     (chỉ bộ recursion) chương trình được nhận mà cạn nhiên liệu: xem tay, đệ quy luỹ thừa cũng ra mã này
+  FUEL     (bộ recursion và loops) chương trình được nhận mà cạn nhiên liệu: xem tay, đệ quy luỹ thừa cũng ra mã này
   WIPE     (chỉ bộ secret) exe `dev` và `release-o2` báo số lần/byte xoá Secret khác nhau. Bộ này KHÔNG kiểm được một ô
            bị bỏ xoá ở cả hai hồ sơ (cùng lấy từ MIR).
 Cạn nhiên liệu hoặc quá giờ ở lần chạy `--checks=all` được đếm riêng (`fuel`, `timeout`), không coi là phát hiện; chỉ `proven`
@@ -300,6 +301,40 @@ def gen_recursion(seed):
     prog, mains = [(_r_prog, _r_mains), (_r_prog2, _r_mains2), (_r_prog3, _r_mains3)][kind]
     return {}, list(mains(prog(seed)))
 
+# ---------------------------------------------------------------- bộ loops: thân vòng ngẫu nhiên, có thể không dừng; được nhận thì phải dừng
+def _l_cond(R):
+    a = R.choice(['i < n', 'i < 8u32', 'j > 0u32', 'i ≠ n', 'i < j', 'n > i', 'i <= n', 'i < n + b', 'j > i'])
+    return a if R.random() < 0.7 else f"{a} {R.choice(['∧', '∨'])} {R.choice(['i < 6u32', 'j > 1u32', 'n < 9u32', 'go'])}"
+
+def _l_test(R):
+    return R.choice(['i % 2u32 == 0u32', 'i == 3u32', 'j == a', 'i > b', 'n < 12u32', 'j % 3u32 == 1u32', 'go', 'i == n', 'j > i'])
+
+def _l_stmt(R, d):
+    r = R.random()
+    if r < 0.55:
+        return R.choice(['i ← i + 1u32;', 'i ← i + 1u32;', 'i ← i + 1u32;', 'i ← i - 1u32;', 'i ← i +% 1u32;', 'i ← i +^ 1u32;', 'i ← i + b;',
+                         'i ← 0u32;', 'i ← i -^ 1u32;', 'i ← i / 2u32;', 'j ← j - 1u32;', 'j ← j -^ 1u32;', 'j ← j / 2u32;', 'j ← j + 1u32;',
+                         'n ← n + 1u32;', 'n ← n -^ 1u32;', 'go ← i < n;', 'go ← false;', 'i ← j;', 'j ← n - i;'])
+    if r < 0.70 and d < 2:
+        return f'⎇ {_l_test(R)} {{ {_l_stmt(R, d + 1)} }} ⇝ {{ {_l_stmt(R, d + 1)} }}'
+    if r < 0.84:
+        return f'⎇ {_l_test(R)} {{ {_l_stmt(R, 2)} ⊡; }}'
+    if r < 0.90:
+        return f'⎇ {_l_test(R)} {{ ⊠; }}'
+    if r < 0.95 and d == 0:
+        return f"{{ μk ≔ 0u32; ⟳ k < {R.choice(['3u32', 'n', 'j'])} {{ {_l_stmt(R, 2)} k ← k + 1u32; }} }}"
+    return f'⎇ {_l_test(R)} {{ {_l_stmt(R, 2)} }}'
+
+def gen_loops(seed):
+    R = random.Random(seed)
+    body = ' '.join(_l_stmt(R, 0) for _ in range(R.randint(1, 4)))
+    measure = R.choice(['', '', '', ' ↓ n - i', ' ↓ j', ' ↓ 8u32 - i', ' ↓ n + j - i', ' ↓ j - i'])
+    prog = (f'ƒ f(a: u32, b: u32) → u32 ! ∅ ⊳ a <= 8u32 ⊳ b <= 8u32 {{\n'
+            f'μi ≔ 0u32; μj ≔ b; μn ≔ a; μgo ≔ true;\n'
+            f'⟳ {_l_cond(R)}{measure} {{ {body} }}\ni\n}}\n')
+    return {}, [prog + f'ƒ main() → u32 ! ∅ {{ f({R.randint(0, 8)}u32, {R.randint(0, 8)}u32) }}\n' for _ in range(8)]
+
+
 # ---------------------------------------------------------------- bộ secret
 _K_MAGIC = 0x5EC0000000000000
 
@@ -557,6 +592,10 @@ class _FlowGen:
         r = self.r
         c = r.randrange(16)
         v = self.var()
+        if inloop and r.random() < 0.08:
+            return f'⎇ {self.cond()} {{ p ← 100u32; {r.choice(["⊠;", "⊡;"])} }} acc ← acc +% TAB[p as usize] as u64;'
+        if r.random() < 0.02:
+            return 'acc ← acc +% TAB[p as usize] as u64;'
         if c == 0:
             return f'{v} ← {self.expr()};'
         if c in (1, 2, 3):
@@ -599,7 +638,7 @@ class _FlowGen:
         return ' '.join(self.stmt(depth, inloop) for _ in range(self.r.randrange(1, 4 if depth else 6)))
 
     def program(self):
-        body = f'ƒ f(a0: u32, b0: u32) → u64 ! ∅ {{ μa ≔ a0 % 16u32; μb ≔ b0 % 16u32; μx ≔ a0; μy ≔ b0; μacc ≔ 0u64; {self.block(0, False)} acc +% x as u64 +% y as u64 }}\n'
+        body = f'ƒ f(a0: u32, b0: u32) → u64 ! ∅ {{ μa ≔ a0 % 16u32; μb ≔ b0 % 16u32; μx ≔ a0; μy ≔ b0; μacc ≔ 0u64; μp ≔ 1u32; {self.block(0, False)} acc +% x as u64 +% y as u64 }}\n'
         calls = ' '.join(f'out ← out *% 1000003u64 +% f({self.r.randrange(12)}u32, {self.r.randrange(12)}u32);' for _ in range(2))
         return _W_HEAD + body + f'ƒ main() → u64 ! ∅ {{ μout ≔ 0u64; {calls} out % 1000000007u64 }}\n'
 
@@ -607,7 +646,7 @@ class _FlowGen:
 def gen_flow(seed):
     return {}, [_FlowGen(seed).program()]
 
-GENERATORS = {"slice": gen_slice, "edge": gen_edge, "trait": gen_trait, "mutref": gen_mutref, "secret": gen_secret, "flow": gen_flow, "recursion": gen_recursion}
+GENERATORS = {"slice": gen_slice, "edge": gen_edge, "trait": gen_trait, "mutref": gen_mutref, "secret": gen_secret, "flow": gen_flow, "recursion": gen_recursion, "loops": gen_loops}
 
 # ---------------------------------------------------------------- chạy và phân loại
 def run_gritc(gritc, args, cwd, timeout=60):
@@ -673,12 +712,12 @@ def classify_wipes(tag, report, main):
     return (tag, "") if dev == opt else ("WIPE", f"dev {dev} release-o2 {opt}")
 
 def classify_recursion(check, run, mains, baseline):
-    code = check(mains[1])
+    code = check(mains[-1])
     if is_ice(code):
         return "ICE", f"check {code}"
     if code != 0:
         return "red" if code == 1 else "timeout" if code == TIMEOUT else f"check{code}", ""
-    if baseline is not None and baseline(mains[1]) == 0:
+    if baseline is not None and baseline(mains[-1]) == 0:
         return "old", ""
     for i, main in enumerate(mains):
         got = run(main, "interpreter", "all")[0]
@@ -702,7 +741,7 @@ def one(opts, seed):
 
     check = lambda main: call(opts.gritc, ["check"], main)[0]
     run = lambda main, backend, checks: call(opts.gritc, ["run", f"--backend={backend}", f"--checks={checks}"], main)
-    if opts.generator == "recursion":
+    if opts.generator in ("recursion", "loops"):
         base = (lambda main: call(opts.baseline, ["check"], main)[0]) if opts.baseline else None
         tag, info = classify_recursion(check, run, mains, base)
     else:
