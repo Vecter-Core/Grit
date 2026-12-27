@@ -68,6 +68,13 @@ class Classify(unittest.TestCase):
         self.assertEqual(classify({self.ALL: (71, ""), self.PROVEN: (70, "")}), "fuel")
         self.assertEqual(classify({self.ALL: (diff_fuzz.TIMEOUT, "")}), "timeout")
 
+    def test_secret_wipe_counts_that_differ_or_are_missing_are_reported(self):
+        same = lambda main, profile: "n=1"
+        self.assertEqual(diff_fuzz.classify_wipes("ok", same, "m")[0], "ok")
+        self.assertEqual(diff_fuzz.classify_wipes("ok-abort", lambda m, p: p, "m")[0], "WIPE")
+        self.assertEqual(diff_fuzz.classify_wipes("ok", lambda m, p: None, "m")[0], "WIPE")
+        self.assertEqual(diff_fuzz.classify_wipes("red", lambda m, p: None, "m")[0], "red")
+
     def test_recursion_reports_an_accepted_program_that_runs_out_of_fuel(self):
         out = diff_fuzz.classify_recursion(lambda m: 0, fake_run({self.ALL: (71, "")}), ["a", "b"], None)
         self.assertEqual(out[0], "FUEL")
