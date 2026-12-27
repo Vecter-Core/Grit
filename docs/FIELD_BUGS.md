@@ -1749,3 +1749,8 @@ Rà 89 lỗi thường gặp. Đã sửa: `as _` khi trộn hằng số thực v
 `!`, `loop`/`null`/`crate`, `E.A`, `.length()`. CHƯA sửa: (a) gõ nhầm tên hàm/biến (`helpr`) không có gợi ý "ý bạn là";
 (b) `⟳ i ∈ 0u32..3u32` (khoảng không ngoặc) chỉ báo `i` chưa định nghĩa, không chỉ sang `⟳ i in a..b`.
 
+## FB-BOUNDEXPR-1 — vòng `⟳ i < n + k` bị bác dù chắc chắn dừng (2026-12-27, CHƯA sửa; `gt-oblig/src/analysis.rs`)
+
+`⊳ n <= 10000u32 ⊳ k <= 100u32`, `⟳ i < n + k { i ← i + 1u32; }` → E0701; `↓ 100000u32 - i` cũng bị E0702. Cùng loại: `2u32 * n`, `n + n`, `3u32 * k`, `n - k`. `n + 1u32` và `n / 2u32` qua. Đặt `m ≔ n + k` trước vòng thì qua. Ngoài vòng lặp, `⎇ i < n + k` đủ để chứng minh phép cộng trên `i` không tràn.
+
+Đo: trong vòng, biến tạm giữ `n + k` không có khoảng nào ở cuối khối so sánh, nên nhánh đúng không chặn được `i` và bất biến đầu vòng mất cận trên. Hai thử nghiệm cục bộ (bỏ sau khi đo) KHÔNG đủ để sửa: tăng `NARROW_PASSES` 2 → 8; giữ sự kiện của mọi tạm sau `StorageDead` (nới `read_later` của ADR-M8-08). Cơ chế chính xác CHƯA tìm ra. Chỗ sửa nằm ở `analysis.rs` (tệp của phiên cũ). Đã làm ở đây: thông báo nói cách viết lại, `docs/TERMINATION.md` ghi mẫu.

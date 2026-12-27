@@ -8,7 +8,7 @@ Bộ kiểm **sound nhưng không complete**: bị bác không có nghĩa là ch
 
 | Mã | Nghĩa | Việc nên làm |
 |---|---|---|
-| `E0701` | vòng lặp không có `↓` và compiler không tự suy được | viết `↓`, đổi điều kiện vòng, hoặc khai `{div}` |
+| `E0701` | vòng lặp không có `↓` và compiler không tự suy được | viết `↓`, đổi điều kiện vòng, hoặc dùng nhiên liệu. `{div}` chỉ miễn cho vòng không điều kiện `⟳ { … }` và đệ quy |
 | `E0702` | có `↓` (ở vòng hoặc hàm) nhưng không chứng minh được nó giảm và không âm | sửa `↓` hoặc đưa thêm sự kiện vào điều kiện, `⊳` |
 | `E0703` | đệ quy thiếu `↓`, hoặc đệ quy qua giá trị hàm | viết `↓`, gọi trực tiếp, hoặc khai `{div}` |
 
@@ -92,6 +92,15 @@ Sắp chèn và sắp nổi bọt viết tự nhiên cũng được:
     }
   }
 }
+ƒ main() ! ∅ { }
+```
+
+## Cận là phép tính trên biến
+
+Nếu cận của vòng là phép tính trên biến (`n + k`, `2u32 * n`, `n - k`), bộ kiểm không giữ được cận đó qua các vòng và bác với `E0701`. Đặt nó vào một biến trước vòng:
+
+```grit
+ƒ f(n: u32, k: u32) ! ∅ ⊳ n <= 10000u32 ⊳ k <= 100u32 { m ≔ n + k; μi ≔ 0u32; ⟳ i < m { i ← i + 1u32; } }
 ƒ main() ! ∅ { }
 ```
 

@@ -152,3 +152,23 @@ fn a_product_in_the_condition_suggests_a_linear_bound_and_the_rewrite_passes() {
     ));
     accepted(&format!("{head} ⟳ d <= n ∧ d * d <= n {{ {body} }} }}"));
 }
+
+#[test]
+fn a_computed_bound_is_told_to_be_named_before_the_loop_and_the_rewrite_passes() {
+    let head = "ƒ f(n: u32, k: u32) ! ∅ ⊳ n <= 10000u32 ⊳ k <= 100u32 { μi ≔ 0u32;";
+    let body = "i ← i + 1u32;";
+    let hint = "đặt `m ≔ <vế đó>;` trước vòng";
+    for bound in ["n + k", "2u32 * n", "n - k", "3u32 * k"] {
+        rejected_with(
+            &format!("{head} ⟳ i < {bound} {{ {body} }} }}"),
+            "E0701",
+            hint,
+        );
+        accepted(&format!("{head} m ≔ {bound}; ⟳ i < m {{ {body} }} }}"));
+    }
+    rejected_with(
+        &format!("{head} ⟳ i < n + k ↓ 100000u32 - i {{ {body} }} }}"),
+        "E0702",
+        hint,
+    );
+}

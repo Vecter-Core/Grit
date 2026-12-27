@@ -483,6 +483,48 @@ fn has_product_bound(cond: Option<&Expr>) -> bool {
     })
 }
 
+/// Một vế so sánh là phép tính trên biến (`n + k`, `2u32 * n`; không tính `x ± hằng`): miền trừu tượng không giữ được cận từ vế đó qua vòng.
+fn has_computed_bound(cond: Option<&Expr>) -> bool {
+    let mut cs = Vec::new();
+    let Some(cond) = cond else {
+        return false;
+    };
+    conjuncts(cond, &mut cs);
+    cs.iter().any(|c| {
+        let ExprKind::Binary { op, lhs, rhs } = &c.kind else {
+            return false;
+        };
+        matches!(
+            op,
+            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+        ) && [lhs, rhs].into_iter().any(|side| {
+            let ExprKind::Binary { op, lhs, rhs } = &side.kind else {
+                return false;
+            };
+            let lits = usize::from(matches!(lhs.kind, ExprKind::Lit(_)))
+                + usize::from(matches!(rhs.kind, ExprKind::Lit(_)));
+            match op {
+                BinaryOp::Add | BinaryOp::Sub => lits == 0,
+                BinaryOp::Mul => lits < 2,
+                _ => false,
+            }
+        })
+    })
+}
+
+/// Lời nhắc theo hình dạng cận của điều kiện vòng, nếu có.
+fn bound_shape_hint(cond: Option<&Expr>) -> Option<&'static str> {
+    if has_product_bound(cond) {
+        Some(PRODUCT_HINT)
+    } else if has_computed_bound(cond) {
+        Some(COMPUTED_HINT)
+    } else {
+        None
+    }
+}
+
+const COMPUTED_HINT: &str = "; một vế của điều kiện là phép tính trên biến (vd `n + k`, `2u32 * n`), bộ kiểm không giữ được cận từ vế đó qua vòng lặp: nếu nó không đổi trong thân, đặt `m ≔ <vế đó>;` trước vòng rồi so với `m`";
+
 const PRODUCT_HINT: &str = "; điều kiện so một tích, bộ kiểm không suy được cận từ tích đó: thêm một cận tuyến tính vào điều kiện (vd `d <= n ∧ d * d <= n`)";
 
 /// Vòng không có đại lượng giảm (đi theo liên kết, hàng đợi còn được thêm, chờ bên ngoài) chỉ qua được bằng bộ đếm.
@@ -1872,7 +1914,7 @@ pub fn check_termination(
     // ---- vòng lặp ----
     let mut loop_nodes: Vec<(String, u32, NodeId, Span, bool)> = Vec::new(); // (thân, đầu, nút, span, tự suy)
     let mut or_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng mà điều kiện dùng `∨`
-    let mut product_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng mà điều kiện so một tích
+    let mut shape_hints: BTreeMap<(String, u32), &'static str> = BTreeMap::new(); // theo hình dạng cận
     let mut e0701_sites: Vec<E0701Site> = Vec::new();
     for b in &bodies {
         if !fns.contains_key(&b.node) {
@@ -1939,8 +1981,8 @@ pub fn check_termination(
                     Some(term) => {
                         push(term, 0, true);
                         loop_nodes.push((b.key.clone(), head, li.node, li.span, false));
-                        if has_product_bound(li.cond.as_ref()) {
-                            product_loops.insert((b.key.clone(), head));
+                        if let Some(h) = bound_shape_hint(li.cond.as_ref()) {
+                            shape_hints.insert((b.key.clone(), head), h);
                         }
                         if let Some(c) = li.cond.as_ref()
                             && cond_hint(c).contains('∨')
@@ -2003,15 +2045,16 @@ pub fn check_termination(
                             "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string()
                                 + cond_hint_of(li.cond.as_ref())
                                 + bound_hint(&mut tx, li.cond.as_ref())
-                                + if has_product_bound(li.cond.as_ref()) { PRODUCT_HINT } else { FUEL_HINT },
+                                + bound_shape_hint(li.cond.as_ref()).unwrap_or("")
+                                + if has_product_bound(li.cond.as_ref()) { "" } else { FUEL_HINT },
                         ));
                     } else {
                         for (k, c) in cands.into_iter().enumerate() {
                             push(c, k as u32, false);
                         }
                         loop_nodes.push((b.key.clone(), head, li.node, li.span, true));
-                        if has_product_bound(li.cond.as_ref()) {
-                            product_loops.insert((b.key.clone(), head));
+                        if let Some(h) = bound_shape_hint(li.cond.as_ref()) {
+                            shape_hints.insert((b.key.clone(), head), h);
                         }
                         if let Some(c) = li.cond.as_ref()
                             && cond_hint(c).contains('∨')
@@ -2127,7 +2170,8 @@ pub fn check_termination(
                 *node,
                 Span::new(span.start, span.end),
                 "không chứng minh được biến thể tự suy từ điều kiện giảm nghiêm ngặt qua mỗi vòng (thêm `↓` hoặc đổi thân vòng lặp: mọi đường đi qua thân, kể cả đường `⊡`, phải làm hai vế của điều kiện tiến lại gần nhau)".to_string()
-                    + if product_loops.contains(&(key.clone(), *head)) { PRODUCT_HINT } else { FUEL_HINT },
+                    + shape_hints.get(&(key.clone(), *head)).copied().unwrap_or("")
+                    + if shape_hints.get(&(key.clone(), *head)) == Some(&PRODUCT_HINT) { "" } else { FUEL_HINT },
             ));
         } else {
             // GÓI 6 S2/S3: hàm vượt giới hạn của bộ chứng minh (biến biến-thể-vòng-lặp hoặc biến theo dõi > 24) bỏ quan hệ giữa các biến nên vòng ĐÚNG cũng bị từ chối (fail-closed):
@@ -2149,8 +2193,8 @@ pub fn check_termination(
                     msg.push_str("; điều kiện dùng `∨` mà vòng này không tách được theo đường vào (vòng lồng, thân quá lớn hoặc quá nhiều biến): tách thành hai vòng nối tiếp, hoặc viết hàm riêng cho vòng");
                 }
             }
-            if product_loops.contains(&(key.clone(), *head)) {
-                msg.push_str(PRODUCT_HINT);
+            if let Some(h) = shape_hints.get(&(key.clone(), *head)) {
+                msg.push_str(h);
             }
             if need > gt_oblig::analysis::GHOST_MAX_VARS || dropped {
                 msg.push_str(&format!(
