@@ -1732,6 +1732,8 @@ Thông báo nói về "cận dưới của bước giảm", không chỉ ra rằ
 
 Phương thức `ƒ next(&!self, n: u64) … ⊳ n > 0u64`, gọi `rng.next(x)` khi chưa chứng minh được `x > 0`: E0902 gạch cả lời gọi; đối số gây ra là `self` (`&!`), không được nêu.
 
-## FB-CHECKSLOW-1 — `check` chậm khi kiểu lớn đi qua nhiều chỗ gọi hoặc nhiều instance (2026-12-26, CHƯA sửa)
+## FB-CHECKSLOW-1 — `check` chậm khi kiểu lớn đi qua nhiều chỗ gọi hoặc nhiều instance (2026-12-26, sửa MỘT PHẦN)
 
-Đo trên `e917d1af`, mọi ca xanh và không cạn bộ nhớ: 3 000 chỗ gọi `g(&x)` với `x` kiểu bộ 65 535 nút: `check` 30 giây; 122 instance, mỗi cái một kiểu 16 384 nút (sát trần tổng 2 000 000): 67 giây. Chưa tìm gốc; nghi do kiểu lưu dạng cây bị sao chép ở mỗi chỗ gọi.
+Đo trên `e917d1af`, mọi ca xanh và không cạn bộ nhớ: 3 000 chỗ gọi `g(&x)` với `x` kiểu bộ 65 535 nút: `check` 30 giây; 122 instance, mỗi cái một kiểu 16 384 nút (sát trần tổng 2 000 000): 67 giây. Gốc (đo bằng `perf`, 2026-12-27): kiểu lưu dạng cây (`Ty` không chia sẻ) nên mỗi lần sao chép hay so sánh tốn theo cỡ kiểu.
+- 3 000 chỗ gọi: khoảng 70% thời gian ở `Env::collect_instances` (`gt-types/collect.rs`, tệp của phiên cũ), khoảng 20% ở `gt_term::instance_graph`. CHƯA sửa.
+- 122 instance: `is_copy` giải lại cả cây con ở mỗi tầng (cỡ × độ sâu). Đã sửa phần này (giải một lần khi kiểu không còn biến): 62 giây còn 46 giây trên máy đo. Phần còn lại chủ yếu là `Checker::finish` giải và lưu kiểu của từng biểu thức; muốn giảm cần đổi biểu diễn kiểu sang chia sẻ.

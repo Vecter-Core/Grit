@@ -372,7 +372,28 @@ impl TypeDb {
         depth: u32,
     ) -> bool {
         let ty = infer.resolve(ty);
-        match &ty {
+        let settled = !ty.has_infer();
+        self.is_copy_in(infer, &ty, settled, scope, depth)
+    }
+
+    /// Thân của [`Self::is_copy`] trên kiểu ĐÃ giải. `settled` = không còn biến kiểu nào: khi đó thành phần dùng luôn được, không giải
+    /// lại (giải lại ở mỗi tầng chép cả cây con một lần nữa: cỡ × độ sâu — FB-CHECKSLOW-1).
+    fn is_copy_in(
+        &self,
+        infer: &mut InferCtx,
+        ty: &Ty,
+        settled: bool,
+        scope: &[Bound],
+        depth: u32,
+    ) -> bool {
+        let part = |infer: &mut InferCtx, t: &Ty| {
+            if settled {
+                self.is_copy_in(infer, t, true, scope, depth)
+            } else {
+                self.is_copy(infer, t, scope, depth)
+            }
+        };
+        match ty {
             Ty::Int(_)
             | Ty::Float(_)
             | Ty::Bool
@@ -384,8 +405,8 @@ impl TypeDb {
             Ty::Ref(false, _) => true,
             Ty::Ref(true, _) | Ty::Str | Ty::Slice(_) => false,
             // `depth` là hạn mức của `find_impl` (chuỗi impl), không phải độ lồng kiểu
-            Ty::Tuple(v) => v.iter().all(|t| self.is_copy(infer, t, scope, depth)),
-            Ty::Array(t, _) => self.is_copy(infer, t, scope, depth),
+            Ty::Tuple(v) => v.iter().all(|t| part(infer, t)),
+            Ty::Array(t, _) => part(infer, t),
             Ty::Infer(_) => true,
             Ty::Param(_) => {
                 let Some(&copy) = self.lang.get(&Lang::Copy) else {
@@ -393,7 +414,7 @@ impl TypeDb {
                 };
                 scope
                     .iter()
-                    .any(|b| b.trait_def == copy && infer.resolve(&b.ty) == ty)
+                    .any(|b| b.trait_def == copy && infer.resolve(&b.ty) == *ty)
             }
             Ty::Adt(d, _) => {
                 if matches!(
@@ -405,7 +426,7 @@ impl TypeDb {
                 let Some(&copy) = self.lang.get(&Lang::Copy) else {
                     return false;
                 };
-                self.find_impl(infer, copy, &ty, scope, depth).is_some()
+                self.find_impl(infer, copy, ty, scope, depth).is_some()
             }
         }
     }
