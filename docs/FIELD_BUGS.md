@@ -1754,3 +1754,7 @@ Rà 89 lỗi thường gặp. Đã sửa: `as _` khi trộn hằng số thực v
 `⊳ n <= 10000u32 ⊳ k <= 100u32`, `⟳ i < n + k { i ← i + 1u32; }` → E0701; `↓ 100000u32 - i` cũng bị E0702. Cùng loại: `2u32 * n`, `n + n`, `3u32 * k`, `n - k`. `n + 1u32` và `n / 2u32` qua. Đặt `m ≔ n + k` trước vòng thì qua. Ngoài vòng lặp, `⎇ i < n + k` đủ để chứng minh phép cộng trên `i` không tràn.
 
 Đo: trong vòng, biến tạm giữ `n + k` không có khoảng nào ở cuối khối so sánh, nên nhánh đúng không chặn được `i` và bất biến đầu vòng mất cận trên. Hai thử nghiệm cục bộ (bỏ sau khi đo) KHÔNG đủ để sửa: tăng `NARROW_PASSES` 2 → 8; giữ sự kiện của mọi tạm sau `StorageDead` (nới `read_later` của ADR-M8-08). Cơ chế chính xác CHƯA tìm ra. Chỗ sửa nằm ở `analysis.rs` (tệp của phiên cũ). Đã làm ở đây: thông báo nói cách viết lại, `docs/TERMINATION.md` ghi mẫu.
+
+## FB-ELIDEHINT-1 — E0315 cho `'_` khuyên khai báo `<'_>`, là điều không làm được (2026-12-27, CHƯA sửa; `gt-types/src/collect.rs`)
+
+`ƒ f(a: &'_ u32) → u32 ! ∅ { *a }` → "lifetime `'_` chưa được khai báo; khai báo ở `<'_>`". Grit không có `'_`; cách viết đúng là bỏ lifetime (`&u32`). Sửa ở `check_lifetime`: nếu `l.name == "_"` thì nói "Grit không có `'_`: viết `&T` (chữ ký hàm) hoặc đặt tên `'a`". Tệp của phiên cũ.
