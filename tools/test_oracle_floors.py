@@ -19,6 +19,8 @@ print(json.dumps({{"diagnostics": []}}) if "--json" in a else "main trả về 0
 
 
 @unittest.skipUnless(shutil.which("rustc"), "cần rustc")
+# gritc giả là script có shebang: Windows không chạy được nó qua `subprocess` (các bộ so được thử trên Linux là đủ)
+@unittest.skipIf(os.name == "nt", "gritc giả cần shebang")
 class Floors(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="floors-")
