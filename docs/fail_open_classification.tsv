@@ -666,6 +666,7 @@ crates/gt-types/src/infer.rs	34	unwrap_or	AN TOÀN		u32::MAX chỉ khi >4 tỷ b
 crates/gt-types/src/infer.rs	93	_ =>	AN TOÀN		occurs: kiểu nguyên tử/Param/Err ⇒ không chứa biến ⇒ false là đúng.	_ => false,
 crates/gt-types/src/infer.rs	104	_ =>	AN TOÀN		bind: hợp nhất Int với Float (hoặc loại khác) ⇒ false ⇒ lỗi kiểu (từ chối).	_ => return false,
 crates/gt-types/src/infer.rs	162	_ =>	AN TOÀN		unify: cặp khác dạng ⇒ false ⇒ lỗi kiểu (từ chối). (Lưu ý ngoài mục: `(Ty::Err,_)=>true` cố ý để không sinh lỗi dây chuyền.)	_ => false,
+crates/gt-types/src/infer.rs	204	_ =>	AN TOÀN		không phải biến suy luận thì dùng kiểu tại chỗ; chỉ tránh sao chép, unify vẫn so đủ mọi nhánh và trả false khi lệch	_ => Cow::Borrowed(t),
 crates/gt-types/src/lib.rs	364	_ =>	AN TOÀN		lọc lấy riêng `□`/`■`; mục khác được kiểm ở vòng thân hàm phía trên	_ => None,
 crates/gt-types/src/lib.rs	373	_ =>	AN TOÀN		danh sách chỉ gồm `□`/`■` (dòng 347 không tới được); ở dòng 395 mục khác không có thân hằng cần hạ MIR	_ => continue,
 crates/gt-types/src/lib.rs	375	unwrap_or	AN TOÀN		`collect` ghi `consts` cho mọi `□`/`■` theo cùng điều kiện `def_by_node`, nên khoá luôn có; kiểu sai đã có lỗi đỏ từ `lower_ty`	let ty = env.db.consts.get(&d).cloned().unwrap_or(Ty::Err);

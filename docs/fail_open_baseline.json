@@ -495,6 +495,7 @@
 "crates/gt-types/src/exhaust.rs|_ =>|_ => vec![r.clone()],",
 "crates/gt-types/src/exhaust.rs|unwrap_or_default|.unwrap_or_default(),",
 "crates/gt-types/src/exhaust.rs|unwrap_or|i128::try_from(v).unwrap_or(i128::MAX)",
+"crates/gt-types/src/infer.rs|_ =>|_ => Cow::Borrowed(t),",
 "crates/gt-types/src/infer.rs|_ =>|_ => false,",
 "crates/gt-types/src/infer.rs|_ =>|_ => return false,",
 "crates/gt-types/src/infer.rs|unwrap_or|let id = u32::try_from(self.slots.len()).unwrap_or(u32::MAX);",

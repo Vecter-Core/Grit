@@ -1743,6 +1743,8 @@ Gốc: thông điệp được dựng ở `gt-oblig/src/analysis.rs` (hai chỗ 
 Đo trên `e917d1af`, mọi ca xanh và không cạn bộ nhớ: 3 000 chỗ gọi `g(&x)` với `x` kiểu bộ 65 535 nút: `check` 30 giây; 122 instance, mỗi cái một kiểu 16 384 nút (sát trần tổng 2 000 000): 67 giây. Gốc (đo bằng `perf`, 2026-12-27): kiểu lưu dạng cây (`Ty` không chia sẻ) nên mỗi lần sao chép hay so sánh tốn theo cỡ kiểu.
 - 3 000 chỗ gọi: khoảng 70% thời gian ở `Env::collect_instances` (`gt-types/collect.rs`, tệp của phiên cũ), khoảng 20% ở `gt_term::instance_graph`. CHƯA sửa.
 - 122 instance: `is_copy` giải lại cả cây con ở mỗi tầng (cỡ × độ sâu). Đã sửa phần này (giải một lần khi kiểu không còn biến): 62 giây còn 46 giây trên máy đo. Phần còn lại chủ yếu là `Checker::finish` giải và lưu kiểu của từng biểu thức; muốn giảm cần đổi biểu diễn kiểu sang chia sẻ.
+- 2026-12-27, phần hai: `InferCtx::{resolve, unify, occurs}` sao cả cây con ở MỖI tầng đệ quy (`shallow` trả bản sao). Nay đọc qua tham chiếu (`gt-types/infer.rs`). Đo trên `e5b0b8da`, cùng máy, `x` kiểu bộ 65 535 nút: 25/100/200 chỗ gọi `r ← g(&x)` từ 15/60/134 s còn 5,3/19/40 s; 122 instance từ 29 s còn 13 s. `check --json` giống hệt bản cũ trên 2 002 tệp `.gt` của cây mã. CHƯA có test thời gian.
+- CÒN LẠI: bộ nhớ không giảm (khoảng 33 MB mỗi chỗ gọi như trên; 3 000 chỗ gọi vượt 13 GB và bị hệ điều hành giết, ở cả `e917d1af`), vì kiểu lưu dạng cây ở mọi tầng. Con số "3 000 chỗ gọi 30 giây, không cạn bộ nhớ" ở trên KHÔNG đo lại được với dạng chương trình này.
 
 ## FB-DIAGHINT-1 (2026-12-27): thông báo lỗi còn thiếu cho người mới
 Rà 89 lỗi thường gặp. Đã sửa: `as _` khi trộn hằng số thực với số nguyên (lời khuyên sai), `mut x` ở edition 2, hợp đồng đặt trước

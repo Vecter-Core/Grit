@@ -1,5 +1,6 @@
 //! Bảng suy luận cục bộ: biến kiểu (chung / số nguyên / số thực), hợp nhất (unify), mặc định hoá literal.
 use crate::ty::{FloatTy, IntTy, Ty};
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,9 +55,15 @@ impl InferCtx {
     /// Theo chuỗi liên kết tới gốc (không đệ quy vào cấu trúc).
     #[must_use]
     pub fn shallow(&self, ty: &Ty) -> Ty {
-        let mut cur = ty.clone();
+        self.shallow_ref(ty).clone()
+    }
+
+    /// Như [`Self::shallow`] nhưng không sao chép. Nơi đệ quy theo kiểu PHẢI dùng bản này: sao cả cây con ở mỗi tầng tốn cỡ × độ sâu
+    /// (FB-CHECKSLOW-1).
+    fn shallow_ref<'a>(&'a self, ty: &'a Ty) -> &'a Ty {
+        let mut cur = ty;
         while let Ty::Infer(i) = cur {
-            match self.slots.get(i as usize).and_then(|s| s.binding.clone()) {
+            match self.slots.get(*i as usize).and_then(|s| s.binding.as_ref()) {
                 Some(next) => cur = next,
                 None => break,
             }
@@ -67,19 +74,19 @@ impl InferCtx {
     /// Thay mọi biến đã giải bằng giá trị của nó (đệ quy).
     #[must_use]
     pub fn resolve(&self, ty: &Ty) -> Ty {
-        match self.shallow(ty) {
+        match self.shallow_ref(ty) {
             Ty::Tuple(v) => Ty::Tuple(v.iter().map(|t| self.resolve(t)).collect()),
-            Ty::Adt(d, v) => Ty::Adt(d, v.iter().map(|t| self.resolve(t)).collect()),
-            Ty::Array(t, n) => Ty::Array(Box::new(self.resolve(&t)), n),
-            Ty::Slice(t) => Ty::Slice(Box::new(self.resolve(&t))),
-            Ty::Ref(m, t) => Ty::Ref(m, Box::new(self.resolve(&t))),
-            Ty::RawPtr(m, t) => Ty::RawPtr(m, Box::new(self.resolve(&t))),
+            Ty::Adt(d, v) => Ty::Adt(*d, v.iter().map(|t| self.resolve(t)).collect()),
+            Ty::Array(t, n) => Ty::Array(Box::new(self.resolve(t)), *n),
+            Ty::Slice(t) => Ty::Slice(Box::new(self.resolve(t))),
+            Ty::Ref(m, t) => Ty::Ref(*m, Box::new(self.resolve(t))),
+            Ty::RawPtr(m, t) => Ty::RawPtr(*m, Box::new(self.resolve(t))),
             Ty::Fn(p, r, e) => Ty::Fn(
                 p.iter().map(|t| self.resolve(t)).collect(),
-                Box::new(self.resolve(&r)),
-                e,
+                Box::new(self.resolve(r)),
+                e.clone(),
             ),
-            other => other,
+            other => other.clone(),
         }
     }
 
@@ -147,13 +154,11 @@ impl InferCtx {
     }
 
     fn occurs(&self, id: u32, ty: &Ty) -> bool {
-        match self.shallow(ty) {
-            Ty::Infer(j) => j == id,
+        match self.shallow_ref(ty) {
+            Ty::Infer(j) => *j == id,
             Ty::Tuple(v) | Ty::Adt(_, v) => v.iter().any(|t| self.occurs(id, t)),
-            Ty::Array(t, _) | Ty::Slice(t) | Ty::Ref(_, t) | Ty::RawPtr(_, t) => {
-                self.occurs(id, &t)
-            }
-            Ty::Fn(p, r, _) => p.iter().any(|t| self.occurs(id, t)) || self.occurs(id, &r),
+            Ty::Array(t, _) | Ty::Slice(t) | Ty::Ref(_, t) | Ty::RawPtr(_, t) => self.occurs(id, t),
+            Ty::Fn(p, r, _) => p.iter().any(|t| self.occurs(id, t)) || self.occurs(id, r),
             _ => false,
         }
     }
@@ -192,13 +197,18 @@ impl InferCtx {
     }
 
     /// Hợp nhất hai kiểu. `Never` chỉ hợp nhất với `Never` (ép kiểu `!` xử lý ở nơi gọi, ADR-018 §3).
-    pub fn unify(&mut self, a: &Ty, b: &Ty) -> bool {
-        let (a, b) = (self.shallow(a), self.shallow(b));
-        match (&a, &b) {
+    pub fn unify<'t>(&mut self, a: &'t Ty, b: &'t Ty) -> bool {
+        // chỉ biến suy luận mới cần sao để thả mượn `self`; kiểu đã rõ đầu thì dùng tại chỗ (FB-CHECKSLOW-1)
+        let head = |ctx: &Self, t: &'t Ty| match t {
+            Ty::Infer(_) => Cow::Owned(ctx.shallow(t)),
+            _ => Cow::Borrowed(t),
+        };
+        let (a, b) = (head(self, a), head(self, b));
+        match (&*a, &*b) {
             (Ty::Err, _) | (_, Ty::Err) => true,
             (Ty::Infer(i), Ty::Infer(j)) if i == j => true,
-            (Ty::Infer(i), _) => self.bind(*i, b.clone()),
-            (_, Ty::Infer(j)) => self.bind(*j, a.clone()),
+            (Ty::Infer(i), _) => self.bind(*i, (*b).clone()),
+            (_, Ty::Infer(j)) => self.bind(*j, (*a).clone()),
             (Ty::Int(x), Ty::Int(y)) => x == y,
             (Ty::Float(x), Ty::Float(y)) => x == y,
             (Ty::Bool, Ty::Bool)
