@@ -109,3 +109,46 @@ fn the_disjunction_hint_does_not_claim_an_attempt_that_never_ran() {
         "{d:?}"
     );
 }
+
+const FUEL: &str = "μfuel ≔ 100000u64; ⟳ (…) ∧ fuel > 0u64 ↓ fuel";
+
+#[test]
+fn a_loop_with_nothing_to_count_is_told_about_fuel_and_the_rewrite_passes() {
+    let link = "i ← e.unwrap(); ⎇ i < n { e ← Some(i); } ⇝ { e ← None; }";
+    let head = "ƒ f(n: u64, start: Option<u64>) ! {abort} { μe ≔ start; μi ≔ 0u64;";
+    rejected_with(
+        &format!("{head} ⟳ e.is_some() {{ {link} }} }}"),
+        "E0701",
+        FUEL,
+    );
+    accepted(&format!(
+        "{head} μfuel ≔ 100000u64; ⟳ (e.is_some()) ∧ fuel > 0u64 ↓ fuel {{ {link} fuel ← fuel - 1u64; }} core::fuel_left(fuel); }}"
+    ));
+    // ứng viên có mà không giảm: cùng lời nhắc
+    rejected_with(
+        &format!("{DECLS} ⟳ i < n {{ ⎇ m > 0u64 {{ i ← i + 1u64; }} }} }}"),
+        "E0701",
+        FUEL,
+    );
+}
+
+#[test]
+fn a_product_in_the_condition_suggests_a_linear_bound_and_the_rewrite_passes() {
+    let body = "d ← d + 1u64;";
+    let head = "ƒ f(n: u64) ! ∅ ⊳ n < 1000000u64 { μd ≔ 2u64;";
+    let hint = "thêm một cận tuyến tính vào điều kiện";
+    rejected_with(
+        &format!("{head} ⟳ d * d <= n ↓ n - d {{ {body} }} }}"),
+        "E0702",
+        hint,
+    );
+    rejected_with(
+        &format!("{head} ⟳ d * d <= n {{ {body} }} }}"),
+        "E0701",
+        hint,
+    );
+    accepted(&format!(
+        "{head} ⟳ d <= n ∧ d * d <= n ↓ n - d {{ {body} }} }}"
+    ));
+    accepted(&format!("{head} ⟳ d <= n ∧ d * d <= n {{ {body} }} }}"));
+}
