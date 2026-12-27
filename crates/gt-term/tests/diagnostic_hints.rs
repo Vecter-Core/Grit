@@ -172,3 +172,32 @@ fn a_computed_bound_is_told_to_be_named_before_the_loop_and_the_rewrite_passes()
         hint,
     );
 }
+
+#[test]
+fn a_continue_after_an_inner_loop_is_pointed_at_and_the_rewrite_passes() {
+    let head = "ƒ f(n: u64, c: u64) ! ∅ ⊳ n < 1000u64 { μi ≔ 0u64;";
+    let inner = "⟳ i < n ∧ i < c { i ← i + 1u64; }";
+    let hint = "kể cả khi vòng con chạy 0 lượt";
+    rejected_with(
+        &format!("{head} ⟳ i < n {{ ⎇ c > 0u64 {{ {inner} ⊡; }} i ← i + 1u64; }} }}"),
+        "E0701",
+        hint,
+    );
+    accepted(&format!(
+        "{head} ⟳ i < n {{ ⎇ c > 0u64 {{ i ← i + 1u64; {inner} ⊡; }} i ← i + 1u64; }} }}"
+    ));
+}
+
+#[test]
+fn a_vec_length_in_the_measure_is_told_to_count_and_the_rewrite_passes() {
+    let head = "ƒ f(v: &!Vec<u64>) ! {mem} {";
+    let hint = "không đọc được của `Vec`";
+    rejected_with(
+        &format!("{head} ⟳ v.len() < 9usize ↓ 9usize - v.len() {{ v.push(1u64); }} }}"),
+        "E0702",
+        hint,
+    );
+    accepted(&format!(
+        "{head} μn ≔ v.len(); ⟳ n < 9usize ↓ 9usize - n {{ v.push(1u64); n ← n + 1usize; }} }}"
+    ));
+}

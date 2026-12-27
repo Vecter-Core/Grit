@@ -408,6 +408,11 @@ impl Lexer<'_> {
                                 self.bump();
                             }
                             self.bad(ErrorCode::E0101,r"Grit không có closure `|x| …`, viết hàm riêng `ƒ f(x: i32) → i32 ! ∅ { x + 1i32 }`",start);
+                        } else if c == '|'
+                            && let Some(op @ ('+' | '-' | '*')) = self.src[..start].chars().last()
+                        {
+                            self.bump();
+                            self.bad(ErrorCode::E0101, &format!("không có toán tử `{op}|`: bão hoà viết `{op}^` (quấn vòng `{op}%`, trả `Option` `{op}?`)"), start);
                         } else {
                             self.bump();
                             self.bad(ErrorCode::E0101, &format!("ký hiệu `{c}` thuộc edition 2; dùng `--edition=2` hoặc đặt `edition = 2` trong `rig.toml`"), start);

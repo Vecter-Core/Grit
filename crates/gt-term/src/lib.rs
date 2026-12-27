@@ -1627,6 +1627,39 @@ fn conservative_graph(
 }
 
 /// Có đường đi từ đầu vòng quay lại chính nó không (cạnh lùi). Không có ⇒ vòng lặp lặp tối đa một lần.
+/// Vòng có vòng con VÀ hơn một cạnh lùi (`⊡`): đường qua `⊡` hay làm người viết tưởng vòng con đã đủ tiến, trong khi nó có thể chạy 0 lượt.
+/// CHỈ để chọn lời nhắc, không đổi phán quyết.
+fn continues_around_inner_loop(b: &Body, li: &gt_mir::LoopInfo) -> bool {
+    let nested = b
+        .loops
+        .iter()
+        .any(|o| o.head != li.head && o.span.start >= li.span.start && o.span.end <= li.span.end);
+    let into_head = b
+        .blocks
+        .iter()
+        .filter_map(|bl| bl.terminator.as_ref())
+        .filter(|t| t.kind.successors().contains(&li.head))
+        .count();
+    // một cạnh vào, một cạnh lùi ở cuối thân; thêm nữa là `⊡`
+    nested && into_head > 2
+}
+
+/// `↓` gọi `.len()` mà bộ dịch không đọc được (thường là `Vec`).
+fn calls_len(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Call { callee, args } => {
+            args.is_empty()
+                && matches!(&callee.kind, ExprKind::Field { name: FieldName::Named(n), .. } if n.name == "len")
+        }
+        ExprKind::Binary { lhs, rhs, .. } => calls_len(lhs) || calls_len(rhs),
+        _ => false,
+    }
+}
+
+const CONTINUE_HINT: &str = "; vòng này có `⊡` và vòng con: đường nào cũng phải tiến, kể cả khi vòng con chạy 0 lượt (vd tăng chỉ số một bước trước vòng con)";
+
+const VEC_LEN_HINT: &str = "; `len()` trong `↓` chỉ đọc được của lát, mảng và `&str`, không đọc được của `Vec`: đếm bằng một biến riêng, vd `μn ≔ v.len(); ⟳ n > 0usize ↓ n { …; n ← n - 1usize; }`";
+
 fn has_back_edge(b: &Body, head: gt_mir::BasicBlock) -> bool {
     let mut seen = vec![false; b.blocks.len()];
     // khối không có terminator ⇒ MIR hỏng ⇒ KHÔNG biết có cạnh lùi hay không ⇒ coi như CÓ (bảo thủ: vòng lặp phải được chứng minh dừng)
@@ -1915,6 +1948,7 @@ pub fn check_termination(
     let mut loop_nodes: Vec<(String, u32, NodeId, Span, bool)> = Vec::new(); // (thân, đầu, nút, span, tự suy)
     let mut or_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng mà điều kiện dùng `∨`
     let mut shape_hints: BTreeMap<(String, u32), &'static str> = BTreeMap::new(); // theo hình dạng cận
+    let mut continue_loops: BTreeSet<(String, u32)> = BTreeSet::new();
     let mut e0701_sites: Vec<E0701Site> = Vec::new();
     for b in &bodies {
         if !fns.contains_key(&b.node) {
@@ -1975,6 +2009,9 @@ pub fn check_termination(
             {
                 continue;
             }
+            if continues_around_inner_loop(b, li) {
+                continue_loops.insert((b.key.clone(), head));
+            }
             match (li.shape, &li.variant) {
                 (LoopShape::ForRange | LoopShape::ForSlice, _) => continue,
                 (_, Some(v)) => match tx.term(v) {
@@ -1995,7 +2032,9 @@ pub fn check_termination(
                         "E0702",
                         li.node,
                         v.span,
-                        "biểu thức `↓` không thuộc dạng tuyến tính theo biến nguyên (và `xs.len()`) mà bộ kiểm hỗ trợ".to_string() + tx.const_hint(),
+                        "biểu thức `↓` không thuộc dạng tuyến tính theo biến nguyên (và `xs.len()`) mà bộ kiểm hỗ trợ".to_string()
+                            + tx.const_hint()
+                            + if calls_len(v) { VEC_LEN_HINT } else { "" },
                     )),
                 },
                 (LoopShape::Infinite, None) => {
@@ -2171,6 +2210,7 @@ pub fn check_termination(
                 Span::new(span.start, span.end),
                 "không chứng minh được biến thể tự suy từ điều kiện giảm nghiêm ngặt qua mỗi vòng (thêm `↓` hoặc đổi thân vòng lặp: mọi đường đi qua thân, kể cả đường `⊡`, phải làm hai vế của điều kiện tiến lại gần nhau)".to_string()
                     + shape_hints.get(&(key.clone(), *head)).copied().unwrap_or("")
+                    + if continue_loops.contains(&(key.clone(), *head)) { CONTINUE_HINT } else { "" }
                     + if shape_hints.get(&(key.clone(), *head)) == Some(&PRODUCT_HINT) { "" } else { FUEL_HINT },
             ));
         } else {

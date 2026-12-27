@@ -345,3 +345,17 @@ fn never_panics_and_spans_are_sane() {
         }
     }
 }
+
+#[test]
+fn a_pipe_right_after_an_arithmetic_operator_points_at_the_saturating_form() {
+    for (src, op) in [("a +| b", "+^"), ("a -| b", "-^"), ("a *| b", "*^")] {
+        let e = &lex(src).errors[0];
+        assert!(
+            e.message.contains(&format!("viết `{op}`")),
+            "{src}: {}",
+            e.message
+        );
+    }
+    // `|` thường vẫn giữ lời nhắc cũ
+    assert!(lex("a | b").errors[0].message.contains("edition 2"));
+}
