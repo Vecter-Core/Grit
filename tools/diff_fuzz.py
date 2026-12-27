@@ -10,22 +10,26 @@ Bộ sinh:
   mutref     struct đổi qua `&!self`, `Text`, `HashMap` của std
   recursion  đệ quy theo độ dài lát (`↓ a.len()`): chương trình được nhận thì không được cạn nhiên liệu
 
+  secret     Secret trong biến, enum, struct, Option, Result: move, trả về, ghi đè, vòng lặp, `?`, generic, Owned
+
 Phát hiện (thoát 1):
   DIFF     `--checks=proven` cho kết quả khác `--checks=all` (một kiểm tra bị bỏ sai)
   BACKEND  LLVM và thông dịch thoát khác nhau
   ICE      lỗi nội bộ (thoát 2, 3, 101 hoặc chết vì tín hiệu)
   FUEL     (chỉ bộ recursion) chương trình được nhận mà cạn nhiên liệu: xem tay, đệ quy luỹ thừa cũng ra mã này
+  WIPE     (chỉ bộ secret) exe `dev` và `release-o2` báo số lần/byte xoá Secret khác nhau. Bộ này KHÔNG kiểm được một ô
+           bị bỏ xoá ở cả hai hồ sơ (cùng lấy từ MIR).
 Cạn nhiên liệu hoặc quá giờ ở lần chạy `--checks=all` được đếm riêng (`fuel`, `timeout`), không coi là phát hiện; chỉ `proven`
 (hoặc LLVM) không kết thúc trong khi bên kia kết thúc thì là phát hiện.
 `--baseline` (bộ recursion): bỏ qua chương trình bản cũ đã nhận, chỉ soi phần mới được nhận.
 LLVM cần `GRIT_LLVM_LIB_DIR` và `GRIT_RT_LIB` như khi chạy `gritc run`; tắt bằng `--llvm-every 0`.
 """
-import argparse, collections, glob, os, random, shutil, subprocess, sys, tempfile
+import argparse, collections, glob, os, random, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FUEL, ABORT, RED, TIMEOUT = 71, 70, 1, "timeout"
-FINDINGS = ("DIFF", "BACKEND", "ICE", "FUEL")
+FINDINGS = ("DIFF", "BACKEND", "ICE", "FUEL", "WIPE")
 
 
 # ---------------------------------------------------------------- bộ slice
@@ -293,7 +297,188 @@ def gen_recursion(seed):
     prog, mains = [(_r_prog, _r_mains), (_r_prog2, _r_mains2), (_r_prog3, _r_mains3)][kind]
     return {}, list(mains(prog(seed)))
 
-GENERATORS = {"slice": gen_slice, "edge": gen_edge, "trait": gen_trait, "mutref": gen_mutref, "recursion": gen_recursion}
+# ---------------------------------------------------------------- bộ secret
+_K_MAGIC = 0x5EC0000000000000
+
+_K_HEAD = '''▢ K { s: Secret<u64>, d: u64 }
+⊔ E { A(Secret<u64>), B(K), N }
+ƒ mk(x: u64) → Secret<u64> ! ∅ { Secret::new(x) }
+ƒ eat(z: Secret<u64>) → u64 ! ∅ { z.declassify() % 1000u64 }
+ƒ sink(z: Secret<u64>) → u64 ! ∅ { 1u64 }
+ƒ sinke(z: E) → u64 ! ∅ { 2u64 }
+ƒ sinko(z: Option<Secret<u64>>) → u64 ! ∅ { 3u64 }
+ƒ pass(z: Secret<u64>) → Secret<u64> ! ∅ { z }
+ƒ pick(c: bool, a: Secret<u64>, b: Secret<u64>) → Secret<u64> ! ∅ { ⎇ c { a } ⇝ { b } }
+ƒ early(c: bool, a: Secret<u64>) → u64 ! ∅ { ⎇ c { ⏎ 4u64; } eat(a) }
+ƒ usee(z: E) → u64 ! ∅ { ⌥ z { E::A(q) ↦ eat(q), E::B(k) ↦ k.d, E::N ↦ 0u64 } }
+ƒ wrap(c: bool, n: u64) → E ! ∅ { ⎇ c { ⏎ E::A(mk(n)); } E::B(K { s: mk(n + 1u64), d: 5u64 }) }
+ƒ maybe(c: bool, n: u64) → Option<Secret<u64>> ! ∅ { ⎇ c { Some(mk(n)) } ⇝ { None } }
+ƒ pair(n: u64) → (Secret<u64>, u64) ! ∅ { (mk(n), n % 7u64) }
+ƒ mkk(n: u64) → K ! ∅ { K { s: mk(n), d: n % 5u64 } }
+ƒ boxed(n: u64) → Secret<K> ! ∅ { Secret::new(mkk(n)) }
+ƒ gk(c: bool, n: u64) → u64 ! ∅ { k ≔ mkk(n); e ≔ E::A(mk(n + 1u64)); ⎇ c { ⏎ eat(k.s); } usee(e) }
+ƒ byref(k: &!K, n: u64) → u64 ! ∅ { k.s ← mk(n); k.d }
+▢ H<T> { v: T, u: Option<Secret<u64>> }
+ƒ gid<T>(a: T) → T ! ∅ { a }
+ƒ gdrop<T>(a: T, b: T) → u64 ! ∅ { 1u64 }
+ƒ step(c: bool, n: u64) → Result<Secret<u64>, Secret<u64>> ! ∅ { ⎇ c { Ok(mk(n)) } ⇝ { Err(mk(n + 1u64)) } }
+ƒ chain(c: bool, d: bool, n: u64) → Result<Secret<u64>, Secret<u64>> ! ∅ { live ≔ mk(n + 2u64); a ≔ step(c, n + 4u64)?; b ≔ step(d, n + 6u64)?; Ok(pick(c, a, b)) }
+ƒ res(c: bool, n: u64) → u64 ! ∅ { r ≔ step(c, n); ⌥ r { Ok(q) ↦ eat(q), Err(_) ↦ 8u64 } }
+'''
+
+
+class _SecretGen:
+    def __init__(self, seed):
+        self.r = random.Random(seed)
+        self.n = 0
+        self.magic = 0
+
+    def m(self):
+        self.magic += 16
+        return f'{_K_MAGIC + self.magic}u64'
+
+    def name(self):
+        self.n += 1
+        return f'v{self.n}'
+
+    def cond(self):
+        return self.r.choice(['true', 'false', 'acc % 2u64 == 0u64', 'acc % 3u64 == 1u64'])
+
+    def sec(self):
+        return self.r.choice([f'mk({self.m()})', f'pass(mk({self.m()}))', f'pick({self.cond()}, mk({self.m()}), mk({self.m()}))'])
+
+    def new_e(self):
+        return self.r.choice([f'E::A({self.sec()})', f'E::B(K {{ s: {self.sec()}, d: 9u64 }})', 'E::N', f'wrap({self.cond()}, {self.m()})'])
+
+    def new_o(self):
+        return self.r.choice([f'Some({self.sec()})', 'None', f'maybe({self.cond()}, {self.m()})'])
+
+    # env: name -> kind ('s' Secret, 'e' E, 'o' Option, 'k' K, 'a' [Secret; 2]); owned = biến khai báo ở khối này (được move)
+    def block(self, env, depth, loop):
+        out = []
+        local = dict()
+        for _ in range(self.r.randrange(1, 6 if depth == 0 else 4)):
+            st = self.stmt(env, local, depth, loop)
+            if st:
+                out.append(st)
+        return ' '.join(out)
+
+    def stmt(self, env, local, depth, loop):
+        r = self.r
+        c = r.randrange(24)
+        if c >= 20:
+            w = self.name(); m = self.m()
+            return r.choice([f'acc ← acc +% res({self.cond()}, {m});', f'{{ {w} ≔ ⌥ chain({self.cond()}, {self.cond()}, {m}) {{ Ok(q) ↦ eat(q), Err(q) ↦ sink(q) }}; acc ← acc +% {w}; }};',
+                             f'chain({self.cond()}, {self.cond()}, {m});', f'⌥ chain({self.cond()}, {self.cond()}, {m}) {{ Ok(_) ↦ {{ }}, Err(_) ↦ {{ }} }}',
+                             f'acc ← acc +% gdrop({self.sec()}, {self.sec()});', f'{{ {w} ≔ gid(gid({self.new_e()})); acc ← acc +% usee({w}); }};',
+                             f'{{ {w} ≔ H {{ v: {self.sec()}, u: {self.new_o()} }}; acc ← acc +% eat({w}.v); }};',
+                             f'{{ {w} ≔ H {{ v: {self.new_e()}, u: None }}; acc ← acc +% 1u64; }};',
+                             f'{{ {w} ≔ Secret::new([{m}, {self.m()}]); acc ← acc +% {w}.declassify()[1] % 5u64; }};',
+                             f'{{ μ{w} ≔ Secret::new(({m}, {self.m()})); {w} ← Secret::new(({self.m()}, 1u64)); }};',
+                             f'{{ {w} ≔ Owned::new(al, {self.sec()}); acc ← acc +% eat({w}.into_inner()); }};',
+                             f'{{ μ{w} ≔ Owned::new(al, {self.new_e()}); {w} ← Owned::new(al, {self.new_e()}); }};'])
+        if c >= 18:
+            c = 0
+        kind = r.choice('seoka')
+        if c == 12:
+            return f'⎇ {self.cond()} {{ ⏎ acc +% 11u64; }}'
+        if c == 13:  # tạm không tên
+            return r.choice([f'sink({self.sec()});', f'{self.sec()};', f'acc ← acc +% mkk({self.m()}).d;', f'acc ← acc +% eat(mkk({self.m()}).s);',
+                             f'wrap({self.cond()}, {self.m()});', f'⌥ {self.new_e()} {{ E::N ↦ {{ }}, _ ↦ {{ acc ← acc +% 1u64; }} }}',
+                             f'⌥ {self.new_o()} {{ Some(_) ↦ {{ ⏎ acc +% 5u64; }}, None ↦ {{ }} }}', f'_ ≔ {self.sec()};',
+                             f'acc ← acc +% gk({self.cond()}, {self.m()});', f'acc ← acc +% eat(mkk({self.m()}).s) +% eat({self.sec()});',
+                             f'acc ← acc +% sink(boxed({self.m()}).declassify().s);'])
+        if c >= 14 and env:
+            v = r.choice(sorted(env)); k = env[v]; w = self.name()
+            if k == 's':
+                return f'{{ {w} ≔ &!{v}; *{w} ← {self.sec()}; }};'
+            if k == 'k':
+                return r.choice([f'{{ {w} ≔ &!{v}; {w}.s ← {self.sec()}; }};', f'{{ {w} ≔ &!{v}; *{w} ← K {{ s: {self.sec()}, d: 2u64 }}; }};', f'acc ← acc +% byref(&!{v}, {self.m()});'])
+            if k == 'a':
+                return f'⟳ {w} in 0usize..2usize {{ {v}[{w}] ← {self.sec()}; }}'
+            if k == 'e':
+                return r.choice([f'⌥ &{v} {{ E::A(_) ↦ {{ }}, E::B(q) ↦ {{ acc ← acc +% q.d; }}, E::N ↦ {{ }} }}', f'{{ {w} ≔ &!{v}; *{w} ← {self.new_e()}; }};'])
+            return f'{{ {w} ≔ &!{v}; *{w} ← {self.new_o()}; }};'
+        if c <= 2:
+            v = self.name()
+            if kind == 's':
+                text = f'μ{v} ≔ {self.sec()};'
+            elif kind == 'e':
+                text = f'μ{v} ≔ {self.new_e()};'
+            elif kind == 'o':
+                text = f'μ{v}: Option<Secret<u64>> ≔ {self.new_o()};'
+            elif kind == 'k':
+                text = f'μ{v} ≔ K {{ s: {self.sec()}, d: {r.randrange(9)}u64 }};'
+            else:
+                text = f'μ{v} ≔ [{self.sec()}, {self.sec()}];'
+            env[v] = kind
+            local[v] = kind
+            return text
+        if not env:
+            return None
+        v = r.choice(sorted(env))
+        k = env[v]
+        if c == 3:  # gán đè
+            new = {'s': self.sec, 'e': self.new_e, 'o': self.new_o, 'k': lambda: f'K {{ s: {self.sec()}, d: 1u64 }}', 'a': lambda: f'[{self.sec()}, {self.sec()}]'}[k]()
+            return f'{v} ← {new};'
+        if c == 4 and k == 'k':
+            return f'{v}.s ← {self.sec()};'
+        if c == 4 and k == 'a':
+            return f'{v}[{r.randrange(2)}usize] ← {self.sec()};'
+        if c in (5, 6) and v in local:  # move đi
+            del env[v]
+            del local[v]
+            if k == 's':
+                return r.choice([f'acc ← acc +% eat({v});', f'acc ← acc +% sink({v});', f'acc ← acc +% early({self.cond()}, {v});',
+                                 f'acc ← acc +% eat(pass({v}));', f'{{ μw{self.name()} ≔ {v}; }};'])
+            if k == 'e':
+                return r.choice([f'acc ← acc +% sinke({v});', f'acc ← acc +% usee({v});',
+                                 f'{{ t{self.name()} ≔ ⌥ {v} {{ E::A(q) ↦ sink(q), E::B(k) ↦ eat(k.s) *% 0u64, E::N ↦ 1u64 }}; }};',
+                                 f'⌥ {v} {{ E::A(_) ↦ {{ acc ← acc +% 1u64; }}, E::B(k) ↦ {{ acc ← acc +% k.d; }}, E::N ↦ {{ }} }}'])
+            if k == 'o':
+                return r.choice([f'acc ← acc +% sinko({v});', f'⌥ {v} {{ Some(q) ↦ {{ acc ← acc +% eat(q); }}, None ↦ {{ }} }}',
+                                 f'⎇ let Some(q) = {v} {{ acc ← acc +% sink(q); }}'.replace('⎇ let Some(q) = ' + v, '⌥ ' + v + ' { Some(q) ↦ { acc ← acc +% sink(q); }, _ ↦ { acc ← acc +% 2u64; } } //').split(' //')[0]])
+            if k == 'k':
+                w = self.name()
+                return r.choice([f'acc ← acc +% eat({v}.s);', f'{{ μ{w} ≔ {v}.s; acc ← acc +% {v}.d; }};', f'{{ μ{w} ≔ {v}; acc ← acc +% {w}.d; }};'])
+            w = self.name()
+            return f'{{ μ{w} ≔ {v}; }};'
+        if c == 7 and depth < 2:
+            return f'⎇ {self.cond()} {{ {self.block(dict(env), depth + 1, loop)} }} ⇝ {{ {self.block(dict(env), depth + 1, loop)} }}'
+        if c == 8 and depth < 2:
+            i = self.name()
+            return f'⟳ {i} in 0usize..{r.randrange(1, 4)}usize {{ {self.block(dict(env), depth + 1, True)} }}'
+        if c == 9 and loop and depth > 0:
+            return f'⎇ {self.cond()} {{ {r.choice(["⊠;", "⊡;"])} }}'
+        if c == 10:
+            w = self.name()
+            text = f'(μ{w}, n{w}) ≔ pair({self.m()}); acc ← acc +% n{w};'
+            env[w] = 's'
+            local[w] = 's'
+            return f'{{ ({w}x, n{w}) ≔ pair({self.m()}); acc ← acc +% n{w} +% eat({w}x); }};' if r.random() < .5 else f'{{ t{w} ≔ pair({self.m()}); acc ← acc +% t{w}.1; }};' + _k_drop(env, local, w)
+        if c == 11 and depth > 0 and not loop:
+            return None
+        return f'acc ← acc *% 31u64 +% {r.randrange(9)}u64;'
+
+    def program(self):
+        body = []
+        for f in range(self.r.randrange(1, 3)):
+            self.n += 100
+            body.append(f'ƒ f{f}(al: &Cap<Alloc>, seed: u64) → u64 ! {{mem}} {{ μacc ≔ seed; {self.block({}, 0, False)} acc }}')
+        calls = ' '.join(f'out ← out *% 1000003u64 +% f{i}(&al, {self.r.randrange(9)}u64);' for i in range(len(body)))
+        return _K_HEAD + '\n'.join(body) + f'\nƒ main() → u64 ! {{mem}} {{ al ≔ root_alloc(); μout ≔ 0u64; {calls} out % 1000000007u64 }}\n'
+
+
+def _k_drop(env, local, w):
+    env.pop(w, None)
+    local.pop(w, None)
+    return ''
+
+
+def gen_secret(seed):
+    return {}, [_SecretGen(seed).program()]
+
+GENERATORS = {"slice": gen_slice, "edge": gen_edge, "trait": gen_trait, "mutref": gen_mutref, "secret": gen_secret, "recursion": gen_recursion}
 
 # ---------------------------------------------------------------- chạy và phân loại
 def run_gritc(gritc, args, cwd, timeout=60):
@@ -348,6 +533,16 @@ def classify(check, run, mains, llvm):
         return "red", ""
     return "ok-abort" if ABORT in seen else "ok", ""
 
+def classify_wipes(tag, report, main):
+    """Bộ secret: sau khi các mã thoát đã khớp, số lần và số byte xoá Secret của exe `dev` và `release-o2` phải bằng nhau.
+    `report(main, profile)` trả chuỗi báo cáo (`GRITRT_SECRET_REPORT`) hoặc None."""
+    if tag not in ("ok", "ok-abort"):
+        return tag, ""
+    dev, opt = report(main, "dev"), report(main, "release-o2")
+    if dev is None or opt is None:
+        return "WIPE", f"thiếu báo cáo: dev {dev} release-o2 {opt}"
+    return (tag, "") if dev == opt else ("WIPE", f"dev {dev} release-o2 {opt}")
+
 def classify_recursion(check, run, mains, baseline):
     code = check(mains[1])
     if is_ice(code):
@@ -384,6 +579,21 @@ def one(opts, seed):
     else:
         llvm = opts.llvm_every > 0 and seed % opts.llvm_every == 0
         tag, info = classify(check, run, mains, llvm)
+        if llvm and opts.generator == "secret":
+
+            def report(main, profile):
+                with open(os.path.join(d, "main.gt"), "w", encoding="utf-8") as f:
+                    f.write(main)
+                try:
+                    r = subprocess.run([opts.gritc, "run", "--backend=llvm", f"--profile={profile}", "--edition=2", "."],
+                                       capture_output=True, text=True, timeout=60, cwd=d,
+                                       env=dict(os.environ, GRITRT_SECRET_REPORT="1"))
+                except subprocess.TimeoutExpired:
+                    return None
+                m = re.search(r"gritrt_secret_wipes=\d+ bytes=\d+", r.stderr)
+                return m and m.group()
+
+            tag, info = classify_wipes(tag, report, mains[0]) if tag in ("ok", "ok-abort") else (tag, info)
     if tag in FINDINGS and opts.keep:
         shutil.copytree(d, os.path.join(opts.keep, f"{opts.generator}-{seed}"), dirs_exist_ok=True)
     shutil.rmtree(d)

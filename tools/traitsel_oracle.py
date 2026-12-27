@@ -28,7 +28,7 @@ def reverse_impls(source):
 
 def verdict(gritc, path):
     def invoke(command):
-        proc = subprocess.run([gritc, command, "--json", "--backend=interpreter", path], capture_output=True, timeout=20)
+        proc = subprocess.run([gritc, command, "--json", *(["--backend=interpreter"] if command == "run" else []), path], capture_output=True, timeout=20)
         if proc.returncode not in (0, 1, 70):
             raise RuntimeError((path, proc.returncode, proc.stdout, proc.stderr))
         return proc.returncode, json.loads(proc.stdout)
