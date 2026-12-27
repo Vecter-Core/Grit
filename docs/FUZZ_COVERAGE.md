@@ -60,3 +60,6 @@ Chạy lại với phép so đã sửa (2026-12-27, mã của 537e30a0), không 
 | `borrow_rustc_diff` | 5 000 | không nhận sai; 3 ca gritc từ chối mà rustc nhận |
 
 Lô `mutref` 1 500 và `llvm_diff` 1 500 quá hạn thời gian nên chạy lại ở cỡ trên. Lô lớn dùng `diff_fuzz` trước khi có bộ `conc`.
+
+## `gritc fmt` (đợt dò 2026-12-27, chạy tay, không nằm trong CI)
+Đầu vào: mọi `.gt` của repo cộng 834 chương trình từ `diff_fuzz`/`arith_oracle`, sau khi định dạng một lần thì chèn chú thích (`//`, `///`), đổi khoảng trắng, xuống dòng, CRLF. Kiểm trên khoảng 3.500 tệp: định dạng hai lần ra cùng kết quả, tập mã `check` không đổi, mỗi chú thích giữ đúng số token đứng trước (không tính `(` `)` `,` `;`), tệp bị từ chối không bị ghi. Không thấy lỗi. Đối chứng: cài lỗi dời chú thích dòng riêng sang token sau thì bị bắt. Chưa phủ: cách viết ASCII thay ký hiệu (chỉ thử thưa), so AST trực tiếp (đã có trong `gt-fmt/tests`).
