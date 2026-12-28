@@ -1,0 +1,4 @@
+// expect: fail E0319
+// note: f32 ở vị trí kiểu (semantics §1, Q79): trước đây được nhận rồi llvm báo chưa hỗ trợ
+▢ S { a: Option<f32> }
+ƒ main() ! ∅ { }

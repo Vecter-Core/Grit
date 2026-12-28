@@ -183,6 +183,7 @@
 "crates/gt-mir/src/build/expr.rs|_ =>|_ => return ice(format!(\"literal với kiểu {ty:?}\")),",
 "crates/gt-mir/src/build/expr.rs|_ =>|_ => return ice(format!(\"ép unsize từ kiểu không phải mảng {src:?}\")),",
 "crates/gt-mir/src/build/expr.rs|_ =>|_ => return ice(format!(\"ép unsize từ kiểu không phải tham chiếu {src:?}\")),",
+"crates/gt-mir/src/build/expr.rs|_ =>|_ => return logic.then_some(cur),",
 "crates/gt-mir/src/build/expr.rs|_ =>|_ => self.is_read_only(e),",
 "crates/gt-mir/src/build/expr.rs|_ =>|_ => self.operand_of(recv, &rty),",
 "crates/gt-mir/src/build/expr.rs|_ =>|_ => self.with_at(e, |b| {",

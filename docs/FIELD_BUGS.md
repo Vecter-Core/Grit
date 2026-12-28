@@ -1868,3 +1868,21 @@ sai làm `check` từ 0,35 s lên 3,9 s (nay 1,4 s). Không đổi phán quyết
 Sau ADR-M7-CONST, mọi `□` chia chung một hạn mức 100.000 bước: hằng đứng sau các hằng tốn kém bị coi là chưa biết (phán quyết phụ thuộc thứ tự
 khai báo, check ở lại lúc chạy). Không nhận sai. Sửa: hạn mức theo từng hằng, kết quả nhớ đệm (`Interp::eval_const`); 40.000 hằng `check` từ 33 s về
 22 s (bằng lúc chưa hạ hằng). Test `const_as_literal.rs::evaluation_fuel_is_per_constant_not_shared_across_the_program`.
+
+## FB-COND-TEMP-1 — tạm vế trái của `∧ ∨ ⇒` chết sớm trong điều kiện `⎇`/`⟳` (2026-12-28, ĐÃ sửa)
+
+semantics §3a: trong điều kiện có `∧`/`∨`, biến tạm của toán hạng trái sống đến hết điều kiện. Sau FB-IFTMP-1, `⎇ is(&d(1)) ∧ m(2) == 0 { … }` drop `d(1)` TRƯỚC khi
+tính vế phải (thứ tự `123`, spec đòi `213`); `c ≔ a ∧ b` thì vẫn đúng. Sửa trong `gt-mir` (`cond_keeping_left`), chỉ khi chương trình có `Drop` người dùng.
+Đổi phán quyết theo hướng chặt hơn: mượn mà ô tạm vế trái giữ nay còn sống khi tính vế phải (như Rust). Test `gt-driver/tests/semantics_claims.rs`.
+Khác rustc (rustc huỷ tạm vế trái của `&&` ngay sau vế trái); spec §3a đã duyệt nên theo spec. `glirgen_statics.rs::an_if_condition_…_iftmp` đổi kỳ vọng.
+
+## Đối chiếu semantics.md (2026-12-28): lệch còn lại, CHƯA sửa
+
+- **§1 `f32` (ĐÃ SỬA 2026-12-28):** spec (Q79, Giang duyệt) đòi mọi dùng `f32` bị E0319; trước đây `f32` ở vị trí KIỂU được nhận và
+  `x: Option<f32> ≔ None;` xanh rồi `--backend=llvm` báo "chưa hỗ trợ: f32". Sửa ở `gt-resolve` (`walk.rs`, trừ prelude). Test cũ
+  `literals.rs` khoá `x: f32 ≔ 1.5` là sạch: không có quyết định nào cho phép nên đổi theo spec; các test D4 dùng `f32` đổi sang `f64`.
+- **§22 `#noreturn`:** người dùng viết `#noreturn` (và thuộc tính bịa như `#gì`) được nhận rồi bỏ qua, spec đòi E1001. Xử lý thuộc tính nằm ở `collect.rs`
+  (phiên "Hiểu toàn bộ dự án"). Nhỏ nhất, `check` đang xanh: `#noreturn ƒ f() ! ∅ { } ƒ main() ! ∅ { f(); }`.
+- **§3 N0301** (mẫu thừa, còn [ĐỀ XUẤT]): chưa phát ghi chú (câu hỏi Q6 đang chờ).
+- **§21:** compiler nhận `i ← i * 2` không cần `↓`, rộng hơn câu chữ "bước hằng" (M8 mở rộng sau; spec chưa cập nhật).
+
