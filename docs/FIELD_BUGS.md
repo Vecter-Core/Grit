@@ -1806,3 +1806,19 @@ người nhận nên `&self` và `&!self` in giống hệt nhau, và không in c
 
 ## FB-LONECR-1 — `\r\r\n` được `check`/`run`/`fmt` nhận dù có `\r` lẻ (2026-12-27, đã sửa)
 semantics §15 cấm `\r` lẻ (E1202). CLI và `rig` đổi CRLF thành LF trước khi lex nên `\r\r\n` thành `\r\n` và được nhận; `gritc lsp` đưa văn bản gốc cho lexer nên báo E1202, hai bề mặt lệch nhau. Tìm ra khi dò LSP bằng chuỗi sửa ngẫu nhiên. Sửa: `gt_span::normalize_newlines` giữ nguyên tệp có `\r\r\n`. Test: `gt-driver/tests/crlf_lone_cr.rs`.
+
+## FB-MULTIFILE-1 — dò chia tệp và phân giải tên (2026-12-28)
+
+Bộ sinh chương trình nhiều module (const, static, struct, enum, trait, impl, hàm generic, tái xuất, nhập tên) viết mỗi chương trình ba cách:
+một tệp dùng `▦`, nhiều tệp, nhiều tệp đã đảo thứ tự item, import và tên tệp. 3.000 chương trình: cả ba cùng phán quyết, mã lỗi và kết quả
+(một phần ba được cài một lỗi: kiểu, tên, move, mượn, hiệu ứng, vòng không dừng); 4.044 phép thử bỏ `◈` đều ra `E0203`; một phần mười chạy thêm
+LLVM, không lệch. Đối chứng: bản `gritc` cho module anh em thấy item private bị bắt 66 lần trên 60 chương trình, bản bỏ phụ thuộc khi xếp thứ tự
+khởi tạo `■` bị bắt 3 lần. Dò tay thêm khoảng 45 ca (import vòng, xuất lại item private, `⊐` ở tệp khác đọc trường private, trùng tên).
+
+**ĐÃ sửa (chữ thông báo):** hai kiểu cùng tên ở hai module từng báo "sai kiểu: cần `S`, gặp `S`"; nay in đường dẫn đầy đủ.
+
+**CHƯA sửa, ghi nhận:**
+- `⊳ x < L` với `□ L` không bị `E0901` khi gọi với giá trị chắc chắn sai, khác với hằng viết thẳng; chương trình xanh rồi abort lúc chạy (đúng hướng
+  đóng, một tệp cũng vậy).
+- `⊐ Copy for a::S` viết được từ module khác (cùng gói). Liên quan câu hỏi về ranh giới gói đang chờ chủ dự án.
+- `▢ a { … }` trong `main.gt` khi có tệp `a.gt`: `a::f()` báo "không có phương thức `f`" thay vì nói tên kiểu che module.
