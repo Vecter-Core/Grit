@@ -413,6 +413,9 @@ def fix_rust(rp):
 SUITES = {"drop": drop_program, "num": num_program, "agg": agg_program}
 
 
+WAYS = [(b, c) for b in ("interpreter", "llvm") for c in ("all", "proven")]
+
+
 def run(gritc, out, suite, seed, risky):
     grit, rust = SUITES[suite](seed, risky)
     # tên tệp là tên module của Grit: không được trùng tên biến trong chương trình
@@ -432,11 +435,11 @@ def run(gritc, out, suite, seed, risky):
         return "rust-crash", q.stderr[:900]
     want = "abort" if q.returncode else q.stdout.strip()
     got = []
-    for backend in ("interpreter", "llvm"):
+    for backend, checks in WAYS:
         try:
-            q = subprocess.run([gritc, "run", gt, "--edition=2", f"--backend={backend}"], capture_output=True, text=True, timeout=60)
+            q = subprocess.run([gritc, "run", gt, "--edition=2", f"--backend={backend}", f"--checks={checks}"], capture_output=True, text=True, timeout=60)
         except subprocess.TimeoutExpired:
-            return "timeout-" + backend, ""
+            return f"timeout-{backend}-{checks}", ""
         o = q.stdout + q.stderr
         m = re.search(r"main trả về (?:Int\()?(\d+)", o)
         if m:
@@ -446,8 +449,8 @@ def run(gritc, out, suite, seed, risky):
         else:
             e = re.search(r"error\[(E\d+)\]: .*\n(.*\n){0,5}", o)
             return "grit-" + (e.group(1) if e else f"rc{q.returncode}"), o[:1200]
-    if got != [want, want]:
-        return "DIFF", f"rustc {want}, thông dịch {got[0]}, llvm {got[1]}"
+    if got != [want] * len(WAYS):
+        return "DIFF", f"rustc {want}, " + ", ".join(f"{b}/{c} {g}" for (b, c), g in zip(WAYS, got))
     return ("ok-abort" if want == "abort" else "ok"), ""
 
 

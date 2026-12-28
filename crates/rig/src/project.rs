@@ -199,9 +199,8 @@ fn read_sources(dir: &Path) -> Result<Vec<(String, String)>, String> {
             continue;
         }
         let text = std::fs::read_to_string(&p)
-            .map_err(|e| format!("không đọc được {}: {e}", p.display()))?
-            .replace("\r\n", "\n");
-        files.push((name, text));
+            .map_err(|e| format!("không đọc được {}: {e}", p.display()))?;
+        files.push((name, gt_span::normalize_newlines(text)));
     }
     files.sort();
     if files.is_empty() {

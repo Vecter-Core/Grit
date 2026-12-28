@@ -218,8 +218,8 @@ fn load(path: &str) -> Result<Vec<SourceInput>, String> {
     let p = Path::new(path);
     let read = |q: &Path| -> Result<SourceInput, String> {
         let text = std::fs::read_to_string(q)
-            .map_err(|e| format!("không đọc được {}: {e}", q.display()))?
-            .replace("\r\n", "\n");
+            .map_err(|e| format!("không đọc được {}: {e}", q.display()))?;
+        let text = gt_span::normalize_newlines(text);
         let file = q
             .file_name()
             .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
@@ -595,7 +595,7 @@ fn cmd_fmt(cli: &Cli) -> i32 {
         return usage_err("thiếu đường dẫn");
     };
     let text = match std::fs::read_to_string(path) {
-        Ok(t) => t.replace("\r\n", "\n"),
+        Ok(t) => gt_span::normalize_newlines(t),
         Err(e) => return usage_err(&format!("không đọc được {path}: {e}")),
     };
     let name = Path::new(path)

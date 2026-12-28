@@ -1,7 +1,7 @@
 //! Impl, ràng buộc trait, `is_copy`, phân giải phương thức (ADR-018 §2).
 use crate::collect::{AdtKind, Env, FnSigInfo, GParam, ImplDef, Lang, TraitDef};
 use crate::infer::InferCtx;
-use crate::ty::{ParamId, SELF_INDEX, Ty};
+use crate::ty::{IntTy, ParamId, SELF_INDEX, Ty};
 use gt_ast::SelfKind;
 use gt_resolve::DefId;
 
@@ -148,6 +148,29 @@ impl Env<'_> {
         const OPTION: &[&str] = &["is_none", "unwrap_or", "map", "and_then", "or", "ok_or"];
         const STD: &str =
             "; phương thức này ở gói `std`: thêm `std` vào `[dependencies]` của `rig.toml`";
+        // phương thức của `std` trên lát byte và `&str` (`equals`, `starts_with`, …)
+        const BYTES: &[&str] = &[
+            "starts_with",
+            "ends_with",
+            "equals",
+            "contains_byte",
+            "contains",
+            "find_byte",
+            "find",
+            "trim_ascii",
+            "parse_u64",
+            "parse_i64",
+            "parse_f64",
+        ];
+        let text = chain.iter().any(|t| {
+            matches!(t, Ty::Str) || matches!(t, Ty::Slice(e) if matches!(**e, Ty::Int(IntTy::U8)))
+        });
+        let present = self.db.impls.iter().any(|i| {
+            matches!(i.self_ty, Ty::Str | Ty::Slice(_)) && i.members.iter().any(|m| m.name == name)
+        });
+        if text && !present && BYTES.contains(&name) {
+            return STD.to_string();
+        }
         for t in chain {
             let Ty::Adt(d, _) = t else { continue };
             let fn_field = self.db.adts.get(d).is_some_and(|a| {

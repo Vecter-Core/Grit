@@ -1802,3 +1802,6 @@ người nhận nên `&self` và `&!self` in giống hệt nhau, và không in c
 - `⊏ T<U>` khai mà không dùng được nhận, trong khi spec nói trait generics chưa dùng được.
 - Tham số kiểu không xuất hiện ở tham số hay kết quả thì khai được nhưng không gọi được.
 - `==` trên `T: Eq` vẫn chỉ có ADR.
+
+## FB-LONECR-1 — `\r\r\n` được `check`/`run`/`fmt` nhận dù có `\r` lẻ (2026-12-27, đã sửa)
+semantics §15 cấm `\r` lẻ (E1202). CLI và `rig` đổi CRLF thành LF trước khi lex nên `\r\r\n` thành `\r\n` và được nhận; `gritc lsp` đưa văn bản gốc cho lexer nên báo E1202, hai bề mặt lệch nhau. Tìm ra khi dò LSP bằng chuỗi sửa ngẫu nhiên. Sửa: `gt_span::normalize_newlines` giữ nguyên tệp có `\r\r\n`. Test: `gt-driver/tests/crlf_lone_cr.rs`.

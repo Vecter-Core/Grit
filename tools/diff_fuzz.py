@@ -944,8 +944,10 @@ def main(argv=None):
                 print(f"{tag} seed={seed} {info}", flush=True)
     print(f"DIFF_FUZZ {opts.generator} {opts.start}..{opts.start + opts.count}: {dict(sorted(counts.items()))}")
     ran = counts["ok"] + counts["ok-abort"]
-    if ran == 0 and not any(counts[t] for t in FINDINGS):
-        print("không chương trình nào chạy được tới cuối: bộ sinh hoặc gritc hỏng", file=sys.stderr)
+    ran += counts["old"]
+    # bộ thấp nhất (loops) bình thường chạy được chừng 12%; dưới 1/12 nghĩa là kết quả "không lệch" gần như không nói gì
+    if ran * 12 < opts.count and not any(counts[t] for t in FINDINGS):
+        print(f"chỉ {ran}/{opts.count} chương trình chạy được tới cuối: bộ sinh hoặc gritc hỏng", file=sys.stderr)
         return 2
     return 1 if any(counts[t] for t in FINDINGS) else 0
 

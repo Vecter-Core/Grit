@@ -344,6 +344,10 @@ def main():
     for _, k, g, s, info in sorted(lost)[:show]:
         print("--- mất chính xác #%d %s\n%s" % (k, info, g))
     print("SỐ NGHI SÓT:", len(bad))
+    # bác gần hết thì không thấy được lỗi nhận sai lẫn lỗi từ chối oan (bình thường chừng 45% được cả hai nhận)
+    if tally[str(("nhận", "nhận"))] * 5 < n:
+        print("quá ít chương trình được cả hai nhận: không tính là đạt")
+        sys.exit(1)
     sys.exit(1 if bad else 0)
 
 

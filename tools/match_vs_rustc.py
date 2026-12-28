@@ -412,6 +412,9 @@ def main():
     for b in bad[:25]:
         print(*b)
     print("thư mục:", d)
+    if total["both_accept"] * 3 < total["cases"]:
+        print("quá ít ca được cả hai nhận: không tính là đạt")
+        sys.exit(1)
     sys.exit(1 if total["WRONG_ACCEPT"] or total["FALSE_REJECT"] or total["OTHER"] or total["GENERATOR"] else 0)
 
 

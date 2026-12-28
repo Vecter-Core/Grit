@@ -274,7 +274,10 @@ def main(argv=None):
     print(f'ARITH_ORACLE {opts.start}..{opts.start + opts.count}: {dict(sorted(counts.items()))}')
     if counts['DIFF'] or counts['ICE']:
         return 1
-    return 0 if counts['ok'] + counts['ok-abort'] else 2
+    if (counts['ok'] + counts['ok-abort']) * 2 < opts.count:
+        print('quá nửa chương trình không được nhận: bộ sinh hoặc gritc hỏng', file=sys.stderr)
+        return 2
+    return 0
 
 
 if __name__ == '__main__':
