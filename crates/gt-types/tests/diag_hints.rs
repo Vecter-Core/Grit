@@ -180,3 +180,15 @@ fn an_array_asked_for_a_slice_method_is_told_how_to_borrow_it() {
         other.report.diagnostics
     );
 }
+
+/// Trước đây lỗi này chỉ vào dòng 1 cột 1 (đầu tệp) bất kể biến nằm đâu.
+#[test]
+fn an_uninferred_type_points_at_the_binding_that_needs_the_annotation() {
+    let src = "▢ S { a: u8 }\nƒ f() ! ∅ {\n    y ≔ 1u8;\n    x ≔ Option::None;\n}";
+    let out = common::one(src);
+    assert_eq!(common::codes(&out), ["E0301"], "{:?}", common::show(&out));
+    let d = &out.report.diagnostics[0];
+    let at = src.find("x ≔").unwrap() as u32;
+    assert_eq!(d.span.start, at, "{}", d.message);
+    assert!(d.message.contains("kiểu của `x`"), "{}", d.message);
+}

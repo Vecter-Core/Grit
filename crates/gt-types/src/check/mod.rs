@@ -24,6 +24,8 @@ pub(crate) struct LocalInfo {
     pub name: String,
     /// Chỗ chèn `μ` nếu khai báo là `≔`/tham số (để gợi ý sửa E0308); `None` với binding trong pattern, biến vòng lặp.
     pub mut_hint: Option<(NodeId, u32)>,
+    /// Chỗ khai báo tên, để lỗi "không suy ra được kiểu" chỉ đúng chỗ cần chú thích; `None` với `result`.
+    pub decl: Option<(NodeId, Span)>,
 }
 
 /// Một chỗ dùng hàm/phương thức có thể sinh capability gốc (E0310, D28/D29): kiểm sau khi kiểu đã giải xong.
@@ -346,6 +348,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                     mutable,
                     name: ident.name.clone(),
                     mut_hint: (hintable && !mutable).then_some((ident.id, ident.span.start)),
+                    decl: Some((ident.id, ident.span)),
                 },
             );
         }
@@ -630,6 +633,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                             mutable: false,
                             name: "result".to_string(),
                             mut_hint: None,
+                            decl: None,
                         },
                     );
                 }
@@ -951,13 +955,24 @@ impl<'e, 'a> Checker<'e, 'a> {
                 self.err_sugg("E0305", m.node, m.span, msg, sugg);
             }
         }
+        // Báo tại tên biến khai sớm nhất còn thiếu kiểu (chỗ viết chú thích được), trước khi quét từng biểu thức.
+        let unknown = self
+            .locals
+            .values()
+            .filter_map(|i| Some((i.decl?, i.name.clone(), i.ty.clone())))
+            .filter(|(_, _, t)| self.infer.resolve(t).has_infer())
+            .min_by_key(|((_, sp), _, _)| sp.start);
+        if let Some(((node, span), name, _)) = unknown {
+            self.unresolved_local(node, span, &name);
+        }
         // ghi kết quả
         let types = std::mem::take(&mut self.types);
         for (n, t) in types {
             let r = self.infer.resolve(&t);
             if r.has_infer() {
                 // biến còn lại sau mặc định hoá: không suy ra được
-                self.unresolved(n, Span::new(0, 0));
+                let span = self.expr_spans.get(&n).copied().unwrap_or(_sig.span);
+                self.unresolved(n, span);
             }
             if matches!(r, Ty::Adt(..) | Ty::Tuple(_) | Ty::Array(..) | Ty::Fn(..))
                 && self.invalid_value(&r, &mut std::collections::BTreeSet::new(), 0)
@@ -971,7 +986,8 @@ impl<'e, 'a> Checker<'e, 'a> {
         for (l, info) in locals {
             let r = self.infer.resolve(&info.ty);
             if r.has_infer() {
-                self.unresolved_local(&info.name);
+                let (node, span) = info.decl.unwrap_or((self.owner, _sig.span));
+                self.unresolved_local(node, span, &info.name);
             }
             self.env
                 .out_locals
@@ -1160,17 +1176,17 @@ impl<'e, 'a> Checker<'e, 'a> {
         );
     }
 
-    fn unresolved_local(&mut self, name: &str) {
+    fn unresolved_local(&mut self, node: NodeId, span: Span, name: &str) {
         if self.unresolved_reported {
             return;
         }
         self.unresolved_reported = true;
-        let (key, owner) = (self.key.clone(), self.owner);
+        let key = self.key.clone();
         self.err(
             "E0301",
-            owner,
-            Span::new(0, 0),
-            format!("không suy ra được kiểu của `{name}` trong `{key}`; hãy thêm chú thích kiểu"),
+            node,
+            span,
+            format!("không suy ra được kiểu của `{name}` trong `{key}`; hãy thêm chú thích kiểu (Grit không có `::<T>`: tham số kiểu phải suy được từ đối số hoặc kiểu kết quả)"),
         );
     }
 
