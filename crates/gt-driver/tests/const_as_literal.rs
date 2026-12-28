@@ -214,3 +214,22 @@ fn a_constant_that_is_not_a_compile_time_number_stays_unknown() {
         );
     }
 }
+
+/// Nhiên liệu tính hằng là THEO TỪNG hằng: sáu hằng giống hệt nhau, mỗi cái tốn hơn một phần ba hạn mức, đều phải ra số.
+/// Trước đây dùng chung một hạn mức nên hằng thứ ba và thứ sáu bị coi là chưa biết, check ở lại lúc chạy (N06xx).
+#[test]
+fn evaluation_fuel_is_per_constant_not_shared_across_the_program() {
+    let mut consts = String::new();
+    let mut body = String::from("a ≔ [1u64; 9001]; μt ≔ 0u64;");
+    for i in 0..6 {
+        consts.push_str(&format!(
+            "□ L{i}: u32 ≔ {{ μs ≔ 0u32; ⟳ j in 0u32..9000u32 {{ s ← s +% 1u32; }} s }};\n"
+        ));
+        body.push_str(&format!(" t ← t +% a[L{i} as usize];"));
+    }
+    body.push_str(" t");
+    assert_eq!(
+        codes(&format!("{consts}{}", main_with(&body))),
+        Vec::<String>::new()
+    );
+}

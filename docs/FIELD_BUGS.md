@@ -1857,3 +1857,8 @@ nhớ: thân `main` không được tin `⊳` đó (FB-MAINPRE-1). Muốn đổi
 mang hợp đồng (`E0311`), bộ chứng minh không giả định `Ord` của người dùng là thứ tự. 2.500 chương trình ngẫu nhiên có cài lệch hợp đồng, chạy
 thông dịch và LLVM, `--checks=all` và `proven`: không lọt. Tắt đối chiếu trait hoặc tắt FB-C6 thì bộ sinh bắt được trong 300 chương trình.
 
+## FB-CONSTFUEL-1 — nhiên liệu tính hằng `□` dùng chung cả chương trình (2026-12-28, đã sửa)
+
+Sau ADR-M7-CONST, mọi `□` chia chung một hạn mức 100.000 bước: hằng đứng sau các hằng tốn kém bị coi là chưa biết (phán quyết phụ thuộc thứ tự
+khai báo, check ở lại lúc chạy). Không nhận sai. Sửa: hạn mức theo từng hằng, kết quả nhớ đệm (`Interp::eval_const`); 40.000 hằng `check` từ 33 s về
+22 s (bằng lúc chưa hạ hằng). Test `const_as_literal.rs::evaluation_fuel_is_per_constant_not_shared_across_the_program`.

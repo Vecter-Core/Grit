@@ -34,7 +34,7 @@ pub fn const_values(mir: &MirOutput, t: &TypesOutput) -> BTreeMap<NodeId, Const>
         if !scalar || !is_pure(&consts, *node, 0, &mut eligible) {
             continue;
         }
-        let value = match run.call_key(&b.key, Vec::new()) {
+        let value = match run.eval_const(b, FUEL) {
             Outcome::Value(V::Int(v, ty)) => Some(crate::build::expr::int_const(v, ty)),
             Outcome::Value(V::Bool(x)) => Some(Const::Bool(x)),
             Outcome::Value(V::Char(c)) => Some(Const::Char(c)),
