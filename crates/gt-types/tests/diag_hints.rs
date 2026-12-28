@@ -113,8 +113,9 @@ fn an_item_that_takes_the_name_of_a_prelude_variant_is_named_where_it_bites() {
 
 #[test]
 fn an_impl_header_that_is_not_a_type_is_one_error_not_a_cascade() {
-    let out =
-        one("⊐ Copy for Err { }\nƒ f<'a>(v: &Vec<'a, u32>) → Option<u32> ! ∅ { v.get(0usize) }");
+    let out = one(
+        "⊐ Copy for Err { }\n▢ P { a: u64 }\n⊐ Copy for P { }\nƒ g<T: Copy>(x: T) ! ∅ { }\nƒ f() ! ∅ { g(P { a: 1u64 }); }",
+    );
     let all: Vec<String> = out
         .report
         .diagnostics
