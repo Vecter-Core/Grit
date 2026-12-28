@@ -223,7 +223,8 @@ impl Builder<'_> {
         scoped: bool,
     ) -> R<()> {
         // §3a: biến tạm của toán hạng TRÁI sống đến hết điều kiện. Chỉ lá trái nhất nằm trên nhánh luôn chạy và không thuộc toán hạng phải
-        // nào; nó được hạ trước mọi thứ khác. Không có `Drop` người dùng thì thời điểm chết không quan sát được: giữ MIR cũ.
+        // nào; nó được hạ trước mọi thứ khác. `cond_tree` gọi lại hàm này cho mỗi vế phải, nên lá trái nhất của một vế phải phức sống tới hết
+        // vế phải đó. Không có `Drop` người dùng thì thời điểm chết không quan sát được: giữ MIR cũ.
         if !self.db.user_drops.is_empty()
             && let Some(leaf) = Self::leftmost_under_logic(e)
         {
@@ -330,7 +331,7 @@ impl Builder<'_> {
                 let mid = self.new_block();
                 self.cond_tree(lhs, mid, f, scoped, first)?;
                 self.cur = mid;
-                self.cond_tree(rhs, t, f, true, None)
+                self.cond_branch(rhs, t, f, true)
             }
             ExprKind::Binary {
                 op: BinaryOp::Or,
@@ -340,7 +341,7 @@ impl Builder<'_> {
                 let mid = self.new_block();
                 self.cond_tree(lhs, t, mid, scoped, first)?;
                 self.cur = mid;
-                self.cond_tree(rhs, t, f, true, None)
+                self.cond_branch(rhs, t, f, true)
             }
             ExprKind::Binary {
                 op: BinaryOp::Implies,
@@ -351,7 +352,7 @@ impl Builder<'_> {
                 let mid = self.new_block();
                 self.cond_tree(lhs, mid, t, scoped, first)?;
                 self.cur = mid;
-                self.cond_tree(rhs, t, f, true, None)
+                self.cond_branch(rhs, t, f, true)
             }
             _ => self.with_at(e, |b| {
                 if scoped {

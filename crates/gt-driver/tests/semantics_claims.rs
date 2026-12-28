@@ -85,6 +85,27 @@ fn the_left_operand_temporary_lives_to_the_end_of_the_condition() {
             "c ≔ m(5u64, 0u64) == 0u64; ⎇ c ∧ is(&d(1u64), 1u64) { mark(3u64); } log()",
             "513",
         ),
+        // toán hạng trái lồng trong một vế phải: tạm sống tới hết vế phải đó, không chết trước vế phải bên trong
+        (
+            "nested_and",
+            "⎇ m(5u64, 0u64) == 0u64 ∧ (is(&d(1u64), 1u64) ∧ m(2u64, 0u64) == 0u64) { mark(3u64); } log()",
+            "5213",
+        ),
+        (
+            "nested_or",
+            "⎇ m(5u64, 0u64) == 0u64 ∧ (is(&d(1u64), 9u64) ∨ m(2u64, 0u64) == 0u64) { mark(3u64); } log()",
+            "5213",
+        ),
+        (
+            "nested_twice",
+            "⎇ is(&d(1u64), 9u64) ∨ (is(&d(2u64), 9u64) ∨ m(4u64, 0u64) == 0u64) { mark(3u64); } log()",
+            "4213",
+        ),
+        (
+            "nested_value",
+            "c ≔ m(5u64, 0u64) == 0u64 ∧ (is(&d(1u64), 1u64) ∧ m(2u64, 0u64) == 0u64); mark(3u64); log()",
+            "5213",
+        ),
     ];
     let mut wrong = Vec::new();
     for (name, body, want) in cases {
