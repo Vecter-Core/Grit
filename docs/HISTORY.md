@@ -1315,3 +1315,10 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 
 - `bash tools/gate_clean.sh 95216a75a1a54bb7ff29f306a945a43519c91b1c <clone mới ngoài kho>` trên VPS (Linux, `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_DEBUG=0`), một lượt liền mạch 2 giờ 5 phút, mã thoát 0: `GATE_RESULT=GREEN`, `GATE_PLATFORM=linux`, `GATE_TREE=eafff8bc70aadf1475920aea61dde4a8a1cfc9cf427fbd0fe9a2c8f679646cc8`, `TEST_PASSED=2049 FAILED=0 SUITES=407`. Một phần unittest công cụ in `OK (skipped=4)`.
 - CHƯA KIỂM: cổng đầy đủ Windows.
+
+## 2026-12-28 — lô chain-40 trên `37a2fc0a` (trước PR 73)
+
+- `tools/scaled_rel_fuzz.py <gritc> 20000 1500 llvm` (phía `proven` chạy bằng LLVM): không DIFF/ICE (ok 428, ok-abort 803, red 269).
+- Fuzz, mọi phiên exit 0, không artifact: đích `lex` 3 × 15 phút 2 410 374 lượt; `parse` 3 × 15 phút 630 814 lượt; `lsp_frame` 2 × 15 phút 1 312 435 lượt.
+- So `check --json` của `37a2fc0a` và `d18cb294` (PR 73) trên 16 370 lượt: khác 0.
+- So `check --json` của `d18cb294` và `f10fc614` (PR 74) trên 16 370 lượt: khác 0.
