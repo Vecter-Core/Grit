@@ -12,7 +12,7 @@ fn dump_len(depth: usize) -> usize {
         name: "d.gt".to_string(),
         text,
     }];
-    let mut res = check(&inputs, &Options::default()).expect("check");
+    let res = check(&inputs, &Options::default()).expect("check");
     let art = res.open_gate().expect("cổng");
     mir_dump(art).len()
 }
