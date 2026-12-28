@@ -71,7 +71,7 @@ fn equality_on_aggregates_containing_floats_is_rejected_d4() {
         1,
     );
     err(
-        "ƒ f(a: (i32, f32), b: (i32, f32)) → bool ! ∅ { a ≠ b }",
+        "ƒ f(a: (i32, f64), b: (i32, f64)) → bool ! ∅ { a ≠ b }",
         "E0301",
         1,
     );

@@ -80,7 +80,8 @@ fn literals_take_their_type_from_use() {
     let out = ok("ƒ f() → u64 ! ∅ { x ≔ 5; x }");
     assert_eq!(out.local_type("main::f", "x").as_deref(), Some("u64"));
     assert_eq!(local_ty("x: i64 ≔ 7;", "x"), "i64");
-    assert_eq!(local_ty("x: f32 ≔ 1.5;", "x"), "f32");
+    // semantics.md §1 (Q79): `f32` ở vị trí KIỂU cũng là E0319; trước đây dòng này khóa hành vi trái spec
+    err("ƒ f() ! ∅ { x: f32 ≔ 1.5; }", "E0319", 1);
 }
 
 #[test]
@@ -112,7 +113,6 @@ fn no_implicit_numeric_conversion_between_different_types_d1() {
         "a ≔ 1i32; b: i64 ≔ a;",
         "a ≔ 1u8; b: u16 ≔ a;",
         "a ≔ 1i64; b: i32 ≔ a;",
-        "a ≔ 1.5f64; b: f32 ≔ a;",
         "a ≔ 1i32; b: f64 ≔ a;",
         "b: f64 ≔ 1;",
         "b: i32 ≔ 1.0;",
@@ -202,8 +202,17 @@ fn float_restrictions_are_e0319() {
     ] {
         err(&format!("ƒ f() ! ∅ {{ {bad} }}"), "E0319", 1);
     }
-    // `as` TỪ f32 (kiểu lấy từ chữ ký, không có literal f32) cũng bị E0319: đột biến "chỉ kiểm vế đích" phải đỏ
-    err("ƒ f(x: f32) → f64 ! ∅ { x as f64 }", "E0319", 1);
+    // f32 ở mọi vị trí kiểu (semantics.md §1): chữ ký, trả về, trường, biến thể, bí danh, tham số kiểu, mảng, tham chiếu
+    for bad in [
+        "ƒ f(x: f32) ! ∅ { }",
+        "ƒ f(x: f64) → Option<f32> ! ∅ { None }",
+        "▢ S { a: f32 }",
+        "⊔ E { A(f32) }",
+        "ƒ f() ! ∅ { x: Option<f32> ≔ None; }",
+        "ƒ f(x: &[f32; 2]) ! ∅ { }",
+    ] {
+        err(bad, "E0319", 1);
+    }
     // số thập lục phân kết thúc bằng `f32`/`f64` là SỐ NGUYÊN (chữ số f, 3, 2...), không phải hậu tố: không được báo E0319
     ok("ƒ f() ! ∅ { a ≔ 0x1f32; b ≔ 0x1f64; }");
     // số nguyên → f64 và f64 → f64 hợp lệ

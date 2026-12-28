@@ -1855,9 +1855,11 @@ tính vế phải (thứ tự `123`, spec đòi `213`); `c ≔ a ∧ b` thì v�
 
 ## Đối chiếu semantics.md (2026-12-28): lệch còn lại, CHƯA sửa
 
-- **§1 `f32`:** spec nói mọi chỗ dùng (kiểu, literal, `as`) bị E0319; thực tế `f32` ở vị trí KIỂU (trường, bí danh, chữ ký, `Option<f32>`) được nhận, và
-  `x: Option<f32> ≔ None; ⌥ x { … }` xanh nhưng `--backend=llvm` báo "chưa hỗ trợ: f32". `gt-types/tests/literals.rs` đang khoá `x: f32 ≔ 1.5` là sạch nên đổi cần quyết định.
-- **§22 `#noreturn`:** người dùng viết `#noreturn` (và thuộc tính bịa như `#gì`) được nhận rồi bỏ qua, spec đòi E1001. Xử lý thuộc tính nằm ở `collect.rs`.
+- **§1 `f32` (ĐÃ SỬA 2026-12-28):** spec (Q79, Giang duyệt) đòi mọi dùng `f32` bị E0319; trước đây `f32` ở vị trí KIỂU được nhận và
+  `x: Option<f32> ≔ None;` xanh rồi `--backend=llvm` báo "chưa hỗ trợ: f32". Sửa ở `gt-resolve` (`walk.rs`, trừ prelude). Test cũ
+  `literals.rs` khoá `x: f32 ≔ 1.5` là sạch: không có quyết định nào cho phép nên đổi theo spec; các test D4 dùng `f32` đổi sang `f64`.
+- **§22 `#noreturn`:** người dùng viết `#noreturn` (và thuộc tính bịa như `#gì`) được nhận rồi bỏ qua, spec đòi E1001. Xử lý thuộc tính nằm ở `collect.rs`
+  (phiên "Hiểu toàn bộ dự án"). Nhỏ nhất, `check` đang xanh: `#noreturn ƒ f() ! ∅ { } ƒ main() ! ∅ { f(); }`.
 - **§3 N0301** (mẫu thừa, còn [ĐỀ XUẤT]): chưa phát ghi chú (câu hỏi Q6 đang chờ).
 - **§21:** compiler nhận `i ← i * 2` không cần `↓`, rộng hơn câu chữ "bước hằng" (M8 mở rộng sau; spec chưa cập nhật).
 
