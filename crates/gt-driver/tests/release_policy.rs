@@ -298,3 +298,12 @@ fn release_has_no_allow_intrinsic_values() {
         "Cargo.toml gốc bật feature đo"
     );
 }
+
+/// Ghi chú N0607 được phát ra thì `gritc explain` phải có trang cho nó.
+#[test]
+fn every_experimental_note_can_be_explained() {
+    for code in ["N0606", "N0607"] {
+        let o = gritc().args(["explain", code]).output().expect("chạy");
+        assert!(o.status.success(), "{code}: {}", out_text(&o));
+    }
+}
