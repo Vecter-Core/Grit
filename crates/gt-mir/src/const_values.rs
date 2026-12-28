@@ -136,7 +136,7 @@ fn mentioned(b: &Body) -> Option<Vec<NodeId>> {
     let mut operand = |o: &Operand| match o {
         Operand::Const(Const::Item { node, .. }) => deps.push(*node),
         Operand::Const(Const::FnItem { .. }) => ok = false,
-        _ => {}
+        Operand::Const(_) | Operand::Copy(_) | Operand::Move(_) => {}
     };
     let mut called = false;
     for block in &b.blocks {
