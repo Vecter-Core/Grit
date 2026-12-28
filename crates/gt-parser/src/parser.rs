@@ -423,7 +423,37 @@ impl Parser {
             return self.error_at(self.span_here(), format!("gặp {found}: {hint}"));
         }
         let span = self.span_here();
-        self.error_at(span, format!("mong đợi {what}, gặp {found}"))
+        let reported = self.diags.len();
+        let abort = self.error_at(span, format!("mong đợi {what}, gặp {found}"));
+        if matches!(self.tok(), TokenKind::Eof) && what.contains("`}`") {
+            self.label_unclosed_brace(reported);
+        }
+        abort
+    }
+
+    /// Hết tệp mà còn thiếu `}`: chỉ thêm `{` không có `}` đóng (ghép ngoặc theo thứ tự, nên là `{` ngoài cùng còn lẻ
+    /// khi khối bên trong mới là chỗ thiếu).
+    fn label_unclosed_brace(&mut self, reported: usize) {
+        let mut open = Vec::new();
+        for t in &self.tokens {
+            match t.kind {
+                TokenKind::LBrace => open.push(t.span),
+                TokenKind::RBrace => {
+                    open.pop();
+                }
+                _ => {}
+            }
+        }
+        if let Some(span) = open.pop()
+            && self.diags.len() > reported
+            && let Some(d) = self.diags.pop()
+        {
+            self.diags.push(d.with_label(
+                &self.file,
+                span,
+                "`{` này chưa có `}` đóng (nếu khối bên trong thiếu `}`, chỗ thiếu nằm sau đây)",
+            ));
+        }
     }
 
     /// Lỗi độ sâu: ĐỎ `E0102`, rồi dừng toàn bộ phân tích (mọi token sau đó coi như hết tệp).

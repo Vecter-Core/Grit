@@ -4,7 +4,9 @@
 error[E0101]: mong đợi `;` hoặc `}`, gặp hết tệp
  --> tests/fail/E0101_missing_brace.gt:3:1
   |
+2 | ƒ f() → i32 ! ∅ { 1 + 2
+  |                 - `{` này chưa có `}` đóng (nếu khối bên trong thiếu `}`, chỗ thiếu nằm sau đây)
 3 | 
   | ^
 ## [1] json
-{"code":"E0101","level":"error","message":"mong đợi `;` hoặc `}`, gặp hết tệp","file":"tests/fail/E0101_missing_brace.gt","span":{"start":{"offset":51,"line":3,"col":1},"end":{"offset":51,"line":3,"col":1}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
+{"code":"E0101","level":"error","message":"mong đợi `;` hoặc `}`, gặp hết tệp","file":"tests/fail/E0101_missing_brace.gt","span":{"start":{"offset":51,"line":3,"col":1},"end":{"offset":51,"line":3,"col":1}},"span_label":null,"labels":[{"file":"tests/fail/E0101_missing_brace.gt","span":{"start":{"offset":43,"line":2,"col":17},"end":{"offset":44,"line":2,"col":18}},"message":"`{` này chưa có `}` đóng (nếu khối bên trong thiếu `}`, chỗ thiếu nằm sau đây)"}],"notes":[],"suggestions":[]}
