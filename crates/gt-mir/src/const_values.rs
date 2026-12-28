@@ -29,7 +29,7 @@ pub fn const_values(mir: &MirOutput, t: &TypesOutput) -> BTreeMap<NodeId, Const>
         .collect();
     let mut pure = BTreeMap::new();
     let mut out = BTreeMap::new();
-    let mut run = Interp::new(mir, FUEL).with_types(t);
+    let mut run = Interp::new(mir, FUEL).without_assert_trace().with_types(t);
     for (node, b) in &consts {
         let scalar = matches!(
             b.locals.first().map(|l| &l.ty),
@@ -74,7 +74,7 @@ pub(crate) fn fold_aggregates(mir: &MirOutput, t: &TypesOutput) -> Vec<(usize, B
         .collect();
     let mut pure = BTreeMap::new();
     let mut folded = BTreeMap::new();
-    let mut run = Interp::new(mir, FUEL).with_types(t);
+    let mut run = Interp::new(mir, FUEL).without_assert_trace().with_types(t);
     for (node, b) in &consts {
         if !foldable(b) {
             continue;

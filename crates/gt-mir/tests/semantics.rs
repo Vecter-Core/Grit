@@ -33,6 +33,13 @@ fn lowering_preserves_the_meaning_of_random_programs() {
         );
         let want = call(fns.len() - 1, Vec::new(), &fns);
         let got = Interp::new(&m, 1_000_000).call_key("main::entry", Vec::new());
+        let mut run = Interp::new(&m, 1_000_000).without_assert_trace();
+        assert_eq!(
+            run.call_key("main::entry", Vec::new()),
+            got,
+            "#{seed}: {src}"
+        );
+        assert!(run.asserts.is_empty(), "#{seed}: {src}");
         match (&want, &got) {
             (Res::Value(w), Outcome::Value(V::Int(g2, _))) if i128::from(*w) == *g2 => values += 1,
             (Res::Abort(k), Outcome::Abort(k2)) if *k == k2.as_str() => aborts += 1,
