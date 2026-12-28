@@ -102,6 +102,8 @@ pub struct Interp<'a> {
     statics: BTreeMap<NodeId, usize>,
     /// giá trị các `□` đã tính: hằng là thuần, nên tính lại chỉ tốn nhiên liệu (chuỗi hằng dùng nhau hai lần thì 2^n — FB-CONSTFUEL-1)
     consts: BTreeMap<NodeId, V>,
+    /// `□` đã tính mà không ra giá trị, chỉ `const_values` đánh dấu (lúc chạy thì tính lại để báo đúng lỗi gốc).
+    failed_consts: BTreeSet<NodeId>,
     fuel: u64,
     /// bảng kiểu (impl) — cần để chạy gọi qua trait; không có thì gọi qua trait là `Bug`
     types: Option<&'a TypesOutput>,
@@ -149,6 +151,7 @@ impl<'a> Interp<'a> {
                 env: (Vec::new(), Vec::new()),
             }],
             consts: BTreeMap::new(),
+            failed_consts: BTreeSet::new(),
             fuel,
             types: None,
             asserts: Vec::new(),
@@ -190,6 +193,11 @@ impl<'a> Interp<'a> {
             }
         }
         self.fuel = fuel;
+    }
+
+    /// Hằng này không ra giá trị: hằng khác nhắc tới nó thì dừng ngay, không đệ quy tính lại cả chuỗi.
+    pub(crate) fn mark_failed_const(&mut self, node: NodeId) {
+        self.failed_consts.insert(node);
     }
 
     /// Bỏ khung dở dang sau một lần tính thất bại; bộ nhớ đệm `□` giữ nguyên.
@@ -1622,6 +1630,9 @@ impl<'a> Interp<'a> {
                     }
                     if let Some(v) = self.consts.get(node) {
                         return Ok(v.clone());
+                    }
+                    if self.failed_consts.contains(node) {
+                        return Err(Flow::Bug("hằng không có giá trị".to_string()));
                     }
                     let Some(cb) = self
                         .mir

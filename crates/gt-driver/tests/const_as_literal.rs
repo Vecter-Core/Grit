@@ -284,3 +284,15 @@ fn a_long_chain_of_aggregate_constants_runs_in_the_interpreter() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("main trả về Int(599, U64)"), "{out:?}");
 }
+
+#[test]
+fn a_long_backward_chain_on_a_failing_constant_still_reports_the_failure() {
+    let n = 2000;
+    let mut src = String::new();
+    for i in (1..=n).rev() {
+        src.push_str(&format!("□ C{i}: u64 ≔ C{} +% 1u64;\n", i - 1));
+    }
+    src.push_str("□ C0: u64 ≔ 0u64 - 1u64;\n");
+    src.push_str(&main_with(&format!("C{n}")));
+    assert_eq!(codes(&src), ["E0601"]);
+}

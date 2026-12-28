@@ -573,7 +573,7 @@ pub fn mir_dump(art: &Artifacts) -> String {
         .collect();
     names.sort();
     format!(
-        "{:#?}\ninstances {}\n",
+        "{:?}\ninstances {}\n",
         art.obl.bodies,
         sha256_hex(names.join("\n").as_bytes())
     )

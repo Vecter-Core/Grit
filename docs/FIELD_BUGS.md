@@ -1888,21 +1888,34 @@ Khác rustc (rustc huỷ tạm vế trái của `&&` ngay sau vế trái); spec 
 
 
 
-## FB-CONSTFUEL-1 — nhiên liệu tính hằng `□` dùng chung cả chương trình (2026-12-28, đã sửa)
-
-Sau ADR-M7-CONST, mọi `□` chia chung một hạn mức 100.000 bước: hằng đứng sau các hằng tốn kém bị coi là chưa biết (phán quyết phụ thuộc thứ tự
-khai báo, check ở lại lúc chạy). Không nhận sai. Sửa: hạn mức theo từng hằng, kết quả nhớ đệm (`Interp::eval_const`); 40.000 hằng `check` từ 33 s về
-22 s (bằng lúc chưa hạ hằng). Test `const_as_literal.rs::evaluation_fuel_is_per_constant_not_shared_across_the_program`.
-
 ## FB-CONSTCHAIN-1 — chuỗi `□` dài làm thông dịch thoát 71 (2026-12-28, sửa phần số nguyên/`bool`/`char`)
 
 `run --backend=interpreter` đệ quy theo độ dài chuỗi hằng và giới hạn 200 khung, nên chuỗi trên khoảng 200 thoát 71 trong khi LLVM chạy đúng
 (trước khi hạ hằng: mọi chuỗi; sau ADR-M7-CONST: chuỗi khai báo ngược, vì chỗ sâu hơn 128 không được hạ). Nay hằng vô hướng được tính theo thứ
 tự phụ thuộc, không giới hạn độ dài và không phụ thuộc thứ tự khai báo.
 Hằng KHÔNG vô hướng (tuple, mảng, struct): `gritc run` tính trước các chuỗi sâu hơn 100 theo cùng thứ tự (`Interp::prime_deep_consts`).
+Chuỗi dựa trên một hằng abort, khai báo ngược, từng làm `check` tính lại cả chuỗi ở mỗi mắt (20.000 mắt: 46 s; luồng khớp mẫu đo);
+nay hằng không ra giá trị được đánh dấu trong lúc `check` (10.000 mắt: 8,5 s còn 1,1 s).
 
 ## FB-FMTNEST-1 — `gritc fmt` chạy không dừng với khối lồng nhau (2026-12-28, đã sửa)
 
 Khối chỉ có biểu thức đuôi được in một lần để thử một dòng rồi in lại cho dạng nhiều dòng, mỗi tầng nhân đôi: 30 `⎇` hoặc `⟳` lồng nhau (dưới
 giới hạn lồng của bộ phân tích) làm `gritc fmt` chạy quá 40 s, thêm một tầng là gấp đôi. Nay in một lần. Chữ in ra không đổi.
 Test `gt-fmt/tests/nested_tail_blocks.rs`.
+
+## FB-MIRDUMP-1 — kiểu lồng sâu làm `build`/`run` LLVM chậm hàng giây (2026-12-28, đã sửa)
+
+Bản đổ MIR dùng để băm attestation được in bằng `{:#?}`: thụt lề làm kích thước tăng theo lập phương độ sâu kiểu, 93% thời gian của
+tuple một phần tử lồng 180 tầng (4,7 s) nằm ở đó. Nay in bằng `{:?}` (cùng nội dung, không thụt lề); giá trị băm attestation đổi.
+Test `gt-driver/tests/mir_dump_size.rs`.
+
+## Giới hạn đã đo, chưa sửa (dò độ sâu và độ dài, 2026-12-28)
+
+Không chương trình nào làm sập hay tràn ngăn xếp ở `check`, thông dịch, LLVM, `fmt`, LSP (30 dạng, tới 5.000 mức hoặc phần tử; lồng cú
+pháp quá mức báo E0102 có vị trí). Còn lại:
+
+- Kiểu generic (`Option`, struct `W<T>`) lồng từ 33 tầng bị E0301 "chứa str, lát hoặc ! … hoặc vượt giới hạn kiểm kích thước", cùng gốc
+  với chuỗi 34 struct (`gt-types/collect.rs`, `DEPTH = 32`); chương trình hợp lệ bị từ chối, thông báo có vị trí.
+- Vòng lặp lồng 100 tầng: `check` 5 s, `fmt` 11 s (`fmt` kiểm trước và sau); thời gian nằm ở `gt-oblig` (`analysis.rs`, `env.rs`).
+- Hàm 10.000 câu lệnh: `check` 10 s, `fmt` 20 s, tăng bậc hai (cùng họ FB-QUAD-1).
+- Thông dịch dừng ở 200 khung gọi (mã 71, thông báo rõ); LLVM chạy được.

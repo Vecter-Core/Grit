@@ -44,6 +44,7 @@ pub fn const_values(mir: &MirOutput, t: &TypesOutput) -> BTreeMap<NodeId, Const>
                 // abort giữa chừng để lại khung dở dang: bỏ khung, giữ bộ nhớ đệm các hằng đã tính
                 _ => {
                     run.reset_frames();
+                    run.mark_failed_const(dep);
                     None
                 }
             };
