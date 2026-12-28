@@ -67,3 +67,21 @@ fn no_suggestion_when_the_name_is_not_clearly_one_thing() {
     // trường khác xa
     silent("farfield", &main_with("p ≔ Point::origin(); x ≔ p.depth;"));
 }
+
+#[test]
+fn a_suggestion_is_the_kind_of_name_the_place_can_use() {
+    // chỗ cần kiểu: không nêu một hàm
+    silent(
+        "fn-as-type",
+        &main_with("x: totel ≔ 1;\n}\nƒ total() → i32 ! ∅ { 1"),
+    );
+    // chỗ cần giá trị: không nêu intrinsic của lib/core
+    silent("intrinsic-value", &main_with("x ≔ sel;"));
+    // chỗ gọi: vẫn gợi ý hàm
+    suggests("call", &main_with("x ≔ compute_totl();"), "compute_total");
+    // kiểu cụ thể khác: phương thức đó không gọi được
+    silent(
+        "other-args",
+        "▢ B<T> { v: T }\n⊐ B<u8> { ƒ only_bytes(&self) → u8 ! ∅ { self.v } }\nƒ main() ! ∅ {\n b ≔ B { v: 1u64 }; x ≔ b.only_byte();\n}\n",
+    );
+}

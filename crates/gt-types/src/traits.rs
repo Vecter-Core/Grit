@@ -401,8 +401,10 @@ impl Env<'_> {
     fn method_names<'a>(&'a self, chain: &[Ty], scope: &[Bound], assoc: bool) -> Vec<&'a str> {
         let mut names = Vec::new();
         for t in chain {
+            // đối số kiểu cụ thể khác nhau ⇒ phương thức của impl đó không gọi được ở đây
             let fits = |s: &Ty| {
-                matches!((s, t), (Ty::Adt(a, _), Ty::Adt(b, _)) if a == b)
+                matches!((s, t), (Ty::Adt(a, x), Ty::Adt(b, y)) if a == b
+                    && x.iter().zip(y).all(|(i, r)| matches!(i, Ty::Param(_)) || i == r))
                     || matches!((s, t), (Ty::Slice(_), Ty::Slice(_)) | (Ty::Str, Ty::Str))
             };
             for imp in self.db.impls.iter().filter(|i| fits(&i.self_ty)) {

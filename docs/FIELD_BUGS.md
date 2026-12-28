@@ -1857,3 +1857,8 @@ nhớ: thân `main` không được tin `⊳` đó (FB-MAINPRE-1). Muốn đổi
 mang hợp đồng (`E0311`), bộ chứng minh không giả định `Ord` của người dùng là thứ tự. 2.500 chương trình ngẫu nhiên có cài lệch hợp đồng, chạy
 thông dịch và LLVM, `--checks=all` và `proven`: không lọt. Tắt đối chiếu trait hoặc tắt FB-C6 thì bộ sinh bắt được trong 300 chương trình.
 
+
+## FB-HINT-1 — "ý bạn là …?" nêu tên mà chỗ đó không dùng được (2026-12-28, ĐÃ sửa)
+Dò bằng cách áp chính gợi ý rồi kiểm lại (5.000 tệp gõ sai một chữ): nêu hàm ở chỗ cần kiểu (`u18` → `o18`), nêu intrinsic `shl` ở chỗ
+cần giá trị (`sel`, E0313 nếu làm theo), và theo mã, nêu phương thức chỉ cài cho đối số kiểu khác. Một struct 2.000 trường với 2.000 tên
+sai làm `check` từ 0,35 s lên 3,9 s (nay 1,4 s). Không đổi phán quyết, chỉ đổi câu chữ.

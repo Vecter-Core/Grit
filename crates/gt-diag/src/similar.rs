@@ -9,6 +9,16 @@ const TWO_EDITS_FROM: usize = 8;
 
 /// Khoảng cách sửa: thêm, bớt, thay một ký tự hoặc đảo hai ký tự kề nhau.
 fn distance(a: &[char], b: &[char]) -> usize {
+    // bỏ phần đầu và đuôi giống nhau: nhiều ứng viên chỉ khác nhau vài ký tự, khỏi tính cả bảng
+    let head = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let (a, b) = (&a[head..], &b[head..]);
+    let tail = a
+        .iter()
+        .rev()
+        .zip(b.iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let (a, b) = (&a[..a.len() - tail], &b[..b.len() - tail]);
     let mut two_back: Vec<usize> = vec![0; b.len() + 1];
     let mut back: Vec<usize> = (0..=b.len()).collect();
     for i in 1..=a.len() {
@@ -25,8 +35,8 @@ fn distance(a: &[char], b: &[char]) -> usize {
     back[b.len()]
 }
 
-fn without_digits(s: &str) -> String {
-    s.chars().filter(|c| !c.is_ascii_digit()).collect()
+fn without_digits(s: &str) -> impl Iterator<Item = char> {
+    s.chars().filter(|c| !c.is_ascii_digit())
 }
 
 /// Tên gần `typed` nhất trong `candidates`, nếu chỉ có một và đủ gần.
@@ -52,7 +62,7 @@ pub fn similar_name<'a>(
         if upper(c) != upper(typed) && !c.eq_ignore_ascii_case(typed) {
             continue;
         }
-        if without_digits(c) == without_digits(typed) {
+        if without_digits(c).eq(without_digits(typed)) {
             continue;
         }
         let d = distance(&t, &c.chars().collect::<Vec<_>>());

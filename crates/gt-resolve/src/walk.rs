@@ -1,6 +1,6 @@
 //! Duyệt AST: phân giải đường dẫn (biểu thức, kiểu, pattern), biến cục bộ, generics, `Self`/`self`, D7 (ADR-017 d).
 use crate::model::{DefId, DefKind, LocalId, Res};
-use crate::tables::{Found, Tables, Walked, seg_name};
+use crate::tables::{Found, Tables, Walked, Want, seg_name};
 use gt_ast::*;
 use gt_span::{FileId, Span};
 
@@ -37,6 +37,8 @@ pub(crate) struct Walker<'t> {
     generics: Vec<Gen>,
     in_impl: bool,
     has_self: bool,
+    /// Loại tên mà đường dẫn đang giải cần tới: chỉ để gợi ý "ý bạn là …?" đúng loại.
+    want: Want,
     invariant_vars: Vec<String>,
 }
 
@@ -95,6 +97,7 @@ impl<'t> Walker<'t> {
             generics: Vec::new(),
             in_impl: false,
             has_self: false,
+            want: Want::Any,
             invariant_vars: Vec::new(),
         }
     }
@@ -327,6 +330,13 @@ impl<'t> Walker<'t> {
         res
     }
 
+    fn resolve_path_as(&mut self, path: &Path, want: Want) -> Res {
+        let before = std::mem::replace(&mut self.want, want);
+        let res = self.resolve_path(path);
+        self.want = before;
+        res
+    }
+
     fn with_assoc(base: Res, segs: &[String], from: usize) -> Res {
         if segs.len() > from {
             Res::Assoc {
@@ -382,11 +392,16 @@ impl<'t> Walker<'t> {
                         let site = self.site.clone();
                         let before = self.t.diags.len();
                         let hint = if rust_name_hint(n).is_none() {
-                            let inner: Vec<&str> = (self.locals.iter().flatten())
-                                .map(|l| l.name.as_str())
+                            // đường dẫn nhiều đoạn: đoạn đầu là module hoặc kiểu
+                            let want = if segs.len() > 1 { Want::Any } else { self.want };
+                            let locals = (self.locals.iter().flatten())
+                                .filter(|_| want != Want::Type)
+                                .map(|l| l.name.as_str());
+                            let inner: Vec<&str> = locals
                                 .chain(self.generics.iter().map(|g| g.name.as_str()))
                                 .collect();
-                            self.t.name_hint(n, &inner, &self.scope_containers(), false)
+                            self.t
+                                .name_hint(n, &inner, &self.scope_containers(), false, want)
                         } else {
                             String::new()
                         };
@@ -478,7 +493,7 @@ impl<'t> Walker<'t> {
             ItemKind::Impl(i) => {
                 self.enter_generics(&i.generics, item.id);
                 if let Some(tp) = &i.trait_path {
-                    self.resolve_path(tp);
+                    self.resolve_path_as(tp, Want::Type);
                 }
                 self.ty(&i.self_ty);
                 let mut seen: Vec<(String, Span)> = Vec::new();
@@ -595,7 +610,7 @@ impl<'t> Walker<'t> {
             }
             TypeKind::Path { path, args, .. } => {
                 // đối số lifetime: kiểm ở gt-types (E0315), resolver không có không gian tên lifetime
-                self.resolve_path(path);
+                self.resolve_path_as(path, Want::Type);
                 for a in args {
                     self.ty(a);
                 }
@@ -672,7 +687,7 @@ impl<'t> Walker<'t> {
         match &e.kind {
             ExprKind::Lit(_) => {}
             ExprKind::Path(p) => {
-                self.resolve_path(p);
+                self.resolve_path_as(p, Want::Value);
             }
             ExprKind::Unary { operand, .. } => self.expr(operand),
             ExprKind::Binary { lhs, rhs, .. } => {
@@ -684,7 +699,12 @@ impl<'t> Walker<'t> {
                 self.ty(ty);
             }
             ExprKind::Call { callee, args } => {
-                self.expr(callee);
+                match &callee.kind {
+                    ExprKind::Path(p) => {
+                        self.resolve_path_as(p, Want::Call);
+                    }
+                    _ => self.expr(callee),
+                }
                 for a in args {
                     self.expr(a);
                 }

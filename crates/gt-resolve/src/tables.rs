@@ -125,6 +125,37 @@ pub(crate) fn seg_name(k: &SegmentKind) -> String {
     }
 }
 
+/// Loại tên cần ở chỗ viết sai, để không gợi ý một tên mà chỗ đó không dùng được.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Want {
+    Any,
+    Type,
+    /// giá trị không được gọi ngay (hàm của lib/core ở đây bị E0313 với intrinsic)
+    Value,
+    Call,
+}
+
+impl Want {
+    fn admits(self, kind: DefKind, from_prelude: bool) -> bool {
+        match self {
+            Want::Any => true,
+            Want::Type => matches!(
+                kind,
+                DefKind::Struct
+                    | DefKind::Enum
+                    | DefKind::Trait
+                    | DefKind::TypeAlias
+                    | DefKind::Module
+            ),
+            Want::Value => {
+                !matches!(kind, DefKind::Trait | DefKind::TypeAlias)
+                    && !(from_prelude && kind == DefKind::Fn)
+            }
+            Want::Call => !matches!(kind, DefKind::Trait | DefKind::TypeAlias),
+        }
+    }
+}
+
 const BUILTIN_NAMES: [&str; 18] = [
     "bool", "char", "str", "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize",
     "f64", "i128", "u128", "Copy", "Drop",
@@ -817,7 +848,7 @@ impl Tables {
             },
         };
         let Some(start) = start else {
-            let hint = self.name_hint(&first, &[], &[self.root, self.prelude], false);
+            let hint = self.name_hint(&first, &[], &[self.root, self.prelude], false, Want::Any);
             self.err_first_missing(u.file, u.seg_spans[0], &first, &hint, site);
             return None;
         };
@@ -850,21 +881,27 @@ impl Tables {
         extra: &[&str],
         containers: &[DefId],
         members: bool,
+        want: Want,
     ) -> String {
         if self.hints_left == 0 {
             return String::new();
         }
         self.hints_left -= 1;
         let mut names = extra.to_vec();
-        if !members {
+        if !members && matches!(want, Want::Any | Want::Type) {
             // tên có sẵn của ngôn ngữ không nằm trong bảng nào; thiếu chúng thì `bol` bị đoán là `bor`
             names.extend(BUILTIN_NAMES);
         }
         for c in containers {
             let all = !members || self.defs[c.index()].kind == DefKind::Enum;
+            let from_prelude = *c == self.prelude;
             names.extend(
                 self.tables[c.index()]
                     .iter()
+                    .filter(|(_, e)| match e.first() {
+                        Some(Entry::Def(d)) => want.admits(self.defs[d.index()].kind, from_prelude),
+                        _ => true,
+                    })
                     .filter(|(_, e)| {
                         all || match e.first() {
                             Some(Entry::Def(d)) => self.defs[d.index()].public,
@@ -927,7 +964,7 @@ impl Tables {
                 };
                 let path = path.to_string();
                 let hint = if how.is_empty() {
-                    self.name_hint(name, &[], &[*container], true)
+                    self.name_hint(name, &[], &[*container], true, Want::Any)
                 } else {
                     String::new()
                 };
