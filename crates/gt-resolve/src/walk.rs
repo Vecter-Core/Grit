@@ -581,7 +581,9 @@ impl<'t> Walker<'t> {
     fn ty(&mut self, t: &Type) {
         match &t.kind {
             // semantics.md §1 (Q79): `f32` dành riêng Phase 2, MỌI dùng ở vị trí kiểu cũng là E0319 (literal: M4 check/expr.rs).
-            TypeKind::Prim(gt_ast::PrimType::F32) if self.file != crate::prelude::prelude_file() => {
+            TypeKind::Prim(gt_ast::PrimType::F32)
+                if self.file != crate::prelude::prelude_file() =>
+            {
                 self.err(
                     "E0319",
                     t.span,
