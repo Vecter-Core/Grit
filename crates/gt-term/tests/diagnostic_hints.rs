@@ -201,3 +201,18 @@ fn a_vec_length_in_the_measure_is_told_to_count_and_the_rewrite_passes() {
         "{head} μn ≔ v.len(); ⟳ n < 9usize ↓ 9usize - n {{ v.push(1u64); n ← n + 1usize; }} }}"
     ));
 }
+
+/// Đã viết `↓` mà bị E0702 thì không được báo thêm E0703 "thiếu biến thể `↓`".
+#[test]
+fn a_rejected_variant_is_not_also_reported_as_missing() {
+    let d = diags("ƒ f(n: u32) → u32 ! ∅ ↓ n * n { ⎇ n == 0u32 { 0u32 } ⇝ { f(n - 1u32) } }");
+    let codes: Vec<&str> = d.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(codes, ["E0702"], "{d:?}");
+    // hàm cùng chu trình mà thật sự không viết `↓` thì vẫn phải bị báo
+    let d = diags(
+        "ƒ f(n: u32) → u32 ! ∅ ↓ n * n { ⎇ n == 0u32 { 0u32 } ⇝ { g(n - 1u32) } }\nƒ g(n: u32) → u32 ! ∅ { f(n) }",
+    );
+    let codes: Vec<&str> = d.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(codes, ["E0702", "E0703"], "{d:?}");
+    assert!(d[1].1.contains("`main::g`"), "{d:?}");
+}

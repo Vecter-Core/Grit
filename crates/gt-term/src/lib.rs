@@ -2004,6 +2004,16 @@ pub fn check_termination_with(
             continue;
         }
         if !info.fn_variant.contains_key(&b.node) {
+            // `↓` đã viết nhưng không dịch được thì E0702 ở trên đã báo: không báo thêm "thiếu `↓`"
+            let written = fns.get(&b.node).is_some_and(|f| {
+                f.sig
+                    .contracts
+                    .iter()
+                    .any(|c| c.kind == ContractKind::Variant)
+            });
+            if written {
+                continue;
+            }
             bag.push(mk(
                 t,
                 "E0703",
