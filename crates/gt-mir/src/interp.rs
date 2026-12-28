@@ -102,7 +102,7 @@ pub struct Interp<'a> {
     statics: BTreeMap<NodeId, usize>,
     /// giá trị các `□` đã tính: hằng là thuần, nên tính lại chỉ tốn nhiên liệu (chuỗi hằng dùng nhau hai lần thì 2^n — FB-CONSTFUEL-1)
     consts: BTreeMap<NodeId, V>,
-    /// `□` đã tính mà không ra giá trị, chỉ `const_values` đánh dấu (lúc chạy thì tính lại để báo đúng lỗi gốc).
+    /// `□` đã tính mà không ra giá trị, chỉ dùng trong lúc tính trước (lúc chạy thì tính lại để báo đúng lỗi gốc).
     failed_consts: BTreeSet<NodeId>,
     fuel: u64,
     /// bảng kiểu (impl) — cần để chạy gọi qua trait; không có thì gọi qua trait là `Bug`
@@ -184,14 +184,19 @@ impl<'a> Interp<'a> {
     }
 
     /// Trước khi chạy: tính sẵn các `□` thuần thuộc chuỗi quá sâu. Hằng tính không ra (abort, hết nhiên liệu) để nguyên, lúc dùng tính lại như
-    /// thường. Nhiên liệu của chương trình không đổi.
+    /// thường; trong lúc tính sẵn nó mang dấu hỏng để mắt sau không chạy lại nó. Cả lượt tính sẵn dùng chung MỘT ngân sách bằng nhiên liệu
+    /// của chương trình, vì `main` có thể không dùng hằng nào trong số đó. Nhiên liệu của chương trình không đổi.
     pub fn prime_deep_consts(&mut self) {
         let fuel = self.fuel;
+        let mut left = fuel;
         for b in crate::const_values::deep_consts(self.mir) {
-            if !matches!(self.eval_const(b, fuel), Outcome::Value(_)) {
+            if !matches!(self.eval_const(b, left), Outcome::Value(_)) {
                 self.reset_frames();
+                self.mark_failed_const(b.node);
             }
+            left = self.fuel;
         }
+        self.failed_consts.clear();
         self.fuel = fuel;
     }
 

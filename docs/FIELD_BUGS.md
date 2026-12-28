@@ -1896,6 +1896,9 @@ tự phụ thuộc, không giới hạn độ dài và không phụ thuộc th�
 Hằng KHÔNG vô hướng (tuple, mảng, struct): `gritc run` tính trước các chuỗi sâu hơn 100 theo cùng thứ tự (`Interp::prime_deep_consts`).
 Chuỗi dựa trên một hằng abort, khai báo ngược, từng làm `check` tính lại cả chuỗi ở mỗi mắt (20.000 mắt: 46 s; luồng khớp mẫu đo);
 nay hằng không ra giá trị được đánh dấu trong lúc `check` (10.000 mắt: 8,5 s còn 1,1 s).
+Bản tính trước đầu tiên (chưa lên main) còn lỗi, tìm ra khi dò phát hiện của bot ở PR 78: hằng đáy chuỗi tốn kém rồi hỏng mà `main` không
+dùng bị chạy lại ở MỌI mắt, mỗi lần một ngân sách 50 triệu bước, nên `run` treo (main cũ: vài giây). Nay đánh dấu hỏng trong lúc tính trước và
+cả lượt dùng chung một ngân sách (`priming_does_not_redo_a_failing_constant_for_every_link`: 137 s còn dưới 1 s).
 
 ## FB-FMTNEST-1 — `gritc fmt` chạy không dừng với khối lồng nhau (2026-12-28, đã sửa)
 
