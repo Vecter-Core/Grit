@@ -1852,6 +1852,7 @@ thông dịch và LLVM, `--checks=all` và `proven`: không lọt. Tắt đối 
 semantics §3a: trong điều kiện có `∧`/`∨`, biến tạm của toán hạng trái sống đến hết điều kiện. Sau FB-IFTMP-1, `⎇ is(&d(1)) ∧ m(2) == 0 { … }` drop `d(1)` TRƯỚC khi
 tính vế phải (thứ tự `123`, spec đòi `213`); `c ≔ a ∧ b` thì vẫn đúng. Sửa trong `gt-mir` (`cond_keeping_left`), chỉ khi chương trình có `Drop` người dùng.
 Đổi phán quyết theo hướng chặt hơn: mượn mà ô tạm vế trái giữ nay còn sống khi tính vế phải (như Rust). Test `gt-driver/tests/semantics_claims.rs`.
+Khác rustc (rustc huỷ tạm vế trái của `&&` ngay sau vế trái); spec §3a đã duyệt nên theo spec. `glirgen_statics.rs::an_if_condition_…_iftmp` đổi kỳ vọng.
 
 ## Đối chiếu semantics.md (2026-12-28): lệch còn lại, CHƯA sửa
 

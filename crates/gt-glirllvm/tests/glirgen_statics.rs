@@ -345,5 +345,7 @@ fn a_borrowed_part_keeps_the_whole_temporary_alive_idxp() {
 #[test]
 fn an_if_condition_drops_its_temporaries_before_the_branch_iftmp() {
     let (_, g) = three_ways("glir_if_condition_drop_order.gt");
-    assert_eq!(g.value.as_deref(), Some("12934567123462"), "{g:?}");
+    // FB-COND-TEMP-1: tạm của toán hạng TRÁI của `∧` sống đến hết điều kiện (semantics §3a), nên `two(1)` (12) chết SAU tạm của vế
+    // phải (34). Trước 2026-12-28 kỳ vọng là `…123462` (như rustc), trái câu chữ của spec.
+    assert_eq!(g.value.as_deref(), Some("12934567341262"), "{g:?}");
 }
