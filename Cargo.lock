@@ -345,6 +345,7 @@ dependencies = [
  "gt-parser",
  "gt-resolve",
  "gt-span",
+ "gt-stack",
  "gt-types",
 ]
 

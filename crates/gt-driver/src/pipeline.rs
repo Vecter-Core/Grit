@@ -490,7 +490,13 @@ fn run_passes(
                 &built
             }
         };
-        let o = gt_term::check_termination(&t, &m, info, &mut kernel_prover());
+        let o = gt_term::check_termination_with(
+            &t,
+            &m,
+            info,
+            &mut kernel_prover(),
+            Some(&|| Box::new(kernel_prover())),
+        );
         if ranking
             && o.report
                 .diagnostics

@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Grit: điều kiện dừng (M8, ADR-026) — biến thể vòng lặp/đệ quy, E0701/E0702/E0703; dùng bộ giải của gt-oblig"
 
 [dependencies]
+gt-stack = { path = "../gt-stack" }
 gt-span = { path = "../gt-span" }
 gt-ast = { path = "../gt-ast" }
 gt-diag = { path = "../gt-diag" }

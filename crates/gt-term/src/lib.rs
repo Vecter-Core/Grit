@@ -1848,12 +1848,72 @@ fn check_recursive_calls(
     failed
 }
 
+/// Dưới số thân này thì chạy tuần tự (tạo luồng không đáng).
+const PARALLEL_MIN_BODIES: usize = 64;
+
+/// Tạo một bộ chứng minh mới cho mỗi luồng.
+pub type ProverFactory = dyn Fn() -> Box<dyn Prover + Send> + Sync;
+
+/// Chạy `job(i)` cho mọi `i` trong `jobs` trên nhiều luồng stack lớn; trả về theo đúng thứ tự `jobs`, nên kết quả không phụ thuộc lịch chạy.
+/// Panic trong một luồng được ném lại ở luồng gọi (pass thành ICE như bản tuần tự). Không tạo được luồng nào ⇒ luồng gọi tự làm.
+fn in_parallel<T: Send>(
+    jobs: &[usize],
+    job: impl Fn(usize, &mut (dyn Prover + Send)) -> T + Sync,
+    make: &ProverFactory,
+) -> Vec<(usize, T)> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let work = || {
+        let mut prover = make();
+        let mut done = Vec::new();
+        while let Some(&i) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            done.push((i, job(i, &mut *prover)));
+        }
+        done
+    };
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    let mut out = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .filter_map(|_| {
+                std::thread::Builder::new()
+                    .name("gt-term".to_string())
+                    .stack_size(gt_stack::BIG_STACK_BYTES)
+                    .spawn_scoped(scope, &work)
+                    .ok()
+            })
+            .collect();
+        let mut out = Vec::with_capacity(jobs.len());
+        for h in handles {
+            match h.join() {
+                Ok(done) => out.extend(done),
+                Err(payload) => std::panic::resume_unwind(payload),
+            }
+        }
+        out
+    });
+    if out.len() < jobs.len() {
+        out.extend(work());
+    }
+    out.sort_by_key(|(i, _)| *i);
+    out
+}
+
 /// Kiểm điều kiện dừng toàn chương trình. `base` từ `driver::build_prog_info` (hợp đồng, vị từ…).
 pub fn check_termination(
     t: &TypesOutput,
     m: &MirOutput,
     base: &ProgInfo,
     prover: &mut (dyn Prover + Send),
+) -> TermOutput {
+    check_termination_with(t, m, base, prover, None)
+}
+
+/// Như [`check_termination`], phân tích các thân trên nhiều luồng khi có `provers` và chương trình đủ lớn. Kết quả giống hệt bản tuần tự.
+pub fn check_termination_with(
+    t: &TypesOutput,
+    m: &MirOutput,
+    base: &ProgInfo,
+    prover: &mut (dyn Prover + Send),
+    provers: Option<&ProverFactory>,
 ) -> TermOutput {
     let mut bag = Diagnostics::new(LIMIT);
     let mut fns: BTreeMap<NodeId, &FnItem> = BTreeMap::new();
@@ -2236,11 +2296,36 @@ pub fn check_termination(
     }
 
     // ---- phân tích + gom kết quả ----
-    let mut per_body = Vec::new();
-    for b in &bodies {
+    // M8 chỉ đọc nghĩa vụ biến thể: của vòng lặp (`info.loops`) và của lời gọi đệ quy (`info.scc`). Thân không có cả hai thì không
+    // phân tích lại (M7 đã phân tích rồi); vẫn giữ một mục rỗng vì `check_recursive_calls` đánh chỉ số song song với `bodies`.
+    let mut per_body: Vec<BodyReport> = bodies
+        .iter()
+        .map(|b| BodyReport {
+            key: b.key.clone(),
+            ..BodyReport::default()
+        })
+        .collect();
+    let jobs: Vec<usize> = (0..bodies.len())
+        .filter(|&i| {
+            info.loops.contains_key(&bodies[i].key) || info.scc.contains_key(&bodies[i].node)
+        })
+        .collect();
+    let analyze = |b: &Body, prover: &mut (dyn Prover + Send)| {
         let mut rep = analyze_body(b, &info, prover);
         retry_with_named_call_results(b, &info, prover, &mut rep);
-        per_body.push(rep);
+        rep
+    };
+    match provers {
+        Some(make) if jobs.len() >= PARALLEL_MIN_BODIES => {
+            for (i, rep) in in_parallel(&jobs, |i, prover| analyze(bodies[i], prover), make) {
+                per_body[i] = rep;
+            }
+        }
+        _ => {
+            for &i in &jobs {
+                per_body[i] = analyze(bodies[i], prover);
+            }
+        }
     }
     let mut proved = 0usize;
     let mut split_reports: BTreeMap<String, Option<(BodyReport, BTreeSet<u32>)>> = BTreeMap::new();
