@@ -1712,6 +1712,12 @@ Còn lại: chuỗi hơn 200 hằng phụ thuộc nối tiếp vẫn chạm gi�
 
 Kết quả lời gọi dùng ngay trong biểu thức nằm ở biến tạm mà miền quan hệ không theo dõi; viết qua `e ≔ adv(i);` thì được nhận. Nay hai cách như nhau (`gt-term`). Khảo sát cùng lượt còn thấy, CHƯA sửa vì cần đổi luật hoặc `analysis.rs`: (a) `⟳ par[x] < x ↓ x { x ← par[x]; }` (không nối hai lần đọc mảng; viết `p ≔ par[x]; ⎇ p >= x { ⊠; } x ← p;` thì qua); (b) `↓ n - i` ở vòng ngoài khi chỉ vòng trong tiến và lượt đầu của nó chắc chắn chạy (tăng `i` một lần trước vòng trong thì qua); (c) `a.len() - k` qua đệ quy trên `&![T]` (ADR-M8-18, chờ chủ dự án); (d) cận phi tuyến `(r+1)*(r+1) <= n`.
 
+Đề xuất cho phiên giữ `gt-oblig/analysis.rs` (chưa viết mã, chưa chứng minh đúng đắn):
+1. Vào vòng trong: khi điều kiện của vòng trong đã suy ra đúng ở điểm vào thì thân chạy ít nhất một lần. Gặp khi viết lexer (`⎇ số { ⟳ i < n ∧ số { i ← i + 1 } }`).
+2. Hai lần đọc `a[x]` không có lần ghi nào ở giữa (và `x` không đổi) là cùng một giá trị, để `⟳ par[x] < x { x ← par[x]; }` giảm được.
+
+LLVM: 607 chương trình mới được nhận, 2 428 lần chạy, khớp thông dịch cả đầu ra lẫn mã thoát.
+
 ## FB-SCALEVAR-1 — bước `2·i + 1` đi qua một biến thì vòng lặp bị từ chối oan (2026-12-26, ĐÃ sửa, ADR-M8-20)
 
 Gặp khi viết `sift_down` của một heap. `i ← 2usize * i + 1usize;` và `c ≔ i + i + 1usize; i ← c;` qua; hai dạng sau bị E0702 (`⟳ i < n ↓ n - i`):
