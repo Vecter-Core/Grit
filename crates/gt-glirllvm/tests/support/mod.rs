@@ -103,6 +103,7 @@ pub fn build_both_opt(
             attestation: att.clone(),
             inject: None,
             opt,
+            omit_ir: false,
         },
         &|m| {
             *direct_facts.borrow_mut() = gt_guard::pre_facts(m);

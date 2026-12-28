@@ -476,9 +476,8 @@ fn function_attribute_allowed(name: &str, declaration: bool, attr: Attribute) ->
 /// V3-22 G2/G4: dạng in của module — `module asm`, alias, ifunc (inkwell không có API an toàn; LLVM in mọi tên/chuỗi đã thoát, không có
 /// xuống dòng trần, nên dòng mức đỉnh không thể do tên giả mạo). Dòng `@…` mức đỉnh: từ khoá đầu tiên trong {global, constant, alias,
 /// ifunc}; không nhận dạng được ⇒ từ chối (fail-closed).
-fn module_text_violations(m: &Module<'_>) -> Vec<String> {
+fn module_text_violations(text: &str) -> Vec<String> {
     let mut v = Vec::new();
-    let text = m.print_to_string().to_string();
     for line in text.lines() {
         if line.starts_with('$') && line.contains(" = comdat ") {
             v.push("GUARDX4-3: nhóm comdat ở cấp module".into());
@@ -975,8 +974,11 @@ fn module_bodies(text: &str) -> Vec<Vec<String>> {
 }
 
 /// `(hàm, văn bản từng lệnh theo thứ tự)`. Số đoạn cắt không khớp số lệnh ⇒ in từng lệnh như trước (chậm, cùng kết quả).
-fn instruction_texts<'ctx>(m: &Module<'ctx>) -> Vec<(FunctionValue<'ctx>, Vec<String>)> {
-    let mut bodies = module_bodies(&m.print_to_string().to_string()).into_iter();
+fn instruction_texts<'ctx>(
+    m: &Module<'ctx>,
+    text: &str,
+) -> Vec<(FunctionValue<'ctx>, Vec<String>)> {
+    let mut bodies = module_bodies(text).into_iter();
     m.get_functions()
         .map(|f| {
             let insts: Vec<_> = f
@@ -1005,7 +1007,7 @@ fn instruction_texts<'ctx>(m: &Module<'ctx>) -> Vec<(FunctionValue<'ctx>, Vec<St
 }
 
 /// V3-22 G5 (chỉ trước tối ưu): `inttoptr` — lệnh, biểu thức hằng trong toán hạng, bộ khởi tạo biến toàn cục.
-fn inttoptr_violations(m: &Module<'_>) -> Vec<String> {
+fn inttoptr_violations(m: &Module<'_>, module_text: &str) -> Vec<String> {
     let mut v = Vec::new();
     for g in m.get_globals() {
         let text = g.as_pointer_value().print_to_string().to_string();
@@ -1013,7 +1015,7 @@ fn inttoptr_violations(m: &Module<'_>) -> Vec<String> {
             v.push(format!("`inttoptr` bị cấm trước tối ưu: {}", text.trim()));
         }
     }
-    for (f, texts) in instruction_texts(m) {
+    for (f, texts) in instruction_texts(m, module_text) {
         let mut texts = texts.into_iter();
         let fname = f.get_name().to_string_lossy().into_owned();
         for bb in f.get_basic_blocks() {
@@ -1087,8 +1089,51 @@ pub fn abort_profile(m: &Module<'_>) -> AbortProfile {
 /// Chụp sự kiện của IR trước tối ưu.
 #[must_use]
 pub fn pre_facts(m: &Module<'_>) -> PreFacts {
-    PreFacts {
-        aborts: abort_profile(m),
+    Snapshot::of(m).pre_facts()
+}
+
+/// Module cùng dạng in của nó, in MỘT lần: in cả module tốn nhất trong Guard (module 50 000 dòng: khoảng 0,3 s mỗi lần). Trường riêng nên
+/// văn bản luôn là của chính `m`; người dùng KHÔNG được sửa module (IR) khi còn giữ ảnh chụp — chụp lại sau mỗi lần sửa.
+pub struct Snapshot<'m, 'ctx> {
+    m: &'m Module<'ctx>,
+    text: String,
+}
+
+impl<'m, 'ctx> Snapshot<'m, 'ctx> {
+    #[must_use]
+    pub fn of(m: &'m Module<'ctx>) -> Self {
+        Snapshot {
+            m,
+            text: m.print_to_string().to_string(),
+        }
+    }
+
+    /// Dạng in của module.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Như [`pre_facts`].
+    #[must_use]
+    pub fn pre_facts(&self) -> PreFacts {
+        PreFacts {
+            aborts: abort_profile(self.m),
+        }
+    }
+
+    /// Như [`check_module`].
+    #[must_use]
+    pub fn check_module(&self, input: &GuardInput<'_>) -> Vec<String> {
+        let m = self.m;
+        let mut v = check_common(m, &self.text, input);
+        if has_g16(&v) {
+            return v;
+        }
+        v.extend(fn_attr_violations(m, true));
+        v.extend(call_site_attr_violations(m, true)); // G15
+        v.extend(inttoptr_violations(m, &self.text));
+        v
     }
 }
 
@@ -1099,7 +1144,8 @@ pub fn pre_facts(m: &Module<'_>) -> PreFacts {
 /// (R2) không `llvm.fma`/`llvm.fmuladd`; (R3) không thuộc tính hàm `unsafe-fp-math`… (xem `UNSAFE_FP_ATTRS`).
 #[must_use]
 pub fn check_post(m: &Module<'_>, input: &GuardInput<'_>, pre: &PreFacts) -> Vec<String> {
-    let mut v = check_common(m, input);
+    let now_text = Snapshot::of(m);
+    let mut v = check_common(m, now_text.text(), input);
     if has_g16(&v) {
         return v;
     }
@@ -1136,21 +1182,14 @@ pub fn check_post(m: &Module<'_>, input: &GuardInput<'_>, pre: &PreFacts) -> Vec
 /// luật chỉ-trước-tối-ưu (V3-22 G5/G7): không `inttoptr`, không thuộc tính hàm dạng chuỗi nào (codegen không phát; bộ tối ưu được phép).
 #[must_use]
 pub fn check_module(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
-    let mut v = check_common(m, input);
-    if has_g16(&v) {
-        return v;
-    }
-    v.extend(fn_attr_violations(m, true));
-    v.extend(call_site_attr_violations(m, true)); // G15
-    v.extend(inttoptr_violations(m));
-    v
+    Snapshot::of(m).check_module(input)
 }
 
 /// L17-D3 G16 (V4-15, ADR §28.4): Guard KHÔNG BAO GIỜ panic trên IR LLVM 20 hợp lệ. inkwell 0.10 PANIC khi `get_operand`/`get_user` gặp toán hạng kiểu
 /// `metadata` hoặc `token` (`enums.rs:276`, `enums.rs:112`; đo L17-0). Bước QUÉT ĐẦU TIÊN của [`check_common`], TRƯỚC mọi luật chạm toán hạng: (a) dòng tiêu đề
 /// `define`/`declare` của mọi hàm, (b) văn bản mọi lệnh — sau [`strip_names`] (bỏ tên/chuỗi/`!…`) — có từ khoá `metadata` hoặc `token` ⇒ vi phạm. Chỉ đọc
 /// qua `print_to_string` (an toàn); không gọi `get_operand`. Codegen không phát `metadata`/`token` (đo D0), nên mọi vi phạm là IR lạ ⇒ từ chối (fail-closed).
-fn g16_violations(m: &Module<'_>) -> Vec<String> {
+fn g16_violations(m: &Module<'_>, module_text: &str) -> Vec<String> {
     // tiền lọc rẻ (module rất lớn: `strip_names` cấp phát gấp nhiều lần văn bản): chỉ bỏ tên khi văn bản THÔ có chữ `metadata`/`token`
     let bad = |text: &str| -> Option<String> {
         if !(text.contains("metadata") || text.contains("token")) {
@@ -1161,7 +1200,7 @@ fn g16_violations(m: &Module<'_>) -> Vec<String> {
             .find(|w| w == "metadata" || w == "token")
     };
     let mut v = Vec::new();
-    for (f, texts) in instruction_texts(m) {
+    for (f, texts) in instruction_texts(m, module_text) {
         let mut texts = texts.into_iter();
         let fname = f.get_name().to_string_lossy().into_owned();
         // tiêu đề `define`/`declare` = kiểu hàm (trả về + tham số) và tên; chỉ in KIỂU hàm (rẻ), không in cả thân
@@ -1197,8 +1236,8 @@ fn has_g16(v: &[String]) -> bool {
 }
 
 /// Luật chung của Guard trước và sau tối ưu.
-fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
-    let mut v: Vec<String> = g16_violations(m);
+fn check_common(m: &Module<'_>, text: &str, input: &GuardInput<'_>) -> Vec<String> {
+    let mut v: Vec<String> = g16_violations(m, text);
     if !v.is_empty() {
         return v;
     }
@@ -1228,7 +1267,7 @@ fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
 
     v.extend(instance_violations(m, input));
     v.extend(runtime_address_violations(m));
-    v.extend(module_text_violations(m));
+    v.extend(module_text_violations(text));
     // G3: biến toàn cục đặc biệt của LLVM (`llvm.global_ctors/dtors`, `llvm.used`…)
     for g in m.get_globals() {
         let name = g.get_name().to_string_lossy().into_owned();
@@ -1243,7 +1282,7 @@ fn check_common(m: &Module<'_>, input: &GuardInput<'_>) -> Vec<String> {
     v.extend(section_violations(m)); // G14
 
     let noreturn_kind = Attribute::get_named_enum_kind_id("noreturn");
-    for (f, texts) in instruction_texts(m) {
+    for (f, texts) in instruction_texts(m, text) {
         let mut texts = texts.into_iter();
         for bb in f.get_basic_blocks() {
             let bname = bb.get_name().to_string_lossy().into_owned();
@@ -1459,7 +1498,7 @@ define void @k() {
         let cut = module_bodies(&m.print_to_string().to_string());
         let slot_free = |s: &str| -> String { s.chars().filter(|c| !c.is_ascii_digit()).collect() };
         let mut bodies = cut.iter();
-        for (f, texts) in instruction_texts(&m) {
+        for (f, texts) in instruction_texts(&m, &m.print_to_string().to_string()) {
             let insts: Vec<_> = f
                 .get_basic_blocks()
                 .into_iter()

@@ -82,6 +82,8 @@ pub struct Options {
     pub inject: Option<Inject>,
     /// hồ sơ: `Dev` (-O0, IR Guard kiểm đúng hình dạng) hoặc `Release` (danh sách trắng pass, ADR-036)
     pub opt: Opt,
+    /// không cần [`Compiled::ir`] (để rỗng): in cả module ra chữ tốn thời gian và bộ nhớ trên module lớn
+    pub omit_ir: bool,
 }
 
 /// Hồ sơ biên dịch (ADR-036).
@@ -545,7 +547,11 @@ pub fn compile(
             return Err(CodegenError::Guard(post));
         }
     }
-    let ir = cg.module.print_to_string().to_string();
+    let ir = if opts.omit_ir {
+        String::new()
+    } else {
+        cg.module.print_to_string().to_string()
+    };
     let buf = llvm(tm.write_to_memory_buffer(&cg.module, FileType::Object))?;
     Ok(Compiled {
         ir,

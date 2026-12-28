@@ -234,7 +234,8 @@ pub fn build_exe(
     build_exe_profile(art, out, report_result, attestation, Opt::Dev).map(|_| ())
 }
 
-/// Băm SHA-256 của IR trước và sau tối ưu (ADR-036 §6a: attestation phủ cả hai). Hồ sơ `dev`: không có IR sau tối ưu.
+/// Băm SHA-256 của IR trước và sau tối ưu (ADR-036 §6a: attestation phủ cả hai). Hồ sơ `dev`: không có IR sau tối ưu và không tính băm
+/// (`ir_pre_sha256` rỗng).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuildInfo {
     pub ir_pre_sha256: String,
@@ -272,12 +273,17 @@ pub fn build_exe_profile(
             attestation: attestation.to_string(),
             inject: inject_from_env(),
             opt,
+            omit_ir: std::env::var_os("GRITC_DUMP_IR").is_none(),
         },
         &|m| {
-            *facts.borrow_mut() = gt_guard::pre_facts(m);
-            hashes.borrow_mut().0 =
-                crate::sha256::sha256_hex(m.print_to_string().to_string().as_bytes());
-            gt_guard::check_module(m, &input)
+            // một lần in module dùng chung cho sự kiện, băm và Guard-pre (không ai sửa module giữa ba việc)
+            let printed = gt_guard::Snapshot::of(m);
+            *facts.borrow_mut() = printed.pre_facts();
+            // băm chỉ được dùng ở hồ sơ release (cùng băm sau tối ưu)
+            if opt.is_release() {
+                hashes.borrow_mut().0 = crate::sha256::sha256_hex(printed.text().as_bytes());
+            }
+            printed.check_module(&input)
         },
         &|m| {
             hashes.borrow_mut().1 = Some(crate::sha256::sha256_hex(
