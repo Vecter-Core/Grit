@@ -131,6 +131,17 @@ fn a_prelude_function_written_with_the_core_prefix_is_told_to_drop_it() {
         "E0201",
         &["gọi không tiền tố: `band(…)`"],
     );
+    for name in ["Option", "Vec", "Arena", "Drop", "Cap"] {
+        let out = one(&format!("ƒ f() ! ∅ {{ core::{name}(1u32); }}"));
+        assert!(
+            out.report
+                .diagnostics
+                .iter()
+                .all(|d| !d.message.contains("không tiền tố")),
+            "{name}: {:?}",
+            out.report.diagnostics
+        );
+    }
 }
 
 #[test]
@@ -146,6 +157,17 @@ fn an_array_asked_for_a_slice_method_is_told_how_to_borrow_it() {
         &["viết `&!a`"],
     );
     ok("ƒ f() ! ∅ { a ≔ [1u8]; x: &[u8] ≔ &a; μb ≔ [1u8]; y: &![u8] ≔ &!b; }");
+    says(
+        "ƒ f(a: &[u8; 4]) ! ∅ { b ≔ a.as_slice(); }",
+        "E0309",
+        &["viết `&*a`"],
+    );
+    says(
+        "ƒ f(a: &![u8; 4]) ! ∅ { b ≔ a.as_mut_slice(); }",
+        "E0309",
+        &["viết `&!*a`"],
+    );
+    ok("ƒ f(a: &[u8; 4], b: &![u8; 4]) ! ∅ { x: &[u8] ≔ &*a; y: &![u8] ≔ &!*b; }");
     let other = one("ƒ f(a: u64) ! ∅ { b ≔ a.as_slice(); }");
     assert!(
         other

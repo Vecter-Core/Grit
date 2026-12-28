@@ -937,6 +937,17 @@ impl Tables {
         }
     }
 
+    /// `name` là HÀM của prelude (gọi không tiền tố được); kiểu, trait và biến thể thì không tính.
+    fn is_prelude_fn(&self, name: &str) -> bool {
+        self.tables[self.prelude.index()]
+            .get(name)
+            .is_some_and(|entries| {
+                entries
+                    .iter()
+                    .any(|e| matches!(e, Entry::Def(d) if self.defs[d.index()].kind == DefKind::Fn))
+            })
+    }
+
     /// `base` = chỉ số đoạn của `rest[0]` trong danh sách đoạn đầy đủ (để lấy đúng span).
     pub fn report_walk_err(
         &mut self,
@@ -959,7 +970,7 @@ impl Tables {
                 let path = full.strip_prefix("$prelude::").unwrap_or(full);
                 let how = if path == "core" && name == "sqrt" {
                     "; căn bậc hai là phương thức: `x.sqrt()`".to_string()
-                } else if path == "core" && self.tables[self.prelude.index()].contains_key(name) {
+                } else if path == "core" && self.is_prelude_fn(name) {
                     format!("; hàm này gọi không tiền tố: `{name}(…)`")
                 } else {
                     String::new()

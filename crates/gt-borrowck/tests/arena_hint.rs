@@ -20,7 +20,7 @@ fn program(helper: &str, call: &str) -> String {
 #[test]
 fn arena_borrowed_uniquely_for_a_call_is_told_allocation_needs_only_a_shared_one() {
     let got = messages(&program(
-        "ƒ g(ar: &!Arena) ! {mem} { μw ≔ Vec::new(ar); w.push(1u64); }",
+        "ƒ g(ar: &!Arena) ! {mem} { μw ≔ Vec::new(&*ar); w.push(1u64); }",
         "g(&!ar)",
     ));
     assert!(

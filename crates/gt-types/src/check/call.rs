@@ -71,6 +71,7 @@ impl<'e, 'a> Checker<'e, 'a> {
     /// Thông báo "không có phương thức": gọi tên kiểu của người nhận, và gợi ý ràng buộc khi nó là tham số kiểu.
     fn name_receiver(&mut self, msg: String, recv: &Ty) -> String {
         let mut base = self.infer.resolve(recv);
+        let behind_ref = matches!(base, Ty::Ref(..));
         while let Ty::Ref(_, t) = base {
             base = *t;
         }
@@ -81,10 +82,14 @@ impl<'e, 'a> Checker<'e, 'a> {
         } else if by_length && matches!(base, Ty::Array(..) | Ty::Slice(_) | Ty::Str) {
             "; độ dài là `.len()`".to_string()
         } else if msg.contains("`as_slice`") && matches!(base, Ty::Array(..)) {
-            "; mảng `a` thành lát khi viết `&a` ở chỗ cần lát, vd `x: &[u8] ≔ &a;`".to_string()
+            // `&a` chỉ đúng khi `a` là chính mảng; qua tham chiếu thì `&a` là `&&[T; N]`
+            let how = if behind_ref { "&*a" } else { "&a" };
+            format!("; mảng thành lát khi viết `{how}` ở chỗ cần lát, vd `x: &[u8] ≔ {how};`")
         } else if msg.contains("`as_mut_slice`") && matches!(base, Ty::Array(..)) {
-            "; mảng `μa` thành lát ghi được khi viết `&!a` ở chỗ cần lát, vd `x: &![u8] ≔ &!a;`"
-                .to_string()
+            let how = if behind_ref { "&!*a" } else { "&!a" };
+            format!(
+                "; mảng thành lát ghi được khi viết `{how}` ở chỗ cần lát, vd `x: &![u8] ≔ {how};`"
+            )
         } else {
             String::new()
         };
