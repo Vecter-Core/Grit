@@ -1851,51 +1851,7 @@ fn check_recursive_calls(
 /// Dưới số thân này thì chạy tuần tự (tạo luồng không đáng).
 const PARALLEL_MIN_BODIES: usize = 64;
 
-/// Tạo một bộ chứng minh mới cho mỗi luồng.
-pub type ProverFactory = dyn Fn() -> Box<dyn Prover + Send> + Sync;
-
-/// Chạy `job(i)` cho mọi `i` trong `jobs` trên nhiều luồng stack lớn; trả về theo đúng thứ tự `jobs`, nên kết quả không phụ thuộc lịch chạy.
-/// Panic trong một luồng được ném lại ở luồng gọi (pass thành ICE như bản tuần tự). Không tạo được luồng nào ⇒ luồng gọi tự làm.
-fn in_parallel<T: Send>(
-    jobs: &[usize],
-    job: impl Fn(usize, &mut (dyn Prover + Send)) -> T + Sync,
-    make: &ProverFactory,
-) -> Vec<(usize, T)> {
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let work = || {
-        let mut prover = make();
-        let mut done = Vec::new();
-        while let Some(&i) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-            done.push((i, job(i, &mut *prover)));
-        }
-        done
-    };
-    let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
-    let mut out = std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..workers)
-            .filter_map(|_| {
-                std::thread::Builder::new()
-                    .name("gt-term".to_string())
-                    .stack_size(gt_stack::BIG_STACK_BYTES)
-                    .spawn_scoped(scope, work)
-                    .ok()
-            })
-            .collect();
-        let mut out = Vec::with_capacity(jobs.len());
-        for h in handles {
-            match h.join() {
-                Ok(done) => out.extend(done),
-                Err(payload) => std::panic::resume_unwind(payload),
-            }
-        }
-        out
-    });
-    if out.len() < jobs.len() {
-        out.extend(work());
-    }
-    out.sort_by_key(|(i, _)| *i);
-    out
-}
+pub use gt_oblig::driver::ProverFactory;
 
 /// Kiểm điều kiện dừng toàn chương trình. `base` từ `driver::build_prog_info` (hợp đồng, vị từ…).
 pub fn check_termination(
@@ -2315,8 +2271,13 @@ pub fn check_termination_with(
         retry_with_named_call_results(b, &info, prover, &mut rep);
         rep
     };
-    if let Some(make) = provers.filter(|_| jobs.len() >= PARALLEL_MIN_BODIES) {
-        for (i, rep) in in_parallel(&jobs, |i, prover| analyze(bodies[i], prover), make) {
+    if let Some(make) =
+        provers.filter(|_| jobs.len() >= PARALLEL_MIN_BODIES && gt_stack::parallel_allowed())
+    {
+        let reps = gt_stack::map_parallel(jobs.len(), make, |k, prover| {
+            analyze(bodies[jobs[k]], &mut **prover)
+        });
+        for (&i, rep) in jobs.iter().zip(reps) {
             per_body[i] = rep;
         }
     } else {

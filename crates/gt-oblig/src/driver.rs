@@ -181,6 +181,12 @@ pub fn analyze_program_with(
     analyze_program_cross(t, m, prover, mode, None)
 }
 
+/// Tạo một bộ chứng minh mới cho mỗi luồng.
+pub type ProverFactory = dyn Fn() -> Box<dyn Prover + Send> + Sync;
+
+/// Dưới số thân này thì phân tích tuần tự (tạo luồng không đáng).
+const PARALLEL_MIN_BODIES: usize = 64;
+
 /// Như `analyze_program_with`, thêm bộ xác nhận chéo cho `Checks::CrossChecked` (bị bỏ qua ở chế độ khác).
 #[must_use]
 pub fn analyze_program_cross(
@@ -189,6 +195,20 @@ pub fn analyze_program_cross(
     prover: &mut (dyn Prover + Send),
     mode: Checks,
     confirm: Option<Confirm<'_>>,
+) -> OblOutput {
+    analyze_program_parallel(t, m, prover, mode, confirm, None)
+}
+
+/// Như `analyze_program_cross`; có `provers` và chương trình đủ lớn thì phân tích các thân trên nhiều luồng. Phần gom chẩn đoán và sửa MIR
+/// vẫn tuần tự theo thứ tự thân, nên kết quả giống hệt.
+#[must_use]
+pub fn analyze_program_parallel(
+    t: &TypesOutput,
+    m: &MirOutput,
+    prover: &mut (dyn Prover + Send),
+    mode: Checks,
+    confirm: Option<Confirm<'_>>,
+    provers: Option<&ProverFactory>,
 ) -> OblOutput {
     let mut bag = Diagnostics::new(LIMIT);
     let mut stats = Stats::default();
@@ -275,11 +295,26 @@ pub fn analyze_program_cross(
     }
     let mut bodies = Vec::with_capacity(m.bodies.len());
     let mut per_body = Vec::with_capacity(m.bodies.len());
+    let mut parallel = provers
+        .filter(|_| m.bodies.len() >= PARALLEL_MIN_BODIES && gt_stack::parallel_allowed())
+        .map(|make| {
+            gt_stack::map_parallel(m.bodies.len(), make, |i, prover| {
+                // như `run_with_big_stack` từng thân: panic của một thân thành E9901 của riêng thân đó
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    analyze_body(&m.bodies[i], &info, &mut **prover)
+                }))
+                .ok()
+            })
+            .into_iter()
+        });
     for b in &m.bodies {
-        let rep = gt_stack::run_with_big_stack(|| analyze_body(b, &info, &mut *prover));
+        let rep = match &mut parallel {
+            Some(done) => done.next().flatten(),
+            None => gt_stack::run_with_big_stack(|| analyze_body(b, &info, &mut *prover)).ok(),
+        };
         let mut rep = match rep {
-            Ok(r) => r,
-            Err(_) => {
+            Some(r) => r,
+            None => {
                 bag.push(mk(
                     t,
                     "E9901",
@@ -1217,43 +1252,71 @@ fn ret_summaries(m: &MirOutput, info: &mut ProgInfo) {
     // không phân tích thân của nó thêm một lần (tệp kiểm sức chịu `V3_long_add_chain_250.gt`: 6,4 s → 11,6 s khi tính cả `main`, quá
     // ngân sách 10 s của LSP ⇒ E9901 trong CI 2026-12-20). Lấy lời gọi từ MỌI thân, không chỉ `BodyKind::Fn`.
     let called: BTreeSet<gt_ast::NodeId> = m.bodies.iter().flat_map(callees).collect();
+    // Chia theo TẦNG: tầng của một hàm lớn hơn tầng của mọi hàm nó gọi trực tiếp và được tóm tắt, nên khi tính một tầng thì tóm tắt của mọi hàm
+    // nó đọc đã có. Các hàm trong một tầng không đọc nhau ⇒ chạy song song cho đúng kết quả của bản tuần tự theo hậu thứ tự.
+    let mut level: BTreeMap<gt_ast::NodeId, usize> = BTreeMap::new();
+    let mut levels: Vec<Vec<gt_ast::NodeId>> = Vec::new();
     for n in order {
         if cyclic.contains(&n) || !called.contains(&n) {
             continue;
         }
-        let b = fns[&n];
-        if !matches!(b.locals.first().map(|d| &d.ty), Some(gt_types::Ty::Int(_))) {
+        if !matches!(
+            fns[&n].locals.first().map(|d| &d.ty),
+            Some(gt_types::Ty::Int(_))
+        ) {
             continue;
         }
-        let iv = {
-            let Some(q) = crate::analysis::DomainQuery::new(b, info) else {
-                continue;
-            };
-            let mut acc: Option<crate::interval::Interval> = None;
-            for (i, bb) in b.blocks.iter().enumerate() {
-                if !matches!(
-                    bb.terminator.as_ref().map(|t| &t.kind),
-                    Some(TerminatorKind::Return)
-                ) {
-                    continue;
-                }
-                let loc = gt_mir::Location {
-                    block: BasicBlock(i as u32),
-                    statement: bb.statements.len(),
-                };
-                if let Some(x) = q.local_interval(loc, Local(0)) {
-                    acc = Some(acc.map_or(x, |a| a.join(x)));
-                }
-            }
-            acc
+        let l = callees(fns[&n])
+            .iter()
+            .filter_map(|c| level.get(c))
+            .max()
+            .map_or(0, |l| l + 1);
+        level.insert(n, l);
+        if levels.len() <= l {
+            levels.push(Vec::new());
+        }
+        levels[l].push(n);
+    }
+    for group in levels {
+        let found: Vec<_> = if group.len() >= PARALLEL_MIN_BODIES && gt_stack::parallel_allowed() {
+            gt_stack::map_parallel(
+                group.len(),
+                || (),
+                |i, ()| ret_interval(fns[&group[i]], info),
+            )
+        } else {
+            group.iter().map(|n| ret_interval(fns[n], info)).collect()
         };
-        if let Some(iv) = iv
-            && matches!(iv.lo, crate::interval::B::Fin(_))
-            && matches!(iv.hi, crate::interval::B::Fin(_))
-        {
-            info.ret_iv.insert(n, iv);
+        for (n, iv) in group.into_iter().zip(found) {
+            if let Some(iv) = iv {
+                info.ret_iv.insert(n, iv);
+            }
         }
     }
+}
+
+/// Khoảng hữu hạn của giá trị `b` trả về, nếu phân tích tin được.
+fn ret_interval(b: &Body, info: &ProgInfo) -> Option<crate::interval::Interval> {
+    let q = crate::analysis::DomainQuery::new(b, info)?;
+    let mut acc: Option<crate::interval::Interval> = None;
+    for (i, bb) in b.blocks.iter().enumerate() {
+        if !matches!(
+            bb.terminator.as_ref().map(|t| &t.kind),
+            Some(TerminatorKind::Return)
+        ) {
+            continue;
+        }
+        let loc = gt_mir::Location {
+            block: BasicBlock(i as u32),
+            statement: bb.statements.len(),
+        };
+        if let Some(x) = q.local_interval(loc, Local(0)) {
+            acc = Some(acc.map_or(x, |a| a.join(x)));
+        }
+    }
+    acc.filter(|iv| {
+        matches!(iv.lo, crate::interval::B::Fin(_)) && matches!(iv.hi, crate::interval::B::Fin(_))
+    })
 }
 
 // ====================================================================== chèn kiểm lúc chạy

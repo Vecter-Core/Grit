@@ -57,3 +57,112 @@ where
             .map_err(|p| StackError::Panic(panic_message(p.as_ref())))
     })
 }
+/// `false` khi tiến trình bị giới hạn không gian địa chỉ (`ulimit -v`; chỉ đọc được trên Linux). Mỗi luồng thêm stack và vùng cấp phát
+/// riêng, nên ở giới hạn đó bản song song hết bộ nhớ ở nơi bản tuần tự vẫn chạy được: nơi gọi [`map_parallel`] hỏi hàm này trước và đi
+/// đường tuần tự.
+#[must_use]
+pub fn parallel_allowed() -> bool {
+    !std::fs::read_to_string("/proc/self/limits").is_ok_and(|s| limits_cap_address_space(&s))
+}
+
+fn limits_cap_address_space(limits: &str) -> bool {
+    limits
+        .lines()
+        .find_map(|l| l.strip_prefix("Max address space"))
+        .and_then(|rest| rest.split_whitespace().next())
+        .is_some_and(|soft| soft != "unlimited")
+}
+
+/// Số luồng tối đa của [`map_parallel`].
+pub const MAX_WORKERS: usize = 8;
+
+/// Chạy `job(i, state)` cho mọi `i` trong `0..n` trên tối đa [`MAX_WORKERS`] luồng stack lớn (không quá số lõi); mỗi luồng tự tạo `state`
+/// bằng `init`. Kết quả trả theo thứ tự `i`, nên không phụ thuộc lịch chạy. Panic trong một luồng được ném lại ở luồng gọi (pass thành ICE
+/// như khi chạy tuần tự). Tạo được ít luồng hơn thì các luồng có được làm hết việc; không tạo được luồng nào thì luồng gọi tự làm.
+pub fn map_parallel<S, T: Send>(
+    n: usize,
+    init: impl Fn() -> S + Sync,
+    job: impl Fn(usize, &mut S) -> T + Sync,
+) -> Vec<T> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let work = || {
+        let mut state = init();
+        let mut done = Vec::new();
+        loop {
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if i >= n {
+                break done;
+            }
+            done.push((i, job(i, &mut state)));
+        }
+    };
+    let workers = std::thread::available_parallelism().map_or(1, |c| c.get().min(MAX_WORKERS));
+    let mut out = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers.min(n))
+            .filter_map(|_| {
+                std::thread::Builder::new()
+                    .name("gt-worker".to_string())
+                    .stack_size(BIG_STACK_BYTES)
+                    .spawn_scoped(scope, work)
+                    .ok()
+            })
+            .collect();
+        let mut out = Vec::with_capacity(n);
+        for h in handles {
+            match h.join() {
+                Ok(done) => out.extend(done),
+                Err(payload) => std::panic::resume_unwind(payload),
+            }
+        }
+        out
+    });
+    if out.len() < n {
+        out.extend(work());
+    }
+    out.sort_by_key(|(i, _)| *i);
+    out.into_iter().map(|(_, v)| v).collect()
+}
+
+#[cfg(test)]
+mod map_parallel_tests {
+    use super::{limits_cap_address_space, map_parallel};
+
+    #[test]
+    fn an_address_space_limit_is_read_from_the_soft_column() {
+        let line = |soft: &str| {
+            format!("Limit  Soft  Hard  Units\nMax address space  {soft}  unlimited  bytes\n")
+        };
+        assert!(limits_cap_address_space(&line("1200000000")));
+        assert!(!limits_cap_address_space(&line("unlimited")));
+        assert!(!limits_cap_address_space(""));
+    }
+
+    #[test]
+    fn map_parallel_keeps_index_order_and_rethrows_a_worker_panic() {
+        let out = map_parallel(
+            500,
+            || 0u32,
+            |i, seen| {
+                *seen += 1;
+                i * 2
+            },
+        );
+        assert_eq!(out, (0..500).map(|i| i * 2).collect::<Vec<_>>());
+        assert!(map_parallel(0, || (), |i, ()| i).is_empty());
+        let caught = std::panic::catch_unwind(|| {
+            map_parallel(
+                100,
+                || (),
+                |i, ()| {
+                    assert!(i != 41, "boom {i}");
+                    i
+                },
+            )
+        });
+        let msg = caught.expect_err("panic must reach the caller");
+        assert_eq!(
+            msg.downcast_ref::<String>().map(String::as_str),
+            Some("boom 41")
+        );
+    }
+}
