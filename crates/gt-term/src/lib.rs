@@ -117,6 +117,8 @@ struct Tx<'a> {
     saw_const: bool,
     /// ADR-M8-10: biểu thức vừa đọc có ép kiểu (dạng bản trước không đọc được).
     saw_cast: bool,
+    /// `□` đã được MIR thay bằng số: biểu thức `↓` đọc đúng các số đó
+    values: &'a BTreeMap<NodeId, gt_mir::Const>,
     t: &'a TypesOutput,
     body: &'a Body,
     /// tên tham số → local (cho biến thể của hàm, nơi tên không qua `LocalId` của thân)
@@ -244,6 +246,16 @@ impl Tx<'_> {
             ExprKind::Path(p) => {
                 if let Some(Res::Def(d)) = self.t.resolve.uses.get(&p.id) {
                     let node = self.t.defs().get(d.index())?.node;
+                    if let Some(gt_mir::Const::Int { bits, ty }) = self.values.get(&node) {
+                        // mẫu bit bù hai của `ty`
+                        let shift = 128 - ty.bits();
+                        let v = if ty.min_val() < 0 {
+                            ((*bits << shift) as i128) >> shift
+                        } else {
+                            i128::try_from(*bits).ok()?
+                        };
+                        return Some(Term::int(v));
+                    }
                     let expr = self.constants.get(&node)?;
                     self.saw_const = true;
                     let v = loop_constant(self.t, expr)?;
@@ -1866,6 +1878,7 @@ pub fn check_termination(
         .enumerate()
         .map(|(i, b)| (b.node, i))
         .collect();
+    let values = gt_mir::const_values(m, t);
     let has_div = |b: &Body| {
         t.db.sig_by_node(b.node)
             .is_some_and(|s| s.effects.iter().any(|e| e == "div"))
@@ -1902,6 +1915,7 @@ pub fn check_termination(
             saw_const: false,
             saw_cast: false,
             constants: &BTreeMap::new(),
+            values: &values,
         };
         match tx.term(&c.expr) {
             Some(term) => {
@@ -2055,6 +2069,7 @@ pub fn check_termination(
             saw_const: false,
             saw_cast: false,
             constants: &constants,
+            values: &values,
         };
         let mut specs: Vec<LoopSpec> = Vec::new();
         for li in &b.loops {

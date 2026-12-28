@@ -1818,8 +1818,7 @@ khởi tạo `■` bị bắt 3 lần. Dò tay thêm khoảng 45 ca (import vòn
 **ĐÃ sửa (chữ thông báo):** hai kiểu cùng tên ở hai module từng báo "sai kiểu: cần `S`, gặp `S`"; nay in đường dẫn đầy đủ.
 
 **CHƯA sửa, ghi nhận:**
-- `⊳ x < L` với `□ L` không bị `E0901` khi gọi với giá trị chắc chắn sai, khác với hằng viết thẳng; chương trình xanh rồi abort lúc chạy (đúng hướng
-  đóng, một tệp cũng vậy).
+- `⊳ x < L` với `□ L` không bị kiểm như số viết thẳng: ĐÃ sửa, xem FB-CONSTPROVE-1.
 - `⊐ Copy for a::S` viết được từ module khác (cùng gói). Liên quan câu hỏi về ranh giới gói đang chờ chủ dự án.
 - `▢ a { … }` trong `main.gt` khi có tệp `a.gt`: `a::f()` báo "không có phương thức `f`" thay vì nói tên kiểu che module.
 
@@ -1832,3 +1831,29 @@ hai → dùng lại. Còn 1,1 / 4,6 / 12,5 s.
 **Còn mở:** (1) LSP kiểm lại cả dự án sau mỗi lần gõ: 1,1 / 4,4 s mỗi phím; ở 50.000 dòng quá `T_CHECK` 10 s nên chỉ còn `E9901` "chưa kiểm xong",
 mở tệp cũng vậy. (2) M7 chiếm khoảng nửa thời gian `check`, tăng gần tuyến tính; phần nặng là điểm cố định trong `analysis.rs` và mỗi hàm được gọi bị
 phân tích thêm một lần để tóm tắt khoảng trả về. (3) Bộ nhớ khoảng 14 KB mỗi dòng.
+
+## FB-CONSTPROVE-1 — hằng `□` bị coi là giá trị chưa biết (2026-12-28, ĐÃ sửa, ADR-M7-CONST)
+
+Đo 29 tình huống: viết hằng và viết số thẳng khác nhau ở `⊳`, `⊲`, `↓`, bước vòng lặp, chỉ số mảng, tràn cộng/trừ, chia 0, ép hẹp, `i128`/`u128`,
+số âm, `bool`, nhánh chết. Độ dài mảng và hằng làm pattern đã đúng từ trước. Không phải nhận sai bộ nhớ (kiểm vẫn giữ lúc chạy), nhưng lỗi chắc chắn
+chỉ lộ lúc chạy. `□ K: u8 ≔ J + J` tràn từng được nhận; nay `E0601`. Đợt hai: hằng tính bằng `/`, `%`, `as`, `+% +^`, `⎇` cũng được đọc (chạy thân hằng bằng bộ thông dịch).
+
+## FB-BOOLBIND-1 — đặt điều kiện `∧` vào biến thì mất bớt dữ kiện (2026-12-28, CHƯA sửa, thuộc `analysis.rs`)
+
+Đo 10.841 cặp hai cách viết tương đương (đảo vế, `¬`, đổi nhánh, `⏎` sớm, tách `∧` thành `⎇` lồng, nhiều `⊳`/`⊲`, `a.len()`, `≤ K-1`, đặt biến).
+Chỉ hai loại lệch:
+- `c ≔ A ∧ B; ⎇ c { … }` so với `⎇ A ∧ B { … }`: 49 trên 500 (15 lệch xanh/đỏ, 34 lệch kiểm lúc chạy). Chỉ xảy ra khi điều kiện từ hai vế.
+  Ví dụ: `c ≔ i == j ∧ j < 8usize; ⎇ c { a[i] } ⇝ { 0u64 }` giữ N0602, viết thẳng thì chứng minh được. Cả hai chiều: phần lớn bản đặt biến yếu
+  hơn (lỗi chắc chắn `E0603` thành kiểm lúc chạy), 7 ca bản đặt biến bị `E0702` oan. Không thấy nhận sai (check vẫn giữ lúc chạy).
+- `⊳ A ⊳ B` so với `⊳ A ∧ B` khi hợp đồng vô nghiệm: cùng `E0901`, bản tách thêm ghi chú `N0901` (8 trên 292). Không đổi phán quyết.
+
+## FB-MAINPRE-2 — `⊳` trên `main` được nhận rồi bỏ qua (2026-12-28, ghi nhận, CHƯA đổi)
+
+`ƒ main() → u64 ! ∅ ⊳ false { 777u64 }` xanh và chạy ra 777: `main` không có điểm gọi nên `⊳` không được kiểm ở đâu. Không phải nhận sai bộ
+nhớ: thân `main` không được tin `⊳` đó (FB-MAINPRE-1). Muốn đổi thì nên báo lỗi khi `main` mang `⊳` (đổi phán quyết, chờ quyết định).
+
+**Đợt dò hợp đồng qua trait và generic cùng ngày:** không tìm thấy nhận sai. Impl phải trùng hợp đồng với trait (chặt hơn hay lỏng hơn đều
+`E0901`), gọi qua `T: Tr` tới thành viên có `⊳` bị `E0901` (FB-C25), dùng hàm có `⊳` làm giá trị bị `E0901` (FB-C6), thân mặc định không được
+mang hợp đồng (`E0311`), bộ chứng minh không giả định `Ord` của người dùng là thứ tự. 2.500 chương trình ngẫu nhiên có cài lệch hợp đồng, chạy
+thông dịch và LLVM, `--checks=all` và `proven`: không lọt. Tắt đối chiếu trait hoặc tắt FB-C6 thì bộ sinh bắt được trong 300 chương trình.
+

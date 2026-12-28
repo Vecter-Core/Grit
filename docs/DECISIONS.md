@@ -1991,3 +1991,18 @@ Cùng loại: `(a ∨ b) ∧ h < k ∧ g < k` (vế `∨` đứng trước HAI v
 **Đo:** 20 000 chương trình sinh ngẫu nhiên: nhận thêm 397, không mất cái nào. Lượt riêng 1 084 chương trình mới được nhận, mỗi cái 6 đầu vào, thông dịch: không treo, không lỗi lạ (cùng bộ sinh cho 120 vòng treo thật trong số chương trình bị bác, chạy với `div`). Test: `gt-term/tests/call_result_step.rs`.
 **Đo LLVM:** 607 chương trình mới được nhận, 2 428 lần chạy, khớp thông dịch cả đầu ra lẫn mã thoát.
 **CHƯA KIỂM:** kết quả lời gọi không phải số nguyên (tuple, `Option`); giá trị đọc từ mảng (`x ← par[x]` dưới `par[x] < x` vẫn bị bác).
+
+## ADR-M7-CONST — hằng `□` biết được lúc biên dịch được coi như số viết thẳng (2026-12-28; lệnh coordinator)
+**Bối cảnh:** MIR giữ `□` dưới dạng tham chiếu tới thân hằng và bộ chứng minh không đọc giá trị (trừ cận vòng lặp qua `loop_constants`). Cùng một
+chương trình viết số thẳng và viết hằng cho phán quyết khác nhau: `E0901`, `E0601`–`E0604` mất, `↓`/bước vòng lặp dùng hằng bị bác oan, nhánh chết
+theo hằng bị `E0601` oan. `□ K: u8 ≔ J + J` tràn vẫn được nhận, chỉ abort lúc chạy.
+**Quyết định (bản hai, cùng ngày):** giá trị của `□` kiểu số nguyên, `bool`, `char` lấy bằng cách CHẠY chính thân MIR của hằng bằng bộ thông dịch
+(`gt-mir/src/const_values.rs`), sau khi hạ mọi thân; mọi `Const::Item` của hằng đó được thay bằng số trong mọi thân. Không có bản tính riêng, nên
+`/`, `%` số âm, `as` có kiểm, `+% +^`, `⎇` cho đúng giá trị lúc chạy. Hằng abort, hết nhiên liệu, có gọi hàm, hoặc phụ thuộc vòng thì giữ là tham
+chiếu (chưa biết). `gt-term` đọc cùng bảng đó trong `↓`. Không đụng `analysis.rs`, `collect.rs`, `gt-types`. `■` không đổi.
+(Bản đầu dùng hàm tính hằng-làm-pattern của `gt-types`, chỉ có `+ - *`; bỏ.)
+**Đổi phán quyết:** hai chiều. Chương trình sai chắc chắn nay bị bác như khi viết số (gồm vi phạm trên một đường mà lần chạy cụ thể không đi tới);
+chương trình bị bác oan và kiểm tra lúc chạy không cần thiết nay qua. MIR đổi nên băm của chương trình dùng `□` đổi.
+**Đo:** 1.700 biểu thức hằng ngẫu nhiên: giá trị (hoặc việc bị bác) khớp với cùng biểu thức tính lúc chạy bằng LLVM. 1.500 chương trình hai dạng:
+0 lệch; 20 chương trình bản cũ chạy xong nay bị bác đều có đầu vào gây abort thật. Test: `gt-driver/tests/const_as_literal.rs`.
+**CHƯA LÀM:** `□` có gọi hàm vẫn là giá trị chưa biết. Hằng làm pattern và độ dài mảng vẫn theo hàm của `gt-types` (chỉ `+ - *`).

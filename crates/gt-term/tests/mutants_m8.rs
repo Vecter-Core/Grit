@@ -222,8 +222,14 @@ fn hints_appear_only_when_they_apply() {
             .map(|d| d.message.clone())
             .collect()
     };
-    let with_const = msg("□ N: u32 ≔ 3u32;\nƒ f() ! ∅ { μi ≔ 0u32; ⟳ i != N { i ← i + 1; } }");
+    // hằng không tính được lúc biên dịch: lời gợi ý còn đúng
+    let with_const = msg(
+        "□ N: u32 ≔ g();\nƒ g() → u32 ! ∅ { 3u32 }\nƒ f() ! ∅ { μi ≔ 0u32; ⟳ i != N { i ← i + 1; } }",
+    );
     assert!(with_const.contains("hằng □"), "{with_const}");
+    // hằng biết được giá trị đã được thay bằng số (FB-CONSTPROVE-1): cùng thông báo như số viết thẳng
+    let known = msg("□ N: u32 ≔ 3u32;\nƒ f() ! ∅ { μi ≔ 0u32; ⟳ i != N { i ← i + 1; } }");
+    assert!(!known.contains("hằng □"), "{known}");
     let without = msg("ƒ f() ! ∅ { μi ≔ 0u32; ⟳ i != 3u32 { i ← i + 1; } }");
     assert!(!without.contains("hằng □"), "{without}");
     let plain = msg("ƒ f() ! ∅ { μi ≔ 0u32; ⟳ i < 3u32 ↓ i { i ← i + 1; } }");
