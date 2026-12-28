@@ -80,6 +80,11 @@ impl<'e, 'a> Checker<'e, 'a> {
             format!("; phương thức của trait cần ràng buộc, ví dụ `<{s}: Trait>`")
         } else if by_length && matches!(base, Ty::Array(..) | Ty::Slice(_) | Ty::Str) {
             "; độ dài là `.len()`".to_string()
+        } else if msg.contains("`as_slice`") && matches!(base, Ty::Array(..)) {
+            "; mảng `a` thành lát khi viết `&a` ở chỗ cần lát, vd `x: &[u8] ≔ &a;`".to_string()
+        } else if msg.contains("`as_mut_slice`") && matches!(base, Ty::Array(..)) {
+            "; mảng `μa` thành lát ghi được khi viết `&!a` ở chỗ cần lát, vd `x: &![u8] ≔ &!a;`"
+                .to_string()
         } else {
             String::new()
         };
@@ -178,6 +183,9 @@ impl<'e, 'a> Checker<'e, 'a> {
                     && let Some(short) = name.rsplit("::").next()
                 {
                     hint = format!("; biến thể viết `{short}::Tên` (dấu `::`, không phải `.`)");
+                }
+                if let Some(h) = name.rsplit("::").next().and_then(shadowed_variant_hint) {
+                    hint = h;
                 }
                 self.err(
                     "E0301",
@@ -791,4 +799,16 @@ impl<'e, 'a> Checker<'e, 'a> {
         }
         pick.ret
     }
+}
+
+/// Item của người dùng tên `Some`/`None`/`Ok`/`Err` che biến thể cùng tên của prelude: nói ra, vì lỗi hiện ở chỗ DÙNG chứ không ở chỗ khai.
+pub(super) fn shadowed_variant_hint(name: &str) -> Option<String> {
+    let owner = match name {
+        "Some" | "None" => "Option",
+        "Ok" | "Err" => "Result",
+        _ => return None,
+    };
+    Some(format!(
+        "; khai báo tên `{name}` của bạn che `{owner}::{name}`: đổi tên nó, hoặc viết `{owner}::{name}`"
+    ))
 }

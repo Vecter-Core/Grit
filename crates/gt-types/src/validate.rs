@@ -553,7 +553,11 @@ impl Env<'_> {
             (None, None) => true,
             _ => false,
         };
-        if !same_trait {
+        // đầu đề không phải kiểu đã bị báo; `Ty::Err` hợp nhất với mọi thứ nên sẽ "chồng lấn" cả impl của prelude
+        if !same_trait
+            || matches!(self.db.impls[i].self_ty, Ty::Err)
+            || matches!(self.db.impls[j].self_ty, Ty::Err)
+        {
             return;
         }
         // hai ADT khác nhau không bao giờ khớp: khỏi chép và hợp nhất (mọi cặp impl đều đi qua đây)

@@ -95,3 +95,65 @@ fn a_for_loop_over_a_double_reference_or_a_vec_says_what_to_write() {
         &["theo chỉ số"],
     );
 }
+
+#[test]
+fn an_item_that_takes_the_name_of_a_prelude_variant_is_named_where_it_bites() {
+    says(
+        "⊔ Err { A }\nƒ f() → Result<u64, u64> ! ∅ { Err(1u64) }",
+        "E0301",
+        &["che `Result::Err`"],
+    );
+    says(
+        "⊔ Some { A }\nƒ f(x: Option<u64>) → u64 ! ∅ { ⌥ x { Some(v) ↦ v, _ ↦ 0u64 } }",
+        "E0301",
+        &["che `Option::Some`"],
+    );
+    ok("⊔ Err { A }\nƒ f() → Result<u64, u64> ! ∅ { Result::Err(1u64) }");
+}
+
+#[test]
+fn an_impl_header_that_is_not_a_type_is_one_error_not_a_cascade() {
+    let out =
+        one("⊐ Copy for Err { }\nƒ f<'a>(v: &Vec<'a, u32>) → Option<u32> ! ∅ { v.get(0usize) }");
+    let all: Vec<String> = out
+        .report
+        .diagnostics
+        .iter()
+        .map(|d| format!("{} {}", d.code.as_str(), d.message))
+        .collect();
+    assert_eq!(all.len(), 1, "{all:?}");
+}
+
+#[test]
+fn a_prelude_function_written_with_the_core_prefix_is_told_to_drop_it() {
+    says(
+        "ƒ f() → u32 ! ∅ { core::band(3u32, 1u32) }",
+        "E0201",
+        &["gọi không tiền tố: `band(…)`"],
+    );
+}
+
+#[test]
+fn an_array_asked_for_a_slice_method_is_told_how_to_borrow_it() {
+    says(
+        "ƒ f() ! ∅ { a ≔ [1u8]; b ≔ a.as_slice(); }",
+        "E0309",
+        &["viết `&a`"],
+    );
+    says(
+        "ƒ f() ! ∅ { μa ≔ [1u8]; b ≔ a.as_mut_slice(); }",
+        "E0309",
+        &["viết `&!a`"],
+    );
+    ok("ƒ f() ! ∅ { a ≔ [1u8]; x: &[u8] ≔ &a; μb ≔ [1u8]; y: &![u8] ≔ &!b; }");
+    let other = one("ƒ f(a: u64) ! ∅ { b ≔ a.as_slice(); }");
+    assert!(
+        other
+            .report
+            .diagnostics
+            .iter()
+            .all(|d| !d.message.contains("viết `&a`")),
+        "{:?}",
+        other.report.diagnostics
+    );
+}

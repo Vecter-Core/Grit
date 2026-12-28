@@ -1919,3 +1919,9 @@ pháp quá mức báo E0102 có vị trí). Còn lại:
 - Vòng lặp lồng 100 tầng: `check` 5 s, `fmt` 11 s (`fmt` kiểm trước và sau); thời gian nằm ở `gt-oblig` (`analysis.rs`, `env.rs`).
 - Hàm 10.000 câu lệnh: `check` 10 s, `fmt` 20 s, tăng bậc hai (cùng họ FB-QUAD-1).
 - Thông dịch dừng ở 200 khung gọi (mã 71, thông báo rõ); LLVM chạy được.
+
+## FB-IMPLLT-1 — E0315 ở đầu `⊐` không chỉ cách viết `⊐ <'a>` (2026-12-28, CHƯA sửa: `gt-types/src/collect.rs`)
+
+`⊐ Vm<'a> { … }` (thiếu `<'a>` sau `⊐`) báo "lifetime `'a` chưa được khai báo; khai báo ở `<'a>` của hàm/kiểu chứa nó" ở mỗi chỗ dùng
+`'a`, không nói rằng chỗ cần khai là ngay sau `⊐`: `⊐ <'a> Vm<'a>`. Chỉ là lời báo; chương trình vẫn bị từ chối đúng. Chỗ phát thông
+báo (`check_lifetime`) nằm trong tệp của phiên cũ.

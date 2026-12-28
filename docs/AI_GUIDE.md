@@ -1,4 +1,4 @@
-<!-- TOKEN_PROXY: ~9501 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
+<!-- TOKEN_PROXY: ~9708 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
 # AI_GUIDE — viết chương trình Grit (gói ngữ cảnh TỰ CHỨA cho AI)
 Gặp lỗi `E0702`/`E0902`/`E0301`/`E0403` mà logic có vẻ đúng? Xem `docs/AI_PITFALLS.md` (mẫu hay viết sai, xếp theo tần suất, có TRƯỚC/SAU chạy thật).
 
@@ -81,7 +81,7 @@ cannot open
 - Số nguyên: `u8 u16 u32 u64 usize i8 i16 i32 i64 isize` (+`u128/i128`). Literal nên có hậu tố (`1u64`); KHÔNG có ép kiểu ngầm: trộn kiểu = E0302 (`u32 + u64`). Ép tường minh `x as u64`: **abort `cast_lossy` nếu giá trị không vừa** (ví dụ `i64` âm `as u64`) — widening an toàn luôn đúng.
 - `+ - *` abort `overflow` khi tràn; `/ %` abort khi chia 0 — gritc chứng minh được thì bỏ kiểm, không thì giữ (ghi chú N0601): đó là BÌNH THƯỜNG. Muốn không abort: `a +% b` (quấn vòng), `a +^ b` (bão hoà), `a +? b` → `Option` (None khi tràn); tương tự `-% *% -^ *^ -? *?`.
 - Bool `∧ ∨ ¬` ngắn mạch. `==` cho số nguyên, bool, char, **`&str`**, tuple, `Option`/`Result` và struct/enum có `⊐ Eq for X { }` (so cấu trúc, 2026-11-30); `&T`/lát/mảng/struct không `Eq`: E0301 — dùng `*a == *b`, thêm `⊐ Eq`, hoặc `a.equals(b)` cho `&[u8]`. Số thực `f64`: `==` bị cấm (E0303).
-- `&str`: literal `"..."` (escape `\n \t \\ \"`), `s.len()`, `s.as_bytes()`, `s.slice(i, j)` (abort nếu cắt giữa ký tự UTF-8); std thêm `starts_with ends_with find parse_u64 parse_i64`. Xử lý văn bản = xử lý **BYTE** (`&[u8]`): `b[i]` là `u8`, `b'a'` KHÔNG có (dùng `97u8`).
+- Phép bit: KHÔNG có toán tử `& | ^ << >>`; dùng hàm gọi không tiền tố, chỉ trên `u32`: `band(a, b)`, `bor`, `bxor`, `bnot(a)`, `shl(x, n)`, `shr(x, n)` (`⊳ n < 32`).\n- `&str`: literal `"..."` (escape `\n \t \\ \"`), `s.len()`, `s.as_bytes()`, `s.slice(i, j)` (abort nếu cắt giữa ký tự UTF-8); std thêm `starts_with ends_with find parse_u64 parse_i64`. Xử lý văn bản = xử lý **BYTE** (`&[u8]`): `b[i]` là `u8`, `b'a'` KHÔNG có (dùng `97u8`).
 - Mảng `[0u8; 24]`, `[1u32, 2u32]`; lát `&a[i..j]` / `&!a[i..j]` (độ dài kiểm lúc chạy). `&a` (mảng) tự ép thành `&[T]` ở đối số/`≔` có kiểu/`⏎`/trường (GÓI 12); không thêm quyền ghi (`&a` ↛ `&![T]`, dùng `&!a`). `⟳ x in &a` cũng được. Tuple `(1u32, true)`, truy cập `.0 .1`; KHÔNG có phân rã `(a, b) ≔ f();` — viết `t ≔ f(); a ≔ t.0;`.
 - struct / enum / impl / const:
 ```grit run value=130

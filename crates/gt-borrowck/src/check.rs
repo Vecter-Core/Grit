@@ -404,6 +404,41 @@ impl<'a> Checker<'a> {
         matches!(place_ty(self.body, p), Some(Ty::Adt(d, _)) if d == ad)
     }
 
+    /// Khoản `&!` này chỉ để truyền cho một hàm khác `Arena::reset`: nói rằng cấp phát chỉ cần `&Arena` (`Vec::new` nhận `&Arena`).
+    fn shared_arena_hint(&self, arena: &Place, src: SourceInfo) -> &'static str {
+        let passed_on = self.body.blocks.iter().any(|bb| {
+            let Some(TerminatorKind::Call {
+                callee: Callee::Fn { node, .. },
+                args,
+                ..
+            }) = bb.terminator.as_ref().map(|t| &t.kind)
+            else {
+                return false;
+            };
+            !self.is_arena_reset(*node)
+                && bb.statements.iter().any(|st| {
+                    matches!(&st.kind, StatementKind::Assign(dst, Rvalue::Ref(_, BorrowKind::Unique, p))
+                        if st.source.span == src.span && p == arena
+                            && args.iter().any(|o| matches!(o, Operand::Move(a) | Operand::Copy(a) if a == dst)))
+                })
+        });
+        if passed_on {
+            "; nếu hàm nhận không gọi `reset`, khai tham số của nó là `&Arena` và truyền `&…` (cấp phát như `Vec::new` chỉ cần `&Arena`)"
+        } else {
+            ""
+        }
+    }
+
+    fn is_arena_reset(&self, node: gt_ast::NodeId) -> bool {
+        let arena = self.db.lang.get(&Lang::Arena);
+        self.db.impls.iter().any(|i| {
+            matches!(&i.self_ty, Ty::Adt(d, _) if Some(d) == arena)
+                && i.members
+                    .iter()
+                    .any(|m| m.node == node && m.name == "reset")
+        })
+    }
+
     /// Drop của kiểu này có thể chạy mã người dùng/giải phóng bộ nhớ chạm dữ liệu sau `*` của trường không?
     /// Tham số kiểu (chưa biết) ⇒ bảo thủ `true`.
     fn drop_reaches_code(&self, ty: &Ty) -> bool {
@@ -780,7 +815,8 @@ impl<'a> Checker<'a> {
             Kind::UniqueBorrow if arena && loan.kind == BorrowKind::Shared => (
                 "E0405",
                 format!(
-                    "tạo `&!` trên Arena {lname} (reset/clear) trong khi còn tham chiếu cấp từ phiên bản hiện tại: các tham chiếu đó sẽ bị vô hiệu"
+                    "tạo `&!` trên Arena {lname} (reset/clear) trong khi còn tham chiếu cấp từ phiên bản hiện tại: các tham chiếu đó sẽ bị vô hiệu{}",
+                    self.shared_arena_hint(&a.place, src)
                 ),
             ),
             Kind::UniqueBorrow if loan.kind == BorrowKind::Unique => (

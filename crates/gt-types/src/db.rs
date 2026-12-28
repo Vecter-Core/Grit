@@ -195,7 +195,9 @@ impl TypeDb {
         }
         let mut found = Vec::new();
         for (i, imp) in self.impls.iter().enumerate() {
+            // `⊐ … for <tên không phải kiểu>` đã báo lỗi ở đầu đề; `Ty::Err` hợp nhất với mọi thứ nên không được tham gia chọn impl
             if imp.trait_ref.as_ref().map(|t| t.trait_def) != Some(trait_def)
+                || matches!(imp.self_ty, Ty::Err)
                 || heads_differ(&imp.self_ty, ty)
             {
                 continue;

@@ -958,9 +958,11 @@ impl Tables {
                 // module giả của prelude là chuyện trong: người dùng viết `core::…`
                 let path = full.strip_prefix("$prelude::").unwrap_or(full);
                 let how = if path == "core" && name == "sqrt" {
-                    "; căn bậc hai là phương thức: `x.sqrt()`"
+                    "; căn bậc hai là phương thức: `x.sqrt()`".to_string()
+                } else if path == "core" && self.tables[self.prelude.index()].contains_key(name) {
+                    format!("; hàm này gọi không tiền tố: `{name}(…)`")
                 } else {
-                    ""
+                    String::new()
                 };
                 let path = path.to_string();
                 let hint = if how.is_empty() {
