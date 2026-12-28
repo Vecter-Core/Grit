@@ -284,7 +284,11 @@ impl Env<'_> {
             let mut picks: Vec<Pick> = Vec::new();
             let mut candidates = Vec::new();
             // A + B: impl (inherent và trait) có thành viên `name` cho kiểu u
-            for imp in &self.db.impls {
+            let named = self.db.impls_with_method(name);
+            for &imp in &named {
+                if crate::db::heads_differ(&imp.self_ty, u) {
+                    continue;
+                }
                 let Some(mi) = imp.members.iter().position(|m| m.name == name) else {
                     continue;
                 };
@@ -295,8 +299,11 @@ impl Env<'_> {
             // C': thân mặc định của trait mà impl khớp không tự viết (ADR-P2-19): phân giải như gọi qua trait
             // impl đứng sau từng ứng viên của C' (cùng chỉ số trong `picks`, C' chạy trước C)
             let mut default_impls = Vec::new();
-            for imp in &self.db.impls {
+            for &imp in &named {
                 let Some(tr) = &imp.trait_ref else { continue };
+                if crate::db::heads_differ(&imp.self_ty, u) {
+                    continue;
+                }
                 let Some(td) = self.db.traits.get(&tr.trait_def) else {
                     continue;
                 };

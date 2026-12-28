@@ -43,12 +43,26 @@ pub struct TypeDb {
     pub secret_used: bool,
     /// NodeId của hàm/thành viên → chỗ của nó (`index_nodes`). Chỉ để tra nhanh: kết quả luôn được đối chiếu lại, hụt thì duyệt như cũ.
     node_index: BTreeMap<NodeId, NodeSlot>,
+    /// Tên phương thức → các impl có thể cung cấp nó (tự viết hoặc nhờ thân mặc định của trait), theo thứ tự khai báo; lập cùng
+    /// `node_index`. `indexed_impls` = số impl lúc lập: khác `impls.len()` thì không dùng bảng.
+    by_method: BTreeMap<String, Vec<usize>>,
+    indexed_impls: usize,
 }
 
 #[derive(Clone, Copy, Debug)]
 enum NodeSlot {
     Fn(DefId),
     Impl(usize, usize),
+    Trait(DefId, usize),
+}
+
+/// `a` là kiểu đầu đề của impl, `b` là kiểu đang tra. Một kiểu có tên không bao giờ hợp nhất được với kiểu có tên khác hay với một tham số
+/// kiểu (cứng trong thân generic): loại sớm, khỏi thử từng impl (bậc hai theo số impl).
+pub(crate) fn heads_differ(a: &Ty, b: &Ty) -> bool {
+    match (a, b) {
+        (Ty::Adt(x, _), Ty::Adt(y, _)) => x != y,
+        _ => matches!((a, b), (Ty::Adt(..), Ty::Param(_))),
+    }
 }
 
 /// Các trường cần glue của một struct/tuple/biến thể: (chỉ số trường, kiểu trường, glue), theo thứ tự khai báo.
@@ -183,7 +197,9 @@ impl TypeDb {
         }
         let mut found = Vec::new();
         for (i, imp) in self.impls.iter().enumerate() {
-            if imp.trait_ref.as_ref().map(|t| t.trait_def) != Some(trait_def) {
+            if imp.trait_ref.as_ref().map(|t| t.trait_def) != Some(trait_def)
+                || heads_differ(&imp.self_ty, ty)
+            {
                 continue;
             }
             let ok = infer.probe(|inf| {
@@ -1067,10 +1083,28 @@ impl TypeDb {
 
     /// Lập bảng tra theo NodeId; gọi một lần sau khi đã thu hết hàm và impl (FB-QUAD-2: mỗi lần tra duyệt cả bảng là bậc hai theo số hàm).
     pub(crate) fn index_nodes(&mut self) {
+        let mut by_method: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for (i, imp) in self.impls.iter().enumerate() {
+            let defaults = (imp.trait_ref.as_ref())
+                .and_then(|tr| self.traits.get(&tr.trait_def))
+                .into_iter()
+                .flat_map(|td| td.members.iter().filter(|m| td.defaults.contains(&m.node)));
+            for m in imp.members.iter().chain(defaults) {
+                let v = by_method.entry(m.name.clone()).or_default();
+                if v.last() != Some(&i) {
+                    v.push(i);
+                }
+            }
+        }
+        self.by_method = by_method;
+        self.indexed_impls = self.impls.len();
         self.node_index = self
             .fns
             .iter()
             .map(|(d, (s, _))| (s.node, NodeSlot::Fn(*d)))
+            .chain(self.traits.iter().flat_map(|(d, t)| {
+                (t.members.iter().enumerate()).map(move |(j, m)| (m.node, NodeSlot::Trait(*d, j)))
+            }))
             .chain(self.impls.iter().enumerate().flat_map(|(i, imp)| {
                 imp.members
                     .iter()
@@ -1078,6 +1112,15 @@ impl TypeDb {
                     .map(move |(j, m)| (m.node, NodeSlot::Impl(i, j)))
             }))
             .collect();
+    }
+
+    /// Các impl có thể có phương thức `name` (tra mỗi lời gọi trên cả bảng là bậc hai theo số impl).
+    pub(crate) fn impls_with_method<'a>(&'a self, name: &str) -> Vec<&'a ImplDef> {
+        if self.indexed_impls != self.impls.len() {
+            return self.impls.iter().collect();
+        }
+        let found = self.by_method.get(name).into_iter().flatten();
+        found.filter_map(|&i| self.impls.get(i)).collect()
     }
 
     /// Impl chứa thành viên `node`, kèm chữ ký thành viên đó.
@@ -1098,6 +1141,13 @@ impl TypeDb {
         {
             return None;
         }
+        // thành viên trait đã lập bảng: cũng không phải thành viên impl
+        if let Some(NodeSlot::Trait(d, j)) = slot
+            && let Some(m) = self.traits.get(d).and_then(|t| t.members.get(*j))
+            && m.node == node
+        {
+            return None;
+        }
         NODE_SCANS.with(|c| c.set(c.get() + 1));
         self.impls
             .iter()
@@ -1112,6 +1162,12 @@ impl TypeDb {
             && s.node == node
         {
             return Some(s);
+        }
+        if let Some(NodeSlot::Trait(d, j)) = self.node_index.get(&node)
+            && let Some(m) = self.traits.get(d).and_then(|t| t.members.get(*j))
+            && m.node == node
+        {
+            return Some(m);
         }
         if let Some((_, m)) = self.impl_member(node) {
             return Some(m);

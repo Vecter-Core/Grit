@@ -435,16 +435,25 @@ fn run_passes(
     }
     // ---- M8
     let ranking = run.opts.ranking;
+    // dựng `ProgInfo` tốn một lượt phân tích mỗi hàm (tóm tắt khoảng trả về): dùng lại của M7, cùng đầu vào nên cùng kết quả
+    let shared = obl.as_ref().and_then(|o| o.info.as_ref());
     if let Some((r, notes)) = run.stage("m8.termination", || {
-        let info = build_prog_info(&t, &m);
-        let o = gt_term::check_termination(&t, &m, &info, &mut kernel_prover());
+        let built;
+        let info = match shared {
+            Some(i) => i,
+            None => {
+                built = build_prog_info(&t, &m);
+                &built
+            }
+        };
+        let o = gt_term::check_termination(&t, &m, info, &mut kernel_prover());
         if ranking
             && o.report
                 .diagnostics
                 .iter()
                 .any(|d| d.code.as_str() == "E0701")
         {
-            crate::ranking::apply(&m, &info, &o)
+            crate::ranking::apply(&m, info, &o)
         } else {
             (o.report, Vec::new())
         }

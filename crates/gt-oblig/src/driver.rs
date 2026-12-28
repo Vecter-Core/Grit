@@ -59,6 +59,8 @@ pub struct OblOutput {
     pub bodies: Vec<Body>,
     pub per_body: Vec<BodyReport>,
     pub stats: Stats,
+    /// thông tin toàn chương trình đã dùng (M8 dùng lại, khỏi dựng lần hai); `None` khi không phân tích
+    pub info: Option<ProgInfo>,
 }
 
 #[must_use]
@@ -196,6 +198,7 @@ pub fn analyze_program_cross(
             bodies: Vec::new(),
             per_body: Vec::new(),
             stats,
+            info: None,
         };
     }
     // E1001: `⚠` thiếu bằng chứng và con trỏ thô ngoài `⚠` (D21, Q13) — độc lập với phân tích số
@@ -451,6 +454,7 @@ pub fn analyze_program_cross(
         bodies,
         per_body,
         stats,
+        info: Some(info),
     }
 }
 
@@ -1098,16 +1102,16 @@ fn prog_info(t: &TypesOutput, m: &MirOutput, impure: &BTreeSet<NodeId>) -> ProgI
     info.contract_atoms = counter;
     // `⊳` chỉ làm giả thiết cho hàm CHỈ bị gọi trực tiếp: không thoát qua `FnItem`, không là thành viên của `⊐ Trait for`
     let escaped = escaped_fns(m);
+    let trait_impls: BTreeSet<gt_ast::NodeId> =
+        t.db.impls
+            .iter()
+            .filter(|i| i.trait_ref.is_some())
+            .map(|i| i.node)
+            .collect();
     let trait_member: BTreeSet<gt_ast::NodeId> = t
         .bodies
         .iter()
-        .filter(|br| {
-            br.impl_node.is_some_and(|n| {
-                t.db.impls
-                    .iter()
-                    .any(|i| i.node == n && i.trait_ref.is_some())
-            })
-        })
+        .filter(|br| br.impl_node.is_some_and(|n| trait_impls.contains(&n)))
         .map(|br| br.node)
         .collect();
     // gt_entry gọi main không kiểm ⊳. Khớp find_main của runner và LLVM.

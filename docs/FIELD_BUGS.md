@@ -1822,3 +1822,13 @@ khởi tạo `■` bị bắt 3 lần. Dò tay thêm khoảng 45 ca (import vòn
   đóng, một tệp cũng vậy).
 - `⊐ Copy for a::S` viết được từ module khác (cùng gói). Liên quan câu hỏi về ranh giới gói đang chờ chủ dự án.
 - `▢ a { … }` trong `main.gt` khi có tệp `a.gt`: `a::f()` báo "không có phương thức `f`" thay vì nói tên kiểu che module.
+
+## FB-BIGPROJ-1 (2026-12-28) — dự án vài chục nghìn dòng: check chậm, LSP hết ngân sách
+Đo trên chương trình sinh (nhiều tệp, hàm nhỏ, struct/enum/trait, `match` 8 nhánh), bản release, mọi chương trình xanh: `check` 5.000 / 20.000 /
+50.000 dòng mất 1,3 / 5,5 / 16,5 s, đỉnh 120 / 320 / 710 MB; `build` (LLVM) 2,7 / 9,7 / 27 s.
+**Đã sửa (không đổi phán quyết; 1.952 tệp `.gt` hai edition cho JSON y hệt):** mỗi lời gọi phương thức thử mọi `⊐` (bậc hai theo số impl) → tra theo
+tên và bỏ impl của kiểu khác; `sig_by_node` duyệt cả bảng cho thành viên trait → lập chỉ mục; thông tin toàn chương trình của M7 bị M8 dựng lại lần
+hai → dùng lại. Còn 1,1 / 4,6 / 12,5 s.
+**Còn mở:** (1) LSP kiểm lại cả dự án sau mỗi lần gõ: 1,1 / 4,4 s mỗi phím; ở 50.000 dòng quá `T_CHECK` 10 s nên chỉ còn `E9901` "chưa kiểm xong",
+mở tệp cũng vậy. (2) M7 chiếm khoảng nửa thời gian `check`, tăng gần tuyến tính; phần nặng là điểm cố định trong `analysis.rs` và mỗi hàm được gọi bị
+phân tích thêm một lần để tóm tắt khoảng trả về. (3) Bộ nhớ khoảng 14 KB mỗi dòng.
