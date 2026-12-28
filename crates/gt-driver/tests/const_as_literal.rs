@@ -1,0 +1,174 @@
+//! Một `□` có giá trị cố định: viết tên hằng hay viết số thẳng phải cho cùng phán quyết (2026-12-28).
+use gt_driver::{Options, check};
+use gt_resolve::SourceInput;
+
+/// Mã lỗi và ghi chú, đã xếp.
+fn codes(src: &str) -> Vec<String> {
+    let inputs = [SourceInput {
+        name: "main.gt".to_string(),
+        text: src.to_string(),
+    }];
+    let opts = Options {
+        edition: 2,
+        ..Options::default()
+    };
+    let res = check(&inputs, &opts).expect("check");
+    let mut out: Vec<String> = res
+        .report
+        .diagnostics
+        .iter()
+        .map(|d| d.code.as_str().to_string())
+        .collect();
+    out.sort();
+    out
+}
+
+fn main_with(body: &str) -> String {
+    format!("ƒ main() → u64 ! ∅ {{ {body} }}\n")
+}
+
+/// `{K}` trong `program` thay bằng số thẳng, hằng cùng tệp, hằng tính từ hằng, hằng ở module khác.
+fn four_forms(program: &str, ty: &str, value: &str) -> [String; 4] {
+    let bare = if value.starts_with('-') {
+        format!("({value})")
+    } else {
+        value.to_string()
+    };
+    [
+        program.replace("{K}", &bare),
+        format!("□ K: {ty} ≔ {value};\n{}", program.replace("{K}", "K")),
+        format!(
+            "□ J: {ty} ≔ {value};\n□ K: {ty} ≔ J;\n{}",
+            program.replace("{K}", "K")
+        ),
+        format!(
+            "▦ m {{ ◈ □ K: {ty} ≔ {value}; }}\n{}",
+            program.replace("{K}", "m::K")
+        ),
+    ]
+}
+
+#[test]
+fn a_named_constant_is_judged_like_the_number_it_stands_for() {
+    let mut differences = Vec::new();
+    let mut case = |name: &str, program: String, ty: &str, value: &str| {
+        let [literal, ..] = four_forms(&program, ty, value);
+        let want = codes(&literal);
+        for (i, form) in four_forms(&program, ty, value).iter().enumerate().skip(1) {
+            let got = codes(form);
+            if got != want {
+                differences.push(format!("{name} dạng {i}: số thẳng {want:?}, hằng {got:?}"));
+            }
+        }
+    };
+    let pre = |call: &str| {
+        format!(
+            "ƒ f(x: u64) → u64 ! ∅ ⊳ x < {{K}} {{ x }}\n{}",
+            main_with(call)
+        )
+    };
+    case("⊳ sai", pre("f(30u64)"), "u64", "10u64");
+    case("⊳ đúng", pre("f(3u64)"), "u64", "10u64");
+    let post = |v: &str| {
+        format!(
+            "ƒ f() → u64 ! ∅ ⊲ result < {{K}} {{ {v} }}\n{}",
+            main_with("f()")
+        )
+    };
+    case("⊲ sai", post("30u64"), "u64", "10u64");
+    case("⊲ đúng", post("3u64"), "u64", "10u64");
+    case(
+        "↓ đệ quy",
+        format!(
+            "ƒ f(n: u64) → u64 ! ∅ ↓ {{K}} - n {{ ⎇ n < {{K}} {{ f(n + 1u64) }} ⇝ {{ n }} }}\n{}",
+            main_with("f(0u64)")
+        ),
+        "u64",
+        "10u64",
+    );
+    case(
+        "↓ vòng lặp",
+        main_with("μi ≔ 0u64; ⟳ i < {K} ↓ {K} - i { i ← i + 1u64; } i"),
+        "u64",
+        "10u64",
+    );
+    let step = main_with("μi ≔ 0u64; ⟳ i < 10u64 { i ← i + {K}; } i");
+    case("bước vòng lặp", step.clone(), "u64", "2u64");
+    case("bước bằng 0", step, "u64", "0u64");
+    let index = main_with("a ≔ [1u64; 4]; a[{K}]");
+    case("chỉ số ngoài mảng", index.clone(), "usize", "9usize");
+    case("chỉ số trong mảng", index, "usize", "2usize");
+    case(
+        "tràn cộng",
+        main_with("x ≔ {K} + 1u64; x"),
+        "u64",
+        "18446744073709551615u64",
+    );
+    case("chia 0", main_with("10u64 / {K}"), "u64", "0u64");
+    case(
+        "ép hẹp",
+        main_with("x ≔ {K} as u8; x as u64"),
+        "u64",
+        "300u64",
+    );
+    case(
+        "i128",
+        format!(
+            "ƒ f(x: i128) → i128 ! ∅ ⊳ x < {{K}} {{ x }}\n{}",
+            main_with("f(30i128) as u64")
+        ),
+        "i128",
+        "10i128",
+    );
+    case(
+        "u128",
+        format!(
+            "ƒ f(x: u128) → u128 ! ∅ ⊳ x < {{K}} {{ x }}\n{}",
+            main_with("f(30u128) as u64")
+        ),
+        "u128",
+        "10u128",
+    );
+    case(
+        "số âm",
+        format!(
+            "ƒ f(x: i64) → i64 ! ∅ ⊳ x > {{K}} {{ x }}\n{}",
+            main_with("f(-30i64) as u64")
+        ),
+        "i64",
+        "-10i64",
+    );
+    case(
+        "bool",
+        format!(
+            "ƒ f(x: u64) → u64 ! ∅ ⊳ {{K}} {{ x }}\n{}",
+            main_with("f(1u64)")
+        ),
+        "bool",
+        "false",
+    );
+    case(
+        "nhánh chết",
+        main_with(
+            "μx ≔ 0u64; ⎇ {K} > 5u64 { x ← 1u64; } ⇝ { x ← 18446744073709551615u64 + 1u64; } x",
+        ),
+        "u64",
+        "10u64",
+    );
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
+#[test]
+fn a_constant_that_is_not_a_compile_time_number_stays_unknown() {
+    // tràn trong chính hằng vẫn là lỗi, không được thay bằng số bị cắt
+    for decl in [
+        "□ K: u8 ≔ 200u8 + 100u8;",
+        "□ J: u8 ≔ 200u8;\n□ K: u8 ≔ J + J;",
+    ] {
+        let found = codes(&format!("{decl}\n{}", main_with("K as u64")));
+        assert!(
+            found.iter().any(|c| c.starts_with('E')),
+            "{decl}: {found:?}"
+        );
+    }
+}

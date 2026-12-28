@@ -1224,6 +1224,10 @@ impl Builder<'_> {
         let def = &self.t.defs()[d.index()];
         Ok(match def.kind {
             DefKind::Fn => Some(self.fn_item_const(e, ty)?),
+            // `□` có giá trị biết được thì dùng như số viết thẳng; `■` luôn là tham chiếu
+            DefKind::Const if self.t.const_lits.contains_key(&def.node) => {
+                Some(self.lit_const(&self.t.const_lits[&def.node], ty)?)
+            }
             DefKind::Const | DefKind::Static => Some(Const::Item {
                 node: def.node,
                 ty: ty.clone(),

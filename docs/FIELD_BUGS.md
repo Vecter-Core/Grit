@@ -1818,7 +1818,12 @@ khởi tạo `■` bị bắt 3 lần. Dò tay thêm khoảng 45 ca (import vòn
 **ĐÃ sửa (chữ thông báo):** hai kiểu cùng tên ở hai module từng báo "sai kiểu: cần `S`, gặp `S`"; nay in đường dẫn đầy đủ.
 
 **CHƯA sửa, ghi nhận:**
-- `⊳ x < L` với `□ L` không bị `E0901` khi gọi với giá trị chắc chắn sai, khác với hằng viết thẳng; chương trình xanh rồi abort lúc chạy (đúng hướng
-  đóng, một tệp cũng vậy).
+- `⊳ x < L` với `□ L` không bị kiểm như số viết thẳng: ĐÃ sửa, xem FB-CONSTPROVE-1.
 - `⊐ Copy for a::S` viết được từ module khác (cùng gói). Liên quan câu hỏi về ranh giới gói đang chờ chủ dự án.
 - `▢ a { … }` trong `main.gt` khi có tệp `a.gt`: `a::f()` báo "không có phương thức `f`" thay vì nói tên kiểu che module.
+
+## FB-CONSTPROVE-1 — hằng `□` bị coi là giá trị chưa biết (2026-12-28, ĐÃ sửa, ADR-M7-CONST)
+
+Đo 29 tình huống: viết hằng và viết số thẳng khác nhau ở `⊳`, `⊲`, `↓`, bước vòng lặp, chỉ số mảng, tràn cộng/trừ, chia 0, ép hẹp, `i128`/`u128`,
+số âm, `bool`, nhánh chết. Độ dài mảng và hằng làm pattern đã đúng từ trước. Không phải nhận sai bộ nhớ (kiểm vẫn giữ lúc chạy), nhưng lỗi chắc chắn
+chỉ lộ lúc chạy. `□ K: u8 ≔ J + J` tràn từng được nhận; nay `E0601`.

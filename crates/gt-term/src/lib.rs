@@ -244,6 +244,14 @@ impl Tx<'_> {
             ExprKind::Path(p) => {
                 if let Some(Res::Def(d)) = self.t.resolve.uses.get(&p.id) {
                     let node = self.t.defs().get(d.index())?.node;
+                    // MIR đã thay hằng này bằng số (`const_lits`): biểu thức `↓` đọc cùng giá trị đó
+                    if let Some(l) = self.t.const_lits.get(&node) {
+                        let LitKind::Int(s) = &l.kind else {
+                            return None;
+                        };
+                        let v = i128::try_from(gt_types::int_literal_value(s)?.0).ok()?;
+                        return Some(Term::int(if l.negative { -v } else { v }));
+                    }
                     let expr = self.constants.get(&node)?;
                     self.saw_const = true;
                     let v = loop_constant(self.t, expr)?;
