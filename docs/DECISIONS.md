@@ -1989,4 +1989,5 @@ Cùng loại: `(a ∨ b) ∧ h < k ∧ g < k` (vế `∨` đứng trước HAI v
 **Quyết định:** làm ở `gt-term`, không đụng `analysis.rs`: khi một thân còn nghĩa vụ dừng chưa giải, phân tích thêm một lượt trên bản sao thân, trong đó biến tạm số nguyên nhận kết quả lời gọi được coi là biến bất biến có tên. Chỉ lấy thêm phán quyết "đã giải" của đúng nghĩa vụ đó.
 **Đúng đắn:** bản sao tương đương chương trình người dùng viết được (`t ≔ f(..)`), đã được nhận từ trước; theo dõi thêm biến không thêm sự kiện nào không đúng. Không đổi việc xoá check lúc chạy (chỉ `gt-term`). Không nghĩa vụ nào đang qua bị mất.
 **Đo:** 20 000 chương trình sinh ngẫu nhiên: nhận thêm 397, không mất cái nào. Lượt riêng 1 084 chương trình mới được nhận, mỗi cái 6 đầu vào, thông dịch: không treo, không lỗi lạ (cùng bộ sinh cho 120 vòng treo thật trong số chương trình bị bác, chạy với `div`). Test: `gt-term/tests/call_result_step.rs`.
-**CHƯA KIỂM:** LLVM; kết quả lời gọi không phải số nguyên (tuple, `Option`); giá trị đọc từ mảng (`x ← par[x]` dưới `par[x] < x` vẫn bị bác).
+**Đo LLVM:** 607 chương trình mới được nhận, 2 428 lần chạy, khớp thông dịch cả đầu ra lẫn mã thoát.
+**CHƯA KIỂM:** kết quả lời gọi không phải số nguyên (tuple, `Option`); giá trị đọc từ mảng (`x ← par[x]` dưới `par[x] < x` vẫn bị bác).
