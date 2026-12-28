@@ -1877,7 +1877,7 @@ fn in_parallel<T: Send>(
                 std::thread::Builder::new()
                     .name("gt-term".to_string())
                     .stack_size(gt_stack::BIG_STACK_BYTES)
-                    .spawn_scoped(scope, &work)
+                    .spawn_scoped(scope, work)
                     .ok()
             })
             .collect();
@@ -2315,16 +2315,13 @@ pub fn check_termination_with(
         retry_with_named_call_results(b, &info, prover, &mut rep);
         rep
     };
-    match provers {
-        Some(make) if jobs.len() >= PARALLEL_MIN_BODIES => {
-            for (i, rep) in in_parallel(&jobs, |i, prover| analyze(bodies[i], prover), make) {
-                per_body[i] = rep;
-            }
+    if let Some(make) = provers.filter(|_| jobs.len() >= PARALLEL_MIN_BODIES) {
+        for (i, rep) in in_parallel(&jobs, |i, prover| analyze(bodies[i], prover), make) {
+            per_body[i] = rep;
         }
-        _ => {
-            for &i in &jobs {
-                per_body[i] = analyze(bodies[i], prover);
-            }
+    } else {
+        for &i in &jobs {
+            per_body[i] = analyze(bodies[i], prover);
         }
     }
     let mut proved = 0usize;
