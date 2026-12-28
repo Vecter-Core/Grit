@@ -190,8 +190,17 @@ fn merge(bag: &mut Diagnostics, r: &Report) {
     bag.add_truncated(r.truncated);
 }
 
+/// Theo dõi MỘT lần kiểm (LSP): huỷ giữa hai pass, và nhận chẩn đoán đã có sau mỗi chặng.
+/// Một lần kiểm đã bị huỷ bỏ qua các pass còn lại (ghi `Skipped`): bên gọi KHÔNG được dùng kết quả đó làm phán quyết.
+pub trait Watch: Sync {
+    fn cancelled(&self) -> bool;
+    /// `checked`/`unchecked`: phần đã và CHƯA kiểm, để hiện cho người dùng.
+    fn reached(&self, checked: &'static str, unchecked: &'static str, so_far: &[Diagnostic]);
+}
+
 struct Run<'a> {
     opts: &'a Options,
+    watch: Option<&'a dyn Watch>,
     passes: Vec<PassRecord>,
     bag: Diagnostics,
     ranking_notes: Vec<String>,
@@ -206,6 +215,10 @@ impl Run<'_> {
     fn stage<T: Send>(&mut self, name: &'static str, f: impl FnOnce() -> T + Send) -> Option<T> {
         let fault = self.opts.fault.clone();
         if fault == Some(Fault::Skip(name.to_string())) {
+            self.record(name, PassStatus::Skipped);
+            return None;
+        }
+        if self.watch.is_some_and(Watch::cancelled) {
             self.record(name, PassStatus::Skipped);
             return None;
         }
@@ -246,6 +259,14 @@ impl Run<'_> {
         }
     }
 
+    fn reached(&self, checked: &'static str, unchecked: &'static str) {
+        if let Some(w) = self.watch
+            && !w.cancelled()
+        {
+            w.reached(checked, unchecked, self.bag.items());
+        }
+    }
+
     fn skip(&mut self, names: &[&'static str]) {
         for n in names {
             self.record(n, PassStatus::Skipped);
@@ -268,7 +289,7 @@ fn selftest() -> Result<(), String> {
                     name: "canary.gt".to_string(),
                     text: src.to_string(),
                 }];
-                match run_passes(&inputs, &opts, false) {
+                match run_passes(&inputs, &opts, false, None) {
                     Ok(res)
                         if res
                             .report
@@ -295,16 +316,27 @@ fn selftest() -> Result<(), String> {
 
 /// Chạy toàn bộ chuỗi pass và phán quyết. `Err` = đầu vào không hợp lệ (lỗi dùng, mã thoát 3), KHÔNG phải phán quyết về chương trình.
 pub fn check(inputs: &[SourceInput], opts: &Options) -> Result<CheckResult, String> {
-    run_passes(inputs, opts, true)
+    run_passes(inputs, opts, true, None)
+}
+
+/// Như [`check`], có [`Watch`].
+pub fn check_watched(
+    inputs: &[SourceInput],
+    opts: &Options,
+    watch: &dyn Watch,
+) -> Result<CheckResult, String> {
+    run_passes(inputs, opts, true, Some(watch))
 }
 
 fn run_passes(
     inputs: &[SourceInput],
     opts: &Options,
     with_selftest: bool,
+    watch: Option<&dyn Watch>,
 ) -> Result<CheckResult, String> {
     let mut run = Run {
         opts,
+        watch,
         passes: Vec::new(),
         bag: Diagnostics::new(5000),
         ranking_notes: Vec::new(),
@@ -370,6 +402,10 @@ fn run_passes(
         run.skip(&AFTER_M4);
         return Ok(finish(run, sources, None));
     }
+    run.reached(
+        "cú pháp, tên, kiểu",
+        "đường trả về, mượn/di chuyển, hợp đồng/tràn số/chỉ số, dừng, hiệu ứng, bí mật",
+    );
     // ---- M5
     // `GRITC_FAULT=mir:pat-mode`: hạ MIR suy chế độ khớp qua tham chiếu sai ⇒ phải ra ICE E9901 (ADR-040)
     gt_mir::set_pat_mode_fault_for_test(
@@ -414,6 +450,10 @@ fn run_passes(
     if let Some(r) = run.stage("m6.borrowck", || gt_borrowck::check_program(&t, &m)) {
         merge(&mut run.bag, &r);
     }
+    run.reached(
+        "cú pháp, tên, kiểu, đường trả về, mượn/di chuyển",
+        "hợp đồng/tràn số/chỉ số, dừng, hiệu ứng, bí mật",
+    );
     // ---- M7
     let checks = opts.checks;
     let obl = run.stage("m7.obligations", || {
@@ -433,6 +473,10 @@ fn run_passes(
     } else {
         run.skip(&["m7.const_bounds"]);
     }
+    run.reached(
+        "cú pháp, tên, kiểu, đường trả về, mượn/di chuyển, hợp đồng/tràn số/chỉ số",
+        "dừng, hiệu ứng, bí mật",
+    );
     // ---- M8
     let ranking = run.opts.ranking;
     // dựng `ProgInfo` tốn một lượt phân tích mỗi hàm (tóm tắt khoảng trả về): dùng lại của M7, cùng đầu vào nên cùng kết quả

@@ -22,8 +22,8 @@
     clippy::panic,
     clippy::indexing_slicing
 )]
-use crate::pipeline::{Options, check};
-use gt_diag::Level;
+use crate::pipeline::{Options, Watch, check_watched};
+use gt_diag::{Diagnostic, Level};
 use gt_resolve::SourceInput;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,6 +42,8 @@ const MAX_HEADER_LINE: u64 = 8 * 1024;
 const MAX_HEADER_LINES: usize = 64;
 /// Ngân sách một lần kiểm/phân giải (Q-LSP4): quá ⇒ `E9901` "chưa kiểm xong". Đo thật: docs/HISTORY.md (mục LSP bước 1).
 pub const T_CHECK: Duration = Duration::from_secs(10);
+/// Lần kiểm lâu hơn chừng này ⇒ publish trước phần đã kiểm xong (kèm ghi chú phần CHƯA kiểm), rồi publish tiếp khi có thêm.
+const T_PARTIAL: Duration = Duration::from_secs(1);
 /// Số tài liệu mở tối đa (Q-LSP4); tài liệu thứ `MAX_DOCS + 1` bị từ chối bằng `E9901`.
 pub const MAX_DOCS: usize = 256;
 /// Tổng byte văn bản các tài liệu mở tối đa (Q-LSP4, = `MAX_MSG_BYTES`).
@@ -337,14 +339,58 @@ fn build_inputs(uri: &str, docs: &BTreeMap<String, Doc>) -> Option<Snap> {
 /// Chẩn đoán THÔ: (đầu byte, cuối byte, mức, mã, thông điệp).
 pub type RawDiag = (usize, usize, Level, String, String);
 
-/// Hàm kiểm: (tên tệp của tài liệu, đầu vào, edition) ⇒ chẩn đoán thô CỦA CHÍNH tài liệu. Phải tự bảo đảm "không im lặng": lỗi nội bộ ⇒ `E9901`.
-pub type CheckFn = dyn Fn(&str, &[SourceInput], u32) -> Vec<RawDiag> + Send + Sync;
+/// Phần đã kiểm xong của một lần kiểm đang chạy: chẩn đoán của chính tài liệu + mô tả phần đã và CHƯA kiểm.
+#[derive(Clone)]
+pub struct Partial {
+    pub checked: &'static str,
+    pub unchecked: &'static str,
+    pub diags: Vec<RawDiag>,
+}
+
+#[derive(Default)]
+struct ProgressState {
+    cancel: AtomicBool,
+    seq: AtomicUsize,
+    latest: Mutex<Option<Partial>>,
+}
+
+/// Kênh giữa máy chủ và MỘT lần kiểm: checker báo phần đã xong; máy chủ yêu cầu dừng khi kết quả không còn cần.
+#[derive(Clone, Default)]
+pub struct Progress(Arc<ProgressState>);
+
+impl Progress {
+    pub fn report(&self, part: Partial) {
+        *lock(&self.0.latest) = Some(part);
+        self.0.seq.fetch_add(1, Ordering::SeqCst);
+    }
+
+    #[must_use]
+    pub fn cancelled(&self) -> bool {
+        self.0.cancel.load(Ordering::SeqCst)
+    }
+
+    fn cancel(&self) {
+        self.0.cancel.store(true, Ordering::SeqCst);
+    }
+
+    fn seq(&self) -> usize {
+        self.0.seq.load(Ordering::SeqCst)
+    }
+
+    fn latest(&self) -> Option<Partial> {
+        lock(&self.0.latest).clone()
+    }
+}
+
+/// Hàm kiểm: (tên tệp của tài liệu, đầu vào, edition, kênh tiến độ) ⇒ chẩn đoán thô CỦA CHÍNH tài liệu. Phải tự bảo đảm "không im lặng": lỗi nội bộ ⇒ `E9901`.
+pub type CheckFn = dyn Fn(&str, &[SourceInput], u32, &Progress) -> Vec<RawDiag> + Send + Sync;
 
 /// Phụ thuộc tiêm vào [`serve`]: hàm kiểm + ngân sách thời gian một lần kiểm. Bản chuẩn: [`Host::standard`] (`pipeline::check`, [`T_CHECK`]).
 /// Kiểm thử tiêm checker chậm/panic để chứng minh `E9901` (không `[]`).
 pub struct Host {
     check: Arc<CheckFn>,
     t_check: Duration,
+    t_partial: Duration,
 }
 
 impl Host {
@@ -352,14 +398,35 @@ impl Host {
         check: impl Fn(&str, &[SourceInput], u32) -> Vec<RawDiag> + Send + Sync + 'static,
         t_check: Duration,
     ) -> Host {
+        Host::watched(
+            move |me, inputs, edition, _| check(me, inputs, edition),
+            t_check,
+            T_PARTIAL,
+        )
+    }
+
+    /// Như [`Host::new`] nhưng checker báo được phần đã xong; `t_partial` = chờ bao lâu trước khi publish phần đó.
+    pub fn watched(
+        check: impl Fn(&str, &[SourceInput], u32, &Progress) -> Vec<RawDiag> + Send + Sync + 'static,
+        t_check: Duration,
+        t_partial: Duration,
+    ) -> Host {
         Host {
             check: Arc::new(check),
             t_check,
+            t_partial,
         }
     }
 
     pub fn standard() -> Host {
-        Host::new(raw_diagnostics, T_CHECK)
+        let last = Mutex::new(None);
+        Host::watched(
+            move |me, inputs, edition, progress| {
+                raw_diagnostics(&last, me, inputs, edition, progress)
+            },
+            T_CHECK,
+            T_PARTIAL,
+        )
     }
 }
 
@@ -367,47 +434,110 @@ fn e9901(message: String) -> RawDiag {
     (0, 0, Level::Error, "E9901".to_string(), message)
 }
 
+/// Chẩn đoán của CẢ chương trình ⇒ phần của tài liệu `me`.
+fn own_diags(me: &str, all: &[Diagnostic]) -> Vec<RawDiag> {
+    let mut v: Vec<RawDiag> = all
+        .iter()
+        .filter(|d| d.file == me)
+        .map(|d| {
+            (
+                d.span.start as usize,
+                d.span.end as usize,
+                d.level,
+                d.code.as_str().to_string(),
+                std::iter::once(&d.message)
+                    .chain(&d.notes)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+        })
+        .collect();
+    // FB-G2-05 (Gemini R2): lỗi ở tệp KHÁC (vd `std` đồng nạp) có thể dừng pass sớm ⇒ chẩn đoán của chính tài liệu biến mất và IDE báo "0 lỗi" trên mã sai.
+    // Không được im lặng: nêu rõ lỗi chặn đầu tiên ở tệp khác (fail-closed, mức Error).
+    if let Some(d) = all.iter().find(|d| d.file != me && d.level == Level::Error) {
+        v.push(e9901(format!(
+            "chẩn đoán của tài liệu này CÓ THỂ THIẾU: lỗi {} ở tệp `{}` đã chặn kiểm: {}",
+            d.code.as_str(),
+            d.file,
+            d.message
+        )));
+    }
+    v
+}
+
+/// Kết quả của lần kiểm gần nhất, khoá là TOÀN BỘ đầu vào (tên và văn bản từng tệp) cùng edition. So sánh từng byte, không băm:
+/// khoá khớp nghĩa là `pipeline::check` được gọi với đúng đầu vào đó, nên không thể hiện kết quả cũ. Dùng khi một phím làm nhiều
+/// tài liệu cùng gói được kiểm lại, và cho `hover`.
+struct Cached {
+    edition: u32,
+    inputs: Vec<(String, String)>,
+    diags: Vec<Diagnostic>,
+}
+
+struct LspWatch<'a> {
+    me: &'a str,
+    progress: &'a Progress,
+}
+
+impl Watch for LspWatch<'_> {
+    fn cancelled(&self) -> bool {
+        self.progress.cancelled()
+    }
+
+    fn reached(&self, checked: &'static str, unchecked: &'static str, so_far: &[Diagnostic]) {
+        self.progress.report(Partial {
+            checked,
+            unchecked,
+            diags: own_diags(self.me, so_far),
+        });
+    }
+}
+
 /// Chẩn đoán THÔ của chính tài liệu. Lỗi nội bộ của `check` KHÔNG được nuốt: thành chẩn đoán E9901 (FAIL_OPEN_AUDIT G2.1.b).
-fn raw_diagnostics(me: &str, inputs: &[SourceInput], edition: u32) -> Vec<RawDiag> {
+fn raw_diagnostics(
+    last: &Mutex<Option<Cached>>,
+    me: &str,
+    inputs: &[SourceInput],
+    edition: u32,
+    progress: &Progress,
+) -> Vec<RawDiag> {
+    let mut key: Vec<(&str, &str)> = inputs
+        .iter()
+        .map(|i| (i.name.as_str(), i.text.as_str()))
+        .collect();
+    key.sort_unstable();
+    if let Some(c) = lock(last).as_ref()
+        && c.edition == edition
+        && c.inputs
+            .iter()
+            .map(|(n, t)| (n.as_str(), t.as_str()))
+            .eq(key.iter().copied())
+    {
+        return own_diags(me, &c.diags);
+    }
     let opts = Options {
         edition,
         ..Options::default()
     };
-    match check(inputs, &opts) {
+    match check_watched(inputs, &opts, &LspWatch { me, progress }) {
+        // lần kiểm bị huỷ thiếu pass: không phải kết quả, không lưu (máy chủ cũng bỏ nó vì tài liệu đã đổi)
+        Ok(_) if progress.cancelled() => vec![e9901(
+            "lần kiểm này bị huỷ giữa chừng: tài liệu CHƯA được kiểm (không phải 'sạch')".into(),
+        )],
         Ok(res) => {
-            let mut v: Vec<RawDiag> = res
-                .report
-                .diagnostics
-                .iter()
-                .filter(|d| d.file == me)
-                .map(|d| {
-                    (
-                        d.span.start as usize,
-                        d.span.end as usize,
-                        d.level,
-                        d.code.as_str().to_string(),
-                        std::iter::once(&d.message)
-                            .chain(&d.notes)
-                            .cloned()
-                            .collect::<Vec<_>>()
-                            .join("\n"),
-                    )
-                })
-                .collect();
-            // FB-G2-05 (Gemini R2): lỗi ở tệp KHÁC (vd `std` đồng nạp) có thể dừng pass sớm ⇒ chẩn đoán của chính tài liệu biến mất và IDE báo "0 lỗi" trên mã sai.
-            // Không được im lặng: nêu rõ lỗi chặn đầu tiên ở tệp khác (fail-closed, mức Error).
-            if let Some(d) = res
-                .report
-                .diagnostics
-                .iter()
-                .find(|d| d.file != me && d.level == Level::Error)
-            {
-                v.push(e9901(format!(
-                    "chẩn đoán của tài liệu này CÓ THỂ THIẾU: lỗi {} ở tệp `{}` đã chặn kiểm: {}",
-                    d.code.as_str(),
-                    d.file,
-                    d.message
-                )));
+            let diags = res.report.diagnostics;
+            let v = own_diags(me, &diags);
+            // lỗi nội bộ có thể là nhất thời (không tạo được luồng): không lưu
+            if diags.iter().all(|d| d.code.as_str() != "E9901") {
+                *lock(last) = Some(Cached {
+                    edition,
+                    inputs: key
+                        .into_iter()
+                        .map(|(n, t)| (n.to_owned(), t.to_owned()))
+                        .collect(),
+                    diags,
+                });
             }
             v
         }
@@ -454,7 +584,7 @@ fn hover_core(check: &CheckFn, snap: &Snap, line: usize, col: usize) -> Value {
     let Some(off) = offset_of(&snap.text, line, col) else {
         return Value::Null;
     };
-    let hits: Vec<RawDiag> = check(&snap.me, &snap.inputs, snap.edition)
+    let hits: Vec<RawDiag> = check(&snap.me, &snap.inputs, snap.edition, &Progress::default())
         .into_iter()
         .filter(|(s, e, ..)| *s <= off && (off < *e || (*s == *e && off == *s)))
         .collect();
@@ -1386,6 +1516,15 @@ struct Jobs {
 
 impl Jobs {
     fn run<T: Send + 'static>(&self, f: impl FnOnce() -> T + Send + 'static) -> Outcome<T> {
+        self.run_ticking(f, |_| {})
+    }
+
+    /// Như `run`; `tick(đã chờ)` được gọi ít nhất mỗi 50 ms trong lúc chờ.
+    fn run_ticking<T: Send + 'static>(
+        &self,
+        f: impl FnOnce() -> T + Send + 'static,
+        mut tick: impl FnMut(Duration),
+    ) -> Outcome<T> {
         if self.running.fetch_add(1, Ordering::SeqCst) >= MAX_RUNNING_JOBS {
             self.running.fetch_sub(1, Ordering::SeqCst);
             return Outcome::Busy;
@@ -1403,8 +1542,10 @@ impl Jobs {
             self.running.fetch_sub(1, Ordering::SeqCst);
             return Outcome::Failed(format!("không tạo được luồng: {e}"));
         }
-        let deadline = Instant::now() + self.budget;
+        let start = Instant::now();
+        let deadline = start + self.budget;
         loop {
+            tick(start.elapsed());
             if self.quit.load(Ordering::SeqCst) {
                 return Outcome::Cancelled;
             }
@@ -1912,14 +2053,59 @@ fn worker<W: Write>(cx: &Ctx<'_, W>) {
         } = snap;
         let check = Arc::clone(&cx.host.check);
         let secs = cx.host.t_check.as_secs_f64();
-        let raws = match cx.jobs.run(move || check(&me, &inputs, edition)) {
+        let progress = Progress::default();
+        let job = progress.clone();
+        let (mut sent, t_partial) = (0, cx.host.t_partial);
+        let outcome = cx.jobs.run_ticking(
+            move || check(&me, &inputs, edition, &job),
+            |waited| {
+                // tài liệu đã đổi hoặc đã đóng ⇒ kết quả này sẽ bị bỏ: bảo checker dừng ở ranh giới pass kế tiếp
+                if lock(&sh.state).docs.get(&uri).map(|d| d.gen_no) != Some(gen_no) {
+                    progress.cancel();
+                } else if waited >= t_partial
+                    && progress.seq() != sent
+                    && let Some(part) = {
+                        sent = progress.seq();
+                        progress.latest()
+                    }
+                {
+                    let mut diags = part.diags;
+                    diags.push((
+                        0,
+                        0,
+                        Level::Warn,
+                        "E9901".to_string(),
+                        format!(
+                            "đang kiểm tiếp. Đã kiểm: {}. CHƯA kiểm: {} (chưa phải 'sạch')",
+                            part.checked, part.unchecked
+                        ),
+                    ));
+                    let diags = diags.into_iter().map(|d| lsp_diag(&text, d)).collect();
+                    cx.publish(&uri, diags, Some(gen_no));
+                }
+            },
+        );
+        let raws = match outcome {
             Outcome::Done(v) => v,
             Outcome::Failed(m) => vec![e9901(format!(
                 "gritc không kiểm được tài liệu này (lỗi nội bộ): {m}"
             ))],
-            Outcome::Timeout => vec![e9901(format!(
-                "chưa kiểm xong trong ngân sách {secs} s: chẩn đoán của tài liệu này CHƯA CÓ (không phải 'sạch')"
-            ))],
+            Outcome::Timeout => {
+                progress.cancel();
+                match progress.latest() {
+                    Some(part) => {
+                        let mut v = part.diags;
+                        v.push(e9901(format!(
+                            "chưa kiểm xong trong ngân sách {secs} s. Đã kiểm: {}. CHƯA kiểm: {} (không phải 'sạch')",
+                            part.checked, part.unchecked
+                        )));
+                        v
+                    }
+                    None => vec![e9901(format!(
+                        "chưa kiểm xong trong ngân sách {secs} s: chẩn đoán của tài liệu này CHƯA CÓ (không phải 'sạch')"
+                    ))],
+                }
+            }
             Outcome::Busy => vec![e9901(format!(
                 "quá {MAX_RUNNING_JOBS} lần kiểm đang treo: tài liệu này CHƯA được kiểm (không phải 'sạch')"
             ))],

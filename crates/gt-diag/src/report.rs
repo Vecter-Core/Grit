@@ -41,6 +41,12 @@ impl Diagnostics {
     /// Sắp theo (tệp, vị trí, mã, thông điệp), bỏ bản trùng hệt, cắt theo giới hạn theo mức ưu tiên
     /// ICE > Error > Warn > Note (không bao giờ cắt ICE; Error chỉ bị cắt sau khi hết chỗ cho ICE+Error).
     #[must_use]
+    /// Chẩn đoán đã gom TỚI LÚC NÀY (chưa sắp, chưa bỏ trùng): để báo tiến độ giữa chừng, không dùng làm kết quả cuối.
+    #[must_use]
+    pub fn items(&self) -> &[Diagnostic] {
+        &self.items
+    }
+
     pub fn finish(self) -> Report {
         let mut v = self.items;
         v.sort_by(|a, b| {
