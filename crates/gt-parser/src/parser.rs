@@ -46,6 +46,8 @@ pub(crate) struct Parser {
     pub edition: u32,
 }
 
+const SELF_OUTSIDE_IMPL: &str = "`self` chỉ được làm tham số đầu của hàm trong `⊏`/`⊐`";
+
 impl Parser {
     pub fn new(file_id: gt_span::FileId, file: &str, src_len: usize, tokens: Vec<Token>) -> Parser {
         Parser {
@@ -614,15 +616,34 @@ impl Parser {
 
     /// Vòng lặp item dùng chung cho tệp và `▦ { … }`. `in_mod`: dừng ở `}` đóng.
     fn parse_items_until(&mut self, items: &mut Vec<Item>, in_mod: bool) {
+        // Sau một item hỏng, phần còn lại của thân nó không phải item: bỏ qua lặng cho tới từ khoá mở item,
+        // không báo "mong đợi item" cho từng câu lệnh. Chỉ bỏ bớt lỗi dây chuyền: lỗi gốc đã được báo.
+        let mut broken = false;
         loop {
             self.work += 1;
             if self.at_eof() || (in_mod && matches!(self.tok(), TokenKind::RBrace)) {
                 return;
             }
             let before = self.pos;
-            match self.parse_item() {
-                Ok(i) => items.push(i),
-                Err(_) => self.recover_item(),
+            if broken && !Self::is_item_start(self.tok()) {
+                self.recover_item();
+            } else {
+                let reported = self.diags.len();
+                match self.parse_item() {
+                    Ok(i) => items.push(i),
+                    Err(_) => {
+                        // phương thức của `⊏`/`⊐` vừa hỏng lộ ra ngoài thành `ƒ` rời: `self` ở đó là hệ quả
+                        if broken
+                            && self.diags[reported..]
+                                .iter()
+                                .all(|d| d.message == SELF_OUTSIDE_IMPL)
+                        {
+                            self.diags.truncate(reported);
+                        }
+                        broken = true;
+                        self.recover_item();
+                    }
+                }
             }
             if self.pos == before {
                 self.bump();
@@ -867,10 +888,7 @@ impl Parser {
         let kind = if let Some((sk, n)) = self_kind {
             if !(first && self.in_assoc) {
                 let span = self.span_here();
-                return Err(self.error_at(
-                    span,
-                    "`self` chỉ được làm tham số đầu của hàm trong `⊏`/`⊐`".to_string(),
-                ));
+                return Err(self.error_at(span, SELF_OUTSIDE_IMPL.to_string()));
             }
             for _ in 0..n {
                 self.bump();
