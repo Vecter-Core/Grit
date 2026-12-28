@@ -1848,12 +1848,28 @@ fn check_recursive_calls(
     failed
 }
 
+/// Dưới số thân này thì chạy tuần tự (tạo luồng không đáng).
+const PARALLEL_MIN_BODIES: usize = 64;
+
+pub use gt_oblig::driver::ProverFactory;
+
 /// Kiểm điều kiện dừng toàn chương trình. `base` từ `driver::build_prog_info` (hợp đồng, vị từ…).
 pub fn check_termination(
     t: &TypesOutput,
     m: &MirOutput,
     base: &ProgInfo,
     prover: &mut (dyn Prover + Send),
+) -> TermOutput {
+    check_termination_with(t, m, base, prover, None)
+}
+
+/// Như [`check_termination`], phân tích các thân trên nhiều luồng khi có `provers` và chương trình đủ lớn. Kết quả giống hệt bản tuần tự.
+pub fn check_termination_with(
+    t: &TypesOutput,
+    m: &MirOutput,
+    base: &ProgInfo,
+    prover: &mut (dyn Prover + Send),
+    provers: Option<&ProverFactory>,
 ) -> TermOutput {
     let mut bag = Diagnostics::new(LIMIT);
     let mut fns: BTreeMap<NodeId, &FnItem> = BTreeMap::new();
@@ -2236,11 +2252,38 @@ pub fn check_termination(
     }
 
     // ---- phân tích + gom kết quả ----
-    let mut per_body = Vec::new();
-    for b in &bodies {
+    // M8 chỉ đọc nghĩa vụ biến thể: của vòng lặp (`info.loops`) và của lời gọi đệ quy (`info.scc`). Thân không có cả hai thì không
+    // phân tích lại (M7 đã phân tích rồi); vẫn giữ một mục rỗng vì `check_recursive_calls` đánh chỉ số song song với `bodies`.
+    let mut per_body: Vec<BodyReport> = bodies
+        .iter()
+        .map(|b| BodyReport {
+            key: b.key.clone(),
+            ..BodyReport::default()
+        })
+        .collect();
+    let jobs: Vec<usize> = (0..bodies.len())
+        .filter(|&i| {
+            info.loops.contains_key(&bodies[i].key) || info.scc.contains_key(&bodies[i].node)
+        })
+        .collect();
+    let analyze = |b: &Body, prover: &mut (dyn Prover + Send)| {
         let mut rep = analyze_body(b, &info, prover);
         retry_with_named_call_results(b, &info, prover, &mut rep);
-        per_body.push(rep);
+        rep
+    };
+    if let Some(make) =
+        provers.filter(|_| jobs.len() >= PARALLEL_MIN_BODIES && gt_stack::parallel_allowed())
+    {
+        let reps = gt_stack::map_parallel(jobs.len(), make, |k, prover| {
+            analyze(bodies[jobs[k]], &mut **prover)
+        });
+        for (&i, rep) in jobs.iter().zip(reps) {
+            per_body[i] = rep;
+        }
+    } else {
+        for &i in &jobs {
+            per_body[i] = analyze(bodies[i], prover);
+        }
     }
     let mut proved = 0usize;
     let mut split_reports: BTreeMap<String, Option<(BodyReport, BTreeSet<u32>)>> = BTreeMap::new();

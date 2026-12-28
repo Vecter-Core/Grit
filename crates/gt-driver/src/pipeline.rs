@@ -6,7 +6,7 @@ use crate::verdict::{Verdict, decide};
 use gt_diag::{Code, Diagnostic, Diagnostics, Report};
 use gt_kernel::CertifiedProver;
 use gt_mir::MirOutput;
-use gt_oblig::driver::{Checks, OblOutput, analyze_program_cross, build_prog_info};
+use gt_oblig::driver::{Checks, OblOutput, analyze_program_parallel, build_prog_info};
 use gt_oblig::prover::ZoneProver;
 use gt_resolve::{Prelude, SourceInput};
 use gt_secrets::Allowed;
@@ -458,12 +458,13 @@ fn run_passes(
     let checks = opts.checks;
     let obl = run.stage("m7.obligations", || {
         // Giai đoạn 2 (ADR-P2-04): zone như Phase 1; khi zone "Unknown" ⇒ chứng chỉ Farkas, CHỈ tính khi kernel chấp nhận
-        analyze_program_cross(
+        analyze_program_parallel(
             &t,
             &m,
             &mut kernel_prover(),
             checks,
             Some(&crate::crosscheck::confirm),
+            Some(&|| Box::new(kernel_prover())),
         )
     });
     if let Some(o) = &obl {
@@ -490,7 +491,13 @@ fn run_passes(
                 &built
             }
         };
-        let o = gt_term::check_termination(&t, &m, info, &mut kernel_prover());
+        let o = gt_term::check_termination_with(
+            &t,
+            &m,
+            info,
+            &mut kernel_prover(),
+            Some(&|| Box::new(kernel_prover())),
+        );
         if ranking
             && o.report
                 .diagnostics
