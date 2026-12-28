@@ -59,10 +59,8 @@ enum NodeSlot {
 /// `a` là kiểu đầu đề của impl, `b` là kiểu đang tra. Một kiểu có tên không bao giờ hợp nhất được với kiểu có tên khác hay với một tham số
 /// kiểu (cứng trong thân generic): loại sớm, khỏi thử từng impl (bậc hai theo số impl).
 pub(crate) fn heads_differ(a: &Ty, b: &Ty) -> bool {
-    match (a, b) {
-        (Ty::Adt(x, _), Ty::Adt(y, _)) => x != y,
-        _ => matches!((a, b), (Ty::Adt(..), Ty::Param(_))),
-    }
+    matches!((a, b), (Ty::Adt(x, _), Ty::Adt(y, _)) if x != y)
+        || matches!((a, b), (Ty::Adt(..), Ty::Param(_)))
 }
 
 /// Các trường cần glue của một struct/tuple/biến thể: (chỉ số trường, kiểu trường, glue), theo thứ tự khai báo.

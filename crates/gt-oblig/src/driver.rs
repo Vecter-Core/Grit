@@ -1111,7 +1111,12 @@ fn prog_info(t: &TypesOutput, m: &MirOutput, impure: &BTreeSet<NodeId>) -> ProgI
     let trait_member: BTreeSet<gt_ast::NodeId> = t
         .bodies
         .iter()
-        .filter(|br| br.impl_node.is_some_and(|n| trait_impls.contains(&n)))
+        .filter(|br| {
+            br.impl_node.is_some_and(|n| {
+                // chỉ thành viên của `⊐ Trait for T`
+                trait_impls.contains(&n)
+            })
+        })
         .map(|br| br.node)
         .collect();
     // gt_entry gọi main không kiểm ⊳. Khớp find_main của runner và LLVM.

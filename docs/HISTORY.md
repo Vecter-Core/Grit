@@ -1322,3 +1322,8 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - Fuzz, mọi phiên exit 0, không artifact: đích `lex` 3 × 15 phút 2 410 374 lượt; `parse` 3 × 15 phút 630 814 lượt; `lsp_frame` 2 × 15 phút 1 312 435 lượt.
 - So `check --json` của `37a2fc0a` và `d18cb294` (PR 73) trên 16 370 lượt: khác 0.
 - So `check --json` của `d18cb294` và `f10fc614` (PR 74) trên 16 370 lượt: khác 0.
+
+## 2026-12-28 — `check` chương trình lớn (FB-BIGPROJ-1) và hằng `□` (FB-CONSTPROVE-1)
+
+- `check` bản release, 5 000 / 20 000 / 50 000 dòng: 1,3 / 5,5 / 16,5 s trước, 1,1 / 4,6 / 12,5 s sau (M8 dùng lại `ProgInfo` của M7; tra phương thức theo tên). 1 952 tệp `.gt`, hai edition: `check --json` giống hệt.
+- Hằng `□` (ADR-M7-CONST): 3 900 chương trình viết hằng và viết số cho cùng phán quyết; số đo ở FIELD_BUGS.
