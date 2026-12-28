@@ -1340,3 +1340,9 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - `field_facts_oracle` 100 000 qua (61 747/38 253/26 969, 8 583 s); `post_paths_oracle` 500 000 qua (179 908/291 421, 5 105 s); fuzz đích `check` 8 × 15 phút: 37 098 lượt, mọi phiên exit 0, không artifact mới.
 - So `check --json` của `f10fc614` và `1c5d5373` (ADR-M7-CONST, FB-BIGPROJ-1) trên 16 370 lượt cả hai edition: không lượt nào đổi mã thoát hay tập mã E/W/S. 6 338 lượt khác nội dung JSON; mẫu đã xem là bớt `E0101` dây chuyền và bớt ghi chú `N0602` (hằng được coi như số).
 - So `check --json` của `1c5d5373` và `7b26ee02` (PR 77) trên 16 372 lượt cả hai edition: khác mã/mã thoát đúng 1 tệp, `tests/fail/E0319_f32_type.gt` (bản cũ nhận, bản mới E0319, chủ ý).
+
+## 2026-12-28 — lô sau PR 77 (chuỗi `□`, `fmt` khối lồng, bản đổ MIR, lời báo)
+
+- Sửa: FB-CONSTCHAIN-1, FB-FMTNEST-1, FB-MIRDUMP-1; năm lời báo người mới hay vấp; ghi FB-IMPLLT-1 (`collect.rs`, chưa sửa).
+- Trên 5ee5ba18: clippy sạch, `cargo test --workspace` 417 nhóm xanh, exit=0. Sau đó thêm sửa lời báo: clippy sạch, `gt-types`, `gt-resolve`, `gt-borrowck` exit=0;
+  `gt-driver` chạy trên bản lời báo đầu, không test nào đỏ ngoài ba test ở ba gói kia. CHƯA KIỂM toàn bộ suite trên commit cuối (để CI).
