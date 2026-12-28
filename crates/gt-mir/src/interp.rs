@@ -180,6 +180,11 @@ impl<'a> Interp<'a> {
         out
     }
 
+    /// Bỏ khung dở dang sau một lần tính thất bại; bộ nhớ đệm `□` giữ nguyên.
+    pub(crate) fn reset_frames(&mut self) {
+        self.frames.truncate(1);
+    }
+
     pub fn call_key(&mut self, key: &str, args: Vec<V>) -> Outcome {
         let Some(b) = self.mir.body(key) else {
             return Outcome::Bug(format!("không có thân {key}"));

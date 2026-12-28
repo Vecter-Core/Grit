@@ -11,10 +11,11 @@ use gt_types::{Ty, TypesOutput};
 use std::collections::BTreeMap;
 
 const FUEL: u64 = 100_000;
-/// Chuỗi hằng dùng hằng sâu hơn mức này thì không tính (bộ thông dịch cũng giới hạn độ sâu khung).
-const MAX_CHAIN: usize = 128;
 
 /// Nút của `□` → giá trị.
+///
+/// Hằng được tính theo thứ tự PHỤ THUỘC (cái được nhắc trước), nên bộ thông dịch không đệ quy theo độ dài chuỗi và kết quả không phụ thuộc
+/// thứ tự khai báo.
 #[must_use]
 pub fn const_values(mir: &MirOutput, t: &TypesOutput) -> BTreeMap<NodeId, Const> {
     let consts: BTreeMap<NodeId, &Body> = mir
@@ -23,7 +24,7 @@ pub fn const_values(mir: &MirOutput, t: &TypesOutput) -> BTreeMap<NodeId, Const>
         .filter(|b| b.kind == BodyKind::Const)
         .map(|b| (b.node, b))
         .collect();
-    let mut eligible = BTreeMap::new();
+    let mut pure = BTreeMap::new();
     let mut out = BTreeMap::new();
     let mut run = Interp::new(mir, FUEL).with_types(t);
     for (node, b) in &consts {
@@ -31,21 +32,24 @@ pub fn const_values(mir: &MirOutput, t: &TypesOutput) -> BTreeMap<NodeId, Const>
             b.locals.first().map(|l| &l.ty),
             Some(Ty::Int(_) | Ty::Bool | Ty::Char)
         );
-        if !scalar || !is_pure(&consts, *node, 0, &mut eligible) {
+        if !scalar {
             continue;
         }
-        let value = match run.eval_const(b, FUEL) {
-            Outcome::Value(V::Int(v, ty)) => Some(crate::build::expr::int_const(v, ty)),
-            Outcome::Value(V::Bool(x)) => Some(Const::Bool(x)),
-            Outcome::Value(V::Char(c)) => Some(Const::Char(c)),
-            // abort giữa chừng để lại khung dở dang: dùng máy mới cho hằng sau
-            _ => {
-                run = Interp::new(mir, FUEL).with_types(t);
-                None
+        for (dep, body) in pure_in_dependency_order(&consts, *node, &mut pure) {
+            let value = match run.eval_const(body, FUEL) {
+                Outcome::Value(V::Int(v, ty)) => Some(crate::build::expr::int_const(v, ty)),
+                Outcome::Value(V::Bool(x)) => Some(Const::Bool(x)),
+                Outcome::Value(V::Char(c)) => Some(Const::Char(c)),
+                Outcome::Value(_) => None,
+                // abort giữa chừng để lại khung dở dang: bỏ khung, giữ bộ nhớ đệm các hằng đã tính
+                _ => {
+                    run.reset_frames();
+                    None
+                }
+            };
+            if let Some(c) = value {
+                out.insert(dep, c);
             }
-        };
-        if let Some(c) = value {
-            out.insert(*node, c);
         }
     }
     out
@@ -93,30 +97,48 @@ pub(crate) fn inline(bodies: &mut [Body], values: &BTreeMap<NodeId, Const>) {
     }
 }
 
-/// Thân chỉ tính toán: không gọi hàm, không drop, và chỉ nhắc `□` cũng như vậy. Gọi hàm bị loại vì có thể có hiệu ứng.
-fn is_pure(
-    consts: &BTreeMap<NodeId, &Body>,
-    node: NodeId,
-    depth: usize,
-    memo: &mut BTreeMap<NodeId, bool>,
-) -> bool {
-    if let Some(&known) = memo.get(&node) {
-        return known;
+/// `root` và các hằng nó nhắc (bắc cầu) chưa xét, cái được nhắc đứng TRƯỚC; chỉ gồm thân thuần. Duyệt bằng ngăn xếp riêng, không đệ quy.
+/// `pure` nhớ phán quyết; một nút đang xét mang `false`, nên vòng phụ thuộc không bao giờ thành thuần.
+fn pure_in_dependency_order<'a>(
+    consts: &BTreeMap<NodeId, &'a Body>,
+    root: NodeId,
+    pure: &mut BTreeMap<NodeId, bool>,
+) -> Vec<(NodeId, &'a Body)> {
+    let mut order = Vec::new();
+    let mut stack = vec![(root, false)];
+    while let Some((node, deps_done)) = stack.pop() {
+        let Some(&b) = consts.get(&node) else {
+            continue;
+        };
+        if !deps_done {
+            if pure.contains_key(&node) {
+                continue;
+            }
+            pure.insert(node, false);
+            stack.push((node, true));
+            if let Some(deps) = mentioned(b) {
+                stack.extend(deps.into_iter().map(|d| (d, false)));
+            }
+        } else if let Some(deps) = mentioned(b)
+            && deps.iter().all(|d| pure.get(d) == Some(&true))
+        {
+            pure.insert(node, true);
+            order.push((node, b));
+        }
     }
-    let Some(b) = consts.get(&node) else {
-        return false;
+    order
+}
+
+/// Các `□` mà thân nhắc tới; `None` nếu thân không chỉ tính toán: gọi hàm (có thể có hiệu ứng), drop, hoặc dùng hàm làm giá trị.
+fn mentioned(b: &Body) -> Option<Vec<NodeId>> {
+    let mut deps = Vec::new();
+    let mut ok = true;
+    let mut operand = |o: &Operand| match o {
+        Operand::Const(Const::Item { node, .. }) => deps.push(*node),
+        Operand::Const(Const::FnItem { .. }) => ok = false,
+        _ => {}
     };
-    if depth >= MAX_CHAIN {
-        return false;
-    }
-    // đang xét: gặp lại nghĩa là vòng phụ thuộc
-    memo.insert(node, false);
-    let mut pure = true;
-    let operand = |o: &Operand, memo: &mut BTreeMap<NodeId, bool>| match o {
-        Operand::Const(Const::Item { node, .. }) => is_pure(consts, *node, depth + 1, memo),
-        Operand::Const(Const::FnItem { .. }) => false,
-        _ => true,
-    };
+    let mut called = false;
     for block in &b.blocks {
         for s in &block.statements {
             let StatementKind::Assign(_, rv) = &s.kind else {
@@ -127,31 +149,24 @@ fn is_pure(
                 | Rvalue::Repeat(o, _)
                 | Rvalue::Cast(o, _)
                 | Rvalue::CastFits(o, _)
-                | Rvalue::UnaryOp(_, o) => pure &= operand(o, memo),
+                | Rvalue::UnaryOp(_, o) => operand(o),
                 Rvalue::BinaryOp(_, a, c) | Rvalue::CheckedBinaryOp(_, a, c) => {
-                    pure &= operand(a, memo);
-                    pure &= operand(c, memo);
+                    operand(a);
+                    operand(c);
                 }
-                Rvalue::Aggregate(_, v) => {
-                    for o in v {
-                        pure &= operand(o, memo);
-                    }
-                }
+                Rvalue::Aggregate(_, v) => v.iter().for_each(&mut operand),
                 Rvalue::Ref(..) | Rvalue::Len(_) | Rvalue::Discriminant(_) => {}
             }
         }
         match block.terminator.as_ref().map(|t| &t.kind) {
             Some(
                 TerminatorKind::SwitchInt { discr: o, .. } | TerminatorKind::Assert { cond: o, .. },
-            ) => {
-                pure &= operand(o, memo);
-            }
+            ) => operand(o),
             Some(
                 TerminatorKind::Goto(..) | TerminatorKind::Return | TerminatorKind::Unreachable,
             ) => {}
-            Some(TerminatorKind::Call { .. } | TerminatorKind::Drop { .. }) | None => pure = false,
+            Some(TerminatorKind::Call { .. } | TerminatorKind::Drop { .. }) | None => called = true,
         }
     }
-    memo.insert(node, pure);
-    pure
+    (ok && !called).then_some(deps)
 }

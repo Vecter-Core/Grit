@@ -1886,3 +1886,17 @@ Khác rustc (rustc huỷ tạm vế trái của `&&` ngay sau vế trái); spec 
 - **§3 N0301** (mẫu thừa, còn [ĐỀ XUẤT]): chưa phát ghi chú (câu hỏi Q6 đang chờ).
 - **§21:** compiler nhận `i ← i * 2` không cần `↓`, rộng hơn câu chữ "bước hằng" (M8 mở rộng sau; spec chưa cập nhật).
 
+
+
+## FB-CONSTFUEL-1 — nhiên liệu tính hằng `□` dùng chung cả chương trình (2026-12-28, đã sửa)
+
+Sau ADR-M7-CONST, mọi `□` chia chung một hạn mức 100.000 bước: hằng đứng sau các hằng tốn kém bị coi là chưa biết (phán quyết phụ thuộc thứ tự
+khai báo, check ở lại lúc chạy). Không nhận sai. Sửa: hạn mức theo từng hằng, kết quả nhớ đệm (`Interp::eval_const`); 40.000 hằng `check` từ 33 s về
+22 s (bằng lúc chưa hạ hằng). Test `const_as_literal.rs::evaluation_fuel_is_per_constant_not_shared_across_the_program`.
+
+## FB-CONSTCHAIN-1 — chuỗi `□` dài làm thông dịch thoát 71 (2026-12-28, sửa phần số nguyên/`bool`/`char`)
+
+`run --backend=interpreter` đệ quy theo độ dài chuỗi hằng và giới hạn 200 khung, nên chuỗi trên khoảng 200 thoát 71 trong khi LLVM chạy đúng
+(trước khi hạ hằng: mọi chuỗi; sau ADR-M7-CONST: chuỗi khai báo ngược, vì chỗ sâu hơn 128 không được hạ). Nay hằng vô hướng được tính theo thứ
+tự phụ thuộc, không giới hạn độ dài và không phụ thuộc thứ tự khai báo. CÒN: chuỗi hằng KHÔNG vô hướng (tuple, mảng, struct) trên 200 mắt vẫn
+thoát 71 ở thông dịch (giới hạn bộ chạy, mã đúng như spec §27, không ra kết quả sai).

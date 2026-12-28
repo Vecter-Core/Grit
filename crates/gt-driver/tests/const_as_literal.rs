@@ -233,3 +233,29 @@ fn evaluation_fuel_is_per_constant_not_shared_across_the_program() {
         Vec::<String>::new()
     );
 }
+
+/// Chuỗi hằng dài khai báo NGƯỢC (hằng dùng đứng trước hằng được dùng) phải tính ra số như khai báo xuôi. Trước đây chỗ sâu hơn 128 mắt
+/// không được hạ, và `run --backend=interpreter` thoát 71 ("đệ quy quá sâu") trong khi LLVM chạy đúng.
+#[test]
+fn a_long_constant_chain_does_not_depend_on_declaration_order() {
+    let mut consts = String::new();
+    for i in (1..1000).rev() {
+        consts.push_str(&format!("□ C{i}: u64 ≔ C{} + 1u64;\n", i - 1));
+    }
+    consts.push_str("□ C0: u64 ≔ 0u64;\n");
+    let program = format!(
+        "{consts}{}",
+        main_with("a ≔ [1u64; 1000]; a[C999 as usize] +% C999")
+    );
+    assert_eq!(codes(&program), Vec::<String>::new());
+    let file = std::env::temp_dir().join(format!("grit_chain_{}.gt", std::process::id()));
+    std::fs::write(&file, program).expect("ghi");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_gritc"))
+        .args(["run", "--edition=2", "--backend=interpreter"])
+        .arg(&file)
+        .output()
+        .expect("chạy gritc");
+    let _ = std::fs::remove_file(&file);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("main trả về Int(1000, U64)"), "{out:?}");
+}
