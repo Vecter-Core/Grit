@@ -1328,7 +1328,7 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - `check` bản release, 5 000 / 20 000 / 50 000 dòng: 1,3 / 5,5 / 16,5 s trước, 1,1 / 4,6 / 12,5 s sau (M8 dùng lại `ProgInfo` của M7; tra phương thức theo tên). 1 952 tệp `.gt`, hai edition: `check --json` giống hệt.
 - Hằng `□` (ADR-M7-CONST): 3 900 chương trình viết hằng và viết số cho cùng phán quyết; số đo ở FIELD_BUGS.
 
-## 2026-12-28 — LSP ở dự án lớn, FB-HINT-1, FB-CONSTFUEL-1, FB-COND-TEMP-1
+## 2026-12-28 — LSP ở dự án lớn, FB-HINT-1, FB-CONSTFUEL-2, FB-COND-TEMP-1
 
 - LSP, 50 000 dòng: trước đây sau 10 s chỉ có `E9901`; nay phần đã kiểm (kèm "CHƯA kiểm: …") hiện sau khoảng 1,5 đến 2 s. Lỗi tên gõ giữa lúc đang kiểm hiện sau 0,5 s (trước 7,9 s). Ngân sách giữ 10 s.
 - `hover` dùng lại chẩn đoán đã publish (50 000 dòng: trước đây trả rỗng sau 10 s); `documentSymbol` bỏ mục module rỗng.

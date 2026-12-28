@@ -1863,7 +1863,7 @@ Dò bằng cách áp chính gợi ý rồi kiểm lại (5.000 tệp gõ sai m�
 cần giá trị (`sel`, E0313 nếu làm theo), và theo mã, nêu phương thức chỉ cài cho đối số kiểu khác. Một struct 2.000 trường với 2.000 tên
 sai làm `check` từ 0,35 s lên 3,9 s (nay 1,4 s). Không đổi phán quyết, chỉ đổi câu chữ.
 
-## FB-CONSTFUEL-1 — nhiên liệu tính hằng `□` dùng chung cả chương trình (2026-12-28, đã sửa)
+## FB-CONSTFUEL-2 — nhiên liệu tính hằng `□` dùng chung cả chương trình (2026-12-28, đã sửa)
 
 Sau ADR-M7-CONST, mọi `□` chia chung một hạn mức 100.000 bước: hằng đứng sau các hằng tốn kém bị coi là chưa biết (phán quyết phụ thuộc thứ tự
 khai báo, check ở lại lúc chạy). Không nhận sai. Sửa: hạn mức theo từng hằng, kết quả nhớ đệm (`Interp::eval_const`); 40.000 hằng `check` từ 33 s về
