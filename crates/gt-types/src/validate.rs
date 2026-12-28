@@ -3,6 +3,7 @@ use crate::collect::{AdtKind, Env, FnSigInfo, ImplDef, Lang};
 use crate::infer::InferCtx;
 use crate::traits::{fresh_args, subst_with};
 use crate::ty::{ParamId, SELF_INDEX, Ty};
+use gt_ast::SelfKind;
 
 impl Env<'_> {
     pub(crate) fn validate_impls(&mut self) {
@@ -104,12 +105,19 @@ impl Env<'_> {
                 }
                 Some(m) => {
                     if !self.sig_matches(t, m, td.node, &imp.self_ty) {
-                        let sname = self.render_sig(m);
+                        let (want, got) = (self.render_sig(t), self.render_sig(m));
+                        // `Self` của trait và kiểu đang cài in khác tên: so sau khi thế
+                        let same = want.replace("Self", &imp.self_ty.render(self.defs())) == got;
+                        let note = if same {
+                            "; hai chữ ký khác nhau ở tham số kiểu hoặc ràng buộc của nó"
+                        } else {
+                            ""
+                        };
                         self.err(
                             "E0311",
                             m.node,
                             m.span,
-                            format!("hàm `{}` trong `⊐ {tname}` không khớp chữ ký của trait (nhận được `{sname}`)", m.name),
+                            format!("hàm `{}` trong `⊐ {tname}` không khớp chữ ký của trait (trait khai `{want}`, nhận được `{got}`{note})", m.name),
                         );
                     } else if !self.regions_compatible(t.node, m) {
                         self.err(
@@ -325,7 +333,15 @@ impl Env<'_> {
     }
 
     fn render_sig(&self, m: &FnSigInfo) -> String {
-        let ps: Vec<String> = m.params.iter().map(|p| p.render(self.defs())).collect();
+        let receiver = m.self_kind.map(|k| match k {
+            SelfKind::Value => "self".to_string(),
+            SelfKind::Ref => "&self".to_string(),
+            SelfKind::RefMut => "&!self".to_string(),
+        });
+        let ps: Vec<String> = receiver
+            .into_iter()
+            .chain(m.params.iter().map(|p| p.render(self.defs())))
+            .collect();
         format!(
             "ƒ {}({}) → {}",
             m.name,

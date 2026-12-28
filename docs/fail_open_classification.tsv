@@ -705,3 +705,5 @@ crates/gt-types/src/validate.rs	780	is_some_and	AN TOÀN		đứng sau `!`: khôn
 crates/gt-types/src/validate.rs	785	is_some_and	AN TOÀN		vế của `!imp.trait_ref…`: thiếu trait/thành viên ⇒ `return false` ⇒ E0901 (từ chối)	.is_some_and(|td| {
 crates/gt-types/src/validate.rs	800	_ =>	AN TOÀN		ép kiểu ngoài kiểu nguyên thuỷ ⇒ ghi dạng chưa đối chiếu được và trả false ⇒ E0901 (từ chối)	_ => {
 crates/gt-types/src/validate.rs	821	_ =>	AN TOÀN		một bên có đầu mút, bên kia không ⇒ khoảng khác nhau ⇒ false ⇒ E0901 (từ chối)	_ => false,
+crates/gt-types/src/traits.rs	153	is_some_and	AN TOÀN		chỉ chọn lời nhắc của E0309 đã phát; None thì không có gợi ý	let fn_field = self.db.adts.get(d).is_some_and(|a| {
+crates/gt-types/src/check/mod.rs	894	unwrap_or	AN TOÀN		chỉ bỏ tiền tố trong chữ của E0309 đã phát; không có tiền tố thì in nguyên	let tn = path.strip_prefix("$prelude::").unwrap_or(path).to_string();

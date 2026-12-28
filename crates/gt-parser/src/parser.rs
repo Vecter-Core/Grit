@@ -345,6 +345,24 @@ impl Parser {
                 "thay `&mut` bằng `&!`, ví dụ `&!T` hoặc `&!x`".into(),
             );
         }
+        // cách viết kiểu của Rust: từ khoá đứng ngay trước chỗ lỗi đã được đọc như một tên
+        let before = previous.last().map(|t| &t.kind);
+        let rust_type = match (before, self.tok()) {
+            (Some(Ident(w)), Ident(_)) if w == "dyn" => {
+                "không có `dyn`: trait chỉ dùng tĩnh, viết `<T: Trait>`"
+            }
+            (Some(Ident(w)), Ident(_)) if w == "impl" => {
+                "không có `impl Trait`: viết `<T: Trait>` rồi dùng `&T`"
+            }
+            (Some(Ident(w)), LParen) if w == "fn" => "kiểu hàm viết `ƒ(A) → B ! ∅`",
+            (_, Ident(w)) if w == "type" && what.starts_with('`') && what.contains('ƒ') => {
+                "không có kiểu kết hợp trong `⊏`/`⊐`"
+            }
+            _ => "",
+        };
+        if !rust_type.is_empty() {
+            return self.error_at(self.span_here(), format!("gặp {found}: {rust_type}"));
+        }
         if what == "`{`"
             && let [
                 ..,
@@ -382,7 +400,7 @@ impl Parser {
             LBracket if matches!(previous.last().map(|t| &t.kind), Some(Hash)) => {
                 "bỏ `#[derive(...)]`, viết phương thức trong `⊐ T { … }`"
             }
-            Ident(w) if w == "where" && what.starts_with("`!`") => {
+            Ident(w) if w == "where" && (what.starts_with("`!`") || what == "`{`") => {
                 "đặt ràng buộc ngay trên tham số kiểu `<T: A>`"
             }
             Pre | Post if what.starts_with("`!`") => {
