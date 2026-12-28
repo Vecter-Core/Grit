@@ -216,3 +216,14 @@ fn a_rejected_variant_is_not_also_reported_as_missing() {
     assert_eq!(codes, ["E0702", "E0703"], "{d:?}");
     assert!(d[1].1.contains("`main::g`"), "{d:?}");
 }
+
+#[test]
+fn an_infinite_loop_with_a_variant_still_needs_the_div_effect() {
+    rejected_with(
+        "ƒ f(n: u32) ! ∅ { μi ≔ n; ⟳ ↓ i { ⎇ i == 0u32 { ⊠; } i ← i - 1u32; } }",
+        "E0701",
+        "cần hiệu ứng `div`",
+    );
+    // gợi ý của lời báo phải biên dịch được
+    accepted("ƒ f(n: u32) ! {div} { μi ≔ n; ⟳ ↓ i { ⎇ i == 0u32 { ⊠; } i ← i - 1u32; } }");
+}

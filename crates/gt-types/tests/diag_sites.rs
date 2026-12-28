@@ -254,3 +254,51 @@ fn types_and_impls_written_wrongly() {
         "trùng hàm `a`",
     );
 }
+
+#[test]
+fn a_type_that_is_not_known_yet_where_it_is_needed() {
+    let head = "ƒ f() ! ∅ { g ≔ Option::None; y ≔ ";
+    one(
+        &format!("{head}§*g.unwrap(); }}"),
+        "E0301",
+        "có kiểu chưa biết",
+    );
+    one(
+        &format!("{head}§g.unwrap().x; }}"),
+        "E0301",
+        "chưa đủ thông tin để truy cập trường",
+    );
+    one(
+        &format!("{head}g.unwrap().§len(); }}"),
+        "E0301",
+        "chưa đủ thông tin để chọn phương thức",
+    );
+}
+
+#[test]
+fn braces_on_something_that_is_not_a_struct() {
+    one(
+        "ƒ g() ! ∅ { }\nƒ f() ! ∅ { x ≔ §g { a: 1u8 }; }",
+        "E0301",
+        "cần tên một struct",
+    );
+    one(
+        "⊔ E { A }\nƒ f() ! ∅ { x ≔ §E { a: 1u8 }; }",
+        "E0301",
+        "cần struct, không phải enum",
+    );
+    one(
+        "⊔ E { A }\nƒ f(e: E) ! ∅ { ⌥ e { §E { a } ↦ {}, _ ↦ {} } }",
+        "E0301",
+        "cần struct, không phải enum",
+    );
+}
+
+#[test]
+fn the_self_type_in_a_value_path_outside_an_impl() {
+    one(
+        "ƒ f() ! ∅ { §Self::a(); }",
+        "E0201",
+        "chỉ dùng được bên trong",
+    );
+}
