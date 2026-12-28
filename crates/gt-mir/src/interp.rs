@@ -180,6 +180,18 @@ impl<'a> Interp<'a> {
         out
     }
 
+    /// Trước khi chạy: tính sẵn các `□` thuần thuộc chuỗi quá sâu. Hằng tính không ra (abort, hết nhiên liệu) để nguyên, lúc dùng tính lại như
+    /// thường. Nhiên liệu của chương trình không đổi.
+    pub fn prime_deep_consts(&mut self) {
+        let fuel = self.fuel;
+        for b in crate::const_values::deep_consts(self.mir) {
+            if !matches!(self.eval_const(b, fuel), Outcome::Value(_)) {
+                self.reset_frames();
+            }
+        }
+        self.fuel = fuel;
+    }
+
     /// Bỏ khung dở dang sau một lần tính thất bại; bộ nhớ đệm `□` giữ nguyên.
     pub(crate) fn reset_frames(&mut self) {
         self.frames.truncate(1);

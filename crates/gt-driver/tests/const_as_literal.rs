@@ -259,3 +259,28 @@ fn a_long_constant_chain_does_not_depend_on_declaration_order() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("main trả về Int(1000, U64)"), "{out:?}");
 }
+
+/// Như trên cho hằng KHÔNG vô hướng (tuple, mảng, struct): chúng không được hạ thành số, bộ thông dịch tính trước theo thứ tự phụ thuộc.
+#[test]
+fn a_long_chain_of_aggregate_constants_runs_in_the_interpreter() {
+    let mut consts = String::from("▢ S { v: u64 }\n");
+    for i in (1..600).rev() {
+        let p = i - 1;
+        match i % 3 {
+            0 => consts.push_str(&format!("□ C{i}: (u64, u64) ≔ (C{p}.v + 1u64, 0u64);\n")),
+            1 => consts.push_str(&format!("□ C{i}: [u64; 2] ≔ [C{p}.0 + 1u64, 0u64];\n")),
+            _ => consts.push_str(&format!("□ C{i}: S ≔ S {{ v: C{p}[0] + 1u64 }};\n")),
+        }
+    }
+    consts.push_str("□ C0: (u64, u64) ≔ (0u64, 0u64);\n");
+    let file = std::env::temp_dir().join(format!("grit_aggchain_{}.gt", std::process::id()));
+    std::fs::write(&file, format!("{consts}{}", main_with("C599.v"))).expect("ghi");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_gritc"))
+        .args(["run", "--edition=2", "--backend=interpreter"])
+        .arg(&file)
+        .output()
+        .expect("chạy gritc");
+    let _ = std::fs::remove_file(&file);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("main trả về Int(599, U64)"), "{out:?}");
+}

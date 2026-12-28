@@ -1898,5 +1898,5 @@ khai báo, check ở lại lúc chạy). Không nhận sai. Sửa: hạn mức t
 
 `run --backend=interpreter` đệ quy theo độ dài chuỗi hằng và giới hạn 200 khung, nên chuỗi trên khoảng 200 thoát 71 trong khi LLVM chạy đúng
 (trước khi hạ hằng: mọi chuỗi; sau ADR-M7-CONST: chuỗi khai báo ngược, vì chỗ sâu hơn 128 không được hạ). Nay hằng vô hướng được tính theo thứ
-tự phụ thuộc, không giới hạn độ dài và không phụ thuộc thứ tự khai báo. CÒN: chuỗi hằng KHÔNG vô hướng (tuple, mảng, struct) trên 200 mắt vẫn
-thoát 71 ở thông dịch (giới hạn bộ chạy, mã đúng như spec §27, không ra kết quả sai).
+tự phụ thuộc, không giới hạn độ dài và không phụ thuộc thứ tự khai báo.
+Hằng KHÔNG vô hướng (tuple, mảng, struct): `gritc run` tính trước các chuỗi sâu hơn 100 theo cùng thứ tự (`Interp::prime_deep_consts`).

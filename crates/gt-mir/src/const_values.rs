@@ -8,7 +8,7 @@ use crate::interp::{Interp, Outcome, V};
 use crate::mir::{Body, BodyKind, Const, Operand, Rvalue, StatementKind, TerminatorKind};
 use gt_ast::NodeId;
 use gt_types::{Ty, TypesOutput};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const FUEL: u64 = 100_000;
 
@@ -53,6 +53,43 @@ pub fn const_values(mir: &MirOutput, t: &TypesOutput) -> BTreeMap<NodeId, Const>
         }
     }
     out
+}
+
+/// Chuỗi `□` sâu hơn mức này thì bộ thông dịch tính trước theo thứ tự phụ thuộc (giới hạn khung của nó là 200).
+const PRIME_DEPTH: usize = 100;
+
+/// Các thân `□` phải tính trước khi chạy để bộ thông dịch không đệ quy theo độ dài chuỗi: các mắt sâu hơn [`PRIME_DEPTH`] và mọi thứ chúng
+/// nhắc, cái được nhắc đứng trước. Rỗng với chương trình thường.
+pub(crate) fn deep_consts(mir: &MirOutput) -> Vec<&Body> {
+    let consts: BTreeMap<NodeId, &Body> = mir
+        .bodies
+        .iter()
+        .filter(|b| b.kind == BodyKind::Const)
+        .map(|b| (b.node, b))
+        .collect();
+    let mut pure = BTreeMap::new();
+    let order: Vec<_> = consts
+        .keys()
+        .flat_map(|n| pure_in_dependency_order(&consts, *n, &mut pure))
+        .collect();
+    let mut depth: BTreeMap<NodeId, usize> = BTreeMap::new();
+    for (node, b) in &order {
+        let below = mentioned(b).into_iter().flatten();
+        let d = below.filter_map(|d| depth.get(&d)).max();
+        depth.insert(*node, d.map_or(1, |d| d + 1));
+    }
+    let mut needed = BTreeSet::new();
+    for (node, b) in order.iter().rev() {
+        if needed.contains(node) || depth.get(node).is_some_and(|&d| d > PRIME_DEPTH) {
+            needed.insert(*node);
+            needed.extend(mentioned(b).into_iter().flatten());
+        }
+    }
+    order
+        .into_iter()
+        .filter(|(n, _)| needed.contains(n))
+        .map(|(_, b)| b)
+        .collect()
 }
 
 /// Thay mọi tham chiếu tới hằng đã tính được bằng chính số đó, trong mọi thân (kể cả thân hằng khác và hợp đồng).
