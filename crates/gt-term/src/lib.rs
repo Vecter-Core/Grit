@@ -1715,21 +1715,23 @@ fn continues_around_inner_loop(b: &Body, li: &gt_mir::LoopInfo) -> bool {
     nested && into_head > 2
 }
 
-/// `↓` gọi `.len()` mà bộ dịch không đọc được (thường là `Vec`).
-fn calls_len(e: &Expr) -> bool {
+/// `↓` có lời gọi phương thức không đối số mà tên thoả `name` (bộ dịch không đọc được). CHỈ để chọn lời nhắc.
+fn calls_method(e: &Expr, name: &dyn Fn(&str) -> bool) -> bool {
     if let ExprKind::Binary { lhs, rhs, .. } = &e.kind {
-        return calls_len(lhs) || calls_len(rhs);
+        return calls_method(lhs, name) || calls_method(rhs, name);
     }
     let ExprKind::Call { callee, args } = &e.kind else {
         return false;
     };
     args.is_empty()
-        && matches!(&callee.kind, ExprKind::Field { name: FieldName::Named(n), .. } if n.name == "len")
+        && matches!(&callee.kind, ExprKind::Field { name: FieldName::Named(n), .. } if name(&n.name))
 }
 
 const CONTINUE_HINT: &str = "; vòng này có `⊡` và vòng con: đường nào cũng phải tiến, kể cả khi vòng con chạy 0 lượt (vd tăng chỉ số một bước trước vòng con)";
 
-const VEC_LEN_HINT: &str = "; `len()` trong `↓` chỉ đọc được của lát, mảng và `&str`, không đọc được của `Vec`: đếm bằng một biến riêng, vd `μn ≔ v.len(); ⟳ n > 0usize ↓ n { …; n ← n - 1usize; }`";
+const VEC_LEN_HINT: &str = "; `len()` trong `↓` chỉ đọc được của lát, mảng và `&str`, không đọc được của `Vec` hay `len()` tự viết: đếm bằng một biến riêng, vd `μn ≔ v.len(); ⟳ n > 0usize ↓ n { …; n ← n - 1usize; }`";
+
+const METHOD_HINT: &str = "; không gọi được phương thức trong `↓`: đếm bằng một biến riêng, vd `μn ≔ s.left(); ⟳ n > 0u64 ↓ n { …; n ← n - 1u64; }`";
 
 fn has_back_edge(b: &Body, head: gt_mir::BasicBlock) -> bool {
     let mut seen = vec![false; b.blocks.len()];
@@ -2103,7 +2105,13 @@ pub fn check_termination(
                         v.span,
                         "biểu thức `↓` không thuộc dạng tuyến tính theo biến nguyên (và `xs.len()`) mà bộ kiểm hỗ trợ".to_string()
                             + tx.const_hint()
-                            + if calls_len(v) { VEC_LEN_HINT } else { "" },
+                            + if calls_method(v, &|n| n == "len") {
+                                VEC_LEN_HINT
+                            } else if calls_method(v, &|_| true) {
+                                METHOD_HINT
+                            } else {
+                                ""
+                            },
                     )),
                 },
                 (LoopShape::Infinite, None) => {

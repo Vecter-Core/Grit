@@ -889,10 +889,9 @@ impl<'e, 'a> Checker<'e, 'a> {
                 .db
                 .satisfies_bound(&mut self.infer, &ty, o.trait_def, &scope, 0)
             {
-                let (s, tn) = (
-                    self.show(&ty),
-                    self.env.defs()[o.trait_def.index()].path.clone(),
-                );
+                let s = self.show(&ty);
+                let path = &self.env.defs()[o.trait_def.index()].path;
+                let tn = path.strip_prefix("$prelude::").unwrap_or(path).to_string();
                 self.err(
                     "E0309",
                     o.node,
@@ -1153,7 +1152,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             "E0301",
             node,
             span,
-            format!("không suy ra được kiểu trong `{key}`; hãy thêm chú thích kiểu hoặc đối số kiểu tường minh"),
+            format!("không suy ra được kiểu trong `{key}`; hãy thêm chú thích kiểu (Grit không có `::<T>`: tham số kiểu phải suy được từ đối số hoặc kiểu kết quả)"),
         );
     }
 

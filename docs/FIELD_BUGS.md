@@ -1781,3 +1781,24 @@ Hướng sửa: khi `dst := dst + c` (c hằng, từ phép cộng CÓ KIỂM nê
 ## FB-ELIDEHINT-1 — E0315 cho `'_` khuyên khai báo `<'_>`, là điều không làm được (2026-12-27, CHƯA sửa; `gt-types/src/collect.rs`)
 
 `ƒ f(a: &'_ u32) → u32 ! ∅ { *a }` → "lifetime `'_` chưa được khai báo; khai báo ở `<'_>`". Grit không có `'_`; cách viết đúng là bỏ lifetime (`&u32`). Sửa ở `check_lifetime`: nếu `l.name == "_"` thì nói "Grit không có `'_`: viết `&T` (chữ ký hàm) hoặc đặt tên `'a`". Tệp của phiên cũ.
+
+## FB-TRAITSURVEY-1 — khảo sát trait, generic, hàm làm giá trị trên chương trình nhiều tệp (2026-12-28)
+
+30 chương trình đúng viết theo thói quen Rust, so với rustc trên thông dịch và LLVM (Grit không có closure nên dùng hàm làm giá trị),
+cùng 24 chương trình viết sai cố ý để đọc thông báo. Mọi chương trình được nhận cho cùng kết quả ở cả ba. Từ chối gặp ở lần viết đầu,
+theo số chương trình: `◈` trước phương thức trong `⊐` (4, thông báo đã chỉ cách sửa); biến cục bộ trùng tên tệp module, D7 (4, `f.gt`/tham số
+`f`, `stack.gt`/biến `stack`, là chỗ Rust cho phép); `↓` gọi phương thức (2); `::<T>` (1); tham số kiểu không suy được (1); gọi trường
+kiểu hàm (1); `Ord` cho số nguyên khi không có gói `std` (1). Đây là chương trình do tôi viết, không phải thống kê người dùng thật.
+
+**ĐÃ sửa (chỉ chữ của thông báo, test `gt-driver/tests/survey_messages.rs`):** `$prelude::Ord` lộ tên nội bộ; E0301 khuyên "đối số kiểu tường
+minh" là thứ Grit không có; `x.f(…)` với `f` là trường kiểu hàm chỉ nói "không có phương thức"; `↓ s.left()` không nói cách sửa; E0311 không in
+người nhận nên `&self` và `&!self` in giống hệt nhau, và không in chữ ký của trait; `==` trên tham số kiểu không chỉ cách né; `dyn`,
+`impl Trait`, `fn(…)`, `where`, `type` trong `⊏` chỉ báo "mong đợi …".
+
+**CHƯA sửa, đề xuất:**
+- `(c.lt)(x)` bị đọc như `c.lt(x)` vì ngoặc nhóm không tạo nút. Cho gọi trường kiểu hàm qua ngoặc là đổi ngôn ngữ nhỏ (thêm cách được nhận), cần ADR.
+- D7 với tên tệp module: nới luật là đổi spec.
+- `#derive(…)` và thuộc tính lạ viết đúng cú pháp được bỏ qua im lặng (`gt-types/collect.rs` chỉ đọc `level`; tệp của phiên cũ).
+- `⊏ T<U>` khai mà không dùng được nhận, trong khi spec nói trait generics chưa dùng được.
+- Tham số kiểu không xuất hiện ở tham số hay kết quả thì khai được nhưng không gọi được.
+- `==` trên `T: Eq` vẫn chỉ có ADR.

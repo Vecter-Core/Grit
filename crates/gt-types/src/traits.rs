@@ -1,5 +1,5 @@
 //! Impl, ràng buộc trait, `is_copy`, phân giải phương thức (ADR-018 §2).
-use crate::collect::{Env, FnSigInfo, GParam, ImplDef, Lang, TraitDef};
+use crate::collect::{AdtKind, Env, FnSigInfo, GParam, ImplDef, Lang, TraitDef};
 use crate::infer::InferCtx;
 use crate::ty::{ParamId, SELF_INDEX, Ty};
 use gt_ast::SelfKind;
@@ -128,7 +128,7 @@ impl Env<'_> {
     }
 
     /// Phương thức quen của Rust: nằm ở gói `std`, hoặc có cách viết khác.
-    fn missing_method_hint(&self, chain: &[Ty], name: &str) -> &'static str {
+    fn missing_method_hint(&self, chain: &[Ty], name: &str) -> String {
         const VEC: &[&str] = &[
             "is_empty",
             "get",
@@ -150,6 +150,15 @@ impl Env<'_> {
             "; phương thức này ở gói `std`: thêm `std` vào `[dependencies]` của `rig.toml`";
         for t in chain {
             let Ty::Adt(d, _) = t else { continue };
+            let fn_field = self.db.adts.get(d).is_some_and(|a| {
+                matches!(&a.kind, AdtKind::Struct(fields)
+                    if fields.iter().any(|f| f.name == name && matches!(f.ty, Ty::Fn(..))))
+            });
+            if fn_field {
+                return format!(
+                    "; `{name}` là trường kiểu hàm, không phải phương thức: gán ra biến rồi gọi, `g ≔ x.{name}; g(…)`"
+                );
+            }
             let lang = self.db.adts.get(d).and_then(|a| a.lang);
             let in_std = lang == Some(Lang::Vec) && VEC.contains(&name)
                 || lang == Some(Lang::Option) && OPTION.contains(&name);
@@ -159,16 +168,17 @@ impl Env<'_> {
                     && i.members.iter().any(|m| m.name == name)
             });
             if in_std && !present {
-                return STD;
+                return STD.to_string();
             }
         }
-        if ["iter", "iter_mut", "into_iter"].contains(&name) {
+        let hint = if ["iter", "iter_mut", "into_iter"].contains(&name) {
             "; duyệt bằng `⟳ x in xs { … }`"
         } else if ["to_string", "to_owned"].contains(&name) {
             "; số in thẳng bằng `out.write_u64(n)`/`write_i64`, hoặc ghép vào `Vec<'a, u8>` bằng `push_u64`/`push_str` của gói `std`"
         } else {
             ""
-        }
+        };
+        hint.to_string()
     }
 
     /// Đầu đề của `imp` khớp `u` và ràng buộc của nó thoả (chạy trong `probe`).
