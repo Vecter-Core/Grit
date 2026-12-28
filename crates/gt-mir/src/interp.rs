@@ -170,6 +170,16 @@ impl<'a> Interp<'a> {
         self
     }
 
+    /// Tính một thân `□` với hạn mức nhiên liệu RIÊNG; kết quả vào bộ nhớ đệm để hằng sau nhắc tới không tính lại.
+    pub(crate) fn eval_const(&mut self, b: &'a Body, fuel: u64) -> Outcome {
+        self.fuel = fuel;
+        let out = self.start(b, Vec::new(), (Vec::new(), Vec::new()));
+        if let Outcome::Value(v) = &out {
+            self.consts.insert(b.node, v.clone());
+        }
+        out
+    }
+
     pub fn call_key(&mut self, key: &str, args: Vec<V>) -> Outcome {
         let Some(b) = self.mir.body(key) else {
             return Outcome::Bug(format!("không có thân {key}"));
