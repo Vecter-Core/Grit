@@ -1847,3 +1847,17 @@ nhớ: thân `main` không được tin `⊳` đó (FB-MAINPRE-1). Muốn đổi
 mang hợp đồng (`E0311`), bộ chứng minh không giả định `Ord` của người dùng là thứ tự. 2.500 chương trình ngẫu nhiên có cài lệch hợp đồng, chạy
 thông dịch và LLVM, `--checks=all` và `proven`: không lọt. Tắt đối chiếu trait hoặc tắt FB-C6 thì bộ sinh bắt được trong 300 chương trình.
 
+## FB-COND-TEMP-1 — tạm vế trái của `∧ ∨ ⇒` chết sớm trong điều kiện `⎇`/`⟳` (2026-12-28, ĐÃ sửa)
+
+semantics §3a: trong điều kiện có `∧`/`∨`, biến tạm của toán hạng trái sống đến hết điều kiện. Sau FB-IFTMP-1, `⎇ is(&d(1)) ∧ m(2) == 0 { … }` drop `d(1)` TRƯỚC khi
+tính vế phải (thứ tự `123`, spec đòi `213`); `c ≔ a ∧ b` thì vẫn đúng. Sửa trong `gt-mir` (`cond_keeping_left`), chỉ khi chương trình có `Drop` người dùng.
+Đổi phán quyết theo hướng chặt hơn: mượn mà ô tạm vế trái giữ nay còn sống khi tính vế phải (như Rust). Test `gt-driver/tests/semantics_claims.rs`.
+
+## Đối chiếu semantics.md (2026-12-28): lệch còn lại, CHƯA sửa
+
+- **§1 `f32`:** spec nói mọi chỗ dùng (kiểu, literal, `as`) bị E0319; thực tế `f32` ở vị trí KIỂU (trường, bí danh, chữ ký, `Option<f32>`) được nhận, và
+  `x: Option<f32> ≔ None; ⌥ x { … }` xanh nhưng `--backend=llvm` báo "chưa hỗ trợ: f32". `gt-types/tests/literals.rs` đang khoá `x: f32 ≔ 1.5` là sạch nên đổi cần quyết định.
+- **§22 `#noreturn`:** người dùng viết `#noreturn` (và thuộc tính bịa như `#gì`) được nhận rồi bỏ qua, spec đòi E1001. Xử lý thuộc tính nằm ở `collect.rs`.
+- **§3 N0301** (mẫu thừa, còn [ĐỀ XUẤT]): chưa phát ghi chú (câu hỏi Q6 đang chờ).
+- **§21:** compiler nhận `i ← i * 2` không cần `↓`, rộng hơn câu chữ "bước hằng" (M8 mở rộng sau; spec chưa cập nhật).
+

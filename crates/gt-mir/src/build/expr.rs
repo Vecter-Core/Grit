@@ -222,6 +222,88 @@ impl Builder<'_> {
         f: BasicBlock,
         scoped: bool,
     ) -> R<()> {
+        // §3a: biến tạm của toán hạng TRÁI sống đến hết điều kiện. Chỉ lá trái nhất nằm trên nhánh luôn chạy và không thuộc toán hạng phải
+        // nào; nó được hạ trước mọi thứ khác. Không có `Drop` người dùng thì thời điểm chết không quan sát được: giữ MIR cũ.
+        if !self.db.user_drops.is_empty()
+            && let Some(leaf) = Self::leftmost_under_logic(e)
+        {
+            return self.cond_keeping_left(e, leaf, t, f, scoped);
+        }
+        self.cond_tree(e, t, f, scoped, None)
+    }
+
+    /// Lá trái nhất của một điều kiện có `∧ ∨ ⇒` (bỏ qua `¬`); `None` khi điều kiện không có toán tử đó hoặc lá là literal.
+    fn leftmost_under_logic(e: &Expr) -> Option<&Expr> {
+        let mut cur = e;
+        let mut logic = false;
+        loop {
+            match &cur.kind {
+                ExprKind::Unary {
+                    op: UnaryOp::Not,
+                    operand,
+                } => cur = operand,
+                ExprKind::Binary {
+                    op: BinaryOp::And | BinaryOp::Or | BinaryOp::Implies,
+                    lhs,
+                    ..
+                } => {
+                    logic = true;
+                    cur = lhs;
+                }
+                ExprKind::Lit(_) => return None,
+                _ => return logic.then_some(cur),
+            }
+        }
+    }
+
+    /// Hạ lá trái nhất trước; nếu nó để lại ô tạm cần drop thì giữ frame của nó tới khi cả điều kiện đã quyết, rồi drop trên cả hai lối ra.
+    fn cond_keeping_left(
+        &mut self,
+        e: &Expr,
+        leaf: &Expr,
+        t: BasicBlock,
+        f: BasicBlock,
+        scoped: bool,
+    ) -> R<()> {
+        let depth = self.frames.len();
+        let c = self.with_at(leaf, |b| b.cond_operand(leaf))?;
+        let needs_drop = self
+            .frames
+            .last()
+            .is_some_and(|fr| fr.locals.iter().any(|(_, nd)| *nd));
+        let cv = self.decl_temp_unregistered(Ty::Bool);
+        self.push(StatementKind::StorageLive(cv));
+        self.assign(Place::local(cv), Rvalue::Use(c));
+        if !needs_drop {
+            // ô tạm không cần drop: chết ngay, như đường thường
+            self.pop_frame()?;
+            return self.cond_tree(e, t, f, scoped, Some((leaf.id, cv)));
+        }
+        let (on_true, on_false) = (self.new_block(), self.new_block());
+        self.cond_tree(e, on_true, on_false, scoped, Some((leaf.id, cv)))?;
+        for (from, to) in [(on_true, t), (on_false, f)] {
+            self.cur = from;
+            self.exit_to(depth)?;
+            self.goto(to)?;
+        }
+        self.frames.truncate(depth);
+        Ok(())
+    }
+
+    /// `first` = (nút của lá đã hạ sẵn, ô chứa kết quả của nó).
+    fn cond_tree(
+        &mut self,
+        e: &Expr,
+        t: BasicBlock,
+        f: BasicBlock,
+        scoped: bool,
+        first: Option<(gt_ast::NodeId, Local)>,
+    ) -> R<()> {
+        if let Some((node, cv)) = first
+            && e.id == node
+        {
+            return self.switch_local(cv, vec![(0, f)], t);
+        }
         match &e.kind {
             // FB-V4-06 (mở rộng FB-V3-32): lá literal KHÔNG gấp thành `Goto` (nhánh chết biến mất khỏi M6/M7/M8): `switchInt` trên hằng như `if_into`.
             // Chỉ `completeness` (E0307, `→ !`) gấp `switchInt` hằng; `prune_unreachable` vẫn dùng tới-được cấu trúc.
@@ -239,16 +321,16 @@ impl Builder<'_> {
             ExprKind::Unary {
                 op: UnaryOp::Not,
                 operand,
-            } => self.cond_branch(operand, f, t, scoped),
+            } => self.cond_tree(operand, f, t, scoped, first),
             ExprKind::Binary {
                 op: BinaryOp::And,
                 lhs,
                 rhs,
             } => {
                 let mid = self.new_block();
-                self.cond_branch(lhs, mid, f, scoped)?;
+                self.cond_tree(lhs, mid, f, scoped, first)?;
                 self.cur = mid;
-                self.cond_branch(rhs, t, f, true)
+                self.cond_tree(rhs, t, f, true, None)
             }
             ExprKind::Binary {
                 op: BinaryOp::Or,
@@ -256,9 +338,9 @@ impl Builder<'_> {
                 rhs,
             } => {
                 let mid = self.new_block();
-                self.cond_branch(lhs, t, mid, scoped)?;
+                self.cond_tree(lhs, t, mid, scoped, first)?;
                 self.cur = mid;
-                self.cond_branch(rhs, t, f, true)
+                self.cond_tree(rhs, t, f, true, None)
             }
             ExprKind::Binary {
                 op: BinaryOp::Implies,
@@ -267,9 +349,9 @@ impl Builder<'_> {
             } => {
                 // a ⇒ b  ≡  ¬a ∨ b
                 let mid = self.new_block();
-                self.cond_branch(lhs, mid, t, scoped)?;
+                self.cond_tree(lhs, mid, t, scoped, first)?;
                 self.cur = mid;
-                self.cond_branch(rhs, t, f, true)
+                self.cond_tree(rhs, t, f, true, None)
             }
             _ => self.with_at(e, |b| {
                 if scoped {
