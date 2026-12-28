@@ -1900,3 +1900,9 @@ khai báo, check ở lại lúc chạy). Không nhận sai. Sửa: hạn mức t
 (trước khi hạ hằng: mọi chuỗi; sau ADR-M7-CONST: chuỗi khai báo ngược, vì chỗ sâu hơn 128 không được hạ). Nay hằng vô hướng được tính theo thứ
 tự phụ thuộc, không giới hạn độ dài và không phụ thuộc thứ tự khai báo.
 Hằng KHÔNG vô hướng (tuple, mảng, struct): `gritc run` tính trước các chuỗi sâu hơn 100 theo cùng thứ tự (`Interp::prime_deep_consts`).
+
+## FB-FMTNEST-1 — `gritc fmt` chạy không dừng với khối lồng nhau (2026-12-28, đã sửa)
+
+Khối chỉ có biểu thức đuôi được in một lần để thử một dòng rồi in lại cho dạng nhiều dòng, mỗi tầng nhân đôi: 30 `⎇` hoặc `⟳` lồng nhau (dưới
+giới hạn lồng của bộ phân tích) làm `gritc fmt` chạy quá 40 s, thêm một tầng là gấp đôi. Nay in một lần. Chữ in ra không đổi.
+Test `gt-fmt/tests/nested_tail_blocks.rs`.

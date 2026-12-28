@@ -542,14 +542,18 @@ impl Fmt {
     fn block(&mut self, b: &Block, indent: usize) -> String {
         let (lo, hi) = (b.span.start, b.span.end.saturating_sub(1));
         let has_comments = self.has_comment_in(lo, hi);
+        let mut tail = None;
         if !has_comments && b.stmts.is_empty() {
             match &b.tail {
                 None => return "{ }".to_string(),
                 Some(t) => {
-                    let s = self.expr(t, 0, false, indent);
+                    // in MỘT lần ở mức thụt của dạng nhiều dòng (chữ một dòng không phụ thuộc mức thụt): in lại lần hai ở mỗi tầng là
+                    // thời gian 2^độ-sâu (FB-FMTNEST-1)
+                    let s = self.expr(t, 0, false, indent + 1);
                     if !s.contains('\n') && s.chars().count() <= INLINE_MAX {
                         return format!("{{ {s} }}");
                     }
+                    tail = Some(s);
                 }
             }
         }
@@ -558,7 +562,11 @@ impl Fmt {
             entries.push((s.span, self.stmt(s, indent + 1)));
         }
         if let Some(t) = &b.tail {
-            entries.push((t.span, self.expr(t, 0, false, indent + 1)));
+            let text = match tail {
+                Some(s) => s,
+                None => self.expr(t, 0, false, indent + 1),
+            };
+            entries.push((t.span, text));
         }
         Self::braced_list(indent, &entries, false)
     }
