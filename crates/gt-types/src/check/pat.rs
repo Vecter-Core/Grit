@@ -446,7 +446,8 @@ impl<'e, 'a> Checker<'e, 'a> {
             .next()?
             .to_string();
         Some(format!(
-            "`{owner}` không có biến thể `{wanted}`; các biến thể: {list}"
+            "`{owner}` không có biến thể `{wanted}`; các biến thể: {list}{}",
+            gt_diag::did_you_mean(wanted, names.iter().copied())
         ))
     }
 
@@ -646,9 +647,10 @@ impl<'e, 'a> Checker<'e, 'a> {
                     f.name.id,
                     f.name.span,
                     format!(
-                        "struct không có trường `{}`; các trường: {}",
+                        "struct không có trường `{}`; các trường: {}{}",
                         f.name.name,
-                        have.join(", ")
+                        have.join(", "),
+                        gt_diag::did_you_mean(&f.name.name, have.iter().copied())
                     ),
                 );
                 if let Some(sub) = &f.pattern {

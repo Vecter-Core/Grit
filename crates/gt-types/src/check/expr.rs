@@ -663,9 +663,10 @@ impl<'e, 'a> Checker<'e, 'a> {
                                 n.id,
                                 n.span,
                                 format!(
-                                    "không có trường `{}`; các trường: {}",
+                                    "không có trường `{}`; các trường: {}{}",
                                     n.name,
-                                    have.join(", ")
+                                    have.join(", "),
+                                    gt_diag::did_you_mean(&n.name, have.iter().copied())
                                 ),
                             );
                             Ty::Err
@@ -908,9 +909,10 @@ impl<'e, 'a> Checker<'e, 'a> {
                         f.name.id,
                         f.name.span,
                         format!(
-                            "struct không có trường `{}`; các trường: {}",
+                            "struct không có trường `{}`; các trường: {}{}",
                             f.name.name,
-                            have.join(", ")
+                            have.join(", "),
+                            gt_diag::did_you_mean(&f.name.name, have.iter().copied())
                         ),
                     );
                     let _ = self.expr(&f.value, None);

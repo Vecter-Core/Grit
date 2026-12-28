@@ -83,7 +83,11 @@ impl Env<'_> {
                     "E0311",
                     m.node,
                     m.span,
-                    format!("`⊐ {tname}`: trait không có hàm `{}`", m.name),
+                    format!(
+                        "`⊐ {tname}`: trait không có hàm `{}`{}",
+                        m.name,
+                        gt_diag::did_you_mean(&m.name, td.members.iter().map(|t| t.name.as_str()))
+                    ),
                 );
             }
         }

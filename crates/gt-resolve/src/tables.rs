@@ -57,6 +57,8 @@ pub(crate) struct Tables {
     /// Tên tệp theo `FileId`.
     pub file_names: Vec<String>,
     pub item_def: BTreeMap<NodeId, DefId>,
+    /// Số lỗi tên còn được gợi ý (xem `name_hint`).
+    hints_left: u32,
     pub diags: Vec<Logical>,
     /// Cạnh phụ thuộc module (S → T) kèm các vị trí tham chiếu.
     pub edges: BTreeMap<(DefId, DefId), Vec<(FileId, Span)>>,
@@ -123,6 +125,11 @@ pub(crate) fn seg_name(k: &SegmentKind) -> String {
     }
 }
 
+const BUILTIN_NAMES: [&str; 18] = [
+    "bool", "char", "str", "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize",
+    "f64", "i128", "u128", "Copy", "Drop",
+];
+
 impl Tables {
     pub fn new(file_names: Vec<String>, texts: Vec<String>) -> Tables {
         let mut t = Tables {
@@ -134,6 +141,7 @@ impl Tables {
             prelude: DefId::from_index(1),
             file_names,
             item_def: BTreeMap::new(),
+            hints_left: 40,
             diags: Vec::new(),
             edges: BTreeMap::new(),
             canon: Vec::new(),
@@ -809,7 +817,8 @@ impl Tables {
             },
         };
         let Some(start) = start else {
-            self.err_first_missing(u.file, u.seg_spans[0], &first, site);
+            let hint = self.name_hint(&first, &[], &[self.root, self.prelude], false);
+            self.err_first_missing(u.file, u.seg_spans[0], &first, &hint, site);
             return None;
         };
         match self.walk_rest(start, &u.segs[1..], u.module) {
@@ -833,12 +842,55 @@ impl Tables {
         }
     }
 
-    pub fn err_first_missing(&mut self, file: FileId, span: Span, name: &str, site: &str) {
+    /// Đuôi "ý bạn là …?" từ `extra` và các tên trong `containers`. Chỉ cho ít lỗi đầu, để tệp toàn tên sai
+    /// không tốn thời gian bậc hai. `members`: tra qua đường dẫn nên chỉ gợi ý tên công khai.
+    pub(crate) fn name_hint(
+        &mut self,
+        name: &str,
+        extra: &[&str],
+        containers: &[DefId],
+        members: bool,
+    ) -> String {
+        if self.hints_left == 0 {
+            return String::new();
+        }
+        self.hints_left -= 1;
+        let mut names = extra.to_vec();
+        if !members {
+            // tên có sẵn của ngôn ngữ không nằm trong bảng nào; thiếu chúng thì `bol` bị đoán là `bor`
+            names.extend(BUILTIN_NAMES);
+        }
+        for c in containers {
+            let all = !members || self.defs[c.index()].kind == DefKind::Enum;
+            names.extend(
+                self.tables[c.index()]
+                    .iter()
+                    .filter(|(_, e)| {
+                        all || match e.first() {
+                            Some(Entry::Def(d)) => self.defs[d.index()].public,
+                            Some(Entry::Use(i)) => self.uses[*i].public,
+                            None => false,
+                        }
+                    })
+                    .map(|(n, _)| n.as_str()),
+            );
+        }
+        gt_diag::did_you_mean(name, names)
+    }
+
+    pub fn err_first_missing(
+        &mut self,
+        file: FileId,
+        span: Span,
+        name: &str,
+        hint: &str,
+        site: &str,
+    ) {
         if let Some(d) = self.mk(
             "E0201",
             file,
             span,
-            format!("tên `{name}` chưa được định nghĩa"),
+            format!("tên `{name}` chưa được định nghĩa{hint}"),
         ) {
             self.push(
                 "E0201",
@@ -873,7 +925,13 @@ impl Tables {
                 } else {
                     ""
                 };
-                let msg = format!("`{path}` không có thành viên `{name}`{how}");
+                let path = path.to_string();
+                let hint = if how.is_empty() {
+                    self.name_hint(name, &[], &[*container], true)
+                } else {
+                    String::new()
+                };
+                let msg = format!("`{path}` không có thành viên `{name}`{how}{hint}");
                 if let Some(d) = self.mk("E0201", file, span, msg) {
                     self.push("E0201", d.with_span_label("không tìm thấy"), site);
                 }

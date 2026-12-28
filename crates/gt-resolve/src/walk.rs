@@ -381,7 +381,17 @@ impl<'t> Walker<'t> {
                     Found::Hidden { .. } | Found::Missing => {
                         let site = self.site.clone();
                         let before = self.t.diags.len();
-                        self.t.err_first_missing(self.file, spans[0], n, &site);
+                        let hint = if rust_name_hint(n).is_none() {
+                            let inner: Vec<&str> = (self.locals.iter().flatten())
+                                .map(|l| l.name.as_str())
+                                .chain(self.generics.iter().map(|g| g.name.as_str()))
+                                .collect();
+                            self.t.name_hint(n, &inner, &self.scope_containers(), false)
+                        } else {
+                            String::new()
+                        };
+                        self.t
+                            .err_first_missing(self.file, spans[0], n, &hint, &site);
                         if segs.len() == 1
                             && self.invariant_vars.iter().any(|v| v == n)
                             && let Some(d) = self.t.diags.get_mut(before)

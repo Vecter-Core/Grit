@@ -1,5 +1,5 @@
 //! Impl, ràng buộc trait, `is_copy`, phân giải phương thức (ADR-018 §2).
-use crate::collect::{Env, FnSigInfo, GParam, ImplDef, Lang, TraitDef};
+use crate::collect::{AdtKind, Env, FnSigInfo, GParam, ImplDef, Lang, TraitDef};
 use crate::infer::InferCtx;
 use crate::ty::{IntTy, ParamId, SELF_INDEX, Ty};
 use gt_ast::SelfKind;
@@ -112,6 +112,7 @@ impl Env<'_> {
     ) -> Result<Pick, String> {
         let chain = self.deref_chain(infer, recv);
         self.lookup_chain(infer, &chain, name, scope, None)
+            .map_err(|msg| self.with_near_name(msg, &chain, name, scope, false))
     }
 
     /// Dò hàm kết hợp `Kiểu::tên` (không autoderef).
@@ -125,6 +126,25 @@ impl Env<'_> {
     ) -> Result<Pick, String> {
         let chain = vec![infer.resolve(base)];
         self.lookup_chain(infer, &chain, name, scope, expect)
+            .map_err(|msg| self.with_near_name(msg, &chain, name, scope, true))
+    }
+
+    /// Thêm "ý bạn là …?" cho lỗi "không có phương thức" chưa có lời khuyên riêng.
+    fn with_near_name(
+        &self,
+        msg: String,
+        chain: &[Ty],
+        name: &str,
+        scope: &[Bound],
+        assoc: bool,
+    ) -> String {
+        if !msg.starts_with("không có phương thức")
+            || !self.missing_method_hint(chain, name).is_empty()
+        {
+            return msg;
+        }
+        let near = gt_diag::did_you_mean(name, self.method_names(chain, scope, assoc));
+        format!("{msg}{near}")
     }
 
     /// Phương thức quen của Rust: nằm ở gói `std`, hoặc có cách viết khác.
@@ -357,6 +377,43 @@ impl Env<'_> {
         }
         let hint = self.missing_method_hint(chain, name);
         Err(format!("không có phương thức `{name}` cho kiểu này{hint}"))
+    }
+
+    /// Ứng viên cho "ý bạn là …?": phương thức gọi được bằng `x.tên()` trên một kiểu trong chuỗi deref,
+    /// hoặc (`assoc`) mọi hàm kết hợp và biến thể viết được sau `Kiểu::`.
+    fn method_names<'a>(&'a self, chain: &[Ty], scope: &[Bound], assoc: bool) -> Vec<&'a str> {
+        let mut names = Vec::new();
+        for t in chain {
+            let fits = |s: &Ty| {
+                matches!((s, t), (Ty::Adt(a, _), Ty::Adt(b, _)) if a == b)
+                    || matches!((s, t), (Ty::Slice(_), Ty::Slice(_)) | (Ty::Str, Ty::Str))
+            };
+            for imp in self.db.impls.iter().filter(|i| fits(&i.self_ty)) {
+                names.extend(
+                    (imp.members.iter())
+                        .filter(|m| assoc || m.self_kind.is_some())
+                        .map(|m| m.name.as_str()),
+                );
+            }
+            if matches!(t, Ty::Param(_)) {
+                for b in scope.iter().filter(|b| b.ty == *t) {
+                    if let Some(td) = self.db.traits.get(&b.trait_def) {
+                        names.extend(td.members.iter().map(|m| m.name.as_str()));
+                    }
+                }
+            }
+            if assoc
+                && let Ty::Adt(d, _) = t
+                && let Some(adt) = self.db.adts.get(d)
+                && let AdtKind::Enum(variants) = &adt.kind
+            {
+                names.extend(variants.iter().map(|v| v.name.as_str()));
+            }
+            if !assoc && matches!(t, Ty::Slice(_) | Ty::Array(..) | Ty::Str) {
+                names.push("len");
+            }
+        }
+        names
     }
 
     fn match_header(&self, infer: &mut InferCtx, imp: &ImplDef, u: &Ty) -> Option<Vec<Ty>> {

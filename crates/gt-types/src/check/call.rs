@@ -215,7 +215,13 @@ impl<'e, 'a> Checker<'e, 'a> {
                         "E0309",
                         e.id,
                         e.span,
-                        format!("trait không có hàm `{member}`"),
+                        format!(
+                            "trait không có hàm `{member}`{}",
+                            gt_diag::did_you_mean(
+                                member,
+                                td.members.iter().map(|m| m.name.as_str())
+                            )
+                        ),
                     );
                     return Ty::Err;
                 };
