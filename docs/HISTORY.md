@@ -1333,3 +1333,10 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - LSP, 50 000 dòng: trước đây sau 10 s chỉ có `E9901`; nay phần đã kiểm (kèm "CHƯA kiểm: …") hiện sau khoảng 1,5 đến 2 s. Lỗi tên gõ giữa lúc đang kiểm hiện sau 0,5 s (trước 7,9 s). Ngân sách giữ 10 s.
 - `hover` dùng lại chẩn đoán đã publish (50 000 dòng: trước đây trả rỗng sau 10 s); `documentSymbol` bỏ mục module rỗng.
 - Gõ ngẫu nhiên rồi so với `gritc check --json` mới: hơn 1 000 lần so, không lệch.
+
+## 2026-12-28 — lô chain-43 trên `f10fc614` (sau PR 74)
+
+- `diff_fuzz` hạt 8000..10000, không phát hiện: `conc` ok 2 000; `flow` ok 1 305/ok-abort 553/red 142; `edge` ok 265/ok-abort 1 014/red 703/fuel 18; `slice` 150/614/1 236; `trait` 212/1 013/775; `secret` ok 1 935/red 65; `loops` ok 341/red 1 659; `recursion` ok 436/red 1 564. `run_vs_rustc num` hạt 3000..4500: 1 492 ok, 8 E0604. `scaled_rel_fuzz` 30000..33000: không DIFF (ok 884, ok-abort 1 629, red 487).
+- `field_facts_oracle` 100 000 qua (61 747/38 253/26 969, 8 583 s); `post_paths_oracle` 500 000 qua (179 908/291 421, 5 105 s); fuzz đích `check` 8 × 15 phút: 37 098 lượt, mọi phiên exit 0, không artifact mới.
+- So `check --json` của `f10fc614` và `1c5d5373` (ADR-M7-CONST, FB-BIGPROJ-1) trên 16 370 lượt cả hai edition: không lượt nào đổi mã thoát hay tập mã E/W/S. 6 338 lượt khác nội dung JSON; mẫu đã xem là bớt `E0101` dây chuyền và bớt ghi chú `N0602` (hằng được coi như số).
+- So `check --json` của `1c5d5373` và `7b26ee02` (PR 77) trên 16 372 lượt cả hai edition: khác mã/mã thoát đúng 1 tệp, `tests/fail/E0319_f32_type.gt` (bản cũ nhận, bản mới E0319, chủ ý).
