@@ -466,7 +466,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             } else if matches!(resolved, Ty::Adt(..)) {
                 format!("; so theo cấu trúc cần `⊐ Eq for {s} {{ }}` và mọi trường so bằng được")
             } else if matches!(resolved, Ty::Param(_)) {
-                "; tham số kiểu chưa so bằng được, kể cả khi có `Eq`: thêm ràng buộc `Ord` rồi viết `a ≤ b ∧ b ≤ a`".to_string()
+                "; tham số kiểu chưa so bằng được, kể cả khi có `Eq`: thêm ràng buộc `Ord` rồi viết `a ≤ b ∧ b ≤ a` (gọi với kiểu số thì cần gói `std`)".to_string()
             } else {
                 String::new()
             };

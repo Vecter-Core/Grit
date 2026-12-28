@@ -1785,10 +1785,11 @@ Hướng sửa: khi `dst := dst + c` (c hằng, từ phép cộng CÓ KIỂM nê
 ## FB-TRAITSURVEY-1 — khảo sát trait, generic, hàm làm giá trị trên chương trình nhiều tệp (2026-12-28)
 
 30 chương trình đúng viết theo thói quen Rust, so với rustc trên thông dịch và LLVM (Grit không có closure nên dùng hàm làm giá trị),
-cùng 24 chương trình viết sai cố ý để đọc thông báo. Mọi chương trình được nhận cho cùng kết quả ở cả ba. Từ chối gặp ở lần viết đầu,
+cùng 24 chương trình viết sai cố ý để đọc thông báo. 26 chương trình được nhận (có cái phải đổi tên hoặc viết lại theo lỗi) cho cùng kết quả ở cả ba;
+4 cái còn lại: 2 cần `==` trên `T: Eq`, 1 cần gói `std` cho `Ord` (chưa chạy), 1 rustc cũng từ chối. Từ chối gặp ở lần viết đầu,
 theo số chương trình: `◈` trước phương thức trong `⊐` (4, thông báo đã chỉ cách sửa); biến cục bộ trùng tên tệp module, D7 (4, `f.gt`/tham số
 `f`, `stack.gt`/biến `stack`, là chỗ Rust cho phép); `↓` gọi phương thức (2); `::<T>` (1); tham số kiểu không suy được (1); gọi trường
-kiểu hàm (1); `Ord` cho số nguyên khi không có gói `std` (1). Đây là chương trình do tôi viết, không phải thống kê người dùng thật.
+kiểu hàm (1); `Ord` cho số nguyên khi không có gói `std` (1); `==` trên `T: Eq` (2). Đây là chương trình do tôi viết, không phải thống kê người dùng thật.
 
 **ĐÃ sửa (chỉ chữ của thông báo, test `gt-driver/tests/survey_messages.rs`):** `$prelude::Ord` lộ tên nội bộ; E0301 khuyên "đối số kiểu tường
 minh" là thứ Grit không có; `x.f(…)` với `f` là trường kiểu hàm chỉ nói "không có phương thức"; `↓ s.left()` không nói cách sửa; E0311 không in
