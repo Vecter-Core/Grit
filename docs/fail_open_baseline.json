@@ -219,6 +219,7 @@
 "crates/gt-mir/src/build/mod.rs|unwrap_or|let id = BorrowId(u32::try_from(self.body.borrows.len()).unwrap_or(u32::MAX));",
 "crates/gt-mir/src/build/mod.rs|unwrap_or|let m = |b: BasicBlock| map[b.index()].unwrap_or(b);",
 "crates/gt-mir/src/build/mod.rs|unwrap_or|self.scope = ScopeId(u32::try_from(self.body.scopes.len() - 1).unwrap_or(u32::MAX));",
+"crates/gt-mir/src/const_values.rs|is_some_and|if needed.contains(node) || depth.get(node).is_some_and(|&d| d > PRIME_DEPTH) {",
 "crates/gt-mir/src/const_values.rs|_ =>|_ => {",
 "crates/gt-mir/src/interp.rs|_ =>|_ => ((a << n) | (a >> (32 - n))) & m,",
 "crates/gt-mir/src/interp.rs|_ =>|_ => 1,",
