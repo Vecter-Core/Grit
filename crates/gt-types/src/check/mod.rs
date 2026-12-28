@@ -468,7 +468,11 @@ impl<'e, 'a> Checker<'e, 'a> {
         let loose_float = |t: &Ty, inf: &InferCtx| matches!(t, Ty::Infer(i) if inf.kind_of(*i) == crate::infer::VarKind::Float);
         let float_vs_int = loose_float(&a, &self.infer) && numeric(&b, &self.infer)
             || loose_float(&b, &self.infer) && numeric(&a, &self.infer);
-        let (sa, sb) = (self.show(&a), self.show(&b));
+        let (mut sa, mut sb) = (self.show(&a), self.show(&b));
+        // hai kiểu khác nhau cùng tên ở hai module: in đường dẫn đầy đủ để phân biệt
+        if sa == sb && a != b {
+            (sa, sb) = (a.canon(self.env.defs()), b.canon(self.env.defs()));
+        }
         if float_vs_int {
             self.err(
                 "E0302",

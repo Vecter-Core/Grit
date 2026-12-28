@@ -151,3 +151,12 @@ fn rust_type_syntax_gets_the_grit_spelling() {
         assert!(msg.contains(want), "{src}: {msg}");
     }
 }
+
+#[test]
+fn two_types_with_the_same_name_are_told_apart_in_a_mismatch() {
+    let (code, msg) = only(
+        "▦ a { ◈ ▢ S { } ◈ ƒ f(s: S) ! ∅ { } }\n▦ b { ◈ ▢ S { } }\nƒ main() ! ∅ { a::f(b::S { }); }\n",
+    );
+    assert_eq!(code, "E0301");
+    assert!(msg.contains("cần `main::a::S`, gặp `main::b::S`"), "{msg}");
+}
