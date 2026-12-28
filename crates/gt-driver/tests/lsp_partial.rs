@@ -278,3 +278,65 @@ fn a_cancelled_check_is_never_a_green_verdict() {
         }
     }
 }
+
+fn request(id: u64, method: &str) -> Vec<u8> {
+    frame(
+        &json!({"jsonrpc":"2.0","id":id,"method":method,"params":{"textDocument":{"uri":URI},"position":{"line":0,"character":0}}}),
+    )
+}
+
+/// Di chuột sau khi chẩn đoán đã publish không kiểm lại cả dự án.
+#[test]
+fn hover_reuses_the_published_diagnostics() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let c2 = Arc::clone(&calls);
+    let host = Host::new(
+        move |_, _, _| {
+            c2.fetch_add(1, Ordering::SeqCst);
+            vec![(0, 1, Level::Warn, "W0000".to_string(), "sẵn".to_string())]
+        },
+        Duration::from_secs(10),
+    );
+    let chunks = vec![
+        (Duration::ZERO, [init(), open("x\n")].concat()),
+        (
+            Duration::from_millis(500),
+            [request(5, "textDocument/hover"), shutdown()].concat(),
+        ),
+    ];
+    let mut out = Vec::new();
+    let input = BufReader::new(Paced(chunks.into_iter(), Cursor::new(Vec::new())));
+    assert_eq!(serve(input, &mut out, &host), 0);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let all = parse_frames(&out);
+    let hover = all.iter().find(|m| m["id"] == 5).expect("trả lời hover");
+    assert!(
+        hover["result"]["contents"]["value"]
+            .as_str()
+            .is_some_and(|v| v.contains("sẵn")),
+        "{hover}"
+    );
+}
+
+/// Danh sách ký hiệu không có "module" rỗng đại diện cho chính tệp.
+#[test]
+fn document_symbols_list_only_what_the_file_declares() {
+    let input = [
+        init(),
+        open("▢ P { x: u32 }\nƒ main() ! ∅ { }\n"),
+        request(5, "textDocument/documentSymbol"),
+        shutdown(),
+    ]
+    .concat();
+    let mut out = Vec::new();
+    assert_eq!(serve(Cursor::new(input), &mut out, &Host::standard()), 0);
+    let all = parse_frames(&out);
+    let reply = all.iter().find(|m| m["id"] == 5).expect("trả lời");
+    let names: Vec<&str> = reply["result"]
+        .as_array()
+        .expect("mảng")
+        .iter()
+        .filter_map(|s| s["name"].as_str())
+        .collect();
+    assert_eq!(names, ["P", "main"], "{reply}");
+}

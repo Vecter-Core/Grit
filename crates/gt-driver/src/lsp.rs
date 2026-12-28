@@ -580,11 +580,24 @@ fn offset_of(text: &str, line: usize, col16: usize) -> Option<usize> {
 }
 
 /// `textDocument/hover`: vị trí nằm trong một chẩn đoán ⇒ thông điệp + tài liệu `gritc explain <mã>`; ngược lại `null`. CHỈ HIỂN THỊ.
-fn hover_core(check: &CheckFn, snap: &Snap, line: usize, col: usize) -> Value {
+fn hover_core(
+    check: &CheckFn,
+    known: Option<Vec<RawDiag>>,
+    progress: &Progress,
+    snap: &Snap,
+    line: usize,
+    col: usize,
+) -> Value {
     let Some(off) = offset_of(&snap.text, line, col) else {
         return Value::Null;
     };
-    let hits: Vec<RawDiag> = check(&snap.me, &snap.inputs, snap.edition, &Progress::default())
+    // chẩn đoán của đúng bản này đã publish ⇒ dùng lại: dự án lớn không phải kiểm lại cho mỗi lần di chuột
+    let all = known.unwrap_or_else(|| {
+        let raws = check(&snap.me, &snap.inputs, snap.edition, progress);
+        let early = progress.latest().filter(|_| progress.cancelled());
+        early.map_or(raws, |part| part.diags)
+    });
+    let hits: Vec<RawDiag> = all
         .into_iter()
         .filter(|(s, e, ..)| *s <= off && (off < *e || (*s == *e && off == *s)))
         .collect();
@@ -1463,7 +1476,13 @@ fn symbols_core(snap: &Snap) -> Value {
     let my_mod = mods.first().cloned().unwrap_or_default();
     let mut syms = Vec::new();
     for d in &out.defs {
-        if d.path.starts_with("$prelude") || out.module_names.get(d.file.index()) != Some(&my_mod) {
+        // module của chính tệp không có chỗ khai báo trong văn bản: không phải ký hiệu
+        let file_module =
+            d.kind == gt_resolve::DefKind::Module && d.name_span.start == d.name_span.end;
+        if file_module
+            || d.path.starts_with("$prelude")
+            || out.module_names.get(d.file.index()) != Some(&my_mod)
+        {
             continue;
         }
         let kind = match d.kind {
@@ -1580,6 +1599,8 @@ struct State {
     gen_no: u64,
     /// các `uri` cần kiểm lại (tập ⇒ sửa liên tiếp được GỘP)
     pending: BTreeSet<String>,
+    /// chẩn đoán đã publish gần nhất của mỗi tài liệu, kèm thế hệ của văn bản sinh ra nó
+    shown: BTreeMap<String, (u64, Vec<RawDiag>)>,
     /// hết đầu vào: luồng nền kiểm nốt phần chờ rồi thoát
     done: bool,
 }
@@ -1695,6 +1716,7 @@ impl<W: Write> Ctx<'_, W> {
             self.invalidate_dir(st, uri);
         }
         st.pending.remove(uri);
+        st.shown.remove(uri);
     }
 
     /// `didOpen`/`didChange`: ghi văn bản mới (kiểm trần), xếp hàng kiểm. Bị từ chối ⇒ gỡ tài liệu và publish `E9901` (KHÔNG `[]`).
@@ -1824,15 +1846,35 @@ impl<W: Write> Ctx<'_, W> {
                 };
                 let hover = method == "textDocument/hover";
                 let check = Arc::clone(&self.host.check);
+                let known = {
+                    let st = lock(&self.sh.state);
+                    let now = st.docs.get(uri).map(|d| d.gen_no);
+                    st.shown
+                        .get(uri)
+                        .filter(|(g, _)| Some(*g) == now)
+                        .map(|(_, d)| d.clone())
+                };
                 let uri = uri.to_string();
+                let progress = Progress::default();
+                let job = progress.clone();
+                let t_partial = self.host.t_partial;
                 Ok(
-                    match self.jobs.run(move || {
-                        if hover {
-                            hover_core(&*check, &snap, line, col)
-                        } else {
-                            definition_core(&uri, &snap, line, col)
-                        }
-                    }) {
+                    match self.jobs.run_ticking(
+                        move || {
+                            if hover {
+                                hover_core(&*check, known, &job, &snap, line, col)
+                            } else {
+                                definition_core(&uri, &snap, line, col)
+                            }
+                        },
+                        // chưa có chẩn đoán sẵn và kiểm lâu ⇒ dừng ở pass kế tiếp, vẫn trả kiểu và phần đã kiểm
+                        |waited| {
+                            if waited >= t_partial {
+                                progress.cancel();
+                            }
+                            false
+                        },
+                    ) {
                         Outcome::Done(v) => v,
                         _ => Value::Null,
                     },
@@ -2087,6 +2129,9 @@ fn worker<W: Write>(cx: &Ctx<'_, W>) {
                             part.checked, part.unchecked
                         ),
                     ));
+                    lock(&sh.state)
+                        .shown
+                        .insert(uri.clone(), (gen_no, diags.clone()));
                     let diags = diags.into_iter().map(|d| lsp_diag(&text, d)).collect();
                     cx.publish(&uri, diags, Some(gen_no));
                 }
@@ -2120,6 +2165,12 @@ fn worker<W: Write>(cx: &Ctx<'_, W>) {
             Outcome::Cancelled => return,
             Outcome::Superseded => continue,
         };
+        {
+            let mut st = lock(&sh.state);
+            if st.docs.contains_key(&uri) {
+                st.shown.insert(uri.clone(), (gen_no, raws.clone()));
+            }
+        }
         let diags: Vec<Value> = raws.into_iter().map(|d| lsp_diag(&text, d)).collect();
         cx.publish(&uri, diags, Some(gen_no));
     }

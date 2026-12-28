@@ -129,7 +129,8 @@ fn a_function_that_breaks_a_callee_precondition_on_valid_input_is_found() {
 fn functions_the_generator_cannot_drive_are_listed_as_skipped_never_silently_dropped() {
     let d = project(
         "skip",
-        "◈ ƒ fl(x: f32) → f32 ! ∅ { x }\n\
+        "◈ ▢ S { v: i32 }\n\
+         ◈ ƒ fl(x: S) → i32 ! ∅ { x.v }\n\
          ◈ ƒ gen<T>(x: T) → T ! ∅ { x }\n\
          ƒ private(x: i32) → i32 ! ∅ { x }\n\
          ◈ ƒ fine(x: i32) → i32 ! ∅ { x }\n",
@@ -140,7 +141,7 @@ fn functions_the_generator_cannot_drive_are_listed_as_skipped_never_silently_dro
     assert!(so.contains("auto lib1::fine ... ok"), "{so}");
     assert!(
         so.contains("auto lib1::fl ... BỎ QUA"),
-        "f32 chưa hỗ trợ phải được nêu: {so}"
+        "tham số kiểu struct chưa lái được phải được nêu: {so}"
     );
     assert!(
         so.contains("auto lib1::gen ... BỎ QUA"),
