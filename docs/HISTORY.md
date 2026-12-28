@@ -1310,3 +1310,8 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - `diff_fuzz` hạt 5000..7000, không phát hiện: `flow` (ok 1 397, ok-abort 505, red 98), `secret` (ok 1 949, red 51), `loops` (ok 322, red 1 678).
 - `field_facts_oracle` 100 000 qua (61 747/38 253/26 969, 8 513 s); `post_paths_oracle` 500 000 qua (179 908/291 421, 5 032 s); fuzz đích `check` 8 × 15 phút: 37 643 lượt, mọi phiên exit 0, không artifact mới.
 - Đọc chéo ADR-M8-20 (`Env::scaled_other`): đẳng thức `v − y = (k−1)·y + c` đúng trên giá trị toán học, cận tràn bị bỏ, `assign_copy` rồi `shift_range` giữ bao đóng; không tìm thấy lỗi. Tấn công bằng `tools/scaled_rel_fuzz.py` (thông dịch, `proven` so với `all`, mỗi chương trình tối đa 6 `main`): 4 000 hạt (1000..5000) không DIFF/ICE (ok 1 112, ok-abort 2 266, red 622). Bộ sinh bắt được lỗi cài cố ý (`k−1` → `k`): 3 DIFF trong 600 hạt. CHƯA KIỂM: LLVM cho bộ tấn công này, số âm ngoài `i8`/`i32`.
+
+## 2026-12-28 — cổng đầy đủ trên `95216a75`
+
+- `bash tools/gate_clean.sh 95216a75a1a54bb7ff29f306a945a43519c91b1c <clone mới ngoài kho>` trên VPS (Linux, `CARGO_INCREMENTAL=0`, `CARGO_PROFILE_DEV_DEBUG=0`), một lượt liền mạch 2 giờ 5 phút, mã thoát 0: `GATE_RESULT=GREEN`, `GATE_PLATFORM=linux`, `GATE_TREE=eafff8bc70aadf1475920aea61dde4a8a1cfc9cf427fbd0fe9a2c8f679646cc8`, `TEST_PASSED=2049 FAILED=0 SUITES=407`. Một phần unittest công cụ in `OK (skipped=4)`.
+- CHƯA KIỂM: cổng đầy đủ Windows.

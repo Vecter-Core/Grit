@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Tấn công ADR-M8-20: `v := k·y + c` rồi dùng quan hệ v − y; `--checks=proven` phải giống `--checks=all`.
-Dùng: python3 tools/scaled_rel_fuzz.py <đường dẫn gritc> <hạt đầu> <số hạt>. Chỉ in DIFF/ICE (tối đa 5 mỗi loại) và bảng đếm;
+Dùng: python3 tools/scaled_rel_fuzz.py <đường dẫn gritc> <hạt đầu> <số hạt> [interpreter|llvm] (backend của phía `proven`; phía `all` luôn
+thông dịch; với llvm chỉ so mã thoát). Chỉ in DIFF/ICE (tối đa 5 mỗi loại) và bảng đếm;
 chương trình gây DIFF/ICE được giữ trong thư mục tạm in ở dòng cuối. Thoát 1 nếu có DIFF/ICE."""
 import os, random, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 GRITC = os.path.abspath(sys.argv[1])
 FIRST, COUNT = int(sys.argv[2]), int(sys.argv[3])
+PROVEN = sys.argv[4] if len(sys.argv) > 4 else 'interpreter'
 W = tempfile.mkdtemp(prefix='scaled_rel_')
 BITS = {'u8': (0, 255), 'u16': (0, 65535), 'u32': (0, 2**32 - 1), 'u64': (0, 2**64 - 1), 'i8': (-128, 127), 'i32': (-2**31, 2**31 - 1)}
 
@@ -113,13 +115,14 @@ def one(seed):
                 return ('ICE', seed, c.stderr[-300:])
         for checks in ('all', 'proven'):
             try:
-                r = subprocess.run([GRITC, 'run', '--edition=2', f'--checks={checks}', '--backend=interpreter', path],
-                                   capture_output=True, text=True, timeout=30)
+                r = subprocess.run([GRITC, 'run', '--edition=2', f'--checks={checks}',
+                                    f'--backend={"interpreter" if checks == "all" else PROVEN}', path],
+                                   capture_output=True, text=True, timeout=60)
                 res[checks] = (r.returncode, r.stdout)
             except subprocess.TimeoutExpired:
                 res[checks] = ('timeout', '')
         a_, p_ = res['all'], res['proven']
-        if a_[0] != p_[0] or (a_[0] == 0 and a_[1] != p_[1]):
+        if a_[0] != p_[0] or (PROVEN == 'interpreter' and a_[0] == 0 and a_[1] != p_[1]):
             return ('DIFF', seed, f'main {i} all {a_} proven {p_}')
         out.append('ok' if a_[0] == 0 else f'ab{a_[0]}')
     os.remove(path)
