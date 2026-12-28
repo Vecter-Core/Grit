@@ -154,18 +154,15 @@ impl<'e, 'a> Checker<'e, 'a> {
                 }
                 _ => {
                     let msg = self.no_such_variant(path, ty).unwrap_or_else(|| {
-                        let hint =
-                            path.segments
-                                .last()
-                                .and_then(|s| match &s.kind {
-                                    gt_ast::SegmentKind::Name(n) => {
-                                        super::call::shadowed_variant_hint(n)
-                                    }
-                                    gt_ast::SegmentKind::SelfType
-                                    | gt_ast::SegmentKind::SelfValue => None,
-                                })
-                                .unwrap_or_default();
-                        format!("pattern `P(…)` cần tên một biến thể của enum{hint}")
+                        let hint = path.segments.last().and_then(|s| match &s.kind {
+                            gt_ast::SegmentKind::Name(n) => super::call::shadowed_variant_hint(n),
+                            gt_ast::SegmentKind::SelfType | gt_ast::SegmentKind::SelfValue => None,
+                        });
+                        let mut msg = "pattern `P(…)` cần tên một biến thể của enum".to_string();
+                        if let Some(h) = hint {
+                            msg.push_str(&h);
+                        }
+                        msg
                     });
                     self.err("E0301", p.id, p.span, msg);
                     self.bind_all(args);

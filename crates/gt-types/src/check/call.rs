@@ -803,10 +803,12 @@ impl<'e, 'a> Checker<'e, 'a> {
 
 /// Item của người dùng tên `Some`/`None`/`Ok`/`Err` che biến thể cùng tên của prelude: nói ra, vì lỗi hiện ở chỗ DÙNG chứ không ở chỗ khai.
 pub(super) fn shadowed_variant_hint(name: &str) -> Option<String> {
-    let owner = match name {
-        "Some" | "None" => "Option",
-        "Ok" | "Err" => "Result",
-        _ => return None,
+    let owner = if matches!(name, "Some" | "None") {
+        "Option"
+    } else if matches!(name, "Ok" | "Err") {
+        "Result"
+    } else {
+        return None;
     };
     Some(format!(
         "; khai báo tên `{name}` của bạn che `{owner}::{name}`: đổi tên nó, hoặc viết `{owner}::{name}`"
