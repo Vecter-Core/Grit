@@ -3,7 +3,7 @@
 //! Phạm vi (frame): mỗi khối là một frame "khối" (biến người dùng), mỗi câu lệnh là một frame "lệnh" (biến tạm).
 //! Ra khỏi frame — bình thường hay qua `⊠ ⊡ ⏎` — phát `Drop` (nếu cần) rồi `StorageDead` cho từng biến theo thứ tự NGƯỢC
 //! khai báo. Lỗi bất thường (cấu trúc chưa hỗ trợ, bảng kiểu thiếu) là ICE: không bao giờ bỏ qua hàm.
-mod expr;
+pub(crate) mod expr;
 mod matching;
 pub use matching::{
     set_pat_field_fault_for_test, set_pat_mode_fault_for_test, set_pat_swap_fault_for_test,

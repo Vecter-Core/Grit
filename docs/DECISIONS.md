@@ -1996,10 +1996,13 @@ Cùng loại: `(a ∨ b) ∧ h < k ∧ g < k` (vế `∨` đứng trước HAI v
 **Bối cảnh:** MIR giữ `□` dưới dạng tham chiếu tới thân hằng và bộ chứng minh không đọc giá trị (trừ cận vòng lặp qua `loop_constants`). Cùng một
 chương trình viết số thẳng và viết hằng cho phán quyết khác nhau: `E0901`, `E0601`–`E0604` mất, `↓`/bước vòng lặp dùng hằng bị bác oan, nhánh chết
 theo hằng bị `E0601` oan. `□ K: u8 ≔ J + J` tràn vẫn được nhận, chỉ abort lúc chạy.
-**Quyết định:** `gt-types` xuất giá trị (`const_lits`) bằng đúng hàm đã dùng cho hằng làm pattern (ADR-P2-18: số nguyên, `bool`, `char`; `+ - *`,
-đổi dấu, hằng khác; tràn hoặc dạng khác thì không có giá trị). `gt-mir` hạ tên hằng thành số đó; `gt-term` đọc cùng giá trị trong `↓`. Không đụng
-`analysis.rs`, `collect.rs`. `■` không đổi.
+**Quyết định (bản hai, cùng ngày):** giá trị của `□` kiểu số nguyên, `bool`, `char` lấy bằng cách CHẠY chính thân MIR của hằng bằng bộ thông dịch
+(`gt-mir/src/const_values.rs`), sau khi hạ mọi thân; mọi `Const::Item` của hằng đó được thay bằng số trong mọi thân. Không có bản tính riêng, nên
+`/`, `%` số âm, `as` có kiểm, `+% +^`, `⎇` cho đúng giá trị lúc chạy. Hằng abort, hết nhiên liệu, có gọi hàm, hoặc phụ thuộc vòng thì giữ là tham
+chiếu (chưa biết). `gt-term` đọc cùng bảng đó trong `↓`. Không đụng `analysis.rs`, `collect.rs`, `gt-types`. `■` không đổi.
+(Bản đầu dùng hàm tính hằng-làm-pattern của `gt-types`, chỉ có `+ - *`; bỏ.)
 **Đổi phán quyết:** hai chiều. Chương trình sai chắc chắn nay bị bác như khi viết số (gồm vi phạm trên một đường mà lần chạy cụ thể không đi tới);
 chương trình bị bác oan và kiểm tra lúc chạy không cần thiết nay qua. MIR đổi nên băm của chương trình dùng `□` đổi.
-**Đo:** 2.004 tệp `.gt` trong repo và thư mục chung: không tệp nào đổi mã lỗi. Test: `gt-driver/tests/const_as_literal.rs`.
-**CHƯA LÀM:** hằng tính bằng `/`, `%`, `as`, so sánh vẫn là giá trị chưa biết.
+**Đo:** 1.700 biểu thức hằng ngẫu nhiên: giá trị (hoặc việc bị bác) khớp với cùng biểu thức tính lúc chạy bằng LLVM. 1.500 chương trình hai dạng:
+0 lệch; 20 chương trình bản cũ chạy xong nay bị bác đều có đầu vào gây abort thật. Test: `gt-driver/tests/const_as_literal.rs`.
+**CHƯA LÀM:** `□` có gọi hàm vẫn là giá trị chưa biết. Hằng làm pattern và độ dài mảng vẫn theo hàm của `gt-types` (chỉ `+ - *`).

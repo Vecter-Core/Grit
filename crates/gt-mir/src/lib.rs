@@ -4,9 +4,11 @@
 //!
 //! Fail-closed: chỉ hạ khi kiểm kiểu sạch; lỗi bất thường khi hạ là ICE (E9901), không bao giờ bỏ qua một thân.
 mod build;
+mod const_values;
 pub use build::{
     set_pat_field_fault_for_test, set_pat_mode_fault_for_test, set_pat_swap_fault_for_test,
 };
+pub use const_values::const_values;
 pub mod mir;
 pub mod print;
 pub mod secret;
@@ -150,11 +152,15 @@ pub fn lower_program(t: &TypesOutput) -> MirOutput {
     for d in diags {
         bag.push(d);
     }
-    MirOutput {
+    let mut out = MirOutput {
         report: bag.finish(),
         bodies,
         keys,
-    }
+    };
+    // ADR-M7-CONST: hằng tính được thì mọi bộ kiểm thấy chính số đó, không thấy tên
+    let values = const_values(&out, t);
+    const_values::inline(&mut out.bodies, &values);
+    out
 }
 
 const ROOT_CHANGED: &str = "con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó";

@@ -1826,4 +1826,14 @@ khởi tạo `■` bị bắt 3 lần. Dò tay thêm khoảng 45 ca (import vòn
 
 Đo 29 tình huống: viết hằng và viết số thẳng khác nhau ở `⊳`, `⊲`, `↓`, bước vòng lặp, chỉ số mảng, tràn cộng/trừ, chia 0, ép hẹp, `i128`/`u128`,
 số âm, `bool`, nhánh chết. Độ dài mảng và hằng làm pattern đã đúng từ trước. Không phải nhận sai bộ nhớ (kiểm vẫn giữ lúc chạy), nhưng lỗi chắc chắn
-chỉ lộ lúc chạy. `□ K: u8 ≔ J + J` tràn từng được nhận; nay `E0601`.
+chỉ lộ lúc chạy. `□ K: u8 ≔ J + J` tràn từng được nhận; nay `E0601`. Đợt hai: hằng tính bằng `/`, `%`, `as`, `+% +^`, `⎇` cũng được đọc (chạy thân hằng bằng bộ thông dịch).
+
+## FB-BOOLBIND-1 — đặt điều kiện `∧` vào biến thì mất bớt dữ kiện (2026-12-28, CHƯA sửa, thuộc `analysis.rs`)
+
+Đo 10.841 cặp hai cách viết tương đương (đảo vế, `¬`, đổi nhánh, `⏎` sớm, tách `∧` thành `⎇` lồng, nhiều `⊳`/`⊲`, `a.len()`, `≤ K-1`, đặt biến).
+Chỉ hai loại lệch:
+- `c ≔ A ∧ B; ⎇ c { … }` so với `⎇ A ∧ B { … }`: 49 trên 500 (15 lệch xanh/đỏ, 34 lệch kiểm lúc chạy). Chỉ xảy ra khi điều kiện từ hai vế.
+  Ví dụ: `c ≔ i == j ∧ j < 8usize; ⎇ c { a[i] } ⇝ { 0u64 }` giữ N0602, viết thẳng thì chứng minh được. Cả hai chiều: phần lớn bản đặt biến yếu
+  hơn (lỗi chắc chắn `E0603` thành kiểm lúc chạy), 7 ca bản đặt biến bị `E0702` oan. Không thấy nhận sai (check vẫn giữ lúc chạy).
+- `⊳ A ⊳ B` so với `⊳ A ∧ B` khi hợp đồng vô nghiệm: cùng `E0901`, bản tách thêm ghi chú `N0901` (8 trên 292). Không đổi phán quyết.
+

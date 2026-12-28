@@ -158,12 +158,54 @@ fn a_named_constant_is_judged_like_the_number_it_stands_for() {
     assert!(differences.is_empty(), "{}", differences.join("\n"));
 }
 
+/// `□` tính bằng `/`, `%`, `as`, `⎇`: cùng phán quyết và kết quả như viết số đã tính.
+#[test]
+fn a_computed_constant_is_judged_like_its_value() {
+    let mut differences = Vec::new();
+    for (ty, expr, value) in [
+        ("u64", "100u64 / 7u64", "14u64"),
+        ("u64", "100u64 % 7u64", "2u64"),
+        ("i64", "-7i64 / 2i64", "(-3i64)"),
+        ("i64", "-7i64 % 2i64", "(-1i64)"),
+        ("u8", "(300u64 -% 100u64) as u8", "200u8"),
+        ("u8", "200u64 as u8", "200u8"),
+        ("u64", "200u8 as u64 * 3u64", "600u64"),
+        ("u8", "200u8 +% 100u8", "44u8"),
+        ("u8", "200u8 +^ 100u8", "255u8"),
+        ("u64", "⎇ 2u64 > 1u64 { 5u64 } ⇝ { 6u64 }", "5u64"),
+    ] {
+        for program in [
+            format!(
+                "ƒ f(x: {ty}) → {ty} ! ∅ ⊳ x < {{K}} {{ x }}\nƒ main() → u64 ! ∅ {{ f(30{ty}) as u64 }}\n"
+            ),
+            format!(
+                "ƒ f(x: {ty}) → {ty} ! ∅ ⊲ result != {{K}} {{ x }}\nƒ main() → u64 ! ∅ {{ f({{K}}) as u64 }}\n"
+            ),
+            "ƒ main() → u64 ! ∅ { a ≔ [1u64; 16]; a[{K} as usize] }\n".to_string(),
+        ] {
+            let literal = codes(&program.replace("{K}", value));
+            let named = codes(&format!(
+                "□ K: {ty} ≔ {expr};\n{}",
+                program.replace("{K}", "K")
+            ));
+            if literal != named {
+                differences.push(format!(
+                    "{ty} {expr}: số {literal:?}, hằng {named:?}\n{program}"
+                ));
+            }
+        }
+    }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
 #[test]
 fn a_constant_that_is_not_a_compile_time_number_stays_unknown() {
     // tràn trong chính hằng vẫn là lỗi, không được thay bằng số bị cắt
     for decl in [
         "□ K: u8 ≔ 200u8 + 100u8;",
         "□ J: u8 ≔ 200u8;\n□ K: u8 ≔ J + J;",
+        "□ K: u8 ≔ 300u64 as u8;",
+        "□ K: u8 ≔ 1u8 / 0u8;",
     ] {
         let found = codes(&format!("{decl}\n{}", main_with("K as u64")));
         assert!(
