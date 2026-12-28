@@ -1837,3 +1837,13 @@ Chỉ hai loại lệch:
   hơn (lỗi chắc chắn `E0603` thành kiểm lúc chạy), 7 ca bản đặt biến bị `E0702` oan. Không thấy nhận sai (check vẫn giữ lúc chạy).
 - `⊳ A ⊳ B` so với `⊳ A ∧ B` khi hợp đồng vô nghiệm: cùng `E0901`, bản tách thêm ghi chú `N0901` (8 trên 292). Không đổi phán quyết.
 
+## FB-MAINPRE-2 — `⊳` trên `main` được nhận rồi bỏ qua (2026-12-28, ghi nhận, CHƯA đổi)
+
+`ƒ main() → u64 ! ∅ ⊳ false { 777u64 }` xanh và chạy ra 777: `main` không có điểm gọi nên `⊳` không được kiểm ở đâu. Không phải nhận sai bộ
+nhớ: thân `main` không được tin `⊳` đó (FB-MAINPRE-1). Muốn đổi thì nên báo lỗi khi `main` mang `⊳` (đổi phán quyết, chờ quyết định).
+
+**Đợt dò hợp đồng qua trait và generic cùng ngày:** không tìm thấy nhận sai. Impl phải trùng hợp đồng với trait (chặt hơn hay lỏng hơn đều
+`E0901`), gọi qua `T: Tr` tới thành viên có `⊳` bị `E0901` (FB-C25), dùng hàm có `⊳` làm giá trị bị `E0901` (FB-C6), thân mặc định không được
+mang hợp đồng (`E0311`), bộ chứng minh không giả định `Ord` của người dùng là thứ tự. 2.500 chương trình ngẫu nhiên có cài lệch hợp đồng, chạy
+thông dịch và LLVM, `--checks=all` và `proven`: không lọt. Tắt đối chiếu trait hoặc tắt FB-C6 thì bộ sinh bắt được trong 300 chương trình.
+
