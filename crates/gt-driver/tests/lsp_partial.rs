@@ -135,7 +135,10 @@ fn over_budget_keeps_what_was_checked_and_names_what_was_not() {
     );
     assert!(all.iter().all(|p| !p.is_empty()), "{all:?}");
     std::thread::sleep(Duration::from_millis(100));
-    assert!(stopped.load(Ordering::SeqCst), "checker không được bảo dừng");
+    assert!(
+        stopped.load(Ordering::SeqCst),
+        "checker không được bảo dừng"
+    );
 }
 
 /// Lần kiểm chậm: phần xong được publish trước (có ghi chú đang kiểm), bản cuối thay nó và không còn ghi chú.

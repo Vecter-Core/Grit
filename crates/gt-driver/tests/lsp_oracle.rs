@@ -196,10 +196,20 @@ impl Server {
                 .recv_timeout(WAIT)
                 .map_err(|e| format!("LSP không publish trong {WAIT:?} ({e}) cho {uri}"))?;
             if m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == uri {
-                return m["params"]["diagnostics"]
+                let list = m["params"]["diagnostics"]
                     .as_array()
                     .cloned()
-                    .ok_or_else(|| format!("diagnostics không phải mảng: {m}"));
+                    .ok_or_else(|| format!("diagnostics không phải mảng: {m}"))?;
+                // bản giữa chừng của lần kiểm chậm (mức cảnh báo, "đang kiểm tiếp") chưa phải kết quả: chờ bản cuối
+                if !list.iter().any(|d| {
+                    d["code"] == "E9901"
+                        && d["severity"] == 2
+                        && d["message"]
+                            .as_str()
+                            .is_some_and(|m| m.starts_with("đang kiểm tiếp"))
+                }) {
+                    return Ok(list);
+                }
             }
         }
     }

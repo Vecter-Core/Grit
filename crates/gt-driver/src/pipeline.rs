@@ -218,7 +218,7 @@ impl Run<'_> {
             self.record(name, PassStatus::Skipped);
             return None;
         }
-        if self.watch.is_some_and(Watch::cancelled) {
+        if matches!(self.watch, Some(w) if w.cancelled()) {
             self.record(name, PassStatus::Skipped);
             return None;
         }

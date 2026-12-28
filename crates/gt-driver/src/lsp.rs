@@ -43,7 +43,7 @@ const MAX_HEADER_LINES: usize = 64;
 /// Ngân sách một lần kiểm/phân giải (Q-LSP4): quá ⇒ `E9901` "chưa kiểm xong". Đo thật: docs/HISTORY.md (mục LSP bước 1).
 pub const T_CHECK: Duration = Duration::from_secs(10);
 /// Lần kiểm lâu hơn chừng này ⇒ publish trước phần đã kiểm xong (kèm ghi chú phần CHƯA kiểm), rồi publish tiếp khi có thêm.
-const T_PARTIAL: Duration = Duration::from_secs(1);
+const T_PARTIAL: Duration = Duration::from_millis(1500);
 /// Số tài liệu mở tối đa (Q-LSP4); tài liệu thứ `MAX_DOCS + 1` bị từ chối bằng `E9901`.
 pub const MAX_DOCS: usize = 256;
 /// Tổng byte văn bản các tài liệu mở tối đa (Q-LSP4, = `MAX_MSG_BYTES`).
@@ -1504,6 +1504,8 @@ enum Outcome<T> {
     Busy,
     /// máy chủ đang thoát (`exit`)
     Cancelled,
+    /// kết quả không còn cần: bỏ, không chờ
+    Superseded,
 }
 
 /// Chạy công việc trong luồng RIÊNG có stack lớn, bắt panic, chờ tối đa `budget`. Luồng quá hạn bị BỎ RƠI (không giết được) nhưng được đếm:
@@ -1516,14 +1518,16 @@ struct Jobs {
 
 impl Jobs {
     fn run<T: Send + 'static>(&self, f: impl FnOnce() -> T + Send + 'static) -> Outcome<T> {
-        self.run_ticking(f, |_| {})
+        self.run_ticking(f, |_| false)
     }
 
-    /// Như `run`; `tick(đã chờ)` được gọi ít nhất mỗi 50 ms trong lúc chờ.
+    /// Như `run`; `tick(đã chờ)` được gọi ít nhất mỗi 50 ms trong lúc chờ. `tick` trả `true` = kết quả không còn cần:
+    /// bỏ rơi luồng NGAY nếu nó là luồng duy nhất đang chạy (luồng tự dừng ở ranh giới pass kế tiếp), nên cùng lúc nhiều
+    /// nhất một lần kiểm cũ chạy kèm lần mới; nếu không thì chờ nó.
     fn run_ticking<T: Send + 'static>(
         &self,
         f: impl FnOnce() -> T + Send + 'static,
-        mut tick: impl FnMut(Duration),
+        mut tick: impl FnMut(Duration) -> bool,
     ) -> Outcome<T> {
         if self.running.fetch_add(1, Ordering::SeqCst) >= MAX_RUNNING_JOBS {
             self.running.fetch_sub(1, Ordering::SeqCst);
@@ -1545,7 +1549,9 @@ impl Jobs {
         let start = Instant::now();
         let deadline = start + self.budget;
         loop {
-            tick(start.elapsed());
+            if tick(start.elapsed()) && self.running.load(Ordering::SeqCst) == 1 {
+                return Outcome::Superseded;
+            }
             if self.quit.load(Ordering::SeqCst) {
                 return Outcome::Cancelled;
             }
@@ -2062,6 +2068,7 @@ fn worker<W: Write>(cx: &Ctx<'_, W>) {
                 // tài liệu đã đổi hoặc đã đóng ⇒ kết quả này sẽ bị bỏ: bảo checker dừng ở ranh giới pass kế tiếp
                 if lock(&sh.state).docs.get(&uri).map(|d| d.gen_no) != Some(gen_no) {
                     progress.cancel();
+                    return true;
                 } else if waited >= t_partial
                     && progress.seq() != sent
                     && let Some(part) = {
@@ -2083,6 +2090,7 @@ fn worker<W: Write>(cx: &Ctx<'_, W>) {
                     let diags = diags.into_iter().map(|d| lsp_diag(&text, d)).collect();
                     cx.publish(&uri, diags, Some(gen_no));
                 }
+                false
             },
         );
         let raws = match outcome {
@@ -2110,6 +2118,7 @@ fn worker<W: Write>(cx: &Ctx<'_, W>) {
                 "quá {MAX_RUNNING_JOBS} lần kiểm đang treo: tài liệu này CHƯA được kiểm (không phải 'sạch')"
             ))],
             Outcome::Cancelled => return,
+            Outcome::Superseded => continue,
         };
         let diags: Vec<Value> = raws.into_iter().map(|d| lsp_diag(&text, d)).collect();
         cx.publish(&uri, diags, Some(gen_no));
