@@ -931,6 +931,68 @@ fn split_report(
     Some((analyze_body(&body, info, prover), heads))
 }
 
+/// Nghĩa vụ của M8: biến thể vòng lặp hoặc lời gọi đệ quy.
+fn is_open_termination(j: &Judged) -> bool {
+    (j.tag.is_some() || is_recursive_call(j)) && !matches!(j.status, Status::Discharged { .. })
+}
+
+/// ADR-M8-21 (FB-CALLTEMP-1): miền quan hệ chỉ theo dõi biến có tên, nên `i ← adv(i) + 1` mất `⊲ result >= at` còn
+/// `e ≔ adv(i); i ← e + 1` thì giữ. Khi còn nghĩa vụ dừng chưa được giải, phân tích thêm một lượt với biến tạm nhận kết quả lời gọi
+/// được coi là biến bất biến có tên (đúng chương trình người dùng viết được). Chỉ LẤY THÊM phán quyết đã giải của cùng nghĩa vụ, nên
+/// không nghĩa vụ nào đang qua bị mất (kể cả khi lượt sau đầy `ZONE_MAX_VARS`).
+fn retry_with_named_call_results(
+    b: &Body,
+    info: &ProgInfo,
+    prover: &mut dyn Prover,
+    rep: &mut BodyReport,
+) {
+    if !rep.judged.iter().any(is_open_termination) {
+        return;
+    }
+    let temps: BTreeSet<Local> = b
+        .blocks
+        .iter()
+        .filter_map(|bb| match bb.terminator.as_ref().map(|x| &x.kind) {
+            Some(TerminatorKind::Call { dest, .. }) if dest.projection.is_empty() => {
+                Some(dest.local)
+            }
+            _ => None,
+        })
+        .filter(|&l| {
+            let d = &b.locals[l.index()];
+            matches!(d.kind, LocalKind::Temp) && matches!(d.ty, gt_types::Ty::Int(_))
+        })
+        .collect();
+    if temps.is_empty() {
+        return;
+    }
+    let mut body = b.clone();
+    for &l in &temps {
+        let d = &mut body.locals[l.index()];
+        d.mutable = false;
+        d.kind = LocalKind::User {
+            name: format!("_{}", l.0),
+            id: gt_resolve::LocalId {
+                owner: b.node,
+                index: u32::MAX - l.0,
+            },
+        };
+    }
+    let named = analyze_body(&body, info, prover);
+    if named.judged.len() != rep.judged.len() {
+        return;
+    }
+    for (old, new) in rep.judged.iter_mut().zip(named.judged) {
+        if is_open_termination(old)
+            && matches!(new.status, Status::Discharged { .. })
+            && old.node == new.node
+            && old.tag == new.tag
+        {
+            old.status = new.status;
+        }
+    }
+}
+
 /// Chỉ đọc phán quyết biến thể của vòng `head`. Tập nghĩa vụ rỗng KHÔNG phải bằng chứng. Ứng viên tự suy: chỉ cần MỘT ứng viên
 /// được giải trên mọi cạnh lùi; `↓` người viết: mọi nghĩa vụ.
 fn all_discharged(rep: &BodyReport, head: u32, inferred: bool) -> bool {
@@ -2153,7 +2215,9 @@ pub fn check_termination(
     // ---- phân tích + gom kết quả ----
     let mut per_body = Vec::new();
     for b in &bodies {
-        per_body.push(analyze_body(b, &info, prover));
+        let mut rep = analyze_body(b, &info, prover);
+        retry_with_named_call_results(b, &info, prover, &mut rep);
+        per_body.push(rep);
     }
     let mut proved = 0usize;
     let mut split_reports: BTreeMap<String, Option<(BodyReport, BTreeSet<u32>)>> = BTreeMap::new();
