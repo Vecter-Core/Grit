@@ -247,6 +247,11 @@ impl<'e, 'a> Checker<'e, 'a> {
                     _ if !self.is_numeric(&t) && r != Ty::Err => {
                         let s = self.show(&t);
                         self.err("E0301", e.id, e.span, format!("`-` cần kiểu số, gặp `{s}`"));
+                        // một lỗi là đủ: đừng đem kiểu sai đi so với chỗ dùng kết quả
+                        return match r {
+                            Ty::Ref(_, x) if matches!(*x, Ty::Int(_) | Ty::Float(_)) => *x,
+                            _ => Ty::Err,
+                        };
                     }
                     Ty::Infer(_) => self.neg_deferred.push((e.id, e.span, t.clone())),
                     _ => {}
@@ -326,8 +331,14 @@ impl<'e, 'a> Checker<'e, 'a> {
             }
             Eq | Ne | Lt | Gt | Le | Ge => {
                 let lt = self.expr(lhs, None);
-                let rt = self.expr(rhs, Some(&lt));
-                self.same_operand(&lt, &rt, rhs);
+                // `&u8 < 1u8`: tham chiếu tới giá trị vô hướng không so được, chỉ báo điều đó (không kéo theo "cần `&u8`" ở vế phải)
+                if matches!(&self.infer.shallow(&lt), Ty::Ref(_, x) if matches!(**x, Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char))
+                {
+                    let _ = self.expr(rhs, None);
+                } else {
+                    let rt = self.expr(rhs, Some(&lt));
+                    self.same_operand(&lt, &rt, rhs);
+                }
                 let r = self.infer.shallow(&lt);
                 let float = self.is_float(&lt);
                 if matches!(op, Eq | Ne) {

@@ -201,6 +201,9 @@ fn arithmetic_on_a_non_number_is_reported_once() {
         ("ƒ f(a: &u8, b: u8) → u8 ! ∅ { a + b }", "`*x`"),
         ("ƒ f(a: &u8) → u8 ! ∅ { a +? 1u8; 0u8 }", "`*x`"),
         ("ƒ f(a: bool) → u8 ! ∅ { a * 2u8 }", "cần kiểu số"),
+        ("ƒ f(a: &u8) → bool ! ∅ { a < 1u8 }", "`*a < *b`"),
+        ("ƒ f(a: &u8) → bool ! ∅ { a == 1u8 }", "`*a == *b`"),
+        ("ƒ f(a: &u8) → u8 ! ∅ { -a }", "cần kiểu số"),
     ] {
         let out = common::one(src);
         let shown = common::show(&out);
