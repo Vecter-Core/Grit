@@ -1949,3 +1949,10 @@ Nguyên nhân (đo 2026-12-29): widening ở đầu vòng leo MỖI LƯỢT MỘ
 - **Mức:** lời báo (phán quyết và mã thoát đúng). Chỉ xảy ra khi compiler đã có lỗi nội bộ ở hai thân trở lên.
 - **Tái hiện:** chèn `panic!` vào kiểm mượn hoặc hạ MIR cho vài thân trong tệp hơn 64 thân: bản tuần tự luôn nêu thân đầu, bản song song nêu thân của luồng được gom trước.
 - **Sửa:** `gt-stack::map_parallel` giữ panic theo chỉ số và ném lại panic của chỉ số nhỏ nhất. Test `map_parallel_rethrows_the_panic_of_the_lowest_index`.
+
+## FB-CONSTEXP-1 — chuỗi `□` gộp làm chương trình LLVM chạy theo cấp số nhân (2026-12-29, ĐÃ sửa cho giá trị ≤ 256 lá)
+`□ C(i+1): (u32, u32) ≔ (C(i).0, C(i).1)`: `check` xanh, thông dịch 0,04 s, exe LLVM 30 hằng 1,0 s, gấp đôi mỗi hằng, 150 hằng quá 90 s.
+Gốc: `gt-glirgen` gọi hàm của thân `□` ở MỖI lần dùng. Sửa (`gt-mir/src/const_values.rs::fold_aggregates`): hằng tuple/mảng/struct/enum dựng từ
+hằng khác, tính ra được lúc biên dịch, được thay thân bằng việc dựng thẳng từ số. Chỉ khi thân chỉ có biến tạm, không rẽ nhánh/gọi/drop, không
+mượn và không chuyển ra khỏi trường/chỉ số (bản đầu không có điều kiện này đã NUỐT lỗi E0407; bắt được bằng so bản cũ với bản mới).
+CHƯA sửa: giá trị hơn 256 lá, lá `str`/`f64`, thân có biến hay rẽ nhánh. Test: `gt-mir/tests/const_aggregate.rs`.

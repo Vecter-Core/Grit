@@ -160,6 +160,9 @@ pub fn lower_program(t: &TypesOutput) -> MirOutput {
     // ADR-M7-CONST: hằng tính được thì mọi bộ kiểm thấy chính số đó, không thấy tên
     let values = const_values(&out, t);
     const_values::inline(&mut out.bodies, &values);
+    for (i, body) in const_values::fold_aggregates(&out, t) {
+        out.bodies[i] = body;
+    }
     out
 }
 
