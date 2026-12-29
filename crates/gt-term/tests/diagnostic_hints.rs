@@ -282,7 +282,7 @@ fn a_loop_counter_read_through_a_reference_is_named_and_the_rewrite_passes() {
 fn a_loop_that_drains_a_vec_is_shown_the_counted_form() {
     let head = "ƒ f<'a>(v: &!Vec<'a, u8>) ! ∅ {";
     rejected_with(
-        &format!("{head} ⟳ v.len() > 0usize {{ n ≔ v.len(); v.truncate(n - 1usize); }} }}"),
+        &format!("{head} ⟳ v.len() > 0usize {{ n ≔ v.len(); v.truncate(n); }} }}"),
         "E0701",
         "`μn ≔ v.len(); ⟳ n > 0usize ↓ n {",
     );

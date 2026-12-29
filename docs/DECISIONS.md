@@ -2006,3 +2006,13 @@ chương trình bị bác oan và kiểm tra lúc chạy không cần thiết na
 **Đo:** 1.700 biểu thức hằng ngẫu nhiên: giá trị (hoặc việc bị bác) khớp với cùng biểu thức tính lúc chạy bằng LLVM. 1.500 chương trình hai dạng:
 0 lệch; 20 chương trình bản cũ chạy xong nay bị bác đều có đầu vào gây abort thật. Test: `gt-driver/tests/const_as_literal.rs`.
 **CHƯA LÀM:** `□` có gọi hàm vẫn là giá trị chưa biết. Hằng làm pattern và độ dài mảng vẫn theo hàm của `gt-types` (chỉ `+ - *`).
+
+## ADR-M8-32 — vòng rút `Vec` cho tới rỗng, chứng từ thân phương thức (2026-12-29; lệnh coordinator, FB-DRAIN-1)
+`⟳ v.len() > 0usize { v.pop(); }` bị E0701: độ dài `Vec` không có biến trong M7/M8, và `pop` không có `⊲` nói được "ngắn hơn lúc vào".
+**Quyết định:** phân tích riêng `gt-term/src/drain.rs` trên MIR, chỉ cho vòng `⟳ c` không có `↓`. Vòng được nhận khi có một `Vec` `v` (local hoặc
+`&!Vec`) mà MỌI đường từ đầu vòng về đầu vòng làm `v` ngắn hẳn đi; khi đó `v.len()` là biến thể. Không tin tên hàm: phương thức nhận `v` (gồm `pop`
+của std) được kiểm lại từ thân bằng cùng phân tích (ngắn đi, hoặc lúc vào đã rỗng). Chỉ tin năm hàm của prelude (`len`, `truncate`, `reserve`,
+`as_slice`, `as_mut_slice`): không hàm nào làm `Vec` dài ra. `push`, gán lại `v`, chuyển `v`/`&!v` đi chỗ khác, phương thức đệ quy hay quá 16 tầng
+⇒ không chứng được, xử như trước. Không thêm gì vào phần phải tin ngoài chính mô-đun này (vài trăm dòng), không sửa `analysis.rs`.
+**Phương án đã bỏ:** tin `std::Vec::pop` theo danh tính (rẻ hơn, nhưng mở rộng phần phải tin: việc của chủ dự án).
+**Giới hạn:** `v` là trường struct (`s.items`), `⟳ { ⌥ v.pop() { … ⊠ } }`, vòng có `↓ v.len()`, phương thức qua trait: chưa làm.

@@ -1964,3 +1964,6 @@ Sửa cần nhớ giá trị an toàn giữa các luồng, hoặc hạ giá tr�
 Lần đầu 6 xanh, 4 đỏ; không lần nào nhận sai, cả 10 khớp bản tham chiếu Python sau khi viết lại. Nguyên nhân: viết `std::Vec` (lời E0201 nay chỉ cách),
 đếm qua `*p` (E0701 nay chỉ cách), `Vec::len()` trong điều kiện/`↓`, `⟳ x in` cho `&T`, quét đoạn với `j` bắt đầu từ `i`. Đã bổ sung AI_GUIDE §4-§6.
 Giới hạn bộ chứng minh (ba mục giữa và cuối) CHƯA sửa.
+
+## FB-DRAIN-1 — vòng rút `Vec` bằng `pop`/`truncate` tới rỗng bị từ chối oan (2026-12-29, đã sửa: ADR-M8-32)
+`⟳ v.len() > 0usize { v.pop(); }` và `⟳ ¬v.is_empty() { … v.pop() … }` bị E0701. Cách vòng qua trước đây: `μn ≔ v.len(); ⟳ n > 0usize ↓ n`.

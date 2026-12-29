@@ -10,6 +10,7 @@
 //! `↓` (hoặc `div`) và mỗi lời gọi trong SCC phải thoả `v_callee(đối số) < v_caller(tham số)` và `0 ≤ v_callee(đối số)`.
 mod split;
 
+mod drain;
 use gt_ast::{
     BinaryOp, ContractKind, Expr, ExprKind, FieldName, FnItem, Item, ItemKind, LitKind, NodeId,
     UnaryOp,
@@ -573,7 +574,7 @@ fn vec_drain_hint(tx: &Tx<'_>, cond: &Expr) -> String {
                         .is_some_and(|d| d.path == "$prelude::Vec")
                 {
                     return format!(
-                        "; độ dài `Vec` không theo dõi được trong điều kiện: rút cho tới rỗng thì đếm riêng `μn ≔ {name}.len(); ⟳ n > 0usize ↓ n {{ …; n ← n - 1usize; }}` (thân không `push`)"
+                        "; vòng rút `Vec` chỉ được nhận khi MỌI đường quay lại đầu vòng chắc chắn làm `{name}` ngắn đi (không `push`, không đưa `&!{name}` cho hàm không kiểm được); không được thì đếm riêng `μn ≔ {name}.len(); ⟳ n > 0usize ↓ n {{ …; n ← n - 1usize; }}` (thân không `push`)"
                     );
                 }
             }
@@ -2172,6 +2173,18 @@ pub fn check_termination_with(
 
     // ---- vòng lặp ----
     let mut loop_nodes: Vec<(String, u32, NodeId, Span, bool)> = Vec::new(); // (thân, đầu, nút, span, tự suy)
+    let drains = drain::Drains {
+        t,
+        keys: &base.keys,
+        bodies: m
+            .bodies
+            .iter()
+            .filter(|b| b.kind == BodyKind::Fn)
+            .map(|b| (b.node, b))
+            .collect(),
+        memo: std::cell::RefCell::default(),
+    };
+    let mut drained = 0usize;
     let mut or_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng mà điều kiện dùng `∨`
     let mut shape_hints: BTreeMap<(String, u32), String> = BTreeMap::new(); // theo hình dạng cận
     let mut continue_loops: BTreeSet<(String, u32)> = BTreeSet::new();
@@ -2293,6 +2306,11 @@ pub fn check_termination_with(
                     }
                 }
                 (LoopShape::While, None) => {
+                    // ADR-M8-32: vòng rút `Vec`, chứng từ thân hàm; không cần ứng viên nào
+                    if drains.loop_drains(b, li.head) {
+                        drained += 1;
+                        continue;
+                    }
                     let mut cands = li.cond.as_ref().map(|c| inferred_candidates(&mut tx, c)).unwrap_or_default();
                     if cands.is_empty()
                         && let Some(c) = li.cond.as_ref()
@@ -2422,7 +2440,7 @@ pub fn check_termination_with(
             per_body[i] = analyze(bodies[i], prover);
         }
     }
-    let mut proved = 0usize;
+    let mut proved = drained;
     let mut split_reports: BTreeMap<String, Option<(BodyReport, BTreeSet<u32>)>> = BTreeMap::new();
     for (key, head, node, span, inferred) in &loop_nodes {
         let rep = per_body.iter().find(|r| &r.key == key);
