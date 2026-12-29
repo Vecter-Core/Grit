@@ -723,3 +723,5 @@ crates/gt-types/src/check/expr.rs	409	_ =>	AN TOÀN		Vế trái đã bị báo l
 crates/gt-types/src/check/mod.rs	429	is_none_or	AN TOÀN		Chỉ bỏ E0308 trùng cho cùng một chỗ thiếu μ; lỗi đầu tiên vẫn được báo.	if at.is_none_or(|at| self.mut_reported.insert(at)) {
 crates/gt-term/src/lib.rs	2362	is_some_and	AN TOÀN		Chỉ thêm lời nhắc hàm quá lớn; không đổi phán quyết.	if rep.is_some_and(|r| r.budget_exhausted) {
 crates/gt-term/src/lib.rs	2399	is_some_and	AN TOÀN		Chỉ thêm lời nhắc hàm quá lớn; không đổi phán quyết.	if rep.is_some_and(|r| r.budget_exhausted) {
+crates/gt-term/src/lib.rs	449	is_none_or	AN TOÀN		Không biết local thì coi là đổi được: ứng viên được giữ lại để M7 chứng minh, không tự nhận gì.	let mutable = |l: u32| body.locals.get(l as usize).is_none_or(|d| d.mutable);
+crates/gt-term/src/lib.rs	458	_ =>	AN TOÀN		Term khác (nút chưa biết) coi là đổi được: ứng viên giữ lại để M7 chứng minh, không tự nhận gì.	_ => true,

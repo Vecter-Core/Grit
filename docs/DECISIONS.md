@@ -2006,3 +2006,8 @@ chương trình bị bác oan và kiểm tra lúc chạy không cần thiết na
 **Đo:** 1.700 biểu thức hằng ngẫu nhiên: giá trị (hoặc việc bị bác) khớp với cùng biểu thức tính lúc chạy bằng LLVM. 1.500 chương trình hai dạng:
 0 lệch; 20 chương trình bản cũ chạy xong nay bị bác đều có đầu vào gây abort thật. Test: `gt-driver/tests/const_as_literal.rs`.
 **CHƯA LÀM:** `□` có gọi hàm vẫn là giá trị chưa biết. Hằng làm pattern và độ dài mảng vẫn theo hàm của `gt-types` (chỉ `+ - *`).
+
+## ADR-M8-30 — vế điều kiện không bao giờ tiến không được che ứng viên của vế khác (2026-12-29; lệnh coordinator: tự chọn dạng từ chối oan)
+**Vấn đề:** `⟳ k < n / 2 ∧ n <= s.len()` (vun đống), `⟳ d ≠ 0 ∧ n <= s.len()` bị E0701 trong khi bỏ vế phụ thì qua: vế phụ cho một ứng viên "chính", nên ứng viên dự phòng (thương, `≠ 0`, ép kiểu) của vế tiến thật bị bỏ.
+**Quyết định:** ứng viên chỉ gồm local bất biến bị bỏ khi còn ứng viên khác đổi được. Không còn ứng viên nào thì giữ như cũ.
+**Đúng đắn:** chỉ đổi tập ứng viên; mỗi ứng viên vẫn phải được M7 chứng minh giảm và không âm.
