@@ -1402,8 +1402,6 @@ Tại thời điểm viết, tài liệu này ghi hành vi thật của `gritc`.
 | Backend (semantics/KNOWN_LIMITATIONS cũ) | "backend duy nhất là thông dịch" | `llvm` là mặc định khi bản dựng có; `check` in `backend: interpreter` trong JSON |
 | Tên module trong tệp đơn | — | `main` (cần `⇲ main::geo::area;`, `⇲ geo::area;` là `E0201`) |
 
-**Nghi lỗi compiler (chưa sửa, đừng dựa vào):** chương trình `x ≔ 1.5; x as i32` (biến nhận literal số thực **không chú thích kiểu**) qua `gritc check` (chỉ ghi chú `N0604`) thay vì `E0319`, rồi `gritc run` thoát `3` ("backend llvm chưa hỗ trợ: kiểm ép kiểu Float → Int"). Khi chú thích `x: f64` hoặc dùng `1.5f64` thì đúng là `E0319`. Đây là kẽ hở của lệnh cấm "`as` từ số thực sang nguyên" (D1/Q70) chưa được chặn ở suy luận literal.
-
 ### 18.4 Seed 1.0 — giới hạn bề mặt ngôn ngữ/thư viện (nói thẳng; cách né)
 
 - `Option::is_some` và `Option::unwrap` chỉ là **khai báo hợp đồng** của prelude, không có thân MIR: gọi chúng trong chương trình chạy thật thì backend llvm từ chối (mã 3, "hàm không có thân MIR"); và vì `unwrap` đòi `⊳ self.is_some()` với đối số không `Copy`, gritc thường báo `E0902` ngay ở `check`. **Né:** `⌥ x { Some(v) ↦ …, None ↦ … }`, `unwrap_or`, `is_none` (gói `std`).
