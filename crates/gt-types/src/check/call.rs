@@ -165,9 +165,11 @@ impl<'e, 'a> Checker<'e, 'a> {
                     let (name, n) = (v.name.clone(), v.fields.len());
                     let owner = self.show(&Ty::Adt(adt.def, Vec::new()));
                     let slots = vec!["…"; n].join(", ");
+                    // enum tổng quát: `→ Option` trơn chép theo không biên dịch được
+                    let dots = if adt.generics.is_empty() { "" } else { "<…>" };
                     let wrap = if n == 1 {
                         format!(
-                            "; cần một hàm thì viết hàm bọc `ƒ f(x: T) → {owner} ! ∅ {{ {owner}::{name}(x) }}`"
+                            "; cần một hàm thì viết hàm bọc `ƒ f(x: T) → {owner}{dots} ! ∅ {{ {owner}::{name}(x) }}`"
                         )
                     } else {
                         String::new()
@@ -631,11 +633,21 @@ impl<'e, 'a> Checker<'e, 'a> {
                     });
                 }
                 if params.len() != args.len() {
+                    // `Vec::new()` kiểu Rust: hàm dựng của std cần Arena
+                    let arena = if args.is_empty() && needs_arena(callee) {
+                        "; bộ nhớ lấy từ Arena: `μar ≔ Arena::new(); μv ≔ Vec::new(&ar);`"
+                    } else {
+                        ""
+                    };
                     self.err(
                         "E0301",
                         e.id,
                         e.span,
-                        format!("hàm nhận {} đối số, gặp {}", params.len(), args.len()),
+                        format!(
+                            "hàm nhận {} đối số, gặp {}{arena}",
+                            params.len(),
+                            args.len()
+                        ),
                     );
                     for a in args {
                         let _ = self.expr(a, None);
@@ -836,4 +848,16 @@ pub(super) fn shadowed_variant_hint(name: &str) -> Option<String> {
     Some(format!(
         "; khai báo tên `{name}` của bạn che `{owner}::{name}`: đổi tên nó, hoặc viết `{owner}::{name}`"
     ))
+}
+
+/// `Vec::new` / `HashMap::new` (kể cả viết `std::HashMap::new`).
+fn needs_arena(callee: &Expr) -> bool {
+    let ExprKind::Path(p) = &callee.kind else {
+        return false;
+    };
+    let mut names = p.segments.iter().rev().map(|s| match &s.kind {
+        gt_ast::SegmentKind::Name(n) => n.as_str(),
+        _ => "",
+    });
+    names.next() == Some("new") && matches!(names.next(), Some("Vec" | "HashMap"))
 }

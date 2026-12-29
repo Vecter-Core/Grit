@@ -390,7 +390,45 @@ impl Parser {
                 r"không có `if let`: viết `⌥ x { Some(v) ↦ { … }, _ ↦ { } }` (`\match`)".into(),
             );
         }
+        if what == "`{`" && *self.tok() == Walrus {
+            // `⎇ Some(x) ≔ o {`: thói quen `if let` / `while let`
+            let looped = previous
+                .iter()
+                .rev()
+                .find_map(|t| match &t.kind {
+                    KwIf => Some(false),
+                    LoopSym => Some(true),
+                    _ => None,
+                })
+                .unwrap_or(false);
+            let hint = if looped {
+                r"không có `while let`: viết `⟳ còn_việc { ⌥ x { Some(v) ↦ { … }, _ ↦ { ⊠; } } }` (`\loop`, `\match`)"
+            } else {
+                r"không có `if let`: viết `⌥ x { Some(v) ↦ { … }, _ ↦ { } }` (`\match`)"
+            };
+            return self.error_at(self.span_here(), format!("gặp {found}: {hint}"));
+        }
+        if what == "`{`"
+            && *self.tok() == LParen
+            && let [
+                ..,
+                Token { kind: KwStruct, .. },
+                Token {
+                    kind: Ident(name), ..
+                },
+            ] = previous
+        {
+            let hint =
+                format!("không có struct kiểu tuple: đặt tên trường, `▢ {name} {{ x: u8 }}`");
+            return self.error_at(self.span_here(), format!("gặp {found}: {hint}"));
+        }
         let hint = match self.tok() {
+            Bang if matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "vec") => {
+                "không có `vec!`: dùng mảng `[a, b]` nếu độ dài cố định, hoặc `Vec::new(&ar)` rồi `push`"
+            }
+            Bang if matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "println") => {
+                r#"thay `println!` bằng `out.write_str("x\n");` với quyền Out và hiệu ứng io"#
+            }
             Ident(word) if what.starts_with("item") => match word.as_str() {
                 "pub" if matches!(self.peek_kind(1),Ident(n) if n=="fn") => {
                     r"dùng `◈ ƒ` (`\pub \fn`)"

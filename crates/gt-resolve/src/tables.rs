@@ -935,6 +935,12 @@ impl Tables {
         hint: &str,
         site: &str,
     ) {
+        // tên quen từ Rust: gợi ý theo khoảng cách chữ (`str`) không giúp được
+        let hint = match name {
+            "else" => r"; nhánh ngược lại viết `⇝` (`\else`): `⎇ a { … } ⇝ { … }`",
+            "String" => "; chuỗi mượn là `&str`, chuỗi dựng được là `Text<'a>` trên Arena",
+            _ => hint,
+        };
         if let Some(d) = self.mk(
             "E0201",
             file,

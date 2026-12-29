@@ -57,6 +57,11 @@ fn names_that_cannot_be_used_where_they_are_written() {
         "viết hàm bọc `ƒ f(x: T) → E ! ∅ { E::A(x) }`",
     );
     one(
+        "⊔ W<T> { A(T) }\nƒ f() ! ∅ { g ≔ §W::A; }",
+        "E0301",
+        "→ W<…> ! ∅",
+    );
+    one(
         "ƒ f() ! ∅ { x ≔ 1u8; §x(); }",
         "E0301",
         "không phải hàm nên không gọi được",
