@@ -178,12 +178,12 @@ fn a_counter_inside_the_computed_side_is_told_to_move_the_rest_across_and_the_re
     let head = "ƒ f(n: u32, k: u32) ! ∅ { μi ≔ 0u32;";
     let body = "i ← i + 1u32;";
     rejected_with(
-        &format!("{head} ⟳ i + k <= n {{ {body} }} }}"),
+        &format!("{head} ⟳ i + (k % 7u32) <= n {{ {body} }} }}"),
         "E0701",
         "kiểm `k <= n`, đặt `m ≔ n - k;` trước vòng rồi viết `i <= m`",
     );
     accepted(&format!(
-        "{head} ⎇ k <= n {{ m ≔ n - k; ⟳ i <= m {{ {body} }} }} }}"
+        "{head} r ≔ k % 7u32; ⎇ r <= n {{ m ≔ n - r; ⟳ i <= m {{ {body} }} }} }}"
     ));
 }
 
