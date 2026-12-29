@@ -712,3 +712,6 @@ crates/gt-mir/src/const_values.rs	83	is_some_and	AN TOÀN		nút không có độ
 crates/gt-term/src/lib.rs	255	ok()?	AN TOÀN		số không vừa i128 ⇒ không đọc được biến thể ⇒ E0702 (từ chối)	i128::try_from(*bits).ok()?
 crates/gt-mir/src/build/expr.rs	254	_ =>	AN TOÀN		lá không phải toán tử logic; không có thì giữ đường hạ cũ	_ => return logic.then_some(cur),
 crates/gt-mir/src/build/expr.rs	396	is_some_and	AN TOÀN		cond_operand vừa đẩy frame nên last() luôn có	.is_some_and(|fr| fr.locals.iter().any(|(_, nd)| *nd));
+crates/gt-types/src/check/mod.rs	989	unwrap_or	AN TOÀN		Chỉ chọn vị trí in lỗi E0301; lỗi vẫn được phát khi không có chỗ khai báo.	let (node, span) = info.decl.unwrap_or((self.owner, _sig.span));
+crates/gt-term/src/lib.rs	2008	is_some_and	AN TOÀN		Chỉ bỏ E0703 trùng khi ↓ đã viết; ↓ bị từ chối đã báo E0702 (đỏ) cho cùng thân.	let written = fns.get(&b.node).is_some_and(|f| {
+crates/gt-types/src/check/mod.rs	1017	unwrap_or	AN TOÀN		Chỉ chọn vị trí in của E0301; lỗi vẫn được báo.	let span = self.expr_spans.get(&n).copied().unwrap_or(_sig.span);
