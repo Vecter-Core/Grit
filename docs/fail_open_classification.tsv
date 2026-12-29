@@ -738,3 +738,5 @@ crates/gt-mir/src/const_values.rs	178	ok()?	AN TOÀN		tràn chỉ số thì khô
 crates/gt-mir/src/const_values.rs	227	_ =>	AN TOÀN		không gộp: giữ thân cũ, backend làm như trước	_ => return None,
 crates/gt-mir/src/const_values.rs	248	_ =>	AN TOÀN		không gộp: giữ thân cũ, backend làm như trước	_ => {
 crates/gt-mir/src/const_values.rs	250	ok()?	AN TOÀN		tràn chỉ số thì không gộp, giữ thân cũ	let tmp = Local(u32::try_from(self.locals.len()).ok()?);
+crates/gt-term/src/lib.rs	572	_ =>	AN TOÀN		Chỉ dựng lời gợi ý E0701: dạng lạ thì không thêm gợi ý; không đổi phán quyết.	_ => {}
+crates/gt-term/src/lib.rs	616	_ =>	AN TOÀN		Chỉ dựng lời gợi ý E0701: dạng lạ thì không thêm gợi ý; không đổi phán quyết.	_ => {}

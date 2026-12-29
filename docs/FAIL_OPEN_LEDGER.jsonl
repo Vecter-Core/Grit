@@ -1685,3 +1685,5 @@
 {"fp": "e466710aa08a7d", "file": "crates/gt-mir/src/const_values.rs", "line": 178, "text": "build.push(StatementKind::StorageDead(Local(u32::try_from(i).ok()?)));", "pat": ".ok()", "verdict": "an_toan", "reason": "tràn chỉ số thì không gộp, giữ thân cũ"}
 {"fp": "2fb5acaeca9654", "file": "crates/gt-mir/src/const_values.rs", "line": 227, "text": "_ => return None,", "pat": "_ =>", "verdict": "an_toan", "reason": "không gộp: giữ thân cũ, backend làm như trước"}
 {"fp": "def16d376ce507", "file": "crates/gt-mir/src/const_values.rs", "line": 250, "text": "let tmp = Local(u32::try_from(self.locals.len()).ok()?);", "pat": ".ok()", "verdict": "an_toan", "reason": "tràn chỉ số thì không gộp, giữ thân cũ"}
+{"fp": "1f52c8113da3a7", "file": "crates/gt-term/src/lib.rs", "line": 572, "text": "_ => {}", "pat": "_ =>", "verdict": "an_toan", "reason": "Chỉ dựng lời gợi ý E0701: dạng lạ thì không thêm gợi ý; không đổi phán quyết."}
+{"fp": "b133cbbd6b5149", "file": "crates/gt-term/src/lib.rs", "line": 616, "text": "_ => {}", "pat": "_ =>", "verdict": "an_toan", "reason": "Chỉ dựng lời gợi ý E0701: dạng lạ thì không thêm gợi ý; không đổi phán quyết."}
