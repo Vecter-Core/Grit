@@ -214,3 +214,32 @@ fn arithmetic_on_a_non_number_is_reported_once() {
         );
     }
 }
+
+#[test]
+fn one_mistake_is_not_reported_again_by_its_consequences() {
+    for (src, code) in [
+        // một chỗ thiếu `μ`, ghi hai lần
+        ("ƒ f() → i32 ! ∅ { n ≔ 0; n ← 5; n ← 6; n }", "E0308"),
+        // sai số đối số làm kiểu không suy ra được
+        (
+            "ƒ id<T>(x: T) → T ! ∅ { x }\nƒ f() ! ∅ { y ≔ id(1u8, 2u8); }",
+            "E0301",
+        ),
+        // pattern sai số trường làm người nhận không có kiểu
+        (
+            "⊔ E { A(u8) }\nƒ f(e: E) ! ∅ { ⌥ e { E::A(x, y) ↦ { x.len(); } } }",
+            "E0304",
+        ),
+    ] {
+        let out = common::one(src);
+        assert_eq!(
+            common::codes(&out),
+            [code],
+            "{src}: {:?}",
+            common::show(&out)
+        );
+    }
+    // lỗi ở hàm này không được che lỗi "không suy ra được" của hàm khác
+    let out = common::one("ƒ f() ! ∅ { 1u8 + true; }\nƒ g() ! ∅ { x ≔ Option::None; }");
+    assert_eq!(common::codes(&out).len(), 2, "{:?}", common::show(&out));
+}

@@ -99,3 +99,25 @@ fn edition_2_syntax_in_edition_1_is_one_error_that_names_the_edition() {
     let m = first("ƒ f(μ s: S) ! ∅ { s.a ≔ 1u8; }");
     assert!(!m.contains("edition"), "{m}");
 }
+
+#[test]
+fn recovery_does_not_add_a_second_error() {
+    for (src, part) in [
+        (
+            "▢ P { x: i32 }\nƒ f() → P ! ∅ { P { x: 0 } \nƒ g() ! ∅ { }",
+            "mong đợi",
+        ),
+        (
+            "▢ P { x: i32, y: i32 }\nƒ f() → P ! ∅ { P { x: 0 y: 0 } }",
+            "giữa các phần tử",
+        ),
+    ] {
+        let ds = gt_parser::parse("t.gt", src).report.diagnostics;
+        let all: Vec<&str> = ds.iter().map(|d| d.message.as_str()).collect();
+        assert_eq!(all.len(), 1, "{src}: {all:?}");
+        assert!(all[0].contains(part), "{src}: {all:?}");
+    }
+    // chỉ thiếu `}` cuối tệp thì vẫn phải báo
+    let m = first("ƒ f() ! ∅ { ");
+    assert!(m.contains("hết tệp"), "{m}");
+}

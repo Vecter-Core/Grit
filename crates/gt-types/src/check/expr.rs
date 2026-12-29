@@ -332,7 +332,11 @@ impl<'e, 'a> Checker<'e, 'a> {
             Eq | Ne | Lt | Gt | Le | Ge => {
                 let lt = self.expr(lhs, None);
                 // `&u8 < 1u8`: tham chiếu tới giá trị vô hướng không so được, chỉ báo điều đó (không kéo theo "cần `&u8`" ở vế phải)
-                if matches!(&self.infer.shallow(&lt), Ty::Ref(_, x) if matches!(**x, Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char))
+                // thứ tự: `bool` và mọi tham chiếu cũng không so được
+                let left = self.infer.shallow(&lt);
+                let ordering = !matches!(op, Eq | Ne);
+                if matches!(&left, Ty::Ref(_, x) if matches!(**x, Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char))
+                    || (ordering && matches!(left, Ty::Bool | Ty::Ref(..)))
                 {
                     let _ = self.expr(rhs, None);
                 } else {

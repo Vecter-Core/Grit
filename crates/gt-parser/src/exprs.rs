@@ -555,6 +555,13 @@ impl Parser {
                     value,
                 });
                 if !self.eat(&TokenKind::Comma) {
+                    // thiếu `,` giữa hai trường: báo rồi đọc tiếp, để không kéo theo lỗi giả ở phần sau
+                    if matches!(self.tok(), TokenKind::Ident(_))
+                        && matches!(self.peek_kind(1), TokenKind::Colon)
+                    {
+                        let _ = self.expected("`}`");
+                        continue;
+                    }
                     break;
                 }
             }

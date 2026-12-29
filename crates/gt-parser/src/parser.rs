@@ -185,6 +185,8 @@ impl Parser {
         self.work += 1;
         let silent = self.fatal
             || matches!(self.tok(), TokenKind::Unknown)
+            // "gặp hết tệp" sau một lỗi khác gần như luôn là hệ quả của việc khôi phục
+            || (matches!(self.tok(), TokenKind::Eof) && !self.diags.is_empty())
             || self.last_error_pos == Some(self.pos);
         if !silent {
             self.last_error_pos = Some(self.pos);

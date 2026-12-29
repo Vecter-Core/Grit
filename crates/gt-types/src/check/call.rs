@@ -726,6 +726,19 @@ impl<'e, 'a> Checker<'e, 'a> {
         expect: Option<&Ty>,
     ) -> Ty {
         let bt = self.expr(base, None);
+        // người nhận đã hỏng vì một lỗi đã báo: không báo thêm "mơ hồ"/"không có phương thức"
+        if matches!(self.infer.shallow(&bt), Ty::Err)
+            && self
+                .env
+                .diags
+                .iter()
+                .any(|d| d.level == gt_diag::Level::Error)
+        {
+            for a in args {
+                let _ = self.expr(a, None);
+            }
+            return Ty::Err;
+        }
         let scope = self.scope.clone();
         let pick = match self
             .env
@@ -759,12 +772,10 @@ impl<'e, 'a> Checker<'e, 'a> {
             };
             if !ok {
                 let n = self.place_name(base);
-                self.err(
-                    "E0308",
-                    base.id,
-                    base.span,
-                    format!("phương thức cần mượn duy nhất `&!self` nhưng `{n}` bất biến (D5): khai báo bằng `μ`"),
+                let msg = format!(
+                    "phương thức cần mượn duy nhất `&!self` nhưng `{n}` bất biến (D5): khai báo bằng `μ`"
                 );
+                self.immutable_err(base, msg);
             }
         }
         for (t, tr) in &pick.bounds {

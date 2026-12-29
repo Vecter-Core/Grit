@@ -192,6 +192,10 @@ pub(crate) struct Checker<'e, 'a> {
     pub(crate) vec_mut: std::collections::BTreeSet<NodeId>,
     pub guard_deferred: Vec<(NodeId, Span, Ty)>,
     pub unresolved_reported: bool,
+    /// (tệp, vị trí chèn `μ`) đã báo E0308.
+    mut_reported: std::collections::BTreeSet<(String, u32)>,
+    /// số chẩn đoán đã có khi bắt đầu thân này: để biết chính thân này đã có lỗi chưa.
+    diags_before: usize,
 }
 
 impl<'e, 'a> Checker<'e, 'a> {
@@ -201,6 +205,7 @@ impl<'e, 'a> Checker<'e, 'a> {
         owner: NodeId,
         key: String,
     ) -> Checker<'e, 'a> {
+        let diags_before = env.diags.len();
         Checker {
             env,
             infer: InferCtx::new(),
@@ -246,6 +251,8 @@ impl<'e, 'a> Checker<'e, 'a> {
             vec_mut: Default::default(),
             guard_deferred: Vec::new(),
             unresolved_reported: false,
+            mut_reported: std::collections::BTreeSet::new(),
+            diags_before,
         }
     }
 
@@ -416,7 +423,13 @@ impl<'e, 'a> Checker<'e, 'a> {
     /// Báo E0308 (D5) kèm gợi ý thêm `μ` nếu sửa được.
     pub(crate) fn immutable_err(&mut self, place: &Expr, msg: String) {
         match self.mut_fix_for(place) {
-            Some(s) => self.err_sugg("E0308", place.id, place.span, msg, s),
+            // một chỗ khai báo thiếu `μ` chỉ báo MỘT lần, dù bị ghi ở nhiều nơi
+            Some(s) => {
+                let at = s.edits.first().map(|e| (e.file.clone(), e.span.start));
+                if at.is_none_or(|at| self.mut_reported.insert(at)) {
+                    self.err_sugg("E0308", place.id, place.span, msg, s)
+                }
+            }
             None => self.err("E0308", place.id, place.span, msg),
         }
     }
@@ -1162,8 +1175,13 @@ impl<'e, 'a> Checker<'e, 'a> {
         }
     }
 
+    /// Thân này đã có lỗi khác: kiểu còn thiếu gần như luôn là hệ quả, không báo thêm.
+    fn body_has_error(&self) -> bool {
+        has_error(&self.env.diags[self.diags_before.min(self.env.diags.len())..])
+    }
+
     fn unresolved(&mut self, node: NodeId, span: Span) {
-        if self.unresolved_reported {
+        if self.unresolved_reported || self.body_has_error() {
             return;
         }
         self.unresolved_reported = true;
@@ -1177,7 +1195,7 @@ impl<'e, 'a> Checker<'e, 'a> {
     }
 
     fn unresolved_local(&mut self, node: NodeId, span: Span, name: &str) {
-        if self.unresolved_reported {
+        if self.unresolved_reported || self.body_has_error() {
             return;
         }
         self.unresolved_reported = true;
