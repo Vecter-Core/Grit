@@ -1401,3 +1401,9 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - `bash tools/gate_clean.sh fa24f7eb…` (Linux, VPS, clone sạch, 15:07–16:54 UTC): exit 0, `GATE_RESULT=GREEN`, `TEST_PASSED=2134 FAILED=0 SUITES=425`, `GATE_TREE=8aabaa84255ba4f1085718deda17fbd529b5055131a6c9575db44bf43a81373f`.
 - So phán quyết `check --json` của `e7b98287` và `fa24f7eb` trên 22 372 lượt: không lượt nào đổi mã/mã thoát (6 lượt khác nội dung lời báo).
 - Cổng Windows trên mã này: CHƯA KIỂM.
+
+## 2026-12-29 — đột biến `gt-mir/src/const_values.rs` và hai test lấp lỗ (trên `5f15f74e`)
+
+- `tools/mut.py run` (tự động) 43 đột biến, test: bốn tệp test hằng + `corpus_e2e` + `gt-mir`: bị bắt 33, sống 8, không biên dịch 2.
+- Lỗ test thật, đã thêm test trong `const_as_literal.rs` và cấy lại tay thấy đỏ: dòng 36 `continue`→`break` (hằng mảng làm các hằng số sau thành chưa biết), dòng 79 `max`→`min` (chuỗi hằng không vô hướng có nhắc thêm hằng nông: `check` xanh, `run` thông dịch hỏng).
+- Sáu đột biến sống còn lại (dòng 35, 84 hai cái, 149, 155, 176): đọc mã thấy nhiều khả năng không đổi kết quả (chỉ đổi lượng tính thừa hoặc nhánh mà pha kiểu đã chặn); CHƯA chứng minh.

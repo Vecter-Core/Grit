@@ -296,3 +296,43 @@ fn a_long_backward_chain_on_a_failing_constant_still_reports_the_failure() {
     src.push_str(&main_with(&format!("C{n}")));
     assert_eq!(codes(&src), ["E0601"]);
 }
+
+/// Hằng không vô hướng đứng trước không được làm các hằng số sau nó thành "chưa biết" (đột biến `continue` → `break` trong `const_values`).
+#[test]
+fn an_aggregate_constant_does_not_hide_the_constants_declared_after_it() {
+    let program = format!(
+        "□ A: [u64; 2] ≔ [1u64, 2u64];\nƒ f(x: u64) → u64 ! ∅ ⊳ x < {{K}} {{ x }}\n{}",
+        main_with("f(30u64) + A[0usize]")
+    );
+    let literal = codes(&program.replace("{K}", "10u64"));
+    let named = codes(&format!(
+        "□ A0: [u64; 2] ≔ [0u64, 0u64];\n□ K: u64 ≔ 10u64;\n{}",
+        program.replace("{K}", "K")
+    ));
+    assert!(literal.iter().any(|c| c.starts_with('E')), "{literal:?}");
+    assert_eq!(literal, named);
+}
+
+/// Mỗi mắt của chuỗi còn nhắc thêm một hằng nông: độ sâu vẫn phải tính theo nhánh SÂU nhất, không thì chuỗi không được tính trước
+/// (đột biến `max` → `min` trong `deep_consts`).
+#[test]
+fn a_long_aggregate_chain_whose_links_also_use_a_shallow_constant_runs_in_the_interpreter() {
+    let mut consts =
+        String::from("□ B: [u64; 2] ≔ [1u64, 0u64];\n□ C0: [u64; 2] ≔ [0u64, 0u64];\n");
+    for i in 1..600 {
+        consts.push_str(&format!(
+            "□ C{i}: [u64; 2] ≔ [C{}[0usize] + B[0usize], 0u64];\n",
+            i - 1
+        ));
+    }
+    let file = std::env::temp_dir().join(format!("grit_twochain_{}.gt", std::process::id()));
+    std::fs::write(&file, format!("{consts}{}", main_with("C599[0usize]"))).expect("ghi");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_gritc"))
+        .args(["run", "--edition=2", "--backend=interpreter"])
+        .arg(&file)
+        .output()
+        .expect("chạy gritc");
+    let _ = std::fs::remove_file(&file);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("main trả về Int(599, U64)"), "{out:?}");
+}
