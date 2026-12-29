@@ -1346,3 +1346,10 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - Sửa: FB-CONSTCHAIN-1, FB-FMTNEST-1, FB-MIRDUMP-1; năm lời báo người mới hay vấp; ghi FB-IMPLLT-1 (`collect.rs`, chưa sửa).
 - Trên 5ee5ba18: clippy sạch, `cargo test --workspace` 417 nhóm xanh, exit=0. Sau đó thêm sửa lời báo: clippy sạch, `gt-types`, `gt-resolve`, `gt-borrowck` exit=0;
   `gt-driver` chạy trên bản lời báo đầu, không test nào đỏ ngoài ba test ở ba gói kia. CHƯA KIỂM toàn bộ suite trên commit cuối (để CI).
+
+## 2026-12-29 — lô sau PR 78 (M7/M8 chạy song song, `build` nhanh hơn, lời báo)
+
+- M7/M8 phân tích thân trên nhiều luồng, chẩn đoán gom tuần tự. LSP ở 50.000 dòng (máy đám mây, release): trước hết 10 s ra E9901, nay đủ lỗi sau 5,8 đến 8 s.
+- `build`: in module LLVM một lần cho Guard-pre; băm IR trước tối ưu chỉ còn ở hồ sơ release. So với `6b087e05`: 1.148 lượt build và 200 lượt chèn lỗi, IR, exe và lời từ chối giống từng byte.
+- Lời báo: E0301 chỉ vào tên biến; không thêm E0703 khi `↓` đã viết và bị E0702; trang `gritc explain N0607`.
+- Trên `06aaa5b1`: `cargo test --workspace` 420 nhóm xanh, clippy sạch. Sau sáu commit lời báo: `gt-types`, `gt-term`, `gt-driver`, `gt-resolve` exit=0.
