@@ -133,3 +133,12 @@ fn a_flag_that_only_ends_an_inner_loop_does_not_help_the_outer_one_adr_m8_28() {
     );
     assert!(c.iter().any(|x| x.starts_with("E07")), "{c:?}");
 }
+
+// đọc chéo: nới luật "còn quay lại thân thì bỏ bản chép" sẽ nhận vòng này (x = 0 lặp mãi)
+#[test]
+fn a_flag_path_that_reenters_the_body_is_not_copied_out_adr_m8_28() {
+    let c = codes(
+        "ƒ f(n: u32, x: u32) → u32 ! ∅ {\n μi ≔ 0u32; μg ≔ false;\n ⟳ i < n ↓ n - i { g ← x > 0u32; ⎇ g { i ← i + 1u32; } ⇝ { g ← true; } }\n i\n}",
+    );
+    assert!(c.iter().any(|x| x == "E0702"), "{c:?}");
+}
