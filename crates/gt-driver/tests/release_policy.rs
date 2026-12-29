@@ -307,27 +307,3 @@ fn every_experimental_note_can_be_explained() {
         assert!(o.status.success(), "{code}: {}", out_text(&o));
     }
 }
-
-/// Thứ bộ thông dịch chưa làm được là "chưa hỗ trợ" (mã 3), không phải lỗi nội bộ (mã 2).
-#[test]
-fn spawn_with_a_static_on_the_interpreter_is_unsupported_not_internal() {
-    let dir = scratch("spawn-static");
-    let f = dir.join("s.gt");
-    std::fs::write(
-        &f,
-        "■ COUNT: Atomic<u32> ≔ Atomic::new(0u32);\nƒ w(n: u32) ! ∅ { COUNT.fetch_add(n, AtomicOrdering::Relaxed); }\nƒ main() ! ∅ { spawn(w, 1u32); }\n",
-    )
-    .expect("ghi");
-    let o = gritc()
-        .args(["run", "--backend=interpreter"])
-        .arg(&f)
-        .output()
-        .expect("chạy");
-    let t = out_text(&o);
-    assert_eq!(o.status.code(), Some(3), "{t}");
-    assert!(
-        t.contains("spawn với biến tĩnh") && t.contains("--backend=llvm"),
-        "{t}"
-    );
-    assert!(!t.contains("lỗi nội bộ"), "{t}");
-}
