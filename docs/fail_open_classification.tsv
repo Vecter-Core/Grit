@@ -715,3 +715,11 @@ crates/gt-mir/src/build/expr.rs	396	is_some_and	AN TOÀN		cond_operand vừa đ�
 crates/gt-types/src/check/mod.rs	989	unwrap_or	AN TOÀN		Chỉ chọn vị trí in lỗi E0301; lỗi vẫn được phát khi không có chỗ khai báo.	let (node, span) = info.decl.unwrap_or((self.owner, _sig.span));
 crates/gt-term/src/lib.rs	2008	is_some_and	AN TOÀN		Chỉ bỏ E0703 trùng khi ↓ đã viết; ↓ bị từ chối đã báo E0702 (đỏ) cho cùng thân.	let written = fns.get(&b.node).is_some_and(|f| {
 crates/gt-types/src/check/mod.rs	1017	unwrap_or	AN TOÀN		Chỉ chọn vị trí in của E0301; lỗi vẫn được báo.	let span = self.expr_spans.get(&n).copied().unwrap_or(_sig.span);
+crates/gt-types/src/check/call.rs	807	let _ =	AN TOÀN		Vẫn kiểm vế phải/đối số để báo lỗi trong đó; kết quả không dùng vì chương trình đã đỏ.	let _ = self.expr(a, None);
+crates/gt-types/src/check/expr.rs	253	_ =>	AN TOÀN		Vế trái đã bị báo lỗi E0301; Ty::Err chỉ tránh lỗi dây chuyền, chương trình đã đỏ.	_ => Ty::Err,
+crates/gt-types/src/check/expr.rs	341	let _ =	AN TOÀN		Vẫn kiểm vế phải/đối số để báo lỗi trong đó; kết quả không dùng vì chương trình đã đỏ.	let _ = self.expr(rhs, None);
+crates/gt-types/src/check/expr.rs	405	let _ =	AN TOÀN		Vẫn kiểm vế phải/đối số để báo lỗi trong đó; kết quả không dùng vì chương trình đã đỏ.	let _ = self.expr(rhs, None);
+crates/gt-types/src/check/expr.rs	409	_ =>	AN TOÀN		Vế trái đã bị báo lỗi E0301; Ty::Err chỉ tránh lỗi dây chuyền, chương trình đã đỏ.	_ => Ty::Err,
+crates/gt-types/src/check/mod.rs	429	is_none_or	AN TOÀN		Chỉ bỏ E0308 trùng cho cùng một chỗ thiếu μ; lỗi đầu tiên vẫn được báo.	if at.is_none_or(|at| self.mut_reported.insert(at)) {
+crates/gt-term/src/lib.rs	2362	is_some_and	AN TOÀN		Chỉ thêm lời nhắc hàm quá lớn; không đổi phán quyết.	if rep.is_some_and(|r| r.budget_exhausted) {
+crates/gt-term/src/lib.rs	2399	is_some_and	AN TOÀN		Chỉ thêm lời nhắc hàm quá lớn; không đổi phán quyết.	if rep.is_some_and(|r| r.budget_exhausted) {
