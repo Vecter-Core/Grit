@@ -1938,3 +1938,8 @@ Tìm ra khi dò phát hiện của bot ở PR 80: dự án 5.000 dòng, `ulimit 
 ## FB-BUDGET-1 — hàm có vài trăm nhánh tuần tự làm bộ phân tích hết ngân sách (2026-12-29, sửa lời báo; giới hạn giữ nguyên)
 Một vòng `⟳ i < n` đúng, thân có 450 `⎇` tuần tự: M7 vượt `MAX_BLOCK_STEPS`, bỏ quan hệ giữa các biến, vòng bị E0701 (300 nhánh thì qua). Đây là chặn nhầm fail-closed; trước đây E0701 không nói nguyên nhân (N0605 chỉ hiện khi bật ghi chú), nay lời báo nêu hàm quá lớn và khuyên tách hàm. `check` mất khoảng 5 s cho hàm này: phần thời gian nằm ở `gt-oblig/src/analysis.rs`, chưa sửa.
 Nguyên nhân (đo 2026-12-29): widening ở đầu vòng leo MỖI LƯỢT MỘT NGƯỠNG (ngưỡng gồm mọi hằng trong thân, ở đây 1..450), mỗi lượt quét lại mọi khối, nên số bước tăng theo bình phương số nhánh: 100 nhánh 104 lượt 31.720 bước, 200 nhánh 123.420, 300 nhánh 275.120, 450 nhánh vượt 400.000. Đề xuất chỉ thử lại (khi đã vượt ngân sách) bằng widening thôi leo ngưỡng sau 8 lần đổi: bản thử nhận tới 4.000 nhánh. Chưa sửa mã vì tệp thuộc phiên khác.
+
+## FB-PARPANIC-1 — nhiều thân cùng gây lỗi nội bộ: E9901 nêu thân tuỳ lịch luồng (2026-12-29, đã sửa trước khi gộp)
+- **Mức:** lời báo (phán quyết và mã thoát đúng). Chỉ xảy ra khi compiler đã có lỗi nội bộ ở hai thân trở lên.
+- **Tái hiện:** chèn `panic!` vào kiểm mượn hoặc hạ MIR cho vài thân trong tệp hơn 64 thân: bản tuần tự luôn nêu thân đầu, bản song song nêu thân của luồng được gom trước.
+- **Sửa:** `gt-stack::map_parallel` giữ panic theo chỉ số và ném lại panic của chỉ số nhỏ nhất. Test `map_parallel_rethrows_the_panic_of_the_lowest_index`.
