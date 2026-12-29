@@ -237,6 +237,9 @@ pub fn probe_constraint_edges(
     out
 }
 
+/// Dưới số thân này thì kiểm tuần tự (mở luồng không đáng).
+const PARALLEL_MIN_BODIES: usize = 64;
+
 fn check_program_impl(
     t: &TypesOutput,
     m: &MirOutput,
@@ -247,15 +250,24 @@ fn check_program_impl(
     if t.report.has_errors() || m.report.has_errors() {
         return bag.finish();
     }
-    let result = gt_stack::run_with_big_stack(|| {
-        let mut all = Vec::new();
-        for b in &m.bodies {
-            #[cfg(feature = "mutant-probe")]
-            all.extend(check_body_impl(t, b, mutant, polo_on));
-            #[cfg(not(feature = "mutant-probe"))]
-            all.extend(check_body_impl(t, b, polo_on));
+    let one = |b: &Body| {
+        #[cfg(feature = "mutant-probe")]
+        {
+            check_body_impl(t, b, mutant, polo_on)
         }
-        all
+        #[cfg(not(feature = "mutant-probe"))]
+        {
+            check_body_impl(t, b, polo_on)
+        }
+    };
+    // Mỗi thân độc lập (chỉ đọc `t` và thân của nó) và kết quả ghép lại theo thứ tự thân ⇒ giống hệt bản tuần tự. Panic của một luồng được ném lại
+    // trong luồng gọi, nên vẫn thành một E9901 như trước.
+    let result = gt_stack::run_with_big_stack(|| {
+        if m.bodies.len() >= PARALLEL_MIN_BODIES && gt_stack::parallel_allowed() {
+            gt_stack::map_parallel(m.bodies.len(), || (), |i, ()| one(&m.bodies[i])).concat()
+        } else {
+            m.bodies.iter().flat_map(one).collect()
+        }
     });
     match result {
         Ok(ds) => {

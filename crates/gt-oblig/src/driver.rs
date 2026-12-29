@@ -186,6 +186,8 @@ pub type ProverFactory = dyn Fn() -> Box<dyn Prover + Send> + Sync;
 
 /// Dưới số thân này thì phân tích tuần tự (tạo luồng không đáng).
 const PARALLEL_MIN_BODIES: usize = 64;
+/// Ngưỡng cho một TẦNG tóm tắt: mỗi việc ở đây là trọn một lượt điểm cố định, nên vài thân đã bù được công mở luồng.
+const PARALLEL_MIN_LEVEL: usize = 8;
 
 /// Như `analyze_program_with`, thêm bộ xác nhận chéo cho `Checks::CrossChecked` (bị bỏ qua ở chế độ khác).
 #[must_use]
@@ -1278,7 +1280,7 @@ fn ret_summaries(m: &MirOutput, info: &mut ProgInfo) {
         levels[l].push(n);
     }
     for group in levels {
-        let found: Vec<_> = if group.len() >= PARALLEL_MIN_BODIES && gt_stack::parallel_allowed() {
+        let found: Vec<_> = if group.len() >= PARALLEL_MIN_LEVEL && gt_stack::parallel_allowed() {
             gt_stack::map_parallel(
                 group.len(),
                 || (),

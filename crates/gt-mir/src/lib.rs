@@ -165,6 +165,9 @@ pub fn lower_program(t: &TypesOutput) -> MirOutput {
 
 const ROOT_CHANGED: &str = "con trỏ/lát của chỗ đang tính dở bị gán lại hoặc bị mượn `&!` ở đây; hãy tính giá trị này vào một biến trước, rồi mới dùng chỗ đó";
 
+/// Dưới số thân này thì hạ tuần tự (mở luồng không đáng).
+const PARALLEL_MIN_BODIES: usize = 64;
+
 fn lower_all(t: &TypesOutput) -> (Vec<Body>, Vec<Diagnostic>) {
     let mut srcs: BTreeMap<NodeId, Src<'_>> = BTreeMap::new();
     for p in &t.resolve.programs {
@@ -180,7 +183,10 @@ fn lower_all(t: &TypesOutput) -> (Vec<Body>, Vec<Diagnostic>) {
             lower_contracts(t, br, f, &mut bodies, &mut diags);
         }
     }
-    for br in &t.bodies {
+    // Mỗi thân chỉ đọc `t` và AST của nó; ghép kết quả theo thứ tự thân ⇒ giống hệt bản tuần tự.
+    let one = |br: &gt_types::BodyRef| {
+        let mut bodies = Vec::new();
+        let mut diags = Vec::new();
         let built = match (srcs.get(&br.node), br.kind) {
             (Some(Src::Fn(f)), TBodyKind::Fn) => {
                 let self_ty = self_ty_of(t, br);
@@ -257,6 +263,19 @@ fn lower_all(t: &TypesOutput) -> (Vec<Body>, Vec<Diagnostic>) {
                     format!("lỗi nội bộ của compiler (ICE) khi hạ `{}`: {m}", br.key),
                 ));
             }
+        }
+        (bodies, diags)
+    };
+    if t.bodies.len() >= PARALLEL_MIN_BODIES && gt_stack::parallel_allowed() {
+        for (b, d) in gt_stack::map_parallel(t.bodies.len(), || (), |i, ()| one(&t.bodies[i])) {
+            bodies.extend(b);
+            diags.extend(d);
+        }
+    } else {
+        for br in &t.bodies {
+            let (b, d) = one(br);
+            bodies.extend(b);
+            diags.extend(d);
         }
     }
     (bodies, diags)

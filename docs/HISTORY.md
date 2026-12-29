@@ -1359,3 +1359,10 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - Cú pháp edition 2 ở edition 1 báo một lỗi nêu `--edition=2`; toán tử số học, so sánh và lấy âm sai kiểu báo một lỗi; hết tệp, thiếu `,` trong struct, E0308 lặp và E0301 kéo theo không còn báo thêm; E0701/E0702 do hàm quá lớn nói rõ nguyên nhân (FB-BUDGET-1).
 - So mã thoát với bản trước: khoảng 12.000 lượt, không lượt nào đổi từ đỏ sang nhận.
 - `gt-lexer`, `gt-parser`, `gt-types`, `gt-term`, `gt-driver`, `gt-resolve`: exit=0, clippy sạch. Toàn bộ suite: để CI.
+
+## 2026-12-29 — lô sau PR 81 (dựng MIR và kiểm mượn song song)
+
+- Từ 64 thân trở lên, dựng MIR và kiểm mượn chạy song song; kết quả ghép theo thứ tự thân. Ngưỡng cho một tầng tóm tắt giá trị trả về hạ từ 64 xuống 8.
+- Gói 50.000 dòng, một máy, `check`: 2 lõi 6,0 → 5,3 s; 4 lõi 5,0 → 3,7 s; 1 lõi và bộ nhớ đỉnh (~710 MB) không đổi đáng kể.
+- So từng byte với bản trước, ngưỡng ép về 1: 4.693 lượt trên 2.003 tệp và 5.280 lượt trên 880 chương trình sinh ngẫu nhiên, không khác.
+- `gt-mir`, `gt-borrowck`, `gt-oblig`, `gt-driver`: exit=0, clippy sạch.
