@@ -1395,3 +1395,9 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 
 - ADR-M8-28/FB-FLAGEXIT-1: tìm nhị phân với `found`, `⟳ ¬done ∧ i < n` không còn bị từ chối oan.
 - Lời E0701/E0702 cho cận tính toán chỉ cách viết lại khi biến đếm nằm trong vế đó.
+
+## 2026-12-29 — cổng đầy đủ trên `fa24f7eb` (sau PR 83)
+
+- `bash tools/gate_clean.sh fa24f7eb…` (Linux, VPS, clone sạch, 15:07–16:54 UTC): exit 0, `GATE_RESULT=GREEN`, `TEST_PASSED=2134 FAILED=0 SUITES=425`, `GATE_TREE=8aabaa84255ba4f1085718deda17fbd529b5055131a6c9575db44bf43a81373f`.
+- So phán quyết `check --json` của `e7b98287` và `fa24f7eb` trên 22 372 lượt: không lượt nào đổi mã/mã thoát (6 lượt khác nội dung lời báo).
+- Cổng Windows trên mã này: CHƯA KIỂM.

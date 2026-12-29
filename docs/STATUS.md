@@ -3,7 +3,7 @@
 **HIỆN TẠI (2026-12-23)** — các mục ghi "CHỜ cổng sạch" bên dưới là ảnh chụp theo ngày ghi ở từng mục.
 - `main` = `fe950bc5`; CI đầy đủ xanh, run 51657851107 (`linux-gate`, `linux-nollvm`, `windows-core`, `determinism`, `deny`, `tsan`). Trước đó `d4f9b136` (run 51638929056), `3710c191` (run 51603343130).
 - Lô đang chờ CI trên `fix/borrowck-xr`: canh IR (GUARDX4), `gritc`/`rig` (DRVX, RIGX), kiểm mượn (OLDX: `n.next ← &n` từng được nhận sai, FB-OLDX-1), runtime (RTX-1), công cụ kiểm (TOOLX-1). Từng gói: `docs/HISTORY.md`, `docs/FIELD_BUGS.md`.
-- Nhãn giữ `1.0.0-rc7`. TCB/READINESS không đổi. Cổng sạch liền mạch gần nhất ghi trong tệp này: `95216a75` (2026-12-28, Linux, VPS: 2 049 test đạt, 0 lỗi, 407 bộ, `GATE_TREE=eafff8bc…`). Cổng đầy đủ Windows trên mã hiện tại: CHƯA KIỂM.
+- Nhãn giữ `1.0.0-rc7`. TCB/READINESS không đổi. Cổng sạch liền mạch gần nhất ghi trong tệp này: `fa24f7eb` (2026-12-29, Linux, VPS: 2 134 test đạt, 0 lỗi, 425 bộ, `GATE_TREE=8aabaa84…`). Cổng đầy đủ Windows trên mã hiện tại: CHƯA KIỂM.
 - `--checks=cross` (R1), `--term=ranking` (R8) và đường GLIR vẫn TẮT theo mặc định.
 
 **TRAITSEL (2026-12-22)** — FB-TRAITSEL-1/2/3, mã compiler cuối 502ac025. Tám bước gate Linux theo gói GREEN tại 49ec9e0e. Corpus, golden GLIR, oracle và 15 dự án đạt. Sau hồi quy E0313 đã chạy lại intrinsic_values 2/2. CHƯA KIỂM lại toàn bộ hai crate sau sửa bổ sung, gate đầy đủ và Windows. Xem HISTORY.
