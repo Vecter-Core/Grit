@@ -1367,6 +1367,7 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - So từng byte với bản trước, ngưỡng ép về 1: 4.693 lượt trên 2.003 tệp và 5.280 lượt trên 880 chương trình sinh ngẫu nhiên, không khác.
 - `gt-mir`, `gt-borrowck`, `gt-oblig`, `gt-driver`: exit=0, clippy sạch.
 
+
 ## 2026-12-29 — lô chain-45 trên `7b26ee02` (sau PR 77)
 
 - `run_vs_rustc` hạt 5000..: `drop` 3 000 ok, `agg` 1 500 ok.
@@ -1382,6 +1383,7 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - E0902 của hậu điều kiện thêm ghi chú và gắn nhãn vào từng mệnh đề `⊲`.
 - E0201 cho `std::…` khi đầu vào không có gói `std` nói thư viện lấy từ đâu.
 - `docs/AI_GUIDE.md` thêm §13: kiểu hàm, bí danh `≡`, ràng buộc trait, mẫu, cú pháp edition 2, kèm ví dụ chạy được.
+- Cùng mã PR 82: `field_facts_oracle` 100 000 qua (61 747/38 253/26 969, 8 315 s); `post_paths_oracle` 500 000 qua (179 908/291 421, 5 278 s); fuzz đích `check` 8 × 15 phút: 35 033 lượt, mọi phiên exit 0, không artifact mới.
 
 ## 2026-12-29 — lô sau PR 83 (thêm lời chỉ cách sửa)
 
