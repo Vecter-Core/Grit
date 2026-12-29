@@ -227,3 +227,29 @@ fn an_infinite_loop_with_a_variant_still_needs_the_div_effect() {
     // gợi ý của lời báo phải biên dịch được
     accepted("ƒ f(n: u32) ! {div} { μi ≔ n; ⟳ ↓ i { ⎇ i == 0u32 { ⊠; } i ← i - 1u32; } }");
 }
+
+#[test]
+fn an_element_write_that_hides_the_length_is_named_and_the_rewrite_passes() {
+    let head = "ƒ f(a: &![u32]) ! ∅ { μi ≔ 0usize;";
+    let inner = |n: &str| {
+        format!(
+            "μj ≔ 0usize; ⟳ j < {n} {{ ⎇ j < a.len() {{ a[j] ← 1u32; }} j ← j + 1usize; }} i ← i + 1usize;"
+        )
+    };
+    rejected_with(
+        &format!("{head} ⟳ i < a.len() {{ {} }} }}", inner("a.len()")),
+        "E0701",
+        "đặt `n ≔ a.len();` trước vòng",
+    );
+    accepted(&format!(
+        "{head} n ≔ a.len(); ⟳ i < n {{ {} }} }}",
+        inner("n")
+    ));
+    // không ghi phần tử thì không nhắc
+    let d = diags("ƒ f(a: &![u32]) ! ∅ { μi ≔ 0usize; ⟳ i < a.len() { i ← i +% 2usize; } }");
+    assert!(
+        d.iter()
+            .all(|(_, m)| !m.contains("trước vòng rồi so với `n`")),
+        "{d:?}"
+    );
+}
