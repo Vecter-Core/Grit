@@ -57,20 +57,22 @@ where
             .map_err(|p| StackError::Panic(panic_message(p.as_ref())))
     })
 }
-/// `false` khi tiến trình bị giới hạn không gian địa chỉ (`ulimit -v`; chỉ đọc được trên Linux). Mỗi luồng thêm stack và vùng cấp phát
-/// riêng, nên ở giới hạn đó bản song song hết bộ nhớ ở nơi bản tuần tự vẫn chạy được: nơi gọi [`map_parallel`] hỏi hàm này trước và đi
-/// đường tuần tự.
+/// `false` khi tiến trình bị giới hạn không gian địa chỉ (`ulimit -v`) hoặc vùng dữ liệu (`ulimit -d`; chỉ đọc được trên Linux). Mỗi luồng
+/// thêm stack và vùng cấp phát riêng, tính vào cả hai, nên ở giới hạn đó bản song song hết bộ nhớ ở nơi bản tuần tự vẫn chạy được: nơi gọi
+/// [`map_parallel`] hỏi hàm này trước và đi đường tuần tự.
 #[must_use]
 pub fn parallel_allowed() -> bool {
-    !std::fs::read_to_string("/proc/self/limits").is_ok_and(|s| limits_cap_address_space(&s))
+    !std::fs::read_to_string("/proc/self/limits").is_ok_and(|s| limits_cap_memory(&s))
 }
 
-fn limits_cap_address_space(limits: &str) -> bool {
-    limits
-        .lines()
-        .find_map(|l| l.strip_prefix("Max address space"))
-        .and_then(|rest| rest.split_whitespace().next())
-        .is_some_and(|soft| soft != "unlimited")
+fn limits_cap_memory(limits: &str) -> bool {
+    ["Max address space", "Max data size"].iter().any(|name| {
+        limits
+            .lines()
+            .find_map(|l| l.strip_prefix(name))
+            .and_then(|rest| rest.split_whitespace().next())
+            .is_some_and(|soft| soft != "unlimited")
+    })
 }
 
 /// Số luồng tối đa của [`map_parallel`].
@@ -125,16 +127,22 @@ pub fn map_parallel<S, T: Send>(
 
 #[cfg(test)]
 mod map_parallel_tests {
-    use super::{limits_cap_address_space, map_parallel};
+    use super::{limits_cap_memory, map_parallel};
 
     #[test]
-    fn an_address_space_limit_is_read_from_the_soft_column() {
+    fn a_memory_limit_is_read_from_the_soft_column() {
         let line = |soft: &str| {
             format!("Limit  Soft  Hard  Units\nMax address space  {soft}  unlimited  bytes\n")
         };
-        assert!(limits_cap_address_space(&line("1200000000")));
-        assert!(!limits_cap_address_space(&line("unlimited")));
-        assert!(!limits_cap_address_space(""));
+        assert!(limits_cap_memory(&line("1200000000")));
+        assert!(!limits_cap_memory(&line("unlimited")));
+        assert!(!limits_cap_memory(""));
+        // `ulimit -d` cũng tính stack và vùng cấp phát của luồng con
+        let data = "Max data size  389120000  unlimited  bytes\nMax address space  unlimited  unlimited  bytes\n";
+        assert!(limits_cap_memory(data));
+        assert!(!limits_cap_memory(
+            "Max data size  unlimited  unlimited  bytes\nMax address space  unlimited  unlimited  bytes\n"
+        ));
     }
 
     #[test]

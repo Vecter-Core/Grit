@@ -1928,3 +1928,9 @@ pháp quá mức báo E0102 có vị trí). Còn lại:
 `⊐ Vm<'a> { … }` (thiếu `<'a>` sau `⊐`) báo "lifetime `'a` chưa được khai báo; khai báo ở `<'a>` của hàm/kiểu chứa nó" ở mỗi chỗ dùng
 `'a`, không nói rằng chỗ cần khai là ngay sau `⊐`: `⊐ <'a> Vm<'a>`. Chỉ là lời báo; chương trình vẫn bị từ chối đúng. Chỗ phát thông
 báo (`check_lifetime`) nằm trong tệp của phiên cũ.
+
+## FB-PARLIMIT-1 — `ulimit -d` làm `check` song song chết ở mức bản tuần tự chạy được (2026-12-29, sửa trước khi lên main)
+
+Tìm ra khi dò phát hiện của bot ở PR 80: dự án 5.000 dòng, `ulimit -d 380000`, bản tuần tự thoát 0 (8/8), bản song song chết vì SIGABRT (8/8).
+`gt_stack::parallel_allowed` chỉ đọc "Max address space"; stack và vùng cấp phát của luồng con còn tính vào "Max data size". Nay đọc cả hai
+(`a_memory_limit_is_read_from_the_soft_column`). Giới hạn bộ nhớ của cgroup không đọc được theo cách này: CHƯA KIỂM.
