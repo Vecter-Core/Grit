@@ -548,7 +548,7 @@ fn inferred_hint(shape: &'static str, around_inner: bool) -> String {
     s
 }
 
-const COMPUTED_HINT: &str = "; một vế của điều kiện là phép tính trên biến (vd `n + k`, `2u32 * n`), bộ kiểm không giữ được cận từ vế đó qua vòng lặp: nếu nó không đổi trong thân, đặt `m ≔ <vế đó>;` trước vòng rồi so với `m`";
+const COMPUTED_HINT: &str = "; một vế của điều kiện là phép tính trên biến (vd `n + k`, `2u32 * n`), bộ kiểm không giữ được cận từ vế đó qua vòng lặp: nếu nó không đổi trong thân, đặt `m ≔ <vế đó>;` trước vòng rồi so với `m`. Nếu vế đó chứa chính biến đếm (`i + k <= n`), chuyển phần còn lại sang vế kia: kiểm `k <= n`, đặt `m ≔ n - k;` trước vòng rồi viết `i <= m`";
 
 const PRODUCT_HINT: &str = "; điều kiện so một tích, bộ kiểm không suy được cận từ tích đó: thêm một cận tuyến tính vào điều kiện (vd `d <= n ∧ d * d <= n`)";
 

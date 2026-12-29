@@ -174,6 +174,20 @@ fn a_computed_bound_is_told_to_be_named_before_the_loop_and_the_rewrite_passes()
 }
 
 #[test]
+fn a_counter_inside_the_computed_side_is_told_to_move_the_rest_across_and_the_rewrite_passes() {
+    let head = "ƒ f(n: u32, k: u32) ! ∅ { μi ≔ 0u32;";
+    let body = "i ← i + 1u32;";
+    rejected_with(
+        &format!("{head} ⟳ i + k <= n {{ {body} }} }}"),
+        "E0701",
+        "kiểm `k <= n`, đặt `m ≔ n - k;` trước vòng rồi viết `i <= m`",
+    );
+    accepted(&format!(
+        "{head} ⎇ k <= n {{ m ≔ n - k; ⟳ i <= m {{ {body} }} }} }}"
+    ));
+}
+
+#[test]
 fn a_continue_after_an_inner_loop_is_pointed_at_and_the_rewrite_passes() {
     let head = "ƒ f(n: u64, c: u64) ! ∅ ⊳ n < 1000u64 { μi ≔ 0u64;";
     let inner = "⟳ i < n ∧ i < c { i ← i + 1u64; }";
