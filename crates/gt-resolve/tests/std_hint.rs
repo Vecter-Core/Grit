@@ -38,3 +38,16 @@ fn a_bare_field_name_in_a_method_suggests_self() {
         "▢ A { n: u32 }\n⊐ A { ƒ g(&self) ! ∅ { } }\nƒ h() → u32 ! ∅ { n }"
     ));
 }
+
+#[test]
+fn a_prelude_type_written_under_std_is_told_to_drop_the_prefix() {
+    let src = "ƒ f<'a>(v: &std::Vec<'a, u8>) ! ∅ { }\nƒ main() ! ∅ { }";
+    let out = run(&[("main.gt", src), ("std.gt", "")]);
+    let message = out.report.diagnostics.first().map(|d| d.message.clone());
+    assert!(
+        message
+            .as_deref()
+            .is_some_and(|m| m.contains("viết `Vec`, không có `std::`")),
+        "{message:?}"
+    );
+}

@@ -1,4 +1,4 @@
-<!-- TOKEN_PROXY: ~10449 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
+<!-- TOKEN_PROXY: ~10767 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
 # AI_GUIDE — viết chương trình Grit (gói ngữ cảnh TỰ CHỨA cho AI)
 Gặp lỗi `E0702`/`E0902`/`E0301`/`E0403` mà logic có vẻ đúng? Xem `docs/AI_PITFALLS.md` (mẫu hay viết sai, xếp theo tần suất, có TRƯỚC/SAU chạy thật).
 
@@ -82,7 +82,7 @@ cannot open
 - `+ - *` abort `overflow` khi tràn; `/ %` abort khi chia 0 — gritc chứng minh được thì bỏ kiểm, không thì giữ (ghi chú N0601): đó là BÌNH THƯỜNG. Muốn không abort: `a +% b` (quấn vòng), `a +^ b` (bão hoà), `a +? b` → `Option` (None khi tràn); tương tự `-% *% -^ *^ -? *?`.
 - Bool `∧ ∨ ¬` ngắn mạch. `==` cho số nguyên, bool, char, **`&str`**, tuple, `Option`/`Result` và struct/enum có `⊐ Eq for X { }` (so cấu trúc, 2026-11-30); `&T`/lát/mảng/struct không `Eq`: E0301 — dùng `*a == *b`, thêm `⊐ Eq`, hoặc `a.equals(b)` cho `&[u8]`. Số thực `f64`: `==` bị cấm (E0303).
 - Phép bit: KHÔNG có toán tử `& | ^ << >>`; dùng hàm gọi không tiền tố, chỉ trên `u32`: `band(a, b)`, `bor`, `bxor`, `bnot(a)`, `shl(x, n)`, `shr(x, n)` (`⊳ n < 32`).\n- `&str`: literal `"..."` (escape `\n \t \\ \"`), `s.len()`, `s.as_bytes()`, `s.slice(i, j)` (abort nếu cắt giữa ký tự UTF-8); std thêm `starts_with ends_with find parse_u64 parse_i64`. Xử lý văn bản = xử lý **BYTE** (`&[u8]`): `b[i]` là `u8`, `b'a'` KHÔNG có (dùng `97u8`).
-- Mảng `[0u8; 24]`, `[1u32, 2u32]`; lát `&a[i..j]` / `&!a[i..j]` (độ dài kiểm lúc chạy). `&a` (mảng) tự ép thành `&[T]` ở đối số/`≔` có kiểu/`⏎`/trường (GÓI 12); không thêm quyền ghi (`&a` ↛ `&![T]`, dùng `&!a`). `⟳ x in &a` cũng được. Tuple `(1u32, true)`, truy cập `.0 .1`; Phân rã `(a, b) ≔ f();` chỉ có ở edition 2 (§13); edition 1 viết `t ≔ f(); a ≔ t.0;`.
+- Mảng `[0u8; 24]`, `[1u32, 2u32]`; lát `&a[i..j]` / `&!a[i..j]` (độ dài kiểm lúc chạy). `&a` (mảng) tự ép thành `&[T]` ở đối số/`≔` có kiểu/`⏎`/trường (GÓI 12); không thêm quyền ghi (`&a` ↛ `&![T]`, dùng `&!a`). `⟳ x in &a` cũng được; `x` là THAM CHIẾU `&T` (đọc giá trị: `*x`). Tuple `(1u32, true)`, truy cập `.0 .1`; Phân rã `(a, b) ≔ f();` chỉ có ở edition 2 (§13); edition 1 viết `t ≔ f(); a ≔ t.0;`.
 - struct / enum / impl / const:
 ```grit run value=130
 □ LIMIT: u32 ≔ 10;
@@ -127,6 +127,21 @@ cannot open
   Quy tắc của biến thể: biểu thức tuyến tính theo biến số nguyên (và `xs.len()`, trường nguyên `s.n`); phải giảm NGHIÊM NGẶT mỗi vòng trên MỌI đường (E0702 nếu có đường không giảm, kể cả `i ← 0`/gán hằng); không dùng gán hằng để "thoát sớm" (dùng `⊠;` hoặc đẩy chỉ số tới `n` bằng phép CỘNG/BIẾN: `i ← n`là gán BIẾN nên được nếu có thể chứng minh giảm); cận dẫn xuất kiểu `n - m + 1` thường KHÔNG được: dùng `¬ ∧ ∨` trong điều kiện thay vì cận phức.
 - Vòng lặp không có điều kiện `⟳ { … }` cần hiệu ứng `div`. Vòng không chứng minh được dừng → dùng nhiên liệu: `μfuel ≔ 100000u64; ⟳ fuel > 0u64 ↓ fuel { …; fuel ← fuel - 1u64; } core::fuel_left(fuel);` (cạn ⇒ abort `fuel_exhausted`).
 - `⟳ i in 0..n { }` (biến lặp bất biến). 
+- Ba chỗ vòng ĐÚNG vẫn bị E0701/E0702, và cách viết: (1) `v.len()` của `Vec` trong điều kiện/`↓` → `n ≔ v.len();` trước vòng NẾU thân không `push`/`pop` (nếu có thì đếm riêng); (2) biến đếm qua `*p` (`p: &!usize`) → `μi ≔ *p;`, lặp trên `i`, rồi `*p ← i;`; (3) quét một đoạn rồi nhảy tới cuối (`i ← j`) → `j` bắt đầu từ `i + 1`, không phải `i`:
+```grit std run value=3
+ƒ runs(s: &[u8]) → u64 ! ∅ {
+  μi ≔ 0usize;
+  μn ≔ 0u64;
+  ⟳ i < s.len() {
+    μj ≔ i + 1usize;                        // j > i nên `i ← j` luôn tiến
+    ⟳ j < s.len() ∧ s[j] == s[i] { j ← j + 1usize; }
+    n ← n +% 1u64;
+    i ← j;
+  }
+  n
+}
+ƒ main() → u64 ! ∅ { runs("aaabcc".as_bytes()) }
+```
 - **Đệ quy** cần biến thể trên một tham số đếm (ngân sách) giảm ở MỌI cạnh của chu trình (E0703 nếu thiếu):
 ```grit run value=120
 ƒ fact(n: u64, budget: u32) → u64 ! ∅ ↓ budget {
@@ -137,7 +152,7 @@ cannot open
   Đệ quy tương hỗ (`expr→term→primary→expr`): mỗi hàm có `↓` và mọi vòng gọi có ít nhất một lời gọi làm nó giảm (vd chỉ lời gọi tiêu đầu vào, hoặc chỉ lời gọi truyền `budget - 1`); các lời gọi còn lại được giữ nguyên. `main` chạy trên ngăn xếp 256 MiB.
 
 ## 6. Arena, Vec, HashMap, sắp xếp (bộ nhớ động)
-- `μar ≔ Arena::new();` (hiệu ứng `{mem}`). `Vec<'a, T>`/`Text<'a>`/`HashMap` đều trỏ vào Arena (CHIA SẺ: một Arena cho nhiều Vec). KHÔNG có free từng phần; Arena sống tới hết hàm. Dọn tài nguyên khi hết phạm vi: `⊐ Drop for T { ƒ drop(&!self) ! ∅ { … } }` (T cùng tệp, không tham số kiểu, không Copy; chạy theo thứ tự ngược khai báo, không chạy với giá trị đã move). **Phần tử Vec/HashMap không được cần drop** (E0318); các hàm của std (`get`, `pop`, `contains`, HashMap…) đòi thêm `T: Copy`: dùng số, bool, char, `&T`, struct có `⊐ Copy for T { }`, `std::Bytes`.
+- `μar ≔ Arena::new();` (hiệu ứng `{mem}`). Kiểu trong chữ ký viết KHÔNG tiền tố: `v: &!Vec<'a, u8>` (không có `std::Vec`; chỉ `std::HashMap`, `std::Bytes` có tiền tố). `Vec<'a, T>`/`Text<'a>`/`HashMap` đều trỏ vào Arena (CHIA SẺ: một Arena cho nhiều Vec). KHÔNG có free từng phần; Arena sống tới hết hàm. Dọn tài nguyên khi hết phạm vi: `⊐ Drop for T { ƒ drop(&!self) ! ∅ { … } }` (T cùng tệp, không tham số kiểu, không Copy; chạy theo thứ tự ngược khai báo, không chạy với giá trị đã move). **Phần tử Vec/HashMap không được cần drop** (E0318); các hàm của std (`get`, `pop`, `contains`, HashMap…) đòi thêm `T: Copy`: dùng số, bool, char, `&T`, struct có `⊐ Copy for T { }`, `std::Bytes`.
 - Khung nhìn lấy từ Vec (`v.as_slice()`) vô hiệu khi `push`/`insert`/`clear`… tiếp theo (E0403) hoặc sau `ar.reset()` (E0405): lấy lại khung nhìn sau mỗi lần sửa.
 ```grit std run
 ƒ main() ! {io, div, mem} {

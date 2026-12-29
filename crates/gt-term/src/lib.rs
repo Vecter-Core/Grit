@@ -557,13 +557,75 @@ fn bound_shape_hint(cond: Option<&Expr>) -> &'static str {
     }
 }
 
+/// Điều kiện đọc biến qua `*p`: bộ kiểm không theo dõi được, chỉ cách chép ra biến cục bộ. CHỈ đổi thông báo.
+fn deref_counter_hint(cond: &Expr) -> &'static str {
+    let mut work = vec![cond];
+    while let Some(e) = work.pop() {
+        match &e.kind {
+            ExprKind::Binary { lhs, rhs, .. } => work.extend([&**rhs, &**lhs]),
+            ExprKind::Unary {
+                op: UnaryOp::Deref, ..
+            } => {
+                return "; bộ kiểm chưa theo dõi biến đọc qua `*p`: nếu `*p` là biến đếm thì chép ra biến `μi ≔ *p;`, lặp trên `i`, rồi ghi `*p ← i;`; nếu chỉ là cận thì chép `m ≔ *p;` trước vòng";
+            }
+            ExprKind::Unary { operand, .. } => work.push(operand),
+            _ => {}
+        }
+    }
+    ""
+}
+
+/// Điều kiện đọc `a.len()` của một `&![T]` mà thân hàm ghi phần tử: bộ kiểm hiện quên độ dài sau phép ghi (cờ R9 §2), chỉ cách lưu nó
+/// vào một biến trước vòng. CHỈ đổi thông báo.
+fn written_len_hint(tx: &Tx<'_>, cond: &Expr) -> String {
+    use gt_mir::StatementKind;
+    let mut work = vec![cond];
+    while let Some(e) = work.pop() {
+        match &e.kind {
+            ExprKind::Binary { lhs, rhs, .. } => work.extend([&**rhs, &**lhs]),
+            ExprKind::Unary { operand, .. } => work.push(operand),
+            ExprKind::Call { callee, args } if args.is_empty() => {
+                let ExprKind::Field {
+                    base,
+                    name: FieldName::Named(n),
+                } = &callee.kind
+                else {
+                    continue;
+                };
+                if n.name != "len" {
+                    continue;
+                }
+                let Some(l) = tx.local_of(base) else {
+                    continue;
+                };
+                let decl = &tx.body.locals[l.index()];
+                let name = match &decl.kind {
+                    LocalKind::User { name, .. } | LocalKind::Arg(Some(name)) => name,
+                    LocalKind::Arg(None) | LocalKind::Temp | LocalKind::Return => continue,
+                };
+                let written = matches!(decl.ty, gt_types::Ty::Ref(true, _))
+                    && tx.body.blocks.iter().flat_map(|bb| &bb.statements).any(|st| {
+                        matches!(&st.kind, StatementKind::Assign(p, _) if p.local == l && !p.projection.is_empty())
+                    });
+                if written {
+                    return format!(
+                        "; ghi phần tử qua `&!` hiện có thể làm bộ kiểm quên độ dài: đặt `n ≔ {name}.len();` trước vòng rồi so với `n`"
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    String::new()
+}
+
 /// Lời nhắc của một vòng `⟳` tự suy: hình dạng cận, `⊡` quanh vòng con, rồi nhiên liệu (trừ cận tích).
-fn inferred_hint(shape: &'static str, around_inner: bool) -> String {
+fn inferred_hint(shape: &str, around_inner: bool) -> String {
     let mut s = shape.to_string();
     if around_inner {
         s.push_str(CONTINUE_HINT);
     }
-    if shape != PRODUCT_HINT {
+    if !shape.starts_with(PRODUCT_HINT) {
         s.push_str(FUEL_HINT);
     }
     s
@@ -2085,7 +2147,7 @@ pub fn check_termination_with(
     // ---- vòng lặp ----
     let mut loop_nodes: Vec<(String, u32, NodeId, Span, bool)> = Vec::new(); // (thân, đầu, nút, span, tự suy)
     let mut or_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng mà điều kiện dùng `∨`
-    let mut shape_hints: BTreeMap<(String, u32), &'static str> = BTreeMap::new(); // theo hình dạng cận
+    let mut shape_hints: BTreeMap<(String, u32), String> = BTreeMap::new(); // theo hình dạng cận
     let mut continue_loops: BTreeSet<(String, u32)> = BTreeSet::new();
     let mut e0701_sites: Vec<E0701Site> = Vec::new();
     for b in &bodies {
@@ -2157,7 +2219,12 @@ pub fn check_termination_with(
                     Some(term) => {
                         push(term, 0, true);
                         loop_nodes.push((b.key.clone(), head, li.node, li.span, false));
-                        shape_hints.insert((b.key.clone(), head), bound_shape_hint(li.cond.as_ref()));
+                        let mut hint = bound_shape_hint(li.cond.as_ref()).to_string();
+                        if let Some(c) = li.cond.as_ref() {
+                            hint.push_str(&written_len_hint(&tx, c));
+                            hint.push_str(deref_counter_hint(c));
+                        }
+                        shape_hints.insert((b.key.clone(), head), hint);
                         if let Some(c) = li.cond.as_ref()
                             && cond_hint(c).contains('∨')
                         {
@@ -2227,14 +2294,20 @@ pub fn check_termination_with(
                             "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string()
                                 + cond_hint_of(li.cond.as_ref())
                                 + bound_hint(&mut tx, li.cond.as_ref())
-                                + &inferred_hint(bound_shape_hint(li.cond.as_ref()), false),
+                                + &inferred_hint(bound_shape_hint(li.cond.as_ref()), false)
+                                + li.cond.as_ref().map_or("", deref_counter_hint),
                         ));
                     } else {
                         for (k, c) in cands.into_iter().enumerate() {
                             push(c, k as u32, false);
                         }
                         loop_nodes.push((b.key.clone(), head, li.node, li.span, true));
-                        shape_hints.insert((b.key.clone(), head), bound_shape_hint(li.cond.as_ref()));
+                        let mut hint = bound_shape_hint(li.cond.as_ref()).to_string();
+                        if let Some(c) = li.cond.as_ref() {
+                            hint.push_str(&written_len_hint(&tx, c));
+                            hint.push_str(deref_counter_hint(c));
+                        }
+                        shape_hints.insert((b.key.clone(), head), hint);
                         if let Some(c) = li.cond.as_ref()
                             && cond_hint(c).contains('∨')
                         {

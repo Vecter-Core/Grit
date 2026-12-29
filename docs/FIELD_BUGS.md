@@ -1961,3 +1961,17 @@ Tìm nhị phân với `found` (E0702) và `⟳ ¬done ∧ i < n` (E0701) là ch
 
 ## FB-SIDECOND-1 — vế điều kiện phụ làm mất biến thể tự suy (2026-12-29, đã sửa)
 `⟳ k < n / 2usize ∧ n <= s.len() { k ← k + 1usize; }` bị E0701. Sửa: ADR-M8-30. Test: `gt-driver/tests/side_condition.rs`.
+## FB-WRITELEN-1 — ghi phần tử qua `&!` trong vòng làm vòng ngoài bị từ chối oan (2026-12-29, CHƯA SỬA; lời báo đã chỉ cách viết lại)
+Nổi bọt, chèn, sàng, điền ma trận: `⟳ i < a.len() { … ⎇ … { a[j] ← x; } … }` bị E0701 vì độ dài bị quên sau phép ghi (cờ R9 §2 đang tắt).
+Viết qua được: `n ≔ a.len();` trước vòng rồi so với `n`. Test lời báo: `gt-term/tests/diagnostic_hints.rs`.
+
+## FB-CONSTEXP-1 — chuỗi `□` tuple/mảng làm chương trình LLVM chạy theo cấp số nhân (2026-12-29, CHƯA SỬA)
+`□ C0: (u32, u32) ≔ (1u32, 0u32); □ C1: (u32, u32) ≔ (C0.0, C0.1); …` và `main` đọc hằng cuối. `check` xanh, `build` 0,1 s, thông dịch 0,04 s;
+exe LLVM: 26 hằng 0,07 s, 28 hằng 0,3 s, 30 hằng 1,0 s (gấp đôi mỗi hằng), 150 hằng quá 90 s. Gốc: `gt-glirgen/src/body.rs::item_const`
+gọi hàm của thân `□` ở MỖI lần dùng; hằng vô hướng không bị vì đã thành số lúc biên dịch. Không sai kết quả.
+Sửa cần nhớ giá trị an toàn giữa các luồng, hoặc hạ giá trị tuple/mảng lúc biên dịch: chưa làm vì dạng này hiếm.
+
+## FB-NEWBIE-1 — 10 chương trình viết chỉ theo AI_GUIDE (2026-12-29)
+Lần đầu 6 xanh, 4 đỏ; không lần nào nhận sai, cả 10 khớp bản tham chiếu Python sau khi viết lại. Nguyên nhân: viết `std::Vec` (lời E0201 nay chỉ cách),
+đếm qua `*p` (E0701 nay chỉ cách), `Vec::len()` trong điều kiện/`↓`, `⟳ x in` cho `&T`, quét đoạn với `j` bắt đầu từ `i`. Đã bổ sung AI_GUIDE §4-§6.
+Giới hạn bộ chứng minh (ba mục giữa và cuối) CHƯA sửa.
