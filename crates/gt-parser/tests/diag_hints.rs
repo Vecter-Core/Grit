@@ -77,3 +77,25 @@ fn a_variant_with_named_fields_says_what_to_write_and_reports_once() {
     assert_eq!(ds.len(), 1, "{ds:?}");
     assert!(ds[0].message.contains("V(T1, T2)"), "{}", ds[0].message);
 }
+
+#[test]
+fn edition_2_syntax_in_edition_1_is_one_error_that_names_the_edition() {
+    for src in [
+        "⊏ T { ƒ a(&self) ! ∅ { } }",
+        "ƒ f(x: u32) → u32 ! ∅ { ⌥ x { y ⎇ y > 0u32 ↦ 1u32, _ ↦ 0u32 } }",
+        "ƒ f(o: Option<u32>) → u32 ! ∅ { ⌥ o { Some(μ v) ↦ v, None ↦ 0u32 } }",
+        "▢ S { a: u8 }\nƒ f(s: S) ! ∅ { ⌥ s { S { μ a } ↦ {} } }",
+        "ƒ f() ! ∅ { (a, b) ≔ (1u8, 2u8); }",
+        "▢ P { x: u8 }\nƒ f(p: P) ! ∅ { P { x } ≔ p; }",
+    ] {
+        let ds = gt_parser::parse("t.gt", src).report.diagnostics;
+        let all: Vec<&str> = ds.iter().map(|d| d.message.as_str()).collect();
+        assert_eq!(all.len(), 1, "{src}: {all:?}");
+        assert!(all[0].contains("thuộc edition 2"), "{src}: {all:?}");
+        let ed2 = gt_parser::parse_file_with_edition(gt_span::FileId::new(0), "t.gt", src, 2);
+        assert!(ed2.report.diagnostics.is_empty(), "{src}: gợi ý phải qua");
+    }
+    // viết nhầm `≔` cho `←` không phải cú pháp edition 2
+    let m = first("ƒ f(μ s: S) ! ∅ { s.a ≔ 1u8; }");
+    assert!(!m.contains("edition"), "{m}");
+}

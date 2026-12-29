@@ -1,10 +1,10 @@
 # tests/fail/E0101_let_pattern_needs_edition_2.gt: 1 chẩn đoán
 
 ## [1] human
-error[E0101]: mong đợi `;` hoặc `}`, gặp `≔` (`:=`)
- --> tests/fail/E0101_let_pattern_needs_edition_2.gt:3:39
+error[E0101]: `≔` phân rã tuple/struct thuộc edition 2; dùng `--edition=2` hoặc đặt `edition = 2` trong `rig.toml`
+ --> tests/fail/E0101_let_pattern_needs_edition_2.gt:3:32
   |
 3 | ƒ f(t: (u32, u32)) → u32 ! ∅ { (a, b) ≔ t; a + b }
-  |                                       ^
+  |                                ^
 ## [1] json
-{"code":"E0101","level":"error","message":"mong đợi `;` hoặc `}`, gặp `≔` (`:=`)","file":"tests/fail/E0101_let_pattern_needs_edition_2.gt","span":{"start":{"offset":164,"line":3,"col":39},"end":{"offset":167,"line":3,"col":40}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}
+{"code":"E0101","level":"error","message":"`≔` phân rã tuple/struct thuộc edition 2; dùng `--edition=2` hoặc đặt `edition = 2` trong `rig.toml`","file":"tests/fail/E0101_let_pattern_needs_edition_2.gt","span":{"start":{"offset":157,"line":3,"col":32},"end":{"offset":158,"line":3,"col":33}},"span_label":null,"labels":[],"notes":[],"suggestions":[]}

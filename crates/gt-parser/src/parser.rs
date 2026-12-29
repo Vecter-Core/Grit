@@ -169,6 +169,16 @@ impl Parser {
         self.diags.push(Diagnostic::new(c, &self.file, span, msg));
     }
 
+    /// Cú pháp chỉ có từ edition 2 gặp ở edition 1: báo đúng lý do rồi ĐỌC TIẾP như edition 2 (không kéo theo lỗi giả; lỗi này đã làm chương trình đỏ).
+    pub(crate) fn require_edition_2(&mut self, span: Span, what: &str) {
+        if self.edition < 2 {
+            let msg = format!(
+                "{what} thuộc edition 2; dùng `--edition=2` hoặc đặt `edition = 2` trong `rig.toml`"
+            );
+            let _ = self.error_at(span, msg);
+        }
+    }
+
     /// Báo lỗi cú pháp E0101 tại `span`. Im lặng nếu: đã dừng vì độ sâu, token hiện tại là `UNKNOWN`
     /// (lexer đã báo), hoặc đã có lỗi tại cùng vị trí token (tránh lỗi dây chuyền).
     pub fn error_at(&mut self, span: Span, msg: String) -> Abort {
@@ -1167,7 +1177,8 @@ impl Parser {
                 let mstart = self.start();
                 let docs = self.parse_docs();
                 let sig = self.parse_fn_sig()?;
-                let body = if self.edition >= 2 && self.at(&TokenKind::LBrace) {
+                let body = if self.at(&TokenKind::LBrace) {
+                    self.require_edition_2(self.span_here(), "thân mặc định của phương thức trait");
                     Some(self.parse_block()?)
                 } else {
                     self.expect(&TokenKind::Semi, "`;` sau chữ ký trong trait")?;

@@ -634,8 +634,10 @@ impl Parser {
     fn parse_arm(&mut self) -> PResult<Arm> {
         let start = self.start();
         let pattern = self.parse_pattern()?;
-        // ADR-P2-15: guard chỉ ở edition ≥ 2; edition 1 giữ chẩn đoán "cần `↦`"
-        let guard = if self.edition >= 2 && self.eat(&TokenKind::KwIf) {
+        // ADR-P2-15: guard chỉ ở edition ≥ 2
+        let guard = if self.at(&TokenKind::KwIf) {
+            self.require_edition_2(self.span_here(), "guard `⎇` của nhánh `⌥`");
+            self.bump();
             Some(Box::new(self.parse_expr_ns()?))
         } else {
             None
@@ -802,8 +804,9 @@ impl Parser {
             {
                 self.parse_let(start, false)
             }
-            // `let` phân rã (CHỈ edition ≥ 2, ADR-P2-10): `(a, b) ≔ e;`, `P { x, y } ≔ e;`
+            // `let` phân rã (ADR-P2-10, edition ≥ 2): `(a, b) ≔ e;`, `P { x, y } ≔ e;`
             TokenKind::LParen | TokenKind::Ident(_) if self.pattern_let_ahead() => {
+                self.require_edition_2(self.span_here(), "`≔` phân rã tuple/struct");
                 self.parse_let_pat(start)
             }
             TokenKind::KwRet => {
@@ -881,9 +884,13 @@ impl Parser {
         }
     }
 
-    /// Nhìn trước (edition ≥ 2): câu lệnh bắt đầu ở đây là `let` phân rã nếu gặp `≔` ở độ sâu ngoặc 0 trước `;`/`←`/hết khối. Chỉ nhìn token, không tiêu thụ; giới hạn 512 token.
+    /// Nhìn trước: câu lệnh bắt đầu ở đây là `let` phân rã nếu gặp `≔` ở độ sâu ngoặc 0 trước `;`/`←`/hết khối. Chỉ nhìn token, không tiêu thụ; giới hạn 512 token.
     fn pattern_let_ahead(&self) -> bool {
-        if self.edition < 2 {
+        // edition 1: chỉ nhận đúng hai hình dạng phân rã, để `a.b ≔ e` (viết nhầm `←`) không bị chỉ sang edition 2
+        if self.edition < 2
+            && !matches!(self.tok(), TokenKind::LParen)
+            && !matches!(self.peek_kind(1), TokenKind::LBrace | TokenKind::ColonColon)
+        {
             return false;
         }
         let mut depth = 0i32;

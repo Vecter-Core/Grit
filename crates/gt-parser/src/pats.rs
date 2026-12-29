@@ -79,7 +79,8 @@ impl Parser {
         let start = self.start();
         match self.tok() {
             // ADR-P2-17: `μ tên`
-            TokenKind::KwMut if self.edition >= 2 => {
+            TokenKind::KwMut => {
+                self.require_edition_2(self.span_here(), "`μ` trong pattern");
                 self.bump();
                 let ident = self.parse_ident("tên biến sau `μ`")?;
                 let mut p = self.mk_pat(start, PatternKind::Binding(ident));
@@ -247,7 +248,10 @@ impl Parser {
                 break;
             }
             let fstart = self.start();
-            let mutable = self.edition >= 2 && self.eat(&TokenKind::KwMut);
+            if self.at(&TokenKind::KwMut) {
+                self.require_edition_2(self.span_here(), "`μ` trong pattern");
+            }
+            let mutable = self.eat(&TokenKind::KwMut);
             let nstart = self.start();
             let name = self.parse_ident("tên trường")?;
             let pattern = if !mutable && self.eat(&TokenKind::Colon) {
