@@ -142,3 +142,22 @@ fn a_flag_path_that_reenters_the_body_is_not_copied_out_adr_m8_28() {
     );
     assert!(c.iter().any(|x| x == "E0702"), "{c:?}");
 }
+
+// Chuỗi trạng thái cờ dài (bộ đếm 16 bit bằng cờ `bool` trong một vòng con): bản chép phải dừng ở trần, không đệ quy tới tràn ngăn xếp.
+#[test]
+fn a_long_chain_of_flag_states_does_not_overflow_the_stack_adr_m8_28() {
+    let k = 16;
+    let flags =
+        |f: &dyn Fn(usize) -> String, sep: &str| (0..k).map(f).collect::<Vec<_>>().join(sep);
+    let decl = flags(&|j| format!("μf{j} ≔ false; "), "");
+    let reset = flags(&|j| format!("f{j} ← false; "), "");
+    let cond = flags(&|j| format!("¬f{j}"), " ∨ ");
+    let step = flags(
+        &|j| format!("⎇ g {{ ⎇ f{j} {{ f{j} ← false; }} ⇝ {{ f{j} ← true; g ← false; }} }} "),
+        "",
+    );
+    let c = codes(&format!(
+        "ƒ f(n: u32) → u32 ! ∅ {{ μi ≔ 0u32; μg ≔ false; {decl}⟳ i < n ↓ n - i {{ {reset}⟳ {cond} {{ g ← true; {step}}} ⎇ n > 5u32 {{ i ← i + 1u32; }} }} i }}"
+    ));
+    assert!(c.contains(&"E0702".to_string()), "{c:?}");
+}

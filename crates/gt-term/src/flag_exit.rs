@@ -91,7 +91,11 @@ impl Loop<'_> {
         if let Some(&done) = self.memo.get(&key) {
             return Some(done);
         }
-        if self.added.len() >= MAX_BLOCKS || !self.open.insert(key.clone()) {
+        // `open` là độ sâu đệ quy: khối chỉ vào `added` khi quay về, nên phải chặn cả chuỗi đang đi (chuỗi trạng thái cờ có thể dài 2^k)
+        if self.added.len() >= MAX_BLOCKS
+            || self.open.len() >= MAX_BLOCKS
+            || !self.open.insert(key.clone())
+        {
             return None;
         }
         let b = self.b;
