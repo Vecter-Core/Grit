@@ -1934,3 +1934,6 @@ báo (`check_lifetime`) nằm trong tệp của phiên cũ.
 Tìm ra khi dò phát hiện của bot ở PR 80: dự án 5.000 dòng, `ulimit -d 380000`, bản tuần tự thoát 0 (8/8), bản song song chết vì SIGABRT (8/8).
 `gt_stack::parallel_allowed` chỉ đọc "Max address space"; stack và vùng cấp phát của luồng con còn tính vào "Max data size". Nay đọc cả hai
 (`a_memory_limit_is_read_from_the_soft_column`). Giới hạn bộ nhớ của cgroup không đọc được theo cách này: CHƯA KIỂM.
+
+## FB-BUDGET-1 — hàm có vài trăm nhánh tuần tự làm bộ phân tích hết ngân sách (2026-12-29, sửa lời báo; giới hạn giữ nguyên)
+Một vòng `⟳ i < n` đúng, thân có 450 `⎇` tuần tự: M7 vượt `MAX_BLOCK_STEPS`, bỏ quan hệ giữa các biến, vòng bị E0701 (300 nhánh thì qua). Đây là chặn nhầm fail-closed; trước đây E0701 không nói nguyên nhân (N0605 chỉ hiện khi bật ghi chú), nay lời báo nêu hàm quá lớn và khuyên tách hàm. `check` mất khoảng 5 s cho hàm này: phần thời gian nằm ở `gt-oblig/src/analysis.rs`, chưa sửa.
