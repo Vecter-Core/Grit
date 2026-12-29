@@ -30,7 +30,7 @@ pub enum V {
 const MAX_REPEAT_NODES: u64 = 1 << 21;
 
 /// Số nút của giá trị (mỗi `V` kể cả bản thân aggregate là một nút; tham chiếu/hàm/chuỗi tính 1).
-fn nodes(v: &V) -> u64 {
+pub(crate) fn nodes(v: &V) -> u64 {
     match v {
         V::Tuple(xs) | V::Array(xs) | V::Adt(_, xs) => {
             xs.iter().fold(1u64, |a, x| a.saturating_add(nodes(x)))
@@ -202,6 +202,12 @@ impl<'a> Interp<'a> {
 
     /// Hằng này không ra giá trị: hằng khác nhắc tới nó thì dừng ngay, không đệ quy tính lại cả chuỗi.
     pub(crate) fn mark_failed_const(&mut self, node: NodeId) {
+        self.failed_consts.insert(node);
+    }
+
+    /// Bỏ một giá trị đã nhớ (quá lớn để giữ) và coi hằng đó như không tính được.
+    pub(crate) fn forget_const(&mut self, node: NodeId) {
+        self.consts.remove(&node);
         self.failed_consts.insert(node);
     }
 

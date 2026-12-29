@@ -730,3 +730,11 @@ crates/gt-term/src/flag_exit.rs	53	_ =>	AN TOÀN		Toán hạng, rvalue hay câu 
 crates/gt-term/src/flag_exit.rs	179	_ =>	AN TOÀN		Toán hạng, rvalue hay câu lệnh ngoài dạng được nhận cho None/xoá giá trị đã biết: không coi là biết, chỉ mất chính xác.	_ => None,
 crates/gt-term/src/lib.rs	449	is_none_or	AN TOÀN		Không biết local thì coi là đổi được: ứng viên được giữ lại để M7 chứng minh, không tự nhận gì.	let mutable = |l: u32| body.locals.get(l as usize).is_none_or(|d| d.mutable);
 crates/gt-term/src/lib.rs	458	_ =>	AN TOÀN		Term khác (nút chưa biết) coi là đổi được: ứng viên giữ lại để M7 chứng minh, không tự nhận gì.	_ => true,
+crates/gt-mir/src/const_values.rs	84	is_none_or	AN TOÀN		thiếu local thì coi là quá lớn: không gộp, giữ thân cũ	if body.locals.first().is_none_or(|l| large(&l.ty)) {
+crates/gt-mir/src/const_values.rs	97	_ =>	AN TOÀN		không gộp: giữ thân cũ, backend làm như trước	_ => {
+crates/gt-mir/src/const_values.rs	120	_ =>	AN TOÀN		không gộp: giữ thân cũ, backend làm như trước	_ => false,
+crates/gt-mir/src/const_values.rs	125	is_some_and	AN TOÀN		không xác định được phụ thuộc thì không gộp	mentioned(b).is_some_and(|d| !d.is_empty())
+crates/gt-mir/src/const_values.rs	178	ok()?	AN TOÀN		tràn chỉ số thì không gộp, giữ thân cũ	build.push(StatementKind::StorageDead(Local(u32::try_from(i).ok()?)));
+crates/gt-mir/src/const_values.rs	227	_ =>	AN TOÀN		không gộp: giữ thân cũ, backend làm như trước	_ => return None,
+crates/gt-mir/src/const_values.rs	248	_ =>	AN TOÀN		không gộp: giữ thân cũ, backend làm như trước	_ => {
+crates/gt-mir/src/const_values.rs	250	ok()?	AN TOÀN		tràn chỉ số thì không gộp, giữ thân cũ	let tmp = Local(u32::try_from(self.locals.len()).ok()?);

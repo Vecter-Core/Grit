@@ -1975,3 +1975,9 @@ Sửa cần nhớ giá trị an toàn giữa các luồng, hoặc hạ giá tr�
 Lần đầu 6 xanh, 4 đỏ; không lần nào nhận sai, cả 10 khớp bản tham chiếu Python sau khi viết lại. Nguyên nhân: viết `std::Vec` (lời E0201 nay chỉ cách),
 đếm qua `*p` (E0701 nay chỉ cách), `Vec::len()` trong điều kiện/`↓`, `⟳ x in` cho `&T`, quét đoạn với `j` bắt đầu từ `i`. Đã bổ sung AI_GUIDE §4-§6.
 Giới hạn bộ chứng minh (ba mục giữa và cuối) CHƯA sửa.
+## FB-CONSTEXP-1 — chuỗi `□` gộp làm chương trình LLVM chạy theo cấp số nhân (2026-12-29, ĐÃ sửa cho giá trị ≤ 256 lá)
+`□ C(i+1): (u32, u32) ≔ (C(i).0, C(i).1)`: `check` xanh, thông dịch 0,04 s, exe LLVM 30 hằng 1,0 s, gấp đôi mỗi hằng, 150 hằng quá 90 s.
+Gốc: `gt-glirgen` gọi hàm của thân `□` ở MỖI lần dùng. Sửa (`gt-mir/src/const_values.rs::fold_aggregates`): hằng tuple/mảng/struct/enum dựng từ
+hằng khác, tính ra được lúc biên dịch, được thay thân bằng việc dựng thẳng từ số. Chỉ khi thân chỉ có biến tạm, không rẽ nhánh/gọi/drop, không
+mượn và không chuyển ra khỏi trường/chỉ số (bản đầu không có điều kiện này đã NUỐT lỗi E0407; bắt được bằng so bản cũ với bản mới).
+CHƯA sửa: giá trị hơn 256 lá, lá `str`/`f64`, thân có biến hay rẽ nhánh. Test: `gt-mir/tests/const_aggregate.rs`.
