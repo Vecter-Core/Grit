@@ -1390,3 +1390,8 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - Trong phương thức, tên trường viết trần được chỉ sang `self.x`.
 - Guard viết kiểu Rust `mẫu if đk ↦` được chỉ sang `mẫu ⎇ đk ↦`.
 - Closure có chú kiểu `|x: u32| …` được báo "Grit không có closure" như `|x|`, kể cả ở edition 1.
+
+## 2026-12-29 — lô sau PR 84 (tính dừng: đường đặt cờ rời vòng)
+
+- ADR-M8-28/FB-FLAGEXIT-1: tìm nhị phân với `found`, `⟳ ¬done ∧ i < n` không còn bị từ chối oan.
+- Lời E0701/E0702 cho cận tính toán chỉ cách viết lại khi biến đếm nằm trong vế đó.
