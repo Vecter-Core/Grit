@@ -28,6 +28,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const LIMIT: usize = 200;
 
+/// Đi cùng E0701/E0702 khi thân vượt ngân sách bước: nguyên nhân là cỡ hàm, không phải bản thân vòng lặp.
+const BUDGET_HINT: &str = "; lưu ý: hàm này quá lớn nên bộ phân tích hết ngân sách bước và đã bỏ quan hệ giữa các biến (N0605): vòng đúng cũng có thể bị từ chối, tách thành hàm nhỏ hơn";
+
 #[derive(Debug)]
 pub struct TermOutput {
     pub report: Report,
@@ -2347,11 +2350,7 @@ pub fn check_termination_with(
                     rankable: true,
                 });
             }
-            bag.push(mk(
-                t,
-                "E0701",
-                *node,
-                Span::new(span.start, span.end),
+            let mut msg =
                 "không chứng minh được biến thể tự suy từ điều kiện giảm nghiêm ngặt qua mỗi vòng (thêm `↓` hoặc đổi thân vòng lặp: mọi đường đi qua thân, kể cả đường `⊡`, phải làm hai vế của điều kiện tiến lại gần nhau)".to_string()
                     + &inferred_hint(
                         match shape_hints.get(&(key.clone(), *head)) {
@@ -2359,8 +2358,11 @@ pub fn check_termination_with(
                             None => "",
                         },
                         continue_loops.contains(&(key.clone(), *head)),
-                    ),
-            ));
+                    );
+            if rep.is_some_and(|r| r.budget_exhausted) {
+                msg.push_str(BUDGET_HINT);
+            }
+            bag.push(mk(t, "E0701", *node, Span::new(span.start, span.end), msg));
         } else {
             // GÓI 6 S2/S3: hàm vượt giới hạn của bộ chứng minh (biến biến-thể-vòng-lặp hoặc biến theo dõi > 24) bỏ quan hệ giữa các biến nên vòng ĐÚNG cũng bị từ chối (fail-closed):
             // nói rõ nguyên nhân thay vì để người dùng tưởng chương trình sai.
@@ -2393,6 +2395,9 @@ pub fn check_termination_with(
                     gt_oblig::analysis::ZONE_MAX_VARS,
                     gt_oblig::analysis::GHOST_MAX_VARS
                 ));
+            }
+            if rep.is_some_and(|r| r.budget_exhausted) {
+                msg.push_str(BUDGET_HINT);
             }
             bag.push(mk(t, "E0702", *node, Span::new(span.start, span.end), msg));
         }
