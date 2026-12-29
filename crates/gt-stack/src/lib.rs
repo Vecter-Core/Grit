@@ -95,7 +95,13 @@ pub fn map_parallel<S, T: Send>(
             if i >= n {
                 break done;
             }
-            done.push((i, job(i, &mut state)));
+            // panic được giữ lại theo chỉ số; luồng này dừng vì `state` có thể đã hỏng
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(i, &mut state)));
+            let failed = r.is_err();
+            done.push((i, r));
+            if failed {
+                break done;
+            }
         }
     };
     let workers = std::thread::available_parallelism().map_or(1, |c| c.get().min(MAX_WORKERS));
@@ -118,11 +124,16 @@ pub fn map_parallel<S, T: Send>(
         }
         out
     });
-    if out.len() < n {
+    // còn việc chưa ai nhận (không tạo được luồng, hoặc mọi luồng đã dừng vì panic): làm nốt ở đây. Sau một panic thì không cần: chỉ số được nhận
+    // theo thứ tự tăng nên mọi việc đứng trước việc panic đều đã chạy
+    if out.len() < n && out.iter().all(|(_, r)| r.is_ok()) {
         out.extend(work());
     }
     out.sort_by_key(|(i, _)| *i);
-    out.into_iter().map(|(_, v)| v).collect()
+    // ném lại panic của việc có chỉ số nhỏ nhất: đúng cái bản tuần tự gặp đầu tiên
+    out.into_iter()
+        .map(|(_, r)| r.unwrap_or_else(|payload| std::panic::resume_unwind(payload)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -143,6 +154,31 @@ mod map_parallel_tests {
         assert!(!limits_cap_memory(
             "Max data size  unlimited  unlimited  bytes\nMax address space  unlimited  unlimited  bytes\n"
         ));
+    }
+
+    /// Nhiều việc cùng panic: lời báo phải là của việc có chỉ số NHỎ NHẤT, như khi chạy tuần tự, không tuỳ luồng nào về trước.
+    #[test]
+    fn map_parallel_rethrows_the_panic_of_the_lowest_index() {
+        for _ in 0..20 {
+            let caught = std::panic::catch_unwind(|| {
+                map_parallel(
+                    16,
+                    || (),
+                    |i, ()| {
+                        if i == 2 {
+                            std::thread::sleep(std::time::Duration::from_millis(5));
+                        }
+                        assert!(i < 2, "boom {i}");
+                        i
+                    },
+                )
+            });
+            let msg = caught.expect_err("panic phải tới người gọi");
+            assert_eq!(
+                msg.downcast_ref::<String>().map(String::as_str),
+                Some("boom 2")
+            );
+        }
     }
 
     #[test]

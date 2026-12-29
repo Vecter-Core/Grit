@@ -1944,3 +1944,8 @@ Nguyên nhân (đo 2026-12-29): widening ở đầu vòng leo MỖI LƯỢT MỘ
 - **Tái hiện:** `▢ A { n: u32 } ƒ f(a: &!A, m: u32) → u32 ! ∅ ⊲ result > 0u32 { a.n ← m; m }`: E0902 chỉ vào `a.n ← m;`, không nói dòng đó là điểm trả về và không chỉ `⊲`.
 - **Sửa:** `gt-oblig/src/driver.rs` thêm ghi chú và nhãn vào mọi `⊲` của hàm. Test `post_hint.rs`.
 - Cùng lô: `&'a !u64` (viết nhầm `&!'a u64`) trước đây chỉ ra "mong đợi `}`, gặp `u64`"; nay parser nói cách viết.
+
+## FB-PARPANIC-1 — nhiều thân cùng gây lỗi nội bộ: E9901 nêu thân tuỳ lịch luồng (2026-12-29, đã sửa trước khi gộp)
+- **Mức:** lời báo (phán quyết và mã thoát đúng). Chỉ xảy ra khi compiler đã có lỗi nội bộ ở hai thân trở lên.
+- **Tái hiện:** chèn `panic!` vào kiểm mượn hoặc hạ MIR cho vài thân trong tệp hơn 64 thân: bản tuần tự luôn nêu thân đầu, bản song song nêu thân của luồng được gom trước.
+- **Sửa:** `gt-stack::map_parallel` giữ panic theo chỉ số và ném lại panic của chỉ số nhỏ nhất. Test `map_parallel_rethrows_the_panic_of_the_lowest_index`.
