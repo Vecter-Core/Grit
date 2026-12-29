@@ -129,3 +129,13 @@ fn a_bang_after_the_lifetime_says_the_order_to_write() {
     // tham chiếu tới never vẫn parse như cũ
     assert_eq!(first("ƒ f<'a>(x: &'a !) ! ∅ { }"), "");
 }
+
+#[test]
+fn rust_guards_and_typed_closures_say_what_to_write() {
+    let m = first("ƒ f(a: u32) → u32 ! ∅ { ⌥ a { x if x > 1u32 ↦ x, _ ↦ 0u32 } }");
+    assert!(m.contains("mẫu ⎇ đk ↦"), "{m}");
+    for closure in ["|x: u32| x", "|x| x"] {
+        let m = first(&format!("ƒ f() ! ∅ {{ g ≔ {closure}; }}"));
+        assert!(m.contains("viết hàm riêng"), "{closure}: {m}");
+    }
+}

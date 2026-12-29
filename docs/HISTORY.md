@@ -1382,3 +1382,9 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - E0902 của hậu điều kiện thêm ghi chú và gắn nhãn vào từng mệnh đề `⊲`.
 - E0201 cho `std::…` khi đầu vào không có gói `std` nói thư viện lấy từ đâu.
 - `docs/AI_GUIDE.md` thêm §13: kiểu hàm, bí danh `≡`, ràng buộc trait, mẫu, cú pháp edition 2, kèm ví dụ chạy được.
+
+## 2026-12-29 — lô sau PR 83 (thêm lời chỉ cách sửa)
+
+- Trong phương thức, tên trường viết trần được chỉ sang `self.x`.
+- Guard viết kiểu Rust `mẫu if đk ↦` được chỉ sang `mẫu ⎇ đk ↦`.
+- Closure có chú kiểu `|x: u32| …` được báo "Grit không có closure" như `|x|`, kể cả ở edition 1.

@@ -433,7 +433,9 @@ impl Parser {
             }
             KwFor if what == "biểu thức" => r"dùng `⟳ x in xs { … }` (`\loop`)",
             Pipe if self.peek_is(1, &Pipe) => r"dùng `a ∨ b` (`\lor`)",
-            Pipe if matches!(self.peek_kind(1), Ident(_)) && self.peek_is(2, &Pipe) => {
+            Pipe if matches!(self.peek_kind(1), Ident(_))
+                && (self.peek_is(2, &Pipe) || what == "biểu thức" && self.peek_is(2, &Comma)) =>
+            {
                 "viết hàm riêng `ƒ f(x: i32) → i32 ! ∅ { x + 1i32 }`"
             }
             Borrow if self.peek_is(1, &Borrow) => r"dùng `a ∧ b` (`\land`)",

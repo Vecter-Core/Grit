@@ -401,9 +401,9 @@ impl Lexer<'_> {
                                 .next()
                             && name.is_ascii()
                             && name.starts_with(is_ident_start)
-                            && self.rest()[1 + name.len()..].starts_with('|')
+                            && let Some(len) = closure_head(&self.rest()[1 + name.len()..])
                         {
-                            let end = start + name.len() + 2;
+                            let end = start + 1 + name.len() + len;
                             while self.pos < end {
                                 self.bump();
                             }
@@ -993,4 +993,16 @@ fn edition_two_symbol(c: char) -> Option<TokenKind> {
         '|' => Some(TokenKind::Pipe),
         _ => None,
     }
+}
+
+/// Phần còn lại của đầu closure Rust sau `|tên`: `|`, hoặc `: kiểu|` trên cùng dòng (không tính `::` của đường dẫn). Trả độ dài.
+fn closure_head(after: &str) -> Option<usize> {
+    if after.starts_with('|') {
+        return Some(1);
+    }
+    if !after.starts_with(':') || after.starts_with("::") {
+        return None;
+    }
+    let line = after.split('\n').next()?;
+    line.find('|').map(|i| i + 1)
 }

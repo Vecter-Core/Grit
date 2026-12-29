@@ -57,6 +57,8 @@ pub(crate) struct Tables {
     /// Tên tệp theo `FileId`.
     pub file_names: Vec<String>,
     pub item_def: BTreeMap<NodeId, DefId>,
+    /// Tên trường của mỗi `▢`, chỉ để lời E0201 nhắc `self.x`.
+    pub fields: BTreeMap<DefId, Vec<String>>,
     /// Số lỗi tên còn được gợi ý (xem `name_hint`).
     hints_left: u32,
     pub diags: Vec<Logical>,
@@ -175,6 +177,7 @@ impl Tables {
             prelude: DefId::from_index(1),
             file_names,
             item_def: BTreeMap::new(),
+            fields: BTreeMap::new(),
             hints_left: 40,
             diags: Vec::new(),
             edges: BTreeMap::new(),
@@ -285,6 +288,8 @@ impl Tables {
                         DefKind::Struct,
                         public,
                     );
+                    let names = s.fields.iter().map(|f| f.name.name.clone()).collect();
+                    self.fields.insert(d, names);
                     self.item_def.insert(item.id, d);
                 }
                 ItemKind::Enum(e) => {

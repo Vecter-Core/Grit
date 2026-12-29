@@ -649,6 +649,13 @@ impl Parser {
         } else {
             None
         };
+        // guard kiểu Rust: `mẫu if đk ↦`
+        if matches!(self.tok(), TokenKind::Ident(w) if w == "if") {
+            return Err(self.error_at(
+                self.span_here(),
+                "gặp `if`: guard của nhánh `⌥` viết `mẫu ⎇ đk ↦ …` (`\\if`, cần edition 2)".into(),
+            ));
+        }
         self.expect(&TokenKind::FatArrow, "`↦`")?;
         let block = match self.tok() {
             TokenKind::KwBreak => Some("{ ⊠; }"),

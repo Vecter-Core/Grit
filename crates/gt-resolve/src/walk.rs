@@ -37,6 +37,8 @@ pub(crate) struct Walker<'t> {
     generics: Vec<Gen>,
     in_impl: bool,
     has_self: bool,
+    /// Tên trường của kiểu đang được `⊐` (rỗng ngoài `⊐` của `▢`).
+    self_fields: Vec<String>,
     /// Loại tên mà đường dẫn đang giải cần tới: chỉ để gợi ý "ý bạn là …?" đúng loại.
     want: Want,
     invariant_vars: Vec<String>,
@@ -97,6 +99,7 @@ impl<'t> Walker<'t> {
             generics: Vec::new(),
             in_impl: false,
             has_self: false,
+            self_fields: Vec::new(),
             want: Want::Any,
             invariant_vars: Vec::new(),
         }
@@ -393,6 +396,11 @@ impl<'t> Walker<'t> {
                         let before = self.t.diags.len();
                         let hint = if n == "std" && segs.len() > 1 {
                             crate::tables::MISSING_STD_HINT.to_string()
+                        } else if segs.len() == 1
+                            && self.has_self
+                            && self.self_fields.iter().any(|f| f == n)
+                        {
+                            format!("; trường của kiểu này viết `self.{n}`")
                         } else if rust_name_hint(n).is_none() {
                             // đường dẫn nhiều đoạn: đoạn đầu là module hoặc kiểu
                             let want = if segs.len() > 1 { Want::Any } else { self.want };
@@ -498,6 +506,12 @@ impl<'t> Walker<'t> {
                     self.resolve_path_as(tp, Want::Type);
                 }
                 self.ty(&i.self_ty);
+                if let TypeKind::Path { path, .. } = &i.self_ty.kind
+                    && let [seg] = path.segments.as_slice()
+                    && let Found::Def(d) = self.module_scope_lookup(&seg_name(&seg.kind))
+                {
+                    self.self_fields = self.t.fields.get(&d).cloned().unwrap_or_default();
+                }
                 let mut seen: Vec<(String, Span)> = Vec::new();
                 let base = self.site.clone();
                 for m in &i.members {
@@ -508,6 +522,7 @@ impl<'t> Walker<'t> {
                     self.fn_like(&m.func.sig, Some(&m.func.body), m.id, true);
                     self.generics.truncate(keep);
                 }
+                self.self_fields.clear();
             }
             ItemKind::TypeAlias(a) => {
                 self.enter_generics(&a.generics, item.id);
