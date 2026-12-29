@@ -1407,3 +1407,10 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - `tools/mut.py run` (tự động) 43 đột biến, test: bốn tệp test hằng + `corpus_e2e` + `gt-mir`: bị bắt 33, sống 8, không biên dịch 2.
 - Lỗ test thật, đã thêm test trong `const_as_literal.rs` và cấy lại tay thấy đỏ: dòng 36 `continue`→`break` (hằng mảng làm các hằng số sau thành chưa biết), dòng 79 `max`→`min` (chuỗi hằng không vô hướng có nhắc thêm hằng nông: `check` xanh, `run` thông dịch hỏng).
 - Sáu đột biến sống còn lại (dòng 35, 84 hai cái, 149, 155, 176): đọc mã thấy nhiều khả năng không đổi kết quả (chỉ đổi lượng tính thừa hoặc nhánh mà pha kiểu đã chặn); CHƯA chứng minh.
+
+## 2026-12-29 — lô sau PR 85
+
+- FB-AUTOPROBE-1: module tên `r` không còn làm `rig test --auto` bỏ qua mọi hàm.
+- FB-SIDECOND-1 (ADR-M8-30): vế điều kiện phụ không còn làm mất biến thể tự suy.
+- FB-CONSTEXP-1: hằng gộp dựng từ hằng khác được viết thẳng, hết chạy cấp số nhân.
+- FB-WRITELEN-1, FB-NEWBIE-1: lời báo E0701/E0201 và AI_GUIDE cho các chỗ người mới vấp.

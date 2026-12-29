@@ -943,6 +943,7 @@ Trung bình. `crates/rig/src/cli.rs` `cmd_add` và `cmd_new` đổi `\` thành `
 - Nguồn phát hiện là kiến trúc sư đo trên main. Âm tính giả M7/M8. Với `⊳ false`, `gritc check` nhận cả `tests/fail/E0701_mainpre_loop.gt` và `tests/fail/E0603_mainpre_index.gt` (green, exit 0). Kiến trúc sư ghi nhận vòng lặp hết nhiên liệu khi chạy (71).
 - `gt_entry` gọi thẳng main mà không kiểm ⊳. Các bộ khởi tạo static chạy trước main có loại thân Static và không nhận giả thiết hàm. Tập `assume_pre` từng chứa main nên phân tích coi đầu hàm bất khả thi.
 - Test 9c51e3e7, sửa 45e04aea tại `build_prog_info` theo tiêu chí `find_main` của runner và LLVM. Hai mẫu nhận E0701 và E0603 tương ứng. Oracle `mainpre_generated_bounds` phát hiện khi tắt sửa. Giữ nguyên cơ chế kiểm tại điểm gọi, mutability bên trong, `--checks=all` và cổng ĐỎ/ICE.
+
 ## FB-R8TRUNC-1 — Ranking nhận nhầm vòng vô hạn khi M8 cắt lỗi thứ 201 (2026-12-22)
 
 R8PORT tái hiện trên nền `1888a002` bằng `ranking_keeps_truncated_report` (`af364343`, từ R8TRUNC). Bộ sinh tạo 200 hàm đếm lùi có hạng rồi thêm `main` với `⟳ true { }`. M8 giữ 200 E0701 và báo truncated=1. R8 gỡ cả 200 lỗi còn thấy, khiến `gritc check --term=ranking` trả 0 dù vòng cuối vô hạn.
@@ -1002,6 +1003,7 @@ Với `Bx<?int>`, ứng viên đầu tiên ghi ràng buộc ngay trong lúc dò.
 ## FB-TRAITSEL-3 — khai báo thiếu kiểm tra (2026-12-22)
 
 Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện trong đầu đề làm gọi trực tiếp ICE (w4), gọi qua ràng buộc lại qua check (v5). 4d4fb78b kiểm bí danh khi thu thập, 40424d0a báo E0311 tại tham số. Bộ sinh và phép đảo impl ở tools/traitsel_oracle.py.
+
 ## FB-SEC-1 — S202 sót khi giá trị từ Secret đi qua chỉ số, con trỏ hai tầng hoặc việc chọn hàm (2026-12-22)
 
 - **ÂM TÍNH GIẢ CỦA CẢNH BÁO VÀNG** (không đổi đỏ/xanh; S201 vẫn báo ở mọi `declassify`). Tìm bằng đọc chéo khác họ mô hình.
@@ -1015,6 +1017,7 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 
 - `Mutex<T, b::L>` với `b::L` không có `#level` được nhận nếu module khác có `a::L` mang `#level`. Không thấy đường tới khoá chết (hai kiểu dùng chung tên hiệu ứng `lock(L)` và cùng cấp, lồng nhau vẫn E0502), nhưng trái luật "mỗi cấp khoá phải khai `#level`".
 - Sửa trong `call_effects` (gt-effects): kiểm `level` của chính ADT. Hồi quy `E0502_level_missing_same_short_name.gt`. Tìm bằng đọc chéo khác họ mô hình.
+
 ## FB-TRAITLT-3 — khoản mượn đứng cạnh `Self` bị coi là bao `Self` (2026-12-22)
 
 - **ÂM TÍNH GIẢ, UAF stack thực chạy trên LLVM** (trả 42 từ biến cục bộ của hàm đã thoát). Tìm bằng đọc chéo khác họ mô hình.
@@ -1081,6 +1084,7 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
   mảng, in rác. Chế độ mặc định giữ chốt nên vẫn abort đúng.
 - Gốc: `root_of` đi qua mắt xích `m` chỉ vì `m` được gán một lần; ghi qua `&!m` không tính là gán. V3-12e chỉ kiểm hai đầu chuỗi.
 - Tìm bằng đọc chéo khác họ mô hình. Oracle `gt-driver/tests/slice_len_oracle.rs` (216 chương trình): 80 sai trước sửa, 0 sau sửa.
+
 ## FB-TYXR-1 — `&!` lên biến bất biến qua lời gọi phương thức (2026-12-22)
 
 - Lỗi nhận sai ở M4 (D5). `⊐ Bump for &!'a i32 { ƒ bump(&!self) … }`, `p ≔ &!a; p.bump()` được nhận dù `p` không `μ`; `&!p` viết tay thì E0308.
@@ -1103,6 +1107,7 @@ Bí danh vòng chưa dùng qua check (r7). Tham số impl không xuất hiện t
 
 - `Secret<Bad>` với `drop` gán `self.p ← E::B`: khối `Owned` cũ được trả bằng glue thường (không cờ xoá). Có trong bản B6 bước 1 đầu tiên, chưa lên `main`.
 - Tìm bằng đọc chéo khác họ mô hình trên chính bản sửa B6. Nay E0318.
+
 ## FB-LEX-1 — ký tự vô hình và chữ biến thể lọt bộ chặn nhìn nhầm (2026-12-22)
 
 - `U+180F`, `U+2065..206F`, `U+FFF9..FFFB` và vài điều khiển định dạng khác không bị E1202 trong chuỗi/chú thích.
@@ -1142,6 +1147,7 @@ Giữ cực đại byte và số ô trong memo để check_object bắt phần t
 ### FB-VERX-6 (2026-12-23)
 
 Kiểm chiều cao còn lại khi dùng memo bố cục và trọng số để giữ trần 256 ở mọi thứ tự. Hồi quy đỏ ở f74902be.
+
 ## FB-FMT-C1 — Chú thích cuối dòng thứ hai đổi thụt lề (2026-12-22)
 
 - Khi bỏ ngoặc trong `(1 // c1⏎) // c2⏎+ 2`, cả hai chú thích cùng gắn vào `1`. Lần đầu in `// c2` thụt 2 cách, lần sau thụt 4 cách.
@@ -1153,6 +1159,7 @@ Kiểm chiều cao còn lại khi dùng memo bố cục và trọng số để g
 - Trong `(1⏎// c1⏎) // c2⏎+ 2`, chú thích dòng riêng gắn trước `+`, còn chú thích cuối dòng gắn sau `1`. Khi bỏ ngoặc, printer in c2 trước c1 nên `verify` từ chối.
 - Sửa ở `bf1addd0`. Nếu giữa hai token đã có chú thích dòng riêng thì thêm chú thích sau ngoặc vào cuối nhóm đó. Giữ nguyên `verify` và E1301.
 - Hồi quy `mixed_comments_on_removed_parens_stay_in_order` và oracle `comments_around_redundant_parens_roundtrip` (đỏ ở `20aa39a3`). Oracle sinh cả hai dạng quanh ngoặc thừa, so AST, dãy chú thích và kết quả hai lần định dạng. Tắt riêng C2 làm cả hai test thất bại, test C1 vẫn qua.
+
 ## FB-LSPX-1 — kiểm lại tài liệu cùng thư mục khi bộ đệm đổi (2026-12-23)
 
 Trước đây chỉ URI được sửa đổi thế hệ nên tài liệu gọi hàm có thể nhận kết quả cũ. Đổi thế hệ và gộp hàng chờ theo thư mục. Hồi quy trong `lsp_serve::lspx1_rechecks_dependents`.
@@ -1176,6 +1183,7 @@ Hover bỏ sót cuối dòng và nhảy qua ký tự ngoài BMP. Lùi về biên
 ### FB-GLIR-RESERVE-1 (2026-12-23)
 
 `v.reserve(<hằng>)` qua GLIR bị chốt đếm abort từ chối ("n khối Abort loại 1 … chỉ n−1 lời gọi"): LLVM gấp phép kiểm tràn của hai hằng, GLIR giữ nhánh abort. Từ chối oan, không chạy sai; chỉ ở đường GLIR. Sửa ở bộ sinh (`umul_ovf` gấp hai hằng), chốt giữ nguyên. Hồi quy: `tests/pass/vec_reserve_constant.gt` qua `corpus_exe`. Chưa mẫu nào gọi `reserve` với hằng trước lô B6 bước 2.
+
 ## FB-INVCHECK-1 — nợ kiểm chứng gt-invcheck (R1/R8, cả hai mặc định TẮT) (2026-12-23)
 - **Ngữ cảnh:** một lượt soát mã; tái hiện bằng test trên MIR (không phải lỗi người dùng gặp).
 - **Âm tính giả (A1, chỉ khi `int_cuts` — nghiên cứu, không cờ `gritc` nào bật):** biến thương `q` của ứng viên đồng dư khai `i64`; với `u128`/`i128`/tổng nhiều `i64`, `t = m·q + s` mâu thuẫn giả ⇒ giữ ứng viên SAI, và ứng viên ĐÚNG làm vùng sống bị coi là chết (`1 / 0` được xác nhận). Sửa: chọn kiểu `q` (`i64`, `i128`) theo khoảng của `t`; không vừa thì bỏ ứng viên. Oracle thêm ca kiểu rộng (`cong_wide_types_oracle`), ĐỎ khi tắt sửa.
@@ -1368,6 +1376,7 @@ Có hàm thử thì main.gt sai cú pháp hoặc trùng module thử vẫn có t
 ## FB-RIGX-7 — mất quyền khi thay tệp (2026-12-23)
 
 Trên Unix, `gritc fmt` đổi 0750 thành 0644 và `rig lock` đổi 0600 thành 0644 (hai test `rigx_*_preserves_mode` đỏ, exit 101). Tệp tạm dùng quyền mặc định. Khi thay tệp có sẵn, tạo tệp tạm riêng tư trên Unix rồi chép quyền qua mô tả tệp sau khi ghi và trước khi đổi tên. Chỉ bỏ qua lỗi metadata khi đích chưa tồn tại.
+
 ## FB-OLDX-1 — ghi vào gốc vừa mượn trong cùng Assign (2026-12-23)
 
 - `n.next ← &n` từng qua M6 vì tập khoản vay trước lệnh chưa chứa khoản vay của vế phải. Kiểm thêm ghi nông của đích với chính khoản vay mới bằng quy tắc xung đột hiện có. Mẫu E0406_self_field.
@@ -1555,6 +1564,7 @@ Nguồn: kiến trúc sư, khi rà phần còn lại của FB-IDXP-1. BỎ SÓT:
 ### FB-ENUMW-1 (2026-12-24) — enum có payload `i128`/`u128` qua `check` nhưng LLVM từ chối dựng
 
 Nguồn: Codex (XRC-LOW2). `Option<i128>`, `⊔ E { A(i128), … }` ra E1101 ở cả ba hồ sơ vì mảng ô `i64` chỉ có căn lề 8, đường GLIR cũng vậy; không sinh tệp chạy sai. Nay ba nơi tính bố trí (`gt-layout`, codegen LLVM, `gt-glirgen`) dùng chung `gt_layout::EnumPayload`: biến thể cần căn 16 thì payload là `[k × i128]` ở byte 16, còn lại giữ nguyên `[k × i64]` ở byte 8 nên IR của enum cũ không đổi. Đối chiếu bằng `TargetData` của LLVM, ba mẫu `enumw_*` trên ba hồ sơ và ba đường GLIR, và bộ sinh refgen có enum `i128`.
+
 ## FB-OPTCOPY-1 — Copy có điều kiện và lỗi build khi gọi unwrap (2026-12-24, đã sửa)
 
 - Trước `84b57e71`, prelude thiếu impl Copy cho Option và Result. Mẫu `tests/pass/option_result_copy.gt` ở `4df4fbb4` bị E0311 (trường struct) và E0309 (lặp phần tử mảng). Xem thêm FB-6 về E0902.
@@ -1961,20 +1971,16 @@ Tìm nhị phân với `found` (E0702) và `⟳ ¬done ∧ i < n` (E0701) là ch
 
 ## FB-SIDECOND-1 — vế điều kiện phụ làm mất biến thể tự suy (2026-12-29, đã sửa)
 `⟳ k < n / 2usize ∧ n <= s.len() { k ← k + 1usize; }` bị E0701. Sửa: ADR-M8-30. Test: `gt-driver/tests/side_condition.rs`.
+
 ## FB-WRITELEN-1 — ghi phần tử qua `&!` trong vòng làm vòng ngoài bị từ chối oan (2026-12-29, CHƯA SỬA; lời báo đã chỉ cách viết lại)
 Nổi bọt, chèn, sàng, điền ma trận: `⟳ i < a.len() { … ⎇ … { a[j] ← x; } … }` bị E0701 vì độ dài bị quên sau phép ghi (cờ R9 §2 đang tắt).
 Viết qua được: `n ≔ a.len();` trước vòng rồi so với `n`. Test lời báo: `gt-term/tests/diagnostic_hints.rs`.
-
-## FB-CONSTEXP-1 — chuỗi `□` tuple/mảng làm chương trình LLVM chạy theo cấp số nhân (2026-12-29, CHƯA SỬA)
-`□ C0: (u32, u32) ≔ (1u32, 0u32); □ C1: (u32, u32) ≔ (C0.0, C0.1); …` và `main` đọc hằng cuối. `check` xanh, `build` 0,1 s, thông dịch 0,04 s;
-exe LLVM: 26 hằng 0,07 s, 28 hằng 0,3 s, 30 hằng 1,0 s (gấp đôi mỗi hằng), 150 hằng quá 90 s. Gốc: `gt-glirgen/src/body.rs::item_const`
-gọi hàm của thân `□` ở MỖI lần dùng; hằng vô hướng không bị vì đã thành số lúc biên dịch. Không sai kết quả.
-Sửa cần nhớ giá trị an toàn giữa các luồng, hoặc hạ giá trị tuple/mảng lúc biên dịch: chưa làm vì dạng này hiếm.
 
 ## FB-NEWBIE-1 — 10 chương trình viết chỉ theo AI_GUIDE (2026-12-29)
 Lần đầu 6 xanh, 4 đỏ; không lần nào nhận sai, cả 10 khớp bản tham chiếu Python sau khi viết lại. Nguyên nhân: viết `std::Vec` (lời E0201 nay chỉ cách),
 đếm qua `*p` (E0701 nay chỉ cách), `Vec::len()` trong điều kiện/`↓`, `⟳ x in` cho `&T`, quét đoạn với `j` bắt đầu từ `i`. Đã bổ sung AI_GUIDE §4-§6.
 Giới hạn bộ chứng minh (ba mục giữa và cuối) CHƯA sửa.
+
 ## FB-CONSTEXP-1 — chuỗi `□` gộp làm chương trình LLVM chạy theo cấp số nhân (2026-12-29, ĐÃ sửa cho giá trị ≤ 256 lá)
 `□ C(i+1): (u32, u32) ≔ (C(i).0, C(i).1)`: `check` xanh, thông dịch 0,04 s, exe LLVM 30 hằng 1,0 s, gấp đôi mỗi hằng, 150 hằng quá 90 s.
 Gốc: `gt-glirgen` gọi hàm của thân `□` ở MỖI lần dùng. Sửa (`gt-mir/src/const_values.rs::fold_aggregates`): hằng tuple/mảng/struct/enum dựng từ
