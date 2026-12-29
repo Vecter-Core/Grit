@@ -1367,6 +1367,15 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - So từng byte với bản trước, ngưỡng ép về 1: 4.693 lượt trên 2.003 tệp và 5.280 lượt trên 880 chương trình sinh ngẫu nhiên, không khác.
 - `gt-mir`, `gt-borrowck`, `gt-oblig`, `gt-driver`: exit=0, clippy sạch.
 
+## 2026-12-29 — lô chain-45 trên `7b26ee02` (sau PR 77)
+
+- `run_vs_rustc` hạt 5000..: `drop` 3 000 ok, `agg` 1 500 ok.
+- `diff_fuzz` hạt 12000..14000, không phát hiện: `secret` ok 1 953/red 47; `flow` ok 1 322/ok-abort 530/red 148; `conc` ok 2 000; `edge` ok 252/ok-abort 1 030/red 688/fuel 30; `mutref` ok 507/ok-abort 1 493; `trait` 192/1 071/737; `slice` 167/637/1 196.
+- `field_facts_oracle` 100 000 qua (61 747/38 253/26 969, 8 242 s); `post_paths_oracle` 500 000 qua (179 908/291 421, 5 035 s); fuzz đích `check` 8 × 15 phút: 39 235 lượt, mọi phiên exit 0, không artifact mới.
+- Đầu PR 79 (`4180096f`): so `check --json` với `7b26ee02` trên 16 372 lượt, không lượt nào đổi mã/mã thoát; `scaled_rel_fuzz` llvm 40000..43000 không lệch; `run_vs_rustc num` 6000..9000 có 1 ca (hạt 7735) rustc tự sập trong LLVM khi không tối ưu nên công cụ không chạy Grit, chạy tay: bốn đường của Grit khớp `rustc -O`.
+- Cùng mã, `diff_fuzz` hạt 14000..16000 không phát hiện: `secret` ok 1 949/red 51; `flow` ok 1 333/ok-abort 524/red 143; `loops` 338/red 1 662; `recursion` 429/red 1 571; `conc` ok 2 000; `edge` ok 229/ok-abort 1 052/red 697/fuel 22; `trait` 185/1 060/755; `slice` 149/577/1 274; `mutref` ok 494/ok-abort 1 506.
+- PR 82 (kiểm song song, `e7b98287`) so với `main` `cb9b5e76`: 3 000 chương trình nhiều hàm có lỗi trộn, bản song song (3 lần), bản ép tuần tự và bản chạy một lõi đều giống `main` từng byte `--json`; so `check --json` 22 372 lượt khác 0; `run_vs_rustc` `agg`/`drop` 1 500 ok mỗi bộ; `diff_fuzz` hạt 16000..18000 không phát hiện (`secret`, `flow`, `loops`, `recursion`, `conc`, `edge`, `trait`, `slice`).
+
 ## 2026-12-29 — lô sau PR 82 (lời báo lỗi dễ hiểu hơn, AI_GUIDE)
 
 - `&'a !T` nay được chỉ sang cách viết `&!'a T`.
