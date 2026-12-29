@@ -2006,3 +2006,9 @@ chương trình bị bác oan và kiểm tra lúc chạy không cần thiết na
 **Đo:** 1.700 biểu thức hằng ngẫu nhiên: giá trị (hoặc việc bị bác) khớp với cùng biểu thức tính lúc chạy bằng LLVM. 1.500 chương trình hai dạng:
 0 lệch; 20 chương trình bản cũ chạy xong nay bị bác đều có đầu vào gây abort thật. Test: `gt-driver/tests/const_as_literal.rs`.
 **CHƯA LÀM:** `□` có gọi hàm vẫn là giá trị chưa biết. Hằng làm pattern và độ dài mảng vẫn theo hàm của `gt-types` (chỉ `+ - *`).
+
+## ADR-M8-28 — đường đặt cờ rời vòng không phải cạnh lùi (2026-12-29; lệnh coordinator: tự chọn mục ngoài lõi)
+**Vấn đề:** `⟳ lo < hi ∧ ¬found ↓ hi - lo { ⎇ … { found ← true; } ⇝ … }` bị E0702, `⟳ ¬done ∧ i < n` bị E0701: đường đặt cờ không làm biến thể giảm, dù lần kiểm điều kiện kế tiếp chắc chắn rời vòng.
+**Quyết định:** chỉ khi vòng còn nghĩa vụ chưa được giải, `gt-term` chứng minh lại trên một thân MIR trong đó đường sau phép gán hằng cho biến `bool` được chép ra ngoài vòng, rẽ nhánh đã biết thay bằng nhảy thẳng. MIR được chạy KHÔNG đổi.
+**Đúng đắn:** khối chép nguyên văn nên lượt chạy giữ nguyên. Bỏ bản chép nếu chuỗi chép có chu trình, hoặc sau khi chép đầu vòng còn quay lại đầu vòng hay khối gốc trong vòng. Biến bị mượn `&!` không được theo dõi; gán giá trị không biết thì quên giá trị cũ; chỉ biết hằng `true`/`false`, `¬` và bản sao của chúng.
+**Giới hạn:** không suy giá trị cờ từ điều kiện rẽ (`⎇ done { … }`), không theo `done ← i == k`. Trần 200 khối chép mỗi đường, 2.000 mỗi thân.

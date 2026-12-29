@@ -18,7 +18,7 @@ fn successors(b: &Body, x: BasicBlock) -> Vec<BasicBlock> {
     t.kind.successors()
 }
 
-fn retarget(kind: &mut TerminatorKind, map: &BTreeMap<BasicBlock, BasicBlock>) {
+pub(crate) fn retarget(kind: &mut TerminatorKind, map: &BTreeMap<BasicBlock, BasicBlock>) {
     let to = |b: &mut BasicBlock| {
         if let Some(n) = map.get(b) {
             *b = *n;

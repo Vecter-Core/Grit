@@ -1949,3 +1949,6 @@ Nguyên nhân (đo 2026-12-29): widening ở đầu vòng leo MỖI LƯỢT MỘ
 - **Mức:** lời báo (phán quyết và mã thoát đúng). Chỉ xảy ra khi compiler đã có lỗi nội bộ ở hai thân trở lên.
 - **Tái hiện:** chèn `panic!` vào kiểm mượn hoặc hạ MIR cho vài thân trong tệp hơn 64 thân: bản tuần tự luôn nêu thân đầu, bản song song nêu thân của luồng được gom trước.
 - **Sửa:** `gt-stack::map_parallel` giữ panic theo chỉ số và ném lại panic của chỉ số nhỏ nhất. Test `map_parallel_rethrows_the_panic_of_the_lowest_index`.
+
+## FB-FLAGEXIT-1 — vòng thoát bằng cờ bị từ chối oan (2026-12-29, đã sửa)
+Tìm nhị phân với `found` (E0702) và `⟳ ¬done ∧ i < n` (E0701) là chương trình đúng bị từ chối. Sửa: ADR-M8-28. Test: `gt-driver/tests/flag_exit.rs`.
