@@ -1,4 +1,4 @@
-<!-- TOKEN_PROXY: ~10767 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
+<!-- TOKEN_PROXY: ~10942 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
 # AI_GUIDE — viết chương trình Grit (gói ngữ cảnh TỰ CHỨA cho AI)
 Gặp lỗi `E0702`/`E0902`/`E0301`/`E0403` mà logic có vẻ đúng? Xem `docs/AI_PITFALLS.md` (mẫu hay viết sai, xếp theo tần suất, có TRƯỚC/SAU chạy thật).
 
@@ -127,6 +127,7 @@ cannot open
   Quy tắc của biến thể: biểu thức tuyến tính theo biến số nguyên (và `xs.len()`, trường nguyên `s.n`); phải giảm NGHIÊM NGẶT mỗi vòng trên MỌI đường (E0702 nếu có đường không giảm, kể cả `i ← 0`/gán hằng); không dùng gán hằng để "thoát sớm" (dùng `⊠;` hoặc đẩy chỉ số tới `n` bằng phép CỘNG/BIẾN: `i ← n`là gán BIẾN nên được nếu có thể chứng minh giảm); cận dẫn xuất kiểu `n - m + 1` thường KHÔNG được: dùng `¬ ∧ ∨` trong điều kiện thay vì cận phức.
 - Vòng lặp không có điều kiện `⟳ { … }` cần hiệu ứng `div`. Vòng không chứng minh được dừng → dùng nhiên liệu: `μfuel ≔ 100000u64; ⟳ fuel > 0u64 ↓ fuel { …; fuel ← fuel - 1u64; } core::fuel_left(fuel);` (cạn ⇒ abort `fuel_exhausted`).
 - `⟳ i in 0..n { }` (biến lặp bất biến). 
+- `while let Some(x) = s.pop()`: không có; `⟳ s.len() > 0 { s.pop() }` của `Vec` bị E0701, dùng nhiên liệu (`μfuel ≔ 100000u64; ⟳ fuel > 0u64 ↓ fuel { fuel ← fuel - 1u64; ⌥ s.pop() { Some(x) ↦ { … }, None ↦ { ⊠; } } }`).
 - Ba chỗ vòng ĐÚNG vẫn bị E0701/E0702, và cách viết: (1) `v.len()` của `Vec` trong điều kiện/`↓` → `n ≔ v.len();` trước vòng NẾU thân không `push`/`pop` (nếu có thì đếm riêng); (2) biến đếm qua `*p` (`p: &!usize`) → `μi ≔ *p;`, lặp trên `i`, rồi `*p ← i;`; (3) quét một đoạn rồi nhảy tới cuối (`i ← j`) → `j` bắt đầu từ `i + 1`, không phải `i`:
 ```grit std run value=3
 ƒ runs(s: &[u8]) → u64 ! ∅ {
@@ -152,7 +153,7 @@ cannot open
   Đệ quy tương hỗ (`expr→term→primary→expr`): mỗi hàm có `↓` và mọi vòng gọi có ít nhất một lời gọi làm nó giảm (vd chỉ lời gọi tiêu đầu vào, hoặc chỉ lời gọi truyền `budget - 1`); các lời gọi còn lại được giữ nguyên. `main` chạy trên ngăn xếp 256 MiB.
 
 ## 6. Arena, Vec, HashMap, sắp xếp (bộ nhớ động)
-- `μar ≔ Arena::new();` (hiệu ứng `{mem}`). Kiểu trong chữ ký viết KHÔNG tiền tố: `v: &!Vec<'a, u8>` (không có `std::Vec`; chỉ `std::HashMap`, `std::Bytes` có tiền tố). `Vec<'a, T>`/`Text<'a>`/`HashMap` đều trỏ vào Arena (CHIA SẺ: một Arena cho nhiều Vec). KHÔNG có free từng phần; Arena sống tới hết hàm. Dọn tài nguyên khi hết phạm vi: `⊐ Drop for T { ƒ drop(&!self) ! ∅ { … } }` (T cùng tệp, không tham số kiểu, không Copy; chạy theo thứ tự ngược khai báo, không chạy với giá trị đã move). **Phần tử Vec/HashMap không được cần drop** (E0318); các hàm của std (`get`, `pop`, `contains`, HashMap…) đòi thêm `T: Copy`: dùng số, bool, char, `&T`, struct có `⊐ Copy for T { }`, `std::Bytes`.
+- `μar ≔ Arena::new();` (hiệu ứng `{mem}`). Kiểu trong chữ ký viết KHÔNG tiền tố: `v: &!Vec<'a, u8>` (không có `std::Vec`; hàm phải khai `<'a>`; chỉ `std::HashMap`, `std::Bytes` có tiền tố). `Vec<'a, T>`/`Text<'a>`/`HashMap` đều trỏ vào Arena (CHIA SẺ: một Arena cho nhiều Vec). KHÔNG có free từng phần; Arena sống tới hết hàm. Dọn tài nguyên khi hết phạm vi: `⊐ Drop for T { ƒ drop(&!self) ! ∅ { … } }` (T cùng tệp, không tham số kiểu, không Copy; chạy theo thứ tự ngược khai báo, không chạy với giá trị đã move). **Phần tử Vec/HashMap không được cần drop** (E0318); các hàm của std (`get`, `pop`, `contains`, HashMap…) đòi thêm `T: Copy`: dùng số, bool, char, `&T`, struct có `⊐ Copy for T { }`, `std::Bytes`.
 - Khung nhìn lấy từ Vec (`v.as_slice()`) vô hiệu khi `push`/`insert`/`clear`… tiếp theo (E0403) hoặc sau `ar.reset()` (E0405): lấy lại khung nhìn sau mỗi lần sửa.
 ```grit std run
 ƒ main() ! {io, div, mem} {
@@ -268,7 +269,7 @@ cannot open
 5. Hàm tự do của module khác: `◈ ƒ f` và gọi `ten_module::f(…)`; hàm tự do của std: `std::tên`. Phương thức của kiểu (`v.push`, `s.parse_u64()`) không cần tiền tố.
 6. `⌥` trên `u128` luôn cần nhánh `_`. Literal ≥ 2⁶⁴ cần hậu tố `u128`.
 7. `check` XANH nhưng `rig run`/`gritc build` báo `backend llvm chưa hỗ trợ …` (mã 3): bạn dùng thứ chỉ-khai-báo (từ 2026-11-30 chỉ còn hàm fixture của test như `mk_buf`/`raw_read`; `Option::unwrap/is_some` đã chạy được, `Cap<Fs>::sub`/`Cap<Net>::connect` đã gỡ ⇒ E0309): viết lại bằng cách khác. Bộ giải M8 không chứng minh được `a % b < b` hay `x ← x / 10` giảm: dùng nhiên liệu.
-8. Không có: closure, `f32`, `==` trên `&T`/lát/struct chưa khai `⊐ Eq`, macro, `dyn`, async, `unsafe` cho người dùng, tham số lifetime lồng. Cách né ở các mục trên.
+8. Không có: closure, `x @ mẫu` (viết `x ⎇ x >= a ∧ x <= b ↦`), biến thể enum làm giá trị hàm (`map_err(E::A)`: viết hàm bọc `ƒ a(e: T) → E ! ∅ { E::A(e) }`), `◈` trước phương thức trong `⊐`, `f32`, `==` trên `&T`/lát/struct chưa khai `⊐ Eq`, macro, `dyn`, async, `unsafe` cho người dùng, tham số lifetime lồng. Cách né ở các mục trên.
 9. Văn bản là BYTE: tách dòng theo `\n` (10), cắt khoảng trắng 32/9/13. Đầu ra: `write_str` (literal), `write_bytes` (lát), `write_u64`/`write_i64` (số).
 10. `main` không trả mã thoát: dùng `core::exit(2u32)` (hiệu ứng `{div}`) cho lỗi dùng sai; kết thúc bình thường ⇒ mã 0.
 11. `spawn(f, a)` có hiệu ứng của worker `f`; `! ∅` KHÔNG nghĩa là "không có luồng".

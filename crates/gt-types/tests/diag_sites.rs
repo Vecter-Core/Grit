@@ -54,7 +54,7 @@ fn names_that_cannot_be_used_where_they_are_written() {
     one(
         "⊔ E { A(u8) }\nƒ f() ! ∅ { g ≔ §E::A; }",
         "E0301",
-        "phải dựng kèm đối số: `E::A(…)`",
+        "viết hàm bọc `ƒ f(x: T) → E ! ∅ { E::A(x) }`",
     );
     one(
         "ƒ f() ! ∅ { x ≔ 1u8; §x(); }",

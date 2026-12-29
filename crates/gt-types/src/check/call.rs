@@ -165,11 +165,18 @@ impl<'e, 'a> Checker<'e, 'a> {
                     let (name, n) = (v.name.clone(), v.fields.len());
                     let owner = self.show(&Ty::Adt(adt.def, Vec::new()));
                     let slots = vec!["…"; n].join(", ");
+                    let wrap = if n == 1 {
+                        format!(
+                            "; cần một hàm thì viết hàm bọc `ƒ f(x: T) → {owner} ! ∅ {{ {owner}::{name}(x) }}`"
+                        )
+                    } else {
+                        String::new()
+                    };
                     self.err(
                         "E0301",
                         e.id,
                         e.span,
-                        format!("biến thể `{name}` có {n} trường nên phải dựng kèm đối số: `{owner}::{name}({slots})` (chưa dùng được như một giá trị hàm)"),
+                        format!("biến thể `{name}` có {n} trường nên phải dựng kèm đối số: `{owner}::{name}({slots})` (chưa dùng được như một giá trị hàm){wrap}"),
                     );
                     Ty::Err
                 } else {
