@@ -1353,3 +1353,9 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - `build`: in module LLVM một lần cho Guard-pre; băm IR trước tối ưu chỉ còn ở hồ sơ release. So với `6b087e05`: 1.148 lượt build và 200 lượt chèn lỗi, IR, exe và lời từ chối giống từng byte.
 - Lời báo: E0301 chỉ vào tên biến; không thêm E0703 khi `↓` đã viết và bị E0702; trang `gritc explain N0607`.
 - Trên `06aaa5b1`: `cargo test --workspace` 420 nhóm xanh, clippy sạch. Sau sáu commit lời báo: `gt-types`, `gt-term`, `gt-driver`, `gt-resolve` exit=0.
+
+## 2026-12-29 — lô sau PR 80 (bớt lỗi dây chuyền)
+
+- Cú pháp edition 2 ở edition 1 báo một lỗi nêu `--edition=2`; toán tử số học, so sánh và lấy âm sai kiểu báo một lỗi; hết tệp, thiếu `,` trong struct, E0308 lặp và E0301 kéo theo không còn báo thêm; E0701/E0702 do hàm quá lớn nói rõ nguyên nhân (FB-BUDGET-1).
+- So mã thoát với bản trước: khoảng 12.000 lượt, không lượt nào đổi từ đỏ sang nhận.
+- `gt-lexer`, `gt-parser`, `gt-types`, `gt-term`, `gt-driver`, `gt-resolve`: exit=0, clippy sạch. Toàn bộ suite: để CI.
