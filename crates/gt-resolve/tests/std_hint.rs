@@ -1,0 +1,16 @@
+//! `std::…` khi đầu vào không có gói `std`: lời E0201 phải nói thư viện lấy từ đâu.
+mod common;
+use common::*;
+
+#[test]
+fn a_missing_std_says_where_it_comes_from() {
+    let said = |src: &str| {
+        let out = one(src);
+        let message = out.report.diagnostics.first().map(|d| d.message.clone());
+        message.is_some_and(|m| m.contains("`rig new` khai sẵn"))
+    };
+    assert!(said("ƒ main() ! ∅ { x ≔ std::min_u64(1u64, 2u64); }"));
+    assert!(said("⇲ std::vec::Vec;\nƒ main() ! ∅ { }"));
+    // biến tên `std` (độ lệch chuẩn) chưa khai: không nói chuyện thư viện
+    assert!(!said("ƒ main() → u64 ! ∅ { std }"));
+}

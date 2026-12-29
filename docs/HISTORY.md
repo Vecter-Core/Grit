@@ -1366,3 +1366,10 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - Gói 50.000 dòng, một máy, `check`: 2 lõi 6,0 → 5,3 s; 4 lõi 5,0 → 3,7 s; 1 lõi và bộ nhớ đỉnh (~710 MB) không đổi đáng kể.
 - So từng byte với bản trước, ngưỡng ép về 1: 4.693 lượt trên 2.003 tệp và 5.280 lượt trên 880 chương trình sinh ngẫu nhiên, không khác.
 - `gt-mir`, `gt-borrowck`, `gt-oblig`, `gt-driver`: exit=0, clippy sạch.
+
+## 2026-12-29 — lô sau PR 82 (lời báo lỗi dễ hiểu hơn, AI_GUIDE)
+
+- `&'a !T` nay được chỉ sang cách viết `&!'a T`.
+- E0902 của hậu điều kiện thêm ghi chú và gắn nhãn vào từng mệnh đề `⊲`.
+- E0201 cho `std::…` khi đầu vào không có gói `std` nói thư viện lấy từ đâu.
+- `docs/AI_GUIDE.md` thêm §13: kiểu hàm, bí danh `≡`, ràng buộc trait, mẫu, cú pháp edition 2, kèm ví dụ chạy được.

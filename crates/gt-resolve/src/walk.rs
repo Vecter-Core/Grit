@@ -391,7 +391,9 @@ impl<'t> Walker<'t> {
                     Found::Hidden { .. } | Found::Missing => {
                         let site = self.site.clone();
                         let before = self.t.diags.len();
-                        let hint = if rust_name_hint(n).is_none() {
+                        let hint = if n == "std" && segs.len() > 1 {
+                            crate::tables::MISSING_STD_HINT.to_string()
+                        } else if rust_name_hint(n).is_none() {
                             // đường dẫn nhiều đoạn: đoạn đầu là module hoặc kiểu
                             let want = if segs.len() > 1 { Want::Any } else { self.want };
                             let locals = (self.locals.iter().flatten())

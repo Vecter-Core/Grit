@@ -135,6 +135,9 @@ pub(crate) enum Want {
     Call,
 }
 
+/// `std` chỉ có khi gói khai phụ thuộc; `gritc` chạy thẳng trên tệp thì không có.
+pub const MISSING_STD_HINT: &str = ": thư viện chuẩn chỉ có trong gói khai phụ thuộc `std` (`rig new` khai sẵn); `gritc` chạy thẳng trên tệp thì không có";
+
 impl Want {
     fn admits(self, kind: DefKind, from_prelude: bool) -> bool {
         match self {
@@ -848,7 +851,11 @@ impl Tables {
             },
         };
         let Some(start) = start else {
-            let hint = self.name_hint(&first, &[], &[self.root, self.prelude], false, Want::Any);
+            let mut hint =
+                self.name_hint(&first, &[], &[self.root, self.prelude], false, Want::Any);
+            if first == "std" {
+                hint = MISSING_STD_HINT.to_string();
+            }
             self.err_first_missing(u.file, u.seg_spans[0], &first, &hint, site);
             return None;
         };
