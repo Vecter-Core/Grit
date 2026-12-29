@@ -277,3 +277,22 @@ fn a_loop_counter_read_through_a_reference_is_named_and_the_rewrite_passes() {
     let d = diags("ƒ f(n: u32) ! ∅ { μi ≔ 0u32; ⟳ i *% 2u32 < n { i ← i +% 1u32; } }");
     assert!(d.iter().all(|(_, m)| !m.contains("chép ra biến")), "{d:?}");
 }
+
+#[test]
+fn a_loop_that_drains_a_vec_is_shown_the_counted_form() {
+    let head = "ƒ f<'a>(v: &!Vec<'a, u8>) ! ∅ {";
+    rejected_with(
+        &format!("{head} ⟳ v.len() > 0usize {{ n ≔ v.len(); v.truncate(n - 1usize); }} }}"),
+        "E0701",
+        "`μn ≔ v.len(); ⟳ n > 0usize ↓ n {",
+    );
+    accepted(&format!(
+        "{head} μn ≔ v.len(); ⟳ n > 0usize ↓ n {{ v.truncate(n - 1usize); n ← n - 1usize; }} }}"
+    ));
+    // lát không phải `Vec`; `len` riêng của struct cũng không
+    let d = diags(
+        "▢ Q { n: usize }\n⊐ Q { ƒ len(&self) → usize ! ∅ { self.n } }\nƒ f(q: &Q) ! ∅ { ⟳ q.len() > 0usize { } }",
+    );
+    assert!(!d.is_empty(), "ca này phải đỏ mới thử được lời nhắc");
+    assert!(d.iter().all(|(_, m)| !m.contains("↓ n {")), "{d:?}");
+}

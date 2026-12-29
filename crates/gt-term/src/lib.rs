@@ -535,6 +535,54 @@ fn bound_shape_hint(cond: Option<&Expr>) -> &'static str {
     }
 }
 
+/// Điều kiện đọc `v.len()`/`v.is_empty()` của một `Vec`: bộ kiểm không có biến cho độ dài `Vec`, chỉ cách đếm riêng. CHỈ đổi thông báo.
+fn vec_drain_hint(tx: &Tx<'_>, cond: &Expr) -> String {
+    let mut work = vec![cond];
+    while let Some(e) = work.pop() {
+        match &e.kind {
+            ExprKind::Binary { lhs, rhs, .. } => work.extend([&**rhs, &**lhs]),
+            ExprKind::Unary { operand, .. } => work.push(operand),
+            ExprKind::Call { callee, args } if args.is_empty() => {
+                let ExprKind::Field {
+                    base,
+                    name: FieldName::Named(n),
+                } = &callee.kind
+                else {
+                    continue;
+                };
+                if !matches!(n.name.as_str(), "len" | "is_empty") {
+                    continue;
+                }
+                let Some(l) = tx.local_of(base) else {
+                    continue;
+                };
+                let decl = &tx.body.locals[l.index()];
+                let ty = match &decl.ty {
+                    gt_types::Ty::Ref(_, inner) => &**inner,
+                    other => other,
+                };
+                let name = match &decl.kind {
+                    LocalKind::User { name, .. } | LocalKind::Arg(Some(name)) => name,
+                    LocalKind::Arg(None) | LocalKind::Temp | LocalKind::Return => continue,
+                };
+                if let gt_types::Ty::Adt(def, _) = ty
+                    && tx
+                        .t
+                        .defs()
+                        .get(def.index())
+                        .is_some_and(|d| d.path == "$prelude::Vec")
+                {
+                    return format!(
+                        "; độ dài `Vec` không theo dõi được trong điều kiện: rút cho tới rỗng thì đếm riêng `μn ≔ {name}.len(); ⟳ n > 0usize ↓ n {{ …; n ← n - 1usize; }}` (thân không `push`)"
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    String::new()
+}
+
 /// Điều kiện đọc biến qua `*p`: bộ kiểm không theo dõi được, chỉ cách chép ra biến cục bộ. CHỈ đổi thông báo.
 fn deref_counter_hint(cond: &Expr) -> &'static str {
     let mut work = vec![cond];
@@ -2201,6 +2249,7 @@ pub fn check_termination_with(
                         if let Some(c) = li.cond.as_ref() {
                             hint.push_str(&written_len_hint(&tx, c));
                             hint.push_str(deref_counter_hint(c));
+                            hint.push_str(&vec_drain_hint(&tx, c));
                         }
                         shape_hints.insert((b.key.clone(), head), hint);
                         if let Some(c) = li.cond.as_ref()
@@ -2273,7 +2322,8 @@ pub fn check_termination_with(
                                 + cond_hint_of(li.cond.as_ref())
                                 + bound_hint(&mut tx, li.cond.as_ref())
                                 + &inferred_hint(bound_shape_hint(li.cond.as_ref()), false)
-                                + li.cond.as_ref().map_or("", deref_counter_hint),
+                                + li.cond.as_ref().map_or("", deref_counter_hint)
+                                + &li.cond.as_ref().map_or_else(String::new, |c| vec_drain_hint(&tx, c)),
                         ));
                     } else {
                         for (k, c) in cands.into_iter().enumerate() {
@@ -2284,6 +2334,7 @@ pub fn check_termination_with(
                         if let Some(c) = li.cond.as_ref() {
                             hint.push_str(&written_len_hint(&tx, c));
                             hint.push_str(deref_counter_hint(c));
+                            hint.push_str(&vec_drain_hint(&tx, c));
                         }
                         shape_hints.insert((b.key.clone(), head), hint);
                         if let Some(c) = li.cond.as_ref()
