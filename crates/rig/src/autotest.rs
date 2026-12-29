@@ -347,7 +347,8 @@ fn try_candidate(base: &[(String, String)], call: &str, opts: &Options) -> Resul
     let mut srcs = base.to_vec();
     srcs.push((
         "auto_probe.gt".to_string(),
-        format!("ƒ main() → () ! ∅ {{\n  r ≔ {call};\n}}\n"),
+        // tên dài: một module của người dùng tên `r` không được làm tệp thử đỏ vì D7 (FB-AUTOPROBE-1)
+        format!("ƒ main() → () ! ∅ {{\n  auto_probe_value ≔ {call};\n}}\n"),
     ));
     srcs.sort();
     let inputs: Vec<SourceInput> = srcs
@@ -508,6 +509,17 @@ mod tests {
         let bad = format!("{pos}ƒ bad() → i32 ! ∅ {{ pos(0i32) }}\n");
         assert!(probe(bad.clone(), "lib1::pos(1i32)").is_err());
         assert!(probe(bad, "lib1::pos(0i32)").is_err());
+    }
+
+    // FB-AUTOPROBE-1: biến của tệp thử không được trùng tên module của người dùng (D7 ⇒ E0205 ⇒ bỏ qua MỌI hàm).
+    #[test]
+    fn a_module_with_a_short_name_is_still_auto_tested_fb_autoprobe_1() {
+        let base = [(
+            "r.gt".to_string(),
+            "◈ ƒ id(x: u8) → u8 ! ∅ { x }\n".to_string(),
+        )];
+        let outcome = try_candidate(&base, "r::id(1u8)", &Options::default());
+        assert!(matches!(outcome, Ok(Cand::Ran)), "{:?}", outcome.err());
     }
 
     #[test]

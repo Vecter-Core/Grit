@@ -1952,3 +1952,9 @@ Nguyên nhân (đo 2026-12-29): widening ở đầu vòng leo MỖI LƯỢT MỘ
 
 ## FB-FLAGEXIT-1 — vòng thoát bằng cờ bị từ chối oan (2026-12-29, đã sửa)
 Tìm nhị phân với `found` (E0702) và `⟳ ¬done ∧ i < n` (E0701) là chương trình đúng bị từ chối. Sửa: ADR-M8-28. Test: `gt-driver/tests/flag_exit.rs`.
+
+## FB-AUTOPROBE-1 — module tên `r` làm `rig test --auto` bỏ qua mọi hàm (2026-12-29, đã sửa)
+- **Mức:** mất kiểm (to tiếng: mỗi hàm in `BỎ QUA … E0205`), không báo sai.
+- **Tái hiện:** `rig new --lib q`, thêm `src/r.gt` với một hàm công khai, `rig test --auto`: mọi hàm của cả gói bị bỏ qua.
+- **Gốc:** tệp thử khai biến `r`, trùng tên module của người dùng ⇒ D7.
+- **Sửa:** biến của tệp thử tên `auto_probe_value`. Test `a_module_with_a_short_name_is_still_auto_tested_fb_autoprobe_1`.
