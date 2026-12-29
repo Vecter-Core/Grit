@@ -1938,3 +1938,9 @@ Tìm ra khi dò phát hiện của bot ở PR 80: dự án 5.000 dòng, `ulimit 
 ## FB-BUDGET-1 — hàm có vài trăm nhánh tuần tự làm bộ phân tích hết ngân sách (2026-12-29, sửa lời báo; giới hạn giữ nguyên)
 Một vòng `⟳ i < n` đúng, thân có 450 `⎇` tuần tự: M7 vượt `MAX_BLOCK_STEPS`, bỏ quan hệ giữa các biến, vòng bị E0701 (300 nhánh thì qua). Đây là chặn nhầm fail-closed; trước đây E0701 không nói nguyên nhân (N0605 chỉ hiện khi bật ghi chú), nay lời báo nêu hàm quá lớn và khuyên tách hàm. `check` mất khoảng 5 s cho hàm này: phần thời gian nằm ở `gt-oblig/src/analysis.rs`, chưa sửa.
 Nguyên nhân (đo 2026-12-29): widening ở đầu vòng leo MỖI LƯỢT MỘT NGƯỠNG (ngưỡng gồm mọi hằng trong thân, ở đây 1..450), mỗi lượt quét lại mọi khối, nên số bước tăng theo bình phương số nhánh: 100 nhánh 104 lượt 31.720 bước, 200 nhánh 123.420, 300 nhánh 275.120, 450 nhánh vượt 400.000. Đề xuất chỉ thử lại (khi đã vượt ngân sách) bằng widening thôi leo ngưỡng sau 8 lần đổi: bản thử nhận tới 4.000 nhánh. Chưa sửa mã vì tệp thuộc phiên khác.
+
+## FB-E0902POST-1 — E0902 của `⊲` trên hàm có tham số `&!` không nhắc tới hợp đồng (2026-12-29, đã sửa lời báo)
+- **Mức:** lời báo. Phán quyết đúng.
+- **Tái hiện:** `▢ A { n: u32 } ƒ f(a: &!A, m: u32) → u32 ! ∅ ⊲ result > 0u32 { a.n ← m; m }`: E0902 chỉ vào `a.n ← m;`, không nói dòng đó là điểm trả về và không chỉ `⊲`.
+- **Sửa:** `gt-oblig/src/driver.rs` thêm ghi chú và nhãn vào mọi `⊲` của hàm. Test `post_hint.rs`.
+- Cùng lô: `&'a !u64` (viết nhầm `&!'a u64`) trước đây chỉ ra "mong đợi `}`, gặp `u64`"; nay parser nói cách viết.

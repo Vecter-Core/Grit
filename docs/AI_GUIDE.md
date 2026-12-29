@@ -1,4 +1,4 @@
-<!-- TOKEN_PROXY: ~9708 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
+<!-- TOKEN_PROXY: ~10449 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
 # AI_GUIDE — viết chương trình Grit (gói ngữ cảnh TỰ CHỨA cho AI)
 Gặp lỗi `E0702`/`E0902`/`E0301`/`E0403` mà logic có vẻ đúng? Xem `docs/AI_PITFALLS.md` (mẫu hay viết sai, xếp theo tần suất, có TRƯỚC/SAU chạy thật).
 
@@ -82,7 +82,7 @@ cannot open
 - `+ - *` abort `overflow` khi tràn; `/ %` abort khi chia 0 — gritc chứng minh được thì bỏ kiểm, không thì giữ (ghi chú N0601): đó là BÌNH THƯỜNG. Muốn không abort: `a +% b` (quấn vòng), `a +^ b` (bão hoà), `a +? b` → `Option` (None khi tràn); tương tự `-% *% -^ *^ -? *?`.
 - Bool `∧ ∨ ¬` ngắn mạch. `==` cho số nguyên, bool, char, **`&str`**, tuple, `Option`/`Result` và struct/enum có `⊐ Eq for X { }` (so cấu trúc, 2026-11-30); `&T`/lát/mảng/struct không `Eq`: E0301 — dùng `*a == *b`, thêm `⊐ Eq`, hoặc `a.equals(b)` cho `&[u8]`. Số thực `f64`: `==` bị cấm (E0303).
 - Phép bit: KHÔNG có toán tử `& | ^ << >>`; dùng hàm gọi không tiền tố, chỉ trên `u32`: `band(a, b)`, `bor`, `bxor`, `bnot(a)`, `shl(x, n)`, `shr(x, n)` (`⊳ n < 32`).\n- `&str`: literal `"..."` (escape `\n \t \\ \"`), `s.len()`, `s.as_bytes()`, `s.slice(i, j)` (abort nếu cắt giữa ký tự UTF-8); std thêm `starts_with ends_with find parse_u64 parse_i64`. Xử lý văn bản = xử lý **BYTE** (`&[u8]`): `b[i]` là `u8`, `b'a'` KHÔNG có (dùng `97u8`).
-- Mảng `[0u8; 24]`, `[1u32, 2u32]`; lát `&a[i..j]` / `&!a[i..j]` (độ dài kiểm lúc chạy). `&a` (mảng) tự ép thành `&[T]` ở đối số/`≔` có kiểu/`⏎`/trường (GÓI 12); không thêm quyền ghi (`&a` ↛ `&![T]`, dùng `&!a`). `⟳ x in &a` cũng được. Tuple `(1u32, true)`, truy cập `.0 .1`; KHÔNG có phân rã `(a, b) ≔ f();` — viết `t ≔ f(); a ≔ t.0;`.
+- Mảng `[0u8; 24]`, `[1u32, 2u32]`; lát `&a[i..j]` / `&!a[i..j]` (độ dài kiểm lúc chạy). `&a` (mảng) tự ép thành `&[T]` ở đối số/`≔` có kiểu/`⏎`/trường (GÓI 12); không thêm quyền ghi (`&a` ↛ `&![T]`, dùng `&!a`). `⟳ x in &a` cũng được. Tuple `(1u32, true)`, truy cập `.0 .1`; Phân rã `(a, b) ≔ f();` chỉ có ở edition 2 (§13); edition 1 viết `t ≔ f(); a ≔ t.0;`.
 - struct / enum / impl / const:
 ```grit run value=130
 □ LIMIT: u32 ≔ 10;
@@ -313,3 +313,50 @@ cannot open
 - **Vòng lặp mà điều kiện dừng đổi qua hàm con** (`↓ n - pos` không chứng minh được): dùng nhiên liệu `μfuel ≔ len + 2usize; ⟳ fuel > 0usize ↓ fuel { …; fuel ← fuel - 1usize; }` rồi `core::fuel_left(fuel)`… hoặc thoát bằng `⊠;`.
 - **Đầu ra nhiều dòng**: mỗi `write_*` là một lời gọi hệ thống (stdout không đệm). Với đầu ra lớn hãy dựng vào `Vec<u8>` (`push_str/push_u64/push_i64/extend_from_slice`) rồi `out.write_bytes(v.as_slice())` MỘT lần. `Cap<ErrOut>` (stderr) chỉ có `write_str` và `write_u64`.
 - **`main` quá lớn** ⇒ ghi chú N0605 ("quá 24 biến cho miền quan hệ") và nhiều kiểm tra biên giữ lại lúc chạy (đúng nhưng chậm hơn): tách thành các hàm nhỏ. Dòng `backend: interpreter` của `check`/`rig build` chỉ là nhãn của giai đoạn kiểm; exe luôn là mã máy (llvm).
+
+## 13. Kiểu hàm, trait, mẫu; và cú pháp chỉ có ở edition 2
+Kiểu hàm BẮT BUỘC ghi hiệu ứng: `ƒ(u64) → u64 ! ∅`. Không có closure: truyền tên hàm. Bí danh kiểu: `≡ Id ≔ u64;` (không viết `type`). Ràng buộc ghi tại tham số `<T: A + Copy>` (không có `where`); không có turbofish `::<T>` (chú thích kiểu biến nhận). Lượng từ trong hợp đồng: `⊳ ∀ i ∈ 0usize..a.len(): a[i] > 0u8`, kéo theo `⇒`.
+```grit run value=40
+≡ Count ≔ u64;
+⊏ Area { ƒ area(&self) → Count ! ∅; }
+▢ Sq { s: u64 }
+⊐ Area for Sq { ƒ area(&self) → Count ! ∅ { self.s *^ self.s } }
+▢ Pair<T> { a: T, b: T }
+⊐ <T: Copy> Pair<T> { ƒ first(&self) → T ! ∅ { self.a } }
+ƒ total<S: Area>(x: &S) → Count ! ∅ { x.area() }
+ƒ apply(f: ƒ(u64) → u64 ! ∅, x: u64) → u64 ! ∅ { f(x) }
+ƒ twice(x: u64) → u64 ! ∅ { x *^ 2u64 }
+ƒ kind(n: u8, b: bool) → u64 ! ∅ {
+  ⌥ (n, b) {
+    (0u8, _) ↦ 1u64,
+    (1u8..=9u8, true) ↦ 2u64,
+    _ ↦ 3u64,
+  }
+}
+ƒ main() → u64 ! ∅ {
+  p ≔ Pair { a: 4u64, b: 5u64 };
+  apply(twice, total(&Sq { s: p.first() })) + kind(5u8, true) + 6u64
+}
+```
+Edition 2 (`edition = 2` trong `rig.toml`, hoặc `gritc --edition=2`) thêm: `?`, phân rã `≔`, or-pattern `a | b`, guard `mẫu ⎇ đk ↦`, hằng `□` làm mẫu, `μ` trong mẫu, thân mặc định trong `⊏`.
+```grit ed2 std run value=22
+□ ZERO: u8 ≔ 0u8;
+▢ P { a: u8, b: u8 }
+⊏ Score { ƒ base(&self) → u8 ! ∅; ƒ double(&self) → u8 ! ∅ { self.base() *^ 2u8 } }
+⊐ Score for P { ƒ base(&self) → u8 ! ∅ { self.a } }
+ƒ half(x: u8) → Result<u8, u8> ! ∅ { ⎇ x % 2u8 == 0u8 { Ok(x / 2u8) } ⇝ { Err(x) } }
+ƒ quarter(x: u8) → Result<u8, u8> ! ∅ { h ≔ half(x)?; half(h) }
+ƒ grade(o: Option<u8>) → u8 ! ∅ {
+  ⌥ o {
+    Some(ZERO) | None ↦ 1u8,
+    Some(μ v) ⎇ v > 5u8 ↦ { v ← v - 5u8; v },
+    Some(_) ↦ 0u8,
+  }
+}
+ƒ main() → u64 ! ∅ {
+  p ≔ P { a: 7u8, b: 1u8 };
+  P { a, b } ≔ p;
+  (q, r) ≔ (quarter(12u8).unwrap_or(0u8), grade(Some(9u8)));
+  (p.double() as u64) + (a as u64) - (b as u64) + (q as u64) - (r as u64) + (grade(None) as u64) + 2u64
+}
+```

@@ -116,6 +116,24 @@ impl Parser {
                 } else {
                     None
                 };
+                // `&'a !T` viết nhầm thứ tự của `&!'a T`: `!` ở đây là kiểu never nên nếu không nói sẽ chỉ ra lỗi "mong đợi `}`" ở sau.
+                // Báo đúng chỗ rồi đọc tiếp như tham chiếu ghi được. `&'a !` đứng một mình vẫn là tham chiếu tới never.
+                let mut mutable = mutable;
+                if lifetime.is_some()
+                    && !mutable
+                    && self.at(&TokenKind::Bang)
+                    && matches!(
+                        self.peek_kind(1),
+                        TokenKind::Ident(_) | TokenKind::LBracket | TokenKind::KwSelfTy
+                    )
+                {
+                    let _ = self.error_at(
+                        self.span_here(),
+                        "tham chiếu ghi được có vùng đời viết `&!'a T` (`!` đứng ngay sau `&`), không phải `&'a !T`".to_string(),
+                    );
+                    self.bump();
+                    mutable = true;
+                }
                 let inner = Box::new(self.parse_type()?);
                 Ok(self.mk(
                     start,

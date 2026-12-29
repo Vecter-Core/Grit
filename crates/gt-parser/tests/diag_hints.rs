@@ -121,3 +121,11 @@ fn recovery_does_not_add_a_second_error() {
     let m = first("ƒ f() ! ∅ { ");
     assert!(m.contains("hết tệp"), "{m}");
 }
+
+#[test]
+fn a_bang_after_the_lifetime_says_the_order_to_write() {
+    let m = first("▢ S<'a> { c: &'a !u64 }");
+    assert!(m.contains("`&!'a T`"), "{m}");
+    // tham chiếu tới never vẫn parse như cũ
+    assert_eq!(first("ƒ f<'a>(x: &'a !) ! ∅ { }"), "");
+}

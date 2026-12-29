@@ -431,13 +431,41 @@ pub fn analyze_program_parallel(
                 }
                 Status::Rejected { why } => {
                     stats.rejected += 1;
-                    bag.push(mk(
+                    let mut d = mk(
                         t,
                         "E0902",
                         j.node,
                         span,
                         format!("nghĩa vụ không kiểm được lúc chạy mà chưa chứng minh được: {why}"),
-                    ));
+                    );
+                    // FB-E0902POST-1: nghĩa vụ hậu điều kiện nằm ở điểm trả về, người đọc cần thấy nó đến từ `⊲` nào
+                    if j.ob.kind == ObKind::Post {
+                        // gắn nhãn MỌI `⊲` của hàm: nghĩa vụ bị từ chối không giữ lại nó thuộc mệnh đề nào
+                        let prefix = format!("{}⊲", b.key);
+                        let posts: Vec<_> = m
+                            .bodies
+                            .iter()
+                            .filter(|c| c.kind == BodyKind::Post && c.key.starts_with(&prefix))
+                            .collect();
+                        if !posts.is_empty() {
+                            d.notes.push("đây là một điểm trả về của hàm có hậu điều kiện `⊲`: hậu điều kiện phải đúng ở mọi điểm trả về".to_string());
+                        }
+                        for c in posts {
+                            // `c.span` phủ cả hàm: lấy hợp các vị trí của câu trong thân hợp đồng, đó là biểu thức sau `⊲`
+                            let sp = c
+                                .blocks
+                                .iter()
+                                .flat_map(|bb| &bb.statements)
+                                .map(|s| s.source.span)
+                                .filter(|s| *s != c.span && s.start < s.end)
+                                .reduce(|a, b| Span::new(a.start.min(b.start), a.end.max(b.end)));
+                            if let Some(sp) = sp {
+                                let file = d.file.clone();
+                                d = d.with_label(&file, sp, "hậu điều kiện ở đây");
+                            }
+                        }
+                    }
+                    bag.push(d);
                 }
             }
         }
