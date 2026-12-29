@@ -90,6 +90,7 @@ fn rss_probe_sees_growth() {
     for i in (0..v.len()).step_by(4096) {
         v[i] = 1; // chạm từng trang để chắc chắn được commit
     }
+    std::hint::black_box(&mut v); // bản release bỏ cả cấp phát lẫn vòng ghi nếu không ai đọc `v`
     let during = rss_bytes().expect("rss");
     assert!(
         during >= before + 40 * MB,
