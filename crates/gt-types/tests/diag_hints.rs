@@ -192,3 +192,22 @@ fn an_uninferred_type_points_at_the_binding_that_needs_the_annotation() {
     assert_eq!(d.span.start, at, "{}", d.message);
     assert!(d.message.contains("kiểu của `x`"), "{}", d.message);
 }
+
+/// Vế trái không phải số: MỘT lỗi, không kéo theo "sai kiểu" ở vế phải hay ở chỗ dùng kết quả.
+#[test]
+fn arithmetic_on_a_non_number_is_reported_once() {
+    for (src, hint) in [
+        ("ƒ f(a: &u8) → u8 ! ∅ { a + 1u8 }", "`*x`"),
+        ("ƒ f(a: &u8, b: u8) → u8 ! ∅ { a + b }", "`*x`"),
+        ("ƒ f(a: &u8) → u8 ! ∅ { a +? 1u8; 0u8 }", "`*x`"),
+        ("ƒ f(a: bool) → u8 ! ∅ { a * 2u8 }", "cần kiểu số"),
+    ] {
+        let out = common::one(src);
+        let shown = common::show(&out);
+        assert_eq!(common::codes(&out), ["E0301"], "{src}: {shown:?}");
+        assert!(
+            out.report.diagnostics[0].message.contains(hint),
+            "{shown:?}"
+        );
+    }
+}

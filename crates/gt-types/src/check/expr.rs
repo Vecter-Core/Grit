@@ -380,9 +380,27 @@ impl<'e, 'a> Checker<'e, 'a> {
                     expect.cloned()
                 };
                 let lt = self.expr(lhs, operand.as_ref());
+                let intonly = !matches!(op, Add | Sub | Mul | Div | Rem);
+                // vế trái đã biết chắc không dùng được: báo một lỗi ở đây, đừng đem kiểu đó đi so với vế phải và chỗ dùng kết quả
+                let left = self.infer.shallow(&lt);
+                if !matches!(left, Ty::Infer(_) | Ty::Err | Ty::Never)
+                    && !self.arith_ok(&lt, intonly)
+                {
+                    self.not_arithmetic(e, &lt, intonly);
+                    let _ = self.expr(rhs, None);
+                    // qua một lớp tham chiếu tới số: coi như đã viết `*`, để phần sau được kiểm như thường
+                    let out = match left {
+                        Ty::Ref(_, x) if matches!(*x, Ty::Int(_) | Ty::Float(_)) => *x,
+                        _ => Ty::Err,
+                    };
+                    return if checked {
+                        self.option_of(out, e.id, e.span)
+                    } else {
+                        out
+                    };
+                }
                 let rt = self.expr(rhs, Some(&lt));
                 self.same_operand(&lt, &rt, rhs);
-                let intonly = !matches!(op, Add | Sub | Mul | Div | Rem);
                 let r = self.infer.shallow(&lt);
                 if matches!(op, Rem) && self.is_float(&lt) {
                     self.err(
@@ -392,34 +410,8 @@ impl<'e, 'a> Checker<'e, 'a> {
                         "`%` trên số thực chưa hỗ trợ ở Phase 1 (cần `fmod` ngoài bảng runtime của IR Guard; ADR-035 §B)".to_string(),
                     );
                 }
-                if r != Ty::Err {
-                    let ok = if intonly {
-                        self.is_int(&lt)
-                    } else {
-                        self.is_numeric(&lt)
-                    };
-                    if !ok {
-                        let s = self.show(&lt);
-                        let need = if intonly {
-                            "số nguyên"
-                        } else {
-                            "kiểu số"
-                        };
-                        let hint = if matches!(&r, Ty::Ref(_, x) if matches!(**x, Ty::Int(_) | Ty::Float(_)))
-                        {
-                            "; đọc giá trị qua tham chiếu bằng `*`, ví dụ `*x`"
-                        } else if matches!(r, Ty::Param(_)) {
-                            "; tham số kiểu không có toán tử số học (không có trait cho `+`): dùng kiểu số cụ thể"
-                        } else {
-                            ""
-                        };
-                        self.err(
-                            "E0301",
-                            e.id,
-                            e.span,
-                            format!("toán tử số học cần {need}, gặp `{s}`{hint}"),
-                        );
-                    }
+                if r != Ty::Err && !self.arith_ok(&lt, intonly) {
+                    self.not_arithmetic(e, &lt, intonly);
                 }
                 if checked {
                     self.option_of(lt, e.id, e.span)
@@ -428,6 +420,37 @@ impl<'e, 'a> Checker<'e, 'a> {
                 }
             }
         }
+    }
+
+    fn arith_ok(&mut self, t: &Ty, intonly: bool) -> bool {
+        if intonly {
+            self.is_int(t)
+        } else {
+            self.is_numeric(t)
+        }
+    }
+
+    fn not_arithmetic(&mut self, e: &Expr, t: &Ty, intonly: bool) {
+        let r = self.infer.shallow(t);
+        let s = self.show(t);
+        let need = if intonly {
+            "số nguyên"
+        } else {
+            "kiểu số"
+        };
+        let hint = if matches!(&r, Ty::Ref(_, x) if matches!(**x, Ty::Int(_) | Ty::Float(_))) {
+            "; đọc giá trị qua tham chiếu bằng `*`, ví dụ `*x`"
+        } else if matches!(r, Ty::Param(_)) {
+            "; tham số kiểu không có toán tử số học (không có trait cho `+`): dùng kiểu số cụ thể"
+        } else {
+            ""
+        };
+        self.err(
+            "E0301",
+            e.id,
+            e.span,
+            format!("toán tử số học cần {need}, gặp `{s}`{hint}"),
+        );
     }
 
     /// Hai toán hạng phải cùng kiểu (D1): hợp nhất, không được thì E0302/E0301.
