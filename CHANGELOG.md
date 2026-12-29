@@ -3,6 +3,7 @@
 Định dạng: mới nhất ở trên. Số phiên bản ở `gritc --version` / `Cargo.toml` (gt-driver, rig). Nền đã kiểm: Linux x86_64 (dòng Seed) và Windows x86_64 (cổng 2026-11-18, xem `docs/HISTORY.md`).
 
 ## Chưa phát hành — L17 (Gemini V4, nhánh `claude/cool-cray-hqha6n`)
+- **Sửa (FB-FLAGEXIT-1, ADR-M8-28)** — vòng lặp thoát bằng cờ (`⟳ lo < hi ∧ ¬found`, `⟳ ¬done ∧ i < n`) không còn bị bác oan: đường đặt cờ rời vòng nên không phải làm biến thể giảm.
 - **Sửa (FB-MONO-SIZE-1, phần còn lại)** — kiểu nhân đôi trong một hàm (`a1 ≔ (a0, a0)` lặp) không còn làm compiler cạn bộ nhớ: E0312 khi quá 100 000 nút.
 - **Sửa (FB-CHARLOOP-1)** — `⟳ c in 'a'..='z'` (range `char`) không còn làm compiler ICE; vòng cho từng `char`, bỏ khoảng surrogate.
 - **Sửa (MAINPRE)** — Compiler bỏ giả thiết tiền điều kiện chưa kiểm khi phân tích thân `main`, tránh bỏ sót vòng lặp không dừng và truy cập vượt biên.

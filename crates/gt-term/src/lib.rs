@@ -8,6 +8,7 @@
 //! tại MỖI cạnh lùi phải chứng minh `v(x) < v(g)` và `0 ≤ v(g)` bằng chính bộ giải của M7 (`Prover`, cùng bộ vét cạn kiểm chứng).
 //! `⟳ x in a..b` / `⟳ x in &xs` hữu hạn và tự giảm nên không cần biến thể. Đệ quy: SCC của đồ thị gọi; mỗi hàm trong SCC đệ quy cần
 //! `↓` (hoặc `div`) và mỗi lời gọi trong SCC phải thoả `v_callee(đối số) < v_caller(tham số)` và `0 ≤ v_callee(đối số)`.
+mod flag_exit;
 mod split;
 
 use gt_ast::{
@@ -547,7 +548,7 @@ fn inferred_hint(shape: &'static str, around_inner: bool) -> String {
     s
 }
 
-const COMPUTED_HINT: &str = "; một vế của điều kiện là phép tính trên biến (vd `n + k`, `2u32 * n`), bộ kiểm không giữ được cận từ vế đó qua vòng lặp: nếu nó không đổi trong thân, đặt `m ≔ <vế đó>;` trước vòng rồi so với `m`";
+const COMPUTED_HINT: &str = "; một vế của điều kiện là phép tính trên biến (vd `n + k`, `2u32 * n`), bộ kiểm không giữ được cận từ vế đó qua vòng lặp: nếu nó không đổi trong thân, đặt `m ≔ <vế đó>;` trước vòng rồi so với `m`. Nếu vế đó chứa chính biến đếm (`i + k <= n`), chuyển phần còn lại sang vế kia: kiểm `k <= n`, đặt `m ≔ n - k;` trước vòng rồi viết `i <= m`";
 
 const PRODUCT_HINT: &str = "; điều kiện so một tích, bộ kiểm không suy được cận từ tích đó: thêm một cận tuyến tính vào điều kiện (vd `d <= n ∧ d * d <= n`)";
 
@@ -2300,6 +2301,7 @@ pub fn check_termination_with(
     }
     let mut proved = 0usize;
     let mut split_reports: BTreeMap<String, Option<(BodyReport, BTreeSet<u32>)>> = BTreeMap::new();
+    let mut flag_reports: BTreeMap<String, Option<(BodyReport, BTreeSet<u32>)>> = BTreeMap::new();
     for (key, head, node, span, inferred) in &loop_nodes {
         let rep = per_body.iter().find(|r| &r.key == key);
         let judged: Vec<_> = rep
@@ -2337,6 +2339,14 @@ pub fn check_termination_with(
                 .entry(key.clone())
                 .or_insert_with(|| split_report(b, &or_loops, &info, prover));
             ok = matches!(rep, Some((r, _)) if all_discharged(r, *head, *inferred));
+        }
+        // ADR-M8-28: CHỈ khi vẫn thất bại: chứng minh lại với các đường đặt cờ đã rời vòng. Một lượt cho cả thân.
+        if !ok && let Some(b) = bodies.iter().find(|b| &b.key == key) {
+            let rep = flag_reports.entry(key.clone()).or_insert_with(|| {
+                let (body, heads) = flag_exit::leave_by_flag(b)?;
+                Some((analyze_body(&body, &info, prover), heads))
+            });
+            ok = matches!(rep, Some((r, heads)) if heads.contains(head) && all_discharged(r, *head, *inferred));
         }
         if ok {
             proved += 1;
