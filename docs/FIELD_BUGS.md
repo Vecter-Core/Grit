@@ -1958,3 +1958,6 @@ Tìm nhị phân với `found` (E0702) và `⟳ ¬done ∧ i < n` (E0701) là ch
 - **Tái hiện:** `rig new --lib q`, thêm `src/r.gt` với một hàm công khai, `rig test --auto`: mọi hàm của cả gói bị bỏ qua.
 - **Gốc:** tệp thử khai biến `r`, trùng tên module của người dùng ⇒ D7.
 - **Sửa:** biến của tệp thử tên `auto_probe_value`. Test `a_module_with_a_short_name_is_still_auto_tested_fb_autoprobe_1`.
+
+## FB-SIDECOND-1 — vế điều kiện phụ làm mất biến thể tự suy (2026-12-29, đã sửa)
+`⟳ k < n / 2usize ∧ n <= s.len() { k ← k + 1usize; }` bị E0701. Sửa: ADR-M8-30. Test: `gt-driver/tests/side_condition.rs`.

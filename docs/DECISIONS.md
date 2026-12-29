@@ -2012,3 +2012,8 @@ chương trình bị bác oan và kiểm tra lúc chạy không cần thiết na
 **Quyết định:** chỉ khi vòng còn nghĩa vụ chưa được giải, `gt-term` chứng minh lại trên một thân MIR trong đó đường sau phép gán hằng cho biến `bool` được chép ra ngoài vòng, rẽ nhánh đã biết thay bằng nhảy thẳng. MIR được chạy KHÔNG đổi.
 **Đúng đắn:** khối chép nguyên văn nên lượt chạy giữ nguyên. Bỏ bản chép nếu chuỗi chép có chu trình, hoặc sau khi chép đầu vòng còn quay lại đầu vòng hay khối gốc trong vòng. Biến bị mượn `&!` không được theo dõi; gán giá trị không biết thì quên giá trị cũ; chỉ biết hằng `true`/`false`, `¬` và bản sao của chúng.
 **Giới hạn:** không suy giá trị cờ từ điều kiện rẽ (`⎇ done { … }`), không theo `done ← i == k`. Trần 200 khối chép mỗi đường, 2.000 mỗi thân.
+
+## ADR-M8-30 — vế điều kiện không bao giờ tiến không được che ứng viên của vế khác (2026-12-29; lệnh coordinator: tự chọn dạng từ chối oan)
+**Vấn đề:** `⟳ k < n / 2 ∧ n <= s.len()` (vun đống), `⟳ d ≠ 0 ∧ n <= s.len()` bị E0701 trong khi bỏ vế phụ thì qua: vế phụ cho một ứng viên "chính", nên ứng viên dự phòng (thương, `≠ 0`, ép kiểu) của vế tiến thật bị bỏ.
+**Quyết định:** ứng viên chỉ gồm local bất biến bị bỏ khi còn ứng viên khác đổi được. Không còn ứng viên nào thì giữ như cũ.
+**Đúng đắn:** chỉ đổi tập ứng viên; mỗi ứng viên vẫn phải được M7 chứng minh giảm và không âm.

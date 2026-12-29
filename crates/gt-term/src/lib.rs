@@ -430,6 +430,12 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
             out.push(m);
         }
     }
+    // ADR-M8-30: ứng viên chỉ gồm biến bất biến (`n <= s.len()`) không bao giờ giảm được: bỏ khi còn ứng viên khác, để nó không che
+    // ứng viên dự phòng của vế tiến thật (`k < n / 2`). Không còn ứng viên nào khác thì giữ nguyên như cũ.
+    if out.iter().chain(&fallback).any(|t| can_change(tx.body, t)) {
+        out.retain(|t| can_change(tx.body, t));
+        fallback.retain(|t| can_change(tx.body, t));
+    }
     // ADR-M8-15: vòng trộn. Tổng dùng đúng các biến của hai hiệu nên không tốn thêm biến bóng.
     if let [x, y, ..] = out.as_slice() {
         out.push(Term::add(x.clone(), y.clone()));
@@ -437,6 +443,21 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
     // điều kiện mà gốc là `∨` thì hai danh sách trên chắc chắn rỗng
     fallback.extend(disjunction_sum(tx, cond));
     if out.is_empty() { fallback } else { out }
+}
+
+/// Có biến nào của `t` đổi giá trị được không: local `μ`, hay biến không quy về một local (trường…), coi là được.
+fn can_change(body: &Body, t: &Term) -> bool {
+    let mutable = |l: u32| body.locals.get(l as usize).is_none_or(|d| d.mutable);
+    match t {
+        Term::Int(_) => false,
+        Term::Var(v) if *v < LEN_BASE => mutable(*v),
+        Term::Var(v) if *v < gt_oblig::analysis::BOOL_BASE => mutable(*v - LEN_BASE),
+        Term::Add(a, b) | Term::Sub(a, b) | Term::Mul(a, b) => {
+            can_change(body, a) || can_change(body, b)
+        }
+        Term::Neg(a) => can_change(body, a),
+        _ => true,
+    }
 }
 
 /// ADR-M8-15: `a < n ∨ b < m` ⇒ ứng viên `(n − a) + (m − b)`. Mọi vế phải là phép so sánh, thiếu một vế thì không đoán. Chỉ hai vế: zone không

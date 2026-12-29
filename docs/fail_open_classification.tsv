@@ -728,3 +728,5 @@ crates/gt-term/src/flag_exit.rs	39	_ =>	AN TOÀN		Toán hạng, rvalue hay câu 
 crates/gt-term/src/flag_exit.rs	45	_ =>	AN TOÀN		Toán hạng, rvalue hay câu lệnh ngoài dạng được nhận cho None/xoá giá trị đã biết: không coi là biết, chỉ mất chính xác.	_ => {
 crates/gt-term/src/flag_exit.rs	53	_ =>	AN TOÀN		Toán hạng, rvalue hay câu lệnh ngoài dạng được nhận cho None/xoá giá trị đã biết: không coi là biết, chỉ mất chính xác.	_ => {}
 crates/gt-term/src/flag_exit.rs	179	_ =>	AN TOÀN		Toán hạng, rvalue hay câu lệnh ngoài dạng được nhận cho None/xoá giá trị đã biết: không coi là biết, chỉ mất chính xác.	_ => None,
+crates/gt-term/src/lib.rs	449	is_none_or	AN TOÀN		Không biết local thì coi là đổi được: ứng viên được giữ lại để M7 chứng minh, không tự nhận gì.	let mutable = |l: u32| body.locals.get(l as usize).is_none_or(|d| d.mutable);
+crates/gt-term/src/lib.rs	458	_ =>	AN TOÀN		Term khác (nút chưa biết) coi là đổi được: ứng viên giữ lại để M7 chứng minh, không tự nhận gì.	_ => true,
