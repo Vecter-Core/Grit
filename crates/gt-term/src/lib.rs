@@ -544,7 +544,7 @@ fn deref_counter_hint(cond: &Expr) -> &'static str {
             ExprKind::Unary {
                 op: UnaryOp::Deref, ..
             } => {
-                return "; bộ kiểm chưa theo dõi biến đọc qua `*p`: chép ra biến `μi ≔ *p;`, lặp trên `i`, rồi ghi `*p ← i;`";
+                return "; bộ kiểm chưa theo dõi biến đọc qua `*p`: nếu `*p` là biến đếm thì chép ra biến `μi ≔ *p;`, lặp trên `i`, rồi ghi `*p ← i;`; nếu chỉ là cận thì chép `m ≔ *p;` trước vòng";
             }
             ExprKind::Unary { operand, .. } => work.push(operand),
             _ => {}

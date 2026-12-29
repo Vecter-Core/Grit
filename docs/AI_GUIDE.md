@@ -127,7 +127,7 @@ cannot open
   Quy tắc của biến thể: biểu thức tuyến tính theo biến số nguyên (và `xs.len()`, trường nguyên `s.n`); phải giảm NGHIÊM NGẶT mỗi vòng trên MỌI đường (E0702 nếu có đường không giảm, kể cả `i ← 0`/gán hằng); không dùng gán hằng để "thoát sớm" (dùng `⊠;` hoặc đẩy chỉ số tới `n` bằng phép CỘNG/BIẾN: `i ← n`là gán BIẾN nên được nếu có thể chứng minh giảm); cận dẫn xuất kiểu `n - m + 1` thường KHÔNG được: dùng `¬ ∧ ∨` trong điều kiện thay vì cận phức.
 - Vòng lặp không có điều kiện `⟳ { … }` cần hiệu ứng `div`. Vòng không chứng minh được dừng → dùng nhiên liệu: `μfuel ≔ 100000u64; ⟳ fuel > 0u64 ↓ fuel { …; fuel ← fuel - 1u64; } core::fuel_left(fuel);` (cạn ⇒ abort `fuel_exhausted`).
 - `⟳ i in 0..n { }` (biến lặp bất biến). 
-- Ba chỗ vòng ĐÚNG vẫn bị E0701/E0702, và cách viết: (1) `v.len()` của `Vec` trong điều kiện/`↓` → `n ≔ v.len();` trước vòng (hoặc đếm riêng); (2) biến đếm qua `*p` (`p: &!usize`) → `μi ≔ *p;`, lặp trên `i`, rồi `*p ← i;`; (3) quét một đoạn rồi nhảy tới cuối (`i ← j`) → `j` bắt đầu từ `i + 1`, không phải `i`:
+- Ba chỗ vòng ĐÚNG vẫn bị E0701/E0702, và cách viết: (1) `v.len()` của `Vec` trong điều kiện/`↓` → `n ≔ v.len();` trước vòng NẾU thân không `push`/`pop` (nếu có thì đếm riêng); (2) biến đếm qua `*p` (`p: &!usize`) → `μi ≔ *p;`, lặp trên `i`, rồi `*p ← i;`; (3) quét một đoạn rồi nhảy tới cuối (`i ← j`) → `j` bắt đầu từ `i + 1`, không phải `i`:
 ```grit std run value=3
 ƒ runs(s: &[u8]) → u64 ! ∅ {
   μi ≔ 0usize;
