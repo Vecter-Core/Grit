@@ -136,7 +136,7 @@ pub(crate) enum Want {
 }
 
 /// `std` chỉ có khi gói khai phụ thuộc; `gritc` chạy thẳng trên tệp thì không có.
-pub const MISSING_STD_HINT: &str = ": thư viện chuẩn chỉ có trong gói khai phụ thuộc `std` (`rig new` khai sẵn); `gritc` chạy thẳng trên tệp thì không có";
+pub const MISSING_STD_HINT: &str = ": thư viện chuẩn chỉ có trong gói khai phụ thuộc `std` (`rig new` khai sẵn; gói chưa có thì `rig add <đường dẫn lib/std>`); `gritc` chạy thẳng trên tệp thì không có";
 
 impl Want {
     fn admits(self, kind: DefKind, from_prelude: bool) -> bool {

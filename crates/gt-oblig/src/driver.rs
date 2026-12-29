@@ -309,6 +309,8 @@ pub fn analyze_program_parallel(
             })
             .into_iter()
         });
+    // thân `⊲` theo khoá của hàm: dựng một lần, chỉ khi có hậu điều kiện bị từ chối (FB-E0902POST-1)
+    let posts_of = std::cell::OnceCell::new();
     for b in &m.bodies {
         let rep = match &mut parallel {
             Some(done) => done.next().flatten(),
@@ -441,12 +443,16 @@ pub fn analyze_program_parallel(
                     // FB-E0902POST-1: nghĩa vụ hậu điều kiện nằm ở điểm trả về, người đọc cần thấy nó đến từ `⊲` nào
                     if j.ob.kind == ObKind::Post {
                         // gắn nhãn MỌI `⊲` của hàm: nghĩa vụ bị từ chối không giữ lại nó thuộc mệnh đề nào
-                        let prefix = format!("{}⊲", b.key);
-                        let posts: Vec<_> = m
-                            .bodies
-                            .iter()
-                            .filter(|c| c.kind == BodyKind::Post && c.key.starts_with(&prefix))
-                            .collect();
+                        let by_owner = posts_of.get_or_init(|| {
+                            let mut map: BTreeMap<&str, Vec<&Body>> = BTreeMap::new();
+                            for c in m.bodies.iter().filter(|c| c.kind == BodyKind::Post) {
+                                if let Some((owner, _)) = c.key.split_once('⊲') {
+                                    map.entry(owner).or_default().push(c);
+                                }
+                            }
+                            map
+                        });
+                        let posts = by_owner.get(b.key.as_str()).map_or(&[][..], Vec::as_slice);
                         if !posts.is_empty() {
                             d.notes.push("đây là một điểm trả về của hàm có hậu điều kiện `⊲`: hậu điều kiện phải đúng ở mọi điểm trả về".to_string());
                         }
