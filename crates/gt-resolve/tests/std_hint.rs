@@ -23,6 +23,14 @@ fn a_bare_field_name_in_a_method_suggests_self() {
         message.is_some_and(|m| m.contains("viết `self.n`"))
     };
     assert!(said("▢ A { n: u32 }\n⊐ A { ƒ g(&self) → u32 ! ∅ { n } }"));
+    assert!(said(
+        "▢ A { n: u32 }\n⊐ A { ƒ g(&!self) ! ∅ { n ← 1u32; } }"
+    ));
+    // chỗ cần kiểu hay hàm thì tên trường không phải ý người viết
+    assert!(!said("▢ A { n: u32 }\n⊐ A { ƒ g(&self) ! ∅ { n(); } }"));
+    assert!(!said(
+        "▢ A { n: u32 }\n⊐ A { ƒ g(&self) ! ∅ { x: n ≔ 1u32; } }"
+    ));
     // không có `self`, không phải trường, hoặc ngoài `⊐`: không nhắc
     assert!(!said("▢ A { n: u32 }\n⊐ A { ƒ g() → u32 ! ∅ { n } }"));
     assert!(!said("▢ A { m: u32 }\n⊐ A { ƒ g(&self) → u32 ! ∅ { n } }"));

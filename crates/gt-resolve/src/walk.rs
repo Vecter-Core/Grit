@@ -397,6 +397,7 @@ impl<'t> Walker<'t> {
                         let hint = if n == "std" && segs.len() > 1 {
                             crate::tables::MISSING_STD_HINT.to_string()
                         } else if segs.len() == 1
+                            && matches!(self.want, Want::Any | Want::Value)
                             && self.has_self
                             && self.self_fields.iter().any(|f| f == n)
                         {
