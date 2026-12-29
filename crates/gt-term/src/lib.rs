@@ -535,6 +535,24 @@ fn bound_shape_hint(cond: Option<&Expr>) -> &'static str {
     }
 }
 
+/// Điều kiện đọc biến qua `*p`: bộ kiểm không theo dõi được, chỉ cách chép ra biến cục bộ. CHỈ đổi thông báo.
+fn deref_counter_hint(cond: &Expr) -> &'static str {
+    let mut work = vec![cond];
+    while let Some(e) = work.pop() {
+        match &e.kind {
+            ExprKind::Binary { lhs, rhs, .. } => work.extend([&**rhs, &**lhs]),
+            ExprKind::Unary {
+                op: UnaryOp::Deref, ..
+            } => {
+                return "; bộ kiểm chưa theo dõi biến đọc qua `*p`: chép ra biến `μi ≔ *p;`, lặp trên `i`, rồi ghi `*p ← i;`";
+            }
+            ExprKind::Unary { operand, .. } => work.push(operand),
+            _ => {}
+        }
+    }
+    ""
+}
+
 /// Điều kiện đọc `a.len()` của một `&![T]` mà thân hàm ghi phần tử: bộ kiểm hiện quên độ dài sau phép ghi (cờ R9 §2), chỉ cách lưu nó
 /// vào một biến trước vòng. CHỈ đổi thông báo.
 fn written_len_hint(tx: &Tx<'_>, cond: &Expr) -> String {
@@ -2182,6 +2200,7 @@ pub fn check_termination_with(
                         let mut hint = bound_shape_hint(li.cond.as_ref()).to_string();
                         if let Some(c) = li.cond.as_ref() {
                             hint.push_str(&written_len_hint(&tx, c));
+                            hint.push_str(deref_counter_hint(c));
                         }
                         shape_hints.insert((b.key.clone(), head), hint);
                         if let Some(c) = li.cond.as_ref()
@@ -2253,7 +2272,8 @@ pub fn check_termination_with(
                             "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string()
                                 + cond_hint_of(li.cond.as_ref())
                                 + bound_hint(&mut tx, li.cond.as_ref())
-                                + &inferred_hint(bound_shape_hint(li.cond.as_ref()), false),
+                                + &inferred_hint(bound_shape_hint(li.cond.as_ref()), false)
+                                + li.cond.as_ref().map_or("", deref_counter_hint),
                         ));
                     } else {
                         for (k, c) in cands.into_iter().enumerate() {
@@ -2263,6 +2283,7 @@ pub fn check_termination_with(
                         let mut hint = bound_shape_hint(li.cond.as_ref()).to_string();
                         if let Some(c) = li.cond.as_ref() {
                             hint.push_str(&written_len_hint(&tx, c));
+                            hint.push_str(deref_counter_hint(c));
                         }
                         shape_hints.insert((b.key.clone(), head), hint);
                         if let Some(c) = li.cond.as_ref()

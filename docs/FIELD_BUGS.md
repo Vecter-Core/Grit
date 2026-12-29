@@ -1959,3 +1959,8 @@ Viết qua được: `n ≔ a.len();` trước vòng rồi so với `n`. Test l�
 exe LLVM: 26 hằng 0,07 s, 28 hằng 0,3 s, 30 hằng 1,0 s (gấp đôi mỗi hằng), 150 hằng quá 90 s. Gốc: `gt-glirgen/src/body.rs::item_const`
 gọi hàm của thân `□` ở MỖI lần dùng; hằng vô hướng không bị vì đã thành số lúc biên dịch. Không sai kết quả.
 Sửa cần nhớ giá trị an toàn giữa các luồng, hoặc hạ giá trị tuple/mảng lúc biên dịch: chưa làm vì dạng này hiếm.
+
+## FB-NEWBIE-1 — 10 chương trình viết chỉ theo AI_GUIDE (2026-12-29)
+Lần đầu 6 xanh, 4 đỏ; không lần nào nhận sai, cả 10 khớp bản tham chiếu Python sau khi viết lại. Nguyên nhân: viết `std::Vec` (lời E0201 nay chỉ cách),
+đếm qua `*p` (E0701 nay chỉ cách), `Vec::len()` trong điều kiện/`↓`, `⟳ x in` cho `&T`, quét đoạn với `j` bắt đầu từ `i`. Đã bổ sung AI_GUIDE §4-§6.
+Giới hạn bộ chứng minh (ba mục giữa và cuối) CHƯA sửa.

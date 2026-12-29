@@ -984,6 +984,13 @@ impl Tables {
                     "; căn bậc hai là phương thức: `x.sqrt()`".to_string()
                 } else if path == "core" && self.is_prelude_fn(name) {
                     format!("; hàm này gọi không tiền tố: `{name}(…)`")
+                } else if path == "std"
+                    && matches!(
+                        name.as_str(),
+                        "Vec" | "Arena" | "Text" | "Option" | "Result"
+                    )
+                {
+                    format!("; kiểu này có sẵn, viết `{name}`, không có `std::`")
                 } else {
                     String::new()
                 };

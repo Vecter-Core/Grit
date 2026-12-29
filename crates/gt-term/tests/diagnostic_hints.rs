@@ -245,6 +245,15 @@ fn an_element_write_that_hides_the_length_is_named_and_the_rewrite_passes() {
         "{head} n ≔ a.len(); ⟳ i < n {{ {} }} }}",
         inner("n")
     ));
+    // `len` riêng của struct đọc trường bị ghi thì lưu trước vòng là SAI: không nhắc
+    let d = diags(
+        "▢ Q { n: usize }\n⊐ Q { ƒ len(&self) → usize ! ∅ { self.n } }\nƒ f(q: &!Q) ! ∅ { μi ≔ 0usize; ⟳ i < q.len() { q.n ← q.n +% 1usize; i ← i +% 1usize; } }",
+    );
+    assert!(
+        d.iter()
+            .all(|(_, m)| !m.contains("trước vòng rồi so với `n`")),
+        "{d:?}"
+    );
     // không ghi phần tử thì không nhắc
     let d = diags("ƒ f(a: &![u32]) ! ∅ { μi ≔ 0usize; ⟳ i < a.len() { i ← i +% 2usize; } }");
     assert!(
@@ -252,4 +261,19 @@ fn an_element_write_that_hides_the_length_is_named_and_the_rewrite_passes() {
             .all(|(_, m)| !m.contains("trước vòng rồi so với `n`")),
         "{d:?}"
     );
+}
+
+#[test]
+fn a_loop_counter_read_through_a_reference_is_named_and_the_rewrite_passes() {
+    rejected_with(
+        "ƒ f(b: &[u8], p: &!usize) ! ∅ { ⟳ *p < b.len() { *p ← *p + 1usize; } }",
+        "E0701",
+        "chép ra biến `μi ≔ *p;`",
+    );
+    accepted(
+        "ƒ f(b: &[u8], p: &!usize) ! ∅ { μi ≔ *p; ⟳ i < b.len() { i ← i + 1usize; } *p ← i; }",
+    );
+    // phép nhân trong điều kiện không phải giải tham chiếu
+    let d = diags("ƒ f(n: u32) ! ∅ { μi ≔ 0u32; ⟳ i *% 2u32 < n { i ← i +% 1u32; } }");
+    assert!(d.iter().all(|(_, m)| !m.contains("chép ra biến")), "{d:?}");
 }
