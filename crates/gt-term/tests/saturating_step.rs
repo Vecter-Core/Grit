@@ -52,3 +52,16 @@ fn a_saturating_step_that_can_stand_still_is_rejected() {
         assert!(!accepted(f), "nhận sai: {f}");
     }
 }
+
+#[test]
+fn a_body_with_too_many_loops_skips_the_extra_retries() {
+    let one = |i: usize| format!("μm{i} ≔ 1usize; ⟳ m{i} < n {{ m{i} ← m{i} +^ 1usize; }} ");
+    let f = |loops: usize| {
+        format!(
+            "ƒ f(n: usize) ! ∅ {{ {} }}",
+            (0..loops).map(one).collect::<String>()
+        )
+    };
+    assert!(accepted(&f(2)));
+    assert!(!accepted(&f(33)));
+}

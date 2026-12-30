@@ -862,6 +862,10 @@ fn inferred_hint(shape: &str, around_inner: bool) -> String {
     s
 }
 
+/// Số vòng tối đa của một thân còn được chứng minh lại trên bản viết lại (ADR-M8-35/36/37): mỗi lượt là một lần phân tích cả thân, ở hàm 60 vòng làm
+/// check chậm gần gấp đôi.
+const MAX_RETRY_LOOPS: usize = 32;
+
 const COUNT_HINT: &str = ". Vòng lặp còn đếm lượt được bằng một cận thật: `μleft ≔ <cận>;` trước vòng (số phần tử còn lại, hay độ dài nguồn), điều kiện thêm `∧ left > 0usize`, viết `↓ left`, và trên mọi đường qua thân `left ← left - 1usize;`";
 
 const COMPUTED_HINT: &str = "; một vế của điều kiện là phép tính trên biến (vd `n + k`, `2u32 * n`), bộ kiểm không giữ được cận từ vế đó qua vòng lặp: nếu nó không đổi trong thân, đặt `m ≔ <vế đó>;` trước vòng rồi so với `m`. Nếu vế đó chứa chính biến đếm (`i + k <= n`), chuyển phần còn lại sang vế kia: kiểm `k <= n`, đặt `m ≔ n - k;` trước vòng rồi viết `i <= m`";
@@ -2949,7 +2953,10 @@ pub fn check_termination_with(
             ok = matches!(rep, Some((r, heads)) if heads.contains(head) && all_discharged(r, *head, *inferred));
         }
         // ADR-M8-35: CHỈ khi vẫn thất bại: mượn `&!` chỉ sống trong một lời gọi thì quên tại chỗ gọi thay vì bỏ theo dõi cả hàm.
-        if !ok && let Some(b) = bodies.iter().find(|b| &b.key == key) {
+        if !ok
+            && let Some(b) = bodies.iter().find(|b| &b.key == key)
+            && b.loops.len() <= MAX_RETRY_LOOPS
+        {
             let rep = havoc_reports.entry(key.clone()).or_insert_with(|| {
                 let body = havoc::forget_at_calls(t, b)?;
                 let mut rep = analyze_body(&body, &info, prover);
@@ -2959,7 +2966,10 @@ pub fn check_termination_with(
             ok = matches!(rep, Some(r) if all_discharged(r, *head, *inferred));
         }
         // ADR-M8-36: CHỈ khi vẫn thất bại: thêm `x ≤ k * x` sau phép nhân đã kiểm tràn (kèm cách quên của ADR-M8-35 nếu áp được).
-        if !ok && let Some(b) = bodies.iter().find(|b| &b.key == key) {
+        if !ok
+            && let Some(b) = bodies.iter().find(|b| &b.key == key)
+            && b.loops.len() <= MAX_RETRY_LOOPS
+        {
             let rep = scaled_reports.entry(key.clone()).or_insert_with(|| {
                 let body = match havoc::forget_at_calls(t, b) {
                     Some(h) => scaled::bound_products(&h),
@@ -2972,7 +2982,10 @@ pub fn check_termination_with(
             ok = matches!(rep, Some(r) if all_discharged(r, *head, *inferred));
         }
         // ADR-M8-37: CHỈ khi vẫn thất bại: viết `a +^ b` không dấu thành đúng định nghĩa của nó (kèm cách quên của ADR-M8-35 nếu áp được).
-        if !ok && let Some(b) = bodies.iter().find(|b| &b.key == key) {
+        if !ok
+            && let Some(b) = bodies.iter().find(|b| &b.key == key)
+            && b.loops.len() <= MAX_RETRY_LOOPS
+        {
             let rep = saturate_reports.entry(key.clone()).or_insert_with(|| {
                 let body = match havoc::forget_at_calls(t, b) {
                     Some(h) => saturate::expand_saturating_add(&h),
