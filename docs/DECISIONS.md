@@ -2041,6 +2041,7 @@ mở rộng phần phải tin). Đổi hợp đồng của một trong năm hàm
 về độ dài: `len` nằm trong chính `Vec`, cấp phát của `Vec` khác trên cùng Arena không ghi vào nó (đo: `drain_trust.rs`, hai `Vec` chung Arena).
 **Chỉ chạy khi cần:** điều kiện vòng phải gọi phương thức lên một `Vec`, và chỉ xét các `Vec` đó.
 **Phương án đã bỏ:** tin `std::Vec::pop` theo danh tính (rẻ hơn, nhưng mở rộng phần phải tin: việc của chủ dự án).
+**Sửa (FB-DRAIN-2, 2026-12-30):** local được coi là `&v`/`&!v` chỉ theo luồng (gán bằng mượn `v` trên mọi đường, chưa bị ghi hay mượn ghi), không theo "có một phép gán như vậy".
 **Phần thêm cùng ngày:** (a) `⟳ { ⌥ v.pop() { …, None ↦ { ⊠; } } }`: với mỗi giá trị trả về kiểu enum, ghi lại các biến thể CÓ THỂ có khi `v` chưa
 ngắn đi (lấy từ thân phương thức); đi vào nhánh của biến thể khác thì `v` đã ngắn. (b) `v` có thể là trường (`s.items`, `self.stack`): một chỗ đi
 từ local gốc chỉ qua `*` và trường; đụng chỗ chứa nó (cả struct) là không chứng được, trường khác thì không liên quan; chỉ số mảng không tính.

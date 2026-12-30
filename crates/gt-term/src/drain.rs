@@ -33,6 +33,10 @@ enum Fact {
     TrueMeansNonEmpty,
     /// sai ⇒ `v` không rỗng
     FalseMeansNonEmpty,
+    /// `&v`
+    Shared,
+    /// `&!v`
+    Unique,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
@@ -74,7 +78,9 @@ impl State {
 
     fn changed_len(&mut self) {
         self.nonempty = false;
-        self.facts.clear();
+        // local nào trỏ tới `v` thì không đổi theo độ dài
+        self.facts
+            .retain(|_, f| matches!(f, Fact::Shared | Fact::Unique));
     }
 }
 
@@ -163,22 +169,6 @@ fn whole(o: &Operand) -> Option<Local> {
     }
 }
 
-/// `l` chỉ được gán đúng một lần, bằng `&v`.
-fn shared_ref_of(b: &Body, l: Local, v: &Vector) -> bool {
-    let mut defs = b
-        .blocks
-        .iter()
-        .flat_map(|bb| &bb.statements)
-        .filter_map(|st| match &st.kind {
-            StatementKind::Assign(dst, rv) if dst.local == l && dst.projection.is_empty() => {
-                Some(rv)
-            }
-            _ => None,
-        });
-    matches!(defs.next(), Some(Rvalue::Ref(_, BorrowKind::Shared, p)) if v.is(p))
-        && defs.next().is_none()
-}
-
 fn rvalue_operands(rv: &Rvalue) -> Vec<&Operand> {
     match rv {
         Rvalue::Use(o)
@@ -216,7 +206,13 @@ fn value(rv: &Rvalue, s: &State) -> Option<Fact> {
             Fact::IsEmpty(p) => Some(Fact::IsEmpty(!p)),
             Fact::TrueMeansNonEmpty => Some(Fact::FalseMeansNonEmpty),
             Fact::FalseMeansNonEmpty => Some(Fact::TrueMeansNonEmpty),
-            Fact::Len | Fact::Below | Fact::BelowPair | Fact::BelowChecked | Fact::TagOf(_) => None,
+            Fact::Len
+            | Fact::Below
+            | Fact::BelowPair
+            | Fact::BelowChecked
+            | Fact::TagOf(_)
+            | Fact::Shared
+            | Fact::Unique => None,
         },
         Rvalue::BinaryOp(op, a, b) => {
             // đưa về `len ⊙ c`
@@ -412,7 +408,7 @@ impl<'a> Drains<'a> {
                         if let Rvalue::Ref(_, kind, p) = rv {
                             if matches!(kind, BorrowKind::Unique) {
                                 if v.is(p) {
-                                    s.facts.remove(&dst.local);
+                                    s.facts.insert(dst.local, Fact::Unique);
                                     s.tags.remove(&dst.local);
                                     continue;
                                 }
@@ -430,6 +426,12 @@ impl<'a> Drains<'a> {
                             }
                             s.facts.remove(&dst.local);
                             s.tags.remove(&dst.local);
+                            if matches!(kind, BorrowKind::Shared)
+                                && dst.projection.is_empty()
+                                && v.is(p)
+                            {
+                                s.facts.insert(dst.local, Fact::Shared);
+                            }
                             continue;
                         }
                         if touches(dst) || rvalue_operands(rv).into_iter().any(uses) {
@@ -567,8 +569,10 @@ impl<'a> Drains<'a> {
                         return None;
                     }
                     let first = args.first().and_then(whole);
-                    let mutable = first.is_some_and(|l| refs.contains(&l));
-                    let shared = first.is_some_and(|l| shared_ref_of(b, l, v));
+                    // theo luồng, không theo phép gán: `r` có thể được ghi từ đích lời gọi hay qua `&!r` (FB-DRAIN-2)
+                    let held = first.and_then(|l| s.facts.get(&l).copied());
+                    let mutable = held == Some(Fact::Unique);
+                    let shared = held == Some(Fact::Shared);
                     if args.iter().skip(usize::from(mutable)).any(uses) {
                         return None;
                     }

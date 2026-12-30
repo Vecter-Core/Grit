@@ -1432,3 +1432,9 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - Fuzz vòng lặp có cờ trên `9e62ab8d` so `fa24f7eb`, 30 000 chương trình: 14 012 cả hai nhận, 15 947 cả hai bác, 41 chỉ bản mới nhận; mọi chương trình được nhận đều chạy xong (mã 0), không ca bản mới bác thêm. Lần chạy 20 000 trước đó KHÔNG tính: bộ chạy đặt tên tệp trùng tham số nên mọi chương trình bị bác.
 - Bộ sinh nhắm vào luật mới, `1981b2bd` so `fa24f7eb`, 30 000 chương trình: 5 984 cả hai nhận, 20 794 cả hai bác, 3 222 chỉ bản mới nhận và đều chạy xong (mã 0). A/B 22 372 lượt cùng cặp: 0 phán quyết đổi. diff_fuzz loops/recursion 18000..24000 không lệch.
 - ADR-M8-33 (trait-rec): lời gọi trait trên chu trình có đúng một đích được M8 kiểm như gọi thẳng.
+
+## 2026-12-30 — FB-DRAIN-2: ADR-M8-32 nhận vòng chạy mãi
+
+- Trên `68c7e04d`, `r ≔ ⎇ c { &*v } ⇝ { pick(w) }` hoặc ghi đè qua `p ≔ &!r` rồi `n ≔ Vec::len(r); v.truncate(n - 1usize)`: `gritc check` xanh, `run` hết nhiên liệu (mã 71). Sửa ở `gt-term/src/drain.rs` (tham chiếu tới `v` là sự kiện theo luồng).
+- `tools/diff_fuzz.py drain` (bộ mới): bản chưa sửa ra `FUEL` ngay trong 300 hạt đầu; bản sửa 0 phát hiện trên 300..3300 (847 chạy, 2153 bị bác). `gt-term` 177 test đạt, `corpus_e2e` và `drain_trust` đạt. Cổng đầy đủ: CHƯA KIỂM.
+

@@ -1994,3 +1994,9 @@ Cũng gồm `⟳ { ⌥ v.pop() … ⊠ }` (E0701 khi hàm không có `div`) và 
 
 ## FB-TRAITREC-1 — đệ quy đi qua phương thức trait bị từ chối oan (2026-12-30, ĐÃ sửa cho trường hợp một đích)
 `walk<V: Visit>` ↔ `Visit::visit` có `↓` giảm bị E0703. Sửa: ADR-M8-33. Còn: hai đích trở lên, giá trị hàm, `Drop` trên chu trình. Test: `gt-term/tests/trait_recursion.rs`, `gt-driver/tests/trait_default.rs`.
+
+## FB-DRAIN-2 — vòng rút `Vec` nhận oan khi độ dài đo qua tham chiếu trỏ chỗ khác (2026-12-30, đã sửa; lọt từ ADR-M8-32)
+`r ≔ ⎇ c { &*v } ⇝ { pick(w) }; n ≔ Vec::len(r); v.truncate(n - 1usize);` và `μr ≔ &*v; p ≔ &!r; *p ← &*w; …` được M8 nhận (xanh) rồi chạy mãi.
+Gốc: `drain.rs` coi `r` là `&v` khi local đó có đúng một phép GÁN bằng `&v`, bỏ sót đích lời gọi và ghi qua `&!r`. Sửa: "local này trỏ `v`"
+là sự kiện theo luồng, mất khi local bị ghi hay bị mượn ghi, và phải đúng trên mọi đường. Test: `gt-term/tests/drain_loops.rs`,
+`tests/fail/E0701_drain_ref_*.gt`.

@@ -10,6 +10,7 @@ Bộ sinh:
   mutref     struct đổi qua `&!self`, `Text`, `HashMap` của std
   recursion  đệ quy theo độ dài lát (`↓ a.len()`): chương trình được nhận thì không được cạn nhiên liệu
   loops      vòng `⟳` với `⊠`, `⊡`, `↓` và thân có thể không dừng: cùng luật với recursion
+  drain      vòng rút `Vec`, độ dài đo qua tham chiếu có thể trỏ `Vec` khác (ADR-M8-32, FB-DRAIN-2): cùng luật với recursion
 
   secret     Secret trong biến, enum, struct, Option, Result: move, trả về, ghi đè, vòng lặp, `?`, generic, Owned
 
@@ -20,7 +21,7 @@ Phát hiện (thoát 1):
   DIFF     `--checks=proven` cho kết quả khác `--checks=all` (một kiểm tra bị bỏ sai)
   BACKEND  LLVM và thông dịch thoát khác nhau
   ICE      lỗi nội bộ (thoát 2, 3, 101 hoặc chết vì tín hiệu)
-  FUEL     (bộ recursion và loops) chương trình được nhận mà cạn nhiên liệu: xem tay, đệ quy luỹ thừa cũng ra mã này
+  FUEL     (bộ recursion, loops và drain) chương trình được nhận mà cạn nhiên liệu: xem tay, đệ quy luỹ thừa cũng ra mã này
   WIPE     (chỉ bộ secret) exe `dev` và `release-o2` báo số lần/byte xoá Secret khác nhau. Bộ này KHÔNG kiểm được một ô
            bị bỏ xoá ở cả hai hồ sơ (cùng lấy từ MIR).
 Cạn nhiên liệu hoặc quá giờ ở lần chạy `--checks=all` được đếm riêng (`fuel`, `timeout`), không coi là phát hiện; chỉ `proven`
@@ -333,6 +334,44 @@ def gen_loops(seed):
             f'μi ≔ 0u32; μj ≔ b; μn ≔ a; μgo ≔ true;\n'
             f'⟳ {_l_cond(R)}{measure} {{ {body} }}\ni\n}}\n')
     return {}, [prog + f'ƒ main() → u32 ! ∅ {{ f({R.randint(0, 8)}u32, {R.randint(0, 8)}u32) }}\n' for _ in range(8)]
+
+
+# ---------------------------------------------------------------- bộ drain: vòng rút Vec, độ dài đo qua tham chiếu có thể trỏ Vec khác
+def _d_ref(R):
+    t = R.choice(['c', 'k % 2u64 == 0u64', 'k > 0u64'])
+    return R.choice(['&*v', '&*v', '&*v', '&*v', '&*w', 'pick(&*v)', f'⎇ {t} {{ &*v }} ⇝ {{ &*w }}', f'⎇ {t} {{ &*v }} ⇝ {{ pick(&*w) }}',
+                     f'⎇ {t} {{ pick(&*w) }} ⇝ {{ &*v }}'])
+
+def _d_shrink(R):
+    cut = 'n ≔ Vec::len(r); v.truncate(n - 1usize);'
+    kind = R.randrange(9)
+    if kind == 0: return '{ n ≔ v.len(); v.truncate(n - 1usize); };'
+    if kind <= 4: return f'{{ r ≔ {_d_ref(R)}; {cut} }};'
+    if kind == 5: return f'{{ μr ≔ {_d_ref(R)}; ⎇ c {{ r ← pick(&*w); }} {cut} }};'
+    if kind == 6: return f'{{ μr ≔ &*v; p ≔ &!r; *p ← &*w; {cut} }};'
+    if kind == 7: return f'{{ r ≔ {_d_ref(R)}; t ≔ r; n ≔ Vec::len(t); v.truncate(n - 1usize); }};'
+    return f'{{ r ≔ {_d_ref(R)}; n ≔ Vec::len(r); ⎇ c {{ v.push(1u64); }} v.truncate(n - 1usize); }};'
+
+def _d_stmt(R):
+    r = R.random()
+    if r < 0.60: return _d_shrink(R)
+    if r < 0.70: return '⎇ c { v.truncate(0usize); }'
+    if r < 0.76: return 'w.push(1u64);'
+    if r < 0.82: return 'k ← k +% 1u64;'
+    if r < 0.86: return '⎇ k == 2u64 { v.push(1u64); }'
+    if r < 0.93: return f'⎇ c {{ {_d_shrink(R)} }}'
+    return f'⎇ c {{ {_d_shrink(R)} }} ⇝ {{ {_d_shrink(R)} }}'
+
+def gen_drain(seed):
+    R = random.Random(seed)
+    body = ' '.join(_d_stmt(R) for _ in range(R.choice([1, 1, 1, 2, 2, 3])))
+    prog = ('ƒ pick<T>(x: T) → T ! ∅ { x }\n'
+            f"ƒ f<'a>(v: &!Vec<'a, u64>, w: &!Vec<'a, u64>, c: bool) ! {{mem, abort}} {{ μk ≔ 0u64; ⟳ v.len() > 0usize {{ {body} k ← k +% 1u64; }} }}\n")
+    mains = []
+    for nv, nw, c in [(1, 3, 'false'), (3, 1, 'false'), (2, 5, 'true'), (4, 0, 'false'), (3, 3, 'true')]:
+        fill = ''.join(' v.push(1u64);' for _ in range(nv)) + ''.join(' w.push(2u64);' for _ in range(nw))
+        mains.append(prog + f'ƒ main() ! {{mem, abort}} {{ μar ≔ Arena::new(); μv ≔ Vec::new(&ar); μw ≔ Vec::new(&ar);{fill} f(&!v, &!w, {c}); }}\n')
+    return {}, mains
 
 
 # ---------------------------------------------------------------- bộ secret
@@ -771,7 +810,7 @@ def gen_conc(seed):
     # bản tuần tự (gọi thẳng thay cho spawn) là tham chiếu
     return {"h.gt": helpers}, [program, re.sub(r"\bspawn\((\w+), ", r"\1(", program)]
 
-GENERATORS = {"slice": gen_slice, "edge": gen_edge, "trait": gen_trait, "mutref": gen_mutref, "secret": gen_secret, "flow": gen_flow, "recursion": gen_recursion, "loops": gen_loops, "conc": gen_conc}
+GENERATORS = {"slice": gen_slice, "edge": gen_edge, "trait": gen_trait, "mutref": gen_mutref, "secret": gen_secret, "flow": gen_flow, "recursion": gen_recursion, "loops": gen_loops, "drain": gen_drain, "conc": gen_conc}
 
 # ---------------------------------------------------------------- chạy và phân loại
 def run_gritc(gritc, args, cwd, timeout=60):
@@ -892,7 +931,7 @@ def one(opts, seed):
 
     check = lambda main: call(opts.gritc, ["check"], main)[0]
     run = lambda main, backend, checks: call(opts.gritc, ["run", f"--backend={backend}", f"--checks={checks}"], main)
-    if opts.generator in ("recursion", "loops"):
+    if opts.generator in ("recursion", "loops", "drain"):
         base = (lambda main: call(opts.baseline, ["check"], main)[0]) if opts.baseline else None
         tag, info = classify_recursion(check, run, mains, base)
     elif opts.generator == "conc":
