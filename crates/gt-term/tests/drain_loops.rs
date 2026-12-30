@@ -36,6 +36,12 @@ const METHODS: &str = "⊐ <'a> Vec<'a, u64> {
     ƒ wraps(&!self) ! ∅ { n ≔ self.len(); self.truncate(n -% 1usize); }
     ƒ again(&!self) ! {div} { self.again(); }
     ƒ twice(&!self) ! ∅ { self.pop(); self.pop(); }
+    ƒ take(&!self) → Option<u64> ! ∅ { n ≔ self.len(); ⎇ n == 0usize { None } ⇝ { x ≔ self.as_slice()[n - 1usize]; self.truncate(n - 1usize); Some(x) } }
+    ƒ take2(&!self) → Option<u64> ! ∅ { self.take() }
+    ƒ peek(&!self) → Option<u64> ! ∅ { n ≔ self.len(); ⎇ n == 0usize { None } ⇝ { Some(self.as_slice()[n - 1usize]) } }
+    ƒ forged(&!self) → Option<u64> ! ∅ { n ≔ self.len(); ⎇ n == 0usize { Some(0u64) } ⇝ { self.truncate(n - 1usize); Some(1u64) } }
+    ƒ maybe(&!self, c: bool) → Option<u64> ! ∅ { ⎇ c { self.take() } ⇝ { Some(0u64) } }
+    ƒ swapped(&!self) → Option<u64> ! ∅ { n ≔ self.len(); ⎇ n == 0usize { Some(0u64) } ⇝ { self.truncate(n - 1usize); None } }
     ƒ early(&!self, c: bool) ! ∅ { ⎇ c { ⏎; } n ≔ self.len(); ⎇ n > 0usize { self.truncate(n - 1usize); } }
     ƒ late(&!self, c: bool) ! ∅ { n ≔ self.len(); ⎇ n > 0usize { self.truncate(n - 1usize); ⎇ c { ⏎; } } }
     ƒ wraps_keep(&!self) ! ∅ { self.keep(); }
@@ -127,6 +133,45 @@ fn a_loop_that_may_not_shorten_the_vec_is_rejected() {
         let d = looping(body);
         assert!(
             d.iter().any(|(code, _)| code == "E0701" || code == "E0702"),
+            "PHẢI bác: {body}\n{d:?}"
+        );
+    }
+}
+
+#[test]
+fn a_bare_loop_that_leaves_on_the_variant_that_did_not_shorten_is_accepted() {
+    for body in [
+        "⟳ { ⌥ v.take() { Some(x) ↦ { }, None ↦ { ⊠; } } }",
+        "⟳ { ⌥ v.take2() { Some(x) ↦ { }, None ↦ { ⊠; } } }",
+        "⟳ { o ≔ v.take(); ⌥ o { None ↦ { ⊠; }, Some(x) ↦ { } } }",
+        "⟳ { ⌥ v.take() { Some(x) ↦ { }, _ ↦ { ⊠; } } }",
+        "⟳ { ⌥ v.swapped() { None ↦ { }, Some(x) ↦ { ⊠; } } }",
+        "⟳ { ⌥ v.take() { Some(x) ↦ { }, None ↦ { ⊠; } } ⌥ w.take() { Some(x) ↦ { }, None ↦ { } } }",
+    ] {
+        assert_eq!(looping(body), Vec::new(), "{body}");
+    }
+}
+
+#[test]
+fn a_bare_loop_whose_variant_does_not_prove_a_shorter_vec_is_rejected() {
+    for body in [
+        "⟳ { ⌥ v.take() { Some(x) ↦ { }, None ↦ { } } }",
+        "⟳ { ⌥ v.take() { Some(x) ↦ { ⊠; }, None ↦ { } } }",
+        "⟳ { ⌥ v.take() { Some(x) ↦ { v.push(x); }, None ↦ { ⊠; } } }",
+        "⟳ { ⌥ v.peek() { Some(x) ↦ { }, None ↦ { ⊠; } } }",
+        "⟳ { ⌥ v.forged() { Some(x) ↦ { }, None ↦ { ⊠; } } }",
+        "⟳ { ⌥ v.maybe(c) { Some(x) ↦ { }, None ↦ { ⊠; } } }",
+        "⟳ { ⌥ v.swapped() { Some(x) ↦ { }, None ↦ { ⊠; } } }",
+        "⟳ { ⌥ v.take() { Some(x) ↦ { }, None ↦ { ⊠; } } v.push(1u64); }",
+        "⟳ { μo ≔ v.take(); ⎇ c { o ← Some(1u64); } ⌥ o { Some(x) ↦ { }, None ↦ { ⊠; } } }",
+        "⟳ { μo ≔ v.take(); p ≔ &!o; *p ← Some(1u64); ⌥ o { Some(x) ↦ { }, None ↦ { ⊠; } } }",
+        "μo ≔ v.take(); ⟳ { ⌥ o { Some(x) ↦ { }, None ↦ { ⊠; } } o ← v.peek(); }",
+        "⟳ { o ≔ ⎇ c { v.take() } ⇝ { Some(1u64) }; ⌥ o { Some(x) ↦ { }, None ↦ { ⊠; } } }",
+        "⟳ { ⌥ w.take() { Some(x) ↦ { }, None ↦ { ⊠; } } v.take(); w.push(1u64); }",
+    ] {
+        let d = looping(body);
+        assert!(
+            d.iter().any(|(code, _)| code == "E0701"),
             "PHẢI bác: {body}\n{d:?}"
         );
     }

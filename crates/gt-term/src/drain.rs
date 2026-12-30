@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use gt_ast::NodeId;
 use gt_mir::{
-    BasicBlock, BinOp, Body, BorrowKind, Callee, Const, Local, Operand, Place, PlaceElem, Rvalue,
-    StatementKind, TerminatorKind, UnOp,
+    AggregateKind, BasicBlock, BinOp, Body, BorrowKind, Callee, Const, Local, Operand, Place,
+    PlaceElem, Rvalue, StatementKind, TerminatorKind, UnOp,
 };
 use gt_types::{Ty, TypesOutput};
 
@@ -25,6 +25,8 @@ enum Fact {
     BelowPair,
     /// cặp đó sau `Assert` không tràn
     BelowChecked,
+    /// số biến thể của enum trong local này (kết quả `Discriminant`)
+    TagOf(Local),
     /// đúng ⇔ (`v` rỗng) == `bool`
     IsEmpty(bool),
     /// đúng ⇒ `v` không rỗng
@@ -42,11 +44,27 @@ struct State {
     /// (hai nhánh `None`/`Some` của `pop` gộp trước `Return`)
     done: bool,
     facts: BTreeMap<Local, Fact>,
+    /// `l ↦ S`: nếu `v` CHƯA ngắn đi thì biến thể của `l` nằm trong `S`. Tức là thấy `l` mang biến thể ngoài `S` thì `v` đã ngắn (`pop` trả
+    /// `Some`). Không có khoá = không biết gì. Vô nghĩa (đúng hiển nhiên) khi `less`
+    tags: BTreeMap<Local, BTreeSet<u32>>,
 }
 
 impl State {
     fn meet(&mut self, o: &State) -> bool {
         let before = self.clone();
+        // bên đã `less` không ràng buộc gì về biến thể
+        match (self.less, o.less) {
+            (true, false) => self.tags = o.tags.clone(),
+            (false, false) => {
+                self.tags.retain(|l, set| {
+                    o.tags.get(l).is_some_and(|other| {
+                        set.extend(other);
+                        true
+                    })
+                });
+            }
+            (_, true) => {}
+        }
         self.less &= o.less;
         self.nonempty &= o.nonempty;
         self.done &= o.done;
@@ -61,7 +79,7 @@ impl State {
 }
 
 /// Tóm tắt một phương thức nhận `v` làm đối số đầu, suy từ thân của nó.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Summary {
     /// mọi đường trả về: `v` ngắn hẳn đi, hoặc `v` rỗng
     shrinks: bool,
@@ -69,6 +87,8 @@ pub(crate) struct Summary {
     changes: bool,
     /// điều biết về giá trị trả về
     result: Option<Fact>,
+    /// `Some(S)`: nếu lời gọi không làm `v` ngắn đi thì biến thể trả về nằm trong `S`
+    keeps: Option<BTreeSet<u32>>,
 }
 
 #[derive(Default)]
@@ -175,6 +195,7 @@ fn value(rv: &Rvalue, s: &State) -> Option<Fact> {
         _ => None,
     };
     match rv {
+        Rvalue::Discriminant(p) if p.projection.is_empty() => Some(Fact::TagOf(p.local)),
         Rvalue::Use(o @ (Operand::Copy(p) | Operand::Move(p))) => match p.projection.as_slice() {
             [] => fact(o),
             [PlaceElem::Field(0, _)] => {
@@ -189,7 +210,7 @@ fn value(rv: &Rvalue, s: &State) -> Option<Fact> {
             Fact::IsEmpty(p) => Some(Fact::IsEmpty(!p)),
             Fact::TrueMeansNonEmpty => Some(Fact::FalseMeansNonEmpty),
             Fact::FalseMeansNonEmpty => Some(Fact::TrueMeansNonEmpty),
-            Fact::Len | Fact::Below | Fact::BelowPair | Fact::BelowChecked => None,
+            Fact::Len | Fact::Below | Fact::BelowPair | Fact::BelowChecked | Fact::TagOf(_) => None,
         },
         Rvalue::BinaryOp(op, a, b) => {
             // đưa về `len ⊙ c`
@@ -263,17 +284,37 @@ fn natural_loop(b: &Body, head: BasicBlock) -> Option<(BTreeSet<usize>, BTreeSet
 impl<'a> Drains<'a> {
     /// Vòng tại `head` của `b` có rút một trong các `Vec` của `named` (tên trong điều kiện vòng) ở mọi đường quay lại đầu vòng không.
     /// Chỉ xét các `Vec` đó: xét mọi `Vec` bị mượn ghi thì một hàm có nhiều `Vec` và nhiều vòng tốn thời gian bậc hai.
-    pub(crate) fn loop_drains(&self, b: &'a Body, head: BasicBlock, named: &[Local]) -> bool {
-        let vectors: Vec<Vector> = named
-            .iter()
-            .filter_map(|l| vector_of(self.t, b, *l))
-            .collect();
-        if vectors.is_empty() {
+    /// `named = None` (vòng `⟳ { … }`, không có điều kiện): xét các `Vec` bị mượn ghi trong vòng.
+    pub(crate) fn loop_drains(
+        &self,
+        b: &'a Body,
+        head: BasicBlock,
+        named: Option<&[Local]>,
+    ) -> bool {
+        if named.is_some_and(<[Local]>::is_empty) {
             return false;
         }
         let Some((region, latches)) = natural_loop(b, head) else {
             return false;
         };
+        let borrowed: BTreeSet<Local> = match named {
+            Some(n) => n.iter().copied().collect(),
+            None => region
+                .iter()
+                .filter_map(|i| b.blocks.get(*i))
+                .flat_map(|bb| &bb.statements)
+                .filter_map(|st| match &st.kind {
+                    StatementKind::Assign(_, Rvalue::Ref(_, BorrowKind::Unique, p)) => {
+                        Some(p.local)
+                    }
+                    _ => None,
+                })
+                .collect(),
+        };
+        let vectors: Vec<Vector> = borrowed
+            .iter()
+            .filter_map(|l| vector_of(self.t, b, *l))
+            .collect();
         vectors.into_iter().any(|v| {
             self.run(b, v, head, Some(&region), 0).is_some_and(|flow| {
                 latches
@@ -285,7 +326,7 @@ impl<'a> Drains<'a> {
 
     fn summary(&self, node: NodeId, depth: u32) -> Option<Summary> {
         if let Some(known) = self.memo.borrow().get(&node) {
-            return *known;
+            return known.clone();
         }
         let b = *self.bodies.get(&node)?;
         if b.arg_count < 1 || depth >= MAX_DEPTH {
@@ -307,6 +348,13 @@ impl<'a> Drains<'a> {
                 let first = returns.next();
                 let mut result = first.and_then(|s| s.facts.get(&Local(0)).copied());
                 let mut shrinks = first.is_none_or(|s| s.done);
+                let keeps = flow.returns.values().filter(|s| !s.less).try_fold(
+                    BTreeSet::new(),
+                    |mut all, s| {
+                        all.extend(s.tags.get(&Local(0))?);
+                        Some(all)
+                    },
+                );
                 for s in returns {
                     shrinks &= s.done;
                     result = result.filter(|f| s.facts.get(&Local(0)) == Some(f));
@@ -315,9 +363,10 @@ impl<'a> Drains<'a> {
                     shrinks,
                     changes: flow.changes,
                     result,
+                    keeps,
                 })
             });
-        self.memo.borrow_mut().insert(node, out);
+        self.memo.borrow_mut().insert(node, out.clone());
         out
     }
 
@@ -364,6 +413,7 @@ impl<'a> Drains<'a> {
                             if matches!(kind, BorrowKind::Unique) {
                                 if v.is(p) {
                                     s.facts.remove(&dst.local);
+                                    s.tags.remove(&dst.local);
                                     continue;
                                 }
                                 if touches(p) {
@@ -371,12 +421,15 @@ impl<'a> Drains<'a> {
                                 }
                                 // `&!n` của một số đang nhớ: quên nó đi
                                 s.facts.remove(&p.local);
+                                // ghi được qua tham chiếu: biến thể có thể đổi
+                                s.tags.remove(&p.local);
                             }
                             // mượn chia sẻ không đổi được độ dài
                             if touches(dst) {
                                 return None;
                             }
                             s.facts.remove(&dst.local);
+                            s.tags.remove(&dst.local);
                             continue;
                         }
                         if touches(dst) || rvalue_operands(rv).into_iter().any(uses) {
@@ -387,9 +440,24 @@ impl<'a> Drains<'a> {
                         } else {
                             None
                         };
+                        let tag = if !dst.projection.is_empty() {
+                            None
+                        } else {
+                            match rv {
+                                Rvalue::Aggregate(AggregateKind::Adt(_, variant, _), _) => {
+                                    Some(BTreeSet::from([*variant]))
+                                }
+                                Rvalue::Use(o) => whole(o).and_then(|l| s.tags.get(&l).cloned()),
+                                _ => None,
+                            }
+                        };
                         s.facts.remove(&dst.local);
+                        s.tags.remove(&dst.local);
                         if let Some(f) = fact {
                             s.facts.insert(dst.local, f);
+                        }
+                        if let Some(set) = tag {
+                            s.tags.insert(dst.local, set);
                         }
                     }
                     StatementKind::Wipe(p) => {
@@ -397,9 +465,11 @@ impl<'a> Drains<'a> {
                             return None;
                         }
                         s.facts.remove(&p.local);
+                        s.tags.remove(&p.local);
                     }
                     StatementKind::StorageLive(l) | StatementKind::StorageDead(l) => {
                         s.facts.remove(l);
+                        s.tags.remove(l);
                     }
                     StatementKind::FakeRead(..) | StatementKind::Nop => {}
                 }
@@ -461,6 +531,19 @@ impl<'a> Drains<'a> {
                             None if one && !zero => Some(false),
                             _ => None,
                         };
+                        if let Some(Fact::TagOf(l)) = fact
+                            && let Some(keep) = s.tags.get(&l)
+                        {
+                            // cạnh này chỉ đi khi biến thể nằm ngoài `keep` ⇒ `v` đã ngắn
+                            let outside = match val {
+                                Some(x) => !keep.iter().any(|k| u128::from(*k) == x),
+                                None => keep
+                                    .iter()
+                                    .all(|k| targets.iter().any(|(x, _)| *x == u128::from(*k))),
+                            };
+                            s.less |= outside;
+                            s.done |= outside;
+                        }
                         match (fact, truth) {
                             (Some(Fact::IsEmpty(pol)), Some(tr)) => {
                                 s.done |= tr == pol;
@@ -490,6 +573,7 @@ impl<'a> Drains<'a> {
                         return None;
                     }
                     let mut result = None;
+                    let mut keeps = None;
                     if mutable || shared {
                         let Callee::Fn { node, .. } = callee else {
                             return None;
@@ -518,6 +602,7 @@ impl<'a> Drains<'a> {
                             }
                         } else if let Some(sum) = self.summary(*node, depth) {
                             result = sum.result;
+                            keeps = sum.keeps.filter(|_| mutable);
                             if mutable && sum.changes {
                                 // tóm tắt nói: sau lời gọi ngắn hơn, hoặc trước lời gọi đã rỗng
                                 s.less |= sum.shrinks && s.nonempty;
@@ -532,6 +617,12 @@ impl<'a> Drains<'a> {
                         // mượn chia sẻ tới hàm không kiểm được: không đổi độ dài, chỉ không biết gì về kết quả
                     }
                     if let Some(t) = target {
+                        s.tags.remove(&dest.local);
+                        if dest.projection.is_empty()
+                            && let Some(keep) = keeps
+                        {
+                            s.tags.insert(dest.local, keep);
+                        }
                         s.facts.remove(&dest.local);
                         if dest.projection.is_empty()
                             && let Some(f) = result

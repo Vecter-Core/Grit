@@ -2296,7 +2296,9 @@ pub fn check_termination_with(
                     )),
                 },
                 (LoopShape::Infinite, None) => {
-                    if !has_div(b) {
+                    if !has_div(b) && drains.loop_drains(b, li.head, None) {
+                        drained += 1;
+                    } else if !has_div(b) {
                         e0701_sites.push(E0701Site {
                             body: b.node,
                             head,
@@ -2318,7 +2320,7 @@ pub fn check_termination_with(
                     let named: Vec<Local> = li.cond.as_ref().map_or_else(Vec::new, |c| {
                         vec_receivers(&tx, c).into_iter().map(|r| r.0).collect()
                     });
-                    if drains.loop_drains(b, li.head, &named) {
+                    if drains.loop_drains(b, li.head, Some(&named)) {
                         drained += 1;
                         continue;
                     }
