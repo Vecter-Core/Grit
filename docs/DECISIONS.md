@@ -2025,6 +2025,9 @@ của std) được kiểm lại từ thân bằng cùng phân tích (ngắn đi
 | `Vec::truncate` | `len ← min(n, len)`, không bao giờ tăng |
 Test đỏ khi nghĩa đổi: `gt-driver/tests/drain_trust.rs` (hai backend đo độ dài sau từng hàm; và năm dòng khai báo còn thân rỗng). `push`, `new` và
 mọi hàm khác không nằm trong danh sách.
+**Luật này DỰA VÀO bảng đó** (coordinator, 2026-12-30: bảng `docs/TCB_INTRINSICS.md` §B3 là tài liệu chính thức của phần tin cậy, nên luật không
+mở rộng phần phải tin). Đổi hợp đồng của một trong năm hàm thì phải xét lại ADR này. Các dòng CÓ ĐIỀU KIỆN (Arena dùng chung) nói về bộ nhớ, không
+về độ dài: `len` nằm trong chính `Vec`, cấp phát của `Vec` khác trên cùng Arena không ghi vào nó (đo: `drain_trust.rs`, hai `Vec` chung Arena).
 **Chỉ chạy khi cần:** điều kiện vòng phải gọi phương thức lên một `Vec`, và chỉ xét các `Vec` đó.
 **Phương án đã bỏ:** tin `std::Vec::pop` theo danh tính (rẻ hơn, nhưng mở rộng phần phải tin: việc của chủ dự án).
 **Giới hạn:** `v` là trường struct (`s.items`), `⟳ { ⌥ v.pop() { … ⊠ } }`, vòng có `↓ v.len()`, phương thức qua trait: chưa làm.
