@@ -913,11 +913,16 @@ impl<'e, 'a> Checker<'e, 'a> {
                 let s = self.show(&ty);
                 let path = &self.env.defs()[o.trait_def.index()].path;
                 let tn = path.strip_prefix("$prelude::").unwrap_or(path).to_string();
+                let hint = if tn == "Ord" && (self.is_numeric(&ty) || matches!(ty, Ty::Char)) {
+                    "; impl `Ord` cho kiểu này nằm trong gói `std`: dựng bằng `rig` (`rig new`, rồi `rig run`)"
+                } else {
+                    ""
+                };
                 self.err(
                     "E0309",
                     o.node,
                     o.span,
-                    format!("kiểu `{s}` không thoả ràng buộc `{tn}` (không có impl)"),
+                    format!("kiểu `{s}` không thoả ràng buộc `{tn}` (không có impl){hint}"),
                 );
             }
         }

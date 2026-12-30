@@ -160,7 +160,7 @@ impl Env<'_> {
         for m in &imp.members {
             if !m.effects.is_empty() {
                 return Some(format!(
-                    "`drop` phải là `! ∅` (được gọi ngầm ở mọi hàm, kể cả hàm `! ∅`); khai báo `{{{}}}`",
+                    "`drop` phải là `! ∅` (được gọi ngầm ở mọi hàm, kể cả hàm `! ∅`); đổi `! {{{}}}` thành `! ∅` và bỏ phần cần hiệu ứng đó khỏi `drop`",
                     m.effects.join(", ")
                 ));
             }

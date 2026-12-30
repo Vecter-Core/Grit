@@ -44,7 +44,7 @@ impl<'e, 'a> Checker<'e, 'a> {
         t
     }
 
-    fn is_numeric(&self, t: &Ty) -> bool {
+    pub(super) fn is_numeric(&self, t: &Ty) -> bool {
         match self.infer.shallow(t) {
             Ty::Int(_) | Ty::Float(_) => true,
             Ty::Infer(i) => matches!(self.infer.kind_of(i), VarKind::Int | VarKind::Float),
@@ -494,7 +494,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                 "E0303",
                 node,
                 span,
-                "`==`/`≠` trên số thực bị cấm (D4): so sánh theo ngưỡng (`|a - b| < eps`) hoặc dùng hàm `core` có tên".to_string(),
+                "`==`/`≠` trên số thực bị cấm (D4): so sánh theo ngưỡng, ví dụ `a - b < eps ∧ b - a < eps`".to_string(),
             );
         } else if !self.eq_ok(lt) && r != Ty::Err {
             let s = self.show(lt);
@@ -550,7 +550,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                 "E0319",
                 e.id,
                 e.span,
-                "`as` từ số thực sang số nguyên/ký tự/bool bị cấm (ADR-035 Q70): dùng `f64::to_i64` (trả `Option`: NaN, ±∞, ngoài miền ⇒ `None`)".to_string(),
+                "`as` từ số thực sang số nguyên/ký tự/bool bị cấm (ADR-035 Q70): gọi phương thức của giá trị, `x.to_i64()` (trả `Option`: NaN, ±∞, ngoài miền ⇒ `None`)".to_string(),
             );
             return target;
         }

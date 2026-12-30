@@ -217,7 +217,7 @@ impl Parser {
                 let span = self.span_here();
                 return Err(self.error_at(
                     span,
-                    "so sánh không kết hợp (`a < b < c`): dùng `∧` hoặc ngoặc".to_string(),
+                    "so sánh không kết hợp (`a < b < c`): tách thành `a < b ∧ b < c`".to_string(),
                 ));
             }
         }

@@ -306,6 +306,7 @@ fn diag_code(code: &str) -> Code {
 pub(crate) struct Checker<'a> {
     pub body: &'a Body,
     pub db: &'a TypeDb,
+    types: &'a TypesOutput,
     /// Nút của mọi `■` (để phân biệt với `□`: cả hai là `Const::Item` trong MIR).
     statics: BTreeSet<gt_ast::NodeId>,
     /// Ô tạm LÀ vùng nhớ của một `■` (`static_places`): sống suốt tiến trình.
@@ -355,6 +356,7 @@ impl<'a> Checker<'a> {
         Checker {
             body,
             db: &t.db,
+            types: t,
             static_places: static_places(body, &statics),
             statics,
             file: t.file_name(body.node),
@@ -395,6 +397,40 @@ impl<'a> Checker<'a> {
             LocalKind::Temp => "một giá trị tạm".to_string(),
             LocalKind::Return => "giá trị trả về".to_string(),
         }
+    }
+
+    /// Lời nhắc của E0401: struct/enum người dùng mà mọi trường đều `Copy` thì khai `Copy` là hết move. Chỉ đổi thông báo.
+    fn copy_hint(&self, l: Local) -> String {
+        let ty = &self.body.locals[l.index()].ty;
+        let Ty::Adt(def, args) = ty else {
+            return String::new();
+        };
+        let Some(adt) = self.db.adts.get(def) else {
+            return String::new();
+        };
+        let copy = |t: &Ty| self.db.is_copy_resolved(t, &[]);
+        let fields_copy = match &adt.kind {
+            gt_types::AdtKind::Struct(fs) => fs.iter().all(|f| copy(&f.ty)),
+            gt_types::AdtKind::Enum(vs) => vs.iter().all(|v| v.fields.iter().all(copy)),
+        };
+        let path = &self.types.defs()[def.index()].path;
+        let library = adt.lang.is_some() || path.starts_with('$') || path.starts_with("std::");
+        if library
+            || !args.is_empty()
+            || !adt.generics.is_empty()
+            || !fields_copy
+            || copy(ty)
+            || self.db.has_drop_impl(ty)
+        {
+            return String::new();
+        }
+        let name = match path.rsplit_once("::") {
+            Some((_, last)) => last,
+            None => path.as_str(),
+        };
+        format!(
+            "; mọi trường của `{name}` đều `Copy`: thêm `⊐ Copy for {name} {{ }}` nếu muốn chép thay vì move"
+        )
     }
 
     fn is_arena(&self, p: &Place) -> bool {
@@ -562,11 +598,12 @@ impl<'a> Checker<'a> {
     fn report_use_after_move(&mut self, p: &Place, src: SourceInfo, what: &str) {
         let name = self.lname(p.local);
         let site = self.find_move_site(p.local);
+        let hint = self.copy_hint(p.local);
         let idx = self.push(
             "E0401",
             src.span,
             format!(
-                "{what} {name} sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)"
+                "{what} {name} sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường){hint}"
             ),
             (p.local.index(), src.span.start),
         );
