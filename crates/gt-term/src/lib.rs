@@ -2208,7 +2208,9 @@ fn check_recursive_calls(
 }
 
 /// Dưới số thân này thì chạy tuần tự (tạo luồng không đáng).
-const PARALLEL_MIN_BODIES: usize = 64;
+// Ngưỡng thấp hơn các pass khác (64): thân vào đây đều có vòng lặp hay đệ quy nên mỗi thân đắt; `std` có ít hơn 64 thân như vậy và chạy tuần tự
+// chiếm phần lớn thời gian `check` của chương trình nhỏ.
+const PARALLEL_MIN_BODIES: usize = 16;
 
 pub use gt_oblig::driver::ProverFactory;
 
