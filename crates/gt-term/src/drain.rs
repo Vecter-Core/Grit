@@ -89,7 +89,7 @@ pub(crate) struct Drains<'a> {
 }
 
 /// Số tầng phương thức gọi nhau tối đa được suy tóm tắt (chặn đệ quy sâu trên ngăn xếp).
-const MAX_DEPTH: u32 = 16;
+const MAX_SUMMARY_DEPTH: u32 = 16;
 
 /// `v`: local chủ (`Vec`), hoặc local `&!Vec` khi `through_ref`.
 #[derive(Clone, Copy)]
@@ -288,7 +288,7 @@ impl<'a> Drains<'a> {
             return *known;
         }
         let b = *self.bodies.get(&node)?;
-        if b.arg_count < 1 || depth >= MAX_DEPTH {
+        if b.arg_count < 1 || depth >= MAX_SUMMARY_DEPTH {
             return None;
         }
         self.memo.borrow_mut().insert(node, None);
