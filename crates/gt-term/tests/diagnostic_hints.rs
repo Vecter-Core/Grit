@@ -334,6 +334,11 @@ fn a_fill_loop_is_told_to_use_a_range_and_the_rewrite_passes() {
     // cách viết lại trong lời nhắc: điền tiếp từ độ dài hiện có
     accepted(&format!("{head} ⟳ k in v.len()..n {{ v.push(1u64); }} }}"));
     accepted(&format!("{head} ⟳ k in v.len()..=n {{ v.push(1u64); }} }}"));
+    // còn điều kiện khác thì không gợi ý khoảng, vì sẽ làm rơi điều kiện đó
+    let d = diags(&format!(
+        "{head} μgo ≔ true; ⟳ v.len() < n ∧ go {{ v.push(1u64); go ← false; }} }}"
+    ));
+    assert!(d.iter().all(|(_, m)| !m.contains("vòng nạp")), "{d:?}");
     // rút `Vec` thì không nhận lời nhắc nạp
     let d = diags(&format!("{head} ⟳ v.len() > n {{ v.push(1u64); }} }}"));
     assert!(d.iter().all(|(_, m)| !m.contains("vòng nạp")), "{d:?}");

@@ -606,7 +606,11 @@ fn method_receivers(tx: &Tx<'_>, cond: &Expr) -> Vec<(Local, String, Option<Stri
 fn filled_vec(tx: &Tx<'_>, cond: &Expr) -> Option<String> {
     let mut cs = Vec::new();
     conjuncts(cond, &mut cs);
-    cs.into_iter().find_map(|c| {
+    // còn vế khác thì lối viết `⟳ k in …` làm rơi vế đó: không gợi ý
+    let [c] = cs.as_slice() else {
+        return None;
+    };
+    (|| {
         let ExprKind::Binary { op, lhs, rhs } = &c.kind else {
             return None;
         };
@@ -622,7 +626,7 @@ fn filled_vec(tx: &Tx<'_>, cond: &Expr) -> Option<String> {
             .into_iter()
             .filter(|(_, method, _)| method == "len")
             .find_map(|(_, _, name)| name)
-    })
+    })()
 }
 
 /// Điều kiện đọc `v.len()`/`v.is_empty()` của một `Vec`: bộ kiểm không có biến cho độ dài `Vec`, chỉ cách đếm riêng. CHỈ đổi thông báo.
