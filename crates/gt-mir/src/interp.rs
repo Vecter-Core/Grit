@@ -583,7 +583,13 @@ impl<'a> Interp<'a> {
                                 }
                             }
                             Ok(None) => {}
-                            Err(e) => return e,
+                            Err(e) => {
+                                // abort bên trong một intrinsic (`s.slice`) không qua `Assert`: chỗ là lời gọi
+                                if matches!(e, Flow::Abort(_)) {
+                                    self.abort_at = self.abort_at.or(Some(t.source));
+                                }
+                                return e;
+                            }
                         }
                         if k == "$prelude::spawn"
                             && let [V::Fn(fnode, fgen), arg] = vals.as_slice()

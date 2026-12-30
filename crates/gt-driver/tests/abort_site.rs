@@ -33,3 +33,13 @@ fn core_abort_is_reported_at_the_call() {
     );
     assert!(err.contains("tại prog.gt:2:"), "{err}");
 }
+
+#[test]
+fn an_abort_inside_a_builtin_method_is_reported_at_the_call() {
+    let err = run(
+        "slice",
+        "ƒ f(n: usize) → usize ! ∅ {\n  s ≔ \"ab\";\n  t ≔ s.slice(1usize, n);\n  t.len()\n}\nƒ main() → u32 ! ∅ { x ≔ f(9usize); 0u32 }\n",
+    );
+    assert!(err.contains("abort: slice_range"), "{err}");
+    assert!(err.contains("tại prog.gt:3:"), "{err}");
+}
