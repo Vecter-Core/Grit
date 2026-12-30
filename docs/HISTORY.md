@@ -1456,3 +1456,9 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 
 - ADR-M8-35 (quên `&!p` sau lời gọi, mã `64929c44`): hơn 43 000 chương trình, khoảng 26 000 được nhận; ADR-M8-36 (`x ≤ k * x`): hơn 83 000, khoảng 11 800 được nhận. ADR-M8-37 (`+^`, mã `07b9a195`): khoảng 130 000, khoảng 29 500 được nhận, 236 000 lượt chạy. Không chương trình được nhận nào chạy không dừng (kiểu rộng chỉ xuất phát sát `MAX`). Bộ sinh chỉ ở máy phiên kiểm, chưa đưa vào `tools/`.
 - Đột biến `crates/gt-term/src/flag_exit.rs` (`tools/mut.py`, tự động): 55 đột biến, 35 bị giết, 17 sống, 3 không hợp lệ. Theo đọc mã, 17 con sống chỉ đổi số khối được chép hoặc giới hạn (bản chép giữ ngữ nghĩa); đây là đọc mã, chưa phải test giết.
+
+## 2026-12-31 — đột biến sống của `flag_exit.rs`: hai con không tương đương, thêm test
+
+- Trên `07b9a195`: diff_fuzz loops/recursion/drain 40000..46000, vòng có cờ 10 000 và trait 10 000: 0 phát hiện. A/B `f49cede2`↔`07b9a195` 22 376 lượt: mã thoát và mã lỗi không đổi, 600 lượt chỉ đổi lời văn.
+- Đính chính mục trước ("17 con sống chỉ đổi số khối"): cấy lại rồi fuzz 8 000 chương trình, `if passed` → `if false` (dòng 82) bác 25 chương trình mã gốc nhận và nhận thêm 3 (đều dừng); `x != cut` → `==` (dòng 141) bác 385. Không đột biến nào nhận chương trình chạy mãi.
+- Thêm `a_flag_set_after_progress_still_leaves_the_loop_adr_m8_28` (hai chương trình thu nhỏ); kiểm: cấy lại từng đột biến trong hai cái thì test đỏ, mã gốc 7/7 xanh.
