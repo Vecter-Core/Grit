@@ -1425,3 +1425,9 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 ## 2026-12-30 — lô sau PR 87
 
 - ADR-M8-32 §2 (drain-more): vòng `⟳ { ⌥ v.pop() … ⊠ }` và `Vec` là trường của struct được nhận khi chứng được.
+
+## 2026-12-30 — kiểm PR 85 (ADR-M8-28, đường đặt cờ rời vòng)
+
+- Đầu `6187e6a1` (chưa gộp): `gritc check` sập `stack overflow` từ 14 cờ `bool` (bản release và debug; `fa24f7eb` trả E0701). Bên làm PR vá ở `65526dd5`; đầu `9e62ab8d` hết sập tới 24 cờ.
+- Fuzz vòng lặp có cờ trên `9e62ab8d` so `fa24f7eb`, 30 000 chương trình: 14 012 cả hai nhận, 15 947 cả hai bác, 41 chỉ bản mới nhận; mọi chương trình được nhận đều chạy xong (mã 0), không ca bản mới bác thêm. Lần chạy 20 000 trước đó KHÔNG tính: bộ chạy đặt tên tệp trùng tham số nên mọi chương trình bị bác.
+- Bộ sinh nhắm vào luật mới, `1981b2bd` so `fa24f7eb`, 30 000 chương trình: 5 984 cả hai nhận, 20 794 cả hai bác, 3 222 chỉ bản mới nhận và đều chạy xong (mã 0). A/B 22 372 lượt cùng cặp: 0 phán quyết đổi. diff_fuzz loops/recursion 18000..24000 không lệch.
