@@ -778,4 +778,3 @@ crates/gt-term/src/lib.rs	1699	is_some_and	AN TOÀN		ADR-M8-34: thiếu thì kh�
 crates/gt-term/src/lib.rs	2120	unwrap_or	AN TOÀN		ADR-M8-33/34: không có mục thì dùng chính thân gốc hoặc chỉ số của thân đó; thân không đổi giữ cạnh gián tiếp, vẫn E0703	let from = index.get(&b.node).copied().unwrap_or(i);
 crates/gt-term/src/lib.rs	2131	unwrap_or	AN TOÀN		ADR-M8-33/34: không có mục thì dùng chính thân gốc hoặc chỉ số của thân đó; thân không đổi giữ cạnh gián tiếp, vẫn E0703	let from = index.get(&bodies[i].node).copied().unwrap_or(i);
 crates/gt-term/src/lib.rs	2297	unwrap_or	AN TOÀN		ADR-M8-33/34: không có mục thì dùng chính thân gốc hoặc chỉ số của thân đó; thân không đổi giữ cạnh gián tiếp, vẫn E0703	.map(|b| plan.bodies.get(&b.node).unwrap_or(*b))
-crates/gt-term/src/lib.rs	567	_ =>	AN TOÀN		FB-ORLEN-1: chỉ chọn có thêm lời gợi ý hay không; không đổi nhận hay bác	_ => "",

@@ -1995,5 +1995,6 @@ Cũng gồm `⟳ { ⌥ v.pop() … ⊠ }` (E0701 khi hàm không có `div`) và 
 ## FB-TRAITREC-1 — đệ quy đi qua phương thức trait bị từ chối oan (2026-12-30, ĐÃ sửa cho trường hợp một đích)
 `walk<V: Visit>` ↔ `Visit::visit` có `↓` giảm bị E0703. Sửa: ADR-M8-33. Hai đích trở lên: ADR-M8-34 (trần 16 bộ). Số đo để so sau (`gritc check`, 2026-12-30): một thân 15 vòng lặp gọi qua trait, dùng với 16 kiểu: 1,8 s; main c9bfd1d2 0,34 s nhưng main bác chương trình này nên hai số không cùng việc. 40 vòng: 15 s (main 5,7 s), cả hai đều bác. Còn: giá trị hàm, `Drop` trên chu trình. Test: `gt-term/tests/trait_recursion.rs`, `gt-driver/tests/trait_default.rs`.
 
-## FB-ORLEN-1 — vòng `∨` đọc `.len()` trong thân bị từ chối oan (2026-12-30, CHƯA SỬA; lời báo đã chỉ cách viết lại)
-`n ≔ a.len(); ⟳ i < n ∨ j < k { ⎇ i < a.len() { i ← i + 1usize; } ⇝ { j ← j + 1usize; } }` bị E0701, đổi `a.len()` trong thân thành `n` thì qua; vòng không `∨` thì qua. Quan hệ giữa các lần đọc độ dài bị mất trong phân tích (gt-oblig), chưa tìm chỗ.
+## FB-ORLEN-1 — vòng `∨` đọc `.len()` trong thân bị từ chối oan (2026-12-30, ĐÃ SỬA)
+`⟳ i < a.len() ∨ j < b.len() { … ⎇ i < a.len() … }` (vòng trộn của merge sort) bị E0701/E0702. Gốc: ADR-M8-14 chép khối thân theo từng đường vào mà giữ tên biến tạm, nên tạm `&*a` bị "gán hai lần", M7 không còn coi nó là cùng lát với `a`, mỗi lần đọc `a.len()` thành một độ dài riêng. Sửa trong `gt-term/src/split.rs`: tạm chỉ sống trong vùng chép được đặt tên mới ở mỗi bản. Test: `gt-term/tests/or_split.rs`. Lời gợi ý thêm ở f33e3bbd được bỏ vì không còn đúng.
+Giới hạn còn lại: một hàm chứa từ khoảng 8 vòng trộn trở lên vẫn có vòng bị bác (trần biến của zone).

@@ -615,17 +615,6 @@ fn vec_drain_hint(tx: &Tx<'_>, cond: &Expr) -> String {
         })
 }
 
-/// Điều kiện `∨` đọc `.len()`: bộ kiểm không giữ được quan hệ giữa các lần đọc độ dài trong vòng `∨` (lần trong điều kiện và lần trong
-/// thân), đọc một lần trước vòng thì giữ được. CHỈ đổi thông báo.
-fn or_len_hint(cond: Option<&Expr>) -> &'static str {
-    match cond {
-        Some(c) if cond_hint(c).contains('∨') && calls_method(c, &|n| n == "len") => {
-            "; vòng `∨` đọc `.len()`: đặt `n ≔ a.len(); k ≔ b.len();` trước vòng rồi dùng `n`, `k` ở MỌI chỗ, cả trong thân"
-        }
-        _ => "",
-    }
-}
-
 /// Điều kiện đọc biến qua `*p`: bộ kiểm không theo dõi được, chỉ cách chép ra biến cục bộ. CHỈ đổi thông báo.
 fn deref_counter_hint(cond: &Expr) -> &'static str {
     let mut work = vec![cond];
@@ -2536,7 +2525,6 @@ pub fn check_termination_with(
                         push(term, 0, true);
                         loop_nodes.push((b.key.clone(), head, li.node, li.span, false));
                         let mut hint = bound_shape_hint(li.cond.as_ref()).to_string();
-                        hint.push_str(or_len_hint(li.cond.as_ref()));
                         if let Some(c) = li.cond.as_ref() {
                             hint.push_str(&written_len_hint(&tx, c));
                             hint.push_str(deref_counter_hint(c));
@@ -2623,7 +2611,6 @@ pub fn check_termination_with(
                                 + cond_hint_of(li.cond.as_ref())
                                 + bound_hint(&mut tx, li.cond.as_ref())
                                 + &inferred_hint(bound_shape_hint(li.cond.as_ref()), false)
-                                + or_len_hint(li.cond.as_ref())
                                 + li.cond.as_ref().map_or("", deref_counter_hint)
                                 + &li.cond.as_ref().map_or_else(String::new, |c| vec_drain_hint(&tx, c)),
                         ));
@@ -2633,7 +2620,6 @@ pub fn check_termination_with(
                         }
                         loop_nodes.push((b.key.clone(), head, li.node, li.span, true));
                         let mut hint = bound_shape_hint(li.cond.as_ref()).to_string();
-                        hint.push_str(or_len_hint(li.cond.as_ref()));
                         if let Some(c) = li.cond.as_ref() {
                             hint.push_str(&written_len_hint(&tx, c));
                             hint.push_str(deref_counter_hint(c));
