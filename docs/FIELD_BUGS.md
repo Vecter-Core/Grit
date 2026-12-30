@@ -2006,3 +2006,18 @@ là sự kiện theo luồng, mất khi local bị ghi hay bị mượn ghi, và
 ## FB-ORLEN-1 — vòng `∨` đọc `.len()` trong thân bị từ chối oan (2026-12-30, ĐÃ SỬA)
 `⟳ i < a.len() ∨ j < b.len() { … ⎇ i < a.len() … }` (vòng trộn của merge sort) bị E0701/E0702. Gốc: ADR-M8-14 chép khối thân theo từng đường vào mà giữ tên biến tạm, nên tạm `&*a` bị "gán hai lần", M7 không còn coi nó là cùng lát với `a`, mỗi lần đọc `a.len()` thành một độ dài riêng. Sửa trong `gt-term/src/split.rs`: tạm chỉ sống trong vùng chép được đặt tên mới ở mỗi bản. Test: `gt-term/tests/or_split.rs`. Lời gợi ý thêm ở f33e3bbd được bỏ vì không còn đúng.
 Giới hạn còn lại: một hàm chứa từ khoảng 8 vòng trộn trở lên vẫn có vòng bị bác (trần biến của zone).
+
+## FB-TRAITREC-2 — ADR-M8-34 bác oan chương trình dừng mà trước đó được nhận (2026-12-30, CHƯA sửa)
+Chương trình dưới được nhận trên `68c7e04d` và chạy xong (trả 7), bị E0702 từ `f49cede2`. Cạnh không giảm `u.visit(n)` chỉ có ở instance
+`both<B, B>` (lối vào, không nằm trên chu trình), nhưng M8 gộp cạnh giữ nguyên biến thể theo HÀM nên thấy nó trên chu trình `both` ↔ `B::visit`.
+Phía an toàn (bác), không phải lỗi soundness. Gặp ở fuzz đệ quy qua trait: 13 trên 30 000 chương trình sinh.
+
+```
+⊏ Visit { ƒ visit(&self, d: u64) → u64 ! ∅ ↓ d; }
+▢ A { k: u64 }
+▢ B { k: u64 }
+ƒ both<V: Visit, U: Visit>(v: &V, u: &U, n: u64, d: u64) → u64 ! ∅ ↓ d { ⎇ d == 0u64 { 0u64 } ⇝ { v.visit(d - 1u64) +% u.visit(n) } }
+⊐ Visit for A { ƒ visit(&self, d: u64) → u64 ! ∅ ↓ d { self.k } }
+⊐ Visit for B { ƒ visit(&self, d: u64) → u64 ! ∅ ↓ d { ⎇ d == 0u64 { self.k } ⇝ { both(self, &A { k: 1u64 }, 3u64, d - 1u64) } } }
+ƒ main() → u64 ! ∅ { both(&B { k: 1u64 }, &B { k: 2u64 }, 5u64, 9u64) }
+```

@@ -1444,3 +1444,10 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - Hằng gộp (PR 86): 20 000 chương trình, interpreter `1981b2bd`, interpreter và LLVM `359b34cd` cùng kết quả (17 913 chạy xong, 112 abort, 1 975 bị bác).
 - Vòng có cờ 10 000 và diff_fuzz slice/trait 24000..30000 trên `359b34cd`: 0 phát hiện.
 - Trên `e071a81c` (bản sửa FB-DRAIN-2): diff_fuzz drain 10000..40000 (8 683 chạy, 21 317 bị bác) và đệ quy qua trait (ADR-M8-33) 40 000 chương trình (9 371 được nhận): không ca nào chạy mãi. A/B `359b34cd`↔`e071a81c` 22 376 lượt: mã thoát và mã lỗi không đổi, 20 lượt chỉ đổi lời văn.
+
+## 2026-12-30 — kiểm ADR-M8-34 và FB-ORLEN-1 trên `f49cede2`
+
+- Vòng `∨` đọc `.len()`: 12 000 chương trình, 4 286 được nhận (3 879 chỉ bản mới nhận), 25 716 lượt chạy đều kết thúc.
+- Trait nhiều đích: 30 000 chương trình, 8 745 được nhận, không ca nào chạy mãi; 2 629 chỉ bản mới nhận, 13 chỉ bản cũ nhận (FB-TRAITREC-2).
+- So song song/tuần tự 1 500 chương trình nhiều thân: 0 lệch. `run_vs_rustc agg` 1 500: khớp. A/B 22 376 lượt: không đổi.
+
