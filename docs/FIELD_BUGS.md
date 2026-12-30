@@ -1989,4 +1989,4 @@ mượn và không chuyển ra khỏi trường/chỉ số (bản đầu không 
 CHƯA sửa: giá trị hơn 256 lá, lá `str`/`f64`, thân có biến hay rẽ nhánh. Test: `gt-mir/tests/const_aggregate.rs`.
 
 ## FB-TRAITREC-1 — đệ quy đi qua phương thức trait bị từ chối oan (2026-12-30, ĐÃ sửa cho trường hợp một đích)
-`walk<V: Visit>` ↔ `Visit::visit` có `↓` giảm bị E0703. Sửa: ADR-M8-33. Hai đích trở lên: ADR-M8-34 (trần 16 bộ). Còn: giá trị hàm, `Drop` trên chu trình. Test: `gt-term/tests/trait_recursion.rs`, `gt-driver/tests/trait_default.rs`.
+`walk<V: Visit>` ↔ `Visit::visit` có `↓` giảm bị E0703. Sửa: ADR-M8-33. Hai đích trở lên: ADR-M8-34 (trần 16 bộ). Số đo để so sau (`gritc check`, 2026-12-30): một thân 15 vòng lặp gọi qua trait, dùng với 16 kiểu: 1,8 s; main c9bfd1d2 0,34 s nhưng main bác chương trình này nên hai số không cùng việc. 40 vòng: 15 s (main 5,7 s), cả hai đều bác. Còn: giá trị hàm, `Drop` trên chu trình. Test: `gt-term/tests/trait_recursion.rs`, `gt-driver/tests/trait_default.rs`.
