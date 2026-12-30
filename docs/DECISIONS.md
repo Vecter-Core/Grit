@@ -2078,3 +2078,15 @@ Giả định và chỗ kiểm (test `reborrow_call.rs`):
 **Đo.** 20.000 chương trình ngẫu nhiên, 6.533 được nhận, không cái nào chạy không dừng. Cài lỗi "không quên" thì bộ sinh bắt 174/2.000; cài "chỉ quên sau lời gọi đầu tiên" bắt 41/2.000. 5.068 chương trình trong kho: phán quyết không đổi.
 
 **Còn lại.** `s ≔ p.src; ⟳ i < s.len()` vẫn bị từ chối, cả khi không có lời gọi (hạn chế riêng). Lời gọi trong vòng cần hậu điều kiện nói được "không đổi `p.len`, không lùi `p.pos`": chưa có.
+
+## ADR-M8-36 — `x ≤ k * x` sau phép nhân đã kiểm tràn (2026-12-30; FB-SIFT-1)
+
+**Bối cảnh.** Vòng đẩy xuống của đống `⟳ 2*i+1 < m` bị E0701/E0702: miền hiệu không biểu diễn `2*i`, nên không rút được `i < m`.
+
+**Quyết định.** Chỉ trong gt-term, chỉ khi các cách trước thất bại (`scaled.rs`): với phép nhân CÓ KIỂM TRA, kiểu không dấu, một thừa số hằng `k ≥ 1`, bản thân M8 thay phép chép `y = tích` bằng "`y` bất kỳ" rồi thêm rẽ nhánh `x ≤ y` (nhánh sai `Unreachable`). `y` được cấp biến miền. Thêm ứng viên biến thể `m − i` cho vế `k*i + c`, xếp sau mọi ứng viên cũ.
+
+Giả định: phép nhân abort khi tràn (không `*%`, `*|`); kiểu không dấu; hằng ≥ 1; `x` là local trơn khác `y`, không đổi giữa phép nhân và chỗ rẽ. Mỗi giả định có chương trình phá trong `scaled_index.rs`. Ứng viên mới chỉ là đoán, vẫn phải qua kiểm tra biến thể.
+
+**Đo.** Bộ sinh bắt cả ba lỗi cài cố ý (`<` thay `≤`: 8 ca treo trên 1.500; bỏ điều kiện `k ≥ 1`: 19 trên 1.200; bỏ điều kiện không dấu: 3 trên 1.200).
+
+**Còn lại.** `i < s.len() / 2` và hằng ở dạng khác (`i << 1`) không đụng tới.

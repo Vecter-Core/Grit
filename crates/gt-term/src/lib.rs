@@ -10,6 +10,7 @@
 //! `↓` (hoặc `div`) và mỗi lời gọi trong SCC phải thoả `v_callee(đối số) < v_caller(tham số)` và `0 ≤ v_callee(đối số)`.
 mod flag_exit;
 mod havoc;
+mod scaled;
 mod split;
 
 mod drain;
@@ -402,6 +403,8 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
     // ADR-M8-08/10: ứng viên chỉ có được nhờ thương hoặc ép kiểu. Mỗi ứng viên chiếm biến bóng (ngân sách `GHOST_MAX_VARS` của cả hàm),
     // nên chỉ dùng khi điều kiện không cho ứng viên nào khác: vòng trước đây đã có ứng viên giữ nguyên chi phí.
     let mut fallback = Vec::new();
+    // ADR-M8-36: `k*i + c < m` thêm ứng viên `m − i`; xếp sau cùng nên không đổi ứng viên nào đang dùng
+    let mut unscaled = Vec::new();
     for c in cs {
         let ExprKind::Binary { op, lhs, rhs } = &c.kind else {
             continue;
@@ -414,6 +417,8 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
             fallback.extend(quotient_candidate(tx, lhs, rhs));
             continue;
         };
+        let small = (unscale(&a), unscale(&b));
+        let sides = (small.0.is_some() || small.1.is_some()).then(|| (a.clone(), b.clone()));
         let m = match op {
             // ADR-M8-15: `x ≠ 0` ⇒ ứng viên `x`, chỉ khi điều kiện không cho ứng viên nào khác
             BinaryOp::Ne if a == Term::int(0) || b == Term::int(0) => {
@@ -426,6 +431,15 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
             BinaryOp::Ge => Term::add(Term::sub(a, b), Term::int(1)),
             _ => continue,
         };
+        match (op, small, sides) {
+            (BinaryOp::Lt | BinaryOp::Le, (Some(v), _), Some((_, b))) => {
+                unscaled.push(Term::sub(b, v));
+            }
+            (BinaryOp::Gt | BinaryOp::Ge, (_, Some(v)), Some((a, _))) => {
+                unscaled.push(Term::sub(a, v));
+            }
+            _ => {}
+        }
         if tx.saw_cast {
             fallback.push(m);
         } else {
@@ -444,7 +458,24 @@ fn inferred_candidates(tx: &mut Tx<'_>, cond: &Expr) -> Vec<Term> {
     }
     // điều kiện mà gốc là `∨` thì hai danh sách trên chắc chắn rỗng
     fallback.extend(disjunction_sum(tx, cond));
-    if out.is_empty() { fallback } else { out }
+    let mut out = if out.is_empty() { fallback } else { out };
+    out.extend(unscaled);
+    out
+}
+
+/// `k * v` hay `k * v + c` ⇒ `v`. Chỉ là ĐOÁN: ứng viên `m − v` vẫn phải qua đủ kiểm tra của biến thể.
+fn unscale(t: &Term) -> Option<Term> {
+    match t {
+        Term::Mul(a, b) => match (&**a, &**b) {
+            (Term::Int(_), v @ Term::Var(_)) | (v @ Term::Var(_), Term::Int(_)) => Some(v.clone()),
+            _ => None,
+        },
+        Term::Add(a, b) => match (&**a, &**b) {
+            (x, Term::Int(_)) | (Term::Int(_), x) => unscale(x),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// Có biến nào của `t` đổi giá trị được không: local `μ`, hay biến không quy về một local (trường…), coi là được.
@@ -2716,6 +2747,7 @@ pub fn check_termination_with(
     let mut split_reports: BTreeMap<String, Option<(BodyReport, BTreeSet<u32>)>> = BTreeMap::new();
     let mut flag_reports: BTreeMap<String, Option<(BodyReport, BTreeSet<u32>)>> = BTreeMap::new();
     let mut havoc_reports: BTreeMap<String, Option<BodyReport>> = BTreeMap::new();
+    let mut scaled_reports: BTreeMap<String, Option<BodyReport>> = BTreeMap::new();
     for (key, head, node, span, inferred) in &loop_nodes {
         let rep = per_body.iter().find(|r| &r.key == key);
         let judged: Vec<_> = rep
@@ -2766,6 +2798,19 @@ pub fn check_termination_with(
         if !ok && let Some(b) = bodies.iter().find(|b| &b.key == key) {
             let rep = havoc_reports.entry(key.clone()).or_insert_with(|| {
                 let body = havoc::forget_at_calls(t, b)?;
+                let mut rep = analyze_body(&body, &info, prover);
+                retry_with_named_call_results(&body, &info, prover, &mut rep);
+                Some(rep)
+            });
+            ok = matches!(rep, Some(r) if all_discharged(r, *head, *inferred));
+        }
+        // ADR-M8-36: CHỈ khi vẫn thất bại: thêm `x ≤ k * x` sau phép nhân đã kiểm tràn (kèm cách quên của ADR-M8-35 nếu áp được).
+        if !ok && let Some(b) = bodies.iter().find(|b| &b.key == key) {
+            let rep = scaled_reports.entry(key.clone()).or_insert_with(|| {
+                let body = match havoc::forget_at_calls(t, b) {
+                    Some(h) => scaled::bound_products(&h),
+                    None => scaled::bound_products(b),
+                }?;
                 let mut rep = analyze_body(&body, &info, prover);
                 retry_with_named_call_results(&body, &info, prover, &mut rep);
                 Some(rep)
