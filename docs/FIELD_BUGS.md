@@ -2011,3 +2011,11 @@ Giới hạn còn lại: một hàm chứa từ khoảng 8 vòng trộn trở l�
 `ƒ main() → i32 ! ∅ { raw_read(0usize) }` được `gritc check` xanh; `run` thông dịch báo chưa hỗ trợ, backend LLVM từ chối
 (`hàm không có thân MIR: $prelude::raw_read`). Không có exe nào được sinh nên không đọc được bộ nhớ (fail-closed).
 `raw_read`, `Buf`, `Guard`, `mk_buf`, `mk_guard` là fixture cho test nằm trong prelude sản phẩm; bỏ hay giấu chúng phải sửa test trước.
+
+## FB-REBORROW-1 — Gọi một hàm với `&!` làm mất biến trường trong cả hàm (2026-12-30; từ chối oan)
+
+`ƒ f(p: &!P) { g(p); ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; } }` bị E0701, kể cả khi `g` rỗng hay đứng sau vòng. Gốc: M7 bỏ biến trường của local bị mượn `&!` ở bất kỳ đâu (`analysis.rs`, `aliased`). Sửa trong gt-term cho nghĩa vụ dừng (ADR-M8-35). M7 (bỏ kiểm tra lúc chạy) vẫn mất theo dõi như cũ.
+
+## FB-SIFT-1 — vòng đẩy xuống của đống `⟳ 2*i+1 < m` bị từ chối oan (2026-12-30)
+
+`⟳ 2usize * i + 1usize < a.len() { … i ← c; }` bị E0701. Gốc: M7 không giữ được sự kiện về `2*i`. Sửa trong gt-term cho nghĩa vụ dừng (ADR-M8-36).
