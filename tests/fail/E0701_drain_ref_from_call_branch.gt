@@ -1,0 +1,18 @@
+// expect: fail E0701
+// FB-DRAIN-2: `r` có thể là `w` (nhánh gọi hàm), nên `r.len()` không phải độ dài của `v`; vòng chạy mãi
+ƒ pick<T>(x: T) → T ! ∅ { x }
+ƒ f<'a>(v: &!Vec<'a, u64>, w: &Vec<'a, u64>, c: bool) ! {abort} {
+  ⟳ v.len() > 0usize {
+    r ≔ ⎇ c { &*v } ⇝ { pick(w) };
+    n ≔ Vec::len(r);
+    v.truncate(n - 1usize);
+  }
+}
+ƒ main() ! {mem, abort} {
+  μar ≔ Arena::new();
+  μv ≔ Vec::new(&ar);
+  v.push(1u64);
+  μw ≔ Vec::new(&ar);
+  w.push(1u64); w.push(2u64); w.push(3u64);
+  f(&!v, &w, false);
+}

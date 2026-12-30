@@ -54,6 +54,7 @@ const METHODS: &str = "▢ S<'a> { items: Vec<'a, u64>, other: Vec<'a, u64>, n: 
     ƒ looks(&!self) ! ∅ { n ≔ self.len(); ⎇ n == 0usize { } ⇝ { self.truncate(n); } }
 }
 ƒ one() → Option<u64> ! ∅ { Some(1u64) }
+ƒ pick<T>(x: T) → T ! ∅ { x }
 ƒ refill<'a>(v: &!Vec<'a, u64>) ! {mem} { v.push(1u64); }
 ƒ second<'a>(k: bool, v: &!Vec<'a, u64>) ! {mem} { ⎇ k { v.push(1u64); } }
 ";
@@ -229,4 +230,21 @@ fn a_field_that_may_be_refilled_or_replaced_is_rejected() {
             "PHẢI bác: {body}\n{d:?}"
         );
     }
+}
+
+// FB-DRAIN-2: `r` gán bằng `&*v` ở một đường nhưng trỏ chỗ khác ở đường khác; `Vec::len(r)` không được coi là `v.len()`.
+#[test]
+fn a_reference_that_may_point_elsewhere_does_not_stand_for_the_vec_fb_drain_2() {
+    for body in [
+        "⟳ v.len() > 0usize { r ≔ ⎇ c { &*v } ⇝ { pick(&*w) }; n ≔ Vec::len(r); v.truncate(n - 1usize); }",
+        "⟳ v.len() > 0usize { μr ≔ &*v; p ≔ &!r; *p ← &*w; n ≔ Vec::len(r); v.truncate(n - 1usize); }",
+    ] {
+        let d = looping(body);
+        assert!(
+            d.iter().any(|(code, _)| code == "E0701"),
+            "PHẢI bác: {body}\n{d:?}"
+        );
+    }
+    let own = "⟳ v.len() > 0usize { r ≔ &*v; n ≔ Vec::len(r); v.truncate(n - 1usize); }";
+    assert_eq!(looping(own), Vec::new(), "{own}");
 }
