@@ -740,3 +740,5 @@ crates/gt-mir/src/const_values.rs	248	_ =>	AN TOÀN		không gộp: giữ thân c
 crates/gt-mir/src/const_values.rs	250	ok()?	AN TOÀN		tràn chỉ số thì không gộp, giữ thân cũ	let tmp = Local(u32::try_from(self.locals.len()).ok()?);
 crates/gt-term/src/lib.rs	572	_ =>	AN TOÀN		Chỉ dựng lời gợi ý E0701: dạng lạ thì không thêm gợi ý; không đổi phán quyết.	_ => {}
 crates/gt-term/src/lib.rs	616	_ =>	AN TOÀN		Chỉ dựng lời gợi ý E0701: dạng lạ thì không thêm gợi ý; không đổi phán quyết.	_ => {}
+crates/gt-term/src/lib.rs	2147	unwrap_or	AN TOÀN		ADR-M8-33: thân không được đổi thì giữ nguyên, cạnh trait vẫn gián tiếp nên vẫn E0703	.map(|b| rewritten.get(&b.node).unwrap_or(*b))
+crates/gt-term/src/lib.rs	2488	unwrap_or_default	AN TOÀN		ADR-M8-33: không dựng được đồ thị instance thì không đổi lời gọi nào, rồi dùng đồ thị bảo thủ	.unwrap_or_default();

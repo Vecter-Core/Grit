@@ -422,6 +422,7 @@
 "crates/gt-term/src/lib.rs|ok()?|t.db.drop_glue(&ty).ok()?.calls(&mut calls);",
 "crates/gt-term/src/lib.rs|unwrap_or_default|.unwrap_or_default();",
 "crates/gt-term/src/lib.rs|unwrap_or_default|let mut cands = li.cond.as_ref().map(|c| inferred_candidates(&mut tx, c)).unwrap_or_default();",
+"crates/gt-term/src/lib.rs|unwrap_or|.map(|b| rewritten.get(&b.node).unwrap_or(*b))",
 "crates/gt-term/src/lib.rs|unwrap_or|let (_, c) = j.tag.unwrap_or((0, 0));",
   "crates/gt-term/src/lib.rs|_ =>|_ => tx.local_of(base)?.index(),",
 "crates/gt-types/src/check/call.rs|_ =>|_ => !self.is_place(base) || self.place_mutable(base),",

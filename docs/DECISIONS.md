@@ -2017,3 +2017,11 @@ chương trình bị bác oan và kiểm tra lúc chạy không cần thiết na
 **Vấn đề:** `⟳ k < n / 2 ∧ n <= s.len()` (vun đống), `⟳ d ≠ 0 ∧ n <= s.len()` bị E0701 trong khi bỏ vế phụ thì qua: vế phụ cho một ứng viên "chính", nên ứng viên dự phòng (thương, `≠ 0`, ép kiểu) của vế tiến thật bị bỏ.
 **Quyết định:** ứng viên chỉ gồm local bất biến bị bỏ khi còn ứng viên khác đổi được. Không còn ứng viên nào thì giữ như cũ.
 **Đúng đắn:** chỉ đổi tập ứng viên; mỗi ứng viên vẫn phải được M7 chứng minh giảm và không âm.
+
+## ADR-M8-33 — lời gọi trait trên chu trình có đúng một đích được kiểm như lời gọi thẳng (2026-12-30; lệnh coordinator: đệ quy qua trait)
+**Vấn đề:** `walk<V: Visit>` gọi `v.visit(…)`, `visit` gọi lại `walk`, mọi hàm có `↓` giảm, vẫn E0703: cạnh trait là gián tiếp vì M7 chỉ sinh nghĩa vụ giảm biến thể cho `Callee::Fn`. Cùng lỗi: hàm trợ giúp generic trên lát (`sum<X: Size>`), hai thân mặc định đệ quy tương hỗ.
+**Quyết định:** khi mọi instance (ADR-033 phụ lục) của một lời gọi trait trong thân hàm đều giải ra cùng một `(hàm, đối số kiểu)`, và hai hàm cùng chu trình, M8 đổi lời gọi đó thành `Callee::Fn` trên bản sao của riêng nó (như ADR-M8-17) rồi dựng lại đồ thị. Giữ nguyên (E0703) khi: hai đích trở lên, có instance "mẫu" với đích phụ thuộc kiểu chưa biết, lời gọi trong hợp đồng, qua giá trị hàm hoặc `Drop`. MIR cho codegen không đổi.
+**Đúng đắn:** đích duy nhất nên lời gọi thẳng trên bản sao đúng là hàm chạy lúc chạy; phần còn lại là luật biến thể sẵn có (ADR-M8-01). Dựa trên điều đồ thị instance đã phải đúng: nó chứa mọi instance chạy được.
+**Thay một phần ADR-M8-17:** vòng qua phương thức khác của trait, hoặc kiểu khác `Self`, nay được kiểm nếu đích duy nhất (không giảm thì E0702).
+**Đổi phán quyết:** nhận thêm chương trình dừng; một số chương trình đỏ đổi E0703 → E0702. Ba test cũ đổi kỳ vọng, mỗi test giữ một ca không dừng phải bị bác.
+**Còn lại:** hai impl cùng được dùng (visitor hai loại) vẫn E0703: cần nghĩa vụ cho từng đích.

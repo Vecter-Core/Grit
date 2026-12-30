@@ -1987,3 +1987,6 @@ Gốc: `gt-glirgen` gọi hàm của thân `□` ở MỖI lần dùng. Sửa (`
 hằng khác, tính ra được lúc biên dịch, được thay thân bằng việc dựng thẳng từ số. Chỉ khi thân chỉ có biến tạm, không rẽ nhánh/gọi/drop, không
 mượn và không chuyển ra khỏi trường/chỉ số (bản đầu không có điều kiện này đã NUỐT lỗi E0407; bắt được bằng so bản cũ với bản mới).
 CHƯA sửa: giá trị hơn 256 lá, lá `str`/`f64`, thân có biến hay rẽ nhánh. Test: `gt-mir/tests/const_aggregate.rs`.
+
+## FB-TRAITREC-1 — đệ quy đi qua phương thức trait bị từ chối oan (2026-12-30, ĐÃ sửa cho trường hợp một đích)
+`walk<V: Visit>` ↔ `Visit::visit` có `↓` giảm bị E0703. Sửa: ADR-M8-33. Còn: hai đích trở lên, giá trị hàm, `Drop` trên chu trình. Test: `gt-term/tests/trait_recursion.rs`, `gt-driver/tests/trait_default.rs`.

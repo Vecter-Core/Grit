@@ -1164,6 +1164,44 @@ fn sccs(n: usize, adj: &[Vec<usize>]) -> Vec<usize> {
     comp
 }
 
+/// `(hàm gọi, khối) → đích duy nhất` của mỗi lời gọi trait mà đồ thị instance đã giải; `None` = nhiều đích hoặc có instance không giải được.
+type TraitSites = BTreeMap<(NodeId, usize), Option<(NodeId, Vec<gt_types::Ty>)>>;
+
+/// ADR-M8-33: bản sao các thân có lời gọi trait trên chu trình với đích duy nhất, lời gọi đổi thành gọi thẳng.
+fn unique_trait_targets(
+    bodies: &[&Body],
+    by_node: &BTreeMap<NodeId, usize>,
+    graph: &NodeGraph,
+    sites: &TraitSites,
+) -> BTreeMap<NodeId, Body> {
+    let mut out: BTreeMap<NodeId, Body> = BTreeMap::new();
+    for ((node, block), target) in sites {
+        let (Some((n2, generics)), Some(&i)) = (target, by_node.get(node)) else {
+            continue;
+        };
+        let Some(&j) = by_node.get(n2) else {
+            continue;
+        };
+        if !(graph.recursive[i] && graph.recursive[j] && graph.comp[i] == graph.comp[j]) {
+            continue;
+        }
+        let body = out.entry(*node).or_insert_with(|| bodies[i].clone());
+        if let Some(TerminatorKind::Call { callee, .. }) = body
+            .blocks
+            .get_mut(*block)
+            .and_then(|bb| bb.terminator.as_mut())
+            .map(|x| &mut x.kind)
+            && matches!(callee, Callee::TraitMethod { .. })
+        {
+            *callee = Callee::Fn {
+                node: *n2,
+                generics: generics.clone(),
+            };
+        }
+    }
+    out
+}
+
 /// Đồ thị gọi ở mức NÚT HÀM sau khi gộp instance: `recursive[i]` nút `i` có instance nằm trong chu trình; `comp[i]` số hiệu thành phần
 /// (các nút cùng một SCC đệ quy chung số hiệu); `bad_indirect[i]` có cạnh gián tiếp (giá trị hàm/phương thức trait) nằm trong SCC của nó.
 struct NodeGraph {
@@ -1267,6 +1305,7 @@ fn instance_graph(
     by_node: &BTreeMap<NodeId, usize>,
     escaped: &BTreeSet<NodeId>,
     contracts: &BTreeMap<NodeId, Vec<&Body>>,
+    sites: &mut TraitSites,
 ) -> Option<NodeGraph> {
     use gt_types::Ty;
     if FORCE_CONSERVATIVE.load(std::sync::atomic::Ordering::SeqCst) {
@@ -1373,8 +1412,10 @@ fn instance_graph(
                     .and_then(|i| args.get(i).cloned())
             })
         };
-        for body in srcs {
-            for bb in &body.blocks {
+        for (s, body) in srcs.into_iter().enumerate() {
+            for (block, bb) in body.blocks.iter().enumerate() {
+                // ADR-M8-33: chỉ lời gọi trong THÂN HÀM (không phải trong hợp đồng) mới được đổi
+                let site = (s == 0).then_some((node, block));
                 // hàm dùng như giá trị: chỉ PHÁT HIỆN instance (không có cạnh)
                 let mut ops: Vec<&gt_mir::Operand> = Vec::new();
                 for st in &bb.statements {
@@ -1485,6 +1526,10 @@ fn instance_graph(
                                 // lời gọi qua trait không sinh nghĩa vụ giảm biến thể (M7 chỉ kiểm `Callee::Fn`): nằm trên chu trình ⇒ E0703
                                 edges[k].push((j, true));
                             }
+                            // đích phụ thuộc kiểu chưa biết: không đổi lời gọi này
+                            if let Some(site) = site {
+                                sites.insert(site, None);
+                            }
                             continue;
                         }
                         if st.has_param() || st.has_infer() {
@@ -1492,6 +1537,17 @@ fn instance_graph(
                         }
                         let ga: Vec<Ty> = generics.iter().map(&sub).collect();
                         let (n2, a2) = t.db.resolve_trait_method(*trait_def, *member, &st, &ga)?;
+                        if let Some(site) = site {
+                            let one = Some((n2, a2.clone()));
+                            sites
+                                .entry(site)
+                                .and_modify(|old| {
+                                    if *old != one {
+                                        *old = None;
+                                    }
+                                })
+                                .or_insert(one);
+                        }
                         if by_node.contains_key(&n2) {
                             let j = add((n2, a2), &mut idx, &mut list)?;
                             if !DROP_TRAIT_EDGES.load(std::sync::atomic::Ordering::SeqCst) {
@@ -2078,7 +2134,31 @@ pub fn check_termination_with(
             contracts.entry(b.sig_node).or_default().push(b);
         }
     }
-    let graph = instance_graph(t, &bodies, &by_node, &escaped, &contracts).unwrap_or_else(|| {
+    let mut sites = TraitSites::new();
+    let first = instance_graph(t, &bodies, &by_node, &escaped, &contracts, &mut sites);
+    // ADR-M8-33: lời gọi trait nằm trên chu trình mà MỌI instance của thân gọi đều trỏ tới đúng một phương thức là lời gọi thẳng tới
+    // phương thức đó: đổi trên bản sao (chỉ của M8) để M7 sinh nghĩa vụ giảm biến thể, rồi dựng lại đồ thị.
+    let rewritten: BTreeMap<NodeId, Body> = first
+        .as_ref()
+        .map(|g| unique_trait_targets(&bodies, &by_node, g, &sites))
+        .unwrap_or_default();
+    let bodies: Vec<&Body> = bodies
+        .iter()
+        .map(|b| rewritten.get(&b.node).unwrap_or(*b))
+        .collect();
+    let graph = if rewritten.is_empty() {
+        first
+    } else {
+        instance_graph(
+            t,
+            &bodies,
+            &by_node,
+            &escaped,
+            &contracts,
+            &mut TraitSites::new(),
+        )
+    };
+    let graph = graph.unwrap_or_else(|| {
         CONSERVATIVE_FALLBACKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         conservative_graph(t, &bodies, &by_node, &escaped, &contracts)
     });
