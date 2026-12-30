@@ -606,11 +606,16 @@ impl<'e, 'a> Checker<'e, 'a> {
         let (opt, res) = (self.lang(Lang::Option), self.lang(Lang::Result));
         let Ty::Adt(d, args) = &it else {
             let s = self.show(&it);
+            let bind = if matches!(it, Ty::Int(_)) {
+                "; `?` gắn vào toán hạng đứng ngay trước nó, muốn áp cho cả phép `a +? b` thì viết `(a +? b)?`"
+            } else {
+                ""
+            };
             self.err(
                 "E0321",
                 e.id,
                 e.span,
-                format!("toán hạng của `?` phải là `Option<T>` hoặc `Result<T, E>` đã biết kiểu, không phải `{s}`"),
+                format!("toán hạng của `?` phải là `Option<T>` hoặc `Result<T, E>` đã biết kiểu, không phải `{s}`{bind}"),
             );
             return Ty::Err;
         };

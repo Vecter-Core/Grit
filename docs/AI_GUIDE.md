@@ -34,7 +34,7 @@ rig run --profile=release-o2   # bản tối ưu (nhanh hơn 2–4 lần; mặc 
 | tiền / hậu điều kiện | `⊳` / `⊲` | `\pre` / `\post` | | hiệu ứng rỗng | `∅` | `\nil` |
 | và / hoặc / không | `∧ ∨ ¬` | `\land \lor \neg` | | so sánh | `≤ ≥ ≠ == < >` | `<= >= != == < >` |
 | mượn chung / độc quyền | `&` / `&!` | `&` / `&!` | | wrap / bão hoà / Option | `+% +^ +?` | (giống) |
-`!` chỉ dùng cho: hiệu ứng (`! ∅`, `! {io}`) và kiểu never (`→ !`). Phủ định luận lý là `¬` (KHÔNG có `!x`, `&&`, `||`).
+Không có `+= -= *= /=`: viết `x ← x + 1usize;`. `!` chỉ dùng cho: hiệu ứng (`! ∅`, `! {io}`) và kiểu never (`→ !`). Phủ định luận lý là `¬` (KHÔNG có `!x`, `&&`, `||`).
 
 ## 3. Khung chương trình, capability, hiệu ứng
 - Mọi hàm khai báo **hiệu ứng**: `! ∅` (thuần), `{io}` (I/O), `{mem}` (cấp phát Arena), `{div}` (có thể không dừng/thoát). Hàm gọi hàm có hiệu ứng thì phải khai báo ⊇ (E0801). `main` thường là `! {io, div, mem}`.
@@ -80,7 +80,7 @@ cannot open
 
 ## 4. Kiểu, số, chuỗi
 - Số nguyên: `u8 u16 u32 u64 usize i8 i16 i32 i64 isize` (+`u128/i128`). Literal nên có hậu tố (`1u64`); KHÔNG có ép kiểu ngầm: trộn kiểu = E0302 (`u32 + u64`). Ép tường minh `x as u64`: **abort `cast_lossy` nếu giá trị không vừa** (ví dụ `i64` âm `as u64`) — widening an toàn luôn đúng.
-- `+ - *` abort `overflow` khi tràn; `/ %` abort khi chia 0 — gritc chứng minh được thì bỏ kiểm, không thì giữ (ghi chú N0601): đó là BÌNH THƯỜNG. Muốn không abort: `a +% b` (quấn vòng), `a +^ b` (bão hoà), `a +? b` → `Option` (None khi tràn); tương tự `-% *% -^ *^ -? *?`.
+- `+ - *` abort `overflow` khi tràn; `/ %` abort khi chia 0 — gritc chứng minh được thì bỏ kiểm, không thì giữ (ghi chú N0601): đó là BÌNH THƯỜNG. Muốn không abort: `a +% b` (quấn vòng), `a +^ b` (bão hoà), `a +? b` → `Option` (None khi tràn); tương tự `-% *% -^ *^ -? *?`. `?` (§13) gắn vào toán hạng sát trước: `(a +? b)?`.
 - Bool `∧ ∨ ¬` ngắn mạch. `==` cho số nguyên, bool, char, **`&str`**, tuple, `Option`/`Result` và struct/enum có `⊐ Eq for X { }` (so cấu trúc, 2026-11-30); `&T`/lát/mảng/struct không `Eq`: E0301 — dùng `*a == *b`, thêm `⊐ Eq`, hoặc `a.equals(b)` cho `&[u8]`. Số thực `f64`: `==` bị cấm (E0303).
 - Phép bit: KHÔNG có toán tử `& | ^ << >>`; dùng hàm gọi không tiền tố, chỉ trên `u32`: `band(a, b)`, `bor`, `bxor`, `bnot(a)`, `shl(x, n)`, `shr(x, n)` (`⊳ n < 32`).\n- `&str`: literal `"..."` (escape `\n \t \\ \"`), `s.len()`, `s.as_bytes()`, `s.slice(i, j)` (abort nếu cắt giữa ký tự UTF-8); std thêm `starts_with ends_with find parse_u64 parse_i64`. Xử lý văn bản = xử lý **BYTE** (`&[u8]`): `b[i]` là `u8`, `b'a'` KHÔNG có (dùng `97u8`).
 - Mảng `[0u8; 24]`, `[1u32, 2u32]`; lát `&a[i..j]` / `&!a[i..j]` (độ dài kiểm lúc chạy). `&a` (mảng) tự ép thành `&[T]` ở đối số/`≔` có kiểu/`⏎`/trường (GÓI 12); không thêm quyền ghi (`&a` ↛ `&![T]`, dùng `&!a`). `⟳ x in &a` cũng được; `x` là THAM CHIẾU `&T` (đọc giá trị: `*x`). Tuple `(1u32, true)`, truy cập `.0 .1`; Phân rã `(a, b) ≔ f();` chỉ có ở edition 2 (§13); edition 1 viết `t ≔ f(); a ≔ t.0;`.
@@ -126,10 +126,10 @@ cannot open
 ```
   **Tách dòng/từ**: dùng `b.find_byte_or_end(pos, byte)` (có `⊲ result >= pos` nên M8 chứng minh `pos ← end + 1usize` luôn tăng). Hàm TỰ VIẾT trả chỉ số cũng cần hậu điều kiện: `ƒ next(b: &[u8], from: usize) → usize ! ∅ ⊲ result >= from { … }` — KHÔNG có nó thì `pos ← f(pos) + 1` bị E0702 vì gritc không biết `f(pos) ≥ pos`.
   Quy tắc của biến thể: biểu thức tuyến tính theo biến số nguyên (và `xs.len()`, trường nguyên `s.n`); phải giảm NGHIÊM NGẶT mỗi vòng trên MỌI đường (E0702 nếu có đường không giảm, kể cả `i ← 0`/gán hằng); không dùng gán hằng để "thoát sớm" (dùng `⊠;` hoặc đẩy chỉ số tới `n` bằng phép CỘNG/BIẾN: `i ← n`là gán BIẾN nên được nếu có thể chứng minh giảm); cận dẫn xuất kiểu `n - m + 1` thường KHÔNG được: dùng `¬ ∧ ∨` trong điều kiện thay vì cận phức.
-- Vòng lặp không có điều kiện `⟳ { … }` cần hiệu ứng `div`. Vòng không chứng minh được dừng → dùng nhiên liệu: `μfuel ≔ 100000u64; ⟳ fuel > 0u64 ↓ fuel { …; fuel ← fuel - 1u64; } core::fuel_left(fuel);` (cạn ⇒ abort `fuel_exhausted`).
+- Vòng lặp không có điều kiện `⟳ { … }` cần hiệu ứng `div` (kể cả có `⊠;`). Vòng không chứng minh được dừng → dùng nhiên liệu: `μfuel ≔ 100000u64; ⟳ fuel > 0u64 ↓ fuel { …; fuel ← fuel - 1u64; } core::fuel_left(fuel);` (cạn ⇒ abort `fuel_exhausted`).
 - `⟳ i in 0..n { }` (biến lặp bất biến). 
 - `while let Some(x) = s.pop()`: không có; `⟳ s.len() > 0 { s.pop() }` của `Vec` bị E0701. Thân không `push` thì đếm (`μn ≔ s.len(); ⟳ n > 0usize ↓ n { … n ← n - 1usize; }`), có `push` thì dùng nhiên liệu (`μfuel ≔ 100000u64; ⟳ fuel > 0u64 ↓ fuel { fuel ← fuel - 1u64; ⌥ s.pop() { Some(x) ↦ { … }, None ↦ { ⊠; } } }`).
-- Ba chỗ vòng ĐÚNG vẫn bị E0701/E0702, và cách viết: (1) `v.len()` của `Vec` trong điều kiện/`↓` → `n ≔ v.len();` trước vòng NẾU thân không `push`/`pop` (nếu có thì đếm riêng); (2) biến đếm qua `*p` (`p: &!usize`) → `μi ≔ *p;`, lặp trên `i`, rồi `*p ← i;`; (3) quét một đoạn rồi nhảy tới cuối (`i ← j`) → `j` bắt đầu từ `i + 1`, không phải `i`:
+- Ba chỗ vòng ĐÚNG vẫn bị E0701/E0702, và cách viết: (1) nạp `Vec` tới `n` phần tử: `⟳ k in 0usize..n { v.push(x); }`, không phải `⟳ v.len() < n`; `v.len()` khác của `Vec` trong điều kiện/`↓` → `n ≔ v.len();` trước vòng NẾU thân không `push`/`pop` (nếu có thì đếm riêng); (2) biến đếm qua `*p` (`p: &!usize`) → `μi ≔ *p;`, lặp trên `i`, rồi `*p ← i;`; (3) quét một đoạn rồi nhảy tới cuối (`i ← j`) → `j` bắt đầu từ `i + 1`, không phải `i`:
 ```grit std run value=3
 ƒ runs(s: &[u8]) → u64 ! ∅ {
   μi ≔ 0usize;
@@ -209,7 +209,7 @@ cannot open
 - `Option`/`Result` có `unwrap_or map and_then ok_or is_none is_ok is_err …` (nhận HÀM, không có closure). `Option` còn có `is_some()` và `unwrap()`: `unwrap` đòi `is_some`; chưa chứng minh được thì kiểm lúc chạy, gặp `None` là abort (mã 70). Kiểm lúc chạy cần payload `Copy` (biến, trường `s.b`, `xs[i]` đều được); payload không `Copy` thì viết `⎇ o.is_some() { o.unwrap() } ⇝ { … }` với `o` là cả một biến (trường thì chuyển ra biến trước), hoặc `⌥ x { Some(v) ↦ …, None ↦ … }`, không thì E0902.
 
 ## 7. Mượn (M6) tóm tắt
-- `&x` mượn chung (nhiều cái), `&!x` mượn độc quyền (một cái, và không cùng lúc với `&x`); gán/di chuyển khi đang bị mượn: E0402/E0403/E0406. Biến muốn sửa phải khai `μ`: `μx ≔ 0u64;` (E0308 nếu sửa biến bất biến). Tham số `&!T` cho phép hàm sửa nơi gọi: gọi `f(&!x)`.
+- `&x` mượn chung (nhiều cái), `&!x` mượn độc quyền (một cái, và không cùng lúc với `&x`); gán/di chuyển khi đang bị mượn: E0402/E0403/E0406. `&!T` không tự thành `&T`: truyền `&*p`. Biến muốn sửa phải khai `μ`: `μx ≔ 0u64;` (E0308 nếu sửa biến bất biến). Tham số `&!T` cho phép hàm sửa nơi gọi: gọi `f(&!x)`.
 - Trả tham chiếu phải trỏ vào tham số/`'static`, không vào biến cục bộ (E0404). Hàm trả tham chiếu từ nhiều tham số tham chiếu cần vùng đời tường minh `ƒ f<'a>(x: &'a [u8], y: &[u8]) → &'a [u8]`.
 - Một giá trị không-Copy dùng hai lần trong CÙNG câu lệnh (`(b, b)`, `f(b, b.x)`) là E0401.
 
