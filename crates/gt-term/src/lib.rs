@@ -797,7 +797,7 @@ fn variable_step_hint(tx: &Tx<'_>, cond: &Expr) -> String {
                 None => ("d", "đặt bước vào một biến `d ≔ …;` rồi "),
             };
             return format!(
-                "; biến đếm tiến bằng một bước không phải hằng, bộ kiểm cần thấy bước ấy lớn hơn 0: {bind}thêm `∧ {d} > 0` vào điều kiện, hoặc `⎇ {d} == 0 {{ ⊠; }}` trước phép cộng/trừ"
+                "; biến đếm tiến bằng một bước không phải hằng, bộ kiểm cần thấy bước ấy lớn hơn 0: {bind}thêm `∧ {d} > 0` vào điều kiện, hoặc `⎇ {d} <= 0 {{ ⊠; }}` trước phép cộng/trừ"
             );
         }
     }
