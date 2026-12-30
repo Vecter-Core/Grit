@@ -2006,3 +2006,8 @@ là sự kiện theo luồng, mất khi local bị ghi hay bị mượn ghi, và
 ## FB-ORLEN-1 — vòng `∨` đọc `.len()` trong thân bị từ chối oan (2026-12-30, ĐÃ SỬA)
 `⟳ i < a.len() ∨ j < b.len() { … ⎇ i < a.len() … }` (vòng trộn của merge sort) bị E0701/E0702. Gốc: ADR-M8-14 chép khối thân theo từng đường vào mà giữ tên biến tạm, nên tạm `&*a` bị "gán hai lần", M7 không còn coi nó là cùng lát với `a`, mỗi lần đọc `a.len()` thành một độ dài riêng. Sửa trong `gt-term/src/split.rs`: tạm chỉ sống trong vùng chép được đặt tên mới ở mỗi bản. Test: `gt-term/tests/or_split.rs`. Lời gợi ý thêm ở f33e3bbd được bỏ vì không còn đúng.
 Giới hạn còn lại: một hàm chứa từ khoảng 8 vòng trộn trở lên vẫn có vòng bị bác (trần biến của zone).
+
+## FB-RAWREAD-1 — `raw_read` của prelude qua `check` nhưng không chạy được (2026-12-30, CHƯA sửa)
+`ƒ main() → i32 ! ∅ { raw_read(0usize) }` được `gritc check` xanh; `run` thông dịch báo chưa hỗ trợ, backend LLVM từ chối
+(`hàm không có thân MIR: $prelude::raw_read`). Không có exe nào được sinh nên không đọc được bộ nhớ (fail-closed).
+`raw_read`, `Buf`, `Guard`, `mk_buf`, `mk_guard` là fixture cho test nằm trong prelude sản phẩm; bỏ hay giấu chúng phải sửa test trước.
