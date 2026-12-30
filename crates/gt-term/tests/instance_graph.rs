@@ -75,12 +75,12 @@ fn a_div_function_does_not_hide_later_recursive_functions() {
 }
 
 /// Hàm vừa có cạnh TRỰC TIẾP giảm đúng, vừa có cạnh qua phương thức trait nằm trong cùng SCC: cạnh trait không kiểm được biến thể nên
-/// PHẢI bị báo E0703 (không được chấp nhận chỉ vì còn một cạnh trực tiếp). Hai impl: lời gọi không có đích duy nhất (ADR-M8-33).
+/// PHẢI bị báo E0703 (không được chấp nhận chỉ vì còn một cạnh trực tiếp). Hai đích (ADR-M8-34): impl thứ hai giữ nguyên biến thể nên vẫn là vòng không giảm.
 #[test]
 fn a_trait_edge_in_the_scc_is_flagged_even_next_to_a_checked_direct_edge() {
     only(
-        "⊏ T { ƒ t(&self, n: u32) → u32 ! ∅; }\n▢ S { }\n⊐ T for S { ƒ t(&self, n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { x ≔ S { }; f(&x, n - 1) } } }\nƒ f<U: T>(u: &U, n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { u.t(n - 1) +% f(u, n - 1) } }\n▢ R { }\n⊐ T for R { ƒ t(&self, n: u32) → u32 ! ∅ { 0 } }\nƒ main() → u32 ! ∅ { s ≔ S { }; r ≔ R { }; f(&s, 3) +% f(&r, 3) }",
-        "E0703",
+        "⊏ T { ƒ t(&self, n: u32) → u32 ! ∅; }\n▢ S { }\n⊐ T for S { ƒ t(&self, n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { x ≔ S { }; f(&x, n - 1) } } }\nƒ f<U: T>(u: &U, n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0 { 0 } ⇝ { u.t(n - 1) +% f(u, n - 1) } }\n▢ R { }\n⊐ T for R { ƒ t(&self, n: u32) → u32 ! ∅ ↓ n { x ≔ R { }; f(&x, n + 1) } }\nƒ main() → u32 ! ∅ { s ≔ S { }; r ≔ R { }; f(&s, 3) +% f(&r, 3) }",
+        "E0702",
     );
 }
 

@@ -3,7 +3,10 @@
 //! Đúng đắn do cấu tạo: khối được CHÉP nguyên văn và cạnh chỉ đổi đích sang bản chép của chính đích cũ, nên mọi lượt chạy của thân gốc
 //! tương ứng một lượt chạy của thân mới với cùng câu lệnh. Chọn điểm tách sai chỉ làm mất độ chính xác, không nhận sai.
 
-use gt_mir::{BasicBlock, Body, TerminatorKind};
+use gt_mir::{
+    AssertKind, BasicBlock, BlockData, Body, Callee, Local, LocalKind, Operand, Place, PlaceElem,
+    Rvalue, StatementKind, TerminatorKind,
+};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// Số đường vào tối đa của một điểm hợp được tách.
@@ -91,14 +94,27 @@ pub(crate) fn split_at_entry(b: &Body, head: BasicBlock) -> Option<Body> {
     {
         return None;
     }
+    // FB-ORLEN-1: tạm chỉ sống trong vùng được đặt tên mới ở mỗi bản chép. Giữ tên cũ thì nó bị "gán hai lần", M7 không còn coi bản
+    // tái mượn `&*a` là cùng lát với `a` và mỗi lần đọc `a.len()` thành một độ dài riêng.
+    let local_temps = temps_only_in(b, &region);
     let mut out = b.clone();
     for way in &ways[1..] {
+        let mut names: BTreeMap<Local, Local> = BTreeMap::new();
+        for &l in &local_temps {
+            names.insert(l, Local(out.locals.len() as u32));
+            out.locals.push(b.locals[l.index()].clone());
+        }
         let mut map = BTreeMap::new();
         for (k, x) in region.iter().enumerate() {
             map.insert(*x, BasicBlock((out.blocks.len() + k) as u32));
         }
         for x in &region {
             let mut data = b.blocks[x.index()].clone();
+            each_local(&mut data, &mut |l| {
+                if let Some(n) = names.get(l) {
+                    *l = *n;
+                }
+            });
             if let Some(t) = &mut data.terminator {
                 retarget(&mut t.kind, &map);
             }
@@ -110,4 +126,122 @@ pub(crate) fn split_at_entry(b: &Body, head: BasicBlock) -> Option<Body> {
         }
     }
     Some(out)
+}
+
+/// Tạm (không phải biến người dùng) mà MỌI lần xuất hiện trong thân đều nằm ở khối của `region`.
+fn temps_only_in(b: &Body, region: &BTreeSet<BasicBlock>) -> Vec<Local> {
+    let mut inside = BTreeSet::new();
+    let mut outside = BTreeSet::new();
+    for (i, data) in b.blocks.iter().enumerate() {
+        let set = if region.contains(&BasicBlock(i as u32)) {
+            &mut inside
+        } else {
+            &mut outside
+        };
+        each_local(&mut data.clone(), &mut |l| {
+            set.insert(*l);
+        });
+    }
+    inside
+        .difference(&outside)
+        .copied()
+        .filter(|l| matches!(b.locals[l.index()].kind, LocalKind::Temp))
+        .collect()
+}
+
+/// Gọi `f` trên mọi chỗ nhắc local trong khối. Liệt kê đủ từng nhánh (không `_`): thêm loại mới vào MIR thì không biên dịch được.
+fn each_local(data: &mut BlockData, f: &mut dyn FnMut(&mut Local)) {
+    for st in &mut data.statements {
+        match &mut st.kind {
+            StatementKind::Assign(p, rv) => {
+                place(p, f);
+                rvalue(rv, f);
+            }
+            StatementKind::StorageLive(l) | StatementKind::StorageDead(l) => f(l),
+            StatementKind::FakeRead(_, p) | StatementKind::Wipe(p) => place(p, f),
+            StatementKind::Nop => {}
+        }
+    }
+    let Some(t) = &mut data.terminator else {
+        return;
+    };
+    match &mut t.kind {
+        TerminatorKind::Goto(_) | TerminatorKind::Return | TerminatorKind::Unreachable => {}
+        TerminatorKind::SwitchInt { discr, .. } => operand(discr, f),
+        TerminatorKind::Drop { place: p, .. } => place(p, f),
+        TerminatorKind::Call {
+            callee, args, dest, ..
+        } => {
+            match callee {
+                Callee::Value(o) => operand(o, f),
+                Callee::Fn { .. } | Callee::TraitMethod { .. } => {}
+            }
+            args.iter_mut().for_each(|o| operand(o, f));
+            place(dest, f);
+        }
+        TerminatorKind::Assert { cond, kind, .. } => {
+            operand(cond, f);
+            match kind {
+                AssertKind::Overflow(_, a, b) => {
+                    operand(a, f);
+                    operand(b, f);
+                }
+                AssertKind::OverflowNeg(a)
+                | AssertKind::DivisionByZero(a)
+                | AssertKind::RemainderByZero(a)
+                | AssertKind::CastLossy { value: a, .. } => operand(a, f),
+                AssertKind::IndexOutOfBounds { len, index } => {
+                    operand(len, f);
+                    operand(index, f);
+                }
+                AssertKind::SliceRange { from, to, len } => {
+                    operand(from, f);
+                    operand(to, f);
+                    operand(len, f);
+                }
+                AssertKind::Precondition
+                | AssertKind::Postcondition
+                | AssertKind::Invariant
+                | AssertKind::Fuel => {}
+            }
+        }
+    }
+}
+
+fn place(p: &mut Place, f: &mut dyn FnMut(&mut Local)) {
+    f(&mut p.local);
+    for e in &mut p.projection {
+        match e {
+            PlaceElem::Index(l) => f(l),
+            PlaceElem::Subslice { from, to } => {
+                f(from);
+                if let Some(to) = to {
+                    f(to);
+                }
+            }
+            PlaceElem::Deref | PlaceElem::Field(..) | PlaceElem::Downcast(_) => {}
+        }
+    }
+}
+
+fn operand(o: &mut Operand, f: &mut dyn FnMut(&mut Local)) {
+    match o {
+        Operand::Copy(p) | Operand::Move(p) => place(p, f),
+        Operand::Const(_) => {}
+    }
+}
+
+fn rvalue(rv: &mut Rvalue, f: &mut dyn FnMut(&mut Local)) {
+    match rv {
+        Rvalue::Use(o) | Rvalue::Repeat(o, _) | Rvalue::Cast(o, _) | Rvalue::UnaryOp(_, o) => {
+            operand(o, f);
+        }
+        Rvalue::CastFits(o, _) => operand(o, f),
+        Rvalue::Ref(_, _, p) | Rvalue::Len(p) | Rvalue::Discriminant(p) => place(p, f),
+        Rvalue::BinaryOp(_, a, b) | Rvalue::CheckedBinaryOp(_, a, b) => {
+            operand(a, f);
+            operand(b, f);
+        }
+        Rvalue::Aggregate(_, v) => v.iter_mut().for_each(|o| operand(o, f)),
+    }
 }

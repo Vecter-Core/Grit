@@ -1225,12 +1225,12 @@ fn sccs(n: usize, adj: &[Vec<usize>]) -> Vec<usize> {
 /// Các đích của một lời gọi trait, gom trên mọi instance của thân gọi. `unknown`: có instance không giải được.
 #[derive(Default)]
 struct TraitSite {
-    targets: Vec<(NodeId, Vec<gt_types::Ty>)>,
+    targets: Vec<Target>,
     unknown: bool,
 }
 
 impl TraitSite {
-    fn unique(&self) -> Option<&(NodeId, Vec<gt_types::Ty>)> {
+    fn unique(&self) -> Option<&Target> {
         match self.targets.as_slice() {
             [one] if !self.unknown => Some(one),
             _ => None,
@@ -1238,26 +1238,49 @@ impl TraitSite {
     }
 }
 
-/// `(hàm gọi, khối)` của mỗi lời gọi trait mà đồ thị instance đã xét.
-type TraitSites = BTreeMap<(NodeId, usize), TraitSite>;
+/// Lời gọi trait mà đồ thị instance đã xét: theo vị trí `(hàm gọi, khối)`, và theo `(hàm gọi, instance)` để biết mỗi instance chọn đích nào.
+#[derive(Default)]
+struct TraitSites {
+    by_block: BTreeMap<(NodeId, usize), TraitSite>,
+    by_instance: BTreeMap<(NodeId, usize), Vec<(usize, Target)>>,
+}
 
-/// ADR-M8-33: phần thêm cho E0703 khi một lời gọi trait trên vòng có hơn một đích. Tên đích được sắp theo chữ để lời báo không phụ thuộc
-/// thứ tự tệp. Chuỗi rỗng khi lý do E0703 không phải thế.
+type Target = (NodeId, Vec<gt_types::Ty>);
+
+/// ADR-M8-34: số bộ đích khác nhau tối đa của một hàm mà M8 kiểm từng bộ một.
+const MAX_TARGET_SETS: usize = 16;
+
+/// ADR-M8-33/34: kết quả đổi lời gọi trait trên bản sao của M8.
+#[derive(Default)]
+struct TraitPlan {
+    /// thân thay thân gốc (lời gọi có một đích đã thành gọi thẳng)
+    bodies: BTreeMap<NodeId, Body>,
+    /// hàm có nhiều bộ đích: một bản thân cho mỗi bộ, chỉ dùng để kiểm biến thể của lời gọi đệ quy
+    copies: Vec<Body>,
+    /// lời gọi trait đã có bản sao kiểm thay: cạnh của nó được tính là trực tiếp
+    covered: BTreeSet<(NodeId, usize)>,
+    /// hàm vượt trần: số bộ đích
+    over: BTreeMap<NodeId, usize>,
+}
+
+/// ADR-M8-33/34: phần thêm cho E0703 khi một lời gọi trait trên vòng có hơn một đích mà M8 không tách được. Tên đích được sắp theo chữ để lời
+/// báo không phụ thuộc thứ tự tệp. Chuỗi rỗng khi lý do E0703 không phải thế.
 fn several_targets_note(
     bodies: &[&Body],
     by_node: &BTreeMap<NodeId, usize>,
     graph: &NodeGraph,
     sites: &TraitSites,
+    plan: &TraitPlan,
     i: usize,
 ) -> String {
     let node = bodies[i].node;
-    for (_, site) in sites.range((node, 0)..=(node, usize::MAX)) {
+    for (at, site) in sites.by_block.range((node, 0)..=(node, usize::MAX)) {
         let on_cycle = site.targets.iter().any(|(n, _)| {
             by_node
                 .get(n)
                 .is_some_and(|&j| graph.recursive[j] && graph.comp[j] == graph.comp[i])
         });
-        if !on_cycle || site.targets.len() < 2 {
+        if !on_cycle || site.targets.len() < 2 || plan.covered.contains(at) {
             continue;
         }
         let names: BTreeSet<String> = site
@@ -1275,46 +1298,109 @@ fn several_targets_note(
         if rest > 0 {
             shown.push_str(&format!(" và {rest} đích khác"));
         }
-        return format!(
-            ". Một lời gọi trait trên vòng có nhiều đích: {shown}{many}; chỉ khi chương trình dùng đúng một đích thì `↓` mới được kiểm"
-        );
+        let why = match plan.over.get(&node) {
+            Some(n) => format!(
+                "hàm có {n} bộ đích khác nhau, quá trần {MAX_TARGET_SETS} bộ mà `↓` được kiểm từng bộ"
+            ),
+            None => "có instance chưa biết kiểu nên không kiểm được từng đích".to_string(),
+        };
+        return format!(". Một lời gọi trait trên vòng có nhiều đích: {shown}{many}; {why}");
     }
     String::new()
 }
 
-/// ADR-M8-33: bản sao các thân có lời gọi trait trên chu trình với đích duy nhất, lời gọi đổi thành gọi thẳng.
-fn unique_trait_targets(
+/// Đổi lời gọi trait ở khối `block` thành gọi thẳng `target`.
+fn call_directly(body: &mut Body, block: usize, target: &Target) {
+    if let Some(TerminatorKind::Call { callee, .. }) = body
+        .blocks
+        .get_mut(block)
+        .and_then(|bb| bb.terminator.as_mut())
+        .map(|x| &mut x.kind)
+        && matches!(callee, Callee::TraitMethod { .. })
+    {
+        *callee = Callee::Fn {
+            node: target.0,
+            generics: target.1.clone(),
+        };
+    }
+}
+
+/// ADR-M8-33/34: với mỗi hàm có lời gọi trait trên chu trình mà mọi đích đã biết: một bộ đích thì đổi ngay trên thân; nhiều bộ (≤ trần) thì
+/// thêm một bản thân cho mỗi bộ, đúng như thân đã đơn hình hoá của instance đó.
+fn plan_trait_calls(
     bodies: &[&Body],
     by_node: &BTreeMap<NodeId, usize>,
     graph: &NodeGraph,
     sites: &TraitSites,
-) -> BTreeMap<NodeId, Body> {
-    let mut out: BTreeMap<NodeId, Body> = BTreeMap::new();
-    for ((node, block), site) in sites {
-        let (Some((n2, generics)), Some(&i)) = (site.unique(), by_node.get(node)) else {
+) -> TraitPlan {
+    let mut eligible: BTreeMap<NodeId, BTreeSet<usize>> = BTreeMap::new();
+    for ((node, block), site) in &sites.by_block {
+        let Some(&i) = by_node.get(node) else {
             continue;
         };
-        let Some(&j) = by_node.get(n2) else {
-            continue;
-        };
-        if !(graph.recursive[i] && graph.recursive[j] && graph.comp[i] == graph.comp[j]) {
-            continue;
-        }
-        let body = out.entry(*node).or_insert_with(|| bodies[i].clone());
-        if let Some(TerminatorKind::Call { callee, .. }) = body
-            .blocks
-            .get_mut(*block)
-            .and_then(|bb| bb.terminator.as_mut())
-            .map(|x| &mut x.kind)
-            && matches!(callee, Callee::TraitMethod { .. })
-        {
-            *callee = Callee::Fn {
-                node: *n2,
-                generics: generics.clone(),
-            };
+        let known = !site.unknown && site.targets.iter().all(|(n, _)| by_node.contains_key(n));
+        let on_cycle = site.targets.iter().any(|(n, _)| {
+            by_node.get(n).is_some_and(|&j| {
+                graph.recursive[i] && graph.recursive[j] && graph.comp[i] == graph.comp[j]
+            })
+        });
+        if known && on_cycle {
+            eligible.entry(*node).or_default().insert(*block);
         }
     }
-    out
+    let mut plan = TraitPlan::default();
+    for (node, blocks) in eligible {
+        let Some(&i) = by_node.get(&node) else {
+            continue;
+        };
+        let mut body = bodies[i].clone();
+        for &block in &blocks {
+            if let Some(target) = sites
+                .by_block
+                .get(&(node, block))
+                .and_then(TraitSite::unique)
+            {
+                call_directly(&mut body, block, target);
+            }
+        }
+        let multi: Vec<usize> = blocks
+            .iter()
+            .copied()
+            .filter(|b| {
+                sites
+                    .by_block
+                    .get(&(node, *b))
+                    .is_some_and(|s| s.unique().is_none())
+            })
+            .collect();
+        if !multi.is_empty() {
+            let mut sets: Vec<Vec<(usize, Target)>> = Vec::new();
+            for (_, choice) in sites.by_instance.range((node, 0)..=(node, usize::MAX)) {
+                let set: Vec<(usize, Target)> = choice
+                    .iter()
+                    .filter(|(b, _)| multi.contains(b))
+                    .cloned()
+                    .collect();
+                if !set.is_empty() && !sets.contains(&set) {
+                    sets.push(set);
+                }
+            }
+            if sets.len() > MAX_TARGET_SETS {
+                plan.over.insert(node, sets.len());
+            } else if !sets.is_empty() {
+                for set in &sets {
+                    let mut copy = body.clone();
+                    for (block, target) in set {
+                        call_directly(&mut copy, *block, target);
+                    }
+                    plan.copies.push(copy);
+                }
+                plan.covered.extend(multi.iter().map(|b| (node, *b)));
+            }
+        }
+        plan.bodies.insert(node, body);
+    }
+    plan
 }
 
 /// Đồ thị gọi ở mức NÚT HÀM sau khi gộp instance: `recursive[i]` nút `i` có instance nằm trong chu trình; `comp[i]` số hiệu thành phần
@@ -1421,6 +1507,7 @@ fn instance_graph(
     escaped: &BTreeSet<NodeId>,
     contracts: &BTreeMap<NodeId, Vec<&Body>>,
     sites: &mut TraitSites,
+    covered: &BTreeSet<(NodeId, usize)>,
 ) -> Option<NodeGraph> {
     use gt_types::Ty;
     if FORCE_CONSERVATIVE.load(std::sync::atomic::Ordering::SeqCst) {
@@ -1643,7 +1730,7 @@ fn instance_graph(
                             }
                             // đích phụ thuộc kiểu chưa biết: không đổi lời gọi này
                             if let Some(site) = site {
-                                sites.entry(site).or_default().unknown = true;
+                                sites.by_block.entry(site).or_default().unknown = true;
                             }
                             continue;
                         }
@@ -1653,16 +1740,21 @@ fn instance_graph(
                         let ga: Vec<Ty> = generics.iter().map(&sub).collect();
                         let (n2, a2) = t.db.resolve_trait_method(*trait_def, *member, &st, &ga)?;
                         if let Some(site) = site {
-                            let targets = &mut sites.entry(site).or_default().targets;
+                            let targets = &mut sites.by_block.entry(site).or_default().targets;
                             let one = (n2, a2.clone());
                             if !targets.contains(&one) {
-                                targets.push(one);
+                                targets.push(one.clone());
                             }
+                            sites
+                                .by_instance
+                                .entry((node, k))
+                                .or_default()
+                                .push((block, one));
                         }
                         if by_node.contains_key(&n2) {
                             let j = add((n2, a2), &mut idx, &mut list)?;
                             if !DROP_TRAIT_EDGES.load(std::sync::atomic::Ordering::SeqCst) {
-                                edges[k].push((j, true));
+                                edges[k].push((j, !site.is_some_and(|s| covered.contains(&s))));
                             }
                         }
                     }
@@ -2033,11 +2125,11 @@ fn check_recursive_calls(
     per_body: &mut [BodyReport],
     prover: &mut (dyn Prover + Send),
 ) -> Vec<(NodeId, (u32, u32))> {
-    let index: BTreeMap<NodeId, usize> = bodies
-        .iter()
-        .enumerate()
-        .map(|(i, b)| (b.node, i))
-        .collect();
+    // đỉnh của một hàm là thân ĐẦU TIÊN của nó (bản sao ADR-M8-34 dùng chung đỉnh)
+    let mut index: BTreeMap<NodeId, usize> = BTreeMap::new();
+    for (i, b) in bodies.iter().enumerate() {
+        index.entry(b.node).or_insert(i);
+    }
     let mut failed: Vec<(NodeId, (u32, u32))> = Vec::new();
     // (thân gọi, vị trí trong `judged`, phán quyết `≤`, các đích)
     let mut kept: Vec<(usize, usize, Judged, Vec<usize>)> = Vec::new();
@@ -2083,7 +2175,8 @@ fn check_recursive_calls(
                         && matches!(w.status, Status::Discharged { .. })
                         && !targets.is_empty() =>
                 {
-                    adj[i].extend(targets.iter().copied());
+                    let from = index.get(&b.node).copied().unwrap_or(i);
+                    adj[from].extend(targets.iter().copied());
                     kept.push((i, k, w.clone(), targets));
                 }
                 _ => failed.push((strict.node, strict.ob.span)),
@@ -2093,7 +2186,8 @@ fn check_recursive_calls(
     let comp = sccs(bodies.len(), &adj);
     for (i, k, weak, targets) in kept {
         // cạnh i → j nằm trên chu trình cạnh giữ ⇔ i, j cùng thành phần liên thông mạnh của đồ thị cạnh giữ (gồm i = j)
-        if targets.iter().any(|&j| comp[i] == comp[j]) {
+        let from = index.get(&bodies[i].node).copied().unwrap_or(i);
+        if targets.iter().any(|&j| comp[from] == comp[j]) {
             failed.push((weak.node, weak.ob.span));
         } else {
             per_body[i].judged[k] = weak;
@@ -2103,7 +2197,9 @@ fn check_recursive_calls(
 }
 
 /// Dưới số thân này thì chạy tuần tự (tạo luồng không đáng).
-const PARALLEL_MIN_BODIES: usize = 64;
+// Ngưỡng thấp hơn các pass khác (64): thân vào đây đều có vòng lặp hay đệ quy nên mỗi thân đắt; `std` có ít hơn 64 thân như vậy và chạy tuần tự
+// chiếm phần lớn thời gian `check` của chương trình nhỏ.
+const PARALLEL_MIN_BODIES: usize = 16;
 
 pub use gt_oblig::driver::ProverFactory;
 
@@ -2245,24 +2341,35 @@ pub fn check_termination_with(
             contracts.entry(b.sig_node).or_default().push(b);
         }
     }
-    let mut sites = TraitSites::new();
-    let first = instance_graph(t, &bodies, &by_node, &escaped, &contracts, &mut sites);
-    // ADR-M8-33: lời gọi trait nằm trên chu trình mà MỌI instance của thân gọi đều trỏ tới đúng một phương thức là lời gọi thẳng tới
-    // phương thức đó: đổi trên bản sao (chỉ của M8) để M7 sinh nghĩa vụ giảm biến thể, rồi dựng lại đồ thị.
-    let rewritten: BTreeMap<NodeId, Body> = first
+    let mut sites = TraitSites::default();
+    let none = BTreeSet::new();
+    let first = instance_graph(
+        t, &bodies, &by_node, &escaped, &contracts, &mut sites, &none,
+    );
+    // ADR-M8-33/34: lời gọi trait trên chu trình mà mọi đích đã biết được đổi thành gọi thẳng trên bản sao (chỉ của M8) để M7 sinh nghĩa vụ
+    // giảm biến thể, rồi dựng lại đồ thị.
+    let plan = first
         .as_ref()
-        .map(|g| unique_trait_targets(&bodies, &by_node, g, &sites))
+        .map(|g| plan_trait_calls(&bodies, &by_node, g, &sites))
         .unwrap_or_default();
     let bodies: Vec<&Body> = bodies
         .iter()
-        .map(|b| rewritten.get(&b.node).unwrap_or(*b))
+        .map(|b| plan.bodies.get(&b.node).unwrap_or(*b))
         .collect();
-    let graph = if rewritten.is_empty() {
+    let graph = if plan.bodies.is_empty() {
         first
     } else {
         // gom lại trên đồ thị cuối: lời gọi đã đổi không còn là lời gọi trait, phần còn lại dùng cho lời báo E0703
-        sites.clear();
-        instance_graph(t, &bodies, &by_node, &escaped, &contracts, &mut sites)
+        sites = TraitSites::default();
+        instance_graph(
+            t,
+            &bodies,
+            &by_node,
+            &escaped,
+            &contracts,
+            &mut sites,
+            &plan.covered,
+        )
     };
     let graph = graph.unwrap_or_else(|| {
         CONSERVATIVE_FALLBACKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -2303,7 +2410,7 @@ pub fn check_termination_with(
                 "E0703",
                 b.node,
                 b.span,
-                format!("`{}` đệ quy qua giá trị hàm hoặc phương thức trait: không kiểm được biến thể giảm; khai báo hiệu ứng `div` nếu cố ý{}", b.key, several_targets_note(&bodies, &by_node, &graph, &sites, i)),
+                format!("`{}` đệ quy qua giá trị hàm hoặc phương thức trait: không kiểm được biến thể giảm; khai báo hiệu ứng `div` nếu cố ý{}", b.key, several_targets_note(&bodies, &by_node, &graph, &sites, &plan, i)),
             ));
         }
     }
@@ -2718,7 +2825,28 @@ pub fn check_termination_with(
         }
     }
     // lời gọi đệ quy
-    for (node, span) in check_recursive_calls(&bodies, &mut info, &mut per_body, prover) {
+    // ADR-M8-34: hàm có nhiều bộ đích: nghĩa vụ của lời gọi đệ quy lấy từ các bản sao (mỗi bộ một bản), không lấy từ thân gốc còn lời gọi
+    // trait. Kiểm chung một đồ thị cạnh giữ theo HÀM nên vòng đi chéo giữa các bản cũng bị thấy.
+    let base = bodies.len();
+    let mut checked = bodies.clone();
+    let mut copy_info = info.clone();
+    // bản sao chỉ để lấy nghĩa vụ của lời gọi: vòng lặp của nó đã được kiểm trên thân gốc, không sinh lại nghĩa vụ vòng
+    for copy in &plan.copies {
+        copy_info.loops.remove(&copy.key);
+        let Some(&i) = by_node.get(&copy.node) else {
+            continue;
+        };
+        per_body[i].judged.retain(|j| !is_recursive_call(j));
+        if info.scc.contains_key(&copy.node) {
+            let mut rep = analyze_body(copy, &copy_info, prover);
+            retry_with_named_call_results(copy, &copy_info, prover, &mut rep);
+            checked.push(copy);
+            per_body.push(rep);
+        }
+    }
+    let failed = check_recursive_calls(&checked, &mut info, &mut per_body, prover);
+    per_body.truncate(base);
+    for (node, span) in failed {
         bag.push(mk(
             t,
             "E0702",
