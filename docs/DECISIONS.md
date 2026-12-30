@@ -2061,3 +2061,20 @@ từ local gốc chỉ qua `*` và trường; đụng chỗ chứa nó (cả str
 **Quyết định:** mỗi instance của thân gọi chọn đích cho mọi lời gọi trait trong thân. M8 gom các bộ đích khác nhau và thêm một bản thân cho mỗi bộ (đúng như thân đơn hình hoá của instance đó), chỉ để sinh nghĩa vụ biến thể của lời gọi đệ quy. Thân gốc vẫn dùng cho vòng lặp. Trần 16 bộ đích mỗi hàm; vượt trần thì E0703, lời báo nêu số bộ và tên đích.
 **Đúng đắn:** (1) mỗi instance có đúng một bộ đích nên được một bản sao kiểm đúng nó, cần mọi instance đã biết đích (như ADR-M8-33). (2) Cạnh giữ nguyên biến thể được gộp theo HÀM, không theo bản, nên vòng đi chéo giữa các bản (A → B → A) vẫn bị thấy; gộp như thế chỉ bảo thủ hơn đồ thị instance. (3) Không đổi mọi lời gọi về riêng đích nằm trên vòng: phân tích sẽ dùng `⊲` của impl đó cho lời gọi có thể chạy impl khác.
 **Giá:** mỗi bộ đích phân tích thân gọi thêm một lần (và một lần lượt `≤`), tối đa 16 lần cho một hàm.
+
+## ADR-M8-35 — `&!*p` chỉ sống trong một lời gọi (2026-12-30; FB-REBORROW-1)
+
+**Bối cảnh.** M7 bỏ biến trường của mọi local bị mượn `&!` ở bất kỳ đâu trong thân. Một hàm nhận `p: &!Parser`, gọi một hàm con với `p` rồi quét `⟳ p.pos < p.len`, bị E0701, kể cả khi lời gọi đứng sau vòng.
+
+**Quyết định.** Chỉ trong gt-term, chỉ khi cách thường thất bại (`havoc.rs`): nếu mọi mượn `&!` của `p` thoả các điều kiện dưới, phân tích một bản thân trong đó các mượn đó không còn tính là bí danh và `p` bị quên (`StorageLive`) ngay sau mỗi lời gọi nhận nó. Không giả định gì về hàm được gọi: lời gọi nằm trong vòng vẫn làm vòng bị từ chối.
+
+Giả định và chỗ kiểm (test `reborrow_call.rs`):
+1. Tham chiếu chết khi lời gọi xong: kiểu trả về, mọi đối số khác, đối số kiểu và kiểu được trỏ tới không chứa `&!`, con trỏ thô, giá trị hàm hay tham số kiểu; hàm được gọi là hàm tên (không phải lời gọi trait).
+2. Mượn là một biến tạm, được gán đúng một lần và nhắc đúng một lần nữa, làm đối số.
+3. Với `p` là tham chiếu, chỉ tái mượn phần được trỏ (`&!*p`, `&!p.f`), không bao giờ `&!p`: con trỏ không đổi đích.
+4. `p` là struct hoặc `&!` struct. Số nguyên và lát không áp dụng (phân tích đệ quy coi tham số không bị mượn là giữ giá trị lúc vào).
+5. Một mượn `&!` không đạt thì cả `p` giữ cách cũ.
+
+**Đo.** 20.000 chương trình ngẫu nhiên, 6.533 được nhận, không cái nào chạy không dừng. Cài lỗi "không quên" thì bộ sinh bắt 174/2.000; cài "chỉ quên sau lời gọi đầu tiên" bắt 41/2.000. 5.068 chương trình trong kho: phán quyết không đổi.
+
+**Còn lại.** `s ≔ p.src; ⟳ i < s.len()` vẫn bị từ chối, cả khi không có lời gọi (hạn chế riêng). Lời gọi trong vòng cần hậu điều kiện nói được "không đổi `p.len`, không lùi `p.pos`": chưa có.

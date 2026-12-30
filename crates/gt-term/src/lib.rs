@@ -9,6 +9,7 @@
 //! `⟳ x in a..b` / `⟳ x in &xs` hữu hạn và tự giảm nên không cần biến thể. Đệ quy: SCC của đồ thị gọi; mỗi hàm trong SCC đệ quy cần
 //! `↓` (hoặc `div`) và mỗi lời gọi trong SCC phải thoả `v_callee(đối số) < v_caller(tham số)` và `0 ≤ v_callee(đối số)`.
 mod flag_exit;
+mod havoc;
 mod split;
 
 mod drain;
@@ -2714,6 +2715,7 @@ pub fn check_termination_with(
     let mut proved = drained;
     let mut split_reports: BTreeMap<String, Option<(BodyReport, BTreeSet<u32>)>> = BTreeMap::new();
     let mut flag_reports: BTreeMap<String, Option<(BodyReport, BTreeSet<u32>)>> = BTreeMap::new();
+    let mut havoc_reports: BTreeMap<String, Option<BodyReport>> = BTreeMap::new();
     for (key, head, node, span, inferred) in &loop_nodes {
         let rep = per_body.iter().find(|r| &r.key == key);
         let judged: Vec<_> = rep
@@ -2759,6 +2761,16 @@ pub fn check_termination_with(
                 Some((analyze_body(&body, &info, prover), heads))
             });
             ok = matches!(rep, Some((r, heads)) if heads.contains(head) && all_discharged(r, *head, *inferred));
+        }
+        // ADR-M8-35: CHỈ khi vẫn thất bại: mượn `&!` chỉ sống trong một lời gọi thì quên tại chỗ gọi thay vì bỏ theo dõi cả hàm.
+        if !ok && let Some(b) = bodies.iter().find(|b| &b.key == key) {
+            let rep = havoc_reports.entry(key.clone()).or_insert_with(|| {
+                let body = havoc::forget_at_calls(t, b)?;
+                let mut rep = analyze_body(&body, &info, prover);
+                retry_with_named_call_results(&body, &info, prover, &mut rep);
+                Some(rep)
+            });
+            ok = matches!(rep, Some(r) if all_discharged(r, *head, *inferred));
         }
         if ok {
             proved += 1;

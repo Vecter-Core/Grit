@@ -2006,3 +2006,7 @@ là sự kiện theo luồng, mất khi local bị ghi hay bị mượn ghi, và
 ## FB-ORLEN-1 — vòng `∨` đọc `.len()` trong thân bị từ chối oan (2026-12-30, ĐÃ SỬA)
 `⟳ i < a.len() ∨ j < b.len() { … ⎇ i < a.len() … }` (vòng trộn của merge sort) bị E0701/E0702. Gốc: ADR-M8-14 chép khối thân theo từng đường vào mà giữ tên biến tạm, nên tạm `&*a` bị "gán hai lần", M7 không còn coi nó là cùng lát với `a`, mỗi lần đọc `a.len()` thành một độ dài riêng. Sửa trong `gt-term/src/split.rs`: tạm chỉ sống trong vùng chép được đặt tên mới ở mỗi bản. Test: `gt-term/tests/or_split.rs`. Lời gợi ý thêm ở f33e3bbd được bỏ vì không còn đúng.
 Giới hạn còn lại: một hàm chứa từ khoảng 8 vòng trộn trở lên vẫn có vòng bị bác (trần biến của zone).
+
+## FB-REBORROW-1 — Gọi một hàm với `&!` làm mất biến trường trong cả hàm (2026-12-30; từ chối oan)
+
+`ƒ f(p: &!P) { g(p); ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; } }` bị E0701, kể cả khi `g` rỗng hay đứng sau vòng. Gốc: M7 bỏ biến trường của local bị mượn `&!` ở bất kỳ đâu (`analysis.rs`, `aliased`). Sửa trong gt-term cho nghĩa vụ dừng (ADR-M8-35). M7 (bỏ kiểm tra lúc chạy) vẫn mất theo dõi như cũ.
