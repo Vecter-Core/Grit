@@ -792,13 +792,9 @@ fn variable_step_hint(tx: &Tx<'_>, cond: &Expr) -> String {
             }) {
                 continue;
             }
-            let d = match name {
-                Some(n) => n,
-                None => "d",
-            };
-            let bind = match name {
-                Some(_) => String::new(),
-                None => "đặt bước vào một biến `d ≔ …;` rồi ".to_string(),
+            let (d, bind) = match name {
+                Some(n) => (n, ""),
+                None => ("d", "đặt bước vào một biến `d ≔ …;` rồi "),
             };
             return format!(
                 "; biến đếm tiến bằng một bước không phải hằng, bộ kiểm cần thấy bước ấy lớn hơn 0: {bind}thêm `∧ {d} > 0` vào điều kiện, hoặc `⎇ {d} == 0 {{ ⊠; }}` trước phép cộng/trừ"
