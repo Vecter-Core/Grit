@@ -127,6 +127,9 @@ pub struct Interp<'a> {
     pub loop_log: Vec<(String, u32, Vec<V>, u64, u64)>,
     /// NGHIÊN CỨU R7 bước 3: đếm lần gọi thân (chỉ tăng khi `loop_trace` khác rỗng).
     pub loop_calls: u64,
+    /// Chỗ abort đầu tiên (`Assert` sai hoặc `core::abort`): nút và vị trí nguồn, để `gritc run` thông dịch báo tệp:dòng:cột.
+    /// Chỉ để BÁO; không đổi kết quả chạy.
+    pub abort_at: Option<SourceInfo>,
 }
 
 enum Flow {
@@ -163,6 +166,7 @@ impl<'a> Interp<'a> {
             loop_trace: BTreeMap::new(),
             loop_log: Vec::new(),
             loop_calls: 0,
+            abort_at: None,
         }
     }
 
@@ -435,6 +439,7 @@ impl<'a> Interp<'a> {
                     }
                     Ok(V::Bool(_)) => {
                         self.asserts.push((b.key.clone(), cur.0, false));
+                        self.abort_at = self.abort_at.or(Some(t.source));
                         return Flow::Abort(kind.name().to_string());
                     }
                     Ok(o) => return Flow::Bug(format!("assert trên {o:?}")),
@@ -531,6 +536,7 @@ impl<'a> Interp<'a> {
                     let Some(cb) = self.mir.bodies.iter().find(|x| x.node == node) else {
                         let k = self.mir.keys.get(&node).cloned().unwrap_or_default();
                         if k.ends_with("core::abort") {
+                            self.abort_at = self.abort_at.or(Some(t.source));
                             return Flow::Abort("abort".to_string());
                         }
                         if k.ends_with("core::exit") {

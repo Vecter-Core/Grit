@@ -2,7 +2,7 @@
 //! đối số, đọc đầu vào, gọi cổng và ánh xạ mã thoát. Không có đối số ẩn, không cấu hình ngầm.
 use crate::pipeline::{CheckResult, Fault, Options, check};
 use crate::render::{Phase, human_report, json_report};
-use crate::runner::{RunReport, run_main, write_package};
+use crate::runner::{RunReport, run_main_located, write_package};
 use crate::verdict::{RunEnd, check_exit_code, run_exit_code};
 use gt_oblig::driver::Checks;
 use gt_resolve::SourceInput;
@@ -485,6 +485,7 @@ fn cmd_run(cli: &Cli) -> i32 {
     if let Err(e) = crate::runner::find_main(&art.obl.bodies) {
         return usage_err(&e);
     }
+    let mut site = None;
     let rr = if cli.backend == Backend::Llvm {
         match run_llvm(&art, &mut res, cli) {
             Ok(r) => {
@@ -494,7 +495,9 @@ fn cmd_run(cli: &Cli) -> i32 {
             Err(code) => return code,
         }
     } else {
-        run_main(art)
+        let (r, _, at) = run_main_located(art, crate::runner::FUEL);
+        site = at;
+        r
     };
     let exit = run_exit_code(&rr.end);
     if cli.json {
@@ -509,10 +512,15 @@ fn cmd_run(cli: &Cli) -> i32 {
                 res.backend,
                 rr.value.as_deref().unwrap_or("()")
             ),
-            RunEnd::Aborted(k) => eprintln!(
-                "chương trình abort: {k} (mã thoát {exit}, backend: {})",
-                res.backend
-            ),
+            RunEnd::Aborted(k) => {
+                eprintln!(
+                    "chương trình abort: {k} (mã thoát {exit}, backend: {})",
+                    res.backend
+                );
+                if let Some(at) = site.as_ref().and_then(|s| source_position(&res.sources, s)) {
+                    eprintln!("  tại {at}");
+                }
+            }
             RunEnd::Limit => eprintln!(
                 "bộ chạy tham chiếu hết giới hạn (nhiên liệu/độ sâu); chương trình chưa kết thúc (mã thoát {exit})"
             ),
@@ -789,6 +797,20 @@ pub fn main(args: Vec<String>) -> i32 {
         "lsp" => crate::lsp::run(),
         other => usage_err(&format!("lệnh lạ `{other}`")),
     }
+}
+
+/// `tệp:dòng:cột` của một [`crate::runner::AbortSite`]; `None` nếu tệp không nằm trong đầu vào (prelude).
+fn source_position(
+    sources: &[(String, String)],
+    site: &crate::runner::AbortSite,
+) -> Option<String> {
+    let (name, text) = sources.iter().find(|(n, _)| *n == site.0)?;
+    // tệp dài quá `u32` không qua được trình nạp nguồn, nên nhánh này không đạt tới: chỉ mất dòng "tại …"
+    let Ok(file) = gt_span::SourceFile::new(name.clone(), text.clone()) else {
+        return None;
+    };
+    let at = file.line_col(site.1)?;
+    Some(format!("{name}:{}:{}", at.line, at.col))
 }
 
 #[cfg(test)]
