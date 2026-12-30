@@ -10,6 +10,7 @@
 //! `↓` (hoặc `div`) và mỗi lời gọi trong SCC phải thoả `v_callee(đối số) < v_caller(tham số)` và `0 ≤ v_callee(đối số)`.
 mod flag_exit;
 mod havoc;
+mod saturate;
 mod scaled;
 mod split;
 
@@ -839,7 +840,7 @@ fn loop_position_hint(tx: &Tx<'_>, cond: &Expr) -> String {
                 if let Some((_, name)) = mut_struct_params(tx.t, tx.body).find(|(p, _)| *p == l)
                     && lent
                 {
-                    return position_hint(name);
+                    return position_hint(name) + COUNT_HINT;
                 }
             }
             ExprKind::Call { callee, .. } => work.push(callee),
@@ -860,6 +861,8 @@ fn inferred_hint(shape: &str, around_inner: bool) -> String {
     }
     s
 }
+
+const COUNT_HINT: &str = ". Vòng lặp còn đếm lượt được bằng một cận thật: `μleft ≔ <cận>;` trước vòng (số phần tử còn lại, hay độ dài nguồn), điều kiện thêm `∧ left > 0usize`, viết `↓ left`, và trên mọi đường qua thân `left ← left - 1usize;`";
 
 const COMPUTED_HINT: &str = "; một vế của điều kiện là phép tính trên biến (vd `n + k`, `2u32 * n`), bộ kiểm không giữ được cận từ vế đó qua vòng lặp: nếu nó không đổi trong thân, đặt `m ≔ <vế đó>;` trước vòng rồi so với `m`. Nếu vế đó chứa chính biến đếm (`i + k <= n`), chuyển phần còn lại sang vế kia: kiểm `k <= n`, đặt `m ≔ n - k;` trước vòng rồi viết `i <= m`";
 
@@ -2898,6 +2901,7 @@ pub fn check_termination_with(
     let mut flag_reports: BTreeMap<String, Option<(BodyReport, BTreeSet<u32>)>> = BTreeMap::new();
     let mut havoc_reports: BTreeMap<String, Option<BodyReport>> = BTreeMap::new();
     let mut scaled_reports: BTreeMap<String, Option<BodyReport>> = BTreeMap::new();
+    let mut saturate_reports: BTreeMap<String, Option<BodyReport>> = BTreeMap::new();
     for (key, head, node, span, inferred) in &loop_nodes {
         let rep = per_body.iter().find(|r| &r.key == key);
         let judged: Vec<_> = rep
@@ -2960,6 +2964,19 @@ pub fn check_termination_with(
                 let body = match havoc::forget_at_calls(t, b) {
                     Some(h) => scaled::bound_products(&h),
                     None => scaled::bound_products(b),
+                }?;
+                let mut rep = analyze_body(&body, &info, prover);
+                retry_with_named_call_results(&body, &info, prover, &mut rep);
+                Some(rep)
+            });
+            ok = matches!(rep, Some(r) if all_discharged(r, *head, *inferred));
+        }
+        // ADR-M8-37: CHỈ khi vẫn thất bại: viết `a +^ b` không dấu thành đúng định nghĩa của nó (kèm cách quên của ADR-M8-35 nếu áp được).
+        if !ok && let Some(b) = bodies.iter().find(|b| &b.key == key) {
+            let rep = saturate_reports.entry(key.clone()).or_insert_with(|| {
+                let body = match havoc::forget_at_calls(t, b) {
+                    Some(h) => saturate::expand_saturating_add(&h),
+                    None => saturate::expand_saturating_add(b),
                 }?;
                 let mut rep = analyze_body(&body, &info, prover);
                 retry_with_named_call_results(&body, &info, prover, &mut rep);

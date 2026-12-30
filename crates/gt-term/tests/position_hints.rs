@@ -62,3 +62,17 @@ fn each_variant_hint_names_a_form_that_is_accepted() {
         assert!(messages(good).is_empty(), "cách được nhắc bị bác: {good}");
     }
 }
+
+/// Vòng đưa `&!` struct cho lời gọi: lời nhắc chỉ cách đếm bằng cận thật, và viết đúng như thế thì được nhận.
+#[test]
+fn a_loop_over_a_lent_struct_is_told_to_count_down_a_real_bound() {
+    const R: &str =
+        "▢ R { len: usize }\nƒ pop(r: &!R) ! ∅ { ⎇ r.len > 0usize { r.len ← r.len - 1usize; } }\n";
+    let bad = format!("{R}ƒ f(r: &!R) ! ∅ {{ ⟳ r.len > 0usize {{ pop(r); }} }}");
+    let good = format!(
+        "{R}ƒ f(r: &!R) ! ∅ {{ μleft ≔ r.len; ⟳ r.len > 0usize ∧ left > 0usize ↓ left {{ pop(r); left ← left - 1usize; }} }}"
+    );
+    let m = messages(&bad);
+    assert!(m.contains("`μleft ≔ <cận>;`"), "{m}");
+    assert!(messages(&good).is_empty(), "cách được nhắc bị bác: {good}");
+}

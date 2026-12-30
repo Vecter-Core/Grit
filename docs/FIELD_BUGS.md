@@ -2023,3 +2023,7 @@ Giới hạn còn lại: một hàm chứa từ khoảng 8 vòng trộn trở l�
 ## FB-FIELDCOPY-1 — `q ≔ n.pos` (bất biến) từ kết quả lời gọi làm mất phép canh (2026-12-30, CHƯA sửa; từ chối oan)
 
 `n ≔ one(pos); q ≔ n.pos; ⎇ q <= pos { ⊠; } pos ← q;` bị E0701; khai `μq` hoặc phân rã `(v, q) ≔ …` thì được nhận. So thẳng `n.pos <= pos` cũng bị bác.
+
+## FB-SATSTEP-1 — bước `m ← m +^ p` dưới một cận bị từ chối oan (2026-12-30)
+
+`μm ≔ p *^ p; ⟳ m < c.len() { c[m] ← true; m ← m +^ p; }` bị E0701, và lời nhắc lại chỉ sang độ dài lát. Gốc: M7 không giữ được "tổng bão hoà lớn hơn số hạng". Sửa trong gt-term cho nghĩa vụ dừng (ADR-M8-37).

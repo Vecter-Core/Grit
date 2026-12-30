@@ -2090,3 +2090,13 @@ Giả định: phép nhân abort khi tràn (không `*%`, `*|`); kiểu không d�
 **Đo.** Bộ sinh bắt cả ba lỗi cài cố ý (`<` thay `≤`: 8 ca treo trên 1.500; bỏ điều kiện `k ≥ 1`: 19 trên 1.200; bỏ điều kiện không dấu: 3 trên 1.200).
 
 **Còn lại.** `i < s.len() / 2` và hằng ở dạng khác (`i << 1`) không đụng tới.
+
+## ADR-M8-37 — `a +^ b` không dấu viết thành định nghĩa của nó cho nghĩa vụ dừng (2026-12-30; FB-SATSTEP-1)
+
+**Bối cảnh.** Vòng sàng `⟳ m < c.len() { c[m] ← true; m ← m +^ p; }` bị E0701: M7 chỉ giữ một khoảng cho tổng bão hoà, không giữ `m mới > m`.
+
+**Quyết định.** Chỉ trong gt-term, chỉ khi các cách trước thất bại (`saturate.rs`): trong bản thân riêng của M8, `t ← a +^ b` không dấu thành `⎇ a ≤ MAX − b { t ← a + b } ⇝ { t ← MAX }`; nhánh cộng có đúng hình "kiểm tràn rồi chép" của `a + b`. `t` được cấp biến miền.
+
+Giả định duy nhất: đó là định nghĩa của `+^` không dấu, `MAX` theo độ rộng kiểu (usize 64 bit, `semantics.md` §1). Chỉ thêm rẽ nhánh, không bỏ đường chạy nào. Kiểu có dấu, `-^`, `*^` không đụng tới.
+
+**Đo.** `saturating_step.rs` giữ ca phải bác (bước 0, `<=` tới cận trên, có dấu, `-^`, bước bị ghi qua tham chiếu). Bộ sinh chương trình u8: 8.000 chương trình, 485 được nhận mới so với bản trước, không vòng nào treo; lỗi cài (đảo hai nhánh) cho 33 ca treo trên 1.500.
