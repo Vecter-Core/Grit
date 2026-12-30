@@ -779,3 +779,20 @@ crates/gt-term/src/lib.rs	1699	is_some_and	AN TOÀN		ADR-M8-34: thiếu thì kh�
 crates/gt-term/src/lib.rs	2120	unwrap_or	AN TOÀN		ADR-M8-33/34: không có mục thì dùng chính thân gốc hoặc chỉ số của thân đó; thân không đổi giữ cạnh gián tiếp, vẫn E0703	let from = index.get(&b.node).copied().unwrap_or(i);
 crates/gt-term/src/lib.rs	2131	unwrap_or	AN TOÀN		ADR-M8-33/34: không có mục thì dùng chính thân gốc hoặc chỉ số của thân đó; thân không đổi giữ cạnh gián tiếp, vẫn E0703	let from = index.get(&bodies[i].node).copied().unwrap_or(i);
 crates/gt-term/src/lib.rs	2297	unwrap_or	AN TOÀN		ADR-M8-33/34: không có mục thì dùng chính thân gốc hoặc chỉ số của thân đó; thân không đổi giữ cạnh gián tiếp, vẫn E0703	.map(|b| plan.bodies.get(&b.node).unwrap_or(*b))
+crates/gt-term/src/havoc.rs	45	is_some_and	AN TOÀN		ADR-M8-35: không đúng dạng thì local không được quên tại chỗ gọi, giữ cách cũ (fail-closed)	matches!(ty, Ty::Adt(def, _) if t.db.adts.get(def).is_some_and(|a| matches!(a.kind, AdtKind::Struct(_))))
+crates/gt-term/src/havoc.rs	104	_ =>	AN TOÀN		ADR-M8-35: các terminator còn lại (Goto/Return/Unreachable) không nhắc biến tạm	_ => {}
+crates/gt-term/src/havoc.rs	129	_ =>	AN TOÀN		ADR-M8-35: không đúng dạng thì local không được quên tại chỗ gọi, giữ cách cũ (fail-closed)	_ => None,
+crates/gt-term/src/havoc.rs	140	_ =>	AN TOÀN		ADR-M8-35: không đúng dạng thì local không được quên tại chỗ gọi, giữ cách cũ (fail-closed)	_ => p.projection.is_empty() && plain(t, ty, &mut Vec::new()),
+crates/gt-term/src/havoc.rs	174	_ =>	AN TOÀN		ADR-M8-35: không đúng dạng thì local không được quên tại chỗ gọi, giữ cách cũ (fail-closed)	_ => None,
+crates/gt-term/src/havoc.rs	186	_ =>	AN TOÀN		ADR-M8-35: không đúng dạng thì local không được quên tại chỗ gọi, giữ cách cũ (fail-closed)	_ => None,
+crates/gt-term/src/havoc.rs	191	_ =>	AN TOÀN		ADR-M8-35: không đúng dạng thì local không được quên tại chỗ gọi, giữ cách cũ (fail-closed)	_ => *entry = None,
+crates/gt-term/src/lib.rs	634	is_some_and	AN TOÀN		Chỉ chọn lời nhắc, hoặc chỉ đoán thêm ứng viên biến thể vẫn phải qua đủ kiểm tra (ADR-M8-36); không đổi điều kiện nhận	.is_some_and(|l| tx.body.locals[l.index()].mutable)
+crates/gt-term/src/lib.rs	640	_ =>	AN TOÀN		Chỉ chọn lời nhắc, hoặc chỉ đoán thêm ứng viên biến thể vẫn phải qua đủ kiểm tra (ADR-M8-36); không đổi điều kiện nhận	_ => "",
+crates/gt-term/src/lib.rs	981	_ =>	AN TOÀN		Chỉ chọn lời nhắc, hoặc chỉ đoán thêm ứng viên biến thể vẫn phải qua đủ kiểm tra (ADR-M8-36); không đổi điều kiện nhận	_ => None,
+crates/gt-term/src/lib.rs	1290	_ =>	AN TOÀN		Chỉ chọn lời nhắc, hoặc chỉ đoán thêm ứng viên biến thể vẫn phải qua đủ kiểm tra (ADR-M8-36); không đổi điều kiện nhận	_ => None,
+crates/gt-term/src/lib.rs	1410	_ =>	AN TOÀN		Chỉ chọn lời nhắc, hoặc chỉ đoán thêm ứng viên biến thể vẫn phải qua đủ kiểm tra (ADR-M8-36); không đổi điều kiện nhận	_ => None,
+crates/gt-term/src/lib.rs	1806	_ =>	AN TOÀN		Chỉ chọn lời nhắc, hoặc chỉ đoán thêm ứng viên biến thể vẫn phải qua đủ kiểm tra (ADR-M8-36); không đổi điều kiện nhận	_ => {}
+crates/gt-term/src/lib.rs	2341	_ =>	AN TOÀN		Chỉ chọn lời nhắc, hoặc chỉ đoán thêm ứng viên biến thể vẫn phải qua đủ kiểm tra (ADR-M8-36); không đổi điều kiện nhận	_ => None,
+crates/gt-term/src/lib.rs	2489	_ =>	AN TOÀN		Chỉ chọn lời nhắc, hoặc chỉ đoán thêm ứng viên biến thể vẫn phải qua đủ kiểm tra (ADR-M8-36); không đổi điều kiện nhận	_ => {}
+crates/gt-term/src/lib.rs	3061	is_some_and	AN TOÀN		Chỉ chọn lời nhắc, hoặc chỉ đoán thêm ứng viên biến thể vẫn phải qua đủ kiểm tra (ADR-M8-36); không đổi điều kiện nhận	.is_some_and(|x| x.source.node == node)
+crates/gt-term/src/scaled.rs	18	_ =>	AN TOÀN		ADR-M8-36: không có thừa số hằng thì không thêm sự kiện (fail-closed)	_ => return None,
