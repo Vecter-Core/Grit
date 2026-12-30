@@ -38,6 +38,9 @@ class Floors(unittest.TestCase):
     def test_borrow_diff_fails_when_gritc_rejects_everything(self):
         self.assertNotEqual(self.tool(0, "borrow_rustc_diff.py", self.gritc, "60", "1").returncode, 0)
 
+    def test_borrow_overwrite_diff_fails_when_gritc_rejects_everything(self):
+        self.assertEqual(self.tool(0, "borrow_overwrite_diff.py", self.gritc, "30", "0").returncode, 1)
+
     def test_diff_fuzz_fails_when_gritc_rejects_nearly_everything(self):
         self.assertEqual(self.tool(1, "diff_fuzz.py", "flow", "--count", "200", "--llvm-every", "0", "--gritc", self.gritc).returncode, 2)
 

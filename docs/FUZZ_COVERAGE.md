@@ -63,3 +63,6 @@ Lô `mutref` 1 500 và `llvm_diff` 1 500 quá hạn thời gian nên chạy lạ
 
 ## `gritc fmt` (đợt dò 2026-12-27, chạy tay, không nằm trong CI)
 Đầu vào: mọi `.gt` của repo cộng 834 chương trình từ `diff_fuzz`/`arith_oracle`, sau khi định dạng một lần thì chèn chú thích (`//`, `///`), đổi khoảng trắng, xuống dòng, CRLF. Kiểm trên khoảng 3.500 tệp: định dạng hai lần ra cùng kết quả, tập mã `check` không đổi, mỗi chú thích giữ đúng số token đứng trước (không tính `(` `)` `,` `;`), tệp bị từ chối không bị ghi. Không thấy lỗi. Đối chứng: cài lỗi dời chú thích dòng riêng sang token sau thì bị bắt. Chưa phủ: cách viết ASCII thay ký hiệu (chỉ thử thưa), so AST trực tiếp (đã có trong `gt-fmt/tests`).
+
+## `borrow_overwrite_diff` (2026-12-30)
+Đích: ghi đè một trường hay cả biến trong khi đang có khoản mượn. Đối chứng bằng hai lỗi cài vào `gt-borrowck`, 1 000 hạt từ 0: bản đúng nhận cùng rustc 646 chương trình, không nghi sót; lỗi thứ nhất bắt 4 ca, lỗi thứ hai 2 ca. Hai lỗi đó lọt qua 600 chương trình của `borrow_rustc_diff`. Chạy tay, không nằm trong CI.
