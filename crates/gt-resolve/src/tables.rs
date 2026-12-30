@@ -1006,7 +1006,17 @@ impl Tables {
                 } else {
                     String::new()
                 };
-                let msg = format!("`{path}` không có thành viên `{name}`{how}{hint}");
+                // tệp `core.gt` của người dùng che module `core` của prelude, kể cả trong thư viện
+                let d = &self.defs[container.index()];
+                let shadow = if d.kind == DefKind::Module
+                    && path == "core"
+                    && d.file != crate::prelude::prelude_file()
+                {
+                    "; `core` ở đây là tệp `core.gt` của chương trình, nó che module `core` có sẵn: đổi tên tệp đó"
+                } else {
+                    ""
+                };
+                let msg = format!("`{path}` không có thành viên `{name}`{how}{hint}{shadow}");
                 if let Some(d) = self.mk("E0201", file, span, msg) {
                     self.push("E0201", d.with_span_label("không tìm thấy"), site);
                 }

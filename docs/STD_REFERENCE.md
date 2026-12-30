@@ -309,7 +309,7 @@
 ### `▦ core`
 
 - `ƒ abort(msg: &str) → ! ! {div}`
-  - hiệu ứng: `{div}`; abort: luôn abort (mã 70) kèm thông điệp
+  - hiệu ứng: `{div}`; abort: luôn abort (mã 70); chuỗi `msg` hiện KHÔNG được in ra
 - `ƒ exit(code: u32) → ! ! {div}`
   - hiệu ứng: `{div}`; abort: không bao giờ trả về; thoát CÓ KIỂM SOÁT với `min(code, 255)` (không phải abort)
 - `ƒ f64_from_bits(b: u64) → f64 ! ∅` — bitcast u64 → f64 (mẫu bit IEEE-754; mọi mẫu hợp lệ, kể cả NaN/±∞/dưới chuẩn)
@@ -358,17 +358,17 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ is_ascii_ws(c: u8) → bool ! ∅` — ký tự khoảng trắng ASCII: ` `, `\t`, `\n`, `\r`
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ fmt_u64(buf_: &![u8; 24], n: u64) → usize ! ∅` — các chữ số thập phân của `n` căn PHẢI trong `buf_` (24 byte); trả chỉ số bắt đầu (0 ở đầu không in; n = 0 ⇒ một chữ số `0`)
+- `ƒ fmt_u64(buf: &![u8; 24], n: u64) → usize ! ∅` — các chữ số thập phân của `n` căn PHẢI trong `buf` (24 byte); trả chỉ số bắt đầu (0 ở đầu không in; n = 0 ⇒ một chữ số `0`)
   - hiệu ứng: `∅`; abort: không (`buf` 24 byte đủ cho mọi u64)
-- `ƒ fmt_i64(buf_: &![u8; 24], n: i64) → usize ! ∅` — như `fmt_u64` nhưng có dấu `-` cho số âm (`i64::MIN` đúng)
+- `ƒ fmt_i64(buf: &![u8; 24], n: i64) → usize ! ∅` — như `fmt_u64` nhưng có dấu `-` cho số âm (`i64::MIN` đúng)
   - hiệu ứng: `∅`; abort: không
-- `ƒ fmt_hex(buf_: &![u8; 24], n: u64) → usize ! ∅` — 16 chữ số hex (chữ thường) của `n` căn phải trong `buf_`; trả chỉ số bắt đầu (n = 0 ⇒ một chữ số `0`)
+- `ƒ fmt_hex(buf: &![u8; 24], n: u64) → usize ! ∅` — 16 chữ số hex (chữ thường) của `n` căn phải trong `buf`; trả chỉ số bắt đầu (n = 0 ⇒ một chữ số `0`)
   - hiệu ứng: `∅`; abort: không
 - `ƒ split_once<'a>(s: &'a str, sep: &str) → Option<(&'a str, &'a str)> ! ∅` — tách tại lần xuất hiện ĐẦU TIÊN của `sep` (không rỗng hay rỗng): `Some((trước, sau))`, không có ⇒ `None`. `sep` rỗng ⇒ `Some(("", s))`.
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ abs_i64(x: i64) → Option<i64> ! ∅` — số học kiểm tràn không abort
   - hiệu ứng: `∅`; abort: không (trả `None` cho `i64::MIN`)
-- `ƒ pow_u64(base_: u64, exp_: u32) → Option<u64> ! ∅`
+- `ƒ pow_u64(base: u64, exp: u32) → Option<u64> ! ∅`
   - hiệu ứng: `∅`; abort: không (trả `None` khi tràn)
 - `ƒ bn_zero(a: &![u32; 40]) ! ∅` — Số lớn không dấu cố định 40 limb u32 (little-endian) = 1280 bit, trên mảng `[u32; 40]`. Đủ cho thuật toán Dragon4 của f64: mô phỏng số nguyên Python trên MỌI số mũ (mantissa 0, 1, 2^52−1, ngẫu nhiên) cho tối đa 1082 bit kể cả nhân 10 mỗi vòng. Mọi phép TOÀN PHẦN: bit tràn quá 1280 bị bỏ (không xảy ra với đầu vào của `fmt_f64`; không là abort). Vòng lặp luôn có `↓` và hàm nhỏ (zone ≤ 24 biến).
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
@@ -404,15 +404,15 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ dr_shortest(ds: &![u8; 24], m0: u64, mi: u64, pl: u64, e: i64, incl: bool) → (usize, i64) ! ∅` — chữ số ngắn nhất của m0·2^e với khoảng [v − mi·2^e, v + pl·2^e] (đóng nếu `incl`): chữ số ASCII vào `ds`; trả (số chữ số, k) với v ≈ 0.d1d2… · 10^k. Đòi m0 > 0.
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ f64_put(buf_: &![u8; 32], p: usize, ds: &[u8; 24], a: usize, b: usize) → usize ! ∅` — chép `ds[a..b]` vào `buf_` từ vị trí `p`; trả vị trí mới
+- `ƒ f64_put(buf: &![u8; 32], p: usize, ds: &[u8; 24], a: usize, b: usize) → usize ! ∅` — chép `ds[a..b]` vào `buf` từ vị trí `p`; trả vị trí mới
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ f64_fill(buf_: &![u8; 32], p: usize, c: u8, cnt: usize) → usize ! ∅` — `c` lặp `cnt` lần
+- `ƒ f64_fill(buf: &![u8; 32], p: usize, c: u8, cnt: usize) → usize ! ∅` — `c` lặp `cnt` lần
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ f64_put_exp(buf_: &![u8; 32], p: usize, ex: i64) → usize ! ∅` — số mũ thập phân của dạng khoa học: dấu `-` nếu âm, rồi các chữ số (V4-30: độ lớn `(−(ex+1)) + 1` như `fmt_i64` ⇒ đúng cả với `i64::MIN`). Cần tối đa 20 ô từ `p`
+- `ƒ f64_put_exp(buf: &![u8; 32], p: usize, ex: i64) → usize ! ∅` — số mũ thập phân của dạng khoa học: dấu `-` nếu âm, rồi các chữ số (V4-30: độ lớn `(−(ex+1)) + 1` như `fmt_i64` ⇒ đúng cả với `i64::MIN`). Cần tối đa 20 ô từ `p`
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ f64_layout(buf_: &![u8; 32], p0: usize, ds: &[u8; 24], n: usize, k: i64) → usize ! ∅` — bố cục của `{:?}`: k > 16 hoặc k < −3 (|x| ≥ 1e16 hoặc < 1e-4) ⇒ dạng khoa học `d.ddde±x`, ngược lại thập phân với ít nhất một chữ số sau dấu chấm
+- `ƒ f64_layout(buf: &![u8; 32], p0: usize, ds: &[u8; 24], n: usize, k: i64) → usize ! ∅` — bố cục của `{:?}`: k > 16 hoặc k < −3 (|x| ≥ 1e16 hoặc < 1e-4) ⇒ dạng khoa học `d.ddde±x`, ngược lại thập phân với ít nhất một chữ số sau dấu chấm
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ fmt_f64(buf_: &![u8; 32], x: f64) → usize ! ∅` — `x` dạng chữ như `format!("{:?}", x)` của Rust (`NaN`, `inf`, `-inf`, `0.0`, `-0.0`, `1e16`, `0.1`, `1.5e-7`, …) trong `buf_[0..len]`; trả `len` (≤ 24)
+- `ƒ fmt_f64(buf: &![u8; 32], x: f64) → usize ! ∅` — `x` dạng chữ như `format!("{:?}", x)` của Rust (`NaN`, `inf`, `-inf`, `0.0`, `-0.0`, `1e16`, `0.1`, `1.5e-7`, …) trong `buf[0..len]`; trả `len` (≤ 24)
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ dec_trim(a: &!F64Dec) ! ∅` — bỏ chữ số 0 ở cuối; không còn chữ số ⇒ dp = 0
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
@@ -524,9 +524,9 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ contains(&self, p: &[u8]) → bool ! ∅` — Lát rỗng luôn khớp.
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ find_byte(&self, from_: usize, b: u8) → Option<usize> ! ∅` — vị trí byte đầu tiên bằng `b` tại hoặc sau `from_`
+- `ƒ find_byte(&self, from: usize, b: u8) → Option<usize> ! ∅` — vị trí byte đầu tiên bằng `b` tại hoặc sau `from`
   - hiệu ứng: `∅`; abort: không (trả `None` nếu không có)
-- `ƒ find_byte_or_end(&self, from_: usize, b: u8) → usize ! ∅ ⊲ result >= from_` — vị trí byte `b` đầu tiên tại hoặc sau `from`, hoặc `max(len, from)` nếu không có. Hậu điều kiện `result >= from` cho phép vòng lặp tách dòng `⟳ pos < n ↓ n - pos { end ≔ b.find_byte_or_end(pos, 10u8); …; pos ← end + 1usize; }` được M8 chứng minh dừng
+- `ƒ find_byte_or_end(&self, from: usize, b: u8) → usize ! ∅ ⊲ result >= from` — vị trí byte `b` đầu tiên tại hoặc sau `from`, hoặc `max(len, from)` nếu không có. Hậu điều kiện `result >= from` cho phép vòng lặp tách dòng `⟳ pos < n ↓ n - pos { end ≔ b.find_byte_or_end(pos, 10u8); …; pos ← end + 1usize; }` được M8 chứng minh dừng
   - hiệu ứng: `∅`; abort: không (có hậu điều kiện `result >= from`)
 - `ƒ find(&self, p: &[u8]) → Option<usize> ! ∅` — vị trí đầu tiên của dãy `p` (mẫu rỗng ⇒ Some(0)); tìm ngây thơ O(n·m)
   - hiệu ứng: `∅`; abort: không (mẫu rỗng ⇒ `Some(0)`)
@@ -559,7 +559,7 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ trim_end(&self) → &str ! ∅`
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ field_end(&self, from_: usize, sep: u8) → usize ! ∅ ⊲ result >= from_` — cuối trường bắt đầu tại `from_`: vị trí byte `sep` đầu tiên tại/sau `from_`, hoặc `max(len, from_)`. Hậu điều kiện cho phép vòng tách trường `⟳ pos < n ↓ n - pos { e ≔ s.field_end(pos, 44u8); f ≔ s.slice(pos, e); …; pos ← e + 1usize; }` được M8 chứng minh dừng. `sep` nên là ASCII (byte < 128): cắt ở byte nối của ký tự nhiều byte ⇒ `slice` abort `slice_range` (fail-closed, không bao giờ ra `&str` hỏng)
+- `ƒ field_end(&self, from: usize, sep: u8) → usize ! ∅ ⊲ result >= from` — cuối trường bắt đầu tại `from`: vị trí byte `sep` đầu tiên tại/sau `from`, hoặc `max(len, from)`. Hậu điều kiện cho phép vòng tách trường `⟳ pos < n ↓ n - pos { e ≔ s.field_end(pos, 44u8); f ≔ s.slice(pos, e); …; pos ← e + 1usize; }` được M8 chứng minh dừng. `sep` nên là ASCII (byte < 128): cắt ở byte nối của ký tự nhiều byte ⇒ `slice` abort `slice_range` (fail-closed, không bao giờ ra `&str` hỏng)
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 
 ### `⊐ Cap<Out>`
@@ -583,7 +583,7 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `{mem}`; abort: như `Vec::push`
 - `ƒ push_f64(&!self, x: f64) ! {mem}`
   - hiệu ứng: `{mem}`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ flush_to(&!self, o: &Cap<Out>) ! {io}` — BỘ GHI ĐỆM opt-in (Kiểm kê GĐ1 2026-11-30, ROADMAP 1.2; stdout của gt-rt VẪN không đệm theo Q75): gom byte bằng `push_*` rồi ghi MỘT lần. Ghi ra stdout rồi làm rỗng bộ đệm (giữ dung lượng). Lỗi ghi ⇒ abort `io_error` như `write_bytes`; byte chưa `flush_to` KHÔNG tự ghi khi kết thúc.
+- `ƒ flush_to(&!self, o: &Cap<Out>) ! {io}` — BỘ GHI ĐỆM opt-in (Kiểm kê GĐ1 2026-11-30, ROADMAP 1.2; stdout của gt-rt VẪN không đệm theo Q75): gom byte bằng `push*` rồi ghi MỘT lần. Ghi ra stdout rồi làm rỗng bộ đệm (giữ dung lượng). Lỗi ghi ⇒ abort `io_error` như `write_bytes`; byte chưa `flush_to` KHÔNG tự ghi khi kết thúc.
   - hiệu ứng: `{io}`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 
 ### `⊐ <T: Ord + Copy> [T]`
@@ -625,7 +625,7 @@ Mặc định cho hàm không có ghi chú riêng: TOÀN PHẦN theo thiết k�
   - hiệu ứng: `∅`; abort: không
 - `ƒ place(&!self, idx0: usize) ! ∅` — đặt `ents[idx0]` vào ô trống đầu tiên của chuỗi dò (bảng luôn còn ô trống: tải < 1/2); không làm gì nếu `ents[idx0]` đã có ô (xem V4-24 dưới) V4-24: nội bộ của `insert`/`rebuild` (công khai do FREEZE) và TOÀN PHẦN + IDEMPOTENT: `cap == 0` ⇒ không làm gì; gặp ô `== idx0 + 1` (đã đặt) ⇒ dừng không ghi. Bất biến: ô chỉ bị xoá khi `rebuild` (đặt lại toàn bộ) ⇒ entry đã đặt luôn nằm trên chuỗi dò của nó TRƯỚC ô trống đầu tiên ⇒ kiểm trùng đúng; mỗi chỉ số `ents` xuất hiện ≤ 1 lần trong `slots` ⇒ số ô dùng ≤ `ents.len()` ≤ cap/2 (`insert` kiểm `(ents.len()+1)·2 > cap` trước `push`) ⇒ luôn còn ô trống. `idx0` ngoài biên ⇒ abort `index` (lớn tiếng).
   - hiệu ứng: `∅`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
-- `ƒ rebuild(&!self, newcap_: usize) ! {mem}` — dựng lại với `newcap_` ô: bỏ entry đã xoá, rồi đặt lại mọi entry sống
+- `ƒ rebuild(&!self, newcap: usize) ! {mem}` — dựng lại với `newcap` ô: bỏ entry đã xoá, rồi đặt lại mọi entry sống
   - hiệu ứng: `{mem}`; abort: toàn phần theo thiết kế (xem mặc định ở trên)
 - `ƒ insert(&!self, k: K, v: V) ! {mem}` — thêm hoặc ghi đè
   - hiệu ứng: `{mem}`; abort: nếu cấp phát arena thất bại (bảng nở khi cần)

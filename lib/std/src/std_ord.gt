@@ -2,43 +2,43 @@
 // Thứ tự: `Ordering` Less < Equal < Greater; `Option` None < Some; `Result` Ok < Err (thứ tự khai báo biến thể, như Rust); tuple và lát: TỪ ĐIỂN
 // (lát: so từng phần tử tới độ dài ngắn hơn, rồi so độ dài). Mọi impl đệ quy THEO KIỂU (không theo hàm) nên M8 (E0703) chấp nhận.
 
-ƒ ord_rank(o: &Ordering) → u8 ! ∅ { ⌥ o { Ordering::Less ↦ 0u8, Ordering::Equal ↦ 1u8, Ordering::Greater ↦ 2u8 } }
+ƒ ord_rank(o_: &Ordering) → u8 ! ∅ { ⌥ o_ { Ordering::Less ↦ 0u8, Ordering::Equal ↦ 1u8, Ordering::Greater ↦ 2u8 } }
 
 ⊐ Ord for Ordering {
-  ƒ cmp(&self, o: &Self) → Ordering ! ∅ { ord_rank(self).cmp(&ord_rank(o)) }
+  ƒ cmp(&self, o_: &Self) → Ordering ! ∅ { ord_rank(self).cmp(&ord_rank(o_)) }
 }
 
 ⊐ <T: Ord> Ord for Option<T> {
-  ƒ cmp(&self, o: &Self) → Ordering ! ∅ {
+  ƒ cmp(&self, o_: &Self) → Ordering ! ∅ {
     ⌥ self {
-      Some(a) ↦ ⌥ o { Some(b) ↦ a.cmp(b), None ↦ Ordering::Greater },
-      None ↦ ⌥ o { Some(_) ↦ Ordering::Less, None ↦ Ordering::Equal }
+      Some(a_) ↦ ⌥ o_ { Some(b_) ↦ a_.cmp(b_), None ↦ Ordering::Greater },
+      None ↦ ⌥ o_ { Some(_) ↦ Ordering::Less, None ↦ Ordering::Equal }
     }
   }
 }
 
 ⊐ <T: Ord, E: Ord> Ord for Result<T, E> {
-  ƒ cmp(&self, o: &Self) → Ordering ! ∅ {
+  ƒ cmp(&self, o_: &Self) → Ordering ! ∅ {
     ⌥ self {
-      Ok(a) ↦ ⌥ o { Ok(b) ↦ a.cmp(b), Err(_) ↦ Ordering::Less },
-      Err(a) ↦ ⌥ o { Ok(_) ↦ Ordering::Greater, Err(b) ↦ a.cmp(b) }
+      Ok(a_) ↦ ⌥ o_ { Ok(b_) ↦ a_.cmp(b_), Err(_) ↦ Ordering::Less },
+      Err(a_) ↦ ⌥ o_ { Ok(_) ↦ Ordering::Greater, Err(b_) ↦ a_.cmp(b_) }
     }
   }
 }
 
 ⊐ <A: Ord, B: Ord> Ord for (A, B) {
-  ƒ cmp(&self, o: &Self) → Ordering ! ∅ {
-    ⌥ self { (a, b) ↦ ⌥ o { (c, d) ↦ ⌥ a.cmp(c) { Ordering::Equal ↦ b.cmp(d), r ↦ r } } }
+  ƒ cmp(&self, o_: &Self) → Ordering ! ∅ {
+    ⌥ self { (a_, b_) ↦ ⌥ o_ { (c_, d_) ↦ ⌥ a_.cmp(c_) { Ordering::Equal ↦ b_.cmp(d_), r_ ↦ r_ } } }
   }
 }
 
 ⊐ <A: Ord, B: Ord, C: Ord> Ord for (A, B, C) {
-  ƒ cmp(&self, o: &Self) → Ordering ! ∅ {
+  ƒ cmp(&self, o_: &Self) → Ordering ! ∅ {
     ⌥ self {
-      (a, b, c) ↦ ⌥ o {
-        (d, e, f) ↦ ⌥ a.cmp(d) {
-          Ordering::Equal ↦ ⌥ b.cmp(e) { Ordering::Equal ↦ c.cmp(f), r ↦ r },
-          r ↦ r
+      (a_, b_, c_) ↦ ⌥ o_ {
+        (d_, e_, f_) ↦ ⌥ a_.cmp(d_) {
+          Ordering::Equal ↦ ⌥ b_.cmp(e_) { Ordering::Equal ↦ c_.cmp(f_), r_ ↦ r_ },
+          r_ ↦ r_
         }
       }
     }
@@ -47,25 +47,25 @@
 
 // lát: từ điển. Vòng `⟳ i < m ↓ m - i`: `i` tăng 1 mỗi lượt hoặc nhảy tới `m` khi đã có kết quả ⇒ biến thể `m - i` giảm thật.
 ⊐ <T: Ord> Ord for [T] {
-  ƒ cmp(&self, o: &Self) → Ordering ! ∅ {
-    na ≔ self.len();
-    nb ≔ o.len();
-    m ≔ ⎇ na < nb { na } ⇝ { nb };
-    μi ≔ 0usize;
-    μres ≔ Ordering::Equal;
-    ⟳ i < m ↓ m - i {
-      ⌥ self[i].cmp(&o[i]) {
-        Ordering::Equal ↦ { i ← i + 1; },
-        r ↦ { res ← r; i ← m; }
+  ƒ cmp(&self, o_: &Self) → Ordering ! ∅ {
+    na_ ≔ self.len();
+    nb_ ≔ o_.len();
+    m_ ≔ ⎇ na_ < nb_ { na_ } ⇝ { nb_ };
+    μi_ ≔ 0usize;
+    μres_ ≔ Ordering::Equal;
+    ⟳ i_ < m_ ↓ m_ - i_ {
+      ⌥ self[i_].cmp(&o_[i_]) {
+        Ordering::Equal ↦ { i_ ← i_ + 1; },
+        r_ ↦ { res_ ← r_; i_ ← m_; }
       }
     }
-    ⌥ res {
-      Ordering::Equal ↦ na.cmp(&nb),
-      r ↦ r
+    ⌥ res_ {
+      Ordering::Equal ↦ na_.cmp(&nb_),
+      r_ ↦ r_
     }
   }
 }
 
 ⊐ <'a> Ord for Text<'a> {
-  ƒ cmp(&self, o: &Self) → Ordering ! ∅ { self.as_bytes().cmp(o.as_bytes()) }
+  ƒ cmp(&self, o_: &Self) → Ordering ! ∅ { self.as_bytes().cmp(o_.as_bytes()) }
 }

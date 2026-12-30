@@ -254,6 +254,9 @@ impl<'t> Walker<'t> {
                 if kind == FILE_MODULE {
                     let file = self.t.fname(f);
                     prior_label = format!("đầu tệp `{file}`: tên tệp là tên module `{name}`");
+                    msg.push_str(&format!(
+                        "; đổi tên {what}, hoặc nếu dòng này nằm trong gói phụ thuộc thì đổi tên tệp `{file}` (vd `{name}_mod.gt`)"
+                    ));
                 }
                 self.err_with("E0205", span, msg, "tên mới", (f, s), &prior_label);
                 false

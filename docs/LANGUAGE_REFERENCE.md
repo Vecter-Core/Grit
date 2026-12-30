@@ -1408,7 +1408,7 @@ Tại thời điểm viết, tài liệu này ghi hành vi thật của `gritc`.
 - `==`/`≠` cho số nguyên, `bool`, `char`, `&str`, tuple, `Option`/`Result`, struct/enum có `⊐ Eq` (so cấu trúc, 2026-11-30); `&T`, lát/mảng, tham số kiểu: `E0301`. **Né:** `*a == *b`, `[u8]::equals`, `cmp(..).is_eq()` cho kiểu `Ord`.
 - Hàm của prelude không có thân (bodiless) nên không bổ sung được bằng Grit trong `lib/core`; hàm mới đặt trong `lib/std` (gói Rig `std`).
 - Mỗi lần sửa mã của gói Rig phải `rig lock` rồi mới `rig build/run`; rig từ chối khi lệch.
-- **D7 cấm biến/tham số cục bộ trùng TÊN MODULE (tên tệp `.gt`) ở bất kỳ gói nào** trong đồ thị (không gian tên phẳng): nếu tệp của bạn là `base.gt` mà thư viện `std` có biến cục bộ `base` thì `E0205` trỏ vào `std.gt`. `lib/std` giảm nhẹ bằng hậu tố `_`; nếu vẫn gặp, **đổi tên tệp của bạn** (`base.gt` → `base_util.gt`).
+- **D7 cấm biến/tham số cục bộ trùng TÊN MODULE (tên tệp `.gt`) ở bất kỳ gói nào** trong đồ thị (không gian tên phẳng): một gói phụ thuộc có biến cục bộ trùng tên tệp của bạn thì `E0205` trỏ vào gói đó, **đổi tên tệp của bạn** (`base.gt` → `base_mod.gt`). `lib/std` đặt đuôi `_` cho mọi biến và tham số nên không đụng. Đừng đặt tệp là `core.gt`: nó che module `core` có sẵn.
 - Khác: không có `Ord` cài sẵn trong prelude (người dùng tự `⊐ Ord for X`; `lib/std` cài cho các kiểu thường dùng, không cho `f64`, `str`, `&[T]`, `u128/i128`); `map`/`and_then` chỉ nhận con trỏ hàm `! ∅`; `Text` dựng rồi đóng băng (muốn nhiều chuỗi sống độc lập cần Arena riêng); `Vec<Vec<T>>`/`Vec<Text>` là `E0318`; `⌥` trên `u128` luôn cần `_`.
 
 ---

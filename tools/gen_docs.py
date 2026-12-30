@@ -65,7 +65,7 @@ ABORTS = {
     "bor": "không",
     "bxor": "không",
     "bnot": "không",
-    "core::abort": "luôn abort (mã 70) kèm thông điệp",
+    "core::abort": "luôn abort (mã 70); chuỗi `msg` hiện KHÔNG được in ra",
     "core::exit": "không bao giờ trả về; thoát CÓ KIỂM SOÁT với `min(code, 255)` (không phải abort)",
     "core::f64_from_bits": "không",
     "core::fuel_left": "abort `fuel_exhausted` nếu `n == 0` (M7 xoá nếu chứng minh được)",
@@ -378,13 +378,18 @@ HEADER = """# STD_REFERENCE — tham chiếu thư viện chuẩn (SINH TỰ Đ�
 """
 
 
+def plain_names(s):
+    """Tên tham số/biến trong `lib/std` mang đuôi `_` để tên tệp của người dùng không đụng D7; tài liệu in tên không đuôi."""
+    return re.sub(r"(?<![\w.:])([a-z](?:[a-z0-9_]*[a-z0-9])?)_(?![\w(])", r"\1", s)
+
+
 def generate():
     pre = parse(os.path.join(ROOT, "lib", "core", "prelude.gt"))
     std = parse(os.path.join(ROOT, "lib", "std", "src", "std.gt"))
     out = [HEADER.rstrip("\n"), "", "## Prelude (lib/core/prelude.gt)", ""]
     out += render_items(pre, ABORTS, "(chưa ghi)")
     out += ["## Gói `std` (lib/std/src/std.gt)", "", f"Mặc định cho hàm không có ghi chú riêng: {STD_ABORT_DEFAULT}", ""]
-    out += render_items(std, STD_ABORTS, "toàn phần theo thiết kế (xem mặc định ở trên)")
+    out += [plain_names(s) for s in render_items(std, STD_ABORTS, "toàn phần theo thiết kế (xem mặc định ở trên)")]
     return "\n".join(out).rstrip("\n") + "\n"
 
 

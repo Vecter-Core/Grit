@@ -9,8 +9,8 @@
     ⌥ self { Ordering::Less ↦ Ordering::Greater, Ordering::Equal ↦ Ordering::Equal, Ordering::Greater ↦ Ordering::Less }
   }
   // `a.cmp(b).then(c.cmp(d))`: nếu bằng thì lấy `o`
-  ƒ then(self, o: Ordering) → Ordering ! ∅ {
-    ⌥ self { Ordering::Equal ↦ o, Ordering::Less ↦ Ordering::Less, Ordering::Greater ↦ Ordering::Greater }
+  ƒ then(self, o_: Ordering) → Ordering ! ∅ {
+    ⌥ self { Ordering::Equal ↦ o_, Ordering::Less ↦ Ordering::Less, Ordering::Greater ↦ Ordering::Greater }
   }
   ƒ is_lt(self) → bool ! ∅ { ⌥ self { Ordering::Less ↦ true, _ ↦ false } }
   ƒ is_eq(self) → bool ! ∅ { ⌥ self { Ordering::Equal ↦ true, _ ↦ false } }
@@ -21,38 +21,38 @@
 // `is_some`/`unwrap` là intrinsic của prelude (unwrap đòi ⊳ is_some, FB-6: KHÔNG nới E0902). Các hàm dưới khớp mẫu qua tham chiếu (ADR-040) hoặc theo giá trị.
 ⊐ <T> Option<T> {
   ƒ is_none(&self) → bool ! ∅ { ⌥ self { Some(_) ↦ false, None ↦ true } }
-  ƒ unwrap_or(self, d: T) → T ! ∅ { ⌥ self { Some(v) ↦ v, None ↦ d } }
-  ƒ map<U>(self, f: ƒ(T) → U ! ∅) → Option<U> ! ∅ { ⌥ self { Some(v) ↦ Some(f(v)), None ↦ None } }
-  ƒ and_then<U>(self, f: ƒ(T) → Option<U> ! ∅) → Option<U> ! ∅ { ⌥ self { Some(v) ↦ f(v), None ↦ None } }
-  ƒ or(self, o: Option<T>) → Option<T> ! ∅ { ⌥ self { Some(v) ↦ Some(v), None ↦ o } }
-  ƒ ok_or<E>(self, e: E) → Result<T, E> ! ∅ { ⌥ self { Some(v) ↦ Ok(v), None ↦ Err(e) } }
+  ƒ unwrap_or(self, d_: T) → T ! ∅ { ⌥ self { Some(v_) ↦ v_, None ↦ d_ } }
+  ƒ map<U>(self, f_: ƒ(T) → U ! ∅) → Option<U> ! ∅ { ⌥ self { Some(v_) ↦ Some(f_(v_)), None ↦ None } }
+  ƒ and_then<U>(self, f_: ƒ(T) → Option<U> ! ∅) → Option<U> ! ∅ { ⌥ self { Some(v_) ↦ f_(v_), None ↦ None } }
+  ƒ or(self, o_: Option<T>) → Option<T> ! ∅ { ⌥ self { Some(v_) ↦ Some(v_), None ↦ o_ } }
+  ƒ ok_or<E>(self, e_: E) → Result<T, E> ! ∅ { ⌥ self { Some(v_) ↦ Ok(v_), None ↦ Err(e_) } }
 }
 
 // ---------------------------------------------------------------- Result
 ⊐ <T, E> Result<T, E> {
   ƒ is_ok(&self) → bool ! ∅ { ⌥ self { Ok(_) ↦ true, Err(_) ↦ false } }
   ƒ is_err(&self) → bool ! ∅ { ⌥ self { Ok(_) ↦ false, Err(_) ↦ true } }
-  ƒ unwrap_or(self, d: T) → T ! ∅ { ⌥ self { Ok(v) ↦ v, Err(_) ↦ d } }
-  ƒ map<U>(self, f: ƒ(T) → U ! ∅) → Result<U, E> ! ∅ { ⌥ self { Ok(v) ↦ Ok(f(v)), Err(e) ↦ Err(e) } }
-  ƒ map_err<F>(self, f: ƒ(E) → F ! ∅) → Result<T, F> ! ∅ { ⌥ self { Ok(v) ↦ Ok(v), Err(e) ↦ Err(f(e)) } }
-  ƒ and_then<U>(self, f: ƒ(T) → Result<U, E> ! ∅) → Result<U, E> ! ∅ { ⌥ self { Ok(v) ↦ f(v), Err(e) ↦ Err(e) } }
-  ƒ ok(self) → Option<T> ! ∅ { ⌥ self { Ok(v) ↦ Some(v), Err(_) ↦ None } }
-  ƒ err(self) → Option<E> ! ∅ { ⌥ self { Ok(_) ↦ None, Err(e) ↦ Some(e) } }
+  ƒ unwrap_or(self, d_: T) → T ! ∅ { ⌥ self { Ok(v_) ↦ v_, Err(_) ↦ d_ } }
+  ƒ map<U>(self, f_: ƒ(T) → U ! ∅) → Result<U, E> ! ∅ { ⌥ self { Ok(v_) ↦ Ok(f_(v_)), Err(e_) ↦ Err(e_) } }
+  ƒ map_err<F>(self, f_: ƒ(E) → F ! ∅) → Result<T, F> ! ∅ { ⌥ self { Ok(v_) ↦ Ok(v_), Err(e_) ↦ Err(f_(e_)) } }
+  ƒ and_then<U>(self, f_: ƒ(T) → Result<U, E> ! ∅) → Result<U, E> ! ∅ { ⌥ self { Ok(v_) ↦ f_(v_), Err(e_) ↦ Err(e_) } }
+  ƒ ok(self) → Option<T> ! ∅ { ⌥ self { Ok(v_) ↦ Some(v_), Err(_) ↦ None } }
+  ƒ err(self) → Option<E> ! ∅ { ⌥ self { Ok(_) ↦ None, Err(e_) ↦ Some(e_) } }
 }
 
 // ---------------------------------------------------------------- min / max theo Ord (bên trái khi bằng ⇒ ổn định, như `std::cmp::min`/`max` của Rust: min lấy a khi bằng, max lấy b khi bằng)
-◈ ƒ min<T: Ord + Copy>(a: T, b: T) → T ! ∅ { ⌥ b.cmp(&a) { Ordering::Less ↦ b, _ ↦ a } }
-◈ ƒ max<T: Ord + Copy>(a: T, b: T) → T ! ∅ { ⌥ b.cmp(&a) { Ordering::Less ↦ a, _ ↦ b } }
+◈ ƒ min<T: Ord + Copy>(a_: T, b_: T) → T ! ∅ { ⌥ b_.cmp(&a_) { Ordering::Less ↦ b_, _ ↦ a_ } }
+◈ ƒ max<T: Ord + Copy>(a_: T, b_: T) → T ! ∅ { ⌥ b_.cmp(&a_) { Ordering::Less ↦ a_, _ ↦ b_ } }
 
 // Giá trị nhỏ hơn của hai số i64. Trả ngay ở mỗi nhánh để giữ sự kiện so sánh khi chứng minh.
-◈ ƒ min_i64(a: i64, b: i64) → i64 ! ∅ ⊲ result <= a ∧ result <= b ∧ (result == a ∨ result == b) { ⎇ a < b { ⏎ a; } ⇝ { ⏎ b; } }
-◈ ƒ max_i64(a: i64, b: i64) → i64 ! ∅ ⊲ result >= a ∧ result >= b ∧ (result == a ∨ result == b) { ⎇ a > b { ⏎ a; } ⇝ { ⏎ b; } }
-◈ ƒ min_u64(a: u64, b: u64) → u64 ! ∅ ⊲ result <= a ∧ result <= b ∧ (result == a ∨ result == b) { ⎇ a < b { ⏎ a; } ⇝ { ⏎ b; } }
-◈ ƒ max_u64(a: u64, b: u64) → u64 ! ∅ ⊲ result >= a ∧ result >= b ∧ (result == a ∨ result == b) { ⎇ a > b { ⏎ a; } ⇝ { ⏎ b; } }
-◈ ƒ min_usize(a: usize, b: usize) → usize ! ∅ ⊲ result <= a ∧ result <= b ∧ (result == a ∨ result == b) { ⎇ a < b { ⏎ a; } ⇝ { ⏎ b; } }
-◈ ƒ max_usize(a: usize, b: usize) → usize ! ∅ ⊲ result >= a ∧ result >= b ∧ (result == a ∨ result == b) { ⎇ a > b { ⏎ a; } ⇝ { ⏎ b; } }
-◈ ƒ min_i32(a: i32, b: i32) → i32 ! ∅ ⊲ result <= a ∧ result <= b ∧ (result == a ∨ result == b) { ⎇ a < b { ⏎ a; } ⇝ { ⏎ b; } }
-◈ ƒ max_i32(a: i32, b: i32) → i32 ! ∅ ⊲ result >= a ∧ result >= b ∧ (result == a ∨ result == b) { ⎇ a > b { ⏎ a; } ⇝ { ⏎ b; } }
+◈ ƒ min_i64(a_: i64, b_: i64) → i64 ! ∅ ⊲ result <= a_ ∧ result <= b_ ∧ (result == a_ ∨ result == b_) { ⎇ a_ < b_ { ⏎ a_; } ⇝ { ⏎ b_; } }
+◈ ƒ max_i64(a_: i64, b_: i64) → i64 ! ∅ ⊲ result >= a_ ∧ result >= b_ ∧ (result == a_ ∨ result == b_) { ⎇ a_ > b_ { ⏎ a_; } ⇝ { ⏎ b_; } }
+◈ ƒ min_u64(a_: u64, b_: u64) → u64 ! ∅ ⊲ result <= a_ ∧ result <= b_ ∧ (result == a_ ∨ result == b_) { ⎇ a_ < b_ { ⏎ a_; } ⇝ { ⏎ b_; } }
+◈ ƒ max_u64(a_: u64, b_: u64) → u64 ! ∅ ⊲ result >= a_ ∧ result >= b_ ∧ (result == a_ ∨ result == b_) { ⎇ a_ > b_ { ⏎ a_; } ⇝ { ⏎ b_; } }
+◈ ƒ min_usize(a_: usize, b_: usize) → usize ! ∅ ⊲ result <= a_ ∧ result <= b_ ∧ (result == a_ ∨ result == b_) { ⎇ a_ < b_ { ⏎ a_; } ⇝ { ⏎ b_; } }
+◈ ƒ max_usize(a_: usize, b_: usize) → usize ! ∅ ⊲ result >= a_ ∧ result >= b_ ∧ (result == a_ ∨ result == b_) { ⎇ a_ > b_ { ⏎ a_; } ⇝ { ⏎ b_; } }
+◈ ƒ min_i32(a_: i32, b_: i32) → i32 ! ∅ ⊲ result <= a_ ∧ result <= b_ ∧ (result == a_ ∨ result == b_) { ⎇ a_ < b_ { ⏎ a_; } ⇝ { ⏎ b_; } }
+◈ ƒ max_i32(a_: i32, b_: i32) → i32 ! ∅ ⊲ result >= a_ ∧ result >= b_ ∧ (result == a_ ∨ result == b_) { ⎇ a_ > b_ { ⏎ a_; } ⇝ { ⏎ b_; } }
 
 // ================================================================ Seed 1.0 S2: Vec, byte, số (hợp nhất vào module `std` để người dùng gọi `std::…`)
 // std_vec (Seed 1.0 S2, G3): API của `Vec<'a, T>` viết bằng Grit THƯỜNG trên intrinsic `new/push/reserve/len/as_slice/as_mut_slice/truncate` của prelude.
@@ -62,75 +62,75 @@
 ⊐ <'a, T: Copy> Vec<'a, T> {
   ƒ is_empty(&self) → bool ! ∅ { self.len() == 0usize }
   // phần tử thứ `i` (None nếu ngoài biên)
-  ƒ get(&self, i: usize) → Option<T> ! ∅ {
-    s ≔ self.as_slice();
-    ⎇ i < s.len() { Some(s[i]) } ⇝ { None }
+  ƒ get(&self, i_: usize) → Option<T> ! ∅ {
+    s_ ≔ self.as_slice();
+    ⎇ i_ < s_.len() { Some(s_[i_]) } ⇝ { None }
   }
   ƒ first(&self) → Option<T> ! ∅ { self.get(0usize) }
   ƒ last(&self) → Option<T> ! ∅ {
-    n ≔ self.len();
-    ⎇ n == 0usize { None } ⇝ { self.get(n - 1usize) }
+    n_ ≔ self.len();
+    ⎇ n_ == 0usize { None } ⇝ { self.get(n_ - 1usize) }
   }
   // bỏ và trả phần tử cuối
   ƒ pop(&!self) → Option<T> ! ∅ {
-    n ≔ self.len();
-    ⎇ n == 0usize { None } ⇝ {
-      v ≔ self.as_slice()[n - 1usize];
-      self.truncate(n - 1usize);
-      Some(v)
+    n_ ≔ self.len();
+    ⎇ n_ == 0usize { None } ⇝ {
+      v_ ≔ self.as_slice()[n_ - 1usize];
+      self.truncate(n_ - 1usize);
+      Some(v_)
     }
   }
   ƒ clear(&!self) ! ∅ { self.truncate(0usize); }
   // thêm mọi phần tử của `s` vào cuối
-  ƒ extend_from_slice(&!self, s: &[T]) ! {mem} {
-    μi ≔ 0usize;
-    ⟳ i < s.len() ↓ s.len() - i {
-      self.push(s[i]);
-      i ← i + 1usize;
+  ƒ extend_from_slice(&!self, s_: &[T]) ! {mem} {
+    μi_ ≔ 0usize;
+    ⟳ i_ < s_.len() ↓ s_.len() - i_ {
+      self.push(s_[i_]);
+      i_ ← i_ + 1usize;
     }
   }
   // chèn `x` tại `min(i, len)` (dịch phần sau sang phải). Không dùng `⊳ i ≤ len`: hợp đồng trên `&!self` không kiểm được lúc chạy (E0902) nên sẽ đòi
   // chứng minh ở MỌI chỗ gọi; kẹp chỉ số làm hàm TOÀN PHẦN, không bao giờ abort
-  ƒ insert(&!self, i: usize, x: T) ! {mem} {
-    n ≔ self.len();
-    at_ ≔ ⎇ i < n { i } ⇝ { n };
-    self.push(x);
-    μj ≔ n;
-    ⟳ j > at_ ↓ j {
-      μs ≔ self.as_mut_slice();
-      s[j] ← s[j - 1usize];
-      j ← j - 1usize;
+  ƒ insert(&!self, i_: usize, x_: T) ! {mem} {
+    n_ ≔ self.len();
+    at_ ≔ ⎇ i_ < n_ { i_ } ⇝ { n_ };
+    self.push(x_);
+    μj_ ≔ n_;
+    ⟳ j_ > at_ ↓ j_ {
+      μs_ ≔ self.as_mut_slice();
+      s_[j_] ← s_[j_ - 1usize];
+      j_ ← j_ - 1usize;
     }
-    μs2 ≔ self.as_mut_slice();
-    s2[at_] ← x;
+    μs2_ ≔ self.as_mut_slice();
+    s2_[at_] ← x_;
   }
   // bỏ và trả phần tử thứ `i` (dịch phần sau sang trái); None nếu `i ≥ len`
-  ƒ remove(&!self, i: usize) → Option<T> ! ∅ {
-    n ≔ self.len();
-    ⎇ i < n {
-      v ≔ self.as_slice()[i];
-      μj ≔ i;
-      ⟳ j + 1usize < n ↓ n - j {
-        μs ≔ self.as_mut_slice();
-        s[j] ← s[j + 1usize];
-        j ← j + 1usize;
+  ƒ remove(&!self, i_: usize) → Option<T> ! ∅ {
+    n_ ≔ self.len();
+    ⎇ i_ < n_ {
+      v_ ≔ self.as_slice()[i_];
+      μj_ ≔ i_;
+      ⟳ j_ + 1usize < n_ ↓ n_ - j_ {
+        μs_ ≔ self.as_mut_slice();
+        s_[j_] ← s_[j_ + 1usize];
+        j_ ← j_ + 1usize;
       }
-      self.truncate(n - 1usize);
-      Some(v)
+      self.truncate(n_ - 1usize);
+      Some(v_)
     } ⇝ { None }
   }
 }
 
 ⊐ <'a, T: Ord + Copy> Vec<'a, T> {
-  ƒ contains(&self, x: &T) → bool ! ∅ {
-    s ≔ self.as_slice();
-    μi ≔ 0usize;
-    μfound ≔ false;
-    ⟳ i < s.len() ↓ s.len() - i {
-      ⎇ s[i].cmp(x).is_eq() { found ← true; } ⇝ { }
-      i ← i + 1usize;
+  ƒ contains(&self, x_: &T) → bool ! ∅ {
+    s_ ≔ self.as_slice();
+    μi_ ≔ 0usize;
+    μfound_ ≔ false;
+    ⟳ i_ < s_.len() ↓ s_.len() - i_ {
+      ⎇ s_[i_].cmp(x_).is_eq() { found_ ← true; } ⇝ { }
+      i_ ← i_ + 1usize;
     }
-    found
+    found_
   }
 }
 
@@ -143,164 +143,164 @@
 ◈ ⊔ ParseError { Empty, Invalid, Overflow }
 
 // ký tự khoảng trắng ASCII: ` `, `\t`, `\n`, `\r`
-◈ ƒ is_ascii_ws(c: u8) → bool ! ∅ { c == 32u8 ∨ c == 9u8 ∨ c == 10u8 ∨ c == 13u8 }
+◈ ƒ is_ascii_ws(c_: u8) → bool ! ∅ { c_ == 32u8 ∨ c_ == 9u8 ∨ c_ == 10u8 ∨ c_ == 13u8 }
 
 // các chữ số thập phân của `n` căn PHẢI trong `buf_` (24 byte); trả chỉ số bắt đầu (0 ở đầu không in; n = 0 ⇒ một chữ số `0`)
-◈ ƒ fmt_u64(buf_: &![u8; 24], n: u64) → usize ! ∅ {
-  μi ≔ 24usize;
-  μm ≔ n;
-  ⟳ i > 4usize ↓ i {
-    i ← i - 1usize;
-    buf_[i] ← 48u8 + ((m % 10u64) as u8);
-    m ← m / 10u64;
+◈ ƒ fmt_u64(buf_: &![u8; 24], n_: u64) → usize ! ∅ {
+  μi_ ≔ 24usize;
+  μm_ ≔ n_;
+  ⟳ i_ > 4usize ↓ i_ {
+    i_ ← i_ - 1usize;
+    buf_[i_] ← 48u8 + ((m_ % 10u64) as u8);
+    m_ ← m_ / 10u64;
   }
-  μstart ≔ 23usize;
-  μj ≔ 23usize;
-  ⟳ j > 4usize ↓ j {
-    j ← j - 1usize;
-    ⎇ buf_[j] != 48u8 { start ← j; } ⇝ { }
+  μstart_ ≔ 23usize;
+  μj_ ≔ 23usize;
+  ⟳ j_ > 4usize ↓ j_ {
+    j_ ← j_ - 1usize;
+    ⎇ buf_[j_] != 48u8 { start_ ← j_; } ⇝ { }
   }
-  start
+  start_
 }
 
 // như `fmt_u64` nhưng có dấu `-` cho số âm (`i64::MIN` đúng)
-◈ ƒ fmt_i64(buf_: &![u8; 24], n: i64) → usize ! ∅ {
-  ⎇ n >= 0i64 { fmt_u64(buf_, n as u64) } ⇝ {
-    mag_ ≔ ((0i64 - (n + 1i64)) as u64) + 1u64;
-    s ≔ fmt_u64(buf_, mag_);
-    ⎇ s > 0usize { buf_[s - 1usize] ← 45u8; s - 1usize } ⇝ { s }
+◈ ƒ fmt_i64(buf_: &![u8; 24], n_: i64) → usize ! ∅ {
+  ⎇ n_ >= 0i64 { fmt_u64(buf_, n_ as u64) } ⇝ {
+    mag_ ≔ ((0i64 - (n_ + 1i64)) as u64) + 1u64;
+    s_ ≔ fmt_u64(buf_, mag_);
+    ⎇ s_ > 0usize { buf_[s_ - 1usize] ← 45u8; s_ - 1usize } ⇝ { s_ }
   }
 }
 
 // 16 chữ số hex (chữ thường) của `n` căn phải trong `buf_`; trả chỉ số bắt đầu (n = 0 ⇒ một chữ số `0`)
-◈ ƒ fmt_hex(buf_: &![u8; 24], n: u64) → usize ! ∅ {
-  μi ≔ 24usize;
-  μm ≔ n;
-  ⟳ i > 8usize ↓ i {
-    i ← i - 1usize;
-    d ≔ (m % 16u64) as u8;
-    ⎇ d < 10u8 { buf_[i] ← 48u8 + d; } ⇝ { buf_[i] ← 87u8 + d; }
-    m ← m / 16u64;
+◈ ƒ fmt_hex(buf_: &![u8; 24], n_: u64) → usize ! ∅ {
+  μi_ ≔ 24usize;
+  μm_ ≔ n_;
+  ⟳ i_ > 8usize ↓ i_ {
+    i_ ← i_ - 1usize;
+    d_ ≔ (m_ % 16u64) as u8;
+    ⎇ d_ < 10u8 { buf_[i_] ← 48u8 + d_; } ⇝ { buf_[i_] ← 87u8 + d_; }
+    m_ ← m_ / 16u64;
   }
-  μstart ≔ 23usize;
-  μj ≔ 23usize;
-  ⟳ j > 8usize ↓ j {
-    j ← j - 1usize;
-    ⎇ buf_[j] != 48u8 { start ← j; } ⇝ { }
+  μstart_ ≔ 23usize;
+  μj_ ≔ 23usize;
+  ⟳ j_ > 8usize ↓ j_ {
+    j_ ← j_ - 1usize;
+    ⎇ buf_[j_] != 48u8 { start_ ← j_; } ⇝ { }
   }
-  start
+  start_
 }
 
 // phân tích chuỗi chữ số thập phân (không dấu) thành u64
-◈ ƒ parse_digits(b: &[u8]) → Result<u64, ParseError> ! ∅ {
-  ⎇ b.len() == 0usize { Err(ParseError::Empty) } ⇝ {
-    μi ≔ 0usize;
-    μbad ≔ false;
-    ⟳ i < b.len() ↓ b.len() - i {
-      c ≔ b[i];
-      ⎇ c < 48u8 ∨ c > 57u8 { bad ← true; } ⇝ { }
-      i ← i + 1usize;
+◈ ƒ parse_digits(b_: &[u8]) → Result<u64, ParseError> ! ∅ {
+  ⎇ b_.len() == 0usize { Err(ParseError::Empty) } ⇝ {
+    μi_ ≔ 0usize;
+    μbad_ ≔ false;
+    ⟳ i_ < b_.len() ↓ b_.len() - i_ {
+      c_ ≔ b_[i_];
+      ⎇ c_ < 48u8 ∨ c_ > 57u8 { bad_ ← true; } ⇝ { }
+      i_ ← i_ + 1usize;
     }
-    ⎇ bad { Err(ParseError::Invalid) } ⇝ {
-      μk ≔ 0usize;
-      μv ≔ 0u64;
-      μover ≔ false;
-      ⟳ k < b.len() ↓ b.len() - k {
-        d ≔ (b[k] - 48u8) as u64;
-        ⎇ v > 1844674407370955161u64 ∨ (v == 1844674407370955161u64 ∧ d > 5u64) { over ← true; k ← b.len(); } ⇝ {
-          v ← v * 10u64 + d;
-          k ← k + 1usize;
+    ⎇ bad_ { Err(ParseError::Invalid) } ⇝ {
+      μk_ ≔ 0usize;
+      μv_ ≔ 0u64;
+      μover_ ≔ false;
+      ⟳ k_ < b_.len() ↓ b_.len() - k_ {
+        d_ ≔ (b_[k_] - 48u8) as u64;
+        ⎇ v_ > 1844674407370955161u64 ∨ (v_ == 1844674407370955161u64 ∧ d_ > 5u64) { over_ ← true; k_ ← b_.len(); } ⇝ {
+          v_ ← v_ * 10u64 + d_;
+          k_ ← k_ + 1usize;
         }
       }
-      ⎇ over { Err(ParseError::Overflow) } ⇝ { Ok(v) }
+      ⎇ over_ { Err(ParseError::Overflow) } ⇝ { Ok(v_) }
     }
   }
 }
 
 // chỉ số của byte không-khoảng-trắng đầu tiên (len nếu không có)
-◈ ƒ first_non_ws(b: &[u8]) → usize ! ∅ {
-  n ≔ b.len();
-  μa ≔ 0usize;
-  μfirst_ ≔ n;
-  ⟳ a < n ↓ n - a {
-    ⎇ is_ascii_ws(b[a]) { a ← a + 1usize; } ⇝ { first_ ← a; a ← n; }
+◈ ƒ first_non_ws(b_: &[u8]) → usize ! ∅ {
+  n_ ≔ b_.len();
+  μa_ ≔ 0usize;
+  μfirst_ ≔ n_;
+  ⟳ a_ < n_ ↓ n_ - a_ {
+    ⎇ is_ascii_ws(b_[a_]) { a_ ← a_ + 1usize; } ⇝ { first_ ← a_; a_ ← n_; }
   }
   first_
 }
 
 // chỉ số ngay SAU byte không-khoảng-trắng cuối cùng (0 nếu không có). Luôn giảm `e` mỗi vòng (M8 không chứng minh được gán hằng làm biến thể giảm).
-◈ ƒ end_after_last_non_ws(b: &[u8]) → usize ! ∅ {
-  μe ≔ b.len();
+◈ ƒ end_after_last_non_ws(b_: &[u8]) → usize ! ∅ {
+  μe_ ≔ b_.len();
   μlast_ ≔ 0usize;
-  μfound ≔ false;
-  ⟳ e > 0usize ↓ e {
-    ⎇ ¬found ∧ ¬is_ascii_ws(b[e - 1usize]) { last_ ← e; found ← true; } ⇝ { }
-    e ← e - 1usize;
+  μfound_ ≔ false;
+  ⟳ e_ > 0usize ↓ e_ {
+    ⎇ ¬found_ ∧ ¬is_ascii_ws(b_[e_ - 1usize]) { last_ ← e_; found_ ← true; } ⇝ { }
+    e_ ← e_ - 1usize;
   }
   last_
 }
 
 ⊐ [u8] {
-  ƒ starts_with(&self, p: &[u8]) → bool ! ∅ {
-    ⎇ p.len() > self.len() { false } ⇝ {
-      μi ≔ 0usize;
-      μok ≔ true;
-      ⟳ i < p.len() ↓ p.len() - i {
-        ⎇ self[i] != p[i] { ok ← false; } ⇝ { }
-        i ← i + 1usize;
+  ƒ starts_with(&self, p_: &[u8]) → bool ! ∅ {
+    ⎇ p_.len() > self.len() { false } ⇝ {
+      μi_ ≔ 0usize;
+      μok_ ≔ true;
+      ⟳ i_ < p_.len() ↓ p_.len() - i_ {
+        ⎇ self[i_] != p_[i_] { ok_ ← false; } ⇝ { }
+        i_ ← i_ + 1usize;
       }
-      ok
+      ok_
     }
   }
-  ƒ ends_with(&self, p: &[u8]) → bool ! ∅ {
-    ⎇ p.len() > self.len() { false } ⇝ {
-      off_ ≔ self.len() - p.len();
-      μi ≔ 0usize;
-      μok ≔ true;
-      ⟳ i < p.len() ↓ p.len() - i {
-        ⎇ self[off_ + i] != p[i] { ok ← false; } ⇝ { }
-        i ← i + 1usize;
+  ƒ ends_with(&self, p_: &[u8]) → bool ! ∅ {
+    ⎇ p_.len() > self.len() { false } ⇝ {
+      off_ ≔ self.len() - p_.len();
+      μi_ ≔ 0usize;
+      μok_ ≔ true;
+      ⟳ i_ < p_.len() ↓ p_.len() - i_ {
+        ⎇ self[off_ + i_] != p_[i_] { ok_ ← false; } ⇝ { }
+        i_ ← i_ + 1usize;
       }
-      ok
+      ok_
     }
   }
   // bằng nhau từng byte (`==` KHÔNG có cho lát; dùng hàm này)
-  ƒ equals(&self, o: &[u8]) → bool ! ∅ { self.len() == o.len() ∧ self.starts_with(o) }
+  ƒ equals(&self, o_: &[u8]) → bool ! ∅ { self.len() == o_.len() ∧ self.starts_with(o_) }
   // Có ít nhất một byte b.
-  ƒ contains_byte(&self, b: u8) → bool ! ∅ { ¬self.find_byte(0usize,b).is_none() }
+  ƒ contains_byte(&self, b_: u8) → bool ! ∅ { ¬self.find_byte(0usize,b_).is_none() }
   // Lát rỗng luôn khớp.
-  ƒ contains(&self, p: &[u8]) → bool ! ∅ { ¬self.find(p).is_none() }
+  ƒ contains(&self, p_: &[u8]) → bool ! ∅ { ¬self.find(p_).is_none() }
   // vị trí byte đầu tiên bằng `b` tại hoặc sau `from_`
-  ƒ find_byte(&self, from_: usize, b: u8) → Option<usize> ! ∅ {
-    n ≔ self.len();
-    μi ≔ from_;
-    μr ≔ None;
-    ⟳ i < n ↓ n - i {
-      ⎇ self[i] == b { r ← Some(i); i ← n; } ⇝ { i ← i + 1usize; }
+  ƒ find_byte(&self, from_: usize, b_: u8) → Option<usize> ! ∅ {
+    n_ ≔ self.len();
+    μi_ ≔ from_;
+    μr_ ≔ None;
+    ⟳ i_ < n_ ↓ n_ - i_ {
+      ⎇ self[i_] == b_ { r_ ← Some(i_); i_ ← n_; } ⇝ { i_ ← i_ + 1usize; }
     }
-    r
+    r_
   }
   // vị trí byte `b` đầu tiên tại hoặc sau `from`, hoặc `max(len, from)` nếu không có. Hậu điều kiện `result >= from` cho phép vòng lặp tách dòng
   // `⟳ pos < n ↓ n - pos { end ≔ b.find_byte_or_end(pos, 10u8); …; pos ← end + 1usize; }` được M8 chứng minh dừng
-  ƒ find_byte_or_end(&self, from_: usize, b: u8) → usize ! ∅ ⊲ result >= from_ {
-    n ≔ self.len();
-    μi ≔ from_;
-    μr ≔ ⎇ from_ > n { from_ } ⇝ { n };
-    ⟳ i < n {
-      ⎇ self[i] == b { r ← i; i ← n; } ⇝ { i ← i + 1usize; }
+  ƒ find_byte_or_end(&self, from_: usize, b_: u8) → usize ! ∅ ⊲ result >= from_ {
+    n_ ≔ self.len();
+    μi_ ≔ from_;
+    μr_ ≔ ⎇ from_ > n_ { from_ } ⇝ { n_ };
+    ⟳ i_ < n_ {
+      ⎇ self[i_] == b_ { r_ ← i_; i_ ← n_; } ⇝ { i_ ← i_ + 1usize; }
     }
-    r
+    r_
   }
   // vị trí đầu tiên của dãy `p` (mẫu rỗng ⇒ Some(0)); tìm ngây thơ O(n·m)
-  ƒ find(&self, p: &[u8]) → Option<usize> ! ∅ {
-    n ≔ self.len();
-    m ≔ p.len();
-    μi ≔ 0usize;
-    μr ≔ None;
-    ⟳ i < n ↓ n - i {
-      ⎇ i + m <= n ∧ self[i..i + m].starts_with(p) { r ← Some(i); i ← n; } ⇝ { i ← i + 1usize; }
+  ƒ find(&self, p_: &[u8]) → Option<usize> ! ∅ {
+    n_ ≔ self.len();
+    m_ ≔ p_.len();
+    μi_ ≔ 0usize;
+    μr_ ≔ None;
+    ⟳ i_ < n_ ↓ n_ - i_ {
+      ⎇ i_ + m_ <= n_ ∧ self[i_..i_ + m_].starts_with(p_) { r_ ← Some(i_); i_ ← n_; } ⇝ { i_ ← i_ + 1usize; }
     }
-    ⎇ m == 0usize { Some(0usize) } ⇝ { r }
+    ⎇ m_ == 0usize { Some(0usize) } ⇝ { r_ }
   }
   // bỏ khoảng trắng ASCII ở hai đầu
   ƒ trim_ascii(&self) → &[u8] ! ∅ {
@@ -312,244 +312,244 @@
   ƒ parse_u64(&self) → Result<u64, ParseError> ! ∅ { parse_digits(self) }
   // f64 theo văn phạm và làm tròn của `str::parse::<f64>` của Rust, đúng toán cả khi Rust cắt số mũ ở 65 536 (xem `parse_f64_bits`)
   ƒ parse_f64(&self) → Result<f64, ParseError> ! ∅ {
-    ⌥ parse_f64_bits(self) { Ok(v) ↦ Ok(core::f64_from_bits(v)), Err(e) ↦ Err(e) }
+    ⌥ parse_f64_bits(self) { Ok(v_) ↦ Ok(core::f64_from_bits(v_)), Err(e_) ↦ Err(e_) }
   }
   // i64 thập phân với `-` tuỳ chọn (không có `+`)
   ƒ parse_i64(&self) → Result<i64, ParseError> ! ∅ {
     ⎇ self.len() > 0usize ∧ self[0usize] == 45u8 {
       ⌥ parse_digits(&self[1usize..self.len()]) {
-        Ok(m) ↦ {
-          ⎇ m > 9223372036854775808u64 { Err(ParseError::Overflow) } ⇝ {
-            ⎇ m == 9223372036854775808u64 { Ok(0i64 - 9223372036854775807i64 - 1i64) } ⇝ { Ok(0i64 - (m as i64)) }
+        Ok(m_) ↦ {
+          ⎇ m_ > 9223372036854775808u64 { Err(ParseError::Overflow) } ⇝ {
+            ⎇ m_ == 9223372036854775808u64 { Ok(0i64 - 9223372036854775807i64 - 1i64) } ⇝ { Ok(0i64 - (m_ as i64)) }
           }
         },
         // V3-40: "-" có ký tự nhưng không có chữ số ⇒ Invalid (Empty chỉ khi KHÔNG có ký tự nào)
-        Err(e) ↦ { ⎇ self.len() == 1usize { Err(ParseError::Invalid) } ⇝ { Err(e) } },
+        Err(e_) ↦ { ⎇ self.len() == 1usize { Err(ParseError::Invalid) } ⇝ { Err(e_) } },
       }
     } ⇝ {
       ⌥ parse_digits(self) {
-        Ok(m) ↦ {
-          ⎇ m > 9223372036854775807u64 { Err(ParseError::Overflow) } ⇝ { Ok(m as i64) }
+        Ok(m_) ↦ {
+          ⎇ m_ > 9223372036854775807u64 { Err(ParseError::Overflow) } ⇝ { Ok(m_ as i64) }
         },
-        Err(e) ↦ Err(e),
+        Err(e_) ↦ Err(e_),
       }
     }
   }
 }
 
 ⊐ str {
-  ƒ starts_with(&self, p: &str) → bool ! ∅ { self.as_bytes().starts_with(p.as_bytes()) }
-  ƒ ends_with(&self, p: &str) → bool ! ∅ { self.as_bytes().ends_with(p.as_bytes()) }
-  ƒ find(&self, p: &str) → Option<usize> ! ∅ { self.as_bytes().find(p.as_bytes()) }
+  ƒ starts_with(&self, p_: &str) → bool ! ∅ { self.as_bytes().starts_with(p_.as_bytes()) }
+  ƒ ends_with(&self, p_: &str) → bool ! ∅ { self.as_bytes().ends_with(p_.as_bytes()) }
+  ƒ find(&self, p_: &str) → Option<usize> ! ∅ { self.as_bytes().find(p_.as_bytes()) }
   ƒ parse_u64(&self) → Result<u64, ParseError> ! ∅ { self.as_bytes().parse_u64() }
   ƒ parse_f64(&self) → Result<f64, ParseError> ! ∅ { self.as_bytes().parse_f64() }
   ƒ parse_i64(&self) → Result<i64, ParseError> ! ∅ { self.as_bytes().parse_i64() }
   // Kiểm kê GĐ1 (2026-11-30): bỏ khoảng trắng ASCII (space, tab, `\n`, `\r`) ở hai đầu / đầu / cuối. Cắt ở byte ASCII nên luôn ở biên ký tự.
   ƒ trim(&self) → &str ! ∅ {
-    b ≔ self.as_bytes();
-    a ≔ first_non_ws(b);
-    e ≔ end_after_last_non_ws(b);
-    ⎇ a < e { self.slice(a, e) } ⇝ { self.slice(0usize, 0usize) }
+    b_ ≔ self.as_bytes();
+    a_ ≔ first_non_ws(b_);
+    e_ ≔ end_after_last_non_ws(b_);
+    ⎇ a_ < e_ { self.slice(a_, e_) } ⇝ { self.slice(0usize, 0usize) }
   }
   ƒ trim_start(&self) → &str ! ∅ { self.slice(first_non_ws(self.as_bytes()), self.len()) }
   ƒ trim_end(&self) → &str ! ∅ { self.slice(0usize, end_after_last_non_ws(self.as_bytes())) }
   // cuối trường bắt đầu tại `from_`: vị trí byte `sep` đầu tiên tại/sau `from_`, hoặc `max(len, from_)`. Hậu điều kiện cho phép vòng tách trường
   // `⟳ pos < n ↓ n - pos { e ≔ s.field_end(pos, 44u8); f ≔ s.slice(pos, e); …; pos ← e + 1usize; }` được M8 chứng minh dừng. `sep` nên là ASCII
   // (byte < 128): cắt ở byte nối của ký tự nhiều byte ⇒ `slice` abort `slice_range` (fail-closed, không bao giờ ra `&str` hỏng)
-  ƒ field_end(&self, from_: usize, sep: u8) → usize ! ∅ ⊲ result >= from_ { self.as_bytes().find_byte_or_end(from_, sep) }
+  ƒ field_end(&self, from_: usize, sep_: u8) → usize ! ∅ ⊲ result >= from_ { self.as_bytes().find_byte_or_end(from_, sep_) }
 }
 
 // tách tại lần xuất hiện ĐẦU TIÊN của `sep` (không rỗng hay rỗng): `Some((trước, sau))`, không có ⇒ `None`. `sep` rỗng ⇒ `Some(("", s))`.
-◈ ƒ split_once<'a>(s: &'a str, sep: &str) → Option<(&'a str, &'a str)> ! ∅ {
-  ⌥ s.find(sep) {
-    Some(i) ↦ Some((s.slice(0usize, i), s.slice(i + sep.len(), s.len()))),
+◈ ƒ split_once<'a>(s_: &'a str, sep_: &str) → Option<(&'a str, &'a str)> ! ∅ {
+  ⌥ s_.find(sep_) {
+    Some(i_) ↦ Some((s_.slice(0usize, i_), s_.slice(i_ + sep_.len(), s_.len()))),
     None ↦ None,
   }
 }
 
 // ghi số nguyên có dấu/hex/byte ra stdout
 ⊐ Cap<Out> {
-  ƒ write_i64(&self, n: i64) ! {io} {
+  ƒ write_i64(&self, n_: i64) ! {io} {
     μbuf_ ≔ [0u8; 24];
-    s ≔ fmt_i64(&!buf_, n);
-    self.write_bytes(&buf_[s..24usize]);
+    s_ ≔ fmt_i64(&!buf_, n_);
+    self.write_bytes(&buf_[s_..24usize]);
   }
-  ƒ write_hex(&self, n: u64) ! {io} {
+  ƒ write_hex(&self, n_: u64) ! {io} {
     μbuf_ ≔ [0u8; 24];
-    s ≔ fmt_hex(&!buf_, n);
-    self.write_bytes(&buf_[s..24usize]);
+    s_ ≔ fmt_hex(&!buf_, n_);
+    self.write_bytes(&buf_[s_..24usize]);
   }
-  ƒ write_byte(&self, b: u8) ! {io} {
-    μbuf_ ≔ [b; 1];
+  ƒ write_byte(&self, b_: u8) ! {io} {
+    μbuf_ ≔ [b_; 1];
     self.write_bytes(&buf_[0usize..1usize]);
   }
   // `f64` dạng ngắn nhất đúng như `format!("{:?}")` của Rust (xem `fmt_f64`)
-  ƒ write_f64(&self, x: f64) ! {io} {
+  ƒ write_f64(&self, x_: f64) ! {io} {
     μbuf_ ≔ [0u8; 32];
-    n ≔ fmt_f64(&!buf_, x);
-    self.write_bytes(&buf_[0usize..n]);
+    n_ ≔ fmt_f64(&!buf_, x_);
+    self.write_bytes(&buf_[0usize..n_]);
   }
 }
 
 // thêm văn bản/số vào một `Vec<u8>` (dựng bộ đệm đầu ra)
 ⊐ <'a> Vec<'a, u8> {
-  ƒ push_str(&!self, s: &str) ! {mem} { self.extend_from_slice(s.as_bytes()); }
-  ƒ push_u64(&!self, n: u64) ! {mem} {
+  ƒ push_str(&!self, s_: &str) ! {mem} { self.extend_from_slice(s_.as_bytes()); }
+  ƒ push_u64(&!self, n_: u64) ! {mem} {
     μbuf_ ≔ [0u8; 24];
-    s ≔ fmt_u64(&!buf_, n);
-    self.extend_from_slice(&buf_[s..24usize]);
+    s_ ≔ fmt_u64(&!buf_, n_);
+    self.extend_from_slice(&buf_[s_..24usize]);
   }
-  ƒ push_i64(&!self, n: i64) ! {mem} {
+  ƒ push_i64(&!self, n_: i64) ! {mem} {
     μbuf_ ≔ [0u8; 24];
-    s ≔ fmt_i64(&!buf_, n);
-    self.extend_from_slice(&buf_[s..24usize]);
+    s_ ≔ fmt_i64(&!buf_, n_);
+    self.extend_from_slice(&buf_[s_..24usize]);
   }
-  ƒ push_f64(&!self, x: f64) ! {mem} {
+  ƒ push_f64(&!self, x_: f64) ! {mem} {
     μbuf_ ≔ [0u8; 32];
-    n ≔ fmt_f64(&!buf_, x);
-    self.extend_from_slice(&buf_[0usize..n]);
+    n_ ≔ fmt_f64(&!buf_, x_);
+    self.extend_from_slice(&buf_[0usize..n_]);
   }
   // BỘ GHI ĐỆM opt-in (Kiểm kê GĐ1 2026-11-30, ROADMAP 1.2; stdout của gt-rt VẪN không đệm theo Q75): gom byte bằng `push_*` rồi ghi MỘT lần.
   // Ghi ra stdout rồi làm rỗng bộ đệm (giữ dung lượng). Lỗi ghi ⇒ abort `io_error` như `write_bytes`; byte chưa `flush_to` KHÔNG tự ghi khi kết thúc.
-  ƒ flush_to(&!self, o: &Cap<Out>) ! {io} {
-    o.write_bytes(self.as_slice());
+  ƒ flush_to(&!self, o_: &Cap<Out>) ! {io} {
+    o_.write_bytes(self.as_slice());
     self.truncate(0usize);
   }
 }
 
 // số học kiểm tràn không abort
-◈ ƒ abs_i64(x: i64) → Option<i64> ! ∅ { ⎇ x >= 0i64 { Some(x) } ⇝ { 0i64 -? x } }
+◈ ƒ abs_i64(x_: i64) → Option<i64> ! ∅ { ⎇ x_ >= 0i64 { Some(x_) } ⇝ { 0i64 -? x_ } }
 ◈ ƒ pow_u64(base_: u64, exp_: u32) → Option<u64> ! ∅ {
   // V3-40: bình phương liên tiếp (≤ 32 vòng) thay vì O(exp_); kết quả y hệt (None khi tràn u64). Bình phương chỉ khi còn bit sau ⇒ bit đó sẽ dùng nó.
-  μr ≔ Some(1u64);
-  μb ≔ Some(base_);
-  μe ≔ exp_;
-  μi ≔ 0u32;
-  ⟳ i < 32u32 ↓ 32u32 - i {
-    ⎇ e % 2u32 == 1u32 {
-      ⌥ r {
-        Some(v) ↦ {
-          ⌥ b { Some(x) ↦ { r ← v *? x; }, None ↦ { r ← None; } }
+  μr_ ≔ Some(1u64);
+  μb_ ≔ Some(base_);
+  μe_ ≔ exp_;
+  μi_ ≔ 0u32;
+  ⟳ i_ < 32u32 ↓ 32u32 - i_ {
+    ⎇ e_ % 2u32 == 1u32 {
+      ⌥ r_ {
+        Some(v_) ↦ {
+          ⌥ b_ { Some(x_) ↦ { r_ ← v_ *? x_; }, None ↦ { r_ ← None; } }
         },
         None ↦ { },
       }
     } ⇝ { }
-    e ← e / 2u32;
-    ⎇ e > 0u32 {
-      ⌥ b { Some(x) ↦ { b ← x *? x; }, None ↦ { } }
+    e_ ← e_ / 2u32;
+    ⎇ e_ > 0u32 {
+      ⌥ b_ { Some(x_) ↦ { b_ ← x_ *? x_; }, None ↦ { } }
     } ⇝ { }
-    i ← i + 1u32;
+    i_ ← i_ + 1u32;
   }
-  r
+  r_
 }
 
 // ================================================================ M12: số lớn nhỏ + in f64 (Grit THUẦN, không intrinsic mới)
 // Số lớn không dấu cố định 40 limb u32 (little-endian) = 1280 bit, trên mảng `[u32; 40]`. Đủ cho thuật toán Dragon4 của f64: mô phỏng số nguyên Python trên MỌI số mũ (mantissa 0, 1, 2^52−1, ngẫu nhiên) cho tối đa 1082 bit kể cả nhân 10 mỗi vòng.
 // Mọi phép TOÀN PHẦN: bit tràn quá 1280 bị bỏ (không xảy ra với đầu vào của `fmt_f64`; không là abort). Vòng lặp luôn có `↓` và hàm nhỏ (zone ≤ 24 biến).
-◈ ƒ bn_zero(a: &![u32; 40]) ! ∅ {
-  μi ≔ 0usize;
-  ⟳ i < 40usize ↓ 40usize - i { a[i] ← 0u32; i ← i + 1usize; }
+◈ ƒ bn_zero(a_: &![u32; 40]) ! ∅ {
+  μi_ ≔ 0usize;
+  ⟳ i_ < 40usize ↓ 40usize - i_ { a_[i_] ← 0u32; i_ ← i_ + 1usize; }
 }
 
-◈ ƒ bn_from_u64(a: &![u32; 40], v: u64) ! ∅ {
-  bn_zero(&!*a);
-  a[0usize] ← (v % 4294967296u64) as u32;
-  a[1usize] ← (v / 4294967296u64) as u32;
+◈ ƒ bn_from_u64(a_: &![u32; 40], v_: u64) ! ∅ {
+  bn_zero(&!*a_);
+  a_[0usize] ← (v_ % 4294967296u64) as u32;
+  a_[1usize] ← (v_ / 4294967296u64) as u32;
 }
 
 // a ← a · m
-◈ ƒ bn_mul_small(a: &![u32; 40], m: u32) ! ∅ {
-  μc ≔ 0u64;
-  μi ≔ 0usize;
-  ⟳ i < 40usize ↓ 40usize - i {
-    t ≔ (a[i] as u64) *% (m as u64) +% c;
-    a[i] ← (t % 4294967296u64) as u32;
-    c ← t / 4294967296u64;
-    i ← i + 1usize;
+◈ ƒ bn_mul_small(a_: &![u32; 40], m_: u32) ! ∅ {
+  μc_ ≔ 0u64;
+  μi_ ≔ 0usize;
+  ⟳ i_ < 40usize ↓ 40usize - i_ {
+    t_ ≔ (a_[i_] as u64) *% (m_ as u64) +% c_;
+    a_[i_] ← (t_ % 4294967296u64) as u32;
+    c_ ← t_ / 4294967296u64;
+    i_ ← i_ + 1usize;
   }
 }
 
 // a ← a + b
-◈ ƒ bn_add(a: &![u32; 40], b: &[u32; 40]) ! ∅ {
-  μc ≔ 0u64;
-  μi ≔ 0usize;
-  ⟳ i < 40usize ↓ 40usize - i {
-    t ≔ (a[i] as u64) +% (b[i] as u64) +% c;
-    a[i] ← (t % 4294967296u64) as u32;
-    c ← t / 4294967296u64;
-    i ← i + 1usize;
+◈ ƒ bn_add(a_: &![u32; 40], b_: &[u32; 40]) ! ∅ {
+  μc_ ≔ 0u64;
+  μi_ ≔ 0usize;
+  ⟳ i_ < 40usize ↓ 40usize - i_ {
+    t_ ≔ (a_[i_] as u64) +% (b_[i_] as u64) +% c_;
+    a_[i_] ← (t_ % 4294967296u64) as u32;
+    c_ ← t_ / 4294967296u64;
+    i_ ← i_ + 1usize;
   }
 }
 
 // a ← a − b (đòi a ≥ b; nếu không, kết quả là a − b mod 2^1280)
-◈ ƒ bn_sub(a: &![u32; 40], b: &[u32; 40]) ! ∅ {
-  μbr ≔ 0u64;
-  μi ≔ 0usize;
-  ⟳ i < 40usize ↓ 40usize - i {
-    t ≔ (a[i] as u64) +% 4294967296u64 -% (b[i] as u64) -% br;
-    a[i] ← (t % 4294967296u64) as u32;
-    ⎇ t >= 4294967296u64 { br ← 0u64; } ⇝ { br ← 1u64; }
-    i ← i + 1usize;
+◈ ƒ bn_sub(a_: &![u32; 40], b_: &[u32; 40]) ! ∅ {
+  μbr_ ≔ 0u64;
+  μi_ ≔ 0usize;
+  ⟳ i_ < 40usize ↓ 40usize - i_ {
+    t_ ≔ (a_[i_] as u64) +% 4294967296u64 -% (b_[i_] as u64) -% br_;
+    a_[i_] ← (t_ % 4294967296u64) as u32;
+    ⎇ t_ >= 4294967296u64 { br_ ← 0u64; } ⇝ { br_ ← 1u64; }
+    i_ ← i_ + 1usize;
   }
 }
 
 // t ← a + b
-◈ ƒ bn_add_into(t: &![u32; 40], a: &[u32; 40], b: &[u32; 40]) ! ∅ {
-  μc ≔ 0u64;
-  μi ≔ 0usize;
-  ⟳ i < 40usize ↓ 40usize - i {
-    s ≔ (a[i] as u64) +% (b[i] as u64) +% c;
-    t[i] ← (s % 4294967296u64) as u32;
-    c ← s / 4294967296u64;
-    i ← i + 1usize;
+◈ ƒ bn_add_into(t_: &![u32; 40], a_: &[u32; 40], b_: &[u32; 40]) ! ∅ {
+  μc_ ≔ 0u64;
+  μi_ ≔ 0usize;
+  ⟳ i_ < 40usize ↓ 40usize - i_ {
+    s_ ≔ (a_[i_] as u64) +% (b_[i_] as u64) +% c_;
+    t_[i_] ← (s_ % 4294967296u64) as u32;
+    c_ ← s_ / 4294967296u64;
+    i_ ← i_ + 1usize;
   }
 }
 
 // so sánh a với b
-◈ ƒ bn_cmp(a: &[u32; 40], b: &[u32; 40]) → Ordering ! ∅ {
-  μi ≔ 40usize;
-  μr ≔ Ordering::Equal;
-  ⟳ i > 0usize ↓ i {
-    i ← i - 1usize;
-    ⌥ r {
+◈ ƒ bn_cmp(a_: &[u32; 40], b_: &[u32; 40]) → Ordering ! ∅ {
+  μi_ ≔ 40usize;
+  μr_ ≔ Ordering::Equal;
+  ⟳ i_ > 0usize ↓ i_ {
+    i_ ← i_ - 1usize;
+    ⌥ r_ {
       Ordering::Equal ↦ {
-        ⎇ a[i] < b[i] { r ← Ordering::Less; } ⇝ { ⎇ a[i] > b[i] { r ← Ordering::Greater; } ⇝ { } }
+        ⎇ a_[i_] < b_[i_] { r_ ← Ordering::Less; } ⇝ { ⎇ a_[i_] > b_[i_] { r_ ← Ordering::Greater; } ⇝ { } }
       },
       _ ↦ { },
     }
   }
-  r
+  r_
 }
 
 // a ← a · 2^n
 // V4-25: a · 2^n mod 2^1280 = 0 khi n ≥ 1280 (a là [u32; 40] = 1280 bit, phép nhân cuộn): trả 0 NGAY, không lặp O(n/31) (n = 10^10 từng treo)
-◈ ƒ bn_mul_pow2(a: &![u32; 40], n: usize) ! ∅ {
-  ⎇ n >= 1280usize { bn_zero(&!*a); } ⇝ {
-    μr ≔ n;
-    ⟳ r >= 31usize ↓ r {
-      bn_mul_small(&!*a, 2147483648u32);
-      r ← r - 31usize;
+◈ ƒ bn_mul_pow2(a_: &![u32; 40], n_: usize) ! ∅ {
+  ⎇ n_ >= 1280usize { bn_zero(&!*a_); } ⇝ {
+    μr_ ≔ n_;
+    ⟳ r_ >= 31usize ↓ r_ {
+      bn_mul_small(&!*a_, 2147483648u32);
+      r_ ← r_ - 31usize;
     }
-    μp ≔ 1u32;
-    μj ≔ 0usize;
-    ⟳ j < r ↓ r - j { p ← p *% 2u32; j ← j + 1usize; }
-    bn_mul_small(&!*a, p);
+    μp_ ≔ 1u32;
+    μj_ ≔ 0usize;
+    ⟳ j_ < r_ ↓ r_ - j_ { p_ ← p_ *% 2u32; j_ ← j_ + 1usize; }
+    bn_mul_small(&!*a_, p_);
   }
 }
 
 // a ← a · 10^n
 // V4-25: 10^n chia hết cho 2^n nên a · 10^n mod 2^1280 = 0 khi n ≥ 1280: trả 0 ngay
-◈ ƒ bn_mul_pow10(a: &![u32; 40], n: usize) ! ∅ {
-  ⎇ n >= 1280usize { bn_zero(&!*a); } ⇝ {
-    μr ≔ n;
-    ⟳ r >= 9usize ↓ r {
-      bn_mul_small(&!*a, 1000000000u32);
-      r ← r - 9usize;
+◈ ƒ bn_mul_pow10(a_: &![u32; 40], n_: usize) ! ∅ {
+  ⎇ n_ >= 1280usize { bn_zero(&!*a_); } ⇝ {
+    μr_ ≔ n_;
+    ⟳ r_ >= 9usize ↓ r_ {
+      bn_mul_small(&!*a_, 1000000000u32);
+      r_ ← r_ - 9usize;
     }
-    μp ≔ 1u32;
-    μj ≔ 0usize;
-    ⟳ j < r ↓ r - j { p ← p *% 10u32; j ← j + 1usize; }
-    bn_mul_small(&!*a, p);
+    μp_ ≔ 1u32;
+    μj_ ≔ 0usize;
+    ⟳ j_ < r_ ↓ r_ - j_ { p_ ← p_ *% 10u32; j_ ← j_ + 1usize; }
+    bn_mul_small(&!*a_, p_);
   }
 }
 
@@ -558,214 +558,214 @@
 // cho đúng `x`, trong các chuỗi ngắn nhất lấy chuỗi gần `x` nhất (hoà ⇒ làm tròn lên). Chỉ dùng số học nguyên và `[u32; 40]`.
 
 // 1 nếu `c < rounding` (rounding = Greater khi khoảng đóng `incl`, Equal khi mở)
-ƒ dr_lt(c: Ordering, incl: bool) → bool ! ∅ {
-  ⌥ c { Ordering::Less ↦ true, Ordering::Equal ↦ incl, Ordering::Greater ↦ false }
+ƒ dr_lt(c_: Ordering, incl_: bool) → bool ! ∅ {
+  ⌥ c_ { Ordering::Less ↦ true, Ordering::Equal ↦ incl_, Ordering::Greater ↦ false }
 }
 
 // ước lượng (thiếu hoặc đúng, không quá 1) k = ⌈log10(x · 2^e)⌉ bằng `(bitlen(x − 1) + e) · log10(2)` làm tròn xuống
-ƒ dr_est(x: u64, e: i64) → i64 ! ∅ {
-  μt ≔ ⎇ x > 0u64 { x - 1u64 } ⇝ { 0u64 };
-  μb ≔ 0i64;
-  μi ≔ 0u32;
-  ⟳ i < 64u32 ↓ 64u32 - i {
-    ⎇ t > 0u64 { b ← b + 1i64; t ← t / 2u64; } ⇝ { }
-    i ← i + 1u32;
+ƒ dr_est(x_: u64, e_: i64) → i64 ! ∅ {
+  μt_ ≔ ⎇ x_ > 0u64 { x_ - 1u64 } ⇝ { 0u64 };
+  μb_ ≔ 0i64;
+  μi_ ≔ 0u32;
+  ⟳ i_ < 64u32 ↓ 64u32 - i_ {
+    ⎇ t_ > 0u64 { b_ ← b_ + 1i64; t_ ← t_ / 2u64; } ⇝ { }
+    i_ ← i_ + 1u32;
   }
-  n ≔ b + e;
-  ⎇ n >= 0i64 { (n * 1292913986i64) / 4294967296i64 } ⇝ { 0i64 - (((0i64 - n) * 1292913986i64 + 4294967295i64) / 4294967296i64) }
+  n_ ≔ b_ + e_;
+  ⎇ n_ >= 0i64 { (n_ * 1292913986i64) / 4294967296i64 } ⇝ { 0i64 - (((0i64 - n_) * 1292913986i64 + 4294967295i64) / 4294967296i64) }
 }
 
 // chữ số kế tiếp: d = ⌊mant / scale⌋ (0..9), mant ← mant mod scale. Đòi mant < 10·scale.
-ƒ dr_digit(mant: &![u32; 40], scale: &[u32; 40]) → u8 ! ∅ {
-  μd ≔ 0u8;
-  μi ≔ 0u32;
-  ⟳ i < 9u32 ↓ 9u32 - i {
-    ⎇ bn_cmp(&*mant, scale).is_lt() { } ⇝ { bn_sub(&!*mant, scale); d ← d + 1u8; }
-    i ← i + 1u32;
+ƒ dr_digit(mant_: &![u32; 40], scale_: &[u32; 40]) → u8 ! ∅ {
+  μd_ ≔ 0u8;
+  μi_ ≔ 0u32;
+  ⟳ i_ < 9u32 ↓ 9u32 - i_ {
+    ⎇ bn_cmp(&*mant_, scale_).is_lt() { } ⇝ { bn_sub(&!*mant_, scale_); d_ ← d_ + 1u8; }
+    i_ ← i_ + 1u32;
   }
-  d
+  d_
 }
 
 // làm tròn lên số thập phân `ds[0..cnt]`; true nếu thêm một chữ số (toàn 9 ⇒ "100…0" dài cnt + 1)
-ƒ dr_round_up(ds: &![u8; 24], cnt: usize) → bool ! ∅ {
-  μi ≔ cnt;
-  μfound ≔ false;
-  ⟳ i > 0usize ↓ i {
-    i ← i - 1usize;
-    ⎇ ¬found {
-      ⎇ ds[i] == 57u8 { ds[i] ← 48u8; } ⇝ { ds[i] ← ds[i] + 1u8; found ← true; }
+ƒ dr_round_up(ds_: &![u8; 24], cnt_: usize) → bool ! ∅ {
+  μi_ ≔ cnt_;
+  μfound_ ≔ false;
+  ⟳ i_ > 0usize ↓ i_ {
+    i_ ← i_ - 1usize;
+    ⎇ ¬found_ {
+      ⎇ ds_[i_] == 57u8 { ds_[i_] ← 48u8; } ⇝ { ds_[i_] ← ds_[i_] + 1u8; found_ ← true; }
     } ⇝ { }
   }
-  ⎇ found { false } ⇝ {
-    ds[0usize] ← 49u8;
-    ds[cnt] ← 48u8;
+  ⎇ found_ { false } ⇝ {
+    ds_[0usize] ← 49u8;
+    ds_[cnt_] ← 48u8;
     true
   }
 }
 
 // nhân cả ba số lớn với 10
-ƒ dr_times10(a: &![u32; 40], b: &![u32; 40], c: &![u32; 40]) ! ∅ {
-  bn_mul_small(&!*a, 10u32);
-  bn_mul_small(&!*b, 10u32);
-  bn_mul_small(&!*c, 10u32);
+ƒ dr_times10(a_: &![u32; 40], b_: &![u32; 40], c_: &![u32; 40]) ! ∅ {
+  bn_mul_small(&!*a_, 10u32);
+  bn_mul_small(&!*b_, 10u32);
+  bn_mul_small(&!*c_, 10u32);
 }
 
 // khởi tạo mant/minus/plus/scale theo Rust: mant·2^e, rồi chia cho 10^k; trả k (sau khi sửa ước lượng) — `v = 0.d1d2… · 10^k`
-ƒ dr_setup(mant: &![u32; 40], minus: &![u32; 40], plus: &![u32; 40], scale: &![u32; 40], tmp: &![u32; 40], m0: u64, mi: u64, pl: u64, e: i64, incl: bool) → i64 ! ∅ {
-  bn_from_u64(&!*mant, m0);
-  bn_from_u64(&!*minus, mi);
-  bn_from_u64(&!*plus, pl);
-  bn_from_u64(&!*scale, 1u64);
-  ⎇ e < 0i64 { bn_mul_pow2(&!*scale, (0i64 - e) as usize); } ⇝ {
-    bn_mul_pow2(&!*mant, e as usize);
-    bn_mul_pow2(&!*minus, e as usize);
-    bn_mul_pow2(&!*plus, e as usize);
+ƒ dr_setup(mant_: &![u32; 40], minus_: &![u32; 40], plus_: &![u32; 40], scale_: &![u32; 40], tmp_: &![u32; 40], m0_: u64, mi_: u64, pl_: u64, e_: i64, incl_: bool) → i64 ! ∅ {
+  bn_from_u64(&!*mant_, m0_);
+  bn_from_u64(&!*minus_, mi_);
+  bn_from_u64(&!*plus_, pl_);
+  bn_from_u64(&!*scale_, 1u64);
+  ⎇ e_ < 0i64 { bn_mul_pow2(&!*scale_, (0i64 - e_) as usize); } ⇝ {
+    bn_mul_pow2(&!*mant_, e_ as usize);
+    bn_mul_pow2(&!*minus_, e_ as usize);
+    bn_mul_pow2(&!*plus_, e_ as usize);
   }
-  k0 ≔ dr_est(m0 + pl, e);
-  ⎇ k0 >= 0i64 { bn_mul_pow10(&!*scale, k0 as usize); } ⇝ {
-    bn_mul_pow10(&!*mant, (0i64 - k0) as usize);
-    bn_mul_pow10(&!*minus, (0i64 - k0) as usize);
-    bn_mul_pow10(&!*plus, (0i64 - k0) as usize);
+  k0_ ≔ dr_est(m0_ + pl_, e_);
+  ⎇ k0_ >= 0i64 { bn_mul_pow10(&!*scale_, k0_ as usize); } ⇝ {
+    bn_mul_pow10(&!*mant_, (0i64 - k0_) as usize);
+    bn_mul_pow10(&!*minus_, (0i64 - k0_) as usize);
+    bn_mul_pow10(&!*plus_, (0i64 - k0_) as usize);
   }
-  bn_add_into(&!*tmp, &*mant, &*plus);
-  ⎇ dr_lt(bn_cmp(&*scale, &*tmp), incl) { k0 + 1i64 } ⇝ {
-    dr_times10(&!*mant, &!*minus, &!*plus);
-    k0
+  bn_add_into(&!*tmp_, &*mant_, &*plus_);
+  ⎇ dr_lt(bn_cmp(&*scale_, &*tmp_), incl_) { k0_ + 1i64 } ⇝ {
+    dr_times10(&!*mant_, &!*minus_, &!*plus_);
+    k0_
   }
 }
 
 // vòng sinh chữ số của Dragon4 trên trạng thái đã `dr_setup`; chữ số ASCII vào `ds`; trả (số chữ số, true nếu làm tròn lên thêm một chữ số ⇒ k + 1)
-ƒ dr_loop(ds: &![u8; 24], mant: &![u32; 40], minus: &![u32; 40], plus: &![u32; 40], scale: &![u32; 40], tmp: &![u32; 40], incl: bool) → (usize, bool) ! ∅ {
-  μcnt ≔ 0usize;
-  μn ≔ 0u32;
-  μup ≔ false;
-  μdown ≔ false;
-  μdone ≔ false;
+ƒ dr_loop(ds_: &![u8; 24], mant_: &![u32; 40], minus_: &![u32; 40], plus_: &![u32; 40], scale_: &![u32; 40], tmp_: &![u32; 40], incl_: bool) → (usize, bool) ! ∅ {
+  μcnt_ ≔ 0usize;
+  μn_ ≔ 0u32;
+  μup_ ≔ false;
+  μdown_ ≔ false;
+  μdone_ ≔ false;
   // luôn tăng `n` (M8 không chứng minh được gán hằng làm biến thể); `done` chặn phần thân sau khi dừng. Dragon4 dừng sau ≤ 17 chữ số.
-  ⟳ n < 20u32 ↓ 20u32 - n {
-    ⎇ ¬done {
-      d ≔ dr_digit(&!*mant, &*scale);
-      ds[cnt] ← 48u8 + d;
-      cnt ← cnt + 1usize;
-      down ← dr_lt(bn_cmp(&*mant, &*minus), incl);
-      bn_add_into(&!*tmp, &*mant, &*plus);
-      up ← dr_lt(bn_cmp(&*scale, &*tmp), incl);
-      ⎇ down ∨ up { done ← true; } ⇝ { dr_times10(&!*mant, &!*minus, &!*plus); }
+  ⟳ n_ < 20u32 ↓ 20u32 - n_ {
+    ⎇ ¬done_ {
+      d_ ≔ dr_digit(&!*mant_, &*scale_);
+      ds_[cnt_] ← 48u8 + d_;
+      cnt_ ← cnt_ + 1usize;
+      down_ ← dr_lt(bn_cmp(&*mant_, &*minus_), incl_);
+      bn_add_into(&!*tmp_, &*mant_, &*plus_);
+      up_ ← dr_lt(bn_cmp(&*scale_, &*tmp_), incl_);
+      ⎇ down_ ∨ up_ { done_ ← true; } ⇝ { dr_times10(&!*mant_, &!*minus_, &!*plus_); }
     } ⇝ { }
-    n ← n + 1u32;
+    n_ ← n_ + 1u32;
   }
-  bn_mul_small(&!*mant, 2u32);
-  ⎇ up ∧ (¬down ∨ ¬bn_cmp(&*mant, &*scale).is_lt()) {
-    carry ≔ dr_round_up(&!*ds, cnt);
-    ⎇ carry { (cnt + 1usize, true) } ⇝ { (cnt, false) }
-  } ⇝ { (cnt, false) }
+  bn_mul_small(&!*mant_, 2u32);
+  ⎇ up_ ∧ (¬down_ ∨ ¬bn_cmp(&*mant_, &*scale_).is_lt()) {
+    carry_ ≔ dr_round_up(&!*ds_, cnt_);
+    ⎇ carry_ { (cnt_ + 1usize, true) } ⇝ { (cnt_, false) }
+  } ⇝ { (cnt_, false) }
 }
 
 // chữ số ngắn nhất của m0·2^e với khoảng [v − mi·2^e, v + pl·2^e] (đóng nếu `incl`): chữ số ASCII vào `ds`; trả (số chữ số, k) với v ≈ 0.d1d2… · 10^k. Đòi m0 > 0.
-ƒ dr_shortest(ds: &![u8; 24], m0: u64, mi: u64, pl: u64, e: i64, incl: bool) → (usize, i64) ! ∅ {
-  μmant ≔ [0u32; 40];
-  μminus ≔ [0u32; 40];
-  μplus ≔ [0u32; 40];
-  μscale ≔ [0u32; 40];
-  μtmp ≔ [0u32; 40];
-  k ≔ dr_setup(&!mant, &!minus, &!plus, &!scale, &!tmp, m0, mi, pl, e, incl);
-  r ≔ dr_loop(&!*ds, &!mant, &!minus, &!plus, &!scale, &!tmp, incl);
-  (r.0, ⎇ r.1 { k + 1i64 } ⇝ { k })
+ƒ dr_shortest(ds_: &![u8; 24], m0_: u64, mi_: u64, pl_: u64, e_: i64, incl_: bool) → (usize, i64) ! ∅ {
+  μmant_ ≔ [0u32; 40];
+  μminus_ ≔ [0u32; 40];
+  μplus_ ≔ [0u32; 40];
+  μscale_ ≔ [0u32; 40];
+  μtmp_ ≔ [0u32; 40];
+  k_ ≔ dr_setup(&!mant_, &!minus_, &!plus_, &!scale_, &!tmp_, m0_, mi_, pl_, e_, incl_);
+  r_ ≔ dr_loop(&!*ds_, &!mant_, &!minus_, &!plus_, &!scale_, &!tmp_, incl_);
+  (r_.0, ⎇ r_.1 { k_ + 1i64 } ⇝ { k_ })
 }
 
 // chép `ds[a..b]` vào `buf_` từ vị trí `p`; trả vị trí mới
-ƒ f64_put(buf_: &![u8; 32], p: usize, ds: &[u8; 24], a: usize, b: usize) → usize ! ∅ {
-  μq ≔ p;
-  μi ≔ a;
-  ⟳ i < b ↓ b - i {
-    buf_[q] ← ds[i];
-    q ← q + 1usize;
-    i ← i + 1usize;
+ƒ f64_put(buf_: &![u8; 32], p_: usize, ds_: &[u8; 24], a_: usize, b_: usize) → usize ! ∅ {
+  μq_ ≔ p_;
+  μi_ ≔ a_;
+  ⟳ i_ < b_ ↓ b_ - i_ {
+    buf_[q_] ← ds_[i_];
+    q_ ← q_ + 1usize;
+    i_ ← i_ + 1usize;
   }
-  q
+  q_
 }
 
 // `c` lặp `cnt` lần
-ƒ f64_fill(buf_: &![u8; 32], p: usize, c: u8, cnt: usize) → usize ! ∅ {
-  μq ≔ p;
-  μi ≔ 0usize;
-  ⟳ i < cnt ↓ cnt - i {
-    buf_[q] ← c;
-    q ← q + 1usize;
-    i ← i + 1usize;
+ƒ f64_fill(buf_: &![u8; 32], p_: usize, c_: u8, cnt_: usize) → usize ! ∅ {
+  μq_ ≔ p_;
+  μi_ ≔ 0usize;
+  ⟳ i_ < cnt_ ↓ cnt_ - i_ {
+    buf_[q_] ← c_;
+    q_ ← q_ + 1usize;
+    i_ ← i_ + 1usize;
   }
-  q
+  q_
 }
 
 // số mũ thập phân của dạng khoa học: dấu `-` nếu âm, rồi các chữ số (V4-30: độ lớn `(−(ex+1)) + 1` như `fmt_i64` ⇒ đúng cả với `i64::MIN`). Cần tối đa 20 ô từ `p`
-◈ ƒ f64_put_exp(buf_: &![u8; 32], p: usize, ex: i64) → usize ! ∅ {
-  μq ≔ p;
-  mag ≔ ⎇ ex < 0i64 { buf_[q] ← 45u8; q ← q + 1usize; ((0i64 - (ex + 1i64)) as u64) + 1u64 } ⇝ { ex as u64 };
-  μtmp ≔ [0u8; 24];
-  s ≔ fmt_u64(&!tmp, mag);
-  μi ≔ s;
-  ⟳ i < 24usize ↓ 24usize - i {
-    buf_[q] ← tmp[i];
-    q ← q + 1usize;
-    i ← i + 1usize;
+◈ ƒ f64_put_exp(buf_: &![u8; 32], p_: usize, ex_: i64) → usize ! ∅ {
+  μq_ ≔ p_;
+  mag_ ≔ ⎇ ex_ < 0i64 { buf_[q_] ← 45u8; q_ ← q_ + 1usize; ((0i64 - (ex_ + 1i64)) as u64) + 1u64 } ⇝ { ex_ as u64 };
+  μtmp_ ≔ [0u8; 24];
+  s_ ≔ fmt_u64(&!tmp_, mag_);
+  μi_ ≔ s_;
+  ⟳ i_ < 24usize ↓ 24usize - i_ {
+    buf_[q_] ← tmp_[i_];
+    q_ ← q_ + 1usize;
+    i_ ← i_ + 1usize;
   }
-  q
+  q_
 }
 
 // bố cục của `{:?}`: k > 16 hoặc k < −3 (|x| ≥ 1e16 hoặc < 1e-4) ⇒ dạng khoa học `d.ddde±x`, ngược lại thập phân với ít nhất một chữ số sau dấu chấm
-ƒ f64_layout(buf_: &![u8; 32], p0: usize, ds: &[u8; 24], n: usize, k: i64) → usize ! ∅ {
-  ⎇ k > 16i64 ∨ k < 0i64 - 3i64 {
-    μp ≔ f64_put(&!*buf_, p0, ds, 0usize, 1usize);
-    ⎇ n > 1usize {
-      buf_[p] ← 46u8;
-      p ← f64_put(&!*buf_, p + 1usize, ds, 1usize, n);
+ƒ f64_layout(buf_: &![u8; 32], p0_: usize, ds_: &[u8; 24], n_: usize, k_: i64) → usize ! ∅ {
+  ⎇ k_ > 16i64 ∨ k_ < 0i64 - 3i64 {
+    μp_ ≔ f64_put(&!*buf_, p0_, ds_, 0usize, 1usize);
+    ⎇ n_ > 1usize {
+      buf_[p_] ← 46u8;
+      p_ ← f64_put(&!*buf_, p_ + 1usize, ds_, 1usize, n_);
     } ⇝ { }
-    buf_[p] ← 101u8;
-    f64_put_exp(&!*buf_, p + 1usize, k - 1i64)
+    buf_[p_] ← 101u8;
+    f64_put_exp(&!*buf_, p_ + 1usize, k_ - 1i64)
   } ⇝ {
-    ⎇ k <= 0i64 {
-      buf_[p0] ← 48u8;
-      buf_[p0 + 1usize] ← 46u8;
-      p1 ≔ f64_fill(&!*buf_, p0 + 2usize, 48u8, (0i64 - k) as usize);
-      f64_put(&!*buf_, p1, ds, 0usize, n)
+    ⎇ k_ <= 0i64 {
+      buf_[p0_] ← 48u8;
+      buf_[p0_ + 1usize] ← 46u8;
+      p1_ ≔ f64_fill(&!*buf_, p0_ + 2usize, 48u8, (0i64 - k_) as usize);
+      f64_put(&!*buf_, p1_, ds_, 0usize, n_)
     } ⇝ {
-      kk ≔ k as usize;
-      ⎇ kk < n {
-        p1 ≔ f64_put(&!*buf_, p0, ds, 0usize, kk);
-        buf_[p1] ← 46u8;
-        f64_put(&!*buf_, p1 + 1usize, ds, kk, n)
+      kk_ ≔ k_ as usize;
+      ⎇ kk_ < n_ {
+        p1_ ≔ f64_put(&!*buf_, p0_, ds_, 0usize, kk_);
+        buf_[p1_] ← 46u8;
+        f64_put(&!*buf_, p1_ + 1usize, ds_, kk_, n_)
       } ⇝ {
-        p1 ≔ f64_put(&!*buf_, p0, ds, 0usize, n);
-        p2 ≔ f64_fill(&!*buf_, p1, 48u8, kk - n);
-        buf_[p2] ← 46u8;
-        buf_[p2 + 1usize] ← 48u8;
-        p2 + 2usize
+        p1_ ≔ f64_put(&!*buf_, p0_, ds_, 0usize, n_);
+        p2_ ≔ f64_fill(&!*buf_, p1_, 48u8, kk_ - n_);
+        buf_[p2_] ← 46u8;
+        buf_[p2_ + 1usize] ← 48u8;
+        p2_ + 2usize
       }
     }
   }
 }
 
 // `x` dạng chữ như `format!("{:?}", x)` của Rust (`NaN`, `inf`, `-inf`, `0.0`, `-0.0`, `1e16`, `0.1`, `1.5e-7`, …) trong `buf_[0..len]`; trả `len` (≤ 24)
-◈ ƒ fmt_f64(buf_: &![u8; 32], x: f64) → usize ! ∅ {
-  bits_ ≔ x.to_bits();
-  ef ≔ (bits_ / 4503599627370496u64) % 2048u64;
-  fr ≔ bits_ % 4503599627370496u64;
-  μp ≔ 0usize;
-  ⎇ bits_ >= 9223372036854775808u64 ∧ ¬(ef == 2047u64 ∧ fr != 0u64) { buf_[0usize] ← 45u8; p ← 1usize; } ⇝ { }
-  ⎇ ef == 2047u64 {
-    ⎇ fr != 0u64 { buf_[0usize] ← 78u8; buf_[1usize] ← 97u8; buf_[2usize] ← 78u8; 3usize } ⇝ {
-      buf_[p] ← 105u8; buf_[p + 1usize] ← 110u8; buf_[p + 2usize] ← 102u8; p + 3usize
+◈ ƒ fmt_f64(buf_: &![u8; 32], x_: f64) → usize ! ∅ {
+  bits_ ≔ x_.to_bits();
+  ef_ ≔ (bits_ / 4503599627370496u64) % 2048u64;
+  fr_ ≔ bits_ % 4503599627370496u64;
+  μp_ ≔ 0usize;
+  ⎇ bits_ >= 9223372036854775808u64 ∧ ¬(ef_ == 2047u64 ∧ fr_ != 0u64) { buf_[0usize] ← 45u8; p_ ← 1usize; } ⇝ { }
+  ⎇ ef_ == 2047u64 {
+    ⎇ fr_ != 0u64 { buf_[0usize] ← 78u8; buf_[1usize] ← 97u8; buf_[2usize] ← 78u8; 3usize } ⇝ {
+      buf_[p_] ← 105u8; buf_[p_ + 1usize] ← 110u8; buf_[p_ + 2usize] ← 102u8; p_ + 3usize
     }
   } ⇝ {
-    ⎇ ef == 0u64 ∧ fr == 0u64 {
-      buf_[p] ← 48u8; buf_[p + 1usize] ← 46u8; buf_[p + 2usize] ← 48u8; p + 3usize
+    ⎇ ef_ == 0u64 ∧ fr_ == 0u64 {
+      buf_[p_] ← 48u8; buf_[p_ + 1usize] ← 46u8; buf_[p_ + 2usize] ← 48u8; p_ + 3usize
     } ⇝ {
-      f ≔ ⎇ ef == 0u64 { fr } ⇝ { fr + 4503599627370496u64 };
-      e ≔ ⎇ ef == 0u64 { 0i64 - 1074i64 } ⇝ { (ef as i64) - 1075i64 };
-      incl ≔ f % 2u64 == 0u64;
-      μds ≔ [0u8; 24];
-      r ≔ ⎇ f == 4503599627370496u64 ∧ ef > 1u64 { dr_shortest(&!ds, f * 4u64, 1u64, 2u64, e - 2i64, incl) } ⇝ { dr_shortest(&!ds, f * 2u64, 1u64, 1u64, e - 1i64, incl) };
-      f64_layout(&!*buf_, p, &ds, r.0, r.1)
+      f_ ≔ ⎇ ef_ == 0u64 { fr_ } ⇝ { fr_ + 4503599627370496u64 };
+      e_ ≔ ⎇ ef_ == 0u64 { 0i64 - 1074i64 } ⇝ { (ef_ as i64) - 1075i64 };
+      incl_ ≔ f_ % 2u64 == 0u64;
+      μds_ ≔ [0u8; 24];
+      r_ ≔ ⎇ f_ == 4503599627370496u64 ∧ ef_ > 1u64 { dr_shortest(&!ds_, f_ * 4u64, 1u64, 2u64, e_ - 2i64, incl_) } ⇝ { dr_shortest(&!ds_, f_ * 2u64, 1u64, 1u64, e_ - 1i64, incl_) };
+      f64_layout(&!*buf_, p_, &ds_, r_.0, r_.1)
     }
   }
 }
@@ -779,167 +779,167 @@
 ◈ ▢ F64Dec { d: [u8; 768], nd: usize, dp: i64, trunc: bool }
 
 // bỏ chữ số 0 ở cuối; không còn chữ số ⇒ dp = 0
-ƒ dec_trim(a: &!F64Dec) ! ∅ {
-  μn ≔ a.nd;
-  ⟳ n > 0usize ∧ a.d[n - 1usize] == 0u8 ↓ n { n ← n - 1usize; }
-  a.nd ← n;
-  ⎇ n == 0usize { a.dp ← 0i64; } ⇝ { }
+ƒ dec_trim(a_: &!F64Dec) ! ∅ {
+  μn_ ≔ a_.nd;
+  ⟳ n_ > 0usize ∧ a_.d[n_ - 1usize] == 0u8 ↓ n_ { n_ ← n_ - 1usize; }
+  a_.nd ← n_;
+  ⎇ n_ == 0usize { a_.dp ← 0i64; } ⇝ { }
 }
 
 // a ← a / 2^k (1 ≤ k ≤ 28)
-ƒ dec_rshift(a: &!F64Dec, k: u32) ! ∅ {
-  p ≔ shl(1u32, k) as u64;
-  nd0 ≔ a.nd;
-  μr ≔ 0usize;
-  μn ≔ 0u64;
-  ⟳ n / p == 0u64 ∧ r < nd0 ↓ nd0 - r {
-    n ← n * 10u64 + (a.d[r] as u64);
-    r ← r + 1usize;
+ƒ dec_rshift(a_: &!F64Dec, k_: u32) ! ∅ {
+  p_ ≔ shl(1u32, k_) as u64;
+  nd0_ ≔ a_.nd;
+  μr_ ≔ 0usize;
+  μn_ ≔ 0u64;
+  ⟳ n_ / p_ == 0u64 ∧ r_ < nd0_ ↓ nd0_ - r_ {
+    n_ ← n_ * 10u64 + (a_.d[r_] as u64);
+    r_ ← r_ + 1usize;
   }
-  ⎇ n == 0u64 { a.nd ← 0usize; a.dp ← 0i64; } ⇝ {
-    μg ≔ 0u32;
-    ⟳ n / p == 0u64 ∧ g < 40u32 ↓ 40u32 - g { n ← n * 10u64; r ← r + 1usize; g ← g + 1u32; }
-    a.dp ← a.dp - ((r as i64) - 1i64);
-    μw ≔ 0usize;
-    ⟳ r < nd0 ↓ nd0 - r {
-      a.d[w] ← (n / p) as u8;
-      n ← n % p;
-      w ← w + 1usize;
-      n ← n * 10u64 + (a.d[r] as u64);
-      r ← r + 1usize;
+  ⎇ n_ == 0u64 { a_.nd ← 0usize; a_.dp ← 0i64; } ⇝ {
+    μg_ ≔ 0u32;
+    ⟳ n_ / p_ == 0u64 ∧ g_ < 40u32 ↓ 40u32 - g_ { n_ ← n_ * 10u64; r_ ← r_ + 1usize; g_ ← g_ + 1u32; }
+    a_.dp ← a_.dp - ((r_ as i64) - 1i64);
+    μw_ ≔ 0usize;
+    ⟳ r_ < nd0_ ↓ nd0_ - r_ {
+      a_.d[w_] ← (n_ / p_) as u8;
+      n_ ← n_ % p_;
+      w_ ← w_ + 1usize;
+      n_ ← n_ * 10u64 + (a_.d[r_] as u64);
+      r_ ← r_ + 1usize;
     }
-    μc ≔ 0u32;
-    ⟳ n > 0u64 ∧ c < 40u32 ↓ 40u32 - c {
-      dig ≔ (n / p) as u8;
-      n ← (n % p) * 10u64;
-      ⎇ w < 768usize { a.d[w] ← dig; w ← w + 1usize; } ⇝ { ⎇ dig > 0u8 { a.trunc ← true; } ⇝ { } }
-      c ← c + 1u32;
+    μc_ ≔ 0u32;
+    ⟳ n_ > 0u64 ∧ c_ < 40u32 ↓ 40u32 - c_ {
+      dig_ ≔ (n_ / p_) as u8;
+      n_ ← (n_ % p_) * 10u64;
+      ⎇ w_ < 768usize { a_.d[w_] ← dig_; w_ ← w_ + 1usize; } ⇝ { ⎇ dig_ > 0u8 { a_.trunc ← true; } ⇝ { } }
+      c_ ← c_ + 1u32;
     }
-    a.nd ← w;
-    dec_trim(&!*a);
+    a_.nd ← w_;
+    dec_trim(&!*a_);
   }
 }
 
 // a ← a · 2^k (1 ≤ k ≤ 28): từ chữ số thấp nhất lên, ghi ngược vào `t`, rồi chép lại (chữ số thấp rơi khỏi 768 ⇒ cờ cắt nếu khác 0)
-ƒ dec_lshift(a: &!F64Dec, k: u32) ! ∅ {
-  p ≔ shl(1u32, k) as u64;
-  nd0 ≔ a.nd;
-  μt ≔ [0u8; 800];
-  μj ≔ 0usize;
-  μn ≔ 0u64;
-  μi ≔ 0usize;
-  ⟳ i < nd0 ↓ nd0 - i {
-    n ← n + (a.d[nd0 - 1usize - i] as u64) * p;
-    t[j] ← (n % 10u64) as u8;
-    n ← n / 10u64;
-    j ← j + 1usize;
-    i ← i + 1usize;
+ƒ dec_lshift(a_: &!F64Dec, k_: u32) ! ∅ {
+  p_ ≔ shl(1u32, k_) as u64;
+  nd0_ ≔ a_.nd;
+  μt_ ≔ [0u8; 800];
+  μj_ ≔ 0usize;
+  μn_ ≔ 0u64;
+  μi_ ≔ 0usize;
+  ⟳ i_ < nd0_ ↓ nd0_ - i_ {
+    n_ ← n_ + (a_.d[nd0_ - 1usize - i_] as u64) * p_;
+    t_[j_] ← (n_ % 10u64) as u8;
+    n_ ← n_ / 10u64;
+    j_ ← j_ + 1usize;
+    i_ ← i_ + 1usize;
   }
-  μc ≔ 0u32;
-  ⟳ n > 0u64 ∧ c < 20u32 ↓ 20u32 - c {
-    t[j] ← (n % 10u64) as u8;
-    n ← n / 10u64;
-    j ← j + 1usize;
-    c ← c + 1u32;
+  μc_ ≔ 0u32;
+  ⟳ n_ > 0u64 ∧ c_ < 20u32 ↓ 20u32 - c_ {
+    t_[j_] ← (n_ % 10u64) as u8;
+    n_ ← n_ / 10u64;
+    j_ ← j_ + 1usize;
+    c_ ← c_ + 1u32;
   }
-  keep ≔ ⎇ j > 768usize { 768usize } ⇝ { j };
-  μw ≔ 0usize;
-  ⟳ w < keep ↓ keep - w { a.d[w] ← t[j - 1usize - w]; w ← w + 1usize; }
-  dropped ≔ j - keep;
-  μq ≔ 0usize;
-  ⟳ q < dropped ↓ dropped - q {
-    ⎇ t[q] != 0u8 { a.trunc ← true; } ⇝ { }
-    q ← q + 1usize;
+  keep_ ≔ ⎇ j_ > 768usize { 768usize } ⇝ { j_ };
+  μw_ ≔ 0usize;
+  ⟳ w_ < keep_ ↓ keep_ - w_ { a_.d[w_] ← t_[j_ - 1usize - w_]; w_ ← w_ + 1usize; }
+  dropped_ ≔ j_ - keep_;
+  μq_ ≔ 0usize;
+  ⟳ q_ < dropped_ ↓ dropped_ - q_ {
+    ⎇ t_[q_] != 0u8 { a_.trunc ← true; } ⇝ { }
+    q_ ← q_ + 1usize;
   }
-  a.dp ← a.dp + ((j as i64) - (nd0 as i64));
-  a.nd ← keep;
-  dec_trim(&!*a);
+  a_.dp ← a_.dp + ((j_ as i64) - (nd0_ as i64));
+  a_.nd ← keep_;
+  dec_trim(&!*a_);
 }
 
 // k > 0: nhân 2^k; k < 0: chia 2^(−k); từng đoạn ≤ 28 bit
-ƒ dec_shift(a: &!F64Dec, k: i64) ! ∅ {
-  ⎇ k > 0i64 {
-    μm ≔ k;
-    ⟳ m > 28i64 ↓ m { dec_lshift(&!*a, 28u32); m ← m - 28i64; }
-    dec_lshift(&!*a, m as u32);
+ƒ dec_shift(a_: &!F64Dec, k_: i64) ! ∅ {
+  ⎇ k_ > 0i64 {
+    μm_ ≔ k_;
+    ⟳ m_ > 28i64 ↓ m_ { dec_lshift(&!*a_, 28u32); m_ ← m_ - 28i64; }
+    dec_lshift(&!*a_, m_ as u32);
   } ⇝ {
-    μm ≔ 0i64 - k;
-    ⟳ m > 28i64 ↓ m { dec_rshift(&!*a, 28u32); m ← m - 28i64; }
-    ⎇ m > 0i64 { dec_rshift(&!*a, m as u32); } ⇝ { }
+    μm_ ≔ 0i64 - k_;
+    ⟳ m_ > 28i64 ↓ m_ { dec_rshift(&!*a_, 28u32); m_ ← m_ - 28i64; }
+    ⎇ m_ > 0i64 { dec_rshift(&!*a_, m_ as u32); } ⇝ { }
   }
 }
 
 // có làm tròn LÊN tại chữ số thứ `nd` (đếm từ 0)? hoà đúng nửa ⇒ về chẵn (cờ cắt ⇒ lên)
-ƒ dec_round_up(a: &F64Dec, nd: i64) → bool ! ∅ {
-  ⎇ nd < 0i64 ∨ nd >= (a.nd as i64) { false } ⇝ {
-    i ≔ nd as usize;
-    ⎇ a.d[i] == 5u8 ∧ i + 1usize == a.nd {
-      ⎇ a.trunc { true } ⇝ { i > 0usize ∧ a.d[i - 1usize] % 2u8 == 1u8 }
-    } ⇝ { a.d[i] >= 5u8 }
+ƒ dec_round_up(a_: &F64Dec, nd_: i64) → bool ! ∅ {
+  ⎇ nd_ < 0i64 ∨ nd_ >= (a_.nd as i64) { false } ⇝ {
+    i_ ≔ nd_ as usize;
+    ⎇ a_.d[i_] == 5u8 ∧ i_ + 1usize == a_.nd {
+      ⎇ a_.trunc { true } ⇝ { i_ > 0usize ∧ a_.d[i_ - 1usize] % 2u8 == 1u8 }
+    } ⇝ { a_.d[i_] >= 5u8 }
   }
 }
 
 // phần nguyên đã làm tròn (dp ≤ 19, tránh tràn; lớn hơn thì bão hoà); dp < 0 ⇒ 0 (giá trị < 0,1 không làm tròn lên)
-ƒ dec_rounded_int(a: &F64Dec, dp: i64, ndg: usize) → u64 ! ∅ {
-  ⎇ dp > 19i64 { 18446744073709551615u64 } ⇝ {
-    ⎇ dp < 0i64 { 0u64 } ⇝ {
-      nd ≔ ndg as i64;
-      μn ≔ 0u64;
-      μi ≔ 0i64;
-      ⟳ i < dp ↓ dp - i {
-        ⎇ i < nd { n ← n * 10u64 + (a.d[i as usize] as u64); } ⇝ { n ← n * 10u64; }
-        i ← i + 1i64;
+ƒ dec_rounded_int(a_: &F64Dec, dp_: i64, ndg_: usize) → u64 ! ∅ {
+  ⎇ dp_ > 19i64 { 18446744073709551615u64 } ⇝ {
+    ⎇ dp_ < 0i64 { 0u64 } ⇝ {
+      nd_ ≔ ndg_ as i64;
+      μn_ ≔ 0u64;
+      μi_ ≔ 0i64;
+      ⟳ i_ < dp_ ↓ dp_ - i_ {
+        ⎇ i_ < nd_ { n_ ← n_ * 10u64 + (a_.d[i_ as usize] as u64); } ⇝ { n_ ← n_ * 10u64; }
+        i_ ← i_ + 1i64;
       }
-      ⎇ dec_round_up(&*a, dp) { n + 1u64 } ⇝ { n }
+      ⎇ dec_round_up(&*a_, dp_) { n_ + 1u64 } ⇝ { n_ }
     }
   }
 }
 
 // dịch tới khi 0,5 ≤ giá trị < 1 (dp = 0, d[0] ≥ 5); trả số mũ nhị phân đã cộng
-ƒ dec_normalize(a: &!F64Dec) → i64 ! ∅ {
-  pw ≔ [1i64, 3i64, 6i64, 9i64, 13i64, 16i64, 19i64, 23i64, 26i64];
-  μexp ≔ 0i64;
-  μg ≔ 0u32;
-  ⟳ a.dp > 0i64 ∧ g < 200u32 ↓ 200u32 - g {
-    n ≔ ⎇ a.dp >= 9i64 { 27i64 } ⇝ { pw[a.dp as usize] };
-    dec_shift(&!*a, 0i64 - n);
-    exp ← exp + n;
-    g ← g + 1u32;
+ƒ dec_normalize(a_: &!F64Dec) → i64 ! ∅ {
+  pw_ ≔ [1i64, 3i64, 6i64, 9i64, 13i64, 16i64, 19i64, 23i64, 26i64];
+  μexp_ ≔ 0i64;
+  μg_ ≔ 0u32;
+  ⟳ a_.dp > 0i64 ∧ g_ < 200u32 ↓ 200u32 - g_ {
+    n_ ≔ ⎇ a_.dp >= 9i64 { 27i64 } ⇝ { pw_[a_.dp as usize] };
+    dec_shift(&!*a_, 0i64 - n_);
+    exp_ ← exp_ + n_;
+    g_ ← g_ + 1u32;
   }
-  μh ≔ 0u32;
-  ⟳ (a.dp < 0i64 ∨ (a.dp == 0i64 ∧ a.d[0usize] < 5u8)) ∧ h < 200u32 ↓ 200u32 - h {
-    n ≔ ⎇ 0i64 - a.dp >= 9i64 { 27i64 } ⇝ { pw[(0i64 - a.dp) as usize] };
-    dec_shift(&!*a, n);
-    exp ← exp - n;
-    h ← h + 1u32;
+  μh_ ≔ 0u32;
+  ⟳ (a_.dp < 0i64 ∨ (a_.dp == 0i64 ∧ a_.d[0usize] < 5u8)) ∧ h_ < 200u32 ↓ 200u32 - h_ {
+    n_ ≔ ⎇ 0i64 - a_.dp >= 9i64 { 27i64 } ⇝ { pw_[(0i64 - a_.dp) as usize] };
+    dec_shift(&!*a_, n_);
+    exp_ ← exp_ - n_;
+    h_ ← h_ + 1u32;
   }
-  exp
+  exp_
 }
 
 // bit IEEE (không dấu) của số thập phân đã đọc; `a` bị dịch (huỷ)
-ƒ dec_to_bits(a: &!F64Dec) → u64 ! ∅ {
-  ⎇ a.nd == 0usize { 0u64 } ⇝ {
-    ⎇ a.dp > 310i64 { 9218868437227405312u64 } ⇝ {
-      ⎇ a.dp < 0i64 - 330i64 { 0u64 } ⇝ {
-        e0 ≔ dec_normalize(&!*a);
-        μexp ≔ e0 - 1i64;
-        ⎇ exp < 0i64 - 1022i64 {
-          nn ≔ 0i64 - 1022i64 - exp;
-          dec_shift(&!*a, 0i64 - nn);
-          exp ← exp + nn;
+ƒ dec_to_bits(a_: &!F64Dec) → u64 ! ∅ {
+  ⎇ a_.nd == 0usize { 0u64 } ⇝ {
+    ⎇ a_.dp > 310i64 { 9218868437227405312u64 } ⇝ {
+      ⎇ a_.dp < 0i64 - 330i64 { 0u64 } ⇝ {
+        e0_ ≔ dec_normalize(&!*a_);
+        μexp_ ≔ e0_ - 1i64;
+        ⎇ exp_ < 0i64 - 1022i64 {
+          nn_ ≔ 0i64 - 1022i64 - exp_;
+          dec_shift(&!*a_, 0i64 - nn_);
+          exp_ ← exp_ + nn_;
         } ⇝ { }
-        ⎇ exp >= 1024i64 { 9218868437227405312u64 } ⇝ {
-          dec_shift(&!*a, 53i64);
-          μmant ≔ dec_rounded_int(&*a, a.dp, a.nd);
-          μover ≔ false;
-          ⎇ mant == 9007199254740992u64 {
-            mant ← mant / 2u64;
-            exp ← exp + 1i64;
-            ⎇ exp >= 1024i64 { over ← true; } ⇝ { }
+        ⎇ exp_ >= 1024i64 { 9218868437227405312u64 } ⇝ {
+          dec_shift(&!*a_, 53i64);
+          μmant_ ≔ dec_rounded_int(&*a_, a_.dp, a_.nd);
+          μover_ ≔ false;
+          ⎇ mant_ == 9007199254740992u64 {
+            mant_ ← mant_ / 2u64;
+            exp_ ← exp_ + 1i64;
+            ⎇ exp_ >= 1024i64 { over_ ← true; } ⇝ { }
           } ⇝ { }
-          ⎇ over { 9218868437227405312u64 } ⇝ {
-            ⎇ mant < 4503599627370496u64 { mant } ⇝ {
-              (mant % 4503599627370496u64) + ((exp + 1023i64) as u64) * 4503599627370496u64
+          ⎇ over_ { 9218868437227405312u64 } ⇝ {
+            ⎇ mant_ < 4503599627370496u64 { mant_ } ⇝ {
+              (mant_ % 4503599627370496u64) + ((exp_ + 1023i64) as u64) * 4503599627370496u64
             }
           }
         }
@@ -949,70 +949,70 @@
 }
 
 // so khớp không phân biệt hoa thường `s[p..]` với `lit` (chữ thường ASCII), toàn bộ phần còn lại; `p > s.len()` ⇒ `false` (V4-30: không underflow)
-◈ ƒ ci_rest_eq(s: &[u8], p: usize, lit: &[u8]) → bool ! ∅ {
-  n ≔ s.len();
-  ⎇ p > n { false } ⇝ { ⎇ n - p != lit.len() { false } ⇝ {
-    μok ≔ true;
-    μi ≔ 0usize;
-    ⟳ i < lit.len() ↓ lit.len() - i {
-      c ≔ s[p + i];
-      lc ≔ ⎇ c >= 65u8 ∧ c <= 90u8 { c + 32u8 } ⇝ { c };
-      ⎇ lc != lit[i] { ok ← false; } ⇝ { }
-      i ← i + 1usize;
+◈ ƒ ci_rest_eq(s_: &[u8], p_: usize, lit_: &[u8]) → bool ! ∅ {
+  n_ ≔ s_.len();
+  ⎇ p_ > n_ { false } ⇝ { ⎇ n_ - p_ != lit_.len() { false } ⇝ {
+    μok_ ≔ true;
+    μi_ ≔ 0usize;
+    ⟳ i_ < lit_.len() ↓ lit_.len() - i_ {
+      c_ ≔ s_[p_ + i_];
+      lc_ ≔ ⎇ c_ >= 65u8 ∧ c_ <= 90u8 { c_ + 32u8 } ⇝ { c_ };
+      ⎇ lc_ != lit_[i_] { ok_ ← false; } ⇝ { }
+      i_ ← i_ + 1usize;
     }
-    ok
+    ok_
   } }
 }
 
 // đọc phần mantissa (+ mũ) của `s[p0..]` vào `a`; `false` nếu sai văn phạm
-ƒ dec_read(s: &[u8], p0: usize, a: &!F64Dec) → bool ! ∅ {
-  n ≔ s.len();
-  a.nd ← 0usize;
-  a.dp ← 0i64;
-  a.trunc ← false;
-  μi ≔ p0;
-  μtot ≔ 0usize;
-  μdp ≔ 0i64;
-  μdot ≔ false;
-  μdig ≔ false;
-  μie ≔ n;
-  ⟳ i < n ↓ n - i {
-    c ≔ s[i];
-    ⎇ c == 46u8 {
-      ⎇ dot { ie ← i; i ← n; } ⇝ { dot ← true; dp ← tot as i64; i ← i + 1usize; }
+ƒ dec_read(s_: &[u8], p0_: usize, a_: &!F64Dec) → bool ! ∅ {
+  n_ ≔ s_.len();
+  a_.nd ← 0usize;
+  a_.dp ← 0i64;
+  a_.trunc ← false;
+  μi_ ≔ p0_;
+  μtot_ ≔ 0usize;
+  μdp_ ≔ 0i64;
+  μdot_ ≔ false;
+  μdig_ ≔ false;
+  μie_ ≔ n_;
+  ⟳ i_ < n_ ↓ n_ - i_ {
+    c_ ≔ s_[i_];
+    ⎇ c_ == 46u8 {
+      ⎇ dot_ { ie_ ← i_; i_ ← n_; } ⇝ { dot_ ← true; dp_ ← tot_ as i64; i_ ← i_ + 1usize; }
     } ⇝ {
-      ⎇ c >= 48u8 ∧ c <= 57u8 {
-        dig ← true;
-        ⎇ c == 48u8 ∧ tot == 0usize { dp ← dp - 1i64; } ⇝ {
-          tot ← tot + 1usize;
-          ⎇ a.nd < 768usize { a.d[a.nd] ← c - 48u8; a.nd ← a.nd + 1usize; } ⇝ { ⎇ c != 48u8 { a.trunc ← true; } ⇝ { } }
+      ⎇ c_ >= 48u8 ∧ c_ <= 57u8 {
+        dig_ ← true;
+        ⎇ c_ == 48u8 ∧ tot_ == 0usize { dp_ ← dp_ - 1i64; } ⇝ {
+          tot_ ← tot_ + 1usize;
+          ⎇ a_.nd < 768usize { a_.d[a_.nd] ← c_ - 48u8; a_.nd ← a_.nd + 1usize; } ⇝ { ⎇ c_ != 48u8 { a_.trunc ← true; } ⇝ { } }
         }
-        i ← i + 1usize;
-      } ⇝ { ie ← i; i ← n; }
+        i_ ← i_ + 1usize;
+      } ⇝ { ie_ ← i_; i_ ← n_; }
     }
   }
-  ⎇ ¬dot { dp ← tot as i64; } ⇝ { }
-  ⎇ ¬dig { false } ⇝ {
-    ⎇ ie == n { a.dp ← dp; dec_trim(&!*a); true } ⇝ {
-      ⎇ s[ie] != 101u8 ∧ s[ie] != 69u8 { false } ⇝ {
-        μj ≔ ie + 1usize;
-        μneg ≔ false;
-        ⎇ j < n ∧ (s[j] == 45u8 ∨ s[j] == 43u8) { neg ← s[j] == 45u8; j ← j + 1usize; } ⇝ { }
-        ⎇ j >= n { false } ⇝ {
-          μe ≔ 0i64;
-          μbad ≔ false;
-          ⟳ j < n ↓ n - j {
-            c ≔ s[j];
-            ⎇ c >= 48u8 ∧ c <= 57u8 {
+  ⎇ ¬dot_ { dp_ ← tot_ as i64; } ⇝ { }
+  ⎇ ¬dig_ { false } ⇝ {
+    ⎇ ie_ == n_ { a_.dp ← dp_; dec_trim(&!*a_); true } ⇝ {
+      ⎇ s_[ie_] != 101u8 ∧ s_[ie_] != 69u8 { false } ⇝ {
+        μj_ ≔ ie_ + 1usize;
+        μneg_ ≔ false;
+        ⎇ j_ < n_ ∧ (s_[j_] == 45u8 ∨ s_[j_] == 43u8) { neg_ ← s_[j_] == 45u8; j_ ← j_ + 1usize; } ⇝ { }
+        ⎇ j_ >= n_ { false } ⇝ {
+          μe_ ≔ 0i64;
+          μbad_ ≔ false;
+          ⟳ j_ < n_ ↓ n_ - j_ {
+            c_ ≔ s_[j_];
+            ⎇ c_ >= 48u8 ∧ c_ <= 57u8 {
               // FB-V4-11: bão hoà ĐÚNG TOÁN, không cắt ở 65536. Ngưỡng `n + 1000` (n = s.len()) chứng minh được: |dp| ≤ n (dp là `tot` hoặc giảm 1 mỗi số 0 đầu), nên với mọi
               // số mũ thật E > n + 1000: dp ± E và dp ± e_bão_hoà cùng > 310 (⇒ inf, dec_to_bits) hoặc cùng < −330 (⇒ 0); nd = 0 ⇒ 0 bất kể mũ. e ≤ 10(n+1000)+9.
-              ⎇ e <= (n as i64) + 1000i64 { e ← e * 10i64 + ((c - 48u8) as i64); } ⇝ { }
-            } ⇝ { bad ← true; }
-            j ← j + 1usize;
+              ⎇ e_ <= (n_ as i64) + 1000i64 { e_ ← e_ * 10i64 + ((c_ - 48u8) as i64); } ⇝ { }
+            } ⇝ { bad_ ← true; }
+            j_ ← j_ + 1usize;
           }
-          ⎇ bad { false } ⇝ {
-            a.dp ← ⎇ neg { dp - e } ⇝ { dp + e };
-            dec_trim(&!*a);
+          ⎇ bad_ { false } ⇝ {
+            a_.dp ← ⎇ neg_ { dp_ - e_ } ⇝ { dp_ + e_ };
+            dec_trim(&!*a_);
             true
           }
         }
@@ -1022,16 +1022,16 @@
 }
 
 // bit IEEE của chuỗi `b` theo văn phạm của Rust, giá trị ĐÚNG TOÁN (trùng bit `str::parse` trừ vùng Rust cắt số mũ ở 65 536); `Err(Empty)` rỗng, `Err(Invalid)` sai
-◈ ƒ parse_f64_bits(b: &[u8]) → Result<u64, ParseError> ! ∅ {
-  n ≔ b.len();
-  ⎇ n == 0usize { Err(ParseError::Empty) } ⇝ {
-    neg ≔ b[0usize] == 45u8;
-    p ≔ ⎇ b[0usize] == 45u8 ∨ b[0usize] == 43u8 { 1usize } ⇝ { 0usize };
-    sign ≔ ⎇ neg { 9223372036854775808u64 } ⇝ { 0u64 };
-    ⎇ ci_rest_eq(b, p, "inf".as_bytes()) ∨ ci_rest_eq(b, p, "infinity".as_bytes()) { Ok(9218868437227405312u64 + sign) } ⇝ {
-      ⎇ ci_rest_eq(b, p, "nan".as_bytes()) { Ok(9221120237041090560u64 + sign) } ⇝ {
-        μa ≔ F64Dec { d: [0u8; 768], nd: 0usize, dp: 0i64, trunc: false };
-        ⎇ dec_read(b, p, &!a) { Ok(dec_to_bits(&!a) + sign) } ⇝ { Err(ParseError::Invalid) }
+◈ ƒ parse_f64_bits(b_: &[u8]) → Result<u64, ParseError> ! ∅ {
+  n_ ≔ b_.len();
+  ⎇ n_ == 0usize { Err(ParseError::Empty) } ⇝ {
+    neg_ ≔ b_[0usize] == 45u8;
+    p_ ≔ ⎇ b_[0usize] == 45u8 ∨ b_[0usize] == 43u8 { 1usize } ⇝ { 0usize };
+    sign_ ≔ ⎇ neg_ { 9223372036854775808u64 } ⇝ { 0u64 };
+    ⎇ ci_rest_eq(b_, p_, "inf".as_bytes()) ∨ ci_rest_eq(b_, p_, "infinity".as_bytes()) { Ok(9218868437227405312u64 + sign_) } ⇝ {
+      ⎇ ci_rest_eq(b_, p_, "nan".as_bytes()) { Ok(9221120237041090560u64 + sign_) } ⇝ {
+        μa_ ≔ F64Dec { d: [0u8; 768], nd: 0usize, dp: 0i64, trunc: false };
+        ⎇ dec_read(b_, p_, &!a_) { Ok(dec_to_bits(&!a_) + sign_) } ⇝ { Err(ParseError::Invalid) }
       }
     }
   }
@@ -1040,43 +1040,43 @@
 // ================================================================ Seed 1.0 S2: sắp xếp, băm, HashMap (G10, G13)
 
 // sắp xếp TẠI CHỖ theo `Ord` (heapsort: O(n log n), KHÔNG ổn định, không cần bộ đệm); phần tử `Copy`
-◈ ƒ swap_at<T: Copy>(s: &![T], i: usize, j: usize) ! ∅ {
-  t ≔ s[i];
-  s[i] ← s[j];
-  s[j] ← t;
+◈ ƒ swap_at<T: Copy>(s_: &![T], i_: usize, j_: usize) ! ∅ {
+  t_ ≔ s_[i_];
+  s_[i_] ← s_[j_];
+  s_[j_] ← t_;
 }
 
 // vun đống lớn-nhất con của `root_` trong s[0..n]
-◈ ƒ sift_down<T: Ord + Copy>(s: &![T], root_: usize, n: usize) ! ∅ {
-  μr ≔ root_;
-  μk ≔ 0usize;
-  ⟳ k < n ↓ n - k {
-    child_ ≔ r * 2usize + 1usize;
-    ⎇ child_ >= n { k ← n; } ⇝ {
-      μc ≔ child_;
-      ⎇ child_ + 1usize < n ∧ s[child_].cmp(&s[child_ + 1usize]).is_lt() { c ← child_ + 1usize; } ⇝ { }
-      ⎇ s[r].cmp(&s[c]).is_lt() {
-        swap_at(&!*s, r, c);
-        r ← c;
-        k ← k + 1usize;
-      } ⇝ { k ← n; }
+◈ ƒ sift_down<T: Ord + Copy>(s_: &![T], root_: usize, n_: usize) ! ∅ {
+  μr_ ≔ root_;
+  μk_ ≔ 0usize;
+  ⟳ k_ < n_ ↓ n_ - k_ {
+    child_ ≔ r_ * 2usize + 1usize;
+    ⎇ child_ >= n_ { k_ ← n_; } ⇝ {
+      μc_ ≔ child_;
+      ⎇ child_ + 1usize < n_ ∧ s_[child_].cmp(&s_[child_ + 1usize]).is_lt() { c_ ← child_ + 1usize; } ⇝ { }
+      ⎇ s_[r_].cmp(&s_[c_]).is_lt() {
+        swap_at(&!*s_, r_, c_);
+        r_ ← c_;
+        k_ ← k_ + 1usize;
+      } ⇝ { k_ ← n_; }
     }
   }
 }
 
 ⊐ <T: Ord + Copy> [T] {
   ƒ sort(&!self) ! ∅ {
-    n ≔ self.len();
-    μi ≔ n / 2usize;
-    ⟳ i > 0usize ↓ i {
-      i ← i - 1usize;
-      sift_down(&!*self, i, n);
+    n_ ≔ self.len();
+    μi_ ≔ n_ / 2usize;
+    ⟳ i_ > 0usize ↓ i_ {
+      i_ ← i_ - 1usize;
+      sift_down(&!*self, i_, n_);
     }
-    μe ≔ n;
-    ⟳ e > 1usize ↓ e {
-      e ← e - 1usize;
-      swap_at(&!*self, 0usize, e);
-      sift_down(&!*self, 0usize, e);
+    μe_ ≔ n_;
+    ⟳ e_ > 1usize ↓ e_ {
+      e_ ← e_ - 1usize;
+      swap_at(&!*self, 0usize, e_);
+      sift_down(&!*self, 0usize, e_);
     }
   }
 }
@@ -1085,15 +1085,15 @@
 ◈ ⊏ Hash { ƒ hash(&self) → u64 ! ∅; }
 
 // băm đa thức cuộn trên byte (không có xor u64 ở Phase 1) + trộn cuối
-◈ ƒ hash_bytes(b: &[u8]) → u64 ! ∅ {
-  n ≔ b.len();
-  μh ≔ 14695981039346656037u64;
-  μi ≔ 0usize;
-  ⟳ i < n ↓ n - i {
-    h ← h *% 1099511628211u64 +% ((b[i] as u64) + 1u64);
-    i ← i + 1usize;
+◈ ƒ hash_bytes(b_: &[u8]) → u64 ! ∅ {
+  n_ ≔ b_.len();
+  μh_ ≔ 14695981039346656037u64;
+  μi_ ≔ 0usize;
+  ⟳ i_ < n_ ↓ n_ - i_ {
+    h_ ← h_ *% 1099511628211u64 +% ((b_[i_] as u64) + 1u64);
+    i_ ← i_ + 1usize;
   }
-  h *% 11400714819323198485u64
+  h_ *% 11400714819323198485u64
 }
 
 ⊐ Hash for u64 { ƒ hash(&self) → u64 ! ∅ { (*self) *% 11400714819323198485u64 } }
@@ -1102,22 +1102,22 @@
 // khoá/giá trị là lát byte (vd. nội dung `File::bytes()` hoặc một `&[u8]` nào đó): dùng được làm khoá của HashMap, so theo thứ tự từ điển byte
 ◈ ▢ Bytes<'a> { ◈ b: &'a [u8] }
 ⊐ <'a> Copy for Bytes<'a> { }
-⊐ <'a> Ord for Bytes<'a> { ƒ cmp(&self, o: &Self) → Ordering ! ∅ { self.b.cmp(o.b) } }
+⊐ <'a> Ord for Bytes<'a> { ƒ cmp(&self, o_: &Self) → Ordering ! ∅ { self.b.cmp(o_.b) } }
 ⊐ <'a> Hash for Bytes<'a> { ƒ hash(&self) → u64 ! ∅ { hash_bytes(self.b) } }
 
 // ---------------------------------------------------------------- HashMap
 // Bảng băm địa chỉ mở, dò tuyến tính, trên Arena CHIA SẺ (R6): `slots[p]` = 0 (trống) hoặc 1 + chỉ số của entry trong `ents` (append-only; xoá = đánh dấu `live = false`,
 // dọn khi nở bảng). Dựng lại (số ô = luỹ thừa 2 ≥ 4·(số khoá sống + 1), tối thiểu 8) khi (số entry + 1)·2 > số ô. Khoá `Ord` (so bằng `cmp == Equal`) + `Hash`; khoá/giá trị `Copy` (Vec trên Arena không chạy destructor).
 // luỹ thừa 2 nhỏ nhất ≥ max(n, 8): số ô khi dựng lại bảng (theo số entry SỐNG, nên xoá/chèn liên tục không làm bảng phình mãi)
-◈ ƒ next_cap(n: usize) → usize ! ∅ {
-  μc ≔ 8usize;
-  μi ≔ 0u32;
-  ⟳ i < 62u32 ↓ 62u32 - i {
+◈ ƒ next_cap(n_: usize) → usize ! ∅ {
+  μc_ ≔ 8usize;
+  μi_ ≔ 0u32;
+  ⟳ i_ < 62u32 ↓ 62u32 - i_ {
     // V3-40: dừng ở 2^63 (c * 2 từ 2^63 sẽ tràn usize và abort `overflow` với n > 2^63)
-    ⎇ c < n ∧ c <= 4611686018427387904usize { c ← c * 2usize; } ⇝ { }
-    i ← i + 1u32;
+    ⎇ c_ < n_ ∧ c_ <= 4611686018427387904usize { c_ ← c_ * 2usize; } ⇝ { }
+    i_ ← i_ + 1u32;
   }
-  c
+  c_
 }
 
 ▢ Ent<K, V> { k: K, v: V, h: u64, live: bool }
@@ -1126,52 +1126,52 @@
 ◈ ▢ HashMap<'a, K, V> { slots: Vec<'a, usize>, ents: Vec<'a, Ent<K, V>>, live: usize }
 
 ⊐ <'a, K: Copy + Ord + Hash, V: Copy> HashMap<'a, K, V> {
-  ƒ new(a: &'a Arena) → HashMap<'a, K, V> ! {mem} {
-    HashMap { slots: Vec::new(a), ents: Vec::new(a), live: 0usize }
+  ƒ new(a_: &'a Arena) → HashMap<'a, K, V> ! {mem} {
+    HashMap { slots: Vec::new(a_), ents: Vec::new(a_), live: 0usize }
   }
   // số khoá đang sống
   ƒ len(&self) → usize ! ∅ { self.live }
   // chỉ số trong `ents` của entry sống có khoá `k`
-  ƒ find(&self, k: &K) → Option<usize> ! ∅ {
+  ƒ find(&self, k_: &K) → Option<usize> ! ∅ {
     cap_ ≔ self.slots.len();
     ⎇ cap_ == 0usize { None } ⇝ {
-      h ≔ k.hash();
-      μp ≔ (h % (cap_ as u64)) as usize;
-      μstep ≔ 0usize;
-      μr ≔ None;
-      ⟳ step < cap_ ↓ cap_ - step {
-        e ≔ self.slots.as_slice()[p];
-        ⎇ e == 0usize { step ← cap_; } ⇝ {
-          ent_ ≔ self.ents.as_slice()[e - 1usize];
-          ⎇ ent_.live ∧ ent_.h == h ∧ ent_.k.cmp(k).is_eq() { r ← Some(e - 1usize); step ← cap_; } ⇝ {
-            p ← (p + 1usize) % cap_;
-            step ← step + 1usize;
+      h_ ≔ k_.hash();
+      μp_ ≔ (h_ % (cap_ as u64)) as usize;
+      μstep_ ≔ 0usize;
+      μr_ ≔ None;
+      ⟳ step_ < cap_ ↓ cap_ - step_ {
+        e_ ≔ self.slots.as_slice()[p_];
+        ⎇ e_ == 0usize { step_ ← cap_; } ⇝ {
+          ent_ ≔ self.ents.as_slice()[e_ - 1usize];
+          ⎇ ent_.live ∧ ent_.h == h_ ∧ ent_.k.cmp(k_).is_eq() { r_ ← Some(e_ - 1usize); step_ ← cap_; } ⇝ {
+            p_ ← (p_ + 1usize) % cap_;
+            step_ ← step_ + 1usize;
           }
         }
       }
-      r
+      r_
     }
   }
-  ƒ get(&self, k: &K) → Option<V> ! ∅ {
-    ⌥ self.find(k) { Some(i) ↦ Some(self.ents.as_slice()[i].v), None ↦ None }
+  ƒ get(&self, k_: &K) → Option<V> ! ∅ {
+    ⌥ self.find(k_) { Some(i_) ↦ Some(self.ents.as_slice()[i_].v), None ↦ None }
   }
-  ƒ contains_key(&self, k: &K) → bool ! ∅ { ¬self.find(k).is_none() }
+  ƒ contains_key(&self, k_: &K) → bool ! ∅ { ¬self.find(k_).is_none() }
   // đặt `ents[idx0]` vào ô trống đầu tiên của chuỗi dò (bảng luôn còn ô trống: tải < 1/2); không làm gì nếu `ents[idx0]` đã có ô (xem V4-24 dưới)
   // V4-24: nội bộ của `insert`/`rebuild` (công khai do FREEZE) và TOÀN PHẦN + IDEMPOTENT: `cap == 0` ⇒ không làm gì; gặp ô `== idx0 + 1` (đã đặt) ⇒ dừng không ghi.
   // Bất biến: ô chỉ bị xoá khi `rebuild` (đặt lại toàn bộ) ⇒ entry đã đặt luôn nằm trên chuỗi dò của nó TRƯỚC ô trống đầu tiên ⇒ kiểm trùng đúng; mỗi chỉ số `ents`
   // xuất hiện ≤ 1 lần trong `slots` ⇒ số ô dùng ≤ `ents.len()` ≤ cap/2 (`insert` kiểm `(ents.len()+1)·2 > cap` trước `push`) ⇒ luôn còn ô trống. `idx0` ngoài biên ⇒ abort `index` (lớn tiếng).
-  ƒ place(&!self, idx0: usize) ! ∅ {
+  ƒ place(&!self, idx0_: usize) ! ∅ {
     cap_ ≔ self.slots.len();
     ⎇ cap_ == 0usize { } ⇝ {
-      h ≔ self.ents.as_slice()[idx0].h;
-      μp ≔ (h % (cap_ as u64)) as usize;
-      μstep ≔ 0usize;
-      ⟳ step < cap_ ↓ cap_ - step {
-        μs ≔ self.slots.as_mut_slice();
-        ⎇ s[p] == 0usize { s[p] ← idx0 + 1usize; step ← cap_; } ⇝ {
-          ⎇ s[p] == idx0 + 1usize { step ← cap_; } ⇝ {
-            p ← (p + 1usize) % cap_;
-            step ← step + 1usize;
+      h_ ≔ self.ents.as_slice()[idx0_].h;
+      μp_ ≔ (h_ % (cap_ as u64)) as usize;
+      μstep_ ≔ 0usize;
+      ⟳ step_ < cap_ ↓ cap_ - step_ {
+        μs_ ≔ self.slots.as_mut_slice();
+        ⎇ s_[p_] == 0usize { s_[p_] ← idx0_ + 1usize; step_ ← cap_; } ⇝ {
+          ⎇ s_[p_] == idx0_ + 1usize { step_ ← cap_; } ⇝ {
+            p_ ← (p_ + 1usize) % cap_;
+            step_ ← step_ + 1usize;
           }
         }
       }
@@ -1179,62 +1179,62 @@
   }
   // dựng lại với `newcap_` ô: bỏ entry đã xoá, rồi đặt lại mọi entry sống
   ƒ rebuild(&!self, newcap_: usize) ! {mem} {
-    n ≔ self.ents.len();
-    μw ≔ 0usize;
-    μi ≔ 0usize;
-    ⟳ i < n ↓ n - i {
-      μes ≔ self.ents.as_mut_slice();
-      e ≔ es[i];
-      ⎇ e.live { es[w] ← e; w ← w + 1usize; } ⇝ { }
-      i ← i + 1usize;
+    n_ ≔ self.ents.len();
+    μw_ ≔ 0usize;
+    μi_ ≔ 0usize;
+    ⟳ i_ < n_ ↓ n_ - i_ {
+      μes_ ≔ self.ents.as_mut_slice();
+      e_ ≔ es_[i_];
+      ⎇ e_.live { es_[w_] ← e_; w_ ← w_ + 1usize; } ⇝ { }
+      i_ ← i_ + 1usize;
     }
-    self.ents.truncate(w);
+    self.ents.truncate(w_);
     // V3-40: `rebuild` là công khai: tự bảo đảm bất biến (live = số entry sống; số ô luỹ thừa 2 ≥ 4·(live+1)) cho mọi `newcap_`
-    self.live ← w;
-    μnc ≔ next_cap(newcap_);
-    need_ ≔ next_cap((w + 1usize) * 4usize);
-    ⎇ nc < need_ { nc ← need_; } ⇝ { }
+    self.live ← w_;
+    μnc_ ≔ next_cap(newcap_);
+    need_ ≔ next_cap((w_ + 1usize) * 4usize);
+    ⎇ nc_ < need_ { nc_ ← need_; } ⇝ { }
     self.slots.truncate(0usize);
-    μz ≔ 0usize;
-    ⟳ z < nc ↓ nc - z {
+    μz_ ≔ 0usize;
+    ⟳ z_ < nc_ ↓ nc_ - z_ {
       self.slots.push(0usize);
-      z ← z + 1usize;
+      z_ ← z_ + 1usize;
     }
-    μj ≔ 0usize;
-    ⟳ j < w ↓ w - j {
-      self.place(j);
-      j ← j + 1usize;
+    μj_ ≔ 0usize;
+    ⟳ j_ < w_ ↓ w_ - j_ {
+      self.place(j_);
+      j_ ← j_ + 1usize;
     }
   }
   // thêm hoặc ghi đè
-  ƒ insert(&!self, k: K, v: V) ! {mem} {
-    ⌥ self.find(&k) {
-      Some(i) ↦ {
-        μes ≔ self.ents.as_mut_slice();
-        μent_ ≔ es[i];
-        ent_.v ← v;
-        es[i] ← ent_;
+  ƒ insert(&!self, k_: K, v_: V) ! {mem} {
+    ⌥ self.find(&k_) {
+      Some(i_) ↦ {
+        μes_ ≔ self.ents.as_mut_slice();
+        μent_ ≔ es_[i_];
+        ent_.v ← v_;
+        es_[i_] ← ent_;
       },
       None ↦ {
         cap_ ≔ self.slots.len();
         ⎇ (self.ents.len() + 1usize) * 2usize > cap_ {
           self.rebuild(next_cap((self.live + 1usize) * 4usize));
         } ⇝ { }
-        h ≔ k.hash();
-        self.ents.push(Ent { k: k, v: v, h: h, live: true });
+        h_ ≔ k_.hash();
+        self.ents.push(Ent { k: k_, v: v_, h: h_, live: true });
         self.place(self.ents.len() - 1usize);
         self.live ← self.live + 1usize;
       },
     }
   }
   // xoá khoá; true nếu có
-  ƒ remove(&!self, k: &K) → bool ! ∅ {
-    ⌥ self.find(k) {
-      Some(i) ↦ {
-        μes ≔ self.ents.as_mut_slice();
-        μent_ ≔ es[i];
+  ƒ remove(&!self, k_: &K) → bool ! ∅ {
+    ⌥ self.find(k_) {
+      Some(i_) ↦ {
+        μes_ ≔ self.ents.as_mut_slice();
+        μent_ ≔ es_[i_];
         ent_.live ← false;
-        es[i] ← ent_;
+        es_[i_] ← ent_;
         self.live ← self.live - 1usize;
         true
       },
@@ -1243,9 +1243,9 @@
   }
   // duyệt: số ô entry (kể cả đã xoá) và entry thứ `i` nếu còn sống
   ƒ entry_count(&self) → usize ! ∅ { self.ents.len() }
-  ƒ entry_at(&self, i: usize) → Option<(K, V)> ! ∅ {
-    ⌥ self.ents.get(i) {
-      Some(e) ↦ { ⎇ e.live { Some((e.k, e.v)) } ⇝ { None } },
+  ƒ entry_at(&self, i_: usize) → Option<(K, V)> ! ∅ {
+    ⌥ self.ents.get(i_) {
+      Some(e_) ↦ { ⎇ e_.live { Some((e_.k, e_.v)) } ⇝ { None } },
       None ↦ None,
     }
   }
@@ -1267,61 +1267,61 @@
 ◈ ▢ Slab<'a, T> { slots: Vec<'a, SlabSlot<T>>, free: usize, live: usize }
 
 ⊐ <'a, T: Copy> Slab<'a, T> {
-  ƒ new(a: &'a Arena) → Slab<'a, T> ! {mem} {
-    Slab { slots: Vec::new(a), free: 0usize, live: 0usize }
+  ƒ new(a_: &'a Arena) → Slab<'a, T> ! {mem} {
+    Slab { slots: Vec::new(a_), free: 0usize, live: 0usize }
   }
   // số phần tử đang sống
   ƒ len(&self) → usize ! ∅ { self.live }
   // số ô từng cấp (không bao giờ giảm) == số phần tử sống tối đa từng có
   ƒ capacity(&self) → usize ! ∅ { self.slots.len() }
   // thêm `v`, trả khoá; tái dùng ô trống gần nhất nếu có
-  ƒ insert(&!self, v: T) → SlabKey ! {mem} {
+  ƒ insert(&!self, v_: T) → SlabKey ! {mem} {
     self.live ← self.live + 1usize;
     ⎇ self.free == 0usize {
-      self.slots.push(SlabSlot { v: v, gen: 0u64, live: true, next_free: 0usize });
+      self.slots.push(SlabSlot { v: v_, gen: 0u64, live: true, next_free: 0usize });
       SlabKey { idx: self.slots.len() - 1usize, gen: 0u64 }
     } ⇝ {
-      i ≔ self.free - 1usize;
-      μs ≔ self.slots.as_mut_slice();
-      μsl ≔ s[i];
-      sl.v ← v;
-      sl.live ← true;
-      s[i] ← sl;
-      self.free ← sl.next_free;
-      SlabKey { idx: i, gen: sl.gen }
+      i_ ≔ self.free - 1usize;
+      μs_ ≔ self.slots.as_mut_slice();
+      μsl_ ≔ s_[i_];
+      sl_.v ← v_;
+      sl_.live ← true;
+      s_[i_] ← sl_;
+      self.free ← sl_.next_free;
+      SlabKey { idx: i_, gen: sl_.gen }
     }
   }
   // phần tử của khoá `k`, hoặc None nếu đã xoá (kể cả khi ô đã được tái dùng cho phần tử khác)
-  ƒ get(&self, k: SlabKey) → Option<T> ! ∅ {
-    ⌥ self.slots.get(k.idx) {
-      Some(sl) ↦ { ⎇ sl.live ∧ sl.gen == k.gen { Some(sl.v) } ⇝ { None } },
+  ƒ get(&self, k_: SlabKey) → Option<T> ! ∅ {
+    ⌥ self.slots.get(k_.idx) {
+      Some(sl_) ↦ { ⎇ sl_.live ∧ sl_.gen == k_.gen { Some(sl_.v) } ⇝ { None } },
       None ↦ None,
     }
   }
-  ƒ contains(&self, k: SlabKey) → bool ! ∅ { ¬self.get(k).is_none() }
+  ƒ contains(&self, k_: SlabKey) → bool ! ∅ { ¬self.get(k_).is_none() }
   // ghi đè phần tử của khoá `k`; false nếu khoá không còn sống
-  ƒ set(&!self, k: SlabKey, v: T) → bool ! ∅ {
-    ⎇ self.contains(k) {
-      μs ≔ self.slots.as_mut_slice();
-      μsl ≔ s[k.idx];
-      sl.v ← v;
-      s[k.idx] ← sl;
+  ƒ set(&!self, k_: SlabKey, v_: T) → bool ! ∅ {
+    ⎇ self.contains(k_) {
+      μs_ ≔ self.slots.as_mut_slice();
+      μsl_ ≔ s_[k_.idx];
+      sl_.v ← v_;
+      s_[k_.idx] ← sl_;
       true
     } ⇝ { false }
   }
   // xoá phần tử của khoá `k` (trả nó); ô vào danh sách trống, thế hệ tăng nên mọi bản sao của `k` hết hiệu lực
-  ƒ remove(&!self, k: SlabKey) → Option<T> ! ∅ {
-    ⌥ self.get(k) {
-      Some(v) ↦ {
-        μs ≔ self.slots.as_mut_slice();
-        μsl ≔ s[k.idx];
-        sl.live ← false;
-        sl.gen ← sl.gen +% 1u64;
-        sl.next_free ← self.free;
-        s[k.idx] ← sl;
-        self.free ← k.idx + 1usize;
+  ƒ remove(&!self, k_: SlabKey) → Option<T> ! ∅ {
+    ⌥ self.get(k_) {
+      Some(v_) ↦ {
+        μs_ ≔ self.slots.as_mut_slice();
+        μsl_ ≔ s_[k_.idx];
+        sl_.live ← false;
+        sl_.gen ← sl_.gen +% 1u64;
+        sl_.next_free ← self.free;
+        s_[k_.idx] ← sl_;
+        self.free ← k_.idx + 1usize;
         self.live ← self.live - 1usize;
-        Some(v)
+        Some(v_)
       },
       None ↦ None,
     }

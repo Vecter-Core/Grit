@@ -14,15 +14,15 @@ HEADER = """// std_ord_int: `⊐ Ord` cho số nguyên, `char`, `bool`. SINH b�
 """
 
 PRIM_IMPL = """⊐ Ord for {t} {{
-  ƒ cmp(&self, o: &Self) → Ordering ! ∅ {{
-    ⎇ *self < *o {{ Ordering::Less }} ⇝ {{ ⎇ *self > *o {{ Ordering::Greater }} ⇝ {{ Ordering::Equal }} }}
+  ƒ cmp(&self, o_: &Self) → Ordering ! ∅ {{
+    ⎇ *self < *o_ {{ Ordering::Less }} ⇝ {{ ⎇ *self > *o_ {{ Ordering::Greater }} ⇝ {{ Ordering::Equal }} }}
   }}
 }}
 """
 
 BOOL_IMPL = """⊐ Ord for bool {
-  ƒ cmp(&self, o: &Self) → Ordering ! ∅ {
-    ⎇ *self { ⎇ *o { Ordering::Equal } ⇝ { Ordering::Greater } } ⇝ { ⎇ *o { Ordering::Less } ⇝ { Ordering::Equal } }
+  ƒ cmp(&self, o_: &Self) → Ordering ! ∅ {
+    ⎇ *self { ⎇ *o_ { Ordering::Equal } ⇝ { Ordering::Greater } } ⇝ { ⎇ *o_ { Ordering::Less } ⇝ { Ordering::Equal } }
   }
 }
 """
