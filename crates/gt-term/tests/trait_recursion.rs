@@ -193,3 +193,36 @@ fn a_self_call_that_keeps_the_variant_is_rejected_once_across_copies() {
 ";
     assert_eq!(codes(src), vec!["E0702".to_string()], "{src}");
 }
+
+// Lời gọi trait trong hàm generic chưa từng được gọi với kiểu cụ thể: đích chưa biết nên giữ E0703 (không đổi thành gọi thẳng).
+#[test]
+fn a_trait_call_from_a_never_instantiated_generic_stays_unverified() {
+    let src = "⊏ Visit { ƒ visit(&self, n: u64, d: u64) → u64 ! ∅ ↓ d; }
+▢ A { k: u64 }
+ƒ walk<V: Visit>(v: &V, n: u64, d: u64) → u64 ! ∅ ↓ d { ⎇ d == 0u64 { 0u64 } ⇝ { v.visit(n, d - 1u64) +% hop(v, n, d) } }
+ƒ hop<V: Visit>(v: &V, n: u64, d: u64) → u64 ! ∅ ↓ d { ⎇ d == 0u64 { 0u64 } ⇝ { v.visit(n, d - 1u64) } }
+⊐ Visit for A { ƒ visit(&self, n: u64, d: u64) → u64 ! ∅ ↓ d { ⎇ d == 0u64 { self.k } ⇝ { other(n, d - 1u64) } } }
+ƒ other(n: u64, d: u64) → u64 ! ∅ ↓ d { ⎇ d == 0u64 { 0u64 } ⇝ { a ≔ A { k: n }; hop(&a, n, d / 2u64) } }
+";
+    assert_eq!(codes(src), vec!["E0703".to_string()], "{src}");
+}
+
+// Trần 16 đếm số BỘ ĐÍCH khác nhau, không đếm số instance: hai đích, hai mươi instance vẫn kiểm được.
+#[test]
+fn instances_with_the_same_targets_are_checked_once() {
+    let mut src = DECLS.replace(
+        "ƒ walk<V: Visit>(v: &V, n: u64, d: u64)",
+        "ƒ walk<V: Visit, T>(v: &V, t: &T, n: u64, d: u64)",
+    );
+    for ty in ["A", "B"] {
+        src += &format!(
+            "⊐ Visit for {ty} {{ ƒ visit(&self, n: u64, d: u64) → u64 ! ∅ ↓ d {{ ⎇ d == 0u64 {{ self.k }} ⇝ {{ walk(self, &n, n, d - 1u64) }} }} }}\n"
+        );
+    }
+    for i in 0..20 {
+        src += &format!(
+            "▢ T{i} {{ k: u64 }}\nƒ use{i}(a: &A, t: &T{i}) → u64 ! ∅ {{ walk(a, t, 1u64, 5u64) }}\n"
+        );
+    }
+    assert_eq!(codes(&src), Vec::<String>::new(), "{src}");
+}
