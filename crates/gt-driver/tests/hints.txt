@@ -756,3 +756,97 @@ hãy viết `⊐ <'a> … for Hold<'a>`
   ⟳ rest >= d ∧ d > 0u64 { rest ← rest - d; }
   rest
 }
+=== term_count
+`μleft ≔ <cận>;`
+--- bad
+▢ R { len: usize }
+ƒ pop(r: &!R) ! ∅ { ⎇ r.len > 0usize { r.len ← r.len - 1usize; } }
+ƒ f(r: &!R) ! ∅ { ⟳ r.len > 0usize { pop(r); } }
+--- fix
+▢ R { len: usize }
+ƒ pop(r: &!R) ! ∅ { ⎇ r.len > 0usize { r.len ← r.len - 1usize; } }
+ƒ f(r: &!R) ! ∅ { μleft ≔ r.len; ⟳ r.len > 0usize ∧ left > 0usize ↓ left { pop(r); left ← left - 1usize; } }
+=== term_const
+Với hằng □, thử đặt `m ≔ N` trước vòng rồi dùng `m`
+--- bad
+ƒ g() → u32 ! ∅ { 3u32 }
+□ N: u32 ≔ g();
+ƒ f() ! ∅ { μi ≔ 0u32; ⟳ i < N { i ← i + 1u32; } }
+--- fix
+ƒ g() → u32 ! ∅ { 3u32 }
+□ N: u32 ≔ g();
+ƒ f() ! ∅ { m ≔ N; μi ≔ 0u32; ⟳ i < m { i ← i + 1u32; } }
+=== term_written_len
+đặt `n ≔ d.len();` trước vòng rồi so với `n`
+--- bad
+ƒ f(d: &![u32]) ! ∅ { μk ≔ 0usize; ⟳ k < d.len() { ⟳ i in 1usize..d.len() { d[i] ← 0u32; } k ← k + 1usize; } }
+--- fix
+ƒ f(d: &![u32]) ! ∅ { n ≔ d.len(); μk ≔ 0usize; ⟳ k < n { ⟳ i in 1usize..n { ⎇ i < d.len() { d[i] ← 0u32; } } k ← k + 1usize; } }
+=== term_method
+`μn ≔ s.left(); ⟳ n > 0u64 ↓ n { …; n ← n - 1u64; }`
+--- bad
+▢ S { n: u64 }
+⊐ S { ƒ left(&self) → u64 ! ∅ { self.n } }
+ƒ f(s: &S) ! ∅ { μi ≔ 0u64; ⟳ i < 10u64 ↓ s.left() { i ← i + 1u64; } }
+--- fix
+▢ S { n: u64 }
+⊐ S { ƒ left(&self) → u64 ! ∅ { self.n } }
+ƒ f(s: &S) ! ∅ { μn ≔ s.left(); ⟳ n > 0u64 ↓ n { n ← n - 1u64; } }
+=== term_computed
+đặt `m ≔ <vế đó>;` trước vòng rồi so với `m`. Nếu vế đó chứa chính biến đếm
+--- bad
+ƒ f(n: u32) ! ∅ { μi ≔ 0u32; ⟳ i < 2u32 * n { i ← i + 1u32; } }
+--- fix
+ƒ f(n: u32) ! ∅ { m ≔ 2u32 * n; μi ≔ 0u32; ⟳ i < m { i ← i + 1u32; } }
+=== term_complex_side
+Một vế của phép so sánh quá phức tạp để theo dõi
+--- bad
+ƒ g(n: u32) → u32 ! ∅ { n }
+ƒ f(n: u32) ! ∅ { μi ≔ 0u32; ⟳ i < g(n) { i ← i + 1u32; } }
+--- fix
+ƒ g(n: u32) → u32 ! ∅ { n }
+ƒ f(n: u32) ! ∅ { m ≔ g(n); μi ≔ 0u32; ⟳ i < m { i ← i + 1u32; } }
+=== term_fill_vec
+viết `⟳ k in v.len()..n { … }`
+--- bad
+ƒ f(v: &!Vec<usize>, n: usize) ! {mem} { ⟳ v.len() < n { v.push(1usize); } }
+--- fix
+ƒ f(v: &!Vec<usize>, n: usize) ! {mem} { ⟳ k in v.len()..n { v.push(k); } }
+=== term_or_three
+viết `↓ (n - i) + (m - j)`
+--- bad
+ƒ f(n: u64) ! ∅ { μi ≔ 0u64; ⟳ i < n ∨ i < 3u64 ∨ i < 5u64 { i ← i + 1u64; } }
+--- fix
+ƒ f(n: u64) ! ∅ { μi ≔ 0u64; ⟳ i < n { i ← i + 1u64; } ⟳ i < 3u64 { i ← i + 1u64; } ⟳ i < 5u64 { i ← i + 1u64; } }
+=== term_or_paths
+mọi đường đều phải làm `↓` giảm
+--- bad
+ƒ f(n: u64, m: u64) ! ∅ { μi ≔ 0u64; μj ≔ 0u64; ⟳ i < n ∨ j < m ↓ n - i { ⎇ i < n { i ← i + 1u64; } ⇝ { j ← j + 1u64; } } }
+--- fix
+ƒ f(n: u64, m: u64) ! ∅ { μi ≔ 0u64; μj ≔ 0u64; ⟳ i < n { i ← i + 1u64; } ⟳ j < m { j ← j + 1u64; } }
+=== term_or_nested
+tách thành hai vòng nối tiếp, hoặc viết hàm riêng cho vòng
+--- bad
+ƒ f(n: u64, m: u64) ! ∅ { μi ≔ 0u64; μj ≔ 0u64; ⟳ i < n ∨ j < m ↓ n - i { ⟳ t in 0u64..2u64 { } ⎇ i < n { i ← i + 1u64; } ⇝ { j ← j + 1u64; } } }
+--- fix
+ƒ f(n: u64, m: u64) ! ∅ { μi ≔ 0u64; μj ≔ 0u64; ⟳ i < n { ⟳ t in 0u64..2u64 { } i ← i + 1u64; } ⟳ j < m { ⟳ t in 0u64..2u64 { } j ← j + 1u64; } }
+=== term_indirect
+khai báo hiệu ứng `div` nếu cố ý
+--- bad
+ƒ f(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0u32 { ⏎ 0u32; } h ≔ f; h(n - 1u32) }
+--- fix
+ƒ f(n: u32) → u32 ! {div} { ⎇ n == 0u32 { ⏎ 0u32; } h ≔ f; h(n - 1u32) }
+=== term_recursive_call
+không chứng minh được lời gọi đệ quy làm biến thể `↓` giảm nghiêm ngặt
+--- bad
+ƒ f(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0u32 { 0u32 } ⇝ { f(n) } }
+--- fix
+ƒ f(n: u32) → u32 ! ∅ ↓ n { ⎇ n == 0u32 { 0u32 } ⇝ { f(n - 1u32) } }
+=== term_const_loop
+phải là vòng for-in hữu hạn
+--- bad
+□ N: u32 ≔ { μi ≔ 0u32; ⟳ i < 3u32 { i ← i + 1u32; } i };
+ƒ f() → u32 ! ∅ { N }
+--- fix
+□ N: u32 ≔ { μi ≔ 0u32; ⟳ k in 0u32..3u32 { i ← i + 1u32; } i };
+ƒ f() → u32 ! ∅ { N }

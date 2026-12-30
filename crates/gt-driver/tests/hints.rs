@@ -2,7 +2,8 @@
 //! Test thứ hai quét nguồn: lời nhắc mới mà chưa có ví dụ (cũng không nằm trong `hints_exempt.txt`) thì đỏ.
 use std::process::Command;
 
-const CRATES: [&str; 6] = [
+const CRATES: [&str; 7] = [
+    "gt-term",
     "gt-lexer",
     "gt-parser",
     "gt-resolve",
