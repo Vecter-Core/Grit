@@ -76,3 +76,12 @@ fn a_loop_over_a_lent_struct_is_told_to_count_down_a_real_bound() {
     assert!(m.contains("`μleft ≔ <cận>;`"), "{m}");
     assert!(messages(&good).is_empty(), "cách được nhắc bị bác: {good}");
 }
+
+#[test]
+fn a_growing_vec_behind_a_unique_reference_is_not_called_a_parser_position() {
+    let m = messages(
+        "ƒ f<'a>(order: &!Vec<'a, usize>) ! {mem} { μh ≔ 0usize; ⟳ h < order.len() { h ← h +^ 1usize; order.push(h); } }",
+    );
+    assert!(m.contains("vòng rút `Vec`"), "{m}");
+    assert!(!m.contains("`order` là `&!` struct"), "{m}");
+}
