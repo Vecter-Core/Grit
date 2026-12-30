@@ -180,3 +180,42 @@ fn a_later_loop_over_the_ghost_cap_does_not_block_the_split() {
     f += "}";
     assert_eq!(codes(&f), Vec::<String>::new(), "{f}");
 }
+
+const LENS: &str = "ƒ g(a: &[u32], b: &[u32]) ! ∅ { μi ≔ 0usize; μj ≔ 0usize;";
+
+/// FB-ORLEN-1: thân đọc `a.len()` lại sau khi tách đường vào; mỗi bản chép phải vẫn là độ dài của CÙNG lát đó.
+#[test]
+fn a_merge_loop_reading_len_in_every_place_is_accepted() {
+    for f in [
+        "⟳ i < a.len() ∨ j < b.len() { ⎇ i < a.len() { i ← i + 1usize; } ⇝ { j ← j + 1usize; } }",
+        "⟳ i < a.len() ∨ j < b.len() { ⎇ j >= b.len() ∨ (i < a.len() ∧ a[i] <= b[j]) { i ← i + 1usize; } ⇝ { j ← j + 1usize; } }",
+        "⟳ i < a.len() ∨ j < b.len() ↓ (a.len() - i) + (b.len() - j) { ⎇ j >= b.len() { i ← i + 1usize; } ⇝ ⎇ i >= a.len() { j ← j + 1usize; } ⇝ ⎇ a[i] <= b[j] { i ← i + 1usize; } ⇝ { j ← j + 1usize; } }",
+    ] {
+        assert_eq!(
+            codes(&format!("{LENS} {f} }}")),
+            Vec::<String>::new(),
+            "{f}"
+        );
+    }
+}
+
+/// Phía đối: đặt tên mới cho tạm không được làm hai lát khác nhau thành một, hay quên rằng biến lát đã bị gán lại.
+#[test]
+fn a_merge_loop_reading_the_wrong_or_a_changing_len_is_rejected() {
+    for f in [
+        // so nhầm lát: `j` chạy quá `b.len()`
+        "⟳ i < a.len() ∨ j < b.len() { ⎇ i < b.len() { i ← i + 1usize; } ⇝ { j ← j + 1usize; } }",
+        "⟳ i < a.len() ∨ j < b.len() { ⎇ j < a.len() { j ← j + 1usize; } ⇝ { i ← i + 1usize; } }",
+        // một đường không tiến
+        "⟳ i < a.len() ∨ j < b.len() { ⎇ i < a.len() { i ← i + 1usize; } }",
+        // lát đổi giữa các lượt
+        "μs ≔ a; ⟳ i < s.len() ∨ j < b.len() { ⎇ i < s.len() { i ← i + 1usize; } ⇝ { j ← j + 1usize; s ← b; i ← 0usize; } }",
+        "μs ≔ a; μt ≔ b; ⟳ i < s.len() ∨ j < t.len() { ⎇ i < s.len() { i ← i + 1usize; } ⇝ { j ← j + 1usize; u ≔ s; s ← t; t ← u; i ← 0usize; j ← 0usize; } }",
+    ] {
+        let c = codes(&format!("{LENS} {f} }}"));
+        assert!(
+            c.iter().any(|c| c == "E0701" || c == "E0702"),
+            "PHẢI bác: {f}\n{c:?}"
+        );
+    }
+}
