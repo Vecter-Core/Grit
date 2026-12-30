@@ -558,8 +558,8 @@ fn bound_shape_hint(cond: Option<&Expr>) -> &'static str {
     }
 }
 
-/// Các `Vec` (local hay `&!Vec`) mà điều kiện vòng gọi phương thức lên, kèm tên phương thức và tên biến.
-fn vec_receivers(tx: &Tx<'_>, cond: &Expr) -> Vec<(Local, String, String)> {
+/// Người nhận các lời gọi phương thức trong điều kiện vòng: `(local gốc, tên phương thức, tên biến nếu người nhận là chính một `Vec`)`.
+fn method_receivers(tx: &Tx<'_>, cond: &Expr) -> Vec<(Local, String, Option<String>)> {
     let mut found = Vec::new();
     let mut work = vec![cond];
     while let Some(e) = work.pop() {
@@ -574,7 +574,11 @@ fn vec_receivers(tx: &Tx<'_>, cond: &Expr) -> Vec<(Local, String, String)> {
                 else {
                     continue;
                 };
-                let Some(l) = tx.local_of(base) else {
+                let mut root = base;
+                while let ExprKind::Field { base, .. } = &root.kind {
+                    root = base;
+                }
+                let Some(l) = tx.local_of(root) else {
                     continue;
                 };
                 let decl = &tx.body.locals[l.index()];
@@ -582,19 +586,15 @@ fn vec_receivers(tx: &Tx<'_>, cond: &Expr) -> Vec<(Local, String, String)> {
                     gt_types::Ty::Ref(_, inner) => &**inner,
                     other => other,
                 };
+                let vec = matches!(ty, gt_types::Ty::Adt(def, _)
+                    if tx.t.defs().get(def.index()).is_some_and(|d| d.path == "$prelude::Vec"));
                 let name = match &decl.kind {
-                    LocalKind::User { name, .. } | LocalKind::Arg(Some(name)) => name,
-                    LocalKind::Arg(None) | LocalKind::Temp | LocalKind::Return => continue,
+                    LocalKind::User { name, .. } | LocalKind::Arg(Some(name)) => {
+                        (vec && std::ptr::eq(root, base)).then(|| name.clone())
+                    }
+                    LocalKind::Arg(None) | LocalKind::Temp | LocalKind::Return => None,
                 };
-                if let gt_types::Ty::Adt(def, _) = ty
-                    && tx
-                        .t
-                        .defs()
-                        .get(def.index())
-                        .is_some_and(|d| d.path == "$prelude::Vec")
-                {
-                    found.push((l, n.name.clone(), name.clone()));
-                }
+                found.push((l, n.name.clone(), name));
             }
             _ => {}
         }
@@ -604,10 +604,11 @@ fn vec_receivers(tx: &Tx<'_>, cond: &Expr) -> Vec<(Local, String, String)> {
 
 /// Điều kiện đọc `v.len()`/`v.is_empty()` của một `Vec`: bộ kiểm không có biến cho độ dài `Vec`, chỉ cách đếm riêng. CHỈ đổi thông báo.
 fn vec_drain_hint(tx: &Tx<'_>, cond: &Expr) -> String {
-    vec_receivers(tx, cond)
+    method_receivers(tx, cond)
         .into_iter()
-        .find(|(_, method, _)| matches!(method.as_str(), "len" | "is_empty"))
-        .map_or_else(String::new, |(_, _, name)| {
+        .filter(|(_, method, _)| matches!(method.as_str(), "len" | "is_empty"))
+        .find_map(|(_, _, name)| name)
+        .map_or_else(String::new, |name| {
             format!(
                 "; vòng rút `Vec` chỉ được nhận khi MỌI đường quay lại đầu vòng chắc chắn làm `{name}` ngắn đi (không `push`, không đưa `&!{name}` cho hàm không kiểm được); không được thì đếm riêng `μn ≔ {name}.len(); ⟳ n > 0usize ↓ n {{ …; n ← n - 1usize; }}` (thân không `push`)"
             )
@@ -2318,7 +2319,9 @@ pub fn check_termination_with(
                     )),
                 },
                 (LoopShape::Infinite, None) => {
-                    if !has_div(b) {
+                    if !has_div(b) && drains.loop_drains(b, li.head, None) {
+                        drained += 1;
+                    } else if !has_div(b) {
                         e0701_sites.push(E0701Site {
                             body: b.node,
                             head,
@@ -2338,9 +2341,9 @@ pub fn check_termination_with(
                 (LoopShape::While, None) => {
                     // ADR-M8-32: vòng rút `Vec`, chứng từ thân hàm; không cần ứng viên nào
                     let named: Vec<Local> = li.cond.as_ref().map_or_else(Vec::new, |c| {
-                        vec_receivers(&tx, c).into_iter().map(|r| r.0).collect()
+                        method_receivers(&tx, c).into_iter().map(|r| r.0).collect()
                     });
-                    if drains.loop_drains(b, li.head, &named) {
+                    if drains.loop_drains(b, li.head, Some(&named)) {
                         drained += 1;
                         continue;
                     }

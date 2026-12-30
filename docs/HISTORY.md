@@ -1421,3 +1421,7 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - `rig build|run --profile=dev|release|release-o2`.
 - Lời báo cho thói quen Rust (`if let`, `while let`, `else`, `String`, `vec!`, struct tuple, `Vec::new()`), E0301 khi dùng biến thể làm hàm; AI_GUIDE.
 - Sinh mã: nhánh `bool` phát `br i1` thay `switch i1` để `early-cse` học được điều kiện (Linux, release-o2, min 11 lần: bộ tách từ 0,049 → 0,041 s; sàng 0,124 → 0,118 s).
+
+## 2026-12-30 — lô sau PR 87
+
+- ADR-M8-32 §2 (drain-more): vòng `⟳ { ⌥ v.pop() … ⊠ }` và `Vec` là trường của struct được nhận khi chứng được.
