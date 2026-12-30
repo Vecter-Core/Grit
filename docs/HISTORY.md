@@ -1451,3 +1451,8 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - Trait nhiều đích: 30 000 chương trình, 8 745 được nhận, không ca nào chạy mãi; 2 629 chỉ bản mới nhận, 13 chỉ bản cũ nhận (FB-TRAITREC-2).
 - So song song/tuần tự 1 500 chương trình nhiều thân: 0 lệch. `run_vs_rustc agg` 1 500: khớp. A/B 22 376 lượt: không đổi.
 
+
+## 2026-12-30 — kiểm PR 91 (ADR-M8-35..37) và đột biến `flag_exit.rs`
+
+- ADR-M8-35 (quên `&!p` sau lời gọi, mã `64929c44`): hơn 43 000 chương trình, khoảng 26 000 được nhận; ADR-M8-36 (`x ≤ k * x`): hơn 83 000, khoảng 11 800 được nhận. ADR-M8-37 (`+^`, mã `07b9a195`): khoảng 130 000, khoảng 29 500 được nhận, 236 000 lượt chạy. Không chương trình được nhận nào chạy không dừng (kiểu rộng chỉ xuất phát sát `MAX`). Bộ sinh chỉ ở máy phiên kiểm, chưa đưa vào `tools/`.
+- Đột biến `crates/gt-term/src/flag_exit.rs` (`tools/mut.py`, tự động): 55 đột biến, 35 bị giết, 17 sống, 3 không hợp lệ. Theo đọc mã, 17 con sống chỉ đổi số khối được chép hoặc giới hạn (bản chép giữ ngữ nghĩa); đây là đọc mã, chưa phải test giết.
