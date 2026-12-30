@@ -536,8 +536,9 @@ fn bound_shape_hint(cond: Option<&Expr>) -> &'static str {
     }
 }
 
-/// Điều kiện đọc `v.len()`/`v.is_empty()` của một `Vec`: bộ kiểm không có biến cho độ dài `Vec`, chỉ cách đếm riêng. CHỈ đổi thông báo.
-fn vec_drain_hint(tx: &Tx<'_>, cond: &Expr) -> String {
+/// Các `Vec` (local hay `&!Vec`) mà điều kiện vòng gọi phương thức lên, kèm tên phương thức và tên biến.
+fn vec_receivers(tx: &Tx<'_>, cond: &Expr) -> Vec<(Local, String, String)> {
+    let mut found = Vec::new();
     let mut work = vec![cond];
     while let Some(e) = work.pop() {
         match &e.kind {
@@ -551,9 +552,6 @@ fn vec_drain_hint(tx: &Tx<'_>, cond: &Expr) -> String {
                 else {
                     continue;
                 };
-                if !matches!(n.name.as_str(), "len" | "is_empty") {
-                    continue;
-                }
                 let Some(l) = tx.local_of(base) else {
                     continue;
                 };
@@ -573,15 +571,25 @@ fn vec_drain_hint(tx: &Tx<'_>, cond: &Expr) -> String {
                         .get(def.index())
                         .is_some_and(|d| d.path == "$prelude::Vec")
                 {
-                    return format!(
-                        "; vòng rút `Vec` chỉ được nhận khi MỌI đường quay lại đầu vòng chắc chắn làm `{name}` ngắn đi (không `push`, không đưa `&!{name}` cho hàm không kiểm được); không được thì đếm riêng `μn ≔ {name}.len(); ⟳ n > 0usize ↓ n {{ …; n ← n - 1usize; }}` (thân không `push`)"
-                    );
+                    found.push((l, n.name.clone(), name.clone()));
                 }
             }
             _ => {}
         }
     }
-    String::new()
+    found
+}
+
+/// Điều kiện đọc `v.len()`/`v.is_empty()` của một `Vec`: bộ kiểm không có biến cho độ dài `Vec`, chỉ cách đếm riêng. CHỈ đổi thông báo.
+fn vec_drain_hint(tx: &Tx<'_>, cond: &Expr) -> String {
+    vec_receivers(tx, cond)
+        .into_iter()
+        .find(|(_, method, _)| matches!(method.as_str(), "len" | "is_empty"))
+        .map_or_else(String::new, |(_, _, name)| {
+            format!(
+                "; vòng rút `Vec` chỉ được nhận khi MỌI đường quay lại đầu vòng chắc chắn làm `{name}` ngắn đi (không `push`, không đưa `&!{name}` cho hàm không kiểm được); không được thì đếm riêng `μn ≔ {name}.len(); ⟳ n > 0usize ↓ n {{ …; n ← n - 1usize; }}` (thân không `push`)"
+            )
+        })
 }
 
 /// Điều kiện đọc biến qua `*p`: bộ kiểm không theo dõi được, chỉ cách chép ra biến cục bộ. CHỈ đổi thông báo.
@@ -2307,7 +2315,10 @@ pub fn check_termination_with(
                 }
                 (LoopShape::While, None) => {
                     // ADR-M8-32: vòng rút `Vec`, chứng từ thân hàm; không cần ứng viên nào
-                    if drains.loop_drains(b, li.head) {
+                    let named: Vec<Local> = li.cond.as_ref().map_or_else(Vec::new, |c| {
+                        vec_receivers(&tx, c).into_iter().map(|r| r.0).collect()
+                    });
+                    if drains.loop_drains(b, li.head, &named) {
                         drained += 1;
                         continue;
                     }

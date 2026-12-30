@@ -738,13 +738,11 @@ crates/gt-term/src/drain.rs	186	is_some_and	AN TOÀN		ADR-M8-32: sai thì không
 crates/gt-term/src/drain.rs	208	_ =>	AN TOÀN		ADR-M8-32: nhánh còn lại không cho sự kiện nào hoặc trả None, vòng không được chứng và vẫn cần biến thể như cũ	_ => return None,
 crates/gt-term/src/drain.rs	220	_ =>	AN TOÀN		ADR-M8-32: nhánh còn lại không cho sự kiện nào hoặc trả None, vòng không được chứng và vẫn cần biến thể như cũ	_ => None,
 crates/gt-term/src/drain.rs	223	_ =>	AN TOÀN		ADR-M8-32: nhánh còn lại không cho sự kiện nào hoặc trả None, vòng không được chứng và vẫn cần biến thể như cũ	_ => None,
-crates/gt-term/src/drain.rs	271	is_none_or	AN TOÀN		ADR-M8-32: không có vùng là xét cả thân; hàm không có Return thì vòng gọi nó không quay lại được	.filter(|(i, _)| region.is_none_or(|r| r.contains(i)))
 crates/gt-term/src/drain.rs	278	_ =>	AN TOÀN		ADR-M8-32: nhánh còn lại không cho sự kiện nào hoặc trả None, vòng không được chứng và vẫn cần biến thể như cũ	_ => None,
 crates/gt-term/src/drain.rs	292	is_some_and	AN TOÀN		ADR-M8-32: sai thì không ghi nhận độ dài giảm, tức là từ chối	self.run(b, v, head, Some(&region), 0).is_some_and(|flow| {
 crates/gt-term/src/drain.rs	295	is_some_and	AN TOÀN		ADR-M8-32: sai thì không ghi nhận độ dài giảm, tức là từ chối	.all(|u| flow.back.get(u).is_some_and(|s| s.less))
 crates/gt-term/src/drain.rs	323	is_none_or	AN TOÀN		ADR-M8-32: không có vùng là xét cả thân; hàm không có Return thì vòng gọi nó không quay lại được	let mut shrinks = first.is_none_or(|s| s.done);
 crates/gt-term/src/drain.rs	347	is_none_or	AN TOÀN		ADR-M8-32: không có vùng là xét cả thân; hàm không có Return thì vòng gọi nó không quay lại được	let inside = |i: usize| region.is_none_or(|r| r.contains(&i));
-crates/gt-term/src/drain.rs	476	_ =>	AN TOÀN		ADR-M8-32: nhánh còn lại không cho sự kiện nào hoặc trả None, vòng không được chứng và vẫn cần biến thể như cũ	_ => None,
 crates/gt-term/src/drain.rs	485	_ =>	AN TOÀN		ADR-M8-32: nhánh còn lại không cho sự kiện nào hoặc trả None, vòng không được chứng và vẫn cần biến thể như cũ	_ => {}
 crates/gt-term/src/drain.rs	501	is_some_and	AN TOÀN		ADR-M8-32: sai thì không ghi nhận độ dài giảm, tức là từ chối	let mutable = first.is_some_and(|l| refs.contains(&l));
 crates/gt-term/src/drain.rs	502	is_some_and	AN TOÀN		ADR-M8-32: sai thì không ghi nhận độ dài giảm, tức là từ chối	let shared = first.is_some_and(|l| shared_ref_of(b, l, v));

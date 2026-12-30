@@ -2014,5 +2014,17 @@ chương trình bị bác oan và kiểm tra lúc chạy không cần thiết na
 của std) được kiểm lại từ thân bằng cùng phân tích (ngắn đi, hoặc lúc vào đã rỗng). Chỉ tin năm hàm của prelude (`len`, `truncate`, `reserve`,
 `as_slice`, `as_mut_slice`): không hàm nào làm `Vec` dài ra. `push`, gán lại `v`, chuyển `v`/`&!v` đi chỗ khác, phương thức đệ quy hay quá 16 tầng
 ⇒ không chứng được, xử như trước. Không thêm gì vào phần phải tin ngoài chính mô-đun này (vài trăm dòng), không sửa `analysis.rs`.
+**Phần được tin (không kiểm thân), cả năm là hàm nội tại: thân rỗng trong `lib/core/prelude.gt` (D22), backend cài, hợp đồng ở
+`docs/TCB_INTRINSICS.md` §B3.** `docs/spec/` KHÔNG mô tả chúng. M7 (`analysis.rs`, `vec_op_of`) đã dựa vào cùng các hợp đồng này.
+| Hàm | Điều luật này dựa vào |
+|---|---|
+| `Vec::len` | trả đúng độ dài, không đổi gì |
+| `Vec::as_slice` | không đổi độ dài (lát đúng `len`) |
+| `Vec::as_mut_slice` | không đổi độ dài (ghi qua lát không đổi độ dài) |
+| `Vec::reserve` | chỉ đổi dung lượng, `len` giữ nguyên |
+| `Vec::truncate` | `len ← min(n, len)`, không bao giờ tăng |
+Test đỏ khi nghĩa đổi: `gt-driver/tests/drain_trust.rs` (hai backend đo độ dài sau từng hàm; và năm dòng khai báo còn thân rỗng). `push`, `new` và
+mọi hàm khác không nằm trong danh sách.
+**Chỉ chạy khi cần:** điều kiện vòng phải gọi phương thức lên một `Vec`, và chỉ xét các `Vec` đó.
 **Phương án đã bỏ:** tin `std::Vec::pop` theo danh tính (rẻ hơn, nhưng mở rộng phần phải tin: việc của chủ dự án).
 **Giới hạn:** `v` là trường struct (`s.items`), `⟳ { ⌥ v.pop() { … ⊠ } }`, vòng có `↓ v.len()`, phương thức qua trait: chưa làm.

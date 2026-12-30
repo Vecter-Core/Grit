@@ -261,40 +261,26 @@ fn natural_loop(b: &Body, head: BasicBlock) -> Option<(BTreeSet<usize>, BTreeSet
 }
 
 impl<'a> Drains<'a> {
-    /// Vòng tại `head` của `b` có rút một `Vec` nào đó ở mọi đường quay lại đầu vòng không.
-    pub(crate) fn loop_drains(&self, b: &'a Body, head: BasicBlock) -> bool {
-        // chỉ `Vec` bị mượn ghi trong vòng mới có thể ngắn đi; không có thì khỏi phân tích
-        let borrowed = |region: Option<&BTreeSet<usize>>| -> BTreeSet<(Local, bool)> {
-            b.blocks
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| region.is_none_or(|r| r.contains(i)))
-                .flat_map(|(_, bb)| &bb.statements)
-                .filter_map(|st| match &st.kind {
-                    StatementKind::Assign(_, Rvalue::Ref(_, BorrowKind::Unique, p)) => {
-                        let v = vector_of(self.t, b, p.local)?;
-                        v.is(p).then_some((v.local, v.through_ref))
-                    }
-                    _ => None,
-                })
-                .collect()
-        };
-        if borrowed(None).is_empty() {
+    /// Vòng tại `head` của `b` có rút một trong các `Vec` của `named` (tên trong điều kiện vòng) ở mọi đường quay lại đầu vòng không.
+    /// Chỉ xét các `Vec` đó: xét mọi `Vec` bị mượn ghi thì một hàm có nhiều `Vec` và nhiều vòng tốn thời gian bậc hai.
+    pub(crate) fn loop_drains(&self, b: &'a Body, head: BasicBlock, named: &[Local]) -> bool {
+        let vectors: Vec<Vector> = named
+            .iter()
+            .filter_map(|l| vector_of(self.t, b, *l))
+            .collect();
+        if vectors.is_empty() {
             return false;
         }
         let Some((region, latches)) = natural_loop(b, head) else {
             return false;
         };
-        borrowed(Some(&region))
-            .into_iter()
-            .any(|(local, through_ref)| {
-                let v = Vector { local, through_ref };
-                self.run(b, v, head, Some(&region), 0).is_some_and(|flow| {
-                    latches
-                        .iter()
-                        .all(|u| flow.back.get(u).is_some_and(|s| s.less))
-                })
+        vectors.into_iter().any(|v| {
+            self.run(b, v, head, Some(&region), 0).is_some_and(|flow| {
+                latches
+                    .iter()
+                    .all(|u| flow.back.get(u).is_some_and(|s| s.less))
             })
+        })
     }
 
     fn summary(&self, node: NodeId, depth: u32) -> Option<Summary> {
