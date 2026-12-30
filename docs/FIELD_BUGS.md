@@ -1987,3 +1987,6 @@ Gốc: `gt-glirgen` gọi hàm của thân `□` ở MỖI lần dùng. Sửa (`
 hằng khác, tính ra được lúc biên dịch, được thay thân bằng việc dựng thẳng từ số. Chỉ khi thân chỉ có biến tạm, không rẽ nhánh/gọi/drop, không
 mượn và không chuyển ra khỏi trường/chỉ số (bản đầu không có điều kiện này đã NUỐT lỗi E0407; bắt được bằng so bản cũ với bản mới).
 CHƯA sửa: giá trị hơn 256 lá, lá `str`/`f64`, thân có biến hay rẽ nhánh. Test: `gt-mir/tests/const_aggregate.rs`.
+
+## FB-ORLEN-1 — vòng `∨` đọc `.len()` trong thân bị từ chối oan (2026-12-30, CHƯA SỬA; lời báo đã chỉ cách viết lại)
+`n ≔ a.len(); ⟳ i < n ∨ j < k { ⎇ i < a.len() { i ← i + 1usize; } ⇝ { j ← j + 1usize; } }` bị E0701, đổi `a.len()` trong thân thành `n` thì qua; vòng không `∨` thì qua. Quan hệ giữa các lần đọc độ dài bị mất trong phân tích (gt-oblig), chưa tìm chỗ.

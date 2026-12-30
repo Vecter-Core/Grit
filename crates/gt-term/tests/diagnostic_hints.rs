@@ -291,3 +291,29 @@ fn a_loop_counter_read_through_a_reference_is_named_and_the_rewrite_passes() {
     let d = diags("ƒ f(n: u32) ! ∅ { μi ≔ 0u32; ⟳ i *% 2u32 < n { i ← i +% 1u32; } }");
     assert!(d.iter().all(|(_, m)| !m.contains("chép ra biến")), "{d:?}");
 }
+
+#[test]
+fn an_or_loop_reading_len_suggests_binding_the_lengths_and_the_rewrite_passes() {
+    let body = "{ ⎇ j >= b.len() ∨ (i < a.len() ∧ a[i] <= b[j]) { i ← i + 1usize; } ⇝ { j ← j + 1usize; } }";
+    let merge = |cond: &str, body: &str, head: &str| {
+        format!(
+            "ƒ m(a: &[u32], b: &[u32]) → () ! ∅ {{ μi ≔ 0usize; μj ≔ 0usize; {head}⟳ {cond} {body} }}"
+        )
+    };
+    let cond = "i < a.len() ∨ j < b.len()";
+    rejected_with(&merge(cond, body, ""), "E0701", "n ≔ a.len(); k ≔ b.len();");
+    rejected_with(
+        &merge(&format!("{cond} ↓ (a.len() - i) + (b.len() - j)"), body, ""),
+        "E0702",
+        "n ≔ a.len(); k ≔ b.len();",
+    );
+    let bound = body.replace("a.len()", "n").replace("b.len()", "k");
+    assert_eq!(
+        diags(&merge(
+            "i < n ∨ j < k",
+            &bound,
+            "n ≔ a.len(); k ≔ b.len(); "
+        )),
+        Vec::new()
+    );
+}

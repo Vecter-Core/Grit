@@ -740,3 +740,4 @@ crates/gt-mir/src/const_values.rs	248	_ =>	AN TOÀN		không gộp: giữ thân c
 crates/gt-mir/src/const_values.rs	250	ok()?	AN TOÀN		tràn chỉ số thì không gộp, giữ thân cũ	let tmp = Local(u32::try_from(self.locals.len()).ok()?);
 crates/gt-term/src/lib.rs	572	_ =>	AN TOÀN		Chỉ dựng lời gợi ý E0701: dạng lạ thì không thêm gợi ý; không đổi phán quyết.	_ => {}
 crates/gt-term/src/lib.rs	616	_ =>	AN TOÀN		Chỉ dựng lời gợi ý E0701: dạng lạ thì không thêm gợi ý; không đổi phán quyết.	_ => {}
+crates/gt-term/src/lib.rs	567	_ =>	AN TOÀN		FB-ORLEN-1: chỉ chọn có thêm lời gợi ý hay không; không đổi nhận hay bác	_ => "",
