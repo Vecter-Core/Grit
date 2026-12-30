@@ -488,7 +488,7 @@ impl Parser {
             Borrow if what.starts_with('`') => "không có toán tử bit `&`: viết `band(a, b)` (u32)",
             Pipe if what.starts_with('`') => "không có toán tử bit `|`: viết `bor(a, b)` (u32)",
             ColonColon if self.peek_is(1, &Lt) => {
-                "bỏ `::<T>`, chú thích kiểu kết quả để suy luận kiểu"
+                "bỏ `::<T>`, chú thích kiểu kết quả để suy luận kiểu; `T` không có trong tham số hay kiểu trả về thì thêm một tham số mẫu `_mau: T` rồi truyền một giá trị kiểu đó"
             }
             Ident(_) if matches!(what, "`)`" | "`}`") && self.peek_is(1, &Colon) => {
                 "dùng `,` giữa các phần tử"

@@ -524,7 +524,7 @@ impl Env<'_> {
                     "E0311",
                     node,
                     imp.span,
-                    format!("`⊐ Eq` không hợp lệ: trường kiểu `{s}` không so bằng được theo cấu trúc (số thực, tham chiếu khác `&str`, lát/mảng, kiểu lang; tham số kiểu cần `T: Eq` trên impl)"),
+                    format!("`⊐ Eq` không hợp lệ: trường kiểu `{s}` không so bằng được theo cấu trúc (số thực, tham chiếu khác `&str`, lát/mảng, kiểu lang; tham số kiểu cần `T: Eq` trên impl). `Ord` không đòi `Eq`: chỉ để sắp xếp thì bỏ dòng `⊐ Eq`"),
                 );
                 return;
             }

@@ -850,3 +850,28 @@ phải là vòng for-in hữu hạn
 --- fix
 □ N: u32 ≔ { μi ≔ 0u32; ⟳ k in 0u32..3u32 { i ← i + 1u32; } i };
 ƒ f() → u32 ! ∅ { N }
+=== tham_so_mau
+thêm một tham số mẫu `_mau: T`
+--- bad
+⊏ Ten { ƒ so() → u64 ! ∅; }
+▢ A { x: u64 }
+⊐ Ten for A { ƒ so() → u64 ! ∅ { 1u64 } }
+ƒ g<T: Ten>() → u64 ! ∅ { T::so() }
+ƒ f() → u64 ! ∅ { g::<A>() }
+--- fix
+⊏ Ten { ƒ so() → u64 ! ∅; }
+▢ A { x: u64 }
+⊐ Ten for A { ƒ so() → u64 ! ∅ { 1u64 } }
+ƒ g<T: Ten>(_mau: T) → u64 ! ∅ { T::so() }
+ƒ f() → u64 ! ∅ { g(A { x: 0u64 }) }
+=== eq_chi_de_sap_xep
+chỉ để sắp xếp thì bỏ dòng `⊐ Eq`
+--- bad
+▢ R { a: &'static [u8] }
+⊐ Copy for R { }
+⊐ Eq for R { }
+⊐ Ord for R { ƒ cmp(&self, o: &Self) → Ordering ! ∅ { Ordering::Equal } }
+--- fix
+▢ R { a: &'static [u8] }
+⊐ Copy for R { }
+⊐ Ord for R { ƒ cmp(&self, o: &Self) → Ordering ! ∅ { Ordering::Equal } }
