@@ -1,0 +1,5 @@
+// codes: N0601 N0602
+▢ S<'a> { a: usize, b: usize, d: &'a [u8] }
+ƒ bump(p: &!usize) ! ∅ { }
+ƒ f<'a>(x: usize, y: usize, xs: &'a [u8], ys: &'a [u8], q: S<'a>) → usize ! ∅ ⊳ x ≤ y { μj ≔ 0usize; μn ≔ xs.len(); μs ≔ S { a: xs.len(), b: y, d: q.d }; bump(&!j); t1 ≔ s.d[j * 3usize]; t2 ≔ s.d[2usize / 3usize]; n }
+ƒ main() ! ∅ { }

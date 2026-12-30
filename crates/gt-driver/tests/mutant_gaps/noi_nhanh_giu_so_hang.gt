@@ -1,0 +1,4 @@
+// codes: N0601 N0602
+▢ S<'a> { a: usize, b: usize, d: &'a [u8] }
+ƒ f<'a>(x: usize, y: usize, xs: &'a [u8], ys: &'a [u8], q: S<'a>) → usize ! ∅ { μi ≔ y; ⎇ 2usize == i { } ⇝ { μk1 ≔ 0usize; ⟳ k1 < 3usize { t2 ≔ xs[i + 1usize]; k1 ← k1 + 1usize; } t4 ≔ xs[0usize]; } 0usize }
+ƒ main() ! ∅ { }
