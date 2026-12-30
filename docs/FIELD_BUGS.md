@@ -1991,3 +1991,6 @@ CHƯA sửa: giá trị hơn 256 lá, lá `str`/`f64`, thân có biến hay rẽ
 ## FB-DRAIN-1 — vòng rút `Vec` bằng `pop`/`truncate` tới rỗng bị từ chối oan (2026-12-29, đã sửa: ADR-M8-32)
 `⟳ v.len() > 0usize { v.pop(); }` và `⟳ ¬v.is_empty() { … v.pop() … }` bị E0701. Cách vòng qua trước đây: `μn ≔ v.len(); ⟳ n > 0usize ↓ n`.
 Cũng gồm `⟳ { ⌥ v.pop() … ⊠ }` (E0701 khi hàm không có `div`) và `Vec` là trường struct.
+
+## FB-TRAITREC-1 — đệ quy đi qua phương thức trait bị từ chối oan (2026-12-30, ĐÃ sửa cho trường hợp một đích)
+`walk<V: Visit>` ↔ `Visit::visit` có `↓` giảm bị E0703. Sửa: ADR-M8-33. Còn: hai đích trở lên, giá trị hàm, `Drop` trên chu trình. Test: `gt-term/tests/trait_recursion.rs`, `gt-driver/tests/trait_default.rs`.

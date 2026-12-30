@@ -210,6 +210,12 @@ fn indirect_recursion_is_rejected_even_with_a_variant() {
     let c = codes(
         "⊏ T { ƒ m(&self, n: u32) → u32 ! ∅; }\n▢ S { v: i32 }\nƒ r<X: T>(x: &X, n: u32) → u32 ! ∅ ↓ n { x.m(n) }\n⊐ T for S { ƒ m(&self, n: u32) → u32 ! ∅ ↓ n { r(self, n) } }",
     );
+    // một đích duy nhất (ADR-M8-33): kiểm như lời gọi thẳng, biến thể không giảm
+    assert!(c.contains(&"E0702".to_string()), "{c:?}");
+    // hai đích: không đổi được, vẫn E0703
+    let c = codes(
+        "⊏ T { ƒ m(&self, n: u32) → u32 ! ∅; }\n▢ S { v: i32 }\n▢ Q { }\n⊐ T for Q { ƒ m(&self, n: u32) → u32 ! ∅ { n } }\nƒ r<X: T>(x: &X, n: u32) → u32 ! ∅ ↓ n { x.m(n) }\n⊐ T for S { ƒ m(&self, n: u32) → u32 ! ∅ ↓ n { r(self, n) } }\nƒ u(q: &Q) → u32 ! ∅ { r(q, 1u32) }",
+    );
     assert!(c.contains(&"E0703".to_string()), "{c:?}");
     // trait nhưng không có chu trình: sạch
     ok(

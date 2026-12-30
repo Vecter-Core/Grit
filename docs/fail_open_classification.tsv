@@ -768,3 +768,7 @@ crates/gt-term/src/drain.rs	314	is_none_or	AN TOÀN		ADR-M8-32: chỉ lọc ứn
 crates/gt-term/src/drain.rs	322	is_some_and	AN TOÀN		ADR-M8-32: thiếu thì không ghi biến thể, không coi là vòng rút, hoặc không nhận là Vec; tức là vẫn đòi biến thể như cũ	self.run(b, &v, head, Some(&region), 0).is_some_and(|flow| {
 crates/gt-term/src/drain.rs	601	_ =>	AN TOÀN		Sau lỗi đã báo; không đổi phán quyết.	_ => return None,
 crates/gt-term/src/lib.rs	568	is_some_and	AN TOÀN		ADR-M8-32: thiếu thì không ghi biến thể, không coi là vòng rút, hoặc không nhận là Vec; tức là vẫn đòi biến thể như cũ	if tx.t.defs().get(def.index()).is_some_and(|d| d.path == "$prelude::Vec"));
+crates/gt-term/src/lib.rs	2147	unwrap_or	AN TOÀN		ADR-M8-33: thân không được đổi thì giữ nguyên, cạnh trait vẫn gián tiếp nên vẫn E0703	.map(|b| rewritten.get(&b.node).unwrap_or(*b))
+crates/gt-term/src/lib.rs	2488	unwrap_or_default	AN TOÀN		ADR-M8-33: không dựng được đồ thị instance thì không đổi lời gọi nào, rồi dùng đồ thị bảo thủ	.unwrap_or_default();
+crates/gt-term/src/lib.rs	1200	is_some_and	AN TOÀN		ADR-M8-33: chỉ chọn có in thêm tên đích hay không; E0703 vẫn báo	.is_some_and(|&j| graph.recursive[j] && graph.comp[j] == graph.comp[i])
+crates/gt-term/src/lib.rs	2017	_ =>	AN TOÀN		ADR-M8-33: không đúng một đích đã biết thì không đổi lời gọi, vẫn E0703	_ => None,

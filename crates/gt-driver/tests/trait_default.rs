@@ -596,7 +596,8 @@ fn an_uncalled_recursive_default_is_still_checked() {
     }
 }
 
-/// ADR-M8-17: chỉ tự đệ quy được kiểm; vòng qua phương thức KHÁC hoặc kiểu khác `Self` vẫn E0703, kể cả khi chưa ai gọi.
+/// ADR-M8-17 và ADR-M8-33: vòng qua phương thức KHÁC của trait hoặc kiểu khác `Self` được kiểm khi mỗi lời gọi có đúng một đích (không giảm
+/// thì E0702); đích phụ thuộc kiểu (impl generic chưa ai gọi) vẫn E0703.
 #[test]
 fn other_recursion_through_a_default_stays_rejected() {
     let mutual = "⊏ N {
@@ -604,12 +605,22 @@ fn other_recursion_through_a_default_stays_rejected() {
     ƒ b(&self, n: u64) → u64 ! ∅ ↓ n { ⎇ n == 0u64 { 0u64 } ⇝ { self.a(n) } }
 }
 ";
-    for tail in [
-        "▢ H { }\n⊐ N for H { }\nƒ main() → u64 ! ∅ { h ≔ H { }; h.a(3u64) }\n",
-        "▢ W<X> { x: X }\n⊐<X> N for W<X> { }\nƒ main() ! ∅ { }\n",
+    for (tail, code) in [
+        (
+            "▢ H { }\n⊐ N for H { }\nƒ main() → u64 ! ∅ { h ≔ H { }; h.a(3u64) }\n",
+            "E0702",
+        ),
+        (
+            "▢ W<X> { x: X }\n⊐<X> N for W<X> { }\nƒ main() ! ∅ { }\n",
+            "E0703",
+        ),
     ] {
         let src = format!("{mutual}{tail}");
-        assert_eq!(errors(&src, 2), ["E0703"], "{src}");
+        let got = errors(&src, 2);
+        assert!(
+            !got.is_empty() && got.iter().all(|c| c == code),
+            "{got:?}\n{src}"
+        );
     }
     let other_type = "▢ H { }
 ▢ W<X> { x: X }
@@ -617,7 +628,9 @@ fn other_recursion_through_a_default_stays_rejected() {
 ⊐ N for H { }
 ƒ main() → u64 ! ∅ { h ≔ H { }; h.down(3u64) }
 ";
-    assert_eq!(errors(other_type, 2), ["E0703"]);
+    run(other_type, 0);
+    let stuck = other_type.replace("h.down(n - 1u64)", "h.down(n)");
+    assert_eq!(errors(&stuck, 2), ["E0702"], "{stuck}");
 }
 
 /// ADR-M8-17: impl ghi đè và impl dùng bản mặc định đệ quy sống cạnh nhau.
@@ -632,4 +645,18 @@ fn an_override_next_to_a_recursive_default() {
 ƒ main() → u64 ! ∅ { a ≔ A { }; b ≔ B { }; g(&a) *% 10u64 +% g(&b) }
 ";
     run(src, 51);
+}
+
+/// ADR-M8-33: thân mặc định dùng chung với impl generic không được đổi lời gọi sang một đích riêng.
+#[test]
+fn a_default_body_shared_with_a_generic_impl_keeps_the_call_indirect() {
+    // thân mặc định `go` chạy cho `A` và cho mọi `W<X>`: `W::step` không giảm, không được đổi lời gọi sang riêng `A::step`
+    let src = "⊏ T { ƒ go(&self, d: u64) → u64 ! ∅ ↓ d { ⎇ d == 0u64 { 0u64 } ⇝ { self.step(d - 1u64) } } ƒ step(&self, d: u64) → u64 ! ∅ ↓ d; }
+▢ A { k: u64 }
+▢ W<X> { x: X }
+⊐ T for A { ƒ step(&self, d: u64) → u64 ! ∅ ↓ d { ⎇ d == 0u64 { self.k } ⇝ { self.go(d - 1u64) } } }
+⊐ <X> T for W<X> { ƒ step(&self, d: u64) → u64 ! ∅ ↓ d { ⎇ d == 0u64 { 0u64 } ⇝ { self.go(d + 1u64) } } }
+";
+    let c = errors(src, 2);
+    assert!(c.iter().any(|c| c == "E0702" || c == "E0703"), "{c:?}");
 }

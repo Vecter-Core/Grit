@@ -2045,3 +2045,12 @@ về độ dài: `len` nằm trong chính `Vec`, cấp phát của `Vec` khác t
 ngắn đi (lấy từ thân phương thức); đi vào nhánh của biến thể khác thì `v` đã ngắn. (b) `v` có thể là trường (`s.items`, `self.stack`): một chỗ đi
 từ local gốc chỉ qua `*` và trường; đụng chỗ chứa nó (cả struct) là không chứng được, trường khác thì không liên quan; chỉ số mảng không tính.
 **Giới hạn:** vòng có `↓ v.len()`, phương thức qua trait, `Vec` là phần tử mảng: chưa làm.
+
+## ADR-M8-33 — lời gọi trait trên chu trình có đúng một đích được kiểm như lời gọi thẳng (2026-12-30; lệnh coordinator: đệ quy qua trait)
+**Vấn đề:** `walk<V: Visit>` gọi `v.visit(…)`, `visit` gọi lại `walk`, mọi hàm có `↓` giảm, vẫn E0703: cạnh trait là gián tiếp vì M7 chỉ sinh nghĩa vụ giảm biến thể cho `Callee::Fn`. Cùng lỗi: hàm trợ giúp generic trên lát (`sum<X: Size>`), hai thân mặc định đệ quy tương hỗ.
+**Quyết định:** khi mọi instance (ADR-033 phụ lục) của một lời gọi trait trong thân hàm đều giải ra cùng một `(hàm, đối số kiểu)`, và hai hàm cùng chu trình, M8 đổi lời gọi đó thành `Callee::Fn` trên bản sao của riêng nó (như ADR-M8-17) rồi dựng lại đồ thị. Giữ nguyên (E0703) khi: hai đích trở lên, có instance "mẫu" với đích phụ thuộc kiểu chưa biết, lời gọi trong hợp đồng, qua giá trị hàm hoặc `Drop`. MIR cho codegen không đổi.
+**Đúng đắn:** đích duy nhất nên lời gọi thẳng trên bản sao đúng là hàm chạy lúc chạy; phần còn lại là luật biến thể sẵn có (ADR-M8-01). Dựa trên điều đồ thị instance đã phải đúng: nó chứa mọi instance chạy được.
+**Thay một phần ADR-M8-17:** vòng qua phương thức khác của trait, hoặc kiểu khác `Self`, nay được kiểm nếu đích duy nhất (không giảm thì E0702).
+**Đổi phán quyết:** nhận thêm chương trình dừng; một số chương trình đỏ đổi E0703 → E0702. Ba test cũ đổi kỳ vọng, mỗi test giữ một ca không dừng phải bị bác.
+**Còn lại:** hai impl cùng được dùng (visitor hai loại) vẫn E0703: cần nghĩa vụ cho từng đích.
+**Giới hạn (phụ thuộc cả chương trình):** "một đích" tính trên mọi instance của chương trình. Một chỗ dùng mới ở tệp khác (ví dụ gọi `walk` với một kiểu có impl `Visit` khác) làm hàm đang được nhận bị E0703. Lời báo nêu tên các đích (tối đa 4 rồi đếm phần còn lại; đường module, kiểu, trait), sắp theo chữ nên không phụ thuộc thứ tự tệp. Chỉ khai báo impl mà không dùng với `walk` thì không đổi gì.
