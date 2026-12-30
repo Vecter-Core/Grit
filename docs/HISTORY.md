@@ -1438,3 +1438,9 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - Trên `68c7e04d`, `r ≔ ⎇ c { &*v } ⇝ { pick(w) }` hoặc ghi đè qua `p ≔ &!r` rồi `n ≔ Vec::len(r); v.truncate(n - 1usize)`: `gritc check` xanh, `run` hết nhiên liệu (mã 71). Sửa ở `gt-term/src/drain.rs` (tham chiếu tới `v` là sự kiện theo luồng).
 - `tools/diff_fuzz.py drain` (bộ mới): bản chưa sửa ra `FUEL` ngay trong 300 hạt đầu; bản sửa 0 phát hiện trên 300..3300 (847 chạy, 2153 bị bác). `gt-term` 177 test đạt, `corpus_e2e` và `drain_trust` đạt. Cổng đầy đủ: CHƯA KIỂM.
 
+
+## 2026-12-30 — kiểm thêm sau PR 86..88 (fuzz trên VPS)
+
+- Hằng gộp (PR 86): 20 000 chương trình, interpreter `1981b2bd`, interpreter và LLVM `359b34cd` cùng kết quả (17 913 chạy xong, 112 abort, 1 975 bị bác).
+- Vòng có cờ 10 000 và diff_fuzz slice/trait 24000..30000 trên `359b34cd`: 0 phát hiện.
+- Trên `e071a81c` (bản sửa FB-DRAIN-2): diff_fuzz drain 10000..40000 (8 683 chạy, 21 317 bị bác) và đệ quy qua trait (ADR-M8-33) 40 000 chương trình (9 371 được nhận): không ca nào chạy mãi. A/B `359b34cd`↔`e071a81c` 22 376 lượt: mã thoát và mã lỗi không đổi, 20 lượt chỉ đổi lời văn.
