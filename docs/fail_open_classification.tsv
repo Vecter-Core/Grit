@@ -508,6 +508,7 @@ crates/gt-term/src/lib.rs	318	_ =>	AN TOÀN		Biểu thức không thuộc dạng
 crates/gt-term/src/lib.rs	365	_ =>	AN TOÀN		Gốc không phải trường thì phải là biến cục bộ; `local_of` trả None cho mọi dạng khác ⇒ không thêm ứng viên biến thể (vòng vẫn E0701).	_ => tx.local_of(base)?.index(),
 crates/gt-term/src/lib.rs	409	_ =>	AN TOÀN		Điều kiện không phải so sánh thứ tự ⇒ không sinh ứng viên; hết ứng viên ⇒ E0701.	_ => continue,
 crates/gt-term/src/lib.rs	495	_ =>	AN TOÀN		ADR-M8-19: vế không phải < hay > ⇒ không thêm ứng viên biến thể; vòng bị xét như trước (bảo thủ).	_ => return None,
+crates/gt-term/src/lib.rs	759	_ =>	AN TOÀN		Chỉ chọn lời nhắc cho E0701: điều kiện không phải so sánh thì không nhận lời nhắc nạp Vec; không đổi nhận hay bác.	_ => return None,
 crates/gt-term/src/lib.rs	556	_ =>	AN TOÀN		`flag_candidates`: điều kiện không có `¬` ngoài cùng ⇒ lấy nguyên điều kiện, không phủ định (chính xác)	_ => (cond, false),
 crates/gt-term/src/lib.rs	573	_ =>	AN TOÀN		`flag_candidates`: toán hạng không phải local nguyên hay hằng ⇒ không có hạng ⇒ không sinh ứng viên ⇒ ít ứng viên hơn ⇒ E0702 (đóng)	_ => None,
 crates/gt-term/src/lib.rs	610	_ =>	AN TOÀN		`flag_candidates`: phép không phải so sánh thứ tự ⇒ bỏ qua, không sinh ứng viên ⇒ ít ứng viên hơn ⇒ E0702 (đóng); ứng viên vẫn phải được M7 chứng minh	_ => continue,
