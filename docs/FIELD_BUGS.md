@@ -2023,3 +2023,18 @@ Giới hạn còn lại: một hàm chứa từ khoảng 8 vòng trộn trở l�
 ## FB-FIELDCOPY-1 — `q ≔ n.pos` (bất biến) từ kết quả lời gọi làm mất phép canh (2026-12-30, CHƯA sửa; từ chối oan)
 
 `n ≔ one(pos); q ≔ n.pos; ⎇ q <= pos { ⊠; } pos ← q;` bị E0701; khai `μq` hoặc phân rã `(v, q) ≔ …` thì được nhận. So thẳng `n.pos <= pos` cũng bị bác.
+
+## FB-TRAITREC-2 — ADR-M8-34 bác oan chương trình dừng mà trước đó được nhận (2026-12-30, CHƯA sửa)
+Chương trình dưới được nhận trên `68c7e04d` và chạy xong (trả 7), bị E0702 từ `f49cede2`. Cạnh không giảm `u.visit(n)` chỉ có ở instance
+`both<B, B>` (lối vào, không nằm trên chu trình), nhưng M8 gộp cạnh giữ nguyên biến thể theo HÀM nên thấy nó trên chu trình `both` ↔ `B::visit`.
+Phía an toàn (bác), không phải lỗi soundness. Gặp ở fuzz đệ quy qua trait: 13 trên 30 000 chương trình sinh.
+
+```
+⊏ Visit { ƒ visit(&self, d: u64) → u64 ! ∅ ↓ d; }
+▢ A { k: u64 }
+▢ B { k: u64 }
+ƒ both<V: Visit, U: Visit>(v: &V, u: &U, n: u64, d: u64) → u64 ! ∅ ↓ d { ⎇ d == 0u64 { 0u64 } ⇝ { v.visit(d - 1u64) +% u.visit(n) } }
+⊐ Visit for A { ƒ visit(&self, d: u64) → u64 ! ∅ ↓ d { self.k } }
+⊐ Visit for B { ƒ visit(&self, d: u64) → u64 ! ∅ ↓ d { ⎇ d == 0u64 { self.k } ⇝ { both(self, &A { k: 1u64 }, 3u64, d - 1u64) } } }
+ƒ main() → u64 ! ∅ { both(&B { k: 1u64 }, &B { k: 2u64 }, 5u64, 9u64) }
+```
