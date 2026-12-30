@@ -16,7 +16,7 @@ rig run --profile=release-o2   # bản tối ưu (nhanh hơn 2–4 lần; mặc 
 - Thư viện không phụ thuộc dùng `rig new --lib demo`, rồi `cd demo`. `rig test --locked demo` lọc theo tên tệp bỏ đuôi .gt, `rig test --auto identity` lọc theo tên hàm. Không khớp trả mã 12.
 - `rig tree` in cây phụ thuộc (`(*)` là gói đã in). `rig doc` hoặc `rig doc std` in Markdown API công khai của gói hiện tại hoặc phụ thuộc. `rig remove std` bỏ phụ thuộc trực tiếp và khoá lại.
 - Thử nhanh một tệp đơn (KHÔNG có `std`): `gritc check f.gt`, `gritc run f.gt` (in giá trị `main` trả về). Máy đọc: thêm `--json`.
-- Đọc kết quả: dòng `gritc: phán quyết green|red; N lỗi, …`. Chỉ `error[E…]` là lỗi phải sửa. `note[N06xx/N09xx]` (kiểm tra hạ thành lúc chạy) và `S…` (vàng) là BÌNH THƯỜNG, bỏ qua. Mã thoát: 0 xanh · 1 đỏ (lỗi mã của bạn) · 2 lỗi nội bộ · 3 backend/công cụ; chương trình chạy: 70 = abort có kiểm soát.
+- Đọc kết quả: dòng `gritc: phán quyết green|red; N lỗi, …`. Chỉ `error[E…]` là lỗi phải sửa. `note[N06xx/N09xx]` (kiểm tra hạ thành lúc chạy) và `S…` (vàng) là BÌNH THƯỜNG, bỏ qua. Mã thoát: 0 xanh · 1 đỏ (lỗi mã của bạn) · 2 lỗi nội bộ · 3 backend/công cụ; chương trình chạy: 70 = abort có kiểm soát. `rig run` trả 100+s khi chương trình thoát mã s (chạy thẳng exe thì được s).
 - Mã thoát của CHƯƠNG TRÌNH của bạn chỉ đặt được bằng `core::exit(code)`. Giá trị `main` trả về KHÔNG thành mã thoát.
 - Sau mỗi lần biên dịch đỏ: đọc MỘT lỗi đầu tiên, sửa, chạy lại (lỗi sau thường là hệ quả).
 

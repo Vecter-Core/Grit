@@ -1533,3 +1533,29 @@ fn rigc_library_shadowing() {
         assert_eq!(code(&o), 0, "{}", err(&o));
     }
 }
+
+#[test]
+fn newcomer_mistakes_get_a_message_that_says_what_to_do() {
+    let t = tmp("newcomer");
+    let root: &Path = &t;
+    assert_eq!(code(&rig(root, &["new", "app"])), 0);
+    assert_eq!(code(&rig(root, &["new", "other"])), 0);
+    let app = root.join("app");
+    let below = rig(&app.join("src"), &["check"]);
+    assert_eq!(code(&below), 11);
+    assert!(err(&below).contains("gói nằm ở"), "{}", err(&below));
+    let outside = rig(root, &["build"]);
+    assert_eq!(code(&outside), 11);
+    assert!(err(&outside).contains("rig new"), "{}", err(&outside));
+    let dep = rig(&app, &["add", "../other"]);
+    assert_eq!(code(&dep), 11);
+    assert!(err(&dep).contains("là chương trình"), "{}", err(&dep));
+    assert_eq!(code(&rig(root, &["new", "--lib", "lib1"])), 0);
+    let lib = root.join("lib1");
+    // mẫu sinh ra đã đúng định dạng chuẩn
+    let fmt = rig(&lib, &["fmt", "--check"]);
+    assert_eq!(code(&fmt), 0, "{}", err(&fmt));
+    let run = rig(&lib, &["run"]);
+    assert_eq!(code(&run), 11);
+    assert!(err(&run).contains("thư viện"), "{}", err(&run));
+}

@@ -345,6 +345,12 @@ fn check_modules(p: &Project) -> Result<(), String> {
         for (f, _) in &pkg.files {
             let stem = f.strip_suffix(".gt").unwrap_or(f);
             if !pkg.is_root && stem != pkg.name && !stem.starts_with(&format!("{}_", pkg.name)) {
+                if stem == "main" {
+                    return Err(format!(
+                        "gói `{}` là chương trình (có src/main.gt), không dùng làm phụ thuộc được; thư viện tạo bằng `rig new --lib <tên>`, mã nguồn ở `src/<tên>.gt`",
+                        pkg.name
+                    ));
+                }
                 return Err(format!(
                     "gói `{}`: tệp `{f}` phải tên `{0}.gt` hoặc `{0}_….gt` (tiền tố tên gói, để module của các gói không va chạm)",
                     pkg.name

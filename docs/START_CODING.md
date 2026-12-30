@@ -34,7 +34,7 @@ Gặp lỗi: đọc `docs/AI_GUIDE.md` §10 và bảng lỗi (E0702: hàm quá l
 
 ## 4. Grit CHƯA làm được (trích `docs/SEED_LIMITATIONS.md`, đọc đủ ở tệp đó)
 * Không mạng (`Cap<Net>` chưa có thao tác nào: Giai đoạn 2), không đọc stdin theo dòng (đọc toàn bộ rồi tách), không chuỗi định dạng, không in/phân tích số thực.
-* Không closure, macro, `dyn`, `async`, `?`, phân rã tuple, `f32`; đa luồng chỉ mức `spawn` + `Mutex`/`Atomic` tĩnh.
+* Không closure, macro, `dyn`, `async`, `f32` (`?` và phân rã tuple chỉ có ở edition 2); đa luồng chỉ mức `spawn` + `Mutex`/`Atomic` tĩnh.
 * `Vec`/`HashMap` chỉ phần tử `Copy`/không cần drop; `sort` không ổn định; thứ tự duyệt `HashMap` không xác định.
 * stdout không đệm; ca lớn chậm hơn Rust ~×5 ở `dev`; `spawn`/`main` dùng ngăn xếp 256 MiB.
 * `check` xanh nhưng `build/run` có thể đỏ (mã 3) cho vài hàm prelude chưa có lowering.

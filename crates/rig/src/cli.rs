@@ -206,7 +206,12 @@ fn compile(res: &mut CheckResult, out: &Path, profile: Option<&str>) -> Result<(
         return Err(2);
     };
     if let Err(e) = gt_driver::runner::find_main(&art.obl.bodies) {
-        return Err(fail_with(E_PROJECT, &e));
+        let library = if Path::new("src/main.gt").exists() {
+            ""
+        } else {
+            " (gói không có src/main.gt là thư viện: dùng `rig check` hoặc `rig test`)"
+        };
+        return Err(fail_with(E_PROJECT, &format!("{e}{library}")));
     }
     let att = gt_driver::pipeline::attestation(res, &gt_driver::pipeline::mir_dump(art));
     if let Some(parent) = out.parent() {
@@ -730,7 +735,7 @@ fn cmd_new(a: &Args) -> i32 {
             write_file(&dir.join(format!("src/{name}.gt")), "// Trả lại giá trị đầu vào.\n◈ ƒ identity(_value: u32) → u32 ! ∅\n  ⊲ result == _value\n{ _value }\n".as_bytes())?;
             write_file(
                 &dir.join(format!("tests/{name}.gt")),
-                format!("ƒ main() ! ∅ {{ {name}::identity(42u32); }}\n").as_bytes(),
+                format!("ƒ main() ! ∅ {{\n  {name}::identity(42u32);\n}}\n").as_bytes(),
             )?;
         } else {
             std::fs::write(
@@ -1129,6 +1134,15 @@ pub fn main(args: Vec<String>) -> i32 {
         Ok(a) => a,
         Err(e) => return usage_err(&e),
     };
+    if matches!(
+        a.cmd.as_str(),
+        "check" | "build" | "run" | "test" | "add" | "remove" | "tree" | "doc" | "lock"
+    ) && let Some(e) = std::env::current_dir()
+        .ok()
+        .and_then(|d| missing_manifest(&d))
+    {
+        return fail_with(E_PROJECT, &e);
+    }
     match a.cmd.as_str() {
         "new" => cmd_new(&a),
         "check" => cmd_check(&a),
@@ -1144,6 +1158,24 @@ pub fn main(args: Vec<String>) -> i32 {
         "clean" => cmd_clean(),
         other => usage_err(&format!("lệnh lạ `{other}`")),
     }
+}
+
+/// Chạy ngoài thư mục gói (thường là trong `src/`): chỉ ra gói ở đâu. `None` nếu có `rig.toml` ngay đây.
+fn missing_manifest(dir: &Path) -> Option<String> {
+    if dir.join("rig.toml").exists() {
+        return None;
+    }
+    let above = dir
+        .ancestors()
+        .skip(1)
+        .find(|d| d.join("rig.toml").is_file());
+    Some(match above {
+        Some(root) => format!(
+            "thư mục này không có rig.toml; gói nằm ở {}: chạy lệnh từ đó",
+            root.display()
+        ),
+        None => "thư mục này và các thư mục cha không có rig.toml; tạo gói bằng `rig new <tên>` rồi `cd` vào".to_string(),
+    })
 }
 
 #[cfg(test)]
