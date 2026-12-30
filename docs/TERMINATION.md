@@ -203,7 +203,7 @@ Cờ `swapped` của sắp nổi bọt cũng bị bác, vì lý do dừng nằm 
 
 ### Hai dãy, đọc thẳng `len()` trong điều kiện `∨`
 
-```grit fail=E0701
+```grit
 ƒ f(a: &[u32], b: &[u32]) ! ∅ {
   μi ≔ 0usize;
   μj ≔ 0usize;
@@ -212,7 +212,7 @@ Cờ `swapped` của sắp nổi bọt cũng bị bác, vì lý do dừng nằm 
 ƒ main() ! ∅ { }
 ```
 
-Lưu độ dài vào `n`, `m` trước vòng như `merge_steps` ở trên.
+Vòng này được nhận (FB-ORLEN-1); không cần lưu độ dài vào biến trước vòng.
 
 ### Điều kiện chỉ có phép nhân
 
