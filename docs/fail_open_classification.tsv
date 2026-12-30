@@ -772,3 +772,9 @@ crates/gt-term/src/lib.rs	2147	unwrap_or	AN TOÀN		ADR-M8-33: thân không đư�
 crates/gt-term/src/lib.rs	2488	unwrap_or_default	AN TOÀN		ADR-M8-33: không dựng được đồ thị instance thì không đổi lời gọi nào, rồi dùng đồ thị bảo thủ	.unwrap_or_default();
 crates/gt-term/src/lib.rs	1200	is_some_and	AN TOÀN		ADR-M8-33: chỉ chọn có in thêm tên đích hay không; E0703 vẫn báo	.is_some_and(|&j| graph.recursive[j] && graph.comp[j] == graph.comp[i])
 crates/gt-term/src/lib.rs	2017	_ =>	AN TOÀN		ADR-M8-33: không đúng một đích đã biết thì không đổi lời gọi, vẫn E0703	_ => None,
+crates/gt-term/src/lib.rs	1285	is_some_and	AN TOÀN		ADR-M8-34: thiếu thì không coi là đích trên vòng hay không coi là đã được bản sao kiểm; lời gọi giữ là lời gọi trait, vẫn E0703	by_node.get(n).is_some_and(|&j| {
+crates/gt-term/src/lib.rs	1315	is_some_and	AN TOÀN		ADR-M8-34: thiếu thì không coi là đích trên vòng hay không coi là đã được bản sao kiểm; lời gọi giữ là lời gọi trait, vẫn E0703	.is_some_and(|s| s.unique().is_none())
+crates/gt-term/src/lib.rs	1699	is_some_and	AN TOÀN		ADR-M8-34: thiếu thì không coi là đích trên vòng hay không coi là đã được bản sao kiểm; lời gọi giữ là lời gọi trait, vẫn E0703	edges[k].push((j, !site.is_some_and(|s| covered.contains(&s))));
+crates/gt-term/src/lib.rs	2120	unwrap_or	AN TOÀN		ADR-M8-33/34: không có mục thì dùng chính thân gốc hoặc chỉ số của thân đó; thân không đổi giữ cạnh gián tiếp, vẫn E0703	let from = index.get(&b.node).copied().unwrap_or(i);
+crates/gt-term/src/lib.rs	2131	unwrap_or	AN TOÀN		ADR-M8-33/34: không có mục thì dùng chính thân gốc hoặc chỉ số của thân đó; thân không đổi giữ cạnh gián tiếp, vẫn E0703	let from = index.get(&bodies[i].node).copied().unwrap_or(i);
+crates/gt-term/src/lib.rs	2297	unwrap_or	AN TOÀN		ADR-M8-33/34: không có mục thì dùng chính thân gốc hoặc chỉ số của thân đó; thân không đổi giữ cạnh gián tiếp, vẫn E0703	.map(|b| plan.bodies.get(&b.node).unwrap_or(*b))

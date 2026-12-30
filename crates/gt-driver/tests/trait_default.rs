@@ -660,3 +660,16 @@ fn a_default_body_shared_with_a_generic_impl_keeps_the_call_indirect() {
     let c = errors(src, 2);
     assert!(c.iter().any(|c| c == "E0702" || c == "E0703"), "{c:?}");
 }
+
+/// ADR-M8-33: có instance "mẫu" chưa biết đích thì không đổi lời gọi, dù mọi instance đã biết trỏ tới cùng một đích: `W::step` đo bằng `e`.
+#[test]
+fn an_unknown_instance_blocks_the_direct_call_even_with_one_known_target() {
+    let src = "⊏ T { ƒ go(&self, d: u64) → u64 ! ∅ ↓ d { ⎇ d == 0u64 ∨ d > 100u64 { 0u64 } ⇝ { self.step(d - 1u64, d + 9u64) } } ƒ step(&self, d: u64, e: u64) → u64 ! ∅ ↓ d; }
+▢ A { k: u64 }
+▢ W<X> { x: X }
+⊐ T for A { ƒ step(&self, d: u64, e: u64) → u64 ! ∅ ↓ d { ⎇ d == 0u64 { self.k } ⇝ { self.go(d - 1u64) } } }
+⊐ <X> T for W<X> { ƒ step(&self, d: u64, e: u64) → u64 ! ∅ ↓ e { ⎇ e == 0u64 { 0u64 } ⇝ { self.go(e - 1u64) } } }
+";
+    let c = errors(src, 2);
+    assert!(c.iter().any(|c| c == "E0703"), "{c:?}");
+}

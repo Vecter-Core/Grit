@@ -2052,5 +2052,11 @@ từ local gốc chỉ qua `*` và trường; đụng chỗ chứa nó (cả str
 **Đúng đắn:** đích duy nhất nên lời gọi thẳng trên bản sao đúng là hàm chạy lúc chạy; phần còn lại là luật biến thể sẵn có (ADR-M8-01). Dựa trên điều đồ thị instance đã phải đúng: nó chứa mọi instance chạy được.
 **Thay một phần ADR-M8-17:** vòng qua phương thức khác của trait, hoặc kiểu khác `Self`, nay được kiểm nếu đích duy nhất (không giảm thì E0702).
 **Đổi phán quyết:** nhận thêm chương trình dừng; một số chương trình đỏ đổi E0703 → E0702. Ba test cũ đổi kỳ vọng, mỗi test giữ một ca không dừng phải bị bác.
-**Còn lại:** hai impl cùng được dùng (visitor hai loại) vẫn E0703: cần nghĩa vụ cho từng đích.
+**Còn lại lúc viết:** hai impl cùng được dùng (visitor hai loại): xem ADR-M8-34.
 **Giới hạn (phụ thuộc cả chương trình):** "một đích" tính trên mọi instance của chương trình. Một chỗ dùng mới ở tệp khác (ví dụ gọi `walk` với một kiểu có impl `Visit` khác) làm hàm đang được nhận bị E0703. Lời báo nêu tên các đích (tối đa 4 rồi đếm phần còn lại; đường module, kiểu, trait), sắp theo chữ nên không phụ thuộc thứ tự tệp. Chỉ khai báo impl mà không dùng với `walk` thì không đổi gì.
+
+## ADR-M8-34 — lời gọi trait trên chu trình có nhiều đích: kiểm từng bộ đích (2026-12-30; lệnh coordinator: visitor hai loại impl)
+**Vấn đề:** `walk<V: Visit>` dùng với hai kiểu vẫn E0703 (ADR-M8-33 đòi đúng một đích), dù tách tay từng kiểu thì được nhận.
+**Quyết định:** mỗi instance của thân gọi chọn đích cho mọi lời gọi trait trong thân. M8 gom các bộ đích khác nhau và thêm một bản thân cho mỗi bộ (đúng như thân đơn hình hoá của instance đó), chỉ để sinh nghĩa vụ biến thể của lời gọi đệ quy. Thân gốc vẫn dùng cho vòng lặp. Trần 16 bộ đích mỗi hàm; vượt trần thì E0703, lời báo nêu số bộ và tên đích.
+**Đúng đắn:** (1) mỗi instance có đúng một bộ đích nên được một bản sao kiểm đúng nó, cần mọi instance đã biết đích (như ADR-M8-33). (2) Cạnh giữ nguyên biến thể được gộp theo HÀM, không theo bản, nên vòng đi chéo giữa các bản (A → B → A) vẫn bị thấy; gộp như thế chỉ bảo thủ hơn đồ thị instance. (3) Không đổi mọi lời gọi về riêng đích nằm trên vòng: phân tích sẽ dùng `⊲` của impl đó cho lời gọi có thể chạy impl khác.
+**Giá:** mỗi bộ đích phân tích thân gọi thêm một lần (và một lần lượt `≤`), tối đa 16 lần cho một hàm.
