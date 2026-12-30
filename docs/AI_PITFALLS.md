@@ -195,3 +195,10 @@ Viết đúng: viết escape `
 * **E0301 `&![T]` ≠ `&[T]`**: `&!` không tự hạ xuống `&`; với `Vec` dùng `v.as_slice()`.
 * **Quá 24 biến cục bộ**: quan hệ giữa biến bị bỏ (ghi chú N0605 ẩn), vòng đúng có thể bị E0702: tách hàm.
 * **`! ∅` vẫn có thể tạo luồng:** `spawn(f, a)` có hiệu ứng của worker `f`; hàm `! ∅` gọi `spawn` với worker `! ∅` được chấp nhận. Đừng coi `! ∅` là "không có luồng"; worker `mem` trong hàm `! ∅` bị E0801.
+
+## 9. Chương trình abort (mã 70): tìm chỗ
+Exe chỉ in loại (`abort: overflow`). Chương trình thuần (không I/O): `gritc run --backend=interpreter f.gt` in thêm `tại tệp:dòng:cột`.
+Chương trình có I/O (Linux, bản `dev`, có `gdb`): chuỗi hàm lúc abort, không có số dòng:
+```text
+gdb -q -batch -ex 'b gritrt_abort' -ex 'r < dau_vao.txt' -ex bt target/ten_goi.exe
+```

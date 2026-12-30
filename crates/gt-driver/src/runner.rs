@@ -80,6 +80,16 @@ pub struct RunStats {
 /// Như [`run_main_with`], trả thêm [`RunStats`].
 #[must_use]
 pub fn run_main_stats(art: Artifacts, fuel: u64) -> (RunReport, RunStats) {
+    let (r, s, _) = run_main_located(art, fuel);
+    (r, s)
+}
+
+/// Chỗ abort trong nguồn: tên tệp và offset byte đầu của câu lệnh.
+pub type AbortSite = (String, u32);
+
+/// Như [`run_main_stats`], trả thêm [`AbortSite`] khi chương trình abort ở một `Assert` hay `core::abort`.
+#[must_use]
+pub fn run_main_located(art: Artifacts, fuel: u64) -> (RunReport, RunStats, Option<AbortSite>) {
     let Artifacts { mir, obl, types } = art;
     let mut mir = mir;
     mir.bodies = obl.bodies;
@@ -92,6 +102,7 @@ pub fn run_main_stats(art: Artifacts, fuel: u64) -> (RunReport, RunStats) {
                     value: None,
                 },
                 RunStats::default(),
+                None,
             );
         }
     };
@@ -132,7 +143,10 @@ pub fn run_main_stats(art: Artifacts, fuel: u64) -> (RunReport, RunStats) {
         heap_live: it.heap_live(),
         secret_wipes: it.secret_wipes(),
     };
-    (r, stats)
+    let site = it.abort_at.and_then(|s| {
+        matches!(r.end, RunEnd::Aborted(_)).then(|| (types.file_name(s.node), s.span.start))
+    });
+    (r, stats, site)
 }
 
 /// Văn bản gói: tiêu đề + attestation + MIR sau M7 (Debug tất định).
