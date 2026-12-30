@@ -26,7 +26,12 @@ fn diags(f: &str) -> Vec<(String, String)> {
 }
 
 /// `pop` viết như của std (trả `bool` vì ở đây chỉ có prelude), và các hàm cùng hình dạng nhưng KHÔNG làm ngắn đi.
-const METHODS: &str = "⊐ <'a> Vec<'a, u64> {
+const METHODS: &str = "▢ S<'a> { items: Vec<'a, u64>, other: Vec<'a, u64>, n: u64 }
+⊐ <'a> S<'a> {
+    ƒ refill(&!self) ! {mem} { self.items.push(1u64); }
+    ƒ drain(&!self) ! {mem} { ⟳ self.items.len() > 0usize { self.items.pop(); self.other.push(1u64); self.n ← self.n +% 1u64; } }
+}
+⊐ <'a> Vec<'a, u64> {
     ƒ pop(&!self) → bool ! ∅ { n ≔ self.len(); ⎇ n == 0usize { false } ⇝ { x ≔ self.as_slice()[n - 1usize]; self.truncate(n - 1usize); x == x } }
     ƒ none_left(&self) → bool ! ∅ { self.len() == 0usize }
     ƒ lies(&self) → bool ! ∅ { false }
@@ -41,12 +46,14 @@ const METHODS: &str = "⊐ <'a> Vec<'a, u64> {
     ƒ peek(&!self) → Option<u64> ! ∅ { n ≔ self.len(); ⎇ n == 0usize { None } ⇝ { Some(self.as_slice()[n - 1usize]) } }
     ƒ forged(&!self) → Option<u64> ! ∅ { n ≔ self.len(); ⎇ n == 0usize { Some(0u64) } ⇝ { self.truncate(n - 1usize); Some(1u64) } }
     ƒ maybe(&!self, c: bool) → Option<u64> ! ∅ { ⎇ c { self.take() } ⇝ { Some(0u64) } }
+    ƒ unknown(&!self) → Option<u64> ! ∅ { one() }
     ƒ swapped(&!self) → Option<u64> ! ∅ { n ≔ self.len(); ⎇ n == 0usize { Some(0u64) } ⇝ { self.truncate(n - 1usize); None } }
     ƒ early(&!self, c: bool) ! ∅ { ⎇ c { ⏎; } n ≔ self.len(); ⎇ n > 0usize { self.truncate(n - 1usize); } }
     ƒ late(&!self, c: bool) ! ∅ { n ≔ self.len(); ⎇ n > 0usize { self.truncate(n - 1usize); ⎇ c { ⏎; } } }
     ƒ wraps_keep(&!self) ! ∅ { self.keep(); }
     ƒ looks(&!self) ! ∅ { n ≔ self.len(); ⎇ n == 0usize { } ⇝ { self.truncate(n); } }
 }
+ƒ one() → Option<u64> ! ∅ { Some(1u64) }
 ƒ refill<'a>(v: &!Vec<'a, u64>) ! {mem} { v.push(1u64); }
 ƒ second<'a>(k: bool, v: &!Vec<'a, u64>) ! {mem} { ⎇ k { v.push(1u64); } }
 ";
@@ -168,8 +175,55 @@ fn a_bare_loop_whose_variant_does_not_prove_a_shorter_vec_is_rejected() {
         "μo ≔ v.take(); ⟳ { ⌥ o { Some(x) ↦ { }, None ↦ { ⊠; } } o ← v.peek(); }",
         "⟳ { o ≔ ⎇ c { v.take() } ⇝ { Some(1u64) }; ⌥ o { Some(x) ↦ { }, None ↦ { ⊠; } } }",
         "⟳ { ⌥ w.take() { Some(x) ↦ { }, None ↦ { ⊠; } } v.take(); w.push(1u64); }",
+        // hai nhánh gộp: một nhánh đã ngắn đi, nhánh kia chưa (cả hai thứ tự)
+        "⟳ { μo ≔ Some(2u64); ⎇ c { ⌥ v.take() { None ↦ { ⊠; }, Some(x) ↦ { o ← None; } } } ⇝ { o ← Some(1u64); } ⌥ o { Some(x) ↦ { }, None ↦ { ⊠; } } }",
+        "⟳ { μo ≔ Some(2u64); ⎇ c { o ← Some(1u64); } ⇝ { ⌥ v.take() { None ↦ { ⊠; }, Some(x) ↦ { o ← None; } } } ⌥ o { Some(x) ↦ { }, None ↦ { ⊠; } } }",
+        // biến thể không biết
+        "⟳ { ⌥ v.unknown() { Some(x) ↦ { }, None ↦ { ⊠; } } v.truncate(9usize); }",
+        "⟳ { μo ≔ v.take(); ⎇ c { o ← one(); } ⌥ o { Some(x) ↦ { }, None ↦ { ⊠; } } }",
+        "⟳ { ⌥ v.maybe(c) { None ↦ { ⊠; }, _ ↦ { } } }",
     ] {
         let d = looping(body);
+        assert!(
+            d.iter().any(|(code, _)| code == "E0701"),
+            "PHẢI bác: {body}\n{d:?}"
+        );
+    }
+}
+
+fn fields(body: &str) -> Vec<(String, String)> {
+    diags(&format!(
+        "{METHODS}ƒ f<'a>(s: &!S<'a>, t: &!S<'a>, a: &!Vec<'a, S<'a>>, g: &![S<'a>; 2], c: bool) ! {{mem}} {{ {body} }}"
+    ))
+}
+
+#[test]
+fn a_vec_in_a_struct_field_can_be_drained() {
+    for body in [
+        "⟳ s.items.len() > 0usize { s.items.pop(); }",
+        "⟳ s.items.len() > 0usize { s.items.pop(); s.other.push(1u64); s.n ← 1u64; t.refill(); }",
+        "⟳ ¬s.items.none_left() { n ≔ s.items.len(); s.items.truncate(n - 1usize); }",
+        "⟳ { ⌥ s.items.take() { Some(x) ↦ { s.other.push(x); }, None ↦ { ⊠; } } }",
+    ] {
+        assert_eq!(fields(body), Vec::new(), "{body}");
+    }
+}
+
+#[test]
+fn a_field_that_may_be_refilled_or_replaced_is_rejected() {
+    for body in [
+        "⟳ s.items.len() > 0usize { s.items.pop(); s.items.push(1u64); }",
+        "⟳ s.items.len() > 0usize { s.items.pop(); s.refill(); }",
+        "⟳ s.items.len() > 0usize { s.items.pop(); refill(&!s.items); }",
+        "⟳ s.items.len() > 0usize { s.items.pop(); q ≔ &!*s; q.items.push(1u64); }",
+        "μar ≔ Arena::new(); ⟳ s.items.len() > 0usize { s.items.pop(); s.items ← Vec::new(&ar); }",
+        "⟳ s.items.len() > 0usize { s.other.pop(); }",
+        "⟳ s.items.len() > 0usize { t.items.pop(); }",
+        "μi ≔ 0usize; ⟳ a[i].items.len() > 0usize { a[i].items.pop(); i ← 1usize - i; }",
+        "⟳ { ⌥ s.items.take() { Some(x) ↦ { s.items.push(x); }, None ↦ { ⊠; } } }",
+        "μi ≔ 0usize; ⟳ c { ⎇ g[i].items.len() > 0usize { i ← 1usize - i; g[i].items.pop(); } }",
+    ] {
+        let d = fields(body);
         assert!(
             d.iter().any(|(code, _)| code == "E0701"),
             "PHẢI bác: {body}\n{d:?}"

@@ -111,21 +111,21 @@ pub(crate) struct Drains<'a> {
 /// Số tầng phương thức gọi nhau tối đa được suy tóm tắt (chặn đệ quy sâu trên ngăn xếp).
 const MAX_DEPTH: u32 = 16;
 
-/// `v`: local chủ (`Vec`), hoặc local `&!Vec` khi `through_ref`.
-#[derive(Clone, Copy)]
+/// `v`: một chỗ kiểu `Vec` đi từ local gốc chỉ qua `*` và trường (không chỉ số: chỉ số đổi giữa hai lượt thì là `Vec` khác).
+#[derive(Clone, PartialEq, Eq)]
 struct Vector {
     local: Local,
-    through_ref: bool,
+    path: Vec<PlaceElem>,
 }
 
 impl Vector {
     fn is(&self, p: &Place) -> bool {
-        p.local == self.local
-            && match p.projection.as_slice() {
-                [] => !self.through_ref,
-                [PlaceElem::Deref] => self.through_ref,
-                _ => false,
-            }
+        p.local == self.local && p.projection == self.path
+    }
+
+    /// `p` chứa `v` hoặc nằm trong `v` (trường khác của cùng struct thì không).
+    fn overlaps(&self, p: &Place) -> bool {
+        p.local == self.local && p.projection.iter().zip(&self.path).all(|(a, b)| a == b)
     }
 }
 
@@ -133,20 +133,26 @@ fn is_vec(t: &TypesOutput, ty: &Ty) -> bool {
     matches!(ty, Ty::Adt(def, _) if t.defs().get(def.index()).is_some_and(|d| d.path == "$prelude::Vec"))
 }
 
-fn vector_of(t: &TypesOutput, b: &Body, l: Local) -> Option<Vector> {
-    let ty = &b.locals.get(l.index())?.ty;
-    if is_vec(t, ty) {
-        return Some(Vector {
-            local: l,
-            through_ref: false,
-        });
+fn vector_of(t: &TypesOutput, b: &Body, p: &Place) -> Option<Vector> {
+    let mut ty = &b.locals.get(p.local.index())?.ty;
+    for elem in &p.projection {
+        ty = match (elem, ty) {
+            (PlaceElem::Deref, Ty::Ref(true, inner)) => inner,
+            (PlaceElem::Field(_, field), _) => field,
+            _ => return None,
+        };
     }
-    match ty {
-        Ty::Ref(true, inner) if is_vec(t, inner) => Some(Vector {
-            local: l,
-            through_ref: true,
-        }),
-        _ => None,
+    is_vec(t, ty).then(|| Vector {
+        local: p.local,
+        path: p.projection.clone(),
+    })
+}
+
+/// `*self` của một phương thức.
+fn pointee(local: Local) -> Vector {
+    Vector {
+        local,
+        path: vec![PlaceElem::Deref],
     }
 }
 
@@ -158,7 +164,7 @@ fn whole(o: &Operand) -> Option<Local> {
 }
 
 /// `l` chỉ được gán đúng một lần, bằng `&v`.
-fn shared_ref_of(b: &Body, l: Local, v: Vector) -> bool {
+fn shared_ref_of(b: &Body, l: Local, v: &Vector) -> bool {
     let mut defs = b
         .blocks
         .iter()
@@ -297,26 +303,23 @@ impl<'a> Drains<'a> {
         let Some((region, latches)) = natural_loop(b, head) else {
             return false;
         };
-        let borrowed: BTreeSet<Local> = match named {
-            Some(n) => n.iter().copied().collect(),
-            None => region
-                .iter()
-                .filter_map(|i| b.blocks.get(*i))
-                .flat_map(|bb| &bb.statements)
-                .filter_map(|st| match &st.kind {
-                    StatementKind::Assign(_, Rvalue::Ref(_, BorrowKind::Unique, p)) => {
-                        Some(p.local)
-                    }
-                    _ => None,
-                })
-                .collect(),
-        };
-        let vectors: Vec<Vector> = borrowed
+        // mọi `Vec` bị mượn ghi trong vòng; có `named` thì chỉ những chỗ có gốc trong đó
+        let mut vectors: Vec<Vector> = Vec::new();
+        for st in region
             .iter()
-            .filter_map(|l| vector_of(self.t, b, *l))
-            .collect();
+            .filter_map(|i| b.blocks.get(*i))
+            .flat_map(|bb| &bb.statements)
+        {
+            if let StatementKind::Assign(_, Rvalue::Ref(_, BorrowKind::Unique, p)) = &st.kind
+                && named.is_none_or(|n| n.contains(&p.local))
+                && let Some(v) = vector_of(self.t, b, p)
+                && !vectors.contains(&v)
+            {
+                vectors.push(v);
+            }
+        }
         vectors.into_iter().any(|v| {
-            self.run(b, v, head, Some(&region), 0).is_some_and(|flow| {
+            self.run(b, &v, head, Some(&region), 0).is_some_and(|flow| {
                 latches
                     .iter()
                     .all(|u| flow.back.get(u).is_some_and(|s| s.less))
@@ -338,12 +341,9 @@ impl<'a> Drains<'a> {
             .locals
             .get(1)
             .filter(|d| matches!(&d.ty, Ty::Ref(_, inner) if is_vec(self.t, inner)))
-            .map(|_| Vector {
-                local: Local(1),
-                through_ref: true,
-            })
+            .map(|_| pointee(Local(1)))
             .and_then(|v| {
-                let flow = self.run(b, v, BasicBlock(0), None, depth + 1)?;
+                let flow = self.run(b, &v, BasicBlock(0), None, depth + 1)?;
                 let mut returns = flow.returns.values();
                 let first = returns.next();
                 let mut result = first.and_then(|s| s.facts.get(&Local(0)).copied());
@@ -374,7 +374,7 @@ impl<'a> Drains<'a> {
     fn run(
         &self,
         b: &'a Body,
-        v: Vector,
+        v: &Vector,
         entry: BasicBlock,
         region: Option<&BTreeSet<usize>>,
         depth: u32,
@@ -396,7 +396,7 @@ impl<'a> Drains<'a> {
                 }
             }
         }
-        let touches = |p: &Place| p.local == v.local || refs.contains(&p.local);
+        let touches = |p: &Place| v.overlaps(p) || refs.contains(&p.local);
         let uses = |o: &Operand| matches!(o, Operand::Copy(p) | Operand::Move(p) if touches(p));
 
         let mut at: Vec<Option<State>> = vec![None; b.blocks.len()];

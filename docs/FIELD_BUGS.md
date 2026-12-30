@@ -1967,3 +1967,4 @@ Giới hạn bộ chứng minh (ba mục giữa và cuối) CHƯA sửa.
 
 ## FB-DRAIN-1 — vòng rút `Vec` bằng `pop`/`truncate` tới rỗng bị từ chối oan (2026-12-29, đã sửa: ADR-M8-32)
 `⟳ v.len() > 0usize { v.pop(); }` và `⟳ ¬v.is_empty() { … v.pop() … }` bị E0701. Cách vòng qua trước đây: `μn ≔ v.len(); ⟳ n > 0usize ↓ n`.
+Cũng gồm `⟳ { ⌥ v.pop() … ⊠ }` (E0701 khi hàm không có `div`) và `Vec` là trường struct.
