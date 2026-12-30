@@ -956,7 +956,7 @@ impl Tables {
     }
 
     /// `name` là HÀM của prelude (gọi không tiền tố được); kiểu, trait và biến thể thì không tính.
-    fn is_prelude_fn(&self, name: &str) -> bool {
+    pub(crate) fn is_prelude_fn(&self, name: &str) -> bool {
         self.tables[self.prelude.index()]
             .get(name)
             .is_some_and(|entries| {

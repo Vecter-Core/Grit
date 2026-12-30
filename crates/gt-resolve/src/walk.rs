@@ -397,7 +397,17 @@ impl<'t> Walker<'t> {
                     Found::Hidden { .. } | Found::Missing => {
                         let site = self.site.clone();
                         let before = self.t.diags.len();
-                        let hint = if n == "std" && segs.len() > 1 {
+                        let builtin = segs.get(1).map(String::as_str).filter(|s| {
+                            matches!(*s, "Vec" | "Arena" | "Text" | "Option" | "Result")
+                        });
+                        let hint = if let (true, Some(name)) = (n == "std", builtin) {
+                            format!("; kiểu này có sẵn, viết `{name}`, không có `std::`")
+                        } else if let Some(name) = segs
+                            .get(1)
+                            .filter(|name| n == "std" && self.t.is_prelude_fn(name))
+                        {
+                            format!("; hàm này gọi không tiền tố: `{name}(…)`")
+                        } else if n == "std" && segs.len() > 1 {
                             crate::tables::MISSING_STD_HINT.to_string()
                         } else if segs.len() == 1
                             && matches!(self.want, Want::Any | Want::Value)
@@ -821,11 +831,16 @@ impl<'t> Walker<'t> {
                 let before = self.t.diags.len();
                 self.expr(c);
                 // `⟳ i ∈ 0..n`: `∈` là phép thử thuộc nên `i` chưa có; vòng duyệt viết `in`
+                // `i ∈ a..b` phân tích thành `(i ∈ a)..b`
+                let tested = match &c.kind {
+                    ExprKind::Range { start: Some(s), .. } => s,
+                    _ => c,
+                };
                 if let ExprKind::Binary {
                     op: BinaryOp::InSet,
                     lhs,
                     ..
-                } = &c.kind
+                } = &tested.kind
                     && let Some(d) = self.t.diags.get_mut(before)
                     && d.diag.code.as_str() == "E0201"
                     && matches!(&lhs.kind, ExprKind::Path(p) if p.segments.len() == 1)

@@ -60,7 +60,7 @@ impl<'e, 'a> Checker<'e, 'a> {
         }
     }
 
-    fn is_float(&self, t: &Ty) -> bool {
+    pub(super) fn is_float(&self, t: &Ty) -> bool {
         match self.infer.shallow(t) {
             Ty::Float(_) => true,
             Ty::Infer(i) => self.infer.kind_of(i) == VarKind::Float,

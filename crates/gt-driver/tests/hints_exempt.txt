@@ -1,0 +1,21 @@
+# Mỗi dòng không phải chú thích là một đoạn của lời nhắc chưa có ví dụ trong hints.txt; chú thích ngay trên nêu lý do.
+# Không viết ra mã thay thế cụ thể (chỉ nói điều bị cấm hoặc hướng sửa chung):
+hãy tách biểu thức con ra biến phụ
+`?` không chuyển đổi lỗi
+gọi tường minh `Drop::drop`
+thiếu capability: lời gọi này tạo
+pattern khoảng chỉ dùng cho số nguyên
+Hai lời gọi cùng tầng tạo hai kiểu bộ
+Lời gọi đệ quy `{name}` bọc thêm một lớp mảng
+`AtomicInt` là trait lang đóng dấu
+`Send`/`Sync` là trait tự động
+chỉ cho struct/enum khai trong CÙNG tệp
+không khớp chữ ký của trait
+# Chỉ hiện với mẫu vượt giới hạn khai triển, không viết được ví dụ ngắn:
+mẫu quá lớn, vượt giới hạn khai triển
+# Cách sửa nằm ngoài một tệp (cần gói `rig` hay đổi tên tệp):
+thư viện chuẩn chỉ có trong gói khai phụ thuộc
+hoặc nếu dòng này nằm trong gói phụ thuộc
+thêm ràng buộc `{s}: Ord`
+# `||` được lexer và bộ phân tích báo trước khi tới câu này ở các ví dụ đã thử:
+dùng `a ∨ b` (`\lor`)

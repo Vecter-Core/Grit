@@ -101,3 +101,12 @@ fn a_missing_ord_impl_for_a_number_says_where_it_lives() {
     let out = check("ordstd", src);
     assert!(out.contains("nằm trong gói `std`"), "{out}");
 }
+
+#[test]
+fn std_is_not_offered_for_a_float_ord_because_it_has_none() {
+    let src =
+        "ƒ lt<T: Ord>(a: T, b: T) → bool ! ∅ { a < b }\nƒ main() ! ∅ { x ≔ lt(1.0f64, 2.0f64); }\n";
+    let out = check("ordf64", src);
+    assert!(out.contains("E0309"), "{out}");
+    assert!(!out.contains("gói `std`"), "{out}");
+}

@@ -308,7 +308,14 @@ impl Parser {
                 return Abort;
             }
             let hint = match w.as_str() {
+                "let" if matches!(self.tok(), Ident(n) if n == "mut") => {
+                    "bỏ `let mut`, viết `μx ≔ e;` (`\\mut x := e;`)"
+                }
                 "let" => "bỏ `let`, viết `x ≔ e;` (`x := e;`)",
+                "var" => "dùng `μx ≔ e;` (`\\mut x := e;`)",
+                "if" if matches!(self.tok(), Ident(n) if n == "let") => {
+                    r"không có `if let`: viết `⌥ x { Some(v) ↦ { … }, _ ↦ { } }` (`\match`)"
+                }
                 "mut" => r"dùng `μ x ≔ e;` (`\mut x := e;`)",
                 "match" => r"dùng `⌥ x { _ ↦ e, }` (`\match`)",
                 "return" => r"dùng `⏎ e;` (`\ret`)",
@@ -402,7 +409,7 @@ impl Parser {
                 })
                 .unwrap_or(false);
             let hint = if looped {
-                r"không có `while let`: viết `⟳ còn_việc { ⌥ x { Some(v) ↦ { … }, _ ↦ { ⊠; } } }` (`\loop`, `\match`)"
+                r"không có `while let`: viết `⟳ { ⌥ x { Some(v) ↦ { … }, _ ↦ { ⊠; } } }` và khai `! {div}` (`\loop`, `\match`)"
             } else {
                 r"không có `if let`: viết `⌥ x { Some(v) ↦ { … }, _ ↦ { } }` (`\match`)"
             };
