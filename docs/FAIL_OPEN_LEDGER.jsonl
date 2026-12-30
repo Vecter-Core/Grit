@@ -1688,3 +1688,4 @@
 {"fp": "1f52c8113da3a7", "file": "crates/gt-term/src/lib.rs", "line": 572, "text": "_ => {}", "pat": "_ =>", "verdict": "an_toan", "reason": "Chỉ dựng lời gợi ý E0701: dạng lạ thì không thêm gợi ý; không đổi phán quyết."}
 {"fp": "b133cbbd6b5149", "file": "crates/gt-term/src/lib.rs", "line": 616, "text": "_ => {}", "pat": "_ =>", "verdict": "an_toan", "reason": "Chỉ dựng lời gợi ý E0701: dạng lạ thì không thêm gợi ý; không đổi phán quyết."}
 {"fp": "f31503f664712b", "file": "crates/gt-types/src/check/call.rs", "line": 858, "text": "_ => \"\",", "pat": "_ =>", "verdict": "an_toan", "reason": "Đoạn đường dẫn không phải tên chỉ làm mất lời gợi ý Arena trong E0301; không đổi phán quyết."}
+{"fp": "55721fcdda9b5b", "file": "crates/gt-codegen-llvm/src/lower.rs", "line": 2996, "text": "_ => {", "pat": "_ =>", "verdict": "an_toan", "reason": "không phải bool một ca thì phát switch đầy đủ như cũ"}

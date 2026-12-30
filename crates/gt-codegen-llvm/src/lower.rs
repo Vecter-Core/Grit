@@ -2982,10 +2982,24 @@ impl<'ctx, 'a> Cg<'ctx, 'a> {
                     .iter()
                     .map(|(k, b)| (self.const_int(iv.get_type(), *k), fx.blocks[b.index()]))
                     .collect();
-                llvm(
-                    self.builder
-                        .build_switch(iv, fx.blocks[otherwise.index()], &cases),
-                )?;
+                // `bool` có một ca: phát `br i1` để `early-cse` biết điều kiện đúng hay sai trong từng nhánh (nó không đọc `switch`)
+                match cases.as_slice() {
+                    [(k, to)] if iv.get_type().get_bit_width() == 1 => {
+                        let other = fx.blocks[otherwise.index()];
+                        let (yes, no) = if k.is_null() {
+                            (other, *to)
+                        } else {
+                            (*to, other)
+                        };
+                        llvm(self.builder.build_conditional_branch(iv, yes, no))?;
+                    }
+                    _ => {
+                        llvm(
+                            self.builder
+                                .build_switch(iv, fx.blocks[otherwise.index()], &cases),
+                        )?;
+                    }
+                }
             }
             TerminatorKind::Assert {
                 cond,

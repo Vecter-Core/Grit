@@ -741,3 +741,4 @@ crates/gt-mir/src/const_values.rs	250	ok()?	AN TOÀN		tràn chỉ số thì khô
 crates/gt-term/src/lib.rs	572	_ =>	AN TOÀN		Chỉ dựng lời gợi ý E0701: dạng lạ thì không thêm gợi ý; không đổi phán quyết.	_ => {}
 crates/gt-term/src/lib.rs	616	_ =>	AN TOÀN		Chỉ dựng lời gợi ý E0701: dạng lạ thì không thêm gợi ý; không đổi phán quyết.	_ => {}
 crates/gt-types/src/check/call.rs	858	_ =>	AN TOÀN		Đoạn đường dẫn không phải tên chỉ làm mất lời gợi ý Arena trong E0301; không đổi phán quyết.	_ => "",
+crates/gt-codegen-llvm/src/lower.rs	2996	_ =>	AN TOÀN		không phải bool một ca thì phát switch đầy đủ như cũ	_ => {

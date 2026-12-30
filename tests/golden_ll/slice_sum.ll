@@ -134,9 +134,7 @@ bb4:                                              ; preds = %bb1
   %ld13 = load i1, ptr %l7, align 1
   store i1 %ld13, ptr %l6, align 1
   %ld14 = load i1, ptr %l6, align 1
-  switch i1 %ld14, label %bb2 [
-    i1 false, label %bb3
-  ]
+  br i1 %ld14, label %bb2, label %bb3
 
 bb5:                                              ; preds = %bb2
   %ld15 = load i64, ptr %l2, align 8
