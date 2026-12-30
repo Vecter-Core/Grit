@@ -1,4 +1,4 @@
-<!-- TOKEN_PROXY: ~11021 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
+<!-- TOKEN_PROXY: ~11667 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
 # AI_GUIDE — viết chương trình Grit (gói ngữ cảnh TỰ CHỨA cho AI)
 Gặp lỗi `E0702`/`E0902`/`E0301`/`E0403` mà logic có vẻ đúng? Xem `docs/AI_PITFALLS.md` (mẫu hay viết sai, xếp theo tần suất, có TRƯỚC/SAU chạy thật).
 
@@ -152,6 +152,46 @@ cannot open
 ƒ main() → u64 ! ∅ { fact(5u64, 100u32) }
 ```
   Đệ quy tương hỗ (`expr→term→primary→expr`): mỗi hàm có `↓` và mọi vòng gọi có ít nhất một lời gọi làm nó giảm (vd chỉ lời gọi tiêu đầu vào, hoặc chỉ lời gọi truyền `budget - 1`); các lời gọi còn lại được giữ nguyên. `main` chạy trên ngăn xếp 256 MiB.
+- **Bộ phân tích đệ quy xuống**: truyền vị trí VÀO và trả vị trí RA. Đừng giữ vị trí trong `p: &!Parser`: sau lời gọi nhận `p`, gritc không biết `p.pos` đã đi đâu. Ba chỗ bắt buộc: canh `from >= src.len()` đầu hàm; `pos >= from ∧` trong điều kiện vòng có gọi đệ quy; `⎇ q <= pos { ⊠; }` trước `pos ← q` (`q` khai `μ`).
+```grit run value=28
+▢ R { val: u64, pos: usize }
+
+ƒ number(src: &[u8], from: usize) → R ! ∅ {
+  μpos ≔ from;
+  μn ≔ 0u64;
+  ⟳ pos < src.len() ∧ src[pos] >= 48u8 ∧ src[pos] <= 57u8 {
+    n ← n *% 10u64 +% ((src[pos] - 48u8) as u64);
+    pos ← pos + 1usize;
+  }
+  R { val: n, pos: pos }
+}
+
+ƒ factor(src: &[u8], from: usize) → R ! ∅ ↓ src.len() - from {      // số hoặc (expr)
+  ⎇ from >= src.len() { ⏎ R { val: 0u64, pos: from }; }
+  ⎇ src[from] ≠ 40u8 { ⏎ number(src, from); }
+  inner ≔ expr(src, from + 1usize);
+  μpos ≔ inner.pos;
+  ⎇ pos < src.len() ∧ src[pos] == 41u8 { pos ← pos + 1usize; }
+  R { val: inner.val, pos: pos }
+}
+
+ƒ expr(src: &[u8], from: usize) → R ! ∅ ↓ src.len() - from {        // factor + factor + …
+  ⎇ from >= src.len() { ⏎ R { val: 0u64, pos: from }; }
+  first ≔ factor(src, from);
+  μsum ≔ first.val;
+  μpos ≔ first.pos;
+  ⟳ pos >= from ∧ pos < src.len() ∧ src[pos] == 43u8 ↓ src.len() - pos {
+    next ≔ factor(src, pos + 1usize);
+    sum ← sum +% next.val;
+    μq ≔ next.pos;
+    ⎇ q <= pos { ⊠; }
+    pos ← q;
+  }
+  R { val: sum, pos: pos }
+}
+
+ƒ main() → u64 ! ∅ { expr("1+(20+3)+4".as_bytes(), 0usize).val }
+```
 
 ## 6. Arena, Vec, HashMap, sắp xếp (bộ nhớ động)
 - `μar ≔ Arena::new();` (hiệu ứng `{mem}`). Kiểu trong chữ ký viết KHÔNG tiền tố: `v: &!Vec<'a, u8>` (không có `std::Vec`; hàm phải khai `<'a>`; chỉ `std::HashMap`, `std::Bytes` có tiền tố). `Vec<'a, T>`/`Text<'a>`/`HashMap` đều trỏ vào Arena (CHIA SẺ: một Arena cho nhiều Vec). KHÔNG có free từng phần; Arena sống tới hết hàm. Dọn tài nguyên khi hết phạm vi: `⊐ Drop for T { ƒ drop(&!self) ! ∅ { … } }` (T cùng tệp, không tham số kiểu, không Copy; chạy theo thứ tự ngược khai báo, không chạy với giá trị đã move). **Phần tử Vec/HashMap không được cần drop** (E0318); các hàm của std (`get`, `pop`, `contains`, HashMap…) đòi thêm `T: Copy`: dùng số, bool, char, `&T`, struct có `⊐ Copy for T { }`, `std::Bytes`.

@@ -583,10 +583,61 @@ fn has_computed_bound(cond: Option<&Expr>) -> bool {
 fn bound_shape_hint(cond: Option<&Expr>) -> &'static str {
     if has_product_bound(cond) {
         PRODUCT_HINT
+    } else if is_difference_bound(cond) {
+        DIFFERENCE_HINT
     } else if has_computed_bound(cond) {
         COMPUTED_HINT
     } else {
         ""
+    }
+}
+
+/// `a - b > k`, `a - b >= k`: hiệu hai biến ở vế trái.
+fn is_difference_bound(cond: Option<&Expr>) -> bool {
+    let Some(cond) = cond else {
+        return false;
+    };
+    let ExprKind::Binary { op, lhs, .. } = &cond.kind else {
+        return false;
+    };
+    let path = |e: &Expr| matches!(e.kind, ExprKind::Path(_));
+    matches!(op, BinaryOp::Gt | BinaryOp::Ge)
+        && matches!(&lhs.kind, ExprKind::Binary { op: BinaryOp::Sub, lhs, rhs } if path(lhs) && path(rhs))
+}
+
+const DIFFERENCE_HINT: &str =
+    "; điều kiện là một hiệu (`a - b > k`): viết chính hiệu đó làm biến thể, `↓ a - b`";
+
+/// Hai dạng hay gặp mà điều kiện không tự cho biến thể đúng: theo chỉ số đọc từ mảng (`p[r] < r`) và hai vế cùng đổi (`head < tail`).
+/// CHỈ đổi thông báo.
+fn pair_hint(tx: &Tx<'_>, cond: &Expr) -> &'static str {
+    let mut cs = Vec::new();
+    conjuncts(cond, &mut cs);
+    for c in &cs {
+        let ExprKind::Binary {
+            op: BinaryOp::Lt,
+            lhs,
+            rhs,
+        } = &c.kind
+        else {
+            continue;
+        };
+        if let ExprKind::Index { index, .. } = &lhs.kind
+            && tx.local_of(index).is_some()
+            && tx.local_of(index) == tx.local_of(rhs)
+        {
+            return "; đi theo chỉ số đọc từ mảng (`r ← p[r]`): đọc ra biến rồi canh, `q ≔ p[r]; ⎇ q >= r { ⊠; } r ← q;`, và viết `↓ r`";
+        }
+    }
+    let mutable = |e: &Expr| {
+        tx.local_of(e)
+            .is_some_and(|l| tx.body.locals[l.index()].mutable)
+    };
+    match cs.as_slice() {
+        [c] if matches!(&c.kind, ExprKind::Binary { op: BinaryOp::Lt, lhs, rhs } if mutable(lhs) && mutable(rhs)) => {
+            "; cả hai vế đều là biến đổi được: nếu thân tăng cả hai thì hiệu của chúng không giảm, thêm vào điều kiện một cận đứng yên cho vế trái (hàng đợi: `n ≔ q.len();` rồi `head < tail ∧ head < n`)"
+        }
+        _ => "",
     }
 }
 
@@ -735,6 +786,63 @@ fn written_len_hint(tx: &Tx<'_>, cond: &Expr) -> String {
                     );
                 }
             }
+            _ => {}
+        }
+    }
+    String::new()
+}
+
+/// Tham số `&!` tới struct của thân: tên của nó.
+fn mut_struct_params<'a>(t: &TypesOutput, b: &'a Body) -> impl Iterator<Item = (Local, &'a str)> {
+    let adts = &t.db.adts;
+    (1..=b.arg_count).filter_map(move |i| {
+        let d = &b.locals[i];
+        let gt_types::Ty::Ref(true, inner) = &d.ty else {
+            return None;
+        };
+        let gt_types::Ty::Adt(def, _) = &**inner else {
+            return None;
+        };
+        let is_struct = matches!(adts.get(def)?.kind, gt_types::AdtKind::Struct(_));
+        match &d.kind {
+            LocalKind::Arg(Some(n)) if is_struct => Some((Local(i as u32), n.as_str())),
+            _ => None,
+        }
+    })
+}
+
+/// Lời nhắc cho vị trí giữ trong `p: &!Parser` (AI_GUIDE §5). CHỈ đổi thông báo.
+fn position_hint(name: &str) -> String {
+    format!(
+        "; `{name}` là `&!` struct: sau khi đưa `{name}` cho một lời gọi, bộ kiểm không biết các trường của nó nữa. Truyền vị trí vào và trả vị trí ra (`ƒ f(src: &[u8], from: usize) → R`), rồi `μq ≔ r.pos; ⎇ q <= pos {{ ⊠; }} pos ← q;` (AI_GUIDE §5, bộ phân tích đệ quy xuống)"
+    )
+}
+
+/// Điều kiện đọc một trường của tham số `&!` struct mà thân còn mượn lại `&!` chính nó (đưa cho lời gọi).
+fn loop_position_hint(tx: &Tx<'_>, cond: &Expr) -> String {
+    let mut work = vec![cond];
+    while let Some(e) = work.pop() {
+        match &e.kind {
+            ExprKind::Binary { lhs, rhs, .. } => work.extend([&**rhs, &**lhs]),
+            ExprKind::Unary { operand, .. } => work.push(operand),
+            ExprKind::Index { base, .. } => work.push(base),
+            ExprKind::Field { base, .. } => {
+                let Some(l) = tx.local_of(base) else {
+                    work.push(base);
+                    continue;
+                };
+                let lent = tx
+                    .body
+                    .borrows
+                    .iter()
+                    .any(|b| b.kind == gt_mir::BorrowKind::Unique && b.place.local == l);
+                if let Some((_, name)) = mut_struct_params(tx.t, tx.body).find(|(p, _)| *p == l)
+                    && lent
+                {
+                    return position_hint(name);
+                }
+            }
+            ExprKind::Call { callee, .. } => work.push(callee),
             _ => {}
         }
     }
@@ -2466,8 +2574,11 @@ pub fn check_termination_with(
                 b.node,
                 b.span,
                 format!(
-                    "`{}` thuộc một chu trình đệ quy mà thiếu biến thể `↓` (hoặc hiệu ứng `div`): viết `↓` ngay sau hiệu ứng, ví dụ `ƒ f(n: u64) ! ∅ ↓ n {{ … }}`",
-                    b.key
+                    "`{}` thuộc một chu trình đệ quy mà thiếu biến thể `↓` (hoặc hiệu ứng `div`): viết `↓` ngay sau hiệu ứng, ví dụ `ƒ f(n: u64) ! ∅ ↓ n {{ … }}`{}",
+                    b.key,
+                    mut_struct_params(t, b)
+                        .next()
+                        .map_or_else(String::new, |(_, n)| position_hint(n))
                 ),
             ));
         } else if graph.bad_indirect[i] {
@@ -2595,6 +2706,8 @@ pub fn check_termination_with(
                             hint.push_str(&written_len_hint(&tx, c));
                             hint.push_str(deref_counter_hint(c));
                             hint.push_str(&vec_drain_hint(&tx, c));
+                            hint.push_str(&loop_position_hint(&tx, c));
+                            hint.push_str(pair_hint(&tx, c));
                         }
                         shape_hints.insert((b.key.clone(), head), hint);
                         if let Some(c) = li.cond.as_ref()
@@ -2678,7 +2791,9 @@ pub fn check_termination_with(
                                 + bound_hint(&mut tx, li.cond.as_ref())
                                 + &inferred_hint(bound_shape_hint(li.cond.as_ref()), false)
                                 + li.cond.as_ref().map_or("", deref_counter_hint)
-                                + &li.cond.as_ref().map_or_else(String::new, |c| vec_drain_hint(&tx, c)),
+                                + &li.cond.as_ref().map_or_else(String::new, |c| vec_drain_hint(&tx, c))
+                                + &li.cond.as_ref().map_or_else(String::new, |c| loop_position_hint(&tx, c))
+                                + li.cond.as_ref().map_or("", |c| pair_hint(&tx, c)),
                         ));
                     } else {
                         for (k, c) in cands.into_iter().enumerate() {
@@ -2690,6 +2805,8 @@ pub fn check_termination_with(
                             hint.push_str(&written_len_hint(&tx, c));
                             hint.push_str(deref_counter_hint(c));
                             hint.push_str(&vec_drain_hint(&tx, c));
+                            hint.push_str(&loop_position_hint(&tx, c));
+                            hint.push_str(pair_hint(&tx, c));
                         }
                         shape_hints.insert((b.key.clone(), head), hint);
                         if let Some(c) = li.cond.as_ref()
@@ -2937,12 +3054,22 @@ pub fn check_termination_with(
     let failed = check_recursive_calls(&checked, &mut info, &mut per_body, prover);
     per_body.truncate(base);
     for (node, span) in failed {
+        let caller = m.bodies.iter().find(|b| {
+            b.blocks.iter().any(|bb| {
+                bb.terminator
+                    .as_ref()
+                    .is_some_and(|x| x.source.node == node)
+            })
+        });
+        let hint = caller
+            .and_then(|b| mut_struct_params(t, b).next())
+            .map_or_else(String::new, |(_, n)| position_hint(n));
         bag.push(mk(
             t,
             "E0702",
             node,
             Span::new(span.0, span.1.max(span.0)),
-            "không chứng minh được lời gọi đệ quy làm biến thể `↓` giảm nghiêm ngặt và vẫn ≥ 0; trong đệ quy tương hỗ, lời gọi giữ nguyên biến thể chỉ được khi không tạo thành chu trình toàn lời gọi giữ nguyên".to_string(),
+            format!("không chứng minh được lời gọi đệ quy làm biến thể `↓` giảm nghiêm ngặt và vẫn ≥ 0; trong đệ quy tương hỗ, lời gọi giữ nguyên biến thể chỉ được khi không tạo thành chu trình toàn lời gọi giữ nguyên{hint}"),
         ));
     }
     TermOutput {
