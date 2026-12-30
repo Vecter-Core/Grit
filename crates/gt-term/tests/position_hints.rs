@@ -83,5 +83,6 @@ fn a_growing_vec_behind_a_unique_reference_is_not_called_a_parser_position() {
         "ƒ f<'a>(order: &!Vec<'a, usize>) ! {mem} { μh ≔ 0usize; ⟳ h < order.len() { h ← h +^ 1usize; order.push(h); } }",
     );
     assert!(m.contains("vòng rút `Vec`"), "{m}");
+    assert!(m.contains("`None ↦ { ⊠; }`"), "{m}");
     assert!(!m.contains("`order` là `&!` struct"), "{m}");
 }

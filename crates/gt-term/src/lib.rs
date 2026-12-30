@@ -726,7 +726,7 @@ fn vec_drain_hint(tx: &Tx<'_>, cond: &Expr) -> String {
         .find_map(|(_, _, name)| name)
         .map_or_else(String::new, |name| {
             format!(
-                "; vòng rút `Vec` chỉ được nhận khi MỌI đường quay lại đầu vòng chắc chắn làm `{name}` ngắn đi (không `push`, không đưa `&!{name}` cho hàm không kiểm được); không được thì đếm riêng `μn ≔ {name}.len(); ⟳ n > 0usize ↓ n {{ …; n ← n - 1usize; }}` (thân không `push`)"
+                "; vòng rút `Vec` chỉ được nhận khi MỌI đường quay lại đầu vòng chắc chắn làm `{name}` ngắn đi (không `push`, không đưa `&!{name}` cho hàm không kiểm được); nhánh không rút được phần tử (vd `None ↦` của `pop`/`remove`) thì thoát: `None ↦ {{ ⊠; }}`; không được thì đếm riêng `μn ≔ {name}.len(); ⟳ n > 0usize ↓ n {{ …; n ← n - 1usize; }}` (thân không `push`)"
             )
         })
 }

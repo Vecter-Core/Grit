@@ -1,4 +1,4 @@
-<!-- TOKEN_PROXY: ~11855 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
+<!-- TOKEN_PROXY: ~11903 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
 # AI_GUIDE — viết chương trình Grit (gói ngữ cảnh TỰ CHỨA cho AI)
 Gặp lỗi `E0702`/`E0902`/`E0301`/`E0403` mà logic có vẻ đúng? Xem `docs/AI_PITFALLS.md` (mẫu hay viết sai, xếp theo tần suất, có TRƯỚC/SAU chạy thật).
 
@@ -255,7 +255,7 @@ cannot open
 - Một giá trị không-Copy dùng hai lần trong CÙNG câu lệnh (`(b, b)`, `f(b, b.x)`) là E0401.
 
 ## 8. Hợp đồng (tuỳ chọn) 
-`ƒ f(x: u32) → u32 ! ∅ ⊳ x > 0 ⊲ result > 0 { … }`: `⊳` tiền điều kiện (kiểm tại chỗ gọi: chắc chắn sai ⇒ E0901; không chứng minh được ⇒ kiểm lúc chạy, abort `precondition`), `⊲` hậu điều kiện (`result` là giá trị trả về). Không cần cho chương trình thường; gọi hàm có `⊳` qua con trỏ hàm bị E0901.
+`ƒ f(x: u32) → u32 ! ∅ ⊳ x > 0 ⊲ result > 0 { … }`: `⊳` tiền điều kiện (kiểm tại chỗ gọi: chắc chắn sai ⇒ E0901; không chứng minh được ⇒ kiểm lúc chạy, abort `precondition`), `⊲` hậu điều kiện (`result` là giá trị trả về). Không cần cho chương trình thường; gọi hàm có `⊳` qua con trỏ hàm bị E0901. Đối số là lát/`Vec` (vd `⊳ k.len() > 0usize`) thường không kiểm lúc chạy được (E0902): bỏ `⊳`, kiểm biên vẫn còn.
 
 ## 9. 40 mã lỗi hay gặp → cách sửa
 | mã | nghĩa | sửa |
