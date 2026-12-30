@@ -415,7 +415,12 @@ impl Lexer<'_> {
                             self.bad(ErrorCode::E0101, &format!("không có toán tử `{op}|`: bão hoà viết `{op}^` (quấn vòng `{op}%`, trả `Option` `{op}?`)"), start);
                         } else {
                             self.bump();
-                            self.bad(ErrorCode::E0101, &format!("ký hiệu `{c}` thuộc edition 2; dùng `--edition=2` hoặc đặt `edition = 2` trong `rig.toml`"), start);
+                            let bit = if c == '|' {
+                                "; toán tử bit thì viết `bor(a, b)` (u32)"
+                            } else {
+                                ""
+                            };
+                            self.bad(ErrorCode::E0101, &format!("ký hiệu `{c}` thuộc edition 2; dùng `--edition=2` hoặc đặt `edition = 2` trong `rig.toml`{bit}"), start);
                         }
                     } else {
                         self.bump();

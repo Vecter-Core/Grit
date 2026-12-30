@@ -1,65 +1,65 @@
-E0401_assign_field_after_move | E0401 | `b.v ← 1;` | [giá trị bị move ở đây @ `b`] | ghi vào một phần của `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
+E0401_assign_field_after_move | E0401 | `b.v ← 1;` | [giá trị bị move ở đây @ `b`] | ghi vào một phần của `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
 E0401_cap_used_twice | E0401 | `use1(c)` | [giá trị bị move ở đây @ `c`] | dùng `c` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_chain_moves | E0401 | `b` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
+E0401_chain_moves | E0401 | `b` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
 E0401_dup_arena_reuse_demo | E0401 | `(x, x)` | [giá trị bị move ở đây @ `(x, x)`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_dup_arena_use_after_reset | E0401 | `(x, x)` | [giá trị bị move ở đây @ `(x, x)`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_dup_cap_via_generic | E0401 | `(x, x)` | [giá trị bị move ở đây @ `(x, x)`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_dup_unique_ref_alias_write | E0401 | `(x, x)` | [giá trị bị move ở đây @ `(x, x)`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_eat_then_peek | E0401 | `&b` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
+E0401_eat_then_peek | E0401 | `&b` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
 E0401_enum_payload_moved_then_whole | E0401 | `g(e)` | [giá trị bị move ở đây @ `e`] | dùng `e` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_let_move_then_read | E0401 | `a.v` | [giá trị bị move ở đây @ `a`] | dùng `a` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_method_by_value_self_then_field | E0401 | `s.consume(s.f)` | [giá trị bị move ở đây @ `s`] | dùng `s` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_method_self_then_borrow | E0401 | `&b` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_method_self_twice | E0401 | `b.take()` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_arg_then_borrow_in_same_call | E0401 | `&b` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_arg_then_read_field_in_later_arg | E0401 | `k.v + 1u64` | [giá trị bị move ở đây @ `k`] | dùng `k` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_both_branches | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_in_branch | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_in_condition | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_in_conditional_loop_branch | E0401 | `eat(b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_in_loop | E0401 | `eat(b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_in_loop_with_use_before | E0401 | `use_i(b.v)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_in_loop_with_use_before | E0401 | `eat(b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_in_match_arm | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_in_nested_block | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_in_tuple_then_read_field | E0401 | `k.v + 1u64` | [giá trị bị move ở đây @ `(k, k.v + 1u64)`] | dùng `k` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_in_while | E0401 | `eat(b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_into_array | E0401 | `b.v` | [giá trị bị move ở đây @ `[b]`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_into_some | E0401 | `b.v` | [giá trị bị move ở đây @ `Some(b)`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_into_struct | E0401 | `b.v` | [giá trị bị move ở đây @ `W { b: b, n: 1 }`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_into_tuple | E0401 | `b.v` | [giá trị bị move ở đây @ `(b, 1)`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_then_borrow_mut | E0401 | `&!b` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_through_generic | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_move_twice | E0401 | `eat(b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_moved_param_in_branch_then_use | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
+E0401_let_move_then_read | E0401 | `a.v` | [giá trị bị move ở đây @ `a`] | dùng `a` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_method_by_value_self_then_field | E0401 | `s.consume(s.f)` | [giá trị bị move ở đây @ `s`] | dùng `s` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `S` đều `Copy`: thêm `⊐ Copy for S { }` nếu muốn chép thay vì move
+E0401_method_self_then_borrow | E0401 | `&b` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_method_self_twice | E0401 | `b.take()` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_arg_then_borrow_in_same_call | E0401 | `&b` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_arg_then_read_field_in_later_arg | E0401 | `k.v + 1u64` | [giá trị bị move ở đây @ `k`] | dùng `k` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `K` đều `Copy`: thêm `⊐ Copy for K { }` nếu muốn chép thay vì move
+E0401_move_both_branches | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_in_branch | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_in_condition | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_in_conditional_loop_branch | E0401 | `eat(b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_in_loop | E0401 | `eat(b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_in_loop_with_use_before | E0401 | `use_i(b.v)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_in_loop_with_use_before | E0401 | `eat(b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_in_match_arm | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_in_nested_block | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_in_tuple_then_read_field | E0401 | `k.v + 1u64` | [giá trị bị move ở đây @ `(k, k.v + 1u64)`] | dùng `k` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `K` đều `Copy`: thêm `⊐ Copy for K { }` nếu muốn chép thay vì move
+E0401_move_in_while | E0401 | `eat(b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_into_array | E0401 | `b.v` | [giá trị bị move ở đây @ `[b]`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_into_some | E0401 | `b.v` | [giá trị bị move ở đây @ `Some(b)`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_into_struct | E0401 | `b.v` | [giá trị bị move ở đây @ `W { b: b, n: 1 }`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_into_tuple | E0401 | `b.v` | [giá trị bị move ở đây @ `(b, 1)`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_then_borrow_mut | E0401 | `&!b` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_through_generic | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_move_twice | E0401 | `eat(b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_moved_param_in_branch_then_use | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
 E0401_option_owned_reuse | E0401 | `x` | [giá trị bị move ở đây @ `x`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_option_secret_reuse | E0401 | `x` | [giá trị bị move ở đây @ `x`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_option_struct_reuse | E0401 | `x` | [giá trị bị move ở đây @ `x`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_option_unbounded_reuse | E0401 | `x` | [giá trị bị move ở đây @ `x`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_option_unique_reuse | E0401 | `x` | [giá trị bị move ở đây @ `x`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_option_vec_reuse | E0401 | `x` | [giá trị bị move ở đây @ `x`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_param_moved_twice | E0401 | `eat(b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
+E0401_param_moved_twice | E0401 | `eat(b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
 E0401_partial_move_then_same_field | E0401 | `w.b.v` | [giá trị bị move ở đây @ `w.b`] | dùng `w` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_partial_move_then_whole | E0401 | `eatw(w)` | [giá trị bị move ở đây @ `w.b`] | dùng `w` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_qarena_handle_is_move_only | E0401 | `a.alloc(1)` | [giá trị bị move ở đây @ `a`] | dùng `a` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_reinit_one_branch_only | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
+E0401_reinit_one_branch_only | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
 E0401_result_text_reuse | E0401 | `x` | [giá trị bị move ở đây @ `x`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_returned_then_used | E0401 | `use_i(b.v)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_same_stmt_array_lit_double_move | E0401 | `[b, b]` | [giá trị bị move ở đây @ `[b, b]`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_same_stmt_call_args_double_move | E0401 | `two(b, b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
+E0401_returned_then_used | E0401 | `use_i(b.v)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_same_stmt_array_lit_double_move | E0401 | `[b, b]` | [giá trị bị move ở đây @ `[b, b]`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_same_stmt_call_args_double_move | E0401 | `two(b, b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
 E0401_same_stmt_cap_duplicated | E0401 | `two(o, o)` | [giá trị bị move ở đây @ `o`] | dùng `o` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_same_stmt_generic_dup | E0401 | `(x, x)` | [giá trị bị move ở đây @ `(x, x)`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_same_stmt_method_self_and_arg | E0401 | `b.take(b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_same_stmt_struct_lit_double_move | E0401 | `P { a: b, b: b }` | [giá trị bị move ở đây @ `P { a: b, b: b }`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_same_stmt_tuple_double_move | E0401 | `(b, b)` | [giá trị bị move ở đây @ `(b, b)`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_same_stmt_tuple_use_after_move | E0401 | `(b, b.v)` | [giá trị bị move ở đây @ `(b, b.v)`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
+E0401_same_stmt_method_self_and_arg | E0401 | `b.take(b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_same_stmt_struct_lit_double_move | E0401 | `P { a: b, b: b }` | [giá trị bị move ở đây @ `P { a: b, b: b }`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_same_stmt_tuple_double_move | E0401 | `(b, b)` | [giá trị bị move ở đây @ `(b, b)`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
+E0401_same_stmt_tuple_use_after_move | E0401 | `(b, b.v)` | [giá trị bị move ở đây @ `(b, b.v)`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
 E0401_same_stmt_unique_ref_duplicated | E0401 | `(a, a)` | [giá trị bị move ở đây @ `(a, a)`] | dùng `a` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_same_stmt_use_after_move_in_args | E0401 | `g(b, b.v)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
+E0401_same_stmt_use_after_move_in_args | E0401 | `g(b, b.v)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
 E0401_structlit_move_then_deref_reordered | E0401 | `P { b: r, a: *r }` | [giá trị bị move ở đây @ `P { b: r, a: *r }`] | dùng `r` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_structlit_move_then_read_field_reordered | E0401 | `Pair { b: s, a: s.x }` | [giá trị bị move ở đây @ `Pair { b: s, a: s.x }`] | dùng `s` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_trtx_contract_without_copy_bound | E0401 | `two(x, x)` | [giá trị bị move ở đây @ `x`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_tuple_field_moved_then_whole | E0401 | `pair(t)` | [giá trị bị move ở đây @ `t.0`] | dùng `t` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
-E0401_use_after_move | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
+E0401_use_after_move | E0401 | `b.v` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
 E0401_use_owned_after_into_inner | E0401 | `o.get()` | [giá trị bị move ở đây @ `o`] | dùng `o` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_write_field_through_moved_ref | E0401 | `a.n ← 2;` | [giá trị bị move ở đây @ `a`] | ghi qua `a` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_write_index_of_moved_array | E0401 | `a[0] ← mk();` | [giá trị bị move ở đây @ `a`] | ghi qua `a` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)

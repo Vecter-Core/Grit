@@ -1,0 +1,729 @@
+# Mỗi khối: một lời nhắc, chương trình bị bác sinh ra nó, và chương trình viết ĐÚNG theo nó (phải check xanh).
+# `tests/hints.rs` chạy tệp này. Thêm lời nhắc có mã cụ thể vào trình biên dịch thì thêm một khối, không thì test đỏ.
+
+=== let
+bỏ `let`, viết `x ≔ e;`
+--- bad
+ƒ f() ! ∅ { let x = 1u32; }
+--- fix
+ƒ f() ! ∅ { x ≔ 1u32; }
+=== mut
+dùng `μ x ≔ e;`
+--- bad
+ƒ f() ! ∅ { mut x = 1u32; }
+--- fix
+ƒ f() ! ∅ { μ x ≔ 1u32; }
+=== let_mut
+bỏ `let mut`, viết `μx ≔ e;`
+--- bad
+ƒ f() ! ∅ { let mut x = 1u32; }
+--- fix
+ƒ f() ! ∅ { μx ≔ 1u32; }
+=== var
+dùng `μx ≔ e;`
+--- bad
+ƒ f() ! ∅ { var x = 1u32; }
+--- fix
+ƒ f() ! ∅ { μx ≔ 1u32; }
+=== match
+dùng `⌥ x { _ ↦ e, }`
+--- bad
+ƒ f(x: u32) ! ∅ { match x { } }
+--- fix
+ƒ f(x: u32) ! ∅ { ⌥ x { _ ↦ (), } }
+=== return
+dùng `⏎ e;`
+--- bad
+ƒ f() → u32 ! ∅ { return 1u32; }
+--- fix
+ƒ f() → u32 ! ∅ { ⏎ 1u32; }
+=== while
+dùng `⟳ điều_kiện { … }`
+--- bad
+ƒ f() ! ∅ { μi ≔ 0u32; while i < 3u32 { i ← i + 1u32; } }
+--- fix
+ƒ f() ! ∅ { μi ≔ 0u32; ⟳ i < 3u32 { i ← i + 1u32; } }
+=== if
+dùng `⎇ a { … } ⇝ { … }`
+--- bad
+ƒ f(c: bool) ! ∅ { if c { } else { } }
+--- fix
+ƒ f(c: bool) ! ∅ { ⎇ c { } ⇝ { } }
+=== vec
+dùng mảng `[a, b]`
+--- bad
+ƒ f() ! ∅ { x ≔ vec![1u32, 2u32]; }
+--- fix
+ƒ f() ! ∅ { x ≔ [1u32, 2u32]; }
+=== println
+thay `println!` bằng `out.write_str("x\n");`
+--- bad
+ƒ main() ! ∅ { println!("x"); }
+--- fix
+ƒ main() ! {io} { out ≔ root_out(); out.write_str("x\n"); }
+=== println_stmt
+thay `println!` bằng
+--- bad
+ƒ main() ! ∅ { x ≔ 1u32; println!("x"); }
+--- fix
+ƒ main() ! {io} { x ≔ 1u32; out ≔ root_out(); out.write_str("x\n"); }
+=== andmut_type
+thay `&mut` bằng `&!`, ví dụ `&!T`
+--- bad
+ƒ f(x: &mut u32) ! ∅ {  }
+--- fix
+ƒ f(x: &!u32) ! ∅ {  }
+=== andmut_expr
+ví dụ `&!T` hoặc `&!x`
+--- bad
+ƒ g(a: &!u32) ! ∅ { } ƒ f() ! ∅ { μx ≔ 1u32; g(&mut x); }
+--- fix
+ƒ g(a: &!u32) ! ∅ { } ƒ f() ! ∅ { μx ≔ 1u32; g(&!x); }
+=== dyn
+viết `<T: Trait>`
+--- bad
+⊏ S { ƒ a(&self) ! ∅; } ƒ f(x: &dyn S) ! ∅ { }
+--- fix
+⊏ S { ƒ a(&self) ! ∅; } ƒ f<T: S>(x: &T) ! ∅ { }
+=== impl_trait
+viết `<T: Trait>` rồi dùng `&T`
+--- bad
+⊏ S { ƒ a(&self) ! ∅; } ƒ f(x: &impl S) ! ∅ { }
+--- fix
+⊏ S { ƒ a(&self) ! ∅; } ƒ f<T: S>(x: &T) ! ∅ { }
+=== fn_type
+kiểu hàm viết `ƒ(A) → B ! ∅`
+--- bad
+ƒ f(g: fn(u32) -> u32) ! ∅ {  }
+--- fix
+ƒ f(g: ƒ(u32) → u32 ! ∅) ! ∅ {  }
+=== if_let
+viết `⌥ x { Some(v) ↦ { … }, _ ↦ { } }`
+--- bad
+ƒ f(x: Option<u32>) ! ∅ { if let Some(v) = x { } }
+--- fix
+ƒ f(x: Option<u32>) ! ∅ { ⌥ x { Some(v) ↦ { }, _ ↦ { } } }
+=== if_walrus
+không có `if let`
+--- bad
+ƒ f(x: Option<u32>) ! ∅ { ⎇ Some(v) ≔ x { } }
+--- fix
+ƒ f(x: Option<u32>) ! ∅ { ⌥ x { Some(v) ↦ { }, _ ↦ { } } }
+=== while_let
+viết `⟳ { ⌥ x {
+--- bad
+ƒ g(x: Option<u32>) ! {div} { ⟳ Some(v) ≔ x { } }
+--- fix
+ƒ g(x: Option<u32>) ! {div} { ⟳ { ⌥ x { Some(v) ↦ { }, _ ↦ { ⊠; } } } }
+=== tuple_struct
+đặt tên trường, `▢ P { x: u8 }`
+--- bad
+▢ P(u8);
+--- fix
+▢ P { x: u8 }
+=== vec_expr
+hoặc `Vec::new(&ar)` rồi `push`
+--- bad
+ƒ g() → u32 ! ∅ { (vec![1u32])[0usize] }
+--- fix
+ƒ g() ! {mem} { μar ≔ Arena::new(); μv: Vec<u32> ≔ Vec::new(&ar); v.push(1u32); }
+=== item_pubfn
+`◈ ƒ`
+--- bad
+pub fn g() ! ∅ { }
+--- fix
+◈ ƒ g() ! ∅ { }
+=== item_pub
+dùng `◈` (
+--- bad
+pub ▢ P { x: u8 }
+--- fix
+◈ ▢ P { x: u8 }
+=== item_fn
+dùng `ƒ` (
+--- bad
+fn g() ! ∅ { }
+--- fix
+ƒ g() ! ∅ { }
+=== item_struct
+dùng `▢` (
+--- bad
+struct P { x: u8 }
+--- fix
+▢ P { x: u8 }
+=== item_enum
+dùng `⊔` (
+--- bad
+enum E { A, B }
+--- fix
+⊔ E { A, B }
+=== item_trait
+dùng `⊏` (
+--- bad
+trait S { }
+--- fix
+⊏ S { }
+=== item_impl
+dùng `⊐` (
+--- bad
+▢ P { x: u8 } impl P { }
+--- fix
+▢ P { x: u8 } ⊐ P { }
+=== item_type
+dùng `≡` (
+--- bad
+type A = u32;
+--- fix
+≡ A ≔ u32;
+=== item_const
+dùng `□` (
+--- bad
+const K: u32 = 1u32;
+--- fix
+□ K: u32 ≔ 1u32;
+=== item_static
+dùng `■` (
+--- bad
+static K: u32 = 1u32;
+--- fix
+■ K: u32 ≔ 1u32;
+=== item_mod
+dùng `▦` (
+--- bad
+mod m { }
+--- fix
+▦ m { }
+=== item_use
+dùng `⇲` (
+--- bad
+use core::abort;
+--- fix
+⇲ core::abort;
+=== semi
+bỏ `;` thừa
+--- bad
+ƒ g() ! ∅ { };
+--- fix
+ƒ g() ! ∅ { }
+=== derive
+viết phương thức trong `⊐ T { … }`
+--- bad
+#[derive(Debug)] ▢ P { x: u8 }
+--- fix
+▢ P { x: u8 } ⊐ P { }
+=== where
+đặt ràng buộc ngay trên tham số kiểu `<T: A>`
+--- bad
+⊏ A { } ƒ g<T>(x: T) → T where T: A ! ∅ { x }
+--- fix
+⊏ A { } ƒ g<T: A>(x: T) → T ! ∅ { x }
+=== pre_order
+hợp đồng đặt SAU khai báo hiệu ứng
+--- bad
+ƒ g(n: u32) → u32 ⊳ n > 0u32 ! ∅ { n }
+--- fix
+ƒ g(n: u32) → u32 ! ∅ ⊳ n > 0u32 { n }
+=== no_effects
+thêm `! ∅` nếu hàm thuần
+--- bad
+ƒ g() { }
+--- fix
+ƒ g() ! ∅ { }
+=== not
+phủ định bằng `¬a`
+--- bad
+ƒ f(b: bool) ! ∅ { x ≔ !b; }
+--- fix
+ƒ f(b: bool) ! ∅ { x ≔ ¬b; }
+=== shr
+dịch bit bằng `shr(a, n)`
+--- bad
+ƒ f(a: u32) ! ∅ { x ≔ a >> 2u32; }
+--- fix
+ƒ f(a: u32) ! ∅ { x ≔ shr(a, 2u32); }
+=== shl
+dịch bit bằng `shl(a, n)`
+--- bad
+ƒ f(a: u32) ! ∅ { x ≔ a << 2u32; }
+--- fix
+ƒ f(a: u32) ! ∅ { x ≔ shl(a, 2u32); }
+=== incr
+viết `x ← x + 1`
+--- bad
+ƒ f() ! ∅ { μx ≔ 1u32; x++; }
+--- fix
+ƒ f() ! ∅ { μx ≔ 1u32; x ← x + 1; }
+=== for
+dùng `⟳ x in xs { … }`
+--- bad
+ƒ f(xs: &[u8]) ! ∅ { for x in xs { } }
+--- fix
+ƒ f(xs: &[u8]) ! ∅ { ⟳ x in xs { } }
+=== oror
+dùng `a ∨ b`
+--- bad
+ƒ f(a: bool, b: bool) ! ∅ { x ≔ a || b; }
+--- fix
+ƒ f(a: bool, b: bool) ! ∅ { x ≔ a ∨ b; }
+=== andand
+dùng `a ∧ b`
+--- bad
+ƒ f(a: bool, b: bool) ! ∅ { x ≔ a && b; }
+--- fix
+ƒ f(a: bool, b: bool) ! ∅ { x ≔ a ∧ b; }
+=== closure
+viết hàm riêng `ƒ f(x: i32) → i32 ! ∅ { x + 1i32 }`
+--- bad
+ƒ g() ! ∅ { x ≔ |y| y; }
+--- fix
+ƒ f(x: i32) → i32 ! ∅ { x + 1i32 }
+=== band
+viết `band(a, b)`
+--- bad
+ƒ f(a: u32, b: u32) ! ∅ { x ≔ a & b; }
+--- fix
+ƒ f(a: u32, b: u32) ! ∅ { x ≔ band(a, b); }
+=== bor
+viết `bor(a, b)`
+--- bad
+ƒ f(a: u32, b: u32) ! ∅ { x ≔ a | b; }
+--- fix
+ƒ f(a: u32, b: u32) ! ∅ { x ≔ bor(a, b); }
+=== bor_ed2 ed2
+viết `bor(a, b)`
+--- bad
+ƒ f(a: u32, b: u32) ! ∅ { x ≔ a | b; }
+--- fix
+ƒ f(a: u32, b: u32) ! ∅ { x ≔ bor(a, b); }
+=== turbofish
+chú thích kiểu kết quả
+--- bad
+ƒ f() ! ∅ { x ≔ Option::None::<u32>; }
+--- fix
+ƒ f() ! ∅ { x: Option<u32> ≔ Option::None; }
+=== comma_field
+dùng `,` giữa các phần tử
+--- bad
+▢ P { x: u8, y: u8 } ƒ g() → P ! ∅ { P { x: 1u8 y: 2u8 } }
+--- fix
+▢ P { x: u8, y: u8 } ƒ g() → P ! ∅ { P { x: 1u8, y: 2u8 } }
+=== comma_arg
+dùng `,` giữa các đối số
+--- bad
+ƒ g(a: bool, b: bool) ! ∅ { } ƒ f() ! ∅ { g(true false); }
+--- fix
+ƒ g(a: bool, b: bool) ! ∅ { } ƒ f() ! ∅ { g(true, false); }
+=== semi_list
+dùng `,` để phân cách
+--- bad
+▢ P { x: u8; y: u8 }
+--- fix
+▢ P { x: u8, y: u8 }
+=== chain
+tách thành `a < b ∧ b < c`
+--- bad
+ƒ f(a: u32, b: u32, c: u32) ! ∅ { x ≔ a < b < c; }
+--- fix
+ƒ f(a: u32, b: u32, c: u32) ! ∅ { x ≔ a < b ∧ b < c; }
+=== arm_if ed2
+viết `mẫu ⎇ đk ↦ …`
+--- bad
+ƒ f(a: u32) ! ∅ { ⌥ a { x if x > 1u32 ↦ (), _ ↦ (), } }
+--- fix
+ƒ f(a: u32) ! ∅ { ⌥ a { x ⎇ x > 1u32 ↦ (), _ ↦ (), } }
+=== arm_stmt
+là câu lệnh, viết `↦ {
+--- bad
+ƒ f(a: u32) ! {div} { ⟳ { ⌥ a { 1u32 ↦ ⊠, _ ↦ (), } } }
+--- fix
+ƒ f(a: u32) ! {div} { ⟳ { ⌥ a { 1u32 ↦ { ⊠; }, _ ↦ (), } } }
+=== ref_life
+viết `&!'a T`
+--- bad
+ƒ g<'a>(x: &'a !u32) ! ∅ { }
+--- fix
+ƒ g<'a>(x: &!'a u32) ! ∅ { }
+=== rest_alt ed2
+viết `..` riêng trong danh sách
+--- bad
+ƒ f() ! ∅ { ⌥ (1u8, 2u8) { (1u8, .. | 2u8) ↦ (), _ ↦ (), } }
+--- fix
+ƒ f() ! ∅ { ⌥ (1u8, 2u8) { (1u8, ..) ↦ (), _ ↦ (), } }
+=== named_variant
+viết `V(T1, T2)`
+--- bad
+⊔ E { V { a: u8 } }
+--- fix
+⊔ E { V(u8) }
+=== method_pub
+trước phương thức, viết `ƒ f(&self) ! ∅`
+--- bad
+▢ P { x: u8 } ⊐ P { ◈ ƒ f(&self) ! ∅ { } }
+--- fix
+▢ P { x: u8 } ⊐ P { ƒ f(&self) ! ∅ { } }
+=== else_word
+nhánh ngược lại viết `⇝`
+--- bad
+ƒ f(c: bool) ! ∅ { ⎇ c { } else { } }
+--- fix
+ƒ f(c: bool) ! ∅ { ⎇ c { } ⇝ { } }
+=== std_prefix
+không có `std::`
+--- bad
+ƒ f(v: &std::Vec<u8>) ! ∅ {  }
+--- fix
+ƒ f(v: &Vec<u8>) ! ∅ {  }
+=== std_call
+gọi không tiền tố
+--- bad
+ƒ main() ! ∅ { x ≔ std::root_out(); }
+--- fix
+ƒ main() ! ∅ { x ≔ root_out(); }
+=== shadow
+khai `μx` rồi gán bằng `←`
+--- bad
+ƒ f() ! ∅ { x ≔ 1u32; x ≔ x + 1u32; }
+--- fix
+ƒ f() ! ∅ { μx ≔ 1u32; x ← x + 1u32; }
+=== self_field
+viết `self.x`
+--- bad
+▢ P { x: u8 } ⊐ P { ƒ f(&self) → u8 ! ∅ { x } }
+--- fix
+▢ P { x: u8 } ⊐ P { ƒ f(&self) → u8 ! ∅ { self.x } }
+=== f32
+dùng `f64`
+--- bad
+ƒ f(x: f32) ! ∅ {  }
+--- fix
+ƒ f(x: f64) ! ∅ {  }
+=== int_name
+Số nguyên viết rõ cỡ
+--- bad
+ƒ f(x: int) ! ∅ {  }
+--- fix
+ƒ f(x: i32) ! ∅ {  }
+=== return_name
+Trả về viết `⏎ e;`
+--- bad
+ƒ f() ! ∅ { return; }
+--- fix
+ƒ f() ! ∅ { ⏎; }
+=== loop_name
+Vòng lặp viết `⟳ { … }`
+--- bad
+ƒ f() ! {div} { loop { } }
+--- fix
+ƒ f() ! {div} { ⟳ { } }
+=== null
+dùng `Option<T>` với `Some(x)` hoặc `None`
+--- bad
+ƒ f() ! ∅ { x: Option<u32> ≔ null; }
+--- fix
+ƒ f() ! ∅ { x: Option<u32> ≔ None; }
+=== break
+viết `⊠;`
+--- bad
+ƒ f() ! {div} { ⟳ { break; } }
+--- fix
+ƒ f() ! {div} { ⟳ { ⊠; } }
+=== continue
+viết `⊡;`
+--- bad
+ƒ f() ! {div} { ⟳ { continue; } }
+--- fix
+ƒ f() ! {div} { ⟳ { ⊡; } }
+=== else_name
+viết `⇝ { … }`
+--- bad
+ƒ f(c: bool) ! ∅ { ⎇ c { }; else { } }
+--- fix
+ƒ f(c: bool) ! ∅ { ⎇ c { } ⇝ { } }
+=== slice_of
+thành lát khi viết `&a`
+--- bad
+ƒ g() ! ∅ { a ≔ [1u8, 2u8]; x: &[u8] ≔ a.as_slice(); }
+--- fix
+ƒ g() ! ∅ { a ≔ [1u8, 2u8]; x: &[u8] ≔ &a; }
+=== slice_mut
+thành lát ghi được khi viết `&!a`
+--- bad
+ƒ g() ! ∅ { μa ≔ [1u8, 2u8]; x: &![u8] ≔ a.as_mut_slice(); }
+--- fix
+ƒ g() ! ∅ { μa ≔ [1u8, 2u8]; x: &![u8] ≔ &!a; }
+=== variant_fn
+viết hàm bọc `ƒ f(x: T) →
+--- bad
+⊔ E { A(u8), B } ƒ f() ! ∅ { g ≔ E::A; }
+--- fix
+⊔ E { A(u8), B } ƒ f(x: u8) → E ! ∅ { E::A(x) }
+=== variant_dot
+biến thể viết `E::Tên`
+--- bad
+⊔ E { A, B } ƒ f() ! ∅ { x ≔ E.A; }
+--- fix
+⊔ E { A, B } ƒ f() ! ∅ { x ≔ E::A; }
+=== trait_value
+viết hàm bọc, ví dụ `ƒ g(x: &A) → i32
+--- bad
+▢ A { v: i32 } ⊏ V { ƒ get(&self) → i32 ! ∅; } ⊐ V for A { ƒ get(&self) → i32 ! ∅ { self.v } } ƒ f() ! ∅ { h: ƒ(&A) → i32 ! ∅ ≔ V::get; }
+--- fix
+▢ A { v: i32 } ⊏ V { ƒ get(&self) → i32 ! ∅; } ⊐ V for A { ƒ get(&self) → i32 ! ∅ { self.v } } ƒ g(x: &A) → i32 ! ∅ { x.get() } ƒ f() ! ∅ { h: ƒ(&A) → i32 ! ∅ ≔ g; }
+=== param_method
+hãy gọi trực tiếp, ví dụ `T::get(x)`
+--- bad
+⊏ V { ƒ get(&self) → i32 ! ∅; } ƒ g<T: V>(x: &T) → i32 ! ∅ { h: ƒ(&T) → i32 ! ∅ ≔ T::get; h(x) }
+--- fix
+⊏ V { ƒ get(&self) → i32 ! ∅; } ƒ g<T: V>(x: &T) → i32 ! ∅ { T::get(x) }
+=== need_mut_ref
+mượn bằng `&!x` (và khai biến bằng `μx`)
+--- bad
+ƒ g(a: &!u32) ! ∅ { } ƒ f() ! ∅ { x ≔ 1u32; g(&x); }
+--- fix
+ƒ g(a: &!u32) ! ∅ { } ƒ f() ! ∅ { μx ≔ 1u32; g(&!x); }
+=== int_float
+viết `as f64` cho vế số nguyên
+--- bad
+ƒ f(a: i32) ! ∅ { x ≔ a + 1.5; }
+--- fix
+ƒ f(a: i32) ! ∅ { x ≔ (a as f64) + 1.5; }
+=== float_to_int
+gọi `.to_i64()` trên giá trị thực, hoặc ép vế số nguyên bằng `as f64`
+--- bad
+ƒ f(a: i32) ! ∅ { x ≔ a + 1.5f64; }
+--- fix
+ƒ f(a: i32) ! ∅ { x ≔ (a as f64) + 1.5f64; }
+=== float_to_int_binding
+gọi `.to_i64()` trên giá trị thực
+--- bad
+ƒ f(a: f64) ! ∅ { x: Option<i64> ≔ None; y: i64 ≔ a; }
+--- fix
+ƒ f(a: f64) ! ∅ { y: Option<i64> ≔ a.to_i64(); }
+=== implicit_cast
+viết `as i64`
+--- bad
+ƒ g(a: i32) → i64 ! ∅ { a }
+--- fix
+ƒ g(a: i32) → i64 ! ∅ { a as i64 }
+=== immutable
+khai báo bằng `μ`
+--- bad
+ƒ f() ! ∅ { x ≔ 1u32; x ← 2u32; }
+--- fix
+ƒ f() ! ∅ { μx ≔ 1u32; x ← 2u32; }
+=== immutable_borrow
+khai báo bằng `μ`
+--- bad
+ƒ g(a: &!u32) ! ∅ { } ƒ f() ! ∅ { x ≔ 1u32; g(&!x); }
+--- fix
+ƒ g(a: &!u32) ! ∅ { } ƒ f() ! ∅ { μx ≔ 1u32; g(&!x); }
+=== ord_ref
+`*a < *b`
+--- bad
+ƒ f(a: &u32, b: &u32) ! ∅ { x ≔ a < b; }
+--- fix
+ƒ f(a: &u32, b: &u32) ! ∅ { x ≔ *a < *b; }
+=== param_eq
+viết `a ≤ b ∧ b ≤ a`
+--- bad
+ƒ g<T>(a: T, b: T) → bool ! ∅ { a == b }
+--- fix
+ƒ g<T: Ord>(a: T, b: T) → bool ! ∅ { a ≤ b ∧ b ≤ a }
+=== float_eq
+`a - b < eps ∧ b - a < eps`
+--- bad
+ƒ f(a: f64, b: f64, eps: f64) ! ∅ { x ≔ a == b; }
+--- fix
+ƒ f(a: f64, b: f64, eps: f64) ! ∅ { x ≔ a - b < eps ∧ b - a < eps; }
+=== float_cast
+`x.to_i64()`
+--- bad
+ƒ g(x: f64) → Option<i64> ! ∅ { Some(x as i64) }
+--- fix
+ƒ g(x: f64) → Option<i64> ! ∅ { x.to_i64() }
+=== try_binop ed2
+viết `(a +? b)?`
+--- bad
+ƒ g(a: u32, b: u32) → Option<u32> ! ∅ { Some(a +? b?) }
+--- fix
+ƒ g(a: u32, b: u32) → Option<u32> ! ∅ { Some((a +? b)?) }
+=== if_value
+thêm `⇝ {
+--- bad
+ƒ g(c: bool) → u32 ! ∅ { ⎇ c { 1u32 } }
+--- fix
+ƒ g(c: bool) → u32 ! ∅ { ⎇ c { 1u32 } ⇝ { 2u32 } }
+=== ref_binding ed2
+đọc giá trị qua tham chiếu bằng `*`
+--- bad
+▢ P { x: u32 } ƒ h(n: u32) ! ∅ { } ƒ f(p: &P) ! ∅ { ⌥ p { P { x } ↦ h(x), } }
+--- fix
+▢ P { x: u32 } ƒ h(n: u32) ! ∅ { } ƒ f(p: &P) ! ∅ { ⌥ p { P { x } ↦ h(*x), } }
+=== missing_field ed2
+thêm `..` để bỏ qua
+--- bad
+▢ P { x: u8, y: u8 } ƒ f(p: P) ! ∅ { ⌥ p { P { x } ↦ (), } }
+--- fix
+▢ P { x: u8, y: u8 } ƒ f(p: P) ! ∅ { ⌥ p { P { x, .. } ↦ (), } }
+=== wild
+thêm nhánh `_`
+--- bad
+ƒ f(a: u32) ! ∅ { ⌥ a { 1u32 ↦ (), } }
+--- fix
+ƒ f(a: u32) ! ∅ { ⌥ a { 1u32 ↦ (), _ ↦ (), } }
+=== deref_move
+muốn mượn lại thì viết `&!*
+--- bad
+▢ W<'a> { o: &!'a u32 } ▢ B<T> { v: T } ƒ g(w: &!W) ! ∅ { b ≔ B { v: w.o }; }
+--- fix
+▢ W<'a> { o: &!'a u32 } ▢ B<T> { v: T } ƒ g(w: &!W) ! ∅ { b ≔ B { v: &!*w.o }; }
+=== arena_ref
+khai tham số của nó là `&Arena`
+--- bad
+ƒ h(a: &!Arena) ! ∅ { } ƒ g() → i32 ! {mem} { μa ≔ Arena::new(); p ≔ a.alloc(1); h(&!a); *p }
+--- fix
+ƒ h(a: &Arena) ! ∅ { } ƒ g() → i32 ! {mem} { μa ≔ Arena::new(); p ≔ a.alloc(1); h(&a); *p }
+=== copy
+thêm `⊐ Copy for P { }`
+--- bad
+▢ P { x: u32 } ƒ take(p: P) ! ∅ { } ƒ f() ! ∅ { p ≔ P { x: 1u32 }; take(p); take(p); }
+--- fix
+▢ P { x: u32 } ⊐ Copy for P { } ƒ take(p: P) ! ∅ { } ƒ f() ! ∅ { p ≔ P { x: 1u32 }; take(p); take(p); }
+=== drop_eff
+đổi `! {io}` thành `! ∅`
+--- bad
+▢ T { a: u32 } ⊐ Drop for T { ƒ drop(&!self) ! {io} { } }
+--- fix
+▢ T { a: u32 } ⊐ Drop for T { ƒ drop(&!self) ! ∅ { } }
+=== std_no_dep
+kiểu này có sẵn, viết `Arena`
+--- bad
+ƒ f(v: &std::Arena) ! ∅ {  }
+--- fix
+ƒ f(v: &Arena) ! ∅ {  }
+=== in_range
+viết `⟳ i in a..b { … }`
+--- bad
+ƒ f() ! ∅ { ⟳ i ∈ 0u32..3u32 { } }
+--- fix
+ƒ f() ! ∅ { ⟳ i in 0u32..3u32 { } }
+=== compound_43
+thay `x += e` bằng `x ← x + e`
+--- bad
+ƒ f() ! ∅ { μx ≔ 8u32; x += 2u32; }
+--- fix
+ƒ f() ! ∅ { μx ≔ 8u32; x ← x + 2u32; }
+=== compound_45
+thay `x -= e` bằng `x ← x - e`
+--- bad
+ƒ f() ! ∅ { μx ≔ 8u32; x -= 2u32; }
+--- fix
+ƒ f() ! ∅ { μx ≔ 8u32; x ← x - 2u32; }
+=== compound_42
+thay `x *= e` bằng `x ← x * e`
+--- bad
+ƒ f() ! ∅ { μx ≔ 8u32; x *= 2u32; }
+--- fix
+ƒ f() ! ∅ { μx ≔ 8u32; x ← x * 2u32; }
+=== compound_47
+thay `x /= e` bằng `x ← x / e`
+--- bad
+ƒ f() ! ∅ { μx ≔ 8u32; x /= 2u32; }
+--- fix
+ƒ f() ! ∅ { μx ≔ 8u32; x ← x / 2u32; }
+=== compound_37
+thay `x %= e` bằng `x ← x % e`
+--- bad
+ƒ f() ! ∅ { μx ≔ 8u32; x %= 2u32; }
+--- fix
+ƒ f() ! ∅ { μx ≔ 8u32; x ← x % 2u32; }
+=== homoglyph
+thay chữ Cyrillic
+--- bad
+ƒ f() ! ∅ { xа ≔ 1u32; }
+--- fix
+ƒ f() ! ∅ { xa ≔ 1u32; }
+=== region
+thêm `'r` tường minh
+--- bad
+ƒ f<'a, 'b>(x: &'a u32, y: &'b u32) → &'a u32 ! ∅ { y }
+--- fix
+ƒ f<'r>(x: &'r u32, y: &'r u32) → &'r u32 ! ∅ { y }
+=== atomic_value
+gọi trực tiếp `a.load(AtomicOrdering::…)`
+--- bad
+ƒ f(a: &Atomic<u32>) → u32 ! ∅ { g: ƒ(&Atomic<u32>, AtomicOrdering) → u32 ! ∅ ≔ Atomic::load; g(a, AtomicOrdering::Relaxed) }
+--- fix
+ƒ f(a: &Atomic<u32>) → u32 ! ∅ { a.load(AtomicOrdering::Relaxed) }
+=== effect_param_path
+dùng `⇲ core::abort` rồi `io(abort)`
+--- bad
+ƒ f() ! {io(core::abort)} { }
+--- fix
+⇲ core::abort; ƒ f() ! {io(abort)} { }
+=== variant_item_shadow
+hoặc viết `Option::Some`
+--- bad
+ƒ Some(x: u32) → u32 ! ∅ { x } ƒ f(o: Option<u32>) → u32 ! ∅ { ⌥ o { Some(v) ↦ v, None ↦ 0u32 } }
+--- fix
+ƒ Some(x: u32) → u32 ! ∅ { x } ƒ f(o: Option<u32>) → u32 ! ∅ { ⌥ o { Option::Some(v) ↦ v, None ↦ 0u32 } }
+=== qualify_enum
+viết `Result::Ok`
+--- bad
+⊔ R { Ok(u32), Err(u32) } ƒ f(x: Result<u32, u32>) → u32 ! ∅ { ⌥ x { Ok(v) ↦ v, Result::Err(e) ↦ e } }
+--- fix
+⊔ R { Ok(u32), Err(u32) } ƒ f(x: Result<u32, u32>) → u32 ! ∅ { ⌥ x { Result::Ok(v) ↦ v, Result::Err(e) ↦ e } }
+=== enum_field
+dùng `⌥` để lấy dữ liệu của biến thể
+--- bad
+⊔ E { A(u8) } ƒ f(e: E) → u8 ! ∅ { e.x }
+--- fix
+⊔ E { A(u8) } ƒ f(e: E) → u8 ! ∅ { ⌥ e { E::A(v) ↦ v } }
+=== array_repeat_noncopy
+liệt kê phần tử `[a, b, c]`
+--- bad
+▢ P { x: u8 } ƒ f() ! ∅ { a ≔ [P { x: 1u8 }; 2]; }
+--- fix
+▢ P { x: u8 } ƒ f() ! ∅ { a ≔ [P { x: 1u8 }, P { x: 1u8 }]; }
+=== annotate
+hãy thêm chú thích kiểu
+--- bad
+ƒ f() ! ∅ { v ≔ Option::None; }
+--- fix
+ƒ f() ! ∅ { v: Option<u32> ≔ Option::None; }
+=== annotate_inner
+hãy thêm chú thích kiểu
+--- bad
+ƒ f() ! ∅ { ⌥ Option::None { _ ↦ (), } }
+--- fix
+ƒ f() ! ∅ { v: Option<u32> ≔ Option::None; ⌥ v { _ ↦ (), } }
+=== unsized_local
+chỉ dùng được sau `&`/`&!`
+--- bad
+ƒ f(s: &str) ! ∅ { t ≔ *s; }
+--- fix
+ƒ f(s: &str) ! ∅ { t ≔ &*s; }
+=== unsized_param
+chỉ dùng được sau `&`/`&!`
+--- bad
+ƒ f(x: [u8]) ! ∅ { }
+--- fix
+ƒ f(x: &[u8]) ! ∅ { }
+=== let_or ed2
+chưa dùng được ở `let`: dùng `⌥`
+--- bad
+⊔ E { A(u8), B(u8) } ƒ f(e: E) → u8 ! ∅ { E::A(v) | E::B(v) ≔ e; v }
+--- fix
+⊔ E { A(u8), B(u8) } ƒ f(e: E) → u8 ! ∅ { ⌥ e { E::A(v) | E::B(v) ↦ v } }
+=== nested_ref ed2
+bind tên rồi dùng `⌥` lại
+--- bad
+▢ P { x: u32 } ▢ W<'a> { p: &'a P } ƒ f(w: &W) → u32 ! ∅ { ⌥ w { W { p: P { x } } ↦ *x, } }
+--- fix
+▢ P { x: u32 } ▢ W<'a> { p: &'a P } ƒ f(w: &W) → u32 ! ∅ { ⌥ w { W { p: q } ↦ ⌥ *q { P { x } ↦ *x, }, } }
+=== impl_lifetime
+hãy viết `⊐ <'a> … for Hold<'a>`
+--- bad
+⊏ T { } ▢ H<'a> { r: &'a u8 } ⊐ T for H<'static> { }
+--- fix
+⊏ T { } ▢ H<'a> { r: &'a u8 } ⊐ <'a> T for H<'a> { }

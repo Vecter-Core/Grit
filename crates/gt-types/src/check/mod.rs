@@ -496,6 +496,18 @@ impl<'e, 'a> Checker<'e, 'a> {
                 span,
                 "ép kiểu số ngầm bị cấm (D1): hằng số thực và số nguyên không trộn được; viết `as f64` cho vế số nguyên, hoặc bỏ phần thập phân".to_string(),
             );
+        } else if numeric(&a, &self.infer)
+            && numeric(&b, &self.infer)
+            && self.is_float(&a)
+            && !self.is_float(&b)
+        {
+            // `as` từ số thực sang số nguyên bị cấm (E0319): đừng gợi ý nó
+            self.err(
+                "E0302",
+                node,
+                span,
+                format!("ép kiểu số ngầm bị cấm (D1): giá trị kiểu `{sa}` được dùng ở chỗ cần `{sb}`; số thực không đổi sang số nguyên bằng `as`: gọi `.to_i64()` trên giá trị thực, hoặc ép vế số nguyên bằng `as f64`"),
+            );
         } else if numeric(&a, &self.infer) && numeric(&b, &self.infer) {
             // D1: không ép kiểu số ngầm
             let target = sb.clone();
@@ -913,11 +925,16 @@ impl<'e, 'a> Checker<'e, 'a> {
                 let s = self.show(&ty);
                 let path = &self.env.defs()[o.trait_def.index()].path;
                 let tn = path.strip_prefix("$prelude::").unwrap_or(path).to_string();
+                let hint = if tn == "Ord" && matches!(ty, Ty::Int(_) | Ty::Char | Ty::Bool) {
+                    "; impl `Ord` cho kiểu này nằm trong gói `std`: dựng bằng `rig` (`rig new`, rồi `rig run`)"
+                } else {
+                    ""
+                };
                 self.err(
                     "E0309",
                     o.node,
                     o.span,
-                    format!("kiểu `{s}` không thoả ràng buộc `{tn}` (không có impl)"),
+                    format!("kiểu `{s}` không thoả ràng buộc `{tn}` (không có impl){hint}"),
                 );
             }
         }
