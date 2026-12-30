@@ -74,6 +74,60 @@ pub(crate) fn fresh_args(infer: &mut InferCtx, gens: &[GParam]) -> Vec<Ty> {
     gens.iter().map(|_| infer.fresh_var()).collect()
 }
 
+/// (loại kiểu nhận, tên phương thức, cách viết trong Grit)
+const WRITTEN_OUT: &[(&str, &str, &str)] = &[
+    (
+        "seq",
+        "first",
+        "phần tử đầu: kiểm `xs.len() > 0usize` rồi đọc `xs[0usize]`",
+    ),
+    (
+        "seq",
+        "last",
+        "phần tử cuối: kiểm `xs.len() > 0usize` rồi đọc `xs[xs.len() - 1usize]`",
+    ),
+    ("seq", "get", "kiểm `i < xs.len()` rồi đọc `xs[i]`"),
+    ("seq", "is_empty", "viết `xs.len() == 0usize`"),
+    ("seq", "swap", "viết `t ≔ xs[i]; xs[i] ← xs[j]; xs[j] ← t;`"),
+    (
+        "seq",
+        "reverse sum max min windows binary_search position map filter fold any all enumerate",
+        "chưa có; viết vòng `⟳ i in 0usize..xs.len() { … xs[i] … }`",
+    ),
+    (
+        "str",
+        "split split_whitespace split_once lines chars strip_prefix strip_suffix",
+        "`str` chưa tách hay cắt theo mẫu được; làm trên byte: duyệt `b ≔ s.as_bytes();` theo chỉ số",
+    ),
+    (
+        "int",
+        "checked_add checked_sub checked_mul",
+        "viết `a +? b` (`-?`, `*?`): kết quả là `Option`",
+    ),
+    (
+        "int",
+        "wrapping_add wrapping_sub wrapping_mul",
+        "viết `a +% b` (`-%`, `*%`)",
+    ),
+    (
+        "int",
+        "saturating_add saturating_sub saturating_mul",
+        "viết `a +^ b` (`-^`, `*^`)",
+    ),
+    ("int", "max min", "viết `⎇ a > b { a } ⇝ { b }`"),
+    (
+        "int",
+        "pow",
+        "nhân trong vòng `⟳ k in 0u32..n { r ← r * a; }`",
+    ),
+    ("int", "abs", "viết `⎇ x < 0i64 { -x } ⇝ { x }`"),
+    (
+        "opt",
+        "expect filter",
+        "xét bằng cách viết `⌥ o { Some(v) ↦ …, None ↦ … }`",
+    ),
+];
+
 impl Env<'_> {
     /// `Self` của trait `t` được thay bằng `self_ty`.
     pub(crate) fn subst_self(ty: &Ty, trait_node: gt_ast::NodeId, self_ty: &Ty) -> Ty {
@@ -221,7 +275,43 @@ impl Env<'_> {
         } else {
             ""
         };
+        if hint.is_empty() {
+            return self.written_out(chain, name);
+        }
         hint.to_string()
+    }
+
+    /// Phương thức Rust mà Grit (kể cả `std`) không có: nói cách viết thay.
+    fn written_out(&self, chain: &[Ty], name: &str) -> String {
+        for t in chain {
+            let kind = match t {
+                Ty::Slice(_) | Ty::Array(..) => "seq",
+                Ty::Str => "str",
+                Ty::Int(_) => "int",
+                Ty::Adt(d, _) => match self.db.adts.get(d).and_then(|a| a.lang) {
+                    Some(Lang::Vec) => "seq",
+                    Some(Lang::Option) => "opt",
+                    Some(_) | None => continue,
+                },
+                Ty::Float(_)
+                | Ty::Bool
+                | Ty::Char
+                | Ty::Never
+                | Ty::Tuple(_)
+                | Ty::Ref(..)
+                | Ty::RawPtr(..)
+                | Ty::Fn(..)
+                | Ty::Param(_)
+                | Ty::Infer(_)
+                | Ty::Err => continue,
+            };
+            for (on, names, how) in WRITTEN_OUT {
+                if *on == kind && names.split(' ').any(|n| n == name) {
+                    return format!("; {how}");
+                }
+            }
+        }
+        String::new()
     }
 
     /// Đầu đề của `imp` khớp `u` và ràng buộc của nó thoả (chạy trong `probe`).

@@ -319,6 +319,9 @@ impl Parser {
                 "mut" => r"dùng `μ x ≔ e;` (`\mut x := e;`)",
                 "match" => r"dùng `⌥ x { _ ↦ e, }` (`\match`)",
                 "return" => r"dùng `⏎ e;` (`\ret`)",
+                "while" if matches!(self.tok(), Ident(n) if n == "let") => {
+                    r"không có `while let`: viết `⟳ { ⌥ x { Some(v) ↦ { … }, _ ↦ { ⊠; } } }` và khai `! {div}` (`\loop`, `\match`)"
+                }
                 "while" => r"dùng `⟳ điều_kiện { … }` (`\loop`)",
                 "if" => r"dùng `⎇ a { … } ⇝ { … }` (`\if`, `\else`)",
                 "vec" if self.at(&Bang) => "dùng mảng `[a, b]` nếu độ dài cố định",
@@ -454,6 +457,45 @@ impl Parser {
                 _ => "",
             },
             Semi if what.starts_with("item") || what == "biểu thức" => "bỏ `;` thừa",
+            Bang if matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "assert") => {
+                "không có `assert!`: viết điều kiện vào `⊳`/`⊲` của hàm, hoặc `⎇ ¬c { core::exit(1u32) }`"
+            }
+            Bang if matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "format") => {
+                r#"không có `format!`: viết từng phần ra bằng `out.write_str("x");` và `out.write_u64(n)`"#
+            }
+            CharLit(_) if matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "b") => {
+                "không có `b'a'`: viết số byte, ví dụ `97u8`"
+            }
+            Ident(i)
+                if i == "if"
+                    && matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "else") =>
+            {
+                r"nhánh ngược lại viết `⇝` (`\else`): `⎇ a { … } ⇝ ⎇ b { … } ⇝ { … }`"
+            }
+            _ if what == "`:`"
+                && matches!(previous, [.., Token { kind: Ident(w), .. }, Token { kind: LBrace, .. }, Token { kind: Ident(_), .. }] if w == "loop") =>
+            {
+                r"vòng không điều kiện viết `⟳ { … }` (`\loop`), không phải `loop`"
+            }
+            Ident(w) if w == "else" => r"nhánh ngược lại viết `⇝` (`\else`): `⎇ a { … } ⇝ { … }`",
+            KwIn if what == "`{`" => {
+                r"`⟳` chỉ nhận một tên trước `in`: viết `⟳ i in 0usize..xs.len() { x ≔ xs[i]; … }`"
+            }
+            LBracket if what == "pattern" => {
+                "chưa có mẫu lát: xét `xs.len()` trước rồi đọc `xs[i]`"
+            }
+            Borrow if what == "pattern" => "mẫu không có `&`: bỏ `&`, đọc giá trị bằng `*x`",
+            Comma | RBrace
+                if what == "`:`" && matches!(previous.last().map(|t| &t.kind), Some(Ident(_))) =>
+            {
+                "trường phải ghi đủ, không viết tắt được: viết `a: a` khi dựng giá trị"
+            }
+            Ident(_)
+                if what == "`:`"
+                    && matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "pub") =>
+            {
+                r"trường công khai viết `◈ a: u8` (`\pub`): bỏ `pub`"
+            }
             LBracket if matches!(previous.last().map(|t| &t.kind), Some(Hash)) => {
                 "bỏ `#[derive(...)]`, viết phương thức trong `⊐ T { … }`"
             }
