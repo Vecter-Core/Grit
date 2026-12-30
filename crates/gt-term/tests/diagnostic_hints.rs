@@ -310,3 +310,20 @@ fn a_loop_that_drains_a_vec_is_shown_the_counted_form() {
     assert!(!d.is_empty(), "ca này phải đỏ mới thử được lời nhắc");
     assert!(d.iter().all(|(_, m)| !m.contains("↓ n {")), "{d:?}");
 }
+
+#[test]
+fn a_fill_loop_is_told_to_use_a_range_and_the_rewrite_passes() {
+    let head = "ƒ f(v: &!Vec<u64>, n: usize) ! {mem} {";
+    let hint = "vòng nạp `v` tới đủ số phần tử";
+    for cond in ["v.len() < n", "n > v.len()"] {
+        rejected_with(
+            &format!("{head} ⟳ {cond} {{ v.push(1u64); }} }}"),
+            "E0701",
+            hint,
+        );
+    }
+    accepted(&format!("{head} ⟳ k in 0usize..n {{ v.push(1u64); }} }}"));
+    // rút `Vec` thì không nhận lời nhắc nạp
+    let d = diags(&format!("{head} ⟳ v.len() > n {{ v.push(1u64); }} }}"));
+    assert!(d.iter().all(|(_, m)| !m.contains("vòng nạp")), "{d:?}");
+}

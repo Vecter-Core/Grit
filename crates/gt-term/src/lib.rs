@@ -602,8 +602,36 @@ fn method_receivers(tx: &Tx<'_>, cond: &Expr) -> Vec<(Local, String, Option<Stri
     found
 }
 
+/// Điều kiện `v.len() < n` (hay `n > v.len()`): `Vec` được NẠP thêm, không phải rút. CHỈ dùng để chọn lời nhắc.
+fn filled_vec(tx: &Tx<'_>, cond: &Expr) -> Option<String> {
+    let mut cs = Vec::new();
+    conjuncts(cond, &mut cs);
+    cs.into_iter().find_map(|c| {
+        let ExprKind::Binary { op, lhs, rhs } = &c.kind else {
+            return None;
+        };
+        let smaller = match op {
+            BinaryOp::Lt | BinaryOp::Le => lhs,
+            BinaryOp::Gt | BinaryOp::Ge => rhs,
+            _ => return None,
+        };
+        if !matches!(smaller.kind, ExprKind::Call { .. }) {
+            return None;
+        }
+        method_receivers(tx, smaller)
+            .into_iter()
+            .filter(|(_, method, _)| method == "len")
+            .find_map(|(_, _, name)| name)
+    })
+}
+
 /// Điều kiện đọc `v.len()`/`v.is_empty()` của một `Vec`: bộ kiểm không có biến cho độ dài `Vec`, chỉ cách đếm riêng. CHỈ đổi thông báo.
 fn vec_drain_hint(tx: &Tx<'_>, cond: &Expr) -> String {
+    if let Some(name) = filled_vec(tx, cond) {
+        return format!(
+            "; vòng nạp `{name}` tới đủ số phần tử: độ dài `Vec` không dùng làm biến thể được, viết `⟳ k in 0usize..n {{ {name}.push(…); }}` (nếu `{name}` đang rỗng), hoặc đếm riêng"
+        );
+    }
     method_receivers(tx, cond)
         .into_iter()
         .filter(|(_, method, _)| matches!(method.as_str(), "len" | "is_empty"))
@@ -695,6 +723,8 @@ const PRODUCT_HINT: &str = "; điều kiện so một tích, bộ kiểm không 
 
 /// Vòng không có đại lượng giảm (đi theo liên kết, hàng đợi còn được thêm, chờ bên ngoài) chỉ qua được bằng bộ đếm.
 const FUEL_HINT: &str = ". Nếu không có số nào giảm ở mọi lượt, dùng nhiên liệu: `μfuel ≔ 100000u64; ⟳ (…) ∧ fuel > 0u64 ↓ fuel { …; fuel ← fuel - 1u64; }` rồi `core::fuel_left(fuel);` (cạn thì abort)";
+
+const INFINITE_NEEDS_DIV: &str = "vòng lặp vô hạn `⟳ { … }` cần hiệu ứng `div` (hàm khai báo thiếu `div`). Muốn giữ hàm không có `div`: đưa điều kiện lên đầu vòng (`⟳ i < n { … }`), hoặc dùng nhiên liệu `⟳ fuel > 0u64 ↓ fuel { fuel ← fuel - 1u64; … }` (`⊠;` vẫn dùng được trong thân)";
 
 /// Lời nhắc thêm vào E0701/E0702 khi dạng điều kiện là nguyên nhân hay gặp. CHỈ đổi thông báo, không đổi nhận hay bác.
 fn cond_hint(cond: &Expr) -> &'static str {
@@ -2569,7 +2599,7 @@ pub fn check_termination_with(
                             "E0701",
                             li.node,
                             li.span,
-                            "vòng lặp vô hạn `⟳ { … }` cần hiệu ứng `div` (hàm khai báo thiếu `div`)".to_string(),
+                            INFINITE_NEEDS_DIV.to_string(),
                         ));
                     }
                 }
@@ -2647,8 +2677,7 @@ pub fn check_termination_with(
                     "E0701",
                     li.node,
                     li.span,
-                    "vòng lặp vô hạn `⟳ { … }` cần hiệu ứng `div` (hàm khai báo thiếu `div`)"
-                        .to_string(),
+                    INFINITE_NEEDS_DIV.to_string(),
                 ));
             }
         }
