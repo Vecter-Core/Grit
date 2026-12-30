@@ -629,7 +629,7 @@ fn filled_vec(tx: &Tx<'_>, cond: &Expr) -> Option<String> {
 fn vec_drain_hint(tx: &Tx<'_>, cond: &Expr) -> String {
     if let Some(name) = filled_vec(tx, cond) {
         return format!(
-            "; vòng nạp `{name}` tới đủ số phần tử: độ dài `Vec` không dùng làm biến thể được, viết `⟳ k in 0usize..n {{ {name}.push(…); }}` (nếu `{name}` đang rỗng), hoặc đếm riêng"
+            "; vòng nạp `{name}` tới đủ số phần tử: độ dài `Vec` không dùng làm biến thể được, nếu thân `push` vào `{name}` thì viết `⟳ k in {name}.len()..n {{ … }}` (`n` là cận ở vế kia, `..=n` khi điều kiện là `≤`; `k` là tên chưa dùng)"
         );
     }
     method_receivers(tx, cond)
@@ -724,7 +724,7 @@ const PRODUCT_HINT: &str = "; điều kiện so một tích, bộ kiểm không 
 /// Vòng không có đại lượng giảm (đi theo liên kết, hàng đợi còn được thêm, chờ bên ngoài) chỉ qua được bằng bộ đếm.
 const FUEL_HINT: &str = ". Nếu không có số nào giảm ở mọi lượt, dùng nhiên liệu: `μfuel ≔ 100000u64; ⟳ (…) ∧ fuel > 0u64 ↓ fuel { …; fuel ← fuel - 1u64; }` rồi `core::fuel_left(fuel);` (cạn thì abort)";
 
-const INFINITE_NEEDS_DIV: &str = "vòng lặp vô hạn `⟳ { … }` cần hiệu ứng `div` (hàm khai báo thiếu `div`). Muốn giữ hàm không có `div`: đưa điều kiện lên đầu vòng (`⟳ i < n { … }`), hoặc dùng nhiên liệu `⟳ fuel > 0u64 ↓ fuel { fuel ← fuel - 1u64; … }` (`⊠;` vẫn dùng được trong thân)";
+const INFINITE_NEEDS_DIV: &str = "vòng lặp vô hạn `⟳ { … }` cần hiệu ứng `div` (hàm khai báo thiếu `div`). Muốn giữ hàm không có `div`: đưa điều kiện lên đầu vòng (`⟳ i < n { … }`), hoặc dùng nhiên liệu: `μfuel ≔ 100000u64; ⟳ fuel > 0u64 ↓ fuel { …; fuel ← fuel - 1u64; }` rồi `core::fuel_left(fuel);` (`⊠;` vẫn dùng được trong thân; cạn nhiên liệu thì abort)";
 
 /// Lời nhắc thêm vào E0701/E0702 khi dạng điều kiện là nguyên nhân hay gặp. CHỈ đổi thông báo, không đổi nhận hay bác.
 fn cond_hint(cond: &Expr) -> &'static str {

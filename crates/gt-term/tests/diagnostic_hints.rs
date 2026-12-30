@@ -238,6 +238,15 @@ fn an_infinite_loop_with_a_variant_still_needs_the_div_effect() {
         "E0701",
         "cần hiệu ứng `div`",
     );
+    // lối viết lại bằng nhiên liệu trong lời nhắc phải biên dịch được
+    rejected_with(
+        "ƒ f(n: u32) ! ∅ { μi ≔ n; ⟳ ↓ i { ⎇ i == 0u32 { ⊠; } i ← i - 1u32; } }",
+        "E0701",
+        "core::fuel_left(fuel);",
+    );
+    accepted(
+        "ƒ f(n: u32) ! ∅ { μi ≔ n; μfuel ≔ 100000u64; ⟳ fuel > 0u64 ↓ fuel { ⎇ i == 0u32 { ⊠; } i ← i - 1u32; fuel ← fuel - 1u64; } core::fuel_left(fuel); }",
+    );
     // gợi ý của lời báo phải biên dịch được
     accepted("ƒ f(n: u32) ! {div} { μi ≔ n; ⟳ ↓ i { ⎇ i == 0u32 { ⊠; } i ← i - 1u32; } }");
 }
@@ -322,7 +331,9 @@ fn a_fill_loop_is_told_to_use_a_range_and_the_rewrite_passes() {
             hint,
         );
     }
-    accepted(&format!("{head} ⟳ k in 0usize..n {{ v.push(1u64); }} }}"));
+    // cách viết lại trong lời nhắc: điền tiếp từ độ dài hiện có
+    accepted(&format!("{head} ⟳ k in v.len()..n {{ v.push(1u64); }} }}"));
+    accepted(&format!("{head} ⟳ k in v.len()..=n {{ v.push(1u64); }} }}"));
     // rút `Vec` thì không nhận lời nhắc nạp
     let d = diags(&format!("{head} ⟳ v.len() > n {{ v.push(1u64); }} }}"));
     assert!(d.iter().all(|(_, m)| !m.contains("vòng nạp")), "{d:?}");
