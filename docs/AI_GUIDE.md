@@ -1,4 +1,4 @@
-<!-- TOKEN_PROXY: ~10981 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
+<!-- TOKEN_PROXY: ~11021 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
 # AI_GUIDE — viết chương trình Grit (gói ngữ cảnh TỰ CHỨA cho AI)
 Gặp lỗi `E0702`/`E0902`/`E0301`/`E0403` mà logic có vẻ đúng? Xem `docs/AI_PITFALLS.md` (mẫu hay viết sai, xếp theo tần suất, có TRƯỚC/SAU chạy thật).
 
@@ -11,6 +11,7 @@ cd tên_gói             # sửa src/main.gt; mỗi tệp src/x.gt là một mod
 rig lock               # BẮT BUỘC sau MỌI lần sửa mã (rig từ chối nếu rig.lock lệch, mã 10)
 rig check              # kiểm, không dựng      →  gritc: phán quyết green|red
 rig run                # dựng + chạy           →  target/tên_gói.exe (đối số chương trình: rig run -- a b)
+rig run --profile=release-o2   # bản tối ưu (nhanh hơn 2–4 lần; mặc định dev; mọi check vẫn giữ)
 ```
 - Thư viện không phụ thuộc dùng `rig new --lib demo`, rồi `cd demo`. `rig test --locked demo` lọc theo tên tệp bỏ đuôi .gt, `rig test --auto identity` lọc theo tên hàm. Không khớp trả mã 12.
 - `rig tree` in cây phụ thuộc (`(*)` là gói đã in). `rig doc` hoặc `rig doc std` in Markdown API công khai của gói hiện tại hoặc phụ thuộc. `rig remove std` bỏ phụ thuộc trực tiếp và khoá lại.

@@ -14,7 +14,7 @@ use gt_driver::verdict::{check_exit_code, run_exit_code};
 use gt_resolve::SourceInput;
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "dùng: rig <lệnh> …\n  rig new <tên> [--no-std] tạo gói mới (rig.toml, src/main.gt, rig.lock)\n  rig new --lib <tên>      tạo thư viện và test mẫu không phụ thuộc std\n  rig check [--locked] [--deny-yellow]  khoá + gritc check toàn bộ đồ thị gói\n  rig build [--locked] [--deny-yellow]  check rồi dựng target/<tên>.exe (hai lần dựng ⇒ nhị phân giống hệt)\n  rig run [-- đối số]      build rồi chạy, chuyển đối số cho chương trình\n  rig test [<lọc>] [--locked] [--deny-yellow]  lọc tên tests/*.gt (bỏ đuôi), không khớp trả 12\n  rig test --auto [<lọc>]  lọc tên hàm, sinh test từ hợp đồng ⊳ ⊲ của hàm công khai (đối số biên; tìm phản ví dụ abort); thoát 1 nếu có\n  rig add <đường-dẫn>      thêm phụ thuộc cục bộ vào rig.toml rồi khoá lại\n  rig remove <tên>         bỏ phụ thuộc trực tiếp rồi khoá lại\n  rig tree                 cây phụ thuộc, (*) đánh dấu gói lặp\n  rig doc [gói]            Markdown API công khai của gói gốc hoặc phụ thuộc\n  rig lock                 ghi rig.lock (băm nội dung từng gói)\n  rig fmt [--check]        định dạng src/ và tests/ của gói gốc\n  rig clean                xoá target/\nMã thoát: mã gritc chuyển nguyên (0 qua | 1 ĐỎ/test hỏng | 2 ICE | 3 lỗi của gritc | run: 70 abort, 100+s) | mã riêng của rig: 10 rig.lock thiếu/lệch | 11 dự án/manifest sai | 12 dùng sai | 13 IO/môi trường\n";
+const USAGE: &str = "dùng: rig <lệnh> …\n  rig new <tên> [--no-std] tạo gói mới (rig.toml, src/main.gt, rig.lock)\n  rig new --lib <tên>      tạo thư viện và test mẫu không phụ thuộc std\n  rig check [--locked] [--deny-yellow]  khoá + gritc check toàn bộ đồ thị gói\n  rig build [--locked] [--deny-yellow] [--profile=dev|release|release-o2]  check rồi dựng target/<tên>.exe (hai lần dựng ⇒ nhị phân giống hệt)\n  rig run [--profile=…] [-- đối số]  build rồi chạy, chuyển đối số cho chương trình\n  rig test [<lọc>] [--locked] [--deny-yellow]  lọc tên tests/*.gt (bỏ đuôi), không khớp trả 12\n  rig test --auto [<lọc>]  lọc tên hàm, sinh test từ hợp đồng ⊳ ⊲ của hàm công khai (đối số biên; tìm phản ví dụ abort); thoát 1 nếu có\n  rig add <đường-dẫn>      thêm phụ thuộc cục bộ vào rig.toml rồi khoá lại\n  rig remove <tên>         bỏ phụ thuộc trực tiếp rồi khoá lại\n  rig tree                 cây phụ thuộc, (*) đánh dấu gói lặp\n  rig doc [gói]            Markdown API công khai của gói gốc hoặc phụ thuộc\n  rig lock                 ghi rig.lock (băm nội dung từng gói)\n  rig fmt [--check]        định dạng src/ và tests/ của gói gốc\n  rig clean                xoá target/\nMã thoát: mã gritc chuyển nguyên (0 qua | 1 ĐỎ/test hỏng | 2 ICE | 3 lỗi của gritc | run: 70 abort, 100+s) | mã riêng của rig: 10 rig.lock thiếu/lệch | 11 dự án/manifest sai | 12 dùng sai | 13 IO/môi trường\n";
 
 /// Mã thoát của lỗi do CHÍNH rig (không lẫn với mã gritc 0–3/70/71/100+).
 pub const E_LOCK: i32 = 10;
@@ -60,6 +60,8 @@ struct Args {
     no_std: bool,
     lib: bool,
     auto: bool,
+    /// `--profile=…` của `build`/`run`; `None` = `dev`
+    profile: Option<String>,
     /// đối số của chương trình (`rig run -- đối số`)
     run_args: Vec<String>,
 }
@@ -81,6 +83,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         no_std: false,
         lib: false,
         auto: false,
+        profile: None,
         run_args,
     };
     for s in it {
@@ -91,6 +94,17 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--no-std" => a.no_std = true,
             "--lib" => a.lib = true,
             "--auto" => a.auto = true,
+            x if x.starts_with("--profile=") => {
+                if !matches!(
+                    x,
+                    "--profile=dev" | "--profile=release" | "--profile=release-o2"
+                ) {
+                    return Err(format!(
+                        "`{x}`: chỉ nhận --profile=dev, --profile=release hoặc --profile=release-o2"
+                    ));
+                }
+                a.profile = Some(x.to_string());
+            }
             x if x.starts_with('-') => return Err(format!("đối số lạ `{x}`")),
             x => a.pos.push(x.to_string()),
         }
@@ -99,16 +113,18 @@ fn parse(args: &[String]) -> Result<Args, String> {
     let (flags, takes_pos): (&[&str], bool) = match a.cmd.as_str() {
         "new" => (&["--no-std", "--lib"], true),
         "add" | "remove" | "doc" => (&[], true),
-        "check" | "build" | "run" => (&["--locked", "--deny-yellow"], false),
+        "check" => (&["--locked", "--deny-yellow"], false),
+        "build" | "run" => (&["--locked", "--deny-yellow", "--profile="], false),
         "test" => (&["--locked", "--deny-yellow", "--auto"], true),
         "fmt" => (&["--check"], false),
         "lock" | "clean" | "tree" => (&[], false),
         _ => return Ok(a),
     };
-    if let Some(x) = args[1..]
-        .iter()
-        .find(|x| x.starts_with('-') && !flags.contains(&x.as_str()))
-    {
+    if let Some(x) = args[1..].iter().find(|x| {
+        x.starts_with('-')
+            && !flags.contains(&x.as_str())
+            && !(x.starts_with("--profile=") && flags.contains(&"--profile="))
+    }) {
         return Err(format!("`rig {}` không nhận `{x}`", a.cmd));
     }
     if let (false, Some(x)) = (takes_pos, a.pos.first()) {
@@ -179,8 +195,13 @@ fn gate(sources: &[(String, String)], deny_yellow: bool, edition: u32) -> Result
 }
 
 #[cfg(feature = "llvm")]
-fn compile(res: &mut CheckResult, out: &Path) -> Result<(), i32> {
-    use gt_driver::native::{NativeError, build_exe};
+fn compile(res: &mut CheckResult, out: &Path, profile: Option<&str>) -> Result<(), i32> {
+    use gt_driver::native::{NativeError, Opt, build_exe_profile};
+    let opt = match profile {
+        Some("--profile=release") => Opt::Release,
+        Some("--profile=release-o2") => Opt::ReleaseO2,
+        _ => Opt::Dev,
+    };
     let Some(art) = res.open_gate() else {
         return Err(2);
     };
@@ -192,8 +213,8 @@ fn compile(res: &mut CheckResult, out: &Path) -> Result<(), i32> {
         std::fs::create_dir_all(parent)
             .map_err(|e| fail(&format!("không tạo được {}: {e}", parent.display())))?;
     }
-    match build_exe(art, out, false, &att) {
-        Ok(()) => Ok(()),
+    match build_exe_profile(art, out, false, &att, opt) {
+        Ok(_) => Ok(()),
         Err(NativeError::Guard(v)) => {
             res.reject_ir(&v);
             res.backend = "llvm";
@@ -208,7 +229,7 @@ fn compile(res: &mut CheckResult, out: &Path) -> Result<(), i32> {
 }
 
 #[cfg(not(feature = "llvm"))]
-fn compile(_res: &mut CheckResult, _out: &Path) -> Result<(), i32> {
+fn compile(_res: &mut CheckResult, _out: &Path, _profile: Option<&str>) -> Result<(), i32> {
     Err(fail(
         "bản rig này dựng không có backend llvm (--no-default-features)",
     ))
@@ -241,7 +262,7 @@ fn build_root(a: &Args, dir: &Path) -> Result<(Project, PathBuf), i32> {
     let p = load_locked(dir, a.locked)?;
     let mut res = gate(&p.sources(false), a.deny_yellow, p.root().edition)?;
     let out = exe_path(dir, &p.root().name);
-    compile(&mut res, &out)?;
+    compile(&mut res, &out, a.profile.as_deref())?;
     Ok((p, out))
 }
 
@@ -415,7 +436,7 @@ fn cmd_test(a: &Args) -> i32 {
             continue;
         }
         let out = dir.join("target").join("tests").join(format!("{stem}.exe"));
-        match compile(&mut res, &out) {
+        match compile(&mut res, &out, None) {
             Ok(()) => {}
             Err(c) => {
                 println!("test {stem} ... FAILED (dựng thất bại, mã {c})");

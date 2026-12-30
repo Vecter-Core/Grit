@@ -3,7 +3,8 @@
 use crate::pipeline::Artifacts;
 use crate::runner::RunReport;
 use crate::verdict::RunEnd;
-use gt_codegen_llvm::{AttrFault, CodegenError, GlobalFault, Inject, Opt, Options};
+pub use gt_codegen_llvm::Opt;
+use gt_codegen_llvm::{AttrFault, CodegenError, GlobalFault, Inject, Options};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
