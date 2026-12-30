@@ -62,3 +62,12 @@ fn each_variant_hint_names_a_form_that_is_accepted() {
         assert!(messages(good).is_empty(), "cách được nhắc bị bác: {good}");
     }
 }
+
+#[test]
+fn a_growing_vec_behind_a_unique_reference_is_not_called_a_parser_position() {
+    let m = messages(
+        "ƒ f<'a>(order: &!Vec<'a, usize>) ! {mem} { μh ≔ 0usize; ⟳ h < order.len() { h ← h +^ 1usize; order.push(h); } }",
+    );
+    assert!(m.contains("vòng rút `Vec`"), "{m}");
+    assert!(!m.contains("`order` là `&!` struct"), "{m}");
+}

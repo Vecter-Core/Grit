@@ -727,3 +727,32 @@ hãy viết `⊐ <'a> … for Hold<'a>`
 ⊏ T { } ▢ H<'a> { r: &'a u8 } ⊐ T for H<'static> { }
 --- fix
 ⊏ T { } ▢ H<'a> { r: &'a u8 } ⊐ <'a> T for H<'a> { }
+=== buoc_bien
+`∧ m > 0` vào điều kiện
+--- bad
+ƒ f(n: u64, m: u64) → u64 ! ∅ {
+  μrest ≔ n;
+  ⟳ rest >= m { rest ← rest - m; }
+  rest
+}
+--- fix
+ƒ f(n: u64, m: u64) → u64 ! ∅ {
+  μrest ≔ n;
+  ⟳ rest >= m ∧ m > 0u64 { rest ← rest - m; }
+  rest
+}
+=== buoc_bien_phan_tu
+đặt bước vào một biến `d ≔ …;` rồi thêm `∧ d > 0`
+--- bad
+ƒ f(n: u64, a: &[u64; 2]) → u64 ! ∅ {
+  μrest ≔ n;
+  ⟳ rest >= a[0] { rest ← rest - a[0]; }
+  rest
+}
+--- fix
+ƒ f(n: u64, a: &[u64; 2]) → u64 ! ∅ {
+  μrest ≔ n;
+  d ≔ a[0];
+  ⟳ rest >= d ∧ d > 0u64 { rest ← rest - d; }
+  rest
+}

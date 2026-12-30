@@ -730,6 +730,83 @@ fn vec_drain_hint(tx: &Tx<'_>, cond: &Expr) -> String {
         })
 }
 
+/// Biến đếm của một vế so sánh tiến bằng bước KHÔNG phải hằng (`rest ← rest - d`): bộ kiểm cần thấy `d > 0`. CHỈ đổi thông báo.
+fn variable_step_hint(tx: &Tx<'_>, cond: &Expr) -> String {
+    use gt_mir::{BinOp, Operand, Rvalue, StatementKind};
+    let mut cs = Vec::new();
+    conjuncts(cond, &mut cs);
+    let statements = || tx.body.blocks.iter().flat_map(|bb| &bb.statements);
+    for c in &cs {
+        let ExprKind::Binary { op, lhs, rhs } = &c.kind else {
+            continue;
+        };
+        // vế lớn đi xuống bằng phép trừ, vế nhỏ đi lên bằng phép cộng
+        let (big, small) = if matches!(op, BinaryOp::Gt | BinaryOp::Ge) {
+            (lhs, rhs)
+        } else if matches!(op, BinaryOp::Lt | BinaryOp::Le) {
+            (rhs, lhs)
+        } else {
+            continue;
+        };
+        let sides = [(big, BinOp::Sub), (small, BinOp::Add)];
+        for (side, want) in sides {
+            let Some(counter) = tx.local_of(side) else {
+                continue;
+            };
+            // `tạm = counter ∓ d` (d không phải hằng) rồi `counter = tạm`
+            let step = statements().find_map(|st| {
+                let StatementKind::Assign(t, Rvalue::CheckedBinaryOp(bin, a, d) | Rvalue::BinaryOp(bin, a, d)) =
+                    &st.kind
+                else {
+                    return None;
+                };
+                let (Operand::Copy(a) | Operand::Move(a)) = a else {
+                    return None;
+                };
+                let (Operand::Copy(d) | Operand::Move(d)) = d else {
+                    return None;
+                };
+                let back = statements().any(|st| {
+                    matches!(&st.kind, StatementKind::Assign(p, Rvalue::Use(Operand::Copy(v) | Operand::Move(v)))
+                        if p.local == counter && p.projection.is_empty() && v.local == t.local)
+                });
+                (*bin == want && a.local == counter && a.projection.is_empty() && back)
+                    .then_some((d.local, d.projection.is_empty()))
+            });
+            let Some((step, whole)) = step else {
+                continue;
+            };
+            // `nums[k]`, `self.left`: bước không phải cả một biến nên không có tên để viết vào điều kiện
+            let name = match &tx.body.locals[step.index()].kind {
+                LocalKind::User { name, .. } | LocalKind::Arg(Some(name)) => {
+                    whole.then_some(name.as_str())
+                }
+                LocalKind::Arg(None) | LocalKind::Temp | LocalKind::Return => None,
+            };
+            // điều kiện đã so bước với một hằng (`d > 0`) thì không nhắc lại
+            if cs.iter().any(|c| {
+                matches!(&c.kind, ExprKind::Binary { lhs, rhs, .. }
+                    if (tx.local_of(lhs) == Some(step) && matches!(rhs.kind, ExprKind::Lit(_)))
+                        || (tx.local_of(rhs) == Some(step) && matches!(lhs.kind, ExprKind::Lit(_))))
+            }) {
+                continue;
+            }
+            let d = match name {
+                Some(n) => n,
+                None => "d",
+            };
+            let bind = match name {
+                Some(_) => String::new(),
+                None => "đặt bước vào một biến `d ≔ …;` rồi ".to_string(),
+            };
+            return format!(
+                "; biến đếm tiến bằng một bước không phải hằng, bộ kiểm cần thấy bước ấy lớn hơn 0: {bind}thêm `∧ {d} > 0` vào điều kiện, hoặc `⎇ {d} == 0 {{ ⊠; }}` trước phép cộng/trừ"
+            );
+        }
+    }
+    String::new()
+}
+
 /// Điều kiện đọc biến qua `*p`: bộ kiểm không theo dõi được, chỉ cách chép ra biến cục bộ. CHỈ đổi thông báo.
 fn deref_counter_hint(cond: &Expr) -> &'static str {
     let mut work = vec![cond];
@@ -795,6 +872,11 @@ fn written_len_hint(tx: &Tx<'_>, cond: &Expr) -> String {
 /// Tham số `&!` tới struct của thân: tên của nó.
 fn mut_struct_params<'a>(t: &TypesOutput, b: &'a Body) -> impl Iterator<Item = (Local, &'a str)> {
     let adts = &t.db.adts;
+    // `Vec`, `Text`… của prelude không phải "struct giữ vị trí" của người viết
+    let own = |def: gt_resolve::DefId| match t.defs().get(def.index()) {
+        Some(d) => !d.path.starts_with("$prelude::"),
+        None => false,
+    };
     (1..=b.arg_count).filter_map(move |i| {
         let d = &b.locals[i];
         let gt_types::Ty::Ref(true, inner) = &d.ty else {
@@ -803,7 +885,7 @@ fn mut_struct_params<'a>(t: &TypesOutput, b: &'a Body) -> impl Iterator<Item = (
         let gt_types::Ty::Adt(def, _) = &**inner else {
             return None;
         };
-        let is_struct = matches!(adts.get(def)?.kind, gt_types::AdtKind::Struct(_));
+        let is_struct = own(*def) && matches!(adts.get(def)?.kind, gt_types::AdtKind::Struct(_));
         match &d.kind {
             LocalKind::Arg(Some(n)) if is_struct => Some((Local(i as u32), n.as_str())),
             _ => None,
@@ -2706,6 +2788,7 @@ pub fn check_termination_with(
                             hint.push_str(&written_len_hint(&tx, c));
                             hint.push_str(deref_counter_hint(c));
                             hint.push_str(&vec_drain_hint(&tx, c));
+                            hint.push_str(&variable_step_hint(&tx, c));
                             hint.push_str(&loop_position_hint(&tx, c));
                             hint.push_str(pair_hint(&tx, c));
                         }
@@ -2792,6 +2875,7 @@ pub fn check_termination_with(
                                 + &inferred_hint(bound_shape_hint(li.cond.as_ref()), false)
                                 + li.cond.as_ref().map_or("", deref_counter_hint)
                                 + &li.cond.as_ref().map_or_else(String::new, |c| vec_drain_hint(&tx, c))
+                                + &li.cond.as_ref().map_or_else(String::new, |c| variable_step_hint(&tx, c))
                                 + &li.cond.as_ref().map_or_else(String::new, |c| loop_position_hint(&tx, c))
                                 + li.cond.as_ref().map_or("", |c| pair_hint(&tx, c)),
                         ));
@@ -2805,6 +2889,7 @@ pub fn check_termination_with(
                             hint.push_str(&written_len_hint(&tx, c));
                             hint.push_str(deref_counter_hint(c));
                             hint.push_str(&vec_drain_hint(&tx, c));
+                            hint.push_str(&variable_step_hint(&tx, c));
                             hint.push_str(&loop_position_hint(&tx, c));
                             hint.push_str(pair_hint(&tx, c));
                         }

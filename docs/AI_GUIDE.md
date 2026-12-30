@@ -1,4 +1,4 @@
-<!-- TOKEN_PROXY: ~11667 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
+<!-- TOKEN_PROXY: ~11855 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
 # AI_GUIDE — viết chương trình Grit (gói ngữ cảnh TỰ CHỨA cho AI)
 Gặp lỗi `E0702`/`E0902`/`E0301`/`E0403` mà logic có vẻ đúng? Xem `docs/AI_PITFALLS.md` (mẫu hay viết sai, xếp theo tần suất, có TRƯỚC/SAU chạy thật).
 
@@ -144,6 +144,7 @@ cannot open
 }
 ƒ main() → u64 ! ∅ { runs("aaabcc".as_bytes()) }
 ```
+- Ba vòng hay đỏ lần đầu: (1) bước không phải hằng (`rest ← rest - d`): thêm `∧ d > 0` vào điều kiện, hoặc `⎇ d == 0u64 { ⊠; }` trước bước (`d ≔ a[k];` trước); (2) hàng đợi đọc theo chỉ số mà còn `push` (BFS, sắp topo: `⟳ head < q.len()`): dùng nhiên liệu; (3) đệ quy trên `n` (tháp Hà Nội) cũng phải ghi `! {io} ↓ n`.
 - **Đệ quy** cần biến thể trên một tham số đếm (ngân sách) giảm ở MỌI cạnh của chu trình (E0703 nếu thiếu):
 ```grit run value=120
 ƒ fact(n: u64, budget: u32) → u64 ! ∅ ↓ budget {
