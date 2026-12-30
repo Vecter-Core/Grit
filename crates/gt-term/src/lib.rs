@@ -11,6 +11,7 @@
 mod flag_exit;
 mod split;
 
+mod drain;
 use gt_ast::{
     BinaryOp, ContractKind, Expr, ExprKind, FieldName, FnItem, Item, ItemKind, LitKind, NodeId,
     UnaryOp,
@@ -555,6 +556,62 @@ fn bound_shape_hint(cond: Option<&Expr>) -> &'static str {
     } else {
         ""
     }
+}
+
+/// Các `Vec` (local hay `&!Vec`) mà điều kiện vòng gọi phương thức lên, kèm tên phương thức và tên biến.
+fn vec_receivers(tx: &Tx<'_>, cond: &Expr) -> Vec<(Local, String, String)> {
+    let mut found = Vec::new();
+    let mut work = vec![cond];
+    while let Some(e) = work.pop() {
+        match &e.kind {
+            ExprKind::Binary { lhs, rhs, .. } => work.extend([&**rhs, &**lhs]),
+            ExprKind::Unary { operand, .. } => work.push(operand),
+            ExprKind::Call { callee, args } if args.is_empty() => {
+                let ExprKind::Field {
+                    base,
+                    name: FieldName::Named(n),
+                } = &callee.kind
+                else {
+                    continue;
+                };
+                let Some(l) = tx.local_of(base) else {
+                    continue;
+                };
+                let decl = &tx.body.locals[l.index()];
+                let ty = match &decl.ty {
+                    gt_types::Ty::Ref(_, inner) => &**inner,
+                    other => other,
+                };
+                let name = match &decl.kind {
+                    LocalKind::User { name, .. } | LocalKind::Arg(Some(name)) => name,
+                    LocalKind::Arg(None) | LocalKind::Temp | LocalKind::Return => continue,
+                };
+                if let gt_types::Ty::Adt(def, _) = ty
+                    && tx
+                        .t
+                        .defs()
+                        .get(def.index())
+                        .is_some_and(|d| d.path == "$prelude::Vec")
+                {
+                    found.push((l, n.name.clone(), name.clone()));
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// Điều kiện đọc `v.len()`/`v.is_empty()` của một `Vec`: bộ kiểm không có biến cho độ dài `Vec`, chỉ cách đếm riêng. CHỈ đổi thông báo.
+fn vec_drain_hint(tx: &Tx<'_>, cond: &Expr) -> String {
+    vec_receivers(tx, cond)
+        .into_iter()
+        .find(|(_, method, _)| matches!(method.as_str(), "len" | "is_empty"))
+        .map_or_else(String::new, |(_, _, name)| {
+            format!(
+                "; vòng rút `Vec` chỉ được nhận khi MỌI đường quay lại đầu vòng chắc chắn làm `{name}` ngắn đi (không `push`, không đưa `&!{name}` cho hàm không kiểm được); không được thì đếm riêng `μn ≔ {name}.len(); ⟳ n > 0usize ↓ n {{ …; n ← n - 1usize; }}` (thân không `push`)"
+            )
+        })
 }
 
 /// Điều kiện đọc biến qua `*p`: bộ kiểm không theo dõi được, chỉ cách chép ra biến cục bộ. CHỈ đổi thông báo.
@@ -2146,6 +2203,18 @@ pub fn check_termination_with(
 
     // ---- vòng lặp ----
     let mut loop_nodes: Vec<(String, u32, NodeId, Span, bool)> = Vec::new(); // (thân, đầu, nút, span, tự suy)
+    let drains = drain::Drains {
+        t,
+        keys: &base.keys,
+        bodies: m
+            .bodies
+            .iter()
+            .filter(|b| b.kind == BodyKind::Fn)
+            .map(|b| (b.node, b))
+            .collect(),
+        memo: std::cell::RefCell::default(),
+    };
+    let mut drained = 0usize;
     let mut or_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng mà điều kiện dùng `∨`
     let mut shape_hints: BTreeMap<(String, u32), String> = BTreeMap::new(); // theo hình dạng cận
     let mut continue_loops: BTreeSet<(String, u32)> = BTreeSet::new();
@@ -2223,6 +2292,7 @@ pub fn check_termination_with(
                         if let Some(c) = li.cond.as_ref() {
                             hint.push_str(&written_len_hint(&tx, c));
                             hint.push_str(deref_counter_hint(c));
+                            hint.push_str(&vec_drain_hint(&tx, c));
                         }
                         shape_hints.insert((b.key.clone(), head), hint);
                         if let Some(c) = li.cond.as_ref()
@@ -2266,6 +2336,14 @@ pub fn check_termination_with(
                     }
                 }
                 (LoopShape::While, None) => {
+                    // ADR-M8-32: vòng rút `Vec`, chứng từ thân hàm; không cần ứng viên nào
+                    let named: Vec<Local> = li.cond.as_ref().map_or_else(Vec::new, |c| {
+                        vec_receivers(&tx, c).into_iter().map(|r| r.0).collect()
+                    });
+                    if drains.loop_drains(b, li.head, &named) {
+                        drained += 1;
+                        continue;
+                    }
                     let mut cands = li.cond.as_ref().map(|c| inferred_candidates(&mut tx, c)).unwrap_or_default();
                     if cands.is_empty()
                         && let Some(c) = li.cond.as_ref()
@@ -2295,7 +2373,8 @@ pub fn check_termination_with(
                                 + cond_hint_of(li.cond.as_ref())
                                 + bound_hint(&mut tx, li.cond.as_ref())
                                 + &inferred_hint(bound_shape_hint(li.cond.as_ref()), false)
-                                + li.cond.as_ref().map_or("", deref_counter_hint),
+                                + li.cond.as_ref().map_or("", deref_counter_hint)
+                                + &li.cond.as_ref().map_or_else(String::new, |c| vec_drain_hint(&tx, c)),
                         ));
                     } else {
                         for (k, c) in cands.into_iter().enumerate() {
@@ -2306,6 +2385,7 @@ pub fn check_termination_with(
                         if let Some(c) = li.cond.as_ref() {
                             hint.push_str(&written_len_hint(&tx, c));
                             hint.push_str(deref_counter_hint(c));
+                            hint.push_str(&vec_drain_hint(&tx, c));
                         }
                         shape_hints.insert((b.key.clone(), head), hint);
                         if let Some(c) = li.cond.as_ref()
@@ -2393,7 +2473,7 @@ pub fn check_termination_with(
             per_body[i] = analyze(bodies[i], prover);
         }
     }
-    let mut proved = 0usize;
+    let mut proved = drained;
     let mut split_reports: BTreeMap<String, Option<(BodyReport, BTreeSet<u32>)>> = BTreeMap::new();
     let mut flag_reports: BTreeMap<String, Option<(BodyReport, BTreeSet<u32>)>> = BTreeMap::new();
     for (key, head, node, span, inferred) in &loop_nodes {

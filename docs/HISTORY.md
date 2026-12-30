@@ -1414,3 +1414,10 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - FB-SIDECOND-1 (ADR-M8-30): vế điều kiện phụ không còn làm mất biến thể tự suy.
 - FB-CONSTEXP-1: hằng gộp dựng từ hằng khác được viết thẳng, hết chạy cấp số nhân.
 - FB-WRITELEN-1, FB-NEWBIE-1: lời báo E0701/E0201 và AI_GUIDE cho các chỗ người mới vấp.
+
+## 2026-12-30 — lô sau PR 86
+
+- FB-DRAIN-1 (ADR-M8-32): vòng rút `Vec` bằng `pop`/`truncate` tới rỗng được nhận khi thân chứng được; E0701 chỉ cách đếm riêng.
+- `rig build|run --profile=dev|release|release-o2`.
+- Lời báo cho thói quen Rust (`if let`, `while let`, `else`, `String`, `vec!`, struct tuple, `Vec::new()`), E0301 khi dùng biến thể làm hàm; AI_GUIDE.
+- Sinh mã: nhánh `bool` phát `br i1` thay `switch i1` để `early-cse` học được điều kiện (Linux, release-o2, min 11 lần: bộ tách từ 0,049 → 0,041 s; sàng 0,124 → 0,118 s).

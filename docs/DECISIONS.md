@@ -2017,3 +2017,28 @@ chương trình bị bác oan và kiểm tra lúc chạy không cần thiết na
 **Vấn đề:** `⟳ k < n / 2 ∧ n <= s.len()` (vun đống), `⟳ d ≠ 0 ∧ n <= s.len()` bị E0701 trong khi bỏ vế phụ thì qua: vế phụ cho một ứng viên "chính", nên ứng viên dự phòng (thương, `≠ 0`, ép kiểu) của vế tiến thật bị bỏ.
 **Quyết định:** ứng viên chỉ gồm local bất biến bị bỏ khi còn ứng viên khác đổi được. Không còn ứng viên nào thì giữ như cũ.
 **Đúng đắn:** chỉ đổi tập ứng viên; mỗi ứng viên vẫn phải được M7 chứng minh giảm và không âm.
+
+## ADR-M8-32 — vòng rút `Vec` cho tới rỗng, chứng từ thân phương thức (2026-12-29; lệnh coordinator, FB-DRAIN-1)
+`⟳ v.len() > 0usize { v.pop(); }` bị E0701: độ dài `Vec` không có biến trong M7/M8, và `pop` không có `⊲` nói được "ngắn hơn lúc vào".
+**Quyết định:** phân tích riêng `gt-term/src/drain.rs` trên MIR, chỉ cho vòng `⟳ c` không có `↓`. Vòng được nhận khi có một `Vec` `v` (local hoặc
+`&!Vec`) mà MỌI đường từ đầu vòng về đầu vòng làm `v` ngắn hẳn đi; khi đó `v.len()` là biến thể. Không tin tên hàm: phương thức nhận `v` (gồm `pop`
+của std) được kiểm lại từ thân bằng cùng phân tích (ngắn đi, hoặc lúc vào đã rỗng). Chỉ tin năm hàm của prelude (`len`, `truncate`, `reserve`,
+`as_slice`, `as_mut_slice`): không hàm nào làm `Vec` dài ra. `push`, gán lại `v`, chuyển `v`/`&!v` đi chỗ khác, phương thức đệ quy hay quá 16 tầng
+⇒ không chứng được, xử như trước. Không thêm gì vào phần phải tin ngoài chính mô-đun này (vài trăm dòng), không sửa `analysis.rs`.
+**Phần được tin (không kiểm thân), cả năm là hàm nội tại: thân rỗng trong `lib/core/prelude.gt` (D22), backend cài, hợp đồng ở
+`docs/TCB_INTRINSICS.md` §B3.** `docs/spec/` KHÔNG mô tả chúng. M7 (`analysis.rs`, `vec_op_of`) đã dựa vào cùng các hợp đồng này.
+| Hàm | Điều luật này dựa vào |
+|---|---|
+| `Vec::len` | trả đúng độ dài, không đổi gì |
+| `Vec::as_slice` | không đổi độ dài (lát đúng `len`) |
+| `Vec::as_mut_slice` | không đổi độ dài (ghi qua lát không đổi độ dài) |
+| `Vec::reserve` | chỉ đổi dung lượng, `len` giữ nguyên |
+| `Vec::truncate` | `len ← min(n, len)`, không bao giờ tăng |
+Test đỏ khi nghĩa đổi: `gt-driver/tests/drain_trust.rs` (hai backend đo độ dài sau từng hàm; và năm dòng khai báo còn thân rỗng). `push`, `new` và
+mọi hàm khác không nằm trong danh sách.
+**Luật này DỰA VÀO bảng đó** (coordinator, 2026-12-30: bảng `docs/TCB_INTRINSICS.md` §B3 là tài liệu chính thức của phần tin cậy, nên luật không
+mở rộng phần phải tin). Đổi hợp đồng của một trong năm hàm thì phải xét lại ADR này. Các dòng CÓ ĐIỀU KIỆN (Arena dùng chung) nói về bộ nhớ, không
+về độ dài: `len` nằm trong chính `Vec`, cấp phát của `Vec` khác trên cùng Arena không ghi vào nó (đo: `drain_trust.rs`, hai `Vec` chung Arena).
+**Chỉ chạy khi cần:** điều kiện vòng phải gọi phương thức lên một `Vec`, và chỉ xét các `Vec` đó.
+**Phương án đã bỏ:** tin `std::Vec::pop` theo danh tính (rẻ hơn, nhưng mở rộng phần phải tin: việc của chủ dự án).
+**Giới hạn:** `v` là trường struct (`s.items`), `⟳ { ⌥ v.pop() { … ⊠ } }`, vòng có `↓ v.len()`, phương thức qua trait: chưa làm.

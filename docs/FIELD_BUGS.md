@@ -1987,3 +1987,6 @@ Gốc: `gt-glirgen` gọi hàm của thân `□` ở MỖI lần dùng. Sửa (`
 hằng khác, tính ra được lúc biên dịch, được thay thân bằng việc dựng thẳng từ số. Chỉ khi thân chỉ có biến tạm, không rẽ nhánh/gọi/drop, không
 mượn và không chuyển ra khỏi trường/chỉ số (bản đầu không có điều kiện này đã NUỐT lỗi E0407; bắt được bằng so bản cũ với bản mới).
 CHƯA sửa: giá trị hơn 256 lá, lá `str`/`f64`, thân có biến hay rẽ nhánh. Test: `gt-mir/tests/const_aggregate.rs`.
+
+## FB-DRAIN-1 — vòng rút `Vec` bằng `pop`/`truncate` tới rỗng bị từ chối oan (2026-12-29, đã sửa: ADR-M8-32)
+`⟳ v.len() > 0usize { v.pop(); }` và `⟳ ¬v.is_empty() { … v.pop() … }` bị E0701. Cách vòng qua trước đây: `μn ≔ v.len(); ⟳ n > 0usize ↓ n`.
