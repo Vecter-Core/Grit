@@ -2019,3 +2019,7 @@ Giới hạn còn lại: một hàm chứa từ khoảng 8 vòng trộn trở l�
 ## FB-SIFT-1 — vòng đẩy xuống của đống `⟳ 2*i+1 < m` bị từ chối oan (2026-12-30)
 
 `⟳ 2usize * i + 1usize < a.len() { … i ← c; }` bị E0701. Gốc: M7 không giữ được sự kiện về `2*i`. Sửa trong gt-term cho nghĩa vụ dừng (ADR-M8-36).
+
+## FB-FIELDCOPY-1 — `q ≔ n.pos` (bất biến) từ kết quả lời gọi làm mất phép canh (2026-12-30, CHƯA sửa; từ chối oan)
+
+`n ≔ one(pos); q ≔ n.pos; ⎇ q <= pos { ⊠; } pos ← q;` bị E0701; khai `μq` hoặc phân rã `(v, q) ≔ …` thì được nhận. So thẳng `n.pos <= pos` cũng bị bác.
