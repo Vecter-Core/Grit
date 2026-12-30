@@ -1164,8 +1164,65 @@ fn sccs(n: usize, adj: &[Vec<usize>]) -> Vec<usize> {
     comp
 }
 
-/// `(hàm gọi, khối) → đích duy nhất` của mỗi lời gọi trait mà đồ thị instance đã giải; `None` = nhiều đích hoặc có instance không giải được.
-type TraitSites = BTreeMap<(NodeId, usize), Option<(NodeId, Vec<gt_types::Ty>)>>;
+/// Các đích của một lời gọi trait, gom trên mọi instance của thân gọi. `unknown`: có instance không giải được.
+#[derive(Default)]
+struct TraitSite {
+    targets: Vec<(NodeId, Vec<gt_types::Ty>)>,
+    unknown: bool,
+}
+
+impl TraitSite {
+    fn unique(&self) -> Option<&(NodeId, Vec<gt_types::Ty>)> {
+        match self.targets.as_slice() {
+            [one] if !self.unknown => Some(one),
+            _ => None,
+        }
+    }
+}
+
+/// `(hàm gọi, khối)` của mỗi lời gọi trait mà đồ thị instance đã xét.
+type TraitSites = BTreeMap<(NodeId, usize), TraitSite>;
+
+/// ADR-M8-33: phần thêm cho E0703 khi một lời gọi trait trên vòng có hơn một đích. Tên đích được sắp theo chữ để lời báo không phụ thuộc
+/// thứ tự tệp. Chuỗi rỗng khi lý do E0703 không phải thế.
+fn several_targets_note(
+    bodies: &[&Body],
+    by_node: &BTreeMap<NodeId, usize>,
+    graph: &NodeGraph,
+    sites: &TraitSites,
+    i: usize,
+) -> String {
+    let node = bodies[i].node;
+    for (_, site) in sites.range((node, 0)..=(node, usize::MAX)) {
+        let on_cycle = site.targets.iter().any(|(n, _)| {
+            by_node
+                .get(n)
+                .is_some_and(|&j| graph.recursive[j] && graph.comp[j] == graph.comp[i])
+        });
+        if !on_cycle || site.targets.len() < 2 {
+            continue;
+        }
+        let names: BTreeSet<String> = site
+            .targets
+            .iter()
+            .filter_map(|(n, _)| by_node.get(n).map(|&j| format!("`{}`", bodies[j].key)))
+            .collect();
+        let many = if names.len() == 1 {
+            " (với nhiều đối số kiểu)"
+        } else {
+            ""
+        };
+        let rest = names.len().saturating_sub(4);
+        let mut shown = names.into_iter().take(4).collect::<Vec<_>>().join(", ");
+        if rest > 0 {
+            shown.push_str(&format!(" và {rest} đích khác"));
+        }
+        return format!(
+            ". Một lời gọi trait trên vòng có nhiều đích: {shown}{many}; chỉ khi chương trình dùng đúng một đích thì `↓` mới được kiểm"
+        );
+    }
+    String::new()
+}
 
 /// ADR-M8-33: bản sao các thân có lời gọi trait trên chu trình với đích duy nhất, lời gọi đổi thành gọi thẳng.
 fn unique_trait_targets(
@@ -1175,8 +1232,8 @@ fn unique_trait_targets(
     sites: &TraitSites,
 ) -> BTreeMap<NodeId, Body> {
     let mut out: BTreeMap<NodeId, Body> = BTreeMap::new();
-    for ((node, block), target) in sites {
-        let (Some((n2, generics)), Some(&i)) = (target, by_node.get(node)) else {
+    for ((node, block), site) in sites {
+        let (Some((n2, generics)), Some(&i)) = (site.unique(), by_node.get(node)) else {
             continue;
         };
         let Some(&j) = by_node.get(n2) else {
@@ -1528,7 +1585,7 @@ fn instance_graph(
                             }
                             // đích phụ thuộc kiểu chưa biết: không đổi lời gọi này
                             if let Some(site) = site {
-                                sites.insert(site, None);
+                                sites.entry(site).or_default().unknown = true;
                             }
                             continue;
                         }
@@ -1538,15 +1595,11 @@ fn instance_graph(
                         let ga: Vec<Ty> = generics.iter().map(&sub).collect();
                         let (n2, a2) = t.db.resolve_trait_method(*trait_def, *member, &st, &ga)?;
                         if let Some(site) = site {
-                            let one = Some((n2, a2.clone()));
-                            sites
-                                .entry(site)
-                                .and_modify(|old| {
-                                    if *old != one {
-                                        *old = None;
-                                    }
-                                })
-                                .or_insert(one);
+                            let targets = &mut sites.entry(site).or_default().targets;
+                            let one = (n2, a2.clone());
+                            if !targets.contains(&one) {
+                                targets.push(one);
+                            }
                         }
                         if by_node.contains_key(&n2) {
                             let j = add((n2, a2), &mut idx, &mut list)?;
@@ -2149,14 +2202,9 @@ pub fn check_termination_with(
     let graph = if rewritten.is_empty() {
         first
     } else {
-        instance_graph(
-            t,
-            &bodies,
-            &by_node,
-            &escaped,
-            &contracts,
-            &mut TraitSites::new(),
-        )
+        // gom lại trên đồ thị cuối: lời gọi đã đổi không còn là lời gọi trait, phần còn lại dùng cho lời báo E0703
+        sites.clear();
+        instance_graph(t, &bodies, &by_node, &escaped, &contracts, &mut sites)
     };
     let graph = graph.unwrap_or_else(|| {
         CONSERVATIVE_FALLBACKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -2197,7 +2245,7 @@ pub fn check_termination_with(
                 "E0703",
                 b.node,
                 b.span,
-                format!("`{}` đệ quy qua giá trị hàm hoặc phương thức trait: không kiểm được biến thể giảm; khai báo hiệu ứng `div` nếu cố ý", b.key),
+                format!("`{}` đệ quy qua giá trị hàm hoặc phương thức trait: không kiểm được biến thể giảm; khai báo hiệu ứng `div` nếu cố ý{}", b.key, several_targets_note(&bodies, &by_node, &graph, &sites, i)),
             ));
         }
     }

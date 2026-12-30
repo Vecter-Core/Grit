@@ -91,3 +91,22 @@ fn a_trait_call_on_a_cycle_that_may_not_decrease_or_has_two_targets_is_rejected(
         );
     }
 }
+
+#[test]
+fn a_second_target_is_named_in_the_diagnostic_whatever_the_declaration_order() {
+    let use_b = "ƒ use_b(b: &B) → u64 ! ∅ { walk(b, 1u64, 5u64) }\n";
+    let (a, b) = (visit("A", "d - 1u64"), leaf("B"));
+    let messages = |src: String| -> Vec<String> {
+        let mut m: Vec<String> = diags(&src).into_iter().map(|d| d.1).collect();
+        m.sort();
+        m
+    };
+    let one = messages(format!("{DECLS}{a}{b}{use_b}"));
+    let other = messages(format!("{DECLS}{b}{a}{use_b}"));
+    assert_eq!(one, other);
+    assert!(
+        one.iter()
+            .any(|m| m.contains("nhiều đích") && m.contains("<A as ") && m.contains("<B as ")),
+        "{one:?}"
+    );
+}

@@ -2025,3 +2025,4 @@ chương trình bị bác oan và kiểm tra lúc chạy không cần thiết na
 **Thay một phần ADR-M8-17:** vòng qua phương thức khác của trait, hoặc kiểu khác `Self`, nay được kiểm nếu đích duy nhất (không giảm thì E0702).
 **Đổi phán quyết:** nhận thêm chương trình dừng; một số chương trình đỏ đổi E0703 → E0702. Ba test cũ đổi kỳ vọng, mỗi test giữ một ca không dừng phải bị bác.
 **Còn lại:** hai impl cùng được dùng (visitor hai loại) vẫn E0703: cần nghĩa vụ cho từng đích.
+**Giới hạn (phụ thuộc cả chương trình):** "một đích" tính trên mọi instance của chương trình. Một chỗ dùng mới ở tệp khác (ví dụ gọi `walk` với một kiểu có impl `Visit` khác) làm hàm đang được nhận bị E0703. Lời báo nêu tên các đích (tối đa 4 rồi đếm phần còn lại; đường module, kiểu, trait), sắp theo chữ nên không phụ thuộc thứ tự tệp. Chỉ khai báo impl mà không dùng với `walk` thì không đổi gì.

@@ -410,6 +410,7 @@
 "crates/gt-term/src/lib.rs|is_none_or|&& gt_mir::types::place_ty(b, place).is_none_or(|ty| t.db.may_have_glue(&ty))",
 "crates/gt-term/src/lib.rs|is_none_or|let mutable = |l: u32| body.locals.get(l as usize).is_none_or(|d| d.mutable);",
 "crates/gt-term/src/lib.rs|is_some_and|.filter(|j| j.tag.is_some_and(|(h, _)| h == *head))",
+"crates/gt-term/src/lib.rs|is_some_and|.is_some_and(|&j| graph.recursive[j] && graph.comp[j] == graph.comp[i])",
 "crates/gt-term/src/lib.rs|is_some_and|.is_some_and(|r| r.trait_def == *trait_def)",
 "crates/gt-term/src/lib.rs|is_some_and|.is_some_and(|s| s.effects.iter().any(|e| e == \"div\"))",
 "crates/gt-term/src/lib.rs|is_some_and|.is_some_and(|tr| tr.trait_def == trait_def)",

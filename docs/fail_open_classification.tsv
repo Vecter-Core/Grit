@@ -742,3 +742,5 @@ crates/gt-term/src/lib.rs	572	_ =>	AN TOÀN		Chỉ dựng lời gợi ý E0701: 
 crates/gt-term/src/lib.rs	616	_ =>	AN TOÀN		Chỉ dựng lời gợi ý E0701: dạng lạ thì không thêm gợi ý; không đổi phán quyết.	_ => {}
 crates/gt-term/src/lib.rs	2147	unwrap_or	AN TOÀN		ADR-M8-33: thân không được đổi thì giữ nguyên, cạnh trait vẫn gián tiếp nên vẫn E0703	.map(|b| rewritten.get(&b.node).unwrap_or(*b))
 crates/gt-term/src/lib.rs	2488	unwrap_or_default	AN TOÀN		ADR-M8-33: không dựng được đồ thị instance thì không đổi lời gọi nào, rồi dùng đồ thị bảo thủ	.unwrap_or_default();
+crates/gt-term/src/lib.rs	1200	is_some_and	AN TOÀN		ADR-M8-33: chỉ chọn có in thêm tên đích hay không; E0703 vẫn báo	.is_some_and(|&j| graph.recursive[j] && graph.comp[j] == graph.comp[i])
+crates/gt-term/src/lib.rs	2017	_ =>	AN TOÀN		ADR-M8-33: không đúng một đích đã biết thì không đổi lời gọi, vẫn E0703	_ => None,
