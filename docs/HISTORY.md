@@ -1460,5 +1460,5 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 ## 2026-12-31 — đột biến sống của `flag_exit.rs`: hai con không tương đương, thêm test
 
 - Trên `07b9a195`: diff_fuzz loops/recursion/drain 40000..46000, vòng có cờ 10 000 và trait 10 000: 0 phát hiện. A/B `f49cede2`↔`07b9a195` 22 376 lượt: mã thoát và mã lỗi không đổi, 600 lượt chỉ đổi lời văn.
-- Đính chính mục trước ("17 con sống chỉ đổi số khối"): cấy lại rồi fuzz 8 000 chương trình, `if passed` → `if false` (dòng 82) bác 25 chương trình mã gốc nhận và nhận thêm 3 (đều dừng); `x != cut` → `==` (dòng 141) bác 385. Không đột biến nào nhận chương trình chạy mãi.
+- Đính chính mục trước ("17 con sống chỉ đổi số khối"): cấy lại rồi fuzz 8 000 chương trình, `if passed` → `if false` (dòng 82) bác 25 chương trình mã gốc nhận và nhận thêm 3 (đều dừng); `x != cut` → `==` (dòng 141) bác 385. Không đột biến nào nhận chương trình chạy mãi. Con thứ ba (dòng 225, bỏ điều kiện giữ bản chép) không khác mã gốc trên 8 000.
 - Thêm `a_flag_set_after_progress_still_leaves_the_loop_adr_m8_28` (hai chương trình thu nhỏ); kiểm: cấy lại từng đột biến trong hai cái thì test đỏ, mã gốc 7/7 xanh.
