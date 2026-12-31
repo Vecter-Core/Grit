@@ -77,7 +77,7 @@ fn ask(name: &str, src: &str, tally: &mut Tally) -> bool {
     true
 }
 
-/// Sinh vòng lặp có cờ, vòng `∨`, vòng lồng; hàm được gọi với vài bộ đầu vào nhỏ.
+/// Sinh vòng lặp có cờ, vòng `∨`, vòng lồng (hạt chẵn) và vòng trong có cờ (hạt lẻ); hàm được gọi với vài bộ đầu vào nhỏ.
 struct Gen(u64);
 
 impl Gen {
@@ -124,8 +124,38 @@ impl Gen {
         }
     }
 
+    /// Vòng trong có cờ riêng `d`, cờ ngoài `done` được gán cả hằng lẫn giá trị không biết, nhiều đường `⊡` (dạng của FB-FLAGEXIT-2).
+    fn nested(&mut self) -> String {
+        // khung cố định (mất giá trị cờ ở đầu thân, đặt lại ở cuối), phần giữa ngẫu nhiên
+        let middle: String = (0..2 + self.pick(2))
+            .map(|_| {
+                self.of(&[
+                    "⎇ m == 77u64 { k ← k + 1u64; ⊡; }",
+                    "⎇ m == 88u64 { d ← true; ⊡; }",
+                    "⎇ m == 88u64 { d ← true; }",
+                    "⎇ d { ⊠; }",
+                    "done ← true;",
+                    "k ← k + 1u64;",
+                ])
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let body = format!("done ← j < n; {middle} done ← true;");
+        let cond = self.of(&["k < n ∧ ¬d", "¬d ∧ k < n", "k < n"]);
+        format!(
+            "ƒ f(n: u64, m: u64) → u64 ! ∅ {{ μi ≔ 0u64; μj ≔ 0u64; μk ≔ 0u64; μdone ≔ false; ⟳ i < n ∧ ¬done {{ μd ≔ false; ⟳ {cond} {{ {body} }} i ← i + 1u64; }} i }}\nƒ main() ! ∅ {{ r0 ≔ f(3u64, 0u64); r1 ≔ f(4u64, 2u64); }}\n"
+        )
+    }
+
     fn program(seed: u64) -> String {
         let mut g = Gen(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        if seed % 2 == 1 {
+            // vài lượt đầu của xorshift còn gần hạt giống
+            (0..8).for_each(|_| {
+                g.pick(2);
+            });
+            return g.nested();
+        }
         let top = g.of(&["i < n ∨ j < m", "¬done ∧ i < n", "i < n", "j < m ∧ ¬done"]);
         let body: String = (0..1 + g.pick(3))
             .map(|_| g.stmt(0))
