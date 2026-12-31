@@ -161,3 +161,17 @@ fn a_long_chain_of_flag_states_does_not_overflow_the_stack_adr_m8_28() {
     ));
     assert!(c.contains(&"E0702".to_string()), "{c:?}");
 }
+
+// Hai chương trình này được nhận; chúng giết đột biến `flag_exit.rs` mà bộ test trước đó để sống: bỏ câu "đã qua đầu vòng thì
+// thôi" (`if passed`), và đảo `x != cut` trong phép tìm vòng tự nhiên.
+#[test]
+fn a_flag_set_after_progress_still_leaves_the_loop_adr_m8_28() {
+    let c = codes(
+        "ƒ g(p: u64) → u64 ! ∅ { μi ≔ 0u64; μf0 ≔ false; μf1 ≔ false; ⟳ ¬f0 ∧ i < 6u64 { ⎇ f1 { f0 ← true; } ⇝ { i ← i + 1u64; f1 ← true; } } i }",
+    );
+    assert_eq!(c, Vec::<String>::new());
+    let c = codes(
+        "ƒ g(p: u64) → u64 ! ∅ { μi ≔ 0u64; μo ≔ 0u64; μf0 ≔ false; μf1 ≔ false; ⟳ o < 3u64 { ⟳ ¬f0 ∧ i < 6u64 { ⎇ ¬f1 { f0 ← true; f1 ← f0; } ⇝ { i ← i + 1u64; } } o ← o + 1u64; } i + o }",
+    );
+    assert_eq!(c, Vec::<String>::new());
+}
