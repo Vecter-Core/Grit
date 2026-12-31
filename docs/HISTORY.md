@@ -1466,3 +1466,8 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 ## 2026-12-31 — `havoc.rs`: điều kiện "đối số kiểu không chứa `&!`" chưa có test
 
 - Đột biến tự động `havoc.rs:21` (bỏ kiểm đối số kiểu trong `plain`) sống: M8 khi đó nhận vòng treo `x ≔ keep(p); ⟳ … { x.t.pos ← 0 }`. Đầu-cuối vẫn an toàn vì borrowck bác (E0403/E0406). Thêm ca đó vào `reborrow_call.rs::nothing_is_assumed_about_the_callee`; cấy đột biến thì test đỏ, mã gốc xanh.
+
+## 2026-12-31 — test cho các điều kiện soundness của `havoc.rs` (ADR-M8-35)
+
+- Đột biến tự động `havoc.rs`/`scaled.rs`/`saturate.rs` trên `a4c533ee`, pha 1 (gt-term trừ `*_oracle` + corpus_e2e): 105 đột biến, 62 bị giết, 41 sống, 2 không hợp lệ. Pha 2 (con sống, đủ gt-term) đang chạy lúc ghi.
+- Thêm ca vào `reborrow_call.rs`: struct/enum chỉ một trường giữ `&!`, đối số khác của lời gọi giữ được tham chiếu, đối số hằng, mượn chia sẻ. Cấy tay 14 đột biến của `havoc.rs`: 11 bị giết; còn `29` (kiểu không có trong `db`), `162`, `180`, `182` sống, theo đọc mã là bị chặn ở chỗ khác (chưa chứng minh bằng test).

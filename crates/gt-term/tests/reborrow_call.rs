@@ -15,6 +15,14 @@ const HDR: &str = "▢ P { len: usize, pos: usize, step: usize }
 ƒ with(p: &!P, x: usize) ! ∅ { p.pos ← x; }
 ▢ B<T> { t: T }
 ƒ keep<'a>(p: &!'a P) → B<&!'a P> ! ∅ { B { t: p } }
+▢ H2<'a> { n: usize, r: &!'a P }
+ƒ wrap2<'a>(p: &!'a P) → H2<'a> ! ∅ { H2 { n: 0usize, r: p } }
+⊔ E<'a> { R(usize, &!'a P), N(usize) }
+ƒ pick<'a>(p: &!'a P) → E<'a> ! ∅ { E::R(0usize, p) }
+⊔ F<'a> { S(&!'a P), Z(usize) }
+ƒ pickf<'a>(p: &!'a P) → F<'a> ! ∅ { F::S(p) }
+ƒ put<'a>(k: &!H<'a>, p: &!'a P) ! ∅ { k.r ← p; }
+ƒ peek(n: &usize) ! ∅ { }
 ";
 
 fn accepted(f: &str) -> bool {
@@ -44,6 +52,11 @@ fn a_call_outside_the_loop_keeps_the_fields_tracked() {
         format!("ƒ f(p: &!P) ! ∅ {{ g(p); {SCAN} g(p); {SCAN} }}"),
         format!("ƒ f(p: &!P, c: bool) ! ∅ {{ ⎇ c {{ g(p); }} {SCAN} }}"),
         format!("ƒ f(p: &!P) ! ∅ {{ h(&!p.pos); {SCAN} }}"),
+        // lời gọi còn đối số hằng
+        format!("ƒ f(p: &!P) ! ∅ {{ with(&!*p, 3usize); {SCAN} }}"),
+        // mượn chia sẻ đứng trước mượn ghi, và mượn chia sẻ trong vòng
+        format!("ƒ f(p: &!P) ! ∅ {{ peek(&p.len); g(p); {SCAN} }}"),
+        "ƒ f(p: &!P) ! ∅ { g(p); ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; peek(&p.len); } }".to_string(),
         "ƒ f() ! ∅ { μs ≔ P { len: 9usize, pos: 0usize, step: 1usize }; g(&!s); ⟳ s.pos < s.len { s.pos ← s.pos + 1usize; } }".to_string(),
     ] {
         assert!(accepted(&f), "bị từ chối oan: {f}");
@@ -68,6 +81,15 @@ fn nothing_is_assumed_about_the_callee() {
         "ƒ f(p: &!P) ! ∅ { x ≔ wrap(p); ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; x.r.pos ← 0usize; } }",
         // tham chiếu nằm trong ĐỐI SỐ KIỂU của kiểu trả về, trường chỉ ghi `T` (đột biến havoc.rs: bỏ kiểm đối số kiểu)
         "ƒ f(p: &!P) ! ∅ { x ≔ keep(p); ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; x.t.pos ← 0usize; } }",
+        // chỉ MỘT trường (hay một biến thể) của kiểu trả về giữ tham chiếu ghi
+        "ƒ f(p: &!P) ! ∅ { x ≔ wrap2(p); ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; x.r.pos ← 0usize; } }",
+        "ƒ f(p: &!P) ! ∅ { e ≔ pick(p); ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; ⌥ e { E::R(_, r) ↦ { r.pos ← 0usize; }, E::N(_) ↦ { } } } }",
+        "ƒ f(p: &!P) ! ∅ { e ≔ pickf(p); ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; ⌥ e { F::S(r) ↦ { r.pos ← 0usize; }, F::Z(_) ↦ { } } } }",
+        // đối số KHÁC của lời gọi cất được tham chiếu
+        "ƒ f<'a>(p: &!'a P, o: &!'a P) ! ∅ { μk ≔ H { r: o }; put(&!k, &!*p); ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; k.r.pos ← 0usize; } }",
+        "ƒ f<'a>(p: &!'a P, k: &!H<'a>) ! ∅ { put(k, &!*p); ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; k.r.pos ← 0usize; } }",
+        // tái mượn cất vào biến NGƯỜI DÙNG rồi dùng sau lời gọi
+        "ƒ f(p: &!P) ! ∅ { ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; r ≔ &!*p; g(r); r.pos ← 0usize; } }",
         "ƒ f(p: &!P) ! ∅ { ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; r ≔ &!*p; r.pos ← 0usize; } }",
         "ƒ f(p: &!P) ! ∅ { g(p); ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; r ≔ &!*p; r.pos ← 0usize; } }",
     ] {
