@@ -196,10 +196,28 @@ fn hangs(src: &str, tag: u64) -> bool {
         std::thread::sleep(Duration::from_millis(5));
     };
     let _ = std::fs::remove_file(&file);
-    match out {
-        None => true,
-        Some(o) => String::from_utf8_lossy(&o.stderr).contains("giới hạn"),
+    let Some(o) = out else { return true };
+    match o.status.code() {
+        // 71: hết giới hạn bộ chạy
+        Some(71) => true,
+        // chạy xong, hoặc abort lúc chạy (tràn số…)
+        Some(0 | 70) => false,
+        // đỏ, ICE hay chết vì tín hiệu: chương trình không chạy, không được coi là "dừng"
+        _ => panic!(
+            "không chạy được chương trình để xét dừng ({}):\n{}\n{src}",
+            o.status,
+            String::from_utf8_lossy(&o.stderr)
+        ),
     }
+}
+
+// Không có test này thì một chương trình bị trình biên dịch từ chối được đếm là "dừng" mà không ai biết.
+#[test]
+fn a_program_that_does_not_run_is_not_counted_as_stopping() {
+    assert!(!hangs("ƒ main() ! ∅ { }\n", u64::MAX));
+    assert!(hangs("ƒ main() ! {div} { ⟳ { } }\n", u64::MAX - 1));
+    let broken = std::panic::catch_unwind(|| hangs("ƒ main() ! ∅ { x }\n", u64::MAX - 2));
+    assert!(broken.is_err());
 }
 
 #[test]
