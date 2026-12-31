@@ -69,23 +69,24 @@ impl<'e, 'a> Checker<'e, 'a> {
     }
 
     /// Thông báo "không có phương thức": gọi tên kiểu của người nhận, và gợi ý ràng buộc khi nó là tham số kiểu.
-    fn name_receiver(&mut self, msg: String, recv: &Ty) -> String {
+    fn name_receiver(&mut self, msg: String, recv: &Ty, name: &str) -> String {
         let mut base = self.infer.resolve(recv);
         let behind_ref = matches!(base, Ty::Ref(..));
         while let Ty::Ref(_, t) = base {
             base = *t;
         }
         let s = self.show(&base);
-        let by_length = ["`length`", "`size`"].iter().any(|n| msg.contains(n));
         let hint = if matches!(base, Ty::Param(_)) {
             format!("; phương thức của trait cần ràng buộc, ví dụ `<{s}: Trait>`")
-        } else if by_length && matches!(base, Ty::Array(..) | Ty::Slice(_) | Ty::Str) {
+        } else if matches!(name, "length" | "size")
+            && matches!(base, Ty::Array(..) | Ty::Slice(_) | Ty::Str)
+        {
             "; độ dài là `.len()`".to_string()
-        } else if msg.contains("`as_slice`") && matches!(base, Ty::Array(..)) {
+        } else if name == "as_slice" && matches!(base, Ty::Array(..)) {
             // `&a` chỉ đúng khi `a` là chính mảng; qua tham chiếu thì `&a` là `&&[T; N]`
             let how = if behind_ref { "&*a" } else { "&a" };
             format!("; mảng thành lát khi viết `{how}` ở chỗ cần lát, vd `x: &[u8] ≔ {how};`")
-        } else if msg.contains("`as_mut_slice`") && matches!(base, Ty::Array(..)) {
+        } else if name == "as_mut_slice" && matches!(base, Ty::Array(..)) {
             let how = if behind_ref { "&!*a" } else { "&!a" };
             format!(
                 "; mảng thành lát ghi được khi viết `{how}` ở chỗ cần lát, vd `x: &![u8] ≔ {how};`"
@@ -775,7 +776,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                 } else {
                     "E0309"
                 };
-                let msg = self.name_receiver(msg, &bt);
+                let msg = self.name_receiver(msg, &bt, &name.name);
                 self.err(code, name.id, name.span, msg);
                 for a in args {
                     let _ = self.expr(a, None);

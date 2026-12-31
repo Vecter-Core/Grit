@@ -3,6 +3,12 @@ use crate::convert::describe;
 use gt_ast::*;
 
 /// Gợi ý kèm mọi lỗi E0102.
+const NO_IF_LET: &str = r"không có `if let`: viết `⌥ x { Some(v) ↦ { … }, _ ↦ { } }` (`\match`)";
+const NO_WHILE_LET: &str = r"không có `while let`: viết `⟳ { ⌥ x { Some(v) ↦ { … }, _ ↦ { ⊠; } } }` và khai `! {div}` (`\loop`, `\match`)";
+const PRINTLN_HINT: &str =
+    r#"thay `println!` bằng `out.write_str("x\n");` với quyền Out và hiệu ứng io"#;
+const ELSE_HINT: &str = r"nhánh ngược lại viết `⇝` (`\else`): `⎇ a { … } ⇝ { … }`";
+
 const DEPTH_HINT: &str =
     "hãy tách biểu thức con ra biến phụ bằng `≔` (hoặc chia nhỏ khối/kiểu/pattern)";
 use gt_diag::{Applicability, Code, Diagnostic, Edit, Suggestion};
@@ -313,21 +319,15 @@ impl Parser {
                 }
                 "let" => "bỏ `let`, viết `x ≔ e;` (`x := e;`)",
                 "var" => "dùng `μx ≔ e;` (`\\mut x := e;`)",
-                "if" if matches!(self.tok(), Ident(n) if n == "let") => {
-                    r"không có `if let`: viết `⌥ x { Some(v) ↦ { … }, _ ↦ { } }` (`\match`)"
-                }
+                "if" if matches!(self.tok(), Ident(n) if n == "let") => NO_IF_LET,
                 "mut" => r"dùng `μ x ≔ e;` (`\mut x := e;`)",
                 "match" => r"dùng `⌥ x { _ ↦ e, }` (`\match`)",
                 "return" => r"dùng `⏎ e;` (`\ret`)",
-                "while" if matches!(self.tok(), Ident(n) if n == "let") => {
-                    r"không có `while let`: viết `⟳ { ⌥ x { Some(v) ↦ { … }, _ ↦ { ⊠; } } }` và khai `! {div}` (`\loop`, `\match`)"
-                }
+                "while" if matches!(self.tok(), Ident(n) if n == "let") => NO_WHILE_LET,
                 "while" => r"dùng `⟳ điều_kiện { … }` (`\loop`)",
                 "if" => r"dùng `⎇ a { … } ⇝ { … }` (`\if`, `\else`)",
                 "vec" if self.at(&Bang) => "dùng mảng `[a, b]` nếu độ dài cố định",
-                "println" if self.at(&Bang) => {
-                    r#"thay `println!` bằng `out.write_str("x\n");` với quyền Out và hiệu ứng io"#
-                }
+                "println" if self.at(&Bang) => PRINTLN_HINT,
                 _ => return self.expected("`;` hoặc `}`"),
             };
             return self.error_at(*span, format!("gặp `{w}`: {hint}"));
@@ -406,10 +406,7 @@ impl Parser {
             ] = previous
             && word == "let"
         {
-            return self.error_at(
-                *span,
-                r"không có `if let`: viết `⌥ x { Some(v) ↦ { … }, _ ↦ { } }` (`\match`)".into(),
-            );
+            return self.error_at(*span, NO_IF_LET.into());
         }
         if what == "`{`" && *self.tok() == Walrus {
             // `⎇ Some(x) ≔ o {`: thói quen `if let` / `while let`
@@ -427,9 +424,9 @@ impl Parser {
             let hint = if !pattern {
                 "so sánh bằng viết `a == b`; muốn khớp mẫu thì viết `⌥ x { … }`"
             } else if looped {
-                r"không có `while let`: viết `⟳ { ⌥ x { Some(v) ↦ { … }, _ ↦ { ⊠; } } }` và khai `! {div}` (`\loop`, `\match`)"
+                NO_WHILE_LET
             } else {
-                r"không có `if let`: viết `⌥ x { Some(v) ↦ { … }, _ ↦ { } }` (`\match`)"
+                NO_IF_LET
             };
             return self.error_at(self.span_here(), format!("gặp {found}: {hint}"));
         }
@@ -447,13 +444,25 @@ impl Parser {
                 format!("không có struct kiểu tuple: đặt tên trường, `▢ {name} {{ x: u8 }}`");
             return self.error_at(self.span_here(), format!("gặp {found}: {hint}"));
         }
+        let after = |word: &str| matches!(before, Some(Ident(w)) if w == word);
+        // `word {` rồi tới chỗ lỗi: ngay sau `{` (chờ tên trường) hay sau một tên (chờ `:`)
+        let opened_by = |word: &str| match previous {
+            [
+                ..,
+                Token { kind: Ident(w), .. },
+                Token { kind: LBrace, .. },
+                Token { kind: Ident(_), .. },
+            ] => what == "`:`" && w == word,
+            [.., Token { kind: Ident(w), .. }, Token { kind: LBrace, .. }] => {
+                what == "tên trường" && w == word
+            }
+            _ => false,
+        };
         let hint = match self.tok() {
             Bang if self.glued(previous, "vec") => {
                 "không có `vec!`: dùng mảng `[a, b]` nếu độ dài cố định, hoặc `Vec::new(&ar)` rồi `push`"
             }
-            Bang if self.glued(previous, "println") => {
-                r#"thay `println!` bằng `out.write_str("x\n");` với quyền Out và hiệu ứng io"#
-            }
+            Bang if self.glued(previous, "println") => PRINTLN_HINT,
             Ident(word) if what.starts_with("item") => match word.as_str() {
                 "pub" if matches!(self.peek_kind(1),Ident(n) if n=="fn") => {
                     r"dùng `◈ ƒ` (`\pub \fn`)"
@@ -481,26 +490,15 @@ impl Parser {
             CharLit(_) if self.glued(previous, "b") => {
                 "không có `b'a'`: viết số byte, ví dụ `97u8`"
             }
-            Ident(i)
-                if i == "if"
-                    && matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "else") =>
-            {
+            Ident(i) if i == "if" && after("else") => {
                 r"nhánh ngược lại viết `⇝` (`\else`): `⎇ a { … } ⇝ ⎇ b { … } ⇝ { … }`"
             }
             // `} else { e }`: `else {` đã được đọc như đầu một giá trị struct
-            _ if (what == "tên trường"
-                && matches!(previous, [.., Token { kind: Ident(w), .. }, Token { kind: LBrace, .. }] if w == "else"))
-                || (what == "`:`"
-                    && matches!(previous, [.., Token { kind: Ident(w), .. }, Token { kind: LBrace, .. }, Token { kind: Ident(_), .. }] if w == "else")) =>
-            {
-                r"nhánh ngược lại viết `⇝` (`\else`): `⎇ a { … } ⇝ { … }`"
-            }
-            _ if what == "`:`"
-                && matches!(previous, [.., Token { kind: Ident(w), .. }, Token { kind: LBrace, .. }, Token { kind: Ident(_), .. }] if w == "loop") =>
-            {
+            _ if opened_by("else") => ELSE_HINT,
+            _ if what == "`:`" && opened_by("loop") => {
                 r"vòng không điều kiện viết `⟳ { … }` (`\loop`), không phải `loop`"
             }
-            Ident(w) if w == "else" => r"nhánh ngược lại viết `⇝` (`\else`): `⎇ a { … } ⇝ { … }`",
+            Ident(w) if w == "else" => ELSE_HINT,
             // chỉ trong đầu vòng `⟳`: `⎇ x in xs` là phép thử phần tử, không phải vòng
             KwIn if what == "`{`"
                 && matches!(
@@ -517,18 +515,13 @@ impl Parser {
                 "chưa có mẫu lát: xét `xs.len()` trước rồi đọc `xs[i]`"
             }
             Borrow if what == "pattern" => "mẫu không có `&`: bỏ `&`, đọc giá trị bằng `*x`",
-            Comma | RBrace
-                if what == "`:`" && matches!(previous.last().map(|t| &t.kind), Some(Ident(_))) =>
-            {
+            Comma | RBrace if what == "`:`" && matches!(before, Some(Ident(_))) => {
                 "thiếu `:` sau tên: khi khai báo thì viết kiểu `a: u64`, khi dựng giá trị thì viết đủ `a: a`"
             }
-            Ident(_)
-                if what == "`:`"
-                    && matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "pub") =>
-            {
+            Ident(_) if what == "`:`" && after("pub") => {
                 r"trường công khai viết `◈ a: u8` (`\pub`): bỏ `pub`"
             }
-            LBracket if matches!(previous.last().map(|t| &t.kind), Some(Hash)) => {
+            LBracket if matches!(before, Some(Hash)) => {
                 "bỏ `#[derive(...)]`, viết phương thức trong `⊐ T { … }`"
             }
             Ident(w) if w == "where" && (what.starts_with("`!`") || what == "`{`") => {

@@ -525,16 +525,15 @@ fn disjunction_sum(tx: &mut Tx<'_>, cond: &Expr) -> Option<Term> {
     Some(Term::add(x, y))
 }
 
-/// Vòng không có điều kiện thì không có lời nhắc.
-fn cond_hint_of(cond: Option<&Expr>) -> &'static str {
-    let Some(c) = cond else {
-        return "";
-    };
-    cond_hint(c)
+fn is_order(op: BinaryOp) -> bool {
+    matches!(
+        op,
+        BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+    )
 }
 
-/// Một vế so sánh là tích hai biểu thức không phải hằng số (`d * d <= n`): bộ kiểm không lấy được cận của `d` từ vế đó.
-fn has_product_bound(cond: Option<&Expr>) -> bool {
+/// Có vế nào của một phép so sánh thứ tự (trong các vế nối bằng `∧`) là phép tính thỏa `shape` không.
+fn compared_side(cond: Option<&Expr>, shape: fn(BinaryOp, &Expr, &Expr) -> bool) -> bool {
     let mut cs = Vec::new();
     let Some(cond) = cond else {
         return false;
@@ -544,39 +543,29 @@ fn has_product_bound(cond: Option<&Expr>) -> bool {
         let ExprKind::Binary { op, lhs, rhs } = &c.kind else {
             return false;
         };
-        matches!(
-            op,
-            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
-        ) && [lhs, rhs].into_iter().any(|side| {
-            matches!(&side.kind, ExprKind::Binary { op: BinaryOp::Mul, lhs, rhs }
-                if !matches!(lhs.kind, ExprKind::Lit(_)) && !matches!(rhs.kind, ExprKind::Lit(_)))
-        })
+        is_order(*op)
+            && [lhs, rhs].into_iter().any(|side| {
+                matches!(&side.kind, ExprKind::Binary { op, lhs, rhs } if shape(*op, lhs, rhs))
+            })
+    })
+}
+
+/// Một vế so sánh là tích hai biểu thức không phải hằng số (`d * d <= n`): bộ kiểm không lấy được cận của `d` từ vế đó.
+fn has_product_bound(cond: Option<&Expr>) -> bool {
+    compared_side(cond, |op, lhs, rhs| {
+        op == BinaryOp::Mul
+            && !matches!(lhs.kind, ExprKind::Lit(_))
+            && !matches!(rhs.kind, ExprKind::Lit(_))
     })
 }
 
 /// Một vế so sánh là phép tính trên biến (`n + k`, `2u32 * n`; không tính `x ± hằng`): miền trừu tượng không giữ được cận từ vế đó qua vòng.
 fn has_computed_bound(cond: Option<&Expr>) -> bool {
-    let mut cs = Vec::new();
-    let Some(cond) = cond else {
-        return false;
-    };
-    conjuncts(cond, &mut cs);
-    cs.iter().any(|c| {
-        let ExprKind::Binary { op, lhs, rhs } = &c.kind else {
-            return false;
-        };
-        matches!(
-            op,
-            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
-        ) && [lhs, rhs].into_iter().any(|side| {
-            let ExprKind::Binary { op, lhs, rhs } = &side.kind else {
-                return false;
-            };
-            let lits = usize::from(matches!(lhs.kind, ExprKind::Lit(_)))
-                + usize::from(matches!(rhs.kind, ExprKind::Lit(_)));
-            (matches!(op, BinaryOp::Add | BinaryOp::Sub) && lits == 0)
-                || (matches!(op, BinaryOp::Mul) && lits < 2)
-        })
+    compared_side(cond, |op, lhs, rhs| {
+        let lits = usize::from(matches!(lhs.kind, ExprKind::Lit(_)))
+            + usize::from(matches!(rhs.kind, ExprKind::Lit(_)));
+        (matches!(op, BinaryOp::Add | BinaryOp::Sub) && lits == 0)
+            || (op == BinaryOp::Mul && lits < 2)
     })
 }
 
@@ -642,8 +631,8 @@ fn pair_hint(tx: &Tx<'_>, cond: &Expr) -> &'static str {
     }
 }
 
-/// Người nhận các lời gọi phương thức trong điều kiện vòng: `(local gốc, tên phương thức, tên biến nếu người nhận là chính một `Vec`)`.
-fn method_receivers(tx: &Tx<'_>, cond: &Expr) -> Vec<(Local, String, Option<String>)> {
+/// Các lời gọi phương thức không đối số trong điều kiện, từ trái qua phải: `(người nhận, tên phương thức)`.
+fn method_calls(cond: &Expr) -> Vec<(&Expr, &str)> {
     let mut found = Vec::new();
     let mut work = vec![cond];
     while let Some(e) = work.pop() {
@@ -651,39 +640,52 @@ fn method_receivers(tx: &Tx<'_>, cond: &Expr) -> Vec<(Local, String, Option<Stri
             ExprKind::Binary { lhs, rhs, .. } => work.extend([&**rhs, &**lhs]),
             ExprKind::Unary { operand, .. } => work.push(operand),
             ExprKind::Call { callee, args } if args.is_empty() => {
-                let ExprKind::Field {
+                if let ExprKind::Field {
                     base,
                     name: FieldName::Named(n),
                 } = &callee.kind
-                else {
-                    continue;
-                };
-                let mut root = base;
-                while let ExprKind::Field { base, .. } = &root.kind {
-                    root = base;
+                {
+                    found.push((&**base, n.name.as_str()));
                 }
-                let Some(l) = tx.local_of(root) else {
-                    continue;
-                };
-                let decl = &tx.body.locals[l.index()];
-                let ty = match &decl.ty {
-                    gt_types::Ty::Ref(_, inner) => &**inner,
-                    other => other,
-                };
-                let vec = matches!(ty, gt_types::Ty::Adt(def, _)
-                    if tx.t.defs().get(def.index()).is_some_and(|d| d.path == "$prelude::Vec"));
-                let name = match &decl.kind {
-                    LocalKind::User { name, .. } | LocalKind::Arg(Some(name)) => {
-                        (vec && std::ptr::eq(root, base)).then(|| name.clone())
-                    }
-                    LocalKind::Arg(None) | LocalKind::Temp | LocalKind::Return => None,
-                };
-                found.push((l, n.name.clone(), name));
             }
             _ => {}
         }
     }
     found
+}
+
+/// Tên do người viết đặt cho một local; biến tạm thì không có.
+fn user_name(kind: &LocalKind) -> Option<&str> {
+    match kind {
+        LocalKind::User { name, .. } | LocalKind::Arg(Some(name)) => Some(name),
+        LocalKind::Arg(None) | LocalKind::Temp | LocalKind::Return => None,
+    }
+}
+
+/// Người nhận các lời gọi phương thức trong điều kiện vòng: `(local gốc, tên phương thức, tên biến nếu người nhận là chính một `Vec`)`.
+fn method_receivers(tx: &Tx<'_>, cond: &Expr) -> Vec<(Local, String, Option<String>)> {
+    let receiver = |(base, method): (&Expr, &str)| {
+        let mut root = base;
+        while let ExprKind::Field { base, .. } = &root.kind {
+            root = base;
+        }
+        let l = tx.local_of(root)?;
+        let decl = &tx.body.locals[l.index()];
+        let ty = match &decl.ty {
+            gt_types::Ty::Ref(_, inner) => &**inner,
+            other => other,
+        };
+        let vec = matches!(ty, gt_types::Ty::Adt(def, _)
+            if tx.t.defs().get(def.index()).is_some_and(|d| d.path == "$prelude::Vec"));
+        let name = user_name(&decl.kind)
+            .filter(|_| vec && std::ptr::eq(root, base))
+            .map(str::to_string);
+        Some((l, method.to_string(), name))
+    };
+    method_calls(cond)
+        .into_iter()
+        .filter_map(receiver)
+        .collect()
 }
 
 /// Điều kiện `v.len() < n` (hay `n > v.len()`): `Vec` được NẠP thêm, không phải rút. CHỈ dùng để chọn lời nhắc.
@@ -781,12 +783,7 @@ fn variable_step_hint(tx: &Tx<'_>, cond: &Expr) -> String {
                 continue;
             };
             // `nums[k]`, `self.left`: bước không phải cả một biến nên không có tên để viết vào điều kiện
-            let name = match &tx.body.locals[step.index()].kind {
-                LocalKind::User { name, .. } | LocalKind::Arg(Some(name)) => {
-                    whole.then_some(name.as_str())
-                }
-                LocalKind::Arg(None) | LocalKind::Temp | LocalKind::Return => None,
-            };
+            let name = user_name(&tx.body.locals[step.index()].kind).filter(|_| whole);
             // điều kiện đã so bước với một hằng (`d > 0`) thì không nhắc lại
             if cs.iter().any(|c| {
                 matches!(&c.kind, ExprKind::Binary { lhs, rhs, .. }
@@ -829,44 +826,25 @@ fn deref_counter_hint(cond: &Expr) -> &'static str {
 /// vào một biến trước vòng. CHỈ đổi thông báo.
 fn written_len_hint(tx: &Tx<'_>, cond: &Expr) -> String {
     use gt_mir::StatementKind;
-    let mut work = vec![cond];
-    while let Some(e) = work.pop() {
-        match &e.kind {
-            ExprKind::Binary { lhs, rhs, .. } => work.extend([&**rhs, &**lhs]),
-            ExprKind::Unary { operand, .. } => work.push(operand),
-            ExprKind::Call { callee, args } if args.is_empty() => {
-                let ExprKind::Field {
-                    base,
-                    name: FieldName::Named(n),
-                } = &callee.kind
-                else {
-                    continue;
-                };
-                if n.name != "len" {
-                    continue;
-                }
-                let Some(l) = tx.local_of(base) else {
-                    continue;
-                };
-                let decl = &tx.body.locals[l.index()];
-                let name = match &decl.kind {
-                    LocalKind::User { name, .. } | LocalKind::Arg(Some(name)) => name,
-                    LocalKind::Arg(None) | LocalKind::Temp | LocalKind::Return => continue,
-                };
-                let written = matches!(decl.ty, gt_types::Ty::Ref(true, _))
-                    && tx.body.blocks.iter().flat_map(|bb| &bb.statements).any(|st| {
-                        matches!(&st.kind, StatementKind::Assign(p, _) if p.local == l && !p.projection.is_empty())
-                    });
-                if written {
-                    return format!(
-                        "; ghi phần tử qua `&!` hiện có thể làm bộ kiểm quên độ dài: đặt `n ≔ {name}.len();` trước vòng rồi so với `n`"
-                    );
-                }
-            }
-            _ => {}
-        }
-    }
-    String::new()
+    let written_name = |base: &Expr| {
+        let l = tx.local_of(base)?;
+        let decl = &tx.body.locals[l.index()];
+        let name = user_name(&decl.kind)?;
+        let written = matches!(decl.ty, gt_types::Ty::Ref(true, _))
+            && tx.body.blocks.iter().flat_map(|bb| &bb.statements).any(|st| {
+                matches!(&st.kind, StatementKind::Assign(p, _) if p.local == l && !p.projection.is_empty())
+            });
+        written.then_some(name)
+    };
+    method_calls(cond)
+        .into_iter()
+        .filter(|(_, method)| *method == "len")
+        .find_map(|(base, _)| written_name(base))
+        .map_or_else(String::new, |name| {
+            format!(
+                "; ghi phần tử qua `&!` hiện có thể làm bộ kiểm quên độ dài: đặt `n ≔ {name}.len();` trước vòng rồi so với `n`"
+            )
+        })
 }
 
 /// Tham số `&!` tới struct của thân: tên của nó.
@@ -1028,10 +1006,10 @@ fn bound_hint(tx: &mut Tx<'_>, cond: Option<&Expr>) -> &'static str {
     }
     let one_side = cs.iter().any(|c| {
         matches!(&c.kind, ExprKind::Binary {
-            op: BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge,
+            op,
             lhs,
             rhs,
-        } if tx.term(lhs).is_some() != tx.term(rhs).is_some())
+        } if is_order(*op) && tx.term(lhs).is_some() != tx.term(rhs).is_some())
     });
     if one_side {
         ". Một vế của phép so sánh quá phức tạp để theo dõi; nếu nó không đổi trong thân, đặt `m ≔ <vế đó>;` trước vòng rồi so với `m`"
@@ -2876,7 +2854,7 @@ pub fn check_termination_with(
                             li.node,
                             li.span,
                             "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string()
-                                + cond_hint_of(li.cond.as_ref())
+                                + li.cond.as_ref().map_or("", cond_hint)
                                 + bound_hint(&mut tx, li.cond.as_ref())
                                 + &inferred_hint(bound_shape_hint(li.cond.as_ref()), false)
                                 + li.cond.as_ref().map_or("", deref_counter_hint)

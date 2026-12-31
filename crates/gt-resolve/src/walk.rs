@@ -397,11 +397,12 @@ impl<'t> Walker<'t> {
                     Found::Hidden { .. } | Found::Missing => {
                         let site = self.site.clone();
                         let before = self.t.diags.len();
-                        let builtin = segs.get(1).map(String::as_str).filter(|s| {
-                            matches!(*s, "Vec" | "Arena" | "Text" | "Option" | "Result")
-                        });
-                        let hint = if let (true, Some(name)) = (n == "std", builtin) {
-                            format!("; kiểu này có sẵn, viết `{name}`, không có `std::`")
+                        let builtin = segs
+                            .get(1)
+                            .filter(|_| n == "std")
+                            .and_then(|s| crate::tables::builtin_not_in_std(s));
+                        let hint = if let Some(hint) = builtin {
+                            hint
                         } else if let Some(name) = segs
                             .get(1)
                             .filter(|name| n == "std" && self.t.is_prelude_fn(name))

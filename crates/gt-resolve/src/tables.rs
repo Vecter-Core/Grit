@@ -138,6 +138,12 @@ pub(crate) enum Want {
 }
 
 /// `std` chỉ có khi gói khai phụ thuộc; `gritc` chạy thẳng trên tệp thì không có.
+/// `std::Vec`…: kiểu có sẵn của ngôn ngữ, không nằm trong thư viện chuẩn.
+pub(crate) fn builtin_not_in_std(name: &str) -> Option<String> {
+    matches!(name, "Vec" | "Arena" | "Text" | "Option" | "Result")
+        .then(|| format!("; kiểu này có sẵn, viết `{name}`, không có `std::`"))
+}
+
 pub const MISSING_STD_HINT: &str = ": thư viện chuẩn chỉ có trong gói khai phụ thuộc `std` (`rig new` khai sẵn; gói chưa có thì `rig add <đường dẫn lib/std>`); `gritc` chạy thẳng trên tệp thì không có";
 
 impl Want {
@@ -1001,15 +1007,13 @@ impl Tables {
                     "; căn bậc hai là phương thức: `x.sqrt()`".to_string()
                 } else if path == "core" && self.is_prelude_fn(name) {
                     format!("; hàm này gọi không tiền tố: `{name}(…)`")
-                } else if path == "std"
-                    && matches!(
-                        name.as_str(),
-                        "Vec" | "Arena" | "Text" | "Option" | "Result"
-                    )
-                {
-                    format!("; kiểu này có sẵn, viết `{name}`, không có `std::`")
                 } else {
-                    String::new()
+                    let builtin = if path == "std" {
+                        builtin_not_in_std(name)
+                    } else {
+                        None
+                    };
+                    builtin.unwrap_or_default()
                 };
                 let path = path.to_string();
                 let hint = if how.is_empty() {
