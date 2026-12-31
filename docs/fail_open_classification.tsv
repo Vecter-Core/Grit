@@ -727,6 +727,7 @@ crates/gt-term/src/lib.rs	2399	is_some_and	AN TOÀN		Chỉ thêm lời nhắc h�
 crates/gt-term/src/flag_exit.rs	28	_ =>	AN TOÀN		Toán hạng, rvalue hay câu lệnh ngoài dạng được nhận cho None/xoá giá trị đã biết: không coi là biết, chỉ mất chính xác.	_ => None,
 crates/gt-term/src/flag_exit.rs	39	_ =>	AN TOÀN		Toán hạng, rvalue hay câu lệnh ngoài dạng được nhận cho None/xoá giá trị đã biết: không coi là biết, chỉ mất chính xác.	_ => None,
 crates/gt-term/src/flag_exit.rs	45	_ =>	AN TOÀN		Toán hạng, rvalue hay câu lệnh ngoài dạng được nhận cho None/xoá giá trị đã biết: không coi là biết, chỉ mất chính xác.	_ => {
+crates/gt-term/src/flag_exit.rs	90	is_none_or	AN TOÀN		Không tìm thấy vòng của đầu đã đi qua ⇒ is_none_or = true ⇒ coi là rơi vào giữa vòng ⇒ không chép, giữ cạnh cũ: chỉ làm từ chối thêm (FB-FLAGEXIT-2).	.any(|h| o != *h && self.loops.get(h).is_none_or(|l| l.contains(&o)))
 crates/gt-term/src/flag_exit.rs	53	_ =>	AN TOÀN		Toán hạng, rvalue hay câu lệnh ngoài dạng được nhận cho None/xoá giá trị đã biết: không coi là biết, chỉ mất chính xác.	_ => {}
 crates/gt-term/src/flag_exit.rs	179	_ =>	AN TOÀN		Toán hạng, rvalue hay câu lệnh ngoài dạng được nhận cho None/xoá giá trị đã biết: không coi là biết, chỉ mất chính xác.	_ => None,
 crates/gt-term/src/lib.rs	449	is_none_or	AN TOÀN		Không biết local thì coi là đổi được: ứng viên được giữ lại để M7 chứng minh, không tự nhận gì.	let mutable = |l: u32| body.locals.get(l as usize).is_none_or(|d| d.mutable);
