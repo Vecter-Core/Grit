@@ -8,6 +8,7 @@
 //! tại MỖI cạnh lùi phải chứng minh `v(x) < v(g)` và `0 ≤ v(g)` bằng chính bộ giải của M7 (`Prover`, cùng bộ vét cạn kiểm chứng).
 //! `⟳ x in a..b` / `⟳ x in &xs` hữu hạn và tự giảm nên không cần biến thể. Đệ quy: SCC của đồ thị gọi; mỗi hàm trong SCC đệ quy cần
 //! `↓` (hoặc `div`) và mỗi lời gọi trong SCC phải thoả `v_callee(đối số) < v_caller(tham số)` và `0 ≤ v_callee(đối số)`.
+mod copy_check;
 mod flag_exit;
 mod havoc;
 mod saturate;
@@ -1308,12 +1309,15 @@ fn ghost_need(info: &ProgInfo, key: &str) -> usize {
 
 /// ADR-M8-14: phân tích lại thân với mọi vòng `∨` của nó đã tách. `None` khi không tách được vòng nào. Không bỏ lượt này theo tổng số biến
 /// bóng của thân: vòng đứng trước vẫn đủ biến khi vòng đứng sau thiếu, và vòng thiếu biến vẫn có thể qua bằng ứng viên khác.
+/// Báo cáo của thân đã tách: (báo cáo, đầu vòng đã tách, đầu vòng mà phán quyết dùng được).
+type SplitReport = (BodyReport, BTreeSet<u32>, BTreeSet<u32>);
+
 fn split_report(
     b: &Body,
     or_loops: &BTreeSet<(String, u32)>,
     info: &ProgInfo,
     prover: &mut dyn Prover,
-) -> Option<(BodyReport, BTreeSet<u32>)> {
+) -> Option<SplitReport> {
     let mut body = b.clone();
     let mut heads = BTreeSet::new();
     for (_, head) in or_loops.iter().filter(|(k, _)| k == &b.key) {
@@ -1325,7 +1329,8 @@ fn split_report(
     if heads.is_empty() {
         return None;
     }
-    Some((analyze_body(&body, info, prover), heads))
+    let good = copy_check::faithful_heads(b, &body);
+    Some((analyze_body(&body, info, prover), heads, good))
 }
 
 /// Nghĩa vụ của M8: biến thể vòng lặp hoặc lời gọi đệ quy.
@@ -2963,8 +2968,8 @@ pub fn check_termination_with(
         }
     }
     let mut proved = drained;
-    let mut split_reports: BTreeMap<String, Option<(BodyReport, BTreeSet<u32>)>> = BTreeMap::new();
-    let mut flag_reports: BTreeMap<String, Option<(BodyReport, BTreeSet<u32>)>> = BTreeMap::new();
+    let mut split_reports: BTreeMap<String, Option<SplitReport>> = BTreeMap::new();
+    let mut flag_reports: BTreeMap<String, Option<SplitReport>> = BTreeMap::new();
     let mut havoc_reports: BTreeMap<String, Option<BodyReport>> = BTreeMap::new();
     let mut scaled_reports: BTreeMap<String, Option<BodyReport>> = BTreeMap::new();
     let mut saturate_reports: BTreeMap<String, Option<BodyReport>> = BTreeMap::new();
@@ -3004,15 +3009,16 @@ pub fn check_termination_with(
             let rep = split_reports
                 .entry(key.clone())
                 .or_insert_with(|| split_report(b, &or_loops, &info, prover));
-            ok = matches!(rep, Some((r, _)) if all_discharged(r, *head, *inferred));
+            ok = matches!(rep, Some((r, _, good)) if good.contains(head) && all_discharged(r, *head, *inferred));
         }
         // ADR-M8-28: CHỈ khi vẫn thất bại: chứng minh lại với các đường đặt cờ đã rời vòng. Một lượt cho cả thân.
         if !ok && let Some(b) = bodies.iter().find(|b| &b.key == key) {
             let rep = flag_reports.entry(key.clone()).or_insert_with(|| {
                 let (body, heads) = flag_exit::leave_by_flag(b)?;
-                Some((analyze_body(&body, &info, prover), heads))
+                let good = copy_check::faithful_heads(b, &body);
+                Some((analyze_body(&body, &info, prover), heads, good))
             });
-            ok = matches!(rep, Some((r, heads)) if heads.contains(head) && all_discharged(r, *head, *inferred));
+            ok = matches!(rep, Some((r, heads, good)) if heads.contains(head) && good.contains(head) && all_discharged(r, *head, *inferred));
         }
         // ADR-M8-35: CHỈ khi vẫn thất bại: mượn `&!` chỉ sống trong một lời gọi thì quên tại chỗ gọi thay vì bỏ theo dõi cả hàm.
         if !ok
@@ -3097,7 +3103,7 @@ pub fn check_termination_with(
                 "không chứng minh được biến thể `↓` luôn ≥ 0 và giảm ít nhất 1 qua mỗi vòng; bước giảm cần cận dưới ≥ 1 thấy được ở đây: hằng, `⊳ d > 0`, `⊲ result > 0` của hàm được gọi, hoặc nhánh `⎇ d > 0`"
                     .to_string();
             if or_loops.contains(&(key.clone(), *head)) {
-                if matches!(split_reports.get(key), Some(Some((_, heads))) if heads.contains(head))
+                if matches!(split_reports.get(key), Some(Some((_, heads, _))) if heads.contains(head))
                 {
                     msg.push_str("; điều kiện dùng `∨`, đã thử chứng minh riêng cho từng đường vào thân: mọi đường đều phải làm `↓` giảm, hoặc tách thành hai vòng nối tiếp");
                 } else {

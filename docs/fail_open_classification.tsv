@@ -797,3 +797,18 @@ crates/gt-term/src/lib.rs	2341	_ =>	AN TOÀN		Chỉ chọn lời nhắc, hoặc 
 crates/gt-term/src/lib.rs	2489	_ =>	AN TOÀN		Chỉ chọn lời nhắc, hoặc chỉ đoán thêm ứng viên biến thể vẫn phải qua đủ kiểm tra (ADR-M8-36); không đổi điều kiện nhận	_ => {}
 crates/gt-term/src/lib.rs	3061	is_some_and	AN TOÀN		Chỉ chọn lời nhắc, hoặc chỉ đoán thêm ứng viên biến thể vẫn phải qua đủ kiểm tra (ADR-M8-36); không đổi điều kiện nhận	.is_some_and(|x| x.source.node == node)
 crates/gt-term/src/scaled.rs	18	_ =>	AN TOÀN		ADR-M8-36: không có thừa số hằng thì không thêm sự kiện (fail-closed)	_ => return None,
+crates/gt-term/src/copy_check.rs	41	unwrap_or	AN TOÀN		ADR-M8-39: biến vắng trong bảng đổi tên nghĩa là chưa đổi tên, tức chính nó; mọi phép ghi làm mất bản chính đều ghi vào bảng.	s.held.get(&l).copied().unwrap_or(Some(l))
+crates/gt-term/src/copy_check.rs	65	_ =>	AN TOÀN		ADR-M8-39: dạng còn lại phải bằng nhau tuyệt đối hoặc bị bác (trả false).	_ => false,
+crates/gt-term/src/copy_check.rs	68	_ =>	AN TOÀN		ADR-M8-39: dạng còn lại phải bằng nhau tuyệt đối hoặc bị bác (trả false).	_ => a == b,
+crates/gt-term/src/copy_check.rs	120	_ =>	AN TOÀN		ADR-M8-39: dạng còn lại phải bằng nhau tuyệt đối hoặc bị bác (trả false).	_ => false,
+crates/gt-term/src/copy_check.rs	143	_ =>	AN TOÀN		ADR-M8-39: dạng còn lại phải bằng nhau tuyệt đối hoặc bị bác (trả false).	_ => false,
+crates/gt-term/src/copy_check.rs	153	_ =>	AN TOÀN		ADR-M8-39: không nhận ra dạng thì không biết giá trị; SwitchInt khi đó phải giữ nguyên, nếu không thì bác.	_ => None,
+crates/gt-term/src/copy_check.rs	167	_ =>	AN TOÀN		ADR-M8-39: không nhận ra dạng thì không biết giá trị; SwitchInt khi đó phải giữ nguyên, nếu không thì bác.	_ => None,
+crates/gt-term/src/copy_check.rs	186	_ =>	AN TOÀN		ADR-M8-39: dạng còn lại phải bằng nhau tuyệt đối hoặc bị bác (trả false).	_ => false,
+crates/gt-term/src/copy_check.rs	271	_ =>	AN TOÀN		ADR-M8-39: dạng còn lại phải bằng nhau tuyệt đối hoặc bị bác (trả false).	_ => c == d,
+crates/gt-term/src/copy_check.rs	279	_ =>	AN TOÀN		ADR-M8-39: không nhận ra dạng thì không biết giá trị; SwitchInt khi đó phải giữ nguyên, nếu không thì bác.	_ => None,
+crates/gt-term/src/copy_check.rs	297	_ =>	AN TOÀN		ADR-M8-39: không nhận ra dạng thì không biết giá trị; SwitchInt khi đó phải giữ nguyên, nếu không thì bác.	_ => None,
+crates/gt-term/src/copy_check.rs	333	_ =>	AN TOÀN		ADR-M8-39: dạng còn lại phải bằng nhau tuyệt đối hoặc bị bác (trả false).	_ => false,
+crates/gt-term/src/copy_check.rs	450	is_some_and	AN TOÀN		ADR-M8-39: khối không có gốc là khối không tới được trong thân mới; đầu vòng không tới được bị chặn qua các bản chép của nó.	let inside = |x: usize| origin[x].is_some_and(|o| body.contains(&o));
+crates/gt-term/src/copy_check.rs	452	is_some_and	AN TOÀN		ADR-M8-39: khối không có gốc là khối không tới được trong thân mới; đầu vòng không tới được bị chặn qua các bản chép của nó.	if origin.get(h).copied().flatten().is_some_and(|o| o != h) {
+crates/gt-term/src/copy_check.rs	523	unwrap_or_default	AN TOÀN		ADR-M8-39: mô phỏng thất bại cho tập đầu rỗng, nên không phán quyết nào của thân viết lại được đọc.	.unwrap_or_default()
