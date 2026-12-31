@@ -36,6 +36,9 @@ fn surviving_mutants_of_the_analysis_change_a_verdict() {
             .collect();
         got.sort_unstable();
         assert_eq!(got, want, "{}\n{all}", path.display());
+        // `gritc` sập không in mã nào: tệp kỳ vọng rỗng phải phân biệt được với sập
+        let exit = i32::from(want.iter().any(|c| c.starts_with('E')));
+        assert_eq!(out.status.code(), Some(exit), "{}\n{all}", path.display());
         seen += 1;
     }
     assert_eq!(seen, 7);
