@@ -243,3 +243,38 @@ fn one_mistake_is_not_reported_again_by_its_consequences() {
     let out = common::one("ƒ f() ! ∅ { 1u8 + true; }\nƒ g() ! ∅ { x ≔ Option::None; }");
     assert_eq!(common::codes(&out).len(), 2, "{:?}", common::show(&out));
 }
+
+#[test]
+fn hints_name_only_what_is_really_there() {
+    // gốc `h` là `&`, chỉ trường của nó là `&!`: không được nói `h` đã là `&!`
+    let out = one("▢ H<'a> { r: &!'a [u8] }\nƒ k(b: &![u8]) ! ∅ { }\nƒ f(h: &H) ! ∅ { k(&!h.r); }");
+    assert!(
+        !out.report
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("`h` đã là")),
+        "{:?}",
+        show(&out)
+    );
+    let out = one("▢ S { x: u8 }\nƒ g(s: &!S) ! ∅ { }\n⊐ S { ƒ m(&!self) ! ∅ { g(&!self); } }");
+    says_nothing_of(&out, "μself");
+    // `Vec` của người dùng không duyệt được như `Vec` có sẵn
+    let out = one("▢ Vec<T> { a: T }\nƒ g(v: Vec<u8>) ! ∅ { ⟳ x in v { } }");
+    says_nothing_of(&out, "duyệt `Vec`");
+    says(
+        "ƒ g(v: &Vec<u8>) ! ∅ { ⟳ x in v { } }",
+        "E0301",
+        &["duyệt `Vec`"],
+    );
+}
+
+fn says_nothing_of(out: &gt_types::TypesOutput, part: &str) {
+    assert!(
+        !out.report
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains(part)),
+        "thừa `{part}`: {:?}",
+        show(out)
+    );
+}
