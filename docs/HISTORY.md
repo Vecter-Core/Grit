@@ -1474,3 +1474,7 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - Con sống chạy lại bằng `tools/mut.py` (tự động) trên `b6c3e7d6`, bộ nhanh: 48 đột biến ở các dòng đó, 18 bị giết, 30 sống (đủ gt-term đang chạy lúc ghi). Ở `scaled.rs`/`saturate.rs` các con sống theo đọc mã là bỏ sớm vòng duyệt, đổi tên biến tạm hoặc điều kiện trùng với hình MIR (chưa chứng minh bằng test).
 - Thêm ca kiểu trỏ lại chính nó (`Node { next: Option<&Node> }`): giết `havoc.rs` dòng 24 (tràn ngăn xếp) và 25 (bác oan), kiểm bằng cách cấy tay.
 - Phân loại con sống `scaled.rs`/`saturate.rs` (cấy tay): dòng `scaled.rs` 67 và ba biến thể của 69 cho phán quyết y hệt bản gốc trên 16 chương trình nhắm đích ghi là trường, tuple, mảng, tham chiếu; riêng 69 `if false` fuzz thêm 4000 chương trình (`hfuzz.py`, seed 700000, heap + struct): nhận đúng tập bản gốc nhận, 0 ca nhận sai. Không thêm test vì chưa có chương trình phân biệt được. Các con còn lại (`changed`, cờ `mutable`, đổi tên biến tạm, `continue`→`break`) theo đọc mã chỉ đổi phạm vi viết lại hoặc không đổi gì (chưa chứng minh bằng test).
+
+## 2026-12-31 — kết quả đột biến `havoc.rs`/`scaled.rs`/`saturate.rs`, pha đủ gt-term
+
+- Nguồn: `tools/mut.py` (tự động), trên `b6c3e7d6`, lệnh đủ gt-term + corpus_e2e. Trong 30 đột biến sống ở pha bộ nhanh: 27 đã chạy đủ bộ, cả 27 vẫn sống (bộ oracle không giết thêm con nào); 3 đột biến `saturate.rs` dòng 79 (`condition → true`/`false`/phủ định) CHƯA KIỂM vì lượt chạy chạm trần 10 giờ (rc 124).
