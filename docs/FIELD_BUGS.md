@@ -2042,3 +2042,10 @@ Phía an toàn (bác), không phải lỗi soundness. Gặp ở fuzz đệ quy q
 ⊐ Visit for B { ƒ visit(&self, d: u64) → u64 ! ∅ ↓ d { ⎇ d == 0u64 { self.k } ⇝ { both(self, &A { k: 1u64 }, 3u64, d - 1u64) } } }
 ƒ main() → u64 ! ∅ { both(&B { k: 1u64 }, &B { k: 2u64 }, 5u64, 9u64) }
 ```
+
+## FB-FLAGEXIT-2 — vòng trong có cờ chạy mãi mà `check` xanh (2026-12-31, đã sửa; lọt từ ADR-M8-28)
+`⟳ i < n ∧ ¬done { μd ≔ false; ⟳ k < n ∧ ¬d { done ← j < n; ⎇ m == 77u64 { k ← k + 1u64; ⊡; } ⎇ m == 88u64 { d ← true; ⊡; } done ← true; } i ← i + 1u64; }`
+với `f(3, 0)` được `gritc check` xanh và không dừng. Gốc: phép viết lại cờ chép đường sau `done ← true` của vòng ngoài đi qua đầu vòng trong, rồi khi mất
+giá trị cờ thì rơi lại vào GIỮA thân vòng trong gốc. Chu trình đó không chạm đầu vòng trong gốc nên không bị đòi biến thể, còn vòng trong được phán
+quyết trên chính thân đã viết lại. Sửa (`gt-term/flag_exit.rs`): đã chép đầu một vòng khác thì không được rơi vào giữa vòng đó; không chép được thì giữ
+cạnh cũ, nên chỉ làm từ chối thêm. Test: `gt-term/tests/flag_exit_inner.rs`.

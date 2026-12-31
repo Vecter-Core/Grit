@@ -35,11 +35,26 @@ const LEAVE: &str = "⎇ m == 88u64 { d ← true; ⊡; }";
 #[test]
 fn an_inner_cycle_through_copied_blocks_is_not_accepted() {
     let cases = [
-        ("k < n ∧ ¬d", format!("done ← j < n; {STEP} {LEAVE} done ← true;")),
-        ("¬d ∧ k < n", format!("done ← j < n; {STEP} {LEAVE} done ← true;")),
-        ("k < n ∧ ¬d", format!("{LEAVE} done ← j < n; {STEP} done ← true;")),
-        ("k < n ∧ ¬d", format!("done ← j < n; {LEAVE} {STEP} done ← true;")),
-        ("k < n", format!("⎇ d {{ ⊠; }} done ← j < n; {STEP} {LEAVE} done ← true;")),
+        (
+            "k < n ∧ ¬d",
+            format!("done ← j < n; {STEP} {LEAVE} done ← true;"),
+        ),
+        (
+            "¬d ∧ k < n",
+            format!("done ← j < n; {STEP} {LEAVE} done ← true;"),
+        ),
+        (
+            "k < n ∧ ¬d",
+            format!("{LEAVE} done ← j < n; {STEP} done ← true;"),
+        ),
+        (
+            "k < n ∧ ¬d",
+            format!("done ← j < n; {LEAVE} {STEP} done ← true;"),
+        ),
+        (
+            "k < n",
+            format!("⎇ d {{ ⊠; }} done ← j < n; {STEP} {LEAVE} done ← true;"),
+        ),
     ];
     for (cond, inner) in cases {
         let src = nested(cond, &inner);
