@@ -295,12 +295,30 @@ impl<'e, 'a> Checker<'e, 'a> {
                 self.vec_index_for_write(operand);
                 if self.is_place(operand) && !self.place_mutable(operand) {
                     let n = self.place_name(operand);
-                    self.immutable_err(
-                        operand,
-                        format!(
-                            "mượn duy nhất `&!` một chỗ bất biến `{n}` (D5): khai báo bằng `μ`"
-                        ),
-                    );
+                    // đã là `&!`: thêm `μ` không chữa được gì, chỉ cần bỏ `&!` (không kèm gợi ý sửa tự động)
+                    // chỉ khi mượn chính tên đó: với `&!h.r` thì `n` là gốc `h`, gốc ấy chưa chắc là `&!`
+                    let named = matches!(operand.kind, ExprKind::Path(_));
+                    if named && matches!(self.infer.resolve(&t), Ty::Ref(true, _)) {
+                        // `μself` không viết được
+                        let own = if n == "self" {
+                            String::new()
+                        } else {
+                            format!("; hàm cần sửa chính `{n}` thì khai `μ{n}`")
+                        };
+                        self.err(
+                            "E0308",
+                            operand.id,
+                            operand.span,
+                            format!("`{n}` đã là `&!`: truyền thẳng `{n}`, không viết `&!{n}` (chỗ chỉ đọc thì viết `&*{n}`{own})"),
+                        );
+                    } else {
+                        self.immutable_err(
+                            operand,
+                            format!(
+                                "mượn duy nhất `&!` một chỗ bất biến `{n}` (D5): khai báo bằng `μ`"
+                            ),
+                        );
+                    }
                 }
                 Ty::Ref(true, Box::new(t))
             }
@@ -1175,11 +1193,20 @@ impl<'e, 'a> Checker<'e, 'a> {
         Some(d) == self.lang(Lang::Range) || Some(d) == self.lang(Lang::RangeInclusive)
     }
 
+    /// `Vec` có sẵn (sau mọi lớp tham chiếu), không phải struct người dùng đặt tên `Vec`.
+    fn is_builtin_vec(&mut self, t: &Ty) -> bool {
+        let mut t = self.infer.resolve(t);
+        while let Ty::Ref(_, inner) = t {
+            t = *inner;
+        }
+        matches!(t, Ty::Adt(d, _) if self.env.db.adts.get(&d).and_then(|a| a.lang) == Some(Lang::Vec))
+    }
+
     fn not_iterable(&mut self, t: &Ty, iter: &Expr) -> Ty {
         let s = self.show(t);
         let hint = if s.starts_with("&&") {
             " (giá trị sau `&` đã là tham chiếu: bỏ `&`)"
-        } else if s.trim_start_matches(['&', '!']).starts_with("Vec<") {
+        } else if self.is_builtin_vec(t) {
             " (duyệt `Vec` theo chỉ số: `⟳ i in 0usize..v.len() { … v[i] … }`)"
         } else {
             ""

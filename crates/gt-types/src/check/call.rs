@@ -634,7 +634,12 @@ impl<'e, 'a> Checker<'e, 'a> {
                 }
                 if params.len() != args.len() {
                     // `Vec::new()` kiểu Rust: hàm dựng của std cần Arena
-                    let arena = if args.is_empty() && needs_arena(callee) {
+                    // chỉ khi hàm thật sự đòi `&Arena`: người dùng có thể khai `Vec`/`HashMap` riêng
+                    let takes_arena = params.iter().any(|p| {
+                        matches!(p, Ty::Ref(_, inner) if matches!(&**inner, Ty::Adt(d, _)
+                            if self.env.db.adts.get(d).and_then(|a| a.lang) == Some(Lang::Arena)))
+                    });
+                    let arena = if args.is_empty() && needs_arena(callee) && takes_arena {
                         "; bộ nhớ lấy từ Arena: `μar ≔ Arena::new(); μv ≔ Vec::new(&ar);`"
                     } else {
                         ""

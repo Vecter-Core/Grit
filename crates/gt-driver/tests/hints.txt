@@ -1073,3 +1073,21 @@ xét bằng cách viết `⌥ o
 ƒ f(o: Option<u8>) → u8 ! ∅ { o.expect("x") }
 --- fix
 ƒ f(o: Option<u8>) → u8 ! ∅ { ⌥ o { Some(v) ↦ v, None ↦ 0u8, } }
+=== eq_in_condition
+so sánh bằng viết `a == b`
+--- bad
+ƒ f(x: u8) → u8 ! ∅ { ⎇ x ≔ 1u8 { 1u8 } ⇝ { 0u8 } }
+--- fix
+ƒ f(x: u8) → u8 ! ∅ { ⎇ x == 1u8 { 1u8 } ⇝ { 0u8 } }
+=== else_value_block
+nhánh ngược lại viết `⇝`
+--- bad
+ƒ f(a: bool) → u8 ! ∅ { ⎇ a { 1u8 } else { 0u8 } }
+--- fix
+ƒ f(a: bool) → u8 ! ∅ { ⎇ a { 1u8 } ⇝ { 0u8 } }
+=== borrow_mut_twice
+truyền thẳng, bỏ `&!`
+--- bad
+ƒ g(b: &![u8]) ! ∅ { } ƒ f(a: &![u8]) ! ∅ { g(&!a); }
+--- fix
+ƒ g(b: &![u8]) ! ∅ { } ƒ f(a: &![u8]) ! ∅ { g(a); }

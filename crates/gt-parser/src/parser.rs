@@ -348,8 +348,8 @@ impl Parser {
         }
     }
 
-    /// `name!` viết liền như lời gọi macro của Rust (`ƒ assert ! ∅` chỉ là thiếu `()`).
-    fn macro_call(&self, previous: &[Token], name: &str) -> bool {
+    /// `name` viết liền token hiện tại (`assert!`, `b'a'` của Rust); `ƒ assert ! ∅` chỉ là thiếu `()`.
+    fn glued(&self, previous: &[Token], name: &str) -> bool {
         match previous.last() {
             Some(Token {
                 kind: TokenKind::Ident(w),
@@ -422,7 +422,11 @@ impl Parser {
                     _ => None,
                 })
                 .unwrap_or(false);
-            let hint = if looped {
+            // `mẫu(x) ≔ e` mới chắc là thói quen `if let`; `x ≔ 1` thường là gõ nhầm `==`
+            let pattern = matches!(previous.last().map(|t| &t.kind), Some(RParen));
+            let hint = if !pattern {
+                "so sánh bằng viết `a == b`; muốn khớp mẫu thì viết `⌥ x { … }`"
+            } else if looped {
                 r"không có `while let`: viết `⟳ { ⌥ x { Some(v) ↦ { … }, _ ↦ { ⊠; } } }` và khai `! {div}` (`\loop`, `\match`)"
             } else {
                 r"không có `if let`: viết `⌥ x { Some(v) ↦ { … }, _ ↦ { } }` (`\match`)"
@@ -444,10 +448,10 @@ impl Parser {
             return self.error_at(self.span_here(), format!("gặp {found}: {hint}"));
         }
         let hint = match self.tok() {
-            Bang if matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "vec") => {
+            Bang if self.glued(previous, "vec") => {
                 "không có `vec!`: dùng mảng `[a, b]` nếu độ dài cố định, hoặc `Vec::new(&ar)` rồi `push`"
             }
-            Bang if matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "println") => {
+            Bang if self.glued(previous, "println") => {
                 r#"thay `println!` bằng `out.write_str("x\n");` với quyền Out và hiệu ứng io"#
             }
             Ident(word) if what.starts_with("item") => match word.as_str() {
@@ -468,13 +472,13 @@ impl Parser {
                 _ => "",
             },
             Semi if what.starts_with("item") || what == "biểu thức" => "bỏ `;` thừa",
-            Bang if self.macro_call(previous, "assert") => {
+            Bang if self.glued(previous, "assert") => {
                 "không có `assert!`: viết điều kiện vào `⊳`/`⊲` của hàm, hoặc `⎇ ¬c { core::exit(1u32) }` (khai `! {div}`)"
             }
-            Bang if self.macro_call(previous, "format") => {
+            Bang if self.glued(previous, "format") => {
                 r#"không có `format!`: viết từng phần ra bằng `out.write_str("x");` và `out.write_u64(n)`"#
             }
-            CharLit(_) if matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "b") => {
+            CharLit(_) if self.glued(previous, "b") => {
                 "không có `b'a'`: viết số byte, ví dụ `97u8`"
             }
             Ident(i)
@@ -482,6 +486,14 @@ impl Parser {
                     && matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "else") =>
             {
                 r"nhánh ngược lại viết `⇝` (`\else`): `⎇ a { … } ⇝ ⎇ b { … } ⇝ { … }`"
+            }
+            // `} else { e }`: `else {` đã được đọc như đầu một giá trị struct
+            _ if (what == "tên trường"
+                && matches!(previous, [.., Token { kind: Ident(w), .. }, Token { kind: LBrace, .. }] if w == "else"))
+                || (what == "`:`"
+                    && matches!(previous, [.., Token { kind: Ident(w), .. }, Token { kind: LBrace, .. }, Token { kind: Ident(_), .. }] if w == "else")) =>
+            {
+                r"nhánh ngược lại viết `⇝` (`\else`): `⎇ a { … } ⇝ { … }`"
             }
             _ if what == "`:`"
                 && matches!(previous, [.., Token { kind: Ident(w), .. }, Token { kind: LBrace, .. }, Token { kind: Ident(_), .. }] if w == "loop") =>
@@ -491,11 +503,13 @@ impl Parser {
             Ident(w) if w == "else" => r"nhánh ngược lại viết `⇝` (`\else`): `⎇ a { … } ⇝ { … }`",
             // chỉ trong đầu vòng `⟳`: `⎇ x in xs` là phép thử phần tử, không phải vòng
             KwIn if what == "`{`"
-                && previous
-                    .iter()
-                    .rev()
-                    .find(|t| matches!(t.kind, KwIf | LoopSym | LBrace | Semi))
-                    .is_some_and(|t| t.kind == LoopSym) =>
+                && matches!(
+                    previous
+                        .iter()
+                        .rev()
+                        .find(|t| !matches!(t.kind, Ident(_) | Comma | LParen | RParen | Borrow)),
+                    Some(Token { kind: LoopSym, .. })
+                ) =>
             {
                 r"`⟳` chỉ nhận một tên trước `in`: viết `⟳ i in 0usize..xs.len() { x ≔ xs[i]; … }`"
             }
