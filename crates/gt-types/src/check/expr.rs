@@ -295,12 +295,22 @@ impl<'e, 'a> Checker<'e, 'a> {
                 self.vec_index_for_write(operand);
                 if self.is_place(operand) && !self.place_mutable(operand) {
                     let n = self.place_name(operand);
-                    self.immutable_err(
-                        operand,
-                        format!(
-                            "mượn duy nhất `&!` một chỗ bất biến `{n}` (D5): khai báo bằng `μ`"
-                        ),
-                    );
+                    // đã là `&!`: thêm `μ` không chữa được gì, chỉ cần bỏ `&!` (không kèm gợi ý sửa tự động)
+                    if matches!(self.infer.resolve(&t), Ty::Ref(true, _)) {
+                        self.err(
+                            "E0308",
+                            operand.id,
+                            operand.span,
+                            format!("`{n}` đã là `&!`: truyền thẳng `{n}`, không viết `&!{n}` (chỗ chỉ đọc thì viết `&*{n}`)"),
+                        );
+                    } else {
+                        self.immutable_err(
+                            operand,
+                            format!(
+                                "mượn duy nhất `&!` một chỗ bất biến `{n}` (D5): khai báo bằng `μ`"
+                            ),
+                        );
+                    }
                 }
                 Ty::Ref(true, Box::new(t))
             }

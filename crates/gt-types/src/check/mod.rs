@@ -524,7 +524,11 @@ impl<'e, 'a> Checker<'e, 'a> {
             // `&!T` ở chỗ cần `&T`: chỉ khác quyền ghi thì chỉ cần mượn lại chỉ đọc
             let reborrow = matches!((&a, &b), (Ty::Ref(true, x), Ty::Ref(false, y))
                 if x == y || matches!(**y, Ty::Infer(_)));
-            let hint = if reborrow {
+            // `&!x` khi `x` đã là `&!T`: thêm một lớp mượn thừa
+            let twice = matches!((&a, &b), (Ty::Ref(true, x), Ty::Ref(true, _)) if **x == b);
+            let hint = if twice {
+                "; giá trị đã là `&!`: truyền thẳng, bỏ `&!` phía trước, ví dụ `f(x)`"
+            } else if reborrow {
                 "; mượn lại chỉ đọc bằng `&*`, ví dụ `&*x`"
             } else if self.no_ref_hint {
                 ""

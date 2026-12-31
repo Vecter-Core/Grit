@@ -1085,3 +1085,9 @@ nhánh ngược lại viết `⇝`
 ƒ f(a: bool) → u8 ! ∅ { ⎇ a { 1u8 } else { 0u8 } }
 --- fix
 ƒ f(a: bool) → u8 ! ∅ { ⎇ a { 1u8 } ⇝ { 0u8 } }
+=== borrow_mut_twice
+truyền thẳng, bỏ `&!`
+--- bad
+ƒ g(b: &![u8]) ! ∅ { } ƒ f(a: &![u8]) ! ∅ { g(&!a); }
+--- fix
+ƒ g(b: &![u8]) ! ∅ { } ƒ f(a: &![u8]) ! ∅ { g(a); }
