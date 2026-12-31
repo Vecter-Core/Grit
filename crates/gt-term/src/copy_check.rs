@@ -441,6 +441,12 @@ fn loop_of(succ: &[Vec<usize>], h: usize) -> BTreeSet<usize> {
 fn proofs_carry_over(old: &Body, new: &Body, origin: &[Option<usize>]) -> BTreeSet<u32> {
     let old_succ = successors(old);
     let succ = successors(new);
+    let mut pred = vec![Vec::new(); succ.len()];
+    for (x, next) in succ.iter().enumerate() {
+        for &y in next {
+            pred[y].push(x);
+        }
+    }
     let loops: BTreeMap<usize, BTreeSet<usize>> = old
         .loops
         .iter()
@@ -452,9 +458,13 @@ fn proofs_carry_over(old: &Body, new: &Body, origin: &[Option<usize>]) -> BTreeS
         if origin.get(h).copied().flatten().is_some_and(|o| o != h) {
             return false;
         }
-        let cycles_ok = (0..succ.len()).filter(|&x| x != h && inside(x)).all(|x| {
-            let keep = |y: usize| y != h && inside(y);
-            // thành phần liên thông mạnh của `x` trong `R − h`
+        // mỗi thành phần liên thông mạnh của `R − h` chỉ tính một lần
+        let keep = |y: usize| y != h && inside(y);
+        let mut done = BTreeSet::new();
+        let cycles_ok = (0..succ.len()).filter(|&x| keep(x)).all(|x| {
+            if done.contains(&x) {
+                return true;
+            }
             let ahead: BTreeSet<usize> = succ[x]
                 .iter()
                 .flat_map(|&s| reach(&succ, s, &keep))
@@ -462,12 +472,9 @@ fn proofs_carry_over(old: &Body, new: &Body, origin: &[Option<usize>]) -> BTreeS
             if !ahead.contains(&x) {
                 return true;
             }
-            let ring: BTreeSet<usize> = ahead
-                .iter()
-                .copied()
-                .filter(|&y| reach(&succ, y, &keep).contains(&x))
-                .filter_map(|y| origin[y])
-                .collect();
+            let behind = reach(&pred, x, &|y| y == x || ahead.contains(&y));
+            let ring: BTreeSet<usize> = behind.iter().filter_map(|&y| origin[y]).collect();
+            done.extend(behind);
             loops
                 .iter()
                 .any(|(&h2, sub)| h2 != h && sub.len() < body.len() && ring.is_subset(sub))
