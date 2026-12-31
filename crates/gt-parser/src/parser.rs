@@ -422,7 +422,11 @@ impl Parser {
                     _ => None,
                 })
                 .unwrap_or(false);
-            let hint = if looped {
+            // `mẫu(x) ≔ e` mới chắc là thói quen `if let`; `x ≔ 1` thường là gõ nhầm `==`
+            let pattern = matches!(previous.last().map(|t| &t.kind), Some(RParen));
+            let hint = if !pattern {
+                "so sánh bằng viết `a == b`; muốn khớp mẫu thì viết `⌥ x { … }`"
+            } else if looped {
                 r"không có `while let`: viết `⟳ { ⌥ x { Some(v) ↦ { … }, _ ↦ { ⊠; } } }` và khai `! {div}` (`\loop`, `\match`)"
             } else {
                 r"không có `if let`: viết `⌥ x { Some(v) ↦ { … }, _ ↦ { } }` (`\match`)"
@@ -444,10 +448,10 @@ impl Parser {
             return self.error_at(self.span_here(), format!("gặp {found}: {hint}"));
         }
         let hint = match self.tok() {
-            Bang if matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "vec") => {
+            Bang if self.macro_call(previous, "vec") => {
                 "không có `vec!`: dùng mảng `[a, b]` nếu độ dài cố định, hoặc `Vec::new(&ar)` rồi `push`"
             }
-            Bang if matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "println") => {
+            Bang if self.macro_call(previous, "println") => {
                 r#"thay `println!` bằng `out.write_str("x\n");` với quyền Out và hiệu ứng io"#
             }
             Ident(word) if what.starts_with("item") => match word.as_str() {

@@ -1073,3 +1073,9 @@ xét bằng cách viết `⌥ o
 ƒ f(o: Option<u8>) → u8 ! ∅ { o.expect("x") }
 --- fix
 ƒ f(o: Option<u8>) → u8 ! ∅ { ⌥ o { Some(v) ↦ v, None ↦ 0u8, } }
+=== eq_in_condition
+so sánh bằng viết `a == b`
+--- bad
+ƒ f(x: u8) → u8 ! ∅ { ⎇ x ≔ 1u8 { 1u8 } ⇝ { 0u8 } }
+--- fix
+ƒ f(x: u8) → u8 ! ∅ { ⎇ x == 1u8 { 1u8 } ⇝ { 0u8 } }
