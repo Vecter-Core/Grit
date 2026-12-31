@@ -2100,3 +2100,13 @@ Giả định: phép nhân abort khi tràn (không `*%`, `*|`); kiểu không d�
 Giả định duy nhất: đó là định nghĩa của `+^` không dấu, `MAX` theo độ rộng kiểu (usize 64 bit, `semantics.md` §1). Chỉ thêm rẽ nhánh, không bỏ đường chạy nào. Kiểu có dấu, `-^`, `*^` không đụng tới.
 
 **Đo.** `saturating_step.rs` giữ ca phải bác (bước 0, `<=` tới cận trên, có dấu, `-^`, bước bị ghi qua tham chiếu). Bộ sinh chương trình u8: 8.000 chương trình, 485 được nhận mới so với bản trước, không vòng nào treo; lỗi cài (đảo hai nhánh) cho 33 ca treo trên 1.500.
+
+
+## ADR-M8-39 — bộ soát độc lập cho các phép viết lại chép khối (2026-12-31; lệnh coordinator: ít mã phải tin hơn)
+**Vấn đề:** ADR-M8-14 và 28 phán quyết trên một thân MIR đã viết lại. Lỗi trong mã viết lại có thể thành nhận sai, và không gì kiểm riêng nó.
+**Quyết định:** `gt-term/copy_check.rs` nhận thân trước và thân sau, không gọi hàm nào của mã viết lại. Nó mô phỏng song song hai thân (bản sau chỉ được chép
+khối, đổi tạm sang biến cùng khai báo, và biến `SwitchInt` đã biết cờ thành `Goto`), rồi trả các đầu vòng cũ mà phán quyết trên thân sau dùng được: mọi chu
+trình bỏ đầu vòng nằm trong một vòng con, và mọi cạnh về đầu vòng từ khối đầu vòng tới được đều bị đầu vòng thống trị. gt-term chỉ đọc phán quyết của các đầu đó.
+**Đúng đắn:** bộ soát chỉ bỏ bớt đầu vòng, nên chỉ làm từ chối thêm.
+**Tìm thấy:** ADR-M8-28 chép đường đặt cờ đi vào giữa vòng trong, nhận chương trình không dừng (FB-FLAGEXIT-2, đã sửa ngay tại phép viết lại). Bộ soát là\nlớp thứ hai cho cùng loại lỗi.\n**Đo:** trên chồng core, 40.000 chương trình sinh và 2.261 tệp không đổi mã thoát, tổng thời gian `check` không tăng. Cài 15 lỗi vào mã viết lại: 12 lỗi bị\nbộ soát bắt khi chương trình chạm tới, 3 lỗi còn lại không đổi tính đúng (biến tạm và đích lời gọi không bao giờ được dùng lại; chuỗi chép đã cấm chu trình).
+**Chưa soát:** `reread`, `havoc`, `scaled`, `saturate`, `drain` (không phải bản chép khối).
