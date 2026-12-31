@@ -13,6 +13,8 @@ const HDR: &str = "▢ P { len: usize, pos: usize, step: usize }
 ƒ at(p: &!P) → &!usize ! ∅ { &!p.pos }
 ƒ wrap<'a>(p: &!'a P) → H<'a> ! ∅ { H { r: p } }
 ƒ with(p: &!P, x: usize) ! ∅ { p.pos ← x; }
+▢ B<T> { t: T }
+ƒ keep<'a>(p: &!'a P) → B<&!'a P> ! ∅ { B { t: p } }
 ";
 
 fn accepted(f: &str) -> bool {
@@ -64,6 +66,8 @@ fn nothing_is_assumed_about_the_callee() {
         // tham chiếu sống lâu hơn lời gọi
         "ƒ f(p: &!P) ! ∅ { q ≔ at(p); ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; *q ← 0usize; } }",
         "ƒ f(p: &!P) ! ∅ { x ≔ wrap(p); ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; x.r.pos ← 0usize; } }",
+        // tham chiếu nằm trong ĐỐI SỐ KIỂU của kiểu trả về, trường chỉ ghi `T` (đột biến havoc.rs: bỏ kiểm đối số kiểu)
+        "ƒ f(p: &!P) ! ∅ { x ≔ keep(p); ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; x.t.pos ← 0usize; } }",
         "ƒ f(p: &!P) ! ∅ { ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; r ≔ &!*p; r.pos ← 0usize; } }",
         "ƒ f(p: &!P) ! ∅ { g(p); ⟳ p.pos < p.len { p.pos ← p.pos + 1usize; r ≔ &!*p; r.pos ← 0usize; } }",
     ] {
