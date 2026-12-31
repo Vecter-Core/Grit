@@ -971,6 +971,18 @@ vòng không điều kiện viết `⟳ { … }`
 ƒ f() ! {div} { loop { } }
 --- fix
 ƒ f() ! {div} { ⟳ { } }
+=== int_call_rust
+ép bằng `x as u32`
+--- bad
+ƒ f(a: u64) → u32 ! ∅ { u32(a) }
+--- fix
+ƒ f(a: u64) → u32 ! {abort} { a as u32 }
+=== uint_abs
+không cần `abs`
+--- bad
+ƒ f(x: u8) → u8 ! ∅ { x.abs() }
+--- fix
+ƒ f(x: u8) → u8 ! ∅ { x }
 === int_path_rust
 kiểu số không có hằng hay hàm kèm theo
 --- bad

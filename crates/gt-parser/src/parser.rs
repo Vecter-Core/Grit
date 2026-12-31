@@ -348,6 +348,17 @@ impl Parser {
         }
     }
 
+    /// `name!` viết liền như lời gọi macro của Rust (`ƒ assert ! ∅` chỉ là thiếu `()`).
+    fn macro_call(&self, previous: &[Token], name: &str) -> bool {
+        match previous.last() {
+            Some(Token {
+                kind: TokenKind::Ident(w),
+                span,
+            }) => w == name && span.end == self.span_here().start,
+            Some(_) | None => false,
+        }
+    }
+
     pub fn expected(&mut self, what: &str) -> Abort {
         use TokenKind::*;
         let found = describe(self.tok());
@@ -457,10 +468,10 @@ impl Parser {
                 _ => "",
             },
             Semi if what.starts_with("item") || what == "biểu thức" => "bỏ `;` thừa",
-            Bang if matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "assert") => {
+            Bang if self.macro_call(previous, "assert") => {
                 "không có `assert!`: viết điều kiện vào `⊳`/`⊲` của hàm, hoặc `⎇ ¬c { core::exit(1u32) }` (khai `! {div}`)"
             }
-            Bang if matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "format") => {
+            Bang if self.macro_call(previous, "format") => {
                 r#"không có `format!`: viết từng phần ra bằng `out.write_str("x");` và `out.write_u64(n)`"#
             }
             CharLit(_) if matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "b") => {
@@ -478,7 +489,14 @@ impl Parser {
                 r"vòng không điều kiện viết `⟳ { … }` (`\loop`), không phải `loop`"
             }
             Ident(w) if w == "else" => r"nhánh ngược lại viết `⇝` (`\else`): `⎇ a { … } ⇝ { … }`",
-            KwIn if what == "`{`" => {
+            // chỉ trong đầu vòng `⟳`: `⎇ x in xs` là phép thử phần tử, không phải vòng
+            KwIn if what == "`{`"
+                && previous
+                    .iter()
+                    .rev()
+                    .find(|t| matches!(t.kind, KwIf | LoopSym | LBrace | Semi))
+                    .is_some_and(|t| t.kind == LoopSym) =>
+            {
                 r"`⟳` chỉ nhận một tên trước `in`: viết `⟳ i in 0usize..xs.len() { x ≔ xs[i]; … }`"
             }
             LBracket if what == "pattern" => {

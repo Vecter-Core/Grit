@@ -115,11 +115,7 @@ const WRITTEN_OUT: &[(&str, &str, &str)] = &[
         "viết `a +^ b` (`-^`, `*^`)",
     ),
     ("int", "max min", "viết `⎇ a > b { a } ⇝ { b }`"),
-    (
-        "int",
-        "pow",
-        "nhân trong vòng `⟳ k in 0u32..n { r ← r * a; }`",
-    ),
+    ("int", "pow", "nhân trong vòng `⟳ k in 0..n { r ← r * a; }`"),
     ("int", "abs", "viết `⎇ x < 0 { -x } ⇝ { x }`"),
     (
         "opt",
@@ -287,7 +283,8 @@ impl Env<'_> {
             let kind = match t {
                 Ty::Slice(_) | Ty::Array(..) => "seq",
                 Ty::Str => "str",
-                Ty::Int(_) => "int",
+                Ty::Int(i) if i.signed() => "int",
+                Ty::Int(_) => "uint",
                 Ty::Adt(d, _) => match self.db.adts.get(d).and_then(|a| a.lang) {
                     Some(Lang::Vec) => "seq",
                     Some(Lang::Option) => "opt",
@@ -305,7 +302,12 @@ impl Env<'_> {
                 | Ty::Infer(_)
                 | Ty::Err => continue,
             };
+            if kind == "uint" && name == "abs" {
+                return "; kiểu không dấu không cần `abs`: dùng thẳng giá trị".to_string();
+            }
             for (on, names, how) in WRITTEN_OUT {
+                // phương thức của số dùng chung cho số có dấu và không dấu, trừ `abs`
+                let kind = if kind == "uint" { "int" } else { kind };
                 if *on == kind && names.split(' ').any(|n| n == name) {
                     return format!("; {how}");
                 }
