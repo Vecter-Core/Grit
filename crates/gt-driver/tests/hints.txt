@@ -875,3 +875,201 @@ chỉ để sắp xếp thì bỏ dòng `⊐ Eq`
 ▢ R { a: &'static [u8] }
 ⊐ Copy for R { }
 ⊐ Ord for R { ƒ cmp(&self, o: &Self) → Ordering ! ∅ { Ordering::Equal } }
+=== while_let_rust
+không có `while let`
+--- bad
+ƒ f(o: Option<u8>) ! ∅ { while let Some(v) = o { } }
+--- fix
+ƒ f(o: Option<u8>) ! {div} { ⟳ { ⌥ o { Some(v) ↦ { ⊠; }, _ ↦ { ⊠; } } } }
+=== assert_rust
+không có `assert!`
+--- bad
+ƒ f(c: bool) ! ∅ { assert!(c); }
+--- fix
+ƒ f(c: bool) ! {div} { ⎇ ¬c { core::exit(1u32) } }
+=== format_rust
+không có `format!`
+--- bad
+ƒ f(out: &Cap<Out>) ! {io} { s ≔ format!("x"); }
+--- fix
+ƒ f(out: &Cap<Out>) ! {io} { out.write_str("x"); }
+=== byte_rust
+không có `b'a'`
+--- bad
+ƒ f(c: u8) → bool ! ∅ { c == b'a' }
+--- fix
+ƒ f(c: u8) → bool ! ∅ { c == 97u8 }
+=== else_rust
+nhánh ngược lại viết `⇝`
+--- bad
+ƒ f(x: bool) → u8 ! ∅ { y ≔ ⎇ x { 1u8 } else { 2u8 }; y }
+--- fix
+ƒ f(x: bool) → u8 ! ∅ { y ≔ ⎇ x { 1u8 } ⇝ { 2u8 }; y }
+=== else_if_rust
+nhánh ngược lại viết `⇝`
+--- bad
+ƒ f(x: u8) → u8 ! ∅ { ⎇ x == 1u8 { 1u8 } else if x == 2u8 { 2u8 } else { 3u8 } }
+--- fix
+ƒ f(x: u8) → u8 ! ∅ { ⎇ x == 1u8 { 1u8 } ⇝ ⎇ x == 2u8 { 2u8 } ⇝ { 3u8 } }
+=== loop_brace_rust
+vòng không điều kiện viết `⟳ { … }`
+--- bad
+ƒ f() ! {div} { loop { break; } }
+--- fix
+ƒ f() ! {div} { ⟳ { ⊠; } }
+=== for_pair_rust
+`⟳` chỉ nhận một tên trước `in`
+--- bad
+ƒ f(xs: &[u8]) ! ∅ { ⟳ (i, x) in xs { } }
+--- fix
+ƒ f(xs: &[u8]) ! ∅ { ⟳ i in 0usize..xs.len() { x ≔ xs[i]; } }
+=== slice_pattern_rust
+chưa có mẫu lát
+--- bad
+ƒ f(xs: &[u8]) → u8 ! ∅ { ⌥ xs { [] ↦ 0u8, _ ↦ 1u8, } }
+--- fix
+ƒ f(xs: &[u8]) → u8 ! ∅ { ⎇ xs.len() == 0usize { 0u8 } ⇝ { 1u8 } }
+=== ref_pattern_rust
+mẫu không có `&`
+--- bad
+ƒ f(o: Option<&u8>) → u8 ! ∅ { ⌥ o { Some(&x) ↦ x, None ↦ 0u8, } }
+--- fix
+ƒ f(o: Option<&u8>) → u8 ! ∅ { ⌥ o { Some(x) ↦ *x, None ↦ 0u8, } }
+=== field_short_rust
+thiếu `:` sau tên
+--- bad
+▢ P { a: u8 } ƒ f(a: u8) → P ! ∅ { P { a } }
+--- fix
+▢ P { a: u8 } ƒ f(a: u8) → P ! ∅ { P { a: a } }
+=== param_type_missing
+khi khai báo thì viết kiểu `a: u64`
+--- bad
+ƒ f(a, b: u64) → u64 ! ∅ { b }
+--- fix
+ƒ f(a: u64, b: u64) → u64 ! ∅ { b }
+=== field_pub_rust
+trường công khai viết `◈ a: u8`
+--- bad
+◈ ▢ P { pub a: u8 }
+--- fix
+◈ ▢ P { ◈ a: u8 }
+=== break_rust
+thoát vòng viết `⊠;`
+--- bad
+ƒ f() ! ∅ { ⟳ i in 0u8..3u8 { break; } }
+--- fix
+ƒ f() ! ∅ { ⟳ i in 0u8..3u8 { ⊠; } }
+=== continue_rust
+sang lượt sau viết `⊡;`
+--- bad
+ƒ f() ! ∅ { ⟳ i in 0u8..3u8 { continue; } }
+--- fix
+ƒ f() ! ∅ { ⟳ i in 0u8..3u8 { ⊡; } }
+=== loop_rust
+vòng không điều kiện viết `⟳ { … }`
+--- bad
+ƒ f() ! {div} { loop { } }
+--- fix
+ƒ f() ! {div} { ⟳ { } }
+=== int_call_rust
+ép bằng `x as u32`
+--- bad
+ƒ f(a: u64) → u32 ! ∅ { u32(a) }
+--- fix
+ƒ f(a: u64) → u32 ! {abort} { a as u32 }
+=== uint_abs
+không cần `abs`
+--- bad
+ƒ f(x: u8) → u8 ! ∅ { x.abs() }
+--- fix
+ƒ f(x: u8) → u8 ! ∅ { x }
+=== int_path_rust
+kiểu số không có hằng hay hàm kèm theo
+--- bad
+ƒ f(a: u32) → u64 ! ∅ { u64::from(a) }
+--- fix
+ƒ f(a: u32) → u64 ! ∅ { a as u64 }
+=== seq_first
+phần tử đầu
+--- bad
+ƒ f(xs: &![u8]) → u8 ! ∅ { xs.first() }
+--- fix
+ƒ f(xs: &![u8]) → u8 ! ∅ { ⎇ xs.len() > 0usize { xs[0usize] } ⇝ { 0u8 } }
+=== seq_last
+phần tử cuối
+--- bad
+ƒ f(xs: &![u8]) → u8 ! ∅ { xs.last() }
+--- fix
+ƒ f(xs: &![u8]) → u8 ! ∅ { ⎇ xs.len() > 0usize { xs[xs.len() - 1usize] } ⇝ { 0u8 } }
+=== seq_get
+kiểm `i < xs.len()`
+--- bad
+ƒ f(xs: &![u8]) → u8 ! ∅ { xs.get(0usize) }
+--- fix
+ƒ f(xs: &![u8]) → u8 ! ∅ { i ≔ 0usize; ⎇ i < xs.len() { xs[i] } ⇝ { 0u8 } }
+=== seq_is_empty
+viết `xs.len() == 0usize`
+--- bad
+ƒ f(xs: &[u8]) → bool ! ∅ { xs.is_empty() }
+--- fix
+ƒ f(xs: &[u8]) → bool ! ∅ { xs.len() == 0usize }
+=== seq_swap
+viết `t ≔ xs[i];
+--- bad
+ƒ f(xs: &![u8]) ! ∅ { xs.swap(0usize, 1usize); }
+--- fix
+ƒ f(xs: &![u8]) ! ∅ { i ≔ 0usize; j ≔ 1usize; ⎇ i < xs.len() ∧ j < xs.len() { t ≔ xs[i]; xs[i] ← xs[j]; xs[j] ← t; } }
+=== seq_loop
+chưa có; viết vòng
+--- bad
+ƒ f(xs: &[u8]) → u8 ! ∅ { xs.sum() }
+--- fix
+ƒ f(xs: &[u8]) → u8 ! ∅ { μs ≔ 0u8; ⟳ i in 0usize..xs.len() { s ← s +% xs[i]; } s }
+=== str_split
+chưa tách hay cắt theo mẫu được
+--- bad
+ƒ f(s: &str) ! ∅ { s.split(" "); }
+--- fix
+ƒ f(s: &str) → u64 ! ∅ { b ≔ s.as_bytes(); μn ≔ 0u64; ⟳ i in 0usize..b.len() { ⎇ b[i] == 32u8 { n ← n +% 1u64; } } n }
+=== int_checked
+viết `a +? b`
+--- bad
+ƒ f(a: u64) → Option<u64> ! ∅ { a.checked_add(1u64) }
+--- fix
+ƒ f(a: u64) → Option<u64> ! ∅ { a +? 1u64 }
+=== int_wrapping
+viết `a +% b`
+--- bad
+ƒ f(a: u64) → u64 ! ∅ { a.wrapping_add(1u64) }
+--- fix
+ƒ f(a: u64) → u64 ! ∅ { a +% 1u64 }
+=== int_saturating
+viết `a +^ b`
+--- bad
+ƒ f(a: u64) → u64 ! ∅ { a.saturating_add(1u64) }
+--- fix
+ƒ f(a: u64) → u64 ! ∅ { a +^ 1u64 }
+=== int_max
+viết `⎇ a > b { a } ⇝ { b }`
+--- bad
+ƒ f(a: u64) → u64 ! ∅ { a.max(2u64) }
+--- fix
+ƒ f(a: u64) → u64 ! ∅ { ⎇ a > 2u64 { a } ⇝ { 2u64 } }
+=== int_pow
+nhân trong vòng
+--- bad
+ƒ f(a: u64) → u64 ! ∅ { a.pow(2u32) }
+--- fix
+ƒ f(a: u64) → u64 ! ∅ { μr ≔ 1u64; ⟳ k in 0u32..2u32 { r ← r *% a; } r }
+=== int_abs
+viết `⎇ x < 0 {
+--- bad
+ƒ f(x: i8) → i8 ! ∅ { x.abs() }
+--- fix
+ƒ f(x: i8) → i8 ! ∅ { ⎇ x < 0 { -x } ⇝ { x } }
+=== opt_expect
+xét bằng cách viết `⌥ o
+--- bad
+ƒ f(o: Option<u8>) → u8 ! ∅ { o.expect("x") }
+--- fix
+ƒ f(o: Option<u8>) → u8 ! ∅ { ⌥ o { Some(v) ↦ v, None ↦ 0u8, } }

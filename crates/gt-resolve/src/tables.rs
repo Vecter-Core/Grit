@@ -936,8 +936,19 @@ impl Tables {
         site: &str,
     ) {
         // tên quen từ Rust: gợi ý theo khoảng cách chữ (`str`) không giúp được
+        let cast;
         let hint = match name {
             "else" => r"; nhánh ngược lại viết `⇝` (`\else`): `⎇ a { … } ⇝ { … }`",
+            "break" => r"; thoát vòng viết `⊠;` (`\break`)",
+            "continue" => r"; sang lượt sau viết `⊡;` (`\cont`)",
+            "loop" => r"; vòng không điều kiện viết `⟳ { … }` (`\loop`), hàm khai `! {div}`",
+            "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "i8" | "i16" | "i32" | "i64"
+            | "i128" | "isize" => {
+                cast = format!(
+                    "; kiểu số không có hằng hay hàm kèm theo: viết thẳng số, hoặc ép bằng `x as {name}`"
+                );
+                &cast
+            }
             "String" => "; chuỗi mượn là `&str`, chuỗi dựng được là `Text<'a>` trên Arena",
             _ => hint,
         };
