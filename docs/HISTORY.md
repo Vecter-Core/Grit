@@ -1471,3 +1471,5 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 
 - Đột biến tự động `havoc.rs`/`scaled.rs`/`saturate.rs` trên `a4c533ee`, pha 1 (gt-term trừ `*_oracle` + corpus_e2e): 105 đột biến, 62 bị giết, 41 sống, 2 không hợp lệ. Pha 2 (con sống, đủ gt-term) đang chạy lúc ghi.
 - Thêm ca vào `reborrow_call.rs`: struct/enum chỉ một trường giữ `&!`, đối số khác của lời gọi giữ được tham chiếu, đối số hằng, mượn chia sẻ. Cấy tay 14 đột biến của `havoc.rs`: 11 bị giết; còn `29` (kiểu không có trong `db`), `162`, `180`, `182` sống, theo đọc mã là bị chặn ở chỗ khác (chưa chứng minh bằng test).
+- Con sống chạy lại bằng `tools/mut.py` (tự động) trên `b6c3e7d6`, bộ nhanh: 48 đột biến ở các dòng đó, 18 bị giết, 30 sống (đủ gt-term đang chạy lúc ghi). Ở `scaled.rs`/`saturate.rs` các con sống theo đọc mã là bỏ sớm vòng duyệt, đổi tên biến tạm hoặc điều kiện trùng với hình MIR (chưa chứng minh bằng test).
+- Thêm ca kiểu trỏ lại chính nó (`Node { next: Option<&Node> }`): giết `havoc.rs` dòng 24 (tràn ngăn xếp) và 25 (bác oan), kiểm bằng cách cấy tay.

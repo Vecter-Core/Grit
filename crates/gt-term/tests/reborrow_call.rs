@@ -23,6 +23,8 @@ const HDR: &str = "▢ P { len: usize, pos: usize, step: usize }
 ƒ pickf<'a>(p: &!'a P) → F<'a> ! ∅ { F::S(p) }
 ƒ put<'a>(k: &!H<'a>, p: &!'a P) ! ∅ { k.r ← p; }
 ƒ peek(n: &usize) ! ∅ { }
+▢ Node<'a> { len: usize, pos: usize, next: Option<&'a Node<'a>> }
+ƒ touch(r: &!Node) ! ∅ { }
 ";
 
 fn accepted(f: &str) -> bool {
@@ -52,6 +54,8 @@ fn a_call_outside_the_loop_keeps_the_fields_tracked() {
         format!("ƒ f(p: &!P) ! ∅ {{ g(p); {SCAN} g(p); {SCAN} }}"),
         format!("ƒ f(p: &!P, c: bool) ! ∅ {{ ⎇ c {{ g(p); }} {SCAN} }}"),
         format!("ƒ f(p: &!P) ! ∅ {{ h(&!p.pos); {SCAN} }}"),
+        // kiểu trỏ lại chính nó: duyệt kiểu phải dừng và vẫn nhận
+        "ƒ f(r: &!Node) ! ∅ { touch(&!*r); ⟳ r.pos < r.len { r.pos ← r.pos + 1usize; } }".to_string(),
         // lời gọi còn đối số hằng
         format!("ƒ f(p: &!P) ! ∅ {{ with(&!*p, 3usize); {SCAN} }}"),
         // mượn chia sẻ đứng trước mượn ghi, và mượn chia sẻ trong vòng
