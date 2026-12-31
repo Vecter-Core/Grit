@@ -60,6 +60,10 @@ fn lossy_casts_abort_and_exact_ones_do_not_on_both_backends() {
             "ƒ id(x: {from}) → {from} ! ∅ {{ x }}\nƒ main() ! ∅ {{ y ≔ id({value}) as {to}; }}\n"
         );
         for backend in ["interpreter", "llvm"] {
+            // CI `linux-nollvm` dựng gritc không có backend này
+            if backend == "llvm" && !cfg!(feature = "llvm") {
+                continue;
+            }
             let (code, out) = run(name, &src, backend);
             let want = if lossy { Some(70) } else { Some(0) };
             assert_eq!(code, want, "{name} {backend}\n{out}");
