@@ -767,12 +767,15 @@ fn variable_step_hint(tx: &Tx<'_>, cond: &Expr) -> String {
                 let (Operand::Copy(d) | Operand::Move(d)) = d else {
                     return None;
                 };
+                // lọc theo biến đếm TRƯỚC khi quét tìm phép chép ngược: quét cho mọi phép tính là bậc ba theo số vòng
+                if *bin != want || a.local != counter || !a.projection.is_empty() {
+                    return None;
+                }
                 let back = statements().any(|st| {
                     matches!(&st.kind, StatementKind::Assign(p, Rvalue::Use(Operand::Copy(v) | Operand::Move(v)))
                         if p.local == counter && p.projection.is_empty() && v.local == t.local)
                 });
-                (*bin == want && a.local == counter && a.projection.is_empty() && back)
-                    .then_some((d.local, d.projection.is_empty()))
+                back.then_some((d.local, d.projection.is_empty()))
             });
             let Some((step, whole)) = step else {
                 continue;

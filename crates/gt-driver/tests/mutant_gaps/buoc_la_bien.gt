@@ -1,0 +1,11 @@
+// codes: 
+ƒ step(a: u64, b: u64) → u64 ! ∅ ⊳ a > 0u64 ∧ b > 0u64 ⊲ result > 0u64 ⊲ result ≤ a ⊲ result ≤ b { ⎇ a < b { a } ⇝ { b } }
+ƒ by_call(m: u64) → u64 ! ∅ {
+  μn ≔ m;
+  μk ≔ 0u64;
+  ⟳ n > 0u64 ↓ n {
+    n ← n - step(n, 30u64);
+  }
+  k
+}
+ƒ main() ! ∅ { }

@@ -1,4 +1,4 @@
-<!-- TOKEN_PROXY: ~11903 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
+<!-- TOKEN_PROXY: ~11947 (ước lượng = số byte UTF-8 / 3; giới hạn 12000; kiểm bởi tools/test_ai_guide.py) -->
 # AI_GUIDE — viết chương trình Grit (gói ngữ cảnh TỰ CHỨA cho AI)
 Gặp lỗi `E0702`/`E0902`/`E0301`/`E0403` mà logic có vẻ đúng? Xem `docs/AI_PITFALLS.md` (mẫu hay viết sai, xếp theo tần suất, có TRƯỚC/SAU chạy thật).
 
@@ -103,6 +103,7 @@ cannot open
   (p.sum() as u64) + (area(Shape::Rect(2u32, 3u32)) as u64) + 100u64 + (t.0 as u64) + (LIMIT as u64)
 }
 ```
+- Kiểu có tham số: ghi lại tham số ở đầu impl: `⊐ <T: Copy> Copy for Poly<T> { }`, `⊐ <'a> Copy for E<'a> { }`.
 - `⌥` phải VÉT CẠN (E0305); số nguyên/chuỗi luôn cần nhánh `_`. Tên trong pattern là biến MỚI (không được trùng tên khác: §10).
 - `⎇` là biểu thức: `x ≔ ⎇ c { 1u32 } ⇝ { 2u32 };`; nối chuỗi `⎇ a { … } ⇝ ⎇ b { … } ⇝ { … }`. Nhánh `⇝` có thể bỏ khi là câu lệnh.
 - Struct/enum chỉ dùng lại sau khi chuyển (move) nếu `⊐ Copy for T { }` (kiểu `Copy`: số, bool, char, `&T`, struct toàn trường Copy đã khai `Copy`); không thì E0401 (dùng sau move). `Option<T>` là Copy khi `T: Copy`. `Result<T, E>` cần cả `T: Copy` và `E: Copy`. Với `Option<u8>`, nếu chưa chứng minh được `is_some()`, `unwrap()` kiểm tiền điều kiện lúc chạy và dừng với mã 70 khi gặp `None`. Dùng `⌥` để xử lý cả hai trường hợp.

@@ -1,0 +1,5 @@
+// codes: E0601 E0601 N0601 N0601 N0601 N0602 N0602 N0602 N0605 N0904
+▢ S<'a> { a: usize, b: usize, d: &'a [u8] }
+ƒ need(a: usize, b: usize) ! ∅ ⊳ a ≤ b { }
+ƒ f<'a>(x: usize, y: usize, xs: &'a [u8], ys: &'a [u8], q: S<'a>) → usize ! ∅ ⊳ x < xs.len() { μi ≔ y; μj ≔ 0usize; μn ≔ xs.len(); μm ≔ 0usize; μflag ≔ x < y; μs ≔ S { a: 0usize, b: y, d: xs }; ⎇ flag { μh1 ≔ j; u2 ≔ h1 - 1usize; t3 ≔ s.d[n - 2usize]; } t4 ≔ xs[1usize -^ s.d.len()]; μk5 ≔ 0usize; ⟳ k5 < 3usize ⋈ n ≤ x { ⎇ s.d.len() > x { μh6 ≔ x; u7 ≔ h6 - 1usize; } ⇝ { μh8 ≔ s.b - i; u9 ≔ h8 - 1usize; } μh10 ≔ s.b; u11 ≔ h10 - 1usize; ⎇ i < m ∨ s.d.len() ≤ xs.len() { μh12 ≔ xs.len() +^ s.d.len(); u13 ≔ h12 - 1usize; t14 ≔ ys[s.d.len() / 2usize]; } ⇝ { o15 ≔ 4usize -^ 2usize; } k5 ← k5 + 1usize; } t17 ≔ s.d[i + 3usize]; μh18 ≔ 1usize; u19 ≔ h18 - 1usize; need(x, s.b * 3usize); i }
+ƒ main() ! ∅ { }

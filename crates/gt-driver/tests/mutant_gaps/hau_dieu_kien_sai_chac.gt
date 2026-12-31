@@ -1,0 +1,4 @@
+// codes: E0603
+▢ S<'a> { a: usize, b: usize, d: &'a [u8] }
+ƒ f<'a>(x: usize, y: usize, xs: &'a [u8], ys: &'a [u8], q: S<'a>) → usize ! ∅ ⊲ result ≤ 10usize { μs ≔ S { a: x, b: y, d: q.d }; t1 ≔ q.d[s.d.len()]; s.a }
+ƒ main() ! ∅ { }

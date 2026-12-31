@@ -1,0 +1,9 @@
+// codes: N0601 N0601 N0603
+ƒ ops(a: i32, b: i32, u: u8, f: f64, xs: &[i32]) → i32 ! ∅ {
+  s ≔ a + b;
+  d ≔ a - b;
+  r ≔ a % b;
+  n ≔ -a;
+  s
+}
+ƒ main() ! ∅ { }
