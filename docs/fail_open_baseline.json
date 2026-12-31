@@ -413,6 +413,7 @@
 "crates/gt-term/src/drain.rs|is_some_and|o.tags.get(l).is_some_and(|other| {",
 "crates/gt-term/src/drain.rs|is_some_and|self.run(b, &v, head, Some(&region), 0).is_some_and(|flow| {",
 "crates/gt-term/src/drain.rs|is_some_and|self.run(b, v, head, Some(&region), 0).is_some_and(|flow| {",
+"crates/gt-term/src/flag_exit.rs|is_none_or|.any(|h| o != *h && self.loops.get(h).is_none_or(|l| l.contains(&o)))",
 "crates/gt-term/src/flag_exit.rs|_ =>|_ => None,",
 "crates/gt-term/src/flag_exit.rs|_ =>|_ => {",
 "crates/gt-term/src/flag_exit.rs|_ =>|_ => {}",

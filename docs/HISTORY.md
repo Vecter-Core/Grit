@@ -1466,3 +1466,11 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 ## 2026-12-31 — `havoc.rs`: điều kiện "đối số kiểu không chứa `&!`" chưa có test
 
 - Đột biến tự động `havoc.rs:21` (bỏ kiểm đối số kiểu trong `plain`) sống: M8 khi đó nhận vòng treo `x ≔ keep(p); ⟳ … { x.t.pos ← 0 }`. Đầu-cuối vẫn an toàn vì borrowck bác (E0403/E0406). Thêm ca đó vào `reborrow_call.rs::nothing_is_assumed_about_the_callee`; cấy đột biến thì test đỏ, mã gốc xanh.
+
+## 2026-12-31 — test cho các điều kiện soundness của `havoc.rs` (ADR-M8-35)
+
+- Đột biến tự động `havoc.rs`/`scaled.rs`/`saturate.rs` trên `a4c533ee`, pha 1 (gt-term trừ `*_oracle` + corpus_e2e): 105 đột biến, 62 bị giết, 41 sống, 2 không hợp lệ. Pha 2 (con sống, đủ gt-term) đang chạy lúc ghi.
+- Thêm ca vào `reborrow_call.rs`: struct/enum chỉ một trường giữ `&!`, đối số khác của lời gọi giữ được tham chiếu, đối số hằng, mượn chia sẻ. Cấy tay 14 đột biến của `havoc.rs`: 11 bị giết; còn `29` (kiểu không có trong `db`), `162`, `180`, `182` sống, theo đọc mã là bị chặn ở chỗ khác (chưa chứng minh bằng test).
+- Con sống chạy lại bằng `tools/mut.py` (tự động) trên `b6c3e7d6`, bộ nhanh: 48 đột biến ở các dòng đó, 18 bị giết, 30 sống (đủ gt-term đang chạy lúc ghi). Ở `scaled.rs`/`saturate.rs` các con sống theo đọc mã là bỏ sớm vòng duyệt, đổi tên biến tạm hoặc điều kiện trùng với hình MIR (chưa chứng minh bằng test).
+- Thêm ca kiểu trỏ lại chính nó (`Node { next: Option<&Node> }`): giết `havoc.rs` dòng 24 (tràn ngăn xếp) và 25 (bác oan), kiểm bằng cách cấy tay.
+- Phân loại con sống `scaled.rs`/`saturate.rs` (cấy tay): dòng `scaled.rs` 67 và ba biến thể của 69 cho phán quyết y hệt bản gốc trên 16 chương trình nhắm đích ghi là trường, tuple, mảng, tham chiếu; riêng 69 `if false` fuzz thêm 4000 chương trình (`hfuzz.py`, seed 700000, heap + struct): nhận đúng tập bản gốc nhận, 0 ca nhận sai. Không thêm test vì chưa có chương trình phân biệt được. Các con còn lại (`changed`, cờ `mutable`, đổi tên biến tạm, `continue`→`break`) theo đọc mã chỉ đổi phạm vi viết lại hoặc không đổi gì (chưa chứng minh bằng test).

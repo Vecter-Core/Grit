@@ -4,6 +4,9 @@
 //! Đúng đắn do cấu tạo: khối được chép nguyên văn, chỉ rẽ nhánh đã biết chắc bị thay, nên mọi lượt chạy của thân mới là một lượt chạy của
 //! thân gốc. Để bản chép không giấu vòng lặp nào: chuỗi bản chép không được có chu trình, và sau khi đã chép đầu vòng thì mọi đường phải ra
 //! khỏi vòng mà không quay lại đầu vòng hay khối gốc trong vòng; không thoả thì bỏ cả bản chép (giữ cạnh cũ).
+//!
+//! Vòng TRONG cũng vậy (FB-FLAGEXIT-2): đã chép đầu một vòng trong thì không được rơi lại vào GIỮA vòng đó, vì chu trình như vậy không chạm
+//! đầu vòng gốc và không bị đòi biến thể.
 
 use gt_mir::{
     BasicBlock, BlockData, Body, BorrowKind, Const, Local, LocalKind, Operand, Rvalue,
@@ -55,15 +58,51 @@ fn run(data: &BlockData, known: &mut Known, exposed: &BTreeSet<Local>) {
     }
 }
 
+/// Đầu các vòng khác (khối gốc) mà chuỗi đã chép đi qua.
+type Crossed = BTreeSet<BasicBlock>;
+
+/// Vòng tự nhiên của từng đầu vòng trên thân GỐC, và gốc của mọi khối trong thân đang viết lại.
+struct Nests {
+    loops: BTreeMap<BasicBlock, BTreeSet<BasicBlock>>,
+    origin: Vec<BasicBlock>,
+    /// khối chép → đầu vòng đã đi qua để tới nó; khối gốc: rỗng
+    crossed: Vec<Crossed>,
+}
+
+impl Nests {
+    fn new(b: &Body) -> Self {
+        Nests {
+            loops: b
+                .loops
+                .iter()
+                .map(|l| (l.head, natural_loop(b, l.head)))
+                .collect(),
+            origin: (0..b.blocks.len()).map(|i| BasicBlock(i as u32)).collect(),
+            crossed: vec![Crossed::new(); b.blocks.len()],
+        }
+    }
+
+    /// Nhảy về `x` (khối đã có) có đi vào giữa một vòng mà chuỗi đã chép đầu vòng không.
+    fn enters_mid_loop(&self, x: BasicBlock, crossed: &Crossed) -> bool {
+        let o = self.origin[x.index()];
+        crossed
+            .iter()
+            .any(|h| o != *h && self.loops.get(h).is_none_or(|l| l.contains(&o)))
+    }
+}
+
 struct Loop<'a> {
     b: &'a Body,
     head: BasicBlock,
     inside: BTreeSet<BasicBlock>,
     exposed: &'a BTreeSet<Local>,
+    nests: &'a Nests,
     added: Vec<BlockData>,
+    /// (gốc, đầu vòng đã đi qua) của từng khối trong `added`
+    added_from: Vec<(BasicBlock, Crossed)>,
     first: usize,
-    memo: BTreeMap<(BasicBlock, bool, Known), BasicBlock>,
-    open: BTreeSet<(BasicBlock, bool, Known)>,
+    memo: BTreeMap<(BasicBlock, bool, Known, Crossed), BasicBlock>,
+    open: BTreeSet<(BasicBlock, bool, Known, Crossed)>,
 }
 
 impl Loop<'_> {
@@ -74,9 +113,15 @@ impl Loop<'_> {
     }
 
     /// Đích mới cho cạnh tới `x` khi biết `known`; `None` = không chép được.
-    fn copy(&mut self, x: BasicBlock, mut passed: bool, known: &Known) -> Option<BasicBlock> {
+    fn copy(
+        &mut self,
+        x: BasicBlock,
+        mut passed: bool,
+        known: &Known,
+        crossed: &Crossed,
+    ) -> Option<BasicBlock> {
         if !self.inside.contains(&x) {
-            return Some(x);
+            return (!self.nests.enters_mid_loop(x, crossed)).then_some(x);
         }
         if x == self.head {
             if passed {
@@ -85,9 +130,9 @@ impl Loop<'_> {
             passed = true;
         }
         if !self.knows_a_flag(known) {
-            return (!passed).then_some(x);
+            return (!passed && !self.nests.enters_mid_loop(x, crossed)).then_some(x);
         }
-        let key = (x, passed, known.clone());
+        let key = (x, passed, known.clone(), crossed.clone());
         if let Some(&done) = self.memo.get(&key) {
             return Some(done);
         }
@@ -99,6 +144,11 @@ impl Loop<'_> {
             return None;
         }
         let b = self.b;
+        let origin = self.nests.origin[x.index()];
+        let mut here = crossed.clone();
+        if x != self.head && self.nests.loops.contains_key(&origin) {
+            here.insert(origin);
+        }
         let mut data = b.blocks[x.index()].clone();
         let mut known = known.clone();
         run(&data, &mut known, self.exposed);
@@ -121,13 +171,14 @@ impl Loop<'_> {
             }
             let mut map = BTreeMap::new();
             for s in t.kind.successors() {
-                map.insert(s, self.copy(s, passed, &known)?);
+                map.insert(s, self.copy(s, passed, &known, &here)?);
             }
             crate::split::retarget(&mut t.kind, &map);
         }
         self.open.remove(&key);
         let id = BasicBlock((self.first + self.added.len()) as u32);
         self.added.push(data);
+        self.added_from.push((origin, here));
         self.memo.insert(key, id);
         Some(id)
     }
@@ -190,6 +241,7 @@ pub(crate) fn leave_by_flag(b: &Body) -> Option<(Body, BTreeSet<u32>)> {
     let exposed = exposed(b);
     let mut out = b.clone();
     let mut heads = BTreeSet::new();
+    let mut nests = Nests::new(b);
     for head in b.loops.iter().map(|l| l.head) {
         // đọc `out`: bản chép của vòng trước đã nằm trong đó
         let base = out.clone();
@@ -210,7 +262,9 @@ pub(crate) fn leave_by_flag(b: &Body) -> Option<(Body, BTreeSet<u32>)> {
                     head,
                     inside: inside.clone(),
                     exposed: &exposed,
+                    nests: &nests,
                     added: Vec::new(),
+                    added_from: Vec::new(),
                     first: out.blocks.len(),
                     memo: BTreeMap::new(),
                     open: BTreeSet::new(),
@@ -218,7 +272,8 @@ pub(crate) fn leave_by_flag(b: &Body) -> Option<(Body, BTreeSet<u32>)> {
                 if !l.inside.contains(&s) || !l.knows_a_flag(&known) {
                     continue;
                 }
-                let Some(to) = l.copy(s, false, &known) else {
+                let before = nests.crossed[from.index()].clone();
+                let Some(to) = l.copy(s, false, &known, &before) else {
                     continue;
                 };
                 // chỉ giữ khi bản chép đi qua được đầu vòng
@@ -227,8 +282,13 @@ pub(crate) fn leave_by_flag(b: &Body) -> Option<(Body, BTreeSet<u32>)> {
                 }
                 used += l.added.len();
                 out.blocks.append(&mut l.added);
+                let added_from = std::mem::take(&mut l.added_from);
                 map.insert(s, to);
                 heads.insert(head.0);
+                for (origin, crossed) in added_from {
+                    nests.origin.push(origin);
+                    nests.crossed.push(crossed);
+                }
             }
             if let Some(t) = &mut out.blocks[from.index()].terminator {
                 crate::split::retarget(&mut t.kind, &map);
