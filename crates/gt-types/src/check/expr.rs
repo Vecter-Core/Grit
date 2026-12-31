@@ -301,7 +301,7 @@ impl<'e, 'a> Checker<'e, 'a> {
                             "E0308",
                             operand.id,
                             operand.span,
-                            format!("`{n}` đã là `&!`: truyền thẳng `{n}`, không viết `&!{n}` (chỗ chỉ đọc thì viết `&*{n}`)"),
+                            format!("`{n}` đã là `&!`: truyền thẳng `{n}`, không viết `&!{n}` (chỗ chỉ đọc thì viết `&*{n}`; hàm cần sửa chính `{n}` thì khai `μ{n}`)"),
                         );
                     } else {
                         self.immutable_err(
