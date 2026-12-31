@@ -50,6 +50,8 @@ fn a_difference_that_may_be_zero_does_not_prove_progress() {
         // a >= b: hiệu có thể bằng 0, b có thể thành 0 và vòng đứng yên
         "ƒ f(x: u32, y: u32) → u32 ! ∅ ⊳ x > 0u32 ⊳ y > 0u32 { μa ≔ x; μb ≔ y; ⟳ a > 0u32 ↓ a { ⎇ a >= b { a ← a - b; } ⇝ { b ← b - a; } } b }",
         "ƒ f(x: u32, y: u32) → u32 ! ∅ ⊳ x >= y { μa ≔ x; μb ≔ y; d ≔ a - b; μn ≔ 10u32; ⟳ n > 0u32 ↓ n { n ← n - d; } a }",
+        // bước là hiệu chỉ biết `≥ 0`: khi hi == lo thì i đứng yên
+        "ƒ f(n: u64, m: u64) ! ∅ { μi ≔ 0u64; μs ≔ 1u64; lo ≔ m % 5u64; hi ≔ n % 5u64; ⟳ i < n { ⎇ hi >= lo { s ← hi - lo; i ← i + s; } ⇝ { i ← i + 1u64; } } }",
     ] {
         assert!(!codes(&program(f)).is_empty(), "nhận nhầm: {f}");
     }

@@ -2108,5 +2108,8 @@ Giả định duy nhất: đó là định nghĩa của `+^` không dấu, `MAX`
 khối, đổi tạm sang biến cùng khai báo, và biến `SwitchInt` đã biết cờ thành `Goto`), rồi trả các đầu vòng cũ mà phán quyết trên thân sau dùng được: mọi chu
 trình bỏ đầu vòng nằm trong một vòng con, và mọi cạnh về đầu vòng từ khối đầu vòng tới được đều bị đầu vòng thống trị. gt-term chỉ đọc phán quyết của các đầu đó.
 **Đúng đắn:** bộ soát chỉ bỏ bớt đầu vòng, nên chỉ làm từ chối thêm.
-**Tìm thấy:** ADR-M8-28 chép đường đặt cờ đi vào giữa vòng trong, nhận chương trình không dừng (FB-FLAGEXIT-2, đã sửa ngay tại phép viết lại). Bộ soát là\nlớp thứ hai cho cùng loại lỗi.\n**Đo:** trên chồng core, 40.000 chương trình sinh và 2.261 tệp không đổi mã thoát, tổng thời gian `check` không tăng. Cài 15 lỗi vào mã viết lại: 12 lỗi bị\nbộ soát bắt khi chương trình chạm tới, 3 lỗi còn lại không đổi tính đúng (biến tạm và đích lời gọi không bao giờ được dùng lại; chuỗi chép đã cấm chu trình).
+**Tìm thấy:** ADR-M8-28 chép đường đặt cờ đi vào giữa vòng trong, nhận chương trình không dừng (FB-FLAGEXIT-2, đã sửa ngay tại phép viết lại). Bộ soát là
+lớp thứ hai cho cùng loại lỗi.
+**Đo:** trên chồng core, 40.000 chương trình sinh và 2.261 tệp không đổi mã thoát, tổng thời gian `check` không tăng. Cài 15 lỗi vào mã viết lại: 12 lỗi bị
+bộ soát bắt khi chương trình chạm tới, 3 lỗi còn lại không đổi tính đúng (biến tạm và đích lời gọi không bao giờ được dùng lại; chuỗi chép đã cấm chu trình).
 **Chưa soát:** `reread`, `havoc`, `scaled`, `saturate`, `drain` (không phải bản chép khối).
