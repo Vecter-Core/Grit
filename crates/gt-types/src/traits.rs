@@ -120,7 +120,7 @@ const WRITTEN_OUT: &[(&str, &str, &str)] = &[
         "pow",
         "nhân trong vòng `⟳ k in 0u32..n { r ← r * a; }`",
     ),
-    ("int", "abs", "viết `⎇ x < 0i64 { -x } ⇝ { x }`"),
+    ("int", "abs", "viết `⎇ x < 0 { -x } ⇝ { x }`"),
     (
         "opt",
         "expect filter",

@@ -936,11 +936,17 @@ mẫu không có `&`
 --- fix
 ƒ f(o: Option<&u8>) → u8 ! ∅ { ⌥ o { Some(x) ↦ *x, None ↦ 0u8, } }
 === field_short_rust
-trường phải ghi đủ
+thiếu `:` sau tên
 --- bad
 ▢ P { a: u8 } ƒ f(a: u8) → P ! ∅ { P { a } }
 --- fix
 ▢ P { a: u8 } ƒ f(a: u8) → P ! ∅ { P { a: a } }
+=== param_type_missing
+khi khai báo thì viết kiểu `a: u64`
+--- bad
+ƒ f(a, b: u64) → u64 ! ∅ { b }
+--- fix
+ƒ f(a: u64, b: u64) → u64 ! ∅ { b }
 === field_pub_rust
 trường công khai viết `◈ a: u8`
 --- bad
@@ -1044,11 +1050,11 @@ nhân trong vòng
 --- fix
 ƒ f(a: u64) → u64 ! ∅ { μr ≔ 1u64; ⟳ k in 0u32..2u32 { r ← r *% a; } r }
 === int_abs
-viết `⎇ x < 0i64
+viết `⎇ x < 0 {
 --- bad
-ƒ f(x: i64) → i64 ! ∅ { x.abs() }
+ƒ f(x: i8) → i8 ! ∅ { x.abs() }
 --- fix
-ƒ f(x: i64) → i64 ! ∅ { ⎇ x < 0i64 { -x } ⇝ { x } }
+ƒ f(x: i8) → i8 ! ∅ { ⎇ x < 0 { -x } ⇝ { x } }
 === opt_expect
 xét bằng cách viết `⌥ o
 --- bad

@@ -458,7 +458,7 @@ impl Parser {
             },
             Semi if what.starts_with("item") || what == "biểu thức" => "bỏ `;` thừa",
             Bang if matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "assert") => {
-                "không có `assert!`: viết điều kiện vào `⊳`/`⊲` của hàm, hoặc `⎇ ¬c { core::exit(1u32) }`"
+                "không có `assert!`: viết điều kiện vào `⊳`/`⊲` của hàm, hoặc `⎇ ¬c { core::exit(1u32) }` (khai `! {div}`)"
             }
             Bang if matches!(previous.last().map(|t| &t.kind), Some(Ident(w)) if w == "format") => {
                 r#"không có `format!`: viết từng phần ra bằng `out.write_str("x");` và `out.write_u64(n)`"#
@@ -488,7 +488,7 @@ impl Parser {
             Comma | RBrace
                 if what == "`:`" && matches!(previous.last().map(|t| &t.kind), Some(Ident(_))) =>
             {
-                "trường phải ghi đủ, không viết tắt được: viết `a: a` khi dựng giá trị"
+                "thiếu `:` sau tên: khi khai báo thì viết kiểu `a: u64`, khi dựng giá trị thì viết đủ `a: a`"
             }
             Ident(_)
                 if what == "`:`"
