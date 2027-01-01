@@ -535,6 +535,10 @@ pub(crate) fn faithful_heads(old: &Body, new: &Body) -> BTreeSet<u32> {
 mod common;
 
 #[cfg(test)]
+#[path = "copy_check_faults.rs"]
+mod faults;
+
+#[cfg(test)]
 mod tests {
     use super::faithful_heads;
     use crate::flag_exit::leave_by_flag;
