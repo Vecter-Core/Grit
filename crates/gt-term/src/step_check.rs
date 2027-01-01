@@ -25,7 +25,11 @@ fn same_frame(old: &Body, new: &Body) -> bool {
     rest == *old
         && new.blocks.len() >= old.blocks.len()
         && new.locals.len() >= old.locals.len()
-        && old.locals.iter().zip(&new.locals).all(|(a, b)| a.ty == b.ty)
+        && old
+            .locals
+            .iter()
+            .zip(&new.locals)
+            .all(|(a, b)| a.ty == b.ty)
 }
 
 fn whole(p: &Place) -> Option<Local> {
@@ -104,8 +108,9 @@ fn touches(b: &Body) -> BTreeMap<Local, usize> {
                     }
                 }
                 StatementKind::FakeRead(_, p) | StatementKind::Wipe(p) => place(p),
-                StatementKind::StorageLive(_) | StatementKind::StorageDead(_) | StatementKind::Nop => {
-                }
+                StatementKind::StorageLive(_)
+                | StatementKind::StorageDead(_)
+                | StatementKind::Nop => {}
             }
         }
         match bb.terminator.as_ref().map(|x| &x.kind) {
@@ -125,7 +130,9 @@ fn touches(b: &Body) -> BTreeMap<Local, usize> {
                 }
             }
             Some(TerminatorKind::Drop { place: p, .. }) => place(p),
-            Some(TerminatorKind::Goto(_) | TerminatorKind::Return | TerminatorKind::Unreachable)
+            Some(
+                TerminatorKind::Goto(_) | TerminatorKind::Return | TerminatorKind::Unreachable,
+            )
             | None => {}
         }
     }
@@ -415,14 +422,15 @@ fn product_guard(
         return None;
     }
     let g = new.blocks.get(guard.index())?;
-    let (TerminatorKind::SwitchInt {
-        discr,
-        targets,
-        otherwise,
-    }, test) = (
-        &g.terminator.as_ref()?.kind,
-        g.statements.last()?,
-    ) else {
+    let (
+        TerminatorKind::SwitchInt {
+            discr,
+            targets,
+            otherwise,
+        },
+        test,
+    ) = (&g.terminator.as_ref()?.kind, g.statements.last()?)
+    else {
         return None;
     };
     let [(0, never)] = targets.as_slice() else {
@@ -464,10 +472,7 @@ fn product_guard(
         .filter(|s| s.kind != StatementKind::StorageDead(y))
         .collect();
     (end.statements.is_empty()
-        && matches!(
-            end.terminator.as_ref()?.kind,
-            TerminatorKind::Unreachable
-        )
+        && matches!(end.terminator.as_ref()?.kind, TerminatorKind::Unreachable)
         && rest.statements.iter().collect::<Vec<_>>() == kept
         && rest.terminator == was.terminator)
         .then_some((y, [guard.index(), otherwise.index(), never.index()]))
@@ -500,24 +505,33 @@ pub(crate) fn only_bounds_products(old: &Body, new: &Body) -> bool {
         let Some((y, used)) = product_guard(old, new, i, *target, *guard) else {
             return false;
         };
-        if back != *a || used.iter().any(|u| *u < old.blocks.len() || !added.insert(*u)) {
+        if back != *a
+            || used
+                .iter()
+                .any(|u| *u < old.blocks.len() || !added.insert(*u))
+        {
             return false;
         }
         products.insert(y);
         redirected.insert(i);
     }
     // phần còn lại giống hệt, chỉ được bớt `StorageDead` của các biến tích
-    let unchanged = old.blocks.iter().zip(&new.blocks).enumerate().all(|(i, (a, b))| {
-        let kept: Vec<&Statement> = a
-            .statements
-            .iter()
-            .filter(
-                |s| !matches!(s.kind, StatementKind::StorageDead(l) if products.contains(&l)),
-            )
-            .collect();
-        b.statements.iter().collect::<Vec<_>>() == kept
-            && (redirected.contains(&i) || a.terminator == b.terminator)
-    });
+    let unchanged = old
+        .blocks
+        .iter()
+        .zip(&new.blocks)
+        .enumerate()
+        .all(|(i, (a, b))| {
+            let kept: Vec<&Statement> = a
+                .statements
+                .iter()
+                .filter(
+                    |s| !matches!(s.kind, StatementKind::StorageDead(l) if products.contains(&l)),
+                )
+                .collect();
+            b.statements.iter().collect::<Vec<_>>() == kept
+                && (redirected.contains(&i) || a.terminator == b.terminator)
+        });
     unchanged && added.len() == new.blocks.len() - old.blocks.len()
 }
 
@@ -684,8 +698,7 @@ pub(crate) fn only_expands_saturating(old: &Body, new: &Body) -> bool {
                         }
                     }
                     let sum = want[0].saturating_add(want[1]).min(max);
-                    if g
-                        .run(preamble, entry, &mut env, dst, max, *rest, &mut used)
+                    if g.run(preamble, entry, &mut env, dst, max, *rest, &mut used)
                         .is_none()
                         || env.get(&(dst, None)) != Some(&sum)
                     {
@@ -701,4 +714,138 @@ pub(crate) fn only_expands_saturating(old: &Body, new: &Body) -> bool {
         }
     }
     used.len() == new.blocks.len() - old.blocks.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{forgets_after_calls, only_bounds_products, only_expands_saturating};
+    use crate::copy_check::common;
+    use crate::{havoc, saturate, scaled};
+    use gt_mir::{BinOp, Body, BorrowKind, Const, Operand, Rvalue, StatementKind, TerminatorKind};
+    use gt_types::{IntTy, TypesOutput};
+
+    fn body(src: &str) -> (TypesOutput, Body) {
+        let (t, m) = common::mir(src);
+        assert!(
+            m.report.diagnostics.is_empty(),
+            "{:?}",
+            common::mir_codes(&m)
+        );
+        let f = m
+            .bodies
+            .into_iter()
+            .find(|b| b.key.ends_with("::f"))
+            .expect("thân f");
+        (t, f)
+    }
+
+    /// Mọi bản hỏng một chỗ mà `edit` làm được, mỗi bản đúng một chỗ.
+    fn broken(new: &Body, edit: impl Fn(&mut Body, usize) -> bool) -> Vec<Body> {
+        (0..new.blocks.len())
+            .filter_map(|i| {
+                let mut b = new.clone();
+                edit(&mut b, i).then_some(b)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_forget_that_is_missing_is_refused_adr_m8_39() {
+        let (t, old) = body(
+            "▢ P { pos: usize, len: usize }\nƒ g(p: &!P) ! ∅ { p.pos ← 0usize; }\nƒ f(p: &!P) ! ∅ { ⟳ p.pos < p.len ↓ p.len - p.pos { g(&!*p); p.pos ← p.pos + 1usize; } }\nƒ main() ! ∅ { }\n",
+        );
+        let new = havoc::forget_at_calls(&t, &old).expect("có quên sau lời gọi");
+        assert!(forgets_after_calls(&t, &old, &new));
+        let bad = broken(&new, |b, i| {
+            let n = b.blocks[i].statements.len();
+            b.blocks[i]
+                .statements
+                .retain(|s| !matches!(s.kind, StatementKind::StorageLive(_)));
+            i >= old.blocks.len() && b.blocks[i].statements.len() != n
+        });
+        assert!(!bad.is_empty());
+        assert!(bad.iter().all(|b| !forgets_after_calls(&t, &old, b)));
+        // mượn đổi thành `&` mà không có lời gọi nào tiêu thụ nó
+        let mut bare = old.clone();
+        for b in &mut bare.borrows {
+            b.kind = BorrowKind::Shared;
+        }
+        assert!(!forgets_after_calls(&t, &old, &bare));
+    }
+
+    #[test]
+    fn a_product_bound_that_can_be_false_is_refused_adr_m8_39() {
+        let (_, old) = body(
+            "ƒ f(m: usize) ! ∅ { μi ≔ 0usize; ⟳ 2usize * i + 1usize < m ↓ m - i { i ← 2usize * i + 1usize; } }\nƒ main() ! ∅ { }\n",
+        );
+        let new = scaled::bound_products(&old).expect("có tích");
+        assert!(only_bounds_products(&old, &new));
+        for wrong in [BinOp::Lt, BinOp::Ge] {
+            let bad = broken(&new, |b, i| {
+                let mut hit = false;
+                for s in &mut b.blocks[i].statements {
+                    if let StatementKind::Assign(_, Rvalue::BinaryOp(op @ BinOp::Le, ..)) =
+                        &mut s.kind
+                        && i >= old.blocks.len()
+                    {
+                        *op = wrong;
+                        hit = true;
+                    }
+                }
+                hit
+            });
+            assert!(!bad.is_empty());
+            assert!(
+                bad.iter().all(|b| !only_bounds_products(&old, b)),
+                "{wrong:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_saturating_sum_written_wrong_is_refused_adr_m8_39() {
+        let (_, old) = body(
+            "ƒ f(n: usize, p: usize) ! ∅ { μm ≔ 0usize; ⟳ m < n ↓ n - m { m ← m +^ p; m ← m +^ 0usize; } }\nƒ main() ! ∅ { }\n",
+        );
+        let new = saturate::expand_saturating_add(&old).expect("có +^");
+        assert!(only_expands_saturating(&old, &new));
+        // cộng 1 thay vì cộng bước
+        let bad = broken(&new, |b, i| {
+            let mut hit = false;
+            for s in &mut b.blocks[i].statements {
+                if let StatementKind::Assign(_, Rvalue::CheckedBinaryOp(_, _, r)) = &mut s.kind
+                    && i >= old.blocks.len()
+                    && let Operand::Copy(_) = r
+                {
+                    *r = Operand::Const(Const::Int {
+                        bits: 1,
+                        ty: IntTy::Usize,
+                    });
+                    hit = true;
+                }
+            }
+            hit
+        });
+        assert!(!bad.is_empty());
+        assert!(bad.iter().all(|b| !only_expands_saturating(&old, b)));
+        // hai nhánh đổi chỗ
+        let swapped = broken(&new, |b, i| match &mut b.blocks[i].terminator {
+            Some(t) => match &mut t.kind {
+                TerminatorKind::SwitchInt {
+                    targets, otherwise, ..
+                } if targets.len() == 1 => {
+                    let was = old.blocks.get(i).and_then(|x| x.terminator.as_ref());
+                    let changed = !matches!(was, Some(w) if matches!(w.kind, TerminatorKind::SwitchInt { .. }));
+                    if changed {
+                        std::mem::swap(&mut targets[0].1, otherwise);
+                    }
+                    changed
+                }
+                _ => false,
+            },
+            None => false,
+        });
+        assert!(!swapped.is_empty());
+        assert!(swapped.iter().all(|b| !only_expands_saturating(&old, b)));
+    }
 }

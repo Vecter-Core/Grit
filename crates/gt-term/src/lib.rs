@@ -13,8 +13,8 @@ mod flag_exit;
 mod havoc;
 mod saturate;
 mod scaled;
-mod step_check;
 mod split;
+mod step_check;
 
 mod drain;
 use gt_ast::{

@@ -248,3 +248,16 @@ fn a_reference_that_may_point_elsewhere_does_not_stand_for_the_vec_fb_drain_2() 
     let own = "⟳ v.len() > 0usize { r ≔ &*v; n ≔ Vec::len(r); v.truncate(n - 1usize); }";
     assert_eq!(looping(own), Vec::new(), "{own}");
 }
+
+/// ADR-M8-39: phân tích rút `Vec` không có bộ soát thứ hai (xem ADR), nên giữ cố định dạng treo mà đối chứng cài lỗi "mọi `truncate` đều
+/// làm ngắn" nhận nhầm: một đường cắt về một độ dài không liên quan.
+#[test]
+fn a_path_that_truncates_to_an_unrelated_length_does_not_drain_adr_m8_39() {
+    for f in [
+        "ƒ f(v: &!Vec<u64>, m: u64) ! {mem} { ⟳ v.len() > 0usize { ⎇ m == 77u64 { v.truncate(v.len() - 1usize); } ⇝ { v.truncate(100usize); } } }",
+        "ƒ f(v: &!Vec<u64>, k: usize) ! {mem} { ⟳ v.len() > 0usize { v.truncate(k); } }",
+    ] {
+        let d = diags(f);
+        assert!(d.iter().any(|(code, _)| code == "E0701"), "{f}: {d:?}");
+    }
+}

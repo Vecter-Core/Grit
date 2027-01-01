@@ -532,7 +532,7 @@ pub(crate) fn faithful_heads(old: &Body, new: &Body) -> BTreeSet<u32> {
 
 #[cfg(test)]
 #[path = "../../gt-mir/tests/common/mod.rs"]
-mod common;
+pub(crate) mod common;
 
 #[cfg(test)]
 mod tests {
