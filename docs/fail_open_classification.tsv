@@ -837,3 +837,22 @@ crates/gt-term/src/step_check.rs	703	_ =>	AN TOÀN		chỉ nhận khi vế phải
 crates/gt-term/src/step_check.rs	706	is_none_or	AN TOÀN		đích không nguyên biến hoặc đè biến cũ thì bộ soát trả false	if whole(p).is_none_or(|h| h.index() < old.locals.len())
 crates/gt-term/src/step_check.rs	722	is_some_and	AN TOÀN		không có khối thì bộ soát trả false	&& new.blocks.get(never.index()).is_some_and(|bb| {
 crates/gt-term/src/lib.rs	3090	unwrap_or	AN TOÀN		không áp được phép quên đã soát thì dùng thân gốc, là bản chặt hơn	let from = from.as_ref().unwrap_or(b);
+crates/gt-term/src/explain.rs	23	_ =>	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác; không khớp thì nói ít đi	_ => None,
+crates/gt-term/src/explain.rs	80	is_some_and	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác; không khớp thì nói ít đi	.is_some_and(|d| d.kind == LocalKind::Temp)
+crates/gt-term/src/explain.rs	98	_ =>	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác; không khớp thì nói ít đi	_ => None,
+crates/gt-term/src/explain.rs	122	_ =>	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác; không khớp thì nói ít đi	_ => None,
+crates/gt-term/src/explain.rs	191	_ =>	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác; không khớp thì nói ít đi	_ => None,
+crates/gt-term/src/explain.rs	205	_ =>	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác; không khớp thì nói ít đi	_ => {}
+crates/gt-term/src/explain.rs	295	_ =>	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác; không khớp thì nói ít đi	_ => None,
+crates/gt-term/src/bits.rs	64	_ =>	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	_ => break,
+crates/gt-term/src/bits.rs	78	_ =>	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	_ => None,
+crates/gt-term/src/bits.rs	90	is_some_and	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	.is_some_and(|x| x.kind.successors().iter().any(|s| s.index() == i))
+crates/gt-term/src/bits.rs	123	is_some_and	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	&& t.fn_keys.get(node).is_some_and(|k| k == "$prelude::bnot"))
+crates/gt-term/src/bits.rs	127	_ =>	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	_ => false,
+crates/gt-term/src/step_check.rs	684	is_some_and	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	.is_some_and(|x| x.kind.successors().contains(&BasicBlock(i as u32)))
+crates/gt-term/src/step_check.rs	700	_ =>	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	_ => None,
+crates/gt-term/src/step_check.rs	712	_ =>	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	_ => break,
+crates/gt-term/src/step_check.rs	729	_ =>	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	_ => None,
+crates/gt-term/src/step_check.rs	756	is_some_and	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	&& t.fn_keys.get(node).is_some_and(|k| k == "$prelude::bnot")
+crates/gt-term/src/step_check.rs	759	_ =>	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	_ => false,
+crates/gt-term/src/step_check.rs	852	_ =>	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	_ => false,

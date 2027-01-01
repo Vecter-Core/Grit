@@ -602,7 +602,7 @@ pub(crate) fn only_expands_bits(t: &TypesOutput, old: &Body, new: &Body) -> bool
                     && [x, y].iter().all(|o| {
                         matches!(o, Operand::Const(_)) || read_whole(o).is_some_and(|l| l != d)
                     })
-                    && bounded(old, new, i, [x, y], &mut used)
+                    && bounded(t, old, new, i, [x, y], &mut used)
             }
             _ => false,
         };
@@ -636,8 +636,133 @@ fn halves(
         && matches!(is.kind, TerminatorKind::Goto(to) if to == after)
 }
 
+/// Khối mới `at`: `h = 1 <= v` rồi rẽ nhánh theo `h`; trả `(v, nhánh sai, nhánh đúng)`.
+fn at_least_one<'b>(
+    old: &Body,
+    new: &'b Body,
+    at: BasicBlock,
+    used: &mut BTreeSet<usize>,
+) -> Option<(&'b Operand, BasicBlock, BasicBlock)> {
+    if at.index() < old.blocks.len() || !used.insert(at.index()) {
+        return None;
+    }
+    let bb = new.blocks.get(at.index())?;
+    let ([test], Some(term)) = (bb.statements.as_slice(), &bb.terminator) else {
+        return None;
+    };
+    let TerminatorKind::SwitchInt {
+        discr,
+        targets,
+        otherwise,
+    } = &term.kind
+    else {
+        return None;
+    };
+    let [(0, no)] = targets.as_slice() else {
+        return None;
+    };
+    let StatementKind::Assign(
+        h,
+        Rvalue::BinaryOp(BinOp::Le, Operand::Const(Const::Int { bits: 1, .. }), v),
+    ) = &test.kind
+    else {
+        return None;
+    };
+    (whole(h)?.index() >= old.locals.len() && read_whole(discr) == whole(h))
+        .then_some((v, *no, *otherwise))
+}
+
+/// `neg == 0 − a` (mô-đun 2^32) tại lời gọi cuối khối `i`: đi ngược đúng hai khối thẳng hàng, `a` không bị gán ở giữa.
+fn complement(t: &TypesOutput, old: &Body, i: usize, neg: &Operand, a: &Operand) -> bool {
+    let preds: Vec<usize> = old
+        .blocks
+        .iter()
+        .enumerate()
+        .filter(|(_, bb)| {
+            bb.terminator
+                .as_ref()
+                .is_some_and(|x| x.kind.successors().contains(&BasicBlock(i as u32)))
+        })
+        .map(|(p, _)| p)
+        .collect();
+    let pred = match preds.as_slice() {
+        [p] => Some(*p),
+        _ => None,
+    };
+    let here: Vec<&Statement> = pred
+        .into_iter()
+        .chain([i])
+        .flat_map(|b| &old.blocks[b].statements)
+        .collect();
+    let def = |l: Local| {
+        here.iter().rev().find_map(|st| match &st.kind {
+            StatementKind::Assign(p, rv) if whole(p) == Some(l) => Some(rv),
+            _ => None,
+        })
+    };
+    // lùi qua các bản chép vào biến tạm
+    let origin = |o: &Operand| {
+        let mut l = read_whole(o)?;
+        for _ in 0..4 {
+            if old.locals.get(l.index())?.kind != gt_mir::LocalKind::Temp {
+                break;
+            }
+            match def(l) {
+                Some(Rvalue::Use(o)) if read_whole(o).is_some() => l = read_whole(o)?,
+                _ => break,
+            }
+        }
+        Some(l)
+    };
+    let (Some(x), Some(n)) = (origin(a), origin(neg)) else {
+        return false;
+    };
+    if def(x).is_some() {
+        return false;
+    }
+    let made = old.blocks[i]
+        .statements
+        .iter()
+        .rev()
+        .find_map(|st| match &st.kind {
+            StatementKind::Assign(p, rv) if whole(p) == Some(n) => Some(rv),
+            _ => None,
+        });
+    let Some(Rvalue::BinaryOp(op, l, r)) = made else {
+        return false;
+    };
+    match (op, l, r) {
+        (BinOp::SubWrap, Operand::Const(Const::Int { bits: 0, .. }), r) => origin(r) == Some(x),
+        (BinOp::AddWrap, l, Operand::Const(Const::Int { bits: 1, .. })) => {
+            let Some(Terminator {
+                kind:
+                    TerminatorKind::Call {
+                        callee: Callee::Fn { node, .. },
+                        args,
+                        dest,
+                        ..
+                    },
+                ..
+            }) = pred.and_then(|p| old.blocks[p].terminator.as_ref())
+            else {
+                return false;
+            };
+            let [y] = args.as_slice() else {
+                return false;
+            };
+            read_whole(l).is_some()
+                && read_whole(l) == whole(dest)
+                && t.file_name(*node) == "<prelude>"
+                && t.fn_keys.get(node).is_some_and(|k| k == "$prelude::bnot")
+                && origin(y) == Some(x)
+        }
+        _ => false,
+    }
+}
+
 /// Đích mới của lời gọi là chuỗi hai khối thử `d <= a`, `d <= b` rồi tới đích cũ.
 fn bounded(
+    t: &TypesOutput,
     old: &Body,
     new: &Body,
     i: usize,
@@ -716,6 +841,25 @@ fn bounded(
     let Some(never) = never else {
         return false;
     };
+    // ADR-M8-43: thêm `1 ≤ a ⇒ 1 ≤ d` khi toán hạng kia đúng là `−a`
+    if at != *after {
+        let Some((a, skip, then)) = at_least_one(old, new, at, used) else {
+            return false;
+        };
+        let other = match (read_whole(sides[0]), read_whole(sides[1]), read_whole(a)) {
+            (Some(x), _, Some(g)) if x == g && complement(t, old, i, sides[1], sides[0]) => true,
+            (_, Some(y), Some(g)) if y == g && complement(t, old, i, sides[0], sides[1]) => true,
+            _ => false,
+        };
+        let Some((d, no, yes)) = at_least_one(old, new, then, used) else {
+            return false;
+        };
+        if !other || skip != *after || read_whole(d) != whole(dest) || no != never || yes != *after
+        {
+            return false;
+        }
+        at = *after;
+    }
     at == *after
         && never.index() >= old.blocks.len()
         && used.insert(never.index())
