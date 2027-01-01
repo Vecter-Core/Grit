@@ -165,6 +165,43 @@ impl Env<'_> {
             .map_err(|msg| self.with_near_name(msg, &chain, name, scope, false))
     }
 
+    /// Vì sao phương thức "không có": một impl đúng đầu đề có `name` nhưng một ràng buộc của nó không thoả.
+    /// Chỉ dùng để viết thông báo sau khi dò đã thất bại.
+    pub(crate) fn unmet_impl_bound(
+        &self,
+        infer: &mut InferCtx,
+        recv: &Ty,
+        name: &str,
+        scope: &[Bound],
+    ) -> Option<(Ty, DefId)> {
+        let named = self.db.impls_with_method(name);
+        for u in &self.deref_chain(infer, recv) {
+            for &imp in &named {
+                if crate::db::heads_differ(&imp.self_ty, u) {
+                    continue;
+                }
+                let mut unmet = None;
+                infer.probe(|inf| {
+                    let Some(args) = self.match_header(inf, imp, u) else {
+                        return false;
+                    };
+                    for (ty, tr) in bounds_of(&imp.generics, &args) {
+                        let ty = inf.resolve(&ty);
+                        if !ty.has_infer() && !self.db.satisfies_bound(inf, &ty, tr, scope, 0) {
+                            unmet = Some((ty, tr));
+                            break;
+                        }
+                    }
+                    false
+                });
+                if unmet.is_some() {
+                    return unmet;
+                }
+            }
+        }
+        None
+    }
+
     /// Dò hàm kết hợp `Kiểu::tên` (không autoderef).
     pub(crate) fn lookup_assoc(
         &self,

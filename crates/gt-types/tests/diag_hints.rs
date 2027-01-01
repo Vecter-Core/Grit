@@ -285,6 +285,6 @@ fn a_method_hidden_by_an_impl_bound_names_the_bound() {
     says(
         src,
         "E0309",
-        &["`u64` không thoả ràng buộc `Show`", "`get`"],
+        &["`u64` không thoả ràng buộc `main::Show`", "`get`"],
     );
 }
