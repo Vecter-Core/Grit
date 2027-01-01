@@ -14,6 +14,7 @@ mod havoc;
 mod saturate;
 mod scaled;
 mod split;
+mod step_check;
 
 mod drain;
 use gt_ast::{
@@ -925,6 +926,11 @@ fn inferred_hint(shape: &str, around_inner: bool) -> String {
 /// Số vòng tối đa của một thân còn được chứng minh lại trên bản viết lại (ADR-M8-35/36/37): mỗi lượt là một lần phân tích cả thân, ở hàm 60 vòng làm
 /// check chậm gần gấp đôi.
 const MAX_RETRY_LOOPS: usize = 32;
+
+/// Thân "quên sau lời gọi" đã qua bộ soát độc lập (ADR-M8-39).
+fn checked_forget(t: &TypesOutput, b: &Body) -> Option<Body> {
+    havoc::forget_at_calls(t, b).filter(|h| step_check::forgets_after_calls(t, b, h))
+}
 
 const COUNT_HINT: &str = ". Vòng lặp còn đếm lượt được bằng một cận thật: `μleft ≔ <cận>;` trước vòng (số phần tử còn lại, hay độ dài nguồn), điều kiện thêm `∧ left > 0usize`, viết `↓ left`, và trên mọi đường qua thân `left ← left - 1usize;`";
 
@@ -3026,7 +3032,7 @@ pub fn check_termination_with(
             && b.loops.len() <= MAX_RETRY_LOOPS
         {
             let rep = havoc_reports.entry(key.clone()).or_insert_with(|| {
-                let body = havoc::forget_at_calls(t, b)?;
+                let body = checked_forget(t, b)?;
                 let mut rep = analyze_body(&body, &info, prover);
                 retry_with_named_call_results(&body, &info, prover, &mut rep);
                 Some(rep)
@@ -3039,10 +3045,10 @@ pub fn check_termination_with(
             && b.loops.len() <= MAX_RETRY_LOOPS
         {
             let rep = scaled_reports.entry(key.clone()).or_insert_with(|| {
-                let body = match havoc::forget_at_calls(t, b) {
-                    Some(h) => scaled::bound_products(&h),
-                    None => scaled::bound_products(b),
-                }?;
+                let from = checked_forget(t, b);
+                let from = from.as_ref().unwrap_or(b);
+                let body = scaled::bound_products(from)
+                    .filter(|s| step_check::only_bounds_products(from, s))?;
                 let mut rep = analyze_body(&body, &info, prover);
                 retry_with_named_call_results(&body, &info, prover, &mut rep);
                 Some(rep)
@@ -3055,10 +3061,10 @@ pub fn check_termination_with(
             && b.loops.len() <= MAX_RETRY_LOOPS
         {
             let rep = saturate_reports.entry(key.clone()).or_insert_with(|| {
-                let body = match havoc::forget_at_calls(t, b) {
-                    Some(h) => saturate::expand_saturating_add(&h),
-                    None => saturate::expand_saturating_add(b),
-                }?;
+                let from = checked_forget(t, b);
+                let from = from.as_ref().unwrap_or(b);
+                let body = saturate::expand_saturating_add(from)
+                    .filter(|s| step_check::only_expands_saturating(from, s))?;
                 let mut rep = analyze_body(&body, &info, prover);
                 retry_with_named_call_results(&body, &info, prover, &mut rep);
                 Some(rep)

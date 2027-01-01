@@ -982,6 +982,7 @@ Quyền nhạy cảm (tệp, mạng, môi trường, đồng hồ, stdout/stdin/
 ## 11. Bí mật (`Secret`)
 
 - `Secret<T>`: không `Display`, không vào sink log/mạng/tệp. Không tạo bằng literal (`E0313`); nhận qua tham số hoặc từ thư viện. Không bao giờ `Copy`.
+- **Xoá bộ nhớ chỉ tới đây** (ADR-P2-03). Grit ghi 0 các ô nhớ nó tự quản lý khi một `Secret` chết hoặc bị move ra. Đó **không** phải bảo đảm rằng bộ nhớ tiến trình hết bản rõ: đo trên Linux x86_64, sau khi hàm trả về, stack vẫn có thể còn byte bí mật, cả bản sao trọn lẫn byte rời, do backend tạo (giá trị trả theo giá trị, tràn thanh ghi) và mảng tạm dùng để dựng `Secret::new`. Cũng không xoá: thanh ghi, swap, core dump, đường `abort` và `core::exit`, luồng `spawn` còn chạy khi `main` trả về, `■` chứa `Secret`, và mọi giá trị đã `declassify`. Đừng dựa vào `Secret` để chống kẻ đọc được bộ nhớ tiến trình.
 - `declassify(self) → T` là chỗ **duy nhất** lấy giá trị ra: mỗi lời gọi được ghi nhận và báo **VÀNG `S201`**. Giá trị chảy tới lời gọi có hiệu ứng `io` (sink): **`S202`** (taint theo thân hàm, không xuyên hàm, bảo thủ).
 - Quét nguồn: **`S101`** literal giống khoá/token phổ biến (AWS `AKIA…`, GitHub `ghp_…`, Slack, Google `AIza…`, Stripe, khối PEM, JWT; cả trong comment); **`S102`** literal chuỗi entropy cao (≥ 12 ký tự, ≥ 3,3 bit/ký tự) gán cho tên gợi ý secret (`key token secret api passw pwd`; mật khẩu ≥ 8 ký tự, ≥ 2,5 bit, có chữ số).
 - **VÀNG vẫn chạy** (exit 0). `--deny-yellow` nâng VÀNG thành ĐỎ (exit 1); nên dùng cho bản phát hành.
