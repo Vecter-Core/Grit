@@ -125,3 +125,48 @@ fn prelude_methods_trusted_by_the_drain_checker_never_grow() {
         "{out:?}"
     );
 }
+
+/// Độ dài hay rỗng lấy qua hàm bọc (luồng khớp mẫu tìm ra khi đọc chéo): main nhận, bộ soát không được bác oan.
+#[test]
+fn wrappers_around_len_are_read_through() {
+    const W: &str = "⊐ <'a> Vec<'a, u64> {
+    ƒ count(&self) → usize ! ∅ { self.len() }
+    ƒ is_empty(&self) → bool ! ∅ { self.len() == 0usize }
+    ƒ p1(&!self) ! ∅ { ⎇ self.is_empty() { ⏎; } self.truncate(self.len() - 1usize); }
+    ƒ p2(&!self) ! ∅ { ⎇ ¬self.is_empty() { self.truncate(self.len() - 1usize); } }
+    ƒ p3(&!self) ! ∅ { n ≔ self.count(); ⎇ n > 0usize { self.truncate(n - 1usize); } }
+}
+";
+    let accepted = |body: &str| {
+        let src = format!(
+            "{W}ƒ f<'a>(v: &!Vec<'a, u64>, c: bool) ! ∅ {{ ⟳ v.len() > 0usize {{ {body} }} }}\nƒ main() ! ∅ {{ }}\n"
+        );
+        let (t, m) = common::mir(&src);
+        assert!(
+            m.report.diagnostics.is_empty(),
+            "{:?}",
+            common::mir_codes(&m)
+        );
+        let info = build_prog_info(&t, &m);
+        let mut prover = CertifiedProver::new(ZoneProver::new(24));
+        prover.require_kernel = true;
+        check_termination(&t, &m, &info, &mut prover)
+            .report
+            .diagnostics
+            .is_empty()
+    };
+    for body in [
+        "n ≔ v.count(); v.truncate(n - 1usize);",
+        "v.p1();",
+        "v.p2();",
+        "v.p3();",
+    ] {
+        assert!(accepted(body), "PHẢI nhận: {body}");
+    }
+    for body in [
+        "⎇ c { v.p1(); }",
+        "μn ≔ v.count(); n ← 9usize; v.truncate(n - 1usize);",
+    ] {
+        assert!(!accepted(body), "PHẢI bác: {body}");
+    }
+}

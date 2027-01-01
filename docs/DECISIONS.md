@@ -2181,7 +2181,7 @@ kết quả lời gọi hay phần tử.
 **Vấn đề:** luật rút `Vec` là luật M8 duy nhất đưa thẳng ra phán quyết mà không có bộ soát; một giả định sai về đổi độ dài là nhận sai.
 **Quyết định:** `drain_check.rs`, không gọi mã của `drain.rs`, xác nhận hai điều thô hơn: không gì làm `v` dài ra (đánh dấu mọi biến giữ được
 `&!` tới `v`, đi cả vào hàm được gọi) và mọi đường quay lại đầu vòng qua một lời gọi rút (`truncate` về 0 hay `len − k`, hay hàm mà mọi đường
-trả về đều rút hoặc đã biết `v` rỗng). Soát không được thì bỏ chứng từ. Dựa vào bộ kiểm mượn (`Vec` khác không trỏ cùng chỗ) và năm hàm
-prelude không làm dài (có test chạy thật). KHÔNG soát: `v` có rỗng hay không lúc gọi một hàm rút.
+trả về đều rút hoặc đã biết `v` rỗng). Hàm bọc quanh `len` (`count`, `is_empty`) được đọc xuyên qua. Soát không được thì bỏ chứng từ. Dựa vào bộ kiểm mượn (`Vec` khác không trỏ cùng chỗ) và năm hàm
+prelude không làm dài (có test chạy thật). KHÔNG soát: `v` có rỗng hay không lúc gọi một hàm rút, và `len − k` có dùng độ dài cũ không.
 **Đo:** 1.806 thân vòng ghép: nhận 168 (bằng trước khi thêm bộ soát), không cái nào chạy mãi. Cài 5 lỗi vào luật (coi `push` vô hại, một đường
 đạt là đủ, hàm lạ vô hại, ghi đè không thấy, hàm "có đổi" coi là "đã rút"): có bộ soát 0 vòng chạy mãi được nhận; tắt bộ soát 24 đến 93.

@@ -11,7 +11,7 @@
 use gt_ast::NodeId;
 use gt_mir::{
     BinOp, Body, BorrowKind, Callee, Const, Local, Operand, Place, PlaceElem, Rvalue,
-    StatementKind, TerminatorKind,
+    StatementKind, TerminatorKind, UnOp,
 };
 use gt_types::{AdtKind, Ty, TypesOutput};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,6 +23,22 @@ pub(crate) struct Check<'a> {
     pub(crate) t: &'a TypesOutput,
     pub(crate) keys: &'a BTreeMap<NodeId, String>,
     pub(crate) bodies: &'a BTreeMap<NodeId, &'a Body>,
+}
+
+const MAX_DEPTH: u32 = 16;
+
+/// Điều biết chắc về một biến.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Val {
+    /// `v.len()` (có thể của lúc trước: không `Vec` nào ở đây dài ra)
+    Len,
+    /// biến đúng ⇔ (`v` rỗng) == `bool`
+    EmptyIs(bool),
+}
+
+enum Def<'b> {
+    Value(&'b Rvalue),
+    Call(&'b Callee, &'b [Operand]),
 }
 
 /// Điều một thân làm với những gì được theo dõi.
@@ -267,54 +283,51 @@ impl Check<'_> {
         out
     }
 
-    /// Biến giữ `v.len()` (mượn `v` rồi gọi `len` của prelude, hay chép từ biến như thế).
-    fn lengths(&self, b: &Body, w: &Watch<'_>) -> BTreeSet<Local> {
-        let assigns = || {
-            b.blocks
-                .iter()
-                .flat_map(|bb| &bb.statements)
-                .filter_map(|st| match &st.kind {
-                    StatementKind::Assign(dst, rv) if dst.projection.is_empty() => {
-                        Some((dst.local, rv))
+    /// Biến chắc chắn giữ `v.len()` hay câu trả lời "`v` có rỗng không": MỌI định nghĩa của nó cùng một dạng, và nó không bị mượn `&!`.
+    fn values(&self, b: &Body, w: &Watch<'_>, depth: u32) -> BTreeMap<Local, Val> {
+        let mut defs: BTreeMap<Local, Vec<Def<'_>>> = BTreeMap::new();
+        let mut refs = BTreeSet::new();
+        let mut written = BTreeSet::new();
+        for bb in &b.blocks {
+            for st in &bb.statements {
+                if let StatementKind::Assign(dst, rv) = &st.kind {
+                    if let Rvalue::Ref(_, kind, p) = rv {
+                        if w.sees(p) {
+                            refs.insert(dst.local);
+                        }
+                        if *kind == BorrowKind::Unique {
+                            written.insert(p.local);
+                        }
                     }
-                    _ => None,
-                })
-        };
-        let refs: BTreeSet<Local> = assigns()
-            .filter(|(_, rv)| matches!(rv, Rvalue::Ref(_, _, p) if w.sees(p)))
-            .map(|(l, _)| l)
-            .collect();
-        let mut out: BTreeSet<Local> = b
-            .blocks
-            .iter()
-            .filter_map(|bb| match bb.terminator.as_ref().map(|x| &x.kind) {
-                Some(TerminatorKind::Call {
-                    callee: Callee::Fn { node, .. },
-                    args,
-                    dest,
-                    ..
-                }) if dest.projection.is_empty()
-                    && self.t.file_name(*node) == "<prelude>"
-                    && self.keys.get(node).is_some_and(|k| {
-                        k.starts_with("$prelude::Vec<") && k.ends_with("::len")
-                    })
-                    && args.first().and_then(place_of).is_some_and(|p| {
-                        refs.contains(&p.local) || w.marked.contains(&p.local)
-                    }) =>
-                {
-                    Some(dest.local)
+                    if dst.projection.is_empty() {
+                        defs.entry(dst.local).or_default().push(Def::Value(rv));
+                    } else {
+                        written.insert(dst.local);
+                    }
                 }
-                _ => None,
-            })
-            .collect();
+            }
+            if let Some(TerminatorKind::Call {
+                callee, args, dest, ..
+            }) = bb.terminator.as_ref().map(|x| &x.kind)
+                && dest.projection.is_empty()
+            {
+                defs.entry(dest.local)
+                    .or_default()
+                    .push(Def::Call(callee, args));
+            }
+        }
+        let mut out: BTreeMap<Local, Val> = BTreeMap::new();
         loop {
             let before = out.len();
-            for (l, rv) in assigns() {
-                if let Rvalue::Use(o) = rv
-                    && place_of(o)
-                        .is_some_and(|p| p.projection.is_empty() && out.contains(&p.local))
+            for (l, all) in &defs {
+                if out.contains_key(l) || written.contains(l) {
+                    continue;
+                }
+                let mut vals = all.iter().map(|d| self.value(d, &out, &refs, w, depth));
+                if let Some(Some(first)) = vals.next()
+                    && vals.all(|v| v == Some(first))
                 {
-                    out.insert(l);
+                    out.insert(*l, first);
                 }
             }
             if out.len() == before {
@@ -323,55 +336,97 @@ impl Check<'_> {
         }
     }
 
-    /// Các cạnh chỉ đi khi `v` rỗng: rẽ theo phép so `v.len()` với 0 hay 1.
-    fn empty_edges(&self, b: &Body, w: &Watch<'_>) -> BTreeSet<(usize, usize)> {
-        let lengths = self.lengths(b, w);
-        let len = |o: &Operand| {
-            place_of(o).is_some_and(|p| p.projection.is_empty() && lengths.contains(&p.local))
+    fn value(
+        &self,
+        d: &Def<'_>,
+        known: &BTreeMap<Local, Val>,
+        refs: &BTreeSet<Local>,
+        w: &Watch<'_>,
+        depth: u32,
+    ) -> Option<Val> {
+        let of = |o: &Operand| {
+            place_of(o)
+                .filter(|p| p.projection.is_empty())
+                .and_then(|p| known.get(&p.local).copied())
         };
         let int = |o: &Operand| match o {
             Operand::Const(Const::Int { bits, .. }) => Some(*bits),
             _ => None,
         };
-        let mut out = BTreeSet::new();
-        for (i, bb) in b.blocks.iter().enumerate() {
-            let Some(TerminatorKind::SwitchInt {
-                discr,
-                targets,
-                otherwise,
-            }) = bb.terminator.as_ref().map(|x| &x.kind)
-            else {
-                continue;
-            };
-            let [(0, no)] = targets.as_slice() else {
-                continue;
-            };
-            let test = bb.statements.iter().rev().find_map(|st| match &st.kind {
-                StatementKind::Assign(p, Rvalue::BinaryOp(op, x, y))
-                    if place_of(discr) == Some(p) =>
-                {
-                    Some((*op, x, y))
+        match d {
+            Def::Value(Rvalue::Use(o)) => of(o),
+            Def::Value(Rvalue::UnaryOp(UnOp::Not, o)) => match of(o)? {
+                Val::EmptyIs(x) => Some(Val::EmptyIs(!x)),
+                Val::Len => None,
+            },
+            Def::Value(Rvalue::BinaryOp(op, x, y)) => {
+                let len = |o: &Operand| of(o) == Some(Val::Len);
+                // giá trị của phép so khi `v` rỗng, chỉ nhận phép so đúng/sai RIÊNG cho trường hợp rỗng
+                let truth = match (op, len(x), int(y), len(y), int(x)) {
+                    (BinOp::Eq, true, Some(0), ..) | (BinOp::Eq, .., true, Some(0)) => true,
+                    (BinOp::Le, true, Some(0), ..) | (BinOp::Lt, true, Some(1), ..) => true,
+                    (BinOp::Ne, true, Some(0), ..) | (BinOp::Ne, .., true, Some(0)) => false,
+                    (BinOp::Gt, true, Some(0), ..) | (BinOp::Ge, true, Some(1), ..) => false,
+                    (BinOp::Lt, _, _, true, Some(0)) | (BinOp::Le, _, _, true, Some(1)) => false,
+                    _ => return None,
+                };
+                Some(Val::EmptyIs(truth))
+            }
+            Def::Value(_) => None,
+            Def::Call(callee, args) => {
+                let Callee::Fn { node, .. } = callee else {
+                    return None;
+                };
+                // đối số duy nhất là `v` (hay tham chiếu tới nó)
+                let [arg] = args else {
+                    return None;
+                };
+                place_of(arg).filter(|p| refs.contains(&p.local) || w.sees(p))?;
+                let key = self.keys.get(node)?;
+                if self.t.file_name(*node) == "<prelude>" && key.starts_with("$prelude::Vec<") {
+                    return key.ends_with("::len").then_some(Val::Len);
                 }
-                _ => None,
-            });
-            let Some((op, x, y)) = test else {
-                continue;
-            };
-            // giá trị của phép so khi `v` rỗng, và nó có CHỈ đúng/sai khi rỗng không
-            let empty_is = match (op, len(x), int(y), len(y), int(x)) {
-                (BinOp::Eq, true, Some(0), ..) | (BinOp::Eq, .., true, Some(0)) => Some(true),
-                (BinOp::Le, true, Some(0), ..) | (BinOp::Lt, true, Some(1), ..) => Some(true),
-                (BinOp::Ne, true, Some(0), ..) | (BinOp::Ne, .., true, Some(0)) => Some(false),
-                (BinOp::Gt, true, Some(0), ..) | (BinOp::Ge, true, Some(1), ..) => Some(false),
-                (BinOp::Lt, _, _, true, Some(0)) | (BinOp::Le, _, _, true, Some(1)) => Some(false),
-                _ => None,
-            };
-            if let Some(truth) = empty_is {
-                let to = if truth { otherwise } else { no };
-                out.insert((i, to.index()));
+                // hàm bọc: đọc giá trị trả về từ thân nó
+                let inner = self.bodies.get(node)?;
+                if depth >= MAX_DEPTH {
+                    return None;
+                }
+                let param = Watch {
+                    place: None,
+                    marked: BTreeSet::from([Local(1)]),
+                };
+                self.values(inner, &param, depth + 1)
+                    .get(&Local(0))
+                    .copied()
             }
         }
-        out
+    }
+
+    /// Các cạnh chỉ đi khi `v` rỗng.
+    fn empty_edges(&self, b: &Body, w: &Watch<'_>) -> BTreeSet<(usize, usize)> {
+        let values = self.values(b, w, 0);
+        b.blocks
+            .iter()
+            .enumerate()
+            .filter_map(|(i, bb)| {
+                let TerminatorKind::SwitchInt {
+                    discr,
+                    targets,
+                    otherwise,
+                } = &bb.terminator.as_ref()?.kind
+                else {
+                    return None;
+                };
+                let [(0, no)] = targets.as_slice() else {
+                    return None;
+                };
+                let p = place_of(discr).filter(|p| p.projection.is_empty())?;
+                let Some(Val::EmptyIs(truth)) = values.get(&p.local) else {
+                    return None;
+                };
+                Some((i, if *truth { otherwise } else { no }.index()))
+            })
+            .collect()
     }
 
     /// `truncate(0)` hay `truncate(len − k)` với `k ≥ 1`: mọi phép gán vào đối số đều có dạng đó.
@@ -379,7 +434,11 @@ impl Check<'_> {
         if matches!(arg, Operand::Const(Const::Int { bits: 0, .. })) {
             return true;
         }
-        let lengths = self.lengths(b, w);
+        let lengths: BTreeSet<Local> = self
+            .values(b, w, 0)
+            .into_iter()
+            .filter_map(|(l, v)| (v == Val::Len).then_some(l))
+            .collect();
         let Some(mut l) = place_of(arg)
             .filter(|p| p.projection.is_empty())
             .map(|p| p.local)
