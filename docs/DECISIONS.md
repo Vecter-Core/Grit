@@ -2174,3 +2174,19 @@ Bối cảnh: khảo sát 30 hàm đệ quy (2027-01-01): mọi lần bị bác 
 Quyết định: thêm một lời nhắc theo hình dạng, trong `gt-term`: (a) khi biến thể của hàm gọi chứa `len` của một tham số `&!` mà thân mượn `&!`; (b) ngược lại, khi biến thể có phép trừ. Không đổi nghĩa vụ, không đổi phán quyết. Vì không có luật nhận mới nên không thêm bộ soát.
 
 Kiểm: `crates/gt-term/tests/recursion_hints.rs` (mỗi cách viết được nhắc đều được nhận), `tests/hints.txt` khối `rec_len_lost`, `rec_both_halves`.
+
+## ADR-M8-47: bộ soát độc lập cho đệ quy
+
+Bối cảnh: luật vòng lặp có bộ soát riêng (ADR-M8-39, ADR-M8-45); đệ quy thì chỉ có một đường (`judge_recursive_call` và `check_recursive_calls`).
+
+Quyết định: `gt-term/rec_check.rs` tự làm lại từ MIR và cây cú pháp, không dùng `analysis.rs`, đồ thị gọi hay cách đọc `↓` của M8:
+1. Đồ thị gọi theo instance, kiểu thay được suy từ kiểu thật của đối số và đích; cạnh gọi thẳng, trait (mọi impl khớp kiểu, thân mặc định), giá trị hàm, `drop` ngầm, hợp đồng. Hàm `{div}` được bỏ ra.
+2. Đọc `↓` từ cây cú pháp, theo giá trị lúc vào.
+3. Chạy ký hiệu từng đường, gộp khi quá 8 trạng thái (2 ở đầu vòng); vòng lặp chỉ giữ bất biến tự chứng minh quy nạp.
+4. Bộ giải Fourier–Motzkin riêng (`rec_solve.rs`).
+
+Bộ soát chỉ chạy khi M8 không có chẩn đoán nào, nên chỉ từ chối thêm. Không chứng minh được thì E0702 (thông báo nêu ADR-M8-47).
+
+Giả định còn chung: MIR đúng nghĩa chương trình; bảng `⊳`/`⊲` đã dịch (`ProgInfo::pre`/`post`).
+
+Đo (2027-01-01): không đổi phán quyết trên 1.923 chương trình `tests/`, 43 gói, 30 hàm khảo sát; 551 chương trình sinh được M8 nhận thì đỏ thêm 1. 2.409 chương trình được riêng bộ soát nhận, chạy không cái nào treo. Cài 12 lỗi vào bộ soát, `tests/rec_check.rs` bắt cả 12. Thời gian: dưới 0,1 giây cho các hàm nhiều nhánh đã thử; 500 hàm đệ quy thêm dưới 0,1 giây; 6 vòng lồng quanh một lời gọi đệ quy 1,2 giây (main 0,07).
