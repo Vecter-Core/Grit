@@ -487,6 +487,7 @@
 "crates/gt-types/src/check/call.rs|let _ =|let _ = self.expr(a, None);",
 "crates/gt-types/src/check/call.rs|unwrap_or|Res::SelfType => self.cx.self_ty.clone().unwrap_or(Ty::Err),",
 "crates/gt-types/src/check/call.rs|unwrap_or|self.env.db.consts.get(&d).cloned().unwrap_or(Ty::Err)",
+"crates/gt-types/src/check/call.rs|_ =>|_ => self.shared_ref_on_path(base),",
 "crates/gt-types/src/check/expr.rs|_ =>|_ => None,",
 "crates/gt-types/src/check/expr.rs|_ =>|_ => Ty::Err,",
 "crates/gt-types/src/check/expr.rs|_ =>|_ => false,",

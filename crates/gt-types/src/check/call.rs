@@ -797,10 +797,22 @@ impl<'e, 'a> Checker<'e, 'a> {
             };
             if !ok {
                 let n = self.place_name(base);
-                let msg = format!(
-                    "phương thức cần mượn duy nhất `&!self` nhưng `{n}` bất biến (D5): khai báo bằng `μ`"
-                );
-                self.immutable_err(base, msg);
+                // qua `&T` thì thêm `μ` không đổi được gì: phải là `&!`
+                let shared = match &recv {
+                    Ty::Ref(..) if !Self::ref_chain_mut(&recv) => Some(self.show(&recv)),
+                    _ => self.shared_ref_on_path(base),
+                };
+                if let Some(t) = shared {
+                    let msg = format!(
+                        "phương thức cần mượn duy nhất `&!self` nhưng `{n}` đi qua tham chiếu chỉ đọc `{t}` (D5): tham chiếu đó phải là `&!`"
+                    );
+                    self.err("E0308", base.id, base.span, msg);
+                } else {
+                    let msg = format!(
+                        "phương thức cần mượn duy nhất `&!self` nhưng `{n}` bất biến (D5): khai báo bằng `μ`"
+                    );
+                    self.immutable_err(base, msg);
+                }
             }
         }
         for (t, tr) in &pick.bounds {
