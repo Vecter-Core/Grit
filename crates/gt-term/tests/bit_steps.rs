@@ -98,3 +98,13 @@ fn a_rewritten_complement_gives_no_lower_bound_fb_lowbit_2() {
     let f = "ƒ f(at: u32) ! ∅ ⊳ at < 100u32 { μi ≔ at + 1u32; ⟳ i <= 1000u32 { μc ≔ bnot(i); μm ≔ c +% 1u32; i ← i + band(i, m); } }";
     assert!(accepted(f), "{f}");
 }
+
+#[test]
+fn a_negation_made_after_the_argument_was_read_gives_no_lower_bound_fb_lowbit_3() {
+    // đối số đầu là giá trị CŨ của `m` (bằng `z`), không phải `−i` gán sau đó trong đối số thứ hai
+    let f = "ƒ f(at: u32, z: u32) ! ∅ ⊳ at < 100u32 { μi ≔ at + 1u32; μm ≔ z; ⟳ i <= 1000u32 { m ← z; i ← i + band(m, { m ← bnot(i) +% 1u32; i }); } }";
+    assert!(!accepted(f), "{f}");
+    // phủ định gán trước khi đọc: vẫn nhận
+    let f = "ƒ f(at: u32) ! ∅ ⊳ at < 100u32 { μi ≔ at + 1u32; ⟳ i <= 1000u32 { m ≔ bnot(i) +% 1u32; i ← i + band(m, { i }); } }";
+    assert!(accepted(f), "{f}");
+}
