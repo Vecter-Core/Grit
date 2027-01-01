@@ -52,3 +52,14 @@ fn an_exit_that_does_not_bound_the_loop_stays_rejected_adr_m8_40() {
         assert!(!accepted(f), "{f}");
     }
 }
+
+/// ADR-M8-44: điều kiện có cho ứng viên (`n - at`) nhưng ứng viên đó trượt; lối thoát trong thân mới là cái dừng được vòng.
+#[test]
+fn a_depth_guard_saves_a_loop_whose_condition_candidate_fails_adr_m8_44() {
+    assert!(accepted(
+        "ƒ f(t: &[usize]) ! ∅ { μat ≔ 0usize; μdepth ≔ 0u32; ⟳ at < t.len() { ⎇ depth >= 32u32 { ⊠; } at ← t[at]; depth ← depth + 1u32; } }"
+    ));
+    assert!(!accepted(
+        "ƒ f(t: &[usize]) ! ∅ { μat ≔ 0usize; μdepth ≔ 0u32; ⟳ at < t.len() { ⎇ depth >= 32u32 { ⊠; } at ← t[at]; ⎇ at > 0usize { depth ← depth + 1u32; } } }"
+    ));
+}

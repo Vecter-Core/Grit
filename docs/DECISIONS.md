@@ -2165,3 +2165,12 @@ khối thẳng hàng trước lời gọi, `a` không bị gán ở giữa) thì
 **Đúng đắn:** bộ soát viết riêng (`step_check::complement`) kiểm lại dạng phủ định; không đạt thì bỏ cả bản viết lại.
 **Đo:** khảo sát đợt 3: đỏ 6 còn 5. 4.000 vòng lặp sinh: nhận 369, không cái nào treo. Cài lỗi, bỏ bộ soát: coi mọi toán hạng là phủ định treo
 126/4.000; bỏ điều kiện `1 ≤ a` treo 348/4.000. Có bộ soát: 0/2.000 mỗi lỗi.
+
+## ADR-M8-44: ứng viên từ lối thoát cũng được thử khi ứng viên của điều kiện trượt
+
+**Vấn đề:** ADR-M8-40 chỉ dùng lối thoát khi điều kiện không cho ứng viên nào. `⟳ at < nodes.len() { ⎇ depth >= 32 { ⊠; } …; depth ← depth + 1; }`
+(đi cây tiền tố) có ứng viên `len − at` nhưng `at` không tăng đều, nên bị E0701 dù độ sâu chặn vòng.
+**Quyết định:** CHỈ khi mọi cách khác trượt, thay ứng viên của vòng đó bằng ứng viên lối thoát rồi phân tích lại (`retry_with_exit_guard`). Đủ
+nghĩa vụ như cũ. Kèm thêm lời nhắc (chỉ đổi thông báo): điều kiện là lời gọi hàm; biến đi ngược chiều điều kiện; bước bão hoà; trường của
+kết quả lời gọi hay phần tử.
+**Đo:** 5.000 vòng lặp sinh: nhận 1.337 (trước 674), không cái nào treo. Cài lỗi (coi lượt thử luôn đạt): treo 255/1.500.

@@ -7,7 +7,7 @@ use gt_mir::{
     StatementKind, TerminatorKind,
 };
 use gt_oblig::analysis::LEN_BASE;
-use gt_oblig::ir::VarId;
+use gt_oblig::ir::{Term, VarId};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -89,7 +89,13 @@ fn source_of(b: &Body, rv: &Rvalue, depth: u32) -> Option<Source> {
         {
             Some(Source::Read)
         }
-        Operand::Copy(p) | Operand::Move(p) if depth < 4 && is_temp(b, p.local) => {
+        // biến tạm, biến bất biến, và trường của chúng: lần về nơi gán
+        Operand::Copy(p) | Operand::Move(p)
+            if depth < 4
+                && b.locals
+                    .get(p.local.index())
+                    .is_some_and(|d| d.kind == LocalKind::Temp || !d.mutable) =>
+        {
             match definition(b, p.local)? {
                 None => Some(Source::Call),
                 Some(rv) => source_of(b, rv, depth + 1),
@@ -210,6 +216,65 @@ fn steps(b: &Body, region: &BTreeSet<usize>, v: Local) -> (bool, bool) {
     out
 }
 
+/// Dấu của biến `v` trong biểu thức (`+1`, `-1`, hay `0` khi không có hoặc không rõ).
+fn sign(t: &Term, v: VarId) -> i32 {
+    match t {
+        Term::Var(x) => i32::from(*x == v),
+        Term::Add(a, b) => (sign(a, v) + sign(b, v)).signum(),
+        Term::Sub(a, b) => (sign(a, v) - sign(b, v)).signum(),
+        Term::Neg(a) => -sign(a, v),
+        _ => 0,
+    }
+}
+
+/// Ứng viên phải GIẢM: biến dấu dương phải bị trừ, biến dấu âm phải được cộng. Trả câu mô tả chỉ khi không biến nào đi đúng chiều.
+fn wrong_way(b: &Body, region: &BTreeSet<usize>, cands: &[Term]) -> Vec<String> {
+    let mut out = BTreeSet::new();
+    for term in cands {
+        let mut vars = Vec::new();
+        term.vars(&mut vars);
+        for v in vars {
+            if v >= LEN_BASE {
+                continue;
+            }
+            let (up, down) = steps(b, region, Local(v));
+            let s = sign(term, v);
+            let (right, wrong) = match s {
+                1 => (down, up),
+                -1 => (up, down),
+                _ => (false, false),
+            };
+            let assigned = region.iter().any(|&i| written(b, i).contains(&Local(v)));
+            // gán kiểu khác (không phải bước hằng) có thể là bước đúng chiều: không kết luận
+            if right || (assigned && !wrong) {
+                return Vec::new();
+            }
+            if wrong && let Some(n) = name(b, Local(v)) {
+                let (does, needs) = if s == 1 {
+                    ("cộng", "giảm")
+                } else {
+                    ("trừ", "tăng")
+                };
+                out.insert(format!(
+                    "`{n}` chỉ được {does} trong thân, mà điều kiện cần nó {needs} mới tới lúc dừng"
+                ));
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// `v` có bước `+^`/`-^` trong vòng không.
+fn saturates(b: &Body, region: &BTreeSet<usize>, v: Local) -> bool {
+    region.iter().any(|&i| {
+        b.blocks.get(i).is_some_and(|bb| {
+            bb.statements.iter().any(|st| {
+                matches!(&st.kind, StatementKind::Assign(_, Rvalue::BinaryOp(BinOp::AddSat | BinOp::SubSat, Operand::Copy(p) | Operand::Move(p), _)) if p.local == v)
+            })
+        })
+    })
+}
+
 /// Một đường trong vòng từ đầu vòng quay lại đầu vòng mà không khối nào gán biến trong `vars`.
 fn idle_path(
     b: &Body,
@@ -278,7 +343,7 @@ pub(crate) fn has_comparison_exit(b: &Body, head: BasicBlock) -> bool {
 }
 
 /// `cands`: biến của từng ứng viên biến thể của vòng có đầu `head`.
-pub(crate) fn cause(b: &Body, head: BasicBlock, cands: &[Vec<VarId>]) -> String {
+pub(crate) fn cause(b: &Body, head: BasicBlock, cands: &[Term]) -> String {
     let Some((region, _)) = natural_loop(b, head) else {
         return String::new();
     };
@@ -296,9 +361,11 @@ pub(crate) fn cause(b: &Body, head: BasicBlock, cands: &[Vec<VarId>]) -> String 
         })
         .collect();
     let mut sets = Vec::new();
-    for vars in cands {
+    for term in cands {
+        let mut vars = Vec::new();
+        term.vars(&mut vars);
         let mut locals = BTreeSet::new();
-        for &v in vars {
+        for v in vars {
             let l = Local(if v >= LEN_BASE { v - LEN_BASE } else { v });
             // trường struct hay biến không tên: không nói gì, để khỏi nhắc sai
             if name(b, l).is_none() || lent.contains(&l) {
@@ -375,6 +442,16 @@ pub(crate) fn cause(b: &Body, head: BasicBlock, cands: &[Vec<VarId>]) -> String 
         }
         return s;
     }
+    // mọi biến đổi được của mọi ứng viên chỉ bước ngược chiều cần thiết
+    let wrong = wrong_way(b, &region, cands);
+    if !wrong.is_empty() {
+        return format!(". Nguyên nhân: {}", wrong.join("; "));
+    }
+    let saturating: Vec<&str> = all
+        .iter()
+        .filter(|&&l| saturates(b, &region, l))
+        .filter_map(|&l| name(b, l))
+        .collect();
     let mut said = BTreeSet::new();
     let mut moved = Vec::new();
     for &l in &all {
@@ -397,6 +474,11 @@ pub(crate) fn cause(b: &Body, head: BasicBlock, cands: &[Vec<VarId>]) -> String 
         }
     }
     let mut s = moved.concat();
+    for n in saturating {
+        s.push_str(&format!(
+            ". `{n}` được cộng hay trừ kiểu bão hoà (`+^`, `-^`): chạm giá trị biên của kiểu thì đứng yên, nên nếu cận có thể bằng giá trị biên thì vòng không dừng (dùng `+`/`-`, hoặc `<`/`>`)"
+        ));
+    }
     if said.is_empty() {
         return s;
     }
@@ -415,4 +497,4 @@ pub(crate) fn cause(b: &Body, head: BasicBlock, cands: &[Vec<VarId>]) -> String 
     s
 }
 
-const GUARD_NEW: &str = ". Giá trị mới như vậy cần được chặn ngay trong thân (vd `j ≔ …; ⎇ j >= k { ⊠; } k ← j;` cho một biến phải giảm)";
+const GUARD_NEW: &str = ". Giá trị mới như vậy cần được chặn ngay trong thân (vd `j ≔ …; ⎇ j >= k { ⊠; } k ← j;` cho một biến phải giảm, `⎇ j <= k` cho biến phải tăng)";

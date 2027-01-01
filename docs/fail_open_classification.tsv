@@ -856,3 +856,11 @@ crates/gt-term/src/step_check.rs	729	_ =>	AN TOÀN		không nhận ra dạng ph�
 crates/gt-term/src/step_check.rs	756	is_some_and	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	&& t.fn_keys.get(node).is_some_and(|k| k == "$prelude::bnot")
 crates/gt-term/src/step_check.rs	759	_ =>	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	_ => false,
 crates/gt-term/src/step_check.rs	852	_ =>	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	_ => false,
+crates/gt-term/src/explain.rs	97	is_some_and	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác	.is_some_and(|d| d.kind == LocalKind::Temp || !d.mutable) =>
+crates/gt-term/src/explain.rs	226	_ =>	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác	_ => 0,
+crates/gt-term/src/explain.rs	245	_ =>	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác	_ => (false, false),
+crates/gt-term/src/explain.rs	270	is_some_and	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác	b.blocks.get(i).is_some_and(|bb| {
+crates/gt-term/src/lib.rs	958	_ =>	AN TOÀN		không áp được thì giữ nguyên phán quyết bác (bảo thủ)	_ => *c,
+crates/gt-term/src/lib.rs	1443	_ =>	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác	_ => None,
+crates/gt-term/src/lib.rs	1563	_ =>	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác	_ => None,
+crates/gt-term/src/lib.rs	2494	_ =>	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác	_ => None,
