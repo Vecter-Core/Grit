@@ -97,6 +97,19 @@ fn parse_inner(file_id: gt_span::FileId, file: &str, source: &str, edition: u32)
     let lexed = gt_lexer::lex_with_edition(source, edition);
     let mut p = parser::Parser::new(file_id, file, source.len(), lexed.tokens);
     p.edition = edition;
+    let mut at = 0usize;
+    for line in source.split_inclusive('\n') {
+        let body = line.trim_start();
+        let column = line.len() - body.len();
+        if let (false, Ok(head), Ok(column)) = (
+            body.is_empty(),
+            u32::try_from(at + column),
+            u32::try_from(column),
+        ) {
+            p.line_heads.push((head, column));
+        }
+        at += line.len();
+    }
     for e in &lexed.errors {
         if let Some(d) = convert::lex_error(file, e) {
             p.diags.push(d);

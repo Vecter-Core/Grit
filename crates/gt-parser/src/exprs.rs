@@ -743,11 +743,19 @@ impl Parser {
         self.expect(&TokenKind::LBrace, "`{`")?;
         self.enter()?;
         let saved = std::mem::replace(&mut self.no_struct, false);
+        let indent = self.indent_of(start);
+        let outer_indent = std::mem::replace(&mut self.block_indent, indent);
+        let mut unclosed = false;
+        let reported = self.diags.len();
         let mut stmts = Vec::new();
         let mut tail: Option<Box<Expr>> = None;
         loop {
             self.work += 1;
             if self.at(&TokenKind::RBrace) || self.at_eof() {
+                break;
+            }
+            if self.at_dedented_item() {
+                unclosed = true;
                 break;
             }
             if matches!(self.tok(), TokenKind::DocComment(_)) {
@@ -767,15 +775,35 @@ impl Parser {
                     tail = Some(e);
                     break;
                 }
-                Err(Abort) => self.recover_stmt(),
+                Err(Abort) => self.recover_stmt(before),
             }
             if self.pos == before {
                 self.bump();
             }
         }
         self.no_struct = saved;
+        unclosed |= self.at_dedented_item();
+        self.block_indent = outer_indent;
         self.leave();
-        self.expect(&TokenKind::RBrace, "`}`")?;
+        if unclosed {
+            // trong khối đã có lỗi cú pháp thì dấu thiếu gần như chắc là hệ quả của nó: không báo thêm
+            if self.diags.len() > reported {
+                let id = self.id();
+                return Ok(Block {
+                    id,
+                    span: self.span_from(start),
+                    stmts,
+                    tail,
+                });
+            }
+            let span = self.span_here();
+            let _: Abort = self.error_at(
+                span,
+                "thiếu `}`: khối `{ … }` đang mở chưa đóng trước khai báo này".to_string(),
+            );
+        } else {
+            self.expect(&TokenKind::RBrace, "`}`")?;
+        }
         let id = self.id();
         Ok(Block {
             id,
