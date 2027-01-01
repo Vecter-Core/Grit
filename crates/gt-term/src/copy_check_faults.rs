@@ -377,3 +377,193 @@ fn a_change_outside_the_blocks_keeps_no_head() {
     shorter.locals.truncate(old.locals.len() - 1);
     assert!(faithful_heads(&old, &shorter).is_empty());
 }
+
+// ---- phần 2: bản chép ĐÚNG ngữ nghĩa nhưng không được dùng làm bằng chứng dừng ----
+
+fn succ(b: &Body, x: usize) -> Vec<usize> {
+    b.blocks[x].terminator.as_ref().map_or_else(Vec::new, |t| {
+        t.kind.successors().iter().map(|s| s.index()).collect()
+    })
+}
+
+fn reaches(b: &Body, from: usize, to: usize) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut stack = succ(b, from);
+    while let Some(x) = stack.pop() {
+        if x == to {
+            return true;
+        }
+        if seen.insert(x) {
+            stack.extend(succ(b, x));
+        }
+    }
+    false
+}
+
+/// Các khối của vòng ngoài cùng và đầu vòng đó.
+fn outer_loop(b: &Body) -> (usize, Vec<usize>) {
+    let h = b
+        .loops
+        .iter()
+        .map(|l| l.head.index())
+        .min()
+        .expect("có vòng");
+    let blocks = (0..b.blocks.len())
+        .filter(|&x| x == h || (reaches(b, h, x) && reaches(b, x, h)))
+        .collect();
+    (h, blocks)
+}
+
+fn retarget(b: &mut Body, x: usize, from: usize, to: usize) {
+    let mut map = std::collections::BTreeMap::new();
+    map.insert(BasicBlock(from as u32), BasicBlock(to as u32));
+    if let Some(t) = &mut b.blocks[x].terminator {
+        crate::split::retarget(&mut t.kind, &map);
+    }
+}
+
+/// Chép mọi khối của vòng ra cuối thân, cạnh giữa các khối chép trỏ tới bản chép; trả (khối gốc → bản chép).
+fn clone_loop(new: &mut Body, blocks: &[usize]) -> std::collections::BTreeMap<usize, usize> {
+    let mut map = std::collections::BTreeMap::new();
+    for &x in blocks {
+        map.insert(x, new.blocks.len());
+        let data = new.blocks[x].clone();
+        new.blocks.push(data);
+    }
+    let edges: std::collections::BTreeMap<_, _> = map
+        .iter()
+        .map(|(&a, &b)| (BasicBlock(a as u32), BasicBlock(b as u32)))
+        .collect();
+    for &copy in map.values() {
+        if let Some(t) = &mut new.blocks[copy].terminator {
+            crate::split::retarget(&mut t.kind, &edges);
+        }
+    }
+    map
+}
+
+const ONE: &str = "ƒ f(n: u64) → u64 ! ∅ { μi ≔ 0u64; ⟳ i < n { i ← i + 1u64; } i }\n";
+const TWO: &str = "ƒ f(n: u64) → u64 ! ∅ { μi ≔ 0u64; ⟳ i < n { μk ≔ 0u64; ⟳ k < n { k ← k + 1u64; } i ← i + 1u64; } i }\n";
+
+// Vòng chạy hoàn toàn trên bản chép, không qua đầu vòng gốc: phán quyết của đầu vòng đó không nói gì về chu trình này.
+#[test]
+fn a_cycle_that_avoids_the_original_head_keeps_no_head() {
+    for src in [ONE, TWO] {
+        let old = body(src);
+        let (h, blocks) = outer_loop(&old);
+        let mut new = old.clone();
+        let map = clone_loop(&mut new, &blocks);
+        for &x in &blocks {
+            if succ(&old, x).contains(&h) {
+                retarget(&mut new, x, h, map[&h]);
+            }
+        }
+        let good = faithful_heads(&old, &new);
+        assert!(good.is_empty(), "{src}{good:?}");
+    }
+}
+
+// Hai cạnh quay về, chỉ một cạnh còn bị đầu vòng thống trị: cạnh kia không được M7 coi là cạnh lùi.
+#[test]
+fn one_back_edge_the_head_does_not_dominate_is_enough_to_drop_it() {
+    let old = body(
+        "ƒ f(n: u64) → u64 ! ∅ { μk ≔ 0u64; ⟳ k < n { k ← k + 1u64; ⎇ k == 3u64 { ⊡; } k ← k + 2u64; } k }\n",
+    );
+    let (h, blocks) = outer_loop(&old);
+    let latches: Vec<usize> = blocks
+        .iter()
+        .copied()
+        .filter(|&x| succ(&old, x).contains(&h))
+        .collect();
+    assert_eq!(latches.len(), 2, "{latches:?}");
+    // khối rẽ nhánh trong thân: khối cuối cùng trong vòng tới được cả hai cạnh quay về mà không qua đầu vòng
+    let last = *latches.iter().max().expect("hai cạnh");
+    let branch = blocks
+        .iter()
+        .copied()
+        .filter(|&x| x != h && succ(&old, x).len() == 2)
+        .max()
+        .expect("rẽ nhánh trong thân");
+    let mut new = old.clone();
+    let map = clone_loop(&mut new, &blocks);
+    for &x in &blocks {
+        retarget(&mut new, map[&x], map[&h], h);
+    }
+    // vào vòng qua bản chép, rồi từ bản chép của khối rẽ nhánh nhảy thẳng sang phần sau GỐC
+    let onward = succ(&old, branch)
+        .into_iter()
+        .find(|&s| s == last || reaches_without(&old, s, last, h))
+        .expect("nhánh tới cạnh quay về cuối");
+    retarget(&mut new, map[&branch], map[&onward], onward);
+    for x in 0..old.blocks.len() {
+        if !blocks.contains(&x) && succ(&old, x).contains(&h) {
+            retarget(&mut new, x, h, map[&h]);
+        }
+    }
+    let good = faithful_heads(&old, &new);
+    assert!(good.is_empty(), "{good:?}");
+}
+
+fn reaches_without(b: &Body, from: usize, to: usize, avoid: usize) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut stack = vec![from];
+    while let Some(x) = stack.pop() {
+        if x == to {
+            return true;
+        }
+        if x != avoid && seen.insert(x) {
+            stack.extend(succ(b, x));
+        }
+    }
+    false
+}
+
+/// Đường đặt cờ nhảy tới một bản chép đầu vòng rẽ thẳng ra ngoài (giả định cờ vẫn `true`).
+fn assume_flag_at_head(src: &str) -> (Body, Body) {
+    let old = body(src);
+    let (h, blocks) = outer_loop(&old);
+    let set = blocks
+        .iter()
+        .copied()
+        .find(|&x| {
+            old.blocks[x].statements.iter().any(|s| {
+                matches!(
+                    &s.kind,
+                    StatementKind::Assign(_, Rvalue::Use(Operand::Const(Const::Bool(true))))
+                )
+            })
+        })
+        .expect("khối đặt cờ");
+    let mut latch = set;
+    while !succ(&old, latch).contains(&h) {
+        latch = succ(&old, latch)[0];
+    }
+    let out = succ(&old, h)
+        .into_iter()
+        .find(|s| !blocks.contains(s))
+        .expect("cạnh ra");
+    let mut new = old.clone();
+    let copy = new.blocks.len();
+    new.blocks.push(old.blocks[h].clone());
+    if let Some(t) = &mut new.blocks[copy].terminator {
+        t.kind = TerminatorKind::Goto(BasicBlock(out as u32));
+    }
+    retarget(&mut new, latch, h, copy);
+    (old, new)
+}
+
+// Cờ bị sửa qua `&!` sau khi đặt: bộ soát không được tin giá trị vừa gán.
+#[test]
+fn a_flag_borrowed_for_writing_is_never_assumed() {
+    let (old, new) = assume_flag_at_head(
+        "ƒ f(n: u64) → u64 ! ∅ { μi ≔ 0u64; μdone ≔ false; ⟳ ¬done { ⎇ i == n { done ← true; ⊡; } i ← i + 1u64; } i }\n",
+    );
+    assert!(
+        !faithful_heads(&old, &new).is_empty(),
+        "đối chứng: cờ trơn thì bản chép này đúng"
+    );
+    let (old, new) = assume_flag_at_head(
+        "ƒ f(n: u64) → u64 ! ∅ { μi ≔ 0u64; μdone ≔ false; ⟳ ¬done { ⎇ i == n { done ← true; q ≔ &!done; *q ← false; ⊡; } i ← i + 1u64; } i }\n",
+    );
+    assert!(faithful_heads(&old, &new).is_empty());
+}
