@@ -182,3 +182,14 @@ fn a_guard_is_retried_for_each_alternative_that_binds_by_shorthand() {
     let v = value(NESTED_SHORTHAND);
     assert!(v.starts_with("Normal Int(9,"), "{v}");
 }
+
+const ARM_ON_NEVER: &str = r#"ƒ die() → ! ! ∅ { die() }
+ƒ f() → u64 ! ∅ { ⌥ die() { _ ↦ "s" } }
+ƒ main() ! ∅ { }
+"#;
+
+// `⌥` trên `!` CÓ nhánh vẫn phải kiểm kiểu của nhánh.
+#[test]
+fn an_arm_of_a_match_on_never_is_still_type_checked() {
+    assert_eq!(errors(ARM_ON_NEVER, 2), ["E0301"]);
+}

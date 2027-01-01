@@ -1186,3 +1186,19 @@ fn every_secret_alloca_with_a_store_is_wiped_on_every_path_in_mir_to_llvm_ir() {
         viol.join("\n")
     );
 }
+
+// Hàm tổng quát move một `T` ra khỏi chỗ của nó phải xoá chỗ nguồn như bản viết kiểu cụ thể khi `T` là `Secret` (`may_contain_secret` coi tham số kiểu là có thể chứa).
+#[test]
+fn a_generic_move_out_wipes_its_source_like_the_concrete_one() {
+    let program = |decl: &str| {
+        format!(
+            "▢ W<T> {{ v: T }}\n{decl}\nƒ main() → u64 ! ∅ {{\n  s ≔ open(W {{ v: Secret::new(3u64) }});\n  s.declassify()\n}}\n"
+        )
+    };
+    let generic = run(&program("ƒ open<T>(w: W<T>) → T ! ∅ { w.v }"), "generic");
+    let concrete = run(
+        &program("ƒ open(w: W<Secret<u64>>) → Secret<u64> ! ∅ { w.v }"),
+        "concrete",
+    );
+    assert_eq!(generic, concrete);
+}
