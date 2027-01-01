@@ -2123,3 +2123,15 @@ Không phán quyết nào đổi trên khoảng 12.000 chương trình sinh. `ch
 **Chưa soát:** `reread` (chỉ có trên chồng core) và `drain`. `drain` không viết lại thân: nó là một phân tích riêng, bộ soát độc lập cho nó là
 một bản cài đặt thứ hai của cả phân tích. Đối chứng "mọi `truncate` đều làm ngắn" (25/1.500 chương trình treo được nhận) bị
 `gt-term/tests/drain_loops.rs` bắt; đó là lớp giữ duy nhất.
+
+## ADR-M8-40 — ứng viên biến thể từ rẽ nhánh thoát trong thân (2027-01-01; lệnh coordinator: giảm bác oan)
+
+**Bác oan:** `⟳ keys[i] ≠ k { …; tries ← tries + 1usize; ⎇ tries >= n { ⊠; } }` (dò bảng băm) bị E0701 "không suy ra được" dù `↓ n - tries` được nhận.
+**Quyết định:** CHỈ khi điều kiện vòng không cho ứng viên nào: mỗi rẽ nhánh trong vòng mà một cạnh rời vòng, điều kiện là phép so sánh `< <= > >=`
+giữa biến nguyên có tên hay hằng, cho một ứng viên từ điều kiện Ở LẠI (`tries < n` ⇒ `n − tries`). Tối đa hai ứng viên (`gt-term/exit_guard.rs`).
+**Đúng đắn:** ứng viên chỉ là đoán. Nó phải qua đúng nghĩa vụ của `↓` viết tay (không âm, giảm nghiêm ngặt trên MỌI đường quay lại), nên đoán
+sai chỉ bị bác. Không đổi phán quyết của vòng nào trước đây đã có ứng viên.
+**Đo:** 4.000 chương trình sinh theo dạng này (bước đếm đúng hoặc sai, cận chạy theo, đặt lại bộ đếm, `⊡`): trước nhận 0, sau nhận 981, không cái
+nào chạy quá trần. Đối chứng: cho "không tăng" thay "giảm" thì 42/300 chương trình treo được nhận, nên bộ sinh bắt được. 2.000 chương trình sinh
+chung: không phán quyết nào đổi.
+**Không làm:** vòng `⟳ { … }` không điều kiện vẫn đòi `div` (luật của ngôn ngữ).

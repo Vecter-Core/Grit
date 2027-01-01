@@ -17,6 +17,7 @@ mod split;
 mod step_check;
 
 mod drain;
+mod exit_guard;
 use gt_ast::{
     BinaryOp, ContractKind, Expr, ExprKind, FieldName, FnItem, Item, ItemKind, LitKind, NodeId,
     UnaryOp,
@@ -2850,6 +2851,12 @@ pub fn check_termination_with(
                         && !cands.contains(&x)
                     {
                         cands.push(x);
+                    }
+                    // ADR-M8-40: điều kiện không cho gì thì lấy từ rẽ nhánh thoát trong thân
+                    if cands.is_empty()
+                        && let Some((region, _)) = drain::natural_loop(b, li.head)
+                    {
+                        cands = exit_guard::candidates(b, |i| region.contains(&i));
                     }
                     if cands.is_empty() {
                         e0701_sites.push(E0701Site {

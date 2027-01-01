@@ -248,7 +248,10 @@ fn value(rv: &Rvalue, s: &State) -> Option<Fact> {
 }
 
 /// Vòng tự nhiên của `head`. Trả `(khối trong vòng, nguồn cạnh lùi)`.
-fn natural_loop(b: &Body, head: BasicBlock) -> Option<(BTreeSet<usize>, BTreeSet<usize>)> {
+pub(crate) fn natural_loop(
+    b: &Body,
+    head: BasicBlock,
+) -> Option<(BTreeSet<usize>, BTreeSet<usize>)> {
     let succ = |i: usize| -> Option<Vec<usize>> {
         let term = b.blocks.get(i)?.terminator.as_ref()?;
         Some(term.kind.successors().iter().map(|s| s.index()).collect())
