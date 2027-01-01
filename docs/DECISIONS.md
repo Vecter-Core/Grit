@@ -2109,4 +2109,14 @@ khối, đổi tạm sang biến cùng khai báo, và biến `SwitchInt` đã bi
 trình bỏ đầu vòng nằm trong một vòng con, và mọi cạnh về đầu vòng từ khối đầu vòng tới được đều bị đầu vòng thống trị. gt-term chỉ đọc phán quyết của các đầu đó.
 **Đúng đắn:** bộ soát chỉ bỏ bớt đầu vòng, nên chỉ làm từ chối thêm.
 **Tìm thấy:** ADR-M8-28 chép đường đặt cờ đi vào giữa vòng trong, nhận chương trình không dừng (FB-FLAGEXIT-2, đã sửa ngay tại phép viết lại). Bộ soát là\nlớp thứ hai cho cùng loại lỗi.\n**Đo:** trên chồng core, 40.000 chương trình sinh và 2.261 tệp không đổi mã thoát, tổng thời gian `check` không tăng. Cài 15 lỗi vào mã viết lại: 12 lỗi bị\nbộ soát bắt khi chương trình chạm tới, 3 lỗi còn lại không đổi tính đúng (biến tạm và đích lời gọi không bao giờ được dùng lại; chuỗi chép đã cấm chu trình).
-**Chưa soát:** `reread`, `havoc`, `scaled`, `saturate`, `drain` (không phải bản chép khối).
+**Các bước thử lại (`havoc`, `scaled`, `saturate`; ADR-M8-35/36/37):** không phải bản chép khối, soát riêng ở `gt-term/step_check.rs`, không gọi
+hàm nào của ba bước đó. Mọi chỗ thân sau khác thân trước phải thuộc đúng một dạng có lý do: mượn `&!` thành `&` chỉ khi tham chiếu đi thẳng
+vào một lời gọi không cất được nó và có `StorageLive` của gốc ngay sau; rẽ nhánh `Unreachable` mới phải đúng khi tính thử với chính phép
+nhân trong thân; đoạn thay `+^` được tính thử trên 8 giá trị biên mỗi toán hạng (là kiểm thử, không phải chứng minh; giả định kiểm kiểu
+"không cất được tham chiếu ghi" trùng với giả định của `havoc`, nên không độc lập về mặt ý tưởng ở điểm đó). Không soát được thì bỏ lượt đó.
+**Đo:** cài lỗi trên main 744576b8, chưa có bộ soát, mỗi lô 1.500 chương trình sinh, số chương trình treo được nhận: quên sau lời gọi bị bỏ
+297; `x < k*x` thay `x ≤ k*x` 7; `+^` cộng 1 thay vì cộng bước 49. Không lớp nào khác chặn. Có bộ soát: 0 trên 4.500 chương trình mỗi lỗi.
+Không phán quyết nào đổi trên khoảng 12.000 chương trình sinh. `check` của hàm 10 hay 32 vòng mỗi dạng không chậm đi đo được.
+**Chưa soát:** `reread` (chỉ có trên chồng core) và `drain`. `drain` không viết lại thân: nó là một phân tích riêng, bộ soát độc lập cho nó là
+một bản cài đặt thứ hai của cả phân tích. Đối chứng "mọi `truncate` đều làm ngắn" (25/1.500 chương trình treo được nhận) bị
+`gt-term/tests/drain_loops.rs` bắt; đó là lớp giữ duy nhất.
