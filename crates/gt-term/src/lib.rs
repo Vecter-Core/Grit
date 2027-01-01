@@ -19,6 +19,7 @@ mod step_check;
 mod bits;
 mod drain;
 mod exit_guard;
+mod explain;
 use gt_ast::{
     BinaryOp, ContractKind, Expr, ExprKind, FieldName, FnItem, Item, ItemKind, LitKind, NodeId,
     UnaryOp,
@@ -942,6 +943,8 @@ const PRODUCT_HINT: &str = "; điều kiện so một tích, bộ kiểm không 
 
 /// Vòng không có đại lượng giảm (đi theo liên kết, hàng đợi còn được thêm, chờ bên ngoài) chỉ qua được bằng bộ đếm.
 const FUEL_HINT: &str = ". Nếu không có số nào giảm ở mọi lượt, dùng nhiên liệu: `μfuel ≔ 100000u64; ⟳ (…) ∧ fuel > 0u64 ↓ fuel { …; fuel ← fuel - 1u64; }` rồi `core::fuel_left(fuel);` (cạn thì abort)";
+
+const EXIT_GUARD_HINT: &str = ". Thân đã có lối thoát bằng một phép so sánh: đưa điều ngược lại của nó lên đầu vòng (vd `⎇ n >= m { ⊠; }` thành `⟳ n < m { … }`) để bộ kiểm thử chứng minh";
 
 const INFINITE_NEEDS_DIV: &str = "vòng lặp vô hạn `⟳ { … }` cần hiệu ứng `div` (hàm khai báo thiếu `div`). Muốn giữ hàm không có `div`: đưa điều kiện lên đầu vòng (`⟳ i < n { … }`), hoặc dùng nhiên liệu: `μfuel ≔ 100000u64; ⟳ fuel > 0u64 ↓ fuel { …; fuel ← fuel - 1u64; }` rồi `core::fuel_left(fuel);` (`⊠;` vẫn dùng được trong thân; cạn nhiên liệu thì abort)";
 
@@ -2709,6 +2712,7 @@ pub fn check_termination_with(
     let mut drained = 0usize;
     let mut or_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng mà điều kiện dùng `∨`
     let mut shape_hints: BTreeMap<(String, u32), String> = BTreeMap::new(); // theo hình dạng cận
+    let mut cand_vars: BTreeMap<(String, u32), Vec<Vec<VarId>>> = BTreeMap::new();
     let mut continue_loops: BTreeSet<(String, u32)> = BTreeSet::new();
     let mut e0701_sites: Vec<E0701Site> = Vec::new();
     for b in &bodies {
@@ -2828,7 +2832,12 @@ pub fn check_termination_with(
                             "E0701",
                             li.node,
                             li.span,
-                            INFINITE_NEEDS_DIV.to_string(),
+                            INFINITE_NEEDS_DIV.to_string()
+                                + if explain::has_comparison_exit(b, li.head) {
+                                    EXIT_GUARD_HINT
+                                } else {
+                                    ""
+                                },
                         ));
                     }
                 }
@@ -2883,6 +2892,15 @@ pub fn check_termination_with(
                                 + li.cond.as_ref().map_or("", |c| pair_hint(&tx, c)),
                         ));
                     } else {
+                        let vars = cands
+                            .iter()
+                            .map(|c| {
+                                let mut v = Vec::new();
+                                c.vars(&mut v);
+                                v
+                            })
+                            .collect();
+                        cand_vars.insert((b.key.clone(), head), vars);
                         for (k, c) in cands.into_iter().enumerate() {
                             push(c, k as u32, false);
                         }
@@ -3110,6 +3128,12 @@ pub fn check_termination_with(
             }
             let mut msg =
                 "không chứng minh được biến thể tự suy từ điều kiện giảm nghiêm ngặt qua mỗi vòng (thêm `↓` hoặc đổi thân vòng lặp: mọi đường đi qua thân, kể cả đường `⊡`, phải làm hai vế của điều kiện tiến lại gần nhau)".to_string()
+                    + &cand_vars
+                        .get(&(key.clone(), *head))
+                        .zip(bodies.iter().find(|b| &b.key == key))
+                        .map_or_else(String::new, |(v, b)| {
+                            explain::cause(b, gt_mir::BasicBlock(*head), v)
+                        })
                     + &inferred_hint(
                         match shape_hints.get(&(key.clone(), *head)) {
                             Some(h) => h,
