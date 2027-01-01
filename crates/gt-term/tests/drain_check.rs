@@ -170,3 +170,41 @@ fn wrappers_around_len_are_read_through() {
         assert!(!accepted(body), "PHẢI bác: {body}");
     }
 }
+
+/// Bộ soát đi theo đồ thị gọi: không nhớ kết quả thì một hàm tự gọi vài lần hay một chuỗi hàm gọi nhau nhiều lần làm `check` chạy 8^k.
+#[test]
+fn the_drain_checker_does_not_explode_on_branching_call_graphs_adr_m8_45() {
+    let recursive = format!(
+        "⊐ <'a> Vec<'a, u64> {{
+    ƒ cnt(&self) → usize ! {{div}} {{ {} self.len() }}
+    ƒ p(&!self) ! {{div}} {{ k ≔ self.cnt(); ⎇ k > 0usize {{ self.truncate(k - 1usize); }} }}
+}}",
+        (0..8).fold(String::new(), |s, i| format!("{s}x{i} ≔ self.cnt(); "))
+    );
+    let mut wide = "⊐ <'a> Vec<'a, u64> {\n".to_string();
+    for i in 0..12 {
+        let calls = format!("self.c{}(); ", i + 1).repeat(8);
+        wide += &format!("    ƒ c{i}(&!self) ! ∅ {{ {calls} }}\n");
+    }
+    wide += "    ƒ c12(&!self) ! ∅ { k ≔ self.len(); ⎇ k > 0usize { self.truncate(k - 1usize); } }
+    ƒ p(&!self) ! ∅ { self.c0(); }\n}";
+    for items in [recursive, wide] {
+        let src = format!(
+            "{items}\nƒ f<'a>(v: &!Vec<'a, u64>) ! {{div}} {{ ⟳ v.len() > 0usize {{ v.p(); }} }}\nƒ main() ! ∅ {{ }}\n"
+        );
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (t, m) = common::mir(&src);
+            let info = build_prog_info(&t, &m);
+            let mut prover = CertifiedProver::new(ZoneProver::new(24));
+            prover.require_kernel = true;
+            let n = check_termination(&t, &m, &info, &mut prover)
+                .report
+                .diagnostics
+                .len();
+            done.send(n).ok();
+        });
+        let n = wait.recv_timeout(std::time::Duration::from_secs(60));
+        assert_eq!(n, Ok(0), "{items}");
+    }
+}
