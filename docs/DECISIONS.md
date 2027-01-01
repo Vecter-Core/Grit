@@ -2135,3 +2135,15 @@ sai chỉ bị bác. Không đổi phán quyết của vòng nào trước đây
 nào chạy quá trần. Đối chứng: cho "không tăng" thay "giảm" thì 42/300 chương trình treo được nhận, nên bộ sinh bắt được. 2.000 chương trình sinh
 chung: không phán quyết nào đổi.
 **Không làm:** vòng `⟳ { … }` không điều kiện vẫn đòi `div` (luật của ngôn ngữ).
+
+## ADR-M8-41: phép bit `band` và `shr` trong nghĩa vụ dừng
+
+**Vấn đề:** `band`, `shr` là hàm nội tại của prelude nên M7 không biết gì về kết quả. Các vòng đếm bit (`v ← band(v, v - 1)`), dịch dần
+(`v ← shr(v, 1)`) và cây Fenwick (`i ← band(i, i - 1)`) bị E0701 dù chắc chắn dừng (3/30 hàm của khảo sát đợt 3).
+**Quyết định:** CHỈ ở lượt thử lại của M8, viết lại thân: `d = shr(a, n)` với hằng `1 ≤ n < 32` thành `d = a / 2^n` (đúng bằng nhau trên u32);
+sau `d = band(a, b)` thêm `d ≤ a`, `d ≤ b` với nhánh sai là `Unreachable` (luôn đúng với AND không dấu). Chỉ hàm khai trong prelude, không theo
+tên (`gt-term/bits.rs`). Không đổi mã sinh ra, không đổi M7.
+**Đúng đắn:** bản viết lại phải qua bộ soát viết riêng (`step_check::only_expands_bits`), không đạt thì bỏ.
+**Đo:** khảo sát đợt 3: đỏ 9 còn 6. 6.000 vòng lặp sinh theo phép bit: nhận 1.818, không cái nào treo. Đối chứng cài lỗi (bỏ bộ soát): `d < a`
+thay `≤` treo 460/3.000; cho `n = 0` và chia gấp đôi treo 62/3.000. Có bộ soát, lỗi `<` và lỗi chia gấp đôi: 0/3.000.
+**Không làm:** chặn dưới cho `band` (`i ← i + band(i, bnot(i) + 1)` vẫn đỏ); `shr` theo biến; `bor`, `bxor`, `shl`; u64.

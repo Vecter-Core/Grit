@@ -830,3 +830,10 @@ crates/gt-term/src/exit_guard.rs	40	_ =>	AN TOÀN		ADR-M8-40 (đoán ứng viên
 crates/gt-term/src/exit_guard.rs	73	_ =>	AN TOÀN		ADR-M8-40 (đoán ứng viên): dạng không nhận ra thì không có ứng viên ⇒ chỉ bác; ứng viên nào cũng phải qua đủ nghĩa vụ không âm và giảm nghiêm ngặt.	_ => continue,
 crates/gt-term/src/exit_guard.rs	84	_ =>	AN TOÀN		ADR-M8-40 (đoán ứng viên): dạng không nhận ra thì không có ứng viên ⇒ chỉ bác; ứng viên nào cũng phải qua đủ nghĩa vụ không âm và giảm nghiêm ngặt.	_ => continue,
 crates/gt-term/src/exit_guard.rs	93	_ =>	AN TOÀN		ADR-M8-40 (đoán ứng viên): dạng không nhận ra thì không có ứng viên ⇒ chỉ bác; ứng viên nào cũng phải qua đủ nghĩa vụ không âm và giảm nghiêm ngặt.	_ => Term::add(Term::sub(x, y), Term::int(1)),
+crates/gt-term/src/step_check.rs	604	is_some_and	AN TOÀN		toán hạng không đọc nguyên biến thì coi là không đạt, bỏ bản viết lại	.all(|o| matches!(o, Operand::Const(_)) || read_whole(o).is_some_and(|l| l != d))
+crates/gt-term/src/step_check.rs	703	is_none_or	AN TOÀN		đích không nguyên biến hoặc đè biến cũ thì bộ soát trả false	if whole(p).is_none_or(|h| h.index() < old.locals.len())
+crates/gt-term/src/step_check.rs	719	is_some_and	AN TOÀN		không có khối thì bộ soát trả false	&& new.blocks.get(never.index()).is_some_and(|bb| {
+crates/gt-term/src/bits.rs	28	_ =>	AN TOÀN		hàm prelude khác band và shr thì không viết lại, giữ thân cũ (bảo thủ)	_ => None,
+crates/gt-term/src/lib.rs	3090	unwrap_or	AN TOÀN		không áp được phép quên đã soát thì dùng thân gốc, là bản chặt hơn	let from = from.as_ref().unwrap_or(b);
+crates/gt-term/src/step_check.rs	607	_ =>	AN TOÀN		dạng lời gọi khác thì bộ soát trả false, bỏ bản viết lại	_ => false,
+crates/gt-term/src/step_check.rs	700	_ =>	AN TOÀN		chỉ nhận khi vế phải đọc đúng cùng biến với toán hạng; còn lại false	_ => read_whole(r).is_some() && read_whole(r) == read_whole(side),

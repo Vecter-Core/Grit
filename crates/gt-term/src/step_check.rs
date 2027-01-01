@@ -563,6 +563,171 @@ pub(crate) fn only_bounds_products(old: &Body, new: &Body) -> bool {
     unchanged && added.len() == new.blocks.len() - old.blocks.len()
 }
 
+// ---- phép bit ----
+
+/// `new` là `old` với `shr` theo hằng viết thành phép chia, và sau mỗi `band` có đúng hai rẽ nhánh `d <= a`, `d <= b` (ADR-M8-41).
+pub(crate) fn only_expands_bits(t: &TypesOutput, old: &Body, new: &Body) -> bool {
+    if !same_frame(old, new) || old.borrows != new.borrows {
+        return false;
+    }
+    let mut used = BTreeSet::new();
+    for (i, (a, b)) in old.blocks.iter().zip(&new.blocks).enumerate() {
+        if a == b {
+            continue;
+        }
+        let (Some(was), Some(is)) = (&a.terminator, &b.terminator) else {
+            return false;
+        };
+        let TerminatorKind::Call {
+            callee: Callee::Fn { node, .. },
+            args,
+            dest,
+            target: Some(after),
+            ..
+        } = &was.kind
+        else {
+            return false;
+        };
+        let (Some(d), [x, y]) = (whole(dest), args.as_slice()) else {
+            return false;
+        };
+        if t.file_name(*node) != "<prelude>" {
+            return false;
+        }
+        let ok = match t.fn_keys.get(node).map(String::as_str) {
+            Some("$prelude::shr") => halves(a, b, is, *after, dest, x, y),
+            Some("$prelude::band") => {
+                // toán hạng phải còn nguyên sau lời gọi
+                a.statements == b.statements
+                    && [x, y]
+                        .iter()
+                        .all(|o| matches!(o, Operand::Const(_)) || read_whole(o).is_some_and(|l| l != d))
+                    && bounded(old, new, i, [x, y], &mut used)
+            }
+            _ => false,
+        };
+        if !ok {
+            return false;
+        }
+    }
+    used.len() == new.blocks.len() - old.blocks.len()
+}
+
+/// Khối mới = khối cũ + `d = a / 2^n` rồi `Goto` đích cũ.
+fn halves(
+    a: &BlockData,
+    b: &BlockData,
+    is: &Terminator,
+    after: BasicBlock,
+    dest: &Place,
+    x: &Operand,
+    y: &Operand,
+) -> bool {
+    let Operand::Const(Const::Int { bits: n, .. }) = y else {
+        return false;
+    };
+    let Some((last, before)) = b.statements.split_last() else {
+        return false;
+    };
+    (1..32).contains(n)
+        && before == a.statements
+        && matches!(&last.kind, StatementKind::Assign(p, Rvalue::BinaryOp(BinOp::Div, l, Operand::Const(Const::Int { bits, .. })))
+            if p == dest && l == x && *bits == 1u128 << n)
+        && matches!(is.kind, TerminatorKind::Goto(to) if to == after)
+}
+
+/// Đích mới của lời gọi là chuỗi hai khối thử `d <= a`, `d <= b` rồi tới đích cũ.
+fn bounded(
+    old: &Body,
+    new: &Body,
+    i: usize,
+    sides: [&Operand; 2],
+    used: &mut BTreeSet<usize>,
+) -> bool {
+    let (Some(was), Some(is)) = (&old.blocks[i].terminator, &new.blocks[i].terminator) else {
+        return false;
+    };
+    let (
+        TerminatorKind::Call {
+            target: Some(after),
+            dest,
+            ..
+        },
+        TerminatorKind::Call {
+            target: Some(first),
+            ..
+        },
+    ) = (&was.kind, &is.kind)
+    else {
+        return false;
+    };
+    let mut back = is.clone();
+    if let TerminatorKind::Call { target, .. } = &mut back.kind {
+        *target = Some(*after);
+    }
+    if back != *was {
+        return false;
+    }
+    let mut at = *first;
+    let mut never = None;
+    for side in sides {
+        if at.index() < old.blocks.len() || !used.insert(at.index()) {
+            return false;
+        }
+        let Some(bb) = new.blocks.get(at.index()) else {
+            return false;
+        };
+        let ([test], Some(Terminator {
+            kind:
+                TerminatorKind::SwitchInt {
+                    discr,
+                    targets,
+                    otherwise,
+                },
+            ..
+        })) = (bb.statements.as_slice(), &bb.terminator)
+        else {
+            return false;
+        };
+        let [(0, no)] = targets.as_slice() else {
+            return false;
+        };
+        let StatementKind::Assign(p, Rvalue::BinaryOp(BinOp::Le, l, r)) = &test.kind else {
+            return false;
+        };
+        let same = match (r, side) {
+            (Operand::Const(c), Operand::Const(s)) => c == s,
+            _ => read_whole(r).is_some() && read_whole(r) == read_whole(side),
+        };
+        // `p` là biến mới nên phép thử không đè lên gì
+        if whole(p).is_none_or(|h| h.index() < old.locals.len())
+            || read_whole(discr) != whole(p)
+            || read_whole(l) != whole(dest)
+            || !same
+            || *never.get_or_insert(*no) != *no
+        {
+            return false;
+        }
+        at = *otherwise;
+    }
+    let Some(never) = never else {
+        return false;
+    };
+    at == *after
+        && never.index() >= old.blocks.len()
+        && used.insert(never.index())
+        && new.blocks.get(never.index()).is_some_and(|bb| {
+            bb.statements.is_empty()
+                && matches!(
+                    bb.terminator,
+                    Some(Terminator {
+                        kind: TerminatorKind::Unreachable,
+                        ..
+                    })
+                )
+        })
+}
+
 // ---- `+^` ----
 
 /// Đoạn bắt đầu ở `(head, entry)` có gán `dst = min(l + r, max)` rồi tới cùng một khối không. Trả khối đó và các khối đã đi qua.

@@ -16,6 +16,7 @@ mod scaled;
 mod split;
 mod step_check;
 
+mod bits;
 mod drain;
 mod exit_guard;
 use gt_ast::{
@@ -2986,6 +2987,7 @@ pub fn check_termination_with(
     let mut havoc_reports: BTreeMap<String, Option<BodyReport>> = BTreeMap::new();
     let mut scaled_reports: BTreeMap<String, Option<BodyReport>> = BTreeMap::new();
     let mut saturate_reports: BTreeMap<String, Option<BodyReport>> = BTreeMap::new();
+    let mut bit_reports: BTreeMap<String, Option<BodyReport>> = BTreeMap::new();
     for (key, head, node, span, inferred) in &loop_nodes {
         let rep = per_body.iter().find(|r| &r.key == key);
         let judged: Vec<_> = rep
@@ -3072,6 +3074,22 @@ pub fn check_termination_with(
                 let from = from.as_ref().unwrap_or(b);
                 let body = saturate::expand_saturating_add(from)
                     .filter(|s| step_check::only_expands_saturating(from, s))?;
+                let mut rep = analyze_body(&body, &info, prover);
+                retry_with_named_call_results(&body, &info, prover, &mut rep);
+                Some(rep)
+            });
+            ok = matches!(rep, Some(r) if all_discharged(r, *head, *inferred));
+        }
+        // ADR-M8-41: CHỈ khi vẫn thất bại: `shr` theo hằng thành phép chia, `band` không lớn hơn toán hạng.
+        if !ok
+            && let Some(b) = bodies.iter().find(|b| &b.key == key)
+            && b.loops.len() <= MAX_RETRY_LOOPS
+        {
+            let rep = bit_reports.entry(key.clone()).or_insert_with(|| {
+                let from = checked_forget(t, b);
+                let from = from.as_ref().unwrap_or(b);
+                let body = bits::expand_bit_ops(t, from)
+                    .filter(|s| step_check::only_expands_bits(t, from, s))?;
                 let mut rep = analyze_body(&body, &info, prover);
                 retry_with_named_call_results(&body, &info, prover, &mut rep);
                 Some(rep)
