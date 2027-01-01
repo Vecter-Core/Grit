@@ -99,7 +99,13 @@ fn negation_of(t: &TypesOutput, b: &Body, i: usize, neg: &Operand, a: &Operand) 
         return false;
     };
     let assigns = |l: Local| value(b, &chain, l).is_some();
-    if assigns(x) {
+    // ghi qua tham chiếu không hiện thành câu gán: biến bị mượn thì không tin câu gán (FB-LOWBIT-1)
+    let borrowed = |l: Local| {
+        b.blocks.iter().flat_map(|bb| &bb.statements).any(
+            |st| matches!(&st.kind, StatementKind::Assign(_, Rvalue::Ref(_, _, q)) if q.local == l),
+        )
+    };
+    if assigns(x) || borrowed(x) || borrowed(n) {
         return false;
     }
     match value(b, &chain[..1], n) {

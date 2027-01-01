@@ -112,7 +112,7 @@ fn source_of(b: &Body, rv: &Rvalue, depth: u32) -> Option<Source> {
             | BinOp::Sub
             | BinOp::SubWrap
             | BinOp::SubSat,
-            _,
+            x,
             y,
         )
         | Rvalue::CheckedBinaryOp(
@@ -122,9 +122,11 @@ fn source_of(b: &Body, rv: &Rvalue, depth: u32) -> Option<Source> {
             | BinOp::Sub
             | BinOp::SubWrap
             | BinOp::SubSat,
-            _,
+            x,
             y,
-        ) if !matches!(y, Operand::Const(_)) => Some(Source::Step),
+        ) if !matches!(x, Operand::Const(_)) && !matches!(y, Operand::Const(_)) => {
+            Some(Source::Step)
+        }
         _ => None,
     }
 }
@@ -189,6 +191,21 @@ fn steps(b: &Body, region: &BTreeSet<usize>, v: Local) -> (bool, bool) {
                 | BinOp::SubSat),
                 x,
                 Operand::Const(c),
+            ) => {
+                let same = matches!(x, Operand::Copy(p) | Operand::Move(p) if p.local == v && p.projection.is_empty());
+                let zero = matches!(c, Const::Int { bits: 0, .. });
+                (same && !zero).then_some(*o)
+            }
+            // `1 + i` cũng là cộng một hằng vào `i`
+            Rvalue::BinaryOp(
+                o @ (BinOp::Add | BinOp::AddWrap | BinOp::AddSat),
+                Operand::Const(c),
+                x,
+            )
+            | Rvalue::CheckedBinaryOp(
+                o @ (BinOp::Add | BinOp::AddWrap | BinOp::AddSat),
+                Operand::Const(c),
+                x,
             ) => {
                 let same = matches!(x, Operand::Copy(p) | Operand::Move(p) if p.local == v && p.projection.is_empty());
                 let zero = matches!(c, Const::Int { bits: 0, .. });

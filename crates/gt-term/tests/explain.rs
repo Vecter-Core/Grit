@@ -44,6 +44,11 @@ fn the_message_names_what_the_code_shows() {
             "ƒ f(a: usize, n: usize) ! ∅ { μtop ≔ a; ⟳ top > 0usize { top ← top - 1usize; ⎇ top < n { top ← top +^ 1usize; } } }",
             "`top` vừa được cộng vừa bị trừ",
         ),
+        // hằng đứng bên trái vẫn là cộng một hằng
+        (
+            "ƒ f(n: usize) ! ∅ { μi ≔ 0usize; ⟳ i < n { i ← 1usize + i; i ← i - 1usize; } }",
+            "`i` vừa được cộng vừa bị trừ",
+        ),
         (
             "ƒ f(a: usize) ! ∅ { μh ≔ 0usize; μt ≔ a; ⟳ h < t { h ← h +^ 1usize; t ← t +^ 1usize; } }",
             "nếu thân tăng cả hai thì hiệu của chúng không giảm",

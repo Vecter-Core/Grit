@@ -72,3 +72,14 @@ fn the_lowest_set_bit_is_at_least_one_adr_m8_43() {
         assert!(!accepted(f), "{f}");
     }
 }
+
+#[test]
+fn a_negation_changed_through_a_reference_gives_no_lower_bound_fb_lowbit_1() {
+    for f in [
+        "ƒ f(n: u32, x: u32) ! ∅ { μi ≔ 0u32; ⟳ i < n { a ≔ x; ⎇ a == 0u32 { ⊠; } μm ≔ 0u32 -% a; p ≔ &!m; *p ← 0u32; step ≔ band(a, m); i ← i + step; } }",
+        "ƒ f(n: u32, x: u32) ! ∅ { μi ≔ 0u32; ⟳ i < n { a ≔ x; ⎇ a == 0u32 { ⊠; } μm ≔ 0u32 -% a; p ≔ &!m; *p ← 0u32; step ≔ band(m, a); i ← i + step; } }",
+        "ƒ z(p: &!u32) ! ∅ { *p ← 0u32; }\nƒ f(n: u32, x: u32) ! ∅ { μi ≔ 0u32; ⟳ i < n { a ≔ x; ⎇ a == 0u32 { ⊠; } μm ≔ 0u32; p ≔ &!m; ⎇ n > 0u32 { } m ← 0u32 -% a; *p ← 0u32; step ≔ band(a, m); i ← i + step; } }",
+    ] {
+        assert!(!accepted(f), "{f}");
+    }
+}

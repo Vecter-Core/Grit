@@ -47,6 +47,8 @@ fn an_exit_that_does_not_bound_the_loop_stays_rejected_adr_m8_40() {
         // lối thoát chỉ đi khi cờ: không phải đường nào cũng gặp so sánh
         "ƒ f(n: usize, c: bool) ! ∅ { μt ≔ 0usize; μx ≔ true; ⟳ x { ⎇ c { t ← t + 1usize; ⎇ t >= n { ⊠; } } } }",
         // so sánh chiều ngược: thoát khi còn NHỎ
+        "ƒ f(n: usize) ! ∅ { μt ≔ 0usize; μx ≔ true; ⟳ x { t ← t +% 1usize; ⎇ t <= n { ⊠; } } }",
+        // không có lối thoát nào: rẽ nhánh đặt lại bộ đếm
         "ƒ f(n: usize) ! ∅ { μt ≔ 0usize; μx ≔ true; ⟳ x { ⎇ t >= n { t ← 0usize; } t ← t + 1usize; } }",
     ] {
         assert!(!accepted(f), "{f}");

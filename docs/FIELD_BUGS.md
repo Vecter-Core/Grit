@@ -2049,3 +2049,9 @@ với `f(3, 0)` được `gritc check` xanh và không dừng. Gốc: phép vi�
 giá trị cờ thì rơi lại vào GIỮA thân vòng trong gốc. Chu trình đó không chạm đầu vòng trong gốc nên không bị đòi biến thể, còn vòng trong được phán
 quyết trên chính thân đã viết lại. Sửa (`gt-term/flag_exit.rs`): đã chép đầu một vòng khác thì không được rơi vào giữa vòng đó; không chép được thì giữ
 cạnh cũ, nên chỉ làm từ chối thêm. Test: `gt-term/tests/flag_exit_inner.rs`.
+
+## FB-LOWBIT-1 — ADR-M8-43 nhận vòng chạy mãi khi biến mang phủ định bị ghi qua tham chiếu (2027-01-01, đã sửa trước khi vào main)
+`⎇ a == 0u32 { ⊠; } μm ≔ 0u32 -% a; p ≔ &!m; *p ← 0u32; step ≔ band(a, m); i ← i + step;` trong `⟳ i < n` được `check` xanh và không dừng.
+Gốc: luật đọc "`m` là `0 − a`" từ câu gán cuối, còn ghi `*p` không hiện thành câu gán vào `m`; cả bản viết lại lẫn bộ soát đều chỉ tìm câu gán.
+Sửa (`gt-term/bits.rs`, `gt-term/step_check.rs`): biến bị mượn thì không tin câu gán của nó. Lọt qua lần đọc chéo vì chỉ thử đổi `a`, không đổi `m`;
+bot review PR 101 chỉ ra. Test: `gt-term/tests/bit_steps.rs`.
