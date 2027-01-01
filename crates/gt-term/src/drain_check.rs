@@ -769,3 +769,46 @@ impl Check<'_> {
         !latches.iter().any(|u| dry.contains(u))
     }
 }
+
+#[cfg(test)]
+#[path = "../../gt-mir/tests/common/mod.rs"]
+mod common;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Gọi thẳng bộ soát (luật rút `Vec` đã bác các chương trình này, nên không test được qua `check_termination`).
+    fn confirmed(body: &str) -> bool {
+        let src = format!("ƒ f<'a>(v: &!Vec<'a, u64>) ! ∅ {{ {body} }}\nƒ main() ! ∅ {{ }}\n");
+        let (t, m) = super::common::mir(&src);
+        let info = gt_oblig::driver::build_prog_info(&t, &m);
+        let bodies = m.bodies.iter().map(|b| (b.node, b)).collect();
+        let check = Check {
+            t: &t,
+            keys: &info.keys,
+            bodies: &bodies,
+            memo: Memo::default(),
+        };
+        let f = m
+            .bodies
+            .iter()
+            .find(|b| b.key == "main::f")
+            .expect("thân f");
+        let head = f.loops.last().expect("một vòng").head.index();
+        check.confirms(f, head, Local(1), &[PlaceElem::Deref])
+    }
+
+    #[test]
+    fn a_length_read_before_the_loop_is_not_a_cut_adr_m8_45() {
+        assert!(confirmed(
+            "⟳ v.len() > 0usize { n ≔ v.len(); v.truncate(n - 1usize); }"
+        ));
+        assert!(!confirmed(
+            "n ≔ v.len(); ⎇ n == 0usize { ⏎; } ⟳ v.len() > 0usize { v.truncate(n - 1usize); }"
+        ));
+        assert!(!confirmed(
+            "μn ≔ v.len(); ⟳ v.len() > 0usize { ⎇ n > 0usize { n ← n - 1usize; } v.truncate(n); }"
+        ));
+    }
+}
