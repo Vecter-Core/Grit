@@ -50,3 +50,25 @@ fn bit_steps_that_may_not_shrink_stay_rejected_adr_m8_41() {
         assert!(!accepted(f), "{f}");
     }
 }
+
+#[test]
+fn the_lowest_set_bit_is_at_least_one_adr_m8_43() {
+    for f in [
+        "ƒ f(t: &![u64], at: u32) ! ∅ ⊳ at < 100u32 { μi ≔ at + 1u32; ⟳ (i as usize) <= t.len() { i ← i + band(i, bnot(i) +% 1u32); } }",
+        "ƒ f(at: u32) ! ∅ ⊳ at < 100u32 { μi ≔ at + 1u32; ⟳ i <= 1000u32 { i ← i + band(0u32 -% i, i); } }",
+    ] {
+        assert!(accepted(f), "{f}");
+    }
+    for f in [
+        // i có thể là 0: bit thấp nhất bằng 0
+        "ƒ f(at: u32) ! ∅ { μi ≔ at; ⟳ i <= 1000u32 { i ← i +^ band(i, bnot(i) +% 1u32); } }",
+        // không phải -i
+        "ƒ f(at: u32) ! ∅ ⊳ at < 100u32 { μi ≔ at + 1u32; ⟳ i <= 1000u32 { i ← i +^ band(i, bnot(i)); } }",
+        "ƒ f(at: u32) ! ∅ ⊳ at < 100u32 { μi ≔ at + 1u32; ⟳ i <= 1000u32 { i ← i +^ band(i, bnot(i) +% 2u32); } }",
+        // -j chứ không phải -i
+        "ƒ f(at: u32, j: u32) ! ∅ ⊳ at < 100u32 { μi ≔ at + 1u32; ⟳ i <= 1000u32 { i ← i +^ band(i, bnot(j) +% 1u32); } }",
+        "ƒ f(at: u32, j: u32) ! ∅ ⊳ at < 100u32 { μi ≔ at + 1u32; ⟳ i <= 1000u32 { i ← i +^ band(i, 0u32 -% j); } }",
+    ] {
+        assert!(!accepted(f), "{f}");
+    }
+}

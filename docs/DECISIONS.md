@@ -2156,3 +2156,12 @@ vòng không gán biến đó; biến vừa cộng vừa trừ; giá trị lấy
 sánh. Không chắc (trường struct, biến bị mượn `&!` từ ngoài vòng) thì không nói. Chỉ đổi thông báo.
 **Đo:** 4.000 chương trình sinh: không phán quyết nào đổi, không lỗi sập.
 **Không làm:** không hỏi bộ chứng minh xem nửa nào (`≥ 0` hay giảm) trượt.
+
+## ADR-M8-43: bit thấp nhất `band(a, -a)` ít nhất là 1 khi `a ≥ 1`
+
+**Vấn đề:** cập nhật cây Fenwick `i ← i + band(i, bnot(i) +% 1)` luôn dừng nhưng bị E0701 vì bộ kiểm không biết bước ≥ 1.
+**Quyết định:** trong lượt thử lại của ADR-M8-41, khi một toán hạng của `band` đúng là `0 − a` (`0 -% a` hay `bnot(a) +% 1`, tính ngay trong hai
+khối thẳng hàng trước lời gọi, `a` không bị gán ở giữa) thì thêm `1 ≤ a ⇒ 1 ≤ d`. Đúng vì `a & −a` là bit thấp nhất của `a`.
+**Đúng đắn:** bộ soát viết riêng (`step_check::complement`) kiểm lại dạng phủ định; không đạt thì bỏ cả bản viết lại.
+**Đo:** khảo sát đợt 3: đỏ 6 còn 5. 4.000 vòng lặp sinh: nhận 369, không cái nào treo. Cài lỗi, bỏ bộ soát: coi mọi toán hạng là phủ định treo
+126/4.000; bỏ điều kiện `1 ≤ a` treo 348/4.000. Có bộ soát: 0/2.000 mỗi lỗi.

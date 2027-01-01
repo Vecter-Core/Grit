@@ -44,6 +44,90 @@ fn name(body: &mut Body, o: &Place) {
     }
 }
 
+/// Biến gốc của toán hạng: chính nó, hay biến mà một biến tạm trong `blocks` chép lại.
+fn root(b: &Body, blocks: &[usize], o: &Operand) -> Option<Local> {
+    let (Operand::Copy(p) | Operand::Move(p)) = o else {
+        return None;
+    };
+    if !p.projection.is_empty() {
+        return None;
+    }
+    let mut l = p.local;
+    for _ in 0..4 {
+        if b.locals.get(l.index())?.kind != LocalKind::Temp {
+            break;
+        }
+        match value(b, blocks, l) {
+            Some(Rvalue::Use(Operand::Copy(q) | Operand::Move(q))) if q.projection.is_empty() => {
+                l = q.local
+            }
+            _ => break,
+        }
+    }
+    Some(l)
+}
+
+fn value<'b>(b: &'b Body, blocks: &[usize], l: Local) -> Option<&'b Rvalue> {
+    blocks.iter().find_map(|&i| {
+        b.blocks
+            .get(i)?
+            .statements
+            .iter()
+            .find_map(|st| match &st.kind {
+                StatementKind::Assign(p, rv) if p.local == l && p.projection.is_empty() => Some(rv),
+                _ => None,
+            })
+    })
+}
+
+/// Lời gọi `band` ở khối `i`: `neg` có phải `0 − a` (`0 -% a`, hay `bnot(a) +% 1`) tính ngay tại đó, `a` không bị gán ở giữa.
+fn negation_of(t: &TypesOutput, b: &Body, i: usize, neg: &Operand, a: &Operand) -> bool {
+    let before: Vec<usize> = (0..b.blocks.len())
+        .filter(|&p| {
+            b.blocks[p]
+                .terminator
+                .as_ref()
+                .is_some_and(|x| x.kind.successors().iter().any(|s| s.index() == i))
+        })
+        .collect();
+    // hai khối thẳng hàng: khối trước duy nhất (nếu có) và khối gọi
+    let mut chain = vec![i];
+    if let [p] = before.as_slice() {
+        chain.push(*p);
+    }
+    let (Some(x), Some(n)) = (root(b, &chain, a), root(b, &chain, neg)) else {
+        return false;
+    };
+    let assigns = |l: Local| value(b, &chain, l).is_some();
+    if assigns(x) {
+        return false;
+    }
+    match value(b, &chain[..1], n) {
+        Some(Rvalue::BinaryOp(BinOp::SubWrap, Operand::Const(Const::Int { bits: 0, .. }), y)) => {
+            root(b, &chain, y) == Some(x)
+        }
+        Some(Rvalue::BinaryOp(
+            BinOp::AddWrap,
+            Operand::Copy(c) | Operand::Move(c),
+            Operand::Const(Const::Int { bits: 1, .. }),
+        )) => {
+            let Some(p) = chain.get(1) else {
+                return false;
+            };
+            matches!(
+                b.blocks[*p].terminator.as_ref().map(|x| &x.kind),
+                Some(TerminatorKind::Call { callee, args, dest, .. })
+                    if dest.projection.is_empty()
+                        && dest.local == c.local
+                        && matches!(callee, Callee::Fn { node, .. } if t.file_name(*node) == "<prelude>"
+                            && t.fn_keys.get(node).is_some_and(|k| k == "$prelude::bnot"))
+                        && matches!(args.as_slice(), [y] if root(b, &chain, y) == Some(x))
+            )
+        }
+        _ => false,
+    }
+}
+
 /// Thân cho riêng M8; `None` khi không có phép bit nào đủ điều kiện.
 pub(crate) fn expand_bit_ops(t: &TypesOutput, b: &Body) -> Option<Body> {
     let mut body = b.clone();
@@ -106,6 +190,11 @@ pub(crate) fn expand_bit_ops(t: &TypesOutput, b: &Body) -> Option<Body> {
                 }) {
                     continue;
                 }
+                // bit thấp nhất: `band(a, -a) ≥ 1` khi `a ≥ 1`
+                let low = [(x, y), (y, x)]
+                    .into_iter()
+                    .find(|(a, neg)| negation_of(t, b, i, neg, a))
+                    .map(|(a, _)| a);
                 name(&mut body, dest);
                 for o in sides {
                     if let Operand::Copy(p) | Operand::Move(p) = o {
@@ -115,7 +204,10 @@ pub(crate) fn expand_bit_ops(t: &TypesOutput, b: &Body) -> Option<Body> {
                 let first = BasicBlock(body.blocks.len() as u32);
                 let second = BasicBlock(first.0 + 1);
                 let never = BasicBlock(first.0 + 2);
-                for (o, next) in [(x, second), (y, target)] {
+                let guard = BasicBlock(first.0 + 3);
+                let positive = BasicBlock(first.0 + 4);
+                let last = if low.is_some() { guard } else { target };
+                for (o, next) in [(x, second), (y, last)] {
                     let holds = Place {
                         local: Local(body.locals.len() as u32),
                         projection: Vec::new(),
@@ -149,6 +241,43 @@ pub(crate) fn expand_bit_ops(t: &TypesOutput, b: &Body) -> Option<Body> {
                         source,
                     }),
                 });
+                if let Some(a) = low {
+                    let one = Operand::Const(Const::Int {
+                        bits: 1,
+                        ty: IntTy::U32,
+                    });
+                    // `1 ≤ a` sai ⇒ đi thẳng; đúng ⇒ thử `1 ≤ d`, nhánh sai không tới được
+                    for (right, no, yes) in [
+                        (read(a), target, positive),
+                        (Operand::Copy(dest.clone()), never, target),
+                    ] {
+                        let holds = Place {
+                            local: Local(body.locals.len() as u32),
+                            projection: Vec::new(),
+                        };
+                        body.locals.push(LocalDecl {
+                            ty: Ty::Bool,
+                            regions: Vec::new(),
+                            kind: LocalKind::Temp,
+                            mutable: false,
+                            span: b.locals[dest.local.index()].span,
+                        });
+                        body.blocks.push(BlockData {
+                            statements: vec![stmt(StatementKind::Assign(
+                                holds.clone(),
+                                Rvalue::BinaryOp(BinOp::Le, one.clone(), right),
+                            ))],
+                            terminator: Some(Terminator {
+                                kind: TerminatorKind::SwitchInt {
+                                    discr: Operand::Copy(holds),
+                                    targets: vec![(0, no)],
+                                    otherwise: yes,
+                                },
+                                source,
+                            }),
+                        });
+                    }
+                }
                 if let Some(Terminator {
                     kind: TerminatorKind::Call { target, .. },
                     ..
