@@ -1491,3 +1491,5 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - Đột biến `copy_check.rs` (`tools/mut.py`, tự động, lệnh `gt-term --lib`): trước khi thêm test 188 đột biến, 102 bị giết, 84 sống, 2 không hợp lệ (VPS); sau khi thêm `copy_check_faults.rs`: 143 bị giết, 43 sống, 2 không hợp lệ. Con sống còn lại chủ yếu ở phần đổi tên biến tạm (dòng 62–105, 328–391) và `borrowed` (dòng 514); chưa chứng minh là tương đương.
 - `flag_exit.rs` pha đủ gt-term xong (`tools/mut.py`, tự động, `e70b2e71`): cả 22 đột biến sống ở pha nhanh vẫn sống.
 - `step_check.rs` (`c4f5068a`): so phán quyết với bản ngay trước trên 20000 chương trình sinh, 0 khác.
+- VPS đợt 65 (`c4f5068a` so với `e70b2e71`): so phán quyết 3576 lượt, khác 0; fuzz vòng lồng 40000 chương trình, không chương trình được nhận nào treo, không mất phán quyết. Đột biến `step_check.rs` (`tools/mut.py`, tự động, bộ nhanh): 246 = 145 bị giết, 97 sống, 4 không hợp lệ; 97 con sống CHƯA PHÂN LOẠI.
+- ADR-M8-41 (`52f4a49f`): 15000 chương trình dùng `band`/`shr`, 2764 cái chỉ bản mới nhận đều dừng (2628 xong, 136 abort), không mất phán quyết.
