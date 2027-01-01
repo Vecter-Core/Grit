@@ -210,13 +210,7 @@ fn terminator_faults(t: &TerminatorKind, n: usize) -> Vec<TerminatorKind> {
             place: other_place(place, n),
             target: *target,
         }),
-        T::Call {
-            callee,
-            args,
-            dest,
-            target,
-            ..
-        } => {
+        T::Call { args, target, .. } => {
             let mut call = |args: Vec<Operand>, target: Option<BasicBlock>| {
                 let mut c = t.clone();
                 if let T::Call {
@@ -238,7 +232,6 @@ fn terminator_faults(t: &TerminatorKind, n: usize) -> Vec<TerminatorKind> {
             if target.is_some() {
                 call(args.clone(), None);
             }
-            let _ = (callee, dest);
         }
         T::Assert {
             cond,
