@@ -535,11 +535,22 @@ impl<'e, 'a> Checker<'e, 'a> {
             } else {
                 reference_hint(&a, &b)
             };
+            // literal chưa có hậu tố thì chưa có kiểu cụ thể để in: nói loại của nó thay vì `_`
+            let named = |t: &Ty, s: &str| match self.infer.shallow(t) {
+                Ty::Infer(i) if self.infer.kind_of(i) == crate::infer::VarKind::Int => {
+                    "một số nguyên".to_string()
+                }
+                Ty::Infer(i) if self.infer.kind_of(i) == crate::infer::VarKind::Float => {
+                    "một số thực".to_string()
+                }
+                _ => format!("`{s}`"),
+            };
+            let (want, got) = (named(&b, &sb), named(&a, &sa));
             self.err(
                 "E0301",
                 node,
                 span,
-                format!("sai kiểu: cần `{sb}`, gặp `{sa}`{hint}"),
+                format!("sai kiểu: cần {want}, gặp {got}{hint}"),
             );
         }
     }

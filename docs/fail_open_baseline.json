@@ -526,6 +526,7 @@
 "crates/gt-types/src/check/mod.rs|unwrap_or|let tn = path.strip_prefix(\"$prelude::\").unwrap_or(path).to_string();",
 "crates/gt-types/src/check/mod.rs|unwrap_or|let ty = f.sig.params.get(i).cloned().unwrap_or(Ty::Err);",
 "crates/gt-types/src/check/mod.rs|unwrap_or|self.err(\"E0301\", n, self.expr_spans.get(&n).copied().unwrap_or(_sig.span),",
+"crates/gt-types/src/check/mod.rs|_ =>|_ => format!(\"`{s}`\"),",
 "crates/gt-types/src/check/pat.rs|_ =>|_ => None,",
 "crates/gt-types/src/check/pat.rs|_ =>|_ => false,",
 "crates/gt-types/src/check/pat.rs|_ =>|_ => opaque = true,",

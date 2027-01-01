@@ -856,3 +856,4 @@ crates/gt-term/src/step_check.rs	729	_ =>	AN TOÀN		không nhận ra dạng ph�
 crates/gt-term/src/step_check.rs	756	is_some_and	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	&& t.fn_keys.get(node).is_some_and(|k| k == "$prelude::bnot")
 crates/gt-term/src/step_check.rs	759	_ =>	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	_ => false,
 crates/gt-term/src/step_check.rs	852	_ =>	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	_ => false,
+crates/gt-types/src/check/mod.rs	546	_ =>	AN TOÀN		chỉ chọn cách viết tên kiểu trong câu E0301; lỗi vẫn được báo, không đổi phán quyết	_ => format!("`{s}`"),
