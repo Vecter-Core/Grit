@@ -864,3 +864,32 @@ crates/gt-term/src/lib.rs	958	_ =>	AN TOÀN		không áp được thì giữ nguy
 crates/gt-term/src/lib.rs	1443	_ =>	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác	_ => None,
 crates/gt-term/src/lib.rs	1563	_ =>	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác	_ => None,
 crates/gt-term/src/lib.rs	2494	_ =>	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác	_ => None,
+crates/gt-term/src/drain.rs	323	is_some_and	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	self.run(b, v, head, Some(&region), 0).is_some_and(|flow| {
+crates/gt-term/src/drain_check.rs	44	is_some_and	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	self.place.is_some_and(|(l, path)| {
+crates/gt-term/src/drain_check.rs	70	is_some_and	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	matches!(ty, Ty::Adt(def, _) if t.defs().get(def.index()).is_some_and(|d| d.path == "$prelude::Vec"))
+crates/gt-term/src/drain_check.rs	85	is_none_or	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	adt_parts(t, ty).is_none_or(|p| p.iter().any(|x| holds_vec(t, x, seen)))
+crates/gt-term/src/drain_check.rs	102	is_none_or	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	adt_parts(t, ty).is_none_or(|p| p.iter().any(|x| reaches_vec(t, x, seen)))
+crates/gt-term/src/drain_check.rs	116	_ =>	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	_ => return None,
+crates/gt-term/src/drain_check.rs	148	is_none_or	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	.is_none_or(|d| reaches_vec(self.t, &d.ty, &mut Vec::new()))
+crates/gt-term/src/drain_check.rs	159	_ =>	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	_ => operands(rv)
+crates/gt-term/src/drain_check.rs	195	is_some_and	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	place_of(a).is_some_and(|p| {
+crates/gt-term/src/drain_check.rs	197	is_none_or	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	&& type_of(b, p).is_none_or(|ty| reaches_vec(self.t, &ty, &mut Vec::new()))
+crates/gt-term/src/drain_check.rs	216	unwrap_or_default	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	let name = key.rsplit("::").next().unwrap_or_default();
+crates/gt-term/src/drain_check.rs	219	is_some_and	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	shrinks: name == "truncate" && args.get(1).is_some_and(|a| self.cuts(b, a, w)),
+crates/gt-term/src/drain_check.rs	233	unwrap_or	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	.map(|i| Local(u32::try_from(*i + 1).unwrap_or(u32::MAX)))
+crates/gt-term/src/drain_check.rs	246	is_some_and	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	if effects.get(x).is_some_and(|e| e.shrinks) || !done.insert(x) {
+crates/gt-term/src/drain_check.rs	280	_ =>	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	_ => None,
+crates/gt-term/src/drain_check.rs	298	is_some_and	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	&& self.keys.get(node).is_some_and(|k| {
+crates/gt-term/src/drain_check.rs	301	is_some_and	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	&& args.first().and_then(place_of).is_some_and(|p| {
+crates/gt-term/src/drain_check.rs	307	_ =>	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	_ => None,
+crates/gt-term/src/drain_check.rs	315	is_some_and	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	.is_some_and(|p| p.projection.is_empty() && out.contains(&p.local))
+crates/gt-term/src/drain_check.rs	330	is_some_and	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	place_of(o).is_some_and(|p| p.projection.is_empty() && lengths.contains(&p.local))
+crates/gt-term/src/drain_check.rs	334	_ =>	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	_ => None,
+crates/gt-term/src/drain_check.rs	355	_ =>	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	_ => None,
+crates/gt-term/src/drain_check.rs	367	_ =>	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	_ => None,
+crates/gt-term/src/drain_check.rs	398	_ =>	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	_ => None,
+crates/gt-term/src/drain_check.rs	415	is_some_and	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	if place_of(a).is_some_and(|a| a.projection.is_empty() && lengths.contains(&a.local))
+crates/gt-term/src/drain_check.rs	418	_ =>	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	_ => return false,
+crates/gt-term/src/drain_check.rs	421	_ =>	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	_ => return false,
+crates/gt-term/src/drain_check.rs	441	is_none_or	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	&& type_of(b, p).is_none_or(|ty| holds_vec(self.t, &ty, &mut Vec::new()))
+crates/gt-term/src/drain_check.rs	512	is_some_and	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	!region.contains(&x) || effects.get(&x).is_some_and(|e| e.shrinks)

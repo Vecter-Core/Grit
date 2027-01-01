@@ -18,6 +18,7 @@ mod step_check;
 
 mod bits;
 mod drain;
+mod drain_check;
 mod exit_guard;
 mod explain;
 use gt_ast::{
@@ -2780,6 +2781,18 @@ pub fn check_termination_with(
             .collect(),
         memo: std::cell::RefCell::default(),
     };
+    // ADR-M8-45: chứng từ rút `Vec` chỉ dùng được khi bộ soát độc lập cũng thấy
+    let drain_checker = drain_check::Check {
+        t,
+        keys: &base.keys,
+        bodies: &drains.bodies,
+    };
+    let drained_by = |b, head: gt_mir::BasicBlock, named: Option<&[Local]>| {
+        drains
+            .loop_drains(b, head, named)
+            .iter()
+            .any(|(v, path)| drain_checker.confirms(b, head.index(), *v, path))
+    };
     let mut drained = 0usize;
     let mut or_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng mà điều kiện dùng `∨`
     let mut shape_hints: BTreeMap<(String, u32), String> = BTreeMap::new(); // theo hình dạng cận
@@ -2888,7 +2901,7 @@ pub fn check_termination_with(
                     )),
                 },
                 (LoopShape::Infinite, None) => {
-                    if !has_div(b) && drains.loop_drains(b, li.head, None) {
+                    if !has_div(b) && drained_by(b, li.head, None) {
                         drained += 1;
                     } else if !has_div(b) {
                         e0701_sites.push(E0701Site {
@@ -2917,7 +2930,7 @@ pub fn check_termination_with(
                     let named: Vec<Local> = li.cond.as_ref().map_or_else(Vec::new, |c| {
                         method_receivers(&tx, c).into_iter().map(|r| r.0).collect()
                     });
-                    if drains.loop_drains(b, li.head, Some(&named)) {
+                    if drained_by(b, li.head, Some(&named)) {
                         drained += 1;
                         continue;
                     }
