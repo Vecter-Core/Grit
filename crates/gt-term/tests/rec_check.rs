@@ -100,3 +100,19 @@ fn merging_paths_keeps_only_what_every_path_knows() {
     );
     assert_eq!(refused(&src), Vec::<&str>::new(), "{src}");
 }
+
+/// Bài học FB-LOWBIT: giá trị của một đối số là giá trị LÚC đọc đối số đó, dù đối số sau ghi lại biến.
+#[test]
+fn an_argument_keeps_the_value_it_had_when_it_was_read_adr_m8_47() {
+    for src in [
+        // đối số đầu đọc `m` cũ (bằng `n`), `n - 1` gán sau không thuộc về nó
+        "ƒ f(n: u64) ! ∅ ↓ n { ⎇ n == 0u64 { ⏎; } μm ≔ n; f(m + { m ← n - 1u64; 0u64 }); }",
+        "ƒ f(a: u64, n: u64) ! ∅ ↓ a { ⎇ n == 0u64 { ⏎; } μm ≔ a; f(m, { m ← n - 1u64; n }); }",
+        "ƒ f(a: u64, n: u64) ! ∅ ↓ a { ⎇ a == 0u64 { ⏎; } μm ≔ a; f({ m }, { m ← a - 1u64; n }); }",
+    ] {
+        assert!(!refused(src).is_empty(), "{src}");
+    }
+    // đọc sau khi gán: đúng là `n - 1`
+    let src = "ƒ f(n: u64) ! ∅ ↓ n { ⎇ n == 0u64 { ⏎; } μm ≔ n - 1u64; f(m + { m ← n; 0u64 }); }";
+    assert_eq!(refused(src), Vec::<&str>::new(), "{src}");
+}
