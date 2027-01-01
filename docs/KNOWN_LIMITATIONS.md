@@ -495,7 +495,7 @@ Mỗi lần đọc `□` có thể chạy mã. M8 không suy giá trị từ l�
 Khi một ràng buộc impl còn chứa biến suy luận, M4 giữ ứng viên để kiểm nghĩa vụ sau. Nhiều ứng viên cùng ưu tiên có thể gây E0309 trước khi mặc định hoá literal. Chú thích kiểu người nhận để phân biệt. Khi kiểm kiểu suy ra theo giá trị, M4 từ chối bảo thủ bằng E0301 nếu cần mở ADT có đối số ở độ sâu từ 32, hoặc thiếu định nghĩa hay sai số đối số. Ràng buộc của impl không giúp suy ra kiểu của literal: với `⊐ B for I<u8>` và `⊐<T: B> A for O<T>`, `O { y: I { x: 1 } }` vẫn mặc định `1: i32` rồi E0309; viết `1u8`.
 
 ## Bản rõ của `Secret` còn trên stack (đo 2027-01-01, Linux x86_64)
-- Sau khi hàm trả về, vùng stack cũ vẫn có thể chứa đủ byte bí mật: mảng tạm trước `Secret::new` (dev), ô trả về ẩn của LLVM (mọi profile) và chỗ tràn thanh ghi (release-o2). Lời xoá của Grit vẫn chạy trên mọi ô Secret nó quản lý; các bản này nằm ngoài (ADR-P2-03, "Giới hạn công khai").
+- Sau khi hàm trả về, vùng stack cũ vẫn có thể chứa byte bí mật (bản sao trọn và nhiều byte rời): mảng tạm trước `Secret::new` (dev), ô trả về ẩn của LLVM (mọi profile) và chỗ tràn thanh ghi (release-o2). Lời xoá của Grit vẫn chạy trên mọi ô Secret nó quản lý; các bản này nằm ngoài (ADR-P2-03, "Giới hạn công khai").
 - Luồng `spawn` còn chạy khi `main` trả về bị dừng cùng tiến trình, phần xoá của nó không chạy.
 
 ## `Secret` chỉ nhận kiểu xoá hết được (B6 §30, 2026-12-22)
