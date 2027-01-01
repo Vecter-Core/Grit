@@ -2056,7 +2056,7 @@ Gốc: luật đọc "`m` là `0 − a`" từ câu gán cuối, còn ghi `*p` kh
 Sửa (`gt-term/bits.rs`, `gt-term/step_check.rs`): biến bị mượn thì không tin câu gán của nó. Lọt qua lần đọc chéo vì chỉ thử đổi `a`, không đổi `m`;
 bot review PR 101 chỉ ra. Test: `gt-term/tests/bit_steps.rs`.
 
-## FB-LOWBIT-2 — ADR-M8-43 nhận vòng chạy mãi khi kết quả `bnot` bị ghi lại trước `+% 1` (2027-01-01, sửa trên nhánh của PR 101, chưa vào main)
+## FB-LOWBIT-2 — ADR-M8-43 nhận vòng chạy mãi khi kết quả `bnot` bị ghi lại trước `+% 1` (2027-01-01; lỗ vào main qua PR 101, `1a8e161a`, sửa sau đó)
 `μc ≔ bnot(i); c ← 0u32; μm ≔ c +% 1u32; i ← i + band(i, m);` trong `⟳ i <= 1000u32` được `check` xanh và không dừng (`m` là 1, `i` chẵn thì `band` bằng 0). Bản ghi `p ≔ &!c; *p ← 0u32` cũng vậy.
 Gốc: nhánh `bnot(a) +% 1` kiểm đích lời gọi `bnot` là `c` nhưng không kiểm `c` còn nguyên tới phép cộng; cả bản viết lại lẫn bộ soát cùng thiếu. Thêm: bản viết lại lấy phép gán ĐẦU của biến mang phủ định (bộ soát lấy phép gán cuối nên chặn được).
 Sửa (`gt-term/bits.rs`, `gt-term/step_check.rs`): `c` không bị gán, không bị mượn, không phải chính `a`; lấy phép gán cuối.
