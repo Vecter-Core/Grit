@@ -2060,3 +2060,9 @@ bot review PR 101 chỉ ra. Test: `gt-term/tests/bit_steps.rs`.
 `μc ≔ bnot(i); c ← 0u32; μm ≔ c +% 1u32; i ← i + band(i, m);` trong `⟳ i <= 1000u32` được `check` xanh và không dừng (`m` là 1, `i` chẵn thì `band` bằng 0). Bản ghi `p ≔ &!c; *p ← 0u32` cũng vậy.
 Gốc: nhánh `bnot(a) +% 1` kiểm đích lời gọi `bnot` là `c` nhưng không kiểm `c` còn nguyên tới phép cộng; cả bản viết lại lẫn bộ soát cùng thiếu. Thêm: bản viết lại lấy phép gán ĐẦU của biến mang phủ định (bộ soát lấy phép gán cuối nên chặn được).
 Sửa (`gt-term/bits.rs`, `gt-term/step_check.rs`): `c` không bị gán, không bị mượn, không phải chính `a`; lấy phép gán cuối.
+
+## FB-LOWBIT-3 — ADR-M8-43 nhận vòng chạy mãi khi đối số đọc giá trị cũ còn đối số sau ghi lại biến (2027-01-01; có trên main từ PR 101)
+`μm ≔ z; ⟳ i <= 1000u32 { m ← z; i ← i + band(m, { m ← bnot(i) +% 1u32; i }); }` với `z = 0` được `check` xanh và không dừng: `band` nhận giá trị CŨ của `m` (0), bước là 0.
+Gốc: cả luật lẫn bộ soát lần biến tạm về biến nguồn mà không hỏi biến nguồn có bị ghi sau lúc chép không, rồi đọc phép gán cuối của biến nguồn.
+Sửa (`gt-term/bits.rs`, `gt-term/step_check.rs`): chỉ lần về khi không có phép ghi nào vào biến nguồn (gán hay đích lời gọi) sau lúc chép; bộ soát tự làm bằng cách đếm số lần ghi. Test: `gt-term/tests/bit_steps.rs`; tắt riêng một bên thì bên kia vẫn chặn.
+Vì sao FB-LOWBIT-1..3 lọt: bộ soát được viết lại đúng giả định của luật ("giá trị biến = câu gán tìm thấy trong hai khối"), và bộ sinh chương trình chỉ đổi biến bằng câu lệnh đứng riêng, không bao giờ trong lúc tính đối số.
