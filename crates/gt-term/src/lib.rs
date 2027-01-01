@@ -912,11 +912,10 @@ fn variant_hint(caller: &Body, variant: &Term) -> String {
 }
 
 fn has_difference(t: &Term) -> bool {
-    match t {
-        Term::Sub(..) | Term::Neg(_) => true,
-        Term::Add(a, b) | Term::Mul(a, b) => has_difference(a) || has_difference(b),
-        Term::Int(_) | Term::Var(_) | Term::Uf(..) => false,
+    if matches!(t, Term::Sub(..) | Term::Neg(_)) {
+        return true;
     }
+    matches!(t, Term::Add(a, b) | Term::Mul(a, b) if has_difference(a) || has_difference(b))
 }
 
 /// Điều kiện đọc một trường của tham số `&!` struct mà thân còn mượn lại `&!` chính nó (đưa cho lời gọi).
