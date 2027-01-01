@@ -2166,3 +2166,11 @@ khối thẳng hàng trước lời gọi, `a` không bị gán ở giữa, và 
 **Đúng đắn:** bộ soát viết riêng (`step_check::complement`) kiểm lại dạng phủ định; không đạt thì bỏ cả bản viết lại.
 **Đo:** khảo sát đợt 3: đỏ 6 còn 5. 4.000 vòng lặp sinh: nhận 369, không cái nào treo. Cài lỗi, bỏ bộ soát: coi mọi toán hạng là phủ định treo
 126/4.000; bỏ điều kiện `1 ≤ a` treo 348/4.000. Có bộ soát: 0/2.000 mỗi lỗi.
+
+## ADR-M8-46: lời nhắc E0702 ở lời gọi đệ quy nói đúng nguyên nhân hay gặp (chỉ đổi thông báo)
+
+Bối cảnh: khảo sát 30 hàm đệ quy (2027-01-01): mọi lần bị bác đều nhận cùng một câu, không nói phải sửa gì. Hai nguyên nhân hay gặp: (a) `↓` dùng `a.len()` của `a: &![T]` mà hàm ghi qua `a`, nên độ dài bị quên (họ ADR-M8-18, cần sửa `analysis.rs`, chưa làm); (b) `↓` là một hiệu và lời gọi không được chặn, nên không chứng minh được biến thể của lời gọi ≥ 0.
+
+Quyết định: thêm một lời nhắc theo hình dạng, trong `gt-term`: (a) khi biến thể của hàm gọi chứa `len` của một tham số `&!` mà thân mượn `&!`; (b) ngược lại, khi biến thể có phép trừ. Không đổi nghĩa vụ, không đổi phán quyết. Vì không có luật nhận mới nên không thêm bộ soát.
+
+Kiểm: `crates/gt-term/tests/recursion_hints.rs` (mỗi cách viết được nhắc đều được nhận), `tests/hints.txt` khối `rec_len_lost`, `rec_both_halves`.
