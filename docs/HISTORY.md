@@ -1495,3 +1495,4 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - ADR-M8-41 (`52f4a49f`): 15000 chương trình dùng `band`/`shr`, 2764 cái chỉ bản mới nhận đều dừng (2628 xong, 136 abort), không mất phán quyết.
 - FB-LOWBIT-2: PR 101 (ADR-M8-43) vào `main` (`1a8e161a`) với lỗ nhận vòng chạy mãi; test đỏ rồi sửa ở cả `bits.rs` lẫn `step_check.rs`, mỗi lớp tự chặn hai mẫu khi tắt lớp kia.
 - VPS đợt 66 (`52f4a49f`, `tools/mut.py`, tự động, bộ nhanh): `bits.rs` + `exit_guard.rs` 63 = 31 bị giết, 29 sống, 3 không hợp lệ; con sống CHƯA PHÂN LOẠI.
+- VPS đợt 67 (`46dec205`): fuzz bit thấp nhất 40000 chương trình, 14549 được nhận, không cái nào treo (bộ sinh đó chỉ đổi biến bằng câu lệnh đứng riêng nên KHÔNG chạm FB-LOWBIT-3). Đột biến `step_check.rs` (`tools/mut.py`, tự động, bộ nhanh): 399 = 230 bị giết, 165 sống, 4 không hợp lệ; con sống CHƯA PHÂN LOẠI.
