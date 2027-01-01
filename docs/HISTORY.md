@@ -1484,3 +1484,8 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - Fuzz vòng lồng có cờ trên `08f31c7c` (VPS, đối chiếu `a4c533ee` chưa vá): bộ sinh theo khuôn 40000 chương trình, bản mới 0 ca nhận mà không dừng, bản chưa vá 98 ca; bộ sinh thứ hai 10000 chương trình, 0 ca ở cả hai bản. Bộ sinh ở scratchpad phiên, không nằm trong kho.
 - Đột biến `flag_exit.rs` trên `e70b2e71`, `tools/mut.py` (tự động), pha nhanh có `gt-driver --test flag_exit`: 66 đột biến, 41 bị giết, 22 sống, 3 không hợp lệ. Lượt đầu trên `08f31c7c` thiếu test đó nên bỏ. Pha đủ gt-term CHƯA XONG.
 - Con sống ở dòng 90, 133, 149 (bản vá FB-FLAGEXIT-2) bị `copy_check` (ADR-M8-39) che: kiểm bằng tay trên ca tái hiện, tắt riêng bản vá ở dòng 149 hoặc riêng `copy_check` thì vẫn bác, tắt cả hai thì nhận. Hệ quả: `flag_exit_inner.rs` không còn phát hiện được việc tắt riêng một lớp.
+
+## 2027-01-01 — test tiêm lỗi cho bộ soát vòng lặp (ADR-M8-39)
+
+- Đọc soát `gt-term/copy_check.rs`: không tìm thấy lỗ soundness (đọc mã, không phải chứng minh). A/B corpus `08f31c7c` → `e70b2e71` 3576 lượt 0 khác; fuzz vòng lồng 40000 chương trình: 0 nhận sai, 0 bác oan so với `08f31c7c`.
+- Đột biến `copy_check.rs` (`tools/mut.py`, tự động, lệnh `gt-term --lib`): trước khi thêm test 188 đột biến, 102 bị giết, 84 sống, 2 không hợp lệ (VPS); sau khi thêm `copy_check_faults.rs`: 143 bị giết, 43 sống, 2 không hợp lệ. Con sống còn lại chủ yếu ở phần đổi tên biến tạm (dòng 62–105, 328–391) và `borrowed` (dòng 514); chưa chứng minh là tương đương.
