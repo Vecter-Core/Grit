@@ -905,3 +905,5 @@ crates/gt-term/src/drain_check.rs	566	is_some_and	AN TOÀN		bộ soát chỉ b�
 crates/gt-term/src/drain_check.rs	595	_ =>	AN TOÀN		bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả false/None, tức từ chối	_ => here(i, p.local)?,
 crates/gt-term/src/drain_check.rs	644	_ =>	AN TOÀN		bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả None, tức từ chối	_ => None,
 crates/gt-term/src/drain_check.rs	661	_ =>	AN TOÀN		bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả None, tức từ chối	_ => None,
+crates/gt-term/src/step_check.rs	762	is_some_and	AN TOÀN		ADR-M8-43 (bộ soát): không có đích nguyên vẹn thì từ chối (FB-LOWBIT-2).	&& whole(dest).is_some_and(|c| c != x && def(c).is_none() && !borrowed(c))
+crates/gt-term/src/bits.rs	118	_ =>	AN TOÀN		ADR-M8-43: không thấy phép gán thì không thêm chặn dưới (bảo thủ, FB-LOWBIT-2).	_ => None,

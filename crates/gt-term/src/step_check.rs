@@ -758,6 +758,8 @@ fn complement(t: &TypesOutput, old: &Body, i: usize, neg: &Operand, a: &Operand)
             };
             read_whole(l).is_some()
                 && read_whole(l) == whole(dest)
+                // kết quả `bnot` phải còn nguyên tới `+% 1`, và lời gọi không ghi đè `a` (FB-LOWBIT-2)
+                && whole(dest).is_some_and(|c| c != x && def(c).is_none() && !borrowed(c))
                 && t.file_name(*node) == "<prelude>"
                 && t.fn_keys.get(node).is_some_and(|k| k == "$prelude::bnot")
                 && origin(y) == Some(x)
