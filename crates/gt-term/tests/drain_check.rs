@@ -208,3 +208,22 @@ fn the_drain_checker_does_not_explode_on_branching_call_graphs_adr_m8_45() {
         assert_eq!(n, Ok(0), "{items}");
     }
 }
+
+/// Đối số của `truncate` là `len − k` trên MỌI đường tới nó, kể cả khi biến được gán nhiều lần.
+#[test]
+fn a_truncate_argument_assigned_more_than_once_is_followed_adr_m8_45() {
+    for helper in [
+        "ƒ p(&!self) ! ∅ { μn ≔ self.len(); ⎇ n > 0usize { n ← n - 1usize; self.truncate(n); } }",
+        "ƒ p(&!self) ! ∅ { μk ≔ 0usize; n ≔ self.len(); ⎇ n > 0usize { ⎇ n > 2usize { k ← n - 2usize; } ⇝ { k ← n - 1usize; } self.truncate(k); } }",
+    ] {
+        let src = format!(
+            "⊐ <'a> Vec<'a, u64> {{ {helper} }}\nƒ f<'a>(v: &!Vec<'a, u64>) ! ∅ {{ ⟳ v.len() > 0usize {{ v.p(); }} }}\nƒ main() ! ∅ {{ }}\n"
+        );
+        let (t, m) = common::mir(&src);
+        let info = build_prog_info(&t, &m);
+        let mut prover = CertifiedProver::new(ZoneProver::new(24));
+        prover.require_kernel = true;
+        let found = check_termination(&t, &m, &info, &mut prover).report.diagnostics;
+        assert!(found.is_empty(), "{helper}: {found:?}");
+    }
+}
