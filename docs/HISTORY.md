@@ -1489,3 +1489,5 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 
 - Đọc soát `gt-term/copy_check.rs`: không tìm thấy lỗ soundness (đọc mã, không phải chứng minh). A/B corpus `08f31c7c` → `e70b2e71` 3576 lượt 0 khác; fuzz vòng lồng 40000 chương trình: 0 nhận sai, 0 bác oan so với `08f31c7c`.
 - Đột biến `copy_check.rs` (`tools/mut.py`, tự động, lệnh `gt-term --lib`): trước khi thêm test 188 đột biến, 102 bị giết, 84 sống, 2 không hợp lệ (VPS); sau khi thêm `copy_check_faults.rs`: 143 bị giết, 43 sống, 2 không hợp lệ. Con sống còn lại chủ yếu ở phần đổi tên biến tạm (dòng 62–105, 328–391) và `borrowed` (dòng 514); chưa chứng minh là tương đương.
+- `flag_exit.rs` pha đủ gt-term xong (`tools/mut.py`, tự động, `e70b2e71`): cả 22 đột biến sống ở pha nhanh vẫn sống.
+- `step_check.rs` (`c4f5068a`): so phán quyết với bản ngay trước trên 20000 chương trình sinh, 0 khác.
