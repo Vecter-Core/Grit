@@ -6,7 +6,7 @@
 //!
 //! - quên sau lời gọi: mượn `&!` đổi thành `&` chỉ khi tham chiếu đi thẳng vào một lời gọi không cất được nó, và ngay sau lời gọi có
 //!   `StorageLive` của gốc;
-//! - tích: rẽ nhánh `Unreachable` mới phải đúng khi TÍNH THỬ với chính phép nhân trong thân cũ;
+//! - tích: rẽ nhánh `Unreachable` mới phải thử đúng `x <= y`, với `y = k * x` (`k >= 1`, không dấu) là phép nhân trong thân cũ;
 //! - `+^`: đoạn thay thế được TÍNH THỬ trên các giá trị biên (đây là kiểm thử, không phải chứng minh).
 
 use gt_mir::{
@@ -152,44 +152,76 @@ fn operands(rv: &Rvalue) -> Vec<&Operand> {
     }
 }
 
+/// Tra một lần cho cả thân (quét lại cho mỗi lượt mượn là bậc hai theo số lời gọi).
+struct Uses {
+    /// mượn → các đích được gán tham chiếu đó (`None`: đích không phải trọn một biến)
+    temps: BTreeMap<usize, Vec<Option<Local>>>,
+    /// biến → khối đầu tiên có lời gọi nhận nó làm đối số
+    calls: BTreeMap<Local, usize>,
+    touches: BTreeMap<Local, usize>,
+}
+
+impl Uses {
+    fn of(b: &Body) -> Uses {
+        let mut temps: BTreeMap<usize, Vec<Option<Local>>> = BTreeMap::new();
+        let mut calls = BTreeMap::new();
+        for (i, bb) in b.blocks.iter().enumerate() {
+            for st in &bb.statements {
+                if let StatementKind::Assign(dst, Rvalue::Ref(r, ..)) = &st.kind {
+                    temps.entry(r.index()).or_default().push(whole(dst));
+                }
+            }
+            if let Some(Terminator {
+                kind: TerminatorKind::Call { args, .. },
+                ..
+            }) = &bb.terminator
+            {
+                for l in args.iter().filter_map(read_whole) {
+                    calls.entry(l).or_insert(i);
+                }
+            }
+        }
+        Uses {
+            temps,
+            calls,
+            touches: touches(b),
+        }
+    }
+}
+
 /// Khối của lời gọi tiêu thụ mượn `id` mà sau đó không ai còn giữ được tham chiếu.
-fn spent_at(t: &TypesOutput, b: &Body, id: usize, n: &BTreeMap<Local, usize>) -> Option<usize> {
-    let mut temps = b
-        .blocks
-        .iter()
-        .flat_map(|bb| &bb.statements)
-        .filter_map(|st| match &st.kind {
-            StatementKind::Assign(dst, Rvalue::Ref(r, ..)) if r.index() == id => Some(whole(dst)),
-            _ => None,
-        });
-    let temp = temps.next()??;
+fn spent_at(t: &TypesOutput, b: &Body, id: usize, uses: &Uses) -> Option<usize> {
+    let temps = uses.temps.get(&id)?;
+    let [Some(temp)] = temps.as_slice() else {
+        return None;
+    };
+    let temp = *temp;
     // một lần gán, một lần làm đối số: không đường nào khác tới được tham chiếu
-    if temps.next().is_some() || n.get(&temp) != Some(&2) {
+    if uses.touches.get(&temp) != Some(&2) {
         return None;
     }
     let plain = |l: Local| holds_no_writer(t, &b.locals[l.index()].ty);
-    b.blocks.iter().position(|bb| {
-        let Some(TerminatorKind::Call {
-            callee: Callee::Fn { generics, .. },
-            args,
-            dest,
-            target: Some(_),
-            ..
-        }) = bb.terminator.as_ref().map(|x| &x.kind)
-        else {
-            return false;
-        };
-        args.iter().any(|a| read_whole(a) == Some(temp))
-            && whole(dest).is_some_and(plain)
-            && generics.iter().all(|g| holds_no_writer(t, g))
-            && args.iter().all(|a| match a {
-                Operand::Const(_) => true,
-                Operand::Copy(p) | Operand::Move(p) if p.local == temp => {
-                    matches!(&b.locals[temp.index()].ty, Ty::Ref(true, x) if holds_no_writer(t, x))
-                }
-                Operand::Copy(p) | Operand::Move(p) => whole(p).is_some_and(plain),
-            })
-    })
+    let at = *uses.calls.get(&temp)?;
+    let Some(TerminatorKind::Call {
+        callee: Callee::Fn { generics, .. },
+        args,
+        dest,
+        target: Some(_),
+        ..
+    }) = b.blocks[at].terminator.as_ref().map(|x| &x.kind)
+    else {
+        return None;
+    };
+    (whole(dest).is_some_and(plain)
+        && generics.iter().all(|g| holds_no_writer(t, g))
+        && args.iter().all(|a| match a {
+            Operand::Const(_) => true,
+            Operand::Copy(p) | Operand::Move(p) if p.local == temp => {
+                matches!(&b.locals[temp.index()].ty, Ty::Ref(true, x) if holds_no_writer(t, x))
+            }
+            Operand::Copy(p) | Operand::Move(p) => whole(p).is_some_and(plain),
+        }))
+    .then_some(at)
 }
 
 /// `new` là `old` thêm việc quên ngay sau lời gọi (ADR-M8-35).
@@ -197,7 +229,7 @@ pub(crate) fn forgets_after_calls(t: &TypesOutput, old: &Body, new: &Body) -> bo
     if !same_frame(old, new) || old.locals != new.locals || old.borrows.len() != new.borrows.len() {
         return false;
     }
-    let n = touches(old);
+    let uses = Uses::of(old);
     // khối gọi → gốc phải quên
     let mut owed: BTreeMap<usize, BTreeSet<Local>> = BTreeMap::new();
     let mut freed = BTreeSet::new();
@@ -210,7 +242,7 @@ pub(crate) fn forgets_after_calls(t: &TypesOutput, old: &Body, new: &Body) -> bo
         if a.kind != BorrowKind::Unique || *b != shared {
             return false;
         }
-        let Some(call) = spent_at(t, old, id, &n) else {
+        let Some(call) = spent_at(t, old, id, &uses) else {
             return false;
         };
         owed.entry(call).or_default().insert(a.place.local);
@@ -401,7 +433,8 @@ fn product_guard(
     guard: BasicBlock,
 ) -> Option<(Local, [usize; 3])> {
     let (x, k, pair) = checked_product(old, i)?;
-    let max = unsigned_max(&old.locals[x.index()].ty)?;
+    // kiểu không dấu: số âm làm `x <= k * x` sai
+    unsigned_max(&old.locals[x.index()].ty)?;
     let was = old.blocks.get(target.index())?;
     let lives = was
         .statements
@@ -437,9 +470,13 @@ fn product_guard(
         return None;
     };
     let holds = read_whole(discr)?;
-    let StatementKind::Assign(p, Rvalue::BinaryOp(..)) = &test.kind else {
+    // đúng hình `x <= y` với `k >= 1` thì luôn đúng (`y == k * x` không tràn); hình khác không được nhận dù đúng ở vài giá trị
+    let StatementKind::Assign(p, Rvalue::BinaryOp(BinOp::Le, lhs, rhs)) = &test.kind else {
         return None;
     };
+    if k == 0 || read_whole(lhs) != Some(x) || read_whole(rhs) != Some(y) {
+        return None;
+    }
     // `holds` là biến mới, nên phép thử không đè lên gì
     if whole(p) != Some(holds) || holds.index() < old.locals.len() {
         return None;
@@ -455,15 +492,6 @@ fn product_guard(
         [StatementKind::StorageLive(a), StatementKind::StorageLive(b)] if *a == y && *b == holds
     ) {
         return None;
-    }
-    for v in [0, 1, 2, max / k.max(1)] {
-        let product = v.checked_mul(k).filter(|p| *p <= max);
-        let Some(product) = product else { continue };
-        let mut env = Env::from([((x, None), v), ((y, None), product)]);
-        assign(&mut env, test, max)?;
-        if env.get(&(holds, None)) != Some(&1) {
-            return None;
-        }
     }
     let rest = new.blocks.get(otherwise.index())?;
     let end = new.blocks.get(never.index())?;
@@ -800,6 +828,34 @@ mod tests {
                 "{wrong:?}"
             );
         }
+    }
+
+    /// Phép thử đúng ở vài giá trị mẫu mà sai ở giá trị khác (`x != 3`) phải bị bác: thử mẫu không đủ.
+    #[test]
+    fn a_product_guard_that_only_holds_on_some_values_is_refused_adr_m8_39() {
+        let (_, old) = body(
+            "ƒ f(m: usize) ! ∅ { μi ≔ 0usize; ⟳ 2usize * i + 1usize < m ↓ m - i { i ← 2usize * i + 1usize; } }\nƒ main() ! ∅ { }\n",
+        );
+        let new = scaled::bound_products(&old).expect("có tích");
+        let bad = broken(&new, |b, i| {
+            let mut hit = false;
+            for s in &mut b.blocks[i].statements {
+                if let StatementKind::Assign(_, Rvalue::BinaryOp(op @ BinOp::Le, _, r)) =
+                    &mut s.kind
+                    && i >= old.blocks.len()
+                {
+                    *op = BinOp::Ne;
+                    *r = Operand::Const(Const::Int {
+                        bits: 3,
+                        ty: IntTy::Usize,
+                    });
+                    hit = true;
+                }
+            }
+            hit
+        });
+        assert!(!bad.is_empty());
+        assert!(bad.iter().all(|b| !only_bounds_products(&old, b)));
     }
 
     #[test]
