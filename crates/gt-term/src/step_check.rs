@@ -599,9 +599,9 @@ pub(crate) fn only_expands_bits(t: &TypesOutput, old: &Body, new: &Body) -> bool
             Some("$prelude::band") => {
                 // toán hạng phải còn nguyên sau lời gọi
                 a.statements == b.statements
-                    && [x, y]
-                        .iter()
-                        .all(|o| matches!(o, Operand::Const(_)) || read_whole(o).is_some_and(|l| l != d))
+                    && [x, y].iter().all(|o| {
+                        matches!(o, Operand::Const(_)) || read_whole(o).is_some_and(|l| l != d)
+                    })
                     && bounded(old, new, i, [x, y], &mut used)
             }
             _ => false,
@@ -677,15 +677,18 @@ fn bounded(
         let Some(bb) = new.blocks.get(at.index()) else {
             return false;
         };
-        let ([test], Some(Terminator {
-            kind:
-                TerminatorKind::SwitchInt {
-                    discr,
-                    targets,
-                    otherwise,
-                },
-            ..
-        })) = (bb.statements.as_slice(), &bb.terminator)
+        let (
+            [test],
+            Some(Terminator {
+                kind:
+                    TerminatorKind::SwitchInt {
+                        discr,
+                        targets,
+                        otherwise,
+                    },
+                ..
+            }),
+        ) = (bb.statements.as_slice(), &bb.terminator)
         else {
             return false;
         };

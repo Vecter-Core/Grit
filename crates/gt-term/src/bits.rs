@@ -78,7 +78,10 @@ pub(crate) fn expand_bit_ops(t: &TypesOutput, b: &Body) -> Option<Body> {
         };
         match op {
             Bit::Shr => {
-                let Operand::Const(Const::Int { bits: n @ 1..=31, .. }) = y else {
+                let Operand::Const(Const::Int {
+                    bits: n @ 1..=31, ..
+                }) = y
+                else {
                     continue;
                 };
                 let half = Operand::Const(Const::Int {
