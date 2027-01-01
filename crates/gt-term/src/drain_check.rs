@@ -25,7 +25,7 @@ pub(crate) struct Check<'a> {
     pub(crate) bodies: &'a BTreeMap<NodeId, &'a Body>,
 }
 
-const MAX_DEPTH: u32 = 16;
+const MAX_WRAPPERS: u32 = 16;
 
 /// Điều biết chắc về một biến.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -388,7 +388,7 @@ impl Check<'_> {
                 }
                 // hàm bọc: đọc giá trị trả về từ thân nó
                 let inner = self.bodies.get(node)?;
-                if depth >= MAX_DEPTH {
+                if depth >= MAX_WRAPPERS {
                     return None;
                 }
                 let param = Watch {

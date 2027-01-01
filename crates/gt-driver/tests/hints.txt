@@ -1091,3 +1091,15 @@ truyền thẳng, bỏ `&!`
 ƒ g(b: &![u8]) ! ∅ { } ƒ f(a: &![u8]) ! ∅ { g(&!a); }
 --- fix
 ƒ g(b: &![u8]) ! ∅ { } ƒ f(a: &![u8]) ! ∅ { g(a); }
+=== saturating_step
+vòng không dừng (dùng `+`/`-`, hoặc `<`/`>`)
+--- bad
+ƒ f(n: u32) ! ∅ { μi ≔ 0u32; ⟳ i <= n { i ← i +^ 1u32; } }
+--- fix
+ƒ f(n: u32) ! ∅ { μi ≔ 0u32; ⟳ i <= n { i ← i + 1u32; } }
+=== call_in_condition
+viết thẳng phép so sánh vào điều kiện, hoặc thêm một cận đếm lượt
+--- bad
+ƒ on(x: u32) → bool ! ∅ { x < 8u32 } ƒ f() ! ∅ { μx ≔ 0u32; ⟳ on(x) { x ← x + 1u32; } }
+--- fix
+ƒ on(x: u32) → bool ! ∅ { x < 8u32 } ƒ f() ! ∅ { μx ≔ 0u32; μleft ≔ 100u32; ⟳ left > 0u32 ∧ on(x) ↓ left { left ← left - 1u32; x ← x + 1u32; } }
