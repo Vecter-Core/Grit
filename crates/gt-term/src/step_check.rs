@@ -642,7 +642,10 @@ pub(crate) fn only_expands_saturating(old: &Body, new: &Body) -> bool {
             let TerminatorKind::SwitchInt { targets, .. } = &entry.kind else {
                 return false;
             };
-            let Some(side) = targets.first().and_then(|(_, b)| new.blocks.get(b.index())) else {
+            let Some((_, side_at)) = targets.first() else {
+                return false;
+            };
+            let Some(side) = new.blocks.get(side_at.index()) else {
                 return false;
             };
             let Some(Terminator {
@@ -652,6 +655,15 @@ pub(crate) fn only_expands_saturating(old: &Body, new: &Body) -> bool {
             else {
                 return false;
             };
+            // nhánh này có thể không giá trị nào đi tới (`+^ 0`): nó vẫn chỉ được gán đích và biến mới
+            if side_at.index() < old.blocks.len()
+                || side.statements.iter().any(|s| {
+                    !matches!(&s.kind, StatementKind::Assign(p, _) if p.local == dst || p.local.index() >= old.locals.len())
+                })
+            {
+                return false;
+            }
+            used.insert(side_at.index());
             let choices = |o: &Operand| match get(&Env::new(), o) {
                 Some(v) => vec![v],
                 None => edges(max).to_vec(),
