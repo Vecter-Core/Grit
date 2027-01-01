@@ -896,3 +896,4 @@ crates/gt-term/src/drain_check.rs	421	_ =>	AN TOÀN		bộ soát rút Vec: không
 crates/gt-term/src/drain_check.rs	441	is_none_or	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	&& type_of(b, p).is_none_or(|ty| holds_vec(self.t, &ty, &mut Vec::new()))
 crates/gt-term/src/drain_check.rs	512	is_some_and	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	!region.contains(&x) || effects.get(&x).is_some_and(|e| e.shrinks)
 crates/gt-term/src/drain_check.rs	371	_ =>	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	_ => return None,
+crates/gt-term/src/drain_check.rs	177	is_some_and	AN TOÀN		local ngoài bảng không xảy ra trong MIR; chỉ dùng để loại tham số khỏi biến suy ra được trong bộ soát chỉ bỏ chứng từ	.is_some_and(|d| matches!(d.kind, LocalKind::Arg(_)))

@@ -10,10 +10,11 @@
 
 use gt_ast::NodeId;
 use gt_mir::{
-    BinOp, Body, BorrowKind, Callee, Const, Local, Operand, Place, PlaceElem, Rvalue,
+    BinOp, Body, BorrowKind, Callee, Const, Local, LocalKind, Operand, Place, PlaceElem, Rvalue,
     StatementKind, TerminatorKind, UnOp,
 };
 use gt_types::{AdtKind, Ty, TypesOutput};
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Năm hàm của prelude không bao giờ làm `Vec` dài ra (test `prelude_methods_trusted_by_the_drain_checker_never_grow`).
@@ -23,6 +24,28 @@ pub(crate) struct Check<'a> {
     pub(crate) t: &'a TypesOutput,
     pub(crate) keys: &'a BTreeMap<NodeId, String>,
     pub(crate) bodies: &'a BTreeMap<NodeId, &'a Body>,
+    pub(crate) memo: Memo,
+}
+
+/// Số thân được đi vào tối đa cho một chứng từ: chốt chặn cho chu trình gọi, nơi kết quả không được nhớ.
+const MAX_VISITS: u32 = 2_000;
+
+/// Kết quả đã tính của thân được gọi: không phụ thuộc `v` hay nơi gọi, nên mỗi thân chỉ xét một lần.
+#[derive(Default)]
+pub(crate) struct Memo {
+    effects: RefCell<BTreeMap<(NodeId, Vec<usize>), Effect>>,
+    /// giá trị trả về của hàm bọc; có sẵn `None` trong lúc đang đọc (đệ quy)
+    returns: RefCell<BTreeMap<NodeId, Option<Val>>>,
+    /// số lần gặp lại một thân đang xét: có thì kết quả còn tạm, không nhớ
+    cycles: Cell<u32>,
+    visits: Cell<u32>,
+}
+
+impl Memo {
+    fn visit(&self) -> bool {
+        self.visits.set(self.visits.get().saturating_add(1));
+        self.visits.get() <= MAX_VISITS
+    }
 }
 
 const MAX_WRAPPERS: u32 = 16;
@@ -148,6 +171,12 @@ fn operands(rv: &Rvalue) -> Vec<&Operand> {
     }
 }
 
+fn is_arg(b: &Body, l: Local) -> bool {
+    b.locals
+        .get(l.index())
+        .is_some_and(|d| matches!(d.kind, LocalKind::Arg(_)))
+}
+
 fn place_of(o: &Operand) -> Option<&Place> {
     match o {
         Operand::Copy(p) | Operand::Move(p) => Some(p),
@@ -239,9 +268,21 @@ impl Check<'_> {
             return unknown;
         };
         // đệ quy: lượt đang xét tự trả lời (không tính là rút); lớn lên chỉ đến từ một lời gọi hay phép ghi thật ở đâu đó
-        if !seen.insert((*node, given.clone())) {
+        let site = (*node, given.clone());
+        if let Some(known) = self.memo.effects.borrow().get(&site) {
+            return *known;
+        }
+        if !seen.insert(site.clone()) {
+            self.memo
+                .cycles
+                .set(self.memo.cycles.get().saturating_add(1));
             return Effect::default();
         }
+        if !self.memo.visit() {
+            seen.remove(&site);
+            return unknown;
+        }
+        let cycles = self.memo.cycles.get();
         let mut sub = Watch {
             place: None,
             marked: given
@@ -279,7 +320,10 @@ impl Check<'_> {
             shrinks: !dry,
         };
         // gỡ khỏi chồng: cùng hàm được gọi ở chỗ khác phải được xét lại đầy đủ
-        seen.remove(&(*node, given));
+        seen.remove(&site);
+        if cycles == self.memo.cycles.get() {
+            self.memo.effects.borrow_mut().insert(site, out);
+        }
         out
     }
 
@@ -320,7 +364,8 @@ impl Check<'_> {
         loop {
             let before = out.len();
             for (l, all) in &defs {
-                if out.contains_key(l) || written.contains(l) {
+                // tham số còn có giá trị lúc vào, không nằm trong `defs`
+                if out.contains_key(l) || written.contains(l) || is_arg(b, *l) {
                     continue;
                 }
                 let mut vals = all.iter().map(|d| self.value(d, &out, &refs, w, depth));
@@ -388,16 +433,23 @@ impl Check<'_> {
                 }
                 // hàm bọc: đọc giá trị trả về từ thân nó
                 let inner = self.bodies.get(node)?;
-                if depth >= MAX_WRAPPERS {
+                if let Some(known) = self.memo.returns.borrow().get(node) {
+                    return *known;
+                }
+                if depth >= MAX_WRAPPERS || !self.memo.visit() {
                     return None;
                 }
+                self.memo.returns.borrow_mut().insert(*node, None);
                 let param = Watch {
                     place: None,
                     marked: BTreeSet::from([Local(1)]),
                 };
-                self.values(inner, &param, depth + 1)
+                let out = self
+                    .values(inner, &param, depth + 1)
                     .get(&Local(0))
-                    .copied()
+                    .copied();
+                self.memo.returns.borrow_mut().insert(*node, out);
+                out
             }
         }
     }
@@ -446,6 +498,9 @@ impl Check<'_> {
             return false;
         };
         let only = |l: Local| {
+            if is_arg(b, l) {
+                return None;
+            }
             let mut all = b
                 .blocks
                 .iter()
@@ -554,6 +609,7 @@ impl Check<'_> {
                 );
             }
         }
+        self.memo.visits.set(0);
         let mut w = Watch {
             place: Some((v, path)),
             marked: BTreeSet::new(),

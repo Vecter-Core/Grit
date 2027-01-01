@@ -2786,6 +2786,7 @@ pub fn check_termination_with(
         t,
         keys: &base.keys,
         bodies: &drains.bodies,
+        memo: drain_check::Memo::default(),
     };
     let drained_by = |b, head: gt_mir::BasicBlock, named: Option<&[Local]>| {
         drains
