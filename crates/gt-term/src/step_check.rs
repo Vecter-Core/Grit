@@ -717,7 +717,13 @@ fn complement(t: &TypesOutput, old: &Body, i: usize, neg: &Operand, a: &Operand)
     let (Some(x), Some(n)) = (origin(a), origin(neg)) else {
         return false;
     };
-    if def(x).is_some() {
+    // giá trị đọc qua câu gán chỉ tin được khi không ai mượn biến đó: ghi qua tham chiếu không hiện thành câu gán (FB-LOWBIT-1)
+    let borrowed = |l: Local| {
+        old.blocks.iter().flat_map(|b| &b.statements).any(
+            |st| matches!(&st.kind, StatementKind::Assign(_, Rvalue::Ref(_, _, q)) if q.local == l),
+        )
+    };
+    if def(x).is_some() || borrowed(x) || borrowed(n) {
         return false;
     }
     let made = old.blocks[i]
