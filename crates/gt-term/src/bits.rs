@@ -108,7 +108,16 @@ fn negation_of(t: &TypesOutput, b: &Body, i: usize, neg: &Operand, a: &Operand) 
     if assigns(x) || borrowed(x) || borrowed(n) {
         return false;
     }
-    match value(b, &chain[..1], n) {
+    // phép gán CUỐI trong khối gọi mới là giá trị lúc gọi
+    let made = b.blocks[i]
+        .statements
+        .iter()
+        .rev()
+        .find_map(|st| match &st.kind {
+            StatementKind::Assign(p, rv) if p.local == n && p.projection.is_empty() => Some(rv),
+            _ => None,
+        });
+    match made {
         Some(Rvalue::BinaryOp(BinOp::SubWrap, Operand::Const(Const::Int { bits: 0, .. }), y)) => {
             root(b, &chain, y) == Some(x)
         }
@@ -125,6 +134,10 @@ fn negation_of(t: &TypesOutput, b: &Body, i: usize, neg: &Operand, a: &Operand) 
                 Some(TerminatorKind::Call { callee, args, dest, .. })
                     if dest.projection.is_empty()
                         && dest.local == c.local
+                        // kết quả `bnot` phải còn nguyên tới `+% 1`, và lời gọi không ghi đè `a` (FB-LOWBIT-2)
+                        && dest.local != x
+                        && !assigns(dest.local)
+                        && !borrowed(dest.local)
                         && matches!(callee, Callee::Fn { node, .. } if t.file_name(*node) == "<prelude>"
                             && t.fn_keys.get(node).is_some_and(|k| k == "$prelude::bnot"))
                         && matches!(args.as_slice(), [y] if root(b, &chain, y) == Some(x))

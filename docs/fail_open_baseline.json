@@ -473,6 +473,7 @@
 "crates/gt-term/src/step_check.rs|is_none_or|if whole(p).is_none_or(|h| h.index() < old.locals.len())",
 "crates/gt-term/src/step_check.rs|is_some_and|&& new.blocks.get(never.index()).is_some_and(|bb| {",
 "crates/gt-term/src/step_check.rs|is_some_and|&& t.fn_keys.get(node).is_some_and(|k| k == \"$prelude::bnot\")",
+"crates/gt-term/src/step_check.rs|is_some_and|&& whole(dest).is_some_and(|c| c != x && def(c).is_none() && !borrowed(c))",
 "crates/gt-term/src/step_check.rs|is_some_and|(whole(dest).is_some_and(plain)",
 "crates/gt-term/src/step_check.rs|is_some_and|.is_some_and(|x| x.kind.successors().contains(&BasicBlock(i as u32)))",
 "crates/gt-term/src/step_check.rs|is_some_and|Operand::Copy(p) | Operand::Move(p) => whole(p).is_some_and(plain),",
