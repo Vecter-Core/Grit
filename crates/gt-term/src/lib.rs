@@ -884,6 +884,41 @@ fn position_hint(name: &str) -> String {
     )
 }
 
+/// Lời nhắc theo hình dạng biến thể `↓` ở lời gọi đệ quy bị bác (ADR-M8-46). CHỈ đổi thông báo.
+fn variant_hint(caller: &Body, variant: &Term) -> String {
+    let mut vars = Vec::new();
+    variant.vars(&mut vars);
+    // `a.len()` với `a: &![T]` mà thân mượn `&!` chính `a` (ghi phần tử, hoặc đưa cho lời gọi): độ dài bị quên
+    let lost = vars.iter().filter(|v| **v >= LEN_BASE).find_map(|v| {
+        let i = (*v - LEN_BASE) as usize;
+        let l = caller.locals.get(i)?;
+        let LocalKind::Arg(Some(name)) = &l.kind else {
+            return None;
+        };
+        let lent = caller
+            .borrows
+            .iter()
+            .any(|b| b.kind == gt_mir::BorrowKind::Unique && b.place.local.index() == i);
+        (matches!(l.ty, gt_types::Ty::Ref(true, _)) && lent).then_some(name)
+    });
+    if let Some(a) = lost {
+        return format!(
+            "; `↓` dùng `{a}.len()` mà hàm ghi qua `{a}` (hoặc đưa `{a}` cho lời gọi): sau đó bộ kiểm không còn biết độ dài `{a}`. Nhận độ dài làm tham số `n: usize`, rồi dùng `n` trong `↓`, điều kiện dừng và điều kiện chặn chỉ số"
+        );
+    }
+    if has_difference(variant) {
+        return "; ở lời gọi phải chứng minh được cả hai: biến thể nhỏ đi, và ≥ 0 kể cả khi hàm được gọi thoát ngay. Đặt điều kiện đó ngay trước lời gọi, ví dụ `⎇ j < a.len() { f(a, j) }`".to_string();
+    }
+    String::new()
+}
+
+fn has_difference(t: &Term) -> bool {
+    if matches!(t, Term::Sub(..) | Term::Neg(_)) {
+        return true;
+    }
+    matches!(t, Term::Add(a, b) | Term::Mul(a, b) if has_difference(a) || has_difference(b))
+}
+
 /// Điều kiện đọc một trường của tham số `&!` struct mà thân còn mượn lại `&!` chính nó (đưa cho lời gọi).
 fn loop_position_hint(tx: &Tx<'_>, cond: &Expr) -> String {
     let mut work = vec![cond];
@@ -3300,9 +3335,16 @@ pub fn check_termination_with(
                     .is_some_and(|x| x.source.node == node)
             })
         });
-        let hint = caller
-            .and_then(|b| mut_struct_params(t, b).next())
-            .map_or_else(String::new, |(_, n)| position_hint(n));
+        let hint = caller.map_or_else(String::new, |b| {
+            let position = mut_struct_params(t, b)
+                .next()
+                .map_or_else(String::new, |(_, n)| position_hint(n));
+            position
+                + &info
+                    .fn_variant
+                    .get(&b.node)
+                    .map_or_else(String::new, |v| variant_hint(b, v))
+        });
         bag.push(mk(
             t,
             "E0702",
