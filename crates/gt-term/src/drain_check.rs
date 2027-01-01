@@ -74,6 +74,8 @@ struct Effect {
 /// Chỗ được theo dõi: `v` trong thân chứa vòng, hay các tham số nhận `&!` tới nó trong thân được gọi.
 struct Watch<'a> {
     place: Option<(Local, &'a [PlaceElem])>,
+    /// đầu vòng đang soát (chỉ ở thân chứa vòng): độ dài đọc từ trước vòng không được tính
+    head: Option<usize>,
     marked: BTreeSet<Local>,
 }
 
@@ -191,53 +193,69 @@ struct Back<'b> {
     preds: Vec<Vec<usize>>,
     /// khối kết thúc bằng một lời gọi trả độ dài của `v`
     measured: BTreeSet<usize>,
-    seen: RefCell<BTreeSet<(usize, Local, Want)>>,
+    head: Option<usize>,
 }
 
 impl Back<'_> {
-    /// Trước câu lệnh `upto` của khối `at`, `l` chắc chắn thoả `want`.
+    /// Trước câu lệnh `upto` của khối `at`, `l` chắc chắn thoả `want`. Dùng danh sách việc chứ không đệ quy: thân dài không làm tràn ngăn xếp.
     fn holds(&self, at: usize, upto: usize, l: Local, want: Want) -> bool {
-        if self.lent.contains(&l) || is_arg(self.b, l) {
-            return false;
-        }
-        if want == Want::Len && self.lengths.contains(&l) {
-            return true;
-        }
-        let Some(bb) = self.b.blocks.get(at) else {
-            return false;
-        };
-        for (i, st) in bb.statements.iter().enumerate().take(upto).rev() {
-            let StatementKind::Assign(p, rv) = &st.kind else {
-                continue;
-            };
-            if p.local != l {
+        let mut todo = vec![(at, upto, l, want)];
+        // mọi việc đều phải đúng, nên gặp lại (vòng) thì bỏ qua: các đường vào nó đã nằm trong danh sách
+        let mut seen = BTreeSet::new();
+        while let Some((at, upto, l, want)) = todo.pop() {
+            if self.lent.contains(&l) || is_arg(self.b, l) {
+                return false;
+            }
+            if want == Want::Len && self.lengths.contains(&l) {
                 continue;
             }
-            return p.projection.is_empty()
-                && match rv {
-                    Rvalue::Use(o) => place_of(o).is_some_and(|q| match q.projection.as_slice() {
-                        [] => self.holds(at, i, q.local, want),
-                        [PlaceElem::Field(0, _)] if want == Want::Below => {
-                            self.holds(at, i, q.local, Want::Pair)
-                        }
-                        _ => false,
-                    }),
+            let Some(bb) = self.b.blocks.get(at) else {
+                return false;
+            };
+            let last = bb
+                .statements
+                .iter()
+                .enumerate()
+                .take(upto)
+                .rev()
+                .find_map(|(i, st)| match &st.kind {
+                    StatementKind::Assign(p, rv) if p.local == l => Some((i, p, rv)),
+                    _ => None,
+                });
+            if let Some((i, p, rv)) = last {
+                if !p.projection.is_empty() {
+                    return false;
+                }
+                let next = match rv {
+                    Rvalue::Use(o) => {
+                        place_of(o).and_then(|q| match (q.projection.as_slice(), want) {
+                            ([], _) => Some((q.local, want)),
+                            ([PlaceElem::Field(0, _)], Want::Below) => Some((q.local, Want::Pair)),
+                            _ => None,
+                        })
+                    }
                     Rvalue::CheckedBinaryOp(
                         BinOp::Sub,
                         a,
                         Operand::Const(Const::Int { bits: 1.., .. }),
-                    ) if want == Want::Pair => place_of(a).is_some_and(|a| {
-                        a.projection.is_empty() && self.holds(at, i, a.local, Want::Len)
-                    }),
-                    _ => false,
+                    ) if want == Want::Pair => place_of(a)
+                        .filter(|a| a.projection.is_empty())
+                        .map(|a| (a.local, Want::Len)),
+                    _ => None,
                 };
-        }
-        // không gán trong khối: mọi khối đi trước (gặp lại là vòng, các đường vào nó đã được xét)
-        let preds = self.preds.get(at).map_or(&[][..], Vec::as_slice);
-        at != 0
-            && preds.iter().all(|&from| {
-                if !self.seen.borrow_mut().insert((from, l, want)) {
-                    return true;
+                let Some((l, want)) = next else {
+                    return false;
+                };
+                todo.push((at, i, l, want));
+                continue;
+            }
+            // không gán trong khối: mọi khối đi trước; đi ngược qua đầu vòng là ra khỏi lượt đang xét
+            if at == 0 || self.head == Some(at) {
+                return false;
+            }
+            for &from in self.preds.get(at).map_or(&[][..], Vec::as_slice) {
+                if !seen.insert((from, l, want)) {
+                    continue;
                 }
                 let Some(before) = self.b.blocks.get(from) else {
                     return false;
@@ -247,12 +265,18 @@ impl Back<'_> {
                     before.terminator.as_ref().map(|t| &t.kind)
                     && dest.local == l
                 {
-                    return want == Want::Len
-                        && dest.projection.is_empty()
-                        && self.measured.contains(&from);
+                    if want != Want::Len
+                        || !dest.projection.is_empty()
+                        || !self.measured.contains(&from)
+                    {
+                        return false;
+                    }
+                    continue;
                 }
-                self.holds(from, before.statements.len(), l, want)
-            })
+                todo.push((from, before.statements.len(), l, want));
+            }
+        }
+        true
     }
 }
 
@@ -388,6 +412,7 @@ impl Check<'_> {
         let cycles = self.memo.cycles.get();
         let mut sub = Watch {
             place: None,
+            head: None,
             marked: given
                 .iter()
                 .map(|i| Local(u32::try_from(*i + 1).unwrap_or(u32::MAX)))
@@ -537,6 +562,7 @@ impl Check<'_> {
                 self.memo.returns.borrow_mut().insert(*node, None);
                 let param = Watch {
                     place: None,
+                    head: None,
                     marked: BTreeSet::from([Local(1)]),
                 };
                 let out = self
@@ -564,7 +590,6 @@ impl Check<'_> {
             };
             let len = |o: &Operand| {
                 place_of(o).is_some_and(|p| {
-                    back.seen.borrow_mut().clear();
                     p.projection.is_empty() && back.holds(i, at, p.local, Want::Len)
                 })
             };
@@ -601,11 +626,15 @@ impl Check<'_> {
 
     /// Bộ lần ngược của một thân.
     fn back<'b>(&self, b: &'b Body, w: &Watch<'_>) -> Back<'b> {
-        let lengths = self
-            .values(b, w, 0)
-            .into_iter()
-            .filter_map(|(l, v)| (v == Val::Len).then_some(l))
-            .collect();
+        // ở thân chứa vòng phải lần tới nơi đọc độ dài, để biết nó nằm trong vòng
+        let lengths = match w.head {
+            Some(_) => BTreeSet::new(),
+            None => self
+                .values(b, w, 0)
+                .into_iter()
+                .filter_map(|(l, v)| (v == Val::Len).then_some(l))
+                .collect(),
+        };
         let lent = b
             .blocks
             .iter()
@@ -643,12 +672,12 @@ impl Check<'_> {
             })
             .collect();
         Back {
+            head: w.head,
             measured,
             b,
             lengths,
             lent,
             preds,
-            seen: RefCell::default(),
         }
     }
 
@@ -672,10 +701,7 @@ impl Check<'_> {
                     Some(TerminatorKind::Call { args, .. }) if args.get(1) == Some(arg)
                 )
             })
-            .all(|i| {
-                back.seen.borrow_mut().clear();
-                back.holds(i, b.blocks[i].statements.len(), l, Want::Below)
-            })
+            .all(|i| back.holds(i, b.blocks[i].statements.len(), l, Want::Below))
     }
 
     /// Một khối làm gì với chỗ đang theo dõi.
@@ -752,6 +778,7 @@ impl Check<'_> {
         self.memo.visits.set(0);
         let mut w = Watch {
             place: Some((v, path)),
+            head: Some(head),
             marked: BTreeSet::new(),
         };
         self.mark(b, &mut w);
@@ -771,17 +798,14 @@ impl Check<'_> {
 }
 
 #[cfg(test)]
-#[path = "../../gt-mir/tests/common/mod.rs"]
-mod common;
-
-#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::copy_check::common;
 
     /// Gọi thẳng bộ soát (luật rút `Vec` đã bác các chương trình này, nên không test được qua `check_termination`).
     fn confirmed(body: &str) -> bool {
         let src = format!("ƒ f<'a>(v: &!Vec<'a, u64>) ! ∅ {{ {body} }}\nƒ main() ! ∅ {{ }}\n");
-        let (t, m) = super::common::mir(&src);
+        let (t, m) = common::mir(&src);
         let info = gt_oblig::driver::build_prog_info(&t, &m);
         let bodies = m.bodies.iter().map(|b| (b.node, b)).collect();
         let check = Check {

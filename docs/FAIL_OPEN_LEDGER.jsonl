@@ -1840,3 +1840,5 @@
 {"fp": "3001d742abc317", "file": "crates/gt-term/src/drain_check.rs", "line": 232, "text": "_ => false,", "pat": "_ =>", "verdict": "an_toan", "reason": "bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả false/None, tức từ chối"}
 {"fp": "4bb35fd9ff2c73", "file": "crates/gt-term/src/drain_check.rs", "line": 566, "text": "place_of(o).is_some_and(|p| {", "pat": "is_some_and", "verdict": "an_toan", "reason": "bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả false/None, tức từ chối"}
 {"fp": "ef5358862f0876", "file": "crates/gt-term/src/drain_check.rs", "line": 595, "text": "_ => here(i, p.local)?,", "pat": "_ =>", "verdict": "an_toan", "reason": "bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả false/None, tức từ chối"}
+{"fp": "b4f6aedfee589b", "file": "crates/gt-term/src/drain_check.rs", "line": 644, "text": "_ => None,", "pat": "_ =>", "verdict": "an_toan", "reason": "bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả None, tức từ chối"}
+{"fp": "f5d7fb7409cbca", "file": "crates/gt-term/src/drain_check.rs", "line": 661, "text": "_ => None,", "pat": "_ =>", "verdict": "an_toan", "reason": "bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả None, tức từ chối"}

@@ -903,3 +903,5 @@ crates/gt-term/src/drain_check.rs	229	is_some_and	AN TOÀN		bộ soát chỉ b�
 crates/gt-term/src/drain_check.rs	232	_ =>	AN TOÀN		bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả false/None, tức từ chối	_ => false,
 crates/gt-term/src/drain_check.rs	566	is_some_and	AN TOÀN		bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả false/None, tức từ chối	place_of(o).is_some_and(|p| {
 crates/gt-term/src/drain_check.rs	595	_ =>	AN TOÀN		bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả false/None, tức từ chối	_ => here(i, p.local)?,
+crates/gt-term/src/drain_check.rs	644	_ =>	AN TOÀN		bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả None, tức từ chối	_ => None,
+crates/gt-term/src/drain_check.rs	661	_ =>	AN TOÀN		bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả None, tức từ chối	_ => None,
