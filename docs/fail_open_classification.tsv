@@ -897,3 +897,9 @@ crates/gt-term/src/drain_check.rs	441	is_none_or	AN TOÀN		bộ soát rút Vec: 
 crates/gt-term/src/drain_check.rs	512	is_some_and	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	!region.contains(&x) || effects.get(&x).is_some_and(|e| e.shrinks)
 crates/gt-term/src/drain_check.rs	371	_ =>	AN TOÀN		bộ soát rút Vec: không đọc được thì coi là làm dài hay không rút, bỏ chứng từ (chỉ từ chối thêm)	_ => return None,
 crates/gt-term/src/drain_check.rs	177	is_some_and	AN TOÀN		local ngoài bảng không xảy ra trong MIR; chỉ dùng để loại tham số khỏi biến suy ra được trong bộ soát chỉ bỏ chứng từ	.is_some_and(|d| matches!(d.kind, LocalKind::Arg(_)))
+crates/gt-term/src/drain_check.rs	218	is_some_and	AN TOÀN		bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả false/None, tức từ chối	Rvalue::Use(o) => place_of(o).is_some_and(|q| match q.projection.as_slice() {
+crates/gt-term/src/drain_check.rs	223	_ =>	AN TOÀN		bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả false/None, tức từ chối	_ => false,
+crates/gt-term/src/drain_check.rs	229	is_some_and	AN TOÀN		bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả false/None, tức từ chối	) if want == Want::Pair => place_of(a).is_some_and(|a| {
+crates/gt-term/src/drain_check.rs	232	_ =>	AN TOÀN		bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả false/None, tức từ chối	_ => false,
+crates/gt-term/src/drain_check.rs	566	is_some_and	AN TOÀN		bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả false/None, tức từ chối	place_of(o).is_some_and(|p| {
+crates/gt-term/src/drain_check.rs	595	_ =>	AN TOÀN		bộ soát chỉ bỏ chứng từ: nhánh không nhận ra trả false/None, tức từ chối	_ => here(i, p.local)?,

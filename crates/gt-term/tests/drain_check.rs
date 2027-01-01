@@ -223,7 +223,9 @@ fn a_truncate_argument_assigned_more_than_once_is_followed_adr_m8_45() {
         let info = build_prog_info(&t, &m);
         let mut prover = CertifiedProver::new(ZoneProver::new(24));
         prover.require_kernel = true;
-        let found = check_termination(&t, &m, &info, &mut prover).report.diagnostics;
+        let found = check_termination(&t, &m, &info, &mut prover)
+            .report
+            .diagnostics;
         assert!(found.is_empty(), "{helper}: {found:?}");
     }
 }

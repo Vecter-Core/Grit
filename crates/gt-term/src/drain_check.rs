@@ -171,6 +171,109 @@ fn operands(rv: &Rvalue) -> Vec<&Operand> {
     }
 }
 
+/// Điều cần đúng cho mọi định nghĩa tới được một chỗ.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Want {
+    /// `v.len()`
+    Len,
+    /// `v.len() − k`, `k ≥ 1`
+    Below,
+    /// cặp (kết quả, tràn) của `v.len() − k`
+    Pair,
+}
+
+/// Lần ngược theo luồng điều khiển tới mọi định nghĩa của một biến.
+struct Back<'b> {
+    b: &'b Body,
+    /// biến mà mọi định nghĩa là độ dài (kể cả qua hàm bọc)
+    lengths: BTreeSet<Local>,
+    lent: BTreeSet<Local>,
+    preds: Vec<Vec<usize>>,
+    /// khối kết thúc bằng một lời gọi trả độ dài của `v`
+    measured: BTreeSet<usize>,
+    seen: RefCell<BTreeSet<(usize, Local, Want)>>,
+}
+
+impl Back<'_> {
+    /// Trước câu lệnh `upto` của khối `at`, `l` chắc chắn thoả `want`.
+    fn holds(&self, at: usize, upto: usize, l: Local, want: Want) -> bool {
+        if self.lent.contains(&l) || is_arg(self.b, l) {
+            return false;
+        }
+        if want == Want::Len && self.lengths.contains(&l) {
+            return true;
+        }
+        let Some(bb) = self.b.blocks.get(at) else {
+            return false;
+        };
+        for (i, st) in bb.statements.iter().enumerate().take(upto).rev() {
+            let StatementKind::Assign(p, rv) = &st.kind else {
+                continue;
+            };
+            if p.local != l {
+                continue;
+            }
+            return p.projection.is_empty()
+                && match rv {
+                    Rvalue::Use(o) => place_of(o).is_some_and(|q| match q.projection.as_slice() {
+                        [] => self.holds(at, i, q.local, want),
+                        [PlaceElem::Field(0, _)] if want == Want::Below => {
+                            self.holds(at, i, q.local, Want::Pair)
+                        }
+                        _ => false,
+                    }),
+                    Rvalue::CheckedBinaryOp(
+                        BinOp::Sub,
+                        a,
+                        Operand::Const(Const::Int { bits: 1.., .. }),
+                    ) if want == Want::Pair => place_of(a).is_some_and(|a| {
+                        a.projection.is_empty() && self.holds(at, i, a.local, Want::Len)
+                    }),
+                    _ => false,
+                };
+        }
+        // không gán trong khối: mọi khối đi trước (gặp lại là vòng, các đường vào nó đã được xét)
+        let preds = self.preds.get(at).map_or(&[][..], Vec::as_slice);
+        at != 0
+            && preds.iter().all(|&from| {
+                if !self.seen.borrow_mut().insert((from, l, want)) {
+                    return true;
+                }
+                let Some(before) = self.b.blocks.get(from) else {
+                    return false;
+                };
+                // lời gọi ghi `l`: chỉ lời gọi trả độ dài là chấp nhận được
+                if let Some(TerminatorKind::Call { dest, .. }) =
+                    before.terminator.as_ref().map(|t| &t.kind)
+                    && dest.local == l
+                {
+                    return want == Want::Len
+                        && dest.projection.is_empty()
+                        && self.measured.contains(&from);
+                }
+                self.holds(from, before.statements.len(), l, want)
+            })
+    }
+}
+
+/// Giá trị của phép so khi `v` rỗng; chỉ nhận phép so đúng/sai RIÊNG cho trường hợp rỗng.
+fn empty_truth(
+    op: BinOp,
+    len_x: bool,
+    y: Option<u128>,
+    len_y: bool,
+    x: Option<u128>,
+) -> Option<bool> {
+    match (op, len_x, y, len_y, x) {
+        (BinOp::Eq, true, Some(0), ..) | (BinOp::Eq, .., true, Some(0)) => Some(true),
+        (BinOp::Le, true, Some(0), ..) | (BinOp::Lt, true, Some(1), ..) => Some(true),
+        (BinOp::Ne, true, Some(0), ..) | (BinOp::Ne, .., true, Some(0)) => Some(false),
+        (BinOp::Gt, true, Some(0), ..) | (BinOp::Ge, true, Some(1), ..) => Some(false),
+        (BinOp::Lt, _, _, true, Some(0)) | (BinOp::Le, _, _, true, Some(1)) => Some(false),
+        _ => None,
+    }
+}
+
 fn is_arg(b: &Body, l: Local) -> bool {
     b.locals
         .get(l.index())
@@ -406,15 +509,7 @@ impl Check<'_> {
             },
             Def::Value(Rvalue::BinaryOp(op, x, y)) => {
                 let len = |o: &Operand| of(o) == Some(Val::Len);
-                // giá trị của phép so khi `v` rỗng, chỉ nhận phép so đúng/sai RIÊNG cho trường hợp rỗng
-                let truth = match (op, len(x), int(y), len(y), int(x)) {
-                    (BinOp::Eq, true, Some(0), ..) | (BinOp::Eq, .., true, Some(0)) => true,
-                    (BinOp::Le, true, Some(0), ..) | (BinOp::Lt, true, Some(1), ..) => true,
-                    (BinOp::Ne, true, Some(0), ..) | (BinOp::Ne, .., true, Some(0)) => false,
-                    (BinOp::Gt, true, Some(0), ..) | (BinOp::Ge, true, Some(1), ..) => false,
-                    (BinOp::Lt, _, _, true, Some(0)) | (BinOp::Le, _, _, true, Some(1)) => false,
-                    _ => return None,
-                };
+                let truth = empty_truth(*op, len(x), int(y), len(y), int(x))?;
                 Some(Val::EmptyIs(truth))
             }
             Def::Value(_) => None,
@@ -457,6 +552,28 @@ impl Check<'_> {
     /// Các cạnh chỉ đi khi `v` rỗng.
     fn empty_edges(&self, b: &Body, w: &Watch<'_>) -> BTreeSet<(usize, usize)> {
         let values = self.values(b, w, 0);
+        let back = self.back(b, w);
+        // phép so trong chính khối rẽ, với biến được gán nhiều lần: lần ngược từ chỗ so
+        let here = |i: usize, d: Local| {
+            let (at, st) =
+                b.blocks[i].statements.iter().enumerate().rev().find(
+                    |(_, st)| matches!(&st.kind, StatementKind::Assign(p, _) if p.local == d),
+                )?;
+            let StatementKind::Assign(_, Rvalue::BinaryOp(op, x, y)) = &st.kind else {
+                return None;
+            };
+            let len = |o: &Operand| {
+                place_of(o).is_some_and(|p| {
+                    back.seen.borrow_mut().clear();
+                    p.projection.is_empty() && back.holds(i, at, p.local, Want::Len)
+                })
+            };
+            let int = |o: &Operand| match o {
+                Operand::Const(Const::Int { bits, .. }) => Some(*bits),
+                _ => None,
+            };
+            empty_truth(*op, len(x), int(y), len(y), int(x))
+        };
         b.blocks
             .iter()
             .enumerate()
@@ -473,12 +590,66 @@ impl Check<'_> {
                     return None;
                 };
                 let p = place_of(discr).filter(|p| p.projection.is_empty())?;
-                let Some(Val::EmptyIs(truth)) = values.get(&p.local) else {
-                    return None;
+                let truth = match values.get(&p.local) {
+                    Some(Val::EmptyIs(truth)) => *truth,
+                    _ => here(i, p.local)?,
                 };
-                Some((i, if *truth { otherwise } else { no }.index()))
+                Some((i, if truth { otherwise } else { no }.index()))
             })
             .collect()
+    }
+
+    /// Bộ lần ngược của một thân.
+    fn back<'b>(&self, b: &'b Body, w: &Watch<'_>) -> Back<'b> {
+        let lengths = self
+            .values(b, w, 0)
+            .into_iter()
+            .filter_map(|(l, v)| (v == Val::Len).then_some(l))
+            .collect();
+        let lent = b
+            .blocks
+            .iter()
+            .flat_map(|bb| &bb.statements)
+            .filter_map(|st| match &st.kind {
+                StatementKind::Assign(_, Rvalue::Ref(_, BorrowKind::Unique, p)) => Some(p.local),
+                _ => None,
+            })
+            .collect();
+        let mut preds = vec![Vec::new(); b.blocks.len()];
+        for (i, bb) in b.blocks.iter().enumerate() {
+            for s in bb.terminator.iter().flat_map(|t| t.kind.successors()) {
+                if let Some(into) = preds.get_mut(s.index()) {
+                    into.push(i);
+                }
+            }
+        }
+        let refs = b
+            .blocks
+            .iter()
+            .flat_map(|bb| &bb.statements)
+            .filter_map(|st| match &st.kind {
+                StatementKind::Assign(dst, Rvalue::Ref(_, _, p)) if w.sees(p) => Some(dst.local),
+                _ => None,
+            })
+            .collect();
+        let none = BTreeMap::new();
+        let measured = (0..b.blocks.len())
+            .filter(|&i| {
+                matches!(
+                    b.blocks[i].terminator.as_ref().map(|t| &t.kind),
+                    Some(TerminatorKind::Call { callee, args, .. })
+                        if self.value(&Def::Call(callee, args), &none, &refs, w, 0) == Some(Val::Len)
+                )
+            })
+            .collect();
+        Back {
+            measured,
+            b,
+            lengths,
+            lent,
+            preds,
+            seen: RefCell::default(),
+        }
     }
 
     /// `truncate(0)` hay `truncate(len − k)` với `k ≥ 1`: mọi phép gán vào đối số đều có dạng đó.
@@ -486,56 +657,25 @@ impl Check<'_> {
         if matches!(arg, Operand::Const(Const::Int { bits: 0, .. })) {
             return true;
         }
-        let lengths: BTreeSet<Local> = self
-            .values(b, w, 0)
-            .into_iter()
-            .filter_map(|(l, v)| (v == Val::Len).then_some(l))
-            .collect();
-        let Some(mut l) = place_of(arg)
+        let Some(l) = place_of(arg)
             .filter(|p| p.projection.is_empty())
             .map(|p| p.local)
         else {
             return false;
         };
-        let only = |l: Local| {
-            if is_arg(b, l) {
-                return None;
-            }
-            let mut all = b
-                .blocks
-                .iter()
-                .flat_map(|bb| &bb.statements)
-                .filter_map(|st| match &st.kind {
-                    StatementKind::Assign(p, rv) if p.local == l && p.projection.is_empty() => {
-                        Some(rv)
-                    }
-                    _ => None,
-                });
-            let first = all.next();
-            first.filter(|_| all.next().is_none())
-        };
-        for _ in 0..8 {
-            match only(l) {
-                Some(Rvalue::Use(o)) => {
-                    let Some(p) = place_of(o) else {
-                        return false;
-                    };
-                    match p.projection.as_slice() {
-                        [] => l = p.local,
-                        [PlaceElem::Field(0, _)] => {
-                            return matches!(
-                                only(p.local),
-                                Some(Rvalue::CheckedBinaryOp(BinOp::Sub, a, Operand::Const(Const::Int { bits: 1.., .. })))
-                                    if place_of(a).is_some_and(|a| a.projection.is_empty() && lengths.contains(&a.local))
-                            );
-                        }
-                        _ => return false,
-                    }
-                }
-                _ => return false,
-            }
-        }
-        false
+        let back = self.back(b, w);
+        // khối chứa lời gọi: mọi khối kết thúc bằng `truncate` với đúng đối số này
+        (0..b.blocks.len())
+            .filter(|&i| {
+                matches!(
+                    b.blocks[i].terminator.as_ref().map(|t| &t.kind),
+                    Some(TerminatorKind::Call { args, .. }) if args.get(1) == Some(arg)
+                )
+            })
+            .all(|i| {
+                back.seen.borrow_mut().clear();
+                back.holds(i, b.blocks[i].statements.len(), l, Want::Below)
+            })
     }
 
     /// Một khối làm gì với chỗ đang theo dõi.
