@@ -38,7 +38,7 @@ fn the_message_names_what_the_code_shows() {
         ),
         (
             "ƒ f(n: usize, d: usize) ! ∅ { μi ≔ 0usize; ⟳ i < n { i ← i +^ d; } }",
-            "`i` được cộng hay trừ một lượng không phải hằng",
+            "`i` nhận một tổng hay hiệu có số hạng không phải hằng",
         ),
         (
             "ƒ f(a: usize, n: usize) ! ∅ { μtop ≔ a; ⟳ top > 0usize { top ← top - 1usize; ⎇ top < n { top ← top +^ 1usize; } } }",

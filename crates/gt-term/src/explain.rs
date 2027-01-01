@@ -152,7 +152,7 @@ fn describe(v: &str, s: Source) -> String {
     match s {
         Source::Call => format!("`{v}` nhận kết quả của một lời gọi"),
         Source::Read => format!("`{v}` nhận giá trị đọc từ phần tử hay qua tham chiếu"),
-        Source::Step => format!("`{v}` được cộng hay trừ một lượng không phải hằng"),
+        Source::Step => format!("`{v}` nhận một tổng hay hiệu có số hạng không phải hằng"),
     }
 }
 
