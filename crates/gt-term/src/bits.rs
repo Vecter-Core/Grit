@@ -44,25 +44,55 @@ fn name(body: &mut Body, o: &Place) {
     }
 }
 
-/// Biến gốc của toán hạng: chính nó, hay biến mà một biến tạm trong `blocks` chép lại.
-fn root(b: &Body, blocks: &[usize], o: &Operand) -> Option<Local> {
+/// Biến gốc của toán hạng: chính nó, hay biến mà một biến tạm chép lại VÀ không bị ghi nữa từ lúc chép tới hết `chain`
+/// (các khối thẳng hàng theo thứ tự chạy). Biến bị ghi sau lúc chép thì tạm giữ giá trị cũ: `None` (FB-LOWBIT-3).
+fn root(b: &Body, chain: &[usize], o: &Operand) -> Option<Local> {
     let (Operand::Copy(p) | Operand::Move(p)) = o else {
         return None;
     };
     if !p.projection.is_empty() {
         return None;
     }
+    // mọi phép ghi theo thứ tự chạy, kèm biến được chép nguyên nếu có; đích lời gọi cũng là một phép ghi
+    let mut writes: Vec<(Local, Option<Local>)> = Vec::new();
+    for &k in chain {
+        let bb = b.blocks.get(k)?;
+        for st in &bb.statements {
+            if let StatementKind::Assign(p, rv) = &st.kind {
+                let from = match rv {
+                    Rvalue::Use(Operand::Copy(q) | Operand::Move(q))
+                        if p.projection.is_empty() && q.projection.is_empty() =>
+                    {
+                        Some(q.local)
+                    }
+                    _ => None,
+                };
+                writes.push((p.local, from));
+            }
+        }
+        // lời gọi ở khối cuối là chỗ DÙNG toán hạng, không đứng trước nó
+        if Some(&k) != chain.last()
+            && let Some(TerminatorKind::Call { dest, .. }) = bb.terminator.as_ref().map(|t| &t.kind)
+        {
+            writes.push((dest.local, None));
+        }
+    }
     let mut l = p.local;
+    let mut until = writes.len();
     for _ in 0..4 {
         if b.locals.get(l.index())?.kind != LocalKind::Temp {
             break;
         }
-        match value(b, blocks, l) {
-            Some(Rvalue::Use(Operand::Copy(q) | Operand::Move(q))) if q.projection.is_empty() => {
-                l = q.local
-            }
-            _ => break,
+        let Some(at) = writes[..until].iter().rposition(|(d, _)| *d == l) else {
+            break;
+        };
+        let Some(from) = writes[at].1 else {
+            break;
+        };
+        if writes[at + 1..].iter().any(|(d, _)| *d == from) {
+            return None;
         }
+        (l, until) = (from, at);
     }
     Some(l)
 }
@@ -90,10 +120,10 @@ fn negation_of(t: &TypesOutput, b: &Body, i: usize, neg: &Operand, a: &Operand) 
                 .is_some_and(|x| x.kind.successors().iter().any(|s| s.index() == i))
         })
         .collect();
-    // hai khối thẳng hàng: khối trước duy nhất (nếu có) và khối gọi
+    // hai khối thẳng hàng, theo thứ tự chạy: khối trước duy nhất (nếu có) rồi khối gọi
     let mut chain = vec![i];
     if let [p] = before.as_slice() {
-        chain.push(*p);
+        chain.insert(0, *p);
     }
     let (Some(x), Some(n)) = (root(b, &chain, a), root(b, &chain, neg)) else {
         return false;
@@ -126,7 +156,7 @@ fn negation_of(t: &TypesOutput, b: &Body, i: usize, neg: &Operand, a: &Operand) 
             Operand::Copy(c) | Operand::Move(c),
             Operand::Const(Const::Int { bits: 1, .. }),
         )) => {
-            let Some(p) = chain.get(1) else {
+            let [p, _] = chain.as_slice() else {
                 return false;
             };
             matches!(
