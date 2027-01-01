@@ -456,7 +456,7 @@
 "crates/gt-term/src/step_check.rs|_ =>|_ => None,",
 "crates/gt-term/src/step_check.rs|_ =>|_ => return None,",
 "crates/gt-term/src/step_check.rs|_ =>|_ => {",
-"crates/gt-term/src/step_check.rs|is_some_and|&& whole(dest).is_some_and(plain)",
+"crates/gt-term/src/step_check.rs|is_some_and|(whole(dest).is_some_and(plain)",
 "crates/gt-term/src/step_check.rs|is_some_and|Operand::Copy(p) | Operand::Move(p) => whole(p).is_some_and(plain),",
 "crates/gt-term/src/step_check.rs|unwrap_or|env.insert((dst.0, Some(0)), sum.unwrap_or(0) & max);",
 "crates/gt-types/src/check/call.rs|_ =>|_ => !self.is_place(base) || self.place_mutable(base),",
