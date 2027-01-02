@@ -714,6 +714,8 @@ struct Walk<'a> {
     order: Vec<usize>,
     /// độ đo của chính hàm, theo giá trị lúc vào
     own: Lin,
+    /// Giá trị số (hay độ dài) của các tham số lúc vào.
+    entry: Vec<Lin>,
     steps: u32,
     /// phần còn lại của `WORK`
     work: Cell<u64>,
@@ -1410,6 +1412,7 @@ impl Walk<'_> {
             };
             // cận ứng viên: từng giá trị, và từng giá trị ± 1
             let mut seen = BTreeSet::new();
+            let mut capped = false;
             for c in &all {
                 if !seen.insert(format!("{c:?}")) || seen.len() > 4 {
                     continue;
@@ -1420,6 +1423,7 @@ impl Walk<'_> {
                     .all(|(s, v)| self.prove(s, &le(v, c)))
                 {
                     out.path.push(le(&new, c));
+                    capped = true;
                 }
                 if states
                     .iter()
@@ -1427,6 +1431,25 @@ impl Walk<'_> {
                     .all(|(s, v)| self.prove(s, &le(c, v)))
                 {
                     out.path.push(le(c, &new));
+                }
+            }
+            // các giá trị khác nhau có thể không so được với nhau (`n - 1`, `n / 2`, `0`): thử thêm tham số lúc vào làm cận
+            // chỉ khi chưa có cận trên nào
+            let entry = if capped {
+                Vec::new()
+            } else {
+                self.entry.clone()
+            };
+            for p in entry {
+                for c in p.add(&Lin::num(1), -1).into_iter().chain([p.clone()]) {
+                    if states
+                        .iter()
+                        .zip(&all)
+                        .all(|(s, v)| self.prove(s, &le(v, &c)))
+                    {
+                        out.path.push(le(&new, &c));
+                        break;
+                    }
                 }
             }
             let v = if matches!(states[0].env.get(&l), Some(Val::Seq(_))) {
@@ -1791,6 +1814,7 @@ pub fn unconfirmed(t: &TypesOutput, m: &MirOutput, info: &ProgInfo) -> Vec<Uncon
                     loops: loops.clone(),
                     order: order.clone(),
                     own: Lin::num(0),
+                    entry: Vec::new(),
                     steps: STEPS,
                     work: Cell::new(WORK),
                     focus,
@@ -1826,6 +1850,14 @@ pub fn unconfirmed(t: &TypesOutput, m: &MirOutput, info: &ProgInfo) -> Vec<Uncon
                         }
                     }
                 }
+                // cận trên cho phép gộp đường: giá trị số (hay độ dài) của tham số lúc vào
+                w.entry = entry
+                    .iter()
+                    .filter_map(|v| match v {
+                        Val::Int(x) | Val::Seq(x) => Some(x.clone()),
+                        _ => None,
+                    })
+                    .collect();
                 let Some(own) = w.measure(&mut s, f, &entry) else {
                     return Err("không đọc được `↓` của hàm gọi");
                 };

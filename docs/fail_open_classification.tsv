@@ -987,3 +987,4 @@ crates/gt-term/src/step_check_bit_faults.rs	123	_ =>	AN TOÀN		Mã test tiêm l�
 crates/gt-term/src/step_check_bit_faults.rs	203	is_some_and	AN TOÀN		Mã test tiêm lỗi bộ soát: không quyết định phán quyết.	.is_some_and(|x| x.kind.successors().contains(&BasicBlock(call as u32)))
 crates/gt-term/src/step_check_bit_faults.rs	215	_ =>	AN TOÀN		Mã test tiêm lỗi bộ soát: không quyết định phán quyết.	_ => false,
 crates/gt-term/src/step_check_bit_faults.rs	231	_ =>	AN TOÀN		Mã test tiêm lỗi bộ soát: không quyết định phán quyết.	_ => None,
+crates/gt-term/src/rec_check.rs	1850	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,

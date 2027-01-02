@@ -207,3 +207,28 @@ fn division_steps_that_do_not_decrease_stay_rejected() {
         assert!(!refused(src).is_empty(), "{src}");
     }
 }
+
+/// Một biến nhận từ 3 giá trị khác đường rồi đi qua một vòng lặp: gộp đường không được mất `k < n`.
+#[test]
+fn a_value_chosen_among_three_paths_stays_below_the_parameter_across_a_loop() {
+    for t in ["u32", "i32", "usize"] {
+        let head = format!(
+            "ƒ f(n: {t}, op: u8) → {t} ! ∅ ↓ n {{ ⎇ n <= 1{t} {{ ⏎ 0{t}; }}; μk: {t} ≔ 0{t}; \
+             ⌥ op {{ 0u8 => {{ k ← n - 1{t}; }}, 1u8 => {{ k ← n / 2{t}; }}, \
+             2u8 => {{ ⎇ n > 4{t} {{ k ← n - 3{t}; }}; }}, _ => {{ k ← 0{t}; }}, }}; "
+        );
+        let call_in_loop = format!(
+            "{head} μi: u32 ≔ 0u32; μa: {t} ≔ 0{t}; ⟳ i < 3u32 ↓ 3u32 - i {{ a ← a +% f(k, op); i ← i + 1u32; }}; a }}"
+        );
+        let loop_then_call =
+            format!("{head} μj: {t} ≔ k; ⟳ j > 0{t} ↓ j {{ j ← j / 2{t}; }}; f(k, op) }}");
+        for src in [call_in_loop, loop_then_call] {
+            assert_eq!(refused(&src), Vec::<&str>::new(), "{src}");
+        }
+    }
+    // `n` không phải cận chặt của mọi đường thì vẫn bị bác
+    let src = "ƒ f(n: u32, op: u8) ! ∅ ↓ n { ⎇ n <= 1u32 { ⏎ (); }; μk: u32 ≔ 0u32; \
+               ⌥ op { 0u8 => { k ← n - 1u32; }, 1u8 => { k ← n / 2u32; }, _ => { k ← n; }, }; \
+               μi: u32 ≔ 0u32; ⟳ i < 3u32 ↓ 3u32 - i { f(k, op); i ← i + 1u32; }; }";
+    assert!(!refused(src).is_empty());
+}
