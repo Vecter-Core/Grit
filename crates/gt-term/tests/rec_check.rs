@@ -33,6 +33,8 @@ fn the_recursion_checker_confirms_ordinary_recursion() {
         "ƒ q(lo: usize, hi: usize) ! ∅ ↓ hi - lo { ⎇ hi <= lo + 1usize { ⏎; } μs ≔ lo; μi ≔ lo; ⟳ i < hi - 1usize { ⎇ i % 2usize == 0usize { s ← s + 1usize; } i ← i + 1usize; } ⎇ s >= lo ∧ s < hi { q(lo, s); q(s + 1usize, hi); } }",
         "ƒ c(n: u64) → u64 ! ∅ ⊲ result <= n ↓ n { ⎇ n == 0u64 { 0u64 } ⇝ { r ≔ c(n - 1u64); ⎇ r < n { c(r) } ⇝ { 0u64 } } }",
         "ƒ f(n: u64) ! {div} { f(n +% 1u64); }",
+        // sau vòng lặp, `m` là `n` hoặc `l`: cần bất biến `m ≥ l` với `l` không bị ghi trong vòng
+        "ƒ f(n: u64, k: u64) ! ∅ ↓ n - k { ⎇ k >= n { ⏎; } μm ≔ n; l ≔ k + 1u64; μj ≔ 0u64; ⟳ j < 2u64 ↓ 2u64 - j { m ← l; j ← j + 1u64; } g(m, l); }\nƒ g(n: u64, k: u64) ! ∅ ↓ n - k { ⎇ k >= n { ⏎; } f(n, k + 1u64); }",
         // hàm generic không ai gọi: gọi trait trên tham số trừu tượng không được dựng ra vòng `W<T>` → `T` → `W<T>`
         "⊏ A { ƒ a(&self) → i32 ! ∅; }\n▢ S { }\n▢ W<T> { i: T }\n⊐ A for S { ƒ a(&self) → i32 ! ∅ { 1 } }\n⊐ <T: A> A for W<T> { ƒ a(&self) → i32 ! ∅ { self.i.a() } }\nƒ unused<T: A>(x: &T) → i32 ! ∅ { x.a() }",
         "⊏ A { ƒ a(&self) → i32 ! ∅; }\n▢ S { }\n▢ W<T> { i: T }\n⊐ A for S { ƒ a(&self) → i32 ! ∅ { 1 } }\n⊐ <T: A> A for W<T> { ƒ a(&self) → i32 ! ∅ { self.i.a() +% 10 } }\nƒ f() → i32 ! ∅ { w ≔ W { i: W { i: S { } } }; w.a() }",
@@ -117,4 +119,25 @@ fn an_argument_keeps_the_value_it_had_when_it_was_read_adr_m8_47() {
     // đọc sau khi gán: đúng là `n - 1`
     let src = "ƒ f(n: u64) ! ∅ ↓ n { ⎇ n == 0u64 { ⏎; } μm ≔ n - 1u64; f(m + { m ← n; 0u64 }); }";
     assert_eq!(refused(src), Vec::<&str>::new(), "{src}");
+}
+
+/// Vòng lồng sâu: không được làm `check` treo (từ chối khi hết ngân sách), và rẽ nhánh ngay trước lời gọi thì qua ngay.
+#[test]
+fn deep_loop_nests_stay_within_the_work_budget_adr_m8_47() {
+    let nest = |call: &str| {
+        let mut body = "m ← l; ".to_string();
+        for k in (1..=12).rev() {
+            body = format!(
+                "μi{k} ≔ 0u64; ⟳ i{k} < 2u64 ↓ 2u64 - i{k} {{ {body} i{k} ← i{k} + 1u64; }}"
+            );
+        }
+        format!(
+            "ƒ f(n: u64, k: u64) ! ∅ ↓ n - k {{ ⎇ k >= n {{ ⏎; }} μm ≔ n; l ≔ k + 1u64; {body} {call} }}"
+        )
+    };
+    // chỉ xét bất biến vòng mới thấy `m ≥ l`: hết ngân sách thì từ chối
+    let hard = refused(&nest("f(m, l);"));
+    assert!(hard.iter().any(|w| w.contains("quá phức tạp")), "{hard:?}");
+    let guarded = nest("⎇ m >= l ∧ m <= n { f(m, l); }");
+    assert_eq!(refused(&guarded), Vec::<&str>::new());
 }

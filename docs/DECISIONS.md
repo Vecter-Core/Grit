@@ -2184,13 +2184,19 @@ Quyết định: `gt-term/rec_check.rs` tự làm lại từ MIR và cây cú ph
 2. Đọc `↓` từ cây cú pháp, theo giá trị lúc vào.
 3. Chạy ký hiệu từng đường, gộp khi quá 8 trạng thái (2 ở đầu vòng); vòng lặp chỉ giữ bất biến tự chứng minh quy nạp.
 4. Bộ giải Fourier–Motzkin riêng (`rec_solve.rs`).
+5. Hai lượt: lượt đầu không dò bất biến (mỗi vòng đi một lần); chỉ khi chưa đủ mới dò. Bộ giải có ngân sách mỗi lượt mỗi hàm
+   (`WORK`), hết thì từ chối: trước đó 8 vòng lồng mất 17 giây và 16 vòng quá 200 giây.
 
 Bộ soát chỉ chạy khi M8 không có chẩn đoán nào, nên chỉ từ chối thêm. Không chứng minh được thì E0702 (thông báo nêu ADR-M8-47).
 
 Giả định còn chung: MIR đúng nghĩa chương trình; bảng `⊳`/`⊲` đã dịch (`ProgInfo::pre`/`post`).
 
-Đo (2027-01-01): không đổi phán quyết trên 1.923 chương trình `tests/`, 43 gói, 30 hàm khảo sát; 551 chương trình sinh được M8 nhận thì đỏ thêm 1. 2.409 chương trình được riêng bộ soát nhận, chạy không cái nào treo. Cài 12 lỗi vào bộ soát, `tests/rec_check.rs` bắt cả 12. Thời gian: dưới 0,1 giây cho các hàm nhiều nhánh đã thử; 500 hàm đệ quy thêm dưới 0,1 giây; 6 vòng lồng quanh một lời gọi đệ quy 1,2 giây (main 0,07).
-## ADR-M8-44: ứng viên từ lối thoát cũng được thử khi ứng viên của điều kiện trượt
+Đo (2027-01-02): không đổi phán quyết trên 1.923 tệp `tests/`, 43 gói, 30 hàm khảo sát; 1.151 chương trình sinh được luật nhận
+(hạt 40, 41) bộ soát nhận hết. Cài lỗi vào LUẬT chính rồi để bộ soát chặn: mọi chương trình không dừng mà luật hỏng đã nhận đều bị
+chặn (bỏ đòi giảm ngặt: 28/28 chương trình sinh và 12/12 viết tay; bỏ xét chu trình: 28/28 và 12/12; tin tham số bị gán lại: 9/9;
+bỏ đòi không âm: 7/7; bỏ cạnh `drop`, giá trị hàm, trait: 2/2, 2/2, 1/1). Thời gian: thường thêm dưới 0,3 giây; ca xấu nhất đo được
+là hàm cần bất biến qua nhiều vòng lồng, khoảng 0,4 đến 3 giây mỗi hàm rồi bị từ chối (luật chính nhận): thêm rẽ nhánh ngay trước
+lời gọi đệ quy thì qua.
 
 **Vấn đề:** ADR-M8-40 chỉ dùng lối thoát khi điều kiện không cho ứng viên nào. `⟳ at < nodes.len() { ⎇ depth >= 32 { ⊠; } …; depth ← depth + 1; }`
 (đi cây tiền tố) có ứng viên `len − at` nhưng `at` không tăng đều, nên bị E0701 dù độ sâu chặn vòng.
