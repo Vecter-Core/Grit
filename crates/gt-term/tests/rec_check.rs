@@ -121,9 +121,9 @@ fn an_argument_keeps_the_value_it_had_when_it_was_read_adr_m8_47() {
     assert_eq!(refused(src), Vec::<&str>::new(), "{src}");
 }
 
-/// Vòng lồng sâu: không được làm `check` treo (từ chối khi hết ngân sách), và rẽ nhánh ngay trước lời gọi thì qua ngay.
+/// Vòng lồng sâu: bất biến `m ≥ l` phải dò qua mọi vòng. Không được nhân số lượt theo độ sâu (trước đây hết ngân sách).
 #[test]
-fn deep_loop_nests_stay_within_the_work_budget_adr_m8_47() {
+fn deep_loop_nests_are_accepted_within_the_work_budget_adr_m8_47() {
     let nest = |call: &str| {
         let mut body = "m ← l; ".to_string();
         for k in (1..=12).rev() {
@@ -135,9 +135,5 @@ fn deep_loop_nests_stay_within_the_work_budget_adr_m8_47() {
             "ƒ f(n: u64, k: u64) ! ∅ ↓ n - k {{ ⎇ k >= n {{ ⏎; }} μm ≔ n; l ≔ k + 1u64; {body} {call} }}"
         )
     };
-    // chỉ xét bất biến vòng mới thấy `m ≥ l`: hết ngân sách thì từ chối
-    let hard = refused(&nest("f(m, l);"));
-    assert!(hard.iter().any(|w| w.contains("quá phức tạp")), "{hard:?}");
-    let guarded = nest("⎇ m >= l ∧ m <= n { f(m, l); }");
-    assert_eq!(refused(&guarded), Vec::<&str>::new());
+    assert_eq!(refused(&nest("f(m, l);")), Vec::<&str>::new());
 }

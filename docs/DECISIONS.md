@@ -2184,8 +2184,11 @@ Quyết định: `gt-term/rec_check.rs` tự làm lại từ MIR và cây cú ph
 2. Đọc `↓` từ cây cú pháp, theo giá trị lúc vào.
 3. Chạy ký hiệu từng đường, gộp khi quá 8 trạng thái (2 ở đầu vòng); vòng lặp chỉ giữ bất biến tự chứng minh quy nạp.
 4. Bộ giải Fourier–Motzkin riêng (`rec_solve.rs`).
-5. Hai lượt: lượt đầu không dò bất biến (mỗi vòng đi một lần); chỉ khi chưa đủ mới dò. Bộ giải có ngân sách mỗi lượt mỗi hàm
-   (`WORK`), hết thì từ chối: trước đó 8 vòng lồng mất 17 giây và 16 vòng quá 200 giây.
+5. Ba lượt, lượt sau chỉ chạy khi lượt trước chưa đủ: không dò bất biến; dò bất biến của những biến chảy vào đối số lời gọi;
+   dò mọi biến. Lần sau vào cùng một vòng chỉ dò lại các bất biến còn đứng lần trước, nên vòng lồng không nhân số lượt. Bộ giải
+   có ngân sách mỗi lượt mỗi hàm (`WORK = 500_000`, lớn gấp khoảng 6 lần mức nhiều nhất đo được), hết thì từ chối.
+   **Giới hạn:** bộ soát có thể từ chối chương trình mà luật chính nhận (ở đây và ở bất kỳ chỗ nào nó suy yếu hơn); khi hết
+   ngân sách, lời báo chỉ cách viết: rẽ nhánh so trực tiếp ngay trước lời gọi.
 
 Bộ soát chỉ chạy khi M8 không có chẩn đoán nào, nên chỉ từ chối thêm. Không chứng minh được thì E0702 (thông báo nêu ADR-M8-47).
 
@@ -2194,9 +2197,8 @@ Giả định còn chung: MIR đúng nghĩa chương trình; bảng `⊳`/`⊲` 
 Đo (2027-01-02): không đổi phán quyết trên 1.923 tệp `tests/`, 43 gói, 30 hàm khảo sát; 1.151 chương trình sinh được luật nhận
 (hạt 40, 41) bộ soát nhận hết. Cài lỗi vào LUẬT chính rồi để bộ soát chặn: mọi chương trình không dừng mà luật hỏng đã nhận đều bị
 chặn (bỏ đòi giảm ngặt: 28/28 chương trình sinh và 12/12 viết tay; bỏ xét chu trình: 28/28 và 12/12; tin tham số bị gán lại: 9/9;
-bỏ đòi không âm: 7/7; bỏ cạnh `drop`, giá trị hàm, trait: 2/2, 2/2, 1/1). Thời gian: thường thêm dưới 0,3 giây; ca xấu nhất đo được
-là hàm cần bất biến qua nhiều vòng lồng, khoảng 0,4 đến 3 giây mỗi hàm rồi bị từ chối (luật chính nhận): thêm rẽ nhánh ngay trước
-lời gọi đệ quy thì qua.
+bỏ đòi không âm: 7/7; bỏ cạnh `drop`, giá trị hàm, trait: 2/2, 2/2, 1/1). Thời gian: 8 vòng lồng cần bất biến qua mọi vòng thêm khoảng 0,02 giây (0,11 so với 0,09), 16 vòng thêm 0,3 giây (bản đầu:
+17 giây ở 8 vòng, quá 200 giây ở 16 vòng).
 
 **Vấn đề:** ADR-M8-40 chỉ dùng lối thoát khi điều kiện không cho ứng viên nào. `⟳ at < nodes.len() { ⎇ depth >= 32 { ⊠; } …; depth ← depth + 1; }`
 (đi cây tiền tố) có ứng viên `len − at` nhưng `at` không tăng đều, nên bị E0701 dù độ sâu chặn vòng.

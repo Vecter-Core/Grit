@@ -39,7 +39,7 @@ const STATES: usize = 8;
 const LOOP_STATES: usize = 2;
 /// Ngân sách của bộ giải cho một lượt soát một hàm (tổng số điều kiện đưa vào các lần chứng minh). Vòng lồng sâu làm số lần
 /// phân tích tăng theo cấp số nhân; hết ngân sách thì từ chối chứ không để `check` treo.
-const WORK: u64 = 60_000;
+const WORK: u64 = 500_000;
 
 // ---------------------------------------------------------------- nhóm gọi nhau
 
@@ -709,8 +709,12 @@ struct Walk<'a> {
     steps: u32,
     /// phần còn lại của `WORK`
     work: Cell<u64>,
-    /// có dò bất biến vòng lặp không (lượt đầu thì không: mỗi vòng chỉ đi một lần)
-    invariants: bool,
+    /// biến được dò bất biến vòng lặp (rỗng: không dò, mỗi vòng chỉ đi một lần)
+    focus: &'a BTreeSet<Local>,
+    /// bất biến còn đứng ở lần dò trước của cùng một lối vào vòng: lần sau chỉ dò lại chúng, nên vòng lồng không nhân số lượt
+    warm: BTreeMap<Vec<(usize, usize)>, BTreeSet<CandKey>>,
+    /// lối vào hiện tại: (đầu vòng, thứ tự trạng thái) của mọi vòng đang bao
+    ctx: Vec<(usize, usize)>,
     calls: Vec<Call>,
     failed: Vec<Unconfirmed>,
 }
@@ -1425,14 +1429,17 @@ impl Walk<'_> {
             if states.len() > limit {
                 states = vec![self.join(states)];
             }
-            for s in states {
+            for (nth, s) in states.into_iter().enumerate() {
                 if self.steps == 0 || self.work.get() == 0 {
                     self.steps = 0;
                     return (back, exits);
                 }
                 self.steps -= 1;
                 let next = if inner {
-                    self.enter_loop(x, s)
+                    self.ctx.push((x, nth));
+                    let next = self.enter_loop(x, s);
+                    self.ctx.pop();
+                    next
                 } else {
                     self.block(x, s)
                 };
@@ -1485,18 +1492,18 @@ impl Walk<'_> {
             .iter()
             .copied()
             .filter(|l| matches!(self.local_ty(*l), Some(Ty::Int(_))) && !self.volatile.contains(l))
-            .filter(|l| entry.env.contains_key(l))
+            .filter(|l| entry.env.contains_key(l) && self.focus.contains(l))
             .collect();
         let bounds: Vec<Local> = (1..self.b.locals.len())
             .map(|i| Local(u32::try_from(i).unwrap_or(0)))
             .filter(|l| !written.contains(l) && !self.volatile.contains(l))
-            .filter(|l| entry.env.contains_key(l))
+            .filter(|l| entry.env.contains_key(l) && self.focus.contains(l))
             .collect();
         let mut cands: Vec<(Local, Bound, bool)> = Vec::new();
         for &v in &ints {
             if let Some(Val::Int(at)) = entry.env.get(&v) {
-                cands.push((v, Bound::Value(at.clone()), true));
-                cands.push((v, Bound::Value(at.clone()), false));
+                cands.push((v, Bound::Value(at.clone(), v), true));
+                cands.push((v, Bound::Value(at.clone(), v), false));
             }
             for &w in ints.iter().filter(|w| **w != v) {
                 cands.push((v, Bound::Local(w), true));
@@ -1504,17 +1511,17 @@ impl Walk<'_> {
             for &w in &bounds {
                 match entry.env.get(&w) {
                     Some(Val::Int(l) | Val::Seq(l)) if !l.t.is_empty() => {
-                        cands.push((v, Bound::Value(l.clone()), true));
-                        cands.push((v, Bound::Value(l.clone()), false));
+                        cands.push((v, Bound::Value(l.clone(), w), true));
+                        cands.push((v, Bound::Value(l.clone(), w), false));
                     }
                     _ => {}
                 }
             }
         }
-        if !self.invariants {
-            cands.clear();
-        }
         cands.truncate(64);
+        if let Some(kept) = self.warm.get(&self.ctx) {
+            cands.retain(|c| kept.contains(&cand_key(c)));
+        }
         cands.retain(|c| {
             let goal = candidate(c, &entry);
             self.prove(&entry, &goal)
@@ -1542,6 +1549,8 @@ impl Walk<'_> {
                 })
             });
             if cands.len() == before {
+                self.warm
+                    .insert(self.ctx.clone(), cands.iter().map(cand_key).collect());
                 return exits;
             }
             // vòng thử này dùng bất biến sai: bỏ kết quả của nó
@@ -1553,8 +1562,18 @@ impl Walk<'_> {
 
 #[derive(Clone)]
 enum Bound {
-    Value(Lin),
+    /// giá trị lúc vào vòng của biến đi kèm
+    Value(Lin, Local),
     Local(Local),
+}
+
+type CandKey = (Local, Local, bool, bool);
+
+fn cand_key((v, b, below): &(Local, Bound, bool)) -> CandKey {
+    match b {
+        Bound::Value(_, w) => (*v, *w, true, *below),
+        Bound::Local(w) => (*v, *w, false, *below),
+    }
 }
 
 /// `v ≤ cận` (hay `v ≥ cận`) trong trạng thái `s`.
@@ -1564,7 +1583,7 @@ fn candidate((v, b, below): &(Local, Bound, bool), s: &State) -> Cond {
         _ => None,
     };
     let bound = match b {
-        Bound::Value(x) => Some(x.clone()),
+        Bound::Value(x, _) => Some(x.clone()),
         Bound::Local(w) => get(w),
     };
     match (get(v), bound) {
@@ -1724,72 +1743,83 @@ pub fn unconfirmed(t: &TypesOutput, m: &MirOutput, info: &ProgInfo) -> Vec<Uncon
                 _ => None,
             })
             .collect();
-        let walk = |invariants: bool| -> Result<(Vec<Unconfirmed>, Vec<Call>), &'static str> {
-            let mut w = Walk {
-                b,
-                t,
-                info,
-                bodies: &bodies,
-                measures: &measures,
-                values: &values,
-                inside: &recursive,
-                syms: Syms::default(),
-                volatile: volatile.clone(),
-                loops: loops.clone(),
-                order: order.clone(),
-                own: Lin::num(0),
-                steps: STEPS,
-                work: Cell::new(WORK),
-                invariants,
-                calls: Vec::new(),
-                failed: Vec::new(),
-            };
-            let mut s = State {
-                env: BTreeMap::new(),
-                path: Vec::new(),
-            };
-            let entry: Vec<Val> = (1..=b.arg_count)
-                .map(|i| {
-                    let l = Local(u32::try_from(i).unwrap_or(0));
-                    // giá trị LÚC VÀO, kể cả khi tham số sau đó bị ghi
-                    let v = w.syms.fresh(b.locals.get(i).map(|d| &d.ty));
-                    s.env.insert(l, v.clone());
-                    v
-                })
-                .collect();
-            if info.assume_pre.contains(&f) {
-                let map: BTreeMap<u32, Val> = entry
-                    .iter()
-                    .enumerate()
-                    .map(|(i, v)| (u32::try_from(i + 1).unwrap_or(0), v.clone()))
+        let walk =
+            |focus: &BTreeSet<Local>| -> Result<(Vec<Unconfirmed>, Vec<Call>), &'static str> {
+                let mut w = Walk {
+                    b,
+                    t,
+                    info,
+                    bodies: &bodies,
+                    measures: &measures,
+                    values: &values,
+                    inside: &recursive,
+                    syms: Syms::default(),
+                    volatile: volatile.clone(),
+                    loops: loops.clone(),
+                    order: order.clone(),
+                    own: Lin::num(0),
+                    steps: STEPS,
+                    work: Cell::new(WORK),
+                    focus,
+                    warm: BTreeMap::new(),
+                    ctx: Vec::new(),
+                    calls: Vec::new(),
+                    failed: Vec::new(),
+                };
+                let mut s = State {
+                    env: BTreeMap::new(),
+                    path: Vec::new(),
+                };
+                let entry: Vec<Val> = (1..=b.arg_count)
+                    .map(|i| {
+                        let l = Local(u32::try_from(i).unwrap_or(0));
+                        // giá trị LÚC VÀO, kể cả khi tham số sau đó bị ghi
+                        let v = w.syms.fresh(b.locals.get(i).map(|d| &d.ty));
+                        s.env.insert(l, v.clone());
+                        v
+                    })
                     .collect();
-                for cp in info.pre.get(&f).into_iter().flatten() {
-                    if let Some(p) = &cp.prop {
-                        let c = w.contract(p, &map);
-                        s.path.push(c);
+                if info.assume_pre.contains(&f) {
+                    let map: BTreeMap<u32, Val> = entry
+                        .iter()
+                        .enumerate()
+                        .map(|(i, v)| (u32::try_from(i + 1).unwrap_or(0), v.clone()))
+                        .collect();
+                    for cp in info.pre.get(&f).into_iter().flatten() {
+                        if let Some(p) = &cp.prop {
+                            let c = w.contract(p, &map);
+                            s.path.push(c);
+                        }
                     }
                 }
-            }
-            let Some(own) = w.measure(&mut s, f, &entry) else {
-                return Err("không đọc được `↓` của hàm gọi");
+                let Some(own) = w.measure(&mut s, f, &entry) else {
+                    return Err("không đọc được `↓` của hàm gọi");
+                };
+                w.own = own;
+                w.region(None, 0, s);
+                if w.steps == 0 || w.work.get() == 0 {
+                    return Err(
+                        "thân hàm quá phức tạp để soát (vòng lặp lồng sâu hoặc quá nhiều đường đi): đặt ngay trước lời gọi đệ quy một rẽ nhánh so trực tiếp để thấy độ đo nhỏ đi và không âm, khỏi phải suy qua các vòng",
+                    );
+                }
+                Ok((w.failed, w.calls))
             };
-            w.own = own;
-            w.region(None, 0, s);
-            if w.steps == 0 || w.work.get() == 0 {
-                return Err(
-                    "thân hàm quá phức tạp để soát (vòng lặp lồng sâu hoặc quá nhiều đường đi): đặt ngay trước lời gọi đệ quy một rẽ nhánh so trực tiếp để thấy độ đo nhỏ đi và không âm, khỏi phải suy qua các vòng",
-                );
-            }
-            Ok((w.failed, w.calls))
-        };
         let settled =
             |r: &(Vec<Unconfirmed>, Vec<Call>)| r.0.is_empty() && r.1.iter().all(|c| c.strict);
-        let found = match walk(false) {
+        // ba lượt, lượt sau chỉ chạy khi lượt trước chưa đủ: không bất biến; bất biến của những biến chảy vào đối số lời gọi;
+        // bất biến của mọi biến
+        let every: BTreeSet<Local> = (0..b.locals.len())
+            .map(|i| Local(u32::try_from(i).unwrap_or(0)))
+            .collect();
+        let found = match walk(&BTreeSet::new()) {
             Ok(r) if settled(&r) => Ok(r),
-            first => match (walk(true), first) {
-                (Ok(r), _) => Ok(r),
-                (Err(_), Ok(r)) if r.0.is_empty() => Ok(r),
-                (Err(why), _) => Err(why),
+            first => match walk(&call_inputs(b)) {
+                Ok(r) if settled(&r) => Ok(r),
+                _ => match (walk(&every), first) {
+                    (Ok(r), _) => Ok(r),
+                    (Err(_), Ok(r)) if r.0.is_empty() => Ok(r),
+                    (Err(why), _) => Err(why),
+                },
             },
         };
         let (mut failed, calls) = match found {
@@ -1822,6 +1852,53 @@ pub fn unconfirmed(t: &TypesOutput, m: &MirOutput, info: &ProgInfo) -> Vec<Uncon
         }
     }
     out
+}
+
+/// Biến chảy vào đối số của một lời gọi nào đó, đi ngược qua các phép gán.
+fn call_inputs(b: &Body) -> BTreeSet<Local> {
+    let mut seen = BTreeSet::new();
+    for bb in &b.blocks {
+        if let Some(TerminatorKind::Call { args, .. }) = bb.terminator.as_ref().map(|t| &t.kind) {
+            seen.extend(args.iter().filter_map(local_of));
+        }
+    }
+    loop {
+        let before = seen.len();
+        for st in b.blocks.iter().flat_map(|bb| &bb.statements) {
+            if let StatementKind::Assign(p, rv) = &st.kind
+                && seen.contains(&p.local)
+            {
+                match rv {
+                    Rvalue::Use(o) | Rvalue::Cast(o, _) | Rvalue::UnaryOp(_, o) => {
+                        seen.extend(local_of(o));
+                    }
+                    Rvalue::BinaryOp(_, x, y) | Rvalue::CheckedBinaryOp(_, x, y) => {
+                        seen.extend(local_of(x));
+                        seen.extend(local_of(y));
+                    }
+                    Rvalue::Len(q) => {
+                        seen.insert(q.local);
+                    }
+                    // chỉ chọn biến để thử trước: thiếu thì lượt "mọi biến" xét tiếp
+                    Rvalue::Repeat(..)
+                    | Rvalue::Ref(..)
+                    | Rvalue::CastFits(..)
+                    | Rvalue::Discriminant(_)
+                    | Rvalue::Aggregate(..) => {}
+                }
+            }
+        }
+        if seen.len() == before {
+            return seen;
+        }
+    }
+}
+
+fn local_of(o: &Operand) -> Option<Local> {
+    match o {
+        Operand::Copy(p) | Operand::Move(p) => Some(p.local),
+        Operand::Const(_) => None,
+    }
 }
 
 #[path = "rec_solve.rs"]

@@ -493,6 +493,7 @@
 "crates/gt-term/src/rec_check.rs|_ =>|_ => Val::Other,",
 "crates/gt-term/src/rec_check.rs|_ =>|_ => continue,",
 "crates/gt-term/src/rec_check.rs|_ =>|_ => false,",
+"crates/gt-term/src/rec_check.rs|_ =>|_ => match (walk(&every), first) {",
 "crates/gt-term/src/rec_check.rs|_ =>|_ => pattern == actual,",
 "crates/gt-term/src/rec_check.rs|_ =>|_ => return None,",
 "crates/gt-term/src/rec_check.rs|_ =>|_ => self.syms.fresh(Some(ty)),",

@@ -52,7 +52,12 @@ fn product(v: &[Cond], positive: bool) -> Vec<Vec<Lin>> {
 }
 
 /// `(∨ a) ∧ (∨ b)`; quá nhiều nhánh thì bỏ `b` (trừ khi `b` chỉ có một nhánh).
-fn cross(a: Vec<Vec<Lin>>, b: &[Vec<Lin>]) -> Vec<Vec<Lin>> {
+fn cross(mut a: Vec<Vec<Lin>>, b: &[Vec<Lin>]) -> Vec<Vec<Lin>> {
+    // một nhánh thì nối tại chỗ: phần lớn điều kiện là hội, chép cả đống mỗi lần thì tốn bậc hai
+    if let [y] = b {
+        a.iter_mut().for_each(|x| x.extend(y.iter().cloned()));
+        return a;
+    }
     if a.len().saturating_mul(b.len()) > CASES {
         return a;
     }
@@ -96,13 +101,12 @@ fn gcd(a: i128, b: i128) -> i128 {
 }
 
 /// Chia cho ước chung; vì ẩn nguyên nên hằng được làm tròn lên.
-fn tighten(mut l: Lin) -> Lin {
-    let g = l.t.values().fold(0, |g, a| gcd(g, *a));
+fn tighten(l: &mut Row) {
+    let g = l.0.iter().fold(0, |g, a| gcd(g, a.1));
     if g > 1 {
-        l.t.values_mut().for_each(|a| *a /= g);
-        l.k = l.k.div_euclid(g) + i128::from(l.k.rem_euclid(g) != 0);
+        l.0.iter_mut().for_each(|a| a.1 /= g);
+        l.1 = l.1.div_euclid(g) + i128::from(l.1.rem_euclid(g) != 0);
     }
-    l
 }
 
 fn infeasible(conj: &[Lin], bounds: &[(Option<i128>, Option<i128>)]) -> bool {
@@ -119,54 +123,90 @@ fn infeasible(conj: &[Lin], bounds: &[(Option<i128>, Option<i128>)]) -> bool {
             set.push(n);
         }
     }
+    // hàng phẳng (ẩn tăng dần, hệ số): so, gộp và duyệt rẻ hơn nhiều so với `BTreeMap` trong vòng khử
+    let mut set: Vec<Row> = set
+        .into_iter()
+        .map(|l| (l.t.into_iter().collect(), l.k))
+        .collect();
     loop {
-        let mut next: std::collections::BTreeMap<std::collections::BTreeMap<u32, i128>, i128> =
-            std::collections::BTreeMap::new();
-        for l in set {
-            let l = tighten(l);
-            if l.t.is_empty() {
-                if l.k > 0 {
+        let mut next = Vec::with_capacity(set.len());
+        for mut l in set {
+            tighten(&mut l);
+            if l.0.is_empty() {
+                if l.1 > 0 {
                     return true;
                 }
                 continue;
             }
-            // cùng vế trái: giữ cận chặt nhất
-            let k = next.entry(l.t).or_insert(l.k);
-            *k = (*k).max(l.k);
+            next.push(l);
         }
-        let set_now: Vec<Lin> = next.into_iter().map(|(t, k)| Lin { t, k }).collect();
+        // cùng vế trái: giữ cận chặt nhất
+        next.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+        next.dedup_by(|a, b| a.0 == b.0);
         // khử ẩn sinh ít bất đẳng thức nhất
-        let mut count: std::collections::BTreeMap<u32, (usize, usize)> =
-            std::collections::BTreeMap::new();
-        for l in &set_now {
-            for (v, a) in &l.t {
-                let c = count.entry(*v).or_default();
-                if *a > 0 {
-                    c.0 += 1;
-                } else {
-                    c.1 += 1;
-                }
-            }
-        }
-        let Some((&v, _)) = count.iter().min_by_key(|(_, (p, n))| p * n) else {
+        let mut signs: Vec<(u32, bool)> = next
+            .iter()
+            .flat_map(|l| l.0.iter().map(|(v, a)| (*v, *a > 0)))
+            .collect();
+        signs.sort_unstable();
+        let Some(v) = signs
+            .chunk_by(|a, b| a.0 == b.0)
+            .min_by_key(|c| {
+                let down = c.partition_point(|x| !x.1);
+                (c.len() - down) * down
+            })
+            .map(|c| c[0].0)
+        else {
             return false;
         };
-        let (with, mut without): (Vec<Lin>, Vec<Lin>) =
-            set_now.into_iter().partition(|l| l.t.contains_key(&v));
-        let (up, down): (Vec<Lin>, Vec<Lin>) = with.into_iter().partition(|l| l.t[&v] > 0);
+        let mut without = Vec::new();
+        let (mut up, mut down) = (Vec::new(), Vec::new());
+        for l in next {
+            match l.0.binary_search_by_key(&v, |x| x.0) {
+                Ok(i) if l.0[i].1 > 0 => up.push((l.0[i].1, l)),
+                Ok(i) => down.push((-l.0[i].1, l)),
+                Err(_) => without.push(l),
+            }
+        }
         if up.len().saturating_mul(down.len()) + without.len() > LIMIT {
             return false;
         }
-        for u in &up {
-            for d in &down {
-                let (a, b) = (u.t[&v], -d.t[&v]);
-                let g = gcd(a, b);
-                let sum = Lin::num(0).add(u, b / g).and_then(|s| s.add(d, a / g));
-                if let Some(s) = sum {
+        for (a, u) in &up {
+            for (b, d) in &down {
+                let g = gcd(*a, *b);
+                if let Some(s) = combine(u, b / g, d, a / g) {
                     without.push(s);
                 }
             }
         }
         set = without;
     }
+}
+
+/// `Σ aᵢxᵢ + k ≤ 0` dạng phẳng.
+type Row = (Vec<(u32, i128)>, i128);
+
+/// `m·a + n·b`; tràn số thì bỏ hàng (yếu giả thiết đi).
+fn combine(a: &Row, m: i128, b: &Row, n: i128) -> Option<Row> {
+    let mut t = Vec::with_capacity(a.0.len() + b.0.len());
+    let (mut i, mut j) = (0, 0);
+    while i < a.0.len() || j < b.0.len() {
+        let x = a.0.get(i).map_or(u32::MAX, |p| p.0);
+        let y = b.0.get(j).map_or(u32::MAX, |p| p.0);
+        let v = x.min(y);
+        let mut c = 0i128;
+        if x == v && i < a.0.len() {
+            c = c.checked_add(a.0[i].1.checked_mul(m)?)?;
+            i += 1;
+        }
+        if y == v && j < b.0.len() {
+            c = c.checked_add(b.0[j].1.checked_mul(n)?)?;
+            j += 1;
+        }
+        if c != 0 {
+            t.push((v, c));
+        }
+    }
+    let k = a.1.checked_mul(m)?.checked_add(b.1.checked_mul(n)?)?;
+    Some((t, k))
 }
