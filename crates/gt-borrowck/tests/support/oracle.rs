@@ -500,6 +500,8 @@ impl<'a> Oracle<'a> {
                 PlaceElem::Deref => {
                     let v = self.get(&loc)?;
                     match v {
+                        // literal `&'static str` được giữ bằng giá trị: giải tham chiếu là chính nó
+                        V::Str(_) => {}
                         V::Ref(r) => {
                             self.use_loan(r.loan)?;
                             via = Some(r.loan);
@@ -906,6 +908,81 @@ impl<'a> Oracle<'a> {
                 other => return bug(format!("len trên {other:?}")),
             };
             return Ok(V::Int(n as i128, IntTy::Usize));
+        }
+        // `Owned<T>`: khối heap là một khung riêng; `Owned` = `Adt(0, [tham chiếu tới khối])`
+        if key == "$prelude::Owned<T0>::new" {
+            let v = args.pop().ok_or(Flow::Bug("new thiếu đối số".into()))?;
+            let loc = Loc {
+                fid: self.frames.len(),
+                local: 0,
+                path: vec![],
+            };
+            self.frames.push(FrameData { locals: vec![v] });
+            let loan = self.new_loan(false, loc.clone(), None, false);
+            return Ok(V::Adt(0, vec![V::Ref(RefV { loc, loan })]));
+        }
+        if key.starts_with("$prelude::Owned<T0>::") {
+            match (key.rsplit("::").next().unwrap_or(""), args.pop()) {
+                ("into_inner", Some(V::Adt(_, mut f))) => {
+                    let Some(V::Ref(c)) = f.pop() else {
+                        return bug("into_inner: Owned thiếu khối");
+                    };
+                    let v = self.get(&c.loc)?;
+                    self.access(&c.loc, AK::Dead, Some(c.loan))?;
+                    self.dead.insert((c.loc.fid, c.loc.local));
+                    return Ok(v);
+                }
+                (m @ ("get" | "get_mut"), Some(V::Ref(r))) => {
+                    self.use_loan(r.loan)?;
+                    self.access(&r.loc, AK::Read, Some(r.loan))?;
+                    let mut at = r.loc.clone();
+                    at.path.push(Step::Field(0));
+                    let Ok(V::Ref(c)) = self.get(&at) else {
+                        return bug("Owned thiếu khối");
+                    };
+                    let loan = self.new_loan(m == "get_mut", c.loc.clone(), Some(r.loan), false);
+                    return Ok(V::Ref(RefV { loc: c.loc, loan }));
+                }
+                _ => return bug(format!("không có thân MIR cho {key}")),
+            }
+        }
+        if key == "$prelude::Secret<T0>::declassify" {
+            return match args.pop() {
+                Some(V::Adt(_, mut f)) => f.pop().ok_or(Flow::Bug("Secret rỗng".into())),
+                _ => bug("declassify trên giá trị không phải Secret"),
+            };
+        }
+        if matches!(key, "$prelude::shl" | "$prelude::shr") {
+            let (Some(V::Int(n, _)), Some(V::Int(x, t))) = (args.pop(), args.pop()) else {
+                return bug("phép dịch: đối số");
+            };
+            let a = x as u64 & 0xFFFF_FFFF;
+            let r = if key.ends_with("shl") {
+                (a << n) & 0xFFFF_FFFF
+            } else {
+                a >> n
+            };
+            return Ok(V::Int(i128::from(r), t));
+        }
+        if key == "$prelude::Option<T0>::unwrap" {
+            let Some(V::Adt(tag, mut f)) = args.pop() else {
+                return bug("unwrap trên giá trị không phải Option");
+            };
+            return match (tag, f.pop()) {
+                (1, Some(v)) => Ok(v),
+                _ => Err(Flow::Abort("unwrap".into())),
+            };
+        }
+        if key == "$prelude::Option<T0>::is_some" {
+            let Some(V::Ref(r)) = args.pop() else {
+                return bug("is_some: người nhận không phải tham chiếu");
+            };
+            self.use_loan(r.loan)?;
+            self.access(&r.loc, AK::Read, Some(r.loan))?;
+            let V::Adt(tag, _) = self.get(&r.loc)? else {
+                return bug("is_some trên giá trị không phải Option");
+            };
+            return Ok(V::Bool(tag == 1));
         }
         if key.ends_with("core::abort") {
             return Err(Flow::Abort("abort".into()));

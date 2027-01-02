@@ -11,9 +11,43 @@ fn accepted_programs_run_clean_under_the_borrow_monitor() {
         return;
     };
     for path in std::fs::read_to_string(list).expect("danh sách").lines() {
-        let text = std::fs::read_to_string(path).expect("đọc");
-        let name = path.rsplit('/').next().unwrap_or(path).to_string();
-        let Ok(mut res) = check(&[SourceInput { name, text }], &Options::default()) else {
+        // thư mục: một gói, mọi tệp `.gt` trong đó là một đầu vào
+        let p = std::path::Path::new(path);
+        let mut files = vec![p.to_path_buf()];
+        if p.is_dir() {
+            files = std::fs::read_dir(p)
+                .expect("thư mục")
+                .map(|e| e.expect("e").path())
+                .filter(|f| f.extension().is_some_and(|x| x == "gt"))
+                .collect();
+            files.sort();
+        }
+        let inputs: Vec<SourceInput> = files
+            .iter()
+            .map(|f| SourceInput {
+                name: {
+                    // như corpus_e2e: tên bắt đầu bằng chữ số không làm tên module được
+                    let n = f.file_name().expect("tên").to_string_lossy().to_string();
+                    if n.starts_with(|c: char| c.is_ascii_digit()) {
+                        format!("m_{n}")
+                    } else {
+                        n
+                    }
+                },
+                text: std::fs::read_to_string(f).expect("đọc"),
+            })
+            .collect();
+        // edition mặc định trước; không qua thì thử edition 2
+        let ed2 = Options {
+            edition: 2,
+            ..Options::default()
+        };
+        let checked = [Options::default(), ed2]
+            .iter()
+            .filter_map(|o| check(&inputs, o).ok())
+            .find(|r| r.open_gate().is_some());
+        let Some(mut res) = checked else {
+            println!("{path}\tbị-từ-chối");
             continue;
         };
         let Some(art) = res.take_gated() else {
@@ -29,9 +63,10 @@ fn accepted_programs_run_clean_under_the_borrow_monitor() {
             continue;
         }
         let key = main.key.clone();
-        let line = match Oracle::new(&mir, 300_000)
+        let line = match Oracle::new(&mir, 100_000)
             .with_types(&art.types)
-            .call_key(&key, Vec::new()) {
+            .call_key(&key, Vec::new())
+        {
             Outcome::Value(_) => "sạch".to_string(),
             Outcome::Abort(k) => format!("abort {k}"),
             Outcome::Violation(v) => format!("VIPHAM {} {}", v.kind.code(), v.msg),
