@@ -1,0 +1,13 @@
+// expect: fail E0404
+// note: ADR-023 §14: struct giữ &Cell<T> là chỗ nhận tham chiếu, kể cả khi truyền bằng giá trị.
+▢ S<'a, T> { c: &'a Cell<T> }
+ƒ sw<T: Copy>(s: S<T>, v: T) ! ∅ { s.c.set(v); }
+ƒ run<Q>(q: Q, f: ƒ(Q, Option<&i32>) ! ∅) ! ∅ { x: i32 ≔ 41; f(q, Option::Some(&x)); }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ {
+  a: i32 ≔ 1;
+  o: Cell<Option<&i32>> ≔ Cell::new(Option::Some(&a));
+  run(S { c: &o }, sw);
+  c ≔ clob(7);
+  ⌥ o.get() { Option::Some(r) ↦ *r, Option::None ↦ 0 }
+}

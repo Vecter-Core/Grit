@@ -1,0 +1,15 @@
+// expect: fail E0404
+// note: ADR-023 §12: gọi qua giá trị hàm không còn chữ ký, nên mọi đầu vào phải sống lâu hơn nhau (x không được cất vào Cell rồi chết).
+ƒ cset<T: Copy>(c: &Cell<T>, v: T) ! ∅ { c.set(v); }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ {
+  a: i32 ≔ 1;
+  o: Cell<Option<&i32>> ≔ Cell::new(Option::Some(&a));
+  {
+    x: i32 ≔ 41;
+    f ≔ cset;
+    f(&o, Option::Some(&x));
+  };
+  c ≔ clob(7);
+  ⌥ o.get() { Option::Some(r) ↦ *r, Option::None ↦ 0 }
+}

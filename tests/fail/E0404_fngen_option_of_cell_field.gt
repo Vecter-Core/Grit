@@ -1,0 +1,13 @@
+// expect: fail E0404
+// note: ADR-023 §14: như trên nhưng Cell nằm trong Option: bất biến lan qua đối số kiểu.
+▢ S<'a, T> { c: Option<&'a Cell<T>> }
+ƒ sw<T: Copy>(s: S<T>, v: T) ! ∅ { ⌥ s.c { Option::Some(p) ↦ p.set(v), Option::None ↦ {} } }
+ƒ run<Q>(q: Q, f: ƒ(Q, Option<&i32>) ! ∅) ! ∅ { x: i32 ≔ 41; f(q, Option::Some(&x)); }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ {
+  a: i32 ≔ 1;
+  o: Cell<Option<&i32>> ≔ Cell::new(Option::Some(&a));
+  run(S { c: Option::Some(&o) }, sw);
+  c ≔ clob(7);
+  ⌥ o.get() { Option::Some(r) ↦ *r, Option::None ↦ 0 }
+}
