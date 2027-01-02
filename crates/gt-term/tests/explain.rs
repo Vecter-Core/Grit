@@ -38,7 +38,7 @@ fn the_message_names_what_the_code_shows() {
         ),
         (
             "ƒ f(n: usize, d: usize) ! ∅ { μi ≔ 0usize; ⟳ i < n { i ← i +^ d; } }",
-            "`i` được cộng hay trừ một lượng không phải hằng",
+            "`i` nhận một tổng hay hiệu có số hạng không phải hằng",
         ),
         (
             "ƒ f(a: usize, n: usize) ! ∅ { μtop ≔ a; ⟳ top > 0usize { top ← top - 1usize; ⎇ top < n { top ← top +^ 1usize; } } }",
@@ -60,6 +60,22 @@ fn the_message_names_what_the_code_shows() {
         (
             "ƒ f(n: usize) → usize ! ∅ { μi ≔ 0usize; ⟳ { ⎇ i >= n { ⊠; } i ← i + 1usize; } i }",
             "đưa điều ngược lại của nó lên đầu vòng",
+        ),
+        (
+            "ƒ f(a: u32) ! ∅ { μs ≔ a; ⟳ s < 32u32 { ⎇ s == 0u32 { ⊠; } s ← s - 8u32; } }",
+            "`s` chỉ được trừ trong thân, mà điều kiện cần nó tăng",
+        ),
+        (
+            "ƒ f(t: &[usize], x: usize) ! ∅ { μi ≔ x; ⟳ i < t.len() { q ≔ t[i]; i ← q; } }",
+            "`i` nhận giá trị đọc từ phần tử",
+        ),
+        (
+            "ƒ ok(i: u32) → bool ! ∅ { i < 5u32 }\nƒ f() ! ∅ { μi ≔ 0u32; ⟳ ok(i) { i ← i +% 1u32; } }",
+            "điều kiện gọi `ok`",
+        ),
+        (
+            "ƒ f(n: u32) ! ∅ { μd ≔ 1u32; ⟳ d <= n { d ← d +^ 1u32; } }",
+            "cộng hay trừ kiểu bão hoà",
         ),
     ] {
         let m = message(f);

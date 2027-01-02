@@ -2190,3 +2190,21 @@ Bộ soát chỉ chạy khi M8 không có chẩn đoán nào, nên chỉ từ ch
 Giả định còn chung: MIR đúng nghĩa chương trình; bảng `⊳`/`⊲` đã dịch (`ProgInfo::pre`/`post`).
 
 Đo (2027-01-01): không đổi phán quyết trên 1.923 chương trình `tests/`, 43 gói, 30 hàm khảo sát; 551 chương trình sinh được M8 nhận thì đỏ thêm 1. 2.409 chương trình được riêng bộ soát nhận, chạy không cái nào treo. Cài 12 lỗi vào bộ soát, `tests/rec_check.rs` bắt cả 12. Thời gian: dưới 0,1 giây cho các hàm nhiều nhánh đã thử; 500 hàm đệ quy thêm dưới 0,1 giây; 6 vòng lồng quanh một lời gọi đệ quy 1,2 giây (main 0,07).
+## ADR-M8-44: ứng viên từ lối thoát cũng được thử khi ứng viên của điều kiện trượt
+
+**Vấn đề:** ADR-M8-40 chỉ dùng lối thoát khi điều kiện không cho ứng viên nào. `⟳ at < nodes.len() { ⎇ depth >= 32 { ⊠; } …; depth ← depth + 1; }`
+(đi cây tiền tố) có ứng viên `len − at` nhưng `at` không tăng đều, nên bị E0701 dù độ sâu chặn vòng.
+**Quyết định:** CHỈ khi mọi cách khác trượt, thay ứng viên của vòng đó bằng ứng viên lối thoát rồi phân tích lại (`retry_with_exit_guard`). Đủ
+nghĩa vụ như cũ. Kèm thêm lời nhắc (chỉ đổi thông báo): điều kiện là lời gọi hàm; biến đi ngược chiều điều kiện; bước bão hoà; trường của
+kết quả lời gọi hay phần tử.
+**Đo:** 5.000 vòng lặp sinh: nhận 1.337 (trước 674), không cái nào treo. Cài lỗi (coi lượt thử luôn đạt): treo 255/1.500.
+
+## ADR-M8-45: bộ soát độc lập cho luật rút `Vec` (ADR-M8-32)
+
+**Vấn đề:** luật rút `Vec` là luật M8 duy nhất đưa thẳng ra phán quyết mà không có bộ soát; một giả định sai về đổi độ dài là nhận sai.
+**Quyết định:** `drain_check.rs`, không gọi mã của `drain.rs`, xác nhận hai điều thô hơn: không gì làm `v` dài ra (đánh dấu mọi biến giữ được
+`&!` tới `v`, đi cả vào hàm được gọi) và mọi đường quay lại đầu vòng qua một lời gọi rút (`truncate` về 0 hay `len − k`, hay hàm mà mọi đường
+trả về đều rút hoặc đã biết `v` rỗng). Hàm bọc quanh `len` (`count`, `is_empty`) được đọc xuyên qua. Soát không được thì bỏ chứng từ. Dựa vào bộ kiểm mượn (`Vec` khác không trỏ cùng chỗ) và năm hàm
+prelude không làm dài (có test chạy thật). KHÔNG soát: `v` có rỗng hay không lúc gọi một hàm rút, và `len − k` có dùng độ dài cũ không.
+**Đo:** 1.806 thân vòng ghép: nhận 168 (bằng trước khi thêm bộ soát), không cái nào chạy mãi. Cài 5 lỗi vào luật (coi `push` vô hại, một đường
+đạt là đủ, hàm lạ vô hại, ghi đè không thấy, hàm "có đổi" coi là "đã rút"): có bộ soát 0 vòng chạy mãi được nhận; tắt bộ soát 24 đến 93.

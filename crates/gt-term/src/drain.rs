@@ -295,12 +295,12 @@ impl<'a> Drains<'a> {
         b: &'a Body,
         head: BasicBlock,
         named: Option<&[Local]>,
-    ) -> bool {
+    ) -> Vec<(Local, Vec<PlaceElem>)> {
         if named.is_some_and(<[Local]>::is_empty) {
-            return false;
+            return Vec::new();
         }
         let Some((region, latches)) = natural_loop(b, head) else {
-            return false;
+            return Vec::new();
         };
         // mọi `Vec` bị mượn ghi trong vòng; có `named` thì chỉ những chỗ có gốc trong đó
         let mut vectors: Vec<Vector> = Vec::new();
@@ -317,13 +317,17 @@ impl<'a> Drains<'a> {
                 vectors.push(v);
             }
         }
-        vectors.into_iter().any(|v| {
-            self.run(b, &v, head, Some(&region), 0).is_some_and(|flow| {
-                latches
-                    .iter()
-                    .all(|u| flow.back.get(u).is_some_and(|s| s.less))
+        vectors
+            .into_iter()
+            .filter(|v| {
+                self.run(b, v, head, Some(&region), 0).is_some_and(|flow| {
+                    latches
+                        .iter()
+                        .all(|u| flow.back.get(u).is_some_and(|s| s.less))
+                })
             })
-        })
+            .map(|v| (v.local, v.path))
+            .collect()
     }
 
     fn summary(&self, node: NodeId, depth: u32) -> Option<Summary> {

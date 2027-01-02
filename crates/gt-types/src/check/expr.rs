@@ -73,7 +73,10 @@ impl<'e, 'a> Checker<'e, 'a> {
             ExprKind::Lit(l) => self.lit(l),
             ExprKind::Path(p) => self.path_value(e, p, expect),
             ExprKind::Unary { op, operand } => self.unary(e, *op, operand, expect),
-            ExprKind::Binary { op, lhs, rhs } => self.binary(e, *op, lhs, rhs, expect),
+            ExprKind::Binary { op, lhs, rhs } => {
+                self.binaries.insert((e.span.start, e.span.end));
+                self.binary(e, *op, lhs, rhs, expect)
+            }
             ExprKind::Cast { expr, ty } => self.cast(e, expr, ty),
             ExprKind::Call { callee, args } => self.call(e, callee, args, expect),
             ExprKind::Field { base, name } => self.field(e, base, name),

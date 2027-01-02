@@ -50,6 +50,10 @@ pub(crate) struct Parser {
     prev_end: u32,
     /// edition của ngôn ngữ (ADR-P2-01): quyết định các cú pháp chỉ có từ edition ≥ 2 (đặt sau `new`)
     pub edition: u32,
+    /// Ký tự đầu tiên khác khoảng trắng của mỗi dòng: `(vị trí byte, cột)` (đặt sau `new`; rỗng thì không đoán `}` thiếu).
+    pub line_heads: Vec<(u32, u32)>,
+    /// Thụt lề của dòng mở khối đang phân tích.
+    pub block_indent: Option<u32>,
 }
 
 const SELF_OUTSIDE_IMPL: &str = "`self` chỉ được làm tham số đầu của hàm trong `⊏`/`⊐`";
@@ -72,6 +76,8 @@ impl Parser {
             hw: 0,
             hw_stack: Vec::new(),
             last_error_pos: None,
+            line_heads: Vec::new(),
+            block_indent: None,
             prev_end: 0,
             edition: 1,
         }
@@ -674,27 +680,92 @@ impl Parser {
 
     // ---------- khôi phục lỗi ----------
 
-    /// Bỏ qua token tới ranh giới câu lệnh: tiêu thụ `;` ở độ sâu 0, hoặc dừng TRƯỚC `}` đóng khối.
+    /// Bỏ qua token tới ranh giới câu lệnh: tiêu thụ `;`, hoặc dừng TRƯỚC `}` đóng khối. `from` là vị trí token đầu của câu
+    /// lệnh hỏng: dấu mở đã đọc mà chưa đóng được tính, để `}` của một literal trong câu lệnh không bị coi là `}` của khối.
     /// Luôn tiêu thụ ít nhất một token trừ khi gặp `}`/hết tệp ngay lập tức (người gọi bảo đảm tiến lên).
-    pub fn recover_stmt(&mut self) {
-        let mut depth: i32 = 0;
+    pub fn recover_stmt(&mut self, from: usize) {
+        let mut open: Vec<TokenKind> = Vec::new();
+        let mut braces = 0usize;
+        for i in from..self.pos {
+            self.work += 1;
+            if let Some(t) = self.tokens.get(i) {
+                Self::track_delimiter(&t.kind, &mut open, &mut braces);
+            }
+        }
         loop {
             self.work += 1;
+            if braces == 0 && self.at_dedented_item() {
+                return;
+            }
             match self.tok() {
                 TokenKind::Eof => return,
-                TokenKind::Semi if depth == 0 => {
+                // `;` trong `( … ` không có `{` nào bên trong: dấu đóng bị thiếu, câu lệnh hết ở đây
+                TokenKind::Semi if braces == 0 => {
                     self.bump();
                     return;
                 }
-                TokenKind::RBrace if depth == 0 => return,
-                TokenKind::LBrace | TokenKind::LParen | TokenKind::LBracket => depth += 1,
-                TokenKind::RBrace | TokenKind::RParen | TokenKind::RBracket => {
-                    depth = (depth - 1).max(0)
-                }
-                _ => {}
+                TokenKind::RBrace if braces == 0 => return,
+                k => Self::track_delimiter(k, &mut open, &mut braces),
             }
             self.bump();
         }
+    }
+
+    /// Cập nhật chồng dấu mở. `}` đóng luôn mọi `(`/`[` còn mở bên trong `{` của nó; `)`/`]` lạc thì bỏ qua.
+    fn track_delimiter(k: &TokenKind, open: &mut Vec<TokenKind>, braces: &mut usize) {
+        match k {
+            TokenKind::LBrace => {
+                open.push(TokenKind::LBrace);
+                *braces += 1;
+            }
+            TokenKind::LParen | TokenKind::LBracket => open.push(k.clone()),
+            TokenKind::RBrace if *braces > 0 => {
+                while let Some(top) = open.pop() {
+                    if top == TokenKind::LBrace {
+                        break;
+                    }
+                }
+                *braces -= 1;
+            }
+            TokenKind::RParen if open.last() == Some(&TokenKind::LParen) => {
+                open.pop();
+            }
+            TokenKind::RBracket if open.last() == Some(&TokenKind::LBracket) => {
+                open.pop();
+            }
+            _ => {}
+        }
+    }
+
+    /// Thụt lề của dòng chứa vị trí `at`.
+    pub fn indent_of(&self, at: u32) -> Option<u32> {
+        let i = self.line_heads.partition_point(|&(p, _)| p <= at);
+        self.line_heads.get(i.checked_sub(1)?).map(|&(_, c)| c)
+    }
+
+    /// Token hiện tại mở một khai báo, đứng đầu dòng và không thụt sâu hơn dòng mở khối đang phân tích: khối đó thiếu `}`
+    /// (khai báo không đứng được trong khối).
+    pub fn at_dedented_item(&self) -> bool {
+        let Some(indent) = self.block_indent else {
+            return false;
+        };
+        if !matches!(
+            self.tok(),
+            TokenKind::KwFn
+                | TokenKind::KwStruct
+                | TokenKind::KwEnum
+                | TokenKind::KwTrait
+                | TokenKind::KwImpl
+                | TokenKind::KwPub
+                | TokenKind::KwConst
+                | TokenKind::KwStatic
+        ) {
+            return false;
+        }
+        let at = self.start();
+        self.line_heads
+            .binary_search_by_key(&at, |&(p, _)| p)
+            .is_ok_and(|i| self.line_heads[i].1 <= indent)
     }
 
     /// Bỏ qua tới dấu `,` (tiêu thụ) hoặc `}` (dừng trước) ở độ sâu 0 — dùng cho nhánh `match`.

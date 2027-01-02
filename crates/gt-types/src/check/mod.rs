@@ -147,6 +147,9 @@ pub(crate) struct Checker<'e, 'a> {
     pub param_names: Vec<(ParamId, String)>,
     /// đang báo hai toán hạng lệch kiểu mà vế trái là tham chiếu: gợi ý `&`/`*` sẽ chỉ sai chỗ
     pub no_ref_hint: bool,
+    /// Đoạn mã là biểu thức hai ngôi: `as` buộc chặt hơn toán tử, nên lời gợi ý ép kiểu phải bọc ngoặc. Khoá theo đoạn vì thân hàm
+    /// báo lỗi ở nút khối nhưng đoạn của biểu thức cuối.
+    binaries: std::collections::BTreeSet<(u32, u32)>,
     /// `==`/`≠` có toán hạng là biến suy diễn CHƯA giải lúc gặp toán tử: kiểm lại ở `finish` (FB-C19)
     pub eq_deferred: Vec<(NodeId, Span, Ty)>,
     /// `[v; N]` với `N ≠ 1`: kiểu phần tử phải `Copy` (V3-03), kiểm ở `finish` khi kiểu đã giải
@@ -223,6 +226,7 @@ impl<'e, 'a> Checker<'e, 'a> {
             callee_pos: None,
             param_names: Vec::new(),
             no_ref_hint: false,
+            binaries: std::collections::BTreeSet::new(),
             eq_deferred: Vec::new(),
             repeat_deferred: Vec::new(),
             for_value_deferred: Vec::new(),
@@ -396,7 +400,7 @@ impl<'e, 'a> Checker<'e, 'a> {
     }
 
     /// Tham chiếu chỉ đọc đầu tiên mà chỗ `place` đi qua (để thông báo nói đúng chỗ cần đổi).
-    fn shared_ref_on_path(&self, place: &Expr) -> Option<String> {
+    pub(crate) fn shared_ref_on_path(&self, place: &Expr) -> Option<String> {
         let mut e = place;
         loop {
             let base = if let ExprKind::Field { base, .. } | ExprKind::Index { base, .. } = &e.kind
@@ -512,12 +516,30 @@ impl<'e, 'a> Checker<'e, 'a> {
             // D1: không ép kiểu số ngầm
             let target = sb.clone();
             let fname = self.env.fname(node.file());
-            let sugg = crate::collect::as_suggestion(&fname, end, &target);
+            let (sugg, write) = if self.binaries.contains(&(span.start, span.end)) {
+                let edit = |at: u32, replacement: String| gt_diag::Edit {
+                    file: fname.clone(),
+                    span: Span::new(at, at),
+                    replacement,
+                };
+                let sugg = Suggestion::new(
+                    format!("ép kiểu cả biểu thức: `(…) as {target}`"),
+                    Applicability::MaybeIncorrect,
+                    vec![
+                        edit(span.start, "(".to_string()),
+                        edit(end, format!(") as {target}")),
+                    ],
+                );
+                (sugg, format!("(…) as {target}"))
+            } else {
+                let sugg = crate::collect::as_suggestion(&fname, end, &target);
+                (sugg, format!("as {target}"))
+            };
             self.err_sugg(
                 "E0302",
                 node,
                 span,
-                format!("ép kiểu số ngầm bị cấm (D1): giá trị kiểu `{sa}` được dùng ở chỗ cần `{sb}`; viết `as {sb}` nếu đó là ý định"),
+                format!("ép kiểu số ngầm bị cấm (D1): giá trị kiểu `{sa}` được dùng ở chỗ cần `{sb}`; viết `{write}` nếu đó là ý định"),
                 sugg,
             );
         } else {
@@ -535,11 +557,22 @@ impl<'e, 'a> Checker<'e, 'a> {
             } else {
                 reference_hint(&a, &b)
             };
+            // literal chưa có hậu tố thì chưa có kiểu cụ thể để in: nói loại của nó thay vì `_`
+            let named = |t: &Ty, s: &str| match self.infer.shallow(t) {
+                Ty::Infer(i) if self.infer.kind_of(i) == crate::infer::VarKind::Int => {
+                    "một số nguyên".to_string()
+                }
+                Ty::Infer(i) if self.infer.kind_of(i) == crate::infer::VarKind::Float => {
+                    "một số thực".to_string()
+                }
+                _ => format!("`{s}`"),
+            };
+            let (want, got) = (named(&b, &sb), named(&a, &sa));
             self.err(
                 "E0301",
                 node,
                 span,
-                format!("sai kiểu: cần `{sb}`, gặp `{sa}`{hint}"),
+                format!("sai kiểu: cần {want}, gặp {got}{hint}"),
             );
         }
     }

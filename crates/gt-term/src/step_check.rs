@@ -700,19 +700,49 @@ fn complement(t: &TypesOutput, old: &Body, i: usize, neg: &Operand, a: &Operand)
             _ => None,
         })
     };
-    // lùi qua các bản chép vào biến tạm
-    let origin = |o: &Operand| {
-        let mut l = read_whole(o)?;
-        for _ in 0..4 {
-            if old.locals.get(l.index())?.kind != gt_mir::LocalKind::Temp {
-                break;
-            }
-            match def(l) {
-                Some(Rvalue::Use(o)) if read_whole(o).is_some() => l = read_whole(o)?,
-                _ => break,
-            }
+    // chạy xuôi hai khối và đếm số lần ghi mỗi biến: một biến tạm chỉ còn là bản sao của `s` khi tới lời gọi `band`
+    // `s` vẫn ở đúng số lần ghi lúc chép (FB-LOWBIT-3: đối số trước giữ giá trị cũ, đối số sau ghi lại biến)
+    let mut count: BTreeMap<Local, u32> = BTreeMap::new();
+    let mut copy: BTreeMap<Local, Option<(Local, u32)>> = BTreeMap::new();
+    for k in pred.into_iter().chain([i]) {
+        for st in &old.blocks[k].statements {
+            let StatementKind::Assign(p, rv) = &st.kind else {
+                continue;
+            };
+            let from = match rv {
+                Rvalue::Use(o) if whole(p).is_some() => read_whole(o),
+                _ => None,
+            };
+            // bản chép của bản chép tạm giữ nguồn và số lần ghi của bản đầu
+            let from = from.map(|s| match copy.get(&s) {
+                Some(Some(first))
+                    if old.locals.get(s.index()).map(|d| &d.kind)
+                        == Some(&gt_mir::LocalKind::Temp) =>
+                {
+                    *first
+                }
+                _ => (s, count.get(&s).copied().unwrap_or(0)),
+            });
+            *count.entry(p.local).or_default() += 1;
+            copy.insert(p.local, from);
         }
-        Some(l)
+        if k != i
+            && let Some(TerminatorKind::Call { dest, .. }) =
+                old.blocks[k].terminator.as_ref().map(|t| &t.kind)
+        {
+            *count.entry(dest.local).or_default() += 1;
+            copy.insert(dest.local, None);
+        }
+    }
+    let origin = |o: &Operand| {
+        let l = read_whole(o)?;
+        if old.locals.get(l.index())?.kind != gt_mir::LocalKind::Temp {
+            return Some(l);
+        }
+        match copy.get(&l) {
+            Some(Some((s, seen))) => (count.get(s).copied().unwrap_or(0) == *seen).then_some(*s),
+            _ => Some(l),
+        }
     };
     let (Some(x), Some(n)) = (origin(a), origin(neg)) else {
         return false;
@@ -758,6 +788,8 @@ fn complement(t: &TypesOutput, old: &Body, i: usize, neg: &Operand, a: &Operand)
             };
             read_whole(l).is_some()
                 && read_whole(l) == whole(dest)
+                // kết quả `bnot` phải còn nguyên tới `+% 1`, và lời gọi không ghi đè `a` (FB-LOWBIT-2)
+                && whole(dest).is_some_and(|c| c != x && def(c).is_none() && !borrowed(c))
                 && t.file_name(*node) == "<prelude>"
                 && t.fn_keys.get(node).is_some_and(|k| k == "$prelude::bnot")
                 && origin(y) == Some(x)

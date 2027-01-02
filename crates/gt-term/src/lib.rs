@@ -19,6 +19,7 @@ mod step_check;
 
 mod bits;
 mod drain;
+mod drain_check;
 mod exit_guard;
 mod explain;
 use gt_ast::{
@@ -984,6 +985,31 @@ const EXIT_GUARD_HINT: &str = ". Thân đã có lối thoát bằng một phép 
 
 const INFINITE_NEEDS_DIV: &str = "vòng lặp vô hạn `⟳ { … }` cần hiệu ứng `div` (hàm khai báo thiếu `div`). Muốn giữ hàm không có `div`: đưa điều kiện lên đầu vòng (`⟳ i < n { … }`), hoặc dùng nhiên liệu: `μfuel ≔ 100000u64; ⟳ fuel > 0u64 ↓ fuel { …; fuel ← fuel - 1u64; }` rồi `core::fuel_left(fuel);` (`⊠;` vẫn dùng được trong thân; cạn nhiên liệu thì abort)";
 
+/// Điều kiện không cho ứng viên nào mà lại gọi hàm (`⟳ on_board(r, f)`): cận nằm trong thân hàm kia, bộ kiểm không đọc. CHỈ đổi thông báo.
+fn call_in_cond_hint(cond: &Expr) -> String {
+    let mut cs = Vec::new();
+    conjuncts(cond, &mut cs);
+    let name = cs.iter().find_map(|c| {
+        let c = match &c.kind {
+            ExprKind::Unary { operand, .. } => operand,
+            _ => *c,
+        };
+        match &c.kind {
+            ExprKind::Call { callee, .. } => match &callee.kind {
+                ExprKind::Path(p) => match p.segments.last().map(|s| &s.kind) {
+                    Some(gt_ast::SegmentKind::Name(n)) => Some(n.clone()),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        }
+    });
+    name.map_or_else(String::new, |n| {
+        format!("; điều kiện gọi `{n}`, mà bộ kiểm không đọc cận từ thân hàm được gọi: viết thẳng phép so sánh vào điều kiện, hoặc thêm một cận đếm lượt (`μleft ≔ <cận>; ⟳ left > 0u32 ∧ {n}(…) ↓ left {{ left ← left - 1u32; … }}`)")
+    })
+}
+
 /// Lời nhắc thêm vào E0701/E0702 khi dạng điều kiện là nguyên nhân hay gặp. CHỈ đổi thông báo, không đổi nhận hay bác.
 fn cond_hint(cond: &Expr) -> &'static str {
     let mut cs = Vec::new();
@@ -1341,6 +1367,52 @@ fn const_cycles(t: &TypesOutput, m: &MirOutput, bag: &mut Diagnostics) {
             ));
         }
     }
+}
+
+/// ADR-M8-44: thay ứng viên của vòng `head` bằng ứng viên từ lối thoát trong thân rồi phân tích lại.
+fn retry_with_exit_guard(
+    b: &Body,
+    head: u32,
+    info: &ProgInfo,
+    prover: &mut (dyn Prover + Send),
+) -> bool {
+    let at = gt_mir::BasicBlock(head);
+    let Some((region, _)) = drain::natural_loop(b, at) else {
+        return false;
+    };
+    let Some(old) = info.loops.get(&b.key) else {
+        return false;
+    };
+    let Some(first) = old.iter().find(|sp| sp.head == head) else {
+        return false;
+    };
+    let new: Vec<LoopSpec> = exit_guard::candidates(b, |i| region.contains(&i))
+        .into_iter()
+        .filter(|c| old.iter().all(|sp| sp.head != head || sp.term != *c))
+        .zip(0u32..)
+        .map(|(term, cand)| {
+            let mut vars = Vec::new();
+            term.vars(&mut vars);
+            vars.sort_unstable();
+            vars.dedup();
+            LoopSpec {
+                cand,
+                term,
+                vars,
+                ..first.clone()
+            }
+        })
+        .collect();
+    if new.is_empty() {
+        return false;
+    }
+    let mut specs: Vec<LoopSpec> = old.iter().filter(|sp| sp.head != head).cloned().collect();
+    specs.extend(new);
+    let mut with = info.clone();
+    with.loops.insert(b.key.clone(), specs);
+    let mut rep = analyze_body(b, &with, prover);
+    retry_with_named_call_results(b, &with, prover, &mut rep);
+    all_discharged(&rep, head, true)
 }
 
 /// Số biến bóng thân `key` cần: M7 cấp MỘT biến cho mỗi (đầu vòng, biến), các ứng viên của cùng vòng dùng chung.
@@ -2745,10 +2817,23 @@ pub fn check_termination_with(
             .collect(),
         memo: std::cell::RefCell::default(),
     };
+    // ADR-M8-45: chứng từ rút `Vec` chỉ dùng được khi bộ soát độc lập cũng thấy
+    let drain_checker = drain_check::Check {
+        t,
+        keys: &base.keys,
+        bodies: &drains.bodies,
+        memo: drain_check::Memo::default(),
+    };
+    let drained_by = |b, head: gt_mir::BasicBlock, named: Option<&[Local]>| {
+        drains
+            .loop_drains(b, head, named)
+            .iter()
+            .any(|(v, path)| drain_checker.confirms(b, head.index(), *v, path))
+    };
     let mut drained = 0usize;
     let mut or_loops: BTreeSet<(String, u32)> = BTreeSet::new(); // vòng mà điều kiện dùng `∨`
     let mut shape_hints: BTreeMap<(String, u32), String> = BTreeMap::new(); // theo hình dạng cận
-    let mut cand_vars: BTreeMap<(String, u32), Vec<Vec<VarId>>> = BTreeMap::new();
+    let mut cand_vars: BTreeMap<(String, u32), Vec<Term>> = BTreeMap::new();
     let mut continue_loops: BTreeSet<(String, u32)> = BTreeSet::new();
     let mut e0701_sites: Vec<E0701Site> = Vec::new();
     for b in &bodies {
@@ -2853,7 +2938,7 @@ pub fn check_termination_with(
                     )),
                 },
                 (LoopShape::Infinite, None) => {
-                    if !has_div(b) && drains.loop_drains(b, li.head, None) {
+                    if !has_div(b) && drained_by(b, li.head, None) {
                         drained += 1;
                     } else if !has_div(b) {
                         e0701_sites.push(E0701Site {
@@ -2882,7 +2967,7 @@ pub fn check_termination_with(
                     let named: Vec<Local> = li.cond.as_ref().map_or_else(Vec::new, |c| {
                         method_receivers(&tx, c).into_iter().map(|r| r.0).collect()
                     });
-                    if drains.loop_drains(b, li.head, Some(&named)) {
+                    if drained_by(b, li.head, Some(&named)) {
                         drained += 1;
                         continue;
                     }
@@ -2919,6 +3004,7 @@ pub fn check_termination_with(
                             li.span,
                             "vòng lặp không có `↓` và không suy ra được biến thể từ điều kiện (cần một vế `a < b`, `a <= b`, `a > b` hoặc `a >= b` theo biến nguyên)".to_string()
                                 + li.cond.as_ref().map_or("", cond_hint)
+                                + &li.cond.as_ref().map_or_else(String::new, call_in_cond_hint)
                                 + bound_hint(&mut tx, li.cond.as_ref())
                                 + &inferred_hint(bound_shape_hint(li.cond.as_ref()), false)
                                 + li.cond.as_ref().map_or("", deref_counter_hint)
@@ -2928,15 +3014,7 @@ pub fn check_termination_with(
                                 + li.cond.as_ref().map_or("", |c| pair_hint(&tx, c)),
                         ));
                     } else {
-                        let vars = cands
-                            .iter()
-                            .map(|c| {
-                                let mut v = Vec::new();
-                                c.vars(&mut v);
-                                v
-                            })
-                            .collect();
-                        cand_vars.insert((b.key.clone(), head), vars);
+                        cand_vars.insert((b.key.clone(), head), cands.clone());
                         for (k, c) in cands.into_iter().enumerate() {
                             push(c, k as u32, false);
                         }
@@ -3149,6 +3227,14 @@ pub fn check_termination_with(
                 Some(rep)
             });
             ok = matches!(rep, Some(r) if all_discharged(r, *head, *inferred));
+        }
+        // ADR-M8-44: ứng viên của điều kiện đều trượt: thử ứng viên từ lối thoát trong thân (ADR-M8-40), vẫn đủ nghĩa vụ
+        if !ok
+            && *inferred
+            && let Some(b) = bodies.iter().find(|b| &b.key == key)
+            && b.loops.len() <= MAX_RETRY_LOOPS
+        {
+            ok = retry_with_exit_guard(b, *head, &info, prover);
         }
         if ok {
             proved += 1;
