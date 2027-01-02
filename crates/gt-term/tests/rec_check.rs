@@ -33,6 +33,8 @@ fn the_recursion_checker_confirms_ordinary_recursion() {
         "ƒ q(lo: usize, hi: usize) ! ∅ ↓ hi - lo { ⎇ hi <= lo + 1usize { ⏎; } μs ≔ lo; μi ≔ lo; ⟳ i < hi - 1usize { ⎇ i % 2usize == 0usize { s ← s + 1usize; } i ← i + 1usize; } ⎇ s >= lo ∧ s < hi { q(lo, s); q(s + 1usize, hi); } }",
         "ƒ c(n: u64) → u64 ! ∅ ⊲ result <= n ↓ n { ⎇ n == 0u64 { 0u64 } ⇝ { r ≔ c(n - 1u64); ⎇ r < n { c(r) } ⇝ { 0u64 } } }",
         "ƒ f(n: u64) ! {div} { f(n +% 1u64); }",
+        // hàm generic không ai gọi: gọi trait trên tham số trừu tượng không được dựng ra vòng `W<T>` → `T` → `W<T>`
+        "⊏ A { ƒ a(&self) → i32 ! ∅; }\n▢ S { }\n▢ W<T> { i: T }\n⊐ A for S { ƒ a(&self) → i32 ! ∅ { 1 } }\n⊐ <T: A> A for W<T> { ƒ a(&self) → i32 ! ∅ { self.i.a() } }\nƒ unused<T: A>(x: &T) → i32 ! ∅ { x.a() }",
         "⊏ A { ƒ a(&self) → i32 ! ∅; }\n▢ S { }\n▢ W<T> { i: T }\n⊐ A for S { ƒ a(&self) → i32 ! ∅ { 1 } }\n⊐ <T: A> A for W<T> { ƒ a(&self) → i32 ! ∅ { self.i.a() +% 10 } }\nƒ f() → i32 ! ∅ { w ≔ W { i: W { i: S { } } }; w.a() }",
     ] {
         assert_eq!(refused(src), Vec::<&str>::new(), "{src}");

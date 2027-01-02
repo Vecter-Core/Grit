@@ -2180,7 +2180,7 @@ Kiểm: `crates/gt-term/tests/recursion_hints.rs` (mỗi cách viết được n
 Bối cảnh: luật vòng lặp có bộ soát riêng (ADR-M8-39, ADR-M8-45); đệ quy thì chỉ có một đường (`judge_recursive_call` và `check_recursive_calls`).
 
 Quyết định: `gt-term/rec_check.rs` tự làm lại từ MIR và cây cú pháp, không dùng `analysis.rs`, đồ thị gọi hay cách đọc `↓` của M8:
-1. Đồ thị gọi theo instance, kiểu thay được suy từ kiểu thật của đối số và đích; cạnh gọi thẳng, trait (mọi impl khớp kiểu, thân mặc định), giá trị hàm, `drop` ngầm, hợp đồng. Hàm `{div}` được bỏ ra.
+1. Đồ thị gọi theo instance, kiểu thay được suy từ kiểu thật của đối số và đích; cạnh gọi thẳng, trait (mọi impl khớp kiểu, thân mặc định), giá trị hàm, `drop` ngầm, hợp đồng. Hàm `{div}` được bỏ ra. Hàm generic không ai gọi không chạy được: lời gọi trait trên tham số kiểu còn trừu tượng của nó không dựng cạnh (mọi kiểu thật được soát ở instance cụ thể).
 2. Đọc `↓` từ cây cú pháp, theo giá trị lúc vào.
 3. Chạy ký hiệu từng đường, gộp khi quá 8 trạng thái (2 ở đầu vòng); vòng lặp chỉ giữ bất biến tự chứng minh quy nạp.
 4. Bộ giải Fourier–Motzkin riêng (`rec_solve.rs`).

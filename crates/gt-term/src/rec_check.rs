@@ -309,6 +309,8 @@ fn instances(t: &TypesOutput, m: &MirOutput, typed: bool) -> Option<(Vec<NodeId>
     }
     let mut out = Vec::new();
     let mut done = 0;
+    // instance từ đây trở đi chỉ tới được từ hàm generic không ai gọi: không bao giờ chạy với tham số kiểu còn trừu tượng
+    let mut rigid = usize::MAX;
     loop {
         while done < list.len() {
             if list.len() > INSTANCES {
@@ -341,7 +343,11 @@ fn instances(t: &TypesOutput, m: &MirOutput, typed: bool) -> Option<(Vec<NodeId>
                                         ..
                                     } => {
                                         let this = subst(self_ty, &map);
-                                        let to = if typed {
+                                        // gọi trait trên chính tham số trừu tượng đó: mọi kiểu thật đều được soát ở instance cụ thể.
+                                        // Nối tới mọi impl ở đây dựng ra vòng không có thật (`W<T>` gọi `T` gọi `W<T>`).
+                                        let to = if me >= rigid && matches!(this, Ty::Param(_)) {
+                                            Vec::new()
+                                        } else if typed {
                                             trait_targets_for(t, *trait_def, *member, &this)
                                         } else {
                                             trait_targets(t, *trait_def, *member)
@@ -402,6 +408,7 @@ fn instances(t: &TypesOutput, m: &MirOutput, typed: bool) -> Option<(Vec<NodeId>
         let Some(n) = of_node.keys().find(|n| !seen.contains(n)) else {
             break;
         };
+        rigid = rigid.min(list.len());
         intern(&mut list, *n, Subst::new());
     }
     let nodes: Vec<NodeId> = list.iter().map(|x| x.0).collect();
