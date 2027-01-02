@@ -19,3 +19,7 @@ hoặc nếu dòng này nằm trong gói phụ thuộc
 thêm ràng buộc `{s}: Ord`
 # `||` được lexer và bộ phân tích báo trước khi tới câu này ở các ví dụ đã thử:
 dùng `a ∨ b` (`\lor`)
+# ADR-M8-47: câu nói lý do bộ soát đệ quy không xác nhận được, không khuyên cách sửa:
+các lời gọi giữ nguyên `↓` tạo thành chu trình
+hàm gọi không có `↓` đọc được
+lời gọi ẩn (giá trị hàm, `drop` ngầm hay hợp đồng) nằm trong nhóm đệ quy

@@ -2193,3 +2193,31 @@ Bối cảnh: khảo sát 30 hàm đệ quy (2027-01-01): mọi lần bị bác 
 Quyết định: thêm một lời nhắc theo hình dạng, trong `gt-term`: (a) khi biến thể của hàm gọi chứa `len` của một tham số `&!` mà thân mượn `&!`; (b) ngược lại, khi biến thể có phép trừ. Không đổi nghĩa vụ, không đổi phán quyết. Vì không có luật nhận mới nên không thêm bộ soát.
 
 Kiểm: `crates/gt-term/tests/recursion_hints.rs` (mỗi cách viết được nhắc đều được nhận), `tests/hints.txt` khối `rec_len_lost`, `rec_both_halves`.
+
+## ADR-M8-47: bộ soát độc lập cho đệ quy
+
+Bối cảnh: luật vòng lặp có bộ soát riêng (ADR-M8-39, ADR-M8-45); đệ quy thì chỉ có một đường (`judge_recursive_call` và `check_recursive_calls`).
+
+Quyết định: `gt-term/rec_check.rs` tự làm lại từ MIR và cây cú pháp, không dùng `analysis.rs`, đồ thị gọi hay cách đọc `↓` của M8:
+1. Đồ thị gọi theo instance, kiểu thay được suy từ kiểu thật của đối số và đích; cạnh gọi thẳng, trait (mọi impl khớp kiểu, thân mặc định), giá trị hàm, `drop` ngầm, hợp đồng. Hàm `{div}` được bỏ ra. Hàm generic không ai gọi không chạy được: lời gọi trait trên tham số kiểu còn trừu tượng của nó không dựng cạnh (mọi kiểu thật được soát ở instance cụ thể).
+2. Đọc `↓` từ cây cú pháp, theo giá trị lúc vào.
+3. Chạy ký hiệu từng đường, gộp khi quá 8 trạng thái (2 ở đầu vòng); vòng lặp chỉ giữ bất biến tự chứng minh quy nạp.
+4. Bộ giải Fourier–Motzkin riêng (`rec_solve.rs`).
+5. Ba lượt, lượt sau chỉ chạy khi lượt trước chưa đủ: không dò bất biến; dò bất biến của những biến chảy vào đối số lời gọi;
+   dò mọi biến. Lần sau vào cùng một vòng chỉ dò lại các bất biến còn đứng lần trước, nên vòng lồng không nhân số lượt. Bộ giải
+   thử phần hội của giả thiết trước, nhánh `∨` sau. Ngân sách mỗi lượt mỗi hàm tính theo số hàng bộ khử đi qua
+   (`WORK = 20_000_000`, gấp khoảng 2 lần mức nhiều nhất đo được ở chương trình được nhận kiểu 16 vòng lồng hay 100 lời gọi nối
+   tiếp), hết thì từ chối: hàm vài trăm lời gọi đệ quy nối tiếp dừng sau khoảng 7 giây thay vì quá 120 giây.
+   **Giới hạn:** bộ soát có thể từ chối chương trình mà luật chính nhận (ở đây và ở bất kỳ chỗ nào nó suy yếu hơn); khi hết
+   ngân sách, lời báo chỉ cách viết: rẽ nhánh so trực tiếp ngay trước lời gọi.
+
+Bộ soát chỉ chạy khi M8 không có chẩn đoán nào, nên chỉ từ chối thêm. Không chứng minh được thì E0702 (thông báo nêu ADR-M8-47).
+
+Giả định còn chung: MIR đúng nghĩa chương trình; bảng `⊳`/`⊲` đã dịch (`ProgInfo::pre`/`post`).
+
+Đo (2027-01-02): không đổi phán quyết trên 1.923 tệp `tests/`, 43 gói, 30 hàm khảo sát; 1.151 chương trình sinh được luật nhận
+(hạt 40, 41) bộ soát nhận hết. Cài lỗi vào LUẬT chính rồi để bộ soát chặn: mọi chương trình không dừng mà luật hỏng đã nhận đều bị
+chặn (bỏ đòi giảm ngặt: 28/28 chương trình sinh và 12/12 viết tay; bỏ xét chu trình: 28/28 và 12/12; tin tham số bị gán lại: 9/9;
+bỏ đòi không âm: 7/7; bỏ cạnh `drop`, giá trị hàm, trait: 2/2, 2/2, 1/1). Thời gian: 8 vòng lồng cần bất biến qua mọi vòng thêm khoảng 0,02 giây (0,11 so với 0,09), 16 vòng thêm 0,3 giây (bản đầu:
+17 giây ở 8 vòng, quá 200 giây ở 16 vòng).
+
