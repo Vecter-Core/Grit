@@ -12,7 +12,7 @@
 #![allow(dead_code)]
 use gt_ast::NodeId;
 use gt_mir::*;
-use gt_types::{IntTy, Ty};
+use gt_types::{IntTy, ParamId, Ty, TypesOutput};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -144,6 +144,15 @@ pub struct Stats {
 
 pub struct Oracle<'a> {
     pub mir: &'a MirOutput,
+    /// bảng kiểu (tuỳ chọn): gọi qua trait có `Self` cụ thể và kiểm `Drop` của chỗ đã chuyển đi
+    types: Option<&'a TypesOutput>,
+    /// `■`: nút → chỗ sống suốt chương trình
+    statics: BTreeMap<NodeId, Loc>,
+    /// biến tạm `_t = ■` là CHÍNH ô tĩnh (như thông dịch tham chiếu)
+    aliases: BTreeMap<(usize, usize), Loc>,
+    /// đối số kiểu cụ thể của từng khung đang chạy và kiểu các local (để thế `Self` khi gọi qua trait, và kiểm `Drop`)
+    envs: Vec<(Vec<ParamId>, Vec<Ty>, &'a [LocalDecl])>,
+    pending_env: Option<(Vec<ParamId>, Vec<Ty>)>,
     frames: Vec<FrameData>,
     stack: Vec<Frame>,
     loans: Vec<Loan>,
@@ -204,6 +213,11 @@ impl<'a> Oracle<'a> {
     pub fn new(mir: &'a MirOutput, fuel: u64) -> Self {
         Oracle {
             mir,
+            types: None,
+            statics: BTreeMap::new(),
+            aliases: BTreeMap::new(),
+            envs: Vec::new(),
+            pending_env: None,
             frames: Vec::new(),
             stack: Vec::new(),
             loans: Vec::new(),
@@ -216,6 +230,64 @@ impl<'a> Oracle<'a> {
             fuel,
             stats: Stats::default(),
         }
+    }
+
+    #[must_use]
+    pub fn with_types(mut self, t: &'a TypesOutput) -> Self {
+        self.types = Some(t);
+        self
+    }
+
+    fn sub_env(&self, ty: &Ty) -> Ty {
+        let Some((ps, args, _)) = self.envs.last() else {
+            return ty.clone();
+        };
+        ty.subst(&|p| {
+            ps.iter()
+                .position(|q| *q == p)
+                .and_then(|i| args.get(i).cloned())
+        })
+    }
+
+    /// `Drop` của một biến mà kiểu có việc phải làm nhưng giá trị đã chuyển đi hết: nếu codegen chạy glue thì là huỷ hai lần.
+    fn drop_of_moved(&self, place: &Place) -> bool {
+        let (Some(t), Some((_, _, locals))) = (self.types, self.envs.last()) else {
+            return false;
+        };
+        if !place.projection.is_empty() || !t.db.glue_possible() {
+            return false;
+        }
+        let ty = self.sub_env(&locals[place.local.index()].ty);
+        matches!(t.db.drop_glue(&ty), Ok(g) if !g.is_nothing())
+    }
+
+    fn static_loc(&mut self, node: NodeId) -> Result<Option<Loc>, Flow> {
+        if let Some(l) = self.statics.get(&node) {
+            return Ok(Some(l.clone()));
+        }
+        let mir = self.mir;
+        let Some(b) = mir
+            .bodies
+            .iter()
+            .find(|x| x.node == node && x.kind == BodyKind::Static)
+        else {
+            return Ok(None);
+        };
+        let v = match self.run(b, vec![]) {
+            Outcome::Value(v) => v,
+            Outcome::Abort(k) => return Err(Flow::Abort(k)),
+            Outcome::Violation(v) => return Err(Flow::Viol(v)),
+            Outcome::Bug(m) => return Err(Flow::Bug(m)),
+            Outcome::OutOfFuel => return Err(Flow::Fuel),
+        };
+        let loc = Loc {
+            fid: self.frames.len(),
+            local: 0,
+            path: vec![],
+        };
+        self.frames.push(FrameData { locals: vec![v] });
+        self.statics.insert(node, loc.clone());
+        Ok(Some(loc))
     }
 
     pub fn call_key(&mut self, key: &str, args: Vec<V>) -> Outcome {
@@ -236,7 +308,10 @@ impl<'a> Oracle<'a> {
         let fid = self.frames.len();
         self.frames.push(FrameData { locals });
         self.stack.push(Frame { fid });
+        let (ps, tys) = self.pending_env.take().unwrap_or_default();
+        self.envs.push((ps, tys, &b.locals));
         let r = self.exec(b);
+        self.envs.pop();
         let ret = self.frames[fid].locals[0].clone();
         let mut end = Ok(());
         // hết khung: mọi biến cục bộ chết (kể cả `_0` sau khi đã sao chép) — khoản vay vào chúng bị vô hiệu
@@ -411,10 +486,13 @@ impl<'a> Oracle<'a> {
     /// Phân giải một chỗ: vị trí cụ thể + khoản vay của tham chiếu cuối cùng được giải tham chiếu.
     fn resolve(&mut self, p: &Place) -> Result<(Loc, Option<usize>), Flow> {
         let fid = self.top();
-        let mut loc = Loc {
-            fid,
-            local: p.local.index(),
-            path: Vec::new(),
+        let mut loc = match self.aliases.get(&(fid, p.local.index())) {
+            Some(l) => l.clone(),
+            None => Loc {
+                fid,
+                local: p.local.index(),
+                path: Vec::new(),
+            },
         };
         let mut via: Option<usize> = None;
         for e in &p.projection {
@@ -647,6 +725,11 @@ impl<'a> Oracle<'a> {
                 // Drop của chỗ đã move hết là no-op
                 if matches!(self.get(&loc), Ok(v) if !matches!(v, V::Uninit)) {
                     self.access(&loc, AK::Dead, via)?;
+                } else if self.drop_of_moved(place) {
+                    return viol(
+                        VKind::UseAfterMove,
+                        format!("huỷ _{} đã chuyển đi (huỷ hai lần)", loc.local),
+                    );
                 }
                 *cur = *target;
             }
@@ -697,13 +780,34 @@ impl<'a> Oracle<'a> {
                 }
                 self.stats.calls += 1;
                 let node = match callee {
-                    Callee::Fn { node, .. } => *node,
+                    Callee::Fn { node, generics, .. } => {
+                        if let Some(t) = self.types {
+                            let tys = generics.iter().map(|g| self.sub_env(g)).collect();
+                            self.pending_env = Some((t.db.fn_params(*node), tys));
+                        }
+                        *node
+                    }
                     Callee::Value(o) => match self.operand(o)? {
                         V::Fn(n) => n,
                         other => return bug(format!("gọi giá trị {other:?}")),
                     },
-                    Callee::TraitMethod { .. } => {
-                        return bug("gọi qua trait (ngoài phạm vi thông dịch)");
+                    Callee::TraitMethod {
+                        trait_def,
+                        member,
+                        self_ty,
+                        generics,
+                    } => {
+                        let st = self.sub_env(self_ty);
+                        let ga: Vec<Ty> = generics.iter().map(|g| self.sub_env(g)).collect();
+                        let found = self.types.and_then(|t| {
+                            t.db.resolve_trait_method(*trait_def, *member, &st, &ga)
+                                .map(|(n, all)| (n, t.db.fn_params(n), all))
+                        });
+                        let Some((n, ps, all)) = found else {
+                            return bug("gọi qua trait (ngoài phạm vi thông dịch)");
+                        };
+                        self.pending_env = Some((ps, all));
+                        n
                     }
                 };
                 let result = if let Some(cb) = self.mir.bodies.iter().find(|x| x.node == node) {
@@ -715,8 +819,28 @@ impl<'a> Oracle<'a> {
                         Outcome::OutOfFuel => return Err(Flow::Fuel),
                     }
                 } else {
+                    self.pending_env = None;
                     let k = self.mir.keys.get(&node).cloned().unwrap_or_default();
-                    self.intrinsic(&k, vals)?
+                    if k == "$prelude::spawn" {
+                        // chạy `f(a)` ngay, tuần tự (như thông dịch tham chiếu)
+                        let mut vals = vals;
+                        let (Some(a), Some(V::Fn(f))) = (vals.pop(), vals.pop()) else {
+                            return bug("spawn: đối số");
+                        };
+                        let mir = self.mir;
+                        let Some(cb) = mir.bodies.iter().find(|x| x.node == f) else {
+                            return bug("spawn: không có thân");
+                        };
+                        match self.run(cb, vec![a]) {
+                            Outcome::Value(v) => V::Adt(0, vec![v]),
+                            Outcome::Abort(k) => return Err(Flow::Abort(k)),
+                            Outcome::Violation(v) => return Err(Flow::Viol(v)),
+                            Outcome::Bug(m) => return Err(Flow::Bug(m)),
+                            Outcome::OutOfFuel => return Err(Flow::Fuel),
+                        }
+                    } else {
+                        self.intrinsic(&k, vals)?
+                    }
                 };
                 self.write_place(dest, result)?;
                 match target {
@@ -756,6 +880,33 @@ impl<'a> Oracle<'a> {
 
     /// Hàm của prelude (thân KHÔNG được kiểm — trusted intrinsic): chỉ Arena.
     fn intrinsic(&mut self, key: &str, mut args: Vec<V>) -> Result<V, Flow> {
+        if key.ends_with("core::exit") {
+            return Err(Flow::Abort("exit".into()));
+        }
+        if key.starts_with("$prelude::root_") {
+            return Ok(V::Unit);
+        }
+        if key.ends_with("Secret<T0>::new") {
+            let v = args.pop().ok_or(Flow::Bug("new thiếu đối số".into()))?;
+            return Ok(V::Adt(0, vec![v]));
+        }
+        if key == "$prelude::[T0]::len" || key == "$prelude::Vec<T0>::len" {
+            let Some(V::Ref(r)) = args.pop() else {
+                return bug("len: người nhận không phải tham chiếu");
+            };
+            self.use_loan(r.loan)?;
+            self.access(&r.loc, AK::Read, Some(r.loan))?;
+            let n = match self.get(&r.loc)? {
+                V::Array(x) => x.len(),
+                V::Adt(_, f) => match f.get(1) {
+                    Some(V::Array(x)) => x.len(),
+                    _ => return bug("len: Vec thiếu danh sách"),
+                },
+                V::Str(s) => s.len(),
+                other => return bug(format!("len trên {other:?}")),
+            };
+            return Ok(V::Int(n as i128, IntTy::Usize));
+        }
         if key.ends_with("core::abort") {
             return Err(Flow::Abort("abort".into()));
         }
@@ -916,17 +1067,29 @@ impl<'a> Oracle<'a> {
     fn stmt(&mut self, s: &Statement) -> Result<(), Flow> {
         match &s.kind {
             StatementKind::Assign(p, rv) => {
+                if p.projection.is_empty() {
+                    let f = self.top();
+                    self.aliases.remove(&(f, p.local.index()));
+                    if let Rvalue::Use(Operand::Const(Const::Item { node, .. })) = rv
+                        && let Some(loc) = self.static_loc(*node)?
+                    {
+                        self.aliases.insert((f, p.local.index()), loc);
+                        return Ok(());
+                    }
+                }
                 let v = self.rvalue(rv)?;
                 self.write_place(p, v)
             }
             StatementKind::StorageLive(l) => {
                 let f = self.top();
+                self.aliases.remove(&(f, l.index()));
                 self.dead.remove(&(f, l.index()));
                 self.frames[f].locals[l.index()] = V::Uninit;
                 Ok(())
             }
             StatementKind::StorageDead(l) => {
                 let f = self.top();
+                self.aliases.remove(&(f, l.index()));
                 let loc = Loc {
                     fid: f,
                     local: l.index(),
