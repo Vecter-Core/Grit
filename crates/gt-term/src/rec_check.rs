@@ -882,15 +882,34 @@ impl Walk<'_> {
                     Lin::num(0).add(b, a.constant()?)
                 }
             }
-            O::Div | O::Rem if !signed(ty) => {
-                let q = self.syms.new_in(Some(0), range(ty).1);
-                let r = self.syms.new_in(Some(0), range(ty).1);
-                // phép chia cho 0 đã dừng chương trình trước đó
-                s.path.push(lt(&r, b));
-                s.path.push(le(&r, a));
-                s.path.push(le(&q, a));
-                if let Some(c) = b.constant() {
-                    s.path.push(eq(a, &Lin::num(0).add(&q, c)?.add(&r, 1)?));
+            // chia cắt về 0: `a = b·q + r`, `|r| < |b|`, `r` cùng dấu với `a`. Phép chia cho 0 đã dừng chương trình trước đó.
+            O::Div | O::Rem => {
+                let (lo, hi) = range(ty);
+                let q = self.syms.new_in(lo, hi);
+                let r = self.syms.new_in(lo, hi);
+                let zero = Lin::num(0);
+                // số chia âm thì không nói gì
+                if !signed(ty) || self.prove(s, &le(&Lin::num(1), b)) {
+                    if let Some(c) = b.constant() {
+                        s.path.push(eq(a, &Lin::num(0).add(&q, c)?.add(&r, 1)?));
+                    }
+                    s.path.push(lt(&r, b));
+                    s.path.push(lt(&zero.add(b, -1)?, &r));
+                    if !signed(ty) || self.prove(s, &le(&zero, a)) {
+                        s.path.push(le(&zero, &r));
+                        s.path.push(le(&r, a));
+                        s.path.push(le(&zero, &q));
+                        s.path.push(le(&q, a));
+                        // số chia không phải hằng nhưng ≥ 2 thì thương không quá nửa
+                        if b.constant().is_none() && self.prove(s, &le(&Lin::num(2), b)) {
+                            s.path.push(le(&Lin::num(0).add(&q, 2)?, a));
+                        }
+                    } else if self.prove(s, &le(a, &zero)) {
+                        s.path.push(le(a, &r));
+                        s.path.push(le(&r, &zero));
+                        s.path.push(le(a, &q));
+                        s.path.push(le(&q, &zero));
+                    }
                 }
                 Some(if op == O::Div { q } else { r })
             }

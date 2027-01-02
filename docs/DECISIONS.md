@@ -2210,6 +2210,11 @@ Quyết định: `gt-term/rec_check.rs` tự làm lại từ MIR và cây cú ph
    tiếp), hết thì từ chối: hàm vài trăm lời gọi đệ quy nối tiếp dừng sau khoảng 7 giây thay vì quá 120 giây.
    **Giới hạn:** bộ soát có thể từ chối chương trình mà luật chính nhận (ở đây và ở bất kỳ chỗ nào nó suy yếu hơn); khi hết
    ngân sách, lời báo chỉ cách viết: rẽ nhánh so trực tiếp ngay trước lời gọi.
+   Một ví dụ đã biết: `m` nhận ba giá trị theo đường đi (`n - 1`, `n - 2` hay `0`) rồi `f(m)` trong vòng lặp bị bác, vì ở đầu
+   vòng quá 2 đường thì gộp làm một và mất `m < n`. Tăng số đường giữ lại làm vòng lồng tốn gấp bội, nên giữ nguyên.
+
+Chia và lấy dư: `a = b·q + r` cắt về 0 cho số có dấu khi số chia chứng minh được là dương; số chia không phải hằng mà ≥ 2 và
+`a ≥ 0` thì thêm `2q ≤ a`. Số chia âm không nói gì. Giới hạn 2.000 instance chỉ tính phần sinh THÊM ngoài một instance mỗi hàm.
 
 Bộ soát chỉ chạy khi M8 không có chẩn đoán nào, nên chỉ từ chối thêm. Không chứng minh được thì E0702 (thông báo nêu ADR-M8-47).
 

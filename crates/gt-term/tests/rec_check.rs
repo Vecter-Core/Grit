@@ -168,3 +168,42 @@ fn a_program_with_many_functions_is_not_too_large() {
     }
     assert_eq!(refused(&src), Vec::<&str>::new());
 }
+
+/// Chia có dấu cắt về 0, và số chia không phải hằng: độ đo giảm được thì phải được nhận như ở luật chính.
+#[test]
+fn division_steps_are_understood_for_signed_and_variable_divisors() {
+    for t in ["i8", "i16", "i32", "i64", "isize", "u8", "u32", "usize"] {
+        for arg in [
+            format!("n / 2{t}"),
+            format!("n / 10{t}"),
+            format!("n % 2{t}"),
+            format!("n - n / 2{t}"),
+            format!("(n - 1{t}) / 2{t}"),
+        ] {
+            let src =
+                format!("ƒ f(n: {t}) → {t} ! ∅ ↓ n {{ ⎇ n <= 1{t} {{ ⏎ 0{t}; }}; f({arg}) }}");
+            assert_eq!(refused(&src), Vec::<&str>::new(), "{src}");
+        }
+        let src = format!(
+            "ƒ f(n: {t}, k: {t}) → {t} ! ∅ ↓ n {{ ⎇ k < 2{t} {{ ⏎ 0{t}; }}; ⎇ n <= 0{t} {{ ⏎ 0{t}; }}; f(n / k, k) }}"
+        );
+        assert_eq!(refused(&src), Vec::<&str>::new(), "{src}");
+    }
+}
+
+#[test]
+fn division_steps_that_do_not_decrease_stay_rejected() {
+    for src in [
+        "ƒ f(n: i32) → i32 ! ∅ ↓ n { ⎇ n <= 1i32 { ⏎ 0i32; }; f(n / 1i32) }",
+        "ƒ f(n: i32) → i32 ! ∅ ↓ n { ⎇ n <= 1i32 { ⏎ 0i32; }; f(n % 5i32) }",
+        "ƒ f(n: i32) → i32 ! ∅ ↓ n { ⎇ n == 0i32 { ⏎ 0i32; }; f(n / 2i32) }",
+        "ƒ f(n: i32) → i32 ! ∅ ↓ n { ⎇ n <= 0i32 { ⏎ 0i32; }; f(n / 2i32 + 1i32) }",
+        "ƒ f(n: i32) → i32 ! ∅ ↓ n { ⎇ n == 0i32 { ⏎ 0i32; }; f(n / (0i32 - 1i32)) }",
+        "ƒ f(n: i32, k: i32) → i32 ! ∅ ↓ n { ⎇ k < 1i32 { ⏎ 0i32; }; ⎇ n <= 1i32 { ⏎ 0i32; }; f(n / k, k) }",
+        "ƒ f(n: i32, k: i32) → i32 ! ∅ ↓ n { ⎇ k == 0i32 { ⏎ 0i32; }; ⎇ n <= 1i32 { ⏎ 0i32; }; f(n / k, k) }",
+        "ƒ f(n: u32, k: u32) → u32 ! ∅ ↓ n { ⎇ k == 0u32 { ⏎ 0u32; }; ⎇ n <= 1u32 { ⏎ 0u32; }; f(n / k, k) }",
+        "ƒ f(n: u32, k: u32) → u32 ! ∅ ↓ n { ⎇ k < 2u32 { ⏎ 0u32; }; f(n / k, k) }",
+    ] {
+        assert!(!refused(src).is_empty(), "{src}");
+    }
+}
