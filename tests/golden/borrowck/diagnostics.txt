@@ -285,6 +285,7 @@ E0404_returns_param_as_static | E0404 | `x` | [] | tham chiếu có region (vị
 E0404_returns_unnamed_second_param | E0404 | `y` | [] | tham chiếu có region (vị trí tham chiếu ẩn #0) bị dùng ở nơi cần 'a: chữ ký không hứa (vị trí tham chiếu ẩn #0) sống lâu hơn 'a (thêm `'r` tường minh hoặc đổi dữ liệu trả về)
 E0404_returns_wrong_param_region | E0404 | `y` | [] | tham chiếu có region 'b bị dùng ở nơi cần 'a: chữ ký không hứa 'b sống lâu hơn 'a (thêm `'r` tường minh hoặc đổi dữ liệu trả về)
 E0404_sa_vec_holds_ref_to_dead_local | E0404 | `&x` | [biến bị mượn khai báo ở đây và hết sống khi khoản mượn còn được dùng @ `x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
+E0404_self_param_gives_no_elision_source | E0404 | `x.r` | [] | tham chiếu có region 'a bị dùng ở nơi cần 'static: chữ ký không hứa 'a sống lâu hơn 'static (thêm `'r` tường minh hoặc đổi dữ liệu trả về)
 E0404_static_copy_ref_outlives_its_function | E0404 | `&x` | [biến bị mượn khai báo ở đây và hết sống khi khoản mượn còn được dùng @ `x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_static_return_of_local | E0404 | `&x` | [biến bị mượn khai báo ở đây và hết sống khi khoản mượn còn được dùng @ `x`] | `x` không sống đủ lâu: bị drop/hết phạm vi trong khi còn khoản mượn chung `&` được dùng về sau
 E0404_store_param_ref_into_wrong_holder | E0404 | `h.r ← x;` | [] | tham chiếu có region 'b bị dùng ở nơi cần 'a: chữ ký không hứa 'b sống lâu hơn 'a (thêm `'r` tường minh hoặc đổi dữ liệu trả về)

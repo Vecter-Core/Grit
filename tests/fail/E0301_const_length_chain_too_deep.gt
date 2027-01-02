@@ -1,0 +1,45 @@
+// expect: fail E0301
+// note: Chuỗi hằng làm độ dài mảng sâu quá 32.
+□ A0: usize ≔ 1;
+□ A1: usize ≔ A0;
+□ A2: usize ≔ A1;
+□ A3: usize ≔ A2;
+□ A4: usize ≔ A3;
+□ A5: usize ≔ A4;
+□ A6: usize ≔ A5;
+□ A7: usize ≔ A6;
+□ A8: usize ≔ A7;
+□ A9: usize ≔ A8;
+□ A10: usize ≔ A9;
+□ A11: usize ≔ A10;
+□ A12: usize ≔ A11;
+□ A13: usize ≔ A12;
+□ A14: usize ≔ A13;
+□ A15: usize ≔ A14;
+□ A16: usize ≔ A15;
+□ A17: usize ≔ A16;
+□ A18: usize ≔ A17;
+□ A19: usize ≔ A18;
+□ A20: usize ≔ A19;
+□ A21: usize ≔ A20;
+□ A22: usize ≔ A21;
+□ A23: usize ≔ A22;
+□ A24: usize ≔ A23;
+□ A25: usize ≔ A24;
+□ A26: usize ≔ A25;
+□ A27: usize ≔ A26;
+□ A28: usize ≔ A27;
+□ A29: usize ≔ A28;
+□ A30: usize ≔ A29;
+□ A31: usize ≔ A30;
+□ A32: usize ≔ A31;
+□ A33: usize ≔ A32;
+□ A34: usize ≔ A33;
+□ A35: usize ≔ A34;
+□ A36: usize ≔ A35;
+□ A37: usize ≔ A36;
+□ A38: usize ≔ A37;
+□ A39: usize ≔ A38;
+□ A40: usize ≔ A39;
+ƒ f(x: [u8; A40]) ! ∅ { }
+ƒ main() ! ∅ { }

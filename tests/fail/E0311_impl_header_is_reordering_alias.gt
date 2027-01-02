@@ -1,0 +1,6 @@
+// expect: fail E0311
+// note: Đầu đề impl là bí danh đảo lifetime.
+▢ P<'a, 'b> { a: &'a u32, b: &'b u32 }
+≡ Sw<'a, 'b> ≔ P<'b, 'a>;
+⊐<'x, 'y> Sw<'x, 'y> { ƒ g(&self) → u32 ! ∅ { 1 } }
+ƒ main() ! ∅ { }

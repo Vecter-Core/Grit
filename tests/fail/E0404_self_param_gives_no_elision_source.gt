@@ -1,0 +1,5 @@
+// expect: fail E0404
+// note: Vị trí vùng đến từ Self không dùng để suy lifetime của kết quả: kết quả là 'static.
+▢ H<'a> { r: &'a u32 }
+⊐<'a> H<'a> { ƒ g(x: Self) → &u32 ! ∅ { x.r } }
+ƒ main() ! ∅ { }
