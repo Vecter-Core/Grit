@@ -80,6 +80,18 @@ fn check_on_a_package_directory_points_to_rig_check() {
 }
 
 #[test]
+fn check_on_a_package_with_loose_files_says_the_package_was_not_checked() {
+    let d = scratch("check_package_loose");
+    write(&d, "rig.toml", "");
+    write(&d, "loose.gt", "ƒ main() ! ∅ { }\n");
+    std::fs::create_dir_all(d.join("src")).expect("tạo src");
+    write(&d.join("src"), "main.gt", RED);
+    let o = gritc().arg("check").arg(&d).output().expect("chạy");
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(err(&o).contains("rig check"), "{}", err(&o));
+}
+
+#[test]
 fn red_run_and_build_produce_no_output_and_never_execute() {
     let d = scratch("red_nothing");
     let red = write(&d, "red.gt", RED);
