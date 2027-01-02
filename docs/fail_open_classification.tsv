@@ -920,3 +920,5 @@ crates/gt-term/src/rec_solve.rs	29	_ =>	AN TOÀN		bộ giải bỏ giả thiết
 crates/gt-term/src/rec_solve.rs	81	_ =>	AN TOÀN		bộ giải bỏ giả thiết hoặc không giới hạn ẩn: yếu đi, chỉ khó chứng minh vô nghiệm hơn; nhánh False cho 0 trường hợp đúng nghĩa	_ => splits.push(k),
 crates/gt-term/src/rec_solve.rs	95	unwrap_or	AN TOÀN		bộ giải bỏ giả thiết hoặc không giới hạn ẩn: yếu đi, chỉ khó chứng minh vô nghiệm hơn; nhánh False cho 0 trường hợp đúng nghĩa	i128::try_from(a).unwrap_or(1)
 crates/gt-term/src/rec_solve.rs	114	unwrap_or	AN TOÀN		bộ giải bỏ giả thiết hoặc không giới hạn ẩn: yếu đi, chỉ khó chứng minh vô nghiệm hơn; nhánh False cho 0 trường hợp đúng nghĩa	let (lo, hi) = bounds.get(*v as usize).copied().unwrap_or((None, None));
+crates/gt-term/src/rec_check.rs	839	_ =>	AN TOÀN		bộ soát đệ quy: hằng không tính được là ẩn mới không biết gì, chỉ làm khó chứng minh hơn	_ => self.syms.fresh(Some(ty)),
+crates/gt-term/src/rec_check.rs	1703	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,

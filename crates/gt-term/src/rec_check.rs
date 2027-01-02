@@ -20,6 +20,7 @@ use gt_mir::{
 };
 use gt_oblig::analysis::{BOOL_BASE, LEN_BASE, ProgInfo};
 use gt_oblig::ir::{Prop, Term};
+use gt_resolve::Res;
 use gt_types::{AdtKind, IntTy, ParamId, Ty, TypesOutput};
 
 /// Một lời gọi (hay `drop`) trong nhóm đệ quy mà bộ soát không xác nhận được.
@@ -158,6 +159,7 @@ fn arg_ty(b: &Body, o: &Operand) -> Option<Ty> {
         Operand::Const(Const::Int { ty, .. }) => Some(Ty::Int(*ty)),
         Operand::Const(Const::FnItem { ty, .. }) => Some(ty.clone()),
         Operand::Const(Const::Bool(_)) => Some(Ty::Bool),
+        Operand::Const(Const::Item { ty, .. }) => Some(ty.clone()),
         Operand::Const(_) => None,
     }
 }
@@ -687,6 +689,8 @@ struct Walk<'a> {
     info: &'a ProgInfo,
     bodies: &'a BTreeMap<NodeId, &'a Body>,
     measures: &'a BTreeMap<NodeId, Measure<'a>>,
+    /// giá trị các `□`/`■` số, do bộ tính hằng của MIR cho
+    values: &'a BTreeMap<NodeId, Const>,
     /// (chỗ gọi, hàm được gọi) nằm trong một nhóm đệ quy
     inside: &'a BTreeSet<(NodeId, NodeId)>,
     syms: Syms,
@@ -827,6 +831,13 @@ impl Walk<'_> {
             Operand::Const(Const::Bool(b)) => {
                 Val::Bool(if *b { Cond::True } else { no(Cond::True) })
             }
+            Operand::Const(Const::Item { node, ty }) => match self.values.get(node) {
+                Some(v @ (Const::Int { .. } | Const::Bool(_))) => {
+                    let v = Operand::Const(v.clone());
+                    self.operand(s, &v)
+                }
+                _ => self.syms.fresh(Some(ty)),
+            },
             Operand::Const(_) => Val::Other,
         }
     }
@@ -835,6 +846,7 @@ impl Walk<'_> {
         match o {
             Operand::Copy(p) | Operand::Move(p) => type_of(self.b, p),
             Operand::Const(Const::Int { ty, .. }) => Some(Ty::Int(*ty)),
+            Operand::Const(Const::Item { ty, .. }) => Some(ty.clone()),
             Operand::Const(_) => None,
         }
     }
@@ -992,10 +1004,19 @@ impl Walk<'_> {
                 let n = i128::try_from(gt_types::int_literal_value(text)?.0).ok()?;
                 Some(Lin::num(if *negative { -n } else { n }))
             }
-            ExprKind::Path(p) => match arg(*m.params.get(name_of(p)?)?)? {
-                Val::Int(l) => Some(l.clone()),
-                _ => None,
-            },
+            ExprKind::Path(p) => {
+                if let Some(Res::Def(d)) = self.t.resolve.uses.get(&p.id) {
+                    let node = self.t.defs().get(d.index())?.node;
+                    return match self.values.get(&node)? {
+                        Const::Int { bits, ty } => constant(*bits, *ty).map(Lin::num),
+                        _ => None,
+                    };
+                }
+                match arg(*m.params.get(name_of(p)?)?)? {
+                    Val::Int(l) => Some(l.clone()),
+                    _ => None,
+                }
+            }
             ExprKind::Call { callee: f, args: a } if a.is_empty() => {
                 let ExprKind::Field { base, name } = &f.kind else {
                     return None;
@@ -1567,6 +1588,7 @@ pub fn unconfirmed(t: &TypesOutput, m: &MirOutput, info: &ProgInfo) -> Vec<Uncon
         .filter(|b| b.kind == BodyKind::Fn)
         .map(|b| (b.node, b))
         .collect();
+    let values = gt_mir::const_values(m, t);
     let may_diverge = |n: NodeId| {
         t.db.sig_by_node(n)
             .is_some_and(|s| s.effects.iter().any(|e| e == "div"))
@@ -1687,6 +1709,7 @@ pub fn unconfirmed(t: &TypesOutput, m: &MirOutput, info: &ProgInfo) -> Vec<Uncon
             info,
             bodies: &bodies,
             measures: &measures,
+            values: &values,
             inside: &recursive,
             syms: Syms::default(),
             volatile,

@@ -472,6 +472,7 @@
 "crates/gt-term/src/rec_check.rs|_ =>|_ => false,",
 "crates/gt-term/src/rec_check.rs|_ =>|_ => pattern == actual,",
 "crates/gt-term/src/rec_check.rs|_ =>|_ => return None,",
+"crates/gt-term/src/rec_check.rs|_ =>|_ => self.syms.fresh(Some(ty)),",
 "crates/gt-term/src/rec_check.rs|_ =>|_ => self.syms.fresh(dest),",
 "crates/gt-term/src/rec_check.rs|_ =>|_ => self.syms.fresh(ty.as_ref()),",
 "crates/gt-term/src/rec_check.rs|_ =>|_ => ty.clone(),",
