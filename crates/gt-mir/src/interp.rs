@@ -107,6 +107,7 @@ pub struct Interp<'a> {
     fuel: u64,
     /// bảng kiểu (impl) — cần để chạy gọi qua trait; không có thì gọi qua trait là `Bug`
     types: Option<&'a TypesOutput>,
+    trace_asserts: bool,
     /// vết các `Assert` đã chạy: (khoá thân, khối, đạt?) — để oracle M7 kiểm "tới được ⇒ sai"
     pub asserts: Vec<(String, u32, bool)>,
     /// các ô của kho khung 0 là khối heap của `Owned` (ADR-C18 bước 2)
@@ -157,6 +158,7 @@ impl<'a> Interp<'a> {
             failed_consts: BTreeSet::new(),
             fuel,
             types: None,
+            trace_asserts: true,
             asserts: Vec::new(),
             heap: Vec::new(),
             freed: BTreeSet::new(),
@@ -168,6 +170,13 @@ impl<'a> Interp<'a> {
             loop_calls: 0,
             abort_at: None,
         }
+    }
+
+    /// Vẫn kiểm mọi `Assert` nhưng không ghi thêm vào vết dành cho oracle.
+    #[must_use]
+    pub fn without_assert_trace(mut self) -> Self {
+        self.trace_asserts = false;
+        self
     }
 
     /// Cho thông dịch dùng bảng impl của M4 (MỘT nguồn với codegen: `TypeDb::resolve_trait_method`).
@@ -433,14 +442,16 @@ impl<'a> Interp<'a> {
                     kind,
                     target,
                 } => match self.operand(cond) {
-                    Ok(V::Bool(x)) if x == *expected => {
-                        self.asserts.push((b.key.clone(), cur.0, true));
+                    Ok(V::Bool(x)) => {
+                        let passed = x == *expected;
+                        if self.trace_asserts {
+                            self.asserts.push((b.key.clone(), cur.0, passed));
+                        }
+                        if !passed {
+                            self.abort_at = self.abort_at.or(Some(t.source));
+                            return Flow::Abort(kind.name().to_string());
+                        }
                         cur = *target;
-                    }
-                    Ok(V::Bool(_)) => {
-                        self.asserts.push((b.key.clone(), cur.0, false));
-                        self.abort_at = self.abort_at.or(Some(t.source));
-                        return Flow::Abort(kind.name().to_string());
                     }
                     Ok(o) => return Flow::Bug(format!("assert trên {o:?}")),
                     Err(e) => return e,

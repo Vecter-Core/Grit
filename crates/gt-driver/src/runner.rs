@@ -107,7 +107,9 @@ pub fn run_main_located(art: Artifacts, fuel: u64) -> (RunReport, RunStats, Opti
         }
     };
     apply_types_fault_from_env();
-    let mut it = Interp::new(&mir, fuel).with_types(&types);
+    let mut it = Interp::new(&mir, fuel)
+        .without_assert_trace()
+        .with_types(&types);
     it.prime_deep_consts();
     let r = match it.call_key(&key, Vec::new()) {
         Outcome::Value(v) => RunReport {
