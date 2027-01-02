@@ -284,6 +284,88 @@ Hai là khai `{div}` khi hàm được phép chạy mãi; hiệu ứng này lan 
 ƒ main() ! {div} { }
 ```
 
+## Khi bị báo E0701 thì làm gì
+
+Đọc điều kiện vòng: có đại lượng nguyên nào tiến về cận ở MỌI đường qua thân không? Có mà vẫn đỏ thì thường là một trong các dạng dưới đây.
+
+### Nạp `Vec` tới `n` phần tử
+
+```grit fail=E0701
+ƒ f(v: &!Vec<u64>, n: usize) ! {mem} { ⟳ v.len() < n { v.push(1u64); } }
+ƒ main() ! ∅ { }
+```
+
+Đếm bằng một biến riêng, thường là vòng `in`:
+
+```grit
+ƒ f(v: &!Vec<u64>, n: usize) ! {mem} { ⟳ k in 0usize..n { v.push(k as u64); } }
+ƒ main() ! ∅ { }
+```
+
+### Biến đếm nằm sau một tham chiếu
+
+```grit fail=E0701
+ƒ f(p: &!usize) ! ∅ { ⟳ *p < 10usize { *p ← *p + 1usize; } }
+ƒ main() ! ∅ { }
+```
+
+Chép ra biến, lặp trên biến, ghi lại sau vòng:
+
+```grit
+ƒ f(p: &!usize) ! ∅ { μi: usize ≔ *p; ⟳ i < 10usize { i ← i + 1usize; } *p ← i; }
+ƒ main() ! ∅ { }
+```
+
+### Quét một đoạn rồi nhảy tới cuối đoạn
+
+```grit fail=E0701
+ƒ f(s: &[u8]) ! ∅ {
+  μi: usize ≔ 0usize;
+  ⟳ i < s.len() {
+    μj: usize ≔ i;
+    ⟳ j < s.len() ∧ s[j] == s[i] { j ← j + 1usize; }
+    i ← j;
+  }
+}
+ƒ main() ! ∅ { }
+```
+
+Compiler không biết vòng trong chạy ít nhất một lần. Cho `j` bắt đầu từ `i + 1`:
+
+```grit
+ƒ f(s: &[u8]) ! ∅ {
+  μi: usize ≔ 0usize;
+  ⟳ i < s.len() {
+    μj: usize ≔ i + 1usize;
+    ⟳ j < s.len() ∧ s[j] == s[i] { j ← j + 1usize; }
+    i ← j;
+  }
+}
+ƒ main() ! ∅ { }
+```
+
+### Hàng đợi vừa đọc vừa nạp thêm
+
+```grit fail=E0701
+ƒ f(q: &!Vec<u64>) ! {mem} { μh: usize ≔ 0usize; ⟳ h < q.len() { q.push(1u64); h ← h + 1usize; } }
+ƒ main() ! ∅ { }
+```
+
+Không có đại lượng nào giảm do cận cũng tăng: dùng nhiên liệu.
+
+```grit
+ƒ f(q: &!Vec<u64>) ! {mem} {
+  μh: usize ≔ 0usize;
+  μfuel: u64 ≔ 100000u64;
+  ⟳ fuel > 0u64 ∧ h < q.len() ↓ fuel {
+    ⎇ q.len() < 50usize { q.push(1u64); };
+    h ← h +% 1usize;
+    fuel ← fuel - 1u64;
+  }
+}
+ƒ main() ! ∅ { }
+```
+
 ## Giới hạn về số biến
 
 Mỗi hàm theo dõi tối đa 24 biến (`docs/LIMITS_AUDIT.md`). Hàm có rất nhiều vòng có thể bị bác dù từng vòng đúng; tách thành các hàm nhỏ.

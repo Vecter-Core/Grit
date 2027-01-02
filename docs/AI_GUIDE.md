@@ -129,7 +129,7 @@ cannot open
   Quy tắc của biến thể: biểu thức tuyến tính theo biến số nguyên (và `xs.len()`, trường nguyên `s.n`); phải giảm NGHIÊM NGẶT mỗi vòng trên MỌI đường (E0702 nếu có đường không giảm, kể cả `i ← 0`/gán hằng); không dùng gán hằng để "thoát sớm" (dùng `⊠;` hoặc đẩy chỉ số tới `n` bằng phép CỘNG/BIẾN: `i ← n`là gán BIẾN nên được nếu có thể chứng minh giảm); cận dẫn xuất kiểu `n - m + 1` thường KHÔNG được: dùng `¬ ∧ ∨` trong điều kiện thay vì cận phức.
 - Vòng lặp không có điều kiện `⟳ { … }` cần hiệu ứng `div` (kể cả có `⊠;`). Vòng không chứng minh được dừng → dùng nhiên liệu: `μfuel ≔ 100000u64; ⟳ fuel > 0u64 ↓ fuel { …; fuel ← fuel - 1u64; } core::fuel_left(fuel);` (cạn ⇒ abort `fuel_exhausted`).
 - `⟳ i in 0..n { }` (biến lặp bất biến). 
-- `while let Some(x) = s.pop()`: không có; `⟳ s.len() > 0 { s.pop() }` của `Vec` bị E0701. Thân không `push` thì đếm (`μn ≔ s.len(); ⟳ n > 0usize ↓ n { … n ← n - 1usize; }`), có `push` thì dùng nhiên liệu (`μfuel ≔ 100000u64; ⟳ fuel > 0u64 ↓ fuel { fuel ← fuel - 1u64; ⌥ s.pop() { Some(x) ↦ { … }, None ↦ { ⊠; } } }`).
+- `while let Some(x) = s.pop()`: không có. `⟳ s.len() > 0usize { z ≔ s.pop(); }` (hoặc `⟳ ¬ s.is_empty()`) được nhận khi thân không `push`; có `push` thì dùng nhiên liệu (`μfuel ≔ 100000u64; ⟳ fuel > 0u64 ↓ fuel { fuel ← fuel - 1u64; ⌥ s.pop() { Some(x) ↦ { … }, None ↦ { ⊠; } } }`).
 - Ba chỗ vòng ĐÚNG vẫn bị E0701/E0702, và cách viết: (1) nạp `Vec` tới `n` phần tử: `⟳ k in 0usize..n { v.push(x); }`, không phải `⟳ v.len() < n`; `v.len()` khác của `Vec` trong điều kiện/`↓` → `n ≔ v.len();` trước vòng NẾU thân không `push`/`pop` (nếu có thì đếm riêng); (2) biến đếm qua `*p` (`p: &!usize`) → `μi ≔ *p;`, lặp trên `i`, rồi `*p ← i;`; (3) quét một đoạn rồi nhảy tới cuối (`i ← j`) → `j` bắt đầu từ `i + 1`, không phải `i`:
 ```grit std run value=3
 ƒ runs(s: &[u8]) → u64 ! ∅ {
@@ -146,7 +146,7 @@ cannot open
 ƒ main() → u64 ! ∅ { runs("aaabcc".as_bytes()) }
 ```
 - Ba vòng hay đỏ lần đầu: (1) bước không phải hằng (`rest ← rest - d`): thêm `∧ d > 0` vào điều kiện, hoặc `⎇ d == 0u64 { ⊠; }` trước bước (`d ≔ a[k];` trước); (2) hàng đợi đọc theo chỉ số mà còn `push` (BFS, sắp topo: `⟳ head < q.len()`): dùng nhiên liệu; (3) đệ quy trên `n` (tháp Hà Nội) cũng phải ghi `! {io} ↓ n`.
-- **Đệ quy** cần biến thể trên một tham số đếm (ngân sách) giảm ở MỌI cạnh của chu trình (E0703 nếu thiếu):
+- **Đệ quy** luôn cần `↓` (E0703 nếu thiếu): một đại lượng giảm ở MỌI cạnh của chu trình, như `↓ n` (gọi với `n - 1` hay `n / 2`), `↓ a.len()` (gọi với lát con) hay `↓ hi - lo`. Không có đại lượng nào thì thêm tham số đếm:
 ```grit run value=120
 ƒ fact(n: u64, budget: u32) → u64 ! ∅ ↓ budget {
   ⎇ budget == 0u32 ∨ n <= 1u64 { 1u64 } ⇝ { n * fact(n - 1u64, budget - 1u32) }
