@@ -12,7 +12,7 @@
 #![allow(dead_code)]
 use gt_ast::NodeId;
 use gt_mir::*;
-use gt_types::{IntTy, ParamId, Ty, TypesOutput};
+use gt_types::{Glue, IntTy, ParamId, Ty, TypesOutput};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -140,6 +140,8 @@ pub struct Stats {
     pub cell_ops: usize,
     pub moves: usize,
     pub calls: usize,
+    /// số lần chạy thân `drop`
+    pub drops: usize,
 }
 
 pub struct Oracle<'a> {
@@ -151,7 +153,7 @@ pub struct Oracle<'a> {
     /// biến tạm `_t = ■` là CHÍNH ô tĩnh (như thông dịch tham chiếu)
     aliases: BTreeMap<(usize, usize), Loc>,
     /// đối số kiểu cụ thể của từng khung đang chạy và kiểu các local (để thế `Self` khi gọi qua trait, và kiểm `Drop`)
-    envs: Vec<(Vec<ParamId>, Vec<Ty>, &'a [LocalDecl])>,
+    envs: Vec<(Vec<ParamId>, Vec<Ty>, &'a Body)>,
     pending_env: Option<(Vec<ParamId>, Vec<Ty>)>,
     frames: Vec<FrameData>,
     stack: Vec<Frame>,
@@ -249,16 +251,147 @@ impl<'a> Oracle<'a> {
         })
     }
 
-    /// `Drop` của một biến mà kiểu có việc phải làm nhưng giá trị đã chuyển đi hết: nếu codegen chạy glue thì là huỷ hai lần.
-    fn drop_of_moved(&self, place: &Place) -> bool {
-        let (Some(t), Some((_, _, locals))) = (self.types, self.envs.last()) else {
-            return false;
-        };
-        if !place.projection.is_empty() || !t.db.glue_possible() {
-            return false;
+    /// Glue huỷ của một chỗ trong khung đang chạy (`None`: không có việc gì, hoặc không tính được).
+    fn glue_of(&self, place: &Place) -> Option<Glue> {
+        let (t, (_, _, body)) = (self.types?, self.envs.last()?);
+        if !t.db.glue_possible() {
+            return None;
         }
-        let ty = self.sub_env(&locals[place.local.index()].ty);
-        matches!(t.db.drop_glue(&ty), Ok(g) if !g.is_nothing())
+        let ty = self.sub_env(&gt_mir::types::place_ty(body, place)?);
+        match t.db.drop_glue(&ty) {
+            Ok(g) if !g.is_nothing() => Some(g),
+            _ => None,
+        }
+    }
+
+    /// Chạy glue huỷ tại `loc`, theo từng trường: trường đã chuyển đi mà vẫn bị huỷ là huỷ hai lần.
+    fn run_glue(&mut self, loc: &Loc, via: Option<usize>, g: &Glue) -> Result<(), Flow> {
+        let v = self.get(loc)?;
+        if matches!(v, V::Uninit) {
+            return viol(
+                VKind::UseAfterMove,
+                format!(
+                    "huỷ _{}{:?} đã chuyển đi (huỷ hai lần)",
+                    loc.local, loc.path
+                ),
+            );
+        }
+        let sub = |i: Step| {
+            let mut l = loc.clone();
+            l.path.push(i);
+            l
+        };
+        match g {
+            Glue::Nothing | Glue::Buffer(_) => {}
+            Glue::Call(node, inner) => {
+                if Self::has_uninit(&v) {
+                    return viol(VKind::UseAfterMove, "huỷ giá trị đã chuyển đi một phần");
+                }
+                self.access(loc, AK::BorrowUnique, via)?;
+                let loan = self.new_loan(true, loc.clone(), via, false);
+                let mir = self.mir;
+                let Some(cb) = mir.bodies.iter().find(|x| x.node == *node) else {
+                    return bug("drop: không có thân MIR của `drop`");
+                };
+                self.stats.drops += 1;
+                let r = V::Ref(RefV {
+                    loc: loc.clone(),
+                    loan,
+                });
+                match self.run(cb, vec![r]) {
+                    Outcome::Value(_) => {}
+                    Outcome::Abort(k) => return Err(Flow::Abort(k)),
+                    Outcome::Violation(v) => return Err(Flow::Viol(v)),
+                    Outcome::Bug(m) => return Err(Flow::Bug(m)),
+                    Outcome::OutOfFuel => return Err(Flow::Fuel),
+                }
+                self.run_glue(loc, via, inner)?;
+            }
+            Glue::Free(_, inner, _) => {
+                let V::Adt(_, f) = v else {
+                    return bug("drop Owned trên giá trị lạ");
+                };
+                let Some(V::Ref(c)) = f.first().cloned() else {
+                    return bug("drop Owned: thiếu khối");
+                };
+                self.run_glue(&c.loc, Some(c.loan), inner)?;
+                self.access(&c.loc, AK::Dead, Some(c.loan))?;
+                self.dead.insert((c.loc.fid, c.loc.local));
+            }
+            Glue::Wipe(inner) => self.run_glue(&sub(Step::Field(0)), via, inner)?,
+            Glue::Fields(fs) => {
+                for (i, _, fg) in fs {
+                    self.run_glue(&sub(Step::Field(*i as usize)), via, fg)?;
+                }
+            }
+            Glue::Variants(vs) => {
+                let V::Adt(tag, _) = v else {
+                    return bug("drop enum trên giá trị lạ");
+                };
+                if let Some((_, fs)) = vs.iter().find(|(t, _)| *t == tag) {
+                    for (i, _, fg) in fs {
+                        self.run_glue(&sub(Step::Field(*i as usize)), via, fg)?;
+                    }
+                }
+            }
+            Glue::Array(n, _, eg) => {
+                for i in 0..*n as usize {
+                    self.run_glue(&sub(Step::Index(i)), via, eg)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Giá trị còn phần phải huỷ mà chưa huỷ (và chưa chuyển đi) không.
+    fn pending_drop(v: &V, g: &Glue) -> bool {
+        let field = |v: &V, i: u32| match v {
+            V::Tuple(x) | V::Adt(_, x) => x.get(i as usize).cloned().unwrap_or(V::Uninit),
+            _ => V::Uninit,
+        };
+        match (g, v) {
+            (Glue::Nothing | Glue::Buffer(_), _) | (_, V::Uninit) => false,
+            (Glue::Call(..) | Glue::Free(..), _) => true,
+            (Glue::Wipe(inner), v) => Self::pending_drop(&field(v, 0), inner),
+            (Glue::Fields(fs), v) => fs
+                .iter()
+                .any(|(i, _, g)| Self::pending_drop(&field(v, *i), g)),
+            (Glue::Variants(vs), v @ V::Adt(tag, _)) => vs.iter().any(|(t, fs)| {
+                t == tag
+                    && fs
+                        .iter()
+                        .any(|(i, _, g)| Self::pending_drop(&field(v, *i), g))
+            }),
+            (Glue::Variants(_), _) => false,
+            (Glue::Array(_, _, g), V::Array(x)) => x.iter().any(|v| Self::pending_drop(v, g)),
+            (Glue::Array(..), _) => false,
+        }
+    }
+
+    /// Biến cục bộ sắp chết (hay bị gán đè) mà còn phải huỷ: rò, drop bị bỏ sót.
+    fn check_not_leaked(&self, place: &Place, what: &str) -> Result<(), Flow> {
+        let Some(g) = self.glue_of(place) else {
+            return Ok(());
+        };
+        let fid = self.top();
+        let mut v = &self.frames[fid].locals[place.local.index()];
+        for e in &place.projection {
+            match (e, v) {
+                (PlaceElem::Field(i, _), V::Tuple(x) | V::Adt(_, x)) => {
+                    v = &x[*i as usize];
+                }
+                (PlaceElem::Downcast(_), _) => {}
+                // qua `*`/`[i]`: không xét
+                _ => return Ok(()),
+            }
+        }
+        if Self::pending_drop(v, &g) {
+            return viol(
+                VKind::UseAfterMove,
+                format!("{what} _{} khi chưa huỷ (bỏ sót drop)", place.local.index()),
+            );
+        }
+        Ok(())
     }
 
     fn static_loc(&mut self, node: NodeId) -> Result<Option<Loc>, Flow> {
@@ -309,8 +442,20 @@ impl<'a> Oracle<'a> {
         self.frames.push(FrameData { locals });
         self.stack.push(Frame { fid });
         let (ps, tys) = self.pending_env.take().unwrap_or_default();
-        self.envs.push((ps, tys, &b.locals));
-        let r = self.exec(b);
+        self.envs.push((ps, tys, b));
+        let mut r = self.exec(b);
+        if matches!(r, Flow::Ret) {
+            for l in 1..b.locals.len() {
+                let p = Place {
+                    local: Local(l as u32),
+                    projection: Vec::new(),
+                };
+                if let Err(e) = self.check_not_leaked(&p, "hết khung") {
+                    r = e;
+                    break;
+                }
+            }
+        }
         self.envs.pop();
         let ret = self.frames[fid].locals[0].clone();
         let mut end = Ok(());
@@ -724,14 +869,13 @@ impl<'a> Oracle<'a> {
             TerminatorKind::Unreachable => return bug(format!("tới `unreachable` ở bb{}", cur.0)),
             TerminatorKind::Drop { place, target } => {
                 let (loc, via) = self.resolve(place)?;
-                // Drop của chỗ đã move hết là no-op
-                if matches!(self.get(&loc), Ok(v) if !matches!(v, V::Uninit)) {
+                if let Some(g) = self.glue_of(place) {
+                    self.run_glue(&loc, via, &g)?;
                     self.access(&loc, AK::Dead, via)?;
-                } else if self.drop_of_moved(place) {
-                    return viol(
-                        VKind::UseAfterMove,
-                        format!("huỷ _{} đã chuyển đi (huỷ hai lần)", loc.local),
-                    );
+                    self.set(&loc, V::Uninit)?;
+                } else if matches!(self.get(&loc), Ok(v) if !matches!(v, V::Uninit)) {
+                    // Drop của chỗ không có glue: chỉ là điểm chết của khoản vay
+                    self.access(&loc, AK::Dead, via)?;
                 }
                 *cur = *target;
             }
@@ -1155,6 +1299,9 @@ impl<'a> Oracle<'a> {
                     }
                 }
                 let v = self.rvalue(rv)?;
+                if !p.projection.iter().any(|e| matches!(e, PlaceElem::Deref)) {
+                    self.check_not_leaked(p, "gán đè")?;
+                }
                 self.write_place(p, v)
             }
             StatementKind::StorageLive(l) => {
@@ -1173,6 +1320,13 @@ impl<'a> Oracle<'a> {
                     path: vec![],
                 };
                 self.access(&loc, AK::Dead, None)?;
+                self.check_not_leaked(
+                    &Place {
+                        local: *l,
+                        projection: Vec::new(),
+                    },
+                    "hết phạm vi",
+                )?;
                 self.dead.insert((f, l.index()));
                 self.frames[f].locals[l.index()] = V::Uninit;
                 Ok(())

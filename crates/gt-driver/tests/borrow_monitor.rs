@@ -67,7 +67,7 @@ fn accepted_programs_run_clean_under_the_borrow_monitor() {
             .with_types(&art.types)
             .call_key(&key, Vec::new())
         {
-            Outcome::Value(_) => "sạch".to_string(),
+            Outcome::Value(v) => format!("sạch {v:?}"),
             Outcome::Abort(k) => format!("abort {k}"),
             Outcome::Violation(v) => format!("VIPHAM {} {}", v.kind.code(), v.msg),
             Outcome::Bug(m) => format!("ngoài-phạm-vi {m}"),
