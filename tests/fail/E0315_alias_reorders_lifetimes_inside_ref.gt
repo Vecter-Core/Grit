@@ -1,0 +1,6 @@
+// expect: fail E0315
+// note: Bí danh đảo lifetime nằm sau &: chữ ký vùng đọc theo thứ tự khai báo.
+▢ P<'a, 'b> { a: &'a u32, b: &'b u32 }
+≡ Sw<'a, 'b> ≔ P<'b, 'a>;
+ƒ f<'x, 'y>(p: &Sw<'x, 'y>) ! ∅ { }
+ƒ main() ! ∅ { }

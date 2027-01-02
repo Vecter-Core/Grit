@@ -11,6 +11,7 @@
 mod copy_check;
 mod flag_exit;
 mod havoc;
+pub mod rec_check;
 mod saturate;
 mod scaled;
 mod split;
@@ -3353,8 +3354,26 @@ pub fn check_termination_with(
             format!("không chứng minh được lời gọi đệ quy làm biến thể `↓` giảm nghiêm ngặt và vẫn ≥ 0; trong đệ quy tương hỗ, lời gọi giữ nguyên biến thể chỉ được khi không tạo thành chu trình toàn lời gọi giữ nguyên{hint}"),
         ));
     }
+    // ADR-M8-47: bộ soát độc lập của đệ quy. Chỉ chạy khi luật đã nhận cả chương trình, nên chỉ có thể từ chối thêm.
+    let mut report = bag.finish();
+    if report.diagnostics.is_empty() {
+        let mut more = Diagnostics::new(LIMIT);
+        for u in rec_check::unconfirmed(t, m, &info) {
+            more.push(mk(
+                t,
+                "E0702",
+                u.node,
+                Span::new(u.span.0, u.span.1.max(u.span.0)),
+                format!(
+                    "bộ soát đệ quy độc lập (ADR-M8-47) không xác nhận được lời gọi này dừng: {}",
+                    u.why
+                ),
+            ));
+        }
+        report = more.finish();
+    }
     TermOutput {
-        report: bag.finish(),
+        report,
         per_body,
         loops_checked: loop_nodes.len(),
         loops_proved: proved,

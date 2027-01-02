@@ -244,6 +244,11 @@ fn load(path: &str) -> Result<Vec<SourceInput>, String> {
         }
         files.sort();
         if files.is_empty() {
+            if p.join("rig.toml").is_file() {
+                return Err(format!(
+                    "thư mục {path} là một gói (có rig.toml) và `gritc check` chỉ đọc tệp .gt nằm ngay trong thư mục, nên CHƯA kiểm gì: chạy `rig check` trong thư mục đó"
+                ));
+            }
             return Err(format!("thư mục {path} không có tệp .gt"));
         }
         files.iter().map(|q| read(q)).collect()

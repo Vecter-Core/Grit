@@ -1,0 +1,6 @@
+// expect: fail E0311
+// note: ADR-023 §13: lifetime trong đầu đề impl trait không được lặp.
+⊏ Tr { ƒ t(&self) → u32 ! ∅; }
+▢ H<'a, 'b> { r: &'a u32, s: &'b u32 }
+⊐<'a> Tr for H<'a, 'a> { ƒ t(&self) → u32 ! ∅ { 1 } }
+ƒ main() ! ∅ { }

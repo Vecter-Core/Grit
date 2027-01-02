@@ -1,0 +1,6 @@
+// expect: fail E0301
+// note: Bí danh nhận thừa đối số kiểu.
+▢ W<T> { v: T }
+≡ A<T> ≔ W<T>;
+ƒ f(x: A<u32, u32>) ! ∅ { }
+ƒ main() ! ∅ { }

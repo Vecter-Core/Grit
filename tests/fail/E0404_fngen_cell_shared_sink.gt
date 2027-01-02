@@ -1,0 +1,12 @@
+// expect: fail E0404
+// note: ADR-023 §14: &Cell nhận được tham chiếu qua &, nên tham chiếu riêng cùng kiểu của kiểu hàm chảy vào được.
+ƒ cset<T: Copy>(c: &Cell<T>, v: T) ! ∅ { c.set(v); }
+ƒ run<Q>(q: Q, f: ƒ(Q, Option<&i32>) ! ∅) ! ∅ { x: i32 ≔ 41; f(q, Option::Some(&x)); }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ {
+  a: i32 ≔ 1;
+  o: Cell<Option<&i32>> ≔ Cell::new(Option::Some(&a));
+  run(&o, cset);
+  c ≔ clob(7);
+  ⌥ o.get() { Option::Some(r) ↦ *r, Option::None ↦ 0 }
+}

@@ -856,6 +856,72 @@ crates/gt-term/src/step_check.rs	729	_ =>	AN TOÀN		không nhận ra dạng ph�
 crates/gt-term/src/step_check.rs	756	is_some_and	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	&& t.fn_keys.get(node).is_some_and(|k| k == "$prelude::bnot")
 crates/gt-term/src/step_check.rs	759	_ =>	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	_ => false,
 crates/gt-term/src/step_check.rs	852	_ =>	AN TOÀN		không nhận ra dạng phủ định thì không thêm chặn dưới, hoặc bộ soát trả false (bảo thủ)	_ => false,
+crates/gt-term/src/rec_check.rs	107	is_some_and	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	.is_some_and(|r| r.trait_def == trait_def)
+crates/gt-term/src/rec_check.rs	178	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => ty.clone(),
+crates/gt-term/src/rec_check.rs	199	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => pattern == actual,
+crates/gt-term/src/rec_check.rs	204	unwrap_or	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	let max = |v: &[Ty]| v.iter().map(depth).max().unwrap_or(0);
+crates/gt-term/src/rec_check.rs	209	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => 0,
+crates/gt-term/src/rec_check.rs	219	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => false,
+crates/gt-term/src/rec_check.rs	247	is_some_and	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	.is_some_and(|r| r.trait_def == trait_def)
+crates/gt-term/src/rec_check.rs	286	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => {}
+crates/gt-term/src/rec_check.rs	364	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => continue,
+crates/gt-term/src/rec_check.rs	585	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => 128,
+crates/gt-term/src/rec_check.rs	613	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => return None,
+crates/gt-term/src/rec_check.rs	628	unwrap_or	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	Lin::var(u32::try_from(self.bounds.len() - 1).unwrap_or(u32::MAX))
+crates/gt-term/src/rec_check.rs	646	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => Val::Other,
+crates/gt-term/src/rec_check.rs	660	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,
+crates/gt-term/src/rec_check.rs	728	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => {}
+crates/gt-term/src/rec_check.rs	801	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => self.syms.fresh(ty.as_ref()),
+crates/gt-term/src/rec_check.rs	804	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => self.syms.fresh(ty.as_ref()),
+crates/gt-term/src/rec_check.rs	860	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,
+crates/gt-term/src/rec_check.rs	870	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => self.syms.fresh(dest),
+crates/gt-term/src/rec_check.rs	883	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => {
+crates/gt-term/src/rec_check.rs	910	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => self.syms.fresh(dest),
+crates/gt-term/src/rec_check.rs	942	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => self.syms.fresh(dest),
+crates/gt-term/src/rec_check.rs	946	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => self.syms.fresh(dest),
+crates/gt-term/src/rec_check.rs	951	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => self.syms.fresh(dest),
+crates/gt-term/src/rec_check.rs	954	unwrap_or	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	Val::Seq(Lin::num(i128::try_from(os.len()).unwrap_or(0)))
+crates/gt-term/src/rec_check.rs	985	ok()?	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	let n = i128::try_from(gt_types::int_literal_value(text)?.0).ok()?;
+crates/gt-term/src/rec_check.rs	990	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,
+crates/gt-term/src/rec_check.rs	1010	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,
+crates/gt-term/src/rec_check.rs	1022	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,
+crates/gt-term/src/rec_check.rs	1024	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,
+crates/gt-term/src/rec_check.rs	1034	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,
+crates/gt-term/src/rec_check.rs	1049	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => Cond::Unknown,
+crates/gt-term/src/rec_check.rs	1066	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => Cond::Unknown,
+crates/gt-term/src/rec_check.rs	1069	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => Cond::Unknown,
+crates/gt-term/src/rec_check.rs	1080	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,
+crates/gt-term/src/rec_check.rs	1085	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,
+crates/gt-term/src/rec_check.rs	1097	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,
+crates/gt-term/src/rec_check.rs	1100	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,
+crates/gt-term/src/rec_check.rs	1168	is_some_and	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	.is_some_and(|k| k.starts_with("$prelude::[") && k.ends_with("]::len"));
+crates/gt-term/src/rec_check.rs	1182	is_some_and	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	.is_some_and(|d| !d.mutable);
+crates/gt-term/src/rec_check.rs	1184	unwrap_or	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	map.insert(u32::try_from(i).unwrap_or(0), v.clone());
+crates/gt-term/src/rec_check.rs	1187	unwrap_or	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	map.insert(u32::try_from(cp.arg_count).unwrap_or(0), out.clone());
+crates/gt-term/src/rec_check.rs	1268	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => Cond::Unknown,
+crates/gt-term/src/rec_check.rs	1322	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,
+crates/gt-term/src/rec_check.rs	1375	unwrap_or	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	self.order.get(start).copied().unwrap_or(0),
+crates/gt-term/src/rec_check.rs	1398	is_none_or	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	.is_some_and(|h| self.loops.get(&h).is_none_or(|l| !l.contains(&y)))
+crates/gt-term/src/rec_check.rs	1398	is_some_and	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	.is_some_and(|h| self.loops.get(&h).is_none_or(|l| !l.contains(&y)))
+crates/gt-term/src/rec_check.rs	1403	unwrap_or	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	.entry(self.order.get(y).copied().unwrap_or(0))
+crates/gt-term/src/rec_check.rs	1429	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => {}
+crates/gt-term/src/rec_check.rs	1446	unwrap_or	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	.map(|i| Local(u32::try_from(i).unwrap_or(0)))
+crates/gt-term/src/rec_check.rs	1464	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => {}
+crates/gt-term/src/rec_check.rs	1515	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,
+crates/gt-term/src/rec_check.rs	1524	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => Cond::Unknown,
+crates/gt-term/src/rec_check.rs	1549	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => {}
+crates/gt-term/src/rec_check.rs	1565	is_some_and	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	.is_some_and(|s| s.effects.iter().any(|e| e == "div"))
+crates/gt-term/src/rec_check.rs	1618	ok()?	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	LocalKind::Arg(Some(name)) => Some((name.as_str(), Local(u32::try_from(i).ok()?))),
+crates/gt-term/src/rec_check.rs	1619	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,
+crates/gt-term/src/rec_check.rs	1674	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,
+crates/gt-term/src/rec_check.rs	1699	unwrap_or	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	let l = Local(u32::try_from(i).unwrap_or(0));
+crates/gt-term/src/rec_check.rs	1710	unwrap_or	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	.map(|(i, v)| (u32::try_from(i + 1).unwrap_or(0), v.clone()))
+crates/gt-term/src/rec_solve.rs	29	_ =>	AN TOÀN		bộ giải bỏ giả thiết hoặc không giới hạn ẩn: yếu đi, chỉ khó chứng minh vô nghiệm hơn; nhánh False cho 0 trường hợp đúng nghĩa	_ => one(Vec::new()),
+crates/gt-term/src/rec_solve.rs	81	_ =>	AN TOÀN		bộ giải bỏ giả thiết hoặc không giới hạn ẩn: yếu đi, chỉ khó chứng minh vô nghiệm hơn; nhánh False cho 0 trường hợp đúng nghĩa	_ => splits.push(k),
+crates/gt-term/src/rec_solve.rs	95	unwrap_or	AN TOÀN		bộ giải bỏ giả thiết hoặc không giới hạn ẩn: yếu đi, chỉ khó chứng minh vô nghiệm hơn; nhánh False cho 0 trường hợp đúng nghĩa	i128::try_from(a).unwrap_or(1)
+crates/gt-term/src/rec_solve.rs	114	unwrap_or	AN TOÀN		bộ giải bỏ giả thiết hoặc không giới hạn ẩn: yếu đi, chỉ khó chứng minh vô nghiệm hơn; nhánh False cho 0 trường hợp đúng nghĩa	let (lo, hi) = bounds.get(*v as usize).copied().unwrap_or((None, None));
+crates/gt-term/src/rec_check.rs	839	_ =>	AN TOÀN		bộ soát đệ quy: hằng không tính được là ẩn mới không biết gì, chỉ làm khó chứng minh hơn	_ => self.syms.fresh(Some(ty)),
+crates/gt-term/src/rec_check.rs	1703	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,
 crates/gt-types/src/check/mod.rs	546	_ =>	AN TOÀN		chỉ chọn cách viết tên kiểu trong câu E0301; lỗi vẫn được báo, không đổi phán quyết	_ => format!("`{s}`"),
 crates/gt-types/src/check/call.rs	803	_ =>	AN TOÀN		chỉ chọn câu chữ của lỗi E0308 đã được báo (mượn duy nhất qua tham chiếu chỉ đọc hay thiếu μ); không đổi phán quyết	_ => self.shared_ref_on_path(base),
 crates/gt-term/src/explain.rs	97	is_some_and	AN TOÀN		chỉ sinh câu giải thích trong thông báo lỗi, không đổi nhận hay bác	.is_some_and(|d| d.kind == LocalKind::Temp || !d.mutable) =>
@@ -913,7 +979,12 @@ crates/gt-term/src/step_check.rs	724	_ =>	AN TOÀN		bộ soát ADR-M8-43: số l
 crates/gt-term/src/step_check.rs	743	unwrap_or	AN TOÀN		bộ soát ADR-M8-43: số lần ghi chưa có là 0 đúng nghĩa; toán hạng không phải bản chép giữ nguyên biến tạm, khác a nên không được nhận (FB-LOWBIT-3)	Some(Some((s, seen))) => (count.get(s).copied().unwrap_or(0) == *seen).then_some(*s),
 crates/gt-term/src/step_check.rs	744	_ =>	AN TOÀN		bộ soát ADR-M8-43: số lần ghi chưa có là 0 đúng nghĩa; toán hạng không phải bản chép giữ nguyên biến tạm, khác a nên không được nhận (FB-LOWBIT-3)	_ => Some(l),
 crates/gt-term/src/step_check.rs	765	_ =>	AN TOÀN		bộ soát ADR-M8-43: số lần ghi chưa có là 0 đúng nghĩa; toán hạng không phải bản chép giữ nguyên biến tạm, khác a nên không được nhận (FB-LOWBIT-3)	_ => None,
+crates/gt-term/src/rec_check.rs	1076	unwrap_or	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	.unwrap_or(u64::MAX)
+crates/gt-term/src/rec_check.rs	1812	unwrap_or	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	.map(|i| Local(u32::try_from(i).unwrap_or(0)))
+crates/gt-term/src/rec_check.rs	1818	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => match (walk(&every), first) {
+crates/gt-term/src/rec_solve.rs	109	unwrap_or	AN TOÀN		bộ giải bỏ giả thiết hoặc không giới hạn ẩn: yếu đi, chỉ khó chứng minh vô nghiệm hơn; nhánh False cho 0 trường hợp đúng nghĩa	let n = u64::try_from(n).unwrap_or(u64::MAX).saturating_add(1);
 crates/gt-term/src/step_check_bit_faults.rs	123	_ =>	AN TOÀN		Mã test tiêm lỗi bộ soát: không quyết định phán quyết.	_ => {}
 crates/gt-term/src/step_check_bit_faults.rs	203	is_some_and	AN TOÀN		Mã test tiêm lỗi bộ soát: không quyết định phán quyết.	.is_some_and(|x| x.kind.successors().contains(&BasicBlock(call as u32)))
 crates/gt-term/src/step_check_bit_faults.rs	215	_ =>	AN TOÀN		Mã test tiêm lỗi bộ soát: không quyết định phán quyết.	_ => false,
 crates/gt-term/src/step_check_bit_faults.rs	231	_ =>	AN TOÀN		Mã test tiêm lỗi bộ soát: không quyết định phán quyết.	_ => None,
+crates/gt-term/src/rec_check.rs	1850	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => None,

@@ -1,0 +1,15 @@
+// expect: fail E0404
+// note: ADR-023 §14: tham chiếu riêng nằm trong struct có lifetime (Wr) chảy vào Cell<Wr>.
+▢ Wr<'a> { r: &'a i32 }
+⊐<'a> Copy for Wr<'a> {}
+ƒ cset<T: Copy>(c: &Cell<T>, v: T) ! ∅ { c.set(v); }
+ƒ run<Q>(q: Q, f: ƒ(Q, Wr) ! ∅) ! ∅ { x: i32 ≔ 41; f(q, Wr { r: &x }); }
+ƒ clob(n: i32) → i32 ! ∅ { a: [i32; 64] ≔ [n; 64]; a[3] }
+ƒ main() → i32 ! ∅ {
+  a: i32 ≔ 1;
+  o: Cell<Wr> ≔ Cell::new(Wr { r: &a });
+  run(&o, cset);
+  c ≔ clob(7);
+  w ≔ o.get();
+  *w.r
+}

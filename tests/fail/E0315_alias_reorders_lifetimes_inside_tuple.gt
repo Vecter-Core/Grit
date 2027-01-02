@@ -1,0 +1,6 @@
+// expect: fail E0315
+// note: Bí danh đảo lifetime nằm trong tuple.
+▢ P<'a, 'b> { a: &'a u32, b: &'b u32 }
+≡ Sw<'a, 'b> ≔ P<'b, 'a>;
+ƒ f<'x, 'y>(p: (Sw<'x, 'y>, u32)) ! ∅ { }
+ƒ main() ! ∅ { }

@@ -1,0 +1,6 @@
+// expect: fail E0315
+// note: Bí danh đảo lifetime làm trường của biến thể.
+▢ P<'a, 'b> { a: &'a u32, b: &'b u32 }
+≡ Sw<'a, 'b> ≔ P<'b, 'a>;
+⊔ E<'x, 'y> { V(Sw<'x, 'y>), N }
+ƒ main() ! ∅ { }
