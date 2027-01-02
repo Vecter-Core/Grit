@@ -1095,6 +1095,10 @@ pub(crate) fn only_expands_saturating(old: &Body, new: &Body) -> bool {
 }
 
 #[cfg(test)]
+#[path = "step_check_bit_faults.rs"]
+mod bit_faults;
+
+#[cfg(test)]
 mod tests {
     use super::{forgets_after_calls, only_bounds_products, only_expands_saturating};
     use crate::copy_check::common;

@@ -983,3 +983,7 @@ crates/gt-term/src/rec_check.rs	1076	unwrap_or	AN TOÀN		bộ soát đệ quy ch
 crates/gt-term/src/rec_check.rs	1812	unwrap_or	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	.map(|i| Local(u32::try_from(i).unwrap_or(0)))
 crates/gt-term/src/rec_check.rs	1818	_ =>	AN TOÀN		bộ soát đệ quy chỉ từ chối thêm; mặc định này là "không biết" hoặc chỉ số hợp lệ nên không thể làm bộ soát tin hơn	_ => match (walk(&every), first) {
 crates/gt-term/src/rec_solve.rs	109	unwrap_or	AN TOÀN		bộ giải bỏ giả thiết hoặc không giới hạn ẩn: yếu đi, chỉ khó chứng minh vô nghiệm hơn; nhánh False cho 0 trường hợp đúng nghĩa	let n = u64::try_from(n).unwrap_or(u64::MAX).saturating_add(1);
+crates/gt-term/src/step_check_bit_faults.rs	123	_ =>	AN TOÀN		Mã test tiêm lỗi bộ soát: không quyết định phán quyết.	_ => {}
+crates/gt-term/src/step_check_bit_faults.rs	203	is_some_and	AN TOÀN		Mã test tiêm lỗi bộ soát: không quyết định phán quyết.	.is_some_and(|x| x.kind.successors().contains(&BasicBlock(call as u32)))
+crates/gt-term/src/step_check_bit_faults.rs	215	_ =>	AN TOÀN		Mã test tiêm lỗi bộ soát: không quyết định phán quyết.	_ => false,
+crates/gt-term/src/step_check_bit_faults.rs	231	_ =>	AN TOÀN		Mã test tiêm lỗi bộ soát: không quyết định phán quyết.	_ => None,
