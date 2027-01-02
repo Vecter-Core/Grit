@@ -2066,3 +2066,5 @@ Sửa (`gt-term/bits.rs`, `gt-term/step_check.rs`): `c` không bị gán, không
 Gốc: cả luật lẫn bộ soát lần biến tạm về biến nguồn mà không hỏi biến nguồn có bị ghi sau lúc chép không, rồi đọc phép gán cuối của biến nguồn.
 Sửa (`gt-term/bits.rs`, `gt-term/step_check.rs`): chỉ lần về khi không có phép ghi nào vào biến nguồn (gán hay đích lời gọi) sau lúc chép; bộ soát tự làm bằng cách đếm số lần ghi. Test: `gt-term/tests/bit_steps.rs`; tắt riêng một bên thì bên kia vẫn chặn.
 Vì sao FB-LOWBIT-1..3 lọt: bộ soát được viết lại đúng giả định của luật ("giá trị biến = câu gán tìm thấy trong hai khối"), và bộ sinh chương trình chỉ đổi biến bằng câu lệnh đứng riêng, không bao giờ trong lúc tính đối số.
+
+Oracle cho cả FB-LOWBIT-1..3: `gt-term/tests/lowbit_oracle.rs` (`GT_LOWBIT_PROGRAMS`, mặc định 1500): chương trình được nhận phải dừng khi thông dịch. Tắt riêng bản sửa của 1, 2 hay 3 thì oracle đỏ.

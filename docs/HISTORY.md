@@ -1500,3 +1500,8 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 ## 2027-01-02 — test tiêm lỗi cho bộ soát phép bit (ADR-M8-41, ADR-M8-43)
 - `step_check::bit_faults`: mọi chỗ hỏng một điểm trong bản viết lại (`shr`, `band`, bit thấp nhất dạng `0 -% a` và `bnot(a) +% 1`) đều bị bác; sửa đổi ở thân gốc làm chặn dưới hết đúng (ghi `a`, ghi hay mượn số đối, đổi phép, đổi hằng, đổi biến) cũng bị bác.
 - `main` `a0d9dba5` (PR 102 đã gộp, FB-LOWBIT-3): mẫu tái hiện FB-LOWBIT-2/3 bị bác; fuzz ghi biến trong đối số 800 ca tại máy và 40000 ca VPS (đầu `48b858f2`, 8330 được nhận) không ca treo.
+
+## 2027-01-02 — oracle cho bước bit thấp nhất (FB-LOWBIT-1..3)
+- `gt-term/tests/lowbit_oracle.rs`: 1500 chương trình mặc định, 285 được nhận và đều dừng; tắt từng bản sửa FB-LOWBIT-1, 2, 3 thì oracle đỏ (bản nháp đầu không chạm FB-LOWBIT-2, đã thêm dạng `μk ≔ bnot(a)`).
+- VPS đợt 68 (`48b858f2`): đột biến `drain_check.rs` (`tools/mut.py`, tự động, bộ nhanh) 206 = 109 bị giết, 84 sống, 13 không hợp lệ; con sống CHƯA PHÂN LOẠI.
+- VPS đợt 69 (`48feab4c` so `e70b2e71`): 3584 lượt `check --json`, khác chỉ lời báo ở 10 tệp, 0 đổi mã thoát/mã lỗi; fuzz vòng lồng 40000, không ca treo.
