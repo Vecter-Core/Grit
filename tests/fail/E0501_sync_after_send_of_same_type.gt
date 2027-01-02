@@ -1,0 +1,8 @@
+// expect: fail E0501
+// note: `Q` được xét `Send` bên trong `Mutex` trước; câu trả lời đó không được dùng lại cho `Sync` (`Cell` là Send nhưng không Sync)
+ƒ syn<A: Sync>(a: &A) ! ∅ { }
+▢ L { }
+▢ Q { c: Cell<u32> }
+▢ P { m: Mutex<Q, L>, c: Q }
+ƒ f(p: &P) ! ∅ { syn(p); }
+ƒ main() ! ∅ { }

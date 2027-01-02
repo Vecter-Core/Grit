@@ -278,3 +278,13 @@ fn says_nothing_of(out: &gt_types::TypesOutput, part: &str) {
         show(out)
     );
 }
+
+#[test]
+fn a_method_hidden_by_an_impl_bound_names_the_bound() {
+    let src = "⊏ Show { ƒ show(&self) → u64 ! ∅; }\n▢ P<T> { v: T }\n⊐ <T: Show> P<T> { ƒ get(&self) → u64 ! ∅ { self.v.show() } }\nƒ f() → u64 ! ∅ { p ≔ P { v: 1u64 }; p.get() }\n";
+    says(
+        src,
+        "E0309",
+        &["`u64` không thoả ràng buộc `main::Show`", "`get`"],
+    );
+}

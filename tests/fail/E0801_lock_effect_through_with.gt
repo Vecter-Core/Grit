@@ -1,0 +1,14 @@
+// expect: fail E0801
+// note: `lock(Top)` của hàm truyền vào `with` là hiệu ứng của người gọi; chỉ `spawn` (detach) mới bỏ `lock` (bỏ vế đó thì thứ tự khoá bị giấu)
+#level("10")
+▢ Lo { }
+#level("5")
+▢ Hi { }
+#level("20")
+▢ Top { }
+■ LO: Mutex<u32, Lo> ≔ Mutex::new(0u32);
+■ TOP: Mutex<u32, Top> ≔ Mutex::new(0u32);
+ƒ inner(v: &!u32, n: u32) → u32 ! ∅ { *v }
+ƒ body(v: &!u32, n: u32) → u32 ! {lock(Top)} { TOP.with(inner, 0u32) }
+ƒ go() → u32 ! {lock(Lo)} { LO.with(body, 0u32) }
+ƒ main() ! ∅ { }

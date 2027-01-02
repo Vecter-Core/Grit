@@ -1103,3 +1103,28 @@ viết thẳng phép so sánh vào điều kiện, hoặc thêm một cận đ�
 ƒ on(x: u32) → bool ! ∅ { x < 8u32 } ƒ f() ! ∅ { μx ≔ 0u32; ⟳ on(x) { x ← x + 1u32; } }
 --- fix
 ƒ on(x: u32) → bool ! ∅ { x < 8u32 } ƒ f() ! ∅ { μx ≔ 0u32; μleft ≔ 100u32; ⟳ left > 0u32 ∧ on(x) ↓ left { left ← left - 1u32; x ← x + 1u32; } }
+=== unmet_impl_bound
+không gọi được `get`: kiểu `u64` không thoả ràng buộc
+--- bad
+⊏ Show { ƒ show(&self) → u64 ! ∅; }
+▢ P<T> { v: T }
+⊐ <T: Show> P<T> { ƒ get(&self) → u64 ! ∅ { self.v.show() } }
+ƒ f() → u64 ! ∅ { p ≔ P { v: 1u64 }; p.get() }
+--- fix
+⊏ Show { ƒ show(&self) → u64 ! ∅; }
+⊐ Show for u64 { ƒ show(&self) → u64 ! ∅ { *self } }
+▢ P<T> { v: T }
+⊐ <T: Show> P<T> { ƒ get(&self) → u64 ! ∅ { self.v.show() } }
+ƒ f() → u64 ! ∅ { p ≔ P { v: 1u64 }; p.get() }
+=== rec_len_lost
+Nhận độ dài làm tham số `n: usize`
+--- bad
+ƒ f(a: &![u64], k: usize) ! ∅ ↓ a.len() - k { ⎇ k >= a.len() { ⏎; } a[k] ← 0u64; f(a, k + 1usize); }
+--- fix
+ƒ f(a: &![u64], n: usize, k: usize) ! ∅ ↓ n - k { ⎇ k >= n { ⏎; } a[k] ← 0u64; f(a, n, k + 1usize); }
+=== rec_both_halves
+Đặt điều kiện đó ngay trước lời gọi, ví dụ `⎇ j < a.len() { f(a, j) }`
+--- bad
+ƒ f(a: &[u64], i: usize) ! ∅ ↓ a.len() - i { ⎇ i < a.len() { f(a, i + i + 1usize); } }
+--- fix
+ƒ f(a: &[u64], i: usize) ! ∅ ↓ a.len() - i { ⎇ i < a.len() { j ≔ i + i + 1usize; ⎇ j < a.len() { f(a, j); } } }

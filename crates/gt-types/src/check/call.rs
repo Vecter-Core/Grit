@@ -46,6 +46,19 @@ impl<'e, 'a> Checker<'e, 'a> {
         });
     }
 
+    /// Lời cho ràng buộc `ty: trait_def` không thoả.
+    pub(crate) fn unmet_bound(&mut self, ty: &Ty, trait_def: DefId) -> String {
+        let s = self.show(ty);
+        let path = &self.env.defs()[trait_def.index()].path;
+        let tn = path.strip_prefix("$prelude::").unwrap_or(path).to_string();
+        let hint = if tn == "Ord" && matches!(ty, Ty::Int(_) | Ty::Char | Ty::Bool) {
+            "; impl `Ord` cho kiểu này nằm trong gói `std`: dựng bằng `rig` (`rig new`, rồi `rig run`)"
+        } else {
+            ""
+        };
+        format!("kiểu `{s}` không thoả ràng buộc `{tn}` (không có impl){hint}")
+    }
+
     pub(crate) fn path_value(&mut self, e: &Expr, p: &Path, expect: Option<&Ty>) -> Ty {
         let Some(res) = self.env.res.uses.get(&p.id).cloned() else {
             return Ty::Err;
@@ -776,7 +789,19 @@ impl<'e, 'a> Checker<'e, 'a> {
                 } else {
                     "E0309"
                 };
-                let msg = self.name_receiver(msg, &bt, &name.name);
+                let unmet = if code == "E0309" {
+                    self.env
+                        .unmet_impl_bound(&mut self.infer, &bt, &name.name, &scope)
+                } else {
+                    None
+                };
+                let msg = match unmet {
+                    Some((ty, tr)) => {
+                        let why = self.unmet_bound(&ty, tr);
+                        format!("không gọi được `{}`: {why}", name.name)
+                    }
+                    None => self.name_receiver(msg, &bt, &name.name),
+                };
                 self.err(code, name.id, name.span, msg);
                 for a in args {
                     let _ = self.expr(a, None);

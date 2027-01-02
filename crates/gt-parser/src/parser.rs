@@ -1141,6 +1141,14 @@ impl Parser {
             ParamKind::SelfParam(sk)
         } else {
             let mutable = self.eat(&TokenKind::KwMut);
+            if mutable && first && self.in_assoc && self.at(&TokenKind::KwSelfKw) {
+                let span = self.span_here();
+                return Err(self.error_at(
+                    span,
+                    "`μself` không viết được: khai `self` rồi trong thân gán `μb ≔ self;` và sửa `b`"
+                        .to_string(),
+                ));
+            }
             let name = self.parse_ident("tên tham số")?;
             self.expect(&TokenKind::Colon, "`:`")?;
             let ty = self.parse_type()?;

@@ -2185,3 +2185,11 @@ trả về đều rút hoặc đã biết `v` rỗng). Hàm bọc quanh `len` (`
 prelude không làm dài (có test chạy thật). KHÔNG soát: `v` có rỗng hay không lúc gọi một hàm rút, và `len − k` có dùng độ dài cũ không.
 **Đo:** 1.806 thân vòng ghép: nhận 168 (bằng trước khi thêm bộ soát), không cái nào chạy mãi. Cài 5 lỗi vào luật (coi `push` vô hại, một đường
 đạt là đủ, hàm lạ vô hại, ghi đè không thấy, hàm "có đổi" coi là "đã rút"): có bộ soát 0 vòng chạy mãi được nhận; tắt bộ soát 24 đến 93.
+
+## ADR-M8-46: lời nhắc E0702 ở lời gọi đệ quy nói đúng nguyên nhân hay gặp (chỉ đổi thông báo)
+
+Bối cảnh: khảo sát 30 hàm đệ quy (2027-01-01): mọi lần bị bác đều nhận cùng một câu, không nói phải sửa gì. Hai nguyên nhân hay gặp: (a) `↓` dùng `a.len()` của `a: &![T]` mà hàm ghi qua `a`, nên độ dài bị quên (họ ADR-M8-18, cần sửa `analysis.rs`, chưa làm); (b) `↓` là một hiệu và lời gọi không được chặn, nên không chứng minh được biến thể của lời gọi ≥ 0.
+
+Quyết định: thêm một lời nhắc theo hình dạng, trong `gt-term`: (a) khi biến thể của hàm gọi chứa `len` của một tham số `&!` mà thân mượn `&!`; (b) ngược lại, khi biến thể có phép trừ. Không đổi nghĩa vụ, không đổi phán quyết. Vì không có luật nhận mới nên không thêm bộ soát.
+
+Kiểm: `crates/gt-term/tests/recursion_hints.rs` (mỗi cách viết được nhắc đều được nhận), `tests/hints.txt` khối `rec_len_lost`, `rec_both_halves`.

@@ -959,20 +959,8 @@ impl<'e, 'a> Checker<'e, 'a> {
                 .db
                 .satisfies_bound(&mut self.infer, &ty, o.trait_def, &scope, 0)
             {
-                let s = self.show(&ty);
-                let path = &self.env.defs()[o.trait_def.index()].path;
-                let tn = path.strip_prefix("$prelude::").unwrap_or(path).to_string();
-                let hint = if tn == "Ord" && matches!(ty, Ty::Int(_) | Ty::Char | Ty::Bool) {
-                    "; impl `Ord` cho kiểu này nằm trong gói `std`: dựng bằng `rig` (`rig new`, rồi `rig run`)"
-                } else {
-                    ""
-                };
-                self.err(
-                    "E0309",
-                    o.node,
-                    o.span,
-                    format!("kiểu `{s}` không thoả ràng buộc `{tn}` (không có impl){hint}"),
-                );
+                let msg = self.unmet_bound(&ty, o.trait_def);
+                self.err("E0309", o.node, o.span, msg);
             }
         }
         self.check_caps();

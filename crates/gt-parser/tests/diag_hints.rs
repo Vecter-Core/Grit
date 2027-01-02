@@ -139,3 +139,9 @@ fn rust_guards_and_typed_closures_say_what_to_write() {
         assert!(m.contains("viết hàm riêng"), "{closure}: {m}");
     }
 }
+
+#[test]
+fn a_mutable_self_parameter_says_how_to_get_a_mutable_binding() {
+    let m = first("▢ S { a: u64 }\n⊐ S { ƒ f(μself) ! ∅ { } }");
+    assert!(m.contains("`μb ≔ self;`"), "{m}");
+}
