@@ -38,6 +38,7 @@ E0401_option_struct_reuse | E0401 | `x` | [giá trị bị move ở đây @ `x`]
 E0401_option_unbounded_reuse | E0401 | `x` | [giá trị bị move ở đây @ `x`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_option_unique_reuse | E0401 | `x` | [giá trị bị move ở đây @ `x`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_option_vec_reuse | E0401 | `x` | [giá trị bị move ở đây @ `x`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
+E0401_param_bound_other_than_copy | E0401 | `(x, x)` | [giá trị bị move ở đây @ `(x, x)`] | dùng `x` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_param_moved_twice | E0401 | `eat(b)` | [giá trị bị move ở đây @ `b`] | dùng `b` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường); mọi trường của `B` đều `Copy`: thêm `⊐ Copy for B { }` nếu muốn chép thay vì move
 E0401_partial_move_then_same_field | E0401 | `w.b.v` | [giá trị bị move ở đây @ `w.b`] | dùng `w` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
 E0401_partial_move_then_whole | E0401 | `eatw(w)` | [giá trị bị move ở đây @ `w.b`] | dùng `w` sau khi giá trị đã bị move (có thể chưa khởi tạo trên một số đường)
