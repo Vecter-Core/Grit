@@ -2186,7 +2186,9 @@ Quyết định: `gt-term/rec_check.rs` tự làm lại từ MIR và cây cú ph
 4. Bộ giải Fourier–Motzkin riêng (`rec_solve.rs`).
 5. Ba lượt, lượt sau chỉ chạy khi lượt trước chưa đủ: không dò bất biến; dò bất biến của những biến chảy vào đối số lời gọi;
    dò mọi biến. Lần sau vào cùng một vòng chỉ dò lại các bất biến còn đứng lần trước, nên vòng lồng không nhân số lượt. Bộ giải
-   có ngân sách mỗi lượt mỗi hàm (`WORK = 500_000`, lớn gấp khoảng 6 lần mức nhiều nhất đo được), hết thì từ chối.
+   thử phần hội của giả thiết trước, nhánh `∨` sau. Ngân sách mỗi lượt mỗi hàm tính theo số hàng bộ khử đi qua
+   (`WORK = 20_000_000`, gấp khoảng 2 lần mức nhiều nhất đo được ở chương trình được nhận kiểu 16 vòng lồng hay 100 lời gọi nối
+   tiếp), hết thì từ chối: hàm vài trăm lời gọi đệ quy nối tiếp dừng sau khoảng 7 giây thay vì quá 120 giây.
    **Giới hạn:** bộ soát có thể từ chối chương trình mà luật chính nhận (ở đây và ở bất kỳ chỗ nào nó suy yếu hơn); khi hết
    ngân sách, lời báo chỉ cách viết: rẽ nhánh so trực tiếp ngay trước lời gọi.
 

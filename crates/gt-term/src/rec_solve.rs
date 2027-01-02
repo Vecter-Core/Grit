@@ -2,6 +2,7 @@
 //! Chỉ trả lời "chắc chắn vô nghiệm". Tràn số, quá lớn hay không biết đều trả `false`.
 
 use super::{Cond, Lin};
+use std::cell::Cell;
 
 /// Số nhánh `∨` tối đa được tách; phần vượt bị bỏ (yếu giả thiết đi, không mạnh lên).
 const CASES: usize = 64;
@@ -72,7 +73,15 @@ fn cross(mut a: Vec<Vec<Lin>>, b: &[Vec<Lin>]) -> Vec<Vec<Lin>> {
     out
 }
 
-pub(super) fn unsat(all: &[Cond], bounds: &[(Option<i128>, Option<i128>)]) -> bool {
+/// `work` là ngân sách theo số hàng bộ khử đi qua (và số điều kiện đọc vào): hết thì trả `false`.
+pub(super) fn unsat(
+    all: &[Cond],
+    bounds: &[(Option<i128>, Option<i128>)],
+    work: &Cell<u64>,
+) -> bool {
+    if !charge(work, all.len()) {
+        return false;
+    }
     // giả thiết một nhánh trước, để nhánh `∨` bị bỏ (nếu có) là phần ít chắc chắn; mục tiêu (cuối) luôn được giữ
     let Some((goal, rest)) = all.split_last() else {
         return false;
@@ -86,10 +95,21 @@ pub(super) fn unsat(all: &[Cond], bounds: &[(Option<i128>, Option<i128>)]) -> bo
             _ => splits.push(k),
         }
     }
+    // thử riêng phần hội trước: hầu hết mục tiêu không cần nhánh `∨` nào, và tách nhánh nhân thời gian lên
+    if !splits.is_empty() && total.iter().all(|conj| infeasible(conj, bounds, work)) {
+        return true;
+    }
     for k in splits.iter().rev() {
         total = cross(total, k);
     }
-    total.iter().all(|conj| infeasible(conj, bounds))
+    total.iter().all(|conj| infeasible(conj, bounds, work))
+}
+
+fn charge(work: &Cell<u64>, n: usize) -> bool {
+    let n = u64::try_from(n).unwrap_or(u64::MAX).saturating_add(1);
+    let left = work.get().saturating_sub(n);
+    work.set(left);
+    left > 0
 }
 
 fn gcd(a: i128, b: i128) -> i128 {
@@ -109,7 +129,7 @@ fn tighten(l: &mut Row) {
     }
 }
 
-fn infeasible(conj: &[Lin], bounds: &[(Option<i128>, Option<i128>)]) -> bool {
+fn infeasible(conj: &[Lin], bounds: &[(Option<i128>, Option<i128>)], work: &Cell<u64>) -> bool {
     let mut set: Vec<Lin> = conj.to_vec();
     let mut vars: Vec<u32> = set.iter().flat_map(|l| l.t.keys().copied()).collect();
     vars.sort_unstable();
@@ -129,6 +149,9 @@ fn infeasible(conj: &[Lin], bounds: &[(Option<i128>, Option<i128>)]) -> bool {
         .map(|l| (l.t.into_iter().collect(), l.k))
         .collect();
     loop {
+        if !charge(work, set.len()) {
+            return false;
+        }
         let mut next = Vec::with_capacity(set.len());
         for mut l in set {
             tighten(&mut l);
@@ -169,6 +192,9 @@ fn infeasible(conj: &[Lin], bounds: &[(Option<i128>, Option<i128>)]) -> bool {
             }
         }
         if up.len().saturating_mul(down.len()) + without.len() > LIMIT {
+            return false;
+        }
+        if !charge(work, up.len().saturating_mul(down.len())) {
             return false;
         }
         for (a, u) in &up {

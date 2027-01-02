@@ -137,3 +137,19 @@ fn deep_loop_nests_are_accepted_within_the_work_budget_adr_m8_47() {
     };
     assert_eq!(refused(&nest("f(m, l);")), Vec::<&str>::new());
 }
+
+/// Hàng trăm lời gọi đệ quy trong một thân: từ chối khi hết ngân sách (không treo `check`); viết bằng vòng lặp thì qua.
+#[test]
+fn hundreds_of_recursive_calls_hit_the_work_budget_adr_m8_47() {
+    let src = |body: &str| {
+        format!(
+            "ƒ f(n: u32) → u32 ! ∅ ↓ n {{ ⎇ n == 0u32 {{ ⏎ 0u32; }} μa: u32 ≔ 0u32; {body} a }}"
+        )
+    };
+    let calls = src(&"a ← f(n - 1u32) +% a; ".repeat(200));
+    let why = refused(&calls);
+    assert!(why.iter().any(|w| w.contains("quá phức tạp")), "{why:?}");
+    let looped =
+        src("μj ≔ 0u32; ⟳ j < 200u32 ↓ 200u32 - j { a ← f(n - 1u32) +% a; j ← j + 1u32; }");
+    assert_eq!(refused(&looped), Vec::<&str>::new());
+}

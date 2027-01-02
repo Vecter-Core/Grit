@@ -37,9 +37,9 @@ const STEPS: u32 = 20_000;
 /// Số trạng thái riêng tối đa tại một khối (và tại đầu vòng) trước khi gộp.
 const STATES: usize = 8;
 const LOOP_STATES: usize = 2;
-/// Ngân sách của bộ giải cho một lượt soát một hàm (tổng số điều kiện đưa vào các lần chứng minh). Vòng lồng sâu làm số lần
+/// Ngân sách của bộ giải cho một lượt soát một hàm (số điều kiện đọc vào cộng số hàng bộ khử đi qua, tức đo theo thời gian). Vòng lồng sâu làm số lần
 /// phân tích tăng theo cấp số nhân; hết ngân sách thì từ chối chứ không để `check` treo.
-const WORK: u64 = 500_000;
+const WORK: u64 = 20_000_000;
 
 // ---------------------------------------------------------------- nhóm gọi nhau
 
@@ -1076,17 +1076,9 @@ impl Walk<'_> {
     }
 
     fn prove(&self, s: &State, goal: &Cond) -> bool {
-        let cost = u64::try_from(s.path.len())
-            .unwrap_or(u64::MAX)
-            .saturating_add(1);
-        if cost >= self.work.get() {
-            self.work.set(0);
-            return false;
-        }
-        self.work.set(self.work.get() - cost);
         let mut all = s.path.clone();
         all.push(no(goal.clone()));
-        solve::unsat(&all, &self.syms.bounds)
+        solve::unsat(&all, &self.syms.bounds, &self.work)
     }
 
     /// `⊳`/`⊲` đã dịch, thế giá trị vào. Phần không dịch được thành `Unknown`.
@@ -1330,7 +1322,7 @@ impl Walk<'_> {
         nexts
             .into_iter()
             // đường chắc chắn không tới được thì không cần kiểm
-            .filter(|(_, s)| !solve::unsat(&s.path, &self.syms.bounds))
+            .filter(|(_, s)| !solve::unsat(&s.path, &self.syms.bounds, &self.work))
             .collect()
     }
 
@@ -1799,7 +1791,7 @@ pub fn unconfirmed(t: &TypesOutput, m: &MirOutput, info: &ProgInfo) -> Vec<Uncon
                 w.region(None, 0, s);
                 if w.steps == 0 || w.work.get() == 0 {
                     return Err(
-                        "thân hàm quá phức tạp để soát (vòng lặp lồng sâu hoặc quá nhiều đường đi): đặt ngay trước lời gọi đệ quy một rẽ nhánh so trực tiếp để thấy độ đo nhỏ đi và không âm, khỏi phải suy qua các vòng",
+                        "thân hàm quá phức tạp để soát (quá nhiều lời gọi đệ quy, rẽ nhánh hay vòng lặp lồng nhau trong một hàm): viết gọn thân hàm lại, ví dụ gộp các lời gọi lặp lại vào một vòng lặp",
                     );
                 }
                 Ok((w.failed, w.calls))
