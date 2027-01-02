@@ -1791,7 +1791,7 @@ pub fn unconfirmed(t: &TypesOutput, m: &MirOutput, info: &ProgInfo) -> Vec<Uncon
                 w.region(None, 0, s);
                 if w.steps == 0 || w.work.get() == 0 {
                     return Err(
-                        "thân hàm quá phức tạp để soát (quá nhiều lời gọi đệ quy, rẽ nhánh hay vòng lặp lồng nhau trong một hàm): viết gọn thân hàm lại, ví dụ gộp các lời gọi lặp lại vào một vòng lặp",
+                        "hết ngân sách của bộ soát đệ quy vì thân hàm quá phức tạp để soát (quá nhiều lời gọi đệ quy, rẽ nhánh hay vòng lặp lồng nhau): tách bớt ra hàm riêng, hoặc gộp các lời gọi lặp lại vào một vòng lặp",
                     );
                 }
                 Ok((w.failed, w.calls))
