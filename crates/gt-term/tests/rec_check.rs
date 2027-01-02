@@ -153,3 +153,18 @@ fn hundreds_of_recursive_calls_hit_the_work_budget_adr_m8_47() {
         src("μj ≔ 0u32; ⟳ j < 200u32 ↓ 200u32 - j { a ← f(n - 1u32) +% a; j ← j + 1u32; }");
     assert_eq!(refused(&looped), Vec::<&str>::new());
 }
+
+/// Giới hạn instance chỉ chặn phần sinh THÊM do kiểu thay cho tham số: chương trình lớn không bị từ chối chỉ vì nhiều hàm.
+#[test]
+fn a_program_with_many_functions_is_not_too_large() {
+    let mut src = String::from("ƒ down(n: u32) ! ∅ ↓ n { ⎇ n > 0u32 { down(n - 1u32); } }\n");
+    for i in 0..2100 {
+        src += &format!("ƒ g{i}(x: u32) ! ∅ {{ down(x); }}\n");
+    }
+    assert_eq!(refused(&src), Vec::<&str>::new());
+    let mut src = String::new();
+    for i in 0..2100 {
+        src += &format!("ƒ g{i}<T>(x: T) ! ∅ {{ }}\n");
+    }
+    assert_eq!(refused(&src), Vec::<&str>::new());
+}

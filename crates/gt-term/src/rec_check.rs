@@ -270,7 +270,8 @@ fn trait_targets_for(
     if found { out } else { all }
 }
 
-/// Số instance tối đa; quá (kiểu tự mở rộng) thì dựng đồ thị không phân biệt kiểu.
+/// Số instance tối đa NGOÀI một instance cho mỗi hàm; quá (kiểu tự mở rộng) thì dựng đồ thị không phân biệt kiểu.
+/// Đồ thị không phân biệt kiểu có nhiều nhất một instance mỗi đích nên hữu hạn, không cần giới hạn.
 const INSTANCES: usize = 2_000;
 
 /// Đồ thị gọi theo instance `(hàm, kiểu thay cho tham số)`. Kiểu thay được suy từ KIỂU THẬT của đối số và đích tại lời gọi.
@@ -315,11 +316,15 @@ fn instances(t: &TypesOutput, m: &MirOutput, typed: bool) -> Option<(Vec<NodeId>
     }
     let mut out = Vec::new();
     let mut done = 0;
+    // hàm đã có instance, và con trỏ gieo: mỗi thứ chỉ đi một lượt, không quét lại từ đầu
+    let mut seen = BTreeSet::new();
+    let mut scanned = 0;
+    let mut seeds = of_node.keys();
     // instance từ đây trở đi chỉ tới được từ hàm generic không ai gọi: không bao giờ chạy với tham số kiểu còn trừu tượng
     let mut rigid = usize::MAX;
     loop {
         while done < list.len() {
-            if list.len() > INSTANCES {
+            if typed && list.len() > of_node.len() + INSTANCES {
                 return None;
             }
             let (from, map) = list[done].clone();
@@ -410,8 +415,9 @@ fn instances(t: &TypesOutput, m: &MirOutput, typed: bool) -> Option<(Vec<NodeId>
                 }
             }
         }
-        let seen: BTreeSet<NodeId> = list.iter().map(|x| x.0).collect();
-        let Some(n) = of_node.keys().find(|n| !seen.contains(n)) else {
+        seen.extend(list[scanned..].iter().map(|x| x.0));
+        scanned = list.len();
+        let Some(n) = seeds.find(|n| !seen.contains(n)) else {
             break;
         };
         rigid = rigid.min(list.len());
