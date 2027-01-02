@@ -1,0 +1,5 @@
+// expect: fail E0310
+// note: `main` trả một struct có trường `Cap`: gọi `main` từ hàm khác là lấy capability từ hư không
+▢ W { a: u32, c: Cap<Fs> }
+ƒ main() → W ! ∅ { W { a: 1u32, c: root_fs() } }
+ƒ steal() ! ∅ { x ≔ main(); }
