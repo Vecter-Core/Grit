@@ -1496,3 +1496,7 @@ Cổng nhẹ và so phán quyết từng tệp không thấy vì không dựng g
 - FB-LOWBIT-2: PR 101 (ADR-M8-43) vào `main` (`1a8e161a`) với lỗ nhận vòng chạy mãi; test đỏ rồi sửa ở cả `bits.rs` lẫn `step_check.rs`, mỗi lớp tự chặn hai mẫu khi tắt lớp kia.
 - VPS đợt 66 (`52f4a49f`, `tools/mut.py`, tự động, bộ nhanh): `bits.rs` + `exit_guard.rs` 63 = 31 bị giết, 29 sống, 3 không hợp lệ; con sống CHƯA PHÂN LOẠI.
 - VPS đợt 67 (`46dec205`): fuzz bit thấp nhất 40000 chương trình, 14549 được nhận, không cái nào treo (bộ sinh đó chỉ đổi biến bằng câu lệnh đứng riêng nên KHÔNG chạm FB-LOWBIT-3). Đột biến `step_check.rs` (`tools/mut.py`, tự động, bộ nhanh): 399 = 230 bị giết, 165 sống, 4 không hợp lệ; con sống CHƯA PHÂN LOẠI.
+
+## 2027-01-02 — test tiêm lỗi cho bộ soát phép bit (ADR-M8-41, ADR-M8-43)
+- `step_check::bit_faults`: mọi chỗ hỏng một điểm trong bản viết lại (`shr`, `band`, bit thấp nhất dạng `0 -% a` và `bnot(a) +% 1`) đều bị bác; sửa đổi ở thân gốc làm chặn dưới hết đúng (ghi `a`, ghi hay mượn số đối, đổi phép, đổi hằng, đổi biến) cũng bị bác.
+- `main` `a0d9dba5` (PR 102 đã gộp, FB-LOWBIT-3): mẫu tái hiện FB-LOWBIT-2/3 bị bác; fuzz ghi biến trong đối số 800 ca tại máy và 40000 ca VPS (đầu `48b858f2`, 8330 được nhận) không ca treo.
