@@ -2220,9 +2220,11 @@ Bộ soát chỉ chạy khi M8 không có chẩn đoán nào, nên chỉ từ ch
 
 Giả định còn chung: MIR đúng nghĩa chương trình; bảng `⊳`/`⊲` đã dịch (`ProgInfo::pre`/`post`).
 
-Đo (2027-01-02): không đổi phán quyết trên 1.923 tệp `tests/`, 43 gói, 30 hàm khảo sát; 1.151 chương trình sinh được luật nhận
+Đo (2027-01-02): không đổi phán quyết trên 1.923 tệp `tests/`, 43 gói (`rig check`), 30 hàm khảo sát; 1.151 chương trình sinh được luật nhận
 (hạt 40, 41) bộ soát nhận hết. Cài lỗi vào LUẬT chính rồi để bộ soát chặn: mọi chương trình không dừng mà luật hỏng đã nhận đều bị
 chặn (bỏ đòi giảm ngặt: 28/28 chương trình sinh và 12/12 viết tay; bỏ xét chu trình: 28/28 và 12/12; tin tham số bị gán lại: 9/9;
 bỏ đòi không âm: 7/7; bỏ cạnh `drop`, giá trị hàm, trait: 2/2, 2/2, 1/1). Thời gian: 8 vòng lồng cần bất biến qua mọi vòng thêm khoảng 0,02 giây (0,11 so với 0,09), 16 vòng thêm 0,3 giây (bản đầu:
 17 giây ở 8 vòng, quá 200 giây ở 16 vòng).
+Tỉa đường không tới được chỉ xét các điều kiện mới thêm cùng mọi điều kiện chung ẩn với chúng (phần còn lại đã biết không mâu
+thuẫn): `apps/sheet`, `examples/json`, `capstone/solutions/calc` chậm thêm 3 đến 8% so với trước bộ soát, thay vì 25 đến 40%.
 

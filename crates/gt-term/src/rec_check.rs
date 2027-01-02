@@ -571,6 +571,8 @@ enum Val {
 struct State {
     env: BTreeMap<Local, Val>,
     path: Vec<Cond>,
+    /// số điều kiện đầu của `path` đã biết là không mâu thuẫn nhau
+    checked: usize,
 }
 
 fn range(ty: IntTy) -> (Option<i128>, Option<i128>) {
@@ -1347,8 +1349,20 @@ impl Walk<'_> {
         nexts
             .into_iter()
             // đường chắc chắn không tới được thì không cần kiểm
-            .filter(|(_, s)| !solve::unsat(&s.path, &self.syms.bounds, &self.work))
+            .filter_map(|(to, mut s)| self.reachable(&mut s).then_some((to, s)))
             .collect()
+    }
+
+    /// Đường còn có thể đi tới không. Phần đã kiểm không mâu thuẫn, nên chỉ cần xét các điều kiện mới cùng mọi điều kiện dính
+    /// ẩn với chúng: phần không chung ẩn nào không thể góp vào mâu thuẫn.
+    fn reachable(&self, s: &mut State) -> bool {
+        let from = s.checked.min(s.path.len());
+        if from == s.path.len() {
+            return true;
+        }
+        let dead = solve::unsat(&linked(&s.path, from), &self.syms.bounds, &self.work);
+        s.checked = s.path.len();
+        !dead
     }
 
     /// Gộp các trạng thái cùng tới một khối: giữ giả thiết chung; biến khác nhau thành ẩn mới, kèm cận nào mọi đường đều chứng minh được.
@@ -1357,6 +1371,7 @@ impl Walk<'_> {
             return State {
                 env: BTreeMap::new(),
                 path: Vec::new(),
+                checked: 0,
             };
         };
         if states.is_empty() {
@@ -1369,6 +1384,7 @@ impl Walk<'_> {
         let first = out.clone();
         out.path
             .retain(|c| text.iter().all(|t| t.contains(&format!("{c:?}"))));
+        out.checked = 0;
         states.push(first);
         let keys: Vec<Local> = states[0].env.keys().copied().collect();
         for l in keys {
@@ -1786,6 +1802,7 @@ pub fn unconfirmed(t: &TypesOutput, m: &MirOutput, info: &ProgInfo) -> Vec<Uncon
                 let mut s = State {
                     env: BTreeMap::new(),
                     path: Vec::new(),
+                    checked: 0,
                 };
                 let entry: Vec<Val> = (1..=b.arg_count)
                     .map(|i| {
@@ -1915,6 +1932,50 @@ fn local_of(o: &Operand) -> Option<Local> {
     match o {
         Operand::Copy(p) | Operand::Move(p) => Some(p.local),
         Operand::Const(_) => None,
+    }
+}
+
+/// `path[from..]` và mọi điều kiện trước đó chung ẩn với chúng (trực tiếp hay qua điều kiện khác), giữ nguyên thứ tự.
+fn linked(path: &[Cond], from: usize) -> Vec<Cond> {
+    let vars: Vec<BTreeSet<u32>> = path
+        .iter()
+        .map(|c| {
+            let mut v = BTreeSet::new();
+            syms_of(c, &mut v);
+            v
+        })
+        .collect();
+    // điều kiện không có ẩn nào (hằng sai) cũng phải giữ
+    let mut keep: Vec<bool> = vars
+        .iter()
+        .enumerate()
+        .map(|(i, v)| i >= from || v.is_empty())
+        .collect();
+    let mut seen: BTreeSet<u32> = vars.iter().skip(from).flatten().copied().collect();
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for (k, v) in keep.iter_mut().zip(&vars) {
+            if !*k && v.iter().any(|x| seen.contains(x)) {
+                *k = true;
+                seen.extend(v.iter().copied());
+                grew = true;
+            }
+        }
+    }
+    path.iter()
+        .zip(keep)
+        .filter(|(_, k)| *k)
+        .map(|(c, _)| c.clone())
+        .collect()
+}
+
+fn syms_of(c: &Cond, out: &mut BTreeSet<u32>) {
+    match c {
+        Cond::True | Cond::Unknown => {}
+        Cond::Le(l) | Cond::Eq(l) => out.extend(l.t.keys().copied()),
+        Cond::Not(x) => syms_of(x, out),
+        Cond::And(v) | Cond::Or(v) => v.iter().for_each(|x| syms_of(x, out)),
     }
 }
 
